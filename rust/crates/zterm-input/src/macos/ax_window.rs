@@ -886,21 +886,52 @@ pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
     }
 }
 
+// @table:decision object=WindowFocus module=macos_accessibility
+const FOCUSED_TARGETS: &[(bool, Option<bool>)] = &[(true, None), (true, Some(true))];
+
+fn already_focused(pid: i32, window_id: u32, front: Option<i32>, read_window: impl FnOnce() -> Option<u32>) -> bool {
+    let same_app = front == Some(pid);
+    let exact = (same_app && window_id != 0).then(|| read_window() == Some(window_id));
+    matches!(appsdk_table_engine::find_rule(FOCUSED_TARGETS, |row| *row == (same_app, exact)), Ok(Some(_)))
+}
+
+#[test]
+fn skip_raise_requires_the_exact_front_window() {
+    assert!(already_focused(7, 23, Some(7), || Some(23)));
+    assert!(!already_focused(7, 23, Some(7), || Some(24)));
+    assert!(!already_focused(7, 23, Some(7), || None));
+    assert!(!already_focused(7, 23, Some(9), || panic!("background AX query")));
+    assert!(already_focused(7, 0, Some(7), || panic!("app-only AX query")));
+}
+
 pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
     if pid <= 0 {
         return false;
     }
     unsafe {
-        if window_id == 0 && frontmost_focused_pid() == Some(pid) {
-            return true;
-        }
         let app = AXUIElementCreateApplication(pid);
         if app.is_null() {
             return false;
         }
         let _ = AXUIElementSetMessagingTimeout(app, 0.25);
-        let attr_windows = cf_str(b"AXWindows\0");
         let attr_focused_win = cf_str(b"AXFocusedWindow\0");
+        // Reasserting AXMain/AXFocused can disturb an editor's active text field.
+        let confirmed = || already_focused(pid, window_id, frontmost_focused_pid(), || {
+            let mut win = std::ptr::null();
+            if attr_focused_win.is_null() || AXUIElementCopyAttributeValue(app, attr_focused_win, &mut win) != 0
+                || win.is_null() {
+                return None;
+            }
+            let id = ax_element_window_id(win);
+            CFRelease(win);
+            id
+        });
+        if confirmed() {
+            if !attr_focused_win.is_null() { CFRelease(attr_focused_win); }
+            CFRelease(app as *const c_void);
+            return true;
+        }
+        let attr_windows = cf_str(b"AXWindows\0");
         let attr_main = cf_str(b"AXMain\0");
         let attr_focused = cf_str(b"AXFocused\0");
         let action_raise = cf_str(b"AXRaise\0");
@@ -955,6 +986,16 @@ pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
             }
         }
 
+        // AXRaise can return before the front window actually changes. A
+        // sibling window has the same PID and must never receive this grant.
+        let mut ready = confirmed();
+        if ok && !ready {
+            for _ in 0..6 {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+                ready = confirmed();
+                if ready { break; }
+            }
+        }
         if !windows_ref.is_null() {
             CFRelease(windows_ref);
         }
@@ -974,15 +1015,7 @@ pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
             CFRelease(action_raise);
         }
         CFRelease(app as *const c_void);
-        if ok {
-            for _ in 0..6 {
-                if frontmost_focused_pid() == Some(pid) {
-                    return true;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(25));
-            }
-        }
-        frontmost_focused_pid() == Some(pid) || ok
+        ready
     }
 }
 

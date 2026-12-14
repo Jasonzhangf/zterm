@@ -37,6 +37,7 @@ import {
   applyRemoteWindowMaxFrameRate,
   resolveInitialRemoteWindowVideoProfile,
   resolveRemoteWindowAreaScaledProfile,
+  resolveWorkspaceVideoProfile,
   resolveRemoteWindowVideoCapBps,
   type RemoteWindowBitrateTier,
   type RemoteWindowResolutionScale,
@@ -77,6 +78,7 @@ export interface RemoteWindowStreamStartResult {
 export interface UseRemoteWindowStreamStarterOptions {
   activeSessionId?: string | null;
   workspaceAtlasTargetIds?: readonly string[];
+  workspaceAtlasTargets?: readonly RemoteWindowStreamTargetManifest[];
   workspaceSlotId?: string;
   setDualStreamSwitch?: Dispatch<SetStateAction<RemoteWindowDualStreamState>>;
   embedded: boolean;
@@ -157,6 +159,7 @@ export interface UseRemoteWindowStreamStarterOptions {
  */
 export function useRemoteWindowStreamStarter({
   activeSessionId,
+  workspaceAtlasTargets,
   workspaceAtlasTargetIds,
   workspaceSlotId,
   setDualStreamSwitch,
@@ -312,7 +315,12 @@ export function useRemoteWindowStreamStarter({
       ),
       selectedSettings.maxFrameRateFps,
     );
-    const videoProfile = applyNetworkPolicyToVideoProfile({
+    const videoProfile = workspaceAtlasTargets ? resolveWorkspaceVideoProfile({
+      targets: workspaceAtlasTargets, target: effectiveTarget, bitrateTier,
+      preference: effectivePreference, network: networkQuality, policy: readStoredNetworkPolicy(),
+      maxFrameRateFps: selectedSettings.maxFrameRateFps,
+      maxBitrateCapBps: resolveRemoteWindowVideoCapBps(selectedSettings.maxBitrateCapMbps),
+    }) : applyNetworkPolicyToVideoProfile({
       ...(areaScaled ? { ...baseVideoProfile, maxBitrateBps: areaScaled.maxBitrateBps } : baseVideoProfile),
       maxCaptureWidth: resolutionScale === 'native'
         ? (selectedCaptureProfile?.maxCaptureWidth ?? unifiedCanvas.canvasWidth)
@@ -595,6 +603,7 @@ export function useRemoteWindowStreamStarter({
     activeFocusStreamIdRef,
     activeHandoffRef,
     activeSessionId,
+    workspaceAtlasTargets,
     workspaceAtlasTargetIds,
     workspaceSlotId,
     setDualStreamSwitch,

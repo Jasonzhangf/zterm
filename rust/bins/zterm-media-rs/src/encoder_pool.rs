@@ -357,6 +357,23 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
             reason,
             "Encoder reconciliation rejected before applying demands"
         );
+        return;
+    }
+    // A focus switch need not change the aggregate rate. Refresh the ROI
+    // from committed owners even when publish_demands sent no rate update.
+    #[cfg(target_os = "macos")]
+    {
+        let captures = state.shared_encoders.lock().await.clone();
+        let owners = state.active_streams.lock().await;
+        for (key, cap) in captures {
+            if key.target_pid != crate::workspace_atlas::ATLAS_PID { continue; }
+            let mut windows = owners.values()
+                .filter(|s| s.encoder_key == key)
+                .map(|s| s.focused_window_id);
+            if let Some(window) = windows.next() {
+                cap.set_atlas_primary(window, windows.next().is_none());
+            }
+        }
     }
 }
 

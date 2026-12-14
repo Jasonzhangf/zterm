@@ -467,7 +467,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 if let Ok(q) = serde_json::from_value::<RemoteWindowStreamQualityRequestPayload>(payload) {
                     let encoder_key = {
                         let mut guard = state.active_streams.lock().await;
-                        if let Some(active) = guard.get_mut(&q.stream_id) {
+                        if let Some(active) = guard.get_mut(&q.stream_id).filter(|s| s.owner_conn_id == conn_id) {
                             let max_bps = if active.relay_only {
                                 encoder_pool::RELAY_MAX_BITRATE_BPS
                             } else {
@@ -587,11 +587,9 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     } else if already_in_capture && msg_type == "remote-window-stream-update-focus" && target_pid > 0 && target_window_id > 0 {
                         // Raise the exact target CGWindowID (`AXMain + AXFocused + AXRaise`) so switching
                         // between adjacent or stacked same-app windows brings the selected window to Z-top.
-                        let _ = tokio::task::spawn_blocking(move || {
-                            zterm_input::focus_specific_window(target_pid, target_window_id)
-                        })
-                        .await;
-                        {
+                        if let Err(denied) = workspace_attempt::focus_window(target_pid, target_window_id).await {
+                            reason = denied;
+                        } else {
                             let mut guard = state.active_streams.lock().await;
                             for (sid, active) in guard.iter_mut() {
                                 if active.owner_conn_id == conn_id {
@@ -606,17 +604,18 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                     active.target_id = target_id.clone();
                                 }
                             }
-                        }
-                        reconcile_shared_encoder(old_key, &state).await;
-                        // The client already has every workspace tile in the same frame.
-                        if old_key.target_pid != workspace_atlas::ATLAS_PID {
-                            if let Some(cap) = state.shared_encoders.lock().await.get(&old_key).cloned() {
-                                cap.refresh_capture_region();
-                                cap.force_keyframe();
+                            drop(guard);
+                            reconcile_shared_encoder(old_key, &state).await;
+                            // The client already has every workspace tile in the same frame.
+                            if old_key.target_pid != workspace_atlas::ATLAS_PID {
+                                if let Some(cap) = state.shared_encoders.lock().await.get(&old_key).cloned() {
+                                    cap.refresh_capture_region();
+                                    cap.force_keyframe();
+                                }
                             }
+                            switched = true;
+                            reason = "ok_roi_focus";
                         }
-                        switched = true;
-                        reason = "ok_roi_focus";
                     } else if matches!(old_key.target_pid, workspace_atlas::ATLAS_PID | workspace_attempt::WINDOW_PID) {
                         reason = "workspace_membership_requires_start_v2";
                     } else if DesktopStageManager::is_enabled() && target_pid > 0 && target_window_id > 0 {

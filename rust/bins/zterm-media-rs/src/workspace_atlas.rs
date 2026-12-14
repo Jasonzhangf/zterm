@@ -65,6 +65,12 @@ fn grant_with_rules(
 type Window = (i32, u32, String);
 pub(crate) struct Plan(Vec<((u8, u32, u32), Window)>);
 
+pub(crate) struct Atlas {
+    pub canvas: (u32, u32),
+    pub tiles: Vec<[u32; 6]>,
+    pub layout: RemoteWindowTiledLayout,
+}
+
 // Exact member grants, independent of the client-supplied capability booleans.
 // (macOS, identity matches, unique window, unique cell, capture, fixed cells).
 const MEMBER_GRANTS: &[(bool, bool, bool, bool, bool, bool)] =
@@ -107,10 +113,17 @@ impl Plan {
         &self,
         catalog: &serde_json::Value,
         sources: &[ActiveStagedSlot],
-        side: u32,
-    ) -> Option<RemoteWindowTiledLayout> {
+    ) -> Option<Atlas> {
+        if sources.len() != self.0.len() {
+            return None;
+        }
         let rows = catalog["windows"].as_array()?;
-        for source in sources {
+        let mut members = Vec::with_capacity(sources.len());
+        for ((_, col, row_index), (pid, window_id, id)) in &self.0 {
+            let source = find_rule(sources, |s| {
+                s.anchor && s.pid == *pid && s.window_id == *window_id && s.target_id == *id
+            })
+            .ok()??;
             let wid = source.window_id.to_string();
             let row =
                 find_rule(rows, |r| r["pid"] == source.pid && r["windowId"] == wid).ok()??;
@@ -126,8 +139,46 @@ impl Plan {
             const CONFIRMED: &[(bool, bool, bool, bool, bool, bool)] =
                 &[(true, true, true, true, true, true)];
             find_rule(CONFIRMED, |row| *row == facts).ok()??;
+            let width = u32::try_from(row["sourcePixelWidth"].as_u64()?).ok()?;
+            let height = u32::try_from(row["sourcePixelHeight"].as_u64()?).ok()?;
+            if width == 0 || height == 0 || source.w <= 0. || source.h <= 0. {
+                return None;
+            }
+            members.push((source, *col, *row_index, width, height));
         }
-        self.project(sources, side)
+        // CGWindow frames are in points. Use the native per-display pixel sizes
+        // after placement. Doubling each axis gives an even canvas without
+        // clipping odd source edges. VideoToolbox takes signed 32-bit dimensions.
+        let cell_w = members.iter().map(|m| m.3).max()?;
+        let cell_h = members.iter().map(|m| m.4).max()?;
+        let axis = |n: u32| i32::try_from(n.checked_mul(2)?).ok().map(|v| v as u32);
+        let canvas = (axis(cell_w)?, axis(cell_h)?);
+        let mut slots = Vec::with_capacity(members.len());
+        let mut tiles = Vec::with_capacity(members.len());
+        for (source, col, row, width, height) in members {
+            let x = col * cell_w + (cell_w - width) / 2;
+            let y = row * cell_h + (cell_h - height) / 2;
+            tiles.push([source.pid as u32, source.window_id, x, y, width, height]);
+            slots.push(RemoteWindowTiledSlot {
+                pid: source.pid,
+                window_id: source.window_id,
+                target_id: source.target_id.clone(),
+                nx: x as f64 / canvas.0 as f64,
+                ny: y as f64 / canvas.1 as f64,
+                nw: width as f64 / canvas.0 as f64,
+                nh: height as f64 / canvas.1 as f64,
+            });
+        }
+        Some(Atlas {
+            canvas,
+            tiles,
+            layout: RemoteWindowTiledLayout {
+                cols: 2,
+                rows: 2,
+                slots,
+                mask_rects: vec![],
+            },
+        })
     }
 
     pub(crate) fn numbers(&self) -> Vec<u8> {
@@ -143,70 +194,6 @@ impl Plan {
         }
         (ATLAS_PID, h | 0x8000_0000)
     }
-
-    fn project(&self, sources: &[ActiveStagedSlot], side: u32) -> Option<RemoteWindowTiledLayout> {
-        if sources.len() != self.0.len() || side < 4 || side % 4 != 0 {
-            return None;
-        }
-        let mut slots = Vec::new();
-        let cell = side / 2;
-        for ((_, col, row), (pid, wid, id)) in &self.0 {
-            let source = find_rule(sources, |s| {
-                s.anchor && s.pid == *pid && s.window_id == *wid && s.target_id == *id
-            })
-            .ok()??;
-            if !source.x.is_finite()
-                || !source.y.is_finite()
-                || !source.w.is_finite()
-                || !source.h.is_finite()
-                || source.w <= 0.
-                || source.h <= 0.
-            {
-                return None;
-            }
-            let scale = cell as f64 / source.w.max(source.h);
-            let width = (source.w * scale).round() as u32 & !1;
-            let height = (source.h * scale).round() as u32 & !1;
-            if width == 0 || height == 0 {
-                return None;
-            }
-            let norm = |n: u32| n as f64 / side as f64;
-            slots.push(RemoteWindowTiledSlot {
-                pid: source.pid,
-                window_id: source.window_id,
-                target_id: source.target_id.clone(),
-                nx: norm(col * cell + (cell - width) / 2),
-                ny: norm(row * cell + (cell - height) / 2),
-                nw: norm(width),
-                nh: norm(height),
-            });
-        }
-        Some(RemoteWindowTiledLayout {
-            cols: 2,
-            rows: 2,
-            slots,
-            mask_rects: vec![],
-        })
-    }
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn pixels(layout: &RemoteWindowTiledLayout, side: u32) -> Vec<[u32; 6]> {
-    let pixel = |v: f64| (v * side as f64).round() as u32;
-    layout
-        .slots
-        .iter()
-        .map(|s| {
-            [
-                s.pid as u32,
-                s.window_id,
-                pixel(s.nx),
-                pixel(s.ny),
-                pixel(s.nw),
-                pixel(s.nh),
-            ]
-        })
-        .collect()
 }
 
 pub(crate) fn local_point(slot: &RemoteWindowTiledSlot, x: f64, y: f64) -> Option<(f64, f64)> {
@@ -229,8 +216,19 @@ mod tests {
         let numbers: Vec<_> = slots.iter().map(|s| s.window_id as u8).collect();
         prepare(&catalog, targets.first()?, &targets, &numbers)
     }
+    fn readback(slots: &[ActiveStagedSlot]) -> serde_json::Value {
+        crate::with_virtual_display_target(serde_json::json!({"windows":
+            slots.iter().map(|s| serde_json::json!({"pid":s.pid,"windowId":s.window_id.to_string(),
+                "appBundleId":"test.app","frame":{"x":s.x,"y":s.y,"width":s.w,"height":s.h},
+                "sourcePixelWidth":s.w as u32,"sourcePixelHeight":s.h as u32})).collect::<Vec<_>>()
+        }))
+    }
     fn project(slots: &[ActiveStagedSlot]) -> Option<RemoteWindowTiledLayout> {
-        synthetic_plan(slots)?.project(slots, 1024)
+        Some(
+            synthetic_plan(slots)?
+                .confirm(&readback(slots), slots)?
+                .layout,
+        )
     }
     fn source(n: i32) -> ActiveStagedSlot {
         ActiveStagedSlot {
@@ -269,7 +267,8 @@ mod tests {
             }
             let plan = plan.unwrap();
             sources.reverse();
-            let layout = plan.project(&sources, 1024).unwrap();
+            let catalog = readback(&sources);
+            let layout = plan.confirm(&catalog, &sources).unwrap().layout;
             assert_eq!(
                 plan.numbers(),
                 numbers.iter().rev().copied().collect::<Vec<_>>()
@@ -280,7 +279,7 @@ mod tests {
                 assert_eq!(tile.ny + tile.nh / 2., if n <= 2 { 0.25 } else { 0.75 });
             }
             sources.pop();
-            assert!(plan.project(&sources, 1024).is_none());
+            assert!(plan.confirm(&catalog, &sources).is_none());
         }
         let targets = [
             (1, 1, "app-window:1:1".into()),
@@ -308,6 +307,7 @@ mod tests {
         let catalog = crate::with_virtual_display_target(serde_json::json!({"windows":
             sources.iter().zip(windows).map(|(s, (_, _, bundle))| serde_json::json!({
                 "pid":s.pid, "windowId":s.window_id.to_string(), "appBundleId":bundle,
+                "sourcePixelWidth":1200,"sourcePixelHeight":1500,
                 "frame":{"x":s.x,"y":s.y,"width":s.w,"height":s.h}
             })).collect::<Vec<_>>()
         }));
@@ -323,14 +323,15 @@ mod tests {
             numbers.rotate_left(1);
             let plan = prepare(&catalog, &targets[0], &targets, &numbers).unwrap();
             assert_eq!(plan.key(), key);
-            let layout = plan.confirm(&catalog, &sources, 1080).unwrap();
+            let atlas = plan.confirm(&catalog, &sources).unwrap();
+            assert_eq!(atlas.canvas, (2400, 3000));
             assert_eq!(
-                pixels(&layout, 1080),
+                atlas.tiles,
                 [
-                    [84, 27, 54, 0, 432, 540],
-                    [71, 16, 594, 0, 432, 540],
-                    [92, 31, 54, 540, 432, 540],
-                    [71, 12, 594, 540, 432, 540],
+                    [84, 27, 0, 0, 1200, 1500],
+                    [71, 16, 1200, 0, 1200, 1500],
+                    [92, 31, 0, 1500, 1200, 1500],
+                    [71, 12, 1200, 1500, 1200, 1500],
                 ]
             );
         }
@@ -342,12 +343,13 @@ mod tests {
     fn readback_refuses_moved_lost_and_revoked_sources_before_encoding() {
         let sources = [source(1), source(4)];
         let plan = synthetic_plan(&sources).unwrap();
-        let mut catalog = crate::with_virtual_display_target(serde_json::json!({"windows":
-            sources.iter().map(|s| serde_json::json!({"pid":s.pid,"windowId":s.window_id.to_string(),
-                "appBundleId":"test.app","frame":{"x":s.x,"y":s.y,"width":s.w,"height":s.h}})).collect::<Vec<_>>()
-        }));
-        assert!(plan.confirm(&catalog, &sources, 1024).is_some());
+        let mut catalog = readback(&sources);
+        assert!(plan.confirm(&catalog, &sources).is_some());
         for (key, value) in [
+            ("sourcePixelWidth", serde_json::Value::Null),
+            ("sourcePixelWidth", serde_json::json!(0)),
+            ("sourcePixelHeight", serde_json::json!(1u32 << 30)),
+            ("sourcePixelWidth", serde_json::json!(u32::MAX)),
             ("pid", serde_json::json!(9)),
             ("workspaceAtlas", serde_json::json!(false)),
             (
@@ -357,10 +359,10 @@ mod tests {
         ] {
             let mut changed = catalog.clone();
             changed["windows"][1][key] = value;
-            assert!(plan.confirm(&changed, &sources, 1024).is_none());
+            assert!(plan.confirm(&changed, &sources).is_none());
         }
         catalog["windows"].as_array_mut().unwrap().remove(1);
-        assert!(plan.confirm(&catalog, &sources, 1024).is_none());
+        assert!(plan.confirm(&catalog, &sources).is_none());
     }
 
     #[test]
@@ -436,19 +438,27 @@ mod tests {
     }
 
     #[test]
-    fn refuses_observed_windows_and_does_not_route_margin_clicks() {
+    fn mixed_scales_preserve_odd_edges_and_reject_margin_clicks_and_observers() {
         let mut sources = [source(2), source(1), source(3)];
-        let layout = synthetic_plan(&sources)
+        sources[1].w = 601.;
+        sources[1].h = 751.;
+        let mut catalog = readback(&sources);
+        catalog["windows"][0]["sourcePixelWidth"] = serde_json::json!(1200);
+        catalog["windows"][0]["sourcePixelHeight"] = serde_json::json!(1500);
+        let atlas = synthetic_plan(&sources)
             .unwrap()
-            .project(&sources, 1080)
+            .confirm(&catalog, &sources)
             .unwrap();
-        let slot = &layout.slots[0];
+        let slot = &atlas.layout.slots[0];
         assert_eq!(slot.pid, 1);
         assert!(local_point(slot, 0., 0.25).is_none());
         assert!(local_point(slot, 0.75, 0.25).is_none());
         assert!(local_point(slot, f64::NAN, 0.25).is_none());
-        #[cfg(target_os = "macos")]
-        assert_eq!(pixels(&layout, 1080)[0], [1, 1, 54, 0, 432, 540]);
+        assert_eq!(atlas.canvas, (2400, 3000));
+        assert_eq!(atlas.tiles[0], [1, 1, 299, 374, 601, 751]);
+        let (x, y) = local_point(slot, 899.5 / 2400., 1124.5 / 3000.).unwrap();
+        assert!((x * 601. - 600.5).abs() < 1e-8 && (y * 751. - 750.5).abs() < 1e-8);
+        assert!(local_point(slot, 900.5 / 2400., 1125.5 / 3000.).is_none());
         sources[0].anchor = false;
         assert!(project(&sources).is_none());
     }

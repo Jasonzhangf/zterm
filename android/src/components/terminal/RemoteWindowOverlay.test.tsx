@@ -11,7 +11,8 @@ import { styles } from './remote-window-overlay-styles';
 import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
 import { createRemoteWindowMessageRuntime } from '../../lib/remote-window-message-runtime';
 import { writeRemoteWindowHostApp } from './remote-window-overlay-storage';
-import { sendRemoteWindowInputRuntime } from '../../contexts/session-context-remote-window-runtime';
+import { writeRemoteWindowResolutionScale } from '../../lib/remote-window-video-quality';
+import { sendRemoteWindowInputRuntime, updateRemoteWindowFocusRuntime } from '../../contexts/session-context-remote-window-runtime';
 import type {
   RemoteWindowInputEventPayload,
   RemoteWindowStreamQualityRequestPayload,
@@ -808,6 +809,142 @@ describe('RemoteWindowOverlay', () => {
       expect(screen.queryByTestId('remote-window-locked-overlay')).toBeNull();
     });
     expect(stopStream).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('uses one native rectangular atlas for the focused crop, previews and input, portrait=%s', async portrait => {
+    // Quality settings may lower the sender's resolution, never resample an already decoded tile.
+    if (portrait) writeRemoteWindowResolutionScale('half');
+    const [width, height] = portrait ? [2400, 4608] : [4608, 2400];
+    const rectangles = [[0, 0, 2304, 1200], [2712, 60, 1488, 1080], [612, 1200, 1080, 1200], [2495, 1260, 1921, 1079]]
+      .map(([x, y, w, h]) => portrait ? [y, x, h, w] : [x, y, w, h]);
+    const targets = rectangles.map((_, i) => {
+      const target = makeTarget('app-window:123:' + (i + 1), 'Window ' + i, 'app-window');
+      target.videoTarget.windowId = String(i + 1);
+      return target;
+    });
+    const slots = rectangles.map(([x, y, w, h], i) => ({ pid: 123, windowId: i + 1, targetId: targets[i].streamTargetId,
+      nx: x / width, ny: y / height, nw: w / width, nh: h / height }));
+    const target = targets[3];
+    const sendInput = vi.fn();
+    const drawImage = vi.fn();
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+    const previews = new Map(targets.slice(0, 3).map(item => {
+      const canvas = document.createElement('canvas');
+      Object.defineProperties(canvas, { clientWidth: { value: 144 }, clientHeight: { value: 90 } });
+      return [item.streamTargetId, canvas];
+    }));
+    let frame!: VideoFrameRequestCallback;
+    vi.mocked(HTMLVideoElement.prototype.requestVideoFrameCallback).mockImplementation(callback => { frame = callback; return 1; });
+    try {
+      render(<RemoteWindowOverlay workspacePane workspaceSlotId="tab/main" activeSessionId="mac"
+        workspaceAtlasTargets={targets} workspaceAtlasFocus={target.streamTargetId} workspaceAtlasPreviews={previews}
+        pendingStreamLaunchIntent={{ nonce: 1, sessionId: 'mac', target }} sendInput={sendInput}
+        requestTargets={async () => ({ requestId: 'catalog', targets })}
+        startStream={async (_id, _target, streamId) => ({ streamId, mediaStream: { id: streamId } as MediaStream,
+          started: { ...makeStartedPayload(streamId, target.streamTargetId, width, height), tiledLayout: { cols: 2, rows: 2, slots } } })} />);
+      const video = await screen.findByTestId('remote-window-video');
+      const surface = screen.getByTestId('remote-window-video-surface');
+      vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 600));
+      Object.defineProperties(video, { readyState: { value: 4 }, videoWidth: { value: width }, videoHeight: { value: height } });
+      await flushRemoteWindowSurfaceLayout();
+      await act(async () => frame(0, { presentedFrames: 1 } as VideoFrameCallbackMetadata));
+      const [x, y, w, h] = rectangles[3];
+      const content = screen.getByTestId('remote-window-video-content');
+      const clientX = parseFloat(content.style.left) + parseFloat(content.style.width) * .25;
+      const clientY = parseFloat(content.style.top) + parseFloat(content.style.height) * .75;
+      const tap = { pointerId: 9, pointerType: 'touch', clientX, clientY, button: 0 };
+      fireEvent.pointerDown(surface, { ...tap, buttons: 1 });
+      fireEvent.pointerUp(surface, { ...tap, buttons: 0 });
+      await waitFor(() => expect(sendInput).toHaveBeenCalled());
+      const payload = sendInput.mock.calls[0][1];
+      expect(payload.targetId).toBe(target.streamTargetId);
+      expect(payload.event.normalizedX).toBeCloseTo((x + w * .25) / width, 5);
+      expect(payload.event.normalizedY).toBeCloseTo((y + h * .75) / height, 5);
+      for (const [i, canvas] of [...previews.values()].entries()) {
+        expect(drawImage).toHaveBeenCalledWith(video, ...rectangles[i], 0, 0, canvas.width, canvas.height);
+      }
+      expect(drawImage).toHaveBeenCalledWith(video, x, y, w, h, 0, 0, w, h);
+    } finally { context.mockRestore(); }
+  });
+
+  it.each([0, 3])('accepts host switched receipts for input on split atlas startup at tile %i and subsequent selections', async initial => {
+    const targets = [1, 2, 3, 4].map(id => {
+      const target = makeTarget('app-window:123:' + id, 'Window ' + id, 'app-window');
+      target.videoTarget.windowId = String(id);
+      return target;
+    });
+    const slots = targets.map((target, i) => ({ pid: 123, windowId: i + 1, targetId: target.streamTargetId,
+      nx: i % 2 / 2, ny: Math.floor(i / 2) / 2, nw: .5, nh: .5 }));
+    const startStream = vi.fn(async (_session: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId, mediaStream: { id: streamId } as MediaStream,
+      started: { ...makeStartedPayload(streamId, targets[0].streamTargetId, 1200, 1200),
+        tiledLayout: { cols: 2, rows: 2, slots } },
+    }));
+    const launch = { nonce: 1, sessionId: 'host', target: targets[0] };
+    const sendInput = vi.fn();
+    const ws = { readyState: 1 } as any;
+    const wire = createRemoteWindowMessageRuntime();
+    const commands: any[] = [];
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+    let frame!: VideoFrameRequestCallback;
+    vi.mocked(HTMLVideoElement.prototype.requestVideoFrameCallback).mockImplementation(callback => { frame = callback; return 1; });
+    const view = (index: number) => <WorkspaceControlsProvider blocked={false} onLayout={vi.fn()}>
+      <RemoteWindowOverlay workspacePane workspaceSplit workspaceFocused workspaceSlotId="book/group" activeSessionId="host"
+        workspaceAtlasTargets={targets} workspaceAtlasFocus={targets[index].streamTargetId} pendingStreamLaunchIntent={launch}
+        startStream={startStream} sendInput={sendInput} requestTargets={async () => ({ requestId: 'catalog', targets })}
+        onRemoteWindowMessage={handler => wire.subscribe(handler)}
+        updateFocus={(sessionId, streamId, target, revision, confirmWorkspaceFocus) => updateRemoteWindowFocusRuntime({
+          sessionId, streamId, target, revision, confirmWorkspaceFocus, remoteWindowMessageRuntime: wire,
+          sessions: [{ id: 'host', state: 'connected' } as any], daemonConnection: { readOpenTargetSocket: () => ws } as any,
+          sendSocketPayload: (_sid, _ws, data) => { commands.push(JSON.parse(data as string).payload.message.payload); },
+        })} />
+      <WorkspaceControls />
+    </WorkspaceControlsProvider>;
+    const acknowledge = async (index: number) => {
+      const { requestId, streamId, target } = commands[index];
+      await act(async () => { wire.dispatch({ type: 'remote-window-stream-switched', payload: {
+        requestId, streamId, targetId: target.streamTargetId, targetPid: target.videoTarget.pid,
+        targetWindowId: Number(target.videoTarget.windowId), switched: true, reason: 'ok_roi_focus',
+      } }, ws); });
+    };
+    const { rerender, unmount } = render(view(initial));
+    try {
+      const video = await screen.findByTestId('remote-window-video');
+      const surface = screen.getByTestId('remote-window-video-surface');
+      vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 600));
+      Object.defineProperties(video, { readyState: { value: 4 }, videoWidth: { value: 1200 }, videoHeight: { value: 1200 } });
+      await flushRemoteWindowSurfaceLayout();
+      await act(async () => frame(0, { presentedFrames: 1 } as VideoFrameCallbackMetadata));
+      expect(commands).toHaveLength(1);
+      await acknowledge(0);
+      fireEvent.keyDown(surface, { key: 'a', code: 'KeyA' });
+      expect(sendInput.mock.calls.at(-1)?.[1].targetId).toBe(targets[initial].streamTargetId);
+      rerender(view(1));
+      await acknowledge(0);
+      fireEvent.keyDown(surface, { key: 'x', code: 'KeyX' });
+      expect(sendInput).toHaveBeenCalledTimes(1);
+      await acknowledge(1);
+      fireEvent.keyDown(surface, { key: 'b', code: 'KeyB' });
+      expect(sendInput.mock.calls.at(-1)?.[1].targetId).toBe(targets[1].streamTargetId);
+      const tap = { pointerId: 9, pointerType: 'touch', clientX: 300, clientY: 300, button: 0 };
+      fireEvent.pointerDown(surface, { ...tap, buttons: 1 });
+      fireEvent.pointerUp(surface, { ...tap, buttons: 0 });
+      await waitFor(() => expect(sendInput.mock.calls.at(-1)?.[1].event.normalizedX).toBeCloseTo(.75));
+      expect(commands).toHaveLength(2);
+      rerender(view(2));
+      rerender(view(1));
+      await acknowledge(2);
+      sendInput.mockClear();
+      fireEvent.keyDown(surface, { key: 'c', code: 'KeyC' });
+      expect(sendInput).not.toHaveBeenCalled();
+      await acknowledge(3);
+      fireEvent.keyDown(surface, { key: 'd', code: 'KeyD' });
+      expect(sendInput.mock.calls.at(-1)?.[1].targetId).toBe(targets[1].streamTargetId);
+      expect(commands).toHaveLength(4);
+      expect(startStream).toHaveBeenCalledTimes(1);
+    } finally { unmount(); wire.dispose(); context.mockRestore(); }
   });
 
   it.each([123, 456])('switches workspace atlas windows to PID %i with confirmed input and one receiver even on a stale reply', async pid => {

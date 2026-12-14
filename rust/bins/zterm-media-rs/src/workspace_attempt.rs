@@ -114,6 +114,21 @@ fn with_live_capture(
         .ok_or("workspace_capture_stopped")?
 }
 
+pub(crate) async fn focus_window(pid: i32, wid: u32) -> Result<(), &'static str> {
+    tokio::task::spawn_blocking(move || zterm_input::focus_specific_window(pid, wid))
+        .await
+        .map_err(|_| "workspace_focus_failed")?
+        .then_some(())
+        .ok_or("workspace_focus_failed")
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn failed_native_focus_cannot_confirm_a_workspace_switch() {
+    // Invalid PID returns before calling the system accessibility API.
+    assert_eq!(focus_window(0, 23).await, Err("workspace_focus_failed"));
+}
+
 async fn execute(
     state: &Arc<AppState>,
     conn: u64,
@@ -157,14 +172,7 @@ async fn execute(
             with_live_capture(&owner.source_slot, || Ok(()))?;
             let (pid, wid) = (owner.focused_pid, owner.focused_window_id);
             if pid > 0 && wid > 0 {
-                let raised = tokio::task::spawn_blocking(move || {
-                    zterm_input::focus_specific_window(pid, wid)
-                })
-                .await
-                .map_err(|_| "workspace_focus_failed")?;
-                if !raised {
-                    return Err("workspace_focus_failed");
-                }
+                focus_window(pid, wid).await?;
             }
             let attempt = owner
                 .workspace_attempt

@@ -317,6 +317,14 @@ it('keeps one mounted receiver when a browser starts a mixed group and a regular
   expect(requestTargets).toHaveBeenCalledOnce();
 });
 
+it('rejects partial native geometry before starting a workspace receiver', async () => {
+  const { pane, targets, start } = atlasTestHost();
+  Object.assign(targets[1], { sourcePixelWidth: 1920 });
+  render(pane('app-1', ['app-1', 'app-2'], [1, 4], false));
+  expect((await screen.findByRole('alert')).textContent).toContain('第 4 格');
+  expect(start).not.toHaveBeenCalled();
+});
+
 it('checks browser identity even when a regular application starts a mixed group', async () => {
   const { pane, start } = atlasTestHost();
   const base = pane('app-1', ['app-1', 'app-2'], [1, 4], false).props;
@@ -364,6 +372,7 @@ it.each([false, true])('switches app to browser and back through the real overla
   await waitFor(() => expect(start).toHaveBeenCalledTimes(atlas ? 1 : 3));
   if (atlas) {
     expect(start.mock.calls[0][3].selectedTargets).toEqual(targets);
+    expect(start.mock.calls[0][3].videoProfile.maxBitrateBps).toBe(Math.round(18_700_000 * 4 * 800 * 600 / (3840 * 2160)));
     expect(singleWindow).not.toHaveBeenCalledWith(true);
     return;
   }

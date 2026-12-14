@@ -81,10 +81,31 @@ fn stage_page_key(targets: &[(i32,u32,String)], plan: Option<&crate::workspace_a
     (STAGE_ATLAS_PID, h | 0x8000_0000)
 }
 
+// Atlas budgets already account for every member and the link cap.
+// @table:decision object=InitialEncoderBudget module=stream_start
+fn initial_bitrate(workspace: bool, pixels: u64, requested: u32, limit: u32) -> u32 {
+    const FLOORS: &[(bool, std::ops::RangeInclusive<u64>, u32)] = &[
+        (true, 0..=u64::MAX, MIN_ENCODER_BITRATE_BPS),
+        (false, 0..=999_999, MIN_ENCODER_BITRATE_BPS),
+        (false, 1_000_000..=1_999_999, 1_500_000),
+        (false, 2_000_000..=u64::MAX, 2_500_000),
+    ];
+    let floor = appsdk_table_engine::find_rule(FLOORS, |r| r.0 == workspace && r.1.contains(&pixels))
+        .expect("unique rate floor").expect("complete rate floors").2;
+    requested.clamp(floor.min(limit), limit)
+}
+
 #[cfg(test)]
 mod source_tests {
     use super::*;
     use crate::virtual_display::valid_virtual_display_size;
+
+    #[test]
+    fn atlas_budget_is_not_raised_to_a_single_window_pixel_floor() {
+        assert_eq!(initial_bitrate(true, 1920 * 1080, 1_000_000, 30_000_000), 1_000_000);
+        assert_eq!(initial_bitrate(false, 1920 * 1080, 1_000_000, 30_000_000), 2_500_000);
+        assert_eq!(initial_bitrate(true, 900 * 1000, 12_000_000, 30_000_000), 12_000_000);
+    }
 
     #[test]
     #[cfg(target_os = "macos")]
@@ -430,18 +451,7 @@ pub(crate) async fn handle_start_v2(
         (raw_w, raw_h)
     };
     let pixels = (capture_width as u64) * (capture_height as u64);
-    let pixel_bitrate_floor = if pixels >= 2_000_000 {
-        2_500_000
-    } else if pixels >= 1_000_000 {
-        1_500_000
-    } else {
-        MIN_ENCODER_BITRATE_BPS
-    };
-    let effective_bitrate_bps = req
-        .video_profile
-        .max_bitrate_bps
-        .max(pixel_bitrate_floor.min(max_allowed_bps))
-        .clamp(MIN_ENCODER_BITRATE_BPS, max_allowed_bps);
+    let effective_bitrate_bps = initial_bitrate(workspace, pixels, req.video_profile.max_bitrate_bps, max_allowed_bps);
     let tier = classify_encoding_tier(effective_bitrate_bps, relay_only);
     let effective_stage_targets: Vec<(i32, u32, String)> = if target_display_id == 0 && !effective_multi_targets.is_empty() {
         effective_multi_targets.clone()
@@ -600,7 +610,7 @@ pub(crate) async fn handle_start_v2(
         .flat_map(ActiveStreamOwner::stage_keys).collect();
     let mut staged_slots: Vec<crate::encoder_pool::ActiveStagedSlot> = Vec::new();
     let mut tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout> = None;
-    let atlas_side = capture_width.min(capture_height) & !3;
+    let mut atlas_capture = None;
     let crop_rect: Option<(f64, f64, f64, f64)> = if target_display_id == 0 && use_stage {
         if effective_stage_targets.is_empty() {
             None
@@ -690,15 +700,17 @@ pub(crate) async fn handle_start_v2(
                     }
                     None
                 } else if let Some(plan) = &atlas_plan {
-                    tiled_layout = current_catalog().await.and_then(|catalog|
-                        plan.confirm(&catalog, &staged_slots, atlas_side));
+                    let confirmed = current_catalog().await.and_then(|catalog|
+                        plan.confirm(&catalog, &staged_slots));
                     // Stacked windows share a physical cell only. Each SCWindow has a
                     // dedicated source, so the desktop crop fallback does not apply here.
-                    if tiled_layout.is_none() {
+                    let Some(atlas) = confirmed else {
                         schedule_desktop_stage_release_if_unused(state).await;
-                        reject_unavailable_source(&req, out_tx, "窗口权限、位置或尺寸已变化，未开始组合串流。");
+                        reject_unavailable_source(&req, out_tx, "无法确认窗口权限、位置或原始像素尺寸，未开始组合串流。");
                         return;
-                    }
+                    };
+                    tiled_layout = Some(atlas.layout);
+                    atlas_capture = Some((atlas.canvas, atlas.tiles));
                     None
                 } else {
                 tiled_layout = if multi.is_whole_frame_fallback {
@@ -833,8 +845,11 @@ pub(crate) async fn handle_start_v2(
             return;
         };
         zterm_capture_vt::fit_canvas((capture_width, capture_height), slot.w, slot.h)
+    } else if let Some((canvas, _)) = &atlas_capture {
+        *canvas
     } else if workspace {
-        (atlas_side, atlas_side)
+        reject_unavailable_source(&req, out_tx, "主机窗口组合不可用。");
+        return;
     } else if let Some((_cx, _cy, cw, ch)) = crop_rect.or(display_bounds) {
         zterm_capture_vt::fit_canvas((capture_width, capture_height), cw, ch)
     } else {
@@ -878,16 +893,10 @@ pub(crate) async fn handle_start_v2(
     let existing_capture = state.shared_encoders.lock().await.get(&encoder_key).cloned();
     let publish_workspace = (workspace || candidate) && existing_capture.is_none();
     #[cfg(target_os = "macos")]
-    let tiles = if workspace {
-        let Some(layout) = tiled_layout.as_ref() else {
-            reject_unavailable_source(&req, out_tx, "主机窗口组合不可用。");
-            return;
-        };
-        crate::workspace_atlas::pixels(layout, atlas_side)
-    } else { Vec::new() };
+    let (capture_budget, tiles) = atlas_capture.unwrap_or(((capture_width, capture_height), Vec::new()));
     let shared_capture = if let Some(existing) = existing_capture {
         #[cfg(target_os = "macos")]
-        if workspace && !existing.matches_tiles(&tiles) {
+        if workspace && (existing.dimensions() != capture_budget || !existing.matches_tiles(&tiles)) {
             schedule_desktop_stage_release_if_unused(state).await;
             reject_unavailable_source(&req, out_tx, "已有组合画面与请求窗口或分辨率不匹配。");
             return;
@@ -900,7 +909,7 @@ pub(crate) async fn handle_start_v2(
         existing
     } else {
         #[cfg(target_os = "macos")]
-        let capture = CaptureVtSession::start_with_tiles(capture_cfg.clone(), (capture_width, capture_height), &tiles);
+        let capture = CaptureVtSession::start_with_tiles(capture_cfg.clone(), capture_budget, &tiles);
         #[cfg(not(target_os = "macos"))]
         let capture = CaptureVtSession::start(capture_cfg.clone());
         let (cap, _default_slot) = match capture {

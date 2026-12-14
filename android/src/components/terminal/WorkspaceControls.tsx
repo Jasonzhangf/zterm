@@ -6,7 +6,11 @@ import { decideRow } from '@zterm/shared';
 import { RemoteWindowLockedToolbar } from './RemoteWindowLockedToolbar';
 import { RemoteWindowBottomDocks, type RemoteWindowBottomDocksProps } from './RemoteWindowBottomDocks';
 import type { RemoteWindowCorner } from './remote-window-overlay-constants';
-import type { RemoteWindowDualStreamState } from '../../lib/remote-window-dual-stream-runtime';
+import {
+  acceptRemoteWindowFocusReady, beginRemoteWindowDualStreamSwitch, commitRemoteWindowFocusProjection,
+  type RemoteWindowDualStreamState,
+} from '../../lib/remote-window-dual-stream-runtime';
+import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import { isRemoteWindowInputSupported } from './remote-window-overlay-helpers';
 import type { UseRemoteWindowStreamStarterOptions } from './useRemoteWindowStreamStarter';
@@ -50,21 +54,24 @@ export const useWorkspaceNavigation = () => useContext(Navigation);
 // still needs fresh host focus after a separate browser takes the connection.
 export function useWorkspaceFocus(facts: FocusFacts & {
   split: boolean; decoded: boolean; update?: UseRemoteWindowStreamStarterOptions['updateFocus'];
+  atlasTarget?: RemoteWindowStreamTargetManifest; setFocus: Dispatch<SetStateAction<RemoteWindowDualStreamState>>;
 }) {
   const owner = useWorkspaceNavigation()?.selectedWindow;
   const { state, session, decoded, update } = facts;
   const grant = decideWorkspaceFocus(facts);
   const split = owner && facts.workspace && facts.split && !facts.candidate;
   const target = split && state.phase === 'targetLocked' && state.streamStarted && !state.streamHandoff
-    && state.streamStatus !== 'error' ? state.target : null;
+    && state.streamStatus !== 'error' ? (facts.atlas ? facts.atlasTarget : state.target) : null;
   const stream = target && state.phase === 'targetLocked' ? state.streamId : null;
   const video = target?.videoTarget;
   const requiresFocus = !!target && video?.kind === 'app-window' && video.pid > 0;
-  const selected = grant.input && requiresFocus && decoded && session && stream ? stream : null;
-  const identity = useMemo(() => ({ selected }), [selected, session, target?.streamTargetId, video?.pid, video?.windowId]);
+  const selected = (grant.input || grant.request) && requiresFocus && decoded && session && stream ? stream : null;
+  const identity = useMemo(() => ({ selected }), [selected, session, facts.workspaceSlotId, target?.streamTargetId, video?.pid, video?.windowId]);
   const [receipt, setReceipt] = useState<{ identity: typeof identity; error?: string }>();
-  const latest = useRef({ target, update });
-  useLayoutEffect(() => { latest.current = { target, update }; });
+  const focus = grant.request ? facts.focus : null;
+  const latest = useRef({ target, update, focus });
+  useLayoutEffect(() => { latest.current = { target, update, focus }; });
+  const setFocus = facts.setFocus;
   useLayoutEffect(() => {
     if (!owner || !identity.selected || !session) return;
     const streamId = identity.selected;
@@ -72,14 +79,23 @@ export function useWorkspaceFocus(facts: FocusFacts & {
     const registration = { session, restore: () => {
       const request = ++revision;
       setReceipt(undefined);
-      const { target, update } = latest.current;
+      const { target, update, focus } = latest.current;
       void (async () => {
         if (!target || !/^[1-9]\d*$/.test(target.videoTarget.windowId)) throw new Error('无法确认窗口编号');
         const result = update?.(session, streamId, target, request, true);
         if (!result) throw new Error('当前连接不支持窗口焦点确认');
         await result;
       })().then(() => {
-        if (owner.current === registration && request === revision) setReceipt({ identity });
+        if (owner.current !== registration || request !== revision) return;
+        if (focus && target) setFocus(current => {
+          if (current.workspaceReceipt !== focus.workspaceReceipt || current.revision !== focus.revision) return current;
+          const targetId = target.streamTargetId;
+          const pending = beginRemoteWindowDualStreamSwitch(current, targetId);
+          return commitRemoteWindowFocusProjection(acceptRemoteWindowFocusReady(pending, {
+            targetId, streamId, revision: pending.revision,
+          }));
+        });
+        setReceipt({ identity });
       }, error => {
         if (owner.current === registration && request === revision)
           setReceipt({ identity, error: error instanceof Error ? error.message : String(error) });
@@ -88,13 +104,14 @@ export function useWorkspaceFocus(facts: FocusFacts & {
     owner.current = registration;
     registration.restore();
     return () => { if (owner.current === registration) owner.current = null; };
-  }, [owner, identity, session]);
+  }, [owner, identity, session, setFocus]);
   useLayoutEffect(() => {
-    if (!owner || !session || !stream || !decoded || grant.input) return;
+    if (!owner || !session || !stream || !decoded || grant.input || grant.request) return;
     if (owner.current?.session === session) owner.current.restore();
   }, [owner, session, stream, decoded]);
   const current = receipt?.identity === identity ? receipt : undefined;
-  return { ...grant, input: grant.input && (!requiresFocus || (!!current && !current.error)), error: current?.error };
+  return { ...grant, request: grant.request && !requiresFocus,
+    input: grant.input && (!requiresFocus || (!!current && !current.error)), error: current?.error };
 }
 
 // Registrations have no DOM. An old pane's cleanup can only revoke its own snapshot.

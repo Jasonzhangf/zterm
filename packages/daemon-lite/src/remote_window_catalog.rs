@@ -92,9 +92,17 @@ mod tests {
             "workspaceAtlas",
             "workspaceAtlasSlots",
             "workspaceTransactions",
+            "sourcePixelWidth",
+            "sourcePixelHeight",
         ] {
             assert!(legacy.get(field).is_none());
         }
+        row["sourcePixelWidth"] = json!(600);
+        row["sourcePixelHeight"] = json!(400);
+        let native = build_manifest_from_window(&row, "now").unwrap();
+        assert_eq!(native["sourcePixelWidth"], 600);
+        assert_eq!(native["sourcePixelHeight"], 400);
+        assert_eq!(native["videoTarget"]["windowBoundsTopLeftPx"]["width"], 300);
         for policy in ["adapt", "preserve"] {
             row["workspaceTransactions"] = json!(true);
             row["workspaceAtlas"] = json!(policy == "adapt");
@@ -357,6 +365,10 @@ fn build_manifest_from_window(w: &Value, now: &str) -> Option<Value> {
     }
     if w["workspaceAtlas"] == true {
         manifest["workspaceAtlas"] = json!(true);
+    }
+    if let (Some(width), Some(height)) = (w["sourcePixelWidth"].as_u64(), w["sourcePixelHeight"].as_u64()) {
+        manifest["sourcePixelWidth"] = json!(width);
+        manifest["sourcePixelHeight"] = json!(height);
     }
     if w["workspaceAtlasSlots"] == true {
         manifest["workspaceAtlasSlots"] = json!(true);

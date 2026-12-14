@@ -35,6 +35,9 @@ const MEMBER_CHECKS = [
   { issue: '位置无效或重复，请重新选择', pass: (f: MemberFacts) => f.slots.length === f.count
     && [1, 2, 3, 4].includes(f.slots[f.index]) && f.slots.indexOf(f.slots[f.index]) === f.index },
   { issue: '窗口已关闭或无法唯一识别', pass: (f: MemberFacts) => !!f.target },
+  { issue: '主机返回的窗口像素尺寸不完整', pass: ({ target }: MemberFacts) =>
+    (target?.sourcePixelWidth === undefined && target?.sourcePixelHeight === undefined)
+    || [target?.sourcePixelWidth, target?.sourcePixelHeight].every(v => typeof v === 'number' && Number.isSafeInteger(v) && v > 0) },
   { issue: '请选择单个应用窗口', pass: (f: MemberFacts) => f.target?.videoTarget.kind === 'app-window'
     && !isDesktopDisplayTarget(f.target) && !f.target.compositeWindows?.length },
   { issue: '无法识别这个窗口，请重新选择', pass: ({ target }: MemberFacts) => !!target && Number.isSafeInteger(target.videoTarget.pid)

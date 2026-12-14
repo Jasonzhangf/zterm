@@ -1,4 +1,6 @@
 pub mod virtual_display;
+#[cfg(target_os = "macos")]
+mod atlas_budget;
 pub use virtual_display::{VirtualDisplay, VirtualDisplayBounds};
 
 use bytes::Bytes;
@@ -546,6 +548,43 @@ pub fn fit_canvas(budget: (u32, u32), w: f64, h: f64) -> (u32, u32) {
 mod macos {
 use super::*;
 
+// Weak path, focused member -> [capture FPS ceiling, preview divisor].
+// @table:decision object=AtlasQuality module=zterm-capture-vt
+type AtlasRule = (bool, bool, [u32; 2]);
+const ATLAS_QUALITY: &[AtlasRule] = &[
+    (false, false, [u32::MAX, 1]),
+    (false, true, [u32::MAX, 1]),
+    (true, false, [3, 2]),
+    (true, true, [u32::MAX, 1]),
+];
+
+fn atlas_quality(rules: &[AtlasRule], tiles: &[[u32; 6]], window: u32, weak: bool)
+    -> Result<Vec<[u32; 2]>, &'static str>
+{
+    appsdk_table_engine::find_rule(tiles, |tile| tile[1] == window)?
+        .ok_or("atlas_focus_not_found")?;
+    tiles.iter().map(|tile| {
+        appsdk_table_engine::find_rule(rules, |row| (row.0, row.1) == (weak, tile[1] == window))?
+            .map(|row| row.2).ok_or("atlas_quality_missing")
+    }).collect()
+}
+
+#[test]
+fn atlas_quality_preserves_source_geometry_and_follows_focus() {
+    let tiles = [[9, 11, 0, 0, 801, 1199], [9, 12, 802, 0, 1280, 720]];
+    let full = [u32::MAX, 1];
+    let background = [3, 2];
+    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 11, false).unwrap(), vec![full, full]);
+    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 11, true).unwrap(), vec![full, background]);
+    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 12, true).unwrap(), vec![background, full]);
+    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 12, false).unwrap(), vec![full, full]);
+    assert!(atlas_quality(ATLAS_QUALITY, &tiles, 99, true).is_err());
+    assert!(atlas_quality(ATLAS_QUALITY, &[], 11, false).is_err());
+    let mut rules = ATLAS_QUALITY.to_vec();
+    rules.push(rules[0]);
+    assert_eq!(atlas_quality(&rules, &tiles, 11, false), Err("TABLE_RULE_AMBIGUOUS"));
+}
+
 extern "C" {
     fn zterm_vt_start(
         ctx: *mut c_void,
@@ -579,6 +618,9 @@ extern "C" {
     );
 
     fn zterm_vt_force_keyframe(handle: *mut c_void);
+    fn zterm_vt_set_atlas_focus(
+        handle: *mut c_void, window: u32, quality: *const u32, count: u32,
+    ) -> bool;
     fn zterm_vt_set_source_rect(
         handle: *mut c_void, x: f64, y: f64, w: f64, h: f64, width: u32, height: u32,
     );
@@ -663,6 +705,7 @@ extern "C" fn on_error_trampoline(ctx: *mut c_void, err: *const c_char, source_s
 
 pub struct CaptureVtSession {
     tiles: Vec<[u32; 6]>,
+    atlas_budget: Mutex<atlas_budget::AtlasBudget>,
     handle: *mut c_void,
     state: Box<CallbackState>,
     canvas_budget: (u32, u32),
@@ -692,6 +735,14 @@ impl CaptureVtSession {
 
     pub fn matches_tiles(&self, tiles: &[[u32; 6]]) -> bool {
         self.tiles == tiles
+    }
+
+    pub fn set_atlas_focus(&self, window_id: u32, weak_network: bool) -> bool {
+        let Ok(plan) = atlas_quality(ATLAS_QUALITY, &self.tiles, window_id, weak_network) else {
+            return false;
+        };
+        // Swift copies the per-source plan before returning.
+        unsafe { zterm_vt_set_atlas_focus(self.handle, window_id, plan.as_ptr().cast(), plan.len() as u32) }
     }
 
     /// Each tile is pid, CGWindowID, x, y, width, height in encoded pixels.
@@ -741,6 +792,7 @@ impl CaptureVtSession {
         Ok((
             Self {
                 tiles: tiles.to_vec(),
+                atlas_budget: Mutex::new(atlas_budget::AtlasBudget::new(cfg.bitrate_bps, cfg.fps)),
                 handle,
                 state,
                 canvas_budget: budget,
@@ -770,6 +822,21 @@ impl CaptureVtSession {
         Ok(())
     }
 
+    fn update_atlas(&self, update: impl FnOnce(&mut atlas_budget::AtlasBudget) -> Option<(u32, bool)>) {
+        if self.tiles.is_empty() { return; }
+        let mut budget = self.atlas_budget.lock().unwrap();
+        if let Some((window, weak)) = update(&mut budget) {
+            if !self.set_atlas_focus(window, weak) {
+                budget.invalidate();
+                tracing::error!("native atlas focus update rejected");
+            }
+        }
+    }
+
+    pub fn set_atlas_primary(&self, window: u32, exclusive: bool) {
+        self.update_atlas(|state| state.primary(window, exclusive));
+    }
+
     pub fn update_encoding(&self, bitrate_bps: u32, fps: u32, keyframe_interval_sec: u32, shows_cursor: bool) {
         if let Ok(mut params) = self.encoding_params.lock() {
             *params = (bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
@@ -777,6 +844,7 @@ impl CaptureVtSession {
         unsafe {
             zterm_vt_update(self.handle, bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
         }
+        self.update_atlas(|state| state.rate(bitrate_bps, bitrate_bps, fps));
     }
 
     pub fn max_bitrate_bps(&self) -> u32 {
@@ -803,6 +871,7 @@ impl CaptureVtSession {
         unsafe {
             zterm_vt_update(self.handle, clamped, fps, kf, shows_cursor);
         }
+        self.update_atlas(|state| state.rate(clamped, max_bps, fps));
     }
 
     pub fn apply_congestion_encoding(&self, target_bitrate_bps: u32, target_fps: u32) {
@@ -816,6 +885,7 @@ impl CaptureVtSession {
         unsafe {
             zterm_vt_update(self.handle, clamped_bps, clamped_fps, kf, shows_cursor);
         }
+        self.update_atlas(|state| state.rate(clamped_bps, max_bps, clamped_fps));
     }
 
     pub fn force_keyframe(&self) {

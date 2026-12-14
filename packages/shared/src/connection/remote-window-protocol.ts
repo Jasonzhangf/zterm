@@ -48,6 +48,9 @@ export interface RemoteWindowCanvasLayoutV1 {
 
 export interface RemoteWindowStreamTargetManifest {
   streamTargetId: string;
+  /** Physical window dimensions from the host capture catalog, supplied as a pair. */
+  sourcePixelWidth?: number;
+  sourcePixelHeight?: number;
   // Host product policy, separate from native resize capability. Older hosts
   // omit this field; clients must not automatically resize unknown targets.
   geometryPolicy?: 'adapt' | 'preserve';

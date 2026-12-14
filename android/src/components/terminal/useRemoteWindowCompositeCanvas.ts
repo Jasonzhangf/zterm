@@ -100,10 +100,9 @@ export function useRemoteWindowCompositeCanvas({
         projection.pipActive,
         preserveSourceResolution,
       );
-      if (Math.abs(canvas.width - targetW) > 2 || Math.abs(canvas.height - targetH) > 2) {
-        canvas.width = targetW;
-        canvas.height = targetH;
-      }
+      // Even one stale pixel forces drawImage to resample the entire native crop.
+      if (canvas.width !== targetW) canvas.width = targetW;
+      if (canvas.height !== targetH) canvas.height = targetH;
       if (cachedCanvas !== canvas) {
         cachedCanvas = canvas;
         cachedContext = canvas.getContext('2d', { alpha: false, desynchronized: true }) ?? canvas.getContext('2d');

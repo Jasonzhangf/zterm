@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { useRemoteWindowStreamStarter, type UseRemoteWindowStreamStarterOptions } from './useRemoteWindowStreamStarter';
 import { useRemoteWindowSelectionAdmission } from './useRemoteWindowSelectionAdmission';
 import { resolveUnifiedStreamCanvasProfile } from './remote-window-canvas-profile';
+import { writeStoredNetworkPolicy } from '../../lib/mobile-ui';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowStreamTargetManifest, RemoteWindowStreamTargetsResponsePayload } from '../../lib/types';
 
@@ -68,6 +69,29 @@ function locked(state: 'IDLE' | 'CLEANUP_PENDING' | 'OCCUPIED'): RemoteWindowOve
 
 afterEach(() => { cleanup(); vi.useRealTimers(); localStorage.clear(); });
 describe('remote window start admission', () => {
+  it.each([
+    ['auto', null, 18_700_000, 30, 'good'],
+    ['auto', { downlinkMbps: 1 }, 1_000_000, 15, 'good'],
+    ['auto', { downlinkMbps: 3 }, 2_500_000, 24, 'smooth'],
+    ['weak-net-stable', { downlinkMbps: 30 }, 2_500_000, 15, 'good'],
+  ] as const)('budgets four native windows together under %s, network %j', async (policy, network, bps, fps, tier) => {
+    const { result, options, rerender, startStream } = harness(locked('IDLE'), { resolutionScale: 'half' });
+    const windows = ['a', 'b', 'c', 'd'].map(windowId => ({
+      ...target, streamTargetId: windowId, sourcePixelWidth: 1920, sourcePixelHeight: 1080,
+      videoTarget: { ...target.videoTarget, windowId, cropRectTopLeftPx: { x: 0, y: 0, width: 960, height: 540 } },
+    }));
+    writeStoredNetworkPolicy(policy);
+    options.workspaceAtlasTargets = windows;
+    options.workspaceAtlasTargetIds = windows.map(item => item.streamTargetId);
+    options.bitrateTier = tier;
+    options.networkQuality = network;
+    rerender();
+    await act(async () => { result.current.start(windows[0], windows, 1); });
+    expect(startStream.mock.calls[0][3].videoProfile).toMatchObject({
+      maxCaptureWidth: 1920, maxCaptureHeight: 1080, maxBitrateBps: bps, maxFrameRateFps: fps,
+    });
+  });
+
   it.each([true, false])('limits an independent workspace receiver to its own window: workspace=%s', async workspace => {
     const { result, startStream, options, rerender } = harness(locked('IDLE'));
     const sibling = { ...target, streamTargetId: 'sibling', videoTarget: { ...target.videoTarget, windowId: '123' } };

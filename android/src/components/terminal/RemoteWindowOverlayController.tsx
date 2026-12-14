@@ -512,7 +512,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   // The drawer owns embedded floating expansion. Only standalone floating and
   // embedded fullscreen run the remote-window input gesture arena.
   const authority = useWorkspaceFocus({
-    split: workspaceSplit, decoded: hasDecodedFrame, update: updateFocus,
+    split: workspaceSplit, decoded: hasDecodedFrame, update: updateFocus, atlasTarget, setFocus: setDualStreamSwitch,
     workspace: workspacePane, workspaceSlotId, candidate: workspaceCandidate, focused: workspaceFocused, blocked: navigation?.blocked,
     session: activeSessionId, state, focus: dualStreamSwitch, atlas: workspaceAtlasTargetIds,
     requested: workspaceAtlasFocus, slot: focusedWindowSlot?.windowId,
@@ -574,6 +574,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     networkQuality,
     lastStatsSample, resetQualityState: resetQualityApplyState,
   } = useRemoteWindowQuality({
+    workspaceAtlasTargets,
     activeSessionId,
     streamId: qualityStreamId,
     targetId: qualityTargetId,
@@ -922,7 +923,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     overviewCanvasRef: compositeOverviewCanvasRef,
     focusDisplayCanvasRef,
     pipActive,
-    preserveSourceResolution: resolutionScale === 'native',
+    preserveSourceResolution: Boolean(workspaceAtlasTargets) || resolutionScale === 'native',
     thumbnailCanvasRefs: compositeThumbCanvasRefs,
     workspaceAtlasPreviews: workspaceAtlasTargets ? workspaceAtlasPreviews : undefined,
     subscribeDecodedFrame,
@@ -958,6 +959,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   });
 
   const startSelectedTarget = useRemoteWindowStreamStarter({
+    workspaceAtlasTargets,
     workspaceSlotId, setDualStreamSwitch,
     workspaceAtlasTargetIds,
     activeSessionId,
