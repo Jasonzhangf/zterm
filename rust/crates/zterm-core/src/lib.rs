@@ -1,4 +1,5 @@
 pub mod workspace;
+pub mod workspace_display;
 pub mod workspace_profile;
 
 #[cfg(target_arch = "wasm32")]

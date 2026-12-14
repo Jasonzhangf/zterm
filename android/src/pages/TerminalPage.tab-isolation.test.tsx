@@ -244,6 +244,45 @@ describe('TerminalPage tab isolation', () => {
     }
   });
 
+  it('restores the visible TUI runtime owner when returning from another workspace', async () => {
+    const sessions = [makeSession('s1'), makeSession('s2')];
+    const onSwitchSession = vi.fn();
+    const onTerminalInput = vi.fn();
+    render(<TerminalPage sessions={sessions} activeSession={sessions[0]} onSwitchSession={onSwitchSession}
+      workspaceId="second" workspaceLayout={{ activePaneId: 'p', panes: [{
+        id: 'p', size: 1, activeTabId: 'tab-s2', tabs: [{ id: 'tab-s2', sessionId: 's2' }],
+      }] }}
+      onMoveSession={vi.fn()} onRenameSession={vi.fn()} onCloseSession={vi.fn()}
+      onOpenConnections={vi.fn()} onOpenQuickTabPicker={vi.fn()} onResize={vi.fn()}
+      onTerminalInput={onTerminalInput} onTerminalViewportChange={vi.fn()} quickActions={[]} shortcutActions={[]}
+      sessionDraft="" terminalWidthMode="adaptive-phone" />);
+    expect(screen.queryByTestId('terminal-view-s1')).toBeNull();
+    fireEvent.click(screen.getByText('input-s2'));
+    expect(onTerminalInput).toHaveBeenCalledWith('s2', 'typed:s2');
+    await waitFor(() => expect(onSwitchSession).toHaveBeenCalledWith('s2'));
+  });
+
+  it('transfers runtime ownership when closing the focused TUI pane', () => {
+    const sessions = [makeSession('s1'), makeSession('s2')];
+    const onSwitchSession = vi.fn();
+    const onWorkspaceLayoutChange = vi.fn();
+    render(<TerminalPage sessions={sessions} activeSession={sessions[1]} onSwitchSession={onSwitchSession}
+      workspaceId="work" workspaceTabs={[{ id: 'work', title: 'Work', active: true }]}
+      onWorkspaceLayoutChange={onWorkspaceLayoutChange} onWorkspaceAdd={vi.fn()}
+      onWorkspaceSelect={vi.fn()} onAddWorkspaceContent={vi.fn()}
+      workspaceLayout={{ activePaneId: 's2', panes: sessions.map(({ id }) => ({
+        id, size: 0.5, activeTabId: 'tab-' + id, tabs: [{ id: 'tab-' + id, sessionId: id }],
+      })) }}
+      onMoveSession={vi.fn()} onRenameSession={vi.fn()} onCloseSession={vi.fn()}
+      onOpenConnections={vi.fn()} onOpenQuickTabPicker={vi.fn()} onResize={vi.fn()}
+      onTerminalInput={vi.fn()} onTerminalViewportChange={vi.fn()} quickActions={[]} shortcutActions={[]}
+      sessionDraft="" terminalWidthMode="adaptive-phone" />);
+    fireEvent.click(screen.getByRole('button', { name: '工作区菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭当前面板' }));
+    expect(onWorkspaceLayoutChange).toHaveBeenCalledWith(expect.objectContaining({ activePaneId: 's1' }));
+    expect(onSwitchSession).toHaveBeenCalledWith('s1');
+  });
+
   it('renders only the active tab view when split is disabled and switches body with active session', () => {
     const sessions = [makeSession('s1'), makeSession('s2')];
     const view = render(

@@ -103,6 +103,7 @@ const TerminalStageShell = ReactMemo(
       pane: AndroidWorkspacePane;
       paneIndex: number;
       session: Session | null;
+      content?: React.ReactNode;
     }[];
     splitVisible: boolean;
     splitTree?: SplitTreeNode<SplitTreeTab>;
@@ -316,7 +317,7 @@ const TerminalStageShell = ReactMemo(
     );
 
     const stageSlots = useMemo<PaneSlotDefinition[]>(() => {
-      const entries = splitVisible
+      const entries = splitVisible || visiblePaneEntries.some(entry => entry.content != null)
         ? visiblePaneEntries
         : (renderedPaneSessions.length > 0 ? renderedPaneSessions : [null]).map((session, index) => ({
             pane: {
@@ -327,8 +328,9 @@ const TerminalStageShell = ReactMemo(
             } as AndroidWorkspacePane,
             paneIndex: index,
             session,
+            content: undefined,
           }));
-      return entries.map(({ pane, paneIndex, session }) => {
+      return entries.map(({ pane, paneIndex, session, content }) => {
         const sessionIsActive = Boolean(session && session.id === interactiveSession?.id && (!splitVisible || pane.id === activePaneId));
         return {
           id: pane.id,
@@ -338,6 +340,7 @@ const TerminalStageShell = ReactMemo(
           activeTabId: session?.id ?? null,
           tabIds: session ? [session.id] : [],
           render: () => {
+            if (content != null) return content;
             if (!session) {
               return (
                 <AmbientButton
@@ -871,6 +874,7 @@ const TerminalStageShell = ReactMemo(
     prev.onSetPreviewCell === next.onSetPreviewCell &&
     prev.onClearPreviewCell === next.onClearPreviewCell &&
     prev.onOpenSessionDrawer === next.onOpenSessionDrawer &&
+    prev.visiblePaneEntries.every((entry, index) => entry.content === next.visiblePaneEntries[index]?.content) &&
     prev.visiblePaneEntries
       .map((entry) => `${entry.pane.id}:${entry.session?.id || ""}`)
       .join("||") ===

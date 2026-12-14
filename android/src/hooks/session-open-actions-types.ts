@@ -126,7 +126,12 @@ export interface SessionOpenActionsResult {
   pickerInitialSessions: string[];
   pickerScopePaneId: string | null;
   handleAddNew: () => void;
-  handleOpenSavedConnection: (host: Host) => boolean | void;
+  listWorkspaceSessions: (host: Host) => Promise<string[]>;
+  handleOpenSavedConnection: (host: Host, destination?: {
+    selection?: { name: string } | { create: true };
+    current: () => boolean;
+    opened: (sessionId: string) => void;
+  }) => boolean | void;
   handlePrepareStreamHost: (host: Host) => string;
   handleOpenQuickTabPicker: (paneId?: string, hostKey?: string, createOptions?: QuickTabCreateOptions) => void;
   handleOpenSingleTmuxSession: (target: BridgeTarget, sessionName: string) => void;

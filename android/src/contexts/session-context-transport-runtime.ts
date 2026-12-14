@@ -731,12 +731,15 @@ export function bindTargetMuxTransportSocketLifecycleRuntime(options: {
     finalizeTargetFailure(options.ws.getDiagnostics().reason || 'terminal mux transport error', true);
   };
 
-  options.ws.onclose = () => {
+  options.ws.onclose = (event) => {
     if (!isCurrentTargetSocket()) {
       return;
     }
     options.setTargetMuxReady(options.targetKey, false);
-    finalizeTargetFailure(options.ws.getDiagnostics().reason || 'terminal mux transport closed', true);
+    finalizeTargetFailure(
+      event?.reason || options.ws.getDiagnostics().reason || 'terminal mux transport closed',
+      event?.retryable,
+    );
   };
 }
 

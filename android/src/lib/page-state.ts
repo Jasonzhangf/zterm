@@ -15,13 +15,15 @@ import type { Host } from './types';
 export type HostDraft = Partial<Omit<Host, 'id' | 'createdAt'>>;
 
 export type AppPageState =
-  | { kind: 'connections' }
+  | { kind: 'connections'; entryMode?: 'stream' }
   | { kind: 'connection-properties'; hostId?: string; draft?: HostDraft }
-  | { kind: 'settings' }
+  | { kind: 'settings'; entryMode?: 'stream' }
   | { kind: 'terminal' }
   | { kind: 'stream'; streamSessionId?: string };
 
-export const openConnectionsPage = (): AppPageState => ({ kind: 'connections' });
+export const openConnectionsPage = (entryMode?: 'stream'): AppPageState => (
+  entryMode === 'stream' ? { kind: 'connections', entryMode } : { kind: 'connections' }
+);
 
 export const openConnectionPropertiesPage = (options?: { hostId?: string; draft?: HostDraft }): AppPageState => ({
   kind: 'connection-properties',
@@ -131,8 +133,12 @@ export function transitionAppPageState(
   if (refusedReason) {
     return { pageState: currentPageState, memory, refusedReason };
   }
+  const pageState = FSM_STATE_TO_PAGE_STATE_TABLE[memory.state](memory, options?.draft);
+  const fromStream = currentPageState.kind === 'stream'
+    || ('entryMode' in currentPageState && currentPageState.entryMode === 'stream');
   return {
-    pageState: FSM_STATE_TO_PAGE_STATE_TABLE[memory.state](memory, options?.draft),
+    pageState: fromStream && (pageState.kind === 'connections' || pageState.kind === 'settings')
+      ? { ...pageState, entryMode: 'stream' } : pageState,
     memory,
   };
 }
@@ -142,7 +148,9 @@ export function isAppPageNavOpEnabled(pageState: AppPageState, op: AppPageNavOp)
 }
 
 export const resolvePersistedPageStateTruth = (pageState: AppPageState): AppPageState => {
-  if (pageState.kind === 'stream') return openConnectionsPage();
+  if (pageState.kind === 'stream' || pageState.kind === 'settings') {
+    return openConnectionsPage(pageState.kind === 'stream' ? 'stream' : pageState.entryMode);
+  }
   return pageState.kind === 'terminal' ? openTerminalPage() : pageState;
 };
 

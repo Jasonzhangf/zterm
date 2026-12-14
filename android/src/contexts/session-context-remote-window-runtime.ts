@@ -418,6 +418,8 @@ export async function requestRemoteWindowTargetsRuntime(options: {
 export async function requestRemoteWindowStreamStartRuntime(options: {
   sessionId: string;
   streamId: string;
+  workspaceSlotId?: string;
+  evictStreamId?: string;
   takeover?: boolean;
   purpose?: RemoteWindowStreamPurpose;
   target: RemoteWindowStreamTargetManifest;
@@ -495,7 +497,9 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
     startRemote: () => options.remoteWindowMessageRuntime.requestStreamStart(targetSessionId, {
       ws: readLiveWs(),
       streamId,
-      clientInstanceId: `android-${targetSessionId}-${options.purpose}`,
+      clientInstanceId: options.workspaceSlotId
+        ? `android-${targetSessionId}-${options.purpose}-${options.workspaceSlotId}`
+        : `android-${targetSessionId}-${options.purpose}`,
       ...(options.takeover ? { takeover: true } : {}),
       purpose: options.purpose,
       mediaPlan,
@@ -504,6 +508,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
       iceServers: iceServers?.map((server) => ({ ...server })) as Array<Record<string, unknown>> | undefined,
       iceTransportPolicy,
       videoProfile: options.videoProfile,
+      evictStreamId: options.evictStreamId,
       sendSocketPayload: sendTargetPayload,
     }),
     sendAnswer: (answer) => {

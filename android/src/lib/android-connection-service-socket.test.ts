@@ -1483,7 +1483,9 @@ describe('AndroidConnectionServiceTransportSocket', () => {
       error: { code: 'authentication', message: '401 unauthorized' },
     });
 
-    expect(closed).toHaveBeenCalledWith(expect.objectContaining({ code: 4001 }));
+    expect(closed).toHaveBeenCalledWith(expect.objectContaining({
+      code: 4001, reason: '401 unauthorized', retryable: false,
+    }));
     expect(socket.readyState).toBe(WebSocket.CLOSED);
   });
 

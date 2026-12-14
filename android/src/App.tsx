@@ -56,10 +56,12 @@ import { useFileBrowserSessionPortOwner } from './lib/plugin-file-browser/file-b
 import { buildAppUpdateManifestCandidates } from './lib/app-update-relay-manifest';
 import type { AppUpdateManifestCandidate, AppUpdateRouteSnapshot } from './lib/app-update';
 import { openConnectionsPage, openTerminalPage } from './lib/page-state';
+import { WorkspaceTabStrip } from './pages/WorkspaceTabStrip';
 import { ConnectionsPage } from './pages/ConnectionsPage';
 import { ConnectionPropertiesPage } from './pages/ConnectionPropertiesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TerminalPage } from './pages/TerminalPage';
+import { useWorkspaceBook } from './hooks/useWorkspaceBook';
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
 import type { Host, TerminalWidthMode } from './lib/types';
 import { useBackgroundLiveSessionHandoff } from './hooks/useOpenTabLifecycleEffects';
@@ -152,7 +154,9 @@ export function AppContent({
   renderQuickBar,
   renderTerminalShell,
 }: AppContentProps) {
-  const [connectionsFocusNonce, setConnectionsFocusNonce] = useState(0);
+  const focusHomeSettings = useRef(false);
+  const [workspacePickerOpen, setWorkspacePickerOpen] = useState(false);
+  const workspacePickerOriginRef = useRef<{ workspaceId: string; paneId: string; hostId?: string } | null>(null);
   const [pendingPaneAttachIntent, setPendingPaneAttachIntent] = useState<{ sessionIds: string[]; paneId: string; nonce: number } | null>(null);
   const appUpdateRouteRef = useRef<AppUpdateRouteSnapshot | undefined>(undefined);
   const appUpdateManifestCandidatesRef = useRef<AppUpdateManifestCandidate[]>([]);
@@ -374,6 +378,13 @@ export function AppContent({
   const { drafts: sessionDrafts, setDraft: setSessionDraft, clearDraft: clearSessionDraft, pruneDrafts } = useSessionDraftStorage();
   const { sessionGroups, setSessionGroupSelection, markSessionGroupEntered, deleteSessionGroup, pruneSessionGroupSelectionToRemoteTruth } = useSessionHistoryStorage(relayDevices);
   const sessions = state.sessions;
+  const workspaceBook = useWorkspaceBook(sessions.filter(s => s.sessionName !== '__zterm_stream_control__').map(s => s.id), state.activeSessionId);
+  const { book, activePage } = workspaceBook;
+  const hasWorkspace = book.pages.length > 1 || book.pages.some(page =>
+    page.layout.panes.length > 1 || page.layout.panes.some(pane => pane.tabs.length > 0));
+  const workspaceTabs = useMemo(() => book.pages.map(page => ({
+    id: page.id, title: page.title, active: page.id === activePage.id,
+  })), [book.pages, activePage.id]);
   const fileBrowserSessionPortOwner = useFileBrowserSessionPortOwner({
     send: sendMessageRaw,
     subscribe: onFileTransferMessage,
@@ -401,6 +412,7 @@ export function AppContent({
     setPageState,
     editingHost,
     editingDraft,
+    handleEdit,
     handleAddConnection,
     handleSaveHost,
     handleCancelHostForm,
@@ -414,6 +426,7 @@ export function AppContent({
     updateHost,
     deleteHost,
     ensureTerminalPageVisible,
+    restoreWorkspaceOnLaunch: book.autoRestore && hasWorkspace,
     syncSavedHostToServerPreset: (hostData) => {
       persistBridgeSettings((current) => upsertBridgeServer(current, {
         name: hostData.name,
@@ -492,7 +505,7 @@ export function AppContent({
     handleSwitchSession,
     handleMoveSession,
     handleRenameSession,
-    handleCloseSession,
+    handleCloseSession: closeRuntimeTab,
     auditOpenTabsAgainstRemoteSessions,
   } = useOpenTabRuntime({
     bridgeSettings,
@@ -559,6 +572,11 @@ export function AppContent({
     }, session.sessionName);
   }, [markSessionGroupEntered, runtimeRefs.sessionsRef]);
 
+  const handleCloseSession = useCallback((sessionId: string, source?: string) => {
+    closeRuntimeTab(sessionId, source);
+    workspaceBook.closeTui(sessionId);
+  }, [closeRuntimeTab, workspaceBook.closeTui]);
+
   const handleSwitchSessionWithHistory = useCallback((sessionId: string) => {
     markRuntimeSessionEntered(sessionId);
     handleSwitchSession(sessionId);
@@ -581,20 +599,20 @@ export function AppContent({
     availableManifest,
   });
 
-  const handleOpenConnectionsPageWithAudit = useCallback(() => {
-    handleOpenConnectionsPage();
+  const handleOpenConnectionsPageWithAudit = useCallback((entryMode?: 'stream') => {
+    handleOpenConnectionsPage(entryMode);
     void auditOpenTabsAgainstRemoteSessions('connections-page-open').catch((error) => {
       console.error('[App] Failed to audit remote session truth on connections page open:', error);
     });
   }, [auditOpenTabsAgainstRemoteSessions, handleOpenConnectionsPage]);
 
   const handleSettingsBackToConnections = useCallback(() => {
-    setConnectionsFocusNonce((current) => current + 1);
-    handleOpenConnectionsPageWithAudit();
-  }, [handleOpenConnectionsPageWithAudit]);
-  const handleConsumeConnectionsFocus = useCallback(() => {
-    setConnectionsFocusNonce(0);
-  }, []);
+    if (workspacePickerOriginRef.current) ensureTerminalPageVisible();
+    else {
+      focusHomeSettings.current = true;
+      handleOpenConnectionsPageWithAudit();
+    }
+  }, [handleOpenConnectionsPageWithAudit, ensureTerminalPageVisible]);
 
 
   const {
@@ -631,6 +649,7 @@ export function AppContent({
     pickerMode,
     pickerTarget,
     pickerInitialSessions,
+    listWorkspaceSessions,
     handleOpenSavedConnection,
     handleOpenQuickTabPicker,
     handleOpenSingleTmuxSession,
@@ -780,10 +799,9 @@ export function AppContent({
     sessionId: string;
     target: import('./lib/types').RemoteWindowStreamTargetManifest;
   } | null>(null);
-  const [activeStreamSessionId, setActiveStreamSessionId] = useState<string | null>(null);
+  const activeStreamSessionId = pageState.kind === 'stream' ? pageState.streamSessionId : null;
 
   const handleResumeHomeSession = useCallback((sessionId: string) => {
-    setActiveStreamSessionId(null);
     setPendingStreamLaunchIntent(null);
     handleSwitchSessionWithHistory(sessionId);
     ensureTerminalPageVisible();
@@ -805,11 +823,63 @@ export function AppContent({
   const handleConnectStreamTarget = useCallback((
     sessionId: string,
     target: import('./lib/types').RemoteWindowStreamTargetManifest,
+    kind: 'stream' | 'host-browser' = 'stream',
   ) => {
-    setActiveStreamSessionId(sessionId);
-    ensureTerminalPageVisible();
+    const origin = workspacePickerOriginRef.current;
+    if (!origin || origin.workspaceId !== activePage.id) return;
+    const session = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === sessionId);
+    const host = session && homeSavedConnections.find(candidate => sessionSemanticOwnersMatch(candidate, session));
+    if (!host) throw new Error(`Workspace stream session ${sessionId} is no longer available`);
+    workspaceBook.attachContent(origin.workspaceId, origin.paneId, sessionId, {
+      kind,
+      connectionRef: host.id,
+      targetRef: target.streamTargetId,
+    });
+    setWorkspacePickerOpen(false);
+    workspacePickerOriginRef.current = null;
+    workspaceBook.selectWorkspace(origin.workspaceId);
+    setPageState(openTerminalPage());
     setPendingStreamLaunchIntent({ nonce: Date.now(), sessionId, target });
-  }, [ensureTerminalPageVisible]);
+  }, [runtimeRefs.sessionsRef, homeSavedConnections, setPageState, workspaceBook]);
+
+  const dismissWorkspacePicker = useCallback(() => {
+    workspacePickerOriginRef.current = null;
+    setWorkspacePickerOpen(false);
+    if (pageState.kind === 'connection-properties') ensureTerminalPageVisible();
+  }, [pageState.kind, ensureTerminalPageVisible]);
+  const openWorkspacePicker = useCallback((paneId: string) => {
+    workspacePickerOriginRef.current = { workspaceId: activePage.id, paneId };
+    setWorkspacePickerOpen(true);
+    ensureTerminalPageVisible();
+  }, [activePage.id, ensureTerminalPageVisible]);
+  useEffect(() => {
+    const origin = workspacePickerOriginRef.current;
+    if (origin && (origin.workspaceId !== activePage.id || !activePage.layout.panes.some(pane => pane.id === origin.paneId))) {
+      dismissWorkspacePicker();
+    }
+  }, [activePage, dismissWorkspacePicker]);
+  const selectWorkspace = useCallback((id: string) => {
+    dismissWorkspacePicker();
+    workspaceBook.selectWorkspace(id);
+    ensureTerminalPageVisible();
+  }, [dismissWorkspacePicker, workspaceBook.selectWorkspace, ensureTerminalPageVisible]);
+  const addWorkspace = useCallback(() => {
+    dismissWorkspacePicker();
+    const id = workspaceBook.createWorkspace();
+    workspacePickerOriginRef.current = { workspaceId: id, paneId: `pane-${id}` };
+    setWorkspacePickerOpen(true);
+    ensureTerminalPageVisible();
+  }, [dismissWorkspacePicker, workspaceBook.createWorkspace, ensureTerminalPageVisible]);
+  const attachTui = useCallback((sessionId: string) => {
+    const origin = workspacePickerOriginRef.current;
+    const session = tuiHomeSessions.find(item => item.id === sessionId);
+    if (!origin || !session) return;
+    workspaceBook.attachContent(origin.workspaceId, origin.paneId, sessionId, {
+      kind: 'tui', sessionId, connectionRef: session.hostId,
+    });
+    dismissWorkspacePicker();
+    handleResumeHomeSession(sessionId);
+  }, [workspaceBook.attachContent, tuiHomeSessions, dismissWorkspacePicker, handleResumeHomeSession]);
 
   const handleStreamPlaying = useCallback((sessionId: string, target: import('./lib/types').RemoteWindowStreamTargetManifest) => {
     const session = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === sessionId);
@@ -819,42 +889,43 @@ export function AppContent({
 
   const appTheme = useAppThemeCssVars(bridgeSettings.terminalShellSkin, bridgeSettings.raisedControls);
   const appRootStyle = useMemo(() => buildAppRootContainerStyle(appTheme), [appTheme]);
+  const hostEditor = pageState.kind === 'connection-properties' ? (
+    <ConnectionPropertiesPage
+      embedded={workspacePickerOpen}
+      host={editingHost}
+      draft={editingDraft ?? homeSavedConnections.find(item => item.id === pageState.hostId)}
+      shareableHosts={hosts}
+      quickActions={quickActions}
+      shortcutActions={shortcutActions}
+      bridgeSettings={bridgeSettings}
+      onImportConnectionLink={handleImportConnectionShareLink}
+      onSave={handleSaveHost}
+      onCancel={handleCancelHostForm}
+    />
+  ) : null;
 
   return (
     <div style={appRootStyle}>
       <div style={{ width: '100%', height: '100%', overflow: 'hidden' }}>
-        {pageState.kind === 'connections' && (
-          <ConnectionsPage
-            savedConnections={homeSavedConnections}
-            activeSessions={tuiHomeSessions}
-            streamControlSessions={streamControlSessions}
-            activeSessionId={terminalActiveSession?.id || null}
-            relayDevices={relayDevices}
-            onResumeSession={handleResumeHomeSession}
-            onOpenSavedConnection={handleOpenSavedConnection}
-            onRequestStreamTargets={requestRemoteWindowTargets}
-            onConnectStreamTarget={handleConnectStreamTarget}
-            onPrepareStreamHost={handlePrepareStreamHost}
-            onOpenSettings={handleOpenSettingsPage}
-            onAddConnection={handleAddConnection}
-            focusSettingsButtonNonce={connectionsFocusNonce}
-            onFocusSettingsButtonConsumed={handleConsumeConnectionsFocus}
-          />
+        {pageState.kind === 'connections' && !workspacePickerOpen && (
+          <main className="workspace-empty" data-testid="workspace-home">
+            <h1>ZTerm</h1>
+            {hasWorkspace && <button type="button" className="workspace-primary" onClick={ensureTerminalPageVisible}>恢复上次布局</button>}
+            <button type="button" className={hasWorkspace ? undefined : 'workspace-primary'}
+              onClick={() => hasWorkspace ? addWorkspace() : openWorkspacePicker(activePage.layout.activePaneId)}>＋ 新建标签</button>
+            {hasWorkspace && <WorkspaceTabStrip tabs={workspaceTabs} onSelect={selectWorkspace} onAdd={addWorkspace} />}
+            <label><input type="checkbox" checked={book.autoRestore}
+              onChange={event => workspaceBook.setAutoRestore(event.currentTarget.checked)} /> 启动时恢复上次布局</label>
+            <button type="button" aria-label="设置和升级" ref={button => {
+              if (button && focusHomeSettings.current) {
+                focusHomeSettings.current = false;
+                button.focus();
+              }
+            }} onClick={handleOpenSettingsPage}>设置</button>
+          </main>
         )}
 
-        {pageState.kind === 'connection-properties' && (
-          <ConnectionPropertiesPage
-            host={editingHost}
-            draft={editingDraft}
-            shareableHosts={hosts}
-            quickActions={quickActions}
-            shortcutActions={shortcutActions}
-            bridgeSettings={bridgeSettings}
-            onImportConnectionLink={handleImportConnectionShareLink}
-            onSave={handleSaveHost}
-            onCancel={handleCancelHostForm}
-          />
-        )}
+        {!workspacePickerOpen && hostEditor}
 
         {pageState.kind === 'settings' && (
           <SettingsPage
@@ -971,8 +1042,68 @@ export function AppContent({
           />
         )}
 
-        {pageState.kind === 'terminal' && (
+        {(pageState.kind === 'terminal' || pageState.kind === 'stream' || (workspacePickerOpen && pageState.kind !== 'settings')) && (
           <TerminalPage
+            key={activePage.id}
+            workspacePickerPaneId={workspacePickerOriginRef.current?.paneId}
+            workspaceControls={streamControlSessions}
+            workspaceHosts={homeSavedConnections}
+            onPrepareStreamHost={handlePrepareStreamHost}
+            workspaceAutoRestore={book.autoRestore}
+            onWorkspaceAutoRestore={workspaceBook.setAutoRestore}
+            onWorkspaceClose={workspaceBook.closeWorkspace}
+            onWorkspaceStreamPlaying={workspaceBook.confirmTarget}
+            workspacePickerContent={workspacePickerOpen ? <>
+              {hostEditor}
+              <div hidden={Boolean(hostEditor)} style={{ height: '100%' }}>
+              <ConnectionsPage
+              key={workspacePickerOriginRef.current?.paneId}
+              workspacePicker
+              savedConnections={homeSavedConnections}
+              activeSessions={tuiHomeSessions}
+              streamControlSessions={streamControlSessions}
+              activeSessionId={terminalActiveSession?.id || null}
+              relayDevices={relayDevices}
+              onResumeSession={attachTui}
+              onListWorkspaceSessions={listWorkspaceSessions}
+              onCancelWorkspaceSession={() => {
+                const origin = workspacePickerOriginRef.current;
+                if (origin) workspacePickerOriginRef.current = { workspaceId: origin.workspaceId, paneId: origin.paneId };
+              }}
+              onOpenSavedConnection={(host, selection) => {
+                const origin = workspacePickerOriginRef.current;
+                if (!origin) return;
+                const request = { ...origin, hostId: host.id };
+                workspacePickerOriginRef.current = request;
+                handleOpenSavedConnection(host, {
+                  selection,
+                  current: () => workspacePickerOriginRef.current === request,
+                  opened: sessionId => {
+                    if (workspacePickerOriginRef.current !== request) return;
+                    workspaceBook.attachContent(request.workspaceId, request.paneId, sessionId,
+                      { kind: 'tui', sessionId, connectionRef: request.hostId });
+                    dismissWorkspacePicker();
+                  },
+                });
+              }}
+              onPrepareStreamHost={handlePrepareStreamHost}
+              onRequestStreamTargets={requestRemoteWindowTargets}
+              onConnectStreamTarget={handleConnectStreamTarget}
+              onOpenSettings={handleOpenSettingsPage}
+              onAddConnection={handleAddConnection}
+              onEditConnection={handleEdit}
+              onDismissPicker={dismissWorkspacePicker}
+              />
+              </div>
+            </> : null}
+            workspaceId={workspaceBook.activePage.id}
+            workspaceLayout={workspaceBook.activePage.layout}
+            workspaceTabs={workspaceTabs}
+            onWorkspaceLayoutChange={(layout) => workspaceBook.setLayout(workspaceBook.activePage.id, layout)}
+            onWorkspaceSelect={selectWorkspace}
+            onWorkspaceAdd={addWorkspace}
+            onAddWorkspaceContent={openWorkspacePicker}
+            pipBlocked={Boolean(pickerMode || appDialog || permissionChecklist.isOpen || availableManifest || readyUpdatePromptVisible)}
             appForegroundActive={appForegroundActive}
             sessions={terminalSessions}
             sessionGroups={sessionGroups}
@@ -988,10 +1119,9 @@ export function AppContent({
             onForceRelaySession={handleForceRelaySession}
             onUseAutoSession={handleUseAutoSession}
             onUseWebSocketSession={handleUseWebSocketSession}
-            onOpenConnections={() => {
-              setActiveStreamSessionId(null);
+            onOpenConnections={(entryMode) => {
               setPendingStreamLaunchIntent(null);
-              handleOpenConnectionsPageWithAudit();
+              handleOpenConnectionsPageWithAudit(entryMode);
             }}
             onOpenQuickTabPicker={handleOpenQuickTabPicker}
             onOpenDrawerRemoteSession={handleOpenGroupSession}

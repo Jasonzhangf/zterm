@@ -2690,6 +2690,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zterm-core"
+version = "0.1.0"
+dependencies = [
+ "appsdk-table-engine",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "zterm-hotkey-tap"
 version = "0.1.0"
 
@@ -2720,6 +2729,7 @@ dependencies = [
  "tracing-subscriber",
  "zterm-capture-vt",
  "zterm-clipboard",
+ "zterm-core",
  "zterm-input",
  "zterm-protocol",
  "zterm-virtual-mic",

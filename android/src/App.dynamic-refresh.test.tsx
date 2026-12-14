@@ -692,6 +692,9 @@ const terminalPageRenderSpy = vi.fn();
 
 vi.mock('./pages/TerminalPage', () => ({
   TerminalPage: React.memo(({
+    workspacePickerContent,
+    workspaceLayout,
+    onAddWorkspaceContent,
     activeSession,
     sessions,
     inputResetEpochBySession,
@@ -713,13 +716,16 @@ vi.mock('./pages/TerminalPage', () => ({
     renderTerminalShell,
     resolveFileBrowserSessionPort,
   }: {
+    workspacePickerContent?: React.ReactNode;
+    workspaceLayout?: { activePaneId: string };
+    onAddWorkspaceContent?: (paneId: string) => void;
     activeSession: { id: string; buffer?: { revision?: number } } | null;
     sessions: Array<{ id: string }>;
     inputResetEpochBySession?: Record<string, number>;
     onSwitchSession: (sessionId: string) => void;
     onMoveSession: (sessionId: string, toIndex: number) => void;
     onCloseSession: (sessionId: string) => void;
-    onOpenConnections: () => void;
+    onOpenConnections: (entryMode?: 'stream') => void;
     onTerminalInput?: (sessionId: string, data: string) => void;
     onTerminalWidthModeChange?: (sessionId: string, mode: 'adaptive-phone' | 'mirror-fixed', cols?: number | null) => void;
     onSessionDrawerFilterConfigChange?: (config: unknown) => void;
@@ -747,6 +753,8 @@ vi.mock('./pages/TerminalPage', () => ({
     });
     return (
       <div>
+        {workspacePickerContent}
+        <button type="button" onClick={() => onAddWorkspaceContent?.(workspaceLayout!.activePaneId)}>添加面板内容</button>
         <div data-testid="terminal-revision">{activeRevision}</div>
         <div data-testid="terminal-active-session-id">{activeSession?.id || ''}</div>
         <div data-testid="terminal-active-body-marker">{activeBodyMarker}</div>
@@ -837,6 +845,7 @@ vi.mock('./pages/TerminalPage', () => ({
         >
           open-connections
         </button>
+        <button type="button" onClick={() => onOpenConnections('stream')}>exit-stream</button>
         <button
           type="button"
           data-testid="send-draft-to-second-tab"
@@ -868,6 +877,7 @@ vi.mock('./pages/TerminalPage', () => ({
       .join('||');
     const equal = (
       prevActiveId === nextActiveId
+      && prev.workspacePickerContent === next.workspacePickerContent
       && prevSessionIds === nextSessionIds
       && prevRevision === nextRevision
       && prevInputResetEpoch === nextInputResetEpoch
@@ -955,12 +965,16 @@ describe('App dynamic refresh matrix', () => {
     }
   });
 
-  it('opens a new connection from home and returns home on cancel and save', async () => {
+  it('opens a new connection in the workspace picker and returns to it on cancel and save', async () => {
     const setBridgeSettings = makeBridgeSettingsSetter();
     render(<AppContent bridgeSettings={{ servers: [] } as any} setBridgeSettings={setBridgeSettings} />);
 
     fireEvent.click(screen.getByTestId('open-connections'));
+    expect(screen.queryByRole('button', { name: '新建连接' })).toBeNull();
+    fireEvent.click(screen.getByText('＋ 新建标签'));
+    const mountedWorkspace = screen.getByTestId('terminal-shell-slot');
     fireEvent.click(await screen.findByRole('button', { name: '新建连接' }));
+    expect(screen.getByTestId('terminal-shell-slot')).toBe(mountedWorkspace);
     expect(screen.getByTestId('connection-properties').getAttribute('data-host-id')).toBe('');
     expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE) || '{}')).toEqual({
       kind: 'connection-properties',
@@ -1109,10 +1123,7 @@ describe('App dynamic refresh matrix', () => {
     );
 
     fireEvent.click(screen.getByTestId('open-connections'));
-    await waitFor(() => expect(connectionsPageHarness.readProps()).toBeTruthy());
-    act(() => {
-      connectionsPageHarness.readProps()?.onOpenSettings?.();
-    });
+    fireEvent.click(screen.getByRole('button', { name: '设置和升级' }));
     await waitFor(() => expect(settingsPageHarness.readProps()).toBeTruthy());
     expect(settingsPageHarness.readProps().renderSettingsUpdate).toBe(renderSettingsUpdate);
     expect(renderSettingsUpdate).not.toHaveBeenCalled();
@@ -1177,38 +1188,39 @@ describe('App dynamic refresh matrix', () => {
 
     fireEvent.click(screen.getByTestId('open-connections'));
 
-    await waitFor(() => expect(connectionsPageHarness.readProps()).toBeTruthy());
-    expect(connectionsPageHarness.readProps()?.focusSettingsButtonNonce).toBe(0);
+    expect(screen.getByTestId('workspace-home')).toBeTruthy();
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: '设置和升级' }));
+    expect(connectionsPageHarness.readProps()).toBeNull();
+  });
+
+  it('keeps the host list out of the home route and exposes TUI in the new tab picker after stream exit', async () => {
+    render(<AppContent bridgeSettings={{ servers: [] } as any} setBridgeSettings={makeBridgeSettingsSetter()} />);
+    expect(screen.getByTestId('terminal-revision')).toBeTruthy();
+    fireEvent.click(screen.getByText('exit-stream'));
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE)!)).toEqual({ kind: 'connections', entryMode: 'stream' });
+    expect(connectionsPageHarness.readProps()).toBeNull();
+    fireEvent.click(screen.getByText('＋ 新建标签'));
+    expect(connectionsPageHarness.readProps().workspacePicker).toBe(true);
+    expect(connectionsPageHarness.readProps().activeSessions.map((s: { id: string }) => s.id)).toContain('s1');
+    expect(settingsPageHarness.readProps()).toBeNull();
   });
 
   it('consumes Settings Back focus before a later Terminal-to-Home navigation', async () => {
     render(<AppContent bridgeSettings={{ servers: [] } as any} setBridgeSettings={makeBridgeSettingsSetter()} />);
 
     fireEvent.click(screen.getByTestId('open-connections'));
-    await waitFor(() => expect(connectionsPageHarness.readProps()).toBeTruthy());
-
-    act(() => {
-      connectionsPageHarness.readProps()?.onOpenSettings?.();
-    });
+    fireEvent.click(screen.getByRole('button', { name: '设置和升级' }));
     await waitFor(() => expect(settingsPageHarness.readProps()).toBeTruthy());
 
     act(() => {
       settingsPageHarness.readProps()?.onBack?.();
     });
-    await waitFor(() => expect(connectionsPageHarness.readProps()?.focusSettingsButtonNonce).toBe(1));
-
-    act(() => {
-      connectionsPageHarness.readProps()?.onFocusSettingsButtonConsumed?.();
-    });
-    await waitFor(() => expect(connectionsPageHarness.readProps()?.focusSettingsButtonNonce).toBe(0));
-
-    act(() => {
-      connectionsPageHarness.readProps()?.onResumeSession?.('s1');
-    });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '设置和升级' })));
+    fireEvent.click(screen.getByText('恢复上次布局'));
     await waitFor(() => expect(screen.getByTestId('terminal-revision')).toBeTruthy());
 
     fireEvent.click(screen.getByTestId('open-connections'));
-    await waitFor(() => expect(connectionsPageHarness.readProps()?.focusSettingsButtonNonce).toBe(0));
+    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: '设置和升级' }));
   });
 
   it('persists Settings save width mode from the draft instead of stale current settings', async () => {
@@ -1221,10 +1233,7 @@ describe('App dynamic refresh matrix', () => {
     render(<AppContent bridgeSettings={bridgeSettings} setBridgeSettings={setBridgeSettings} />);
 
     fireEvent.click(screen.getByTestId('open-connections'));
-    await waitFor(() => expect(connectionsPageHarness.readProps()).toBeTruthy());
-    act(() => {
-      connectionsPageHarness.readProps()?.onOpenSettings?.();
-    });
+    fireEvent.click(screen.getByRole('button', { name: '设置和升级' }));
 
     await waitFor(() => expect(screen.getByTestId('save-settings-adaptive-width')).toBeTruthy());
     fireEvent.click(screen.getByTestId('save-settings-adaptive-width'));
@@ -1443,7 +1452,13 @@ describe('App dynamic refresh matrix', () => {
     expect(fetchTmuxSessionsMock).not.toHaveBeenCalled();
   });
 
-  it('projects active Sessions on Home without reviving group management or tab persistence', async () => {
+  function openContentPicker() {
+    expect(screen.queryByText('新建连接')).toBeNull();
+    fireEvent.click(screen.getByText('添加面板内容'));
+    expect(connectionsPageHarness.readProps()?.workspacePicker).toBe(true);
+  }
+
+  it('projects active Sessions in the pane picker without reviving group management or tab persistence', async () => {
     localStorage.setItem(STORAGE_KEYS.ACTIVE_PAGE, JSON.stringify({ kind: 'connections' }));
     sessionHarness.update(
       {
@@ -1458,7 +1473,8 @@ describe('App dynamic refresh matrix', () => {
       <AppContent bridgeSettings={{ servers: [] } as any} setBridgeSettings={vi.fn()} />,
     );
 
-    await waitFor(() => expect(connectionsPageHarness.readProps()).toBeTruthy());
+    openContentPicker();
+    openTerminalPageSpy.mockClear();
     const props = connectionsPageHarness.readProps();
     expect(props.activeSessions.map((session: { id: string }) => session.id)).toEqual(['s1', 's2']);
     expect(props.activeSessionId).toBe('s1');
@@ -1473,7 +1489,10 @@ describe('App dynamic refresh matrix', () => {
       props.onResumeSession('s2');
     });
     expect(sessionHarness.switchSession).toHaveBeenCalledWith('s2', { refreshSource: 'explicit-resume' });
-    expect(openTerminalPageSpy).toHaveBeenCalledTimes(1);
+    expect(openTerminalPageSpy).not.toHaveBeenCalled();
+    expect(screen.queryByText('新建连接')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('zterm:workspace-book')!).pages[0].layout.panes[0].tabs[0].content)
+      .toMatchObject({ kind: 'tui', sessionId: 's2' });
   });
 
   it('projects bridge server presets on Home and opens them directly without requiring Relay login', async () => {
@@ -1497,7 +1516,7 @@ describe('App dynamic refresh matrix', () => {
       <AppContent bridgeSettings={bridgeSettings as any} setBridgeSettings={makeBridgeSettingsSetter()} />,
     );
 
-    await waitFor(() => expect(connectionsPageHarness.readProps()).toBeTruthy());
+    openContentPicker();
     const props = connectionsPageHarness.readProps();
     expect(props.relaySettings).toBeUndefined();
     expect(props.savedConnections).toEqual([
@@ -1583,7 +1602,7 @@ describe('App dynamic refresh matrix', () => {
       <AppContent bridgeSettings={{ servers: [] } as any} setBridgeSettings={vi.fn()} />,
     );
 
-    await waitFor(() => expect(connectionsPageHarness.readProps()).toBeTruthy());
+    openContentPicker();
     const props = connectionsPageHarness.readProps();
     const relayHost = props.savedConnections[0];
 
@@ -1596,6 +1615,7 @@ describe('App dynamic refresh matrix', () => {
 
     fetchTmuxSessionCatalogMock.mockClear();
     sessionHarness.createSession.mockClear();
+    sessionHarness.createSession.mockReturnValueOnce('runtime:mac-studio:tailscale');
     await act(async () => {
       props.onOpenSavedConnection(relayHost);
       await Promise.resolve();
@@ -1677,7 +1697,7 @@ describe('App dynamic refresh matrix', () => {
       <AppContent bridgeSettings={bridgeSettings as any} setBridgeSettings={makeBridgeSettingsSetter()} />,
     );
 
-    await waitFor(() => expect(connectionsPageHarness.readProps()).toBeTruthy());
+    openContentPicker();
     const props = connectionsPageHarness.readProps();
     sessionHarness.createSession.mockClear();
     createTmuxSessionMock.mockClear();
@@ -2287,10 +2307,7 @@ describe('App dynamic refresh matrix', () => {
     render(<AppContent bridgeSettings={{ servers: [] } as any} setBridgeSettings={vi.fn()} />);
 
     fireEvent.click(screen.getByTestId('open-connections'));
-    await waitFor(() => expect(connectionsPageHarness.readProps()).toBeTruthy());
-    act(() => {
-      connectionsPageHarness.readProps()?.onOpenSettings?.();
-    });
+    fireEvent.click(screen.getByRole('button', { name: '设置和升级' }));
     await waitFor(() => expect(settingsPageHarness.readProps()).toBeTruthy());
 
     act(() => {

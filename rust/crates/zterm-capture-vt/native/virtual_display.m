@@ -72,7 +72,8 @@ void *zterm_vdisp_create(
         );
         desc.vendorID = 0x5A54;  // "ZT"
         desc.productID = 0x0001;
-        desc.serialNum = 0x0001;
+        // WindowServer can retain a previous mode for a reused display identity.
+        desc.serialNum = arc4random_uniform(UINT32_MAX - 1) + 1;
 
         CGVirtualDisplay *display = [[dispCls alloc] initWithDescriptor:desc];
         if (!display || display.displayID == 0) {
@@ -89,7 +90,22 @@ void *zterm_vdisp_create(
             return NULL;
         }
 
-        return (void *)CFBridgingRetain(display);
+        // A descriptor can report the requested bounds before WindowServer has
+        // attached the display. Do not use that provisional origin for input.
+        CGDirectDisplayID did = display.displayID;
+        const NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 3.0;
+        do {
+            CGDirectDisplayID main = CGMainDisplayID();
+            CGRect frame = CGDisplayBounds(did);
+            if (did != main && CGDisplayIsOnline(did) == 1 && CGDisplayIsActive(did) == 1
+                && CGDisplayIsInMirrorSet(did) == 0
+                && frame.size.width == logicalW && frame.size.height == logicalH
+                && !CGRectIntersectsRect(frame, CGDisplayBounds(main))) {
+                return (void *)CFBridgingRetain(display);
+            }
+            [NSThread sleepForTimeInterval:0.04];
+        } while (NSProcessInfo.processInfo.systemUptime < deadline);
+        return NULL;
     }
 }
 

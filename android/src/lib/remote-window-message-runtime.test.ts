@@ -10,6 +10,7 @@ import {
   REMOTE_WINDOW_STREAM_START_REQUEST_TIMEOUT_MS,
   REMOTE_WINDOW_TARGETS_REQUEST_TIMEOUT_MS,
 } from './remote-window-message-runtime';
+import { encoderBudgetConflictSignalChannel } from '@zterm/shared';
 import type { RemoteWindowControlMessage, RemoteWindowInputDeliveryOutcomeV1 } from './remote-window-message-runtime';
 import type { ServerMessage } from './types';
 import type { RemoteWindowStreamTargetManifest } from './types';
@@ -110,7 +111,6 @@ describe('remote window message runtime', () => {
         includeIterm2: true,
       },
     });
-
     const response = {
       requestId: sent.payload.requestId,
       targets: [],
@@ -318,6 +318,7 @@ describe('remote window message runtime', () => {
         videoProfile: qualityVideoProfile,
       },
     });
+    expect(sent.payload).not.toHaveProperty('workspaceSlotId');
 
     runtime.handleStreamOfferV2({
       requestId: sent.payload.requestId,
@@ -352,6 +353,138 @@ describe('remote window message runtime', () => {
       capture: { source: 'ScreenCaptureKit', frameWidth: 640 },
     });
     expect(runtime.getPendingCount()).toBe(0);
+  });
+
+  it('uses a caller-owned workspace slot in the existing client instance id', () => {
+    const sendSocketPayload = vi.fn();
+    const runtime = createRemoteWindowMessageRuntime({
+      now: () => 46,
+      setTimeoutFn: vi.fn(() => 11) as any,
+      clearTimeoutFn: vi.fn() as any,
+    });
+
+    void runtime.requestStreamStart('session-1', {
+      ws: makeSocket(),
+      streamId: 'stream-pane-right',
+      clientInstanceId: 'android-session-1-focus-workspace-a-pane-right',
+      mediaPlan: 'single-focus',
+      mediaPlanVersion: 2,
+      target: makeTarget(),
+      videoProfile: smoothVideoProfile,
+      sendSocketPayload,
+    });
+
+    const sent = JSON.parse(sendSocketPayload.mock.calls[0][2] as string);
+    expect(sent.payload).toMatchObject({
+      streamId: 'stream-pane-right',
+      clientInstanceId: 'android-session-1-focus-workspace-a-pane-right',
+    });
+  });
+
+  it('keeps concurrent workspace pane starts on separate client slots', () => {
+    const sendSocketPayload = vi.fn();
+    const runtime = createRemoteWindowMessageRuntime({
+      now: () => 47,
+      setTimeoutFn: vi.fn(() => 12) as any,
+      clearTimeoutFn: vi.fn() as any,
+    });
+    const common = {
+      ws: makeSocket(),
+      mediaPlan: 'single-focus' as const,
+      mediaPlanVersion: 2 as const,
+      target: makeTarget(),
+      videoProfile: smoothVideoProfile,
+      sendSocketPayload,
+    };
+
+    void runtime.requestStreamStart('session-1', {
+      ...common,
+      streamId: 'stream-left',
+      clientInstanceId: 'android-session-1-focus-workspace-a-pane-left',
+    });
+    void runtime.requestStreamStart('session-1', {
+      ...common,
+      streamId: 'stream-right',
+      clientInstanceId: 'android-session-1-focus-workspace-a-pane-right',
+    });
+
+    const payloads = sendSocketPayload.mock.calls.map((call) => JSON.parse(call[2] as string).payload);
+    expect(payloads.map((payload) => payload.clientInstanceId)).toEqual([
+      'android-session-1-focus-workspace-a-pane-left',
+      'android-session-1-focus-workspace-a-pane-right',
+    ]);
+    expect(new Set(payloads.map((payload) => payload.streamId)).size).toBe(2);
+  });
+
+  it('keeps an encoder conflict attached to the failed pane start and sends eviction only with that retry', async () => {
+    const sendSocketPayload = vi.fn();
+    const runtime = createRemoteWindowMessageRuntime({
+      now: () => 48,
+      setTimeoutFn: vi.fn(() => 13) as any,
+      clearTimeoutFn: vi.fn() as any,
+    });
+    const conflicts: Array<{ failedStreamId: string }> = [];
+    const unsubscribe = encoderBudgetConflictSignalChannel.subscribe((detail) => {
+      conflicts.push(detail);
+    });
+    const common = {
+      ws: makeSocket(),
+      mediaPlan: 'single-focus' as const,
+      mediaPlanVersion: 2 as const,
+      target: makeTarget(),
+      videoProfile: smoothVideoProfile,
+      sendSocketPayload,
+    };
+    const paneA = runtime.requestStreamStart('session-1', {
+      ...common,
+      streamId: 'pane-a-failed',
+      clientInstanceId: 'android-session-1-focus-pane-a',
+    });
+    const paneB = runtime.requestStreamStart('session-1', {
+      ...common,
+      streamId: 'pane-b-failed',
+      clientInstanceId: 'android-session-1-focus-pane-b',
+    });
+    const starts = sendSocketPayload.mock.calls.map((call) => JSON.parse(call[2] as string).payload);
+
+    runtime.handleError({
+      requestId: starts[0].requestId,
+      streamId: 'pane-a-failed',
+      code: 'remote_window_encoder_budget_exceeded',
+      message: 'encoder full',
+      maxEncoders: 2,
+      activeStreams: [],
+    });
+    await expect(paneA).rejects.toMatchObject({ name: 'remote_window_encoder_budget_exceeded' });
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]?.failedStreamId).toBe('pane-a-failed');
+    expect(runtime.getPendingCount()).toBe(1);
+
+    const retrySend = vi.fn();
+    void runtime.requestStreamStart('session-1', {
+      ...common,
+      streamId: 'pane-a-retry',
+      evictStreamId: 'evict-1',
+      sendSocketPayload: retrySend,
+    });
+    const retry = JSON.parse(retrySend.mock.calls[0][2] as string).payload;
+    expect(retry).toMatchObject({ streamId: 'pane-a-retry', evictStreamId: 'evict-1' });
+    const unrelated = vi.fn();
+    void runtime.requestStreamStart('session-1', { ...common, streamId: 'pane-c', sendSocketPayload: unrelated });
+    expect(JSON.parse(unrelated.mock.calls[0][2] as string).payload).not.toHaveProperty('evictStreamId');
+    expect(runtime.getPendingCount()).toBe(3);
+
+    runtime.handleError({
+      requestId: starts[1].requestId,
+      streamId: 'pane-b-failed',
+      code: 'remote_window_encoder_budget_exceeded',
+      message: 'another conflict',
+      maxEncoders: 2,
+      activeStreams: [],
+    });
+    await expect(paneB).rejects.toMatchObject({ name: 'remote_window_encoder_budget_exceeded' });
+    expect(conflicts.map(detail => detail.failedStreamId)).toEqual(['pane-a-failed', 'pane-b-failed']);
+    unsubscribe();
   });
 
   it('rejects stream start errors and does not turn them into catalog success', async () => {

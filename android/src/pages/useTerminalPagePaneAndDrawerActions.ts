@@ -8,7 +8,7 @@ import {
   type TerminalSessionGroupSlotName,
 } from '../lib/session-group-viewport';
 import type { SessionViewportModeStore } from '../lib/session-viewport-mode-store';
-import type { Session, TerminalViewportChangeHandler } from '../lib/types';
+import type { AndroidWorkspaceTab, Session, TerminalViewportChangeHandler } from '../lib/types';
 import type {
   TerminalSessionDrawerItem,
 } from '../lib/plugin-session-drawer/session-drawer-contract';
@@ -20,7 +20,7 @@ const SESSION_DRAWER_SELECTED_HOST_STORAGE_KEY = 'zterm:session-drawer-selected-
 interface WorkspacePaneLike {
   id: string;
   activeTabId: string | null;
-  tabs: Array<{ id: string; sessionId: string }>;
+  tabs: AndroidWorkspaceTab[];
 }
 
 interface DrawerCloseDialogState {
@@ -39,6 +39,7 @@ export interface UseTerminalPagePaneAndDrawerActionsParams {
     panes: WorkspacePaneLike[];
   };
   setSplitCount: (count: number) => void;
+  attachWorkspaceSessions?: (ids: string[], paneId: string) => void;
   switchTabInPane: (paneId: string, tabId: string) => void;
   findPaneForSession: (sessionId: string) => WorkspacePaneLike | null;
   assignSessionToPane: (sessionId: string, paneId: string) => void;
@@ -91,6 +92,7 @@ export function useTerminalPagePaneAndDrawerActions(
     splitVisible,
     splitVisibleRef,
     workspace,
+    attachWorkspaceSessions,
     setSplitCount,
     switchTabInPane,
     findPaneForSession,
@@ -184,25 +186,33 @@ export function useTerminalPagePaneAndDrawerActions(
       sessionId: targetSessionId,
       workspacePaneIds: workspace.panes.map((pane) => pane.id),
     });
-    if (targetSessionId && targetSessionId !== activeSessionRef.current?.id) {
+    const binding = targetPane.tabs.find(tab => tab.id === targetPane.activeTabId)?.content;
+    if (targetSessionId && (!binding || binding.kind === 'tui') && targetSessionId !== activeSessionRef.current?.id) {
       onSwitchSession(targetSessionId);
     }
   }, [activeSessionRef, onSwitchSession, setActivePane, workspace.panes]);
 
-  const handleSwitchSessionFromChrome = useCallback((sessionId: string) => {
-    if (splitVisibleRef.current) {
-      const targetPane = findPaneForSession(sessionId);
+  const focusWorkspaceSession = useCallback((sessionId: string) => {
+    const targetPane = findPaneForSession(sessionId);
+    if (!targetPane && attachWorkspaceSessions) {
+      attachWorkspaceSessions([sessionId], workspace.activePaneId);
+      return true;
+    }
+    if (splitVisibleRef.current || targetPane) {
       if (!targetPane) {
         console.error('[TerminalPage] Refused to switch split tab without a pane owner.', {
           sessionId,
           workspacePaneIds: workspace.panes.map((pane) => pane.id),
         });
-        return;
+        return false;
       }
       switchTabInPane(targetPane.id, `tab-${sessionId}`);
     }
-    onSwitchSession(sessionId);
-  }, [findPaneForSession, onSwitchSession, splitVisibleRef, switchTabInPane, workspace.panes]);
+    return true;
+  }, [attachWorkspaceSessions, findPaneForSession, splitVisibleRef, switchTabInPane, workspace.activePaneId, workspace.panes]);
+  const handleSwitchSessionFromChrome = useCallback((sessionId: string) => {
+    if (focusWorkspaceSession(sessionId)) onSwitchSession(sessionId);
+  }, [focusWorkspaceSession, onSwitchSession]);
   handleSwitchSessionFromChromeRef.current = handleSwitchSessionFromChrome;
 
   const activateSessionInViewportSlot = useCallback((sessionId: string) => {
@@ -233,6 +243,7 @@ export function useTerminalPagePaneAndDrawerActions(
       const openedSessionId = onOpenDrawerRemoteSession?.(remoteTarget.target, remoteTarget.sessionName);
       if (typeof openedSessionId === 'string' && openedSessionId.trim()) {
         activateSessionInViewportSlot(openedSessionId.trim());
+        if (attachWorkspaceSessions) focusWorkspaceSession(openedSessionId.trim());
       }
       setSessionDrawerOpen(false);
       return;
@@ -241,6 +252,8 @@ export function useTerminalPagePaneAndDrawerActions(
     setSessionDrawerOpen(false);
   }, [
     activateSessionInViewportSlot,
+    attachWorkspaceSessions,
+    focusWorkspaceSession,
     drawerRemoteSessionsRef,
     handleActivateOpenSessionInViewport,
     handleAssignFocusCellFromDrawer,

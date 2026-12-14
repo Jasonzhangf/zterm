@@ -494,6 +494,14 @@ export const styles: Record<string, CSSProperties> = {
     overflowX: 'auto',
     scrollbarWidth: 'none',
   },
+  workspaceTabs: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 4,
+    minWidth: 0,
+    minHeight: 34,
+    flexShrink: 1,
+  },
   lockedControlStrip: {
     minWidth: 0,
     display: 'flex',

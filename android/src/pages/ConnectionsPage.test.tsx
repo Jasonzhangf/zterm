@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Host, RemoteWindowStreamTargetManifest } from '../lib/types';
 import { recordRemoteStreamHistory } from '@zterm/shared';
 import { ConnectionsPage, type ConnectionsHomeActiveSession } from './ConnectionsPage';
+import { resolveWorkspaceStreamTarget } from './workspace-stream-target';
+import { WorkspaceStreamPane } from './WorkspaceStreamPane';
 
 function makeSavedHost(overrides: Partial<Host> = {}): Host {
   return {
@@ -477,6 +479,235 @@ describe('ConnectionsPage server home', () => {
   });
 });
 
+describe('ConnectionsPage workspace picker', () => {
+  afterEach(cleanup);
+
+  const host = makeSavedHost({ id: 'picker-host', name: 'Picker Mac', daemonHostId: 'picker-daemon' });
+  const session = makeActiveSession({ id: 'picker-session', connectionName: host.name, daemonHostId: host.daemonHostId });
+  const target = (id: string, appBundleId = 'com.google.Chrome', windowId = id): RemoteWindowStreamTargetManifest => ({
+    streamTargetId: id, streamMode: 'interactive', inputRoute: 'os-event', focusPolicy: 'no-focus-steal',
+    videoTarget: { kind: 'app-window', windowId, pid: 42, appBundleId, title: id,
+      windowBoundsTopLeftPx: { x: 10, y: 20, width: 1280, height: 800 } },
+    inputTarget: { kind: 'app-window' },
+    capture: { source: 'ScreenCaptureKit', coordinateSpace: 'macos-top-left-px', scale: 2,
+      createdAt: '2026-12-12T00:00:00Z', displayId: '1',
+      displayBoundsTopLeftPx: { x: 0, y: 0, width: 3024, height: 1964 } },
+  });
+
+  it('resumes the saved target when a retrying control session connects before its deadline', async () => {
+    const saved = target('app');
+    const requestTargets = vi.fn(async () => ({ targets: [saved] }));
+    const renderRemoteWindow = vi.fn(() => null);
+    const props = {
+      slot: 'left', workspaceHosts: [host], onPrepareStreamHost: () => session.id, select: vi.fn(),
+      content: { kind: 'stream', connectionRef: host.id, targetRef: 'app' },
+      overlay: { requestTargets }, renderRemoteWindow, onRequestRemoteWindowStreamStart: vi.fn(),
+    } as unknown as React.ComponentProps<typeof WorkspaceStreamPane>;
+    const waiting = { ...session, state: 'reconnecting', lastError: 'waiting for handshake' } as import('../lib/types').Session;
+    const pane = render(<WorkspaceStreamPane {...props} workspaceControls={[waiting]} />);
+    expect(requestTargets).not.toHaveBeenCalled();
+    await act(async () => pane.rerender(<WorkspaceStreamPane {...props}
+      workspaceControls={[{ ...waiting, state: 'connected', lastError: undefined }]} />));
+    expect(requestTargets).toHaveBeenCalledWith(session.id);
+    expect(renderRemoteWindow).toHaveBeenCalledWith(expect.objectContaining({
+      pendingStreamLaunchIntent: expect.objectContaining({ sessionId: session.id, target: saved }),
+    }));
+  });
+
+  it('keeps a restored control refusal past the deadline and times out only the pending pane', () => {
+    vi.useFakeTimers();
+    try {
+      const prepare = vi.fn(() => session.id);
+      const props = {
+        slot: 'left', workspaceHosts: [host], onPrepareStreamHost: prepare, select: vi.fn(),
+        content: { kind: 'stream', connectionRef: host.id, targetRef: 'app' },
+        overlay: { requestTargets: vi.fn() }, renderRemoteWindow: vi.fn(), onRequestRemoteWindowStreamStart: vi.fn(),
+      } as unknown as React.ComponentProps<typeof WorkspaceStreamPane>;
+      const left = render(<WorkspaceStreamPane {...props} />);
+      render(<WorkspaceStreamPane {...props} slot="right" />);
+      const refused = { ...session, state: 'error', lastError: '401 Unauthorized' } as import('../lib/types').Session;
+      left.rerender(<WorkspaceStreamPane {...props} workspaceControls={[refused]} />);
+      act(() => vi.advanceTimersByTime(13000));
+      expect(within(left.container).getByRole('alert').textContent).toBe(refused.lastError);
+      expect(screen.getByText('连接主机超时')).toBeTruthy();
+      expect(prepare).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reports the control session failure in the originating picker without waiting for a generic timeout', async () => {
+    const failed = { ...session, state: 'error' as const, lastError: '远端主机拒绝连接' };
+    const edit = vi.fn();
+    render(<ConnectionsPage workspacePicker savedConnections={[host]} streamControlSessions={[failed]}
+      onEditConnection={edit}
+      onPrepareStreamHost={() => failed.id} onRequestStreamTargets={vi.fn()} onOpenSettings={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '串流' }));
+    fireEvent.click(screen.getByRole('button', { name: /Picker Mac/ }));
+    expect((await screen.findByRole('alert')).textContent).toContain(failed.lastError);
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '编辑主机' }));
+    expect(edit).toHaveBeenCalledWith(host);
+    expect(screen.getByText('选择主机 · 串流')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows three peer content choices, then host and catalog selection, with cancellation and no home recovery controls', async () => {
+    const connect = vi.fn();
+    const requestTargets = vi.fn(async () => ({ requestId: 'picker-catalog', targets: [target('browser'), target('editor', 'com.example.Editor')] }));
+    const dismiss = vi.fn();
+    const view = render(<ConnectionsPage workspacePicker onDismissPicker={dismiss} savedConnections={[host]}
+      streamControlSessions={[session]} onPrepareStreamHost={vi.fn(() => session.id)}
+      onRequestStreamTargets={requestTargets} onConnectStreamTarget={connect} onOpenSettings={vi.fn()} />);
+
+    const choices = screen.getByTestId('workspace-picker-types');
+    expect(within(choices).getAllByRole('button').map((button) => button.textContent?.trim()))
+      .toEqual(['TUI', '串流', '浏览器']);
+    expect(screen.queryByTestId('resume-last-stream-card')).toBeNull();
+    expect(screen.queryByTestId('home-network-policy-bar')).toBeNull();
+    expect(screen.queryByTestId('saved-connection-open')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '浏览器' }));
+    fireEvent.click(screen.getByRole('button', { name: /Picker Mac/ }));
+    await screen.findByTestId('workspace-picker-target-list');
+    expect(requestTargets).toHaveBeenCalledWith(session.id);
+    expect(screen.getAllByTestId('workspace-picker-target')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('workspace-picker-target'));
+    expect(connect).toHaveBeenCalledWith(session.id, target('browser'), 'host-browser');
+
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    view.rerender(<ConnectionsPage workspacePicker onDismissPicker={vi.fn()} savedConnections={[host]}
+      streamControlSessions={[session]} onRequestStreamTargets={requestTargets}
+      onConnectStreamTarget={connect} onOpenSettings={vi.fn()} />);
+    expect(screen.getByTestId('workspace-picker-types')).toBeTruthy();
+    expect(requestTargets).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands an existing host TUI session to the originating-pane attach callback', () => {
+    const resume = vi.fn();
+    const openHost = vi.fn();
+    render(<ConnectionsPage workspacePicker onDismissPicker={vi.fn()} savedConnections={[host]}
+      activeSessions={[session]} onResumeSession={resume} onOpenSavedConnection={openHost}
+      onRequestStreamTargets={vi.fn()} onConnectStreamTarget={vi.fn()} onOpenSettings={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'TUI' }));
+    fireEvent.click(screen.getByRole('button', { name: /Picker Mac/ }));
+    expect(resume).toHaveBeenCalledWith(session.id);
+    expect(openHost).not.toHaveBeenCalled();
+  });
+
+  it('shows the remote directory and a create action even with a single connected TUI', async () => {
+    const open = vi.fn();
+    const resume = vi.fn();
+    const cancel = vi.fn();
+    render(<ConnectionsPage workspacePicker savedConnections={[host]} activeSessions={[session]}
+      onListWorkspaceSessions={async () => [session.sessionName, 'remote-second']}
+      onCancelWorkspaceSession={cancel} onOpenSavedConnection={open}
+      onResumeSession={resume} onOpenSettings={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'TUI' }));
+    fireEvent.click(screen.getByRole('button', { name: /Picker Mac/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'remote-second' }));
+    expect(resume).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledWith(host, { name: 'remote-second' });
+    fireEvent.click(screen.getByRole('button', { name: '新建终端会话' }));
+    expect(open).toHaveBeenLastCalledWith(host, { create: true });
+    cancel.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '返回主机' }));
+    fireEvent.click(screen.getByRole('button', { name: '返回内容类型' }));
+    fireEvent.click(screen.getByRole('button', { name: '浏览器' }));
+    expect(cancel).toHaveBeenCalled();
+    expect(screen.getByText('选择主机 · 浏览器')).toBeTruthy();
+  });
+
+  it('lets two terminal panes choose different sessions on one host', () => {
+    const resume = vi.fn();
+    const other = { ...session, id: 'another', sessionName: 'another', title: 'another' };
+    render(<ConnectionsPage workspacePicker savedConnections={[host]} activeSessions={[session, other]}
+      onResumeSession={resume} onOpenSettings={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'TUI' }));
+    fireEvent.click(screen.getByRole('button', { name: /Picker Mac/ }));
+    expect(resume).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /another/ }));
+    expect(resume).toHaveBeenCalledWith('another');
+  });
+
+  it('does not attach a control transport as a terminal', () => {
+    const resume = vi.fn();
+    const open = vi.fn();
+    render(<ConnectionsPage workspacePicker savedConnections={[host]} streamControlSessions={[session]}
+      onResumeSession={resume} onOpenSavedConnection={open} onOpenSettings={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'TUI' }));
+    fireEvent.click(screen.getByRole('button', { name: /Picker Mac/ }));
+    expect(resume).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledWith(host);
+  });
+
+  it('waits for the selected control connection and reads its catalog exactly once', async () => {
+    const prepare = vi.fn(() => session.id);
+    const request = vi.fn(async () => ({ requestId: 'catalog', targets: [target('editor')] }));
+    const props = { workspacePicker: true, savedConnections: [host], onPrepareStreamHost: prepare,
+      onRequestStreamTargets: request, onOpenSettings: vi.fn() };
+    const view = render(<ConnectionsPage {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: '串流' }));
+    fireEvent.click(screen.getByRole('button', { name: /Picker Mac/ }));
+    expect(prepare).toHaveBeenCalledWith(host);
+    view.rerender(<ConnectionsPage {...props} streamControlSessions={[{ ...session, id: 'wrong' }]} />);
+    expect(request).not.toHaveBeenCalled();
+    view.rerender(<ConnectionsPage {...props} streamControlSessions={[session]} />);
+    await screen.findByTestId('workspace-picker-target');
+    expect(request).toHaveBeenCalledWith(session.id);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps virtual display candidates out of TUI selection and requires an explicit supported virtual target', () => {
+    const virtual = { ...target('app-window:0:display:virtual:1280x800', 'com.zterm.virtual-display', 'display:virtual:1280x800'), videoTarget: { ...target('x').videoTarget, windowId: 'display:virtual:1280x800', pid: 0, appBundleId: 'com.zterm.virtual-display' } };
+    const app = target('editor', 'com.example.Editor');
+    expect(resolveWorkspaceStreamTarget([app, virtual], virtual.streamTargetId, 'stream')).toBe(virtual);
+    expect(resolveWorkspaceStreamTarget([virtual], virtual.streamTargetId, 'host-browser')).toBeNull();
+    expect(resolveWorkspaceStreamTarget([virtual], virtual.streamTargetId, 'stream')).toBe(virtual);
+    expect(resolveWorkspaceStreamTarget([virtual], 'missing', 'stream')).toBeNull();
+  });
+
+  it('explains that an older Mac needs virtual display support instead of falling back to a physical display', async () => {
+    render(<ConnectionsPage workspacePicker onDismissPicker={vi.fn()} savedConnections={[host]}
+      streamControlSessions={[session]} onRequestStreamTargets={async () => ({ requestId: 'old-mac', targets: [target('editor', 'com.example.Editor')] })}
+      onConnectStreamTarget={vi.fn()} onOpenSettings={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '串流' }));
+    fireEvent.click(screen.getByRole('button', { name: /Picker Mac/ }));
+    await screen.findByTestId('workspace-picker-target-list');
+    const notice = await screen.findByText(/需要新版 Mac 主机支持/);
+    expect(notice.textContent).toContain('不会回落到物理主屏');
+  });
+
+  it('submits the selected virtual display dimensions and rejects invalid values', async () => {
+    const virtual = { ...target('app-window:0:display:virtual:1280x800', 'com.zterm.virtual-display', 'display:virtual:1280x800'), videoTarget: { ...target('x').videoTarget, windowId: 'display:virtual:1280x800', pid: 0, appBundleId: 'com.zterm.virtual-display' } };
+    const connect = vi.fn();
+    render(<ConnectionsPage workspacePicker onDismissPicker={vi.fn()} savedConnections={[host]}
+      streamControlSessions={[session]} onRequestStreamTargets={async () => ({ requestId: 'virtual', targets: [virtual] })}
+      onConnectStreamTarget={connect} onOpenSettings={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '串流' }));
+    fireEvent.click(screen.getByRole('button', { name: /Picker Mac/ }));
+    await screen.findByTestId('workspace-picker-target-list');
+    fireEvent.click(screen.getByTestId('workspace-picker-target'));
+    expect(screen.getByLabelText('宽度')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('宽度'), { target: { value: '333' } });
+    fireEvent.click(screen.getByRole('button', { name: /连接/ }));
+    expect(screen.getByText(/偶数且范围为 320–4096/)).toBeTruthy();
+    expect(connect).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '竖屏 800×1280' }));
+    expect((screen.getByLabelText('宽度') as HTMLInputElement).value).toBe('800');
+    expect((screen.getByLabelText('高度') as HTMLInputElement).value).toBe('1280');
+    fireEvent.change(screen.getByLabelText('宽度'), { target: { value: '1440' } });
+    fireEvent.change(screen.getByLabelText('高度'), { target: { value: '2560' } });
+    fireEvent.click(screen.getByRole('button', { name: /连接/ }));
+    expect(connect).toHaveBeenCalledWith(session.id, expect.objectContaining({
+      streamTargetId: 'app-window:0:display:virtual:1440x2560',
+      videoTarget: expect.objectContaining({ windowId: 'display:virtual:1440x2560',
+        windowBoundsTopLeftPx: expect.objectContaining({ width: 1440, height: 2560 }) }),
+    }), 'stream');
+  });
+});
+
 describe('ConnectionsPage active stream selection', () => {
   const host = makeSavedHost();
   const session = makeActiveSession();
@@ -743,6 +974,33 @@ describe('ConnectionsPage successful host app recovery', () => {
     fireEvent.click(await screen.findByTestId('resume-last-stream-button'));
     await screen.findAllByTestId('stream-entry-target-row');
     expect(connect.mock.calls).toEqual([[session.id, success]]);
+  });
+
+  it('shows streamable saved hosts on exit without automatically resuming on mount or foreground', async () => {
+    seed(true);
+    localStorage.setItem('zterm:auto-resume-last-stream:v1', '1');
+    const request = vi.fn(async () => ({ requestId: 'manual', targets: [success] }));
+    const settings = vi.fn();
+    render(<ConnectionsPage initialEntryMode="stream" savedConnections={[host]} streamControlSessions={[session]}
+      onRequestStreamTargets={request} onOpenSettings={settings} />);
+    const chip = await screen.findByTestId('stream-entry-machine-chip');
+    expect(chip.textContent).toContain('Mac Studio');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    try {
+      for (const value of ['hidden', 'visible'] as const) {
+        visibility.mockReturnValue(value);
+        fireEvent(document, new Event('visibilitychange'));
+      }
+      expect(request).not.toHaveBeenCalled();
+      expect(settings).not.toHaveBeenCalled();
+      expect(screen.getByTestId('auto-resume-last-stream-toggle').getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(chip);
+      await screen.findByTestId('stream-entry-target-row');
+      fireEvent.click(screen.getByRole('button', { name: '设置和升级' }));
+      expect(settings).toHaveBeenCalledTimes(1);
+    } finally {
+      visibility.mockRestore();
+    }
   });
 
   it('uses the successful App on cold start', async () => {

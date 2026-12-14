@@ -124,6 +124,22 @@ describe('TerminalStageShell shared PaneStage integration (red baseline)', () =>
       else Reflect.deleteProperty(document.documentElement, 'clientHeight');
     }
   });
+  it('places the content picker in the second pane without replacing the playing first pane', async () => {
+    const { TerminalStageShell } = await import('./TerminalPageStageShell');
+    const pane = (id: string) => ({ id, size: 0.5, tabs: [], activeTabId: '' });
+    const stage = (picker: boolean) => <TerminalStageShell interactiveSession={null} renderedPaneSessions={[]}
+      visiblePaneEntries={[{ pane: pane('p1'), paneIndex: 0, session: null, content: <video data-testid="live" /> },
+        { pane: pane('p2'), paneIndex: 1, session: null, content: <button>{picker ? '选择内容' : '新增'}</button> }]}
+      splitVisible activePaneId="p2" terminalChromeBottomPx={0} terminalKeyboardRequested={false} isAndroid
+      onTerminalInput={vi.fn()} handleTerminalViewportChange={vi.fn()} handleSwipeTab={vi.fn()} handleActiveTerminalActivateInput={vi.fn()}
+      focusNonce={0} terminalFontSize={14} terminalWidthMode="adaptive-phone" absoluteLineNumbersVisible={false}
+      copySelection={{ active: false, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }} onLongPressRow={vi.fn()} />;
+    const view = render(stage(false));
+    const first = screen.getByTestId('live');
+    view.rerender(stage(true));
+    expect(screen.getByText('选择内容')).toBeTruthy();
+    expect(screen.getByTestId('live')).toBe(first);
+  });
   it('routes narrow pane controls to the existing owner and gives input only to the focused pane', async () => {
     const { TerminalStageShell } = await import('./TerminalPageStageShell');
     const session = { id: 's1', state: 'connected', sessionName: 'main' } as any;

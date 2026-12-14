@@ -149,9 +149,10 @@ export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
     defaultTimeoutMs: REMOTE_WINDOW_STREAM_START_REQUEST_TIMEOUT_MS,
     timeoutMessage: 'Remote window stream start timed out',
     matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
-    onErrorMatched: (_meta, payload) => {
+    onErrorMatched: (meta, payload) => {
       if (payload.code === 'remote_window_encoder_budget_exceeded') {
         encoderBudgetConflictSignalChannel.publish({
+          failedStreamId: meta.streamId,
           maxEncoders: payload.maxEncoders ?? 2,
           activeStreams: payload.activeStreams ?? [],
           message: payload.message,
@@ -238,18 +239,6 @@ export function isRemoteWindowControlMessage(msg: ServerMessage): msg is RemoteW
 }
 
 const FALLBACK_CLIENT_INSTANCE_ID = `rw-client-${Math.random().toString(36).slice(2, 10)}`;
-
-let pendingEvictStreamIdForNextStart: string | null = null;
-
-export function setPendingRemoteWindowEvictStreamId(streamId: string | null): void {
-  pendingEvictStreamIdForNextStart = streamId?.trim() || null;
-}
-
-function consumePendingRemoteWindowEvictStreamId(): string | undefined {
-  const next = pendingEvictStreamIdForNextStart;
-  pendingEvictStreamIdForNextStart = null;
-  return next || undefined;
-}
 
 const RELAY_ANDROID_DEVICE_ID_STORAGE_TABLE = createStorageSchemaTable({
   deviceId: {
@@ -809,6 +798,7 @@ export function createRemoteWindowMessageRuntime(input?: {
       mediaPlanVersion: 2;
       iceServers?: Array<Record<string, unknown>>;
       iceTransportPolicy?: 'all' | 'relay';
+      evictStreamId?: string;
       videoProfile: RemoteWindowVideoProfile;
       sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
     }) {
@@ -821,8 +811,7 @@ export function createRemoteWindowMessageRuntime(input?: {
         throw new Error('Remote window stream start requires streamId');
       }
       const requestId = `rw-start-${now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const evictStreamId = (options as { evictStreamId?: string }).evictStreamId?.trim()
-        || consumePendingRemoteWindowEvictStreamId();
+      const evictStreamId = options.evictStreamId?.trim();
       return rpcTable.begin('stream-start', requestId, { sessionId: targetSessionId, streamId }, () => {
         sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
           type: 'remote-window-stream-start-v2-request',

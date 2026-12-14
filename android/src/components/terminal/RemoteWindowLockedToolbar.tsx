@@ -40,6 +40,8 @@ export interface RemoteWindowStreamDebugInfo {
 }
 
 export interface RemoteWindowLockedToolbarProps {
+  workspaceTabs?: ReactNode;
+  webpageZoomEnabled?: boolean;
   openCorner?: RemoteWindowCorner | null;
   onToggleCorner?: (corner: RemoteWindowCorner) => void;
   activeTitle: string;
@@ -146,6 +148,8 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   onCycleQualityDirection,
   onSelectQualityDirection,
   passivePreview = false,
+  workspaceTabs,
+  webpageZoomEnabled = false,
 }, ref) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const setRootRef = useCallback((node: HTMLDivElement | null) => {
@@ -391,6 +395,14 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
     WebkitBackdropFilter: 'blur(16px)',
     padding: '3px 6px',
   };
+  const tabStrip = workspaceTabs ? (
+    <div data-testid="remote-window-workspace-tabs" data-no-drag="true"
+      onPointerDown={event => event.stopPropagation()} onTouchStart={event => event.stopPropagation()}
+      style={{ ...styles.workspaceTabs, ...(isCornerFullscreen ? cornerPillStyle : {}),
+        flex: '1 1 155px', minWidth: 0, maxWidth: 360, overflow: 'hidden', pointerEvents: 'auto' }}>
+      {workspaceTabs}
+    </div>
+  ) : null;
   return (
     <div
       ref={setRootRef}
@@ -447,6 +459,13 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
             </AmbientButton>
             {layoutOpen ? <div className="rw-layout-actions">
                 {tools}
+                {picture && (
+                  <AmbientButton variant="quickbar" type="button" data-no-drag="true"
+                    style={adjusting ? styles.headerModeButtonActive : styles.headerModeButton}
+                    onClick={() => onPictureAction(adjusting ? 'operate' : 'adjust')}>
+                    {adjusting ? '结束调整' : '调整画面'}
+                  </AmbientButton>
+                )}
                 {adjusting ? <AmbientButton variant="quickbar" type="button" onClick={() => onPictureAction('reset')} style={styles.headerModeButton}>还原画面</AmbientButton> : null}
                 <AmbientButton variant="quickbar" type="button" data-testid="remote-window-input-mode-toggle"
                   aria-label={inputMode === 'touch' ? '选择输入模式（当前触控）' : '选择输入模式（当前鼠标）'}
@@ -458,6 +477,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
                 </AmbientButton>
             </div> : null}
             </div>
+            {tabStrip}
             <div
               data-testid="remote-window-corner-target-card"
               className="rw-corner-target-card"
@@ -507,6 +527,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
             </AmbientButton>
           </span>
         </div>}
+        {!isCornerFullscreen && tabStrip}
         {!isCornerFullscreen ? <div data-testid="remote-window-primary-actions" style={{
           ...styles.lockedPrimaryActions,
           flexShrink: toolsInSheet ? 0 : 1,
@@ -533,17 +554,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               >
                 {inputSupported ? '可操作' : '只读'}
               </span>
-              {picture && (
-                <AmbientButton variant="quickbar" type="button" data-no-drag="true"
-                  style={adjusting ? styles.headerModeButtonActive : styles.headerModeButton}
-                  onClick={() => onPictureAction(adjusting ? 'operate' : 'adjust')}>
-                  {adjusting ? '结束调整' : '调整画面'}
-                </AmbientButton>
-              )}
-              {adjusting ? (
-                <AmbientButton variant="quickbar" type="button" data-no-drag="true"
-                  style={styles.headerModeButton} onClick={() => onPictureAction('reset')}>还原画面</AmbientButton>
-              ) : <AmbientButton variant="quickbar"
+              <AmbientButton variant="quickbar"
                 type="button"
                 data-testid="remote-window-input-mode-toggle"
                 data-no-drag="true"
@@ -557,7 +568,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
                 title="选择输入模式：鼠标 / 触控"
               >
                 {inputMode === 'touch' ? '触控' : '鼠标'}
-              </AmbientButton>}
+              </AmbientButton>
             </div>
             <div data-testid="remote-window-tool-group" style={styles.lockedControlGroup}>
               <AmbientButton variant="quickbar"
@@ -624,12 +635,12 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
       @media (orientation: landscape) {
         [data-testid="remote-window-floating-drag-handle"] { display: none !important; }
       }`}</style>
-      {deviceError || adjusting || picture === 'unsupported' ? (
+      {deviceError || adjusting || picture === 'unsupported' || (webpageZoomEnabled && moreOpen) ? (
         <div role="status" style={{ ...cornerPillStyle, pointerEvents: 'none', alignSelf: 'center',
           marginTop: 6, padding: '6px 12px', color: 'var(--zterm-panel-text)', fontSize: 13 }}>
           {deviceError ? '无法识别设备类型，触控不可用' : adjusting
             ? '仅调整本地画面，双指缩放，拖动平移'
-            : '远端暂不支持双指缩放，请点“调整画面”放大本地画面'}
+            : webpageZoomEnabled ? '双指缩放网页' : '远端暂不支持双指缩放，请点“调整画面”放大本地画面'}
         </div>
       ) : null}
       {mode === 'fullscreen' ? (

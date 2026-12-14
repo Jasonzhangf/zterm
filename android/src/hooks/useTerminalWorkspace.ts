@@ -65,6 +65,7 @@ function workspaceStatesEqual(left: AndroidWorkspaceState, right: AndroidWorkspa
       if (
         a.tabs[tabIndex]?.id !== b.tabs[tabIndex]?.id
         || a.tabs[tabIndex]?.sessionId !== b.tabs[tabIndex]?.sessionId
+        || JSON.stringify(a.tabs[tabIndex]?.content) !== JSON.stringify(b.tabs[tabIndex]?.content)
       ) {
         return false;
       }
@@ -262,6 +263,8 @@ export interface UseTerminalWorkspaceOptions {
   viewportHeight?: number;
   maxSplitCount?: number;
   onActivatePaneSession?: (paneId: string, sessionId: string | null) => void;
+  controlledWorkspace?: AndroidWorkspaceState;
+  onWorkspaceChange?: (workspace: AndroidWorkspaceState) => void;
 }
 
 export interface UseTerminalWorkspaceResult {
@@ -321,18 +324,28 @@ export function useTerminalWorkspace({
   viewportHeight,
   maxSplitCount = DEFAULT_MAX_SPLIT_COUNT,
   onActivatePaneSession,
+  controlledWorkspace,
+  onWorkspaceChange,
 }: UseTerminalWorkspaceOptions): UseTerminalWorkspaceResult {
   const sessionIds = sessions.map((session) => session.id);
-  const [workspace, writeWorkspace] = useState<AndroidWorkspaceState>(() => reconcileWorkspaceSplitTree(
-    sessionIds.length > 0
+  const [internalWorkspace, writeWorkspace] = useState<AndroidWorkspaceState>(() => reconcileWorkspaceSplitTree(
+    controlledWorkspace ?? (sessionIds.length > 0
       ? readPersistedWorkspace(sessionIds, activeSessionId)
-      : createWorkspaceFromNoSessions()
+      : createWorkspaceFromNoSessions())
   ));
+  const workspace = controlledWorkspace ?? internalWorkspace;
+  const owner = useRef({ workspace, onWorkspaceChange, controlledWorkspace });
+  owner.current = { workspace, onWorkspaceChange, controlledWorkspace };
   const setWorkspace = useCallback((action: SetStateAction<AndroidWorkspaceState>) => {
-    writeWorkspace((current) => {
+    const apply = (current: AndroidWorkspaceState) => {
       const next = typeof action === 'function' ? action(current) : action;
       return next === current ? current : reconcileWorkspaceSplitTree(next, current.splitTree);
-    });
+    };
+    if (!owner.current.controlledWorkspace) return writeWorkspace(apply);
+    const next = apply(owner.current.workspace);
+    if (next === owner.current.workspace) return;
+    owner.current.workspace = next;
+    owner.current.onWorkspaceChange?.(next);
   }, []);
   const [zoomedPaneId, setZoomedPaneId] = useState<string | null>(null);
   const layoutSnapshotRef = useRef(resolveStaticPaneLayout({
@@ -346,12 +359,12 @@ export function useTerminalWorkspace({
   const currentMaxSplitCount = Math.max(1, maxSplitCount);
 
   useLayoutEffect(() => {
-    setWorkspace((current) => syncWorkspaceWithSessions(current, sessions, activeSessionId));
-  }, [sessions, activeSessionId]);
+    if (!controlledWorkspace) setWorkspace((current) => syncWorkspaceWithSessions(current, sessions, activeSessionId));
+  }, [controlledWorkspace, sessions, activeSessionId, setWorkspace]);
 
   useEffect(() => {
-    persistWorkspace(workspace);
-  }, [workspace]);
+    if (!controlledWorkspace && !onWorkspaceChange) persistWorkspace(workspace);
+  }, [controlledWorkspace, onWorkspaceChange, workspace]);
 
   useEffect(() => {
     const nextLayout = resolveStaticPaneLayout({
@@ -373,7 +386,7 @@ export function useTerminalWorkspace({
     if (zoomedPaneId && (workspace.activePaneId !== zoomedPaneId || !workspace.panes.some((pane) => pane.id === zoomedPaneId))) setZoomedPaneId(null);
   }, [workspace.activePaneId, workspace.panes, zoomedPaneId]);
 
-  const splitAvailable = sessions.length > 0;
+  const splitAvailable = Boolean(controlledWorkspace) || sessions.length > 0;
   const splitVisible = workspace.panes.length >= 2;
   const activePane = resolveActivePane(workspace) as AndroidWorkspacePane | null;
   const activeTab = resolveActiveTab(workspace) as AndroidWorkspaceTab | null;
@@ -511,9 +524,9 @@ export function useTerminalWorkspace({
         });
         return current;
       }
-      let next = restoreSnapshot
+      let next = restoreSnapshot && !owner.current.controlledWorkspace
         ? syncWorkspaceWithSessions(restoreSnapshot, sessions, activeSessionId)
-        : cloneWorkspaceState(current);
+        : cloneWorkspaceState(restoreSnapshot ?? current);
 
       let targetPane = next.panes.find((pane) => pane.id === targetPaneId) || null;
       if (!targetPane) {
@@ -670,19 +683,16 @@ export function useTerminalWorkspace({
     setWorkspace((current) => {
       const source = current.panes.find((pane) => pane.id === paneId);
       if (!source || current.panes.length >= currentMaxSplitCount || !current.splitTree) return current;
-      const movable = [...source.tabs].reverse().find((tab) => tab.id !== source.activeTabId);
+      const movable = controlledWorkspace ? undefined : [...source.tabs].reverse().find((tab) => tab.id !== source.activeTabId);
       const newPane = movable ? createWorkspacePane(movable, 1) : createEmptyWorkspacePane();
-      // Shared split currently requires a real tab. Reconciliation below projects
-      // the authoritative empty pane; never invent a session identity.
-      const structuralTab = movable ?? current.panes.flatMap((pane) => pane.tabs)[0];
-      if (!structuralTab) throw new Error('Cannot split a workspace without an attached session');
       const panes = [...current.panes.map((pane) => pane.id === paneId && movable
         ? { ...pane, tabs: pane.tabs.filter((tab) => tab.id !== movable.id) } : pane), newPane];
       const split = splitTreePane({ tree: current.splitTree, activePaneId: current.activePaneId }, paneId,
-        placement, structuralTab, newPane.id);
-      return { ...current, panes: distributeEvenPaneSizes(panes), splitTree: split.tree };
+        placement, movable ?? null, newPane.id);
+      return { ...current, activePaneId: controlledWorkspace ? newPane.id : current.activePaneId,
+        panes: distributeEvenPaneSizes(panes), splitTree: split.tree };
     });
-  }, [currentMaxSplitCount, setWorkspace, workspace.panes]);
+  }, [controlledWorkspace, currentMaxSplitCount, setWorkspace, workspace.panes]);
   const resizeSplit = useCallback((splitNodeId: string, ratio: number) => {
     setWorkspace((current) => current.splitTree ? {
       ...current,

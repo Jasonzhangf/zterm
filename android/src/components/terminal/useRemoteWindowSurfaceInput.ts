@@ -91,6 +91,8 @@ export interface CompositeCanvasLayout {
 
 export interface UseRemoteWindowSurfaceInputParams {
   state: RemoteWindowOverlayState;
+  browserPageZoomEnabled?: boolean;
+  webpageZoomUnavailable?: boolean;
   remoteWindowInteractionEnabled: boolean;
   touchMode: SurfaceTouchMode;
   touchReady: boolean;
@@ -143,8 +145,15 @@ export const SURFACE_LONG_PRESS_MODE_TABLE = Object.freeze({
   pan: 'pan',
 } as const);
 
+export const BROWSER_PINCH_PAGE_ZOOM_TABLE = Object.freeze({
+  in: { key: '+', code: 'Equal', shiftKey: true },
+  out: { key: '-', code: 'Minus', shiftKey: false },
+} as const);
+
 export function useRemoteWindowSurfaceInput({
   state,
+  browserPageZoomEnabled = false,
+  webpageZoomUnavailable = false,
   remoteWindowInteractionEnabled,
   touchMode,
   touchReady,
@@ -380,6 +389,22 @@ export function useRemoteWindowSurfaceInput({
         };
       },
       'pinch-move': (eff) => {
+        // Browser targets translate pinch into an explicit remote page-zoom
+        // command before any local projection zoom, in both phone and tablet
+        // control modes. Unsupported Hosts report the typed unavailable state.
+        if (!adjusting && (browserPageZoomEnabled || webpageZoomUnavailable)) {
+          if (!eff.commit || !remoteWindowInteractionEnabled || eff.scaleRatio === 1) return;
+          if (webpageZoomUnavailable) {
+            setPicture('unsupported');
+            return;
+          }
+          const command = BROWSER_PINCH_PAGE_ZOOM_TABLE[eff.scaleRatio > 1 ? 'in' : 'out'];
+          dispatchRemoteWindowInputEvents([
+            { kind: 'key', phase: 'down', ...command, metaKey: true },
+            { kind: 'key', phase: 'up', ...command, metaKey: true },
+          ]);
+          return;
+        }
         if (touchMode === 'direct') {
           if (eff.commit) setPicture('unsupported');
           return;
@@ -425,6 +450,7 @@ export function useRemoteWindowSurfaceInput({
       },
       'pinch-end': () => {
         surfacePinchStartRef.current = null;
+        if (!adjusting && (browserPageZoomEnabled || webpageZoomUnavailable)) return;
         commitFullscreenViewport();
       },
     };
@@ -432,6 +458,10 @@ export function useRemoteWindowSurfaceInput({
     handler(effect);
   }, [
     bottomInsetPx,
+    browserPageZoomEnabled,
+    webpageZoomUnavailable,
+    adjusting,
+    dispatchRemoteWindowInputEvents,
     commitFullscreenViewport,
     focusedWindowSlotRef,
     fullscreenDisplayModeRef,

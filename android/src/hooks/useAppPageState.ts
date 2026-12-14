@@ -16,6 +16,9 @@ export { APP_PAGE_STATE_STORAGE_TABLE };
 
 function readPersistedPageState(options?: { allowTerminal?: boolean }): AppPageState {
   const parsed = APP_PAGE_STATE_STORAGE_TABLE.activePage.read();
+  if (parsed?.kind === 'stream' || (parsed?.kind === 'connections' && parsed.entryMode === 'stream')) {
+    return openConnectionsPage('stream');
+  }
   return parsed?.kind === 'terminal' && options?.allowTerminal
     ? openTerminalPage()
     : openConnectionsPage();
@@ -27,7 +30,7 @@ export const BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE: Readonly<
   settings: 'back-to-home',
   'connection-properties': 'back-to-home',
   terminal: 'ignore',
-  stream: 'exit-app',
+  stream: 'ignore', // The mounted remote overlay owns Back, including fullscreen shrink.
   connections: 'exit-app',
 });
 
@@ -40,6 +43,7 @@ interface UseAppPageStateOptions {
   deleteHost: (id: string) => void;
   ensureTerminalPageVisible: () => void;
   syncSavedHostToServerPreset?: (host: Omit<Host, 'id' | 'createdAt'>) => void;
+  restoreWorkspaceOnLaunch?: boolean;
 }
 
 export interface AppPageStateResult {
@@ -53,7 +57,7 @@ export interface AppPageStateResult {
   handleSaveHost: (hostData: Omit<Host, 'id' | 'createdAt'>) => void;
   handleCancelHostForm: () => void;
   handleDelete: (host: Host) => void;
-  handleOpenConnectionsPage: () => void;
+  handleOpenConnectionsPage: (entryMode?: 'stream') => void;
   handleOpenSettingsPage: () => void;
 }
 
@@ -67,16 +71,24 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     deleteHost,
     ensureTerminalPageVisible,
     syncSavedHostToServerPreset,
+    restoreWorkspaceOnLaunch,
   } = options;
 
   const initialPersistedTerminalPageRef = useRef<boolean | null>(null);
   if (initialPersistedTerminalPageRef.current === null) {
-    initialPersistedTerminalPageRef.current =
+    initialPersistedTerminalPageRef.current = restoreWorkspaceOnLaunch !== false &&
       APP_PAGE_STATE_STORAGE_TABLE.activePage.read()?.kind === 'terminal';
   }
-  const initialActiveSessionOwnsTerminal = sessions.some((session) => session.id === runtimeActiveSessionId);
+  const activeSession = useMemo(
+    () => sessions.find((session) => session.id === runtimeActiveSessionId
+      && session.sessionName !== '__zterm_stream_control__') || null,
+    [runtimeActiveSessionId, sessions],
+  );
+  const initialActiveSessionOwnsTerminal = Boolean(activeSession);
   const [pageState, setPageState] = useState<AppPageState>(() =>
-    readPersistedPageState({ allowTerminal: initialActiveSessionOwnsTerminal }),
+    restoreWorkspaceOnLaunch
+      ? openTerminalPage()
+      : readPersistedPageState({ allowTerminal: restoreWorkspaceOnLaunch !== false && initialActiveSessionOwnsTerminal }),
   );
   const navMemoryRef = useRef<AppPageNavMemory>(
     deriveAppPageNavMemory(pageState, initialActiveSessionOwnsTerminal ? runtimeActiveSessionId : null),
@@ -124,24 +136,19 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     };
   }, [dispatchNavEvent]);
 
-  const activeSession = useMemo(
-    () => sessions.find((session) => session.id === runtimeActiveSessionId) || null,
-    [runtimeActiveSessionId, sessions],
-  );
-
   useEffect(() => {
-    if (restoredRouteHandledRef.current || !activeSession) {
+    if (restoredRouteHandledRef.current || !initialPersistedTerminalPageRef.current) {
       return;
     }
+    if (pageState.kind !== 'terminal' && (pageState.kind !== 'connections' || pageState.entryMode)) {
+      restoredRouteHandledRef.current = true;
+      return;
+    }
+    if (!activeSession) return;
     restoredRouteHandledRef.current = true;
-    const persistedPage = readPersistedPageState({ allowTerminal: true });
-    if (persistedPage.kind === 'terminal' || initialPersistedTerminalPageRef.current) {
-      dispatchNavEvent({ type: 'OPEN_TUI_SESSION', sessionId: activeSession.id });
-      ensureTerminalPageVisible();
-      return;
-    }
-    setPageState(persistedPage);
-  }, [activeSession, dispatchNavEvent, ensureTerminalPageVisible, runtimeActiveSessionId, sessions]);
+    dispatchNavEvent({ type: 'OPEN_TUI_SESSION', sessionId: activeSession.id });
+    ensureTerminalPageVisible();
+  }, [activeSession, dispatchNavEvent, ensureTerminalPageVisible, pageState]);
 
   useEffect(() => {
     APP_PAGE_STATE_STORAGE_TABLE.activePage.write(resolvePersistedPageStateTruth(pageState));
@@ -159,11 +166,7 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     [pageState],
   );
 
-  const handleAddConnection = useCallback(() => {
-    dispatchNavEvent({ type: 'OPEN_HOST_PROPS', hostId: null });
-  }, [dispatchNavEvent]);
-
-  const handleEdit = useCallback((host: Host) => {
+  const handleEdit = useCallback((host?: Host) => {
     setPageState((current) => {
       const home =
         current.kind === 'connections'
@@ -171,12 +174,14 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
           : transitionAppPageState(current, navMemoryRef.current, { type: 'BACK_TO_HOME' });
       const next = transitionAppPageState(home.pageState, home.memory, {
         type: 'OPEN_HOST_PROPS',
-        hostId: host.id,
+        hostId: host?.id ?? null,
       });
       navMemoryRef.current = next.memory;
       return next.pageState;
     });
   }, []);
+
+  const handleAddConnection = useCallback(() => handleEdit(), [handleEdit]);
 
   const handleSaveHost = useCallback(
     (hostData: Omit<Host, 'id' | 'createdAt'>) => {
@@ -202,7 +207,11 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     [deleteHost],
   );
 
-  const handleOpenConnectionsPage = useCallback(() => {
+  const handleOpenConnectionsPage = useCallback((entryMode?: 'stream') => {
+    if (entryMode === 'stream') {
+      setPageState(openConnectionsPage(entryMode));
+      return;
+    }
     dispatchNavEvent({ type: 'BACK_TO_HOME' });
   }, [dispatchNavEvent]);
 

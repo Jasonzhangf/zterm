@@ -26,6 +26,18 @@ import {
   type RemoteWindowNetworkPolicy,
 } from '../lib/mobile-ui';
 import type { Host, RemoteWindowStreamTargetManifest, TraversalRelayDeviceSnapshot } from '../lib/types';
+import {
+  resolveWorkspaceStreamTarget,
+  resolveWorkspaceVirtualDisplaySize,
+  isWorkspaceVirtualDisplayTarget,
+  validateWorkspaceVirtualDisplaySize,
+  VIRTUAL_DISPLAY_DIMENSION_MIN,
+  VIRTUAL_DISPLAY_DIMENSION_MAX,
+  VIRTUAL_DISPLAY_AREA_MAX,
+  VIRTUAL_DISPLAY_TARGET_TITLE,
+  WORKSPACE_PICKER_KIND_OPTIONS,
+  type WorkspaceStreamTargetKind,
+} from './workspace-stream-target';
 
 export type { ConnectionsHomeActiveSession } from './connections-page-helpers';
 import {
@@ -91,18 +103,24 @@ const homeEndpoint = {
 };
 
 interface ConnectionsPageProps {
+  workspacePicker?: boolean;
+  onDismissPicker?: () => void;
+  initialEntryMode?: 'tui' | 'stream';
   savedConnections?: Host[];
   activeSessions?: ConnectionsHomeActiveSession[];
   streamControlSessions?: ConnectionsHomeActiveSession[];
   activeSessionId?: string | null;
   relayDevices?: TraversalRelayDeviceSnapshot[];
   onResumeSession?: (sessionId: string) => void;
-  onOpenSavedConnection?: (host: Host) => void;
+  onOpenSavedConnection?: (host: Host, selection?: { name: string } | { create: true }) => void;
+  onListWorkspaceSessions?: (host: Host) => Promise<string[]>;
+  onCancelWorkspaceSession?: () => void;
   onRequestStreamTargets?: (sessionId: string) => Promise<{ requestId: string; targets: RemoteWindowStreamTargetManifest[] }>;
-  onConnectStreamTarget?: (sessionId: string, target: RemoteWindowStreamTargetManifest) => void;
+  onConnectStreamTarget?: (sessionId: string, target: RemoteWindowStreamTargetManifest, kind?: 'stream' | 'host-browser') => void;
   onPrepareStreamHost?: (host: Host) => string | void;
   onOpenSettings: () => void;
   onAddConnection?: () => void;
+  onEditConnection?: (host: Host) => void;
   focusSettingsButtonNonce?: number;
   onFocusSettingsButtonConsumed?: () => void;
 }
@@ -148,6 +166,9 @@ const STREAM_CATALOG_POST_LOAD_OPERATORS: Readonly<
 });
 
 export function ConnectionsPage({
+  workspacePicker = false,
+  onDismissPicker,
+  initialEntryMode = 'tui',
   savedConnections = [],
   activeSessions = [],
   streamControlSessions = [],
@@ -155,11 +176,14 @@ export function ConnectionsPage({
   relayDevices = [],
   onResumeSession,
   onOpenSavedConnection,
+  onListWorkspaceSessions,
+  onCancelWorkspaceSession,
   onRequestStreamTargets,
   onConnectStreamTarget,
   onPrepareStreamHost,
   onOpenSettings,
   onAddConnection,
+  onEditConnection,
   focusSettingsButtonNonce = 0,
   onFocusSettingsButtonConsumed,
 }: ConnectionsPageProps) {
@@ -168,7 +192,7 @@ export function ConnectionsPage({
   const [serverUsage, setServerUsage] = useState<Record<string, ServerUsageRecord>>(() => readServerUsage());
   const [editingAliasKey, setEditingAliasKey] = useState<string | null>(null);
   const [aliasDraft, setAliasDraft] = useState('');
-  const [entryMode, setEntryMode] = useState<'tui' | 'stream'>('tui');
+  const [entryMode, setEntryMode] = useState(initialEntryMode);
   const [selectedStreamTarget, setSelectedStreamTarget] = useState<{ key: string; label: string; host: Host | null; sessionId: string | null } | null>(null);
   const autoEnterStreamRef = useRef(false);
   const pendingActiveTargetRef = useRef<{ host: Host; targetId?: string } | null>(null);
@@ -183,14 +207,25 @@ export function ConnectionsPage({
   const [streamTargetsError, setStreamTargetsError] = useState<string | null>(null);
   const [streamSelectionError, setStreamSelectionError] = useState<string | null>(null);
   const [streamConnectError, setStreamConnectError] = useState<string | null>(null);
+  const [workspacePickerKind, setWorkspacePickerKind] = useState<'tui' | WorkspaceStreamTargetKind | null>(null);
+  const [workspacePickerError, setWorkspacePickerError] = useState<string | null>(null);
+  const [tuiHost, setTuiHost] = useState<Host | null>(null);
+  const [remoteNames, setRemoteNames] = useState<string[] | null>(null);
+  const tuiListEpoch = useRef(0);
+  useEffect(() => () => { tuiListEpoch.current++; }, []);
+  const [workspaceVirtualWidth, setWorkspaceVirtualWidth] = useState('1280');
+  const [workspaceVirtualHeight, setWorkspaceVirtualHeight] = useState('800');
+  const [workspaceVirtualError, setWorkspaceVirtualError] = useState<string | null>(null);
+  const [workspaceVirtualCandidate, setWorkspaceVirtualCandidate] = useState<RemoteWindowStreamTargetManifest | null>(null);
+  const workspacePickerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!focusSettingsButtonNonce) {
+    if (workspacePicker || !focusSettingsButtonNonce) {
       return;
     }
     settingsEntryRef.current?.focus();
     onFocusSettingsButtonConsumed?.();
-  }, [focusSettingsButtonNonce, onFocusSettingsButtonConsumed]);
+  }, [focusSettingsButtonNonce, onFocusSettingsButtonConsumed, workspacePicker]);
 
   const dedupedActiveSessions = useMemo(() => {
     const seen = new Set<string>();
@@ -304,7 +339,7 @@ export function ConnectionsPage({
     machine.key === resolvedStreamMachine.key
     || (resolvedStreamMachine.host && machine.host?.id === resolvedStreamMachine.host.id)
   )));
-  const catalogSessionId = entryMode === 'stream' && streamCapabilityAvailable && onRequestStreamTargets
+  const catalogSessionId = entryMode === 'stream' && (workspacePicker || streamCapabilityAvailable) && onRequestStreamTargets
     ? resolvedStreamSessionId
     : null;
   const currentStreamTargets = catalogSessionId && streamTargetSnapshot?.sessionId === catalogSessionId
@@ -338,6 +373,7 @@ export function ConnectionsPage({
   }, [allStreamLookupSessions, resolvedStreamMachine, selectedStreamTarget]);
 
   useEffect(() => {
+    if (workspacePicker) return;
     if (typeof window === 'undefined') return;
     if (window.scrollY > 0 || window.scrollX > 0) {
       window.scrollTo(0, 0);
@@ -350,7 +386,7 @@ export function ConnectionsPage({
       document.body.scrollTop = 0;
       document.body.scrollLeft = 0;
     }
-  }, []);
+  }, [workspacePicker]);
 
   useEffect(() => {
     setStreamConnectError(null);
@@ -358,10 +394,14 @@ export function ConnectionsPage({
   }, [selectedStreamTarget?.key]);
 
   useEffect(() => {
-    if (entryMode !== 'stream' || !resolvedStreamMachine || resolvedStreamSessionId) {
+    if (resolvedStreamSessionId) {
+      setStreamConnectError(null);
       return;
     }
-    const pendingError = resolvedStreamPendingSession?.error?.trim();
+    if (entryMode !== 'stream' || !resolvedStreamMachine) {
+      return;
+    }
+    const pendingError = resolvedStreamPendingSession?.lastError?.trim();
     if (pendingError) {
       setStreamConnectError(pendingError);
       return;
@@ -371,7 +411,7 @@ export function ConnectionsPage({
       setStreamConnectError((current) => current || `连接 ${targetLabel} 超时，请检查网络后重试`);
     }, 12_000);
     return () => window.clearTimeout(timer);
-  }, [entryMode, resolvedStreamMachine?.key, resolvedStreamMachine?.label, resolvedStreamPendingSession?.error, resolvedStreamSessionId]);
+  }, [entryMode, selectedStreamTarget, resolvedStreamMachine?.key, resolvedStreamMachine?.label, resolvedStreamPendingSession?.lastError, resolvedStreamSessionId]);
 
   const triggerPrepareStreamHost = (machine: { key: string; label: string; host: Host | null }) => {
     if (!machine.host || !onPrepareStreamHost) return;
@@ -533,17 +573,18 @@ export function ConnectionsPage({
     );
   };
 
+  const allowAutoResume = !workspacePicker && initialEntryMode !== 'stream' && autoResumeStream && lastSuccessfulApp?.active !== false;
   useEffect(() => {
-    if (coldStartAutoResumeConsumed || didAutoResumeOnMountRef.current || !autoResumeStream || !lastStreamSession || !matchedLastStreamMachine || lastSuccessfulApp?.active === false) {
+    if (coldStartAutoResumeConsumed || didAutoResumeOnMountRef.current || !allowAutoResume || !lastStreamSession || !matchedLastStreamMachine) {
       return;
     }
     coldStartAutoResumeConsumed = true;
     didAutoResumeOnMountRef.current = true;
     handleResumeLastStream(lastStreamSession);
-  }, [autoResumeStream, lastStreamSession, matchedLastStreamMachine, lastSuccessfulApp?.active]);
+  }, [allowAutoResume, lastStreamSession, matchedLastStreamMachine]);
 
   useEffect(() => {
-    if (typeof document === 'undefined' || !autoResumeStream || !lastStreamSession || !matchedLastStreamMachine || lastSuccessfulApp?.active === false) {
+    if (typeof document === 'undefined' || !allowAutoResume || !lastStreamSession || !matchedLastStreamMachine) {
       return undefined;
     }
     let wasHidden = document.visibilityState === 'hidden';
@@ -559,7 +600,7 @@ export function ConnectionsPage({
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-  }, [autoResumeStream, lastStreamSession, matchedLastStreamMachine, lastSuccessfulApp?.active]);
+  }, [allowAutoResume, lastStreamSession, matchedLastStreamMachine]);
 
   useEffect(() => () => {
     currentCatalogSessionRef.current = null;
@@ -593,6 +634,7 @@ export function ConnectionsPage({
         return;
       }
       setStreamTargetSnapshot({ sessionId, targets: response.targets });
+      if (workspacePicker) return;
       const catalog = projectHostStreamCatalog({
         available: currentCatalogSessionRef.current === sessionId,
         targetCount: response.targets.length,
@@ -696,7 +738,7 @@ export function ConnectionsPage({
 
   useEffect(() => {
     if (catalogSessionId) void loadStreamTargets(catalogSessionId);
-  }, [catalogSessionId, resolvedStreamMachine?.key, onRequestStreamTargets]);
+  }, [catalogSessionId, resolvedStreamMachine?.key]);
 
   const dismissStreamCatalog = () => {
     setStreamSelectionError(null);
@@ -783,6 +825,158 @@ export function ConnectionsPage({
     onOpenSavedConnection?.(host);
   };
 
+  const workspacePickerHostId = selectedStreamTarget?.host?.id;
+  const workspacePickerTargets = workspacePickerKind === 'host-browser'
+    ? currentStreamTargets?.filter(target => resolveWorkspaceStreamTarget([target], target.streamTargetId, 'host-browser'))
+    : currentStreamTargets;
+  const pickerError = workspacePickerError || streamConnectError || streamTargetsError;
+  const workspacePickerLoading = !pickerError && (!catalogSessionId || streamTargetsLoading);
+
+  const chooseWorkspacePickerKind = (kind: 'tui' | WorkspaceStreamTargetKind | null) => {
+    tuiListEpoch.current++;
+    onCancelWorkspaceSession?.();
+    setRemoteNames(null);
+    dismissStreamCatalog();
+    setWorkspacePickerKind(kind);
+    setTuiHost(null);
+    setWorkspacePickerError(null);
+    setWorkspaceVirtualCandidate(null);
+    setWorkspaceVirtualError(null);
+  };
+
+  const cancelWorkspacePicker = () => {
+    chooseWorkspacePickerKind(null);
+    onDismissPicker?.();
+  };
+
+  const chooseWorkspaceHost = (host: Host) => {
+    const selectedKind = workspacePickerKind;
+    if (!selectedKind) return;
+    if (selectedKind === 'tui') {
+      recordServerUsage(host);
+      if (onListWorkspaceSessions) {
+        const epoch = ++tuiListEpoch.current;
+        onCancelWorkspaceSession?.();
+        setTuiHost(host);
+        setRemoteNames(null);
+        setWorkspacePickerError(null);
+        void onListWorkspaceSessions(host).then(names => {
+          if (epoch === tuiListEpoch.current) setRemoteNames(names);
+        }, error => {
+          if (epoch === tuiListEpoch.current) setWorkspacePickerError(error instanceof Error ? error.message : String(error));
+        });
+        return;
+      }
+      const matches = orderedActiveSessions.filter(item => item.state === 'connected' && sessionSemanticOwnersMatch(host, item));
+      if (matches.length > 1) {
+        setTuiHost(host);
+        return;
+      }
+      if (matches.length === 1) {
+        onResumeSession?.(matches[0]!.id);
+        return;
+      }
+      onOpenSavedConnection?.(host);
+      return;
+    }
+    setWorkspacePickerError(null);
+    setWorkspaceVirtualCandidate(null);
+    if (!onPrepareStreamHost && !allStreamLookupSessions.some(item => item.state === 'connected' && sessionSemanticOwnersMatch(host, item))) {
+      setWorkspacePickerError('无法连接此主机，请重试。');
+      return;
+    }
+    if (!onRequestStreamTargets) {
+      setWorkspacePickerError('主机目录读取入口不可用。');
+      return;
+    }
+    handleSelectStreamServer(host);
+    autoEnterStreamRef.current = false;
+  };
+
+  const connectWorkspacePickerTarget = (target: RemoteWindowStreamTargetManifest) => {
+    const selectedKind = workspacePickerKind;
+    const host = savedConnections.find((item) => item.id === workspacePickerHostId);
+    if (!selectedKind || selectedKind === 'tui' || !host) return;
+    const sessionId = catalogSessionId;
+    if (!sessionId) {
+      setWorkspacePickerError('主机连接已变化，请重新选择主机。');
+      return;
+    }
+    if (isWorkspaceVirtualDisplayTarget(target)) {
+      const error = validateWorkspaceVirtualDisplaySize(target.videoTarget.windowBoundsTopLeftPx);
+      if (error) {
+        setWorkspacePickerError(error);
+        return;
+      }
+    }
+    const resolved = resolveWorkspaceStreamTarget(workspacePickerTargets ?? [], target.streamTargetId, selectedKind);
+    if (!resolved) {
+      setWorkspacePickerError('目标已消失或身份不唯一，请刷新目录后重新选择。');
+      return;
+    }
+    if (isWorkspaceVirtualDisplayTarget(resolved)) {
+      setWorkspaceVirtualCandidate(resolved);
+      setWorkspaceVirtualWidth(String(resolved.videoTarget.windowBoundsTopLeftPx.width));
+      setWorkspaceVirtualHeight(String(resolved.videoTarget.windowBoundsTopLeftPx.height));
+      setWorkspaceVirtualError(null);
+      return;
+    }
+    onConnectStreamTarget?.(sessionId, resolved, selectedKind);
+  };
+
+  const confirmWorkspaceVirtualDisplay = () => {
+    const host = savedConnections.find((item) => item.id === workspacePickerHostId);
+    const selectedKind = workspacePickerKind;
+    if (!host || !workspaceVirtualCandidate || (selectedKind !== 'stream' && selectedKind !== 'host-browser')) return;
+    const size = { width: Number(workspaceVirtualWidth), height: Number(workspaceVirtualHeight) };
+    const error = validateWorkspaceVirtualDisplaySize(size);
+    if (error) {
+      setWorkspaceVirtualError(error);
+      return;
+    }
+    const target = resolveWorkspaceVirtualDisplaySize(workspaceVirtualCandidate, size);
+    if (!target) {
+      setWorkspaceVirtualError('虚拟扩展屏目标无效，请重新读取主机目录。');
+      return;
+    }
+    const sessionId = catalogSessionId;
+    if (!sessionId) {
+      setWorkspaceVirtualError('主机连接已变化，请重新选择主机。');
+      return;
+    }
+    onConnectStreamTarget?.(sessionId, target, selectedKind);
+  };
+
+  const setWorkspaceVirtualPreset = (preset: 'landscape' | 'portrait' | 'container') => {
+    if (preset === 'landscape') {
+      setWorkspaceVirtualWidth('1280');
+      setWorkspaceVirtualHeight('800');
+      return;
+    }
+    if (preset === 'portrait') {
+      setWorkspaceVirtualWidth('800');
+      setWorkspaceVirtualHeight('1280');
+      return;
+    }
+    const bounds = workspacePickerRef.current?.getBoundingClientRect();
+    if (!bounds || bounds.width <= 0 || bounds.height <= 0) {
+      setWorkspaceVirtualError('无法读取当前面板尺寸，请选择常用横竖屏或输入分辨率。');
+      return;
+    }
+    const sourceRatio = bounds.width / bounds.height;
+    let width = Math.min(VIRTUAL_DISPLAY_DIMENSION_MAX, Math.sqrt(VIRTUAL_DISPLAY_AREA_MAX * sourceRatio));
+    let height = width / sourceRatio;
+    if (height > VIRTUAL_DISPLAY_DIMENSION_MAX) {
+      height = VIRTUAL_DISPLAY_DIMENSION_MAX;
+      width = height * sourceRatio;
+    }
+    width = Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.min(width, VIRTUAL_DISPLAY_DIMENSION_MAX));
+    height = Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.min(height, VIRTUAL_DISPLAY_DIMENSION_MAX));
+    setWorkspaceVirtualWidth(String(Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.floor(width / 2) * 2)));
+    setWorkspaceVirtualHeight(String(Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.floor(height / 2) * 2)));
+    setWorkspaceVirtualError(null);
+  };
+
   const handleToggleServerFavorite = (host: Host) => {
     const key = getServerPrefKey(host);
     setServerUsage((current) => {
@@ -815,6 +1009,110 @@ export function ConnectionsPage({
     setEditingAliasKey(null);
     setAliasDraft('');
   };
+
+  if (workspacePicker) {
+    return (
+      <main ref={workspacePickerRef} data-testid="connections-home" style={{ ...pageStyle, width: '100%', height: '100%', padding: 8, boxSizing: 'border-box', minWidth: 0, minHeight: 0, overflow: 'auto', overflowWrap: 'anywhere' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'safe center', margin: 'auto', width: '100%', maxWidth: 540, minWidth: 0, minHeight: 0, height: '100%', overflow: 'auto' }}>
+          <section aria-label="添加工作区内容" data-testid="workspace-picker" style={{ display: 'grid', gap: 16, padding: 12, minWidth: 0, minHeight: 0, overflow: 'auto' }}>
+            <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 }}>
+              <h1 style={{ margin: 0, fontSize: 18, fontWeight: 900 }}>添加面板</h1>
+              <AmbientButton type="button" aria-label="取消" onClick={cancelWorkspacePicker} style={homeAction}>取消</AmbientButton>
+            </header>
+            {!workspacePickerKind ? (
+              <div data-testid="workspace-picker-types" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 96px), 1fr))', gap: 8 }}>
+                {WORKSPACE_PICKER_KIND_OPTIONS.map((option) => (
+                  <AmbientButton key={option.id} type="button" onClick={() => chooseWorkspacePickerKind(option.id)} style={{ ...homeAction, minWidth: 0, minHeight: 62 }}>
+                    {option.label}
+                  </AmbientButton>
+                ))}
+              </div>
+            ) : tuiHost ? (
+              <div style={{ display: 'grid', gap: 8 }}>
+                {orderedActiveSessions.filter(item => item.state === 'connected' && sessionSemanticOwnersMatch(tuiHost, item))
+                  .map(item => <AmbientButton type="button" key={item.id} style={homeAction}
+                    onClick={() => onResumeSession?.(item.id)}>{getSessionLabel(item)}</AmbientButton>)}
+                {remoteNames?.filter(name => !orderedActiveSessions.some(item => item.state === 'connected'
+                  && sessionSemanticOwnersMatch(tuiHost, item) && item.sessionName === name))
+                  .map(name => <AmbientButton type="button" key={name} style={homeAction}
+                    onClick={() => onOpenSavedConnection?.(tuiHost, { name })}>{name}</AmbientButton>)}
+                {workspacePickerError ? <div role="alert">{workspacePickerError}</div>
+                  : onListWorkspaceSessions && !remoteNames ? <div role="status">正在读取终端会话…</div> : null}
+                {remoteNames && tuiHost.terminalBackend !== 'rex' && <AmbientButton type="button" style={homeAction}
+                  onClick={() => onOpenSavedConnection?.(tuiHost, { create: true })}>新建终端会话</AmbientButton>}
+                <AmbientButton type="button" onClick={() => chooseWorkspacePickerKind('tui')} style={homeAction}>返回主机</AmbientButton>
+              </div>
+            ) : !workspacePickerHostId ? (
+              <div data-testid="workspace-picker-host-list" style={{ minHeight: 0, maxHeight: 'min(60vh, 32rem)', overflowY: 'auto', WebkitOverflowScrolling: 'touch', display: 'grid', alignContent: 'start', gap: 8 }}>
+                <div style={{ fontSize: 13, color: mobileTheme.colors.lightMuted }}>选择主机 · {workspacePickerKind === 'tui' ? 'TUI' : workspacePickerKind === 'host-browser' ? '浏览器' : '串流'}</div>
+                {savedConnections.map((host) => {
+                  const label = serverAliases[getServerPrefKey(host)] || resolvePreferredServerName(host, relayDevices);
+                  return <AmbientButton key={host.id} type="button" onClick={() => void chooseWorkspaceHost(host)} style={{ ...homeAction, minWidth: 0, textAlign: 'left' }}>{label}</AmbientButton>;
+                })}
+                {workspacePickerError ? <div role="alert">{workspacePickerError}</div> : null}
+                {savedConnections.length === 0 ? <div role="status">暂无已配置主机</div> : null}
+                {onAddConnection && <AmbientButton type="button" onClick={onAddConnection} style={homeAction}>添加主机</AmbientButton>}
+                <AmbientButton type="button" onClick={() => chooseWorkspacePickerKind(null)} style={homeAction}>返回内容类型</AmbientButton>
+              </div>
+            ) : (
+              <div data-testid="workspace-picker-target-list" style={{ minHeight: 0, maxHeight: 'min(60vh, 32rem)', overflowY: 'auto', WebkitOverflowScrolling: 'touch', display: 'grid', alignContent: 'start', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{savedConnections.find((host) => host.id === workspacePickerHostId)?.name ?? '主机'} · 选择目标</span>
+                  <AmbientButton type="button" onClick={() => chooseWorkspacePickerKind(workspacePickerKind)} style={homeAction}>返回主机</AmbientButton>
+                </div>
+                {workspacePickerLoading ? <div role="status">正在读取主机目录…</div> : null}
+                {pickerError ? <div role="alert" style={{ overflowWrap: 'anywhere' }}>
+                  <div>{pickerError}</div>
+                  {onEditConnection && selectedStreamTarget?.host && <AmbientButton type="button" onClick={() => {
+                    const host = selectedStreamTarget.host;
+                    if (!host) return;
+                    chooseWorkspacePickerKind(workspacePickerKind);
+                    onEditConnection(host);
+                  }} style={homeAction}>编辑主机</AmbientButton>}
+                  {resolvedStreamPendingSession?.state !== 'error' && (
+                    <AmbientButton type="button" onClick={() => selectedStreamTarget?.host && chooseWorkspaceHost(selectedStreamTarget.host)} style={homeAction}>重试</AmbientButton>
+                  )}
+                </div> : null}
+                {workspacePickerTargets?.map((target) => (
+                  <AmbientButton key={target.streamTargetId} type="button" data-testid="workspace-picker-target" onClick={() => connectWorkspacePickerTarget(target)} style={{ ...homeAction, textAlign: 'left', minWidth: 0 }}>
+                    <span style={{ display: 'block', overflowWrap: 'anywhere' }}>{isWorkspaceVirtualDisplayTarget(target) ? VIRTUAL_DISPLAY_TARGET_TITLE : formatRemoteWindowAppName(target)}</span>
+                    <span style={{ display: 'block', color: mobileTheme.colors.lightMuted, fontSize: 12 }}>{Math.round(target.videoTarget.windowBoundsTopLeftPx.width)}×{Math.round(target.videoTarget.windowBoundsTopLeftPx.height)}</span>
+                  </AmbientButton>
+                ))}
+                {!workspacePickerLoading && workspacePickerKind === 'stream' && workspacePickerTargets
+                  && !workspacePickerTargets.some(isWorkspaceVirtualDisplayTarget) ? (
+                    <div role="note">触控扩展屏需要新版 Mac 主机支持；此主机不会回落到物理主屏。</div>
+                  ) : null}
+                {!workspacePickerLoading && workspacePickerTargets?.length === 0 ? (
+                  <div role="status">
+                    {workspacePickerKind === 'host-browser'
+                      ? '主机上没有可选的远端浏览器。'
+                      : '主机没有可选的串流目标。'}
+                  </div>
+                ) : null}
+                {workspaceVirtualCandidate ? (
+                  <div data-testid="workspace-virtual-display-size" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, padding: 12, border: '1px solid var(--zterm-panel-border)', borderRadius: 12 }}>
+                    <div style={{ gridColumn: '1 / -1' }}>触控扩展屏尺寸（宽 × 高）</div>
+                    <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      <AmbientButton type="button" onClick={() => setWorkspaceVirtualPreset('landscape')} style={homeAction}>横屏 1280×800</AmbientButton>
+                      <AmbientButton type="button" onClick={() => setWorkspaceVirtualPreset('portrait')} style={homeAction}>竖屏 800×1280</AmbientButton>
+                      <AmbientButton type="button" onClick={() => setWorkspaceVirtualPreset('container')} style={homeAction}>按当前面板比例</AmbientButton>
+                    </div>
+                    <label style={{ display: 'grid', gap: 4 }}>宽度<input aria-label="宽度" inputMode="numeric" type="number" min={VIRTUAL_DISPLAY_DIMENSION_MIN} max={VIRTUAL_DISPLAY_DIMENSION_MAX} step={2} value={workspaceVirtualWidth} onChange={(event) => setWorkspaceVirtualWidth(event.currentTarget.value)} /></label>
+                    <label style={{ display: 'grid', gap: 4 }}>高度<input aria-label="高度" inputMode="numeric" type="number" min={VIRTUAL_DISPLAY_DIMENSION_MIN} max={VIRTUAL_DISPLAY_DIMENSION_MAX} step={2} value={workspaceVirtualHeight} onChange={(event) => setWorkspaceVirtualHeight(event.currentTarget.value)} /></label>
+                    <div style={{ gridColumn: '1 / -1', fontSize: 12, color: mobileTheme.colors.lightMuted }}>宽高必须为 {VIRTUAL_DISPLAY_DIMENSION_MIN}–{VIRTUAL_DISPLAY_DIMENSION_MAX} 的偶数，面积不超过 {VIRTUAL_DISPLAY_AREA_MAX.toLocaleString()} 像素。无新版 Mac 支持时会提示失败，不会切到主屏。</div>
+                    {workspaceVirtualError ? <div role="alert" style={{ gridColumn: '1 / -1' }}>{workspaceVirtualError}</div> : null}
+                    <AmbientButton type="button" onClick={() => { setWorkspaceVirtualCandidate(null); setWorkspaceVirtualError(null); }} style={homeAction}>返回目标</AmbientButton>
+                    <AmbientButton type="button" onClick={confirmWorkspaceVirtualDisplay} style={homeAction}>连接 {workspaceVirtualWidth}×{workspaceVirtualHeight}</AmbientButton>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </section>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main
@@ -1000,7 +1298,7 @@ export function ConnectionsPage({
 
         {entryMode === 'stream' ? (
           <section aria-label="串流入口" data-testid="home-stream-entry-panel" style={{ display: 'grid', gap: '12px' }}>
-            {streamableMachines.length === 0 && orderedSavedConnections.length === 0 ? (
+            {streamableMachines.length === 0 ? (
               <div
                 className="zterm-skeu-card"
                 style={{
@@ -1022,7 +1320,7 @@ export function ConnectionsPage({
               </div>
             ) : (
               <>
-                {orderedSavedConnections.length === 0 && streamableMachines.length > 0 ? (
+                {initialEntryMode === 'stream' || orderedSavedConnections.length === 0 ? (
                   <>
                     <div style={sectionHeaderStyle}>
                       <h2 style={sectionTitleStyle}>可串流机器</h2>

@@ -506,6 +506,7 @@
         "src/hooks/useScreenOrientationLock.ts",
         "src/hooks/useTerminalShellActions.ts",
         "src/hooks/useTerminalWorkspace.ts",
+        "src/hooks/useWorkspaceBook.ts",
         "src/lib/workspace-persistence.ts",
         "src/lib/workspace-split-tree.ts",
         "src/index.css",
@@ -888,7 +889,8 @@
         "src/lib/traversal-relay-devices.ts",
         "src/pages/ConnectionPropertiesPage.tsx",
         "src/pages/ConnectionsPage.tsx",
-        "src/pages/connections-page-helpers.tsx"
+        "src/pages/connections-page-helpers.tsx",
+        "src/pages/workspace-stream-target.ts"
       ]
     },
     {
@@ -1394,6 +1396,7 @@
       "owned_paths": [
         "src/pages/TerminalPageStageShell.tsx",
         "src/pages/terminal-page-shell-ui.tsx",
+        "src/hooks/useTerminalPipEligibility.ts",
         "src/pages/useTerminalPageShellActionsRuntime.ts",
         "src/pages/useTerminalPageCopyRuntime.ts",
         "src/pages/terminal-copy-selection.ts",

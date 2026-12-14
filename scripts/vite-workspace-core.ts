@@ -29,7 +29,7 @@ export default function workspaceCore() {
       if (id !== resolvedId) return;
       for (const source of [
         'Cargo.toml', 'Cargo.lock', 'src/lib.rs', 'src/workspace.rs',
-        'src/workspace_profile.rs', 'src/workspace_profile_wasm.rs',
+        'src/workspace_profile.rs', 'src/workspace_profile_wasm.rs', 'src/workspace_display.rs',
       ]) {
         this.addWatchFile(join(crateDir, source));
       }
@@ -71,6 +71,9 @@ export default function workspaceCore() {
         }
         export function stepWorkspaceNewTab(...args) {
           return getCoreExports().step_workspace_new_tab(...args);
+        }
+        export function workspaceDisplaySize(width, height) {
+          return getCoreExports().workspace_display_size(width, height);
         }
         export function canonicalizeWorkspaceProfile(input) {
           const core = getCoreExports();

@@ -180,6 +180,7 @@ export type TraversalPlanCandidate = WebSocketTraversalCandidate | RtcTraversalC
 export interface BridgeSocketCloseLike {
   code?: number;
   reason?: string;
+  retryable?: boolean;
 }
 
 export interface BridgeSocketMessageLike {

@@ -273,9 +273,9 @@ export type ConnectionsHomeActiveSession = Pick<
   | 'state'
   | 'resolvedEndpoint'
   | 'resolvedPath'
+  | 'lastError'
 > & {
   hostId?: string;
-  error?: string;
 };
 
 // @table:decisions object=HomeStreamRecoverySource module=connections-page-helpers

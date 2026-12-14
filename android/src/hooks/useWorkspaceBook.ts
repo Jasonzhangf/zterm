@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useState } from 'react';
+import { generateWorkspaceId } from '@zterm/shared';
+import { createEmptyWorkspaceBook, readPersistedWorkspace, readPersistedWorkspaceBook, persistWorkspaceBook } from '../lib/workspace-persistence';
+import { reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
+import { APP_PAGE_STATE_STORAGE_TABLE } from '../lib/page-state';
+import { readLastStreamSession } from '../pages/connections-page-helpers';
+import type { AndroidWorkspaceState, WorkspaceBook, WorkspaceBookPage, WorkspaceContent } from '../lib/types';
+
+function createInitialBook(sessionIds: string[], activeSessionId: string | null): WorkspaceBook {
+  const saved = readPersistedWorkspaceBook();
+  if (saved) return saved;
+  const book = createEmptyWorkspaceBook();
+  const page = book.pages[0]!;
+  const last = readLastStreamSession();
+  const route = APP_PAGE_STATE_STORAGE_TABLE.activePage.read();
+  const legacy = readPersistedWorkspace(sessionIds, activeSessionId);
+  const hasTerminal = legacy.panes.some(pane => pane.tabs.some(tab => tab.sessionId));
+  if (hasTerminal) page.layout = legacy;
+  if (last?.hostId && last.streamTargetId) {
+    const id = 'last-stream';
+    const pane = { id: 'last-stream-pane', size: 1, activeTabId: id, tabs: [{
+      id, sessionId: id, content: { kind: 'stream' as const, connectionRef: last.hostId, targetRef: last.streamTargetId },
+    }] };
+    const stream = { id: 'workspace-stream', title: last.title, layout: { panes: [pane], activePaneId: pane.id } };
+    if (hasTerminal) book.pages.push(stream);
+    else book.pages = [stream];
+    if (!hasTerminal || route?.kind !== 'terminal') book.activeWorkspaceId = stream.id;
+  }
+  return book;
+}
+
+export interface WorkspaceBookController {
+  book: WorkspaceBook;
+  activePage: WorkspaceBookPage;
+  createWorkspace: () => string;
+  selectWorkspace: (id: string) => void;
+  closeWorkspace: (id: string) => void;
+  closeTui: (sessionId: string) => void;
+  setLayout: (id: string, layout: AndroidWorkspaceState) => void;
+  setAutoRestore: (enabled: boolean) => void;
+  attachContent: (workspaceId: string, paneId: string, sessionId: string, content: WorkspaceContent) => void;
+  confirmTarget: (workspaceId: string, paneId: string, tabId: string, targetId: string) => void;
+}
+
+export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: string | null = null): WorkspaceBookController {
+  const [book, setBook] = useState(() => createInitialBook(sessionIds, activeSessionId));
+  useEffect(() => { persistWorkspaceBook(book); }, [book]);
+  const createWorkspace = useCallback(() => {
+    const id = `workspace-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setBook((current) => {
+      const layout: AndroidWorkspaceState = { panes: [{ id: `pane-${id}`, size: 1, tabs: [], activeTabId: '' }], activePaneId: `pane-${id}` };
+      const titles = new Set(current.pages.map(page => page.title));
+      let number = 1;
+      while (titles.has(`工作区 ${number}`)) number++;
+      return { ...current, activeWorkspaceId: id, pages: [...current.pages, { id, title: `工作区 ${number}`, layout }] };
+    });
+    return id;
+  }, []);
+  const selectWorkspace = useCallback((id: string) => setBook((current) => current.pages.some((page) => page.id === id) ? { ...current, activeWorkspaceId: id } : current), []);
+  const closeWorkspace = useCallback((id: string) => setBook((current) => {
+    if (current.pages.length <= 1 || !current.pages.some((page) => page.id === id)) return current;
+    const pages = current.pages.filter((page) => page.id !== id);
+    return { ...current, pages, activeWorkspaceId: current.activeWorkspaceId === id ? pages[0]!.id : current.activeWorkspaceId };
+  }), []);
+  const closeTui = useCallback((sessionId: string) => setBook(current => ({
+    ...current,
+    pages: current.pages.map(page => {
+      const panes = page.layout.panes.map(pane => {
+        const tabs = pane.tabs.filter(tab => tab.sessionId !== sessionId || (tab.content && tab.content.kind !== 'tui'));
+        if (tabs.length === pane.tabs.length) return pane;
+        const activeTabId = tabs.find(tab => tab.id === pane.activeTabId)?.id ?? tabs[0]?.id ?? '';
+        return { ...pane, tabs, activeTabId };
+      });
+      if (panes.every((pane, index) => pane === page.layout.panes[index])) return page;
+      return { ...page, layout: reconcileWorkspaceSplitTree({ ...page.layout, panes }) };
+    }),
+  })), []);
+  const setLayout = useCallback((id: string, layout: AndroidWorkspaceState) => setBook((current) => ({ ...current, pages: current.pages.map((page) => page.id === id ? { ...page, layout } : page) })), []);
+  const setAutoRestore = useCallback((enabled: boolean) => setBook((current) => ({ ...current, autoRestore: enabled })), []);
+  const attachContent = useCallback((workspaceId: string, paneId: string, sessionId: string, content: WorkspaceContent) => setBook(current => {
+    const page = current.pages.find(item => item.id === workspaceId);
+    if (!page?.layout.panes.some(pane => pane.id === paneId)) return current;
+    const id = content.kind === 'tui' ? `tab-${sessionId}` : generateWorkspaceId('stream');
+    const tab = { id, sessionId: content.kind === 'tui' ? sessionId : id, content };
+    const layout = reconcileWorkspaceSplitTree({
+      ...page.layout, activePaneId: paneId,
+      panes: page.layout.panes.map(pane => pane.id !== paneId ? pane : {
+        ...pane, activeTabId: id, tabs: [tab],
+      }),
+    });
+    return { ...current, pages: current.pages.map(item => item === page ? { ...page, layout } : item) };
+  }), []);
+  const confirmTarget = useCallback((workspaceId: string, paneId: string, tabId: string, targetId: string) => setBook(current => {
+    if (current.activeWorkspaceId !== workspaceId) return current;
+    const page = current.pages.find(item => item.id === workspaceId);
+    const pane = page?.layout.panes.find(item => item.id === paneId && item.activeTabId === tabId);
+    const tab = pane?.tabs.find(item => item.id === tabId);
+    if (!page || !pane || !tab?.content || tab.content.kind === 'tui' || tab.content.targetRef === targetId) return current;
+    const updated = { ...tab, content: { ...tab.content, targetRef: targetId } };
+    const layout = reconcileWorkspaceSplitTree({ ...page.layout, panes: page.layout.panes.map(item => item !== pane
+      ? item : { ...pane, tabs: pane.tabs.map(t => t === tab ? updated : t) }) });
+    return { ...current, pages: current.pages.map(item => item === page ? { ...page, layout } : item) };
+  }), []);
+  const activePage = book.pages.find((page) => page.id === book.activeWorkspaceId) ?? book.pages[0]!;
+  return { book, activePage, createWorkspace, selectWorkspace, closeWorkspace, closeTui, setLayout, setAutoRestore, attachContent, confirmTarget };
+}

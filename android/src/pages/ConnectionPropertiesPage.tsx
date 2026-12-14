@@ -34,6 +34,7 @@ const EMPTY_QUICK_ACTIONS: ConfigShareQuickAction[] = [];
 const EMPTY_SHORTCUT_ACTIONS: ConfigShareShortcutAction[] = [];
 
 interface ConnectionPropertiesPageProps {
+  embedded?: boolean;
   host?: Host;
   draft?: Partial<Omit<Host, 'id' | 'createdAt'>>;
   shareableHosts?: Host[];
@@ -73,6 +74,7 @@ function buildInitialState(
 }
 
 export function ConnectionPropertiesPage({
+  embedded = false,
   host,
   draft,
   shareableHosts = EMPTY_SHAREABLE_HOSTS,
@@ -396,8 +398,8 @@ export function ConnectionPropertiesPage({
         containerType: 'inline-size',
         minWidth: 0,
         overflowWrap: 'anywhere',
-        minHeight: '100dvh',
-        maxHeight: '100dvh',
+        minHeight: embedded ? '100%' : '100dvh',
+        maxHeight: embedded ? '100%' : '100dvh',
         overflowY: 'auto',
         WebkitOverflowScrolling: 'touch',
         backgroundColor: mobileTheme.colors.lightBg,

@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use tokio::sync::Mutex;
 use zterm_capture_vt::CaptureVtSession;
+use crate::virtual_display::VirtualDisplayLease;
 use zterm_input::InputExecutor;
 use zterm_virtual_mic::VirtualMicManager;
 use zterm_webrtc::WebRtcStreamSession;
@@ -149,6 +150,8 @@ pub(crate) struct ActiveStreamOwner {
     pub webrtc: Arc<WebRtcStreamSession>,
     pub out_tx: tokio::sync::mpsc::UnboundedSender<serde_json::Value>,
     pub remote_audio_enabled: Arc<AtomicBool>,
+    // Drop the screen before permitting its replacement.
+    pub _virtual_display: Option<(VirtualDisplayLease, crate::virtual_display::VirtualDisplayReservation)>,
 }
 
 impl ActiveStreamOwner {
@@ -177,6 +180,7 @@ pub(crate) struct AppState {
     pub last_written_clipboard_sig: std::sync::Mutex<Option<String>>,
     pub last_written_clipboard_change_count: std::sync::Mutex<Option<i64>>,
     pub targets_cache: std::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>,
+    pub virtual_display_admission: crate::virtual_display::VirtualDisplayAdmission,
     pub input: InputExecutor,
     pub vmic: VirtualMicManager,
 }
