@@ -2672,6 +2672,7 @@ name = "zterm-capture-vt"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "appsdk-table-engine",
  "bytes",
  "serde_json",
  "thiserror",

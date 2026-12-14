@@ -1,7 +1,7 @@
 use crate::encoder_pool::{
     classify_encoding_tier, host_max_encoders, reconcile_shared_encoder,
     release_stream_owner, schedule_desktop_stage_release_if_unused, ActiveStreamOwner, AppState,
-    EncoderKey, EncodingDemand, MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS, STAGE_ATLAS_PID,
+    EncoderKey, EncodingDemand, ReservationError, MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS, STAGE_ATLAS_PID,
 };
 use crate::input_dispatch::handle_remote_input_envelope;
 use crate::virtual_stage::DesktopStageManager;
@@ -401,7 +401,19 @@ pub(crate) async fn handle_start_v2(
     };
     let opening = match reservation {
         Ok(opening) => opening,
-        Err(active_encoders) => {
+        Err(ReservationError::Policy(reason)) => {
+            let _ = out_tx.send(json!({
+                "type": "remote-window-error",
+                "payload": {
+                    "requestId": req.request_id,
+                    "streamId": req.stream_id,
+                    "code": "remote_window_encoder_policy_error",
+                    "message": reason,
+                }
+            }));
+            return;
+        }
+        Err(ReservationError::Capacity(active_encoders)) => {
             let active_streams_summary: Vec<Value> = {
                 let guard = state.active_streams.lock().await;
                 let mut sub_counts: std::collections::HashMap<EncoderKey, usize> =

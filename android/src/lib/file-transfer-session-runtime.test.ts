@@ -32,6 +32,26 @@ function createDownloadStore(overrides: Partial<Pick<
 }
 
 describe('file-transfer-session-runtime', () => {
+  it('does not publish a completed file after the session disposes during persistence', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const store = createDownloadStore({ persist: vi.fn(() => pending) });
+    const runtime = createFileTransferSessionRuntime({ downloadStore: store });
+    runtime.open('/remote/home');
+    const { requestId } = runtime.startDownload({ name: 'empty', size: 0 }, '/remote/home',
+      { scopeId: '', downloadDir: '/storage/emulated/0/Download' });
+    const result = runtime.applyMessage({
+      type: 'file-download-complete', payload: { requestId, fileName: 'empty', totalBytes: 0 },
+    });
+    expect(store.persist).toHaveBeenCalledOnce();
+    await runtime.dispose();
+    finish();
+    await result;
+    expect(store.complete).not.toHaveBeenCalled();
+    expect(store.abort).toHaveBeenCalledOnce();
+    expect(runtime.getState().transfers[0]?.status).toBe('error');
+  });
+
   it('owns remote list request/response truth', async () => {
     const runtime = createFileTransferSessionRuntime({
       now: () => 100,

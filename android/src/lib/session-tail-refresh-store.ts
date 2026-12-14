@@ -30,6 +30,7 @@
  */
 
 import type { SessionPullPurpose } from './session-pull-state-helpers';
+import { decideRow } from '@zterm/shared';
 
 export interface PendingInputTailRefreshState {
   requestedAt: number;
@@ -69,16 +70,33 @@ export interface VisibleNonGapRepairLedgerKey {
   targetRevision: number;
 }
 
-// @table:transitions object=VisibleNonGapRepairLedger module=session-tail-refresh-store initial=repair_pending terminal=repair_fulfilled,repair_superseded
+// Pending and dispatched refer to one exact window key. A later request may
+// reopen a settled key, and authoritative lines may cover a superseded window.
+// @table:transitions object=VisibleNonGapRepairLedger module=session-tail-refresh-store initial=pending
 export const VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC = [
-  { from: 'repair_pending', op: 'recordDispatch', guard: '-', to: 'repair_dispatched', emit: 'request_sent' },
-  { from: 'repair_pending', op: 'markFulfilled', guard: 'authoritative_cover', to: 'repair_fulfilled', emit: 'ledger_settled' },
-  { from: 'repair_pending', op: 'supersede', guard: 'newer_window_key', to: 'repair_superseded', emit: 'key_superseded' },
-  { from: 'repair_dispatched', op: 'recordDispatch', guard: 'retry_after_stale', to: 'repair_dispatched', emit: 'request_resent' },
-  { from: 'repair_dispatched', op: 'markPending', guard: 'deferred_requeue', to: 'repair_pending', emit: 'requeued' },
-  { from: 'repair_dispatched', op: 'markFulfilled', guard: 'authoritative_cover', to: 'repair_fulfilled', emit: 'ledger_settled' },
-  { from: 'repair_dispatched', op: 'supersede', guard: 'newer_window_key', to: 'repair_superseded', emit: 'key_superseded' },
+  { from: 'pending', op: 'recordDispatch', to: 'dispatched' },
+  { from: 'dispatched', op: 'recordDispatch', to: 'dispatched' },
+  { from: 'superseded', op: 'recordDispatch', to: 'dispatched' },
+  { from: 'fulfilled', op: 'recordDispatch', to: 'dispatched' },
+  { from: 'pending', op: 'markPending', to: 'pending' },
+  { from: 'dispatched', op: 'markPending', to: 'pending' },
+  { from: 'superseded', op: 'markPending', to: 'pending' },
+  { from: 'fulfilled', op: 'markPending', to: 'pending' },
+  { from: 'pending', op: 'markFulfilled', to: 'fulfilled' },
+  { from: 'dispatched', op: 'markFulfilled', to: 'fulfilled' },
+  { from: 'superseded', op: 'markFulfilled', to: 'fulfilled' },
+  { from: 'fulfilled', op: 'markFulfilled', to: 'fulfilled' },
+  { from: 'pending', op: 'supersede', to: 'superseded' },
+  { from: 'dispatched', op: 'supersede', to: 'superseded' },
+  { from: 'fulfilled', op: 'supersede', to: 'fulfilled' },
+  { from: 'superseded', op: 'supersede', to: 'superseded' },
 ] as const;
+
+type LedgerOp = typeof VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC[number]['op'];
+function transition(status: VisibleNonGapRepairStatus, op: LedgerOp) {
+  return decideRow(VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC,
+    row => row.from === status && row.op === op).to;
+}
 
 // @table:decisions object=VisibleNonGapRepairPolicy module=session-tail-refresh-store
 export const VISIBLE_NON_GAP_REPAIR_DECISION_TABLE = [
@@ -97,11 +115,11 @@ export function isVisibleNonGapRepairInFlight(
     withinFreshDispatchWindow: entry.status === 'dispatched' && ageMs >= 0 && ageMs < staleMs,
     default: true,
   };
-  return VISIBLE_NON_GAP_REPAIR_DECISION_TABLE.find((row) => facts[row.fact])?.op === 'suppress_duplicate_dispatch';
+  return decideRow(VISIBLE_NON_GAP_REPAIR_DECISION_TABLE, row => facts[row.fact], 'ordered').op === 'suppress_duplicate_dispatch';
 }
 
 export function canFulfillVisibleNonGapRepair(entry: VisibleNonGapRepairLedgerState): boolean {
-  return entry.status !== 'fulfilled';
+  return transition(entry.status, 'markFulfilled') !== entry.status;
 }
 
 export interface SessionTailRefreshStore {
@@ -189,33 +207,36 @@ export function createSessionTailRefreshStore(): SessionTailRefreshStore {
     return `${sessionId}:${requestStartIndex}:${requestEndIndex}:${tailEndIndex}:${targetRevision}`;
   };
 
-  const normalizeVisibleNonGapRepairState = (
-    state: VisibleNonGapRepairRequestState,
-  ): VisibleNonGapRepairLedgerState => {
-    const requestStartIndex = Math.max(0, Math.floor(state.requestStartIndex || 0));
-    const requestEndIndex = Math.max(requestStartIndex, Math.floor(state.requestEndIndex || requestStartIndex));
-    const tailEndIndex = Math.max(0, Math.floor(state.tailEndIndex || 0));
-    const targetRevision = Math.max(0, Math.floor(state.targetRevision || 0));
-    const requestedAt = Math.max(0, Math.floor(state.requestedAt || 0));
-    return {
-      requestedAt,
+  function updateRepair(
+    sessionId: string, key: VisibleNonGapRepairLedgerKey,
+    op: Exclude<LedgerOp, 'supersede'>, at: number,
+  ) {
+    const entryKey = visibleNonGapRepairKey(sessionId, key);
+    const previous = visibleNonGapRepairRequests.get(entryKey);
+    const status = transition(previous?.status ?? 'pending', op);
+    const now = Math.max(0, Math.floor(at || 0));
+    const requestStartIndex = Math.max(0, Math.floor(key.requestStartIndex || 0));
+    const changes = new Map<string, VisibleNonGapRepairLedgerState>();
+    changes.set(entryKey, {
+      requestedAt: op === 'recordDispatch' ? now : previous?.requestedAt ?? now,
       requestStartIndex,
-      requestEndIndex,
-      tailEndIndex,
-      targetRevision,
-      status: 'dispatched',
-      lastDispatchAt: requestedAt,
-    };
-  };
-
-  const supersedeVisibleNonGapRepairKeys = (sessionId: string, key: string) => {
-    for (const [entryKey, entry] of visibleNonGapRepairRequests.entries()) {
-      if (entryKey === key || !entryKey.startsWith(`${sessionId}:`)) continue;
-      if (entry.status !== 'fulfilled' && entry.status !== 'superseded') {
-        visibleNonGapRepairRequests.set(entryKey, { ...entry, status: 'superseded' });
+      requestEndIndex: Math.max(requestStartIndex, Math.floor(key.requestEndIndex || requestStartIndex)),
+      tailEndIndex: Math.max(0, Math.floor(key.tailEndIndex || 0)),
+      targetRevision: Math.max(0, Math.floor(key.targetRevision || 0)),
+      status,
+      lastDispatchAt: op === 'recordDispatch' ? now : previous?.lastDispatchAt ?? 0,
+    });
+    if (op !== 'markFulfilled') {
+      for (const [otherKey, entry] of visibleNonGapRepairRequests) {
+        if (otherKey === entryKey || !otherKey.startsWith(`${sessionId}:`)) continue;
+        const next = transition(entry.status, 'supersede');
+        if (next !== entry.status) changes.set(otherKey, { ...entry, status: next });
       }
     }
-  };
+    // A conflict on any sibling must leave the whole session unchanged.
+    for (const [id, entry] of changes) visibleNonGapRepairRequests.set(id, entry);
+    evictVisibleNonGapRepairLedger(sessionId);
+  }
 
   const evictVisibleNonGapRepairLedger = (sessionId: string) => {
     const entries = Array.from(visibleNonGapRepairRequests.entries())
@@ -293,57 +314,16 @@ export function createSessionTailRefreshStore(): SessionTailRefreshStore {
     clearSyncRequest: (sessionId, purpose) => {
       syncRequests.delete(syncRequestKey(sessionId, purpose));
     },
-    recordVisibleNonGapRepairRequest: (sessionId, state) => {
-      const next = normalizeVisibleNonGapRepairState(state);
-      const key = visibleNonGapRepairKey(sessionId, next);
-      visibleNonGapRepairRequests.set(key, {
-        ...next,
-        status: 'dispatched',
-        lastDispatchAt: next.requestedAt,
-      });
-      supersedeVisibleNonGapRepairKeys(sessionId, key);
-      evictVisibleNonGapRepairLedger(sessionId);
-    },
+    recordVisibleNonGapRepairRequest: (sessionId, state) =>
+      updateRepair(sessionId, state, 'recordDispatch', state.requestedAt),
     readVisibleNonGapRepair: (sessionId, key) =>
       visibleNonGapRepairRequests.get(visibleNonGapRepairKey(sessionId, key)) || null,
     listVisibleNonGapRepairs: (sessionId) =>
       listVisibleNonGapRepairsForSession(sessionId),
-    markVisibleNonGapRepairPending: (sessionId, key) => {
-      const entryKey = visibleNonGapRepairKey(sessionId, key);
-      const previous = visibleNonGapRepairRequests.get(entryKey);
-      visibleNonGapRepairRequests.set(entryKey, {
-        requestedAt: previous?.requestedAt ?? Date.now(),
-        requestStartIndex: Math.max(0, Math.floor(key.requestStartIndex || 0)),
-        requestEndIndex: Math.max(
-          Math.max(0, Math.floor(key.requestStartIndex || 0)),
-          Math.floor(key.requestEndIndex || key.requestStartIndex || 0),
-        ),
-        tailEndIndex: Math.max(0, Math.floor(key.tailEndIndex || 0)),
-        targetRevision: Math.max(0, Math.floor(key.targetRevision || 0)),
-        status: 'pending',
-        lastDispatchAt: previous?.lastDispatchAt || 0,
-      });
-      supersedeVisibleNonGapRepairKeys(sessionId, entryKey);
-      evictVisibleNonGapRepairLedger(sessionId);
-    },
-    markVisibleNonGapRepairFulfilled: (sessionId, key, fulfilledAt) => {
-      const entryKey = visibleNonGapRepairKey(sessionId, key);
-      const previous = visibleNonGapRepairRequests.get(entryKey);
-      const now = Math.max(0, Math.floor(fulfilledAt ?? Date.now()));
-      visibleNonGapRepairRequests.set(entryKey, {
-        requestedAt: previous?.requestedAt ?? now,
-        requestStartIndex: Math.max(0, Math.floor(key.requestStartIndex || 0)),
-        requestEndIndex: Math.max(
-          Math.max(0, Math.floor(key.requestStartIndex || 0)),
-          Math.floor(key.requestEndIndex || key.requestStartIndex || 0),
-        ),
-        tailEndIndex: Math.max(0, Math.floor(key.tailEndIndex || 0)),
-        targetRevision: Math.max(0, Math.floor(key.targetRevision || 0)),
-        status: 'fulfilled',
-        lastDispatchAt: previous?.lastDispatchAt || 0,
-      });
-      evictVisibleNonGapRepairLedger(sessionId);
-    },
+    markVisibleNonGapRepairPending: (sessionId, key) =>
+      updateRepair(sessionId, key, 'markPending', Date.now()),
+    markVisibleNonGapRepairFulfilled: (sessionId, key, fulfilledAt) =>
+      updateRepair(sessionId, key, 'markFulfilled', fulfilledAt ?? Date.now()),
     readVisibleNonGapRepairRequest: (sessionId) => {
       const matching = listVisibleNonGapRepairsForSession(sessionId).sort((left, right) => left.requestedAt - right.requestedAt);
       return matching[matching.length - 1] || null;

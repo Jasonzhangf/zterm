@@ -31,9 +31,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+      - &table-toolchain
+        uses: ./.github/actions/table-toolchain
 
       - uses: pnpm/action-setup@v4
 
@@ -53,6 +52,10 @@ jobs:
 
       - name: Repo layout gate
         run: pnpm run test:repo-layout
+
+      - &install-table-engine
+        name: Install AppSDK gate engine from the shared core revision
+        run: bash scripts/setup/install-table-engine.sh
 
       - name: Git main protection and active governance gates
         run: |
@@ -166,6 +169,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - *table-toolchain
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -208,7 +212,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - uses: dtolnay/rust-toolchain@stable
+      - *table-toolchain
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -309,6 +313,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - *table-toolchain
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -337,6 +342,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - *table-toolchain
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -362,6 +368,8 @@ jobs:
     needs: [repo-governance, shared, rust, android, dagpipe, mac, win, v2]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - *install-table-engine
       - name: Evaluate module results
         shell: bash
         run: |
@@ -375,9 +383,13 @@ jobs:
             "${{ needs.mac.result }}" \
             "${{ needs.win.result }}" \
             "${{ needs.v2.result }}"; do
-            if [[ "$result" != "success" && "$result" != "skipped" ]]; then
-              echo "CI gate failed: job result=$result"
-              exit 1
-            fi
+            echo "Checking job result=$result"
+            jq -nc --arg result "$result" '{
+              facts: {result: $result},
+              rules: [
+                {when: {result: "success"}, plan: "accept"},
+                {when: {result: "skipped"}, plan: "accept"}
+              ]
+            }' | "$HOME/.cargo/bin/appsdk-table-engine"
           done
           echo "All triggered CI modules passed."

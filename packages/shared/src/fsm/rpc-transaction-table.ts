@@ -1,5 +1,7 @@
+import { lookupRow } from './table-engine';
+
 /**
- * Generic declarative Pending-RPC Transaction & Inbound Frame Dispatch Table Engine.
+ * Pending RPC transactions and inbound frame dispatch.
  *
  * Replaces hand-written per-request `Pending*Request` interfaces, duplicated `Map`s,
  * duplicated `armPending*Timeout` helpers, procedural `handleError` / `teardown` /
@@ -239,13 +241,8 @@ export function evaluateFrameDispatchTable<
   msg: TMsg,
   ctx?: TCtx,
 ): TResult | false {
-  for (const row of table) {
-    const matched = Array.isArray(row.on)
+  const row = lookupRow(table, row => Array.isArray(row.on)
       ? (row.on as readonly string[]).includes(msg.type)
-      : row.on === msg.type;
-    if (matched) {
-      return row.handle(msg, ctx as TCtx);
-    }
-  }
-  return false;
+      : row.on === msg.type);
+  return row ? row.handle(msg, ctx as TCtx) : false;
 }

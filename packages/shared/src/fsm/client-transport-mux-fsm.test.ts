@@ -1,11 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CLIENT_TRANSPORT_MUX_TRANSITION_TABLE,
   applyClientTransportMuxEvent,
   createInitialClientTransportMuxMemory,
   enabledClientTransportMuxOperations,
 } from './client-transport-mux-fsm';
 
 describe('client-transport-mux-fsm', () => {
+  it('projects the connect destination into the physical transport state', () => {
+    const row = CLIENT_TRANSPORT_MUX_TRANSITION_TABLE.find(r => r.on === 'CONNECT')!;
+    const original = row.to;
+    try {
+      Object.assign(row, { to: 'OPEN' });
+      expect(applyClientTransportMuxEvent(createInitialClientTransportMuxMemory(0), { type: 'CONNECT' }, { nowMs: 1 })
+        .plan?.nextTransportState).toBe('OPEN');
+    } finally {
+      Object.assign(row, { to: original });
+    }
+  });
+
   it('enforces generation isolation, backpressure gating without reconnect, and atomic channel open cleanup', () => {
     let mem = createInitialClientTransportMuxMemory(100);
     mem = applyClientTransportMuxEvent(mem, { type: 'CONNECT' }, { nowMs: 200 }).memory;

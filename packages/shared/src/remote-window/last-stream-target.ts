@@ -1,6 +1,7 @@
 import type { RemoteWindowStreamTargetManifest } from '../connection/remote-window-protocol';
 import { createStorageSchemaTable, type StorageLike } from '../fsm/storage-schema-table';
 import { isDesktopDisplayTarget } from './remote-window-semantics';
+import { decideRow, lookupRow } from '../fsm/table-engine';
 
 export const LAST_STREAM_TARGET_STORAGE_KEY = 'zterm:last-stream-target-by-host:v1';
 
@@ -158,16 +159,14 @@ function evaluateUniqueTargetMatch<TQuery>(
   rules: readonly MatchRule<TQuery>[],
 ): UniqueTargetMatchOutcome {
   if (!query || targets.length === 0) return { status: 'none' };
-  for (const rule of rules) {
-    const matches = targets.filter((target) => rule.match(target, query));
-    if (matches.length === 1) {
-      return { status: 'matched', target: matches[0]!, ruleId: rule.id };
-    }
-    if (matches.length > 1) {
-      return { status: 'ambiguous', candidates: matches, ruleId: rule.id };
-    }
-  }
-  return { status: 'none' };
+  const tiers = rules.map(rule => ({
+    ruleId: rule.id, matches: targets.filter(target => rule.match(target, query)),
+  }));
+  const tier = lookupRow(tiers, row => row.matches.length > 0, 'ordered');
+  if (!tier) return { status: 'none' };
+  return tier.matches.length === 1
+    ? { status: 'matched', target: tier.matches[0]!, ruleId: tier.ruleId }
+    : { status: 'ambiguous', candidates: tier.matches, ruleId: tier.ruleId };
 }
 
 export function resolveRememberedStreamTargetOutcome(
@@ -226,7 +225,7 @@ export function resolveStreamTargetSelectionDecision(options: {
     allowDefaultTarget: Boolean(allowDefaultFallback && pickDefaultTarget),
     noMatch: true,
   };
-  const op = STREAM_TARGET_RECOVERY_DECISION_TABLE.find((row) => facts[row.fact])?.op ?? 'await_user_selection';
+  const op = decideRow(STREAM_TARGET_RECOVERY_DECISION_TABLE, row => facts[row.fact], 'ordered').op;
   if (op === 'keep_active_target') return listedActive;
   if (op === 'select_remembered_target' && rememberedOutcome.status === 'matched') return rememberedOutcome.target;
   if (op === 'select_default_target' && pickDefaultTarget) return pickDefaultTarget(targets);

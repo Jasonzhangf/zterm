@@ -1,0 +1,14 @@
+name: Shared table binding toolchain
+description: Install the WASM target and keep Cargo dependency paths within Windows limits
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: wasm32-unknown-unknown
+    - if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        git config --global core.longpaths true
+        # Cargo also checks out dependencies with libgit2, independently of git.exe.
+        'CARGO_HOME=D:\c' >> $env:GITHUB_ENV

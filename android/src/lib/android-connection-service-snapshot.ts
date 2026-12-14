@@ -554,7 +554,8 @@ export function createAndroidConnectionServiceStateMachine(options: AndroidConne
   let projectionAttached = true;
 
   const dispatch = (event: AndroidConnectionServiceEvent): boolean => {
-    const result = evaluateFsmTable(ANDROID_CONNECTION_SERVICE_TRANSITION_TABLE, memory, event, ctx);
+    // Handle existing bindings and sub-threshold misses before reconnecting.
+    const result = evaluateFsmTable(ANDROID_CONNECTION_SERVICE_TRANSITION_TABLE, memory, event, ctx, undefined, 'ordered');
     if (!result.matched || result.refusedReason !== undefined) {
       return false;
     }

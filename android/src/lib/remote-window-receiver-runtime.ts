@@ -1,3 +1,4 @@
+import { lookupRow } from '@zterm/shared';
 import { setConnectionTaskRequired } from './connection-task';
 import type {
   RemoteWindowStreamIceCandidatePayload,
@@ -760,14 +761,14 @@ export function createRemoteWindowReceiverRuntime(input?: {
           startedPlan: String(started.mediaPlan),
           expectedPlan: String(mediaPlan),
         };
-        const matchedPlanRule = RECEIVER_MEDIA_PLAN_RECONCILE_TABLE.find((r) => r.when(planCtx));
-        if (!matchedPlanRule) {
-          throw new Error(`Remote window media plan mismatch: expected ${mediaPlan}, got ${started.mediaPlan}`);
-        }
-        matchedPlanRule.apply(entry);
         if (started.mediaPlanVersion !== mediaPlanContract.version) {
           throw new Error(`Remote window media plan version mismatch: expected ${mediaPlanContract.version}, got ${String(started.mediaPlanVersion)}`);
         }
+        const rule = lookupRow(RECEIVER_MEDIA_PLAN_RECONCILE_TABLE, row => row.when(planCtx));
+        if (!rule) {
+          throw new Error(`Remote window media plan mismatch: expected ${mediaPlan}, got ${started.mediaPlan}`);
+        }
+        rule.apply(entry);
         if (options.protocolVersion === 2) {
           if (!('offer' in started) || !Array.isArray(started.mediaBindings)
             || started.mediaBindings.length !== entry.requiredLaneRoles.length) {

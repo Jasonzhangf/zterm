@@ -196,7 +196,8 @@ function runDualStreamEvent(
   event: DualStreamEvent,
 ): RemoteWindowDualStreamState {
   const mem: DualStreamMemory = { ...state, state: state.phase };
-  const result = evaluateFsmTable(REMOTE_WINDOW_DUAL_STREAM_TRANSITION_TABLE, mem, event, undefined);
+  // Invalid targets and stale results take precedence over the normal switch.
+  const result = evaluateFsmTable(REMOTE_WINDOW_DUAL_STREAM_TRANSITION_TABLE, mem, event, undefined, undefined, 'ordered');
   if (!result.matched || result.refusedReason !== undefined) {
     return state;
   }

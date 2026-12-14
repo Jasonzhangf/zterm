@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
 pub struct TransferManager {
+    paste_rules: &'static [PasteDecisionSpecRow],
     uploads_dir: PathBuf,
     partial_dir: PathBuf,
     active_ws_uploads: Mutex<HashMap<String, WsUploadSession>>,
@@ -151,23 +152,15 @@ pub fn classify_paste_target(paste_target: Option<&Value>) -> PasteTargetClassif
 }
 
 pub fn resolve_paste_image_decision(
+    rules: &[PasteDecisionSpecRow],
     facts: PasteImageDecisionFacts,
 ) -> Result<PasteImageApprovedAction, String> {
-    let matched_op = PASTE_IMAGE_DECISION_SPEC
-        .iter()
-        .find(|row| match row.fact {
-            "clipboard_only" => facts.clipboard_only,
-            "unsupported_paste_target" => facts.has_unsupported_target_kind,
-            "remote_window_missing_target" => facts.is_remote_window && !facts.has_remote_window_target,
-            "remote_window_media_unavailable" => facts.is_remote_window && !facts.media_available,
-            "remote_window_ready" => facts.is_remote_window,
-            "terminal_missing_session" => !facts.has_session_name,
-            "terminal_unknown_session" => !facts.session_exists,
-            "terminal_session_ready" => true,
-            _ => false,
-        })
-        .map(|row| row.op)
-        .unwrap_or("reject_missing_session");
+    let matched_op = appsdk_table_engine::decide(
+        rules,
+        appsdk_table_engine::Mode::Unique,
+        |row| row.state == "validated_upload" && paste_rule_holds(row.fact, facts),
+        |row| Ok(row.op),
+    )?[0];
 
     match matched_op {
         "copy_clipboard_only" => Ok(PasteImageApprovedAction::CopyClipboardOnly),
@@ -185,6 +178,35 @@ pub fn resolve_paste_image_decision(
         }
         "reject_unknown_session" => Err("target terminal session not found".to_string()),
         _ => Err("unsupported paste target".to_string()),
+    }
+}
+
+fn paste_rule_holds(fact: &str, facts: PasteImageDecisionFacts) -> bool {
+    let after_clipboard = !facts.clipboard_only;
+    let after_target_kind = after_clipboard && !facts.has_unsupported_target_kind;
+    let terminal_target = after_target_kind && !facts.is_remote_window;
+    match fact {
+        "clipboard_only" => facts.clipboard_only,
+        "unsupported_paste_target" => after_clipboard && facts.has_unsupported_target_kind,
+        "remote_window_missing_target" => {
+            after_target_kind && facts.is_remote_window && !facts.has_remote_window_target
+        }
+        "remote_window_media_unavailable" => {
+            after_target_kind
+                && facts.is_remote_window
+                && facts.has_remote_window_target
+                && !facts.media_available
+        }
+        "remote_window_ready" => {
+            after_target_kind
+                && facts.is_remote_window
+                && facts.has_remote_window_target
+                && facts.media_available
+        }
+        "terminal_missing_session" => terminal_target && !facts.has_session_name,
+        "terminal_unknown_session" => terminal_target && facts.has_session_name && !facts.session_exists,
+        "terminal_session_ready" => terminal_target && facts.has_session_name && facts.session_exists,
+        _ => false,
     }
 }
 
@@ -206,6 +228,7 @@ impl TransferManager {
         let partial_dir = uploads_dir.join(".partial");
         let _ = fs::create_dir_all(&partial_dir);
         Arc::new(Self {
+            paste_rules: PASTE_IMAGE_DECISION_SPEC,
             uploads_dir,
             partial_dir,
             active_ws_uploads: Mutex::new(HashMap::new()),
@@ -276,7 +299,7 @@ impl TransferManager {
             .map(|sess| pty.list_sessions().iter().any(|s| s.name == sess))
             .unwrap_or(false);
 
-        let decision = resolve_paste_image_decision(PasteImageDecisionFacts {
+        let decision = resolve_paste_image_decision(self.paste_rules, PasteImageDecisionFacts {
             clipboard_only,
             has_unsupported_target_kind: classified.has_unsupported_target_kind,
             is_remote_window: classified.is_remote_window,
@@ -423,8 +446,52 @@ mod tests {
     use super::*;
     use crate::protocol::OutboundFrame;
 
+    const PARTIAL: PasteDecisionSpecRow = PASTE_IMAGE_DECISION_SPEC[2];
+    const REJECT_AS_MISSING_SESSION: PasteDecisionSpecRow = PasteDecisionSpecRow {
+        op: "reject_missing_session",
+        ..PARTIAL
+    };
+    const CONFLICT_POLICY: &[PasteDecisionSpecRow] = &[
+        REJECT_AS_MISSING_SESSION,
+        PasteDecisionSpecRow { op: "paste_remote_window", ..PARTIAL },
+    ];
+
+    #[tokio::test]
+    async fn ws_paste_policy_changes_replies_and_rejects_conflicts_before_dispatch() {
+        let tmp = std::env::temp_dir().join(format!("zterm-paste-policy-{}", uuid::Uuid::new_v4()));
+        let mut tm = TransferManager::new(&tmp);
+        let pty = Arc::new(PtyManager::new().unwrap());
+        let media = MediaBridge::new_for_test_duplex(Arc::new(|| panic!("unexpected paste")));
+        let (tx, mut rx) = mpsc::channel::<OutboundFrame>(8);
+        let request = json!({
+            "dataBase64": BASE64.encode(b"fakepng"),
+            "pasteTarget": { "kind": "remote-window", "streamId": "rw" }
+        });
+        let mut send = |rules: &'static [PasteDecisionSpecRow]| -> Value {
+            Arc::get_mut(&mut tm).unwrap().paste_rules = rules;
+            let replies = tm.handle_ws_transfer_message(
+                "t1", None, None, "paste-image", &request, &pty, &media, &tx,
+            );
+            let env: Value = serde_json::from_str(&replies[0].text).unwrap();
+            env["payload"]["message"]["payload"].clone()
+        };
+        let default_reply = send(PASTE_IMAGE_DECISION_SPEC);
+        let changed_reply = send(&[REJECT_AS_MISSING_SESSION]);
+        let conflict = send(CONFLICT_POLICY);
+        let missing = send(&[]);
+        fs::remove_dir_all(tmp).unwrap();
+        assert_eq!(default_reply["message"], "remote-window paste requires both streamId and targetId");
+        assert_eq!(changed_reply["message"], "terminal paste requires an explicit target sessionName");
+        assert_ne!(changed_reply["message"], default_reply["message"]);
+        assert_eq!(conflict["code"], "paste_image_failed");
+        assert_eq!(conflict["message"], "TABLE_RULE_AMBIGUOUS");
+        assert_eq!(missing["message"], "TABLE_NO_MATCH");
+        assert!(matches!(rx.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
+    }
+
     #[test]
     fn paste_decision_rejects_incomplete_targets_and_unavailable_media_before_side_effects() {
+        let resolve_paste_image_decision = |facts| super::resolve_paste_image_decision(PASTE_IMAGE_DECISION_SPEC, facts);
         assert_eq!(
             resolve_paste_image_decision(PasteImageDecisionFacts {
                 has_unsupported_target_kind: false,

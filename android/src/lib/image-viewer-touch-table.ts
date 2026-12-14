@@ -1,3 +1,5 @@
+import { decideRow } from '@zterm/shared';
+
 export interface TouchPointClientLike {
   readonly clientX: number;
   readonly clientY: number;
@@ -127,7 +129,7 @@ export function resolveAttachmentBatchDownloadAction(ctx: {
   const facts = {
     hasOriginalUrl: ctx.hasOriginalUrl,
     canFetchOriginal: !ctx.hasOriginalUrl && ctx.canFetch,
-    unavailable: true,
+    unavailable: !ctx.hasOriginalUrl && !ctx.canFetch,
   };
-  return ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE.find((row) => facts[row.fact])?.op ?? 'skip';
+  return decideRow(ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE, row => facts[row.fact]).op;
 }

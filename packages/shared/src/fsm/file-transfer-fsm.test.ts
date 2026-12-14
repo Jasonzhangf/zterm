@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FILE_TRANSFER_TRANSITION_TABLE,
   applyFileTransferEvent,
   createInitialFileTransferMemory,
   enabledFileTransferOperations,
 } from './file-transfer-fsm';
 
 describe('file-transfer-fsm', () => {
+  it('projects the chunk row destination into the transfer plan', () => {
+    const row = FILE_TRANSFER_TRANSITION_TABLE.find(r => r.on === 'CHUNK_PROGRESS')!;
+    const original = row.to;
+    const memory = { ...createInitialFileTransferMemory('tx', 'upload', 0), state: 'TRANSFERRING' as const };
+    try {
+      Object.assign(row, { to: 'PAUSED' });
+      expect(applyFileTransferEvent(memory, { type: 'CHUNK_PROGRESS', bytesTransferred: 5 }, { nowMs: 1 }).memory.state)
+        .toBe('PAUSED');
+    } finally {
+      Object.assign(row, { to: original });
+    }
+  });
+
   it('separates PAUSED resume from ERROR retry and locks DONE/CANCELLED as terminal', () => {
     let mem = createInitialFileTransferMemory('tx-1', 'download', 100);
     mem = applyFileTransferEvent(mem, { type: 'START', totalBytes: 1024 }, { nowMs: 200 }).memory;

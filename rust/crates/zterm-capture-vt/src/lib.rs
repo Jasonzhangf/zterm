@@ -71,39 +71,33 @@ impl Default for CaptureConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub struct MacDisplayWakeDecisionSpecRow {
-    pub state: &'static str,
-    pub fact: &'static str,
-    pub op: &'static str,
+    pub when: fn(&MacDisplayWakeDecisionFacts) -> bool,
+    pub op: MacDisplayWakeApprovedAction,
 }
 
 // @table:decisions object=MacDisplayCaptureWakePolicy module=zterm-capture-vt
 pub const MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC: &[MacDisplayWakeDecisionSpecRow] = &[
     MacDisplayWakeDecisionSpecRow {
-        state: "probe_shareable_content",
-        fact: "requested_display_awake_and_present",
-        op: "open_display_filter",
+        when: |f| !f.needs_window_only && f.display_present_and_awake,
+        op: MacDisplayWakeApprovedAction::OpenDisplayFilter,
     },
     MacDisplayWakeDecisionSpecRow {
-        state: "probe_shareable_content",
-        fact: "uncropped_window_awake_and_present",
-        op: "open_window_filter",
+        when: |f| f.needs_window_only && f.window_present && f.host_display_awake,
+        op: MacDisplayWakeApprovedAction::OpenWindowFilter,
     },
     MacDisplayWakeDecisionSpecRow {
-        state: "probe_shareable_content",
-        fact: "display_asleep_or_missing_within_budget",
-        op: "wake_and_retry_shareable_content",
+        when: |f| f.attempt < f.max_wake_attempts,
+        op: MacDisplayWakeApprovedAction::WakeAndRetryShareableContent,
     },
     MacDisplayWakeDecisionSpecRow {
-        state: "probe_shareable_content",
-        fact: "wake_budget_exhausted_headless_window_fallback",
-        op: "open_headless_window_filter",
+        when: |f| !f.needs_explicit_display && f.window_present,
+        op: MacDisplayWakeApprovedAction::OpenHeadlessWindowFilter,
     },
     MacDisplayWakeDecisionSpecRow {
-        state: "probe_shareable_content",
-        fact: "wake_budget_exhausted_missing_source",
-        op: "reject_unavailable_source",
+        when: |_| true,
+        op: MacDisplayWakeApprovedAction::RejectUnavailableSource,
     },
 ];
 
@@ -120,45 +114,50 @@ pub struct MacDisplayWakeDecisionFacts {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
 pub enum MacDisplayWakeApprovedAction {
-    OpenDisplayFilter,
-    OpenWindowFilter,
-    WakeAndRetryShareableContent,
-    OpenHeadlessWindowFilter,
-    RejectUnavailableSource,
+    OpenDisplayFilter = 1,
+    OpenWindowFilter = 2,
+    WakeAndRetryShareableContent = 3,
+    OpenHeadlessWindowFilter = 4,
+    RejectUnavailableSource = 5,
+}
+
+/// Native capture reports one ScreenCaptureKit sample per attempt.
+#[no_mangle]
+pub extern "C" fn zterm_capture_wake_plan(
+    explicit_display: bool, crop: bool, window_requested: bool,
+    display_ready: bool, window_present: bool, host_awake: bool, attempt: u32,
+) -> MacDisplayWakeApprovedAction {
+    resolve_mac_display_wake_decision(MacDisplayWakeDecisionFacts {
+        needs_explicit_display: explicit_display,
+        has_crop_stage: crop,
+        needs_window_only: !explicit_display && !crop && window_requested,
+        display_present_and_awake: display_ready,
+        window_present,
+        host_display_awake: host_awake,
+        attempt,
+        max_wake_attempts: 12,
+    })
 }
 
 pub fn resolve_mac_display_wake_decision(
     facts: MacDisplayWakeDecisionFacts,
 ) -> MacDisplayWakeApprovedAction {
-    let matched_op = MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC
-        .iter()
-        .find(|row| match row.fact {
-            "requested_display_awake_and_present" => {
-                !facts.needs_window_only && facts.display_present_and_awake
-            }
-            "uncropped_window_awake_and_present" => {
-                facts.needs_window_only && facts.window_present && facts.host_display_awake
-            }
-            "display_asleep_or_missing_within_budget" => facts.attempt < facts.max_wake_attempts,
-            "wake_budget_exhausted_headless_window_fallback" => {
-                !facts.needs_explicit_display && facts.window_present
-            }
-            "wake_budget_exhausted_missing_source" => true,
-            _ => false,
-        })
-        .map(|row| row.op)
-        .unwrap_or("reject_unavailable_source");
+    resolve_wake_with(MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC, facts)
+        .expect("wake policy ends with an unconditional rejection")
+}
 
-    match matched_op {
-        "open_display_filter" => MacDisplayWakeApprovedAction::OpenDisplayFilter,
-        "open_window_filter" => MacDisplayWakeApprovedAction::OpenWindowFilter,
-        "wake_and_retry_shareable_content" => {
-            MacDisplayWakeApprovedAction::WakeAndRetryShareableContent
-        }
-        "open_headless_window_filter" => MacDisplayWakeApprovedAction::OpenHeadlessWindowFilter,
-        _ => MacDisplayWakeApprovedAction::RejectUnavailableSource,
-    }
+fn resolve_wake_with(
+    rules: &[MacDisplayWakeDecisionSpecRow],
+    facts: MacDisplayWakeDecisionFacts,
+) -> Result<MacDisplayWakeApprovedAction, &'static str> {
+    appsdk_table_engine::decide(
+        rules,
+        appsdk_table_engine::Mode::Ordered,
+        |row| (row.when)(&facts),
+        |row| Ok(row.op),
+    ).map(|plan| plan[0])
 }
 
 pub const REMOTE_ACTIVITY_WAKE_COOLDOWN_MS: u64 = 2000;
@@ -822,6 +821,27 @@ pub use macos::CaptureVtSession;
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn mac_display_wake_policy_uses_declared_priority() {
+        let facts = MacDisplayWakeDecisionFacts {
+            needs_explicit_display: false,
+            has_crop_stage: true,
+            needs_window_only: false,
+            display_present_and_awake: false,
+            window_present: true,
+            host_display_awake: false,
+            attempt: 11,
+            max_wake_attempts: 12,
+        };
+        assert_eq!(resolve_mac_display_wake_decision(facts),
+            MacDisplayWakeApprovedAction::WakeAndRetryShareableContent);
+        let mut rows = MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC.to_vec();
+        rows.swap(2, 3);
+        assert_eq!(resolve_wake_with(&rows, facts),
+            Ok(MacDisplayWakeApprovedAction::OpenHeadlessWindowFilter));
+        assert_eq!(resolve_wake_with(&[], facts), Err("TABLE_NO_MATCH"));
+    }
 
     #[test]
     fn mac_display_wake_policy_wakes_sleeping_display_and_preserves_explicit_display_identity() {

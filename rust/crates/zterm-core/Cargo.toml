@@ -7,6 +7,10 @@ license = "Apache-2.0"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[[example]]
+name = "table_binding"
+crate-type = ["cdylib"]
+
 [dependencies]
 appsdk-table-engine = { git = "https://github.com/Jasonzhangf/routecodex.git", rev = "ae45194cbfd7a55b6878e9078e9730a4e0630902" }
 serde = { version = "1", features = ["derive"] }

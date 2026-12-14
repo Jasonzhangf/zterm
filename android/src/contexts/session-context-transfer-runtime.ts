@@ -1,3 +1,4 @@
+import { decideRow } from '@zterm/shared';
 import type {
   AttachFileStartPayload,
   ClientMessage,
@@ -666,7 +667,7 @@ export async function sendImagePasteRuntime(options: {
 
   const nonTerminal = targetSession?.sessionName === '__zterm_stream_control__'
     || options.pasteTarget?.kind === 'remote-window' || options.clipboardOnly === true;
-  const targetLane = IMAGE_PASTE_MUX_SESSION_POLICY.find((row) => row.fact === nonTerminal)?.op === 'send_target_upload';
+  const targetLane = decideRow(IMAGE_PASTE_MUX_SESSION_POLICY, row => row.fact === nonTerminal).op === 'send_target_upload';
   if (targetLane && !options.readTargetSocket) throw new Error('Image paste target connection accessor is unavailable');
 
   const requestId = `paste-image-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;

@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "prepare": "tsc -p tsconfig.build.json"
+    "build": "node scripts/build-table-binding.mjs && tsc -p tsconfig.build.json",
+    "prepare": "pnpm run build"
   },
   "exports": {
     ".": "./src/index.ts",

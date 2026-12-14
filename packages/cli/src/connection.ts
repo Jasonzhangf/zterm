@@ -1,3 +1,4 @@
+import { decideRow } from '../../shared/src/fsm/table-engine.js';
 import type {
   AttemptFailure,
   AttemptId,
@@ -799,16 +800,15 @@ export class SessionConnection {
     const requestId = asNonEmptyString(frame.payload.requestId);
     const pending = requestId ? this.pendingRequests.get(requestId) : undefined;
     if (pending) {
-      this.settlePendingRequest(requestId, pending);
       const { message } = frame.payload;
       const responseFacts = {
         isServerError: message.type === 'error',
         isCatalogSessions: SESSION_CATALOG_REQUEST_KIND_SET.has(pending.kind) && message.type === 'sessions',
         isSnapshotResult: pending.kind === 'snapshot' && message.type === 'terminal-snapshot-result',
-        isUnexpectedPayload: true,
       };
-      const responseOutcome =
-        CLI_TARGET_RESPONSE_DECISION_TABLE.find((row) => responseFacts[row.fact])?.op ?? 'protocolMismatch';
+      const responseOutcome = decideRow(CLI_TARGET_RESPONSE_DECISION_TABLE,
+        row => row.fact === 'isUnexpectedPayload' || responseFacts[row.fact], 'ordered').op;
+      this.settlePendingRequest(requestId, pending);
       CLI_TARGET_RESPONSE_SETTLEMENT_OPERATORS[responseOutcome]({ pending, message, requestId });
     }
     this.emit({

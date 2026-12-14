@@ -267,18 +267,22 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         }
     }
 
-    private func shareableContentSatisfiesTarget(_ content: SCShareableContent) -> Bool {
-        if targetDisplayId > 0 {
-            return content.displays.contains(where: { $0.displayID == targetDisplayId })
-                && CGDisplayIsAsleep(targetDisplayId) == 0
-        }
-        if (cropW > 0 && cropH > 0) || targetPid <= 0 || targetWindowId == 0 {
-            return !content.displays.isEmpty && !zterm_power_is_display_asleep(0)
-        }
-        let hasWindow = content.windows.contains(where: {
+    private func captureSource(_ content: SCShareableContent, attempt: UInt32)
+        -> (plan: ZtermWakeAction, display: SCDisplay?, window: SCWindow?) {
+        let explicit = targetDisplayId > 0
+        let crop = cropW > 0 && cropH > 0
+        let displayId = explicit ? targetDisplayId : CGMainDisplayID()
+        let display = (explicit || crop)
+            ? content.displays.first(where: { $0.displayID == displayId }) ?? (explicit ? nil : content.displays.first)
+            : content.displays.first
+        let requested = targetPid > 0 && targetWindowId > 0
+        let window = requested ? content.windows.first(where: {
             $0.windowID == targetWindowId && $0.owningApplication?.processID == targetPid
-        })
-        return hasWindow && (!content.displays.isEmpty || !zterm_power_is_display_asleep(0))
+        }) : nil
+        let awake = !zterm_power_is_display_asleep(targetDisplayId)
+        let plan = zterm_capture_wake_plan(explicit, crop, requested, display != nil && awake,
+            window != nil, !content.displays.isEmpty || awake, attempt)
+        return (plan, display, window)
     }
 
     func start() async {
@@ -307,21 +311,19 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         }
 
         do {
-            let maxWakeAttempts = 12
             var content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-            var attempt = 0
-            while !shareableContentSatisfiesTarget(content) && attempt < maxWakeAttempts {
+            var attempt: UInt32 = 0
+            var source = captureSource(content, attempt: attempt)
+            while source.plan == ZtermWakeAndRetry {
                 lock.lock()
                 let wasStopped = stopped
                 lock.unlock()
                 if wasStopped { return }
                 _ = zterm_power_wake_display_user_activity()
-                if attempt == 0 {
-                    fputs("[zterm-capture-vt] display asleep or missing (displays=\(content.displays.count)); waking display...\n", stderr)
-                }
-                try? await Task.sleep(nanoseconds: 250_000_000)
+                try await Task.sleep(nanoseconds: 250_000_000)
                 content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
                 attempt += 1
+                source = captureSource(content, attempt: attempt)
             }
             fputs("[zterm-capture-vt] SCShareableContent displays=\(content.displays.count) windows=\(content.windows.count) wakeAttempts=\(attempt)\n", stderr)
             let filter: SCContentFilter
@@ -329,69 +331,38 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             var outH = height
             var effectiveCropW = cropW
             var effectiveCropH = cropH
-
-            if cropW > 0, cropH > 0 {
-                let mainId = CGMainDisplayID()
-                if let display = content.displays.first(where: { $0.displayID == mainId }) ?? content.displays.first {
-                    filter = SCContentFilter(display: display, excludingWindows: [])
-                    let scale = displayScaleFactor(displayId: display.displayID)
-                    if outW == 0 || outH == 0 {
-                        outW = UInt32(max(320, (cropW * scale).rounded()))
-                        outH = UInt32(max(240, (cropH * scale).rounded()))
-                    }
-                } else if targetPid > 0, targetWindowId > 0,
-                          let win = content.windows.first(where: {
-                              $0.windowID == targetWindowId && $0.owningApplication?.processID == targetPid
-                          }) {
-                    filter = SCContentFilter(desktopIndependentWindow: win)
-                    effectiveCropW = 0
-                    effectiveCropH = 0
-                    let scale = displayScaleFactor(displayId: mainId)
-                    if outW == 0 || outH == 0 {
-                        outW = UInt32(max(320.0, Double(win.frame.width) * scale).rounded())
-                        outH = UInt32(max(240.0, Double(win.frame.height) * scale).rounded())
-                    }
-                } else {
-                    reportError("No active display found")
-                    return
-                }
-            } else if targetDisplayId > 0 {
-                guard let display = content.displays.first(where: { $0.displayID == targetDisplayId }) else {
-                    reportError("Display \(targetDisplayId) is no longer available")
+            switch source.plan {
+            case ZtermOpenDisplay:
+                guard let display = source.display else {
+                    reportError("Capture display unavailable")
                     return
                 }
                 filter = SCContentFilter(display: display, excludingWindows: [])
-                let scale = displayScaleFactor(displayId: display.displayID)
                 if outW == 0 || outH == 0 {
-                    outW = UInt32(max(320, (Double(display.width) * scale).rounded()))
-                    outH = UInt32(max(240, (Double(display.height) * scale).rounded()))
+                    let scale = displayScaleFactor(displayId: display.displayID)
+                    let crop = cropW > 0 && cropH > 0
+                    outW = UInt32(max(320, ((crop ? cropW : Double(display.width)) * scale).rounded()))
+                    outH = UInt32(max(240, ((crop ? cropH : Double(display.height)) * scale).rounded()))
                 }
-            } else if targetPid > 0, targetWindowId > 0 {
-                guard let win = content.windows.first(where: {
-                    $0.windowID == targetWindowId && $0.owningApplication?.processID == targetPid
-                }) else {
-                    reportError("Window \(targetWindowId) is no longer available for process \(targetPid)")
+            case ZtermOpenWindow, ZtermOpenHeadlessWindow:
+                guard let win = source.window else {
+                    reportError("Capture window unavailable")
                     return
                 }
                 filter = SCContentFilter(desktopIndependentWindow: win)
-                let scale = displayScaleFactor(displayId: CGMainDisplayID())
-                let nativeW = max(320.0, Double(win.frame.width) * scale)
-                let nativeH = max(240.0, Double(win.frame.height) * scale)
+                effectiveCropW = 0
+                effectiveCropH = 0
                 if outW == 0 || outH == 0 {
-                    outW = UInt32(nativeW.rounded())
-                    outH = UInt32(nativeH.rounded())
+                    let scale = displayScaleFactor(displayId: CGMainDisplayID())
+                    outW = UInt32(max(320.0, Double(win.frame.width) * scale).rounded())
+                    outH = UInt32(max(240.0, Double(win.frame.height) * scale).rounded())
                 }
-            } else {
-                guard let display = content.displays.first else {
-                    reportError("No active display found")
-                    return
-                }
-                filter = SCContentFilter(display: display, excludingWindows: [])
-                let scale = displayScaleFactor(displayId: display.displayID)
-                if outW == 0 || outH == 0 {
-                    outW = UInt32(max(320, (Double(display.width) * scale).rounded()))
-                    outH = UInt32(max(240, (Double(display.height) * scale).rounded()))
-                }
+            case ZtermRejectSource:
+                reportError("No available capture source for display \(targetDisplayId), window \(targetWindowId), process \(targetPid)")
+                return
+            default:
+                reportError("Invalid capture wake plan")
+                return
             }
 
             // Ensure even dimensions for YUV420 hardware encoder

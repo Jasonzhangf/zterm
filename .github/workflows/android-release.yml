@@ -57,6 +57,9 @@ jobs:
       - name: Repo layout gate
         run: pnpm run test:repo-layout
 
+      - name: Install AppSDK gate engine from the shared core revision
+        run: bash scripts/setup/install-table-engine.sh
+
       - name: Git main protection verification profile
         run: |
           ./scripts/setup/enable-local-protection.sh

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { decideRow } from '@zterm/shared';
 import type {
   DecodedFrameCommit,
   RemoteWindowMediaActivitySample,
@@ -71,9 +72,6 @@ const FOREGROUND_MEDIA_HEALTH_ROWS = Object.freeze([
   { state: 'foreground-resume', fact: 'bytes-unchanged', op: 'count-no-receive' },
   { state: 'foreground-resume', fact: 'invalid-sample', op: 'hold' },
 ] as const satisfies readonly { state: string; fact: ForegroundMediaHealthInput; op: ForegroundMediaHealthAction }[]);
-const FOREGROUND_MEDIA_HEALTH_TABLE = Object.freeze(Object.fromEntries(
-  FOREGROUND_MEDIA_HEALTH_ROWS.map((row) => [row.fact, row.op]),
-) as Record<ForegroundMediaHealthInput, ForegroundMediaHealthAction>);
 
 const FOREGROUND_NO_RECEIVE_INTERVALS = 5;
 
@@ -722,9 +720,9 @@ export function useRemoteWindowPlayback({
                 : sample.bytesReceived === previous.bytesReceived
                   ? 'bytes-unchanged'
                   : 'invalid-sample';
-            const action = FOREGROUND_MEDIA_HEALTH_TABLE[input];
+            const action = decideRow(FOREGROUND_MEDIA_HEALTH_ROWS, row => row.fact === input).op;
             health.previousActivity = sample;
-            if (input === 'invalid-sample') health.noReceiveIntervals = 0;
+            if (action === 'hold') health.noReceiveIntervals = 0;
             if (action === 'healthy') {
               resumeHealth.current = null;
             } else if (action === 'count-no-receive') {

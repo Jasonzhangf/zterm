@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import { resolveRemoteWindowRestoreApp, type RemoteWindowHostAppRecord } from '../components/terminal/remote-window-overlay-storage';
 import {
   DIRECT_ENDPOINT_ROUTE_RULE_TABLE,
+  decideRow,
   classifyDirectEndpointRouteKind,
   createStorageSchemaTable,
   formatRemoteWindowAppName,
@@ -292,7 +293,7 @@ export function resolveHomeStreamTarget(
   legacyDefault: () => RemoteWindowStreamTargetManifest | null,
 ): RemoteWindowStreamTargetManifest | null {
   const facts = { hasSuccessfulApp: Boolean(successfulApp), hasLegacySession: Boolean(legacySession), ordinaryEntry: true };
-  const source = HOME_STREAM_RECOVERY_SOURCE_TABLE.find((row) => facts[row.fact])!.op;
+  const source = decideRow(HOME_STREAM_RECOVERY_SOURCE_TABLE, row => facts[row.fact], 'ordered').op;
   if (source === 'successful-app') {
     return resolveRemoteWindowRestoreApp(targets, successfulApp);
   }
@@ -408,7 +409,7 @@ export function resolveStreamMachineActivationAction(
     fallbackSelectUnprepared: ctx.fallbackSelectWhenUnprepared,
     unactionable: true,
   };
-  return STREAM_MACHINE_ACTIVATION_TABLE.find((row) => facts[row.fact])?.op ?? 'noop';
+  return decideRow(STREAM_MACHINE_ACTIVATION_TABLE, row => facts[row.fact], 'ordered').op;
 }
 
 export type StreamCatalogPostLoadLaunchMode = 'open-active-target' | 'resume-saved' | 'auto-enter-default' | 'none';
@@ -433,7 +434,7 @@ export function resolveStreamCatalogPostLoadLaunchMode(ctx: {
     canAutoEnterDefault: ctx.canConnect && ctx.hasAutoEnter,
     stayInCatalog: true,
   };
-  return STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE.find((row) => facts[row.fact])?.op ?? 'none';
+  return decideRow(STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE, row => facts[row.fact], 'ordered').op;
 }
 
 // Active health targetId is the manifest streamTargetId, scoped to its host.
