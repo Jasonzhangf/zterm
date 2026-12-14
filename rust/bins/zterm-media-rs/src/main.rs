@@ -579,7 +579,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             guard.ensure_stage()?;
                             switch_state.stage_release_gen.fetch_add(1, Ordering::SeqCst);
                             #[cfg(target_os="macos")]
-                            let visible = zterm_input::list_visible_app_windows();
+                            let visible = virtual_stage::visible_windows().ok()?;
                             #[cfg(not(target_os="macos"))]
                             let visible = Vec::new();
                             let target = [(target_pid, target_window_id, String::new())];
@@ -1044,7 +1044,9 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             return (Vec::new(), json!(null));
                         }
                         #[cfg(target_os="macos")]
-                        let visible = zterm_input::list_visible_app_windows();
+                        let Ok(visible) = virtual_stage::visible_windows() else {
+                            return (Vec::new(), json!(null));
+                        };
                         #[cfg(not(target_os="macos"))]
                         let visible = Vec::new();
                         if !guard.observe_visible(&visible, pinned_streaming) {
@@ -1526,13 +1528,19 @@ async fn sync_stage_bounds_to_active_streams(
 }
 
 #[cfg(target_os = "macos")]
-async fn end_unavailable_window_streams(state: &Arc<AppState>, visible: &[(i32,u32)]) -> bool {
+async fn end_unavailable_window_streams(
+    state: &Arc<AppState>, visible: &[(i32,u32)],
+    sampled: &std::collections::HashMap<String,virtual_stage::WindowRequest>,
+) -> bool {
     let removed = {
         let mut streams = state.active_streams.lock().await;
         let mut expired = Vec::new();
         for (id, owner) in streams.iter() {
             let key = owner.encoder_key;
             if key.target_pid != encoder_pool::STAGE_ATLAS_PID || key.target_window_id & 0x8000_0000 != 0 {
+                continue;
+            }
+            if !virtual_stage::matches_sample(sampled.get(id),owner.epoch,&owner.requested_windows) {
                 continue;
             }
             let Some(end) = virtual_stage::requested_surface_lost(&owner.requested_windows, visible) else {
@@ -1564,9 +1572,11 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
     if !DesktopStageManager::is_enabled() {
         return;
     }
-    let active = {
+    let (active, sampled) = {
         let streams = state.active_streams.lock().await;
-        streams.values().flat_map(ActiveStreamOwner::stage_keys).collect::<Vec<_>>()
+        let active = streams.values().flat_map(ActiveStreamOwner::stage_keys).collect::<Vec<_>>();
+        let sampled = streams.iter().map(|(id,s)| (id.clone(),(s.epoch,s.requested_windows.clone()))).collect::<std::collections::HashMap<_,_>>();
+        (active, sampled)
     };
     if active.is_empty() {
         return;
@@ -1575,13 +1585,13 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
     let Ok(Some(visible)) = tokio::task::spawn_blocking({
         let stage = Arc::clone(&state.desktop_stage);
         move || {
-            let visible = zterm_input::list_visible_app_windows();
+            let visible = virtual_stage::visible_windows().ok()?;
             let mut guard = stage.lock().ok()?;
             guard.sync_visible_windows(&visible, &active).then_some(visible)
         }
     }).await else { return };
     #[cfg(target_os = "macos")]
-    if !end_unavailable_window_streams(state, &visible).await {
+    if !end_unavailable_window_streams(state, &visible, &sampled).await {
         return;
     }
     #[cfg(not(target_os = "macos"))]

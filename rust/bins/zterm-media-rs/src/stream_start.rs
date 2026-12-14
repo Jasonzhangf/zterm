@@ -468,9 +468,10 @@ pub(crate) async fn handle_start_v2(
             let mut shared_anchors = Vec::new();
             let single_app_page = enc_wid & 0x8000_0000 == 0;
             #[cfg(target_os = "macos")]
-            let visible_siblings: Vec<(i32, u32)> = tokio::task::spawn_blocking(zterm_input::list_visible_app_windows)
-                .await
-                .unwrap_or_default();
+            let Ok(Ok(visible_siblings)) = tokio::task::spawn_blocking(crate::virtual_stage::visible_windows).await else {
+                reject_unavailable_source(&req, &out_tx, "无法读取主机窗口列表。");
+                return;
+            };
             #[cfg(not(target_os = "macos"))]
             let visible_siblings: Vec<(i32, u32)> = Vec::new();
             for &(pid, wid, ref tid) in &effective_stage_targets {

@@ -6,6 +6,13 @@ use std::path::PathBuf;
 const TOP_MENU_MARGIN: f64 = 38.0;
 const BOTTOM_MARGIN: f64 = 4.0;
 const TILE_GAP: f64 = 8.0;
+const MIN_WINDOW_SIZE: f64 = 120.;
+
+#[cfg(target_os = "macos")]
+pub(crate) fn visible_windows() -> Result<Vec<(i32, u32)>, &'static str> {
+    zterm_input::list_visible_app_windows(MIN_WINDOW_SIZE)
+        .inspect_err(|reason| tracing::error!(reason, "cannot sample desktop windows"))
+}
 
 /// Canonical APP window aspect ratio: 10:12 (width / height).
 pub(crate) const UNIFIED_CELL_ASPECT: f64 = 10.0 / 12.0;
@@ -472,6 +479,18 @@ const WINDOW_RULES: &[WindowRule] = &[
         op: StreamPlacement::PlaceSelected,
     },
 ];
+
+#[cfg(target_os = "macos")]
+pub(crate) type WindowRequest = (u64, Vec<(i32, u32, String)>);
+
+#[cfg(target_os = "macos")]
+pub(crate) fn matches_sample(
+    sample: Option<&WindowRequest>,
+    epoch: u64,
+    targets: &[(i32, u32, String)],
+) -> bool {
+    sample.is_some_and(|(version, windows)| *version == epoch && windows == targets)
+}
 
 #[cfg(target_os = "macos")]
 pub(crate) fn requested_surface_lost(
@@ -971,7 +990,7 @@ impl DesktopStageManager {
         let mut updates = Vec::new();
         for (&(pid, wid), entry) in &mut self.app_registry {
             if let Some((ax, ay, aw, ah)) = zterm_input::get_window_bounds(wid) {
-                if aw < 120.0 || ah < 120.0 {
+                if aw < MIN_WINDOW_SIZE || ah < MIN_WINDOW_SIZE {
                     continue;
                 }
                 {
@@ -1146,8 +1165,8 @@ impl DesktopStageManager {
         };
         (x - cell.x).abs() <= 4.
             && (y - cell.y).abs() <= 4.
-            && w >= 120.
-            && h >= 120.
+            && w >= MIN_WINDOW_SIZE
+            && h >= MIN_WINDOW_SIZE
             && x + w <= right
             && y + h <= bottom
     }
@@ -1381,8 +1400,8 @@ impl DesktopStageManager {
                         }
                         return None;
                     };
-                    if w < 120.
-                        || h < 120.
+                    if w < MIN_WINDOW_SIZE
+                        || h < MIN_WINDOW_SIZE
                         || x < layout.main_x
                         || y < layout.main_y
                         || x + w > layout.main_x + layout.main_w
@@ -1660,6 +1679,17 @@ impl Drop for DesktopStageManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn old_sample_cannot_end_new_replaced_or_switched_subscription() {
+        let old = (1, vec![(11, 22, String::new())]);
+        let switched = vec![(11, 23, String::new())];
+        assert!(!matches_sample(None, 1, &old.1));
+        assert!(!matches_sample(Some(&old), 2, &old.1));
+        assert!(!matches_sample(Some(&old), 1, &switched));
+        assert!(matches_sample(Some(&old), 1, &old.1));
+    }
 
     #[cfg(target_os = "macos")]
     #[test]
