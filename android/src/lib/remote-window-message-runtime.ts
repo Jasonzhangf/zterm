@@ -51,6 +51,7 @@ export type RemoteWindowControlMessage = Extract<
   | { type: 'remote-window-atlas-expanding' }
   | { type: 'remote-window-atlas-layout' }
   | { type: 'remote-window-stream-focus-result' }
+  | { type: 'remote-window-stream-switched' }
   | { type: 'remote-window-stream-quality-result' }
   | { type: 'remote-window-input-ack' }
   | { type: 'remote-window-error' }
@@ -80,11 +81,13 @@ type RemoteWindowRpcKind =
   | 'stream-stop'
   | 'stream-close'
   | 'stream-quality'
+  | 'workspace-focus'
   | 'browser-user-agent';
 
 interface RemoteWindowRpcMetaMap {
   targets: { sessionId: string; ws: BridgeTransportSocket };
   'stream-start': { sessionId: string; streamId: string };
+  'workspace-focus': { sessionId: string; ws: BridgeTransportSocket; streamId: string; targetId: string; pid: number; windowId: number };
   'stream-stop': { sessionId: string; streamId: string };
   'stream-close': { sessionId: string; streamId: string; targetId: string };
   'stream-quality': { sessionId: string; streamId: string; streamGroupId: string; revision: number };
@@ -94,6 +97,7 @@ interface RemoteWindowRpcMetaMap {
 interface RemoteWindowRpcResultMap {
   targets: RemoteWindowStreamTargetsResponsePayload;
   'stream-start': RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload;
+  'workspace-focus': void;
   'stream-stop': RemoteWindowStreamStatusPayload;
   'stream-close': RemoteWindowCloseResultPayload;
   'stream-quality': RemoteWindowStreamQualityResultPayload;
@@ -148,6 +152,12 @@ export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
     kind: 'targets',
     defaultTimeoutMs: REMOTE_WINDOW_TARGETS_REQUEST_TIMEOUT_MS,
     timeoutMessage: 'Remote window target catalog timed out',
+  },
+  {
+    kind: 'workspace-focus',
+    defaultTimeoutMs: 5000,
+    timeoutMessage: '主机未确认窗口焦点，请重新选择窗口',
+    matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
   },
   {
     kind: 'stream-start',
@@ -230,6 +240,7 @@ const REMOTE_WINDOW_CONTROL_TYPE_SCHEMA: readonly FrameDispatchRow<RemoteWindowC
   { on: 'remote-window-stream-status', handle: () => true },
   { on: ['remote-window-atlas-expanding', 'remote-window-atlas-layout'], handle: () => true },
   { on: 'remote-window-stream-focus-result', handle: () => true },
+  { on: 'remote-window-stream-switched', handle: () => true },
   { on: 'remote-window-stream-quality-result', handle: () => true },
   { on: 'remote-window-input-ack', handle: () => true },
   { on: 'remote-window-error', handle: () => true },
@@ -709,6 +720,16 @@ export function createRemoteWindowMessageRuntime(input?: {
       },
     },
     {
+      on: 'remote-window-stream-switched',
+      handle: (msg, ctx) => msg.type === 'remote-window-stream-switched' && rpcTable.settleIf(
+        'workspace-focus', msg.payload.requestId,
+        meta => meta.ws === ctx.ws && meta.streamId === msg.payload.streamId && meta.targetId === msg.payload.targetId
+          && meta.pid === msg.payload.targetPid && meta.windowId === msg.payload.targetWindowId,
+        () => msg.payload.switched === true ? { ok: true, value: undefined }
+          : { ok: false, error: new Error('主机未切换到所选窗口：' + msg.payload.reason) },
+      ),
+    },
+    {
       on: 'remote-window-stream-quality-result',
       handle: (msg) => {
         if (msg.type !== 'remote-window-stream-quality-result') return false;
@@ -965,6 +986,7 @@ export function createRemoteWindowMessageRuntime(input?: {
     sendStreamUpdateFocus(sessionId: string, options: {
       ws: BridgeTransportSocket;
       streamId: string;
+      confirmWorkspaceFocus?: boolean;
       revision?: number;
       target: RemoteWindowStreamTargetManifest;
       sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
@@ -974,15 +996,21 @@ export function createRemoteWindowMessageRuntime(input?: {
       if (!targetSessionId || !streamId) {
         throw new Error('Remote window stream update focus requires sessionId and streamId');
       }
-      sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
+      const requestId = `rw-focus-${now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const send = () => sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
         type: 'remote-window-stream-update-focus',
         payload: {
-          requestId: `rw-focus-${now()}-${Math.random().toString(36).slice(2, 8)}`,
+          requestId,
           streamId,
           revision: options.revision ?? 1,
           target: options.target,
         },
       });
+      if (!options.confirmWorkspaceFocus) return send();
+      return rpcTable.begin('workspace-focus', requestId, {
+        sessionId: targetSessionId, ws: options.ws, streamId, targetId: options.target.streamTargetId,
+        pid: options.target.videoTarget.pid, windowId: Number(options.target.videoTarget.windowId),
+      }, send);
     },
 
     sendStreamIceCandidate(sessionId: string, options: {

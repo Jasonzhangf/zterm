@@ -68,6 +68,19 @@ function locked(state: 'IDLE' | 'CLEANUP_PENDING' | 'OCCUPIED'): RemoteWindowOve
 
 afterEach(() => { cleanup(); vi.useRealTimers(); localStorage.clear(); });
 describe('remote window start admission', () => {
+  it.each([true, false])('limits an independent workspace receiver to its own window: workspace=%s', async workspace => {
+    const { result, startStream, options, rerender } = harness(locked('IDLE'));
+    const sibling = { ...target, streamTargetId: 'sibling', videoTarget: { ...target.videoTarget, windowId: '123' } };
+    options.updateFocus = vi.fn();
+    if (workspace) options.workspaceSlotId = 'tab/pane';
+    rerender();
+    await act(async () => { result.current.start(target, [target, sibling], 1); });
+    expect(startStream).toHaveBeenCalledTimes(1);
+    const selected = startStream.mock.calls[0]![1] as RemoteWindowStreamTargetManifest;
+    expect(selected.streamTargetId).toBe(target.streamTargetId);
+    expect(selected.compositeWindows?.map(item => item.windowId)).toEqual(workspace ? undefined : ['123']);
+  });
+
   it.each([
     [900, 1000],
     [640, 480],
@@ -228,6 +241,40 @@ describe('remote window start admission', () => {
     expect(startStream).toHaveBeenCalledTimes(1);
     expect(result.current.state).toMatchObject({ target: { streamTargetId: 'next' }, streamId: 'committed', streamHandoff: null, streamFsm: { state: 'AWAITING_FIRST_FRAME', streamId: 'committed' } });
     expect(effects.stopStream).toHaveBeenCalledWith('session', 'old');
+  });
+
+  it.each([false, true])('retains the receiver identity during a failed switch until invalidated=%s', async invalidated => {
+    const initial = locked('IDLE');
+    if (initial.phase !== 'targetLocked') throw new Error('expected locked');
+    const { result, startStream, effects, options } = harness({
+      ...initial, streamStarted: true, streamStatus: 'streaming', streamFsm: undefined,
+    });
+    const next = { ...target, streamTargetId: 'chatgpt' };
+    options.videoHasPlayedRef.current = true;
+    let reject!: (error: Error) => void;
+    startStream.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+    act(() => { result.current.start(next, [target, next], 1); });
+    expect(result.current.state).toMatchObject({ streamId: 'old', streamHandoff: { targetId: 'chatgpt' } });
+    expect(effects.setPlaybackBindingsByLane).not.toHaveBeenCalled();
+    expect(effects.setReceiverDecodedCommit).not.toHaveBeenCalled();
+    if (invalidated) options.handoffPreviousInvalidatedRef.current = 'old';
+    await act(async () => { reject(new Error('layout rejected')); });
+    if (invalidated) {
+      expect(effects.restoreRetainedReceiverPlayback).not.toHaveBeenCalled();
+      expect(effects.setPlaybackBindingsByLane).toHaveBeenCalledWith(new Map());
+      expect(effects.setReceiverDecodedCommit).toHaveBeenCalledWith(null);
+      expect(result.current.state).toMatchObject({ streamStatus: 'error' });
+    } else {
+      expect(effects.restoreRetainedReceiverPlayback).toHaveBeenCalledWith(true);
+      expect(effects.setPlaybackBindingsByLane).not.toHaveBeenCalled();
+      expect(effects.setReceiverDecodedCommit).not.toHaveBeenCalled();
+      expect(result.current.state).toMatchObject({ streamId: 'old', target, streamHandoff: null,
+        streamStatus: 'streaming', streamHandoffErrorMessage: 'layout rejected',
+        streamFsm: { state: 'STREAMING', streamId: 'old', activeTargetId: target.streamTargetId } });
+      await act(async () => { result.current.start(next, [target, next], 2); });
+      expect(startStream).toHaveBeenCalledTimes(2);
+      expect(result.current.state).toMatchObject({ streamId: 'committed', target: next });
+    }
   });
 
   it('ignores an obsolete rejection before clearing current playback', async () => {

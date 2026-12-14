@@ -34,8 +34,18 @@ const COMPOSER_IME_ROWS = [
   { editable: true, harmony: false, action: 'capacitor' },
 ] as const;
 
+function keyboardBridge() {
+  return (window as Window & { ZTermHarmonyKeyboard?: { show(): void; hide?(): void } }).ZTermHarmonyKeyboard;
+}
+
+function hideKeyboard() {
+  const bridge = keyboardBridge();
+  if (bridge?.hide) bridge.hide();
+  else void Keyboard.hide().catch(() => undefined);
+}
+
 function focusComposer(editor: HTMLTextAreaElement) {
-  const bridge = (window as Window & { ZTermHarmonyKeyboard?: { show(): void } }).ZTermHarmonyKeyboard;
+  const bridge = keyboardBridge();
   const { action } = decideRow(COMPOSER_IME_ROWS, row => row.editable === !editor.readOnly
     && (row.harmony === null || row.harmony === (typeof bridge?.show === 'function')));
   if (action === 'none') return;
@@ -270,19 +280,20 @@ export function RemoteWindowBottomDocks({
     focusComposer(composerRef.current);
   }, [inputDockExpanded, remoteTextInputFocusNonce]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (remoteTextInputBlurNonce <= 0 || remoteTextInputBlurNonce === lastRemoteTextInputBlurNonceRef.current) {
       return undefined;
     }
     lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
     focusComposerOnOpen.current = false;
+    // ArkWeb must still have an attached editor when hideTextInput is issued.
+    hideKeyboard();
     setInputDockExpanded(false);
     const el = composerRef.current;
     if (el && document.activeElement === el) {
       el.blur();
     }
     void ImeAnchor?.setEditorActive?.({ active: false })?.catch?.(() => undefined);
-    void Keyboard.hide().catch(() => undefined);
     return undefined;
   }, [remoteTextInputBlurNonce]);
   const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
@@ -513,13 +524,13 @@ export function RemoteWindowBottomDocks({
     scheduleRetry();
 
     if (autoCollapseAfterSend) {
+      hideKeyboard();
       const standaloneTextarea = composerRef.current;
       standaloneTextarea?.blur();
       const activeEl = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
       if (activeEl && activeEl !== standaloneTextarea && typeof activeEl.blur === 'function') {
         activeEl.blur();
       }
-      void Keyboard.hide().catch(() => undefined);
       setInputDockExpanded(false);
     }
   };
@@ -635,26 +646,25 @@ export function RemoteWindowBottomDocks({
         .rw-tool-card [data-testid="remote-window-quickbar-scroll-row-1"],
         .rw-tool-card [data-testid="remote-window-quickbar-scroll-row-2"] { display: contents !important; }
         .rw-tool-card [data-testid="remote-window-quickbar"] {
+          --rw-key-height: 38px;
+          --rw-key-inset: 8px;
+          --rw-key-min: 38px;
+          --rw-key-font: 13px;
           display: flex !important;
           flex-direction: row !important;
+          flex-wrap: wrap;
           align-items: center;
-          flex: 0 0 auto;
           max-width: 100%;
-          overflow-x: auto;
-          scrollbar-width: none;
           position: static !important;
           background: transparent !important;
           border: 0 !important;
           padding: 0 !important;
           box-shadow: none !important;
         }
-        .rw-tool-card [data-testid="remote-window-quickbar-window-strip"] {
-          flex: 0 0 auto;
-          max-width: min(34vw, 220px);
-          overflow-x: auto;
-          padding: 0 !important;
-          border: 0 !important;
-          background: transparent !important;
+        .rw-tool-card [data-testid="remote-window-quickbar"] button {
+          max-width: 100%;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
         .rw-tool-card [data-testid="remote-window-quickbar-window-strip"] > span { display: none; }
         .rw-tool-card [data-testid="remote-window-tool-action-strip"] > button,
@@ -785,7 +795,13 @@ export function RemoteWindowBottomDocks({
             position: 'absolute',
             left: layout.dockHorizontalInsetPx,
             right: openCorner === 'tools' ? 'auto' : layout.dockHorizontalInsetPx,
-            width: openCorner === 'tools' ? 'min(calc(100vw - 110px), 360px)' : undefined,
+            width: openCorner === 'tools' ? 'calc(100% - 104px)' : undefined,
+            maxWidth: openCorner === 'tools' ? 440 : undefined,
+            display: openCorner === 'tools' ? 'flex' : undefined,
+            flexDirection: 'column',
+            maxHeight: openCorner === 'tools'
+              ? `min(56dvh, calc(100% - var(--workspace-header-edge, 0px) - ${layout.shortcutPillBottom + layout.imeLift + 40}px))`
+              : undefined,
             bottom: openCorner === 'tools' ? layout.shortcutPillBottom : layout.quickBarBottom,
             transform: imeOpen ? `translate3d(0, -${layout.imeLift}px, 0)` : undefined,
             pointerEvents: 'none',
@@ -794,11 +810,15 @@ export function RemoteWindowBottomDocks({
         >
           <div className={openCorner === 'tools' ? 'rw-tool-card' : undefined} data-testid={openCorner === 'tools' ? 'remote-window-corner-panel-tools' : undefined}
             style={{ pointerEvents: 'auto', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0,
-              maxHeight: openCorner === 'tools' ? 150 : undefined, overflow: openCorner === 'tools' ? 'hidden' : undefined,
+              minHeight: 0, overflow: openCorner === 'tools' ? 'hidden' : undefined,
               padding: openCorner === 'tools' ? 7 : 0, border: openCorner === 'tools' ? '1px solid var(--zterm-panel-border)' : 'none',
               borderRadius: 16, background: openCorner === 'tools' ? 'var(--zterm-panel-bg)' : 'transparent',
               color: 'var(--zterm-panel-text)', boxShadow: openCorner === 'tools' ? 'var(--zterm-settings-shadow)' : 'none', boxSizing: 'border-box' }}>
-            {openCorner === 'tools' ? <div data-testid="remote-window-tool-action-strip" style={{ display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 5, minWidth: 0, overflowX: 'auto', scrollbarWidth: 'none' }}>
+            <div data-testid={openCorner === 'tools' ? 'remote-window-tools-scroll' : undefined}
+              style={openCorner === 'tools'
+                ? { minHeight: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gridAutoRows: 'max-content', gap: 6 }
+                : { display: 'contents' }}>
+            {openCorner === 'tools' ? <div data-testid="remote-window-tool-action-strip" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, minWidth: 0 }}>
               <button type="button" aria-label="截屏远程窗口" aria-busy={screenshotBusy} data-no-drag="true" disabled={screenshotBusy} onClick={onScreenshot}
                 style={{ ...pillBaseStyle, position: 'static', minHeight: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: screenshotBusy ? 'wait' : 'pointer' }}>
                 <RemoteWindowIcon name="screenshot" size={16} /> 截图
@@ -847,6 +867,7 @@ export function RemoteWindowBottomDocks({
                 ? { pasteTarget: opts.pasteTarget }
                 : (streamId ? { pasteTarget: { kind: 'remote-window', streamId, targetId: activeTarget.streamTargetId } } : {})),
             })}
+            </div>
             {openCorner === 'tools' ? (
               <button type="button" data-testid="remote-window-tools-collapse-bar" aria-label="工具" aria-expanded="true"
                 onClick={() => onToggleCorner?.('tools')}
@@ -1130,8 +1151,8 @@ export function RemoteWindowBottomDocks({
           {showInputCard ? (
             <button type="button" data-testid="remote-window-input-collapse-bar" aria-label="输入" aria-expanded="true"
               onClick={() => {
+                hideKeyboard();
                 setInputDockExpanded(false);
-                void Keyboard.hide().catch(() => undefined);
               }}
               style={{ flex: '0 0 auto', alignSelf: 'stretch', minHeight: 34, border: 0, borderTop: '1px solid var(--zterm-panel-border)', borderRadius: 0, background: 'transparent', color: 'var(--zterm-panel-muted)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
               收起输入

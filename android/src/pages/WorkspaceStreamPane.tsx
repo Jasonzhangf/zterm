@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { decideRow, isDesktopDisplayTarget, sessionSemanticOwnersMatch } from '@zterm/shared';
 import type { RemoteWindowOverlayProps } from '../lib/plugin-remote-window/remote-window-contract';
 import type { WorkspacePreparation } from '../lib/remote-window-message-runtime';
@@ -14,6 +14,7 @@ type Props = Pick<TerminalPageProps, 'workspaceControls' | 'workspaceHosts' | 'o
   atlasSlots?: number[];
   atlasFocus?: string;
   workspaceCandidate?: boolean;
+  onIndependentWindows?: () => void;
   onWorkspacePrepared?: WorkspacePreparation;
   onWorkspaceFailure?: (message: string) => void;
   onWorkspaceReady?: () => void;
@@ -26,21 +27,21 @@ type Props = Pick<TerminalPageProps, 'workspaceControls' | 'workspaceHosts' | 'o
 type MemberFacts = {
   kind: Props['content']['kind']; count: number; slots: number[]; index: number;
   target: RemoteWindowStreamTargetManifest | null; previous: RemoteWindowStreamTargetManifest[];
+  mode: 'independent' | 'atlas';
 };
 const MEMBER_CHECKS = [
   { issue: '分区仅支持同主机的 2 至 4 个窗口', pass: (f: MemberFacts) => f.kind === 'stream' && f.count >= 2 && f.count <= 4 },
-  { issue: '格号缺失或重复', pass: (f: MemberFacts) => f.slots.length === f.count
+  { issue: '位置无效或重复，请重新选择', pass: (f: MemberFacts) => f.slots.length === f.count
     && [1, 2, 3, 4].includes(f.slots[f.index]) && f.slots.indexOf(f.slots[f.index]) === f.index },
   { issue: '窗口已关闭或无法唯一识别', pass: (f: MemberFacts) => !!f.target },
-  { issue: '主机不支持可撤销分区', pass: (f: MemberFacts) => f.target?.workspaceTransactions === true },
-  { issue: '主机不支持此窗口合流', pass: (f: MemberFacts) => f.target?.workspaceAtlas === true },
-  { issue: '主机不支持固定格号', pass: (f: MemberFacts) => f.target?.workspaceAtlasSlots === true },
-  { issue: '需要单个应用窗口', pass: (f: MemberFacts) => f.target?.videoTarget.kind === 'app-window'
+  { issue: '请选择单个应用窗口', pass: (f: MemberFacts) => f.target?.videoTarget.kind === 'app-window'
     && !isDesktopDisplayTarget(f.target) && !f.target.compositeWindows?.length },
-  { issue: '窗口身份无效', pass: ({ target }: MemberFacts) => !!target && Number.isSafeInteger(target.videoTarget.pid)
+  { issue: '无法识别这个窗口，请重新选择', pass: ({ target }: MemberFacts) => !!target && Number.isSafeInteger(target.videoTarget.pid)
     && target.videoTarget.pid > 0 && /^[1-9]\d*$/.test(target.videoTarget.windowId)
     && Number.isSafeInteger(Number(target.videoTarget.windowId)) },
   { issue: '同一窗口已在其他格中', pass: (f: MemberFacts) => !f.previous.some(item => item.videoTarget.windowId === f.target?.videoTarget.windowId) },
+  { issue: '这个窗口无法与其他窗口一起显示，请换一个窗口', pass: (f: MemberFacts) => f.mode === 'independent' || f.target?.workspaceAtlas === true },
+  { issue: '这个窗口无法放在指定位置，请换一个窗口', pass: (f: MemberFacts) => f.mode === 'independent' || f.target?.workspaceAtlasSlots === true },
 ] as const;
 
 export const WORKSPACE_STREAM_SELECTION = MEMBER_CHECKS.flatMap(({ issue, pass }) => [
@@ -48,18 +49,30 @@ export const WORKSPACE_STREAM_SELECTION = MEMBER_CHECKS.flatMap(({ issue, pass }
   { issue, when: (facts: MemberFacts) => !pass(facts), op: 'reject' as const },
 ]);
 
+// @table:decision object=WorkspaceHostDisplay module=workspace-stream-pane
+const HOST_DISPLAY = [
+  { multi: false, positions: false, mode: 'independent' },
+  { multi: true, positions: true, mode: 'atlas' },
+  { multi: true, positions: false, mode: 'reject', issue: '这台主机暂时无法按指定位置显示多个窗口。请更新主机上的 ZTerm，或只选择一个窗口。' },
+  { multi: false, positions: true, mode: 'reject', issue: '这台主机返回的窗口信息不完整。请更新主机上的 ZTerm，再重新选择窗口。' },
+] as const;
+
 function resolveGroup(targets: RemoteWindowStreamTargetManifest[], ids: string[], slots: number[], kind: Props['content']['kind']) {
   const windows: RemoteWindowStreamTargetManifest[] = [];
+  const hostHasMultiWindow = targets.some(item => item.workspaceAtlas === true);
+  const hostHasPositions = targets.some(item => item.workspaceAtlasSlots === true);
+  const display = decideRow(HOST_DISPLAY, row => row.multi === hostHasMultiWindow && row.positions === hostHasPositions);
+  if (display.mode === 'reject') throw new Error(display.issue);
   for (const [index, id] of ids.entries()) {
     const target = resolveWorkspaceStreamTarget(targets, id, kind);
-    const facts = { target, index, count: ids.length, slots, previous: windows, kind };
+    const facts = { target, index, count: ids.length, slots, previous: windows, kind, mode: display.mode };
     for (const check of MEMBER_CHECKS) {
       const plan = decideRow(WORKSPACE_STREAM_SELECTION, row => row.issue === check.issue && row.when(facts));
       if (plan.op === 'reject') throw new Error(`第 ${slots[index] ?? '?'} 格：${plan.issue}`);
     }
     windows.push(target!);
   }
-  return windows;
+  return { windows, mode: display.mode };
 }
 
 // @table:decision object=WorkspacePreparation module=workspace-stream-pane
@@ -79,7 +92,7 @@ export function WorkspaceStreamPane(props: Props) {
 }
 
 function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasFocus, atlasSlots, workspaceControls = [], workspaceHosts = [],
-  workspaceCandidate, onWorkspaceFailure, onWorkspaceReady, onWorkspacePrepared,
+  workspaceCandidate, onWorkspaceFailure, onWorkspaceReady, onWorkspacePrepared, onIndependentWindows,
   onPrepareStreamHost, renderRemoteWindow, onRequestRemoteWindowStreamStart, onStreamLaunchIntentConsumed, select }: Props & { atlasTargets: string[] }) {
   const members = useRef(atlasTargets).current;
   const slots = useRef(atlasSlots ?? []).current;
@@ -92,6 +105,9 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
   const [launch, setLaunch] = useState<Launch | null>(() => !grouped && !workspaceCandidate && incoming && incoming.target.streamTargetId === content.targetRef
     && controls.some(item => item.id === incoming.sessionId) ? incoming : null);
   const [shared, setShared] = useState<RemoteWindowStreamTargetManifest[]>();
+  const delegated = useRef(false);
+  const splitWindows = useRef(onIndependentWindows);
+  useLayoutEffect(() => { splitWindows.current = onIndependentWindows; }, [onIndependentWindows]);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [registrationExpired, setRegistrationExpired] = useState(false);
   const [error, setError] = useState('');
@@ -125,15 +141,21 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
     return () => window.clearTimeout(timer);
   }, [awaitingRegistration, pendingId]);
   useEffect(() => {
-    if (launch || !connectedId || error || !requestTargets) return;
+    if (launch || delegated.current || !connectedId || error || !requestTargets) return;
     let current = true;
     void requestTargets(connectedId).then(({ targets }) => {
-      if (!current) return;
-      const windows = grouped ? resolveGroup(targets, members, slots, content.kind) : undefined;
-      const target = windows ? windows.find(item => item.streamTargetId === primary)
+      if (!current || !mounted.current) return;
+      const selection = grouped ? resolveGroup(targets, members, slots, content.kind) : undefined;
+      const target = selection ? selection.windows.find(item => item.streamTargetId === primary)
         : resolveWorkspaceStreamTarget(targets, primary, content.kind);
       if (!target) throw new Error('上次的窗口已关闭或无法唯一识别');
-      setShared(windows);
+      if (selection?.mode === 'independent') {
+        if (!splitWindows.current) throw new Error('当前无法分开显示这些窗口，请重新打开布局设置');
+        delegated.current = true;
+        splitWindows.current();
+        return;
+      }
+      setShared(selection?.windows);
       setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
     }).catch(cause => {
       if (current) setError(cause instanceof Error ? cause.message : '无法读取主机窗口');
@@ -147,7 +169,7 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
   const phase = useRef<'waiting' | 'ready' | 'failed' | 'cancelled'>('waiting');
   const transaction = useRef<Parameters<WorkspacePreparation>[0] | null>(null);
   const mounted = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
@@ -158,7 +180,7 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
   }
   useEffect(() => {
     if (message) failure(message);
-    else if (workspaceCandidate && launch && !connectedId) failure('候选串流连接已中断');
+    else if (workspaceCandidate && launch && !connectedId) failure('应用布局时与主机的连接已中断');
   }, [message, onWorkspaceFailure, workspaceCandidate, launch, connectedId]);
   if (message || !launch || !renderRemoteWindow || !onRequestRemoteWindowStreamStart) {
     return <div className="workspace-empty">
@@ -167,43 +189,52 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
       <button type="button" onClick={select}>重新选择</button>
     </div>;
   }
+  const matchesReceiver = (id: string, target: RemoteWindowStreamTargetManifest) =>
+    mounted.current && id === launch.sessionId && (shared ?? [launch.target]).some(item =>
+      item.streamTargetId === target.streamTargetId && item.videoTarget.kind === target.videoTarget.kind
+      && item.videoTarget.pid === target.videoTarget.pid && item.videoTarget.windowId === target.videoTarget.windowId
+      && !target.compositeWindows?.some(extra => !item.compositeWindows?.some(allowed => allowed.windowId === extra.windowId)));
   return renderRemoteWindow({
     ...overlay, workspacePane: true, activeSessionId: launch.sessionId,
     workspaceCandidate, workspaceSlotId: slot, onWorkspaceFailure: failure,
     onStreamPlaying: (id, target) => {
+      if (!matchesReceiver(id, target)) return;
       if (!workspaceCandidate) return overlay.onStreamPlaying?.(id, target);
-      if (phase.current !== 'waiting' || !mounted.current || id !== launch.sessionId || target.streamTargetId !== focus) return;
+      if (phase.current !== 'waiting' || target.streamTargetId !== focus) return;
       phase.current = 'ready';
       onWorkspaceReady?.();
     },
     workspaceAtlasTargets: shared, workspaceAtlasFocus: shared ? focus : undefined,
+    workspaceAtlasPreviews: shared ? overlay.workspaceAtlasPreviews : undefined,
+    workspaceAtlasSelect: shared ? overlay.workspaceAtlasSelect : undefined,
     resolveLaunchTarget: (selected, targets) => resolveWorkspaceStreamTarget(targets, selected.streamTargetId, content.kind),
     hostId: host?.daemonHostId || content.connectionRef, browserOnly: content.kind === 'host-browser',
     pendingStreamLaunchIntent: launch, onStreamLaunchIntentConsumed,
     sessionTransportReady: Boolean(connectedId),
     startStream: async (id, target, streamId, options) => {
       try {
-        if (workspaceCandidate && (streamOwner.current || !mounted.current || phase.current !== 'waiting')) {
-          throw new Error('候选串流已重建或失效');
+        if (workspaceCandidate && (streamOwner.current || phase.current !== 'waiting')) {
+          throw new Error('窗口连接已变化，请重新应用布局');
         }
-        if (shared && (id !== launch.sessionId || !shared.some(item => item.streamTargetId === target.streamTargetId
-          && item.videoTarget.pid === target.videoTarget.pid && item.videoTarget.windowId === target.videoTarget.windowId))) {
+        if (!matchesReceiver(id, target) || (shared && isDesktopDisplayTarget(target))) {
           throw new Error('会话或窗口不在当前分区中');
         }
         // A candidate must neither replace nor explicitly evict the live receiver.
         // Keep this owner after promotion so recovery reuses the confirmed stream.
         streamOwner.current ??= workspaceCandidate ? `${slot}/candidate/${streamId}` : slot;
+        // Fixed positions and host-side undo are independent capabilities.
+        const transactions = (shared ?? [launch.target]).every(item => item.workspaceTransactions === true);
         const policy = decideRow(PREPARATION, row => row.candidate === Boolean(workspaceCandidate)
-          && (row.transactions === null || row.transactions === (launch.target.workspaceTransactions === true)));
+          && (row.transactions === null || row.transactions === transactions));
         if (policy.op !== 'live') {
-          if (!onWorkspacePrepared) throw new Error('分区未注册提交和撤销处理');
+          if (!onWorkspacePrepared) throw new Error('暂时无法应用布局，请重新打开布局设置');
           onWorkspacePrepared({
             commit: async () => {
-              if (!mounted.current || phase.current !== 'ready') throw new Error('候选串流未就绪或已失效');
+              if (!mounted.current || phase.current !== 'ready') throw new Error('窗口画面尚未就绪，请重试');
               if (policy.op === 'local') return;
               if (!transaction.current) throw new Error('主机尚未准备分区');
               await transaction.current.commit();
-              if (phase.current !== 'ready') throw new Error('提交期间候选串流已失效');
+              if (phase.current !== 'ready') throw new Error('应用布局时窗口连接已中断');
             },
             cancel: async () => {
               phase.current = 'cancelled';
@@ -212,7 +243,7 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
           });
         }
         const register: WorkspacePreparation = control => {
-          if (!mounted.current || phase.current !== 'waiting' || transaction.current) throw new Error('候选分区已失效');
+          if (!mounted.current || phase.current !== 'waiting' || transaction.current) throw new Error('本次布局已失效，请重新应用');
           transaction.current = control;
         };
         return await onRequestRemoteWindowStreamStart(id, target, streamId, {

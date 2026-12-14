@@ -460,22 +460,25 @@ unsafe fn ax_copy_string_attr(el: *mut c_void, attr_bytes: &[u8]) -> Option<Stri
     Some(cstr.to_string_lossy().into_owned())
 }
 
-unsafe fn ax_has_attr(el: *mut c_void, attr_bytes: &[u8]) -> bool {
+unsafe fn ax_bool_attr(el: *mut c_void, attr_bytes: &[u8]) -> Option<bool> {
     if el.is_null() {
-        return false;
+        return None;
     }
     let attr = cf_str(attr_bytes);
     if attr.is_null() {
-        return false;
+        return None;
     }
     let mut val: *const c_void = std::ptr::null();
     let err = AXUIElementCopyAttributeValue(el, attr, &mut val);
     CFRelease(attr);
     if err == 0 && !val.is_null() {
+        let value = if val == kCFBooleanTrue { Some(true) }
+            else if val == kCFBooleanFalse { Some(false) }
+            else { None };
         CFRelease(val);
-        return true;
+        return value;
     }
-    false
+    None
 }
 
 unsafe fn ax_is_attr_settable(el: *mut c_void, attr_bytes: &[u8]) -> bool {
@@ -497,24 +500,57 @@ fn point_in_rect(px: f64, py: f64, rect: (f64, f64, f64, f64), slop: f64) -> boo
     px >= x - slop && px <= x + w + slop && py >= y - slop && py <= y + h + slop
 }
 
+#[test]
+fn editable_hit_requires_explicit_write_support_and_rejects_read_only_elements() {
+    let editable_hit = |roles: &[&str], role: &str, enabled, read_only, editable, value, selected| {
+        authorize_editor(roles, role, || (enabled, read_only, editable, value, selected))
+    };
+    let role = "AXGroup";
+    assert!(editable_hit(EDITOR_ROLES, role, None, None, Some(true), false, false));
+    assert!(editable_hit(EDITOR_ROLES, role, None, None, None, false, true));
+    assert!(editable_hit(EDITOR_ROLES, "AXTextField", Some(true), None, None, true, false));
+    for other in ["AXButton", "AXWebArea", "AXStaticText"] {
+        assert!(!editable_hit(EDITOR_ROLES, other, Some(true), None, Some(true), true, true));
+    }
+    assert!(!editable_hit(EDITOR_ROLES, role, None, None, None, false, false));
+    assert!(!editable_hit(EDITOR_ROLES, role, Some(false), None, None, true, true));
+    assert!(!editable_hit(EDITOR_ROLES, role, None, Some(true), None, true, true));
+    assert!(!editable_hit(EDITOR_ROLES, role, None, None, Some(false), true, true));
+    assert!(!editable_hit(&[role, role], role, None, None, Some(true), true, true));
+}
+
+// @table:decision object=RemoteEditableHit module=macos_accessibility
+const EDITOR_ROLES: &[&str] = &[
+    "AXTextArea", "AXTextField", "AXSearchField", "AXComboBox", "AXGroup",
+];
+
+fn authorize_editor(
+    roles: &[&str], role: &str,
+    attributes: impl Fn() -> (Option<bool>, Option<bool>, Option<bool>, bool, bool),
+) -> bool {
+    appsdk_table_engine::authorize(
+        roles, |row| *row == role,
+        |_| {
+            // Only query the remote AX process for a recognized editor role.
+            let (enabled, read_only, editable, value_writable, selected_text_writable) = attributes();
+            enabled != Some(false) && read_only != Some(true) && editable != Some(false)
+                && (editable == Some(true) || value_writable || selected_text_writable)
+        },
+        "not_an_editable_input", |_| Ok(()),
+    ).is_ok()
+}
+
 unsafe fn ax_is_editable_input(el: *mut c_void) -> bool {
-    if el.is_null() {
-        return false;
-    }
-    if let Some(role) = ax_copy_string_attr(el, b"AXRole\0") {
-        if matches!(
-            role.as_str(),
-            "AXTextArea" | "AXTextField" | "AXSearchField" | "AXComboBox"
-        ) {
-            return ax_is_attr_settable(el, b"AXValue\0");
-        }
-        // Electron/Chromium contenteditable chat composers sometimes expose AXGroup
-        // with a settable AXValue; never match read-only AXWebArea or AXStaticText.
-        if role == "AXGroup" {
-            return ax_is_attr_settable(el, b"AXValue\0");
-        }
-    }
-    false
+    let Some(role) = ax_copy_string_attr(el, b"AXRole\0") else { return false; };
+    // Replacing AXSelectedText writes text. Setting AXSelectedTextRange only
+    // moves the selection, including in read-only documents.
+    authorize_editor(EDITOR_ROLES, &role, || (
+        ax_bool_attr(el, b"AXEnabled\0"),
+        ax_bool_attr(el, b"AXReadOnly\0"),
+        ax_bool_attr(el, b"AXEditable\0"),
+        ax_is_attr_settable(el, b"AXValue\0"),
+        ax_is_attr_settable(el, b"AXSelectedText\0"),
+    ))
 }
 
 unsafe fn ax_hit_or_parent_editable_rect(
@@ -525,7 +561,9 @@ unsafe fn ax_hit_or_parent_editable_rect(
     let mut cur = hit_el;
     let mut retained_parent: *mut c_void = std::ptr::null_mut();
     let mut result = None;
-    for depth in 0..3 {
+    // Chromium can nest static text and multiple groups inside a composer.
+    const MAX_HIT_DEPTH: usize = 8;
+    for depth in 0..MAX_HIT_DEPTH {
         if cur.is_null() {
             break;
         }
@@ -537,7 +575,7 @@ unsafe fn ax_hit_or_parent_editable_rect(
                 }
             }
         }
-        if depth == 2 {
+        if depth + 1 == MAX_HIT_DEPTH {
             break;
         }
         let attr_parent = cf_str(b"AXParent\0");

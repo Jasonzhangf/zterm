@@ -15,12 +15,6 @@
     max(var(--zterm-native-safe-bottom, 0px), env(safe-area-inset-bottom, 0px))
     env(safe-area-inset-left, 0px);
 }
-.workspace-layout-editor fieldset {
-  margin: 0;
-  padding: 0;
-  border: none;
-  min-width: 0;
-}
 .workspace-layout-editor :is(.wle-heading, .wle-footer, .wle-content, .wle-error) {
   box-sizing: border-box;
   width: min(100%, 880px);
@@ -101,7 +95,7 @@
   color: var(--zterm-panel-danger, var(--zterm-panel-text));
 }
 @media (max-width: 370px) {
-  .wle-modes button { flex-direction: column; }
+  .wle-modes button svg { display: none; }
   .wle-slots article { padding: 10px; }
 }
 @media (max-height: 420px) {

@@ -18,7 +18,14 @@
   font: 500 14px/1.2 system-ui;
 }
 .workspace-tabs button { padding: 0 10px; max-width: min(180px, 100%); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.workspace-strip [aria-current], .workspace-menu [aria-current], .workspace-empty .workspace-primary {
+.workspace-tabs button[aria-current="page"] {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border-color: transparent;
+  border-bottom: 2px solid currentColor;
+  font-weight: 600;
+}
+.workspace-menu [aria-current], .workspace-empty .workspace-primary {
   background: var(--zterm-settings-accent);
   color: var(--zterm-settings-accent-text);
 }
@@ -52,7 +59,9 @@
 .zterm-terminal-shell[data-workspace-id] { position: relative; }
 [data-workspace-controls] { position: absolute; inset: 0; pointer-events: none; z-index: 140; }
 [data-workspace-controls] > * { pointer-events: auto; }
-[data-workspace-id] [data-pane-tree] { margin: 0 !important; }
+/* PaneStage measures clientWidth/Height, including padding. Its canvas must
+   start at that same origin, without the generic main page inset. */
+[data-workspace-id] [data-pane-tree] { margin: 0 !important; padding: 0; }
 [data-workspace-id] [data-testid="pane-stage-frame"] {
   container-type: inline-size;
   background: var(--zterm-shell-bg) !important;
@@ -101,6 +110,17 @@
   color: var(--zterm-panel-text);
 }
 .workspace-preview canvas { width: 100%; height: 100%; display: block; }
+.workspace-promote {
+  position: absolute;
+  inset: 0;
+  z-index: 120;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  touch-action: manipulation;
+}
 .workspace-preview span {
   position: absolute;
   inset: auto 0 0;
@@ -121,7 +141,8 @@
 .workspace-pane[data-preview] + .workspace-pane-actions button { width: 27px; height: 27px; }
 .workspace-pane .rw-deck-bar { padding-right: var(--workspace-pane-close-space); }
 [data-workspace-controls] .stream-toolbar {
-  top: calc(var(--workspace-header-edge, 0px) + 8px) !important;
+  top: var(--workspace-header-edge, 0px) !important;
+  margin-top: 8px;
 }
 [data-workspace-controls]:has(~ div [data-workspace-id] .workspace-pane-actions button) .stream-toolbar {
   --workspace-pane-close-space: 36px;

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WORKSPACE_STREAM_SELECTION, WorkspaceStreamPane } from './WorkspaceStreamPane';
+import { RemoteWindowOverlay } from '../components/terminal/RemoteWindowOverlay';
+import { WorkspaceControlsProvider } from '../components/terminal/WorkspaceControls';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -22,13 +24,15 @@ function atlasTestHost(fault?: string) {
   const failure = vi.fn();
   const ready = vi.fn();
   const prepared = vi.fn();
+  const independent = vi.fn();
+  const playing = vi.fn();
   const invalidate = vi.fn();
   const frames: Array<() => void> = [];
-  const pane = (focus: string, members: string[], slots = members.map(id => Number(id.slice(-1)))) => <WorkspaceStreamPane {...{
+  const pane = (focus: string, members: string[], slots = members.map(id => Number(id.slice(-1))), candidate = true) => <WorkspaceStreamPane {...{
     slot: 'book/atlas', content: { kind: 'stream', connectionRef: 'host', targetRef: focus },
     atlasTargets: members, atlasSlots: slots, atlasFocus: focus, workspaceHosts: [host],
-    workspaceCandidate: true, onWorkspaceFailure: failure, onWorkspaceReady: ready, onWorkspacePrepared: prepared,
-    workspaceControls: [{ ...host, id: 'ctl', state: 'connected' }], overlay: { requestTargets },
+    workspaceCandidate: candidate, onIndependentWindows: independent, onWorkspaceFailure: failure, onWorkspaceReady: ready, onWorkspacePrepared: prepared,
+    workspaceControls: [{ ...host, id: 'ctl', state: 'connected' }], overlay: { requestTargets, onStreamPlaying: playing },
     renderRemoteWindow: (props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) => {
       const intent = props.pendingStreamLaunchIntent!;
       invalidate.mockImplementation(() => props.onWorkspaceFailure?.('目标已消失'));
@@ -40,7 +44,7 @@ function atlasTestHost(fault?: string) {
     },
     onRequestRemoteWindowStreamStart: start, select: vi.fn(),
   } as unknown as ComponentProps<typeof WorkspaceStreamPane>} />;
-  return { requestTargets, start, pane, targets, failure, ready, frames, prepared, invalidate };
+  return { requestTargets, start, pane, targets, failure, ready, frames, prepared, invalidate, independent, playing };
 }
 
 it('registers before start and reports a later failure even after the first frame', async () => {
@@ -207,10 +211,154 @@ it.each(['legacy', 'no-slots', 'desktop', 'composite', 'duplicate'])('rejects %s
   expect(start).not.toHaveBeenCalled();
 });
 
-it('rejects a group on a host without workspace transaction support', async () => {
-  const { pane, start } = atlasTestHost('old-host');
-  render(pane('app-1', ['app-1', 'app-2']));
-  expect((await screen.findByRole('alert')).textContent).toContain('主机不支持');
+it.each(['absent', 'unsupported', 'mixed'])('confirms fixed positions locally when undo support is %s', async mode => {
+  const { pane, start, targets, prepared, ready, failure } = atlasTestHost('old-host');
+  if (mode === 'absent') for (const target of targets) Reflect.deleteProperty(target, 'workspaceTransactions');
+  if (mode === 'mixed') targets[0].workspaceTransactions = true;
+  render(pane('app-1', ['app-1', 'app-2'], [4, 2]));
+  const button = await screen.findByTestId('launch');
+  fireEvent.click(button);
+  const options = start.mock.calls[0][3];
+  expect(options).not.toHaveProperty('workspacePreparation');
+  expect(options.selectedTargets).toEqual(targets.slice(0, 2));
+  expect(options.workspaceAtlasSlots).toEqual([4, 2]);
+  const owner = prepared.mock.calls[0][0];
+  await expect(owner.commit()).rejects.toThrow();
+  fireEvent.doubleClick(button);
+  expect(ready).toHaveBeenCalledOnce();
+  await expect(owner.commit()).resolves.toBeUndefined();
+  expect(failure).not.toHaveBeenCalled();
+});
+
+it.each([3, 4])('hands off %i windows to independent receivers before starting or confirming a group', async count => {
+  const { pane, targets, start, prepared, independent, ready, requestTargets } = atlasTestHost('old-host');
+  for (const target of targets) {
+    Reflect.deleteProperty(target, 'workspaceAtlas');
+    Reflect.deleteProperty(target, 'workspaceAtlasSlots');
+    Reflect.deleteProperty(target, 'workspaceTransactions');
+  }
+  const members = targets.slice(0, count).map(item => item.streamTargetId);
+  const slots = [4, 1, 3, 2].slice(0, count);
+  const view = render(pane('app-1', members, slots));
+  await waitFor(() => expect(independent).toHaveBeenCalledOnce());
+  expect(screen.queryByTestId('launch')).toBeNull();
+  expect(start).not.toHaveBeenCalled();
+  expect(prepared).not.toHaveBeenCalled();
+  expect(ready).not.toHaveBeenCalled();
+  view.rerender(pane(members[count - 1], members, slots));
+  expect(requestTargets).toHaveBeenCalledOnce();
+  view.unmount();
+  expect(independent).toHaveBeenCalledOnce();
+});
+
+it('ignores late playback reports from a removed independent receiver even when its window returns', async () => {
+  const { pane, targets, playing, frames } = atlasTestHost('old-host');
+  for (const target of targets) {
+    Reflect.deleteProperty(target, 'workspaceAtlas');
+    Reflect.deleteProperty(target, 'workspaceAtlasSlots');
+  }
+  const view = render(pane('app-1', ['app-1'], [1], false));
+  await screen.findByTestId('launch');
+  const first = frames[0];
+  view.rerender(pane('app-2', ['app-2'], [1], false));
+  await screen.findByTestId('launch');
+  first();
+  expect(playing).not.toHaveBeenCalled();
+  frames.at(-1)!();
+  expect(playing).toHaveBeenCalledWith('ctl', targets[1]);
+  view.rerender(pane('app-1', ['app-1'], [1], false));
+  await screen.findByTestId('launch');
+  first();
+  expect(playing).toHaveBeenCalledOnce();
+  frames.at(-1)!();
+  expect(playing).toHaveBeenCalledTimes(2);
+});
+
+it('rejects extra same-app windows added after an independent window was selected', async () => {
+  const { pane, targets, start, playing } = atlasTestHost('same-app');
+  const base = pane('app-1', ['app-1'], [1], false).props;
+  const renderOverlay = vi.fn((_props: ComponentProps<typeof RemoteWindowOverlay>) => <div data-testid="receiver" />);
+  render(<WorkspaceStreamPane {...base} renderRemoteWindow={renderOverlay} />);
+  await screen.findByTestId('receiver');
+  const [receiver] = renderOverlay.mock.lastCall!;
+  const expanded = { ...receiver.pendingStreamLaunchIntent!.target, compositeWindows: [
+    { windowId: targets[1].videoTarget.windowId, title: 'another window', windowBoundsTopLeftPx: { x: 0, y: 0, width: 400, height: 250 } },
+  ] };
+  await expect(receiver.startStream!('ctl', expanded, 'extra', { videoProfile: {} as never })).rejects.toThrow();
+  receiver.onStreamPlaying?.('ctl', expanded);
+  expect(start).not.toHaveBeenCalled();
+  expect(playing).not.toHaveBeenCalled();
+});
+
+it.each([3, 4])('launches all %i legacy windows through real overlays without restarting on focus changes', async count => {
+  const { pane, targets, start } = atlasTestHost('old-host');
+  for (const item of targets) {
+    Reflect.deleteProperty(item, 'workspaceAtlas');
+    Reflect.deleteProperty(item, 'workspaceAtlasSlots');
+    Object.assign(item.videoTarget, { appBundleId: 'test.' + item.streamTargetId, title: item.streamTargetId,
+      windowBoundsTopLeftPx: { x: 0, y: 0, width: 800, height: 600 } });
+    Object.assign(item, { inputRoute: 'os-event', focusPolicy: 'bring-to-focus',
+      capture: { source: 'ScreenCaptureKit', coordinateSpace: 'macos-top-left-px', scale: 1 } });
+  }
+  const ids = targets.slice(0, count).map(item => item.streamTargetId);
+  const stopStream = vi.fn(async () => undefined);
+  start.mockImplementation(() => new Promise(() => {}));
+  function Windows({ focus }: { focus: string }) {
+    const [separate, setSeparate] = useState(false);
+    return <WorkspaceControlsProvider onLayout={vi.fn()} blocked={false}>
+      {(separate ? ids : [focus]).map(id => {
+        const base = pane(id, separate ? [id] : ids, undefined, false).props;
+        return <WorkspaceStreamPane {...base} key={separate ? id : 'group'} slot={id}
+          onIndependentWindows={() => setSeparate(true)}
+          overlay={{ ...base.overlay, stopStream, workspaceFocused: focus === id }}
+          renderRemoteWindow={props => <RemoteWindowOverlay {...props} />} />;
+      })}
+    </WorkspaceControlsProvider>;
+  }
+  const view = render(<Windows focus={ids[0]} />);
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(count));
+  view.rerender(<Windows focus={ids[count - 1]} />);
+  view.rerender(<Windows focus={ids[0]} />);
+  expect(start.mock.calls.map(call => call[1].streamTargetId).sort()).toEqual(ids);
+  expect(new Set(start.mock.calls.map(call => call[2])).size).toBe(count);
+  for (const call of start.mock.calls) {
+    expect(call[3].workspaceSlotId).toBe(call[1].streamTargetId);
+    expect(call[3]).not.toHaveProperty('selectedTargets');
+    expect(call[3]).not.toHaveProperty('workspaceAtlasSlots');
+    expect(call[3]).not.toHaveProperty('workspacePreparation');
+  }
+});
+
+it.each(['desktop', 'composite', 'duplicate'])('refuses %s instead of requesting an unsafe single window', async fault => {
+  const { pane, targets, start, independent } = atlasTestHost(fault);
+  for (const target of targets) {
+    Reflect.deleteProperty(target, 'workspaceAtlas');
+    Reflect.deleteProperty(target, 'workspaceAtlasSlots');
+  }
+  render(pane('app-1', ['app-1', 'app-2'], [3, 4]));
+  expect((await screen.findByRole('alert')).textContent).toContain('第 4 格');
+  expect(independent).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+});
+
+it.each(['workspaceAtlas', 'workspaceAtlasSlots'])('identifies a host without %s without blaming a single window', async capability => {
+  const { pane, targets, start, prepared, ready } = atlasTestHost('old-host');
+  for (const target of targets) Reflect.deleteProperty(target, capability);
+  render(pane('app-1', ['app-1', 'app-2'], [4, 2]));
+  const message = (await screen.findByRole('alert')).textContent!;
+  expect(message).toContain('更新主机');
+  expect(message).not.toMatch(/第 .*格|撤销|合流|事务|格号/);
+  expect(start).not.toHaveBeenCalled();
+  expect(prepared).not.toHaveBeenCalled();
+  expect(ready).not.toHaveBeenCalled();
+});
+
+it('identifies a single unsupported window by its actual position when the host supports other windows', async () => {
+  const { pane, start } = atlasTestHost('legacy');
+  render(pane('app-1', ['app-1', 'app-2'], [1, 4]));
+  const message = (await screen.findByRole('alert')).textContent!;
+  expect(message).toMatch(/第 4 格.*窗口/);
+  expect(message).not.toMatch(/更新主机|撤销|合流|事务|格号/);
   expect(start).not.toHaveBeenCalled();
 });
 

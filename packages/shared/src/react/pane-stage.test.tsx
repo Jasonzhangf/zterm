@@ -32,6 +32,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); capture.mockClear(); release.mockClear(); });
 
 describe('PaneStage public consumer', () => {
+  it('leaves room for a full 9:10 stream below three compact portrait previews', () => {
+    width = 516; height = 741;
+    const four = [...slots, { ...slots[2]!, id: 'd', render: () => 'd' }];
+    render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four} />);
+    const top = parseFloat(frame('a').style.top);
+    const available = parseFloat(frame('a').style.height);
+    expect(available).toBeGreaterThanOrEqual(width * 10 / 9);
+    expect(available + top).toBeCloseTo(height);
+    expect(parseFloat(frame('b').style.height)).toBeCloseTo(parseFloat(frame('b').style.width) * 9 / 16);
+    expect(parseFloat(frame('b').style.height)).toBeLessThan(top);
+  });
   it('promotes one of four fixed cells without dividers or replacing the original view', () => {
     const four = [...slots, { ...slots[2]!, id: 'd', render: () => 'd' }];
     const view = render(<PaneStage platform="phone" splitVisible={false} splitTree={leaf('a')} slots={slots.slice(0, 1)} />);

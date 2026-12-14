@@ -329,6 +329,33 @@ describe('landscape floating docks through the public components', () => {
 });
 
 describe('RemoteWindow four-corner dock access', () => {
+  it.each(['harmony', 'android'])('follows remote editable hits and misses without losing the draft on %s', platform => {
+    const show = vi.fn(() => document.activeElement);
+    const hide = vi.fn(() => document.activeElement);
+    if (platform === 'harmony') vi.stubGlobal('ZTermHarmonyKeyboard', { show, hide });
+    function Harness({ focus, blur }: { focus: number; blur: number }) {
+      return <RemoteWindowBottomDocks {...createProps({
+        ...useCornerProps(), workspace: true,
+        remoteTextInputFocusNonce: focus, remoteTextInputBlurNonce: blur,
+      })} />;
+    }
+    const { rerender } = render(<Harness focus={0} blur={0} />);
+    rerender(<Harness focus={1} blur={0} />);
+    const editor = screen.getByRole('textbox');
+    expect(document.activeElement).toBe(editor);
+    fireEvent.change(editor, { target: { value: 'unsent' } });
+    rerender(<Harness focus={1} blur={1} />);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(platform === 'harmony' ? hide : Keyboard.hide).toHaveBeenCalledTimes(1);
+    if (platform === 'harmony') {
+      expect(hide.mock.results[0].value).toBe(editor);
+      expect(Keyboard.hide).not.toHaveBeenCalled();
+    }
+    rerender(<Harness focus={2} blur={1} />);
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('unsent');
+    expect(platform === 'harmony' ? show : Keyboard.show).toHaveBeenCalledTimes(2);
+  });
   function useCornerProps() {
     const { openCorner, toggleCorner, setInputExpanded } = useRemoteWindowBackNavigation({
       active: false, fullscreen: true, lockedToolbarRef: createRef<HTMLDivElement>(),
@@ -426,6 +453,29 @@ describe('RemoteWindow four-corner dock access', () => {
     expect(sendInput).not.toHaveBeenCalled();
   });
 
+  it('leaves the tools open while scrolling shortcuts, then dismisses on a tap outside', () => {
+    function Tools() {
+      const { openCorner, toggleCorner } = useRemoteWindowBackNavigation({
+        active: true, fullscreen: true, lockedToolbarRef: createRef<HTMLDivElement>(),
+        shrinkFullscreen: vi.fn(), exitLocalStream: vi.fn(),
+      });
+      return <RemoteWindowBottomDocks {...createProps({
+        openCorner, onToggleCorner: toggleCorner, imeOpen: true, bottomInsetPx: 130,
+        renderStreamQuickBar: () => <RemoteWindowQuickBarBody shortcutsOnly />,
+      })} />;
+    }
+    render(<Tools />);
+    fireEvent.click(screen.getByRole('button', { name: '工具' }));
+    const dock = screen.getByTestId('remote-window-own-quickbar-dock');
+    expect(dock.style.width).toBe('calc(100% - 104px)');
+    expect(dock.style.maxHeight).toContain('180px');
+    fireEvent.pointerDown(screen.getByTestId('remote-window-tools-scroll'));
+    expect(screen.getByTestId('remote-window-corner-panel-tools')).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByTestId('remote-window-corner-panel-tools')).toBeNull();
+    expect(screen.getByTestId('remote-window-quickbar-toggle-pill')).toBeTruthy();
+  });
+
   it('opens Tools from its corner, then replaces Tools and the PC keyboard with Input', () => {
     function CornerDockHarness() {
       const corners = useCornerProps();
@@ -452,10 +502,15 @@ describe('RemoteWindow four-corner dock access', () => {
     expect(screen.queryByTestId('remote-window-quickbar-toggle-pill')).toBeNull();
     expect(within(toolsPanel).getByRole('button', { name: '工具' }).getAttribute('aria-expanded')).toBe('true');
     const toolStrip = within(toolsPanel).getByTestId('remote-window-tool-action-strip');
-    expect(toolStrip.style.overflowX).toBe('auto');
-    expect(toolStrip.style.flexWrap).toBe('nowrap');
+    expect(toolStrip.style.flexWrap).toBe('wrap');
+    const rows = within(toolsPanel).getByTestId('remote-window-tools-scroll');
+    expect(rows.style.overflowY).toBe('auto');
+    expect(rows.contains(toolStrip)).toBe(true);
+    expect(rows.contains(screen.getByTestId('remote-window-tools-collapse-bar'))).toBe(false);
     const quickBar = within(toolsPanel).getByTestId('remote-window-quickbar');
-    expect(getComputedStyle(quickBar).overflowX).toBe('auto');
+    expect(rows.contains(quickBar)).toBe(true);
+    expect(getComputedStyle(quickBar).flexWrap).toBe('wrap');
+    expect(getComputedStyle(quickBar).overflowX).not.toBe('auto');
     expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-row-1')).display).toBe('contents');
     fireEvent.click(within(toolsPanel).getByRole('button', { name: '工具' }));
     expect(screen.queryByTestId('remote-window-corner-panel-tools')).toBeNull();

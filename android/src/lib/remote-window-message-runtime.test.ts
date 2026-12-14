@@ -76,6 +76,30 @@ function makeTarget(id = 'pane-1'): RemoteWindowStreamTargetManifest {
 }
 
 describe('remote window message runtime', () => {
+  it.each([true, false])('checks the exact legacy workspace focus reply, accepted=%s', async switched => {
+    const runtime = createRemoteWindowMessageRuntime();
+    const ws = makeSocket();
+    const target = makeTarget('codex');
+    target.videoTarget.windowId = '8257';
+    const sendSocketPayload = vi.fn();
+    const result = runtime.sendStreamUpdateFocus('session', {
+      ws, streamId: 'main', target, sendSocketPayload, confirmWorkspaceFocus: true,
+    });
+    const { requestId } = JSON.parse(sendSocketPayload.mock.calls[0]![2]).payload;
+    const payload = { requestId, streamId: 'main', targetId: 'codex', targetPid: 123, targetWindowId: 8257,
+      switched, reason: switched ? 'ok_roi_focus' : 'stage_slot_unavailable' };
+    const type = 'remote-window-stream-switched' as const;
+    expect(isRemoteWindowControlMessage({ type, payload })).toBe(true);
+    expect(runtime.dispatch({ type, payload }, makeSocket())).toBe(false);
+    for (const bad of [{ requestId: 'old' }, { streamId: 'preview' }, { targetId: 'other' },
+      { targetPid: 124 }, { targetWindowId: 17330 }]) {
+      expect(runtime.dispatch({ type, payload: { ...payload, ...bad } }, ws)).toBe(false);
+    }
+    expect(runtime.dispatch({ type, payload }, ws)).toBe(true);
+    if (switched) await expect(result).resolves.toBeUndefined();
+    else await expect(result).rejects.toThrow('stage_slot_unavailable');
+    expect(runtime.dispatch({ type, payload }, ws)).toBe(false);
+  });
   it('publishes the host shortcut reply through the typed stream subscription', () => {
     const runtime = createRemoteWindowMessageRuntime();
     const onMessage = vi.fn();

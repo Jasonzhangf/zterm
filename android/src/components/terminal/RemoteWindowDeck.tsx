@@ -1,4 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction, type SyntheticEvent } from 'react';
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction, type SyntheticEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { WorkspaceDeckHost } from './WorkspaceControls';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowDualStreamState } from '../../lib/remote-window-dual-stream-runtime';
 import type { RemoteWindowStreamTargetManifest as Target } from '../../lib/types';
@@ -67,6 +69,7 @@ const edges = [
 const stop = (event: SyntheticEvent) => event.stopPropagation();
 
 interface DeckProps {
+  atlas?: boolean;
   active: Target;
   pending?: Target | null;
   siblings?: Target[];
@@ -80,8 +83,9 @@ interface DeckProps {
   concealed: boolean;
 }
 
-export function RemoteWindowDeck({ active, pending, siblings, rtt, received, networkOpen, toggleNetwork, select, thumbnails, bottom, concealed }: DeckProps) {
+export function RemoteWindowDeck({ active, atlas, pending, siblings, rtt, received, networkOpen, toggleNetwork, select, thumbnails, bottom, concealed }: DeckProps) {
   const [open, setOpen] = useState(false);
+  const host = useContext(WorkspaceDeckHost);
   const windows = siblings ?? [active];
   const index = windows.findIndex(item => item.streamTargetId === active.streamTargetId);
   const app = formatRemoteWindowAppName(active);
@@ -90,24 +94,31 @@ export function RemoteWindowDeck({ active, pending, siblings, rtt, received, net
     setOpen(false);
     if (pending !== undefined || target.streamTargetId !== active.streamTargetId) select(target);
   };
+  const bar = (
+    <div className="rw-deck-bar">
+      {!atlas && pending === undefined && !host &&
+        <span key={active.streamTargetId} className="rw-deck-name" title={title}>{app}{title && title !== app && ' · ' + title}</span>}
+      {!atlas && pending !== undefined && (pending
+        ? <AmbientButton variant="quickbar" type="button" aria-label="等待窗口确认，重试" onClick={() => choose(pending)}>
+            等待确认 · 重试
+          </AmbientButton>
+        : <span role="status">窗口已变更，请重选</span>)}
+      {!atlas && siblings && <AmbientButton variant="quickbar" type="button" data-testid="remote-window-deck-count" aria-expanded={open}
+        onClick={() => { if (networkOpen) toggleNetwork(); setOpen(!open); }}>{index + 1}/{windows.length}</AmbientButton>}
+      <AmbientButton variant="quickbar" type="button" className="rw-deck-network" data-testid="remote-window-deck-network" aria-expanded={networkOpen}
+        onClick={() => { setOpen(false); toggleNetwork(); }}>
+        <span className="rw-deck-rtt">RTT {rtt != null && Number.isFinite(rtt) ? Math.round(rtt) + ' ms' : '--'}</span>
+        <span>↓ {received != null && Number.isFinite(received) ? (received / 1e6).toFixed(2) + ' Mbps' : '--'}</span>
+      </AmbientButton>
+    </div>
+  );
+  if (atlas) return host ? createPortal(bar, host) : null;
   return (
     <div className="rw-deck" data-no-drag="true" aria-hidden={concealed}
       onPointerDown={stop} onPointerMove={stop} onPointerUp={stop} onPointerCancel={stop}
       onTouchStart={stop} onTouchMove={stop} onTouchEnd={stop} onClick={stop} onDoubleClick={stop}
       onWheel={stop} onKeyDown={event => { stop(event); if (event.key === 'Escape') setOpen(false); }} onKeyUp={stop}>
-      <div className="rw-deck-bar">
-        {pending === undefined ? <span key={active.streamTargetId} className="rw-deck-name" title={title}>{app}{title && title !== app && ' · ' + title}</span>
-          : pending ? <AmbientButton variant="quickbar" type="button" aria-label="等待窗口确认，重试" onClick={() => choose(pending)}>
-            等待确认 · 重试
-          </AmbientButton> : <span role="status">窗口已变更，请重选</span>}
-        {siblings && <AmbientButton variant="quickbar" type="button" data-testid="remote-window-deck-count" aria-expanded={open}
-          onClick={() => { if (networkOpen) toggleNetwork(); setOpen(!open); }}>{index + 1}/{windows.length}</AmbientButton>}
-        <AmbientButton variant="quickbar" type="button" data-testid="remote-window-deck-network" aria-expanded={networkOpen}
-          onClick={() => { setOpen(false); toggleNetwork(); }}>
-          <span className="rw-deck-rtt">RTT {rtt != null && Number.isFinite(rtt) ? Math.round(rtt) + ' ms' : '--'}</span>
-          <span>↓ {received != null && Number.isFinite(received) ? (received / 1e6).toFixed(2) + ' Mbps' : '--'}</span>
-        </AmbientButton>
-      </div>
+      {host ? createPortal(bar, host) : bar}
       {open && siblings && <div className="rw-deck-list">
         {windows.map((item, i) => <AmbientButton variant="quickbar" type="button" key={item.streamTargetId}
           data-testid={'remote-window-deck-choice-' + item.streamTargetId} aria-pressed={index === i}

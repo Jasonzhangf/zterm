@@ -332,6 +332,28 @@ describe('TerminalPage portrait session drawer', () => {
     expect(snapshot()).toBeUndefined();
   });
 
+  it('promotes a live browser preview without forwarding the selection tap to the browser', () => {
+    const change = vi.fn();
+    const panes = ['app', 'browser', 'empty1', 'empty2'].map((id, index) => ({
+      id, size: 0.25, activeTabId: index < 2 ? id : '', tabs: index < 2 ? [{
+        id, sessionId: id, content: { kind: index === 0 ? 'stream' as const : 'host-browser' as const,
+          title: id, connectionRef: 'host', targetRef: id },
+      }] : [],
+    }));
+    const page = (activePaneId: string) => <TerminalPage workspaceId="work"
+      workspaceLayout={{ activePaneId, panes, quadLayout: 'bottom' }} onWorkspaceLayoutChange={change}
+      sessions={[]} activeSession={null} sessionGroups={[]} onSwitchSession={vi.fn()} onMoveSession={vi.fn()}
+      onRenameSession={vi.fn()} onCloseSession={vi.fn()} onOpenConnections={vi.fn()}
+      onOpenQuickTabPicker={vi.fn()} onResize={vi.fn()} onTerminalInput={vi.fn()}
+      onTerminalViewportChange={vi.fn()} quickActions={[]} shortcutActions={[]} sessionDraft="" />;
+    const view = render(page('app'));
+    fireEvent.click(screen.getByRole('button', { name: '切换到browser' }));
+    expect(change.mock.calls.at(-1)?.[0].activePaneId).toBe('browser');
+    view.rerender(page('browser'));
+    fireEvent.click(screen.getByRole('button', { name: '切换到app' }));
+    expect(change.mock.calls.at(-1)?.[0].activePaneId).toBe('app');
+  });
+
   it('keeps a restored Chrome split unobstructed when the remote TUI directory arrives', () => {
     const audit = vi.fn(async () => undefined);
     const panes = ['Chrome', 'Editor'].map(id => ({

@@ -1056,6 +1056,7 @@ export function AppContent({
           <WorkspaceControlsProvider blocked={Boolean(editor)} onLayout={() => edit('edit')}>
           <WorkspaceControls />
           {editor && <WorkspaceLayoutEditor layout={editor.layout} editingPaneId={editor.pane}
+            onLoad={layout => edit('load', { layout })}
             onChange={layout => edit('change', { layout })} onChoose={openWorkspacePicker}
             onCancel={dismissWorkspacePicker} onApply={() => edit('apply')}
             phase={editor.attempt?.phase} notice={editor.notice} error={editor.error}
@@ -1111,6 +1112,7 @@ export function AppContent({
             workspaceCandidate={Boolean(candidate)}
             onWorkspacePrepared={candidate ? (group, control) => edit('prepared', { attempt: candidate.id, group, control }) : undefined}
             onWorkspaceReady={candidate ? group => edit('ready', { attempt: candidate.id, group }) : undefined}
+            onWorkspaceIndependent={candidate ? group => edit('independent', { attempt: candidate.id, group }) : undefined}
             onWorkspaceFailure={candidate ? error => edit('failed', { attempt: candidate.id, error }) : undefined}
             onEditWorkspace={() => edit('edit')}
             workspaceControls={streamControlSessions}

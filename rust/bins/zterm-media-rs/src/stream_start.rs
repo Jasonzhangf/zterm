@@ -1044,6 +1044,7 @@ pub(crate) async fn handle_start_v2(
         guard.insert(
             req.stream_id.clone(),
             ActiveStreamOwner {
+                ime_click_revision: 0,
                 #[cfg(target_os = "macos")]
                 source_slot: shared_capture.source_slot(),
                 overview,

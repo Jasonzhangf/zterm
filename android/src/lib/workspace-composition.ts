@@ -14,10 +14,11 @@ const GROUP_ROWS = [
   { kind: 'host-browser', duplicate: true, quad: null, action: 'reject' },
   { kind: 'host-browser', duplicate: false, quad: null, action: 'separate' },
   { kind: 'stream', duplicate: false, quad: false, action: 'separate' },
-  { kind: 'stream', duplicate: false, quad: true, action: 'by-host' },
+  { kind: 'stream', duplicate: false, quad: true, independent: false, action: 'by-host' },
+  { kind: 'stream', duplicate: false, quad: true, independent: true, action: 'separate' },
 ] as const;
 
-export function workspaceComposition(layout: AndroidWorkspaceState): {
+export function workspaceComposition(layout: AndroidWorkspaceState, independentHosts?: ReadonlySet<string>): {
   groups: Group[]; error?: string; signature: string;
 } {
   const groups = new Map<string, Group>();
@@ -32,6 +33,7 @@ export function workspaceComposition(layout: AndroidWorkspaceState): {
     const key = JSON.stringify([connectionRef, targetRef]);
     const previous = seen.get(key);
     const { action } = decideRow(GROUP_ROWS, row => row.kind === kind
+      && (!('independent' in row) || row.independent === Boolean(independentHosts?.has(connectionRef)))
       && (row.duplicate === null || row.duplicate === (previous !== undefined))
       && (row.quad === null || row.quad === (layout.quadLayout !== undefined)));
     if (action === 'omit') continue;

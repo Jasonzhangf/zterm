@@ -127,7 +127,8 @@ export interface UseRemoteWindowStreamStarterOptions {
     streamId: string,
     target: RemoteWindowStreamTargetManifest,
     revision?: number,
-  ) => void;
+    confirmWorkspaceFocus?: boolean,
+  ) => void | Promise<void>;
   invalidatePlayback: () => void;
   restoreRetainedReceiverPlayback: (wasVisible: boolean) => void;
   updateReceiverVideoVisibility: (visible: boolean) => void;
@@ -237,7 +238,7 @@ export function useRemoteWindowStreamStarter({
     if (pendingIceTransportPolicyRef) {
       pendingIceTransportPolicyRef.current = undefined;
     }
-    const effectiveTarget = !workspaceAtlasTargetIds && updateFocus && shouldAutoCompositeRemoteWindowTarget(target)
+    const effectiveTarget = !workspaceSlotId && !workspaceAtlasTargetIds && updateFocus && shouldAutoCompositeRemoteWindowTarget(target)
       ? attachSameAppCompositeWindows(target, catalogTargets)
       : target;
     const previousStreamId = state.phase === 'targetLocked' && state.streamStarted ? state.streamId || null : null;
@@ -283,6 +284,8 @@ export function useRemoteWindowStreamStarter({
       }
       setReceiverMediaStream(null);
       setOverviewMediaStream(null);
+      setPlaybackBindingsByLane(new Map());
+      setReceiverDecodedCommit(null);
       if (!sameTargetRetry) setReceiverFrameSize(null);
       setReceiverStartupTelemetry(null);
       setStreamCapability(null);
@@ -409,8 +412,7 @@ export function useRemoteWindowStreamStarter({
     // 自动在同一 peerConnection 加第二个 video transceiver（stream id='overview'），
     // daemon 看到 composite target 会同步开 overview capture。overviewMediaStream 用于
     // 缩略图 drawImage + 切换瞬间主画面低清占位（同连接双流不进 canvas 预览流饿死 focus 路径）。
-    setPlaybackBindingsByLane(new Map());
-    setReceiverDecodedCommit(null);
+    // Keep the previous receiver and its frame validator together until the handoff settles.
     void startStream(targetSessionId, effectiveTarget, focusStreamId, {
       videoProfile,
       purpose: 'focus',
@@ -547,6 +549,8 @@ export function useRemoteWindowStreamStarter({
               activeFocusStreamIdRef.current = null;
               setReceiverMediaStream(null);
               setOverviewMediaStream(null);
+              setPlaybackBindingsByLane(new Map());
+              setReceiverDecodedCommit(null);
               updateReceiverVideoVisibility(false);
               collectStreamStatsRef.current = null;
               if (readMediaActivityRef) readMediaActivityRef.current = null;

@@ -56,6 +56,12 @@ function localResource(url: string): WebResourceResponse | null {
 // ArkWeb owns the focused editor, composition and keyboard avoidance. A tap
 // on an already focused editor can arrive without another DOM focus event.
 class KeyboardBridge {
+  hide(): void {
+    inputMethod.getController().hideTextInput().catch((error: Error) => {
+      hilog.error(0x0000, 'ZTerm', 'Cannot hide ArkWeb keyboard: %{public}s', error.message);
+    });
+  }
+
   show(): void {
     this.showForEditor().catch((error: Error) => {
       hilog.error(0x0000, 'ZTerm', 'Cannot show ArkWeb keyboard: %{public}s', error.message);
@@ -172,7 +178,7 @@ struct Index {
         .onControllerAttached(() => {
           this.controllerAttached = true;
           this.controller.registerJavaScriptProxy(this.connectionTask, 'ZTermConnectionTask', ['setRequired'], [], LOCAL_APP_PERMISSION);
-          this.controller.registerJavaScriptProxy(this.keyboard, 'ZTermHarmonyKeyboard', ['show'], [], LOCAL_APP_PERMISSION);
+          this.controller.registerJavaScriptProxy(this.keyboard, 'ZTermHarmonyKeyboard', ['show', 'hide'], [], LOCAL_APP_PERMISSION);
         })
         .javaScriptProxy({
           object: this.systemBars,

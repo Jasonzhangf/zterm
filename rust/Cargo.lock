@@ -2708,6 +2708,7 @@ name = "zterm-input"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "appsdk-table-engine",
  "thiserror",
  "tracing",
  "zterm-clipboard",

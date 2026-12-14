@@ -141,8 +141,11 @@ function projectQuad(mode: 'left' | 'bottom', slots: PaneSlotDefinition[], size:
   if (!main || slots.length !== 4) throw new Error('A four-pane layout requires one active pane and three previews');
   const { width, height } = size;
   const gap = Math.min(4, width / 8, height / 8);
-  const rail = mode === 'left' ? Math.min(width * .28, height * .45) : Math.min(height * .24, width * .34);
   const step = ((mode === 'left' ? height : width) + gap) / 3;
+  // Each top preview is a landscape thumbnail. Keep the main stream tall
+  // and preserve a touchable row on short displays.
+  const rail = mode === 'left' ? Math.min(width * .28, height * .45)
+    : Math.min(height / 2, Math.max(44, Math.min(height * .2, (step - gap) * 9 / 16)));
   panes.set(main.id, mode === 'left'
     ? { top: 0, left: 0, width: width - rail - gap, height }
     : { top: rail + gap, left: 0, width, height: height - rail - gap });
@@ -199,7 +202,7 @@ export function PaneTreeStage<TTabId extends string>({ tree, quadLayout, profile
   }, [activeId, zoom, size.width, size.height, canvas.width, canvas.height,
     activeRect?.left, activeRect?.top, activeRect?.width, activeRect?.height]);
   return (
-    <main ref={container} data-testid="pane-stage-split" data-stage-mode={profile.mode} data-pane-tree="true" style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative', overflow: 'auto', margin: profile.stage.outerMargin }}>
+    <main ref={container} data-testid="pane-stage-split" data-stage-mode={profile.mode} data-pane-tree="true" data-quad-layout={quadLayout} style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative', overflow: 'auto', margin: profile.stage.outerMargin }}>
       <div data-testid="pane-stage-canvas" style={{ position: 'relative', ...(zoom ? { width: zoomRect.width, height: zoomRect.height } : canvas) }}>
         {slots.filter(slot => panes.has(slot.id)).map(slot => (
           <Fragment key={slot.mountKey ?? slot.id}>{renderFrame(slot, { position: 'absolute', ...(zoom === slot.id ? zoomRect : panes.get(slot.id)!) }, Boolean(zoom && zoom !== slot.id))}</Fragment>

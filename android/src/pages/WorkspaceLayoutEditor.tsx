@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { decideRow } from '@zterm/shared';
 import type { AndroidWorkspacePane, AndroidWorkspaceState } from '../lib/types';
-import { closeQuadPane, setQuadLayout } from '../lib/workspace-split-tree';
+import { closeQuadPane } from '../lib/workspace-split-tree';
 import { workspaceBackAction, workspacePrimaryAllowed } from '../hooks/useWorkspaceEditor';
 import { WorkspaceLayoutLibrary } from './WorkspaceLayoutLibrary';
 import './WorkspaceLayoutEditor.css';
@@ -12,6 +12,7 @@ interface Props {
   onChoose: (paneId: string) => void;
   onCancel: () => void;
   onApply: () => void;
+  onLoad: (layout: AndroidWorkspaceState) => void;
   picker?: ReactNode;
   editingPaneId?: string;
   phase?: Parameters<typeof workspaceBackAction>[0];
@@ -53,7 +54,7 @@ function describePane(pane: AndroidWorkspacePane, hostName: Props['hostName']) {
   return { title, subtitle: [host, type].filter(Boolean).join(' · ') };
 }
 
-export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, onApply, picker,
+export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, onApply, onLoad, picker,
   editingPaneId, phase, notice, error, hostName }: Props) {
   const back = phase && workspaceBackAction(phase);
   const busy = Boolean(phase);
@@ -67,10 +68,6 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
   const apply = decideRow(APPLY_ROWS, row => row.quad === (layout.quadLayout !== undefined)
     && (row.multiple === null || row.multiple === (count > 1)));
   const format = (text: string) => text.replace('{slot}', String(primary?.number)).replace('{count}', String(count));
-  function load(template: AndroidWorkspaceState) {
-    const filled = setQuadLayout(template, template.quadLayout ?? 'left');
-    onChange({ ...filled, quadLayout: template.quadLayout });
-  }
   return <section className="workspace-layout-editor" data-testid="workspace-layout-editor"
     role="dialog" aria-modal="true" aria-label="分区布局" aria-busy={busy}>
     {picker != null ? <>
@@ -83,12 +80,10 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
     </> : <>
       <header className="wle-heading">
         <h1>分区布局</h1>
-        <fieldset disabled={busy}>
-          <WorkspaceLayoutLibrary layout={layout} onLoad={load} draftOnly />
-        </fieldset>
       </header>
       <div className="wle-scroll">
         <div className="wle-content">
+          <WorkspaceLayoutLibrary layout={layout} onLoad={onLoad} disabled={busy} />
           <div className="wle-modes" role="group" aria-label="展示方式">
             {DISPLAY_OPTIONS.map(option => <button key={option.label} type="button" disabled={busy}
               aria-pressed={layout.quadLayout === option.mode}

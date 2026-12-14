@@ -108,7 +108,8 @@ export function useRemoteWindowPlayback({
   const frameCallbackRef = useRef<{ video: HTMLVideoElement; callbackId: number } | null>(null);
   const overviewFrameCallbackRef = useRef<{ video: HTMLVideoElement; callbackId: number } | null>(null);
   const decodedFrameSubscribersRef = useRef(new Set<(frame: RemoteWindowDecodedFrame) => void>());
-  const decodedFrameIdRef = useRef(0);
+  // Reattaching a retained receiver must not reuse frame IDs already committed to it.
+  const decodedFrameIds = useRef({ focus: 0, overview: 0 });
   const playbackEpochRef = useRef(0);
   const overviewEpochRef = useRef(0);
   const playbackBindingRef = useRef<{
@@ -122,7 +123,19 @@ export function useRemoteWindowPlayback({
     stream: MediaStream;
     track: MediaStreamTrack | null;
   } | null>(null);
-  const overviewDecodedFrameIdRef = useRef(0);
+  const acceptFrame = useCallback((
+    lane: RemoteWindowDecodedFrame['lane'], binding: RemoteWindowPlaybackBinding | null | undefined,
+    stream: MediaStream, track: MediaStreamTrack | null, width: number, height: number,
+  ) => {
+    if (!binding) return !commitDecodedFrame;
+    if (binding.streamId !== streamId || binding.lane !== lane || binding.mediaStream !== stream
+      || binding.trackId !== track?.id) return false;
+    if (!commitDecodedFrame) return true;
+    return commitDecodedFrame({
+      streamId: binding.streamId, mediaPlanVersion: binding.mediaPlanVersion, lane,
+      mediaEpoch: binding.mediaEpoch, trackId: binding.trackId, frameId: ++decodedFrameIds.current[lane], width, height,
+    });
+  }, [commitDecodedFrame, streamId]);
   const playbackStatsRef = useRef({
     playAttempts: 0,
     playAccepted: 0,
@@ -277,23 +290,16 @@ export function useRemoteWindowPlayback({
         const width = video.videoWidth;
         const height = video.videoHeight;
         const decodedFrameValid = video.readyState >= 2 && width > 0 && height > 0;
-        if (width > 0 && height > 0 && (width !== lastFrameWidth || height !== lastFrameHeight)) {
+        if (decodedFrameValid && !acceptFrame('focus', receiverPlaybackBinding, stream, track, width, height)) {
+          if (hasDecodedFrameRef.current || videoHasPlayedRef.current) updateVisibility(false);
+          scheduleNextFrame();
+          return;
+        }
+        if ((decodedFrameValid || (!receiverPlaybackBinding && !commitDecodedFrame && width > 0 && height > 0))
+          && (width !== lastFrameWidth || height !== lastFrameHeight)) {
           lastFrameWidth = width;
           lastFrameHeight = height;
           onDecodedFrameSize?.({ width, height });
-          if (receiverPlaybackBinding && commitDecodedFrame) {
-            const commit: DecodedFrameCommit = {
-              streamId: receiverPlaybackBinding.streamId,
-              mediaPlanVersion: receiverPlaybackBinding.mediaPlanVersion,
-              lane: receiverPlaybackBinding.lane,
-              mediaEpoch: receiverPlaybackBinding.mediaEpoch,
-              trackId: receiverPlaybackBinding.trackId,
-              frameId: ++decodedFrameIdRef.current,
-              width,
-              height,
-            };
-            commitDecodedFrame(commit);
-          }
         }
         if (decodedFrameValid) {
           const presentedFrames = typeof metadata === 'object' && metadata !== null
@@ -337,7 +343,7 @@ export function useRemoteWindowPlayback({
         if (!isCurrentPlayback(video, stream, track, epoch)) return;
         playbackStatsRef.current.playAccepted += 1;
         playbackStatsRef.current.playingAt ??= Date.now();
-        reveal(video, stream, track, epoch, 'play-resolved');
+        if (!receiverPlaybackBinding && !commitDecodedFrame) reveal(video, stream, track, epoch, 'play-resolved');
         publishDebugSnapshot('play-resolved');
       }).catch((error) => {
         if (!isCurrentPlayback(video, stream, track, epoch)) return;
@@ -350,6 +356,8 @@ export function useRemoteWindowPlayback({
     }
     publishDebugSnapshot('play-sync-pending');
   }, [
+    acceptFrame,
+    updateVisibility,
     isCurrentPlayback,
     onDecodedFrameSize,
     onFirstDecodedFrame,
@@ -415,19 +423,8 @@ export function useRemoteWindowPlayback({
       }
       const width = overviewVideo.videoWidth;
       const height = overviewVideo.videoHeight;
-      if (overviewVideo.readyState >= 2 && width > 0 && height > 0) {
-        if (overviewPlaybackBinding && commitDecodedFrame) {
-          commitDecodedFrame({
-            streamId: overviewPlaybackBinding.streamId,
-            mediaPlanVersion: overviewPlaybackBinding.mediaPlanVersion,
-            lane: overviewPlaybackBinding.lane,
-            mediaEpoch: overviewPlaybackBinding.mediaEpoch,
-            trackId: overviewPlaybackBinding.trackId,
-            frameId: ++overviewDecodedFrameIdRef.current,
-            width,
-            height,
-          });
-        }
+      if (overviewVideo.readyState >= 2 && width > 0 && height > 0
+        && acceptFrame('overview', overviewPlaybackBinding, overviewMediaStream, track, width, height)) {
         const presentedFrames = typeof metadata === 'object' && metadata !== null
           && 'presentedFrames' in metadata && typeof metadata.presentedFrames === 'number'
           ? metadata.presentedFrames
@@ -463,8 +460,8 @@ export function useRemoteWindowPlayback({
       });
     }
   }, [
+    acceptFrame,
     cancelOverviewFrameCallback,
-    commitDecodedFrame,
     overviewMediaStream,
     overviewPlaybackBinding,
     overviewVideoElementRef,
@@ -544,7 +541,6 @@ export function useRemoteWindowPlayback({
       decodedFirstFrameAt: null,
       playingAt: null,
     };
-    decodedFrameIdRef.current = 0;
     if (!receiverMediaStream) {
       playbackBindingRef.current = null;
       return;

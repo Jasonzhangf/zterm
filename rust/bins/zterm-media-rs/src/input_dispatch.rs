@@ -213,6 +213,30 @@ async fn dispatch_with_receipt(
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct ImeProbe<'a> {
+    conn: u64,
+    epoch: u64,
+    revision: u64,
+    target: &'a str,
+}
+
+impl ImeProbe<'_> {
+    fn publish(self, current: Self, tx: &mpsc::UnboundedSender<Value>, stream_id: &str, hit: bool) {
+        if self != current { return; }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64).unwrap_or(0);
+        let _ = tx.send(json!({
+            "type": "remote-window-input-ack",
+            "control": {
+                "version": 1, "sequence": format!("ime-focus-{now}-{}", self.revision),
+                "accepted": true, "retryable": false, "duplicate": false, "receivedAtMs": now,
+            },
+            "payload": { "streamId": stream_id, "targetId": self.target, "textInputFocused": hit },
+        }));
+    }
+}
+
 async fn dispatch_input(
     conn_id: u64,
     epoch: Option<u64>,
@@ -482,7 +506,7 @@ async fn dispatch_input(
             }
         }
         #[cfg(target_os = "macos")]
-        if atlas.is_some() {
+        if atlas.is_some() || should_probe_ime_box {
             // The input worker owns CGEventPost. Keep the stage locked through
             // execution, not just through enqueuing the command.
             let (done, applied) = tokio::sync::oneshot::channel();
@@ -493,38 +517,46 @@ async fn dispatch_input(
         }
         #[cfg(not(target_os = "macos"))]
         state.input.inject(event);
-        if should_probe_ime_box && target_pid > 0 {
+        // Desktop and physical display streams have pid=0. macOS resolves the
+        // frontmost application after the click posts. Other host adapters do
+        // not yet implement editable hit-testing.
+        if should_probe_ime_box && cfg!(target_os = "macos") {
             if let Some((cx, cy)) = clicked_screen_pt {
+                let mut streams = state.active_streams.lock().await;
+                let Some(active) = streams.get_mut(&input_payload.stream_id).filter(|s|
+                    s.owner_conn_id == conn_id && Some(s.epoch) == epoch
+                    && s.focused_pid == target_pid && s.focused_window_id == target_window_id
+                ) else { return accepted; };
+                active.ime_click_revision = active.ime_click_revision.wrapping_add(1);
+                let revision = active.ime_click_revision;
+                let epoch = active.epoch;
+                let target = active.target_id.clone();
+                drop(streams);
+                let weak_state = Arc::downgrade(state);
                 let out_for_ime = out_tx.clone();
                 let stream_id_for_ime = input_payload.stream_id.clone();
-                let target_id_for_ime = input_payload.target_id.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(std::time::Duration::from_millis(70)).await;
-                    let is_input = tokio::task::spawn_blocking(move || {
+                    let Some(state) = weak_state.upgrade() else { return; };
+                    let probe = ImeProbe { conn: conn_id, epoch, revision, target: &target };
+                    if !state.active_streams.lock().await.get(&stream_id_for_ime)
+                        .is_some_and(|s| s.epoch == epoch && s.ime_click_revision == revision && s.target_id == target) {
+                        return;
+                    }
+                    let hit = tokio::task::spawn_blocking(move || {
                         zterm_input::remember_clicked_input_box(target_pid, target_window_id, cx, cy)
-                    })
-                    .await
-                    .unwrap_or(false);
-                    let now_ms = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_millis() as u64)
-                        .unwrap_or(0);
-                    let _ = out_for_ime.send(json!({
-                        "type": "remote-window-input-ack",
-                        "control": {
-                            "version": 1,
-                            "sequence": format!("ime-focus-{now_ms}"),
-                            "accepted": true,
-                            "retryable": false,
-                            "duplicate": false,
-                            "receivedAtMs": now_ms,
-                        },
-                        "payload": {
-                            "streamId": stream_id_for_ime,
-                            "targetId": target_id_for_ime,
-                            "textInputFocused": is_input,
-                        },
-                    }));
+                    }).await;
+                    let Ok(hit) = hit else {
+                        tracing::warn!("remote editable hit test task failed");
+                        return;
+                    };
+                    let streams = state.active_streams.lock().await;
+                    if let Some(active) = streams.get(&stream_id_for_ime) {
+                        probe.publish(ImeProbe {
+                            conn: active.owner_conn_id, epoch: active.epoch,
+                            revision: active.ime_click_revision, target: &active.target_id,
+                        }, &out_for_ime, &stream_id_for_ime, hit);
+                    }
                 });
             }
         }
@@ -571,6 +603,30 @@ pub(crate) fn unletterbox_normalized(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ime_feedback_follows_last_click_on_same_stream_instance_including_desktop() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let target = "display:1";
+        let probe = ImeProbe { conn: 1, epoch: 3, revision: 4, target };
+        for stale in [
+            ImeProbe { conn: 2, ..probe },
+            ImeProbe { epoch: 4, ..probe },
+            ImeProbe { revision: 5, ..probe },
+            ImeProbe { target: "app-window:1:2", ..probe },
+        ] {
+            probe.publish(stale, &tx, "stream", true);
+        }
+        assert!(rx.try_recv().is_err());
+        for hit in [true, false] {
+            probe.publish(probe, &tx, "stream", hit);
+            let msg = rx.try_recv().unwrap();
+            assert_eq!(msg["type"], "remote-window-input-ack");
+            assert_eq!(msg["payload"]["textInputFocused"], hit);
+            assert_eq!(msg["payload"]["targetId"], target);
+            assert_eq!(msg["payload"]["streamId"], "stream");
+        }
+    }
 
     #[test]
     fn grants_require_exact_owner_epoch_target_and_atlas_focus() {

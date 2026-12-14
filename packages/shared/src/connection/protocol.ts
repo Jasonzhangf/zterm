@@ -212,6 +212,10 @@ export type BridgeServerControlMessage =
   | { type: 'remote-window-atlas-layout'; payload: RemoteWindowAtlasLayoutPayload }
   | { type: 'remote-window-close-result'; payload: RemoteWindowCloseResultPayload }
   | { type: 'remote-window-stream-focus-result'; payload: RemoteWindowStreamFocusResultPayload }
+  | { type: 'remote-window-stream-switched'; payload: {
+      requestId: string; streamId: string; targetId: string; targetPid: number; targetWindowId: number;
+      switched: boolean; reason: string;
+    } }
   | { type: 'remote-window-stream-quality-result'; payload: RemoteWindowStreamQualityResultPayload }
   | {
       type: 'remote-window-input-ack';

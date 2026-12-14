@@ -151,6 +151,7 @@ function TerminalPageComponent({
   workspaceEditing,
   workspaceCandidate,
   onWorkspaceReady,
+  onWorkspaceIndependent,
   onWorkspacePrepared,
   onWorkspaceFailure,
   onEditWorkspace,
@@ -1205,7 +1206,8 @@ function TerminalPageComponent({
     }) : undefined,
   };
 
-  const composition = workspaceComposition(workspace);
+  const [independentHosts, setIndependentHosts] = useState<ReadonlySet<string>>(() => new Set());
+  const composition = workspaceComposition(workspace, independentHosts);
   const canvases = useMemo(() => new Map(composition.groups.map(group =>
     [group.id, new Map<string, HTMLCanvasElement>()])), [workspaceId, composition.signature]);
   const quad = workspace.quadLayout;
@@ -1275,6 +1277,10 @@ function TerminalPageComponent({
         }} />
         <span>{stream.title || stream.targetRef}</span>
       </button> : stream ? <WorkspaceStreamPane key={slot}
+        onIndependentWindows={grouped ? () => {
+          onWorkspaceIndependent?.(group.id);
+          setIndependentHosts(previous => new Set(previous).add(stream.connectionRef));
+        } : undefined}
         workspaceCandidate={workspaceCandidate}
         onWorkspacePrepared={group && onWorkspacePrepared ? control => onWorkspacePrepared(group.id, control) : undefined}
         onWorkspaceReady={group && onWorkspaceReady ? () => onWorkspaceReady(group.id) : undefined}
@@ -1309,6 +1315,9 @@ function TerminalPageComponent({
           {tab && <span role="status">上次的终端会话暂不可用</span>}
           <button type="button" className="workspace-primary" onClick={select} aria-label="添加内容">{quad && !focused ? '＋' : '＋ 添加内容'}</button>
         </div>}
+      {quad && stream && !focused && !preview && !composition.error && <button type="button"
+        className="workspace-promote" aria-label={`切换到${stream.title || stream.targetRef}`}
+        onClick={event => { event.stopPropagation(); setActivePane(pane.id); }} />}
     </div> };
   });
 

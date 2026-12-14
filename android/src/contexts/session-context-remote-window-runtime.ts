@@ -58,11 +58,12 @@ interface RemoteWindowStreamMessageRuntimeLike extends RemoteWindowCatalogMessag
     options: {
       ws: BridgeTransportSocket;
       streamId: string;
+      confirmWorkspaceFocus?: boolean;
       revision?: number;
       target: RemoteWindowStreamTargetManifest;
       sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
     },
-  ) => void;
+  ) => void | Promise<void>;
   sendStreamIceCandidate: (
     sessionId: string,
     options: {
@@ -562,6 +563,7 @@ export function updateRemoteWindowStreamQualityRuntime(options: {
 export function updateRemoteWindowFocusRuntime(options: {
   sessionId: string;
   streamId: string;
+  confirmWorkspaceFocus?: boolean;
   revision?: number;
   target: RemoteWindowStreamTargetManifest;
   sessions: Session[];
@@ -579,9 +581,10 @@ export function updateRemoteWindowFocusRuntime(options: {
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
   });
-  options.remoteWindowMessageRuntime.sendStreamUpdateFocus(targetSessionId, {
+  return options.remoteWindowMessageRuntime.sendStreamUpdateFocus(targetSessionId, {
     ws,
     streamId,
+    ...(options.confirmWorkspaceFocus ? { confirmWorkspaceFocus: true } : {}),
     revision: options.revision ?? 1,
     target: options.target,
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),

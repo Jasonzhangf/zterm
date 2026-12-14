@@ -98,7 +98,7 @@ import { RemoteWindowDeck, useDeckWindows } from './RemoteWindowDeck';
 import { RemoteWindowTargetPicker } from './RemoteWindowTargetPicker';
 import { RemoteWindowAppSwitchPanel } from './RemoteWindowAppSwitch';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
-import { WorkspaceDockBinding, WorkspaceToolbarBinding, decideWorkspaceFocus, useWorkspaceNavigation } from './WorkspaceControls';
+import { WorkspaceDockBinding, WorkspaceToolbarBinding, useWorkspaceFocus, useWorkspaceNavigation } from './WorkspaceControls';
 import { RemoteWindowMorePanel } from './RemoteWindowMorePanel'; import { RemoteWindowNetworkHud } from './RemoteWindowNetworkHud';
 import type { VirtualMousePosition, VirtualMouseTouchGesture } from './remote-window-virtual-mouse';
 import { useRemoteWindowQuality, type RemoteWindowQualityUpdater } from './useRemoteWindowQuality';
@@ -511,7 +511,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   } | null>(null);
   // The drawer owns embedded floating expansion. Only standalone floating and
   // embedded fullscreen run the remote-window input gesture arena.
-  const authority = decideWorkspaceFocus({
+  const authority = useWorkspaceFocus({
+    split: workspaceSplit, decoded: hasDecodedFrame, update: updateFocus,
     workspace: workspacePane, workspaceSlotId, candidate: workspaceCandidate, focused: workspaceFocused, blocked: navigation?.blocked,
     session: activeSessionId, state, focus: dualStreamSwitch, atlas: workspaceAtlasTargetIds,
     requested: workspaceAtlasFocus, slot: focusedWindowSlot?.windowId,
@@ -625,8 +626,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const currentLockedTarget = lockedSlice.target;
   const currentLockedTargetRef = useRef<RemoteWindowStreamTargetManifest | null>(currentLockedTarget);
   currentLockedTargetRef.current = currentLockedTarget;
-  const { inputError, setInputError, sendDockInput } = useRemoteWindowInputFeedback(
+  const { inputError: deliveryError, setInputError, sendDockInput } = useRemoteWindowInputFeedback(
     activeSessionId, currentLockedStreamId, currentLockedTarget?.streamTargetId, sendInput);
+  const inputError = authority.error ?? deliveryError;
   const deckWindows = useDeckWindows(state, setState, dualStreamSwitch, videoSurfaceRef, setFocusedWindowId, workspaceAtlasTargets);
   const siblings = workspaceAtlasTargets ? undefined : deckWindows;
   const lastAtlasFocus = useRef<{ streamId: string; targetId: string } | null>(null);
@@ -1442,8 +1444,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
         ? <WorkspaceToolbarBinding {...toolbarProps} ref={lockedToolbarRef} />
         : <RemoteWindowLockedToolbar {...toolbarProps} ref={lockedToolbarRef} />)}
       <div className="rw-deck-plane" style={landscapeFullscreen && !workspacePane ? { marginTop: styles.fullscreenOverlay.paddingTop } : undefined}>
-      {!workspaceAtlasTargets && renderProjection.showLockedToolbar && remoteWindowInteractionEnabled && <RemoteWindowDeck
-        active={state.target} siblings={siblings} select={selectSibling} thumbnails={compositeThumbCanvasRefs}
+      {renderProjection.showLockedToolbar && remoteWindowInteractionEnabled && <RemoteWindowDeck
+        active={state.target} atlas={Boolean(workspaceAtlasTargets)} siblings={siblings} select={selectSibling} thumbnails={compositeThumbCanvasRefs}
         pending={focusPending ? state.targets.find(t => t.streamTargetId === dualStreamSwitch.pendingTargetId) ?? null : undefined}
         concealed={Boolean(openCorner || streamStatusOpen)}
         bottom={state.mode === 'fullscreen' ? Math.max(64, bottomDockOcclusionPx) : 16}

@@ -9,16 +9,19 @@ import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import type { RemoteWindowDualStreamState } from '../../lib/remote-window-dual-stream-runtime';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import { isRemoteWindowInputSupported } from './remote-window-overlay-helpers';
+import type { UseRemoteWindowStreamStarterOptions } from './useRemoteWindowStreamStarter';
 
 type Toolbar = ComponentPropsWithRef<typeof RemoteWindowLockedToolbar>;
 type Dock = RemoteWindowBottomDocksProps;
 type Register<T> = Dispatch<SetStateAction<T | null>>;
 const ToolbarRegistration = createContext<Register<Toolbar> | null>(null);
 const DockRegistration = createContext<Register<Dock> | null>(null);
-const Controls = createContext<{ toolbar: Toolbar | null; dock: Dock | null; onLayout: () => void } | null>(null);
+export const WorkspaceDeckHost = createContext<HTMLDivElement | null>(null);
+const Controls = createContext<{ toolbar: Toolbar | null; dock: Dock | null; setHost: Register<HTMLDivElement>; onLayout: () => void } | null>(null);
 const Navigation = createContext<{
   corner: [RemoteWindowCorner | null, Register<RemoteWindowCorner>];
   blocked: boolean;
+  selectedWindow: { current: { session: string; restore: () => void } | null };
 } | null>(null);
 
 export function WorkspaceControlsProvider({ children, onLayout, blocked }: {
@@ -26,18 +29,73 @@ export function WorkspaceControlsProvider({ children, onLayout, blocked }: {
 }) {
   const [toolbar, setToolbar] = useState<Toolbar | null>(null);
   const [dock, setDock] = useState<Dock | null>(null);
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [corner, setCorner] = useState<RemoteWindowCorner | null>(null);
-  const navigation = useMemo(() => ({ corner: [corner, setCorner] as [typeof corner, typeof setCorner], blocked }), [corner, blocked]);
+  const selectedWindow = useRef<{ session: string; restore: () => void } | null>(null);
+  const navigation = useMemo(() => ({ corner: [corner, setCorner] as [typeof corner, typeof setCorner], blocked, selectedWindow }), [corner, blocked]);
   return <Navigation.Provider value={navigation}>
     <ToolbarRegistration.Provider value={setToolbar}>
       <DockRegistration.Provider value={setDock}>
-        <Controls.Provider value={{ toolbar, dock, onLayout }}>{children}</Controls.Provider>
+        <WorkspaceDeckHost.Provider value={host}>
+          <Controls.Provider value={{ toolbar, dock, setHost, onLayout }}>{children}</Controls.Provider>
+        </WorkspaceDeckHost.Provider>
       </DockRegistration.Provider>
     </ToolbarRegistration.Provider>
   </Navigation.Provider>;
 }
 
 export const useWorkspaceNavigation = () => useContext(Navigation);
+
+// Focus is exclusive across all receivers on one host. The selected atlas tile
+// still needs fresh host focus after a separate browser takes the connection.
+export function useWorkspaceFocus(facts: FocusFacts & {
+  split: boolean; decoded: boolean; update?: UseRemoteWindowStreamStarterOptions['updateFocus'];
+}) {
+  const owner = useWorkspaceNavigation()?.selectedWindow;
+  const { state, session, decoded, update } = facts;
+  const grant = decideWorkspaceFocus(facts);
+  const split = owner && facts.workspace && facts.split && !facts.candidate;
+  const target = split && state.phase === 'targetLocked' && state.streamStarted && !state.streamHandoff
+    && state.streamStatus !== 'error' ? state.target : null;
+  const stream = target && state.phase === 'targetLocked' ? state.streamId : null;
+  const video = target?.videoTarget;
+  const requiresFocus = !!target && video?.kind === 'app-window' && video.pid > 0;
+  const selected = grant.input && requiresFocus && decoded && session && stream ? stream : null;
+  const identity = useMemo(() => ({ selected }), [selected, session, target?.streamTargetId, video?.pid, video?.windowId]);
+  const [receipt, setReceipt] = useState<{ identity: typeof identity; error?: string }>();
+  const latest = useRef({ target, update });
+  useLayoutEffect(() => { latest.current = { target, update }; });
+  useLayoutEffect(() => {
+    if (!owner || !identity.selected || !session) return;
+    const streamId = identity.selected;
+    let revision = 0;
+    const registration = { session, restore: () => {
+      const request = ++revision;
+      setReceipt(undefined);
+      const { target, update } = latest.current;
+      void (async () => {
+        if (!target || !/^[1-9]\d*$/.test(target.videoTarget.windowId)) throw new Error('无法确认窗口编号');
+        const result = update?.(session, streamId, target, request, true);
+        if (!result) throw new Error('当前连接不支持窗口焦点确认');
+        await result;
+      })().then(() => {
+        if (owner.current === registration && request === revision) setReceipt({ identity });
+      }, error => {
+        if (owner.current === registration && request === revision)
+          setReceipt({ identity, error: error instanceof Error ? error.message : String(error) });
+      });
+    } };
+    owner.current = registration;
+    registration.restore();
+    return () => { if (owner.current === registration) owner.current = null; };
+  }, [owner, identity, session]);
+  useLayoutEffect(() => {
+    if (!owner || !session || !stream || !decoded || grant.input) return;
+    if (owner.current?.session === session) owner.current.restore();
+  }, [owner, session, stream, decoded]);
+  const current = receipt?.identity === identity ? receipt : undefined;
+  return { ...grant, input: grant.input && (!requiresFocus || (!!current && !current.error)), error: current?.error };
+}
 
 // Registrations have no DOM. An old pane's cleanup can only revoke its own snapshot.
 function useRegistration<T>(register: Register<T> | null, props: T) {
@@ -60,18 +118,27 @@ export function WorkspaceControls() {
   const controls = useContext(Controls);
   const blocked = useWorkspaceNavigation()?.blocked;
   const root = useRef<HTMLDivElement>(null);
+  const setHost = controls?.setHost;
   useLayoutEffect(() => {
     const layer = root.current;
     const header = layer?.parentElement?.querySelector<HTMLElement>('.workspace-header');
+    setHost?.(header?.querySelector<HTMLDivElement>('.workspace-stream-status') ?? null);
     if (!layer || !header) return;
-    const sync = () => layer.style.setProperty('--workspace-header-edge',
-      Math.max(0, header.getBoundingClientRect().bottom - layer.getBoundingClientRect().top) + 'px');
+    const stage = header.parentElement?.querySelector<HTMLElement>('[data-pane-tree]');
+    const sync = () => {
+      const edge = header.getBoundingClientRect().bottom;
+      const mainTop = stage?.dataset.quadLayout === 'bottom'
+        ? stage.querySelector<HTMLElement>('[data-pane-active="true"]')?.getBoundingClientRect().top : undefined;
+      layer.style.setProperty('--workspace-header-edge',
+        Math.max(0, Math.max(edge, mainTop ?? edge) - layer.getBoundingClientRect().top) + 'px');
+    };
     sync();
     const observer = new ResizeObserver(sync);
     observer.observe(header);
     observer.observe(layer);
+    stage?.querySelectorAll('[data-pane-active]').forEach(pane => observer.observe(pane));
     return () => observer.disconnect();
-  }, [blocked, controls?.onLayout]);
+  }, [blocked, controls?.onLayout, setHost]);
   if (!controls) return null;
   const { toolbar, dock, onLayout } = controls;
   return <div ref={root} data-workspace-controls="" hidden={blocked} inert={blocked}>

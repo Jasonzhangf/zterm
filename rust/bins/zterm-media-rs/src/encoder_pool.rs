@@ -184,6 +184,7 @@ pub(crate) struct ActiveStagedSlot {
 }
 
 pub(crate) struct ActiveStreamOwner {
+    pub ime_click_revision: u64,
     // The exact capture instance. Encoder keys may be reused by replacements.
     #[cfg(target_os = "macos")]
     pub source_slot: Weak<zterm_capture_vt::LatestFrameSlot>,

@@ -122,6 +122,46 @@ describe('session context remote window runtime', () => {
     state: 'connected',
   } as any;
 
+  it('keeps four independent owners on the same mux and confirms only the selected window', async () => {
+    const targets = [11, 12, 13, 14].map(windowId => ({
+      ...makeTarget(), streamTargetId: 'window-' + windowId,
+      videoTarget: { ...makeTarget().videoTarget, kind: 'app-window' as const, windowId: String(windowId) },
+      inputTarget: { kind: 'app-window' as const }, streamMode: 'interactive' as const, focusPolicy: 'bring-to-focus' as const,
+    }));
+    const socket = makeSocket();
+    const sendSocketPayload = vi.fn();
+    const wire = createRemoteWindowMessageRuntime();
+    const startStream = vi.fn(async ({ startRemote, streamId }) => ({ streamId, started: await startRemote() }));
+    const runtime = createSessionInteractionRuntime({
+      refs: { stateRef: { current: { sessions: [baseSession] } }, imagePasteWaiterRuntimeRef: { current: {} },
+        remoteWindowMessageRuntimeRef: { current: wire }, remoteWindowReceiverRuntimeRef: { current: { startStream } } },
+      daemonConnection: makeDaemonConnection(socket), sendSocketPayload,
+    } as unknown as Parameters<typeof createSessionInteractionRuntime>[0]);
+    const starts = targets.map((target, i) => runtime.requestRemoteWindowStreamStart('session-1', target, 'stream-' + i, {
+      purpose: 'focus', videoProfile: qualityVideoProfile, workspaceSlotId: 'book/' + i,
+    }));
+    await vi.waitFor(() => expect(sendSocketPayload).toHaveBeenCalledTimes(4));
+    const sent = sendSocketPayload.mock.calls.map(call => JSON.parse(call[2]).payload.message.payload);
+    expect(new Set(sent.map(item => item.clientInstanceId)).size).toBe(4);
+    for (const payload of sent.reverse()) {
+      expect(payload.selectedTargets).toBeUndefined();
+      expect(payload.evictStreamId).toBeUndefined();
+      expect(payload.mediaPlan).toBe('single-focus');
+      expect(wire.dispatch({ type: 'remote-window-stream-offer-v2', payload: {
+        ...payload, targetId: payload.target.streamTargetId,
+      } }, socket)).toBe(true);
+    }
+    await Promise.all(starts);
+    const ack = runtime.updateRemoteWindowFocus('session-1', 'stream-2', targets[2]!, 1, true);
+    const request = JSON.parse(sendSocketPayload.mock.calls[4]![2]).payload.message;
+    expect(request.type).toBe('remote-window-stream-update-focus');
+    expect(wire.dispatch({ type: 'remote-window-stream-switched', payload: {
+      requestId: request.payload.requestId, streamId: 'stream-2', targetId: 'window-13', targetPid: 123, targetWindowId: 13,
+      switched: true, reason: 'ok_roi_focus',
+    } }, socket)).toBe(true);
+    await expect(ack).resolves.toBeUndefined();
+  });
+
   it('sends one mux stream-start with all selected workspace windows on one receiver', async () => {
     const selectedTargets = [101, 102].map(pid => ({
       ...makeTarget(), streamTargetId: 'app-' + pid, workspaceAtlas: true, workspaceAtlasSlots: true, workspaceTransactions: true,

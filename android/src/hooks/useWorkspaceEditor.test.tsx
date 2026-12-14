@@ -8,6 +8,62 @@ const page: WorkspaceBookPage = { id: 'one', title: 'work', layout: { activePane
   panes: [{ id: 'A', size: 1, activeTabId: 'a', tabs: [{ id: 'a', sessionId: 'a',
     content: { kind: 'stream', connectionRef: 'one', targetRef: 'app1' } }] }] } };
 
+it.each(['existing', 'new'])('loads a saved grid with one action into the %s tab only', async mode => {
+  const commit = vi.fn();
+  const { result } = renderHook(() => useWorkspaceEditor(page, commit));
+  const send = (...args: Parameters<typeof result.current.send>) => act(() => result.current.send(...args));
+  const grid = setQuadLayout(page.layout, 'left');
+  const last = grid.panes[3]!;
+  last.tabs = [{ id: 'v', sessionId: 'v', content: { kind: 'stream', connectionRef: 'one', targetRef: 'app4' } }];
+  last.activeTabId = 'v';
+  grid.activePaneId = last.id;
+  send('edit', mode === 'new' ? { page: { ...page, id: 'new' } } : {});
+  send('load', { layout: grid });
+  const attempt = result.current.editor!.attempt!.id;
+  expect(commit).not.toHaveBeenCalled();
+  send('prepared', { attempt, group: 'A', control: { commit: async () => {}, cancel: async () => {} } });
+  send('ready', { attempt, group: 'A' });
+  await act(async () => {});
+  expect(commit).toHaveBeenCalledOnce();
+  expect(commit).toHaveBeenCalledWith(grid, mode === 'new' ? 'new' : undefined);
+  expect(page.layout.panes).toHaveLength(1);
+});
+
+it('loads a saved single-screen draft without turning the unused slots into a split', () => {
+  const commit = vi.fn();
+  const { result } = renderHook(() => useWorkspaceEditor(page, commit));
+  act(() => result.current.send('edit'));
+  const saved = result.current.editor!.layout;
+  expect(saved.panes).toHaveLength(4);
+  act(() => result.current.send('load', { layout: saved }));
+  expect(commit.mock.calls[0][0].panes).toHaveLength(1);
+  expect(commit.mock.calls[0][0].quadLayout).toBeUndefined();
+});
+
+it('waits for every independent receiver when a legacy host splits a group', async () => {
+  const commit = vi.fn();
+  const { result } = renderHook(() => useWorkspaceEditor(page, commit));
+  const send = (...args: Parameters<typeof result.current.send>) => act(() => result.current.send(...args));
+  send('edit');
+  const panes = result.current.editor!.layout.panes;
+  for (const pane of panes.slice(1)) {
+    send('choose', { pane: pane.id });
+    send('bind', { content: { kind: 'stream', connectionRef: 'one', targetRef: pane.id } });
+  }
+  send('apply');
+  const attempt = result.current.editor!.attempt!.id;
+  send('independent', { attempt, group: 'A' });
+  const control = { commit: vi.fn(async () => {}), cancel: vi.fn(async () => {}) };
+  for (const pane of panes) {
+    expect(control.commit).not.toHaveBeenCalled();
+    send('prepared', { attempt, group: pane.id, control });
+    send('ready', { attempt, group: pane.id });
+  }
+  await act(async () => {});
+  expect(control.commit).toHaveBeenCalledTimes(4);
+  expect(commit).toHaveBeenCalledOnce();
+});
+
 function prepare() {
   const commit = vi.fn();
   const { result } = renderHook(() => useWorkspaceEditor(page, commit));

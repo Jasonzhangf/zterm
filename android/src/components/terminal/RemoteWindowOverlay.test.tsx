@@ -277,6 +277,44 @@ function createCapabilityStatusChannel() {
 }
 
 describe('RemoteWindowOverlay', () => {
+  it.each([0, 123])('follows accepted input hit and miss messages for the active stream with pid %i', async pid => {
+    const target = makeTarget(pid ? 'app-window:123:11' : 'display:1', 'Editor', 'app-window');
+    target.videoTarget.pid = pid;
+    target.videoTarget.windowId = pid ? '11' : 'display:1';
+    if (!pid) target.videoTarget.appBundleId = 'com.zterm.desktop';
+    const runtime = createRemoteWindowMessageRuntime();
+    const show = vi.fn(() => document.activeElement);
+    const hide = vi.fn();
+    vi.stubGlobal('ZTermHarmonyKeyboard', { show, hide });
+    const startStream = vi.fn(async (_session: string, _target: unknown, streamId: string) => ({
+      streamId, mediaStream: { id: 'synthetic-ime' } as MediaStream,
+    }));
+    try {
+      render(<RemoteWindowOverlay activeSessionId="ime"
+        requestTargets={async () => ({ requestId: 'catalog', targets: [target] })}
+        startStream={startStream} sendInput={vi.fn().mockReturnValue(true)}
+        onRemoteWindowMessage={handler => runtime.subscribe(handler)} />);
+      fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+      if (pid) fireEvent.click(await screen.findByTestId('remote-window-app-group-com-apple-TextEdit-123'));
+      await screen.findByTestId('remote-window-video');
+      const id = startStream.mock.calls[0][2];
+      const focus = (focused: boolean, streamId = id, targetId = target.streamTargetId) => act(() => {
+        runtime.dispatch({ type: 'remote-window-input-ack',
+          control: { version: 1, sequence: 'ime-focus-' + Number(focused), accepted: true,
+            retryable: false, duplicate: false, receivedAtMs: 1 },
+          payload: { streamId, targetId, textInputFocused: focused } });
+      });
+      focus(true, 'stale'); focus(true, id, 'other');
+      expect(show).not.toHaveBeenCalled();
+      focus(true);
+      expect(show.mock.results[0]?.value).toBe(screen.getByTestId('remote-window-standalone-input'));
+      focus(false);
+      expect(hide).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('remote-window-standalone-input')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('keeps handoff errors above both collapsed bottom controls', () => {
     expect(styles.streamFeedbackToast.bottom).toBeGreaterThanOrEqual(10 + 48 + 8);
   });
@@ -6117,6 +6155,94 @@ describe('RemoteWindowOverlay', () => {
       fireEvent.keyDown(screen.getByTestId('remote-window-video-surface'), { key: 'a', code: 'KeyA' });
       expect(sendInput).toHaveBeenCalledOnce();
     } finally { vi.useRealTimers(); }
+  });
+
+  it.each([false, true])('restores the selected window after late previews and browser promotion, atlas=%s', async atlas => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+    const targets = ['codex', 'chatgpt', 'browser'].map((id, index) => {
+      const target = makeTarget(id, id, 'app-window');
+      if (id === 'browser') target.videoTarget.appBundleId = 'com.apple.Safari';
+      target.videoTarget.windowId = String(100 + index);
+      return target;
+    });
+    const frame = new Map<HTMLVideoElement, VideoFrameRequestCallback>();
+    vi.mocked(HTMLVideoElement.prototype.requestVideoFrameCallback).mockImplementation(function (this: HTMLVideoElement, callback) {
+      frame.set(this, callback);
+      return frame.size;
+    });
+    const sendInput = vi.fn();
+    const first = createDeferred<void>();
+    const second = createDeferred<void>();
+    const updateFocus = vi.fn().mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise)
+      .mockRejectedValue(new Error('stage_slot_unavailable'));
+    const startStream = vi.fn(async (_session: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId, mediaStream: { id: streamId } as MediaStream,
+    }));
+    const sibling = makeTarget('sibling', 'Sibling', 'app-window');
+    sibling.videoTarget.windowId = '103';
+    const members = atlas ? [targets[0]!, sibling] : undefined;
+    const intents = targets.map(target => ({ nonce: 1, sessionId: 'shared', target }));
+    if (members) startStream.mockImplementationOnce(async (_session, target, streamId) => ({
+      streamId, mediaStream: { id: streamId } as MediaStream,
+      started: { ...makeStartedPayload(streamId, target.streamTargetId, 1600, 1120),
+        tiledLayout: { cols: 2, rows: 2, slots: members.map((item, index) => ({
+          targetId: item.streamTargetId, pid: item.videoTarget.pid, windowId: Number(item.videoTarget.windowId),
+          nx: index / 2, ny: 0, nw: .5, nh: .5,
+        })) } },
+    }));
+    const view = (focus: number) => <WorkspaceControlsProvider blocked={false} onLayout={vi.fn()}>
+      {intents.map((intent, index) => <RemoteWindowOverlay key={index} workspacePane workspaceSplit
+        workspaceSlotId={'page/' + index} workspaceFocused={focus === index} browserOnly={index === 2}
+        workspaceAtlasTargets={index === 0 ? members : undefined} workspaceAtlasFocus={index === 0 ? members?.[0]?.streamTargetId : undefined}
+        activeSessionId="shared" pendingStreamLaunchIntent={intent} startStream={startStream} updateFocus={updateFocus}
+        requestTargets={async () => ({ requestId: 'test', targets: [intent.target] })} sendInput={sendInput} />)}
+      <WorkspaceControls />
+    </WorkspaceControlsProvider>;
+    const { rerender } = render(view(0));
+    await waitFor(() => expect(screen.getAllByTestId('remote-window-video')).toHaveLength(3));
+    const key = (i: number) => fireEvent.keyDown(screen.getAllByTestId('remote-window-video-surface')[i], { key: 'a', code: 'KeyA' });
+    const renderFrame = async (i: number) => {
+      const video = screen.getAllByTestId('remote-window-video')[i] as HTMLVideoElement;
+      Object.defineProperties(video, { readyState: { value: 4 }, videoWidth: { value: 840 }, videoHeight: { value: 600 } });
+      await act(async () => { frame.get(video)!(0, { presentedFrames: 1 } as VideoFrameCallbackMetadata); });
+    };
+    await renderFrame(0);
+    expect(updateFocus).toHaveBeenCalledOnce();
+    key(0);
+    expect(sendInput).not.toHaveBeenCalled();
+    await renderFrame(2);
+    expect(updateFocus.mock.calls.map(call => call[2].streamTargetId)).toEqual(['codex', 'codex']);
+    await act(async () => first.resolve());
+    key(0);
+    expect(sendInput).not.toHaveBeenCalled();
+    await act(async () => second.resolve());
+    key(0); key(2);
+    expect(sendInput).toHaveBeenCalledOnce();
+    rerender(view(1));
+    await renderFrame(1);
+    expect(updateFocus.mock.calls.map(call => call[2].streamTargetId)).toEqual(['codex', 'codex', 'chatgpt']);
+    key(0); key(1); key(2);
+    expect(sendInput).toHaveBeenCalledOnce();
+    expect(screen.getByTestId('remote-window-input-error').textContent).toContain('stage_slot_unavailable');
+    updateFocus.mockResolvedValueOnce(undefined);
+    await act(async () => rerender(view(2)));
+    expect(updateFocus.mock.calls.at(-1)?.[2].streamTargetId).toBe('browser');
+    key(0); key(1); key(2);
+    expect(sendInput).toHaveBeenCalledTimes(2);
+    expect(sendInput.mock.calls.at(-1)?.[1].targetId).toBe('browser');
+    sendInput.mockClear();
+    const back = createDeferred<void>();
+    updateFocus.mockImplementationOnce(() => back.promise);
+    rerender(view(0));
+    key(0); key(2);
+    expect(sendInput).not.toHaveBeenCalled();
+    expect(updateFocus.mock.calls.at(-1)?.[2].streamTargetId).toBe('codex');
+    expect(updateFocus.mock.calls.at(-1)?.[1]).toBe(startStream.mock.calls[0]![2]);
+    await act(async () => back.resolve());
+    key(0); key(2);
+    expect(sendInput).toHaveBeenCalledOnce();
+    expect(sendInput.mock.calls.at(-1)?.[1].targetId).toBe('codex');
+    expect(startStream).toHaveBeenCalledTimes(3);
   });
 
   it('keeps one global workspace toolbar and editor through pane changes and blocks candidate input', async () => {

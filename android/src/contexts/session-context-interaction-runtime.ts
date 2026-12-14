@@ -74,7 +74,7 @@ interface RemoteWindowMessageRuntimeLike {
   ) => Promise<RemoteWindowStreamTargetsResponsePayload>;
   requestStreamStart: (...args: any[]) => Promise<any>;
   sendStreamQuality: (...args: any[]) => Promise<RemoteWindowStreamQualityResultPayload>;
-  sendStreamUpdateFocus: (...args: any[]) => void;
+  sendStreamUpdateFocus: (...args: any[]) => void | Promise<void>;
   sendBrowserUserAgent: (...args: any[]) => Promise<RemoteWindowBrowserUserAgentResultPayload>;
   sendStreamIceCandidate: (...args: any[]) => void;
   stopStream: (...args: any[]) => Promise<RemoteWindowStreamStatusPayload>;
@@ -314,11 +314,13 @@ export function createSessionInteractionRuntime(options: {
     streamId: string,
     target: RemoteWindowStreamTargetManifest,
     revision?: number,
+    confirmWorkspaceFocus?: boolean,
   ) => {
     return updateRemoteWindowFocusRuntime({
       sessionId,
       streamId,
       revision,
+      confirmWorkspaceFocus,
       target,
       sessions: options.refs.stateRef.current.sessions,
       daemonConnection,
