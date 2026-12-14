@@ -1211,12 +1211,10 @@ function TerminalPageComponent({
       && sessions.some(session => session.id === tab.sessionId)) onSwitchSession(tab.sessionId);
   };
   const tabs = workspaceTabs && onWorkspaceSelect && onWorkspaceAdd && workspaceId && onAddWorkspaceContent
-    ? <WorkspaceTabStrip tabs={workspaceTabs} onSelect={onWorkspaceSelect} onAdd={onWorkspaceAdd} actions={<>
+    ? <WorkspaceTabStrip tabs={workspaceTabs} onSelect={onWorkspaceSelect} onAdd={onWorkspaceAdd}
+      onSplit={workspace.panes.length < currentMaxSplitCount
+        ? direction => splitPane(workspace.activePaneId, direction) : undefined} actions={<>
       <button type="button" onClick={() => onAddWorkspaceContent(workspace.activePaneId)}>选择面板内容</button>
-      {workspace.panes.length < currentMaxSplitCount && <>
-        <button type="button" onClick={() => splitPane(workspace.activePaneId, 'right')}>左右分屏</button>
-        <button type="button" onClick={() => splitPane(workspace.activePaneId, 'down')}>上下分屏</button>
-      </>}
       {splitVisible && <button type="button" onClick={() => closePane(workspace.activePaneId)}>关闭当前面板</button>}
       {workspaceTabs.length > 1 && <button type="button" onClick={() => onWorkspaceClose?.(workspaceId)}>关闭当前标签</button>}
       <label><input type="checkbox" checked={Boolean(workspaceAutoRestore)}

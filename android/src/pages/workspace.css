@@ -17,12 +17,12 @@
   flex: none;
   font: 500 14px/1.2 system-ui;
 }
-.workspace-tabs button { padding: 0 10px; max-width: 124px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.workspace-tabs button { padding: 0 10px; max-width: min(180px, 100%); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .workspace-strip [aria-current], .workspace-menu [aria-current], .workspace-empty .workspace-primary {
-  background: #245fc5;
-  color: white;
+  background: var(--zterm-settings-accent);
+  color: var(--zterm-settings-accent-text);
 }
-.workspace-header { display: flex; padding: max(28px, env(safe-area-inset-top)) 8px 6px; background: var(--zterm-shell-bg); }
+.workspace-header { display: flex; padding: max(4px, env(safe-area-inset-top)) 8px 4px; background: var(--zterm-shell-bg); }
 .workspace-empty, .workspace-menu {
   display: flex;
   flex-direction: column;
@@ -45,3 +45,19 @@
 .workspace-backdrop { position: fixed; inset: 0; z-index: 20000; display: grid; place-items: center; background: #0008; }
 .workspace-menu { width: min(340px, 94vw); height: auto; max-height: 85dvh; border-radius: 20px; gap: 8px; }
 .workspace-pane { position: relative; overflow: hidden; width: 100%; height: 100%; min-width: 0; min-height: 0; contain: layout paint; }
+.workspace-strip { container-type: inline-size; }
+.workspace-strip svg { vertical-align: middle; }
+.workspace-split-label { margin-inline-start: 5px; }
+@container (max-width: 310px) {
+  .workspace-split-label { display: none; }
+}
+.workspace-menu.workspace-popover {
+  position: absolute;
+  width: min(244px, calc(100vw - 12px));
+  max-height: calc(50dvh - 8px);
+  padding: 6px;
+  gap: 4px;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.workspace-menu.workspace-split-options { width: min(156px, calc(100vw - 12px)); }
