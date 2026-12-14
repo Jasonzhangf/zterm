@@ -1,12 +1,12 @@
 import { remoteWindowDirectImeSignalChannel, remoteWindowInputAckSignalChannel } from '@zterm/shared';
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { createRef, useState } from 'react';
+import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
-import type { RemoteWindowCorner } from './remote-window-overlay-constants';
+import { useRemoteWindowBackNavigation } from './useRemoteWindowBackNavigation';
 import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
 import { resolveRemoteWindowRenderProjection } from './remote-window-overlay-projection';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
@@ -303,14 +303,45 @@ describe('landscape floating docks through the public components', () => {
 });
 
 describe('RemoteWindow four-corner dock access', () => {
+  function useCornerProps() {
+    const { openCorner, toggleCorner, setInputExpanded } = useRemoteWindowBackNavigation({
+      active: false, fullscreen: true, lockedToolbarRef: createRef<HTMLDivElement>(),
+      shrinkFullscreen: vi.fn(), exitLocalStream: vi.fn(),
+    });
+    return { openCorner, onToggleCorner: toggleCorner, onInputExpandedChange: setInputExpanded };
+  }
+
+  it('keeps remote focus, send and collapse on one input card', () => {
+    const sendInput = vi.fn().mockReturnValue(true);
+    function Harness({ focus }: { focus: number }) {
+      return <RemoteWindowBottomDocks {...createProps({
+        ...useCornerProps(), sendInput, remoteTextInputFocusNonce: focus,
+      })} />;
+    }
+    const { rerender } = render(<Harness focus={0} />);
+    rerender(<Harness focus={1} />);
+    const card = screen.getByTestId('remote-window-input-fav-dock');
+    expect(screen.queryByTestId('remote-window-input-fav-toggle-pill')).toBeNull();
+    expect(within(card).getByTestId('remote-window-input-collapse-bar')).toBeTruthy();
+    fireEvent.change(within(card).getByRole('textbox'), { target: { value: 'test' } });
+    fireEvent.click(within(card).getByRole('button', { name: '发送' }));
+    expect(sendInput.mock.calls.map(([, input]) => [input.event.phase, input.event.text]))
+      .toEqual([['down', 'test'], ['up', 'test']]);
+    sendInput.mockClear();
+    expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
+    fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
+    fireEvent.click(screen.getByTestId('remote-window-input-collapse-bar'));
+    expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
+    expect(sendInput).not.toHaveBeenCalled();
+  });
+
   it('opens Tools from its corner, then replaces Tools and the PC keyboard with Input', () => {
     function CornerDockHarness() {
-      const [openCorner, setOpenCorner] = useState<RemoteWindowCorner | null>(null);
+      const corners = useCornerProps();
       return (
         <RemoteWindowBottomDocks
           {...createProps({
-            openCorner,
-            onToggleCorner: (corner) => setOpenCorner((current) => current === corner ? null : corner),
+            ...corners,
             renderStreamQuickBar: ({ onTogglePcKeyboard }) => (
               <>
                 <RemoteWindowQuickBarBody shortcutsOnly />
