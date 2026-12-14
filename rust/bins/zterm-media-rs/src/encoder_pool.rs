@@ -139,6 +139,8 @@ pub(crate) struct ActiveStreamOwner {
     pub crop_rect: Option<(f64, f64, f64, f64)>,
     pub display_bounds: Option<(f64, f64, f64, f64)>,
     pub staged_slots: Vec<ActiveStagedSlot>,
+    // Per-subscriber intent. staged_slots is the shared page projection.
+    pub requested_windows: Vec<(i32, u32, String)>,
     pub focused_pid: i32,
     pub focused_window_id: u32,
     pub target_id: String,
@@ -390,6 +392,9 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
         state.input.release_all();
     }
     if removed.stage_keys().next().is_some() {
+        if release == Ok(false) {
+            crate::sync_new_same_app_popups_to_active_streams(state).await;
+        }
         schedule_desktop_stage_release_if_unused(state).await;
     }
 }

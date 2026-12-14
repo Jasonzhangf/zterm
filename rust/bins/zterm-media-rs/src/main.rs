@@ -510,7 +510,8 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         .get(&stream_id)
                         .filter(|a| a.owner_conn_id == conn_id)
                         .map(|a| (a.encoder_key,
-                            a.staged_slots.iter().any(|s| s.pid == target_pid && s.window_id == target_window_id)))
+                            a.requested_windows.iter().any(|&(p,w,_)| p == target_pid && w == target_window_id)
+                            && a.staged_slots.iter().any(|s| s.pid == target_pid && s.window_id == target_window_id)))
                 };
 
                 if let Some((old_key, already_in_capture)) = stream_snapshot {
@@ -626,6 +627,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                     let mut guard = state.active_streams.lock().await;
                                     if let Some(active) = guard.get_mut(&stream_id) {
                                         active.encoder_key = effective_key;
+                                        active.requested_windows = vec![(target_pid, target_window_id, target_id.clone())];
                                         active.crop_rect = Some((slot.x, slot.y, slot.w, slot.h));
                                         active.staged_slots = vec![encoder_pool::ActiveStagedSlot {
                                             anchor: true,
@@ -1537,11 +1539,12 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         i32,
         u32,
         Vec<crate::encoder_pool::ActiveStagedSlot>,
+        Vec<(i32,u32,String)>,
     )> = {
         let guard = state.active_streams.lock().await;
         let mut by_key: std::collections::HashMap<
             crate::encoder_pool::EncoderKey,
-            (i32, u32, Vec<crate::encoder_pool::ActiveStagedSlot>),
+            (i32, u32, Vec<crate::encoder_pool::ActiveStagedSlot>, Vec<(i32,u32,String)>),
         > = std::collections::HashMap::new();
         for active in guard.values() {
             let k = active.encoder_key;
@@ -1557,14 +1560,15 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
                     .filter(|s| s.pid == app_pid && s.window_id > 0)
                     .cloned()
                     .collect();
-                by_key
+                let page = by_key
                     .entry(k)
-                    .or_insert_with(|| (app_pid, active.focused_window_id, slots));
+                    .or_insert_with(|| (app_pid, active.focused_window_id, slots, Vec::new()));
+                page.3.extend(active.requested_windows.iter().cloned());
             }
         }
         by_key
             .into_iter()
-            .map(|(k, (pid, fwid, slots))| (k, pid, fwid, slots))
+            .map(|(k, (pid, fwid, slots, anchors))| (k, pid, fwid, slots, anchors))
             .collect()
     };
     let active = {
@@ -1596,7 +1600,7 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         return;
     }
 
-    for (enc_key, app_pid, focused_wid, existing_slots) in candidate_pages {
+    for (enc_key, app_pid, focused_wid, existing_slots, anchors) in candidate_pages {
         let visible_wids: Vec<u32> = visible
             .iter()
             .filter(|&&(p, w)| p == app_pid && w > 0)
@@ -1605,15 +1609,16 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         if visible_wids.is_empty() {
             continue;
         }
-        let anchors: Vec<_> = existing_slots.iter().filter(|s| s.anchor)
-            .map(|s| (s.pid,s.window_id,s.target_id.clone())).collect();
+        let roles_changed = existing_slots.iter().any(|s| {
+            s.anchor != anchors.iter().any(|&(p,w,_)| (p,w)==(s.pid,s.window_id))
+        });
         let mut prev_set: Vec<u32> = existing_slots.iter().map(|s| s.window_id).collect();
         prev_set.sort_unstable();
         prev_set.dedup();
         let mut next_set = visible_wids.clone();
         next_set.sort_unstable();
         next_set.dedup();
-        if prev_set == next_set && prev_set.len() == anchors.len() {
+        if !roles_changed && prev_set == next_set && existing_slots.iter().all(|s| s.anchor) {
             continue;
         }
 
@@ -1654,7 +1659,7 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         };
         let mut included: Vec<_> = multi.slots.iter().map(|s| s.window_id).collect();
         included.sort_unstable();
-        if included == prev_set {
+        if !roles_changed && included == prev_set {
             continue;
         }
         let newly_opened_wid = newly_opened_wid.filter(|w| included.contains(w));
