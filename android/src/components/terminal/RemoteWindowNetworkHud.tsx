@@ -5,6 +5,7 @@ export interface RemoteWindowNetworkHudProps {
   transportLabel: string;
   streamStatusText: string;
   sample: RemoteWindowVideoStatsSample | null;
+  frameSize?: { width: number; height: number } | null;
   targetBitrateBps: number | null;
   onClose: () => void;
 }
@@ -13,6 +14,7 @@ export function RemoteWindowNetworkHud({
   transportLabel,
   streamStatusText,
   sample,
+  frameSize,
   targetBitrateBps,
   onClose,
 }: RemoteWindowNetworkHudProps) {
@@ -42,14 +44,18 @@ export function RemoteWindowNetworkHud({
         top: 62,
         right: 12,
         zIndex: 135,
-        minWidth: 190,
+        boxSizing: 'border-box',
+        width: 'min(236px, calc(100% - 24px))',
+        maxHeight: 'calc(100% - 68px)',
+        overflow: 'auto',
+        overflowWrap: 'anywhere',
         padding: '8px 10px',
         borderRadius: 10,
         border: '1px solid var(--zterm-panel-border)',
-        background: 'rgba(15, 21, 30, 0.90)',
+        background: 'var(--zterm-panel-bg)',
         backdropFilter: 'blur(10px)',
-        color: '#e6edf6',
-        fontSize: 11,
+        color: 'var(--zterm-panel-text)',
+        fontSize: 12,
         lineHeight: 1.5,
         boxShadow: '0 6px 18px rgba(0, 0, 0, 0.4)',
       }}
@@ -61,13 +67,15 @@ export function RemoteWindowNetworkHud({
           data-testid="remote-window-network-hud-close"
           aria-label="关闭网络状态浮窗"
           onClick={onClose}
-          style={{ minWidth: 20, height: 20, padding: '0 4px', fontSize: 12, lineHeight: '18px' }}
+          style={{ minWidth: 36, height: 36, padding: '0 4px', fontSize: 18 }}
         >
           ×
         </AmbientButton>
       </div>
       <div>状态：{streamStatusText}</div>
-      <div>码率：{downlinkMbps} / {targetMbps}</div>
+      <div>接收：{downlinkMbps}</div>
+      <div>上限：{targetMbps}</div>
+      {frameSize && <div>解码：{frameSize.width} × {frameSize.height}</div>}
       <div>丢包：{lossPct} · {fps} · RTT {rtt}</div>
     </div>
   );

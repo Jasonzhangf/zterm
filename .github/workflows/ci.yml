@@ -45,6 +45,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Keep cold Rust dependency builds outside Vitest's module RPC deadline.
+      - &compile-workspace-core
+        name: Compile workspace core before loading Vitest modules
+        working-directory: rust/crates/zterm-core
+        run: cargo build --locked --release --target wasm32-unknown-unknown --target-dir target
+
       - name: Repo layout gate
         run: pnpm run test:repo-layout
 
@@ -249,6 +255,7 @@ jobs:
       - name: Type check
         run: pnpm --dir android run type-check
 
+      - *compile-workspace-core
       - name: Android grouped gate inventory and regression
         run: pnpm --dir android run test:ci-gates
 
@@ -286,6 +293,8 @@ jobs:
         run: |
           pnpm --dir packages/desktop-gateway run type-check
           pnpm --dir packages/desktop-gateway run test
+
+      - *compile-workspace-core
 
       - name: Mac desktop type-check and split tests
         run: |

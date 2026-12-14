@@ -75,7 +75,7 @@ export interface TerminalPageProps {
   workspaceAutoRestore?: boolean;
   onWorkspaceAutoRestore?: (enabled: boolean) => void;
   onWorkspaceClose?: (id: string) => void;
-  onWorkspaceStreamPlaying?: (workspaceId: string, paneId: string, tabId: string, targetId: string) => void;
+  onWorkspaceStreamPlaying?: (workspaceId: string, paneId: string, tabId: string, targetId: string, title: string) => void;
   workspaceId?: string;
   workspaceLayout?: AndroidWorkspaceState;
   workspaceTabs?: Array<{ id: string; title: string; active: boolean }>;

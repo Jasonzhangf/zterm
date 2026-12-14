@@ -25,7 +25,8 @@ function normalizeWorkspaceContent(input: unknown): WorkspaceContent {
   if ((value.kind === 'stream' || value.kind === 'host-browser')
     && typeof value.connectionRef === 'string' && value.connectionRef.trim()
     && typeof value.targetRef === 'string' && value.targetRef.trim()) {
-    return { kind: value.kind, connectionRef: value.connectionRef.trim(), targetRef: value.targetRef.trim() };
+    return { kind: value.kind, connectionRef: value.connectionRef.trim(), targetRef: value.targetRef.trim(),
+      ...(typeof value.title === 'string' && value.title.trim() ? { title: value.title.trim() } : {}) };
   }
   throw new Error('workspace content has an invalid kind or stable reference');
 }

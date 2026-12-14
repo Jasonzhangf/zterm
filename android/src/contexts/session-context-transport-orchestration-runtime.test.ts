@@ -425,7 +425,24 @@ describe('notifyTargetNetworkSignalRuntime', () => {
     targetNetworkProbeRuntime.dispose();
   });
 
-  it('skips a foreground-resume closed target entirely as data-refresh-only', () => {
+  it('immediately reports a closed managed mux on resume even if it cannot probe standby paths', () => {
+    const socket = Object.assign(makeFailedSocket(WebSocket.CLOSED), { probeStandbyPaths: vi.fn(() => false) });
+    const runtime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 2500, now: Date.now });
+    const submitTargetSocketFailure = vi.fn();
+    const sendTargetProbe = vi.fn();
+    expect(notifyTargetNetworkSignalRuntime({
+      signal: { source: 'foreground-resume' },
+      targetRuntimes: [{ key: 'host', sessionIds: ['one', 'two'], terminalTransport: socket }],
+      targetNetworkProbeRuntime: runtime, sendTargetProbe, submitTargetSocketFailure,
+      submitTargetNetworkProbeError: vi.fn(), runtimeDebug: vi.fn(),
+    })).toEqual([{ targetKey: 'host', result: 'terminal-socket' }]);
+    expect(submitTargetSocketFailure).toHaveBeenCalledTimes(1);
+    expect(sendTargetProbe).not.toHaveBeenCalled();
+    expect(socket.probeStandbyPaths).not.toHaveBeenCalled();
+    runtime.dispose();
+  });
+
+  it('skips a foreground-resume closed target without managed mux ownership', () => {
     const socket = makeFailedSocket(WebSocket.CLOSED);
     const targetNetworkProbeRuntime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 2_500, now: Date.now });
     const sendTargetProbe = vi.fn();

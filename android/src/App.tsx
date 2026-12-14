@@ -382,9 +382,12 @@ export function AppContent({
   const { book, activePage } = workspaceBook;
   const hasWorkspace = book.pages.length > 1 || book.pages.some(page =>
     page.layout.panes.length > 1 || page.layout.panes.some(pane => pane.tabs.length > 0));
-  const workspaceTabs = useMemo(() => book.pages.map(page => ({
-    id: page.id, title: page.title, active: page.id === activePage.id,
-  })), [book.pages, activePage.id]);
+  const workspaceTabs = useMemo(() => book.pages.map(page => {
+    const pane = page.layout.panes.find(item => item.id === page.layout.activePaneId);
+    const content = pane?.tabs.find(tab => tab.id === pane.activeTabId)?.content;
+    const title = content && content.kind !== 'tui' ? content.title : undefined;
+    return { id: page.id, title: title || page.title, active: page.id === activePage.id };
+  }), [book.pages, activePage.id]);
   const fileBrowserSessionPortOwner = useFileBrowserSessionPortOwner({
     send: sendMessageRaw,
     subscribe: onFileTransferMessage,
