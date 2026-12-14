@@ -48,6 +48,11 @@ jobs:
       - name: Repo layout gate
         run: pnpm run test:repo-layout
 
+      # Compile before the first Vitest worker requests the virtual module.
+      - name: Build workspace core for governance tests
+        working-directory: rust/crates/zterm-core
+        run: cargo build --locked --release --target wasm32-unknown-unknown --target-dir target
+
       - name: Git main protection and active governance gates
         run: |
           ./scripts/setup/enable-local-protection.sh
