@@ -96,7 +96,7 @@ import {
   type RemoteWindowFontScalePreset,
 } from './remote-window-canvas-profile';
 import { RemoteWindowLockedToolbar } from './RemoteWindowLockedToolbar';
-import { RemoteWindowDeck, useDeckWindows } from './RemoteWindowDeck';
+import { RemoteWindowDeck, isWindowFocusPending, useDeckWindows } from './RemoteWindowDeck';
 import { RemoteWindowTargetPicker } from './RemoteWindowTargetPicker';
 import { RemoteWindowAppSwitchPanel } from './RemoteWindowAppSwitch';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
@@ -188,7 +188,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   stopStream,
   closeRemoteWindowStream,
   requestScreenshot,
-  sendInput,
+  sendInput: sendConfirmedInput,
   resizeTargetWindow,
   sendStageControl,
   onInputDebug,
@@ -264,7 +264,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   }, []);
   // 未收到当前 revision 的 focus-result 时显式结束 crop 状态，避免无限期隐藏主视频。
   useEffect(() => {
-    if (dualStreamSwitch.phase !== 'overview-crop-visible' && dualStreamSwitch.phase !== 'focus-updating') {
+    if (dualStreamSwitch.phase !== 'overview-crop-visible') {
       return;
     }
     const timer = window.setTimeout(() => {
@@ -489,6 +489,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   } | null>(null);
   // The drawer owns embedded floating expansion. Only standalone floating and
   // embedded fullscreen run the remote-window input gesture arena.
+  const focusPending = isWindowFocusPending(state, dualStreamSwitch);
+  const sendInput = focusPending ? undefined : sendConfirmedInput;
   const remoteWindowInteractionEnabled = workspaceInteractionEnabled && (!embedded || isRemoteWindowLockedInFullscreen(state));
   const showEmbeddedLockedToolbar = embedded
     && state.phase === 'targetLocked'
@@ -572,7 +574,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const quickBarSuppressed = pipActive || (!embedded && bodySubscriptionSuppressed);
   // The embedded half-sheet preview is passive: it must never advertise a
   // remote-window paste/input target while it is still floating.
-  const inputContext = remoteWindowInteractionEnabled
+  const inputContext = remoteWindowInteractionEnabled && !focusPending
     && state.phase === 'targetLocked'
     && state.streamId
     && state.streamStatus !== 'error'
@@ -775,7 +777,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       suppressEmbeddedFullscreenPromotionRef.current = true;
     }
     // 缩回浮窗时强制退出双流切流，防止浮窗残留「video 隐藏 + canvas 无内容」的黑屏状态。
-    setDualStreamSwitch((current) => resetRemoteWindowDualStreamSwitch(current));
+    setDualStreamSwitch((current) => current.phase === 'focus-updating' ? current : resetRemoteWindowDualStreamSwitch(current));
     setState((current) => shrinkRemoteWindowOverlay(current));
     if (embedded) onExitEmbeddedFullscreen?.();
   }, [embedded, onExitEmbeddedFullscreen, resetFullscreenViewport, setDualStreamSwitch, settleGestureSequence]);
@@ -1448,6 +1450,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       <div className="rw-deck-plane" style={landscapeFullscreen ? { marginTop: styles.fullscreenOverlay.paddingTop } : undefined}>
       {renderProjection.showLockedToolbar && remoteWindowInteractionEnabled && <RemoteWindowDeck
         active={state.target} siblings={siblings} select={selectSibling} thumbnails={compositeThumbCanvasRefs}
+        pending={focusPending ? state.targets.find(t => t.streamTargetId === dualStreamSwitch.pendingTargetId) ?? null : undefined}
         concealed={Boolean(openCorner || streamStatusOpen)}
         bottom={state.mode === 'fullscreen' ? Math.max(64, bottomDockOcclusionPx) : 16}
         rtt={lastStatsSample?.rttMs ?? routeLatencyFacts?.networkRttMs} received={lastStatsSample?.receivedBitrateBps}
@@ -1483,7 +1486,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           suppressBackgroundCloseUntilRef={suppressBackgroundCloseUntilRef} onRequestKeyboard={handleRequestKeyboard}
           remoteTextInputFocusNonce={remoteTextInputFocusNonce}
           remoteTextInputBlurNonce={remoteTextInputBlurNonce}
-          onSelectTarget={browserSafeSelectTarget} onBottomOcclusionChange={setBottomDockOcclusionPx} streamDebugInfo={{ frameSize: receiverFrameSize, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, sample: lastStatsSample }} sendInput={sendDockInput} onImagePaste={onImagePaste} onFileAttach={onFileAttach}
+          onSelectTarget={browserSafeSelectTarget} onBottomOcclusionChange={setBottomDockOcclusionPx} streamDebugInfo={{ frameSize: receiverFrameSize, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, sample: lastStatsSample }} sendInput={sendDockInput} onImagePaste={focusPending ? undefined : onImagePaste} onFileAttach={focusPending ? undefined : onFileAttach}
           renderStreamQuickBar={renderStreamQuickBar ?? EMPTY_STREAM_QUICK_BAR}
         />
       ) : null}

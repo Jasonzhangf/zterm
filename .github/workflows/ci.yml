@@ -287,6 +287,11 @@ jobs:
           pnpm --dir packages/desktop-gateway run type-check
           pnpm --dir packages/desktop-gateway run test
 
+      # Keep a cold Rust dependency build outside Vitest's module RPC deadline.
+      - name: Compile workspace core for Mac split tests
+        working-directory: rust/crates/zterm-core
+        run: cargo build --locked --release --target wasm32-unknown-unknown --target-dir target
+
       - name: Mac desktop type-check and split tests
         run: |
           pnpm --dir mac run type-check

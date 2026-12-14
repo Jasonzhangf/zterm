@@ -1427,6 +1427,59 @@ describe('RemoteWindowOverlay', () => {
     expect(sendInput).not.toHaveBeenCalled();
   });
 
+  it.each(['delayed-ready', 'catalog-removed-origin', 'retry-accepted'])('keeps input bound to confirmed focus during %s', async scenario => {
+    const a = makeTarget('a', 'Alpha', 'app-window');
+    const b = makeTarget('b', 'Beta', 'app-window');
+    b.videoTarget.windowId = 'window-2';
+    const catalog = { requestId: 'deck', targets: [a, b] };
+    let refresh!: (payload: typeof catalog) => void;
+    const snapshot = new Promise<typeof catalog>(resolve => { refresh = resolve; });
+    const requestTargets = vi.fn().mockResolvedValueOnce(catalog).mockResolvedValueOnce(catalog).mockReturnValue(snapshot);
+    const updateFocus = vi.fn();
+    const sendInput = vi.fn();
+    const input = vi.fn();
+    let publish!: (event: any) => void;
+    render(<RemoteWindowOverlay activeSessionId="deck" requestTargets={requestTargets}
+      onRemoteWindowMessage={handler => { publish = handler; return () => {}; }}
+      startStream={async (_, __, streamId) => ({ streamId, mediaStream: { id: 'deck' } as MediaStream })}
+      updateFocus={updateFocus} sendInput={sendInput} onInputContextChange={input} />);
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    fireEvent.click(await screen.findByTestId('remote-window-app-group-com-apple-TextEdit-123'));
+    await screen.findByTestId('remote-window-video');
+    expect(input.mock.calls.at(-1)?.[0]?.targetId).toBe('a');
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByTestId('remote-window-deck-right'));
+      const [, streamId, target, revision] = updateFocus.mock.calls[0];
+      expect(target.streamTargetId).toBe('b');
+      const reply = (phase: string, request = revision) => act(() => publish({ type: 'remote-window-stream-focus-result',
+        payload: { revision: request, targetId: 'b', streamId, phase } }));
+      reply('accepted');
+      if (scenario !== 'catalog-removed-origin') await act(() => vi.advanceTimersByTimeAsync(3_500));
+      else {
+        await act(async () => { refresh({ ...catalog, targets: [b] }); await snapshot; });
+        expect(screen.queryByTestId('remote-window-deck-count')).toBeNull();
+      }
+      const surface = screen.getByTestId('remote-window-video-surface');
+      fireEvent.keyDown(surface, { key: 'a', code: 'KeyA' });
+      const pendingInput = input.mock.calls.at(-1)?.[0];
+      if (scenario === 'retry-accepted') {
+        fireEvent.click(screen.getByRole('button', { name: '等待窗口确认，重试' }));
+        expect(updateFocus.mock.calls[1]?.[3]).toBe(revision + 1);
+      }
+      reply('ready');
+      if (scenario === 'retry-accepted') {
+        expect(input.mock.calls.at(-1)?.[0]).toBeNull();
+        reply('ready', revision + 1);
+      }
+      expect(input.mock.calls.at(-1)?.[0]?.targetId).toBe('b');
+      expect(pendingInput).toBeNull();
+      expect(sendInput).not.toHaveBeenCalled();
+      fireEvent.keyDown(surface, { key: 'b', code: 'KeyB' });
+      expect(sendInput.mock.calls.at(-1)?.[1]?.targetId).toBe('b');
+    } finally { vi.useRealTimers(); }
+  });
+
   it('switches sibling windows through the existing focus stream', async () => {
     const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const mainWindow = makeTarget('app-main', 'WeChat', 'app-window');

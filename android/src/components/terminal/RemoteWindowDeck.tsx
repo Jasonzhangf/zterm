@@ -40,13 +40,15 @@ export function useDeckWindows(
       return;
     }
     if (focus.phase !== 'focus-committed') return;
-    const next = windows.find(item => item.streamTargetId === focus.activeTargetId);
+    // A catalog refresh may already have removed the old window. The
+    // confirmed target belongs to the stream, not the visible preview list.
+    const next = state.targets.find(item => item.streamTargetId === focus.activeTargetId);
     if (!next) return;
     setFocusedWindowId(next.videoTarget.windowId);
     if (next.streamTargetId === state.target.streamTargetId) return;
     setState(current => current.phase === 'targetLocked' && current.streamId === state.streamId
       ? { ...current, target: next } : current);
-    if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    if (windows.length > 1 && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       const index = windows.findIndex(item => item.streamTargetId === state.target.streamTargetId);
       const offset = (windows.indexOf(next) - index + windows.length) % windows.length;
       const transform = offset === 1 ? 'translateX(16px)' : offset === windows.length - 1 ? 'translateX(-16px)' : 'translateY(16px)';
@@ -54,6 +56,12 @@ export function useDeckWindows(
     }
   }, [state, focus, windows, setState, surface, setFocusedWindowId]);
   return windows.length > 1 ? windows : undefined;
+}
+
+export function isWindowFocusPending(state: RemoteWindowOverlayState, focus: RemoteWindowDualStreamState) {
+  if (state.phase !== 'targetLocked' || !state.streamId || state.streamId !== focus.focusStreamId) return false;
+  if (focus.phase === 'focus-committed') return Boolean(focus.activeTargetId && focus.activeTargetId !== state.target.streamTargetId);
+  return focus.phase !== 'error' && Boolean(focus.pendingTargetId);
 }
 
 const edges = [
@@ -65,6 +73,7 @@ const stop = (event: SyntheticEvent) => event.stopPropagation();
 
 interface DeckProps {
   active: Target;
+  pending?: Target | null;
   siblings?: Target[];
   rtt?: number | null;
   received?: number | null;
@@ -76,7 +85,7 @@ interface DeckProps {
   concealed: boolean;
 }
 
-export function RemoteWindowDeck({ active, siblings, rtt, received, networkOpen, toggleNetwork, select, thumbnails, bottom, concealed }: DeckProps) {
+export function RemoteWindowDeck({ active, pending, siblings, rtt, received, networkOpen, toggleNetwork, select, thumbnails, bottom, concealed }: DeckProps) {
   const [open, setOpen] = useState(false);
   const windows = siblings ?? [active];
   const index = windows.findIndex(item => item.streamTargetId === active.streamTargetId);
@@ -84,7 +93,7 @@ export function RemoteWindowDeck({ active, siblings, rtt, received, networkOpen,
   const title = active.videoTarget.title?.trim();
   const choose = (target: Target) => {
     setOpen(false);
-    if (target.streamTargetId !== active.streamTargetId) select(target);
+    if (pending !== undefined || target.streamTargetId !== active.streamTargetId) select(target);
   };
   return (
     <div className="rw-deck" data-no-drag="true" aria-hidden={concealed}
@@ -92,7 +101,10 @@ export function RemoteWindowDeck({ active, siblings, rtt, received, networkOpen,
       onTouchStart={stop} onTouchMove={stop} onTouchEnd={stop} onClick={stop} onDoubleClick={stop}
       onWheel={stop} onKeyDown={event => { stop(event); if (event.key === 'Escape') setOpen(false); }} onKeyUp={stop}>
       <div className="rw-deck-bar">
-        <span key={active.streamTargetId} className="rw-deck-name" title={title}>{app}{title && title !== app && ' · ' + title}</span>
+        {pending === undefined ? <span key={active.streamTargetId} className="rw-deck-name" title={title}>{app}{title && title !== app && ' · ' + title}</span>
+          : pending ? <AmbientButton variant="quickbar" type="button" aria-label="等待窗口确认，重试" onClick={() => choose(pending)}>
+            等待确认 · 重试
+          </AmbientButton> : <span role="status">窗口已变更，请重选</span>}
         {siblings && <AmbientButton variant="quickbar" type="button" data-testid="remote-window-deck-count" aria-expanded={open}
           onClick={() => { if (networkOpen) toggleNetwork(); setOpen(!open); }}>{index + 1}/{windows.length}</AmbientButton>}
         <AmbientButton variant="quickbar" type="button" data-testid="remote-window-deck-network" aria-expanded={networkOpen}
