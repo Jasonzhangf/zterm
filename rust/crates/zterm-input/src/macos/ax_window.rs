@@ -103,14 +103,14 @@ pub fn get_window_owner_name(window_id: u32) -> Option<String> {
 }
 
 /// Enumerates all visible, on-screen normal application windows (layer == 0,
-/// size >= 200x160, excluding this daemon process) sorted deterministically by
+/// at least the caller's minimum size, excluding this daemon process) sorted deterministically by
 /// `(pid, window_id)` so the 2-row x N-column desktop stage lays out ALL desktop
 /// apps consistently for both full-desktop and single-app streams.
-pub fn list_visible_app_windows() -> Vec<(i32, u32)> {
+pub fn list_visible_app_windows(min_size: f64) -> Result<Vec<(i32, u32)>, &'static str> {
     const K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY: u32 = 1 << 0;
     const K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS: u32 = 1 << 4;
     let self_pid = std::process::id() as i32;
-    let main_bounds = main_display_bounds();
+    let (mx, my, mw, mh) = main_display_bounds().ok_or("main display unavailable")?;
     let mut out: Vec<(i32, u32)> = Vec::new();
     let mut seen = std::collections::HashSet::<(i32, u32)>::new();
     unsafe {
@@ -119,7 +119,7 @@ pub fn list_visible_app_windows() -> Vec<(i32, u32)> {
             0,
         );
         if list.is_null() {
-            return out;
+            return Err("CGWindowListCopyWindowInfo failed");
         }
         let count = CFArrayGetCount(list);
         let key_layer = cf_str(b"kCGWindowLayer\0");
@@ -154,14 +154,14 @@ pub fn list_visible_app_windows() -> Vec<(i32, u32)> {
             }
             let mut rect = CGRect::default();
             if !CGRectMakeWithDictionaryRepresentation(bounds_dict, &mut rect)
-                || rect.size.width < 200.0
-                || rect.size.height < 160.0
+                || rect.size.width < min_size
+                || rect.size.height < min_size
             {
                 continue;
             }
             // Strictly exclude windows residing on secondary displays / outside the active
             // transmission display so off-page windows are never captured or stage-managed.
-            if let Some((mx, my, mw, mh)) = main_bounds {
+            {
                 let cx = rect.origin.x + rect.size.width * 0.5;
                 let cy = rect.origin.y + rect.size.height * 0.5;
                 if cx < mx || cx >= mx + mw || cy < my || cy >= my + mh {
@@ -179,7 +179,7 @@ pub fn list_visible_app_windows() -> Vec<(i32, u32)> {
         CFRelease(list);
     }
     out.sort_unstable();
-    out
+    Ok(out)
 }
 
 type AxGetWindowFn = unsafe extern "C" fn(*const c_void, *mut u32) -> i32;

@@ -121,6 +121,7 @@ pub(crate) struct EncodingDemand {
 
 #[derive(Debug, Clone)]
 pub(crate) struct ActiveStagedSlot {
+    pub anchor: bool,
     pub pid: i32,
     pub window_id: u32,
     pub target_id: String,
@@ -138,6 +139,8 @@ pub(crate) struct ActiveStreamOwner {
     pub crop_rect: Option<(f64, f64, f64, f64)>,
     pub display_bounds: Option<(f64, f64, f64, f64)>,
     pub staged_slots: Vec<ActiveStagedSlot>,
+    // Per-subscriber intent. staged_slots is the shared page projection.
+    pub requested_windows: Vec<(i32, u32, String)>,
     pub focused_pid: i32,
     pub focused_window_id: u32,
     pub target_id: String,
@@ -336,6 +339,13 @@ pub(crate) async fn reconcile_shared_encoder(_encoder_key: EncoderKey, state: &A
 }
 
 pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc<AppState>) {
+    if release_stream_resources(removed, state).await {
+        crate::sync_new_same_app_popups_to_active_streams(state).await;
+    }
+}
+
+/// Return whether a shared page still needs its membership refreshed.
+pub(crate) async fn release_stream_resources(removed: ActiveStreamOwner, state: &Arc<AppState>) -> bool {
     removed.webrtc.close().await;
     let release = {
         let mut encoders = state.shared_encoders.lock().await;
@@ -390,7 +400,9 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
     }
     if removed.stage_keys().next().is_some() {
         schedule_desktop_stage_release_if_unused(state).await;
+        return release == Ok(false);
     }
+    false
 }
 
 pub(crate) async fn schedule_desktop_stage_release_if_unused(state: &Arc<AppState>) {
@@ -413,7 +425,7 @@ pub(crate) async fn schedule_desktop_stage_release_if_unused(state: &Arc<AppStat
             let _ = tokio::task::spawn_blocking(move || {
                 if let Ok(mut guard) = ds.lock() {
                     if release_state.stage_release_gen.load(Ordering::SeqCst) == gen {
-                        guard.unminimize_background_noise_only();
+                        guard.finish_stream_session();
                     }
                 }
             })

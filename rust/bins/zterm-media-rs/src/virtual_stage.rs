@@ -6,6 +6,13 @@ use std::path::PathBuf;
 const TOP_MENU_MARGIN: f64 = 38.0;
 const BOTTOM_MARGIN: f64 = 4.0;
 const TILE_GAP: f64 = 8.0;
+const MIN_WINDOW_SIZE: f64 = 120.;
+
+#[cfg(target_os = "macos")]
+pub(crate) fn visible_windows() -> Result<Vec<(i32, u32)>, &'static str> {
+    zterm_input::list_visible_app_windows(MIN_WINDOW_SIZE)
+        .inspect_err(|reason| tracing::error!(reason, "cannot sample desktop windows"))
+}
 
 /// Canonical APP window aspect ratio: 10:12 (width / height).
 pub(crate) const UNIFIED_CELL_ASPECT: f64 = 10.0 / 12.0;
@@ -174,6 +181,7 @@ pub(crate) struct StageSlotRect {
 
 #[derive(Debug, Clone)]
 pub(crate) struct StagedMultiSlot {
+    pub anchor: bool,
     pub pid: i32,
     pub window_id: u32,
     pub target_id: String,
@@ -434,6 +442,124 @@ pub(crate) fn pack_fixed_slots_non_overlapping(
     (placed, overflow)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum StreamPlacement {
+    Observe,
+    CaptureHere,
+    PlaceSelected,
+}
+
+#[derive(Clone, Copy)]
+struct WindowRule {
+    state: bool, // explicit target
+    fact: bool,  // needs a placement (newly revealed from Dock on macOS)
+    op: StreamPlacement,
+}
+
+// @table:decisions object=StreamPlacement module=virtual_stage
+const WINDOW_RULES: &[WindowRule] = &[
+    WindowRule {
+        state: false,
+        fact: false,
+        op: StreamPlacement::Observe,
+    },
+    WindowRule {
+        state: false,
+        fact: true,
+        op: StreamPlacement::Observe,
+    },
+    WindowRule {
+        state: true,
+        fact: false,
+        op: StreamPlacement::CaptureHere,
+    },
+    WindowRule {
+        state: true,
+        fact: true,
+        op: StreamPlacement::PlaceSelected,
+    },
+];
+
+#[cfg(target_os = "macos")]
+pub(crate) type WindowRequest = (u64, Vec<(i32, u32, String)>);
+
+#[cfg(target_os = "macos")]
+pub(crate) fn matches_sample(
+    sample: Option<&WindowRequest>,
+    epoch: u64,
+    targets: &[(i32, u32, String)],
+) -> bool {
+    sample.is_some_and(|(version, windows)| *version == epoch && windows == targets)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn requested_surface_lost(
+    requested: &[(i32, u32, String)],
+    visible: &[(i32, u32)],
+) -> Option<bool> {
+    // A sibling or another viewer's window cannot keep this subscription alive.
+    let present = requested
+        .iter()
+        .any(|&(pid, wid, _)| visible.contains(&(pid, wid)));
+    appsdk_table_engine::find_rule(SURFACE_RULES, |r| {
+        r.state == !requested.is_empty() && r.fact == present
+    })
+    .and_then(|row| row.ok_or("TABLE_NO_MATCH"))
+    .map_err(|reason| tracing::error!(reason, "surface availability plan rejected"))
+    .ok()
+    .map(|r| r.op)
+}
+
+#[cfg(target_os = "macos")]
+// @table:decisions object=RequestedSurface module=virtual_stage
+const SURFACE_RULES: &[BooleanRule] = &[
+    BooleanRule {
+        state: false,
+        fact: false,
+        op: false,
+    },
+    BooleanRule {
+        state: true,
+        fact: true,
+        op: false,
+    },
+    BooleanRule {
+        state: true,
+        fact: false,
+        op: true,
+    },
+];
+
+#[derive(Clone, Copy)]
+struct BooleanRule {
+    state: bool,
+    fact: bool,
+    op: bool,
+}
+// @table:decisions object=LiveCell module=virtual_stage
+const CELL_RULES: &[BooleanRule] = &[
+    BooleanRule {
+        state: false,
+        fact: false,
+        op: true,
+    },
+    BooleanRule {
+        state: false,
+        fact: true,
+        op: false,
+    },
+    BooleanRule {
+        state: true,
+        fact: false,
+        op: false,
+    },
+    BooleanRule {
+        state: true,
+        fact: true,
+        op: false,
+    },
+];
+
 /// Single global daemon-side owner for APP window coordinates, sizes, usage priority,
 /// capacity-bounded row-major placement, LRU eviction, one-click relayout, and
 /// continuous bounds monitoring.
@@ -447,10 +573,8 @@ pub(crate) struct DesktopStageManager {
     registry: crate::stage_fsm::StageMemory,
     // Each window is captured only once, before the first change in this session.
     desktop_before: HashMap<(i32, u32), (f64, f64, f64, f64)>,
-    reset_desktop: bool,
     protected: HashSet<(i32, u32)>,
     persist_history: bool,
-    minimized_windows: HashSet<(i32, u32)>,
     originally_minimized: HashSet<(i32, u32)>,
     applied: HashMap<(i32, u32), StageSlotRect>,
 }
@@ -530,11 +654,6 @@ impl DesktopStageManager {
     pub(crate) fn reset_manual_positions(&mut self) {
         self.desktop_before.clear();
         self.originally_minimized.clear();
-        self.reset_desktop = true;
-    }
-
-    pub(crate) fn protect_streams(&mut self, keys: HashSet<(i32, u32)>) {
-        self.protected = keys;
     }
 
     pub(crate) fn new() -> Self {
@@ -544,10 +663,8 @@ impl DesktopStageManager {
             app_registry: HashMap::new(),
             registry: Self::load_slot_history(),
             desktop_before: HashMap::new(),
-            reset_desktop: false,
             protected: HashSet::new(),
             persist_history: true,
-            minimized_windows: HashSet::new(),
             originally_minimized: HashSet::new(),
             applied: HashMap::new(),
         }
@@ -564,10 +681,8 @@ impl DesktopStageManager {
             app_registry: HashMap::new(),
             registry: Default::default(),
             desktop_before: HashMap::new(),
-            reset_desktop: false,
             protected: HashSet::new(),
             persist_history: false,
-            minimized_windows: HashSet::new(),
             originally_minimized: HashSet::new(),
             applied: HashMap::new(),
         }
@@ -590,8 +705,8 @@ impl DesktopStageManager {
 
     pub(crate) fn staged_window_count(&self) -> usize {
         self.app_registry
-            .values()
-            .filter(|e| e.slot_index.is_some())
+            .iter()
+            .filter(|(key, e)| e.slot_index.is_some() || self.protected.contains(*key))
             .count()
     }
 
@@ -782,7 +897,6 @@ impl DesktopStageManager {
         let visible = self
             .app_registry
             .iter()
-            .filter(|(k, _)| !self.minimized_windows.contains(*k))
             .map(|(_, e)| Self::app_key(e))
             .collect();
         let (slot, removed) =
@@ -803,7 +917,8 @@ impl DesktopStageManager {
         Some((slot, rect, victim))
     }
 
-    pub(crate) fn stage_and_focus_window(&mut self, pid: i32, wid: u32) -> Option<StageSlotRect> {
+    #[cfg(test)]
+    fn stage_and_focus_window(&mut self, pid: i32, wid: u32) -> Option<StageSlotRect> {
         let target = [(pid, wid, String::new())];
         self.stage_selected_windows(&target, &target)?
             .slots
@@ -830,13 +945,37 @@ impl DesktopStageManager {
     }
 
     pub(crate) fn relayout_by_priority(&mut self) -> Vec<(i32, u32, f64, f64, f64, f64)> {
+        // Only an explicit layout command can allocate the whole visible desktop.
+        let mut visible: Vec<_> = self.app_registry.keys().copied().collect();
+        visible.sort();
+        let mut reserved = self.protected.clone();
+        for &key in &visible {
+            if self
+                .registry
+                .apps
+                .contains_key(&Self::app_key(&self.app_registry[&key]))
+            {
+                reserved.insert(key);
+            }
+        }
+        for key in visible {
+            if !self
+                .registry
+                .apps
+                .contains_key(&Self::app_key(&self.app_registry[&key]))
+                && self
+                    .assign_or_evict_slot_in_memory(key.0, key.1, &reserved)
+                    .is_some()
+            {
+                reserved.insert(key);
+            }
+        }
+        self.save_slot_history();
         self.applied.clear();
+        self.reset_manual_positions();
         let mut updates = Vec::new();
         for (pid, wid, rect) in self.relayout_registry_in_memory() {
-            if self.minimized_windows.contains(&(pid, wid)) {
-                continue;
-            }
-            self.place_once((pid, wid), rect);
+            Self::apply_bounds_os_if_needed(pid, wid, rect);
             if let Some((x, y, w, h)) = zterm_input::get_window_bounds(wid) {
                 updates.push((pid, wid, x, y, w, h));
             }
@@ -848,18 +987,13 @@ impl DesktopStageManager {
     /// updates `app_registry` whenever position or size changes (> 1px).
     /// Returns changed `(pid, window_id, x, y, w, h)` so active encoders update `sourceRect`.
     pub(crate) fn poll_and_sync_bounds(&mut self) -> Vec<(i32, u32, f64, f64, f64, f64)> {
-        let staged_keys: Vec<(i32, u32)> = self
-            .app_registry
-            .iter()
-            .filter_map(|(&k, e)| e.slot_index.map(|_| k))
-            .collect();
         let mut updates = Vec::new();
-        for (pid, wid) in staged_keys {
+        for (&(pid, wid), entry) in &mut self.app_registry {
             if let Some((ax, ay, aw, ah)) = zterm_input::get_window_bounds(wid) {
-                if aw < 120.0 || ah < 120.0 {
+                if aw < MIN_WINDOW_SIZE || ah < MIN_WINDOW_SIZE {
                     continue;
                 }
-                if let Some(entry) = self.app_registry.get_mut(&(pid, wid)) {
+                {
                     let changed = (entry.current_x - ax).abs() > 1.5
                         || (entry.current_y - ay).abs() > 1.5
                         || (entry.current_w - aw).abs() > 1.5
@@ -877,107 +1011,121 @@ impl DesktopStageManager {
         updates
     }
 
-    /// Only the final stage release can restore all windows hidden by this session.
-    pub(crate) fn plan_sync_minimized_noise(
+    pub(crate) fn sync_visible_windows(
         &mut self,
-        keep_visible: &[(i32, u32)],
-    ) -> Vec<(i32, u32, bool)> {
-        let mut ops = Vec::new();
-        if keep_visible.is_empty() {
-            return ops;
-        }
-        let mut keep_set: HashSet<(i32, u32)> = keep_visible.iter().copied().collect();
-        keep_set.extend(
-            self.app_registry
-                .iter()
-                .filter_map(|(&key, entry)| entry.slot_index.map(|_| key)),
-        );
-        for &(pid, wid) in keep_visible {
-            if self.minimized_windows.remove(&(pid, wid)) {
-                ops.push((pid, wid, false));
-            }
-        }
-        for &(pid, wid) in self.app_registry.keys() {
-            if !keep_set.contains(&(pid, wid)) && self.minimized_windows.insert((pid, wid)) {
-                ops.push((pid, wid, true));
-            }
-        }
-        ops
-    }
-
-    fn apply_minimized_ops(&mut self, ops: &[(i32, u32, bool)]) {
-        #[cfg(target_os = "macos")]
-        for &(pid, wid, minimize) in ops {
-            if !zterm_input::set_window_minimized(pid, wid, minimize) {
-                if minimize {
-                    self.minimized_windows.remove(&(pid, wid));
-                } else {
-                    self.minimized_windows.insert((pid, wid));
-                }
-                tracing::warn!(
-                    pid,
-                    wid,
-                    minimize,
-                    "could not change exact window visibility"
-                );
-            }
-        }
-        #[cfg(not(target_os = "macos"))]
-        let _ = ops;
-    }
-
-    pub(crate) fn sync_visible_windows(&mut self, visible: &[(i32, u32)], active: &[(i32, u32)]) {
+        visible: &[(i32, u32)],
+        active: &[(i32, u32)],
+    ) -> bool {
         if active.is_empty() || visible.is_empty() || self.layout.is_none() {
-            return;
+            return true;
         }
-        self.protected = active.iter().copied().collect();
-        self.observe_visible(visible);
-        self.project_visible(active);
+        self.observe_visible(visible, active.iter().copied().collect())
     }
 
-    pub(crate) fn observe_visible(&mut self, visible: &[(i32, u32)]) {
+    pub(crate) fn observe_visible(
+        &mut self,
+        visible: &[(i32, u32)],
+        protected: HashSet<(i32, u32)>,
+    ) -> bool {
+        self.observe_with_rules(visible, protected, CELL_RULES)
+            .is_some()
+    }
+
+    fn observe_with_rules(
+        &mut self,
+        visible: &[(i32, u32)],
+        protected: HashSet<(i32, u32)>,
+        rules: &[BooleanRule],
+    ) -> Option<()> {
+        // Resolve the complete boolean domain before touching window or slot state.
+        let mut claims = [[false; 2]; 2];
+        for registered in [false, true] {
+            for taken in [false, true] {
+                let rule = appsdk_table_engine::find_rule(rules, |r| {
+                    r.state == registered && r.fact == taken
+                })
+                .and_then(|row| row.ok_or("TABLE_NO_MATCH"))
+                .map_err(|reason| tracing::error!(reason, "live cell plan rejected"))
+                .ok()?;
+                claims[registered as usize][taken as usize] = rule.op;
+            }
+        }
+        self.protected = protected;
         let present: HashSet<_> = visible.iter().copied().collect();
         self.applied
             .retain(|k, _| present.contains(k) || self.protected.contains(k));
-        self.app_registry.retain(|k, _| {
-            present.contains(k) || self.protected.contains(k) || self.minimized_windows.contains(k)
-        });
+        self.app_registry
+            .retain(|k, _| present.contains(k) || self.protected.contains(k));
         for &(pid, wid) in visible {
             self.register_window_if_missing(pid, wid, (0.0, 0.0, 0.0, 0.0));
         }
         if let Some(layout) = self.layout {
             self.migrate_visible(layout);
+            self.sync_live_cells(layout, &present, claims);
         }
+        Some(())
     }
 
-    fn project_visible(&mut self, active: &[(i32, u32)]) {
-        let placed = self.relayout_registry_in_memory();
-        let ops = self.plan_sync_minimized_noise(active);
-        self.apply_minimized_ops(&ops);
-        let mut moved = Vec::new();
-        for (pid, wid, rect) in placed {
-            if active.contains(&(pid, wid)) || self.minimized_windows.contains(&(pid, wid)) {
-                continue;
-            }
-            if self.place_once((pid, wid), rect) {
-                moved.push(((pid, wid, String::new()), rect));
+    // Read the complete desktop before changing ownership. A swap must not
+    // erase the second owner's history while the first owner is being updated.
+    fn sync_live_cells(
+        &mut self,
+        layout: DesktopStageLayout,
+        present: &HashSet<(i32, u32)>,
+        claims: [[bool; 2]; 2],
+    ) {
+        let mut anchors = Vec::new();
+        for key in present {
+            let entry = &self.app_registry[key];
+            let bounds = (
+                entry.current_x,
+                entry.current_y,
+                entry.current_w,
+                entry.current_h,
+            );
+            if let Some(slot) = (0..layout.max_capacity()).find(|&slot| {
+                compute_slot_rect(layout, slot)
+                    .is_some_and(|cell| Self::fits_cell(layout, cell, bounds))
+            }) {
+                let name = Self::app_key(entry);
+                let retained = self
+                    .registry
+                    .apps
+                    .get(&name)
+                    .is_some_and(|r| r.slot == slot);
+                anchors.push((!retained, slot, name));
             }
         }
-        #[cfg(target_os = "macos")]
-        if let Some(layout) = self.layout {
-            self.settle_assigned_os_bounds(&mut moved);
-            for ((pid, wid, _), actual) in moved {
-                let cell = self.applied[&(pid, wid)];
-                if !Self::fits_cell(layout, cell, (actual.x, actual.y, actual.w, actual.h)) {
-                    tracing::warn!(
-                        pid,
-                        wid,
-                        "window does not fit its cell, retaining registration while hidden"
-                    );
-                    self.minimized_windows.insert((pid, wid));
-                    self.apply_minimized_ops(&[(pid, wid, true)]);
-                }
+        anchors.sort();
+        let mut occupied = HashSet::new();
+        let mut owners = HashMap::new();
+        for (_, slot, name) in anchors {
+            let taken = occupied.contains(&slot);
+            let registered = owners.contains_key(&name);
+            if claims[registered as usize][taken as usize] {
+                occupied.insert(slot);
+                owners.insert(name, slot);
             }
+        }
+        let previous = self.registry.apps.clone();
+        self.registry
+            .apps
+            .retain(|_, row| !occupied.contains(&row.slot));
+        for (name, slot) in owners {
+            let mut row = previous
+                .get(&name)
+                .cloned()
+                .unwrap_or(crate::stage_fsm::Registration {
+                    slot,
+                    last_use: 0,
+                    uses: 0,
+                });
+            row.slot = slot;
+            self.registry.apps.insert(name, row);
+        }
+        self.relayout_registry_in_memory();
+        if self.registry.apps != previous {
+            self.save_slot_history();
         }
     }
 
@@ -987,10 +1135,8 @@ impl DesktopStageManager {
         }
         let previous = zterm_input::get_window_bounds(key.1);
         if Self::apply_bounds_os_if_needed(key.0, key.1, rect) {
-            if !self.reset_desktop {
-                if let Some(bounds) = previous {
-                    self.desktop_before.entry(key).or_insert(bounds);
-                }
+            if let Some(bounds) = previous {
+                self.desktop_before.entry(key).or_insert(bounds);
             }
             return true;
         }
@@ -1019,8 +1165,8 @@ impl DesktopStageManager {
         };
         (x - cell.x).abs() <= 4.
             && (y - cell.y).abs() <= 4.
-            && w >= 120.
-            && h >= 120.
+            && w >= MIN_WINDOW_SIZE
+            && h >= MIN_WINDOW_SIZE
             && x + w <= right
             && y + h <= bottom
     }
@@ -1102,27 +1248,89 @@ impl DesktopStageManager {
         }
     }
 
-    pub(crate) fn stage_selected_windows(
+    pub(crate) fn select_on_desktop(
+        &mut self,
+        windows: &[(i32, u32, String)],
+        requested: &[(i32, u32, String)],
+        shared_anchors: &[(i32, u32, String)],
+        visible: &[(i32, u32)],
+        protected: HashSet<(i32, u32)>,
+    ) -> Option<MultiStageResult> {
+        self.stage_with_rules(
+            windows,
+            requested,
+            shared_anchors,
+            Some((visible, protected)),
+            WINDOW_RULES,
+        )
+    }
+
+    #[cfg(test)]
+    fn stage_selected_windows(
         &mut self,
         windows: &[(i32, u32, String)],
         requested: &[(i32, u32, String)],
     ) -> Option<MultiStageResult> {
+        self.stage_with_rules(windows, requested, &[], None, WINDOW_RULES)
+    }
+
+    pub(crate) fn observe_page(
+        &mut self,
+        windows: &[(i32, u32, String)],
+        existing: &[(i32, u32, String)],
+    ) -> Option<MultiStageResult> {
+        self.stage_with_rules(windows, &[], existing, None, WINDOW_RULES)
+    }
+
+    fn stage_with_rules(
+        &mut self,
+        windows: &[(i32, u32, String)],
+        requested: &[(i32, u32, String)],
+        existing: &[(i32, u32, String)],
+        desktop: Option<(&[(i32, u32)], HashSet<(i32, u32)>)>,
+        rules: &[WindowRule],
+    ) -> Option<MultiStageResult> {
+        self.layout?;
+        let valid: Vec<_> = windows
+            .iter()
+            .filter(|(p, w, _)| *p > 0 && *w != 0)
+            .cloned()
+            .collect();
+        let plans = valid
+            .iter()
+            .map(|(p, w, _)| {
+                let key = (*p, *w);
+                let selected = Self::is_requested(key, requested);
+                let place = !cfg!(target_os = "macos")
+                    || (selected && zterm_input::get_window_bounds(*w).is_none());
+                appsdk_table_engine::find_rule(rules, |r| r.state == selected && r.fact == place)?
+                    .map(|r| (key, r.op))
+                    .ok_or("TABLE_NO_MATCH")
+            })
+            .collect::<Result<HashMap<_, _>, _>>()
+            .map_err(|reason| tracing::error!(reason, "window plan rejected"))
+            .ok()?;
+        if requested
+            .iter()
+            .any(|(p, w, _)| !plans.contains_key(&(*p, *w)))
+        {
+            return None;
+        }
+        if let Some((visible, protected)) = desktop {
+            self.observe_with_rules(visible, protected, CELL_RULES)?;
+        }
         #[cfg(not(target_os = "macos"))]
         {
-            self.stage_windows(windows, requested)
+            self.execute_stage(&valid, requested, existing, &plans)
         }
         #[cfg(target_os = "macos")]
         {
-            let hidden_before = self.minimized_windows.clone();
             let mut revealed = HashSet::new();
             let result = (|| {
                 // Only explicit selections may wake a Dock window. A minimized
                 // surface has no CG owner or bounds until the animation finishes.
                 for &(pid, wid, _) in requested {
-                    if pid <= 0 || wid == 0 {
-                        return None;
-                    }
-                    if zterm_input::get_window_bounds(wid).is_some() {
+                    if plans[&(pid, wid)] != StreamPlacement::PlaceSelected {
                         continue;
                     }
                     if !zterm_input::set_window_minimized(pid, wid, false) {
@@ -1131,18 +1339,14 @@ impl DesktopStageManager {
                     }
                     let key = (pid, wid);
                     revealed.insert(key);
-                    self.minimized_windows.remove(&key);
                     self.applied.remove(&key);
                     self.app_registry.remove(&key);
                     zterm_input::get_window_owner_name(wid)?;
                 }
-                self.stage_windows(windows, requested)
+                self.execute_stage(&valid, requested, existing, &plans)
             })();
             if result.is_some() {
-                if !self.reset_desktop {
-                    self.originally_minimized
-                        .extend(revealed.difference(&hidden_before).copied());
-                }
+                self.originally_minimized.extend(revealed);
             } else {
                 for &(p, w) in &revealed {
                     if zterm_input::get_window_bounds(w).is_some() {
@@ -1151,96 +1355,97 @@ impl DesktopStageManager {
                     self.applied.remove(&(p, w));
                     self.app_registry.remove(&(p, w));
                 }
-                for &(p, w) in self.minimized_windows.difference(&hidden_before) {
-                    if !revealed.contains(&(p, w)) {
-                        zterm_input::set_window_minimized(p, w, false);
-                    }
-                }
-                self.minimized_windows = hidden_before;
             }
             result
         }
     }
 
-    pub(crate) fn stage_windows(
+    fn execute_stage(
         &mut self,
-        windows: &[(i32, u32, String)],
+        valid: &[(i32, u32, String)],
         requested: &[(i32, u32, String)],
+        existing: &[(i32, u32, String)],
+        plans: &HashMap<(i32, u32), StreamPlacement>,
     ) -> Option<MultiStageResult> {
-        let explicit = !requested.is_empty();
         let layout = self.layout?;
-        let valid: Vec<_> = windows
-            .iter()
-            .filter(|(p, w, _)| *p > 0 && *w != 0)
-            .cloned()
-            .collect();
-        let (first_pid, first_wid, _) = valid.first()?;
-        let protected = valid.iter().map(|(p, w, _)| (*p, *w)).collect();
-        for &(p, w, _) in &valid {
-            self.register_window_if_missing(p, w, (0.0, 0.0, 0.0, 0.0));
+        let first = requested.first().or_else(|| valid.first())?;
+        let (first_pid, first_wid, _) = first;
+        for &(p, w, _) in valid {
+            self.register_window_if_missing(p, w, (0., 0., 0., 0.));
         }
-        let required: HashSet<_> = self
-            .protected
-            .iter()
-            .chain(&protected)
-            .filter_map(|k| self.app_registry.get(k).map(Self::app_key))
-            .collect();
-        if required.len() > layout.max_capacity() {
-            return None;
-        }
+        let protected = self.app_registry.keys().copied().collect();
         let mut selected = HashSet::new();
         let before = self.registry.clone();
-        let mut active = self.protected.clone();
-        active.extend(&protected);
         let mut assigned = Vec::new();
         let mut moved = false;
-        for (pid, wid, tid) in &valid {
+        for (pid, wid, tid) in valid {
             let key = (*pid, *wid);
             let name = Self::app_key(&self.app_registry[&key]);
-            if selected.insert(name.clone()) && explicit {
-                if self
-                    .assign_or_evict_slot_in_memory(*pid, *wid, &protected)
-                    .is_none()
-                {
-                    self.registry = before;
-                    self.relayout_registry_in_memory();
-                    return None;
+            let mode = plans[&key];
+            let rect = match mode {
+                StreamPlacement::PlaceSelected => {
+                    let Some((_, rect, _)) =
+                        self.assign_or_evict_slot_in_memory(*pid, *wid, &protected)
+                    else {
+                        self.registry = before;
+                        self.relayout_registry_in_memory();
+                        return None;
+                    };
+                    rect
                 }
-            }
-            let row = self.registry.apps.get(&name)?;
-            let rect = compute_slot_rect(layout, row.slot)?;
-            let entry = self.app_registry.get_mut(&key)?;
-            entry.slot_index = Some(row.slot);
-            entry.last_used_seq = row.last_use;
+                StreamPlacement::CaptureHere | StreamPlacement::Observe => {
+                    let Some((x, y, w, h)) = zterm_input::get_window_bounds(*wid) else {
+                        if mode == StreamPlacement::Observe {
+                            continue;
+                        }
+                        return None;
+                    };
+                    if w < MIN_WINDOW_SIZE
+                        || h < MIN_WINDOW_SIZE
+                        || x < layout.main_x
+                        || y < layout.main_y
+                        || x + w > layout.main_x + layout.main_w
+                        || y + h > layout.main_y + layout.main_h
+                    {
+                        if mode == StreamPlacement::Observe {
+                            continue;
+                        }
+                        return None;
+                    }
+                    let cell = self
+                        .registry
+                        .apps
+                        .get(&name)
+                        .and_then(|r| compute_slot_rect(layout, r.slot));
+                    let (row, col) = cell.map(|c| (c.row, c.col)).unwrap_or((0, 0));
+                    StageSlotRect {
+                        x,
+                        y,
+                        w,
+                        h,
+                        row,
+                        col,
+                    }
+                }
+            };
             assigned.push(((*pid, *wid, tid.clone()), rect));
         }
-        if explicit {
-            self.project_visible(&active.into_iter().collect::<Vec<_>>());
-            // Atlas siblings are observation-only during a target switch. A
-            // displaced sibling cannot be included in this cell's crop.
-            #[cfg(target_os = "macos")]
-            assigned.retain(|((pid, wid, _), cell)| {
-                Self::is_requested((*pid, *wid), requested)
-                    || zterm_input::get_window_bounds(*wid)
-                        .is_some_and(|b| Self::fits_cell(layout, *cell, b))
-            });
-            for ((pid, wid, _), rect) in &assigned {
-                if Self::is_requested((*pid, *wid), requested) {
-                    moved |= self.place_once((*pid, *wid), *rect);
-                }
+        if assigned.is_empty() {
+            return None;
+        }
+        for ((pid, wid, _), rect) in &assigned {
+            if plans[&(*pid, *wid)] == StreamPlacement::PlaceSelected {
+                moved |= self.place_once((*pid, *wid), *rect);
             }
         }
         if moved {
             self.settle_assigned_os_bounds(&mut assigned);
-        } else {
-            for ((_, wid, _), rect) in &mut assigned {
-                if let Some(bounds) = zterm_input::get_window_bounds(*wid) {
-                    (rect.x, rect.y, rect.w, rect.h) = bounds;
-                }
-            }
         }
         #[cfg(target_os = "macos")]
         for ((pid, wid, _), actual) in &mut assigned {
+            if plans[&(*pid, *wid)] != StreamPlacement::PlaceSelected {
+                continue;
+            }
             let cell = compute_slot_rect(layout, actual.row * layout.cols_per_row + actual.col)?;
             let bounds = Self::confirm_registered_bounds(
                 layout,
@@ -1267,7 +1472,7 @@ impl DesktopStageManager {
             if let Some(bounds) = bounds {
                 (actual.x, actual.y, actual.w, actual.h) = bounds;
             } else {
-                if explicit {
+                {
                     tracing::warn!(
                         pid,
                         wid,
@@ -1275,25 +1480,43 @@ impl DesktopStageManager {
                     );
                     self.registry = before;
                     self.relayout_registry_in_memory();
-                    for (p, w, _) in requested {
-                        let key = (*p, *w);
-                        if !self.protected.contains(&key)
-                            || self.app_registry[&key].slot_index.is_none()
-                        {
-                            self.applied.remove(&key);
-                            if self.minimized_windows.insert(key) {
-                                self.apply_minimized_ops(&[(*p, *w, true)]);
-                            }
-                        }
-                    }
                 }
                 return None;
             }
         }
+        // A sibling may participate in input routing, never enlarge a page.
+        let anchors: Vec<_> = assigned
+            .iter()
+            .filter_map(|((p, w, _), rect)| {
+                (plans[&(*p, *w)] != StreamPlacement::Observe
+                    || Self::is_requested((*p, *w), existing))
+                .then_some((*p, *rect))
+            })
+            .collect();
+        assigned.retain(|((p, _, _), r)| {
+            anchors.iter().any(|(pid, a)| {
+                p == pid
+                    && r.x >= a.x
+                    && r.y >= a.y
+                    && r.x + r.w <= a.x + a.w
+                    && r.y + r.h <= a.y + a.h
+            })
+        });
+        if assigned.is_empty() {
+            return None;
+        }
+        for ((p, w, _), _) in &assigned {
+            selected.insert(Self::app_key(&self.app_registry[&(*p, *w)]));
+        }
         // Stacked windows share one capture surface. Only raise the requested window.
         let is_whole_frame_fallback = selected.len() < assigned.len();
-        if explicit {
-            self.save_slot_history();
+        if plans
+            .get(&(*first_pid, *first_wid))
+            .is_some_and(|op| *op != StreamPlacement::Observe)
+        {
+            if self.registry.apps != before.apps {
+                self.save_slot_history();
+            }
             let _ = zterm_input::focus_specific_window(*first_pid, *first_wid);
         }
 
@@ -1313,6 +1536,8 @@ impl DesktopStageManager {
         let staged_slots: Vec<StagedMultiSlot> = assigned
             .iter()
             .map(|((pid, wid, target_id), rect)| StagedMultiSlot {
+                anchor: plans[&(*pid, *wid)] != StreamPlacement::Observe
+                    || Self::is_requested((*pid, *wid), existing),
                 pid: *pid,
                 window_id: *wid,
                 target_id: target_id.clone(),
@@ -1412,22 +1637,11 @@ impl DesktopStageManager {
             "apps": apps,
             "registeredSlots": self.registry.apps.values().map(|r| r.slot).collect::<Vec<_>>(),
             "savedWindowCount": self.desktop_before.len(),
-            "minimizedCount": self.minimized_windows.len(),
+            "minimizedCount": 0,
         })
     }
 
-    pub(crate) fn unminimize_background_noise_only(&mut self) {
-        #[cfg(target_os = "macos")]
-        for (pid, wid) in self.minimized_windows.drain() {
-            // CG bounds are only readable while visible. Leave Dock-only
-            // windows alone unless staging actually changed their geometry.
-            let key = (pid, wid);
-            if !self.originally_minimized.contains(&key) || self.desktop_before.contains_key(&key) {
-                zterm_input::set_window_minimized(pid, wid, false);
-            }
-        }
-        #[cfg(not(target_os = "macos"))]
-        self.minimized_windows.clear();
+    pub(crate) fn finish_stream_session(&mut self) {
         for ((pid, wid), (x, y, w, h)) in self.desktop_before.drain() {
             if zterm_input::get_window_bounds(wid).is_some() {
                 Self::apply_bounds_os_if_needed(
@@ -1447,7 +1661,6 @@ impl DesktopStageManager {
         self.app_registry.clear();
         self.applied.clear();
         self.protected.clear();
-        self.reset_desktop = false;
         #[cfg(target_os = "macos")]
         for (pid, wid) in self.originally_minimized.drain() {
             if zterm_input::get_window_bounds(wid).is_some() {
@@ -1459,13 +1672,150 @@ impl DesktopStageManager {
 
 impl Drop for DesktopStageManager {
     fn drop(&mut self) {
-        self.unminimize_background_noise_only();
+        self.finish_stream_session();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn old_sample_cannot_end_new_replaced_or_switched_subscription() {
+        let old = (1, vec![(11, 22, String::new())]);
+        let switched = vec![(11, 23, String::new())];
+        assert!(!matches_sample(None, 1, &old.1));
+        assert!(!matches_sample(Some(&old), 2, &old.1));
+        assert!(!matches_sample(Some(&old), 1, &switched));
+        assert!(matches_sample(Some(&old), 1, &old.1));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_the_subscribers_own_target_keeps_its_surface_live() {
+        let targets = [(10, 11, String::new()), (10, 12, String::new())];
+        assert_eq!(
+            requested_surface_lost(&targets[..1], &[(10, 12)]),
+            Some(true)
+        );
+        assert_eq!(
+            requested_surface_lost(&targets[1..], &[(10, 12)]),
+            Some(false)
+        );
+        assert_eq!(requested_surface_lost(&targets, &[]), Some(true));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires two disposable macOS windows from a dedicated test app"]
+    fn visible_selection_and_monitor_preserve_desktop() {
+        let pid = std::env::var("ZTERM_QA_PID")
+            .unwrap()
+            .parse::<i32>()
+            .unwrap();
+        let ids: Vec<u32> = std::env::var("ZTERM_QA_WINDOWS")
+            .unwrap()
+            .split(',')
+            .map(|s| s.parse().unwrap())
+            .collect();
+        let (a, b) = (ids[0], ids[1]);
+        let windows = [(pid, a, "one".to_string()), (pid, b, "two".to_string())];
+        let visible = [(pid, a), (pid, b)];
+        let (x, y, w, h) = zterm_input::main_display_bounds().unwrap();
+        let layout = compute_stage_layout(x, y, w, h, 300., 300.);
+        let mut mgr = DesktopStageManager::with_test_layout(layout, Default::default());
+        let bounds = |id| zterm_input::get_window_bounds(id).unwrap();
+        let original = bounds(b);
+        let mut conflict = WINDOW_RULES.to_vec();
+        conflict.push(WINDOW_RULES[2]);
+        assert!(mgr
+            .stage_with_rules(
+                &windows,
+                &windows[..1],
+                &[],
+                Some((&visible, HashSet::new())),
+                &conflict
+            )
+            .is_none());
+        assert!(mgr.app_registry.is_empty());
+        let mut changed = WINDOW_RULES.to_vec();
+        changed[2].op = StreamPlacement::Observe;
+        assert!(mgr
+            .stage_with_rules(
+                &windows,
+                &windows[..1],
+                &[],
+                Some((&visible, HashSet::new())),
+                &changed
+            )
+            .is_none());
+        let shared = mgr
+            .select_on_desktop(
+                &windows,
+                &windows[1..],
+                &windows[..1],
+                &visible,
+                HashSet::from([visible[0]]),
+            )
+            .unwrap();
+        assert_eq!(shared.slots.iter().filter(|s| s.anchor).count(), 2);
+        assert_eq!(bounds(b), original);
+        mgr.finish_stream_session();
+        for i in 0..3 {
+            let target = bounds(a);
+            let result = mgr
+                .select_on_desktop(&windows, &windows[..1], &[], &visible, HashSet::new())
+                .unwrap();
+            assert_eq!(result.union_rect, target);
+            assert_eq!(result.slots.len(), 1);
+            mgr.sync_visible_windows(&visible, &visible[..1]);
+            assert_eq!(
+                mgr.observe_page(&windows, &windows[..1])
+                    .unwrap()
+                    .union_rect,
+                target
+            );
+            if i == 0 {
+                std::fs::write("move-window", b"").unwrap();
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                while bounds(a) == target {
+                    assert!(std::time::Instant::now() < deadline);
+                    std::thread::sleep(std::time::Duration::from_millis(30));
+                }
+                assert!(mgr.poll_and_sync_bounds().iter().any(|v| v.1 == a));
+            }
+            let manual = bounds(a);
+            mgr.finish_stream_session();
+            assert_eq!(bounds(a), manual);
+            assert_eq!(bounds(b), original);
+        }
+        for (action, count) in [("inside", 2), ("outside", 1), ("back", 2)] {
+            let previous = bounds(b);
+            std::fs::write(action, b"").unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            while bounds(b) == previous {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            mgr.poll_and_sync_bounds();
+            let page = mgr.observe_page(&windows, &windows[..1]).unwrap();
+            assert_eq!(page.slots.len(), count);
+            assert_eq!(page.slots.iter().filter(|s| s.anchor).count(), 1);
+            assert_eq!(page.union_rect, bounds(a));
+        }
+        assert!(mgr.observe_visible(&visible, HashSet::new()));
+        mgr.stage_selected_windows(&windows, &windows[..1]).unwrap();
+        std::fs::write("minimize-window", b"").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while zterm_input::get_window_bounds(b).is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        mgr.sync_visible_windows(&visible[..1], &visible[..1]);
+        mgr.finish_stream_session();
+        assert!(zterm_input::get_window_bounds(b).is_none());
+    }
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -1503,11 +1853,7 @@ mod tests {
             let mut assigned = [((pid, wid, String::new()), slot)];
             mgr.settle_assigned_os_bounds(&mut assigned);
             assert_ne!(zterm_input::get_window_bounds(wid).unwrap(), original);
-            if !from_dock {
-                assert!(zterm_input::set_window_minimized(pid, wid, true));
-                mgr.minimized_windows.insert((pid, wid));
-            }
-            mgr.unminimize_background_noise_only();
+            mgr.finish_stream_session();
             assert_eq!(zterm_input::get_window_bounds(wid).is_none(), from_dock);
             if from_dock {
                 assert!(zterm_input::set_window_minimized(pid, wid, false));
@@ -1536,10 +1882,10 @@ mod tests {
             );
         });
         assert_eq!(mgr.registry.apps[&name].slot, 7);
-        assert_eq!(mgr.registry.apps[&name].uses, 2);
-        expect_bounds((remembered.x, remembered.y, remembered.w, remembered.h));
-        assert_eq!(captured, remembered);
-        mgr.unminimize_background_noise_only();
+        assert_eq!(mgr.registry.apps[&name].uses, 1);
+        expect_bounds(original);
+        assert_eq!((captured.x, captured.y, captured.w, captured.h), original);
+        mgr.finish_stream_session();
         expect_bounds(original);
     }
 
@@ -1564,7 +1910,7 @@ mod tests {
         assert_eq!((slot.x, slot.y), (0., 38.));
         assert!(zterm_input::get_window_owner_name(wid)
             .is_some_and(|name| mgr.registry.apps.contains_key(&name)));
-        mgr.unminimize_background_noise_only();
+        mgr.finish_stream_session();
         assert!(zterm_input::get_window_bounds(wid).is_none());
     }
 
@@ -1684,7 +2030,7 @@ mod tests {
                 assert!(!mgr.claim_placement((pid, wid), rect));
             }
         }
-        mgr.unminimize_background_noise_only();
+        mgr.finish_stream_session();
         assert_eq!(mgr.registry.apps["DevEco"].slot, 5);
         assert_eq!(mgr.registry.apps["Owner0"].slot, 0);
     }
@@ -1897,22 +2243,84 @@ mod tests {
     }
 
     #[test]
-    fn switching_apps_keeps_used_slots_visible_and_hides_unselected_windows() {
-        let layout = compute_stage_layout(0.0, 0.0, 3840.0, 2160.0, 900.0, 1000.0);
-        let mut mgr = DesktopStageManager::with_test_layout(layout, StageFontTierConfig::default());
-        for (pid, wid) in [(10, 100), (20, 200)] {
-            mgr.assign_or_evict_slot_in_memory(pid, wid, &HashSet::new())
-                .unwrap();
+    fn full_desktop_observation_keeps_unregistered_chrome_in_its_live_cell() {
+        let layout = compute_stage_layout(0., 0., 3840., 2160., 900., 1000.);
+        let mut mgr = DesktopStageManager::with_test_layout(layout, Default::default());
+        let mut visible = Vec::new();
+        for i in 0..8 {
+            let key = (90000 + i as i32, 990000 + i as u32);
+            visible.push(key);
+            let cell = compute_slot_rect(layout, i).unwrap();
+            mgr.register_window_if_missing(key.0, key.1, (cell.x, cell.y, cell.w, cell.h));
+            let name = if i == 2 {
+                "Chrome".to_owned()
+            } else {
+                format!("app{i}")
+            };
+            mgr.app_registry.get_mut(&key).unwrap().app_name = name.clone();
+            let owner = if i == 2 { "closed".to_owned() } else { name };
+            mgr.registry.apps.insert(
+                owner,
+                crate::stage_fsm::Registration {
+                    slot: i,
+                    last_use: 0,
+                    uses: 1,
+                },
+            );
         }
-        mgr.register_window_if_missing(30, 300, (0.0, 0.0, 900.0, 1000.0));
-        let ops = mgr.plan_sync_minimized_noise(&[(20, 200)]);
-        assert_eq!(ops, vec![(30, 300, true)]);
-        assert!(mgr.plan_sync_minimized_noise(&[]).is_empty());
-        assert!(mgr.minimized_windows.contains(&(30, 300)));
-        assert_eq!(
-            mgr.plan_sync_minimized_noise(&[(30, 300)]),
-            vec![(30, 300, false)]
-        );
+        let before = mgr.registry.apps.clone();
+        let mut conflict = WINDOW_RULES.to_vec();
+        conflict.extend_from_slice(WINDOW_RULES);
+        let selection = [(visible[0].0, visible[0].1, String::new())];
+        assert!(mgr
+            .stage_with_rules(
+                &selection,
+                &selection,
+                &[],
+                Some((&visible, HashSet::new())),
+                &conflict
+            )
+            .is_none());
+        assert_eq!(mgr.registry.apps, before);
+        let mut cell_conflict = CELL_RULES.to_vec();
+        cell_conflict.push(CELL_RULES[0]);
+        assert!(mgr
+            .observe_with_rules(&visible, HashSet::from([visible[0]]), &cell_conflict)
+            .is_none());
+        assert!(mgr.protected.is_empty());
+        assert_eq!(mgr.registry.apps, before);
+        for target in [0, 7, 1, 7] {
+            mgr.sync_visible_windows(&visible, &[visible[target]]);
+            assert_eq!(mgr.snapshot_json()["minimizedCount"], 0);
+            assert!(mgr.applied.is_empty());
+            assert_eq!(mgr.registry.apps["Chrome"].slot, 2);
+            assert!(!mgr.registry.apps.contains_key("closed"));
+        }
+        let left = mgr.app_registry[&visible[1]].current_x;
+        let right = mgr.app_registry[&visible[2]].current_x;
+        mgr.app_registry.get_mut(&visible[2]).unwrap().current_x = left;
+        mgr.app_registry.get_mut(&visible[1]).unwrap().current_x = right;
+        mgr.sync_visible_windows(&visible, &[visible[0]]);
+        assert_eq!(mgr.registry.apps["Chrome"].slot, 1);
+        assert_eq!(mgr.registry.apps["app1"].slot, 2);
+        assert!(mgr.applied.is_empty());
+    }
+
+    #[test]
+    fn switching_and_refreshing_leaves_off_grid_windows_alone() {
+        let layout = compute_stage_layout(0., 0., 3840., 2160., 900., 1000.);
+        let mut mgr = DesktopStageManager::with_test_layout(layout, Default::default());
+        let visible = [(90001, 990001), (90002, 990002), (90003, 990003)];
+        for &key in &visible {
+            mgr.register_window_if_missing(key.0, key.1, (43., 71., 1300., 1080.));
+        }
+        for key in visible {
+            mgr.sync_visible_windows(&visible, &[key]);
+            assert!(mgr.applied.is_empty());
+            assert!(mgr.desktop_before.is_empty());
+        }
+        mgr.finish_stream_session();
+        assert!(mgr.app_registry.is_empty());
     }
 
     #[test]
