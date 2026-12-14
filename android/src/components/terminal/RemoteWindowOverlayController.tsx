@@ -1479,7 +1479,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       ) : null}
       {renderProjection.showBottomDock ? (
         <RemoteWindowBottomDocks
-          openCorner={openCorner}
+          openCorner={openCorner} onInputExpandedChange={cornerNavigation.setInputExpanded}
           onToggleCorner={toggleCorner}
           moreOpen={streamStatusOpen}
           onScreenshot={handleRemoteWindowScreenshot}

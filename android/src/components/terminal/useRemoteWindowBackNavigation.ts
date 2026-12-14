@@ -59,6 +59,7 @@ export function useRemoteWindowBackNavigation({
   streamStatusOpen: boolean;
   appSwitchOpen: boolean;
   toggleCorner: (corner: RemoteWindowCorner) => void;
+  setInputExpanded: (expanded: boolean) => void;
   openCornerPanel: (corner: RemoteWindowCorner) => void;
   closeCorner: () => void;
   closeStreamStatus: () => void;
@@ -85,6 +86,10 @@ export function useRemoteWindowBackNavigation({
     setStreamStatusOpen(false);
     setOpenCorner((current) => current === corner ? null : corner);
   }, []);
+  const setInputExpanded = useCallback((expanded: boolean) => {
+    if (expanded) openCornerPanel('input');
+    else setOpenCorner(current => current === 'input' ? null : current);
+  }, [openCornerPanel]);
   const handleBack = useCallback((): boolean => {
     const backSteps: ReadonlyArray<{ readonly when: boolean; readonly run: () => void }> = [
       {
@@ -171,7 +176,7 @@ export function useRemoteWindowBackNavigation({
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
   }, [active, appSwitchOpen, closeCorner, closeStreamStatus, lockedToolbarRef, openCorner, streamStatusOpen]);
 
-  return { openCorner, streamStatusOpen, appSwitchOpen, toggleCorner, openCornerPanel, closeCorner, closeStreamStatus, toggleStreamStatus, handleBack };
+  return { openCorner, streamStatusOpen, appSwitchOpen, toggleCorner, setInputExpanded, openCornerPanel, closeCorner, closeStreamStatus, toggleStreamStatus, handleBack };
 }
 
 const LAST_ACTIVE_STREAM_KEY = 'zterm:android:rw-last-active-session:v1';

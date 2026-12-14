@@ -27,6 +27,7 @@ import {
 export interface RemoteWindowBottomDocksProps {
   openCorner?: RemoteWindowCorner | null;
   onToggleCorner?: (corner: RemoteWindowCorner) => void;
+  onInputExpandedChange?: (expanded: boolean) => void;
   onScreenshot?: () => void;
   screenshotBusy?: boolean;
   onToggleMore?: () => void;
@@ -140,6 +141,7 @@ const PC_KEYBOARD_LAYOUT_TABLE = {
 export function RemoteWindowBottomDocks({
   openCorner,
   onToggleCorner,
+  onInputExpandedChange,
   onScreenshot,
   screenshotBusy = false,
   onToggleMore,
@@ -170,7 +172,10 @@ export function RemoteWindowBottomDocks({
   onFileAttach,
   renderStreamQuickBar,
 }: RemoteWindowBottomDocksProps) {
-  const [inputDockExpanded, setInputDockExpanded] = useState(false);
+  const [localInputExpanded, setLocalInputExpanded] = useState(false);
+  const inputDockExpanded = onInputExpandedChange ? openCorner === 'input' : localInputExpanded;
+  const setInputDockExpanded = onInputExpandedChange ?? setLocalInputExpanded;
+  const showInputCard = inputDockExpanded && !!onInputExpandedChange;
   const lastRemoteTextInputFocusNonceRef = useRef(remoteTextInputFocusNonce);
   const lastRemoteTextInputBlurNonceRef = useRef(remoteTextInputBlurNonce);
   const pendingFocusRafRef = useRef<number | null>(null);
@@ -572,20 +577,12 @@ export function RemoteWindowBottomDocks({
       setPcKeyboardOpen(false);
       onRequestKeyboard();
     } else {
-      setInputDockExpanded((v) => !v);
+      setInputDockExpanded(!inputDockExpanded);
     }
   };
 
   useEffect(() => {
-    if (openCorner === 'input') {
-      setInputDockExpanded(true);
-      setPcKeyboardOpen(false);
-      return;
-    }
-    if (openCorner) {
-      setInputDockExpanded(false);
-      setPcKeyboardOpen(false);
-    }
+    if (openCorner) setPcKeyboardOpen(false);
   }, [openCorner]);
 
   const windowButtons = quickSlots.map((slot) => {
@@ -684,7 +681,7 @@ export function RemoteWindowBottomDocks({
         <RemoteWindowIcon name="more" size={16} />
         <span>工具</span>
       </button> : null}
-      {openCorner !== 'input' ? <button
+      {!showInputCard ? <button
         type="button"
         data-no-drag="true"
         className="stream-entry"
@@ -695,7 +692,6 @@ export function RemoteWindowBottomDocks({
         onClick={() => {
           if (onToggleCorner) {
             onToggleCorner('input');
-            setInputDockExpanded(true);
             setPcKeyboardOpen(false);
             onRequestKeyboard();
             return;
@@ -837,8 +833,8 @@ export function RemoteWindowBottomDocks({
           onPointerDown={(e) => e.stopPropagation()}
           style={{
             position: 'absolute',
-            left: openCorner === 'input' ? 'auto' : layout.dockHorizontalInsetPx,
-            width: openCorner === 'input' ? 'min(calc(100% - 104px), 360px)' : undefined,
+            left: showInputCard ? 'auto' : layout.dockHorizontalInsetPx,
+            width: showInputCard ? 'min(calc(100% - 104px), 360px)' : undefined,
             right: layout.dockHorizontalInsetPx,
             bottom: (openCorner !== undefined ? layout.inputPillBottom : layout.inputDockBottom) + layout.imeLift,
             maxHeight: `calc(100% - ${(openCorner !== undefined ? layout.inputPillBottom : layout.inputDockBottom) + layout.imeLift + 8}px)`,
@@ -1095,10 +1091,9 @@ export function RemoteWindowBottomDocks({
               </button>
             </div>
           </div>
-          {openCorner === 'input' ? (
+          {showInputCard ? (
             <button type="button" data-testid="remote-window-input-collapse-bar" aria-label="输入" aria-expanded="true"
               onClick={() => {
-                onToggleCorner?.('input');
                 setInputDockExpanded(false);
                 void Keyboard.hide().catch(() => undefined);
               }}
