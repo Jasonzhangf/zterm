@@ -1,0 +1,273 @@
+use futures_util::{future::BoxFuture, stream::FuturesOrdered, StreamExt};
+use serde_json::{json, Value};
+use std::sync::Arc;
+use std::time::Duration;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn relay_serves_control_while_catalog_is_pending_and_cancels_on_close() {
+        use crate::{
+            delivery::DeliveryManager, media_bridge::MediaBridge, pty::PtyManager,
+            transfer::TransferManager,
+        };
+        use tokio::{io::AsyncReadExt, sync::mpsc, time::timeout};
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let catalog = RemoteWindowCatalog::new(listener.local_addr().unwrap().port());
+        let (tx, rx) = mpsc::channel(8);
+        let (output, mut replies) = mpsc::channel(8);
+        let peer = tokio::spawn(crate::skeleton::ws::run_relay_mux_peer(
+            "fixture".into(),
+            "host".into(),
+            Arc::new(PtyManager::new().unwrap()),
+            MediaBridge::new_for_test_duplex(Arc::new(|| panic!("unexpected media connection"))),
+            catalog,
+            TransferManager::new(&root),
+            DeliveryManager::new(&root),
+            rx,
+            output,
+        ));
+        let result = timeout(Duration::from_secs(2), async {
+            tx.send(
+                json!({"type":"mux-hello","payload":{"version":1,"clientInstanceId":"fixture"}}),
+            )
+            .await
+            .unwrap();
+            assert_eq!(replies.recv().await.unwrap().1["type"], "mux-ready");
+            tx.send(json!({"type":"mux-target-message","payload":{"message":{
+                "type":"remote-window-targets-request","payload":{"requestId":"held"}
+            }}}))
+            .await
+            .unwrap();
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 2048];
+            assert!(socket.read(&mut buf).await.unwrap() > 0);
+            tx.send(json!({"type":"mux-ping","payload":{"sentAt":1}}))
+                .await
+                .unwrap();
+            assert_eq!(replies.recv().await.unwrap().1["type"], "mux-pong");
+            drop(tx);
+            peer.await.unwrap();
+            assert!(replies.recv().await.is_none());
+            assert_eq!(socket.read(&mut buf).await.unwrap(), 0);
+        })
+        .await;
+        std::fs::remove_dir_all(root).unwrap();
+        result.expect("relay control was blocked by the catalog");
+    }
+
+    #[tokio::test]
+    async fn a_lost_desktop_replaces_the_previous_catalog_with_a_correlated_error() {
+        use axum::{routing::get, Json, Router};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let visible = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let initial = Arc::clone(&visible);
+        let app = Router::new().route(
+            "/api/targets",
+            get(move || {
+                let online = initial.load(std::sync::atomic::Ordering::Relaxed);
+                async move {
+                    if online {
+                        return Json(json!({"windows": [{"windowId":"12","pid":7,
+                        "frame":{"x":0,"y":0,"width":300,"height":200}}]}));
+                    }
+                    Json(
+                        json!({"windows": [], "error": "WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE",
+                    "message": "Windows 采集进程没有可用的交互桌面"}),
+                    )
+                }
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let catalog = RemoteWindowCatalog::new(port);
+        let first = catalog.list_targets("r0").await;
+        assert_eq!(first["type"], "remote-window-targets-response");
+        assert_eq!(
+            first["payload"]["targets"][0]["videoTarget"]["windowId"],
+            "12"
+        );
+        visible.store(false, std::sync::atomic::Ordering::Relaxed);
+        let reply = catalog.list_targets("r1").await;
+        server.abort();
+        assert_eq!(reply["type"], "remote-window-error");
+        assert_eq!(reply["payload"]["requestId"], "r1");
+        assert_eq!(
+            reply["payload"]["code"],
+            "WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE"
+        );
+        assert_eq!(
+            reply["payload"]["message"],
+            "Windows 采集进程没有可用的交互桌面"
+        );
+    }
+}
+
+pub struct RemoteWindowCatalog {
+    media_port: u16,
+    http_client: reqwest::Client,
+}
+
+// One queue per physical connection. Closing the connection drops all HTTP
+// futures, including those still waiting for the media process.
+#[derive(Default)]
+pub struct CatalogRequests(FuturesOrdered<BoxFuture<'static, Value>>);
+
+impl CatalogRequests {
+    pub fn submit(
+        &mut self,
+        catalog: &Arc<RemoteWindowCatalog>,
+        request_id: &str,
+        channel: Option<String>,
+    ) -> Result<(), Value> {
+        let wrap = move |message: Value| match channel {
+            Some(id) => {
+                json!({"type":"mux-channel-message","payload":{"channelId":id,"message":message}})
+            }
+            None => json!({"type":"mux-target-message","payload":{"message":message}}),
+        };
+        if self.0.len() >= 8 {
+            return Err(wrap(json!({"type":"remote-window-error","payload":{
+                "requestId":request_id,"code":"remote_window_catalog_busy","message":"主机窗口列表请求过多"
+            }})));
+        }
+        let catalog = Arc::clone(catalog);
+        let id = request_id.to_owned();
+        self.0.push_back(Box::pin(
+            async move { wrap(catalog.list_targets(&id).await) },
+        ));
+        Ok(())
+    }
+
+    pub async fn reply(&mut self) -> Value {
+        match self.0.next().await {
+            Some(reply) => reply,
+            None => std::future::pending().await,
+        }
+    }
+}
+
+impl RemoteWindowCatalog {
+    pub fn new(media_port: u16) -> Arc<Self> {
+        let http_client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(3))
+            .build()
+            .expect("build media catalog HTTP client");
+        Arc::new(Self {
+            media_port,
+            http_client,
+        })
+    }
+
+    pub async fn list_targets(&self, request_id: &str) -> Value {
+        // The media process owns the snapshot and its lifetime.
+        let error = |code: &str, message: &str| {
+            json!({
+                "type": "remote-window-error",
+                "payload": {"requestId": request_id, "code": code, "message": message}
+            })
+        };
+        let parsed = match self.read_catalog().await {
+            Ok(value) => value,
+            Err(e) => {
+                eprintln!("media catalog request failed: {e}");
+                return error(
+                    "remote_window_catalog_unavailable",
+                    "无法读取主机的串流窗口列表",
+                );
+            }
+        };
+        if let Some(code) = parsed.get("error").and_then(Value::as_str) {
+            return error(
+                code,
+                parsed
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or(code),
+            );
+        }
+        let Some(windows) = parsed.get("windows").and_then(Value::as_array) else {
+            return error(
+                "remote_window_catalog_invalid",
+                "主机返回的串流窗口列表格式错误",
+            );
+        };
+        let now = chrono::Utc::now().to_rfc3339();
+        let targets: Vec<_> = windows
+            .iter()
+            .filter_map(|w| build_manifest_from_window(w, &now))
+            .collect();
+        json!({
+            "type": "remote-window-targets-response",
+            "payload": {"requestId": request_id, "targets": targets}
+        })
+    }
+
+    async fn read_catalog(&self) -> reqwest::Result<Value> {
+        let url = format!("http://127.0.0.1:{}/api/targets", self.media_port);
+        self.http_client
+            .get(url)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await
+    }
+}
+
+fn build_manifest_from_window(w: &Value, now: &str) -> Option<Value> {
+    let window_id = w.get("windowId")?.as_str()?;
+    let pid = w.get("pid").and_then(|v| v.as_i64()).unwrap_or(0);
+    let app_bundle_id = w.get("appBundleId").and_then(|v| v.as_str()).unwrap_or("");
+    let owner_name = w.get("ownerName").and_then(|v| v.as_str()).unwrap_or("");
+    let title = w
+        .get("title")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            if !owner_name.is_empty() {
+                Some(owner_name)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(window_id);
+    let frame = w.get("frame")?.clone();
+    let mut capture = json!({
+        "source": w.get("captureSource").and_then(Value::as_str).unwrap_or("ScreenCaptureKit"),
+        "coordinateSpace": w.get("coordinateSpace").and_then(Value::as_str).unwrap_or("macos-top-left-px"),
+        "scale": 1,
+        "createdAt": now,
+    });
+    if let Some(did) = w.get("displayId").and_then(|v| v.as_str()) {
+        capture["displayId"] = json!(did);
+    }
+    if let Some(db) = w.get("displayBoundsTopLeftPx") {
+        capture["displayBoundsTopLeftPx"] = db.clone();
+    }
+    let mut video_target = json!({
+        "kind": "app-window",
+        "appBundleId": app_bundle_id,
+        "pid": pid,
+        "windowId": window_id,
+        "title": title,
+        "windowBoundsTopLeftPx": frame,
+        "cropRectTopLeftPx": frame,
+    });
+    if !owner_name.is_empty() {
+        video_target["ownerName"] = json!(owner_name);
+    }
+    Some(json!({
+        "streamTargetId": format!("app-window:{pid}:{window_id}"),
+        "videoTarget": video_target,
+        "inputTarget": { "kind": "app-window" },
+        "streamMode": "interactive",
+        "focusPolicy": "bring-to-focus",
+        "inputRoute": "os-event",
+        "capture": capture,
+    }))
+}

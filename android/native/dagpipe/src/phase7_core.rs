@@ -3,7 +3,7 @@
 
 use pipeline_runtime::*;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::sync::OnceLock;
 
 const RELEASE_GRAPH_JSON: &str =
     include_str!("../../../docs/dagpipe/release-runtime-promotion.graph.json");
@@ -57,85 +57,53 @@ fn make_registry() -> Registry {
     registry
 }
 
-fn run_graph(request: Value, graph_json: &str) -> serde_json::Result<Value> {
-    let request_obj = match request {
-        Value::Object(map) => map,
-        other => obj(other),
-    };
-    let execution_id = get_str(&request_obj, "execution_id").to_string();
-    let attempt_id = get_str(&request_obj, "attempt_id").to_string();
-    let mut inputs_map = request_obj
-        .get("inputs")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .collect::<HashMap<String, Value>>();
-    if let Ok(graph_value) = serde_json::from_str::<Value>(graph_json) {
-        crate::sese_core::wrap_request_inputs(&graph_value, &mut inputs_map);
-    }
-    let registry = make_registry();
-    let capabilities = BTreeSet::new();
-    let compiled = match parse_graph_json(graph_json)
-        .and_then(|graph| compile(graph, &registry, &capabilities))
-    {
-        Ok(compiled) => compiled,
-        Err(error) => {
-            return Ok(json!({ "ok": false, "error": error.message }));
-        }
-    };
-    let identity = Identity {
-        project_id: "zterm".into(),
-        graph_id: compiled.id().into(),
-        graph_version: compiled.version().into(),
-        execution_id: if execution_id.is_empty() {
-            "execution".into()
-        } else {
-            execution_id
-        },
-        attempt_id: if attempt_id.is_empty() {
-            "attempt".into()
-        } else {
-            attempt_id
-        },
-    };
-    let runtime = Runtime::new(capabilities);
-    match runtime.run(&compiled, identity, inputs_map, &Cancellation::default()) {
-        Ok(result) => {
-            let mut outputs = serde_json::Map::new();
-            for (arc_id, arc) in crate::sese_core::unwrap_result_outputs(&result.outputs) {
-                outputs.insert(arc_id, arc.payload.clone());
-            }
-            Ok(json!({ "ok": true, "outputs": Value::Object(outputs) }))
-        }
-        Err(failure) => Ok(json!({
-            "ok": false,
-            "error": failure.error.message,
-        })),
-    }
+fn shared_registry() -> &'static Registry {
+    static REGISTRY: OnceLock<Registry> = OnceLock::new();
+    REGISTRY.get_or_init(make_registry)
+}
+
+fn release_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
+    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+        OnceLock::new();
+    PLAN.get_or_init(|| crate::sese_core::build_cached_plan(RELEASE_GRAPH_JSON, shared_registry()))
+        .as_ref()
+}
+
+fn update_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
+    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+        OnceLock::new();
+    PLAN.get_or_init(|| crate::sese_core::build_cached_plan(UPDATE_GRAPH_JSON, shared_registry()))
+        .as_ref()
+}
+
+fn debug_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
+    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+        OnceLock::new();
+    PLAN.get_or_init(|| crate::sese_core::build_cached_plan(DEBUG_GRAPH_JSON, shared_registry()))
+        .as_ref()
 }
 
 pub fn compile_phase7_graphs() -> Result<Vec<String>, CompileError> {
-    let registry = make_registry();
-    let capabilities = BTreeSet::new();
-    let mut graphs = Vec::new();
-    for graph_json in [RELEASE_GRAPH_JSON, UPDATE_GRAPH_JSON, DEBUG_GRAPH_JSON] {
-        let compiled = compile(parse_graph_json(graph_json)?, &registry, &capabilities)?;
-        graphs.push(format!("{}@{}", compiled.id(), compiled.version()));
-    }
-    Ok(graphs)
+    let r = release_plan().map_err(Clone::clone)?;
+    let u = update_plan().map_err(Clone::clone)?;
+    let d = debug_plan().map_err(Clone::clone)?;
+    Ok(vec![
+        format!("{}@{}", r.compiled.id(), r.compiled.version()),
+        format!("{}@{}", u.compiled.id(), u.compiled.version()),
+        format!("{}@{}", d.compiled.id(), d.compiled.version()),
+    ])
 }
 
 pub fn run_phase7_release_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(serde_json::from_str(&input_json)?, RELEASE_GRAPH_JSON)
+    crate::sese_core::run_cached_plan(release_plan(), serde_json::from_str(&input_json)?)
 }
 
 pub fn run_phase7_update_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(serde_json::from_str(&input_json)?, UPDATE_GRAPH_JSON)
+    crate::sese_core::run_cached_plan(update_plan(), serde_json::from_str(&input_json)?)
 }
 
 pub fn run_phase7_debug_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(serde_json::from_str(&input_json)?, DEBUG_GRAPH_JSON)
+    crate::sese_core::run_cached_plan(debug_plan(), serde_json::from_str(&input_json)?)
 }
 
 struct ReleaseVerifyDigest;

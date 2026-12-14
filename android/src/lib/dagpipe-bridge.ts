@@ -3,10 +3,12 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   DagpipeCompileResult,
+  DagpipeInspectionResult,
   DagpipeResult,
 } from './dagpipe-types';
 export type {
   DagpipeCompileResult,
+  DagpipeInspectionResult,
   DagpipeResult,
   DagpipeResultError,
   DagpipeResultOk,
@@ -16,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(typeof __filename !== 'undefined' ? __filename : import.meta.url);
 
 interface DagpipeNativeModule {
+  inspectDagpipe: () => string;
   compilePhase0: () => string;
   compilePhase2: () => string;
   compilePhase3: () => string;
@@ -84,6 +87,14 @@ function cached(): DagpipeNativeModule {
   // NAPI modules are process-global once loaded. Keep the lookup lazy so tests
   // can point ZTERM_DAGPIPE_NATIVE at a freshly built index.node.
   return loadDagpipeNative();
+}
+
+export function inspectDagpipe(): DagpipeInspectionResult {
+  const parsed = JSON.parse(cached().inspectDagpipe()) as DagpipeInspectionResult;
+  if (!parsed.ok) {
+    throw new Error(parsed.error ?? 'inspectDagpipe failed');
+  }
+  return parsed;
 }
 
 export function compilePhase0(): DagpipeCompileResult {

@@ -1395,6 +1395,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13bee6c73da26345c729282832b60b0363cf3dd9f4bfd81d8551b7a1c889a113"
 
 [[package]]
+name = "pipeline_runtime"
+version = "0.4.0"
+dependencies = [
+ "appsdk-table-engine",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pkcs8"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3023,6 +3032,7 @@ dependencies = [
  "clap",
  "dirs",
  "futures-util",
+ "pipeline_runtime",
  "portable-pty",
  "reqwest",
  "serde",

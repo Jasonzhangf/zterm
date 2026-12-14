@@ -5,7 +5,11 @@ import {
   type ControlOutcome,
 } from '@zterm/shared/terminal/control-contract';
 import {
+  authorizeControlCapability,
   ClientControlCenter,
+  CONTROL_COMMAND_ADMISSION_ROWS,
+  CONTROL_PERMISSION_ROWS,
+  decideControlAdmission,
   type ClientControlCommandOwner,
   type ClientControlExecutionRequest,
 } from './client-control-center';
@@ -317,5 +321,49 @@ describe('client control center', () => {
     expect(center.getAuditEntries()).toHaveLength(2);
     expect(center.getAuditEntries()[0]?.commandType).toBe('two');
     expect(center.getAuditEntries()[1]?.commandType).toBe('three');
+  });
+
+  it('evaluates @table:permissions and @table:decisions via shared appsdk-table-engine WASM and rejects ambiguous rows', () => {
+    expect(authorizeControlCapability('', [])).toBe(true);
+    expect(authorizeControlCapability('admin', ['admin'])).toBe(true);
+    expect(authorizeControlCapability('admin', [])).toBe(false);
+
+    expect(() =>
+      authorizeControlCapability('admin', ['admin'], [
+        ...CONTROL_PERMISSION_ROWS,
+        CONTROL_PERMISSION_ROWS[1]!,
+      ]),
+    ).toThrow('TABLE_RULE_AMBIGUOUS');
+
+    expect(() =>
+      decideControlAdmission(
+        {
+          identityValid: true,
+          ownerRegistered: true,
+          dagpipeAllowed: true,
+          capabilityAllowed: true,
+          isDuplicate: false,
+          deadlineValid: true,
+        },
+        [
+          ...CONTROL_COMMAND_ADMISSION_ROWS,
+          { state: 'ingress', fact: 'admitted', op: 'reject_unknown_command' },
+        ],
+      ),
+    ).toThrow('TABLE_RULE_AMBIGUOUS');
+
+    expect(() =>
+      decideControlAdmission(
+        {
+          identityValid: true,
+          ownerRegistered: true,
+          dagpipeAllowed: true,
+          capabilityAllowed: true,
+          isDuplicate: false,
+          deadlineValid: true,
+        },
+        [],
+      ),
+    ).toThrow('TABLE_NO_MATCH');
   });
 });

@@ -96,6 +96,7 @@ jobs:
               - 'packages/runtime-contracts/**'
             rust:
               - 'rust/**'
+              - 'packages/daemon-lite/**'
               - 'scripts/vite-workspace-core.ts'
             android:
               - 'android/**'
@@ -217,14 +218,20 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Fetch DAGpipe SDK
+      - name: Fetch AppSDK 0.1.0019 / DAGPipe 0.4.0 SDK
         run: |
-          git clone https://github.com/Jasonzhangf/DAGpipe.git "$RUNNER_TEMP/dagpipe-sdk"
-          git -C "$RUNNER_TEMP/dagpipe-sdk" checkout d88070c9a2ebaaf06d19ebc00ae313bd5f44fd8b
-          echo "DAGPIPE_SDK_PATH=$RUNNER_TEMP/dagpipe-sdk" >> "$GITHUB_ENV"
+          git clone https://github.com/Jasonzhangf/appsdk.git "$RUNNER_TEMP/appsdk"
+          git -C "$RUNNER_TEMP/appsdk" checkout 792244f20b24cf6631aaade3a36713af63adcb5b
+          echo "DAGPIPE_SDK_PATH=$RUNNER_TEMP/appsdk/dagpipe" >> "$GITHUB_ENV"
+          DAGPIPE_SDK_PATH="$RUNNER_TEMP/appsdk/dagpipe" bash android/scripts/ensure-dagpipe-sdk.sh
 
-      - name: Install DAGpipe CLI
-        run: cargo install --path "$RUNNER_TEMP/dagpipe-sdk" --locked
+      - name: Install AppSDK and DAGpipe CLIs
+        run: |
+          cargo install --path "$RUNNER_TEMP/appsdk/dagpipe" --locked
+          cargo install --path "$RUNNER_TEMP/appsdk/rust" --locked
+
+      - name: Verify V1 AppSDK 0.1.0019 contracts and requirements ledgers
+        run: node ./scripts/check-v1-appsdk-governance.mjs --require-appsdk-cli
 
       - name: DAGpipe phase1 gates
         run: pnpm --dir android run test:dagpipe-phase1
@@ -283,9 +290,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Exercise native streaming tables and their consumers
+      - name: Link AppSDK 0.1.0019 / DAGPipe 0.4.0 SDK for native streaming and daemon crates
         if: ${{ needs.detect-changes.outputs.rust == 'true' }}
-        run: cargo test --locked --manifest-path rust/Cargo.toml -p zterm-webrtc -p zterm-media-rs --lib --bins
+        run: |
+          git clone https://github.com/Jasonzhangf/appsdk.git "$RUNNER_TEMP/appsdk"
+          git -C "$RUNNER_TEMP/appsdk" checkout 792244f20b24cf6631aaade3a36713af63adcb5b
+          DAGPIPE_SDK_PATH="$RUNNER_TEMP/appsdk/dagpipe" bash android/scripts/ensure-dagpipe-sdk.sh
+
+      - name: Exercise native streaming tables, semantic chips, and daemon-lite
+        if: ${{ needs.detect-changes.outputs.rust == 'true' }}
+        run: |
+          cargo test --locked --manifest-path rust/Cargo.toml -p zterm-webrtc -p zterm-media-rs --lib --bins
+          cargo test --locked --manifest-path packages/daemon-lite/Cargo.toml
 
       - name: Build desktop shared contracts
         run: |

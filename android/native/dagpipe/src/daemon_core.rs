@@ -1,6 +1,5 @@
 use pipeline_runtime::*;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
 
 const MIRROR_GRAPH_JSON: &str =
@@ -8,133 +7,39 @@ const MIRROR_GRAPH_JSON: &str =
 const CONTROL_GRAPH_JSON: &str =
     include_str!("../../../docs/dagpipe/daemon-control-dispatch.graph.json");
 
-static MIRROR_COMPILED: OnceLock<Result<CompiledGraph, String>> = OnceLock::new();
-static CONTROL_COMPILED: OnceLock<Result<CompiledGraph, String>> = OnceLock::new();
-
-fn mirror_compiled() -> Result<&'static CompiledGraph, &'static str> {
-    match MIRROR_COMPILED.get_or_init(|| {
-        mirror_graph()
-            .and_then(|graph| compile(graph, &registry(), &BTreeSet::new()))
-            .map_err(|error| error.message)
-    }) {
-        Ok(graph) => Ok(graph),
-        Err(message) => Err(message),
-    }
+fn shared_registry() -> &'static Registry {
+    static REGISTRY: OnceLock<Registry> = OnceLock::new();
+    REGISTRY.get_or_init(registry)
 }
 
-fn control_compiled() -> Result<&'static CompiledGraph, &'static str> {
-    match CONTROL_COMPILED.get_or_init(|| {
-        control_graph()
-            .and_then(|graph| compile(graph, &registry(), &BTreeSet::new()))
-            .map_err(|error| error.message)
-    }) {
-        Ok(graph) => Ok(graph),
-        Err(message) => Err(message),
-    }
+fn mirror_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
+    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+        OnceLock::new();
+    PLAN.get_or_init(|| crate::sese_core::build_cached_plan(MIRROR_GRAPH_JSON, shared_registry()))
+        .as_ref()
+}
+
+fn control_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
+    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+        OnceLock::new();
+    PLAN.get_or_init(|| crate::sese_core::build_cached_plan(CONTROL_GRAPH_JSON, shared_registry()))
+        .as_ref()
 }
 
 pub fn compile_phase0_graphs() -> Result<(), String> {
-    mirror_compiled().map_err(String::from)?;
-    control_compiled().map_err(String::from)?;
+    mirror_plan().map_err(|e| e.message.clone())?;
+    control_plan().map_err(|e| e.message.clone())?;
     Ok(())
 }
 
 pub fn run_mirror_publish_json(input_json: String) -> serde_json::Result<Value> {
     let request: Value = serde_json::from_str(&input_json)?;
-    run_request_run(request, "daemon.mirror_publish", "0.2", "arc.wire_frames")
+    crate::sese_core::run_cached_single_output(mirror_plan(), request, "arc.wire_frames")
 }
 
 pub fn run_control_dispatch_json(input_json: String) -> serde_json::Result<Value> {
     let request: Value = serde_json::from_str(&input_json)?;
-    run_request_run(
-        request,
-        "daemon.control_dispatch",
-        "0.1",
-        "arc.control_result",
-    )
-}
-
-fn run_request_run(
-    request: Value,
-    graph_id: &str,
-    graph_version: &str,
-    output_arc: &str,
-) -> serde_json::Result<Value> {
-    let execution_id = request
-        .get("execution_id")
-        .and_then(Value::as_str)
-        .unwrap_or("execution")
-        .to_string();
-    let attempt_id = request
-        .get("attempt_id")
-        .and_then(Value::as_str)
-        .unwrap_or("attempt")
-        .to_string();
-    let mut inputs = request
-        .get("inputs")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .collect::<HashMap<String, Value>>();
-    let graph_json = if graph_id == "daemon.mirror_publish" {
-        MIRROR_GRAPH_JSON
-    } else {
-        CONTROL_GRAPH_JSON
-    };
-    if let Ok(graph_value) = serde_json::from_str::<Value>(graph_json) {
-        crate::sese_core::wrap_request_inputs(&graph_value, &mut inputs);
-    }
-    let compiled = if graph_id == "daemon.mirror_publish" {
-        mirror_compiled()
-    } else {
-        control_compiled()
-    };
-    let compiled = match compiled {
-        Ok(graph) => graph,
-        Err(message) => {
-            return Ok(json!({
-                "ok": false,
-                "error": message,
-            }));
-        }
-    };
-    let identity = Identity {
-        project_id: "zterm".into(),
-        graph_id: graph_id.into(),
-        graph_version: graph_version.into(),
-        execution_id,
-        attempt_id,
-    };
-    let capabilities = BTreeSet::new();
-    let runtime = Runtime::new(capabilities);
-    match runtime.run(compiled, identity, inputs, &Cancellation::default()) {
-        Ok(result) => {
-            let output = crate::sese_core::unwrap_result_outputs(&result.outputs)
-                .get(output_arc)
-                .map(|arc| arc.payload.clone())
-                .unwrap_or(Value::Null);
-            Ok(json!({
-                "ok": true,
-                "outputs": {
-                    output_arc: output,
-                }
-            }))
-        }
-        Err(failure) => Ok(json!({
-            "ok": false,
-            "error": failure.error.message,
-            "journal": serde_json::to_value(failure.journal).unwrap_or(Value::Null),
-        })),
-    }
-}
-
-fn mirror_graph() -> Result<Graph, CompileError> {
-    parse_graph_json(MIRROR_GRAPH_JSON)
-}
-
-fn control_graph() -> Result<Graph, CompileError> {
-    parse_graph_json(CONTROL_GRAPH_JSON)
+    crate::sese_core::run_cached_single_output(control_plan(), request, "arc.control_result")
 }
 
 fn registry() -> Registry {

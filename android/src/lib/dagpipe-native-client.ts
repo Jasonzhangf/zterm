@@ -1,7 +1,12 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import type { DagpipeCompileResult, DagpipeResult } from './dagpipe-types';
+import type {
+  DagpipeCompileResult,
+  DagpipeInspectionResult,
+  DagpipeResult,
+} from './dagpipe-types';
 
 interface DagpipeCoreNativePlugin {
+  inspectDagpipe(): Promise<{ method: 'inspectDagpipe'; json: string }>;
   compilePhase0(): Promise<{ method: 'compilePhase0'; json: string }>;
   compileAllDagpipePhases(): Promise<{ method: 'compileAllDagpipePhases'; json: string }>;
   runPhase6Control(options: { inputJson: string }): Promise<{ method: 'runPhase6Control'; json: string }>;
@@ -40,6 +45,14 @@ function parseResult(method: keyof DagpipeCoreNativePlugin, raw: string): Dagpip
   const parsed = JSON.parse(raw) as DagpipeResult;
   if (!parsed.ok) {
     throw new Error(`${String(method)} failed: ${'error' in parsed ? parsed.error : 'unknown'}`);
+  }
+  return parsed;
+}
+
+export async function inspectDagpipeNative(): Promise<DagpipeInspectionResult> {
+  const parsed = JSON.parse((await DagpipeCore.inspectDagpipe()).json) as DagpipeInspectionResult;
+  if (!parsed.ok) {
+    throw new Error(`inspectDagpipe failed: ${parsed.error ?? 'unknown'}`);
   }
   return parsed;
 }
