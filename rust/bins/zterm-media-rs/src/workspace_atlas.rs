@@ -292,6 +292,53 @@ mod tests {
     }
 
     #[test]
+    fn browser_and_app_focus_share_one_encoder_key_and_exact_capture_cells() {
+        let windows = [
+            (71, 12, "com.google.Chrome"),
+            (71, 16, "com.google.Chrome"),
+            (84, 27, "com.openai.chat"),
+            (92, 31, "com.apple.Safari"),
+        ];
+        let sources = windows.map(|(pid, window_id, _)| ActiveStagedSlot {
+            pid,
+            window_id,
+            target_id: format!("app-window:{pid}:{window_id}"),
+            ..source(window_id as i32)
+        });
+        let catalog = crate::with_virtual_display_target(serde_json::json!({"windows":
+            sources.iter().zip(windows).map(|(s, (_, _, bundle))| serde_json::json!({
+                "pid":s.pid, "windowId":s.window_id.to_string(), "appBundleId":bundle,
+                "frame":{"x":s.x,"y":s.y,"width":s.w,"height":s.h}
+            })).collect::<Vec<_>>()
+        }));
+        let mut targets = sources
+            .each_ref()
+            .map(|s| (s.pid, s.window_id, s.target_id.clone()));
+        let mut numbers = [4, 2, 1, 3];
+        let key = prepare(&catalog, &targets[0], &targets, &numbers)
+            .unwrap()
+            .key();
+        for _ in 0..4 {
+            targets.rotate_left(1);
+            numbers.rotate_left(1);
+            let plan = prepare(&catalog, &targets[0], &targets, &numbers).unwrap();
+            assert_eq!(plan.key(), key);
+            let layout = plan.confirm(&catalog, &sources, 1080).unwrap();
+            assert_eq!(
+                pixels(&layout, 1080),
+                [
+                    [84, 27, 54, 0, 432, 540],
+                    [71, 16, 594, 0, 432, 540],
+                    [92, 31, 54, 540, 432, 540],
+                    [71, 12, 594, 540, 432, 540],
+                ]
+            );
+        }
+        targets[0].2 = "host-browser:71:12".into();
+        assert!(prepare(&catalog, &targets[0], &targets, &numbers).is_none());
+    }
+
+    #[test]
     fn readback_refuses_moved_lost_and_revoked_sources_before_encoding() {
         let sources = [source(1), source(4)];
         let plan = synthetic_plan(&sources).unwrap();

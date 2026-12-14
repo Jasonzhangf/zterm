@@ -25,8 +25,6 @@ const FLOW = [
   { from: 'pending', event: 'failed', op: 'withdraw' },
   { from: 'pending', event: 'ready', op: 'ack' },
   { from: 'pending', event: 'prepared', op: 'register' },
-  { from: 'pending', event: 'independent', op: 'expand' },
-  { from: 'withdrawing', event: 'independent', op: 'wait' },
   { from: 'committing', event: 'failed', op: 'withdraw' },
   { from: 'committing', event: 'back', op: 'inform', message: '已发送提交，正在等待主机确认，当前无法撤销。' },
   { from: 'committing', event: 'ready', op: 'wait' },
@@ -147,15 +145,6 @@ export function useWorkspaceEditor(page: WorkspaceBookPage, commit: (layout: And
       case 'discard': update(); break;
       case 'wait': break;
       case 'inform': update({ ...prev!, notice: plan.message }); break;
-      case 'expand': {
-        const attempt = prev!.attempt!;
-        const group = workspaceComposition(attempt.layout).groups.find(g => g.id === data.group);
-        if (!group || !attempt.pending.has(group.id) || attempt.controls.has(group.id)) return;
-        const pending = new Set(attempt.pending);
-        for (const member of group.members) pending.add(member.paneId);
-        update({ ...prev!, attempt: { ...attempt, pending } });
-        break;
-      }
       case 'register': {
         const attempt = prev!.attempt!;
         if (attempt.pending.has(data.group!)) attempt.controls.set(data.group!, data.control!);

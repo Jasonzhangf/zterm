@@ -4,7 +4,7 @@ import type { AndroidWorkspaceState } from './types';
 interface Group {
   id: string;
   primary: string;
-  members: Array<{ paneId: string; targetRef: string; slot: number }>;
+  members: Array<{ paneId: string; targetRef: string; slot: number; kind: 'stream' | 'host-browser' }>;
 }
 
 // @table:decision object=WorkspaceComposition module=workspace_composition
@@ -12,13 +12,13 @@ const GROUP_ROWS = [
   { kind: 'tui', duplicate: null, quad: null, action: 'omit' },
   { kind: 'stream', duplicate: true, quad: null, action: 'reject' },
   { kind: 'host-browser', duplicate: true, quad: null, action: 'reject' },
-  { kind: 'host-browser', duplicate: false, quad: null, action: 'separate' },
+  { kind: 'host-browser', duplicate: false, quad: false, action: 'separate' },
+  { kind: 'host-browser', duplicate: false, quad: true, action: 'by-host' },
   { kind: 'stream', duplicate: false, quad: false, action: 'separate' },
-  { kind: 'stream', duplicate: false, quad: true, independent: false, action: 'by-host' },
-  { kind: 'stream', duplicate: false, quad: true, independent: true, action: 'separate' },
+  { kind: 'stream', duplicate: false, quad: true, action: 'by-host' },
 ] as const;
 
-export function workspaceComposition(layout: AndroidWorkspaceState, independentHosts?: ReadonlySet<string>): {
+export function workspaceComposition(layout: AndroidWorkspaceState): {
   groups: Group[]; error?: string; signature: string;
 } {
   const groups = new Map<string, Group>();
@@ -32,8 +32,7 @@ export function workspaceComposition(layout: AndroidWorkspaceState, independentH
     const connectionRef = content?.connectionRef ?? '';
     const key = JSON.stringify([connectionRef, targetRef]);
     const previous = seen.get(key);
-    const { action } = decideRow(GROUP_ROWS, row => row.kind === kind
-      && (!('independent' in row) || row.independent === Boolean(independentHosts?.has(connectionRef)))
+    const { action, kind: memberKind } = decideRow(GROUP_ROWS, row => row.kind === kind
       && (row.duplicate === null || row.duplicate === (previous !== undefined))
       && (row.quad === null || row.quad === (layout.quadLayout !== undefined)));
     if (action === 'omit') continue;
@@ -46,7 +45,7 @@ export function workspaceComposition(layout: AndroidWorkspaceState, independentH
       continue;
     }
     seen.set(key, slot);
-    group.members.push({ paneId: pane.id, targetRef, slot });
+    group.members.push({ paneId: pane.id, targetRef, slot, kind: memberKind });
     if (layout.activePaneId === pane.id) group.primary = pane.id;
     groups.set(groupKey, group);
   }

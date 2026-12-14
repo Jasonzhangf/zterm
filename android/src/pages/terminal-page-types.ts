@@ -70,7 +70,6 @@ export interface TerminalPageProps {
   workspaceEditing?: boolean;
   workspaceCandidate?: boolean;
   onWorkspaceReady?: (group: string) => void;
-  onWorkspaceIndependent?: (group: string) => void;
   onWorkspacePrepared?: (group: string, control: import('../hooks/useWorkspaceEditor').WorkspaceControl) => void;
   onWorkspaceFailure?: (error: string) => void;
   onEditWorkspace?: () => void;
@@ -246,7 +245,6 @@ export function terminalPagePropsEqual(
     && prev.workspaceEditing === next.workspaceEditing
     && prev.workspaceCandidate === next.workspaceCandidate
     && prev.onWorkspaceReady === next.onWorkspaceReady
-    && prev.onWorkspaceIndependent === next.onWorkspaceIndependent
     && prev.onWorkspacePrepared === next.onWorkspacePrepared
     && prev.onWorkspaceFailure === next.onWorkspaceFailure
     && prev.onEditWorkspace === next.onEditWorkspace

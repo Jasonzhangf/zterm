@@ -20,6 +20,7 @@ it('shares the tab row with an interactive network readout without a second titl
   };
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     if (this.matches('.workspace-header')) return new DOMRect(0, 10, 410, 54);
+    if (this.matches('.workspace-strip')) return new DOMRect(48, 24, 314, 36);
     if (this.matches('[data-pane-active]')) return new DOMRect(0, 152, 410, 510);
     return new DOMRect(0, 10, 410, 700);
   });
@@ -28,15 +29,15 @@ it('shares the tab row with an interactive network readout without a second titl
   const stage = (blocked: boolean, quad?: 'bottom', atlas = false) => <WorkspaceControlsProvider blocked={blocked} onLayout={onLayout}>
     <WorkspaceControls /><div className="workspace-header"><WorkspaceTabStrip onAdd={vi.fn()} onSelect={vi.fn()}
       tabs={[{ id: 'a', active: true, title: 'Editor' }]} /></div>
-    <main data-pane-tree="true" data-quad-layout={quad}><section data-pane-active="true" /></main>
+    <main data-pane-tree="true">{quad && <section data-pane-active="false" />}<section data-pane-active="true" /></main>
     {!blocked && <RemoteWindowDeck active={target} atlas={atlas} siblings={atlas ? [target] : undefined}
       pending={atlas ? null : undefined} rtt={43} received={1200000} networkOpen={false}
       toggleNetwork={toggleNetwork} select={vi.fn()} thumbnails={{ current: new Map() }} bottom={0} concealed={false} />}
   </WorkspaceControlsProvider>;
   const view = render(stage(true));
-  const edge = () => view.container.querySelector<HTMLElement>('[data-workspace-controls]')!.style.getPropertyValue('--workspace-header-edge');
+  const edge = () => view.container.querySelector<HTMLElement>('[data-workspace-controls]')!.style.getPropertyValue('--workspace-strip-top');
   view.rerender(stage(false, 'bottom'));
-  expect(edge()).toBe('142px');
+  expect(edge()).toBe('14px');
   const network = () => within(screen.getByRole('navigation')).getByTestId('remote-window-deck-network');
   expect(network().textContent).toContain('RTT 43 ms');
   expect(network().textContent).toContain('1.20 Mbps');
@@ -47,7 +48,7 @@ it('shares the tab row with an interactive network readout without a second titl
   expect(screen.queryByTestId('remote-window-deck-network')).toBeNull();
   view.rerender(stage(false));
   expect(network()).toBeTruthy();
-  expect(edge()).toBe('54px');
+  expect(edge()).toBe('14px');
   view.rerender(stage(false, 'bottom', true));
   expect(network()).toBeTruthy();
   expect(screen.queryByRole('status')).toBeNull();

@@ -132,37 +132,48 @@ export function useRemoteWindowCompositeCanvas({
             const thumbnail = workspaceAtlasPreviews
               ? workspaceAtlasPreviews.get(windowSlot.windowId)
               : thumbnailCanvasRefs.current.get(windowSlot.windowId) ?? (suffixId ? thumbnailCanvasRefs.current.get(suffixId) : null);
-            if (thumbnail && workspaceAtlasPreviews) {
-              const ratio = window.devicePixelRatio || 1;
-              const w = Math.round(thumbnail.clientWidth * ratio);
-              const h = Math.round(thumbnail.clientHeight * ratio);
-              if (!w || !h) continue;
+            if (!thumbnail) continue;
+            const sourceW = windowSlot.width * scaleX;
+            const sourceH = windowSlot.height * scaleY;
+            if (workspaceAtlasPreviews) {
+              // Store the unpadded slot. CSS can reframe it even when a static
+              // video produces no new decoded frame during a pane resize.
+              const { clientWidth, clientHeight } = thumbnail;
+              if (!clientWidth || !clientHeight || sourceW <= 0 || sourceH <= 0) continue;
+              const ratio = Math.min(1, (window.devicePixelRatio || 1)
+                * Math.max(clientWidth / sourceW, clientHeight / sourceH));
+              const w = Math.max(1, Math.round(sourceW * ratio));
+              const h = Math.max(1, Math.round(sourceH * ratio));
               if (thumbnail.width !== w) thumbnail.width = w;
               if (thumbnail.height !== h) thumbnail.height = h;
             }
-            if (!thumbnail || thumbnail.width <= 0 || thumbnail.height <= 0) {
+            if (thumbnail.width <= 0 || thumbnail.height <= 0) {
               continue;
             }
             const thumbCtx = thumbnail.getContext('2d');
             if (!thumbCtx) continue;
-            thumbCtx.clearRect(0, 0, thumbnail.width, thumbnail.height);
-            const fitScale = Math.min(
-              thumbnail.width / Math.max(1, windowSlot.width * scaleX),
-              thumbnail.height / Math.max(1, windowSlot.height * scaleY),
-            );
-            const drawW = windowSlot.width * scaleX * fitScale;
-            const drawH = windowSlot.height * scaleY * fitScale;
+            let drawW = thumbnail.width;
+            let drawH = thumbnail.height;
+            if (!workspaceAtlasPreviews) {
+              thumbCtx.clearRect(0, 0, drawW, drawH);
+              const fitScale = Math.min(drawW / Math.max(1, sourceW), drawH / Math.max(1, sourceH));
+              drawW = sourceW * fitScale;
+              drawH = sourceH * fitScale;
+            }
             thumbCtx.drawImage(
               video,
               windowSlot.offsetX * scaleX,
               windowSlot.offsetY * scaleY,
-              windowSlot.width * scaleX,
-              windowSlot.height * scaleY,
+              sourceW,
+              sourceH,
               (thumbnail.width - drawW) / 2,
               (thumbnail.height - drawH) / 2,
               drawW,
               drawH,
             );
+            if (workspaceAtlasPreviews && !thumbnail.hasAttribute('data-preview-ready')) {
+              thumbnail.setAttribute('data-preview-ready', '');
+            }
           }
         } else {
           cachedContext.drawImage(video, 0, 0, canvas.width, canvas.height);

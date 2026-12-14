@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 describe('useRemoteWindowCompositeCanvas projection owner', () => {
-  it('reprojects a static workspace atlas at decoded resolution and contains previews', () => {
+  it('keeps the complete atlas slot at its own aspect ratio until CSS fits the preview, without cropping the main canvas', () => {
     const receiver = {} as MediaStream;
     const video = document.createElement('video');
     Object.defineProperties(video, {
@@ -37,8 +37,12 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
       subscribeDecodedFrame: vi.fn((callback: typeof draw) => { draw = callback; return () => {}; }),
     };
     const { rerender } = renderHook((i) => useRemoteWindowCompositeCanvas({ ...options, focusedWindow: windows[i] }), { initialProps: 0 });
+    expect(thumb.hasAttribute('data-preview-ready')).toBe(false);
     act(() => draw({ video, lane: 'focus', presentedFrames: 1 }));
-    expect(small.drawImage).toHaveBeenCalledWith(video, 960, 0, 960, 540, 0, 15, 160, 90);
+    expect(small.drawImage).toHaveBeenCalledWith(video, 960, 0, 960, 540, 0, 0, 213, 120);
+    expect(thumb.width).toBe(213);
+    expect(thumb.height).toBe(120);
+    expect(thumb.hasAttribute('data-preview-ready')).toBe(true);
     rerender(1);
     expect(main.drawImage).toHaveBeenLastCalledWith(video, 960, 0, 960, 540, 0, 0, 960, 540);
     rerender(0);

@@ -119,30 +119,34 @@ export function WorkspaceControls() {
   const blocked = useWorkspaceNavigation()?.blocked;
   const root = useRef<HTMLDivElement>(null);
   const setHost = controls?.setHost;
+  const hasToolbar = Boolean(controls?.toolbar);
+  const host = useContext(WorkspaceDeckHost);
   useLayoutEffect(() => {
     const layer = root.current;
     const header = layer?.parentElement?.querySelector<HTMLElement>('.workspace-header');
     setHost?.(header?.querySelector<HTMLDivElement>('.workspace-stream-status') ?? null);
-    if (!layer || !header) return;
-    const stage = header.parentElement?.querySelector<HTMLElement>('[data-pane-tree]');
-    const sync = () => {
-      const edge = header.getBoundingClientRect().bottom;
-      const mainTop = stage?.dataset.quadLayout === 'bottom'
-        ? stage.querySelector<HTMLElement>('[data-pane-active="true"]')?.getBoundingClientRect().top : undefined;
-      layer.style.setProperty('--workspace-header-edge',
-        Math.max(0, Math.max(edge, mainTop ?? edge) - layer.getBoundingClientRect().top) + 'px');
-    };
+    const strip = header?.querySelector<HTMLElement>('.workspace-strip');
+    if (!layer || !header || !strip) return;
+    // The strip already includes the system inset. Never anchor a global
+    // entry to a pane, which can move when the user selects a preview.
+    header.toggleAttribute('data-stream-corners', hasToolbar);
+    const sync = () => layer.style.setProperty('--workspace-strip-top',
+      Math.max(0, strip.getBoundingClientRect().top - layer.getBoundingClientRect().top) + 'px');
     sync();
     const observer = new ResizeObserver(sync);
     observer.observe(header);
+    observer.observe(strip);
     observer.observe(layer);
-    stage?.querySelectorAll('[data-pane-active]').forEach(pane => observer.observe(pane));
-    return () => observer.disconnect();
-  }, [blocked, controls?.onLayout, setHost]);
+    return () => {
+      observer.disconnect();
+      header.removeAttribute('data-stream-corners');
+      layer.style.removeProperty('--workspace-strip-top');
+    };
+  }, [blocked, controls?.onLayout, setHost, hasToolbar]);
   if (!controls) return null;
   const { toolbar, dock, onLayout } = controls;
   return <div ref={root} data-workspace-controls="" hidden={blocked} inert={blocked}>
-    {toolbar && <RemoteWindowLockedToolbar {...toolbar}
+    {toolbar && <RemoteWindowLockedToolbar {...toolbar} inWorkspaceHeader={Boolean(host)}
       onToggleCorner={corner => corner === 'layout' ? onLayout() : toolbar.onToggleCorner?.(corner)} />}
     {dock && <RemoteWindowBottomDocks {...dock} workspace />}
   </div>;

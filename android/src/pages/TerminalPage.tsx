@@ -151,7 +151,6 @@ function TerminalPageComponent({
   workspaceEditing,
   workspaceCandidate,
   onWorkspaceReady,
-  onWorkspaceIndependent,
   onWorkspacePrepared,
   onWorkspaceFailure,
   onEditWorkspace,
@@ -1206,8 +1205,8 @@ function TerminalPageComponent({
     }) : undefined,
   };
 
-  const [independentHosts, setIndependentHosts] = useState<ReadonlySet<string>>(() => new Set());
-  const composition = workspaceComposition(workspace, independentHosts);
+  const [singleHosts, setSingleHosts] = useState<ReadonlySet<string>>(() => new Set());
+  const composition = workspaceComposition(workspace);
   const canvases = useMemo(() => new Map(composition.groups.map(group =>
     [group.id, new Map<string, HTMLCanvasElement>()])), [workspaceId, composition.signature]);
   const quad = workspace.quadLayout;
@@ -1262,6 +1261,7 @@ function TerminalPageComponent({
     const previews = group && canvases.get(group.id);
     const grouped = group && group.members.length > 1 && group.primary === pane.id;
     const preview = group && group.primary !== pane.id;
+    const single = stream && singleHosts.has(stream.connectionRef);
     const slot = `${workspaceId}/${group?.id ?? pane.id}`;
     const mountKey = preview ? `preview-${pane.id}` : group?.id ?? pane.id;
     return { ...entry, actions, mountKey, content: <div className="workspace-pane" data-workspace-pane={pane.id}
@@ -1269,18 +1269,23 @@ function TerminalPageComponent({
       onPointerDown={event => { if (quad && !focused) event.stopPropagation(); }}
       onPointerDownCapture={() => { if (!quad && !focused) setActivePane(pane.id); }}>
       {composition.error ? <span role="alert">{composition.error}</span> : preview && stream ? <button type="button" className="workspace-preview"
+        data-single-window={single || undefined}
         onClick={() => setActivePane(pane.id)} aria-label={`切换到${stream.title || stream.targetRef}`}>
-        <canvas ref={canvas => {
+        {single ? <small>更新主机可实时预览</small> : <canvas key={JSON.stringify([stream.connectionRef, stream.targetRef])} ref={canvas => {
           if (!previews) return;
           if (canvas) previews.set(stream.targetRef, canvas);
           else previews.delete(stream.targetRef);
-        }} />
+        }} />}
         <span>{stream.title || stream.targetRef}</span>
       </button> : stream ? <WorkspaceStreamPane key={slot}
-        onIndependentWindows={grouped ? () => {
-          onWorkspaceIndependent?.(group.id);
-          setIndependentHosts(previous => new Set(previous).add(stream.connectionRef));
-        } : undefined}
+        onSingleWindowMode={grouped ? active => setSingleHosts(previous => {
+          if (previous.has(stream.connectionRef) === active) return previous;
+          const next = new Set(previous);
+          if (active) next.add(stream.connectionRef);
+          else next.delete(stream.connectionRef);
+          return next;
+        }) : undefined}
+        atlasKinds={grouped ? group.members.map(item => item.kind) : undefined}
         workspaceCandidate={workspaceCandidate}
         onWorkspacePrepared={group && onWorkspacePrepared ? control => onWorkspacePrepared(group.id, control) : undefined}
         onWorkspaceReady={group && onWorkspaceReady ? () => onWorkspaceReady(group.id) : undefined}

@@ -332,8 +332,17 @@ describe('TerminalPage portrait session drawer', () => {
     expect(snapshot()).toBeUndefined();
   });
 
-  it('promotes a live browser preview without forwarding the selection tap to the browser', () => {
+  it.each([true, false])('promotes a browser without forwarding the selection tap, atlas=%s', async atlas => {
     const change = vi.fn();
+    const host = { id: 'host', daemonHostId: 'studio' };
+    const targets = ['app', 'browser'].map((streamTargetId, index) => ({
+      streamTargetId, workspaceAtlas: atlas, workspaceAtlasSlots: atlas,
+      inputTarget: { kind: 'app-window' }, streamMode: 'interactive',
+      videoTarget: { kind: 'app-window', pid: index + 1, windowId: String(index + 12),
+        appBundleId: index ? 'com.apple.Safari' : 'test.app' },
+    }));
+    const request = vi.fn(async () => ({ targets }));
+    const start = vi.fn();
     const panes = ['app', 'browser', 'empty1', 'empty2'].map((id, index) => ({
       id, size: 0.25, activeTabId: index < 2 ? id : '', tabs: index < 2 ? [{
         id, sessionId: id, content: { kind: index === 0 ? 'stream' as const : 'host-browser' as const,
@@ -342,16 +351,31 @@ describe('TerminalPage portrait session drawer', () => {
     }));
     const page = (activePaneId: string) => <TerminalPage workspaceId="work"
       workspaceLayout={{ activePaneId, panes, quadLayout: 'bottom' }} onWorkspaceLayoutChange={change}
+      workspaceHosts={[host as Host]} workspaceControls={[{ ...host, id: 'ctl', state: 'connected' } as Session]}
+      onRequestRemoteWindowTargets={request as never} onRequestRemoteWindowStreamStart={start}
+      renderRemoteWindow={props => <div data-testid="receiver">{props.workspaceAtlasFocus ?? props.pendingStreamLaunchIntent?.target.streamTargetId}</div>}
       sessions={[]} activeSession={null} sessionGroups={[]} onSwitchSession={vi.fn()} onMoveSession={vi.fn()}
       onRenameSession={vi.fn()} onCloseSession={vi.fn()} onOpenConnections={vi.fn()}
       onOpenQuickTabPicker={vi.fn()} onResize={vi.fn()} onTerminalInput={vi.fn()}
       onTerminalViewportChange={vi.fn()} quickActions={[]} shortcutActions={[]} sessionDraft="" />;
     const view = render(page('app'));
+    const verify = async (active: string, preview: string) => {
+      await waitFor(() => expect(screen.getByTestId('receiver').textContent).toBe(active));
+      const button = screen.getByRole('button', { name: '切换到' + preview });
+      expect(Boolean(button.querySelector('canvas'))).toBe(atlas);
+      expect(button.textContent?.includes('更新主机可实时预览')).toBe(!atlas);
+    };
+    await verify('app', 'browser');
     fireEvent.click(screen.getByRole('button', { name: '切换到browser' }));
     expect(change.mock.calls.at(-1)?.[0].activePaneId).toBe('browser');
     view.rerender(page('browser'));
+    await verify('browser', 'app');
     fireEvent.click(screen.getByRole('button', { name: '切换到app' }));
     expect(change.mock.calls.at(-1)?.[0].activePaneId).toBe('app');
+    view.rerender(page('app'));
+    await verify('app', 'browser');
+    if (atlas) expect(request).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
   });
 
   it('keeps a restored Chrome split unobstructed when the remote TUI directory arrives', () => {

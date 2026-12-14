@@ -16,16 +16,24 @@ it('groups active remote windows by host without renumbering gaps or counting ba
   const hidden = { ...b, tabs: [...b.tabs, ...a.tabs] };
   expect(workspaceComposition({ ...layout, panes: [a, hidden, c, d] }).groups).toEqual([
     { id: 'a', primary: 'd', members: [
-      { paneId: 'a', slot: 1, targetRef: 'one' }, { paneId: 'd', slot: 4, targetRef: 'two' },
+      { paneId: 'a', slot: 1, targetRef: 'one', kind: 'stream' }, { paneId: 'd', slot: 4, targetRef: 'two', kind: 'stream' },
     ] },
   ]);
 });
 
-it('keeps browsers, other hosts and non-quad panes separate', () => {
+it('groups an exact host browser with applications, retaining gaps, remote hosts and non-quad boundaries', () => {
   const panes = [a, pane('b', 'one', 'other'), pane('c', 'three', 'mac', 'host-browser'), d];
   expect(workspaceComposition({ ...layout, panes }).groups.map(g => [g.id, g.primary])).toEqual([
-    ['a', 'd'], ['b', 'b'], ['c', 'c'],
+    ['a', 'd'], ['b', 'b'],
   ]);
+  const browser = workspaceComposition({ ...layout, panes, activePaneId: 'c' });
+  expect(browser.signature).toBe(workspaceComposition({ ...layout, panes }).signature);
+  expect(browser.groups[0]).toEqual({ id: 'a', primary: 'c', members: [
+    { paneId: 'a', slot: 1, targetRef: 'one', kind: 'stream' },
+    { paneId: 'c', slot: 3, targetRef: 'three', kind: 'host-browser' },
+    { paneId: 'd', slot: 4, targetRef: 'two', kind: 'stream' },
+  ] });
+  expect(workspaceComposition({ ...layout, panes: [a, pane('c', 'one', 'mac', 'host-browser')] }).error).toMatch(/1.*2/);
   expect(workspaceComposition({ ...layout, panes, quadLayout: undefined }).groups.map(g => g.id)).toEqual(['a', 'b', 'c', 'd']);
 });
 

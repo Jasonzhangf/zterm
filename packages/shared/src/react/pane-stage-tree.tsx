@@ -202,7 +202,7 @@ export function PaneTreeStage<TTabId extends string>({ tree, quadLayout, profile
   }, [activeId, zoom, size.width, size.height, canvas.width, canvas.height,
     activeRect?.left, activeRect?.top, activeRect?.width, activeRect?.height]);
   return (
-    <main ref={container} data-testid="pane-stage-split" data-stage-mode={profile.mode} data-pane-tree="true" data-quad-layout={quadLayout} style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative', overflow: 'auto', margin: profile.stage.outerMargin }}>
+    <main ref={container} data-testid="pane-stage-split" data-stage-mode={profile.mode} data-pane-tree="true" style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative', overflow: 'auto', margin: profile.stage.outerMargin }}>
       <div data-testid="pane-stage-canvas" style={{ position: 'relative', ...(zoom ? { width: zoomRect.width, height: zoomRect.height } : canvas) }}>
         {slots.filter(slot => panes.has(slot.id)).map(slot => (
           <Fragment key={slot.mountKey ?? slot.id}>{renderFrame(slot, { position: 'absolute', ...(zoom === slot.id ? zoomRect : panes.get(slot.id)!) }, Boolean(zoom && zoom !== slot.id))}</Fragment>

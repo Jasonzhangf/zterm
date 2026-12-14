@@ -84,11 +84,17 @@ mod tests {
     #[test]
     fn manifest_projects_only_declared_geometry_policies() {
         let mut row = json!({"windowId":"12","pid":7,
+            "ownerName":"Google Chrome","appBundleId":"com.google.Chrome",
             "frame":{"x":0,"y":0,"width":300,"height":200}});
-        assert!(build_manifest_from_window(&row, "now")
-            .unwrap()
-            .get("geometryPolicy")
-            .is_none());
+        let legacy = build_manifest_from_window(&row, "now").unwrap();
+        for field in [
+            "geometryPolicy",
+            "workspaceAtlas",
+            "workspaceAtlasSlots",
+            "workspaceTransactions",
+        ] {
+            assert!(legacy.get(field).is_none());
+        }
         for policy in ["adapt", "preserve"] {
             row["workspaceTransactions"] = json!(true);
             row["workspaceAtlas"] = json!(policy == "adapt");
@@ -100,6 +106,9 @@ mod tests {
             assert_eq!(target["workspaceTransactions"], true);
             assert_eq!(target["geometryPolicy"], policy);
             assert_eq!(target["streamTargetId"], "app-window:7:12");
+            assert_eq!(target["videoTarget"]["kind"], "app-window");
+            assert_eq!(target["videoTarget"]["appBundleId"], "com.google.Chrome");
+            assert_eq!(target["videoTarget"]["ownerName"], "Google Chrome");
         }
     }
 

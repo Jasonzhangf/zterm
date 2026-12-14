@@ -40,7 +40,7 @@ it('loads a saved single-screen draft without turning the unused slots into a sp
   expect(commit.mock.calls[0][0].quadLayout).toBeUndefined();
 });
 
-it('waits for every independent receiver when a legacy host splits a group', async () => {
+it('commits a four-window layout with a browser from one host acknowledgement', async () => {
   const commit = vi.fn();
   const { result } = renderHook(() => useWorkspaceEditor(page, commit));
   const send = (...args: Parameters<typeof result.current.send>) => act(() => result.current.send(...args));
@@ -48,19 +48,17 @@ it('waits for every independent receiver when a legacy host splits a group', asy
   const panes = result.current.editor!.layout.panes;
   for (const pane of panes.slice(1)) {
     send('choose', { pane: pane.id });
-    send('bind', { content: { kind: 'stream', connectionRef: 'one', targetRef: pane.id } });
+    send('bind', { content: { kind: pane === panes[1] ? 'host-browser' : 'stream', connectionRef: 'one', targetRef: pane.id } });
   }
   send('apply');
   const attempt = result.current.editor!.attempt!.id;
-  send('independent', { attempt, group: 'A' });
+  expect([...result.current.editor!.attempt!.pending]).toEqual(['A']);
   const control = { commit: vi.fn(async () => {}), cancel: vi.fn(async () => {}) };
-  for (const pane of panes) {
-    expect(control.commit).not.toHaveBeenCalled();
-    send('prepared', { attempt, group: pane.id, control });
-    send('ready', { attempt, group: pane.id });
-  }
+  send('prepared', { attempt, group: 'A', control });
+  expect(control.commit).not.toHaveBeenCalled();
+  send('ready', { attempt, group: 'A' });
   await act(async () => {});
-  expect(control.commit).toHaveBeenCalledTimes(4);
+  expect(control.commit).toHaveBeenCalledOnce();
   expect(commit).toHaveBeenCalledOnce();
 });
 

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useState, type ComponentProps } from 'react';
+import type { ComponentProps } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WORKSPACE_STREAM_SELECTION, WorkspaceStreamPane } from './WorkspaceStreamPane';
 import { RemoteWindowOverlay } from '../components/terminal/RemoteWindowOverlay';
-import { WorkspaceControlsProvider } from '../components/terminal/WorkspaceControls';
+import { WorkspaceControls, WorkspaceControlsProvider } from '../components/terminal/WorkspaceControls';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -24,14 +24,14 @@ function atlasTestHost(fault?: string) {
   const failure = vi.fn();
   const ready = vi.fn();
   const prepared = vi.fn();
-  const independent = vi.fn();
+  const singleWindow = vi.fn();
   const playing = vi.fn();
   const invalidate = vi.fn();
   const frames: Array<() => void> = [];
   const pane = (focus: string, members: string[], slots = members.map(id => Number(id.slice(-1))), candidate = true) => <WorkspaceStreamPane {...{
     slot: 'book/atlas', content: { kind: 'stream', connectionRef: 'host', targetRef: focus },
     atlasTargets: members, atlasSlots: slots, atlasFocus: focus, workspaceHosts: [host],
-    workspaceCandidate: candidate, onIndependentWindows: independent, onWorkspaceFailure: failure, onWorkspaceReady: ready, onWorkspacePrepared: prepared,
+    workspaceCandidate: candidate, onSingleWindowMode: singleWindow, onWorkspaceFailure: failure, onWorkspaceReady: ready, onWorkspacePrepared: prepared,
     workspaceControls: [{ ...host, id: 'ctl', state: 'connected' }], overlay: { requestTargets, onStreamPlaying: playing },
     renderRemoteWindow: (props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) => {
       const intent = props.pendingStreamLaunchIntent!;
@@ -44,7 +44,7 @@ function atlasTestHost(fault?: string) {
     },
     onRequestRemoteWindowStreamStart: start, select: vi.fn(),
   } as unknown as ComponentProps<typeof WorkspaceStreamPane>} />;
-  return { requestTargets, start, pane, targets, failure, ready, frames, prepared, invalidate, independent, playing };
+  return { requestTargets, start, pane, targets, failure, ready, frames, prepared, invalidate, singleWindow, playing };
 }
 
 it('registers before start and reports a later failure even after the first frame', async () => {
@@ -230,8 +230,8 @@ it.each(['absent', 'unsupported', 'mixed'])('confirms fixed positions locally wh
   expect(failure).not.toHaveBeenCalled();
 });
 
-it.each([3, 4])('hands off %i windows to independent receivers before starting or confirming a group', async count => {
-  const { pane, targets, start, prepared, independent, ready, requestTargets } = atlasTestHost('old-host');
+it.each([3, 4])('reports a single live window on an older host for %i slots and waits for its first frame', async count => {
+  const { pane, targets, start, prepared, singleWindow, ready, requestTargets } = atlasTestHost('old-host');
   for (const target of targets) {
     Reflect.deleteProperty(target, 'workspaceAtlas');
     Reflect.deleteProperty(target, 'workspaceAtlasSlots');
@@ -240,15 +240,21 @@ it.each([3, 4])('hands off %i windows to independent receivers before starting o
   const members = targets.slice(0, count).map(item => item.streamTargetId);
   const slots = [4, 1, 3, 2].slice(0, count);
   const view = render(pane('app-1', members, slots));
-  await waitFor(() => expect(independent).toHaveBeenCalledOnce());
-  expect(screen.queryByTestId('launch')).toBeNull();
-  expect(start).not.toHaveBeenCalled();
-  expect(prepared).not.toHaveBeenCalled();
+  const button = await screen.findByTestId('launch');
+  await waitFor(() => expect(singleWindow).toHaveBeenCalledWith(true));
+  fireEvent.click(button);
+  expect(start).toHaveBeenCalledOnce();
+  expect(start.mock.calls[0][1]).toBe(targets[0]);
+  expect(start.mock.calls[0][3]).not.toHaveProperty('selectedTargets');
   expect(ready).not.toHaveBeenCalled();
-  view.rerender(pane(members[count - 1], members, slots));
+  fireEvent.doubleClick(button);
+  expect(ready).toHaveBeenCalledOnce();
+  await expect(prepared.mock.calls[0][0].commit()).resolves.toBeUndefined();
+  view.rerender(pane('app-1', members, slots, false));
+  expect(screen.getByTestId('launch')).toBe(button);
   expect(requestTargets).toHaveBeenCalledOnce();
   view.unmount();
-  expect(independent).toHaveBeenCalledOnce();
+  expect(singleWindow).toHaveBeenLastCalledWith(false);
 });
 
 it('ignores late playback reports from a removed independent receiver even when its window returns', async () => {
@@ -257,16 +263,16 @@ it('ignores late playback reports from a removed independent receiver even when 
     Reflect.deleteProperty(target, 'workspaceAtlas');
     Reflect.deleteProperty(target, 'workspaceAtlasSlots');
   }
-  const view = render(pane('app-1', ['app-1'], [1], false));
+  const view = render(pane('app-1', ['app-1', 'app-2'], [1, 2], false));
   await screen.findByTestId('launch');
   const first = frames[0];
-  view.rerender(pane('app-2', ['app-2'], [1], false));
+  view.rerender(pane('app-2', ['app-1', 'app-2'], [1, 2], false));
   await screen.findByTestId('launch');
   first();
   expect(playing).not.toHaveBeenCalled();
   frames.at(-1)!();
   expect(playing).toHaveBeenCalledWith('ctl', targets[1]);
-  view.rerender(pane('app-1', ['app-1'], [1], false));
+  view.rerender(pane('app-1', ['app-1', 'app-2'], [1, 2], false));
   await screen.findByTestId('launch');
   first();
   expect(playing).toHaveBeenCalledOnce();
@@ -290,39 +296,81 @@ it('rejects extra same-app windows added after an independent window was selecte
   expect(playing).not.toHaveBeenCalled();
 });
 
-it.each([3, 4])('launches all %i legacy windows through real overlays without restarting on focus changes', async count => {
-  const { pane, targets, start } = atlasTestHost('old-host');
+it('keeps one mounted receiver when a browser starts a mixed group and a regular app takes focus', async () => {
+  const { pane, targets, start, requestTargets } = atlasTestHost();
+  Object.assign(targets[1].videoTarget, { appBundleId: 'com.google.Chrome' });
+  const show = (focus: string) => {
+    const base = pane(focus, ['app-1', 'app-2'], [1, 4], false).props;
+    return <WorkspaceStreamPane {...base} atlasKinds={['stream', 'host-browser']}
+      content={{ ...base.content, kind: focus === 'app-2' ? 'host-browser' : 'stream' }} />;
+  };
+  const view = render(show('app-2'));
+  const receiver = await screen.findByTestId('launch');
+  fireEvent.click(receiver);
+  expect(start.mock.calls[0][3].selectedTargets).toEqual(targets.slice(0, 2));
+  expect(start.mock.calls[0][3].workspaceAtlasSlots).toEqual([1, 4]);
+  view.rerender(show('app-1'));
+  expect(screen.getByTestId('launch')).toBe(receiver);
+  expect(receiver.dataset.focus).toBe('app-1');
+  view.rerender(show('app-2'));
+  expect(screen.getByTestId('launch')).toBe(receiver);
+  expect(requestTargets).toHaveBeenCalledOnce();
+});
+
+it('checks browser identity even when a regular application starts a mixed group', async () => {
+  const { pane, start } = atlasTestHost();
+  const base = pane('app-1', ['app-1', 'app-2'], [1, 4], false).props;
+  render(<WorkspaceStreamPane {...base} atlasKinds={['stream', 'host-browser']} />);
+  expect((await screen.findByRole('alert')).textContent).toContain('第 4 格');
+  expect(start).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('switches app to browser and back through the real overlay with atlas=%s', async atlas => {
+  const { pane, targets, start, singleWindow } = atlasTestHost(atlas ? undefined : 'old-host');
   for (const item of targets) {
-    Reflect.deleteProperty(item, 'workspaceAtlas');
-    Reflect.deleteProperty(item, 'workspaceAtlasSlots');
-    Object.assign(item.videoTarget, { appBundleId: 'test.' + item.streamTargetId, title: item.streamTargetId,
+    if (!atlas) {
+      Reflect.deleteProperty(item, 'workspaceAtlas');
+      Reflect.deleteProperty(item, 'workspaceAtlasSlots');
+    }
+    Object.assign(item.videoTarget, { appBundleId: item === targets[3] ? 'com.apple.Safari' : 'test.' + item.streamTargetId, title: item.streamTargetId,
       windowBoundsTopLeftPx: { x: 0, y: 0, width: 800, height: 600 } });
     Object.assign(item, { inputRoute: 'os-event', focusPolicy: 'bring-to-focus',
       capture: { source: 'ScreenCaptureKit', coordinateSpace: 'macos-top-left-px', scale: 1 } });
   }
-  const ids = targets.slice(0, count).map(item => item.streamTargetId);
+  const ids = targets.map(item => item.streamTargetId);
   const stopStream = vi.fn(async () => undefined);
+  const select = vi.fn();
   start.mockImplementation(() => new Promise(() => {}));
   function Windows({ focus }: { focus: string }) {
-    const [separate, setSeparate] = useState(false);
+    const base = pane(focus, ids, undefined, false).props;
     return <WorkspaceControlsProvider onLayout={vi.fn()} blocked={false}>
-      {(separate ? ids : [focus]).map(id => {
-        const base = pane(id, separate ? [id] : ids, undefined, false).props;
-        return <WorkspaceStreamPane {...base} key={separate ? id : 'group'} slot={id}
-          onIndependentWindows={() => setSeparate(true)}
-          overlay={{ ...base.overlay, stopStream, workspaceFocused: focus === id }}
-          renderRemoteWindow={props => <RemoteWindowOverlay {...props} />} />;
-      })}
+      <WorkspaceStreamPane {...base} content={{ ...base.content, kind: focus === ids[3] ? 'host-browser' : 'stream' }}
+        atlasKinds={['stream', 'stream', 'stream', 'host-browser']}
+        overlay={{ ...base.overlay, stopStream, workspaceFocused: true, workspaceAtlasSelect: select }}
+        renderRemoteWindow={props => <RemoteWindowOverlay {...props} />} />
+      <WorkspaceControls />
     </WorkspaceControlsProvider>;
   }
   const view = render(<Windows focus={ids[0]} />);
-  await waitFor(() => expect(start).toHaveBeenCalledTimes(count));
-  view.rerender(<Windows focus={ids[count - 1]} />);
+  await waitFor(() => expect(start).toHaveBeenCalledOnce());
+  view.rerender(<Windows focus={ids[3]} />);
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(atlas ? 1 : 2));
+  if (atlas) {
+    fireEvent.click(await screen.findByTestId('remote-window-active-app-switch-button'));
+    fireEvent.click(await screen.findByTestId('remote-window-active-app-switch-target-app-2'));
+    expect(select).toHaveBeenCalledWith('app-2');
+  }
   view.rerender(<Windows focus={ids[0]} />);
-  expect(start.mock.calls.map(call => call[1].streamTargetId).sort()).toEqual(ids);
-  expect(new Set(start.mock.calls.map(call => call[2])).size).toBe(count);
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(atlas ? 1 : 3));
+  if (atlas) {
+    expect(start.mock.calls[0][3].selectedTargets).toEqual(targets);
+    expect(singleWindow).not.toHaveBeenCalledWith(true);
+    return;
+  }
+  expect(singleWindow).toHaveBeenCalledWith(true);
+  expect(start.mock.calls.map(call => call[1].streamTargetId)).toEqual([ids[0], ids[3], ids[0]]);
   for (const call of start.mock.calls) {
-    expect(call[3].workspaceSlotId).toBe(call[1].streamTargetId);
+    expect(call[3].workspaceSlotId).toBe('book/atlas');
     expect(call[3]).not.toHaveProperty('selectedTargets');
     expect(call[3]).not.toHaveProperty('workspaceAtlasSlots');
     expect(call[3]).not.toHaveProperty('workspacePreparation');
@@ -330,14 +378,14 @@ it.each([3, 4])('launches all %i legacy windows through real overlays without re
 });
 
 it.each(['desktop', 'composite', 'duplicate'])('refuses %s instead of requesting an unsafe single window', async fault => {
-  const { pane, targets, start, independent } = atlasTestHost(fault);
+  const { pane, targets, start, singleWindow } = atlasTestHost(fault);
   for (const target of targets) {
     Reflect.deleteProperty(target, 'workspaceAtlas');
     Reflect.deleteProperty(target, 'workspaceAtlasSlots');
   }
   render(pane('app-1', ['app-1', 'app-2'], [3, 4]));
   expect((await screen.findByRole('alert')).textContent).toContain('第 4 格');
-  expect(independent).not.toHaveBeenCalled();
+  expect(singleWindow).not.toHaveBeenCalledWith(true);
   expect(start).not.toHaveBeenCalled();
 });
 
