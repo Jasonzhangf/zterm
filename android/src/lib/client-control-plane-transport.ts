@@ -12,6 +12,7 @@ interface ClientControlPlaneTransportOptions {
   mode: TraversalTransportMode;
   directoryRuntime: Pick<ClientControlDirectoryRuntime, 'isConfirmed' | 'read' | 'readStatus' | 'subscribe'>;
   openConfirmedTransport: () => BridgeTransportSocket;
+  canDialSavedTarget?: () => boolean;
   confirmationTimeoutMs?: number;
 }
 
@@ -54,11 +55,10 @@ export class ClientControlPlaneTransport implements BridgeTransportSocket {
   }
 
   private openWhenConfirmed() {
-    if (this.closed || this.inner || !this.options.directoryRuntime.isConfirmed()) {
-      return;
-    }
-    this.clearConfirmationTimer();
-    if (!this.options.directoryRuntime.read(this.options.daemonHostId)) {
+    if (this.closed || this.inner) return;
+    const confirmed = this.options.directoryRuntime.isConfirmed();
+    if (confirmed && !this.options.directoryRuntime.read(this.options.daemonHostId)) {
+      this.clearConfirmationTimer();
       this.closed = true;
       this.failureReason = `confirmed control directory has no target ${this.options.daemonHostId}`;
       this.unsubscribe?.();
@@ -69,8 +69,10 @@ export class ClientControlPlaneTransport implements BridgeTransportSocket {
 
     let inner: BridgeTransportSocket;
     try {
+      if (!confirmed && !this.options.canDialSavedTarget?.()) return;
       inner = this.options.openConfirmedTransport();
     } catch (error) {
+      this.clearConfirmationTimer();
       this.closed = true;
       const message = error instanceof Error ? error.message : String(error);
       this.failureReason = `confirmed transport configuration failed: ${message}`;
@@ -79,6 +81,7 @@ export class ClientControlPlaneTransport implements BridgeTransportSocket {
       this.onclose?.({ code: 4409, reason: this.failureReason });
       return;
     }
+    this.clearConfirmationTimer();
     this.inner = inner;
     if (this.bulkChannelRequested) {
       inner.enableBulkChannel?.();

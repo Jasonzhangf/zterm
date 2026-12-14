@@ -3,26 +3,56 @@ import { createPortal } from 'react-dom';
 import './workspace.css';
 
 export interface WorkspaceTabItem { id: string; title: string; active: boolean }
-export function WorkspaceTabStrip({ tabs, onSelect, onAdd, actions }: {
+export function WorkspaceTabStrip({ tabs, onSelect, onAdd, onSplit, actions }: {
   tabs: WorkspaceTabItem[];
   onSelect: (id: string) => void;
   onAdd: () => void;
+  onSplit?: (direction: 'right' | 'down') => void;
   actions?: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<'split' | 'menu' | null>(null);
   const active = useRef<HTMLButtonElement>(null);
+  const strip = useRef<HTMLElement>(null);
   const current = tabs.find(tab => tab.active);
-  useEffect(() => { active.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [current?.id]);
-  return <nav aria-label="工作区标签" className="workspace-strip">
+  useEffect(() => { active.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [current?.id, current?.title]);
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = () => setOpen(null);
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') dismiss(); };
+    window.addEventListener('keydown', key);
+    window.addEventListener('resize', dismiss);
+    return () => {
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('resize', dismiss);
+    };
+  }, [open]);
+  const bounds = open && strip.current?.getBoundingClientRect();
+  return <nav ref={strip} aria-label="工作区标签" className="workspace-strip">
     <div className="workspace-tabs">{tabs.map(tab => <button ref={tab.active ? active : null} key={tab.id} type="button"
-      aria-current={tab.active ? 'page' : undefined} onClick={() => onSelect(tab.id)}>{tab.title}</button>)}</div>
+      title={tab.title} aria-current={tab.active ? 'page' : undefined} onClick={() => onSelect(tab.id)}>{tab.title}</button>)}</div>
     <button type="button" aria-label="新建工作区" onClick={onAdd}>＋</button>
-    {actions && <button type="button" aria-label="工作区菜单" aria-expanded={open} onClick={() => setOpen(true)}>•••</button>}
-    {open && createPortal(<div className="workspace-backdrop" onClick={() => setOpen(false)}>
-      <section role="dialog" aria-label="工作区菜单" className="workspace-menu">
-        {tabs.map(tab => <button type="button" key={tab.id} onClick={() => onSelect(tab.id)} aria-current={tab.active ? 'page' : undefined}>{tab.title}</button>)}
-        {actions}
-        <button type="button" onClick={() => setOpen(false)}>取消</button>
+    {onSplit && <button type="button" aria-label="分屏" aria-expanded={open === 'split'} onClick={() => setOpen('split')}>
+      <svg width="19" height="16" viewBox="0 0 20 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+        <rect x="1" y="1" width="18" height="14" rx="3"/><path d="M1 8h18"/>
+      </svg><span className="workspace-split-label">分屏</span>
+    </button>}
+    {actions && <button type="button" aria-label="工作区菜单" aria-expanded={open === 'menu'} onClick={() => setOpen('menu')}>•••</button>}
+    {open && bounds && createPortal(<div className="workspace-backdrop"
+      onPointerDown={event => event.stopPropagation()}
+      onClick={event => { event.stopPropagation(); if (event.target === event.currentTarget) setOpen(null); }}>
+      <section role="dialog" aria-label={open === 'split' ? '选择分屏方向' : '工作区菜单'}
+        className={open === 'split' ? 'workspace-menu workspace-popover workspace-split-options' : 'workspace-menu workspace-popover'}
+        style={{ right: Math.max(6, Math.min(innerWidth - bounds.right, innerWidth - (open === 'split' ? 162 : 250))),
+          top: Math.min(bounds.bottom + 4, innerHeight / 2) }}
+        onClick={event => { if ((event.target as Element).closest('button')) setOpen(null); }}>
+        {open === 'split' ? <>
+          <button type="button" onClick={() => onSplit?.('down')}>上下分屏</button>
+          <button type="button" onClick={() => onSplit?.('right')}>左右分屏</button>
+        </> : <>
+          {tabs.map(tab => <button type="button" key={tab.id} onClick={() => onSelect(tab.id)} aria-current={tab.active ? 'page' : undefined}>{tab.title}</button>)}
+          {actions}
+        </>}
+        <button type="button" onClick={() => setOpen(null)}>取消</button>
       </section>
     </div>, document.body)}
   </nav>;

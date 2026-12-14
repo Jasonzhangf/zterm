@@ -22,6 +22,8 @@ export interface RemoteWindowDualStreamState {
   revision: number;
   activeTargetId: string | null;
   pendingTargetId: string | null;
+  /** A superseded request was accepted, so the old input target is no longer known. */
+  unresolvedAcceptance?: boolean;
   focusStreamId: string | null;
   overviewCropTargetId: string | null;
   error: RemoteWindowDualStreamError | null;
@@ -76,6 +78,7 @@ export const REMOTE_WINDOW_DUAL_STREAM_TRANSITION_TABLE: readonly FsmTransitionR
         state: 'switch-requested',
         phase: 'switch-requested',
         revision: m.revision + 1,
+        unresolvedAcceptance: m.phase === 'focus-updating' || m.unresolvedAcceptance === true,
         pendingTargetId: ev.targetId,
         overviewCropTargetId: null,
         error: null,
@@ -151,6 +154,7 @@ export const REMOTE_WINDOW_DUAL_STREAM_TRANSITION_TABLE: readonly FsmTransitionR
       state: 'focus-committed',
       phase: 'focus-committed',
       activeTargetId: m.pendingTargetId,
+      unresolvedAcceptance: false,
       pendingTargetId: null,
       overviewCropTargetId: null,
     }),
@@ -174,6 +178,7 @@ export const REMOTE_WINDOW_DUAL_STREAM_TRANSITION_TABLE: readonly FsmTransitionR
   {
     from: ['switch-requested', 'overview-crop-visible', 'focus-updating', 'focus-ready', 'error'],
     on: 'RESET_SWITCH',
+    guard: (m) => !m.unresolvedAcceptance,
     to: 'focus-committed',
     reduce: (m) => ({
       ...m,

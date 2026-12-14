@@ -22,12 +22,15 @@ export function WorkspaceStreamPane({ slot, content, overlay, workspaceControls 
   const [launch, setLaunch] = useState<Launch | null>(() => incoming && incoming.target.streamTargetId === content.targetRef
     && controls.some(item => item.id === incoming.sessionId) ? incoming : null);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [registrationExpired, setRegistrationExpired] = useState(false);
   const [error, setError] = useState('');
   const session = controls.find(item => item.id === (launch?.sessionId ?? pendingId))
     ?? (!pendingId && !launch ? controls.find(item => item.state === 'connected') : undefined);
   const connectedId = session?.state === 'connected' ? session.id : null;
-  const pendingError = !launch && (session?.state === 'error' || session?.state === 'disconnected')
-    && session.lastError?.trim();
+  // Transport state owns the connection deadline. Do not latch a transient
+  // failure in the pane: a successful reconnect can arrive without remounting.
+  const pendingError = !launch && (session?.state === 'error' || session?.state === 'disconnected' || session?.state === 'closed')
+    && (session.lastError?.trim() || '主机连接已中断');
   const requested = useRef<string | null>(null);
   const requestTargets = overlay.requestTargets;
   useEffect(() => {
@@ -41,15 +44,15 @@ export function WorkspaceStreamPane({ slot, content, overlay, workspaceControls 
       setError(cause instanceof Error ? cause.message : '无法连接主机');
     }
   }, [host, connectedId, launch, error, onPrepareStreamHost]);
+  // Bound only the wait for the requested control ID to appear in the
+  // session store. A registered control may still be racing network paths.
+  const awaitingRegistration = Boolean(pendingId && !launch && !session);
   useEffect(() => {
-    if (!pendingId || launch || connectedId) return;
-    if (pendingError) {
-      setError(pendingError);
-      return;
-    }
-    const timer = window.setTimeout(() => setError('连接主机超时'), 12000);
+    if (!awaitingRegistration) return;
+    setRegistrationExpired(false);
+    const timer = window.setTimeout(() => setRegistrationExpired(true), 12000);
     return () => window.clearTimeout(timer);
-  }, [pendingId, launch, connectedId, pendingError]);
+  }, [awaitingRegistration, pendingId]);
   useEffect(() => {
     if (launch || !connectedId || error || !requestTargets) return;
     let current = true;
@@ -64,7 +67,7 @@ export function WorkspaceStreamPane({ slot, content, overlay, workspaceControls 
     return () => { current = false; };
   }, [connectedId, content.kind, content.targetRef, error, launch, requestTargets]);
   const message = !host ? '找不到上次连接的主机' : !requestTargets || !renderRemoteWindow || !onRequestRemoteWindowStreamStart
-    ? '当前版本不支持串流' : pendingError || error;
+    ? '当前版本不支持串流' : pendingError || error || (awaitingRegistration && registrationExpired && '连接主机超时');
   if (message || !launch || !renderRemoteWindow || !onRequestRemoteWindowStreamStart) {
     return <div className="workspace-empty">
       {overlay.workspaceTabs}

@@ -1,7 +1,7 @@
 import { buildEmptyScheduleState } from '@zterm/shared';
 import { resolveTerminalRequestWindowLines } from '../lib/mobile-config';
 import type { BridgeSettings } from '../lib/bridge-settings';
-import { resolveTraversalConfigFromHost } from '../lib/traversal/config';
+import { buildTraversalPlanCached, resolveTraversalConfigFromHost } from '../lib/traversal/config';
 import { createClientDaemonTraversalSocket } from '../lib/client-daemon-connection';
 import {
   defaultClientControlDirectoryRuntime,
@@ -464,6 +464,13 @@ export function buildTraversalSocketForHostRuntime(options: {
     daemonHostId,
     mode: options.bridgeSettings.transportMode,
     directoryRuntime: defaultClientControlDirectoryRuntime,
+    // A delayed directory must not gate an already addressable daemon. Use
+    // the same plan as the socket so RTC-only policies stay RTC-only.
+    canDialSavedTarget: () => {
+      const { target, settings } = resolveTraversalConfigFromHost(options.host, options.bridgeSettings);
+      return buildTraversalPlanCached(target, settings).candidates.some(route => route.kind === 'ws'
+        && (route.path === 'lan' || route.path === 'tailscale'));
+    },
     openConfirmedTransport,
   });
 }

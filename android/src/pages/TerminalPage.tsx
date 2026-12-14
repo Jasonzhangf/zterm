@@ -1,5 +1,6 @@
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
+import { formatRemoteWindowAppName } from '@zterm/shared';
 import { useTerminalPipEligibility } from '../hooks/useTerminalPipEligibility';
 import { createSessionViewportModeStore } from '../lib/session-viewport-mode-store';
 import { TerminalHeader } from '../components/terminal/TerminalHeader';
@@ -1211,12 +1212,10 @@ function TerminalPageComponent({
       && sessions.some(session => session.id === tab.sessionId)) onSwitchSession(tab.sessionId);
   };
   const tabs = workspaceTabs && onWorkspaceSelect && onWorkspaceAdd && workspaceId && onAddWorkspaceContent
-    ? <WorkspaceTabStrip tabs={workspaceTabs} onSelect={onWorkspaceSelect} onAdd={onWorkspaceAdd} actions={<>
+    ? <WorkspaceTabStrip tabs={workspaceTabs} onSelect={onWorkspaceSelect} onAdd={onWorkspaceAdd}
+      onSplit={workspace.panes.length < currentMaxSplitCount
+        ? direction => splitPane(workspace.activePaneId, direction) : undefined} actions={<>
       <button type="button" onClick={() => onAddWorkspaceContent(workspace.activePaneId)}>选择面板内容</button>
-      {workspace.panes.length < currentMaxSplitCount && <>
-        <button type="button" onClick={() => splitPane(workspace.activePaneId, 'right')}>左右分屏</button>
-        <button type="button" onClick={() => splitPane(workspace.activePaneId, 'down')}>上下分屏</button>
-      </>}
       {splitVisible && <button type="button" onClick={() => closePane(workspace.activePaneId)}>关闭当前面板</button>}
       {workspaceTabs.length > 1 && <button type="button" onClick={() => onWorkspaceClose?.(workspaceId)}>关闭当前标签</button>}
       <label><input type="checkbox" checked={Boolean(workspaceAutoRestore)}
@@ -1245,7 +1244,10 @@ function TerminalPageComponent({
         overlay={{ ...sharedRemoteWindowSlotProps, workspaceFocused: focused, workspaceTabs: focused ? tabs : null,
           pendingStreamLaunchIntent: focused ? pendingStreamLaunchIntent : null,
           onStreamPlaying: (sessionId, target) => {
-            if (workspaceId) onWorkspaceStreamPlaying?.(workspaceId, pane.id, tab!.id, target.streamTargetId);
+            const app = formatRemoteWindowAppName(target);
+            const title = target.videoTarget.title?.trim();
+            if (workspaceId) onWorkspaceStreamPlaying?.(workspaceId, pane.id, tab!.id, target.streamTargetId,
+              title && title !== app ? `${app} · ${title}` : app);
             onStreamPlaying?.(sessionId, target);
           },
           onExplicitClose: () => closePane(pane.id),
@@ -1274,7 +1276,11 @@ function TerminalPageComponent({
       data-terminal-shell-skin={effectiveTerminalShellSkin}
       data-workspace-id={workspaceId}
     >
-      {tabs && !tabsInStream ? <div className="workspace-header">{tabs}</div> : null}
+      {tabs && !tabsInStream ? (
+        <div className="workspace-header" style={isAndroid ? { paddingTop: headerTopInsetPx + 4 } : undefined}>
+          {tabs}
+        </div>
+      ) : null}
       {remoteWindowInputNotice ? (
         <RemoteWindowInputNoticeBanner
           notice={remoteWindowInputNotice}

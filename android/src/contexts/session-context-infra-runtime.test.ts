@@ -113,7 +113,25 @@ describe('applySessionActionRuntime', () => {
     defaultClientControlDirectoryRuntime.clear();
   });
 
-  it('waits for Relay control directory before using saved direct candidates on a route-aware daemon target', async () => {
+  it.each([
+    { bridgeHost: '100.66.1.82' },
+    { bridgeHost: '', tailscaleHost: '100.66.1.82' },
+    { bridgeHost: '', relayEndpointCandidates: [{ id: 'ts', kind: 'tailscale' as const, host: '100.66.1.82',
+        port: 3333, authRequired: true, lastSeenAt: '2026-07-18T00:00:00.000Z' }] },
+  ])('opens saved Tailscale alongside RTC without waiting for a stalled Relay directory: %j', async route => {
+    const socket = buildTraversalSocketForHostRuntime({
+      host: buildHost({ ...route, daemonHostId: 'mac-studio', relayHostId: 'mac-studio', transportMode: 'auto' }),
+      bridgeSettings: buildRelayBridgeSettings(), transportRole: 'session',
+    });
+    await Promise.resolve();
+    const [target, settings, options] = readTraversalSocketConstructorCall();
+    expect(options).toMatchObject({ requireOpenConfirmation: true, monitorStandby: true });
+    expect(buildTraversalPlan(target, settings).candidates.map(c => c.path)).toEqual(
+      expect.arrayContaining(['tailscale', 'rtc-direct']));
+    socket.close();
+  });
+
+  it('uses a directory confirmed before the first dispatch in preference to stale saved candidates', async () => {
     const host = buildHost({
       daemonHostId: 'mac-studio',
       relayHostId: 'mac-studio',

@@ -94,6 +94,23 @@ describe('useWorkspaceBook', () => {
     expect(renderHook(() => useWorkspaceBook()).result.current.book.autoRestore).toBe(false);
   });
 
+  it('keeps a confirmed title per pane, rejects background callbacks and restores it', () => {
+    const { result, unmount } = renderHook(() => useWorkspaceBook());
+    const id = result.current.activePage.id;
+    const pane = result.current.activePage.layout.activePaneId;
+    act(() => result.current.attachContent(id, pane, 's1', {
+      kind: 'stream', connectionRef: 'studio', targetRef: 'editor',
+    }));
+    const tab = result.current.activePage.layout.panes[0]!.activeTabId;
+    act(() => result.current.confirmTarget(id, pane, tab, 'editor', 'Editor · alpha'));
+    expect(result.current.activePage.layout.panes[0]!.tabs[0]?.content).toMatchObject({ title: 'Editor · alpha' });
+    act(() => result.current.createWorkspace());
+    act(() => result.current.confirmTarget(id, pane, tab, 'late', 'Editor · late'));
+    unmount();
+    expect(renderHook(() => useWorkspaceBook()).result.current.book.pages[0]!.layout.panes[0]?.tabs[0]?.content)
+      .toMatchObject({ targetRef: 'editor', title: 'Editor · alpha' });
+  });
+
   it('attaches a selected stream reference to the originating pane without changing other panes', () => {
     const { result } = renderHook(() => useWorkspaceBook());
     const workspaceId = result.current.activePage.id;

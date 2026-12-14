@@ -550,6 +550,12 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         onopen: () => {
           if (attempt.advanced || this.closedByClient) return;
           if (this.raceHello) {
+            // The physical connection completed. This lane is now waiting
+            // for mux-ready, just like the first open lane.
+            if (attempt.timer !== null) this.platform.timers.clearTimeout(attempt.timer);
+            attempt.timer = this.platform.timers.setTimeout(() => {
+              failAttempt(attempt, 'mux-ready confirmation timeout', 'error');
+            }, OPEN_CONFIRMATION_TIMEOUT_MS);
             try { attempt.backend.send(this.raceHello); }
             catch { failAttempt(attempt, 'mux-hello send failed', 'error'); }
             return;

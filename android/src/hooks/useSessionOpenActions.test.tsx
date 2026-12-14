@@ -187,6 +187,20 @@ describe('useSessionOpenActions explicit-open truth', () => {
     }));
   });
 
+  it.each(['connecting', 'reconnecting', 'connected'])('reuses an existing %s control on workspace return', state => {
+    const host = { id: 'saved', name: 'Studio', bridgeHost: '100.66.1.82', bridgePort: 3333,
+      daemonHostId: 'studio', authToken: '', authType: 'password' as const,
+      tags: [], pinned: false, createdAt: 1, sessionName: '' };
+    const harness = createOptions({ hosts: [host], sessions: [
+      { ...host, id: 'live', sessionName: '__zterm_stream_control__', state },
+    ] });
+    const { result } = renderHook(() => useSessionOpenActions(harness.options as any));
+    expect(result.current.handlePrepareStreamHost(host)).toBe('live');
+    expect(harness.spies.createSession).not.toHaveBeenCalled();
+    expect(harness.spies.reconnectSession).not.toHaveBeenCalled();
+    expect(harness.spies.closeSession).not.toHaveBeenCalled();
+  });
+
   it('reopens only the failed control using the newly saved host on explicit selection', () => {
     const host = { id: 'saved', name: 'Air', bridgeHost: '100.127.23.27', bridgePort: 3333,
       daemonHostId: 'daemon-a', authToken: 'updated', authType: 'password' as const,

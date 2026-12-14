@@ -175,7 +175,7 @@ export type TerminalSplitPaneId = 'primary' | 'secondary';
 
 export type WorkspaceContent =
   | { kind: 'tui'; sessionId: string; connectionRef?: string }
-  | { kind: 'stream' | 'host-browser'; connectionRef: string; targetRef: string };
+  | { kind: 'stream' | 'host-browser'; connectionRef: string; targetRef: string; title?: string };
 
 export interface AndroidWorkspaceTab extends WorkspaceTab {
   sessionId: string;
