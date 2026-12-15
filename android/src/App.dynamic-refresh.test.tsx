@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildConnectionConfigShareLink } from '@zterm/shared';
 import App from './App';
 import { STORAGE_KEYS } from './lib/types';
+import { loadWorkspaceLayout } from './lib/workspace-persistence';
 import { createNetworkIdentityRuntime } from './lib/network-identity';
 import { claimZtermVerificationDownload } from './lib/zterm-verification-queue';
 
@@ -1460,6 +1461,24 @@ describe('App dynamic refresh matrix', () => {
     fireEvent.click(screen.getByText('添加面板内容'));
     expect(connectionsPageHarness.readProps()?.workspacePicker).toBe(true);
   }
+
+  it('saves the selected browser identity from the pane picker before playback starts', () => {
+    const session = makeSession('s1', 1);
+    sessionHarness.update({ sessions: [session], activeSessionId: session.id, connectedCount: 1 }, session);
+    hostHarness.setHosts([{ id: session.hostId, name: 'Mac', bridgeHost: session.bridgeHost,
+      bridgePort: session.bridgePort, sessionName: '', createdAt: 1 }]);
+    render(<AppContent bridgeSettings={{ servers: [] } as any} setBridgeSettings={vi.fn()} />);
+    openContentPicker();
+    const videoTarget = { title: 'Draft', appBundleId: 'org.browser', ownerName: 'Browser' };
+    act(() => connectionsPageHarness.readProps().onConnectStreamTarget(session.id, {
+      streamTargetId: 'window-42', videoTarget,
+    }, 'host-browser'));
+    fireEvent.change(screen.getByRole('textbox', { name: '布局名称' }), { target: { value: '浏览器' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存布局' }));
+    expect(loadWorkspaceLayout('浏览器')?.panes[0]?.tabs[0]?.content).toEqual({
+      kind: 'host-browser', connectionRef: session.hostId, targetRef: 'window-42', ...videoTarget,
+    });
+  });
 
   it('projects active Sessions in the pane picker without reviving group management or tab persistence', async () => {
     localStorage.setItem(STORAGE_KEYS.ACTIVE_PAGE, JSON.stringify({ kind: 'connections' }));

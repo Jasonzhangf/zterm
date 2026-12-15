@@ -1,6 +1,7 @@
 import {
   createDefaultWorkspaceState,
   distributeEvenPaneSizes,
+  sessionSemanticOwnersMatch,
   type SplitTreeNode,
 } from '@zterm/shared';
 import {
@@ -8,6 +9,9 @@ import {
   type AndroidWorkspacePane,
   type AndroidWorkspaceState,
   type AndroidWorkspaceTab,
+  type Host,
+  type RemoteWindowStreamTargetManifest,
+  type Session,
   type TerminalLayoutState,
   type WorkspaceBook,
   type WorkspaceContent,
@@ -59,6 +63,28 @@ export function listWorkspaceLayouts(): string[] {
   return [...readNamedLayouts().keys()];
 }
 
+type StreamContent = Exclude<WorkspaceContent, { kind: 'tui' }>;
+
+
+export function workspaceStreamMetadata(value: Pick<StreamContent, 'title' | 'appBundleId' | 'ownerName'>) {
+  return {
+    ...(typeof value.title === 'string' && value.title.trim() ? { title: value.title.trim() } : {}),
+    ...(typeof value.appBundleId === 'string' && value.appBundleId.trim() ? { appBundleId: value.appBundleId.trim() } : {}),
+    ...(typeof value.ownerName === 'string' && value.ownerName.trim() ? { ownerName: value.ownerName.trim() } : {}),
+  };
+}
+
+export function workspaceStreamHost(hosts: readonly Host[], session: Session) {
+  const matches = hosts.filter(host => sessionSemanticOwnersMatch(host, session));
+  return matches.find(host => host.id === session.hostId) ?? (matches.length === 1 ? matches[0] : undefined);
+}
+
+export function workspaceStreamSelection(
+  connectionRef: string, target: RemoteWindowStreamTargetManifest, kind: StreamContent['kind'],
+): StreamContent {
+  return { kind, connectionRef, targetRef: target.streamTargetId, ...workspaceStreamMetadata(target.videoTarget) };
+}
+
 function normalizeWorkspaceContent(input: unknown): WorkspaceContent {
   if (!input || typeof input !== 'object') throw new Error('workspace content must be an object');
   const value = input as Partial<WorkspaceContent>;
@@ -69,7 +95,7 @@ function normalizeWorkspaceContent(input: unknown): WorkspaceContent {
     && typeof value.connectionRef === 'string' && value.connectionRef.trim()
     && typeof value.targetRef === 'string' && value.targetRef.trim()) {
     return { kind: value.kind, connectionRef: value.connectionRef.trim(), targetRef: value.targetRef.trim(),
-      ...(typeof value.title === 'string' && value.title.trim() ? { title: value.title.trim() } : {}) };
+      ...workspaceStreamMetadata(value) };
   }
   throw new Error('workspace content has an invalid kind or stable reference');
 }

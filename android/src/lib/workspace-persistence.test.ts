@@ -38,7 +38,8 @@ describe('workspace-persistence', () => {
   });
 
   it('whitelists stable layout fields and keeps a valid snapshot after an invalid overwrite', () => {
-    const content = { kind: 'stream' as const, connectionRef: 'host', targetRef: 'app', password: 'secret', socket: 'live' };
+    const content = { kind: 'stream' as const, connectionRef: 'host', targetRef: 'app',
+      appBundleId: ' org.editor ', ownerName: ' Editor ', password: 'secret', socket: 'live' };
     const tab = { id: 'slot', sessionId: 'runtime-only', content };
     const layout = { activePaneId: 'p', panes: [{ id: 'p', size: 1, activeTabId: tab.id, tabs: [tab] }] };
     expect(loadWorkspaceLayout('unknown')).toBeNull();
@@ -48,7 +49,8 @@ describe('workspace-persistence', () => {
     expect(listWorkspaceLayouts()).toEqual(['__proto__']);
     expect(() => saveWorkspaceLayout('__proto__', { ...layout, panes: [] })).toThrow();
     expect(loadWorkspaceLayout('__proto__')?.panes[0]?.tabs[0]).toEqual({
-      id: 'slot', sessionId: 'slot', content: { kind: 'stream', connectionRef: 'host', targetRef: 'app' },
+      id: 'slot', sessionId: 'slot', content: { kind: 'stream', connectionRef: 'host', targetRef: 'app',
+        appBundleId: 'org.editor', ownerName: 'Editor' },
     });
     expect(localStorage.getItem(localStorage.key(0)!)).not.toMatch(/runtime-only|secret|live/);
   });

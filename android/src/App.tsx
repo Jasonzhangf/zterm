@@ -1,7 +1,6 @@
 import {
   canSessionSendConnectedControl,
   generateWorkspaceId,
-  sessionSemanticOwnersMatch,
   isSessionOpenRuntimeEntry,
 } from '@zterm/shared';
 import { rememberPlayingStream } from './pages/connections-page-helpers';
@@ -63,6 +62,7 @@ import { ConnectionPropertiesPage } from './pages/ConnectionPropertiesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TerminalPage } from './pages/TerminalPage';
 import { useWorkspaceBook, type WorkspaceStreamSelection } from './hooks/useWorkspaceBook';
+import { workspaceStreamHost, workspaceStreamSelection } from './lib/workspace-persistence';
 import { useWorkspaceEditor } from './hooks/useWorkspaceEditor';
 import { useWorkspaceEditorBack } from './hooks/useWorkspaceEditorBack';
 import { WorkspaceLayoutEditor } from './pages/WorkspaceLayoutEditor';
@@ -845,13 +845,15 @@ export function AppContent({
     sessionId: string,
     target: import('./lib/types').RemoteWindowStreamTargetManifest,
     kind: 'stream' | 'host-browser' = 'stream',
+    catalog?: import('./lib/types').RemoteWindowStreamTargetManifest[],
   ) => {
     const origin = workspacePickerOriginRef.current;
     if (!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.paneId) return;
     const session = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === sessionId);
-    const host = session && homeSavedConnections.find(candidate => sessionSemanticOwnersMatch(candidate, session));
+    const host = session && workspaceStreamHost(homeSavedConnections, session);
     if (!host) throw new Error(`Workspace stream session ${sessionId} is no longer available`);
-    edit('bind', { content: { kind, connectionRef: host.id, targetRef: target.streamTargetId, title: target.videoTarget.title } });
+    edit('bind', { content: workspaceStreamSelection(host.id, target, kind),
+      catalog: catalog?.map(item => workspaceStreamSelection(host.id, item, kind)) });
     workspacePickerOriginRef.current = null;
   };
 
@@ -897,7 +899,7 @@ export function AppContent({
 
   const handleStreamPlaying = useCallback((sessionId: string, target: import('./lib/types').RemoteWindowStreamTargetManifest) => {
     const session = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === sessionId);
-    const host = session && homeSavedConnections.find(candidate => sessionSemanticOwnersMatch(candidate, session));
+    const host = session && workspaceStreamHost(homeSavedConnections, session);
     if (host) rememberPlayingStream(host, target);
   }, [runtimeRefs.sessionsRef, homeSavedConnections]);
 

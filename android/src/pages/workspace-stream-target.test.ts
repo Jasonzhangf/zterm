@@ -56,3 +56,20 @@ describe('workspace stream target resolution', () => {
     expect(resolveWorkspaceVirtualDisplaySize(makeTarget('physical', 'display:1', 'com.apple.finder'), { width: 1280, height: 800 })).toBeNull();
   });
 });
+
+it('resolves by application after restart and never follows an ID recycled by another application', () => {
+  const old = 'app-window:11:99';
+  const other = makeTarget(old, '99', 'org.other', 11);
+  const live = makeTarget('app-window:34:123', '123', 'org.chat', 34);
+  live.videoTarget.ownerName = 'ChatGPT';
+  const another = makeTarget('app-window:34:124', '124', 'org.chat', 34);
+  const saved = { appBundleId: 'org.chat', ownerName: 'ChatGPT' };
+  expect(resolveWorkspaceStreamTarget([other, live], old, 'stream', saved)).toBe(live);
+  other.videoTarget.ownerName = 'Other';
+  expect(resolveWorkspaceStreamTarget([other, live], old, 'stream', { title: 'ChatGPT · Chat' })).toBe(live);
+  expect(resolveWorkspaceStreamTarget([other], old, 'stream', saved)).toBeNull();
+  expect(resolveWorkspaceStreamTarget([live], old, 'stream', { title: 'ChatGPT · Chat' })).toBe(live);
+  expect(resolveWorkspaceStreamTarget([live, another], another.streamTargetId, 'stream', saved)).toBe(another);
+  expect(resolveWorkspaceStreamTarget([live, another], old, 'stream', saved)).toBe(live);
+  expect(resolveWorkspaceStreamTarget([live], old, 'host-browser', saved)).toBeNull();
+});

@@ -3,10 +3,157 @@ import { act, renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { useWorkspaceEditor } from './useWorkspaceEditor';
 import { closeQuadPane, setQuadLayout } from '../lib/workspace-split-tree';
-import type { WorkspaceBookPage } from '../lib/types';
+import type { WorkspaceBookPage, WorkspaceContent } from '../lib/types';
 const page: WorkspaceBookPage = { id: 'one', title: 'work', layout: { activePaneId: 'A',
   panes: [{ id: 'A', size: 1, activeTabId: 'a', tabs: [{ id: 'a', sessionId: 'a',
     content: { kind: 'stream', connectionRef: 'one', targetRef: 'app1' } }] }] } };
+
+const windowTarget = { kind: 'stream' as const, connectionRef: 'one', targetRef: 'app-window:11:1',
+  appBundleId: 'org.editor', ownerName: 'Editor', title: 'Before' };
+
+function editWindows(...windows: WorkspaceContent[]) {
+  const layout = setQuadLayout({ activePaneId: 'A', panes: [
+    ...page.layout.panes, ...windows.map((content, index) => ({
+      id: 'slot' + index, size: 1, activeTabId: 'active',
+      tabs: [{ id: 'hidden', sessionId: 'hidden' }, { id: 'active', sessionId: 'saved', content }],
+    })),
+  ] }, 'left');
+  const commit = vi.fn();
+  const { result } = renderHook(() => useWorkspaceEditor({ ...page, layout }, commit));
+  const send = (...args: Parameters<typeof result.current.send>) => act(() => result.current.send(...args));
+  return { layout, commit, result, send };
+}
+
+it.each(['apply', 'back'] as const)('refreshes the exact sibling in place and preserves the edited pane on %s', event => {
+  const target = { ...windowTarget, targetRef: 'app-window:22:2' };
+  const { layout, commit, result, send } = editWindows(windowTarget, target);
+  const original = structuredClone(layout);
+  const content = { ...target, title: 'After' };
+  send('choose', { pane: 'A' });
+  send('bind', { content, catalog: [content] });
+  const draft = result.current.editor!.layout;
+  expect(result.current.editor!.pane).toBeUndefined();
+  expect(draft.activePaneId).toBe('slot1');
+  expect(draft.panes.slice(0, 2)).toEqual(original.panes.slice(0, 2));
+  expect(draft.panes[2]!.tabs).toEqual([original.panes[2]!.tabs[0], { id: 'active', sessionId: 'saved', content }]);
+  expect(commit).not.toHaveBeenCalled();
+  send(event);
+  expect(result.current.editor).toBeUndefined();
+  if (event === 'apply') expect(commit).toHaveBeenCalledWith(draft, undefined);
+  else expect(commit).not.toHaveBeenCalled();
+  expect(layout).toEqual(original);
+});
+
+it.each(['apply', 'back'] as const)('refreshes a reopened app only in its missing slot and handles %s', async event => {
+  const saved = event === 'apply' ? { ...windowTarget, ownerName: 'Old owner' } : { ...windowTarget, appBundleId: undefined };
+  const { layout, commit, result, send } = editWindows(saved);
+  const original = structuredClone(layout);
+  const content = { ...windowTarget, targetRef: 'app-window:22:2', title: 'After' };
+  send('choose', { pane: 'A' });
+  send('bind', { content, catalog: [content] });
+  send('apply');
+  const attempt = result.current.editor!.attempt!;
+  expect(commit).not.toHaveBeenCalled();
+  expect(attempt.layout.activePaneId).toBe('slot0');
+  expect(attempt.layout.panes[0]).toEqual(original.panes[0]);
+  expect(attempt.layout.panes[1]!.tabs[1]!.content).toEqual(content);
+  const control = { commit: vi.fn(async () => {}), cancel: vi.fn(async () => {}) };
+  send('prepared', { attempt: attempt.id, group: 'A', control });
+  if (event === 'back') send('back');
+  send('ready', { attempt: attempt.id, group: 'A' });
+  await act(async () => {});
+  if (event === 'apply') {
+    expect(control.commit).toHaveBeenCalledOnce();
+    expect(commit).toHaveBeenCalledWith(attempt.layout, undefined);
+  } else {
+    expect(control.cancel).toHaveBeenCalledOnce();
+    expect(control.commit).not.toHaveBeenCalled();
+    send('back');
+    expect(result.current.editor).toBeUndefined();
+    expect(commit).not.toHaveBeenCalled();
+  }
+  expect(layout).toEqual(original);
+});
+
+it.each([
+  { name: 'another live window', selection: { targetRef: 'app-window:11:2' }, catalog: [windowTarget.targetRef, 'app-window:11:2'] },
+  { name: 'an unknown catalog', selection: { targetRef: 'app-window:22:2' }, catalog: undefined },
+  { name: 'a stale catalog', selection: { targetRef: 'app-window:22:2' }, catalog: ['app1'] },
+  { name: 'a different host', selection: { connectionRef: 'two' }, catalog: [windowTarget.targetRef] },
+  { name: 'a display', selection: { targetRef: 'app-window:0:display:1' }, catalog: ['app-window:0:display:1'] },
+  { name: 'a conflicting bundle', selection: { targetRef: 'other', appBundleId: 'org.other' }, catalog: ['other'] },
+])('binds $name to the requested pane without taking over the original window', ({ catalog, selection }) => {
+  const { layout, result, send } = editWindows(windowTarget);
+  const content = { ...windowTarget, ...selection };
+  send('choose', { pane: 'A' });
+  send('bind', { content, catalog: catalog?.map(targetRef => ({ ...content, targetRef })) });
+  expect(result.current.editor!.layout.panes[0]!.tabs[0]!.content).toEqual(content);
+  expect(result.current.editor!.layout.panes[1]).toEqual(layout.panes[1]);
+});
+
+it('keeps ambiguous old windows separate and binds a new window to an empty slot', () => {
+  const { layout, result, send } = editWindows(windowTarget, { ...windowTarget, targetRef: 'app-window:11:2' });
+  const content = { ...windowTarget, targetRef: 'app-window:22:3' };
+  send('choose', { pane: layout.panes[3]!.id });
+  send('bind', { content, catalog: [content] });
+  const draft = result.current.editor!.layout;
+  expect(draft.panes.slice(0, 3)).toEqual(layout.panes.slice(0, 3));
+  expect(draft.panes[3]!.tabs[0]!.content).toEqual(content);
+});
+
+it('does not merge unrelated apps that both report an unknown bundle ID', () => {
+  const saved = { ...windowTarget, appBundleId: 'unknown-app' };
+  const { layout, result, send } = editWindows(saved);
+  const content = { ...saved, targetRef: 'app-window:22:3', ownerName: 'Browser' };
+  send('choose', { pane: 'A' });
+  send('bind', { content, catalog: [content] });
+  expect(result.current.editor!.layout.panes[1]).toEqual(layout.panes[1]);
+  expect(result.current.editor!.layout.panes[0]!.tabs[0]!.content).toEqual(content);
+});
+
+it('prepares a new receiver when another application reused the same locator in the same slot', () => {
+  const { result, send, commit } = editWindows(windowTarget);
+  const content = { ...windowTarget, appBundleId: 'org.other', ownerName: 'Other' };
+  send('choose', { pane: 'slot0' });
+  send('bind', { content, catalog: [content] });
+  send('apply');
+  expect(result.current.editor!.attempt?.layout.panes[1].tabs[0].content).toEqual(content);
+  expect(commit).not.toHaveBeenCalled();
+});
+
+it('preserves the saved app when its former window ID now belongs to another app', () => {
+  const other = { ...windowTarget, ownerName: 'Other', appBundleId: 'org.other' };
+  const reopened = { ...windowTarget, targetRef: 'app-window:44:8' };
+  for (const content of [other, reopened]) {
+    const { result, send } = editWindows(windowTarget);
+    send('choose', { pane: 'A' });
+    send('bind', { content, catalog: [other, reopened] });
+    const draft = result.current.editor!.layout;
+    const saved = draft.panes[1]!.tabs[1]!.content;
+    expect(saved).toMatchObject({ appBundleId: 'org.editor' });
+    if (content === reopened) {
+      expect(saved).toEqual(reopened);
+      expect(draft.activePaneId).toBe('slot0');
+    } else {
+      expect(saved).not.toMatchObject({ targetRef: other.targetRef });
+      expect(draft.panes[0]!.tabs[0]!.content).toEqual(other);
+    }
+  }
+});
+
+it('finds an exact browser target in the current draft even without an application identity or catalog', () => {
+  const { layout, result, send } = editWindows();
+  const content = { kind: 'stream' as const, connectionRef: 'one', targetRef: 'browser' };
+  send('choose', { pane: layout.panes[1]!.id });
+  send('bind', { content });
+  send('choose', { pane: 'A' });
+  send('bind', { content: { ...content, kind: 'host-browser' } });
+  send('apply');
+  const applied = result.current.editor!.attempt!.layout;
+  expect(applied.activePaneId).toBe(layout.panes[1]!.id);
+  expect(applied.panes[0]).toEqual(layout.panes[0]);
+  expect(applied.panes[1]!.tabs[0]!.content).toEqual({ ...content, kind: 'host-browser' });
+});
 
 it.each(['existing', 'new'])('loads a saved grid with one action into the %s tab only', async mode => {
   const commit = vi.fn();

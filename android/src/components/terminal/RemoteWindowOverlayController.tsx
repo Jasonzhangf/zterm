@@ -133,7 +133,7 @@ export interface RemoteWindowOverlayProps extends
   workspaceAtlasTargets?: RemoteWindowStreamTargetManifest[];
   workspaceAtlasFocus?: string;
   workspaceAtlasSelect?: (id: string) => void;
-  workspaceAtlasPreviews?: Map<string, HTMLCanvasElement>;
+  workspaceAtlasPreviews?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
   workspaceCandidate?: boolean;
   workspaceSlotId?: string;
   onWorkspaceFailure?: (message: string) => void;

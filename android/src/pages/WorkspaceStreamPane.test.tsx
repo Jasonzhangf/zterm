@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ComponentProps } from 'react';
+import { cloneElement, type ComponentProps } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WORKSPACE_STREAM_SELECTION, WorkspaceStreamPane } from './WorkspaceStreamPane';
 import { RemoteWindowOverlay } from '../components/terminal/RemoteWindowOverlay';
@@ -117,15 +117,84 @@ it('keeps one group launch across focus changes, rebuilds membership and uses on
   expect(requestTargets).toHaveBeenCalledTimes(2);
 });
 
-it('rejects the whole candidate when a saved window has closed', async () => {
-  const { pane, start, failure } = atlasTestHost();
-  const ids = ['closed', 'app-2'];
-  const view = render(pane('closed', ids, [2,4]));
-  await screen.findByRole('alert');
-  expect(start).not.toHaveBeenCalled();
-  view.rerender(pane('app-2', ids, [2,4]));
-  await waitFor(() => expect(failure).toHaveBeenCalledWith(expect.stringContaining('2')));
-  expect(screen.queryByTestId('launch')).toBeNull();
+it('keeps the live member when the primary window is gone and accepts its first frame', async () => {
+  const { pane, start, failure, ready } = atlasTestHost();
+  render(pane('closed', ['closed', 'app-2'], [2,4]));
+  const button = await screen.findByTestId('launch');
+  expect(button.textContent).toBe('app-2');
+  fireEvent.click(button);
+  expect(start.mock.calls[0][3]).not.toHaveProperty('selectedTargets');
+  fireEvent.doubleClick(button);
+  expect(ready).toHaveBeenCalledOnce();
+  expect(failure).not.toHaveBeenCalled();
+});
+
+it('rebinds a reopened app, omits an unavailable member and retains the actual slot numbers', async () => {
+  const { pane, targets, start, failure } = atlasTestHost();
+  Object.assign(targets[0].videoTarget, { appBundleId: 'org.chat', ownerName: 'ChatGPT' });
+  const el = pane('stale', ['stale','missing','app-3'], [1,2,4]);
+  render(cloneElement(el, { atlasBindings: [{ appBundleId: 'org.chat' }, {}, {}] }));
+  const button = await screen.findByTestId('launch');
+  expect(button.dataset.focus).toBe('app-1');
+  fireEvent.click(button);
+  expect(start.mock.calls[0][3].workspaceAtlasSlots).toEqual([1,4]);
+  expect(start.mock.calls[0][3].selectedTargets).toEqual([targets[0],targets[2]]);
+  expect(failure).not.toHaveBeenCalled();
+});
+
+it('keeps focus on an available slot and reports a replacement without rewriting the missing slot', async () => {
+  const { pane, targets, singleWindow } = atlasTestHost();
+  Object.assign(targets[0].videoTarget, { ownerName: 'ChatGPT', appBundleId: 'org.chat' });
+  const el = pane('gone', ['gone', 'old'], [1, 4], false);
+  const select = vi.fn();
+  render(cloneElement(el, {
+    atlasBindings: [{ appBundleId: 'org.unavailable' }, { title: 'ChatGPT · Conversation' }],
+    overlay: { ...el.props.overlay, workspaceFocused: true, workspaceAtlasSelect: select },
+  }));
+  expect((await screen.findByTestId('launch')).textContent).toBe('app-1');
+  expect(select).toHaveBeenCalledWith('old');
+  expect((await screen.findByRole('status')).textContent).toContain('第 4 格已切换到 ChatGPT');
+  expect(singleWindow).not.toHaveBeenCalled();
+});
+
+it('projects chains of recycled window IDs onto distinct original preview canvases', async () => {
+  const { pane, targets } = atlasTestHost();
+  Object.assign(targets[1].videoTarget, { appBundleId: 'a' });
+  Object.assign(targets[3].videoTarget, { appBundleId: 'b' });
+  const first = document.createElement('canvas');
+  const second = document.createElement('canvas');
+  const previews = new Map([['old', first], ['app-2', second]]);
+  const el = pane('app-3', ['old', 'app-2', 'app-3'], [1, 2, 3], false);
+  let projected: Pick<typeof previews, 'get'> | undefined;
+  render(cloneElement(el, {
+    atlasBindings: [{ appBundleId: 'a' }, { appBundleId: 'b' }, {}],
+    overlay: { ...el.props.overlay, workspaceAtlasPreviews: previews },
+    renderRemoteWindow: (props: Parameters<NonNullable<ComponentProps<typeof WorkspaceStreamPane>['renderRemoteWindow']>>[0]) => {
+      projected = props.workspaceAtlasPreviews;
+      return <span>playing</span>;
+    },
+  }));
+  await screen.findByText('playing');
+  expect(projected?.get('app-2')).toBe(first);
+  expect(projected?.get('app-4')).toBe(second);
+  expect(previews.get('app-2')).toBe(second);
+});
+
+it('allows a reopened application to use the former ID of an unavailable sibling', async () => {
+  const { pane, targets } = atlasTestHost();
+  Object.assign(targets[1].videoTarget, { appBundleId: 'org.editor' });
+  const el = pane('old', ['old', 'app-2'], [1, 2], false);
+  render(cloneElement(el, { atlasBindings: [{ appBundleId: 'org.editor' }, { appBundleId: 'org.browser' }] }));
+  expect((await screen.findByTestId('launch')).textContent).toBe('app-2');
+});
+
+it('re-reads the directory on retry when all saved windows were closed', async () => {
+  const { pane, requestTargets, targets } = atlasTestHost();
+  requestTargets.mockResolvedValueOnce({ targets: [] }).mockResolvedValueOnce({ targets });
+  render(pane('app-1', ['app-1'], [1], false));
+  fireEvent.click(await screen.findByRole('button', { name: '重试' }));
+  expect((await screen.findByTestId('launch')).textContent).toBe('app-1');
+  expect(requestTargets).toHaveBeenCalledTimes(2);
 });
 
 it('keeps sparse slot IDs and only confirms a candidate once the overlay plays', async () => {
@@ -325,12 +394,18 @@ it('rejects partial native geometry before starting a workspace receiver', async
   expect(start).not.toHaveBeenCalled();
 });
 
-it('checks browser identity even when a regular application starts a mixed group', async () => {
-  const { pane, start } = atlasTestHost();
-  const base = pane('app-1', ['app-1', 'app-2'], [1, 4], false).props;
-  render(<WorkspaceStreamPane {...base} atlasKinds={['stream', 'host-browser']} />);
-  expect((await screen.findByRole('alert')).textContent).toContain('第 4 格');
-  expect(start).not.toHaveBeenCalled();
+it('omits a recycled browser ID and restores a background group without moving global focus', async () => {
+  const { pane, start, targets } = atlasTestHost();
+  const select = vi.fn();
+  const base = pane('app-2', ['app-1', 'app-2'], [1, 4], false).props;
+  render(<WorkspaceStreamPane {...base} atlasKinds={['stream', 'host-browser']}
+    atlasBindings={[{}, { appBundleId: 'com.google.Chrome' }]}
+    overlay={{ ...base.overlay, workspaceFocused: false, workspaceAtlasSelect: select }} />);
+  const button = await screen.findByTestId('launch');
+  fireEvent.click(button);
+  expect(start.mock.calls[0][1]).toBe(targets[0]);
+  expect(start.mock.calls[0][3]).not.toHaveProperty('selectedTargets');
+  expect(select).not.toHaveBeenCalled();
 });
 
 it.each([false, true])('switches app to browser and back through the real overlay with atlas=%s', async atlas => {
@@ -460,6 +535,6 @@ it('keeps the pending control authoritative beyond 12 seconds and accepts late r
   expect(screen.getByRole('alert').textContent).toBe('网络不可用');
   await act(async () => view.rerender(pane('connected')));
   expect(requestTargets).toHaveBeenCalledWith('ctl');
-  expect(screen.getByRole('alert').textContent).toContain('上次的窗口已关闭');
+  expect(screen.getByRole('alert').textContent).toContain('请打开应用后重试');
   expect(onPrepareStreamHost).toHaveBeenCalledTimes(1);
 });

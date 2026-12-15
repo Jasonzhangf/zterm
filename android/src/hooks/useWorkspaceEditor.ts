@@ -3,6 +3,7 @@ import { decideRow, generateWorkspaceId } from '@zterm/shared';
 import type { AndroidWorkspaceState, WorkspaceBookPage, WorkspaceContent } from '../lib/types';
 import { reconcileWorkspaceSplitTree, setQuadLayout } from '../lib/workspace-split-tree';
 import { workspaceComposition } from '../lib/workspace-composition';
+import { releaseRecycledWindow, sameApplication } from '../pages/workspace-stream-target';
 
 type Draft = { layout: AndroidWorkspaceState; page: string; newTab?: string; pane?: string; error?: string };
 export type WorkspaceControl = { commit: () => Promise<void>; cancel: () => Promise<void> };
@@ -72,6 +73,37 @@ const DISPLAY = [
   { mode: 'left', op: 'grid' }, { mode: 'bottom', op: 'grid' }, { mode: undefined, op: 'single' },
 ] as const;
 
+// @table:decisions object=WorkspaceBinding module=workspace_editor
+const BIND_TARGET = [
+  { exact: true, uniqueMissing: null, op: 'refresh' },
+  { exact: false, uniqueMissing: true, op: 'reopen' },
+  { exact: false, uniqueMissing: false, op: 'assign' },
+] as const;
+
+type StreamContent = Exclude<WorkspaceContent, { kind: 'tui' }>;
+
+function boundPane(layout: AndroidWorkspaceState, selected: WorkspaceContent, available?: readonly StreamContent[]) {
+  if (selected.kind === 'tui') return { layout };
+  const candidates = layout.panes.flatMap(pane => {
+    const saved = pane.tabs.find(tab => tab.id === pane.activeTabId)?.content;
+    return saved && saved.kind !== 'tui' && saved.connectionRef === selected.connectionRef ? [{ pane, saved }] : [];
+  });
+  const sameWindow = (saved: StreamContent, live: StreamContent) => saved.connectionRef === live.connectionRef
+    && saved.targetRef === live.targetRef && sameApplication(saved, live) !== false;
+  const exact = candidates.find(({ saved }) => sameWindow(saved, selected));
+  const catalog = available?.some(item => sameWindow(selected, item)) ? available : undefined;
+  const missing = candidates.filter(({ saved }) => catalog && !catalog.some(item => sameWindow(saved, item))
+    && sameApplication(saved, selected) === true);
+  layout = releaseRecycledWindow(layout, selected);
+  const plan = decideRow(BIND_TARGET, row => row.exact === Boolean(exact)
+    && (row.uniqueMissing === null || row.uniqueMissing === (missing.length === 1)));
+  switch (plan.op) {
+    case 'refresh': return { layout, existing: exact!.pane };
+    case 'reopen': return { layout, existing: missing[0]!.pane };
+    case 'assign': return { layout };
+  }
+}
+
 // @table:decisions object=WorkspaceMutation module=workspace_editor
 const MUTATIONS = [
   { changed: null, lostPrimary: true, count: [1], op: 'confirm-only' },
@@ -120,6 +152,8 @@ export function useWorkspaceEditor(page: WorkspaceBookPage, commit: (layout: And
   }
   function send(event: typeof FLOW[number]['event'], data: {
     pane?: string; layout?: AndroidWorkspaceState; content?: WorkspaceContent;
+    /** Complete target directory for the selected host, before picker filtering. */
+    catalog?: readonly StreamContent[];
     attempt?: string; group?: string; error?: string; page?: WorkspaceBookPage; control?: WorkspaceControl;
   } = {}) {
     const prev = current.current;
@@ -168,8 +202,15 @@ export function useWorkspaceEditor(page: WorkspaceBookPage, commit: (layout: And
         break;
       }
       case 'bind': {
-        const { layout, pane } = prev!;
+        const { pane } = prev!;
         const content = data.content!;
+        const { layout, existing } = boundPane(prev!.layout, content, data.catalog);
+        if (existing) {
+          const tabs = existing.tabs.map(tab => tab.id === existing.activeTabId ? { ...tab, content } : tab);
+          const panes = layout.panes.map(p => p === existing ? { ...p, tabs } : p);
+          update({ page: prev!.page, newTab: prev!.newTab, layout: { ...layout, panes, activePaneId: existing.id } });
+          break;
+        }
         const id = content.kind === 'tui' ? 'tab-' + content.sessionId : generateWorkspaceId('stream');
         const tab = { id, sessionId: content.kind === 'tui' ? content.sessionId : id, content };
         const panes = layout.panes.map(p => p.id === pane ? { ...p, activeTabId: id, tabs: [tab] } : p);

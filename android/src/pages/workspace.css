@@ -32,6 +32,16 @@
   background: var(--zterm-settings-accent);
   color: var(--zterm-settings-accent-text);
 }
+.workspace-binding-notice {
+  position: absolute;
+  inset: 4px 15% auto;
+  z-index: 5;
+  pointer-events: none;
+  text-align: center;
+  font-size: 12px;
+  color: var(--zterm-panel-text);
+  background: var(--zterm-shell-bg);
+}
 .workspace-header {
   display: flex;
   padding: calc(max(var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px)) + 4px) 8px 4px;

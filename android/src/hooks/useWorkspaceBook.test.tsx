@@ -15,6 +15,24 @@ describe('useWorkspaceBook', () => {
     });
   });
 
+  it('preserves both application slots when a reopened window reuses its sibling ID', () => {
+    const editor = { kind: 'stream' as const, connectionRef: 'mac', targetRef: 'old', appBundleId: 'org.editor' };
+    const browser = { ...editor, targetRef: 'live', appBundleId: 'org.browser' };
+    const { result, unmount } = renderHook(() => useWorkspaceBook());
+    const page = result.current.activePage;
+    const quad = setQuadLayout(page.layout, 'bottom');
+    act(() => result.current.setLayout(page.id, quad));
+    act(() => result.current.attachContent(page.id, quad.panes[0].id, 'first', editor));
+    act(() => result.current.attachContent(page.id, quad.panes[1].id, 'second', browser));
+    unmount();
+    const selected = { ...editor, targetRef: 'live' };
+    const reopened = renderHook(() => useWorkspaceBook([], null, selected));
+    const panes = reopened.result.current.activePage.layout.panes;
+    expect(panes[0].tabs[0].content).toMatchObject(selected);
+    expect(panes[1].tabs[0].content).toMatchObject({ appBundleId: 'org.browser' });
+    expect(panes[1].tabs[0].content).not.toMatchObject({ targetRef: 'live' });
+  });
+
   it('opens the selected stream on its own host and reuses that exact tile without replacing a saved quad', () => {
     const selected = { kind: 'stream' as const, targetRef: 'app:3', connectionRef: 'mac' };
     const { result, unmount } = renderHook(() => useWorkspaceBook());
@@ -34,6 +52,95 @@ describe('useWorkspaceBook', () => {
     expect(reopened.result.current.book.autoRestore).toBe(false);
     expect(reopened.result.current.activePage).toMatchObject({ id: first.id, layout: { activePaneId: tile, quadLayout: 'bottom' } });
     expect(reopened.result.current.activePage.layout.panes).toHaveLength(4);
+  });
+
+  const editor = { kind: 'stream' as const, connectionRef: 'mac', targetRef: 'window-1',
+    appBundleId: 'org.editor', ownerName: 'Editor', title: 'notes' };
+
+  it('reuses an owner-only record without a title match', () => {
+    const ownerOnly = { ...editor, appBundleId: undefined };
+    const initial = renderHook(() => useWorkspaceBook([], null, ownerOnly));
+    const page = initial.result.current.activePage.id;
+    initial.unmount();
+    const reopened = renderHook(() => useWorkspaceBook([], null, { ...editor, title: 'draft', targetRef: 'window-2' }));
+    expect(reopened.result.current.activePage.id).toBe(page);
+    expect(reopened.result.current.activePage.layout.panes[0]?.tabs[0]?.content)
+      .toMatchObject({ targetRef: 'window-2', appBundleId: 'org.editor' });
+  });
+
+  it('never treats displays as one application', () => {
+    const display = { kind: 'stream' as const, connectionRef: 'mac', appBundleId: 'com.zterm.desktop' };
+    const first = renderHook(() => useWorkspaceBook([], null, { ...display, targetRef: 'app-window:0:display:1' }));
+    const displayPage = first.result.current.activePage.id;
+    first.unmount();
+    const second = renderHook(() => useWorkspaceBook([], null, { ...display, targetRef: 'app-window:0:display:2' }));
+    expect(second.result.current.activePage.id).not.toBe(displayPage);
+  });
+
+  it('rebinds a unique app in its original quad slot and persists only the new window metadata', () => {
+    const { result, unmount } = renderHook(() => useWorkspaceBook());
+    const page = result.current.activePage;
+    const quad = setQuadLayout(page.layout, 'left');
+    const slot = quad.panes[2]!.id;
+    act(() => result.current.setLayout(page.id, quad));
+    act(() => result.current.attachContent(page.id, slot, 'live', editor));
+    const tab = result.current.activePage.layout.panes[2]!.activeTabId;
+    unmount();
+    const selected = { ...editor, targetRef: 'window-2', title: 'draft', ownerName: undefined };
+    const reopened = renderHook(() => useWorkspaceBook([], null, selected));
+    expect(reopened.result.current.book.pages).toHaveLength(1);
+    expect(reopened.result.current.activePage.layout).toMatchObject({ quadLayout: 'left', activePaneId: slot });
+    reopened.unmount();
+    const restored = renderHook(() => useWorkspaceBook()).result.current;
+    expect(restored.activePage.layout.panes[2]?.tabs).toEqual([{ id: tab, sessionId: tab, content: selected }]);
+  });
+
+  it('prefers the exact window across pages and never overwrites ambiguous same-app siblings', () => {
+    const { result, unmount } = renderHook(() => useWorkspaceBook([], null, editor));
+    const first = result.current.activePage;
+    act(() => { result.current.createWorkspace(); });
+    const second = result.current.activePage;
+    act(() => result.current.attachContent(second.id, second.layout.activePaneId, 'live', { ...editor, targetRef: 'window-2' }));
+    unmount();
+    const exact = renderHook(() => useWorkspaceBook([], null, { ...editor, title: 'renamed' }));
+    expect(exact.result.current.activePage.id).toBe(first.id);
+    expect(exact.result.current.activePage.layout.panes[0]?.tabs[0]?.content).toMatchObject({ title: 'renamed' });
+    const previous = exact.result.current.book.pages;
+    exact.unmount();
+    const third = renderHook(() => useWorkspaceBook([], null, { ...editor, targetRef: 'window-3' })).result.current;
+    expect(third.book.pages.slice(0, -1)).toEqual(previous);
+    expect(third.activePage.layout.panes[0]?.tabs[0]?.content).toMatchObject({ targetRef: 'window-3' });
+  });
+
+  it.each([
+    { ...editor, connectionRef: 'other' },
+    { ...editor, appBundleId: 'org.other' },
+    { ...editor, targetRef: 'new', appBundleId: 'org.other' },
+    { ...editor, targetRef: 'new', appBundleId: undefined, ownerName: undefined },
+  ])('does not reuse by title, conflicting bundle or different host ($connectionRef, $targetRef, $appBundleId)', selected => {
+    const initial = renderHook(() => useWorkspaceBook([], null, editor));
+    const saved = initial.result.current.activePage;
+    initial.unmount();
+    const reopened = renderHook(() => useWorkspaceBook([], null, selected)).result.current;
+    expect(reopened.activePage.id).not.toBe(saved.id);
+    expect(reopened.book.pages.find(page => page.id === saved.id)).toEqual(saved);
+  });
+
+  it('keeps partial confirmations on the same window and clears missing identity when switching', () => {
+    const { result, unmount } = renderHook(() => useWorkspaceBook([], null, { ...editor, kind: 'host-browser', appBundleId: undefined }));
+    const { id, layout } = result.current.activePage;
+    const tab = layout.panes[0]!.activeTabId;
+    const content = () => result.current.activePage.layout.panes[0]?.tabs[0]?.content;
+    act(() => result.current.confirmTarget(id, layout.activePaneId, tab, editor.targetRef, editor.title, editor.appBundleId));
+    expect(content()).toEqual({ ...editor, kind: 'host-browser' });
+    act(() => result.current.confirmTarget(id, layout.activePaneId, tab, editor.targetRef, 'changed'));
+    expect(content()).toMatchObject({ appBundleId: editor.appBundleId, ownerName: editor.ownerName });
+    act(() => result.current.confirmTarget(id, layout.activePaneId, tab, 'window-2', 'new', undefined, 'Player'));
+    expect(content()).toEqual({ kind: 'host-browser', connectionRef: 'mac', targetRef: 'window-2', title: 'new', ownerName: 'Player' });
+    act(() => result.current.confirmTarget(id, layout.activePaneId, tab, 'window-3'));
+    unmount();
+    expect(renderHook(() => useWorkspaceBook()).result.current.activePage.layout.panes[0]?.tabs[0]?.content)
+      .toEqual({ kind: 'host-browser', connectionRef: 'mac', targetRef: 'window-3' });
   });
 
   it('forgets only explicitly closed TUI bindings across pages and keeps empty split leaves after restart', () => {

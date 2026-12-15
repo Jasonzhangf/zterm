@@ -34,7 +34,7 @@ export interface UseRemoteWindowCompositeCanvasOptions {
   pipActive?: boolean;
   preserveSourceResolution?: boolean;
   thumbnailCanvasRefs: RefObject<Map<string, HTMLCanvasElement | null>>;
-  workspaceAtlasPreviews?: Map<string, HTMLCanvasElement>;
+  workspaceAtlasPreviews?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
   subscribeDecodedFrame?: (callback: (frame: RemoteWindowDecodedFrame) => void) => () => void;
   onProjectionError?: (message: string) => void;
 }

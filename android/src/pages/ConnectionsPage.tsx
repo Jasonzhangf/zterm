@@ -134,7 +134,7 @@ interface ConnectionsPageProps {
   onListWorkspaceSessions?: (host: Host) => Promise<string[]>;
   onCancelWorkspaceSession?: () => void;
   onRequestStreamTargets?: (sessionId: string) => Promise<{ requestId: string; targets: RemoteWindowStreamTargetManifest[] }>;
-  onConnectStreamTarget?: (sessionId: string, target: RemoteWindowStreamTargetManifest, kind?: 'stream' | 'host-browser') => void;
+  onConnectStreamTarget?: (sessionId: string, target: RemoteWindowStreamTargetManifest, kind?: 'stream' | 'host-browser', catalog?: RemoteWindowStreamTargetManifest[]) => void;
   onPrepareStreamHost?: (host: Host) => string | void;
   onOpenSettings: () => void;
   onAddConnection?: () => void;
@@ -960,7 +960,7 @@ export function ConnectionsPage({
       setWorkspaceVirtualError(null);
       return;
     }
-    onConnectStreamTarget?.(sessionId, resolved, selectedKind);
+    onConnectStreamTarget?.(sessionId, resolved, selectedKind, currentStreamTargets ?? undefined);
   };
 
   const confirmWorkspaceVirtualDisplay = () => {
