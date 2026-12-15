@@ -1,4 +1,3 @@
-import { decideRow } from '../../shared/src/fsm/table-engine.js';
 import type {
   AttemptFailure,
   AttemptId,
@@ -46,13 +45,19 @@ export {
   type SessionSnapshotInput,
 } from './connection-types.js';
 export { buildSessionConnectionRouteContext } from './connection-route.js';
+export {
+  CLI_ATTEMPT_FAILURE_ERROR_TABLE,
+  CLI_CHANNEL_OPENED_ADMISSION_CHIPS,
+  CLI_MUX_ERROR_DISPOSITION_CHIPS,
+  CLI_MUX_READY_ADMISSION_CHIPS,
+  CLI_TARGET_RESPONSE_SETTLE_CHIPS,
+} from './operators/cli-connection-chips.js';
 import {
   asNonEmptyString,
   SessionConnectionError,
   type PendingChannelOpen,
   type PendingTargetRequest,
   type SessionChannel,
-  type SessionConnectionErrorCode,
   type SessionConnectionEvent,
   type SessionConnectionOptions,
   type SessionConnectionRouteContext,
@@ -72,101 +77,19 @@ import {
   isSnapshotInput,
   requirePositiveTimeout,
 } from './connection-route.js';
-
-interface CliAttemptFailureMapping {
-  readonly code: SessionConnectionErrorCode;
-  readonly serverCode?: string;
-}
-
-type CliAttemptFailureTable = {
-  readonly [K in AttemptFailure['kind']]: (
-    failure: Extract<AttemptFailure, { kind: K }>,
-  ) => CliAttemptFailureMapping;
-};
-
-const RAW_CLI_ATTEMPT_FAILURE_ERROR_TABLE: CliAttemptFailureTable = {
-  http: (failure) => ({
-    code:
-      failure.status === 401 || failure.status === 403
-        ? 'auth_failed'
-        : failure.status === undefined
-          ? 'unknown_failure'
-          : 'service_error',
-  }),
-  system: () => ({ code: 'socket_error' }),
-  'ws-close': (failure) => ({
-    code: failure.code === 4001 ? 'auth_failed' : 'socket_closed',
-  }),
-  'rtc-state': () => ({ code: 'socket_error' }),
-  'rtc-rejection': (failure) => ({
-    code: 'service_error',
-    serverCode: typeof failure.code === 'string' ? failure.code : undefined,
-  }),
-  timeout: (failure) => ({
-    code: failure.stage === 'mux' ? 'handshake_timeout' : 'timeout',
-  }),
-  protocol: () => ({ code: 'protocol_error' }),
-  binding: () => ({ code: 'identity_mismatch' }),
-  'mux-rejection': (failure) => ({
-    code: 'service_error',
-    serverCode: failure.code,
-  }),
-  unknown: () => ({ code: 'unknown_failure' }),
-};
-
-export const CLI_ATTEMPT_FAILURE_ERROR_TABLE: CliAttemptFailureTable = Object.freeze(
-  RAW_CLI_ATTEMPT_FAILURE_ERROR_TABLE,
-);
+import {
+  CLI_ATTEMPT_FAILURE_ERROR_TABLE,
+  CLI_CHANNEL_OPENED_ADMISSION_CHIPS,
+  CLI_MUX_ERROR_DISPOSITION_CHIPS,
+  CLI_MUX_READY_ADMISSION_CHIPS,
+  CLI_TARGET_RESPONSE_SETTLE_CHIPS,
+  type CliAttemptFailureMapping,
+} from './operators/cli-connection-chips.js';
 
 const TERMINAL_CONNECTION_STATE_SET: ReadonlySet<SessionConnectionState> = new Set([
   'closing',
   'closed',
   'failed',
-]);
-
-// @table:decisions object=CliTargetResponsePolicy module=cli-connection
-const CLI_TARGET_RESPONSE_DECISION_TABLE = [
-  { state: 'pending_request', fact: 'isServerError', op: 'serverError' },
-  { state: 'pending_request', fact: 'isCatalogSessions', op: 'catalogSessions' },
-  { state: 'pending_request', fact: 'isSnapshotResult', op: 'snapshotResult' },
-  { state: 'pending_request', fact: 'isUnexpectedPayload', op: 'protocolMismatch' },
-] as const;
-
-const CLI_TARGET_RESPONSE_SETTLEMENT_OPERATORS: Readonly<
-  Record<
-    (typeof CLI_TARGET_RESPONSE_DECISION_TABLE)[number]['op'],
-    (ctx: { pending: PendingTargetRequest; message: Extract<TerminalMuxServerFrame, { type: 'mux-target-message' }>['payload']['message']; requestId: string }) => void
-  >
-> = Object.freeze({
-  serverError: ({ pending, message, requestId }) => {
-    if (message.type === 'error') {
-      pending.reject(new SessionConnectionError(message.payload.message || 'target request failed', { stage: pending.stage, code: 'server_error', requestId }));
-    }
-  },
-  catalogSessions: ({ pending, message }) => {
-    if (message.type === 'sessions') {
-      pending.resolve(message.payload);
-    }
-  },
-  snapshotResult: ({ pending, message, requestId }) => {
-    if (message.type !== 'terminal-snapshot-result' || pending.kind !== 'snapshot') return;
-    const result = message.payload;
-    if (result.status === 'available' && (result.stableId !== pending.expectedStableId || result.backend !== pending.expectedBackend)) {
-      pending.reject(new SessionConnectionError('snapshot identity differs from the request', { stage: pending.stage, code: 'identity_mismatch', requestId }));
-      return;
-    }
-    pending.resolve(result);
-  },
-  protocolMismatch: ({ pending, requestId }) => {
-    pending.reject(new SessionConnectionError('target response type does not match the request', { stage: pending.stage, code: 'protocol_error', requestId }));
-  },
-});
-
-const SESSION_CATALOG_REQUEST_KIND_SET: ReadonlySet<PendingTargetRequest['kind']> = new Set([
-  'list-sessions',
-  'create-session',
-  'rename-session',
-  'kill-session',
 ]);
 
 export class SessionConnection {
@@ -725,14 +648,17 @@ export class SessionConnection {
     attemptId: AttemptId,
     frame: Extract<TerminalMuxServerFrame, { type: 'mux-ready' }>,
   ) {
-    if (
-      attemptId !== this.currentAttemptId
-      || this.readyCommitted
-      || (
-        this._state !== 'awaiting-mux-ready'
-        && !(this.helloSendInFlight && this._state === 'mux-hello')
-      )
-    ) {
+    const admission = CLI_MUX_READY_ADMISSION_CHIPS.run(undefined, {
+      attemptId,
+      currentAttemptId: this.currentAttemptId,
+      readyCommitted: this.readyCommitted,
+      state: this._state,
+      helloSendInFlight: this.helloSendInFlight,
+      expectedDaemonHostId: this.context.daemon.hostId,
+      actualDaemonHostId: frame.payload.daemonHostId,
+    });
+
+    if (admission === 'fail-unexpected-mux-ready') {
       this.failConnection(new SessionConnectionError('unexpected mux-ready frame', {
         stage: this.stageForCurrentState(),
         code: 'protocol_error',
@@ -745,19 +671,17 @@ export class SessionConnection {
       }), true);
       return;
     }
-    if (
-      frame.payload.daemonHostId
-      && frame.payload.daemonHostId !== this.context.daemon.hostId
-    ) {
+    if (admission === 'fail-daemon-binding-mismatch') {
       this.handleAttemptFailure(attemptId, {
         stage: 'mux',
         kind: 'binding',
         expectedDaemonHostId: this.context.daemon.hostId,
-        actualDaemonHostId: frame.payload.daemonHostId,
+        actualDaemonHostId: frame.payload.daemonHostId || '',
         cause: frame,
       });
       return;
     }
+
     const socket = this.socket;
     if (!socket) {
       return;
@@ -801,15 +725,50 @@ export class SessionConnection {
     const pending = requestId ? this.pendingRequests.get(requestId) : undefined;
     if (pending) {
       const { message } = frame.payload;
-      const responseFacts = {
-        isServerError: message.type === 'error',
-        isCatalogSessions: SESSION_CATALOG_REQUEST_KIND_SET.has(pending.kind) && message.type === 'sessions',
-        isSnapshotResult: pending.kind === 'snapshot' && message.type === 'terminal-snapshot-result',
-      };
-      const responseOutcome = decideRow(CLI_TARGET_RESPONSE_DECISION_TABLE,
-        row => row.fact === 'isUnexpectedPayload' || responseFacts[row.fact], 'ordered').op;
+      const settlementAction = CLI_TARGET_RESPONSE_SETTLE_CHIPS.run(undefined, {
+        requestKind: pending.kind,
+        expectedStableId: pending.expectedStableId,
+        expectedBackend: pending.expectedBackend,
+        message,
+      });
       this.settlePendingRequest(requestId, pending);
-      CLI_TARGET_RESPONSE_SETTLEMENT_OPERATORS[responseOutcome]({ pending, message, requestId });
+      switch (settlementAction) {
+        case 'reject-server-error': {
+          if (message.type === 'error') {
+            pending.reject(new SessionConnectionError(
+              message.payload.message || 'target request failed',
+              { stage: pending.stage, code: 'server_error', requestId },
+            ));
+          }
+          break;
+        }
+        case 'resolve-catalog-sessions': {
+          if (message.type === 'sessions') {
+            pending.resolve(message.payload);
+          }
+          break;
+        }
+        case 'reject-snapshot-identity-mismatch': {
+          pending.reject(new SessionConnectionError(
+            'snapshot identity differs from the request',
+            { stage: pending.stage, code: 'identity_mismatch', requestId },
+          ));
+          break;
+        }
+        case 'resolve-snapshot-result': {
+          if (message.type === 'terminal-snapshot-result') {
+            pending.resolve(message.payload);
+          }
+          break;
+        }
+        case 'reject-protocol-mismatch': {
+          pending.reject(new SessionConnectionError(
+            'target response type does not match the request',
+            { stage: pending.stage, code: 'protocol_error', requestId },
+          ));
+          break;
+        }
+      }
     }
     this.emit({
       type: 'target-message',
@@ -823,14 +782,18 @@ export class SessionConnection {
   ) {
     const channelId = frame.payload.channelId;
     const pending = this.pendingChannelOpens.get(channelId);
-    if (!pending) {
+    const admission = CLI_CHANNEL_OPENED_ADMISSION_CHIPS.run(undefined, {
+      hasPendingOpen: Boolean(pending),
+      expectedSessionName: pending?.sessionName,
+      expectedStableId: pending?.expectedStableId,
+      actualSessionName: frame.payload.sessionName,
+      actualStableId: frame.payload.stableId,
+    });
+    if (admission === 'close-unexpected-channel' || !pending) {
       this.writeChannelClose(channelId, 'unexpected_channel_opened');
       return;
     }
-    if (
-      frame.payload.stableId !== pending.expectedStableId
-      || frame.payload.sessionName !== pending.sessionName
-    ) {
+    if (admission === 'reject-identity-mismatch') {
       this.rejectChannelOpen(channelId, new SessionConnectionError(
         'opened channel identity differs from the request',
         {
@@ -844,8 +807,8 @@ export class SessionConnection {
     this.cleanupPendingChannelOpen(channelId, pending);
     const channel = this.createChannel({
       id: channelId,
-      sessionName: frame.payload.sessionName,
-      stableId: frame.payload.stableId,
+      sessionName: pending.sessionName,
+      stableId: pending.expectedStableId,
       capabilities: frame.payload.capabilities,
     });
     this.channelMap.set(channelId, channel);
@@ -905,33 +868,43 @@ export class SessionConnection {
     frame: Extract<TerminalMuxServerFrame, { type: 'mux-error' }>,
   ) {
     const channelId = asNonEmptyString(frame.payload.channelId);
-    if (channelId) {
-      const pending = this.pendingChannelOpens.get(channelId);
-      if (pending) {
-        this.cleanupPendingChannelOpen(channelId, pending);
-        pending.reject(new SessionConnectionError(frame.payload.message, {
-          stage: 'channel-open',
+    const pending = channelId ? this.pendingChannelOpens.get(channelId) : undefined;
+    const disposition = CLI_MUX_ERROR_DISPOSITION_CHIPS.run(undefined, {
+      hasPendingChannelOpenForId: Boolean(pending),
+      state: this._state,
+    });
+
+    switch (disposition) {
+      case 'reject-pending-channel-open': {
+        if (channelId && pending) {
+          this.cleanupPendingChannelOpen(channelId, pending);
+          pending.reject(new SessionConnectionError(frame.payload.message, {
+            stage: 'channel-open',
+            code: 'server_error',
+            channelId,
+          }));
+        }
+        return;
+      }
+      case 'fail-initial-mux-attempt': {
+        this.handleAttemptFailure(attemptId, {
+          stage: 'mux',
+          kind: 'mux-rejection',
+          code: asNonEmptyString(frame.payload.code) || undefined,
+          cause: frame,
+        });
+        return;
+      }
+      case 'fail-ready-connection': {
+        this.failConnection(new SessionConnectionError(frame.payload.message, {
+          stage: this.stageForCurrentState(),
           code: 'server_error',
-          channelId,
-        }));
+          serverCode: frame.payload.code,
+          channelId: channelId || undefined,
+        }), true);
         return;
       }
     }
-    if (this._state !== 'ready') {
-      this.handleAttemptFailure(attemptId, {
-        stage: 'mux',
-        kind: 'mux-rejection',
-        code: asNonEmptyString(frame.payload.code) || undefined,
-        cause: frame,
-      });
-      return;
-    }
-    this.failConnection(new SessionConnectionError(frame.payload.message, {
-      stage: this.stageForCurrentState(),
-      code: 'server_error',
-      serverCode: frame.payload.code,
-      channelId: channelId || undefined,
-    }), true);
   }
 
   private async requestTarget(

@@ -39,6 +39,12 @@ import {
 import { WebRtcBackend, WebSocketBackend } from './socket-backends';
 import { monitorStandbyMux } from './standby-mux';
 import { buildTerminalMuxHello, isTerminalMuxServerFrame } from '../protocol';
+import {
+  TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS,
+  TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS,
+  TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS,
+  TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS,
+} from './traversal-socket-chips';
 
 export { classifyInitialFailure };
 
@@ -79,7 +85,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
   private readonly onConnectionLifetime?: TraversalSocketCommonOptions['onConnectionLifetime'];
   private standby?: ReturnType<typeof monitorStandbyMux>;
   private raceHello?: string;
-
 
   private readonly traversalPathPriority: TraversalPlanCandidate['path'][];
 
@@ -299,59 +304,33 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       scope: this.routeHealthScope,
       traversalPathPriority: this.traversalPathPriority,
     });
-    if (selection.selected === null) {
-      if (this.boundInitial) {
-        const failure = this.lastInitialFailure || {
-          stage: 'connect',
-          kind: 'unknown',
-        } satisfies AttemptFailure;
-        this.emitInitialTerminal(failure, this.lastInitialAttemptId);
-        return;
-      }
-      this.finishFailure(this.diagnostics.reason || 'No traversal path succeeded');
+    const batchPlan = TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS.run(undefined, {
+      selected: selection.selected,
+      diagnostics: selection.diagnostics,
+      remainingCandidates,
+      hasStandbyHostId: Boolean(this.standbyHostId),
+      boundInitial: this.boundInitial,
+    });
+
+    if (batchPlan.action === 'emit-initial-terminal') {
+      const failure = this.lastInitialFailure || ({
+        stage: 'connect',
+        kind: 'unknown',
+      } satisfies AttemptFailure);
+      this.emitInitialTerminal(failure, this.lastInitialAttemptId);
       return;
     }
-    const selected = selection.selected;
-    const selectableDiagnostics = selection.diagnostics.filter((item) => item.selectable);
-    const pool = selectableDiagnostics.length > 0 ? selectableDiagnostics : selection.diagnostics;
-    const poolIds = new Set(pool.map((item) => item.candidateId));
-    const poolCandidates = remainingCandidates.filter((item) => poolIds.has(item.id));
-    // Monitored sessions verify daemon identity before committing any path.
-    // Other consumers still require tier-first admission.
-    const selectedDiagnostic = selection.diagnostics.find((item) =>
-      item.candidateId === selected.id
-      && item.path === selected.path
-      && item.endpoint === selected.endpoint);
-    const selectedTierCost = selectedDiagnostic?.tierCost;
-    const batch = this.standbyHostId ? poolCandidates : selectedTierCost === undefined
-      ? poolCandidates.filter((item) => item.id === selected.id)
-      : poolCandidates.filter((item) => {
-          const diagnostic = selection.diagnostics.find((d) =>
-            d.candidateId === item.id
-            && d.path === item.path
-            && d.endpoint === item.endpoint);
-          return diagnostic?.tierCost === selectedTierCost;
-        });
-    if (batch.length === 0) {
-      if (this.boundInitial) {
-        const failure = this.lastInitialFailure || {
-          stage: 'connect',
-          kind: 'unknown',
-        } satisfies AttemptFailure;
-        this.emitInitialTerminal(failure, this.lastInitialAttemptId);
-        return;
-      }
+    if (batchPlan.action === 'finish-standard-failure') {
       this.finishFailure(this.diagnostics.reason || 'No traversal path succeeded');
       return;
     }
 
-    // The whole batch is claimed up-front so concurrent callbacks and the next
-    // connectNext() (after a batch-wide failure) cannot re-select a candidate.
+    const { batch } = batchPlan;
     for (const item of batch) {
       this.attemptedCandidateKeys.add(this.candidateKey(item));
     }
 
-    if (this.boundInitial) {
+    if (batchPlan.action === 'connect-initial-batch') {
       this.connectInitialBatch(batch, selection);
       return;
     }
@@ -423,10 +402,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     };
     this.cancelActiveBatch = cancelBatch;
 
-    // While waiting for mux-ready confirmation, the first physically opened
-    // candidate is provisional. Runner-up backends stay connected as explicit
-    // fallbacks; they neither notify the upper layer nor feed protocol frames
-    // into it until they are promoted.
     let provisionalAttempt: (typeof attempts)[number] | null = null;
     const openedFallbacks: (typeof attempts)[number][] = [];
 
@@ -479,7 +454,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       } catch (error) {
         console.warn('[TraversalSocket] Failed to close failed backend:', error);
       }
-      // Advance only once the whole batch is exhausted (or a winner appeared).
       if (!winnerSettled && attempts.every((item) => item.settled || item.advanced)) {
         releaseActiveBatch();
         this.connectNext();
@@ -502,9 +476,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         if (other === attempt) {
           continue;
         }
-        // Mark the loser as advanced (NOT settled): closing it must not
-        // surface as a physical disconnect to the upper layer, and its
-        // onclose handler returns silently on the advanced guard.
         const wasAlreadyAdvanced = other.advanced;
         other.advanced = true;
         if (other.timer !== null) {
@@ -516,8 +487,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         } catch (error) {
           console.warn('[TraversalSocket] Failed to close superseded backend:', error);
         }
-        // Only an attempt that was still in flight is recorded as skipped;
-        // one that already failed keeps its real failure record.
         if (!wasAlreadyAdvanced) {
           this.markAttempt(other.candidate, 'skipped', false, 'superseded by faster candidate', undefined, other.record.score, other.record);
         }
@@ -548,35 +517,44 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       }, timeoutMs);
       attempt.backend.start({
         onopen: () => {
-          if (attempt.advanced || this.closedByClient) return;
-          if (this.raceHello) {
-            // The physical connection completed. This lane is now waiting
-            // for mux-ready, just like the first open lane.
-            if (attempt.timer !== null) this.platform.timers.clearTimeout(attempt.timer);
-            attempt.timer = this.platform.timers.setTimeout(() => {
-              failAttempt(attempt, 'mux-ready confirmation timeout', 'error');
-            }, OPEN_CONFIRMATION_TIMEOUT_MS);
-            try { attempt.backend.send(this.raceHello); }
-            catch { failAttempt(attempt, 'mux-hello send failed', 'error'); }
-            return;
-          }
-          if (!this.requireOpenConfirmation) {
-            settleWinner(attempt);
-            return;
-          }
-          if (this.pendingSettle !== null) {
-            // A faster candidate is already running the protocol handshake.
-            // Keep this backend connected until that candidate settles or the
-            // confirmation deadline promotes an opened fallback.
-            if (attempt.timer !== null) {
-              this.platform.timers.clearTimeout(attempt.timer);
-              attempt.timer = null;
+          const openAction = TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS.run(undefined, {
+            isAdvanced: attempt.advanced,
+            closedByClient: this.closedByClient,
+            hasRaceHello: Boolean(this.raceHello),
+            requireOpenConfirmation: this.requireOpenConfirmation,
+            hasPendingSettle: this.pendingSettle !== null,
+          });
+          switch (openAction) {
+            case 'ignore-inactive-open':
+              return;
+            case 'send-race-mux-hello': {
+              if (attempt.timer !== null) this.platform.timers.clearTimeout(attempt.timer);
+              attempt.timer = this.platform.timers.setTimeout(() => {
+                failAttempt(attempt, 'mux-ready confirmation timeout', 'error');
+              }, OPEN_CONFIRMATION_TIMEOUT_MS);
+              try {
+                attempt.backend.send(this.raceHello!);
+              } catch {
+                failAttempt(attempt, 'mux-hello send failed', 'error');
+              }
+              return;
             }
-            openedFallbacks.push(attempt);
-            return;
+            case 'settle-winner-immediately':
+              settleWinner(attempt);
+              return;
+            case 'enqueue-opened-fallback': {
+              if (attempt.timer !== null) {
+                this.platform.timers.clearTimeout(attempt.timer);
+                attempt.timer = null;
+              }
+              openedFallbacks.push(attempt);
+              return;
+            }
+            case 'promote-provisional-and-notify':
+              promoteOpenedCandidate(attempt, undefined);
+              this.onopen?.();
+              return;
           }
-          promoteOpenedCandidate(attempt, undefined);
-          this.onopen?.();
         },
         onmessage: (event) => {
           if ((attempt.advanced && !attempt.settled) || this.closedByClient) return;
@@ -621,40 +599,50 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         },
         onfailure: () => {},
         onclose: (event) => {
-          if (attempt.advanced && !attempt.settled) {
-            return;
-          }
-          if (!attempt.settled && !this.closedByClient) {
-            if (attempt.advanced) {
+          const closeAction = TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS.run(undefined, {
+            isAdvanced: attempt.advanced,
+            isSettled: attempt.settled,
+            closedByClient: this.closedByClient,
+            autoReconnect: this.autoReconnect,
+          });
+          switch (closeAction) {
+            case 'ignore-superseded-close':
+              return;
+            case 'fail-unsettled-attempt': {
+              const reason = event?.reason || `${attempt.candidate.kind} closed`;
+              failAttempt(attempt, reason, 'closed');
               return;
             }
-            const reason = event?.reason || `${attempt.candidate.kind} closed`;
-            failAttempt(attempt, reason, 'closed');
-            return;
-          }
-          if (attempt.settled && !this.closedByClient) {
-            if (!this.autoReconnect) this.onConnectionLifetime?.(this, false);
-            this.stopStandby();
-            const reason = event?.reason || `${attempt.candidate.kind} closed`;
-            this.markAttempt(attempt.candidate, 'closed', true, reason, undefined, attempt.record.score, attempt.record);
-            this.routeHealthCache.recordFailure(this.routeHealthScope, attempt.candidate, reason, {
-              authFailure: this.isAuthFailure(reason),
-            });
-            this.diagnostics.stage = this.closedByClient ? 'closed' : 'error';
-            if (event?.reason) {
-              this.diagnostics.reason = event.reason;
+            case 'record-disconnect-and-release':
+            case 'record-disconnect-and-reconnect': {
+              if (closeAction === 'record-disconnect-and-release') {
+                this.onConnectionLifetime?.(this, false);
+              }
+              this.stopStandby();
+              const reason = event?.reason || `${attempt.candidate.kind} closed`;
+              this.markAttempt(attempt.candidate, 'closed', true, reason, undefined, attempt.record.score, attempt.record);
+              this.routeHealthCache.recordFailure(this.routeHealthScope, attempt.candidate, reason, {
+                authFailure: this.isAuthFailure(reason),
+              });
+              this.diagnostics.stage = 'error';
+              if (event?.reason) {
+                this.diagnostics.reason = event.reason;
+              }
+              this.onclose?.(event);
+              if (closeAction === 'record-disconnect-and-reconnect') {
+                this.scheduleReconnect(reason);
+              }
+              return;
             }
-            this.onclose?.(event);
-            if (this.autoReconnect) {
-              this.scheduleReconnect(reason);
+            case 'emit-client-closed': {
+              this.diagnostics.stage = 'closed';
+              if (event?.reason) {
+                this.diagnostics.reason = event.reason;
+              }
+              this.onclose?.(event);
+              return;
             }
-            return;
           }
-          this.diagnostics.stage = this.closedByClient ? 'closed' : 'error';
-          if (event?.reason) {
-            this.diagnostics.reason = event.reason;
-          }
-          this.onclose?.(event);
         },
         onpath: (path, relayTransport, selectedIcePair) => {
           if (this.standbyHostId && !attempt.settled) {
@@ -930,6 +918,13 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       this.lastInitialFailure = failure;
       this.lastInitialAttemptId = attempt.id;
       const decision = classifyInitialFailure(failure);
+      const settlement = TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS.run(undefined, {
+        candidateKind: attempt.candidate.kind,
+        candidateUrl: attempt.candidate.kind === 'ws' ? attempt.candidate.url : '',
+        failureAction: decision.action,
+        failureCategory: decision.action === 'terminate' ? decision.category : undefined,
+        hasRtcCandidateInPlan: this.candidates.some((candidate) => candidate.kind === 'rtc'),
+      });
       const reason = describeInitialFailure(failure);
       this.diagnostics.reason = reason;
       this.markAttempt(
@@ -946,7 +941,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         attempt.candidate,
         reason,
         {
-          authFailure: decision.action === 'terminate' && decision.category === 'auth',
+          authFailure: settlement.recordAuthFailure,
         },
       );
 
@@ -959,12 +954,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       if (this.closedByClient || this.initialTerminalSent) {
         return;
       }
-      const canFallbackPastDirectWsAuth = attempt.candidate.kind === 'ws'
-        && decision.action === 'terminate'
-        && decision.category === 'auth'
-        && !new URL(attempt.candidate.url).searchParams.get('token')?.trim()
-        && this.candidates.some((candidate) => candidate.kind === 'rtc');
-      if (decision.action === 'terminate' && !canFallbackPastDirectWsAuth) {
+      if (settlement.action === 'terminate-initial-transaction') {
         finishTerminal(attempt, failure);
         return;
       }
@@ -1133,10 +1123,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
             data: event.data,
           });
         },
-        onerror: () => {
-          // Typed failures arrive through onfailure. onclose remains the
-          // fallback for adapters that expose only the legacy close fact.
-        },
+        onerror: () => {},
         onfailure: (failure) => {
           if (transactionState === 'committed') {
             settleCommittedFailure(attempt, failure);
@@ -1222,10 +1209,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     this.backend.send(data, lane);
   }
 
-  /**
-   * Open the `zterm-bulk` lane once the daemon advertises the capability in
-   * `mux-ready`. No-op for non-RTC candidates and single-channel daemons.
-   */
   public enableBulkChannel(): boolean {
     if (!this.backend?.enableBulkChannel) {
       return false;

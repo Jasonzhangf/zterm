@@ -1741,7 +1741,8 @@
         "src/components/terminal/useRemoteWindowScreenshot.ts",
         "src/components/terminal/useRemoteWindowScreenshot.test.tsx",
         "src/components/terminal/useRemoteWindowSelectionAdmission.ts",
-        "src/lib/remote-window-message-chips.ts"
+        "src/lib/remote-window-message-chips.ts",
+        "src/lib/remote-window-video-quality-chips.ts"
       ]
     },
     {

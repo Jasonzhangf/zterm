@@ -630,6 +630,70 @@ pub const OBJECTS: &[ObjectRule] = &[
         "session_lifecycle_policy_chips",
         false,
     ),
+    ObjectRule::new(
+        "RemoteWindowZoomCapturePolicy",
+        "targetId",
+        "remote-window-video-quality-chips",
+        "RemoteWindowOverlay",
+        "remote_window_video_quality_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowVideoPressureClassification",
+        "streamId",
+        "remote-window-video-quality-chips",
+        "RemoteWindowQualityController",
+        "remote_window_video_quality_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowVideoAdaptiveStepPolicy",
+        "streamId",
+        "remote-window-video-quality-chips",
+        "RemoteWindowQualityController",
+        "remote_window_video_quality_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowInitialNetworkTier",
+        "targetId",
+        "remote-window-video-quality-chips",
+        "RemoteWindowQualityController",
+        "remote_window_video_quality_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RelayHttpRouteAdmission",
+        "routeId",
+        "relay-server-chips",
+        "TraversalRelayServer",
+        "relay_server_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RelayHostRegistrationAdmission",
+        "hostId",
+        "relay-server-chips",
+        "TraversalRelayServer",
+        "relay_server_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RelayClientPeerLeaseResolution",
+        "peerId",
+        "relay-server-chips",
+        "TraversalRelayServer",
+        "relay_server_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RelayHostEnvelopeRoute",
+        "peerId",
+        "relay-server-chips",
+        "TraversalRelayServer",
+        "relay_server_chips",
+        false,
+    ),
     ObjectRule::new("Graph", "id", "DAGPipe", "inspectDagpipe", "dagpipe", false),
 ];
 
@@ -1165,6 +1229,62 @@ pub const RELATIONS: &[RelationRule] = &[
         relation: "gates_reconnect_schedule_via",
         to: "SessionScheduleReconnectGate",
         cardinality: "0..12",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "scales_zoom_capture_via",
+        to: "RemoteWindowZoomCapturePolicy",
+        cardinality: "0..1",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "classifies_video_pressure_via",
+        to: "RemoteWindowVideoPressureClassification",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowVideoPressureClassification",
+        relation: "steps_adaptive_quality_via",
+        to: "RemoteWindowVideoAdaptiveStepPolicy",
+        cardinality: "1..1",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "selects_initial_network_tier_via",
+        to: "RemoteWindowInitialNetworkTier",
+        cardinality: "0..1",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RelayAccount",
+        relation: "gates_http_route_via",
+        to: "RelayHttpRouteAdmission",
+        cardinality: "0..32",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RelayAccount",
+        relation: "admits_host_ws_via",
+        to: "RelayHostRegistrationAdmission",
+        cardinality: "0..32",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RelayAccount",
+        relation: "resolves_client_peer_lease_via",
+        to: "RelayClientPeerLeaseResolution",
+        cardinality: "0..64",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RelayHostRegistrationAdmission",
+        relation: "routes_host_envelope_via",
+        to: "RelayHostEnvelopeRoute",
+        cardinality: "0..256",
         direction: "downward",
     },
     RelationRule {
@@ -1952,8 +2072,8 @@ mod tests {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 25);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 78);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 77);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 86);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 85);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 4);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 25);
 
