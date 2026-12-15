@@ -128,7 +128,7 @@ describe('architecture boundary truth gate', () => {
   });
 
   it('keeps daemon width ownership limited to the adaptive subscriber lease owner in Rust daemon', () => {
-    const tmuxSource = read('../packages/daemon-lite/src/tmux.rs');
+    const tmuxSource = read('../packages/daemon-lite/src/operators/tmux.rs');
     expect(tmuxSource).toContain('resize-window');
     expect(tmuxSource).not.toContain('@zterm_adaptive_width_');
   });

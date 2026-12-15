@@ -1,3 +1,4 @@
+import { decideRow } from '@zterm/shared';
 import {
   errorControlOutcome,
   createControlErrorChain,
@@ -34,6 +35,154 @@ export interface ClientControlCenterOptions {
     subject: string;
     payload: unknown;
   }) => Promise<{ ok: boolean; error?: string }>;
+}
+
+type PermissionGuardId =
+  | 'no_capability_required'
+  | 'subject_holds_required_capability'
+  | 'subject_missing_required_capability';
+
+export interface ControlPermissionRow {
+  readonly actor: 'client_subject';
+  readonly channel: 'control_center';
+  readonly target: 'unrestricted_command' | 'capability_gated_command';
+  readonly effect: 'allow' | 'deny';
+  readonly guard: PermissionGuardId;
+}
+
+// @table:permissions module=client_control_center
+export const CONTROL_PERMISSION_ROWS = Object.freeze([
+  {
+    actor: 'client_subject',
+    channel: 'control_center',
+    target: 'unrestricted_command',
+    effect: 'allow',
+    guard: 'no_capability_required',
+  },
+  {
+    actor: 'client_subject',
+    channel: 'control_center',
+    target: 'capability_gated_command',
+    effect: 'allow',
+    guard: 'subject_holds_required_capability',
+  },
+  {
+    actor: 'client_subject',
+    channel: 'control_center',
+    target: 'capability_gated_command',
+    effect: 'deny',
+    guard: 'subject_missing_required_capability',
+  },
+] as const satisfies readonly ControlPermissionRow[]);
+
+type ControlAdmissionFact =
+  | 'missing_identity'
+  | 'unregistered_owner'
+  | 'dagpipe_denied'
+  | 'capability_denied'
+  | 'duplicate_idempotency_key'
+  | 'invalid_deadline'
+  | 'admitted';
+
+type ControlAdmissionOp =
+  | 'reject_invalid_command'
+  | 'reject_unknown_command'
+  | 'deny_dagpipe_gate'
+  | 'deny_capability'
+  | 'return_idempotent'
+  | 'reject_invalid_deadline'
+  | 'allow_execute';
+
+export interface ControlAdmissionDecisionRow {
+  readonly state: 'ingress';
+  readonly fact: ControlAdmissionFact;
+  readonly op: ControlAdmissionOp;
+}
+
+// @table:decisions object=ControlCommandAdmission module=client_control_center
+export const CONTROL_COMMAND_ADMISSION_ROWS = Object.freeze([
+  { state: 'ingress', fact: 'missing_identity', op: 'reject_invalid_command' },
+  { state: 'ingress', fact: 'unregistered_owner', op: 'reject_unknown_command' },
+  { state: 'ingress', fact: 'dagpipe_denied', op: 'deny_dagpipe_gate' },
+  { state: 'ingress', fact: 'capability_denied', op: 'deny_capability' },
+  { state: 'ingress', fact: 'duplicate_idempotency_key', op: 'return_idempotent' },
+  { state: 'ingress', fact: 'invalid_deadline', op: 'reject_invalid_deadline' },
+  { state: 'ingress', fact: 'admitted', op: 'allow_execute' },
+] as const satisfies readonly ControlAdmissionDecisionRow[]);
+
+interface ControlAdmissionFacts {
+  readonly identityValid: boolean;
+  readonly ownerRegistered: boolean;
+  readonly dagpipeAllowed: boolean;
+  readonly capabilityAllowed: boolean;
+  readonly isDuplicate: boolean;
+  readonly deadlineValid: boolean;
+}
+
+function evalPermissionGuard(
+  guard: PermissionGuardId,
+  requiredCapability: ControlCapabilityId,
+  capabilities: readonly ControlCapabilityId[],
+): boolean {
+  switch (guard) {
+    case 'no_capability_required':
+      return requiredCapability.length === 0;
+    case 'subject_holds_required_capability':
+      return requiredCapability.length > 0 && capabilities.includes(requiredCapability);
+    case 'subject_missing_required_capability':
+      return requiredCapability.length > 0 && !capabilities.includes(requiredCapability);
+  }
+}
+
+export function authorizeControlCapability(
+  requiredCapability: ControlCapabilityId,
+  capabilities: readonly ControlCapabilityId[],
+  permissionRows: readonly ControlPermissionRow[] = CONTROL_PERMISSION_ROWS,
+): boolean {
+  const target = requiredCapability ? 'capability_gated_command' : 'unrestricted_command';
+  const matched = decideRow(
+    permissionRows,
+    (row) =>
+      row.actor === 'client_subject' &&
+      row.channel === 'control_center' &&
+      row.target === target &&
+      evalPermissionGuard(row.guard, requiredCapability, capabilities),
+  );
+  return matched.effect === 'allow';
+}
+
+function admissionFactHolds(
+  fact: ControlAdmissionFact,
+  facts: ControlAdmissionFacts,
+): boolean {
+  const routed = facts.identityValid && facts.ownerRegistered;
+  const authorized = routed && facts.dagpipeAllowed && facts.capabilityAllowed;
+  switch (fact) {
+    case 'missing_identity':
+      return !facts.identityValid;
+    case 'unregistered_owner':
+      return facts.identityValid && !facts.ownerRegistered;
+    case 'dagpipe_denied':
+      return routed && !facts.dagpipeAllowed;
+    case 'capability_denied':
+      return routed && facts.dagpipeAllowed && !facts.capabilityAllowed;
+    case 'duplicate_idempotency_key':
+      return authorized && facts.isDuplicate;
+    case 'invalid_deadline':
+      return authorized && !facts.isDuplicate && !facts.deadlineValid;
+    case 'admitted':
+      return authorized && !facts.isDuplicate && facts.deadlineValid;
+  }
+}
+
+export function decideControlAdmission(
+  facts: ControlAdmissionFacts,
+  decisionRows: readonly ControlAdmissionDecisionRow[] = CONTROL_COMMAND_ADMISSION_ROWS,
+): ControlAdmissionOp {
+  return decideRow(
+    decisionRows,
+    (row) => row.state === 'ingress' && admissionFactHolds(row.fact, facts),
+  ).op;
 }
 
 class ControlDeadlineError extends Error {
@@ -92,39 +241,26 @@ export class ClientControlCenter {
     const { command, subject, capabilities, deadlineMs, idempotencyKey } = request;
     const commandType = command.commandType;
 
-    if (
-      !isNonEmpty(command.commandId) ||
-      !isNonEmpty(command.correlationId) ||
-      !isNonEmpty(command.commandType) ||
-      !isNonEmpty(subject)
-    ) {
-      this.recordAudit(command, subject, 'error', startedAtMs);
-      return errorControlOutcome({
-        code: 'invalid_command',
-        commandType,
-        message: 'command id, correlation id, command type, and subject are required',
-      });
-    }
+    const identityValid =
+      isNonEmpty(command.commandId) &&
+      isNonEmpty(command.correlationId) &&
+      isNonEmpty(command.commandType) &&
+      isNonEmpty(subject);
+    const owner = identityValid ? this.owners.get(commandType) : undefined;
 
-    const owner = this.owners.get(commandType);
-    if (!owner) {
-      this.recordAudit(command, subject, 'unknown', startedAtMs);
-      return errorControlOutcome({
-        code: 'unknown_command',
-        commandType,
-      });
-    }
-
-    if (this.dagpipeGate) {
-      let gate: { ok: boolean; error?: string };
+    let dagpipeAllowed = true;
+    let dagpipeError: string | undefined;
+    if (identityValid && owner && this.dagpipeGate) {
       try {
-        gate = await this.dagpipeGate({
+        const gate = await this.dagpipeGate({
           commandId: command.commandId,
           commandType,
           owner: owner.ownerId,
           subject,
           payload: command.params ?? {},
         });
+        dagpipeAllowed = gate.ok;
+        dagpipeError = gate.error;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         this.recordAudit(command, subject, 'error', startedAtMs);
@@ -139,61 +275,88 @@ export class ClientControlCenter {
           ),
         });
       }
-      if (!gate.ok) {
+    }
+
+    const requiredCapability = this.requiredCapabilities.get(commandType) ?? '';
+    const capabilityAllowed =
+      identityValid && owner
+        ? authorizeControlCapability(requiredCapability, capabilities)
+        : false;
+    const timeoutMs = deadlineMs ?? this.defaultDeadlineMs;
+    const deadlineValid = Number.isSafeInteger(timeoutMs) && timeoutMs >= 0;
+    const isDuplicate = Boolean(idempotencyKey && this.idempotentOutcomes.has(idempotencyKey));
+
+    const decision = decideControlAdmission({
+      identityValid,
+      ownerRegistered: Boolean(owner),
+      dagpipeAllowed,
+      capabilityAllowed,
+      isDuplicate,
+      deadlineValid,
+    });
+
+    switch (decision) {
+      case 'reject_invalid_command':
+        this.recordAudit(command, subject, 'error', startedAtMs);
+        return errorControlOutcome({
+          code: 'invalid_command',
+          commandType,
+          message: 'command id, correlation id, command type, and subject are required',
+        });
+      case 'reject_unknown_command':
+        this.recordAudit(command, subject, 'unknown', startedAtMs);
+        return errorControlOutcome({
+          code: 'unknown_command',
+          commandType,
+        });
+      case 'deny_dagpipe_gate':
         this.recordAudit(command, subject, 'denied', startedAtMs);
         return errorControlOutcome({
           code: 'capability_denied',
           commandType,
           requiredCapability: 'dagpipe',
-          message: gate.error || 'control command denied by dagpipe gate',
+          message: dagpipeError || 'control command denied by dagpipe gate',
         });
+      case 'deny_capability':
+        this.recordAudit(command, subject, 'denied', startedAtMs);
+        return errorControlOutcome({
+          code: 'capability_denied',
+          commandType,
+          requiredCapability,
+        });
+      case 'return_idempotent':
+        this.recordAudit(command, subject, 'duplicate', startedAtMs);
+        return (await this.idempotentOutcomes.get(
+          idempotencyKey!,
+        )) as ControlOutcome<R, E | ControlCenterError>;
+      case 'reject_invalid_deadline':
+        this.recordAudit(command, subject, 'error', startedAtMs);
+        return errorControlOutcome({
+          code: 'invalid_deadline',
+          commandType,
+          message: 'deadlineMs must be a non-negative safe integer',
+          chain: createControlErrorChain(
+            'invalid_deadline',
+            'deadlineMs must be a non-negative safe integer',
+            'client.control_center',
+          ),
+        });
+      case 'allow_execute': {
+        const execution = this.executeOwner(
+          owner!,
+          command,
+          commandType,
+          timeoutMs,
+          startedAtMs,
+          subject,
+          idempotencyKey,
+        );
+        if (idempotencyKey) {
+          this.idempotentOutcomes.set(idempotencyKey, execution);
+        }
+        return execution as unknown as Promise<ControlOutcome<R, E | ControlCenterError>>;
       }
     }
-
-    const requiredCapability = this.requiredCapabilities.get(commandType) ?? '';
-    if (requiredCapability && !capabilities.includes(requiredCapability)) {
-      this.recordAudit(command, subject, 'denied', startedAtMs);
-      return errorControlOutcome({
-        code: 'capability_denied',
-        commandType,
-        requiredCapability,
-      });
-    }
-
-    if (idempotencyKey && this.idempotentOutcomes.has(idempotencyKey)) {
-      this.recordAudit(command, subject, 'duplicate', startedAtMs);
-      return (await this.idempotentOutcomes.get(
-        idempotencyKey,
-      )) as ControlOutcome<R, E | ControlCenterError>;
-    }
-
-    const timeoutMs = deadlineMs ?? this.defaultDeadlineMs;
-    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0) {
-      this.recordAudit(command, subject, 'error', startedAtMs);
-      return errorControlOutcome({
-        code: 'invalid_deadline',
-        commandType,
-        message: 'deadlineMs must be a non-negative safe integer',
-        chain: createControlErrorChain(
-          'invalid_deadline',
-          'deadlineMs must be a non-negative safe integer',
-          'client.control_center',
-        ),
-      });
-    }
-    const execution = this.executeOwner(
-      owner,
-      command,
-      commandType,
-      timeoutMs,
-      startedAtMs,
-      subject,
-      idempotencyKey,
-    );
-    if (idempotencyKey) {
-      this.idempotentOutcomes.set(idempotencyKey, execution);
-    }
-    return execution as unknown as Promise<ControlOutcome<R, E | ControlCenterError>>;
   }
 
   private async executeOwner(

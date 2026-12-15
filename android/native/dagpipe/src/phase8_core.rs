@@ -2,7 +2,7 @@
 
 use pipeline_runtime::*;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::sync::OnceLock;
 
 const CONNECTION_GRAPH_JSON: &str =
     include_str!("../../../docs/dagpipe/android-connection-service.graph.json");
@@ -703,81 +703,26 @@ fn make_registry() -> Registry {
     registry
 }
 
-fn run_graph(request: Value, graph_json: &str, graph_id: &str) -> serde_json::Result<Value> {
-    let request_obj = match request {
-        Value::Object(map) => map,
-        other => obj(other),
-    };
-    let execution_id = get_str(&request_obj, "execution_id").to_string();
-    let attempt_id = get_str(&request_obj, "attempt_id").to_string();
-    let mut inputs_map = request_obj
-        .get("inputs")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .collect::<HashMap<String, Value>>();
-    if let Ok(graph_value) = serde_json::from_str::<Value>(graph_json) {
-        crate::sese_core::wrap_request_inputs(&graph_value, &mut inputs_map);
-    }
-    let registry = make_registry();
-    let capabilities = BTreeSet::new();
-    let compiled = match parse_graph_json(graph_json)
-        .and_then(|graph| compile(graph, &registry, &capabilities))
-    {
-        Ok(compiled) => compiled,
-        Err(error) => {
-            return Ok(json!({ "ok": false, "error": error.message }));
-        }
-    };
-    let identity = Identity {
-        project_id: "zterm".into(),
-        graph_id: graph_id.into(),
-        graph_version: PHASE8_GRAPH_VERSION.into(),
-        execution_id: if execution_id.is_empty() {
-            "execution".into()
-        } else {
-            execution_id
-        },
-        attempt_id: if attempt_id.is_empty() {
-            "attempt".into()
-        } else {
-            attempt_id
-        },
-    };
-    let runtime = Runtime::new(capabilities);
-    match runtime.run(&compiled, identity, inputs_map, &Cancellation::default()) {
-        Ok(result) => {
-            let mut outputs = serde_json::Map::new();
-            for (arc_id, arc) in crate::sese_core::unwrap_result_outputs(&result.outputs) {
-                outputs.insert(arc_id, arc.payload.clone());
-            }
-            Ok(json!({ "ok": true, "outputs": Value::Object(outputs) }))
-        }
-        Err(failure) => Ok(json!({
-            "ok": false,
-            "error": failure.error.message,
-        })),
-    }
+fn connection_service_plan(
+) -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
+    static REGISTRY: OnceLock<Registry> = OnceLock::new();
+    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+        OnceLock::new();
+    let reg = REGISTRY.get_or_init(make_registry);
+    PLAN.get_or_init(|| crate::sese_core::build_cached_plan(CONNECTION_GRAPH_JSON, reg))
+        .as_ref()
 }
 
 pub fn compile_phase8_graphs() -> Result<Vec<String>, CompileError> {
-    let registry = make_registry();
-    let capabilities = BTreeSet::new();
-    compile(
-        parse_graph_json(CONNECTION_GRAPH_JSON)?,
-        &registry,
-        &capabilities,
-    )?;
+    connection_service_plan().map_err(Clone::clone)?;
     Ok(vec![format!(
         "{CONNECTION_GRAPH_ID}@{PHASE8_GRAPH_VERSION}"
     )])
 }
 
 pub fn run_phase8_connection_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
+    crate::sese_core::run_cached_plan(
+        connection_service_plan(),
         serde_json::from_str(&input_json)?,
-        CONNECTION_GRAPH_JSON,
-        CONNECTION_GRAPH_ID,
     )
 }

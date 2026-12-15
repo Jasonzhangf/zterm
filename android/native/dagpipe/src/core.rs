@@ -13,6 +13,7 @@
 use pipeline_runtime::*;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeSet, HashMap};
+use std::sync::OnceLock;
 
 const CONNECTION_GRAPH_JSON: &str =
     include_str!("../../../docs/dagpipe/android-connection-lifecycle.graph.json");
@@ -189,8 +190,13 @@ fn frame_indexes_cover(lines: &[Value], start: u64, end: u64) -> Option<u64> {
 // Graph compilation entrypoint.
 // ---------------------------------------------------------------------------
 
-fn parse(graph_json: &str) -> Result<Graph, CompileError> {
-    parse_graph_json(graph_json)
+fn shared_registry() -> &'static Registry {
+    static REGISTRY: OnceLock<Registry> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        let mut registry = Registry::default();
+        register_all(&mut registry);
+        registry
+    })
 }
 
 fn register_all(registry: &mut Registry) {
@@ -232,18 +238,50 @@ fn register_all(registry: &mut Registry) {
     crate::sese_core::register_sese_operators(registry);
 }
 
+fn connection_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
+    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+        OnceLock::new();
+    PLAN.get_or_init(|| {
+        crate::sese_core::build_cached_plan(CONNECTION_GRAPH_JSON, shared_registry())
+    })
+    .as_ref()
+}
+
+fn buffer_management_plan(
+) -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
+    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+        OnceLock::new();
+    PLAN.get_or_init(|| {
+        crate::sese_core::build_cached_plan(BUFFER_MANAGEMENT_GRAPH_JSON, shared_registry())
+    })
+    .as_ref()
+}
+
+fn buffer_render_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError>
+{
+    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+        OnceLock::new();
+    PLAN.get_or_init(|| {
+        crate::sese_core::build_cached_plan(BUFFER_RENDER_GRAPH_JSON, shared_registry())
+    })
+    .as_ref()
+}
+
+fn input_dispatch_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError>
+{
+    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+        OnceLock::new();
+    PLAN.get_or_init(|| {
+        crate::sese_core::build_cached_plan(INPUT_DISPATCH_GRAPH_JSON, shared_registry())
+    })
+    .as_ref()
+}
+
 pub fn compile_phase0_graphs() -> Result<Vec<String>, CompileError> {
-    let mut registry = Registry::default();
-    register_all(&mut registry);
-    let capabilities = BTreeSet::new();
-    for source in [
-        CONNECTION_GRAPH_JSON,
-        BUFFER_MANAGEMENT_GRAPH_JSON,
-        BUFFER_RENDER_GRAPH_JSON,
-        INPUT_DISPATCH_GRAPH_JSON,
-    ] {
-        compile(parse(source)?, &registry, &capabilities)?;
-    }
+    connection_plan().map_err(Clone::clone)?;
+    buffer_management_plan().map_err(Clone::clone)?;
+    buffer_render_plan().map_err(Clone::clone)?;
+    input_dispatch_plan().map_err(Clone::clone)?;
     Ok(vec![
         format!("{CONNECTION_GRAPH_ID}@{GRAPH_VERSION}"),
         format!("{BUFFER_MANAGEMENT_GRAPH_ID}@{GRAPH_VERSION}"),
@@ -252,101 +290,21 @@ pub fn compile_phase0_graphs() -> Result<Vec<String>, CompileError> {
     ])
 }
 
-fn run_graph(
-    request: Value,
-    graph_json: &str,
-    graph_id: &str,
-    output_arc: &str,
-) -> serde_json::Result<Value> {
-    let request = obj(request);
-    let execution_id = get_str(&request, "execution_id").to_string();
-    let attempt_id = get_str(&request, "attempt_id").to_string();
-    let mut inputs = request
-        .get("inputs")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .collect::<HashMap<String, Value>>();
-    if let Ok(graph_value) = serde_json::from_str::<Value>(graph_json) {
-        crate::sese_core::wrap_request_inputs(&graph_value, &mut inputs);
-    }
-    let mut registry = Registry::default();
-    register_all(&mut registry);
-    let capabilities = BTreeSet::new();
-    let compiled =
-        match parse(graph_json).and_then(|graph| compile(graph, &registry, &capabilities)) {
-            Ok(compiled) => compiled,
-            Err(error) => {
-                return Ok(json!({ "ok": false, "error": error.message }));
-            }
-        };
-    let identity = Identity {
-        project_id: "zterm".into(),
-        graph_id: graph_id.into(),
-        graph_version: GRAPH_VERSION.into(),
-        execution_id: if execution_id.is_empty() {
-            "execution".into()
-        } else {
-            execution_id
-        },
-        attempt_id: if attempt_id.is_empty() {
-            "attempt".into()
-        } else {
-            attempt_id
-        },
-    };
-    let runtime = Runtime::new(capabilities);
-    match runtime.run(&compiled, identity, inputs, &Cancellation::default()) {
-        Ok(result) => {
-            let mut outputs = serde_json::Map::new();
-            for (arc_id, arc) in crate::sese_core::unwrap_result_outputs(&result.outputs) {
-                outputs.insert(arc_id, arc.payload.clone());
-            }
-            let _ = output_arc;
-            Ok(json!({ "ok": true, "outputs": Value::Object(outputs) }))
-        }
-        Err(failure) => Ok(json!({
-            "ok": false,
-            "error": failure.error.message,
-        })),
-    }
-}
-
 pub fn run_connection_lifecycle_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
-        serde_json::from_str(&input_json)?,
-        CONNECTION_GRAPH_JSON,
-        CONNECTION_GRAPH_ID,
-        "arc.recovery_plan",
-    )
+    crate::sese_core::run_cached_plan(connection_plan(), serde_json::from_str(&input_json)?)
 }
 
 pub fn run_buffer_management_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
-        serde_json::from_str(&input_json)?,
-        BUFFER_MANAGEMENT_GRAPH_JSON,
-        BUFFER_MANAGEMENT_GRAPH_ID,
-        "arc.render_scope",
-    )
+    crate::sese_core::run_cached_plan(buffer_management_plan(), serde_json::from_str(&input_json)?)
 }
 
 pub fn run_buffer_render_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
-        serde_json::from_str(&input_json)?,
-        BUFFER_RENDER_GRAPH_JSON,
-        BUFFER_RENDER_GRAPH_ID,
-        "arc.dom_commit",
-    )
+    crate::sese_core::run_cached_plan(buffer_render_plan(), serde_json::from_str(&input_json)?)
 }
 
 pub fn run_input_dispatch_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
-        serde_json::from_str(&input_json)?,
-        INPUT_DISPATCH_GRAPH_JSON,
-        INPUT_DISPATCH_GRAPH_ID,
-        "arc.mux_channel_send",
-    )
+    let request: Value = serde_json::from_str(&input_json)?;
+    Ok(crate::ontology::run_input_dispatch_chips(&request))
 }
 
 // ---------------------------------------------------------------------------

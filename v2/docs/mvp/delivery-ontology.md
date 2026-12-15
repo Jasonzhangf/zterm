@@ -38,7 +38,7 @@
 
 成员正在处理工作时，可为该成员排入后续任务。入队后，该任务处于等待状态。派单准入不要求成员 idle。对同类型且符合任务要求的候选成员，派单时可将 idle 作为优先因素，与其他适用因素一并评估。会话可达性、状态过期后的展示仍待确认。
 
-结构化条款库为 [delivery-ontology.json](delivery-ontology.json)，持有已批准的需求原文、三轴语义、批准来源和实际 gate 绑定。本文件说明已确认的交付目标、当前证据与剩余缺口。业务 DAG 与实际 gate 持有执行约束。已确认、已入库、已绑定和已验证分别记录。
+结构化条款库为 `v2/dagpipe-rs/src/config/ontology.rs` 与 `v2/modules/daemon/src/config/ontology.mjs`，持有已批准的需求原文、三轴语义、批准来源和实际 gate 绑定。本文件说明已确认的交付目标、当前证据与剩余缺口。业务 DAG 与实际 gate 持有执行约束。已确认、已入库、已绑定和已验证分别记录。
 
 ## 当前交付目标与缺口
 
@@ -192,7 +192,7 @@ dagpipe graph inspect v2/docs/dagpipe/graphs/webui-r01-delivery.graph.json
 ### 入库与验收状态
 
 - 用户确认已取得。
-- R01 已写入本项目的 ontology 条款库 `delivery-ontology.json`，批准原文和 gate 引用可查询。
+- R01 已写入本项目的 ontology 条款库 `v2/dagpipe-rs/src/config/ontology.rs`，批准原文和 gate 引用可查询。
 - AppSDK ledger 接入未完成。`appsdk requirements apply v2` 返回 `PROJECT_CONTRACT_MISSING:v2/.appsdk/project.json`，原错在任务记录 `requirements-apply.log`。本轮采用项目内 ontology 条款库保存获准内容，未执行 AppSDK 初始化。
 - Gate 已实现并通过作者自检的正反用例；图、脚本和文档映射已一致。当前只是 gate 绑定完成，不是独立产品验收。
 - `8899` 自检未完成登录态验收，不能算产品 PASS。

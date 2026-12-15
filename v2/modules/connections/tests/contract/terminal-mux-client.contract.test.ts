@@ -7,11 +7,11 @@ import type {
   LinkPath,
   SessionCatalogEntry,
 } from "../../src/public/types";
-import type { AuthorizedMachineLink } from "../../src/ports/accounts-authorization";
+import type { AuthorizedMachineLink } from "../../src/skeleton/accounts-authorization";
 import type {
   TransportCloseInfo,
   TransportHandle,
-} from "../../src/ports/transport";
+} from "../../src/skeleton/transport";
 
 function authFor(machineId: string, daemonHostId = `daemon-${machineId}`): AuthorizedMachineLink {
   return {

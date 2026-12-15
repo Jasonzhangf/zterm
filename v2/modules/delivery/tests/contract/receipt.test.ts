@@ -4,12 +4,12 @@ import test from "node:test";
 import {
   applyReceiptEvidence,
   createAcceptedReceipt,
-} from "../../src/domain/receipt.ts";
+} from "../../src/config/receipt.ts";
 import type {
   DeliveryRef,
   DeliveryTarget,
   ReceiptEvidence,
-} from "../../src/domain/receipt.ts";
+} from "../../src/config/receipt.ts";
 
 const deliveryRef: DeliveryRef = {
   sourceMachineId: "machine-a",

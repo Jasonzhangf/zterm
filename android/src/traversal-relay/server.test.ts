@@ -464,7 +464,7 @@ describe('traversal relay server directory contract', () => {
   });
 
   it('uses Rust daemon webrtc bridge for rtc-init renegotiation', () => {
-    const rustWebrtc = readFileSync(join(process.cwd(), '../packages/daemon-lite/src/webrtc.rs'), 'utf8');
+    const rustWebrtc = readFileSync(join(process.cwd(), '../packages/daemon-lite/src/skeleton/webrtc.rs'), 'utf8');
     expect(rustWebrtc).toContain('rtc-init');
   });
 });

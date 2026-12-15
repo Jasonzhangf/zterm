@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { buildTerminalMuxCapabilities, buildTerminalMuxReady, isTerminalMuxClientFrame } from "@zterm/shared/connection/protocol";
 import { V1TraversalTransport } from "../../src/index";
 import { createConnectionManager } from "../support/caller-bound-manager";
-import type { AuthorizedMachineLink } from "../../src/ports/accounts-authorization";
+import type { AuthorizedMachineLink } from "../../src/skeleton/accounts-authorization";
 
 const cliRequire = createRequire(new URL("../../../../../packages/cli/package.json", import.meta.url));
 const { WebSocketServer } = cliRequire("ws") as typeof import("ws");

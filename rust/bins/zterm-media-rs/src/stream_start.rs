@@ -129,38 +129,6 @@ pub(crate) async fn handle_start_v2(
     out_tx: &mpsc::UnboundedSender<Value>,
 ) {
     let source = capture_source(&req.target.video_target);
-    if req.selected_targets.iter().any(|target| target.video_target.window_id.starts_with("display:virtual:")) {
-        reject_unavailable_source(&req, out_tx, "触控扩展屏不能作为组合窗口。");
-        return;
-    }
-    if let Err(message) = virtual_stream_admission(source, req.selected_targets.len()) {
-        reject_unavailable_source(&req, out_tx, message);
-        return;
-    }
-    if !APP_WINDOW_CAPTURE_AVAILABLE
-        && (matches!(source, Some(CaptureSource::Window { .. }))
-            || req.selected_targets.iter().any(|target| {
-                matches!(capture_source(&target.video_target), Some(CaptureSource::Window { .. }))
-            }))
-    {
-        reject_unavailable_source(&req, out_tx, "此主机暂不支持应用窗口采集。");
-        return;
-    }
-    let relay_only = req.ice_transport_policy.as_deref() == Some("relay");
-    if relay_only && !has_udp_media_turn(&req.ice_servers) {
-        let _ = out_tx.send(json!({
-            "type": "remote-window-error",
-            "payload": {
-                "requestId": req.request_id,
-                "streamId": req.stream_id,
-                "code": "remote_window_turn_unavailable",
-                "message": "仅中继串流需要可用的 TURN/UDP 服务器。",
-            }
-        }));
-        return;
-    }
-    // Isolate per client instance / panel slot so multiple panels on the same
-    // transport can stream concurrently without kicking each other out.
     let slot_suffix = req
         .client_instance_id
         .as_deref()
@@ -168,6 +136,57 @@ pub(crate) async fn handle_start_v2(
         .filter(|s| !s.is_empty())
         .unwrap_or(&req.stream_id);
     let slot_key = format!("{conn_id}:{slot_suffix}");
+    let next_subscription_count = {
+        let guard = state.active_streams.lock().await;
+        let remaining = guard
+            .iter()
+            .filter(|(k, v)| v.slot_key != slot_key && k.as_str() != req.stream_id.as_str())
+            .count();
+        remaining + 1
+    };
+    let relay_only = req.ice_transport_policy.as_deref() == Some("relay");
+    let admission = crate::ontology::admit_stream_start(&crate::ontology::StreamAdmissionInput {
+        has_composite_virtual_display: req
+            .selected_targets
+            .iter()
+            .any(|target| target.video_target.window_id.starts_with("display:virtual:")),
+        virtual_admission_error: virtual_stream_admission(source, req.selected_targets.len()).err(),
+        requires_window_capture: matches!(source, Some(CaptureSource::Window { .. }))
+            || req.selected_targets.iter().any(|target| {
+                matches!(capture_source(&target.video_target), Some(CaptureSource::Window { .. }))
+            }),
+        window_capture_available: APP_WINDOW_CAPTURE_AVAILABLE,
+        relay_only,
+        has_udp_turn: !relay_only || has_udp_media_turn(&req.ice_servers),
+        next_subscription_count,
+    });
+    if let Err(err) = admission {
+        if let Some(msg) = err.strip_prefix("TURN:") {
+            let _ = out_tx.send(json!({
+                "type": "remote-window-error",
+                "payload": {
+                    "requestId": req.request_id,
+                    "streamId": req.stream_id,
+                    "code": "remote_window_turn_unavailable",
+                    "message": msg,
+                }
+            }));
+        } else if let Some(msg) = err.strip_prefix("CAPACITY:") {
+            let _ = out_tx.send(json!({
+                "type": "remote-window-error",
+                "payload": {
+                    "requestId": req.request_id,
+                    "streamId": req.stream_id,
+                    "code": "remote_window_subscription_budget_exceeded",
+                    "message": msg,
+                }
+            }));
+        } else {
+            let msg = err.strip_prefix("SOURCE:").unwrap_or(&err);
+            reject_unavailable_source(&req, out_tx, msg);
+        }
+        return;
+    }
     let prev_owned: Vec<ActiveStreamOwner> = {
         let mut guard = state.active_streams.lock().await;
         let ids: Vec<String> = guard

@@ -9,7 +9,7 @@ import {
 } from "@zterm/shared/connection/protocol";
 import { V1TraversalTransport } from "../../src/index";
 import { createConnectionManager } from "../support/caller-bound-manager";
-import type { AuthorizedMachineLink } from "../../src/ports/accounts-authorization";
+import type { AuthorizedMachineLink } from "../../src/skeleton/accounts-authorization";
 
 const TOKEN = "test-token-abc";
 const DAEMON = "daemon-lan-peer";

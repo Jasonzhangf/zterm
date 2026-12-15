@@ -7,8 +7,8 @@ import {
   type AppServerFrame,
 } from "@zterm/shared/connection/app-protocol";
 import { createConnectionManager } from "../support/caller-bound-manager";
-import { AppWebSocketTransport } from "../../src/adapters/app-websocket";
-import type { AuthorizedMachineLink } from "../../src/ports/accounts-authorization";
+import { AppWebSocketTransport } from "../../src/skeleton/app-websocket";
+import type { AuthorizedMachineLink } from "../../src/skeleton/accounts-authorization";
 
 const TOKEN = "test-source-token";
 const SOURCE_MACHINE = "machine-source";

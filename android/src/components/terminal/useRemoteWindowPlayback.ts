@@ -66,7 +66,7 @@ export interface UseRemoteWindowPlaybackOptions {
 type ForegroundMediaHealthAction = 'healthy' | 'count-no-receive' | 'hold';
 type ForegroundMediaHealthInput = 'bytes-advanced' | 'bytes-unchanged' | 'invalid-sample';
 
-// @table:decision object=ForegroundMediaHealth module=remote_window_playback
+// @table:decisions object=ForegroundMediaHealth module=remote_window_playback
 const FOREGROUND_MEDIA_HEALTH_ROWS = Object.freeze([
   { state: 'foreground-resume', fact: 'bytes-advanced', op: 'healthy' },
   { state: 'foreground-resume', fact: 'bytes-unchanged', op: 'count-no-receive' },

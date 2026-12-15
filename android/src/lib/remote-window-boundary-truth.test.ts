@@ -28,14 +28,14 @@ describe('remote window architecture boundary truth', () => {
   });
 
   it('locks daemon remote-window forwarding to Rust daemon media_bridge and catalog runtime', () => {
-    const bridge = read('../packages/daemon-lite/src/media_bridge.rs');
+    const bridge = read('../packages/daemon-lite/src/operators/media_bridge.rs');
     expect(bridge).toContain('zterm-media-rs');
-    const catalog = read('../packages/daemon-lite/src/remote_window_catalog.rs');
+    const catalog = read('../packages/daemon-lite/src/operators/remote_window_catalog.rs');
     expect(catalog).toContain('/api/targets');
   });
 
   it('forbids SDP rewrite in daemon media bridge', () => {
-    const bridge = read('../packages/daemon-lite/src/media_bridge.rs');
+    const bridge = read('../packages/daemon-lite/src/operators/media_bridge.rs');
     expect(bridge).not.toMatch(/offer\.sdp\.(?:replace|split)|rewrite.*sdp|fallbackOffer/i);
   });
 

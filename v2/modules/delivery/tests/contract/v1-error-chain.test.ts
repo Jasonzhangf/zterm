@@ -9,12 +9,12 @@ import type {
   DeliveryErrorChain,
   ReadReceiptResult,
   ReceiptStore,
-} from "../../src/ports/receipt-store.ts";
+} from "../../src/skeleton/receipt-store.ts";
 import type {
   DeliveryAuthorizationPort,
   DeliveryRoutingPort,
   MessageDispatchPort,
-} from "../../src/ports/dependencies.ts";
+} from "../../src/skeleton/dependencies.ts";
 
 type AuthContext = Readonly<{ actor: string }>;
 
