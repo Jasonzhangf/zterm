@@ -34,7 +34,6 @@ class MockMediaStream {
 }
 
 class MockRTCPeerConnection {
-  connectionState: RTCPeerConnectionState = 'connected';
   static instances: MockRTCPeerConnection[] = [];
 
   localDescription: RTCSessionDescriptionInit | null = null;
@@ -1206,7 +1205,7 @@ describe('remote window receiver runtime', () => {
     });
   });
 
-  it('exposes decode stall facts without classifying media as a lost connection', async () => {
+  it('reports a confirmed receive-progressing but decode-stalled video pipeline once', async () => {
     let now = 1_000;
     const onConnectionLost = vi.fn();
     const runtime = createRuntime(undefined, () => now, onConnectionLost);
@@ -1316,10 +1315,10 @@ describe('remote window receiver runtime', () => {
     now = 15_000;
     peer.getStats.mockResolvedValue(inbound(200, 109));
     await runtime.getStatsSample(offer.streamId, 'focus');
-    expect(onConnectionLost).not.toHaveBeenCalled();
-    await expect(result.readMediaActivity?.()).resolves.toMatchObject({
-      streamId: offer.streamId, framesReceived: 200, framesDecoded: 109,
-      connectionState: 'connected',
+    expect(onConnectionLost).toHaveBeenCalledTimes(1);
+    expect(onConnectionLost).toHaveBeenCalledWith({
+      streamId: offer.streamId,
+      reason: 'Remote window video receive advanced without decoded frame progress',
     });
   });
 
