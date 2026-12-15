@@ -52,6 +52,16 @@ import type {
   RendererHeadMetadata,
   RendererVisibleRangeDemand,
 } from './renderer-window.js';
+import {
+  CLI_MIRROR_EFFECTIVE_BOUNDS_CHIPS,
+  CLI_MIRROR_EFFECTIVE_BOUNDS_TABLE,
+  CLI_MIRROR_FRAME_REJECTION_CHIPS,
+  CLI_MIRROR_FRAME_REJECTION_TABLE,
+  CLI_MIRROR_HEAD_EPOCH_CHIPS,
+  CLI_MIRROR_HEAD_EPOCH_TABLE,
+  CLI_MIRROR_VISIBLE_REQUEST_CHIPS,
+  CLI_MIRROR_VISIBLE_REQUEST_TABLE,
+} from './operators/cli-mirror-consumer-chips.js';
 
 export type MirrorBufferHeadRequest = {
   type: 'buffer-head-request';
@@ -247,11 +257,21 @@ function bufferToBodySnapshot(buffer: SessionBufferState, bounds: RendererHeadMe
 }
 
 function resolveEffectiveMirrorBounds(session: SessionRuntime) {
-  const currentBody = session.bodyEpoch === session.epoch;
-  if (session.head && (!currentBody || session.head.revision >= session.body.revision)) {
+  const source = CLI_MIRROR_EFFECTIVE_BOUNDS_CHIPS.run(
+    CLI_MIRROR_EFFECTIVE_BOUNDS_TABLE,
+    {
+      hasHead: session.head !== null,
+      headRevision: session.head?.revision ?? 0,
+      bodyMatchesSessionEpoch: session.bodyEpoch === session.epoch,
+      bodyRevision: session.body.revision,
+    },
+  );
+  if (source === 'use-head-bounds' && session.head) {
     return session.head;
   }
-  if (!currentBody) return null;
+  if (source === 'no-bounds-available') {
+    return null;
+  }
   return {
     revision: session.body.revision,
     latestEndIndex: session.body.bufferTailEndIndex,
@@ -445,13 +465,29 @@ function requestVisibleBuffer(
     now: number;
   },
 ) {
-  if (!session.visibleDemand) {
+  const hasVisibleDemand = session.visibleDemand !== null;
+  const hasHead = session.head !== null;
+  const bodyMatchesSessionEpoch = session.bodyEpoch === session.epoch;
+  const shouldPullFollowTail =
+    hasVisibleDemand && hasHead && bodyMatchesSessionEpoch
+      ? shouldRequestTail(session)
+      : false;
+  const route = CLI_MIRROR_VISIBLE_REQUEST_CHIPS.run(
+    CLI_MIRROR_VISIBLE_REQUEST_TABLE,
+    {
+      hasVisibleDemand,
+      hasHead,
+      bodyMatchesSessionEpoch,
+      shouldPullFollowTail,
+    },
+  );
+  if (route === 'noop-no-demand') {
     return false;
   }
-  if (!session.head) {
+  if (route === 'request-debounced-head') {
     return requestHead(session, options);
   }
-  if (session.bodyEpoch !== session.epoch || shouldRequestTail(session)) {
+  if (route === 'request-tail-refresh') {
     return dispatchRequest(session, buildTailRefreshRequest(session), options);
   }
   return dispatchRequest(session, buildReadingRepairRequest(session), options);
@@ -632,48 +668,34 @@ function projectFrameRejection(
   },
 ) {
   const current = session.frameAssembly;
-  if (rejection.error === 'stale-frame') {
-    session.frameAssembly = {
-      ...current,
-      pending: rejection.state,
-    };
-    return;
-  }
-  if (
-    current.error
-    && current.error.revision !== null
-    && rejection.repairRevision !== null
-    && rejection.repairRevision < current.error.revision
-  ) {
-    session.frameAssembly = {
-      ...current,
-      pending: rejection.state,
-    };
-    return;
-  }
-
-  const targetRevision = rejection.repairRevision
-    ?? (session.head && session.head.revision > 0 ? session.head.revision : null);
   const repairRange = copyRepairRange(rejection.repairRange);
-  const dispatched = targetRevision !== null
-    && hasBufferFrameRepairDispatch(
-      current.repairDispatchedRevisions,
-      targetRevision,
-    );
+  const rejectionPlan = CLI_MIRROR_FRAME_REJECTION_CHIPS.run(
+    CLI_MIRROR_FRAME_REJECTION_TABLE,
+    {
+      rejectionError: rejection.error,
+      currentErrorRevision: current.error?.revision ?? null,
+      rejectionRepairRevision: rejection.repairRevision,
+      headRevision: session.head?.revision ?? null,
+      hasRepairRange: repairRange !== null,
+      dispatchedRevisions: current.repairDispatchedRevisions,
+    },
+  );
+  if (rejectionPlan.disposition === 'keep-pending-only' || !rejectionPlan.repairStatus) {
+    session.frameAssembly = {
+      ...current,
+      pending: rejection.state,
+    };
+    return;
+  }
   session.frameAssembly = {
     pending: rejection.state,
     error: {
       error: rejection.error,
-      revision: targetRevision,
-      repair: repairRange
-        ? {
-            status: dispatched ? 'dispatched' : 'pending',
-            range: repairRange,
-          }
-        : {
-            status: 'unavailable',
-            range: null,
-          },
+      revision: rejectionPlan.targetRevision,
+      repair:
+        rejectionPlan.repairStatus === 'unavailable' || !repairRange
+          ? { status: 'unavailable', range: null }
+          : { status: rejectionPlan.repairStatus, range: repairRange },
     },
     repairDispatchedRevisions: current.repairDispatchedRevisions,
   };
@@ -760,21 +782,29 @@ function handleHead(
   const previousHead = session.head;
   const nextHead = normalizeHead(payload);
   const resetBoundary = previousHead?.revision ?? session.body.revision;
-  const startsNewEpoch = nextHead.revision < resetBoundary;
+  const pendingRevision = session.frameAssembly.pending?.revision ?? 0;
+  const errorRevision = session.frameAssembly.error?.revision ?? 0;
+  const maxKnownRevision = Math.max(
+    session.body.revision,
+    previousHead?.revision ?? 0,
+    pendingRevision,
+    errorRevision,
+  );
+  const epochPlan = CLI_MIRROR_HEAD_EPOCH_CHIPS.run(
+    CLI_MIRROR_HEAD_EPOCH_TABLE,
+    {
+      nextHeadRevision: nextHead.revision,
+      resetBoundaryRevision: resetBoundary,
+      maxKnownRevision,
+      rejectedEpochRevisionCeiling: session.rejectedEpochRevisionCeiling,
+    },
+  );
 
-  if (startsNewEpoch) {
-    const pendingRevision = session.frameAssembly.pending?.revision ?? 0;
-    const errorRevision = session.frameAssembly.error?.revision ?? 0;
-    const ceiling = Math.max(
-      session.body.revision,
-      previousHead?.revision ?? 0,
-      pendingRevision,
-      errorRevision,
-    );
+  if (epochPlan.startsNewEpoch) {
     session.epoch += 1;
     session.frameAssembly = resetBufferSyncFrameAssemblyEpoch(session.frameAssembly)
       ?? createFrameAssemblyResource();
-    session.rejectedEpochRevisionCeiling = ceiling > 0 ? ceiling : null;
+    session.rejectedEpochRevisionCeiling = epochPlan.nextRejectedCeiling;
     session.epochResetPending = true;
     session.cursor = payload.cursor === undefined
       ? null
@@ -787,10 +817,7 @@ function handleHead(
     if (payload.cursor !== undefined) {
       session.cursor = readTerminalCursor(payload.cursor);
     }
-    if (
-      session.rejectedEpochRevisionCeiling !== null
-      && nextHead.revision > session.rejectedEpochRevisionCeiling
-    ) {
+    if (epochPlan.action === 'advance-head-and-clear-ceiling') {
       session.rejectedEpochRevisionCeiling = null;
       session.epochResetPending = false;
     }
