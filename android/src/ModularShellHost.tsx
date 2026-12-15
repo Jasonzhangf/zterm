@@ -10,8 +10,8 @@ import { CONTROL_DEPTH_OPTIONS } from './lib/terminal-shell-skin';
 import { useConfigExport } from './hooks/useConfigExport';
 import { useScreenOrientationLock } from './hooks/useScreenOrientationLock';
 import { useLiveStreamRuntimePort } from './LiveStreamRuntimeAdapter';
-import { sessionSemanticOwnersMatch } from '@zterm/shared';
 import type { WorkspaceStreamSelection } from './hooks/useWorkspaceBook';
+import { workspaceStreamHost, workspaceStreamSelection } from './lib/workspace-persistence';
 import { useLiveTuiRuntimePort, type LiveTuiRuntimeAdapterResult } from './LiveTuiRuntimeAdapter';
 import {
   TERMINAL_FONT_SIZE_OPTIONS,
@@ -208,11 +208,10 @@ function LiveSessionModularShell({
     latestSessionHostsRef,
   });
   const openStream = useCallback<NonNullable<Parameters<typeof useLiveStreamRuntimePort>[0]>>((session, target) => {
-    const hosts = latestSessionHostsRef.current?.filter(host => sessionSemanticOwnersMatch(host, session)) ?? [];
-    const host = hosts.find(item => item.id === session.hostId) ?? (hosts.length === 1 ? hosts[0] : undefined);
+    const host = workspaceStreamHost(latestSessionHostsRef.current ?? [], session);
     if (!host) throw new Error('无法确认所选窗口的主机，请重新连接');
-    onOpenWorkspaceStream?.({ kind: 'stream', connectionRef: host.id, targetRef: target.streamTargetId,
-      title: target.videoTarget.title || target.videoTarget.ownerName });
+    const selection = workspaceStreamSelection(host.id, target, 'stream');
+    onOpenWorkspaceStream?.({ ...selection, title: selection.title || selection.ownerName });
   }, [latestSessionHostsRef, onOpenWorkspaceStream]);
   const { streamRuntimePort, setHasVisibleStreamPane } = useLiveStreamRuntimePort(onOpenWorkspaceStream ? openStream : undefined);
 

@@ -586,7 +586,8 @@ describe('ConnectionsPage workspace picker', () => {
     fireEvent.click(screen.getByRole('button', { name: '浏览器' }));
     expect(requestTargets).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId('workspace-picker-target'));
-    expect(connect).toHaveBeenCalledWith(session.id, target('browser'), 'host-browser');
+    expect(connect).toHaveBeenCalledWith(session.id, target('browser'), 'host-browser',
+      [target('browser'), target('editor', 'com.example.Editor')]);
 
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
     expect(dismiss).toHaveBeenCalledTimes(1);

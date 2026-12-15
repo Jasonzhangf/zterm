@@ -1282,7 +1282,9 @@ function TerminalPageComponent({
           else previews.delete(stream.targetRef);
         }} />}
         <span>{stream.title || stream.targetRef}</span>
-      </button> : stream ? <WorkspaceStreamPane key={slot}
+      </button> : stream ? <WorkspaceStreamPane key={JSON.stringify([slot, grouped
+        ? group.members.map(item => workspace.panes.find(p => p.id === item.paneId)?.activeTabId)
+        : pane.activeTabId])}
         onSingleWindowMode={grouped ? active => setSingleHosts(previous => {
           if (previous.has(stream.connectionRef) === active) return previous;
           const next = new Set(previous);
@@ -1296,6 +1298,11 @@ function TerminalPageComponent({
         onWorkspaceReady={group && onWorkspaceReady ? () => onWorkspaceReady(group.id) : undefined}
         onWorkspaceFailure={onWorkspaceFailure}
         atlasTargets={grouped ? group.members.map(item => item.targetRef) : undefined}
+        atlasBindings={grouped ? group.members.map(item => {
+          const member = workspace.panes.find(p => p.id === item.paneId);
+          const saved = member?.tabs.find(t => t.id === member.activeTabId)?.content;
+          return saved && saved.kind !== 'tui' ? saved : {};
+        }) : undefined}
         atlasSlots={grouped ? group.members.map(item => item.slot) : undefined}
         atlasFocus={grouped ? stream.targetRef : undefined}
         slot={slot} content={stream} workspaceControls={workspaceControls} workspaceHosts={workspaceHosts}
@@ -1314,7 +1321,7 @@ function TerminalPageComponent({
             const app = formatRemoteWindowAppName(target);
             const title = target.videoTarget.title?.trim();
             if (workspaceId && (!grouped || stream.targetRef === target.streamTargetId)) onWorkspaceStreamPlaying?.(workspaceId, pane.id, tab!.id, target.streamTargetId,
-              title && title !== app ? `${app} · ${title}` : app);
+              title && title !== app ? `${app} · ${title}` : app, target.videoTarget.appBundleId, target.videoTarget.ownerName);
             onStreamPlaying?.(sessionId, target);
           },
           onExplicitClose: () => closePane(pane.id),

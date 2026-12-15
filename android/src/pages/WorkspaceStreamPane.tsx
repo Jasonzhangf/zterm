@@ -4,13 +4,14 @@ import type { RemoteWindowOverlayProps } from '../lib/plugin-remote-window/remot
 import type { WorkspacePreparation } from '../lib/remote-window-message-runtime';
 import type { RemoteWindowStreamTargetManifest, WorkspaceContent } from '../lib/types';
 import type { TerminalPageProps } from './terminal-page-types';
-import { resolveWorkspaceStreamTarget, type WorkspaceStreamTargetKind } from './workspace-stream-target';
+import { resolveWorkspaceStreamTarget, type SavedApplication, type WorkspaceStreamTargetKind } from './workspace-stream-target';
 
 type Launch = NonNullable<TerminalPageProps['pendingStreamLaunchIntent']>;
 type Props = Pick<TerminalPageProps, 'workspaceControls' | 'workspaceHosts' | 'onPrepareStreamHost' |
   'renderRemoteWindow' | 'onRequestRemoteWindowStreamStart' | 'onStreamLaunchIntentConsumed'> & {
   slot: string;
   atlasTargets?: string[];
+  atlasBindings?: SavedApplication[];
   atlasKinds?: WorkspaceStreamTargetKind[];
   atlasSlots?: number[];
   atlasFocus?: string;
@@ -34,7 +35,6 @@ const MEMBER_CHECKS = [
   { issue: '分区仅支持同主机的 2 至 4 个窗口', pass: (f: MemberFacts) => (f.kind === 'stream' || f.kind === 'host-browser') && f.count >= 2 && f.count <= 4 },
   { issue: '位置无效或重复，请重新选择', pass: (f: MemberFacts) => f.slots.length === f.count
     && [1, 2, 3, 4].includes(f.slots[f.index]) && f.slots.indexOf(f.slots[f.index]) === f.index },
-  { issue: '窗口已关闭或无法唯一识别', pass: (f: MemberFacts) => !!f.target },
   { issue: '主机返回的窗口像素尺寸不完整', pass: ({ target }: MemberFacts) =>
     (target?.sourcePixelWidth === undefined && target?.sourcePixelHeight === undefined)
     || [target?.sourcePixelWidth, target?.sourcePixelHeight].every(v => typeof v === 'number' && Number.isSafeInteger(v) && v > 0) },
@@ -61,7 +61,12 @@ const HOST_DISPLAY = [
   { multi: false, positions: true, mode: 'reject', issue: '这台主机返回的窗口信息不完整。请更新主机上的 ZTerm，再重新选择窗口。' },
 ] as const;
 
-function resolveGroup(targets: RemoteWindowStreamTargetManifest[], ids: string[], slots: number[], kinds: WorkspaceStreamTargetKind[]) {
+function resolveGroup(targets: RemoteWindowStreamTargetManifest[], ids: string[], slots: number[],
+  kinds: WorkspaceStreamTargetKind[], bindings: SavedApplication[]) {
+  const reserved = new Set(ids.filter((id, i) =>
+    resolveWorkspaceStreamTarget(targets.filter(t => t.streamTargetId === id), id, kinds[i], bindings[i])?.streamTargetId === id));
+  const refs: string[] = [];
+  const activeSlots: number[] = [];
   if (kinds.length !== ids.length) throw new Error('分区窗口类型与位置不匹配，请重新选择');
   const windows: RemoteWindowStreamTargetManifest[] = [];
   const hostHasMultiWindow = targets.some(item => item.workspaceAtlas === true);
@@ -70,15 +75,19 @@ function resolveGroup(targets: RemoteWindowStreamTargetManifest[], ids: string[]
   if (display.mode === 'reject') throw new Error(display.issue);
   for (const [index, id] of ids.entries()) {
     const kind = kinds[index];
-    const target = resolveWorkspaceStreamTarget(targets, id, kind);
+    const target = resolveWorkspaceStreamTarget(targets, id, kind, bindings[index], reserved);
+    if (!target) continue;
     const facts = { target, index, count: ids.length, slots, previous: windows, kind, mode: display.mode };
     for (const check of MEMBER_CHECKS) {
       const plan = decideRow(WORKSPACE_STREAM_SELECTION, row => row.issue === check.issue && row.when(facts));
       if (plan.op === 'reject') throw new Error(`第 ${slots[index] ?? '?'} 格：${plan.issue}`);
     }
-    windows.push(target!);
+    windows.push(target);
+    reserved.add(target.streamTargetId);
+    activeSlots.push(slots[index]);
+    refs.push(id);
   }
-  return { windows, mode: display.mode };
+  return { windows, refs, activeSlots, mode: windows.length === 1 ? 'solo' as const : display.mode };
 }
 
 // @table:decisions object=WorkspacePreparation module=workspace-stream-pane
@@ -99,13 +108,14 @@ export function WorkspaceStreamPane(props: Props) {
 }
 
 function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasFocus, atlasSlots, atlasKinds, workspaceControls = [], workspaceHosts = [],
-  workspaceCandidate, onWorkspaceFailure, onWorkspaceReady, onWorkspacePrepared, onSingleWindowMode,
+  atlasBindings, workspaceCandidate, onWorkspaceFailure, onWorkspaceReady, onWorkspacePrepared, onSingleWindowMode,
   onPrepareStreamHost, renderRemoteWindow, onRequestRemoteWindowStreamStart, onStreamLaunchIntentConsumed, select }: Props & { atlasTargets: string[]; atlasKinds: WorkspaceStreamTargetKind[] }) {
   const members = useRef(atlasTargets).current;
   const kinds = useRef(atlasKinds).current;
   const slots = useRef(atlasSlots ?? []).current;
   const streamOwner = useRef<string | null>(null);
   const primary = useRef(content.targetRef).current;
+  const bindings = useRef<SavedApplication[]>(atlasBindings ?? [content]).current;
   const grouped = members.length !== 1;
   const host = workspaceHosts.find(item => item.id === content.connectionRef);
   const controls = workspaceControls.filter(item => host && sessionSemanticOwnersMatch(host, item));
@@ -159,25 +169,57 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
     let current = true;
     void requestTargets(connectedId).then(({ targets }) => {
       if (!current || !mounted.current) return;
-      const selection = grouped ? resolveGroup(targets, members, slots, kinds) : undefined;
-      const target = selection ? selection.windows.find(item => item.streamTargetId === primary)
-        : resolveWorkspaceStreamTarget(targets, primary, kinds[0]);
-      if (!target) throw new Error('上次的窗口已关闭或无法唯一识别');
+      const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
+      const target = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
+        : resolveWorkspaceStreamTarget(targets, primary, kinds[0], bindings[0]);
+      if (!target) throw new Error('当前主机没有可用的应用窗口，请打开应用后重试');
       setGroup(selection);
       setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
     }).catch(cause => {
       if (current) setError(cause instanceof Error ? cause.message : '无法读取主机窗口');
     });
     return () => { current = false; };
-  }, [connectedId, kinds, error, grouped, launch, members, primary, requestTargets, slots]);
-  const focus = atlasFocus ?? content.targetRef;
-  const focused = singleWindow ? group.windows.find(item => item.streamTargetId === focus) : undefined;
+  }, [connectedId, kinds, error, grouped, launch, members, primary, requestTargets, slots, bindings]);
+  const savedFocus = atlasFocus ?? content.targetRef;
+  const currentMember = group?.windows[group.refs.indexOf(savedFocus)] ?? launch?.target;
+  const focus = currentMember?.streamTargetId ?? savedFocus;
+  const focused = singleWindow ? currentMember : undefined;
+  const savedRef = (id: string) => group ? group.refs[group.windows.findIndex(item => item.streamTargetId === id)] : primary;
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!launch || workspaceCandidate) return;
+    const changes = members.flatMap((id, i) => {
+      const target = group ? group.windows[group.refs.indexOf(id)] : launch.target;
+      const label = group ? `第 ${slots[i]} 格` : '';
+      if (!target) return [`${label}暂时没有可用窗口`];
+      if (target.streamTargetId === id) return [];
+      return [`${label}已切换到 ${target.videoTarget.ownerName || target.videoTarget.title || '应用'} 的当前窗口`];
+    });
+    if (!changes.length) return;
+    setNotice(changes.join('，'));
+    const timer = window.setTimeout(() => setNotice(''), 4000);
+    return () => window.clearTimeout(timer);
+  }, [launch, group, workspaceCandidate, members, slots]);
+  useEffect(() => {
+    if (overlay.workspaceFocused && !workspaceCandidate && group && members.includes(savedFocus) && !group.refs.includes(savedFocus)) {
+      overlay.workspaceAtlasSelect?.(savedRef(focus));
+    }
+  }, [workspaceCandidate, group, savedFocus, focus, members, overlay.workspaceFocused, overlay.workspaceAtlasSelect]);
+  const livePreviews = useMemo(() => {
+    const previews = overlay.workspaceAtlasPreviews;
+    if (!previews || !group) return undefined;
+    const liveToSaved = new Map(group.windows.map((item, i) => [item.streamTargetId, group.refs[i]]));
+    return { get(id: string) {
+      const ref = liveToSaved.get(id);
+      return ref ? previews.get(ref) : undefined;
+    } };
+  }, [overlay.workspaceAtlasPreviews, group]);
   const intent = useMemo(() => launch && focused ? { ...launch, target: focused } : launch, [launch, focused]);
   // A delayed frame from the first A must not count after A → B → A.
   const currentIntent = useRef(intent);
   useLayoutEffect(() => { currentIntent.current = intent; }, [intent]);
   const message = !host ? '找不到上次连接的主机' : !requestTargets || !renderRemoteWindow || !onRequestRemoteWindowStreamStart
-    ? '当前版本不支持串流' : pendingError || error || (!members.includes(focus) && '所选窗口不在分区中')
+    ? '当前版本不支持串流' : pendingError || error || (!members.includes(savedFocus) && '所选窗口不在分区中')
       || (awaitingRegistration && registrationExpired && '连接主机超时');
   const phase = useRef<'waiting' | 'ready' | 'failed' | 'cancelled'>('waiting');
   const transaction = useRef<Parameters<WorkspacePreparation>[0] | null>(null);
@@ -199,6 +241,7 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
     return <div className="workspace-empty">
       {overlay.workspaceTabs}
       <span role={message ? 'alert' : 'status'}>{message || '正在恢复串流…'}</span>
+      {error && <button type="button" onClick={() => { phase.current = 'waiting'; setError(''); }}>重试</button>}
       <button type="button" onClick={select}>重新选择</button>
     </div>;
   }
@@ -218,14 +261,15 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
       onWorkspaceReady?.();
     },
     workspaceAtlasTargets: shared, workspaceAtlasFocus: shared ? focus : undefined,
-    workspaceAtlasPreviews: shared ? overlay.workspaceAtlasPreviews : undefined,
-    workspaceAtlasSelect: shared ? overlay.workspaceAtlasSelect : undefined,
+    workspaceAtlasPreviews: shared ? livePreviews : undefined,
+    workspaceAtlasSelect: shared && overlay.workspaceAtlasSelect
+      ? id => { const ref = savedRef(id); if (ref) overlay.workspaceAtlasSelect?.(ref); } : undefined,
     resolveLaunchTarget: (selected, targets) => {
-      const kind = kinds[members.indexOf(selected.streamTargetId)];
+      const kind = kinds[members.indexOf(savedRef(selected.streamTargetId))];
       return kind ? resolveWorkspaceStreamTarget(targets, selected.streamTargetId, kind) : null;
     },
     hostId: host?.daemonHostId || content.connectionRef,
-    browserOnly: shared ? kinds.every(kind => kind === 'host-browser') : content.kind === 'host-browser',
+    browserOnly: shared ? kinds.every(kind => kind === 'host-browser') : kinds[members.indexOf(savedRef(focus))] === 'host-browser',
     pendingStreamLaunchIntent: intent, onStreamLaunchIntentConsumed,
     sessionTransportReady: Boolean(connectedId),
     startStream: async (id, target, streamId, options) => {
@@ -267,12 +311,12 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
           ...options, workspaceSlotId: streamOwner.current,
           ...(policy.op === 'host' ? { workspacePreparation: register } : {}),
           ...(workspaceCandidate ? { takeover: undefined, evictStreamId: undefined } : {}),
-          ...(shared ? { selectedTargets: shared, workspaceAtlasSlots: slots } : {}),
+          ...(shared ? { selectedTargets: shared, workspaceAtlasSlots: group!.activeSlots } : {}),
         });
       } catch (cause) {
         failure(cause instanceof Error ? cause.message : '无法启动分区串流');
         throw cause;
       }
     },
-  })}</Fragment>;
+  })}{notice && <span className="workspace-binding-notice" role="status">{notice}</span>}</Fragment>;
 }

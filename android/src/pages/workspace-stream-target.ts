@@ -1,7 +1,37 @@
 /// <reference path="../../../packages/shared/src/workspace/workspace-core-wasm.d.ts" />
 import { workspaceDisplaySize } from 'virtual:zterm-workspace-core';
-import { isRemoteWindowBrowserTarget } from '@zterm/shared';
-import type { RemoteWindowStreamTargetManifest } from '../lib/types';
+import { decideRow, isRemoteWindowBrowserTarget } from '@zterm/shared';
+import type { AndroidWorkspaceState, RemoteWindowStreamTargetManifest } from '../lib/types';
+
+type AppRef = SavedApplication & { targetRef: string };
+
+function applicationBundle(value?: string) {
+  const bundle = value?.trim();
+  return bundle === 'unknown-app' ? undefined : bundle || undefined;
+}
+
+export function sameApplication(saved: AppRef, current: AppRef): boolean | undefined {
+  if ([saved, current].some(item => /^(?:app-window:0:|display:)/.test(item.targetRef))) return undefined;
+  const bundle = applicationBundle(saved.appBundleId);
+  const other = applicationBundle(current.appBundleId);
+  if (bundle && other) return bundle === other;
+  const owner = saved.ownerName?.trim() || saved.title?.split(' · ')[0]?.trim();
+  if (owner && current.ownerName?.trim()) return owner === current.ownerName.trim();
+  return undefined;
+}
+
+export function releaseRecycledWindow(layout: AndroidWorkspaceState, selected: AppRef & { connectionRef: string }) {
+  // Keep the application slot, but retire a locator now assigned to another app.
+  const panes = layout.panes.map(pane => {
+    const active = pane.tabs.find(tab => tab.id === pane.activeTabId);
+    const saved = active?.content;
+    if (!active || !saved || saved.kind === 'tui' || saved.connectionRef !== selected.connectionRef
+      || saved.targetRef !== selected.targetRef || sameApplication(saved, selected) !== false) return pane;
+    return { ...pane, tabs: pane.tabs.map(tab => tab !== active ? tab : { ...tab,
+      content: { ...saved, targetRef: 'app-binding:' + tab.id } }) };
+  });
+  return { ...layout, panes };
+}
 
 export type WorkspaceStreamTargetKind = 'stream' | 'host-browser';
 
@@ -26,10 +56,22 @@ export function isWorkspaceVirtualDisplayTarget(target: RemoteWindowStreamTarget
     && target.streamMode === 'interactive';
 }
 
+export type SavedApplication = { appBundleId?: string; ownerName?: string; title?: string };
+
+// @table:decisions object=WorkspaceStreamSelection module=workspace_stream_target
+const APPLICATION_BINDINGS = [
+  { exact: 1, available: null, action: 'keep' },
+  { exact: 0, available: true, action: 'rebind' },
+  { exact: 0, available: false, action: 'missing' },
+  { exact: 2, available: null, action: 'missing' },
+] as const;
+
 export function resolveWorkspaceStreamTarget(
   targets: readonly RemoteWindowStreamTargetManifest[],
   streamTargetId: string,
   kind: WorkspaceStreamTargetKind,
+  saved?: SavedApplication,
+  reserved: ReadonlySet<string> = new Set(),
 ): RemoteWindowStreamTargetManifest | null {
   if (streamTargetId.startsWith('app-window:0:' + VIRTUAL_DISPLAY_TARGET_PREFIX)) {
     const size = /^app-window:0:display:virtual:([1-9]\d{2,3})x([1-9]\d{2,3})$/.exec(streamTargetId);
@@ -39,15 +81,24 @@ export function resolveWorkspaceStreamTarget(
     const resized = resolveWorkspaceVirtualDisplaySize(template, { width: Number(size[1]), height: Number(size[2]) });
     return resized && template.streamTargetId === streamTargetId ? template : resized;
   }
-  const matches = targets.filter((target) => {
-    if (target.streamTargetId !== streamTargetId) return false;
-    if (kind === 'host-browser') return isRemoteWindowBrowserTarget(target);
-    if (target.videoTarget.windowId.startsWith(VIRTUAL_DISPLAY_TARGET_PREFIX)) {
-      return isWorkspaceVirtualDisplayTarget(target);
-    }
-    return true;
-  });
-  return matches.length === 1 ? matches[0]! : null;
+  const eligible = targets.filter(target => kind !== 'host-browser' || isRemoteWindowBrowserTarget(target));
+  const bundle = applicationBundle(saved?.appBundleId);
+  const identity = (t: RemoteWindowStreamTargetManifest) =>
+    sameApplication({ ...saved, targetRef: streamTargetId }, { ...t.videoTarget, targetRef: t.streamTargetId });
+  const exact = eligible.filter(t => t.streamTargetId === streamTargetId && identity(t) !== false);
+  // The host lists windows front-to-back. Keep distinct live siblings reserved
+  // for their own slots. Never substitute a desktop, composite or another host.
+  const candidates = eligible.filter(t => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0
+    && !t.compositeWindows?.length && !reserved.has(t.streamTargetId) && identity(t) === true);
+  const available = candidates.length > 0 && (!!bundle ||
+    new Set(candidates.map(t => applicationBundle(t.videoTarget.appBundleId) || t.videoTarget.pid)).size === 1);
+  const rule = decideRow(APPLICATION_BINDINGS, row => row.exact === Math.min(exact.length, 2)
+    && (row.available === null || row.available === available));
+  switch (rule.action) {
+    case 'keep': return exact[0]!;
+    case 'rebind': return candidates[0]!;
+    case 'missing': return null;
+  }
 }
 
 const DISPLAY_SIZE_MESSAGES = [

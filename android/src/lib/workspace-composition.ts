@@ -23,7 +23,7 @@ export function workspaceComposition(layout: AndroidWorkspaceState): {
 } {
   const groups = new Map<string, Group>();
   const seen = new Map<string, number>();
-  const identity: Array<[string, string, number, string, string, string]> = [];
+  const identity: Array<[string, string, number, string, string, string, string | null | undefined]> = [];
   let error: string | undefined;
   for (const [index, pane] of layout.panes.entries()) {
     const content = pane.tabs.find(tab => tab.id === pane.activeTabId)?.content;
@@ -39,7 +39,7 @@ export function workspaceComposition(layout: AndroidWorkspaceState): {
     const slot = index + 1;
     const groupKey = action === 'by-host' ? 'host:' + connectionRef : 'pane:' + pane.id;
     const group = groups.get(groupKey) ?? { id: pane.id, primary: pane.id, members: [] };
-    identity.push([group.id, pane.id, slot, connectionRef, kind, targetRef]);
+    identity.push([group.id, pane.id, slot, connectionRef, kind, targetRef, pane.activeTabId]);
     if (action === 'reject') {
       error ??= `第 ${previous} 格和第 ${slot} 格重复选择了同一目标，请更换其中一项。`;
       continue;
