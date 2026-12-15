@@ -1208,6 +1208,30 @@ private func ztermCatalogBestDisplay(for frame: CGRect, displays: [CGDirectDispl
     return best.map { ($0.id, $0.bounds) }
 }
 
+// WindowServer also lists named, detached backing surfaces. Only offer an
+// offscreen ID when the same AX window can actually be restored from the Dock.
+private func ztermDockWindows(_ pid: pid_t) -> Set<CGWindowID> {
+    typealias GetWindow = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") else { return [] }
+    let getID = unsafeBitCast(symbol, to: GetWindow.self)
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 0.25)
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+          let windows = value as? [AXUIElement] else { return [] }
+    var ids = Set<CGWindowID>()
+    for window in windows {
+        var id: CGWindowID = 0
+        var minimized: CFTypeRef?
+        if getID(window, &id) == .success,
+           AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized) == .success,
+           minimized as? Bool == true {
+            ids.insert(id)
+        }
+    }
+    return ids
+}
+
 @_cdecl("zterm_list_window_targets_json")
 public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
     // Stream-owned displays are resolved by their owner, never advertised
@@ -1221,6 +1245,7 @@ public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
     let windowInfoList = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
     var windows: [[String: Any]] = []
     var seenWindowIds = Set<String>()
+    var dockWindows = [pid_t: Set<CGWindowID>]()
     // Window bounds and pointer coordinates remain in desktop points. Only
     // the capture geometry uses the display's actual backing pixel ratio.
     var pixelScales = [CGDirectDisplayID: CGSize]()
@@ -1266,11 +1291,11 @@ public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
         let ownerName = info[kCGWindowOwnerName as String] as? String ?? ""
         let rawTitle = info[kCGWindowName as String] as? String ?? ""
         let isOnScreen = (info[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? false
-        // Filter out hidden/off-screen unnamed backing/helper windows (e.g. ChatGPT's hidden
-        // 500x500 SwiftUI helper window) that are NOT real visible or minimized user windows,
-        // keeping target discovery 100% consistent with desktop stage sorting.
-        if !isOnScreen && rawTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            continue
+        if !isOnScreen {
+            let owner = pid_t(pid)
+            if dockWindows[owner] == nil { dockWindows[owner] = ztermDockWindows(owner) }
+            guard let id = info[kCGWindowNumber as String] as? NSNumber,
+                  dockWindows[owner]?.contains(id.uint32Value) == true else { continue }
         }
         let appBundleId = runningApp.bundleIdentifier ?? ""
         let windowId = (info[kCGWindowNumber as String] as? NSNumber)?.stringValue ?? ""

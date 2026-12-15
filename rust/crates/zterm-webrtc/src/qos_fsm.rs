@@ -50,6 +50,7 @@ pub struct VideoQosPlan {
 
 #[derive(Clone, Copy)]
 pub struct VideoQosTransitionSpecRow {
+    pressure: bool,
     streak: Streak,
     pub from: VideoQosState,
     pub op: Option<VideoQosOp>,
@@ -126,6 +127,18 @@ const RAMP: Effect = (Some(VideoQosOp::RampUp), "clean-link-ramp", Streak::Clean
 const STEADY: Effect = (None, "steady-clean", Streak::Clean);
 
 impl Row {
+    const fn pressure(from: VideoQosState, cut: bool) -> Self {
+        let mut row = if cut {
+            Self::new(from, (Some(VideoQosOp::CutSevere), "queue-pressure-cut", Streak::Reset),
+                |m, s| cooldown_elapsed(m, s.now_ms), SevereCut)
+        } else {
+            Self::new(from, (None, "queue-pressure-hold", Streak::Reset),
+                |m, s| !cooldown_elapsed(m, s.now_ms), from)
+        };
+        row.pressure = true;
+        row
+    }
+
     const fn new(
         from: VideoQosState,
         effect: Effect,
@@ -133,6 +146,7 @@ impl Row {
         to: VideoQosState,
     ) -> Self {
         Self {
+            pressure: false,
             from,
             op: effect.0,
             guard,
@@ -174,6 +188,14 @@ pub const VIDEO_QOS_TRANSITION_SPEC: &[VideoQosTransitionSpecRow] = &[
     Row::new(SevereCut, OBSERVE, observing_moderate, ModerateObserving),
     Row::new(SevereCut, RAMP, clean_ramp, Clean),
     Row::new(SevereCut, STEADY, steady_clean, SevereCut),
+    Row::pressure(Clean, true),
+    Row::pressure(Clean, false),
+    Row::pressure(ModerateObserving, true),
+    Row::pressure(ModerateObserving, false),
+    Row::pressure(ModerateTrimmed, true),
+    Row::pressure(ModerateTrimmed, false),
+    Row::pressure(SevereCut, true),
+    Row::pressure(SevereCut, false),
 ];
 
 struct Permission {
@@ -233,9 +255,10 @@ pub(crate) fn evaluate_sample(
     rows: &[VideoQosTransitionSpecRow],
     memory: VideoQosMemory,
     sample: VideoQosSample,
+    queue_pressure: bool,
 ) -> Result<VideoQosPlan, &'static str> {
     let row = find_rule(rows, |r| {
-        r.from == memory.state && (r.guard)(&memory, sample)
+        r.pressure == queue_pressure && r.from == memory.state && (r.guard)(&memory, sample)
     })?
     .ok_or("unhandled-qos-sample")?;
     let mut next = VideoQosMemory {
@@ -260,7 +283,7 @@ pub(crate) fn evaluate_sample(
 }
 
 pub fn apply_qos_sample(memory: VideoQosMemory, sample: VideoQosSample) -> VideoQosPlan {
-    evaluate_sample(VIDEO_QOS_TRANSITION_SPEC, memory, sample).unwrap_or_else(|reason| {
+    evaluate_sample(VIDEO_QOS_TRANSITION_SPEC, memory, sample, false).unwrap_or_else(|reason| {
         VideoQosPlan {
             next_memory: memory,
             action: None,

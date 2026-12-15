@@ -447,6 +447,8 @@ enum StreamPlacement {
     Observe,
     CaptureHere,
     PlaceSelected,
+    Exact,
+    RevealExact,
 }
 
 #[derive(Clone, Copy)]
@@ -478,6 +480,13 @@ const WINDOW_RULES: &[WindowRule] = &[
         fact: true,
         op: StreamPlacement::PlaceSelected,
     },
+];
+
+// SCWindow sources are independent surfaces, even when their desktop bounds
+// overlap. Only the display-crop path needs physical cell containment.
+const EXACT_WINDOW_RULES: &[WindowRule] = &[
+    WindowRule { state: true, fact: false, op: StreamPlacement::Exact },
+    WindowRule { state: true, fact: true, op: StreamPlacement::RevealExact },
 ];
 
 #[cfg(target_os = "macos")]
@@ -1428,6 +1437,15 @@ impl DesktopStageManager {
         }
     }
 
+    pub(crate) fn select_sources(
+        &mut self,
+        requested: &[(i32, u32, String)],
+        visible: &[(i32, u32)],
+        protected: HashSet<(i32, u32)>,
+    ) -> Option<MultiStageResult> {
+        self.stage_with_rules(requested, requested, &[], Some((visible, protected)), EXACT_WINDOW_RULES)
+    }
+
     pub(crate) fn select_on_desktop(
         &mut self,
         windows: &[(i32, u32, String)],
@@ -1514,7 +1532,7 @@ impl DesktopStageManager {
                 // Only explicit selections may wake a Dock window. A minimized
                 // surface has no CG owner or bounds until the animation finishes.
                 for &(pid, wid, _) in requested {
-                    if plans[&(pid, wid)] != StreamPlacement::PlaceSelected {
+                    if !matches!(plans[&(pid, wid)], StreamPlacement::PlaceSelected | StreamPlacement::RevealExact) {
                         continue;
                     }
                     if !zterm_input::set_window_minimized(pid, wid, false) {
@@ -1567,6 +1585,10 @@ impl DesktopStageManager {
             let name = Self::app_key(&self.app_registry[&key]);
             let mode = plans[&key];
             let rect = match mode {
+                StreamPlacement::Exact | StreamPlacement::RevealExact => {
+                    let (x, y, w, h) = zterm_input::get_window_bounds(*wid)?;
+                    StageSlotRect { x, y, w, h, row: 0, col: 0 }
+                }
                 StreamPlacement::PlaceSelected => {
                     let Some((_, rect, _)) =
                         self.assign_or_evict_slot_in_memory(*pid, *wid, &protected)
@@ -2004,6 +2026,29 @@ mod tests {
         mgr.sync_visible_windows(&visible[..1], &visible[..1]);
         mgr.finish_stream_session();
         assert!(zterm_input::get_window_bounds(b).is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires a disposable visible macOS test window"]
+    fn independent_window_does_not_need_to_fit_desktop_grid() {
+        let pid = std::env::var("ZTERM_QA_PID").unwrap().parse().unwrap();
+        let wid = std::env::var("ZTERM_QA_WID").unwrap().parse().unwrap();
+        let original = zterm_input::get_window_bounds(wid).unwrap();
+        let layout = compute_stage_layout(0., 0., 320., 240., 100., 100.);
+        let windows = [(pid, wid, "qa".into())];
+        for dock in [false, true] {
+            let mut mgr = DesktopStageManager::with_test_layout(layout, Default::default());
+            if dock { assert!(zterm_input::set_window_minimized(pid, wid, true)); }
+            let stage = mgr.select_sources(&windows, &[], HashSet::new()).unwrap();
+            assert_eq!(stage.union_rect, original);
+            assert_eq!(zterm_input::get_window_bounds(wid), Some(original));
+            mgr.finish_stream_session();
+            if dock {
+                assert!(zterm_input::get_window_bounds(wid).is_none());
+                assert!(zterm_input::set_window_minimized(pid, wid, false));
+            }
+        }
     }
 
     #[cfg(target_os = "macos")]
