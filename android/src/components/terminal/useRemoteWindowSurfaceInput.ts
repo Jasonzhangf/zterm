@@ -14,7 +14,6 @@ import type {
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import type { SurfaceTouchMode } from './useRemoteWindowTouchMode';
 import { remoteWindowKeyText } from '../../lib/remote-window-input-mapping';
-import { getRemoteWindowSourceRect } from '../../lib/remote-window-video-quality';
 import {
   isMultiFingerPairGestureState,
   isPanLikeTouchMode,
@@ -38,8 +37,6 @@ import {
   type RemoteWindowTouchSurfaceGeometry,
 } from '../../lib/remote-window-touch-action-runtime';
 import {
-  REMOTE_WINDOW_DOUBLE_TAP_MS,
-  REMOTE_WINDOW_DOUBLE_TAP_SLOP_PX,
   REMOTE_WINDOW_FULLSCREEN_MAX_SCALE,
   REMOTE_WINDOW_FULLSCREEN_MIN_SCALE,
   REMOTE_WINDOW_FULLSCREEN_PAN_TAP_THRESHOLD_PX,
@@ -68,25 +65,28 @@ import {
   type VirtualMousePosition,
   type VirtualMouseTouchGesture,
 } from './remote-window-virtual-mouse';
+import {
+  BROWSER_PINCH_PAGE_ZOOM_TABLE,
+  SURFACE_CLASSIC_DOUBLE_TAP_CHIPS,
+  SURFACE_LONG_PRESS_MODE_TABLE,
+  SURFACE_PINCH_DISPOSITION_CHIPS,
+  SURFACE_SOURCE_RECT_PROJECTION_CHIPS,
+  SURFACE_WHEEL_ROUTE_CHIPS,
+  type CompositeCanvasLayout,
+  type CompositeWindowSlot,
+} from './remote-window-surface-input-chips';
+
+export {
+  BROWSER_PINCH_PAGE_ZOOM_TABLE,
+  SURFACE_LONG_PRESS_MODE_TABLE,
+  type CompositeCanvasLayout,
+  type CompositeWindowSlot,
+};
 
 export interface FullscreenViewportState {
   scale: number;
   panX: number;
   panY: number;
-}
-
-export interface CompositeWindowSlot {
-  windowId: string;
-  offsetX: number;
-  offsetY: number;
-  width: number;
-  height: number;
-}
-
-export interface CompositeCanvasLayout {
-  windows: CompositeWindowSlot[];
-  canvasWidth: number;
-  canvasHeight: number;
 }
 
 export interface UseRemoteWindowSurfaceInputParams {
@@ -139,16 +139,6 @@ export interface UseRemoteWindowSurfaceInputParams {
   requestBoundVideoPlayback: () => void;
   handleDoubleTapZoom: (clientX: number, clientY: number) => void;
 }
-
-export const SURFACE_LONG_PRESS_MODE_TABLE = Object.freeze({
-  actionPending: 'actionPending',
-  pan: 'pan',
-} as const);
-
-export const BROWSER_PINCH_PAGE_ZOOM_TABLE = Object.freeze({
-  in: { key: '+', code: 'Equal', shiftKey: true },
-  out: { key: '-', code: 'Minus', shiftKey: false },
-} as const);
 
 export function useRemoteWindowSurfaceInput({
   state,
@@ -211,8 +201,6 @@ export function useRemoteWindowSurfaceInput({
       compositeLayout ? focusedWindowSlot : null,
     );
     const viewport = fullscreenViewportRef.current;
-    // Floating and fullscreen surfaces share the same intrinsic-ratio fit
-    // projection. Remote resize is controlled independently below.
     const displayMode = state.mode === 'fullscreen'
       ? fullscreenDisplayModeRef.current
       : initialFullscreenDisplayMode;
@@ -229,6 +217,13 @@ export function useRemoteWindowSurfaceInput({
         )
       : null;
     const content = renderedContent ?? resolveZoomedContentRect(displaySurface, displaySourceSize, viewport, displayMode).content;
+    const projection = SURFACE_SOURCE_RECT_PROJECTION_CHIPS.run(undefined, {
+      target: state.target,
+      compositeLayout,
+      focusedWindowSlot,
+      hasOverviewMediaStream: Boolean(overviewMediaStream),
+      displaySourceSize,
+    });
     return {
       surfaceRect: {
         left: surfaceRect.left,
@@ -237,58 +232,8 @@ export function useRemoteWindowSurfaceInput({
         height: surfaceRect.height,
       },
       contentRect: content,
-      sourceRect: (() => {
-        const base = getRemoteWindowSourceRect(state.target);
-        if (compositeLayout) {
-          if (focusedWindowSlot) {
-            if (overviewMediaStream) {
-              // 双流：主画面直接显示 focus 流（窗口全分辨率），触点映射到窗口屏幕坐标
-              const compositeWindow = (state.target.compositeWindows ?? []).find(
-                (item) => item.windowId === focusedWindowSlot.windowId,
-              );
-              const windowRect = compositeWindow?.windowBoundsTopLeftPx
-                || (focusedWindowSlot.windowId === state.target.videoTarget.windowId
-                  ? state.target.videoTarget.windowBoundsTopLeftPx
-                  : null);
-              if (windowRect) {
-                return {
-                  x: windowRect.x,
-                  y: windowRect.y,
-                  width: windowRect.width,
-                  height: windowRect.height,
-                };
-              }
-            }
-            // 焦点窗口：主画面显示该窗口区域，触点映射到画布内该窗口坐标
-            return {
-              x: base.x + focusedWindowSlot.offsetX,
-              y: base.y + focusedWindowSlot.offsetY,
-              width: focusedWindowSlot.width,
-              height: focusedWindowSlot.height,
-            };
-          }
-          return {
-            x: base.x,
-            y: base.y,
-            width: displaySourceSize.width,
-            height: displaySourceSize.height,
-          };
-        }
-        return base;
-      })(),
-      atlasNormCrop:
-        compositeLayout
-        && focusedWindowSlot
-        && !overviewMediaStream
-        && compositeLayout.canvasWidth > 0
-        && compositeLayout.canvasHeight > 0
-          ? {
-              nx: focusedWindowSlot.offsetX / compositeLayout.canvasWidth,
-              ny: focusedWindowSlot.offsetY / compositeLayout.canvasHeight,
-              nw: focusedWindowSlot.width / compositeLayout.canvasWidth,
-              nh: focusedWindowSlot.height / compositeLayout.canvasHeight,
-            }
-          : null,
+      sourceRect: projection.sourceRect,
+      atlasNormCrop: projection.atlasNormCrop,
     };
   }, [
     baseSurfaceSize,
@@ -357,7 +302,6 @@ export function useRemoteWindowSurfaceInput({
         const start = surfaceLocalPanStartRef.current;
         if (!start || start.pointerId !== eff.pointerId) return;
         start.moved = true;
-        // The viewport owner clamps once against the rendered projection.
         setFullscreenViewport({
           scale: fullscreenViewportRef.current.scale,
           panX: start.startPanX + eff.deltaX,
@@ -375,64 +319,93 @@ export function useRemoteWindowSurfaceInput({
         };
       },
       'pinch-move': (eff) => {
-        // Browser targets translate pinch into an explicit remote page-zoom
-        // command before any local projection zoom, in both phone and tablet
-        // control modes. Unsupported Hosts report the typed unavailable state.
-        if (!adjusting && (browserPageZoomEnabled || webpageZoomUnavailable)) {
-          if (!eff.commit || !remoteWindowInteractionEnabled || eff.scaleRatio === 1) return;
-          if (webpageZoomUnavailable) {
+        const surfaceRect = videoSurfaceRef.current?.getBoundingClientRect();
+        const disposition = SURFACE_PINCH_DISPOSITION_CHIPS.run(undefined, {
+          adjusting,
+          browserPageZoomEnabled,
+          webpageZoomUnavailable,
+          commit: eff.commit,
+          remoteWindowInteractionEnabled,
+          scaleRatio: eff.scaleRatio,
+          touchMode,
+          activePointerCount: surfacePointersRef.current.size,
+          isTargetLocked: state.phase === 'targetLocked',
+          hasPositiveSurfaceRect: Boolean(
+            surfaceRect && surfaceRect.width > 0 && surfaceRect.height > 0,
+          ),
+        });
+
+        switch (disposition) {
+          case 'ignore-browser-zoom-no-commit':
+          case 'ignore-direct-touch-uncommitted':
+            return;
+          case 'report-webpage-zoom-unsupported':
+          case 'report-direct-touch-unsupported':
             setPicture('unsupported');
             return;
+          case 'dispatch-browser-page-zoom-in':
+          case 'dispatch-browser-page-zoom-out': {
+            const command =
+              BROWSER_PINCH_PAGE_ZOOM_TABLE[
+                disposition === 'dispatch-browser-page-zoom-in' ? 'in' : 'out'
+              ];
+            dispatchRemoteWindowInputEvents([
+              { kind: 'key', phase: 'down', ...command, metaKey: true },
+              { kind: 'key', phase: 'up', ...command, metaKey: true },
+            ]);
+            return;
           }
-          const command = BROWSER_PINCH_PAGE_ZOOM_TABLE[eff.scaleRatio > 1 ? 'in' : 'out'];
-          dispatchRemoteWindowInputEvents([
-            { kind: 'key', phase: 'down', ...command, metaKey: true },
-            { kind: 'key', phase: 'up', ...command, metaKey: true },
-          ]);
-          return;
+          case 'abort-insufficient-pointers':
+            surfacePinchStartRef.current = null;
+            return;
+          case 'apply-anchored-viewport-scale':
+          case 'apply-unanchored-viewport-scale': {
+            const currentScale = fullscreenViewportRef.current.scale;
+            const start =
+              eff.commit || surfacePinchStartRef.current?.pointerId !== eff.pointerId
+                ? { pointerId: eff.pointerId, startScale: currentScale }
+                : surfacePinchStartRef.current;
+            surfacePinchStartRef.current = start;
+            const nextScale = clampNumber(
+              start.startScale * eff.scaleRatio,
+              REMOTE_WINDOW_FULLSCREEN_MIN_SCALE,
+              REMOTE_WINDOW_FULLSCREEN_MAX_SCALE,
+            );
+            if (
+              disposition === 'apply-anchored-viewport-scale'
+              && state.phase === 'targetLocked'
+              && surfaceRect
+            ) {
+              const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
+                state.target,
+                receiverFrameSize,
+                focusedWindowSlotRef.current,
+              );
+              setFullscreenViewport((current) =>
+                resolveAnchoredFullscreenViewportScale({
+                  surface: splitScrollSurface ?? {
+                    width: surfaceRect.width,
+                    height: surfaceRect.height,
+                  },
+                  source: displaySourceSize,
+                  current,
+                  nextScale,
+                  anchorClientX: eff.anchorClientX,
+                  anchorClientY: eff.anchorClientY,
+                  surfaceLeft: surfaceRect.left,
+                  surfaceTop: surfaceRect.top,
+                  displayMode: fullscreenDisplayModeRef.current,
+                  keyboardPanAllowancePx: splitScrollSurface
+                    ? 0
+                    : Math.max(0, bottomInsetPx),
+                }),
+              );
+              return;
+            }
+            setFullscreenViewport((current) => ({ ...current, scale: nextScale }));
+            return;
+          }
         }
-        if (touchMode === 'direct') {
-          if (eff.commit) setPicture('unsupported');
-          return;
-        }
-        if (surfacePointersRef.current.size < 2) {
-          surfacePinchStartRef.current = null;
-          return;
-        }
-        const currentScale = fullscreenViewportRef.current.scale;
-        const start = eff.commit || surfacePinchStartRef.current?.pointerId !== eff.pointerId
-          ? { pointerId: eff.pointerId, startScale: currentScale }
-          : surfacePinchStartRef.current;
-        surfacePinchStartRef.current = start;
-        const nextScale = clampNumber(
-          start.startScale * eff.scaleRatio,
-          REMOTE_WINDOW_FULLSCREEN_MIN_SCALE,
-          REMOTE_WINDOW_FULLSCREEN_MAX_SCALE,
-        );
-        const surfaceRect = videoSurfaceRef.current?.getBoundingClientRect();
-        if (
-          state.phase === 'targetLocked'
-          && remoteWindowInteractionEnabled
-          && surfaceRect
-          && surfaceRect.width > 0
-          && surfaceRect.height > 0
-        ) {
-          const displaySourceSize = resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current);
-          setFullscreenViewport((current) => resolveAnchoredFullscreenViewportScale({
-            surface: splitScrollSurface ?? { width: surfaceRect.width, height: surfaceRect.height },
-            source: displaySourceSize,
-            current,
-            nextScale,
-            anchorClientX: eff.anchorClientX,
-            anchorClientY: eff.anchorClientY,
-            surfaceLeft: surfaceRect.left,
-            surfaceTop: surfaceRect.top,
-            displayMode: fullscreenDisplayModeRef.current,
-            keyboardPanAllowancePx: splitScrollSurface ? 0 : Math.max(0, bottomInsetPx),
-          }));
-          return;
-        }
-        setFullscreenViewport((current) => ({ ...current, scale: nextScale }));
       },
       'pinch-end': () => {
         surfacePinchStartRef.current = null;
@@ -544,8 +517,6 @@ export function useRemoteWindowSurfaceInput({
       return;
     }
     if (event.pointerType === 'touch' && !touchReady) return;
-    // A committed drag owns the remote button until its own up or cancellation.
-    // Do not admit another pointer into the pair recognizer during that drag.
     if (surfaceGestureRef.current?.mode === 'actionDrag') {
       event.preventDefault();
       event.stopPropagation();
@@ -888,38 +859,38 @@ export function useRemoteWindowSurfaceInput({
         const isLeftClick = result.remoteEvents.some(
           (remoteEvent) => remoteEvent.kind === 'click' && remoteEvent.button === 'left',
         );
+        const doubleTapAction = SURFACE_CLASSIC_DOUBLE_TAP_CHIPS.run(undefined, {
+          isLeftClick,
+          isTargetLocked: state.phase === 'targetLocked',
+          touchMode,
+          pointerType: event.pointerType,
+          isFullscreenMode: state.phase === 'targetLocked' && state.mode === 'fullscreen',
+          nowMs: event.timeStamp,
+          clientX: event.clientX,
+          clientY: event.clientY,
+          lastTap: lastTapRef.current,
+        });
+
         if (
-          isLeftClick
-          && state.phase === 'targetLocked'
-          && touchMode === 'classic'
-          && event.pointerType === 'touch'
+          doubleTapAction === 'consume-double-tap-fullscreen-zoom'
+          || doubleTapAction === 'consume-double-tap-non-fullscreen'
         ) {
-          const now = event.timeStamp;
-          const lastTap = lastTapRef.current;
-          if (
-            lastTap
-            && now - lastTap.atMs <= REMOTE_WINDOW_DOUBLE_TAP_MS
-            && Math.hypot(event.clientX - lastTap.clientX, event.clientY - lastTap.clientY) <= REMOTE_WINDOW_DOUBLE_TAP_SLOP_PX
-          ) {
-            lastTapRef.current = null;
-            const filtered: typeof result.remoteEvents = [];
-            if (state.mode === 'fullscreen') {
-              handleDoubleTapZoom(event.clientX, event.clientY);
-            }
-            applyRemoteWindowTouchPointerResult({ ...result, remoteEvents: filtered });
-            releasePointerCaptureSafely(event.currentTarget, event.pointerId);
-            if (result.consumed) {
-              surfacePointersRef.current.delete(event.pointerId);
-              event.preventDefault();
-              event.stopPropagation();
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            return;
+          lastTapRef.current = null;
+          if (doubleTapAction === 'consume-double-tap-fullscreen-zoom') {
+            handleDoubleTapZoom(event.clientX, event.clientY);
           }
+          applyRemoteWindowTouchPointerResult({ ...result, remoteEvents: [] });
+          releasePointerCaptureSafely(event.currentTarget, event.pointerId);
+          if (result.consumed) {
+            surfacePointersRef.current.delete(event.pointerId);
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        if (doubleTapAction === 'record-first-tap-and-pass') {
           lastTapRef.current = {
-            atMs: now,
+            atMs: event.timeStamp,
             clientX: event.clientX,
             clientY: event.clientY,
           };
@@ -1095,8 +1066,6 @@ export function useRemoteWindowSurfaceInput({
     surfacePointersRef,
   ]);
 
-  // The single gesture-owner settle path: classify-then-settle through the
-  // existing touch-action runtime, then clear pointer obligations.
   settleGestureSequenceRef.current = () => {
     lastTapRef.current = null;
     virtualMouseGestureRef.current = null;
@@ -1148,13 +1117,22 @@ export function useRemoteWindowSurfaceInput({
   }, [settleGestureSequence, surfaceGestureRef, surfacePointersRef]);
 
   const handleVideoSurfaceWheel = useCallback((event: ReactWheelEvent<HTMLDivElement>) => {
-    if (!remoteWindowInteractionEnabled || adjusting) {
+    const wheelPlan = SURFACE_WHEEL_ROUTE_CHIPS.run(undefined, {
+      remoteWindowInteractionEnabled,
+      adjusting,
+      splitClipHeight: splitScrollSurface?.clipHeight,
+      deltaY: event.deltaY,
+      deltaMode: event.deltaMode,
+      ctrlKey: event.ctrlKey,
+    });
+    if (wheelPlan.action === 'ignore-disabled-or-adjusting') {
       return;
     }
-    if (splitScrollSurface && event.deltaY !== 0 && !event.ctrlKey) {
-      const unit = event.deltaMode === 2 ? splitScrollSurface.clipHeight! : event.deltaMode === 1 ? 16 : 1;
-      const delta = event.deltaY * unit;
-      setFullscreenViewport(current => ({ ...current, panY: current.panY - delta }));
+    if (wheelPlan.action === 'pan-split-scroll-surface') {
+      setFullscreenViewport((current) => ({
+        ...current,
+        panY: current.panY - wheelPlan.splitPanDeltaY,
+      }));
       event.preventDefault();
       event.stopPropagation();
       return;

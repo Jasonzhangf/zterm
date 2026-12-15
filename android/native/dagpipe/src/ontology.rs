@@ -694,6 +694,94 @@ pub const OBJECTS: &[ObjectRule] = &[
         "relay_server_chips",
         false,
     ),
+    ObjectRule::new(
+        "RemoteWindowDraftAckSettlement",
+        "sequence",
+        "remote-window-bottom-docks-chips",
+        "RemoteWindowBottomDocks",
+        "remote_window_bottom_docks_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowBottomDockOcclusionPlan",
+        "targetId",
+        "remote-window-bottom-docks-chips",
+        "RemoteWindowBottomDocks",
+        "remote_window_bottom_docks_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowPcKeyDispatchPolicy",
+        "code",
+        "remote-window-bottom-docks-chips",
+        "RemoteWindowBottomDocks",
+        "remote_window_bottom_docks_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "QuickBarShellSurfacePolicy",
+        "sessionId",
+        "terminal-quickbar-chips",
+        "TerminalQuickBar",
+        "terminal_quickbar_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "QuickBarDraftSyncPolicy",
+        "sessionId",
+        "terminal-quickbar-chips",
+        "TerminalQuickBar",
+        "terminal_quickbar_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "QuickBarSplitToolProjection",
+        "sessionId",
+        "terminal-quickbar-chips",
+        "TerminalQuickBar",
+        "terminal_quickbar_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "QuickBarFileAttachDisposition",
+        "sessionId",
+        "terminal-quickbar-chips",
+        "TerminalQuickBar",
+        "terminal_quickbar_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowSurfaceSourceProjection",
+        "targetId",
+        "remote-window-surface-input-chips",
+        "useRemoteWindowSurfaceInput",
+        "remote_window_surface_input_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowSurfacePinchDisposition",
+        "pointerId",
+        "remote-window-surface-input-chips",
+        "useRemoteWindowSurfaceInput",
+        "remote_window_surface_input_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowClassicDoubleTapPolicy",
+        "pointerId",
+        "remote-window-surface-input-chips",
+        "useRemoteWindowSurfaceInput",
+        "remote_window_surface_input_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowSurfaceWheelRoute",
+        "targetId",
+        "remote-window-surface-input-chips",
+        "useRemoteWindowSurfaceInput",
+        "remote_window_surface_input_chips",
+        false,
+    ),
     ObjectRule::new("Graph", "id", "DAGPipe", "inspectDagpipe", "dagpipe", false),
 ];
 
@@ -1285,6 +1373,83 @@ pub const RELATIONS: &[RelationRule] = &[
         relation: "routes_host_envelope_via",
         to: "RelayHostEnvelopeRoute",
         cardinality: "0..256",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowComposer",
+        relation: "settles_draft_ack_via",
+        to: "RemoteWindowDraftAckSettlement",
+        cardinality: "0..64",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "plans_bottom_occlusion_via",
+        to: "RemoteWindowBottomDockOcclusionPlan",
+        cardinality: "0..1",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "PcVirtualKeyboard",
+        relation: "dispatches_virtual_key_via",
+        to: "RemoteWindowPcKeyDispatchPolicy",
+        cardinality: "0..128",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "InputBatch",
+        relation: "projects_quickbar_surface_via",
+        to: "QuickBarShellSurfacePolicy",
+        cardinality: "0..1",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "InputBatch",
+        relation: "syncs_quickbar_draft_via",
+        to: "QuickBarDraftSyncPolicy",
+        cardinality: "0..1",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "InputBatch",
+        relation: "projects_split_tools_via",
+        to: "QuickBarSplitToolProjection",
+        cardinality: "0..1",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "InputBatch",
+        relation: "routes_quickbar_file_attach_via",
+        to: "QuickBarFileAttachDisposition",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "projects_surface_source_rect_via",
+        to: "RemoteWindowSurfaceSourceProjection",
+        cardinality: "0..1",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "disposes_surface_pinch_via",
+        to: "RemoteWindowSurfacePinchDisposition",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "evaluates_classic_double_tap_via",
+        to: "RemoteWindowClassicDoubleTapPolicy",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "routes_surface_wheel_via",
+        to: "RemoteWindowSurfaceWheelRoute",
+        cardinality: "0..64",
         direction: "downward",
     },
     RelationRule {
@@ -2072,8 +2237,8 @@ mod tests {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 25);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 86);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 85);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 97);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 96);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 4);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 25);
 

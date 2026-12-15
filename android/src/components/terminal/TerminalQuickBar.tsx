@@ -47,6 +47,16 @@ import {
   writeStoredRemoteWindowShortcutActions,
 } from "../../hooks/useRemoteWindowShortcutStorage";
 import { RemoteWindowShortcutEditorOverlay } from "./RemoteWindowShortcutEditorOverlay";
+import {
+  QUICKBAR_DRAFT_SYNC_POLICY_CHIPS,
+  QUICKBAR_FILE_ATTACH_ROUTE_CHIPS,
+  QUICKBAR_SHELL_SURFACE_STATE_CHIPS,
+  QUICKBAR_SPLIT_TOOL_PLAN_CHIPS,
+  REMOTE_SCREENSHOT_STATUS_LABEL_TABLE,
+  resolveVirtualMicToolLabel,
+} from "./terminal-quickbar-chips";
+
+export { REMOTE_SCREENSHOT_STATUS_LABEL_TABLE };
 
 export interface TerminalQuickBarProps {
   /** Selects the isolated toolbar projection used by the fullscreen remote window. */
@@ -149,15 +159,6 @@ const QUICKBAR_COLLAPSED_BOTTOM_GESTURE_GUARD_PX =
 const QUICKBAR_COLLAPSED_REVEAL_SURFACE_HEIGHT_PX =
   QUICKBAR_COLLAPSED_BOTTOM_GESTURE_GUARD_PX * 2;
 
-export const REMOTE_SCREENSHOT_STATUS_LABEL_TABLE: Readonly<Record<string, string>> = {
-  capturing: "截图中",
-  transferring: "传图中",
-  "preview-ready": "预览中",
-  saving: "保存中",
-  failed: "截图失败",
-  idle: "截图",
-};
-
 function TerminalQuickBarComponent({
   remoteWindowMode = false,
   shortcutsOnly = false,
@@ -236,17 +237,20 @@ function TerminalQuickBarComponent({
     captureSystemClipboard,
     handleClipboardPaste,
   } = useQuickBarClipboard({ onSendSequence });
-  const normalizedSplitCountOptions = useMemo(
+  const splitToolPlan = useMemo(
     () =>
-      Array.from(
-        new Set(
-          splitCountOptions.filter(
-            (count) => Number.isFinite(count) && count >= 1,
-          ),
-        ),
-      ).sort((a, b) => a - b),
-    [splitCountOptions],
+      QUICKBAR_SPLIT_TOOL_PLAN_CHIPS.run(undefined, {
+        cornerDocked,
+        splitAvailable,
+        splitVisible,
+        currentSplitCount,
+        splitCountOptions,
+      }),
+    [cornerDocked, currentSplitCount, splitAvailable, splitCountOptions, splitVisible],
   );
+  const normalizedSplitCountOptions = splitToolPlan.normalizedCounts;
+  const splitToolActions = splitToolPlan.actions;
+
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pendingFileAttachModeRef = useRef<"attach" | "downloads-reveal">("attach");
@@ -265,8 +269,6 @@ function TerminalQuickBarComponent({
   const [localRemoteWindowShortcuts, setLocalRemoteWindowShortcuts] = useState<RemoteWindowShortcutAction[]>(
     () => readStoredRemoteWindowShortcutActions(),
   );
-  // Freeze smart-sorted shortcut order on entry so tapping a shortcut never jumps
-  // buttons under the user's thumb; re-sort only when smart-sort mode itself toggles.
   const remoteWindowShortcutBase = remoteWindowShortcutActions ?? localRemoteWindowShortcuts;
   const resolvedRemoteWindowShortcuts = useFrozenEntryOrder(
     remoteWindowShortcutBase,
@@ -347,31 +349,36 @@ function TerminalQuickBarComponent({
   useEffect(() => {
     const nextSessionId = activeSessionId || null;
     const nextPersistedValue = sessionDraft || "";
-    const sessionChanged = quickInputSessionIdRef.current !== nextSessionId;
+    const previousSessionId = quickInputSessionIdRef.current;
     quickInputSessionIdRef.current = nextSessionId;
     const quickInputFocused =
       typeof document !== "undefined" &&
       document.activeElement === quickInputTextareaRef.current;
 
-    if (sessionChanged) {
+    const syncAction = QUICKBAR_DRAFT_SYNC_POLICY_CHIPS.run(undefined, {
+      previousSessionId,
+      nextSessionId,
+      quickInputFocused,
+      quickInputDirty: quickInputDirtyRef.current,
+      nextPersistedValue,
+      currentRefValue: quickInputValueRef.current,
+    });
+
+    if (syncAction === "reset-for-session-switch") {
       quickInputDirtyRef.current = false;
       quickInputValueRef.current = nextPersistedValue;
       setQuickInputValue(nextPersistedValue);
       return;
     }
-
-    if (
-      !quickInputFocused ||
-      !quickInputDirtyRef.current ||
-      nextPersistedValue === quickInputValueRef.current
-    ) {
-      quickInputValueRef.current = nextPersistedValue;
-      setQuickInputValue((current) =>
-        current === nextPersistedValue ? current : nextPersistedValue,
-      );
-      if (nextPersistedValue === quickInputValueRef.current) {
-        quickInputDirtyRef.current = false;
-      }
+    if (syncAction === "preserve-focused-dirty-draft") {
+      return;
+    }
+    quickInputValueRef.current = nextPersistedValue;
+    setQuickInputValue((current) =>
+      current === nextPersistedValue ? current : nextPersistedValue,
+    );
+    if (syncAction === "sync-persisted-and-clear-dirty") {
+      quickInputDirtyRef.current = false;
     }
   }, [activeSessionId, sessionDraft]);
 
@@ -532,14 +539,14 @@ function TerminalQuickBarComponent({
       handleSyncSheetButtonClick,
       fileTransferSupported,
       imagePasteSupported,
+      setClipboardSheetOpen,
     ],
   );
 
-  const virtualMicToolLabel = virtualMicActive
-    ? "麦·开"
-    : virtualMicPending
-      ? "麦…"
-      : "麦·关";
+  const virtualMicToolLabel = resolveVirtualMicToolLabel(
+    virtualMicActive,
+    virtualMicPending,
+  );
   const toolRowActions = useMemo(
     () => [
       { id: "virtual-mic", label: virtualMicToolLabel, sequence: "" },
@@ -549,35 +556,6 @@ function TerminalQuickBarComponent({
     ],
     [screenshotToolLabel, virtualMicToolLabel],
   );
-  const splitToolActions = useMemo(() => {
-    if (cornerDocked) {
-      return [];
-    }
-    if (!splitAvailable) {
-      return [];
-    }
-    if (normalizedSplitCountOptions.length > 0) {
-      return normalizedSplitCountOptions.map((count) => ({
-        id: `split-count-${count}`,
-        label:
-          count === currentSplitCount ? `${count} 分屏 ✓` : `${count} 分屏`,
-        sequence: "",
-      }));
-    }
-    return [
-      {
-        id: "split-toggle",
-        label: splitVisible ? "关闭分屏" : "开启分屏",
-        sequence: "",
-      },
-    ];
-  }, [
-    cornerDocked,
-    currentSplitCount,
-    normalizedSplitCountOptions,
-    splitAvailable,
-    splitVisible,
-  ]);
 
   const topFixedActions = useMemo(
     () => [
@@ -794,11 +772,16 @@ function TerminalQuickBarComponent({
     />
   );
 
-  const shellCollapsed =
-    !cornerDocked && (shellMode === "floating-collapsed" || collapsed) &&
-    !floatingMenuOpen &&
-    !editorOpen &&
-    !shortcutEditorOpen;
+  const shellSurface = QUICKBAR_SHELL_SURFACE_STATE_CHIPS.run(undefined, {
+    remoteWindowMode,
+    cornerDocked,
+    shellMode,
+    collapsed,
+    floatingMenuOpen,
+    editorOpen,
+    shortcutEditorOpen,
+  });
+  const { shellCollapsed } = shellSurface;
 
   useEffect(() => {
     const host = rootRef.current;
@@ -817,8 +800,6 @@ function TerminalQuickBarComponent({
           host.getBoundingClientRect().height || host.offsetHeight || 0,
         ),
       );
-      // Keyboard lift is applied by TerminalQuickBarShell outside this component.
-      // Report only this quickbar chrome height so the stage can reserve it once.
       onMeasuredHeightChange?.(measuredPx);
     };
 
@@ -867,7 +848,7 @@ function TerminalQuickBarComponent({
     <div
       ref={rootRef}
       className="zterm-neo-quickbar"
-      data-quickbar-surface={shellCollapsed || floatingMenuOpen ? "transparent" : "expanded"}
+      data-quickbar-surface={shellSurface.surfaceAttr}
       onFocusCapture={(event) => {
         const target = event.target as HTMLElement | null;
         if (!target) {
@@ -924,16 +905,17 @@ function TerminalQuickBarComponent({
         }
       }}
       style={remoteWindowMode ? undefined : {
-        padding: shellCollapsed
-          ? "0"
-          : floatingMenuOpen
+        padding:
+          shellSurface.surfaceAttr === "transparent"
             ? "0"
             : "8px 0 calc(env(safe-area-inset-bottom, 0px) + 6px)",
         position: "relative",
         backgroundColor:
-          shellCollapsed || floatingMenuOpen ? "transparent" : "var(--zterm-panel-bg)",
+          shellSurface.surfaceAttr === "transparent"
+            ? "transparent"
+            : "var(--zterm-panel-bg)",
         borderTop:
-          shellCollapsed || floatingMenuOpen
+          shellSurface.surfaceAttr === "transparent"
             ? "none"
             : "1px solid var(--zterm-panel-border)",
       }}
@@ -1007,22 +989,26 @@ function TerminalQuickBarComponent({
         onChange={async (event) => {
           const file = event.target.files?.[0];
           event.currentTarget.value = "";
-          if (!file) {
+          const attachMode = pendingFileAttachModeRef.current;
+          pendingFileAttachModeRef.current = "attach";
+          const route = QUICKBAR_FILE_ATTACH_ROUTE_CHIPS.run(undefined, {
+            hasFile: Boolean(file),
+            activeSessionId,
+            pendingMode: attachMode,
+          });
+          if (route === "ignore-empty-file" || !file) {
             return;
           }
-          const targetSessionId = activeSessionId || null;
-          if (!targetSessionId) {
+          if (route === "toast-missing-session" || !activeSessionId) {
             showToast("当前没有可用的目标 session");
             return;
           }
-          const attachMode = pendingFileAttachModeRef.current;
-          pendingFileAttachModeRef.current = "attach";
           try {
-            if (attachMode === "downloads-reveal") {
-              await onFileAttach?.(targetSessionId, file, { pasteTarget: { kind: "downloads-reveal" } });
+            if (route === "dispatch-downloads-reveal") {
+              await onFileAttach?.(activeSessionId, file, { pasteTarget: { kind: "downloads-reveal" } });
               showToast("已发送到远端下载目录并打开定位");
             } else {
-              await onFileAttach?.(targetSessionId, file);
+              await onFileAttach?.(activeSessionId, file);
             }
           } catch (error) {
             showToast(error instanceof Error ? `传文件失败：${error.message}` : "传文件失败");
@@ -1093,7 +1079,7 @@ function TerminalQuickBarComponent({
         onCycleSplitPane={onCycleSplitPane}
         onOpenScheduleComposer={onOpenScheduleComposer}
       />
-      {shellMode === "inline" && !shellCollapsed && !floatingMenuOpen && (
+      {shellSurface.showInlineRows && (
         <div
           data-testid="terminal-quickbar-shell-rows"
           data-quickbar-pan-surface="true"
@@ -1331,7 +1317,7 @@ function TerminalQuickBarComponent({
           )}
         </div>
       )}
-      {shellMode === "inline" && shellCollapsed && !floatingMenuOpen ? (
+      {shellSurface.showCollapsedReveal ? (
         <>
           <div
             data-testid="terminal-quickbar-collapsed-reveal-surface"
