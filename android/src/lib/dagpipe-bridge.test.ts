@@ -8,6 +8,7 @@ import {
   compilePhase6,
   compilePhase7,
   compilePhase8,
+  inspectDagpipe,
   readDagpipeInputChunks,
   runBufferManagement,
   runBufferRender,
@@ -49,6 +50,20 @@ function line(text: string, index = 0) {
 }
 
 describe('dagpipe native bridge', () => {
+  it('exposes live Ontology, Catalog operations, and FixedChips inspection via inspectDagpipe', () => {
+    const inspected = inspectDagpipe();
+    expect(inspected.ok).toBe(true);
+    expect(inspected.commands).toHaveLength(25);
+    expect(inspected.objects).toHaveLength(16);
+    expect(inspected.relations).toHaveLength(15);
+    expect(inspected.graphs).toHaveLength(4);
+    expect(inspected.seseGraphs).toHaveLength(25);
+    expect(Array.isArray(inspected.execution?.['android.input_dispatch.chips'])).toBe(true);
+    expect(Array.isArray(inspected.execution?.['android.control_command.chips'])).toBe(true);
+    expect(Array.isArray(inspected.execution?.['android.config_export.chips'])).toBe(true);
+    expect(Array.isArray(inspected.execution?.['android.config_import.chips'])).toBe(true);
+  });
+
   it('compiles all Phase0 graphs from the native core', () => {
     expect(compilePhase0()).toEqual({
       ok: true,

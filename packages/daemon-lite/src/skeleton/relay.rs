@@ -1,0 +1,384 @@
+use crate::config::DaemonConfig;
+use crate::operators::delivery::DeliveryManager;
+use crate::operators::media_bridge::MediaBridge;
+use crate::operators::net_probe::{detect_lan_ip, detect_tailscale_ip};
+use crate::operators::pty::PtyManager;
+use crate::operators::public_v1::PublicV1Runtime;
+use crate::operators::remote_window_catalog::RemoteWindowCatalog;
+use crate::operators::transfer::TransferManager;
+use crate::skeleton::webrtc::WebRtcPeerManager;
+use crate::skeleton::ws::run_relay_mux_peer;
+use anyhow::{Context, Result};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::mpsc;
+use tokio_tungstenite::{connect_async, tungstenite::Message};
+
+fn normalize_relay_base(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('/');
+    format!("{trimmed}/")
+}
+
+fn to_ws_url(base: &str, path: &str) -> Result<String> {
+    let mut parsed = url::Url::parse(base)?.join(path)?;
+    match parsed.scheme() {
+        "http" => {
+            let _ = parsed.set_scheme("ws");
+        }
+        "https" => {
+            let _ = parsed.set_scheme("wss");
+        }
+        _ => {}
+    }
+    Ok(parsed.to_string())
+}
+
+struct RelayLoginTokens {
+    access_token: String,
+    refresh_token: Option<String>,
+    expires_at: Option<String>,
+    user: Option<Value>,
+}
+
+async fn login_relay(base: &str, username: &str, password: &str) -> Result<RelayLoginTokens> {
+    let login_url = url::Url::parse(base)?.join("api/auth/login")?.to_string();
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()?;
+    let resp = client
+        .post(&login_url)
+        .json(&json!({ "username": username, "password": password }))
+        .send()
+        .await
+        .with_context(|| format!("relay login request failed: {login_url}"))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        anyhow::bail!("relay login failed ({status}): {body}");
+    }
+    let body: Value = resp.json().await?;
+    let access_token = body
+        .get("accessToken")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .context("relay login response missing accessToken")?;
+    let refresh_token = body
+        .get("refreshToken")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let expires_at = body
+        .get("expiresAt")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let user = body.get("user").cloned();
+    Ok(RelayLoginTokens {
+        access_token,
+        refresh_token,
+        expires_at,
+        user,
+    })
+}
+
+async fn build_directory_update(
+    cfg: &DaemonConfig,
+    pty: &PtyManager,
+    public_v1: &PublicV1Runtime,
+    media: &MediaBridge,
+) -> Value {
+    let now_iso = chrono::Utc::now().to_rfc3339();
+    let auth_required = !cfg.auth_token.is_empty();
+    let mut endpoints = Vec::new();
+    if let Some(lan_ip) = detect_lan_ip() {
+        endpoints.push(json!({
+            "id": format!("lan:{lan_ip}:{}", cfg.port),
+            "kind": "lan",
+            "host": lan_ip,
+            "port": cfg.port,
+            "wsUrl": format!("ws://{lan_ip}:{}", cfg.port),
+            "authRequired": auth_required,
+            "lastSeenAt": now_iso,
+        }));
+    }
+    if let Some(ts_ip) = detect_tailscale_ip() {
+        endpoints.push(json!({
+            "id": format!("tailscale:{ts_ip}:{}", cfg.port),
+            "kind": "tailscale",
+            "host": ts_ip,
+            "port": cfg.port,
+            "wsUrl": format!("ws://{ts_ip}:{}", cfg.port),
+            "authRequired": auth_required,
+            "lastSeenAt": now_iso,
+        }));
+    }
+    // The authenticated account directory supplies the configured credential
+    // for direct WebSocket routes. RTC signaling uses the Relay account.
+    if auth_required {
+        for endpoint in &mut endpoints {
+            endpoint["authToken"] = json!(cfg.auth_token);
+        }
+    }
+    endpoints.push(json!({
+        "id": format!("rtc-direct:{}", cfg.daemon_host_id),
+        "kind": "rtc-direct",
+        "relayHostId": cfg.daemon_host_id,
+        "authRequired": auth_required,
+        "lastSeenAt": now_iso,
+    }));
+    endpoints.push(json!({
+        "id": format!("relay-rtc:{}", cfg.daemon_host_id),
+        "kind": "relay-rtc",
+        "relayHostId": cfg.daemon_host_id,
+        "authRequired": auth_required,
+        "lastSeenAt": now_iso,
+    }));
+
+    let sessions: Vec<Value> = pty
+        .list_sessions()
+        .into_iter()
+        .map(|s| {
+            json!({
+                "name": s.name,
+                "cwd": s.cwd,
+                "updatedAt": now_iso,
+            })
+        })
+        .collect();
+
+    let mut apps = public_v1.registered_apps_snapshot();
+    if media.is_available() {
+        apps.push(crate::operators::public_v1::RegisteredApp {
+            app_id: "zterm-media".to_string(),
+            instance_id: "media-sidecar".to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            protocol_version: 1,
+            status: "online".to_string(),
+            capabilities: vec!["remote-window-stream".to_string()],
+            metadata: None,
+            updated_at: now_iso.clone(),
+        });
+    }
+    let mut directory = json!({
+        "endpoints": endpoints,
+        "sessions": sessions,
+        "publishedAt": now_iso,
+    });
+    if !apps.is_empty() {
+        directory["apps"] = serde_json::to_value(&apps).unwrap_or_else(|_| json!([]));
+    }
+
+    json!({
+        "type": "directory-update",
+        "directory": directory
+    })
+}
+
+fn current_platform_name() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "darwin",
+        "windows" => "win32",
+        other => other,
+    }
+}
+
+pub async fn run_relay_loop(
+    cfg: DaemonConfig,
+    pty: Arc<PtyManager>,
+    public_v1: Arc<PublicV1Runtime>,
+    media: Arc<MediaBridge>,
+    catalog: Arc<RemoteWindowCatalog>,
+    transfer: Arc<TransferManager>,
+    delivery: Arc<DeliveryManager>,
+) {
+    if std::env::var("ZTERM_DISABLE_RELAY").ok().as_deref() == Some("1") {
+        println!("traversal relay: disabled (ZTERM_DISABLE_RELAY=1)");
+        std::future::pending::<()>().await;
+        return;
+    }
+    let relay = match cfg.relay {
+        Some(ref r) => r.clone(),
+        None => {
+            println!("traversal relay: disabled (missing relay config)");
+            std::future::pending::<()>().await;
+            return;
+        }
+    };
+    let base = normalize_relay_base(&relay.relay_url);
+    println!("traversal relay: {base} (host={})", relay.host_id);
+
+    loop {
+        let tokens = match login_relay(&base, &relay.username, &relay.password).await {
+            Ok(t) => t,
+            Err(err) => {
+                eprintln!("relay login error: {err}");
+                public_v1.set_relay_connected(false);
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                continue;
+            }
+        };
+        public_v1.update_relay_auth(
+            base.clone(),
+            tokens.access_token.clone(),
+            tokens.refresh_token.clone(),
+            tokens.expires_at.clone(),
+            tokens.user.clone(),
+            false,
+        );
+
+        let mut ws_url = match to_ws_url(&base, "ws/host").and_then(|u| Ok(url::Url::parse(&u)?)) {
+            Ok(u) => u,
+            Err(err) => {
+                eprintln!("invalid relay ws/host URL: {err}");
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                continue;
+            }
+        };
+        ws_url
+            .query_pairs_mut()
+            .append_pair("token", &tokens.access_token)
+            .append_pair("hostId", &relay.host_id)
+            .append_pair("deviceId", &relay.device_id)
+            .append_pair("deviceName", &relay.device_name)
+            .append_pair("platform", current_platform_name())
+            .append_pair("appVersion", env!("CARGO_PKG_VERSION"))
+            .append_pair("daemonVersion", env!("CARGO_PKG_VERSION"));
+
+        let ws_stream = match connect_async(ws_url.as_str()).await {
+            Ok((stream, _)) => stream,
+            Err(err) => {
+                eprintln!("relay ws connect error: {err}");
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                continue;
+            }
+        };
+
+        let (mut write, mut read) = ws_stream.split();
+        let (signal_out_tx, mut signal_out_rx) = mpsc::channel::<(String, Value)>(256);
+        let relay_stun_host = url::Url::parse(&base)
+            .ok()
+            .and_then(|u| u.host_str().map(|h| format!("{h}:3479")));
+        let mut rtc_peers = WebRtcPeerManager::new(
+            cfg.daemon_host_id.clone(),
+            relay_stun_host,
+            Arc::clone(&pty),
+            Arc::clone(&media),
+            Arc::clone(&catalog),
+            Arc::clone(&transfer),
+            Arc::clone(&delivery),
+            signal_out_tx.clone(),
+        );
+        let mut ws_relay_peers: HashMap<String, mpsc::Sender<Value>> = HashMap::new();
+        let mut publish_tick = tokio::time::interval(Duration::from_secs(30));
+        let mut last_rx = tokio::time::Instant::now();
+        const RELAY_RX_TIMEOUT: Duration = Duration::from_secs(75);
+
+        loop {
+            tokio::select! {
+                _ = publish_tick.tick() => {
+                    if last_rx.elapsed() > RELAY_RX_TIMEOUT {
+                        eprintln!("relay ws heartbeat timeout (>75s without pong/rx), reconnecting...");
+                        break;
+                    }
+                    let update = build_directory_update(&cfg, &pty, &public_v1, &media).await;
+                    if write.send(Message::Text(update.to_string())).await.is_err() {
+                        break;
+                    }
+                    if write.send(Message::Ping(vec![])).await.is_err() {
+                        break;
+                    }
+                }
+                _ = public_v1.directory_changed.notified() => {
+                    let update = build_directory_update(&cfg, &pty, &public_v1, &media).await;
+                    if write.send(Message::Text(update.to_string())).await.is_err() {
+                        break;
+                    }
+                }
+                Some((peer_id, msg)) = signal_out_rx.recv() => {
+                    let env = json!({
+                        "type": "relay-signal",
+                        "peerId": peer_id,
+                        "message": msg,
+                    });
+                    if write.send(Message::Text(env.to_string())).await.is_err() {
+                        break;
+                    }
+                }
+                incoming = read.next() => {
+                    match incoming {
+                        Some(Ok(Message::Text(text))) => {
+                            last_rx = tokio::time::Instant::now();
+                            if let Ok(parsed) = serde_json::from_str::<Value>(&text) {
+                                match parsed.get("type").and_then(|v| v.as_str()).unwrap_or("") {
+                                    "relay-ready" => {
+                                        println!("traversal relay host online: {}", relay.host_id);
+                                        public_v1.set_relay_connected(true);
+                                        let update = build_directory_update(&cfg, &pty, &public_v1, &media).await;
+                                        if write.send(Message::Text(update.to_string())).await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                    "relay-signal" => {
+                                        if let (Some(pid), Some(msg)) = (
+                                            parsed.get("peerId").and_then(|v| v.as_str()),
+                                            parsed.get("message").cloned(),
+                                        ) {
+                                            let msg_type = msg.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                                            if msg_type.starts_with("mux-") {
+                                                let tx = ws_relay_peers
+                                                    .entry(pid.to_string())
+                                                    .or_insert_with(|| {
+                                                        let (in_tx, in_rx) = mpsc::channel::<Value>(256);
+                                                        tokio::spawn(run_relay_mux_peer(
+                                                            pid.to_string(),
+                                                            cfg.daemon_host_id.clone(),
+                                                            Arc::clone(&pty),
+                                                            Arc::clone(&media),
+                                                            Arc::clone(&catalog),
+                                                            Arc::clone(&transfer),
+                                                            Arc::clone(&delivery),
+                                                            in_rx,
+                                                            signal_out_tx.clone(),
+                                                        ));
+                                                        in_tx
+                                                    });
+                                                if tx.try_send(msg).is_err() {
+                                                    ws_relay_peers.remove(pid);
+                                                }
+                                            } else {
+                                                rtc_peers.handle_signal(pid, msg).await;
+                                            }
+                                        }
+                                    }
+                                    "relay-peer-close" => {
+                                        if let Some(pid) = parsed.get("peerId").and_then(|v| v.as_str()) {
+                                            ws_relay_peers.remove(pid);
+                                            rtc_peers.close_peer(pid).await;
+                                        }
+                                    }
+                                    "relay-error" => {
+                                        eprintln!("relay error: {parsed}");
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                        Some(Ok(Message::Pong(_))) | Some(Ok(Message::Ping(_))) | Some(Ok(Message::Binary(_))) => {
+                            last_rx = tokio::time::Instant::now();
+                        }
+                        Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        public_v1.set_relay_connected(false);
+        eprintln!("relay ws disconnected, reconnecting in 2s...");
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}

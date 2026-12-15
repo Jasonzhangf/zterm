@@ -27,7 +27,7 @@ import {
   type RemoteWindowPasteShortcut,
 } from './remote-window-overlay-helpers';
 
-// @table:decision object=RemoteWindowComposer module=remote_window_composer
+// @table:decisions object=RemoteWindowComposer module=remote_window_composer
 const COMPOSER_IME_ROWS = [
   { editable: false, harmony: null, action: 'none' },
   { editable: true, harmony: true, action: 'arkweb' },

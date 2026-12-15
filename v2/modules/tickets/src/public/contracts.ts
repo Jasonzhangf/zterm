@@ -5,8 +5,8 @@ export type {
   TicketErrorOptions,
 } from './errors.ts'
 
-export type { OperationRef, WriteOperation, WriteOperationKind, WriteOperationState, Resolution, SuccessSource } from '../domain/write-operation.ts'
-export type { TicketBinding, TicketCategory, WorkspaceProviderBinding } from '../domain/ticket-binding.ts'
+export type { OperationRef, WriteOperation, WriteOperationKind, WriteOperationState, Resolution, SuccessSource } from '../config/write-operation.ts'
+export type { TicketBinding, TicketCategory, WorkspaceProviderBinding } from '../config/ticket-binding.ts'
 export type {
   CreateTicketResult,
   ErrorRef,
@@ -20,11 +20,11 @@ export type {
   TicketObservation,
   TicketView,
   WriteOperationResult,
-} from '../domain/ticket-view.ts'
+} from '../config/ticket-view.ts'
 
-export type { BindingStorePort, BindingFilter, CommitWriteResult, CreateOperationResult, Lease, OperationFilter, PendingWriteScope } from '../ports/binding-store.ts'
-export type { ProviderInstance, ProviderInstanceStatus } from '../domain/provider-instance.ts'
-export type { CredentialProviderPort, ProviderCredential } from '../ports/credential-provider.ts'
+export type { BindingStorePort, BindingFilter, CommitWriteResult, CreateOperationResult, Lease, OperationFilter, PendingWriteScope } from '../skeleton/binding-store.ts'
+export type { ProviderInstance, ProviderInstanceStatus } from '../config/provider-instance.ts'
+export type { CredentialProviderPort, ProviderCredential } from '../skeleton/credential-provider.ts'
 export type {
   CreateCommentRequest,
   CreateTaskRequest,
@@ -38,20 +38,20 @@ export type {
   VikunjaResult,
   VikunjaTask,
   VikunjaTaskPage,
-} from '../ports/vikunja-client.ts'
+} from '../skeleton/vikunja-client.ts'
 export type {
   ActionCheck,
   DelegationCheck,
   TicketAction,
   TicketPublicReaders,
   VerifiedAuthContext,
-} from '../ports/ticket-public-readers.ts'
+} from '../skeleton/ticket-public-readers.ts'
 
-export { InMemoryBindingStore } from '../adapters/in-memory-binding-store.ts'
-export { SqliteBindingStore } from '../adapters/sqlite-binding-store.ts'
-export type { SqliteBindingStoreOptions } from '../adapters/sqlite-binding-store.ts'
-export { VikunjaV2Adapter } from '../adapters/vikunja-v2/vikunja-adapter.ts'
-export { TicketService } from '../application/ticket-service.ts'
+export { InMemoryBindingStore } from '../skeleton/in-memory-binding-store.ts'
+export { SqliteBindingStore } from '../skeleton/sqlite-binding-store.ts'
+export type { SqliteBindingStoreOptions } from '../skeleton/sqlite-binding-store.ts'
+export { VikunjaV2Adapter } from '../skeleton/vikunja-v2/vikunja-adapter.ts'
+export { TicketService } from '../operators/ticket-service.ts'
 export type {
   AppendReportInput,
   ConfirmRemoteResultInput,
@@ -60,11 +60,13 @@ export type {
   ListTicketsInput,
   MutateTicketStateInput,
   TicketServiceOptions,
-} from '../application/ticket-service.ts'
-export { createTicketComposition } from '../composition/ticket-composition.ts'
+} from '../operators/ticket-service.ts'
+export { createTicketComposition } from '../skeleton/ticket-runtime.ts'
 export type {
   TicketComposition,
   TicketCompositionOptions,
   TicketCompositionProviderInstance,
   TicketCompositionWorkspaceProvider,
-} from '../composition/ticket-composition.ts'
+} from '../skeleton/ticket-runtime.ts'
+
+export { TICKET_WRITE_OPERATION_TRANSITIONS, TICKET_MUTATION_PERMISSION_ROWS, TICKET_SUPERSEDE_DECISION_ROWS, isSupersedeEligible } from "../config/tables.ts"

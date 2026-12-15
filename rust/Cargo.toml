@@ -19,6 +19,8 @@ license = "MIT"
 
 [workspace.dependencies]
 appsdk-table-engine = { git = "https://github.com/Jasonzhangf/routecodex.git", rev = "ae45194cbfd7a55b6878e9078e9730a4e0630902" }
+pipeline_runtime = { path = "../android/native/dagpipe/vendor/pipeline_runtime" }
+appsdk-chip-compiler = { path = "../android/native/dagpipe/vendor/pipeline_runtime/src/chip-compiler" }
 anyhow = "1.0"
 base64 = "0.22"
 bytes = "1.7"

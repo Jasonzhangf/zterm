@@ -1,15 +1,15 @@
-import { V1RelayAdapter } from '../adapters/v1-relay.ts'
-import { createFileAccountAuthorizationStore } from '../adapters/file-account-authorization-store.ts'
-import { AuthService } from '../application/auth-service.ts'
-import { createAccountsAuthorityRuntime } from '../application/accounts-authority-runtime.ts'
-import { createMemberIdentityService } from '../application/member-identity.ts'
+import { V1RelayAdapter } from '../skeleton/v1-relay.ts'
+import { createFileAccountAuthorizationStore } from '../skeleton/file-account-authorization-store.ts'
+import { AuthService } from '../operators/auth-service.ts'
+import { createAccountsAuthorityRuntime } from '../operators/accounts-authority-runtime.ts'
+import { createMemberIdentityService } from '../operators/member-identity.ts'
 
 export { AccountsError } from './errors.ts'
-export { AuthService } from '../application/auth-service.ts'
-export { createAccountsAuthorityRuntime } from '../application/accounts-authority-runtime.ts'
-export { MemberIdentityService, createMemberIdentityService } from '../application/member-identity.ts'
-export { createFileAccountAuthorizationStore } from '../adapters/file-account-authorization-store.ts'
-export { V1RelayAdapter } from '../adapters/v1-relay.ts'
+export { AuthService } from '../operators/auth-service.ts'
+export { createAccountsAuthorityRuntime } from '../operators/accounts-authority-runtime.ts'
+export { MemberIdentityService, createMemberIdentityService } from '../operators/member-identity.ts'
+export { createFileAccountAuthorizationStore } from '../skeleton/file-account-authorization-store.ts'
+export { V1RelayAdapter } from '../skeleton/v1-relay.ts'
 
 export function createAccountsRuntime(options) {
   if (!options || typeof options !== 'object') {

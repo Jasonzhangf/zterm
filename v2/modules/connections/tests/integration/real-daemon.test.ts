@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { V1TraversalTransport } from "../../src/index";
 import { createConnectionManager } from "../support/caller-bound-manager";
-import type { AuthorizedMachineLink } from "../../src/ports/accounts-authorization";
+import type { AuthorizedMachineLink } from "../../src/skeleton/accounts-authorization";
 
 // Real V1 daemon black-box evidence. Skipped unless explicitly pointed at a
 // live daemon. It proves the module talks to the actual product daemon, not a

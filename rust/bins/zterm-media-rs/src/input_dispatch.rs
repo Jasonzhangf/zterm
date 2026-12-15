@@ -124,7 +124,7 @@ pub(crate) fn map_ptt_key(ptt_key: &str) -> (String, String) {
     }
 }
 
-// @table:decision object=StageTransfer module=remote_window_input
+// @table:decisions object=StageTransfer module=remote_window_input
 const TRANSFER_GRANTS: &[(bool, bool, bool)] = &[(true, true, true)];
 
 fn transfer_allowed(adapt: bool, exact: bool, exclusive: bool) -> bool {
@@ -150,7 +150,7 @@ struct InputFacts {
     atlas_focus: Option<bool>,
 }
 
-// @table:decision object=RemoteInput module=remote_window_input
+// @table:decisions object=RemoteInput module=remote_window_input
 const INPUT_GRANTS: &[InputFacts] = &[
     InputFacts { owner: true, epoch: true, target: true, atlas_focus: None },
     InputFacts { owner: true, epoch: true, target: true, atlas_focus: Some(true) },

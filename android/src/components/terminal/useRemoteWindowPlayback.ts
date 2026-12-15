@@ -63,7 +63,7 @@ export interface UseRemoteWindowPlaybackOptions {
   readMediaActivityRef?: RefObject<(() => Promise<RemoteWindowMediaActivitySample | null>) | null>;
 }
 
-// @table:decision object=ForegroundMediaHealth module=remote_window_playback
+// @table:decisions object=ForegroundMediaHealth module=remote_window_playback
 const FOREGROUND_MEDIA_HEALTH_ROWS = Object.freeze([
   { state: 'observing', fact: 'unknown-or-quiet', op: 'hold', probe: null, restart: null, rearm: false },
   { state: 'observing', fact: 'sent-without-receive', op: 'receive', probe: 2, restart: 5, rearm: false },

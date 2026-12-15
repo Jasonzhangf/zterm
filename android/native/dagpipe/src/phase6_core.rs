@@ -3,7 +3,7 @@
 
 use pipeline_runtime::*;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::sync::OnceLock;
 
 const COMPOSITION_GRAPH_JSON: &str =
     include_str!("../../../docs/dagpipe/android-composition-plugin.graph.json");
@@ -67,92 +67,52 @@ fn make_registry() -> Registry {
     registry
 }
 
-fn run_graph(
-    request: Value,
-    graph_json: &str,
-    graph_id: &str,
-    graph_version: &str,
-) -> serde_json::Result<Value> {
-    let request_obj = match request {
-        Value::Object(map) => map,
-        other => obj(other),
-    };
-    let execution_id = get_str(&request_obj, "execution_id").to_string();
-    let attempt_id = get_str(&request_obj, "attempt_id").to_string();
-    let mut inputs_map = request_obj
-        .get("inputs")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .collect::<HashMap<String, Value>>();
-    if let Ok(graph_value) = serde_json::from_str::<Value>(graph_json) {
-        crate::sese_core::wrap_request_inputs(&graph_value, &mut inputs_map);
-    }
-    let registry = make_registry();
-    let capabilities = BTreeSet::new();
-    let compiled = match parse_graph_json(graph_json)
-        .and_then(|graph| compile(graph, &registry, &capabilities))
-    {
-        Ok(compiled) => compiled,
-        Err(error) => {
-            return Ok(json!({ "ok": false, "error": error.message }));
-        }
-    };
-    let identity = Identity {
-        project_id: "zterm".into(),
-        graph_id: graph_id.into(),
-        graph_version: graph_version.into(),
-        execution_id: if execution_id.is_empty() {
-            "execution".into()
-        } else {
-            execution_id
-        },
-        attempt_id: if attempt_id.is_empty() {
-            "attempt".into()
-        } else {
-            attempt_id
-        },
-    };
-    let runtime = Runtime::new(capabilities);
-    match runtime.run(&compiled, identity, inputs_map, &Cancellation::default()) {
-        Ok(result) => {
-            let mut outputs = serde_json::Map::new();
-            for (arc_id, arc) in crate::sese_core::unwrap_result_outputs(&result.outputs) {
-                outputs.insert(arc_id, arc.payload.clone());
-            }
-            Ok(json!({ "ok": true, "outputs": Value::Object(outputs) }))
-        }
-        Err(failure) => Ok(json!({
-            "ok": false,
-            "error": failure.error.message,
-        })),
-    }
+fn shared_registry() -> &'static Registry {
+    static REGISTRY: OnceLock<Registry> = OnceLock::new();
+    REGISTRY.get_or_init(make_registry)
+}
+
+fn composition_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
+    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+        OnceLock::new();
+    PLAN.get_or_init(|| {
+        crate::sese_core::build_cached_plan(COMPOSITION_GRAPH_JSON, shared_registry())
+    })
+    .as_ref()
+}
+
+fn control_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
+    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+        OnceLock::new();
+    PLAN.get_or_init(|| crate::sese_core::build_cached_plan(CONTROL_GRAPH_JSON, shared_registry()))
+        .as_ref()
+}
+
+fn config_export_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError>
+{
+    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+        OnceLock::new();
+    PLAN.get_or_init(|| {
+        crate::sese_core::build_cached_plan(CONFIG_EXPORT_GRAPH_JSON, shared_registry())
+    })
+    .as_ref()
+}
+
+fn config_import_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError>
+{
+    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+        OnceLock::new();
+    PLAN.get_or_init(|| {
+        crate::sese_core::build_cached_plan(CONFIG_IMPORT_GRAPH_JSON, shared_registry())
+    })
+    .as_ref()
 }
 
 pub fn compile_phase6_graphs() -> Result<Vec<String>, CompileError> {
-    let registry = make_registry();
-    let capabilities = BTreeSet::new();
-    compile(
-        parse_graph_json(COMPOSITION_GRAPH_JSON)?,
-        &registry,
-        &capabilities,
-    )?;
-    compile(
-        parse_graph_json(CONTROL_GRAPH_JSON)?,
-        &registry,
-        &capabilities,
-    )?;
-    compile(
-        parse_graph_json(CONFIG_EXPORT_GRAPH_JSON)?,
-        &registry,
-        &capabilities,
-    )?;
-    compile(
-        parse_graph_json(CONFIG_IMPORT_GRAPH_JSON)?,
-        &registry,
-        &capabilities,
-    )?;
+    composition_plan().map_err(Clone::clone)?;
+    control_plan().map_err(Clone::clone)?;
+    config_export_plan().map_err(Clone::clone)?;
+    config_import_plan().map_err(Clone::clone)?;
     Ok(vec![
         format!("{COMPOSITION_GRAPH_ID}@{PHASE6_GRAPH_VERSION}"),
         format!("{CONTROL_GRAPH_ID}@{PHASE6_GRAPH_VERSION}"),
@@ -162,39 +122,22 @@ pub fn compile_phase6_graphs() -> Result<Vec<String>, CompileError> {
 }
 
 pub fn run_phase6_composition_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
-        serde_json::from_str(&input_json)?,
-        COMPOSITION_GRAPH_JSON,
-        COMPOSITION_GRAPH_ID,
-        PHASE6_GRAPH_VERSION,
-    )
+    crate::sese_core::run_cached_plan(composition_plan(), serde_json::from_str(&input_json)?)
 }
 
 pub fn run_phase6_control_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
-        serde_json::from_str(&input_json)?,
-        CONTROL_GRAPH_JSON,
-        CONTROL_GRAPH_ID,
-        PHASE6_GRAPH_VERSION,
-    )
+    let request: Value = serde_json::from_str(&input_json)?;
+    Ok(crate::ontology::run_control_command_chips(&request))
 }
 
 pub fn run_phase6_config_export_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
-        serde_json::from_str(&input_json)?,
-        CONFIG_EXPORT_GRAPH_JSON,
-        CONFIG_EXPORT_GRAPH_ID,
-        PHASE6_GRAPH_VERSION,
-    )
+    let request: Value = serde_json::from_str(&input_json)?;
+    Ok(crate::ontology::run_config_export_chips(&request))
 }
 
 pub fn run_phase6_config_import_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
-        serde_json::from_str(&input_json)?,
-        CONFIG_IMPORT_GRAPH_JSON,
-        CONFIG_IMPORT_GRAPH_ID,
-        PHASE6_GRAPH_VERSION,
-    )
+    let request: Value = serde_json::from_str(&input_json)?;
+    Ok(crate::ontology::run_config_import_chips(&request))
 }
 
 struct CompositionValidatePorts;

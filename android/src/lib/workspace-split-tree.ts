@@ -17,7 +17,7 @@ export function setQuadLayout(
   return { quadLayout: mode, panes: distributeEvenPaneSizes(panes), activePaneId: layout.activePaneId };
 }
 
-// @table:decision object=QuadPane module=workspace_split_tree
+// @table:decisions object=QuadPane module=workspace_split_tree
 const CLOSE_QUAD_ROWS = [
   { remaining: [0], op: 'empty' },
   { remaining: [1], op: 'maximize' },

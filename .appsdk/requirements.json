@@ -1,0 +1,61 @@
+{
+  "changes": [
+    {
+      "request": {
+        "authorization": {
+          "original_text": "进行 v1 改造，马上",
+          "role": "user",
+          "source": "session:2026-12-14T07:41:32-08:00"
+        },
+        "base_version": 0,
+        "operation": "create",
+        "project_id": "zterm",
+        "request_id": "req-zterm-v1-table-engine-unification",
+        "requirement_id": "v1-table-engine-unification",
+        "text": "All V1 Rust crates, daemon-lite, and shared TypeScript FSMs evaluate discrete decisions, permissions, and transitions exclusively through appsdk-table-engine (ae45194c) with zero local table engines."
+      },
+      "result": {
+        "authorization": {
+          "original_text": "进行 v1 改造，马上",
+          "role": "user",
+          "source": "session:2026-12-14T07:41:32-08:00"
+        },
+        "requirement_id": "v1-table-engine-unification",
+        "status": "active",
+        "text": "All V1 Rust crates, daemon-lite, and shared TypeScript FSMs evaluate discrete decisions, permissions, and transitions exclusively through appsdk-table-engine (ae45194c) with zero local table engines.",
+        "version": 1
+      },
+      "version": 1
+    },
+    {
+      "request": {
+        "authorization": {
+          "original_text": "进行 v1 改造，马上",
+          "role": "user",
+          "source": "session:2026-12-14T07:41:32-08:00"
+        },
+        "base_version": 0,
+        "operation": "create",
+        "project_id": "zterm",
+        "request_id": "req-zterm-v1-ontology-and-compiled-chips",
+        "requirement_id": "v1-ontology-and-compiled-chips",
+        "text": "V1 core domains bind code-truth @table:objects and @table:relations via pipeline_runtime 0.4.0 Ontology::load, Catalog::bind, and OnceLock FixedChips compiled chains enforcing BoundRelation::check_count before writes."
+      },
+      "result": {
+        "authorization": {
+          "original_text": "进行 v1 改造，马上",
+          "role": "user",
+          "source": "session:2026-12-14T07:41:32-08:00"
+        },
+        "requirement_id": "v1-ontology-and-compiled-chips",
+        "status": "active",
+        "text": "V1 core domains bind code-truth @table:objects and @table:relations via pipeline_runtime 0.4.0 Ontology::load, Catalog::bind, and OnceLock FixedChips compiled chains enforcing BoundRelation::check_count before writes.",
+        "version": 1
+      },
+      "version": 2
+    }
+  ],
+  "project_id": "zterm",
+  "schema_version": 1,
+  "version": 2
+}

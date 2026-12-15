@@ -1,21 +1,21 @@
-import { queryReceipt } from "../application/query-receipts.ts";
-import { resumeDispatch } from "../application/resume-dispatch.ts";
-import { submitMessage } from "../application/submit-message.ts";
-export { createConnectionsDispatchPort } from "../adapters/connections-dispatch.ts";
+import { queryReceipt } from "../operators/query-receipts.ts";
+import { resumeDispatch } from "../operators/resume-dispatch.ts";
+import { submitMessage } from "../operators/submit-message.ts";
+export { createConnectionsDispatchPort } from "../skeleton/connections-dispatch.ts";
 export type {
   ConnectionsDispatchOptions,
   MessageSendChannel,
-} from "../adapters/connections-dispatch.ts";
+} from "../skeleton/connections-dispatch.ts";
 import type {
   DeliveryDependencies,
-} from "../ports/dependencies.ts";
+} from "../skeleton/dependencies.ts";
 import type {
   DeliveryRef,
   MessageContent,
   Receipt,
   ReceiptObservation,
-} from "../domain/receipt.ts";
-import type { DeliveryErrorChain } from "../ports/receipt-store.ts";
+} from "../config/receipt.ts";
+import type { DeliveryErrorChain } from "../skeleton/receipt-store.ts";
 
 export type {
   DeliveryRef,
@@ -27,7 +27,7 @@ export type {
   ReceiptEvidenceResult,
   ReceiptObservation,
   ReceiptOutcome,
-} from "../domain/receipt.ts";
+} from "../config/receipt.ts";
 export type {
   AcceptMessageCommand,
   AcceptMessageResult,
@@ -35,12 +35,12 @@ export type {
   DeliveryErrorFrame,
   ReadReceiptResult,
   ReceiptStore,
-} from "../ports/receipt-store.ts";
+} from "../skeleton/receipt-store.ts";
 export type {
   AcceptedCommand,
   AcceptedCommandReader,
   ReadAcceptedCommandResult,
-} from "../ports/accepted-command-reader.ts";
+} from "../skeleton/accepted-command-reader.ts";
 export type {
   DeliveryAuthorizationPort,
   DeliveryDependencies,
@@ -53,7 +53,7 @@ export type {
   SubmissionAuthorizationResult,
   TargetResolutionResult,
   TrustedDeliveryIdentity,
-} from "../ports/dependencies.ts";
+} from "../skeleton/dependencies.ts";
 
 export type DeliveryErrorCode =
   | "INVALID_INPUT"

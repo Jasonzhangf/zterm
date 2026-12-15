@@ -1,5 +1,6 @@
 pub mod core;
 pub mod daemon_core;
+pub mod ontology;
 pub mod phase2_core;
 pub mod phase3_core;
 pub mod phase4_core;
@@ -54,6 +55,20 @@ pub fn compile_all_dagpipe_phases_result() -> Result<Vec<String>, String> {
     graphs.extend(phase7_core::compile_phase7_graphs().map_err(|error| error.message)?);
     graphs.extend(phase8_core::compile_phase8_graphs().map_err(|error| error.message)?);
     Ok(graphs)
+}
+
+#[cfg(feature = "napi")]
+#[napi]
+pub fn inspect_dagpipe() -> String {
+    match ontology::inspect_dagpipe_json() {
+        Ok(value) => serde_json::to_string(&value)
+            .unwrap_or_else(|_| r#"{"ok":false,"error":"json encode failed"}"#.into()),
+        Err(error) => serde_json::to_string(&serde_json::json!({
+            "ok": false,
+            "error": error,
+        }))
+        .unwrap_or_else(|_| r#"{"ok":false,"error":"json encode failed"}"#.into()),
+    }
 }
 
 #[cfg(feature = "napi")]

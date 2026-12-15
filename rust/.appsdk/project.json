@@ -1,0 +1,7 @@
+{
+  "project_id": "zterm-rust-workspace",
+  "skeleton": "bins",
+  "operators": "crates",
+  "config": "bins/zterm-media-rs/src",
+  "blackbox_test_command": "cargo test --locked -p zterm-media-rs --bins ontology && cargo test --locked -p zterm-webrtc -p zterm-capture-vt --lib"
+}

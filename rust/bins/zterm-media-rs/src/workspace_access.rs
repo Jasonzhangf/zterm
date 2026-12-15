@@ -43,7 +43,7 @@ pub(crate) struct Session {
 // cannot imply composition, placement or input. Candidate streams can only
 // publish after a separate commit check. A session cannot assert its own role.
 type Grant = (Action, Kind, bool, bool); // action, resource, overview, pending
-                                         // @table:decision object=WorkspaceAction module=workspace_access
+                                         // @table:decisions object=WorkspaceAction module=workspace_access
 const GRANTS: &[Grant] = &[
     (ReadCatalog, Kind::Catalog, false, false),
     (ReadCatalog, Kind::Catalog, true, false),

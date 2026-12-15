@@ -1,5 +1,5 @@
 // Only an exclusive subscriber can decide which region may lose detail.
-// @table:decision object=AtlasBudget module=zterm-capture-vt
+// @table:decisions object=AtlasBudget module=zterm-capture-vt
 const ROI: &[(bool, bool, bool)] = &[
     (false, false, false),
     (false, true, false),

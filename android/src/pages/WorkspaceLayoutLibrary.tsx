@@ -6,7 +6,7 @@ import './WorkspaceLayoutLibrary.css';
 
 type Props = { layout: AndroidWorkspaceState; onLoad: (layout: AndroidWorkspaceState) => void; disabled?: boolean };
 
-// @table:decision object=WorkspaceLayoutSave module=workspace_layout_editor
+// @table:decisions object=WorkspaceLayoutSave module=workspace_layout_editor
 const SAVE_ROWS = [
   { exists: false, action: 'save' },
   { exists: true, action: 'confirm' },

@@ -1,0 +1,34 @@
+{
+  "changes": [
+    {
+      "request": {
+        "authorization": {
+          "original_text": "进行 v1 改造，马上",
+          "role": "user",
+          "source": "session:2026-12-14T07:41:32-08:00"
+        },
+        "base_version": 0,
+        "operation": "create",
+        "project_id": "zterm-daemon-lite",
+        "request_id": "req-zterm-daemon-lite-daemon-three-piece-chip-pipeline",
+        "requirement_id": "daemon-three-piece-chip-pipeline",
+        "text": "zterm-daemon-lite organizes source strictly into src/{skeleton,operators,config}, binds CLI and runtime operations to V1 Ontology via Catalog::bind, and executes upload, paste, lease, and cross-device delivery writes through FixedChips compiled chains with scoped cardinality checks."
+      },
+      "result": {
+        "authorization": {
+          "original_text": "进行 v1 改造，马上",
+          "role": "user",
+          "source": "session:2026-12-14T07:41:32-08:00"
+        },
+        "requirement_id": "daemon-three-piece-chip-pipeline",
+        "status": "active",
+        "text": "zterm-daemon-lite organizes source strictly into src/{skeleton,operators,config}, binds CLI and runtime operations to V1 Ontology via Catalog::bind, and executes upload, paste, lease, and cross-device delivery writes through FixedChips compiled chains with scoped cardinality checks.",
+        "version": 1
+      },
+      "version": 1
+    }
+  ],
+  "project_id": "zterm-daemon-lite",
+  "schema_version": 1,
+  "version": 1
+}

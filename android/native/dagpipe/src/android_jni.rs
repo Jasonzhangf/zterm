@@ -20,6 +20,25 @@ fn string_result(result: Result<String, serde_json::Error>) -> String {
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_zterm_android_DagpipeCoreBridge_inspectDagpipe(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let result = match crate::ontology::inspect_dagpipe_json() {
+        Ok(value) => serde_json::to_string(&value)
+            .unwrap_or_else(|_| r#"{"ok":false,"error":"json encode failed"}"#.into()),
+        Err(error) => serde_json::json!({
+            "ok": false,
+            "error": error,
+        })
+        .to_string(),
+    };
+    env.new_string(result)
+        .expect("jni new_string inspect_dagpipe")
+        .into_raw()
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_zterm_android_DagpipeCoreBridge_compilePhase0(
     env: JNIEnv,
     _class: JClass,

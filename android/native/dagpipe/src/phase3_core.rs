@@ -6,7 +6,6 @@
 
 use pipeline_runtime::*;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
 
 const INPUT_SCHEDULE_GRAPH_JSON: &str =
@@ -201,82 +200,36 @@ fn make_registry() -> Registry {
     registry
 }
 
-fn run_graph(
-    request: Value,
-    graph_json: &str,
-    graph_id: &str,
-    graph_version: &str,
-) -> serde_json::Result<Value> {
-    let request_obj = match request {
-        Value::Object(map) => map,
-        other => obj(other),
-    };
-    let execution_id = get_str(&request_obj, "execution_id").to_string();
-    let attempt_id = get_str(&request_obj, "attempt_id").to_string();
-    let mut inputs_map = request_obj
-        .get("inputs")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .collect::<HashMap<String, Value>>();
-    if let Ok(graph_value) = serde_json::from_str::<Value>(graph_json) {
-        crate::sese_core::wrap_request_inputs(&graph_value, &mut inputs_map);
-    }
-    let registry = make_registry();
-    let capabilities = BTreeSet::new();
-    let compiled = match parse_graph_json(graph_json)
-        .and_then(|graph| compile(graph, &registry, &capabilities))
-    {
-        Ok(compiled) => compiled,
-        Err(error) => {
-            return Ok(json!({ "ok": false, "error": error.message }));
-        }
-    };
-    let identity = Identity {
-        project_id: "zterm".into(),
-        graph_id: graph_id.into(),
-        graph_version: graph_version.into(),
-        execution_id: if execution_id.is_empty() {
-            "execution".into()
-        } else {
-            execution_id
-        },
-        attempt_id: if attempt_id.is_empty() {
-            "attempt".into()
-        } else {
-            attempt_id
-        },
-    };
-    let runtime = Runtime::new(capabilities);
-    match runtime.run(&compiled, identity, inputs_map, &Cancellation::default()) {
-        Ok(result) => {
-            let mut outputs = serde_json::Map::new();
-            for (arc_id, arc) in crate::sese_core::unwrap_result_outputs(&result.outputs) {
-                outputs.insert(arc_id, arc.payload.clone());
-            }
-            Ok(json!({ "ok": true, "outputs": Value::Object(outputs) }))
-        }
-        Err(failure) => Ok(json!({
-            "ok": false,
-            "error": failure.error.message,
-        })),
-    }
+fn shared_registry() -> &'static Registry {
+    static REGISTRY: OnceLock<Registry> = OnceLock::new();
+    REGISTRY.get_or_init(make_registry)
 }
 
+macro_rules! cached_plan_fn {
+    ($fn_name:ident, $json_const:ident) => {
+        fn $fn_name() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
+            static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
+                OnceLock::new();
+            PLAN.get_or_init(|| crate::sese_core::build_cached_plan($json_const, shared_registry()))
+                .as_ref()
+        }
+    };
+}
+
+cached_plan_fn!(input_schedule_plan, INPUT_SCHEDULE_GRAPH_JSON);
+cached_plan_fn!(file_browse_plan, FILE_BROWSE_GRAPH_JSON);
+cached_plan_fn!(upload_plan, UPLOAD_GRAPH_JSON);
+cached_plan_fn!(download_plan, DOWNLOAD_GRAPH_JSON);
+cached_plan_fn!(attachment_plan, ATTACHMENT_GRAPH_JSON);
+cached_plan_fn!(screenshot_plan, SCREENSHOT_GRAPH_JSON);
+
 pub fn compile_phase3_graphs() -> Result<Vec<String>, CompileError> {
-    let registry = make_registry();
-    let capabilities = BTreeSet::new();
-    for graph_json in [
-        INPUT_SCHEDULE_GRAPH_JSON,
-        FILE_BROWSE_GRAPH_JSON,
-        UPLOAD_GRAPH_JSON,
-        DOWNLOAD_GRAPH_JSON,
-        ATTACHMENT_GRAPH_JSON,
-        SCREENSHOT_GRAPH_JSON,
-    ] {
-        compile(parse_graph_json(graph_json)?, &registry, &capabilities)?;
-    }
+    input_schedule_plan().map_err(Clone::clone)?;
+    file_browse_plan().map_err(Clone::clone)?;
+    upload_plan().map_err(Clone::clone)?;
+    download_plan().map_err(Clone::clone)?;
+    attachment_plan().map_err(Clone::clone)?;
+    screenshot_plan().map_err(Clone::clone)?;
     Ok(vec![
         format!("{INPUT_SCHEDULE_GRAPH_ID}@{PHASE3_GRAPH_VERSION}"),
         format!("{FILE_BROWSE_GRAPH_ID}@{PHASE3_GRAPH_VERSION}"),
@@ -288,57 +241,27 @@ pub fn compile_phase3_graphs() -> Result<Vec<String>, CompileError> {
 }
 
 pub fn run_phase3_input_schedule_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
-        serde_json::from_str(&input_json)?,
-        INPUT_SCHEDULE_GRAPH_JSON,
-        INPUT_SCHEDULE_GRAPH_ID,
-        PHASE3_GRAPH_VERSION,
-    )
+    crate::sese_core::run_cached_plan(input_schedule_plan(), serde_json::from_str(&input_json)?)
 }
 
 pub fn run_phase3_file_browse_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
-        serde_json::from_str(&input_json)?,
-        FILE_BROWSE_GRAPH_JSON,
-        FILE_BROWSE_GRAPH_ID,
-        PHASE3_GRAPH_VERSION,
-    )
+    crate::sese_core::run_cached_plan(file_browse_plan(), serde_json::from_str(&input_json)?)
 }
 
 pub fn run_phase3_upload_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
-        serde_json::from_str(&input_json)?,
-        UPLOAD_GRAPH_JSON,
-        UPLOAD_GRAPH_ID,
-        PHASE3_GRAPH_VERSION,
-    )
+    crate::sese_core::run_cached_plan(upload_plan(), serde_json::from_str(&input_json)?)
 }
 
 pub fn run_phase3_download_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
-        serde_json::from_str(&input_json)?,
-        DOWNLOAD_GRAPH_JSON,
-        DOWNLOAD_GRAPH_ID,
-        PHASE3_GRAPH_VERSION,
-    )
+    crate::sese_core::run_cached_plan(download_plan(), serde_json::from_str(&input_json)?)
 }
 
 pub fn run_phase3_attachment_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
-        serde_json::from_str(&input_json)?,
-        ATTACHMENT_GRAPH_JSON,
-        ATTACHMENT_GRAPH_ID,
-        PHASE3_GRAPH_VERSION,
-    )
+    crate::sese_core::run_cached_plan(attachment_plan(), serde_json::from_str(&input_json)?)
 }
 
 pub fn run_phase3_screenshot_json(input_json: String) -> serde_json::Result<Value> {
-    run_graph(
-        serde_json::from_str(&input_json)?,
-        SCREENSHOT_GRAPH_JSON,
-        SCREENSHOT_GRAPH_ID,
-        PHASE3_GRAPH_VERSION,
-    )
+    crate::sese_core::run_cached_plan(screenshot_plan(), serde_json::from_str(&input_json)?)
 }
 
 struct DaemonInputQueueEnqueue;

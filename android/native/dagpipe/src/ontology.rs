@@ -1,0 +1,1132 @@
+//! Authoritative V1 Client & Bridge Ontology, Operation Catalog (`Catalog::bind`),
+//! Compiled `CompositeChip` (`#[compile_chips(typed)]`) Linear Chains, and `inspect_dagpipe` Introspection.
+
+use pipeline_runtime::catalog::{checked, Catalog, Operation};
+use appsdk_chip_compiler::compile_chips;
+use pipeline_runtime::ontology::{
+    BoundRelation, Chip, CompositeChip, Effect, ObjectRule, Ontology, Ownership, RelationRule,
+    StaticChain,
+};
+use serde_json::{json, Map, Value};
+use std::sync::OnceLock;
+
+pub type BridgeOperation = Operation<String, serde_json::Result<Value>>;
+
+// @table:objects module=zterm_dagpipe
+pub const OBJECTS: &[ObjectRule] = &[
+    ObjectRule::new(
+        "ClientApp",
+        "clientId",
+        "CompositionRoot",
+        "AppShell",
+        "composition_root",
+        false,
+    ),
+    ObjectRule::new(
+        "RelayAccount",
+        "accountId",
+        "RelayAccountClient",
+        "RelayDirectoryView",
+        "relay_account",
+        true,
+    ),
+    ObjectRule::new(
+        "ConnectionTarget",
+        "targetKey",
+        "AndroidConnectionService",
+        "ConnectionSnapshot",
+        "connection_service",
+        true,
+    ),
+    ObjectRule::new(
+        "MuxSession",
+        "muxSessionId",
+        "SessionChannelMux",
+        "MuxStatusView",
+        "connection",
+        true,
+    ),
+    ObjectRule::new(
+        "TerminalSessionChannel",
+        "channelId",
+        "SessionRuntime",
+        "TerminalShellView",
+        "session_runtime",
+        true,
+    ),
+    ObjectRule::new(
+        "BufferWindow",
+        "sessionId",
+        "BufferManager",
+        "DomRendererView",
+        "buffer_manager",
+        true,
+    ),
+    ObjectRule::new(
+        "InputBatch",
+        "batchId",
+        "ReliableInputQueue",
+        "MuxChannelSend",
+        "reliable_input",
+        true,
+    ),
+    ObjectRule::new(
+        "FileTransferJob",
+        "transferId",
+        "FileTransferClient",
+        "FileBrowserView",
+        "file_transfer",
+        true,
+    ),
+    ObjectRule::new(
+        "AttachmentDelivery",
+        "attachmentId",
+        "AttachmentDeliveryClient",
+        "AttachmentHistoryView",
+        "attachment_delivery",
+        true,
+    ),
+    ObjectRule::new(
+        "RemoteWindowOverlay",
+        "targetId",
+        "RemoteWindowController",
+        "RemoteWindowCanvas",
+        "remote_window",
+        true,
+    ),
+    ObjectRule::new(
+        "PluginRegistration",
+        "pluginId",
+        "PluginHost",
+        "PluginSlotView",
+        "plugin_host",
+        true,
+    ),
+    ObjectRule::new(
+        "ControlCommandExecution",
+        "commandId",
+        "ClientControlCenter",
+        "ControlAuditLedger",
+        "control_center",
+        true,
+    ),
+    ObjectRule::new(
+        "ConfigBundle",
+        "configId",
+        "ConfigTransfer",
+        "SettingsExportView",
+        "config_transfer",
+        true,
+    ),
+    ObjectRule::new(
+        "ReleaseArtifact",
+        "version",
+        "ReleaseUpdateClient",
+        "UpdatePromptView",
+        "release",
+        true,
+    ),
+    ObjectRule::new(
+        "DebugSession",
+        "leaseId",
+        "DebugHub",
+        "ObservabilityExport",
+        "observability",
+        true,
+    ),
+    ObjectRule::new("ForegroundMediaHealth", "targetId", "useRemoteWindowPlayback", "RemoteWindowCanvas", "remote_window_playback", true),
+    ObjectRule::new("RemoteWindowOrientationProjection", "targetId", "useRemoteWindowViewport", "RemoteWindowCanvas", "android_remote_window_viewport", false),
+    ObjectRule::new("RemoteWindowFloatingDock", "dockId", "useRemoteWindowFloatingDock", "RemoteWindowBottomDocks", "remote_window_docks", false),
+    ObjectRule::new("PcVirtualKeyboard", "modifierKey", "RemoteWindowBottomDocks", "RemoteWindowBottomDocks", "remote_window_docks", false),
+    ObjectRule::new("RemoteWindowStage", "targetId", "remote-window-overlay-helpers", "RemoteWindowOverlay", "remote_window", false),
+    ObjectRule::new("RemoteWindowLockedModePolicy", "targetId", "remote-window-overlay-helpers", "RemoteWindowOverlay", "remote_window_overlay_helpers", false),
+    ObjectRule::new("ImagePasteMuxSession", "muxSessionId", "session-context-transfer-runtime", "SessionContext", "android_session_transfer", false),
+    ObjectRule::new("AttachmentBatchDownloadPolicy", "batchId", "image-viewer-touch-table", "ImageViewer", "image_viewer_touch_table", false),
+    ObjectRule::new("VisibleNonGapRepairLedger", "sessionId", "session-tail-refresh-store", "TerminalShellView", "session_tail_refresh_store", true),
+    ObjectRule::new("VisibleNonGapRepairPolicy", "sessionId", "session-tail-refresh-store", "TerminalShellView", "session_tail_refresh_store", false),
+    ObjectRule::new("HomeStreamRecoverySource", "targetKey", "connections-page-helpers", "ConnectionsPage", "connections_page_helpers", false),
+    ObjectRule::new("StreamMachineActivationPolicy", "targetKey", "connections-page-helpers", "ConnectionsPage", "connections_page_helpers", false),
+    ObjectRule::new("StreamCatalogPostLoadPolicy", "targetKey", "connections-page-helpers", "ConnectionsPage", "connections_page_helpers", false),
+    ObjectRule::new("ControlCommandAdmission", "commandId", "ClientControlCenter", "ControlAuditLedger", "control_center", false),
+    ObjectRule::new("RemoteWindowComposer", "targetId", "RemoteWindowBottomDocks", "RemoteWindowBottomDocks", "remote_window_composer", false),
+    ObjectRule::new("WorkspaceFocus", "paneId", "WorkspaceControls", "WorkspaceControls", "workspace-controls", false),
+    ObjectRule::new("WorkspaceFlow", "attemptId", "useWorkspaceEditor", "WorkspaceLayoutEditor", "workspace_editor", true),
+    ObjectRule::new("WorkspaceTerminalTarget", "paneId", "useWorkspaceEditor", "TerminalShellView", "workspace_editor", false),
+    ObjectRule::new("WorkspaceCommit", "attemptId", "useWorkspaceEditor", "WorkspaceLayoutEditor", "workspace_editor", false),
+    ObjectRule::new("WorkspaceMutation", "paneId", "useWorkspaceEditor", "WorkspaceLayoutEditor", "workspace_editor", false),
+    ObjectRule::new("WorkspaceBinding", "paneId", "useWorkspaceEditor", "WorkspaceLayoutEditor", "workspace_editor", false),
+    ObjectRule::new("WorkspaceComposition", "groupId", "workspace-composition", "WorkspaceStreamPane", "workspace_composition", false),
+    ObjectRule::new("QuadPane", "paneId", "workspace-split-tree", "WorkspaceLayoutEditor", "workspace_split_tree", false),
+    ObjectRule::new("WorkspaceLayoutEditor", "editorId", "WorkspaceLayoutEditor", "WorkspaceLayoutEditor", "workspace_layout_editor", true),
+    ObjectRule::new("WorkspaceLayoutApply", "editorId", "WorkspaceLayoutEditor", "WorkspaceLayoutEditor", "workspace_layout_editor", false),
+    ObjectRule::new("WorkspaceLayoutSave", "presetName", "WorkspaceLayoutLibrary", "WorkspaceLayoutLibrary", "workspace_layout_editor", false),
+    ObjectRule::new("WorkspaceStreamSelection", "slot", "WorkspaceStreamPane", "WorkspaceStreamPane", "workspace-stream-pane", false),
+    ObjectRule::new("WorkspaceHostDisplay", "slot", "WorkspaceStreamPane", "WorkspaceStreamPane", "workspace-stream-pane", false),
+    ObjectRule::new("WorkspacePreparation", "slot", "WorkspaceStreamPane", "WorkspaceStreamPane", "workspace-stream-pane", false),
+    ObjectRule::new("Graph", "id", "DAGPipe", "inspectDagpipe", "dagpipe", false),
+];
+
+// @table:relations module=zterm_dagpipe
+pub const RELATIONS: &[RelationRule] = &[
+    RelationRule {
+        from: "ClientApp",
+        relation: "owns",
+        to: "RelayAccount",
+        cardinality: "0..1",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "owns",
+        to: "ConnectionTarget",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "owns",
+        to: "MuxSession",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "owns",
+        to: "TerminalSessionChannel",
+        cardinality: "0..64",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "owns",
+        to: "BufferWindow",
+        cardinality: "0..64",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "owns",
+        to: "InputBatch",
+        cardinality: "0..256",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "owns",
+        to: "FileTransferJob",
+        cardinality: "0..64",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "owns",
+        to: "AttachmentDelivery",
+        cardinality: "0..256",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "owns",
+        to: "RemoteWindowOverlay",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "owns",
+        to: "PluginRegistration",
+        cardinality: "0..32",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "owns",
+        to: "ControlCommandExecution",
+        cardinality: "0..256",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "owns",
+        to: "ConfigBundle",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "owns",
+        to: "ReleaseArtifact",
+        cardinality: "0..8",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "owns",
+        to: "DebugSession",
+        cardinality: "0..4",
+        direction: "downward",
+    },
+    RelationRule { from: "RemoteWindowOverlay", relation: "monitors", to: "ForegroundMediaHealth", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "projects", to: "RemoteWindowOrientationProjection", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "docks", to: "RemoteWindowFloatingDock", cardinality: "0..4", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "renders_keys", to: "PcVirtualKeyboard", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "presents", to: "RemoteWindowStage", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "locks_via", to: "RemoteWindowLockedModePolicy", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "MuxSession", relation: "pastes_via", to: "ImagePasteMuxSession", cardinality: "0..16", direction: "downward" },
+    RelationRule { from: "AttachmentDelivery", relation: "batches_via", to: "AttachmentBatchDownloadPolicy", cardinality: "0..16", direction: "downward" },
+    RelationRule { from: "BufferWindow", relation: "repairs_via", to: "VisibleNonGapRepairLedger", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "VisibleNonGapRepairLedger", relation: "decides_via", to: "VisibleNonGapRepairPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "ConnectionTarget", relation: "recovers_via", to: "HomeStreamRecoverySource", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "ConnectionTarget", relation: "activates_via", to: "StreamMachineActivationPolicy", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "ConnectionTarget", relation: "loads_catalog_via", to: "StreamCatalogPostLoadPolicy", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "ControlCommandExecution", relation: "admits_via", to: "ControlCommandAdmission", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "composes_ime_via", to: "RemoteWindowComposer", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "focuses_workspace_via", to: "WorkspaceFocus", cardinality: "0..4", direction: "downward" },
+    RelationRule { from: "ClientApp", relation: "orchestrates_workspace_via", to: "WorkspaceFlow", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "WorkspaceFlow", relation: "targets_terminal_via", to: "WorkspaceTerminalTarget", cardinality: "0..4", direction: "downward" },
+    RelationRule { from: "WorkspaceFlow", relation: "commits_via", to: "WorkspaceCommit", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "WorkspaceFlow", relation: "mutates_via", to: "WorkspaceMutation", cardinality: "0..4", direction: "downward" },
+    RelationRule { from: "WorkspaceFlow", relation: "binds_via", to: "WorkspaceBinding", cardinality: "0..4", direction: "downward" },
+    RelationRule { from: "WorkspaceFlow", relation: "groups_via", to: "WorkspaceComposition", cardinality: "0..4", direction: "downward" },
+    RelationRule { from: "WorkspaceFlow", relation: "splits_via", to: "QuadPane", cardinality: "0..4", direction: "downward" },
+    RelationRule { from: "WorkspaceFlow", relation: "edits_via", to: "WorkspaceLayoutEditor", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "WorkspaceLayoutEditor", relation: "applies_via", to: "WorkspaceLayoutApply", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "WorkspaceLayoutEditor", relation: "saves_via", to: "WorkspaceLayoutSave", cardinality: "0..32", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "selects_workspace_stream_via", to: "WorkspaceStreamSelection", cardinality: "0..4", direction: "downward" },
+    RelationRule { from: "WorkspaceStreamSelection", relation: "projects_display_via", to: "WorkspaceHostDisplay", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "WorkspaceStreamSelection", relation: "prepares_via", to: "WorkspacePreparation", cardinality: "1..1", direction: "downward" },
+    RelationRule {
+        from: "ClientApp",
+        relation: "exposes",
+        to: "Graph",
+        cardinality: "1..*",
+        direction: "forward",
+    },
+];
+
+macro_rules! bridge_op {
+    ($cmd:literal, $aliases:expr, $obj:literal, $via:expr, $usage:literal, $fn_path:path) => {
+        Operation::new($cmd, $aliases, $obj, $via, $usage, $fn_path)
+    };
+}
+
+pub const OPERATIONS: &[BridgeOperation] = checked(&[
+    bridge_op!(
+        "daemon.mirror_publish",
+        &["runMirrorPublish"],
+        "BufferWindow",
+        Some(("ClientApp", "owns", "downward")),
+        "daemon.mirror_publish@0.2",
+        crate::daemon_core::run_mirror_publish_json
+    ),
+    bridge_op!(
+        "daemon.control_dispatch",
+        &["runControlDispatch"],
+        "ControlCommandExecution",
+        Some(("ClientApp", "owns", "downward")),
+        "daemon.control_dispatch@0.1",
+        crate::daemon_core::run_control_dispatch_json
+    ),
+    bridge_op!(
+        "android.connection_lifecycle",
+        &["runConnectionLifecycle"],
+        "ConnectionTarget",
+        Some(("ClientApp", "owns", "downward")),
+        "android.connection_lifecycle@0.1",
+        crate::core::run_connection_lifecycle_json
+    ),
+    bridge_op!(
+        "android.buffer_management",
+        &["runBufferManagement"],
+        "BufferWindow",
+        Some(("ClientApp", "owns", "downward")),
+        "android.buffer_management@0.1",
+        crate::core::run_buffer_management_json
+    ),
+    bridge_op!(
+        "android.buffer_render",
+        &["runBufferRender"],
+        "BufferWindow",
+        Some(("ClientApp", "owns", "downward")),
+        "android.buffer_render@0.1",
+        crate::core::run_buffer_render_json
+    ),
+    bridge_op!(
+        "android.input_dispatch",
+        &["runInputDispatch"],
+        "InputBatch",
+        Some(("ClientApp", "owns", "downward")),
+        "android.input_dispatch@0.1",
+        crate::core::run_input_dispatch_json
+    ),
+    bridge_op!(
+        "relay.account_peer_route",
+        &["runPhase2Relay"],
+        "RelayAccount",
+        Some(("ClientApp", "owns", "downward")),
+        "relay.account_peer_route@0.1",
+        crate::phase2_core::run_phase2_relay_json
+    ),
+    bridge_op!(
+        "daemon.connection_channel_catalog",
+        &["runPhase2DaemonConnection"],
+        "MuxSession",
+        Some(("ClientApp", "owns", "downward")),
+        "daemon.connection_channel_catalog@0.1",
+        crate::phase2_core::run_phase2_daemon_connection_json
+    ),
+    bridge_op!(
+        "daemon.input_schedule",
+        &["runPhase3InputSchedule"],
+        "InputBatch",
+        Some(("ClientApp", "owns", "downward")),
+        "daemon.input_schedule@0.1",
+        crate::phase3_core::run_phase3_input_schedule_json
+    ),
+    bridge_op!(
+        "daemon.file_transfer_browse",
+        &["runPhase3FileBrowse"],
+        "FileTransferJob",
+        Some(("ClientApp", "owns", "downward")),
+        "daemon.file_transfer_browse@0.1",
+        crate::phase3_core::run_phase3_file_browse_json
+    ),
+    bridge_op!(
+        "daemon.file_transfer_upload",
+        &["runPhase3Upload"],
+        "FileTransferJob",
+        Some(("ClientApp", "owns", "downward")),
+        "daemon.file_transfer_upload@0.1",
+        crate::phase3_core::run_phase3_upload_json
+    ),
+    bridge_op!(
+        "daemon.file_transfer_download",
+        &["runPhase3Download"],
+        "FileTransferJob",
+        Some(("ClientApp", "owns", "downward")),
+        "daemon.file_transfer_download@0.1",
+        crate::phase3_core::run_phase3_download_json
+    ),
+    bridge_op!(
+        "daemon.attachment_delivery",
+        &["runPhase3Attachment"],
+        "AttachmentDelivery",
+        Some(("ClientApp", "owns", "downward")),
+        "daemon.attachment_delivery@0.1",
+        crate::phase3_core::run_phase3_attachment_json
+    ),
+    bridge_op!(
+        "terminal.remote_screenshot",
+        &["runPhase3Screenshot"],
+        "RemoteWindowOverlay",
+        Some(("ClientApp", "owns", "downward")),
+        "terminal.remote_screenshot@0.1",
+        crate::phase3_core::run_phase3_screenshot_json
+    ),
+    bridge_op!(
+        "remote.window_stream_overlay",
+        &["runPhase4RemoteWindow"],
+        "RemoteWindowOverlay",
+        Some(("ClientApp", "owns", "downward")),
+        "remote.window_stream_overlay@0.1",
+        crate::phase4_core::run_phase4_remote_window_json
+    ),
+    bridge_op!(
+        "android.session_shell_lifecycle",
+        &["runPhase5ShellLifecycle"],
+        "TerminalSessionChannel",
+        Some(("ClientApp", "owns", "downward")),
+        "android.session_shell_lifecycle@0.1",
+        crate::phase5_core::run_phase5_shell_lifecycle_json
+    ),
+    bridge_op!(
+        "android.session_preview_lattice",
+        &["runPhase5PreviewLattice"],
+        "TerminalSessionChannel",
+        Some(("ClientApp", "owns", "downward")),
+        "android.session_preview_lattice@0.1",
+        crate::phase5_core::run_phase5_preview_lattice_json
+    ),
+    bridge_op!(
+        "android.composition_plugin",
+        &["runPhase6Composition"],
+        "PluginRegistration",
+        Some(("ClientApp", "owns", "downward")),
+        "android.composition_plugin@0.1",
+        crate::phase6_core::run_phase6_composition_json
+    ),
+    bridge_op!(
+        "android.control_command",
+        &["runPhase6Control"],
+        "ControlCommandExecution",
+        Some(("ClientApp", "owns", "downward")),
+        "android.control_command@0.1",
+        crate::phase6_core::run_phase6_control_json
+    ),
+    bridge_op!(
+        "android.config_export",
+        &["runPhase6ConfigExport"],
+        "ConfigBundle",
+        Some(("ClientApp", "owns", "downward")),
+        "android.config_export@0.1",
+        crate::phase6_core::run_phase6_config_export_json
+    ),
+    bridge_op!(
+        "android.config_import",
+        &["runPhase6ConfigImport"],
+        "ConfigBundle",
+        Some(("ClientApp", "owns", "downward")),
+        "android.config_import@0.1",
+        crate::phase6_core::run_phase6_config_import_json
+    ),
+    bridge_op!(
+        "release.runtime_promotion",
+        &["runPhase7Release"],
+        "ReleaseArtifact",
+        Some(("ClientApp", "owns", "downward")),
+        "release.runtime_promotion@0.1",
+        crate::phase7_core::run_phase7_release_json
+    ),
+    bridge_op!(
+        "release.update_lifecycle",
+        &["runPhase7Update"],
+        "ReleaseArtifact",
+        Some(("ClientApp", "owns", "downward")),
+        "release.update_lifecycle@0.1",
+        crate::phase7_core::run_phase7_update_json
+    ),
+    bridge_op!(
+        "observability.debug",
+        &["runPhase7Debug"],
+        "DebugSession",
+        Some(("ClientApp", "owns", "downward")),
+        "observability.debug@0.1",
+        crate::phase7_core::run_phase7_debug_json
+    ),
+    bridge_op!(
+        "android.connection_service",
+        &["runPhase8Connection"],
+        "ConnectionTarget",
+        Some(("ClientApp", "owns", "downward")),
+        "android.connection_service@0.1",
+        crate::phase8_core::run_phase8_connection_json
+    ),
+]);
+
+pub fn model() -> Result<&'static Ontology<'static>, &'static str> {
+    static MODEL: OnceLock<Result<Ontology<'static>, &'static str>> = OnceLock::new();
+    MODEL
+        .get_or_init(|| Ontology::load(OBJECTS, RELATIONS))
+        .as_ref()
+        .map_err(|e| *e)
+}
+
+pub fn catalog(
+) -> Result<&'static Catalog<'static, String, serde_json::Result<Value>>, &'static str> {
+    static CATALOG: OnceLock<
+        Result<Catalog<'static, String, serde_json::Result<Value>>, &'static str>,
+    > = OnceLock::new();
+    CATALOG
+        .get_or_init(|| Catalog::bind(OPERATIONS, model()?))
+        .as_ref()
+        .map_err(|e| *e)
+}
+
+pub struct ClientPopulationBindings {
+    pub session_channels: BoundRelation<'static>,
+    pub channel_ownership: Ownership<'static>,
+    pub remote_overlays: BoundRelation<'static>,
+    pub control_executions: BoundRelation<'static>,
+}
+
+pub fn population_bindings() -> Result<&'static ClientPopulationBindings, &'static str> {
+    static BINDINGS: OnceLock<Result<ClientPopulationBindings, &'static str>> = OnceLock::new();
+    BINDINGS
+        .get_or_init(|| {
+            let m = model()?;
+            let ch_rel = m.relation("ClientApp", "owns", "TerminalSessionChannel")?;
+            let rw_rel = m.relation("ClientApp", "owns", "RemoteWindowOverlay")?;
+            let ctl_rel = m.relation("ClientApp", "owns", "ControlCommandExecution")?;
+            Ok(ClientPopulationBindings {
+                session_channels: ch_rel.bind("downward")?,
+                channel_ownership: Ownership::bind(ch_rel.from, ch_rel.rule, ch_rel.to)?,
+                remote_overlays: rw_rel.bind("downward")?,
+                control_executions: ctl_rel.bind("downward")?,
+            })
+        })
+        .as_ref()
+        .map_err(|e| *e)
+}
+
+fn extract_arc(request: &Value, arc_id: &str) -> Value {
+    let Some(inputs) = request.get("inputs").and_then(Value::as_object) else {
+        return Value::Object(Map::new());
+    };
+    if let Some(v) = inputs.get(arc_id) {
+        return v.clone();
+    }
+    if let Some(req_arc) = inputs.get("arc.request").and_then(Value::as_object) {
+        if let Some(v) = req_arc.get(arc_id) {
+            return v.clone();
+        }
+    }
+    Value::Object(Map::new())
+}
+
+// ---------------------------------------------------------------------------
+// Native Compiled CompositeChip<3>: android.input_dispatch
+// ---------------------------------------------------------------------------
+
+pub struct InputDispatchCtx {
+    pub committed_text: Value,
+    pub policy: Map<String, Value>,
+    pub transport: Map<String, Value>,
+}
+
+struct PlannedInputBatch {
+    chunks: Vec<String>,
+    in_flight_slots: usize,
+    state: &'static str,
+}
+
+fn normalize_text_str(raw: &str) -> String {
+    let text = raw.replace("\r\n", "\n");
+    let mut output = String::with_capacity(text.len());
+    for ch in text.chars() {
+        let code = ch as u32;
+        if ch == '\n' || ch == '\r' || code == 0x3000 {
+            output.push(' ');
+            continue;
+        }
+        if (0xff01..=0xff5e).contains(&code) {
+            if let Some(c) = char::from_u32(code - 0xfee0) {
+                output.push(c);
+                continue;
+            }
+        }
+        output.push(ch);
+    }
+    output
+}
+
+fn split_utf8_chunks(input: &str, max_chunk_bytes: u64) -> Vec<String> {
+    if max_chunk_bytes < 4 || input.is_empty() {
+        return Vec::new();
+    }
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    let mut current_bytes: usize = 0;
+    let cap = max_chunk_bytes as usize;
+    for ch in input.chars() {
+        let mut buf = [0; 4];
+        let bytes = ch.encode_utf8(&mut buf).len();
+        if current_bytes > 0 && current_bytes + bytes > cap {
+            chunks.push(current.clone());
+            current.clear();
+            current_bytes = 0;
+        }
+        current.push(ch);
+        current_bytes += bytes;
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+
+fn chip_input_normalize(ctx: &InputDispatchCtx, _: ()) -> Result<String, String> {
+    let raw = match &ctx.committed_text {
+        Value::String(s) => s.as_str(),
+        Value::Object(map) => map.get("text").and_then(Value::as_str).unwrap_or(""),
+        _ => "",
+    };
+    Ok(normalize_text_str(raw))
+}
+
+fn chip_input_plan(ctx: &InputDispatchCtx, text: String) -> Result<PlannedInputBatch, String> {
+    let chunk_bytes = ctx
+        .policy
+        .get("chunkBytes")
+        .and_then(Value::as_u64)
+        .filter(|&v| v > 0)
+        .unwrap_or(crate::core::TERMINAL_INPUT_CHUNK_BYTES as u64);
+    let max_in_flight =
+        ctx.policy
+            .get("maxInFlight")
+            .and_then(Value::as_u64)
+            .filter(|&v| v > 0)
+            .unwrap_or(crate::core::TERMINAL_RELIABLE_INPUT_MAX_IN_FLIGHT as u64) as usize;
+    let buffered_bytes = ctx
+        .transport
+        .get("bufferedBytes")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let backpressure_threshold = ctx
+        .transport
+        .get("backpressureThreshold")
+        .and_then(Value::as_u64)
+        .filter(|&v| v > 0)
+        .unwrap_or(crate::core::TERMINAL_INPUT_BACKPRESSURE_BUFFERED_BYTES);
+    let ready = ctx
+        .transport
+        .get("state")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s == "ready")
+        || ctx
+            .transport
+            .get("ready")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+    let backpressured = buffered_bytes >= backpressure_threshold;
+    let chunks = split_utf8_chunks(&text, chunk_bytes);
+    let batch_state = if !ready {
+        "blocked"
+    } else if backpressured {
+        "backpressured"
+    } else if chunks.is_empty() {
+        "idle"
+    } else {
+        "queued"
+    };
+    let in_flight_slots = if ready && !backpressured {
+        max_in_flight
+    } else {
+        0
+    };
+    Ok(PlannedInputBatch {
+        chunks,
+        in_flight_slots,
+        state: batch_state,
+    })
+}
+
+fn chip_input_emit(_ctx: &InputDispatchCtx, planned: PlannedInputBatch) -> Result<Value, String> {
+    let sends = if planned.state == "queued" {
+        planned
+            .chunks
+            .into_iter()
+            .take(planned.in_flight_slots.max(1))
+            .enumerate()
+            .map(|(index, chunk)| {
+                json!({
+                    "type": "input",
+                    "payload": {
+                        "version": 1,
+                        "seq": format!("input:{index}"),
+                        "data": chunk,
+                        "attempt": 1,
+                    },
+                })
+            })
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    Ok(json!({
+        "sends": sends,
+        "droppedToBackpressure": planned.state == "backpressured" || planned.state == "blocked",
+        "role": "client.reliable_input.emit",
+    }))
+}
+
+#[compile_chips(typed)]
+fn input_dispatch_chips() -> impl CompositeChip<InputDispatchCtx, (), Value> {
+    StaticChain::bind_chips(
+        "android.input_dispatch.chips",
+        "committed_text",
+        "mux_channel_send",
+        [
+            Chip::new(
+                "normalize_input",
+                "committed_text",
+                "normalized_text",
+                Effect::Pure,
+                chip_input_normalize,
+            ),
+            Chip::new(
+                "plan_input_batch",
+                "normalized_text",
+                "input_batch",
+                Effect::Pure,
+                chip_input_plan,
+            ),
+            Chip::new(
+                "emit_input",
+                "input_batch",
+                "mux_channel_send",
+                Effect::Pure,
+                chip_input_emit,
+            ),
+        ],
+    )
+}
+
+pub fn run_input_dispatch_chips(request: &Value) -> Value {
+    let ctx = InputDispatchCtx {
+        committed_text: extract_arc(request, "arc.committed_text"),
+        policy: extract_arc(request, "arc.input_policy")
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        transport: extract_arc(request, "arc.transport_facts")
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+    };
+    match input_dispatch_chips().run(&ctx, ()) {
+        Ok(payload) => json!({
+            "ok": true,
+            "outputs": {
+                "arc.mux_channel_send": payload,
+            }
+        }),
+        Err(error) => json!({ "ok": false, "error": error }),
+    }
+}
+
+pub struct ControlCommandCtx {
+    pub request: Map<String, Value>,
+    pub allow_control: bool,
+}
+
+fn chip_control_authenticate(ctx: &ControlCommandCtx, _: ()) -> Result<(String, bool), String> {
+    let command_id = ctx
+        .request
+        .get("commandId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if command_id.is_empty() {
+        return Err("control request requires commandId".into());
+    }
+    Ok((command_id, ctx.allow_control))
+}
+
+fn chip_control_gate(
+    ctx: &ControlCommandCtx,
+    auth: (String, bool),
+) -> Result<String, String> {
+    let (command_id, authenticated) = auth;
+    if !ctx.allow_control || !authenticated {
+        return Err("control command denied by capability policy".into());
+    }
+    Ok(command_id)
+}
+
+fn chip_control_route(_ctx: &ControlCommandCtx, command_id: String) -> Result<String, String> {
+    Ok(command_id)
+}
+
+fn chip_control_execute(_ctx: &ControlCommandCtx, command_id: String) -> Result<Value, String> {
+    Ok(json!({
+        "commandId": command_id,
+        "state": "completed",
+    }))
+}
+
+#[compile_chips(typed)]
+fn control_command_chips() -> impl CompositeChip<ControlCommandCtx, (), Value> {
+    StaticChain::bind_chips(
+        "android.control_command.chips",
+        "control_request",
+        "control_result",
+        [
+            Chip::new(
+                "authenticate_control",
+                "control_request",
+                "authenticated_command",
+                Effect::Pure,
+                chip_control_authenticate,
+            ),
+            Chip::new(
+                "gate_capability",
+                "authenticated_command",
+                "gated_command",
+                Effect::Pure,
+                chip_control_gate,
+            ),
+            Chip::new(
+                "route_owner",
+                "gated_command",
+                "routed_command",
+                Effect::Pure,
+                chip_control_route,
+            ),
+            Chip::new(
+                "execute_control",
+                "routed_command",
+                "control_result",
+                Effect::Pure,
+                chip_control_execute,
+            ),
+        ],
+    )
+}
+
+pub fn run_control_command_chips(request: &Value) -> Value {
+    let req_map = extract_arc(request, "arc.control_request")
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    let allow_control = extract_arc(request, "arc.control_policy")
+        .get("allowControl")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let ctx = ControlCommandCtx {
+        request: req_map,
+        allow_control,
+    };
+    match control_command_chips().run(&ctx, ()) {
+        Ok(payload) => json!({
+            "ok": true,
+            "outputs": {
+                "arc.control_result": payload,
+            }
+        }),
+        Err(error) => json!({ "ok": false, "error": error }),
+    }
+}
+
+fn chip_validate_export(_: &(), req: Map<String, Value>) -> Result<String, String> {
+    let config_id = req
+        .get("configId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if config_id.is_empty() {
+        return Err("config export requires configId".into());
+    }
+    Ok(config_id)
+}
+
+fn chip_finish_export(_: &(), config_id: String) -> Result<Value, String> {
+    Ok(json!({
+        "configId": config_id,
+        "exported": true,
+        "state": "exported",
+    }))
+}
+
+#[compile_chips(typed)]
+fn config_export_chips() -> impl CompositeChip<(), Map<String, Value>, Value> {
+    StaticChain::bind_chips(
+        "android.config_export.chips",
+        "config_export_request",
+        "exported_config",
+        [
+            Chip::new(
+                "validate_export",
+                "config_export_request",
+                "export_validation",
+                Effect::Pure,
+                chip_validate_export,
+            ),
+            Chip::new(
+                "export_config",
+                "export_validation",
+                "exported_config",
+                Effect::Pure,
+                chip_finish_export,
+            ),
+        ],
+    )
+}
+
+pub fn run_config_export_chips(request: &Value) -> Value {
+    let req_map = extract_arc(request, "arc.config_export_request")
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    match config_export_chips().run(&(), req_map) {
+        Ok(payload) => json!({
+            "ok": true,
+            "outputs": {
+                "arc.exported_config": payload,
+            }
+        }),
+        Err(error) => json!({ "ok": false, "error": error }),
+    }
+}
+
+fn chip_validate_import(_: &(), req: Map<String, Value>) -> Result<String, String> {
+    let config_id = req
+        .get("configId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if config_id.is_empty() {
+        return Err("config import requires configId".into());
+    }
+    Ok(config_id)
+}
+
+fn chip_finish_import(_: &(), config_id: String) -> Result<Value, String> {
+    Ok(json!({
+        "configId": config_id,
+        "imported": true,
+        "state": "imported",
+    }))
+}
+
+#[compile_chips(typed)]
+fn config_import_chips() -> impl CompositeChip<(), Map<String, Value>, Value> {
+    StaticChain::bind_chips(
+        "android.config_import.chips",
+        "config_import_request",
+        "import_result",
+        [
+            Chip::new(
+                "validate_import",
+                "config_import_request",
+                "import_validation",
+                Effect::Pure,
+                chip_validate_import,
+            ),
+            Chip::new(
+                "import_config",
+                "import_validation",
+                "import_result",
+                Effect::Pure,
+                chip_finish_import,
+            ),
+        ],
+    )
+}
+
+pub fn run_config_import_chips(request: &Value) -> Value {
+    let req_map = extract_arc(request, "arc.config_import_request")
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    match config_import_chips().run(&(), req_map) {
+        Ok(payload) => json!({
+            "ok": true,
+            "outputs": {
+                "arc.import_result": payload,
+            }
+        }),
+        Err(error) => json!({ "ok": false, "error": error }),
+    }
+}
+
+pub fn inspect_dagpipe_json() -> Result<Value, String> {
+    let bound_catalog = catalog().map_err(str::to_string)?;
+    let _ = population_bindings().map_err(str::to_string)?;
+    let compiled_sese = crate::compile_all_dagpipe_phases_result()?;
+    // Verify catalog lookup resolves every operation cleanly
+    for op in OPERATIONS {
+        if bound_catalog.resolve(op.command).is_none() {
+            return Err(format!("CATALOG_UNBOUND_OPERATION:{}", op.command));
+        }
+    }
+
+    let chip_inspections = [
+        input_dispatch_chips().inspect(),
+        control_command_chips().inspect(),
+        config_export_chips().inspect(),
+        config_import_chips().inspect(),
+    ];
+
+    let mut execution = Map::new();
+    let mut chip_graphs = Vec::with_capacity(chip_inspections.len());
+    for item in chip_inspections {
+        execution.insert(
+            item.graph.id.clone(),
+            serde_json::to_value(&item.execution).map_err(|e| e.to_string())?,
+        );
+        chip_graphs.push(serde_json::to_value(&item.graph).map_err(|e| e.to_string())?);
+    }
+
+    let objects: Vec<Value> = OBJECTS
+        .iter()
+        .map(|o| {
+            json!({
+                "object": o.object,
+                "id_field": o.id_field,
+                "authority_store": o.authority_store,
+                "derived_views": o.derived_views,
+                "owner": o.owner,
+                "stateful": o.stateful,
+            })
+        })
+        .collect();
+    let relations: Vec<Value> = RELATIONS
+        .iter()
+        .map(|r| {
+            json!({
+                "from": r.from,
+                "relation": r.relation,
+                "to": r.to,
+                "cardinality": r.cardinality,
+                "direction": r.direction,
+            })
+        })
+        .collect();
+
+    Ok(json!({
+        "ok": true,
+        "commands": OPERATIONS,
+        "objects": objects,
+        "relations": relations,
+        "execution": Value::Object(execution),
+        "graphs": chip_graphs,
+        "seseGraphs": compiled_sese,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ontology_catalog_and_fixed_chips_bind_inspect_and_enforce_bounds() {
+        let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
+        assert_eq!(inspected["ok"], true);
+        assert_eq!(inspected["commands"].as_array().unwrap().len(), 25);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 45);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 44);
+        assert_eq!(inspected["graphs"].as_array().unwrap().len(), 4);
+        assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 25);
+
+        let bindings = population_bindings().expect("population bindings");
+        assert_eq!(
+            bindings
+                .channel_ownership
+                .keys(&json!({ "clientId": "android-1", "channelId": "ch-main" })),
+            Ok(("android-1", "ch-main"))
+        );
+        assert!(bindings.session_channels.check_count(64).is_ok());
+        assert_eq!(
+            bindings.session_channels.check_count(65),
+            Err("ONTOLOGY_CARDINALITY_MISMATCH")
+        );
+        assert!(bindings.remote_overlays.check_count(16).is_ok());
+        assert_eq!(
+            bindings.remote_overlays.check_count(17),
+            Err("ONTOLOGY_CARDINALITY_MISMATCH")
+        );
+        assert!(bindings.control_executions.check_count(256).is_ok());
+        assert_eq!(
+            bindings.control_executions.check_count(257),
+            Err("ONTOLOGY_CARDINALITY_MISMATCH")
+        );
+
+        let bound_cat = catalog().expect("catalog");
+        let export_op = bound_cat.resolve("runPhase6ConfigExport").expect("alias");
+        let export_res = export_op
+            .invoke(
+                json!({
+                    "inputs": {
+                        "arc.config_export_request": { "configId": "cfg-42" }
+                    }
+                })
+                .to_string(),
+            )
+            .expect("json");
+        assert_eq!(export_res["ok"], true);
+        assert_eq!(
+            export_res["outputs"]["arc.exported_config"]["configId"],
+            "cfg-42"
+        );
+    }
+}

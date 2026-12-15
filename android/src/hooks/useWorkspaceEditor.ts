@@ -10,7 +10,7 @@ type Attempt = { id: string; layout: AndroidWorkspaceState; pending: Set<string>
   phase: 'pending' | 'committing' | 'withdrawing'; controls: Map<string, WorkspaceControl> };
 type Editor = Draft & { attempt?: Attempt; notice?: string };
 
-// @table:decision object=WorkspaceFlow module=workspace_editor
+// @table:decisions object=WorkspaceFlow module=workspace_editor
 const FLOW = [
   { from: 'live', event: 'edit', op: 'copy' },
   { from: 'live', event: 'choose', op: 'copy-select' },
@@ -47,7 +47,7 @@ const PRIMARY = [
   { occupied: true, focused: true, allow: true },
 ] as const;
 
-// @table:decision object=WorkspaceTerminalTarget module=workspace_editor
+// @table:decisions object=WorkspaceTerminalTarget module=workspace_editor
 const TERMINAL_TARGET = [
   { editing: true, terminal: null, matches: null, allow: false },
   { editing: false, terminal: false, matches: null, allow: false },
@@ -61,7 +61,7 @@ export function workspacePrimaryAllowed(layout: AndroidWorkspaceState) {
   return decideRow(PRIMARY, row => row.occupied === Boolean(occupied.length) && row.focused === focused).allow;
 }
 
-// @table:decision object=WorkspaceCommit module=workspace_editor
+// @table:decisions object=WorkspaceCommit module=workspace_editor
 const COMMIT = [
   { error: true, groups: null, changed: null, op: 'reject' },
   { error: false, groups: 0, changed: null, op: 'commit' },
@@ -72,7 +72,7 @@ const DISPLAY = [
   { mode: 'left', op: 'grid' }, { mode: 'bottom', op: 'grid' }, { mode: undefined, op: 'single' },
 ] as const;
 
-// @table:decision object=WorkspaceMutation module=workspace_editor
+// @table:decisions object=WorkspaceMutation module=workspace_editor
 const MUTATIONS = [
   { changed: null, lostPrimary: true, count: [1], op: 'confirm-only' },
   { changed: null, lostPrimary: true, count: [2, 3], op: 'choose-focus' },
@@ -260,7 +260,7 @@ export function useWorkspaceEditor(page: WorkspaceBookPage, commit: (layout: And
   return { editor, liveKey, send, changeLayout, terminalTarget, discard: () => update() };
 }
 
-// @table:decision object=WorkspaceBinding module=workspace_editor
+// @table:decisions object=WorkspaceBinding module=workspace_editor
 const BIND = [
   { count: [1], mode: '*', focus: 'selected', orientation: 'retain' },
   { count: [2, 3, 4], mode: undefined, focus: 'retain', orientation: 'expand' },

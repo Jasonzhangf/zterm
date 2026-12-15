@@ -199,8 +199,10 @@ const confirmed = (f: FocusFacts) => f.state.phase === 'targetLocked'
 const bound = (f: FocusFacts) => projected(f) && (f.workspace ? confirmed(f) : !pending(f));
 const editable = (f: FocusFacts) => f.state.phase === 'targetLocked' && isRemoteWindowInputSupported(f.state.target);
 
-// @table:decision object=WorkspaceFocus module=workspace-controls
-export const WORKSPACE_FOCUS_RULES: readonly { when: (facts: FocusFacts) => boolean; plan: typeof inactive }[] = [
+type WorkspaceFocusRule = { when: (facts: FocusFacts) => boolean; plan: typeof inactive };
+
+// @table:decisions object=WorkspaceFocus module=workspace-controls
+export const WORKSPACE_FOCUS_RULES: readonly WorkspaceFocusRule[] = [
   { when: f => !selected(f), plan: inactive },
   { when: f => selected(f) && !!f.blocked, plan: { ...inactive, controls: true } },
   { when: f => visible(f) && !receiver(f), plan: readOnly },

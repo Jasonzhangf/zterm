@@ -4,14 +4,14 @@ import test from "node:test";
 import {
   applyReceiptEvidence,
   createAcceptedReceipt,
-} from "../../src/domain/receipt.ts";
+} from "../../src/config/receipt.ts";
 import type {
   DeliveryRef,
   DeliveryTarget,
   Receipt,
   ReceiptEvidence,
   ReceiptEvidenceResult,
-} from "../../src/domain/receipt.ts";
+} from "../../src/config/receipt.ts";
 import {
   createDeliveryPort,
 } from "../../src/public/delivery-port.ts";
@@ -20,18 +20,18 @@ import type {
   AcceptMessageResult,
   ReadReceiptResult,
   ReceiptStore,
-} from "../../src/ports/receipt-store.ts";
+} from "../../src/skeleton/receipt-store.ts";
 import type {
   AcceptedCommandReader,
   ReadAcceptedCommandResult,
-} from "../../src/ports/accepted-command-reader.ts";
+} from "../../src/skeleton/accepted-command-reader.ts";
 import type {
   DeliveryAuthorizationPort,
   DeliveryRoutingPort,
   MessageDispatchCommand,
   MessageDispatchPort,
   MessageDispatchResult,
-} from "../../src/ports/dependencies.ts";
+} from "../../src/skeleton/dependencies.ts";
 
 type AuthContext = Readonly<{ actor: string }>;
 type Address = string;

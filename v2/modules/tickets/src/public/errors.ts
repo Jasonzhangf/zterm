@@ -1,4 +1,4 @@
-import type { OperationRef } from '../domain/write-operation.ts'
+import type { OperationRef } from '../config/write-operation.ts'
 
 export type TicketErrorCode =
   | 'TICKET_SCOPE_FORBIDDEN'

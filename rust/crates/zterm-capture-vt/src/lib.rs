@@ -549,8 +549,8 @@ mod macos {
 use super::*;
 
 // Weak path, focused member -> [capture FPS ceiling, preview divisor].
-// @table:decision object=AtlasQuality module=zterm-capture-vt
 type AtlasRule = (bool, bool, [u32; 2]);
+// @table:decisions object=AtlasQuality module=zterm-capture-vt
 const ATLAS_QUALITY: &[AtlasRule] = &[
     (false, false, [u32::MAX, 1]),
     (false, true, [u32::MAX, 1]),

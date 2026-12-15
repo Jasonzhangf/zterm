@@ -1,6 +1,7 @@
 mod encoder_fsm;
 mod encoder_pool;
 mod input_dispatch;
+mod ontology;
 mod stage_fsm;
 mod stream_start;
 mod virtual_stage;
@@ -111,6 +112,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/health", get(health))
         .route("/api/status", get(status))
         .route("/api/targets", get(targets))
+        .route("/api/dagpipe", get(dagpipe_inspect))
         .route("/ws", get(ws_handler))
         .route("/", get(ws_handler))
         .with_state(state);
@@ -187,6 +189,13 @@ async fn shutdown_signal() {
         _ = terminate => {},
     }
     tracing::info!("zterm-media-rs received shutdown signal, releasing virtual stage");
+}
+
+async fn dagpipe_inspect() -> impl IntoResponse {
+    match ontology::inspect_media_dagpipe() {
+        Ok(val) => (StatusCode::OK, Json(val)).into_response(),
+        Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "ok": false, "error": err }))).into_response(),
+    }
 }
 
 async fn health() -> impl IntoResponse {
@@ -358,16 +367,27 @@ async fn ws_handler(
     headers: HeaderMap,
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
-    if headers.get("origin").and_then(|v| v.to_str().ok()).is_some_and(|v| !v.trim().is_empty()) {
-        tracing::warn!("rejecting cross-origin zterm-media-rs websocket connection");
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    if let Some(expected) = state.ipc_token.as_deref() {
-        let provided = query
-            .get("token")
-            .map(String::as_str)
-            .or_else(|| headers.get("x-zterm-ipc-token").and_then(|v| v.to_str().ok()));
-        if provided != Some(expected) {
+    let has_cross_origin = headers
+        .get("origin")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| !v.trim().is_empty());
+    let token_valid = match state.ipc_token.as_deref() {
+        Some(expected) => {
+            let provided = query
+                .get("token")
+                .map(String::as_str)
+                .or_else(|| headers.get("x-zterm-ipc-token").and_then(|v| v.to_str().ok()));
+            provided == Some(expected)
+        }
+        None => true,
+    };
+    match ontology::authorize_ws_upgrade(has_cross_origin, token_valid) {
+        Ok(()) => {}
+        Err(ontology::WsAuthError::ForbiddenOrigin) => {
+            tracing::warn!("rejecting cross-origin zterm-media-rs websocket connection");
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        Err(ontology::WsAuthError::UnauthorizedToken) => {
             tracing::warn!("rejecting unauthorized zterm-media-rs websocket connection");
             return StatusCode::UNAUTHORIZED.into_response();
         }

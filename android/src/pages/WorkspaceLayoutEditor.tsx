@@ -28,14 +28,14 @@ const DISPLAY_OPTIONS = [
   { mode: undefined, label: '单屏', lines: '' },
 ] as const;
 
-// @table:decision object=WorkspaceLayoutEditor module=workspace_layout_editor
+// @table:decisions object=WorkspaceLayoutEditor module=workspace_layout_editor
 const SLOT_ROWS = [
   { content: 'empty', main: null, label: '添加', promote: false, remove: false },
   { content: 'assigned', main: true, label: '替换', promote: false, remove: true },
   { content: 'assigned', main: false, label: '替换', promote: true, remove: true },
 ] as const;
 
-// @table:decision object=WorkspaceLayoutApply module=workspace_layout_editor
+// @table:decisions object=WorkspaceLayoutApply module=workspace_layout_editor
 const APPLY_ROWS = [
   { quad: true, multiple: null, note: '选择主位和其他窗口，应用后生效。', label: '应用' },
   { quad: false, multiple: false, note: '单屏仅保留第 {slot} 格，不会关闭其他远程应用。', label: '应用' },

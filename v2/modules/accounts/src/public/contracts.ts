@@ -1,74 +1,74 @@
 export { AccountsError } from './errors.ts'
 export type { AccountsErrorCode } from './errors.ts'
 
-export type { AccountRef, AuthContext, AccountRecord } from '../domain/accounts.ts'
-export { ALL_WORKSPACES } from '../domain/authorization.ts'
+export type { AccountRef, AuthContext, AccountRecord } from '../config/accounts.ts'
+export { ALL_WORKSPACES } from '../config/authorization.ts'
 export type {
   AccountAuthorizationGrant,
   WorkspaceAuthorizationContext,
-} from '../domain/authorization.ts'
+} from '../config/authorization.ts'
 export type {
   AccountMemberIdentityBinding,
   RevokeMemberIdentityStoreInput,
   SetMemberIdentityStoreInput,
-} from '../domain/member-identity.ts'
-export type { LoginSessionRecord } from '../domain/login-sessions.ts'
-export type { MachineRef, MachineRecord } from '../domain/machines.ts'
+} from '../config/member-identity.ts'
+export type { LoginSessionRecord } from '../config/login-sessions.ts'
+export type { MachineRef, MachineRecord } from '../config/machines.ts'
 
-export type { AccountStore } from '../ports/account-store.ts'
-export type { AccountAuthorizationStore } from '../ports/account-authorization-store.ts'
-export type { RelayAuthPort, RelayAuthSession, RelayRegistration } from '../ports/relay-authority.ts'
+export type { AccountStore } from '../skeleton/account-store.ts'
+export type { AccountAuthorizationStore } from '../skeleton/account-authorization-store.ts'
+export type { RelayAuthPort, RelayAuthSession, RelayRegistration } from '../skeleton/relay-authority.ts'
 export type {
   AccountDirectoryPort,
   RelayAccountDirectory,
   RelayDirectoryDevice,
-} from '../ports/account-directory.ts'
+} from '../skeleton/account-directory.ts'
 export type {
   MemberIdentityDirectoryMember,
   MemberIdentityDirectoryPort,
-} from '../ports/member-identity-directory.ts'
+} from '../skeleton/member-identity-directory.ts'
 export type {
   MachineIdentity,
   MachineProof,
   MachineRegistrationPort,
   MachineRevocation,
   MachineSummary,
-} from '../ports/machine-registration.ts'
+} from '../skeleton/machine-registration.ts'
 
-export { AuthService } from '../application/auth-service.ts'
-export type { RegisterResult, LoginResult, LogoutResult } from '../application/auth-service.ts'
+export { AuthService } from '../operators/auth-service.ts'
+export type { RegisterResult, LoginResult, LogoutResult } from '../operators/auth-service.ts'
 export {
   WorkspaceAuthorization,
   createWorkspaceAuthorization,
-} from '../application/workspace-authorization.ts'
+} from '../operators/workspace-authorization.ts'
 export type {
   BindCreatedWorkspaceInput,
   WorkspaceAuthorizationOptions,
-} from '../application/workspace-authorization.ts'
-export { MachineService } from '../application/machine-service.ts'
+} from '../operators/workspace-authorization.ts'
+export { MachineService } from '../operators/machine-service.ts'
 export type {
   EnrollMachineInput,
   VerifyMachinePossessionInput,
   RevokeMachineInput,
-} from '../application/machine-service.ts'
+} from '../operators/machine-service.ts'
 export {
   AccountsAuthorizationAdapter,
   createAccountsAuthorizationPort,
-} from '../application/accounts-authorization.ts'
+} from '../operators/accounts-authorization.ts'
 export {
   createAccountsAuthorityRuntime,
-} from '../application/accounts-authority-runtime.ts'
+} from '../operators/accounts-authority-runtime.ts'
 export {
   MemberIdentityService,
   createMemberIdentityService,
-} from '../application/member-identity.ts'
+} from '../operators/member-identity.ts'
 export type {
   MemberIdentityServiceOptions,
   ResolveWorkspaceActorInput,
   ResolvedWorkspaceActor,
   RevokeMemberIdentityInput,
   SetMemberIdentityInput,
-} from '../application/member-identity.ts'
+} from '../operators/member-identity.ts'
 export type {
   AccountsAuthorizationOptions,
   AccountsAuthorizationPort,
@@ -80,9 +80,11 @@ export type {
   MachineAuthorizationSettings,
   MachineAuthorizationTarget,
   MachineRouteSource,
-} from '../application/accounts-authorization.ts'
-export { V1RelayAdapter } from '../adapters/v1-relay.ts'
-export { createFileAccountAuthorizationStore } from '../adapters/file-account-authorization-store.ts'
+} from '../operators/accounts-authorization.ts'
+export { V1RelayAdapter } from '../skeleton/v1-relay.ts'
+export { createFileAccountAuthorizationStore } from '../skeleton/file-account-authorization-store.ts'
 
 // TEST DOUBLE only: not authority. Formal consumers must use V1RelayAdapter.
-export { InMemoryAccountStore } from '../adapters/in-memory-account-store.ts'
+export { InMemoryAccountStore } from '../skeleton/in-memory-account-store.ts'
+
+export { ACCOUNT_AUTHORITY_PERMISSIONS, RELAY_HTTP_DECISION_ROWS, decideRelayHttpCategory } from "../config/tables.ts"

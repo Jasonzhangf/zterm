@@ -516,7 +516,7 @@ fn editor_hit_excludes_adjacent_controls() {
 
 #[test]
 fn editable_hit_requires_explicit_write_support_and_rejects_read_only_elements() {
-    let editable_hit = |roles: &[&str], role: &str, enabled, read_only, editable, value, selected| {
+    let editable_hit = |roles: &[(&str, bool)], role: &str, enabled, read_only, editable, value, selected| {
         authorize_editor(roles, role, || (enabled, read_only, editable, value, selected))
     };
     let role = "AXGroup";
@@ -530,24 +530,28 @@ fn editable_hit_requires_explicit_write_support_and_rejects_read_only_elements()
     assert!(!editable_hit(EDITOR_ROLES, role, Some(false), None, None, true, true));
     assert!(!editable_hit(EDITOR_ROLES, role, None, Some(true), None, true, true));
     assert!(!editable_hit(EDITOR_ROLES, role, None, None, Some(false), true, true));
-    assert!(!editable_hit(&[role, role], role, None, None, Some(true), true, true));
+    assert!(!editable_hit(&[(role, true), (role, true)], role, None, None, Some(true), true, true));
 }
 
-// @table:decision object=RemoteEditableHit module=macos_accessibility
-const EDITOR_ROLES: &[&str] = &[
-    "AXTextArea", "AXTextField", "AXSearchField", "AXComboBox", "AXGroup",
+// @table:decisions object=RemoteEditableHit module=macos_accessibility
+const EDITOR_ROLES: &[(&str, bool)] = &[
+    ("AXTextArea", true),
+    ("AXTextField", true),
+    ("AXSearchField", true),
+    ("AXComboBox", true),
+    ("AXGroup", true),
 ];
 
 fn authorize_editor(
-    roles: &[&str], role: &str,
+    roles: &[(&str, bool)], role: &str,
     attributes: impl Fn() -> (Option<bool>, Option<bool>, Option<bool>, bool, bool),
 ) -> bool {
     appsdk_table_engine::authorize(
-        roles, |row| *row == role,
-        |_| {
+        roles, |row| row.0 == role,
+        |row| {
             // Only query the remote AX process for a recognized editor role.
             let (enabled, read_only, editable, value_writable, selected_text_writable) = attributes();
-            enabled != Some(false) && read_only != Some(true) && editable != Some(false)
+            row.1 && enabled != Some(false) && read_only != Some(true) && editable != Some(false)
                 && (editable == Some(true) || value_writable || selected_text_writable)
         },
         "not_an_editable_input", |_| Ok(()),
@@ -876,7 +880,7 @@ pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
     }
 }
 
-// @table:decision object=WindowFocus module=macos_accessibility
+// @table:decisions object=WindowFocus module=macos_accessibility
 const FOCUSED_TARGETS: &[(bool, Option<bool>)] = &[(true, None), (true, Some(true))];
 
 fn already_focused(pid: i32, window_id: u32, front: Option<i32>, read_window: impl FnOnce() -> Option<u32>) -> bool {

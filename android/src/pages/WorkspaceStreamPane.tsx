@@ -24,12 +24,12 @@ type Props = Pick<TerminalPageProps, 'workspaceControls' | 'workspaceHosts' | 'o
   select: () => void;
 };
 
-// @table:decision object=WorkspaceStreamSelection module=workspace-stream-pane
 type MemberFacts = {
   kind: Props['content']['kind']; count: number; slots: number[]; index: number;
   target: RemoteWindowStreamTargetManifest | null; previous: RemoteWindowStreamTargetManifest[];
   mode: 'single' | 'atlas';
 };
+// @table:decisions object=WorkspaceStreamSelection module=workspace-stream-pane
 const MEMBER_CHECKS = [
   { issue: '分区仅支持同主机的 2 至 4 个窗口', pass: (f: MemberFacts) => (f.kind === 'stream' || f.kind === 'host-browser') && f.count >= 2 && f.count <= 4 },
   { issue: '位置无效或重复，请重新选择', pass: (f: MemberFacts) => f.slots.length === f.count
@@ -53,7 +53,7 @@ export const WORKSPACE_STREAM_SELECTION = MEMBER_CHECKS.flatMap(({ issue, pass }
   { issue, when: (facts: MemberFacts) => !pass(facts), op: 'reject' as const },
 ]);
 
-// @table:decision object=WorkspaceHostDisplay module=workspace-stream-pane
+// @table:decisions object=WorkspaceHostDisplay module=workspace-stream-pane
 const HOST_DISPLAY = [
   { multi: false, positions: false, mode: 'single' },
   { multi: true, positions: true, mode: 'atlas' },
@@ -81,7 +81,7 @@ function resolveGroup(targets: RemoteWindowStreamTargetManifest[], ids: string[]
   return { windows, mode: display.mode };
 }
 
-// @table:decision object=WorkspacePreparation module=workspace-stream-pane
+// @table:decisions object=WorkspacePreparation module=workspace-stream-pane
 const PREPARATION = [
   { candidate: false, transactions: null, op: 'live' },
   { candidate: true, transactions: true, op: 'host' },

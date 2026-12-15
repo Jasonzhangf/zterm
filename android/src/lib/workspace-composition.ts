@@ -7,7 +7,7 @@ interface Group {
   members: Array<{ paneId: string; targetRef: string; slot: number; kind: 'stream' | 'host-browser' }>;
 }
 
-// @table:decision object=WorkspaceComposition module=workspace_composition
+// @table:decisions object=WorkspaceComposition module=workspace_composition
 const GROUP_ROWS = [
   { kind: 'tui', duplicate: null, quad: null, action: 'omit' },
   { kind: 'stream', duplicate: true, quad: null, action: 'reject' },
