@@ -12,6 +12,10 @@ export const CLI_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'CliMirrorVisibleRequestRoute', idField: 'sessionId', authorityStore: 'operators/cli-mirror-consumer-chips.ts', derivedViews: 'MirrorConsumer', owner: 'cli_mirror_consumer_chips', stateful: false },
   { object: 'CliMirrorHeadEpochTransition', idField: 'sessionId', authorityStore: 'operators/cli-mirror-consumer-chips.ts', derivedViews: 'MirrorConsumer', owner: 'cli_mirror_consumer_chips', stateful: false },
   { object: 'CliMirrorFrameRejectionPolicy', idField: 'sessionId', authorityStore: 'operators/cli-mirror-consumer-chips.ts', derivedViews: 'MirrorConsumer', owner: 'cli_mirror_consumer_chips', stateful: false },
+  { object: 'CliSyncPublishFileDeltaPolicy', idField: 'relPath', authorityStore: 'operators/cli-sync-chips.ts', derivedViews: 'CliSyncCommand', owner: 'cli_sync_chips', stateful: false },
+  { object: 'CliSyncPullFileDispositionPolicy', idField: 'relPath', authorityStore: 'operators/cli-sync-chips.ts', derivedViews: 'CliSyncCommand', owner: 'cli_sync_chips', stateful: false },
+  { object: 'CliSyncPullPrunePolicy', idField: 'relPath', authorityStore: 'operators/cli-sync-chips.ts', derivedViews: 'CliSyncCommand', owner: 'cli_sync_chips', stateful: false },
+  { object: 'CliSyncOsSchedulerBackendPolicy', idField: 'bindingId', authorityStore: 'operators/cli-sync-chips.ts', derivedViews: 'CliSyncCommand', owner: 'cli_sync_chips', stateful: false },
 ]);
 
 // @table:relations module=zterm_cli
@@ -27,4 +31,8 @@ export const CLI_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'CliViewportSession', relation: 'routes_visible_request_via', to: 'CliMirrorVisibleRequestRoute', cardinality: '0..1', direction: 'downward' },
   { from: 'CliViewportSession', relation: 'transitions_head_epoch_via', to: 'CliMirrorHeadEpochTransition', cardinality: '0..16', direction: 'downward' },
   { from: 'CliViewportSession', relation: 'disposes_frame_rejection_via', to: 'CliMirrorFrameRejectionPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'CliProcess', relation: 'computes_publish_delta_via', to: 'CliSyncPublishFileDeltaPolicy', cardinality: '0..4096', direction: 'downward' },
+  { from: 'CliProcess', relation: 'disposes_pull_entry_via', to: 'CliSyncPullFileDispositionPolicy', cardinality: '0..4096', direction: 'downward' },
+  { from: 'CliProcess', relation: 'prunes_pull_entry_via', to: 'CliSyncPullPrunePolicy', cardinality: '0..4096', direction: 'downward' },
+  { from: 'CliProcess', relation: 'selects_scheduler_backend_via', to: 'CliSyncOsSchedulerBackendPolicy', cardinality: '0..64', direction: 'downward' },
 ]);

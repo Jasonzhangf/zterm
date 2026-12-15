@@ -41,6 +41,16 @@ import {
   type MacTabRecord,
   type MacWorkspaceRecord,
 } from './workspace-store';
+import {
+  MAC_WORKBENCH_CONNECTION_OPEN_CHIPS,
+  MAC_WORKBENCH_CONNECTION_OPEN_TABLE,
+  MAC_WORKBENCH_TAB_CLOSE_CHIPS,
+  MAC_WORKBENCH_TAB_CLOSE_TABLE,
+  MAC_WORKBENCH_TARGET_RESOLVE_CHIPS,
+  MAC_WORKBENCH_TARGET_RESOLVE_TABLE,
+  MAC_WORKBENCH_TILED_SYNC_CHIPS,
+  MAC_WORKBENCH_TILED_SYNC_TABLE,
+} from '../../operators/mac-workbench-model-chips';
 
 export interface MacRemoteStreamSlotMeta {
   targetId: string;
@@ -379,56 +389,72 @@ function replacePendingSessionTab(
 }
 
 export function closeTab(state: MacWorkbenchState, tabId: string): MacWorkbenchState {
-  for (const pane of state.workspace.panes) {
-    if (!pane.tabs.some((tab) => tab.id === tabId)) {
-      continue;
-    }
-    const remaining = pane.tabs.filter((tab) => tab.id !== tabId);
-    if (pane.tabs.length === 1) {
-      if (state.workspace.panes.length === 1) {
-        const replacement = createPaneWith(createEmptyTab());
-        const workspace = { panes: [replacement], activePaneId: replacement.id };
-        const paneTreeRoot = state.paneTreeRoot
-          ? { ...state.paneTreeRoot, type: 'leaf' as const, pane: {
+  const pane = state.workspace.panes.find((candidate) =>
+    candidate.tabs.some((tab) => tab.id === tabId),
+  );
+  const action = MAC_WORKBENCH_TAB_CLOSE_CHIPS.run(MAC_WORKBENCH_TAB_CLOSE_TABLE, {
+    paneFound: Boolean(pane),
+    paneTabCount: pane?.tabs.length ?? 0,
+    workspacePaneCount: state.workspace.panes.length,
+    hasPaneTreeRoot: Boolean(state.paneTreeRoot),
+    closingActiveTab: pane?.activeTabId === tabId,
+  });
+  if (action === 'noop-missing-tab' || !pane) {
+    return state;
+  }
+  if (action === 'reset-last-pane-with-empty-tab') {
+    const replacement = createPaneWith(createEmptyTab());
+    const workspace = { panes: [replacement], activePaneId: replacement.id };
+    const paneTreeRoot = state.paneTreeRoot
+      ? {
+          ...state.paneTreeRoot,
+          type: 'leaf' as const,
+          pane: {
             id: replacement.id,
             tabs: replacement.tabs,
             activeTabId: replacement.activeTabId,
-          } }
-          : undefined;
-        return {
-          ...state,
-          workspace,
-          paneTreeRoot,
-        };
-      }
-      const workspace = removePaneFromWorkspace(state.workspace, pane.id);
-      if (!state.paneTreeRoot) return { ...state, workspace };
-      const treeWorkspace = closeSplitTreePane(
-        { tree: state.paneTreeRoot, activePaneId: state.workspace.activePaneId },
-        pane.id,
-        { fallbackPaneId: workspace.activePaneId },
-      );
-      const nextState = {
+          },
+        }
+      : undefined;
+    return {
+      ...state,
+      workspace,
+      paneTreeRoot,
+    };
+  }
+  if (action === 'remove-pane-from-flat-workspace') {
+    return {
+      ...state,
+      workspace: removePaneFromWorkspace(state.workspace, pane.id),
+    };
+  }
+  if (action === 'remove-pane-and-collapse-split-tree') {
+    const workspace = removePaneFromWorkspace(state.workspace, pane.id);
+    const treeWorkspace = closeSplitTreePane(
+      { tree: state.paneTreeRoot!, activePaneId: state.workspace.activePaneId },
+      pane.id,
+      { fallbackPaneId: workspace.activePaneId },
+    );
+    return withWorkspaceProjection(
+      {
         ...state,
         paneTreeRoot: treeWorkspace.tree,
         workspace,
-      };
-      return withWorkspaceProjection(
-        nextState,
-        setActivePane(workspace, treeWorkspace.activePaneId),
-      );
-    }
-    const nextActive = pane.activeTabId === tabId
-      ? (remaining[Math.max(0, remaining.length - 1)]?.id ?? remaining[0].id)
-      : pane.activeTabId;
-    const updated = updateWorkspacePane(state.workspace, pane.id, (currentPane) => ({
-      ...currentPane,
-      tabs: remaining,
-      activeTabId: nextActive,
-    }));
-    return withWorkspaceProjection(state, updated);
+      },
+      setActivePane(workspace, treeWorkspace.activePaneId),
+    );
   }
-  return state;
+  const remaining = pane.tabs.filter((tab) => tab.id !== tabId);
+  const nextActive =
+    action === 'remove-tab-select-tail-neighbor'
+      ? (remaining[Math.max(0, remaining.length - 1)]?.id ?? remaining[0]!.id)
+      : pane.activeTabId;
+  const updated = updateWorkspacePane(state.workspace, pane.id, (currentPane) => ({
+    ...currentPane,
+    tabs: remaining,
+    activeTabId: nextActive,
+  }));
+  return withWorkspaceProjection(state, updated);
 }
 
 export function openConnectionInWorkbench(
@@ -437,29 +463,55 @@ export function openConnectionInWorkbench(
   options?: { persistedHostId?: string; append?: boolean; paneId?: string; kind?: 'remote-stream' },
 ): MacWorkbenchState {
   const newTab = createConnectionTab(target, options?.persistedHostId, options?.kind);
-  if (!options?.append) {
-    // Reuse existing connection tab for the same host/session instead of creating duplicate tabs
-    for (const pane of state.workspace.panes) {
-      const existing = pane.tabs.find(
-        (t) => t.kind === 'connection' && t.runtimeKey && t.runtimeKey === newTab.runtimeKey,
-      );
-      if (existing) {
-        return activateTab({ ...state, launcherOpen: false, pendingSessionReplacement: undefined }, existing.id);
-      }
-    }
-    const replaced = replacePendingSessionTab(state, newTab);
-    if (replaced) {
-      return replaced;
+  let existingConnectionTabId: string | null = null;
+  for (const pane of state.workspace.panes) {
+    const existing = pane.tabs.find(
+      (t) => t.kind === 'connection' && t.runtimeKey && t.runtimeKey === newTab.runtimeKey,
+    );
+    if (existing) {
+      existingConnectionTabId = existing.id;
+      break;
     }
   }
-  const activePane = state.workspace.panes.find((pane) => pane.id === (options?.paneId ?? state.workspace.activePaneId))
+  const pending = state.pendingSessionReplacement;
+  const pendingPane = pending
+    ? state.workspace.panes.find((pane) => pane.id === pending.paneId)
+    : undefined;
+  const pendingReplacementValid = Boolean(
+    pending && pendingPane?.tabs.some((tab) => tab.id === pending.tabId),
+  );
+  const activePane =
+    state.workspace.panes.find((pane) => pane.id === (options?.paneId ?? state.workspace.activePaneId))
     ?? state.workspace.panes[0];
-  if (!activePane) {
+  const activeTab = activePane?.tabs.find((tab) => tab.id === activePane.activeTabId);
+
+  const openRoute = MAC_WORKBENCH_CONNECTION_OPEN_CHIPS.run(
+    MAC_WORKBENCH_CONNECTION_OPEN_TABLE,
+    {
+      forceAppend: Boolean(options?.append),
+      hasExistingMatchingConnectionTab: Boolean(existingConnectionTabId),
+      hasPendingReplacement: Boolean(pending),
+      pendingReplacementValid,
+      hasTargetPane: Boolean(activePane),
+      activeTabKind: activeTab?.kind ?? null,
+    },
+  );
+  if (openRoute === 'activate-existing-connection-tab' && existingConnectionTabId) {
+    return activateTab(
+      { ...state, launcherOpen: false, pendingSessionReplacement: undefined },
+      existingConnectionTabId,
+    );
+  }
+  if (openRoute === 'replace-pending-session-tab') {
+    return replacePendingSessionTab(state, newTab) ?? state;
+  }
+  if (openRoute === 'clear-stale-pending-replacement') {
+    return { ...state, launcherOpen: false, pendingSessionReplacement: undefined };
+  }
+  if (openRoute === 'noop-missing-pane' || !activePane) {
     return state;
   }
-
-  const activeTab = activePane.tabs.find((tab) => tab.id === activePane.activeTabId);
-  if (!options?.append && activeTab?.kind === 'empty') {
+  if (openRoute === 'replace-active-empty-tab' && activeTab) {
     const next = updateWorkspacePane(state.workspace, activePane.id, (pane) => ({
       ...pane,
       tabs: pane.tabs.map((tab) => (tab.id === activeTab.id ? newTab : tab)),
@@ -470,7 +522,6 @@ export function openConnectionInWorkbench(
       next,
     );
   }
-
   const next = updateWorkspacePane(state.workspace, activePane.id, (pane) => ({
     ...pane,
     tabs: [...pane.tabs, newTab],
@@ -718,25 +769,45 @@ export function syncRemoteTiledPanels(
 ): MacWorkbenchState {
   const sourcePane = state.workspace.panes.find((p) => p.id === sourcePaneId);
   const sourceTab = sourcePane?.tabs.find((t) => t.id === sourceTabId);
-  if (!sourcePane || !sourceTab) {
+  const existingFollowers = new Map<string, { paneId: string; tabId: string }>();
+  const followerIds: Array<{ paneId: string; tabId: string }> = [];
+  for (const p of state.workspace.panes) {
+    for (const t of p.tabs) {
+      if (t.remoteStreamSourceKey === sourceTabId && t.remoteStreamSlot) {
+        followerIds.push({ paneId: p.id, tabId: t.id });
+        existingFollowers.set(t.remoteStreamSlot.targetId, { paneId: p.id, tabId: t.id });
+      }
+    }
+  }
+  const followerSlots = slots.length >= 2 ? slots.slice(1) : [];
+  const allFollowerIdsMatch =
+    slots.length >= 2
+    && existingFollowers.size === followerSlots.length
+    && followerSlots.every((slot) => existingFollowers.has(slot.targetId));
+
+  const syncAction = MAC_WORKBENCH_TILED_SYNC_CHIPS.run(
+    MAC_WORKBENCH_TILED_SYNC_TABLE,
+    {
+      hasSourcePaneAndTab: Boolean(sourcePane && sourceTab),
+      slotCount: slots.length,
+      sourceHasSlot: Boolean(sourceTab?.remoteStreamSlot),
+      existingFollowerCount: followerIds.length,
+      allFollowerIdsMatch,
+    },
+  );
+  if (
+    syncAction === 'noop-missing-source'
+    || syncAction === 'noop-already-unslotted'
+    || !sourcePane
+    || !sourceTab
+  ) {
     return state;
   }
 
   let next = state;
   const hostPrefix = sourceTab.draftTarget?.name?.trim() || sourceTab.draftTarget?.bridgeHost?.trim() || '';
 
-  if (slots.length < 2) {
-    const followerIds: Array<{ paneId: string; tabId: string }> = [];
-    for (const p of next.workspace.panes) {
-      for (const t of p.tabs) {
-        if (t.remoteStreamSourceKey === sourceTabId && t.remoteStreamSlot) {
-          followerIds.push({ paneId: p.id, tabId: t.id });
-        }
-      }
-    }
-    if (!sourceTab.remoteStreamSlot && followerIds.length === 0) {
-      return state;
-    }
+  if (syncAction === 'collapse-followers-and-clear-primary') {
     const clearedWorkspace = updateWorkspacePane(next.workspace, sourcePaneId, (p) => ({
       ...p,
       tabs: p.tabs.map((t) => (t.id === sourceTabId ? { ...t, remoteStreamSlot: undefined } : t)),
@@ -756,21 +827,7 @@ export function syncRemoteTiledPanels(
   }));
   next = withWorkspaceProjection(next, updatedPrimaryWs);
 
-  const followerSlots = slots.slice(1);
-  const existingFollowers = new Map<string, { paneId: string; tabId: string }>();
-  for (const p of next.workspace.panes) {
-    for (const t of p.tabs) {
-      if (t.remoteStreamSourceKey === sourceTabId && t.remoteStreamSlot) {
-        existingFollowers.set(t.remoteStreamSlot.targetId, { paneId: p.id, tabId: t.id });
-      }
-    }
-  }
-
-  const allFollowerIdsMatch = existingFollowers.size === followerSlots.length
-    && followerSlots.every((slot) => existingFollowers.has(slot.targetId));
-
-  if (allFollowerIdsMatch) {
-    // Preserve user-dragged divider ratios when updating metadata for the same app set
+  if (syncAction === 'update-followers-in-place') {
     for (const slot of followerSlots) {
       const hit = existingFollowers.get(slot.targetId)!;
       const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
@@ -1113,38 +1170,46 @@ export function resolveActiveTab(state: MacWorkbenchState): MacWorkbenchTab | nu
 }
 
 export function resolveTabTarget(tab: MacWorkbenchTab | null | undefined, hosts: Host[]) {
-  if (!tab || (tab.kind !== 'connection' && tab.kind !== 'remote-stream')) {
-    return null;
+  const persisted =
+    tab?.persistedHostId ? hosts.find((host) => host.id === tab.persistedHostId) : undefined;
+  const source = MAC_WORKBENCH_TARGET_RESOLVE_CHIPS.run(
+    MAC_WORKBENCH_TARGET_RESOLVE_TABLE,
+    {
+      tabKind: tab?.kind ?? null,
+      hasPersistedHostId: Boolean(tab?.persistedHostId),
+      persistedHostFound: Boolean(persisted),
+      hasDraftTarget: Boolean(tab?.draftTarget),
+    },
+  );
+  if (source === 'resolve-from-persisted-host' && tab && persisted) {
+    return {
+      name: persisted.name,
+      bridgeHost: persisted.bridgeHost,
+      bridgePort: persisted.bridgePort,
+      sessionName: tab.sessionName ?? tab.draftTarget?.sessionName ?? persisted.sessionName,
+      authToken: persisted.authToken,
+      authType: persisted.authType,
+      password: persisted.password,
+      privateKey: persisted.privateKey,
+      tags: persisted.tags,
+      pinned: persisted.pinned,
+      lastConnected: persisted.lastConnected,
+      autoCommand: persisted.autoCommand,
+      relayHostId: persisted.relayHostId,
+      daemonHostId: persisted.daemonHostId,
+      relayDeviceId: persisted.relayDeviceId,
+      relayEndpointCandidates: persisted.relayEndpointCandidates,
+      tailscaleHost: persisted.tailscaleHost,
+      ipv6Host: persisted.ipv6Host,
+      ipv4Host: persisted.ipv4Host,
+      signalUrl: persisted.signalUrl,
+      transportMode: persisted.transportMode,
+    } satisfies EditableHost;
   }
-  if (tab.persistedHostId) {
-    const persisted = hosts.find((host) => host.id === tab.persistedHostId);
-    if (persisted) {
-      return {
-        name: persisted.name,
-        bridgeHost: persisted.bridgeHost,
-        bridgePort: persisted.bridgePort,
-        sessionName: tab.sessionName ?? tab.draftTarget?.sessionName ?? persisted.sessionName,
-        authToken: persisted.authToken,
-        authType: persisted.authType,
-        password: persisted.password,
-        privateKey: persisted.privateKey,
-        tags: persisted.tags,
-        pinned: persisted.pinned,
-        lastConnected: persisted.lastConnected,
-        autoCommand: persisted.autoCommand,
-        relayHostId: persisted.relayHostId,
-        daemonHostId: persisted.daemonHostId,
-        relayDeviceId: persisted.relayDeviceId,
-        relayEndpointCandidates: persisted.relayEndpointCandidates,
-        tailscaleHost: persisted.tailscaleHost,
-        ipv6Host: persisted.ipv6Host,
-        ipv4Host: persisted.ipv4Host,
-        signalUrl: persisted.signalUrl,
-        transportMode: persisted.transportMode,
-      } satisfies EditableHost;
-    }
+  if (source === 'resolve-from-draft-target' && tab?.draftTarget) {
+    return { ...tab.draftTarget };
   }
-  return tab.draftTarget ? { ...tab.draftTarget } : null;
+  return null;
 }
 
 export function resolveLocalTmuxSessionName(tab: MacWorkbenchTab | null | undefined) {
