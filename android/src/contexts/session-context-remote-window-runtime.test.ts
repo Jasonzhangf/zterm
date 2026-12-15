@@ -122,6 +122,32 @@ describe('session context remote window runtime', () => {
     state: 'connected',
   } as any;
 
+  it('reads clipboard text on the selected mux and rejects the old host after reconnect', async () => {
+    const socket = makeSocket();
+    let active = socket;
+    const wire = createRemoteWindowMessageRuntime();
+    const sendSocketPayload = vi.fn();
+    const runtime = createSessionInteractionRuntime({
+      refs: { stateRef: { current: { sessions: [baseSession] } }, imagePasteWaiterRuntimeRef: { current: {} },
+        remoteWindowMessageRuntimeRef: { current: wire } },
+      daemonConnection: makeDaemonConnection(() => ({ terminalSocket: active })), sendSocketPayload,
+    } as unknown as Parameters<typeof createSessionInteractionRuntime>[0]);
+    try {
+      const result = runtime.requestRemoteClipboardText('session-1');
+      const [sessionId, ws, data] = sendSocketPayload.mock.calls[0];
+      expect(sessionId).toBe('session-1');
+      expect(ws).toBe(socket);
+      const mux = JSON.parse(data);
+      expect(mux.type).toBe('mux-target-message');
+      expect(mux.payload.message.type).toBe('remote-clipboard-get');
+      active = makeSocket();
+      wire.dispatch({ type: 'remote-clipboard-data', payload: {
+        requestId: mux.payload.message.payload.requestId, signature: 'synthetic', text: 'previous',
+      } }, socket);
+      await expect(result).rejects.toThrow('主机连接已变化');
+    } finally { wire.dispose(); }
+  });
+
   it('keeps four independent owners on the same mux and confirms only the selected window', async () => {
     const targets = [11, 12, 13, 14].map(windowId => ({
       ...makeTarget(), streamTargetId: 'window-' + windowId,

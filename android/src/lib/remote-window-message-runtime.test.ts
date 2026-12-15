@@ -19,6 +19,34 @@ import { buildRemoteWindowVideoProfile } from './remote-window-video-quality';
 const smoothVideoProfile = buildRemoteWindowVideoProfile('smooth');
 const qualityVideoProfile = buildRemoteWindowVideoProfile('quality');
 
+it('takes clipboard text only for the explicit request on its original host socket, without publishing clipboard data', async () => {
+  const runtime = createRemoteWindowMessageRuntime();
+  const ws = makeSocket();
+  const observed = vi.fn();
+  runtime.subscribe(observed);
+  const sendSocketPayload = vi.fn();
+  try {
+    const result = runtime.requestClipboardText('one', { ws, sendSocketPayload });
+    const msg = JSON.parse(sendSocketPayload.mock.calls[0][2]);
+    expect(msg.type).toBe('remote-clipboard-get');
+    expect(msg.payload.explicitText).toBe(true);
+    const reply = (requestId?: string, text?: string) => ({
+      type: 'remote-clipboard-data' as const, payload: { requestId, text, signature: 'synthetic' },
+    });
+    const id = msg.payload.requestId;
+    expect(isRemoteWindowControlMessage(reply(id))).toBe(true);
+    runtime.dispatch(reply(undefined, 'unsolicited'), ws);
+    runtime.dispatch(reply(id, 'another host'), makeSocket());
+    runtime.dispatch(reply('old', 'stale'), ws);
+    runtime.dispatch(reply(id, 'requested'), ws);
+    await expect(result).resolves.toBe('requested');
+    const empty = runtime.requestClipboardText('one', { ws, sendSocketPayload });
+    runtime.dispatch(reply(JSON.parse(sendSocketPayload.mock.calls[1][2]).payload.requestId), ws);
+    await expect(empty).rejects.toThrow('没有可取回的文字');
+    expect(observed).not.toHaveBeenCalled();
+  } finally { runtime.dispose(); }
+});
+
 function makeSocket() {
   return {
     readyState: 1,

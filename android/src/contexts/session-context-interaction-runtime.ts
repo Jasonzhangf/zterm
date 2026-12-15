@@ -7,6 +7,7 @@ import {
   sendInputRuntime,
 } from './session-context-transfer-runtime';
 import {
+  requestRemoteClipboardTextRuntime,
   requestRemoteWindowStreamStartRuntime,
   requestRemoteWindowTargetsRuntime,
   setRemoteWindowBrowserUserAgentRuntime,
@@ -64,6 +65,7 @@ interface RemoteScreenshotRuntimeLike {
 }
 
 interface RemoteWindowMessageRuntimeLike {
+  requestClipboardText: import('../lib/remote-window-message-runtime').RemoteWindowMessageRuntime['requestClipboardText'];
   requestTargets: (
     sessionId: string,
     options: {
@@ -215,6 +217,12 @@ export function createSessionInteractionRuntime(options: {
       sendSocketPayload: options.sendSocketPayload,
     });
   };
+
+  const requestRemoteClipboardText = (sessionId: string) => requestRemoteClipboardTextRuntime({
+    sessionId, daemonConnection, sessions: options.refs.stateRef.current.sessions,
+    remoteWindowMessageRuntime: options.refs.remoteWindowMessageRuntimeRef.current,
+    sendSocketPayload: options.sendSocketPayload,
+  });
 
   const requestRemoteWindowTargets = async (
     sessionId: string,
@@ -404,6 +412,7 @@ export function createSessionInteractionRuntime(options: {
     sendFileAttach,
     requestRemoteScreenshot,
     requestRemoteWindowTargets,
+    requestRemoteClipboardText,
     requestRemoteWindowStreamStart,
     updateRemoteWindowFocus,
     setRemoteWindowBrowserUserAgent,

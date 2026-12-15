@@ -132,6 +132,7 @@ export function SessionProvider({
     sendImagePaste,
     sendFileAttach,
     requestRemoteScreenshot,
+    requestRemoteClipboardText,
     requestRemoteWindowTargets,
     requestRemoteWindowStreamStart,
     updateRemoteWindowStreamQuality,
@@ -231,6 +232,7 @@ export function SessionProvider({
     sendImagePaste,
     sendFileAttach,
     requestRemoteScreenshot,
+    requestRemoteClipboardText,
     requestRemoteWindowTargets,
     requestRemoteWindowStreamStart,
     updateRemoteWindowStreamQuality,
@@ -318,6 +320,7 @@ export function SessionProvider({
       onProgress?: Parameters<typeof requestRemoteScreenshot>[1],
       request?: Parameters<typeof requestRemoteScreenshot>[2],
     ) => contextRuntimeRef.current.requestRemoteScreenshot(sessionId, onProgress, request),
+    requestRemoteClipboardText: (sessionId: string) => contextRuntimeRef.current.requestRemoteClipboardText(sessionId),
     requestRemoteWindowTargets: (
       sessionId: string,
     ) => (

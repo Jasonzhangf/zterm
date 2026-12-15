@@ -32,28 +32,35 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); capture.mockClear(); release.mockClear(); });
 
 describe('PaneStage public consumer', () => {
-  it('sizes previews from decoded frames and preserves the full primary stream when possible', async () => {
-    width = 516; height = 741;
+  it('fills the preview width and keeps the same boundary when each source takes focus', async () => {
+    width = 516; height = 750;
     const four = ['a', 'b', 'c', 'd'].map(id => ({
-      ...slots[0]!, id, isActive: id === 'a', render: () => <canvas data-pane-source-aspect={id === 'a' ? 0.9 : 2} />,
+      ...slots[0]!, id, isActive: id === 'a', render: () => <canvas data-pane-source-aspect={0.9} />,
     }));
-    render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four} />);
-    const rail = () => parseFloat(frame('b').style.height);
+    const view = render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four} />);
+    const rail = () => parseFloat(document.querySelector<HTMLElement>('[data-pane-active="false"]')!.style.height);
     const cell = parseFloat(frame('b').style.width);
     const change = async (id: string, ratio: number) => {
       await act(async () => { frame(id).querySelector('canvas')!.dataset.paneSourceAspect = String(ratio); });
     };
-    expect(rail()).toBeCloseTo(cell / 2);
+    expect(rail()).toBeCloseTo(cell / .9);
+    expect(parseFloat(frame('a').style.height)).toBeLessThan(width / .9);
+    await change('b', 2);
     await change('c', 1.5);
-    expect(rail()).toBeCloseTo(cell / 1.5);
-    await change('d', 0.9);
-    expect(rail()).toBeCloseTo(height * .2);
-    await change('a', 0.8);
-    expect(parseFloat(frame('a').style.height)).toBeCloseTo(width / .8);
-    expect(rail()).toBeLessThan(parseFloat(frame('a').style.top));
-    await change('a', 0.4);
-    expect(rail()).toBe(44);
-    expect(parseFloat(frame('a').style.height) + parseFloat(frame('a').style.top)).toBeCloseTo(height);
+    await change('d', 1);
+    for (const active of four) {
+      view.rerender(<PaneStage platform="phone" splitVisible quadLayout="bottom"
+        slots={four.map(slot => ({ ...slot, isActive: slot.id === active.id }))} />);
+      expect(rail()).toBeCloseTo(cell / .9);
+      expect(parseFloat(frame(active.id).style.top)).toBeCloseTo(rail() + 4);
+    }
+    await act(async () => { frame('a').querySelector('canvas')!.replaceWith(document.createElement('canvas')); });
+    expect(rail()).toBeCloseTo(cell / .9);
+    await change('a', 2);
+    expect(rail()).toBeCloseTo(cell);
+    await change('b', .4);
+    expect(rail()).toBeCloseTo(height / 3);
+    expect(parseFloat(frame('d').style.height) + parseFloat(frame('d').style.top)).toBeCloseTo(height);
   });
   it('promotes one of four fixed cells without dividers or replacing the original view', () => {
     const four = [...slots, { ...slots[2]!, id: 'd', render: () => 'd' }];

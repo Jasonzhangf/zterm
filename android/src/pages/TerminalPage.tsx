@@ -193,6 +193,7 @@ function TerminalPageComponent({
   onToggleVirtualMic,
   onStartVirtualMicPtt,
   onStopVirtualMicPtt,
+  onRequestRemoteClipboardText,
   onRequestRemoteWindowTargets,
   onRequestRemoteWindowStreamStart,
   onUpdateRemoteWindowStreamQuality,
@@ -768,6 +769,7 @@ function TerminalPageComponent({
   }, [keyboardInset]);
 
   const {
+    handleRemoteClipboard,
     emitRemoteWindowInputEvents,
     handleQuickBarSendSequence,
     handleQuickBarRemoteKeyboardInput,
@@ -779,6 +781,7 @@ function TerminalPageComponent({
     terminalKeyboardRequested,
     keepTerminalInputFocused,
     onSendRemoteWindowInput,
+    onRequestRemoteClipboardText,
     onQuickActionInput,
     onSessionDraftChange,
     onSessionDraftSend,
@@ -1036,6 +1039,7 @@ function TerminalPageComponent({
     terminalActionSessionId,
     remoteWindowInputContext,
     handleQuickBarRemoteKeyboardInput,
+    handleRemoteClipboard,
     quickActions,
     shortcutActions,
     remoteWindowShortcutActions,
@@ -1199,6 +1203,7 @@ function TerminalPageComponent({
       onMeasuredHeightChange: () => {},
       onSendSequence: handleQuickBarSendSequence,
       onSendRemoteKeyboardInput: handleQuickBarRemoteKeyboardInput,
+      onRemoteClipboard: handleRemoteClipboard,
       onSessionDraftSend: handleQuickBarSessionDraftSend,
       sessionDraft: '',
       onSessionDraftChange: () => {},

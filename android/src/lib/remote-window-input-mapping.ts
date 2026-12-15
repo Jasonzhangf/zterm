@@ -114,6 +114,11 @@ export function buildRemoteWindowBackspaceInputEvents(count: number): RemoteWind
   return Array.from({ length: normalizedCount }, () => keyStroke('Backspace', 'Backspace')).flat();
 }
 
+// Committed text makes the host refocus an editor, discarding any selection.
+export function remoteWindowKeyText(key: string, modifiers: KeyModifierState) {
+  return key.length === 1 && !modifiers.metaKey && !modifiers.ctrlKey && !modifiers.altKey ? key : undefined;
+}
+
 export function buildRemoteWindowKeyboardInputEvents(input: {
   key?: string;
   code?: string;
@@ -133,7 +138,7 @@ export function buildRemoteWindowKeyboardInputEvents(input: {
     ctrlKey: Boolean(input.ctrlKey),
     metaKey: Boolean(input.metaKey),
   };
-  return keyStroke(key, code, modifiers, key.length === 1 ? key : undefined);
+  return keyStroke(key, code, modifiers, remoteWindowKeyText(key, modifiers));
 }
 
 export function buildRemoteWindowKeyInputEventsFromSequence(sequence: string): RemoteWindowKeyInputEvent[] {

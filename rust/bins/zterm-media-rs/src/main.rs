@@ -1348,6 +1348,23 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             }));
                             return;
                         }
+                        // Explicit user reads are text only and do not participate in
+                        // echo suppression. Never expose a transient paste above.
+                        if req.explicit_text == Some(true) {
+                            let text = zterm_clipboard::read_text();
+                            let signature = text.as_deref().map(zterm_clipboard::text_signature).unwrap_or_default();
+                            let _ = tx.send(json!({
+                                "type": "remote-clipboard-data",
+                                "payload": RemoteClipboardDataPayload {
+                                    request_id: Some(req.request_id),
+                                    signature,
+                                    text,
+                                    image_png_base64: None,
+                                    unchanged: None,
+                                },
+                            }));
+                            return;
+                        }
                         let current_cc = zterm_clipboard::change_count();
                         let last_written = state_clone.last_written_clipboard_sig.lock().unwrap().clone();
                         let last_written_cc = *state_clone.last_written_clipboard_change_count.lock().unwrap();

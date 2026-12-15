@@ -43,6 +43,7 @@ export type WorkspacePreparation = (control: {
 export type RemoteWindowControlMessage = Extract<
   ServerMessage,
   | { type: 'remote-window-targets-response' }
+  | { type: 'remote-clipboard-data' }
   | { type: 'remote-window-shortcuts-state' }
   | { type: 'remote-window-stream-started' }
   | { type: 'remote-window-stream-offer-v2' }
@@ -77,6 +78,7 @@ interface PendingRemoteWindowContinuousInput extends PendingRemoteWindowReliable
 
 type RemoteWindowRpcKind =
   | 'targets'
+  | 'clipboard-text'
   | 'stream-start'
   | 'stream-stop'
   | 'stream-close'
@@ -85,6 +87,7 @@ type RemoteWindowRpcKind =
   | 'browser-user-agent';
 
 interface RemoteWindowRpcMetaMap {
+  'clipboard-text': { sessionId: string; ws: BridgeTransportSocket };
   targets: { sessionId: string; ws: BridgeTransportSocket };
   'stream-start': { sessionId: string; streamId: string };
   'workspace-focus': { sessionId: string; ws: BridgeTransportSocket; streamId: string; targetId: string; pid: number; windowId: number };
@@ -95,6 +98,7 @@ interface RemoteWindowRpcMetaMap {
 }
 
 interface RemoteWindowRpcResultMap {
+  'clipboard-text': string;
   targets: RemoteWindowStreamTargetsResponsePayload;
   'stream-start': RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload;
   'workspace-focus': void;
@@ -152,6 +156,11 @@ export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
     kind: 'targets',
     defaultTimeoutMs: REMOTE_WINDOW_TARGETS_REQUEST_TIMEOUT_MS,
     timeoutMessage: 'Remote window target catalog timed out',
+  },
+  {
+    kind: 'clipboard-text',
+    defaultTimeoutMs: 5000,
+    timeoutMessage: '读取主机剪贴板超时',
   },
   {
     kind: 'workspace-focus',
@@ -233,6 +242,7 @@ export const REMOTE_WINDOW_INPUT_SMOOTH_FLUSH_INTERVAL_MS = Math.ceil(1_000 / 45
 
 const REMOTE_WINDOW_CONTROL_TYPE_SCHEMA: readonly FrameDispatchRow<RemoteWindowControlMessage, unknown>[] = [
   { on: 'remote-window-targets-response', handle: () => true },
+  { on: 'remote-clipboard-data', handle: () => true },
   { on: 'remote-window-shortcuts-state', handle: () => true },
   { on: 'remote-window-stream-started', handle: () => true },
   { on: 'remote-window-stream-offer-v2', handle: () => true },
@@ -720,6 +730,17 @@ export function createRemoteWindowMessageRuntime(input?: {
       },
     },
     {
+      on: 'remote-clipboard-data',
+      handle: (msg, ctx) => {
+        if (msg.type !== 'remote-clipboard-data' || !msg.payload.requestId) return false;
+        const { requestId, text, unchanged } = msg.payload;
+        return rpcTable.settleIf('clipboard-text', requestId, meta => meta.ws === ctx.ws,
+          () => !unchanged && typeof text === 'string' && text.length > 0
+            ? { ok: true, value: text }
+            : { ok: false, error: new Error('主机剪贴板没有可取回的文字') });
+      },
+    },
+    {
       on: 'remote-window-stream-switched',
       handle: (msg, ctx) => msg.type === 'remote-window-stream-switched' && rpcTable.settleIf(
         'workspace-focus', msg.payload.requestId,
@@ -789,6 +810,17 @@ export function createRemoteWindowMessageRuntime(input?: {
   ];
 
   const runtime = {
+    requestClipboardText(sessionId: string, options: {
+      ws: BridgeTransportSocket;
+      sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
+    }) {
+      const requestId = `rw-clip-${now()}-${Math.random().toString(36).slice(2)}`;
+      return rpcTable.begin('clipboard-text', requestId, { sessionId, ws: options.ws }, () =>
+        sendClientMessage(sessionId, options.ws, options.sendSocketPayload, {
+          type: 'remote-clipboard-get', payload: { requestId, explicitText: true },
+        }));
+    },
+
     requestTargets(sessionId: string, options: {
       ws: BridgeTransportSocket;
       request?: Omit<RemoteWindowStreamRequestPayload, 'requestId'>;

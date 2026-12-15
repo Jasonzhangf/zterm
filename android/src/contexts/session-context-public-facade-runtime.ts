@@ -402,6 +402,7 @@ export function buildSessionContextValueRuntime(options: {
     onProgress?: (progress: RemoteScreenshotStatusPayload) => void,
     request?: Omit<RemoteScreenshotRequestPayload, 'requestId'>,
   ) => Promise<RemoteScreenshotCapture>;
+  requestRemoteClipboardText: (sessionId: string) => Promise<string>;
   requestRemoteWindowTargets: (
     sessionId: string,
   ) => Promise<RemoteWindowStreamTargetsResponsePayload>;
@@ -497,6 +498,7 @@ export function buildSessionContextValueRuntime(options: {
     sendImagePaste: options.sendImagePaste,
     sendFileAttach: options.sendFileAttach,
     requestRemoteScreenshot: options.requestRemoteScreenshot,
+    requestRemoteClipboardText: options.requestRemoteClipboardText,
     requestRemoteWindowTargets: options.requestRemoteWindowTargets,
     requestRemoteWindowStreamStart: options.requestRemoteWindowStreamStart,
     updateRemoteWindowStreamQuality: options.updateRemoteWindowStreamQuality,

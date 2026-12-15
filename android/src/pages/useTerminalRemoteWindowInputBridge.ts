@@ -1,8 +1,10 @@
-import { useCallback, type MutableRefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react';
+import { readSystemClipboardText, writeSystemClipboardText } from '../components/terminal/useQuickBarClipboard';
 import type { RemoteWindowInputContext } from '../lib/plugin-remote-window/remote-window-contract';
 import {
   buildRemoteWindowKeyInputEventsFromSequence,
   buildRemoteWindowKeyboardInputEvents,
+  buildRemoteWindowTextInputEvents,
 } from '../lib/remote-window-input-mapping';
 import { runtimeDebug } from '../lib/runtime-debug';
 import type { RemoteWindowInputEventPayload } from '../lib/types';
@@ -15,6 +17,7 @@ export interface UseTerminalRemoteWindowInputBridgeOptions {
   terminalKeyboardRequested: boolean;
   keepTerminalInputFocused: () => void;
   onSendRemoteWindowInput?: TerminalPageProps['onSendRemoteWindowInput'];
+  onRequestRemoteClipboardText?: TerminalPageProps['onRequestRemoteClipboardText'];
   onQuickActionInput?: TerminalPageProps['onQuickActionInput'];
   onSessionDraftChange?: TerminalPageProps['onSessionDraftChange'];
   onSessionDraftSend?: TerminalPageProps['onSessionDraftSend'];
@@ -34,6 +37,7 @@ export function useTerminalRemoteWindowInputBridge({
   terminalKeyboardRequested,
   keepTerminalInputFocused,
   onSendRemoteWindowInput,
+  onRequestRemoteClipboardText,
   onQuickActionInput,
   onSessionDraftChange,
   onSessionDraftSend,
@@ -87,6 +91,31 @@ export function useTerminalRemoteWindowInputBridge({
     });
     return true;
   }, [onSendRemoteWindowInput, recordRemoteWindowInputDebug, remoteWindowInputContextRef]);
+
+  const clipboardRequest = useRef(0);
+  useLayoutEffect(() => () => { clipboardRequest.current++; }, []);
+  const handleRemoteClipboard = useCallback(async (direction: 'pull' | 'paste') => {
+    const request = ++clipboardRequest.current;
+    const context = remoteWindowInputContextRef.current;
+    if (!context) throw new Error('请先选中可输入的串流窗口');
+    const assertCurrent = () => {
+      if (request !== clipboardRequest.current || context !== remoteWindowInputContextRef.current)
+        throw new Error('串流窗口已切换，请重试');
+    };
+    if (direction === 'pull') {
+      if (!onRequestRemoteClipboardText) throw new Error('当前连接不支持读取主机剪贴板');
+      const text = await onRequestRemoteClipboardText(context.sessionId);
+      assertCurrent();
+      await writeSystemClipboardText(text);
+      return;
+    }
+    if (!onSendRemoteWindowInput) throw new Error('当前窗口不支持输入');
+    const text = await readSystemClipboardText();
+    assertCurrent();
+    if (!text) throw new Error('手机剪贴板没有文字');
+    // Clipboard contents are literal text, never terminal escape sequences.
+    emitRemoteWindowInputEvents(buildRemoteWindowTextInputEvents(text), 'quickbar-sequence');
+  }, [remoteWindowInputContextRef, onRequestRemoteClipboardText, onSendRemoteWindowInput, emitRemoteWindowInputEvents]);
 
   const handleQuickBarSendSequence = useCallback((sequence: string) => {
     const context = remoteWindowInputContextRef.current;
@@ -155,6 +184,7 @@ export function useTerminalRemoteWindowInputBridge({
   ]);
 
   return {
+    handleRemoteClipboard,
     emitRemoteWindowInputEvents,
     handleQuickBarSendSequence,
     handleQuickBarRemoteKeyboardInput,

@@ -308,6 +308,7 @@ export function AppContent({
     toggleVirtualMic,
     startVirtualMicPtt,
     stopVirtualMicPtt,
+    requestRemoteClipboardText,
     requestRemoteWindowTargets,
     requestRemoteWindowStreamStart,
     updateRemoteWindowStreamQuality,
@@ -1184,6 +1185,7 @@ export function AppContent({
             onToggleVirtualMic={() => { void toggleVirtualMic?.(); }}
             onStartVirtualMicPtt={(pttKey) => { void startVirtualMicPtt?.(pttKey); }}
             onStopVirtualMicPtt={() => { void stopVirtualMicPtt?.(); }}
+            onRequestRemoteClipboardText={requestRemoteClipboardText}
             onRequestRemoteWindowTargets={requestRemoteWindowTargets}
             onRequestRemoteWindowStreamStart={requestRemoteWindowStreamStart}
             onUpdateRemoteWindowStreamQuality={updateRemoteWindowStreamQuality}

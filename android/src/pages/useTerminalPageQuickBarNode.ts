@@ -13,6 +13,7 @@ export interface UseTerminalPageQuickBarNodeParams {
   terminalActionSessionId: string | null;
   remoteWindowInputContext: RemoteWindowInputContext | null;
   handleQuickBarRemoteKeyboardInput: TerminalQuickBarProps['onSendRemoteKeyboardInput'];
+  handleRemoteClipboard?: TerminalQuickBarProps['onRemoteClipboard'];
   quickActions: TerminalQuickBarProps['quickActions'];
   shortcutActions: TerminalQuickBarProps['shortcutActions'];
   remoteWindowShortcutActions: TerminalQuickBarProps['remoteWindowShortcutActions'];
@@ -80,6 +81,7 @@ export function useTerminalPageQuickBarNode(
     terminalActionSessionId,
     remoteWindowInputContext,
     handleQuickBarRemoteKeyboardInput,
+    handleRemoteClipboard,
     quickActions,
     shortcutActions,
     remoteWindowShortcutActions,
@@ -150,6 +152,7 @@ export function useTerminalPageQuickBarNode(
       remoteWindowMode: Boolean(remoteWindowInputContext),
       cornerDocked,
       onSendRemoteKeyboardInput: handleQuickBarRemoteKeyboardInput,
+      onRemoteClipboard: handleRemoteClipboard,
       activeSessionId: terminalActionSessionId,
       quickActions,
       shortcutActions,
@@ -222,6 +225,7 @@ export function useTerminalPageQuickBarNode(
     handleQuickBarOpenFileTransfer,
     handleQuickBarOpenScheduleComposer,
     handleQuickBarRemoteKeyboardInput,
+    handleRemoteClipboard,
     handleQuickBarRequestRemoteScreenshot,
     handleQuickBarSendSequence,
     handleQuickBarSessionDraftChange,

@@ -13,6 +13,7 @@ import type {
 } from '../../lib/types';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import type { SurfaceTouchMode } from './useRemoteWindowTouchMode';
+import { remoteWindowKeyText } from '../../lib/remote-window-input-mapping';
 import { getRemoteWindowSourceRect } from '../../lib/remote-window-video-quality';
 import {
   isMultiFingerPairGestureState,
@@ -1194,7 +1195,7 @@ export function useRemoteWindowSurfaceInput({
       phase,
       key: event.key,
       code: event.code,
-      text: event.key.length === 1 ? event.key : undefined,
+      text: phase === 'down' ? remoteWindowKeyText(event.key, event) : undefined,
       repeat: event.repeat,
       shiftKey: event.shiftKey,
       altKey: event.altKey,

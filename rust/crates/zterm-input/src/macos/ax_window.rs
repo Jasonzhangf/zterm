@@ -495,9 +495,23 @@ unsafe fn ax_is_attr_settable(el: *mut c_void, attr_bytes: &[u8]) -> bool {
     err == 0 && settable
 }
 
-fn point_in_rect(px: f64, py: f64, rect: (f64, f64, f64, f64), slop: f64) -> bool {
+fn point_in_rect(px: f64, py: f64, rect: (f64, f64, f64, f64)) -> bool {
     let (x, y, w, h) = rect;
-    px >= x - slop && px <= x + w + slop && py >= y - slop && py <= y + h + slop
+    px >= x && px < x + w && py >= y && py < y + h
+}
+
+#[test]
+fn editor_hit_excludes_adjacent_controls() {
+    let rect = (40., 100., 120., 32.);
+    assert!(point_in_rect(40., 100., rect));
+    assert!(!point_in_rect(39., 108., rect));
+    assert!(!point_in_rect(160., 108., rect));
+    assert!(!point_in_rect(42., 132., rect));
+    for role in ["AXButton", "AXLink", "AXCheckBox", "AXMenuItem", "AXTextField", "AXWindow"] {
+        assert!(!can_inherit_editor(role));
+    }
+    assert!(can_inherit_editor("AXStaticText"));
+    assert!(can_inherit_editor("AXGroup"));
 }
 
 #[test]
@@ -540,11 +554,18 @@ fn authorize_editor(
     ).is_ok()
 }
 
-unsafe fn ax_is_editable_input(el: *mut c_void) -> bool {
-    let Some(role) = ax_copy_string_attr(el, b"AXRole\0") else { return false; };
+// Only structural descendants of a Chromium composer inherit its editability.
+// A button inside an editor still owns its click.
+const EDITOR_DESCENDANTS: &[&str] = &["AXStaticText", "AXGroup"];
+
+fn can_inherit_editor(role: &str) -> bool {
+    matches!(appsdk_table_engine::find_rule(EDITOR_DESCENDANTS, |r| *r == role), Ok(Some(_)))
+}
+
+unsafe fn ax_is_editable_input(el: *mut c_void, role: &str) -> bool {
     // Replacing AXSelectedText writes text. Setting AXSelectedTextRange only
     // moves the selection, including in read-only documents.
-    authorize_editor(EDITOR_ROLES, &role, || (
+    authorize_editor(EDITOR_ROLES, role, || (
         ax_bool_attr(el, b"AXEnabled\0"),
         ax_bool_attr(el, b"AXReadOnly\0"),
         ax_bool_attr(el, b"AXEditable\0"),
@@ -567,15 +588,12 @@ unsafe fn ax_hit_or_parent_editable_rect(
         if cur.is_null() {
             break;
         }
-        if ax_is_editable_input(cur) {
-            if let Some(rect) = ax_element_rect(cur) {
-                if point_in_rect(screen_x, screen_y, rect, 6.0) {
-                    result = Some(rect);
-                    break;
-                }
-            }
+        let Some(role) = ax_copy_string_attr(cur, b"AXRole\0") else { break; };
+        if ax_is_editable_input(cur, &role) {
+            result = ax_element_rect(cur).filter(|rect| point_in_rect(screen_x, screen_y, *rect));
+            break;
         }
-        if depth + 1 == MAX_HIT_DEPTH {
+        if depth + 1 == MAX_HIT_DEPTH || !can_inherit_editor(&role) {
             break;
         }
         let attr_parent = cf_str(b"AXParent\0");
@@ -762,38 +780,8 @@ pub fn remember_clicked_input_box(pid: i32, window_id: u32, screen_x: f64, scree
             }
             CFRelease(hit_el as *const c_void);
         }
-        if !remembered {
-            let attr_focused = cf_str(b"AXFocusedUIElement\0");
-            let mut focused_el: *const c_void = std::ptr::null();
-            if !attr_focused.is_null()
-                && AXUIElementCopyAttributeValue(app, attr_focused, &mut focused_el) == 0
-                && !focused_el.is_null()
-            {
-                // Only treat the focused element as a clicked text input when the actual
-                // click coordinate falls inside that focused input's bounding box.
-                // Otherwise clicking a sidebar, tab, or blank area while an editor/composer
-                // retains AX focus would falsely wake the mobile IME.
-                if ax_is_editable_input(focused_el as *mut c_void) {
-                    if let Some((x, y, w, h)) = ax_element_rect(focused_el as *mut c_void) {
-                        if point_in_rect(screen_x, screen_y, (x, y, w, h), 6.0) {
-                            if pid > 0 && window_id > 0 {
-                                store_remembered_input_from_screen_pt(
-                                    pid,
-                                    window_id,
-                                    x + w * 0.5,
-                                    y + h * 0.5,
-                                );
-                            }
-                            remembered = true;
-                        }
-                    }
-                }
-                CFRelease(focused_el);
-            }
-            if !attr_focused.is_null() {
-                CFRelease(attr_focused);
-            }
-        }
+        // AXFocusedUIElement can still refer to a previous editor underneath
+        // the clicked control. Only the hit at this point may open the IME.
         CFRelease(app as *const c_void);
         remembered
     }
@@ -839,7 +827,9 @@ pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
             && AXUIElementCopyAttributeValue(app, attr_focused, &mut focused_el) == 0
             && !focused_el.is_null()
             && {
-                let editable = ax_is_editable_input(focused_el as *mut c_void);
+                let el = focused_el as *mut c_void;
+                let editable = ax_copy_string_attr(el, b"AXRole\0")
+                    .is_some_and(|role| ax_is_editable_input(el, &role));
                 if editable && window_id > 0 {
                     if let Some((x, y, w, h)) = ax_element_rect(focused_el as *mut c_void) {
                         store_remembered_input_from_screen_pt(pid, window_id, x + w * 0.5, y + h * 0.5);

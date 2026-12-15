@@ -374,6 +374,21 @@ export function resolveRemoteWindowStreamTransport(options: {
   });
 }
 
+export async function requestRemoteClipboardTextRuntime(options: {
+  sessionId: string;
+  sessions: Session[];
+  daemonConnection: ClientDaemonConnection;
+  remoteWindowMessageRuntime: Pick<import('../lib/remote-window-message-runtime').RemoteWindowMessageRuntime, 'requestClipboardText'>;
+  sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
+}) {
+  const ws = resolveRemoteWindowStreamTransport(options);
+  const text = await options.remoteWindowMessageRuntime.requestClipboardText(options.sessionId, {
+    ws, sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
+  });
+  if (resolveRemoteWindowStreamTransport(options) !== ws) throw new Error('主机连接已变化，请重新取回');
+  return text;
+}
+
 export async function requestRemoteWindowTargetsRuntime(options: {
   sessionId: string;
   sessions: Session[];

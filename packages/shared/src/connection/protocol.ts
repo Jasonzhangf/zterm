@@ -149,7 +149,7 @@ export type BridgeClientMessage =
   | { type: 'virtual-mic-ptt-down'; payload: { pttKey: VirtualMicPttKey } }
   | { type: 'virtual-mic-ptt-up' }
   | { type: 'remote-clipboard-set'; payload: { text?: string; imagePngBase64?: string } }
-  | { type: 'remote-clipboard-get'; payload: { requestId: string; lastSignature?: string } }
+  | { type: 'remote-clipboard-get'; payload: { requestId: string; lastSignature?: string; explicitText?: boolean } }
   | { type: 'ping' }
   | { type: 'close' };
 

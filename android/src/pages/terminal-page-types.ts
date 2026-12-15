@@ -153,6 +153,7 @@ export interface TerminalPageProps {
   onToggleVirtualMic?: () => void;
   onStartVirtualMicPtt?: (pttKey: import('@zterm/shared/protocol').VirtualMicPttKey) => void;
   onStopVirtualMicPtt?: () => void;
+  onRequestRemoteClipboardText?: (sessionId: string) => Promise<string>;
   onRequestRemoteWindowTargets?: (
     sessionId: string,
   ) => Promise<RemoteWindowStreamTargetsResponsePayload>;
@@ -297,6 +298,7 @@ export function terminalPagePropsEqual(
     && prev.onToggleVirtualMic === next.onToggleVirtualMic
     && prev.onStartVirtualMicPtt === next.onStartVirtualMicPtt
     && prev.onStopVirtualMicPtt === next.onStopVirtualMicPtt
+    && prev.onRequestRemoteClipboardText === next.onRequestRemoteClipboardText
     && prev.onRequestRemoteWindowTargets === next.onRequestRemoteWindowTargets
     && prev.onRequestRemoteWindowStreamStart === next.onRequestRemoteWindowStreamStart
     && prev.onUpdateRemoteWindowStreamQuality === next.onUpdateRemoteWindowStreamQuality
