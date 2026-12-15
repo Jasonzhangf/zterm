@@ -969,7 +969,8 @@
         "src/lib/network-identity.test.ts",
         "src/lib/client-daemon-connection.test.ts",
         "src/contexts/session-context-target-network-probe-runtime.test.ts",
-        "src/contexts/session-context-transport-orchestration-runtime.test.ts"
+        "src/contexts/session-context-transport-orchestration-runtime.test.ts",
+        "src/contexts/session-transport-mux-chips.ts"
       ]
     },
     {
@@ -1057,7 +1058,9 @@
         "src/lib/session-semantic-identity.ts",
         "src/lib/reconnect-host-fallback.ts",
         "src/lib/reconnect-host-probe.ts",
-        "src/lib/session-open-helpers.ts"
+        "src/lib/session-open-helpers.ts",
+        "src/hooks/session-open-action-chips.ts",
+        "src/contexts/session-lifecycle-policy-chips.ts"
       ]
     },
     {
@@ -1737,7 +1740,8 @@
         "src/components/terminal/useRemoteWindowFocusSwitch.test.tsx",
         "src/components/terminal/useRemoteWindowScreenshot.ts",
         "src/components/terminal/useRemoteWindowScreenshot.test.tsx",
-        "src/components/terminal/useRemoteWindowSelectionAdmission.ts"
+        "src/components/terminal/useRemoteWindowSelectionAdmission.ts",
+        "src/lib/remote-window-message-chips.ts"
       ]
     },
     {
@@ -1813,7 +1817,8 @@
         "src/lib/zterm-verification-queue.test.ts",
         "src/lib/zterm-verification-download-link.ts",
         "src/lib/zterm-verification-download-link.test.ts",
-        "src/lib/plugin-file-browser/"
+        "src/lib/plugin-file-browser/",
+        "src/lib/file-transfer-session-chips.ts"
       ]
     },
     {
