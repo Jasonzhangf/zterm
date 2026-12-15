@@ -1,6 +1,5 @@
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { formatRemoteWindowAppName } from '@zterm/shared';
 import { useTerminalPipEligibility } from '../hooks/useTerminalPipEligibility';
 import { createSessionViewportModeStore } from '../lib/session-viewport-mode-store';
 import { TerminalHeader } from '../components/terminal/TerminalHeader';
@@ -68,10 +67,7 @@ import {
   type TerminalPageProps,
 } from './terminal-page-types';
 import { resolveTerminalFontSizePx } from '../lib/bridge-settings';
-import { WorkspaceTabStrip } from './WorkspaceTabStrip';
-import { WorkspaceStreamPane } from './WorkspaceStreamPane';
-import { closeQuadPane, reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
-import { workspaceComposition } from '../lib/workspace-composition';
+import { reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
 import {
   useEffectiveTerminalShellSkin,
   resolveTerminalRendererThemeForSkin,
@@ -102,6 +98,14 @@ export {
 import type {
   Session,
 } from '../lib/types';
+import {
+  TERMINAL_PANE_ATTACH_CHIPS,
+  TERMINAL_TAB_SWIPE_CHIPS,
+} from './terminal-page-chips';
+import {
+  RemoteWindowDirectLaunchShield,
+  useTerminalWorkspaceStageProjection,
+} from './TerminalWorkspaceStageProjection';
 
 export {
   NETWORK_BANNER_GRACE_MS,
@@ -309,10 +313,6 @@ function TerminalPageComponent({
     target: DrawerRemoteSessionTarget;
     busy: boolean;
   } | null>(null);
-  // Render-side projection only; the source of truth for the actual backend is
-  // `drawerCloseDialog.target.terminalBackend`. We keep a derived label here so
-  // the confirm-close dialog can surface the right backend to the user without
-  // the drawer needing to know the catalog target's backend.
   const drawerCloseDialogBackendLabel = drawerCloseDialog?.target.terminalBackend === 'herdr'
     ? 'Herdr'
     : 'tmux';
@@ -342,7 +342,7 @@ function TerminalPageComponent({
   const landscape = typeof window !== 'undefined' ? resolveTerminalOrientation() === 'landscape' : false;
   const portraitSessionDrawerEnabled = !landscape;
   const sessionViewportModeStoreRef = useRef(createSessionViewportModeStore());
-  const [debugOverlayPos, setDebugOverlayPos] = useState({ x: -1, y: -1 }); // -1 means use defaults
+  const [debugOverlayPos, setDebugOverlayPos] = useState({ x: -1, y: -1 });
   const debugOverlayDragRef = useRef<{ startX: number; startY: number; startPosX: number; startPosY: number; dragging: boolean }>({ startX: 0, startY: 0, startPosX: 0, startPosY: 0, dragging: false });
   const activeSessionIdRef = useRef<string | null>(activeSession?.id || null);
   const remoteWindowInputContextRef = useRef<RemoteWindowInputContext | null>(null);
@@ -436,7 +436,6 @@ function TerminalPageComponent({
     ? sessions.find((session) => session.id === interactiveSessionId) || null
     : null;
   const uiSession = splitVisible || workspaceLayout ? interactiveSession : (interactiveSession || activeSession || null);
-  // Pages remount on selection. Runtime sessions can arrive after the saved layout.
   const restoredWorkspaceRef = useRef<{ workspaceId: string; sessionId: string | null } | null>(null);
   useLayoutEffect(() => {
     if (!workspaceId || workspaceEditing) return;
@@ -522,8 +521,8 @@ function TerminalPageComponent({
   const headerSessionsUiKey = useMemo(() => terminalPageHeaderSessionsUiKey(sessions), [sessions]);
   const activeHeaderSessionUiKey = useMemo(() => terminalPageHeaderSessionUiKey(interactiveSession), [interactiveSession]);
   const chromeSessions = useMemo(() => {
-    const ids = workspaceLayout && new Set(workspaceLayout.panes.flatMap(pane => pane.tabs.map(tab => tab.sessionId)));
-    return sessions.filter(session => !ids || ids.has(session.id)).map(toTerminalTabChromeItem);
+    const ids = workspaceLayout && new Set(workspaceLayout.panes.flatMap((pane) => pane.tabs.map((tab) => tab.sessionId)));
+    return sessions.filter((session) => !ids || ids.has(session.id)).map(toTerminalTabChromeItem);
   }, [headerSessionsUiKey, workspaceLayout]);
   const activeChromeSession = useMemo(() => (
     interactiveSession ? toTerminalTabChromeItem(interactiveSession) : null
@@ -708,35 +707,33 @@ function TerminalPageComponent({
     if (!pendingPaneAttachIntent) {
       return;
     }
-    if (appliedPaneAttachIntentNonceRef.current === pendingPaneAttachIntent.nonce) {
+    const decision = TERMINAL_PANE_ATTACH_CHIPS.run(undefined, {
+      intent: pendingPaneAttachIntent,
+      appliedNonce: appliedPaneAttachIntentNonceRef.current,
+      knownSessionIds: new Set(sessions.map((session) => session.id)),
+      workspacePaneIds: workspace.panes.map((pane) => pane.id),
+    });
+    if (decision.disposition === 'skip-applied' || decision.disposition === 'wait-sessions') {
       return;
     }
-    const normalizedSessionIds = [...new Set(pendingPaneAttachIntent.sessionIds.map((sessionId) => sessionId.trim()).filter(Boolean))];
-    const normalizedPaneId = pendingPaneAttachIntent.paneId.trim();
-    if (normalizedSessionIds.length === 0 || !normalizedPaneId) {
+    if (decision.markNonceApplied) {
+      appliedPaneAttachIntentNonceRef.current = pendingPaneAttachIntent.nonce;
+    }
+    if (decision.disposition === 'reject-invalid') {
       console.error('[TerminalPage] Refused pane-attach intent without explicit sessionIds/paneId.', pendingPaneAttachIntent);
-      appliedPaneAttachIntentNonceRef.current = pendingPaneAttachIntent.nonce;
       onPaneAttachIntentApplied?.(pendingPaneAttachIntent);
       return;
     }
-    const knownSessionIds = new Set(sessions.map((session) => session.id));
-    const allSessionsPresent = normalizedSessionIds.every((sessionId) => knownSessionIds.has(sessionId));
-    const paneExists = workspace.panes.some((pane) => pane.id === normalizedPaneId);
-    if (!paneExists) {
+    if (decision.disposition === 'reject-missing-pane') {
       console.error('[TerminalPage] Refused pane-attach intent because target pane does not exist.', {
-        paneId: normalizedPaneId,
+        paneId: decision.normalizedPaneId,
         workspacePaneIds: workspace.panes.map((pane) => pane.id),
-        sessionIds: normalizedSessionIds,
+        sessionIds: decision.normalizedSessionIds,
       });
-      appliedPaneAttachIntentNonceRef.current = pendingPaneAttachIntent.nonce;
       onPaneAttachIntentApplied?.(pendingPaneAttachIntent);
       return;
     }
-    if (!allSessionsPresent) {
-      return;
-    }
-    appliedPaneAttachIntentNonceRef.current = pendingPaneAttachIntent.nonce;
-    attachSessionsToPane(normalizedSessionIds, normalizedPaneId);
+    attachSessionsToPane(decision.normalizedSessionIds, decision.normalizedPaneId);
     onPaneAttachIntentApplied?.(pendingPaneAttachIntent);
   }, [attachSessionsToPane, onPaneAttachIntentApplied, pendingPaneAttachIntent, sessions, workspace.panes]);
 
@@ -826,7 +823,16 @@ function TerminalPageComponent({
   }, [alignActiveTerminalToFollowForInput]);
 
   const handleSwipeTab = useCallback((sessionId: string, direction: 'previous' | 'next') => {
-    if (sessionDrawerGestureEnabled && direction === 'previous') {
+    const splitActive = splitVisibleRef.current || Boolean(workspaceLayout);
+    const route = TERMINAL_TAB_SWIPE_CHIPS.run(undefined, {
+      sessionId,
+      direction,
+      sessionDrawerGestureEnabled,
+      splitActive,
+      allSessions: sessionsRef.current,
+      activePaneSessionIds: splitActive ? getPaneSessionIds(activePaneIdRef.current) : [],
+    });
+    if (route.action === 'open-drawer') {
       setSessionDrawerDebug((current) => ({
         ...current,
         lastEvent: 'page:drawer-open',
@@ -835,28 +841,13 @@ function TerminalPageComponent({
       setSessionDrawerOpen(true);
       return;
     }
-    const currentSplitVisible = splitVisibleRef.current || Boolean(workspaceLayout);
-    const currentSessions = sessionsRef.current;
-    const currentActivePaneId = activePaneIdRef.current;
-    const paneScopedSessions = currentSplitVisible
-      ? getPaneSessionIds(currentActivePaneId)
-          .map((paneSessionId) => currentSessions.find((session) => session.id === paneSessionId) || null)
-          .filter((session): session is Session => Boolean(session))
-      : currentSessions;
-    const currentIndex = paneScopedSessions.findIndex((session) => session.id === sessionId);
-    if (currentIndex < 0) {
-      return;
+    if (route.action === 'switch-pane-tab' && route.targetSessionId) {
+      const targetPane = splitActive ? findPaneForSession(route.targetSessionId) : null;
+      if (splitActive && targetPane) {
+        switchTabInPane(targetPane.id, `tab-${route.targetSessionId}`);
+      }
+      onSwitchSession(route.targetSessionId);
     }
-    const targetIndex = direction === 'previous' ? currentIndex - 1 : currentIndex + 1;
-    const targetSession = paneScopedSessions[targetIndex] || null;
-    if (!targetSession || targetSession.id === sessionId) {
-      return;
-    }
-    const targetPane = currentSplitVisible ? findPaneForSession(targetSession.id) : null;
-    if (currentSplitVisible && targetPane) {
-      switchTabInPane(targetPane.id, `tab-${targetSession.id}`);
-    }
-    onSwitchSession(targetSession.id);
   }, [findPaneForSession, getPaneSessionIds, onSwitchSession, sessionDrawerGestureEnabled, switchTabInPane, workspaceLayout]);
 
   const onOpenConnections = useCallback(() => openConnections(), [openConnections]);
@@ -1210,133 +1201,47 @@ function TerminalPageComponent({
     }) : undefined,
   };
 
-  const [singleHosts, setSingleHosts] = useState<ReadonlySet<string>>(() => new Set());
-  const composition = workspaceComposition(workspace);
-  const canvases = useMemo(() => new Map(composition.groups.map(group =>
-    [group.id, new Map<string, HTMLCanvasElement>()])), [workspaceId, composition.signature]);
-  const quad = workspace.quadLayout;
-  const usePresets = Boolean(quad || composition.groups.length || viewportWidth < 1024 || workspace.panes.every(pane => !pane.tabs.length));
-  const closePane = (id: string) => {
-    if (quad) {
-      onWorkspaceLayoutChange?.(reconcileWorkspaceSplitTree(closeQuadPane(workspace, id)));
-      return;
-    }
-    const panes = workspace.panes.length === 1
-      ? workspace.panes.map(pane => ({ ...pane, tabs: [], activeTabId: '' }))
-      : workspace.panes.filter(pane => pane.id !== id);
-    const next = panes.find(pane => pane.id === workspace.activePaneId) ?? panes[0]!;
-    const retained = panes.length === 1 ? [{ ...next, size: 1 }] : panes;
-    onWorkspaceLayoutChange?.(reconcileWorkspaceSplitTree({ ...workspace, panes: retained, activePaneId: next.id }));
-    const tab = next.tabs.find(item => item.id === next.activeTabId);
-    if (tab && (!tab.content || tab.content.kind === 'tui') && tab.sessionId !== activeSession?.id
-      && sessions.some(session => session.id === tab.sessionId)) onSwitchSession(tab.sessionId);
-  };
-  const tabs = workspaceTabs && onWorkspaceSelect && onWorkspaceAdd && workspaceId && onAddWorkspaceContent
-    ? <WorkspaceTabStrip tabs={workspaceTabs} onSelect={onWorkspaceSelect} onAdd={onWorkspaceAdd}
-      actions={<>
-      <button type="button" onClick={onEditWorkspace}>分区布局</button>
-      {splitVisible && <button type="button" onClick={() => closePane(workspace.activePaneId)}>关闭当前面板</button>}
-      {workspaceTabs.length > 1 && <button type="button" onClick={() => onWorkspaceClose?.(workspaceId)}>关闭当前标签</button>}
-      <label><input type="checkbox" checked={Boolean(workspaceAutoRestore)}
-        onChange={event => onWorkspaceAutoRestore?.(event.currentTarget.checked)} /> 启动时恢复上次布局</label>
-      <button type="button" onClick={onOpenSettings}>设置和升级</button>
-    </>}/> : null;
-  const stageEntries = !workspaceLayout ? visiblePaneEntries : visiblePaneEntries.map(entry => {
-    const { pane, session } = entry;
-    const focused = pane.id === workspace.activePaneId;
-    const tab = pane.tabs.find(item => item.id === pane.activeTabId);
-    const binding = tab?.content;
-    const select = () => onAddWorkspaceContent?.(pane.id);
-    const actions = <div className="workspace-pane-actions" role="toolbar" aria-label={`面板 ${entry.paneIndex + 1} 布局`}
-      onPointerDown={event => { event.preventDefault(); event.stopPropagation(); }}
-      onClick={event => event.stopPropagation()}>
-      {!usePresets && workspace.panes.length < currentMaxSplitCount && (['right', 'down'] as const).map(direction =>
-        <button key={direction} type="button" aria-label={direction === 'right' ? '左右分屏' : '上下分屏'}
-          onClick={() => splitPane(pane.id, direction)}>
-          <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
-            <rect x="1.5" y="2" width="13" height="12" rx="2" />
-            <path d={direction === 'right' ? 'M8 2v12' : 'M2 8h12'} />
-          </svg>
-        </button>)}
-      {splitVisible && <button type="button" aria-label={`关闭面板 ${entry.paneIndex + 1}`} onClick={() => closePane(pane.id)}>×</button>}
-    </div>;
-    if (session) return { ...entry, actions };
-    const stream = binding && binding.kind !== 'tui' ? binding : null;
-    const group = composition.groups.find(item => item.members.some(member => member.paneId === pane.id));
-    const previews = group && canvases.get(group.id);
-    const grouped = group && group.members.length > 1 && group.primary === pane.id;
-    const preview = group && group.primary !== pane.id;
-    const single = stream && singleHosts.has(stream.connectionRef);
-    const slot = `${workspaceId}/${group?.id ?? pane.id}`;
-    const mountKey = preview ? `preview-${pane.id}` : group?.id ?? pane.id;
-    return { ...entry, actions, mountKey, content: <div className="workspace-pane" data-workspace-pane={pane.id}
-      data-preview={quad && !focused || undefined}
-      onPointerDown={event => { if (quad && !focused) event.stopPropagation(); }}
-      onPointerDownCapture={() => { if (!quad && !focused) setActivePane(pane.id); }}>
-      {composition.error ? <span role="alert">{composition.error}</span> : preview && stream ? <button type="button" className="workspace-preview"
-        data-single-window={single || undefined}
-        onClick={() => setActivePane(pane.id)} aria-label={`切换到${stream.title || stream.targetRef}`}>
-        {single ? <small>更新主机可实时预览</small> : <canvas key={JSON.stringify([stream.connectionRef, stream.targetRef])} ref={canvas => {
-          if (!previews) return;
-          if (canvas) previews.set(stream.targetRef, canvas);
-          else previews.delete(stream.targetRef);
-        }} />}
-        <span>{stream.title || stream.targetRef}</span>
-      </button> : stream ? <WorkspaceStreamPane key={JSON.stringify([slot, grouped
-        ? group.members.map(item => workspace.panes.find(p => p.id === item.paneId)?.activeTabId)
-        : pane.activeTabId])}
-        onSingleWindowMode={grouped ? active => setSingleHosts(previous => {
-          if (previous.has(stream.connectionRef) === active) return previous;
-          const next = new Set(previous);
-          if (active) next.add(stream.connectionRef);
-          else next.delete(stream.connectionRef);
-          return next;
-        }) : undefined}
-        atlasKinds={grouped ? group.members.map(item => item.kind) : undefined}
-        workspaceCandidate={workspaceCandidate}
-        onWorkspacePrepared={group && onWorkspacePrepared ? control => onWorkspacePrepared(group.id, control) : undefined}
-        onWorkspaceReady={group && onWorkspaceReady ? () => onWorkspaceReady(group.id) : undefined}
-        onWorkspaceFailure={onWorkspaceFailure}
-        atlasTargets={grouped ? group.members.map(item => item.targetRef) : undefined}
-        atlasBindings={grouped ? group.members.map(item => {
-          const member = workspace.panes.find(p => p.id === item.paneId);
-          const saved = member?.tabs.find(t => t.id === member.activeTabId)?.content;
-          return saved && saved.kind !== 'tui' ? saved : {};
-        }) : undefined}
-        atlasSlots={grouped ? group.members.map(item => item.slot) : undefined}
-        atlasFocus={grouped ? stream.targetRef : undefined}
-        slot={slot} content={stream} workspaceControls={workspaceControls} workspaceHosts={workspaceHosts}
-        onPrepareStreamHost={onPrepareStreamHost} renderRemoteWindow={renderRemoteWindow}
-        onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
-        onStreamLaunchIntentConsumed={onStreamLaunchIntentConsumed} select={select}
-        overlay={{ ...sharedRemoteWindowSlotProps, workspaceFocused: focused, workspaceSplit: splitVisible,
-          workspaceQuad: Boolean(quad && splitVisible),
-          workspaceAtlasPreviews: grouped ? previews : undefined,
-          workspaceAtlasSelect: grouped ? (id: string) => {
-            const member = group.members.find(item => item.targetRef === id);
-            if (member) setActivePane(member.paneId);
-          } : undefined,
-          pendingStreamLaunchIntent: focused ? pendingStreamLaunchIntent : null,
-          onStreamPlaying: (sessionId, target) => {
-            const app = formatRemoteWindowAppName(target);
-            const title = target.videoTarget.title?.trim();
-            if (workspaceId && (!grouped || stream.targetRef === target.streamTargetId)) onWorkspaceStreamPlaying?.(workspaceId, pane.id, tab!.id, target.streamTargetId,
-              title && title !== app ? `${app} · ${title}` : app, target.videoTarget.appBundleId, target.videoTarget.ownerName);
-            onStreamPlaying?.(sessionId, target);
-          },
-          onExplicitClose: () => closePane(pane.id),
-          onInputContextChange: focused ? handleRemoteWindowInputContextChange : undefined,
-          onPipSurfaceChange: focused ? reportStreamSurface : undefined,
-          onOpenStateChange: focused ? handleRemoteWindowOverlayOpenStateChange : undefined,
-          onBodySubscriptionSuppressedChange: focused ? handleRemoteWindowBodySubscriptionSuppressedChange : undefined,
-        }} /> : <div className="workspace-empty">
-          {tab && <span role="status">上次的终端会话暂不可用</span>}
-          <button type="button" className="workspace-primary" onClick={select} aria-label="添加内容">{quad && !focused ? '＋' : '＋ 添加内容'}</button>
-        </div>}
-      {quad && stream && !focused && !preview && !composition.error && <button type="button"
-        className="workspace-promote" aria-label={`切换到${stream.title || stream.targetRef}`}
-        onClick={event => { event.stopPropagation(); setActivePane(pane.id); }} />}
-    </div> };
+  const { quad, tabs, stageEntries } = useTerminalWorkspaceStageProjection({
+    workspace,
+    workspaceId,
+    workspaceLayout,
+    workspaceTabs,
+    workspaceAutoRestore,
+    workspaceCandidate,
+    workspaceHosts,
+    workspaceControls,
+    visiblePaneEntries,
+    splitVisible,
+    viewportWidth,
+    currentMaxSplitCount,
+    sessions,
+    activeSessionId: activeSession?.id || null,
+    pendingStreamLaunchIntent,
+    sharedRemoteWindowSlotProps,
+    renderRemoteWindow,
+    onRequestRemoteWindowStreamStart,
+    onPrepareStreamHost,
+    onWorkspaceLayoutChange,
+    onWorkspaceSelect,
+    onWorkspaceAdd,
+    onAddWorkspaceContent,
+    onEditWorkspace,
+    onWorkspaceClose,
+    onWorkspaceAutoRestore,
+    onOpenSettings,
+    onWorkspacePrepared,
+    onWorkspaceReady,
+    onWorkspaceFailure,
+    onWorkspaceStreamPlaying,
+    onStreamPlaying,
+    onStreamLaunchIntentConsumed,
+    onSwitchSession,
+    splitPane,
+    setActivePane,
+    handleRemoteWindowInputContextChange,
+    handleRemoteWindowOverlayOpenStateChange,
+    handleRemoteWindowBodySubscriptionSuppressedChange,
+    reportStreamSurface,
   });
 
   return (
@@ -1543,47 +1448,14 @@ function TerminalPageComponent({
               onClose: handleCloseCopyMenu,
             }
           : null,
-          bottomProjection: (
+        bottomProjection: (
           <>
             {!workspaceLayout && pendingStreamLaunchIntent ? (
-              <div
-                data-testid="remote-window-direct-launch-shield"
-                style={{
-                  position: 'fixed',
-                  inset: 0,
-                  zIndex: 90,
-                  background: '#0b0f17',
-                  color: '#e5edf7',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 12,
-                  pointerEvents: 'auto',
-                }}
-              >
-                <span style={{ fontSize: 14, fontWeight: 600 }}>正在连接远程串流…</span>
-                <button
-                  type="button"
-                  data-testid="remote-window-direct-launch-cancel"
-                  onClick={() => {
-                    onStreamLaunchIntentConsumed?.(pendingStreamLaunchIntent.nonce);
-                    handleStreamExit();
-                  }}
-                  style={{
-                    padding: '6px 14px',
-                    borderRadius: 8,
-                    border: '1px solid rgba(255,255,255,0.28)',
-                    background: 'rgba(24, 34, 48, 0.92)',
-                    color: '#f3f6fb',
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  取消
-                </button>
-              </div>
+              <RemoteWindowDirectLaunchShield
+                nonce={pendingStreamLaunchIntent.nonce}
+                onConsumed={onStreamLaunchIntentConsumed}
+                onStreamExit={handleStreamExit}
+              />
             ) : null}
             {!sessionDrawerOpen && renderDebugConsole ? renderDebugConsole(debugOverlayProps) : null}
             {!workspaceLayout && !fileTransferOpen && renderRemoteWindow ? renderRemoteWindow({

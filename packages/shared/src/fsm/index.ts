@@ -9,6 +9,7 @@
  */
 
 export * from './table-engine';
+export * from './chips';
 export * from '../remote-window/network-route-fsm';
 export * from './remote-window-stream-fsm';
 export * from './app-update-ota-fsm';

@@ -33,7 +33,7 @@ describe('open-tab / history / connections truth gates', () => {
     const connectionsProjectionSource = readSource('pages/ConnectionsPage.tsx');
 
     expect(sessionHistorySource).toContain('STORAGE_KEYS.SESSION_GROUPS');
-    expect(sessionHistorySource).toContain('localStorage.getItem(STORAGE_KEYS.SESSION_GROUPS)');
+    expect(sessionHistorySource).toContain('SESSION_HISTORY_STORAGE_TABLE.rawGroups.read()');
 
     expect(openTabPersistenceSource).not.toContain('STORAGE_KEYS.SESSION_GROUPS');
     expect(openTabRuntimeSource).not.toContain('STORAGE_KEYS.SESSION_GROUPS');

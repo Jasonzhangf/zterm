@@ -1,10 +1,9 @@
 import { sessionStatusSignalChannel } from '@zterm/shared';
 import type { Host, ServerMessage, Session, SessionBufferState, SessionScheduleState, TerminalWidthMode } from '../lib/types';
-import type { SessionTransportHost } from '../lib/session-transport-runtime';
+import type { SessionTransportHost, SessionTransportResource } from '../lib/session-transport-runtime';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
 import type { SessionHeartbeatStore } from '../lib/session-heartbeat-store';
 import type { SessionReconnectStore } from '../lib/session-reconnect-store';
-import type { SessionTransportResource } from '../lib/session-transport-runtime';
 import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
 import { createClientDaemonConnection } from '../lib/client-daemon-connection';
 import { getResolvedSessionName } from '../lib/connection-target';
@@ -18,11 +17,6 @@ import {
   buildTargetTransportHeartbeatKey,
 } from './session-context-socket-runtime';
 import {
-  buildSessionReconnectingFailureUpdates,
-  buildSessionClosedUpdates,
-  buildSessionIdleAfterReconnectBlockedUpdates,
-} from './session-transport-open-helpers';
-import {
   cleanupControlSocketOrchestrationRuntime,
   bindSessionTransportSocketLifecycleOrchestrationRuntime,
   primeSessionTransportSocketRuntime,
@@ -32,12 +26,10 @@ import {
   bindTargetMuxTransportSocketLifecycleRuntime,
   handleTargetMuxServerFrameRuntime,
   type InvalidSessionMuxOpenIntent,
-  type SessionMuxOpenIntentError,
 } from './session-context-transport-runtime';
 import {
   buildTerminalMuxPing,
   type TerminalMuxCapabilities,
-  type TerminalMuxClientFrame,
   type TerminalMuxTargetServerMessage,
 } from '@zterm/shared/protocol';
 import type {
@@ -81,6 +73,17 @@ import {
   manageTmuxSessionsOnOpenTransportRuntime,
   type SessionTmuxTargetRequestStore,
 } from './session-context-tmux-management-runtime';
+import {
+  executeHandleTargetMuxTransportFailure,
+  executeResolveMuxChannelClosedWithControlStatus,
+  executeRetireRejectedExactChannel,
+  executeRouteTargetSocketFailure,
+  type HandleTargetMuxTransportFailureOptions,
+  type NetworkProbeTargetRuntimeView,
+  type ResolveMuxChannelClosedOptions,
+  type RetireRejectedExactChannelOptions,
+  type RouteTargetSocketFailureOptions,
+} from './session-transport-failure-chips';
 
 interface MutableRefObject<T> {
   current: T;
@@ -103,362 +106,27 @@ export function reportTargetNetworkProbeErrorRuntime(options: {
   });
 }
 
-export function resolveMuxChannelClosedWithControlStatusRuntime(options: {
-  sessionId: string;
-  sessionName: string;
-  channelId: string;
-  reason: string;
-  code?: string;
-  expectedSessionIdentity?: string;
-  shouldReconnectNow: boolean;
-  queryTargetSessions: () => Promise<string[] | null>;
-  routeTargetControlUnavailable?: (sessionId: string, message: string) => void;
-  readSessionTerminalChannel: (sessionId: string) => {
-    channelId: string;
-    sessionName: string;
-    state: 'opening' | 'open' | 'closing' | 'closed';
-  } | null;
-  onTransportTeardown?: (sessionId: string, reason: string) => void;
-  scheduleReconnect: (sessionId: string, message: string, retryable?: boolean) => void;
-  updateSessionSync: (id: string, updates: Partial<Session>) => void;
-  emitSessionStatus: (sessionId: string, type: 'closed' | 'error', message?: string) => void;
-  runtimeDebug: (event: string, payload?: Record<string, unknown>) => void;
-}) {
-  const readCurrentClosedChannel = () => {
-    const channel = options.readSessionTerminalChannel(options.sessionId);
-    if (!channel || channel.channelId !== options.channelId || channel.state !== 'closed') {
-      options.runtimeDebug('session.mux.channel-closed.control-status.stale', {
-        sessionId: options.sessionId,
-        channelId: options.channelId,
-      });
-      return null;
-    }
-    return channel;
-  };
-
-  // Only a current channel close settles this session's reliable input; a stale/superseded close must not cancel newer input.
-  const currentClosedChannel = readCurrentClosedChannel();
-  if (currentClosedChannel) {
-    options.onTransportTeardown?.(options.sessionId, options.reason);
-  }
-
-  if (options.code === 'no_body_demand') {
-    if (!currentClosedChannel) {
-      return;
-    }
-    options.updateSessionSync(
-      options.sessionId,
-      buildSessionIdleAfterReconnectBlockedUpdates(options.reason),
-    );
-    options.runtimeDebug('session.mux.channel-closed.no-body-demand', {
-      sessionId: options.sessionId,
-      channelId: options.channelId,
-      reason: options.reason,
-    });
-    return;
-  }
-
-  const expectedSessionIdentity = options.expectedSessionIdentity?.trim();
-  if (expectedSessionIdentity) {
-    if (!currentClosedChannel) {
-      return;
-    }
-
-    if (options.shouldReconnectNow) {
-      options.scheduleReconnect(options.sessionId, options.reason, true);
-    } else {
-      options.updateSessionSync(
-        options.sessionId,
-        buildSessionIdleAfterReconnectBlockedUpdates(options.reason),
-      );
-    }
-    options.runtimeDebug('session.mux.channel-closed.exact', {
-      sessionId: options.sessionId,
-      channelId: options.channelId,
-      expectedSessionIdentity,
-      reconnectNow: options.shouldReconnectNow,
-    });
-    return;
-  }
-
-  if (!options.shouldReconnectNow) {
-    options.updateSessionSync(
-      options.sessionId,
-      buildSessionIdleAfterReconnectBlockedUpdates(options.reason),
-    );
-  }
-
-  void options.queryTargetSessions()
-    .then((sessionNames) => {
-      if (!readCurrentClosedChannel()) {
-        return;
-      }
-
-      if (sessionNames === null) {
-        if (options.shouldReconnectNow) {
-          options.scheduleReconnect(options.sessionId, options.reason, true);
-        }
-        options.runtimeDebug('session.mux.channel-closed.control-status.unavailable', {
-          sessionId: options.sessionId,
-          sessionName: options.sessionName,
-          reconnectNow: options.shouldReconnectNow,
-        });
-        return;
-      }
-
-      const currentSessionName = readCurrentClosedChannel()?.sessionName || options.sessionName;
-      if (sessionNames && !sessionNames.includes(currentSessionName)) {
-        options.updateSessionSync(options.sessionId, buildSessionClosedUpdates(options.reason));
-        options.emitSessionStatus(options.sessionId, 'closed', options.reason);
-        options.runtimeDebug('session.mux.channel-closed.control-status.session-missing', {
-          sessionId: options.sessionId,
-          sessionName: currentSessionName,
-        });
-        return;
-      }
-
-      if (options.shouldReconnectNow) {
-        options.scheduleReconnect(options.sessionId, options.reason, true);
-      }
-      options.runtimeDebug('session.mux.channel-closed.control-status.session-present', {
-        sessionId: options.sessionId,
-        sessionName: options.sessionName,
-        controlStatus: 'session-present',
-        reconnectNow: options.shouldReconnectNow,
-      });
-    })
-    .catch((error) => {
-      if (!readCurrentClosedChannel()) {
-        return;
-      }
-      const message = error instanceof Error ? error.message : String(error);
-      options.runtimeDebug('session.mux.channel-closed.control-status.failed', {
-        sessionId: options.sessionId,
-        error: message,
-      });
-      if (options.shouldReconnectNow) {
-        options.scheduleReconnect(options.sessionId, options.reason, true);
-      }
-    });
+export function resolveMuxChannelClosedWithControlStatusRuntime(
+  options: ResolveMuxChannelClosedOptions,
+) {
+  executeResolveMuxChannelClosedWithControlStatus(options);
 }
 
-export function retireRejectedExactChannelRuntime(options: {
-  sessionId: string;
-  channelId: string;
-  sessionName?: string;
-  expectedSessionIdentity?: string;
-  invalidIntent?: SessionMuxOpenIntentError;
-  replySessionIdentity?: string;
-  ws: BridgeTransportSocket;
-  readSessionTerminalChannel: (sessionId: string) => {
-    channelId: string;
-    state: 'opening' | 'open' | 'closing' | 'closed';
-  } | null;
-  writeSessionTerminalChannelState: (sessionId: string, state: 'opening' | 'open' | 'closing' | 'closed') => unknown;
-  pendingSessionTransportOpenIntentsRef: MutableRefObject<Map<string, PendingSessionTransportOpenIntent>>;
-  clearSessionHandshakeTimeout: (sessionId: string) => void;
-  sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
-  onSessionTransportTeardown?: (sessionId: string, reason?: string) => void;
-  updateSessionSync: (id: string, updates: Partial<Session>) => void;
-  emitSessionStatus: (sessionId: string, type: 'closed' | 'error', message?: string) => void;
-  runtimeDebug: (event: string, payload?: Record<string, unknown>) => void;
-}) {
-  const current = options.readSessionTerminalChannel(options.sessionId);
-  if (
-    !current
-    || current.channelId !== options.channelId
-    || current.state !== 'opening'
-  ) {
-    options.runtimeDebug('session.mux.channel-opened.exact-identity-rejection-stale', {
-      sessionId: options.sessionId,
-      channelId: options.channelId,
-      channelState: current?.state || null,
-    });
-    return;
-  }
-
-  options.writeSessionTerminalChannelState(options.sessionId, 'closed');
-  options.clearSessionHandshakeTimeout(options.sessionId);
-  deletePendingSessionTransportOpenIntent(
-    options.pendingSessionTransportOpenIntentsRef.current,
-    options.sessionId,
-  );
-  const message = options.invalidIntent?.message || (options.replySessionIdentity
-    ? 'terminal mux exact session identity mismatch'
-    : 'terminal mux exact session identity missing');
-  options.onSessionTransportTeardown?.(options.sessionId, options.invalidIntent ? message : 'terminal mux exact identity rejected');
-  if (!options.invalidIntent) try {
-    options.sendSocketPayload(options.sessionId, options.ws, JSON.stringify({
-      type: 'mux-channel-close',
-      payload: {
-        channelId: options.channelId,
-        reason: 'terminal mux exact identity rejected',
-      },
-    } satisfies TerminalMuxClientFrame));
-  } catch (error) {
-    options.runtimeDebug('session.mux.channel-opened.exact-close-send-failed', {
-      sessionId: options.sessionId,
-      channelId: options.channelId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-
-  options.updateSessionSync(options.sessionId, buildSessionClosedUpdates(message));
-  options.emitSessionStatus(options.sessionId, 'closed', message);
-  options.runtimeDebug('session.mux.channel-opened.exact-identity-rejected', {
-    sessionId: options.sessionId,
-    channelId: options.channelId,
-    sessionName: options.sessionName,
-    expectedSessionIdentity: options.expectedSessionIdentity,
-    replySessionIdentity: options.replySessionIdentity || null,
-  });
+export function retireRejectedExactChannelRuntime(options: RetireRejectedExactChannelOptions) {
+  executeRetireRejectedExactChannel(options);
 }
 
-export function handleTargetMuxTransportFailureRuntime(options: {
-  anchorSessionId: string;
-  message: string;
-  retryable?: boolean;
-  failedSocket: BridgeTransportSocket;
-  readSessionTargetRuntime: (sessionId: string) => { key?: string; sessionIds: string[] } | null;
-  readSessionTerminalChannel: (sessionId: string) => {
-    state: 'opening' | 'open' | 'closing' | 'closed';
-  } | null;
-  writeSessionTerminalChannelState: (sessionId: string, state: 'opening' | 'open' | 'closing' | 'closed') => unknown;
-  writeSessionTargetTerminalSocket: (sessionId: string, socket: BridgeTransportSocket | null) => unknown;
-  writeSessionTargetTerminalMuxReady: (sessionId: string, ready: boolean) => unknown;
-  clearHeartbeat?: (sessionId: string, heartbeatOptions?: { heartbeatKey?: string }) => void;
-  clearSessionHandshakeTimeout: (sessionId: string) => void;
-  pendingSessionTransportOpenIntentsRef: MutableRefObject<Map<string, PendingSessionTransportOpenIntent>>;
-  updateSessionSync: (id: string, updates: Partial<Session>) => void;
-  scheduleReconnect: (
-    sessionId: string,
-    message: string,
-    retryable?: boolean,
-    reconnectOptions?: { immediate?: boolean; resetAttempt?: boolean; force?: boolean },
-  ) => void;
-  runtimeDebug: (event: string, payload?: Record<string, unknown>) => void;
-}) {
-  const targetRuntime = options.readSessionTargetRuntime(options.anchorSessionId);
-  const targetSessionIds = targetRuntime?.sessionIds?.length
-    ? targetRuntime.sessionIds
-    : [options.anchorSessionId];
-
-  options.failedSocket.reportFailure(options.message);
-  options.writeSessionTargetTerminalMuxReady(options.anchorSessionId, false);
-  options.writeSessionTargetTerminalSocket(options.anchorSessionId, null);
-  const targetKey = typeof targetRuntime?.key === 'string' ? targetRuntime.key : '';
-  if (targetKey && options.clearHeartbeat) {
-    options.clearHeartbeat(options.anchorSessionId, {
-      heartbeatKey: buildTargetTransportHeartbeatKey(targetKey),
-    });
-  }
-  if (options.failedSocket.readyState < WebSocket.CLOSING) {
-    options.failedSocket.close(4000, 'terminal mux target failed');
-  }
-
-  const replaySessionIds: string[] = [];
-  for (const sessionId of targetSessionIds) {
-    const channel = options.readSessionTerminalChannel(sessionId);
-    const pending = getPendingSessionTransportOpenIntent(
-      options.pendingSessionTransportOpenIntentsRef.current,
-      sessionId,
-    );
-    if (!channel || channel.state === 'closed') {
-      if (pending) {
-        options.clearSessionHandshakeTimeout(sessionId);
-        deletePendingSessionTransportOpenIntent(options.pendingSessionTransportOpenIntentsRef.current, sessionId);
-      }
-      continue;
-    }
-
-    options.writeSessionTerminalChannelState(sessionId, 'closed');
-    if (pending) {
-      options.clearSessionHandshakeTimeout(sessionId);
-      deletePendingSessionTransportOpenIntent(options.pendingSessionTransportOpenIntentsRef.current, sessionId);
-    }
-    if (options.retryable === false) {
-      options.scheduleReconnect(sessionId, options.message, false);
-      continue;
-    }
-    options.updateSessionSync(sessionId, buildSessionReconnectingFailureUpdates(options.message, 0));
-    options.writeSessionTerminalChannelState(sessionId, 'opening');
-    replaySessionIds.push(sessionId);
-  }
-
-  if (replaySessionIds.length > 0) {
-    const replayAnchorSessionId = replaySessionIds.includes(options.anchorSessionId)
-      ? options.anchorSessionId
-      : replaySessionIds[0];
-    // Reconnect the anchor with backoff, not an immediate reset loop.
-    // `resetAttempt`/`immediate` used to zero the attempt counter and force a
-    // 0ms delay on EVERY failure, which bypassed computeReconnectDelay and the
-    // handshake attempt cap -> an unbounded tight reconnect loop (daemon saw
-    // 3 sockets created/closed in a cycle). Keeping the attempt counter makes
-    // the first failure reconnect right away (attempt 0 -> delay 0) and every
-    // following failure back off exponentially.
-    options.scheduleReconnect(replayAnchorSessionId, options.message, true, {
-      immediate: false,
-      resetAttempt: false,
-      force: true,
-    });
-  }
-
-  options.runtimeDebug('session.mux.target-transport-failed', {
-    anchorSessionId: options.anchorSessionId,
-    message: options.message,
-    affectedSessionCount: replaySessionIds.length,
-    replaySessionIds,
-  });
+export function handleTargetMuxTransportFailureRuntime(
+  options: HandleTargetMuxTransportFailureOptions,
+) {
+  executeHandleTargetMuxTransportFailure(options);
 }
 
-export function routeTargetSocketFailureRuntime(options: {
-  targetKey: string;
-  failedSocket: BridgeTransportSocket;
-  message: string;
-  readTargetTransportRuntime: (targetKey: string) => NetworkProbeTargetRuntime | null;
-  writeTargetTerminalSocket: (targetKey: string, socket: BridgeTransportSocket | null) => unknown;
-  writeTargetTerminalMuxReady: (targetKey: string, ready: boolean) => unknown;
-  clearHeartbeat: (sessionId: string, heartbeatOptions?: { heartbeatKey?: string }) => void;
-  handleAnchoredFailure: (anchorSessionId: string) => void;
-  runtimeDebug: (event: string, payload?: Record<string, unknown>) => void;
-}) {
-  const targetRuntime = options.readTargetTransportRuntime(options.targetKey);
-  if (!targetRuntime || targetRuntime.terminalTransport !== options.failedSocket) {
-    options.runtimeDebug('session.mux.target-transport-failure.stale-generation', {
-      targetKey: options.targetKey,
-      message: options.message,
-    });
-    return 'stale' as const;
-  }
-  const anchorSessionId = targetRuntime.sessionIds.find((sessionId) => sessionId.trim()) || null;
-  if (anchorSessionId) {
-    options.handleAnchoredFailure(anchorSessionId);
-    return 'anchored' as const;
-  }
-
-  options.failedSocket.reportFailure(options.message);
-  options.writeTargetTerminalMuxReady(options.targetKey, false);
-  options.writeTargetTerminalSocket(options.targetKey, null);
-  options.clearHeartbeat(options.targetKey, {
-    heartbeatKey: buildTargetTransportHeartbeatKey(options.targetKey),
-  });
-  if (options.failedSocket.readyState < WebSocket.CLOSING) {
-    options.failedSocket.close(4000, 'terminal mux target failed');
-  }
-  options.runtimeDebug('session.mux.target-transport-failed', {
-    targetKey: options.targetKey,
-    message: options.message,
-    affectedSessionCount: 0,
-    replaySessionIds: [],
-  });
-  return 'idle-retired' as const;
+export function routeTargetSocketFailureRuntime(options: RouteTargetSocketFailureOptions) {
+  return executeRouteTargetSocketFailure(options);
 }
 
-interface NetworkProbeTargetRuntime {
-  key: string;
-  sessionIds: string[];
-  terminalTransport: BridgeTransportSocket | null;
-}
+type NetworkProbeTargetRuntime = NetworkProbeTargetRuntimeView;
 
 export interface TargetNetworkProbeOutcome {
   targetKey: string;
@@ -510,20 +178,11 @@ export function notifyTargetNetworkSignalRuntime(options: {
     options.wakeScheduledReconnects?.();
   }
 
-  // A client network-generation change invalidates every physical transport
-  // assumption built on the previous local network (WiFi/cellular/VPN/IP set).
-  // Retire each exact socket immediately through the single target failure
-  // owner instead of waiting for a bounded probe that is only meaningful
-  // within one generation. Same-generation signals keep the conservative
-  // probe path below.
   if (!foreground && options.signal.fingerprintChanged === true) {
     const message = `client network generation changed to ${options.signal.networkGeneration ?? 'unknown'}`;
     for (const targetRuntime of options.targetRuntimes) {
       const socket = targetRuntime.terminalTransport;
-      if (!socket) {
-        continue;
-      }
-      if (socket.transportOwnership === 'service') {
+      if (!socket || socket.transportOwnership === 'service') {
         continue;
       }
       options.submitTargetSocketFailure(targetRuntime.key, socket, message);
@@ -539,17 +198,9 @@ export function notifyTargetNetworkSignalRuntime(options: {
 
   for (const targetRuntime of options.targetRuntimes) {
     const socket = targetRuntime.terminalTransport;
-    if (!socket) {
+    if (!socket || socket.transportOwnership === 'service') {
       continue;
     }
-    // Service-owned transports run their probe/heartbeat inside the native
-    // owner; a JS mux-ping would be rejected as an unsupported channel frame
-    // and tear the transport down. Skip the JS probe for those targets.
-    if (socket.transportOwnership === 'service') {
-      continue;
-    }
-    // A closed managed mux is already conclusive. Only OPEN sockets need
-    // handshake confirmation before sending the active and standby probes.
     if (foreground && (!socket.probeStandbyPaths || socket.readyState === WebSocket.CONNECTING
       || (socket.readyState === WebSocket.OPEN && !socket.probeStandbyPaths()))) continue;
     const result = options.targetNetworkProbeRuntime.probe({
@@ -605,9 +256,7 @@ export function createSessionTransportOrchestrationRuntime(options: {
   runtimeDebug: (event: string, payload?: Record<string, unknown>) => void;
   sessionHandshakeTimeoutMs: number;
   sessionTerminalReadyTimeoutMs?: number;
-  /** Relay-assigned device id of this client (from bridge settings). */
   clientDeviceId?: string;
-  /** Client-local reliable-input settle for a torn-down per-session transport; owned by the message runtime. */
   onSessionTransportTeardown?: (sessionId: string, reason?: string) => void;
   refs: {
     pendingSessionTransportOpenIntentsRef: MutableRefObject<Map<string, PendingSessionTransportOpenIntent>>;
@@ -878,7 +527,6 @@ export function createSessionTransportOrchestrationRuntime(options: {
       readRequestedTerminalGeometry: options.readRequestedTerminalGeometry,
     });
   };
-  // Retained for direct (non-mux) transport binding; current WIP flow routes through the mux lifecycle.
   void bindSessionTransportSocketLifecycle;
 
   const buildMuxChannelCallbacks = (sessionId: string, ws: BridgeTransportSocket) => {
@@ -1089,7 +737,6 @@ export function createSessionTransportOrchestrationRuntime(options: {
     });
   };
 
-
   const daemonConnection = createClientDaemonConnection({
     readSessionTransportResource: options.readSessionTransportResource,
     readTargetTerminalSocket: options.readTargetTerminalSocket,
@@ -1101,10 +748,6 @@ export function createSessionTransportOrchestrationRuntime(options: {
       });
     },
     openSessionTargetTransport: ({ sessionId, host, debugScope, finalizeFailure }) => {
-      // `connect` is the explicit first/config connection: it binds. Every
-      // `reconnect`/open-intent path first tries to reattach the existing native
-      // route. The native factory admits a bind only when the known route is
-      // missing or incompatible with the current connection configuration.
       const ws = options.openDaemonTargetTransportSocket(host, {
         mode: debugScope === 'connect' ? 'bind' : 'reattach',
       });
@@ -1187,9 +830,7 @@ export function createSessionTransportOrchestrationRuntime(options: {
     }, options.sessionHandshakeTimeoutMs);
   };
 
-  function settleInvalidOpenIntent(
-    details: InvalidSessionMuxOpenIntent,
-  ) {
+  function settleInvalidOpenIntent(details: InvalidSessionMuxOpenIntent) {
     retireRejectedExactChannelRuntime({
       ...details,
       readSessionTerminalChannel: options.readSessionTerminalChannel,
@@ -1205,11 +846,6 @@ export function createSessionTransportOrchestrationRuntime(options: {
   }
 
   function openSessionMuxChannelByIntent(intent: PendingSessionTransportOpenIntent) {
-    // The mux handshake timeout is NOT started here: it would count socket
-    // candidate attempts (up to ~13.9s serial) against a 4s budget and cut
-    // healthy-but-slow candidates. It is started from the socket onopen
-    // (mux-hello) path and from the already-open branches of the open runtime
-    // so it only covers hello -> mux-ready -> channel-open -> allocated.
     options.clearSessionHandshakeTimeout(intent.sessionId);
     openSessionMuxChannelByIntentRuntime({
       intent,
@@ -1339,7 +975,6 @@ export function createSessionTransportOrchestrationRuntime(options: {
     });
   };
 
-
   const handleReconnectBeforeConnectSend = (sessionId: string, sessionName: string) => {
     handleReconnectBeforeConnectSendRuntime({
       sessionId,
@@ -1372,8 +1007,8 @@ export function createSessionTransportOrchestrationRuntime(options: {
   const buildReconnectTransportOpenIntentOptions = (
     sessionId: string,
     host: Host,
-  ): QueueSessionTransportOpenIntentOptions => {
-    return buildReconnectTransportOpenIntentOptionsRuntime({
+  ): QueueSessionTransportOpenIntentOptions => (
+    buildReconnectTransportOpenIntentOptionsRuntime({
       sessionId,
       host,
       handleReconnectBeforeConnectSend,
@@ -1386,14 +1021,14 @@ export function createSessionTransportOrchestrationRuntime(options: {
       updateSessionSync: (_id, updates) => {
         options.updateSessionSync(_id, updates);
       },
-    });
-  };
+    })
+  );
 
   const buildConnectTransportOpenIntentOptions = (
     sessionId: string,
     host: Host,
-  ): QueueSessionTransportOpenIntentOptions => {
-    return buildConnectTransportOpenIntentOptionsRuntime({
+  ): QueueSessionTransportOpenIntentOptions => (
+    buildConnectTransportOpenIntentOptionsRuntime({
       sessionId,
       host,
       applyTransportOpenLiveFailureEffects,
@@ -1404,8 +1039,8 @@ export function createSessionTransportOrchestrationRuntime(options: {
       updateSessionSync: (_id, updates) => {
         options.updateSessionSync(_id, updates);
       },
-    });
-  };
+    })
+  );
 
   function queueReconnectTransportOpenIntent(sessionId: string, host: Host) {
     queueTransportOpenIntentRuntime({
@@ -1422,7 +1057,6 @@ export function createSessionTransportOrchestrationRuntime(options: {
     queueTransportOpenIntentRuntime({
       sessionId,
       host,
-      
       mode: 'connect',
       queueSessionTransportOpenIntent,
       buildReconnectTransportOpenIntentOptions,
@@ -1430,8 +1064,8 @@ export function createSessionTransportOrchestrationRuntime(options: {
     });
   };
 
-  const sendTerminalResize = (sessionId: string, cols?: number | null, rows?: number | null, widthMode?: TerminalWidthMode) => {
-    return sendTerminalResizeRuntime({
+  const sendTerminalResize = (sessionId: string, cols?: number | null, rows?: number | null, widthMode?: TerminalWidthMode) => (
+    sendTerminalResizeRuntime({
       sessionId,
       ws: daemonConnection.readSessionSocket(sessionId),
       sendSocketPayload: options.sendSocketPayload,
@@ -1439,8 +1073,8 @@ export function createSessionTransportOrchestrationRuntime(options: {
       cols,
       rows,
       widthMode,
-    });
-  };
+    })
+  );
 
   return {
     cleanupControlSocket,

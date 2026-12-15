@@ -1,24 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  decideRow,
   formatRemoteWindowAppName,
-  isDesktopDisplayTarget,
   projectHostStreamCatalog,
-  readRememberedStreamTarget,
-  resolveStreamTargetSelectionDecision,
   readRemoteStreamHistory,
   resolveHostStreamCapability,
   resolveSessionSemanticDaemonId,
   sessionSemanticOwnersMatch,
   type RemoteStreamHistoryEntry,
 } from '@zterm/shared';
-import { TRAVERSAL_ROUTE_DIAGNOSTIC_LABEL_TABLE } from '@zterm/shared/connection/traversal/route-diagnostics';
-import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
 import { WORKSPACE_PICKER_BACK } from '../hooks/useWorkspaceEditorBack';
 import { AmbientButton } from '../components/ambient';
 import { readRemoteWindowHostApp } from '../components/terminal/remote-window-overlay-storage';
-import { AmbientInput } from '../components/ambient';
-import { hasRelayRtcCandidate } from '../lib/home-connection-projection';
 import { useFrozenEntryOrder } from '../lib/frozen-list-order';
 import { formatServerDisplayLabel } from '../lib/server-identity';
 import {
@@ -32,13 +24,7 @@ import type { Host, RemoteWindowStreamTargetManifest, TraversalRelayDeviceSnapsh
 import {
   resolveWorkspaceStreamTarget,
   resolveWorkspaceVirtualDisplaySize,
-  isWorkspaceVirtualDisplayTarget,
   validateWorkspaceVirtualDisplaySize,
-  VIRTUAL_DISPLAY_DIMENSION_MIN,
-  VIRTUAL_DISPLAY_DIMENSION_MAX,
-  VIRTUAL_DISPLAY_AREA_MAX,
-  VIRTUAL_DISPLAY_TARGET_TITLE,
-  WORKSPACE_PICKER_KIND_OPTIONS,
   type WorkspaceStreamTargetKind,
 } from './workspace-stream-target';
 
@@ -46,29 +32,15 @@ export type { ConnectionsHomeActiveSession } from './connections-page-helpers';
 import {
   NETWORK_POLICY_OPTIONS,
   buildConnectionsActiveSessionIdentityKey,
-  classifyDirectRouteKind,
   getSessionStateSortRank,
-  resolveStreamCatalogPostLoadLaunchMode,
-  resolveActiveStreamTarget,
-  resolveHomeStreamTarget,
   resolveStreamCatalogRetryDelayMs,
-  resolveStreamMachineActivationAction,
-  type StreamCatalogPostLoadLaunchMode,
-  type StreamMachineActivationAction,
   computeServerProbabilityScore,
   contentStyle,
-  getHostBadge,
-  getHostEndpoint,
   getServerPrefKey,
-  getSessionEndpoint,
   getSessionLabel,
-  getSessionStateColor,
-  getSessionStateLabel,
-  HomeBadge,
   isIpLikeServerLabel,
   isTransientStreamCatalogError,
   pageStyle,
-  PlusGlyph,
   readAutoResumeStreamEnabled,
   readLastStreamSession,
   readServerAliases,
@@ -76,34 +48,27 @@ import {
   resolvePreferredServerName,
   sectionHeaderStyle,
   sectionTitleStyle,
-  ServerGlyph,
   SettingsGlyph,
   writeAutoResumeStreamEnabled,
   writeServerAliases,
   writeServerUsage,
   type ConnectionsHomeActiveSession,
-  type HostHealthMediaLoad,
   type HostActiveStreamSummary,
   type LastStreamSessionRecord,
   type ServerUsageRecord,
 } from './connections-page-helpers';
+import {
+  CONNECTIONS_STREAM_CATALOG_POST_LOAD_CHIPS,
+  CONNECTIONS_STREAM_MACHINE_ACTIVATION_CHIPS,
+  CONNECTIONS_WORKSPACE_PICKER_BACK_CHIPS,
+  CONNECTIONS_WORKSPACE_PICKER_CONTENT_CHIPS,
+  CONNECTIONS_WORKSPACE_TARGET_ADMISSION_CHIPS,
+} from './connections-page-chips';
+import { useConnectionsHostHealthProbe } from './useConnectionsHostHealthProbe';
+import { ConnectionsWorkspacePickerSection } from './ConnectionsWorkspacePickerSection';
+import { ConnectionsSavedServersSection } from './ConnectionsSavedServersSection';
 
 let coldStartAutoResumeConsumed = false;
-
-const WORKSPACE_PICKER_BACK_TABLE = [
-  { source: false, size: undefined, to: 'overview' },
-  { source: true, size: false, to: 'sources' },
-  { source: true, size: true, to: 'targets' },
-] as const;
-
-const WORKSPACE_CONTENT_TABLE = [
-  { kind: 'tui', list: true, min: 0, max: Infinity, action: 'list' },
-  { kind: 'tui', list: false, min: 0, max: 0, action: 'open' },
-  { kind: 'tui', list: false, min: 1, max: 1, action: 'resume' },
-  { kind: 'tui', list: false, min: 2, max: Infinity, action: 'choose' },
-  { kind: 'stream', list: undefined, min: 0, max: Infinity, action: 'catalog' },
-  { kind: 'host-browser', list: undefined, min: 0, max: Infinity, action: 'catalog' },
-] as const;
 
 const homeCardGrid = {
   display: 'grid',
@@ -116,9 +81,6 @@ const homeAction = {
 const homeTitle = {
   display: 'block', fontSize: '15px', fontWeight: 900, whiteSpace: 'normal', overflowWrap: 'anywhere',
 } as const;
-const homeEndpoint = {
-  ...homeTitle, marginTop: '4px', fontSize: '12px', fontWeight: 500, color: mobileTheme.colors.lightMuted,
-};
 
 interface ConnectionsPageProps {
   workspacePicker?: boolean;
@@ -142,46 +104,6 @@ interface ConnectionsPageProps {
   focusSettingsButtonNonce?: number;
   onFocusSettingsButtonConsumed?: () => void;
 }
-
-
-
-
-interface StreamMachineActivationBehaviorContext {
-  readonly selectTarget: () => void;
-  readonly reloadCatalogIfBound: () => void;
-  readonly prepareHost: () => void;
-}
-
-const STREAM_MACHINE_ACTIVATION_OPERATORS: Readonly<
-  Record<StreamMachineActivationAction, (ctx: StreamMachineActivationBehaviorContext) => void>
-> = Object.freeze({
-  'select-and-reload': (ctx) => {
-    ctx.selectTarget();
-    ctx.reloadCatalogIfBound();
-  },
-  'select-only': (ctx) => {
-    ctx.selectTarget();
-  },
-  'prepare-host': (ctx) => {
-    ctx.prepareHost();
-  },
-  noop: () => {},
-});
-
-interface StreamCatalogPostLoadBehaviorContext {
-  readonly openActiveTarget: () => void;
-  readonly resumeSaved: () => void;
-  readonly autoEnterDefault: () => void;
-}
-
-const STREAM_CATALOG_POST_LOAD_OPERATORS: Readonly<
-  Record<StreamCatalogPostLoadLaunchMode, (ctx: StreamCatalogPostLoadBehaviorContext) => void>
-> = Object.freeze({
-  'open-active-target': (ctx) => ctx.openActiveTarget(),
-  'resume-saved': (ctx) => ctx.resumeSaved(),
-  'auto-enter-default': (ctx) => ctx.autoEnterDefault(),
-  none: () => {},
-});
 
 export function ConnectionsPage({
   workspacePicker = false,
@@ -273,7 +195,7 @@ export function ConnectionsPage({
     [orderedActiveSessions, streamControlSessions],
   );
   const [streamHistory] = useState<RemoteStreamHistoryEntry[]>(() => readRemoteStreamHistory());
-  const [hostHealthByKey, setHostHealthByKey] = useState<Record<string, HostHealthMediaLoad & { mediaAvailable?: boolean }>>({});
+  const hostHealthByKey = useConnectionsHostHealthProbe(savedConnections);
 
   const resolveHostCanStream = useCallback((host: Host | null, relayDevice?: TraversalRelayDeviceSnapshot | null): boolean => {
     const health = host ? hostHealthByKey[host.id] : undefined;
@@ -368,6 +290,13 @@ export function ConnectionsPage({
     failed: Boolean(streamTargetsError),
     targetCount: currentStreamTargets?.length,
   });
+
+  const [lastStreamSession] = useState<LastStreamSessionRecord | null>(() => readLastStreamSession());
+  const [autoResumeStream, setAutoResumeStream] = useState<boolean>(() => readAutoResumeStreamEnabled());
+  const [networkPolicy, setNetworkPolicy] = useState<RemoteWindowNetworkPolicy>(() => readStoredNetworkPolicy());
+  const pendingResumeRecordRef = useRef<LastStreamSessionRecord | null>(null);
+  const didAutoResumeOnMountRef = useRef(false);
+
   useLayoutEffect(() => {
     if (currentCatalogSessionRef.current && !catalogSessionId) {
       pendingActiveTargetRef.current = null;
@@ -390,11 +319,8 @@ export function ConnectionsPage({
   }, [allStreamLookupSessions, resolvedStreamMachine, selectedStreamTarget]);
 
   useEffect(() => {
-    if (workspacePicker) return;
-    if (typeof window === 'undefined') return;
-    if (window.scrollY > 0 || window.scrollX > 0) {
-      window.scrollTo(0, 0);
-    }
+    if (workspacePicker || typeof window === 'undefined') return;
+    if (window.scrollY > 0 || window.scrollX > 0) window.scrollTo(0, 0);
     if (document.documentElement.scrollTop > 0 || document.documentElement.scrollLeft > 0) {
       document.documentElement.scrollTop = 0;
       document.documentElement.scrollLeft = 0;
@@ -448,91 +374,6 @@ export function ConnectionsPage({
     }
   };
 
-  const [lastStreamSession] = useState<LastStreamSessionRecord | null>(() => readLastStreamSession());
-  const [autoResumeStream, setAutoResumeStream] = useState<boolean>(() => readAutoResumeStreamEnabled());
-  const [networkPolicy, setNetworkPolicy] = useState<RemoteWindowNetworkPolicy>(() => readStoredNetworkPolicy());
-  const pendingResumeRecordRef = useRef<LastStreamSessionRecord | null>(null);
-  const didAutoResumeOnMountRef = useRef(false);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof fetch !== 'function') return undefined;
-    if (savedConnections.length === 0) return undefined;
-    let cancelled = false;
-    const probeSingleCandidate = async (candidateHost: string, port: number, expectedDaemonId: string): Promise<(HostHealthMediaLoad & { mediaAvailable?: boolean }) | null> => {
-      const startedAt = Date.now();
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 1500);
-      try {
-        const res = await fetch(`http://${candidateHost}:${port}/health`, {
-          signal: controller.signal,
-        });
-        if (!res.ok) return null;
-        const data = (await res.json()) as {
-          daemonHostId?: string;
-          mediaAvailable?: boolean;
-          mediaLoad?: Partial<HostHealthMediaLoad>;
-        };
-        if (expectedDaemonId && data?.daemonHostId && data.daemonHostId !== expectedDaemonId) return null;
-        const ml = data?.mediaLoad;
-        if (!ml && typeof data?.mediaAvailable !== 'boolean') return null;
-        return {
-          probedHost: candidateHost,
-          routeKind: classifyDirectRouteKind(candidateHost),
-          rttMs: Math.max(1, Date.now() - startedAt),
-          ...(typeof data?.mediaAvailable === 'boolean' ? { mediaAvailable: data.mediaAvailable } : {}),
-          onlineClients: Number(ml?.onlineClients ?? 0),
-          activeEncoders: Number(ml?.activeEncoders ?? 0),
-          activeStreamsCount: Number(ml?.activeStreamsCount ?? 0),
-          totalOutboundMbps: Number(ml?.totalOutboundMbps ?? 0),
-          maxUplinkMbps: Number(ml?.maxUplinkMbps ?? 24),
-          activeStreams: Array.isArray(ml?.activeStreams) ? ml.activeStreams : [],
-        };
-      } catch {
-        return null;
-      } finally {
-        window.clearTimeout(timer);
-      }
-    };
-    const probeAll = async () => {
-      const updates: Record<string, HostHealthMediaLoad> = {};
-      await Promise.all(
-        savedConnections.map(async (host) => {
-          const bridgePort = host.bridgePort || DEFAULT_BRIDGE_PORT;
-          const candidateSet = new Set<string>();
-          if (host.bridgeHost?.trim()) candidateSet.add(host.bridgeHost.trim());
-          if (host.tailscaleHost?.trim()) candidateSet.add(host.tailscaleHost.trim());
-          if (host.ipv4Host?.trim()) candidateSet.add(host.ipv4Host.trim());
-          for (const c of host.relayEndpointCandidates || []) {
-            if ((c.kind === 'lan' || c.kind === 'tailscale') && c.host?.trim()) {
-              candidateSet.add(c.host.trim());
-            }
-          }
-          const candidates = Array.from(candidateSet);
-          if (candidates.length === 0) return;
-          const results = await Promise.all(
-            candidates.map((cand) => probeSingleCandidate(cand, bridgePort, resolveSessionSemanticDaemonId(host))),
-          );
-          const reachable = results.filter((r): r is HostHealthMediaLoad => r !== null);
-          if (reachable.length === 0) return;
-          reachable.sort((a, b) => a.rttMs - b.rttMs);
-          updates[host.id] = reachable[0]!;
-        }),
-      );
-      if (!cancelled) {
-        setHostHealthByKey(updates);
-      }
-    };
-    void probeAll();
-    const interval = window.setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      void probeAll();
-    }, 10_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-    };
-  }, [savedConnections]);
-
   const launchStreamTarget = (sessionId: string, target: RemoteWindowStreamTargetManifest) => {
     if (currentCatalogSessionRef.current !== sessionId) return;
     onConnectStreamTarget?.(sessionId, target);
@@ -540,7 +381,6 @@ export function ConnectionsPage({
 
   const readMachineSuccessfulApp = (machine: { key: string; sessionId: string | null; host: Host | null }) => {
     const session = allStreamLookupSessions.find((item) => item.id === machine.sessionId);
-    // Same identity passed by TerminalPage to the overlay, including legacy sessions without daemonHostId.
     const hostId = session?.daemonHostId || session?.hostId || machine.host?.daemonHostId || machine.host?.relayHostId;
     return hostId ? readRemoteWindowHostApp(hostId) : null;
   };
@@ -558,19 +398,21 @@ export function ConnectionsPage({
     shouldReloadBoundCatalog: boolean,
     fallbackSelectWhenUnprepared: boolean,
   ) => {
-    const action = resolveStreamMachineActivationAction({
+    const effectPlan = CONNECTIONS_STREAM_MACHINE_ACTIVATION_CHIPS.run(undefined, {
       hasSessionId: Boolean(machine.sessionId),
       shouldReloadBoundCatalog,
       canPrepareHost: Boolean(machine.host && onPrepareStreamHost),
       fallbackSelectWhenUnprepared,
     });
-    STREAM_MACHINE_ACTIVATION_OPERATORS[action]({
-      selectTarget: () => setSelectedStreamTarget(machine),
-      reloadCatalogIfBound: () => {
-        if (machine.sessionId) void loadStreamTargets(machine.sessionId, 0, machine.host);
-      },
-      prepareHost: () => triggerPrepareStreamHost(machine),
-    });
+    if (effectPlan.shouldSelectTarget) {
+      setSelectedStreamTarget(machine);
+    }
+    if (effectPlan.shouldReloadCatalog && machine.sessionId) {
+      void loadStreamTargets(machine.sessionId, 0, machine.host);
+    }
+    if (effectPlan.shouldPrepareHost) {
+      triggerPrepareStreamHost(machine);
+    }
   };
 
   const handleResumeLastStream = (record: LastStreamSessionRecord) => {
@@ -652,66 +494,33 @@ export function ConnectionsPage({
       }
       setStreamTargetSnapshot({ sessionId, targets: response.targets });
       if (workspacePicker) return;
-      const catalog = projectHostStreamCatalog({
-        available: currentCatalogSessionRef.current === sessionId,
-        targetCount: response.targets.length,
-      });
-      if (!catalog.availableOperations.includes('startStream') && !pendingActiveTargetRef.current) {
-        pendingResumeRecordRef.current = null;
-        autoEnterStreamRef.current = false;
-        return;
-      }
-      const launchMode = resolveStreamCatalogPostLoadLaunchMode({
+
+      const decision = CONNECTIONS_STREAM_CATALOG_POST_LOAD_CHIPS.run(undefined, {
+        sessionAvailable: currentCatalogSessionRef.current === sessionId,
+        sessionId,
+        hostKey: resolvedStreamMachine?.key || sessionId,
+        machineHost: resolvedStreamMachine?.host ?? null,
+        targets: response.targets,
         canConnect: Boolean(onConnectStreamTarget),
-        hasPendingResume: Boolean(pendingResumeRecordRef.current),
+        pendingActiveTarget: pendingActiveTargetRef.current,
+        pendingResumeRecord: pendingResumeRecordRef.current,
         hasAutoEnter: Boolean(autoEnterStreamRef.current),
-        hasPendingActiveTarget: Boolean(pendingActiveTargetRef.current),
+        successfulApp: resolvedStreamMachine ? readMachineSuccessfulApp(resolvedStreamMachine) : null,
       });
-      STREAM_CATALOG_POST_LOAD_OPERATORS[launchMode]({
-        openActiveTarget: () => {
-          const intent = pendingActiveTargetRef.current;
-          pendingActiveTargetRef.current = null;
-          if (!intent) return;
-          const matched = resolveActiveStreamTarget(response.targets, intent.targetId);
-          if (!resolvedStreamMachine?.host || !sessionSemanticOwnersMatch(intent.host, resolvedStreamMachine.host)) {
-            setStreamSelectionError('活跃串流目标所属主机已变化，请重新选择');
-            return;
-          }
-          if (!matched) {
-            setStreamSelectionError(intent.targetId?.trim()
-              ? '活跃串流目标已消失或身份不唯一，请从目录重新选择'
-              : '活跃串流目标缺少身份，请从目录手动选择');
-            return;
-          }
-          launchStreamTarget(sessionId, matched);
-        },
-        resumeSaved: () => {
-          const record = pendingResumeRecordRef.current;
-          pendingResumeRecordRef.current = null;
-          if (!record) return;
-          const successfulApp = resolvedStreamMachine ? readMachineSuccessfulApp(resolvedStreamMachine) : null;
-          const matched = resolveHomeStreamTarget(response.targets, successfulApp, record, () => null);
-          if (matched) {
-            launchStreamTarget(sessionId, matched);
-          } else if (successfulApp) {
-            setStreamSelectionError('上次成功串流的 App 已消失或窗口不唯一，请从目录重新选择');
-          }
-        },
-        autoEnterDefault: () => {
-          autoEnterStreamRef.current = false;
-          const hostKey = resolvedStreamMachine?.key || sessionId;
-          const successfulApp = resolvedStreamMachine ? readMachineSuccessfulApp(resolvedStreamMachine) : null;
-          const defaultTarget = resolveHomeStreamTarget(response.targets, successfulApp, null, () => resolveStreamTargetSelectionDecision({
-            targets: response.targets,
-            remembered: readRememberedStreamTarget(hostKey),
-          }));
-          if (defaultTarget && !isDesktopDisplayTarget(defaultTarget)) {
-            launchStreamTarget(sessionId, defaultTarget);
-          } else if (successfulApp && !defaultTarget) {
-            setStreamSelectionError('上次成功串流的 App 已消失或窗口不唯一，请从目录重新选择');
-          }
-        },
-      });
+      if (decision.consumePendingActiveTarget) {
+        pendingActiveTargetRef.current = null;
+      }
+      if (decision.consumePendingResume) {
+        pendingResumeRecordRef.current = null;
+      }
+      if (decision.consumeAutoEnter) {
+        autoEnterStreamRef.current = false;
+      }
+      if (decision.errorMessage) {
+        setStreamSelectionError(decision.errorMessage);
+      } else if (decision.outcome === 'launch' && decision.target) {
+        launchStreamTarget(sessionId, decision.target);
+      }
     } catch (error) {
       if (streamLoadGenRef.current !== reqGen) {
         return;
@@ -774,6 +583,23 @@ export function ConnectionsPage({
     setEntryMode('tui');
   };
 
+  const recordServerUsage = (host: Host) => {
+    const key = getServerPrefKey(host);
+    setServerUsage((current) => {
+      const prev = current[key];
+      const next = {
+        ...current,
+        [key]: {
+          count: (prev?.count ?? 0) + 1,
+          lastUsedAt: Date.now(),
+          ...(prev?.pinned ? { pinned: true } : {}),
+        },
+      };
+      writeServerUsage(next);
+      return next;
+    });
+  };
+
   const handleSelectStreamServer = (host: Host, activeStream?: HostActiveStreamSummary) => {
     setStreamSelectionError(null);
     pendingActiveTargetRef.current = activeStream ? { host, targetId: activeStream.targetId } : null;
@@ -802,8 +628,6 @@ export function ConnectionsPage({
     triggerPrepareStreamHost({ key, label, host });
   };
 
-  // Freeze server card order on page entry: sorted once with smoothed usage/recency
-  // score, never reshuffled while the user is interacting with the page.
   const entryNowMsRef = useRef<number>(Date.now());
   const orderedSavedConnections = useFrozenEntryOrder(
     savedConnections,
@@ -820,34 +644,17 @@ export function ConnectionsPage({
     },
   );
 
-  const recordServerUsage = (host: Host) => {
-    const key = getServerPrefKey(host);
-    setServerUsage((current) => {
-      const prev = current[key];
-      const next = {
-        ...current,
-        [key]: {
-          count: (prev?.count ?? 0) + 1,
-          lastUsedAt: Date.now(),
-          ...(prev?.pinned ? { pinned: true } : {}),
-        },
-      };
-      writeServerUsage(next);
-      return next;
-    });
-  };
-
   const handleOpenServerWithUsage = (host: Host) => {
     recordServerUsage(host);
     onOpenSavedConnection?.(host);
   };
 
-  const source = savedConnections.find(host => host.id === sourceId);
+  const source = savedConnections.find((host) => host.id === sourceId);
   const tuiHost = workspacePickerKind === 'tui' ? source : undefined;
-  const sourceSessions = source ? orderedActiveSessions.filter(item =>
+  const sourceSessions = source ? orderedActiveSessions.filter((item) =>
     item.state === 'connected' && sessionSemanticOwnersMatch(source, item)) : [];
   const workspacePickerTargets = workspacePickerKind === 'host-browser'
-    ? currentStreamTargets?.filter(target => resolveWorkspaceStreamTarget([target], target.streamTargetId, 'host-browser'))
+    ? currentStreamTargets?.filter((target) => resolveWorkspaceStreamTarget([target], target.streamTargetId, 'host-browser'))
     : currentStreamTargets;
   const pickerError = workspacePickerError || streamConnectError || streamTargetsError;
   const workspacePickerLoading = !pickerError && (!catalogSessionId || streamTargetsLoading);
@@ -872,14 +679,19 @@ export function ConnectionsPage({
   };
 
   const backWorkspacePicker = () => {
-    const plan = decideRow(WORKSPACE_PICKER_BACK_TABLE, row =>
-      row.source === Boolean(source) && (row.size === undefined || row.size === Boolean(workspaceVirtualCandidate)));
+    const destination = CONNECTIONS_WORKSPACE_PICKER_BACK_CHIPS.run(undefined, {
+      hasSource: Boolean(source),
+      hasVirtualCandidate: Boolean(workspaceVirtualCandidate),
+    });
     const actions = {
       overview: cancelWorkspacePicker,
       sources: clearWorkspaceContent,
-      targets: () => { setWorkspaceVirtualCandidate(null); setWorkspaceVirtualError(null); },
+      targets: () => {
+        setWorkspaceVirtualCandidate(null);
+        setWorkspaceVirtualError(null);
+      },
     };
-    actions[plan.to]();
+    actions[destination]();
   };
 
   useLayoutEffect(() => {
@@ -897,30 +709,38 @@ export function ConnectionsPage({
   }, [workspacePicker, sourceId, source]);
 
   const chooseWorkspacePickerKind = (host: Host, selectedKind: 'tui' | WorkspaceStreamTargetKind) => {
-    const plan = decideRow(WORKSPACE_CONTENT_TABLE, row => row.kind === selectedKind
-      && (row.list === undefined || row.list === Boolean(onListWorkspaceSessions))
-      && sourceSessions.length >= row.min && sourceSessions.length <= row.max);
+    const action = CONNECTIONS_WORKSPACE_PICKER_CONTENT_CHIPS.run(undefined, {
+      selectedKind,
+      canListWorkspaceSessions: Boolean(onListWorkspaceSessions),
+      activeSourceSessionCount: sourceSessions.length,
+    });
     setWorkspacePickerKind(selectedKind);
     const epoch = ++tuiListEpoch.current;
     onCancelWorkspaceSession?.();
     setRemoteNames(null);
     setWorkspacePickerError(null);
-    if (plan.action !== 'catalog') dismissStreamCatalog();
-    switch (plan.action) {
+    if (action !== 'catalog') dismissStreamCatalog();
+    switch (action) {
       case 'list':
-        void onListWorkspaceSessions!(host).then(names => {
+        void onListWorkspaceSessions!(host).then((names) => {
           if (epoch === tuiListEpoch.current) setRemoteNames(names);
-        }, error => {
+        }, (error) => {
           if (epoch === tuiListEpoch.current) setWorkspacePickerError(error instanceof Error ? error.message : String(error));
         });
         return;
-      case 'choose': return;
-      case 'resume': onResumeSession?.(sourceSessions[0]!.id); return;
-      case 'open': onOpenSavedConnection?.(host); return;
-      case 'catalog': break;
+      case 'choose':
+        return;
+      case 'resume':
+        onResumeSession?.(sourceSessions[0]!.id);
+        return;
+      case 'open':
+        onOpenSavedConnection?.(host);
+        return;
+      case 'catalog':
+        break;
     }
     if (selectedStreamTarget?.host?.id === host.id && !pickerError) return;
-    if (!onPrepareStreamHost && !allStreamLookupSessions.some(item => item.state === 'connected' && sessionSemanticOwnersMatch(host, item))) {
+    if (!onPrepareStreamHost && !allStreamLookupSessions.some((item) => item.state === 'connected' && sessionSemanticOwnersMatch(host, item))) {
       setWorkspacePickerError('无法连接此主机，请重试。');
       return;
     }
@@ -936,31 +756,26 @@ export function ConnectionsPage({
     const selectedKind = workspacePickerKind;
     const host = source;
     if (!selectedKind || selectedKind === 'tui' || !host) return;
-    const sessionId = catalogSessionId;
-    if (!sessionId) {
-      setWorkspacePickerError('主机连接已变化，请重新选择主机。');
+    const admission = CONNECTIONS_WORKSPACE_TARGET_ADMISSION_CHIPS.run(undefined, {
+      sessionId: catalogSessionId,
+      selectedKind,
+      target,
+      availableTargets: workspacePickerTargets ?? [],
+    });
+    if (admission.errorMessage) {
+      setWorkspacePickerError(admission.errorMessage);
       return;
     }
-    if (isWorkspaceVirtualDisplayTarget(target)) {
-      const error = validateWorkspaceVirtualDisplaySize(target.videoTarget.windowBoundsTopLeftPx);
-      if (error) {
-        setWorkspacePickerError(error);
-        return;
-      }
-    }
-    const resolved = resolveWorkspaceStreamTarget(workspacePickerTargets ?? [], target.streamTargetId, selectedKind);
-    if (!resolved) {
-      setWorkspacePickerError('目标已消失或身份不唯一，请刷新目录后重新选择。');
-      return;
-    }
-    if (isWorkspaceVirtualDisplayTarget(resolved)) {
-      setWorkspaceVirtualCandidate(resolved);
-      setWorkspaceVirtualWidth(String(resolved.videoTarget.windowBoundsTopLeftPx.width));
-      setWorkspaceVirtualHeight(String(resolved.videoTarget.windowBoundsTopLeftPx.height));
+    if (admission.action === 'open-virtual-sizer' && admission.resolvedTarget) {
+      setWorkspaceVirtualCandidate(admission.resolvedTarget);
+      setWorkspaceVirtualWidth(String(admission.resolvedTarget.videoTarget.windowBoundsTopLeftPx.width));
+      setWorkspaceVirtualHeight(String(admission.resolvedTarget.videoTarget.windowBoundsTopLeftPx.height));
       setWorkspaceVirtualError(null);
       return;
     }
-    onConnectStreamTarget?.(sessionId, resolved, selectedKind, currentStreamTargets ?? undefined);
+    if (admission.action === 'connect-target' && admission.resolvedTarget && catalogSessionId) {
+      onConnectStreamTarget?.(catalogSessionId, admission.resolvedTarget, selectedKind, currentStreamTargets ?? undefined);
+    }
   };
 
   const confirmWorkspaceVirtualDisplay = () => {
@@ -1028,116 +843,44 @@ export function ConnectionsPage({
 
   if (workspacePicker) {
     return (
-      <main data-testid="connections-home" style={{ ...pageStyle, width: '100%', height: '100%', padding: 8, boxSizing: 'border-box', minWidth: 0, minHeight: 0, overflow: 'auto', overflowWrap: 'anywhere' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'safe center', margin: 'auto', width: '100%', maxWidth: 540, minWidth: 0, minHeight: 0, height: '100%', overflow: 'auto' }}>
-          <section aria-label="添加工作区内容" data-testid="workspace-picker" style={{ display: 'grid', gap: 16, padding: 12, minWidth: 0, minHeight: 0, overflow: 'auto' }}>
-            <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 }}>
-              {source && <AmbientButton type="button" onClick={backWorkspacePicker} style={homeAction}>{workspaceVirtualCandidate ? '返回目标' : '返回主机'}</AmbientButton>}
-              <h1 style={{ margin: 0, fontSize: 16, minWidth: 0 }}>{source ? (serverAliases[getServerPrefKey(source)] || resolvePreferredServerName(source, relayDevices)) : '选择主机'}</h1>
-              <AmbientButton type="button" aria-label="取消" onClick={cancelWorkspacePicker} style={homeAction}>取消</AmbientButton>
-            </header>
-            {!source ? (
-              <div data-testid="workspace-picker-host-list" style={{ display: 'grid', gap: 8, minWidth: 0 }}>
-                {orderedSavedConnections.map(host => {
-                  const label = serverAliases[getServerPrefKey(host)] || resolvePreferredServerName(host, relayDevices);
-                  const active = allStreamLookupSessions.find(item => item.state === 'connected' && sessionSemanticOwnersMatch(host, item));
-                  const endpoint = active ? getSessionEndpoint(active) : getHostEndpoint(host, hostHealthByKey[host.id]);
-                  return <AmbientButton key={host.id} type="button" onClick={() => setSourceId(host.id)}
-                    style={{ ...homeAction, minWidth: 0, textAlign: 'left', display: 'grid', justifyContent: 'start' }}>
-                    <span style={homeTitle}>{label}</span>
-                    <span style={homeEndpoint}>{active ? '已连接' : '候选线路'} · {active?.resolvedPath && `${TRAVERSAL_ROUTE_DIAGNOSTIC_LABEL_TABLE[active.resolvedPath]} · `}{endpoint}</span>
-                  </AmbientButton>;
-                })}
-                {savedConnections.length === 0 && <div role="status">暂无已配置主机</div>}
-                {onAddConnection && <AmbientButton type="button" onClick={onAddConnection} style={homeAction}>添加主机</AmbientButton>}
-              </div>
-            ) : !workspaceVirtualCandidate && (
-              <div data-testid="workspace-picker-types" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 96px), 1fr))', gap: 8 }}>
-                {WORKSPACE_PICKER_KIND_OPTIONS.map((option) => (
-                  <AmbientButton key={option.id} type="button" aria-pressed={workspacePickerKind === option.id}
-                    onClick={() => chooseWorkspacePickerKind(source, option.id)}
-                    style={{ ...homeAction, minWidth: 0, outline: workspacePickerKind === option.id ? '2px solid currentColor' : undefined }}>
-                    {option.label}
-                  </AmbientButton>
-                ))}
-              </div>
-            )}
-            {tuiHost ? (
-              <div style={{ display: 'grid', gap: 8 }}>
-                {sourceSessions.map(item => <AmbientButton type="button" key={item.id} style={homeAction}
-                    onClick={() => onResumeSession?.(item.id)}>{getSessionLabel(item)}</AmbientButton>)}
-                {remoteNames?.filter(name => !sourceSessions.some(item => item.sessionName === name))
-                  .map(name => <AmbientButton type="button" key={name} style={homeAction}
-                    onClick={() => onOpenSavedConnection?.(tuiHost, { name })}>{name}</AmbientButton>)}
-                {workspacePickerError ? <div role="alert">{workspacePickerError}</div>
-                  : onListWorkspaceSessions && !remoteNames ? <div role="status">正在读取终端会话…</div> : null}
-                {remoteNames && tuiHost.terminalBackend !== 'rex' && <AmbientButton type="button" style={homeAction}
-                  onClick={() => onOpenSavedConnection?.(tuiHost, { create: true })}>新建终端会话</AmbientButton>}
-              </div>
-            ) : source && workspacePickerKind && workspacePickerKind !== 'tui' && (
-              <div data-testid="workspace-picker-target-list" style={{ minHeight: 0, maxHeight: 'min(60vh, 32rem)', overflowY: 'auto', WebkitOverflowScrolling: 'touch', display: 'grid', alignContent: 'start', gap: 8 }}>
-                {!workspaceVirtualCandidate && <>
-                {workspacePickerLoading ? <div role="status">正在读取主机目录…</div> : null}
-                {pickerError ? <div role="alert" style={{ overflowWrap: 'anywhere' }}>
-                  <div>{pickerError}</div>
-                  {onEditConnection && selectedStreamTarget?.host && <AmbientButton type="button" onClick={() => {
-                    const host = selectedStreamTarget.host;
-                    if (!host) return;
-                    clearWorkspaceContent();
-                    onEditConnection(host);
-                  }} style={homeAction}>编辑主机</AmbientButton>}
-                  {resolvedStreamPendingSession?.state !== 'error' && (
-                    <AmbientButton type="button" onClick={() => chooseWorkspacePickerKind(source, workspacePickerKind)} style={homeAction}>重试</AmbientButton>
-                  )}
-                </div> : null}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 138px), 1fr))', gap: 8 }}>
-                  {workspacePickerTargets?.map(target => (
-                    <AmbientButton key={target.streamTargetId} type="button" data-testid="workspace-picker-target"
-                      onClick={() => connectWorkspacePickerTarget(target)}
-                      style={{ ...homeAction, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, padding: 8, textAlign: 'left' }}>
-                      <span data-testid="workspace-picker-preview" style={{ display: 'grid', placeItems: 'center', width: '100%', aspectRatio: '16 / 9', background: 'var(--zterm-panel-surface)', color: 'var(--zterm-panel-text)', borderRadius: 8 }}>
-                        <svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2">
-                          <rect x="3" y="5" width="26" height="22" rx="4" /><path d="M3 12h26M7 9h2m2 0h2" />
-                        </svg>
-                      </span>
-                      <span style={{ display: 'grid', gridTemplateRows: '20px 18px', minWidth: 0 }}>
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{isWorkspaceVirtualDisplayTarget(target) ? VIRTUAL_DISPLAY_TARGET_TITLE : formatRemoteWindowAppName(target)}</span>
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12 }}>{target.videoTarget.title || target.videoTarget.windowId}</span>
-                      </span>
-                    </AmbientButton>
-                  ))}
-                </div>
-                {!workspacePickerLoading && workspacePickerKind === 'stream' && workspacePickerTargets
-                  && !workspacePickerTargets.some(isWorkspaceVirtualDisplayTarget) ? (
-                    <div role="note">触控扩展屏需要新版 Mac 主机支持；此主机不会回落到物理主屏。</div>
-                  ) : null}
-                {!workspacePickerLoading && workspacePickerTargets?.length === 0 ? (
-                  <div role="status">
-                    {workspacePickerKind === 'host-browser'
-                      ? '主机上没有可选的远端浏览器。'
-                      : '主机没有可选的串流目标。'}
-                  </div>
-                ) : null}
-                </>}
-                {workspaceVirtualCandidate ? (
-                  <div data-testid="workspace-virtual-display-size" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, padding: 12, border: '1px solid var(--zterm-panel-border)', borderRadius: 12 }}>
-                    <div style={{ gridColumn: '1 / -1' }}>触控扩展屏尺寸（宽 × 高）</div>
-                    <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      <AmbientButton type="button" onClick={() => setWorkspaceVirtualPreset('landscape')} style={homeAction}>横屏 1280×800</AmbientButton>
-                      <AmbientButton type="button" onClick={() => setWorkspaceVirtualPreset('portrait')} style={homeAction}>竖屏 800×1280</AmbientButton>
-                    </div>
-                    <label style={{ display: 'grid', gap: 4 }}>宽度<input aria-label="宽度" inputMode="numeric" type="number" min={VIRTUAL_DISPLAY_DIMENSION_MIN} max={VIRTUAL_DISPLAY_DIMENSION_MAX} step={2} value={workspaceVirtualWidth} onChange={(event) => setWorkspaceVirtualWidth(event.currentTarget.value)} /></label>
-                    <label style={{ display: 'grid', gap: 4 }}>高度<input aria-label="高度" inputMode="numeric" type="number" min={VIRTUAL_DISPLAY_DIMENSION_MIN} max={VIRTUAL_DISPLAY_DIMENSION_MAX} step={2} value={workspaceVirtualHeight} onChange={(event) => setWorkspaceVirtualHeight(event.currentTarget.value)} /></label>
-                    <div style={{ gridColumn: '1 / -1', fontSize: 12, color: mobileTheme.colors.lightMuted }}>宽高必须为 {VIRTUAL_DISPLAY_DIMENSION_MIN}–{VIRTUAL_DISPLAY_DIMENSION_MAX} 的偶数，面积不超过 {VIRTUAL_DISPLAY_AREA_MAX.toLocaleString()} 像素。无新版 Mac 支持时会提示失败，不会切到主屏。</div>
-                    {workspaceVirtualError ? <div role="alert" style={{ gridColumn: '1 / -1' }}>{workspaceVirtualError}</div> : null}
-                    <AmbientButton type="button" onClick={confirmWorkspaceVirtualDisplay} style={{ ...homeAction, gridColumn: '1 / -1' }}>选择 {workspaceVirtualWidth}×{workspaceVirtualHeight}</AmbientButton>
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </section>
-        </div>
-      </main>
+      <ConnectionsWorkspacePickerSection
+        source={source}
+        tuiHost={tuiHost}
+        savedConnections={savedConnections}
+        orderedSavedConnections={orderedSavedConnections}
+        serverAliases={serverAliases}
+        relayDevices={relayDevices}
+        allStreamLookupSessions={allStreamLookupSessions}
+        hostHealthByKey={hostHealthByKey}
+        sourceSessions={sourceSessions}
+        remoteNames={remoteNames}
+        workspacePickerKind={workspacePickerKind}
+        workspacePickerError={workspacePickerError}
+        workspacePickerLoading={workspacePickerLoading}
+        pickerError={pickerError}
+        workspacePickerTargets={workspacePickerTargets}
+        selectedStreamHost={selectedStreamTarget?.host ?? null}
+        pendingStreamSessionState={resolvedStreamPendingSession?.state}
+        workspaceVirtualCandidate={workspaceVirtualCandidate}
+        workspaceVirtualWidth={workspaceVirtualWidth}
+        workspaceVirtualHeight={workspaceVirtualHeight}
+        workspaceVirtualError={workspaceVirtualError}
+        onSetSourceId={setSourceId}
+        onBackWorkspacePicker={backWorkspacePicker}
+        onCancelWorkspacePicker={cancelWorkspacePicker}
+        onClearWorkspaceContent={clearWorkspaceContent}
+        onChooseWorkspacePickerKind={chooseWorkspacePickerKind}
+        onConnectWorkspacePickerTarget={connectWorkspacePickerTarget}
+        onConfirmWorkspaceVirtualDisplay={confirmWorkspaceVirtualDisplay}
+        onSetWorkspaceVirtualPreset={setWorkspaceVirtualPreset}
+        onSetWorkspaceVirtualWidth={setWorkspaceVirtualWidth}
+        onSetWorkspaceVirtualHeight={setWorkspaceVirtualHeight}
+        onResumeSession={onResumeSession}
+        onOpenSavedConnection={onOpenSavedConnection}
+        onListWorkspaceSessions={onListWorkspaceSessions}
+        onAddConnection={onAddConnection}
+        onEditConnection={onEditConnection}
+      />
     );
   }
 
@@ -1450,506 +1193,117 @@ export function ConnectionsPage({
                 ) : null}
                 {resolvedStreamMachine ? (
                   <>
-                <div style={{ ...sectionHeaderStyle, flexWrap: 'wrap' }}>
-                  <h2 style={{ ...sectionTitleStyle, flex: '1 1 10rem' }}>
-                    {resolvedStreamMachine ? `串流选项 · ${resolvedStreamMachine.label}` : '串流选项'}
-                  </h2>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    {resolvedStreamSessionId ? (
-                      <AmbientButton
-                        type="button"
-                        data-testid="stream-entry-refresh-targets"
-                        disabled={!streamCatalog.availableOperations.includes('readCatalog')}
-                        onClick={() => { void loadStreamTargets(resolvedStreamSessionId); }}
-                        style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}
-                      >
-                        {streamCatalog.state === 'checking' ? '加载中…' : '刷新'}
-                      </AmbientButton>
-                    ) : null}
-                    <AmbientButton
-                      type="button"
-                      onClick={dismissStreamCatalog}
-                      style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700 }}
-                    >
-                      收起
-                    </AmbientButton>
-                  </div>
-                </div>
-                {streamTargetsError ? (
-                  <div style={{ fontSize: '12px', color: 'var(--zterm-settings-danger)' }}>{streamTargetsError}</div>
-                ) : null}
-                {streamSelectionError ? (
-                  <div role="alert" style={{ fontSize: '12px', color: 'var(--zterm-settings-danger)' }}>{streamSelectionError}</div>
-                ) : null}
-                <div data-testid="stream-entry-target-list" style={homeCardGrid}>
-                  {(streamCatalog.availableOperations.includes('startStream') ? currentStreamTargets ?? [] : []).map((target) => {
-                    const isDesktop = target.videoTarget.windowId.startsWith('display:');
-                    const title = formatRemoteWindowAppName(target);
-                    const bounds = target.videoTarget.windowBoundsTopLeftPx;
-                    return (
-                      <AmbientButton
-                        key={target.streamTargetId}
-                        type="button"
-                        data-testid="stream-entry-target-row"
-                        onClick={() => resolvedStreamSessionId && launchStreamTarget(resolvedStreamSessionId, target)}
-                        style={{
-                          ...homeAction,
-                          flexWrap: 'wrap',
-                          width: '100%',
-                          padding: '12px 14px',
-                          borderRadius: '14px',
-                          border: '1px solid var(--zterm-panel-border)',
-                          background: 'var(--zterm-panel-surface)',
-                          color: 'var(--zterm-panel-text)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '10px',
-                          textAlign: 'left',
-                        }}
-                      >
-                        <span style={{ minWidth: 0, flex: '1 1 8rem' }}>
-                          <span style={homeTitle}>
-                            {title}
-                          </span>
-                          <span style={{ display: 'block', marginTop: '3px', fontSize: '12px', color: mobileTheme.colors.lightMuted }}>
-                            {isDesktop ? '全屏桌面' : '应用窗口'}{bounds ? ` · ${Math.round(bounds.width)}×${Math.round(bounds.height)}` : ''}
-                          </span>
-                        </span>
-                        <span style={{ fontSize: '12px', fontWeight: 900, color: 'var(--zterm-panel-accent)', whiteSpace: 'nowrap' }}>
-                          进入串流 →
-                        </span>
-                      </AmbientButton>
-                    );
-                  })}
-                  {streamCatalog.state === 'empty' ? (
-                    <div style={{ fontSize: '13px', color: mobileTheme.colors.lightMuted, padding: '8px 0' }}>
-                      暂无可用串流目标，请点击右上角「刷新」重试。
+                    <div style={{ ...sectionHeaderStyle, flexWrap: 'wrap' }}>
+                      <h2 style={{ ...sectionTitleStyle, flex: '1 1 10rem' }}>
+                        {resolvedStreamMachine ? `串流选项 · ${resolvedStreamMachine.label}` : '串流选项'}
+                      </h2>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        {resolvedStreamSessionId ? (
+                          <AmbientButton
+                            type="button"
+                            data-testid="stream-entry-refresh-targets"
+                            disabled={!streamCatalog.availableOperations.includes('readCatalog')}
+                            onClick={() => { void loadStreamTargets(resolvedStreamSessionId); }}
+                            style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}
+                          >
+                            {streamCatalog.state === 'checking' ? '加载中…' : '刷新'}
+                          </AmbientButton>
+                        ) : null}
+                        <AmbientButton
+                          type="button"
+                          onClick={dismissStreamCatalog}
+                          style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700 }}
+                        >
+                          收起
+                        </AmbientButton>
+                      </div>
                     </div>
-                  ) : null}
-                </div>
+                    {streamTargetsError ? (
+                      <div style={{ fontSize: '12px', color: 'var(--zterm-settings-danger)' }}>{streamTargetsError}</div>
+                    ) : null}
+                    {streamSelectionError ? (
+                      <div role="alert" style={{ fontSize: '12px', color: 'var(--zterm-settings-danger)' }}>{streamSelectionError}</div>
+                    ) : null}
+                    <div data-testid="stream-entry-target-list" style={homeCardGrid}>
+                      {(streamCatalog.availableOperations.includes('startStream') ? currentStreamTargets ?? [] : []).map((target) => {
+                        const isDesktop = target.videoTarget.windowId.startsWith('display:');
+                        const title = formatRemoteWindowAppName(target);
+                        const bounds = target.videoTarget.windowBoundsTopLeftPx;
+                        return (
+                          <AmbientButton
+                            key={target.streamTargetId}
+                            type="button"
+                            data-testid="stream-entry-target-row"
+                            onClick={() => resolvedStreamSessionId && launchStreamTarget(resolvedStreamSessionId, target)}
+                            style={{
+                              ...homeAction,
+                              flexWrap: 'wrap',
+                              width: '100%',
+                              padding: '12px 14px',
+                              borderRadius: '14px',
+                              border: '1px solid var(--zterm-panel-border)',
+                              background: 'var(--zterm-panel-surface)',
+                              color: 'var(--zterm-panel-text)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '10px',
+                              textAlign: 'left',
+                            }}
+                          >
+                            <span style={{ minWidth: 0, flex: '1 1 8rem' }}>
+                              <span style={homeTitle}>{title}</span>
+                              <span style={{ display: 'block', marginTop: '3px', fontSize: '12px', color: mobileTheme.colors.lightMuted }}>
+                                {isDesktop ? '全屏桌面' : '应用窗口'}{bounds ? ` · ${Math.round(bounds.width)}×${Math.round(bounds.height)}` : ''}
+                              </span>
+                            </span>
+                            <span style={{ fontSize: '12px', fontWeight: 900, color: 'var(--zterm-panel-accent)', whiteSpace: 'nowrap' }}>
+                              进入串流 →
+                            </span>
+                          </AmbientButton>
+                        );
+                      })}
+                      {streamCatalog.state === 'empty' ? (
+                        <div style={{ fontSize: '13px', color: mobileTheme.colors.lightMuted, padding: '8px 0' }}>
+                          暂无可用串流目标，请点击右上角「刷新」重试。
+                        </div>
+                      ) : null}
+                    </div>
                   </>
                 ) : null}
               </>
             )}
           </section>
         ) : null}
-        {(() => {
-          const activeLiveStreams = savedConnections.flatMap((host) => {
-            const health = hostHealthByKey[host.id];
-            if (!health?.activeStreams?.length) return [];
-            const label = resolvePreferredServerName(host, relayDevices);
-            return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
-          });
-          const hasStreamPanel = activeLiveStreams.length > 0 || streamHistory.length > 0;
-          if (!hasStreamPanel) return null;
-          return (
-            <section aria-label="活跃与历史串流" data-testid="home-stream-activity-section" style={{ display: 'grid', gap: '8px' }}>
-              {activeLiveStreams.length > 0 ? (
-                <>
-                  <div style={sectionHeaderStyle}>
-                    <h2 style={sectionTitleStyle}>活跃串流</h2>
-                    <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
-                      {activeLiveStreams.length}
-                    </span>
-                  </div>
-                  <div style={homeCardGrid}>
-                    {activeLiveStreams.map(({ host, hostLabel, stream }) => (
-                      <AmbientButton
-                        key={`${host.id}:${stream.streamId}`}
-                        type="button"
-                        data-testid="active-stream-row"
-                        onClick={() => {
-                          handleSelectStreamServer(host, stream);
-                        }}
-                        style={{
-                          ...homeAction,
-                          flexWrap: 'wrap',
-                          width: '100%',
-                          padding: '10px 12px',
-                          borderRadius: '12px',
-                          border: '1px solid var(--zterm-panel-accent-border)',
-                          background: 'var(--zterm-panel-active)',
-                          color: 'var(--zterm-panel-text)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '8px',
-                          textAlign: 'left',
-                        }}
-                      >
-                        <span style={{ minWidth: 0, flex: '1 1 8rem' }}>
-                          <span style={homeTitle}>
-                            ▶ {hostLabel} · {stream.targetTitle}
-                          </span>
-                          <span style={{ display: 'block', marginTop: '2px', fontSize: '11px', color: mobileTheme.colors.lightMuted }}>
-                            {(stream.bitrateBps / 1_000_000).toFixed(1)} Mbps · {stream.fps} fps
-                          </span>
-                        </span>
-                        <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--zterm-panel-accent)', whiteSpace: 'nowrap' }}>
-                          打开目标 →
-                        </span>
-                      </AmbientButton>
-                    ))}
-                  </div>
-                </>
-              ) : null}
-              {streamHistory.length > 0 ? (
-                <>
-                  <div style={sectionHeaderStyle}>
-                    <h2 style={sectionTitleStyle}>历史串流</h2>
-                    <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
-                      {streamHistory.length}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    {streamHistory.slice(0, 5).map((entry) => {
-                      const record: LastStreamSessionRecord = {
-                        machineKey: entry.hostKey, machineLabel: entry.hostLabel, hostId: entry.hostId,
-                        streamTargetId: entry.targetId ?? '', appBundleId: entry.appBundleId ?? '',
-                        title: entry.windowTitle ?? entry.targetTitle, savedAt: entry.updatedAt,
-                      };
-                      return (
-                        <AmbientButton
-                          key={entry.id}
-                          type="button"
-                          data-testid="history-stream-chip"
-                          disabled={!findRecordedStreamMachine(record)}
-                          onClick={() => handleResumeLastStream(record)}
-                          style={{
-                            ...homeAction,
-                            padding: '0 10px',
-                            borderRadius: '10px',
-                            border: '1px solid var(--zterm-panel-border)',
-                            background: 'var(--zterm-panel-surface)',
-                            color: 'var(--zterm-panel-text)',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                          }}
-                        >
-                          {entry.hostLabel} · {entry.targetTitle}
-                        </AmbientButton>
-                      );
-                    })}
-                  </div>
-                </>
-              ) : null}
-            </section>
-          );
-        })()}
-        {orderedActiveSessions.length > 0 ? (
-          <section aria-labelledby="active-connections-title" style={{ display: 'grid', gap: '10px' }}>
-            <div style={sectionHeaderStyle}>
-              <h2 id="active-connections-title" style={sectionTitleStyle}>活跃会话</h2>
-              <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
-                {orderedActiveSessions.length}
-              </span>
-            </div>
-            <div data-testid="active-session-list" style={homeCardGrid}>
-              {orderedActiveSessions.map((session) => {
-                const label = getSessionLabel(session);
-                const stateColor = getSessionStateColor(session.state);
-                return (
-                  <div key={session.id} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <AmbientButton
-                    variant="active-session"
-                    selected={session.id === activeSessionId}
-                    data-testid="active-session-row"
-                    aria-label={`恢复 ${label}`}
-                    onClick={() => onResumeSession?.(session.id)}
-                    style={{ flex: 1, minWidth: 0 }}
-                  >
-                    <ServerGlyph label={label} active />
-                    <span style={{ minWidth: 0 }}>
-                      <span style={homeTitle}>
-                        {label}
-                      </span>
-                      <span style={homeEndpoint}>
-                        {session.connectionName} · {getSessionEndpoint(session)}
-                      </span>
-                    </span>
-                    <span
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        color: stateColor,
-                        fontSize: '11px',
-                        fontWeight: 900,
-                        textTransform: 'uppercase',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <span
-                        aria-hidden="true"
-                        style={{
-                          width: '7px',
-                          height: '7px',
-                          borderRadius: '999px',
-                          backgroundColor: stateColor,
-                        }}
-                      />
-                      {session.id === activeSessionId ? '当前' : getSessionStateLabel(session.state)}
-                    </span>
-                  </AmbientButton>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        ) : null}
 
-        {(() => {
-          const visibleSavedConnections = orderedSavedConnections;
-          return (
-            <section aria-labelledby="saved-connections-title" style={{ display: 'grid', gap: '10px' }}>
-              <div style={sectionHeaderStyle}>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', minWidth: 0 }}>
-                  <h2 id="saved-connections-title" style={sectionTitleStyle}>
-                    服务器
-                  </h2>
-                  <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
-                    {visibleSavedConnections.length}
-                  </span>
-                </div>
-                {visibleSavedConnections.length > 0 ? <AmbientButton
-                  variant="accent"
-                  aria-label="配置服务器"
-                  style={{ width: '44px', height: '44px' }}
-                  title="配置服务器"
-                  onClick={onAddConnection}
-                  disabled={!onAddConnection}
-                >
-                  <PlusGlyph />
-                </AmbientButton> : null}
-              </div>
-              {visibleSavedConnections.length === 0 ? (
-            <div
-              className="zterm-skeu-card"
-              data-testid="connections-empty-state"
-              role="region"
-              aria-label="暂无已配置服务器"
-              style={{
-                minHeight: '160px',
-                padding: '20px 18px',
-                borderStyle: 'dashed',
-                color: mobileTheme.colors.lightText,
-                display: 'grid',
-                gap: '10px',
-                justifyItems: 'center',
-                alignContent: 'center',
-                textAlign: 'center',
-              }}
-            >
-              <div style={{ fontSize: '15px', fontWeight: 850 }}>
-                <span>暂无已配置服务器</span>
-                <span aria-hidden="true"> · </span>
-                配置第一台服务器以开始终端会话
-              </div>
-              <div style={{ fontSize: '13px', color: mobileTheme.colors.lightMuted, lineHeight: 1.5, maxWidth: '28em' }}>
-                添加 Tailscale IP、桥接地址或 Relay 设备，即可从任意设备打开或重新加入 session。
-              </div>
-              <AmbientButton
-                variant="accent-wide"
-                style={homeAction}
-                aria-label="添加第一台服务器"
-                title="添加服务器"
-                onClick={onAddConnection}
-                disabled={!onAddConnection}
-              >
-                <PlusGlyph />
-                添加服务器
-              </AmbientButton>
-            </div>
-          ) : (
-            <div data-testid="saved-connection-list" style={homeCardGrid}>
-              {visibleSavedConnections.map((host) => {
-                const prefKey = getServerPrefKey(host);
-                const alias = serverAliases[prefKey];
-                const usage = serverUsage[prefKey];
-                const isPinned = Boolean(host.pinned || usage?.pinned);
-                const isFrequent = isPinned || (usage?.count ?? 0) >= 3;
-                const rawLabel = resolvePreferredServerName(host, relayDevices);
-                const displayName = alias || rawLabel;
-                const healthLoad = hostHealthByKey[host.id];
-                const matchedActiveSession = orderedActiveSessions.find((session) => (
-                  (host.daemonHostId && session.daemonHostId === host.daemonHostId)
-                  || (host.relayHostId && session.daemonHostId === host.relayHostId)
-                  || (host.bridgeHost && session.bridgeHost === host.bridgeHost && session.bridgePort === host.bridgePort)
-                )) || null;
-                const endpoint = getHostEndpoint(host, healthLoad, matchedActiveSession);
-                const hostBadge = getHostBadge(host);
-                const relayAvailable = hasRelayRtcCandidate(host);
-                const isEditingAlias = editingAliasKey === prefKey;
-                const serverStreamable = streamableMachines.some((machine) => (
-                  machine.host?.id === host.id
-                  || (host.daemonHostId && machine.key === host.daemonHostId)
-                ));
-                const routeProbeLabel = healthLoad
-                  ? `${healthLoad.routeKind === 'tailscale' ? 'Tailscale' : healthLoad.routeKind === 'lan' ? '局域网' : '公网'} ${healthLoad.rttMs}ms`
-                  : null;
-                const loadBadgeText = healthLoad
-                  ? `${healthLoad.onlineClients}端在线 · ${healthLoad.activeEncoders}路编码${healthLoad.totalOutboundMbps > 0 ? ` · ${healthLoad.totalOutboundMbps}/${healthLoad.maxUplinkMbps}M` : ''}`
-                  : null;
-                return (
-                  <div
-                    key={host.id}
-                    className="zterm-skeu-card"
-                    data-testid="saved-connection-row"
-                    style={{
-                      width: '100%',
-                      boxSizing: 'border-box',
-                      minWidth: 0,
-                      minHeight: '82px',
-                      color: mobileTheme.colors.lightText,
-                      display: 'grid',
-                      gridTemplateColumns: 'minmax(0, 1fr)',
-                      alignItems: 'center',
-                      textAlign: 'left',
-                      alignContent: 'start',
-                    }}
-                  >
-                    <AmbientButton
-                      variant="saved-open"
-                      data-testid="saved-connection-open"
-                      aria-label={`打开 ${displayName}`}
-                      onClick={() => handleOpenServerWithUsage(host)}
-                    >
-                      <ServerGlyph label={displayName} />
-                      <span style={{ minWidth: 0 }}>
-                        <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px' }}>
-                          <span style={{ ...homeTitle, flex: '1 1 7em' }}>{displayName}</span>
-                          <span style={{ color: 'var(--zterm-panel-accent)', fontWeight: 800, fontSize: '13px' }}>
-                            打开终端 →
-                          </span>
-                        </span>
-                        <span style={homeEndpoint}>{alias ? `${rawLabel} · ${endpoint}` : endpoint}</span>
-                        <span style={{ marginTop: '8px', display: 'flex', gap: '6px', minWidth: 0, flexWrap: 'wrap' }}>
-                          <HomeBadge>{hostBadge}</HomeBadge>
-                          {routeProbeLabel ? <HomeBadge>{routeProbeLabel}</HomeBadge> : (relayAvailable && hostBadge !== '自动线路' ? <HomeBadge>自动线路</HomeBadge> : null)}
-                          {isFrequent ? <HomeBadge>{isPinned ? '常用' : `常用 · ${usage?.count ?? 0}次`}</HomeBadge> : null}
-                        </span>
-                        {loadBadgeText ? <span style={homeEndpoint}>{loadBadgeText}</span> : null}
-                      </span>
-                    </AmbientButton>
-                    <div
-                      data-testid="saved-connection-entry-actions"
-                      style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '0 12px 12px' }}
-                    >
-                      <AmbientButton
-                        type="button"
-                        aria-label={isPinned ? `取消常用 ${displayName}` : `设为常用 ${displayName}`}
-                        onClick={() => handleToggleServerFavorite(host)}
-                        style={{ ...homeAction, padding: 0, borderRadius: '10px', fontSize: '16px' }}
-                        title={isPinned ? '取消常用' : '设为常用'}
-                      >
-                        {isPinned ? '★' : '☆'}
-                      </AmbientButton>
-                      <AmbientButton
-                        type="button"
-                        aria-label={`设置 ${rawLabel} 别名`}
-                        aria-expanded={isEditingAlias}
-                        onClick={() => {
-                          setEditingAliasKey(isEditingAlias ? null : prefKey);
-                          setAliasDraft(alias || '');
-                        }}
-                        style={{ ...homeAction, padding: '0 10px', borderRadius: '10px', fontSize: '13px' }}
-                        title="设置别名"
-                      >
-                        别名
-                      </AmbientButton>
-                      {serverStreamable ? (
-                        <AmbientButton
-                          type="button"
-                          data-testid="saved-connection-open-stream"
-                          aria-label={`串流 ${displayName}`}
-                          onClick={() => {
-                            handleSelectStreamServer(host);
-                          }}
-                          style={{
-                            ...homeAction,
-                            flex: '1 1 7em',
-                            padding: '0 12px',
-                            borderRadius: '10px',
-                            fontSize: '13px',
-                            fontWeight: 850,
-                            border: '1px solid var(--zterm-panel-accent-border)',
-                            background: 'var(--zterm-panel-active)',
-                            color: 'var(--zterm-panel-accent)',
-                          }}
-                        >
-                          远程串流
-                        </AmbientButton>
-                      ) : null}
-                    </div>
-                    {healthLoad && healthLoad.activeStreams.length > 0 ? (
-                      <div
-                        data-testid="server-active-streams-strip"
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          flexWrap: 'wrap',
-                          padding: '0 14px 10px',
-                        }}
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        <span style={{ fontSize: '11px', fontWeight: 800, color: mobileTheme.colors.lightMuted }}>
-                          在线串流
-                        </span>
-                        {healthLoad.activeStreams.slice(0, 3).map((stream) => (
-                          <AmbientButton
-                            key={stream.streamId}
-                            type="button"
-                            onClick={() => handleSelectStreamServer(host, stream)}
-                            style={{
-                              ...homeAction,
-                              padding: '0 8px',
-                              borderRadius: '7px',
-                              border: '1px solid var(--zterm-panel-accent-border)',
-                              background: 'var(--zterm-panel-active)',
-                              color: 'var(--zterm-panel-accent)',
-                              fontSize: '11px',
-                              fontWeight: 750,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            {`${stream.targetTitle} · ${(stream.bitrateBps / 1_000_000).toFixed(1)}M`}
-                          </AmbientButton>
-                        ))}
-                      </div>
-                    ) : null}
-                    {isEditingAlias ? (
-                      <div
-                        style={{ display: 'flex', gap: '8px', padding: '0 14px 12px', alignItems: 'center' }}
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        <AmbientInput
-                          aria-label="服务器别名"
-                          value={aliasDraft}
-                          onChange={(event) => setAliasDraft(event.target.value)}
-                          placeholder={`输入 ${rawLabel} 的别名（留空清除）`}
-                          style={{ flex: 1, minWidth: 0 }}
-                        />
-                        <AmbientButton
-                          type="button"
-                          onClick={() => handleSaveAlias(prefKey)}
-                          style={{ ...homeAction, padding: '0 12px', fontSize: '12px', fontWeight: 700 }}
-                        >
-                          确定
-                        </AmbientButton>
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-            </section>
-          );
-        })()}
+        <ConnectionsSavedServersSection
+          savedConnections={savedConnections}
+          orderedSavedConnections={orderedSavedConnections}
+          orderedActiveSessions={orderedActiveSessions}
+          activeSessionId={activeSessionId}
+          relayDevices={relayDevices}
+          hostHealthByKey={hostHealthByKey}
+          streamHistory={streamHistory}
+          streamableMachines={streamableMachines}
+          serverAliases={serverAliases}
+          serverUsage={serverUsage}
+          editingAliasKey={editingAliasKey}
+          aliasDraft={aliasDraft}
+          canResumeRecordedStream={(record) => Boolean(findRecordedStreamMachine(record))}
+          onResumeLastStream={handleResumeLastStream}
+          onSelectStreamServer={handleSelectStreamServer}
+          onResumeSession={onResumeSession}
+          onOpenServerWithUsage={handleOpenServerWithUsage}
+          onAddConnection={onAddConnection}
+          onToggleServerFavorite={handleToggleServerFavorite}
+          onToggleEditAlias={(prefKey, alias) => {
+            setEditingAliasKey((current) => (current === prefKey ? null : prefKey));
+            setAliasDraft(alias || '');
+          }}
+          onAliasDraftChange={setAliasDraft}
+          onSaveAlias={handleSaveAlias}
+        />
       </div>
     </main>
   );
 }
-

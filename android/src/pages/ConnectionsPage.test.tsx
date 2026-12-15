@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Host, RemoteWindowStreamTargetManifest } from '../lib/types';
 import { recordRemoteStreamHistory } from '@zterm/shared';
 import { ConnectionsPage, type ConnectionsHomeActiveSession } from './ConnectionsPage';
@@ -931,6 +931,12 @@ describe('ConnectionsPage successful host app recovery', () => {
       onConnectStreamTarget={connect} onOpenSettings={vi.fn()} />);
     return { ...page, connect };
   };
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ daemonHostId: host.daemonHostId, mediaAvailable: true }),
+    })));
+  });
   afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
 
   it('never launches another Mac’s global legacy App when this host has no history', async () => {
