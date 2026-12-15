@@ -1491,7 +1491,8 @@
         "src/plugins/PickedImageUriPlugin.ts",
         "native/android/app/src/main/java/com/zterm/android/PickedImageUriPlugin.java",
         "src/lib/terminal-quickbar-logic.ts",
-        "src/lib/terminal-quickbar-storage.ts"
+        "src/lib/terminal-quickbar-storage.ts",
+        "src/components/terminal/terminal-quickbar-chips.ts"
       ]
     },
     {
@@ -1742,7 +1743,9 @@
         "src/components/terminal/useRemoteWindowScreenshot.test.tsx",
         "src/components/terminal/useRemoteWindowSelectionAdmission.ts",
         "src/lib/remote-window-message-chips.ts",
-        "src/lib/remote-window-video-quality-chips.ts"
+        "src/lib/remote-window-video-quality-chips.ts",
+        "src/components/terminal/remote-window-bottom-docks-chips.ts",
+        "src/components/terminal/remote-window-surface-input-chips.ts"
       ]
     },
     {

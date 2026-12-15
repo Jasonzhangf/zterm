@@ -1,4 +1,16 @@
 import type { RelayPresence } from '../connection/relay-directory';
+import {
+  CLIENT_PLATFORM_LABEL_TABLE,
+  DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS,
+  DIAGNOSTIC_ENDPOINT_KIND_TABLE,
+  DIAGNOSTIC_LAYER_ORDER,
+  DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS,
+  DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS,
+  DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS,
+  extractDiagnosticCandidateIp,
+  normalizeDiagnosticBaseUrl,
+  parseDiagnosticHostname,
+} from './network-diagnostics-chips';
 
 export type DiagnosticLayerId = 'dns' | 'server' | 'channel' | 'application';
 
@@ -124,42 +136,6 @@ export interface DiagnosticsUploadResult {
   error?: string;
 }
 
-const LAYER_TITLES: Record<DiagnosticLayerId, string> = {
-  dns: '1. DNS 解析',
-  server: '2. 服务器连接',
-  channel: '3. 网络通道',
-  application: '4. 上层逻辑',
-};
-
-const LAYER_ORDER: readonly DiagnosticLayerId[] = ['dns', 'server', 'channel', 'application'];
-
-function isIpLiteral(host: string): boolean {
-  const clean = host.replace(/^\[|\]$/g, '');
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(clean)) return true;
-  if (clean.includes(':')) return true;
-  return false;
-}
-
-function parseHostname(rawUrl: string | null | undefined): string | null {
-  const trimmed = (rawUrl ?? '').trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`);
-    return parsed.hostname || null;
-  } catch {
-    return null;
-  }
-}
-
-function normalizeBaseUrl(rawUrl: string | null | undefined): string {
-  return (rawUrl ?? '').trim().replace(/\/+$/, '');
-}
-
-function extractCandidateIp(cand: string): string {
-  const parts = cand.trim().split(/\s+/);
-  return parts[4] || '';
-}
-
 async function defaultGatherIceCandidates(
   iceServers: RTCIceServer[],
   iceTransportPolicy: RTCIceTransportPolicy,
@@ -256,25 +232,7 @@ async function probeHttpUrl(
 }
 
 function summarizeLayer(layer: DiagnosticLayerId, checks: DiagnosticCheckItem[]): DiagnosticLayerSummary {
-  const passedCount = checks.filter((c) => c.ok).length;
-  const hasFail = checks.some((c) => c.status === 'fail');
-  const hasWarn = checks.some((c) => c.status === 'warn');
-  const allSkipped = checks.length > 0 && checks.every((c) => c.status === 'skipped');
-  const status: DiagnosticCheckStatus = allSkipped
-    ? 'skipped'
-    : hasFail
-      ? 'fail'
-      : hasWarn
-        ? 'warn'
-        : 'pass';
-  return {
-    layer,
-    title: LAYER_TITLES[layer],
-    status,
-    passedCount,
-    totalCount: checks.length,
-    checks,
-  };
+  return DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS.run(undefined, { layer, checks });
 }
 
 interface RelayDeviceEndpointRaw {
@@ -307,8 +265,6 @@ function normalizeRelayDevice(raw: RelayDeviceRaw) {
     : Array.isArray(raw.daemonEndpoints)
       ? raw.daemonEndpoints
       : [];
-  // Directory presence, /api/devices snapshot, then legacy flat fields.
-  // Device-level online also includes client presence; it is not daemon truth.
   const daemonConnected = raw.daemon?.presence?.connected ?? raw.daemon?.connected ?? raw.daemonConnected ?? false;
   const daemonLastSeenAt = raw.daemon?.presence?.lastSeenAt ?? raw.daemon?.lastSeenAt ?? raw.daemonLastSeenAt ?? raw.lastSeenAt ?? '';
   return {
@@ -331,21 +287,6 @@ interface RelayDaemonObservation {
   queryRttMs: number | null;
   error?: string;
 }
-
-const DIAGNOSTIC_ENDPOINT_KIND_TABLE: Readonly<Record<string, { readonly label: string; readonly directHttp: boolean }>> = {
-  lan: { label: 'LAN 局域网', directHttp: true },
-  tailscale: { label: 'Tailscale', directHttp: true },
-  ipv4: { label: '公网 IPv4', directHttp: true },
-  ipv6: { label: '公网 IPv6', directHttp: true },
-  'rtc-direct': { label: 'WebRTC P2P 打洞', directHttp: false },
-  'relay-rtc': { label: 'Relay TURN 中继', directHttp: false },
-};
-
-const CLIENT_PLATFORM_LABEL_TABLE: Readonly<Record<FourLayerDiagnosticsInput['clientPlatform'], string>> = {
-  mac: 'Mac 客户端',
-  android: 'Android 客户端',
-  web: 'Web 客户端',
-};
 
 function endpointKindLabel(kind: string): string {
   return DIAGNOSTIC_ENDPOINT_KIND_TABLE[kind]?.label ?? kind;
@@ -476,13 +417,13 @@ export async function runFourLayerNetworkDiagnostics(
 ): Promise<FourLayerDiagnosticsReport> {
   const fetchFn = input.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const gatherFn = input.gatherIceCandidates ?? defaultGatherIceCandidates;
-  const relayBaseUrl = normalizeBaseUrl(input.relayBaseUrl);
-  const daemonBaseUrl = normalizeBaseUrl(input.daemonBaseUrl);
+  const relayBaseUrl = normalizeDiagnosticBaseUrl(input.relayBaseUrl);
+  const daemonBaseUrl = normalizeDiagnosticBaseUrl(input.daemonBaseUrl);
   const daemonCandidates: DiagnosticDaemonCandidate[] = (() => {
     const seen = new Set<string>();
     const list: DiagnosticDaemonCandidate[] = [];
     for (const item of input.daemonCandidates ?? []) {
-      const normalized = normalizeBaseUrl(item.url);
+      const normalized = normalizeDiagnosticBaseUrl(item.url);
       if (!normalized || seen.has(normalized)) continue;
       seen.add(normalized);
       list.push({ id: item.id, label: item.label, url: normalized });
@@ -507,16 +448,20 @@ export async function runFourLayerNetworkDiagnostics(
     checks.push(makeDiagnosticCheck('dns-unconfigured', 'dns', '域名解析', 'warn', false, '未配置 Relay 或目标主机地址'));
   } else {
     for (const target of dnsTargets) {
-      const host = parseHostname(target.url);
-      if (!host) {
+      const dnsPlan = DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS.run(undefined, {
+        url: target.url,
+        hasCustomDnsLookup: Boolean(input.dnsLookup),
+      });
+      if (dnsPlan.mode === 'fail-invalid-url' || !dnsPlan.host) {
         checks.push(makeDiagnosticCheck(target.id, 'dns', target.label, 'fail', false, `无效地址: ${target.url}`));
         continue;
       }
-      if (isIpLiteral(host)) {
+      const { host } = dnsPlan;
+      if (dnsPlan.mode === 'pass-ip-literal-bypass') {
         checks.push(makeDiagnosticCheck(target.id, 'dns', target.label, 'pass', true, `IP 直连 (${host})，无需 DNS`, 0));
         continue;
       }
-      if (input.dnsLookup) {
+      if (dnsPlan.mode === 'probe-via-custom-lookup' && input.dnsLookup) {
         const res = await input.dnsLookup(host);
         checks.push(makeDiagnosticCheck(
           target.id, 'dns', target.label, res.ok ? 'pass' : 'fail', res.ok,
@@ -552,11 +497,10 @@ export async function runFourLayerNetworkDiagnostics(
     checks.push(makeDiagnosticCheck('relay-https', 'server', 'Relay HTTPS 信令', 'warn', false, '未配置 Relay 地址'));
   }
 
-  // Query Relay <-> Target Daemon live status and advertised endpoints
   let relayDaemonObs: RelayDaemonObservation | null = null;
   const relayToken = (input.relayAccessToken ?? '').trim();
   if (relayBaseUrl && relayToken && relayHttpsOk) {
-    const knownHosts = daemonCandidates.map((c) => parseHostname(c.url) || '').filter(Boolean);
+    const knownHosts = daemonCandidates.map((c) => parseDiagnosticHostname(c.url) || '').filter(Boolean);
     relayDaemonObs = await queryRelayDaemonObservation({
       relayBaseUrl, relayAccessToken: relayToken, targetDaemonHostId: input.targetDaemonHostId,
       targetLabel: input.targetLabel, candidateHosts: knownHosts, fetchFn,
@@ -591,7 +535,7 @@ export async function runFourLayerNetworkDiagnostics(
     );
     const anyReachable = probeResults.some((r) => r.probe.ok);
     for (const { candidate, probe } of probeResults) {
-      const host = parseHostname(candidate.url) ?? candidate.url;
+      const host = parseDiagnosticHostname(candidate.url) ?? candidate.url;
       if (probe.ok && !reachableDaemonUrl) reachableDaemonUrl = candidate.url;
       const detail = probe.ok
         ? `HTTP ${probe.status} (${probe.rttMs}ms · ${host})`
@@ -611,9 +555,9 @@ export async function runFourLayerNetworkDiagnostics(
     ? input.stunIceServers
     : [{ urls: 'stun:stun.cloudflare.com:3478' }];
   const stunGather = await gatherFn(stunServers, 'all', 3500);
-  const ipv4Host = stunGather.candidates.filter((c) => !extractCandidateIp(c).includes(':') && c.includes(' typ host'));
-  const ipv4Srflx = stunGather.candidates.filter((c) => !extractCandidateIp(c).includes(':') && c.includes(' typ srflx'));
-  const ipv6Udp = stunGather.candidates.filter((c) => extractCandidateIp(c).includes(':') && /\budp\b/i.test(c));
+  const ipv4Host = stunGather.candidates.filter((c) => !extractDiagnosticCandidateIp(c).includes(':') && c.includes(' typ host'));
+  const ipv4Srflx = stunGather.candidates.filter((c) => !extractDiagnosticCandidateIp(c).includes(':') && c.includes(' typ srflx'));
+  const ipv6Udp = stunGather.candidates.filter((c) => extractDiagnosticCandidateIp(c).includes(':') && /\budp\b/i.test(c));
 
   checks.push(makeDiagnosticCheck(
     'webrtc-stun-ipv4', 'channel', 'WebRTC IPv4 UDP 打洞 (STUN)',
@@ -621,14 +565,14 @@ export async function runFourLayerNetworkDiagnostics(
     stunGather.error
       ? `错误: ${stunGather.error}`
       : ipv4Srflx.length > 0
-        ? `srflx=${ipv4Srflx.map(extractCandidateIp).slice(0, 2).join(', ')} (host=${ipv4Host.length})`
+        ? `srflx=${ipv4Srflx.map(extractDiagnosticCandidateIp).slice(0, 2).join(', ')} (host=${ipv4Host.length})`
         : `未获取到公网 IPv4 srflx (host=${ipv4Host.length})`,
     stunGather.firstCandidateMs,
   ));
 
   checks.push(makeDiagnosticCheck(
     'webrtc-stun-ipv6', 'channel', 'WebRTC IPv6 UDP', ipv6Udp.length > 0 ? 'pass' : 'warn', ipv6Udp.length > 0,
-    ipv6Udp.length > 0 ? `IPv6 UDP 候选 ${ipv6Udp.length} 个 (${extractCandidateIp(ipv6Udp[0])})` : '当前网络无可用 IPv6 UDP 候选',
+    ipv6Udp.length > 0 ? `IPv6 UDP 候选 ${ipv6Udp.length} 个 (${extractDiagnosticCandidateIp(ipv6Udp[0])})` : '当前网络无可用 IPv6 UDP 候选',
     ipv6Udp.length > 0 ? stunGather.firstCandidateMs : null,
   ));
 
@@ -643,13 +587,13 @@ export async function runFourLayerNetworkDiagnostics(
       turnGather.error
         ? `错误: ${turnGather.error}`
         : relayCands.length > 0
-          ? `中继已分配 ${extractCandidateIp(relayCands[0])} (${turnGather.firstCandidateMs ?? '--'}ms)`
+          ? `中继已分配 ${extractDiagnosticCandidateIp(relayCands[0])} (${turnGather.firstCandidateMs ?? '--'}ms)`
           : 'TURN 分配超时（未返回 typ relay 候选）',
       turnGather.firstCandidateMs,
     ));
   }
 
-  // Layer 4: Upper-layer application logic (auth, TURN creds, active stream/telemetry)
+  // Layer 4: Upper-layer application logic
   const hasAuth = Boolean(input.hasRelayAccount || input.authToken);
   checks.push(makeDiagnosticCheck(
     'app-auth', 'application', '鉴权与中继凭据', hasAuth && input.hasTurnCredentials !== false ? 'pass' : 'warn', hasAuth,
@@ -672,16 +616,15 @@ export async function runFourLayerNetworkDiagnostics(
     statsDetail, typeof stats?.rttMs === 'number' ? stats.rttMs : null,
   ));
 
-  const layers = LAYER_ORDER.map((layer) =>
+  const layers = DIAGNOSTIC_LAYER_ORDER.map((layer) =>
     summarizeLayer(layer, checks.filter((c) => c.layer === layer)),
   );
 
-  // Build 3-node topology & per-link reachability/latency summary
-  const relayHostLabel = parseHostname(relayBaseUrl) || 'Relay 服务器';
+  const relayHostLabel = parseDiagnosticHostname(relayBaseUrl) || 'Relay 服务器';
   const stunIpv4Check = checks.find((c) => c.id === 'webrtc-stun-ipv4');
   const stunIpv6Check = checks.find((c) => c.id === 'webrtc-stun-ipv6');
   const turnCheck = checks.find((c) => c.id === 'webrtc-turn-relay');
-  const publicIpv4 = ipv4Srflx.length > 0 ? extractCandidateIp(ipv4Srflx[0]) : null;
+  const publicIpv4 = ipv4Srflx.length > 0 ? extractDiagnosticCandidateIp(ipv4Srflx[0]) : null;
   const turnRelayMatch = turnCheck?.detail.match(/(\d{1,3}(?:\.\d{1,3}){3})/);
   const turnRelayIp = turnRelayMatch ? turnRelayMatch[1] : null;
   const activePathLower = (stats?.pathLabel ?? '').toLowerCase();
@@ -789,32 +732,16 @@ export async function runFourLayerNetworkDiagnostics(
 
   const reachableDirects = directDaemonProbes.filter((p) => p.ok);
   const daemonDisplayName = relayDaemonObs?.label || input.targetLabel || '目标 Daemon';
-  const TOPOLOGY_RELATIONSHIP_RULE_TABLE: ReadonlyArray<{ readonly when: () => boolean; readonly format: () => string }> = [
-    {
-      when: () => !relayHttpsOk && reachableDirects.length === 0,
-      format: () => `本机到 Relay 与 ${daemonDisplayName} 直连均不通，请先检查本机网络或代理设置。`,
-    },
-    {
-      when: () => Boolean(relayDaemonObs && !relayDaemonObs.relayOnline && reachableDirects.length === 0),
-      format: () => `本机 → Relay 正常 (${relayHttpsRttMs ?? '--'}ms)，但 Relay ↔ ${daemonDisplayName} 离线且无可用直连，请检查目标机器 Daemon。`,
-    },
-    {
-      when: () => reachableDirects.length > 0,
-      format: () => {
-        const fastest = reachableDirects.reduce((a, b) => ((a.rttMs ?? 9999) <= (b.rttMs ?? 9999) ? a : b));
-        return `本机 → ${daemonDisplayName} 直连可达 (${fastest.host} · ${fastest.rttMs ?? '--'}ms)，Relay ${relayHttpsOk ? `在线 (${relayHttpsRttMs ?? '--'}ms)` : '不可达'}${relayDaemonObs ? (relayDaemonObs.relayOnline ? ' · 双端已注册' : ' · Daemon 未连 Relay') : ''}。`;
-      },
-    },
-    {
-      when: () => p2pReady || turnReady,
-      format: () => {
-        const avail = [p2pReady ? 'WebRTC P2P 打洞' : null, turnReady ? 'Relay TURN 中继' : null].filter(Boolean).join(' / ');
-        return `本机 → Relay 正常 (${relayHttpsRttMs ?? '--'}ms)，Relay ↔ ${daemonDisplayName} 在线；直连 IP 不可达，可通过 ${avail} 接入。`;
-      },
-    },
-  ];
-  const relationshipSummary = TOPOLOGY_RELATIONSHIP_RULE_TABLE.find((r) => r.when())?.format()
-    ?? `本机 → Relay ${relayHttpsOk ? '通' : '不通'}，但无可用直连或 WebRTC/TURN 通道到达 ${daemonDisplayName}。`;
+  const { relationshipSummary } = DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS.run(undefined, {
+    daemonDisplayName,
+    relayHttpsOk,
+    relayHttpsRttMs,
+    relayDaemonObserved: Boolean(relayDaemonObs),
+    relayDaemonOnline: Boolean(relayDaemonObs?.relayOnline),
+    reachableDirectProbes: reachableDirects,
+    p2pReady,
+    turnReady,
+  });
 
   const topology: DiagnosticTopologySummary = {
     clientNode: {
@@ -871,11 +798,6 @@ export interface RelayWsDiagnosticsUploadOptions {
   timeoutMs?: number;
 }
 
-/**
- * Upload a 4-layer diagnostics report directly through the live Relay server's
- * `/ws/devices` WebSocket (`client-debug-snapshot`). Works even when every
- * direct LAN/Tailscale daemon HTTP endpoint is completely unreachable.
- */
 export async function uploadDiagnosticsReportViaRelayWs(
   report: FourLayerDiagnosticsReport,
   options: RelayWsDiagnosticsUploadOptions,
@@ -927,7 +849,6 @@ export async function uploadDiagnosticsReportViaRelayWs(
               snapshot: report,
             },
           }));
-          // Relay server stores snapshot synchronously and only replies on relay-error.
           ackTimer = setTimeout(() => {
             finish({
               ok: true,
@@ -981,16 +902,7 @@ export async function uploadFourLayerDiagnosticsReport(
   options: {
     serverBaseUrl: string;
     authToken?: string | null;
-    /**
-     * Optional active WS/Relay/WebRTC transport uploader. Used when direct HTTP
-     * is unreachable (e.g. phone on 5G / cross-network where Relay or WebRTC is
-     * connected while direct LAN/Tailscale HTTP fails).
-     */
     sendViaTransport?: (report: FourLayerDiagnosticsReport) => Promise<DiagnosticsUploadResult | null>;
-    /**
-     * Optional Relay `/ws/devices` uploader fallback. Guarantees report upload
-     * succeeds via Relay even when every direct daemon HTTP endpoint fails.
-     */
     relayWs?: RelayWsDiagnosticsUploadOptions | null;
     fetchImpl?: typeof fetch;
     timeoutMs?: number;
@@ -1006,7 +918,7 @@ export async function uploadFourLayerDiagnosticsReport(
       // Fall through to Relay WS / HTTP upload.
     }
   }
-  const base = normalizeBaseUrl(options.serverBaseUrl);
+  const base = normalizeDiagnosticBaseUrl(options.serverBaseUrl);
   const tryHttp = async (): Promise<DiagnosticsUploadResult | null> => {
     if (!base) return null;
     const url = `${base}/api/v1/diagnostics/report`;
@@ -1060,30 +972,38 @@ export async function uploadFourLayerDiagnosticsReport(
     }
   };
 
-  // If Relay WS credentials are available and no direct daemon HTTP passed Layer 2,
-  // upload via Relay WS immediately without wasting time on unreachable direct HTTP.
-  const hasReachableDaemonHttp = report.checks.some((c) => c.layer === 'server' && c.id.startsWith('daemon-') && c.ok);
-  if (options.relayWs?.wsDevicesUrl && options.relayWs.accessToken && !hasReachableDaemonHttp) {
+  const uploadStrategy = DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS.run(undefined, {
+    checks: report.checks,
+    normalizedHttpBaseUrl: base,
+    relayWsDevicesUrl: options.relayWs?.wsDevicesUrl,
+    relayWsAccessToken: options.relayWs?.accessToken,
+  });
+
+  if (uploadStrategy === 'relay-ws-first-then-http' && options.relayWs) {
     const relayRes = await uploadDiagnosticsReportViaRelayWs(report, options.relayWs);
     if (relayRes.ok) {
       return relayRes;
     }
+    const httpRes = await tryHttp();
+    return httpRes ?? relayRes;
   }
 
-  const httpRes = await tryHttp();
-  if (httpRes?.ok) {
-    return httpRes;
-  }
-
-  if (options.relayWs?.wsDevicesUrl && options.relayWs.accessToken) {
-    const relayRes = await uploadDiagnosticsReportViaRelayWs(report, options.relayWs);
-    if (relayRes.ok) {
-      return relayRes;
+  if (uploadStrategy === 'http-first-then-relay-ws' && options.relayWs) {
+    const httpRes = await tryHttp();
+    if (httpRes?.ok) {
+      return httpRes;
     }
-    return relayRes;
+    return await uploadDiagnosticsReportViaRelayWs(report, options.relayWs);
   }
 
-  return httpRes ?? {
+  if (uploadStrategy === 'http-only') {
+    const httpRes = await tryHttp();
+    if (httpRes) {
+      return httpRes;
+    }
+  }
+
+  return {
     ok: false,
     serverUrl: '',
     error: '未配置可上传的服务器或 Relay 地址',

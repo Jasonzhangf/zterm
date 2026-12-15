@@ -1,5 +1,4 @@
 import {
-  decideRow,
   remoteWindowDirectImeSignalChannel,
   remoteWindowFavoritesSignalChannel,
   remoteWindowInputAckSignalChannel,
@@ -26,13 +25,19 @@ import {
   type RemoteWindowFavoriteAppEntry,
   type RemoteWindowPasteShortcut,
 } from './remote-window-overlay-helpers';
-
-// @table:decisions object=RemoteWindowComposer module=remote_window_composer
-const COMPOSER_IME_ROWS = [
-  { editable: false, harmony: null, action: 'none' },
-  { editable: true, harmony: true, action: 'arkweb' },
-  { editable: true, harmony: false, action: 'capacitor' },
-] as const;
+import {
+  PC_KEYBOARD_LAYOUT_TABLE,
+  PC_VIEWS,
+  REMOTE_WINDOW_COMPOSER_IME_CHIPS,
+  REMOTE_WINDOW_DOCK_OCCLUSION_PLAN_CHIPS,
+  REMOTE_WINDOW_DRAFT_ACK_SETTLE_CHIPS,
+  REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS,
+  buildPcShortcutCards,
+  resolvePcModifierLabel,
+  stepPcKeyboardView,
+  type PcKeyboardModifiers,
+  type PcKeyboardView,
+} from './remote-window-bottom-docks-chips';
 
 function keyboardBridge() {
   return (window as Window & { ZTermHarmonyKeyboard?: { show(): void; hide?(): void } }).ZTermHarmonyKeyboard;
@@ -46,8 +51,10 @@ function hideKeyboard() {
 
 function focusComposer(editor: HTMLTextAreaElement) {
   const bridge = keyboardBridge();
-  const { action } = decideRow(COMPOSER_IME_ROWS, row => row.editable === !editor.readOnly
-    && (row.harmony === null || row.harmony === (typeof bridge?.show === 'function')));
+  const action = REMOTE_WINDOW_COMPOSER_IME_CHIPS.run(undefined, {
+    readOnly: editor.readOnly,
+    hasHarmonyShowBridge: typeof bridge?.show === 'function',
+  });
   if (action === 'none') return;
   editor.focus({ preventScroll: true });
   if (document.activeElement !== editor) return;
@@ -138,38 +145,6 @@ const pillBaseStyle = {
   fontWeight: 600,
 };
 
-const PC_VIEWS = ['shortcuts', 'main', 'fn'] as const;
-// @table:ui object=PcVirtualKeyboard kind=pc_modifier_label_ui module=RemoteWindowBottomDocks
-const PC_MODIFIER_LABEL_UI_TABLE = {
-  ctrl: { mac: 'Ctrl', win: 'Ctrl' },
-  shift: { mac: 'Shift', win: 'Shift' },
-  alt: { mac: 'Alt', win: 'Alt' },
-  meta: { mac: '⌘', win: 'Win' },
-} as const;
-
-function resolvePcModifierLabel(mod: keyof typeof PC_MODIFIER_LABEL_UI_TABLE, isMacHost: boolean): string {
-  return isMacHost ? PC_MODIFIER_LABEL_UI_TABLE[mod].mac : PC_MODIFIER_LABEL_UI_TABLE[mod].win;
-}
-
-const PC_KEYBOARD_LAYOUT_TABLE = {
-  symbolRow: [
-    ['-', '-', 'Minus'], ['=', '=', 'Equal'], ['[', '[', 'BracketLeft'], [']', ']', 'BracketRight'],
-    ['\\', '\\', 'Backslash'], [';', ';', 'Semicolon'], ["'", "'", 'Quote'], [',', ',', 'Comma'],
-    ['.', '.', 'Period'], ['/', '/', 'Slash'],
-  ] as ReadonlyArray<readonly [string, string, string]>,
-  digitRow: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'] as const,
-  qRow: ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'] as const,
-  aRow: ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'] as const,
-  zRow: ['Z', 'X', 'C', 'V', 'B', 'N', 'M'] as const,
-  fnRows: [
-    [['Esc', 'Escape', 'Escape'], ['Tab', 'Tab', 'Tab'], ['~ `', '`', 'Backquote'], ['PrtScr', 'PrintScreen', 'PrintScreen'], ['ScrLK', 'ScrollLock', 'ScrollLock'], ['Pause', 'Pause', 'Pause']],
-    [['F1', 'F1', 'F1'], ['F2', 'F2', 'F2'], ['F3', 'F3', 'F3'], ['Ins', 'Insert', 'Insert'], ['Home', 'Home', 'Home'], ['PgUp', 'PageUp', 'PageUp']],
-    [['F4', 'F4', 'F4'], ['F5', 'F5', 'F5'], ['F6', 'F6', 'F6'], ['Del', 'Delete', 'Delete'], ['End', 'End', 'End'], ['PgDn', 'PageDown', 'PageDown']],
-    [['F7', 'F7', 'F7'], ['F8', 'F8', 'F8'], ['F9', 'F9', 'F9'], ['Caps', 'CapsLock', 'CapsLock'], ['▲', 'ArrowUp', 'ArrowUp']],
-    [['F10', 'F10', 'F10'], ['F11', 'F11', 'F11'], ['F12', 'F12', 'F12'], ['◀', 'ArrowLeft', 'ArrowLeft'], ['▼', 'ArrowDown', 'ArrowDown'], ['▶', 'ArrowRight', 'ArrowRight']],
-  ] as ReadonlyArray<ReadonlyArray<readonly [string, string, string]>>,
-} as const;
-
 export function RemoteWindowBottomDocks({
   workspace = false,
   openCorner,
@@ -239,8 +214,6 @@ export function RemoteWindowBottomDocks({
       if (next) {
         setInputDockExpanded(false);
       } else {
-        // Leaving direct-IME mode: release native ImeAnchor focus lock so WebView
-        // floating composer textarea can focus and receive typing without focus-stealing loops.
         void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
       }
     });
@@ -272,8 +245,6 @@ export function RemoteWindowBottomDocks({
     setInputDockExpanded(true);
   }, [onRequestKeyboard, remoteTextInputFocusNonce]);
 
-  // ArkWeb needs the actual editor focused at commit. Upload previews also
-  // expand this dock, but must not summon the keyboard.
   useLayoutEffect(() => {
     if (!focusComposerOnOpen.current || !composerRef.current) return;
     focusComposerOnOpen.current = false;
@@ -286,7 +257,6 @@ export function RemoteWindowBottomDocks({
     }
     lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
     focusComposerOnOpen.current = false;
-    // ArkWeb must still have an attached editor when hideTextInput is issued.
     hideKeyboard();
     setInputDockExpanded(false);
     const el = composerRef.current;
@@ -297,7 +267,7 @@ export function RemoteWindowBottomDocks({
     return undefined;
   }, [remoteTextInputBlurNonce]);
   const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
-  const [pcKeyboardView, setPcKeyboardView] = useState<'shortcuts' | 'main' | 'fn'>('main');
+  const [pcKeyboardView, setPcKeyboardView] = useState<PcKeyboardView>('main');
   const [pcComboMode, setPcComboMode] = useState(false);
   const [pcMods, setPcMods] = useState<{ ctrl: boolean; shift: boolean; alt: boolean; meta: boolean }>({
     ctrl: false,
@@ -371,25 +341,32 @@ export function RemoteWindowBottomDocks({
     pendingDraftSendRef.current = null;
   }, [draftKey, streamId, Boolean(sendInput)]);
 
-  // Only clear persisted draft once daemon confirms receipt via remote-window-input-ack.
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const onInputAck = (detail: { sequence?: string; streamId?: string; targetId?: string }) => {
       const pending = pendingDraftSendRef.current;
-      if (!pending || !detail?.sequence || detail.sequence !== pending.sequence
-        || (workspace && (detail.streamId !== streamId || detail.targetId !== pending.targetId))) {
+      const settlement = REMOTE_WINDOW_DRAFT_ACK_SETTLE_CHIPS.run(undefined, {
+        pending,
+        ackSequence: detail?.sequence,
+        ackStreamId: detail?.streamId,
+        ackTargetId: detail?.targetId,
+        workspace,
+        activeStreamId: streamId,
+        currentDraftText: inputDockDraftRef.current,
+      });
+      if (settlement.action === 'ignore-unmatched-ack' || !pending) {
         return;
       }
       if (pending.retryTimerId !== null) {
         window.clearTimeout(pending.retryTimerId);
       }
       pendingDraftSendRef.current = null;
-      if (inputDockDraftRef.current === pending.text) {
+      if (settlement.shouldClearDraft) {
         if (!workspace) REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.clear();
         setInputDockDraft('');
       }
       setDialogTransferStatus(null);
-      if (!pending.text.endsWith('\r') && !pending.text.endsWith('\n')) {
+      if (settlement.shouldScheduleAutoEnter) {
         if (pendingEnterTimerRef.current !== null) {
           window.clearTimeout(pendingEnterTimerRef.current);
         }
@@ -401,7 +378,7 @@ export function RemoteWindowBottomDocks({
       }
     };
     return remoteWindowInputAckSignalChannel.subscribe(onInputAck);
-  }, [activeSessionId, sendInput, streamId, draftKey]);
+  }, [activeSessionId, sendInput, streamId, draftKey, workspace]);
 
   useEffect(() => {
     return remoteWindowFavoritesSignalChannel.subscribe(() => setFavoriteApps(readRemoteWindowFavoriteApps()));
@@ -422,10 +399,6 @@ export function RemoteWindowBottomDocks({
 
   useLayoutEffect(() => {
     const report = () => {
-      if (landscapeFloating) {
-        onBottomOcclusionChange?.(0);
-        return;
-      }
       const quickH = showQuickBar ? (quickBarDockRef.current?.getBoundingClientRect().height ?? 0) : 0;
       const pcH = pcKeyboardOpen ? (pcKeyboardPanelRef.current?.getBoundingClientRect().height ?? 0) : 0;
       const baseOcclusion = resolveRemoteWindowBottomOcclusionPx({
@@ -434,8 +407,13 @@ export function RemoteWindowBottomDocks({
         quickBarMeasuredHeightPx: quickH,
         inputDockMeasuredHeightPx: measuredInputDockHeightPx,
       });
-      const pcOcclusion = pcH > 0 ? Math.ceil(pcH) : (pcKeyboardOpen ? 280 : 0);
-      onBottomOcclusionChange?.(Math.max(baseOcclusion, pcOcclusion));
+      const plan = REMOTE_WINDOW_DOCK_OCCLUSION_PLAN_CHIPS.run(undefined, {
+        landscapeFloating,
+        baseOcclusionPx: baseOcclusion,
+        pcKeyboardOpen,
+        pcMeasuredHeightPx: pcH,
+      });
+      onBottomOcclusionChange?.(plan.occlusionPx);
     };
     report();
     if (typeof ResizeObserver !== 'function') return undefined;
@@ -728,13 +706,10 @@ export function RemoteWindowBottomDocks({
         onClick={() => {
           if (onToggleCorner) {
             focusComposerOnOpen.current = true;
-            // Commit before the trusted tap returns. onRequestKeyboard targets
-            // the terminal's direct IME anchor and would steal composer focus.
             flushSync(() => {
               onToggleCorner('input');
               setPcKeyboardOpen(false);
             });
-            // Standalone hosts also use this notification to publish the input context.
             if (!workspace && composerRef.current === document.activeElement) onRequestKeyboard('composer');
             return;
           }
@@ -1162,32 +1137,8 @@ export function RemoteWindowBottomDocks({
       ) : null}
       {pcKeyboardOpen ? (() => {
         const isMacHost = pasteShortcut === 'cmd+v';
-        const modLabel = isMacHost ? '⌘' : 'Ctrl';
-        const dispatchPcKey = (
-          key: string,
-          code: string,
-          explicitMods?: { ctrl?: boolean; shift?: boolean; alt?: boolean; meta?: boolean },
-        ) => {
-          if (!activeSessionId || !streamId || !sendInput) return;
-          const ctrlKey = explicitMods ? Boolean(explicitMods.ctrl) : pcMods.ctrl;
-          const shiftKey = explicitMods ? Boolean(explicitMods.shift) : pcMods.shift;
-          const altKey = explicitMods ? Boolean(explicitMods.alt) : pcMods.alt;
-          const metaKey = explicitMods ? Boolean(explicitMods.meta) : pcMods.meta;
-          const targetId = activeTarget.streamTargetId;
-          sendInput(activeSessionId, {
-            streamId,
-            targetId,
-            event: { kind: 'key', phase: 'down', key, code, ctrlKey, shiftKey, altKey, metaKey },
-          });
-          sendInput(activeSessionId, {
-            streamId,
-            targetId,
-            event: { kind: 'key', phase: 'up', key, code, ctrlKey, shiftKey, altKey, metaKey },
-          });
-          if (!explicitMods && !pcComboMode && (pcMods.ctrl || pcMods.shift || pcMods.alt || pcMods.meta)) {
-            setPcMods({ ctrl: false, shift: false, alt: false, meta: false });
-          }
-        };
+        const shortcutCards = buildPcShortcutCards(isMacHost);
+        const { symbolRow, digitRow, qRow, aRow, zRow, fnRows } = PC_KEYBOARD_LAYOUT_TABLE;
         const keyBtnStyle = {
           flex: '1 1 0',
           minWidth: 0,
@@ -1200,34 +1151,37 @@ export function RemoteWindowBottomDocks({
           justifyContent: 'center',
           padding: '0 4px',
         } as const;
-        const shortcutCards: Array<{ top: string; bottom: string; key: string; code: string; mods: { ctrl?: boolean; shift?: boolean; alt?: boolean; meta?: boolean } }> = [
-          { top: `${modLabel}+C`, bottom: '复制', key: 'c', code: 'KeyC', mods: isMacHost ? { meta: true } : { ctrl: true } },
-          { top: `${modLabel}+V`, bottom: '粘贴', key: 'v', code: 'KeyV', mods: isMacHost ? { meta: true } : { ctrl: true } },
-          { top: isMacHost ? '⌘+Tab' : 'Alt+Tab', bottom: '切换应用', key: 'Tab', code: 'Tab', mods: isMacHost ? { meta: true } : { alt: true } },
-          { top: `${modLabel}+A`, bottom: '全选', key: 'a', code: 'KeyA', mods: isMacHost ? { meta: true } : { ctrl: true } },
-          { top: `${modLabel}+Z`, bottom: '撤销', key: 'z', code: 'KeyZ', mods: isMacHost ? { meta: true } : { ctrl: true } },
-          { top: `${modLabel}+X`, bottom: '剪切', key: 'x', code: 'KeyX', mods: isMacHost ? { meta: true } : { ctrl: true } },
-          { top: `${modLabel}+S`, bottom: '保存', key: 's', code: 'KeyS', mods: isMacHost ? { meta: true } : { ctrl: true } },
-          { top: isMacHost ? '⌘+W' : 'Alt+F4', bottom: '关闭窗口', key: isMacHost ? 'w' : 'F4', code: isMacHost ? 'KeyW' : 'F4', mods: isMacHost ? { meta: true } : { alt: true } },
-          { top: isMacHost ? '⌘+H' : 'Win+D', bottom: '桌面/隐藏', key: isMacHost ? 'h' : 'd', code: isMacHost ? 'KeyH' : 'KeyD', mods: { meta: true } },
-          { top: isMacHost ? '⌘+Space' : 'Win', bottom: isMacHost ? '聚焦搜索' : '开始菜单', key: isMacHost ? ' ' : 'Meta', code: isMacHost ? 'Space' : 'MetaLeft', mods: isMacHost ? { meta: true } : {} },
-          { top: 'Esc', bottom: '退出', key: 'Escape', code: 'Escape', mods: {} },
-          { top: 'Tab', bottom: '制表符', key: 'Tab', code: 'Tab', mods: {} },
-        ];
-        const { symbolRow, digitRow, qRow, aRow, zRow, fnRows } = PC_KEYBOARD_LAYOUT_TABLE;
-        const stepPcView = (delta: -1 | 1) => {
-          setPcKeyboardView((cur) => {
-            const idx = PC_VIEWS.indexOf(cur);
-            return PC_VIEWS[(idx + delta + PC_VIEWS.length) % PC_VIEWS.length]!;
-          });
-        };
         const safeDispatchPcKey = (
           key: string,
           code: string,
-          explicitMods?: { ctrl?: boolean; shift?: boolean; alt?: boolean; meta?: boolean },
+          explicitMods?: PcKeyboardModifiers,
         ) => {
-          if (Date.now() - pcSwipeConsumedAtRef.current < 260) return;
-          dispatchPcKey(key, code, explicitMods);
+          const plan = REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS.run(undefined, {
+            canSendInput: Boolean(activeSessionId && streamId && sendInput),
+            elapsedSinceSwipeMs:
+              pcSwipeConsumedAtRef.current > 0
+                ? Date.now() - pcSwipeConsumedAtRef.current
+                : Number.MAX_SAFE_INTEGER,
+            explicitMods,
+            stickyMods: pcMods,
+            pcComboMode,
+          });
+          if (!plan.shouldDispatch || !activeSessionId || !streamId || !sendInput) return;
+          const targetId = activeTarget.streamTargetId;
+          const { ctrlKey, shiftKey, altKey, metaKey } = plan;
+          sendInput(activeSessionId, {
+            streamId,
+            targetId,
+            event: { kind: 'key', phase: 'down', key, code, ctrlKey, shiftKey, altKey, metaKey },
+          });
+          sendInput(activeSessionId, {
+            streamId,
+            targetId,
+            event: { kind: 'key', phase: 'up', key, code, ctrlKey, shiftKey, altKey, metaKey },
+          });
+          if (plan.resetStickyMods) {
+            setPcMods({ ctrl: false, shift: false, alt: false, meta: false });
+          }
         };
         const beginPcSwipe = (clientX: number, clientY: number) => {
           pcSwipeRef.current = { startX: clientX, startY: clientY, handled: false };
@@ -1240,7 +1194,7 @@ export function RemoteWindowBottomDocks({
           if (Math.abs(dx) >= 38 && Math.abs(dx) > Math.abs(dy) * 1.15) {
             swipe.handled = true;
             pcSwipeConsumedAtRef.current = Date.now();
-            stepPcView(dx < 0 ? 1 : -1);
+            setPcKeyboardView((cur) => stepPcKeyboardView(cur, dx < 0 ? 1 : -1));
           }
         };
         const clearPcSwipe = () => { pcSwipeRef.current = null; };

@@ -30,14 +30,23 @@ describe('ambient control ownership truth', () => {
 
   it('keeps migrated page buttons consuming AmbientButton instead of local variant styles', () => {
     const connectionsPage = read('src/pages/ConnectionsPage.tsx');
+    const connectionsSavedSection = read('src/pages/ConnectionsSavedServersSection.tsx');
+    const connectionsWorkspaceSection = read('src/pages/ConnectionsWorkspacePickerSection.tsx');
+    const connectionsPageSurfaces = [
+      connectionsPage,
+      connectionsSavedSection,
+      connectionsWorkspaceSection,
+    ].join('\n');
     const connectionPropertiesPage = read('src/pages/ConnectionPropertiesPage.tsx');
     expect(connectionsPage).toContain("import { AmbientButton } from '../components/ambient';");
     expect(connectionsPage).not.toMatch(/<button\b/);
-    expect(connectionsPage).toContain('variant="settings"');
-    expect(connectionsPage).toContain('variant="accent"');
-    expect(connectionsPage).toContain('variant="accent-wide"');
-    expect(connectionsPage).toContain('variant="active-session"');
-    expect(connectionsPage).toContain('variant="saved-open"');
+    expect(connectionsSavedSection).not.toMatch(/<button\b/);
+    expect(connectionsWorkspaceSection).not.toMatch(/<button\b/);
+    expect(connectionsPageSurfaces).toContain('variant="settings"');
+    expect(connectionsPageSurfaces).toContain('variant="accent"');
+    expect(connectionsPageSurfaces).toContain('variant="accent-wide"');
+    expect(connectionsPageSurfaces).toContain('variant="active-session"');
+    expect(connectionsPageSurfaces).toContain('variant="saved-open"');
     expect(connectionPropertiesPage).toContain("from '../components/ambient'");
     expect(connectionPropertiesPage).toContain('AmbientButton');
     expect(connectionPropertiesPage).toContain('AmbientTextarea');
