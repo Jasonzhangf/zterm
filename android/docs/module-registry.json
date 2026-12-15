@@ -1825,7 +1825,8 @@
         "src/lib/zterm-verification-download-link.ts",
         "src/lib/zterm-verification-download-link.test.ts",
         "src/lib/plugin-file-browser/",
-        "src/lib/file-transfer-session-chips.ts"
+        "src/lib/file-transfer-session-chips.ts",
+        "src/components/terminal/file-transfer-sheet-chips.ts"
       ]
     },
     {

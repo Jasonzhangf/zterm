@@ -75,6 +75,12 @@ import type { AppUpdatePreferencesWriteResult } from '../lib/app-update-runtime'
 import {
   normalizeSessionDrawerFilterConfig,
 } from '../lib/plugin-session-drawer/session-drawer-visibility';
+import {
+  SETTINGS_DIAG_UPLOAD_TARGET_CHIPS,
+  SETTINGS_LIVE_PREVIEW_RECONCILE_CHIPS,
+  SETTINGS_SAVE_COMMIT_RESULT_CHIPS,
+  SETTINGS_UPDATE_MANIFEST_SYNC_CHIPS,
+} from './settings-page-chips';
 
 interface SettingsPageProps {
   settings: BridgeSettings;
@@ -490,24 +496,17 @@ export function SettingsPage({
     setDiagUploading(true);
     try {
       const daemonCandidates = resolveDaemonCandidates();
-      const relayBaseUrl = draft.traversalRelay?.relayBaseUrl?.trim() || '';
-      const serverBaseUrl = diagReport.serverUploadUrl || daemonCandidates[0]?.url || relayBaseUrl;
-      const isRelayTarget = Boolean(relayBaseUrl && serverBaseUrl === relayBaseUrl);
-      const authToken = isRelayTarget
-        ? (draft.traversalRelay?.accessToken || draft.targetAuthToken || null)
-        : (getDefaultBridgeServer(draft)?.authToken || draft.targetAuthToken || null);
-      const relayWs = draft.traversalRelay?.wsDevicesUrl && draft.traversalRelay?.accessToken
-        ? {
-            wsDevicesUrl: draft.traversalRelay.wsDevicesUrl,
-            accessToken: draft.traversalRelay.accessToken,
-            deviceId: draft.traversalRelay.deviceId || 'zterm-android-diag',
-            deviceName: draft.traversalRelay.deviceName || 'Android Client',
-          }
-        : null;
+      const uploadPlan = SETTINGS_DIAG_UPLOAD_TARGET_CHIPS.run(undefined, {
+        reportServerUploadUrl: diagReport.serverUploadUrl,
+        primaryDaemonCandidateUrl: daemonCandidates[0]?.url,
+        defaultServerAuthToken: getDefaultBridgeServer(draft)?.authToken,
+        targetAuthToken: draft.targetAuthToken,
+        traversalRelay: draft.traversalRelay,
+      });
       const result = await uploadFourLayerDiagnosticsReport(diagReport, {
-        serverBaseUrl,
-        authToken,
-        relayWs,
+        serverBaseUrl: uploadPlan.serverBaseUrl,
+        authToken: uploadPlan.authToken,
+        relayWs: uploadPlan.relayWs,
       });
       setDiagUploadResult(result);
     } finally {
@@ -547,31 +546,25 @@ export function SettingsPage({
   );
   useEffect(() => {
     setUpdateDraft((current) => {
-      if (updateDraftEditedRef.current) {
-        return current;
-      }
-      if (
-        current.manifestUrl.trim()
-        && (current.manifestSource === 'user-saved' || current.explicitlySelected)
-      ) {
-        return current;
-      }
-      const tailscaleManifest = pickPreferredTailscaleManifestCandidate(manifestCandidates);
-      const relayManifest = manifestCandidates.find((candidate) => candidate.manifestSource === 'relay-injected');
-      const preferredManifest = tailscaleManifest || relayManifest;
-      return preferredManifest
-        ? {
-            ...updatePreferences,
-            manifestUrl: preferredManifest.manifestUrl,
-            manifestSource: preferredManifest.manifestSource,
-          }
-        : updatePreferences;
+      const tailscaleManifest = pickPreferredTailscaleManifestCandidate(manifestCandidates) ?? null;
+      const relayManifest =
+        manifestCandidates.find((candidate) => candidate.manifestSource === 'relay-injected')
+        ?? null;
+      return SETTINGS_UPDATE_MANIFEST_SYNC_CHIPS.run(undefined, {
+        currentDraft: current,
+        propsPreferences: updatePreferences,
+        userEditedInSession: updateDraftEditedRef.current,
+        tailscaleCandidate: tailscaleManifest,
+        relayCandidate: relayManifest,
+      }).nextDraft;
     });
   }, [manifestCandidates, updatePreferences]);
 
   useEffect(() => {
-    const livePreviewPatch = livePreviewPatchRef.current;
-    if (livePreviewPatch) {
+    const reconcilePlan = SETTINGS_LIVE_PREVIEW_RECONCILE_CHIPS.run(undefined, {
+      hasLivePreviewPatch: livePreviewPatchRef.current !== null,
+    });
+    if (reconcilePlan.action === 'patch-appearance-fields-only') {
       livePreviewPatchRef.current = null;
       setDraft((current) => ({
         ...current,
@@ -598,16 +591,12 @@ export function SettingsPage({
       ...draft,
       sessionDrawerFilter: normalizeSessionDrawerFilterConfig(draft.sessionDrawerFilter),
     });
-    if (!bridgeResult.ok) {
-      setSaveState('error');
-      return;
-    }
-    const updateResult = onUpdatePreferencesChange(updateDraft);
-    if (!updateResult.ok) {
-      setSaveState('error');
-      return;
-    }
-    setSaveState('saved');
+    const updateResult = bridgeResult.ok ? onUpdatePreferencesChange(updateDraft) : null;
+    const saveCommit = SETTINGS_SAVE_COMMIT_RESULT_CHIPS.run(undefined, {
+      bridgeSaveOk: bridgeResult.ok,
+      updateSaveOk: updateResult?.ok ?? false,
+    });
+    setSaveState(saveCommit.nextSaveState);
   };
 
   const formCtx: SettingsFormCtx = {

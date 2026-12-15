@@ -23,6 +23,12 @@ import {
   type RelayRegisteredApp,
   type RelayTmuxSessionSnapshot,
 } from '@zterm/shared/relay-directory';
+import {
+  RELAY_CHALLENGE_CONSUME_CHIPS,
+  RELAY_MACHINE_ACCESS_GATE_CHIPS,
+  RELAY_MACHINE_ENROLL_DECISION_CHIPS,
+  RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS,
+} from './relay-store-chips';
 
 export interface TraversalRelayUserRecord {
   id: string;
@@ -490,18 +496,19 @@ export class TraversalRelayStore {
     challengeValue: string,
   ) {
     const key = this.challengeKey(userId, requestId);
-    const challenge = challenges.get(key);
-    if (!challenge) {
-      throw new MachineIdentityError(404, 'challenge_not_found', 'machine challenge was not found');
+    const challenge = challenges.get(key) ?? null;
+    const outcome = RELAY_CHALLENGE_CONSUME_CHIPS.run(undefined, {
+      storedChallenge: challenge,
+      providedChallengeValue: challengeValue,
+      nowMs: Date.now(),
+    });
+    if (outcome.deleteStoredChallenge) {
+      challenges.delete(key);
     }
-    challenges.delete(key);
-    if (Date.parse(challenge.expiresAt) <= Date.now()) {
-      throw new MachineIdentityError(410, 'challenge_expired', 'machine challenge has expired');
+    if (outcome.errorStatus !== null && outcome.errorCode && outcome.errorMessage) {
+      throw new MachineIdentityError(outcome.errorStatus, outcome.errorCode, outcome.errorMessage);
     }
-    if (challenge.challenge !== challengeValue) {
-      throw new MachineIdentityError(403, 'challenge_invalid', 'machine challenge proof is invalid');
-    }
-    return challenge;
+    return challenge!;
   }
 
   private getOrCreateDevice(data: TraversalRelayStoreData, userId: string, deviceId: string) {
@@ -881,28 +888,20 @@ export class TraversalRelayStore {
       reason: 'online' | 'not_owned' | 'not_daemon';
     }> = [];
     for (const deviceId of requestedDeviceIds) {
-      const ownedRows = ownedRowsByDeviceId.get(deviceId);
-      if (!ownedRows || ownedRows.length === 0) {
-        if (foreignDeviceIds.has(deviceId)) {
-          rejected.push({ deviceId, reason: 'not_owned' });
-        } else {
-          absentDeviceIds.push(deviceId);
-        }
-        continue;
+      const ownedRows = ownedRowsByDeviceId.get(deviceId) ?? [];
+      const outcome = RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS.run(undefined, {
+        deviceId,
+        ownedRows,
+        ownedByForeignAccount: foreignDeviceIds.has(deviceId),
+        isPhysicallyConnected,
+      });
+      if (outcome.rejectReason !== null) {
+        rejected.push({ deviceId, reason: outcome.rejectReason });
+      } else if (outcome.disposition === 'mark-absent') {
+        absentDeviceIds.push(deviceId);
+      } else if (outcome.disposition === 'remove-offline-daemon') {
+        removedDeviceIds.push(deviceId);
       }
-      if (ownedRows.some((device) => device.clientConnected || device.daemonConnected)) {
-        rejected.push({ deviceId, reason: 'online' });
-        continue;
-      }
-      if (ownedRows.some((device) => !device.daemonHostId)) {
-        rejected.push({ deviceId, reason: 'not_daemon' });
-        continue;
-      }
-      if (ownedRows.some((device) => isPhysicallyConnected(deviceId, device.daemonHostId))) {
-        rejected.push({ deviceId, reason: 'online' });
-        continue;
-      }
-      removedDeviceIds.push(deviceId);
     }
 
     if (rejected.length > 0) {
@@ -988,41 +987,38 @@ export class TraversalRelayStore {
     const now = stableNow();
     return this.commitCandidate((candidate) => {
       this.requireUserById(candidate, options.userId);
-      const existingByProof = candidate.machines.find(
-        (machine) => machine.deviceTokenHash === deviceTokenHash,
-      );
-      if (existingByProof) {
-        if (existingByProof.ownerAccountId !== options.userId) {
-          throw new MachineIdentityError(
-            409,
-            'machine_already_owned',
-            'machine proof is already owned by another account',
-          );
-        }
-        if (existingByProof.status === 'revoked') {
-          throw new MachineIdentityError(403, 'machine_revoked', 'machine is revoked');
-        }
-        if (existingByProof.deviceId !== pending.deviceId) {
-          throw new MachineIdentityError(
-            409,
-            'machine_device_conflict',
-            'machine proof is already bound to another deviceId',
-          );
-        }
-        return { result: toMachineSnapshot(existingByProof), commit: false };
-      }
+      const existingByProof =
+        candidate.machines.find(
+          (machine) => machine.deviceTokenHash === deviceTokenHash,
+        ) ?? null;
       const existingDevice = candidate.machines.find(
         (machine) => (
           machine.ownerAccountId === options.userId
           && machine.deviceId === pending.deviceId
         ),
       );
-      if (existingDevice) {
+      const enrollOutcome = RELAY_MACHINE_ENROLL_DECISION_CHIPS.run(undefined, {
+        callerUserId: options.userId,
+        targetDeviceId: pending.deviceId,
+        existingByProof,
+        hasExistingAccountDeviceBinding: Boolean(existingDevice),
+      });
+      if (
+        enrollOutcome.errorStatus !== null
+        && enrollOutcome.errorCode
+        && enrollOutcome.errorMessage
+      ) {
         throw new MachineIdentityError(
-          409,
-          'machine_device_conflict',
-          'deviceId is already enrolled for this account',
+          enrollOutcome.errorStatus,
+          enrollOutcome.errorCode,
+          enrollOutcome.errorMessage,
         );
+      }
+      if (
+        enrollOutcome.disposition === 'reuse-existing-machine-idempotent'
+        && existingByProof
+      ) {
+        return { result: toMachineSnapshot(existingByProof), commit: false };
       }
       const machine: TraversalRelayMachineRecord = {
         machineId: `mach_${randomHex(16)}`,
@@ -1041,24 +1037,32 @@ export class TraversalRelayStore {
 
   public createPossessionChallenge(userId: string, machineId: string) {
     this.requireUserById(this.data, userId);
-    const machine = this.data.machines.find((entry) => entry.machineId === machineId);
-    if (!machine) {
-      throw new MachineIdentityError(404, 'machine_not_found', 'machine was not found');
+    const machine = this.data.machines.find((entry) => entry.machineId === machineId) ?? null;
+    const gateOutcome = RELAY_MACHINE_ACCESS_GATE_CHIPS.run(undefined, {
+      operation: 'create-possession',
+      callerUserId: userId,
+      machine,
+    });
+    if (
+      gateOutcome.errorStatus !== null
+      && gateOutcome.errorCode
+      && gateOutcome.errorMessage
+    ) {
+      throw new MachineIdentityError(
+        gateOutcome.errorStatus,
+        gateOutcome.errorCode,
+        gateOutcome.errorMessage,
+      );
     }
-    if (machine.ownerAccountId !== userId) {
-      throw new MachineIdentityError(403, 'machine_not_owned', 'machine is not owned by this account');
-    }
-    if (machine.status !== 'active') {
-      throw new MachineIdentityError(403, 'machine_revoked', 'machine is revoked');
-    }
+    const verifiedMachine = machine!;
     this.pruneExpiredChallenges(this.possessionChallenges);
     const requestId = randomHex(16);
     const challenge: TraversalRelayMachineChallenge = {
       requestId,
       challenge: randomHex(24),
       userId,
-      deviceId: machine.deviceId,
-      machineId: machine.machineId,
+      deviceId: verifiedMachine.deviceId,
+      machineId: verifiedMachine.machineId,
       expiresAt: new Date(Date.now() + MACHINE_CHALLENGE_TTL_MS).toISOString(),
     };
     this.possessionChallenges.set(this.challengeKey(userId, requestId), challenge);
@@ -1082,39 +1086,55 @@ export class TraversalRelayStore {
       options.requestId,
       options.challenge,
     );
-    const machine = this.data.machines.find((entry) => entry.machineId === pending.machineId);
-    if (!machine) {
-      throw new MachineIdentityError(404, 'machine_not_found', 'machine was not found');
+    const machine = this.data.machines.find((entry) => entry.machineId === pending.machineId) ?? null;
+    const gateOutcome = RELAY_MACHINE_ACCESS_GATE_CHIPS.run(undefined, {
+      operation: 'verify-possession',
+      callerUserId: options.userId,
+      machine,
+      providedTokenHash: hashDeviceToken(options.deviceToken),
+    });
+    if (
+      gateOutcome.errorStatus !== null
+      && gateOutcome.errorCode
+      && gateOutcome.errorMessage
+    ) {
+      throw new MachineIdentityError(
+        gateOutcome.errorStatus,
+        gateOutcome.errorCode,
+        gateOutcome.errorMessage,
+      );
     }
-    if (machine.ownerAccountId !== options.userId) {
-      throw new MachineIdentityError(403, 'machine_not_owned', 'machine is not owned by this account');
-    }
-    if (machine.status !== 'active') {
-      throw new MachineIdentityError(403, 'machine_revoked', 'machine is revoked');
-    }
-    if (machine.deviceTokenHash !== hashDeviceToken(options.deviceToken)) {
-      throw new MachineIdentityError(403, 'possession_invalid', 'device proof is invalid');
-    }
-    return toMachineSnapshot(machine);
+    return toMachineSnapshot(machine!);
   }
 
   public revokeMachine(userId: string, machineId: string) {
     this.requireUserById(this.data, userId);
     const now = stableNow();
     return this.commitCandidate((candidate) => {
-      const machine = candidate.machines.find((entry) => entry.machineId === machineId);
-      if (!machine) {
-        throw new MachineIdentityError(404, 'machine_not_found', 'machine was not found');
+      const machine = candidate.machines.find((entry) => entry.machineId === machineId) ?? null;
+      const gateOutcome = RELAY_MACHINE_ACCESS_GATE_CHIPS.run(undefined, {
+        operation: 'revoke',
+        callerUserId: userId,
+        machine,
+      });
+      if (
+        gateOutcome.errorStatus !== null
+        && gateOutcome.errorCode
+        && gateOutcome.errorMessage
+      ) {
+        throw new MachineIdentityError(
+          gateOutcome.errorStatus,
+          gateOutcome.errorCode,
+          gateOutcome.errorMessage,
+        );
       }
-      if (machine.ownerAccountId !== userId) {
-        throw new MachineIdentityError(403, 'machine_not_owned', 'machine is not owned by this account');
+      const verifiedMachine = machine!;
+      if (gateOutcome.disposition === 'noop-already-revoked') {
+        return { result: toMachineSnapshot(verifiedMachine), commit: false };
       }
-      if (machine.status === 'revoked') {
-        return { result: toMachineSnapshot(machine), commit: false };
-      }
-      machine.status = 'revoked';
-      machine.updatedAt = now;
-      return { result: toMachineSnapshot(machine), commit: true };
+      verifiedMachine.status = 'revoked';
+      verifiedMachine.updatedAt = now;
+      return { result: toMachineSnapshot(verifiedMachine), commit: true };
     });
   }
 
