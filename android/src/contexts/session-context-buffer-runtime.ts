@@ -25,16 +25,10 @@ import {
   buildSessionBufferSyncRequestPayload,
   hasImpossibleLocalWindow,
   shouldCatchUpFollowTailAfterBufferApply,
-  shouldPullFollowBuffer,
   shouldPullVisibleRangeBuffer,
   type SessionBufferHeadState,
 } from './session-buffer-planner-helpers';
-import {
-  doesSessionPullStateCoverRequest,
-  doesSessionPullStateMatchExactLocalSnapshot,
-  type SessionPullPurpose,
-  type SessionPullStates,
-} from '../lib/session-pull-state-helpers';
+import type { SessionPullPurpose, SessionPullStates } from '../lib/session-pull-state-helpers';
 import { normalizeTerminalCursorState } from '../lib/wire-ingress/buffer-wire-normalize';
 import type { SessionTailRefreshStore } from '../lib/session-tail-refresh-store';
 import { buildBufferSyncRepairSignature } from '@zterm/shared/terminal/pull-state-planner';
@@ -46,6 +40,27 @@ import {
   type BufferFrameAssemblyResourceState,
   type BufferSyncIn03SparseApplyInput,
 } from '../lib/buffer-frame-assembly/session-buffer-frame-assembly';
+import {
+  readStrictBufferInteger,
+  dispatchPendingBufferFrameRepair,
+  projectRejectedBufferFrameRuntime,
+  expirePendingBodyFirstFrameRuntime,
+  settleBufferFrameResourceAfterResolvedPayload,
+  isSparsePayloadWindow,
+  detectSameRevisionNonGapOverwrite,
+  resolvePendingSameRevisionRefreshPurpose,
+  resolvePostApplyVisibleRange,
+  isAuthoritativeFullTailPayload,
+  dispatchVisibleNonGapRepairIfNeeded,
+  fulfillVisibleNonGapRepairLedgerIfAuthoritative,
+  type RequestSessionBufferSyncFn,
+} from './session-context-buffer-helpers';
+import {
+  BUFFER_HEAD_PULL_PLAN_CHIPS,
+  BUFFER_POST_APPLY_FOLLOWUP_CHIPS,
+  BUFFER_PULL_SUPPRESSION_GATE_CHIPS,
+  BUFFER_SYNC_EPOCH_GATE_CHIPS,
+} from './session-buffer-sync-chips';
 
 interface MutableRefObject<T> {
   current: T;
@@ -89,22 +104,6 @@ function readBufferRuntimeSocket(
   return resource?.socket || options.readSessionTransportSocket(sessionId);
 }
 
-import {
-  readStrictBufferInteger,
-  dispatchPendingBufferFrameRepair,
-  projectRejectedBufferFrameRuntime,
-  expirePendingBodyFirstFrameRuntime,
-  settleBufferFrameResourceAfterResolvedPayload,
-  isSparsePayloadWindow,
-  detectSameRevisionNonGapOverwrite,
-  resolvePendingSameRevisionRefreshPurpose,
-  resolvePostApplyVisibleRange,
-  isAuthoritativeFullTailPayload,
-  dispatchVisibleNonGapRepairIfNeeded,
-  fulfillVisibleNonGapRepairLedgerIfAuthoritative,
-  type RequestSessionBufferSyncFn,
-} from './session-context-buffer-helpers';
-
 const SESSION_SYNC_REQUEST_DEBOUNCE_MS = 33;
 
 interface RevisionResetExpectation {
@@ -114,7 +113,6 @@ interface RevisionResetExpectation {
 }
 
 export type { BufferFrameAssemblyResourceState } from '../lib/buffer-frame-assembly/session-buffer-frame-assembly';
-
 
 export function handleBufferHeadRuntime(options: {
   sessionId: string;
@@ -158,11 +156,7 @@ export function handleBufferHeadRuntime(options: {
 }) {
   const session = options.refs.stateRef.current.sessions.find((item) => item.id === options.sessionId) || null;
   const ws = readBufferRuntimeSocket(options, options.sessionId);
-  if (
-    !canSessionSyncBufferOverTransport(session)
-    || !ws
-    || ws.readyState !== WebSocket.OPEN
-  ) {
+  if (!canSessionSyncBufferOverTransport(session) || !ws || ws.readyState !== WebSocket.OPEN) {
     return;
   }
 
@@ -178,7 +172,6 @@ export function handleBufferHeadRuntime(options: {
     seenAt: Date.now(),
   };
   options.refs.lastHeadRequestAtRef.current.set(options.sessionId, Date.now());
-
 
   const activeTransport = options.isSessionTransportActive(options.sessionId);
   const shouldAcceptLiveBuffer = activeTransport
@@ -215,8 +208,7 @@ export function handleBufferHeadRuntime(options: {
       cursorKeysApp: normalizedCursorKeysApp,
       cursor: normalizedCursor,
     };
-    const changed = options.commitSessionBufferUpdate(options.sessionId, nextBuffer);
-    if (changed) {
+    if (options.commitSessionBufferUpdate(options.sessionId, nextBuffer)) {
       options.runtimeDebug('session.buffer.head.cursor-metadata-applied-no-body-render', {
         sessionId: options.sessionId,
         activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -226,8 +218,7 @@ export function handleBufferHeadRuntime(options: {
     }
   }
 
-  const headChanged = options.refs.sessionHeadStoreRef.current.setLiveHead(options.sessionId, incomingHead);
-  void headChanged;
+  options.refs.sessionHeadStoreRef.current.setLiveHead(options.sessionId, incomingHead);
   const liveHead = options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId);
   const plannerBuffer = cursorChanged
     ? {
@@ -303,6 +294,7 @@ export function handleBufferHeadRuntime(options: {
     runtimeDebug: options.runtimeDebug,
   });
 
+  const visibleRange = options.refs.sessionVisibleRangeRef.current.get(options.sessionId) || null;
   options.runtimeDebug('session.buffer.head', {
     sessionId: options.sessionId,
     activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -315,7 +307,7 @@ export function handleBufferHeadRuntime(options: {
     localRevision,
     localEndIndex,
     localWindowInvalid,
-    visibleRange: options.refs.sessionVisibleRangeRef.current.get(options.sessionId) || null,
+    visibleRange,
   });
 
   const demandHead: SessionDaemonHeadView = {
@@ -336,83 +328,77 @@ export function handleBufferHeadRuntime(options: {
       localBufferTailEndIndex: plannerBuffer.bufferTailEndIndex,
     });
   }
-  const visibleRange = options.refs.sessionVisibleRangeRef.current.get(options.sessionId) || null;
-  if (!visibleRange) {
-    const isActiveSession = options.refs.stateRef.current.activeSessionId === options.sessionId;
-    const isLiveSession = Boolean(
-      Array.isArray(options.refs.stateRef.current.liveSessionIds)
+
+  const isActiveSession = options.refs.stateRef.current.activeSessionId === options.sessionId;
+  const isLiveSession = Boolean(
+    Array.isArray(options.refs.stateRef.current.liveSessionIds)
       && options.refs.stateRef.current.liveSessionIds.includes(options.sessionId),
+  );
+  const pendingResumeTailRefresh = options.refs.tailRefreshStoreRef.current.hasPendingResumeTailRefresh(options.sessionId);
+  const pullPlan = BUFFER_HEAD_PULL_PLAN_CHIPS.run(undefined, {
+    latestRevision: options.latestRevision,
+    latestEndIndex: options.latestEndIndex,
+    localRevision,
+    localEndIndex,
+    plannerBuffer,
+    visibleRange,
+    liveHead,
+    demandHead,
+    isActiveSession,
+    isLiveSession,
+    revisionResetDetected,
+    localWindowInvalid,
+    pendingResumeTailRefresh,
+  });
+
+  if (pullPlan.action === 'passive-unchanged-skip') {
+    options.runtimeDebug('session.buffer.head.no-visible-range-passive-unchanged-skip', {
+      sessionId: options.sessionId,
+      activeSessionId: options.refs.stateRef.current.activeSessionId,
+      latestRevision: options.latestRevision,
+      latestEndIndex: options.latestEndIndex,
+      localRevision,
+      localEndIndex,
+    });
+    return;
+  }
+  if (pullPlan.action === 'passive-bootstrap' || pullPlan.action === 'active-bootstrap') {
+    const isPassive = pullPlan.action === 'passive-bootstrap';
+    options.runtimeDebug(
+      isPassive
+        ? 'session.buffer.head.no-visible-range-passive-tail-bootstrap'
+        : 'session.buffer.head.no-visible-range-active-tail-bootstrap',
+      {
+        sessionId: options.sessionId,
+        activeSessionId: options.refs.stateRef.current.activeSessionId,
+        isLiveSession,
+        isPassiveLiveSession: pullPlan.isPassiveLiveSession,
+        latestRevision: options.latestRevision,
+        latestEndIndex: options.latestEndIndex,
+        localRevision,
+        localStartIndex: plannerBuffer.startIndex,
+        localEndIndex: plannerBuffer.endIndex,
+        requestStartIndex: pullPlan.requestStartIndex,
+        requestEndIndex: pullPlan.requestEndIndex,
+        viewportRows: pullPlan.viewportRows,
+        bootstrapRows: pullPlan.bootstrapRows,
+      },
     );
-    if ((isActiveSession || isLiveSession) && liveHead) {
-      const isPassiveLiveSession = isLiveSession && !isActiveSession;
-      const viewportRows = Math.max(1, Math.floor(plannerBuffer.rows || 24));
-      const passiveTailEndIndex = Math.max(0, Math.floor(options.latestEndIndex || liveHead.latestEndIndex || 0));
-      const passiveTailStartIndex = Math.max(
-        Math.max(0, Math.floor(liveHead.availableStartIndex || 0)),
-        passiveTailEndIndex - viewportRows,
-      );
-      const passiveTailHasGap = isPassiveLiveSession && (plannerBuffer.gapRanges || []).some((range) => (
-        range.startIndex < passiveTailEndIndex && range.endIndex > passiveTailStartIndex
-      ));
-      const passiveHeadUnchanged = (
-        isPassiveLiveSession
-        && !revisionResetDetected
-        && !localWindowInvalid
-        && !passiveTailHasGap
-        && options.latestRevision <= localRevision
-        && options.latestEndIndex <= localEndIndex
-      );
-      if (passiveHeadUnchanged) {
-        options.runtimeDebug('session.buffer.head.no-visible-range-passive-unchanged-skip', {
-          sessionId: options.sessionId,
-          activeSessionId: options.refs.stateRef.current.activeSessionId,
-          latestRevision: options.latestRevision,
-          latestEndIndex: options.latestEndIndex,
-          localRevision,
-          localEndIndex,
-        });
-        return;
-      }
-      const bootstrapRows = isPassiveLiveSession ? viewportRows : viewportRows * 3;
-      const requestEndIndex = Math.max(0, Math.floor(options.latestEndIndex || liveHead.latestEndIndex || 0));
-      const requestStartIndex = Math.max(
-        Math.max(0, Math.floor(liveHead.availableStartIndex || 0)),
-        requestEndIndex - bootstrapRows,
-      );
-      options.runtimeDebug(
-        isPassiveLiveSession
-          ? 'session.buffer.head.no-visible-range-passive-tail-bootstrap'
-          : 'session.buffer.head.no-visible-range-active-tail-bootstrap',
-        {
-          sessionId: options.sessionId,
-          activeSessionId: options.refs.stateRef.current.activeSessionId,
-          isLiveSession,
-          isPassiveLiveSession,
-          latestRevision: options.latestRevision,
-          latestEndIndex: options.latestEndIndex,
-          localRevision,
-          localStartIndex: plannerBuffer.startIndex,
-          localEndIndex: plannerBuffer.endIndex,
-          requestStartIndex,
-          requestEndIndex,
-          viewportRows,
-          bootstrapRows,
-        },
-      );
-      options.requestSessionBufferSync(options.sessionId, {
-        reason: isPassiveLiveSession
-          ? 'buffer-head-no-visible-range-passive-bootstrap'
-          : 'buffer-head-no-visible-range-active-bootstrap',
-        purpose: 'tail-refresh',
-        headOverride: demandHead,
-        liveHead,
-        requestWindowOverride: {
-          requestStartIndex,
-          requestEndIndex,
-        },
-      });
-      return;
-    }
+    options.requestSessionBufferSync(options.sessionId, {
+      reason: isPassive
+        ? 'buffer-head-no-visible-range-passive-bootstrap'
+        : 'buffer-head-no-visible-range-active-bootstrap',
+      purpose: 'tail-refresh',
+      headOverride: demandHead,
+      liveHead,
+      requestWindowOverride: {
+        requestStartIndex: pullPlan.requestStartIndex,
+        requestEndIndex: pullPlan.requestEndIndex,
+      },
+    });
+    return;
+  }
+  if (pullPlan.action === 'no-visible-skip') {
     options.runtimeDebug('session.buffer.head.no-visible-range-skip-body-pull', {
       sessionId: options.sessionId,
       activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -424,20 +410,9 @@ export function handleBufferHeadRuntime(options: {
     });
     return;
   }
-  const pendingResumeTailRefresh = options.refs.tailRefreshStoreRef.current.hasPendingResumeTailRefresh(options.sessionId);
-  const needsTailRefresh = (
-    revisionResetDetected
-    || localWindowInvalid
-    || pendingResumeTailRefresh
-    || shouldPullFollowBuffer(demandHead, visibleRange, plannerBuffer)
-  );
-  if (needsTailRefresh) {
+  if (pullPlan.action === 'tail-refresh') {
     options.requestSessionBufferSync(options.sessionId, {
-      reason:
-        revisionResetDetected ? 'buffer-head-revision-reset'
-          : localWindowInvalid ? 'buffer-head-invalid-local-window'
-            : pendingResumeTailRefresh ? 'buffer-head-resume-tail'
-              : 'buffer-head-update',
+      reason: pullPlan.tailRefreshReason,
       purpose: 'tail-refresh',
       headOverride: demandHead,
       liveHead,
@@ -445,17 +420,13 @@ export function handleBufferHeadRuntime(options: {
     });
     return;
   }
-
-  const needsReadingRepair = shouldPullVisibleRangeBuffer(demandHead, visibleRange, liveHead, plannerBuffer);
-  if (!needsReadingRepair) {
-    return;
+  if (pullPlan.action === 'reading-repair') {
+    options.requestSessionBufferSync(options.sessionId, {
+      reason: 'buffer-head-visible-range-repair',
+      purpose: 'reading-repair',
+      headOverride: demandHead,
+    });
   }
-
-  options.requestSessionBufferSync(options.sessionId, {
-    reason: 'buffer-head-visible-range-repair',
-    purpose: 'reading-repair',
-    headOverride: demandHead,
-  });
 }
 
 export function requestSessionBufferSyncRuntime(options: {
@@ -566,94 +537,34 @@ export function requestSessionBufferSyncRuntime(options: {
   );
   const inFlightPull = (options.refs.sessionPullStateRef.current.get(options.sessionId) || null)?.[requestPurpose] || null;
   const cadence = options.resolveTerminalRefreshCadence();
-  const debounceThresholdMs = SESSION_SYNC_REQUEST_DEBOUNCE_MS;
-  const payloadRequestStart = Math.max(0, Math.floor(payload.requestStartIndex || 0));
-  const payloadRequestEnd = Math.max(0, Math.floor(payload.requestEndIndex || 0));
-  const payloadLocalStart = Math.max(0, Math.floor(payload.localStartIndex || 0));
-  const payloadLocalEnd = Math.max(0, Math.floor(payload.localEndIndex || 0));
-  const payloadKnownRevision = Math.max(0, Math.floor(payload.knownRevision || 0));
-  const payloadHeadRevision = Math.max(0, Math.floor(effectiveHead.daemonHeadRevision || 0));
-  const payloadWindowEmpty = payloadRequestEnd <= payloadRequestStart;
-  // A revision reset (daemon restart / lower head) is a new epoch boundary. The
-  // retained local rows and any in-flight pull belong to the previous epoch, so
-  // neither can prove the new epoch body is covered. Such requests must reach the
-  // wire; suppress only inside the same revision epoch.
-  const revisionResetRequest = options.requestOptions?.reason === 'buffer-head-revision-reset';
-  // Local rows are authoritative for the planned window only within the same
-  // revision epoch. A plain numeric comparison is not enough: `head < local` means
-  // the daemon restarted, so the local window is stale, not "covered"; and a lower
-  // epoch that coincidentally equals the local revision still cannot be trusted.
-  // Only an equal, non-reset revision proves local coverage. An unknown head (0)
-  // still waits for authoritative head facts instead of pulling a covered window.
-  const headNotAdvancedBeyondLocal = !revisionResetRequest && (
-    payloadHeadRevision === payloadKnownRevision
-    || payloadHeadRevision === 0
-  );
-  const payloadWindowCoveredByLocal = headNotAdvancedBeyondLocal
-    && payloadRequestStart >= payloadLocalStart
-    && payloadRequestEnd <= payloadLocalEnd;
-  // Suppress a redundant tail-refresh body window: an empty window, or a window
-  // whose rows are already committed locally at the same head revision. Coverage is
-  // only trusted within one revision epoch; the endpoint below still drops empty
-  // windows so a genuinely empty plan never reaches the daemon as an unbounded [0,0).
-  // Explicit window/missing-range overrides (frame repair, bootstrap) and forced
-  // visible-window refreshes (connect/resume/input) still dispatch on purpose.
-  const suppressRedundantTailRefresh = requestPurpose === 'tail-refresh'
-    && !explicitWindowOverride
-    && !explicitMissingRangesOverride
-    && !options.requestOptions?.invalidLocalWindow
-    && sameEndRefreshMode === 'auto'
-    && (payloadWindowEmpty || payloadWindowCoveredByLocal);
-  let stalePullRequiresReissue = false;
-  if (inFlightPull) {
-    const pullAgeMs = Math.max(0, Date.now() - Math.max(0, Math.floor(inFlightPull.startedAt || 0)));
-    const inFlightTargetEndIndex = Math.max(0, Math.floor(inFlightPull.targetEndIndex || 0));
-    // A stale pull that was still fetching rows beyond the current local window
-    // must be reissued. A cleared stale pull cannot settle its request by range
-    // coverage alone: coverage proves "old request covered new request", not that the
-    // current-epoch body was received, has no gap, or reached the requested revision.
-    // So settle only when local truth is provably current at the requested head.
-    const inFlightTargetsRowsBeyondLocal = inFlightTargetEndIndex > payloadLocalEnd;
-    if (pullAgeMs >= cadence.pullRequestStaleMs) {
-      options.runtimeDebug('session.buffer.pull.stale-expire', {
-        sessionId: options.sessionId,
-        activeSessionId: options.refs.stateRef.current.activeSessionId,
-        reason: options.requestOptions?.reason || null,
-        purpose: requestPurpose,
-        pullAgeMs,
-        thresholdMs: cadence.pullRequestStaleMs,
-        stalePull: inFlightPull,
-      });
-      options.clearSessionPullState(options.sessionId, requestPurpose);
-      stalePullRequiresReissue = inFlightTargetsRowsBeyondLocal || !headNotAdvancedBeyondLocal;
-      if (!stalePullRequiresReissue && doesSessionPullStateCoverRequest(inFlightPull, payload)) {
-        return false;
-      }
-    } else {
-    const authoritativeHeadKnown = Boolean(
-      (options.requestOptions?.liveHead && Number.isFinite(options.requestOptions.liveHead.latestEndIndex))
-      || Math.max(0, Math.floor(effectiveHead.daemonHeadRevision || 0)) > 0
-      || Math.max(0, Math.floor(effectiveHead.daemonHeadEndIndex || 0)) > 0
-    );
-    if (doesSessionPullStateMatchExactLocalSnapshot(
-      inFlightPull,
-      payload,
-      Math.max(0, Math.floor(effectiveHead.daemonHeadRevision || 0)),
-    )) {
-      return false;
-    }
-    if (
-      requestPurpose === 'reading-repair'
-      && !authoritativeHeadKnown
-      && inFlightPull.requestKnownRevision === Math.max(0, Math.floor(payload.knownRevision || 0))
-      && inFlightPull.requestLocalStartIndex === Math.max(0, Math.floor(payload.localStartIndex || 0))
-      && inFlightPull.requestLocalEndIndex === Math.max(0, Math.floor(payload.localEndIndex || 0))
-    ) {
-      return false;
-    }
-    if (!revisionResetRequest && doesSessionPullStateCoverRequest(inFlightPull, payload)) {
-      return false;
-    }
+  const suppression = BUFFER_PULL_SUPPRESSION_GATE_CHIPS.run(undefined, {
+    inFlightPull,
+    nowMs: Date.now(),
+    pullRequestStaleMs: cadence.pullRequestStaleMs,
+    requestPurpose,
+    payload,
+    effectiveHead,
+    hasLiveHeadEndIndex: Boolean(
+      options.requestOptions?.liveHead && Number.isFinite(options.requestOptions.liveHead.latestEndIndex),
+    ),
+    revisionResetRequest: options.requestOptions?.reason === 'buffer-head-revision-reset',
+    hasExplicitOverride: Boolean(explicitWindowOverride || explicitMissingRangesOverride),
+    invalidLocalWindow: Boolean(options.requestOptions?.invalidLocalWindow),
+    sameEndRefreshMode,
+  });
+
+  if (suppression.expireStalePull && inFlightPull) {
+    options.runtimeDebug('session.buffer.pull.stale-expire', {
+      sessionId: options.sessionId,
+      activeSessionId: options.refs.stateRef.current.activeSessionId,
+      reason: options.requestOptions?.reason || null,
+      purpose: requestPurpose,
+      pullAgeMs: suppression.pullAgeMs,
+      thresholdMs: cadence.pullRequestStaleMs,
+      stalePull: inFlightPull,
+    });
+    options.clearSessionPullState(options.sessionId, requestPurpose);
+  } else if (suppression.supersedeInFlightPull && inFlightPull) {
     options.runtimeDebug('session.buffer.pull.superseded', {
       sessionId: options.sessionId,
       activeSessionId: options.refs.stateRef.current.activeSessionId,
@@ -661,38 +572,39 @@ export function requestSessionBufferSyncRuntime(options: {
       purpose: requestPurpose,
       previous: inFlightPull,
       next: {
-        targetHeadRevision: Math.max(0, Math.floor(effectiveHead.daemonHeadRevision || 0)),
+        targetHeadRevision: suppression.payloadHeadRevision,
         requestStartIndex: payload.requestStartIndex,
         requestEndIndex: payload.requestEndIndex,
       },
     });
     options.clearSessionPullState(options.sessionId, requestPurpose);
-    }
   }
-  if (suppressRedundantTailRefresh && !stalePullRequiresReissue) {
+  if (suppression.logSkipCoveredWindow) {
     options.runtimeDebug('session.buffer.request.skip-covered-window', {
       sessionId: options.sessionId,
       activeSessionId: options.refs.stateRef.current.activeSessionId,
       reason: options.requestOptions?.reason || null,
       purpose: requestPurpose,
-      requestStartIndex: payloadRequestStart,
-      requestEndIndex: payloadRequestEnd,
-      localStartIndex: payloadLocalStart,
-      localEndIndex: payloadLocalEnd,
-      knownRevision: payloadKnownRevision,
-      targetHeadRevision: payloadHeadRevision,
-      windowEmpty: payloadWindowEmpty,
-      windowCoveredByLocal: payloadWindowCoveredByLocal,
+      requestStartIndex: suppression.payloadRequestStart,
+      requestEndIndex: suppression.payloadRequestEnd,
+      localStartIndex: suppression.payloadLocalStart,
+      localEndIndex: suppression.payloadLocalEnd,
+      knownRevision: suppression.payloadKnownRevision,
+      targetHeadRevision: suppression.payloadHeadRevision,
+      windowEmpty: suppression.payloadWindowEmpty,
+      windowCoveredByLocal: suppression.payloadWindowCoveredByLocal,
     });
+  }
+  if (!suppression.shouldDispatch) {
     return false;
   }
 
   const now = Date.now();
   const previousSyncRequest = options.refs.tailRefreshStoreRef.current.readSyncRequest(options.sessionId, requestPurpose);
-  const targetHeadRevision = Math.max(0, Math.floor(effectiveHead.daemonHeadRevision || 0));
-  const requestKnownRevision = Math.max(0, Math.floor(payload.knownRevision || 0));
-  const requestLocalStartIndex = Math.max(0, Math.floor(payload.localStartIndex || 0));
-  const requestLocalEndIndex = Math.max(0, Math.floor(payload.localEndIndex || 0));
+  const targetHeadRevision = suppression.payloadHeadRevision;
+  const requestKnownRevision = suppression.payloadKnownRevision;
+  const requestLocalStartIndex = suppression.payloadLocalStart;
+  const requestLocalEndIndex = suppression.payloadLocalEnd;
   const repairSignature = buildBufferSyncRepairSignature(payload.missingRanges);
   const repairRanges = Array.isArray(payload.missingRanges)
     ? payload.missingRanges
@@ -724,7 +636,7 @@ export function requestSessionBufferSyncRuntime(options: {
   ));
   const isSemanticDuplicateWithinDebounce = Boolean(
     previousSyncRequest
-    && now - previousSyncRequest.sentAt < debounceThresholdMs
+    && now - previousSyncRequest.sentAt < SESSION_SYNC_REQUEST_DEBOUNCE_MS
     && previousSyncRequest.targetHeadRevision === targetHeadRevision
     && previousSyncRequest.requestStartIndex === requestTargetStartIndex
     && previousSyncRequest.requestEndIndex === requestTargetEndIndex
@@ -739,7 +651,7 @@ export function requestSessionBufferSyncRuntime(options: {
       activeSessionId: options.refs.stateRef.current.activeSessionId,
       reason: options.requestOptions?.reason || null,
       purpose: requestPurpose,
-      debounceThresholdMs,
+      debounceThresholdMs: SESSION_SYNC_REQUEST_DEBOUNCE_MS,
       previous: previousSyncRequest,
       next: {
         targetHeadRevision,
@@ -813,11 +725,7 @@ export function requestSessionBufferHeadRuntime(options: {
   }
   const targetWs = options.ws || activeWs;
   const session = options.refs.stateRef.current.sessions.find((item) => item.id === options.sessionId) || null;
-  if (
-    !canSessionSyncBufferOverTransport(session)
-    || !targetWs
-    || targetWs.readyState !== WebSocket.OPEN
-  ) {
+  if (!canSessionSyncBufferOverTransport(session) || !targetWs || targetWs.readyState !== WebSocket.OPEN) {
     return false;
   }
   const cadence = options.resolveTerminalRefreshCadence();
@@ -896,7 +804,7 @@ export function applyIncomingBufferSyncRuntime(options: ApplyIncomingBufferSyncR
 
   const frameAssemblyStore = options.refs.bufferFrameAssemblyRef.current;
   const pendingResumeTailRefresh = options.refs.tailRefreshStoreRef.current.hasPendingResumeTailRefresh(options.sessionId);
-  let currentFrameResource = frameAssemblyStore.get(options.sessionId) || null;
+  const currentFrameResource = frameAssemblyStore.get(options.sessionId) || null;
   const bodyFirstGenerationCandidate = pendingResumeTailRefresh
     && isAuthoritativeFullTailPayload({
       payload: options.payload,
@@ -983,15 +891,8 @@ export function applyIncomingBufferSyncRuntime(options: ApplyIncomingBufferSyncR
     });
     return;
   }
+
   if (frameAssembly.kind === 'complete') {
-    const bodyFirstGenerationReset = pendingResumeTailRefresh
-      && isAuthoritativeFullTailPayload({
-        payload: frameAssembly.payload,
-        localBuffer,
-      });
-    const resolvedFrameResource = bodyFirstGenerationReset
-      ? resetBufferSyncFrameAssemblyEpoch(currentFrameResource)
-      : currentFrameResource;
     options.runtimeDebug('session.buffer.frame.complete', {
       sessionId: options.sessionId,
       revision: frameAssembly.payload.revision,
@@ -999,20 +900,7 @@ export function applyIncomingBufferSyncRuntime(options: ApplyIncomingBufferSyncR
       frameEndIndex: frameAssembly.payload.endIndex,
       lineCount: frameAssembly.payload.lines.length,
     });
-    const accepted = applyResolvedBufferSyncPayloadRuntime({
-      ...options,
-      payload: frameAssembly.payload,
-    });
-    if (accepted) {
-      settleBufferFrameResourceAfterResolvedPayload({
-        sessionId: options.sessionId,
-        currentResource: resolvedFrameResource,
-        frameAssemblyStore,
-      });
-    }
-    return;
   }
-
   const bodyFirstGenerationReset = pendingResumeTailRefresh
     && isAuthoritativeFullTailPayload({
       payload: frameAssembly.payload,
@@ -1037,13 +925,11 @@ export function applyIncomingBufferSyncRuntime(options: ApplyIncomingBufferSyncR
 function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncPayloadRuntimeOptions) {
   const localBuffer = options.readSessionBufferSnapshot(options.sessionId);
   const pendingResumeTailRefresh = options.refs.tailRefreshStoreRef.current.hasPendingResumeTailRefresh(options.sessionId);
-  const bodyFirstGenerationReset = (
-    pendingResumeTailRefresh
+  const bodyFirstGenerationReset = pendingResumeTailRefresh
     && isAuthoritativeFullTailPayload({
       payload: options.payload,
       localBuffer,
-    })
-  );
+    });
   const revisionResetExpectation = (
     options.refs.sessionRevisionResetRef.current.get(options.sessionId)
     || (bodyFirstGenerationReset
@@ -1061,17 +947,50 @@ function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncP
         }
       : null)
   );
-  const lowerRevisionPayload = revisionResetExpectation
-    && Math.max(0, Math.floor(options.payload.revision || 0)) <= Math.max(0, Math.floor(localBuffer.revision || 0))
-      ? options.payload
-      : null;
-  if (
-    revisionResetExpectation
-    && lowerRevisionPayload
-    && localBuffer.lines.length > 0
-    && lowerRevisionPayload.lines.length === 0
-    && Math.max(0, Math.floor(lowerRevisionPayload.endIndex || 0)) <= Math.max(0, Math.floor(lowerRevisionPayload.startIndex || 0))
-  ) {
+  const incomingRevision = Math.max(0, Math.floor(options.payload.revision || 0));
+  const localRevision = Math.max(0, Math.floor(localBuffer.revision || 0));
+  const incomingStartIndex = Math.max(0, Math.floor(options.payload.startIndex || 0));
+  const incomingEndIndex = Math.max(0, Math.floor(options.payload.endIndex || 0));
+  const incomingLineCount = Array.isArray(options.payload.lines) ? options.payload.lines.length : 0;
+  const lowerRevisionPayload = revisionResetExpectation && incomingRevision <= localRevision
+    ? options.payload
+    : null;
+  const sameRevisionOverwrite = (
+    !revisionResetExpectation && localRevision > 0 && incomingRevision === localRevision
+      ? detectSameRevisionNonGapOverwrite({
+          localBuffer,
+          payload: options.payload,
+        })
+      : null
+  );
+  const pendingSameRevisionRefreshPurpose = sameRevisionOverwrite
+    ? resolvePendingSameRevisionRefreshPurpose({
+        sessionId: options.sessionId,
+        payload: options.payload,
+        localBuffer,
+        refs: options.refs,
+        conflictRange: {
+          startIndex: sameRevisionOverwrite.firstConflictIndex ?? sameRevisionOverwrite.incomingStartIndex,
+          endIndex: (sameRevisionOverwrite.lastConflictIndex ?? (sameRevisionOverwrite.incomingEndIndex - 1)) + 1,
+        },
+      })
+    : null;
+
+  const epochGate = BUFFER_SYNC_EPOCH_GATE_CHIPS.run(undefined, {
+    hasRevisionResetExpectation: Boolean(revisionResetExpectation),
+    hasLowerRevisionPayload: Boolean(lowerRevisionPayload),
+    localLineCount: localBuffer.lines.length,
+    incomingLineCount,
+    incomingStartIndex,
+    incomingEndIndex,
+    localRevision,
+    incomingRevision,
+    hasSameRevisionOverwrite: Boolean(sameRevisionOverwrite),
+    pendingSameRevisionRefreshPurpose,
+    isSparseWindow: isSparsePayloadWindow(options.payload),
+  });
+
+  if (epochGate === 'wait-reset-nonempty' && revisionResetExpectation && lowerRevisionPayload) {
     options.runtimeDebug('session.buffer.revision-reset.wait-for-nonempty-payload', {
       sessionId: options.sessionId,
       expectation: revisionResetExpectation,
@@ -1097,6 +1016,96 @@ function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncP
         latestEndIndex: revisionResetExpectation.latestEndIndex,
         seenAt: revisionResetExpectation.seenAt,
       },
+    });
+    return false;
+  }
+
+  if (epochGate === 'drop-stale-lower') {
+    const liveHead = options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId) || {
+      revision: localRevision,
+      latestEndIndex: Math.max(0, Math.floor(localBuffer.bufferTailEndIndex || localBuffer.endIndex || 0)),
+      availableStartIndex: Math.max(0, Math.floor(localBuffer.bufferHeadStartIndex || localBuffer.startIndex || 0)),
+      availableEndIndex: Math.max(0, Math.floor(localBuffer.bufferTailEndIndex || localBuffer.endIndex || 0)),
+      seenAt: Date.now(),
+    };
+    options.refs.tailRefreshStoreRef.current.clearSyncRequest(options.sessionId, 'tail-refresh');
+    options.runtimeDebug('session.buffer.sync.stale-lower-revision-drop', {
+      sessionId: options.sessionId,
+      activeSessionId: options.refs.stateRef.current.activeSessionId,
+      localRevision,
+      incomingRevision,
+      localStartIndex: localBuffer.startIndex,
+      localEndIndex: localBuffer.endIndex,
+      incoming: options.summarizeBufferPayload(options.payload),
+    });
+    options.requestSessionBufferSync(options.sessionId, {
+      reason: 'buffer-sync-stale-lower-revision-drop',
+      purpose: 'tail-refresh',
+      headOverride: {
+        daemonHeadRevision: liveHead.revision,
+        daemonHeadEndIndex: liveHead.latestEndIndex,
+      },
+      liveHead,
+    });
+    return false;
+  }
+
+  if (epochGate === 'drop-stale-same' && sameRevisionOverwrite) {
+    options.runtimeDebug('session.buffer.sync.stale-same-revision-drop', {
+      sessionId: options.sessionId,
+      activeSessionId: options.refs.stateRef.current.activeSessionId,
+      localRevision,
+      incomingRevision,
+      localStartIndex: localBuffer.startIndex,
+      localEndIndex: localBuffer.endIndex,
+      incomingStartIndex: sameRevisionOverwrite.incomingStartIndex,
+      incomingEndIndex: sameRevisionOverwrite.incomingEndIndex,
+      conflictCount: sameRevisionOverwrite.conflictCount,
+      firstConflictIndex: sameRevisionOverwrite.firstConflictIndex,
+      incoming: options.summarizeBufferPayload(options.payload),
+    });
+    return false;
+  }
+
+  if (epochGate === 'retry-sparse-gap') {
+    const liveHead = options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId) || {
+      revision: incomingRevision,
+      latestEndIndex: Number.isFinite(options.payload.availableEndIndex)
+        ? Math.max(0, Math.floor(options.payload.availableEndIndex || 0))
+        : Math.max(0, Math.floor(options.payload.endIndex || 0)),
+      availableStartIndex: Number.isFinite(options.payload.availableStartIndex)
+        ? Math.max(0, Math.floor(options.payload.availableStartIndex || 0))
+        : undefined,
+      availableEndIndex: Number.isFinite(options.payload.availableEndIndex)
+        ? Math.max(0, Math.floor(options.payload.availableEndIndex || 0))
+        : undefined,
+      seenAt: Date.now(),
+    };
+    const safeEndIndex = Math.max(incomingStartIndex, incomingEndIndex);
+    options.refs.tailRefreshStoreRef.current.clearSyncRequest(options.sessionId, 'tail-refresh');
+    options.runtimeDebug('session.buffer.sync.revision-gap-sparse-payload', {
+      sessionId: options.sessionId,
+      activeSessionId: options.refs.stateRef.current.activeSessionId,
+      localRevision,
+      incomingRevision,
+      incomingStartIndex,
+      incomingEndIndex: safeEndIndex,
+      incomingWindowSize: Math.max(0, safeEndIndex - incomingStartIndex),
+      incomingLineCount,
+    });
+    options.scheduleSessionRenderCommit(options.sessionId);
+    options.requestSessionBufferSync(options.sessionId, {
+      reason: 'buffer-sync-revision-gap-sparse-payload',
+      purpose: 'tail-refresh',
+      requestWindowOverride: {
+        requestStartIndex: incomingStartIndex,
+        requestEndIndex: safeEndIndex,
+      },
+      headOverride: {
+        daemonHeadRevision: liveHead.revision,
+        daemonHeadEndIndex: liveHead.latestEndIndex,
+      },
+      liveHead,
     });
     return false;
   }
@@ -1129,80 +1138,7 @@ function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncP
     });
   }
 
-  const incomingRevision = Math.max(0, Math.floor(options.payload.revision || 0));
-  const localRevision = Math.max(0, Math.floor(localBuffer.revision || 0));
-  if (
-    !revisionResetExpectation
-    && localRevision > 0
-    && incomingRevision < localRevision
-  ) {
-    const liveHead = options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId) || {
-      revision: localRevision,
-      latestEndIndex: Math.max(0, Math.floor(localBuffer.bufferTailEndIndex || localBuffer.endIndex || 0)),
-      availableStartIndex: Math.max(0, Math.floor(localBuffer.bufferHeadStartIndex || localBuffer.startIndex || 0)),
-      availableEndIndex: Math.max(0, Math.floor(localBuffer.bufferTailEndIndex || localBuffer.endIndex || 0)),
-      seenAt: Date.now(),
-    };
-    options.refs.tailRefreshStoreRef.current.clearSyncRequest(options.sessionId, 'tail-refresh');
-    options.runtimeDebug('session.buffer.sync.stale-lower-revision-drop', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      localRevision,
-      incomingRevision,
-      localStartIndex: localBuffer.startIndex,
-      localEndIndex: localBuffer.endIndex,
-      incoming: options.summarizeBufferPayload(options.payload),
-    });
-    options.requestSessionBufferSync(options.sessionId, {
-      reason: 'buffer-sync-stale-lower-revision-drop',
-      purpose: 'tail-refresh',
-      headOverride: {
-        daemonHeadRevision: liveHead.revision,
-        daemonHeadEndIndex: liveHead.latestEndIndex,
-      },
-      liveHead,
-    });
-    return false;
-  }
-  const sameRevisionOverwrite = (
-    !revisionResetExpectation
-    && localRevision > 0
-    && incomingRevision === localRevision
-      ? detectSameRevisionNonGapOverwrite({
-          localBuffer,
-          payload: options.payload,
-        })
-      : null
-  );
-  const pendingSameRevisionRefreshPurpose = sameRevisionOverwrite
-    ? resolvePendingSameRevisionRefreshPurpose({
-        sessionId: options.sessionId,
-        payload: options.payload,
-        localBuffer,
-        refs: options.refs,
-        conflictRange: {
-          startIndex: sameRevisionOverwrite.firstConflictIndex ?? sameRevisionOverwrite.incomingStartIndex,
-          endIndex: (sameRevisionOverwrite.lastConflictIndex ?? (sameRevisionOverwrite.incomingEndIndex - 1)) + 1,
-        },
-      })
-    : null;
-  if (sameRevisionOverwrite && !pendingSameRevisionRefreshPurpose) {
-    options.runtimeDebug('session.buffer.sync.stale-same-revision-drop', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      localRevision,
-      incomingRevision,
-      localStartIndex: localBuffer.startIndex,
-      localEndIndex: localBuffer.endIndex,
-      incomingStartIndex: sameRevisionOverwrite.incomingStartIndex,
-      incomingEndIndex: sameRevisionOverwrite.incomingEndIndex,
-      conflictCount: sameRevisionOverwrite.conflictCount,
-      firstConflictIndex: sameRevisionOverwrite.firstConflictIndex,
-      incoming: options.summarizeBufferPayload(options.payload),
-    });
-    return false;
-  }
-  if (sameRevisionOverwrite && pendingSameRevisionRefreshPurpose) {
+  if (epochGate === 'apply-requested-overwrite' && sameRevisionOverwrite && pendingSameRevisionRefreshPurpose) {
     options.refs.tailRefreshStoreRef.current.clearSyncRequest(options.sessionId, pendingSameRevisionRefreshPurpose);
     options.runtimeDebug('session.buffer.sync.same-revision-requested-overwrite-apply', {
       sessionId: options.sessionId,
@@ -1217,53 +1153,6 @@ function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncP
       firstConflictIndex: sameRevisionOverwrite.firstConflictIndex,
       incoming: options.summarizeBufferPayload(options.payload),
     });
-  }
-  if (
-    localRevision > 0
-    && incomingRevision > localRevision + 1
-    && isSparsePayloadWindow(options.payload)
-  ) {
-    const liveHead = options.refs.sessionHeadStoreRef.current.getLiveHead(options.sessionId) || {
-      revision: incomingRevision,
-      latestEndIndex: Number.isFinite(options.payload.availableEndIndex)
-        ? Math.max(0, Math.floor(options.payload.availableEndIndex || 0))
-        : Math.max(0, Math.floor(options.payload.endIndex || 0)),
-      availableStartIndex: Number.isFinite(options.payload.availableStartIndex)
-        ? Math.max(0, Math.floor(options.payload.availableStartIndex || 0))
-        : undefined,
-      availableEndIndex: Number.isFinite(options.payload.availableEndIndex)
-        ? Math.max(0, Math.floor(options.payload.availableEndIndex || 0))
-        : undefined,
-      seenAt: Date.now(),
-    };
-    const incomingStartIndex = Math.max(0, Math.floor(options.payload.startIndex || 0));
-    const incomingEndIndex = Math.max(incomingStartIndex, Math.floor(options.payload.endIndex || incomingStartIndex));
-    options.refs.tailRefreshStoreRef.current.clearSyncRequest(options.sessionId, 'tail-refresh');
-    options.runtimeDebug('session.buffer.sync.revision-gap-sparse-payload', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      localRevision,
-      incomingRevision,
-      incomingStartIndex,
-      incomingEndIndex,
-      incomingWindowSize: Math.max(0, incomingEndIndex - incomingStartIndex),
-      incomingLineCount: Array.isArray(options.payload.lines) ? options.payload.lines.length : 0,
-    });
-    options.scheduleSessionRenderCommit(options.sessionId);
-    options.requestSessionBufferSync(options.sessionId, {
-      reason: 'buffer-sync-revision-gap-sparse-payload',
-      purpose: 'tail-refresh',
-      requestWindowOverride: {
-        requestStartIndex: incomingStartIndex,
-        requestEndIndex: incomingEndIndex,
-      },
-      headOverride: {
-        daemonHeadRevision: liveHead.revision,
-        daemonHeadEndIndex: liveHead.latestEndIndex,
-      },
-      liveHead,
-    });
-    return false;
   }
 
   nextBuffer = applyBufferSyncToSessionBuffer(
@@ -1290,10 +1179,8 @@ function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncP
   const inputTailRefresh = options.refs.tailRefreshStoreRef.current.readPendingInputTailRefresh(options.sessionId);
   if (
     inputTailRefresh
-    && (
-      nextBuffer.revision > Math.max(0, Math.floor(inputTailRefresh.localRevision || 0))
-      && (!liveHead || nextBuffer.revision >= Math.max(0, Math.floor(liveHead.revision || 0)))
-    )
+    && nextBuffer.revision > Math.max(0, Math.floor(inputTailRefresh.localRevision || 0))
+    && (!liveHead || nextBuffer.revision >= Math.max(0, Math.floor(liveHead.revision || 0)))
   ) {
     options.refs.tailRefreshStoreRef.current.clearPendingInputTailRefresh(options.sessionId);
   }
@@ -1301,7 +1188,7 @@ function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncP
     options.refs.tailRefreshStoreRef.current.hasPendingConnectTailRefresh(options.sessionId)
     && (
       nextBuffer.endIndex !== localBuffer.endIndex
-      || nextBuffer.revision > Math.max(0, Math.floor(localBuffer.revision || 0))
+      || nextBuffer.revision > localRevision
       || (liveHead && nextBuffer.revision >= Math.max(0, Math.floor(liveHead.revision || 0)))
     )
   ) {
@@ -1309,22 +1196,18 @@ function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncP
   }
   if (
     options.refs.tailRefreshStoreRef.current.hasPendingResumeTailRefresh(options.sessionId)
-    && (
-      nextBuffer.endIndex !== localBuffer.endIndex
-      || nextBuffer.revision > Math.max(0, Math.floor(localBuffer.revision || 0))
-    )
+    && (nextBuffer.endIndex !== localBuffer.endIndex || nextBuffer.revision > localRevision)
   ) {
     options.refs.tailRefreshStoreRef.current.clearPendingResumeTailRefresh(options.sessionId);
   }
 
-  const payloadRevision = Math.max(0, Math.floor(options.payload.revision || 0));
   const payloadAvailableEndIndex = Number.isFinite(options.payload.availableEndIndex)
     ? Math.max(0, Math.floor(options.payload.availableEndIndex || 0))
     : 0;
   const nextHead: SessionDaemonHeadView = {
     daemonHeadRevision: Math.max(
       liveHead?.revision ?? 0,
-      payloadRevision,
+      incomingRevision,
       Math.max(0, Math.floor(nextBuffer.revision || 0)),
     ),
     daemonHeadEndIndex: Math.max(
@@ -1380,12 +1263,12 @@ function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncP
   });
   runtimeDebugPrechecked('terminal.performance.trace', {
     sessionId: options.sessionId,
-    traceId: `${options.sessionId}:${Math.max(0, Math.floor(options.payload.revision || 0))}`,
-    mirrorRevision: Math.max(0, Math.floor(options.payload.revision || 0)),
+    traceId: `${options.sessionId}:${incomingRevision}`,
+    mirrorRevision: incomingRevision,
     subscriberId: options.sessionId,
     stage: 'buffer-apply-done',
     at: Date.now(),
-    lineCount: Array.isArray(options.payload.lines) ? options.payload.lines.length : 0,
+    lineCount: incomingLineCount,
   });
   options.scheduleSessionRenderCommit(options.sessionId);
 
@@ -1397,11 +1280,39 @@ function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncP
     visibleRange,
   });
 
-  if (shouldCatchUpFollowTailAfterBufferApply(nextHead, nextBuffer, visibleRange, {
+  const needsFollowTailCatchup = shouldCatchUpFollowTailAfterBufferApply(nextHead, nextBuffer, visibleRange, {
     forceSameEndRefresh:
       options.refs.tailRefreshStoreRef.current.hasPendingConnectTailRefresh(options.sessionId)
       || options.refs.tailRefreshStoreRef.current.hasPendingResumeTailRefresh(options.sessionId),
-  })) {
+  });
+  const dispatchedVisibleNonGapRepair = needsFollowTailCatchup
+    ? false
+    : dispatchVisibleNonGapRepairIfNeeded({
+        sessionId: options.sessionId,
+        activeSessionId: options.refs.stateRef.current.activeSessionId,
+        payload: options.payload,
+        previousBuffer: localBuffer,
+        nextBuffer,
+        nextHead,
+        liveHead,
+        visibleRange,
+        tailRefreshStore: options.refs.tailRefreshStoreRef.current,
+        requestSessionBufferSync: options.requestSessionBufferSync,
+        runtimeDebug: options.runtimeDebug,
+        summarizeBufferPayload: options.summarizeBufferPayload,
+      });
+  const needsVisibleRangeRepair =
+    !needsFollowTailCatchup && !dispatchedVisibleNonGapRepair
+      ? shouldPullVisibleRangeBuffer(nextHead, visibleRange, liveHead, nextBuffer)
+      : false;
+
+  const followup = BUFFER_POST_APPLY_FOLLOWUP_CHIPS.run(undefined, {
+    needsFollowTailCatchup,
+    dispatchedVisibleNonGapRepair,
+    needsVisibleRangeRepair,
+  });
+
+  if (followup === 'tail-catchup') {
     options.requestSessionBufferSync(options.sessionId, {
       reason: 'buffer-sync-catchup',
       purpose: 'tail-refresh',
@@ -1409,41 +1320,19 @@ function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncP
       requestWindowOverride:
         liveHead
         && nextBuffer.revision < Math.max(0, Math.floor(liveHead.revision || 0))
-        && Math.max(0, Math.floor(options.payload.endIndex || 0)) >= Math.max(0, Math.floor(nextBuffer.endIndex || 0))
+        && incomingEndIndex >= Math.max(0, Math.floor(nextBuffer.endIndex || 0))
           ? {
-              requestStartIndex: Math.max(0, Math.floor(options.payload.startIndex || 0)),
-              requestEndIndex: Math.max(0, Math.floor(options.payload.endIndex || 0)),
+              requestStartIndex: incomingStartIndex,
+              requestEndIndex: incomingEndIndex,
             }
           : null,
     });
-    return true;
+  } else if (followup === 'reading-repair-catchup') {
+    options.requestSessionBufferSync(options.sessionId, {
+      reason: 'buffer-sync-visible-range-repair-catchup',
+      purpose: 'reading-repair',
+      headOverride: nextHead,
+    });
   }
-
-  if (dispatchVisibleNonGapRepairIfNeeded({
-    sessionId: options.sessionId,
-    activeSessionId: options.refs.stateRef.current.activeSessionId,
-    payload: options.payload,
-    previousBuffer: localBuffer,
-    nextBuffer,
-    nextHead,
-    liveHead,
-    visibleRange,
-    tailRefreshStore: options.refs.tailRefreshStoreRef.current,
-    requestSessionBufferSync: options.requestSessionBufferSync,
-    runtimeDebug: options.runtimeDebug,
-    summarizeBufferPayload: options.summarizeBufferPayload,
-  })) {
-    return true;
-  }
-
-  if (!shouldPullVisibleRangeBuffer(nextHead, visibleRange, liveHead, nextBuffer)) {
-    return true;
-  }
-
-  options.requestSessionBufferSync(options.sessionId, {
-    reason: 'buffer-sync-visible-range-repair-catchup',
-    purpose: 'reading-repair',
-    headOverride: nextHead,
-  });
   return true;
 }
