@@ -28,6 +28,12 @@ import {
   SESSION_DRAWER_FILTER_LABELS,
   SESSION_DRAWER_FILTER_MODES,
 } from '../../lib/plugin-session-drawer/session-drawer-visibility';
+import {
+  DRAWER_EMPTY_STATE_PROJECTION_CHIPS,
+  DRAWER_FOCUS_RESTORE_PLAN_CHIPS,
+  DRAWER_FOLDER_ROW_PROJECTION_CHIPS,
+  DRAWER_SWIPE_CLOSE_GESTURE_CHIPS,
+} from './terminal-session-drawer-chips';
 export const TERMINAL_SESSION_DRAWER_ROW_MIN_HEIGHT_PX = 56;
 export const TERMINAL_SESSION_DRAWER_ROW_TITLE_FONT_SIZE_PX = 13;
 export const TERMINAL_SESSION_DRAWER_ROW_SUBTITLE_FONT_SIZE_PX = 11;
@@ -108,16 +114,20 @@ function TerminalSessionDrawerComponent({
   };
   const restoreFocusOutsideDrawer = () => {
     const activeElement = document.activeElement;
-    if (!(activeElement instanceof HTMLElement) || !isDrawerChromeElement(activeElement)) {
+    const returnTarget = focusReturnTargetRef.current;
+    const action = DRAWER_FOCUS_RESTORE_PLAN_CHIPS.run(undefined, {
+      isActiveInsideDrawer:
+        activeElement instanceof HTMLElement && isDrawerChromeElement(activeElement),
+      returnTargetConnected: Boolean(returnTarget?.isConnected),
+      returnTargetInsideDrawer: Boolean(returnTarget && isDrawerChromeElement(returnTarget)),
+      returnTargetInertOrHidden: Boolean(
+        returnTarget?.closest('[inert], [aria-hidden="true"]'),
+      ),
+    });
+    if (action === 'ignore-focus-already-outside' || !(activeElement instanceof HTMLElement)) {
       return;
     }
-    const returnTarget = focusReturnTargetRef.current;
-    const canRestore = (
-      returnTarget?.isConnected
-      && !isDrawerChromeElement(returnTarget)
-      && !returnTarget.closest('[inert], [aria-hidden="true"]')
-    );
-    if (canRestore) {
+    if (action === 'focus-return-target-with-blur-fallback' && returnTarget) {
       returnTarget.focus({ preventScroll: true });
       if (!isDrawerChromeElement(document.activeElement)) {
         return;
@@ -358,18 +368,23 @@ function TerminalSessionDrawerComponent({
           touchStartRef.current = { x: touch.clientX, y: touch.clientY };
         }}
         onTouchMoveCapture={(event) => {
-          if (event.target instanceof Element && event.target.closest('[data-testid="terminal-session-drawer-host-rail"]')) {
+          const onHostRail =
+            event.target instanceof Element
+            && Boolean(event.target.closest('[data-testid="terminal-session-drawer-host-rail"]'));
+          const touch = event.touches[0];
+          const swipeAction = DRAWER_SWIPE_CLOSE_GESTURE_CHIPS.run(undefined, {
+            onHostRail,
+            start: touchStartRef.current,
+            current: touch ? { x: touch.clientX, y: touch.clientY } : null,
+            enforceVerticalTolerance: false,
+            swipeCloseThresholdPx: SWIPE_CLOSE_THRESHOLD_PX,
+            verticalTolerancePx: SWIPE_CLOSE_VERTICAL_TOLERANCE_PX,
+          });
+          if (swipeAction === 'abort-host-rail-target') {
             touchStartRef.current = null;
             return;
           }
-          const start = touchStartRef.current;
-          const touch = event.touches[0];
-          if (!start || !touch) {
-            return;
-          }
-          const dx = touch.clientX - start.x;
-          const dy = touch.clientY - start.y;
-          if (dx > -SWIPE_CLOSE_THRESHOLD_PX || Math.abs(dx) <= Math.abs(dy)) {
+          if (swipeAction !== 'commit-swipe-close') {
             return;
           }
           touchStartRef.current = null;
@@ -377,7 +392,10 @@ function TerminalSessionDrawerComponent({
           requestCloseDrawer();
         }}
         onTouchEndCapture={(event) => {
-          if (event.target instanceof Element && event.target.closest('[data-testid="terminal-session-drawer-host-rail"]')) {
+          const onHostRail =
+            event.target instanceof Element
+            && Boolean(event.target.closest('[data-testid="terminal-session-drawer-host-rail"]'));
+          if (onHostRail) {
             touchStartRef.current = null;
             return;
           }
@@ -386,19 +404,17 @@ function TerminalSessionDrawerComponent({
           const start = touchStartRef.current;
           touchStartRef.current = null;
           const touch = event.changedTouches[0];
-          if (!start || !touch) {
-            return;
+          const swipeAction = DRAWER_SWIPE_CLOSE_GESTURE_CHIPS.run(undefined, {
+            onHostRail: false,
+            start,
+            current: touch ? { x: touch.clientX, y: touch.clientY } : null,
+            enforceVerticalTolerance: true,
+            swipeCloseThresholdPx: SWIPE_CLOSE_THRESHOLD_PX,
+            verticalTolerancePx: SWIPE_CLOSE_VERTICAL_TOLERANCE_PX,
+          });
+          if (swipeAction === 'commit-swipe-close') {
+            requestCloseDrawer();
           }
-          const dx = touch.clientX - start.x;
-          const dy = touch.clientY - start.y;
-          if (
-            dx > -SWIPE_CLOSE_THRESHOLD_PX
-            || Math.abs(dx) <= Math.abs(dy)
-            || Math.abs(dy) > SWIPE_CLOSE_VERTICAL_TOLERANCE_PX
-          ) {
-            return;
-          }
-          requestCloseDrawer();
         }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
@@ -782,11 +798,17 @@ function TerminalSessionDrawerComponent({
             }}
           >
           {cwdGroups.map((folder) => {
-            const isFolderExpanded = activeFilterMode === 'only-master'
-              ? !collapsedMasterFolders.has(folder.cwd)
-              : expandedFolderCwd === folder.cwd;
-            const othersExpanded = activeFilterMode === 'only-master'
-              && expandedOtherFoldersInMasterMode.has(folder.cwd);
+            const folderProjection = DRAWER_FOLDER_ROW_PROJECTION_CHIPS.run(undefined, {
+              activeFilterMode,
+              folderCwd: folder.cwd,
+              expandedFolderCwd,
+              isCollapsedInMasterSet: collapsedMasterFolders.has(folder.cwd),
+              isOthersExpandedInMasterSet: expandedOtherFoldersInMasterMode.has(folder.cwd),
+              primaryItemCount: folder.items.length,
+              otherItemCount: folder.otherItems.length,
+              unclassifiedItemCount: folder.unclassifiedItems.length,
+            });
+            const { isFolderExpanded, othersExpanded } = folderProjection;
             const displayedItems = othersExpanded
               ? [...folder.items, ...folder.otherItems]
               : folder.items;
@@ -816,7 +838,7 @@ function TerminalSessionDrawerComponent({
                       suppressNextClickRef.current = false;
                       return;
                     }
-                    if (activeFilterMode === 'only-master') {
+                    if (folderProjection.toggleMode === 'toggle-master-collapse-set') {
                       setCollapsedMasterFolders((current) => {
                         const next = new Set(current);
                         if (next.has(folder.cwd)) {
@@ -898,10 +920,10 @@ function TerminalSessionDrawerComponent({
                       flexShrink: 0,
                     }}
                   >
-                    {folder.items.length + folder.unclassifiedItems.length + folder.otherItems.length}
+                    {folderProjection.totalFolderCount}
                   </span>
                 </AmbientButton>
-                {activeFilterMode === 'only-master' && folder.otherItems.length > 0 ? (
+                {folderProjection.showExpandOthersButton ? (
                   <AmbientButton
                     type="button"
                     data-amb-flat="true"
@@ -953,7 +975,7 @@ function TerminalSessionDrawerComponent({
               </div>
               {isFolderExpanded ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', paddingTop: '2px' }}>
-                  {activeFilterMode === 'only-master' && folder.items.length === 0 ? (
+                  {folderProjection.showNoMasterBanner ? (
                     <div
                       data-testid={`terminal-session-drawer-folder-no-master-${folder.cwd}`}
                       style={{
@@ -998,89 +1020,107 @@ function TerminalSessionDrawerComponent({
             </div>
             );
           })}
-          {cwdGroups.length === 0 && (
-            (activeFilterMode !== 'all' && hasKnownSessions) ? (
-              <div
-                data-testid="terminal-session-drawer-empty-filter"
-                style={{
-                  margin: '8px 2px',
-                  padding: '14px',
-                  borderRadius: '14px',
-                  border: '1px dashed var(--zterm-panel-border)',
-                  color: 'var(--zterm-panel-muted)',
-                  fontSize: '12px',
-                  lineHeight: 1.5,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'flex-start',
-                  gap: '8px',
-                }}
-              >
-                <span>当前筛选没有匹配的 session。</span>
-                <span>
-                  {activeFilterMode === 'only-master'
-                    ? '未识别 Collab 身份的会话仍会单独标记；切换到“全部”可查看 worker 会话。'
-                    : '切换到“全部”可查看被隐藏的 worker 会话。'}
-                </span>
-                <AmbientButton
-                  type="button"
-                  data-amb-flat="true"
-                  data-testid="terminal-session-drawer-empty-filter-reset"
-                  onClick={() => onFilterModeChange?.('all')}
+          {(() => {
+            const emptyStateKind = DRAWER_EMPTY_STATE_PROJECTION_CHIPS.run(undefined, {
+              groupCount: cwdGroups.length,
+              activeFilterMode,
+              hasKnownSessions,
+              hostHiddenCount,
+            });
+            if (emptyStateKind === 'none-has-groups') {
+              return null;
+            }
+            if (
+              emptyStateKind === 'empty-filter-only-master'
+              || emptyStateKind === 'empty-filter-worker-hidden'
+            ) {
+              return (
+                <div
+                  data-testid="terminal-session-drawer-empty-filter"
                   style={{
-                    minHeight: `${DRAWER_TOUCH_TARGET_PX}px`,
-                    padding: '0 14px',
-                    borderRadius: '10px',
-                    border: '1px solid var(--zterm-panel-accent-border)',
-                    background: 'var(--zterm-panel-active)',
-                    color: 'var(--zterm-panel-active-text)',
+                    margin: '8px 2px',
+                    padding: '14px',
+                    borderRadius: '14px',
+                    border: '1px dashed var(--zterm-panel-border)',
+                    color: 'var(--zterm-panel-muted)',
                     fontSize: '12px',
-                    fontWeight: 800,
-                    whiteSpace: 'nowrap',
+                    lineHeight: 1.5,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: '8px',
                   }}
                 >
-                  显示全部
-                </AmbientButton>
-              </div>
-            ) : hostHiddenCount > 0 ? (
-              <div
-                data-testid="terminal-session-drawer-empty-hidden"
-                style={{
-                  margin: '8px 2px',
-                  padding: '14px',
-                  borderRadius: '14px',
-                  border: '1px dashed var(--zterm-panel-border)',
-                  color: 'var(--zterm-panel-muted)',
-                  fontSize: '12px',
-                  lineHeight: 1.5,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'flex-start',
-                  gap: '8px',
-                }}
-              >
-                <span>所有 session 已隐藏。</span>
-                <AmbientButton
-                  type="button"
-                  data-amb-flat="true"
-                  data-testid="terminal-session-drawer-empty-hidden-restore"
-                  onClick={onRestoreAllHiddenSessions}
+                  <span>当前筛选没有匹配的 session。</span>
+                  <span>
+                    {emptyStateKind === 'empty-filter-only-master'
+                      ? '未识别 Collab 身份的会话仍会单独标记；切换到“全部”可查看 worker 会话。'
+                      : '切换到“全部”可查看被隐藏的 worker 会话。'}
+                  </span>
+                  <AmbientButton
+                    type="button"
+                    data-amb-flat="true"
+                    data-testid="terminal-session-drawer-empty-filter-reset"
+                    onClick={() => onFilterModeChange?.('all')}
+                    style={{
+                      minHeight: `${DRAWER_TOUCH_TARGET_PX}px`,
+                      padding: '0 14px',
+                      borderRadius: '10px',
+                      border: '1px solid var(--zterm-panel-accent-border)',
+                      background: 'var(--zterm-panel-active)',
+                      color: 'var(--zterm-panel-active-text)',
+                      fontSize: '12px',
+                      fontWeight: 800,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    显示全部
+                  </AmbientButton>
+                </div>
+              );
+            }
+            if (emptyStateKind === 'empty-all-sessions-hidden') {
+              return (
+                <div
+                  data-testid="terminal-session-drawer-empty-hidden"
                   style={{
-                    minHeight: `${DRAWER_TOUCH_TARGET_PX}px`,
-                    padding: '0 14px',
-                    borderRadius: '10px',
-                    border: '1px solid var(--zterm-panel-accent-border)',
-                    background: 'var(--zterm-panel-active)',
-                    color: 'var(--zterm-panel-active-text)',
+                    margin: '8px 2px',
+                    padding: '14px',
+                    borderRadius: '14px',
+                    border: '1px dashed var(--zterm-panel-border)',
+                    color: 'var(--zterm-panel-muted)',
                     fontSize: '12px',
-                    fontWeight: 800,
-                    whiteSpace: 'nowrap',
+                    lineHeight: 1.5,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: '8px',
                   }}
                 >
-                  恢复全部
-                </AmbientButton>
-              </div>
-            ) : (
+                  <span>所有 session 已隐藏。</span>
+                  <AmbientButton
+                    type="button"
+                    data-amb-flat="true"
+                    data-testid="terminal-session-drawer-empty-hidden-restore"
+                    onClick={onRestoreAllHiddenSessions}
+                    style={{
+                      minHeight: `${DRAWER_TOUCH_TARGET_PX}px`,
+                      padding: '0 14px',
+                      borderRadius: '10px',
+                      border: '1px solid var(--zterm-panel-accent-border)',
+                      background: 'var(--zterm-panel-active)',
+                      color: 'var(--zterm-panel-active-text)',
+                      fontSize: '12px',
+                      fontWeight: 800,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    恢复全部
+                  </AmbientButton>
+                </div>
+              );
+            }
+            return (
               <div
                 data-testid="terminal-session-drawer-empty-host"
                 style={{
@@ -1095,8 +1135,8 @@ function TerminalSessionDrawerComponent({
               >
                 当前机器没有活跃 session。点击底部 New Session 会在这台机器上创建一个空白 session。
               </div>
-            )
-          )}
+            );
+          })()}
         </div>
         </div>
         <TerminalSessionDrawerHiddenTray

@@ -22,6 +22,12 @@ import {
   type FsmEnabledOpRow,
   type FsmTransitionRow,
 } from '../fsm/table-engine';
+import {
+  NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS,
+  NETWORK_ROUTE_ICE_POLICY_CHIPS,
+  NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS,
+  NETWORK_ROUTE_TRANSITION_PLAN_CHIPS,
+} from './network-route-fsm-chips';
 
 export type NetworkRouteState =
   | 'IDLE'
@@ -157,13 +163,6 @@ export const NETWORK_ROUTE_CONSTANTS = {
   RECOVERY_OVERLAY_DELAY_MS: 10_000,
 } as const;
 
-const PATH_PRIORITY: Record<NetworkRoutePathKind, number> = {
-  lan: 100,
-  p2p: 80,
-  tailscale: 60,
-  relay: 10,
-};
-
 export function createInitialNetworkRouteMemory(
   userPolicy: NetworkRouteUserPolicy = 'auto',
   nowMs = Date.now(),
@@ -184,33 +183,23 @@ export function createInitialNetworkRouteMemory(
 }
 
 export function deriveIceTransportPolicy(memory: NetworkRouteMemory): 'all' | 'relay' {
-  if (memory.state === 'FALLBACK_RELAY') return 'relay';
-  if (memory.state === 'MANUAL_LOCKED' && memory.userPolicy === 'relay-only') return 'relay';
-  if (memory.userPolicy === 'relay-only') return 'relay';
-  return 'all';
+  return NETWORK_ROUTE_ICE_POLICY_CHIPS.run(undefined, {
+    state: memory.state,
+    userPolicy: memory.userPolicy,
+  }).iceTransportPolicy;
 }
 
 export function deriveEffectiveRoutePolicy(
   memory: NetworkRouteMemory,
 ): 'auto' | 'direct-only' | 'lan-direct' | 'tailscale' | 'relay-only' {
-  if (memory.userPolicy !== 'auto') return memory.userPolicy;
-  return memory.state === 'FALLBACK_RELAY' ? 'relay-only' : 'auto';
+  return NETWORK_ROUTE_ICE_POLICY_CHIPS.run(undefined, {
+    state: memory.state,
+    userPolicy: memory.userPolicy,
+  }).effectivePolicy;
 }
 
 export function classifyPathKindFromLabel(label: string | null | undefined): NetworkRoutePathKind {
-  const lower = (label || '').toLowerCase();
-  if (lower.includes('relay') || lower.includes('turn')) return 'relay';
-  if (lower.includes('tailscale') || /100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(lower)) {
-    return 'tailscale';
-  }
-  if (
-    lower.includes('lan')
-    || lower.includes('局域网')
-    || /\b(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(lower)
-  ) {
-    return 'lan';
-  }
-  return 'p2p';
+  return NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS.run(undefined, label);
 }
 
 export const NETWORK_ROUTE_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
@@ -1032,33 +1021,14 @@ export function evaluateNetworkRouteTransition(
 ): NetworkRouteTransitionResult {
   // Specific route changes precede the generic telemetry update.
   const result = evaluateFsmTable(NETWORK_ROUTE_TRANSITION_TABLE, memory, event, ctx, undefined, 'ordered');
-  if (!result.matched || result.refusedReason !== undefined) {
-    return {
-      ok: false,
-      reason: result.refusedReason || `event ${event.type} refused in state ${memory.state}`,
-    };
-  }
-  const action = result.actions[0] ?? { reason: `${memory.state} -> ${result.memory.state}` };
-  const iceTransportPolicy = deriveIceTransportPolicy(result.memory);
-  return {
-    ok: true,
-    plan: {
-      fromState: memory.state,
-      nextState: result.memory.state,
-      eventType: event.type,
-      iceTransportPolicy,
-      reconnectControlTransport: Boolean(action.reconnectControlTransport),
-      restartStream: Boolean(action.restartStream),
-      retryDelayMs: action.retryDelayMs ?? 0,
-      offerTimeoutMs: action.offerTimeoutMs ?? (iceTransportPolicy === 'relay' ? 5_000 : 4_000),
-      watchdogTimeoutMs: action.watchdogTimeoutMs ?? (iceTransportPolicy === 'relay' ? 8_000 : 6_000),
-      reason: action.reason,
-      nextMemory: {
-        ...result.memory,
-        lastTransitionReason: action.reason,
-      },
-    },
-  };
+  return NETWORK_ROUTE_TRANSITION_PLAN_CHIPS.run(undefined, {
+    fromState: memory.state,
+    eventType: event.type,
+    matched: result.matched,
+    refusedReason: result.refusedReason,
+    reducedMemory: result.memory,
+    firstAction: result.actions[0],
+  });
 }
 
 /**
@@ -1147,19 +1117,8 @@ export function selectBestRouteCandidate(
   memory: NetworkRouteMemory,
   candidates: readonly RouteCandidateInput[],
 ): RouteCandidateInput | null {
-  const available = candidates.filter((c) => c.available);
-  if (available.length === 0) return null;
-  let best = available[0]!;
-  let bestScore = -Infinity;
-  for (const cand of available) {
-    const hist = memory.pathScores[cand.kind];
-    const rtt = cand.rttMs ?? hist?.ewmaRttMs ?? 30;
-    const loss = cand.lossPct ?? hist?.ewmaLossPct ?? 0;
-    const score = PATH_PRIORITY[cand.kind] - Math.min(40, rtt / 20) - Math.min(40, loss * 2);
-    if (score > bestScore) {
-      bestScore = score;
-      best = cand;
-    }
-  }
-  return best;
+  return NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS.run(undefined, {
+    pathScores: memory.pathScores,
+    candidates,
+  });
 }

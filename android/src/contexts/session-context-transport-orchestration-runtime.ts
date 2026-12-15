@@ -84,6 +84,12 @@ import {
   type RetireRejectedExactChannelOptions,
   type RouteTargetSocketFailureOptions,
 } from './session-transport-failure-chips';
+import {
+  SESSION_LIVE_BUFFER_ADMISSION_CHIPS,
+  TARGET_NETWORK_PROBE_ADMISSION_CHIPS,
+  TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS,
+  TARGET_NETWORK_SIGNAL_SWEEP_CHIPS,
+} from './session-transport-orchestration-chips';
 
 interface MutableRefObject<T> {
   current: T;
@@ -172,14 +178,21 @@ export function notifyTargetNetworkSignalRuntime(options: {
   runtimeDebug: (event: string, payload?: Record<string, unknown>) => void;
 }) {
   const outcomes: TargetNetworkProbeOutcome[] = [];
-  const foreground = options.signal.source === 'foreground-resume';
+  const isForegroundSignal = options.signal.source === 'foreground-resume';
   const shouldWakeReconnects = 'connected' in options.signal && options.signal.connected === true;
-  if (shouldWakeReconnects) {
+  const sweepPlan = TARGET_NETWORK_SIGNAL_SWEEP_CHIPS.run(undefined, {
+    source: isForegroundSignal ? 'foreground-resume' : options.signal.source,
+    connected: shouldWakeReconnects,
+    fingerprintChanged: 'fingerprintChanged' in options.signal ? options.signal.fingerprintChanged : undefined,
+    networkGeneration: 'networkGeneration' in options.signal ? options.signal.networkGeneration : undefined,
+  });
+  const { foreground } = sweepPlan;
+  if (sweepPlan.shouldWakeReconnects) {
     options.wakeScheduledReconnects?.();
   }
 
-  if (!foreground && options.signal.fingerprintChanged === true) {
-    const message = `client network generation changed to ${options.signal.networkGeneration ?? 'unknown'}`;
+  if (sweepPlan.mode === 'generation-changed-fail-sweep') {
+    const message = sweepPlan.generationFailureMessage;
     for (const targetRuntime of options.targetRuntimes) {
       const socket = targetRuntime.terminalTransport;
       if (!socket || socket.transportOwnership === 'service') {
@@ -190,7 +203,7 @@ export function notifyTargetNetworkSignalRuntime(options: {
       options.runtimeDebug('session.mux.target-network-generation-changed', {
         targetKey: targetRuntime.key,
         source: options.signal.source,
-        networkGeneration: options.signal.networkGeneration,
+        networkGeneration: 'networkGeneration' in options.signal ? options.signal.networkGeneration : undefined,
       });
     }
     return outcomes;
@@ -198,11 +211,23 @@ export function notifyTargetNetworkSignalRuntime(options: {
 
   for (const targetRuntime of options.targetRuntimes) {
     const socket = targetRuntime.terminalTransport;
-    if (!socket || socket.transportOwnership === 'service') {
+    const admission = TARGET_NETWORK_PROBE_ADMISSION_CHIPS.run(undefined, {
+      hasSocket: Boolean(socket),
+      isServiceOwned: socket?.transportOwnership === 'service',
+      foreground,
+      hasProbeStandbyPaths: Boolean(socket?.probeStandbyPaths),
+      readyState: socket?.readyState ?? -1,
+      connectingStateValue: WebSocket.CONNECTING,
+      openStateValue: WebSocket.OPEN,
+    });
+    if (
+      !socket
+      || admission === 'skip-missing-or-service-socket'
+      || admission === 'skip-foreground-connecting-or-no-standby'
+      || (admission === 'probe-foreground-open-standby-gate' && !socket.probeStandbyPaths?.())
+    ) {
       continue;
     }
-    if (foreground && (!socket.probeStandbyPaths || socket.readyState === WebSocket.CONNECTING
-      || (socket.readyState === WebSocket.OPEN && !socket.probeStandbyPaths()))) continue;
     const result = options.targetNetworkProbeRuntime.probe({
       foreground,
       targetKey: targetRuntime.key,
@@ -211,7 +236,11 @@ export function notifyTargetNetworkSignalRuntime(options: {
         options.sendTargetProbe(targetRuntime.key, probeSocket, sentAt);
       },
       onFailure: (failure) => {
-        if (!foreground && failure.type === 'TargetNetworkProbeError01GenerationTimeout') {
+        const failureRoute = TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS.run(undefined, {
+          foreground,
+          failureType: failure.type,
+        });
+        if (failureRoute === 'log-inconclusive-background-timeout') {
           options.runtimeDebug('session.mux.target-network-probe.inconclusive', {
             targetKey: failure.targetKey,
             source: options.signal.source,
@@ -219,7 +248,7 @@ export function notifyTargetNetworkSignalRuntime(options: {
           });
           return;
         }
-        if (failure.type === 'TargetNetworkProbeError04NativeSnapshot') {
+        if (failureRoute === 'submit-native-snapshot-probe-error' && failure.type === 'TargetNetworkProbeError04NativeSnapshot') {
           options.submitTargetNetworkProbeError(failure);
           return;
         }
@@ -504,17 +533,20 @@ export function createSessionTransportOrchestrationRuntime(options: {
         || Boolean(options.stateRef.current.liveSessionIds?.includes(sessionId))
       ),
       shouldAcceptSessionLiveBuffer: (sessionId: string) => {
-        if (
+        const isActiveOrLive =
           options.stateRef.current.activeSessionId === sessionId
-          || Boolean(options.stateRef.current.liveSessionIds?.includes(sessionId))
-        ) {
-          return true;
-        }
-        const session = options.stateRef.current.sessions.find((candidate) => candidate.id === sessionId) || null;
-        if (!session) {
-          return false;
-        }
-        return !hasSessionLocalWindow(options.readSessionBufferSnapshot(sessionId));
+          || Boolean(options.stateRef.current.liveSessionIds?.includes(sessionId));
+        const sessionExists = options.stateRef.current.sessions.some(
+          (candidate) => candidate.id === sessionId,
+        );
+        return SESSION_LIVE_BUFFER_ADMISSION_CHIPS.run(undefined, {
+          isActiveOrLive,
+          sessionExists,
+          hasLocalWindow:
+            !isActiveOrLive && sessionExists
+              ? hasSessionLocalWindow(options.readSessionBufferSnapshot(sessionId))
+              : false,
+        }).accepted;
       },
       handleSocketServerMessage: (params, msg) => {
         options.refs.handleSocketServerMessageRef.current?.(params, msg);
