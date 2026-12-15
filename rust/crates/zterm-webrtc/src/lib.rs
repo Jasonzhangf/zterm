@@ -418,15 +418,16 @@ impl WebRtcStreamSession {
                 let mut last_ts = Instant::now();
                 let mut last_pts_us: Option<i64> = None;
                 let mut sent_frames: u64 = 0;
-                while let Some(frame) = slot_clone.take_blocking() {
-                    if !connected_for_pump.load(Ordering::Acquire) {
-                        continue;
-                    }
-                    if slot_clone.take_needs_keyframe() {
+                while let Some(frame) = slot_clone.take_blocking(|| {
+                    if connected_for_pump.load(Ordering::Acquire) {
                         if let Some(ref cap) = cap_for_pump {
                             cap.force_keyframe();
-                            tracing::info!("encoded queue overflow: forced immediate IDR keyframe");
+                            tracing::info!("encoded queue overflow: requested recovery keyframe");
                         }
+                    }
+                }) {
+                    if !connected_for_pump.load(Ordering::Acquire) {
+                        continue;
                     }
                     let now = Instant::now();
                     let wall_dur = now
