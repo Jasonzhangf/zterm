@@ -54,8 +54,11 @@ describe('dagpipe native bridge', () => {
     const inspected = inspectDagpipe();
     expect(inspected.ok).toBe(true);
     expect(inspected.commands).toHaveLength(25);
-    expect(inspected.objects).toHaveLength(16);
-    expect(inspected.relations).toHaveLength(15);
+    expect(inspected.objects).toHaveLength(45);
+    expect(inspected.relations).toHaveLength(44);
+    expect(inspected.relations).toContainEqual(expect.objectContaining({
+      from: 'RemoteWindowOverlay', relation: 'projects', to: 'RemoteWindowOrientationProjection',
+    }));
     expect(inspected.graphs).toHaveLength(4);
     expect(inspected.seseGraphs).toHaveLength(25);
     expect(Array.isArray(inspected.execution?.['android.input_dispatch.chips'])).toBe(true);

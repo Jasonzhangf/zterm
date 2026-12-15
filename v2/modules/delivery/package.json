@@ -6,6 +6,7 @@
     "test:integration": "node --test tests/integration/*.test.ts"
   },
   "dependencies": {
+    "@zterm/shared": "workspace:*",
     "@zterm/android": "workspace:*"
   }
 }

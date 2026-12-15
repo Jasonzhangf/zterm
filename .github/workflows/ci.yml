@@ -377,6 +377,7 @@ jobs:
 
       - name: V2 module governance, type-checks, and tests
         run: |
+          pnpm --dir packages/shared run build
           node ./scripts/check-v2-appsdk-governance.mjs
           node --test v2/modules/daemon/tests/dagpipe-governance.test.mjs
           pnpm --dir v2/modules/board run type-check
