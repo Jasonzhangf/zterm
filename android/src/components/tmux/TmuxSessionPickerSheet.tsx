@@ -28,6 +28,12 @@ import {
   filterActionableTmuxSelections,
   shouldAutoRefreshTmuxPicker,
 } from './tmux-session-picker-rows';
+import {
+  TMUX_PICKER_CREATE_ADMISSION_CHIPS,
+  TMUX_PICKER_REFRESH_ADMISSION_CHIPS,
+  TMUX_PICKER_RENAME_ROUTE_CHIPS,
+  TMUX_PICKER_ROW_PROJECTION_CHIPS,
+} from './tmux-session-picker-chips';
 import { AmbientButton, AmbientInput } from '../ambient';
 
 interface TmuxSessionPickerSheetProps {
@@ -216,24 +222,19 @@ export function TmuxSessionPickerSheet({
 
   const handleRefreshNow = async () => {
     const discoveryTarget = { ...selectedTarget, terminalBackend: undefined };
-    const bridgeHost = discoveryTarget.bridgeHost.trim();
-    const authToken = discoveryTarget.authToken?.trim() || '';
     const relayHostId = getTargetRelayHostId(discoveryTarget);
     const canUseRelayTransport = relayEnabled && Boolean(relayHostId) && hasRelayRtcEndpointCandidate(selectedTarget);
-    if (!bridgeHost && !canUseRelayTransport) {
+    const admission = TMUX_PICKER_REFRESH_ADMISSION_CHIPS.run(undefined, {
+      bridgeHost: discoveryTarget.bridgeHost,
+      authToken: discoveryTarget.authToken,
+      relayEnabled,
+      canUseRelayTransport,
+    });
+    if (!admission.allowed) {
       setAvailableSessions([]);
       setSelectedSessions([]);
       setDiscoveryState('idle');
-      setErrorMessage(relayEnabled ? '先输入 Tailscale IP / bridge host，或选择带 relay-rtc 的在线 daemon。' : '先输入 Tailscale IP / bridge host，再点击 Connect。');
-      setLastRefreshedAt(null);
-      return;
-    }
-
-    if (!authToken && !canUseRelayTransport) {
-      setAvailableSessions([]);
-      setSelectedSessions([]);
-      setDiscoveryState('idle');
-      setErrorMessage('先填写 bridge auth token，再点击 Connect。');
+      setErrorMessage(admission.errorMessage || '');
       setLastRefreshedAt(null);
       return;
     }
@@ -296,15 +297,17 @@ export function TmuxSessionPickerSheet({
   ]);
 
   const handleCreateSession = async (backend = newSessionBackend) => {
-    const sessionName = newSessionName.trim();
-    if (!selectedTarget.bridgeHost.trim() && !selectedTargetCanUseRelayTransport) {
-      setActionErrorMessage('先输入 Tailscale IP 或选择服务器');
+    const createPlan = TMUX_PICKER_CREATE_ADMISSION_CHIPS.run(undefined, {
+      bridgeHost: selectedTarget.bridgeHost,
+      canUseRelayTransport: selectedTargetCanUseRelayTransport,
+      rawSessionName: newSessionName,
+      backend,
+    });
+    if (createPlan.errorMessage) {
+      setActionErrorMessage(createPlan.errorMessage);
       return;
     }
-    if (!sessionName) {
-      setActionErrorMessage('请输入新的 session 名称');
-      return;
-    }
+    const { sessionName } = createPlan;
 
     setBusyAction(`create:${sessionName}`);
     setActionErrorMessage('');
@@ -313,7 +316,7 @@ export function TmuxSessionPickerSheet({
       await createTmuxSession(creationTarget, bridgeSettings, sessionName);
       setNewSessionName('');
       setActionErrorMessage('');
-      if (backend === 'herdr') {
+      if (createPlan.action === 'create-and-open-herdr') {
         onOpenTmuxSession({ ...creationTarget, terminalBackend: undefined }, sessionName);
         return;
       }
@@ -370,26 +373,33 @@ export function TmuxSessionPickerSheet({
 
   const submitRename = (nextName: string) => {
     const target = renameTarget;
-    if (!target) {
+    const renamePlan = TMUX_PICKER_RENAME_ROUTE_CHIPS.run(undefined, {
+      target,
+      rawNextName: nextName,
+    });
+    if (
+      renamePlan.action === 'ignore-empty-or-no-target'
+      || renamePlan.action === 'ignore-unchanged-remote-session'
+      || !target
+    ) {
       return;
     }
-    const normalizedName = nextName.trim();
-    if (!normalizedName) {
-      return;
-    }
-    if (target.kind === 'openTab') {
+    if (renamePlan.action === 'dismiss-unchanged-open-tab') {
       setRenameTarget(null);
       setRenameErrorMessage('');
-      if (normalizedName === target.currentName) {
-        return;
-      }
-      onRenameOpenTab?.(target.sessionId, normalizedName);
       return;
     }
-    if (normalizedName === target.sessionName) {
+    if (renamePlan.action === 'commit-open-tab-rename' && target.kind === 'openTab') {
+      setRenameTarget(null);
+      setRenameErrorMessage('');
+      onRenameOpenTab?.(target.sessionId, renamePlan.normalizedName);
+      return;
+    }
+    if (target.kind !== 'remote') {
       return;
     }
 
+    const { normalizedName } = renamePlan;
     const previousSessionName = target.sessionName;
     setBusyAction(`rename:${previousSessionName}`);
     setRenameErrorMessage('');
@@ -864,12 +874,12 @@ export function TmuxSessionPickerSheet({
             const { sessionName } = row;
             const selected = selectedSessions.includes(sessionName);
             const active = row.openTab?.id === activeTabId;
-            const missingRemote = !row.remotePresent;
-            const openStatus = row.openTab
-              ? row.remotePresent
-                ? `Open tab${active ? ' · Active' : ''}`
-                : 'Open tab · not reported by daemon'
-              : 'Daemon session';
+            const rowView = TMUX_PICKER_ROW_PROJECTION_CHIPS.run(undefined, {
+              remotePresent: row.remotePresent,
+              hasOpenTab: Boolean(row.openTab),
+              isActiveTab: active,
+            });
+            const { missingRemote, openStatus } = rowView;
             return (
               <div
                 key={row.key}
@@ -882,7 +892,7 @@ export function TmuxSessionPickerSheet({
                   pointerEvents: missingRemote ? 'none' : 'auto',
                 }}
               >
-                {!row.openTab && row.remotePresent && !missingRemote ? (
+                {rowView.showCheckbox ? (
                   <AmbientButton
                     onClick={() => toggleSession(sessionName)}
                     aria-label={`Select ${sessionName}`}
@@ -902,12 +912,12 @@ export function TmuxSessionPickerSheet({
                 ) : null}
                 <AmbientButton
                   onClick={() => {
-                    if (row.openTab && !missingRemote) {
+                    if (rowView.clickMode === 'switch-and-close-open-tab' && row.openTab) {
                       onSwitchOpenTab?.(row.openTab.id);
                       onClose();
                       return;
                     }
-                    if (!missingRemote) {
+                    if (rowView.clickMode === 'toggle-remote-selection') {
                       toggleSession(sessionName);
                     }
                   }}
@@ -934,7 +944,7 @@ export function TmuxSessionPickerSheet({
                       {row.displayName !== sessionName ? ` · ${sessionName}` : ''}
                     </div>
                   </AmbientButton>
-                {row.openTab && !missingRemote ? (
+                {rowView.primaryAction === 'enter-open-tab' && row.openTab ? (
                   <AmbientButton
                     onClick={() => {
                       onSwitchOpenTab?.(row.openTab!.id);
@@ -952,7 +962,7 @@ export function TmuxSessionPickerSheet({
                   >
                     Enter
                   </AmbientButton>
-                ) : !missingRemote ? (
+                ) : rowView.primaryAction === 'open-remote-session' ? (
                   <AmbientButton
                     onClick={() => onOpenTmuxSession(selectedTarget, sessionName)}
                     style={{

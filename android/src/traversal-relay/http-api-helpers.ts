@@ -229,7 +229,7 @@ export function handleApiRouteError(response: ServerResponse, error: unknown): v
 
 export function parseSlotNumberFromPath(raw: string): number {
   if (!/^[1-9][0-9]*$/.test(raw)) {
-    throw new SlotConfigValidationError('slot', 'must be an integer from 1 to 20');
+    throw new SlotConfigValidationError('slot', 'must be a positive integer');
   }
   return Number.parseInt(raw, 10);
 }

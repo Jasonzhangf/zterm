@@ -36,6 +36,13 @@ import {
   buildTransferSheetContainerStyle,
   buildTransferSheetOverlayStyle,
 } from "./transfer-sheet-layout";
+import {
+  FILE_ENTRY_OPEN_INTENT_CHIPS,
+  FILE_LOCAL_PANEL_STATE_CHIPS,
+  FILE_REMOTE_PANEL_STATE_CHIPS,
+  FILE_VERIFICATION_FAST_PATH_CHIPS,
+  type FileEntryOpenIntent,
+} from "./file-transfer-sheet-chips";
 import type {
   FileEntry,
   FileListRequestPayload,
@@ -184,28 +191,12 @@ const sortControlStyle = {
   flexShrink: 0,
 };
 
-type FileEntryOpenIntent =
-  | 'enter-directory'
-  | 'preview-text'
-  | 'unsupported-browser-preview'
-  | 'toggle-select';
-
-const FILE_ENTRY_OPEN_DECISION_TABLE: ReadonlyArray<{
-  readonly intent: FileEntryOpenIntent;
-  readonly matches: (ctx: { isDirectory: boolean; canPreviewText: boolean; browserMode: boolean }) => boolean;
-}> = [
-  { intent: 'enter-directory', matches: (ctx) => ctx.isDirectory },
-  { intent: 'preview-text', matches: (ctx) => ctx.canPreviewText },
-  { intent: 'unsupported-browser-preview', matches: (ctx) => ctx.browserMode },
-  { intent: 'toggle-select', matches: () => true },
-];
-
 function resolveFileEntryOpenIntent(ctx: {
   isDirectory: boolean;
   canPreviewText: boolean;
   browserMode: boolean;
 }): FileEntryOpenIntent {
-  return FILE_ENTRY_OPEN_DECISION_TABLE.find((row) => row.matches(ctx))?.intent ?? 'toggle-select';
+  return FILE_ENTRY_OPEN_INTENT_CHIPS.run(undefined, ctx).intent;
 }
 
 const TRANSFER_ROW_STATUS_COERCE_TABLE: Readonly<Record<string, 'done' | 'error' | 'transferring'>> = {
@@ -719,31 +710,44 @@ export function FileTransferSheet({
   }, [remoteCwd]);
 
   useEffect(() => {
-    if (!open || !fastPathTarget) {
+    const fastPathPlan = FILE_VERIFICATION_FAST_PATH_CHIPS.run(undefined, {
+      open,
+      fastPathTarget,
+      daemonFileScopeId,
+      currentRemotePath: remotePath,
+      remoteEntries,
+    });
+    if (fastPathPlan.action === 'noop-inactive') {
       return;
     }
-    if (!daemonFileScopeId) {
+    if (fastPathPlan.action === 'abort-missing-daemon-scope') {
       console.error('[FileTransferSheet] fast-path download failed: missing daemon file scope', fastPathTarget);
       return;
     }
-    if (typeof fastPathTarget.size === 'number') {
+    if (fastPathPlan.action === 'navigate-target-remote-path' && fastPathTarget) {
+      requestRemoteList(fastPathTarget.remotePath);
+      return;
+    }
+    if (fastPathPlan.action === 'schedule-remote-list-retry') {
+      const retry = window.setTimeout(() => {
+        requestRemoteList(remotePath);
+      }, fastPathPlan.retryDelayMs);
+      return () => {
+        window.clearTimeout(retry);
+      };
+    }
+    if (fastPathPlan.downloadSpec) {
+      const spec = fastPathPlan.downloadSpec;
       setFastPathTarget(null);
       void (async () => {
-        if (!fastPathTarget) {
-          return;
-        }
         const batchGeneration =
           fileTransferRuntimeRef.current.getCurrentDownloadGeneration();
         const request = fileTransferRuntimeRef.current.startDownload(
-          { name: fastPathTarget.fileName, size: fastPathTarget.size! },
-          fastPathTarget.remotePath,
+          { name: spec.fileName, size: spec.size },
+          spec.remoteDir,
           {
             scopeId: daemonFileScopeId,
-            downloadDir: fastPathTarget
-              ? VERIFICATION_LOCAL_DOWNLOAD_DIR
-              : normalizeLocalDisplayPath(
-                  localPathRef.current || DEFAULT_LOCAL_DOWNLOAD_DIR,
-                ),
+            downloadDir: VERIFICATION_LOCAL_DOWNLOAD_DIR,
           },
           { generation: batchGeneration },
         );
@@ -756,45 +760,7 @@ export function FileTransferSheet({
       })().catch((error: unknown) => {
         console.error('[FileTransferSheet] fast-path download failed', error);
       });
-      return;
     }
-    if (fastPathTarget.remotePath !== remotePath) {
-      requestRemoteList(fastPathTarget.remotePath);
-      return;
-    }
-    const entry = remoteEntries.find((candidate) => (
-      candidate.name === fastPathTarget.fileName
-    ));
-    if (!entry || entry.type !== 'file') {
-      const retry = window.setTimeout(() => {
-        requestRemoteList(remotePath);
-      }, 350);
-      return () => {
-        window.clearTimeout(retry);
-      };
-    }
-    setFastPathTarget(null);
-    void (async () => {
-      const batchGeneration =
-        fileTransferRuntimeRef.current.getCurrentDownloadGeneration();
-      const request = fileTransferRuntimeRef.current.startDownload(
-        { name: entry.name, size: entry.size },
-        remotePath,
-        {
-          scopeId: daemonFileScopeId,
-          downloadDir: VERIFICATION_LOCAL_DOWNLOAD_DIR,
-        },
-        { generation: batchGeneration },
-      );
-      forceRuntimeTick((value) => value + 1);
-      if (request.message) {
-        sendJson?.(request.message);
-      }
-      await request.waitForDone();
-      forceRuntimeTick((value) => value + 1);
-    })().catch((error: unknown) => {
-      console.error('[FileTransferSheet] fast-path download failed', error);
-    });
   }, [
     daemonFileScopeId,
     fastPathTarget,
@@ -807,6 +773,19 @@ export function FileTransferSheet({
   ]);
 
   if (!open) return null;
+
+  const remotePanelProjection = FILE_REMOTE_PANEL_STATE_CHIPS.run(undefined, {
+    remoteLoading,
+    remoteError,
+    visibleEntryCount: visibleRemoteEntries.length,
+  });
+  const localPanelProjection = FILE_LOCAL_PANEL_STATE_CHIPS.run(undefined, {
+    localLoading,
+    localPermissionGranted,
+    localPermissionError,
+    localListError,
+    visibleEntryCount: visibleLocalEntries.length,
+  });
 
   return (
     <div
@@ -912,7 +891,7 @@ export function FileTransferSheet({
               flex: "none",
             }}
           >
-            {remoteLoading ? (
+            {remotePanelProjection.viewState === "loading" ? (
               <div
                 style={{
                   padding: "20px",
@@ -922,7 +901,7 @@ export function FileTransferSheet({
               >
                 加载中…
               </div>
-            ) : remoteError ? (
+            ) : remotePanelProjection.viewState === "error" ? (
               <div
                 data-testid="file-transfer-remote-error"
                 style={{
@@ -932,9 +911,9 @@ export function FileTransferSheet({
                   lineHeight: 1.5,
                 }}
               >
-                远程目录读取失败：{remoteError}
+                {remotePanelProjection.errorText}
               </div>
-            ) : visibleRemoteEntries.length === 0 ? (
+            ) : remotePanelProjection.viewState === "empty" ? (
               <div
                 style={{
                   padding: "20px",
@@ -1127,47 +1106,19 @@ export function FileTransferSheet({
             <div
               style={{ ...fileListContainerStyle, maxHeight: "22vh", flex: "none" }}
             >
-              {localLoading ? (
+              {localPanelProjection.viewState !== "entries" ? (
                 <div
                   style={{
                     padding: "20px",
                     textAlign: "center",
                     color: SHEET_MUTED,
+                    ...(localPanelProjection.viewState === "permission-denied"
+                      || localPanelProjection.viewState === "list-error"
+                      ? { lineHeight: 1.5 }
+                      : {}),
                   }}
                 >
-                  加载中…
-                </div>
-              ) : localPermissionGranted === false ? (
-                <div
-                  style={{
-                    padding: "20px",
-                    textAlign: "center",
-                    color: SHEET_MUTED,
-                    lineHeight: 1.5,
-                  }}
-                >
-                  {localPermissionError || "本地文件同步需要先授权存储权限。"}
-                </div>
-              ) : localListError ? (
-                <div
-                  style={{
-                    padding: "20px",
-                    textAlign: "center",
-                    color: SHEET_MUTED,
-                    lineHeight: 1.5,
-                  }}
-                >
-                  {localListError}
-                </div>
-              ) : visibleLocalEntries.length === 0 ? (
-                <div
-                  style={{
-                    padding: "20px",
-                    textAlign: "center",
-                    color: SHEET_MUTED,
-                  }}
-                >
-                  空目录
+                  {localPanelProjection.statusMessage}
                 </div>
               ) : (
                 visibleLocalEntries.map((entry) => (

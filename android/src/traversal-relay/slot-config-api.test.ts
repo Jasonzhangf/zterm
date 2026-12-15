@@ -897,27 +897,27 @@ describe('relay cli slot config and exact device cleanup API', () => {
   it('enforces slot bounds and the 128 KiB request limit', async () => {
     const fixture = await bootRelayFixture();
     const account = await registerAndLogin(fixture, 'bounds');
-    const twentySlots = Array.from({ length: 20 }, (_, index) => slot(index + 1));
+    const twentyOneSlots = Array.from({ length: 21 }, (_, index) => slot(index + 1));
 
-    const maximum = await putAll(fixture, account.token, twentySlots);
-    expectSlotSuccess(maximum, account.id, { configured: true, slots: twentySlots });
+    const accepted = await putAll(fixture, account.token, twentyOneSlots);
+    expectSlotSuccess(accepted, account.id, { configured: true, slots: twentyOneSlots });
 
     const invalidLists = [
       [slot(1), slot(1)],
       [slot(0)],
-      [slot(21)],
-      [...twentySlots, slot(1)],
+      [slot(-1)],
+      [...twentyOneSlots, slot(1)],
     ];
     for (const slots of invalidLists) {
       const response = await putAll(fixture, account.token, slots);
       expectApiError(response, 400, ['invalid_slot_config', 'invalid_request']);
     }
 
-    const invalidSingle = await putSingle(fixture, account.token, 21, bindingOf(slot(21)));
+    const invalidSingle = await putSingle(fixture, account.token, 0, bindingOf(slot(1)));
     expectApiError(invalidSingle, 400, ['invalid_slot_config', 'invalid_request']);
 
     const stateBeforeOversize = await getSlots(fixture, account.token);
-    expectSlotSuccess(stateBeforeOversize, account.id, { configured: true, slots: twentySlots });
+    expectSlotSuccess(stateBeforeOversize, account.id, { configured: true, slots: twentyOneSlots });
 
     const oversizeBody = JSON.stringify(fullBody([slot(1, { alias: 'x'.repeat(140 * 1_024) })]));
     expect(Buffer.byteLength(oversizeBody)).toBeGreaterThan(128 * 1_024);
@@ -928,7 +928,7 @@ describe('relay cli slot config and exact device cleanup API', () => {
     expectApiError(oversize, 413, 'request_too_large');
 
     const stateAfterOversize = await getSlots(fixture, account.token);
-    expectSlotSuccess(stateAfterOversize, account.id, { configured: true, slots: twentySlots });
+    expectSlotSuccess(stateAfterOversize, account.id, { configured: true, slots: twentyOneSlots });
   });
 
   it('persists accepted state across restart and unrelated login and presence writers', async () => {
