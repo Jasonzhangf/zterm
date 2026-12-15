@@ -1,0 +1,7 @@
+{
+  "project_id": "zterm-ios",
+  "skeleton": "src/skeleton",
+  "operators": "src/operators",
+  "config": "src/config",
+  "blackbox_test_command": "pnpm run type-check && node --import tsx --test src/ios-native.test.ts"
+}

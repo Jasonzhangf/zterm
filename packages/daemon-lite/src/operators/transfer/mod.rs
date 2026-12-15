@@ -233,27 +233,22 @@ struct PastePipelineCtx<'a> {
     media: &'a Arc<MediaBridge>,
 }
 
-enum PastePipelineState<'a> {
-    Request,
-    Classified {
-        classified: PasteTargetClassification<'a>,
-        trimmed_session: Option<&'a str>,
-        facts: PasteImageDecisionFacts,
-    },
-    Decided {
-        classified: PasteTargetClassification<'a>,
-        trimmed_session: Option<&'a str>,
-        action: PasteImageApprovedAction,
-    },
+struct ClassifiedPaste<'a> {
+    classified: PasteTargetClassification<'a>,
+    trimmed_session: Option<&'a str>,
+    facts: PasteImageDecisionFacts,
+}
+
+struct DecidedPaste<'a> {
+    classified: PasteTargetClassification<'a>,
+    trimmed_session: Option<&'a str>,
+    action: PasteImageApprovedAction,
 }
 
 fn chip_classify_paste<'a>(
     ctx: &PastePipelineCtx<'a>,
-    state: PastePipelineState<'a>,
-) -> Result<std::ops::ControlFlow<PreparedPasteImageAction, PastePipelineState<'a>>, String> {
-    let PastePipelineState::Request = state else {
-        return Err("PASTE_INVALID_CHIP_ORDER".into());
-    };
+    _: (),
+) -> Result<ClassifiedPaste<'a>, String> {
     let classified = classify_paste_target(ctx.paste_target);
     let trimmed_session = ctx.session_name.map(str::trim).filter(|s| !s.is_empty());
     let session_exists = trimmed_session
@@ -268,50 +263,30 @@ fn chip_classify_paste<'a>(
         has_session_name: trimmed_session.is_some(),
         session_exists,
     };
-    Ok(std::ops::ControlFlow::Continue(
-        PastePipelineState::Classified {
-            classified,
-            trimmed_session,
-            facts,
-        },
-    ))
+    Ok(ClassifiedPaste {
+        classified,
+        trimmed_session,
+        facts,
+    })
 }
 
 fn chip_decide_paste<'a>(
     ctx: &PastePipelineCtx<'a>,
-    state: PastePipelineState<'a>,
-) -> Result<std::ops::ControlFlow<PreparedPasteImageAction, PastePipelineState<'a>>, String> {
-    let PastePipelineState::Classified {
-        classified,
-        trimmed_session,
-        facts,
-    } = state
-    else {
-        return Err("PASTE_INVALID_CHIP_ORDER".into());
-    };
-    let action = resolve_paste_image_decision(ctx.rules, facts)?;
-    Ok(std::ops::ControlFlow::Continue(
-        PastePipelineState::Decided {
-            classified,
-            trimmed_session,
-            action,
-        },
-    ))
+    state: ClassifiedPaste<'a>,
+) -> Result<DecidedPaste<'a>, String> {
+    let action = resolve_paste_image_decision(ctx.rules, state.facts)?;
+    Ok(DecidedPaste {
+        classified: state.classified,
+        trimmed_session: state.trimmed_session,
+        action,
+    })
 }
 
 fn chip_prepare_paste<'a>(
     ctx: &PastePipelineCtx<'a>,
-    state: PastePipelineState<'a>,
-) -> Result<std::ops::ControlFlow<PreparedPasteImageAction, PastePipelineState<'a>>, String> {
-    let PastePipelineState::Decided {
-        classified,
-        trimmed_session,
-        action,
-    } = state
-    else {
-        return Err("PASTE_INVALID_CHIP_ORDER".into());
-    };
-    let prepared = match action {
+    state: DecidedPaste<'a>,
+) -> Result<PreparedPasteImageAction, String> {
+    let prepared = match state.action {
         PasteImageApprovedAction::CopyClipboardOnly => PreparedPasteImageAction::CopyClipboardOnly,
         PasteImageApprovedAction::PasteToRemoteWindow => {
             let bytes = fs::read(ctx.file_path).map_err(|e| {
@@ -320,18 +295,22 @@ fn chip_prepare_paste<'a>(
                     ctx.file_path.display()
                 )
             })?;
-            let paste_shortcut = classified.paste_shortcut.unwrap_or(if cfg!(target_os = "macos") {
-                "cmd+v"
-            } else {
-                "ctrl+v"
-            });
+            let paste_shortcut =
+                state
+                    .classified
+                    .paste_shortcut
+                    .unwrap_or(if cfg!(target_os = "macos") {
+                        "cmd+v"
+                    } else {
+                        "ctrl+v"
+                    });
             let request_id = format!("paste-{}", uuid::Uuid::new_v4());
             let msg = json!({
                 "type": "remote-clipboard-paste",
                 "payload": {
                     "requestId": request_id,
-                    "streamId": classified.stream_id,
-                    "targetId": classified.target_id,
+                    "streamId": state.classified.stream_id,
+                    "targetId": state.classified.target_id,
                     "pasteShortcut": paste_shortcut,
                     "imagePngBase64": BASE64.encode(&bytes),
                 }
@@ -339,7 +318,7 @@ fn chip_prepare_paste<'a>(
             PreparedPasteImageAction::PasteToRemoteWindow { request_id, msg }
         }
         PasteImageApprovedAction::PasteToTerminalSession => {
-            let sess = trimmed_session.ok_or_else(|| {
+            let sess = state.trimmed_session.ok_or_else(|| {
                 "terminal paste requires an explicit target sessionName".to_string()
             })?;
             let seq = ctx
@@ -352,21 +331,15 @@ fn chip_prepare_paste<'a>(
             }
         }
     };
-    Ok(std::ops::ControlFlow::Break(prepared))
+    Ok(prepared)
 }
 
-fn paste_image_pipeline<'a>() -> Result<
-    pipeline_runtime::ontology::CompiledChain<
-        PastePipelineCtx<'a>,
-        PastePipelineState<'a>,
-        PreparedPasteImageAction,
-        3,
-    >,
-    String,
-> {
-    use pipeline_runtime::ontology::{Chip, Effect, FixedChips};
-    static PLAN: FixedChips<3> = FixedChips::new();
-    PLAN.bind_chips::<PastePipelineCtx<'a>, PastePipelineState<'a>, PreparedPasteImageAction>(
+#[appsdk_chip_compiler::compile_chips(typed)]
+fn paste_image_pipeline<'a>(
+) -> impl pipeline_runtime::ontology::CompositeChip<PastePipelineCtx<'a>, (), PreparedPasteImageAction>
+{
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    StaticChain::bind_chips(
         "daemon.transfer.paste_image",
         "request",
         "prepared_action",
@@ -394,25 +367,19 @@ fn paste_image_pipeline<'a>() -> Result<
             ),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
-pub(crate) fn paste_image_inspection() -> Result<pipeline_runtime::ontology::Inspection, String> {
-    Ok(paste_image_pipeline()?.inspect())
-}
-
-enum UploadCommitState {
-    Candidate(String, CompletedUpload),
-    Admitted(String, CompletedUpload),
+pub(crate) fn paste_image_inspection() -> pipeline_runtime::ontology::Inspection {
+    use pipeline_runtime::ontology::CompositeChip;
+    let p = paste_image_pipeline();
+    p.inspect()
 }
 
 fn chip_enforce_upload_population(
     mgr: &TransferManager,
-    state: UploadCommitState,
-) -> Result<std::ops::ControlFlow<(), UploadCommitState>, String> {
-    let UploadCommitState::Candidate(request_id, completed) = state else {
-        return Err("UPLOAD_COMMIT_INVALID_CHIP_ORDER".into());
-    };
+    candidate: (String, CompletedUpload),
+) -> Result<(String, CompletedUpload), String> {
+    let (request_id, completed) = candidate;
     let chip = crate::config::ontology::transfer_chip().map_err(str::to_string)?;
     let mut map = mgr.completed_uploads.lock().unwrap();
     let mut order = mgr.completed_order.lock().unwrap();
@@ -428,34 +395,29 @@ fn chip_enforce_upload_population(
     chip.population
         .check_count(next_count)
         .map_err(str::to_string)?;
-    Ok(std::ops::ControlFlow::Continue(
-        UploadCommitState::Admitted(request_id, completed),
-    ))
+    Ok((request_id, completed))
 }
 
 fn chip_store_completed_upload(
     mgr: &TransferManager,
-    state: UploadCommitState,
-) -> Result<std::ops::ControlFlow<(), UploadCommitState>, String> {
-    let UploadCommitState::Admitted(request_id, completed) = state else {
-        return Err("UPLOAD_COMMIT_INVALID_CHIP_ORDER".into());
-    };
+    admitted: (String, CompletedUpload),
+) -> Result<(), String> {
+    let (request_id, completed) = admitted;
     let mut map = mgr.completed_uploads.lock().unwrap();
     let mut order = mgr.completed_order.lock().unwrap();
     if !map.contains_key(&request_id) {
         order.push_back(request_id.clone());
     }
     map.insert(request_id, completed);
-    Ok(std::ops::ControlFlow::Break(()))
+    Ok(())
 }
 
-fn commit_upload_pipeline() -> Result<
-    pipeline_runtime::ontology::CompiledChain<TransferManager, UploadCommitState, (), 2>,
-    String,
-> {
-    use pipeline_runtime::ontology::{Chip, Effect, FixedChips};
-    static PLAN: FixedChips<2> = FixedChips::new();
-    PLAN.bind_chips::<TransferManager, UploadCommitState, ()>(
+#[appsdk_chip_compiler::compile_chips(typed)]
+fn commit_upload_pipeline(
+) -> impl pipeline_runtime::ontology::CompositeChip<TransferManager, (String, CompletedUpload), ()>
+{
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    StaticChain::bind_chips(
         "daemon.transfer.commit_upload",
         "candidate",
         "committed",
@@ -468,7 +430,7 @@ fn commit_upload_pipeline() -> Result<
                 chip_enforce_upload_population,
             ),
             Chip::new(
-                "store_upload",
+                "store_completed",
                 "admitted",
                 "committed",
                 Effect::Write,
@@ -476,11 +438,11 @@ fn commit_upload_pipeline() -> Result<
             ),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
-pub(crate) fn commit_upload_inspection() -> Result<pipeline_runtime::ontology::Inspection, String> {
-    Ok(commit_upload_pipeline()?.inspect())
+pub(crate) fn commit_upload_inspection() -> pipeline_runtime::ontology::Inspection {
+    use pipeline_runtime::ontology::CompositeChip;
+    commit_upload_pipeline().inspect()
 }
 
 impl TransferManager {
@@ -507,9 +469,8 @@ impl TransferManager {
     }
 
     fn record_completed_upload(&self, request_id: String, completed: CompletedUpload) {
-        if let Ok(pipeline) = commit_upload_pipeline() {
-            let _ = pipeline.run(self, UploadCommitState::Candidate(request_id, completed));
-        }
+        use pipeline_runtime::ontology::CompositeChip;
+        let _ = commit_upload_pipeline().run(self, (request_id, completed));
     }
 
     fn resolve_final_destination(&self, target_dir: &str, file_name: &str, mode: &str) -> PathBuf {
@@ -550,7 +511,8 @@ impl TransferManager {
             pty,
             media,
         };
-        paste_image_pipeline()?.run(&ctx, PastePipelineState::Request)
+        use pipeline_runtime::ontology::CompositeChip;
+        paste_image_pipeline().run(&ctx, ())
     }
 
     pub(crate) fn execute_sync_paste_image_action(

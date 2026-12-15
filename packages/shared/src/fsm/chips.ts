@@ -1,0 +1,221 @@
+export type ChipEffect = 'Pure' | 'Read' | 'Write' | 'External';
+
+export interface ChipNode<C, I = unknown, O = unknown> {
+  readonly name: string;
+  readonly input: string;
+  readonly output: string;
+  readonly effect: ChipEffect;
+  readonly step: (context: C, input: I) => O;
+}
+
+export interface AsyncChipNode<C, I = unknown, O = unknown> {
+  readonly name: string;
+  readonly input: string;
+  readonly output: string;
+  readonly effect: ChipEffect;
+  readonly step: (context: C, input: I) => O | Promise<O>;
+}
+
+export interface ChipExecutionStep {
+  readonly order: number;
+  readonly chip: string;
+  readonly input: string;
+  readonly output: string;
+  readonly effect: ChipEffect;
+}
+
+export interface ChipGraphView {
+  readonly id: string;
+  readonly entry: string;
+  readonly exit: string;
+  readonly nodes: readonly string[];
+  readonly edges: ReadonlyArray<{ readonly from: string; readonly to: string; readonly port: string }>;
+}
+
+export interface ChipInspection {
+  readonly graph: ChipGraphView;
+  readonly execution: readonly ChipExecutionStep[];
+}
+
+export interface CompositeChip<C, I, O> {
+  run(context: C, input: I): O;
+  inspect(): ChipInspection;
+}
+
+export interface AsyncCompositeChip<C, I, O> {
+  run(context: C, input: I): Promise<O>;
+  inspect(): ChipInspection;
+}
+
+interface CompiledTopology<N extends { readonly name: string; readonly input: string; readonly output: string; readonly effect: ChipEffect }> {
+  readonly ordered: readonly N[];
+  readonly inspection: ChipInspection;
+}
+
+function compileChipTopology<
+  N extends { readonly name: string; readonly input: string; readonly output: string; readonly effect: ChipEffect },
+>(id: string, inputPort: string, outputPort: string, chips: readonly N[]): CompiledTopology<N> {
+  const graphId = id.trim();
+  const entry = inputPort.trim();
+  const exit = outputPort.trim();
+  if (!graphId) {
+    throw new Error('CHIP_EMPTY_GRAPH_ID');
+  }
+  if (!entry || !exit) {
+    throw new Error(`CHIP_EMPTY_PORT:${graphId}`);
+  }
+  if (entry === exit) {
+    throw new Error(`CHIP_DEGENERATE_BOUNDARY:${graphId}`);
+  }
+  if (chips.length === 0) {
+    throw new Error(`CHIP_EMPTY_CIRCUIT:${graphId}`);
+  }
+
+  const byName = new Map<string, N>();
+  const byInput = new Map<string, N>();
+  const byOutput = new Map<string, N>();
+
+  for (const chip of chips) {
+    const name = chip.name.trim();
+    const inp = chip.input.trim();
+    const out = chip.output.trim();
+    if (!name || !inp || !out) {
+      throw new Error(`CHIP_EMPTY_PORT:${graphId}`);
+    }
+    if (inp === out) {
+      throw new Error(`CHIP_SELF_LOOP:${graphId}:${name}`);
+    }
+    if (byName.has(name)) {
+      throw new Error(`CHIP_DUPLICATE_NAME:${graphId}:${name}`);
+    }
+    if (byInput.has(inp)) {
+      throw new Error(`CHIP_AMBIGUOUS_INPUT_PORT:${graphId}:${inp}`);
+    }
+    if (byOutput.has(out)) {
+      throw new Error(`CHIP_DUPLICATE_OUTPUT_PORT:${graphId}:${out}`);
+    }
+    byName.set(name, chip);
+    byInput.set(inp, chip);
+    byOutput.set(out, chip);
+  }
+
+  if (!byInput.has(entry)) {
+    throw new Error(`CHIP_MISSING_INPUT_PORT:${graphId}:${entry}`);
+  }
+  if (!byOutput.has(exit)) {
+    throw new Error(`CHIP_MISSING_OUTPUT_PORT:${graphId}:${exit}`);
+  }
+
+  const ordered: N[] = [];
+  const edges: Array<{ readonly from: string; readonly to: string; readonly port: string }> = [];
+  const visited = new Set<string>();
+  let cursor = entry;
+
+  while (cursor !== exit) {
+    const next = byInput.get(cursor);
+    if (!next) {
+      throw new Error(`CHIP_BROKEN_WIRE:${graphId}:${cursor}`);
+    }
+    if (visited.has(next.name)) {
+      throw new Error(`CHIP_CYCLE_DETECTED:${graphId}:${next.name}`);
+    }
+    visited.add(next.name);
+    if (ordered.length > 0) {
+      const prev = ordered[ordered.length - 1]!;
+      edges.push(Object.freeze({ from: prev.name, to: next.name, port: cursor }));
+    }
+    ordered.push(next);
+    cursor = next.output.trim();
+  }
+
+  if (ordered.length !== chips.length) {
+    throw new Error(`CHIP_DISCONNECTED_TOPOLOGY:${graphId}`);
+  }
+
+  const execution: ChipExecutionStep[] = ordered.map((c, idx) =>
+    Object.freeze({
+      order: idx,
+      chip: c.name,
+      input: c.input,
+      output: c.output,
+      effect: c.effect,
+    }),
+  );
+
+  const inspection: ChipInspection = Object.freeze({
+    graph: Object.freeze({
+      id: graphId,
+      entry,
+      exit,
+      nodes: Object.freeze(ordered.map((c) => c.name)),
+      edges: Object.freeze(edges),
+    }),
+    execution: Object.freeze(execution),
+  });
+
+  return { ordered: Object.freeze(ordered), inspection };
+}
+
+export function chip<C, I, O>(
+  name: string,
+  input: string,
+  output: string,
+  effect: ChipEffect,
+  step: (context: C, input: I) => O,
+): ChipNode<C, I, O> {
+  return Object.freeze({ name, input, output, effect, step });
+}
+
+export function asyncChip<C, I, O>(
+  name: string,
+  input: string,
+  output: string,
+  effect: ChipEffect,
+  step: (context: C, input: I) => O | Promise<O>,
+): AsyncChipNode<C, I, O> {
+  return Object.freeze({ name, input, output, effect, step });
+}
+
+export function bindTypedChips<C, I, O>(
+  id: string,
+  inputPort: string,
+  outputPort: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  chips: ReadonlyArray<ChipNode<C, any, any>>,
+): CompositeChip<C, I, O> {
+  const { ordered, inspection } = compileChipTopology(id, inputPort, outputPort, chips);
+  return Object.freeze({
+    run(context: C, input: I): O {
+      let state: unknown = input;
+      for (const node of ordered) {
+        state = node.step(context, state);
+      }
+      return state as O;
+    },
+    inspect(): ChipInspection {
+      return inspection;
+    },
+  });
+}
+
+export function bindAsyncTypedChips<C, I, O>(
+  id: string,
+  inputPort: string,
+  outputPort: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  chips: ReadonlyArray<AsyncChipNode<C, any, any>>,
+): AsyncCompositeChip<C, I, O> {
+  const { ordered, inspection } = compileChipTopology(id, inputPort, outputPort, chips);
+  return Object.freeze({
+    async run(context: C, input: I): Promise<O> {
+      let state: unknown = input;
+      for (const node of ordered) {
+        state = await node.step(context, state);
+      }
+      return state as O;
+    },
+    inspect(): ChipInspection {
+      return inspection;
+    },
+  });
+}

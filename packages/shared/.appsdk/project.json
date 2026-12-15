@@ -1,0 +1,7 @@
+{
+  "project_id": "zterm-shared",
+  "skeleton": "src/skeleton",
+  "operators": "src/operators",
+  "config": "src/config",
+  "blackbox_test_command": "pnpm run build && pnpm exec vitest run src/fsm/chips.test.ts"
+}

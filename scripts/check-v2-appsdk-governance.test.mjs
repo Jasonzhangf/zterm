@@ -66,7 +66,7 @@ function createPassingSyntheticFixture() {
   writeFixtureFile(
     root,
     "v2/dagpipe-rs/src/operators/mod.rs",
-    "use std::sync::OnceLock;\nuse pipeline_runtime::ontology::FixedChips;\n",
+    "use std::sync::OnceLock;\n#[compile_chips(typed)]\nfn p() { StaticChain::bind_chips(); }\n",
   );
 
   for (const g of GOVERNED_V2_GRAPHS) {

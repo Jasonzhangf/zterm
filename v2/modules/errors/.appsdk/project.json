@@ -1,0 +1,7 @@
+{
+  "project_id": "zterm-v2-errors",
+  "skeleton": "src/skeleton",
+  "operators": "src/operators",
+  "config": "src/config",
+  "blackbox_test_command": "node --test tests/*.test.mjs"
+}

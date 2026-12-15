@@ -16,3 +16,31 @@ test('rejects invalid envelope and produces typed error', () => {
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.error.retryable, false);
 });
+
+import { bindTypedChips, chip, RUNTIME_CONTRACT_OBJECTS } from './index.js';
+
+test('bindTypedChips orders out-of-order ports, executes typed steps, and rejects broken wires', () => {
+  const measure = bindTypedChips<null, string, number>('contracts.measure', 'raw', 'size', [
+    chip('length', 'trimmed', 'size', 'Pure', (_ctx, s: string) => s.length),
+    chip('trim', 'raw', 'trimmed', 'Pure', (_ctx, s: string) => {
+      const t = s.trim();
+      if (!t) throw new Error('EMPTY_INPUT');
+      return t;
+    }),
+  ]);
+
+  assert.equal(measure.run(null, '  hello  '), 5);
+  assert.deepEqual(
+    measure.inspect().execution.map((e) => e.chip),
+    ['trim', 'length'],
+  );
+  assert.throws(() => measure.run(null, '   '), /EMPTY_INPUT/);
+  assert.throws(
+    () =>
+      bindTypedChips('broken', 'in', 'out', [
+        chip('only', 'in', 'dangling', 'Pure', (_c, x) => x),
+      ]),
+    /CHIP_MISSING_OUTPUT_PORT/,
+  );
+  assert.equal(RUNTIME_CONTRACT_OBJECTS.length, 4);
+});

@@ -71,6 +71,16 @@
       "types": "./dist/fsm/table-engine.d.ts",
       "import": "./dist/fsm/table-engine.js",
       "default": "./dist/fsm/table-engine.js"
+    },
+    "./fsm/chips": {
+      "types": "./dist/fsm/chips.d.ts",
+      "import": "./dist/fsm/chips.js",
+      "default": "./dist/fsm/chips.js"
+    },
+    "./config/ontology": {
+      "types": "./dist/config/ontology.d.ts",
+      "import": "./dist/config/ontology.js",
+      "default": "./dist/config/ontology.js"
     }
   },
   "peerDependencies": {

@@ -473,9 +473,10 @@ impl PublicV1Runtime {
         metadata: Option<Value>,
         lease_ttl_ms: Option<u64>,
     ) -> Result<(RegisteredApp, u64), String> {
-        app_lease_pipeline()?.run(
+        use pipeline_runtime::ontology::CompositeChip;
+        app_lease_pipeline().run(
             self,
-            AppLeasePipelineState::Request {
+            AppLeaseRequest {
                 op,
                 app_id,
                 instance_id,
@@ -832,192 +833,147 @@ impl PublicV1Runtime {
 
 
 
-enum AppLeasePipelineState {
-    Request {
-        op: crate::config::ontology::AppLeaseOp,
-        app_id: String,
-        instance_id: String,
-        version: Option<String>,
-        protocol_version: Option<u32>,
-        status: Option<String>,
-        capabilities: Option<Vec<String>>,
-        metadata: Option<Value>,
-        lease_ttl_ms: Option<u64>,
-    },
-    Parsed {
-        op: crate::config::ontology::AppLeaseOp,
-        key: String,
-        app_id: String,
-        instance_id: String,
-        version: Option<String>,
-        protocol_version: Option<u32>,
-        status: Option<String>,
-        capabilities: Option<Vec<String>>,
-        metadata: Option<Value>,
-        clamped_ttl: Option<u64>,
-        facts: crate::config::ontology::AppLeaseFacts,
-    },
-    Admitted {
-        op: crate::config::ontology::AppLeaseOp,
-        key: String,
-        app_id: String,
-        instance_id: String,
-        version: Option<String>,
-        protocol_version: Option<u32>,
-        status: Option<String>,
-        capabilities: Option<Vec<String>>,
-        metadata: Option<Value>,
-        clamped_ttl: Option<u64>,
-    },
+struct AppLeaseRequest {
+    op: crate::config::ontology::AppLeaseOp,
+    app_id: String,
+    instance_id: String,
+    version: Option<String>,
+    protocol_version: Option<u32>,
+    status: Option<String>,
+    capabilities: Option<Vec<String>>,
+    metadata: Option<Value>,
+    lease_ttl_ms: Option<u64>,
+}
+
+struct ParsedAppLease {
+    op: crate::config::ontology::AppLeaseOp,
+    key: String,
+    app_id: String,
+    instance_id: String,
+    version: Option<String>,
+    protocol_version: Option<u32>,
+    status: Option<String>,
+    capabilities: Option<Vec<String>>,
+    metadata: Option<Value>,
+    clamped_ttl: Option<u64>,
+    facts: crate::config::ontology::AppLeaseFacts,
+}
+
+struct AdmittedAppLease {
+    op: crate::config::ontology::AppLeaseOp,
+    key: String,
+    app_id: String,
+    instance_id: String,
+    version: Option<String>,
+    protocol_version: Option<u32>,
+    status: Option<String>,
+    capabilities: Option<Vec<String>>,
+    metadata: Option<Value>,
+    clamped_ttl: Option<u64>,
 }
 
 fn chip_parse_app_lease(
     _rt: &PublicV1Runtime,
-    state: AppLeasePipelineState,
-) -> Result<std::ops::ControlFlow<(RegisteredApp, u64), AppLeasePipelineState>, String> {
-    let AppLeasePipelineState::Request {
-        op,
-        app_id,
-        instance_id,
-        version,
-        protocol_version,
-        status,
-        capabilities,
-        metadata,
-        lease_ttl_ms,
-    } = state
-    else {
-        return Err("APP_LEASE_INVALID_CHIP_ORDER".into());
-    };
-    let app_id = app_id.trim().to_string();
-    let instance_id = instance_id.trim().to_string();
+    req: AppLeaseRequest,
+) -> Result<ParsedAppLease, String> {
+    let app_id = req.app_id.trim().to_string();
+    let instance_id = req.instance_id.trim().to_string();
     let key = format!("{app_id}:{instance_id}");
-    let clamped_ttl = lease_ttl_ms.map(|t| t.clamp(MIN_LEASE_TTL_MS, MAX_LEASE_TTL_MS));
+    let clamped_ttl = req
+        .lease_ttl_ms
+        .map(|t| t.clamp(MIN_LEASE_TTL_MS, MAX_LEASE_TTL_MS));
     let facts = crate::config::ontology::AppLeaseFacts {
         has_valid_identity: !app_id.is_empty() && !instance_id.is_empty(),
         ttl_within_bounds: true,
     };
-    Ok(std::ops::ControlFlow::Continue(
-        AppLeasePipelineState::Parsed {
-            op,
-            key,
-            app_id,
-            instance_id,
-            version,
-            protocol_version,
-            status,
-            capabilities,
-            metadata,
-            clamped_ttl,
-            facts,
-        },
-    ))
+    Ok(ParsedAppLease {
+        op: req.op,
+        key,
+        app_id,
+        instance_id,
+        version: req.version,
+        protocol_version: req.protocol_version,
+        status: req.status,
+        capabilities: req.capabilities,
+        metadata: req.metadata,
+        clamped_ttl,
+        facts,
+    })
 }
 
 fn chip_admit_app_lease(
     rt: &PublicV1Runtime,
-    state: AppLeasePipelineState,
-) -> Result<std::ops::ControlFlow<(RegisteredApp, u64), AppLeasePipelineState>, String> {
-    let AppLeasePipelineState::Parsed {
-        op,
-        key,
-        app_id,
-        instance_id,
-        version,
-        protocol_version,
-        status,
-        capabilities,
-        metadata,
-        clamped_ttl,
-        facts,
-    } = state
-    else {
-        return Err("APP_LEASE_INVALID_CHIP_ORDER".into());
-    };
+    parsed: ParsedAppLease,
+) -> Result<AdmittedAppLease, String> {
     let chip = crate::config::ontology::app_lease_chip().map_err(str::to_string)?;
     let (current, next_count) = {
         let guard = rt.inner.lock().unwrap();
-        let cur = match guard.apps.get(&key) {
+        let cur = match guard.apps.get(&parsed.key) {
             None => crate::config::ontology::AppLeaseState::Unregistered,
             Some(entry) if entry.app.status == "offline" => {
                 crate::config::ontology::AppLeaseState::Offline
             }
             Some(_) => crate::config::ontology::AppLeaseState::Active,
         };
-        let next_cnt = guard.apps.len() + usize::from(!guard.apps.contains_key(&key));
+        let next_cnt = guard.apps.len() + usize::from(!guard.apps.contains_key(&parsed.key));
         (cur, next_cnt)
     };
-    if matches!(op, crate::config::ontology::AppLeaseOp::Heartbeat)
+    if matches!(parsed.op, crate::config::ontology::AppLeaseOp::Heartbeat)
         && current == crate::config::ontology::AppLeaseState::Unregistered
     {
         return Err("NOT_FOUND:app instance not registered".into());
     }
     chip.transitions
-        .transition(current, op, &facts)
+        .transition(current, parsed.op, &parsed.facts)
         .map_err(|e| match e {
-            "APP_LEASE_IDENTITY_REQUIRED" => "INVALID_REQUEST:appId and instanceId are required".into(),
+            "APP_LEASE_IDENTITY_REQUIRED" => {
+                "INVALID_REQUEST:appId and instanceId are required".into()
+            }
             other => other.to_string(),
         })?;
     chip.population
         .check_count(next_count)
         .map_err(str::to_string)?;
-    Ok(std::ops::ControlFlow::Continue(
-        AppLeasePipelineState::Admitted {
-            op,
-            key,
-            app_id,
-            instance_id,
-            version,
-            protocol_version,
-            status,
-            capabilities,
-            metadata,
-            clamped_ttl,
-        },
-    ))
+    Ok(AdmittedAppLease {
+        op: parsed.op,
+        key: parsed.key,
+        app_id: parsed.app_id,
+        instance_id: parsed.instance_id,
+        version: parsed.version,
+        protocol_version: parsed.protocol_version,
+        status: parsed.status,
+        capabilities: parsed.capabilities,
+        metadata: parsed.metadata,
+        clamped_ttl: parsed.clamped_ttl,
+    })
 }
 
 fn chip_commit_app_lease(
     rt: &PublicV1Runtime,
-    state: AppLeasePipelineState,
-) -> Result<std::ops::ControlFlow<(RegisteredApp, u64), AppLeasePipelineState>, String> {
-    let AppLeasePipelineState::Admitted {
-        op,
-        key,
-        app_id,
-        instance_id,
-        version,
-        protocol_version,
-        status,
-        capabilities,
-        metadata,
-        clamped_ttl,
-    } = state
-    else {
-        return Err("APP_LEASE_INVALID_CHIP_ORDER".into());
-    };
+    admitted: AdmittedAppLease,
+) -> Result<(RegisteredApp, u64), String> {
     let chip = crate::config::ontology::app_lease_chip().map_err(str::to_string)?;
     let (result_app, effective_ttl) = {
         let mut guard = rt.inner.lock().unwrap();
-        let next_cnt = guard.apps.len() + usize::from(!guard.apps.contains_key(&key));
+        let next_cnt = guard.apps.len() + usize::from(!guard.apps.contains_key(&admitted.key));
         chip.population
             .check_count(next_cnt)
             .map_err(str::to_string)?;
-        match op {
+        match admitted.op {
             crate::config::ontology::AppLeaseOp::Register => {
-                let ttl = clamped_ttl.unwrap_or(DEFAULT_LEASE_TTL_MS);
+                let ttl = admitted.clamped_ttl.unwrap_or(DEFAULT_LEASE_TTL_MS);
                 let app = RegisteredApp {
-                    app_id: app_id.clone(),
-                    instance_id,
-                    version: version.unwrap_or_else(|| "0.1.0".to_string()),
-                    protocol_version: protocol_version.unwrap_or(1),
-                    status: status.unwrap_or_else(|| "online".to_string()),
-                    capabilities: capabilities.unwrap_or_default(),
-                    metadata,
+                    app_id: admitted.app_id.clone(),
+                    instance_id: admitted.instance_id,
+                    version: admitted.version.unwrap_or_else(|| "0.1.0".to_string()),
+                    protocol_version: admitted.protocol_version.unwrap_or(1),
+                    status: admitted.status.unwrap_or_else(|| "online".to_string()),
+                    capabilities: admitted.capabilities.unwrap_or_default(),
+                    metadata: admitted.metadata,
                     updated_at: now_iso(),
                 };
                 guard.apps.insert(
-                    key,
+                    admitted.key,
                     AppLeaseEntry {
                         app: app.clone(),
                         lease_ttl_ms: ttl,
@@ -1027,18 +983,18 @@ fn chip_commit_app_lease(
                 (app, ttl)
             }
             crate::config::ontology::AppLeaseOp::Heartbeat => {
-                let Some(entry) = guard.apps.get_mut(&key) else {
+                let Some(entry) = guard.apps.get_mut(&admitted.key) else {
                     return Err("NOT_FOUND:app instance not registered".into());
                 };
-                if let Some(st) = status {
+                if let Some(st) = admitted.status {
                     entry.app.status = st;
                 } else if entry.app.status == "offline" {
                     entry.app.status = "online".to_string();
                 }
-                if let Some(meta) = metadata {
+                if let Some(meta) = admitted.metadata {
                     entry.app.metadata = Some(meta);
                 }
-                if let Some(ttl) = clamped_ttl {
+                if let Some(ttl) = admitted.clamped_ttl {
                     entry.lease_ttl_ms = ttl;
                 }
                 entry.expires_at_ms = now_ms() + entry.lease_ttl_ms;
@@ -1052,21 +1008,18 @@ fn chip_commit_app_lease(
     if result_app.status != "offline" {
         rt.flush_queued_inbound_for_app(&result_app.app_id);
     }
-    Ok(std::ops::ControlFlow::Break((result_app, effective_ttl)))
+    Ok((result_app, effective_ttl))
 }
 
-fn app_lease_pipeline() -> Result<
-    pipeline_runtime::ontology::CompiledChain<
-        PublicV1Runtime,
-        AppLeasePipelineState,
-        (RegisteredApp, u64),
-        3,
-    >,
-    String,
+#[appsdk_chip_compiler::compile_chips(typed)]
+fn app_lease_pipeline(
+) -> impl pipeline_runtime::ontology::CompositeChip<
+    PublicV1Runtime,
+    AppLeaseRequest,
+    (RegisteredApp, u64),
 > {
-    use pipeline_runtime::ontology::{Chip, Effect, FixedChips};
-    static PLAN: FixedChips<3> = FixedChips::new();
-    PLAN.bind_chips::<PublicV1Runtime, AppLeasePipelineState, (RegisteredApp, u64)>(
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    StaticChain::bind_chips(
         "daemon.public_v1.app_lease",
         "request",
         "lease_granted",
@@ -1094,11 +1047,11 @@ fn app_lease_pipeline() -> Result<
             ),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
-pub(crate) fn app_lease_inspection() -> Result<pipeline_runtime::ontology::Inspection, String> {
-    Ok(app_lease_pipeline()?.inspect())
+pub(crate) fn app_lease_inspection() -> pipeline_runtime::ontology::Inspection {
+    use pipeline_runtime::ontology::CompositeChip;
+    app_lease_pipeline().inspect()
 }
 
 #[cfg(test)]

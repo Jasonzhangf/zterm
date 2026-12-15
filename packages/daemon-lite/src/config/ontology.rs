@@ -76,6 +76,7 @@ pub const OBJECTS: &[ObjectRule] = &[
         "media_bridge",
         true,
     ),
+    ObjectRule::new("DaemonPasteImagePolicy", "policyId", "operators::transfer::PASTE_IMAGE_DECISION_SPEC", "/api/transfers/paste-image", "daemon-transfer", false),
     ObjectRule::new(
         "Graph",
         "id",
@@ -121,6 +122,13 @@ pub const RELATIONS: &[RelationRule] = &[
         relation: "owns",
         to: "FileTransfer",
         cardinality: "0..64",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "FileTransfer",
+        relation: "decides_via",
+        to: "DaemonPasteImagePolicy",
+        cardinality: "1..1",
         direction: "downward",
     },
     RelationRule {

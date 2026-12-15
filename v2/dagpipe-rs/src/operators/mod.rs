@@ -1,16 +1,16 @@
-//! V2 Compiled `FixedChips` Pipelines and `OnceLock`-Memoized SESE `.graph.json`
+//! V2 Compiled `CompositeChip` (`#[compile_chips(typed)]`) Pipelines and `OnceLock`-Memoized SESE `.graph.json`
 //! Compiler Gate powered by `pipeline_runtime` `0.4.0`.
 
 use crate::config::{self, ontology};
 use pipeline_runtime::catalog::Catalog;
-use pipeline_runtime::ontology::{Chip, CompiledChain, Effect, FixedChips};
+use appsdk_chip_compiler::compile_chips;
+use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use pipeline_runtime::{
     compile, parse_graph_json, Cancellation, CompiledGraph, Identity, Operator, OperatorContext,
     Registry, Runtime, ValueType,
 };
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeSet, HashMap};
-use std::ops::ControlFlow::{self, Break, Continue};
 use std::sync::OnceLock;
 
 struct V2GraphOperator {
@@ -306,7 +306,7 @@ pub fn execute_v2_sese_graph(graph_id: &str, payload: Value) -> Result<Value, St
 }
 
 // ---------------------------------------------------------------------------
-// 5 OnceLock-Compiled `FixedChips` Linear Chains for V2 Core Flows
+// 5 OnceLock-Compiled `CompositeChip` (`#[compile_chips(typed)]`) Linear Chains for V2 Core Flows
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
@@ -324,21 +324,7 @@ pub struct TerminalAdmissionReceipt {
     pub admitted_generation: u64,
 }
 
-enum TerminalAdmitState {
-    Request,
-    CallerVerified,
-    GenerationChecked,
-    LinkVerified,
-    TargetVerified,
-}
-
-fn chip_term_verify_caller(
-    ctx: &TerminalAdmissionContext,
-    state: TerminalAdmitState,
-) -> Result<ControlFlow<TerminalAdmissionReceipt, TerminalAdmitState>, String> {
-    let TerminalAdmitState::Request = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
+fn chip_term_verify_caller(ctx: &TerminalAdmissionContext, _: ()) -> Result<(), String> {
     let facts = ontology::V2AuthFacts {
         v2_authenticated: ctx.caller_authenticated,
         accounts_session_valid: ctx.caller_authenticated,
@@ -346,67 +332,45 @@ fn chip_term_verify_caller(
     };
     ontology::authorize_v2_route("sse_v2", "terminal.stream_and_input", &facts)
         .map_err(str::to_owned)?;
-    Ok(Continue(TerminalAdmitState::CallerVerified))
+    Ok(())
 }
 
-fn chip_term_check_generation(
-    ctx: &TerminalAdmissionContext,
-    state: TerminalAdmitState,
-) -> Result<ControlFlow<TerminalAdmissionReceipt, TerminalAdmitState>, String> {
-    let TerminalAdmitState::CallerVerified = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
+fn chip_term_check_generation(ctx: &TerminalAdmissionContext, _: ()) -> Result<(), String> {
     let chip = ontology::peer_binding_chip().map_err(str::to_owned)?;
     chip.population.check_count(1).map_err(str::to_owned)?;
     if ctx.current_generation != ctx.expected_generation {
         return Err("BINDING_GENERATION_STALE".into());
     }
-    Ok(Continue(TerminalAdmitState::GenerationChecked))
+    Ok(())
 }
 
-fn chip_term_check_link(
-    ctx: &TerminalAdmissionContext,
-    state: TerminalAdmitState,
-) -> Result<ControlFlow<TerminalAdmissionReceipt, TerminalAdmitState>, String> {
-    let TerminalAdmitState::GenerationChecked = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
+fn chip_term_check_link(ctx: &TerminalAdmissionContext, _: ()) -> Result<(), String> {
     if !ctx.link_fresh_and_verified {
         return Err("TERMINAL_TARGET_BINDING_UNAVAILABLE".into());
     }
-    Ok(Continue(TerminalAdmitState::LinkVerified))
+    Ok(())
 }
 
-fn chip_term_check_target(
-    ctx: &TerminalAdmissionContext,
-    state: TerminalAdmitState,
-) -> Result<ControlFlow<TerminalAdmissionReceipt, TerminalAdmitState>, String> {
-    let TerminalAdmitState::LinkVerified = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
+fn chip_term_check_target(ctx: &TerminalAdmissionContext, _: ()) -> Result<(), String> {
     if !ctx.target_matches_binding {
         return Err("TERMINAL_TARGET_IDENTITY_MISMATCH".into());
     }
-    Ok(Continue(TerminalAdmitState::TargetVerified))
+    Ok(())
 }
 
 fn chip_term_emit_receipt(
     ctx: &TerminalAdmissionContext,
-    state: TerminalAdmitState,
-) -> Result<ControlFlow<TerminalAdmissionReceipt, TerminalAdmitState>, String> {
-    let TerminalAdmitState::TargetVerified = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
-    Ok(Break(TerminalAdmissionReceipt {
+    _: (),
+) -> Result<TerminalAdmissionReceipt, String> {
+    Ok(TerminalAdmissionReceipt {
         admitted_generation: ctx.current_generation,
-    }))
+    })
 }
 
+#[compile_chips(typed)]
 fn terminal_admission_pipeline(
-) -> Result<CompiledChain<TerminalAdmissionContext, TerminalAdmitState, TerminalAdmissionReceipt, 5>, String>
-{
-    static PLAN: FixedChips<5> = FixedChips::new();
-    PLAN.bind_chips::<TerminalAdmissionContext, TerminalAdmitState, TerminalAdmissionReceipt>(
+) -> impl CompositeChip<TerminalAdmissionContext, (), TerminalAdmissionReceipt> {
+    StaticChain::bind_chips(
         "v2.terminal.admission",
         "request",
         "admitted",
@@ -418,11 +382,12 @@ fn terminal_admission_pipeline(
             Chip::new("produce_admission_receipt", "target_verified", "admitted", Effect::Pure, chip_term_emit_receipt),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
-pub fn run_terminal_admission(ctx: &TerminalAdmissionContext) -> Result<TerminalAdmissionReceipt, String> {
-    terminal_admission_pipeline()?.run(ctx, TerminalAdmitState::Request)
+pub fn run_terminal_admission(
+    ctx: &TerminalAdmissionContext,
+) -> Result<TerminalAdmissionReceipt, String> {
+    terminal_admission_pipeline().run(ctx, ())
 }
 
 #[derive(Debug, Clone)]
@@ -432,68 +397,36 @@ pub struct MachineLinkConnectContext {
     pub next_account_link_count: usize,
 }
 
-enum MachineConnectState {
-    Request,
-    Authorized,
-    CapacityChecked,
-    HandshakeVerified,
-}
-
-fn chip_link_authorize(
-    ctx: &MachineLinkConnectContext,
-    state: MachineConnectState,
-) -> Result<ControlFlow<usize, MachineConnectState>, String> {
-    let MachineConnectState::Request = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
+fn chip_link_authorize(ctx: &MachineLinkConnectContext, _: ()) -> Result<(), String> {
     if !ctx.account_authorized {
         return Err("WORKSPACE_FORBIDDEN".into());
     }
-    Ok(Continue(MachineConnectState::Authorized))
+    Ok(())
 }
 
-fn chip_link_capacity(
-    ctx: &MachineLinkConnectContext,
-    state: MachineConnectState,
-) -> Result<ControlFlow<usize, MachineConnectState>, String> {
-    let MachineConnectState::Authorized = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
+fn chip_link_capacity(ctx: &MachineLinkConnectContext, _: ()) -> Result<(), String> {
     ontology::machine_link_chip()
         .map_err(str::to_owned)?
         .population
         .check_count(ctx.next_account_link_count)
         .map_err(str::to_owned)?;
-    Ok(Continue(MachineConnectState::CapacityChecked))
+    Ok(())
 }
 
-fn chip_link_handshake(
-    ctx: &MachineLinkConnectContext,
-    state: MachineConnectState,
-) -> Result<ControlFlow<usize, MachineConnectState>, String> {
-    let MachineConnectState::CapacityChecked = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
+fn chip_link_handshake(ctx: &MachineLinkConnectContext, _: ()) -> Result<(), String> {
     if !ctx.peer_identity_verified {
         return Err("peer_identity_mismatch".into());
     }
-    Ok(Continue(MachineConnectState::HandshakeVerified))
+    Ok(())
 }
 
-fn chip_link_commit(
-    ctx: &MachineLinkConnectContext,
-    state: MachineConnectState,
-) -> Result<ControlFlow<usize, MachineConnectState>, String> {
-    let MachineConnectState::HandshakeVerified = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
-    Ok(Break(ctx.next_account_link_count))
+fn chip_link_commit(ctx: &MachineLinkConnectContext, _: ()) -> Result<usize, String> {
+    Ok(ctx.next_account_link_count)
 }
 
-fn machine_link_connect_pipeline(
-) -> Result<CompiledChain<MachineLinkConnectContext, MachineConnectState, usize, 4>, String> {
-    static PLAN: FixedChips<4> = FixedChips::new();
-    PLAN.bind_chips::<MachineLinkConnectContext, MachineConnectState, usize>(
+#[compile_chips(typed)]
+fn machine_link_connect_pipeline() -> impl CompositeChip<MachineLinkConnectContext, (), usize> {
+    StaticChain::bind_chips(
         "v2.machine.link_connect",
         "request",
         "connected",
@@ -504,11 +437,10 @@ fn machine_link_connect_pipeline(
             Chip::new("commit_machine_link", "handshake_verified", "connected", Effect::Write, chip_link_commit),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
 pub fn run_machine_link_connect(ctx: &MachineLinkConnectContext) -> Result<usize, String> {
-    machine_link_connect_pipeline()?.run(ctx, MachineConnectState::Request)
+    machine_link_connect_pipeline().run(ctx, ())
 }
 
 #[derive(Debug, Clone)]
@@ -517,36 +449,21 @@ pub struct DeliverySubmitContext {
     pub next_attempt_count: usize,
 }
 
-enum DeliverySubmitState {
-    Request,
-    AttemptBounded,
-    ReceiptTransitioned,
-}
-
-fn chip_delivery_check_attempts(
-    ctx: &DeliverySubmitContext,
-    state: DeliverySubmitState,
-) -> Result<ControlFlow<ontology::DeliveryReceiptState, DeliverySubmitState>, String> {
-    let DeliverySubmitState::Request = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
+fn chip_delivery_check_attempts(ctx: &DeliverySubmitContext, _: ()) -> Result<(), String> {
     ontology::delivery_attempt_chip()
         .map_err(str::to_owned)?
         .population
         .check_count(ctx.next_attempt_count)
         .map_err(str::to_owned)?;
-    Ok(Continue(DeliverySubmitState::AttemptBounded))
+    Ok(())
 }
 
 fn chip_delivery_step_receipt(
     ctx: &DeliverySubmitContext,
-    state: DeliverySubmitState,
-) -> Result<ControlFlow<ontology::DeliveryReceiptState, DeliverySubmitState>, String> {
-    let DeliverySubmitState::AttemptBounded = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
-    let chip = ontology::delivery_attempt_chip().map_err(str::to_owned)?;
-    let _next = chip
+    _: (),
+) -> Result<ontology::DeliveryReceiptState, String> {
+    ontology::delivery_attempt_chip()
+        .map_err(str::to_owned)?
         .receipt_transitions
         .transition(
             ontology::DeliveryReceiptState::Accepted,
@@ -555,26 +472,20 @@ fn chip_delivery_step_receipt(
                 within_deadline: ctx.within_deadline,
             },
         )
-        .map_err(str::to_owned)?;
-    Ok(Continue(DeliverySubmitState::ReceiptTransitioned))
+        .map_err(str::to_owned)
 }
 
 fn chip_delivery_commit(
     _ctx: &DeliverySubmitContext,
-    state: DeliverySubmitState,
-) -> Result<ControlFlow<ontology::DeliveryReceiptState, DeliverySubmitState>, String> {
-    let DeliverySubmitState::ReceiptTransitioned = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
-    Ok(Break(ontology::DeliveryReceiptState::RemoteStored))
+    next: ontology::DeliveryReceiptState,
+) -> Result<ontology::DeliveryReceiptState, String> {
+    Ok(next)
 }
 
-fn delivery_submit_pipeline() -> Result<
-    CompiledChain<DeliverySubmitContext, DeliverySubmitState, ontology::DeliveryReceiptState, 3>,
-    String,
-> {
-    static PLAN: FixedChips<3> = FixedChips::new();
-    PLAN.bind_chips::<DeliverySubmitContext, DeliverySubmitState, ontology::DeliveryReceiptState>(
+#[compile_chips(typed)]
+fn delivery_submit_pipeline(
+) -> impl CompositeChip<DeliverySubmitContext, (), ontology::DeliveryReceiptState> {
+    StaticChain::bind_chips(
         "v2.delivery.submit",
         "request",
         "remote_stored",
@@ -584,13 +495,12 @@ fn delivery_submit_pipeline() -> Result<
             Chip::new("persist_delivery_receipt", "receipt_transitioned", "remote_stored", Effect::Write, chip_delivery_commit),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
 pub fn run_delivery_submit(
     ctx: &DeliverySubmitContext,
 ) -> Result<ontology::DeliveryReceiptState, String> {
-    delivery_submit_pipeline()?.run(ctx, DeliverySubmitState::Request)
+    delivery_submit_pipeline().run(ctx, ())
 }
 
 #[derive(Debug, Clone)]
@@ -602,35 +512,20 @@ pub struct TicketWriteContext {
     pub initial_state: ontology::TicketOpState,
 }
 
-enum TicketWriteState {
-    Request,
-    Bounded,
-    Transitioned(ontology::TicketOpState),
-}
-
-fn chip_ticket_bound(
-    ctx: &TicketWriteContext,
-    state: TicketWriteState,
-) -> Result<ControlFlow<ontology::TicketOpState, TicketWriteState>, String> {
-    let TicketWriteState::Request = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
+fn chip_ticket_bound(ctx: &TicketWriteContext, _: ()) -> Result<(), String> {
     ontology::ticket_operation_chip()
         .map_err(str::to_owned)?
         .population
         .check_count(ctx.next_goal_op_count)
         .map_err(str::to_owned)?;
-    Ok(Continue(TicketWriteState::Bounded))
+    Ok(())
 }
 
 fn chip_ticket_transition(
     ctx: &TicketWriteContext,
-    state: TicketWriteState,
-) -> Result<ControlFlow<ontology::TicketOpState, TicketWriteState>, String> {
-    let TicketWriteState::Bounded = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
-    let next = ontology::ticket_operation_chip()
+    _: (),
+) -> Result<ontology::TicketOpState, String> {
+    ontology::ticket_operation_chip()
         .map_err(str::to_owned)?
         .transitions
         .transition(
@@ -641,25 +536,19 @@ fn chip_ticket_transition(
                 is_state_mutation: ctx.is_state_mutation,
             },
         )
-        .map_err(str::to_owned)?;
-    Ok(Continue(TicketWriteState::Transitioned(next)))
+        .map_err(str::to_owned)
 }
 
 fn chip_ticket_commit(
     _ctx: &TicketWriteContext,
-    state: TicketWriteState,
-) -> Result<ControlFlow<ontology::TicketOpState, TicketWriteState>, String> {
-    let TicketWriteState::Transitioned(next) = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
-    Ok(Break(next))
+    next: ontology::TicketOpState,
+) -> Result<ontology::TicketOpState, String> {
+    Ok(next)
 }
 
-fn ticket_write_pipeline(
-) -> Result<CompiledChain<TicketWriteContext, TicketWriteState, ontology::TicketOpState, 3>, String>
-{
-    static PLAN: FixedChips<3> = FixedChips::new();
-    PLAN.bind_chips::<TicketWriteContext, TicketWriteState, ontology::TicketOpState>(
+#[compile_chips(typed)]
+fn ticket_write_pipeline() -> impl CompositeChip<TicketWriteContext, (), ontology::TicketOpState> {
+    StaticChain::bind_chips(
         "v2.tickets.write_operation",
         "request",
         "committed",
@@ -669,11 +558,10 @@ fn ticket_write_pipeline(
             Chip::new("commit_ticket_operation", "transitioned", "committed", Effect::Write, chip_ticket_commit),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
 pub fn run_ticket_write(ctx: &TicketWriteContext) -> Result<ontology::TicketOpState, String> {
-    ticket_write_pipeline()?.run(ctx, TicketWriteState::Request)
+    ticket_write_pipeline().run(ctx, ())
 }
 
 #[derive(Debug, Clone)]
@@ -682,53 +570,28 @@ pub struct BoardProjectionContext {
     pub projected_ticket_count: usize,
 }
 
-enum BoardProjectionState {
-    Request,
-    Authorized,
-    TopFiveChecked,
-}
-
-fn chip_board_auth(
-    ctx: &BoardProjectionContext,
-    state: BoardProjectionState,
-) -> Result<ControlFlow<usize, BoardProjectionState>, String> {
-    let BoardProjectionState::Request = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
+fn chip_board_auth(ctx: &BoardProjectionContext, _: ()) -> Result<(), String> {
     if !ctx.scope_authorized {
         return Err("BOARD_SCOPE_FORBIDDEN".into());
     }
-    Ok(Continue(BoardProjectionState::Authorized))
+    Ok(())
 }
 
-fn chip_board_cardinality(
-    ctx: &BoardProjectionContext,
-    state: BoardProjectionState,
-) -> Result<ControlFlow<usize, BoardProjectionState>, String> {
-    let BoardProjectionState::Authorized = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
+fn chip_board_cardinality(ctx: &BoardProjectionContext, _: ()) -> Result<(), String> {
     ontology::board_projection_relation()
         .map_err(str::to_owned)?
         .check_count(ctx.projected_ticket_count)
         .map_err(str::to_owned)?;
-    Ok(Continue(BoardProjectionState::TopFiveChecked))
+    Ok(())
 }
 
-fn chip_board_emit(
-    ctx: &BoardProjectionContext,
-    state: BoardProjectionState,
-) -> Result<ControlFlow<usize, BoardProjectionState>, String> {
-    let BoardProjectionState::TopFiveChecked = state else {
-        return Err("INVALID_CHIP_ORDER".into());
-    };
-    Ok(Break(ctx.projected_ticket_count))
+fn chip_board_emit(ctx: &BoardProjectionContext, _: ()) -> Result<usize, String> {
+    Ok(ctx.projected_ticket_count)
 }
 
-fn board_projection_pipeline(
-) -> Result<CompiledChain<BoardProjectionContext, BoardProjectionState, usize, 3>, String> {
-    static PLAN: FixedChips<3> = FixedChips::new();
-    PLAN.bind_chips::<BoardProjectionContext, BoardProjectionState, usize>(
+#[compile_chips(typed)]
+fn board_projection_pipeline() -> impl CompositeChip<BoardProjectionContext, (), usize> {
+    StaticChain::bind_chips(
         "v2.board.top_five_projection",
         "request",
         "projected",
@@ -738,11 +601,10 @@ fn board_projection_pipeline(
             Chip::new("emit_goal_section", "top_five_checked", "projected", Effect::Pure, chip_board_emit),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
 pub fn run_board_projection(ctx: &BoardProjectionContext) -> Result<usize, String> {
-    board_projection_pipeline()?.run(ctx, BoardProjectionState::Request)
+    board_projection_pipeline().run(ctx, ())
 }
 
 pub fn inspect_v2_dagpipe() -> Result<Value, String> {
@@ -769,11 +631,12 @@ pub fn inspect_v2_dagpipe() -> Result<Value, String> {
         .collect();
 
     let chip_inspections = [
-        terminal_admission_pipeline()?.inspect(),
-        machine_link_connect_pipeline()?.inspect(),
-        delivery_submit_pipeline()?.inspect(),
-        ticket_write_pipeline()?.inspect(),
-        board_projection_pipeline()?.inspect(),
+        crate::skeleton::cli_dispatch_pipeline().inspect(),
+        terminal_admission_pipeline().inspect(),
+        machine_link_connect_pipeline().inspect(),
+        delivery_submit_pipeline().inspect(),
+        ticket_write_pipeline().inspect(),
+        board_projection_pipeline().inspect(),
     ];
 
     let mut execution = Map::new();
@@ -827,7 +690,7 @@ pub fn inspect_v2_dagpipe_json() -> Result<String, String> {
 pub fn validate_all_v2_contracts() -> Result<String, String> {
     let val = inspect_v2_dagpipe()?;
     Ok(format!(
-        "V2 AppSDK 0.1.0019 governance ok: {} objects, {} relations, {} catalog ops, {} compiled SESE graphs, {} FixedChips chains",
+        "V2 AppSDK 0.1.0019 governance ok: {} objects, {} relations, {} catalog ops, {} compiled SESE graphs, {} CompositeChip chains",
         val["objects"].as_array().map_or(0, Vec::len),
         val["relations"].as_array().map_or(0, Vec::len),
         val["catalogOperations"].as_u64().unwrap_or(0),
@@ -847,7 +710,7 @@ mod tests {
         assert_eq!(inspected["relations"].as_array().unwrap().len(), 26);
         assert_eq!(inspected["catalogOperations"].as_u64().unwrap(), 23);
         assert_eq!(inspected["compiledSeseGraphs"].as_array().unwrap().len(), 10);
-        assert_eq!(inspected["fixedChipsGraphs"].as_array().unwrap().len(), 5);
+        assert_eq!(inspected["fixedChipsGraphs"].as_array().unwrap().len(), 6);
 
         // Execute SESE graphs end-to-end through compiled plans
         let resolved = execute_v2_sese_graph(
@@ -953,7 +816,7 @@ mod tests {
             Ok(ontology::TicketOpState::Succeeded)
         );
 
-        // 5. Terminal admission FixedChips<5>
+        // 5. Terminal admission CompositeChip<5>
         assert_eq!(
             run_terminal_admission(&TerminalAdmissionContext {
                 caller_authenticated: true,

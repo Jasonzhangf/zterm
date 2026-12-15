@@ -1,3 +1,11 @@
+import { V2_ERROR_NORMALIZE_CHIP } from "../../../errors/src/operators/error-chips.mjs";
+import { V2_TMUX_PROBE_CONFIG_CHIP } from "../../../host-adapters/src/operators/probe-chips.mjs";
+import { V2_STATUS_OBSERVATION_CHIP } from "../../../status/src/operators/observation-chips.mjs";
+import { V2_TERMINAL_FRAME_ADMISSION_CHIP } from "../../../terminal/src/operators/frame-chips.mjs";
+import { V2_GOALS_MUTATION_CHIP } from "../../../goals/src/operators/module-chips.mjs";
+import { V2_MEMBERS_BINDING_CHIP } from "../../../members/src/operators/module-chips.mjs";
+import { V2_ORGANIZATION_ASSIGN_CHIP } from "../../../organization/src/operators/module-chips.mjs";
+import { V2_ROUTING_RESOLVE_CHIP } from "../../../routing/src/operators/module-chips.mjs";
 import { V2_DAEMON_OBJECTS, V2_DAEMON_PROTOCOLS, V2_DAEMON_RELATIONS } from "../config/ontology.mjs";
 
 export const ChipEffect = Object.freeze({
@@ -113,8 +121,25 @@ let boundCatalogCache = null;
 const registeredChains = new Map();
 
 export function registerCompiledChain(chain) {
-  registeredChains.set(chain.id, chain);
+  const id = chain.id ?? chain.inspect?.()?.graph?.id;
+  if (!id) {
+    throw new Error("CHAIN_ID_REQUIRED");
+  }
+  registeredChains.set(id, chain);
   return chain;
+}
+
+for (const modChip of [
+  V2_ERROR_NORMALIZE_CHIP,
+  V2_TMUX_PROBE_CONFIG_CHIP,
+  V2_STATUS_OBSERVATION_CHIP,
+  V2_TERMINAL_FRAME_ADMISSION_CHIP,
+  V2_GOALS_MUTATION_CHIP,
+  V2_MEMBERS_BINDING_CHIP,
+  V2_ORGANIZATION_ASSIGN_CHIP,
+  V2_ROUTING_RESOLVE_CHIP,
+]) {
+  registerCompiledChain(modChip);
 }
 
 export function bindV2DaemonCatalog() {
