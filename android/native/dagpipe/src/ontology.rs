@@ -1102,6 +1102,38 @@ pub const OBJECTS: &[ObjectRule] = &[
         "session_transfer_chips",
         false,
     ),
+    ObjectRule::new(
+        "RemoteWindowTransportPollPolicy",
+        "sessionId",
+        "session-remote-window-chips",
+        "SessionRemoteWindowRuntime",
+        "session_remote_window_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowMediaIceRoutePolicy",
+        "sessionId",
+        "session-remote-window-chips",
+        "SessionRemoteWindowRuntime",
+        "session_remote_window_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowStreamStartPreflight",
+        "sessionId",
+        "session-remote-window-chips",
+        "SessionRemoteWindowRuntime",
+        "session_remote_window_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowTargetEnvelopePolicy",
+        "sessionId",
+        "session-remote-window-chips",
+        "SessionRemoteWindowRuntime",
+        "session_remote_window_chips",
+        false,
+    ),
     ObjectRule::new("Graph", "id", "DAGPipe", "inspectDagpipe", "dagpipe", false),
 ];
 
@@ -2053,6 +2085,34 @@ pub const RELATIONS: &[RelationRule] = &[
         direction: "downward",
     },
     RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "polls_catalog_transport_via",
+        to: "RemoteWindowTransportPollPolicy",
+        cardinality: "0..1",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "resolves_media_ice_route_via",
+        to: "RemoteWindowMediaIceRoutePolicy",
+        cardinality: "0..1",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "preflights_stream_start_via",
+        to: "RemoteWindowStreamStartPreflight",
+        cardinality: "0..1",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "wraps_target_payload_via",
+        to: "RemoteWindowTargetEnvelopePolicy",
+        cardinality: "0..64",
+        direction: "downward",
+    },
+    RelationRule {
         from: "ClientApp",
         relation: "exposes",
         to: "Graph",
@@ -2837,8 +2897,8 @@ mod tests {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 25);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 137);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 136);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 141);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 140);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 4);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 25);
 

@@ -17,6 +17,16 @@ import {
   sha256File,
   writeTargetFileAtomic,
 } from './sync-transfer.js';
+import {
+  CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS,
+  CLI_SYNC_OS_SCHEDULER_BACKEND_TABLE,
+  CLI_SYNC_PUBLISH_ENTRY_DIFF_CHIPS,
+  CLI_SYNC_PUBLISH_ENTRY_DIFF_TABLE,
+  CLI_SYNC_PULL_ENTRY_DISPOSITION_CHIPS,
+  CLI_SYNC_PULL_ENTRY_DISPOSITION_TABLE,
+  CLI_SYNC_PULL_PRUNE_POLICY_CHIPS,
+  CLI_SYNC_PULL_PRUNE_POLICY_TABLE,
+} from '../operators/cli-sync-chips.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -286,7 +296,18 @@ export async function publishFolderSync(options: {
   for (const f of scan.files) {
     nextPaths.add(f.path);
     const prev = prevByPath.get(f.path);
-    if (options.force || !prev || prev.sha256 !== f.sha256 || prev.size !== f.size) {
+    const entryAction = CLI_SYNC_PUBLISH_ENTRY_DIFF_CHIPS.run(
+      CLI_SYNC_PUBLISH_ENTRY_DIFF_TABLE,
+      {
+        force: Boolean(options.force),
+        hasPrevEntry: Boolean(prev),
+        prevSha256: prev?.sha256 ?? null,
+        currentSha256: f.sha256,
+        prevSize: prev?.size ?? null,
+        currentSize: f.size,
+      },
+    );
+    if (entryAction === 'upload-changed-file') {
       toUpload.push(f);
     }
   }
@@ -435,24 +456,40 @@ export async function pullFolderSync(options: {
 
   for (const entry of manifest.files) {
     manifestPaths.add(entry.path);
-    if (shouldMatchPath(entry.path, preserveList)) {
+    const matchesPreserve = shouldMatchPath(entry.path, preserveList);
+    const localFile = join(destRoot, ...entry.path.split('/'));
+    const localStat =
+      !matchesPreserve && !options.force
+        ? await stat(localFile).catch(() => null)
+        : null;
+    const cached = prevState?.files?.[entry.path];
+    const disposition = CLI_SYNC_PULL_ENTRY_DISPOSITION_CHIPS.run(
+      CLI_SYNC_PULL_ENTRY_DISPOSITION_TABLE,
+      {
+        matchesPreservePattern: matchesPreserve,
+        force: Boolean(options.force),
+        localIsFile: Boolean(localStat?.isFile()),
+        localSize: localStat?.size ?? null,
+        localMtimeTruncMs: localStat ? Math.trunc(localStat.mtimeMs) : null,
+        expectedSize: entry.size,
+        expectedSha256: entry.sha256,
+        cachedSize: cached?.size ?? null,
+        cachedMtimeMs: cached?.mtimeMs ?? null,
+        cachedSha256: cached?.sha256 ?? null,
+      },
+    );
+    if (
+      disposition === 'skip-preserved-entry'
+      || disposition === 'skip-cached-stat-match'
+    ) {
       skippedFiles += 1;
       continue;
     }
-    const localFile = join(destRoot, ...entry.path.split('/'));
-    if (!options.force) {
-      const localStat = await stat(localFile).catch(() => null);
-      if (localStat && localStat.isFile() && localStat.size === entry.size) {
-        const cached = prevState?.files?.[entry.path];
-        if (cached && cached.size === entry.size && cached.mtimeMs === Math.trunc(localStat.mtimeMs) && cached.sha256 === entry.sha256) {
-          skippedFiles += 1;
-          continue;
-        }
-        const actualSha = await sha256File(localFile).catch(() => '');
-        if (actualSha === entry.sha256) {
-          skippedFiles += 1;
-          continue;
-        }
+    if (disposition === 'verify-local-sha256') {
+      const actualSha = await sha256File(localFile).catch(() => '');
+      if (actualSha === entry.sha256) {
+        skippedFiles += 1;
+        continue;
       }
     }
     toDownload.push(entry);
@@ -497,7 +534,14 @@ export async function pullFolderSync(options: {
   let deletedFiles = 0;
   if (prevState?.files) {
     for (const prevPath of Object.keys(prevState.files)) {
-      if (!manifestPaths.has(prevPath) && !shouldMatchPath(prevPath, preserveList)) {
+      const pruneAction = CLI_SYNC_PULL_PRUNE_POLICY_CHIPS.run(
+        CLI_SYNC_PULL_PRUNE_POLICY_TABLE,
+        {
+          presentInManifest: manifestPaths.has(prevPath),
+          matchesPreservePattern: shouldMatchPath(prevPath, preserveList),
+        },
+      );
+      if (pruneAction === 'prune-deleted-upstream-file') {
         await rm(join(destRoot, ...prevPath.split('/')), { force: true }).catch(() => {});
         deletedFiles += 1;
       }
@@ -588,7 +632,15 @@ function buildJobArgv(job: SyncScheduleJob): string[] {
 }
 
 async function installOsSchedule(job: SyncScheduleJob, env?: NodeJS.ProcessEnv): Promise<string> {
-  if (env?.ZTERM_SYNC_SKIP_OS_SCHEDULE === '1') {
+  const schedulerPlan = CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS.run(
+    CLI_SYNC_OS_SCHEDULER_BACKEND_TABLE,
+    {
+      skipEnvFlag: env?.ZTERM_SYNC_SKIP_OS_SCHEDULE ?? null,
+      platform: process.platform,
+      intervalMinutes: job.intervalMinutes,
+    },
+  );
+  if (schedulerPlan.backend === 'skipped-by-env') {
     return 'skipped-by-env';
   }
   const safeId = job.id.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -599,7 +651,7 @@ async function installOsSchedule(job: SyncScheduleJob, env?: NodeJS.ProcessEnv):
     ? [process.execPath, process.argv[1], ...buildJobArgv(job)]
     : ['zterm', ...buildJobArgv(job)];
 
-  if (process.platform === 'darwin') {
+  if (schedulerPlan.backend === 'darwin-launchd') {
     const label = `com.zterm.sync.${safeId}`;
     const agentsDir = join(homedir(), 'Library', 'LaunchAgents');
     await mkdir(agentsDir, { recursive: true });
@@ -619,7 +671,7 @@ async function installOsSchedule(job: SyncScheduleJob, env?: NodeJS.ProcessEnv):
 ${programArgs.map((a) => `    <string>${escapeXml(a)}</string>`).join('\n')}
   </array>
   <key>StartInterval</key>
-  <integer>${Math.max(60, Math.round(job.intervalMinutes * 60))}</integer>
+  <integer>${schedulerPlan.launchdIntervalSeconds}</integer>
   <key>RunAtLoad</key>
   <true/>
   <key>StandardOutPath</key>
@@ -636,7 +688,7 @@ ${programArgs.map((a) => `    <string>${escapeXml(a)}</string>`).join('\n')}
   }
 
   const marker = `# zterm-sync:${safeId}`;
-  const mins = Math.max(1, Math.min(59, Math.round(job.intervalMinutes)));
+  const mins = schedulerPlan.crontabIntervalMinutes;
   const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
   const cmdLine = programArgs.map(shellQuote).join(' ');
   const cronLine = `*/${mins} * * * * ${cmdLine} >/dev/null 2>&1 ${marker}`;
@@ -657,9 +709,17 @@ ${programArgs.map((a) => `    <string>${escapeXml(a)}</string>`).join('\n')}
 }
 
 async function uninstallOsSchedule(jobId: string, env?: NodeJS.ProcessEnv): Promise<void> {
-  if (env?.ZTERM_SYNC_SKIP_OS_SCHEDULE === '1') return;
+  const schedulerPlan = CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS.run(
+    CLI_SYNC_OS_SCHEDULER_BACKEND_TABLE,
+    {
+      skipEnvFlag: env?.ZTERM_SYNC_SKIP_OS_SCHEDULE ?? null,
+      platform: process.platform,
+      intervalMinutes: 30,
+    },
+  );
+  if (schedulerPlan.backend === 'skipped-by-env') return;
   const safeId = jobId.replace(/[^a-zA-Z0-9._-]/g, '_');
-  if (process.platform === 'darwin') {
+  if (schedulerPlan.backend === 'darwin-launchd') {
     const plistPath = join(homedir(), 'Library', 'LaunchAgents', `com.zterm.sync.${safeId}.plist`);
     await execFileAsync('launchctl', ['unload', plistPath]).catch(() => {});
     await rm(plistPath, { force: true }).catch(() => {});

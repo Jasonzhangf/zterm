@@ -6,6 +6,16 @@ import {
   dispatchRemoteInputOp,
 } from './remote-operations';
 import {
+  MAC_RW_ICE_CANDIDATE_POLICY_CHIPS,
+  MAC_RW_ICE_CANDIDATE_POLICY_TABLE,
+  MAC_RW_ICE_PATH_LABEL_CHIPS,
+  MAC_RW_ICE_PATH_LABEL_TABLE,
+  MAC_RW_STREAM_START_MODE_CHIPS,
+  MAC_RW_STREAM_START_MODE_TABLE,
+  MAC_RW_TRANSPORT_RECOVERY_CHIPS,
+  MAC_RW_TRANSPORT_RECOVERY_TABLE,
+} from '../../operators/mac-remote-window-client-chips';
+import {
   applyBitrateToResolution,
   applyNetworkRouteEvent,
   applyRemoteWindowStreamEvent,
@@ -135,24 +145,6 @@ const writePersistedVideoPrefs = (prefs: PersistedVideoPrefs) => {
   MAC_REMOTE_WINDOW_STORAGE_TABLE.videoPrefs.write(prefs);
 };
 
-interface ParsedIceCandidateTraits {
-  readonly proto: string;
-  readonly isIpv6: boolean;
-  readonly isRelay: boolean;
-  readonly isTailscale: boolean;
-}
-
-export const MAC_REMOTE_WINDOW_ROUTE_POLICY_MATCHER_TABLE: Record<
-  MacRemoteWindowRoutePolicy,
-  (traits: ParsedIceCandidateTraits) => boolean
-> = {
-  'webrtc-udp-ipv4': (t) => t.proto === 'udp' && !t.isIpv6 && !t.isRelay && !t.isTailscale,
-  'webrtc-udp-ipv6': (t) => t.proto === 'udp' && t.isIpv6 && !t.isRelay,
-  'direct-only': (t) => !t.isRelay && !t.isIpv6,
-  'relay-only': (t) => t.isRelay,
-  auto: (t) => !t.isIpv6,
-};
-
 const MAC_ROUTE_POLICY_TO_FSM_TABLE: Record<MacRemoteWindowRoutePolicy, NetworkRouteUserPolicy> = {
   'relay-only': 'relay-only',
   'direct-only': 'direct-only',
@@ -171,15 +163,9 @@ function shouldAllowIceCandidateForRoutePolicy(
   candidateStr: string,
   policy: MacRemoteWindowRoutePolicy,
 ): boolean {
-  const trimmed = candidateStr.trim();
-  if (!trimmed) return true;
-  const parts = trimmed.split(/\s+/);
-  const ip = parts[4] || '';
-  return (MAC_REMOTE_WINDOW_ROUTE_POLICY_MATCHER_TABLE[policy] ?? MAC_REMOTE_WINDOW_ROUTE_POLICY_MATCHER_TABLE.auto)({
-    proto: (parts[2] || '').toLowerCase(),
-    isIpv6: ip.includes(':'),
-    isRelay: trimmed.includes(' typ relay'),
-    isTailscale: /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip),
+  return MAC_RW_ICE_CANDIDATE_POLICY_CHIPS.run(MAC_RW_ICE_CANDIDATE_POLICY_TABLE, {
+    candidateStr,
+    routePolicy: policy,
   });
 }
 
@@ -208,20 +194,15 @@ export interface MacConnectionHistoryEntry {
   detail: string;
 }
 
-const ICE_CANDIDATE_IP_CLASSIFICATION_TABLE: ReadonlyArray<{ match: (ip: string) => boolean; label: string }> = [
-  { match: (ip) => ip.startsWith('fd7a:115c:a1e0:') || ip.startsWith('fd7a:'), label: 'Tailscale IPv6' },
-  { match: (ip) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip), label: 'Tailscale' },
-  { match: (ip) => ip.startsWith('192.168.') || ip.startsWith('10.') || /^172\.(1[6-9]|2\d|3[01])\./.test(ip), label: 'LAN' },
-  { match: (ip) => ip.includes(':'), label: 'IPv6' },
-];
-
 function classifyIcePathLabel(
   localIp: string | null, remoteIp: string | null, candidateType: string | null, remoteCandidateType: string | null,
 ): string | null {
-  if (candidateType === 'relay' || remoteCandidateType === 'relay') return 'Relay (TURN)';
-  const ip = (remoteIp || localIp || '').trim().toLowerCase();
-  if (!ip) return candidateType || null;
-  return ICE_CANDIDATE_IP_CLASSIFICATION_TABLE.find((row) => row.match(ip))?.label ?? 'IPv4';
+  return MAC_RW_ICE_PATH_LABEL_CHIPS.run(MAC_RW_ICE_PATH_LABEL_TABLE, {
+    localIp,
+    remoteIp,
+    candidateType,
+    remoteCandidateType,
+  });
 }
 
 export interface MacRemoteWindowSessionSnapshot {
@@ -329,22 +310,7 @@ const MAC_STREAM_PHASE_TO_FSM_SYNC_TABLE: Readonly<
       : applyRemoteWindowStreamEvent(mem, { type: 'STREAM_ERROR', message: ctx.error || 'stream error' }, { nowMs: ctx.nowMs, hasTarget: ctx.hasTarget }).memory,
 };
 
-const MAC_TRANSPORT_ON_CONNECTED_RECOVERY_TABLE: ReadonlyArray<{
-  readonly matches: (phase: MacRemoteWindowSessionSnapshot['phase'], hasActiveTarget: boolean, peer: RTCPeerConnection | null) => boolean;
-  readonly action: 'request-targets' | 'restart-stream';
-}> = [
-  {
-    matches: (phase, hasActiveTarget) => phase === 'loading-targets' || (phase === 'error' && !hasActiveTarget),
-    action: 'request-targets',
-  },
-  {
-    matches: (phase, hasActiveTarget, peer) => hasActiveTarget
-      && (phase === 'error' || phase === 'connecting' || phase === 'streaming')
-      && (!peer || peer.connectionState === 'failed' || peer.connectionState === 'closed'
-        || peer.iceConnectionState === 'failed' || peer.iceConnectionState === 'closed'),
-    action: 'restart-stream',
-  },
-];
+
 
 export class MacRemoteWindowClient {
   private transport: MacRemoteWindowTransportPort;
@@ -644,37 +610,37 @@ export class MacRemoteWindowClient {
       const nextStatus = this.transport.getState?.().connection?.status;
       if (nextStatus === prevStatus) return;
       prevStatus = nextStatus;
-      const recoveryHandlers: Partial<Record<string, () => void>> = {
-        connected: () => {
-          if (this.userStopped) return;
-          if (this.routeMemory.state === 'IDLE' || this.routeMemory.state === 'FAILED_EXHAUSTED') {
-            this.routeMemory = createInitialNetworkRouteMemory(
-              this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
-              Date.now(),
-            );
-          }
-          const { phase, activeTarget } = this.snapshot;
-          const rule = MAC_TRANSPORT_ON_CONNECTED_RECOVERY_TABLE.find((r) =>
-            r.matches(phase, Boolean(activeTarget), this.pc),
-          );
-          if (rule?.action === 'request-targets') {
-            this.requestTargets();
-          }
-          if (rule?.action === 'restart-stream' && activeTarget) {
-            this.startStream(activeTarget, this.lastSurfaceSize, {
-              takeover: true,
-              preserveAutoRouteOverride: true,
-            });
-          }
+      const { phase, activeTarget } = this.snapshot;
+      const recoveryPlan = MAC_RW_TRANSPORT_RECOVERY_CHIPS.run(
+        MAC_RW_TRANSPORT_RECOVERY_TABLE,
+        {
+          nextStatus,
+          userStopped: this.userStopped,
+          phase,
+          hasActiveTarget: Boolean(activeTarget),
+          hasPeerConnection: Boolean(this.pc),
+          peerConnectionState: this.pc?.connectionState ?? null,
+          peerIceConnectionState: this.pc?.iceConnectionState ?? null,
+          routeState: this.routeMemory.state,
         },
-        error: () => {
-          const err = this.transport.getState?.().connection?.error || '主机连接失败';
-          if (!this.pc && this.snapshot.phase !== 'streaming' && !this.userStopped) {
-            this.setSnapshot({ phase: 'error', error: err });
-          }
-        },
-      };
-      if (nextStatus) recoveryHandlers[nextStatus]?.();
+      );
+      if (recoveryPlan.resetRouteMemory) {
+        this.routeMemory = createInitialNetworkRouteMemory(
+          this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
+          Date.now(),
+        );
+      }
+      if (recoveryPlan.action === 'request-targets') {
+        this.requestTargets();
+      } else if (recoveryPlan.action === 'restart-stream' && activeTarget) {
+        this.startStream(activeTarget, this.lastSurfaceSize, {
+          takeover: true,
+          preserveAutoRouteOverride: true,
+        });
+      } else if (recoveryPlan.action === 'surface-transport-error') {
+        const err = this.transport.getState?.().connection?.error || '主机连接失败';
+        this.setSnapshot({ phase: 'error', error: err });
+      }
     });
   }
 
@@ -749,16 +715,10 @@ export class MacRemoteWindowClient {
     },
   ) {
     const startOps = enabledRemoteWindowStreamOperations(this.streamMemory, { nowMs: Date.now(), hasTarget: true });
-    if (
-      !isFsmOpEnabled(startOps, 'startStream')
-      && !isFsmOpEnabled(startOps, 'switchTarget')
-      && !(options?.takeover && (isFsmOpEnabled(startOps, 'takeover') || isFsmOpEnabled(startOps, 'stopStream')))
-    ) {
-      return;
-    }
-    this.userStopped = false;
-    this.ensureTransportRecoveryListener();
-    this.lastSurfaceSize = surfaceSize;
+    const opPermitted =
+      isFsmOpEnabled(startOps, 'startStream')
+      || isFsmOpEnabled(startOps, 'switchTarget')
+      || Boolean(options?.takeover && (isFsmOpEnabled(startOps, 'takeover') || isFsmOpEnabled(startOps, 'stopStream')));
     const prevTarget = this.snapshot.activeTarget;
     const explicitSelected = options?.selectedTargets;
     const effectiveSelected = explicitSelected !== undefined
@@ -768,18 +728,41 @@ export class MacRemoteWindowClient {
         : []);
     const isAppStream = effectiveSelected.length >= 1
       || (target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0);
-    // Single-app streaming always runs in pane mode (never fullscreen).
     const wantFullscreenApp = false;
-    // The host owns focus even when the new crop is already present in this frame.
-    const canLocalAtlasCropSwitch =
-      !options?.takeover
-      && this.snapshot.phase === 'streaming'
-      && Boolean(this.snapshot.streamId)
-      && Boolean(this.pc)
-      && !isDesktopDisplayTarget(target)
-      && effectiveSelected.length <= 1
-      && Boolean(this.snapshot.tiledLayout?.slots.some((s) => s.targetId === target.streamTargetId));
-    if (canLocalAtlasCropSwitch) {
+    const startMode = MAC_RW_STREAM_START_MODE_CHIPS.run(
+      MAC_RW_STREAM_START_MODE_TABLE,
+      {
+        opPermitted,
+        takeover: Boolean(options?.takeover),
+        phase: this.snapshot.phase,
+        hasStreamId: Boolean(this.snapshot.streamId),
+        hasPeerConnection: Boolean(this.pc),
+        targetIsDesktopDisplay: isDesktopDisplayTarget(target),
+        effectiveSelectedCount: effectiveSelected.length,
+        targetInTiledSlots: Boolean(
+          this.snapshot.tiledLayout?.slots.some((s) => s.targetId === target.streamTargetId),
+        ),
+        isAppStream,
+        wantFullscreenApp,
+        snapshotSelectedCount: this.snapshot.selectedTargets.length,
+        hasPrevTarget: Boolean(prevTarget),
+        targetChangedFromPrev:
+          Boolean(prevTarget) && prevTarget!.streamTargetId !== target.streamTargetId,
+        targetWindowIsDisplayPrefix: Boolean(
+          target.videoTarget.windowId?.startsWith('display:'),
+        ),
+        prevWindowIsDisplayPrefix: Boolean(
+          prevTarget?.videoTarget.windowId?.startsWith('display:'),
+        ),
+      },
+    );
+    if (startMode === 'reject-op-disabled') {
+      return;
+    }
+    this.userStopped = false;
+    this.ensureTransportRecoveryListener();
+    this.lastSurfaceSize = surfaceSize;
+    if (startMode === 'local-atlas-crop-switch') {
       void this.selectAtlasTarget(target);
       return;
     }
@@ -796,22 +779,7 @@ export class MacRemoteWindowClient {
         policy: this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
       });
     }
-    // Only hot-switch when transitioning to Fullscreen Desktop; all AppStageMode transitions
-    // go through start-v2 so HostStage arranges windows and emits authoritative tiledLayout.
-    const canHotSwitch =
-      !options?.takeover
-      && !isAppStream
-      && !wantFullscreenApp
-      && this.snapshot.selectedTargets.length === 0
-      && this.snapshot.phase === 'streaming'
-      && Boolean(this.snapshot.streamId)
-      && Boolean(this.pc)
-      && Boolean(prevTarget)
-      && prevTarget!.streamTargetId !== target.streamTargetId
-      && isDesktopDisplayTarget(target)
-      && !target.videoTarget.windowId?.startsWith('display:')
-      && !prevTarget?.videoTarget.windowId?.startsWith('display:');
-    if (canHotSwitch) {
+    if (startMode === 'hot-switch-desktop-target') {
       const switchReqId = `mac-rw-switch-${Date.now()}`;
       const isAppTarget = target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0;
       const ok = this.transport.sendRawJson({

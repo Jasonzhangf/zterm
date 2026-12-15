@@ -23,6 +23,16 @@ import { buildDirectIceServers, buildTurnIceServers } from '../lib/traversal/con
 import type { RemoteWindowReceiverStartResult } from '../lib/remote-window-receiver-runtime';
 import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
 import { projectRemoteWindowCleanupResult, type WorkspacePreparation } from '../lib/remote-window-message-runtime';
+import {
+  REMOTE_WINDOW_MEDIA_ICE_ROUTE_CHIPS,
+  REMOTE_WINDOW_MEDIA_ICE_ROUTE_TABLE,
+  REMOTE_WINDOW_PAYLOAD_ENVELOPE_CHIPS,
+  REMOTE_WINDOW_PAYLOAD_ENVELOPE_TABLE,
+  REMOTE_WINDOW_STREAM_START_PREFLIGHT_CHIPS,
+  REMOTE_WINDOW_STREAM_START_PREFLIGHT_TABLE,
+  REMOTE_WINDOW_TRANSPORT_POLL_CHIPS,
+  REMOTE_WINDOW_TRANSPORT_POLL_TABLE,
+} from './session-remote-window-chips';
 
 interface RemoteWindowCatalogMessageRuntimeLike {
   requestTargets: (
@@ -157,23 +167,35 @@ function wrapRemoteWindowTargetPayload(
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void,
 ) {
   return (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => {
+    let parsedMessage: { type?: string } | null = null;
     if (typeof data === 'string') {
       try {
-        const parsed = JSON.parse(data) as { type?: string };
-        if (parsed && typeof parsed.type === 'string' && !parsed.type.startsWith('mux-')) {
-          sendSocketPayload(
-            sessionId,
-            ws,
-            JSON.stringify({
-              type: 'mux-target-message',
-              payload: { message: parsed },
-            }),
-          );
-          return;
+        const candidate = JSON.parse(data) as { type?: string };
+        if (candidate && typeof candidate === 'object') {
+          parsedMessage = candidate;
         }
       } catch {
-        // Fall through to raw send if payload is not JSON.
+        parsedMessage = null;
       }
+    }
+    const envelopeAction = REMOTE_WINDOW_PAYLOAD_ENVELOPE_CHIPS.run(
+      REMOTE_WINDOW_PAYLOAD_ENVELOPE_TABLE,
+      {
+        isStringPayload: typeof data === 'string',
+        parsedJsonType:
+          typeof parsedMessage?.type === 'string' ? parsedMessage.type : null,
+      },
+    );
+    if (envelopeAction === 'wrap-mux-target-message' && parsedMessage) {
+      sendSocketPayload(
+        sessionId,
+        ws,
+        JSON.stringify({
+          type: 'mux-target-message',
+          payload: { message: parsedMessage },
+        }),
+      );
+      return;
     }
     sendSocketPayload(sessionId, ws, data);
   };
@@ -194,18 +216,6 @@ function resolveRemoteWindowTransport(options: {
     targetSessionId,
     `Remote window ${options.operationLabel}`,
   );
-}
-
-function isRemoteWindowCatalogTransportAwaitable(
-  resource: ReturnType<ClientDaemonConnection['readSessionResource']> | null | undefined,
-): boolean {
-  if (!resource) {
-    return false;
-  }
-  if (resource.terminalSocket) {
-    return resource.terminalSocket.readyState === 0;
-  }
-  return Boolean(resource.socket && resource.socket.readyState === 0);
 }
 
 function defaultRemoteWindowCatalogSleep(ms: number): Promise<void> {
@@ -251,15 +261,24 @@ async function awaitRemoteWindowTransport(options: {
       );
     } catch (error) {
       const resource = options.daemonConnection.readSessionResource?.(targetSessionId);
-      if (!isRemoteWindowCatalogTransportAwaitable(resource)) {
+      const pollPlan = REMOTE_WINDOW_TRANSPORT_POLL_CHIPS.run(
+        REMOTE_WINDOW_TRANSPORT_POLL_TABLE,
+        {
+          hasOpenSocket: false,
+          hasResource: Boolean(resource),
+          hasTerminalSocket: Boolean(resource?.terminalSocket),
+          terminalSocketReadyState: resource?.terminalSocket?.readyState ?? null,
+          hasTargetSocket: Boolean(resource?.socket),
+          targetSocketReadyState: resource?.socket?.readyState ?? null,
+          currentMs: now(),
+          deadlineMs: deadline,
+          pollIntervalMs,
+        },
+      );
+      if (pollPlan.action !== 'sleep-and-retry') {
         throw error;
       }
-      const current = now();
-      if (current >= deadline) {
-        throw error;
-      }
-      const remaining = deadline - current;
-      await sleep(Math.min(pollIntervalMs, Math.max(1, Math.floor(remaining))));
+      await sleep(pollPlan.sleepMs);
     }
   }
 }
@@ -326,17 +345,21 @@ type RemoteWindowMediaIceOptions = {
 };
 
 function resolveRemoteWindowMediaIceRoute(options: RemoteWindowMediaIceOptions) {
-  const resolvedPath = (() => {
-    try {
-      return options.ws?.getDiagnostics?.().resolvedPath || options.session.resolvedPath;
-    } catch {
-      return options.session.resolvedPath;
-    }
-  })();
-  if (options.iceTransportPolicy === 'relay') return MEDIA_ICE_SOURCES.relay;
-  if (resolvedPath === 'rtc-direct') return MEDIA_ICE_SOURCES.direct;
-  if (options.iceTransportPolicy === 'all') return MEDIA_ICE_SOURCES.all;
-  return resolvedPath === 'rtc-relay' ? MEDIA_ICE_SOURCES.relay : MEDIA_ICE_SOURCES.host;
+  let wsDiagnosticPath: string | null = null;
+  try {
+    wsDiagnosticPath = options.ws?.getDiagnostics?.().resolvedPath || null;
+  } catch {
+    wsDiagnosticPath = null;
+  }
+  const routeKey = REMOTE_WINDOW_MEDIA_ICE_ROUTE_CHIPS.run(
+    REMOTE_WINDOW_MEDIA_ICE_ROUTE_TABLE,
+    {
+      requestedIcePolicy: options.iceTransportPolicy ?? null,
+      wsDiagnosticPath,
+      sessionResolvedPath: options.session.resolvedPath ?? null,
+    },
+  );
+  return MEDIA_ICE_SOURCES[routeKey];
 }
 
 export function resolveRemoteWindowStreamIceServers(options: RemoteWindowMediaIceOptions): RTCIceServer[] | undefined {
@@ -457,11 +480,22 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
   streamOpenTimeoutMs?: number;
   streamOpenPollIntervalMs?: number;
 }): Promise<RemoteWindowReceiverStartResult> {
-  const targetSessionId = options.sessionId.trim();
-  const streamId = options.streamId.trim();
-  if (!targetSessionId || !streamId) {
-    throw new Error('Remote window stream start requires sessionId and streamId');
+  const idPreflight = REMOTE_WINDOW_STREAM_START_PREFLIGHT_CHIPS.run(
+    REMOTE_WINDOW_STREAM_START_PREFLIGHT_TABLE,
+    {
+      rawSessionId: options.sessionId,
+      rawStreamId: options.streamId,
+      effectiveIcePolicy: 'all',
+      hasTurnServerUrl: true,
+      compositeWindowCount: 0,
+    },
+  );
+  if (idPreflight.action === 'reject-missing-ids') {
+    throw new Error(
+      idPreflight.errorMessage || 'Remote window stream start requires sessionId and streamId',
+    );
   }
+  const { targetSessionId, streamId } = idPreflight;
 
   // Bottom-up layered recovery: verify/await Layer 1+2 physical daemon transport
   // before dispatching Layer 3 WebRTC stream start.
@@ -481,14 +515,25 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
   const { policy: iceTransportPolicy } = mediaIceRoute;
   const iceServers = options.iceServers
     ?? buildMediaIceServers(mediaIceRoute, options.bridgeSettings);
-  if (iceTransportPolicy === 'relay' && !iceServers?.some((server) => (
-    [server.urls].flat().some((url) => /^turns?:/i.test(url.trim()))
-  ))) {
-    throw new Error('仅中继串流需要配置 TURN 服务器');
+  const hasTurnServerUrl = Boolean(
+    iceServers?.some((server) =>
+      [server.urls].flat().some((url) => /^turns?:/i.test(url.trim())),
+    ),
+  );
+  const preflight = REMOTE_WINDOW_STREAM_START_PREFLIGHT_CHIPS.run(
+    REMOTE_WINDOW_STREAM_START_PREFLIGHT_TABLE,
+    {
+      rawSessionId: targetSessionId,
+      rawStreamId: streamId,
+      effectiveIcePolicy: iceTransportPolicy,
+      hasTurnServerUrl,
+      compositeWindowCount: (options.target.compositeWindows ?? []).length,
+    },
+  );
+  if (preflight.action !== 'admit-stream-start') {
+    throw new Error(preflight.errorMessage || '仅中继串流需要配置 TURN 服务器');
   }
-  const mediaPlan = (options.target.compositeWindows ?? []).length > 0
-    ? 'overview-plus-focus' as const
-    : 'single-focus' as const;
+  const { mediaPlan } = preflight;
   const sendTargetPayload = wrapRemoteWindowTargetPayload(options.sendSocketPayload);
   const readLiveWs = () => {
     try {
