@@ -1,7 +1,4 @@
 import { getResolvedSessionName } from '../lib/connection-target';
-import { buildReconnectHostFallback } from '../lib/reconnect-host-fallback';
-import type { ReconnectHostCandidate } from '../lib/reconnect-host-fallback';
-import { probeHostReachable } from '../lib/reconnect-host-probe';
 import { buildTransportTargetKey } from '../lib/session-transport-runtime';
 import { createSessionBufferState } from '../lib/terminal-buffer';
 import type { Host, Session, SessionBufferState, SessionScheduleState } from '../lib/types';
@@ -11,9 +8,6 @@ import type { SessionTailRefreshStore } from '../lib/session-tail-refresh-store'
 import type { SessionReconnectRuntime, SessionReconnectStore } from '../lib/session-reconnect-store';
 import type { BufferFrameAssemblyResourceState } from '../lib/buffer-frame-assembly/session-buffer-frame-assembly';
 import type { SessionCloseOptions } from './session-context-core';
-// 连续自动重连失败上限：达到后停止自动重试并显式报错（避免网络黑洞下
-// 无限循环耗电 + 用户无法感知），active-reentry / resume 仍可手动恢复。
-const MAX_RECONNECT_ATTEMPTS = 12;
 import {
   buildSessionConnectionFields,
   buildSessionClosedUpdates,
@@ -37,6 +31,15 @@ import {
   deletePendingSessionTransportOpenIntent,
   hasPendingSessionTransportOpenIntent,
 } from './session-context-open-intent-store';
+import {
+  MAX_RECONNECT_ATTEMPTS,
+  SESSION_CLOSE_DISPOSITION_CHIPS,
+  SESSION_CONNECT_REUSE_DISPOSITION_CHIPS,
+  SESSION_SCHEDULE_RECONNECT_GATE_CHIPS,
+  executeReconnectHostProbeAndFallback,
+} from './session-lifecycle-policy-chips';
+
+export { executeReconnectHostProbeAndFallback as runReconnectHostProbeAndFallback };
 
 interface MutableRefObject<T> {
   current: T;
@@ -73,11 +76,14 @@ function readEffectiveSessionTransportReadyState(options: {
     return WebSocket.CLOSED;
   }
   if (!channelState) {
-    return resource?.socket?.readyState
+    return (
+      resource?.socket?.readyState
       ?? options.daemonConnection.readSessionSocket(options.sessionId)?.readyState
-      ?? null;
+      ?? null
+    );
   }
-  const physicalReadyState = resource?.terminalSocket?.readyState
+  const physicalReadyState =
+    resource?.terminalSocket?.readyState
     ?? resource?.socket?.readyState
     ?? options.daemonConnection.readSessionSocket(options.sessionId)?.readyState
     ?? null;
@@ -117,24 +123,32 @@ export function connectSessionRuntime(options: {
 }) {
   const primeState = buildSessionTransportPrimeState(options.host, 'connect');
   const pendingTransportOpen = options.hasPendingSessionTransportOpen(options.sessionId);
+  const pendingTransportOpenStale = pendingTransportOpen
+    ? options.isPendingSessionTransportOpenStale(options.sessionId)
+    : false;
   const reusePlan = buildSessionTransportReusePlan({
     currentTargetKey: options.readSessionTargetKey(options.sessionId),
     requestedTargetKey: buildTransportTargetKey(primeState.transportHost),
     wsReadyState: readEffectiveSessionTransportReadyState(options),
     pendingTransportOpen,
-    pendingTransportOpenStale: pendingTransportOpen
-      ? options.isPendingSessionTransportOpenStale(options.sessionId)
-      : false,
+    pendingTransportOpenStale,
     source: 'connect',
   });
-  if (reusePlan.action === 'reuse-open') {
+  const decision = SESSION_CONNECT_REUSE_DISPOSITION_CHIPS.run(undefined, {
+    source: 'connect',
+    planAction: reusePlan.action,
+    planReason: reusePlan.reason,
+    pendingTransportOpenStale,
+  });
+
+  if (decision.disposition === 'connect-reuse-open') {
     options.clearReconnectForSession(options.sessionId);
     options.refs.reconnectStore.clearManualClosed(options.sessionId);
     options.writeSessionTransportHost(options.sessionId, primeState.transportHost);
     options.writeSessionTransportToken(options.sessionId, null);
     return;
   }
-  if (reusePlan.action === 'wait-existing-open' || reusePlan.action === 'skip') {
+  if (decision.disposition === 'connect-wait-or-skip') {
     return;
   }
 
@@ -179,9 +193,6 @@ export function createSessionRuntime(options: {
   };
 }) {
   const resolvedSessionName = getResolvedSessionName(options.host);
-  // sessionId is the only authority for reusing an existing managed session. Two
-  // tmux sessions that happen to share host+sessionName (e.g. rcc and rcc2 after
-  // a rename) must NEVER collapse into one client-owned session.
   const reuseSessionId = options.createOptions?.sessionId?.trim() || '';
   const existingSession = reuseSessionId
     ? findReusableManagedSession({
@@ -251,7 +262,9 @@ export function createSessionRuntime(options: {
     return existingSession.id;
   }
 
-  const sessionId = options.createOptions?.sessionId || `session-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const sessionId =
+    options.createOptions?.sessionId
+    || `session-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   const session: Session = {
     id: sessionId,
     hostId: options.host.id,
@@ -273,12 +286,14 @@ export function createSessionRuntime(options: {
     createdAt: options.createOptions?.createdAt || Date.now(),
   };
 
-  const initialBuffer = options.createOptions?.buffer || createSessionBufferState({
-    lines: [],
-    cols: options.defaultViewport.cols,
-    rows: options.defaultViewport.rows,
-    cacheLines: options.resolveSessionCacheLines(options.defaultViewport.rows),
-  });
+  const initialBuffer =
+    options.createOptions?.buffer
+    || createSessionBufferState({
+      lines: [],
+      cols: options.defaultViewport.cols,
+      rows: options.defaultViewport.rows,
+      cacheLines: options.resolveSessionCacheLines(options.defaultViewport.rows),
+    });
   options.refs.sessionBufferStoreRef.current.commitBuffer(sessionId, initialBuffer);
   if (initialBuffer.lines.length > 0) {
     options.scheduleSessionRenderCommit?.(sessionId);
@@ -293,9 +308,9 @@ export function createSessionRuntime(options: {
     bridgeHost: options.host.bridgeHost,
     bridgePort: options.host.bridgePort,
     sessionName: resolvedSessionName,
-      connect: shouldConnect,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-    });
+    connect: shouldConnect,
+    activeSessionId: options.refs.stateRef.current.activeSessionId,
+  });
   options.createSessionSync(session);
   options.writeSessionTransportHost?.(sessionId, {
     ...options.host,
@@ -342,7 +357,23 @@ export function closeSessionRuntime(options: {
   setScheduleStates: React.Dispatch<React.SetStateAction<Record<string, SessionScheduleState>>>;
   deleteSessionSync: (id: string) => void;
 }) {
-  if (!options.closeOptions?.preserveTargetTransport) {
+  const transportRuntime = options.readSessionTransportRuntime(options.sessionId);
+  const targetRuntime = options.readSessionTargetRuntime(options.sessionId);
+  const sessionResource = options.daemonConnection.readSessionResource(options.sessionId);
+  const ws = sessionResource.socket;
+  const channelMessageOpen =
+    !sessionResource.targetRuntime
+    || !sessionResource.channel
+    || sessionResource.channel.state === 'opening'
+    || sessionResource.channel.state === 'open';
+  const closePlan = SESSION_CLOSE_DISPOSITION_CHIPS.run(undefined, {
+    preserveTargetTransport: Boolean(options.closeOptions?.preserveTargetTransport),
+    socketOpen: Boolean(ws && ws.readyState === WebSocket.OPEN),
+    channelMessageOpen,
+    targetSessionCount: targetRuntime?.sessionIds.length || 0,
+  });
+
+  if (closePlan.markManualClosed) {
     options.refs.reconnectStore.markManualClosed(options.sessionId);
   }
   deletePendingSessionTransportOpenIntent(
@@ -350,24 +381,8 @@ export function closeSessionRuntime(options: {
     options.sessionId,
   );
   options.clearReconnectForSession(options.sessionId);
-  const transportRuntime = options.readSessionTransportRuntime(options.sessionId);
-  const targetRuntime = options.readSessionTargetRuntime(options.sessionId);
-  const sessionResource = options.daemonConnection.readSessionResource(options.sessionId);
-  const ws = sessionResource.socket;
-  const channelMessageOpen = !sessionResource.targetRuntime || !sessionResource.channel
-    || sessionResource.channel.state === 'opening'
-    || sessionResource.channel.state === 'open';
-  if (ws && ws.readyState === WebSocket.OPEN && channelMessageOpen) {
-    const stopMessage = options.closeOptions?.preserveTargetTransport
-      ? JSON.stringify({
-          type: 'body-subscription',
-          payload: {
-            version: 1,
-            subscribed: false,
-          },
-        })
-      : JSON.stringify({ type: 'close' });
-    options.sendSocketPayload(options.sessionId, ws, stopMessage);
+  if (ws && closePlan.stopFramePayload) {
+    options.sendSocketPayload(options.sessionId, ws, closePlan.stopFramePayload);
   }
   options.runtimeDebug('session.close', {
     sessionId: options.sessionId,
@@ -375,12 +390,15 @@ export function closeSessionRuntime(options: {
     targetSessionCount: targetRuntime?.sessionIds.length || 0,
     preserveTargetTransport: Boolean(options.closeOptions?.preserveTargetTransport),
   });
-  options.cleanupSocket(options.sessionId, options.closeOptions?.preserveTargetTransport ? false : true);
-  if (options.closeOptions?.preserveTargetTransport) {
-    options.updateSessionSync(options.sessionId, buildSessionClosedUpdates('disconnecting before remote kill'));
+  options.cleanupSocket(options.sessionId, closePlan.shouldCloseSocket);
+  if (!closePlan.purgeSessionStores) {
+    options.updateSessionSync(
+      options.sessionId,
+      buildSessionClosedUpdates('disconnecting before remote kill'),
+    );
     return;
   }
-  if ((targetRuntime?.sessionIds.length || 0) <= 1) {
+  if (closePlan.shouldCloseControlSocket) {
     options.cleanupControlSocket(options.sessionId, true);
   }
   options.writeSessionTransportToken(options.sessionId, null);
@@ -423,8 +441,6 @@ export function renameSessionRuntime(options: {
   });
 }
 
-// 远端 tmux rename-session 成功后的客户端身份迁移：tmux session 名字真源已变，
-// 必须同步 sessionName（reconnect/drawer/tab 复用都以它为键），并同步 customName/title。
 export function renameRemoteSessionRuntime(options: {
   sessionId: string;
   name: string;
@@ -442,10 +458,12 @@ export function renameRemoteSessionRuntime(options: {
   const previousSessionName = current.sessionName;
   const nextName = trimmed || previousSessionName;
   const localCustomName = current.customName?.trim();
+  const displayTitle =
+    localCustomName && localCustomName !== previousSessionName ? localCustomName : nextName;
   options.updateSessionSync(options.sessionId, {
     sessionName: nextName,
-    customName: localCustomName && localCustomName !== previousSessionName ? localCustomName : nextName,
-    title: localCustomName && localCustomName !== previousSessionName ? localCustomName : nextName,
+    customName: displayTitle,
+    title: displayTitle,
   });
   const transportHost = options.readSessionTransportHost?.(options.sessionId);
   if (transportHost && options.writeSessionTransportHost) {
@@ -489,7 +507,9 @@ export function reconnectSessionRuntime(options: {
   if (!preserveAttempt) {
     options.clearReconnectForSession(options.sessionId);
   }
-  const current = options.refs.stateRef.current.sessions.find((session) => session.id === options.sessionId);
+  const current = options.refs.stateRef.current.sessions.find(
+    (session) => session.id === options.sessionId,
+  );
   const knownHost = options.readSessionTransportHost(options.sessionId);
   const targetKey = options.readSessionTargetKey(options.sessionId);
   const targetRuntime = options.readSessionTargetRuntime(options.sessionId);
@@ -542,7 +562,14 @@ export function reconnectSessionRuntime(options: {
     reason: reusePlan.reason,
     targetKey,
   });
-  if (reusePlan.action === 'reuse-open') {
+  const decision = SESSION_CONNECT_REUSE_DISPOSITION_CHIPS.run(undefined, {
+    source: 'reconnect',
+    planAction: reusePlan.action,
+    planReason: reusePlan.reason,
+    pendingTransportOpenStale,
+  });
+
+  if (decision.disposition === 'reconnect-reuse-open') {
     options.clearReconnectForSession(options.sessionId);
     options.refs.reconnectStore.clearManualClosed(options.sessionId);
     options.writeSessionTransportHost(options.sessionId, primeState.transportHost);
@@ -550,22 +577,17 @@ export function reconnectSessionRuntime(options: {
     options.reconcilePhysicalBodySubscriptions('reconnect-reuse-open');
     return;
   }
-  if (reusePlan.action === 'wait-existing-open' || reusePlan.action === 'skip') {
-    if (reusePlan.action === 'wait-existing-open') {
+  if (decision.disposition === 'reconnect-wait-existing' || decision.disposition === 'reconnect-skip') {
+    if (decision.waitMessage) {
       options.updateSessionSync(
         options.sessionId,
-        buildSessionTransportWaitUpdates(
-          reusePlan.reason === 'pending-open'
-            ? 'Waiting for existing websocket open'
-            : 'Waiting for existing websocket handshake',
-        ),
+        buildSessionTransportWaitUpdates(decision.waitMessage),
       );
     }
     return;
   }
 
-  const orphanedPendingOpen = reusePlan.reason === 'orphaned-pending-open';
-  if ((pendingTransportOpenStale || orphanedPendingOpen) && options.refs.pendingSessionTransportOpenIntentsRef) {
+  if (decision.purgeStaleOrOrphanedPendingIntent && options.refs.pendingSessionTransportOpenIntentsRef) {
     deletePendingSessionTransportOpenIntent(
       options.refs.pendingSessionTransportOpenIntentsRef.current as Parameters<typeof deletePendingSessionTransportOpenIntent>[0],
       options.sessionId,
@@ -605,10 +627,7 @@ export function reconnectAllSessionsRuntime(options: {
       revision: options.readSessionBufferSnapshot(session.id).revision,
     })),
   });
-  const orderedSessions = orderSessionsForReconnect(
-    options.sessions,
-    options.activeSessionId,
-  );
+  const orderedSessions = orderSessionsForReconnect(options.sessions, options.activeSessionId);
   for (const session of orderedSessions) {
     options.reconnectSession(session.id);
   }
@@ -629,51 +648,68 @@ export function scheduleReconnectRuntime(options: {
   emitSessionStatus: (sessionId: string, type: 'closed' | 'error', message?: string) => void;
   startReconnectAttempt: (sessionId: string) => void;
 }) {
-  if (options.refs.reconnectStore.isManualClosed(options.sessionId)) {
-    options.refs.reconnectStore.deleteRuntime(options.sessionId);
-    return;
-  }
-  if (!options.readSessionTransportHost(options.sessionId)) {
-    options.refs.reconnectStore.deleteRuntime(options.sessionId);
-    return;
-  }
+  const isManualClosed = options.refs.reconnectStore.isManualClosed(options.sessionId);
+  const hasTransportHost = Boolean(options.readSessionTransportHost(options.sessionId));
+  const autoReconnectAllowed =
+    !isManualClosed
+    && hasTransportHost
+    && Boolean(options.retryable)
+    && options.shouldAutoReconnectSessionFn({
+      sessionId: options.sessionId,
+      activeSessionId: options.refs.stateRef.current.activeSessionId,
+      liveSessionIds: options.refs.stateRef.current.liveSessionIds,
+      force: options.reconnectOptions?.force,
+    });
+  const existingReconnectRuntime =
+    options.refs.reconnectStore.read(options.sessionId)
+    || options.refs.reconnectStore.createRuntime();
+  const gateDecision = SESSION_SCHEDULE_RECONNECT_GATE_CHIPS.run(undefined, {
+    isManualClosed,
+    hasTransportHost,
+    retryable: Boolean(options.retryable),
+    autoReconnectAllowed,
+    existingAttempt: existingReconnectRuntime.attempt,
+    existingNextDelayMs: existingReconnectRuntime.nextDelayMs,
+    resetAttempt: options.reconnectOptions?.resetAttempt,
+    immediate: options.reconnectOptions?.immediate,
+    maxAttempts: MAX_RECONNECT_ATTEMPTS,
+  });
 
-  if (!options.retryable) {
+  if (gateDecision.action === 'drop-manual-or-hostless') {
     options.refs.reconnectStore.deleteRuntime(options.sessionId);
-    options.updateSessionSync(options.sessionId, buildSessionErrorUpdates(options.message, { includeWsNull: true }));
+    return;
+  }
+  if (gateDecision.action === 'fail-non-retryable') {
+    options.refs.reconnectStore.deleteRuntime(options.sessionId);
+    options.updateSessionSync(
+      options.sessionId,
+      buildSessionErrorUpdates(options.message, { includeWsNull: true }),
+    );
     options.emitSessionStatus(options.sessionId, 'error', options.message);
     return;
   }
-
-  if (!options.shouldAutoReconnectSessionFn({
-    sessionId: options.sessionId,
-    activeSessionId: options.refs.stateRef.current.activeSessionId,
-    liveSessionIds: options.refs.stateRef.current.liveSessionIds,
-    force: options.reconnectOptions?.force,
-  })) {
+  if (gateDecision.action === 'park-idle-blocked') {
     options.refs.reconnectStore.deleteRuntime(options.sessionId);
-    options.updateSessionSync(options.sessionId, buildSessionIdleAfterReconnectBlockedUpdates(options.message));
+    options.updateSessionSync(
+      options.sessionId,
+      buildSessionIdleAfterReconnectBlockedUpdates(options.message),
+    );
     return;
   }
 
-  const existingReconnectRuntime = options.refs.reconnectStore.read(options.sessionId)
-    || options.refs.reconnectStore.createRuntime();
   options.refs.reconnectStore.clearTimer(options.sessionId);
   const reconnectRuntime: SessionReconnectRuntime = {
     phase: 'idle',
-    attempt: options.reconnectOptions?.resetAttempt ? 0 : existingReconnectRuntime.attempt,
-    nextDelayMs: options.reconnectOptions?.immediate ? 0 : existingReconnectRuntime.nextDelayMs,
+    attempt: gateDecision.nextAttempt,
+    nextDelayMs: gateDecision.nextDelayMs,
   };
   options.refs.reconnectStore.write(options.sessionId, reconnectRuntime);
-
   options.updateSessionSync(
     options.sessionId,
     buildSessionReconnectingFailureUpdates(options.message, reconnectRuntime.attempt),
   );
-  // 连续失败上限：attempt 已在 startReconnectAttempt 后递增写回，达到上限
-  // 停止自动重试并显式报错（网络黑洞下不再无限循环耗电），active-reentry /
-  // resume / 手动重连仍会重新尝试。
-  if (reconnectRuntime.attempt >= MAX_RECONNECT_ATTEMPTS) {
+
+  if (gateDecision.action === 'fail-max-attempts') {
     options.refs.reconnectStore.deleteRuntime(options.sessionId);
     options.updateSessionSync(
       options.sessionId,
@@ -709,13 +745,6 @@ export function startReconnectAttemptRuntime(options: {
       reachable: boolean;
     }>;
   }) => void;
-  /**
-   * Optional refresh applied to the cached host right before probing, so a
-   * network change that rotated the daemon's direct endpoints (tailscale /
-   * ipv4 / bridge IP) does not keep retrying the stale pre-switch addresses
-   * forever. Defaults to identity; the session provider wires this to the
-   * freshest home projection (device list) for relay-directory hosts.
-   */
   refreshHostForReconnect?: (host: Host) => Host;
 }) {
   if (options.refs.reconnectStore.isManualClosed(options.sessionId)) {
@@ -758,10 +787,7 @@ export function startReconnectAttemptRuntime(options: {
       buildSessionReconnectAttemptProgressUpdates(liveRuntime.attempt + 1),
     );
     options.writeSessionTransportToken(options.sessionId, null);
-    // Queue the typed transport open immediately. Any HTTP candidate probe
-    // below is diagnostic-only and cannot block WebSocket/WebRTC route
-    // selection.
-    void runReconnectHostProbeAndFallback({
+    void executeReconnectHostProbeAndFallback({
       sessionId: options.sessionId,
       host: refreshedHost,
       attempt: liveRuntime.attempt + 1,
@@ -776,83 +802,8 @@ export function startReconnectAttemptRuntime(options: {
     });
   }, delay) as unknown as number;
   options.refs.reconnectStore.schedule(options.sessionId, {
-    // 递增 attempt：每次失败后写回，让 backoff（computeReconnectDelay）真正
-    // 生效（300→600→1200→…cap）。此前 attempt 从不递增，失败循环每次都
-    // 从 0 开始 300ms 高频重试——网络黑洞下无限快速循环（耗电 + 永远连不上）。
     attempt: reconnectRuntime.attempt + 1,
     nextDelayMs: null,
     timer,
-  });
-}
-
-type ReconnectHostProbeAndFallbackOptions = {
-  sessionId: string;
-  host: Host;
-  attempt: number;
-  probe?: (bridgeHost: string, bridgePort: number) => Promise<boolean>;
-  writeHost?: (sessionId: string, host: Host) => void;
-  updateSessionSync: (id: string, updates: Partial<Session>) => void;
-  queueReconnectTransportOpenIntent: (sessionId: string, host: Host) => void;
-  recordReconnectHostProbe?: (result: {
-    sessionId: string;
-    candidates: Array<{
-      bridgeHost: string;
-      bridgePort: number;
-      reachable: boolean;
-    }>;
-  }) => void;
-  refreshStore: SessionReconnectStore;
-  isManualClosed: () => boolean;
-  deleteRuntime: () => void;
-};
-
-export async function runReconnectHostProbeAndFallback(options: ReconnectHostProbeAndFallbackOptions) {
-  const fallback = buildReconnectHostFallback(options.host);
-  const candidates = fallback.candidates;
-  if (candidates.length === 0) {
-    options.queueReconnectTransportOpenIntent(options.sessionId, options.host);
-    return;
-  }
-
-  if (options.isManualClosed()) {
-    options.deleteRuntime();
-    return;
-  }
-
-  // The real transport owns route selection and reports the actual failure.
-  // HTTP /health is diagnostic-only: it is not equivalent to WebSocket/WebRTC
-  // reachability and must never suppress the typed transport open.
-  options.queueReconnectTransportOpenIntent(options.sessionId, options.host);
-
-  // Keep the auxiliary probe bounded and out of the critical path. It can
-  // explain route symptoms, but it cannot decide whether the transport opens.
-  const probe = options.probe ?? (async (bridgeHost: string, bridgePort: number) => {
-    const result = await probeHostReachable(bridgeHost, bridgePort, { protocol: 'http', timeoutMs: 1500 });
-    return result.reachable;
-  });
-
-  void Promise.all(
-    candidates.map(async (candidate): Promise<{ candidate: ReconnectHostCandidate; reachable: boolean }> => {
-      if (options.isManualClosed()) {
-        return { candidate, reachable: false };
-      }
-      try {
-        return { candidate, reachable: await probe(candidate.bridgeHost, candidate.bridgePort) };
-      } catch {
-        return { candidate, reachable: false };
-      }
-    }),
-  ).then((probeResults) => {
-    if (options.isManualClosed()) {
-      return;
-    }
-    options.recordReconnectHostProbe?.({
-      sessionId: options.sessionId,
-      candidates: probeResults.map(({ candidate, reachable }) => ({
-        bridgeHost: candidate.bridgeHost,
-        bridgePort: candidate.bridgePort,
-        reachable,
-      })),
-    });
   });
 }
