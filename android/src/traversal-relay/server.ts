@@ -1,6 +1,6 @@
 import { evaluateFrameDispatchTable, type FrameDispatchRow } from '@zterm/shared';
 import { createServer, type IncomingMessage, type ServerResponse } from 'http';
-import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { basename, dirname, join, resolve } from 'path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { randomUUID } from 'crypto';
@@ -39,6 +39,33 @@ import {
   serveJson,
   writeCorsHeaders,
 } from './server-helpers';
+import { buildAuthPage } from './auth-page';
+import {
+  ApiRouteError,
+  assertSlotBindingIdentities,
+  extractBearerAccessToken,
+  handleApiRouteError,
+  parseSlotNumberFromPath,
+  readBoundedJsonObject,
+  rejectUnknownBodyKeys,
+  requireMachineString,
+  resolveBasePath,
+  resolveHost,
+  resolvePort,
+  resolveStorePath,
+  resolveTurnConfig,
+  resolveUpdatesDir,
+  sendSlotConfigSuccess,
+  validateCleanupDeviceIds,
+} from './http-api-helpers';
+import {
+  RELAY_CLIENT_PEER_ADMIT_CHIPS,
+  RELAY_HOST_ENVELOPE_ROUTE_CHIPS,
+  RELAY_HOST_REGISTRATION_ADMIT_CHIPS,
+  RELAY_HTTP_AUTH_GATE_CHIPS,
+  serveRelayUpdateStaticFile,
+  type RelayHttpAuthMode,
+} from './relay-server-chips';
 
 interface SignalMessage {
   type: 'rtc-init' | 'rtc-offer' | 'rtc-answer' | 'rtc-candidate' | 'rtc-close' | 'rtc-error';
@@ -74,7 +101,6 @@ interface DevicePresenceInputEnvelope {
   };
 }
 
-
 interface RelayHostConnection {
   socket: WebSocket;
   userId: string;
@@ -107,27 +133,6 @@ interface DeviceStreamConnection {
   appVersion: string;
 }
 
-
-import { buildAuthPage } from './auth-page';
-import {
-  ApiRouteError,
-  assertSlotBindingIdentities,
-  extractBearerAccessToken,
-  handleApiRouteError,
-  parseSlotNumberFromPath,
-  readBoundedJsonObject,
-  rejectUnknownBodyKeys,
-  requireMachineString,
-  resolveBasePath,
-  resolveHost,
-  resolvePort,
-  resolveStorePath,
-  resolveTurnConfig,
-  resolveUpdatesDir,
-  sendSlotConfigSuccess,
-  validateCleanupDeviceIds,
-} from './http-api-helpers';
-
 function resolveRequestOrigin(request: IncomingMessage) {
   const protocol = (request.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() || 'http';
   const host = request.headers['x-forwarded-host'] || request.headers.host || `${HOST}:${PORT}`;
@@ -152,8 +157,6 @@ function buildWebSocketBaseUrl(request: IncomingMessage) {
       : httpOrigin;
   return `${wsOrigin}${BASE_PATH}/`;
 }
-
-
 
 const PORT = resolvePort();
 const HOST = resolveHost();
@@ -238,7 +241,6 @@ function resolveUpdateFilePath(pathname: string) {
   return absolutePath;
 }
 
-
 function buildHealthTurnSnapshot() {
   if (!TURN_CONFIG) {
     return null;
@@ -295,7 +297,6 @@ function broadcastDevices(userId: string) {
   }
 }
 
-
 function authenticateBearerRequest(request: IncomingMessage): TraversalRelayPublicUser {
   const accessToken = extractBearerAccessToken(request);
   if (!accessToken) {
@@ -307,7 +308,6 @@ function authenticateBearerRequest(request: IncomingMessage): TraversalRelayPubl
   }
   return user;
 }
-
 
 function isTrackedSocketPresent(socket: WebSocket): boolean {
   return socket.readyState !== WebSocket.CLOSED;
@@ -343,42 +343,9 @@ interface RelayHttpRouteRow {
   readonly exactPaths?: readonly string[];
   readonly prefixPath?: string;
   readonly suffixPath?: string;
-  readonly auth: 'public' | 'token-or-query' | 'bearer-strict';
+  readonly auth: RelayHttpAuthMode;
   readonly bodySchema?: { readonly allowedKeys: readonly string[]; readonly errorCode: string };
   readonly handle: (ctx: RelayHttpRouteCtx) => Promise<void> | void;
-}
-
-function serveUpdateStaticFile(request: IncomingMessage, response: ServerResponse, pathname: string): void {
-  const filePath = resolveUpdateFilePath(pathname);
-  if (!filePath || !existsSync(filePath)) {
-    serveJson(response, { ok: false, message: 'update file not found' }, 404, { omitBody: request.method === 'HEAD' });
-    return;
-  }
-  const totalSize = statSync(filePath).size;
-  response.setHeader('Content-Type', filePath.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/octet-stream');
-  response.setHeader('Accept-Ranges', 'bytes');
-  const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range.trim() : '';
-  const rangeMatch = rangeHeader ? /^bytes=(\d+)-(\d*)$/.exec(rangeHeader) : null;
-  if (rangeMatch && totalSize > 0) {
-    const start = Number(rangeMatch[1]);
-    const end = Math.min(rangeMatch[2] ? Number(rangeMatch[2]) : totalSize - 1, totalSize - 1);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= totalSize) {
-      response.statusCode = 416;
-      response.setHeader('Content-Range', `bytes */${totalSize}`);
-      response.end();
-      return;
-    }
-    response.statusCode = 206;
-    response.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
-    response.setHeader('Content-Length', end - start + 1);
-    if (request.method === 'HEAD') { response.end(); return; }
-    createReadStream(filePath, { start, end }).pipe(response);
-    return;
-  }
-  response.statusCode = 200;
-  response.setHeader('Content-Length', totalSize);
-  if (request.method === 'HEAD') { response.end(); return; }
-  createReadStream(filePath).pipe(response);
 }
 
 const RELAY_HTTP_ROUTE_TABLE: readonly RelayHttpRouteRow[] = [
@@ -403,7 +370,12 @@ const RELAY_HTTP_ROUTE_TABLE: readonly RelayHttpRouteRow[] = [
   },
   {
     id: 'updates-file', methods: ['GET', 'HEAD'], prefixPath: '/updates/', auth: 'public',
-    handle: ({ request, response, pathname }) => serveUpdateStaticFile(request, response, pathname),
+    handle: ({ request, response, pathname }) =>
+      serveRelayUpdateStaticFile({
+        request,
+        response,
+        filePath: resolveUpdateFilePath(pathname),
+      }),
   },
   {
     id: 'auth-page-login', methods: ['GET'], exactPaths: ['/', '/login'], auth: 'public',
@@ -651,41 +623,106 @@ async function dispatchRelayHttpRouteTable(request: IncomingMessage, response: S
   writeCorsHeaders(response);
   response.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,OPTIONS');
   const method = request.method || 'GET';
-  if (method === 'OPTIONS') {
-    response.statusCode = 204;
-    response.end();
-    return;
-  }
   const url = new URL(request.url || '/', resolveRequestOrigin(request));
   const pathname = url.pathname;
-  for (const row of RELAY_HTTP_ROUTE_TABLE) {
-    const pathTail = matchRelayRouteRow(row, method, pathname);
-    if (pathTail === null) continue;
-    if (row.auth === 'token-or-query') {
-      const accessToken = extractAccessToken(request, url);
-      const user = accessToken ? store.authenticate(accessToken) : null;
-      if (!user) { serveJson(response, { ok: false, message: 'unauthorized' }, 401); return; }
-      await row.handle({ request, response, url, pathname, pathTail, user, body: {} });
+
+  let matchedRow: RelayHttpRouteRow | null = null;
+  let matchedPathTail = '';
+  if (method !== 'OPTIONS') {
+    for (const row of RELAY_HTTP_ROUTE_TABLE) {
+      const pathTail = matchRelayRouteRow(row, method, pathname);
+      if (pathTail !== null) {
+        matchedRow = row;
+        matchedPathTail = pathTail;
+        break;
+      }
+    }
+  }
+
+  const gateAction = RELAY_HTTP_AUTH_GATE_CHIPS.run(undefined, {
+    method,
+    matchedAuthMode: matchedRow?.auth ?? null,
+    hasBodySchema: Boolean(matchedRow?.bodySchema),
+  });
+
+  switch (gateAction) {
+    case 'respond-options-204': {
+      response.statusCode = 204;
+      response.end();
       return;
     }
-    if (row.auth === 'bearer-strict') {
+    case 'respond-not-found-404': {
+      serveJson(response, { ok: false, message: 'not found' }, 404);
+      return;
+    }
+    case 'dispatch-public': {
+      await matchedRow!.handle({
+        request,
+        response,
+        url,
+        pathname,
+        pathTail: matchedPathTail,
+        user: null as unknown as TraversalRelayPublicUser,
+        body: {},
+      });
+      return;
+    }
+    case 'authenticate-token-or-query': {
+      const accessToken = extractAccessToken(request, url);
+      const user = accessToken ? store.authenticate(accessToken) : null;
+      if (!user) {
+        serveJson(response, { ok: false, message: 'unauthorized' }, 401);
+        return;
+      }
+      await matchedRow!.handle({
+        request,
+        response,
+        url,
+        pathname,
+        pathTail: matchedPathTail,
+        user,
+        body: {},
+      });
+      return;
+    }
+    case 'authenticate-bearer-and-validate-body': {
       try {
         const user = authenticateBearerRequest(request);
-        let body: Record<string, unknown> = {};
-        if (row.bodySchema) {
-          body = await readBoundedJsonObject(request, row.bodySchema.errorCode);
-          rejectUnknownBodyKeys(body, [...row.bodySchema.allowedKeys], row.bodySchema.errorCode);
-        }
-        await row.handle({ request, response, url, pathname, pathTail, user, body });
+        const schema = matchedRow!.bodySchema!;
+        const body = await readBoundedJsonObject(request, schema.errorCode);
+        rejectUnknownBodyKeys(body, [...schema.allowedKeys], schema.errorCode);
+        await matchedRow!.handle({
+          request,
+          response,
+          url,
+          pathname,
+          pathTail: matchedPathTail,
+          user,
+          body,
+        });
       } catch (error) {
         handleApiRouteError(response, error);
       }
       return;
     }
-    await row.handle({ request, response, url, pathname, pathTail, user: null as unknown as TraversalRelayPublicUser, body: {} });
-    return;
+    case 'authenticate-bearer-only': {
+      try {
+        const user = authenticateBearerRequest(request);
+        await matchedRow!.handle({
+          request,
+          response,
+          url,
+          pathname,
+          pathTail: matchedPathTail,
+          user,
+          body: {},
+        });
+      } catch (error) {
+        handleApiRouteError(response, error);
+      }
+      return;
+    }
   }
-  serveJson(response, { ok: false, message: 'not found' }, 404);
 }
 
 async function handleHttpRequest(request: IncomingMessage, response: ServerResponse) {
@@ -876,19 +913,22 @@ function registerHost(ws: WebSocket, request: IncomingMessage, url: URL) {
   const platform = asString(url.searchParams.get('platform'));
   const appVersion = asString(url.searchParams.get('appVersion'));
   const daemonVersion = asString(url.searchParams.get('daemonVersion'));
-  if (!user || !hostId || !deviceId) {
+  const key = hostKey(user?.id || '', hostId);
+  const replacedHost = hosts.get(key);
+
+  const admitAction = RELAY_HOST_REGISTRATION_ADMIT_CHIPS.run(undefined, {
+    isAuthenticated: Boolean(user),
+    hostId,
+    deviceId,
+    hasExistingHost: Boolean(user && hostId && replacedHost),
+  });
+
+  if (admitAction === 'reject-unauthorized-host' || !user) {
     ws.send(JSON.stringify({ type: 'relay-error', reason: 'unauthorized host registration' }));
     ws.close(4001, 'unauthorized');
     return;
   }
 
-  const key = hostKey(user.id, hostId);
-  const replacedHost = hosts.get(key);
-
-  // A daemon restart can generate a new device id while the old persisted
-  // device row still says the same host is online. Host identity is the
-  // routing key, so the new authenticated registration must retire the old
-  // device binding before publishing the directory snapshot.
   store.clearOtherDaemonHostBindings({
     userId: user.id,
     deviceId,
@@ -904,7 +944,7 @@ function registerHost(ws: WebSocket, request: IncomingMessage, url: URL) {
     daemonVersion,
   };
   hosts.set(key, host);
-  if (replacedHost) {
+  if (admitAction === 'replace-existing-host-and-register' && replacedHost) {
     removeLivePresence(liveDaemonDevices, key, replacedHost.userId, replacedHost.deviceId);
     closeHostPeers(replacedHost.userId, replacedHost.hostId, 'host relay replaced');
     if (replacedHost.socket.readyState < WebSocket.CLOSING) {
@@ -928,10 +968,28 @@ function registerHost(ws: WebSocket, request: IncomingMessage, url: URL) {
   ws.on('message', (raw) => {
     try {
       if (hosts.get(key) !== host) {
+        RELAY_HOST_ENVELOPE_ROUTE_CHIPS.run(undefined, {
+          isCurrentHostSocket: false,
+          envelopeType: '',
+          hasPeerId: false,
+          hasTargetPeerClient: false,
+          isTargetPeerSocketOpen: false,
+          hasSignalMessage: false,
+        });
         return;
       }
       const envelope = JSON.parse(String(raw)) as RelayHostEnvelope;
-      if (envelope.type === 'directory-update') {
+      const targetClient = envelope.peerId ? clients.get(envelope.peerId) ?? null : null;
+      const routeAction = RELAY_HOST_ENVELOPE_ROUTE_CHIPS.run(undefined, {
+        isCurrentHostSocket: true,
+        envelopeType: envelope.type,
+        hasPeerId: Boolean(envelope.peerId),
+        hasTargetPeerClient: Boolean(targetClient),
+        isTargetPeerSocketOpen: targetClient?.socket.readyState === WebSocket.OPEN,
+        hasSignalMessage: Boolean(envelope.message),
+      });
+
+      if (routeAction === 'apply-directory-update' && envelope.type === 'directory-update') {
         validateRelayDirectoryUpdatePayload(envelope.directory);
         store.publishDaemonDirectory({
           userId: user.id,
@@ -949,23 +1007,18 @@ function registerHost(ws: WebSocket, request: IncomingMessage, url: URL) {
         broadcastDevices(user.id);
         return;
       }
-      if (!envelope.peerId) {
+      if (routeAction === 'close-target-peer') {
+        closeClientPeer(envelope.peerId!, envelope.reason || 'host closed relay peer');
         return;
       }
-      const client = clients.get(envelope.peerId);
-      if (!client) {
+      if (
+        routeAction !== 'forward-signal-to-open-peer'
+        || envelope.type !== 'relay-signal'
+        || !envelope.message
+      ) {
         return;
       }
-      if (envelope.type === 'relay-peer-close') {
-        closeClientPeer(envelope.peerId, envelope.reason || 'host closed relay peer');
-        return;
-      }
-      if (envelope.type !== 'relay-signal' || !envelope.message) {
-        return;
-      }
-      if (client.socket.readyState === WebSocket.OPEN) {
-        client.socket.send(JSON.stringify(envelope.message));
-      }
+      targetClient!.socket.send(JSON.stringify(envelope.message));
     } catch (error) {
       sendHostEnvelope(ws, {
         type: 'relay-error',
@@ -983,46 +1036,65 @@ function registerClient(ws: WebSocket, request: IncomingMessage, url: URL) {
   const user = accessToken ? store.authenticate(accessToken) : null;
   const hostId = asString(url.searchParams.get('hostId'));
   const deviceId = asString(url.searchParams.get('deviceId'));
-  if (!user || !hostId || !deviceId) {
-    const message = !user
+  const missingIdentity = !user || !hostId || !deviceId;
+  const host = !missingIdentity ? hosts.get(hostKey(user.id, hostId)) : undefined;
+  const leaseKey = !missingIdentity ? clientPeerLeaseKey(user.id, hostId, deviceId) : null;
+  const activeClient = findActiveClientPeerByLeaseKey(leaseKey);
+  const hasResumableIdlePeer = Boolean(!activeClient && leaseKey && idleClients.has(leaseKey));
+
+  const admit = RELAY_CLIENT_PEER_ADMIT_CHIPS.run(undefined, {
+    isAuthenticated: Boolean(user),
+    hostId,
+    deviceId,
+    isTargetHostOnline: Boolean(host),
+    hasActiveLeasePeer: Boolean(activeClient),
+    hasResumableIdlePeer,
+  });
+
+  if (admit.rejectCloseCode !== null || missingIdentity || !host) {
+    const fallbackMessage = !user
       ? 'unauthorized relay client'
       : !hostId
         ? 'hostId is required'
         : 'deviceId is required';
+    const message = admit.rejectErrorMessage ?? fallbackMessage;
     ws.send(JSON.stringify({ type: 'rtc-error', payload: { message } }));
-    ws.close(!user ? 4001 : 4000, message);
+    ws.close(admit.rejectCloseCode ?? 4001, admit.rejectCloseReason ?? message);
     return;
   }
 
-  const host = hosts.get(hostKey(user.id, hostId));
-  if (!host) {
-    ws.send(JSON.stringify({ type: 'rtc-error', payload: { message: `host ${hostId} is offline` } }));
-    ws.close(4404, 'host offline');
-    return;
-  }
-
-  const leaseKey = clientPeerLeaseKey(user.id, hostId, deviceId);
-  const activeClient = findActiveClientPeerByLeaseKey(leaseKey);
-  const resumedClient = !activeClient && deviceId
-    ? resumeIdleClientPeer({
-      userId: user.id,
-      username: user.username,
-      hostId,
-      deviceId,
-      socket: ws,
-    })
-    : null;
-  const client: RelayClientConnection = activeClient || resumedClient || {
-    socket: ws,
-    userId: user.id,
-    username: user.username,
-    hostId,
-    deviceId,
-    peerId: randomUUID(),
-    idleTimer: null,
-    idleSince: null,
-    lastIdleReason: null,
-  };
+  const client: RelayClientConnection =
+    admit.action === 'rebind-active-lease' && activeClient
+      ? activeClient
+      : admit.action === 'resume-idle-lease'
+        ? (resumeIdleClientPeer({
+            userId: user.id,
+            username: user.username,
+            hostId,
+            deviceId,
+            socket: ws,
+          }) ?? {
+            socket: ws,
+            userId: user.id,
+            username: user.username,
+            hostId,
+            deviceId,
+            peerId: randomUUID(),
+            idleTimer: null,
+            idleSince: null,
+            lastIdleReason: null,
+          })
+        : {
+            socket: ws,
+            userId: user.id,
+            username: user.username,
+            hostId,
+            deviceId,
+            peerId: randomUUID(),
+            idleTimer: null,
+            idleSince: null,
+            lastIdleReason: null,
+          };
   bindClientPeerSocket(client, ws, user.username);
 
   ws.on('message', (raw) => {

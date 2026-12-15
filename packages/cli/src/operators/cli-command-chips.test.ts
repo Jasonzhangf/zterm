@@ -10,7 +10,7 @@ describe('zterm-cli CompositeChip & Ontology', () => {
       'strip_empty_tokens',
       'extract_subcommand',
     ]);
-    expect(CLI_ONTOLOGY_OBJECTS.length).toBe(5);
-    expect(CLI_ONTOLOGY_RELATIONS.length).toBe(4);
+    expect(CLI_ONTOLOGY_OBJECTS.length).toBe(8);
+    expect(CLI_ONTOLOGY_RELATIONS.length).toBe(7);
   });
 });
