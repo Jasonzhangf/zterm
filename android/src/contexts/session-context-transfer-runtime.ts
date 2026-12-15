@@ -1,4 +1,15 @@
-import { decideRow } from '@zterm/shared';
+import {
+  DIRECT_HTTP_TRANSFER_ELIGIBILITY_TABLE,
+  DIRECT_HTTP_TRANSFER_RESPONSE_TABLE,
+  IMAGE_PASTE_MUX_SESSION_TABLE,
+  PASTE_TRANSPORT_RECOVERY_TABLE,
+  SESSION_HTTP_TRANSFER_ELIGIBILITY_CHIPS,
+  SESSION_HTTP_TRANSFER_RESPONSE_CHIPS,
+  SESSION_IMAGE_PASTE_LANE_CHIPS,
+  SESSION_PASTE_TRANSPORT_RECOVERY_CHIPS,
+  SESSION_TARGET_PASTE_RECEIPT_CHIPS,
+  TARGET_IMAGE_PASTE_RECEIPT_TABLE,
+} from './session-transfer-chips';
 import type {
   AttachFileStartPayload,
   ClientMessage,
@@ -37,12 +48,6 @@ interface RuntimeDebugFn {
 }
 
 const TRANSFER_BINARY_CHUNK_BYTES = 16 * 1024;
-
-// @table:decisions object=ImagePasteMuxSession module=android-session-transfer
-const IMAGE_PASTE_MUX_SESSION_POLICY = [
-  { state: 'non-terminal', fact: true, op: 'send_target_upload' },
-  { state: 'terminal', fact: false, op: 'send_channel_upload' },
-] as const;
 
 function createImageUploadAckRuntime(
   subscribe?: (handler: (message: FileTransferMessage) => void) => () => void,
@@ -237,20 +242,29 @@ export function createImagePasteWaiterRuntime(): ImagePasteWaiterRuntime {
     },
     handleTargetReceipt(ws, message) {
       const pending = targetPending.get(ws);
-      if (!pending?.pasteSent) return false;
-      if (message.type === 'image-pasted') {
-        if (message.payload.requestId !== pending.requestId) return false;
+      const payload =
+        message.type === 'image-pasted'
+          ? (message.payload as { requestId?: string })
+          : message.type === 'error'
+            ? (message.payload as { code?: string; message?: string; requestId?: string })
+            : undefined;
+      const receiptPlan = SESSION_TARGET_PASTE_RECEIPT_CHIPS.run(
+        TARGET_IMAGE_PASTE_RECEIPT_TABLE,
+        {
+          pasteSent: Boolean(pending?.pasteSent),
+          expectedRequestId: pending?.requestId || '',
+          frameType: message.type,
+          payloadRequestId: payload?.requestId,
+          errorCode: payload && 'code' in payload ? payload.code : undefined,
+          errorMessage: payload && 'message' in payload ? payload.message : undefined,
+        },
+      );
+      if (receiptPlan.action === 'settle-paste-succeeded' && pending) {
         pending.settle();
-        return true;
+      } else if (receiptPlan.action === 'settle-paste-failed' && pending) {
+        pending.settle(new Error(receiptPlan.resolvedErrorMessage));
       }
-      if (message.type === 'error') {
-        const payload = message.payload as { code?: string; message?: string; requestId?: string };
-        if (!['paste_image_failed', 'paste_image_no_pending', 'herdr_file_transfer_unsupported'].includes(payload.code || '')) return false;
-        if (payload.requestId && payload.requestId !== pending.requestId) return false;
-        pending.settle(new Error(payload.message || payload.code));
-        return true;
-      }
-      return false;
+      return receiptPlan.handled;
     },
     wait(sessionId, timeoutMs = 30_000) {
       const epoch = (epochBySession.get(sessionId) || 0) + 1;
@@ -417,7 +431,16 @@ export async function ensureSessionReadyForPasteRuntime(options: {
   if (initial) return initial;
   const session = options.sessions.find((item) => item.id === sessionId);
   if (!session) {
-    throw new Error('Active session no longer exists');
+    const missingPlan = SESSION_PASTE_TRANSPORT_RECOVERY_CHIPS.run(
+      PASTE_TRANSPORT_RECOVERY_TABLE,
+      {
+        sessionExists: false,
+        physicalSocketOpen: false,
+        hasRequestReopen: Boolean(options.requestReopen),
+        hasRequestReconnect: Boolean(options.requestReconnect),
+      },
+    );
+    throw new Error(missingPlan.reasonMessage || 'Active session no longer exists');
   }
   const startedAt = Date.now();
   const initialResource = options.daemonConnection.readSessionResource(sessionId) || null;
@@ -430,11 +453,19 @@ export async function ensureSessionReadyForPasteRuntime(options: {
     }
   }
   const resource = options.daemonConnection.readSessionResource(sessionId) || null;
-  const physicalOpen = resource?.terminalSocket?.readyState === WebSocket.OPEN;
-  if (options.requestReopen && physicalOpen) {
-    options.requestReopen(sessionId, 'transfer terminal channel unavailable');
-  } else if (options.requestReconnect) {
-    options.requestReconnect(sessionId, 'transfer transport unavailable');
+  const recoveryPlan = SESSION_PASTE_TRANSPORT_RECOVERY_CHIPS.run(
+    PASTE_TRANSPORT_RECOVERY_TABLE,
+    {
+      sessionExists: true,
+      physicalSocketOpen: resource?.terminalSocket?.readyState === WebSocket.OPEN,
+      hasRequestReopen: Boolean(options.requestReopen),
+      hasRequestReconnect: Boolean(options.requestReconnect),
+    },
+  );
+  if (recoveryPlan.action === 'request-channel-reopen-and-poll') {
+    options.requestReopen?.(sessionId, recoveryPlan.reasonMessage || 'transfer terminal channel unavailable');
+  } else if (recoveryPlan.action === 'request-transport-reconnect-and-poll') {
+    options.requestReconnect?.(sessionId, recoveryPlan.reasonMessage || 'transfer transport unavailable');
   }
   while (Date.now() - startedAt < options.timeoutMs) {
     await new Promise((resolve) => window.setTimeout(resolve, 120));
@@ -477,22 +508,24 @@ async function tryDirectHttpRemoteTransfer(options: {
   pasteTarget?: PasteImageStartPayload['pasteTarget'] | AttachFileStartPayload['pasteTarget'];
 }): Promise<boolean> {
   const { session, mode, file, targetDir, pasteTarget } = options;
-  if (
-    !session
-    || !session.bridgeHost
-    || !Number.isFinite(session.bridgePort)
-    || session.bridgePort <= 0
-    || session.resolvedPath === 'rtc-relay'
-    || typeof fetch !== 'function'
-  ) {
+  const totalBytes = file.size;
+  const eligibility = SESSION_HTTP_TRANSFER_ELIGIBILITY_CHIPS.run(
+    DIRECT_HTTP_TRANSFER_ELIGIBILITY_TABLE,
+    {
+      hasSession: Boolean(session),
+      bridgeHost: session?.bridgeHost,
+      bridgePort: session?.bridgePort,
+      resolvedPath: session?.resolvedPath,
+      hasFetchFn: typeof fetch === 'function',
+      totalBytes,
+      chunkThresholdBytes: HTTP_RESUMABLE_CHUNK_BYTES,
+    },
+  );
+  if (!eligibility.allowed || !session) {
     return false;
   }
-  const host = session.bridgeHost.includes(':') && !session.bridgeHost.startsWith('[')
-    ? `[${session.bridgeHost}]`
-    : session.bridgeHost;
-  const baseOrigin = `http://${host}:${session.bridgePort}`;
+  const baseOrigin = `http://${eligibility.formattedHostPort}`;
   const uploadId = `http-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-  const totalBytes = file.size;
 
   const buildUrl = (offset?: number, isFinal?: boolean) => {
     const url = new URL('/api/v1/remote-transfer', baseOrigin);
@@ -526,7 +559,7 @@ async function tryDirectHttpRemoteTransfer(options: {
 
   // Fast single-shot streaming for small files (<= 2 MiB); automatic resumable chunking for larger files or retries.
   let offset = 0;
-  let useChunked = totalBytes > HTTP_RESUMABLE_CHUNK_BYTES;
+  let useChunked = eligibility.initialChunked;
   let retries = 0;
 
   while (true) {
@@ -565,34 +598,41 @@ async function tryDirectHttpRemoteTransfer(options: {
       continue;
     }
 
-    if (response.ok) {
-      if (isFinal) {
-        const receipt = await response.json() as {
-          ok?: boolean;
-          complete?: boolean;
-          uploadId?: string;
-          bytes?: number;
-          filePath?: string;
-        };
-        if (receipt?.ok !== true || receipt.complete !== true
-          || receipt.uploadId !== uploadId || receipt.bytes !== totalBytes
-          || typeof receipt.filePath !== 'string' || !receipt.filePath.trim()) {
-          throw new Error('HTTP transfer returned an invalid completion receipt');
-        }
-        return true;
+    const stepAction = SESSION_HTTP_TRANSFER_RESPONSE_CHIPS.run(
+      DIRECT_HTTP_TRANSFER_RESPONSE_TABLE,
+      {
+        responseOk: response.ok,
+        statusCode: response.status,
+        isFinalChunk: isFinal,
+        currentRetries: retries,
+        maxRetries: HTTP_RESUMABLE_MAX_RETRIES,
+      },
+    );
+
+    if (stepAction === 'verify-final-receipt') {
+      const receipt = await response.json() as {
+        ok?: boolean;
+        complete?: boolean;
+        uploadId?: string;
+        bytes?: number;
+        filePath?: string;
+      };
+      if (receipt?.ok !== true || receipt.complete !== true
+        || receipt.uploadId !== uploadId || receipt.bytes !== totalBytes
+        || typeof receipt.filePath !== 'string' || !receipt.filePath.trim()) {
+        throw new Error('HTTP transfer returned an invalid completion receipt');
       }
+      return true;
+    }
+    if (stepAction === 'advance-next-chunk') {
       offset = chunkEnd;
       retries = 0;
       continue;
     }
-
-    // Old daemon without /api/v1/remote-transfer: cleanly fall back to WS/WebRTC chunked upload.
-    if (response.status === 404 || response.status === 405 || response.status === 501) {
+    if (stepAction === 'fallback-ws-unsupported-daemon') {
       return false;
     }
-
-    // Offset conflict: sync with server's persisted receivedBytes and resume.
-    if (response.status === 409 && retries < HTTP_RESUMABLE_MAX_RETRIES) {
+    if (stepAction === 'resync-offset-and-retry') {
       retries += 1;
       useChunked = true;
       try {
@@ -637,14 +677,23 @@ export async function sendImagePasteRuntime(options: {
     handler: (message: FileTransferMessage) => void,
   ) => () => void;
 }) {
-  const targetSessionId = options.sessionId.trim();
-  if (!targetSessionId) {
-    throw new Error('No target session for image paste');
+  const preTargetSession = options.sessions?.find((item) => item.id === options.sessionId.trim()) || null;
+  const lanePlan = SESSION_IMAGE_PASTE_LANE_CHIPS.run(IMAGE_PASTE_MUX_SESSION_TABLE, {
+    rawSessionId: options.sessionId,
+    fileByteSize: options.file.size,
+    sessionName: preTargetSession?.sessionName,
+    pasteTargetKind: options.pasteTarget?.kind,
+    clipboardOnly: options.clipboardOnly,
+    hasReadTargetSocket: Boolean(options.readTargetSocket),
+  });
+  if (
+    lanePlan.action === 'reject-no-session'
+    || lanePlan.action === 'reject-empty-image'
+  ) {
+    throw new Error(lanePlan.errorMessage || 'Invalid image paste request');
   }
-  if (options.file.size <= 0) {
-    throw new Error('Image must contain at least 1 byte');
-  }
-  const targetSession = options.sessions?.find((item) => item.id === targetSessionId) || null;
+  const { targetSessionId } = lanePlan;
+  const targetSession = preTargetSession;
   if (isDagpipeNativeCapable()) {
     const uploadGate = await runDagpipePhase3Upload({
       execution_id: 'client-image-paste-upload',
@@ -665,10 +714,10 @@ export async function sendImagePasteRuntime(options: {
     pasteTarget: options.pasteTarget,
   })) return;
 
-  const nonTerminal = targetSession?.sessionName === '__zterm_stream_control__'
-    || options.pasteTarget?.kind === 'remote-window' || options.clipboardOnly === true;
-  const targetLane = decideRow(IMAGE_PASTE_MUX_SESSION_POLICY, row => row.fact === nonTerminal).op === 'send_target_upload';
-  if (targetLane && !options.readTargetSocket) throw new Error('Image paste target connection accessor is unavailable');
+  if (lanePlan.action === 'reject-missing-target-accessor') {
+    throw new Error(lanePlan.errorMessage || 'Image paste target connection accessor is unavailable');
+  }
+  const { targetLane } = lanePlan;
 
   const requestId = `paste-image-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const metadata: PasteImageStartPayload = {

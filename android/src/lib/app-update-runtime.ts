@@ -32,6 +32,16 @@ import {
 } from './app-update-relay-manifest';
 import { runDagpipePhase7Update } from './dagpipe-native-client';
 import type { DownloadAndInstallOptions } from '../plugins/AppUpdatePlugin';
+import {
+  APP_UPDATE_CANDIDATE_PRIORITY_CHIPS,
+  APP_UPDATE_CANDIDATE_PRIORITY_TABLE,
+  APP_UPDATE_CHECK_PROJECTION_CHIPS,
+  APP_UPDATE_CHECK_PROJECTION_TABLE,
+  APP_UPDATE_OTA_STATE_RESOLVE_CHIPS,
+  APP_UPDATE_OTA_STATE_TABLE,
+  APP_UPDATE_ROUTE_MANIFEST_CHIPS,
+  APP_UPDATE_ROUTE_MANIFEST_TABLE,
+} from './app-update-chips';
 
 export type AppUpdateStage =
   | 'idle'
@@ -61,13 +71,12 @@ export const APP_UPDATE_STAGE_TO_OTA_STATE: Readonly<Record<AppUpdateStage, AppU
 export function resolveAndroidAppUpdateOtaState(
   snapshot: Pick<AppUpdateRuntimeSnapshot, 'updateStage' | 'availableManifest' | 'checking' | 'installing'>,
 ): AppUpdateOtaState {
-  if (snapshot.installing) return 'DOWNLOADING';
-  if (snapshot.checking) return 'CHECKING';
-  const stageState = APP_UPDATE_STAGE_TO_OTA_STATE[snapshot.updateStage];
-  if (stageState === 'IDLE' && snapshot.availableManifest) {
-    return 'UPDATE_AVAILABLE';
-  }
-  return stageState;
+  return APP_UPDATE_OTA_STATE_RESOLVE_CHIPS.run(APP_UPDATE_OTA_STATE_TABLE, {
+    installing: snapshot.installing,
+    checking: snapshot.checking,
+    stageOtaState: APP_UPDATE_STAGE_TO_OTA_STATE[snapshot.updateStage],
+    hasAvailableManifest: snapshot.availableManifest !== null,
+  }).otaState;
 }
 
 export function foldAndroidAppUpdateOtaMemory(
@@ -258,31 +267,13 @@ function manifestEndpointKey(manifestUrl: string) {
 }
 
 function classifyManifestCandidate(candidate: AppUpdateManifestCandidate) {
-  try {
-    const hostname = new URL(candidate.manifestUrl).hostname.toLowerCase();
-    if (isTailscaleHost(hostname)) {
-      return 1;
-    }
-    if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname.startsWith('192.168.') || hostname.startsWith('10.') || hostname.startsWith('172.')) {
-      return 0;
-    }
-  } catch {
-    return 3;
-  }
-  return candidate.manifestSource === 'relay-injected' ? 2 : 3;
-}
-
-function isTailscaleHost(hostname: string) {
-  const host = hostname.trim().toLowerCase();
-  if (host.endsWith('.ts.net') || host.includes('tailnet')) {
-    return true;
-  }
-  const parts = host.split('.').map((part) => Number.parseInt(part, 10));
-  return parts.length === 4
-    && parts.every((part) => Number.isFinite(part) && part >= 0 && part <= 255)
-    && parts[0] === 100
-    && parts[1] >= 64
-    && parts[1] <= 127;
+  return APP_UPDATE_CANDIDATE_PRIORITY_CHIPS.run(
+    APP_UPDATE_CANDIDATE_PRIORITY_TABLE,
+    {
+      manifestUrl: candidate.manifestUrl,
+      manifestSource: candidate.manifestSource,
+    },
+  ).rank;
 }
 
 function resolveRouteAwareManifestUrl(
@@ -291,41 +282,28 @@ function resolveRouteAwareManifestUrl(
   candidates: AppUpdateManifestCandidate[] | undefined,
 ) {
   const persistedUrl = preferences.manifestUrl.trim();
-  if (
-    persistedUrl
-    && (
-      preferences.manifestSource === 'user-saved'
-      || preferences.manifestSource === 'manual-override'
-      || preferences.explicitlySelected
-    )
-  ) {
-    return persistedUrl;
-  }
-  const tailscaleCandidate = pickPreferredTailscaleManifestCandidate(candidates)?.manifestUrl.trim() || '';
-  if (!route && preferences.manifestSource === 'server-connected' && tailscaleCandidate) {
-    return tailscaleCandidate;
-  }
-  if (!route || !candidates?.length) {
-    return route ? '' : persistedUrl;
-  }
-
-  if (route.resolvedPath === 'rtc-relay') {
-    return candidates.find((candidate) => candidate.manifestSource === 'relay-injected')?.manifestUrl.trim() || '';
-  }
-
-  const endpointKey = routeEndpointKey(route.resolvedEndpoint || '');
-  if (endpointKey) {
-    const exact = candidates.find((candidate) => manifestEndpointKey(candidate.manifestUrl) === endpointKey);
-    if (exact) {
-      return exact.manifestUrl.trim();
-    }
-  }
-
-  if (route.resolvedPath === 'tailscale') {
-    return tailscaleCandidate;
-  }
-
-  return '';
+  const tailscaleCandidateUrl =
+    pickPreferredTailscaleManifestCandidate(candidates)?.manifestUrl.trim() || '';
+  const relayCandidateUrl =
+    candidates?.find((candidate) => candidate.manifestSource === 'relay-injected')?.manifestUrl.trim()
+    || '';
+  const endpointKey = route ? routeEndpointKey(route.resolvedEndpoint || '') : '';
+  const exactEndpointCandidateUrl =
+    endpointKey && candidates?.length
+      ? candidates.find((candidate) => manifestEndpointKey(candidate.manifestUrl) === endpointKey)?.manifestUrl.trim()
+        || ''
+      : '';
+  return APP_UPDATE_ROUTE_MANIFEST_CHIPS.run(APP_UPDATE_ROUTE_MANIFEST_TABLE, {
+    persistedUrl,
+    manifestSource: preferences.manifestSource,
+    explicitlySelected: Boolean(preferences.explicitlySelected),
+    hasActiveRoute: Boolean(route),
+    routeResolvedPath: route?.resolvedPath,
+    hasCandidates: Boolean(candidates?.length),
+    tailscaleCandidateUrl,
+    relayCandidateUrl,
+    exactEndpointCandidateUrl,
+  }).resolvedUrl;
 }
 
 export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
@@ -479,14 +457,26 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
           ...payload,
           apkUrl: new URL(payload.apkUrl, manifestUrl).toString(),
         };
-        const updateAvailable = resolvedManifest.versionCode > snapshot.runtimeVersionCode;
-        const suppressedReason = updateAvailable
+        const rawUpdateAvailable = resolvedManifest.versionCode > snapshot.runtimeVersionCode;
+        const suppressedReason = rawUpdateAvailable
           ? shouldSuppressUpdatePrompt(resolvedManifest, snapshot.preferences, options)
           : 'none';
-
-        const rollbackEntry = resolvedManifest.rollbackToPrevious && resolvedManifest.rollbackToPrevious.sourceVersionCode === snapshot.runtimeVersionCode
-          ? resolvedManifest.rollbackToPrevious
-          : null;
+        const projection = APP_UPDATE_CHECK_PROJECTION_CHIPS.run(
+          APP_UPDATE_CHECK_PROJECTION_TABLE,
+          {
+            manifestVersionCode: resolvedManifest.versionCode,
+            runtimeVersionCode: snapshot.runtimeVersionCode,
+            suppressedReason,
+            manualCheck: Boolean(options?.manual),
+            rollbackSourceVersionCode:
+              resolvedManifest.rollbackToPrevious?.sourceVersionCode ?? null,
+          },
+        );
+        const { updateAvailable } = projection;
+        const rollbackEntry =
+          projection.exposeRollbackToPrevious && resolvedManifest.rollbackToPrevious
+            ? resolvedManifest.rollbackToPrevious
+            : null;
 
         const nextPreferences = normalizeAppUpdatePreferences({
           ...snapshot.preferences,
@@ -505,9 +495,11 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
           activeManifestUrl: manifestUrl,
           latestManifest: resolvedManifest,
           availableManifest:
-            updateAvailable && suppressedReason === 'none'
+            projection.availableDisposition === 'expose-resolved-manifest'
               ? resolvedManifest
-              : (!updateAvailable || options?.manual ? null : current.availableManifest),
+              : projection.availableDisposition === 'clear-available-manifest'
+                ? null
+                : current.availableManifest,
           rollbackToPreviousEntry: rollbackEntry,
           checking: false,
           updateStage: 'idle',

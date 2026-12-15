@@ -1748,7 +1748,8 @@
         "src/lib/remote-window-message-chips.ts",
         "src/lib/remote-window-video-quality-chips.ts",
         "src/components/terminal/remote-window-bottom-docks-chips.ts",
-        "src/components/terminal/remote-window-surface-input-chips.ts"
+        "src/components/terminal/remote-window-surface-input-chips.ts",
+        "src/lib/remote-window-overlay-chips.ts"
       ]
     },
     {
@@ -1826,7 +1827,8 @@
         "src/lib/zterm-verification-download-link.test.ts",
         "src/lib/plugin-file-browser/",
         "src/lib/file-transfer-session-chips.ts",
-        "src/components/terminal/file-transfer-sheet-chips.ts"
+        "src/components/terminal/file-transfer-sheet-chips.ts",
+        "src/contexts/session-transfer-chips.ts"
       ]
     },
     {
@@ -1881,7 +1883,8 @@
         "src/lib/app-update-runtime.ts",
         "src/lib/app-update.ts",
         "src/lib/config-export.ts",
-        "src/lib/plugin-settings-update/"
+        "src/lib/plugin-settings-update/",
+        "src/lib/app-update-chips.ts"
       ]
     },
     {
