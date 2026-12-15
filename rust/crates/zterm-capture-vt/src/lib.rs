@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::ffi::{c_void, CStr};
 #[cfg(target_os = "macos")]
 use std::os::raw::c_char;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -344,14 +344,15 @@ struct FrameQueueState {
 
 /// Reference-integrity encoded video queue:
 /// - NEVER drops or overwrites an IDR keyframe with a P-frame.
-/// - Preserves strict FIFO P-frame order across normal bursts.
+/// - Preserves strict FIFO P-frame order across normal bursts (up to 6 frames).
 /// - On genuine backpressure overflow, drops stale P-frames, gates further P-frames
-///   until a fresh IDR arrives. Wake the consumer even if the queue is empty.
+///   until a fresh IDR arrives, and signals `needs_keyframe` so the encoder emits an
+///   immediate IDR.
 pub struct LatestFrameSlot {
     inner: Mutex<FrameQueueState>,
     cv: Condvar,
     dropped_frames: AtomicU64,
-    keyframe_serial: AtomicU64,
+    needs_keyframe: AtomicBool,
     closed: Mutex<bool>,
 }
 
@@ -368,7 +369,7 @@ impl LatestFrameSlot {
             }),
             cv: Condvar::new(),
             dropped_frames: AtomicU64::new(0),
-            keyframe_serial: AtomicU64::new(0),
+            needs_keyframe: AtomicBool::new(false),
             closed: Mutex::new(false),
         })
     }
@@ -377,7 +378,6 @@ impl LatestFrameSlot {
         let mut guard = self.inner.lock().unwrap();
         if *self.closed.lock().unwrap() { return; }
         if frame.is_keyframe {
-            self.keyframe_serial.fetch_add(1, Ordering::Release);
             // A fresh IDR is self-contained: supersede any stale queued frames cleanly
             // without breaking the H.264/HEVC reference chain.
             if !guard.queue.is_empty() {
@@ -386,6 +386,7 @@ impl LatestFrameSlot {
                 guard.queue.clear();
             }
             guard.awaiting_keyframe = false;
+            self.needs_keyframe.store(false, Ordering::Relaxed);
             guard.queue.push_back(frame);
             self.cv.notify_one();
             return;
@@ -405,7 +406,7 @@ impl LatestFrameSlot {
 
         // Queue overflow on a P-frame: NEVER evict a queued IDR keyframe!
         // Keep any queued IDR at the front, drop trailing P-frames, gate further
-        // P-frames until a fresh IDR arrives.
+        // P-frames until a fresh IDR arrives, and request an immediate IDR.
         let has_front_idr = guard.queue.front().map_or(false, |f| f.is_keyframe);
         if has_front_idr {
             let removed = guard.queue.len().saturating_sub(1);
@@ -419,18 +420,11 @@ impl LatestFrameSlot {
                 .fetch_add((removed + 1) as u64, Ordering::Relaxed);
         }
         guard.awaiting_keyframe = true;
+        self.needs_keyframe.store(true, Ordering::Relaxed);
         self.cv.notify_one();
     }
 
     pub fn take_blocking(&self) -> Option<EncodedFrame> {
-        self.take_next(None)
-    }
-
-    pub fn take_with_recovery(&self, mut recover: impl FnMut() -> std::time::Duration) -> Option<EncodedFrame> {
-        self.take_next(Some(&mut recover))
-    }
-
-    fn take_next(&self, mut recover: Option<&mut dyn FnMut() -> std::time::Duration>) -> Option<EncodedFrame> {
         let mut guard = self.inner.lock().unwrap();
         loop {
             if let Some(frame) = guard.queue.pop_front() {
@@ -439,28 +433,12 @@ impl LatestFrameSlot {
             if *self.closed.lock().unwrap() {
                 return None;
             }
-            if guard.awaiting_keyframe {
-                if let Some(request) = recover.as_mut() {
-                    // A capture callback may synchronously push an IDR. Never hold
-                    // the queue lock across the encoder call or miss its wakeup.
-                    drop(guard);
-                    let wait = request();
-                    guard = self.cv.wait_timeout_while(self.inner.lock().unwrap(), wait, |q| {
-                        q.awaiting_keyframe && !*self.closed.lock().unwrap()
-                    }).unwrap().0;
-                    continue;
-                }
-            }
             guard = self.cv.wait(guard).unwrap();
         }
     }
 
-    pub fn awaiting_keyframe(&self) -> bool {
-        self.inner.lock().unwrap().awaiting_keyframe
-    }
-
-    pub fn keyframe_serial(&self) -> u64 {
-        self.keyframe_serial.load(Ordering::Acquire)
+    pub fn take_needs_keyframe(&self) -> bool {
+        self.needs_keyframe.swap(false, Ordering::Relaxed)
     }
 
     pub fn close(&self) {
@@ -505,24 +483,6 @@ mod slot_tests {
     }
 
     #[test]
-    fn empty_overflow_recovers_without_another_producer_frame() {
-        let slot = LatestFrameSlot::new();
-        for i in 0..=LatestFrameSlot::MAX_QUEUED_FRAMES {
-            slot.push(mk_frame(i as i64, false));
-        }
-        let mut calls = 0;
-        let frame = slot.take_with_recovery(|| {
-            calls += 1;
-            slot.push(mk_frame(88, false));
-            slot.push(mk_frame(89, true));
-            std::time::Duration::from_secs(1)
-        }).unwrap();
-        assert_eq!((calls, frame.pts_us, frame.is_keyframe), (1, 89, true));
-        slot.close();
-        assert!(slot.take_with_recovery(|| panic!("closed")).is_none());
-    }
-
-    #[test]
     fn p_frames_never_overwrite_queued_idr_keyframe() {
         let slot = LatestFrameSlot::new();
         slot.push(mk_frame(1, true));
@@ -533,7 +493,7 @@ mod slot_tests {
         let first = slot.take_blocking().unwrap();
         assert!(first.is_keyframe);
         assert_eq!(first.pts_us, 1);
-        assert!(slot.awaiting_keyframe());
+        assert!(slot.take_needs_keyframe());
     }
 
     #[test]
@@ -543,7 +503,7 @@ mod slot_tests {
         for i in 1..=overflow_count {
             slot.push(mk_frame(i, false));
         }
-        assert!(slot.awaiting_keyframe());
+        assert!(slot.take_needs_keyframe());
         // Subsequent orphaned P-frame must be rejected.
         slot.push(mk_frame(overflow_count + 1, false));
         // Fresh IDR clears gate and is delivered immediately.
@@ -676,18 +636,6 @@ struct CallbackState {
     last_keyframe: Mutex<Option<EncodedFrame>>,
     last_error: Mutex<Option<String>>,
     on_audio: Option<AudioPcmCallback>,
-}
-
-impl CallbackState {
-    fn replay_if_still(&self, sub: &Arc<LatestFrameSlot>, serial: u64) {
-        // Serialize with on_nalu_trampoline, including the serial check.
-        let cached = self.last_keyframe.lock().unwrap();
-        if sub.keyframe_serial() == serial {
-            if let Some(kf) = cached.as_ref() {
-                sub.push(kf.clone());
-            }
-        }
-    }
 }
 
 extern "C" fn on_audio_trampoline(ctx: *mut c_void, ptr: *const i16, len: usize, sample_rate: u32) {
@@ -953,14 +901,12 @@ impl CaptureVtSession {
     }
 
     pub fn switch_target(&self, target_pid: i32, target_window_id: u32) {
-        self.state.last_keyframe.lock().unwrap().take();
         unsafe {
             zterm_vt_switch_target(self.handle, target_pid, target_window_id);
         }
     }
 
     pub fn set_source_rect(&self, x: f64, y: f64, w: f64, h: f64) {
-        self.state.last_keyframe.lock().unwrap().take();
         let mut canvas = self.canvas.lock().unwrap();
         *canvas = fit_canvas(self.canvas_budget, w, h);
         unsafe {
@@ -968,8 +914,11 @@ impl CaptureVtSession {
         }
     }
 
-    pub fn replay_if_still(&self, sub: &Arc<LatestFrameSlot>, serial: u64) {
-        self.state.replay_if_still(sub, serial);
+    pub fn replay_last_keyframe_to(&self, sub: &Arc<LatestFrameSlot>) {
+        if let Some(kf) = self.state.last_keyframe.lock().unwrap().clone() {
+            sub.push(kf);
+        }
+        self.force_keyframe();
     }
 
     pub fn subscribe(&self) -> Arc<LatestFrameSlot> {
@@ -1010,33 +959,6 @@ impl Drop for CaptureVtSession {
             self.handle = std::ptr::null_mut();
         }
     }
-}
-
-#[test]
-fn static_replay_only_reaches_stalled_subscriber_and_never_replaces_fresh_idr() {
-    let a = LatestFrameSlot::new();
-    let b = LatestFrameSlot::new();
-    let state = Box::new(CallbackState {
-        slot: LatestFrameSlot::new(),
-        subscribers: Arc::new(Mutex::new(vec![a.clone(), b.clone()])),
-        last_keyframe: Mutex::new(None),
-        last_error: Mutex::new(None),
-        on_audio: None,
-    });
-    let ctx = (&*state as *const CallbackState) as *mut c_void;
-    let frame = [1u8, 2, 3];
-    let deliver = |pts| on_nalu_trampoline(ctx, frame.as_ptr(), frame.len(), pts, true, 64, 64);
-    deliver(100);
-    assert_eq!(a.take_blocking().unwrap().pts_us, 100);
-    let serial = a.keyframe_serial();
-    state.replay_if_still(&a, serial);
-    assert_eq!(a.keyframe_serial(), serial + 1);
-    assert_eq!(b.keyframe_serial(), serial);
-    let next = a.keyframe_serial();
-    deliver(200);
-    state.replay_if_still(&a, next);
-    assert_eq!(a.keyframe_serial(), next + 1);
-    assert_eq!(a.take_blocking().unwrap().pts_us, 200);
 }
 
 #[test]
