@@ -699,6 +699,9 @@ pub(crate) async fn handle_start_v2(
             let multi_opt = tokio::task::spawn_blocking(move || {
                 let mut guard = ds.lock().ok()?;
                 guard.ensure_stage()?;
+                if workspace || independent_candidate {
+                    return guard.select_sources(&requested, &visible_siblings, protected);
+                }
                 guard.select_on_desktop(&targets_for_stage, &requested, &shared_anchors, &visible_siblings, protected)
             })
             .await
@@ -775,7 +778,7 @@ pub(crate) async fn handle_start_v2(
                 }
             } else {
                 schedule_desktop_stage_release_if_unused(state).await;
-                reject_unavailable_source(&req, out_tx, "无法安全排入固定格位，请检查窗口最小尺寸和可用格位");
+                reject_unavailable_source(&req, out_tx, "主机无法打开所选窗口，请刷新窗口列表后重新选择。");
                 return;
             }
         }
@@ -1240,12 +1243,6 @@ pub(crate) async fn handle_start_v2(
                         "webrtc state changed"
                     );
                     if s == RTCPeerConnectionState::Connected {
-                        webrtc.replay_keyframe_and_force().await;
-                        let webrtc_delayed = Arc::clone(&webrtc);
-                        tokio::spawn(async move {
-                            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-                            webrtc_delayed.force_keyframe().await;
-                        });
                         let _ = out_clone.send(json!({
                             "type": "remote-window-stream-status",
                             "payload": {

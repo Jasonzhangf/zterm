@@ -188,16 +188,21 @@ impl WebRtcStreamSession {
             .add_track(Arc::clone(&video_track) as Arc<dyn TrackLocal + Send + Sync>)
             .await?;
 
-        if let Some(cap_for_rtcp) = shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::clone) {
-            let pacer_for_rtcp = Arc::clone(&pacer_bps);
+        let recovery = Arc::new(RecoveryGate::default());
+        let cap = shared_capture.as_ref().or(owned_capture.as_ref()).ok_or_else(|| anyhow::anyhow!("missing capture"))?;
+        let feedback = Arc::new(std::sync::Mutex::new(VideoQosController::new(
+            initial_pacer_bps, cap.max_fps(),
+        )));
+        let pump_pacer = Arc::clone(&pacer_bps);
+        {
+            let cap_for_rtcp = Arc::clone(cap);
             let slot_for_rtcp = Arc::clone(&slot);
+            let pacer_for_rtcp = Arc::clone(&pacer_bps);
+            let feedback = Arc::clone(&feedback);
+            let recovery = Arc::clone(&recovery);
             tokio::spawn(async move {
                 let mut last_pli = Instant::now() - Duration::from_secs(10);
                 let mut consecutive_plis: u32 = 0;
-                let initial_bps = cap_for_rtcp.max_bitrate_bps().max(1_200_000);
-                let initial_fps = cap_for_rtcp.max_fps().clamp(5, 60);
-                let mut qos = VideoQosController::new(initial_bps, initial_fps);
-                pacer_for_rtcp.store(compute_stream_pacer_bps(qos.current_bitrate_bps(), relay_only), Ordering::Relaxed);
 
                 while let Ok((packets, _)) = rtp_sender.read_rtcp().await {
                     // 1. Single-owner VideoQoS controller (RustDesk video_qos.rs model):
@@ -217,30 +222,8 @@ impl WebRtcStreamSession {
                             }
                         }
                     }
-                    if let Some((frac, jitter_ms)) = sample {
-                        let ceiling_bps = cap_for_rtcp.max_bitrate_bps().max(1_200_000);
-                        let ceiling_fps = cap_for_rtcp.max_fps().clamp(5, 60);
-                        if let Some((next_bps, next_fps, reason)) =
-                            qos.on_rtcp_sample(frac, jitter_ms, ceiling_bps, ceiling_fps, Instant::now())
-                        {
-                            // Multi-client isolation: only adjust the shared hardware encoder
-                            // bitrate/FPS when this subscriber has exclusive ownership. When multiple
-                            // subscribers share an encoder, adjust only this subscriber's isolated
-                            // RTP pacer so one congested client never crushes other clients.
-                            if cap_for_rtcp.subscriber_count() <= 1 {
-                                cap_for_rtcp.apply_congestion_encoding(next_bps, next_fps);
-                            }
-                            pacer_for_rtcp.store(compute_stream_pacer_bps(next_bps, relay_only), Ordering::Relaxed);
-                            tracing::info!(
-                                loss_pct = ((frac as f64 / 255.0) * 100.0) as u32,
-                                jitter_ms,
-                                bitrate_kbps = next_bps / 1000,
-                                fps = next_fps,
-                                shared_subs = cap_for_rtcp.subscriber_count(),
-                                reason,
-                                "VideoQoS adjusted VBR bitrate and FPS"
-                            );
-                        }
+                    if sample.is_some() {
+                        feedback.lock().unwrap().adjust(sample, &cap_for_rtcp, &pacer_for_rtcp, relay_only);
                     }
 
                     // 2. Faster PLI/FIR recovery (900ms initial cooldown instead of 2500ms).
@@ -260,28 +243,11 @@ impl WebRtcStreamSession {
                     } else {
                         Duration::from_millis(900)
                     };
-                    if elapsed >= cooldown {
+                    if elapsed >= cooldown && recovery.claim(Instant::now()).is_ok() {
                         last_pli = Instant::now();
                         consecutive_plis = consecutive_plis.saturating_add(1);
-                        // Avoid double-IDR bursts (cached IDR + fresh IDR back-to-back) which
-                        // overwhelm Wi-Fi / TURN UDP buffers and trigger 70-90% loss spirals.
-                        // Replay cached IDR on first PLI for instant static-screen recovery;
-                        // force a single fresh keyframe at the current VBR bitrate otherwise.
-                        if consecutive_plis == 1 {
-                            tracing::info!(
-                                consecutive_plis,
-                                cooldown_ms = cooldown.as_millis() as u64,
-                                "received RTCP PLI/FIR from peer, replaying cached IDR"
-                            );
-                            cap_for_rtcp.replay_last_keyframe_to(&slot_for_rtcp);
-                        } else {
-                            tracing::info!(
-                                consecutive_plis,
-                                cooldown_ms = cooldown.as_millis() as u64,
-                                "received RTCP PLI/FIR from peer, forcing fresh keyframe"
-                            );
-                            cap_for_rtcp.force_keyframe();
-                        }
+                        tracing::info!(consecutive_plis, "RTCP PLI/FIR requesting one fresh keyframe");
+                        request_recovery(&cap_for_rtcp, &slot_for_rtcp, &tokio::runtime::Handle::current());
                     }
                 }
             });
@@ -303,12 +269,14 @@ impl WebRtcStreamSession {
         let progress = Arc::clone(&sent);
         let source = shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::downgrade);
         let dc_tx = event_tx.clone();
+        let dc_recovery = Arc::clone(&recovery);
+        let dc_slot = Arc::clone(&slot);
         dc.on_message(Box::new(move |msg: DataChannelMessage| {
             let tx = dc_tx.clone();
             if let Some(keyframe) = media_request(&msg.data) {
-                if keyframe {
+                if keyframe && dc_recovery.claim(Instant::now()).is_ok() {
                     if let Some(capture) = source.as_ref().and_then(|weak| weak.upgrade()) {
-                        capture.force_keyframe();
+                        request_recovery(&capture, &dc_slot, &tokio::runtime::Handle::current());
                     }
                 }
                 let channel = weak_dc.upgrade();
@@ -366,17 +334,18 @@ impl WebRtcStreamSession {
         let cap_for_state = shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::clone);
         let pc_for_state = Arc::downgrade(&pc);
         let connected_for_state = Arc::clone(&is_connected);
+        let state_slot = Arc::clone(&slot);
         pc.on_peer_connection_state_change(Box::new(move |s| {
             let tx = state_tx.clone();
             let cap_connected = cap_for_state.clone();
+            let state_slot = Arc::clone(&state_slot);
             let pc_weak = pc_for_state.clone();
             let connected_flag = Arc::clone(&connected_for_state);
             Box::pin(async move {
                 if s == RTCPeerConnectionState::Connected {
                     connected_flag.store(true, Ordering::Release);
                     if let Some(cap) = cap_connected {
-                        cap.force_keyframe();
-                        tracing::info!("webrtc connected: forced immediate IDR keyframe");
+                        request_recovery(&cap, &state_slot, &tokio::runtime::Handle::current());
                     }
                     if let Some(pc_ref) = pc_weak.upgrade() {
                         if let Some(pair) = pc_ref.sctp().transport().ice_transport().get_selected_candidate_pair().await {
@@ -418,15 +387,21 @@ impl WebRtcStreamSession {
                 let mut last_ts = Instant::now();
                 let mut last_pts_us: Option<i64> = None;
                 let mut sent_frames: u64 = 0;
-                while let Some(frame) = slot_clone.take_blocking() {
+                while let Some(frame) = slot_clone.take_with_recovery(|| {
+                    let now = Instant::now();
+                    if let Err(wait) = recovery.claim(now) {
+                        return wait;
+                    }
+                    if let Some(cap) = &cap_for_pump {
+                        feedback.lock().unwrap().adjust(None, cap, &pump_pacer, relay_only);
+                        if slot_clone.awaiting_keyframe() {
+                            request_recovery(cap, &slot_clone, &rt_handle);
+                        }
+                    }
+                    RecoveryGate::INTERVAL
+                }) {
                     if !connected_for_pump.load(Ordering::Acquire) {
                         continue;
-                    }
-                    if slot_clone.take_needs_keyframe() {
-                        if let Some(ref cap) = cap_for_pump {
-                            cap.force_keyframe();
-                            tracing::info!("encoded queue overflow: forced immediate IDR keyframe");
-                        }
                     }
                     let now = Instant::now();
                     let wall_dur = now
@@ -521,12 +496,6 @@ impl WebRtcStreamSession {
         }
     }
 
-    pub async fn replay_keyframe_and_force(&self) {
-        if let Some(cap) = self.capture.lock().await.as_ref() {
-            cap.replay_last_keyframe_to(&self.slot);
-        }
-    }
-
     pub fn dropped_frames(&self) -> u64 {
         self.slot.dropped_count()
     }
@@ -564,6 +533,39 @@ fn compute_stream_pacer_bps(encoder_bitrate_bps: u32, relay_only: bool) -> u64 {
     }
 }
 
+fn request_recovery(cap: &Arc<CaptureVtSession>, slot: &Arc<LatestFrameSlot>, rt: &tokio::runtime::Handle) {
+    let serial = slot.keyframe_serial();
+    cap.force_keyframe();
+    let (capture, target) = (Arc::downgrade(cap), Arc::downgrade(slot));
+    rt.spawn(async move {
+        // Static SCWindows may not produce another sample. Only the requesting
+        // subscriber needs a replay, and only if no fresh keyframe arrived.
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        if let (Some(cap), Some(slot)) = (capture.upgrade(), target.upgrade()) {
+            #[cfg(target_os = "macos")]
+            cap.replay_if_still(&slot, serial);
+            #[cfg(not(target_os = "macos"))]
+            if slot.keyframe_serial() == serial { cap.replay_last_keyframe_to(&slot); }
+        }
+    });
+}
+
+#[derive(Default)]
+struct RecoveryGate(std::sync::Mutex<Option<Instant>>);
+
+impl RecoveryGate {
+    const INTERVAL: Duration = Duration::from_millis(2500);
+    fn claim(&self, now: Instant) -> Result<(), Duration> {
+        let mut last = self.0.lock().unwrap();
+        if let Some(t) = *last {
+            let delay = Self::INTERVAL.saturating_sub(now.saturating_duration_since(t));
+            if !delay.is_zero() { return Err(delay); }
+        }
+        *last = Some(now);
+        Ok(())
+    }
+}
+
 /// Single-owner adaptive VBR QoS controller aligned with RustDesk `video_qos.rs`:
 /// - Uses actual RTCP packet loss (`fraction_lost`) for congestion detection (NOT VFR
 ///   interarrival jitter, which spikes on ScreenCaptureKit static-screen pauses even on 0%-loss LAN).
@@ -590,8 +592,18 @@ impl VideoQosController {
         }
     }
 
-    fn current_bitrate_bps(&self) -> u32 {
-        self.current_bitrate_bps
+    fn adjust(&mut self, sample: Option<(u8, u32)>, cap: &CaptureVtSession, pacer: &AtomicU64, relay: bool) {
+        let subscribers = cap.subscriber_count();
+        // Local queue pressure must not slow down an already backlogged shared
+        // subscriber's pacer or change the hardware rate for other viewers.
+        if sample.is_none() && subscribers > 1 { return; }
+        if let Some((bps, fps, reason)) = self.on_feedback(sample, cap.max_bitrate_bps(), cap.max_fps(), Instant::now()) {
+            if subscribers <= 1 {
+                cap.apply_congestion_encoding(bps, fps);
+            }
+            pacer.store(compute_stream_pacer_bps(bps, relay), Ordering::Relaxed);
+            tracing::info!(bps, fps, reason, subscribers, ?sample, "VideoQoS adjusted VBR bitrate and FPS");
+        }
     }
 
     fn step_down_fps(current: u32, steps: usize) -> u32 {
@@ -619,35 +631,39 @@ impl VideoQosController {
             .unwrap_or(cap)
     }
 
-    fn on_rtcp_sample(
+    #[cfg(test)]
+    fn on_rtcp_sample(&mut self, loss: u8, jitter: u32, bps: u32, fps: u32, now: Instant) -> Option<(u32,u32,&'static str)> {
+        self.on_feedback(Some((loss, jitter)), bps, fps, now)
+    }
+
+    fn on_feedback(
         &mut self,
-        fraction_lost: u8,
-        jitter_ms: u32,
+        sample: Option<(u8, u32)>,
         ceiling_bps: u32,
         ceiling_fps: u32,
         now: Instant,
     ) -> Option<(u32, u32, &'static str)> {
-        self.apply_rtcp(qos_fsm::VIDEO_QOS_TRANSITION_SPEC, fraction_lost, jitter_ms, ceiling_bps, ceiling_fps, now)
+        self.apply_feedback(qos_fsm::VIDEO_QOS_TRANSITION_SPEC, sample, ceiling_bps, ceiling_fps, now)
             .unwrap_or_else(|reason| {
-                tracing::error!(reason, "VideoQoS rejected RTCP sample");
+                tracing::error!(reason, "VideoQoS rejected feedback");
                 None
             })
     }
 
-    fn apply_rtcp(
+    fn apply_feedback(
         &mut self,
         rows: &[qos_fsm::VideoQosTransitionSpecRow],
-        fraction_lost: u8,
-        jitter_ms: u32,
+        sample: Option<(u8, u32)>,
         ceiling_bps: u32,
         ceiling_fps: u32,
         now: Instant,
     ) -> Result<Option<(u32, u32, &'static str)>, &'static str> {
+        let (fraction_lost, jitter_ms) = sample.unwrap_or_default();
         let plan = qos_fsm::evaluate_sample(rows, self.fsm_memory, qos_fsm::VideoQosSample {
             loss_pct: ((fraction_lost as u32 * 100) / 255) as u8,
             jitter_ms,
             now_ms: now.saturating_duration_since(self.epoch).as_millis() as u64,
-        })?;
+        }, sample.is_none())?;
         let floor = Self::FLOOR_BPS.min(ceiling_bps.max(500_000));
         let ceiling = ceiling_bps.max(floor);
         let fps_cap = ceiling_fps.clamp(Self::FPS_LADDER[0], 60);
@@ -689,6 +705,20 @@ mod qos_tests {
     use super::*;
 
     #[test]
+    fn queue_pressure_cuts_without_loss_and_coalesces_recovery() {
+        let mut qos = VideoQosController::new(8_000_000, 30);
+        let now = Instant::now();
+        assert_eq!(qos.on_feedback(None, 8_000_000, 30, now),
+            Some((6_000_000, 24, "queue-pressure-cut")));
+        assert_eq!(qos.on_feedback(None, 8_000_000, 30, now + Duration::from_secs(1)), None);
+        assert_eq!(qos.on_feedback(Some((0, 0)), 8_000_000, 30, now + Duration::from_secs(2)), None);
+        let gate = RecoveryGate::default();
+        assert!(gate.claim(now).is_ok());
+        assert!(gate.claim(now + Duration::from_millis(810)).is_err());
+        assert!(gate.claim(now + Duration::from_secs(3)).is_ok());
+    }
+
+    #[test]
     fn media_commands_are_distinct_from_remote_input() {
         assert_eq!(media_request(b"zterm-media-v1:sample"), Some(false));
         assert_eq!(media_request(b"zterm-media-v1:keyframe"), Some(true));
@@ -709,11 +739,11 @@ mod qos_tests {
         severe.emit = "changed-by-table";
         let duplicate = *severe;
         rows.push(duplicate);
-        assert_eq!(qos.apply_rtcp(&rows, 25, 5, 2_000_000, 15, now), Err("TABLE_RULE_AMBIGUOUS"));
+        assert_eq!(qos.apply_feedback(&rows, Some((25, 5)), 2_000_000, 15, now), Err("TABLE_RULE_AMBIGUOUS"));
         assert_eq!((qos.fsm_memory, qos.current_bitrate_bps, qos.current_fps), (before, 4_000_000, 30));
         rows.pop();
         rows.reverse();
-        assert_eq!(qos.apply_rtcp(&rows, 25, 5, 4_000_000, 30, now), Ok(Some((3_400_000, 24, "changed-by-table"))));
+        assert_eq!(qos.apply_feedback(&rows, Some((25, 5)), 4_000_000, 30, now), Ok(Some((3_400_000, 24, "changed-by-table"))));
         assert_eq!(qos.fsm_memory.state, qos_fsm::VideoQosState::ModerateTrimmed);
     }
 
@@ -734,7 +764,7 @@ mod qos_tests {
         assert_eq!(qos.on_rtcp_sample(0, 10, 4_000_000, 30, t0), None);
         assert_eq!(qos.on_rtcp_sample(0, 113, 4_000_000, 30, t0 + Duration::from_secs(1)), None);
         assert_eq!(qos.on_rtcp_sample(0, 120, 4_000_000, 30, t0 + Duration::from_secs(2)), None);
-        assert_eq!(qos.current_bitrate_bps(), 4_000_000);
+        assert_eq!(qos.current_bitrate_bps, 4_000_000);
     }
 
     #[test]
