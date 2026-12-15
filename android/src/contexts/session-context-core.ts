@@ -235,6 +235,7 @@ export interface SessionContextValue {
     onProgress?: (progress: RemoteScreenshotStatusPayload) => void,
     request?: Omit<RemoteScreenshotRequestPayload, 'requestId'>,
   ) => Promise<RemoteScreenshotCapture>;
+  requestRemoteClipboardText: (sessionId: string) => Promise<string>;
   requestRemoteWindowTargets: (sessionId: string) => Promise<RemoteWindowStreamTargetsResponsePayload>;
   requestRemoteWindowStreamStart: (
     sessionId: string,

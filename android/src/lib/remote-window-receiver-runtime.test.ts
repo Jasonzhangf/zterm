@@ -40,6 +40,7 @@ class MockRTCPeerConnection {
   remoteDescription: RTCSessionDescriptionInit | null = null;
   onicecandidate: ((event: RTCPeerConnectionIceEvent) => void) | null = null;
   ontrack: ((event: RTCTrackEvent) => void) | null = null;
+  ondatachannel: ((event: RTCDataChannelEvent) => void) | null = null;
   onconnectionstatechange: (() => void) | null = null;
   transceivers: Array<{ mid: string | null }> = [];
   addTransceiver = vi.fn(() => {
@@ -1255,13 +1256,27 @@ describe('remote window receiver runtime', () => {
       }],
     ]);
     peer.getStats.mockResolvedValue(inbound(10, 10));
+    const channel = { label: 'zterm-input', readyState: 'open', bufferedAmount: 0, send: vi.fn(), onmessage: null as null | ((e: MessageEvent) => void) };
+    peer.ondatachannel?.({ channel } as unknown as RTCDataChannelEvent);
+    const legacy = inbound(10, 10);
+    legacy.set('remote-main', { type: 'remote-outbound-rtp', kind: 'video', ssrc: 111, packetsSent: 42 });
+    legacy.set('remote-other', { type: 'remote-outbound-rtp', kind: 'video', ssrc: 222, packetsSent: 900 });
+    peer.getStats.mockResolvedValueOnce(legacy);
+    expect((await result.readMediaActivity?.())?.packetsSent).toBe(42);
+    expect(channel.send).not.toHaveBeenCalled();
+    channel.onmessage?.(new MessageEvent('message', { data: 'zterm-media-v1:12' }));
     await expect(result.readMediaActivity?.()).resolves.toMatchObject({
       streamId: offer.streamId,
       lane: 'focus',
       mediaEpoch: 0,
       trackId: track.id,
       bytesReceived: 200,
+      framesDecoded: 10,
+      framesSent: 12,
     });
+    expect(channel.send).toHaveBeenCalledWith('zterm-media-v1:sample');
+    channel.onmessage?.(new MessageEvent('message', { data: 'zterm-media-v1:invalid' }));
+    expect((await result.readMediaActivity?.())?.framesSent).toBe(12);
     peer.getStats.mockResolvedValue(inbound(10));
     await runtime.getStatsSample(offer.streamId, 'focus');
     now = 3_000;

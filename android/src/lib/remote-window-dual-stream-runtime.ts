@@ -13,7 +13,7 @@ export type RemoteWindowDualStreamPhase =
   | 'error';
 
 export interface RemoteWindowDualStreamError {
-  code: 'stale-focus-result' | 'invalid-focus-result' | 'focus-update-error';
+  code: 'stale-focus-result' | 'invalid-focus-result' | 'focus-update-error' | 'workspace-stream-mismatch';
   message: string;
 }
 
@@ -25,6 +25,8 @@ export interface RemoteWindowDualStreamState {
   /** A superseded request was accepted, so the old input target is no longer known. */
   unresolvedAcceptance?: boolean;
   focusStreamId: string | null;
+  /** Only a matching stream acceptance or focus-ready reply advances this revision. */
+  workspaceReceipt?: { slotId: string; sessionId: string; streamId: string; revision: number };
   overviewCropTargetId: string | null;
   error: RemoteWindowDualStreamError | null;
 }
@@ -39,7 +41,14 @@ interface DualStreamMemory extends RemoteWindowDualStreamState {
   state: RemoteWindowDualStreamPhase;
 }
 
+interface WorkspaceStreamAcceptance {
+  slotId: string; sessionId: string; streamId: string; targetId: string;
+  returnedStreamId: string; returnedTargetId?: string; returnedOfferStreamId?: string;
+  atlas: boolean; receiverAttached: boolean;
+}
+
 type DualStreamEvent =
+  | { type: 'WORKSPACE_STREAM_ACCEPTED'; result: WorkspaceStreamAcceptance }
   | { type: 'BEGIN_SWITCH'; targetId: string }
   | { type: 'SHOW_OVERVIEW_CROP'; targetId: string; cropTargetId: string }
   | { type: 'MARK_FOCUS_UPDATING' }
@@ -53,6 +62,40 @@ export const REMOTE_WINDOW_DUAL_STREAM_TRANSITION_TABLE: readonly FsmTransitionR
   DualStreamMemory,
   DualStreamEvent
 >[] = [
+  // Older single-focus transports bind the receiver to the requested target and
+  // return only the receiver and stream ID. An atlas needs the explicit offer.
+  {
+    from: '*',
+    on: 'WORKSPACE_STREAM_ACCEPTED',
+    guard: (_m, e) => {
+      if (e.type !== 'WORKSPACE_STREAM_ACCEPTED') return false;
+      const r = e.result;
+      return Boolean(r.slotId && r.sessionId && r.targetId && r.streamId && r.streamId === r.returnedStreamId
+        && ((r.returnedTargetId === r.targetId && r.returnedOfferStreamId === r.streamId)
+          || (!r.atlas && r.receiverAttached && r.returnedTargetId === undefined && r.returnedOfferStreamId === undefined)));
+    },
+    to: 'focus-committed',
+    reduce: (m, e) => {
+      if (e.type !== 'WORKSPACE_STREAM_ACCEPTED') return m;
+      const { slotId, sessionId, streamId, targetId } = e.result;
+      const revision = m.revision + 1;
+      return {
+        ...m, state: 'focus-committed', phase: 'focus-committed', revision,
+        activeTargetId: targetId, focusStreamId: streamId, workspaceReceipt: { slotId, sessionId, streamId, revision },
+        unresolvedAcceptance: false, pendingTargetId: null, overviewCropTargetId: null, error: null,
+      };
+    },
+  },
+  {
+    from: '*',
+    on: 'WORKSPACE_STREAM_ACCEPTED',
+    to: 'error',
+    reduce: m => ({
+      ...m, state: 'error', phase: 'error', revision: m.revision + 1,
+      activeTargetId: null, pendingTargetId: null, focusStreamId: null, workspaceReceipt: undefined,
+      overviewCropTargetId: null, error: { code: 'workspace-stream-mismatch', message: '串流确认与工作区目标不一致' },
+    }),
+  },
   // BEGIN_SWITCH: empty targetId -> error
   {
     from: '*',
@@ -154,6 +197,7 @@ export const REMOTE_WINDOW_DUAL_STREAM_TRANSITION_TABLE: readonly FsmTransitionR
       state: 'focus-committed',
       phase: 'focus-committed',
       activeTargetId: m.pendingTargetId,
+      ...(m.workspaceReceipt ? { workspaceReceipt: { ...m.workspaceReceipt, revision: m.revision } } : {}),
       unresolvedAcceptance: false,
       pendingTargetId: null,
       overviewCropTargetId: null,
@@ -203,6 +247,10 @@ function runDualStreamEvent(
   }
   const { state: _ignored, ...next } = result.memory;
   return next;
+}
+
+export function acceptWorkspaceStreamFocus(state: RemoteWindowDualStreamState, result: WorkspaceStreamAcceptance) {
+  return runDualStreamEvent(state, { type: 'WORKSPACE_STREAM_ACCEPTED', result });
 }
 
 export function beginRemoteWindowDualStreamSwitch(

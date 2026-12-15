@@ -51,14 +51,15 @@ describe('remote-window-input-mapping', () => {
     ]);
   });
 
-  it('preserves native keyboard modifier state for remote windows', () => {
+  it.each(['c', 'v', 'a'])('preserves the remote selection by dispatching command-%s without committed text', key => {
+    const code = 'Key' + key.toUpperCase();
     expect(buildRemoteWindowKeyboardInputEvents({
-      key: 'a',
-      code: 'KeyA',
+      key,
+      code,
       metaKey: true,
     })).toEqual([
-      { kind: 'key', phase: 'down', key: 'a', code: 'KeyA', text: 'a', metaKey: true, altKey: false, ctrlKey: false, shiftKey: false },
-      { kind: 'key', phase: 'up', key: 'a', code: 'KeyA', metaKey: true, altKey: false, ctrlKey: false, shiftKey: false },
+      { kind: 'key', phase: 'down', key, code, metaKey: true, altKey: false, ctrlKey: false, shiftKey: false },
+      { kind: 'key', phase: 'up', key, code, metaKey: true, altKey: false, ctrlKey: false, shiftKey: false },
     ]);
   });
 });

@@ -435,8 +435,8 @@ mod tests {
     fn ontology_catalog_and_compiled_chip_graphs_bind_and_inspect_cleanly() {
         let inspected = dagpipe_inspect_json().expect("dagpipe inspect");
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 4);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 10);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 9);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 11);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 10);
         assert_eq!(inspected["permissions"].as_array().unwrap().len(), 3);
         assert_eq!(inspected["protocols"].as_array().unwrap().len(), 14);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 6);

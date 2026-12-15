@@ -1,5 +1,8 @@
 {
   "name": "@zterm/v2-board",
+  "dependencies": {
+    "@zterm/shared": "workspace:*"
+  },
   "private": true,
   "type": "module",
   "scripts": {

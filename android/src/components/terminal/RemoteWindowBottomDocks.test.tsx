@@ -134,6 +134,32 @@ describe('landscape floating docks through the public components', () => {
     });
   }
 
+  it.each(['工具', '输入'])('keeps %s vertical drag local, suppresses its release click and restores the corner', label => {
+    const props = createProps({ openCorner: null, onToggleCorner: vi.fn(), onInputExpandedChange: vi.fn(), onBottomOcclusionChange: vi.fn() });
+    const panel = (openCorner: 'tools' | 'input' | null) => <div data-workspace-controls="">
+      <RemoteWindowBottomDocks {...props} openCorner={openCorner} />
+    </div>;
+    const { rerender, container } = render(panel(null));
+    const pill = screen.getByRole('button', { name: label });
+    vi.spyOn(container.firstElementChild!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 350, 400));
+    vi.spyOn(pill, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 440, 64, 48));
+    pointer(pill, 'pointerdown', 20, 450);
+    pointer(pill, 'pointermove', 150, 380);
+    pointer(pill, 'pointerup', 150, 380);
+    fireEvent.click(pill);
+    expect(props.onToggleCorner).not.toHaveBeenCalled();
+    expect(pill.style.translate).toBe('0 -70px');
+    pointer(pill, 'pointerdown', 20, 380);
+    pointer(pill, 'pointerup', 20, 380);
+    fireEvent.click(pill);
+    const open = label === '工具' ? 'tools' : 'input';
+    expect(props.onToggleCorner).toHaveBeenCalledWith(open);
+    rerender(panel(open));
+    if (open === 'tools') expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(0);
+    rerender(panel(null));
+    expect(screen.getByRole('button', { name: label }).style.translate).toBe('');
+  });
+
   it('uses the same flat actions for streamed shortcuts and the composer', () => {
     render(<RemoteWindowBottomDocks {...floatingProps()} />);
     const bar = screen.getByTestId('remote-window-quickbar');
@@ -303,6 +329,33 @@ describe('landscape floating docks through the public components', () => {
 });
 
 describe('RemoteWindow four-corner dock access', () => {
+  it.each(['harmony', 'android'])('follows remote editable hits and misses without losing the draft on %s', platform => {
+    const show = vi.fn(() => document.activeElement);
+    const hide = vi.fn(() => document.activeElement);
+    if (platform === 'harmony') vi.stubGlobal('ZTermHarmonyKeyboard', { show, hide });
+    function Harness({ focus, blur }: { focus: number; blur: number }) {
+      return <RemoteWindowBottomDocks {...createProps({
+        ...useCornerProps(), workspace: true,
+        remoteTextInputFocusNonce: focus, remoteTextInputBlurNonce: blur,
+      })} />;
+    }
+    const { rerender } = render(<Harness focus={0} blur={0} />);
+    rerender(<Harness focus={1} blur={0} />);
+    const editor = screen.getByRole('textbox');
+    expect(document.activeElement).toBe(editor);
+    fireEvent.change(editor, { target: { value: 'unsent' } });
+    rerender(<Harness focus={1} blur={1} />);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(platform === 'harmony' ? hide : Keyboard.hide).toHaveBeenCalledTimes(1);
+    if (platform === 'harmony') {
+      expect(hide.mock.results[0].value).toBe(editor);
+      expect(Keyboard.hide).not.toHaveBeenCalled();
+    }
+    rerender(<Harness focus={2} blur={1} />);
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('unsent');
+    expect(platform === 'harmony' ? show : Keyboard.show).toHaveBeenCalledTimes(2);
+  });
   function useCornerProps() {
     const { openCorner, toggleCorner, setInputExpanded } = useRemoteWindowBackNavigation({
       active: false, fullscreen: true, lockedToolbarRef: createRef<HTMLDivElement>(),
@@ -310,6 +363,47 @@ describe('RemoteWindow four-corner dock access', () => {
     });
     return { openCorner, onToggleCorner: toggleCorner, onInputExpandedChange: setInputExpanded };
   }
+
+  it.each(['harmony', 'capacitor'])('routes the first tap and repeated editor taps only to the focused composer on %s', platform => {
+    const show = vi.fn(() => document.activeElement);
+    if (platform === 'harmony') vi.stubGlobal('ZTermHarmonyKeyboard', { show });
+    const terminal = vi.fn();
+    function Harness() {
+      return <RemoteWindowBottomDocks {...createProps({
+        ...useCornerProps(), workspace: true, onRequestKeyboard: terminal,
+      })} />;
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '输入' }));
+    const editor = screen.getByRole('textbox');
+    expect(document.activeElement).toBe(editor);
+    expect(terminal).not.toHaveBeenCalled();
+    const request = platform === 'harmony' ? show : Keyboard.show;
+    expect(request).toHaveBeenCalledTimes(1);
+    fireEvent.click(editor);
+    expect(request).toHaveBeenCalledTimes(2);
+    editor.blur();
+    fireEvent.click(editor);
+    expect(document.activeElement).toBe(editor);
+    expect(request).toHaveBeenCalledTimes(3);
+    if (platform === 'harmony') {
+      expect(show.mock.results.map(result => result.value)).toEqual([editor, editor, editor]);
+      expect(Keyboard.show).not.toHaveBeenCalled();
+    }
+  });
+
+  it('does not request a keyboard while the workspace input is read-only', () => {
+    function Harness() {
+      return <RemoteWindowBottomDocks {...createProps({
+        ...useCornerProps(), workspace: true, sendInput: undefined,
+      })} />;
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '输入' }));
+    const editor = screen.getByRole('textbox');
+    fireEvent.click(editor);
+    expect(Keyboard.show).not.toHaveBeenCalled();
+  });
 
   it.each(['corner', 'remote'] as const)('focuses the composer immediately from %s and refocuses on a new remote tap', (entry) => {
     function Harness({ focus }: { focus: number }) {
@@ -359,6 +453,29 @@ describe('RemoteWindow four-corner dock access', () => {
     expect(sendInput).not.toHaveBeenCalled();
   });
 
+  it('leaves the tools open while scrolling shortcuts, then dismisses on a tap outside', () => {
+    function Tools() {
+      const { openCorner, toggleCorner } = useRemoteWindowBackNavigation({
+        active: true, fullscreen: true, lockedToolbarRef: createRef<HTMLDivElement>(),
+        shrinkFullscreen: vi.fn(), exitLocalStream: vi.fn(),
+      });
+      return <RemoteWindowBottomDocks {...createProps({
+        openCorner, onToggleCorner: toggleCorner, imeOpen: true, bottomInsetPx: 130,
+        renderStreamQuickBar: () => <RemoteWindowQuickBarBody shortcutsOnly />,
+      })} />;
+    }
+    render(<Tools />);
+    fireEvent.click(screen.getByRole('button', { name: '工具' }));
+    const dock = screen.getByTestId('remote-window-own-quickbar-dock');
+    expect(dock.style.width).toBe('calc(100% - 104px)');
+    expect(dock.style.maxHeight).toContain('180px');
+    fireEvent.pointerDown(screen.getByTestId('remote-window-tools-scroll'));
+    expect(screen.getByTestId('remote-window-corner-panel-tools')).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByTestId('remote-window-corner-panel-tools')).toBeNull();
+    expect(screen.getByTestId('remote-window-quickbar-toggle-pill')).toBeTruthy();
+  });
+
   it('opens Tools from its corner, then replaces Tools and the PC keyboard with Input', () => {
     function CornerDockHarness() {
       const corners = useCornerProps();
@@ -385,10 +502,15 @@ describe('RemoteWindow four-corner dock access', () => {
     expect(screen.queryByTestId('remote-window-quickbar-toggle-pill')).toBeNull();
     expect(within(toolsPanel).getByRole('button', { name: '工具' }).getAttribute('aria-expanded')).toBe('true');
     const toolStrip = within(toolsPanel).getByTestId('remote-window-tool-action-strip');
-    expect(toolStrip.style.overflowX).toBe('auto');
-    expect(toolStrip.style.flexWrap).toBe('nowrap');
+    expect(toolStrip.style.flexWrap).toBe('wrap');
+    const rows = within(toolsPanel).getByTestId('remote-window-tools-scroll');
+    expect(rows.style.overflowY).toBe('auto');
+    expect(rows.contains(toolStrip)).toBe(true);
+    expect(rows.contains(screen.getByTestId('remote-window-tools-collapse-bar'))).toBe(false);
     const quickBar = within(toolsPanel).getByTestId('remote-window-quickbar');
-    expect(getComputedStyle(quickBar).overflowX).toBe('auto');
+    expect(rows.contains(quickBar)).toBe(true);
+    expect(getComputedStyle(quickBar).flexWrap).toBe('wrap');
+    expect(getComputedStyle(quickBar).overflowX).not.toBe('auto');
     expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-row-1')).display).toBe('contents');
     fireEvent.click(within(toolsPanel).getByRole('button', { name: '工具' }));
     expect(screen.queryByTestId('remote-window-corner-panel-tools')).toBeNull();
@@ -513,6 +635,41 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(ImeAnchor.setEditorActive).toHaveBeenCalledWith({ active: true });
     fireEvent.change(restoredTextarea, { target: { value: 'after direct ime' } });
     expect(restoredTextarea.value).toBe('after direct ime');
+  });
+
+  it('keeps workspace drafts scoped and cancels a retry or delayed Enter across focus changes', () => {
+    const sendInput = vi.fn().mockReturnValue(true);
+    const props = createProps({ sendInput });
+    const other = { ...activeTarget, streamTargetId: 'app-window:102' };
+    const view = (target: typeof activeTarget) => <RemoteWindowBottomDocks {...props} workspace
+      activeTarget={target} openCorner="input" onInputExpandedChange={vi.fn()} />;
+    const { rerender } = render(view(activeTarget));
+    const input = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'draft A' } });
+    fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
+    const first = sendInput.mock.calls[0][1];
+    rerender(view(other));
+    expect(input.value).toBe('');
+    act(() => vi.advanceTimersByTime(3000));
+    expect(sendInput.mock.calls.map(([, payload]) => payload.event.phase)).toEqual(['down', 'up']);
+    fireEvent.change(input, { target: { value: 'draft B' } });
+    fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
+    const second = sendInput.mock.calls[2][1];
+    const ack = (sequence: string, targetId: string) => act(() => remoteWindowInputAckSignalChannel.publish({
+      sequence, streamId: 'stream-1', targetId, duplicate: false,
+    }));
+    ack(first.requestId, activeTarget.streamTargetId);
+    ack(second.requestId, activeTarget.streamTargetId);
+    expect(input.value).toBe('draft B');
+    ack(second.requestId, other.streamTargetId);
+    expect(input.value).toBe('');
+    rerender(view(activeTarget));
+    act(() => vi.advanceTimersByTime(3000));
+    expect(sendInput.mock.calls.map(([, payload]) => [payload.targetId, payload.event.phase])).toEqual([
+      [activeTarget.streamTargetId, 'down'], [activeTarget.streamTargetId, 'up'],
+      [other.streamTargetId, 'down'], [other.streamTargetId, 'up'],
+    ]);
+    expect(input.value).toBe('draft A');
   });
 
   it('persists unsent draft across unmount/remount, retries with same idempotency key, and clears only on ACK', () => {

@@ -188,6 +188,7 @@ fn reconcile_modifiers(
 
 pub enum InputCommand {
     Inject { event: RemoteWindowInputEvent },
+    InjectOrdered { event: RemoteWindowInputEvent, done: Box<dyn FnOnce() + Send> },
     ReleaseAll,
     Shutdown,
 }
@@ -209,6 +210,10 @@ impl InputExecutor {
 
     pub fn inject(&self, event: RemoteWindowInputEvent) {
         let _ = self.tx.send(InputCommand::Inject { event });
+    }
+
+    pub fn inject_ordered(&self, event: RemoteWindowInputEvent, done: impl FnOnce() + Send + 'static) {
+        let _ = self.tx.send(InputCommand::InjectOrdered { event, done: Box::new(done) });
     }
 
     pub fn release_all(&self) {
@@ -243,9 +248,9 @@ fn run_input_loop(rx: mpsc::Receiver<InputCommand>) {
         }
 
         // Coalesce consecutive Pointer { phase: "move" } events to the newest sample
-        let mut i = 0;
-        while i < batch.len() {
-            match &batch[i] {
+        let mut commands = batch.into_iter().peekable();
+        while let Some(command) = commands.next() {
+            match command {
                 InputCommand::Shutdown => {
                     release_held(source, &mut held_keys, &mut held_buttons);
                     if !source.is_null() {
@@ -253,28 +258,29 @@ fn run_input_loop(rx: mpsc::Receiver<InputCommand>) {
                     }
                     return;
                 }
-                    InputCommand::ReleaseAll => {
+                InputCommand::ReleaseAll => {
                     auto_mods.clear();
                     release_held(source, &mut held_keys, &mut held_buttons);
-                    i += 1;
+                }
+                InputCommand::InjectOrdered { event, done } => {
+                    execute_event(source, &event, &mut held_keys, &mut auto_mods, &mut held_buttons, &mut click_tracker);
+                    done();
                 }
                 InputCommand::Inject { event } => {
                     let is_move = matches!(
-                        event,
+                        &event,
                         RemoteWindowInputEvent::Pointer { phase, .. } if phase == "move"
                     );
-                    if is_move && i + 1 < batch.len() {
+                    if is_move {
                         let next_is_move = matches!(
-                            &batch[i + 1],
-                            InputCommand::Inject { event: RemoteWindowInputEvent::Pointer { phase, .. } } if phase == "move"
+                            commands.peek(),
+                            Some(InputCommand::Inject { event: RemoteWindowInputEvent::Pointer { phase, .. } }) if phase == "move"
                         );
                         if next_is_move {
-                            i += 1;
                             continue;
                         }
                     }
-                    execute_event(source, event, &mut held_keys, &mut auto_mods, &mut held_buttons, &mut click_tracker);
-                    i += 1;
+                    execute_event(source, &event, &mut held_keys, &mut auto_mods, &mut held_buttons, &mut click_tracker);
                 }
             }
         }

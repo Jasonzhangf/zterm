@@ -34,7 +34,7 @@ export interface RemoteWindowQuickBarBodyProps {
   shortcutItems?: RemoteWindowShortcutAction[];
   onShortcutUse?: (id: string) => void;
   onOpenShortcutEditor?: () => void;
-  onPastePhoneClipboard?: () => void;
+  onRemoteClipboard?: (direction: 'pull' | 'paste') => Promise<void>;
   shortcutsOnly?: boolean;
   pcKeyboardOpen?: boolean;
   onTogglePcKeyboard?: () => void;
@@ -68,7 +68,7 @@ export function RemoteWindowQuickBarBody({
   shortcutItems = [],
   onShortcutUse,
   onOpenShortcutEditor,
-  onPastePhoneClipboard,
+  onRemoteClipboard,
   shortcutsOnly = false,
   pcKeyboardOpen = false,
   onTogglePcKeyboard,
@@ -95,6 +95,32 @@ export function RemoteWindowQuickBarBody({
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.quickbarDraft.write(draft);
   }, [draft]);
   const [transferStatus, setTransferStatus] = useState<string | null>(null);
+  const [clipboardBusy, setClipboardBusy] = useState(false);
+  const [clipboardNotice, setClipboardNotice] = useState('');
+  useEffect(() => {
+    if (!clipboardNotice) return;
+    const timer = window.setTimeout(() => setClipboardNotice(''), 2500);
+    return () => window.clearTimeout(timer);
+  }, [clipboardNotice]);
+  const transferClipboard = async (direction: 'pull' | 'paste') => {
+    if (!onRemoteClipboard || clipboardBusy) return;
+    setClipboardBusy(true);
+    setClipboardNotice('');
+    try {
+      await onRemoteClipboard(direction);
+      if (direction === 'pull') setClipboardNotice('已复制到手机剪贴板');
+    } catch (error) {
+      setClipboardNotice(error instanceof Error ? error.message : String(error));
+    } finally { setClipboardBusy(false); }
+  };
+  const clipboardButtons = <>
+    <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-phone-paste" aria-label="手机贴入"
+      title="将手机剪贴板文本输入到远程窗口" disabled={!onRemoteClipboard || clipboardBusy}
+      onClick={() => void transferClipboard('paste')} style={REMOTE_WINDOW_BUTTON_STYLE}>贴入</AmbientButton>
+    <AmbientButton variant="quickbar" type="button" aria-label="取回主机剪贴板文字"
+      title="将主机剪贴板文字复制到手机" disabled={!onRemoteClipboard || clipboardBusy}
+      onClick={() => void transferClipboard('pull')} style={REMOTE_WINDOW_BUTTON_STYLE}>取回</AmbientButton>
+  </>;
   const isComboShortcut = useCallback((action: RemoteWindowShortcutAction) => (
     Boolean(action.keyInput && (action.keyInput.metaKey || action.keyInput.ctrlKey || action.keyInput.altKey || action.keyInput.shiftKey))
     || /⌘|Ctrl|Alt|Shift|\+/i.test(action.label)
@@ -369,6 +395,7 @@ export function RemoteWindowQuickBarBody({
       }}
       style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 5, minWidth: 0, padding: '7px 8px', border: '1px solid var(--zterm-panel-border)', borderRadius: 16, background: 'var(--zterm-panel-bg)', color: 'var(--zterm-panel-text)', boxSizing: 'border-box' }}
     >
+      {clipboardNotice && <span role="status" style={{ fontSize: 12 }}>{clipboardNotice}</span>}
       {!shortcutsOnly && (uploadPreviews.length > 0 || transferStatus) ? (
         <div
           data-testid="remote-window-upload-preview-overlay"
@@ -484,7 +511,7 @@ export function RemoteWindowQuickBarBody({
               >
                 {directImeInput ? '直输✓' : '直输'}
               </AmbientButton>
-              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-phone-paste" aria-label="手机贴入" title="将手机剪贴板文本输入到远程窗口" onClick={() => onPastePhoneClipboard?.()} style={REMOTE_WINDOW_BUTTON_STYLE}>贴入</AmbientButton>
+              {clipboardButtons}
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-image" aria-label="图片" title="选择图片并粘贴到远程窗口" disabled={!imagePasteSupported} onClick={() => imageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传图</AmbientButton>
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-send-file" aria-label="发文件并定位" title="传输文件到远端下载目录并弹窗定位" disabled={!fileTransferSupported} onClick={() => sendFileRevealInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>发文件</AmbientButton>
               {streamSpecialKeyItems.map(renderShortcutBtn)}
@@ -513,7 +540,7 @@ export function RemoteWindowQuickBarBody({
           <div data-testid="remote-window-quickbar-row-1" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <div data-testid="remote-window-quickbar-fixed-row-1" style={{ flexShrink: 0, display: 'flex', gap: 5, paddingRight: 6, borderRight: '1px solid var(--zterm-settings-border)' }}>
               <AmbientButton variant="quickbar" type="button" aria-label={keyboardVisible ? '隐藏键盘' : '显示键盘'} aria-pressed={keyboardVisible} onClick={() => onToggleKeyboard?.()} style={REMOTE_WINDOW_BUTTON_STYLE}>键盘</AmbientButton>
-              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-phone-paste" aria-label="手机贴入" title="将手机剪贴板文本输入到远程窗口" onClick={() => onPastePhoneClipboard?.()} style={REMOTE_WINDOW_BUTTON_STYLE}>贴入</AmbientButton>
+              {clipboardButtons}
             </div>
             <div data-testid="remote-window-quickbar-scroll-row-1" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
               {singleShortcutItems.map(renderShortcutBtn)}

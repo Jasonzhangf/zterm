@@ -21,6 +21,7 @@ import {
   createRemoteWindowVideoAdaptiveState,
   getRemoteWindowSourceRect,
   resolveRemoteWindowAreaScaledProfile,
+  resolveWorkspaceVideoProfile,
   resolveRemoteWindowVideoAdaptiveDecision,
   resolveInitialRemoteWindowVideoProfile,
   resolveRemoteWindowZoomCaptureFactor,
@@ -32,6 +33,7 @@ import {
   type RemoteWindowVideoPressureCause,
   type RemoteWindowVideoStatsSample,
 } from '../../lib/remote-window-video-quality';
+import { readStoredNetworkPolicy } from '../../lib/mobile-ui';
 import {
   getRemoteWindowNetworkConnection,
   readRemoteWindowNetworkQuality,
@@ -65,6 +67,7 @@ export interface UseRemoteWindowQualityOptions {
    */
   zoomScale?: number;
   target?: RemoteWindowStreamTargetManifest | null;
+  workspaceAtlasTargets?: readonly RemoteWindowStreamTargetManifest[];
   updateStreamQuality?: RemoteWindowQualityUpdater;
   collectStatsRef: RefObject<(() => Promise<RemoteWindowVideoStatsSample | null>) | null>;
 }
@@ -120,6 +123,7 @@ function resolveRemoteWindowStatsIdentity(sample: RemoteWindowVideoStatsSample):
 }
 
 export function useRemoteWindowQuality({
+  workspaceAtlasTargets,
   activeSessionId,
   streamId,
   targetId,
@@ -162,6 +166,12 @@ export function useRemoteWindowQuality({
   qualityApplyStateRef.current = qualityApplyState;
 
   const baseDesiredProfile = useMemo(() => {
+    if (workspaceAtlasTargets && target && bitrateTier) {
+      return resolveWorkspaceVideoProfile({
+        targets: workspaceAtlasTargets, target, bitrateTier, preference: videoPreference,
+        network: networkQuality, policy: readStoredNetworkPolicy(), maxFrameRateFps, maxBitrateCapBps,
+      });
+    }
     const effectiveTier: RemoteWindowBitrateTier | undefined = bitrateTier
       ? (videoPreference === 'smooth' ? 'smooth' : bitrateTier)
       : undefined;
@@ -196,7 +206,7 @@ export function useRemoteWindowQuality({
     return {
       ...fpsBound,
     };
-  }, [bitrateTier, maxBitrateCapBps, maxFrameRateFps, resolutionScale, target, videoPreference]);
+  }, [bitrateTier, maxBitrateCapBps, maxFrameRateFps, resolutionScale, target, videoPreference, workspaceAtlasTargets, networkQuality]);
 
   // B-2 zoom-aware capture ceiling. The factor is sticky across the release
   // threshold, so only a real change of zoom band produces a new profile (and
@@ -208,11 +218,11 @@ export function useRemoteWindowQuality({
     effectiveZoomScale,
   );
   zoomCaptureFactorRef.current = zoomCaptureFactor;
-  const desiredProfile = useMemo(() => applyRemoteWindowZoomCaptureProfile(baseDesiredProfile, {
+  const desiredProfile = useMemo(() => workspaceAtlasTargets ? baseDesiredProfile : applyRemoteWindowZoomCaptureProfile(baseDesiredProfile, {
     factor: zoomCaptureFactor,
     source: target ? getRemoteWindowSourceRect(target) : null,
     maxBitrateCapBps,
-  }), [baseDesiredProfile, maxBitrateCapBps, target, zoomCaptureFactor]);
+  }), [baseDesiredProfile, maxBitrateCapBps, target, zoomCaptureFactor, workspaceAtlasTargets]);
   const desiredProfileRef = useRef(desiredProfile);
   const maxFrameRateFpsRef = useRef(maxFrameRateFps);
   desiredProfileRef.current = desiredProfile;
@@ -314,6 +324,7 @@ export function useRemoteWindowQuality({
       resolutionScale,
       previous: adaptiveStateRef.current,
       sample,
+      workspaceProfile: workspaceAtlasTargets ? desiredProfileRef.current : undefined,
       userMaxBitrateBps: desiredProfileRef.current.maxBitrateBps,
       lastAcknowledgedMaxBitrateBps: qualityApplyStateRef.current.acknowledged?.profile.maxBitrateBps ?? null,
     });
@@ -344,7 +355,7 @@ export function useRemoteWindowQuality({
     const acknowledgedFocusProfile = qualityApplyStateRef.current.acknowledged?.profile;
     const senderDegradedOnFocus = qualityApplyStateRef.current.acknowledged?.senderParametersDegraded
       .some((lane) => lane.lane === 'focus');
-    const autoProfile = applyRemoteWindowZoomCaptureProfile(
+    const autoProfile = workspaceAtlasTargets ? decision.profile : applyRemoteWindowZoomCaptureProfile(
       applyRemoteWindowMaxFrameRate(decision.profile, maxFrameRateFpsRef.current),
       {
         factor: zoomCaptureFactorRef.current,
@@ -378,7 +389,7 @@ export function useRemoteWindowQuality({
       origin: 'adaptive',
       adaptiveState: decision.state,
     });
-  }, [activeSessionId, maxBitrateCapBps, streamId, target, targetId, videoPreference]);
+  }, [activeSessionId, maxBitrateCapBps, streamId, target, targetId, videoPreference, resolutionScale, workspaceAtlasTargets]);
 
   const requestAcknowledgedQuality = useCallback((options: RemoteWindowQueuedQuality) => {
     if (!updateStreamQuality || !mediaPlan) {

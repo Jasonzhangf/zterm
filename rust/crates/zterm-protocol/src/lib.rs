@@ -374,7 +374,17 @@ pub struct RemoteClipboardSetPayload {
 pub struct RemoteClipboardGetPayload {
     pub request_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub explicit_text: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_signature: Option<String>,
+}
+
+#[test]
+fn explicit_clipboard_read_is_not_a_sync_poll() {
+    let req: RemoteClipboardGetPayload = serde_json::from_str(
+        r#"{"requestId":"manual","explicitText":true}"#,
+    ).unwrap();
+    assert_eq!(serde_json::to_value(req).unwrap()["explicitText"], true);
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

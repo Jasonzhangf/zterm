@@ -202,6 +202,7 @@ export interface WorkspaceBook {
 export type AndroidWorkspacePane = WorkspacePane<AndroidWorkspaceTab>;
 export type AndroidWorkspaceState = WorkspaceState<AndroidWorkspaceTab> & {
   splitTree?: SplitTreeNode<AndroidWorkspaceTab>;
+  quadLayout?: 'left' | 'bottom';
 };
 
 export interface TerminalLayoutState {

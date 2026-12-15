@@ -58,6 +58,7 @@ function buildSessionStructureSignature(
 }
 
 interface UseOpenTabRuntimeOptions {
+  fromLiveShell?: boolean;
   bridgeSettings: BridgeSettings;
   hosts: Host[];
   hostsLoaded: boolean;
@@ -194,8 +195,8 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
     hasStoredValue: boolean;
   } | null>(null);
   if (persistedOpenTabsBootstrapRef.current === null) {
-    const restoreFromTerminalPage =
-      typeof window !== 'undefined' && APP_PAGE_STATE_STORAGE_TABLE.activePage.read()?.kind === 'terminal';
+    const restoreFromTerminalPage = options.fromLiveShell ||
+      (typeof window !== 'undefined' && APP_PAGE_STATE_STORAGE_TABLE.activePage.read()?.kind === 'terminal');
     if (restoreFromTerminalPage) {
       const persisted = readPersistedOpenTabsState();
       persistedOpenTabsBootstrapRef.current = {

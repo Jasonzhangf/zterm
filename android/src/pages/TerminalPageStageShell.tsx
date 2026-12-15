@@ -44,6 +44,7 @@ const TerminalStageShell = ReactMemo(
     visiblePaneEntries,
     splitVisible,
     splitTree,
+    quadLayout,
     onSplitResize,
     zoomedPaneId,
     onSplitPane,
@@ -104,9 +105,12 @@ const TerminalStageShell = ReactMemo(
       paneIndex: number;
       session: Session | null;
       content?: React.ReactNode;
+      actions?: React.ReactNode;
+      mountKey?: string;
     }[];
     splitVisible: boolean;
     splitTree?: SplitTreeNode<SplitTreeTab>;
+    quadLayout?: 'left' | 'bottom';
     onSplitResize?: (splitNodeId: string, ratio: number) => void;
     zoomedPaneId?: string | null;
     onSplitPane?: (paneId: string, placement: SplitTreePlacement) => void;
@@ -316,8 +320,9 @@ const TerminalStageShell = ReactMemo(
       ],
     );
 
+    const workspaceStage = visiblePaneEntries.some(entry => entry.actions != null);
     const stageSlots = useMemo<PaneSlotDefinition[]>(() => {
-      const entries = splitVisible || visiblePaneEntries.some(entry => entry.content != null)
+      const entries = splitVisible || visiblePaneEntries.some(entry => entry.content != null || entry.actions)
         ? visiblePaneEntries
         : (renderedPaneSessions.length > 0 ? renderedPaneSessions : [null]).map((session, index) => ({
             pane: {
@@ -329,18 +334,21 @@ const TerminalStageShell = ReactMemo(
             paneIndex: index,
             session,
             content: undefined,
+            actions: undefined,
+            mountKey: undefined,
           }));
-      return entries.map(({ pane, paneIndex, session, content }) => {
+      return entries.map(({ pane, paneIndex, session, content, actions, mountKey }) => {
         const sessionIsActive = Boolean(session && session.id === interactiveSession?.id && (!splitVisible || pane.id === activePaneId));
         return {
           id: pane.id,
+          mountKey,
           title: `Pane ${paneIndex + 1}`,
           size: pane.size ?? 1,
-          isActive: splitVisible ? pane.id === activePaneId : sessionIsActive,
+          isActive: splitVisible || actions ? pane.id === activePaneId : sessionIsActive,
           activeTabId: session?.id ?? null,
           tabIds: session ? [session.id] : [],
           render: () => {
-            if (content != null) return content;
+            if (content != null) return <>{content}{actions}</>;
             if (!session) {
               return (
                 <AmbientButton
@@ -398,7 +406,7 @@ const TerminalStageShell = ReactMemo(
                   boxSizing: "border-box",
                 }}
               >
-                {onSplitPane || onTogglePaneZoom ? (
+                {actions ?? (onSplitPane || onTogglePaneZoom ? (
                   <div role="toolbar" aria-label={`Pane ${paneIndex + 1} 布局`} onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); }}
                     onClick={(event) => event.stopPropagation()}
                     style={{ display: 'flex', flexWrap: 'nowrap', flexShrink: 0, position: 'relative', zIndex: 1, background: 'var(--zterm-stage-bg)' }}>
@@ -409,7 +417,7 @@ const TerminalStageShell = ReactMemo(
                     {onTogglePaneZoom ? <AmbientButton aria-label={zoomedPaneId === pane.id ? '还原窗格' : '放大窗格'}
                       onClick={() => { onTerminalFocusOwnerActivate?.(); onActivatePane?.(pane.id); onTogglePaneZoom(pane.id); }} style={{ minHeight: 44 }}>{zoomedPaneId === pane.id ? '还原' : '放大'}</AmbientButton> : null}
                   </div>
-                ) : null}
+                ) : null)}
                 {splitMenuPaneId === pane.id && onSplitPane ? (
                   <div role="group" aria-label="选择拆分方向" onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); }} onClick={(event) => event.stopPropagation()}
                     style={{ position: 'absolute', top: 44, left: 0, right: 0, zIndex: 2, padding: 4, background: 'var(--zterm-stage-bg)', maxHeight: 'calc(100% - 44px)', overflowY: 'auto' }}>
@@ -692,7 +700,7 @@ const TerminalStageShell = ReactMemo(
             minHeight: 0,
             display: "flex",
             flexDirection: "column",
-            margin: paneProfile.stage.outerMargin,
+            margin: workspaceStage ? 0 : paneProfile.stage.outerMargin,
             borderRadius: paneProfile.stage.containerRadius,
             backgroundColor: splitVisible
               ? "transparent"
@@ -764,7 +772,8 @@ const TerminalStageShell = ReactMemo(
               platform="phone"
               splitVisible={splitVisible}
               slots={stageSlots}
-              splitTree={splitVisible ? splitTree : undefined}
+              splitTree={workspaceStage || splitVisible ? splitTree : undefined}
+              quadLayout={quadLayout}
               onSplitResize={onSplitResize}
               zoomedPaneId={zoomedPaneId}
               landscape={landscape}
@@ -815,6 +824,7 @@ const TerminalStageShell = ReactMemo(
     prev.sessionGroupLayoutAxis === next.sessionGroupLayoutAxis &&
     prev.splitVisible === next.splitVisible &&
     prev.splitTree === next.splitTree &&
+    prev.quadLayout === next.quadLayout &&
     prev.onSplitResize === next.onSplitResize &&
     prev.zoomedPaneId === next.zoomedPaneId &&
     prev.onSplitPane === next.onSplitPane &&

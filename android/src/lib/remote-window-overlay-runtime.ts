@@ -280,6 +280,7 @@ export type RemoteWindowOverlayMode = 'floating' | 'fullscreen';
 export interface RemoteWindowStreamHandoffState {
   epoch: number;
   previousStreamId: string;
+  previousStreamFsm?: RemoteWindowStreamMemory;
   pendingStreamId: string;
   acceptedStreamIds?: string[];
   targetId: string;
@@ -730,8 +731,9 @@ export function beginRemoteWindowStreamHandoff(
   ) {
     return state;
   }
+  const previousStreamFsm = foldOverlayStateIntoStreamFsm(state);
   const result = admittedMemory ? { memory: admittedMemory, refusedReason: undefined } : applyRemoteWindowStreamEvent(
-    foldOverlayStateIntoStreamFsm(state),
+    previousStreamFsm,
     { type: 'SWITCH_TARGET', targetId: handoff.targetId, streamId: handoff.pendingStreamId },
     { nowMs: 0, hasTarget: true },
   );
@@ -739,7 +741,7 @@ export function beginRemoteWindowStreamHandoff(
   const nextFsm = result.memory;
   return {
     ...state,
-    streamHandoff: handoff,
+    streamHandoff: { ...handoff, previousStreamFsm },
     streamHandoffErrorMessage: null,
     streamFsm: nextFsm,
   };
@@ -893,6 +895,7 @@ export function failRemoteWindowStreamHandoff(
   return {
     ...state,
     streamHandoff: null,
+    streamFsm: state.streamHandoff.previousStreamFsm,
     streamHandoffErrorMessage: error instanceof Error ? error.message : String(error),
   };
 }

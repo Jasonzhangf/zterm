@@ -14,6 +14,7 @@ import {
   createInitialNetworkRouteMemory,
   createInitialRemoteWindowStreamMemory,
   createRemoteWindowAbrState,
+  createRpcTransactionTable,
   createStorageSchemaTable,
   deriveEffectiveRoutePolicy,
   deriveIceTransportPolicy,
@@ -404,6 +405,11 @@ export class MacRemoteWindowClient {
     target: RemoteWindowStreamTargetManifest;
     surfaceSize: { width: number; height: number };
   } | null = null;
+  private readonly focusRpc = createRpcTransactionTable<
+    'focus', { focus: { sessionId: string; targetId: string; pid: number; windowId: number } },
+    { focus: void }, { requestId: string }
+  >([{ kind: 'focus', defaultTimeoutMs: 5000, timeoutMessage: '主机未确认窗口焦点，请重新选择窗口' }]);
+  private pendingFocusId: string | null = null;
   private disconnectGraceTimer: number | null = null;
   private offerWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
   private connectingWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
@@ -474,6 +480,8 @@ export class MacRemoteWindowClient {
   }
 
   private closePeerTransport() {
+    this.pendingFocusId = null;
+    this.focusRpc.rejectAll('串流已关闭');
     this.pendingRemoteIceCandidates = [];
     if (this.inputChannel) { try { this.inputChannel.close(); } catch { /* ignore */ } this.inputChannel = null; }
     if (this.fastInputChannel) { try { this.fastInputChannel.close(); } catch { /* ignore */ } this.fastInputChannel = null; }
@@ -749,22 +757,6 @@ export class MacRemoteWindowClient {
       return;
     }
     this.userStopped = false;
-    writeRememberedStreamTarget(this.hostStorageKey, target);
-    if (!options?.preserveAutoRouteOverride) {
-      this.routeMemory = createInitialNetworkRouteMemory(
-        this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
-        Date.now(),
-      );
-      this.dispatchRouteEvent({
-        type: 'USER_START',
-        policy: this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
-      });
-    } else if (this.routeMemory.state === 'IDLE') {
-      this.dispatchRouteEvent({
-        type: 'USER_START',
-        policy: this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
-      });
-    }
     this.ensureTransportRecoveryListener();
     this.lastSurfaceSize = surfaceSize;
     const prevTarget = this.snapshot.activeTarget;
@@ -778,8 +770,7 @@ export class MacRemoteWindowClient {
       || (target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0);
     // Single-app streaming always runs in pane mode (never fullscreen).
     const wantFullscreenApp = false;
-    // Unified Stage Atlas: 0ms local crop switch when the target APP is already packed
-    // inside the live Stage Atlas tiledLayout (no WebRTC renegotiation, no encoder restart).
+    // The host owns focus even when the new crop is already present in this frame.
     const canLocalAtlasCropSwitch =
       !options?.takeover
       && this.snapshot.phase === 'streaming'
@@ -789,21 +780,21 @@ export class MacRemoteWindowClient {
       && effectiveSelected.length <= 1
       && Boolean(this.snapshot.tiledLayout?.slots.some((s) => s.targetId === target.streamTargetId));
     if (canLocalAtlasCropSwitch) {
-      this.setSnapshot({
-        activeTarget: target,
-        selectedTargets: [target],
-        error: '',
-      });
-      this.focusStreamTarget(
-        target.streamTargetId,
-        target.videoTarget.pid,
-        Number(target.videoTarget.windowId) || 0,
-      );
-      this.recordHistory(
-        'mode',
-        `Atlas 本地零延迟切换至 ${target.videoTarget.ownerName || target.videoTarget.title}`,
-      );
+      void this.selectAtlasTarget(target);
       return;
+    }
+    writeRememberedStreamTarget(this.hostStorageKey, target);
+    if (!options?.preserveAutoRouteOverride) {
+      this.routeMemory = createInitialNetworkRouteMemory(
+        this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
+        Date.now(),
+      );
+    }
+    if (!options?.preserveAutoRouteOverride || this.routeMemory.state === 'IDLE') {
+      this.dispatchRouteEvent({
+        type: 'USER_START',
+        policy: this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
+      });
     }
     // Only hot-switch when transitioning to Fullscreen Desktop; all AppStageMode transitions
     // go through start-v2 so HostStage arranges windows and emits authoritative tiledLayout.
@@ -1205,15 +1196,55 @@ export class MacRemoteWindowClient {
     return;
   }
 
-  focusStreamTarget(targetId: string, pid: number, windowId: number) {
+  private async selectAtlasTarget(target: RemoteWindowStreamTargetManifest) {
     const { streamId } = this.snapshot;
-    if (!streamId || pid <= 0 || windowId <= 0) {
+    const targetId = target.streamTargetId;
+    const pid = target.videoTarget.pid;
+    const windowId = Number(target.videoTarget.windowId);
+    const isCurrentSlot = () => this.snapshot.streamId === streamId && this.snapshot.phase === 'streaming'
+      && this.snapshot.tiledLayout?.slots.some(slot =>
+        slot.targetId === targetId && slot.pid === pid && slot.windowId === windowId);
+    if (!streamId || !isCurrentSlot()) {
+      this.setSnapshot({ error: '当前串流没有匹配的窗口' });
       return;
     }
-    this.transport.sendRawJson({
+    this.inputPacketLane.clear();
+    this.focusRpc.rejectAll('已选择其他窗口');
+    const requestId = `mac-rw-focus-${Date.now()}-${this.inputSeq++}`;
+    this.pendingFocusId = requestId;
+    if (this.snapshot.error) this.setSnapshot({ error: '' });
+    try {
+      await this.focusRpc.begin('focus', requestId, { sessionId: streamId, targetId, pid, windowId }, () => {
+        if (!this.sendFocus(requestId, streamId, targetId, pid, windowId)) throw new Error('窗口焦点请求发送失败');
+      });
+    } catch (error) {
+      if (this.pendingFocusId !== requestId) return;
+      this.pendingFocusId = null;
+      this.setSnapshot({ error: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    if (this.pendingFocusId !== requestId) return;
+    this.pendingFocusId = null;
+    if (!isCurrentSlot()) {
+      this.setSnapshot({ error: '窗口布局已改变，请重新选择窗口' });
+      return;
+    }
+    writeRememberedStreamTarget(this.hostStorageKey, target);
+    this.setSnapshot({ activeTarget: target, selectedTargets: [target], error: '' });
+    this.recordHistory('mode', `切换至 ${target.videoTarget.ownerName || target.videoTarget.title}`);
+  }
+
+  focusStreamTarget(targetId: string, pid: number, windowId: number) {
+    const { streamId } = this.snapshot;
+    if (!streamId || pid <= 0 || windowId <= 0 || this.pendingFocusId) return;
+    this.sendFocus(`mac-rw-focus-${Date.now()}-${this.inputSeq++}`, streamId, targetId, pid, windowId);
+  }
+
+  private sendFocus(requestId: string, streamId: string, targetId: string, pid: number, windowId: number) {
+    return this.transport.sendRawJson({
       type: 'remote-window-stream-update-focus',
       payload: {
-        requestId: `mac-rw-focus-${Date.now()}`,
+        requestId,
         streamId,
         targetId,
         targetPid: pid,
@@ -1255,7 +1286,7 @@ export class MacRemoteWindowClient {
     lane: 'reliable' | 'continuous' = 'reliable',
   ) {
     const { streamId, activeTarget, atlasExpanding } = this.snapshot;
-    if (!streamId || !activeTarget || atlasExpanding) {
+    if (!streamId || !activeTarget || atlasExpanding || this.pendingFocusId) {
       return;
     }
     // Dedicated low-latency input packetizer/coalescer decoupled from video RTP/DataChannels:
@@ -1368,6 +1399,17 @@ export class MacRemoteWindowClient {
           writeSelectedStageFontTier(stage.activeTier);
         }
         if (stage?.tiers) writeStageFontTierConfig(normalizeStageFontTierConfig(stage.tiers));
+      },
+    },
+    {
+      on: 'remote-window-stream-switched',
+      handle: ({ payload }) => {
+        if (!payload || typeof payload.requestId !== 'string') return;
+        this.focusRpc.settleIf('focus', payload.requestId,
+          meta => meta.sessionId === payload.streamId && meta.targetId === payload.targetId
+            && meta.pid === payload.targetPid && meta.windowId === payload.targetWindowId,
+          () => payload.switched === true ? { ok: true, value: undefined }
+            : { ok: false, error: new Error('主机未切换到所选窗口：' + payload.reason) });
       },
     },
     {
@@ -1573,8 +1615,7 @@ export class MacRemoteWindowClient {
           }
           return;
         }
-        this.pc?.close();
-        this.pc = null;
+        this.closePeerTransport();
         this.scheduleSilentRecovery(String(typed.payload?.message || '') || '远程串流已断开');
       },
     },

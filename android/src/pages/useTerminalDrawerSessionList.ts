@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 import { UNSCOPED_HOST_GROUP_KEY } from '../components/terminal/terminal-session-drawer-helpers';
 import type {
   TerminalSessionDrawerHost,
@@ -30,10 +30,6 @@ export interface UseTerminalDrawerSessionListOptions {
   drawerHostSummaries: TerminalSessionDrawerHostSummary[];
   resolvedSessionDrawerFilterConfig: SessionDrawerFilterConfig;
   resolveSessionGroupSlot: (sessionId: string) => TerminalSessionGroupSlotName | null;
-  portraitSessionDrawerEnabled: boolean;
-  sessionDrawerOpen: boolean;
-  setSessionDrawerOpen: (open: boolean) => void;
-  suppressAutoOpen?: boolean;
 }
 
 export function useTerminalDrawerSessionList({
@@ -45,12 +41,7 @@ export function useTerminalDrawerSessionList({
   drawerHostSummaries,
   resolvedSessionDrawerFilterConfig,
   resolveSessionGroupSlot,
-  portraitSessionDrawerEnabled,
-  sessionDrawerOpen,
-  setSessionDrawerOpen,
-  suppressAutoOpen = false,
 }: UseTerminalDrawerSessionListOptions) {
-  const autoOpenedForEmptyRef = useRef(false);
   const drawerNonHiddenSessions = useMemo(() => {
     const activeSessionIds = new Set(renderedPaneSessions.map((session) => session.id));
 
@@ -170,18 +161,6 @@ export function useTerminalDrawerSessionList({
     drawerUnfilteredSessionCount,
     resolvedSessionDrawerFilterConfig,
   ]);
-
-  useEffect(() => {
-    if (sessions.length > 0 || suppressAutoOpen) {
-      autoOpenedForEmptyRef.current = false;
-      return;
-    }
-    if (!portraitSessionDrawerEnabled || sessionDrawerOpen || drawerHosts.length === 0 || autoOpenedForEmptyRef.current) {
-      return;
-    }
-    autoOpenedForEmptyRef.current = true;
-    setSessionDrawerOpen(true);
-  }, [drawerHosts.length, portraitSessionDrawerEnabled, sessionDrawerOpen, sessions.length, setSessionDrawerOpen, suppressAutoOpen]);
 
   return {
     drawerNonHiddenSessions,

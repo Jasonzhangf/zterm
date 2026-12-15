@@ -1155,8 +1155,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                       type="button"
                       onClick={() => {
                         dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
-                        lastTiledSigRef.current = '';
-                        onTiledSlotsChangeRef.current?.([]);
                         clientRef.current?.selectStreamTargets([t], getSurfaceSize());
                       }}
                       style={{
@@ -1256,6 +1254,10 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         </div>
       ) : null}
 
+      {snapshot.phase === 'streaming' && snapshot.error && (
+        <div role="alert" style={{ color: 'var(--shell-panelText)', background: 'var(--shell-panelSurface)',
+          padding: '4px 8px', fontSize: 12, overflowWrap: 'anywhere' }}>{snapshot.error}</div>
+      )}
       <div className="mac-remote-stage-body" data-layout-contract="four-corners-by-container-width" style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative', containerType: 'inline-size' }}>
       <div
         ref={surfaceRef}

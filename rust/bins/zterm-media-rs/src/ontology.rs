@@ -62,6 +62,14 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("StageCapacity", "stageId", "stage_fsm::StageCapacity", "/api/status#desktopStage", "stage_fsm", true),
     ObjectRule::new("MacDisplayCaptureWakePolicy", "displayId", "zterm_capture_vt::WakePolicy", "/api/targets", "zterm-capture-vt", false),
     ObjectRule::new("VideoQos", "streamId", "zterm_webrtc::qos_fsm", "/api/status#activeStreams", "qos_fsm", true),
+    ObjectRule::new("StageTransfer", "streamId", "input_dispatch::TRANSFER_GRANTS", "/api/status#desktopStage", "remote_window_input", false),
+    ObjectRule::new("RemoteInput", "streamId", "input_dispatch::INPUT_GRANTS", "/api/status#activeStreams", "remote_window_input", false),
+    ObjectRule::new("InitialEncoderBudget", "encoderKey", "stream_start::INITIAL_ENCODER_BUDGET_FLOORS", "/api/status#activeEncoders", "stream_start", false),
+    ObjectRule::new("WorkspaceAction", "streamId", "workspace_access::GRANTS", "/api/status#activeStreams", "workspace_access", false),
+    ObjectRule::new("AtlasBudget", "encoderKey", "zterm_capture_vt::atlas_budget::ROI", "/api/status#activeEncoders", "zterm-capture-vt", true),
+    ObjectRule::new("AtlasQuality", "encoderKey", "zterm_capture_vt::ATLAS_QUALITY", "/api/status#activeEncoders", "zterm-capture-vt", false),
+    ObjectRule::new("RemoteEditableHit", "windowId", "zterm_input::macos::EDITOR_ROLES", "/api/status#activeStreams", "macos_accessibility", false),
+    ObjectRule::new("WindowFocus", "windowId", "zterm_input::macos::FOCUSED_TARGETS", "/api/status#activeStreams", "macos_accessibility", false),
     ObjectRule::new(
         "Graph",
         "id",
@@ -112,6 +120,14 @@ pub const RELATIONS: &[RelationRule] = &[
     RelationRule { from: "HardwareEncoder", relation: "tracks", to: "EncoderLifecycle", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "VirtualDisplay", relation: "wakes_via", to: "MacDisplayCaptureWakePolicy", cardinality: "0..1", direction: "downward" },
     RelationRule { from: "StreamSubscription", relation: "regulates", to: "VideoQos", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "DesktopStage", relation: "authorizes_transfer_via", to: "StageTransfer", cardinality: "0..16", direction: "downward" },
+    RelationRule { from: "StreamSubscription", relation: "authorizes_input_via", to: "RemoteInput", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "HardwareEncoder", relation: "budgets_initial_via", to: "InitialEncoderBudget", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "StreamSubscription", relation: "authorizes_workspace_via", to: "WorkspaceAction", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "HardwareEncoder", relation: "allocates_roi_via", to: "AtlasBudget", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "HardwareEncoder", relation: "adapts_tiles_via", to: "AtlasQuality", cardinality: "0..4", direction: "downward" },
+    RelationRule { from: "RemoteInput", relation: "probes_editor_via", to: "RemoteEditableHit", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "RemoteInput", relation: "focuses_window_via", to: "WindowFocus", cardinality: "0..1", direction: "downward" },
     RelationRule {
         from: "MediaHost",
         relation: "exposes",
@@ -354,8 +370,8 @@ mod tests {
     #[test]
     fn media_ontology_and_stream_admit_chips_enforce_bounds_and_permissions() {
         let inspected = inspect_media_dagpipe().expect("inspect media dagpipe");
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 16);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 15);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 24);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 23);
         assert_eq!(
             inspected["execution"]["media.stream.admit"]
                 .as_array()

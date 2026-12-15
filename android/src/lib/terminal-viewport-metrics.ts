@@ -9,11 +9,6 @@ export interface TerminalViewportMetrics {
   orientation: 'portrait' | 'landscape';
 }
 
-const maxStableLayoutHeightByOrientation: Record<TerminalViewportMetrics['orientation'], number> = {
-  portrait: 0,
-  landscape: 0,
-};
-
 export function resolveTerminalViewportMetrics(): TerminalViewportMetrics {
   if (typeof window === 'undefined') {
     return {
@@ -48,26 +43,10 @@ export function resolveTerminalViewportMetrics(): TerminalViewportMetrics {
     0,
     Math.round(window.document?.documentElement?.clientHeight || 0),
   );
-  const orientationHeight = Math.max(
-    0,
-    Math.round(
-      Math.max(currentClientHeight, visualBottom),
-    ),
-  );
-  const orientation: TerminalViewportMetrics['orientation'] = layoutWidth > orientationHeight ? 'landscape' : 'portrait';
-  if (currentClientHeight > maxStableLayoutHeightByOrientation[orientation]) {
-    maxStableLayoutHeightByOrientation[orientation] = currentClientHeight;
-  }
-  // Keyboard popup truth:
-  // - Android WebView may shrink both innerHeight/clientHeight during IME popup.
-  // - We keep a monotonic stable layout height (max seen clientHeight).
-  // - layoutHeight should stay on stable full-height truth while keyboard is visible.
-  const layoutHeight = Math.max(
-    0,
-    Math.round(
-      Math.max(currentClientHeight, maxStableLayoutHeightByOrientation[orientation], visualBottom),
-    ),
-  );
+  // Only the keyboard domain freezes the pre-IME height. A transferred
+  // workspace can shrink without a change of orientation or width.
+  const layoutHeight = Math.max(currentClientHeight, visualBottom);
+  const orientation = layoutWidth > layoutHeight ? 'landscape' : 'portrait';
 
   return {
     layoutWidth,

@@ -23,6 +23,7 @@ export interface RemoteWindowStreamFeedbackView {
 }
 
 export interface RemoteWindowLockedVideoStageProps {
+  workspaceSplit?: boolean;
   mode: 'floating' | 'fullscreen';
   embedded: boolean;
   target: RemoteWindowStreamTargetManifest;
@@ -72,6 +73,7 @@ export interface RemoteWindowLockedVideoStageProps {
  * gesture/projection layers, composite strip and status toasts.
  */
 export function RemoteWindowLockedVideoStage({
+  workspaceSplit,
   mode,
   embedded,
   target,
@@ -127,7 +129,7 @@ export function RemoteWindowLockedVideoStage({
       onWheel={onWheel}
       onKeyDown={onKeyDown}
       onKeyUp={onKeyUp}
-      style={videoSurfaceStyle}
+      style={workspaceSplit ? { ...videoSurfaceStyle, minHeight: 0, overflow: 'hidden', overscrollBehavior: 'contain' } : videoSurfaceStyle}
     >
       <div
         data-testid={effectiveEmbeddedProjectionStyle ? 'remote-window-video-projection' : undefined}

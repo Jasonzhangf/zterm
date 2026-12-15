@@ -22,7 +22,7 @@ import type { BridgeSettings } from '../lib/bridge-settings';
 import { buildDirectIceServers, buildTurnIceServers } from '../lib/traversal/config';
 import type { RemoteWindowReceiverStartResult } from '../lib/remote-window-receiver-runtime';
 import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
-import { projectRemoteWindowCleanupResult } from '../lib/remote-window-message-runtime';
+import { projectRemoteWindowCleanupResult, type WorkspacePreparation } from '../lib/remote-window-message-runtime';
 
 interface RemoteWindowCatalogMessageRuntimeLike {
   requestTargets: (
@@ -58,11 +58,12 @@ interface RemoteWindowStreamMessageRuntimeLike extends RemoteWindowCatalogMessag
     options: {
       ws: BridgeTransportSocket;
       streamId: string;
+      confirmWorkspaceFocus?: boolean;
       revision?: number;
       target: RemoteWindowStreamTargetManifest;
       sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
     },
-  ) => void;
+  ) => void | Promise<void>;
   sendStreamIceCandidate: (
     sessionId: string,
     options: {
@@ -373,6 +374,21 @@ export function resolveRemoteWindowStreamTransport(options: {
   });
 }
 
+export async function requestRemoteClipboardTextRuntime(options: {
+  sessionId: string;
+  sessions: Session[];
+  daemonConnection: ClientDaemonConnection;
+  remoteWindowMessageRuntime: Pick<import('../lib/remote-window-message-runtime').RemoteWindowMessageRuntime, 'requestClipboardText'>;
+  sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
+}) {
+  const ws = resolveRemoteWindowStreamTransport(options);
+  const text = await options.remoteWindowMessageRuntime.requestClipboardText(options.sessionId, {
+    ws, sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
+  });
+  if (resolveRemoteWindowStreamTransport(options) !== ws) throw new Error('主机连接已变化，请重新取回');
+  return text;
+}
+
 export async function requestRemoteWindowTargetsRuntime(options: {
   sessionId: string;
   sessions: Session[];
@@ -420,6 +436,9 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
   sessionId: string;
   streamId: string;
   workspaceSlotId?: string;
+  selectedTargets?: RemoteWindowStreamTargetManifest[];
+  workspaceAtlasSlots?: number[];
+  workspacePreparation?: WorkspacePreparation;
   evictStreamId?: string;
   takeover?: boolean;
   purpose?: RemoteWindowStreamPurpose;
@@ -511,6 +530,8 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
       mediaPlan,
       mediaPlanVersion: 2,
       target: options.target,
+      ...(options.selectedTargets ? { selectedTargets: options.selectedTargets, workspaceAtlas: true, workspaceAtlasSlots: options.workspaceAtlasSlots } : {}),
+      ...(options.workspacePreparation ? { workspacePreparation: options.workspacePreparation, workspaceSocket: readLiveWs } : {}),
       iceServers: iceServers?.map((server) => ({ ...server })) as Array<Record<string, unknown>> | undefined,
       iceTransportPolicy,
       videoProfile: options.videoProfile,
@@ -557,6 +578,7 @@ export function updateRemoteWindowStreamQualityRuntime(options: {
 export function updateRemoteWindowFocusRuntime(options: {
   sessionId: string;
   streamId: string;
+  confirmWorkspaceFocus?: boolean;
   revision?: number;
   target: RemoteWindowStreamTargetManifest;
   sessions: Session[];
@@ -574,9 +596,10 @@ export function updateRemoteWindowFocusRuntime(options: {
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
   });
-  options.remoteWindowMessageRuntime.sendStreamUpdateFocus(targetSessionId, {
+  return options.remoteWindowMessageRuntime.sendStreamUpdateFocus(targetSessionId, {
     ws,
     streamId,
+    ...(options.confirmWorkspaceFocus ? { confirmWorkspaceFocus: true } : {}),
     revision: options.revision ?? 1,
     target: options.target,
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),

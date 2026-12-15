@@ -77,6 +77,7 @@ pub const OBJECTS: &[ObjectRule] = &[
         true,
     ),
     ObjectRule::new("DaemonPasteImagePolicy", "policyId", "operators::transfer::PASTE_IMAGE_DECISION_SPEC", "/api/transfers/paste-image", "daemon-transfer", false),
+    ObjectRule::new("CatalogRead", "requestId", "operators::remote_window_catalog::CATALOG_READ", "remote-window-targets-response", "remote_window_catalog", false),
     ObjectRule::new(
         "Graph",
         "id",
@@ -143,6 +144,13 @@ pub const RELATIONS: &[RelationRule] = &[
         relation: "owns",
         to: "RemoteWindowStream",
         cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowStream",
+        relation: "authorizes_catalog_via",
+        to: "CatalogRead",
+        cardinality: "0..8",
         direction: "downward",
     },
     RelationRule {

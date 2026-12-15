@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import {
   buildRemoteWindowAppTargetGroups,
   getRemoteWindowAppGroupId,
+  isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
   remoteWindowFavoritesSignalChannel,
   type RemoteWindowAppTargetGroup,
@@ -238,7 +239,7 @@ export function computeRemoteWindowAspectResizeSize(options: {
   }
   if (target.geometryPolicy !== 'adapt' || target.streamMode !== 'interactive'
     || target.videoTarget.kind !== 'app-window' || target.videoTarget.pid <= 0
-    || target.videoTarget.windowId.startsWith('display:')) {
+    || isDesktopDisplayTarget(target) || target.compositeWindows?.length) {
     return null;
   }
   if (!surfaceSize || !Number.isFinite(surfaceSize.width) || !Number.isFinite(surfaceSize.height)
@@ -306,7 +307,6 @@ export function dispatchRemoteWindowAspectResize(options: {
 }): void {
   const { state, activeSessionId, surfaceSize, force, displayOrientation, resizePolicy = 'resize-remote', lastKeyRef, resizeTargetWindow } = options;
   if (state.phase !== 'targetLocked' || !state.streamStarted || !state.streamId || !activeSessionId || !resizeTargetWindow) return;
-  if (state.target.videoTarget.kind !== 'app-window' || state.target.videoTarget.pid <= 0) return;
   const nextSize = computeRemoteWindowAspectResizeSize({ target: state.target, surfaceSize, force, displayOrientation, resizePolicy });
   if (!nextSize) return;
   // Key the desired stable target, not ACK bounds: a constrained source must

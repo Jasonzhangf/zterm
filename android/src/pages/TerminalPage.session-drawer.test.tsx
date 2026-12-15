@@ -2,7 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resetClientDebugSnapshotForTests } from '../lib/client-debug-snapshot';
+import { collectClientDebugSnapshot, resetClientDebugSnapshotForTests } from '../lib/client-debug-snapshot';
 import { useCallback, useRef, useState } from 'react';
 import type { ComponentProps } from 'react';
 import { STORAGE_KEYS, type Host, type Session } from '../lib/types';
@@ -305,6 +305,101 @@ describe('TerminalPage portrait session drawer', () => {
     localStorage.clear();
   });
 
+  it.each([3, 4])('keeps one debug producer when preparing, cancelling and promoting %i windows', count => {
+    const panes = Array.from({ length: 4 }, (_, index) => {
+      const id = 'window-' + index;
+      return { id, size: 0.25, activeTabId: index < count ? id : '', tabs: index < count ? [{
+        id, sessionId: id, content: { kind: 'stream' as const, connectionRef: 'host', targetRef: id },
+      }] : [] };
+    });
+    const page = (key: string, candidate: boolean) => <TerminalPage key={key}
+      workspaceCandidate={candidate} workspaceEditing={candidate || key === 'live'} workspaceId="work"
+      workspaceLayout={key === 'live' ? { activePaneId: panes[0].id, panes: [panes[0]] }
+        : { activePaneId: panes[0].id, panes, quadLayout: 'left' }}
+      sessions={[]} activeSession={null} sessionGroups={[]} onSwitchSession={vi.fn()} onMoveSession={vi.fn()}
+      onRenameSession={vi.fn()} onCloseSession={vi.fn()} onOpenConnections={vi.fn()}
+      onOpenQuickTabPicker={vi.fn()} onResize={vi.fn()} onTerminalInput={vi.fn()}
+      onTerminalViewportChange={vi.fn()} quickActions={[]} shortcutActions={[]} sessionDraft="" />;
+    const snapshot = () => collectClientDebugSnapshot().sources['terminal-page'];
+    const view = render(<>{page('live', false)}{page('first', true)}</>);
+    expect(snapshot()).toMatchObject({ splitVisible: false });
+    view.rerender(<>{page('live', false)}</>);
+    expect(snapshot()).toMatchObject({ splitVisible: false });
+    view.rerender(<>{page('live', false)}{page('second', true)}</>);
+    view.rerender(<>{page('second', false)}</>);
+    expect(snapshot()).toMatchObject({ splitVisible: true });
+    view.unmount();
+    expect(snapshot()).toBeUndefined();
+  });
+
+  it.each([true, false])('promotes a browser without forwarding the selection tap, atlas=%s', async atlas => {
+    const change = vi.fn();
+    const host = { id: 'host', daemonHostId: 'studio' };
+    const targets = ['app', 'browser'].map((streamTargetId, index) => ({
+      streamTargetId, workspaceAtlas: atlas, workspaceAtlasSlots: atlas,
+      inputTarget: { kind: 'app-window' }, streamMode: 'interactive',
+      videoTarget: { kind: 'app-window', pid: index + 1, windowId: String(index + 12),
+        appBundleId: index ? 'com.apple.Safari' : 'test.app' },
+    }));
+    const request = vi.fn(async () => ({ targets }));
+    const start = vi.fn();
+    const panes = ['app', 'browser', 'empty1', 'empty2'].map((id, index) => ({
+      id, size: 0.25, activeTabId: index < 2 ? id : '', tabs: index < 2 ? [{
+        id, sessionId: id, content: { kind: index === 0 ? 'stream' as const : 'host-browser' as const,
+          title: id, connectionRef: 'host', targetRef: id },
+      }] : [],
+    }));
+    const page = (activePaneId: string) => <TerminalPage workspaceId="work"
+      workspaceLayout={{ activePaneId, panes, quadLayout: 'bottom' }} onWorkspaceLayoutChange={change}
+      workspaceHosts={[host as Host]} workspaceControls={[{ ...host, id: 'ctl', state: 'connected' } as Session]}
+      onRequestRemoteWindowTargets={request as never} onRequestRemoteWindowStreamStart={start}
+      renderRemoteWindow={props => <div data-testid="receiver">{props.workspaceAtlasFocus ?? props.pendingStreamLaunchIntent?.target.streamTargetId}</div>}
+      sessions={[]} activeSession={null} sessionGroups={[]} onSwitchSession={vi.fn()} onMoveSession={vi.fn()}
+      onRenameSession={vi.fn()} onCloseSession={vi.fn()} onOpenConnections={vi.fn()}
+      onOpenQuickTabPicker={vi.fn()} onResize={vi.fn()} onTerminalInput={vi.fn()}
+      onTerminalViewportChange={vi.fn()} quickActions={[]} shortcutActions={[]} sessionDraft="" />;
+    const view = render(page('app'));
+    const verify = async (active: string, preview: string) => {
+      await waitFor(() => expect(screen.getByTestId('receiver').textContent).toBe(active));
+      const button = screen.getByRole('button', { name: '切换到' + preview });
+      expect(Boolean(button.querySelector('canvas'))).toBe(atlas);
+      expect(button.textContent?.includes('更新主机可实时预览')).toBe(!atlas);
+    };
+    await verify('app', 'browser');
+    fireEvent.click(screen.getByRole('button', { name: '切换到browser' }));
+    expect(change.mock.calls.at(-1)?.[0].activePaneId).toBe('browser');
+    view.rerender(page('browser'));
+    await verify('browser', 'app');
+    fireEvent.click(screen.getByRole('button', { name: '切换到app' }));
+    expect(change.mock.calls.at(-1)?.[0].activePaneId).toBe('app');
+    view.rerender(page('app'));
+    await verify('app', 'browser');
+    if (atlas) expect(request).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('keeps a restored Chrome split unobstructed when the remote TUI directory arrives', () => {
+    const audit = vi.fn(async () => undefined);
+    const panes = ['Chrome', 'Editor'].map(id => ({
+      id, size: 0.5, activeTabId: id, tabs: [{
+        id, sessionId: 'stream-' + id,
+        content: { kind: 'stream' as const, title: id, connectionRef: 'mac-studio', targetRef: id },
+      }],
+    }));
+    const page = (online: boolean) => <TerminalPage
+      workspaceId="restored" workspaceLayout={{ activePaneId: 'Chrome', panes }}
+      sessions={[]} activeSession={null} sessionGroups={[]}
+      relayDevices={online ? [makeRelayDevice({ sessions: ['zterm'] })] : []}
+      onAuditRemoteSessions={audit} onSwitchSession={vi.fn()} onMoveSession={vi.fn()}
+      onRenameSession={vi.fn()} onCloseSession={vi.fn()} onOpenConnections={vi.fn()}
+      onOpenQuickTabPicker={vi.fn()} onResize={vi.fn()} onTerminalInput={vi.fn()}
+      onTerminalViewportChange={vi.fn()} quickActions={[]} shortcutActions={[]} sessionDraft="" />;
+    const view = render(page(false));
+    view.rerender(page(true));
+    expect(screen.getByTestId('terminal-session-drawer').getAttribute('aria-hidden')).toBe('true');
+    expect(audit).not.toHaveBeenCalled();
+  });
+
   it('hides the header in portrait and opens the session drawer on right swipe', async () => {
     const sessions = [makeSession('s1'), makeSession('s2')];
     sessions[0]!.daemonHostId = 'daemon-a';
@@ -372,13 +467,17 @@ describe('TerminalPage portrait session drawer', () => {
     expect(onSwitchSession).toHaveBeenCalledWith(targetSessionId);
   });
 
-  it('audits remote session truth once per drawer open transition', async () => {
+  it.each([false, true])('audits remote session truth once per drawer open transition (workspace %s)', async workspace => {
     const session = makeSession('s1');
     session.daemonHostId = 'daemon-a';
     const onAuditRemoteSessions = vi.fn(async () => undefined);
 
     render(
       <TerminalPage
+        workspaceId={workspace ? 'manual' : undefined}
+        workspaceLayout={workspace ? { activePaneId: 'terminal', panes: [{
+          id: 'terminal', size: 1, activeTabId: 'tab-s1', tabs: [{ id: 'tab-s1', sessionId: session.id }],
+        }] } : undefined}
         sessions={[session]}
         sessionGroups={[]}
         activeSession={session}

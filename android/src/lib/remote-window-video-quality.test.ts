@@ -19,6 +19,7 @@ import {
   writeRemoteWindowVideoQualitySettings,
   resolveDefaultRemoteWindowVideoPreference,
   resolveInitialRemoteWindowVideoProfile,
+  resolveWorkspaceVideoProfile,
   resolveRemoteWindowDesktopCoverageRatio,
   resolveRemoteWindowVideoAdaptiveDecision,
   resolveRemoteWindowQualityStreamSize,
@@ -104,6 +105,61 @@ function networkSample(
 }
 
 describe('remote-window-video-quality', () => {
+  it.each([
+    [{ downlinkMbps: 3 }, 30, 24],
+    [{ downlinkMbps: 4.99 }, 60, 24],
+    [{ effectiveType: '3g' }, 60, 24],
+    [{ downlinkMbps: 3 }, 15, 15],
+    [{ downlinkMbps: 1 }, 60, 15],
+    [{ downlinkMbps: 5 }, 60, 60],
+    [{ downlinkMbps: 30 }, 30, 30],
+  ] as const)('signals smooth workspace pressure on %j with a %i fps user ceiling', (network, maxFrameRateFps, expected) => {
+    const targets = Array.from({ length: 4 }, (_, i) => ({
+      ...makeTarget(960, 540), streamTargetId: String(i), sourcePixelWidth: 1920, sourcePixelHeight: 1080,
+    }));
+    const profile = resolveWorkspaceVideoProfile({
+      target: targets[0], targets, policy: 'auto', bitrateTier: 'smooth', preference: 'smooth', network, maxFrameRateFps,
+    });
+    expect(profile).toMatchObject({ maxFrameRateFps: expected, maxCaptureWidth: 1920, maxCaptureHeight: 1080 });
+    if (expected === 24) expect(profile.maxBitrateBps).toBe(2_500_000);
+  });
+
+  it.each(['smooth', 'quality'] as const)('uses the effective smooth workspace tier after receive loss with saved %s preference', preference => {
+    const target = makeTarget(1920, 1080);
+    const workspaceProfile = buildRemoteWindowVideoProfile('smooth', { target, resolutionScale: 'native' });
+    const options = { ...networkSample(1000), preference, workspaceProfile, target };
+    const first = resolveRemoteWindowVideoAdaptiveDecision(options);
+    const second = resolveRemoteWindowVideoAdaptiveDecision({ ...options, previous: first.state, sample: lossSample(2000) });
+    expect(second.reason).toBe('downgrade');
+    expect(second.profile).toMatchObject({ maxBitrateBps: 2_500_000, maxFrameRateFps: 24, maxCaptureWidth: 1920, maxCaptureHeight: 1080 });
+    const restored = resolveRemoteWindowVideoAdaptiveDecision({
+      ...options, previous: { ...second.state, stableSinceMs: 3000 }, sample: lossSample(15000, { receivedPacketLossRatio: 0 }),
+    });
+    expect(restored.profile).toEqual(workspaceProfile);
+    expect(resolveInitialRemoteWindowVideoProfile('smooth', { downlinkMbps: 3 }).maxFrameRateFps).toBe(30);
+  });
+
+  it('restores the complete acknowledged workspace budget and keeps its native dimensions under pressure', () => {
+    const target = makeTarget(1920, 1080);
+    const workspaceProfile = { ...buildRemoteWindowVideoProfile('smooth', { target, resolutionScale: 'native' }), maxBitrateBps: 14_000_000 };
+    const options = {
+      preference: 'smooth' as const, target, workspaceProfile, resolutionScale: 'native' as const,
+      userMaxBitrateBps: workspaceProfile.maxBitrateBps, lastAcknowledgedMaxBitrateBps: 600_000,
+    };
+    const initial = resolveRemoteWindowVideoAdaptiveDecision(options).state;
+    const severe = resolveRemoteWindowVideoAdaptiveDecision({
+      ...options, previous: { ...initial, level: 3, pressureCause: 'network' },
+      sample: { sampledAtMs: 10, receivedPacketLossRatio: 0.12, framesDropped: 25 },
+    });
+    expect(severe.profile).toMatchObject({ maxCaptureWidth: 1920, maxCaptureHeight: 1080, maxBitrateBps: 250_000 });
+    const restored = resolveRemoteWindowVideoAdaptiveDecision({
+      ...options, previous: { ...initial, level: 1, pressureCause: 'network', stableSinceMs: 10 },
+      sample: { sampledAtMs: 12010, receivedPacketLossRatio: 0, receivedBitrateBps: 200_000 },
+    });
+    expect(restored.reason).toBe('restore');
+    expect(restored.profile).toEqual(workspaceProfile);
+  });
+
   it('scales by the source short edge without upsampling or changing aspect ratio', () => {
     expect(resolveRemoteWindowQualityStreamSize({ width: 2560, height: 1440 }, 'smooth-720'))
       .toEqual({ width: 1280, height: 720 });

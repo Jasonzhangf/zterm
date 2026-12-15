@@ -58,11 +58,9 @@ pub struct MediaBridge {
     port: u16,
     ipc_token: String,
     child: Mutex<Option<Child>>,
-    /// Dedicated media/signaling/clipboard/audio IPC lane per transport.
+    /// One IPC owner per transport. Input and focus must preserve the stream's
+    /// connection identity and wire order, including across retries.
     sessions: Mutex<HashMap<String, mpsc::Sender<String>>>,
-    /// Separate low-latency priority input IPC lane (`remote-window-input` only)
-    /// so gestures and keystrokes never queue behind clipboard PNGs, audio, or video signaling.
-    input_sessions: Mutex<HashMap<String, mpsc::Sender<String>>>,
     http_client: reqwest::Client,
     skip_spawn_for_test: bool,
     connect_attempts_override: Option<usize>,
@@ -110,7 +108,6 @@ impl MediaBridge {
             ipc_token,
             child: Mutex::new(None),
             sessions: Mutex::new(HashMap::new()),
-            input_sessions: Mutex::new(HashMap::new()),
             http_client,
             skip_spawn_for_test: false,
             connect_attempts_override: None,
@@ -194,26 +191,18 @@ impl MediaBridge {
             Err(_) => return false,
         };
 
-        let is_input_lane = message.get("type").and_then(|v| v.as_str()) == Some("remote-window-input");
-        let lane_map = if is_input_lane {
-            &self.input_sessions
-        } else {
-            &self.sessions
-        };
-        let existing = lane_map.lock().unwrap().get(transport_id).cloned();
-        if let Some(tx) = existing {
-            if tx.try_send(raw.clone()).is_ok() {
-                return true;
-            }
+        let mut sessions = self.sessions.lock().unwrap();
+        if let Some(tx) = sessions.get(transport_id) {
+            // A full queue must not create a competing stream owner.
+            return tx.try_send(raw).is_ok();
         }
 
         self.ensure_running();
-        let (tx, mut rx) = mpsc::channel::<String>(if is_input_lane { 256 } else { 128 });
+        let (tx, mut rx) = mpsc::channel::<String>(256);
+        let owner = tx.downgrade();
         let _ = tx.try_send(raw);
-        lane_map
-            .lock()
-            .unwrap()
-            .insert(transport_id.to_string(), tx);
+        sessions.insert(transport_id.to_string(), tx);
+        drop(sessions);
 
         let bridge = Arc::clone(self);
         let tid = transport_id.to_string();
@@ -235,8 +224,7 @@ impl MediaBridge {
                 }
             }
             let Some(ws_stream) = connected else {
-                let target_map = if is_input_lane { &bridge.input_sessions } else { &bridge.sessions };
-                target_map.lock().unwrap().remove(&tid);
+                bridge.remove_owner(&tid, &owner);
                 return;
             };
             let (mut write, mut read) = ws_stream.split();
@@ -266,15 +254,20 @@ impl MediaBridge {
                     }
                 }
             }
-            let target_map = if is_input_lane { &bridge.input_sessions } else { &bridge.sessions };
-            target_map.lock().unwrap().remove(&tid);
+            bridge.remove_owner(&tid, &owner);
         });
         true
     }
 
+    fn remove_owner(&self, id: &str, owner: &mpsc::WeakSender<String>) {
+        let mut sessions = self.sessions.lock().unwrap();
+        if owner.upgrade().is_some_and(|tx| sessions.get(id).is_some_and(|live| tx.same_channel(live))) {
+            sessions.remove(id);
+        }
+    }
+
     pub fn close_transport(&self, transport_id: &str) {
         self.sessions.lock().unwrap().remove(transport_id);
-        self.input_sessions.lock().unwrap().remove(transport_id);
     }
 
     pub fn send_one_shot(&self, msg: &Value) -> bool {
@@ -431,7 +424,6 @@ impl MediaBridge {
             ipc_token: "test-token".to_string(),
             child: Mutex::new(None),
             sessions: Mutex::new(HashMap::new()),
-            input_sessions: Mutex::new(HashMap::new()),
             http_client: reqwest::Client::new(),
             skip_spawn_for_test: true,
             connect_attempts_override: Some(1),
@@ -454,4 +446,31 @@ impl Drop for MediaBridge {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+#[tokio::test]
+async fn control_and_input_share_the_same_transport_owner_in_order() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut bridge = MediaBridge::new_for_test_duplex(Arc::new(|| unreachable!()));
+    Arc::get_mut(&mut bridge).unwrap().port = listener.local_addr().unwrap().port();
+    let (tx, _rx) = mpsc::channel(1);
+    let messages = [
+        "remote-window-stream-start-v2-request",
+        "remote-window-stream-update-focus",
+        "remote-window-input",
+    ];
+    for kind in messages {
+        assert!(bridge.forward("session", &serde_json::json!({"type":kind}), tx.clone()));
+    }
+    tokio::time::timeout(Duration::from_secs(3), async {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        for kind in messages {
+            let frame = socket.next().await.unwrap().unwrap();
+            let body: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+            assert_eq!(body["type"], kind);
+        }
+        bridge.close_transport("session");
+        assert!(matches!(socket.next().await, Some(Ok(Message::Close(_)))));
+    }).await.expect("media transport did not receive ordered input");
 }

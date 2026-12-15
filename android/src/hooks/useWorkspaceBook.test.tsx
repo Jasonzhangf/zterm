@@ -2,6 +2,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useWorkspaceBook } from './useWorkspaceBook';
+import { setQuadLayout } from '../lib/workspace-split-tree';
+import { listWorkspaceLayouts, loadWorkspaceLayout, saveWorkspaceLayout } from '../lib/workspace-persistence';
 
 describe('useWorkspaceBook', () => {
   beforeEach(() => {
@@ -11,6 +13,27 @@ describe('useWorkspaceBook', () => {
       setItem: (key: string, value: string) => values.set(key, value),
       removeItem: (key: string) => values.delete(key),
     });
+  });
+
+  it('opens the selected stream on its own host and reuses that exact tile without replacing a saved quad', () => {
+    const selected = { kind: 'stream' as const, targetRef: 'app:3', connectionRef: 'mac' };
+    const { result, unmount } = renderHook(() => useWorkspaceBook());
+    const first = result.current.activePage;
+    const quad = setQuadLayout(first.layout, 'bottom');
+    const tile = quad.panes[2]!.id;
+    act(() => result.current.setLayout(first.id, quad));
+    act(() => result.current.attachContent(first.id, tile, 'live', selected));
+    act(() => result.current.setAutoRestore(false));
+    unmount();
+    const other = renderHook(() => useWorkspaceBook([], null, { ...selected, connectionRef: 'other' }));
+    expect(other.result.current.book.pages).toHaveLength(2);
+    expect(other.result.current.activePage.layout.panes[0].tabs[0].content?.connectionRef).toBe('other');
+    other.unmount();
+    const reopened = renderHook(() => useWorkspaceBook([], null, selected));
+    expect(reopened.result.current.book.pages).toHaveLength(2);
+    expect(reopened.result.current.book.autoRestore).toBe(false);
+    expect(reopened.result.current.activePage).toMatchObject({ id: first.id, layout: { activePaneId: tile, quadLayout: 'bottom' } });
+    expect(reopened.result.current.activePage.layout.panes).toHaveLength(4);
   });
 
   it('forgets only explicitly closed TUI bindings across pages and keeps empty split leaves after restart', () => {
@@ -36,6 +59,29 @@ describe('useWorkspaceBook', () => {
       { id: 'left', tabs: [], activeTabId: '' }, { id: 'right', tabs: [stream] },
     ]);
     expect(restored.book.pages[1]?.layout.panes[0]?.tabs).toEqual([]);
+  });
+
+  it('loads an independent named layout into another tab and keeps each primary slot through restart', () => {
+    const { result, unmount } = renderHook(() => useWorkspaceBook());
+    const first = result.current.activePage;
+    const quad = setQuadLayout(first.layout, 'left');
+    const secondary = quad.panes[1]!.id;
+    act(() => result.current.setLayout(first.id, quad));
+    act(() => result.current.attachContent(first.id, secondary, 'live-session', {
+      kind: 'stream', targetRef: 'app:3', connectionRef: 'saved-host',
+    }));
+    saveWorkspaceLayout('  办公  ', result.current.activePage.layout);
+    expect(listWorkspaceLayouts()).toEqual(['办公']);
+    act(() => { result.current.createWorkspace(); });
+    const secondId = result.current.activePage.id;
+    const loaded = loadWorkspaceLayout('办公')!;
+    act(() => result.current.setLayout(secondId, setQuadLayout({ ...loaded, activePaneId: loaded.panes[0]!.id }, 'bottom')));
+    expect(loadWorkspaceLayout('办公')?.quadLayout).toBe('left');
+    unmount();
+    const restored = renderHook(() => useWorkspaceBook()).result.current;
+    expect(restored.activePage.layout).toMatchObject({ quadLayout: 'bottom', activePaneId: loaded.panes[0]!.id });
+    expect(restored.book.pages[0]!.layout).toMatchObject({ quadLayout: 'left', activePaneId: secondary });
+    expect(restored.book.pages[1]?.layout.panes[1]?.tabs[0]?.content).toEqual({ kind: 'stream', targetRef: 'app:3', connectionRef: 'saved-host' });
   });
 
   it('keeps independently selected workspace layouts', () => {

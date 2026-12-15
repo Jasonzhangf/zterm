@@ -7,6 +7,7 @@ import {
   sendInputRuntime,
 } from './session-context-transfer-runtime';
 import {
+  requestRemoteClipboardTextRuntime,
   requestRemoteWindowStreamStartRuntime,
   requestRemoteWindowTargetsRuntime,
   setRemoteWindowBrowserUserAgentRuntime,
@@ -41,6 +42,7 @@ import type {
   Session,
 } from '../lib/types';
 import type { RemoteWindowReceiverStartResult } from '../lib/remote-window-receiver-runtime';
+import type { WorkspacePreparation } from '../lib/remote-window-message-runtime';
 import { isDagpipeNativeCapable, runDagpipePhase4RemoteWindow } from '../lib/dagpipe-native-client';
 
 interface StateRefLike {
@@ -63,6 +65,7 @@ interface RemoteScreenshotRuntimeLike {
 }
 
 interface RemoteWindowMessageRuntimeLike {
+  requestClipboardText: import('../lib/remote-window-message-runtime').RemoteWindowMessageRuntime['requestClipboardText'];
   requestTargets: (
     sessionId: string,
     options: {
@@ -73,7 +76,7 @@ interface RemoteWindowMessageRuntimeLike {
   ) => Promise<RemoteWindowStreamTargetsResponsePayload>;
   requestStreamStart: (...args: any[]) => Promise<any>;
   sendStreamQuality: (...args: any[]) => Promise<RemoteWindowStreamQualityResultPayload>;
-  sendStreamUpdateFocus: (...args: any[]) => void;
+  sendStreamUpdateFocus: (...args: any[]) => void | Promise<void>;
   sendBrowserUserAgent: (...args: any[]) => Promise<RemoteWindowBrowserUserAgentResultPayload>;
   sendStreamIceCandidate: (...args: any[]) => void;
   stopStream: (...args: any[]) => Promise<RemoteWindowStreamStatusPayload>;
@@ -215,6 +218,12 @@ export function createSessionInteractionRuntime(options: {
     });
   };
 
+  const requestRemoteClipboardText = (sessionId: string) => requestRemoteClipboardTextRuntime({
+    sessionId, daemonConnection, sessions: options.refs.stateRef.current.sessions,
+    remoteWindowMessageRuntime: options.refs.remoteWindowMessageRuntimeRef.current,
+    sendSocketPayload: options.sendSocketPayload,
+  });
+
   const requestRemoteWindowTargets = async (
     sessionId: string,
   ) => {
@@ -237,6 +246,9 @@ export function createSessionInteractionRuntime(options: {
       takeover?: boolean;
       iceTransportPolicy?: 'all' | 'relay';
       workspaceSlotId?: string;
+      selectedTargets?: RemoteWindowStreamTargetManifest[];
+      workspaceAtlasSlots?: number[];
+      workspacePreparation?: WorkspacePreparation;
       evictStreamId?: string;
     },
   ) => {
@@ -248,7 +260,7 @@ export function createSessionInteractionRuntime(options: {
           'arc.stream_start_intent': { requestId: streamId, targetId: target.streamTargetId },
           'arc.catalog_request': {
             requestId: streamId,
-            windows: [{ id: target.streamTargetId }],
+            windows: (startOptions.selectedTargets ?? [target]).map(item => ({ id: item.streamTargetId })),
           },
           'arc.stream_policy': {
             allowStream: true,
@@ -276,6 +288,8 @@ export function createSessionInteractionRuntime(options: {
       ...(startOptions.takeover ? { takeover: true } : {}),
       ...(startOptions.iceTransportPolicy ? { iceTransportPolicy: startOptions.iceTransportPolicy } : {}),
       ...(startOptions.workspaceSlotId ? { workspaceSlotId: startOptions.workspaceSlotId } : {}),
+      ...(startOptions.workspacePreparation ? { workspacePreparation: startOptions.workspacePreparation } : {}),
+      ...(startOptions.selectedTargets ? { selectedTargets: startOptions.selectedTargets, workspaceAtlasSlots: startOptions.workspaceAtlasSlots } : {}),
       ...(startOptions.evictStreamId ? { evictStreamId: startOptions.evictStreamId } : {}),
       purpose: startOptions.purpose,
       target,
@@ -308,11 +322,13 @@ export function createSessionInteractionRuntime(options: {
     streamId: string,
     target: RemoteWindowStreamTargetManifest,
     revision?: number,
+    confirmWorkspaceFocus?: boolean,
   ) => {
     return updateRemoteWindowFocusRuntime({
       sessionId,
       streamId,
       revision,
+      confirmWorkspaceFocus,
       target,
       sessions: options.refs.stateRef.current.sessions,
       daemonConnection,
@@ -396,6 +412,7 @@ export function createSessionInteractionRuntime(options: {
     sendFileAttach,
     requestRemoteScreenshot,
     requestRemoteWindowTargets,
+    requestRemoteClipboardText,
     requestRemoteWindowStreamStart,
     updateRemoteWindowFocus,
     setRemoteWindowBrowserUserAgent,

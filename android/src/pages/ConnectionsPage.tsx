@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  decideRow,
   formatRemoteWindowAppName,
   isDesktopDisplayTarget,
   projectHostStreamCatalog,
@@ -11,7 +12,9 @@ import {
   sessionSemanticOwnersMatch,
   type RemoteStreamHistoryEntry,
 } from '@zterm/shared';
+import { TRAVERSAL_ROUTE_DIAGNOSTIC_LABEL_TABLE } from '@zterm/shared/connection/traversal/route-diagnostics';
 import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
+import { WORKSPACE_PICKER_BACK } from '../hooks/useWorkspaceEditorBack';
 import { AmbientButton } from '../components/ambient';
 import { readRemoteWindowHostApp } from '../components/terminal/remote-window-overlay-storage';
 import { AmbientInput } from '../components/ambient';
@@ -86,6 +89,21 @@ import {
 } from './connections-page-helpers';
 
 let coldStartAutoResumeConsumed = false;
+
+const WORKSPACE_PICKER_BACK_TABLE = [
+  { source: false, size: undefined, to: 'overview' },
+  { source: true, size: false, to: 'sources' },
+  { source: true, size: true, to: 'targets' },
+] as const;
+
+const WORKSPACE_CONTENT_TABLE = [
+  { kind: 'tui', list: true, min: 0, max: Infinity, action: 'list' },
+  { kind: 'tui', list: false, min: 0, max: 0, action: 'open' },
+  { kind: 'tui', list: false, min: 1, max: 1, action: 'resume' },
+  { kind: 'tui', list: false, min: 2, max: Infinity, action: 'choose' },
+  { kind: 'stream', list: undefined, min: 0, max: Infinity, action: 'catalog' },
+  { kind: 'host-browser', list: undefined, min: 0, max: Infinity, action: 'catalog' },
+] as const;
 
 const homeCardGrid = {
   display: 'grid',
@@ -209,7 +227,6 @@ export function ConnectionsPage({
   const [streamConnectError, setStreamConnectError] = useState<string | null>(null);
   const [workspacePickerKind, setWorkspacePickerKind] = useState<'tui' | WorkspaceStreamTargetKind | null>(null);
   const [workspacePickerError, setWorkspacePickerError] = useState<string | null>(null);
-  const [tuiHost, setTuiHost] = useState<Host | null>(null);
   const [remoteNames, setRemoteNames] = useState<string[] | null>(null);
   const tuiListEpoch = useRef(0);
   useEffect(() => () => { tuiListEpoch.current++; }, []);
@@ -217,7 +234,7 @@ export function ConnectionsPage({
   const [workspaceVirtualHeight, setWorkspaceVirtualHeight] = useState('800');
   const [workspaceVirtualError, setWorkspaceVirtualError] = useState<string | null>(null);
   const [workspaceVirtualCandidate, setWorkspaceVirtualCandidate] = useState<RemoteWindowStreamTargetManifest | null>(null);
-  const workspacePickerRef = useRef<HTMLElement>(null);
+  const [sourceId, setSourceId] = useState<string | null>(null);
 
   useEffect(() => {
     if (workspacePicker || !focusSettingsButtonNonce) {
@@ -761,7 +778,7 @@ export function ConnectionsPage({
     setStreamSelectionError(null);
     pendingActiveTargetRef.current = activeStream ? { host, targetId: activeStream.targetId } : null;
     setEntryMode('stream');
-    recordServerUsage(host);
+    if (!workspacePicker) recordServerUsage(host);
     streamLoadGenRef.current += 1;
     pendingResumeRecordRef.current = null;
     setStreamTargetSnapshot(null);
@@ -825,62 +842,84 @@ export function ConnectionsPage({
     onOpenSavedConnection?.(host);
   };
 
-  const workspacePickerHostId = selectedStreamTarget?.host?.id;
+  const source = savedConnections.find(host => host.id === sourceId);
+  const tuiHost = workspacePickerKind === 'tui' ? source : undefined;
+  const sourceSessions = source ? orderedActiveSessions.filter(item =>
+    item.state === 'connected' && sessionSemanticOwnersMatch(source, item)) : [];
   const workspacePickerTargets = workspacePickerKind === 'host-browser'
     ? currentStreamTargets?.filter(target => resolveWorkspaceStreamTarget([target], target.streamTargetId, 'host-browser'))
     : currentStreamTargets;
   const pickerError = workspacePickerError || streamConnectError || streamTargetsError;
   const workspacePickerLoading = !pickerError && (!catalogSessionId || streamTargetsLoading);
 
-  const chooseWorkspacePickerKind = (kind: 'tui' | WorkspaceStreamTargetKind | null) => {
+  const clearWorkspaceContent = () => {
     tuiListEpoch.current++;
     onCancelWorkspaceSession?.();
     setRemoteNames(null);
     dismissStreamCatalog();
-    setWorkspacePickerKind(kind);
-    setTuiHost(null);
+    setStreamConnectError(null);
+    setStreamTargetsError(null);
+    setWorkspacePickerKind(null);
+    setSourceId(null);
     setWorkspacePickerError(null);
     setWorkspaceVirtualCandidate(null);
     setWorkspaceVirtualError(null);
   };
 
   const cancelWorkspacePicker = () => {
-    chooseWorkspacePickerKind(null);
+    clearWorkspaceContent();
     onDismissPicker?.();
   };
 
-  const chooseWorkspaceHost = (host: Host) => {
-    const selectedKind = workspacePickerKind;
-    if (!selectedKind) return;
-    if (selectedKind === 'tui') {
-      recordServerUsage(host);
-      if (onListWorkspaceSessions) {
-        const epoch = ++tuiListEpoch.current;
-        onCancelWorkspaceSession?.();
-        setTuiHost(host);
-        setRemoteNames(null);
-        setWorkspacePickerError(null);
-        void onListWorkspaceSessions(host).then(names => {
+  const backWorkspacePicker = () => {
+    const plan = decideRow(WORKSPACE_PICKER_BACK_TABLE, row =>
+      row.source === Boolean(source) && (row.size === undefined || row.size === Boolean(workspaceVirtualCandidate)));
+    const actions = {
+      overview: cancelWorkspacePicker,
+      sources: clearWorkspaceContent,
+      targets: () => { setWorkspaceVirtualCandidate(null); setWorkspaceVirtualError(null); },
+    };
+    actions[plan.to]();
+  };
+
+  useLayoutEffect(() => {
+    if (!workspacePicker) return;
+    const back = (event: Event) => {
+      event.preventDefault();
+      backWorkspacePicker();
+    };
+    window.addEventListener(WORKSPACE_PICKER_BACK, back);
+    return () => window.removeEventListener(WORKSPACE_PICKER_BACK, back);
+  });
+
+  useLayoutEffect(() => {
+    if (workspacePicker && sourceId && !source) clearWorkspaceContent();
+  }, [workspacePicker, sourceId, source]);
+
+  const chooseWorkspacePickerKind = (host: Host, selectedKind: 'tui' | WorkspaceStreamTargetKind) => {
+    const plan = decideRow(WORKSPACE_CONTENT_TABLE, row => row.kind === selectedKind
+      && (row.list === undefined || row.list === Boolean(onListWorkspaceSessions))
+      && sourceSessions.length >= row.min && sourceSessions.length <= row.max);
+    setWorkspacePickerKind(selectedKind);
+    const epoch = ++tuiListEpoch.current;
+    onCancelWorkspaceSession?.();
+    setRemoteNames(null);
+    setWorkspacePickerError(null);
+    if (plan.action !== 'catalog') dismissStreamCatalog();
+    switch (plan.action) {
+      case 'list':
+        void onListWorkspaceSessions!(host).then(names => {
           if (epoch === tuiListEpoch.current) setRemoteNames(names);
         }, error => {
           if (epoch === tuiListEpoch.current) setWorkspacePickerError(error instanceof Error ? error.message : String(error));
         });
         return;
-      }
-      const matches = orderedActiveSessions.filter(item => item.state === 'connected' && sessionSemanticOwnersMatch(host, item));
-      if (matches.length > 1) {
-        setTuiHost(host);
-        return;
-      }
-      if (matches.length === 1) {
-        onResumeSession?.(matches[0]!.id);
-        return;
-      }
-      onOpenSavedConnection?.(host);
-      return;
+      case 'choose': return;
+      case 'resume': onResumeSession?.(sourceSessions[0]!.id); return;
+      case 'open': onOpenSavedConnection?.(host); return;
+      case 'catalog': break;
     }
-    setWorkspacePickerError(null);
-    setWorkspaceVirtualCandidate(null);
+    if (selectedStreamTarget?.host?.id === host.id && !pickerError) return;
     if (!onPrepareStreamHost && !allStreamLookupSessions.some(item => item.state === 'connected' && sessionSemanticOwnersMatch(host, item))) {
       setWorkspacePickerError('无法连接此主机，请重试。');
       return;
@@ -895,7 +934,7 @@ export function ConnectionsPage({
 
   const connectWorkspacePickerTarget = (target: RemoteWindowStreamTargetManifest) => {
     const selectedKind = workspacePickerKind;
-    const host = savedConnections.find((item) => item.id === workspacePickerHostId);
+    const host = source;
     if (!selectedKind || selectedKind === 'tui' || !host) return;
     const sessionId = catalogSessionId;
     if (!sessionId) {
@@ -925,7 +964,7 @@ export function ConnectionsPage({
   };
 
   const confirmWorkspaceVirtualDisplay = () => {
-    const host = savedConnections.find((item) => item.id === workspacePickerHostId);
+    const host = source;
     const selectedKind = workspacePickerKind;
     if (!host || !workspaceVirtualCandidate || (selectedKind !== 'stream' && selectedKind !== 'host-browser')) return;
     const size = { width: Number(workspaceVirtualWidth), height: Number(workspaceVirtualHeight) };
@@ -947,33 +986,10 @@ export function ConnectionsPage({
     onConnectStreamTarget?.(sessionId, target, selectedKind);
   };
 
-  const setWorkspaceVirtualPreset = (preset: 'landscape' | 'portrait' | 'container') => {
-    if (preset === 'landscape') {
-      setWorkspaceVirtualWidth('1280');
-      setWorkspaceVirtualHeight('800');
-      return;
-    }
-    if (preset === 'portrait') {
-      setWorkspaceVirtualWidth('800');
-      setWorkspaceVirtualHeight('1280');
-      return;
-    }
-    const bounds = workspacePickerRef.current?.getBoundingClientRect();
-    if (!bounds || bounds.width <= 0 || bounds.height <= 0) {
-      setWorkspaceVirtualError('无法读取当前面板尺寸，请选择常用横竖屏或输入分辨率。');
-      return;
-    }
-    const sourceRatio = bounds.width / bounds.height;
-    let width = Math.min(VIRTUAL_DISPLAY_DIMENSION_MAX, Math.sqrt(VIRTUAL_DISPLAY_AREA_MAX * sourceRatio));
-    let height = width / sourceRatio;
-    if (height > VIRTUAL_DISPLAY_DIMENSION_MAX) {
-      height = VIRTUAL_DISPLAY_DIMENSION_MAX;
-      width = height * sourceRatio;
-    }
-    width = Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.min(width, VIRTUAL_DISPLAY_DIMENSION_MAX));
-    height = Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.min(height, VIRTUAL_DISPLAY_DIMENSION_MAX));
-    setWorkspaceVirtualWidth(String(Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.floor(width / 2) * 2)));
-    setWorkspaceVirtualHeight(String(Math.max(VIRTUAL_DISPLAY_DIMENSION_MIN, Math.floor(height / 2) * 2)));
+  const setWorkspaceVirtualPreset = (preset: 'landscape' | 'portrait') => {
+    const [width, height] = { landscape: ['1280', '800'], portrait: ['800', '1280'] }[preset];
+    setWorkspaceVirtualWidth(width);
+    setWorkspaceVirtualHeight(height);
     setWorkspaceVirtualError(null);
   };
 
@@ -1012,73 +1028,85 @@ export function ConnectionsPage({
 
   if (workspacePicker) {
     return (
-      <main ref={workspacePickerRef} data-testid="connections-home" style={{ ...pageStyle, width: '100%', height: '100%', padding: 8, boxSizing: 'border-box', minWidth: 0, minHeight: 0, overflow: 'auto', overflowWrap: 'anywhere' }}>
+      <main data-testid="connections-home" style={{ ...pageStyle, width: '100%', height: '100%', padding: 8, boxSizing: 'border-box', minWidth: 0, minHeight: 0, overflow: 'auto', overflowWrap: 'anywhere' }}>
         <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'safe center', margin: 'auto', width: '100%', maxWidth: 540, minWidth: 0, minHeight: 0, height: '100%', overflow: 'auto' }}>
           <section aria-label="添加工作区内容" data-testid="workspace-picker" style={{ display: 'grid', gap: 16, padding: 12, minWidth: 0, minHeight: 0, overflow: 'auto' }}>
             <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 }}>
-              <h1 style={{ margin: 0, fontSize: 18, fontWeight: 900 }}>添加面板</h1>
+              {source && <AmbientButton type="button" onClick={backWorkspacePicker} style={homeAction}>{workspaceVirtualCandidate ? '返回目标' : '返回主机'}</AmbientButton>}
+              <h1 style={{ margin: 0, fontSize: 16, minWidth: 0 }}>{source ? (serverAliases[getServerPrefKey(source)] || resolvePreferredServerName(source, relayDevices)) : '选择主机'}</h1>
               <AmbientButton type="button" aria-label="取消" onClick={cancelWorkspacePicker} style={homeAction}>取消</AmbientButton>
             </header>
-            {!workspacePickerKind ? (
+            {!source ? (
+              <div data-testid="workspace-picker-host-list" style={{ display: 'grid', gap: 8, minWidth: 0 }}>
+                {orderedSavedConnections.map(host => {
+                  const label = serverAliases[getServerPrefKey(host)] || resolvePreferredServerName(host, relayDevices);
+                  const active = allStreamLookupSessions.find(item => item.state === 'connected' && sessionSemanticOwnersMatch(host, item));
+                  const endpoint = active ? getSessionEndpoint(active) : getHostEndpoint(host, hostHealthByKey[host.id]);
+                  return <AmbientButton key={host.id} type="button" onClick={() => setSourceId(host.id)}
+                    style={{ ...homeAction, minWidth: 0, textAlign: 'left', display: 'grid', justifyContent: 'start' }}>
+                    <span style={homeTitle}>{label}</span>
+                    <span style={homeEndpoint}>{active ? '已连接' : '候选线路'} · {active?.resolvedPath && `${TRAVERSAL_ROUTE_DIAGNOSTIC_LABEL_TABLE[active.resolvedPath]} · `}{endpoint}</span>
+                  </AmbientButton>;
+                })}
+                {savedConnections.length === 0 && <div role="status">暂无已配置主机</div>}
+                {onAddConnection && <AmbientButton type="button" onClick={onAddConnection} style={homeAction}>添加主机</AmbientButton>}
+              </div>
+            ) : !workspaceVirtualCandidate && (
               <div data-testid="workspace-picker-types" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 96px), 1fr))', gap: 8 }}>
                 {WORKSPACE_PICKER_KIND_OPTIONS.map((option) => (
-                  <AmbientButton key={option.id} type="button" onClick={() => chooseWorkspacePickerKind(option.id)} style={{ ...homeAction, minWidth: 0, minHeight: 62 }}>
+                  <AmbientButton key={option.id} type="button" aria-pressed={workspacePickerKind === option.id}
+                    onClick={() => chooseWorkspacePickerKind(source, option.id)}
+                    style={{ ...homeAction, minWidth: 0, outline: workspacePickerKind === option.id ? '2px solid currentColor' : undefined }}>
                     {option.label}
                   </AmbientButton>
                 ))}
               </div>
-            ) : tuiHost ? (
+            )}
+            {tuiHost ? (
               <div style={{ display: 'grid', gap: 8 }}>
-                {orderedActiveSessions.filter(item => item.state === 'connected' && sessionSemanticOwnersMatch(tuiHost, item))
-                  .map(item => <AmbientButton type="button" key={item.id} style={homeAction}
+                {sourceSessions.map(item => <AmbientButton type="button" key={item.id} style={homeAction}
                     onClick={() => onResumeSession?.(item.id)}>{getSessionLabel(item)}</AmbientButton>)}
-                {remoteNames?.filter(name => !orderedActiveSessions.some(item => item.state === 'connected'
-                  && sessionSemanticOwnersMatch(tuiHost, item) && item.sessionName === name))
+                {remoteNames?.filter(name => !sourceSessions.some(item => item.sessionName === name))
                   .map(name => <AmbientButton type="button" key={name} style={homeAction}
                     onClick={() => onOpenSavedConnection?.(tuiHost, { name })}>{name}</AmbientButton>)}
                 {workspacePickerError ? <div role="alert">{workspacePickerError}</div>
                   : onListWorkspaceSessions && !remoteNames ? <div role="status">正在读取终端会话…</div> : null}
                 {remoteNames && tuiHost.terminalBackend !== 'rex' && <AmbientButton type="button" style={homeAction}
                   onClick={() => onOpenSavedConnection?.(tuiHost, { create: true })}>新建终端会话</AmbientButton>}
-                <AmbientButton type="button" onClick={() => chooseWorkspacePickerKind('tui')} style={homeAction}>返回主机</AmbientButton>
               </div>
-            ) : !workspacePickerHostId ? (
-              <div data-testid="workspace-picker-host-list" style={{ minHeight: 0, maxHeight: 'min(60vh, 32rem)', overflowY: 'auto', WebkitOverflowScrolling: 'touch', display: 'grid', alignContent: 'start', gap: 8 }}>
-                <div style={{ fontSize: 13, color: mobileTheme.colors.lightMuted }}>选择主机 · {workspacePickerKind === 'tui' ? 'TUI' : workspacePickerKind === 'host-browser' ? '浏览器' : '串流'}</div>
-                {savedConnections.map((host) => {
-                  const label = serverAliases[getServerPrefKey(host)] || resolvePreferredServerName(host, relayDevices);
-                  return <AmbientButton key={host.id} type="button" onClick={() => void chooseWorkspaceHost(host)} style={{ ...homeAction, minWidth: 0, textAlign: 'left' }}>{label}</AmbientButton>;
-                })}
-                {workspacePickerError ? <div role="alert">{workspacePickerError}</div> : null}
-                {savedConnections.length === 0 ? <div role="status">暂无已配置主机</div> : null}
-                {onAddConnection && <AmbientButton type="button" onClick={onAddConnection} style={homeAction}>添加主机</AmbientButton>}
-                <AmbientButton type="button" onClick={() => chooseWorkspacePickerKind(null)} style={homeAction}>返回内容类型</AmbientButton>
-              </div>
-            ) : (
+            ) : source && workspacePickerKind && workspacePickerKind !== 'tui' && (
               <div data-testid="workspace-picker-target-list" style={{ minHeight: 0, maxHeight: 'min(60vh, 32rem)', overflowY: 'auto', WebkitOverflowScrolling: 'touch', display: 'grid', alignContent: 'start', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{savedConnections.find((host) => host.id === workspacePickerHostId)?.name ?? '主机'} · 选择目标</span>
-                  <AmbientButton type="button" onClick={() => chooseWorkspacePickerKind(workspacePickerKind)} style={homeAction}>返回主机</AmbientButton>
-                </div>
+                {!workspaceVirtualCandidate && <>
                 {workspacePickerLoading ? <div role="status">正在读取主机目录…</div> : null}
                 {pickerError ? <div role="alert" style={{ overflowWrap: 'anywhere' }}>
                   <div>{pickerError}</div>
                   {onEditConnection && selectedStreamTarget?.host && <AmbientButton type="button" onClick={() => {
                     const host = selectedStreamTarget.host;
                     if (!host) return;
-                    chooseWorkspacePickerKind(workspacePickerKind);
+                    clearWorkspaceContent();
                     onEditConnection(host);
                   }} style={homeAction}>编辑主机</AmbientButton>}
                   {resolvedStreamPendingSession?.state !== 'error' && (
-                    <AmbientButton type="button" onClick={() => selectedStreamTarget?.host && chooseWorkspaceHost(selectedStreamTarget.host)} style={homeAction}>重试</AmbientButton>
+                    <AmbientButton type="button" onClick={() => chooseWorkspacePickerKind(source, workspacePickerKind)} style={homeAction}>重试</AmbientButton>
                   )}
                 </div> : null}
-                {workspacePickerTargets?.map((target) => (
-                  <AmbientButton key={target.streamTargetId} type="button" data-testid="workspace-picker-target" onClick={() => connectWorkspacePickerTarget(target)} style={{ ...homeAction, textAlign: 'left', minWidth: 0 }}>
-                    <span style={{ display: 'block', overflowWrap: 'anywhere' }}>{isWorkspaceVirtualDisplayTarget(target) ? VIRTUAL_DISPLAY_TARGET_TITLE : formatRemoteWindowAppName(target)}</span>
-                    <span style={{ display: 'block', color: mobileTheme.colors.lightMuted, fontSize: 12 }}>{Math.round(target.videoTarget.windowBoundsTopLeftPx.width)}×{Math.round(target.videoTarget.windowBoundsTopLeftPx.height)}</span>
-                  </AmbientButton>
-                ))}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 138px), 1fr))', gap: 8 }}>
+                  {workspacePickerTargets?.map(target => (
+                    <AmbientButton key={target.streamTargetId} type="button" data-testid="workspace-picker-target"
+                      onClick={() => connectWorkspacePickerTarget(target)}
+                      style={{ ...homeAction, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, padding: 8, textAlign: 'left' }}>
+                      <span data-testid="workspace-picker-preview" style={{ display: 'grid', placeItems: 'center', width: '100%', aspectRatio: '16 / 9', background: 'var(--zterm-panel-surface)', color: 'var(--zterm-panel-text)', borderRadius: 8 }}>
+                        <svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2">
+                          <rect x="3" y="5" width="26" height="22" rx="4" /><path d="M3 12h26M7 9h2m2 0h2" />
+                        </svg>
+                      </span>
+                      <span style={{ display: 'grid', gridTemplateRows: '20px 18px', minWidth: 0 }}>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{isWorkspaceVirtualDisplayTarget(target) ? VIRTUAL_DISPLAY_TARGET_TITLE : formatRemoteWindowAppName(target)}</span>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12 }}>{target.videoTarget.title || target.videoTarget.windowId}</span>
+                      </span>
+                    </AmbientButton>
+                  ))}
+                </div>
                 {!workspacePickerLoading && workspacePickerKind === 'stream' && workspacePickerTargets
                   && !workspacePickerTargets.some(isWorkspaceVirtualDisplayTarget) ? (
                     <div role="note">触控扩展屏需要新版 Mac 主机支持；此主机不会回落到物理主屏。</div>
@@ -1090,20 +1118,19 @@ export function ConnectionsPage({
                       : '主机没有可选的串流目标。'}
                   </div>
                 ) : null}
+                </>}
                 {workspaceVirtualCandidate ? (
                   <div data-testid="workspace-virtual-display-size" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, padding: 12, border: '1px solid var(--zterm-panel-border)', borderRadius: 12 }}>
                     <div style={{ gridColumn: '1 / -1' }}>触控扩展屏尺寸（宽 × 高）</div>
                     <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       <AmbientButton type="button" onClick={() => setWorkspaceVirtualPreset('landscape')} style={homeAction}>横屏 1280×800</AmbientButton>
                       <AmbientButton type="button" onClick={() => setWorkspaceVirtualPreset('portrait')} style={homeAction}>竖屏 800×1280</AmbientButton>
-                      <AmbientButton type="button" onClick={() => setWorkspaceVirtualPreset('container')} style={homeAction}>按当前面板比例</AmbientButton>
                     </div>
                     <label style={{ display: 'grid', gap: 4 }}>宽度<input aria-label="宽度" inputMode="numeric" type="number" min={VIRTUAL_DISPLAY_DIMENSION_MIN} max={VIRTUAL_DISPLAY_DIMENSION_MAX} step={2} value={workspaceVirtualWidth} onChange={(event) => setWorkspaceVirtualWidth(event.currentTarget.value)} /></label>
                     <label style={{ display: 'grid', gap: 4 }}>高度<input aria-label="高度" inputMode="numeric" type="number" min={VIRTUAL_DISPLAY_DIMENSION_MIN} max={VIRTUAL_DISPLAY_DIMENSION_MAX} step={2} value={workspaceVirtualHeight} onChange={(event) => setWorkspaceVirtualHeight(event.currentTarget.value)} /></label>
                     <div style={{ gridColumn: '1 / -1', fontSize: 12, color: mobileTheme.colors.lightMuted }}>宽高必须为 {VIRTUAL_DISPLAY_DIMENSION_MIN}–{VIRTUAL_DISPLAY_DIMENSION_MAX} 的偶数，面积不超过 {VIRTUAL_DISPLAY_AREA_MAX.toLocaleString()} 像素。无新版 Mac 支持时会提示失败，不会切到主屏。</div>
                     {workspaceVirtualError ? <div role="alert" style={{ gridColumn: '1 / -1' }}>{workspaceVirtualError}</div> : null}
-                    <AmbientButton type="button" onClick={() => { setWorkspaceVirtualCandidate(null); setWorkspaceVirtualError(null); }} style={homeAction}>返回目标</AmbientButton>
-                    <AmbientButton type="button" onClick={confirmWorkspaceVirtualDisplay} style={homeAction}>连接 {workspaceVirtualWidth}×{workspaceVirtualHeight}</AmbientButton>
+                    <AmbientButton type="button" onClick={confirmWorkspaceVirtualDisplay} style={{ ...homeAction, gridColumn: '1 / -1' }}>选择 {workspaceVirtualWidth}×{workspaceVirtualHeight}</AmbientButton>
                   </div>
                 ) : null}
               </div>

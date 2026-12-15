@@ -20,6 +20,126 @@ function stream(id: string, trackId = `${id}-track`): MediaStream {
 }
 
 describe('useRemoteWindowPlayback owner', () => {
+  it.each(['focus', 'overview'] as const)('only projects accepted frames from the active %s binding', async lane => {
+    const video = document.createElement('video');
+    const receiver = stream('codex');
+    const binding = { streamId: 'codex', mediaPlanVersion: 2, lane, mediaEpoch: 1,
+      mediaStream: receiver, trackId: 'codex-track' };
+    let frame!: VideoFrameRequestCallback;
+    video.requestVideoFrameCallback = fn => { frame = fn; return 1; };
+    video.cancelVideoFrameCallback = vi.fn();
+    video.play = vi.fn(async () => {});
+    Object.defineProperties(video, {
+      readyState: { value: 4 }, videoWidth: { value: 1280 }, videoHeight: { value: 720 },
+    });
+    const commitDecodedFrame = vi.fn(() => true).mockReturnValueOnce(false);
+    const onDecodedFrameSize = vi.fn();
+    const onFirstDecodedFrame = vi.fn();
+    const projected = vi.fn();
+    const focus = lane === 'focus';
+    const props = {
+      receiverMediaStream: focus ? receiver : null, overviewMediaStream: focus ? null : receiver,
+      receiverPlaybackBinding: focus ? binding : null, overviewPlaybackBinding: focus ? null : binding,
+      videoElementRef: { current: focus ? video : null }, overviewVideoElementRef: { current: focus ? null : video },
+      streamStatus: 'streaming', onDecodedFrameSize, onFirstDecodedFrame, commitDecodedFrame,
+    };
+    const { result, rerender } = renderHook((streamId: string) => useRemoteWindowPlayback({ ...props, streamId }),
+      { initialProps: 'codex' });
+    await act(async () => { result.current.subscribeDecodedFrame(projected); });
+    expect(result.current.videoHasPlayed).toBe(false);
+    const send = () => act(() => frame(0, {} as VideoFrameCallbackMetadata));
+    send();
+    expect(projected).not.toHaveBeenCalled();
+    expect(onDecodedFrameSize).not.toHaveBeenCalled();
+    expect(onFirstDecodedFrame).not.toHaveBeenCalled();
+    expect(result.current.hasDecodedFrame).toBe(false);
+    send();
+    expect(projected).toHaveBeenCalledTimes(1);
+    expect(onFirstDecodedFrame).toHaveBeenCalledTimes(focus ? 1 : 0);
+    expect(result.current.hasDecodedFrame).toBe(focus);
+    rerender('chatgpt');
+    send();
+    expect(projected).toHaveBeenCalledTimes(1);
+    expect(commitDecodedFrame).toHaveBeenCalledTimes(2);
+    rerender('codex');
+    send();
+    expect(projected).toHaveBeenCalledTimes(2);
+    expect(commitDecodedFrame).toHaveBeenLastCalledWith(expect.objectContaining({ frameId: 3, lane }));
+    if (focus) {
+      act(() => {
+        result.current.invalidatePlayback();
+        result.current.updateVisibility(false);
+        result.current.restoreRetainedPlayback(true);
+      });
+      commitDecodedFrame.mockReturnValueOnce(false);
+      send();
+      expect(result.current.videoHasPlayed).toBe(false);
+      expect(result.current.hasDecodedFrame).toBe(false);
+      expect(projected).toHaveBeenCalledTimes(2);
+      send();
+      expect(result.current.hasDecodedFrame).toBe(true);
+      expect(projected).toHaveBeenCalledTimes(3);
+    }
+  });
+
+  it.each(['quiet', 'receive', 'present', 'recovered', 'returned', 'legacy', 'hung', 'legacy-quiet'] as const)(
+    'monitors a live receiver past the resume window: %s', async scenario => {
+      vi.useFakeTimers();
+      const receiver = stream('running');
+      const video = document.createElement('video');
+      video.play = vi.fn(async () => {});
+      let frame: VideoFrameRequestCallback | undefined;
+      video.requestVideoFrameCallback = fn => { frame = fn; return 1; };
+      video.cancelVideoFrameCallback = vi.fn();
+      Object.defineProperties(video, {
+        videoWidth: { value: 800 }, videoHeight: { value: 600 }, readyState: { value: 4 }, paused: { value: false },
+      });
+      let tick = 0;
+      const read = vi.fn(async () => {
+        if (scenario === 'hung' && tick === 16) await new Promise<void>(() => {});
+        const delivered = scenario === 'present' || scenario === 'recovered' ? tick : 0;
+        return { streamId: receiver.id, lane: 'focus' as const, mediaEpoch: 0, trackId: 'running-track',
+          framesSent: scenario.startsWith('legacy') || scenario === 'returned' ? undefined : scenario === 'quiet' ? 1 : tick,
+          packetsSent: scenario === 'legacy-quiet' ? 42 : tick, bytesReceived: delivered * 200,
+          framesDecoded: delivered, sampledAtMs: Date.now() };
+      });
+      const onProjectionError = vi.fn();
+      const videoElementRef = { current: video };
+      const readMediaActivityRef = { current: read };
+      const overviewVideoElementRef = { current: null };
+      const { result } = renderHook(() => useRemoteWindowPlayback({
+        receiverMediaStream: receiver, overviewMediaStream: null, streamStatus: 'streaming',
+        streamId: receiver.id, videoElementRef, overviewVideoElementRef,
+        onProjectionError, readMediaActivityRef,
+      }));
+      for (tick = 1; tick <= 25; tick++) {
+        await act(async () => {
+          if (scenario === 'returned' && tick === 16) {
+            result.current.invalidatePlayback();
+            result.current.restoreRetainedPlayback(true);
+            expect(video.play).toHaveBeenCalledTimes(2);
+          }
+          if (tick <= 15 || (scenario === 'recovered' && tick >= 20)) {
+            frame?.(tick, { presentedFrames: tick } as VideoFrameCallbackMetadata);
+          }
+          await vi.advanceTimersByTimeAsync(1000);
+        });
+      }
+      expect(read).toHaveBeenCalled();
+      if (scenario === 'returned') {
+        expect(video.play).toHaveBeenCalledTimes(3);
+        expect(onProjectionError).toHaveBeenCalledOnce();
+      } else if (scenario === 'legacy' || scenario === 'hung') {
+        expect(onProjectionError).toHaveBeenCalledOnce();
+      } else if (scenario === 'receive' || scenario === 'present') {
+        expect(onProjectionError).toHaveBeenCalledOnce();
+        expect(onProjectionError.mock.calls[0][0]).toContain(scenario);
+      } else {
+        expect(onProjectionError).not.toHaveBeenCalled();
+      }
+      if (scenario === 'recovered') expect(video.play).toHaveBeenCalledTimes(2);
+    },
+  );
   it('reveals after play resolves when requestVideoFrameCallback is unavailable', async () => {
     const video = document.createElement('video');
     Object.defineProperty(video, 'requestVideoFrameCallback', {
@@ -135,7 +255,7 @@ describe('useRemoteWindowPlayback owner', () => {
     expect(onProjectionError).not.toHaveBeenCalled();
   });
 
-  it('keeps the receiver connected when a static desktop still delivers media bytes', async () => {
+  it.each([true, false])('keeps legacy playback without sender reports, continuous traffic %s', async continuous => {
     vi.useFakeTimers();
     const video = document.createElement('video');
     video.play = vi.fn(() => Promise.resolve());
@@ -166,8 +286,8 @@ describe('useRemoteWindowPlayback owner', () => {
     }));
 
     act(() => window.dispatchEvent(new PageTransitionEvent('pageshow')));
-    for (let index = 0; index < 6; index += 1) {
-      bytesReceived += 20;
+    for (let index = 0; index < 14; index += 1) {
+      if (continuous || index < 2) bytesReceived += 20;
       await act(async () => {
         vi.advanceTimersByTime(1_000);
         await Promise.resolve();
@@ -190,6 +310,7 @@ describe('useRemoteWindowPlayback owner', () => {
         lane: 'focus' as const,
         mediaEpoch: 0,
         trackId: 'resume-no-receive-track',
+        framesSent: Date.now(),
         bytesReceived: burst && Date.now() >= firstPacketAt ? 200 : 100,
         sampledAtMs: Date.now(),
       })),

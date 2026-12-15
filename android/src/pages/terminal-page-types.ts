@@ -1,5 +1,4 @@
 import type { SessionRenderBufferStore } from '../lib/session-render-buffer-store';
-import type { ReactNode } from 'react';
 import type { RemoteWindowShortcutAction } from '../lib/remote-window-shortcut-actions';
 import {
   resolveSessionInputEpoch,
@@ -50,6 +49,7 @@ import type { TraversalDiagnostics } from '../lib/traversal/types';
 import type {
   RemoteWindowControlMessage,
   RemoteWindowInputDeliveryOutcomeV1,
+  WorkspacePreparation,
 } from '../lib/remote-window-message-runtime';
 
 export type DrawerRemoteSessionTarget = {
@@ -67,8 +67,12 @@ export type DrawerRemoteSessionTarget = {
 };
 
 export interface TerminalPageProps {
-  workspacePickerContent?: ReactNode;
-  workspacePickerPaneId?: string;
+  workspaceEditing?: boolean;
+  workspaceCandidate?: boolean;
+  onWorkspaceReady?: (group: string) => void;
+  onWorkspacePrepared?: (group: string, control: import('../hooks/useWorkspaceEditor').WorkspaceControl) => void;
+  onWorkspaceFailure?: (error: string) => void;
+  onEditWorkspace?: () => void;
   workspaceHosts?: Host[];
   workspaceControls?: Session[];
   onPrepareStreamHost?: (host: Host) => string | void;
@@ -149,6 +153,7 @@ export interface TerminalPageProps {
   onToggleVirtualMic?: () => void;
   onStartVirtualMicPtt?: (pttKey: import('@zterm/shared/protocol').VirtualMicPttKey) => void;
   onStopVirtualMicPtt?: () => void;
+  onRequestRemoteClipboardText?: (sessionId: string) => Promise<string>;
   onRequestRemoteWindowTargets?: (
     sessionId: string,
   ) => Promise<RemoteWindowStreamTargetsResponsePayload>;
@@ -156,7 +161,7 @@ export interface TerminalPageProps {
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
     streamId: string,
-    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay'; workspaceSlotId?: string; evictStreamId?: string },
+    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay'; workspaceSlotId?: string; evictStreamId?: string; selectedTargets?: RemoteWindowStreamTargetManifest[]; workspaceAtlasSlots?: number[]; workspacePreparation?: WorkspacePreparation },
   ) => Promise<RemoteWindowReceiverStartResult>;
   onUpdateRemoteWindowStreamQuality?: (
     sessionId: string,
@@ -238,8 +243,12 @@ export function terminalPagePropsEqual(
   return (
     prev.appForegroundActive === next.appForegroundActive
     && prev.workspaceId === next.workspaceId
-    && prev.workspacePickerContent === next.workspacePickerContent
-    && prev.workspacePickerPaneId === next.workspacePickerPaneId
+    && prev.workspaceEditing === next.workspaceEditing
+    && prev.workspaceCandidate === next.workspaceCandidate
+    && prev.onWorkspaceReady === next.onWorkspaceReady
+    && prev.onWorkspacePrepared === next.onWorkspacePrepared
+    && prev.onWorkspaceFailure === next.onWorkspaceFailure
+    && prev.onEditWorkspace === next.onEditWorkspace
     && prev.workspaceHosts === next.workspaceHosts
     && prev.workspaceControls === next.workspaceControls
     && prev.workspaceAutoRestore === next.workspaceAutoRestore
@@ -289,6 +298,7 @@ export function terminalPagePropsEqual(
     && prev.onToggleVirtualMic === next.onToggleVirtualMic
     && prev.onStartVirtualMicPtt === next.onStartVirtualMicPtt
     && prev.onStopVirtualMicPtt === next.onStopVirtualMicPtt
+    && prev.onRequestRemoteClipboardText === next.onRequestRemoteClipboardText
     && prev.onRequestRemoteWindowTargets === next.onRequestRemoteWindowTargets
     && prev.onRequestRemoteWindowStreamStart === next.onRequestRemoteWindowStreamStart
     && prev.onUpdateRemoteWindowStreamQuality === next.onUpdateRemoteWindowStreamQuality

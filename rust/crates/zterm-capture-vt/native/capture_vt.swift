@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import CoreImage
 import CoreGraphics
 import CoreMedia
 import CoreVideo
@@ -19,7 +20,8 @@ public typealias ZtermVtNaluCallback = @convention(c) (
 
 public typealias ZtermVtErrorCallback = @convention(c) (
     UnsafeMutableRawPointer?,
-    UnsafePointer<CChar>?
+    UnsafePointer<CChar>?,
+    Bool
 ) -> Void
 
 public typealias ZtermVtAudioCallback = @convention(c) (
@@ -112,7 +114,171 @@ public func zterm_power_is_display_asleep(_ displayId: UInt32) -> Bool {
     return online.allSatisfy { CGDisplayIsAsleep($0) != 0 }
 }
 
+private struct AtlasTile {
+    let pid: Int32
+    let windowID: UInt32
+    let rect: CGRect
+}
+
+private struct AtlasQuality: Equatable {
+    let maximumFPS: UInt32
+    let divisor: UInt32
+}
+
 private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate {
+    var tiles = [AtlasTile]()
+    private var sources = [SCStream]()
+    private var atlasFocus: UInt32?
+    private var atlasQuality = [UInt32: AtlasQuality]()
+    private var pool: CVPixelBufferPool?
+    private lazy var compositor = CIContext(options: [.cacheIntermediates: false])
+    // Only sampleQueue touches the latest frames and the coalescing timer.
+    private var frames = [Int: CVPixelBuffer]()
+    // Raw frames remain available for instant promotion, even for a quiet
+    // window. Only a new sample invalidates its materialized small preview.
+    private var previews = [Int: (divisor: UInt32, image: CIImage)]()
+    private var pendingFrame = false
+    private var waitingForAtlas = false
+
+    // A successful SCStream start alone does not mean that all tiles produced video.
+    func finishAtlasStartup() {
+        lock.lock()
+        let pending = waitingForAtlas
+        waitingForAtlas = false
+        lock.unlock()
+        if pending { startup.leave() }
+    }
+
+    private func tileConfig(_ tile: AtlasTile) -> SCStreamConfiguration {
+        let cfg = SCStreamConfiguration()
+        cfg.width = Int(tile.rect.width)
+        cfg.height = Int(tile.rect.height)
+        cfg.queueDepth = 3
+        cfg.pixelFormat = kCVPixelFormatType_32BGRA
+        cfg.showsCursor = showsCursor
+        cfg.scalesToFit = false
+        let rate = min(fps, atlasQuality[tile.windowID]?.maximumFPS ?? fps)
+        cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(rate, 1)))
+        if #available(macOS 14.0, *) {
+            cfg.ignoreShadowsSingleWindow = true
+            cfg.captureResolution = .best
+        }
+        return cfg
+    }
+
+    func setAtlasFocus(_ window: UInt32, quality: [UInt32: AtlasQuality]) -> Bool {
+        lock.lock()
+        guard !stopped, !tiles.isEmpty, quality.count == tiles.count, quality[window] != nil else {
+            lock.unlock()
+            return false
+        }
+        let changed = quality != atlasQuality
+        guard changed || window != atlasFocus else { lock.unlock(); return true }
+        atlasFocus = window
+        atlasQuality = quality
+        forceNextKeyframe = true
+        if changed { enqueueConfigurationLocked() }
+        lock.unlock()
+        sampleQueue.async { [weak self] in self?.renderAtlas() }
+        return true
+    }
+
+    private func createAtlasPool() throws {
+        let attrs: [CFString: Any] = [
+            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey: width, kCVPixelBufferHeightKey: height,
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any]
+        ]
+        guard CVPixelBufferPoolCreate(nil, nil, attrs as CFDictionary, &pool) == kCVReturnSuccess else {
+            throw NSError(domain: "AtlasPixelBufferPool", code: 1)
+        }
+    }
+
+    private func startAtlas(_ content: SCShareableContent) async throws {
+        try createAtlasPool()
+        lock.lock()
+        if stopped { lock.unlock(); return }
+        startup.enter()
+        waitingForAtlas = true
+        lock.unlock()
+        for tile in tiles {
+            guard let window = content.windows.first(where: {
+                $0.windowID == tile.windowID && $0.owningApplication?.processID == tile.pid
+            }) else { throw NSError(domain: "AtlasWindowUnavailable", code: Int(tile.windowID)) }
+            let filter = SCContentFilter(desktopIndependentWindow: window)
+            let source = SCStream(filter: filter, configuration: tileConfig(tile), delegate: self)
+            try source.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
+            lock.lock()
+            if stopped { lock.unlock(); return }
+            sources.append(source)
+            lock.unlock()
+            try await source.startCapture()
+            lock.lock()
+            let cancelled = stopped
+            lock.unlock()
+            if cancelled { try? await source.stopCapture(); return }
+        }
+    }
+
+    private func scheduleAtlas() {
+        guard !pendingFrame, frames.count == tiles.count else { return }
+        lock.lock()
+        let delay = 1.0 / Double(max(fps, 1))
+        lock.unlock()
+        pendingFrame = true
+        sampleQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self = self else { return }
+            self.pendingFrame = false
+            self.renderAtlas()
+        }
+    }
+
+    private func renderAtlas() {
+        lock.lock()
+        let ready = !stopped && sources.count == tiles.count
+        lock.unlock()
+        guard ready, let output = composeAtlas() else { return }
+        encode(output, pts: CMClockGetTime(CMClockGetHostTimeClock()), dur: .invalid)
+    }
+
+    private func composeAtlas() -> CVPixelBuffer? {
+        lock.lock()
+        let quality = atlasQuality
+        lock.unlock()
+        guard let pool = pool else { return nil }
+        var buffer: CVPixelBuffer?
+        let limit = [kCVPixelBufferPoolAllocationThresholdKey: 4] as CFDictionary
+        guard CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limit, &buffer) == kCVReturnSuccess,
+              let output = buffer else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: Int(width), height: Int(height))
+        var image = CIImage(color: .black).cropped(to: bounds)
+        for (i, tile) in tiles.enumerated() {
+            guard let frame = frames[i] else { return nil }
+            let r = tile.rect
+            let source = CIImage(cvPixelBuffer: frame)
+            let divisor = quality[tile.windowID]?.divisor ?? 1
+            let layer: CIImage
+            if divisor > 1 {
+                if previews[i]?.divisor != divisor {
+                    let small = source.transformed(by: CGAffineTransform(
+                        scaleX: 1 / CGFloat(divisor), y: 1 / CGFloat(divisor)))
+                    guard let pixels = compositor.createCGImage(small, from: small.extent.integral) else { return nil }
+                    let low = CIImage(cgImage: pixels).transformed(by: CGAffineTransform(
+                        scaleX: CGFloat(divisor), y: CGFloat(divisor)))
+                    previews[i] = (divisor, low)
+                }
+                guard let preview = previews[i] else { return nil }
+                layer = preview.image
+            } else {
+                previews.removeValue(forKey: i)
+                layer = source
+            }
+            image = layer.transformed(by: CGAffineTransform(translationX: r.minX, y: r.minY))
+                .cropped(to: r).composited(over: image)
+        }
+        compositor.render(image, to: output)
+        return output
+    }
     let ctx: UnsafeMutableRawPointer?
     let onNalu: ZtermVtNaluCallback
     let onError: ZtermVtErrorCallback?
@@ -122,6 +288,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     let lock = NSLock()
     private let errorCallbackLock = NSLock()
     private var errorCallbacksEnabled = true
+    private var configurationUpdate: Task<Void, Never>?
 
     var useHevc: Bool
     var width: UInt32
@@ -175,13 +342,13 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         self.targetWindowId = targetWindowId
     }
 
-    func reportError(_ message: String) {
+    func reportError(_ message: String, sourceStopped: Bool = false) {
         fputs("[zterm-capture-vt] ERROR: \(message)\n", stderr)
         errorCallbackLock.lock()
         defer { errorCallbackLock.unlock() }
         guard errorCallbacksEnabled, let cb = onError else { return }
         message.withCString { cstr in
-            cb(ctx, cstr)
+            cb(ctx, cstr, sourceStopped)
         }
     }
 
@@ -197,8 +364,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             self.sessionHeight = 0
         }
 
-        self.width = width
-        self.height = height
         self.sessionWidth = width
         self.sessionHeight = height
         let codecType: CMVideoCodecType = useHevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
@@ -226,7 +391,12 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let f = self.fps
         let g = self.keyframeIntervalSec
         applyEncoderProperties(vt, bitrateBps: b, fps: f, keyframeIntervalSec: g)
-        VTCompressionSessionPrepareToEncodeFrames(vt)
+        let prepared = VTCompressionSessionPrepareToEncodeFrames(vt)
+        if prepared != noErr {
+            VTCompressionSessionInvalidate(vt)
+            reportError("VTCompressionSessionPrepareToEncodeFrames failed: \(prepared)")
+            return nil
+        }
         session = vt
         forceNextKeyframe = true
         return vt
@@ -241,11 +411,12 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             key: kVTCompressionPropertyKey_ProfileLevel,
             value: useHevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel
         )
-        // Constrained VBR with tight 150ms VBV smoothing window and 240KB per-window ceiling:
-        // prevents 4K IDR keyframes from spiking to 600KB+ while keeping text sharp.
+        // A combined frame shares one 150 ms budget. The single-window
+        // burst ceiling would cap every large atlas at 12.8 Mbps.
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateBps))
         let rawWindowBytes = Int64(Double(bitrateBps) * 1.25 / 8.0 * 0.15)
-        let maxBytesPerWindow = NSNumber(value: min(240_000, max(24_576, rawWindowBytes)))
+        let burstBytes = max(24_576, rawWindowBytes)
+        let maxBytesPerWindow = NSNumber(value: tiles.isEmpty ? min(240_000, burstBytes) : burstBytes)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerWindow, NSNumber(value: 0.15)] as CFArray)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: Double(keyframeIntervalSec)))
@@ -312,6 +483,11 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
 
         do {
             var content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            if !tiles.isEmpty {
+                try await startAtlas(content)
+                startedStream = true
+                return
+            }
             var attempt: UInt32 = 0
             var source = captureSource(content, attempt: attempt)
             while source.plan == ZtermWakeAndRetry {
@@ -403,6 +579,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             lock.unlock()
         } catch {
             reportError("ScreenCaptureKit start failed: \(error.localizedDescription)")
+            if !tiles.isEmpty { finishAtlasStartup() }
         }
     }
 
@@ -416,13 +593,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         self.fps = nextFps
         self.keyframeIntervalSec = nextGop
         self.showsCursor = showsCursor
-        let activeStream = self.stream
-        let w = self.width
-        let h = self.height
-        let cx = self.cropX
-        let cy = self.cropY
-        let cw = self.cropW
-        let ch = self.cropH
+        if configChanged { enqueueConfigurationLocked() }
         let isStopped = self.stopped
         lock.unlock()
 
@@ -444,25 +615,6 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             }
         }
 
-        if configChanged, let scStream = activeStream {
-            let cfg = SCStreamConfiguration()
-            cfg.width = Int(w)
-            cfg.height = Int(h)
-            cfg.scalesToFit = true
-            if cw > 0, ch > 0 {
-                cfg.sourceRect = CGRect(x: cx, y: cy, width: cw, height: ch)
-            }
-            if #available(macOS 14.0, *) {
-                cfg.ignoreShadowsSingleWindow = true
-            }
-            cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-            cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(nextFps))
-            cfg.queueDepth = 3
-            cfg.showsCursor = showsCursor
-            Task {
-                try? await scStream.updateConfiguration(cfg)
-            }
-        }
     }
 
     func refreshCapture() {
@@ -471,27 +623,46 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             lock.unlock()
             return
         }
-        // Unified canvas resolution stays locked across window resizes; only force IDR.
         self.forceNextKeyframe = true
         lock.unlock()
     }
 
-    func setSourceRect(x: Double, y: Double, w: Double, h: Double) {
+    func setSourceRect(x: Double, y: Double, w: Double, h: Double, width: UInt32, height: UInt32) {
         lock.lock()
+        self.width = width
+        self.height = height
         self.cropX = x
         self.cropY = y
         self.cropW = w
         self.cropH = h
         self.forceNextKeyframe = true
-        guard !stopped, let scStream = stream else {
-            lock.unlock()
+        enqueueConfigurationLocked()
+        lock.unlock()
+    }
+
+    // Serialize quality and crop changes so an earlier app cannot win a rapid A-B-A switch.
+    private func enqueueConfigurationLocked() {
+        if !stopped && !tiles.isEmpty {
+            let updates = zip(sources, tiles).sorted {
+                $0.1.windowID == atlasFocus && $1.1.windowID != atlasFocus
+            }.map { ($0, tileConfig($1)) }
+            let previous = configurationUpdate
+            previous?.cancel()
+            configurationUpdate = Task { [weak self] in
+                await previous?.value
+                for (source, cfg) in updates where !Task.isCancelled {
+                    do { try await source.updateConfiguration(cfg) }
+                    catch { self?.reportError("Atlas configuration: \(error.localizedDescription)") }
+                }
+            }
             return
         }
+        guard !stopped, let scStream = stream else { return }
+        let (x, y, w, h) = (cropX, cropY, cropW, cropH)
         let outW = self.width
         let outH = self.height
         let curFps = self.fps
         let curShowsCursor = self.showsCursor
-        lock.unlock()
 
         let cfg = SCStreamConfiguration()
         cfg.width = Int(outW)
@@ -507,9 +678,23 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(curFps))
         cfg.queueDepth = 3
         cfg.showsCursor = curShowsCursor
-        Task {
-            try? await scStream.updateConfiguration(cfg)
+        let previous = configurationUpdate
+        configurationUpdate = Task { [weak self] in
+            await previous?.value
+            guard let self, self.isActive(scStream) else { return }
+            do {
+                try await scStream.updateConfiguration(cfg)
+                self.requestKeyframe()
+            } catch {
+                self.reportError("ScreenCaptureKit configuration failed: \(error.localizedDescription)")
+            }
         }
+    }
+
+    private func isActive(_ candidate: SCStream) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !stopped && stream === candidate
     }
 
     func switchTarget(targetPid nextPid: Int32, targetWindowId nextWindowId: UInt32) {
@@ -577,6 +762,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lock.lock()
         forceNextKeyframe = true
         lock.unlock()
+        if !tiles.isEmpty { sampleQueue.async { [weak self] in self?.scheduleAtlas() } }
     }
 
     func stop() {
@@ -585,6 +771,9 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         errorCallbackLock.unlock()
         lock.lock()
         stopped = true
+        let atlasSources = sources
+        sources.removeAll()
+        configurationUpdate?.cancel()
         let scStream = stream
         stream = nil
         let vt = session
@@ -596,14 +785,17 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         if dispAssert != 0 {
             zterm_power_release_assertion(dispAssert)
         }
-        if let scStream = scStream {
+        let closing = atlasSources + [scStream].compactMap { $0 }
+        if !closing.isEmpty {
             let sem = DispatchSemaphore(value: 0)
             Task {
-                try? await scStream.stopCapture()
+                for source in closing { try? await source.stopCapture() }
                 sem.signal()
             }
             _ = sem.wait(timeout: .now() + .seconds(2))
         }
+        if !tiles.isEmpty { sampleQueue.sync { frames.removeAll(); previews.removeAll() } }
+        if !tiles.isEmpty { finishAtlasStartup() }
         if let vt = vt {
             VTCompressionSessionCompleteFrames(vt, untilPresentationTimeStamp: .invalid)
             VTCompressionSessionInvalidate(vt)
@@ -657,7 +849,21 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         guard type == .screen else { return }
         guard CMSampleBufferDataIsReady(sampleBuffer),
               let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        if !tiles.isEmpty {
+            lock.lock()
+            let index = stopped ? nil : sources.firstIndex { $0 === stream }
+            lock.unlock()
+            guard let i = index else { return }
+            previews.removeValue(forKey: i)
+            frames[i] = pixelBuffer
+            scheduleAtlas()
+            return
+        }
+        encode(pixelBuffer, pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer),
+               dur: CMSampleBufferGetDuration(sampleBuffer))
+    }
 
+    private func encode(_ pixelBuffer: CVPixelBuffer, pts: CMTime, dur: CMTime) {
         lock.lock()
         if stopped {
             lock.unlock()
@@ -667,6 +873,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let h = UInt32(CVPixelBufferGetHeight(pixelBuffer)) & ~1
         guard w >= 2, h >= 2, let vt = ensureCompressionSession(width: w, height: h) else {
             lock.unlock()
+            if !tiles.isEmpty { finishAtlasStartup() }
             return
         }
         let shouldForce: Bool
@@ -677,13 +884,11 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         forceNextKeyframe = false
         lock.unlock()
 
-        let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-        let dur = CMSampleBufferGetDuration(sampleBuffer)
         var frameProps: [CFString: Any]? = nil
         if shouldForce {
             frameProps = [kVTEncodeFrameOptionKey_ForceKeyFrame: true]
         }
-        VTCompressionSessionEncodeFrame(
+        let result = VTCompressionSessionEncodeFrame(
             vt,
             imageBuffer: pixelBuffer,
             presentationTimeStamp: pts,
@@ -692,10 +897,28 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             sourceFrameRefcon: nil,
             infoFlagsOut: nil
         )
+        if result != noErr {
+            reportError("VTCompressionSessionEncodeFrame failed: \(result)")
+            if !tiles.isEmpty { finishAtlasStartup() }
+        }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        reportError("SCStream stopped: \(error.localizedDescription)")
+        lock.lock()
+        guard !stopped, self.stream === stream || sources.contains(where: { $0 === stream }) else {
+            lock.unlock()
+            return
+        }
+        stopped = true
+        lock.unlock()
+        reportError("SCStream stopped: \(error.localizedDescription)", sourceStopped: true)
+        if !tiles.isEmpty {
+            sampleQueue.async { [weak self] in
+                self?.frames.removeAll()
+                self?.previews.removeAll()
+            }
+            finishAtlasStartup()
+        }
     }
 }
 
@@ -719,8 +942,16 @@ private func isSampleBufferKeyframe(_ sampleBuffer: CMSampleBuffer) -> Bool {
 }
 
 private let vtOutputCallback: VTCompressionOutputCallback = { refcon, _, status, _, sampleBuffer in
-    guard status == noErr, let refcon = refcon, let sampleBuffer = sampleBuffer else { return }
+    guard let refcon = refcon else { return }
     let ctx = Unmanaged<CaptureVtContext>.fromOpaque(refcon).takeUnretainedValue()
+    if status != noErr {
+        ctx.reportError("VTCompressionOutput failed: \(status)")
+        // The callback can run synchronously from VideoToolbox. Never
+        // acquire the configuration lock on its callback thread.
+        if !ctx.tiles.isEmpty { ctx.sampleQueue.async { [weak ctx] in ctx?.finishAtlasStartup() } }
+        return
+    }
+    guard let sampleBuffer = sampleBuffer else { return }
     guard let dataBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
 
     let isKeyframe = isSampleBufferKeyframe(sampleBuffer)
@@ -781,6 +1012,7 @@ private let vtOutputCallback: VTCompressionOutputCallback = { refcon, _, status,
     annexB.withUnsafeBytes { buf in
         if let base = buf.bindMemory(to: UInt8.self).baseAddress, buf.count > 0 {
             ctx.onNalu(ctx.ctx, base, buf.count, ptsUs, isKeyframe, w, h)
+            if !ctx.tiles.isEmpty && isKeyframe { ctx.finishAtlasStartup() }
         }
     }
 }
@@ -804,7 +1036,9 @@ public func zterm_vt_start(
     cropW: Double,
     cropH: Double,
     showsCursor: Bool,
-    onAudio: ZtermVtAudioCallback?
+    onAudio: ZtermVtAudioCallback?,
+    atlas: UnsafePointer<UInt32>?,
+    tileCount: UInt32
 ) -> UnsafeMutableRawPointer? {
     let context = CaptureVtContext(
         ctx: ctx,
@@ -826,6 +1060,18 @@ public func zterm_vt_start(
     context.cropH = cropH
     context.showsCursor = showsCursor
     context.onAudio = onAudio
+    if tileCount > 0 {
+        guard let atlas = atlas, (2...4).contains(tileCount), width.isMultiple(of: 2),
+              height.isMultiple(of: 2), width <= Int32.max, height <= Int32.max else { return nil }
+        for i in 0..<Int(tileCount) {
+            let row = atlas.advanced(by: i * 6)
+            let rect = CGRect(x: Int(row[2]), y: Int(height) - Int(row[3]) - Int(row[5]),
+                              width: Int(row[4]), height: Int(row[5]))
+            guard !rect.isEmpty, CGRect(x: 0, y: 0, width: Int(width), height: Int(height)).contains(rect)
+                else { return nil }
+            context.tiles.append(AtlasTile(pid: Int32(bitPattern: row[0]), windowID: row[1], rect: rect))
+        }
+    }
     let ptr = Unmanaged.passRetained(context).toOpaque()
     context.startup.enter()
     Task {
@@ -833,6 +1079,19 @@ public func zterm_vt_start(
         await context.start()
     }
     return ptr
+}
+
+@_cdecl("zterm_vt_set_atlas_focus")
+public func zterm_vt_set_atlas_focus(_ handle: UnsafeMutableRawPointer?, _ window: UInt32,
+                                    _ rows: UnsafePointer<UInt32>?, _ count: UInt32) -> Bool {
+    guard let handle = handle, let rows = rows else { return false }
+    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+    guard Int(count) == context.tiles.count else { return false }
+    var quality = [UInt32: AtlasQuality]()
+    for (i, tile) in context.tiles.enumerated() {
+        quality[tile.windowID] = AtlasQuality(maximumFPS: rows[2 * i], divisor: rows[2 * i + 1])
+    }
+    return context.setAtlasFocus(window, quality: quality)
 }
 
 @_cdecl("zterm_vt_wait_for_startup")
@@ -867,11 +1126,13 @@ public func zterm_vt_set_source_rect(
     x: Double,
     y: Double,
     w: Double,
-    h: Double
+    h: Double,
+    width: UInt32,
+    height: UInt32
 ) {
     guard let handle = handle else { return }
     let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
-    context.setSourceRect(x: x, y: y, w: w, h: h)
+    context.setSourceRect(x: x, y: y, w: w, h: h, width: width, height: height)
 }
 
 @_cdecl("zterm_vt_refresh_capture")
@@ -960,9 +1221,18 @@ public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
     let windowInfoList = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
     var windows: [[String: Any]] = []
     var seenWindowIds = Set<String>()
+    // Window bounds and pointer coordinates remain in desktop points. Only
+    // the capture geometry uses the display's actual backing pixel ratio.
+    var pixelScales = [CGDirectDisplayID: CGSize]()
 
     for (index, displayId) in displays.enumerated() {
         let bounds = CGDisplayBounds(displayId)
+        if let mode = CGDisplayCopyDisplayMode(displayId), mode.width > 0, mode.height > 0,
+           mode.pixelWidth > 0, mode.pixelHeight > 0 {
+            pixelScales[displayId] = CGSize(
+                width: CGFloat(mode.pixelWidth) / CGFloat(mode.width),
+                height: CGFloat(mode.pixelHeight) / CGFloat(mode.height))
+        }
         let label = displayId == CGMainDisplayID() ? "主显示器" : "显示器 \(index + 1)"
         windows.append([
             "windowId": "display:\(displayId)",
@@ -1018,6 +1288,10 @@ public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
         if let display = ztermCatalogBestDisplay(for: frameRect, displays: displays) {
             entry["displayId"] = String(display.id)
             entry["displayBoundsTopLeftPx"] = ztermCatalogRectDict(display.bounds)
+            if let scale = pixelScales[display.id] {
+                entry["sourcePixelWidth"] = Int((frameRect.width * scale.width).rounded())
+                entry["sourcePixelHeight"] = Int((frameRect.height * scale.height).rounded())
+            }
         }
         windows.append(entry)
     }

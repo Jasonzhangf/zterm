@@ -4,6 +4,20 @@ import { describe, expect, it } from 'vitest';
 import { resolveTerminalOrientation, resolveTerminalViewportMetrics } from './terminal-viewport-metrics';
 
 describe('terminal-viewport-metrics', () => {
+  it('shrinks the workspace after a same-orientation transfer, including height-only changes', () => {
+    const measure = (width: number, height: number) => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+      Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: width });
+      Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: height });
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: { width, height } });
+      return resolveTerminalViewportMetrics().layoutHeight;
+    };
+    expect(measure(1600, 1080)).toBe(1080);
+    expect(measure(1280, 800)).toBe(800);
+    expect(measure(1280, 720)).toBe(720);
+  });
+
   it('prefers stable layout viewport dimensions over transient visual viewport shrink', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1024 });
     Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 900 });

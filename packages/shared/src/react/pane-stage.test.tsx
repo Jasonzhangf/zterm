@@ -32,6 +32,55 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); capture.mockClear(); release.mockClear(); });
 
 describe('PaneStage public consumer', () => {
+  it('reserves the tallest full-width primary within stable preview limits across focus changes', async () => {
+    width = 516; height = 750;
+    const four = ['a', 'b', 'c', 'd'].map(id => ({
+      ...slots[0]!, id, isActive: id === 'a', render: () => <canvas data-pane-source-aspect={0.9} />,
+    }));
+    const view = render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four} />);
+    const rail = () => parseFloat(document.querySelector<HTMLElement>('[data-pane-active="false"]')!.style.height);
+    const change = async (id: string, ratio: number) => {
+      await act(async () => { frame(id).querySelector('canvas')!.dataset.paneSourceAspect = String(ratio); });
+    };
+    expect(rail()).toBeCloseTo(height * .23);
+    expect(parseFloat(frame('a').style.height)).toBeGreaterThanOrEqual(width / .9);
+    await change('a', .88);
+    expect(parseFloat(frame('a').style.height)).toBeCloseTo(width / .88);
+    await change('a', .75);
+    await change('b', 2);
+    await change('c', 1.5);
+    await change('d', 1);
+    for (const active of four) {
+      view.rerender(<PaneStage platform="phone" splitVisible quadLayout="bottom"
+        slots={four.map(slot => ({ ...slot, isActive: slot.id === active.id }))} />);
+      expect(rail()).toBeCloseTo(height * .20);
+      expect(parseFloat(frame(active.id).style.top)).toBeCloseTo(rail() + 4);
+    }
+    await act(async () => { frame('a').querySelector('canvas')!.replaceWith(document.createElement('canvas')); });
+    expect(rail()).toBeCloseTo(height * .20);
+    await change('a', 2);
+    expect(rail()).toBeCloseTo(height * .23);
+    await change('b', .4);
+    expect(rail()).toBeCloseTo(height * .20);
+    expect(parseFloat(frame('d').style.height) + parseFloat(frame('d').style.top)).toBeCloseTo(height);
+  });
+  it('promotes one of four fixed cells without dividers or replacing the original view', () => {
+    const four = [...slots, { ...slots[2]!, id: 'd', render: () => 'd' }];
+    const view = render(<PaneStage platform="phone" splitVisible={false} splitTree={leaf('a')} slots={slots.slice(0, 1)} />);
+    const original = frame('a');
+    view.rerender(<PaneStage platform="phone" splitVisible quadLayout="left" slots={four} />);
+    expect(frame('a')).toBe(original);
+    expect(parseFloat(frame('a').style.width)).toBeGreaterThan(500);
+    expect(parseFloat(frame('b').style.left)).toBeGreaterThan(500);
+    expect(screen.queryByRole('separator')).toBeNull();
+    view.rerender(<PaneStage platform="phone" splitVisible quadLayout="bottom"
+      slots={four.map(slot => ({ ...slot, isActive: slot.id === 'b' }))} />);
+    expect(parseFloat(frame('b').style.height)).toBeGreaterThan(400);
+    expect(frame('a').style.top).toBe('0px');
+    view.rerender(<PaneStage platform="phone" splitVisible={false} splitTree={leaf('a')} slots={slots.slice(0, 1)} />);
+    expect(frame('a')).toBe(original);
+    expect(frame('a').style.width).toBe('800px');
+  });
   it.each([[800, 600], [320, 240], [740, 360]])('uses the same reserved touch-safe divider and geometry across profiles at %s × %s', (w, h) => {
     width = w; height = h;
     const view = render(<PaneStage platform="phone" splitVisible slots={slots} splitTree={tree} />);

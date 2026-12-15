@@ -160,6 +160,9 @@ importers:
       '@jsonstudio/wtermmod-react':
         specifier: ^0.1.9
         version: 0.1.9(@jsonstudio/wtermmod-dom@0.1.9)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      '@zterm/runtime-contracts':
+        specifier: workspace:*
+        version: link:../packages/runtime-contracts
       '@zterm/shared':
         specifier: workspace:*
         version: link:../packages/shared
@@ -336,7 +339,17 @@ importers:
         specifier: ^4.7.0
         version: 4.21.0
 
+  v2/modules/accounts:
+    dependencies:
+      '@zterm/shared':
+        specifier: workspace:*
+        version: link:../../../packages/shared
+
   v2/modules/board:
+    dependencies:
+      '@zterm/shared':
+        specifier: workspace:*
+        version: link:../../../packages/shared
     devDependencies:
       '@types/node':
         specifier: ^20.0.0
@@ -345,11 +358,26 @@ importers:
         specifier: ^5.4.0
         version: 5.9.3
 
+  v2/modules/connections:
+    dependencies:
+      '@zterm/shared':
+        specifier: workspace:*
+        version: link:../../../packages/shared
+
   v2/modules/delivery:
     dependencies:
       '@zterm/android':
         specifier: workspace:*
         version: link:../../../android
+      '@zterm/shared':
+        specifier: workspace:*
+        version: link:../../../packages/shared
+
+  v2/modules/tickets:
+    dependencies:
+      '@zterm/shared':
+        specifier: workspace:*
+        version: link:../../../packages/shared
 
   win:
     dependencies:
@@ -359,6 +387,9 @@ importers:
       '@zterm/desktop-gateway':
         specifier: workspace:^
         version: link:../packages/desktop-gateway
+      '@zterm/runtime-contracts':
+        specifier: workspace:*
+        version: link:../packages/runtime-contracts
       '@zterm/shared':
         specifier: workspace:*
         version: link:../packages/shared

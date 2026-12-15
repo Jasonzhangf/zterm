@@ -30,13 +30,16 @@ export function WorkspaceTabStrip({ tabs, onSelect, onAdd, onSplit, actions }: {
   return <nav ref={strip} aria-label="工作区标签" className="workspace-strip">
     <div className="workspace-tabs">{tabs.map(tab => <button ref={tab.active ? active : null} key={tab.id} type="button"
       title={tab.title} aria-current={tab.active ? 'page' : undefined} onClick={() => onSelect(tab.id)}>{tab.title}</button>)}</div>
-    <button type="button" aria-label="新建工作区" onClick={onAdd}>＋</button>
-    {onSplit && <button type="button" aria-label="分屏" aria-expanded={open === 'split'} onClick={() => setOpen('split')}>
-      <svg width="19" height="16" viewBox="0 0 20 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-        <rect x="1" y="1" width="18" height="14" rx="3"/><path d="M1 8h18"/>
-      </svg><span className="workspace-split-label">分屏</span>
-    </button>}
-    {actions && <button type="button" aria-label="工作区菜单" aria-expanded={open === 'menu'} onClick={() => setOpen('menu')}>•••</button>}
+    <div className="workspace-stream-status" />
+    <div className="workspace-tab-actions">
+      <button type="button" aria-label="新建工作区" onClick={onAdd}>＋</button>
+      {onSplit && <button type="button" aria-label="分屏" aria-expanded={open === 'split'} onClick={() => setOpen('split')}>
+        <svg width="19" height="16" viewBox="0 0 20 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <rect x="1" y="1" width="18" height="14" rx="3"/><path d="M1 8h18"/>
+        </svg><span className="workspace-split-label">分屏</span>
+      </button>}
+      {actions && <button type="button" aria-label="工作区菜单" aria-expanded={open === 'menu'} onClick={() => setOpen('menu')}>•••</button>}
+    </div>
     {open && bounds && createPortal(<div className="workspace-backdrop"
       onPointerDown={event => event.stopPropagation()}
       onClick={event => { event.stopPropagation(); if (event.target === event.currentTarget) setOpen(null); }}>

@@ -1,4 +1,6 @@
 pub mod virtual_display;
+#[cfg(target_os = "macos")]
+mod atlas_budget;
 pub use virtual_display::{VirtualDisplay, VirtualDisplayBounds};
 
 use bytes::Bytes;
@@ -374,6 +376,7 @@ impl LatestFrameSlot {
 
     pub fn push(&self, frame: EncodedFrame) {
         let mut guard = self.inner.lock().unwrap();
+        if *self.closed.lock().unwrap() { return; }
         if frame.is_keyframe {
             // A fresh IDR is self-contained: supersede any stale queued frames cleanly
             // without breaking the H.264/HEVC reference chain.
@@ -439,8 +442,25 @@ impl LatestFrameSlot {
     }
 
     pub fn close(&self) {
+        // Synchronize the close notification with take_blocking's wait.
+        let _queue = self.inner.lock().unwrap();
         *self.closed.lock().unwrap() = true;
         self.cv.notify_all();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn invalidate_source(&self) {
+        let mut queue = self.inner.lock().unwrap();
+        *self.closed.lock().unwrap() = true;
+        queue.queue.clear();
+        self.cv.notify_all();
+    }
+
+    /// A terminal source callback and a final placement commit must serialize.
+    /// The operation must not access this frame queue recursively.
+    pub fn while_open<T>(&self, operation: impl FnOnce() -> T) -> Option<T> {
+        let closed = self.closed.lock().ok()?;
+        (!*closed).then(operation)
     }
 
     pub fn dropped_count(&self) -> u64 {
@@ -497,7 +517,7 @@ mod slot_tests {
 #[cfg(target_os = "macos")]
 type NaluCb = extern "C" fn(*mut c_void, *const u8, usize, i64, bool, u32, u32);
 #[cfg(target_os = "macos")]
-type ErrCb = extern "C" fn(*mut c_void, *const c_char);
+type ErrCb = extern "C" fn(*mut c_void, *const c_char, bool);
 #[cfg(target_os = "macos")]
 type AudioCb = extern "C" fn(*mut c_void, *const i16, usize, u32);
 
@@ -515,9 +535,55 @@ mod windows;
 #[cfg(target_os = "windows")]
 pub use windows::CaptureVtSession;
 
+pub fn fit_canvas(budget: (u32, u32), w: f64, h: f64) -> (u32, u32) {
+    if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
+        return (budget.0 & !1, budget.1 & !1);
+    }
+    let scale = (budget.0 as f64 / w).min(budget.1 as f64 / h);
+    let even = |v: f64| ((v * scale).round() as u32).max(2) & !1;
+    (even(w), even(h))
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
 use super::*;
+
+// Weak path, focused member -> [capture FPS ceiling, preview divisor].
+type AtlasRule = (bool, bool, [u32; 2]);
+// @table:decisions object=AtlasQuality module=zterm-capture-vt
+const ATLAS_QUALITY: &[AtlasRule] = &[
+    (false, false, [u32::MAX, 1]),
+    (false, true, [u32::MAX, 1]),
+    (true, false, [3, 2]),
+    (true, true, [u32::MAX, 1]),
+];
+
+fn atlas_quality(rules: &[AtlasRule], tiles: &[[u32; 6]], window: u32, weak: bool)
+    -> Result<Vec<[u32; 2]>, &'static str>
+{
+    appsdk_table_engine::find_rule(tiles, |tile| tile[1] == window)?
+        .ok_or("atlas_focus_not_found")?;
+    tiles.iter().map(|tile| {
+        appsdk_table_engine::find_rule(rules, |row| (row.0, row.1) == (weak, tile[1] == window))?
+            .map(|row| row.2).ok_or("atlas_quality_missing")
+    }).collect()
+}
+
+#[test]
+fn atlas_quality_preserves_source_geometry_and_follows_focus() {
+    let tiles = [[9, 11, 0, 0, 801, 1199], [9, 12, 802, 0, 1280, 720]];
+    let full = [u32::MAX, 1];
+    let background = [3, 2];
+    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 11, false).unwrap(), vec![full, full]);
+    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 11, true).unwrap(), vec![full, background]);
+    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 12, true).unwrap(), vec![background, full]);
+    assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 12, false).unwrap(), vec![full, full]);
+    assert!(atlas_quality(ATLAS_QUALITY, &tiles, 99, true).is_err());
+    assert!(atlas_quality(ATLAS_QUALITY, &[], 11, false).is_err());
+    let mut rules = ATLAS_QUALITY.to_vec();
+    rules.push(rules[0]);
+    assert_eq!(atlas_quality(&rules, &tiles, 11, false), Err("TABLE_RULE_AMBIGUOUS"));
+}
 
 extern "C" {
     fn zterm_vt_start(
@@ -539,6 +605,8 @@ extern "C" {
         crop_h: f64,
         shows_cursor: bool,
         on_audio: Option<AudioCb>,
+        atlas: *const u32,
+        tile_count: u32,
     ) -> *mut c_void;
 
     fn zterm_vt_update(
@@ -550,7 +618,12 @@ extern "C" {
     );
 
     fn zterm_vt_force_keyframe(handle: *mut c_void);
-    fn zterm_vt_set_source_rect(handle: *mut c_void, x: f64, y: f64, w: f64, h: f64);
+    fn zterm_vt_set_atlas_focus(
+        handle: *mut c_void, window: u32, quality: *const u32, count: u32,
+    ) -> bool;
+    fn zterm_vt_set_source_rect(
+        handle: *mut c_void, x: f64, y: f64, w: f64, h: f64, width: u32, height: u32,
+    );
     fn zterm_vt_refresh_capture(handle: *mut c_void);
     fn zterm_vt_switch_target(handle: *mut c_void, target_pid: i32, target_window_id: u32);
     fn zterm_vt_wait_for_startup(handle: *mut c_void, timeout_milliseconds: u32) -> bool;
@@ -597,8 +670,10 @@ extern "C" fn on_nalu_trampoline(
         width,
         height,
     };
+    let mut cached = state.last_keyframe.lock().unwrap();
+    if state.slot.while_open(|| ()).is_none() { return; }
     if is_keyframe {
-        *state.last_keyframe.lock().unwrap() = Some(frame.clone());
+        *cached = Some(frame.clone());
     }
     let subs = state.subscribers.lock().unwrap();
     if subs.is_empty() {
@@ -610,21 +685,31 @@ extern "C" fn on_nalu_trampoline(
     }
 }
 
-extern "C" fn on_error_trampoline(ctx: *mut c_void, err: *const c_char) {
+extern "C" fn on_error_trampoline(ctx: *mut c_void, err: *const c_char, source_stopped: bool) {
     if ctx.is_null() || err.is_null() {
         return;
     }
     let state = unsafe { &*(ctx as *const CallbackState) };
+    if source_stopped {
+        let mut cached = state.last_keyframe.lock().unwrap();
+        state.slot.invalidate_source();
+        *cached = None;
+        for sub in state.subscribers.lock().unwrap().iter() {
+            sub.invalidate_source();
+        }
+    }
     let msg = unsafe { CStr::from_ptr(err) }.to_string_lossy().into_owned();
     tracing::error!(%msg, "zterm-capture-vt native error");
     *state.last_error.lock().unwrap() = Some(msg);
 }
 
 pub struct CaptureVtSession {
+    tiles: Vec<[u32; 6]>,
+    atlas_budget: Mutex<atlas_budget::AtlasBudget>,
     handle: *mut c_void,
     state: Box<CallbackState>,
-    canvas_width: u32,
-    canvas_height: u32,
+    canvas_budget: (u32, u32),
+    canvas: Mutex<(u32, u32)>,
     encoding_params: Mutex<(u32, u32, u32, bool)>,
 }
 
@@ -632,7 +717,40 @@ unsafe impl Send for CaptureVtSession {}
 unsafe impl Sync for CaptureVtSession {}
 
 impl CaptureVtSession {
+    pub fn source_slot(&self) -> std::sync::Weak<LatestFrameSlot> {
+        Arc::downgrade(&self.state.slot)
+    }
+
     pub fn start(cfg: CaptureConfig) -> anyhow::Result<(Self, Arc<LatestFrameSlot>)> {
+        let budget = (cfg.width, cfg.height);
+        Self::start_with_budget(cfg, budget)
+    }
+
+    pub fn start_with_budget(
+        cfg: CaptureConfig,
+        budget: (u32, u32),
+    ) -> anyhow::Result<(Self, Arc<LatestFrameSlot>)> {
+        Self::start_with_tiles(cfg, budget, &[])
+    }
+
+    pub fn matches_tiles(&self, tiles: &[[u32; 6]]) -> bool {
+        self.tiles == tiles
+    }
+
+    pub fn set_atlas_focus(&self, window_id: u32, weak_network: bool) -> bool {
+        let Ok(plan) = atlas_quality(ATLAS_QUALITY, &self.tiles, window_id, weak_network) else {
+            return false;
+        };
+        // Swift copies the per-source plan before returning.
+        unsafe { zterm_vt_set_atlas_focus(self.handle, window_id, plan.as_ptr().cast(), plan.len() as u32) }
+    }
+
+    /// Each tile is pid, CGWindowID, x, y, width, height in encoded pixels.
+    pub fn start_with_tiles(
+        cfg: CaptureConfig,
+        budget: (u32, u32),
+        tiles: &[[u32; 6]],
+    ) -> anyhow::Result<(Self, Arc<LatestFrameSlot>)> {
         let slot = LatestFrameSlot::new();
         let has_audio = cfg.on_audio.is_some();
         let subscribers = Arc::new(Mutex::new(Vec::new()));
@@ -664,6 +782,8 @@ impl CaptureVtSession {
                 cfg.crop_h,
                 cfg.shows_cursor,
                 if has_audio { Some(on_audio_trampoline) } else { None },
+                tiles.as_ptr().cast(),
+                tiles.len() as u32,
             )
         };
         if handle.is_null() {
@@ -671,10 +791,12 @@ impl CaptureVtSession {
         }
         Ok((
             Self {
+                tiles: tiles.to_vec(),
+                atlas_budget: Mutex::new(atlas_budget::AtlasBudget::new(cfg.bitrate_bps, cfg.fps)),
                 handle,
                 state,
-                canvas_width: cfg.width & !1,
-                canvas_height: cfg.height & !1,
+                canvas_budget: budget,
+                canvas: Mutex::new((cfg.width & !1, cfg.height & !1)),
                 encoding_params: Mutex::new((
                     cfg.bitrate_bps,
                     cfg.fps,
@@ -687,7 +809,7 @@ impl CaptureVtSession {
     }
 
     pub fn dimensions(&self) -> (u32, u32) {
-        (self.canvas_width, self.canvas_height)
+        *self.canvas.lock().unwrap()
     }
 
     pub fn wait_for_startup(&self, timeout_milliseconds: u32) -> anyhow::Result<()> {
@@ -700,6 +822,21 @@ impl CaptureVtSession {
         Ok(())
     }
 
+    fn update_atlas(&self, update: impl FnOnce(&mut atlas_budget::AtlasBudget) -> Option<(u32, bool)>) {
+        if self.tiles.is_empty() { return; }
+        let mut budget = self.atlas_budget.lock().unwrap();
+        if let Some((window, weak)) = update(&mut budget) {
+            if !self.set_atlas_focus(window, weak) {
+                budget.invalidate();
+                tracing::error!("native atlas focus update rejected");
+            }
+        }
+    }
+
+    pub fn set_atlas_primary(&self, window: u32, exclusive: bool) {
+        self.update_atlas(|state| state.primary(window, exclusive));
+    }
+
     pub fn update_encoding(&self, bitrate_bps: u32, fps: u32, keyframe_interval_sec: u32, shows_cursor: bool) {
         if let Ok(mut params) = self.encoding_params.lock() {
             *params = (bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
@@ -707,6 +844,7 @@ impl CaptureVtSession {
         unsafe {
             zterm_vt_update(self.handle, bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
         }
+        self.update_atlas(|state| state.rate(bitrate_bps, bitrate_bps, fps));
     }
 
     pub fn max_bitrate_bps(&self) -> u32 {
@@ -733,6 +871,7 @@ impl CaptureVtSession {
         unsafe {
             zterm_vt_update(self.handle, clamped, fps, kf, shows_cursor);
         }
+        self.update_atlas(|state| state.rate(clamped, max_bps, fps));
     }
 
     pub fn apply_congestion_encoding(&self, target_bitrate_bps: u32, target_fps: u32) {
@@ -746,6 +885,7 @@ impl CaptureVtSession {
         unsafe {
             zterm_vt_update(self.handle, clamped_bps, clamped_fps, kf, shows_cursor);
         }
+        self.update_atlas(|state| state.rate(clamped_bps, max_bps, clamped_fps));
     }
 
     pub fn force_keyframe(&self) {
@@ -767,8 +907,10 @@ impl CaptureVtSession {
     }
 
     pub fn set_source_rect(&self, x: f64, y: f64, w: f64, h: f64) {
+        let mut canvas = self.canvas.lock().unwrap();
+        *canvas = fit_canvas(self.canvas_budget, w, h);
         unsafe {
-            zterm_vt_set_source_rect(self.handle, x, y, w, h);
+            zterm_vt_set_source_rect(self.handle, x, y, w, h, canvas.0, canvas.1);
         }
     }
 
@@ -781,7 +923,13 @@ impl CaptureVtSession {
 
     pub fn subscribe(&self) -> Arc<LatestFrameSlot> {
         let sub = LatestFrameSlot::new();
-        self.state.subscribers.lock().unwrap().push(Arc::clone(&sub));
+        let mut subs = self.state.subscribers.lock().unwrap();
+        if self.state.slot.while_open(|| ()).is_none() {
+            sub.close();
+            return sub;
+        }
+        subs.push(Arc::clone(&sub));
+        drop(subs);
         self.force_keyframe();
         sub
     }
@@ -812,6 +960,30 @@ impl Drop for CaptureVtSession {
         }
     }
 }
+
+#[test]
+fn stopped_secondary_invalidates_cached_idr_and_late_frames() {
+    let subscriber = LatestFrameSlot::new();
+    let state = Box::new(CallbackState {
+        slot: LatestFrameSlot::new(),
+        subscribers: Arc::new(Mutex::new(vec![Arc::clone(&subscriber)])),
+        last_keyframe: Mutex::new(None),
+        last_error: Mutex::new(None),
+        on_audio: None,
+    });
+    let ctx = (&*state as *const CallbackState) as *mut c_void;
+    let frame = [1u8, 2, 3];
+    let deliver = || on_nalu_trampoline(ctx, frame.as_ptr(), frame.len(), 100, true, 64, 64);
+    deliver();
+    assert!(subscriber.take_blocking().unwrap().is_keyframe);
+    deliver();
+    let error = std::ffi::CString::new("secondary stopped").unwrap();
+    on_error_trampoline(ctx, error.as_ptr(), true);
+    deliver();
+    assert!(state.last_keyframe.lock().unwrap().is_none());
+    assert!(subscriber.take_blocking().is_none());
+    assert!(state.slot.while_open(|| panic!("replayed dead capture")).is_none());
+}
 }
 
 #[cfg(target_os = "macos")]
@@ -821,6 +993,15 @@ pub use macos::CaptureVtSession;
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn transfer_canvas_uses_original_budget_across_repeated_rotations() {
+        let budget = (1920, 1080);
+        assert_eq!(fit_canvas(budget, 390., 844.), (498, 1080));
+        assert_eq!(fit_canvas(budget, 1280., 800.), (1728, 1080));
+        assert_eq!(fit_canvas(budget, 1920., 1080.), budget);
+        assert_eq!(fit_canvas(budget, 0., 0.), budget);
+    }
 
     #[test]
     fn mac_display_wake_policy_uses_declared_priority() {

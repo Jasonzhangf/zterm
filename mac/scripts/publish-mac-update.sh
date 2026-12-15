@@ -27,7 +27,6 @@ echo "[mac-publish] building ZTerm.app v${VERSION_NAME} (versionCode=${VERSION_C
 pnpm run type-check
 pnpm run package
 
-xattr -cr "$MAC_DIR/out/mac-arm64/ZTerm.app" || true
 SIGN_IDENTITY="${ZTERM_MAC_SIGN_IDENTITY:-}"
 if [[ -z "$SIGN_IDENTITY" ]]; then
   SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -n1 || true)"

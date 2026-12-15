@@ -1,0 +1,269 @@
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { decideRow, generateWorkspaceId } from '@zterm/shared';
+import type { AndroidWorkspaceState, WorkspaceBookPage, WorkspaceContent } from '../lib/types';
+import { reconcileWorkspaceSplitTree, setQuadLayout } from '../lib/workspace-split-tree';
+import { workspaceComposition } from '../lib/workspace-composition';
+
+type Draft = { layout: AndroidWorkspaceState; page: string; newTab?: string; pane?: string; error?: string };
+export type WorkspaceControl = { commit: () => Promise<void>; cancel: () => Promise<void> };
+type Attempt = { id: string; layout: AndroidWorkspaceState; pending: Set<string>;
+  phase: 'pending' | 'committing' | 'withdrawing'; controls: Map<string, WorkspaceControl> };
+type Editor = Draft & { attempt?: Attempt; notice?: string };
+
+// @table:decisions object=WorkspaceFlow module=workspace_editor
+const FLOW = [
+  { from: 'live', event: 'edit', op: 'copy' },
+  { from: 'live', event: 'choose', op: 'copy-select' },
+  { from: 'overview', event: 'choose', op: 'select' },
+  { from: 'overview', event: 'change', op: 'replace' },
+  { from: 'overview', event: 'load', op: 'load-apply' },
+  { from: 'overview', event: 'apply', op: 'prepare' },
+  { from: 'picker', event: 'bind', op: 'bind' },
+  { from: 'picker', event: 'back', op: 'overview' },
+  { from: 'overview', event: 'back', op: 'discard' },
+  { from: 'pending', event: 'back', op: 'withdraw', message: '正在准备窗口，可以取消。' },
+  { from: 'pending', event: 'failed', op: 'withdraw' },
+  { from: 'pending', event: 'ready', op: 'ack' },
+  { from: 'pending', event: 'prepared', op: 'register' },
+  { from: 'committing', event: 'failed', op: 'withdraw' },
+  { from: 'committing', event: 'back', op: 'inform', message: '已发送提交，正在等待主机确认，当前无法撤销。' },
+  { from: 'committing', event: 'ready', op: 'wait' },
+  { from: 'committing', event: 'prepared', op: 'wait' },
+  { from: 'withdrawing', event: 'ready', op: 'wait' },
+  { from: 'withdrawing', event: 'prepared', op: 'cancelLate' },
+  { from: 'withdrawing', event: 'back', op: 'inform', message: '正在撤销，请等待主机确认。' },
+  { from: 'withdrawing', event: 'failed', op: 'wait' },
+] as const;
+
+export function workspaceBackAction(phase: Attempt['phase']) {
+  const action = decideRow(FLOW, row => row.from === phase && row.event === 'back');
+  if (!('message' in action)) throw new Error('布局阶段缺少返回提示');
+  return action;
+}
+
+const PRIMARY = [
+  { occupied: false, focused: false, allow: true },
+  { occupied: true, focused: false, allow: false },
+  { occupied: true, focused: true, allow: true },
+] as const;
+
+// @table:decisions object=WorkspaceTerminalTarget module=workspace_editor
+const TERMINAL_TARGET = [
+  { editing: true, terminal: null, matches: null, allow: false },
+  { editing: false, terminal: false, matches: null, allow: false },
+  { editing: false, terminal: true, matches: false, allow: false },
+  { editing: false, terminal: true, matches: true, allow: true },
+] as const;
+
+export function workspacePrimaryAllowed(layout: AndroidWorkspaceState) {
+  const occupied = layout.panes.filter(p => p.tabs.length);
+  const focused = occupied.some(p => p.id === layout.activePaneId);
+  return decideRow(PRIMARY, row => row.occupied === Boolean(occupied.length) && row.focused === focused).allow;
+}
+
+// @table:decisions object=WorkspaceCommit module=workspace_editor
+const COMMIT = [
+  { error: true, groups: null, changed: null, op: 'reject' },
+  { error: false, groups: 0, changed: null, op: 'commit' },
+  { error: false, groups: 'some', changed: false, op: 'commit' },
+  { error: false, groups: 'some', changed: true, op: 'prepare' },
+] as const;
+const DISPLAY = [
+  { mode: 'left', op: 'grid' }, { mode: 'bottom', op: 'grid' }, { mode: undefined, op: 'single' },
+] as const;
+
+// @table:decisions object=WorkspaceMutation module=workspace_editor
+const MUTATIONS = [
+  { changed: null, lostPrimary: true, count: [1], op: 'confirm-only' },
+  { changed: null, lostPrimary: true, count: [2, 3], op: 'choose-focus' },
+  { changed: null, lostPrimary: true, count: [0], op: 'project' },
+  { changed: false, lostPrimary: false, count: null, op: 'project' },
+  { changed: true, lostPrimary: false, count: null, op: 'apply' },
+] as const;
+
+function draftLayout(layout: AndroidWorkspaceState) {
+  const grid = setQuadLayout(layout, layout.quadLayout ?? 'bottom');
+  return layout.panes.length === 1 ? { ...grid, quadLayout: undefined } : grid;
+}
+
+function appliedLayout(layout: AndroidWorkspaceState) {
+  const display = decideRow(DISPLAY, row => row.mode === layout.quadLayout);
+  const main = layout.panes.find(pane => pane.id === layout.activePaneId);
+  if (!main) throw new Error('主位已不存在');
+  return reconcileWorkspaceSplitTree(display.op === 'single'
+    ? { activePaneId: main.id, panes: [{ ...main, size: 1 }] } : layout);
+}
+
+export function useWorkspaceEditor(page: WorkspaceBookPage, commit: (layout: AndroidWorkspaceState, newTab?: string) => void) {
+  const [editor, setEditor] = useState<Editor>();
+  const [liveKey, setLiveKey] = useState('initial');
+  const current = useRef<Editor | undefined>(undefined);
+  const pane = page.layout.panes.find(item => item.id === page.layout.activePaneId);
+  const tab = pane?.tabs.find(item => item.id === pane.activeTabId);
+  const terminal = tab && (!tab.content || tab.content.kind === 'tui') ? tab.sessionId : undefined;
+  const latest = useRef<typeof terminal>(undefined);
+  useLayoutEffect(() => {
+    latest.current = terminal;
+    return () => { latest.current = undefined; };
+  }, [page.id, terminal]);
+  const terminalTarget = useCallback((requested?: string) => {
+    const target = latest.current;
+    const matches = target === terminal && (requested === undefined || requested === target);
+    const plan = decideRow(TERMINAL_TARGET, row => row.editing === Boolean(current.current)
+      && (row.terminal === null || row.terminal === Boolean(target))
+      && (row.matches === null || row.matches === matches));
+    return plan.allow ? target : undefined;
+  }, [terminal]);
+  function update(next?: Editor) {
+    current.current = next;
+    setEditor(next);
+  }
+  function send(event: typeof FLOW[number]['event'], data: {
+    pane?: string; layout?: AndroidWorkspaceState; content?: WorkspaceContent;
+    attempt?: string; group?: string; error?: string; page?: WorkspaceBookPage; control?: WorkspaceControl;
+  } = {}) {
+    const prev = current.current;
+    const origin = data.page ?? page;
+    // Async callbacks are scoped to the exact outstanding request.
+    if (data.attempt && (prev?.attempt?.id !== data.attempt || prev.page !== page.id)) return;
+    const state = !prev ? 'live' : prev.attempt?.phase ?? (prev.pane ? 'picker' : 'overview');
+    const plan = decideRow(FLOW, row => row.from === state && row.event === event);
+    switch (plan.op) {
+      case 'copy':
+      case 'copy-select': {
+        update({ page: page.id, newTab: data.page?.id, pane: data.pane,
+          layout: draftLayout(origin.layout) });
+        break;
+      }
+      case 'select': update({ ...prev!, pane: data.pane, error: undefined }); break;
+      case 'replace': update({ ...prev!, layout: data.layout!, error: undefined }); break;
+      case 'load-apply':
+        send('change', { layout: { ...draftLayout(data.layout!), quadLayout: data.layout!.quadLayout } });
+        send('apply');
+        break;
+      case 'overview': update({ ...prev!, pane: undefined }); break;
+      case 'discard': update(); break;
+      case 'wait': break;
+      case 'inform': update({ ...prev!, notice: plan.message }); break;
+      case 'register': {
+        const attempt = prev!.attempt!;
+        if (attempt.pending.has(data.group!)) attempt.controls.set(data.group!, data.control!);
+        break;
+      }
+      case 'cancelLate': {
+        void data.control!.cancel().catch(error => console.error('取消延迟的布局请求失败', error));
+        break;
+      }
+      case 'withdraw': {
+        const attempt = prev!.attempt!;
+        const cancelling = { ...attempt, phase: 'withdrawing' as const };
+        update({ ...prev!, notice: undefined, attempt: cancelling });
+        void Promise.allSettled(Array.from(attempt.controls.values(), control => control.cancel())).then(results => {
+          if (current.current?.attempt !== cancelling) return;
+          const failed = results.find(r => r.status === 'rejected');
+          update({ ...prev!, notice: undefined, attempt: undefined, error: failed
+            ? [data.error, '主机未确认撤销，请核对远端布局', String(failed.reason)].filter(Boolean).join(' · ')
+            : data.error });
+        });
+        break;
+      }
+      case 'bind': {
+        const { layout, pane } = prev!;
+        const content = data.content!;
+        const id = content.kind === 'tui' ? 'tab-' + content.sessionId : generateWorkspaceId('stream');
+        const tab = { id, sessionId: content.kind === 'tui' ? content.sessionId : id, content };
+        const panes = layout.panes.map(p => p.id === pane ? { ...p, activeTabId: id, tabs: [tab] } : p);
+        const occupied = panes.filter(p => p.tabs.length);
+        const binding = decideRow(BIND, row => row.count.some(n => n === occupied.length) &&
+          (row.mode === '*' || row.mode === layout.quadLayout));
+        update({ page: prev!.page, newTab: prev!.newTab, layout: { ...layout, panes,
+          activePaneId: binding.focus === 'selected' ? pane! : layout.activePaneId,
+          quadLayout: binding.orientation === 'expand' ? 'bottom' : layout.quadLayout } });
+        break;
+      }
+      case 'prepare': {
+        const draft = prev!.layout;
+        if (!workspacePrimaryAllowed(draft)) {
+          update({ ...prev!, error: '请选择新的主位' });
+          break;
+        }
+        const layout = appliedLayout(prev!.layout);
+        const next = workspaceComposition(layout);
+        const old = workspaceComposition(page.layout);
+        const plan = decideRow(COMMIT, row => row.error === Boolean(next.error)
+          && (row.groups === null || (row.groups === 'some' ? next.groups.length > 0 : next.groups.length === row.groups))
+          && (row.changed === null || row.changed === (Boolean(prev!.newTab) || old.signature !== next.signature)));
+        switch (plan.op) {
+          case 'reject': update({ ...prev!, error: next.error }); break;
+          case 'commit': update(); commit(layout, prev!.newTab); break;
+          case 'prepare': update({ ...prev!, error: undefined, attempt: {
+            id: generateWorkspaceId('apply'), layout, pending: new Set(next.groups.map(group => group.id)),
+            phase: 'pending', controls: new Map(),
+          } }); break;
+        }
+        break;
+      }
+      case 'ack': {
+        const attempt = prev!.attempt!;
+        const pending = new Set(attempt.pending);
+        if (!pending.delete(data.group!)) return;
+        if (!attempt.controls.has(data.group!)) {
+          send('failed', { attempt: attempt.id, error: '主机未提供布局确认通道' });
+          return;
+        }
+        if (pending.size) { update({ ...prev!, attempt: { ...attempt, pending } }); return; }
+        const committing = { ...attempt, phase: 'committing' as const, pending };
+        update({ ...prev!, attempt: committing });
+        void Promise.allSettled(Array.from(attempt.controls.values(), control => control.commit())).then(results => {
+          if (current.current?.attempt !== committing) return;
+          const failed = results.find(r => r.status === 'rejected');
+          if (failed) {
+            const partial = results.some(r => r.status === 'fulfilled');
+            send('failed', { attempt: attempt.id, error:
+              (partial ? '部分主机已提交，请核对远端布局 · ' : '布局未确认 · ') + String(failed.reason) });
+            return;
+          }
+          update();
+          setLiveKey(attempt.id);
+          commit(attempt.layout, prev!.newTab);
+        });
+        break;
+      }
+    }
+  }
+  function changeLayout(layout: AndroidWorkspaceState) {
+    if (current.current) return;
+    const old = workspaceComposition(page.layout);
+    const next = workspaceComposition(layout);
+    const remaining = layout.panes.filter(pane => pane.tabs.length);
+    const focused = page.layout.activePaneId;
+    const lostPrimary = page.layout.panes.some(p => p.id === focused && p.tabs.length)
+      && !remaining.some(pane => pane.id === focused);
+    const plan = decideRow(MUTATIONS, row => (row.changed === null || row.changed === (old.signature !== next.signature))
+      && row.lostPrimary === lostPrimary && (row.count === null || row.count.some(n => n === remaining.length)));
+    switch (plan.op) {
+      case 'project': commit(layout); break;
+      case 'confirm-only':
+        update({ page: page.id, layout: draftLayout(layout) });
+        break;
+      case 'choose-focus':
+        update({ page: page.id, layout: { ...layout, activePaneId: page.layout.activePaneId },
+          error: '主位已移除，请选择新的主位' });
+        break;
+      case 'apply':
+        send('edit');
+        send('change', { layout: draftLayout(layout) });
+        send('apply');
+        break;
+    }
+  }
+  return { editor, liveKey, send, changeLayout, terminalTarget, discard: () => update() };
+}
+
+// @table:decisions object=WorkspaceBinding module=workspace_editor
+const BIND = [
+  { count: [1], mode: '*', focus: 'selected', orientation: 'retain' },
+  { count: [2, 3, 4], mode: undefined, focus: 'retain', orientation: 'expand' },
+  { count: [2, 3, 4], mode: 'left', focus: 'retain', orientation: 'retain' },
+  { count: [2, 3, 4], mode: 'bottom', focus: 'retain', orientation: 'retain' },
+] as const;

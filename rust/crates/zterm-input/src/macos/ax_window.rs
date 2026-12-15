@@ -460,22 +460,25 @@ unsafe fn ax_copy_string_attr(el: *mut c_void, attr_bytes: &[u8]) -> Option<Stri
     Some(cstr.to_string_lossy().into_owned())
 }
 
-unsafe fn ax_has_attr(el: *mut c_void, attr_bytes: &[u8]) -> bool {
+unsafe fn ax_bool_attr(el: *mut c_void, attr_bytes: &[u8]) -> Option<bool> {
     if el.is_null() {
-        return false;
+        return None;
     }
     let attr = cf_str(attr_bytes);
     if attr.is_null() {
-        return false;
+        return None;
     }
     let mut val: *const c_void = std::ptr::null();
     let err = AXUIElementCopyAttributeValue(el, attr, &mut val);
     CFRelease(attr);
     if err == 0 && !val.is_null() {
+        let value = if val == kCFBooleanTrue { Some(true) }
+            else if val == kCFBooleanFalse { Some(false) }
+            else { None };
         CFRelease(val);
-        return true;
+        return value;
     }
-    false
+    None
 }
 
 unsafe fn ax_is_attr_settable(el: *mut c_void, attr_bytes: &[u8]) -> bool {
@@ -492,29 +495,87 @@ unsafe fn ax_is_attr_settable(el: *mut c_void, attr_bytes: &[u8]) -> bool {
     err == 0 && settable
 }
 
-fn point_in_rect(px: f64, py: f64, rect: (f64, f64, f64, f64), slop: f64) -> bool {
+fn point_in_rect(px: f64, py: f64, rect: (f64, f64, f64, f64)) -> bool {
     let (x, y, w, h) = rect;
-    px >= x - slop && px <= x + w + slop && py >= y - slop && py <= y + h + slop
+    px >= x && px < x + w && py >= y && py < y + h
 }
 
-unsafe fn ax_is_editable_input(el: *mut c_void) -> bool {
-    if el.is_null() {
-        return false;
+#[test]
+fn editor_hit_excludes_adjacent_controls() {
+    let rect = (40., 100., 120., 32.);
+    assert!(point_in_rect(40., 100., rect));
+    assert!(!point_in_rect(39., 108., rect));
+    assert!(!point_in_rect(160., 108., rect));
+    assert!(!point_in_rect(42., 132., rect));
+    for role in ["AXButton", "AXLink", "AXCheckBox", "AXMenuItem", "AXTextField", "AXWindow"] {
+        assert!(!can_inherit_editor(role));
     }
-    if let Some(role) = ax_copy_string_attr(el, b"AXRole\0") {
-        if matches!(
-            role.as_str(),
-            "AXTextArea" | "AXTextField" | "AXSearchField" | "AXComboBox"
-        ) {
-            return ax_is_attr_settable(el, b"AXValue\0");
-        }
-        // Electron/Chromium contenteditable chat composers sometimes expose AXGroup
-        // with a settable AXValue; never match read-only AXWebArea or AXStaticText.
-        if role == "AXGroup" {
-            return ax_is_attr_settable(el, b"AXValue\0");
-        }
+    assert!(can_inherit_editor("AXStaticText"));
+    assert!(can_inherit_editor("AXGroup"));
+}
+
+#[test]
+fn editable_hit_requires_explicit_write_support_and_rejects_read_only_elements() {
+    let editable_hit = |roles: &[(&str, bool)], role: &str, enabled, read_only, editable, value, selected| {
+        authorize_editor(roles, role, || (enabled, read_only, editable, value, selected))
+    };
+    let role = "AXGroup";
+    assert!(editable_hit(EDITOR_ROLES, role, None, None, Some(true), false, false));
+    assert!(editable_hit(EDITOR_ROLES, role, None, None, None, false, true));
+    assert!(editable_hit(EDITOR_ROLES, "AXTextField", Some(true), None, None, true, false));
+    for other in ["AXButton", "AXWebArea", "AXStaticText"] {
+        assert!(!editable_hit(EDITOR_ROLES, other, Some(true), None, Some(true), true, true));
     }
-    false
+    assert!(!editable_hit(EDITOR_ROLES, role, None, None, None, false, false));
+    assert!(!editable_hit(EDITOR_ROLES, role, Some(false), None, None, true, true));
+    assert!(!editable_hit(EDITOR_ROLES, role, None, Some(true), None, true, true));
+    assert!(!editable_hit(EDITOR_ROLES, role, None, None, Some(false), true, true));
+    assert!(!editable_hit(&[(role, true), (role, true)], role, None, None, Some(true), true, true));
+}
+
+// @table:decisions object=RemoteEditableHit module=macos_accessibility
+const EDITOR_ROLES: &[(&str, bool)] = &[
+    ("AXTextArea", true),
+    ("AXTextField", true),
+    ("AXSearchField", true),
+    ("AXComboBox", true),
+    ("AXGroup", true),
+];
+
+fn authorize_editor(
+    roles: &[(&str, bool)], role: &str,
+    attributes: impl Fn() -> (Option<bool>, Option<bool>, Option<bool>, bool, bool),
+) -> bool {
+    appsdk_table_engine::authorize(
+        roles, |row| row.0 == role,
+        |row| {
+            // Only query the remote AX process for a recognized editor role.
+            let (enabled, read_only, editable, value_writable, selected_text_writable) = attributes();
+            row.1 && enabled != Some(false) && read_only != Some(true) && editable != Some(false)
+                && (editable == Some(true) || value_writable || selected_text_writable)
+        },
+        "not_an_editable_input", |_| Ok(()),
+    ).is_ok()
+}
+
+// Only structural descendants of a Chromium composer inherit its editability.
+// A button inside an editor still owns its click.
+const EDITOR_DESCENDANTS: &[&str] = &["AXStaticText", "AXGroup"];
+
+fn can_inherit_editor(role: &str) -> bool {
+    matches!(appsdk_table_engine::find_rule(EDITOR_DESCENDANTS, |r| *r == role), Ok(Some(_)))
+}
+
+unsafe fn ax_is_editable_input(el: *mut c_void, role: &str) -> bool {
+    // Replacing AXSelectedText writes text. Setting AXSelectedTextRange only
+    // moves the selection, including in read-only documents.
+    authorize_editor(EDITOR_ROLES, role, || (
+        ax_bool_attr(el, b"AXEnabled\0"),
+        ax_bool_attr(el, b"AXReadOnly\0"),
+        ax_bool_attr(el, b"AXEditable\0"),
+        ax_is_attr_settable(el, b"AXValue\0"),
+        ax_is_attr_settable(el, b"AXSelectedText\0"),
+    ))
 }
 
 unsafe fn ax_hit_or_parent_editable_rect(
@@ -525,19 +586,18 @@ unsafe fn ax_hit_or_parent_editable_rect(
     let mut cur = hit_el;
     let mut retained_parent: *mut c_void = std::ptr::null_mut();
     let mut result = None;
-    for depth in 0..3 {
+    // Chromium can nest static text and multiple groups inside a composer.
+    const MAX_HIT_DEPTH: usize = 8;
+    for depth in 0..MAX_HIT_DEPTH {
         if cur.is_null() {
             break;
         }
-        if ax_is_editable_input(cur) {
-            if let Some(rect) = ax_element_rect(cur) {
-                if point_in_rect(screen_x, screen_y, rect, 6.0) {
-                    result = Some(rect);
-                    break;
-                }
-            }
+        let Some(role) = ax_copy_string_attr(cur, b"AXRole\0") else { break; };
+        if ax_is_editable_input(cur, &role) {
+            result = ax_element_rect(cur).filter(|rect| point_in_rect(screen_x, screen_y, *rect));
+            break;
         }
-        if depth == 2 {
+        if depth + 1 == MAX_HIT_DEPTH || !can_inherit_editor(&role) {
             break;
         }
         let attr_parent = cf_str(b"AXParent\0");
@@ -724,38 +784,8 @@ pub fn remember_clicked_input_box(pid: i32, window_id: u32, screen_x: f64, scree
             }
             CFRelease(hit_el as *const c_void);
         }
-        if !remembered {
-            let attr_focused = cf_str(b"AXFocusedUIElement\0");
-            let mut focused_el: *const c_void = std::ptr::null();
-            if !attr_focused.is_null()
-                && AXUIElementCopyAttributeValue(app, attr_focused, &mut focused_el) == 0
-                && !focused_el.is_null()
-            {
-                // Only treat the focused element as a clicked text input when the actual
-                // click coordinate falls inside that focused input's bounding box.
-                // Otherwise clicking a sidebar, tab, or blank area while an editor/composer
-                // retains AX focus would falsely wake the mobile IME.
-                if ax_is_editable_input(focused_el as *mut c_void) {
-                    if let Some((x, y, w, h)) = ax_element_rect(focused_el as *mut c_void) {
-                        if point_in_rect(screen_x, screen_y, (x, y, w, h), 6.0) {
-                            if pid > 0 && window_id > 0 {
-                                store_remembered_input_from_screen_pt(
-                                    pid,
-                                    window_id,
-                                    x + w * 0.5,
-                                    y + h * 0.5,
-                                );
-                            }
-                            remembered = true;
-                        }
-                    }
-                }
-                CFRelease(focused_el);
-            }
-            if !attr_focused.is_null() {
-                CFRelease(attr_focused);
-            }
-        }
+        // AXFocusedUIElement can still refer to a previous editor underneath
+        // the clicked control. Only the hit at this point may open the IME.
         CFRelease(app as *const c_void);
         remembered
     }
@@ -801,7 +831,9 @@ pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
             && AXUIElementCopyAttributeValue(app, attr_focused, &mut focused_el) == 0
             && !focused_el.is_null()
             && {
-                let editable = ax_is_editable_input(focused_el as *mut c_void);
+                let el = focused_el as *mut c_void;
+                let editable = ax_copy_string_attr(el, b"AXRole\0")
+                    .is_some_and(|role| ax_is_editable_input(el, &role));
                 if editable && window_id > 0 {
                     if let Some((x, y, w, h)) = ax_element_rect(focused_el as *mut c_void) {
                         store_remembered_input_from_screen_pt(pid, window_id, x + w * 0.5, y + h * 0.5);
@@ -848,21 +880,52 @@ pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
     }
 }
 
+// @table:decisions object=WindowFocus module=macos_accessibility
+const FOCUSED_TARGETS: &[(bool, Option<bool>)] = &[(true, None), (true, Some(true))];
+
+fn already_focused(pid: i32, window_id: u32, front: Option<i32>, read_window: impl FnOnce() -> Option<u32>) -> bool {
+    let same_app = front == Some(pid);
+    let exact = (same_app && window_id != 0).then(|| read_window() == Some(window_id));
+    matches!(appsdk_table_engine::find_rule(FOCUSED_TARGETS, |row| *row == (same_app, exact)), Ok(Some(_)))
+}
+
+#[test]
+fn skip_raise_requires_the_exact_front_window() {
+    assert!(already_focused(7, 23, Some(7), || Some(23)));
+    assert!(!already_focused(7, 23, Some(7), || Some(24)));
+    assert!(!already_focused(7, 23, Some(7), || None));
+    assert!(!already_focused(7, 23, Some(9), || panic!("background AX query")));
+    assert!(already_focused(7, 0, Some(7), || panic!("app-only AX query")));
+}
+
 pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
     if pid <= 0 {
         return false;
     }
     unsafe {
-        if window_id == 0 && frontmost_focused_pid() == Some(pid) {
-            return true;
-        }
         let app = AXUIElementCreateApplication(pid);
         if app.is_null() {
             return false;
         }
         let _ = AXUIElementSetMessagingTimeout(app, 0.25);
-        let attr_windows = cf_str(b"AXWindows\0");
         let attr_focused_win = cf_str(b"AXFocusedWindow\0");
+        // Reasserting AXMain/AXFocused can disturb an editor's active text field.
+        let confirmed = || already_focused(pid, window_id, frontmost_focused_pid(), || {
+            let mut win = std::ptr::null();
+            if attr_focused_win.is_null() || AXUIElementCopyAttributeValue(app, attr_focused_win, &mut win) != 0
+                || win.is_null() {
+                return None;
+            }
+            let id = ax_element_window_id(win);
+            CFRelease(win);
+            id
+        });
+        if confirmed() {
+            if !attr_focused_win.is_null() { CFRelease(attr_focused_win); }
+            CFRelease(app as *const c_void);
+            return true;
+        }
+        let attr_windows = cf_str(b"AXWindows\0");
         let attr_main = cf_str(b"AXMain\0");
         let attr_focused = cf_str(b"AXFocused\0");
         let action_raise = cf_str(b"AXRaise\0");
@@ -917,6 +980,16 @@ pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
             }
         }
 
+        // AXRaise can return before the front window actually changes. A
+        // sibling window has the same PID and must never receive this grant.
+        let mut ready = confirmed();
+        if ok && !ready {
+            for _ in 0..6 {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+                ready = confirmed();
+                if ready { break; }
+            }
+        }
         if !windows_ref.is_null() {
             CFRelease(windows_ref);
         }
@@ -936,15 +1009,7 @@ pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
             CFRelease(action_raise);
         }
         CFRelease(app as *const c_void);
-        if ok {
-            for _ in 0..6 {
-                if frontmost_focused_pid() == Some(pid) {
-                    return true;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(25));
-            }
-        }
-        frontmost_focused_pid() == Some(pid) || ok
+        ready
     }
 }
 

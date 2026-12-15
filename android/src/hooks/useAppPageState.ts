@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
+import { dispatchWorkspaceEditorBack } from './useWorkspaceEditorBack';
 import type { AppPageNavEvent, AppPageNavMemory } from '@zterm/shared';
 import {
   APP_PAGE_STATE_STORAGE_TABLE,
@@ -114,6 +115,7 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     let listener: { remove: () => Promise<void> } | null = null;
     void Promise.resolve(
       CapacitorApp.addListener('backButton', () => {
+        if (dispatchWorkspaceEditorBack()) return;
         const action = BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE[pageStateRef.current.kind] ?? 'exit-app';
         if (action === 'back-to-home') {
           dispatchNavEvent({ type: 'BACK_TO_HOME' });

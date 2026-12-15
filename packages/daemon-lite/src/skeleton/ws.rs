@@ -152,7 +152,7 @@ pub(crate) async fn run_relay_mux_peer(
                             .and_then(|p| p.get("requestId"))
                             .and_then(|v| v.as_str())
                             .unwrap_or("");
-                        let Err(wrapped) = catalogs.submit(&catalog, req_id, lane.channel()) else { continue };
+                        let Err(wrapped) = catalogs.submit(&mux, &catalog, req_id, lane.channel()) else { continue };
                         if signal_out_tx.send((peer_id.clone(), wrapped)).await.is_err() {
                             media.close_transport(&mux.transport_id);
                             return;
@@ -385,7 +385,7 @@ async fn handle_ws_socket(
                                         .and_then(|p| p.get("requestId"))
                                         .and_then(|v| v.as_str())
                                         .unwrap_or("");
-                                    let Err(wrapped) = catalogs.submit(&catalog, req_id, lane.channel()) else { continue };
+                                    let Err(wrapped) = catalogs.submit(&mux, &catalog, req_id, lane.channel()) else { continue };
                                     if write.send(AxumWsMessage::Text(wrapped.to_string())).await.is_err() {
                                         media.close_transport(&mux.transport_id);
                                         return;

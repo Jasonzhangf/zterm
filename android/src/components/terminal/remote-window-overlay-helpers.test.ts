@@ -507,7 +507,7 @@ describe('remote-window-overlay-helpers', () => {
     expect(resizeTargetWindow).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['preserve', 'unknown', 'view', 'pane', 'desktop', 'preserve-policy', 'no-sender'] as const)(
+  it.each(['preserve', 'unknown', 'view', 'pane', 'desktop', 'desktop-bundle', 'composite', 'preserve-policy', 'no-sender'] as const)(
     'does not resize a source with %s', (reason) => {
       const target = appTarget('com.apple.TextEdit');
       if (reason === 'preserve') target.geometryPolicy = 'preserve';
@@ -515,6 +515,10 @@ describe('remote-window-overlay-helpers', () => {
       if (reason === 'view') target.streamMode = 'view';
       if (reason === 'pane') target.videoTarget.kind = 'iterm2-pane';
       if (reason === 'desktop') target.videoTarget.pid = 0;
+      if (reason === 'desktop-bundle') target.videoTarget.appBundleId = 'com.zterm.desktop';
+      if (reason === 'composite') target.compositeWindows = [
+        { windowId: 'other', title: 'Other', ownerName: 'Safari', windowBoundsTopLeftPx: target.videoTarget.windowBoundsTopLeftPx },
+      ];
       const sender = vi.fn();
       const lastKeyRef = { current: null as string | null };
       dispatchRemoteWindowAspectResize({

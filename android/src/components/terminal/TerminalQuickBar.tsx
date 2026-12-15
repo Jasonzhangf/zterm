@@ -61,6 +61,7 @@ export interface TerminalQuickBarProps {
   quickActions: QuickAction[];
   shortcutActions: TerminalShortcutAction[];
   onSendSequence?: (sequence: string) => void;
+  onRemoteClipboard?: (direction: 'pull' | 'paste') => Promise<void>;
   onSendRemoteKeyboardInput?: (input: {
     key: string;
     code: string;
@@ -185,6 +186,7 @@ function TerminalQuickBarComponent({
   onQuickActionsChange,
   onShortcutActionsChange,
   onSendSequence,
+  onRemoteClipboard,
   onSendRemoteKeyboardInput,
   sessionDraft,
   onSessionDraftChange,
@@ -956,7 +958,7 @@ function TerminalQuickBarComponent({
           shortcutItems={resolvedRemoteWindowShortcuts}
           onShortcutUse={onShortcutUse}
           onOpenShortcutEditor={openShortcutEditor}
-          onPastePhoneClipboard={() => { void handleClipboardPaste(); }}
+          onRemoteClipboard={onRemoteClipboard}
         />
       ) : (
       <>
@@ -1403,6 +1405,7 @@ type RemoteWindowQuickBarProps = Pick<
   | 'keyboardVisible'
   | 'keyboardInsetPx'
   | 'onSendRemoteKeyboardInput'
+  | 'onRemoteClipboard'
   | 'onImagePaste'
   | 'onFileAttach'
   | 'fileTransferSupported'

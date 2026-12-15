@@ -1,4 +1,5 @@
 use crate::encoder_pool::AppState;
+use crate::workspace_access::{Action, Resource, Session};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -8,41 +9,53 @@ use zterm_protocol::RemoteWindowInputEventPayload;
 
 static LAST_FOCUS_CACHE: OnceLock<Mutex<(i32, u32, Instant)>> = OnceLock::new();
 static WINDOW_BOUNDS_CACHE: OnceLock<Mutex<HashMap<u32, ((f64, f64, f64, f64), Instant)>>> = OnceLock::new();
-static RECENT_INPUT_SEQUENCES: OnceLock<Mutex<HashMap<(String, String), Instant>>> = OnceLock::new();
+type InputKey = (u64, String, Option<u64>, String); // connection, stream, epoch, sequence
+struct InputReceipt {
+    completed: Instant,
+    target_id: String,
+    accepted: bool,
+}
+type ReceiptCell = Arc<tokio::sync::OnceCell<InputReceipt>>;
+static INPUT_RECEIPTS: OnceLock<Mutex<HashMap<InputKey, ReceiptCell>>> = OnceLock::new();
 
 const INPUT_DEDUP_TTL: Duration = Duration::from_secs(60);
 const INPUT_DEDUP_MAX_ENTRIES: usize = 2048;
 
-/// Records `(stream_id, sequence)` in a bounded TTL cache and returns `true`
-/// if this sequence was already executed within `INPUT_DEDUP_TTL`.
-pub(crate) fn check_and_record_input_sequence_in(
-    map: &mut HashMap<(String, String), Instant>,
-    stream_id: &str,
-    sequence: &str,
-    now: Instant,
-) -> bool {
-    let key = (stream_id.to_string(), sequence.to_string());
-    if let Some(prev) = map.get(&key) {
-        if now.saturating_duration_since(*prev) < INPUT_DEDUP_TTL {
-            return true;
-        }
+fn receipt_cell(map: &mut HashMap<InputKey, ReceiptCell>, key: InputKey, now: Instant) -> Option<ReceiptCell> {
+    let live = |cell: &ReceiptCell| cell.get().is_none_or(|r| now.saturating_duration_since(r.completed) < INPUT_DEDUP_TTL);
+    if let Some(cell) = map.get(&key).filter(|cell| live(cell)) {
+        return Some(Arc::clone(cell));
     }
     if map.len() >= INPUT_DEDUP_MAX_ENTRIES {
-        map.retain(|_, ts| now.saturating_duration_since(*ts) < INPUT_DEDUP_TTL);
+        map.retain(|_, cell| live(cell));
         if map.len() >= INPUT_DEDUP_MAX_ENTRIES {
-            map.clear();
+            // A pending cell is never evictable, even under a burst of retries.
+            let oldest = map.iter().filter_map(|(id, cell)| Some((id, cell.get()?.completed)))
+                .min_by_key(|(_, at)| *at)?.0.clone();
+            map.remove(&oldest);
         }
     }
-    map.insert(key, now);
-    false
+    let cell = ReceiptCell::default();
+    map.insert(key, Arc::clone(&cell));
+    Some(cell)
 }
 
-fn is_duplicate_input_sequence(stream_id: &str, sequence: &str) -> bool {
-    let cache = RECENT_INPUT_SEQUENCES.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(mut guard) = cache.lock() {
-        return check_and_record_input_sequence_in(&mut guard, stream_id, sequence, Instant::now());
-    }
-    false
+async fn input_once(key: InputKey, target_id: &str, dispatch: impl std::future::Future<Output = bool>) -> (bool, bool) {
+    let cache = INPUT_RECEIPTS.get_or_init(|| Mutex::new(HashMap::new()));
+    let cell = cache.lock().ok().and_then(|mut map| receipt_cell(&mut map, key, Instant::now()));
+    let Some(cell) = cell else { return (false, false); };
+    let mut duplicate = true;
+    let receipt = cell.get_or_init(|| async {
+        duplicate = false;
+        let accepted = dispatch.await;
+        InputReceipt { completed: Instant::now(), target_id: target_id.to_owned(), accepted }
+    }).await;
+    (receipt.accepted && receipt.target_id == target_id, duplicate)
+}
+
+async fn ordered_input(stage: &tokio::sync::Mutex<()>, ordered: bool, dispatch: impl std::future::Future<Output = bool>) -> bool {
+    let _transition = if ordered { Some(stage.lock().await) } else { None };
+    dispatch.await
 }
 
 async fn get_window_bounds_cached(window_id: u32) -> Option<(f64, f64, f64, f64)> {
@@ -111,14 +124,79 @@ pub(crate) fn map_ptt_key(ptt_key: &str) -> (String, String) {
     }
 }
 
+// @table:decisions object=StageTransfer module=remote_window_input
+const TRANSFER_GRANTS: &[(bool, bool, bool)] = &[(true, true, true)];
+
+fn transfer_allowed(adapt: bool, exact: bool, exclusive: bool) -> bool {
+    matches!(appsdk_table_engine::find_rule(TRANSFER_GRANTS, |row| {
+        *row == (adapt, exact, exclusive)
+    }), Ok(Some(_)))
+}
+
+#[test]
+fn transfer_requires_authorized_exclusive_target() {
+    assert!(transfer_allowed(true, true, true));
+    assert!(!transfer_allowed(false, true, true));
+    assert!(!transfer_allowed(true, false, true));
+    assert!(!transfer_allowed(true, true, false));
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct InputFacts {
+    owner: bool,
+    epoch: bool,
+    target: bool,
+    // None is an ordinary capture. Atlas inputs require the active member.
+    atlas_focus: Option<bool>,
+}
+
+// @table:decisions object=RemoteInput module=remote_window_input
+const INPUT_GRANTS: &[InputFacts] = &[
+    InputFacts { owner: true, epoch: true, target: true, atlas_focus: None },
+    InputFacts { owner: true, epoch: true, target: true, atlas_focus: Some(true) },
+];
+
+fn authorize_input(grants: &[InputFacts], facts: InputFacts) -> Result<(), &'static str> {
+    appsdk_table_engine::authorize(grants, |row| *row == facts, |_| true,
+        "input_target_not_authorized", |_| Ok(())).map(|_| ())
+}
+
 pub(crate) async fn handle_remote_input_envelope(
+    conn_id: u64,
+    source_epoch: Option<u64>,
     state: &Arc<AppState>,
     out_tx: &mpsc::UnboundedSender<Value>,
     input_payload: RemoteWindowInputEventPayload,
     ack_sequence: Option<String>,
 ) {
-    if let Some(ref seq) = ack_sequence {
-        if !seq.is_empty() && is_duplicate_input_sequence(&input_payload.stream_id, seq) {
+    let (epoch, atlas) = {
+        let streams = state.active_streams.lock().await;
+        let stream = streams.get(&input_payload.stream_id);
+        (source_epoch.or_else(|| stream.map(|s| s.epoch)), stream.is_some_and(|s| s.workspace_atlas.is_some()))
+    };
+    let resize = matches!(input_payload.event, zterm_protocol::RemoteWindowInputEvent::WindowResize { .. });
+    let dispatch = ordered_input(&state.stage_transition, atlas || resize,
+        dispatch_input(conn_id, epoch, state, out_tx, &input_payload));
+    dispatch_with_receipt(conn_id, epoch, out_tx, &input_payload, ack_sequence, dispatch).await;
+}
+
+async fn dispatch_with_receipt(
+    conn_id: u64,
+    epoch: Option<u64>,
+    out_tx: &mpsc::UnboundedSender<Value>,
+    input_payload: &RemoteWindowInputEventPayload,
+    ack_sequence: Option<String>,
+    dispatch: impl std::future::Future<Output = bool>,
+) {
+    let (accepted, duplicate) = match ack_sequence.as_deref() {
+        Some(seq) if !seq.is_empty() => input_once(
+            (conn_id, input_payload.stream_id.clone(), epoch, seq.to_owned()),
+            &input_payload.target_id, dispatch,
+        ).await,
+        _ => (dispatch.await, false),
+    };
+    if input_payload.delivery_kind.as_deref() != Some("sample") {
+        if let Some(seq) = ack_sequence {
             let now_ms = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_millis() as u64)
@@ -126,26 +204,54 @@ pub(crate) async fn handle_remote_input_envelope(
             let _ = out_tx.send(json!({
                 "type": "remote-window-input-ack",
                 "control": {
-                    "version": 1,
-                    "sequence": seq,
-                    "accepted": true,
-                    "retryable": false,
-                    "duplicate": true,
-                    "receivedAtMs": now_ms,
+                    "version": 1, "sequence": seq, "accepted": accepted,
+                    "retryable": false, "duplicate": duplicate, "receivedAtMs": now_ms,
                 },
-                "payload": {
-                    "streamId": input_payload.stream_id,
-                    "targetId": input_payload.target_id,
-                },
+                "payload": { "streamId": input_payload.stream_id, "targetId": input_payload.target_id },
             }));
-            return;
         }
     }
-    zterm_capture_vt::wake_display_for_remote_activity();
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct ImeProbe<'a> {
+    conn: u64,
+    epoch: u64,
+    revision: u64,
+    target: &'a str,
+}
+
+impl ImeProbe<'_> {
+    fn publish(self, current: Self, tx: &mpsc::UnboundedSender<Value>, stream_id: &str, hit: bool) {
+        if self != current { return; }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64).unwrap_or(0);
+        let _ = tx.send(json!({
+            "type": "remote-window-input-ack",
+            "control": {
+                "version": 1, "sequence": format!("ime-focus-{now}-{}", self.revision),
+                "accepted": true, "retryable": false, "duplicate": false, "receivedAtMs": now,
+            },
+            "payload": { "streamId": stream_id, "targetId": self.target, "textInputFocused": hit },
+        }));
+    }
+}
+
+async fn dispatch_input(
+    conn_id: u64,
+    epoch: Option<u64>,
+    state: &Arc<AppState>,
+    out_tx: &mpsc::UnboundedSender<Value>,
+    input_payload: &RemoteWindowInputEventPayload,
+) -> bool {
+    let mut accepted = true;
     if let zterm_protocol::RemoteWindowInputEvent::WindowResize { width, height } =
         input_payload.event
     {
-        let (pid, wid, has_crop_stage, _is_multi_tiled, encoder_key) = {
+        if state.desktop_stage.lock().map_or(true, |stage| stage.has_pending_workspace()) {
+            return false;
+        }
+        let (pid, wid, allowed) = {
             let guard = state.active_streams.lock().await;
             guard
                 .get(&input_payload.stream_id)
@@ -153,73 +259,107 @@ pub(crate) async fn handle_remote_input_envelope(
                     (
                         s.focused_pid,
                         s.focused_window_id,
-                        s.crop_rect.is_some(),
-                        s.staged_slots.len() > 1,
-                        Some(s.encoder_key),
+                        Session::active(conn_id, s).check(Action::Place,
+                            Resource::Window(s.focused_pid, s.focused_window_id)).is_ok() && transfer_allowed(
+                            s.adapt_geometry && s.crop_rect.is_some(),
+                            s.owner_conn_id == conn_id && Some(s.epoch) == epoch && s.target_id == input_payload.target_id
+                                && s.focused_window_id > 0 && s.requested_windows.len() == 1
+                                && s.staged_slots.iter().any(|slot| slot.anchor
+                                    && slot.pid == s.focused_pid && slot.window_id == s.focused_window_id),
+                            s.staged_slots.iter().all(|slot| slot.pid == s.focused_pid)
+                                && !guard.values().any(|other| !std::ptr::eq(s, other)
+                                    && (other.encoder_key == s.encoder_key
+                                        || other.staged_slots.iter().any(|slot| slot.pid == s.focused_pid))),
+                        ),
                     )
                 })
-                .unwrap_or((0, 0, false, false, None))
+                .unwrap_or((0, 0, false))
         };
-        if pid > 0 && has_crop_stage {
-            // Daemon is the single global owner of staged APP window geometry (10:12 + font tier).
-            // Ignore arbitrary client WindowResize events so multiple clients never fight over window bounds.
-            tracing::debug!(
-                pid,
-                wid,
-                req_w = width,
-                req_h = height,
-                "ignoring client WindowResize on daemon-staged window; use remote-window-stage-font-scale-request"
-            );
-        } else if pid > 0 && !has_crop_stage {
-            let state_for_resize = Arc::clone(state);
-            tokio::spawn(async move {
-                // Static layout invariant: any explicit resize is kept as the new static state
-                // rather than reverted when the mobile client disconnects.
-                let resized = tokio::task::spawn_blocking(move || {
-                    zterm_input::resize_app_window(pid, width, height)
-                })
-                .await
-                .unwrap_or(false);
-                if resized {
-                    if let Some(key) = encoder_key {
-                        // Allow WindowServer and Electron/Chromium apps to settle new bounds before refreshing capture.
-                        for delay_ms in [220u64, 450u64] {
-                            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
-                            let cap = state_for_resize
-                                .shared_encoders
-                                .lock()
-                                .await
-                                .get(&key)
-                                .cloned();
-                            if let Some(cap) = cap {
-                                cap.refresh_capture_region();
-                            }
+        {
+            accepted = false;
+            #[cfg(target_os = "macos")]
+            if allowed {
+                let stage = Arc::clone(&state.desktop_stage);
+                let result = tokio::task::spawn_blocking(move || {
+                    // The peer can request adaptation, but only a current host
+                    // catalog entry for the exact registered window may grant it.
+                    let raw = zterm_capture_vt::list_window_targets_json();
+                    let catalog = crate::with_virtual_display_target(serde_json::from_str(&raw).ok()?);
+                    catalog["windows"].as_array()?.iter().find(|row| {
+                        row["pid"] == pid && row["windowId"].as_str().and_then(|value| value.parse().ok()) == Some(wid)
+                            && row["geometryPolicy"] == "adapt"
+                    })?;
+                    stage.lock().ok()?.resize_registered((pid, wid), width, height)
+                }).await;
+                if let Ok(Some((x, y, w, h))) = result {
+                    if let Some(cache) = WINDOW_BOUNDS_CACHE.get() {
+                        if let Ok(mut entries) = cache.lock() {
+                            entries.remove(&wid);
                         }
                     }
+                    crate::sync_stage_bounds_to_active_streams(state, &[(pid, wid, x, y, w, h)]).await;
+                    accepted = true;
                 }
-            });
+            }
+            if !accepted {
+                tracing::warn!(pid, wid, allowed, width, height, "registered window resize refused");
+            }
         }
     } else {
-        let mut event = input_payload.event;
+        'dispatch: {
+        let mut event = input_payload.event.clone();
         // For app-window streams, resolve live host window bounds from normalized
         // coordinates so clicks/scrolls stay 1:1 accurate even after auto-resize
         // or moving the window on the host without waiting for catalog refresh.
-        let (source_bounds, mut target_pid, mut target_window_id, canvas_w, canvas_h, staged_slots) = {
+        let (source_bounds, mut target_pid, mut target_window_id, canvas_w, canvas_h, staged_slots, atlas) = {
             let guard = state.active_streams.lock().await;
-            guard
-                .get(&input_payload.stream_id)
-                .map(|s| {
-                    (
-                        s.crop_rect.or(s.display_bounds),
-                        s.focused_pid,
-                        s.focused_window_id,
-                        s.canvas_width,
-                        s.canvas_height,
-                        s.staged_slots.clone(),
-                    )
-                })
-                .unwrap_or((None, 0, 0, 0, 0, Vec::new()))
+            let Some(s) = guard.get(&input_payload.stream_id) else { return false; };
+            let resource = if s.focused_pid == 0 && s.focused_window_id == 0 {
+                Resource::Display
+            } else {
+                Resource::Window(s.focused_pid, s.focused_window_id)
+            };
+            if let Err(reason) = Session::active(conn_id, s).check(Action::Input, resource) {
+                tracing::warn!(reason, "session input refused");
+                return false;
+            }
+            let slot = s.workspace_atlas.as_ref().and_then(|layout| layout.slots.iter().find(|slot|
+                slot.pid == s.focused_pid && slot.window_id == s.focused_window_id
+                    && slot.target_id == input_payload.target_id));
+            let facts = InputFacts {
+                owner: s.owner_conn_id == conn_id,
+                epoch: Some(s.epoch) == epoch,
+                target: s.target_id == input_payload.target_id,
+                atlas_focus: s.workspace_atlas.as_ref().map(|_| s.is_focused && slot.is_some()),
+            };
+            if let Err(reason) = authorize_input(INPUT_GRANTS, facts) {
+                tracing::warn!(reason, "window input refused");
+                return false;
+            }
+            (s.crop_rect.or(s.display_bounds), s.focused_pid, s.focused_window_id,
+                s.canvas_width, s.canvas_height, s.staged_slots.clone(), slot.cloned())
         };
+        if let Some(ref slot) = atlas {
+            use zterm_protocol::RemoteWindowInputEvent::{Click, Pointer, Scroll};
+            match &mut event {
+                Click { x, y, normalized_x, normalized_y, .. }
+                | Pointer { x, y, normalized_x, normalized_y, .. }
+                | Scroll { x, y, normalized_x, normalized_y, .. } => {
+                    let Some((nx,ny)) = crate::workspace_atlas::local_point(slot, *normalized_x, *normalized_y) else {
+                        accepted = false;
+                        break 'dispatch;
+                    };
+                    let Some((wx,wy,ww,wh)) = get_window_bounds_cached(target_window_id).await else {
+                        accepted = false;
+                        break 'dispatch;
+                    };
+                    *x = wx + nx * ww;
+                    *y = wy + ny * wh;
+                }
+                _ => {}
+            }
+        }
+        zterm_capture_vt::wake_display_for_remote_activity();
         if target_pid > 0 && should_refresh_window_focus(target_pid, target_window_id) {
             match &event {
                 zterm_protocol::RemoteWindowInputEvent::Key { phase, text, .. } if phase == "down" => {
@@ -253,7 +393,7 @@ pub(crate) async fn handle_remote_input_envelope(
             }
         }
         let mut clicked_screen_pt: Option<(f64, f64)> = None;
-        if source_bounds.is_some() || target_window_id > 0 {
+        if atlas.is_none() && (source_bounds.is_some() || target_window_id > 0) {
             match &mut event {
                 zterm_protocol::RemoteWindowInputEvent::Click {
                     x,
@@ -330,7 +470,7 @@ pub(crate) async fn handle_remote_input_envelope(
         // In Multi-App Tiled mode, clicking/pressing inside another tiled app's slot
         // automatically switches keyboard/IME focus to that app before injecting input.
         if let Some((cx, cy)) = clicked_screen_pt {
-            if staged_slots.len() > 1 {
+            if atlas.is_none() && staged_slots.len() > 1 {
                 let focused_slot_contains_pt = staged_slots.iter().any(|s| {
                     s.pid == target_pid
                         && s.window_id == target_window_id
@@ -365,67 +505,64 @@ pub(crate) async fn handle_remote_input_envelope(
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        if atlas.is_some() || should_probe_ime_box {
+            // The input worker owns CGEventPost. Keep the stage locked through
+            // execution, not just through enqueuing the command.
+            let (done, applied) = tokio::sync::oneshot::channel();
+            state.input.inject_ordered(event, move || { let _ = done.send(()); });
+            if applied.await.is_err() { return false; }
+        } else {
+            state.input.inject(event);
+        }
+        #[cfg(not(target_os = "macos"))]
         state.input.inject(event);
-        if should_probe_ime_box && target_pid > 0 {
+        // Desktop and physical display streams have pid=0. macOS resolves the
+        // frontmost application after the click posts. Other host adapters do
+        // not yet implement editable hit-testing.
+        if should_probe_ime_box && cfg!(target_os = "macos") {
             if let Some((cx, cy)) = clicked_screen_pt {
+                let mut streams = state.active_streams.lock().await;
+                let Some(active) = streams.get_mut(&input_payload.stream_id).filter(|s|
+                    s.owner_conn_id == conn_id && Some(s.epoch) == epoch
+                    && s.focused_pid == target_pid && s.focused_window_id == target_window_id
+                ) else { return accepted; };
+                active.ime_click_revision = active.ime_click_revision.wrapping_add(1);
+                let revision = active.ime_click_revision;
+                let epoch = active.epoch;
+                let target = active.target_id.clone();
+                drop(streams);
+                let weak_state = Arc::downgrade(state);
                 let out_for_ime = out_tx.clone();
                 let stream_id_for_ime = input_payload.stream_id.clone();
-                let target_id_for_ime = input_payload.target_id.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(std::time::Duration::from_millis(70)).await;
-                    let is_input = tokio::task::spawn_blocking(move || {
+                    let Some(state) = weak_state.upgrade() else { return; };
+                    let probe = ImeProbe { conn: conn_id, epoch, revision, target: &target };
+                    if !state.active_streams.lock().await.get(&stream_id_for_ime)
+                        .is_some_and(|s| s.epoch == epoch && s.ime_click_revision == revision && s.target_id == target) {
+                        return;
+                    }
+                    let hit = tokio::task::spawn_blocking(move || {
                         zterm_input::remember_clicked_input_box(target_pid, target_window_id, cx, cy)
-                    })
-                    .await
-                    .unwrap_or(false);
-                    let now_ms = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_millis() as u64)
-                        .unwrap_or(0);
-                    let _ = out_for_ime.send(json!({
-                        "type": "remote-window-input-ack",
-                        "control": {
-                            "version": 1,
-                            "sequence": format!("ime-focus-{now_ms}"),
-                            "accepted": true,
-                            "retryable": false,
-                            "duplicate": false,
-                            "receivedAtMs": now_ms,
-                        },
-                        "payload": {
-                            "streamId": stream_id_for_ime,
-                            "targetId": target_id_for_ime,
-                            "textInputFocused": is_input,
-                        },
-                    }));
+                    }).await;
+                    let Ok(hit) = hit else {
+                        tracing::warn!("remote editable hit test task failed");
+                        return;
+                    };
+                    let streams = state.active_streams.lock().await;
+                    if let Some(active) = streams.get(&stream_id_for_ime) {
+                        probe.publish(ImeProbe {
+                            conn: active.owner_conn_id, epoch: active.epoch,
+                            revision: active.ime_click_revision, target: &active.target_id,
+                        }, &out_for_ime, &stream_id_for_ime, hit);
+                    }
                 });
             }
         }
     }
-    let is_continuous_sample = input_payload.delivery_kind.as_deref() == Some("sample");
-    if !is_continuous_sample {
-        if let Some(seq) = ack_sequence {
-            let now_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
-            let _ = out_tx.send(json!({
-                "type": "remote-window-input-ack",
-                "control": {
-                    "version": 1,
-                    "sequence": seq,
-                    "accepted": true,
-                    "retryable": false,
-                    "duplicate": false,
-                    "receivedAtMs": now_ms,
-                },
-                "payload": {
-                    "streamId": input_payload.stream_id,
-                    "targetId": input_payload.target_id,
-                },
-            }));
-        }
     }
+    accepted
 }
 
 /// Maps a normalized (0..1) coordinate in the locked `scalesToFit` canvas frame back into
@@ -468,6 +605,86 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ime_feedback_follows_last_click_on_same_stream_instance_including_desktop() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let target = "display:1";
+        let probe = ImeProbe { conn: 1, epoch: 3, revision: 4, target };
+        for stale in [
+            ImeProbe { conn: 2, ..probe },
+            ImeProbe { epoch: 4, ..probe },
+            ImeProbe { revision: 5, ..probe },
+            ImeProbe { target: "app-window:1:2", ..probe },
+        ] {
+            probe.publish(stale, &tx, "stream", true);
+        }
+        assert!(rx.try_recv().is_err());
+        for hit in [true, false] {
+            probe.publish(probe, &tx, "stream", hit);
+            let msg = rx.try_recv().unwrap();
+            assert_eq!(msg["type"], "remote-window-input-ack");
+            assert_eq!(msg["payload"]["textInputFocused"], hit);
+            assert_eq!(msg["payload"]["targetId"], target);
+            assert_eq!(msg["payload"]["streamId"], "stream");
+        }
+    }
+
+    #[test]
+    fn grants_require_exact_owner_epoch_target_and_atlas_focus() {
+        let focused = InputFacts { owner: true, epoch: true, target: true, atlas_focus: Some(true) };
+        assert!(authorize_input(INPUT_GRANTS, focused).is_ok());
+        assert!(authorize_input(INPUT_GRANTS, InputFacts { atlas_focus: None, ..focused }).is_ok());
+        for denied in [
+            InputFacts { owner: false, ..focused },
+            InputFacts { epoch: false, ..focused },
+            InputFacts { target: false, ..focused },
+            InputFacts { atlas_focus: Some(false), ..focused },
+        ] {
+            assert!(authorize_input(INPUT_GRANTS, denied).is_err());
+        }
+        assert!(authorize_input(&INPUT_GRANTS[..1], focused).is_err());
+        assert_eq!(authorize_input(&[focused, focused], focused), Err("TABLE_RULE_AMBIGUOUS"));
+    }
+
+    #[test]
+    fn receipt_expires_only_after_completion() {
+        let mut map = HashMap::new();
+        let key = (1, "s".into(), Some(1), "seq".into());
+        let start = Instant::now();
+        let cell = receipt_cell(&mut map, key.clone(), start).unwrap();
+        let completed = start + INPUT_DEDUP_TTL;
+        assert!(Arc::ptr_eq(&cell, &receipt_cell(&mut map, key.clone(), completed).unwrap()));
+        assert!(cell.set(InputReceipt { completed, target_id: "A".into(), accepted: false }).is_ok());
+        let expires = completed + INPUT_DEDUP_TTL;
+        assert!(Arc::ptr_eq(&cell, &receipt_cell(&mut map, key.clone(), expires - Duration::from_millis(1)).unwrap()));
+        assert!(!Arc::ptr_eq(&cell, &receipt_cell(&mut map, key, expires).unwrap()));
+    }
+
+    #[tokio::test]
+    async fn rejected_retry_emits_negative_ack_and_samples_emit_none() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut payload = RemoteWindowInputEventPayload {
+            stream_id: "ack-stream".into(), target_id: "A".into(),
+            delivery_kind: None, sampled_at_ms: None, deadline_ms: None,
+            event: make_ptt_key_event("up", "Alt".into(), "AltRight".into()),
+        };
+        for duplicate in [false, true] {
+            dispatch_with_receipt(99, Some(1), &tx, &payload, Some("one".into()), async {
+                assert!(!duplicate);
+                false
+            }).await;
+            let ack = rx.try_recv().unwrap();
+            assert_eq!(ack["type"], "remote-window-input-ack");
+            assert_eq!(ack["control"]["sequence"], "one");
+            assert_eq!(ack["control"]["accepted"], false);
+            assert_eq!(ack["control"]["duplicate"], duplicate);
+            assert_eq!(ack["payload"], json!({"streamId":"ack-stream","targetId":"A"}));
+        }
+        payload.delivery_kind = Some("sample".into());
+        dispatch_with_receipt(99, Some(1), &tx, &payload, Some("two".into()), async { true }).await;
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
     fn unletterboxes_clicks_inside_locked_canvas() {
         // 800x800 square window fitted inside 1000x2000 portrait canvas:
         // content occupies y in [500..1500] (normalized 0.25..0.75).
@@ -482,14 +699,47 @@ mod tests {
         assert!((bot_y - 1.0).abs() < 1e-6);
     }
 
-    #[test]
-    fn deduplicates_retransmitted_input_sequence_within_ttl() {
-        let mut cache = HashMap::new();
-        let t0 = Instant::now();
-        assert!(!check_and_record_input_sequence_in(&mut cache, "s1", "draft-1", t0));
-        assert!(check_and_record_input_sequence_in(&mut cache, "s1", "draft-1", t0 + Duration::from_secs(5)));
-        assert!(!check_and_record_input_sequence_in(&mut cache, "s1", "draft-2", t0 + Duration::from_secs(5)));
-        assert!(!check_and_record_input_sequence_in(&mut cache, "s2", "draft-1", t0 + Duration::from_secs(5)));
-        assert!(!check_and_record_input_sequence_in(&mut cache, "s1", "draft-1", t0 + Duration::from_secs(61)));
+    #[tokio::test]
+    async fn concurrent_retry_waits_for_the_original_refusal_and_preserves_identity() {
+        let key = (100, "s1".to_owned(), Some(9), "draft-1".to_owned());
+        let (finish, delayed) = tokio::sync::oneshot::channel();
+        let original = input_once(key.clone(), "A", async { delayed.await.unwrap() });
+        let retry = input_once(key.clone(), "A", async { panic!("replayed input") });
+        tokio::pin!(original, retry);
+        assert!(futures_util::poll!(&mut original).is_pending());
+        assert!(futures_util::poll!(&mut retry).is_pending());
+        finish.send(false).unwrap();
+        assert_eq!(original.await, (false, false));
+        assert_eq!(retry.await, (false, true));
+        assert_eq!(input_once(key.clone(), "A", async { true }).await, (false, true));
+        let (conn, stream, epoch, seq) = key;
+        for next in [
+            (conn + 1, stream.clone(), epoch, seq.clone()),
+            (conn, stream.clone(), Some(10), seq.clone()),
+            (conn, "s2".into(), epoch, seq.clone()),
+            (conn, stream, epoch, "draft-2".into()),
+        ] {
+            assert_eq!(input_once(next.clone(), "A", async { true }).await, (true, false));
+            assert_eq!(input_once(next.clone(), "A", async { false }).await, (true, true));
+            assert_eq!(input_once(next, "B", async { true }).await, (false, true));
+        }
+    }
+
+    #[tokio::test]
+    async fn delayed_atlas_input_finishes_before_a_b_a_and_normal_streams_remain_independent() {
+        let stage = tokio::sync::Mutex::new(());
+        let (release, delayed) = tokio::sync::oneshot::channel();
+        let input = ordered_input(&stage, true, async { delayed.await.is_ok() });
+        let switch_b = stage.lock();
+        let switch_a = stage.lock();
+        tokio::pin!(input, switch_b, switch_a);
+        assert!(futures_util::poll!(&mut input).is_pending());
+        assert!(futures_util::poll!(&mut switch_b).is_pending());
+        assert!(futures_util::poll!(&mut switch_a).is_pending());
+        assert!(ordered_input(&stage, false, async { true }).await);
+        release.send(()).unwrap();
+        assert!(input.await);
+        drop(switch_b.await);
+        drop(switch_a.await);
     }
 }

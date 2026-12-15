@@ -10,7 +10,13 @@ import {
   writeStoredClipboardHistory,
 } from "./terminal-quickbar-helpers";
 
-async function readSystemClipboardText(): Promise<string> {
+export async function writeSystemClipboardText(value: string) {
+  if (isNativeClipboardSupported()) return DeviceClipboardPlugin.writeText({ value });
+  if (!navigator.clipboard?.writeText) throw new Error("当前环境不支持写入系统剪贴板");
+  await navigator.clipboard.writeText(value);
+}
+
+export async function readSystemClipboardText(): Promise<string> {
   if (isNativeClipboardSupported()) {
     const result = await DeviceClipboardPlugin.readText();
     return typeof result.value === "string" ? result.value : "";

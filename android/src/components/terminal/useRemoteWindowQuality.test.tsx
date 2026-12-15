@@ -6,6 +6,7 @@ import type {
   RemoteWindowStreamQualityRequestPayload,
   RemoteWindowStreamQualityResultPayload,
   RemoteWindowVideoPreference,
+  RemoteWindowStreamTargetManifest,
 } from '../../lib/types';
 import { buildRemoteWindowVideoProfile } from '../../lib/remote-window-video-quality';
 import {
@@ -79,6 +80,28 @@ function renderQualityHook(options: {
 }
 
 describe('useRemoteWindowQuality owner', () => {
+  it('keeps the same atlas budget across focus and respects a manual ceiling on quality updates', async () => {
+    const targets = [800, 1920, 1920, 1920].map((width, index) => ({
+      streamTargetId: String(index), videoTarget: { cropRectTopLeftPx: { x: 0, y: 0, width, height: 1080 } },
+    } as RemoteWindowStreamTargetManifest));
+    const update = vi.fn<Parameters<RemoteWindowQualityUpdater>, ReturnType<RemoteWindowQualityUpdater>>(
+      async (_, payload) => appliedResult(payload),
+    );
+    const view = renderHook(({ index, cap }: { index: number; cap: number | null }) => useRemoteWindowQuality({
+      activeSessionId: 'session', streamId: 'stream', targetId: String(index), mediaPlan: 'single-focus',
+      streamReady: true, qualityStreamActive: true, videoPreference: 'quality', bitrateTier: 'good',
+      workspaceAtlasTargets: targets, target: targets[index], maxBitrateCapBps: cap,
+      updateStreamQuality: update, collectStatsRef: { current: null },
+    }), { initialProps: { index: 0, cap: null as number | null } });
+    const expected = Math.round(18_700_000 * (800 + 3 * 1920) / (3840 * 2));
+    await waitFor(() => expect(view.result.current.lastAck?.profile.maxBitrateBps).toBe(expected));
+    view.rerender({ index: 2, cap: null });
+    await waitFor(() => expect(update.mock.lastCall?.[1].targetId).toBe('2'));
+    expect(update.mock.lastCall?.[1].videoProfile.maxBitrateBps).toBe(expected);
+    view.rerender({ index: 2, cap: 1_250_000 });
+    await waitFor(() => expect(view.result.current.lastAck?.profile.maxBitrateBps).toBe(1_250_000));
+  });
+
   it('keeps requested truth until the matching daemon ACK is applied', async () => {
     let resolveResult!: (result: RemoteWindowStreamQualityResultPayload) => void;
     const updateStreamQuality = vi.fn<Parameters<RemoteWindowQualityUpdater>, ReturnType<RemoteWindowQualityUpdater>>(() => new Promise((resolve) => {

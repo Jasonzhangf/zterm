@@ -13,8 +13,51 @@ import {
   type WorkspaceContent,
 } from './types';
 import { getBrowserStorage } from './browser-storage';
+import { QUAD_PANE_COUNT } from './workspace-split-tree';
 
 const WORKSPACE_BOOK_STORAGE_KEY = 'zterm:workspace-book';
+const NAMED_LAYOUTS_KEY = 'zterm:workspace-layouts:v1';
+
+function readNamedLayouts(): Map<string, AndroidWorkspaceState> {
+  const raw = getBrowserStorage()?.getItem(NAMED_LAYOUTS_KEY);
+  if (raw == null) return new Map();
+  const records: unknown = JSON.parse(raw);
+  if (!Array.isArray(records)) throw new Error('保存的布局列表无效');
+  const layouts = new Map<string, AndroidWorkspaceState>();
+  for (const record of records) {
+    if (!Array.isArray(record) || typeof record[0] !== 'string' || !record[0].trim() || layouts.has(record[0])) {
+      throw new Error('保存的布局名称无效');
+    }
+    layouts.set(record[0], normalizeAndroidWorkspaceState(record[1]));
+  }
+  return layouts;
+}
+
+export function saveWorkspaceLayout(name: string, layout: AndroidWorkspaceState): void {
+  const key = name.trim();
+  if (!key) throw new Error('请输入布局名称');
+  const storage = getBrowserStorage();
+  if (!storage) throw new Error('当前设备无法保存布局');
+  const layouts = readNamedLayouts();
+  const snapshot = normalizeAndroidWorkspaceState(layout);
+  for (const pane of snapshot.panes) {
+    for (const tab of pane.tabs) {
+      // Only TUI tabs reference persisted terminal sessions. Streams resolve
+      // the target from its host on launch, never from a live control session.
+      if (tab.content && tab.content.kind !== 'tui') tab.sessionId = tab.id;
+    }
+  }
+  layouts.set(key, snapshot);
+  storage.setItem(NAMED_LAYOUTS_KEY, JSON.stringify([...layouts]));
+}
+
+export function loadWorkspaceLayout(name: string): AndroidWorkspaceState | null {
+  return readNamedLayouts().get(name.trim()) ?? null;
+}
+
+export function listWorkspaceLayouts(): string[] {
+  return [...readNamedLayouts().keys()];
+}
 
 function normalizeWorkspaceContent(input: unknown): WorkspaceContent {
   if (!input || typeof input !== 'object') throw new Error('workspace content must be an object');
@@ -146,6 +189,13 @@ export function normalizeAndroidWorkspaceState(input: unknown): AndroidWorkspace
     && normalizedPanes.some((pane) => pane.id === candidate.activePaneId)
     ? candidate.activePaneId
     : normalizedPanes[0].id;
+  if (candidate.quadLayout !== undefined) {
+    if ((candidate.quadLayout !== 'left' && candidate.quadLayout !== 'bottom')
+      || panes.length !== QUAD_PANE_COUNT || new Set(panes.map(pane => pane.id)).size !== QUAD_PANE_COUNT) {
+      throw new Error('workspace quad layout requires four unique slots and a supported orientation');
+    }
+    return { panes: normalizedPanes, activePaneId, quadLayout: candidate.quadLayout };
+  }
   if (candidate.splitTree === undefined) return { panes: normalizedPanes, activePaneId };
   const seen = new Set<string>();
   const nodes = new Set<string>();

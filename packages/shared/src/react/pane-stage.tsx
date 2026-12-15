@@ -13,6 +13,8 @@ import { PaneTreeStage } from './pane-stage-tree';
 
 export interface PaneSlotDefinition<TTabId extends string = string> {
   id: string;
+  /** A shared video surface may move between slots without a receiver restart. */
+  mountKey?: string;
   title: string;
   subtitle?: string;
   badge?: string;
@@ -41,6 +43,7 @@ interface PaneStageProps<TTabId extends string> {
   landscape?: boolean;
   /** Authoritative layout. Every leaf must have a matching slot. */
   splitTree?: SplitTreeNode<SplitTreeTab>;
+  quadLayout?: 'left' | 'bottom';
   /** Live resize intents; cancellation emits the original desired ratio. */
   onSplitResize?: (splitNodeId: string, ratio: number) => void;
   /** Controlled presentation only. A missing target displays the current tree. */
@@ -250,15 +253,17 @@ export function PaneStage<TTabId extends string = string>({
   onPaneRatioChange,
   onActivatePane,
   splitTree,
+  quadLayout,
   onSplitResize,
   zoomedPaneId,
 }: PaneStageProps<TTabId>) {
   const profile = resolvePaneProfile({ platform, splitVisible, topInsetPx, landscape });
 
-  if (splitTree) {
+  if (splitTree || quadLayout) {
     return (
       <PaneTreeStage
         tree={splitTree}
+        quadLayout={quadLayout}
         profile={profile}
         slots={slots}
         onSplitResize={onSplitResize}

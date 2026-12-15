@@ -15,10 +15,20 @@
   min-height: 36px;
   min-width: 36px;
   flex: none;
-  font: 500 14px/1.2 system-ui;
+  font-family: inherit;
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 1.2;
 }
 .workspace-tabs button { padding: 0 10px; max-width: min(180px, 100%); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.workspace-strip [aria-current], .workspace-menu [aria-current], .workspace-empty .workspace-primary {
+.workspace-tabs button[aria-current="page"] {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border-color: transparent;
+  border-bottom: 2px solid currentColor;
+  font-weight: 600;
+}
+.workspace-menu [aria-current], .workspace-empty .workspace-primary {
   background: var(--zterm-settings-accent);
   color: var(--zterm-settings-accent-text);
 }
@@ -41,7 +51,8 @@
   text-align: center;
   color: var(--zterm-panel-text, #ebedf3);
   background: var(--zterm-shell-bg, #151c28);
-  font: 14px/1.45 system-ui;
+  font-size: 14px;
+  line-height: 1.45;
 }
 .workspace-empty .workspace-strip { flex: none; max-width: 100%; }
 .workspace-empty h1 { font-size: 22px; margin: 0 0 8px; }
@@ -49,6 +60,138 @@
 .workspace-backdrop { position: fixed; inset: 0; z-index: 20000; display: grid; place-items: center; background: #0008; }
 .workspace-menu { width: min(340px, 94vw); height: auto; max-height: 85dvh; border-radius: 20px; gap: 8px; }
 .workspace-pane { position: relative; overflow: hidden; width: 100%; height: 100%; min-width: 0; min-height: 0; contain: layout paint; }
+.zterm-terminal-shell[data-workspace-id] { position: relative; }
+[data-workspace-controls] { position: absolute; inset: 0; pointer-events: none; z-index: 140; }
+[data-workspace-controls] > * { pointer-events: auto; }
+/* PaneStage measures clientWidth/Height, including padding. Its canvas must
+   start at that same origin, without the generic main page inset. */
+[data-workspace-id] [data-pane-tree] { margin: 0 !important; padding: 0; }
+[data-workspace-id] [data-testid="pane-stage-frame"] {
+  container-type: inline-size;
+  background: var(--zterm-shell-bg) !important;
+  --workspace-pane-close-space: 68px;
+}
+[data-workspace-id] [data-testid="pane-stage-frame"]:has(.workspace-pane-actions button:nth-child(3)) {
+  --workspace-pane-close-space: 100px;
+}
+.workspace-pane-actions {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  z-index: 121;
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--zterm-panel-bg) 92%, transparent);
+  color: var(--zterm-panel-text);
+  box-shadow: inset 0 0 0 1px var(--zterm-panel-border);
+}
+.workspace-pane-actions button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: 18px/1 system-ui;
+  touch-action: manipulation;
+}
+.workspace-pane-actions button:active { background: color-mix(in srgb, currentColor 14%, transparent); }
+.workspace-pane-actions button[aria-pressed=true] { color: var(--zterm-settings-accent-text); background: var(--zterm-settings-accent); }
+/* Keep the original hit areas while reducing the visible close badges. */
+[data-pane-active] .workspace-pane-actions:has(> button:only-child) {
+  top: 0;
+  right: 0;
+  background: transparent;
+  box-shadow: none;
+}
+[data-pane-active] .workspace-pane-actions > button:only-child {
+  place-items: start end;
+  padding: 2px;
+  font-size: 0;
+}
+[data-pane-active] .workspace-pane-actions > button:only-child::before {
+  content: '×';
+  width: var(--close-size, 16px);
+  height: var(--close-size, 16px);
+  border-radius: 50%;
+  font: 13px/var(--close-size, 16px) system-ui;
+  background: color-mix(in srgb, var(--zterm-panel-bg) 92%, transparent);
+  box-shadow: inset 0 0 0 1px var(--zterm-panel-border);
+}
+.workspace-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0 34px 0 5px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 3px;
+  background: var(--zterm-panel-surface);
+  color: var(--zterm-panel-text);
+}
+.workspace-preview canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.workspace-preview canvas[data-preview-ready] + span { display: none; }
+/* An independent preview shows the complete frame like an atlas thumbnail. Leave
+   the primary pane's pan, zoom and full-resolution display untouched. */
+.workspace-pane[data-preview] :is([data-testid="remote-window-pan-layer"], [data-testid="remote-window-zoom-layer"]) {
+  transform: none !important;
+}
+.workspace-pane[data-preview] [data-testid="remote-window-video-content"] {
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+.workspace-pane[data-preview] [data-testid="remote-window-video-content"] > :is(canvas, video) {
+  object-fit: contain !important;
+}
+.workspace-promote {
+  position: absolute;
+  inset: 0;
+  z-index: 120;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  touch-action: manipulation;
+}
+.workspace-preview span {
+  order: -1;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-preview[data-single-window] small {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--zterm-panel-muted);
+  text-wrap: balance;
+}
+.workspace-pane[data-preview] .workspace-empty { padding: 0; }
+.workspace-pane[data-preview] .workspace-empty .workspace-primary {
+  width: 100%; height: 100%; padding: 0;
+  background: var(--zterm-panel-surface); color: var(--zterm-panel-text);
+  font-size: 22px;
+}
+.workspace-pane[data-preview] + .workspace-pane-actions button { width: 27px; height: 27px; --close-size: 14px; }
+.workspace-pane .rw-deck-bar { padding-right: var(--workspace-pane-close-space); }
+.workspace-header[data-stream-corners] {
+  padding-left: calc(48px + env(safe-area-inset-left, 0px));
+  padding-right: calc(48px + env(safe-area-inset-right, 0px));
+}
 .workspace-strip { container-type: inline-size; }
 .workspace-strip svg { vertical-align: middle; }
 .workspace-split-label { margin-inline-start: 5px; }

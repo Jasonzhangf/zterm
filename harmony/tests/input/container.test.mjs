@@ -50,12 +50,17 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /\.onControllerAttached\(\(\) => \{\s*this\.controllerAttached = true;/);
   assert.match(source, /\.keyboardAvoidMode\(WebKeyboardAvoidMode\.RESIZE_CONTENT\)/);
   assert.doesNotMatch(source, /requestFocus|loadUrl|loadData|expandSafeArea|keyboardHeight|translate\(/);
-  assert.match(source, /registerJavaScriptProxy\(this.connectionTask, 'ZTermConnectionTask', \['setRequired'\]/);
+  assert.match(source, /registerJavaScriptProxy\(this.connectionTask, 'ZTermConnectionTask', \['setRequired'\], \[\], LOCAL_APP_PERMISSION\)/);
+  assert.match(source, /registerJavaScriptProxy\(this.keyboard, 'ZTermHarmonyKeyboard', \['show', 'hide'\], \[\], LOCAL_APP_PERMISSION\)/);
+  assert.match(source, /inputMethod\.getController\(\)\.hideTextInput\(\)/);
+  assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyKeyboard'\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermConnectionTask'\)/);
   assert.match(source, /name: 'ZTermHarmonySystemBars'/);
   assert.match(source, /methodList: \['applyTheme'\]/);
   const permissions = Array.from(source.matchAll(/'(\{"javascriptProxyPermission":[^']+)'/g), (match) => JSON.parse(match[1]));
-  assert.equal(permissions.length, 2);
+  assert.match(source, /permission: LOCAL_APP_PERMISSION/);
+  assert.match(source, /const LOCAL_APP_PERMISSION =\s*'\{"javascriptProxyPermission":/);
+  assert.equal(permissions.length, 1);
   for (const permission of permissions) assert.deepEqual(permission, { javascriptProxyPermission: { urlPermissionList: [
     { scheme: 'http', host: 'zterm.localhost', port: new URL('http://zterm.localhost/index.html').port, path: '/index.html' },
   ] } });
@@ -63,6 +68,36 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /javaScriptOnDocumentStart\(\[\{ script: SYSTEM_BARS_SCRIPT, scriptRules: \['http:\/\/zterm.localhost'\] \}\]\)/);
   assert.match(source, /\.fileAccess\(false\)/);
   assert.match(source, /\.mixedMode\(MixedMode\.None\)/);
+});
+
+test('user taps ask the system to show the keyboard for the existing ArkWeb editor on every request', async () => {
+  const bridge = source.match(/class KeyboardBridge \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(bridge, 'the local document needs a native IME request bridge');
+  const calls = [];
+  const errors = [];
+  const inputMethod = {
+    RequestKeyboardReason: { TOUCH: 2 },
+    getController() {
+      return { async showTextInput(reason) { calls.push(reason); } };
+    },
+  };
+  const js = bridge.replace(/private async/g, 'async').replace(/: (?:Promise<void>|void|Error)/g, '');
+  const keyboard = vm.runInNewContext('new (' + js + ')()', {
+    inputMethod,
+    hilog: { error(...args) { errors.push(args.at(-1)); } },
+  });
+  assert.deepEqual(calls, []);
+  keyboard.show();
+  keyboard.show();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [2, 2]);
+  assert.deepEqual(errors, []);
+  inputMethod.getController = () => { throw new Error('unavailable'); };
+  keyboard.show();
+  inputMethod.getController = () => ({ async showTextInput() { throw new Error('detached'); } });
+  keyboard.show();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(errors.sort(), ['detached', 'unavailable']);
 });
 
 test('native page show explicitly notifies the Web foreground recovery owner', () => {

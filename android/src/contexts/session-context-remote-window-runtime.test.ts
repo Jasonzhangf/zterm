@@ -16,6 +16,8 @@ import type {
 } from '../lib/types';
 import { buildRemoteWindowVideoProfile } from '../lib/remote-window-video-quality';
 import { DEFAULT_BRIDGE_SETTINGS } from '../lib/bridge-settings';
+import { createRemoteWindowMessageRuntime } from '../lib/remote-window-message-runtime';
+import { createSessionInteractionRuntime } from './session-context-interaction-runtime';
 import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
 
 const smoothVideoProfile = buildRemoteWindowVideoProfile('smooth');
@@ -119,6 +121,113 @@ describe('session context remote window runtime', () => {
     id: 'session-1',
     state: 'connected',
   } as any;
+
+  it('reads clipboard text on the selected mux and rejects the old host after reconnect', async () => {
+    const socket = makeSocket();
+    let active = socket;
+    const wire = createRemoteWindowMessageRuntime();
+    const sendSocketPayload = vi.fn();
+    const runtime = createSessionInteractionRuntime({
+      refs: { stateRef: { current: { sessions: [baseSession] } }, imagePasteWaiterRuntimeRef: { current: {} },
+        remoteWindowMessageRuntimeRef: { current: wire } },
+      daemonConnection: makeDaemonConnection(() => ({ terminalSocket: active })), sendSocketPayload,
+    } as unknown as Parameters<typeof createSessionInteractionRuntime>[0]);
+    try {
+      const result = runtime.requestRemoteClipboardText('session-1');
+      const [sessionId, ws, data] = sendSocketPayload.mock.calls[0];
+      expect(sessionId).toBe('session-1');
+      expect(ws).toBe(socket);
+      const mux = JSON.parse(data);
+      expect(mux.type).toBe('mux-target-message');
+      expect(mux.payload.message.type).toBe('remote-clipboard-get');
+      active = makeSocket();
+      wire.dispatch({ type: 'remote-clipboard-data', payload: {
+        requestId: mux.payload.message.payload.requestId, signature: 'synthetic', text: 'previous',
+      } }, socket);
+      await expect(result).rejects.toThrow('主机连接已变化');
+    } finally { wire.dispose(); }
+  });
+
+  it('keeps four independent owners on the same mux and confirms only the selected window', async () => {
+    const targets = [11, 12, 13, 14].map(windowId => ({
+      ...makeTarget(), streamTargetId: 'window-' + windowId,
+      videoTarget: { ...makeTarget().videoTarget, kind: 'app-window' as const, windowId: String(windowId) },
+      inputTarget: { kind: 'app-window' as const }, streamMode: 'interactive' as const, focusPolicy: 'bring-to-focus' as const,
+    }));
+    const socket = makeSocket();
+    const sendSocketPayload = vi.fn();
+    const wire = createRemoteWindowMessageRuntime();
+    const startStream = vi.fn(async ({ startRemote, streamId }) => ({ streamId, started: await startRemote() }));
+    const runtime = createSessionInteractionRuntime({
+      refs: { stateRef: { current: { sessions: [baseSession] } }, imagePasteWaiterRuntimeRef: { current: {} },
+        remoteWindowMessageRuntimeRef: { current: wire }, remoteWindowReceiverRuntimeRef: { current: { startStream } } },
+      daemonConnection: makeDaemonConnection(socket), sendSocketPayload,
+    } as unknown as Parameters<typeof createSessionInteractionRuntime>[0]);
+    const starts = targets.map((target, i) => runtime.requestRemoteWindowStreamStart('session-1', target, 'stream-' + i, {
+      purpose: 'focus', videoProfile: qualityVideoProfile, workspaceSlotId: 'book/' + i,
+    }));
+    await vi.waitFor(() => expect(sendSocketPayload).toHaveBeenCalledTimes(4));
+    const sent = sendSocketPayload.mock.calls.map(call => JSON.parse(call[2]).payload.message.payload);
+    expect(new Set(sent.map(item => item.clientInstanceId)).size).toBe(4);
+    for (const payload of sent.reverse()) {
+      expect(payload.selectedTargets).toBeUndefined();
+      expect(payload.evictStreamId).toBeUndefined();
+      expect(payload.mediaPlan).toBe('single-focus');
+      expect(wire.dispatch({ type: 'remote-window-stream-offer-v2', payload: {
+        ...payload, targetId: payload.target.streamTargetId,
+      } }, socket)).toBe(true);
+    }
+    await Promise.all(starts);
+    const ack = runtime.updateRemoteWindowFocus('session-1', 'stream-2', targets[2]!, 1, true);
+    const request = JSON.parse(sendSocketPayload.mock.calls[4]![2]).payload.message;
+    expect(request.type).toBe('remote-window-stream-update-focus');
+    expect(wire.dispatch({ type: 'remote-window-stream-switched', payload: {
+      requestId: request.payload.requestId, streamId: 'stream-2', targetId: 'window-13', targetPid: 123, targetWindowId: 13,
+      switched: true, reason: 'ok_roi_focus',
+    } }, socket)).toBe(true);
+    await expect(ack).resolves.toBeUndefined();
+  });
+
+  it('sends one mux stream-start with all selected workspace windows on one receiver', async () => {
+    const selectedTargets = [101, 102].map(pid => ({
+      ...makeTarget(), streamTargetId: 'app-' + pid, workspaceAtlas: true, workspaceAtlasSlots: true, workspaceTransactions: true,
+      videoTarget: { ...makeTarget().videoTarget, kind: 'app-window' as const, pid, windowId: String(pid + 1) },
+      inputTarget: { kind: 'app-window' as const }, streamMode: 'interactive' as const,
+    }));
+    const sendSocketPayload = vi.fn();
+    const wire = createRemoteWindowMessageRuntime({ setTimeoutFn: vi.fn(() => 1) as any, clearTimeoutFn: vi.fn() as any });
+    const startStream = vi.fn(async ({ startRemote }) => {
+      void startRemote();
+      return { streamId: 'shared' };
+    });
+    const runtime = createSessionInteractionRuntime({
+      refs: { stateRef: { current: { sessions: [baseSession] } }, imagePasteWaiterRuntimeRef: { current: {} },
+        remoteWindowMessageRuntimeRef: { current: wire }, remoteWindowReceiverRuntimeRef: { current: { startStream } } },
+      daemonConnection: makeDaemonConnection(makeSocket()), sendSocketPayload,
+    } as unknown as Parameters<typeof createSessionInteractionRuntime>[0]);
+    const prepared = vi.fn();
+    await runtime.requestRemoteWindowStreamStart('session-1', selectedTargets[0]!, 'shared', {
+      purpose: 'focus', videoProfile: qualityVideoProfile, selectedTargets, workspaceSlotId: 'book/atlas', workspaceAtlasSlots: [2, 4],
+      workspacePreparation: prepared,
+    });
+    expect(startStream).toHaveBeenCalledOnce();
+    expect(sendSocketPayload).toHaveBeenCalledOnce();
+    expect(JSON.parse(sendSocketPayload.mock.calls[0][2])).toMatchObject({
+      type: 'mux-target-message', payload: { message: { type: 'remote-window-stream-start-v2-request',
+        payload: { target: selectedTargets[0], selectedTargets, workspaceAtlas: true, workspaceAtlasSlots: [2, 4], mediaPlan: 'single-focus', streamId: 'shared', workspaceAttemptId: 'shared' } } },
+    });
+    const start = JSON.parse(sendSocketPayload.mock.calls[0][2]).payload.message.payload;
+    const pending = prepared.mock.calls[0][0].cancel();
+    const cancellation = JSON.parse(sendSocketPayload.mock.calls[1][2]);
+    expect(cancellation).toMatchObject({
+      type: 'mux-target-message', payload: { message: { type: 'remote-window-stream-quality-request',
+        payload: { workspaceAction: 'cancel', workspaceAttemptId: 'shared', workspaceRequestId: start.requestId } } },
+    });
+    wire.dispatch({ type: 'remote-window-stream-quality-result', payload: {
+      ...cancellation.payload.message.payload, accepted: true, status: 'applied',
+    } });
+    await expect(pending).resolves.toBeUndefined();
+  });
 
   it('reuses the daemon connection owner before requesting the target catalog', async () => {
     const ws = makeSocket();

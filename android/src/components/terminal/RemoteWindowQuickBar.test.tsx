@@ -1,12 +1,65 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useTerminalRemoteWindowInputBridge } from '../../pages/useTerminalRemoteWindowInputBridge';
+import type { RemoteWindowInputContext } from '../../lib/plugin-remote-window/remote-window-contract';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RemoteWindowQuickBar } from './TerminalQuickBar';
 import { resolveRemoteWindowBottomDockLayout } from './remote-window-overlay-helpers';
 
 describe('RemoteWindowQuickBar', () => {
   afterEach(() => cleanup());
+  it('scopes remote shortcuts and explicit phone clipboard transfers to the confirmed app and never sends text to a new focus', async () => {
+    const context = { current: { sessionId: 'mac', streamId: 'atlas', targetId: 'editor' } as RemoteWindowInputContext | null };
+    const sent = vi.fn();
+    const terminal = vi.fn();
+    const clipboard = { readText: vi.fn(async () => 'one\ntwo'), writeText: vi.fn(async () => {}) };
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+    let resolve!: (text: string) => void;
+    const request = vi.fn((_session: string) => new Promise<string>(done => { resolve = done; }));
+    function Bar() {
+      const bridge = useTerminalRemoteWindowInputBridge({
+        remoteWindowInputContextRef: context, terminalActionSessionId: 'shell', terminalKeyboardRequested: false,
+        keepTerminalInputFocused: vi.fn(), onSendRemoteWindowInput: sent, onQuickActionInput: terminal,
+        onRequestRemoteClipboardText: request, recordRemoteWindowInputDebug: vi.fn(),
+      });
+      return <RemoteWindowQuickBar shortcutsOnly onSendRemoteKeyboardInput={bridge.handleQuickBarRemoteKeyboardInput}
+        onRemoteClipboard={bridge.handleRemoteClipboard} onSendSequence={bridge.handleQuickBarSendSequence} />;
+    }
+    try {
+      render(<Bar />);
+      const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+      press('远端复制');
+      context.current = { ...context.current!, targetId: 'chat' };
+      press('远端粘贴');
+      expect(sent.mock.calls.map(([_, p]) => [p.targetId, p.event.phase, p.event.code, p.event.metaKey, p.event.text])).toEqual([
+        ['editor', 'down', 'KeyC', true, undefined], ['editor', 'up', 'KeyC', true, undefined],
+        ['chat', 'down', 'KeyV', true, undefined], ['chat', 'up', 'KeyV', true, undefined],
+      ]);
+      expect(clipboard.readText).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalled();
+      press('取回主机剪贴板文字');
+      expect(request).toHaveBeenCalledWith('mac');
+      context.current = { ...context.current!, targetId: 'other' };
+      await act(async () => resolve('old'));
+      expect(clipboard.writeText).not.toHaveBeenCalled();
+      press('取回主机剪贴板文字');
+      await act(async () => resolve('current'));
+      expect(clipboard.writeText.mock.calls).toEqual([['current']]);
+      press('手机贴入');
+      await waitFor(() => expect(sent).toHaveBeenCalledTimes(5));
+      expect(sent.mock.calls[4][1].event.text).toBe('one\ntwo');
+      press('手机贴入');
+      context.current = null;
+      await act(async () => {});
+      expect(sent).toHaveBeenCalledTimes(5);
+      expect(terminal).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
   it('only exposes remote-window input actions and sends them immediately', () => {
     const onSendSequence = vi.fn();
     const onSendRemoteKeyboardInput = vi.fn();

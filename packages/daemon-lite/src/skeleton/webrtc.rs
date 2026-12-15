@@ -409,7 +409,7 @@ async fn run_peer_loop(
                                                 .and_then(|v| v.as_str())
                                                 .unwrap_or("")
                                                 .to_string();
-                                            if let Err(wrapped) = catalogs.submit(&catalog, &req_id, ch_id.clone()) {
+                                            if let Err(wrapped) = catalogs.submit(&mux, &catalog, &req_id, ch_id.clone()) {
                                                 send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame { bulk: false, text: wrapped.to_string() }]);
                                             }
                                             handled_by_media = true;
