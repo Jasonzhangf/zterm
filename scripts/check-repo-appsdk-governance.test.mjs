@@ -1,0 +1,91 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  ALL_GOVERNED_APPSDK_UNITS,
+  checkRepoAppsdkGovernance,
+  COMPILE_TIME_CHIP_RUST_FILES,
+} from "./check-repo-appsdk-governance.mjs";
+
+const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
+
+function writeFixture(root, rel, content) {
+  const abs = join(root, rel);
+  mkdirSync(dirname(abs), { recursive: true });
+  writeFileSync(abs, content, "utf8");
+}
+
+function buildMinimalSyntheticRepo() {
+  const root = mkdtempSync(join(tmpdir(), "zterm-full-repo-gov-"));
+  for (const unit of ALL_GOVERNED_APPSDK_UNITS) {
+    const pid = unit === "." ? "zterm" : unit.replaceAll("/", "-");
+    const base = unit === "." ? root : join(root, unit);
+    mkdirSync(join(base, "src/skeleton"), { recursive: true });
+    mkdirSync(join(base, "src/operators"), { recursive: true });
+    mkdirSync(join(base, "src/config"), { recursive: true });
+    writeFixture(
+      root,
+      unit === "." ? ".appsdk/project.json" : join(unit, ".appsdk/project.json"),
+      JSON.stringify({
+        project_id: pid,
+        skeleton: "src/skeleton",
+        operators: "src/operators",
+        config: "src/config",
+        blackbox_test_command: "pnpm test",
+      }),
+    );
+    writeFixture(
+      root,
+      unit === "." ? ".appsdk/requirements.json" : join(unit, ".appsdk/requirements.json"),
+      JSON.stringify({
+        project_id: pid,
+        schema_version: 1,
+        version: 1,
+        changes: [{ version: 1 }],
+      }),
+    );
+  }
+
+  for (const rsRel of COMPILE_TIME_CHIP_RUST_FILES) {
+    writeFixture(root, rsRel, "#[compile_chips(typed)]\nfn c() { StaticChain::bind_chips(); }\n");
+  }
+
+  for (const tsChip of [
+    "packages/runtime-contracts/src/operators/chips.ts",
+    "packages/shared/src/fsm/chips.ts",
+  ]) {
+    writeFixture(root, tsChip, "export function bindTypedChips() {}\n");
+  }
+
+  return root;
+}
+
+test("live repository passes full-repo 30-unit AppSDK + DAGPipe + 100% @table:* Ontology closure gate", () => {
+  const result = checkRepoAppsdkGovernance(repoRoot, { runExternalTools: true });
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.ok, true);
+});
+
+test("full-repo gate rejects runtime FixedChips regressions and forbidden layer directories anywhere in repo", () => {
+  const fixture = buildMinimalSyntheticRepo();
+  try {
+    assert.equal(checkRepoAppsdkGovernance(fixture, { runExternalTools: false }).ok, true);
+
+    mkdirSync(join(fixture, "mac/src/adapters"), { recursive: true });
+    writeFixture(
+      fixture,
+      "packages/daemon-lite/src/operators/extra.rs",
+      "use pipeline_runtime::ontology::FixedChips;\n",
+    );
+
+    const broken = checkRepoAppsdkGovernance(fixture, { runExternalTools: false });
+    assert.equal(broken.ok, false);
+    assert.ok(broken.errors.some((e) => e.includes('forbidden layer directory "adapters"')));
+    assert.ok(broken.errors.some((e) => e.includes("legacy runtime FixedChips slot")));
+  } finally {
+    rmSync(fixture, { recursive: true, force: true });
+  }
+});

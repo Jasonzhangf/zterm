@@ -1,0 +1,7 @@
+{
+  "project_id": "zterm-mac",
+  "skeleton": "src/app",
+  "operators": "src/operators",
+  "config": "src/config",
+  "blackbox_test_command": "pnpm run type-check && pnpm exec vitest run src/operators/bridge-envelope-chips.test.ts"
+}

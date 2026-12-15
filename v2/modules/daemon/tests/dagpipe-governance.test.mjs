@@ -14,6 +14,18 @@ test("V2 daemon dagpipe inspection exposes bound ontology, catalog, protocols, a
   assert.equal(inspected.catalogOperations.length, 17);
   assert.equal(inspected.execution["v2.daemon.terminal.admit"].length, 6);
   assert.equal(inspected.execution["v2.daemon.terminal.forward_input"].length, 4);
+  for (const chipGraphId of [
+    "v2.errors.normalize_typed_error",
+    "v2.host_adapters.admit_probe_config",
+    "v2.status.project_observation",
+    "v2.terminal.admit_frame_chunk",
+    "v2.goals.admit_goal_write",
+    "v2.members.admit_binding",
+    "v2.organization.manager_assign",
+    "v2.routing.member_target_resolve",
+  ]) {
+    assert.equal(inspected.execution[chipGraphId]?.length, 2, `missing V2 chip ${chipGraphId}`);
+  }
 });
 
 test("bindFixedChips enforces compile-time state continuity across semantic chips", () => {

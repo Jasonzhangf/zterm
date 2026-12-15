@@ -1,3 +1,4 @@
+import { STREAM_OPEN_ADMISSION_CHIP } from './operators/stream-open-chips.js';
 import {
   createDataEnvelope,
 } from '@zterm/runtime-contracts';
@@ -20,15 +21,10 @@ export class DataStreamGateway {
   }
 
   open(request: DataStreamRequest): DataStreamHandle {
-    if (!request.channelId.trim()) {
-      throw new TypeError('channelId must be non-empty');
-    }
-    if (request.mode !== 'reliable' && request.mode !== 'lossy') {
-      throw new TypeError(`unsupported stream mode: ${String(request.mode)}`);
-    }
-    if (this.#channels.has(request.channelId)) {
-      throw new Error(`data stream already open: ${request.channelId}`);
-    }
+    STREAM_OPEN_ADMISSION_CHIP.run(
+      { hasChannel: (channelId) => this.#channels.has(channelId) },
+      request,
+    );
     const channel = new DataStreamChannel(
       request.channelId,
       this.#publish.bind(this),

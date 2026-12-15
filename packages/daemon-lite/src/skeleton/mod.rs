@@ -7,11 +7,11 @@ pub mod ws;
 use crate::config::{self, Args, CLI_USAGE, COMMANDS};
 use crate::operators::{delivery, media_bridge, pty, public_v1, remote_window_catalog, transfer};
 use clap::Parser;
+use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::catalog::{BoundOperation, Catalog};
-use pipeline_runtime::ontology::{gate, Chip, CompiledChain, Effect, FixedChips};
+use pipeline_runtime::ontology::{gate, Chip, CompositeChip, Effect, StaticChain};
 use serde_json::{json, Value};
 use std::fs;
-use std::ops::ControlFlow::{self, Break, Continue};
 use std::sync::{Arc, OnceLock};
 
 #[cfg(target_os = "macos")]
@@ -94,14 +94,11 @@ mod macos_power {
     }
 }
 
-pub enum CliInvocation {
-    Input(Vec<String>),
+pub enum ResolvedCliInvocation {
     Version,
     Help(&'static str),
     Bound(BoundOperation<'static, Args, Result<(), String>>, Args),
 }
-
-type CliOutcome = Result<ControlFlow<(), CliInvocation>, String>;
 
 pub fn catalog() -> Result<&'static Catalog<'static, Args, Result<(), String>>, &'static str> {
     static ROUTES: OnceLock<Result<Catalog<'static, Args, Result<(), String>>, &'static str>> =
@@ -120,14 +117,11 @@ fn is_version(value: &str) -> bool {
     matches!(value, "--version" | "-V")
 }
 
-fn resolve_cli(_: &(), state: CliInvocation) -> CliOutcome {
-    let CliInvocation::Input(argv) = state else {
-        return Err("CLI_INPUT_REQUIRED".into());
-    };
+fn resolve_cli(_: &(), argv: Vec<String>) -> Result<ResolvedCliInvocation, String> {
     let mut args = argv.into_iter().peekable();
     let key = args.next().unwrap_or_default();
     if is_version(&key) {
-        return Ok(Continue(CliInvocation::Version));
+        return Ok(ResolvedCliInvocation::Version);
     }
     let row = catalog().map_err(str::to_string)?.resolve(&key);
     let help = key.is_empty()
@@ -138,41 +132,33 @@ fn resolve_cli(_: &(), state: CliInvocation) -> CliOutcome {
     gate::select(
         help,
         row,
+        |row| Ok(ResolvedCliInvocation::Help(row.map_or(CLI_USAGE, |r| r.usage()))),
         |row| {
-            Ok(Continue(CliInvocation::Help(
-                row.map_or(CLI_USAGE, |r| r.usage()),
-            )))
-        },
-        |row| {
-            Ok(Continue(CliInvocation::Bound(
+            Ok(ResolvedCliInvocation::Bound(
                 row.ok_or_else(|| format!("unknown command '{key}'\n{CLI_USAGE}"))?,
                 args,
-            )))
+            ))
         },
     )
 }
 
-fn invoke_cli(_: &(), state: CliInvocation) -> CliOutcome {
-    match state {
-        CliInvocation::Version => {
+fn invoke_cli(_: &(), resolved: ResolvedCliInvocation) -> Result<(), String> {
+    match resolved {
+        ResolvedCliInvocation::Version => {
             println!("zterm-daemon-lite {}", env!("CARGO_PKG_VERSION"));
-            Ok(Break(()))
+            Ok(())
         }
-        CliInvocation::Help(usage) => {
+        ResolvedCliInvocation::Help(usage) => {
             println!("{usage}");
-            Ok(Break(()))
+            Ok(())
         }
-        CliInvocation::Bound(row, args) => {
-            row.invoke(args)?;
-            Ok(Break(()))
-        }
-        CliInvocation::Input(_) => Err("CLI_BINDING_REQUIRED".into()),
+        ResolvedCliInvocation::Bound(row, args) => row.invoke(args),
     }
 }
 
-pub fn dispatch_pipeline() -> Result<CompiledChain<(), CliInvocation, (), 2>, String> {
-    static PLAN: FixedChips<2> = FixedChips::new();
-    PLAN.bind_chips::<(), CliInvocation, ()>(
+#[compile_chips(typed)]
+pub fn dispatch_pipeline() -> impl CompositeChip<(), Vec<String>, ()> {
+    StaticChain::bind_chips(
         "daemon.cli.dispatch",
         "argv",
         "result",
@@ -181,24 +167,22 @@ pub fn dispatch_pipeline() -> Result<CompiledChain<(), CliInvocation, (), 2>, St
             Chip::new("invoke", "bound", "result", Effect::External, invoke_cli),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
 pub fn dispatch(argv: Vec<String>) -> Result<(), String> {
     config::ontology::authorize_channel("cli", "daemon.control", true)
         .map_err(str::to_string)?;
-    let pipeline = dispatch_pipeline()?;
-    pipeline.run(&(), CliInvocation::Input(argv))
+    dispatch_pipeline().run(&(), argv)
 }
 
 pub fn dagpipe_inspect_json() -> Result<Value, String> {
     let _ = catalog().map_err(str::to_string)?;
-    let dispatch_insp = dispatch_pipeline()?.inspect();
-    let paste_insp = transfer::paste_image_inspection()?;
-    let upload_insp = transfer::commit_upload_inspection()?;
-    let enqueue_insp = delivery::enqueue_inspection()?;
-    let receipt_insp = delivery::receipt_inspection()?;
-    let lease_insp = public_v1::app_lease_inspection()?;
+    let dispatch_insp = dispatch_pipeline().inspect();
+    let paste_insp = transfer::paste_image_inspection();
+    let upload_insp = transfer::commit_upload_inspection();
+    let enqueue_insp = delivery::enqueue_inspection();
+    let receipt_insp = delivery::receipt_inspection();
+    let lease_insp = public_v1::app_lease_inspection();
 
     let inspections = [
         dispatch_insp,
@@ -451,8 +435,8 @@ mod tests {
     fn ontology_catalog_and_compiled_chip_graphs_bind_and_inspect_cleanly() {
         let inspected = dagpipe_inspect_json().expect("dagpipe inspect");
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 4);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 9);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 8);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 10);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 9);
         assert_eq!(inspected["permissions"].as_array().unwrap().len(), 3);
         assert_eq!(inspected["protocols"].as_array().unwrap().len(), 14);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 6);

@@ -12,6 +12,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "appsdk-chip-compiler"
+version = "0.1.0"
+dependencies = [
+ "pipeline_runtime",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "appsdk-table-engine"
 version = "0.1.0"
 source = "git+https://github.com/Jasonzhangf/routecodex.git?rev=ae45194cbfd7a55b6878e9078e9730a4e0630902#ae45194cbfd7a55b6878e9078e9730a4e0630902"
@@ -557,6 +566,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 name = "zterm-dagpipe"
 version = "0.1.0"
 dependencies = [
+ "appsdk-chip-compiler",
  "jni",
  "napi",
  "napi-build",

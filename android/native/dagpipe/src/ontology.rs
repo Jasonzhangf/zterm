@@ -1,13 +1,13 @@
 //! Authoritative V1 Client & Bridge Ontology, Operation Catalog (`Catalog::bind`),
-//! Compiled `FixedChips` Linear Chains, and `inspect_dagpipe` Introspection.
+//! Compiled `CompositeChip` (`#[compile_chips(typed)]`) Linear Chains, and `inspect_dagpipe` Introspection.
 
 use pipeline_runtime::catalog::{checked, Catalog, Operation};
+use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{
-    BoundRelation, Chip, CompiledChain, Effect, FixedChips, ObjectRule, Ontology, Ownership,
-    RelationRule,
+    BoundRelation, Chip, CompositeChip, Effect, ObjectRule, Ontology, Ownership, RelationRule,
+    StaticChain,
 };
 use serde_json::{json, Map, Value};
-use std::ops::ControlFlow::{self, Break, Continue};
 use std::sync::OnceLock;
 
 pub type BridgeOperation = Operation<String, serde_json::Result<Value>>;
@@ -134,6 +134,20 @@ pub const OBJECTS: &[ObjectRule] = &[
         "observability",
         true,
     ),
+    ObjectRule::new("ForegroundMediaHealth", "targetId", "useRemoteWindowPlayback", "RemoteWindowCanvas", "remote_window_playback", true),
+    ObjectRule::new("RemoteWindowOrientationProjection", "targetId", "useRemoteWindowViewport", "RemoteWindowCanvas", "android_remote_window_viewport", false),
+    ObjectRule::new("RemoteWindowFloatingDock", "dockId", "useRemoteWindowFloatingDock", "RemoteWindowBottomDocks", "remote_window_docks", false),
+    ObjectRule::new("PcVirtualKeyboard", "modifierKey", "RemoteWindowBottomDocks", "RemoteWindowBottomDocks", "remote_window_docks", false),
+    ObjectRule::new("RemoteWindowStage", "targetId", "remote-window-overlay-helpers", "RemoteWindowOverlay", "remote_window", false),
+    ObjectRule::new("RemoteWindowLockedModePolicy", "targetId", "remote-window-overlay-helpers", "RemoteWindowOverlay", "remote_window_overlay_helpers", false),
+    ObjectRule::new("ImagePasteMuxSession", "muxSessionId", "session-context-transfer-runtime", "SessionContext", "android_session_transfer", false),
+    ObjectRule::new("AttachmentBatchDownloadPolicy", "batchId", "image-viewer-touch-table", "ImageViewer", "image_viewer_touch_table", false),
+    ObjectRule::new("VisibleNonGapRepairLedger", "sessionId", "session-tail-refresh-store", "TerminalShellView", "session_tail_refresh_store", true),
+    ObjectRule::new("VisibleNonGapRepairPolicy", "sessionId", "session-tail-refresh-store", "TerminalShellView", "session_tail_refresh_store", false),
+    ObjectRule::new("HomeStreamRecoverySource", "targetKey", "connections-page-helpers", "ConnectionsPage", "connections_page_helpers", false),
+    ObjectRule::new("StreamMachineActivationPolicy", "targetKey", "connections-page-helpers", "ConnectionsPage", "connections_page_helpers", false),
+    ObjectRule::new("StreamCatalogPostLoadPolicy", "targetKey", "connections-page-helpers", "ConnectionsPage", "connections_page_helpers", false),
+    ObjectRule::new("ControlCommandAdmission", "commandId", "ClientControlCenter", "ControlAuditLedger", "control_center", false),
     ObjectRule::new("Graph", "id", "DAGPipe", "inspectDagpipe", "dagpipe", false),
 ];
 
@@ -237,6 +251,20 @@ pub const RELATIONS: &[RelationRule] = &[
         cardinality: "0..4",
         direction: "downward",
     },
+    RelationRule { from: "RemoteWindowOverlay", relation: "monitors", to: "ForegroundMediaHealth", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "projects", to: "RemoteWindowOrientationProjection", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "docks", to: "RemoteWindowFloatingDock", cardinality: "0..4", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "renders_keys", to: "PcVirtualKeyboard", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "presents", to: "RemoteWindowStage", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "locks_via", to: "RemoteWindowLockedModePolicy", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "MuxSession", relation: "pastes_via", to: "ImagePasteMuxSession", cardinality: "0..16", direction: "downward" },
+    RelationRule { from: "AttachmentDelivery", relation: "batches_via", to: "AttachmentBatchDownloadPolicy", cardinality: "0..16", direction: "downward" },
+    RelationRule { from: "BufferWindow", relation: "repairs_via", to: "VisibleNonGapRepairLedger", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "VisibleNonGapRepairLedger", relation: "decides_via", to: "VisibleNonGapRepairPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "ConnectionTarget", relation: "recovers_via", to: "HomeStreamRecoverySource", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "ConnectionTarget", relation: "activates_via", to: "StreamMachineActivationPolicy", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "ConnectionTarget", relation: "loads_catalog_via", to: "StreamCatalogPostLoadPolicy", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "ControlCommandExecution", relation: "admits_via", to: "ControlCommandAdmission", cardinality: "1..1", direction: "downward" },
     RelationRule {
         from: "ClientApp",
         relation: "exposes",
@@ -516,7 +544,7 @@ fn extract_arc(request: &Value, arc_id: &str) -> Value {
 }
 
 // ---------------------------------------------------------------------------
-// Native Compiled FixedChips<3>: android.input_dispatch
+// Native Compiled CompositeChip<3>: android.input_dispatch
 // ---------------------------------------------------------------------------
 
 pub struct InputDispatchCtx {
@@ -525,14 +553,10 @@ pub struct InputDispatchCtx {
     pub transport: Map<String, Value>,
 }
 
-pub enum InputDispatchChipState {
-    Request,
-    Normalized(String),
-    Planned {
-        chunks: Vec<String>,
-        in_flight_slots: usize,
-        state: &'static str,
-    },
+struct PlannedInputBatch {
+    chunks: Vec<String>,
+    in_flight_slots: usize,
+    state: &'static str,
 }
 
 fn normalize_text_str(raw: &str) -> String {
@@ -580,30 +604,16 @@ fn split_utf8_chunks(input: &str, max_chunk_bytes: u64) -> Vec<String> {
     chunks
 }
 
-fn chip_input_normalize(
-    ctx: &InputDispatchCtx,
-    state: InputDispatchChipState,
-) -> Result<ControlFlow<Value, InputDispatchChipState>, String> {
-    let InputDispatchChipState::Request = state else {
-        return Err("INPUT_DISPATCH_INVALID_CHIP_ORDER".into());
-    };
+fn chip_input_normalize(ctx: &InputDispatchCtx, _: ()) -> Result<String, String> {
     let raw = match &ctx.committed_text {
         Value::String(s) => s.as_str(),
         Value::Object(map) => map.get("text").and_then(Value::as_str).unwrap_or(""),
         _ => "",
     };
-    Ok(Continue(InputDispatchChipState::Normalized(
-        normalize_text_str(raw),
-    )))
+    Ok(normalize_text_str(raw))
 }
 
-fn chip_input_plan(
-    ctx: &InputDispatchCtx,
-    state: InputDispatchChipState,
-) -> Result<ControlFlow<Value, InputDispatchChipState>, String> {
-    let InputDispatchChipState::Normalized(text) = state else {
-        return Err("INPUT_DISPATCH_INVALID_CHIP_ORDER".into());
-    };
+fn chip_input_plan(ctx: &InputDispatchCtx, text: String) -> Result<PlannedInputBatch, String> {
     let chunk_bytes = ctx
         .policy
         .get("chunkBytes")
@@ -653,29 +663,19 @@ fn chip_input_plan(
     } else {
         0
     };
-    Ok(Continue(InputDispatchChipState::Planned {
+    Ok(PlannedInputBatch {
         chunks,
         in_flight_slots,
         state: batch_state,
-    }))
+    })
 }
 
-fn chip_input_emit(
-    _ctx: &InputDispatchCtx,
-    state: InputDispatchChipState,
-) -> Result<ControlFlow<Value, InputDispatchChipState>, String> {
-    let InputDispatchChipState::Planned {
-        chunks,
-        in_flight_slots,
-        state: batch_state,
-    } = state
-    else {
-        return Err("INPUT_DISPATCH_INVALID_CHIP_ORDER".into());
-    };
-    let sends = if batch_state == "queued" {
-        chunks
+fn chip_input_emit(_ctx: &InputDispatchCtx, planned: PlannedInputBatch) -> Result<Value, String> {
+    let sends = if planned.state == "queued" {
+        planned
+            .chunks
             .into_iter()
-            .take(in_flight_slots.max(1))
+            .take(planned.in_flight_slots.max(1))
             .enumerate()
             .map(|(index, chunk)| {
                 json!({
@@ -692,17 +692,16 @@ fn chip_input_emit(
     } else {
         Vec::new()
     };
-    Ok(Break(json!({
+    Ok(json!({
         "sends": sends,
-        "droppedToBackpressure": batch_state == "backpressured" || batch_state == "blocked",
+        "droppedToBackpressure": planned.state == "backpressured" || planned.state == "blocked",
         "role": "client.reliable_input.emit",
-    })))
+    }))
 }
 
-fn input_dispatch_chips(
-) -> Result<CompiledChain<InputDispatchCtx, InputDispatchChipState, Value, 3>, String> {
-    static PLAN: FixedChips<3> = FixedChips::new();
-    PLAN.bind_chips::<InputDispatchCtx, InputDispatchChipState, Value>(
+#[compile_chips(typed)]
+fn input_dispatch_chips() -> impl CompositeChip<InputDispatchCtx, (), Value> {
+    StaticChain::bind_chips(
         "android.input_dispatch.chips",
         "committed_text",
         "mux_channel_send",
@@ -730,7 +729,6 @@ fn input_dispatch_chips(
             ),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
 pub fn run_input_dispatch_chips(request: &Value) -> Value {
@@ -745,8 +743,7 @@ pub fn run_input_dispatch_chips(request: &Value) -> Value {
             .cloned()
             .unwrap_or_default(),
     };
-    match input_dispatch_chips().and_then(|chain| chain.run(&ctx, InputDispatchChipState::Request))
-    {
+    match input_dispatch_chips().run(&ctx, ()) {
         Ok(payload) => json!({
             "ok": true,
             "outputs": {
@@ -757,36 +754,12 @@ pub fn run_input_dispatch_chips(request: &Value) -> Value {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Native Compiled FixedChips<4>: android.control_command
-// ---------------------------------------------------------------------------
-
 pub struct ControlCommandCtx {
     pub request: Map<String, Value>,
     pub allow_control: bool,
 }
 
-pub enum ControlCommandState {
-    Request,
-    Authenticated {
-        command_id: String,
-        authenticated: bool,
-    },
-    Gated {
-        command_id: String,
-    },
-    Routed {
-        command_id: String,
-    },
-}
-
-fn chip_control_authenticate(
-    ctx: &ControlCommandCtx,
-    state: ControlCommandState,
-) -> Result<ControlFlow<Value, ControlCommandState>, String> {
-    let ControlCommandState::Request = state else {
-        return Err("CONTROL_INVALID_CHIP_ORDER".into());
-    };
+fn chip_control_authenticate(ctx: &ControlCommandCtx, _: ()) -> Result<(String, bool), String> {
     let command_id = ctx
         .request
         .get("commandId")
@@ -796,56 +769,34 @@ fn chip_control_authenticate(
     if command_id.is_empty() {
         return Err("control request requires commandId".into());
     }
-    Ok(Continue(ControlCommandState::Authenticated {
-        command_id,
-        authenticated: ctx.allow_control,
-    }))
+    Ok((command_id, ctx.allow_control))
 }
 
 fn chip_control_gate(
     ctx: &ControlCommandCtx,
-    state: ControlCommandState,
-) -> Result<ControlFlow<Value, ControlCommandState>, String> {
-    let ControlCommandState::Authenticated {
-        command_id,
-        authenticated,
-    } = state
-    else {
-        return Err("CONTROL_INVALID_CHIP_ORDER".into());
-    };
+    auth: (String, bool),
+) -> Result<String, String> {
+    let (command_id, authenticated) = auth;
     if !ctx.allow_control || !authenticated {
         return Err("control command denied by capability policy".into());
     }
-    Ok(Continue(ControlCommandState::Gated { command_id }))
+    Ok(command_id)
 }
 
-fn chip_control_route(
-    _ctx: &ControlCommandCtx,
-    state: ControlCommandState,
-) -> Result<ControlFlow<Value, ControlCommandState>, String> {
-    let ControlCommandState::Gated { command_id } = state else {
-        return Err("CONTROL_INVALID_CHIP_ORDER".into());
-    };
-    Ok(Continue(ControlCommandState::Routed { command_id }))
+fn chip_control_route(_ctx: &ControlCommandCtx, command_id: String) -> Result<String, String> {
+    Ok(command_id)
 }
 
-fn chip_control_execute(
-    _ctx: &ControlCommandCtx,
-    state: ControlCommandState,
-) -> Result<ControlFlow<Value, ControlCommandState>, String> {
-    let ControlCommandState::Routed { command_id } = state else {
-        return Err("CONTROL_INVALID_CHIP_ORDER".into());
-    };
-    Ok(Break(json!({
+fn chip_control_execute(_ctx: &ControlCommandCtx, command_id: String) -> Result<Value, String> {
+    Ok(json!({
         "commandId": command_id,
         "state": "completed",
-    })))
+    }))
 }
 
-fn control_command_chips(
-) -> Result<CompiledChain<ControlCommandCtx, ControlCommandState, Value, 4>, String> {
-    static PLAN: FixedChips<4> = FixedChips::new();
-    PLAN.bind_chips::<ControlCommandCtx, ControlCommandState, Value>(
+#[compile_chips(typed)]
+fn control_command_chips() -> impl CompositeChip<ControlCommandCtx, (), Value> {
+    StaticChain::bind_chips(
         "android.control_command.chips",
         "control_request",
         "control_result",
@@ -880,7 +831,6 @@ fn control_command_chips(
             ),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
 pub fn run_control_command_chips(request: &Value) -> Value {
@@ -896,7 +846,7 @@ pub fn run_control_command_chips(request: &Value) -> Value {
         request: req_map,
         allow_control,
     };
-    match control_command_chips().and_then(|chain| chain.run(&ctx, ControlCommandState::Request)) {
+    match control_command_chips().run(&ctx, ()) {
         Ok(payload) => json!({
             "ok": true,
             "outputs": {
@@ -907,22 +857,7 @@ pub fn run_control_command_chips(request: &Value) -> Value {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Native Compiled FixedChips<2>: android.config_export & android.config_import
-// ---------------------------------------------------------------------------
-
-pub enum ConfigTransferState {
-    Request(Map<String, Value>),
-    Validated(String),
-}
-
-fn chip_validate_export(
-    _: &(),
-    state: ConfigTransferState,
-) -> Result<ControlFlow<Value, ConfigTransferState>, String> {
-    let ConfigTransferState::Request(req) = state else {
-        return Err("CONFIG_EXPORT_INVALID_CHIP_ORDER".into());
-    };
+fn chip_validate_export(_: &(), req: Map<String, Value>) -> Result<String, String> {
     let config_id = req
         .get("configId")
         .and_then(Value::as_str)
@@ -931,26 +866,20 @@ fn chip_validate_export(
     if config_id.is_empty() {
         return Err("config export requires configId".into());
     }
-    Ok(Continue(ConfigTransferState::Validated(config_id)))
+    Ok(config_id)
 }
 
-fn chip_finish_export(
-    _: &(),
-    state: ConfigTransferState,
-) -> Result<ControlFlow<Value, ConfigTransferState>, String> {
-    let ConfigTransferState::Validated(config_id) = state else {
-        return Err("CONFIG_EXPORT_INVALID_CHIP_ORDER".into());
-    };
-    Ok(Break(json!({
+fn chip_finish_export(_: &(), config_id: String) -> Result<Value, String> {
+    Ok(json!({
         "configId": config_id,
         "exported": true,
         "state": "exported",
-    })))
+    }))
 }
 
-fn config_export_chips() -> Result<CompiledChain<(), ConfigTransferState, Value, 2>, String> {
-    static PLAN: FixedChips<2> = FixedChips::new();
-    PLAN.bind_chips::<(), ConfigTransferState, Value>(
+#[compile_chips(typed)]
+fn config_export_chips() -> impl CompositeChip<(), Map<String, Value>, Value> {
+    StaticChain::bind_chips(
         "android.config_export.chips",
         "config_export_request",
         "exported_config",
@@ -971,7 +900,6 @@ fn config_export_chips() -> Result<CompiledChain<(), ConfigTransferState, Value,
             ),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
 pub fn run_config_export_chips(request: &Value) -> Value {
@@ -979,9 +907,7 @@ pub fn run_config_export_chips(request: &Value) -> Value {
         .as_object()
         .cloned()
         .unwrap_or_default();
-    match config_export_chips()
-        .and_then(|chain| chain.run(&(), ConfigTransferState::Request(req_map)))
-    {
+    match config_export_chips().run(&(), req_map) {
         Ok(payload) => json!({
             "ok": true,
             "outputs": {
@@ -992,13 +918,7 @@ pub fn run_config_export_chips(request: &Value) -> Value {
     }
 }
 
-fn chip_validate_import(
-    _: &(),
-    state: ConfigTransferState,
-) -> Result<ControlFlow<Value, ConfigTransferState>, String> {
-    let ConfigTransferState::Request(req) = state else {
-        return Err("CONFIG_IMPORT_INVALID_CHIP_ORDER".into());
-    };
+fn chip_validate_import(_: &(), req: Map<String, Value>) -> Result<String, String> {
     let config_id = req
         .get("configId")
         .and_then(Value::as_str)
@@ -1007,26 +927,20 @@ fn chip_validate_import(
     if config_id.is_empty() {
         return Err("config import requires configId".into());
     }
-    Ok(Continue(ConfigTransferState::Validated(config_id)))
+    Ok(config_id)
 }
 
-fn chip_finish_import(
-    _: &(),
-    state: ConfigTransferState,
-) -> Result<ControlFlow<Value, ConfigTransferState>, String> {
-    let ConfigTransferState::Validated(config_id) = state else {
-        return Err("CONFIG_IMPORT_INVALID_CHIP_ORDER".into());
-    };
-    Ok(Break(json!({
+fn chip_finish_import(_: &(), config_id: String) -> Result<Value, String> {
+    Ok(json!({
         "configId": config_id,
         "imported": true,
         "state": "imported",
-    })))
+    }))
 }
 
-fn config_import_chips() -> Result<CompiledChain<(), ConfigTransferState, Value, 2>, String> {
-    static PLAN: FixedChips<2> = FixedChips::new();
-    PLAN.bind_chips::<(), ConfigTransferState, Value>(
+#[compile_chips(typed)]
+fn config_import_chips() -> impl CompositeChip<(), Map<String, Value>, Value> {
+    StaticChain::bind_chips(
         "android.config_import.chips",
         "config_import_request",
         "import_result",
@@ -1047,7 +961,6 @@ fn config_import_chips() -> Result<CompiledChain<(), ConfigTransferState, Value,
             ),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
 pub fn run_config_import_chips(request: &Value) -> Value {
@@ -1055,9 +968,7 @@ pub fn run_config_import_chips(request: &Value) -> Value {
         .as_object()
         .cloned()
         .unwrap_or_default();
-    match config_import_chips()
-        .and_then(|chain| chain.run(&(), ConfigTransferState::Request(req_map)))
-    {
+    match config_import_chips().run(&(), req_map) {
         Ok(payload) => json!({
             "ok": true,
             "outputs": {
@@ -1080,10 +991,10 @@ pub fn inspect_dagpipe_json() -> Result<Value, String> {
     }
 
     let chip_inspections = [
-        input_dispatch_chips()?.inspect(),
-        control_command_chips()?.inspect(),
-        config_export_chips()?.inspect(),
-        config_import_chips()?.inspect(),
+        input_dispatch_chips().inspect(),
+        control_command_chips().inspect(),
+        config_export_chips().inspect(),
+        config_import_chips().inspect(),
     ];
 
     let mut execution = Map::new();
@@ -1142,8 +1053,8 @@ mod tests {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 25);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 16);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 15);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 30);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 29);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 4);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 25);
 

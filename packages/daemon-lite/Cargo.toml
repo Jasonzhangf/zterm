@@ -8,6 +8,7 @@ license = "MIT"
 anyhow = "1"
 table_engine = { package = "appsdk-table-engine", git = "https://github.com/Jasonzhangf/routecodex.git", rev = "ae45194cbfd7a55b6878e9078e9730a4e0630902" }
 pipeline_runtime = { path = "../../android/native/dagpipe/vendor/pipeline_runtime" }
+appsdk-chip-compiler = { path = "../../android/native/dagpipe/vendor/pipeline_runtime/src/chip-compiler" }
 axum = { version = "0.7", features = ["ws"] }
 base64 = "0.22"
 clap = { version = "4", features = ["derive"] }

@@ -1,0 +1,7 @@
+{
+  "project_id": "zterm-desktop-gateway",
+  "skeleton": "src/skeleton",
+  "operators": "src/operators",
+  "config": "src/config",
+  "blackbox_test_command": "pnpm test"
+}

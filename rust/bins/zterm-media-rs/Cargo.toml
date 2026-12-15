@@ -21,5 +21,6 @@ zterm-input = { path = "../../crates/zterm-input" }
 zterm-protocol = { path = "../../crates/zterm-protocol" }
 appsdk-table-engine.workspace = true
 pipeline_runtime.workspace = true
+appsdk-chip-compiler.workspace = true
 zterm-virtual-mic = { path = "../../crates/zterm-virtual-mic" }
 zterm-webrtc = { path = "../../crates/zterm-webrtc" }

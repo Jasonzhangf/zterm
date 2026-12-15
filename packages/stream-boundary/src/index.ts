@@ -43,3 +43,5 @@ export type {
   FileMediaInputStreamRuntime,
   FileMediaInputStreamRuntimeOptions,
 } from './file-media-input-streams.ts';
+export * from './config/ontology.js';
+export * from './operators/stream-open-chips.js';

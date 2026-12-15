@@ -327,7 +327,7 @@ impl DeliveryManager {
     }
 
     pub fn enqueue(&self, req: EnqueueDeliveryRequest) -> Result<(DeliveryRecord, usize), String> {
-        enqueue_pipeline()?.run(self, DeliveryEnqueueState::Request(req))
+        enqueue_pipeline().run(self, DeliveryEnqueueState::Request(req))
     }
 
     pub(crate) fn apply_receipt_transition(
@@ -337,7 +337,7 @@ impl DeliveryManager {
         op: crate::config::ontology::DeliveryOp,
         asset: &str,
     ) -> Result<(), String> {
-        receipt_pipeline()?.run(
+        receipt_pipeline().run(
             self,
             DeliveryReceiptState::Request {
                 attachment_id: attachment_id.to_string(),
@@ -830,18 +830,15 @@ fn chip_commit_delivery_queue(
     Ok(std::ops::ControlFlow::Break((record, online_subscribers)))
 }
 
-fn enqueue_pipeline() -> Result<
-    pipeline_runtime::ontology::CompiledChain<
-        DeliveryManager,
-        DeliveryEnqueueState,
-        (DeliveryRecord, usize),
-        4,
-    >,
-    String,
+#[appsdk_chip_compiler::compile_chips]
+fn enqueue_pipeline() -> pipeline_runtime::ontology::StaticChain<
+    DeliveryManager,
+    DeliveryEnqueueState,
+    (DeliveryRecord, usize),
+    4,
 > {
-    use pipeline_runtime::ontology::{Chip, Effect, FixedChips};
-    static PLAN: FixedChips<4> = FixedChips::new();
-    PLAN.bind_chips::<DeliveryManager, DeliveryEnqueueState, (DeliveryRecord, usize)>(
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    StaticChain::bind_chips(
         "daemon.delivery.enqueue",
         "request",
         "queued_delivery",
@@ -876,11 +873,10 @@ fn enqueue_pipeline() -> Result<
             ),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
-pub(crate) fn enqueue_inspection() -> Result<pipeline_runtime::ontology::Inspection, String> {
-    Ok(enqueue_pipeline()?.inspect())
+pub(crate) fn enqueue_inspection() -> pipeline_runtime::ontology::Inspection {
+    enqueue_pipeline().inspect()
 }
 
 enum DeliveryReceiptState {
@@ -1011,13 +1007,11 @@ fn chip_commit_receipt(
     Ok(std::ops::ControlFlow::Break(()))
 }
 
-fn receipt_pipeline() -> Result<
-    pipeline_runtime::ontology::CompiledChain<DeliveryManager, DeliveryReceiptState, (), 3>,
-    String,
-> {
-    use pipeline_runtime::ontology::{Chip, Effect, FixedChips};
-    static PLAN: FixedChips<3> = FixedChips::new();
-    PLAN.bind_chips::<DeliveryManager, DeliveryReceiptState, ()>(
+#[appsdk_chip_compiler::compile_chips]
+fn receipt_pipeline(
+) -> pipeline_runtime::ontology::StaticChain<DeliveryManager, DeliveryReceiptState, (), 3> {
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    StaticChain::bind_chips(
         "daemon.delivery.receipt",
         "request",
         "committed",
@@ -1045,11 +1039,10 @@ fn receipt_pipeline() -> Result<
             ),
         ],
     )
-    .map_err(|e| e.to_string())
 }
 
-pub(crate) fn receipt_inspection() -> Result<pipeline_runtime::ontology::Inspection, String> {
-    Ok(receipt_pipeline()?.inspect())
+pub(crate) fn receipt_inspection() -> pipeline_runtime::ontology::Inspection {
+    receipt_pipeline().inspect()
 }
 
 #[cfg(test)]

@@ -74,3 +74,6 @@ export interface DataStreamHandle extends Disposable {
   readonly channelId: string;
   send(chunk: Uint8Array): void;
 }
+
+export * from './operators/chips.js';
+export * from './config/ontology.js';

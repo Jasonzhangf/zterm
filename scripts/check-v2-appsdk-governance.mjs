@@ -24,10 +24,14 @@ export const GOVERNED_V2_PROJECTS = [
   "v2/modules/connections",
   "v2/modules/daemon",
   "v2/modules/delivery",
+  "v2/modules/errors",
   "v2/modules/goals",
+  "v2/modules/host-adapters",
   "v2/modules/members",
   "v2/modules/organization",
   "v2/modules/routing",
+  "v2/modules/status",
+  "v2/modules/terminal",
   "v2/modules/tickets",
   "v2/modules/webui",
 ];
@@ -43,6 +47,12 @@ export const GOVERNED_V2_TABLE_FILES = [
   "v2/modules/board/src/config/tables.ts",
   "v2/modules/connections/src/config/tables.ts",
   "v2/modules/delivery/src/config/tables.ts",
+  "v2/modules/errors/src/config/ontology.mjs",
+  "v2/modules/goals/src/config/tables.mjs",
+  "v2/modules/host-adapters/src/config/ontology.mjs",
+  "v2/modules/organization/src/config/tables.mjs",
+  "v2/modules/status/src/config/ontology.mjs",
+  "v2/modules/terminal/src/config/ontology.mjs",
   "v2/modules/tickets/src/config/tables.ts",
   "v2/modules/members/src/config/tables.mjs",
   "v2/modules/routing/src/config/tables.mjs",
@@ -238,8 +248,8 @@ export function checkV2AppsdkGovernance(root, options = {}) {
   const rsOps = join(root, "v2/dagpipe-rs/src/operators/mod.rs");
   if (existsSync(rsOps)) {
     const text = readFileSync(rsOps, "utf8");
-    if (!text.includes("OnceLock") || !text.includes("FixedChips")) {
-      errors.push("v2/dagpipe-rs/src/operators/mod.rs must cache compiled SESE plans in OnceLock and bind FixedChips");
+    if (!text.includes("OnceLock") || !text.includes("compile_chips(typed)") || !text.includes("StaticChain::bind_chips")) {
+      errors.push("v2/dagpipe-rs/src/operators/mod.rs must cache compiled SESE plans in OnceLock and compile typed StaticChain chips");
     }
   }
 
