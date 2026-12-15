@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::ffi::{c_void, CStr};
 #[cfg(target_os = "macos")]
 use std::os::raw::c_char;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -340,19 +340,18 @@ struct FrameQueueState {
     /// True after a P-frame overflow drop; all subsequent P-frames are discarded until
     /// a fresh IDR keyframe arrives so the decoder NEVER sees a broken reference chain.
     awaiting_keyframe: bool,
+    request_keyframe: bool,
 }
 
 /// Reference-integrity encoded video queue:
 /// - NEVER drops or overwrites an IDR keyframe with a P-frame.
-/// - Preserves strict FIFO P-frame order across normal bursts (up to 6 frames).
+/// - Preserves strict FIFO P-frame order across normal bursts.
 /// - On genuine backpressure overflow, drops stale P-frames, gates further P-frames
-///   until a fresh IDR arrives, and signals `needs_keyframe` so the encoder emits an
-///   immediate IDR.
+///   until a fresh IDR arrives, and wakes the pump even if the queue is empty.
 pub struct LatestFrameSlot {
     inner: Mutex<FrameQueueState>,
     cv: Condvar,
     dropped_frames: AtomicU64,
-    needs_keyframe: AtomicBool,
     closed: Mutex<bool>,
 }
 
@@ -366,10 +365,10 @@ impl LatestFrameSlot {
             inner: Mutex::new(FrameQueueState {
                 queue: VecDeque::with_capacity(Self::MAX_QUEUED_FRAMES),
                 awaiting_keyframe: false,
+                request_keyframe: false,
             }),
             cv: Condvar::new(),
             dropped_frames: AtomicU64::new(0),
-            needs_keyframe: AtomicBool::new(false),
             closed: Mutex::new(false),
         })
     }
@@ -386,7 +385,7 @@ impl LatestFrameSlot {
                 guard.queue.clear();
             }
             guard.awaiting_keyframe = false;
-            self.needs_keyframe.store(false, Ordering::Relaxed);
+            guard.request_keyframe = false;
             guard.queue.push_back(frame);
             self.cv.notify_one();
             return;
@@ -420,11 +419,11 @@ impl LatestFrameSlot {
                 .fetch_add((removed + 1) as u64, Ordering::Relaxed);
         }
         guard.awaiting_keyframe = true;
-        self.needs_keyframe.store(true, Ordering::Relaxed);
+        guard.request_keyframe = true;
         self.cv.notify_one();
     }
 
-    pub fn take_blocking(&self) -> Option<EncodedFrame> {
+    pub fn take_blocking(&self, mut request_keyframe: impl FnMut()) -> Option<EncodedFrame> {
         let mut guard = self.inner.lock().unwrap();
         loop {
             if let Some(frame) = guard.queue.pop_front() {
@@ -433,12 +432,16 @@ impl LatestFrameSlot {
             if *self.closed.lock().unwrap() {
                 return None;
             }
+            // An overflow can leave no frame to dequeue. Consume the wakeup
+            // exactly once and release the mutex before calling the encoder.
+            if std::mem::take(&mut guard.request_keyframe) {
+                drop(guard);
+                request_keyframe();
+                guard = self.inner.lock().unwrap();
+                continue;
+            }
             guard = self.cv.wait(guard).unwrap();
         }
-    }
-
-    pub fn take_needs_keyframe(&self) -> bool {
-        self.needs_keyframe.swap(false, Ordering::Relaxed)
     }
 
     pub fn close(&self) {
@@ -483,6 +486,27 @@ mod slot_tests {
     }
 
     #[test]
+    fn pump_requests_recovery_even_when_overflow_emptied_the_queue() {
+        let slot = LatestFrameSlot::new();
+        for pts in 0..=LatestFrameSlot::MAX_QUEUED_FRAMES {
+            slot.push(mk_frame(pts as i64, false));
+        }
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let consumer = Arc::clone(&slot);
+        let reader = std::thread::spawn(move || {
+            consumer.take_blocking(|| tx.try_send(()).unwrap())
+        });
+        let requested = rx.recv_timeout(std::time::Duration::from_secs(1));
+        slot.push(mk_frame(101, false));
+        slot.push(mk_frame(102, true));
+        slot.close();
+        let frame = reader.join().unwrap().unwrap();
+        assert!(requested.is_ok(), "pump waited for the very IDR it must request");
+        assert!(frame.is_keyframe);
+        assert_eq!(frame.pts_us, 102);
+    }
+
+    #[test]
     fn p_frames_never_overwrite_queued_idr_keyframe() {
         let slot = LatestFrameSlot::new();
         slot.push(mk_frame(1, true));
@@ -490,10 +514,11 @@ mod slot_tests {
             slot.push(mk_frame(i, false));
         }
         // First frame out MUST still be the IDR keyframe, never overwritten by P-frames!
-        let first = slot.take_blocking().unwrap();
+        let first = slot.take_blocking(|| panic!("deliver retained keyframe first")).unwrap();
         assert!(first.is_keyframe);
         assert_eq!(first.pts_us, 1);
-        assert!(slot.take_needs_keyframe());
+        let next = slot.take_blocking(|| slot.push(mk_frame(100, true))).unwrap();
+        assert_eq!(next.pts_us, 100);
     }
 
     #[test]
@@ -503,12 +528,12 @@ mod slot_tests {
         for i in 1..=overflow_count {
             slot.push(mk_frame(i, false));
         }
-        assert!(slot.take_needs_keyframe());
+        assert!(slot.inner.lock().unwrap().request_keyframe);
         // Subsequent orphaned P-frame must be rejected.
         slot.push(mk_frame(overflow_count + 1, false));
         // Fresh IDR clears gate and is delivered immediately.
         slot.push(mk_frame(overflow_count + 2, true));
-        let frame = slot.take_blocking().unwrap();
+        let frame = slot.take_blocking(|| panic!("fresh IDR already arrived")).unwrap();
         assert!(frame.is_keyframe);
         assert_eq!(frame.pts_us, overflow_count + 2);
     }
@@ -975,13 +1000,13 @@ fn stopped_secondary_invalidates_cached_idr_and_late_frames() {
     let frame = [1u8, 2, 3];
     let deliver = || on_nalu_trampoline(ctx, frame.as_ptr(), frame.len(), 100, true, 64, 64);
     deliver();
-    assert!(subscriber.take_blocking().unwrap().is_keyframe);
+    assert!(subscriber.take_blocking(|| unreachable!()).unwrap().is_keyframe);
     deliver();
     let error = std::ffi::CString::new("secondary stopped").unwrap();
     on_error_trampoline(ctx, error.as_ptr(), true);
     deliver();
     assert!(state.last_keyframe.lock().unwrap().is_none());
-    assert!(subscriber.take_blocking().is_none());
+    assert!(subscriber.take_blocking(|| unreachable!()).is_none());
     assert!(state.slot.while_open(|| panic!("replayed dead capture")).is_none());
 }
 }
@@ -1122,10 +1147,10 @@ mod tests {
             height: 100,
         });
         assert_eq!(slot.dropped_count(), 0);
-        let first = slot.take_blocking().unwrap();
+        let first = slot.take_blocking(|| unreachable!()).unwrap();
         assert_eq!(first.pts_us, 1);
         assert!(first.is_keyframe);
-        let second = slot.take_blocking().unwrap();
+        let second = slot.take_blocking(|| unreachable!()).unwrap();
         assert_eq!(second.pts_us, 2);
         assert!(!second.is_keyframe);
     }
@@ -1157,7 +1182,7 @@ mod tests {
         let mut keyframes = 0usize;
         let mut total_bytes = 0usize;
         while Instant::now() < deadline && frames < 30 {
-            if let Some(f) = slot.take_blocking() {
+            if let Some(f) = slot.take_blocking(|| session.force_keyframe()) {
                 frames += 1;
                 if f.is_keyframe {
                     keyframes += 1;
