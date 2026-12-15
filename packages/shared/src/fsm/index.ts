@@ -17,6 +17,7 @@ export * from './client-transport-mux-fsm';
 export * from './terminal-follow-scroll-fsm';
 export * from './network-transport-plane-fsm';
 export * from './video-render-pipeline-fsm';
+export * from './foreground-media-health';
 export * from './workspace-ui-shell-fsm';
 export * from './viewport-zoom-pan-fsm';
 export * from './app-page-navigation-fsm';
