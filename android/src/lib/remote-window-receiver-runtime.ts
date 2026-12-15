@@ -1,4 +1,4 @@
-import { lookupRow } from '@zterm/shared';
+import { lookupRow, type PlaybackActivity } from '@zterm/shared';
 import { setConnectionTaskRequired } from './connection-task';
 import type {
   RemoteWindowStreamIceCandidatePayload,
@@ -50,17 +50,8 @@ export interface RemoteWindowReceiverStartResult {
   setPlayoutPreset?: (preset: RemoteWindowQualityPreset) => void;
 }
 
-export interface RemoteWindowMediaActivitySample {
-  streamId: string;
-  lane: 'focus';
-  mediaEpoch: number;
-  trackId: string;
-  bytesReceived: number;
-  framesDecoded?: number;
-  framesSent?: number;
-  packetsSent?: number;
+export interface RemoteWindowMediaActivitySample extends PlaybackActivity {
   requestKeyframe?: () => void;
-  sampledAtMs: number;
 }
 
 export interface RemoteWindowPlaybackBinding {
@@ -97,10 +88,6 @@ type RemoteWindowVideoLane = 'focus' | 'overview';
 
 interface RemoteWindowVideoStatsBaseline {
   bytesReceived: number | null;
-  framesReceived: number | null;
-  framesDecoded: number | null;
-  decodeStallIntervals: number;
-  mediaStallReported: boolean;
   packetsReceived: number | null;
   packetsLost: number | null;
   sampledAtMs: number;
@@ -1125,9 +1112,6 @@ export function createRemoteWindowReceiverRuntime(input?: {
       const rawBytesReceived = typeof inbound.bytesReceived === 'number' && Number.isFinite(inbound.bytesReceived)
         ? inbound.bytesReceived
         : null;
-      const rawFramesReceived = typeof inbound.framesReceived === 'number' && Number.isFinite(inbound.framesReceived)
-        ? inbound.framesReceived
-        : null;
       const rawFramesDropped = typeof inbound.framesDropped === 'number' && Number.isFinite(inbound.framesDropped)
         ? inbound.framesDropped
         : null;
@@ -1151,12 +1135,6 @@ export function createRemoteWindowReceiverRuntime(input?: {
         : null;
       const previous = entry.statsBaselines.get(lane);
       const sameIdentity = previous !== undefined && sameStatsIdentity(previous, identity);
-      // Playback commits mark a binding or size change, not every decoded frame.
-      const framesDecoded = typeof inbound.framesDecoded === 'number' && Number.isFinite(inbound.framesDecoded)
-        ? inbound.framesDecoded
-        : null;
-      let decodeStallIntervals = 0;
-      let mediaStallReported = false;
       sample.receivedBitrateBps = null;
       sample.receivedPacketLossRatio = null;
       sample.framesDropped = null;
@@ -1164,16 +1142,6 @@ export function createRemoteWindowReceiverRuntime(input?: {
       sample.jitterBufferDelayMs = null;
       if (sameIdentity && previous) {
         const elapsedMs = sample.sampledAtMs - previous.sampledAtMs;
-        const receiveProgressed = rawFramesReceived !== null
-          && previous.framesReceived !== null
-          && rawFramesReceived > previous.framesReceived
-          && entry.mediaTracks.get(lane)?.readyState !== 'ended';
-        const decodeStopped = framesDecoded !== null && framesDecoded === previous.framesDecoded;
-        decodeStallIntervals = receiveProgressed && decodeStopped && elapsedMs > 0
-          ? previous.decodeStallIntervals + 1
-          : 0;
-        if (decodeStallIntervals === 1) requestMediaActivity(entry, 'keyframe');
-        mediaStallReported = decodeStallIntervals >= 2;
         if (rawBytesReceived !== null && previous.bytesReceived !== null && elapsedMs > 0) {
           sample.receivedBitrateBps = Math.max(
             0,
@@ -1219,10 +1187,6 @@ export function createRemoteWindowReceiverRuntime(input?: {
       }
       entry.statsBaselines.set(lane, {
         bytesReceived: rawBytesReceived,
-        framesReceived: rawFramesReceived,
-        framesDecoded,
-        decodeStallIntervals,
-        mediaStallReported,
         packetsReceived: rawPacketsReceived,
         packetsLost: rawPacketsLost,
         sampledAtMs: sample.sampledAtMs,
@@ -1232,12 +1196,6 @@ export function createRemoteWindowReceiverRuntime(input?: {
         jitterBufferEmittedCount: rawJitterBufferEmittedCount,
         identity,
       });
-      if (sameIdentity && previous && !previous.mediaStallReported && mediaStallReported) {
-        input?.onConnectionLost?.({
-          streamId: entry.streamId,
-          reason: 'Remote window video receive advanced without decoded frame progress',
-        });
-      }
       return sample;
     },
 
@@ -1276,6 +1234,9 @@ export function createRemoteWindowReceiverRuntime(input?: {
         mediaEpoch: binding.mediaEpoch,
         trackId: binding.trackId,
         bytesReceived,
+        connectionState: entry.peerConnection.connectionState,
+        framesReceived: typeof inbound?.framesReceived === 'number' && Number.isFinite(inbound.framesReceived)
+          ? inbound.framesReceived : undefined,
         framesDecoded: typeof inbound?.framesDecoded === 'number' && Number.isFinite(inbound.framesDecoded)
           ? inbound.framesDecoded : undefined,
         framesSent: entry.framesSent,

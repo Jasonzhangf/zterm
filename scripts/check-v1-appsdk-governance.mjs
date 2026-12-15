@@ -47,7 +47,7 @@ export const GOVERNED_TABLE_FILES = [
   "rust/bins/zterm-media-rs/src/ontology.rs",
   "android/native/dagpipe/src/ontology.rs",
   "android/src/lib/control-center/client-control-center.ts",
-  "android/src/components/terminal/useRemoteWindowPlayback.ts",
+  "packages/shared/src/fsm/foreground-media-health.ts",
   "scripts/run-gate.mjs",
 ];
 
