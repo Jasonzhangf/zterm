@@ -386,6 +386,21 @@ describe('App first paint regression with real TerminalPage/TerminalView', () =>
     ResizeObserverMock.reset();
   });
 
+  it('opens the exact modular selection directly without clearing running shell tabs or showing the home screen', async () => {
+    localStorage.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify([{
+      sessionId: 'session-1', hostId: 'host-1', connectionName: 'Session 1', bridgeHost: '127.0.0.1',
+      bridgePort: 3333, sessionName: 'session-1', createdAt: 1,
+    }]));
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_SESSION, 'session-1');
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_PAGE, JSON.stringify({ kind: 'connections' }));
+    const selected = { kind: 'stream' as const, connectionRef: 'disconnected-mac', targetRef: 'app:42', title: 'Editor' };
+    render(<App initialStream={selected} />);
+    expect(await screen.findByText(/找不到上次连接的主机/)).toBeTruthy();
+    expect(screen.queryByTestId('workspace-home')).toBeNull();
+    expect(localStorage.getItem('zterm:workspace-book')).toContain('app:42');
+    expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).toContain('session-1');
+  });
+
   it('cold start drops current-process tab keys without opening a session WebSocket while page focus is stale', async () => {
     localStorage.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify([
       {

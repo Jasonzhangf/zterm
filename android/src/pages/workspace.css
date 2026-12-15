@@ -15,7 +15,10 @@
   min-height: 36px;
   min-width: 36px;
   flex: none;
-  font: 500 14px/1.2 system-ui;
+  font-family: inherit;
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 1.2;
 }
 .workspace-tabs button { padding: 0 10px; max-width: min(180px, 100%); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .workspace-tabs button[aria-current="page"] {
@@ -48,7 +51,8 @@
   text-align: center;
   color: var(--zterm-panel-text, #ebedf3);
   background: var(--zterm-shell-bg, #151c28);
-  font: 14px/1.45 system-ui;
+  font-size: 14px;
+  line-height: 1.45;
 }
 .workspace-empty .workspace-strip { flex: none; max-width: 100%; }
 .workspace-empty h1 { font-size: 22px; margin: 0 0 8px; }
@@ -163,13 +167,16 @@
 }
 .workspace-preview span {
   order: -1;
-  font: 600 12px/1.25 system-ui;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .workspace-preview[data-single-window] small {
-  font: 11px/1.2 system-ui;
+  font-size: 11px;
+  line-height: 1.2;
   color: var(--zterm-panel-muted);
   text-wrap: balance;
 }

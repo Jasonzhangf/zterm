@@ -11,6 +11,7 @@ import type {
   RemoteWindowCanvasLayoutV1,
   RemoteWindowStreamTargetManifest,
   RemoteWindowVideoPreference,
+  Session,
 } from './lib/types';
 import type {
   ActiveStreamSession,
@@ -139,9 +140,11 @@ export interface LiveStreamRuntimeAdapterResult {
   readonly setHasVisibleStreamPane: (hasStream: boolean, hasTui: boolean) => void;
 }
 
-export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
+export function useLiveStreamRuntimePort(
+  openWorkspace?: (session: Session, target: RemoteWindowStreamTargetManifest, preset: StreamQualityPreset) => void,
+): LiveStreamRuntimeAdapterResult {
   const sessionCtx = useSession();
-  const [targets, setTargets] = useState<RemoteWindowStreamTargetManifest[]>([]);
+  const [catalog, setCatalog] = useState<{ sessionId: string; hostId: string; targets: RemoteWindowStreamTargetManifest[] }>();
   const [windowStreams, setWindowStreams] = useState<Record<string, LiveWindowStreamRecord>>({});
   const [bodySuppressFlags, setBodySuppressFlags] = useState<{ stream: boolean; tui: boolean }>({
     stream: false,
@@ -151,8 +154,8 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
   const listenersRef = useRef(new Set<() => void>());
   const latestCtxRef = useRef(sessionCtx);
   latestCtxRef.current = sessionCtx;
-  const targetsRef = useRef<RemoteWindowStreamTargetManifest[]>(targets);
-  targetsRef.current = targets;
+  const catalogRef = useRef(catalog);
+  catalogRef.current = catalog;
   const windowStreamsRef = useRef<Record<string, LiveWindowStreamRecord>>(windowStreams);
   windowStreamsRef.current = windowStreams;
   const qualityRevisionRef = useRef(0);
@@ -183,21 +186,17 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
 
   const refreshTargets = useCallback(async () => {
     const anchor = anchorSessionRef.current;
-    if (!anchor) {
-      setTargets([]);
-      return;
-    }
+    if (!anchor) return;
     const resp = await latestCtxRef.current.requestRemoteWindowTargets(anchor.id);
-    setTargets(resp.targets || []);
+    if (anchor.id !== anchorSessionRef.current?.id || anchor.hostId !== anchorSessionRef.current.hostId) return;
+    setCatalog({ sessionId: anchor.id, hostId: anchor.hostId, targets: resp.targets });
   }, []);
 
   useEffect(() => {
-    if (!anchorSession) {
-      setTargets([]);
-      return;
-    }
+    setCatalog(undefined);
+    if (!anchorSession) return;
     void refreshTargets().catch(() => {});
-  }, [anchorSession?.id, refreshTargets]);
+  }, [anchorSession?.id, anchorSession?.hostId, refreshTargets]);
 
   const stopWindowStream = useCallback(async (windowId: string) => {
     const current = windowStreamsRef.current[windowId];
@@ -219,9 +218,11 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
   const startWindowStream = useCallback(
     async (windowId: string, targetId: string, preset: StreamQualityPreset) => {
       const anchor = anchorSessionRef.current;
-      if (!anchor) return;
-      const target = targetsRef.current.find((t) => t.streamTargetId === targetId);
-      if (!target) return;
+      const current = catalogRef.current;
+      if (!anchor || current?.sessionId !== anchor.id || current.hostId !== anchor.hostId) throw new Error('主机已变化，请刷新窗口列表');
+      const target = current.targets.find((t) => t.streamTargetId === targetId);
+      if (!target) throw new Error('所选窗口已关闭，请刷新窗口列表');
+      if (openWorkspace) return openWorkspace(anchor, target, preset);
 
       await stopWindowStream(windowId);
 
@@ -269,7 +270,7 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
         };
       });
     },
-    [stopWindowStream],
+    [stopWindowStream, openWorkspace],
   );
 
   const setStreamQuality = useCallback(
@@ -375,6 +376,7 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
   }, []);
 
   const snapshot = useMemo<StreamRuntimeSnapshot>(() => {
+    const targets = catalog && catalog.sessionId === anchorSession?.id && catalog.hostId === anchorSession.hostId ? catalog.targets : [];
     const availableTargets: StreamTargetItem[] = targets.map((t) => ({
       targetWindowId: t.streamTargetId,
       title: t.videoTarget.title || t.videoTarget.ownerName || t.streamTargetId,
@@ -391,7 +393,7 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
       availableTargets: Object.freeze(availableTargets),
       activeStreamByWindow: Object.freeze(activeStreamByWindow),
     });
-  }, [anchorSession, targets, windowStreams]);
+  }, [anchorSession, catalog, windowStreams]);
 
   const snapshotRef = useRef<StreamRuntimeSnapshot>(snapshot);
   snapshotRef.current = snapshot;

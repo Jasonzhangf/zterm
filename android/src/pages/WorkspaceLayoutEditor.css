@@ -9,7 +9,8 @@
   overflow: hidden;
   background: var(--zterm-shell-bg);
   color: var(--zterm-panel-text);
-  font: 14px/1.4 system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
   padding: max(var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px))
     env(safe-area-inset-right, 0px)
     max(var(--zterm-native-safe-bottom, 0px), env(safe-area-inset-bottom, 0px))

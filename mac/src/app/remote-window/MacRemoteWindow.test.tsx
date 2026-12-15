@@ -53,6 +53,35 @@ function stubMacStreamPlayback() {
   });
 }
 
+it('keeps the live slots when the host refuses a crop switch from the target menu', async () => {
+  stubMacStreamPlayback();
+  const h = harness(), changed = vi.fn(), layout = vi.fn();
+  const other = { ...target, streamTargetId: 'second', videoTarget: { ...target.videoTarget, title: 'Second', windowId: '8' } };
+  const { getByRole } = render(<MacRemoteWindowStage open embedded thumbHostKey="focus-receipt-test" transport={h.transport}
+    onActiveTargetChange={changed} onTiledSlotsChange={layout} onClose={() => {}} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  h.emit({ type: 'remote-window-targets-response', payload: { targets: [target, other] } });
+  const choose = (name: string) => {
+    fireEvent.click(getByRole('button', { name: '目标' }));
+    fireEvent.click(getByRole('button', { name }));
+  };
+  choose('Fixture');
+  const { payload } = h.frames('remote-window-stream-start-v2-request').at(-1)!;
+  const slots = [target, other].map((t, i) => ({ targetId: t.streamTargetId, pid: 42,
+    windowId: Number(t.videoTarget.windowId), nx: i / 2, ny: 0, nw: .5, nh: 1 }));
+  await act(async () => h.emit({ type: 'remote-window-stream-offer-v2', payload: {
+    ...payload, offer: { type: 'offer', sdp: 'fixture' }, tiledLayout: { cols: 2, rows: 1, slots },
+  } }));
+  layout.mockClear();
+  choose('Second');
+  const focus = h.frames('remote-window-stream-update-focus').at(-1)!;
+  await act(async () => h.emit({ type: 'remote-window-stream-switched',
+    payload: { ...focus.payload, switched: false, reason: 'workspace_focus_failed' } }));
+  expect(changed).toHaveBeenLastCalledWith(target);
+  expect(layout).not.toHaveBeenCalledWith([]);
+  expect(getByRole('alert').textContent).toContain('主机未切换');
+});
+
 it('starts the exact display or window chosen in the stream view menu', async () => {
   stubMacStreamPlayback();
   const h = harness();

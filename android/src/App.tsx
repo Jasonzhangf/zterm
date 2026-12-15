@@ -62,7 +62,7 @@ import { ConnectionsPage } from './pages/ConnectionsPage';
 import { ConnectionPropertiesPage } from './pages/ConnectionPropertiesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TerminalPage } from './pages/TerminalPage';
-import { useWorkspaceBook } from './hooks/useWorkspaceBook';
+import { useWorkspaceBook, type WorkspaceStreamSelection } from './hooks/useWorkspaceBook';
 import { useWorkspaceEditor } from './hooks/useWorkspaceEditor';
 import { useWorkspaceEditorBack } from './hooks/useWorkspaceEditorBack';
 import { WorkspaceLayoutEditor } from './pages/WorkspaceLayoutEditor';
@@ -126,6 +126,7 @@ import {
 } from './lib/plugin-terminal-shell/terminal-shell-contract';
 
 interface AppContentProps {
+  initialStream?: WorkspaceStreamSelection;
   bridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['settings'];
   setBridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['setSettings'];
   appForegroundActive?: boolean;
@@ -144,6 +145,7 @@ interface AppContentProps {
 
 
 export function AppContent({
+  initialStream,
   bridgeSettings,
   setBridgeSettings,
   appForegroundActive = true,
@@ -383,7 +385,7 @@ export function AppContent({
   const { drafts: sessionDrafts, setDraft: setSessionDraft, clearDraft: clearSessionDraft, pruneDrafts } = useSessionDraftStorage();
   const { sessionGroups, setSessionGroupSelection, markSessionGroupEntered, deleteSessionGroup, pruneSessionGroupSelectionToRemoteTruth } = useSessionHistoryStorage(relayDevices);
   const sessions = state.sessions;
-  const workspaceBook = useWorkspaceBook(sessions.filter(s => s.sessionName !== '__zterm_stream_control__').map(s => s.id), state.activeSessionId);
+  const workspaceBook = useWorkspaceBook(sessions.filter(s => s.sessionName !== '__zterm_stream_control__').map(s => s.id), state.activeSessionId, initialStream);
   const { book, activePage } = workspaceBook;
   const hasWorkspace = book.pages.length > 1 || book.pages.some(page =>
     page.layout.panes.length > 1 || page.layout.panes.some(pane => pane.tabs.length > 0));
@@ -434,7 +436,7 @@ export function AppContent({
     updateHost,
     deleteHost,
     ensureTerminalPageVisible,
-    restoreWorkspaceOnLaunch: book.autoRestore && hasWorkspace,
+    restoreWorkspaceOnLaunch: Boolean(initialStream) || (book.autoRestore && hasWorkspace),
     syncSavedHostToServerPreset: (hostData) => {
       persistBridgeSettings((current) => upsertBridgeServer(current, {
         name: hostData.name,
@@ -516,6 +518,7 @@ export function AppContent({
     handleCloseSession: closeRuntimeTab,
     auditOpenTabsAgainstRemoteSessions,
   } = useOpenTabRuntime({
+    fromLiveShell: Boolean(initialStream),
     bridgeSettings,
     hosts: homeSavedConnections,
     hostsLoaded,
@@ -1311,7 +1314,7 @@ export function AppContent({
   );
 }
 
-export default function App() {
+export default function App({ initialStream }: Pick<AppContentProps, 'initialStream'> = {}) {
   const { settings: bridgeSettings, setSettings: setBridgeSettings } = useBridgeSettingsStorage();
   const [appForegroundActive, setAppForegroundActive] = useState(
     typeof document === 'undefined' || document.visibilityState !== 'hidden',
@@ -1547,6 +1550,7 @@ export default function App() {
       networkIdentity={networkIdentityRuntime}
     >
       <AppContent
+        initialStream={initialStream}
         bridgeSettings={bridgeSettings}
         setBridgeSettings={setBridgeSettings}
         appForegroundActive={appForegroundActive}

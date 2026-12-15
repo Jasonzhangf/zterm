@@ -42,17 +42,45 @@ export interface WorkspaceBookController {
   confirmTarget: (workspaceId: string, paneId: string, tabId: string, targetId: string, title?: string) => void;
 }
 
-export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: string | null = null): WorkspaceBookController {
-  const [book, setBook] = useState(() => createInitialBook(sessionIds, activeSessionId));
+export type WorkspaceStreamSelection = Exclude<WorkspaceContent, { kind: 'tui' }>;
+
+function appendWorkspace(book: WorkspaceBook, id: string, layout: AndroidWorkspaceState): WorkspaceBook {
+  const titles = new Set(book.pages.map(page => page.title));
+  let number = 1;
+  while (titles.has(`工作区 ${number}`)) number++;
+  return { ...book, activeWorkspaceId: id, pages: [...book.pages, { id, title: `工作区 ${number}`, layout }] };
+}
+
+function openSelectedStream(book: WorkspaceBook, selected: WorkspaceStreamSelection) {
+  // Prefer the active tab when several saved layouts include this window.
+  const candidates = [...book.pages].sort((a, b) => Number(b.id === book.activeWorkspaceId) - Number(a.id === book.activeWorkspaceId));
+  for (const page of candidates) {
+    const pane = page.layout.panes.find(item => {
+      const content = item.tabs.find(tab => tab.id === item.activeTabId)?.content;
+      return content && content.kind !== 'tui' && content.targetRef === selected.targetRef && content.connectionRef === selected.connectionRef;
+    });
+    if (pane) return { ...book, activeWorkspaceId: page.id, pages: book.pages.map(item => item !== page ? item :
+      { ...page, layout: { ...page.layout, activePaneId: pane.id } }) };
+  }
+  const id = generateWorkspaceId('workspace');
+  const pane = `pane-${id}`;
+  const tab = generateWorkspaceId('stream');
+  return appendWorkspace(book, id, { activePaneId: pane, panes: [
+    { id: pane, size: 1, activeTabId: tab, tabs: [{ id: tab, sessionId: tab, content: selected }] },
+  ] });
+}
+
+export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: string | null = null, selected?: WorkspaceStreamSelection): WorkspaceBookController {
+  const [book, setBook] = useState(() => {
+    const current = createInitialBook(sessionIds, activeSessionId);
+    return selected ? openSelectedStream(current, selected) : current;
+  });
   useEffect(() => { persistWorkspaceBook(book); }, [book]);
   const createWorkspace = useCallback((draft?: Pick<WorkspaceBookPage, 'id' | 'layout'>) => {
     const id = draft?.id ?? generateWorkspaceId('workspace');
     setBook((current) => {
       const layout: AndroidWorkspaceState = draft?.layout ?? { panes: [{ id: `pane-${id}`, size: 1, tabs: [], activeTabId: '' }], activePaneId: `pane-${id}` };
-      const titles = new Set(current.pages.map(page => page.title));
-      let number = 1;
-      while (titles.has(`工作区 ${number}`)) number++;
-      return { ...current, activeWorkspaceId: id, pages: [...current.pages, { id, title: `工作区 ${number}`, layout }] };
+      return appendWorkspace(current, id, layout);
     });
     return id;
   }, []);

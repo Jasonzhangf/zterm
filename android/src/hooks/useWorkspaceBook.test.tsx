@@ -15,6 +15,27 @@ describe('useWorkspaceBook', () => {
     });
   });
 
+  it('opens the selected stream on its own host and reuses that exact tile without replacing a saved quad', () => {
+    const selected = { kind: 'stream' as const, targetRef: 'app:3', connectionRef: 'mac' };
+    const { result, unmount } = renderHook(() => useWorkspaceBook());
+    const first = result.current.activePage;
+    const quad = setQuadLayout(first.layout, 'bottom');
+    const tile = quad.panes[2]!.id;
+    act(() => result.current.setLayout(first.id, quad));
+    act(() => result.current.attachContent(first.id, tile, 'live', selected));
+    act(() => result.current.setAutoRestore(false));
+    unmount();
+    const other = renderHook(() => useWorkspaceBook([], null, { ...selected, connectionRef: 'other' }));
+    expect(other.result.current.book.pages).toHaveLength(2);
+    expect(other.result.current.activePage.layout.panes[0].tabs[0].content?.connectionRef).toBe('other');
+    other.unmount();
+    const reopened = renderHook(() => useWorkspaceBook([], null, selected));
+    expect(reopened.result.current.book.pages).toHaveLength(2);
+    expect(reopened.result.current.book.autoRestore).toBe(false);
+    expect(reopened.result.current.activePage).toMatchObject({ id: first.id, layout: { activePaneId: tile, quadLayout: 'bottom' } });
+    expect(reopened.result.current.activePage.layout.panes).toHaveLength(4);
+  });
+
   it('forgets only explicitly closed TUI bindings across pages and keeps empty split leaves after restart', () => {
     const { result, unmount } = renderHook(() => useWorkspaceBook());
     const first = result.current.activePage.id;

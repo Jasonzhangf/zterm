@@ -27,6 +27,73 @@ describe('MacRemoteWindowClient', () => {
     }
   });
 
+  it('keeps the current crop and input owner until the exact host focus receipt', async () => {
+    const peer = {
+      connectionState: 'connected', close: vi.fn(), getTransceivers: () => [],
+      setRemoteDescription: async () => {}, createAnswer: async () => ({ type: 'answer', sdp: 'ok' }),
+      setLocalDescription: async () => {}, ontrack: undefined as undefined | ((ev: unknown) => void),
+    };
+    vi.stubGlobal('RTCPeerConnection', class { constructor() { return peer; } });
+    let receive: (msg: BridgeServerMessage) => void = () => {};
+    const sent: any[] = [];
+    const client = new MacRemoteWindowClient({
+      sendRawJson: msg => { sent.push(msg); return true; },
+      onServerMessage: fn => { receive = fn; return () => {}; },
+    });
+    try {
+      const a = makeTarget('11', 'app-window'), b = makeTarget('12', 'app-window');
+      const size = { width: 900, height: 600 };
+      client.startStream(a, size);
+      const streamId = client.getSnapshot().streamId;
+      const slots = [a, b].map(t => ({ targetId: t.streamTargetId, pid: 42, windowId: Number(t.videoTarget.windowId) }));
+      receive({ type: 'remote-window-stream-offer-v2', payload: {
+        streamId, offer: { type: 'offer', sdp: 'ok' }, tiledLayout: { slots },
+      } } as unknown as BridgeServerMessage);
+      await vi.waitFor(() => expect(peer.ontrack).toBeTypeOf('function'));
+      peer.ontrack!({ receiver: {}, streams: [{}] });
+      const select = () => {
+        client.startStream(b, size);
+        expect(sent.at(-1).type).toBe('remote-window-stream-update-focus');
+        return sent.at(-1).payload;
+      };
+      const reply = async (payload: any, switched: boolean) => {
+        receive({ type: 'remote-window-stream-switched', payload: { ...payload, switched, reason: switched ? 'ok_roi_focus' : 'workspace_focus_failed' } });
+        await Promise.resolve();
+      };
+      const liveRoute = client.getSnapshot().routeState;
+      const first = select();
+      expect(client.getSnapshot().routeState).toBe(liveRoute);
+      expect(client.getSnapshot().activeTarget).toBe(a);
+      client.sendKeyTap('x');
+      expect(sent.some(m => m.type === 'remote-window-input')).toBe(false);
+      await reply(first, false);
+      expect(client.getSnapshot().error).toContain('workspace_focus_failed');
+      expect(client.getSnapshot().activeTarget).toBe(a);
+      vi.useFakeTimers();
+      const timedOut = select();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(client.getSnapshot().error).toContain('未确认窗口焦点');
+      const replaced = select();
+      const second = select();
+      await reply(replaced, true);
+      await reply(timedOut, true);
+      await reply(first, true);
+      await reply({ ...second, targetWindowId: 99 }, true);
+      expect(client.getSnapshot().activeTarget).toBe(a);
+      await reply(second, true);
+      expect(client.getSnapshot().activeTarget).toBe(b);
+      expect(client.getSnapshot().selectedTargets).toEqual([b]);
+      client.sendKeyTap('x');
+      expect(sent.at(-1).payload.targetId).toBe('12');
+      expect(sent.filter(m => m.type === 'remote-window-stream-start-v2-request')).toHaveLength(1);
+      client.startStream(a, size);
+      const cancelled = sent.at(-1).payload;
+      client.stopStream();
+      await reply(cancelled, true);
+      expect(client.getSnapshot().activeTarget).toBe(b);
+    } finally { client.dispose(); vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
+
   it('requests targets, defaults to fullscreen desktop stream, and switches to single app window', () => {
     let listener: ((msg: BridgeServerMessage) => void) | null = null;
     const sent: Array<Record<string, unknown>> = [];

@@ -160,6 +160,9 @@ importers:
       '@jsonstudio/wtermmod-react':
         specifier: ^0.1.9
         version: 0.1.9(@jsonstudio/wtermmod-dom@0.1.9)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      '@zterm/runtime-contracts':
+        specifier: workspace:*
+        version: link:../packages/runtime-contracts
       '@zterm/shared':
         specifier: workspace:*
         version: link:../packages/shared
@@ -359,6 +362,9 @@ importers:
       '@zterm/desktop-gateway':
         specifier: workspace:^
         version: link:../packages/desktop-gateway
+      '@zterm/runtime-contracts':
+        specifier: workspace:*
+        version: link:../packages/runtime-contracts
       '@zterm/shared':
         specifier: workspace:*
         version: link:../packages/shared

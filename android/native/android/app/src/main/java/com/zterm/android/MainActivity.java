@@ -303,7 +303,7 @@ public class MainActivity extends BridgeActivity {
             ? "document.documentElement.dataset.ztermPip='1';"
             : "delete document.documentElement.dataset.ztermPip;";
         String script = "window.__ztermPipActive=" + flag + ";"
-            + attrStmt
+            + "if(document.documentElement){" + attrStmt + "}"
             + "window.dispatchEvent(new CustomEvent('zterm-pip-change',{detail:{active:" + flag + "}}));";
         wv.post(() -> wv.evaluateJavascript(script, null));
     }

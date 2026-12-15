@@ -10,6 +10,8 @@ import { CONTROL_DEPTH_OPTIONS } from './lib/terminal-shell-skin';
 import { useConfigExport } from './hooks/useConfigExport';
 import { useScreenOrientationLock } from './hooks/useScreenOrientationLock';
 import { useLiveStreamRuntimePort } from './LiveStreamRuntimeAdapter';
+import { sessionSemanticOwnersMatch } from '@zterm/shared';
+import type { WorkspaceStreamSelection } from './hooks/useWorkspaceBook';
 import { useLiveTuiRuntimePort, type LiveTuiRuntimeAdapterResult } from './LiveTuiRuntimeAdapter';
 import {
   TERMINAL_FONT_SIZE_OPTIONS,
@@ -37,6 +39,7 @@ import { createStreamShellModuleConfig, type StreamRuntimePort } from './modules
 import { createTuiShellModuleConfig, type TuiRuntimePort } from './modules/tui';
 
 export interface ModularShellHostProps {
+  readonly onOpenWorkspaceStream?: (selection: WorkspaceStreamSelection) => void;
   readonly onExitModularShell?: () => void;
   readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
   readonly tuiRuntimePortOverride?: TuiRuntimePort;
@@ -188,6 +191,7 @@ function ModularShellInner({
 }
 
 function LiveSessionModularShell({
+  onOpenWorkspaceStream,
   onExitModularShell,
   viewportOverride,
   bridgeSettings,
@@ -203,7 +207,14 @@ function LiveSessionModularShell({
     setBridgeSettings,
     latestSessionHostsRef,
   });
-  const { streamRuntimePort, setHasVisibleStreamPane } = useLiveStreamRuntimePort();
+  const openStream = useCallback<NonNullable<Parameters<typeof useLiveStreamRuntimePort>[0]>>((session, target) => {
+    const hosts = latestSessionHostsRef.current?.filter(host => sessionSemanticOwnersMatch(host, session)) ?? [];
+    const host = hosts.find(item => item.id === session.hostId) ?? (hosts.length === 1 ? hosts[0] : undefined);
+    if (!host) throw new Error('无法确认所选窗口的主机，请重新连接');
+    onOpenWorkspaceStream?.({ kind: 'stream', connectionRef: host.id, targetRef: target.streamTargetId,
+      title: target.videoTarget.title || target.videoTarget.ownerName });
+  }, [latestSessionHostsRef, onOpenWorkspaceStream]);
+  const { streamRuntimePort, setHasVisibleStreamPane } = useLiveStreamRuntimePort(onOpenWorkspaceStream ? openStream : undefined);
 
   const latestMonitorConfigRef = useRef({
     bridgeSettings,
@@ -431,6 +442,7 @@ function LiveSessionModularShell({
 }
 
 export function ModularShellHost({
+  onOpenWorkspaceStream,
   onExitModularShell,
   viewportOverride,
   tuiRuntimePortOverride,
@@ -456,6 +468,7 @@ export function ModularShellHost({
       latestSessionHostsRef={latestSessionHostsRef}
     >
       <LiveSessionModularShell
+        onOpenWorkspaceStream={onOpenWorkspaceStream}
         onExitModularShell={onExitModularShell}
         viewportOverride={viewportOverride}
         bridgeSettings={bridgeSettings}

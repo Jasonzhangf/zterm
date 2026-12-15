@@ -2,6 +2,7 @@ import { createStorageSchemaTable } from '@zterm/shared';
 import React, { Suspense, lazy, useCallback, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import type { WorkspaceStreamSelection } from './hooks/useWorkspaceBook';
 import { installInputModalityRuntime } from './components/ambient/input-modality-runtime';
 import { writeTextToClipboard } from './pages/terminal-copy-selection';
 import './index.css';
@@ -211,28 +212,29 @@ function resolveInitialShellMode(): ShellModeKind {
 
 function ShellModeBootstrap() {
   const [shellMode, setShellMode] = useState<ShellModeKind>(resolveInitialShellMode);
+  const [stream, setStream] = useState<WorkspaceStreamSelection>();
 
   const switchShellMode = useCallback((next: ShellModeKind) => {
     setShellMode(next);
     SHELL_MODE_STORAGE_TABLE.shellMode.write(next);
   }, []);
 
-  if (shellMode === 'modular') {
+  if (shellMode === 'modular' && !stream) {
     return (
       <Suspense fallback={null}>
-        <LazyModularShellHost onExitModularShell={() => switchShellMode('legacy')} />
+        <LazyModularShellHost onOpenWorkspaceStream={setStream} onExitModularShell={() => switchShellMode('legacy')} />
       </Suspense>
     );
   }
 
   return (
     <>
-      <App />
+      <App initialStream={stream} />
       <button
         type="button"
         className="zshell-legacy-enter-pill"
         data-testid="enter-modular-shell-btn"
-        onClick={() => switchShellMode('modular')}
+        onClick={() => stream ? setStream(undefined) : switchShellMode('modular')}
       >
         返回新版壳
       </button>

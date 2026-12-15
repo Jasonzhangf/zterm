@@ -1,7 +1,7 @@
 {
   "name": "@zterm/mac",
   "version": "0.1.0",
-  "ztermBuildNumber": 72,
+  "ztermBuildNumber": 73,
   "private": true,
   "type": "module",
   "main": "dist-electron/electron/main.js",
@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@jsonstudio/wtermmod-react": "^0.1.9",
+    "@zterm/runtime-contracts": "workspace:*",
     "@zterm/shared": "workspace:*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
