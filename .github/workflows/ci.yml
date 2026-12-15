@@ -102,6 +102,9 @@ jobs:
               - 'android/**'
             dagpipe:
               - 'android/native/dagpipe/**'
+              - 'v2/dagpipe-rs/**'
+              - 'v2/docs/dagpipe/**'
+              - 'v2/modules/organization/docs/dagpipe/**'
               - 'android/docs/dagpipe/**'
               - 'android/scripts/build-dagpipe-native.sh'
               - 'android/scripts/run-dagpipe-phase1-tests.sh'
@@ -230,8 +233,11 @@ jobs:
           cargo install --path "$RUNNER_TEMP/appsdk/dagpipe" --locked
           cargo install --path "$RUNNER_TEMP/appsdk/rust" --locked
 
-      - name: Verify V1 AppSDK 0.1.0019 contracts and requirements ledgers
-        run: node ./scripts/check-v1-appsdk-governance.mjs --require-appsdk-cli
+      - name: Verify V1 & V2 AppSDK 0.1.0019 contracts, ledgers, and V2 compiled SESE graphs
+        run: |
+          node ./scripts/check-v1-appsdk-governance.mjs --require-appsdk-cli
+          node ./scripts/check-v2-appsdk-governance.mjs --require-appsdk-cli
+          cargo test --locked --manifest-path v2/dagpipe-rs/Cargo.toml
 
       - name: DAGpipe phase1 gates
         run: pnpm --dir android run test:dagpipe-phase1
@@ -368,8 +374,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: V2 module type-checks and tests
+      - name: V2 module governance, type-checks, and tests
         run: |
+          node ./scripts/check-v2-appsdk-governance.mjs
+          node --test v2/modules/daemon/tests/dagpipe-governance.test.mjs
           pnpm --dir v2/modules/board run type-check
           pnpm --dir v2/modules/connections run type-check
           for m in accounts board connections delivery tickets; do

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 
-import { applyReceiptEvidence } from "../../src/domain/receipt.ts";
+import { applyReceiptEvidence } from "../../src/config/receipt.ts";
 import { createAppMessagingPersistence } from "@zterm/android/app-messaging-persistence";
 import type {
   AppMessagingPersistenceOptions,

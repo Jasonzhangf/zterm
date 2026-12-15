@@ -1,0 +1,34 @@
+{
+  "changes": [
+    {
+      "request": {
+        "authorization": {
+          "original_text": "先推送 V1 分支并创建合入 main 的 PR，随后继续对 v2/ 模块执行 Wave 4 改造",
+          "role": "user",
+          "source": "session:2026-12-14T15:56:56-08:00"
+        },
+        "base_version": 0,
+        "operation": "create",
+        "project_id": "zterm-v2-accounts",
+        "request_id": "req-zterm-v2-accounts-appsdk-0119-governance",
+        "requirement_id": "zterm-v2-accounts-appsdk-0119-governance",
+        "text": "zterm-v2-accounts enforces AppSDK 0.1.0019 three-piece layout (skeleton/operators/config), code-level @table:* ontology, DAGPipe 0.4.0 compiled FixedChips/SESE graphs, and unified appsdk-table-engine (ae45194c)."
+      },
+      "result": {
+        "authorization": {
+          "original_text": "先推送 V1 分支并创建合入 main 的 PR，随后继续对 v2/ 模块执行 Wave 4 改造",
+          "role": "user",
+          "source": "session:2026-12-14T15:56:56-08:00"
+        },
+        "requirement_id": "zterm-v2-accounts-appsdk-0119-governance",
+        "status": "active",
+        "text": "zterm-v2-accounts enforces AppSDK 0.1.0019 three-piece layout (skeleton/operators/config), code-level @table:* ontology, DAGPipe 0.4.0 compiled FixedChips/SESE graphs, and unified appsdk-table-engine (ae45194c).",
+        "version": 1
+      },
+      "version": 1
+    }
+  ],
+  "project_id": "zterm-v2-accounts",
+  "schema_version": 1,
+  "version": 1
+}

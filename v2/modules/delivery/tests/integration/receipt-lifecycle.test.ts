@@ -6,19 +6,19 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 
-import { createV1ReceiptStore } from "../../src/adapters/v1-receipt-store.ts";
+import { createV1ReceiptStore } from "../../src/skeleton/v1-receipt-store.ts";
 import { createDeliveryPort } from "../../src/public/delivery-port.ts";
 import type {
   DeliveryRef,
   DeliveryTarget,
   ReceiptEvidence,
-} from "../../src/domain/receipt.ts";
+} from "../../src/config/receipt.ts";
 import type {
   DeliveryAuthorizationPort,
   DeliveryRoutingPort,
   MessageDispatchPort,
-} from "../../src/ports/dependencies.ts";
-import type { ReceiptStore } from "../../src/ports/receipt-store.ts";
+} from "../../src/skeleton/dependencies.ts";
+import type { ReceiptStore } from "../../src/skeleton/receipt-store.ts";
 
 type AuthContext = Readonly<{
   sourceMachineId: string;

@@ -5,5 +5,5 @@ export {
   MEMBER_BINDING_NOT_FOUND,
   MEMBER_BINDING_INVALID,
   createRoutingService,
-} from '../application/member-resolver.mjs';
+} from '../operators/member-resolver.mjs';
 export { createRoutingDevAuth } from './dev-auth.mjs';
