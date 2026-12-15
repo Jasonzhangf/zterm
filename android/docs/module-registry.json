@@ -1060,7 +1060,8 @@
         "src/lib/reconnect-host-probe.ts",
         "src/lib/session-open-helpers.ts",
         "src/hooks/session-open-action-chips.ts",
-        "src/contexts/session-lifecycle-policy-chips.ts"
+        "src/contexts/session-lifecycle-policy-chips.ts",
+        "src/contexts/session-transport-orchestration-chips.ts"
       ]
     },
     {
@@ -1363,6 +1364,7 @@
         "src/components/terminal/useTerminalDomInputBridge.ts",
         "src/components/terminal/useTerminalViewportSyncEffects.ts",
         "src/components/terminal/VisibleRow.tsx",
+        "src/components/terminal-view-chips.ts",
         "src/components/useMirrorFixedZoomPan.ts",
         "src/lib/terminal-mirror-fixed-pan-storage.ts"
       ]
@@ -1602,6 +1604,7 @@
         "src/lib/junction-preview-layout.ts",
         "src/lib/junction-preview-navigation.ts",
         "src/lib/terminal-preview-cell-geometry-table.ts",
+        "src/components/terminal/terminal-session-drawer-chips.ts",
         "src/lib/terminal-session-drawer-table.ts",
         "src/lib/terminal-tab-swipe-gesture.ts"
       ]

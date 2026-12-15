@@ -85,6 +85,12 @@ import {
   useMirrorFixedZoomPan,
   type MirrorFixedWheelStep,
 } from "./useMirrorFixedZoomPan";
+import {
+  TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS,
+  TERMINAL_MIRROR_FIXED_SCALE_BOUNDS_CHIPS,
+  TERMINAL_SURFACE_CLICK_DISPOSITION_CHIPS,
+  TERMINAL_SURFACE_LAYER_STYLE_CHIPS,
+} from "./terminal-view-chips";
 
 interface TerminalViewProps {
   sessionId: string | null;
@@ -259,28 +265,14 @@ function TerminalViewComponent({
     0,
     Math.round((renderBuffer.cols || 0) * resolvedCellWidthPx),
   );
-  const mirrorFixedAutoFitScale = (() => {
-    if (widthMode !== "mirror-fixed") {
-      return 1;
-    }
-    if (viewportClientWidthPx <= 0 || mirrorFixedLogicalWidthPx <= 0) {
-      return 1;
-    }
-    // Renderer-only fit for a surface wider than fixed geometry. A wide grid
-    // is still clamped by the existing gesture hook's minScale path.
-    return Math.min(2, Math.max(1, viewportClientWidthPx / mirrorFixedLogicalWidthPx));
-  })();
-  const mirrorFixedMinScale = (() => {
-    if (widthMode !== "mirror-fixed" || viewportClientWidthPx <= 0 || mirrorFixedLogicalWidthPx <= 0) {
-      return 1;
-    }
-    const ratio = viewportClientWidthPx / mirrorFixedLogicalWidthPx;
-    return ratio < 1 ? ratio : 0.4 / mirrorFixedAutoFitScale;
-  })();
-  const maxMirrorFixedHorizontalOffsetPx = Math.max(
-    0,
-    Math.round(mirrorFixedLogicalWidthPx - viewportClientWidthPx / Math.max(0.01, mirrorFixedAutoFitScale)),
-  );
+  const mirrorFixedScaleBounds = TERMINAL_MIRROR_FIXED_SCALE_BOUNDS_CHIPS.run(undefined, {
+    widthMode,
+    viewportClientWidthPx,
+    logicalWidthPx: mirrorFixedLogicalWidthPx,
+  });
+  const mirrorFixedAutoFitScale = mirrorFixedScaleBounds.autoFitScale;
+  const mirrorFixedMinScale = mirrorFixedScaleBounds.minScale;
+  const maxMirrorFixedHorizontalOffsetPx = mirrorFixedScaleBounds.maxHorizontalOffsetPx;
   sessionIdRef.current = sessionId;
   onInputRef.current = onInput;
 
@@ -932,60 +924,54 @@ function TerminalViewComponent({
   const handleFollowModeScrollGuards = useCallback(
     (host: HTMLDivElement) => {
       const state = readFollowScrollState();
-      if (isReading()) {
-        return false;
+      const reading = isReading();
+      if (reading) {
+        return TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS.run(undefined, {
+          isReadingMode: true,
+          hasRecentLayoutChange: false,
+          hasPendingDriftGuard: false,
+          pendingBottomTarget: null,
+          hasPendingViewportRealign: false,
+          hostScrollTop: host.scrollTop,
+          lastSettledScrollTop: 0,
+          consumeIgnoredProgrammaticScroll: () => false,
+          isStillAtBottom: true,
+        }).handled;
       }
-
-      if (hasTerminalFollowRecentViewportLayoutChange(state)) {
-        applyTransition(clearTerminalViewportLayoutDriftRuntime(state));
-        queueFollowVisualRealign({ guardPendingFollowDrift: true });
-        return true;
-      }
-
-      const pendingRenderBottomIndex =
-        getTerminalFollowPendingRenderBottomIndex(state);
-      if (
-        hasTerminalFollowPendingDriftGuard(state)
-        && pendingRenderBottomIndex !== null
-      ) {
-        queueFollowVisualRealign({
-          renderBottomIndex: pendingRenderBottomIndex,
-          guardPendingFollowDrift: true,
-        });
-        return true;
-      }
-
-      if (hasTerminalFollowPendingViewportRealign(state)) {
-        queueFollowVisualRealign({ guardPendingFollowDrift: true });
-        return true;
-      }
-
-      if (hasTerminalFollowPendingDriftGuard(state)) {
-        const scrollTopUnchanged =
-          Math.abs(host.scrollTop - getTerminalFollowLastSettledScrollTop(state)) <= 1;
-        if (scrollTopUnchanged) {
-          return true;
-        }
-        cancelPendingFollowScrollSync();
-        return false;
-      }
-
-      if (consumeIgnoredProgrammaticScroll(host.scrollTop)) {
-        return true;
-      }
-
       const observedScrollTop = Math.max(0, host.scrollTop);
-      const upwardAwayFromSettledBottom =
-        observedScrollTop < getTerminalFollowLastSettledScrollTop(state) - 1;
-      const stillAtBottom = isScrollAtBottom(host, observedScrollTop, maxScrollTop);
-      if (!upwardAwayFromSettledBottom && !stillAtBottom) {
-        queueFollowVisualRealign({
-          guardPendingFollowDrift: true,
-        });
-        return true;
+      const guardDecision = TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS.run(undefined, {
+        isReadingMode: false,
+        hasRecentLayoutChange: hasTerminalFollowRecentViewportLayoutChange(state),
+        hasPendingDriftGuard: hasTerminalFollowPendingDriftGuard(state),
+        pendingBottomTarget: getTerminalFollowPendingRenderBottomIndex(state),
+        hasPendingViewportRealign: hasTerminalFollowPendingViewportRealign(state),
+        hostScrollTop: host.scrollTop,
+        lastSettledScrollTop: getTerminalFollowLastSettledScrollTop(state),
+        consumeIgnoredProgrammaticScroll: () => consumeIgnoredProgrammaticScroll(host.scrollTop),
+        isStillAtBottom: isScrollAtBottom(host, observedScrollTop, maxScrollTop),
+      });
+      switch (guardDecision.action) {
+        case "clear-layout-drift-and-realign":
+          applyTransition(clearTerminalViewportLayoutDriftRuntime(state));
+          queueFollowVisualRealign({ guardPendingFollowDrift: true });
+          break;
+        case "realign-pending-drift-target":
+          queueFollowVisualRealign({
+            renderBottomIndex: guardDecision.pendingBottomTarget ?? undefined,
+            guardPendingFollowDrift: true,
+          });
+          break;
+        case "realign-pending-viewport-drift":
+        case "realign-non-upward-off-bottom":
+          queueFollowVisualRealign({ guardPendingFollowDrift: true });
+          break;
+        case "cancel-broken-drift-guard":
+          cancelPendingFollowScrollSync();
+          break;
+        default:
+          break;
       }
-
-      return false;
+      return guardDecision.handled;
     },
     [
       applyTransition,
@@ -1249,6 +1235,13 @@ function TerminalViewComponent({
     cursorKeysAppRef,
   });
 
+  const surfaceLayerStyle = TERMINAL_SURFACE_LAYER_STYLE_CHIPS.run(undefined, {
+    widthMode,
+    copyModeActive,
+    visualScaleValue: mirrorFixedVisualScale,
+    horizontalShiftPx: mirrorFixedZoomPan.horizontalOffsetPx,
+  });
+
   return (
     <div
       ref={containerRef}
@@ -1262,17 +1255,19 @@ function TerminalViewComponent({
       data-projection-mode={projectionMode}
       data-copy-mode={copyModeActive ? "true" : undefined}
       onClick={() => {
-        if (!sessionId) {
-          return;
-        }
-        if (previewProjection) {
+        const clickAction = TERMINAL_SURFACE_CLICK_DISPOSITION_CHIPS.run(undefined, {
+          sessionId,
+          previewProjection,
+          allowDomFocus,
+        });
+        if (clickAction === "ignore-missing-session" || clickAction === "ignore-preview-projection" || !sessionId) {
           return;
         }
         alignRenderBottomToFollow({
           resetReportedViewport: true,
           immediateScrollSync: true,
         });
-        if (allowDomFocus) {
+        if (clickAction === "align-follow-and-focus-dom") {
           focusTerminal();
           return;
         }
@@ -1302,12 +1297,7 @@ function TerminalViewComponent({
         overflowX: "hidden",
         scrollbarWidth: "none",
         overscrollBehavior: "contain",
-        touchAction:
-          widthMode === "mirror-fixed" && !copyModeActive
-            ? "none"
-            : copyModeActive
-              ? "pan-y"
-              : "auto",
+        touchAction: surfaceLayerStyle.touchAction,
         userSelect: copyModeActive ? "none" : undefined,
         WebkitUserSelect: copyModeActive ? "none" : undefined,
         padding: "0",
@@ -1326,14 +1316,8 @@ function TerminalViewComponent({
         className="term-render-scale-layer"
         ref={mirrorFixedZoomPan.scaleLayerRef}
         style={{
-          zoom:
-            widthMode === "mirror-fixed" && Math.abs(mirrorFixedVisualScale - 1) > 0.001
-              ? String(mirrorFixedVisualScale)
-              : "1",
-          willChange:
-            widthMode === "mirror-fixed" && Math.abs(mirrorFixedVisualScale - 1) > 0.001
-              ? "transform"
-              : undefined,
+          zoom: surfaceLayerStyle.zoomCssValue,
+          willChange: surfaceLayerStyle.zoomWillChange,
         }}
       >
         <div
@@ -1359,16 +1343,8 @@ function TerminalViewComponent({
                     Math.round((renderBuffer.cols || 0) * resolvedCellWidthPx),
                   )}px`
                 : undefined,
-            transform:
-              widthMode === "mirror-fixed" &&
-              mirrorFixedZoomPan.horizontalOffsetPx !== 0
-                ? `translateX(-${mirrorFixedZoomPan.horizontalOffsetPx}px)`
-                : undefined,
-            willChange:
-              widthMode === "mirror-fixed" &&
-              mirrorFixedZoomPan.horizontalOffsetPx !== 0
-                ? "transform"
-                : undefined,
+            transform: surfaceLayerStyle.gridTransform,
+            willChange: surfaceLayerStyle.gridWillChange,
           }}
       >
         {renderRowsWithSignatures.map(({ absoluteIndex, row, isGap, renderSignature }, rowIndex) =>
