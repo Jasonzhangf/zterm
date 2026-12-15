@@ -53,6 +53,27 @@ function lockedState(fullscreen = false) {
 }
 
 describe('useRemoteWindowViewport geometry owner', () => {
+  it('keeps the whole quad primary visible even when the focused source is taller than the remaining space', () => {
+    const surface = document.createElement('div');
+    surface.getBoundingClientRect = () => new DOMRect(0, 0, 1320, 1524);
+    const options = {
+      state: lockedState(true), workspaceSplit: true, workspaceQuad: true,
+      focusedWindowSlotRef: { current: null }, videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null }, bottomChromeInsetPx: 0, bottomInsetPx: 0, onResetGestures: vi.fn(),
+    };
+    const { result, rerender } = renderHook((frame) => useRemoteWindowViewport({
+      ...options, receiverFrameSize: frame,
+    }), { initialProps: { width: 900, height: 1000 } });
+    for (const source of [{ width: 900, height: 1000 }, { width: 750, height: 1000 }]) {
+      rerender(source);
+      const view = result.current;
+      expect(view.baseSurfaceSize).toEqual({ width: 1320, height: 1524 });
+      const rect = resolveZoomedContentRect(view.baseSurfaceSize!, source, view.fullscreenViewport, view.fullscreenDisplayMode).content;
+      expect(rect.width).toBeCloseTo(Math.min(1320, 1524 * source.width / source.height));
+      expect(rect.top).toBeGreaterThanOrEqual(0);
+      expect(rect.top + rect.height).toBeLessThanOrEqual(1524);
+    }
+  });
   it('scrolls a split stream locally, maps the tap to the revealed content and removes local scroll on unsplit', async () => {
     const sendInput = vi.fn();
     const startStream = vi.fn(async (_session: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({

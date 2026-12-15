@@ -32,34 +32,36 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); capture.mockClear(); release.mockClear(); });
 
 describe('PaneStage public consumer', () => {
-  it('fills the preview width and keeps the same boundary when each source takes focus', async () => {
+  it('reserves the tallest full-width primary within stable preview limits across focus changes', async () => {
     width = 516; height = 750;
     const four = ['a', 'b', 'c', 'd'].map(id => ({
       ...slots[0]!, id, isActive: id === 'a', render: () => <canvas data-pane-source-aspect={0.9} />,
     }));
     const view = render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four} />);
     const rail = () => parseFloat(document.querySelector<HTMLElement>('[data-pane-active="false"]')!.style.height);
-    const cell = parseFloat(frame('b').style.width);
     const change = async (id: string, ratio: number) => {
       await act(async () => { frame(id).querySelector('canvas')!.dataset.paneSourceAspect = String(ratio); });
     };
-    expect(rail()).toBeCloseTo(cell / .9);
-    expect(parseFloat(frame('a').style.height)).toBeLessThan(width / .9);
+    expect(rail()).toBeCloseTo(height * .23);
+    expect(parseFloat(frame('a').style.height)).toBeGreaterThanOrEqual(width / .9);
+    await change('a', .88);
+    expect(parseFloat(frame('a').style.height)).toBeCloseTo(width / .88);
+    await change('a', .75);
     await change('b', 2);
     await change('c', 1.5);
     await change('d', 1);
     for (const active of four) {
       view.rerender(<PaneStage platform="phone" splitVisible quadLayout="bottom"
         slots={four.map(slot => ({ ...slot, isActive: slot.id === active.id }))} />);
-      expect(rail()).toBeCloseTo(cell / .9);
+      expect(rail()).toBeCloseTo(height * .20);
       expect(parseFloat(frame(active.id).style.top)).toBeCloseTo(rail() + 4);
     }
     await act(async () => { frame('a').querySelector('canvas')!.replaceWith(document.createElement('canvas')); });
-    expect(rail()).toBeCloseTo(cell / .9);
+    expect(rail()).toBeCloseTo(height * .20);
     await change('a', 2);
-    expect(rail()).toBeCloseTo(cell);
+    expect(rail()).toBeCloseTo(height * .23);
     await change('b', .4);
-    expect(rail()).toBeCloseTo(height / 3);
+    expect(rail()).toBeCloseTo(height * .20);
     expect(parseFloat(frame('d').style.height) + parseFloat(frame('d').style.top)).toBeCloseTo(height);
   });
   it('promotes one of four fixed cells without dividers or replacing the original view', () => {

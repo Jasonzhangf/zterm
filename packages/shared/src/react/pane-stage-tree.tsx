@@ -142,10 +142,10 @@ function projectQuad(mode: 'left' | 'bottom', slots: PaneSlotDefinition[], size:
   const { width, height } = size;
   const gap = Math.min(4, width / 8, height / 8);
   const step = ((mode === 'left' ? height : width) + gap) / 3;
-  // All four sources share one geometry. The full-width primary can scroll.
-  const previewHeight = (step - gap) * tallestSource;
+  // Reserve room for any source at full width without moving the row on focus.
+  const remainingHeight = height - gap - width * tallestSource;
   const rail = mode === 'left' ? Math.min(width * .28, height * .45)
-    : Math.min(height / 3, Math.max(44, previewHeight));
+    : clamp(remainingHeight, height * .20, height * .23);
   panes.set(main.id, mode === 'left'
     ? { top: 0, left: 0, width: width - rail - gap, height }
     : { top: rail + gap, left: 0, width, height: height - rail - gap });

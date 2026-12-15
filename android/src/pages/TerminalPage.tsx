@@ -1303,6 +1303,7 @@ function TerminalPageComponent({
         onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
         onStreamLaunchIntentConsumed={onStreamLaunchIntentConsumed} select={select}
         overlay={{ ...sharedRemoteWindowSlotProps, workspaceFocused: focused, workspaceSplit: splitVisible,
+          workspaceQuad: Boolean(quad && splitVisible),
           workspaceAtlasPreviews: grouped ? previews : undefined,
           workspaceAtlasSelect: grouped ? (id: string) => {
             const member = group.members.find(item => item.targetRef === id);

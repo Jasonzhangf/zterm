@@ -40,6 +40,7 @@ export interface UseRemoteWindowViewportOptions {
   extraBottomDockHeightPx?: number;
   pipActive?: boolean;
   workspaceSplit?: boolean;
+  workspaceQuad?: boolean;
   onResetGestures: () => void;
 }
 
@@ -47,6 +48,8 @@ export interface UseRemoteWindowViewportOptions {
 const ORIENTATION_DISPLAY_POLICY = [
   { state: 'fullscreen', fact: 'portrait', op: 'restore_preference', mode: 'saved', edgeToEdge: false },
   { state: 'fullscreen', fact: 'landscape', op: 'adapt_source', mode: 'fill', edgeToEdge: true },
+  { state: 'fullscreen', fact: 'quad-portrait', op: 'fit_primary', mode: 'fit', edgeToEdge: false },
+  { state: 'fullscreen', fact: 'quad-landscape', op: 'fit_primary', mode: 'fit', edgeToEdge: true },
 ] as const;
 
 export function useRemoteWindowViewport({
@@ -61,6 +64,7 @@ export function useRemoteWindowViewport({
   extraBottomDockHeightPx = 0,
   pipActive = false,
   workspaceSplit = false,
+  workspaceQuad = false,
   onResetGestures,
 }: UseRemoteWindowViewportOptions) {
   const [surfaceSize, setSurfaceSize] = useState<SurfaceSize | null>(null);
@@ -80,7 +84,9 @@ export function useRemoteWindowViewport({
   const baseSurfaceSize = imeLiftActive && lockedBaseSurfaceSizeRef.current
     ? lockedBaseSurfaceSizeRef.current
     : surfaceSize;
-  const widthFit = workspaceSplit && !pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen';
+  // Only free splits extend the surface for vertical scrolling. Quad panes
+  // use the actual measured bounds for drawing, zoom and pointer mapping.
+  const widthFit = workspaceSplit && !workspaceQuad && !pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen';
   const splitSource = widthFit
     ? resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current)
     : null;
@@ -97,7 +103,7 @@ export function useRemoteWindowViewport({
   const fullscreenViewportRef = useRef(fullscreenViewport);
   const fullscreenDisplayModeRef = useRef<FullscreenDisplayMode>(fullscreenDisplayMode);
   const portraitDisplayModeRef = useRef(fullscreenDisplayMode);
-  const measuredOrientationRef = useRef<'portrait' | 'landscape'>('portrait');
+  const measuredOrientationRef = useRef('portrait');
   const lastAutoImePanRef = useRef<{ key: string; panY: number } | null>(null);
   const pendingViewportRef = useRef<FullscreenViewportState | null>(null);
   const pendingViewportFrameRef = useRef<number | null>(null);
@@ -271,9 +277,10 @@ export function useRemoteWindowViewport({
         // or the keyboard is not a device rotation. ResizeObserver still owns
         // the actual surface dimensions used by the shared aspect operator.
         const orientation = window.innerWidth > window.innerHeight ? 'landscape' : 'portrait';
-        if (currentState.mode === 'fullscreen' && measuredOrientationRef.current !== orientation) {
-          const policy = decideRow(ORIENTATION_DISPLAY_POLICY, row => row.fact === orientation);
-          measuredOrientationRef.current = orientation;
+        const projection = workspaceQuad ? `quad-${orientation}` : orientation;
+        if (currentState.mode === 'fullscreen' && measuredOrientationRef.current !== projection) {
+          const policy = decideRow(ORIENTATION_DISPLAY_POLICY, row => row.fact === projection);
+          measuredOrientationRef.current = projection;
           const mode = policy.mode === 'saved' ? portraitDisplayModeRef.current : policy.mode;
           setLandscapeFullscreen(policy.edgeToEdge);
           fullscreenDisplayModeRef.current = mode;
@@ -344,7 +351,7 @@ export function useRemoteWindowViewport({
       viewport?.removeEventListener('resize', handleResize);
       viewport?.removeEventListener('scroll', handleResize);
     };
-  }, [floatingOverlayRef, focusedWindowSlotRef, fullscreenDisplayMode, imeLiftActive, lockedMode, lockedPhase, lockedTargetId, pipActive, receiverFrameH, receiverFrameW, videoSurfaceRef, widthFit, sourceWidth, sourceHeight]);
+  }, [floatingOverlayRef, focusedWindowSlotRef, fullscreenDisplayMode, imeLiftActive, lockedMode, lockedPhase, lockedTargetId, pipActive, receiverFrameH, receiverFrameW, videoSurfaceRef, widthFit, workspaceQuad, sourceWidth, sourceHeight]);
 
   useEffect(() => () => {
     if (pendingViewportFrameRef.current !== null) {

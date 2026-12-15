@@ -109,7 +109,7 @@ import { useRemoteWindowCompositeCanvas } from './useRemoteWindowCompositeCanvas
 import { RemoteWindowVideoContent } from './RemoteWindowVideoContent';
 import { useRemoteWindowCatalog, type UseRemoteWindowCatalogOptions } from './useRemoteWindowCatalog';
 import { useRemoteWindowLockedPortal } from './useRemoteWindowLockedPortal';
-import { useRemoteWindowViewport } from './useRemoteWindowViewport';
+import { useRemoteWindowViewport, type UseRemoteWindowViewportOptions } from './useRemoteWindowViewport';
 import { useRemoteWindowAutoReconnect } from './useRemoteWindowAutoReconnect';
 import { useRemoteWindowFocusSwitch } from './useRemoteWindowFocusSwitch';
 import { useRemoteWindowSelectionAdmission } from './useRemoteWindowSelectionAdmission';
@@ -126,10 +126,10 @@ export interface RemoteWindowOverlayProps extends
   Pick<UseRemoteWindowStreamStarterOptions, 'startStream' | 'stopStream' | 'updateFocus'>,
   Pick<UseRemoteWindowCatalogOptions, 'requestTargets'>,
   Pick<UseRemoteWindowCloseFlowOptions, 'closeRemoteWindowStream'>,
+  Pick<UseRemoteWindowViewportOptions, 'workspaceSplit' | 'workspaceQuad'>,
   Pick<UseRemoteWindowScreenshotOptions, 'requestScreenshot'> {
   workspaceTabs?: ReactNode;
   workspacePane?: boolean;
-  workspaceSplit?: boolean;
   workspaceAtlasTargets?: RemoteWindowStreamTargetManifest[];
   workspaceAtlasFocus?: string;
   workspaceAtlasSelect?: (id: string) => void;
@@ -180,6 +180,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   workspaceTabs,
   workspacePane = false,
   workspaceSplit = false,
+  workspaceQuad = false,
   workspaceAtlasTargets,
   workspaceAtlasFocus,
   workspaceAtlasSelect,
@@ -556,7 +557,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     surfaceSize,
     viewportDebugSnapshot,
   } = useRemoteWindowViewport({
-    workspaceSplit,
+    workspaceSplit, workspaceQuad,
     state,
     receiverFrameSize,
     focusedWindowSlotRef,
