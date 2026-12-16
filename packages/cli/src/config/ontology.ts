@@ -36,6 +36,10 @@ export const CLI_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'CliAccountSlotHttpActionPolicy', idField: 'accountId', authorityStore: 'operators/cli-account-client-chips.ts', derivedViews: 'AccountClientError', owner: 'cli_account_client_chips', stateful: false },
   { object: 'CliAccountHttpResponseGatePolicy', idField: 'accountId', authorityStore: 'operators/cli-account-client-chips.ts', derivedViews: 'AccountClient', owner: 'cli_account_client_chips', stateful: false },
   { object: 'CliAccountRelayBaseUrlPolicy', idField: 'relayBaseUrl', authorityStore: 'operators/cli-account-client-chips.ts', derivedViews: 'AccountClient', owner: 'cli_account_client_chips', stateful: false },
+  { object: 'CliSlotBindingLaunchPreflightPolicy', idField: 'slotId', authorityStore: 'operators/cli-slot-cli-chips.ts', derivedViews: 'CliSlotCommand', owner: 'cli_slot_cli_chips', stateful: false },
+  { object: 'CliSlotListDeviceProjectionPolicy', idField: 'slotId', authorityStore: 'operators/cli-slot-cli-chips.ts', derivedViews: 'CliSlotList', owner: 'cli_slot_cli_chips', stateful: false },
+  { object: 'CliSlotSyncScopeAndMessagePolicy', idField: 'slotId', authorityStore: 'operators/cli-slot-cli-chips.ts', derivedViews: 'CliSlotSync', owner: 'cli_slot_cli_chips', stateful: false },
+  { object: 'CliSlotSetValidationAndPreviewPolicy', idField: 'slotId', authorityStore: 'operators/cli-slot-cli-chips.ts', derivedViews: 'CliSlotSet', owner: 'cli_slot_cli_chips', stateful: false },
 ]);
 
 // @table:relations module=zterm_cli
@@ -75,4 +79,8 @@ export const CLI_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'CliAccountSession', relation: 'projects_slot_http_action_via', to: 'CliAccountSlotHttpActionPolicy', cardinality: '0..32', direction: 'downward' },
   { from: 'CliAccountSession', relation: 'gates_http_response_via', to: 'CliAccountHttpResponseGatePolicy', cardinality: '0..64', direction: 'downward' },
   { from: 'CliAccountSession', relation: 'validates_relay_base_url_via', to: 'CliAccountRelayBaseUrlPolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'CliSlotBinding', relation: 'preflights_binding_launch_via', to: 'CliSlotBindingLaunchPreflightPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'CliSlotBinding', relation: 'projects_slot_list_presence_via', to: 'CliSlotListDeviceProjectionPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'CliSlotBinding', relation: 'parses_slot_sync_scope_via', to: 'CliSlotSyncScopeAndMessagePolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'CliSlotBinding', relation: 'validates_slot_set_and_preview_via', to: 'CliSlotSetValidationAndPreviewPolicy', cardinality: '0..64', direction: 'downward' },
 ]);

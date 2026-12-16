@@ -49,6 +49,7 @@ export * from './terminal/renderer/index';
 export * from './terminal/node-contract';
 export * from './terminal/debug-contract';
 export * from './terminal/input-chunking';
+export * from './terminal/reliable-input/reliable-input-queue-chips';
 export * from './interaction/projection';
 export * from './terminal/gap-utils';
 export * from "./terminal/mac-terminal-view";

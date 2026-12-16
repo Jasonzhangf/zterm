@@ -14,7 +14,6 @@ import {
   slotSetCommand,
   type SlotConnection,
   type SlotConnectionFactory,
-  type SlotPreviewRenderer,
   type SlotSessionTarget,
 } from './slots.js';
 import {
@@ -23,7 +22,6 @@ import {
 } from './slot-sync.js';
 import { createRendererWindow } from '../renderer-window.js';
 import {
-  authSession,
   cleanupFailure,
   commandExitCode,
   evaluateCliSubcommandTable,
@@ -45,6 +43,16 @@ import {
   type MainContext,
   type UsageError,
 } from './cli-context.js';
+import {
+  CLI_SLOT_BINDING_PREFLIGHT_CHIPS,
+  CLI_SLOT_BINDING_PREFLIGHT_TABLE,
+  CLI_SLOT_LIST_PROJECTION_CHIPS,
+  CLI_SLOT_LIST_PROJECTION_TABLE,
+  CLI_SLOT_SET_AND_PREVIEW_CHIPS,
+  CLI_SLOT_SET_AND_PREVIEW_TABLE,
+  CLI_SLOT_SYNC_SCOPE_CHIPS,
+  CLI_SLOT_SYNC_SCOPE_TABLE,
+} from '../operators/cli-slot-cli-chips.js';
 import type {
   CliSlotBinding,
   SlotListEntry,
@@ -119,9 +127,24 @@ function exactServer(
     (device) => device.deviceId === server.deviceId,
   );
   const device = matches.length === 1 ? matches[0] : undefined;
-  if (!device?.daemon || device.daemon.hostId !== server.daemonHostId) {
+  const preflight = CLI_SLOT_BINDING_PREFLIGHT_CHIPS.run(
+    CLI_SLOT_BINDING_PREFLIGHT_TABLE,
+    {
+      stage: 'directory-server',
+      hasCompleteIdentityStrings: true,
+      backendValid: true,
+      widthModeValid: true,
+      hasStoredAuth: true,
+      authMatchesBinding: true,
+      matchingDeviceCount: matches.length,
+      daemonHostMatches: Boolean(
+        device?.daemon && device.daemon.hostId === server.daemonHostId,
+      ),
+    },
+  );
+  if (preflight.outcome !== 'admit-stage' || !device) {
     throw new MainCommandError(
-      'server_identity_changed',
+      preflight.errorCode ?? 'server_identity_changed',
       '槽位绑定的服务器已变化或不再可从当前账号访问。',
       '请重新运行 zterm slot set <slot>。',
     );
@@ -130,18 +153,33 @@ function exactServer(
 }
 
 function validateBinding(binding: CliSlotBinding) {
-  if (
-    !binding.account.relayBaseUrl
-    || !binding.account.userId
-    || !binding.server.deviceId
-    || !binding.server.daemonHostId
-    || !binding.session.stableId
-    || !binding.session.name
-    || (binding.session.backend !== 'tmux' && binding.session.backend !== 'herdr')
-    || (binding.widthMode !== 'adaptive-phone' && binding.widthMode !== 'mirror-fixed')
-  ) {
+  const preflight = CLI_SLOT_BINDING_PREFLIGHT_CHIPS.run(
+    CLI_SLOT_BINDING_PREFLIGHT_TABLE,
+    {
+      stage: 'binding-shape',
+      hasCompleteIdentityStrings: Boolean(
+        binding.account.relayBaseUrl
+        && binding.account.userId
+        && binding.server.deviceId
+        && binding.server.daemonHostId
+        && binding.session.stableId
+        && binding.session.name,
+      ),
+      backendValid:
+        binding.session.backend === 'tmux'
+        || binding.session.backend === 'herdr',
+      widthModeValid:
+        binding.widthMode === 'adaptive-phone'
+        || binding.widthMode === 'mirror-fixed',
+      hasStoredAuth: false,
+      authMatchesBinding: false,
+      matchingDeviceCount: 0,
+      daemonHostMatches: false,
+    },
+  );
+  if (preflight.outcome !== 'admit-stage') {
     throw new MainCommandError(
-      'slot_invalid',
+      preflight.errorCode ?? 'slot_invalid',
       '槽位绑定缺少完整的账号、服务器或 session 身份。',
       '请重新运行 zterm slot set <slot>。',
     );
@@ -154,12 +192,24 @@ async function prepareSlotAccount(
   accountClient: Pick<AccountClient, 'me' | 'directory'>,
   signal: AbortSignal,
 ) {
-  if (
-    auth.relayBaseUrl !== binding.account.relayBaseUrl
-    || auth.userId !== binding.account.userId
-  ) {
+  const preflight = CLI_SLOT_BINDING_PREFLIGHT_CHIPS.run(
+    CLI_SLOT_BINDING_PREFLIGHT_TABLE,
+    {
+      stage: 'auth-identity',
+      hasCompleteIdentityStrings: true,
+      backendValid: true,
+      widthModeValid: true,
+      hasStoredAuth: true,
+      authMatchesBinding:
+        auth.relayBaseUrl === binding.account.relayBaseUrl
+        && auth.userId === binding.account.userId,
+      matchingDeviceCount: 0,
+      daemonHostMatches: false,
+    },
+  );
+  if (preflight.outcome !== 'admit-stage') {
     throw new MainCommandError(
-      'slot_auth_mismatch',
+      preflight.errorCode ?? 'slot_auth_mismatch',
       '槽位绑定的账号与当前登录态不一致。',
       '请重新登录或重新配置该槽位。',
     );
@@ -214,12 +264,34 @@ async function renderSnapshotPreview(
   target: SlotSessionTarget,
   stdout: Writable,
 ): Promise<void> {
-  if (snapshot.status === 'failed') {
+  const previewAction = CLI_SLOT_SET_AND_PREVIEW_CHIPS.run(
+    CLI_SLOT_SET_AND_PREVIEW_TABLE,
+    {
+      mode: 'preview-snapshot',
+      hasValidSlot: true,
+      hasOptionSyntaxError: false,
+      widthModeSupported: true,
+      optionArgsLength: 0,
+      expectedOptionArgsLength: 0,
+      snapshotStatus:
+        snapshot.status === 'failed'
+        || snapshot.status === 'unavailable'
+          ? snapshot.status
+          : 'available',
+    },
+  );
+  if (previewAction === 'print-preview-failed' && snapshot.status === 'failed') {
     writeLine(stdout, `无法预览 ${target.name}：${snapshot.code}`);
     return;
   }
-  if (snapshot.status === 'unavailable') {
+  if (
+    previewAction === 'print-preview-unavailable'
+    && snapshot.status === 'unavailable'
+  ) {
     writeLine(stdout, `无法预览 ${target.name}：${snapshot.reason}`);
+    return;
+  }
+  if (snapshot.status !== 'available') {
     return;
   }
 
@@ -260,7 +332,24 @@ export async function launchBinding(
 ): Promise<number> {
   validateBinding(binding);
   const auth = await readStoredCliAuth(context.store, context.signal);
-  if (!auth) {
+  const authGate = CLI_SLOT_BINDING_PREFLIGHT_CHIPS.run(
+    CLI_SLOT_BINDING_PREFLIGHT_TABLE,
+    {
+      stage: 'auth-identity',
+      hasCompleteIdentityStrings: true,
+      backendValid: true,
+      widthModeValid: true,
+      hasStoredAuth: Boolean(auth),
+      authMatchesBinding: Boolean(
+        auth
+        && auth.relayBaseUrl === binding.account.relayBaseUrl
+        && auth.userId === binding.account.userId,
+      ),
+      matchingDeviceCount: 0,
+      daemonHostMatches: false,
+    },
+  );
+  if (authGate.outcome === 'reject-missing-auth' || !auth) {
     writeLine(context.stderr, '尚未登录或本机登录态缺少服务器配置。');
     writeLine(context.stderr, '请先运行 zterm login。');
     return 1;
@@ -356,7 +445,17 @@ function printSlotList(
   stdout: Writable,
   directory?: RelayAccountDirectory,
 ) {
-  if (!directory) {
+  const topMode = CLI_SLOT_LIST_PROJECTION_CHIPS.run(
+    CLI_SLOT_LIST_PROJECTION_TABLE,
+    {
+      hasDirectory: Boolean(directory),
+      slotFoundInDirectory: false,
+      hasDaemon: false,
+      daemonConnected: false,
+      clientConnected: false,
+    },
+  );
+  if (topMode.slotRowMode === 'bare-without-directory' || !directory) {
     if (slots.length === 0) {
       writeLine(stdout, '没有已配置的槽位。');
       writeLine(stdout, '请运行 zterm slot set <slot> 配置槽位。');
@@ -374,15 +473,25 @@ function printSlotList(
   } else {
     for (const entry of slots) {
       const device = findDeviceForSlot(entry, directory);
-      if (!device) {
+      const rowPlan = CLI_SLOT_LIST_PROJECTION_CHIPS.run(
+        CLI_SLOT_LIST_PROJECTION_TABLE,
+        {
+          hasDirectory: true,
+          slotFoundInDirectory: Boolean(device),
+          hasDaemon: Boolean(device?.daemon),
+          daemonConnected: Boolean(device?.daemon?.presence.connected),
+          clientConnected: Boolean(device?.client.connected),
+        },
+      );
+      if (rowPlan.slotRowMode === 'missing-from-directory' || !device) {
         writeLine(stdout, `  ${slotDisplayLabel(entry)} [未在 Relay 目录中找到]`);
         continue;
       }
-      const status = device.daemon
-        ? (device.daemon.presence.connected ? 'online' : 'offline')
-        : 'no-daemon';
       const ips = device.daemon ? formatDeviceEndpoints(device.daemon.endpoints) : '-';
-      writeLine(stdout, `  ${slotDisplayLabel(entry)} [${status} | ${ips}]`);
+      writeLine(
+        stdout,
+        `  ${slotDisplayLabel(entry)} [${rowPlan.slotStatusLabel ?? 'no-daemon'} | ${ips}]`,
+      );
     }
   }
 
@@ -393,10 +502,16 @@ function printSlotList(
     return;
   }
   for (const device of directory.devices) {
-    const daemonStatus = device.daemon
-      ? (device.daemon.presence.connected ? 'daemon:online' : 'daemon:offline')
-      : 'daemon:none';
-    const clientStatus = device.client.connected ? 'client:online' : 'client:offline';
+    const devicePlan = CLI_SLOT_LIST_PROJECTION_CHIPS.run(
+      CLI_SLOT_LIST_PROJECTION_TABLE,
+      {
+        hasDirectory: true,
+        slotFoundInDirectory: true,
+        hasDaemon: Boolean(device.daemon),
+        daemonConnected: Boolean(device.daemon?.presence.connected),
+        clientConnected: device.client.connected,
+      },
+    );
     const ips = device.daemon ? formatDeviceEndpoints(device.daemon.endpoints) : '-';
     const boundSlots = slots.filter(
       (entry) =>
@@ -417,7 +532,7 @@ function printSlotList(
         : '-';
     writeLine(
       stdout,
-      `  - ${device.deviceName} (${device.deviceId}) | ${daemonStatus}, ${clientStatus} | ip: ${ips} | slots: ${slotSummary} | sessions: ${sessions}`,
+      `  - ${device.deviceName} (${device.deviceId}) | ${devicePlan.daemonBadge}, ${devicePlan.clientBadge} | ip: ${ips} | slots: ${slotSummary} | sessions: ${sessions}`,
     );
   }
 }
@@ -429,10 +544,20 @@ function syncScopeFromArgs(
   const usageMessage = direction === 'pull'
     ? 'zterm slot pull <slot> 或 zterm slot pull --all'
     : 'zterm slot push <slot> 或 zterm slot push --all';
-  if (args.length === 1 && args[0] === '--all') return { kind: 'all' };
-  if (args.length !== 1) return usageFailure(usageMessage);
-  const slot = parseSlot(args[0]);
-  if (slot === undefined || slot < 1) {
+  const slot = args.length === 1 && args[0] !== '--all' ? parseSlot(args[0]) : undefined;
+  const plan = CLI_SLOT_SYNC_SCOPE_CHIPS.run(
+    CLI_SLOT_SYNC_SCOPE_TABLE,
+    {
+      direction,
+      argCount: args.length,
+      firstArgIsAllFlag: args[0] === '--all',
+      parsedSlotNumber: slot ?? null,
+      syncedCount: 0,
+    },
+  );
+  if (plan.scopeOutcome === 'all') return { kind: 'all' };
+  if (plan.scopeOutcome === 'invalid-arity') return usageFailure(usageMessage);
+  if (plan.scopeOutcome === 'invalid-slot-number' || slot === undefined) {
     return usageFailure('槽位编号必须是大于等于 1 的整数。');
   }
   return { kind: 'one', slot };
@@ -466,19 +591,31 @@ function slotSyncSuccessMessage(
   result: Extract<SlotSyncCommandResult, { kind: 'ok' }>,
 ): string {
   const { direction, scope, count } = result;
-  if (scope.kind === 'one') {
-    return direction === 'pull'
-      ? `已用云端槽位 ${scope.slot} 覆盖本地槽位 ${scope.slot}。`
-      : `已用本地槽位 ${scope.slot} 覆盖当前账号的云端槽位 ${scope.slot}。`;
+  const plan = CLI_SLOT_SYNC_SCOPE_CHIPS.run(
+    CLI_SLOT_SYNC_SCOPE_TABLE,
+    {
+      direction,
+      argCount: 1,
+      firstArgIsAllFlag: scope.kind === 'all',
+      parsedSlotNumber: scope.kind === 'one' ? scope.slot : null,
+      syncedCount: count,
+    },
+  );
+  switch (plan.messageTemplate) {
+    case 'pull-one':
+      return `已用云端槽位 ${scope.kind === 'one' ? scope.slot : 0} 覆盖本地槽位 ${scope.kind === 'one' ? scope.slot : 0}。`;
+    case 'push-one':
+      return `已用本地槽位 ${scope.kind === 'one' ? scope.slot : 0} 覆盖当前账号的云端槽位 ${scope.kind === 'one' ? scope.slot : 0}。`;
+    case 'pull-all-empty':
+      return '已清空当前账号的本地槽位（共 0 个）：云端配置为空。';
+    case 'pull-all-count':
+      return `已用当前账号的云端配置覆盖本地槽位：共 ${count} 个。`;
+    case 'push-all-empty':
+      return '已清空当前账号的云端槽位（共 0 个）：本地没有该账号的槽位。';
+    case 'push-all-count':
+    case 'none':
+      return `已用当前账号的本地槽位覆盖云端槽位：共 ${count} 个。`;
   }
-  if (direction === 'pull') {
-    return count === 0
-      ? '已清空当前账号的本地槽位（共 0 个）：云端配置为空。'
-      : `已用当前账号的云端配置覆盖本地槽位：共 ${count} 个。`;
-  }
-  return count === 0
-    ? '已清空当前账号的云端槽位（共 0 个）：本地没有该账号的槽位。'
-    : `已用当前账号的本地槽位覆盖云端槽位：共 ${count} 个。`;
 }
 
 async function runSlotSync(
@@ -569,30 +706,61 @@ export async function runSlotList(
 
 async function runSlotSet(rest: string[], context: MainContext): Promise<number> {
   const slot = parseSlot(rest[0]);
-  if (slot === undefined) return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
   const optionArgs = rest.slice(1);
   const widthValue = optionValue(optionArgs, '--width-mode');
-  if (isUsageError(widthValue)) return usage(context.stderr, widthValue.usageMessage);
-  if (widthValue !== undefined && widthValue !== 'adaptive-phone' && widthValue !== 'mirror-fixed') {
+  const deviceValue = optionValue(optionArgs, '--device');
+  const sessionValue = optionValue(optionArgs, '--session');
+  const aliasValue = optionValue(optionArgs, '--alias');
+  const firstOptionSyntaxError = [
+    widthValue,
+    deviceValue,
+    sessionValue,
+    aliasValue,
+  ].find((v): v is UsageError => isUsageError(v));
+  const widthStr = !isUsageError(widthValue) ? widthValue : undefined;
+  const deviceStr = !isUsageError(deviceValue) ? deviceValue : undefined;
+  const sessionStr = !isUsageError(sessionValue) ? sessionValue : undefined;
+  const aliasStr = !isUsageError(aliasValue) ? aliasValue : undefined;
+  const expectedLength =
+    (widthStr === undefined ? 0 : 2)
+    + (deviceStr === undefined ? 0 : 2)
+    + (sessionStr === undefined ? 0 : 2)
+    + (aliasStr === undefined ? 0 : 2);
+
+  const validationAction = CLI_SLOT_SET_AND_PREVIEW_CHIPS.run(
+    CLI_SLOT_SET_AND_PREVIEW_TABLE,
+    {
+      mode: 'validate-set-args',
+      hasValidSlot: slot !== undefined,
+      hasOptionSyntaxError: Boolean(firstOptionSyntaxError),
+      widthModeSupported:
+        widthStr === undefined
+        || widthStr === 'adaptive-phone'
+        || widthStr === 'mirror-fixed',
+      optionArgsLength: optionArgs.length,
+      expectedOptionArgsLength: expectedLength,
+    },
+  );
+  if (validationAction === 'reject-invalid-slot' || slot === undefined) {
+    return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
+  }
+  if (validationAction === 'reject-option-syntax' && firstOptionSyntaxError) {
+    return usage(context.stderr, firstOptionSyntaxError.usageMessage);
+  }
+  if (validationAction === 'reject-unsupported-width-mode') {
     return usage(context.stderr, '--width-mode 仅支持 adaptive-phone 或 mirror-fixed。');
   }
-  const deviceValue = optionValue(optionArgs, '--device');
-  if (isUsageError(deviceValue)) return usage(context.stderr, deviceValue.usageMessage);
-  const sessionValue = optionValue(optionArgs, '--session');
-  if (isUsageError(sessionValue)) return usage(context.stderr, sessionValue.usageMessage);
-  const aliasValue = optionValue(optionArgs, '--alias');
-  if (isUsageError(aliasValue)) return usage(context.stderr, aliasValue.usageMessage);
-  const expectedLength =
-    (widthValue === undefined ? 0 : 2)
-    + (deviceValue === undefined ? 0 : 2)
-    + (sessionValue === undefined ? 0 : 2)
-    + (aliasValue === undefined ? 0 : 2);
-  if (optionArgs.length !== expectedLength) {
+  if (validationAction === 'reject-unexpected-extra-args') {
     return usage(
       context.stderr,
       'zterm slot set <slot> [--device <nameOrId>] [--session <name>] [--alias <name>] [--width-mode adaptive-phone|mirror-fixed]',
     );
   }
+  const validatedWidthMode =
+    widthStr === 'adaptive-phone' || widthStr === 'mirror-fixed'
+      ? widthStr
+      : undefined;
+
   const result = await slotSetCommand({
     store: context.store,
     account: context.accountClient,
@@ -600,10 +768,10 @@ async function runSlotSet(rest: string[], context: MainContext): Promise<number>
     connectionFactory: createSlotConnectionFactory(context.accountClient, context.connectionFactory),
     renderPreview: (snapshot, target) => renderSnapshotPreview(snapshot, target, context.stdout),
     slot,
-    ...(deviceValue === undefined ? {} : { device: deviceValue }),
-    ...(sessionValue === undefined ? {} : { session: sessionValue }),
-    ...(aliasValue === undefined ? {} : { alias: aliasValue }),
-    ...(widthValue === undefined ? {} : { widthMode: widthValue }),
+    ...(deviceStr === undefined ? {} : { device: deviceStr }),
+    ...(sessionStr === undefined ? {} : { session: sessionStr }),
+    ...(aliasStr === undefined ? {} : { alias: aliasStr }),
+    ...(validatedWidthMode === undefined ? {} : { widthMode: validatedWidthMode }),
     signal: context.signal,
   });
   cleanupFailure(result.cleanupErrors, context.stderr);

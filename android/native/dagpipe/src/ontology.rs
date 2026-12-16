@@ -1326,6 +1326,38 @@ pub const OBJECTS: &[ObjectRule] = &[
         "remote_window_stream_starter_chips",
         false,
     ),
+    ObjectRule::new(
+        "RemoteWindowCloseDialogAndOutcomePolicy",
+        "targetId",
+        "remote-window-overlay-projection-chips",
+        "remote-window-overlay-projection",
+        "remote_window_overlay_projection_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowAspectResizePolicy",
+        "targetId",
+        "remote-window-overlay-projection-chips",
+        "remote-window-overlay-projection",
+        "remote_window_overlay_projection_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowRenderSurfaceProjectionPolicy",
+        "targetId",
+        "remote-window-overlay-projection-chips",
+        "remote-window-overlay-projection",
+        "remote_window_overlay_projection_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowLockedSlicePhasePolicy",
+        "targetId",
+        "remote-window-overlay-projection-chips",
+        "remote-window-overlay-projection",
+        "remote_window_overlay_projection_chips",
+        false,
+    ),
     ObjectRule::new("Graph", "id", "DAGPipe", "inspectDagpipe", "dagpipe", false),
 ];
 
@@ -2473,6 +2505,34 @@ pub const RELATIONS: &[RelationRule] = &[
         direction: "downward",
     },
     RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "projects_close_dialog_and_outcome_via",
+        to: "RemoteWindowCloseDialogAndOutcomePolicy",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "plans_aspect_resize_policy_via",
+        to: "RemoteWindowAspectResizePolicy",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "projects_render_surface_chrome_via",
+        to: "RemoteWindowRenderSurfaceProjectionPolicy",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "projects_locked_slice_phase_via",
+        to: "RemoteWindowLockedSlicePhasePolicy",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
         from: "ClientApp",
         relation: "exposes",
         to: "Graph",
@@ -3257,8 +3317,8 @@ mod tests {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 25);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 165);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 164);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 169);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 168);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 4);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 25);
 

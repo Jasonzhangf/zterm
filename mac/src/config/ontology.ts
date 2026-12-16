@@ -20,6 +20,10 @@ export const MAC_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'MacWorkspaceStoreTabCreationPolicy', idField: 'tabId', authorityStore: 'operators/mac-workspace-store-chips.ts', derivedViews: 'MacTabRecord', owner: 'mac_workspace_store_chips', stateful: false },
   { object: 'MacWorkspaceStoreTabOpenPolicy', idField: 'tabId', authorityStore: 'operators/mac-workspace-store-chips.ts', derivedViews: 'MacWorkspaceRecord', owner: 'mac_workspace_store_chips', stateful: false },
   { object: 'MacWorkspaceStoreTabClosePolicy', idField: 'tabId', authorityStore: 'operators/mac-workspace-store-chips.ts', derivedViews: 'MacWorkspaceRecord', owner: 'mac_workspace_store_chips', stateful: false },
+  { object: 'MacDiagnosticsSelfTestProbeVerdictPolicy', idField: 'probeId', authorityStore: 'operators/mac-network-diagnostics-chips.ts', derivedViews: 'MacDiagnosticProbeResult', owner: 'mac_network_diagnostics_chips', stateful: false },
+  { object: 'MacDiagnosticsTargetIdentityPolicy', idField: 'targetId', authorityStore: 'operators/mac-network-diagnostics-chips.ts', derivedViews: 'FourLayerDiagnosticsReport', owner: 'mac_network_diagnostics_chips', stateful: false },
+  { object: 'MacDiagnosticsUploadRoutePolicy', idField: 'reportId', authorityStore: 'operators/mac-network-diagnostics-chips.ts', derivedViews: 'DiagnosticsUploadResult', owner: 'mac_network_diagnostics_chips', stateful: false },
+  { object: 'MacDiagnosticsStoreFlushAndCachePolicy', idField: 'host', authorityStore: 'operators/mac-network-diagnostics-chips.ts', derivedViews: 'MacDiagnosticsStore', owner: 'mac_network_diagnostics_chips', stateful: false },
 ]);
 
 // @table:relations module=zterm_mac
@@ -43,4 +47,8 @@ export const MAC_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'MacWorkbench', relation: 'normalizes_workspace_tab_creation_via', to: 'MacWorkspaceStoreTabCreationPolicy', cardinality: '0..64', direction: 'downward' },
   { from: 'MacWorkbench', relation: 'opens_workspace_store_tab_via', to: 'MacWorkspaceStoreTabOpenPolicy', cardinality: '0..64', direction: 'downward' },
   { from: 'MacWorkbench', relation: 'closes_workspace_store_tab_via', to: 'MacWorkspaceStoreTabClosePolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'MacRemoteWindowStage', relation: 'evaluates_self_test_probe_verdict_via', to: 'MacDiagnosticsSelfTestProbeVerdictPolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'MacRemoteWindowStage', relation: 'resolves_diag_target_identity_via', to: 'MacDiagnosticsTargetIdentityPolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'MacRemoteWindowStage', relation: 'routes_diag_report_upload_via', to: 'MacDiagnosticsUploadRoutePolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'MacRemoteWindowStage', relation: 'throttles_diag_store_flush_and_cache_via', to: 'MacDiagnosticsStoreFlushAndCachePolicy', cardinality: '0..64', direction: 'downward' },
 ]);
