@@ -907,6 +907,16 @@ export class SessionConnection {
     }
   }
 
+  sendTargetMessage(message: TerminalMuxTargetClientMessage, requestId?: string): void {
+    if (this._state !== 'ready') {
+      throw this.terminalError || new SessionConnectionError('connection is not ready', {
+        stage: this.stageForCurrentState(),
+        code: 'closed',
+      });
+    }
+    this.sendFrame(buildTerminalMuxTargetMessage(message, requestId));
+  }
+
   private async requestTarget(
     kind: PendingTargetRequest['kind'],
     message: TerminalMuxTargetClientMessage,

@@ -311,6 +311,7 @@ const TARGET_TRANSFER_PAYLOAD_VALIDATORS = {
   'file-upload-chunk': (payload: Record<string, unknown>) => Number.isSafeInteger(payload.chunkIndex)
     && Number(payload.chunkIndex) >= 0 && typeof payload.dataBase64 === 'string',
   'file-upload-end': (_payload: Record<string, unknown>) => true,
+  'file-download-request': (payload: Record<string, unknown>) => Boolean(asNonEmptyString(payload.remotePath)),
   'paste-image-from-upload': (_payload: Record<string, unknown>) => true,
 } satisfies Partial<Record<BridgeClientMessage['type'], (payload: Record<string, unknown>) => boolean>>;
 type TerminalMuxTargetTransferMessage = Extract<BridgeClientMessage, {

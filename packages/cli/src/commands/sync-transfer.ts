@@ -1,7 +1,43 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, posix } from 'node:path';
+import {
+  downloadRemoteFile,
+  uploadRemoteFile,
+  type TransferConnection,
+} from '../remote-transfer.js';
+
+export interface ZtermSyncTarget {
+  target: string;
+  remotePath: string;
+}
+
+export type ZtermTransferResolver = (
+  ztermUri: string,
+) => Promise<{ connection: TransferConnection; remotePath: string }>;
+
+export function isZtermUri(value: string): boolean {
+  return /^zterm:\/\//i.test(value.trim());
+}
+
+export function parseZtermUri(value: string): ZtermSyncTarget | null {
+  const trimmed = value.trim();
+  if (!isZtermUri(trimmed)) return null;
+  const rest = trimmed.slice('zterm://'.length);
+  const slashIdx = rest.indexOf('/');
+  if (slashIdx <= 0) {
+    return { target: rest, remotePath: '~/Downloads/zterm' };
+  }
+  const target = rest.slice(0, slashIdx).trim();
+  const rawPath = rest.slice(slashIdx + 1).trim();
+  if (!target) return null;
+  const remotePath = rawPath.startsWith('~') || rawPath.startsWith('/')
+    ? rawPath
+    : `/${rawPath}`;
+  return { target, remotePath };
+}
 
 export interface ResumableDownloadOptions {
   source: string;
@@ -13,6 +49,7 @@ export interface ResumableDownloadOptions {
   maxRetries?: number;
   authHeader?: string;
   fetchImpl?: typeof fetch;
+  ztermResolver?: ZtermTransferResolver;
   signal?: AbortSignal;
 }
 
@@ -102,6 +139,35 @@ async function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> 
 export async function downloadFileResumable(
   options: ResumableDownloadOptions,
 ): Promise<ResumableDownloadResult> {
+  if (isZtermUri(options.source)) {
+    if (!options.ztermResolver) {
+      throw new Error(`缺少 ZTerm 设备传输上下文，无法拉取：${options.source}`);
+    }
+    const { connection, remotePath } = await options.ztermResolver(options.source);
+    const dl = await downloadRemoteFile({
+      connection,
+      remotePath,
+      localPath: options.partPath,
+      resume: true,
+      bandwidthKbps: options.bandwidthKbps,
+      signal: options.signal,
+    });
+    if (options.expectedSha256 && dl.sha256 !== options.expectedSha256) {
+      throw new Error(
+        `SHA-256 mismatch for ${options.source}: expected ${options.expectedSha256}, got ${dl.sha256}`,
+      );
+    }
+    const throughputKBps = Math.round(((dl.transferredBytes / 1024) / (dl.elapsedMs / 1000)) * 10) / 10;
+    return {
+      totalBytes: dl.bytes,
+      resumedBytes: dl.resumedBytes,
+      transferredBytes: dl.transferredBytes,
+      sha256: dl.sha256,
+      elapsedMs: dl.elapsedMs,
+      throughputKBps,
+    };
+  }
+
   const startedAt = Date.now();
   const chunkBytes = Math.max(16 * 1024, Math.min(8 * 1024 * 1024, options.chunkBytes ?? 1024 * 1024));
   const maxRetries = Math.max(1, options.maxRetries ?? 5);
@@ -282,8 +348,37 @@ export async function downloadFileResumable(
 
 export async function readRemoteText(
   source: string,
-  options: { authHeader?: string; fetchImpl?: typeof fetch; signal?: AbortSignal } = {},
+  options: {
+    authHeader?: string;
+    fetchImpl?: typeof fetch;
+    ztermResolver?: ZtermTransferResolver;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<string | null> {
+  if (isZtermUri(source)) {
+    if (!options.ztermResolver) {
+      throw new Error(`缺少 ZTerm 设备传输上下文，无法读取：${source}`);
+    }
+    const { connection, remotePath } = await options.ztermResolver(source);
+    const tmpDir = await mkdtemp(join(tmpdir(), 'zterm-sync-read-'));
+    try {
+      const localPath = join(tmpDir, basename(remotePath) || 'manifest.json');
+      await downloadRemoteFile({
+        connection,
+        remotePath,
+        localPath,
+        resume: false,
+        signal: options.signal,
+      });
+      return await readFile(localPath, 'utf8');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/no such file|not found|ENOENT/i.test(msg)) return null;
+      throw err;
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
   if (isHttpUrl(source)) {
     const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
     const headers: Record<string, string> = {};
@@ -332,8 +427,44 @@ export async function writeTargetFileAtomic(options: {
   target: string;
   authHeader?: string;
   fetchImpl?: typeof fetch;
+  ztermResolver?: ZtermTransferResolver;
   signal?: AbortSignal;
 }): Promise<void> {
+  if (isZtermUri(options.target)) {
+    if (!options.ztermResolver) {
+      throw new Error(`缺少 ZTerm 设备传输上下文，无法写入：${options.target}`);
+    }
+    const { connection, remotePath } = await options.ztermResolver(options.target);
+    const remoteDir = posix.dirname(remotePath);
+    const fileName = posix.basename(remotePath);
+    if (options.localSourcePath) {
+      await uploadRemoteFile({
+        connection,
+        localPath: options.localSourcePath,
+        remoteDir,
+        fileName,
+        resume: true,
+        signal: options.signal,
+      });
+      return;
+    }
+    const tmpDir = await mkdtemp(join(tmpdir(), 'zterm-sync-write-'));
+    try {
+      const tmpLocal = join(tmpDir, fileName || 'payload.json');
+      await writeFile(tmpLocal, options.textContent ?? '', 'utf8');
+      await uploadRemoteFile({
+        connection,
+        localPath: tmpLocal,
+        remoteDir,
+        fileName,
+        resume: false,
+        signal: options.signal,
+      });
+      return;
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
   if (isHttpUrl(options.target)) {
     const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
     await ensureWebDavDirs(options.target, options.authHeader, fetchFn, options.signal);
@@ -376,6 +507,7 @@ export async function deleteTargetFile(options: {
   target: string;
   authHeader?: string;
   fetchImpl?: typeof fetch;
+  ztermResolver?: ZtermTransferResolver;
   signal?: AbortSignal;
 }): Promise<void> {
   if (isHttpUrl(options.target)) {
