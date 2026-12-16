@@ -1,31 +1,26 @@
 #!/bin/sh
 set -eu
 
-ref_count=0
-non_delete_count=0
+zero_oid="0000000000000000000000000000000000000000"
+saw_ref=0
+has_non_delete=0
 
 while IFS= read -r line; do
   [ -n "$line" ] || continue
   set -- $line
-  ref_count=$((ref_count + 1))
-  local_oid="${2:-}"
-  remote_ref="${3:-}"
-  case "$remote_ref" in
+  case "${3:-}" in
     refs/heads/main|refs/heads/master)
-      echo "拒绝推送到 ${remote_ref}：请通过受保护的集成流程。" >&2
+      echo "拒绝推送到 ${3:-}：请通过受保护的集成流程。" >&2
       exit 1
       ;;
   esac
-  case "$local_oid" in
-    0000000000000000000000000000000000000000|"(delete)")
-      ;;
-    *)
-      non_delete_count=$((non_delete_count + 1))
-      ;;
-  esac
+  saw_ref=1
+  if [ "${1:-}" != "(delete)" ] || [ "${2:-}" != "$zero_oid" ]; then
+    has_non_delete=1
+  fi
 done
 
-if [ "$ref_count" -gt 0 ] && [ "$non_delete_count" -eq 0 ]; then
+if [ "$saw_ref" -eq 1 ] && [ "$has_non_delete" -eq 0 ]; then
   exit 0
 fi
 
