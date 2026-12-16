@@ -93,6 +93,62 @@ const IGNORED_WALK_DIRS = new Set([
   ".gradle",
 ]);
 
+function splitTopLevelTypeArgs(raw) {
+  const parts = [];
+  let depthAngle = 0;
+  let depthParen = 0;
+  let depthBracket = 0;
+  let depthBrace = 0;
+  let cur = "";
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === "<") depthAngle++;
+    else if (ch === ">" && raw[i - 1] !== "-" && raw[i - 1] !== "=" && depthAngle > 0) depthAngle--;
+    else if (ch === "(") depthParen++;
+    else if (ch === ")" && depthParen > 0) depthParen--;
+    else if (ch === "[") depthBracket++;
+    else if (ch === "]" && depthBracket > 0) depthBracket--;
+    else if (ch === "{") depthBrace++;
+    else if (ch === "}" && depthBrace > 0) depthBrace--;
+
+    if (
+      ch === "," &&
+      depthAngle === 0 &&
+      depthParen === 0 &&
+      depthBracket === 0 &&
+      depthBrace === 0
+    ) {
+      parts.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+function extractCompositeChipSlotLists(text) {
+  const results = [];
+  const re = /\bCompositeChip\s*</g;
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    const start = match.index + match[0].length;
+    let depth = 1;
+    let i = start;
+    while (i < text.length && depth > 0) {
+      const ch = text[i];
+      if (ch === "<") depth++;
+      else if (ch === ">" && text[i - 1] !== "-" && text[i - 1] !== "=") depth--;
+      i++;
+    }
+    if (depth === 0) {
+      results.push(splitTopLevelTypeArgs(text.slice(start, i - 1)));
+    }
+  }
+  return results;
+}
+
 function walkTree(dir, onDir, onFile) {
   if (!existsSync(dir)) return;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -213,7 +269,28 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
             errors.push(`singular @table:decision typo in ${relFile}`);
           }
           if (fileName.endsWith(".rs") && /\bFixedChips\b/.test(text)) {
-            errors.push(`legacy runtime FixedChips slot found in ${relFile}; use #[compile_chips] / StaticChain::bind_chips`);
+            errors.push(`legacy runtime FixedChips slot found in ${relFile}; use #[compile_chips(typed)] / StaticChain::bind_chips`);
+          }
+          const isTestFile =
+            /\.(?:test|spec)\.[A-Za-z0-9]+$/.test(fileName) ||
+            relFile.includes("/tests/") ||
+            relFile.includes("/__tests__/");
+          if (!isTestFile && fileName.endsWith(".rs")) {
+            if (/#\[(?:appsdk_chip_compiler::)?compile_chips\]/.test(text)) {
+              errors.push(`untyped #[compile_chips] in ${relFile}; use #[compile_chips(typed)]`);
+            }
+            for (const slots of extractCompositeChipSlotLists(text)) {
+              if (slots.some((s) => s === "()")) {
+                errors.push(`hollow () slot in Rust CompositeChip<...> in ${relFile}`);
+              }
+            }
+          }
+          if (!isTestFile && /\.(ts|tsx)$/.test(fileName) && relFile !== "packages/runtime-contracts/src/operators/chips.ts") {
+            for (const slots of extractCompositeChipSlotLists(text)) {
+              if (slots.some((s) => s === "undefined" || s === "null" || s === "void")) {
+                errors.push(`hollow ${slots.join(", ")} slot in TypeScript CompositeChip<...> in ${relFile}`);
+              }
+            }
           }
           for (const match of text.matchAll(/@table:(?:transitions|decisions|ui)\b[^\n]*?\bobject=([A-Za-z0-9_]+)/g)) {
             const objName = match[1];
@@ -245,7 +322,7 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
     }
   }
 
-  // 3. Enforce compile-time #[compile_chips] + StaticChain::bind_chips across all Rust chip modules
+  // 3. Enforce compile-time #[compile_chips(typed)] + StaticChain::bind_chips across all Rust chip modules
   for (const rsRel of COMPILE_TIME_CHIP_RUST_FILES) {
     const abs = join(root, rsRel);
     if (!existsSync(abs)) {
@@ -253,8 +330,8 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
       continue;
     }
     const text = readFileSync(abs, "utf8");
-    if (!text.includes("compile_chips") || !text.includes("StaticChain::bind_chips")) {
-      errors.push(`${rsRel} must use compile-time #[compile_chips] and StaticChain::bind_chips`);
+    if (!text.includes("compile_chips(typed)") || !text.includes("StaticChain::bind_chips")) {
+      errors.push(`${rsRel} must use compile-time #[compile_chips(typed)] and StaticChain::bind_chips`);
     }
   }
 

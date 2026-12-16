@@ -327,7 +327,8 @@ impl DeliveryManager {
     }
 
     pub fn enqueue(&self, req: EnqueueDeliveryRequest) -> Result<(DeliveryRecord, usize), String> {
-        enqueue_pipeline().run(self, DeliveryEnqueueState::Request(req))
+        use pipeline_runtime::ontology::CompositeChip as _;
+        enqueue_pipeline().run(self, req)
     }
 
     pub(crate) fn apply_receipt_transition(
@@ -337,15 +338,18 @@ impl DeliveryManager {
         op: crate::config::ontology::DeliveryOp,
         asset: &str,
     ) -> Result<(), String> {
-        receipt_pipeline().run(
-            self,
-            DeliveryReceiptState::Request {
-                attachment_id: attachment_id.to_string(),
-                device_id: device_id.to_string(),
-                op,
-                asset: asset.to_string(),
-            },
-        )
+        use pipeline_runtime::ontology::CompositeChip as _;
+        receipt_pipeline()
+            .run(
+                self,
+                DeliveryReceiptRequest {
+                    attachment_id: attachment_id.to_string(),
+                    device_id: device_id.to_string(),
+                    op,
+                    asset: asset.to_string(),
+                },
+            )
+            .map(|_| ())
     }
 
     pub fn build_pending_frame_for_device(&self, device_id: &str) -> Option<OutboundFrame> {
@@ -589,18 +593,26 @@ impl DeliveryManager {
 }
 
 
-enum DeliveryEnqueueState {
-    Request(EnqueueDeliveryRequest),
-    Loaded {
+enum LoadedOrCachedDelivery {
+    Cached(DeliveryRecord, usize),
+    Fresh {
         req: EnqueueDeliveryRequest,
         bytes: Vec<u8>,
         inferred_name: Option<String>,
     },
+}
+
+enum AdmittedOrCachedDelivery {
+    Cached(DeliveryRecord, usize),
     Admitted {
         req: EnqueueDeliveryRequest,
         bytes: Vec<u8>,
         inferred_name: Option<String>,
     },
+}
+
+enum WrittenOrCachedDelivery {
+    Cached(DeliveryRecord, usize),
     BlobsWritten {
         record: DeliveryRecord,
         effective_targets: Vec<String>,
@@ -609,11 +621,8 @@ enum DeliveryEnqueueState {
 
 fn chip_load_delivery_request(
     mgr: &DeliveryManager,
-    state: DeliveryEnqueueState,
-) -> Result<std::ops::ControlFlow<(DeliveryRecord, usize), DeliveryEnqueueState>, String> {
-    let DeliveryEnqueueState::Request(req) = state else {
-        return Err("DELIVERY_ENQUEUE_INVALID_CHIP_ORDER".into());
-    };
+    req: EnqueueDeliveryRequest,
+) -> Result<LoadedOrCachedDelivery, String> {
     mgr.prune_expired();
 
     if let Some(ref req_id) = req.client_request_id {
@@ -624,10 +633,10 @@ fn chip_load_delivery_request(
                 .iter()
                 .find(|r| r.client_request_id.as_deref() == Some(trimmed))
             {
-                return Ok(std::ops::ControlFlow::Break((
+                return Ok(LoadedOrCachedDelivery::Cached(
                     existing.clone(),
                     mgr.push_tx.receiver_count(),
-                )));
+                ));
             }
         }
     }
@@ -650,26 +659,27 @@ fn chip_load_delivery_request(
         return Err("either filePath or dataBase64 is required".to_string());
     };
 
-    Ok(std::ops::ControlFlow::Continue(
-        DeliveryEnqueueState::Loaded {
-            req,
-            bytes,
-            inferred_name,
-        },
-    ))
+    Ok(LoadedOrCachedDelivery::Fresh {
+        req,
+        bytes,
+        inferred_name,
+    })
 }
 
 fn chip_admit_delivery(
     mgr: &DeliveryManager,
-    state: DeliveryEnqueueState,
-) -> Result<std::ops::ControlFlow<(DeliveryRecord, usize), DeliveryEnqueueState>, String> {
-    let DeliveryEnqueueState::Loaded {
+    loaded: LoadedOrCachedDelivery,
+) -> Result<AdmittedOrCachedDelivery, String> {
+    let LoadedOrCachedDelivery::Fresh {
         req,
         bytes,
         inferred_name,
-    } = state
+    } = loaded
     else {
-        return Err("DELIVERY_ENQUEUE_INVALID_CHIP_ORDER".into());
+        let LoadedOrCachedDelivery::Cached(rec, count) = loaded else {
+            unreachable!()
+        };
+        return Ok(AdmittedOrCachedDelivery::Cached(rec, count));
     };
     let chip = crate::config::ontology::delivery_chip().map_err(str::to_string)?;
     chip.transitions
@@ -692,26 +702,27 @@ fn chip_admit_delivery(
         .check_count(active_len + 1)
         .map_err(str::to_string)?;
 
-    Ok(std::ops::ControlFlow::Continue(
-        DeliveryEnqueueState::Admitted {
-            req,
-            bytes,
-            inferred_name,
-        },
-    ))
+    Ok(AdmittedOrCachedDelivery::Admitted {
+        req,
+        bytes,
+        inferred_name,
+    })
 }
 
 fn chip_write_delivery_blobs(
     mgr: &DeliveryManager,
-    state: DeliveryEnqueueState,
-) -> Result<std::ops::ControlFlow<(DeliveryRecord, usize), DeliveryEnqueueState>, String> {
-    let DeliveryEnqueueState::Admitted {
+    admitted: AdmittedOrCachedDelivery,
+) -> Result<WrittenOrCachedDelivery, String> {
+    let AdmittedOrCachedDelivery::Admitted {
         req,
         bytes,
         inferred_name,
-    } = state
+    } = admitted
     else {
-        return Err("DELIVERY_ENQUEUE_INVALID_CHIP_ORDER".into());
+        let AdmittedOrCachedDelivery::Cached(rec, count) = admitted else {
+            unreachable!()
+        };
+        return Ok(WrittenOrCachedDelivery::Cached(rec, count));
     };
     let file_name = sanitize_filename(
         req.file_name
@@ -793,24 +804,25 @@ fn chip_write_delivery_blobs(
         receipts: HashMap::new(),
     };
 
-    Ok(std::ops::ControlFlow::Continue(
-        DeliveryEnqueueState::BlobsWritten {
-            record,
-            effective_targets,
-        },
-    ))
+    Ok(WrittenOrCachedDelivery::BlobsWritten {
+        record,
+        effective_targets,
+    })
 }
 
 fn chip_commit_delivery_queue(
     mgr: &DeliveryManager,
-    state: DeliveryEnqueueState,
-) -> Result<std::ops::ControlFlow<(DeliveryRecord, usize), DeliveryEnqueueState>, String> {
-    let DeliveryEnqueueState::BlobsWritten {
+    written: WrittenOrCachedDelivery,
+) -> Result<(DeliveryRecord, usize), String> {
+    let WrittenOrCachedDelivery::BlobsWritten {
         record,
         effective_targets,
-    } = state
+    } = written
     else {
-        return Err("DELIVERY_ENQUEUE_INVALID_CHIP_ORDER".into());
+        let WrittenOrCachedDelivery::Cached(rec, count) = written else {
+            unreachable!()
+        };
+        return Ok((rec, count));
     };
     let chip = crate::config::ontology::delivery_chip().map_err(str::to_string)?;
     {
@@ -827,15 +839,14 @@ fn chip_commit_delivery_queue(
         attachment_id: record.attachment_id.clone(),
         target_device_ids: effective_targets,
     });
-    Ok(std::ops::ControlFlow::Break((record, online_subscribers)))
+    Ok((record, online_subscribers))
 }
 
-#[appsdk_chip_compiler::compile_chips]
-fn enqueue_pipeline() -> pipeline_runtime::ontology::StaticChain<
+#[appsdk_chip_compiler::compile_chips(typed)]
+fn enqueue_pipeline() -> impl pipeline_runtime::ontology::CompositeChip<
     DeliveryManager,
-    DeliveryEnqueueState,
+    EnqueueDeliveryRequest,
     (DeliveryRecord, usize),
-    4,
 > {
     use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
     StaticChain::bind_chips(
@@ -876,49 +887,45 @@ fn enqueue_pipeline() -> pipeline_runtime::ontology::StaticChain<
 }
 
 pub(crate) fn enqueue_inspection() -> pipeline_runtime::ontology::Inspection {
+    use pipeline_runtime::ontology::CompositeChip as _;
     enqueue_pipeline().inspect()
 }
 
-enum DeliveryReceiptState {
-    Request {
-        attachment_id: String,
-        device_id: String,
-        op: crate::config::ontology::DeliveryOp,
-        asset: String,
-    },
-    Loaded {
-        attachment_id: String,
-        device_id: String,
-        op: crate::config::ontology::DeliveryOp,
-        asset: String,
+pub(crate) struct DeliveryReceiptRequest {
+    attachment_id: String,
+    device_id: String,
+    op: crate::config::ontology::DeliveryOp,
+    asset: String,
+}
+
+enum LoadedReceiptTarget {
+    Missing,
+    Found {
+        req: DeliveryReceiptRequest,
         current: crate::config::ontology::DeliveryState,
     },
-    Approved {
-        attachment_id: String,
-        device_id: String,
-        op: crate::config::ontology::DeliveryOp,
-        asset: String,
-    },
+}
+
+enum ApprovedReceiptTarget {
+    Missing,
+    Approved(DeliveryReceiptRequest),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DeliveryReceiptOutcome {
+    MissingAttachment,
+    Committed,
 }
 
 fn chip_load_receipt_state(
     mgr: &DeliveryManager,
-    state: DeliveryReceiptState,
-) -> Result<std::ops::ControlFlow<(), DeliveryReceiptState>, String> {
-    let DeliveryReceiptState::Request {
-        attachment_id,
-        device_id,
-        op,
-        asset,
-    } = state
-    else {
-        return Err("DELIVERY_RECEIPT_INVALID_CHIP_ORDER".into());
-    };
+    req: DeliveryReceiptRequest,
+) -> Result<LoadedReceiptTarget, String> {
     let guard = mgr.records.lock().unwrap();
-    let Some(entry) = guard.iter().find(|r| r.attachment_id == attachment_id) else {
-        return Ok(std::ops::ControlFlow::Break(()));
+    let Some(entry) = guard.iter().find(|r| r.attachment_id == req.attachment_id) else {
+        return Ok(LoadedReceiptTarget::Missing);
     };
-    let current = match entry.receipts.get(&device_id) {
+    let current = match entry.receipts.get(&req.device_id) {
         None => crate::config::ontology::DeliveryState::Queued,
         Some(r) if r.original_status == "acknowledged" || r.preview_status == "acknowledged" => {
             crate::config::ontology::DeliveryState::Acknowledged
@@ -926,74 +933,49 @@ fn chip_load_receipt_state(
         Some(r) if r.delivered_at.is_some() => crate::config::ontology::DeliveryState::Delivered,
         Some(_) => crate::config::ontology::DeliveryState::Queued,
     };
-    Ok(std::ops::ControlFlow::Continue(
-        DeliveryReceiptState::Loaded {
-            attachment_id,
-            device_id,
-            op,
-            asset,
-            current,
-        },
-    ))
+    Ok(LoadedReceiptTarget::Found { req, current })
 }
 
 fn chip_decide_receipt_transition(
     _mgr: &DeliveryManager,
-    state: DeliveryReceiptState,
-) -> Result<std::ops::ControlFlow<(), DeliveryReceiptState>, String> {
-    let DeliveryReceiptState::Loaded {
-        attachment_id,
-        device_id,
-        op,
-        asset,
-        current,
-    } = state
-    else {
-        return Err("DELIVERY_RECEIPT_INVALID_CHIP_ORDER".into());
+    loaded: LoadedReceiptTarget,
+) -> Result<ApprovedReceiptTarget, String> {
+    let LoadedReceiptTarget::Found { req, current } = loaded else {
+        return Ok(ApprovedReceiptTarget::Missing);
     };
     let chip = crate::config::ontology::delivery_chip().map_err(str::to_string)?;
     let _next = chip
         .transitions
         .transition(
             current,
-            op,
+            req.op,
             &crate::config::ontology::DeliveryTransitionFacts {
                 non_empty_payload: true,
             },
         )
         .map_err(str::to_string)?;
-    Ok(std::ops::ControlFlow::Continue(
-        DeliveryReceiptState::Approved {
-            attachment_id,
-            device_id,
-            op,
-            asset,
-        },
-    ))
+    Ok(ApprovedReceiptTarget::Approved(req))
 }
 
 fn chip_commit_receipt(
     mgr: &DeliveryManager,
-    state: DeliveryReceiptState,
-) -> Result<std::ops::ControlFlow<(), DeliveryReceiptState>, String> {
-    let DeliveryReceiptState::Approved {
-        attachment_id,
-        device_id,
-        op,
-        asset,
-    } = state
-    else {
-        return Err("DELIVERY_RECEIPT_INVALID_CHIP_ORDER".into());
+    approved: ApprovedReceiptTarget,
+) -> Result<DeliveryReceiptOutcome, String> {
+    let ApprovedReceiptTarget::Approved(req) = approved else {
+        return Ok(DeliveryReceiptOutcome::MissingAttachment);
     };
     let mut guard = mgr.records.lock().unwrap();
-    if let Some(entry) = guard.iter_mut().find(|r| r.attachment_id == attachment_id) {
-        let receipt = entry.receipts.entry(device_id).or_default();
-        match op {
+    if let Some(entry) = guard
+        .iter_mut()
+        .find(|r| r.attachment_id == req.attachment_id)
+    {
+        let receipt = entry.receipts.entry(req.device_id).or_default();
+        match req.op {
             crate::config::ontology::DeliveryOp::DeliverAsset => {
                 receipt.delivered_at = Some(chrono::Utc::now().to_rfc3339());
             }
             crate::config::ontology::DeliveryOp::AckReceipt => {
-                if asset == "original" {
+                if req.asset == "original" {
                     receipt.original_status = "acknowledged".to_string();
                 } else {
                     receipt.preview_status = "acknowledged".to_string();
@@ -1003,13 +985,18 @@ fn chip_commit_receipt(
             crate::config::ontology::DeliveryOp::Enqueue => {}
         }
         mgr.persist_locked(&guard);
+        Ok(DeliveryReceiptOutcome::Committed)
+    } else {
+        Ok(DeliveryReceiptOutcome::MissingAttachment)
     }
-    Ok(std::ops::ControlFlow::Break(()))
 }
 
-#[appsdk_chip_compiler::compile_chips]
-fn receipt_pipeline(
-) -> pipeline_runtime::ontology::StaticChain<DeliveryManager, DeliveryReceiptState, (), 3> {
+#[appsdk_chip_compiler::compile_chips(typed)]
+fn receipt_pipeline() -> impl pipeline_runtime::ontology::CompositeChip<
+    DeliveryManager,
+    DeliveryReceiptRequest,
+    DeliveryReceiptOutcome,
+> {
     use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
     StaticChain::bind_chips(
         "daemon.delivery.receipt",
@@ -1042,6 +1029,7 @@ fn receipt_pipeline(
 }
 
 pub(crate) fn receipt_inspection() -> pipeline_runtime::ontology::Inspection {
+    use pipeline_runtime::ontology::CompositeChip as _;
     receipt_pipeline().inspect()
 }
 
