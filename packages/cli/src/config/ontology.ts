@@ -28,6 +28,14 @@ export const CLI_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'CliAppFrameExitCodePolicy', idField: 'frameType', authorityStore: 'operators/cli-app-messaging-chips.ts', derivedViews: 'CliExitCode', owner: 'cli_app_messaging_chips', stateful: false },
   { object: 'CliAppFileStartContinuationPolicy', idField: 'transferId', authorityStore: 'operators/cli-app-messaging-chips.ts', derivedViews: 'AppFileTransfer', owner: 'cli_app_messaging_chips', stateful: false },
   { object: 'CliAppFileChunkStepPolicy', idField: 'transferId', authorityStore: 'operators/cli-app-messaging-chips.ts', derivedViews: 'AppFileTransfer', owner: 'cli_app_messaging_chips', stateful: false },
+  { object: 'CliSlotServerMatchPolicy', idField: 'deviceId', authorityStore: 'operators/cli-slots-chips.ts', derivedViews: 'SlotSetResult', owner: 'cli_slots_chips', stateful: false },
+  { object: 'CliSlotSessionMatchPolicy', idField: 'stableId', authorityStore: 'operators/cli-slots-chips.ts', derivedViews: 'SlotSetResult', owner: 'cli_slots_chips', stateful: false },
+  { object: 'CliSlotPreviewVerificationPolicy', idField: 'stableId', authorityStore: 'operators/cli-slots-chips.ts', derivedViews: 'SlotSetResult', owner: 'cli_slots_chips', stateful: false },
+  { object: 'CliSlotMutationOutcomePolicy', idField: 'slotId', authorityStore: 'operators/cli-slots-chips.ts', derivedViews: 'SlotSetResult', owner: 'cli_slots_chips', stateful: false },
+  { object: 'CliAccountSlotServerErrorPolicy', idField: 'accountId', authorityStore: 'operators/cli-account-client-chips.ts', derivedViews: 'AccountClientError', owner: 'cli_account_client_chips', stateful: false },
+  { object: 'CliAccountSlotHttpActionPolicy', idField: 'accountId', authorityStore: 'operators/cli-account-client-chips.ts', derivedViews: 'AccountClientError', owner: 'cli_account_client_chips', stateful: false },
+  { object: 'CliAccountHttpResponseGatePolicy', idField: 'accountId', authorityStore: 'operators/cli-account-client-chips.ts', derivedViews: 'AccountClient', owner: 'cli_account_client_chips', stateful: false },
+  { object: 'CliAccountRelayBaseUrlPolicy', idField: 'relayBaseUrl', authorityStore: 'operators/cli-account-client-chips.ts', derivedViews: 'AccountClient', owner: 'cli_account_client_chips', stateful: false },
 ]);
 
 // @table:relations module=zterm_cli
@@ -59,4 +67,12 @@ export const CLI_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'CliProcess', relation: 'projects_app_frame_exit_code_via', to: 'CliAppFrameExitCodePolicy', cardinality: '0..64', direction: 'downward' },
   { from: 'CliProcess', relation: 'gates_app_file_start_via', to: 'CliAppFileStartContinuationPolicy', cardinality: '0..64', direction: 'downward' },
   { from: 'CliProcess', relation: 'advances_app_file_chunk_via', to: 'CliAppFileChunkStepPolicy', cardinality: '0..16384', direction: 'downward' },
+  { from: 'CliSlotBinding', relation: 'matches_server_choice_via', to: 'CliSlotServerMatchPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'CliSlotBinding', relation: 'matches_session_choice_via', to: 'CliSlotSessionMatchPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'CliSlotBinding', relation: 'verifies_snapshot_preview_via', to: 'CliSlotPreviewVerificationPolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'CliSlotBinding', relation: 'settles_cas_mutation_via', to: 'CliSlotMutationOutcomePolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'CliAccountSession', relation: 'classifies_slot_server_error_via', to: 'CliAccountSlotServerErrorPolicy', cardinality: '0..32', direction: 'downward' },
+  { from: 'CliAccountSession', relation: 'projects_slot_http_action_via', to: 'CliAccountSlotHttpActionPolicy', cardinality: '0..32', direction: 'downward' },
+  { from: 'CliAccountSession', relation: 'gates_http_response_via', to: 'CliAccountHttpResponseGatePolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'CliAccountSession', relation: 'validates_relay_base_url_via', to: 'CliAccountRelayBaseUrlPolicy', cardinality: '0..16', direction: 'downward' },
 ]);

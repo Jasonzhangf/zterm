@@ -16,10 +16,7 @@ import type {
   TraversalWebSocketLike,
 } from './types';
 import {
-  CONNECTING,
   OPEN,
-  CLOSING,
-  CLOSED,
   RTC_DIRECT_OPEN_STABILITY_MS,
   RTC_DISCONNECTED_GRACE_MS,
   normalizeSocketMessageData,
@@ -29,6 +26,16 @@ import {
   stripRtcDirectSdp,
   type Backend,
 } from './socket-helpers';
+import {
+  RTC_BACKEND_CONN_STATE_CHIPS,
+  RTC_BACKEND_CONN_STATE_TABLE,
+  RTC_BACKEND_READY_STATE_CHIPS,
+  RTC_BACKEND_READY_STATE_TABLE,
+  RTC_BACKEND_ROUTE_DETECT_CHIPS,
+  RTC_BACKEND_ROUTE_DETECT_TABLE,
+  RTC_BACKEND_SIGNAL_FRAME_CHIPS,
+  RTC_BACKEND_SIGNAL_FRAME_TABLE,
+} from './socket-backends-chips';
 
 export class WebSocketBackend implements Backend {
   private readonly candidate: Extract<TraversalPlanCandidate, { kind: 'ws' }>;
@@ -171,16 +178,12 @@ export class WebRtcBackend implements Backend {
   }
 
   public get readyState() {
-    if (this.disposed) {
-      return CLOSED;
-    }
-    if (this.openPublished && this.dataChannel?.readyState === 'open') {
-      return OPEN;
-    }
-    if (this.dataChannel?.readyState === 'closing' || this.dataChannel?.readyState === 'closed') {
-      return this.dataChannel.readyState === 'closing' ? CLOSING : CLOSED;
-    }
-    return this.signalSocket?.readyState === CLOSING ? CLOSING : CONNECTING;
+    return RTC_BACKEND_READY_STATE_CHIPS.run(RTC_BACKEND_READY_STATE_TABLE, {
+      disposed: this.disposed,
+      openPublished: this.openPublished,
+      dataChannelReadyState: this.dataChannel?.readyState,
+      signalSocketReadyState: this.signalSocket?.readyState,
+    });
   }
 
   public get bufferedAmount() {
@@ -236,9 +239,20 @@ export class WebRtcBackend implements Backend {
 
   private async detectResolvedRoute() {
     if (!this.peerConnection) {
+      const uninitializedPlan = RTC_BACKEND_ROUTE_DETECT_CHIPS.run(
+        RTC_BACKEND_ROUTE_DETECT_TABLE,
+        {
+          hasPeerConnection: false,
+          statsSucceeded: false,
+          hasSelectedPair: false,
+          candidatePath: this.candidate.path,
+          currentResolvedPath: this.currentResolvedPath,
+          currentResolvedRelayTransport: this.currentResolvedRelayTransport,
+        },
+      );
       return {
-        path: this.currentResolvedPath,
-        relayTransport: this.currentResolvedRelayTransport,
+        path: uninitializedPlan.nextPath,
+        relayTransport: uninitializedPlan.nextRelayTransport,
         selectedIcePair: undefined,
       };
     }
@@ -257,26 +271,42 @@ export class WebRtcBackend implements Backend {
         }
       });
       const selectedPair = selectedPairRef.value;
-      if (!selectedPair) {
-        if (this.candidate.path === 'rtc-relay') {
-          this.currentResolvedPath = 'rtc-relay';
-        }
+      const local = selectedPair?.localCandidateId
+        ? stats.get?.(selectedPair.localCandidateId)
+        : undefined;
+      const remote = selectedPair?.remoteCandidateId
+        ? stats.get?.(selectedPair.remoteCandidateId)
+        : undefined;
+      const routePlan = RTC_BACKEND_ROUTE_DETECT_CHIPS.run(
+        RTC_BACKEND_ROUTE_DETECT_TABLE,
+        {
+          hasPeerConnection: true,
+          statsSucceeded: true,
+          hasSelectedPair: Boolean(selectedPair),
+          localCandidateType:
+            typeof local?.candidateType === 'string'
+              ? local.candidateType
+              : undefined,
+          remoteCandidateType:
+            typeof remote?.candidateType === 'string'
+              ? remote.candidateType
+              : undefined,
+          candidatePath: this.candidate.path,
+          currentResolvedPath: this.currentResolvedPath,
+          currentResolvedRelayTransport: this.currentResolvedRelayTransport,
+        },
+      );
+      this.currentResolvedPath = routePlan.nextPath;
+      this.currentResolvedRelayTransport = routePlan.nextRelayTransport;
+      if (!routePlan.emitSelectedPair || !selectedPair) {
         return {
           path: this.currentResolvedPath,
           relayTransport: this.currentResolvedRelayTransport,
           selectedIcePair: undefined,
         };
       }
-      const pair = selectedPair;
-      const local = pair.localCandidateId ? stats.get?.(pair.localCandidateId) : undefined;
-      const remote = pair.remoteCandidateId ? stats.get?.(pair.remoteCandidateId) : undefined;
-      const usesTurn = local?.candidateType === 'relay' || remote?.candidateType === 'relay';
-      if (this.candidate.path === 'rtc-relay' || usesTurn) {
-        this.currentResolvedPath = 'rtc-relay';
-      }
-      this.currentResolvedRelayTransport = usesTurn ? 'turn' : 'direct';
-      const roundTripTimeMs = typeof pair.currentRoundTripTime === 'number' && Number.isFinite(pair.currentRoundTripTime)
-        ? Math.max(0, Math.round(pair.currentRoundTripTime * 1000))
+      const roundTripTimeMs = typeof selectedPair.currentRoundTripTime === 'number' && Number.isFinite(selectedPair.currentRoundTripTime)
+        ? Math.max(0, Math.round(selectedPair.currentRoundTripTime * 1000))
         : undefined;
       return {
         path: this.currentResolvedPath,
@@ -289,9 +319,19 @@ export class WebRtcBackend implements Backend {
       };
     } catch (error) {
       console.warn('[TraversalSocket] Failed to inspect RTC stats:', error);
-      if (this.candidate.path === 'rtc-relay') {
-        this.currentResolvedPath = 'rtc-relay';
-      }
+      const fallbackPlan = RTC_BACKEND_ROUTE_DETECT_CHIPS.run(
+        RTC_BACKEND_ROUTE_DETECT_TABLE,
+        {
+          hasPeerConnection: true,
+          statsSucceeded: false,
+          hasSelectedPair: false,
+          candidatePath: this.candidate.path,
+          currentResolvedPath: this.currentResolvedPath,
+          currentResolvedRelayTransport: this.currentResolvedRelayTransport,
+        },
+      );
+      this.currentResolvedPath = fallbackPlan.nextPath;
+      this.currentResolvedRelayTransport = fallbackPlan.nextRelayTransport;
       return {
         path: this.currentResolvedPath,
         relayTransport: this.currentResolvedRelayTransport,
@@ -551,7 +591,12 @@ export class WebRtcBackend implements Backend {
           });
         };
         peerConnection.onconnectionstatechange = async () => {
-          if (peerConnection.connectionState === 'failed') {
+          const currentState = peerConnection.connectionState;
+          const statePlan = RTC_BACKEND_CONN_STATE_CHIPS.run(
+            RTC_BACKEND_CONN_STATE_TABLE,
+            { connectionState: currentState },
+          );
+          if (statePlan.action === 'dispose-and-fail-rtc-state') {
             this.channelFailureReported = true;
             this.dispose();
             handlers.onfailure({
@@ -559,24 +604,30 @@ export class WebRtcBackend implements Backend {
               kind: 'rtc-state',
               state: 'failed',
             });
-            handlers.onclose({ code: 1006, reason: 'rtc peer connection failed' });
+            handlers.onclose({
+              code: statePlan.closeCode ?? 1006,
+              reason: 'rtc peer connection failed',
+            });
             return;
           }
-          if (peerConnection.connectionState === 'closed') {
+          if (statePlan.action === 'dispose-and-fail-closed') {
             this.channelFailureReported = true;
             this.dispose();
             handlers.onfailure({
               stage: 'rtc',
               kind: 'unknown',
             });
-            handlers.onclose({ code: 1000, reason: `rtc peer ${peerConnection.connectionState}` });
+            handlers.onclose({
+              code: statePlan.closeCode ?? 1000,
+              reason: `rtc peer ${currentState}`,
+            });
             return;
           }
-          if (peerConnection.connectionState === 'disconnected') {
+          if (statePlan.action === 'schedule-disconnected-grace') {
             this.scheduleDisconnectedClose(peerConnection, signalSocket, handlers);
             return;
           }
-          if (peerConnection.connectionState === 'connected') {
+          if (statePlan.action === 'clear-grace-and-refresh-route') {
             this.clearDisconnectedTimer();
             const nextRoute = await this.detectResolvedRoute();
             handlers.onpath?.(nextRoute.path, nextRoute.relayTransport, nextRoute.selectedIcePair);
@@ -620,7 +671,25 @@ export class WebRtcBackend implements Backend {
           type: 'rtc-answer' | 'rtc-candidate' | 'rtc-error';
           payload?: Record<string, unknown>;
         };
-        if (message.type === 'rtc-error') {
+        const candidatePayload =
+          message.type === 'rtc-candidate' && message.payload?.candidate
+            ? (message.payload as TraversalIceCandidateInit)
+            : undefined;
+        const frameAction = RTC_BACKEND_SIGNAL_FRAME_CHIPS.run(
+          RTC_BACKEND_SIGNAL_FRAME_TABLE,
+          {
+            messageType: message.type,
+            hasPeerConnection: Boolean(this.peerConnection),
+            hasCandidatePayload: Boolean(candidatePayload),
+            candidateAcceptedByPolicy: candidatePayload
+              ? shouldAcceptIceCandidate(this.candidate, candidatePayload)
+              : false,
+            hasRemoteDescription: Boolean(this.peerConnection?.remoteDescription),
+            pendingIceCount: this.pendingRemoteIceCandidates.length,
+            maxPendingIceCount: WebRtcBackend.MAX_PENDING_REMOTE_ICE_CANDIDATES,
+          },
+        );
+        if (frameAction === 'reject-rtc-error') {
           const reason = typeof message.payload?.message === 'string' ? message.payload.message : 'rtc signaling error';
           const rawCode = message.payload?.code;
           this.socketFailureReported = true;
@@ -635,17 +704,17 @@ export class WebRtcBackend implements Backend {
           handlers.onclose({ code: 4004, reason });
           return;
         }
-        if (message.type === 'rtc-answer') {
-          if (!this.peerConnection) {
-            handlers.onfailure({
-              stage: 'signal',
-              kind: 'protocol',
-              code: 'unexpected-frame',
-              cause: message,
-            });
-            handlers.onerror('rtc answer before peer init');
-            return;
-          }
+        if (frameAction === 'reject-answer-before-init') {
+          handlers.onfailure({
+            stage: 'signal',
+            kind: 'protocol',
+            code: 'unexpected-frame',
+            cause: message,
+          });
+          handlers.onerror('rtc answer before peer init');
+          return;
+        }
+        if (frameAction === 'apply-remote-answer' && this.peerConnection) {
           const rawSdp = typeof message.payload?.sdp === 'string' ? message.payload.sdp : '';
           const sdp = this.candidate.path === 'rtc-direct' ? stripRtcDirectSdp(rawSdp) : rawSdp;
           await this.peerConnection.setRemoteDescription(this.platform.createSessionDescription({
@@ -655,19 +724,15 @@ export class WebRtcBackend implements Backend {
           await this.flushPendingRemoteIceCandidates();
           return;
         }
-        if (message.type === 'rtc-candidate' && this.peerConnection && message.payload?.candidate) {
-          const candidate = message.payload as TraversalIceCandidateInit;
-          if (!shouldAcceptIceCandidate(this.candidate, candidate)) {
-            return;
-          }
-          if (!this.peerConnection.remoteDescription) {
-            if (this.pendingRemoteIceCandidates.length >= WebRtcBackend.MAX_PENDING_REMOTE_ICE_CANDIDATES) {
-              throw new Error('rtc remote ICE candidate queue full before answer');
-            }
-            this.pendingRemoteIceCandidates.push(candidate);
-            return;
-          }
-          await this.peerConnection.addIceCandidate(this.platform.createIceCandidate(candidate));
+        if (frameAction === 'throw-ice-queue-full') {
+          throw new Error('rtc remote ICE candidate queue full before answer');
+        }
+        if (frameAction === 'enqueue-pending-ice' && candidatePayload) {
+          this.pendingRemoteIceCandidates.push(candidatePayload);
+          return;
+        }
+        if (frameAction === 'apply-live-ice' && this.peerConnection && candidatePayload) {
+          await this.peerConnection.addIceCandidate(this.platform.createIceCandidate(candidatePayload));
         }
       } catch (error) {
         handlers.onfailure({
