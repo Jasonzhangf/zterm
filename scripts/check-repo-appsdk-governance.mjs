@@ -75,6 +75,7 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "packages/daemon-lite/src/operators/delivery.rs",
   "packages/daemon-lite/src/operators/transfer/mod.rs",
   "rust/bins/zterm-media-rs/src/ontology.rs",
+  "rust/bins/zterm-media-rs/src/media_chips.rs",
   "android/native/dagpipe/src/ontology.rs",
   "v2/dagpipe-rs/src/skeleton/mod.rs",
   "v2/dagpipe-rs/src/operators/mod.rs",

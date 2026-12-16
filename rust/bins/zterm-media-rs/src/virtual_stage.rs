@@ -14,8 +14,6 @@ pub(crate) fn visible_windows() -> Result<Vec<(i32, u32)>, &'static str> {
         .inspect_err(|reason| tracing::error!(reason, "cannot sample desktop windows"))
 }
 
-/// Canonical APP window aspect ratio: 10:12 (width / height).
-pub(crate) const UNIFIED_CELL_ASPECT: f64 = 10.0 / 12.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -289,42 +287,26 @@ pub(crate) fn compute_slot_rect(
 /// Declarative near-square grid packing selector (Table 2: `MULTI_WINDOW_SQUARE_PACK_TABLE`):
 /// Minimizes total bounding-box area and deviation from a 1:1 square so both
 /// same-APP multi-window and multi-APP unified atlas rectangles stay as compact as possible.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn resolve_near_square_grid(
     window_count: usize,
     cell_w: f64,
     cell_h: f64,
 ) -> (usize, usize) {
-    let n = window_count.max(1);
-    let safe_w = cell_w.max(1.0);
-    let safe_h = cell_h.max(1.0);
-    if (safe_w / safe_h - UNIFIED_CELL_ASPECT).abs() < 0.05 {
-        match n {
-            1 => return (1, 1),
-            2 => return (2, 1),
-            3 => return (2, 2),
-            4 => return (2, 2),
-            5 => return (3, 2),
-            6 => return (3, 2),
-            _ => {}
-        }
-    }
-    let mut best_cols = 1usize;
-    let mut best_rows = n;
-    let mut best_score = f64::INFINITY;
-    for cols in 1..=n {
-        let rows = (n + cols - 1) / cols;
-        let total_w = (cols as f64) * safe_w;
-        let total_h = (rows as f64) * safe_h;
-        let area = total_w * total_h;
-        let aspect_penalty = 1.0 + 0.35 * (total_w / total_h).ln().abs();
-        let score = area * aspect_penalty;
-        if score < best_score {
-            best_score = score;
-            best_cols = cols;
-            best_rows = rows;
-        }
-    }
-    (best_cols, best_rows)
+    use crate::media_chips::{
+        near_square_grid_chips, NearSquareGridHotInput, DEFAULT_NEAR_SQUARE_GRID_COLD_POLICY,
+    };
+    use pipeline_runtime::ontology::CompositeChip as _;
+    near_square_grid_chips()
+        .run(
+            &DEFAULT_NEAR_SQUARE_GRID_COLD_POLICY,
+            NearSquareGridHotInput {
+                window_count,
+                cell_w,
+                cell_h,
+            },
+        )
+        .expect("near_square_grid_chips")
 }
 
 /// Pure zero-overlap row-major packer: given the target stage layout and each staged
@@ -1361,16 +1343,29 @@ impl DesktopStageManager {
         requested: &[(i32, u32, String)],
         restore: impl FnOnce(StageSlotRect) -> Option<(f64, f64, f64, f64)>,
     ) -> Option<(f64, f64, f64, f64)> {
-        // (registered bounds observed, explicitly selected, apply one correction)
-        const CONFIRM: &[(bool,bool,bool)] = &[
-            (true,true,false), (true,false,false), (false,true,true)
-        ];
-        let fits = Self::fits_cell(layout,cell,observed?);
-        let selected = Self::is_requested(key,requested);
-        let rule = appsdk_table_engine::find_rule(CONFIRM, |r| (r.0,r.1) == (fits,selected)).ok()??;
-        if rule.2 {
-            restore(cell).filter(|bounds| Self::fits_cell(layout, cell, *bounds))
-        } else { observed }
+        use crate::media_chips::{
+            registered_bounds_confirm_chips, RegisteredBoundsConfirmHotInput,
+            RegisteredBoundsDisposition, DEFAULT_REGISTERED_BOUNDS_CONFIRM_COLD_POLICY,
+        };
+        use pipeline_runtime::ontology::CompositeChip as _;
+        let fits_cell = Self::fits_cell(layout, cell, observed?);
+        let is_selected = Self::is_requested(key, requested);
+        match registered_bounds_confirm_chips()
+            .run(
+                &DEFAULT_REGISTERED_BOUNDS_CONFIRM_COLD_POLICY,
+                RegisteredBoundsConfirmHotInput {
+                    fits_cell,
+                    is_selected,
+                },
+            )
+            .ok()?
+        {
+            RegisteredBoundsDisposition::AcceptObserved => observed,
+            RegisteredBoundsDisposition::RestoreOnceAndVerify => {
+                restore(cell).filter(|bounds| Self::fits_cell(layout, cell, *bounds))
+            }
+            RegisteredBoundsDisposition::RejectPlacement => None,
+        }
     }
 
     /// Stages 1..=N selected APP windows on the daemon's unified 10:12 grid using

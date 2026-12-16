@@ -270,27 +270,33 @@ pub(crate) fn allocate_uplink_budget(
     demands: &HashMap<EncoderKey, EncodingDemand>,
     max_uplink_bps: u32,
 ) -> HashMap<EncoderKey, EncodingDemand> {
-    if demands.is_empty() {
-        return HashMap::new();
-    }
+    use crate::media_chips::{
+        encoder_uplink_scale_chips, EncoderUplinkColdPolicy, EncoderUplinkHotInput,
+        ENCODER_UPLINK_ALLOCATION_TABLE,
+    };
+    use pipeline_runtime::ontology::CompositeChip as _;
     let total_bps: u64 = demands.values().map(|d| d.bitrate_bps as u64).sum();
-    if total_bps <= max_uplink_bps as u64 {
-        return demands.clone();
-    }
-    let mut allocated = HashMap::with_capacity(demands.len());
-    for (key, demand) in demands {
-        let scaled = ((demand.bitrate_bps as u64).saturating_mul(max_uplink_bps as u64)
-            / total_bps.max(1)) as u32;
-        let capped_bitrate = scaled.max(MIN_ENCODER_BITRATE_BPS).min(demand.bitrate_bps);
-        allocated.insert(
-            *key,
-            EncodingDemand {
-                bitrate_bps: capped_bitrate,
-                ..*demand
-            },
-        );
-    }
-    allocated
+    let cold = EncoderUplinkColdPolicy {
+        rules: ENCODER_UPLINK_ALLOCATION_TABLE,
+        min_encoder_bitrate_bps: MIN_ENCODER_BITRATE_BPS,
+    };
+    let pipeline = encoder_uplink_scale_chips();
+    demands
+        .iter()
+        .map(|(key, demand)| {
+            let bitrate_bps = pipeline
+                .run(
+                    &cold,
+                    EncoderUplinkHotInput {
+                        demand_bitrate_bps: demand.bitrate_bps,
+                        total_demanded_bps: total_bps,
+                        max_uplink_bps,
+                    },
+                )
+                .expect("complete uplink allocation policy");
+            (*key, EncodingDemand { bitrate_bps, ..*demand })
+        })
+        .collect()
 }
 
 pub(crate) fn plan_demands(

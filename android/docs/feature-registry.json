@@ -1142,8 +1142,8 @@
       "domain": "daemon-runtime",
       "owners": [
         "android/native/dagpipe/src/lib.rs",
-        "android/native/dagpipe/src/core.rs",
-        "android/native/dagpipe/src/daemon_core.rs"
+        "android/native/dagpipe/src/ontology.rs",
+        "android/native/dagpipe/src/phase2_core.rs"
       ],
       "allowed_paths": [
         "android/native/dagpipe/",
