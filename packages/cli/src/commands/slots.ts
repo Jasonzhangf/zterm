@@ -17,6 +17,16 @@ import {
   type SharedConfigStore,
 } from '../../../shared/src/node/shared-config.js';
 import {
+  CLI_SLOT_MUTATION_OUTCOME_CHIPS,
+  CLI_SLOT_MUTATION_OUTCOME_TABLE,
+  CLI_SLOT_PREVIEW_VERIFY_CHIPS,
+  CLI_SLOT_PREVIEW_VERIFY_TABLE,
+  CLI_SLOT_SERVER_MATCH_CHIPS,
+  CLI_SLOT_SERVER_MATCH_TABLE,
+  CLI_SLOT_SESSION_MATCH_CHIPS,
+  CLI_SLOT_SESSION_MATCH_TABLE,
+} from '../operators/cli-slots-chips.js';
+import {
   PromptCancelledError,
   type PromptPort,
 } from '../prompts.js';
@@ -157,12 +167,8 @@ export function matchServerChoice(
   query: string,
 ): { kind: 'ok'; index: number; server: SlotServerChoice } | { kind: 'error'; code: string; message: string } {
   const trimmed = query.trim();
-  const exactId = servers.findIndex((s) => s.deviceId === trimmed);
-  if (exactId >= 0) return { kind: 'ok', index: exactId, server: servers[exactId]! };
-
-  const exactName = servers.findIndex((s) => s.displayName === trimmed);
-  if (exactName >= 0) return { kind: 'ok', index: exactName, server: servers[exactName]! };
-
+  const exactIdIndex = servers.findIndex((s) => s.deviceId === trimmed);
+  const exactNameIndex = servers.findIndex((s) => s.displayName === trimmed);
   const lower = trimmed.toLowerCase();
   const prefixMatches = servers
     .map((server, index) => ({ server, index }))
@@ -170,19 +176,32 @@ export function matchServerChoice(
       const head = server.displayName.split('|')[0]?.trim().toLowerCase() ?? '';
       return head === lower;
     });
-  if (prefixMatches.length === 1) {
-    return { kind: 'ok', index: prefixMatches[0]!.index, server: prefixMatches[0]!.server };
+  const decision = CLI_SLOT_SERVER_MATCH_CHIPS.run(
+    CLI_SLOT_SERVER_MATCH_TABLE,
+    {
+      exactIdIndex,
+      exactNameIndex,
+      prefixMatchCount: prefixMatches.length,
+      firstPrefixIndex: prefixMatches[0]?.index ?? -1,
+    },
+  );
+  if (!decision.errorCode && decision.selectedIndex >= 0) {
+    return {
+      kind: 'ok',
+      index: decision.selectedIndex,
+      server: servers[decision.selectedIndex]!,
+    };
   }
-  if (prefixMatches.length > 1) {
+  if (decision.errorCode === 'server_ambiguous') {
     return {
       kind: 'error',
-      code: 'server_ambiguous',
+      code: decision.errorCode,
       message: `匹配到多个名为 "${trimmed}" 的服务器，请使用完整 deviceId。`,
     };
   }
   return {
     kind: 'error',
-    code: 'server_not_found',
+    code: decision.errorCode ?? 'server_not_found',
     message: `未在账号目录中找到在线/已注册的服务器 "${trimmed}"。`,
   };
 }
@@ -195,19 +214,34 @@ export function matchSessionChoice(
   const matches = sessions
     .map((session, index) => ({ session, index }))
     .filter(({ session }) => session.name === trimmed || session.stableId === trimmed);
-  if (matches.length === 1) {
-    return { kind: 'ok', index: matches[0]!.index, session: matches[0]!.session };
+  const decision = CLI_SLOT_SESSION_MATCH_CHIPS.run(
+    CLI_SLOT_SESSION_MATCH_TABLE,
+    {
+      enforceNonEmptyCatalog: false,
+      availableSessionCount: sessions.length,
+      hasSessionQuery: true,
+      queryMatchCount: matches.length,
+      firstMatchedIndex: matches[0]?.index ?? -1,
+      hasDeviceFlag: false,
+    },
+  );
+  if (!decision.errorCode && decision.selectedIndex >= 0) {
+    return {
+      kind: 'ok',
+      index: decision.selectedIndex,
+      session: sessions[decision.selectedIndex]!,
+    };
   }
-  if (matches.length > 1) {
+  if (decision.errorCode === 'session_ambiguous') {
     return {
       kind: 'error',
-      code: 'session_ambiguous',
+      code: decision.errorCode,
       message: `匹配到多个名为 "${trimmed}" 的 session，请使用 stableId。`,
     };
   }
   return {
     kind: 'error',
-    code: 'session_not_found',
+    code: decision.errorCode ?? 'session_not_found',
     message: `未找到名为 "${trimmed}" 的 session。`,
   };
 }
@@ -385,30 +419,37 @@ export async function slotRenameCommand(
       alias: options.name,
       signal: options.signal,
     });
-    if (result.kind === 'slot_missing') {
+    const outcome = CLI_SLOT_MUTATION_OUTCOME_CHIPS.run(
+      CLI_SLOT_MUTATION_OUTCOME_TABLE,
+      { storeResultKind: result.kind },
+    );
+    if (outcome.action === 'fail-slot-not-found') {
       return {
         kind: 'failed',
-        stage: 'rename',
+        stage: outcome.stage,
         error: {
-          code: 'slot_not_found',
+          code: outcome.errorCode ?? 'slot_not_found',
           message: `槽位 ${options.slot} 未配置。`,
           action: '请先运行 zterm slot set <slot>。',
         },
       };
     }
-    if (result.kind === 'slot_changed') {
+    if (outcome.action === 'fail-slot-changed' && result.kind === 'slot_changed') {
       return {
         kind: 'failed',
-        stage: 'save',
+        stage: outcome.stage,
         error: {
-          code: 'slot_changed',
+          code: outcome.errorCode ?? 'slot_changed',
           message: '槽位已被其他进程修改，本次别名未覆盖。',
           action: '请重新运行 zterm slot rename。',
         },
         current: result.current,
       };
     }
-    return { kind: 'ok', value: { slot: result.slot, binding: result.binding } };
+    if (result.kind === 'saved') {
+      return { kind: 'ok', value: { slot: result.slot, binding: result.binding } };
+    }
+    throw new Error(`unexpected rename outcome: ${String((result as { kind?: unknown }).kind)}`);
   } catch (error) {
     if (isCancellation(error)) return { kind: 'cancelled', stage: 'save' };
     return mapFailure('save', error, 'slot_rename_failed', '无法保存槽位别名。');
@@ -654,35 +695,69 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
               : mapFailure('sessions', error, 'session_list_failed', '无法读取 session 列表。'),
           );
         }
-        if (sessions.length === 0) {
+        const trimmedSessionQuery =
+          options.session !== undefined ? options.session.trim() : '';
+        const sessionMatches =
+          options.session !== undefined
+            ? sessions
+                .map((session, index) => ({ session, index }))
+                .filter(
+                  ({ session }) =>
+                    session.name === trimmedSessionQuery
+                    || session.stableId === trimmedSessionQuery,
+                )
+            : [];
+        const sessionPlan = CLI_SLOT_SESSION_MATCH_CHIPS.run(
+          CLI_SLOT_SESSION_MATCH_TABLE,
+          {
+            enforceNonEmptyCatalog: true,
+            availableSessionCount: sessions.length,
+            hasSessionQuery: options.session !== undefined,
+            queryMatchCount: sessionMatches.length,
+            firstMatchedIndex: sessionMatches[0]?.index ?? -1,
+            hasDeviceFlag: options.device !== undefined,
+          },
+        );
+        if (sessionPlan.action === 'reject-no-stable-sessions') {
           return await finish({
             kind: 'failed',
             stage: 'sessions',
             error: {
-              code: 'stable_session_unavailable',
+              code: sessionPlan.errorCode ?? 'stable_session_unavailable',
               message: '没有同时提供 backend 和 stableId 的可绑定 session。',
               action: '请确认 daemon backend 支持稳定 session 身份。',
             },
           });
         }
+        if (sessionPlan.action === 'reject-session-ambiguous') {
+          return await finish({
+            kind: 'failed',
+            stage: 'session',
+            error: {
+              code: sessionPlan.errorCode ?? 'session_ambiguous',
+              message: `匹配到多个名为 "${trimmedSessionQuery}" 的 session，请使用 stableId。`,
+              action: '请运行 zterm session list 查看可用 session。',
+            },
+          });
+        }
+        if (sessionPlan.action === 'reject-session-not-found') {
+          return await finish({
+            kind: 'failed',
+            stage: 'session',
+            error: {
+              code: sessionPlan.errorCode ?? 'session_not_found',
+              message: `未找到名为 "${trimmedSessionQuery}" 的 session。`,
+              action: '请运行 zterm session list 查看可用 session。',
+            },
+          });
+        }
 
         let sessionIndex: number;
-        if (options.session !== undefined) {
-          const matchedSession = matchSessionChoice(sessions, options.session);
-          if (matchedSession.kind === 'error') {
-            return await finish({
-              kind: 'failed',
-              stage: 'session',
-              error: {
-                code: matchedSession.code,
-                message: matchedSession.message,
-                action: '请运行 zterm session list 查看可用 session。',
-              },
-            });
-          }
-          sessionIndex = matchedSession.index;
-        } else if (options.device !== undefined && sessions.length === 1) {
-          sessionIndex = 0;
+        if (
+          sessionPlan.action === 'select-query-match'
+          || sessionPlan.action === 'auto-select-first-session'
+        ) {
+          sessionIndex = sessionPlan.selectedIndex;
         } else {
           try {
             sessionIndex = await options.prompts.select(
@@ -741,28 +816,45 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
           if (action === 'preview') {
             try {
               const preview = await connection.readSnapshot(session, options.maxLines ?? 80);
-              if (preview.status === 'failed') {
+              const previewVerify = CLI_SLOT_PREVIEW_VERIFY_CHIPS.run(
+                CLI_SLOT_PREVIEW_VERIFY_TABLE,
+                {
+                  previewStatus: preview.status,
+                  failureCode: preview.status === 'failed' ? preview.code : undefined,
+                  previewBackend: preview.status === 'available' ? preview.backend : undefined,
+                  expectedBackend: session.backend,
+                  previewStableId: preview.status === 'available' ? preview.stableId : undefined,
+                  expectedStableId: session.stableId,
+                },
+              );
+              if (previewVerify.action === 'fail-preview-session-missing') {
                 return await finish({
                   kind: 'failed',
                   stage: 'preview',
                   error: {
-                    code: preview.code,
-                    message: preview.code === 'session_not_found'
-                      ? '预览时 session 已不存在。'
-                      : '预览时 session 身份已改变。',
+                    code: previewVerify.errorCode ?? 'session_not_found',
+                    message: '预览时 session 已不存在。',
                     action: '请重新读取 session 列表后重试。',
                   },
                 });
               }
-              if (
-                preview.status === 'available'
-                && (preview.backend !== session.backend || preview.stableId !== session.stableId)
-              ) {
+              if (previewVerify.action === 'fail-preview-identity-changed') {
                 return await finish({
                   kind: 'failed',
                   stage: 'preview',
                   error: {
-                    code: 'snapshot_identity_mismatch',
+                    code: previewVerify.errorCode ?? 'session_identity_changed',
+                    message: '预览时 session 身份已改变。',
+                    action: '请重新读取 session 列表后重试。',
+                  },
+                });
+              }
+              if (previewVerify.action === 'fail-snapshot-identity-mismatch') {
+                return await finish({
+                  kind: 'failed',
+                  stage: 'preview',
+                  error: {
+                    code: previewVerify.errorCode ?? 'snapshot_identity_mismatch',
                     message: 'snapshot 身份与所选 session 不一致。',
                     action: '请重新读取 session 列表后重试。',
                   },
@@ -836,18 +928,22 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
               binding,
               signal,
             });
-            if (saved.kind === 'slot_changed') {
+            const outcome = CLI_SLOT_MUTATION_OUTCOME_CHIPS.run(
+              CLI_SLOT_MUTATION_OUTCOME_TABLE,
+              { storeResultKind: saved.kind },
+            );
+            if (outcome.action === 'fail-slot-changed' && saved.kind === 'slot_changed') {
               result = {
                 kind: 'failed',
-                stage: 'save',
+                stage: outcome.stage,
                 error: {
-                  code: 'slot_changed',
+                  code: outcome.errorCode ?? 'slot_changed',
                   message: '槽位已被其他进程修改，本次草稿未覆盖。',
                   action: '请重新运行 zterm slot set 并确认最新绑定。',
                 },
                 current: saved.current,
               };
-            } else {
+            } else if (saved.kind === 'saved') {
               result = {
                 kind: 'ok',
                 value: {
@@ -855,6 +951,8 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
                   binding: saved.binding,
                 },
               };
+            } else {
+              throw new Error(`unexpected save outcome: ${String((saved as { kind?: unknown }).kind)}`);
             }
           } catch (error) {
             result = isCancellation(error)

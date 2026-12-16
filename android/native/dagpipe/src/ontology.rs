@@ -1230,6 +1230,38 @@ pub const OBJECTS: &[ObjectRule] = &[
         "session_history_storage_chips",
         false,
     ),
+    ObjectRule::new(
+        "TerminalKeyboardShellHeightPolicy",
+        "sessionId",
+        "terminal-keyboard-viewport-chips",
+        "useTerminalKeyboardViewportDomain",
+        "terminal_keyboard_viewport_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "TerminalKeyboardToggleActionPolicy",
+        "sessionId",
+        "terminal-keyboard-viewport-chips",
+        "useTerminalKeyboardViewportDomain",
+        "terminal_keyboard_viewport_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "TerminalImeSessionEmitGate",
+        "sessionId",
+        "terminal-keyboard-viewport-chips",
+        "useTerminalKeyboardViewportDomain",
+        "terminal_keyboard_viewport_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "TerminalImeKeyEventRoutePolicy",
+        "sessionId",
+        "terminal-keyboard-viewport-chips",
+        "useTerminalKeyboardViewportDomain",
+        "terminal_keyboard_viewport_chips",
+        false,
+    ),
     ObjectRule::new("Graph", "id", "DAGPipe", "inspectDagpipe", "dagpipe", false),
 ];
 
@@ -2293,6 +2325,34 @@ pub const RELATIONS: &[RelationRule] = &[
         direction: "downward",
     },
     RelationRule {
+        from: "InputBatch",
+        relation: "projects_keyboard_shell_height_via",
+        to: "TerminalKeyboardShellHeightPolicy",
+        cardinality: "1..1",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "InputBatch",
+        relation: "toggles_keyboard_visibility_via",
+        to: "TerminalKeyboardToggleActionPolicy",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "InputBatch",
+        relation: "gates_ime_session_emit_via",
+        to: "TerminalImeSessionEmitGate",
+        cardinality: "0..256",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "InputBatch",
+        relation: "routes_ime_key_event_via",
+        to: "TerminalImeKeyEventRoutePolicy",
+        cardinality: "0..256",
+        direction: "downward",
+    },
+    RelationRule {
         from: "ClientApp",
         relation: "exposes",
         to: "Graph",
@@ -3077,8 +3137,8 @@ mod tests {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 25);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 153);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 152);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 157);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 156);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 4);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 25);
 

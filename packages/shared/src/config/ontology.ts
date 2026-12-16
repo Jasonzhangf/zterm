@@ -34,6 +34,10 @@ export const SHARED_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'BridgeServerCanonicalityPolicy', idField: 'presetId', authorityStore: 'bridge-settings-chips', derivedViews: 'CanonicalizedBridgeServers', owner: 'bridge_settings_chips', stateful: false },
   { object: 'BridgeSessionDrawerFilterModePolicy', idField: 'filterMode', authorityStore: 'bridge-settings-chips', derivedViews: 'SessionDrawerFilterSettings', owner: 'bridge_settings_chips', stateful: false },
   { object: 'BridgeDefaultServerResolutionPolicy', idField: 'defaultServerId', authorityStore: 'bridge-settings-chips', derivedViews: 'BridgeSettings', owner: 'bridge_settings_chips', stateful: false },
+  { object: 'TraversalWebRtcReadyStateProjection', idField: 'attemptId', authorityStore: 'socket-backends-chips', derivedViews: 'WebRtcBackend', owner: 'socket_backends_chips', stateful: false },
+  { object: 'TraversalWebRtcResolvedRoutePolicy', idField: 'attemptId', authorityStore: 'socket-backends-chips', derivedViews: 'WebRtcBackend', owner: 'socket_backends_chips', stateful: false },
+  { object: 'TraversalWebRtcConnectionStatePolicy', idField: 'attemptId', authorityStore: 'socket-backends-chips', derivedViews: 'WebRtcBackend', owner: 'socket_backends_chips', stateful: false },
+  { object: 'TraversalWebRtcSignalFramePolicy', idField: 'attemptId', authorityStore: 'socket-backends-chips', derivedViews: 'WebRtcBackend', owner: 'socket_backends_chips', stateful: false },
   { object: 'Gate', idField: 'gateId', authorityStore: 'scripts/run-gate.mjs', derivedViews: 'ci-gate', owner: 'governance', stateful: false },
 ]);
 
@@ -70,5 +74,9 @@ export const SHARED_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'SharedRuntime', relation: 'scores_canonical_preset_via', to: 'BridgeServerCanonicalityPolicy', cardinality: '0..64', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'migrates_drawer_filter_mode_via', to: 'BridgeSessionDrawerFilterModePolicy', cardinality: '0..1', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'resolves_default_server_via', to: 'BridgeDefaultServerResolutionPolicy', cardinality: '0..1', direction: 'downward' },
+  { from: 'ClientTransportMux', relation: 'projects_rtc_ready_state_via', to: 'TraversalWebRtcReadyStateProjection', cardinality: '0..16', direction: 'downward' },
+  { from: 'ClientTransportMux', relation: 'detects_rtc_resolved_route_via', to: 'TraversalWebRtcResolvedRoutePolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'ClientTransportMux', relation: 'handles_rtc_conn_state_via', to: 'TraversalWebRtcConnectionStatePolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'ClientTransportMux', relation: 'routes_rtc_signal_frame_via', to: 'TraversalWebRtcSignalFramePolicy', cardinality: '0..64', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'verifies', to: 'Gate', cardinality: '1..*', direction: 'forward' },
 ]);
