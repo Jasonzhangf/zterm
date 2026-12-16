@@ -78,13 +78,21 @@ test("full-repo gate rejects runtime FixedChips regressions and forbidden layer 
     writeFixture(
       fixture,
       "packages/daemon-lite/src/operators/extra.rs",
-      "use pipeline_runtime::ontology::FixedChips;\n",
+      "use pipeline_runtime::ontology::FixedChips;\n#[compile_chips]\nfn hollow() -> impl CompositeChip<(), u32, u32> {}\n",
+    );
+    writeFixture(
+      fixture,
+      "android/src/lib/hollow-chips.ts",
+      "export const bad: CompositeChip<undefined, number, number> = null as never;\n",
     );
 
     const broken = checkRepoAppsdkGovernance(fixture, { runExternalTools: false });
     assert.equal(broken.ok, false);
     assert.ok(broken.errors.some((e) => e.includes('forbidden layer directory "adapters"')));
     assert.ok(broken.errors.some((e) => e.includes("legacy runtime FixedChips slot")));
+    assert.ok(broken.errors.some((e) => e.includes("untyped #[compile_chips]")));
+    assert.ok(broken.errors.some((e) => e.includes("hollow () slot in Rust CompositeChip")));
+    assert.ok(broken.errors.some((e) => e.includes("hollow undefined, number, number slot in TypeScript CompositeChip")));
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

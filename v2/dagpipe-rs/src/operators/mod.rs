@@ -306,10 +306,30 @@ pub fn execute_v2_sese_graph(graph_id: &str, payload: Value) -> Result<Value, St
 }
 
 // ---------------------------------------------------------------------------
-// 5 OnceLock-Compiled `CompositeChip` (`#[compile_chips(typed)]`) Linear Chains for V2 Core Flows
+// 5 Compile-Time 4-Slot `CompositeChip` (`#[compile_chips(typed)]`) Linear Chains for V2 Core Flows
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
+pub struct TerminalAdmissionColdPolicy {
+    pub route_channel: &'static str,
+    pub route_target: &'static str,
+    pub required_binding_population: usize,
+    pub stale_generation_err: &'static str,
+    pub link_unavailable_err: &'static str,
+    pub target_mismatch_err: &'static str,
+}
+
+pub const DEFAULT_TERMINAL_ADMISSION_COLD_POLICY: TerminalAdmissionColdPolicy =
+    TerminalAdmissionColdPolicy {
+        route_channel: "sse_v2",
+        route_target: "terminal.stream_and_input",
+        required_binding_population: 1,
+        stale_generation_err: "BINDING_GENERATION_STALE",
+        link_unavailable_err: "TERMINAL_TARGET_BINDING_UNAVAILABLE",
+        target_mismatch_err: "TERMINAL_TARGET_IDENTITY_MISMATCH",
+    };
+
+#[derive(Debug, Clone, Copy)]
 pub struct TerminalAdmissionContext {
     pub caller_authenticated: bool,
     pub workspace_authorized: bool,
@@ -319,67 +339,130 @@ pub struct TerminalAdmissionContext {
     pub target_matches_binding: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
+struct CallerVerifiedAdmission(TerminalAdmissionContext);
+
+#[derive(Debug, Clone, Copy)]
+struct GenerationVerifiedAdmission(TerminalAdmissionContext);
+
+#[derive(Debug, Clone, Copy)]
+struct LinkVerifiedAdmission(TerminalAdmissionContext);
+
+#[derive(Debug, Clone, Copy)]
+struct TargetVerifiedAdmission {
+    current_generation: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TerminalAdmissionReceipt {
     pub admitted_generation: u64,
 }
 
-fn chip_term_verify_caller(ctx: &TerminalAdmissionContext, _: ()) -> Result<(), String> {
+fn chip_term_verify_caller(
+    cold: &TerminalAdmissionColdPolicy,
+    hot: TerminalAdmissionContext,
+) -> Result<CallerVerifiedAdmission, String> {
     let facts = ontology::V2AuthFacts {
-        v2_authenticated: ctx.caller_authenticated,
-        accounts_session_valid: ctx.caller_authenticated,
-        scope_authorized: ctx.workspace_authorized,
+        v2_authenticated: hot.caller_authenticated,
+        accounts_session_valid: hot.caller_authenticated,
+        scope_authorized: hot.workspace_authorized,
     };
-    ontology::authorize_v2_route("sse_v2", "terminal.stream_and_input", &facts)
+    ontology::authorize_v2_route(cold.route_channel, cold.route_target, &facts)
         .map_err(str::to_owned)?;
-    Ok(())
+    Ok(CallerVerifiedAdmission(hot))
 }
 
-fn chip_term_check_generation(ctx: &TerminalAdmissionContext, _: ()) -> Result<(), String> {
+fn chip_term_check_generation(
+    cold: &TerminalAdmissionColdPolicy,
+    CallerVerifiedAdmission(hot): CallerVerifiedAdmission,
+) -> Result<GenerationVerifiedAdmission, String> {
     let chip = ontology::peer_binding_chip().map_err(str::to_owned)?;
-    chip.population.check_count(1).map_err(str::to_owned)?;
-    if ctx.current_generation != ctx.expected_generation {
-        return Err("BINDING_GENERATION_STALE".into());
+    chip.population
+        .check_count(cold.required_binding_population)
+        .map_err(str::to_owned)?;
+    if hot.current_generation != hot.expected_generation {
+        return Err(cold.stale_generation_err.into());
     }
-    Ok(())
+    Ok(GenerationVerifiedAdmission(hot))
 }
 
-fn chip_term_check_link(ctx: &TerminalAdmissionContext, _: ()) -> Result<(), String> {
-    if !ctx.link_fresh_and_verified {
-        return Err("TERMINAL_TARGET_BINDING_UNAVAILABLE".into());
+fn chip_term_check_link(
+    cold: &TerminalAdmissionColdPolicy,
+    GenerationVerifiedAdmission(hot): GenerationVerifiedAdmission,
+) -> Result<LinkVerifiedAdmission, String> {
+    if !hot.link_fresh_and_verified {
+        return Err(cold.link_unavailable_err.into());
     }
-    Ok(())
+    Ok(LinkVerifiedAdmission(hot))
 }
 
-fn chip_term_check_target(ctx: &TerminalAdmissionContext, _: ()) -> Result<(), String> {
-    if !ctx.target_matches_binding {
-        return Err("TERMINAL_TARGET_IDENTITY_MISMATCH".into());
+fn chip_term_check_target(
+    cold: &TerminalAdmissionColdPolicy,
+    LinkVerifiedAdmission(hot): LinkVerifiedAdmission,
+) -> Result<TargetVerifiedAdmission, String> {
+    if !hot.target_matches_binding {
+        return Err(cold.target_mismatch_err.into());
     }
-    Ok(())
+    Ok(TargetVerifiedAdmission {
+        current_generation: hot.current_generation,
+    })
 }
 
 fn chip_term_emit_receipt(
-    ctx: &TerminalAdmissionContext,
-    _: (),
+    _cold: &TerminalAdmissionColdPolicy,
+    verified: TargetVerifiedAdmission,
 ) -> Result<TerminalAdmissionReceipt, String> {
     Ok(TerminalAdmissionReceipt {
-        admitted_generation: ctx.current_generation,
+        admitted_generation: verified.current_generation,
     })
 }
 
 #[compile_chips(typed)]
-fn terminal_admission_pipeline(
-) -> impl CompositeChip<TerminalAdmissionContext, (), TerminalAdmissionReceipt> {
+fn terminal_admission_pipeline() -> impl CompositeChip<
+    TerminalAdmissionColdPolicy,
+    TerminalAdmissionContext,
+    TerminalAdmissionReceipt,
+> {
     StaticChain::bind_chips(
         "v2.terminal.admission",
         "request",
         "admitted",
         [
-            Chip::new("verify_caller_scope", "request", "caller_verified", Effect::Read, chip_term_verify_caller),
-            Chip::new("verify_binding_generation", "caller_verified", "generation_checked", Effect::Read, chip_term_check_generation),
-            Chip::new("verify_machine_link", "generation_checked", "link_verified", Effect::Read, chip_term_check_link),
-            Chip::new("verify_exact_catalog_target", "link_verified", "target_verified", Effect::Read, chip_term_check_target),
-            Chip::new("produce_admission_receipt", "target_verified", "admitted", Effect::Pure, chip_term_emit_receipt),
+            Chip::new(
+                "verify_caller_scope",
+                "request",
+                "caller_verified",
+                Effect::Read,
+                chip_term_verify_caller,
+            ),
+            Chip::new(
+                "verify_binding_generation",
+                "caller_verified",
+                "generation_checked",
+                Effect::Read,
+                chip_term_check_generation,
+            ),
+            Chip::new(
+                "verify_machine_link",
+                "generation_checked",
+                "link_verified",
+                Effect::Read,
+                chip_term_check_link,
+            ),
+            Chip::new(
+                "verify_exact_catalog_target",
+                "link_verified",
+                "target_verified",
+                Effect::Read,
+                chip_term_check_target,
+            ),
+            Chip::new(
+                "produce_admission_receipt",
+                "target_verified",
+                "admitted",
+                Effect::Pure,
+                chip_term_emit_receipt,
+            ),
         ],
     )
 }
@@ -387,112 +470,235 @@ fn terminal_admission_pipeline(
 pub fn run_terminal_admission(
     ctx: &TerminalAdmissionContext,
 ) -> Result<TerminalAdmissionReceipt, String> {
-    terminal_admission_pipeline().run(ctx, ())
+    terminal_admission_pipeline().run(&DEFAULT_TERMINAL_ADMISSION_COLD_POLICY, *ctx)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
+pub struct MachineLinkConnectColdPolicy {
+    pub max_links_override: Option<usize>,
+    pub unauthorized_err: &'static str,
+    pub peer_mismatch_err: &'static str,
+}
+
+pub const DEFAULT_MACHINE_LINK_CONNECT_COLD_POLICY: MachineLinkConnectColdPolicy =
+    MachineLinkConnectColdPolicy {
+        max_links_override: None,
+        unauthorized_err: "WORKSPACE_FORBIDDEN",
+        peer_mismatch_err: "peer_identity_mismatch",
+    };
+
+#[derive(Debug, Clone, Copy)]
 pub struct MachineLinkConnectContext {
     pub account_authorized: bool,
     pub peer_identity_verified: bool,
     pub next_account_link_count: usize,
 }
 
-fn chip_link_authorize(ctx: &MachineLinkConnectContext, _: ()) -> Result<(), String> {
-    if !ctx.account_authorized {
-        return Err("WORKSPACE_FORBIDDEN".into());
-    }
-    Ok(())
+#[derive(Debug, Clone, Copy)]
+struct AuthorizedLinkConnect(MachineLinkConnectContext);
+
+#[derive(Debug, Clone, Copy)]
+struct CapacityCheckedLinkConnect(MachineLinkConnectContext);
+
+#[derive(Debug, Clone, Copy)]
+struct HandshakeVerifiedLinkConnect {
+    next_account_link_count: usize,
 }
 
-fn chip_link_capacity(ctx: &MachineLinkConnectContext, _: ()) -> Result<(), String> {
+fn chip_link_authorize(
+    cold: &MachineLinkConnectColdPolicy,
+    hot: MachineLinkConnectContext,
+) -> Result<AuthorizedLinkConnect, String> {
+    if !hot.account_authorized {
+        return Err(cold.unauthorized_err.into());
+    }
+    Ok(AuthorizedLinkConnect(hot))
+}
+
+fn chip_link_capacity(
+    cold: &MachineLinkConnectColdPolicy,
+    AuthorizedLinkConnect(hot): AuthorizedLinkConnect,
+) -> Result<CapacityCheckedLinkConnect, String> {
+    if let Some(cap) = cold.max_links_override {
+        if hot.next_account_link_count > cap {
+            return Err("ONTOLOGY_CARDINALITY_MISMATCH".into());
+        }
+    }
     ontology::machine_link_chip()
         .map_err(str::to_owned)?
         .population
-        .check_count(ctx.next_account_link_count)
+        .check_count(hot.next_account_link_count)
         .map_err(str::to_owned)?;
-    Ok(())
+    Ok(CapacityCheckedLinkConnect(hot))
 }
 
-fn chip_link_handshake(ctx: &MachineLinkConnectContext, _: ()) -> Result<(), String> {
-    if !ctx.peer_identity_verified {
-        return Err("peer_identity_mismatch".into());
+fn chip_link_handshake(
+    cold: &MachineLinkConnectColdPolicy,
+    CapacityCheckedLinkConnect(hot): CapacityCheckedLinkConnect,
+) -> Result<HandshakeVerifiedLinkConnect, String> {
+    if !hot.peer_identity_verified {
+        return Err(cold.peer_mismatch_err.into());
     }
-    Ok(())
+    Ok(HandshakeVerifiedLinkConnect {
+        next_account_link_count: hot.next_account_link_count,
+    })
 }
 
-fn chip_link_commit(ctx: &MachineLinkConnectContext, _: ()) -> Result<usize, String> {
-    Ok(ctx.next_account_link_count)
+fn chip_link_commit(
+    _cold: &MachineLinkConnectColdPolicy,
+    verified: HandshakeVerifiedLinkConnect,
+) -> Result<usize, String> {
+    Ok(verified.next_account_link_count)
 }
 
 #[compile_chips(typed)]
-fn machine_link_connect_pipeline() -> impl CompositeChip<MachineLinkConnectContext, (), usize> {
+fn machine_link_connect_pipeline(
+) -> impl CompositeChip<MachineLinkConnectColdPolicy, MachineLinkConnectContext, usize> {
     StaticChain::bind_chips(
         "v2.machine.link_connect",
         "request",
         "connected",
         [
-            Chip::new("authorize_machine_caller", "request", "authorized", Effect::Read, chip_link_authorize),
-            Chip::new("enforce_account_link_cardinality", "authorized", "capacity_checked", Effect::Read, chip_link_capacity),
-            Chip::new("verify_peer_daemon_identity", "capacity_checked", "handshake_verified", Effect::External, chip_link_handshake),
-            Chip::new("commit_machine_link", "handshake_verified", "connected", Effect::Write, chip_link_commit),
+            Chip::new(
+                "authorize_machine_caller",
+                "request",
+                "authorized",
+                Effect::Read,
+                chip_link_authorize,
+            ),
+            Chip::new(
+                "enforce_account_link_cardinality",
+                "authorized",
+                "capacity_checked",
+                Effect::Read,
+                chip_link_capacity,
+            ),
+            Chip::new(
+                "verify_peer_daemon_identity",
+                "capacity_checked",
+                "handshake_verified",
+                Effect::External,
+                chip_link_handshake,
+            ),
+            Chip::new(
+                "commit_machine_link",
+                "handshake_verified",
+                "connected",
+                Effect::Write,
+                chip_link_commit,
+            ),
         ],
     )
 }
 
 pub fn run_machine_link_connect(ctx: &MachineLinkConnectContext) -> Result<usize, String> {
-    machine_link_connect_pipeline().run(ctx, ())
+    machine_link_connect_pipeline().run(&DEFAULT_MACHINE_LINK_CONNECT_COLD_POLICY, *ctx)
 }
 
 #[derive(Debug, Clone)]
+pub struct DeliverySubmitColdPolicy {
+    pub max_attempts_override: Option<usize>,
+    pub initial_state: ontology::DeliveryReceiptState,
+    pub transition_event: ontology::DeliveryReceiptEvent,
+}
+
+pub const DEFAULT_DELIVERY_SUBMIT_COLD_POLICY: DeliverySubmitColdPolicy =
+    DeliverySubmitColdPolicy {
+        max_attempts_override: None,
+        initial_state: ontology::DeliveryReceiptState::Accepted,
+        transition_event: ontology::DeliveryReceiptEvent::RecordRemoteStored,
+    };
+
+#[derive(Debug, Clone, Copy)]
 pub struct DeliverySubmitContext {
     pub within_deadline: bool,
     pub next_attempt_count: usize,
 }
 
-fn chip_delivery_check_attempts(ctx: &DeliverySubmitContext, _: ()) -> Result<(), String> {
+#[derive(Debug, Clone, Copy)]
+struct BoundedDeliverySubmit {
+    within_deadline: bool,
+}
+
+#[derive(Debug, Clone)]
+struct TransitionedDeliverySubmit(ontology::DeliveryReceiptState);
+
+fn chip_delivery_check_attempts(
+    cold: &DeliverySubmitColdPolicy,
+    hot: DeliverySubmitContext,
+) -> Result<BoundedDeliverySubmit, String> {
+    if let Some(cap) = cold.max_attempts_override {
+        if hot.next_attempt_count > cap {
+            return Err("ONTOLOGY_CARDINALITY_MISMATCH".into());
+        }
+    }
     ontology::delivery_attempt_chip()
         .map_err(str::to_owned)?
         .population
-        .check_count(ctx.next_attempt_count)
+        .check_count(hot.next_attempt_count)
         .map_err(str::to_owned)?;
-    Ok(())
+    Ok(BoundedDeliverySubmit {
+        within_deadline: hot.within_deadline,
+    })
 }
 
 fn chip_delivery_step_receipt(
-    ctx: &DeliverySubmitContext,
-    _: (),
-) -> Result<ontology::DeliveryReceiptState, String> {
-    ontology::delivery_attempt_chip()
+    cold: &DeliverySubmitColdPolicy,
+    bounded: BoundedDeliverySubmit,
+) -> Result<TransitionedDeliverySubmit, String> {
+    let next = ontology::delivery_attempt_chip()
         .map_err(str::to_owned)?
         .receipt_transitions
         .transition(
-            ontology::DeliveryReceiptState::Accepted,
-            ontology::DeliveryReceiptEvent::RecordRemoteStored,
+            cold.initial_state.clone(),
+            cold.transition_event.clone(),
             &ontology::DeliveryReceiptFacts {
-                within_deadline: ctx.within_deadline,
+                within_deadline: bounded.within_deadline,
             },
         )
-        .map_err(str::to_owned)
+        .map_err(str::to_owned)?;
+    Ok(TransitionedDeliverySubmit(next))
 }
 
 fn chip_delivery_commit(
-    _ctx: &DeliverySubmitContext,
-    next: ontology::DeliveryReceiptState,
+    _cold: &DeliverySubmitColdPolicy,
+    TransitionedDeliverySubmit(next): TransitionedDeliverySubmit,
 ) -> Result<ontology::DeliveryReceiptState, String> {
     Ok(next)
 }
 
 #[compile_chips(typed)]
-fn delivery_submit_pipeline(
-) -> impl CompositeChip<DeliverySubmitContext, (), ontology::DeliveryReceiptState> {
+fn delivery_submit_pipeline() -> impl CompositeChip<
+    DeliverySubmitColdPolicy,
+    DeliverySubmitContext,
+    ontology::DeliveryReceiptState,
+> {
     StaticChain::bind_chips(
         "v2.delivery.submit",
         "request",
         "remote_stored",
         [
-            Chip::new("enforce_attempt_cardinality", "request", "attempt_bounded", Effect::Read, chip_delivery_check_attempts),
-            Chip::new("transition_receipt_stage", "attempt_bounded", "receipt_transitioned", Effect::Pure, chip_delivery_step_receipt),
-            Chip::new("persist_delivery_receipt", "receipt_transitioned", "remote_stored", Effect::Write, chip_delivery_commit),
+            Chip::new(
+                "enforce_attempt_cardinality",
+                "request",
+                "attempt_bounded",
+                Effect::Read,
+                chip_delivery_check_attempts,
+            ),
+            Chip::new(
+                "transition_receipt_stage",
+                "attempt_bounded",
+                "receipt_transitioned",
+                Effect::Pure,
+                chip_delivery_step_receipt,
+            ),
+            Chip::new(
+                "persist_delivery_receipt",
+                "receipt_transitioned",
+                "remote_stored",
+                Effect::Write,
+                chip_delivery_commit,
+            ),
         ],
     )
 }
@@ -500,8 +706,17 @@ fn delivery_submit_pipeline(
 pub fn run_delivery_submit(
     ctx: &DeliverySubmitContext,
 ) -> Result<ontology::DeliveryReceiptState, String> {
-    delivery_submit_pipeline().run(ctx, ())
+    delivery_submit_pipeline().run(&DEFAULT_DELIVERY_SUBMIT_COLD_POLICY, *ctx)
 }
+
+#[derive(Debug, Clone, Copy)]
+pub struct TicketWriteColdPolicy {
+    pub max_goal_ops_override: Option<usize>,
+}
+
+pub const DEFAULT_TICKET_WRITE_COLD_POLICY: TicketWriteColdPolicy = TicketWriteColdPolicy {
+    max_goal_ops_override: None,
+};
 
 #[derive(Debug, Clone)]
 pub struct TicketWriteContext {
@@ -512,99 +727,192 @@ pub struct TicketWriteContext {
     pub initial_state: ontology::TicketOpState,
 }
 
-fn chip_ticket_bound(ctx: &TicketWriteContext, _: ()) -> Result<(), String> {
+#[derive(Debug, Clone)]
+struct BoundedTicketWrite(TicketWriteContext);
+
+#[derive(Debug, Clone)]
+struct TransitionedTicketWrite(ontology::TicketOpState);
+
+fn chip_ticket_bound(
+    cold: &TicketWriteColdPolicy,
+    hot: TicketWriteContext,
+) -> Result<BoundedTicketWrite, String> {
+    if let Some(cap) = cold.max_goal_ops_override {
+        if hot.next_goal_op_count > cap {
+            return Err("ONTOLOGY_CARDINALITY_MISMATCH".into());
+        }
+    }
     ontology::ticket_operation_chip()
         .map_err(str::to_owned)?
         .population
-        .check_count(ctx.next_goal_op_count)
+        .check_count(hot.next_goal_op_count)
         .map_err(str::to_owned)?;
-    Ok(())
+    Ok(BoundedTicketWrite(hot))
 }
 
 fn chip_ticket_transition(
-    ctx: &TicketWriteContext,
-    _: (),
-) -> Result<ontology::TicketOpState, String> {
-    ontology::ticket_operation_chip()
+    _cold: &TicketWriteColdPolicy,
+    BoundedTicketWrite(hot): BoundedTicketWrite,
+) -> Result<TransitionedTicketWrite, String> {
+    let next = ontology::ticket_operation_chip()
         .map_err(str::to_owned)?
         .transitions
         .transition(
-            ctx.initial_state,
-            ctx.event,
+            hot.initial_state,
+            hot.event,
             &ontology::TicketOpFacts {
-                has_attribution_evidence: ctx.has_attribution_evidence,
-                is_state_mutation: ctx.is_state_mutation,
+                has_attribution_evidence: hot.has_attribution_evidence,
+                is_state_mutation: hot.is_state_mutation,
             },
         )
-        .map_err(str::to_owned)
+        .map_err(str::to_owned)?;
+    Ok(TransitionedTicketWrite(next))
 }
 
 fn chip_ticket_commit(
-    _ctx: &TicketWriteContext,
-    next: ontology::TicketOpState,
+    _cold: &TicketWriteColdPolicy,
+    TransitionedTicketWrite(next): TransitionedTicketWrite,
 ) -> Result<ontology::TicketOpState, String> {
     Ok(next)
 }
 
 #[compile_chips(typed)]
-fn ticket_write_pipeline() -> impl CompositeChip<TicketWriteContext, (), ontology::TicketOpState> {
+fn ticket_write_pipeline(
+) -> impl CompositeChip<TicketWriteColdPolicy, TicketWriteContext, ontology::TicketOpState> {
     StaticChain::bind_chips(
         "v2.tickets.write_operation",
         "request",
         "committed",
         [
-            Chip::new("enforce_goal_operation_cardinality", "request", "bounded", Effect::Read, chip_ticket_bound),
-            Chip::new("evaluate_ticket_op_transition", "bounded", "transitioned", Effect::Pure, chip_ticket_transition),
-            Chip::new("commit_ticket_operation", "transitioned", "committed", Effect::Write, chip_ticket_commit),
+            Chip::new(
+                "enforce_goal_operation_cardinality",
+                "request",
+                "bounded",
+                Effect::Read,
+                chip_ticket_bound,
+            ),
+            Chip::new(
+                "evaluate_ticket_op_transition",
+                "bounded",
+                "transitioned",
+                Effect::Pure,
+                chip_ticket_transition,
+            ),
+            Chip::new(
+                "commit_ticket_operation",
+                "transitioned",
+                "committed",
+                Effect::Write,
+                chip_ticket_commit,
+            ),
         ],
     )
 }
 
 pub fn run_ticket_write(ctx: &TicketWriteContext) -> Result<ontology::TicketOpState, String> {
-    ticket_write_pipeline().run(ctx, ())
+    ticket_write_pipeline().run(&DEFAULT_TICKET_WRITE_COLD_POLICY, ctx.clone())
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
+pub struct BoardProjectionColdPolicy {
+    pub max_tickets_override: Option<usize>,
+    pub forbidden_err: &'static str,
+}
+
+pub const DEFAULT_BOARD_PROJECTION_COLD_POLICY: BoardProjectionColdPolicy =
+    BoardProjectionColdPolicy {
+        max_tickets_override: None,
+        forbidden_err: "BOARD_SCOPE_FORBIDDEN",
+    };
+
+#[derive(Debug, Clone, Copy)]
 pub struct BoardProjectionContext {
     pub scope_authorized: bool,
     pub projected_ticket_count: usize,
 }
 
-fn chip_board_auth(ctx: &BoardProjectionContext, _: ()) -> Result<(), String> {
-    if !ctx.scope_authorized {
-        return Err("BOARD_SCOPE_FORBIDDEN".into());
-    }
-    Ok(())
+#[derive(Debug, Clone, Copy)]
+struct AuthorizedBoardProjection {
+    projected_ticket_count: usize,
 }
 
-fn chip_board_cardinality(ctx: &BoardProjectionContext, _: ()) -> Result<(), String> {
+#[derive(Debug, Clone, Copy)]
+struct BoundedBoardProjection {
+    projected_ticket_count: usize,
+}
+
+fn chip_board_auth(
+    cold: &BoardProjectionColdPolicy,
+    hot: BoardProjectionContext,
+) -> Result<AuthorizedBoardProjection, String> {
+    if !hot.scope_authorized {
+        return Err(cold.forbidden_err.into());
+    }
+    Ok(AuthorizedBoardProjection {
+        projected_ticket_count: hot.projected_ticket_count,
+    })
+}
+
+fn chip_board_cardinality(
+    cold: &BoardProjectionColdPolicy,
+    auth: AuthorizedBoardProjection,
+) -> Result<BoundedBoardProjection, String> {
+    if let Some(cap) = cold.max_tickets_override {
+        if auth.projected_ticket_count > cap {
+            return Err("ONTOLOGY_CARDINALITY_MISMATCH".into());
+        }
+    }
     ontology::board_projection_relation()
         .map_err(str::to_owned)?
-        .check_count(ctx.projected_ticket_count)
+        .check_count(auth.projected_ticket_count)
         .map_err(str::to_owned)?;
-    Ok(())
+    Ok(BoundedBoardProjection {
+        projected_ticket_count: auth.projected_ticket_count,
+    })
 }
 
-fn chip_board_emit(ctx: &BoardProjectionContext, _: ()) -> Result<usize, String> {
-    Ok(ctx.projected_ticket_count)
+fn chip_board_emit(
+    _cold: &BoardProjectionColdPolicy,
+    bounded: BoundedBoardProjection,
+) -> Result<usize, String> {
+    Ok(bounded.projected_ticket_count)
 }
 
 #[compile_chips(typed)]
-fn board_projection_pipeline() -> impl CompositeChip<BoardProjectionContext, (), usize> {
+fn board_projection_pipeline(
+) -> impl CompositeChip<BoardProjectionColdPolicy, BoardProjectionContext, usize> {
     StaticChain::bind_chips(
         "v2.board.top_five_projection",
         "request",
         "projected",
         [
-            Chip::new("verify_manager_scope", "request", "authorized", Effect::Read, chip_board_auth),
-            Chip::new("enforce_top_five_cardinality", "authorized", "top_five_checked", Effect::Pure, chip_board_cardinality),
-            Chip::new("emit_goal_section", "top_five_checked", "projected", Effect::Pure, chip_board_emit),
+            Chip::new(
+                "verify_manager_scope",
+                "request",
+                "authorized",
+                Effect::Read,
+                chip_board_auth,
+            ),
+            Chip::new(
+                "enforce_top_five_cardinality",
+                "authorized",
+                "top_five_checked",
+                Effect::Pure,
+                chip_board_cardinality,
+            ),
+            Chip::new(
+                "emit_goal_section",
+                "top_five_checked",
+                "projected",
+                Effect::Pure,
+                chip_board_emit,
+            ),
         ],
     )
 }
 
 pub fn run_board_projection(ctx: &BoardProjectionContext) -> Result<usize, String> {
-    board_projection_pipeline().run(ctx, ())
+    board_projection_pipeline().run(&DEFAULT_BOARD_PROJECTION_COLD_POLICY, *ctx)
 }
 
 pub fn inspect_v2_dagpipe() -> Result<Value, String> {
@@ -840,6 +1148,25 @@ mod tests {
                 target_matches_binding: true,
             }),
             Err("BINDING_GENERATION_STALE".to_owned())
+        );
+
+        // 6. Cold-Policy swap flips board & machine-link cardinality without modifying chip logic
+        assert!(std::mem::size_of::<TerminalAdmissionContext>() <= 32);
+        assert!(std::mem::size_of::<MachineLinkConnectContext>() <= 16);
+        assert!(std::mem::size_of::<BoardProjectionContext>() <= 16);
+        let strict_board_cold = BoardProjectionColdPolicy {
+            max_tickets_override: Some(3),
+            ..DEFAULT_BOARD_PROJECTION_COLD_POLICY
+        };
+        assert_eq!(
+            board_projection_pipeline().run(
+                &strict_board_cold,
+                BoardProjectionContext {
+                    scope_authorized: true,
+                    projected_ticket_count: 4,
+                }
+            ),
+            Err("ONTOLOGY_CARDINALITY_MISMATCH".to_owned())
         );
     }
 }
