@@ -3,6 +3,16 @@ import { createRequire } from 'node:module';
 import { homedir, arch as processArch, platform as processPlatform } from 'node:os';
 import { basename, isAbsolute, join, resolve, win32 } from 'node:path';
 import {
+  CLI_DAEMON_NATIVE_PROBE_CHIPS,
+  CLI_DAEMON_NATIVE_PROBE_TABLE,
+  CLI_DAEMON_PAYLOAD_COMPAT_CHIPS,
+  CLI_DAEMON_PAYLOAD_COMPAT_TABLE,
+  CLI_DAEMON_PUBLIC_MANIFEST_CHIPS,
+  CLI_DAEMON_PUBLIC_MANIFEST_TABLE,
+  CLI_DAEMON_READONLY_PREFLIGHT_CHIPS,
+  CLI_DAEMON_READONLY_PREFLIGHT_TABLE,
+} from './operators/cli-daemon-management-chips.js';
+import {
   DEFAULT_NPM_REGISTRY,
   resolveNpmGlobalPrefix,
   spawnProcess,
@@ -197,43 +207,43 @@ function validatePublicManifest(
   manifest: DaemonPublicManifest,
   requestedVersion?: string,
 ): PublicError | undefined {
-  if (
-    manifest.name !== DAEMON_PACKAGE_NAME ||
-    typeof manifest.version !== 'string' ||
-    !manifest.bin ||
-    typeof manifest.bin['zterm-daemon'] !== 'string' ||
-    typeof manifest.bin.wterm !== 'string'
-  ) {
-    return publicError(
-      'daemon_public_package_manifest_invalid',
-      'daemon public package manifest is missing name, version, or official bins',
-    );
-  }
-  if (requestedVersion && requestedVersion !== 'latest' && manifest.version !== requestedVersion) {
-    return publicError(
-      'daemon_package_version_mismatch',
-      `requested daemon ${requestedVersion}, installed public package ${manifest.version}`,
-    );
-  }
   const optionalDependencies = manifest.optionalDependencies ?? {};
   const expectedPayloads = Object.values(DAEMON_PAYLOAD_PACKAGES).sort();
   const actualPayloads = Object.keys(optionalDependencies).sort();
-  if (
-    JSON.stringify(actualPayloads) !== JSON.stringify(expectedPayloads) ||
-    Object.values(optionalDependencies).some((version) => version !== manifest.version)
-  ) {
-    return publicError(
-      'daemon_optional_dependencies_invalid',
+  const decision = CLI_DAEMON_PUBLIC_MANIFEST_CHIPS.run(
+    CLI_DAEMON_PUBLIC_MANIFEST_TABLE,
+    {
+      packageNameMatches: manifest.name === DAEMON_PACKAGE_NAME,
+      hasVersionString: typeof manifest.version === 'string',
+      hasZtermDaemonBin:
+        Boolean(manifest.bin) && typeof manifest.bin?.['zterm-daemon'] === 'string',
+      hasWtermBin:
+        Boolean(manifest.bin) && typeof manifest.bin?.wterm === 'string',
+      requestedVersion,
+      manifestVersion:
+        typeof manifest.version === 'string' ? manifest.version : undefined,
+      optionalPayloadsMatchExpectedSet:
+        JSON.stringify(actualPayloads) === JSON.stringify(expectedPayloads),
+      allOptionalPayloadsMatchManifestVersion: !Object.values(
+        optionalDependencies,
+      ).some((version) => version !== manifest.version),
+      runtimeDependencyCount: Object.keys(manifest.dependencies ?? {}).length,
+    },
+  );
+  if (!decision.errorCode) {
+    return undefined;
+  }
+  const messageByCode: Record<typeof decision.errorCode, string> = {
+    daemon_public_package_manifest_invalid:
+      'daemon public package manifest is missing name, version, or official bins',
+    daemon_package_version_mismatch:
+      `requested daemon ${requestedVersion}, installed public package ${manifest.version}`,
+    daemon_optional_dependencies_invalid:
       `daemon public package must declare exactly ${expectedPayloads.join(', ')} at ${manifest.version}`,
-    );
-  }
-  if (Object.keys(manifest.dependencies ?? {}).length > 0) {
-    return publicError(
-      'daemon_public_package_dependencies_invalid',
+    daemon_public_package_dependencies_invalid:
       'daemon public package must not declare regular runtime dependencies',
-    );
-  }
-  return undefined;
+  };
+  return publicError(decision.errorCode, messageByCode[decision.errorCode]);
 }
 
 interface ResolvedDaemonPayload {
@@ -269,67 +279,63 @@ function resolveDaemonPayload(
   }
   const payloadRoot = resolve(manifestPath, '..');
   const payloadPackage = readJson<{ name?: string; version?: string }>(manifestPath);
-  if (
-    !payloadPackage ||
-    payloadPackage.name !== payloadName ||
-    payloadPackage.version !== publicManifest.version
-  ) {
-    return publicError(
-      'daemon_payload_identity_mismatch',
-      `installed payload must be ${payloadName}@${publicManifest.version}`,
-    );
-  }
-
-  const manifest = readJson<DaemonPackageManifest>(join(payloadRoot, 'zterm-package.json'));
-  if (!manifest) {
-    return publicError(
-      'daemon_payload_manifest_missing',
-      `daemon payload has no readable manifest at ${join(payloadRoot, 'zterm-package.json')}`,
-    );
-  }
-  if (
-    manifest.schemaVersion !== 1 ||
-    manifest.package?.name !== payloadName ||
-    manifest.package?.version !== publicManifest.version
-  ) {
-    return publicError(
-      'daemon_package_manifest_invalid',
-      `daemon payload manifest must identify ${payloadName}@${publicManifest.version}`,
-    );
-  }
-  if (manifest.platform?.os !== platform || manifest.platform?.arch !== arch) {
-    return publicError(
-      'daemon_platform_mismatch',
-      `daemon payload targets ${manifest.platform?.os}-${manifest.platform?.arch}; current host is ${platform}-${arch}`,
-    );
-  }
-  if (!nodeVersionAtLeast(nodeVersion, manifest.platform?.node?.minimum ?? '')) {
-    return publicError(
-      'daemon_node_version_mismatch',
-      `daemon payload requires Node ${manifest.platform?.node?.minimum}; current Node is ${nodeVersion}`,
-    );
-  }
-  if (manifest.platform?.node?.abi !== nodeAbi) {
-    return publicError(
-      'daemon_node_abi_mismatch',
-      `daemon payload targets Node ABI ${manifest.platform?.node?.abi}; current ABI is ${nodeAbi}`,
-    );
-  }
-
-  const declaredComponents = new Set(manifest.runtimeComponents ?? []);
-  const missingComponent = daemonPayloadComponents(platform, arch).find(
-    (component) =>
-      !declaredComponents.has(component) ||
-      isAbsolute(component) ||
-      !existsSync(join(payloadRoot, component)),
+  const manifestPathJson = join(payloadRoot, 'zterm-package.json');
+  const manifest = readJson<DaemonPackageManifest>(manifestPathJson);
+  const declaredComponents = new Set(manifest?.runtimeComponents ?? []);
+  const missingComponent = manifest
+    ? daemonPayloadComponents(platform, arch).find(
+        (component) =>
+          !declaredComponents.has(component) ||
+          isAbsolute(component) ||
+          !existsSync(join(payloadRoot, component)),
+      )
+    : undefined;
+  const decision = CLI_DAEMON_PAYLOAD_COMPAT_CHIPS.run(
+    CLI_DAEMON_PAYLOAD_COMPAT_TABLE,
+    {
+      payloadIdentityMatches:
+        Boolean(payloadPackage)
+        && payloadPackage?.name === payloadName
+        && payloadPackage?.version === publicManifest.version,
+      hasPayloadManifest: Boolean(manifest),
+      schemaVersion:
+        typeof manifest?.schemaVersion === 'number'
+          ? manifest.schemaVersion
+          : null,
+      manifestNameMatchesPayload: manifest?.package?.name === payloadName,
+      manifestVersionMatchesPublic:
+        manifest?.package?.version === publicManifest.version,
+      manifestOsMatchesHost: manifest?.platform?.os === platform,
+      manifestArchMatchesHost: manifest?.platform?.arch === arch,
+      nodeVersionSatisfied: nodeVersionAtLeast(
+        nodeVersion,
+        manifest?.platform?.node?.minimum ?? '',
+      ),
+      manifestNodeAbi: manifest?.platform?.node?.abi,
+      hostNodeAbi: nodeAbi,
+      hasMissingComponent: Boolean(missingComponent),
+    },
   );
-  if (missingComponent) {
-    return publicError(
-      'daemon_runtime_component_missing',
-      `daemon payload is missing required component: ${missingComponent}`,
-    );
+  if (!decision.errorCode) {
+    return { payloadName, payloadRoot, manifest: manifest! };
   }
-  return { payloadName, payloadRoot, manifest };
+  const messageByCode: Record<typeof decision.errorCode, string> = {
+    daemon_payload_identity_mismatch:
+      `installed payload must be ${payloadName}@${publicManifest.version}`,
+    daemon_payload_manifest_missing:
+      `daemon payload has no readable manifest at ${manifestPathJson}`,
+    daemon_package_manifest_invalid:
+      `daemon payload manifest must identify ${payloadName}@${publicManifest.version}`,
+    daemon_platform_mismatch:
+      `daemon payload targets ${manifest?.platform?.os}-${manifest?.platform?.arch}; current host is ${platform}-${arch}`,
+    daemon_node_version_mismatch:
+      `daemon payload requires Node ${manifest?.platform?.node?.minimum}; current Node is ${nodeVersion}`,
+    daemon_node_abi_mismatch:
+      `daemon payload targets Node ABI ${manifest?.platform?.node?.abi}; current ABI is ${nodeAbi}`,
+    daemon_runtime_component_missing:
+      `daemon payload is missing required component: ${missingComponent}`,
+  };
+  return publicError(decision.errorCode, messageByCode[decision.errorCode]);
 }
 
 async function verifyPayloadNativeLoading(
@@ -357,25 +363,38 @@ load(join(runtimeRoot, 'dagpipe.node'));
     ['-e', loadScript, payload.payloadRoot, platform, arch],
     { signal },
   );
-  if (!successful(loaded)) {
+  const nativeModulesLoaded = successful(loaded);
+  const probe =
+    nativeModulesLoaded && platform === 'darwin'
+      ? await runner(
+          join(payload.payloadRoot, 'support', 'zterm-daemon'),
+          ['--permission-probe'],
+          { signal },
+        )
+      : undefined;
+  const decision = CLI_DAEMON_NATIVE_PROBE_CHIPS.run(
+    CLI_DAEMON_NATIVE_PROBE_TABLE,
+    {
+      nativeModulesLoaded,
+      platform,
+      helperProbeSucceeded: probe ? successful(probe) : false,
+      helperExitCode: probe ? probe.exitCode : null,
+      helperOutputMentionsScreenRecording: probe
+        ? /screen recording permission/i.test(`${probe.stdout}\n${probe.stderr}`)
+        : false,
+    },
+  );
+  if (decision.errorCode === 'daemon_native_load_failed') {
     return publicError(
-      'daemon_native_load_failed',
+      decision.errorCode,
       `daemon native components failed to load with Node ABI ${process.versions.modules}: ${processError(loaded)}`,
     );
   }
-
-  if (platform === 'darwin') {
-    const helper = join(payload.payloadRoot, 'support', 'zterm-daemon');
-    const probe = await runner(helper, ['--permission-probe'], { signal });
-    const permissionDenied =
-      probe.exitCode === 5 &&
-      /screen recording permission/i.test(`${probe.stdout}\n${probe.stderr}`);
-    if (!successful(probe) && !permissionDenied) {
-      return publicError(
-        'daemon_native_helper_incompatible',
-        `Darwin native helper failed its compatibility probe: ${processError(probe)}`,
-      );
-    }
+  if (decision.errorCode === 'daemon_native_helper_incompatible') {
+    return publicError(
+      decision.errorCode,
+      `Darwin native helper failed its compatibility probe: ${probe ? processError(probe) : 'unknown error'}`,
+    );
   }
   return undefined;
 }
@@ -809,21 +828,6 @@ export async function installDaemon(
   };
 }
 
-function preflightReadOnlyCommand(
-  homeDir: string,
-  subcommand: 'status' | 'config',
-): PublicError | undefined {
-  const ztermHome = join(homeDir, '.zterm');
-  const legacyHome = join(homeDir, '.wterm');
-  if (!existsSync(ztermHome) && existsSync(legacyHome)) {
-    return publicError(
-      'legacy_migration_required',
-      `${legacyHome} exists without ${ztermHome}; move or initialize the current configuration before running daemon ${subcommand}`,
-    );
-  }
-  return undefined;
-}
-
 function unavailableCommandResult(
   command: string,
   args: string[],
@@ -849,10 +853,24 @@ async function runReadOnlyDaemonCommand(
   const platform = options.platform ?? processPlatform();
   const packageManager = options.packageManager ?? 'npm';
   const runner = options.runner ?? spawnProcess;
-  const migrationError = preflightReadOnlyCommand(homeDir, subcommand);
-  if (migrationError) {
+  const ztermHome = join(homeDir, '.zterm');
+  const legacyHome = join(homeDir, '.wterm');
+  const migrationPreflight = CLI_DAEMON_READONLY_PREFLIGHT_CHIPS.run(
+    CLI_DAEMON_READONLY_PREFLIGHT_TABLE,
+    {
+      phase: 'migration',
+      hasZtermHome: existsSync(ztermHome),
+      hasLegacyWtermHome: existsSync(legacyHome),
+      hasEntryBinary: false,
+    },
+  );
+  if (migrationPreflight.errorCode === 'legacy_migration_required') {
+    const migrationError = publicError(
+      migrationPreflight.errorCode,
+      `${legacyHome} exists without ${ztermHome}; move or initialize the current configuration before running daemon ${subcommand}`,
+    );
     return {
-      command: daemonGlobalEntryPath(options.prefix ?? join(homeDir, '.zterm'), platform),
+      command: daemonGlobalEntryPath(options.prefix ?? ztermHome, platform),
       args: [subcommand],
       exitCode: null,
       signal: null,
@@ -878,12 +896,21 @@ async function runReadOnlyDaemonCommand(
 
   const entryPath = daemonGlobalEntryPath(prefix, platform);
   const packageRoot = daemonPackageRoot(prefix, platform);
-  if (!existsSync(entryPath)) {
+  const entryPreflight = CLI_DAEMON_READONLY_PREFLIGHT_CHIPS.run(
+    CLI_DAEMON_READONLY_PREFLIGHT_TABLE,
+    {
+      phase: 'entry',
+      hasZtermHome: false,
+      hasLegacyWtermHome: false,
+      hasEntryBinary: existsSync(entryPath),
+    },
+  );
+  if (entryPreflight.errorCode === 'daemon_entry_missing') {
     return unavailableCommandResult(
       entryPath,
       [subcommand],
       publicError(
-        'daemon_entry_missing',
+        entryPreflight.errorCode,
         `official daemon command is not installed at ${entryPath}`,
       ),
     );

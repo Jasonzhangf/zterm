@@ -1198,6 +1198,38 @@ pub const OBJECTS: &[ObjectRule] = &[
         "session_buffer_helpers_chips",
         false,
     ),
+    ObjectRule::new(
+        "SessionHistoryCollabMergePolicy",
+        "groupId",
+        "session-history-storage-chips",
+        "useSessionHistoryStorage",
+        "session_history_storage_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "SessionHistoryGroupAdmissionAndKeyPolicy",
+        "groupId",
+        "session-history-storage-chips",
+        "useSessionHistoryStorage",
+        "session_history_storage_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "SessionHistoryLastOpenedResolutionPolicy",
+        "groupId",
+        "session-history-storage-chips",
+        "useSessionHistoryStorage",
+        "session_history_storage_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "SessionHistoryRemoteTruthPrunePolicy",
+        "groupId",
+        "session-history-storage-chips",
+        "useSessionHistoryStorage",
+        "session_history_storage_chips",
+        false,
+    ),
     ObjectRule::new("Graph", "id", "DAGPipe", "inspectDagpipe", "dagpipe", false),
 ];
 
@@ -2233,6 +2265,34 @@ pub const RELATIONS: &[RelationRule] = &[
         direction: "downward",
     },
     RelationRule {
+        from: "TerminalSessionChannel",
+        relation: "merges_history_collab_via",
+        to: "SessionHistoryCollabMergePolicy",
+        cardinality: "0..12",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "TerminalSessionChannel",
+        relation: "admits_history_group_key_via",
+        to: "SessionHistoryGroupAdmissionAndKeyPolicy",
+        cardinality: "0..12",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "TerminalSessionChannel",
+        relation: "resolves_history_last_opened_via",
+        to: "SessionHistoryLastOpenedResolutionPolicy",
+        cardinality: "0..12",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "TerminalSessionChannel",
+        relation: "prunes_history_remote_truth_via",
+        to: "SessionHistoryRemoteTruthPrunePolicy",
+        cardinality: "0..12",
+        direction: "downward",
+    },
+    RelationRule {
         from: "ClientApp",
         relation: "exposes",
         to: "Graph",
@@ -3017,8 +3077,8 @@ mod tests {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 25);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 149);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 148);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 153);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 152);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 4);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 25);
 

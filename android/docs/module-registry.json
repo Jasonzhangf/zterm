@@ -1044,6 +1044,8 @@
         "src/hooks/useOpenTabRuntime.ts",
         "src/hooks/useOpenTabSessionActions.ts",
         "src/hooks/useSessionDraftStorage.ts",
+        "src/hooks/session-history-storage-chips.ts",
+        "src/hooks/session-history-storage-chips.test.ts",
         "src/hooks/useSessionHistoryStorage.ts",
         "src/hooks/useSessionOpenActions.ts",
         "src/hooks/session-open-actions-types.ts",

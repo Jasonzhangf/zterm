@@ -9,6 +9,7 @@ export * from './connection/types';
 export * from './connection/network-target';
 export * from './connection/connection-target';
 export * from './connection/bridge-settings';
+export * from './connection/bridge-settings-chips';
 export * from './connection/bridge-url';
 export * from './connection/bridge-endpoint';
 export * from './connection/connection-config-share';

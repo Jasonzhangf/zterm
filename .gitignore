@@ -91,3 +91,4 @@ android/native/android/app/src/main/jniLibs/
 # Rust media workspace build artifacts
 rust/target/
 /packages/shared/src/fsm/table-binding.generated.ts
+/.worker-runs/

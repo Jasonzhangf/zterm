@@ -30,6 +30,10 @@ export const SHARED_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'ViewportZoomPan', idField: 'viewportId', authorityStore: 'ui-projection-tables', derivedViews: 'ViewportControls', owner: 'ui-projection-tables', stateful: true },
   { object: 'TransportSession', idField: 'sessionId', authorityStore: 'ui-projection-tables', derivedViews: 'TransportStatus', owner: 'ui-projection-tables', stateful: true },
   { object: 'SessionRuntimeCapability', idField: 'sessionId', authorityStore: 'ui-projection-tables', derivedViews: 'CapabilityView', owner: 'ui-projection-tables', stateful: false },
+  { object: 'BridgeServerNameNormalizationPolicy', idField: 'presetId', authorityStore: 'bridge-settings-chips', derivedViews: 'BridgeServerPreset', owner: 'bridge_settings_chips', stateful: false },
+  { object: 'BridgeServerCanonicalityPolicy', idField: 'presetId', authorityStore: 'bridge-settings-chips', derivedViews: 'CanonicalizedBridgeServers', owner: 'bridge_settings_chips', stateful: false },
+  { object: 'BridgeSessionDrawerFilterModePolicy', idField: 'filterMode', authorityStore: 'bridge-settings-chips', derivedViews: 'SessionDrawerFilterSettings', owner: 'bridge_settings_chips', stateful: false },
+  { object: 'BridgeDefaultServerResolutionPolicy', idField: 'defaultServerId', authorityStore: 'bridge-settings-chips', derivedViews: 'BridgeSettings', owner: 'bridge_settings_chips', stateful: false },
   { object: 'Gate', idField: 'gateId', authorityStore: 'scripts/run-gate.mjs', derivedViews: 'ci-gate', owner: 'governance', stateful: false },
 ]);
 
@@ -62,5 +66,9 @@ export const SHARED_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'SharedRuntime', relation: 'projects', to: 'ViewportZoomPan', cardinality: '0..16', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'projects', to: 'TransportSession', cardinality: '0..64', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'projects', to: 'SessionRuntimeCapability', cardinality: '0..64', direction: 'downward' },
+  { from: 'SharedRuntime', relation: 'normalizes_server_name_via', to: 'BridgeServerNameNormalizationPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'SharedRuntime', relation: 'scores_canonical_preset_via', to: 'BridgeServerCanonicalityPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'SharedRuntime', relation: 'migrates_drawer_filter_mode_via', to: 'BridgeSessionDrawerFilterModePolicy', cardinality: '0..1', direction: 'downward' },
+  { from: 'SharedRuntime', relation: 'resolves_default_server_via', to: 'BridgeDefaultServerResolutionPolicy', cardinality: '0..1', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'verifies', to: 'Gate', cardinality: '1..*', direction: 'forward' },
 ]);
