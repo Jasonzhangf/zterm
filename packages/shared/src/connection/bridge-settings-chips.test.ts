@@ -20,8 +20,8 @@ import {
 
 describe('Wave 15 Shared Bridge Settings Chip Spec Circuits', () => {
   it('registers all 4 BridgeSettings policy objects in @zterm/shared Ontology (33 objects / 32 relations)', () => {
-    expect(SHARED_ONTOLOGY_OBJECTS.length).toBe(37);
-    expect(SHARED_ONTOLOGY_RELATIONS.length).toBe(36);
+    expect(SHARED_ONTOLOGY_OBJECTS.length).toBe(41);
+    expect(SHARED_ONTOLOGY_RELATIONS.length).toBe(40);
   });
 
   it('normalizes endpoint-like server names to stable daemon name and flips via Cold-Table swap', () => {

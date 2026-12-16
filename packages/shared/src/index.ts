@@ -54,6 +54,7 @@ export * from './terminal/gap-utils';
 export * from "./terminal/mac-terminal-view";
 export * from './remote-window/remote-window-semantics';
 export * from './remote-window/remote-window-abr';
+export * from './remote-window/remote-window-abr-chips';
 export * from './remote-window/stream-capability';
 export * from './fsm/index';
 export * from './remote-window/remote-audio-playback';

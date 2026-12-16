@@ -32,6 +32,16 @@ import {
   buildSessionSemanticOwnerKey,
   buildSessionSemanticReuseKey,
 } from '../lib/session-semantic-identity';
+import {
+  DRAWER_ACTIVE_FALLBACK_ROW_CHIPS,
+  DRAWER_ACTIVE_FALLBACK_ROW_TABLE,
+  DRAWER_CATALOG_BACKEND_INFER_CHIPS,
+  DRAWER_CATALOG_BACKEND_INFER_TABLE,
+  DRAWER_HOST_SUMMARY_BUCKET_CHIPS,
+  DRAWER_HOST_SUMMARY_BUCKET_TABLE,
+  DRAWER_MANUAL_GROUP_RETENTION_CHIPS,
+  DRAWER_MANUAL_GROUP_RETENTION_TABLE,
+} from './terminal-drawer-projection-chips';
 import type {
   Host,
   Session,
@@ -174,7 +184,14 @@ export function useTerminalDrawerProjection({
       // infer the backend from any non-tmux group that owns the exact session name.
       const backendLookupGroups = matchingDeviceGroups.length > 0 ? matchingDeviceGroups : sessionGroups;
       for (const group of backendLookupGroups) {
-        const backend = group.terminalBackend === 'herdr' || group.terminalBackend === 'rex' ? group.terminalBackend : 'tmux';
+        const backend = DRAWER_CATALOG_BACKEND_INFER_CHIPS.run(
+          DRAWER_CATALOG_BACKEND_INFER_TABLE,
+          {
+            explicitBackend: group.terminalBackend,
+            knownHistoricalBackend: null,
+            sessionNameStartsWithRexPrefix: false,
+          },
+        );
         if (backend === 'tmux') continue;
         for (const name of group.sessionNames) {
           const trimmed = name.trim();
@@ -186,9 +203,14 @@ export function useTerminalDrawerProjection({
       const sessionsByBackend = new Map<'tmux' | 'herdr' | 'rex', typeof catalogSessions>();
       for (const session of catalogSessions) {
         const trimmedName = session.name.trim();
-        const backend = session.backend === 'herdr' || session.backend === 'rex' || session.backend === 'tmux'
-          ? session.backend
-          : (knownBackendBySessionName.get(trimmedName) || (trimmedName.startsWith('rex-') ? 'rex' : 'tmux'));
+        const backend = DRAWER_CATALOG_BACKEND_INFER_CHIPS.run(
+          DRAWER_CATALOG_BACKEND_INFER_TABLE,
+          {
+            explicitBackend: session.backend,
+            knownHistoricalBackend: knownBackendBySessionName.get(trimmedName) ?? null,
+            sessionNameStartsWithRexPrefix: trimmedName.startsWith('rex-'),
+          },
+        );
         const bucket = sessionsByBackend.get(backend) || [];
         bucket.push(session);
         sessionsByBackend.set(backend, bucket);
@@ -306,43 +328,42 @@ export function useTerminalDrawerProjection({
         }
       }
     }
-    const manualHistoryGroups = sessionGroups
-      .filter((group) => {
-        const explicitHostId = group.daemonHostId?.trim() || '';
-        const resolvedHostId = resolveDrawerIdentity(group).key;
-        const groupBackend = group.terminalBackend || 'tmux';
-        const coveredByRelaySessionNames = groupBackend !== 'tmux'
-          && group.sessionNames.length > 0
-          && group.sessionNames.every((name) => relayCatalogSessionKeys.has(`${groupBackend}::${name.trim()}`));
-        return !(
-          relayCatalogGroupBackendKeys.has(`${explicitHostId}::${groupBackend}`)
-          || relayCatalogGroupBackendKeys.has(`${resolvedHostId}::${groupBackend}`)
-          || coveredByRelaySessionNames
-          || (groupBackend === 'tmux' && (relayHostIds.has(explicitHostId) || relayHostIds.has(resolvedHostId)))
-        );
-      })
-      .map((group) => {
-        if ((group.terminalBackend || 'tmux') !== 'tmux') {
-          return group;
-        }
-        const explicitHostId = group.daemonHostId?.trim() || '';
-        const resolvedHostId = resolveDrawerIdentity(group).key;
-        const rexNames = rexSessionNamesByHost.get(explicitHostId) || rexSessionNamesByHost.get(resolvedHostId);
-        if (!rexNames || rexNames.size === 0) {
-          return group;
-        }
-        const filteredNames = group.sessionNames.filter(
-          (name) => !(name.trim().startsWith('rex-') && rexNames.has(name.trim())),
-        );
-        if (filteredNames.length === group.sessionNames.length) {
-          return group;
-        }
-        return {
+    const manualHistoryGroups: SessionGroupHistory[] = [];
+    for (const group of sessionGroups) {
+      const explicitHostId = group.daemonHostId?.trim() || '';
+      const resolvedHostId = resolveDrawerIdentity(group).key;
+      const groupBackend = group.terminalBackend || 'tmux';
+      const isTmuxGroup = groupBackend === 'tmux';
+      const coveredByRelaySessionNames = !isTmuxGroup
+        && group.sessionNames.length > 0
+        && group.sessionNames.every((name) => relayCatalogSessionKeys.has(`${groupBackend}::${name.trim()}`));
+      const rexNames = rexSessionNamesByHost.get(explicitHostId) || rexSessionNamesByHost.get(resolvedHostId);
+      const filteredNames = isTmuxGroup && rexNames && rexNames.size > 0
+        ? group.sessionNames.filter(
+            (name) => !(name.trim().startsWith('rex-') && rexNames.has(name.trim())),
+          )
+        : group.sessionNames;
+      const disposition = DRAWER_MANUAL_GROUP_RETENTION_CHIPS.run(
+        DRAWER_MANUAL_GROUP_RETENTION_TABLE,
+        {
+          isTmuxGroup,
+          coveredByExplicitBackendKey: relayCatalogGroupBackendKeys.has(`${explicitHostId}::${groupBackend}`),
+          coveredByResolvedBackendKey: relayCatalogGroupBackendKeys.has(`${resolvedHostId}::${groupBackend}`),
+          coveredByRelaySessionNames,
+          coveredByRelayHost: relayHostIds.has(explicitHostId) || relayHostIds.has(resolvedHostId),
+          rexShadowMatchCount: group.sessionNames.length - filteredNames.length,
+          postShadowFilterSessionCount: filteredNames.length,
+        },
+      );
+      if (disposition === 'retain-as-is') {
+        manualHistoryGroups.push(group);
+      } else if (disposition === 'retain-stripped-rex-shadows') {
+        manualHistoryGroups.push({
           ...group,
           sessionNames: filteredNames,
-        };
-      })
-      .filter((group) => group.sessionNames.length > 0 || (group.terminalBackend || 'tmux') !== 'tmux');
+        });
+      }
+    }
     const catalogGroups = [...relayCatalogGroups, ...manualHistoryGroups];
     const liveSessionByReuseKey = new Map<string, Session>();
     const liveSessionByDaemonSession = new Map<string, Session>();
@@ -552,34 +573,41 @@ export function useTerminalDrawerProjection({
     // An open client session is authoritative for the current process. A
     // transiently empty remote catalog must not hide its drawer row (or the
     // rename/close actions attached to that row).
-    const remoteCatalogIsEmpty = items.length === 0;
-    if (remoteCatalogIsEmpty && activeSession && !catalogLiveSessionIds.has(activeSession.id)) {
+    const trimmedActiveSessionName = activeSession?.sessionName.trim() || '';
+    const admitFallbackRow = DRAWER_ACTIVE_FALLBACK_ROW_CHIPS.run(
+      DRAWER_ACTIVE_FALLBACK_ROW_TABLE,
+      {
+        catalogItemCount: items.length,
+        hasActiveSession: Boolean(activeSession),
+        activeAlreadyInCatalog: Boolean(activeSession && catalogLiveSessionIds.has(activeSession.id)),
+        trimmedSessionNameLength: trimmedActiveSessionName.length,
+        activeSessionState: activeSession?.state ?? null,
+      },
+    );
+    if (admitFallbackRow && activeSession) {
       const serverIdentity = resolveDrawerIdentity(activeSession);
-      const sessionName = activeSession.sessionName.trim();
-      if (sessionName && activeSession.state !== 'closed') {
-        const displayBackend = resolveSessionDisplayBackend(activeSession);
-        items.push({
-          id: activeSession.id,
-          stableKey: `local:${activeSession.id}::session:${sessionName}`,
-          title: formatSessionDisplayTitle({
-            sessionName,
-            customName: activeSession.customName,
-            title: activeSession.title,
-            terminalBackend: displayBackend,
-            expectedSessionIdentity: activeSession.expectedSessionIdentity,
-          }),
-          sessionName,
-          subtitle: displayBackend === 'rex'
-            ? `${serverIdentity.label} · rex`
-            : `${serverIdentity.label} · ${sessionName}${formatTerminalBackendSuffix(displayBackend)}`,
-          paneLabel: undefined,
-          sessionGroupSlot: resolveSessionGroupSlot(activeSession.id),
-          active: renderedPaneSessions.some((session) => session.id === activeSession.id),
-          hostKey: serverIdentity.key,
-          hostLabel: serverIdentity.label,
+      const displayBackend = resolveSessionDisplayBackend(activeSession);
+      items.push({
+        id: activeSession.id,
+        stableKey: `local:${activeSession.id}::session:${trimmedActiveSessionName}`,
+        title: formatSessionDisplayTitle({
+          sessionName: trimmedActiveSessionName,
+          customName: activeSession.customName,
+          title: activeSession.title,
           terminalBackend: displayBackend,
-        });
-      }
+          expectedSessionIdentity: activeSession.expectedSessionIdentity,
+        }),
+        sessionName: trimmedActiveSessionName,
+        subtitle: displayBackend === 'rex'
+          ? `${serverIdentity.label} · rex`
+          : `${serverIdentity.label} · ${trimmedActiveSessionName}${formatTerminalBackendSuffix(displayBackend)}`,
+        paneLabel: undefined,
+        sessionGroupSlot: resolveSessionGroupSlot(activeSession.id),
+        active: renderedPaneSessions.some((session) => session.id === activeSession.id),
+        hostKey: serverIdentity.key,
+        hostLabel: serverIdentity.label,
+        terminalBackend: displayBackend,
+      });
     }
     return {
       unfilteredItems: items,
@@ -657,11 +685,20 @@ export function useTerminalDrawerProjection({
       const summary = ensure(hostKey);
       summary.unfilteredSessionCount += 1;
       const sessionName = resolveSessionNameForVisibility(item).trim();
-      if (sessionName && hiddenNames.has(sessionName)) {
+      const bucket = DRAWER_HOST_SUMMARY_BUCKET_CHIPS.run(
+        DRAWER_HOST_SUMMARY_BUCKET_TABLE,
+        {
+          trimmedSessionNameLength: sessionName.length,
+          isExplicitlyHiddenName: hiddenNames.has(sessionName),
+          matchesRoleVisibilityMode: sessionMatchesDrawerVisibility(
+            classifySessionDrawerVisibility(item.collab),
+            mode,
+          ),
+        },
+      );
+      if (bucket === 'count-hidden') {
         summary.hiddenSessionCount += 1;
-        continue;
-      }
-      if (!sessionMatchesDrawerVisibility(classifySessionDrawerVisibility(item.collab), mode)) {
+      } else if (bucket === 'count-role-filtered') {
         summary.roleFilteredSessionCount += 1;
       }
     }

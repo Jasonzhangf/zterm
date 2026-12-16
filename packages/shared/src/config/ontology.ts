@@ -38,6 +38,10 @@ export const SHARED_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'TraversalWebRtcResolvedRoutePolicy', idField: 'attemptId', authorityStore: 'socket-backends-chips', derivedViews: 'WebRtcBackend', owner: 'socket_backends_chips', stateful: false },
   { object: 'TraversalWebRtcConnectionStatePolicy', idField: 'attemptId', authorityStore: 'socket-backends-chips', derivedViews: 'WebRtcBackend', owner: 'socket_backends_chips', stateful: false },
   { object: 'TraversalWebRtcSignalFramePolicy', idField: 'attemptId', authorityStore: 'socket-backends-chips', derivedViews: 'WebRtcBackend', owner: 'socket_backends_chips', stateful: false },
+  { object: 'RemoteWindowAbrSmoothScalePolicy', idField: 'streamId', authorityStore: 'remote-window-abr-chips', derivedViews: 'RemoteWindowAbr', owner: 'remote_window_abr_chips', stateful: false },
+  { object: 'RemoteWindowAbrAutoRouteSwitchPolicy', idField: 'streamId', authorityStore: 'remote-window-abr-chips', derivedViews: 'RemoteWindowAbr', owner: 'remote_window_abr_chips', stateful: false },
+  { object: 'RemoteWindowAbrLossAttributionPolicy', idField: 'streamId', authorityStore: 'remote-window-abr-chips', derivedViews: 'RemoteWindowAbr', owner: 'remote_window_abr_chips', stateful: false },
+  { object: 'RemoteWindowAbrStepPhasePolicy', idField: 'streamId', authorityStore: 'remote-window-abr-chips', derivedViews: 'RemoteWindowAbr', owner: 'remote_window_abr_chips', stateful: false },
   { object: 'Gate', idField: 'gateId', authorityStore: 'scripts/run-gate.mjs', derivedViews: 'ci-gate', owner: 'governance', stateful: false },
 ]);
 
@@ -78,5 +82,9 @@ export const SHARED_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'ClientTransportMux', relation: 'detects_rtc_resolved_route_via', to: 'TraversalWebRtcResolvedRoutePolicy', cardinality: '0..16', direction: 'downward' },
   { from: 'ClientTransportMux', relation: 'handles_rtc_conn_state_via', to: 'TraversalWebRtcConnectionStatePolicy', cardinality: '0..16', direction: 'downward' },
   { from: 'ClientTransportMux', relation: 'routes_rtc_signal_frame_via', to: 'TraversalWebRtcSignalFramePolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'RemoteWindowStream', relation: 'scales_smooth_bitrate_via', to: 'RemoteWindowAbrSmoothScalePolicy', cardinality: '0..1', direction: 'downward' },
+  { from: 'RemoteWindowStream', relation: 'recommends_auto_route_switch_via', to: 'RemoteWindowAbrAutoRouteSwitchPolicy', cardinality: '0..1', direction: 'downward' },
+  { from: 'RemoteWindowStream', relation: 'attributes_abr_loss_via', to: 'RemoteWindowAbrLossAttributionPolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'RemoteWindowStream', relation: 'gates_abr_step_phase_via', to: 'RemoteWindowAbrStepPhasePolicy', cardinality: '0..16', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'verifies', to: 'Gate', cardinality: '1..*', direction: 'forward' },
 ]);

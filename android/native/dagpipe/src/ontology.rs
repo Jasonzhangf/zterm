@@ -1262,6 +1262,70 @@ pub const OBJECTS: &[ObjectRule] = &[
         "terminal_keyboard_viewport_chips",
         false,
     ),
+    ObjectRule::new(
+        "SessionDrawerCatalogBackendInferencePolicy",
+        "sessionName",
+        "terminal-drawer-projection-chips",
+        "useTerminalDrawerProjection",
+        "terminal_drawer_projection_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "SessionDrawerManualHistoryGroupPolicy",
+        "groupId",
+        "terminal-drawer-projection-chips",
+        "useTerminalDrawerProjection",
+        "terminal_drawer_projection_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "SessionDrawerActiveFallbackRowPolicy",
+        "sessionId",
+        "terminal-drawer-projection-chips",
+        "useTerminalDrawerProjection",
+        "terminal_drawer_projection_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "SessionDrawerHostFilterSummaryPolicy",
+        "hostKey",
+        "terminal-drawer-projection-chips",
+        "useTerminalDrawerProjection",
+        "terminal_drawer_projection_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowStreamStartAdmissionPolicy",
+        "streamId",
+        "remote-window-stream-starter-chips",
+        "useRemoteWindowStreamStarter",
+        "remote_window_stream_starter_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowStreamVideoProfileModePolicy",
+        "streamId",
+        "remote-window-stream-starter-chips",
+        "useRemoteWindowStreamStarter",
+        "remote_window_stream_starter_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowStreamLaunchDispatchPolicy",
+        "streamId",
+        "remote-window-stream-starter-chips",
+        "useRemoteWindowStreamStarter",
+        "remote_window_stream_starter_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "RemoteWindowStreamSettlementPolicy",
+        "streamId",
+        "remote-window-stream-starter-chips",
+        "useRemoteWindowStreamStarter",
+        "remote_window_stream_starter_chips",
+        false,
+    ),
     ObjectRule::new("Graph", "id", "DAGPipe", "inspectDagpipe", "dagpipe", false),
 ];
 
@@ -2353,6 +2417,62 @@ pub const RELATIONS: &[RelationRule] = &[
         direction: "downward",
     },
     RelationRule {
+        from: "TerminalSessionChannel",
+        relation: "infers_drawer_catalog_backend_via",
+        to: "SessionDrawerCatalogBackendInferencePolicy",
+        cardinality: "0..64",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "TerminalSessionChannel",
+        relation: "retains_drawer_manual_group_via",
+        to: "SessionDrawerManualHistoryGroupPolicy",
+        cardinality: "0..32",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "TerminalSessionChannel",
+        relation: "admits_drawer_active_fallback_via",
+        to: "SessionDrawerActiveFallbackRowPolicy",
+        cardinality: "0..1",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "TerminalSessionChannel",
+        relation: "buckets_drawer_host_summary_via",
+        to: "SessionDrawerHostFilterSummaryPolicy",
+        cardinality: "0..64",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "plans_stream_start_admission_via",
+        to: "RemoteWindowStreamStartAdmissionPolicy",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "selects_stream_video_profile_mode_via",
+        to: "RemoteWindowStreamVideoProfileModePolicy",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "dispatches_stream_start_launch_via",
+        to: "RemoteWindowStreamLaunchDispatchPolicy",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "RemoteWindowOverlay",
+        relation: "settles_stream_start_outcome_via",
+        to: "RemoteWindowStreamSettlementPolicy",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
         from: "ClientApp",
         relation: "exposes",
         to: "Graph",
@@ -3137,8 +3257,8 @@ mod tests {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 25);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 157);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 156);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 165);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 164);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 4);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 25);
 
