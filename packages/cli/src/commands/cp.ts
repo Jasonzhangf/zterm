@@ -117,6 +117,7 @@ export async function runCpCommand(args: string[], context: MainContext): Promis
         fileName: basename(localPath),
         resume,
         bandwidthKbps,
+        logContext: { op: 'cp-upload', target: resolved.server.deviceId },
         signal: context.signal,
       });
       if (jsonOutput) {
@@ -141,6 +142,7 @@ export async function runCpCommand(args: string[], context: MainContext): Promis
       localPath: localDest,
       resume,
       bandwidthKbps,
+      logContext: { op: 'cp-download', target: resolved.server.deviceId },
       signal: context.signal,
     });
     if (jsonOutput) {

@@ -4,11 +4,18 @@ import { basename, dirname, posix } from 'node:path';
 import type { TerminalMuxTargetClientMessage } from '../../shared/src/connection/protocol.js';
 import type { SessionConnection, SessionConnectionEvent } from './connection.js';
 import { sha256File } from './commands/sync-transfer.js';
+import { appendTransferLog, type TransferLogEntry } from './transfer-log.js';
 
 export const WS_TRANSFER_CHUNK_BYTES = 16 * 1024;
 export const DEFAULT_REMOTE_INBOX_DIR = '~/Downloads/zterm';
 
 export type TransferConnection = Pick<SessionConnection, 'onEvent' | 'sendTargetMessage'>;
+
+export interface TransferLogContext {
+  op?: TransferLogEntry['op'];
+  target?: string;
+  env?: NodeJS.ProcessEnv;
+}
 
 export interface RemoteUploadOptions {
   connection: TransferConnection;
@@ -18,6 +25,7 @@ export interface RemoteUploadOptions {
   requestId?: string;
   resume?: boolean;
   bandwidthKbps?: number;
+  logContext?: TransferLogContext;
   signal?: AbortSignal;
 }
 
@@ -37,6 +45,7 @@ export interface RemoteDownloadOptions {
   localPath: string;
   resume?: boolean;
   bandwidthKbps?: number;
+  logContext?: TransferLogContext;
   signal?: AbortSignal;
 }
 
@@ -260,7 +269,7 @@ export async function uploadRemoteFile(options: RemoteUploadOptions): Promise<Re
 
     const completed = await donePromise;
     const resumedBytes = Math.min(fileSize, startChunk * WS_TRANSFER_CHUNK_BYTES);
-    return {
+    const result: RemoteUploadResult = {
       requestId,
       remotePath: completed.filePath,
       bytes: completed.bytes,
@@ -269,6 +278,33 @@ export async function uploadRemoteFile(options: RemoteUploadOptions): Promise<Re
       sha256,
       elapsedMs: Math.max(1, Date.now() - startedAt),
     };
+    await appendTransferLog({
+      op: options.logContext?.op ?? 'upload',
+      status: 'completed',
+      target: options.logContext?.target,
+      requestId,
+      localPath: options.localPath,
+      remotePath: result.remotePath,
+      bytes: result.bytes,
+      resumedBytes: result.resumedBytes,
+      transferredBytes: result.transferredBytes,
+      sha256: result.sha256,
+      elapsedMs: result.elapsedMs,
+    }, options.logContext?.env);
+    return result;
+  } catch (error) {
+    await appendTransferLog({
+      op: options.logContext?.op ?? 'upload',
+      status: 'failed',
+      target: options.logContext?.target,
+      requestId,
+      localPath: options.localPath,
+      remotePath: posix.join(remoteDir, fileName),
+      bytes: fileSize,
+      elapsedMs: Math.max(1, Date.now() - startedAt),
+      error: error instanceof Error ? error.message : String(error),
+    }, options.logContext?.env);
+    throw error;
   } finally {
     options.signal?.removeEventListener('abort', onAbort);
     unsubscribe();
@@ -369,7 +405,7 @@ export async function downloadRemoteFile(options: RemoteDownloadOptions): Promis
     await rename(partPath, options.localPath);
     const sha256 = await sha256File(options.localPath);
     const resumedBytes = Math.min(totalBytes, startChunkIndex * WS_TRANSFER_CHUNK_BYTES);
-    return {
+    const result: RemoteDownloadResult = {
       requestId,
       localPath: options.localPath,
       bytes: totalBytes,
@@ -378,8 +414,32 @@ export async function downloadRemoteFile(options: RemoteDownloadOptions): Promis
       sha256,
       elapsedMs: Math.max(1, Date.now() - startedAt),
     };
+    await appendTransferLog({
+      op: options.logContext?.op ?? 'download',
+      status: 'completed',
+      target: options.logContext?.target,
+      requestId,
+      localPath: options.localPath,
+      remotePath: options.remotePath,
+      bytes: result.bytes,
+      resumedBytes: result.resumedBytes,
+      transferredBytes: result.transferredBytes,
+      sha256: result.sha256,
+      elapsedMs: result.elapsedMs,
+    }, options.logContext?.env);
+    return result;
   } catch (error) {
     await fh.close().catch(() => {});
+    await appendTransferLog({
+      op: options.logContext?.op ?? 'download',
+      status: 'failed',
+      target: options.logContext?.target,
+      requestId,
+      localPath: options.localPath,
+      remotePath: options.remotePath,
+      elapsedMs: Math.max(1, Date.now() - startedAt),
+      error: error instanceof Error ? error.message : String(error),
+    }, options.logContext?.env);
     throw error;
   } finally {
     options.signal?.removeEventListener('abort', onAbort);

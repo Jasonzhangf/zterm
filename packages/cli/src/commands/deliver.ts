@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { DEFAULT_REMOTE_INBOX_DIR, uploadRemoteFile } from '../remote-transfer.js';
+import { appendTransferLog } from '../transfer-log.js';
 import { parseSlot, type MainContext } from './cli-context.js';
 import { resolveRemoteTarget } from './remote-ops.js';
 
@@ -227,6 +228,7 @@ export const DELIVER_SUBCOMMAND_TABLE: Readonly<
           remoteDir: state.remoteDir || DEFAULT_REMOTE_INBOX_DIR,
           fileName: basename(absPath),
           resume: true,
+          logContext: { op: 'deliver', target: resolved.server.deviceId, env: context.env },
           signal: context.signal,
         });
       } finally {
@@ -256,6 +258,22 @@ export const DELIVER_SUBCOMMAND_TABLE: Readonly<
         } catch (err) {
           agentNotice = err instanceof Error ? err.message : String(err);
         }
+        await appendTransferLog({
+          op: 'deliver',
+          status: agentNotified ? 'completed' : 'failed',
+          target: resolved.server.deviceId,
+          requestId: uploaded.requestId,
+          localPath: absPath,
+          remotePath: uploaded.remotePath,
+          bytes: uploaded.bytes,
+          resumedBytes: uploaded.resumedBytes,
+          transferredBytes: uploaded.transferredBytes,
+          sha256: uploaded.sha256,
+          elapsedMs: uploaded.elapsedMs,
+          agent: state.agentId,
+          agentNotified,
+          ...(agentNotice ? { error: agentNotice } : {}),
+        }, context.env);
       }
 
       if (state.jsonOutput) {

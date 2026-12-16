@@ -70,6 +70,7 @@ describe('remote-transfer WS chunked resumable adapter', () => {
       connection,
       localPath: filePath,
       remoteDir: '~/Downloads/zterm',
+      logContext: { op: 'cp-upload', target: 'claw', env: { ZTERM_HOME: dir } },
     });
 
     expect(sentChunks).toEqual([1, 2]);
@@ -77,6 +78,17 @@ describe('remote-transfer WS chunked resumable adapter', () => {
     expect(res.transferredBytes).toBe(payload.length - WS_TRANSFER_CHUNK_BYTES);
     expect(res.bytes).toBe(payload.length);
     expect(res.sha256).toBe(createHash('sha256').update(payload).digest('hex'));
+
+    const logLines = readFileSync(join(dir, 'logs', 'transfer.jsonl'), 'utf8').trim().split('\n');
+    expect(logLines).toHaveLength(1);
+    expect(JSON.parse(logLines[0]!)).toMatchObject({
+      op: 'cp-upload',
+      status: 'completed',
+      target: 'claw',
+      resumedBytes: WS_TRANSFER_CHUNK_BYTES,
+      bytes: payload.length,
+      sha256: res.sha256,
+    });
   });
 
   it('resumes download from .part with prefixSha256 and produces exact file', async () => {
