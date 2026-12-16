@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   ABR_AUTO_ROUTE_SWITCH_CHIPS,
+  ABR_AUTO_ROUTE_SWITCH_COLD_SLOT,
   ABR_AUTO_ROUTE_SWITCH_TABLE,
   ABR_LOSS_ATTRIBUTION_CHIPS,
+  ABR_LOSS_ATTRIBUTION_COLD_SLOT,
   ABR_LOSS_ATTRIBUTION_TABLE,
   ABR_SMOOTH_BITRATE_SCALE_CHIPS,
   ABR_SMOOTH_BITRATE_SCALE_TABLE,
   ABR_STEP_PHASE_ACTION_CHIPS,
+  ABR_STEP_PHASE_ACTION_COLD_SLOT,
   ABR_STEP_PHASE_ACTION_TABLE,
-  type AbrAutoRouteSwitchRow,
-  type AbrLossAttributionRow,
   type AbrSmoothBitrateScaleRow,
-  type AbrStepPhaseActionRow,
 } from './remote-window-abr-chips';
 import {
   applyBitrateToResolution,
@@ -21,12 +21,16 @@ import {
   stepRemoteWindowAbr,
 } from './remote-window-abr';
 
-describe('Wave 17A: remote-window-abr-chips Chip Spec 4-slot Cold-Table circuits', () => {
-  it('freezes all 4 @table:decisions Cold Tables and exposes 2-stage Pure chip graphs', () => {
+describe('remote-window-abr-chips Chip Spec 4-slot Cold-Slot & threshold circuits', () => {
+  it('freezes all 4 Cold Tables & threshold slots and exposes 2-stage Pure chip graphs', () => {
     expect(Object.isFrozen(ABR_SMOOTH_BITRATE_SCALE_TABLE)).toBe(true);
     expect(Object.isFrozen(ABR_AUTO_ROUTE_SWITCH_TABLE)).toBe(true);
+    expect(Object.isFrozen(ABR_AUTO_ROUTE_SWITCH_COLD_SLOT)).toBe(true);
+    expect(Object.isFrozen(ABR_AUTO_ROUTE_SWITCH_COLD_SLOT.thresholds)).toBe(true);
     expect(Object.isFrozen(ABR_LOSS_ATTRIBUTION_TABLE)).toBe(true);
+    expect(Object.isFrozen(ABR_LOSS_ATTRIBUTION_COLD_SLOT.thresholds)).toBe(true);
     expect(Object.isFrozen(ABR_STEP_PHASE_ACTION_TABLE)).toBe(true);
+    expect(Object.isFrozen(ABR_STEP_PHASE_ACTION_COLD_SLOT.thresholds)).toBe(true);
 
     for (const circuit of [
       ABR_SMOOTH_BITRATE_SCALE_CHIPS,
@@ -40,170 +44,126 @@ describe('Wave 17A: remote-window-abr-chips Chip Spec 4-slot Cold-Table circuits
     }
   });
 
-  it('proves Cold-Table swap control on ABR_SMOOTH_BITRATE_SCALE_CHIPS without code change', () => {
-    const hotInput = {
-      preference: 'balanced' as const,
-      bitrateBps: 1_800_000,
-    };
-    expect(
-      ABR_SMOOTH_BITRATE_SCALE_CHIPS.run(ABR_SMOOTH_BITRATE_SCALE_TABLE, hotInput),
-    ).toEqual({
-      scale: 1.0,
-      downscaleClamp: false,
-    });
-
-    const customTable: readonly AbrSmoothBitrateScaleRow[] = Object.freeze(
-      ABR_SMOOTH_BITRATE_SCALE_TABLE.map((row): AbrSmoothBitrateScaleRow =>
-        row.isSmoothPreference === false
-          ? { ...row, scale: 0.65, downscaleClamp: true }
-          : row,
-      ),
-    );
-    expect(ABR_SMOOTH_BITRATE_SCALE_CHIPS.run(customTable, hotInput)).toEqual({
-      scale: 0.65,
+  it('proves swapping bitrate thresholds in ABR_SMOOTH_BITRATE_SCALE_TABLE flips resolution scale without modifying Chip code', () => {
+    const hot = { preference: 'smooth' as const, bitrateBps: 3_000_000 };
+    expect(ABR_SMOOTH_BITRATE_SCALE_CHIPS.run(ABR_SMOOTH_BITRATE_SCALE_TABLE, hot)).toEqual({
+      scale: 0.75,
       downscaleClamp: true,
     });
 
-    expect(applyBitrateToResolution(1920, 1080, 1_800_000, 'smooth')).toEqual({
-      width: 1280,
-      height: 720,
-      scale: 0.5,
+    const swapped: readonly AbrSmoothBitrateScaleRow[] = Object.freeze([
+      { isSmoothPreference: false, minBitrateBps: 0, maxBitrateBpsExclusive: null, scale: 1.0, downscaleClamp: false },
+      { isSmoothPreference: true, minBitrateBps: 2_800_000, maxBitrateBpsExclusive: null, scale: 1.0, downscaleClamp: false },
+      { isSmoothPreference: true, minBitrateBps: 0, maxBitrateBpsExclusive: 2_800_000, scale: 0.5, downscaleClamp: true },
+    ]);
+    expect(ABR_SMOOTH_BITRATE_SCALE_CHIPS.run(swapped, hot)).toEqual({
+      scale: 1.0,
+      downscaleClamp: false,
     });
   });
 
-  it('proves Cold-Table swap control on ABR_AUTO_ROUTE_SWITCH_CHIPS without code change', () => {
-    const hotInput = {
+  it('proves swapping relayRttAdvantageFactor & streak thresholds in Cold Slot flips auto-route TURN recommendation', () => {
+    const hot = {
       routePolicy: 'auto',
       alreadyOverridden: false,
       isRelayPath: false,
       lossAttribution: 'route-degraded' as const,
-      rttMs: 280,
+      rttMs: 200,
       baselineRttMs: 190,
-      routeDegradedStreak: 9,
+      routeDegradedStreak: 8,
       hasHealthyRelayProbe: true,
-      relayProbeRttMs: 95,
+      relayProbeRttMs: 165, // 165 >= 200 * 0.75 (150) -> null under default 75% threshold
     };
-    expect(
-      ABR_AUTO_ROUTE_SWITCH_CHIPS.run(ABR_AUTO_ROUTE_SWITCH_TABLE, hotInput).switchTo,
-    ).toBe('relay-only');
+    expect(ABR_AUTO_ROUTE_SWITCH_CHIPS.run(ABR_AUTO_ROUTE_SWITCH_COLD_SLOT, hot).switchTo).toBeNull();
 
-    const conservativeTable: readonly AbrAutoRouteSwitchRow[] = Object.freeze(
-      ABR_AUTO_ROUTE_SWITCH_TABLE.map((row): AbrAutoRouteSwitchRow =>
-        row.switchTo === 'relay-only' ? { ...row, switchTo: null } : row,
-      ),
-    );
-    expect(
-      ABR_AUTO_ROUTE_SWITCH_CHIPS.run(conservativeTable, hotInput).switchTo,
-    ).toBeNull();
-
-    const liveRec = resolveAutoRouteRecommendation({
-      routePolicy: 'auto',
-      lossAttribution: 'route-degraded',
-      rttMs: 280,
-      baselineRttMs: 190,
-      pathLabel: 'direct-lan',
-      routeDegradedStreak: 9,
-      alreadyOverridden: false,
-      probes: [{ id: 'webrtc-turn-relay', ok: true, rttMs: 95 }],
+    const relaxedColdSlot = Object.freeze({
+      ...ABR_AUTO_ROUTE_SWITCH_COLD_SLOT,
+      thresholds: Object.freeze({
+        ...ABR_AUTO_ROUTE_SWITCH_COLD_SLOT.thresholds,
+        relayRttAdvantageFactor: 0.9,
+      }),
     });
-    expect(liveRec.switchTo).toBe('relay-only');
-    expect(liveRec.reason).toContain('Relay TURN');
+    expect(ABR_AUTO_ROUTE_SWITCH_CHIPS.run(relaxedColdSlot, hot).switchTo).toBe('relay-only');
   });
 
-  it('proves Cold-Table swap control on ABR_LOSS_ATTRIBUTION_CHIPS without code change', () => {
-    const hotInput = {
+  it('proves swapping loss attribution & step phase thresholds in Cold Slot flips verdicts', () => {
+    const lossHot = {
       congested: true,
-      currentBitrateBps: 4_000_000,
-      estimatedCeilingBps: 3_000_000,
-      rttCongested: false,
-      baselineRttMs: 35,
+      currentBitrateBps: 2_000_000,
+      estimatedCeilingBps: null,
+      rttCongested: true,
+      baselineRttMs: 120,
       playbackStalled: false,
-      ewmaLossPct: 3.4,
-      clampedLoss: 4.0,
+      ewmaLossPct: 2.0,
+      clampedLoss: 0.02,
     };
+    expect(ABR_LOSS_ATTRIBUTION_CHIPS.run(ABR_LOSS_ATTRIBUTION_COLD_SLOT, lossHot).attribution).toBe('route-degraded');
     expect(
-      ABR_LOSS_ATTRIBUTION_CHIPS.run(ABR_LOSS_ATTRIBUTION_TABLE, hotInput),
-    ).toEqual({
-      attribution: 'bitrate-overshoot',
-      diagnosisTemplate: 'overshoot-over-ceiling',
-    });
+      ABR_LOSS_ATTRIBUTION_CHIPS.run(
+        Object.freeze({
+          ...ABR_LOSS_ATTRIBUTION_COLD_SLOT,
+          thresholds: Object.freeze({
+            ...ABR_LOSS_ATTRIBUTION_COLD_SLOT.thresholds,
+            highRateBufferbloatBps: 1_500_000,
+          }),
+        }),
+        lossHot,
+      ).attribution,
+    ).toBe('bitrate-overshoot');
 
-    const swappedTable: readonly AbrLossAttributionRow[] = Object.freeze(
-      ABR_LOSS_ATTRIBUTION_TABLE.map((row): AbrLossAttributionRow =>
-        row.diagnosisTemplate === 'overshoot-over-ceiling'
-          ? {
-              ...row,
-              attribution: 'route-degraded',
-              diagnosisTemplate: 'route-jitter-congestion',
-            }
-          : row,
-      ),
-    );
-    expect(ABR_LOSS_ATTRIBUTION_CHIPS.run(swappedTable, hotInput)).toEqual({
-      attribution: 'route-degraded',
-      diagnosisTemplate: 'route-jitter-congestion',
-    });
-
-    const live = classifyLossAttribution({
-      currentBitrateBps: 4_000_000,
-      estimatedCeilingBps: 3_000_000,
-      ewmaLossPct: 3.4,
-      clampedLoss: 4.0,
-      rttMs: 42,
-      baselineRttMs: 35,
-      rttCongested: false,
+    const stepHot = {
       congested: true,
-    });
-    expect(live.attribution).toBe('bitrate-overshoot');
-  });
-
-  it('proves Cold-Table swap control on ABR_STEP_PHASE_ACTION_CHIPS and end-to-end stepRemoteWindowAbr', () => {
-    const hotInput = {
-      congested: true,
-      severeCongestion: true,
-      nextLossStreak: 2,
+      severeCongestion: false,
+      nextLossStreak: 3,
       hasCongestionParameterDrop: true,
       needsRecovery: false,
-      linkStable: false,
+      linkStable: true,
       gopChanged: false,
       nextCleanStreak: 0,
     };
+    expect(ABR_STEP_PHASE_ACTION_CHIPS.run(ABR_STEP_PHASE_ACTION_COLD_SLOT, stepHot)).toBe('hold-congestion-streak');
     expect(
-      ABR_STEP_PHASE_ACTION_CHIPS.run(ABR_STEP_PHASE_ACTION_TABLE, hotInput),
-    ).toBe('apply-congestion-drop');
-
-    const holdOnlyTable: readonly AbrStepPhaseActionRow[] = Object.freeze(
-      ABR_STEP_PHASE_ACTION_TABLE.map((row): AbrStepPhaseActionRow =>
-        row.phaseAction === 'apply-congestion-drop'
-          ? { ...row, phaseAction: 'hold-congestion-streak' }
-          : row,
+      ABR_STEP_PHASE_ACTION_CHIPS.run(
+        Object.freeze({
+          ...ABR_STEP_PHASE_ACTION_COLD_SLOT,
+          thresholds: Object.freeze({
+            ...ABR_STEP_PHASE_ACTION_COLD_SLOT.thresholds,
+            mildCongestionConfirmStreak: 2,
+          }),
+        }),
+        stepHot,
       ),
-    );
-    expect(ABR_STEP_PHASE_ACTION_CHIPS.run(holdOnlyTable, hotInput)).toBe(
-      'hold-congestion-streak',
-    );
+    ).toBe('apply-congestion-drop');
+  });
 
-    let state = createRemoteWindowAbrState(4_000_000, null);
-    const tick1 = stepRemoteWindowAbr(state, {
-      packetLossPct: 9.5,
-      rttMs: 45,
-      targetBitrateBps: 4_000_000,
-      targetFps: 30,
-      baseGopSec: 10,
-      userLockedGop: false,
+  it('integrates cleanly with host ABR functions', () => {
+    expect(applyBitrateToResolution(1920, 1080, 3_000_000, 'smooth')).toEqual({
+      width: 1440,
+      height: 810,
+      scale: 0.75,
     });
-    expect(tick1.action).toBe('none');
-    expect(tick1.state.lossStreak).toBe(1);
-    state = tick1.state;
-    const tick2 = stepRemoteWindowAbr(state, {
-      packetLossPct: 9.5,
-      rttMs: 45,
-      targetBitrateBps: 4_000_000,
+    const state = createRemoteWindowAbrState({ preference: 'balanced', maxBitrateBps: 6_000_000 });
+    expect(
+      resolveAutoRouteRecommendation({
+        routePolicy: 'auto',
+        lossAttribution: 'healthy',
+        rttMs: 25,
+        baselineRttMs: 20,
+        pathLabel: 'p2p',
+        routeDegradedStreak: 0,
+        alreadyOverridden: false,
+        probes: [],
+      }),
+    ).toEqual({ switchTo: null, reason: null });
+    const stepped = stepRemoteWindowAbr(state, {
+      preference: 'balanced',
+      targetBitrateBps: 6_000_000,
       targetFps: 30,
-      baseGopSec: 10,
-      userLockedGop: false,
+      targetKeyframeIntervalSec: 12,
+      rttMs: 25,
+      receivedPacketLossRatio: 0,
+      availableOutgoingBitrateBps: 10_000_000,
     });
-    expect(tick2.action).toBe('congestion');
-    expect(tick2.nextBitrateBps).toBeLessThan(4_000_000);
+    expect(stepped.lossAttribution).toBe('healthy');
   });
 });

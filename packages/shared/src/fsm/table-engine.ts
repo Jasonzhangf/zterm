@@ -15,22 +15,36 @@ interface Binding extends WebAssembly.Exports {
 // evaluations restore the caller's fact providers even if a guard throws.
 let active: Facts;
 let binding: Binding | undefined;
+let wasmModule: WebAssembly.Module | undefined;
+let wasmInstantiationCount = 0;
+
+export function getTableEngineWasmInstantiationCount(): number {
+  return wasmInstantiationCount;
+}
+
 function withFacts<T>(facts: Facts, run: (engine: Binding) => T): T {
   const previous = active;
   active = facts;
   try {
-    binding ??= new WebAssembly.Instance(
-      new WebAssembly.Module(Uint8Array.from(atob(wasm), c => c.charCodeAt(0))),
-      { facts: {
-        state: (i: number) => active.state(i),
-        event: (i: number) => active.event(i),
-        guard: (i: number) => active.guard(i),
-        operation: (i: number, j: number) => active.operation(i, j),
-      } },
-    ).exports as Binding;
+    if (!binding) {
+      wasmModule ??= new WebAssembly.Module(
+        Uint8Array.from(atob(wasm), c => c.charCodeAt(0)),
+      );
+      wasmInstantiationCount += 1;
+      binding = new WebAssembly.Instance(wasmModule, {
+        facts: {
+          state: (i: number) => active.state(i),
+          event: (i: number) => active.event(i),
+          guard: (i: number) => active.guard(i),
+          operation: (i: number, j: number) => active.operation(i, j),
+        },
+      }).exports as Binding;
+    }
     return run(binding);
   } catch (error) {
-    binding = undefined;
+    if (error instanceof WebAssembly.RuntimeError) {
+      binding = undefined;
+    }
     throw error;
   } finally {
     active = previous;

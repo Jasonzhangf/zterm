@@ -76,11 +76,11 @@ import {
   normalizeSessionDrawerFilterConfig,
 } from '../lib/plugin-session-drawer/session-drawer-visibility';
 import {
-  SETTINGS_DIAG_UPLOAD_TARGET_CHIPS,
-  SETTINGS_LIVE_PREVIEW_RECONCILE_CHIPS,
-  SETTINGS_SAVE_COMMIT_RESULT_CHIPS,
-  SETTINGS_UPDATE_MANIFEST_SYNC_CHIPS,
-} from './settings-page-chips';
+  decideSettingsDiagUploadTarget,
+  decideSettingsLivePreviewReconcile,
+  decideSettingsSaveCommitResult,
+  decideSettingsUpdateManifestSync,
+} from './settings-page-policy';
 
 interface SettingsPageProps {
   settings: BridgeSettings;
@@ -496,7 +496,7 @@ export function SettingsPage({
     setDiagUploading(true);
     try {
       const daemonCandidates = resolveDaemonCandidates();
-      const uploadPlan = SETTINGS_DIAG_UPLOAD_TARGET_CHIPS.run(undefined, {
+      const uploadPlan = decideSettingsDiagUploadTarget({
         reportServerUploadUrl: diagReport.serverUploadUrl,
         primaryDaemonCandidateUrl: daemonCandidates[0]?.url,
         defaultServerAuthToken: getDefaultBridgeServer(draft)?.authToken,
@@ -550,7 +550,7 @@ export function SettingsPage({
       const relayManifest =
         manifestCandidates.find((candidate) => candidate.manifestSource === 'relay-injected')
         ?? null;
-      return SETTINGS_UPDATE_MANIFEST_SYNC_CHIPS.run(undefined, {
+      return decideSettingsUpdateManifestSync({
         currentDraft: current,
         propsPreferences: updatePreferences,
         userEditedInSession: updateDraftEditedRef.current,
@@ -561,7 +561,7 @@ export function SettingsPage({
   }, [manifestCandidates, updatePreferences]);
 
   useEffect(() => {
-    const reconcilePlan = SETTINGS_LIVE_PREVIEW_RECONCILE_CHIPS.run(undefined, {
+    const reconcilePlan = decideSettingsLivePreviewReconcile({
       hasLivePreviewPatch: livePreviewPatchRef.current !== null,
     });
     if (reconcilePlan.action === 'patch-appearance-fields-only') {
@@ -592,7 +592,7 @@ export function SettingsPage({
       sessionDrawerFilter: normalizeSessionDrawerFilterConfig(draft.sessionDrawerFilter),
     });
     const updateResult = bridgeResult.ok ? onUpdatePreferencesChange(updateDraft) : null;
-    const saveCommit = SETTINGS_SAVE_COMMIT_RESULT_CHIPS.run(undefined, {
+    const saveCommit = decideSettingsSaveCommitResult({
       bridgeSaveOk: bridgeResult.ok,
       updateSaveOk: updateResult?.ok ?? false,
     });

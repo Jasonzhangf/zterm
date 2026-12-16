@@ -41,9 +41,13 @@ import { monitorStandbyMux } from './standby-mux';
 import { buildTerminalMuxHello, isTerminalMuxServerFrame } from '../protocol';
 import {
   TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS,
+  TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE,
   TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS,
+  TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE,
   TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS,
+  TRAVERSAL_STANDARD_CLOSE_TABLE,
   TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS,
+  TRAVERSAL_STANDARD_OPEN_TABLE,
 } from './traversal-socket-chips';
 
 export { classifyInitialFailure };
@@ -304,7 +308,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       scope: this.routeHealthScope,
       traversalPathPriority: this.traversalPathPriority,
     });
-    const batchPlan = TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS.run(undefined, {
+    const batchPlan = TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS.run(TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE, {
       selected: selection.selected,
       diagnostics: selection.diagnostics,
       remainingCandidates,
@@ -517,7 +521,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       }, timeoutMs);
       attempt.backend.start({
         onopen: () => {
-          const openAction = TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS.run(undefined, {
+          const openAction = TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS.run(TRAVERSAL_STANDARD_OPEN_TABLE, {
             isAdvanced: attempt.advanced,
             closedByClient: this.closedByClient,
             hasRaceHello: Boolean(this.raceHello),
@@ -599,7 +603,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         },
         onfailure: () => {},
         onclose: (event) => {
-          const closeAction = TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS.run(undefined, {
+          const closeAction = TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS.run(TRAVERSAL_STANDARD_CLOSE_TABLE, {
             isAdvanced: attempt.advanced,
             isSettled: attempt.settled,
             closedByClient: this.closedByClient,
@@ -918,7 +922,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       this.lastInitialFailure = failure;
       this.lastInitialAttemptId = attempt.id;
       const decision = classifyInitialFailure(failure);
-      const settlement = TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS.run(undefined, {
+      const settlement = TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS.run(TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE, {
         candidateKind: attempt.candidate.kind,
         candidateUrl: attempt.candidate.kind === 'ws' ? attempt.candidate.url : '',
         failureAction: decision.action,

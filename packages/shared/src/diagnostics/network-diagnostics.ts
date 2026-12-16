@@ -2,11 +2,15 @@ import type { RelayPresence } from '../connection/relay-directory';
 import {
   CLIENT_PLATFORM_LABEL_TABLE,
   DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS,
+  DIAGNOSTIC_DNS_TARGET_TABLE,
   DIAGNOSTIC_ENDPOINT_KIND_TABLE,
   DIAGNOSTIC_LAYER_ORDER,
   DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS,
+  DIAGNOSTIC_LAYER_STATUS_ROLLUP_COLD_SLOT,
   DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS,
+  DIAGNOSTIC_REPORT_UPLOAD_TABLE,
   DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS,
+  DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE,
   extractDiagnosticCandidateIp,
   normalizeDiagnosticBaseUrl,
   parseDiagnosticHostname,
@@ -232,7 +236,7 @@ async function probeHttpUrl(
 }
 
 function summarizeLayer(layer: DiagnosticLayerId, checks: DiagnosticCheckItem[]): DiagnosticLayerSummary {
-  return DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS.run(undefined, { layer, checks });
+  return DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS.run(DIAGNOSTIC_LAYER_STATUS_ROLLUP_COLD_SLOT, { layer, checks });
 }
 
 interface RelayDeviceEndpointRaw {
@@ -448,7 +452,7 @@ export async function runFourLayerNetworkDiagnostics(
     checks.push(makeDiagnosticCheck('dns-unconfigured', 'dns', '域名解析', 'warn', false, '未配置 Relay 或目标主机地址'));
   } else {
     for (const target of dnsTargets) {
-      const dnsPlan = DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS.run(undefined, {
+      const dnsPlan = DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS.run(DIAGNOSTIC_DNS_TARGET_TABLE, {
         url: target.url,
         hasCustomDnsLookup: Boolean(input.dnsLookup),
       });
@@ -732,7 +736,7 @@ export async function runFourLayerNetworkDiagnostics(
 
   const reachableDirects = directDaemonProbes.filter((p) => p.ok);
   const daemonDisplayName = relayDaemonObs?.label || input.targetLabel || '目标 Daemon';
-  const { relationshipSummary } = DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS.run(undefined, {
+  const { relationshipSummary } = DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS.run(DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE, {
     daemonDisplayName,
     relayHttpsOk,
     relayHttpsRttMs,
@@ -972,7 +976,7 @@ export async function uploadFourLayerDiagnosticsReport(
     }
   };
 
-  const uploadStrategy = DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS.run(undefined, {
+  const uploadStrategy = DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS.run(DIAGNOSTIC_REPORT_UPLOAD_TABLE, {
     checks: report.checks,
     normalizedHttpBaseUrl: base,
     relayWsDevicesUrl: options.relayWs?.wsDevicesUrl,

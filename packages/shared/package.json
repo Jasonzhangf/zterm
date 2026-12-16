@@ -91,6 +91,7 @@
     "typescript": "^5.4.0"
   },
   "dependencies": {
-    "@jsonstudio/wtermmod-react": "^0.1.9"
+    "@jsonstudio/wtermmod-react": "^0.1.9",
+    "@zterm/runtime-contracts": "workspace:*"
   }
 }

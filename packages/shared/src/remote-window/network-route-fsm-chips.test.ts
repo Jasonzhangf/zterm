@@ -2,15 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { createInitialNetworkRouteMemory } from './network-route-fsm';
 import {
   NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS,
+  NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT,
   NETWORK_ROUTE_ICE_POLICY_CHIPS,
+  NETWORK_ROUTE_ICE_POLICY_TABLE,
   NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS,
+  NETWORK_ROUTE_PATH_CLASSIFY_TABLE,
   NETWORK_ROUTE_TRANSITION_PLAN_CHIPS,
+  NETWORK_ROUTE_TRANSITION_PLAN_COLD_SLOT,
 } from './network-route-fsm-chips';
 
 describe('Wave 10D network-route-fsm compile-time CompositeChips', () => {
   it('projects ICE transport policy and effective policy across manual and auto-fallback states', () => {
     expect(
-      NETWORK_ROUTE_ICE_POLICY_CHIPS.run(undefined, {
+      NETWORK_ROUTE_ICE_POLICY_CHIPS.run(NETWORK_ROUTE_ICE_POLICY_TABLE, {
         state: 'IDLE',
         userPolicy: 'relay-only',
       }),
@@ -21,7 +25,7 @@ describe('Wave 10D network-route-fsm compile-time CompositeChips', () => {
     });
 
     expect(
-      NETWORK_ROUTE_ICE_POLICY_CHIPS.run(undefined, {
+      NETWORK_ROUTE_ICE_POLICY_CHIPS.run(NETWORK_ROUTE_ICE_POLICY_TABLE, {
         state: 'FALLBACK_RELAY',
         userPolicy: 'auto',
       }),
@@ -32,7 +36,7 @@ describe('Wave 10D network-route-fsm compile-time CompositeChips', () => {
     });
 
     expect(
-      NETWORK_ROUTE_ICE_POLICY_CHIPS.run(undefined, {
+      NETWORK_ROUTE_ICE_POLICY_CHIPS.run(NETWORK_ROUTE_ICE_POLICY_TABLE, {
         state: 'CONNECTED_DIRECT',
         userPolicy: 'auto',
       }),
@@ -44,15 +48,15 @@ describe('Wave 10D network-route-fsm compile-time CompositeChips', () => {
   });
 
   it('classifies relay, tailscale, lan, and p2p path labels deterministically', () => {
-    expect(NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS.run(undefined, 'TURN Relay Edge')).toBe('relay');
-    expect(NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS.run(undefined, '100.88.12.4:9443')).toBe('tailscale');
-    expect(NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS.run(undefined, '192.168.50.10')).toBe('lan');
-    expect(NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS.run(undefined, '203.0.113.42')).toBe('p2p');
+    expect(NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS.run(NETWORK_ROUTE_PATH_CLASSIFY_TABLE, 'TURN Relay Edge')).toBe('relay');
+    expect(NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS.run(NETWORK_ROUTE_PATH_CLASSIFY_TABLE, '100.88.12.4:9443')).toBe('tailscale');
+    expect(NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS.run(NETWORK_ROUTE_PATH_CLASSIFY_TABLE, '192.168.50.10')).toBe('lan');
+    expect(NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS.run(NETWORK_ROUTE_PATH_CLASSIFY_TABLE, '203.0.113.42')).toBe('p2p');
   });
 
   it('projects transition plans and ranks available route candidates with EWMA score adjustments', () => {
     const baseMem = createInitialNetworkRouteMemory('auto', 1000);
-    const refused = NETWORK_ROUTE_TRANSITION_PLAN_CHIPS.run(undefined, {
+    const refused = NETWORK_ROUTE_TRANSITION_PLAN_CHIPS.run(NETWORK_ROUTE_TRANSITION_PLAN_COLD_SLOT, {
       fromState: 'IDLE',
       eventType: 'USER_STOP',
       matched: true,
@@ -61,7 +65,7 @@ describe('Wave 10D network-route-fsm compile-time CompositeChips', () => {
     });
     expect(refused).toEqual({ ok: false, reason: 'already IDLE' });
 
-    const relayPlan = NETWORK_ROUTE_TRANSITION_PLAN_CHIPS.run(undefined, {
+    const relayPlan = NETWORK_ROUTE_TRANSITION_PLAN_CHIPS.run(NETWORK_ROUTE_TRANSITION_PLAN_COLD_SLOT, {
       fromState: 'PROBING_DIRECT_FIRST',
       eventType: 'ICE_FAILED',
       matched: true,
@@ -75,7 +79,7 @@ describe('Wave 10D network-route-fsm compile-time CompositeChips', () => {
       expect(relayPlan.plan.watchdogTimeoutMs).toBe(8_000);
     }
 
-    const best = NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS.run(undefined, {
+    const best = NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS.run(NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT, {
       pathScores: {
         lan: { ewmaRttMs: 4, ewmaLossPct: 0, bandwidthBps: 50_000_000, lastOkAtMs: 1000, lastFailAtMs: 0 },
       },

@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS,
+  REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE,
   REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS,
+  REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE,
   REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS,
+  REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT,
   REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS,
+  REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT,
 } from '../lib/remote-window-video-quality-chips';
 
 describe('Wave 8B remote-window video quality compile-time CompositeChip circuits', () => {
@@ -26,28 +30,28 @@ describe('Wave 8B remote-window video quality compile-time CompositeChip circuit
 
   it('evaluates zoom capture hysteresis engage, retain-sticky, and release transitions', () => {
     expect(
-      REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS.run(undefined, {
+      REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS.run(REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT, {
         previousFactor: 1,
         zoomScale: 1.8,
       }),
     ).toEqual({ mode: 'remain-unity', factor: 1 });
 
     expect(
-      REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS.run(undefined, {
+      REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS.run(REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT, {
         previousFactor: 1,
         zoomScale: 2.4,
       }),
     ).toEqual({ mode: 'engage-zoom-factor', factor: 2 });
 
     expect(
-      REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS.run(undefined, {
+      REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS.run(REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT, {
         previousFactor: 2,
         zoomScale: 1.75,
       }),
     ).toEqual({ mode: 'retain-sticky-zoom', factor: 2 });
 
     expect(
-      REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS.run(undefined, {
+      REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS.run(REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT, {
         previousFactor: 2,
         zoomScale: 1.4,
       }),
@@ -56,7 +60,7 @@ describe('Wave 8B remote-window video quality compile-time CompositeChip circuit
 
   it('classifies video pressure across network, render, latency, and steady states', () => {
     expect(
-      REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS.run(undefined, {
+      REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS.run(REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT, {
         sample: {
           sampledAtMs: 1000,
           availableIncomingBitrateBps: 500_000,
@@ -69,7 +73,7 @@ describe('Wave 8B remote-window video quality compile-time CompositeChip circuit
     ).toEqual({ cause: 'network', severe: true });
 
     expect(
-      REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS.run(undefined, {
+      REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS.run(REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT, {
         sample: {
           sampledAtMs: 2000,
           framesPerSecond: 11,
@@ -82,7 +86,7 @@ describe('Wave 8B remote-window video quality compile-time CompositeChip circuit
     ).toEqual({ cause: 'render', severe: true });
 
     expect(
-      REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS.run(undefined, {
+      REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS.run(REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT, {
         sample: {
           sampledAtMs: 3000,
           framesPerSecond: 60,
@@ -95,7 +99,7 @@ describe('Wave 8B remote-window video quality compile-time CompositeChip circuit
     ).toEqual({ cause: 'latency', severe: false });
 
     expect(
-      REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS.run(undefined, {
+      REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS.run(REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT, {
         sample: {
           sampledAtMs: 4000,
           framesPerSecond: 60,
@@ -110,7 +114,7 @@ describe('Wave 8B remote-window video quality compile-time CompositeChip circuit
 
   it('evaluates adaptive bitrate step transitions and initial network tiers', () => {
     expect(
-      REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS.run(undefined, {
+      REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS.run(REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE, {
         hasKnownCaps: false,
         hasSample: true,
         pressureCause: 'none',
@@ -122,7 +126,7 @@ describe('Wave 8B remote-window video quality compile-time CompositeChip circuit
     ).toBe('unknown-missing-caps');
 
     expect(
-      REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS.run(undefined, {
+      REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS.run(REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE, {
         hasKnownCaps: true,
         hasSample: true,
         pressureCause: 'network',
@@ -134,7 +138,7 @@ describe('Wave 8B remote-window video quality compile-time CompositeChip circuit
     ).toBe('downgrade-tier');
 
     expect(
-      REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS.run(undefined, {
+      REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS.run(REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE, {
         hasKnownCaps: true,
         hasSample: true,
         pressureCause: 'none',
@@ -146,13 +150,13 @@ describe('Wave 8B remote-window video quality compile-time CompositeChip circuit
     ).toBe('restore-tier');
 
     expect(
-      REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS.run(undefined, {
+      REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS.run(REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE, {
         saveData: true,
       }),
     ).toEqual({ cause: 'network', level: 2 });
 
     expect(
-      REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS.run(undefined, {
+      REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS.run(REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE, {
         rttMs: 520,
         downlinkMbps: 25,
       }),

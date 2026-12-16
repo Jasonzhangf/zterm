@@ -8,13 +8,13 @@
 
 import {
   ABR_AUTO_ROUTE_SWITCH_CHIPS,
-  ABR_AUTO_ROUTE_SWITCH_TABLE,
+  ABR_AUTO_ROUTE_SWITCH_COLD_SLOT,
   ABR_LOSS_ATTRIBUTION_CHIPS,
-  ABR_LOSS_ATTRIBUTION_TABLE,
+  ABR_LOSS_ATTRIBUTION_COLD_SLOT,
   ABR_SMOOTH_BITRATE_SCALE_CHIPS,
   ABR_SMOOTH_BITRATE_SCALE_TABLE,
   ABR_STEP_PHASE_ACTION_CHIPS,
-  ABR_STEP_PHASE_ACTION_TABLE,
+  ABR_STEP_PHASE_ACTION_COLD_SLOT,
   type AbrLossDiagnosisTemplate,
 } from './remote-window-abr-chips';
 
@@ -116,7 +116,7 @@ export function resolveAutoRouteRecommendation(params: {
 }): { switchTo: 'relay-only' | null; reason: string | null } {
   const relayProbe = params.probes.find((p) => p.id === 'webrtc-turn-relay');
   const recommendation = ABR_AUTO_ROUTE_SWITCH_CHIPS.run(
-    ABR_AUTO_ROUTE_SWITCH_TABLE,
+    ABR_AUTO_ROUTE_SWITCH_COLD_SLOT,
     {
       routePolicy: params.routePolicy,
       alreadyOverridden: params.alreadyOverridden,
@@ -431,7 +431,7 @@ export function classifyLossAttribution(params: {
   } = params;
   const reqMbps = (currentBitrateBps / 1_000_000).toFixed(1);
   const ceilMbps = estimatedCeilingBps ? (estimatedCeilingBps / 1_000_000).toFixed(1) : null;
-  const plan = ABR_LOSS_ATTRIBUTION_CHIPS.run(ABR_LOSS_ATTRIBUTION_TABLE, {
+  const plan = ABR_LOSS_ATTRIBUTION_CHIPS.run(ABR_LOSS_ATTRIBUTION_COLD_SLOT, {
     congested,
     currentBitrateBps,
     estimatedCeilingBps,
@@ -590,7 +590,7 @@ export function stepRemoteWindowAbr(
   const nextCleanStreak = needsRecovery ? prev.cleanStreak + 1 : prev.cleanStreak;
 
   const phaseAction = ABR_STEP_PHASE_ACTION_CHIPS.run(
-    ABR_STEP_PHASE_ACTION_TABLE,
+    ABR_STEP_PHASE_ACTION_COLD_SLOT,
     {
       congested,
       severeCongestion,

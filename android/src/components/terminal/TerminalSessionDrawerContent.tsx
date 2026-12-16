@@ -29,11 +29,11 @@ import {
   SESSION_DRAWER_FILTER_MODES,
 } from '../../lib/plugin-session-drawer/session-drawer-visibility';
 import {
-  DRAWER_EMPTY_STATE_PROJECTION_CHIPS,
-  DRAWER_FOCUS_RESTORE_PLAN_CHIPS,
-  DRAWER_FOLDER_ROW_PROJECTION_CHIPS,
-  DRAWER_SWIPE_CLOSE_GESTURE_CHIPS,
-} from './terminal-session-drawer-chips';
+  decideDrawerEmptyStateProjection,
+  decideDrawerFocusRestorePlan,
+  decideDrawerFolderRowProjection,
+  decideDrawerSwipeCloseGesture,
+} from './terminal-session-drawer-policy';
 export const TERMINAL_SESSION_DRAWER_ROW_MIN_HEIGHT_PX = 56;
 export const TERMINAL_SESSION_DRAWER_ROW_TITLE_FONT_SIZE_PX = 13;
 export const TERMINAL_SESSION_DRAWER_ROW_SUBTITLE_FONT_SIZE_PX = 11;
@@ -115,7 +115,7 @@ function TerminalSessionDrawerComponent({
   const restoreFocusOutsideDrawer = () => {
     const activeElement = document.activeElement;
     const returnTarget = focusReturnTargetRef.current;
-    const action = DRAWER_FOCUS_RESTORE_PLAN_CHIPS.run(undefined, {
+    const action = decideDrawerFocusRestorePlan({
       isActiveInsideDrawer:
         activeElement instanceof HTMLElement && isDrawerChromeElement(activeElement),
       returnTargetConnected: Boolean(returnTarget?.isConnected),
@@ -372,7 +372,7 @@ function TerminalSessionDrawerComponent({
             event.target instanceof Element
             && Boolean(event.target.closest('[data-testid="terminal-session-drawer-host-rail"]'));
           const touch = event.touches[0];
-          const swipeAction = DRAWER_SWIPE_CLOSE_GESTURE_CHIPS.run(undefined, {
+          const swipeAction = decideDrawerSwipeCloseGesture({
             onHostRail,
             start: touchStartRef.current,
             current: touch ? { x: touch.clientX, y: touch.clientY } : null,
@@ -404,7 +404,7 @@ function TerminalSessionDrawerComponent({
           const start = touchStartRef.current;
           touchStartRef.current = null;
           const touch = event.changedTouches[0];
-          const swipeAction = DRAWER_SWIPE_CLOSE_GESTURE_CHIPS.run(undefined, {
+          const swipeAction = decideDrawerSwipeCloseGesture({
             onHostRail: false,
             start,
             current: touch ? { x: touch.clientX, y: touch.clientY } : null,
@@ -798,7 +798,7 @@ function TerminalSessionDrawerComponent({
             }}
           >
           {cwdGroups.map((folder) => {
-            const folderProjection = DRAWER_FOLDER_ROW_PROJECTION_CHIPS.run(undefined, {
+            const folderProjection = decideDrawerFolderRowProjection({
               activeFilterMode,
               folderCwd: folder.cwd,
               expandedFolderCwd,
@@ -1021,7 +1021,7 @@ function TerminalSessionDrawerComponent({
             );
           })}
           {(() => {
-            const emptyStateKind = DRAWER_EMPTY_STATE_PROJECTION_CHIPS.run(undefined, {
+            const emptyStateKind = decideDrawerEmptyStateProjection({
               groupCount: cwdGroups.length,
               activeFilterMode,
               hasKnownSessions,

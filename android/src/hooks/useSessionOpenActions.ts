@@ -39,9 +39,13 @@ import {
 import { useSessionTransportSwitchActions } from './useSessionTransportSwitchActions';
 import {
   SESSION_QUICK_TAB_OPEN_ROUTE_CHIPS,
+  QUICK_TAB_OPEN_ROUTE_TABLE,
   SESSION_REMOTE_CATALOG_PICK_CHIPS,
+  REMOTE_CATALOG_SESSION_PICK_TABLE,
   SESSION_SAVED_CONNECTION_ROUTE_CHIPS,
+  SAVED_CONNECTION_OPEN_ROUTE_TABLE,
   SESSION_STREAM_CONTROL_PREPARE_CHIPS,
+  STREAM_CONTROL_HOST_PREP_TABLE,
   dispatchTmuxTargetManagement,
   executeCloseGroupSessionFlow,
   fetchRemoteSessionCatalogOrList,
@@ -601,7 +605,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
         ))
       : undefined;
 
-    const routeAction = SESSION_SAVED_CONNECTION_ROUTE_CHIPS.run(undefined, {
+    const routeAction = SESSION_SAVED_CONNECTION_ROUTE_CHIPS.run(SAVED_CONNECTION_OPEN_ROUTE_TABLE, {
       hasExplicitSelection: Boolean(selection),
       hasReusablePreferredSession: Boolean(preferredReusableSession),
       existingSessionName,
@@ -741,7 +745,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
         if (destination && !destination.current()) return;
         handleRemoteSessionsRefreshed(target, remoteSessionNames, remoteCatalog);
 
-        const picked = SESSION_REMOTE_CATALOG_PICK_CHIPS.run(undefined, {
+        const picked = SESSION_REMOTE_CATALOG_PICK_CHIPS.run(REMOTE_CATALOG_SESSION_PICK_TABLE, {
           remoteSessionNames,
           historySessionName,
           remoteCatalog,
@@ -794,7 +798,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
       bridgeServers: bridgeSettings.servers,
       sessions: sessionsRef.current,
     });
-    const quickRoute = SESSION_QUICK_TAB_OPEN_ROUTE_CHIPS.run(undefined, {
+    const quickRoute = SESSION_QUICK_TAB_OPEN_ROUTE_CHIPS.run(QUICK_TAB_OPEN_ROUTE_TABLE, {
       target,
       requestedBackend: createOptions?.terminalBackend,
     });
@@ -871,7 +875,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
       sessionSemanticOwnersMatch(host, session)
       && session.sessionName === '__zterm_stream_control__'
     ));
-    const prepAction = SESSION_STREAM_CONTROL_PREPARE_CHIPS.run(undefined, {
+    const prepAction = SESSION_STREAM_CONTROL_PREPARE_CHIPS.run(STREAM_CONTROL_HOST_PREP_TABLE, {
       existingState: existing?.state ?? null,
     });
     if (prepAction === 'close-errored-and-create' && existing) {

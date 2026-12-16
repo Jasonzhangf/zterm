@@ -57,9 +57,13 @@ import {
 } from './session-context-buffer-helpers';
 import {
   BUFFER_HEAD_PULL_PLAN_CHIPS,
+  BUFFER_HEAD_PULL_POLICY_TABLE,
   BUFFER_POST_APPLY_FOLLOWUP_CHIPS,
+  BUFFER_POST_APPLY_FOLLOWUP_TABLE,
   BUFFER_PULL_SUPPRESSION_GATE_CHIPS,
+  BUFFER_PULL_SUPPRESSION_TABLE,
   BUFFER_SYNC_EPOCH_GATE_CHIPS,
+  BUFFER_SYNC_EPOCH_GATE_TABLE,
 } from './session-buffer-sync-chips';
 
 interface MutableRefObject<T> {
@@ -335,7 +339,7 @@ export function handleBufferHeadRuntime(options: {
       && options.refs.stateRef.current.liveSessionIds.includes(options.sessionId),
   );
   const pendingResumeTailRefresh = options.refs.tailRefreshStoreRef.current.hasPendingResumeTailRefresh(options.sessionId);
-  const pullPlan = BUFFER_HEAD_PULL_PLAN_CHIPS.run(undefined, {
+  const pullPlan = BUFFER_HEAD_PULL_PLAN_CHIPS.run(BUFFER_HEAD_PULL_POLICY_TABLE, {
     latestRevision: options.latestRevision,
     latestEndIndex: options.latestEndIndex,
     localRevision,
@@ -537,7 +541,7 @@ export function requestSessionBufferSyncRuntime(options: {
   );
   const inFlightPull = (options.refs.sessionPullStateRef.current.get(options.sessionId) || null)?.[requestPurpose] || null;
   const cadence = options.resolveTerminalRefreshCadence();
-  const suppression = BUFFER_PULL_SUPPRESSION_GATE_CHIPS.run(undefined, {
+  const suppression = BUFFER_PULL_SUPPRESSION_GATE_CHIPS.run(BUFFER_PULL_SUPPRESSION_TABLE, {
     inFlightPull,
     nowMs: Date.now(),
     pullRequestStaleMs: cadence.pullRequestStaleMs,
@@ -976,7 +980,7 @@ function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncP
       })
     : null;
 
-  const epochGate = BUFFER_SYNC_EPOCH_GATE_CHIPS.run(undefined, {
+  const epochGate = BUFFER_SYNC_EPOCH_GATE_CHIPS.run(BUFFER_SYNC_EPOCH_GATE_TABLE, {
     hasRevisionResetExpectation: Boolean(revisionResetExpectation),
     hasLowerRevisionPayload: Boolean(lowerRevisionPayload),
     localLineCount: localBuffer.lines.length,
@@ -1306,7 +1310,7 @@ function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncP
       ? shouldPullVisibleRangeBuffer(nextHead, visibleRange, liveHead, nextBuffer)
       : false;
 
-  const followup = BUFFER_POST_APPLY_FOLLOWUP_CHIPS.run(undefined, {
+  const followup = BUFFER_POST_APPLY_FOLLOWUP_CHIPS.run(BUFFER_POST_APPLY_FOLLOWUP_TABLE, {
     needsFollowTailCatchup,
     dispatchedVisibleNonGapRepair,
     needsVisibleRangeRepair,

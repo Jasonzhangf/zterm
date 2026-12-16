@@ -28,7 +28,7 @@ export type NetworkRouteIcePolicyMode =
   | 'all-candidates-auto'
   | 'all-candidates-manual-direct';
 
-type NetworkRouteIcePolicyRow = {
+export type NetworkRouteIcePolicyRow = {
   readonly isAutoPolicy: boolean;
   readonly isUserRelayOnly: boolean | undefined;
   readonly isFallbackRelayState: boolean | undefined;
@@ -38,7 +38,7 @@ type NetworkRouteIcePolicyRow = {
 };
 
 // @table:decisions module=network_route_fsm_chips object=NetworkRouteIceTransportPolicy
-export const NETWORK_ROUTE_ICE_POLICY_TABLE: readonly NetworkRouteIcePolicyRow[] = [
+export const NETWORK_ROUTE_ICE_POLICY_TABLE: readonly NetworkRouteIcePolicyRow[] = Object.freeze([
   {
     isAutoPolicy: false,
     isUserRelayOnly: true,
@@ -70,8 +70,7 @@ export const NETWORK_ROUTE_ICE_POLICY_TABLE: readonly NetworkRouteIcePolicyRow[]
     mode: 'all-candidates-auto',
     iceTransportPolicy: 'all',
     forceRelayEffectivePolicy: false,
-  },
-];
+  },]);
 
 export interface NetworkRouteIcePolicyInput {
   readonly state: NetworkRouteState;
@@ -85,7 +84,7 @@ export interface NetworkRouteIcePolicyOutput {
 }
 
 export const NETWORK_ROUTE_ICE_POLICY_CHIPS: CompositeChip<
-  undefined,
+  typeof NETWORK_ROUTE_ICE_POLICY_TABLE,
   NetworkRouteIcePolicyInput,
   NetworkRouteIcePolicyOutput
 > = bindTypedChips(
@@ -94,7 +93,7 @@ export const NETWORK_ROUTE_ICE_POLICY_CHIPS: CompositeChip<
   'network_route_ice_policy_projection',
   [
     chip<
-      undefined,
+      typeof NETWORK_ROUTE_ICE_POLICY_TABLE,
       NetworkRouteIcePolicyInput,
       {
         readonly userPolicy: NetworkRouteUserPolicy;
@@ -115,7 +114,7 @@ export const NETWORK_ROUTE_ICE_POLICY_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof NETWORK_ROUTE_ICE_POLICY_TABLE,
       {
         readonly userPolicy: NetworkRouteUserPolicy;
         readonly isAutoPolicy: boolean;
@@ -128,9 +127,8 @@ export const NETWORK_ROUTE_ICE_POLICY_CHIPS: CompositeChip<
       'normalized_route_policy_facts',
       'network_route_ice_policy_projection',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(
-          NETWORK_ROUTE_ICE_POLICY_TABLE,
+      (table, facts) => {
+        const row = decideRow(table,
           (candidate) =>
             candidate.isAutoPolicy === facts.isAutoPolicy
             && (
@@ -156,7 +154,7 @@ export const NETWORK_ROUTE_ICE_POLICY_CHIPS: CompositeChip<
 // 2. Network Route Path Label Classification (@table:decisions + CompositeChip)
 // ---------------------------------------------------------------------------
 
-type NetworkRoutePathClassifyRow = {
+export type NetworkRoutePathClassifyRow = {
   readonly hasRelayToken: boolean;
   readonly hasTailscaleToken: boolean | undefined;
   readonly hasLanToken: boolean | undefined;
@@ -164,7 +162,7 @@ type NetworkRoutePathClassifyRow = {
 };
 
 // @table:decisions module=network_route_fsm_chips object=NetworkRoutePathKindClassification
-export const NETWORK_ROUTE_PATH_CLASSIFY_TABLE: readonly NetworkRoutePathClassifyRow[] = [
+export const NETWORK_ROUTE_PATH_CLASSIFY_TABLE: readonly NetworkRoutePathClassifyRow[] = Object.freeze([
   {
     hasRelayToken: true,
     hasTailscaleToken: undefined,
@@ -188,11 +186,10 @@ export const NETWORK_ROUTE_PATH_CLASSIFY_TABLE: readonly NetworkRoutePathClassif
     hasTailscaleToken: false,
     hasLanToken: false,
     kind: 'p2p',
-  },
-];
+  },]);
 
 export const NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS: CompositeChip<
-  undefined,
+  typeof NETWORK_ROUTE_PATH_CLASSIFY_TABLE,
   string | null | undefined,
   NetworkRoutePathKind
 > = bindTypedChips(
@@ -201,7 +198,7 @@ export const NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS: CompositeChip<
   'classified_network_path_kind',
   [
     chip<
-      undefined,
+      typeof NETWORK_ROUTE_PATH_CLASSIFY_TABLE,
       string | null | undefined,
       {
         readonly hasRelayToken: boolean;
@@ -228,7 +225,7 @@ export const NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof NETWORK_ROUTE_PATH_CLASSIFY_TABLE,
       {
         readonly hasRelayToken: boolean;
         readonly hasTailscaleToken: boolean;
@@ -240,9 +237,8 @@ export const NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS: CompositeChip<
       'path_label_token_facts',
       'classified_network_path_kind',
       'Pure',
-      (_ctx, facts) =>
-        decideRow(
-          NETWORK_ROUTE_PATH_CLASSIFY_TABLE,
+      (table, facts) =>
+        decideRow(table,
           (row) =>
             row.hasRelayToken === facts.hasRelayToken
             && (
@@ -267,7 +263,7 @@ export type NetworkRouteTransitionOutcomeMode =
   | 'relay-transport-plan'
   | 'direct-first-transport-plan';
 
-type NetworkRouteTransitionPlanRow = {
+export type NetworkRouteTransitionPlanRow = {
   readonly accepted: boolean;
   readonly isRelayTransport: boolean | undefined;
   readonly mode: NetworkRouteTransitionOutcomeMode;
@@ -276,7 +272,7 @@ type NetworkRouteTransitionPlanRow = {
 };
 
 // @table:decisions module=network_route_fsm_chips object=NetworkRouteTransitionPlanProjection
-export const NETWORK_ROUTE_TRANSITION_PLAN_TABLE: readonly NetworkRouteTransitionPlanRow[] = [
+export const NETWORK_ROUTE_TRANSITION_PLAN_TABLE: readonly NetworkRouteTransitionPlanRow[] = Object.freeze([
   {
     accepted: false,
     isRelayTransport: undefined,
@@ -297,8 +293,7 @@ export const NETWORK_ROUTE_TRANSITION_PLAN_TABLE: readonly NetworkRouteTransitio
     mode: 'direct-first-transport-plan',
     defaultOfferTimeoutMs: 4_000,
     defaultWatchdogTimeoutMs: 6_000,
-  },
-];
+  },]);
 
 export interface NetworkRouteTransitionPlanChipInput {
   readonly fromState: NetworkRouteState;
@@ -316,8 +311,13 @@ export interface NetworkRouteTransitionPlanChipInput {
   };
 }
 
+export const NETWORK_ROUTE_TRANSITION_PLAN_COLD_SLOT = Object.freeze({
+  table: NETWORK_ROUTE_TRANSITION_PLAN_TABLE,
+  icePolicyTable: NETWORK_ROUTE_ICE_POLICY_TABLE,
+});
+
 export const NETWORK_ROUTE_TRANSITION_PLAN_CHIPS: CompositeChip<
-  undefined,
+  typeof NETWORK_ROUTE_TRANSITION_PLAN_COLD_SLOT,
   NetworkRouteTransitionPlanChipInput,
   NetworkRouteTransitionResult
 > = bindTypedChips(
@@ -326,7 +326,7 @@ export const NETWORK_ROUTE_TRANSITION_PLAN_CHIPS: CompositeChip<
   'network_route_transition_result',
   [
     chip<
-      undefined,
+      typeof NETWORK_ROUTE_TRANSITION_PLAN_COLD_SLOT,
       NetworkRouteTransitionPlanChipInput,
       {
         readonly input: NetworkRouteTransitionPlanChipInput;
@@ -338,10 +338,10 @@ export const NETWORK_ROUTE_TRANSITION_PLAN_CHIPS: CompositeChip<
       'evaluated_fsm_table_outcome',
       'normalized_transition_plan_facts',
       'Pure',
-      (_ctx, input) => {
+      (ctx, input) => {
         const accepted = input.matched && input.refusedReason === undefined;
         const iceTransportPolicy = accepted
-          ? NETWORK_ROUTE_ICE_POLICY_CHIPS.run(undefined, {
+          ? NETWORK_ROUTE_ICE_POLICY_CHIPS.run(ctx.icePolicyTable, {
               state: input.reducedMemory.state,
               userPolicy: input.reducedMemory.userPolicy,
             }).iceTransportPolicy
@@ -354,7 +354,7 @@ export const NETWORK_ROUTE_TRANSITION_PLAN_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof NETWORK_ROUTE_TRANSITION_PLAN_COLD_SLOT,
       {
         readonly input: NetworkRouteTransitionPlanChipInput;
         readonly accepted: boolean;
@@ -366,9 +366,9 @@ export const NETWORK_ROUTE_TRANSITION_PLAN_CHIPS: CompositeChip<
       'normalized_transition_plan_facts',
       'network_route_transition_result',
       'Pure',
-      (_ctx, facts) => {
+      (ctx, facts) => {
         const row = decideRow(
-          NETWORK_ROUTE_TRANSITION_PLAN_TABLE,
+          ctx.table,
           (candidate) =>
             candidate.accepted === facts.accepted
             && (
@@ -420,14 +420,14 @@ export type NetworkRouteCandidateSelectionMode =
   | 'single-available-candidate'
   | 'ewma-ranked-multi-candidate';
 
-type NetworkRouteCandidateSelectionRow = {
+export type NetworkRouteCandidateSelectionRow = {
   readonly hasAvailable: boolean;
   readonly hasMultipleAvailable: boolean | undefined;
   readonly mode: NetworkRouteCandidateSelectionMode;
 };
 
 // @table:decisions module=network_route_fsm_chips object=NetworkRouteCandidateSelectionPolicy
-export const NETWORK_ROUTE_CANDIDATE_SELECTION_TABLE: readonly NetworkRouteCandidateSelectionRow[] = [
+export const NETWORK_ROUTE_CANDIDATE_SELECTION_TABLE: readonly NetworkRouteCandidateSelectionRow[] = Object.freeze([
   {
     hasAvailable: false,
     hasMultipleAvailable: undefined,
@@ -442,16 +442,25 @@ export const NETWORK_ROUTE_CANDIDATE_SELECTION_TABLE: readonly NetworkRouteCandi
     hasAvailable: true,
     hasMultipleAvailable: true,
     mode: 'ewma-ranked-multi-candidate',
-  },
-];
+  },]);
 
 export interface NetworkRouteCandidateSelectionInput {
   readonly pathScores: Partial<Record<NetworkRoutePathKind, NetworkRoutePathScore>>;
   readonly candidates: readonly RouteCandidateInput[];
 }
 
+export const NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT = Object.freeze({
+  table: NETWORK_ROUTE_CANDIDATE_SELECTION_TABLE,
+  pathPriority: PATH_PRIORITY,
+  defaultRttMs: 30,
+  rttPenaltyDivisor: 20,
+  maxRttPenalty: 40,
+  lossPenaltyMultiplier: 2,
+  maxLossPenalty: 40,
+});
+
 export const NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS: CompositeChip<
-  undefined,
+  typeof NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT,
   NetworkRouteCandidateSelectionInput,
   RouteCandidateInput | null
 > = bindTypedChips(
@@ -460,7 +469,7 @@ export const NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS: CompositeChip<
   'selected_best_route_candidate',
   [
     chip<
-      undefined,
+      typeof NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT,
       NetworkRouteCandidateSelectionInput,
       {
         readonly available: RouteCandidateInput[];
@@ -477,7 +486,7 @@ export const NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT,
       {
         readonly available: RouteCandidateInput[];
         readonly pathScores: Partial<Record<NetworkRoutePathKind, NetworkRoutePathScore>>;
@@ -488,11 +497,11 @@ export const NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS: CompositeChip<
       'available_route_candidates',
       'selected_best_route_candidate',
       'Pure',
-      (_ctx, facts) => {
+      (ctx, facts) => {
         const hasAvailable = facts.available.length > 0;
         const hasMultipleAvailable = facts.available.length > 1;
         const row = decideRow(
-          NETWORK_ROUTE_CANDIDATE_SELECTION_TABLE,
+          ctx.table,
           (candidate) =>
             candidate.hasAvailable === hasAvailable
             && (
@@ -510,10 +519,10 @@ export const NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS: CompositeChip<
         let bestScore = -Infinity;
         for (const cand of facts.available) {
           const hist = facts.pathScores[cand.kind];
-          const rtt = cand.rttMs ?? hist?.ewmaRttMs ?? 30;
+          const rtt = cand.rttMs ?? hist?.ewmaRttMs ?? ctx.defaultRttMs;
           const loss = cand.lossPct ?? hist?.ewmaLossPct ?? 0;
           const score =
-            PATH_PRIORITY[cand.kind] - Math.min(40, rtt / 20) - Math.min(40, loss * 2);
+            ctx.pathPriority[cand.kind] - Math.min(ctx.maxRttPenalty, rtt / ctx.rttPenaltyDivisor) - Math.min(ctx.maxLossPenalty, loss * ctx.lossPenaltyMultiplier);
           if (score > bestScore) {
             bestScore = score;
             best = cand;

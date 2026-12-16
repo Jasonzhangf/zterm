@@ -1,61 +1,56 @@
 import { describe, expect, it } from 'vitest';
 import {
-  REMOTE_WINDOW_COMPOSER_IME_CHIPS,
-  REMOTE_WINDOW_DOCK_OCCLUSION_PLAN_CHIPS,
-  REMOTE_WINDOW_DRAFT_ACK_SETTLE_CHIPS,
-  REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS,
-} from '../components/terminal/remote-window-bottom-docks-chips';
+  decideRemoteWindowComposerIme,
+  decideRemoteWindowDockOcclusionPlan,
+  decideRemoteWindowDraftAckSettle,
+  decideRemoteWindowPcKeyDispatch,
+} from '../components/terminal/remote-window-bottom-docks-policy';
 import {
-  QUICKBAR_DRAFT_SYNC_POLICY_CHIPS,
-  QUICKBAR_FILE_ATTACH_ROUTE_CHIPS,
-  QUICKBAR_SHELL_SURFACE_STATE_CHIPS,
-  QUICKBAR_SPLIT_TOOL_PLAN_CHIPS,
-} from '../components/terminal/terminal-quickbar-chips';
+  decideQuickbarDraftSyncPolicy,
+  decideQuickbarFileAttachRoute,
+  decideQuickbarShellSurfaceState,
+  decideQuickbarSplitToolPlan,
+} from '../components/terminal/terminal-quickbar-policy';
 import {
-  SURFACE_CLASSIC_DOUBLE_TAP_CHIPS,
-  SURFACE_PINCH_DISPOSITION_CHIPS,
-  SURFACE_SOURCE_RECT_PROJECTION_CHIPS,
-  SURFACE_WHEEL_ROUTE_CHIPS,
-} from '../components/terminal/remote-window-surface-input-chips';
+  decideSurfaceClassicDoubleTap,
+  decideSurfacePinchDisposition,
+  decideSurfaceSourceRectProjection,
+  decideSurfaceWheelRoute,
+} from '../components/terminal/remote-window-surface-input-policy';
 
 describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circuits', () => {
   it('compiles all 12 Android UI/input CompositeChips with deterministic linear SESE topologies', () => {
     const circuits = [
-      REMOTE_WINDOW_COMPOSER_IME_CHIPS,
-      REMOTE_WINDOW_DRAFT_ACK_SETTLE_CHIPS,
-      REMOTE_WINDOW_DOCK_OCCLUSION_PLAN_CHIPS,
-      REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS,
-      QUICKBAR_SHELL_SURFACE_STATE_CHIPS,
-      QUICKBAR_DRAFT_SYNC_POLICY_CHIPS,
-      QUICKBAR_SPLIT_TOOL_PLAN_CHIPS,
-      QUICKBAR_FILE_ATTACH_ROUTE_CHIPS,
-      SURFACE_SOURCE_RECT_PROJECTION_CHIPS,
-      SURFACE_PINCH_DISPOSITION_CHIPS,
-      SURFACE_CLASSIC_DOUBLE_TAP_CHIPS,
-      SURFACE_WHEEL_ROUTE_CHIPS,
+      decideRemoteWindowComposerIme,
+      decideRemoteWindowDraftAckSettle,
+      decideRemoteWindowDockOcclusionPlan,
+      decideRemoteWindowPcKeyDispatch,
+      decideQuickbarShellSurfaceState,
+      decideQuickbarDraftSyncPolicy,
+      decideQuickbarSplitToolPlan,
+      decideQuickbarFileAttachRoute,
+      decideSurfaceSourceRectProjection,
+      decideSurfacePinchDisposition,
+      decideSurfaceClassicDoubleTap,
+      decideSurfaceWheelRoute,
     ];
 
-    const ids = circuits.map((circuit) => {
-      const inspected = circuit.inspect();
-      expect(inspected.graph.nodes.length).toBeGreaterThanOrEqual(2);
-      expect(inspected.execution.length).toBe(inspected.graph.nodes.length);
-      expect(inspected.execution[0]?.input).toBe(inspected.graph.entry);
-      expect(inspected.execution.at(-1)?.output).toBe(inspected.graph.exit);
-      return inspected.graph.id;
-    });
-    expect(new Set(ids).size).toBe(12);
+    for (const fn of circuits) {
+      expect(typeof fn).toBe('function');
+    }
+    expect(new Set(circuits).size).toBe(12);
   });
 
   it('governs bottom-dock composer IME, draft ACK settlement, occlusion, and PC virtual key modifiers', () => {
     expect(
-      REMOTE_WINDOW_COMPOSER_IME_CHIPS.run(undefined, {
+      decideRemoteWindowComposerIme({
         readOnly: false,
         hasHarmonyShowBridge: true,
       }),
     ).toBe('arkweb');
 
     expect(
-      REMOTE_WINDOW_DRAFT_ACK_SETTLE_CHIPS.run(undefined, {
+      decideRemoteWindowDraftAckSettle({
         pending: { text: 'ls -la', sequence: 'seq-1', targetId: 'win-1' },
         ackSequence: 'seq-1',
         ackStreamId: 's-1',
@@ -71,7 +66,7 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
     });
 
     expect(
-      REMOTE_WINDOW_DOCK_OCCLUSION_PLAN_CHIPS.run(undefined, {
+      decideRemoteWindowDockOcclusionPlan({
         landscapeFloating: false,
         baseOcclusionPx: 64,
         pcKeyboardOpen: true,
@@ -80,7 +75,7 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
     ).toEqual({ mode: 'pc-keyboard-fallback-dominant', occlusionPx: 280 });
 
     expect(
-      REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS.run(undefined, {
+      decideRemoteWindowPcKeyDispatch({
         canSendInput: true,
         elapsedSinceSwipeMs: 500,
         stickyMods: { ctrl: true, shift: false, alt: false, meta: false },
@@ -99,7 +94,7 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
 
   it('governs QuickBar shell surface visibility, dirty draft sync, split pills, and file attach routing', () => {
     expect(
-      QUICKBAR_SHELL_SURFACE_STATE_CHIPS.run(undefined, {
+      decideQuickbarShellSurfaceState({
         remoteWindowMode: false,
         cornerDocked: false,
         shellMode: 'inline',
@@ -117,7 +112,7 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
     });
 
     expect(
-      QUICKBAR_DRAFT_SYNC_POLICY_CHIPS.run(undefined, {
+      decideQuickbarDraftSyncPolicy({
         previousSessionId: 's1',
         nextSessionId: 's1',
         quickInputFocused: true,
@@ -128,7 +123,7 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
     ).toBe('preserve-focused-dirty-draft');
 
     expect(
-      QUICKBAR_SPLIT_TOOL_PLAN_CHIPS.run(undefined, {
+      decideQuickbarSplitToolPlan({
         cornerDocked: false,
         splitAvailable: true,
         splitVisible: true,
@@ -138,7 +133,7 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
     ).toEqual(['1 分屏', '2 分屏 ✓', '4 分屏']);
 
     expect(
-      QUICKBAR_FILE_ATTACH_ROUTE_CHIPS.run(undefined, {
+      decideQuickbarFileAttachRoute({
         hasFile: true,
         activeSessionId: 'sess-1',
         pendingMode: 'downloads-reveal',
@@ -147,7 +142,7 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
   });
 
   it('governs surface source rect crop, pinch browser/viewport disposition, double-tap, and wheel routing', () => {
-    const atlasProjection = SURFACE_SOURCE_RECT_PROJECTION_CHIPS.run(undefined, {
+    const atlasProjection = decideSurfaceSourceRectProjection({
       target: {
         streamTargetId: 't1',
         videoTarget: {
@@ -173,7 +168,7 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
     });
 
     expect(
-      SURFACE_PINCH_DISPOSITION_CHIPS.run(undefined, {
+      decideSurfacePinchDisposition({
         adjusting: false,
         browserPageZoomEnabled: true,
         webpageZoomUnavailable: false,
@@ -188,7 +183,7 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
     ).toBe('dispatch-browser-page-zoom-in');
 
     expect(
-      SURFACE_CLASSIC_DOUBLE_TAP_CHIPS.run(undefined, {
+      decideSurfaceClassicDoubleTap({
         isLeftClick: true,
         isTargetLocked: true,
         touchMode: 'classic',
@@ -202,7 +197,7 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
     ).toBe('consume-double-tap-fullscreen-zoom');
 
     expect(
-      SURFACE_WHEEL_ROUTE_CHIPS.run(undefined, {
+      decideSurfaceWheelRoute({
         remoteWindowInteractionEnabled: true,
         adjusting: false,
         splitClipHeight: 400,

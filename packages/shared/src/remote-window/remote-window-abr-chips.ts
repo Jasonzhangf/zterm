@@ -4,13 +4,13 @@ import { decideRow } from '../fsm/table-engine';
 // ---------------------------------------------------------------------------
 // 1. Remote Window Smooth-Preference Bitrate Resolution Scale Policy
 //    Chip Spec §2.1 Cold Slot = readonly AbrSmoothBitrateScaleRow[]
+//    (All bitrate thresholds & scale ratios live inside Cold Table rows!)
 // ---------------------------------------------------------------------------
-
-export type AbrSmoothBitrateTier = 'high-4m5' | 'mid-2m2' | 'low';
 
 export interface AbrSmoothBitrateScaleRow {
   readonly isSmoothPreference: boolean;
-  readonly bitrateTier: AbrSmoothBitrateTier | undefined;
+  readonly minBitrateBps: number;
+  readonly maxBitrateBpsExclusive: number | null;
   readonly scale: number;
   readonly downscaleClamp: boolean;
 }
@@ -20,25 +20,29 @@ export const ABR_SMOOTH_BITRATE_SCALE_TABLE: readonly AbrSmoothBitrateScaleRow[]
   Object.freeze([
     {
       isSmoothPreference: false,
-      bitrateTier: undefined,
+      minBitrateBps: 0,
+      maxBitrateBpsExclusive: null,
       scale: 1.0,
       downscaleClamp: false,
     },
     {
       isSmoothPreference: true,
-      bitrateTier: 'high-4m5',
+      minBitrateBps: 4_500_000,
+      maxBitrateBpsExclusive: null,
       scale: 1.0,
       downscaleClamp: false,
     },
     {
       isSmoothPreference: true,
-      bitrateTier: 'mid-2m2',
+      minBitrateBps: 2_200_000,
+      maxBitrateBpsExclusive: 4_500_000,
       scale: 0.75,
       downscaleClamp: true,
     },
     {
       isSmoothPreference: true,
-      bitrateTier: 'low',
+      minBitrateBps: 0,
+      maxBitrateBpsExclusive: 2_200_000,
       scale: 0.5,
       downscaleClamp: true,
     },
@@ -49,9 +53,9 @@ export interface AbrSmoothBitrateScaleHotInput {
   readonly bitrateBps: number;
 }
 
-interface ClassifiedAbrSmoothBitrateFacts {
+interface NormalizedAbrSmoothBitrateFacts {
   readonly isSmoothPreference: boolean;
-  readonly bitrateTier: AbrSmoothBitrateTier;
+  readonly safeBitrateBps: number;
 }
 
 export interface AbrSmoothBitrateScaleOutput {
@@ -71,25 +75,25 @@ export const ABR_SMOOTH_BITRATE_SCALE_CHIPS: CompositeChip<
     chip<
       readonly AbrSmoothBitrateScaleRow[],
       AbrSmoothBitrateScaleHotInput,
-      ClassifiedAbrSmoothBitrateFacts
+      NormalizedAbrSmoothBitrateFacts
     >(
       'classify_abr_smooth_bitrate_facts',
       'abr_smooth_bitrate_facts',
       'classified_abr_smooth_bitrate_facts',
       'Pure',
-      (_table, input) => ({
-        isSmoothPreference: input.preference === 'smooth',
-        bitrateTier:
-          input.bitrateBps >= 4_500_000
-            ? 'high-4m5'
-            : input.bitrateBps >= 2_200_000
-              ? 'mid-2m2'
-              : 'low',
-      }),
+      (table, input) => {
+        if (table.length === 0) {
+          throw new Error('ABR_SMOOTH_SCALE_EMPTY_COLD_TABLE');
+        }
+        return {
+          isSmoothPreference: input.preference === 'smooth',
+          safeBitrateBps: Number.isFinite(input.bitrateBps) ? Math.max(0, input.bitrateBps) : 0,
+        };
+      },
     ),
     chip<
       readonly AbrSmoothBitrateScaleRow[],
-      ClassifiedAbrSmoothBitrateFacts,
+      NormalizedAbrSmoothBitrateFacts,
       AbrSmoothBitrateScaleOutput
     >(
       'decide_abr_smooth_bitrate_scale',
@@ -101,9 +105,10 @@ export const ABR_SMOOTH_BITRATE_SCALE_CHIPS: CompositeChip<
           table,
           (candidate) =>
             candidate.isSmoothPreference === facts.isSmoothPreference
+            && facts.safeBitrateBps >= candidate.minBitrateBps
             && (
-              candidate.bitrateTier === undefined
-              || candidate.bitrateTier === facts.bitrateTier
+              candidate.maxBitrateBpsExclusive === null
+              || facts.safeBitrateBps < candidate.maxBitrateBpsExclusive
             ),
         );
         return {
@@ -117,13 +122,14 @@ export const ABR_SMOOTH_BITRATE_SCALE_CHIPS: CompositeChip<
 
 // ---------------------------------------------------------------------------
 // 2. Remote Window Auto-Route Relay TURN Switch Recommendation Policy
-//    Chip Spec §2.1 Cold Slot = readonly AbrAutoRouteSwitchRow[]
+//    Chip Spec §2.1 Cold Slot = AbrAutoRouteSwitchColdSlot
+//    (Both decision rows AND RTT/streak/75% advantage thresholds in Cold Slot!)
 // ---------------------------------------------------------------------------
 
 export interface AbrAutoRouteSwitchRow {
   readonly eligibleForAutoSwitch: boolean;
   readonly routeDegradedAndConfirmed: boolean | undefined;
-  readonly relayBeatsCurrentRtt75Pct: boolean | undefined;
+  readonly relayBeatsCurrentRttThreshold: boolean | undefined;
   readonly switchTo: 'relay-only' | null;
 }
 
@@ -133,28 +139,54 @@ export const ABR_AUTO_ROUTE_SWITCH_TABLE: readonly AbrAutoRouteSwitchRow[] =
     {
       eligibleForAutoSwitch: false,
       routeDegradedAndConfirmed: undefined,
-      relayBeatsCurrentRtt75Pct: undefined,
+      relayBeatsCurrentRttThreshold: undefined,
       switchTo: null,
     },
     {
       eligibleForAutoSwitch: true,
       routeDegradedAndConfirmed: false,
-      relayBeatsCurrentRtt75Pct: undefined,
+      relayBeatsCurrentRttThreshold: undefined,
       switchTo: null,
     },
     {
       eligibleForAutoSwitch: true,
       routeDegradedAndConfirmed: true,
-      relayBeatsCurrentRtt75Pct: false,
+      relayBeatsCurrentRttThreshold: false,
       switchTo: null,
     },
     {
       eligibleForAutoSwitch: true,
       routeDegradedAndConfirmed: true,
-      relayBeatsCurrentRtt75Pct: true,
+      relayBeatsCurrentRttThreshold: true,
       switchTo: 'relay-only',
     },
   ]);
+
+export interface AbrAutoRouteSwitchThresholds {
+  readonly fallbackObservedRttMs: number;
+  readonly degradedBaselineRttMs: number;
+  readonly degradedSampleRttMs: number;
+  readonly minRouteDegradedStreak: number;
+  readonly relayRttAdvantageFactor: number;
+}
+
+export interface AbrAutoRouteSwitchColdSlot {
+  readonly table: readonly AbrAutoRouteSwitchRow[];
+  readonly thresholds: AbrAutoRouteSwitchThresholds;
+}
+
+export const ABR_AUTO_ROUTE_SWITCH_THRESHOLDS: AbrAutoRouteSwitchThresholds = Object.freeze({
+  fallbackObservedRttMs: 999,
+  degradedBaselineRttMs: 180,
+  degradedSampleRttMs: 350,
+  minRouteDegradedStreak: 8,
+  relayRttAdvantageFactor: 0.75,
+});
+
+export const ABR_AUTO_ROUTE_SWITCH_COLD_SLOT: AbrAutoRouteSwitchColdSlot = Object.freeze({
+  table: ABR_AUTO_ROUTE_SWITCH_TABLE,
+  thresholds: ABR_AUTO_ROUTE_SWITCH_THRESHOLDS,
+});
 
 export interface AbrAutoRouteSwitchHotInput {
   readonly routePolicy: string;
@@ -171,7 +203,7 @@ export interface AbrAutoRouteSwitchHotInput {
 interface ClassifiedAbrAutoRouteFacts {
   readonly eligibleForAutoSwitch: boolean;
   readonly routeDegradedAndConfirmed: boolean;
-  readonly relayBeatsCurrentRtt75Pct: boolean;
+  readonly relayBeatsCurrentRttThreshold: boolean;
   readonly currentObservedRttMs: number;
   readonly relayProbeRttMs: number | null;
 }
@@ -183,7 +215,7 @@ export interface AbrAutoRouteSwitchOutput {
 }
 
 export const ABR_AUTO_ROUTE_SWITCH_CHIPS: CompositeChip<
-  readonly AbrAutoRouteSwitchRow[],
+  AbrAutoRouteSwitchColdSlot,
   AbrAutoRouteSwitchHotInput,
   AbrAutoRouteSwitchOutput
 > = bindTypedChips(
@@ -192,7 +224,7 @@ export const ABR_AUTO_ROUTE_SWITCH_CHIPS: CompositeChip<
   'abr_auto_route_recommendation',
   [
     chip<
-      readonly AbrAutoRouteSwitchRow[],
+      AbrAutoRouteSwitchColdSlot,
       AbrAutoRouteSwitchHotInput,
       ClassifiedAbrAutoRouteFacts
     >(
@@ -200,29 +232,32 @@ export const ABR_AUTO_ROUTE_SWITCH_CHIPS: CompositeChip<
       'abr_auto_route_facts',
       'classified_abr_auto_route_facts',
       'Pure',
-      (_table, input) => {
-        const currentObservedRttMs = input.rttMs ?? input.baselineRttMs ?? 999;
+      (ctx, input) => {
+        const { thresholds } = ctx;
+        const currentObservedRttMs =
+          input.rttMs ?? input.baselineRttMs ?? thresholds.fallbackObservedRttMs;
         const degraded =
           input.lossAttribution === 'route-degraded'
-          || (input.baselineRttMs !== null && input.baselineRttMs >= 180)
-          || (input.rttMs !== null && input.rttMs >= 350);
+          || (input.baselineRttMs !== null && input.baselineRttMs >= thresholds.degradedBaselineRttMs)
+          || (input.rttMs !== null && input.rttMs >= thresholds.degradedSampleRttMs);
         return {
           eligibleForAutoSwitch:
             input.routePolicy === 'auto'
             && !input.alreadyOverridden
             && !input.isRelayPath,
-          routeDegradedAndConfirmed: degraded && input.routeDegradedStreak >= 8,
-          relayBeatsCurrentRtt75Pct:
+          routeDegradedAndConfirmed:
+            degraded && input.routeDegradedStreak >= thresholds.minRouteDegradedStreak,
+          relayBeatsCurrentRttThreshold:
             input.hasHealthyRelayProbe
             && input.relayProbeRttMs !== null
-            && input.relayProbeRttMs < currentObservedRttMs * 0.75,
+            && input.relayProbeRttMs < currentObservedRttMs * thresholds.relayRttAdvantageFactor,
           currentObservedRttMs,
           relayProbeRttMs: input.relayProbeRttMs,
         };
       },
     ),
     chip<
-      readonly AbrAutoRouteSwitchRow[],
+      AbrAutoRouteSwitchColdSlot,
       ClassifiedAbrAutoRouteFacts,
       AbrAutoRouteSwitchOutput
     >(
@@ -230,9 +265,9 @@ export const ABR_AUTO_ROUTE_SWITCH_CHIPS: CompositeChip<
       'classified_abr_auto_route_facts',
       'abr_auto_route_recommendation',
       'Pure',
-      (table, facts) => {
+      (ctx, facts) => {
         const row = decideRow(
-          table,
+          ctx.table,
           (candidate) =>
             candidate.eligibleForAutoSwitch === facts.eligibleForAutoSwitch
             && (
@@ -241,9 +276,9 @@ export const ABR_AUTO_ROUTE_SWITCH_CHIPS: CompositeChip<
                 === facts.routeDegradedAndConfirmed
             )
             && (
-              candidate.relayBeatsCurrentRtt75Pct === undefined
-              || candidate.relayBeatsCurrentRtt75Pct
-                === facts.relayBeatsCurrentRtt75Pct
+              candidate.relayBeatsCurrentRttThreshold === undefined
+              || candidate.relayBeatsCurrentRttThreshold
+                === facts.relayBeatsCurrentRttThreshold
             ),
         );
         return {
@@ -258,7 +293,7 @@ export const ABR_AUTO_ROUTE_SWITCH_CHIPS: CompositeChip<
 
 // ---------------------------------------------------------------------------
 // 3. Remote Window ABR Congestion & Loss Attribution Policy
-//    Chip Spec §2.1 Cold Slot = readonly AbrLossAttributionRow[]
+//    Chip Spec §2.1 Cold Slot = AbrLossAttributionColdSlot
 // ---------------------------------------------------------------------------
 
 export type AbrLossDiagnosisTemplate =
@@ -348,6 +383,30 @@ export const ABR_LOSS_ATTRIBUTION_TABLE: readonly AbrLossAttributionRow[] =
     },
   ]);
 
+export interface AbrLossAttributionThresholds {
+  readonly ceilingOvershootRatio: number;
+  readonly highRateBufferbloatBps: number;
+  readonly routeDegradedBaselineRttMs: number;
+  readonly transientStallMaxLossPct: number;
+}
+
+export interface AbrLossAttributionColdSlot {
+  readonly table: readonly AbrLossAttributionRow[];
+  readonly thresholds: AbrLossAttributionThresholds;
+}
+
+export const ABR_LOSS_ATTRIBUTION_THRESHOLDS: AbrLossAttributionThresholds = Object.freeze({
+  ceilingOvershootRatio: 1.08,
+  highRateBufferbloatBps: 2_500_000,
+  routeDegradedBaselineRttMs: 180,
+  transientStallMaxLossPct: 0.5,
+});
+
+export const ABR_LOSS_ATTRIBUTION_COLD_SLOT: AbrLossAttributionColdSlot = Object.freeze({
+  table: ABR_LOSS_ATTRIBUTION_TABLE,
+  thresholds: ABR_LOSS_ATTRIBUTION_THRESHOLDS,
+});
+
 export interface AbrLossAttributionHotInput {
   readonly congested: boolean;
   readonly currentBitrateBps: number;
@@ -373,7 +432,7 @@ export interface AbrLossAttributionOutput {
 }
 
 export const ABR_LOSS_ATTRIBUTION_CHIPS: CompositeChip<
-  readonly AbrLossAttributionRow[],
+  AbrLossAttributionColdSlot,
   AbrLossAttributionHotInput,
   AbrLossAttributionOutput
 > = bindTypedChips(
@@ -382,7 +441,7 @@ export const ABR_LOSS_ATTRIBUTION_CHIPS: CompositeChip<
   'abr_loss_attribution_plan',
   [
     chip<
-      readonly AbrLossAttributionRow[],
+      AbrLossAttributionColdSlot,
       AbrLossAttributionHotInput,
       ClassifiedAbrLossAttributionFacts
     >(
@@ -390,28 +449,32 @@ export const ABR_LOSS_ATTRIBUTION_CHIPS: CompositeChip<
       'abr_loss_attribution_facts',
       'classified_abr_loss_attribution_facts',
       'Pure',
-      (_table, input) => {
+      (ctx, input) => {
+        const { thresholds } = ctx;
         const overCeiling =
           input.estimatedCeilingBps !== null
-          && input.currentBitrateBps > Math.round(input.estimatedCeilingBps * 1.08);
+          && input.currentBitrateBps > Math.round(input.estimatedCeilingBps * thresholds.ceilingOvershootRatio);
         const highRateBufferbloat =
-          input.rttCongested && input.currentBitrateBps > 2_500_000;
+          input.rttCongested && input.currentBitrateBps > thresholds.highRateBufferbloatBps;
         return {
           congested: input.congested,
           hasCeilingEstimate: Boolean(input.estimatedCeilingBps),
           isBitrateOvershoot: overCeiling || highRateBufferbloat,
           isRouteDegraded:
             input.rttCongested
-            || (input.baselineRttMs !== null && input.baselineRttMs >= 180),
+            || (
+              input.baselineRttMs !== null
+              && input.baselineRttMs >= thresholds.routeDegradedBaselineRttMs
+            ),
           isTransientPlaybackStall:
             input.playbackStalled
-            && input.ewmaLossPct < 0.5
-            && input.clampedLoss < 0.5,
+            && input.ewmaLossPct < thresholds.transientStallMaxLossPct
+            && input.clampedLoss < thresholds.transientStallMaxLossPct,
         };
       },
     ),
     chip<
-      readonly AbrLossAttributionRow[],
+      AbrLossAttributionColdSlot,
       ClassifiedAbrLossAttributionFacts,
       AbrLossAttributionOutput
     >(
@@ -419,9 +482,9 @@ export const ABR_LOSS_ATTRIBUTION_CHIPS: CompositeChip<
       'classified_abr_loss_attribution_facts',
       'abr_loss_attribution_plan',
       'Pure',
-      (table, facts) => {
+      (ctx, facts) => {
         const row = decideRow(
-          table,
+          ctx.table,
           (candidate) =>
             candidate.congested === facts.congested
             && (
@@ -453,7 +516,7 @@ export const ABR_LOSS_ATTRIBUTION_CHIPS: CompositeChip<
 
 // ---------------------------------------------------------------------------
 // 4. Remote Window ABR Step Phase & Streak Confirmation Gate
-//    Chip Spec §2.1 Cold Slot = readonly AbrStepPhaseActionRow[]
+//    Chip Spec §2.1 Cold Slot = AbrStepPhaseActionColdSlot
 // ---------------------------------------------------------------------------
 
 export type AbrStepPhaseAction =
@@ -526,6 +589,28 @@ export const ABR_STEP_PHASE_ACTION_TABLE: readonly AbrStepPhaseActionRow[] =
     },
   ]);
 
+export interface AbrStepPhaseThresholds {
+  readonly severeCongestionConfirmStreak: number;
+  readonly mildCongestionConfirmStreak: number;
+  readonly cleanRecoveryConfirmStreak: number;
+}
+
+export interface AbrStepPhaseActionColdSlot {
+  readonly table: readonly AbrStepPhaseActionRow[];
+  readonly thresholds: AbrStepPhaseThresholds;
+}
+
+export const ABR_STEP_PHASE_THRESHOLDS: AbrStepPhaseThresholds = Object.freeze({
+  severeCongestionConfirmStreak: 2,
+  mildCongestionConfirmStreak: 4,
+  cleanRecoveryConfirmStreak: 8,
+});
+
+export const ABR_STEP_PHASE_ACTION_COLD_SLOT: AbrStepPhaseActionColdSlot = Object.freeze({
+  table: ABR_STEP_PHASE_ACTION_TABLE,
+  thresholds: ABR_STEP_PHASE_THRESHOLDS,
+});
+
 export interface AbrStepPhaseActionHotInput {
   readonly congested: boolean;
   readonly severeCongestion: boolean;
@@ -546,7 +631,7 @@ interface ClassifiedAbrStepPhaseFacts {
 }
 
 export const ABR_STEP_PHASE_ACTION_CHIPS: CompositeChip<
-  readonly AbrStepPhaseActionRow[],
+  AbrStepPhaseActionColdSlot,
   AbrStepPhaseActionHotInput,
   AbrStepPhaseAction
 > = bindTypedChips(
@@ -555,7 +640,7 @@ export const ABR_STEP_PHASE_ACTION_CHIPS: CompositeChip<
   'abr_step_phase_action',
   [
     chip<
-      readonly AbrStepPhaseActionRow[],
+      AbrStepPhaseActionColdSlot,
       AbrStepPhaseActionHotInput,
       ClassifiedAbrStepPhaseFacts
     >(
@@ -563,19 +648,24 @@ export const ABR_STEP_PHASE_ACTION_CHIPS: CompositeChip<
       'abr_step_phase_facts',
       'classified_abr_step_phase_facts',
       'Pure',
-      (_table, input) => ({
-        congested: input.congested,
-        congestionStreakConfirmed:
-          input.nextLossStreak >= (input.severeCongestion ? 2 : 4),
-        hasCongestionParameterDrop: input.hasCongestionParameterDrop,
-        recoveryOrGopCandidate:
-          (input.needsRecovery && input.linkStable) || input.gopChanged,
-        recoveryConfirmedOrGopChanged:
-          input.gopChanged || input.nextCleanStreak >= 8,
-      }),
+      (ctx, input) => {
+        const requiredLossStreak = input.severeCongestion
+          ? ctx.thresholds.severeCongestionConfirmStreak
+          : ctx.thresholds.mildCongestionConfirmStreak;
+        return {
+          congested: input.congested,
+          congestionStreakConfirmed: input.nextLossStreak >= requiredLossStreak,
+          hasCongestionParameterDrop: input.hasCongestionParameterDrop,
+          recoveryOrGopCandidate:
+            (input.needsRecovery && input.linkStable) || input.gopChanged,
+          recoveryConfirmedOrGopChanged:
+            input.gopChanged
+            || input.nextCleanStreak >= ctx.thresholds.cleanRecoveryConfirmStreak,
+        };
+      },
     ),
     chip<
-      readonly AbrStepPhaseActionRow[],
+      AbrStepPhaseActionColdSlot,
       ClassifiedAbrStepPhaseFacts,
       AbrStepPhaseAction
     >(
@@ -583,9 +673,9 @@ export const ABR_STEP_PHASE_ACTION_CHIPS: CompositeChip<
       'classified_abr_step_phase_facts',
       'abr_step_phase_action',
       'Pure',
-      (table, facts) =>
+      (ctx, facts) =>
         decideRow(
-          table,
+          ctx.table,
           (candidate) =>
             candidate.congested === facts.congested
             && (

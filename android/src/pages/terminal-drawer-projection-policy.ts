@@ -1,13 +1,10 @@
 import {
-  bindTypedChips,
-  chip,
   decideRow,
-  type CompositeChip,
 } from '@zterm/shared';
 
 // ---------------------------------------------------------------------------
 // 1. Session Drawer Relay Catalog Backend Inference Policy
-//    Chip Spec §2.1 Cold Slot = readonly DrawerCatalogBackendInferRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export type DrawerCatalogTerminalBackend = 'tmux' | 'herdr' | 'rex';
@@ -21,7 +18,7 @@ export interface DrawerCatalogBackendInferRow {
   readonly resolvedBackend: DrawerCatalogTerminalBackend;
 }
 
-// @table:decisions module=terminal_drawer_projection_chips object=SessionDrawerCatalogBackendInferencePolicy
+// @table:decisions module=terminal_drawer_projection_policy object=SessionDrawerCatalogBackendInferencePolicy
 export const DRAWER_CATALOG_BACKEND_INFER_TABLE: readonly DrawerCatalogBackendInferRow[] =
   Object.freeze([
     {
@@ -86,25 +83,11 @@ interface ClassifiedDrawerCatalogBackendFacts {
   readonly hasRexPrefix: boolean;
 }
 
-export const DRAWER_CATALOG_BACKEND_INFER_CHIPS: CompositeChip<
-  readonly DrawerCatalogBackendInferRow[],
-  DrawerCatalogBackendInferHotInput,
-  DrawerCatalogTerminalBackend
-> = bindTypedChips(
-  'terminal_drawer_projection.catalog_backend_infer.chips',
-  'drawer_catalog_backend_facts',
-  'drawer_catalog_resolved_backend',
-  [
-    chip<
-      readonly DrawerCatalogBackendInferRow[],
-      DrawerCatalogBackendInferHotInput,
-      ClassifiedDrawerCatalogBackendFacts
-    >(
-      'classify_drawer_catalog_backend_facts',
-      'drawer_catalog_backend_facts',
-      'classified_drawer_catalog_backend_facts',
-      'Pure',
-      (_table, input) => ({
+export function decideDrawerCatalogBackendInfer(
+  table: readonly DrawerCatalogBackendInferRow[],
+  input: DrawerCatalogBackendInferHotInput,
+): DrawerCatalogTerminalBackend {
+  const stage0: ClassifiedDrawerCatalogBackendFacts = ((input: DrawerCatalogBackendInferHotInput): ClassifiedDrawerCatalogBackendFacts => ({
         explicitBackendKind:
           input.explicitBackend === 'herdr'
           || input.explicitBackend === 'rex'
@@ -118,19 +101,8 @@ export const DRAWER_CATALOG_BACKEND_INFER_CHIPS: CompositeChip<
             ? input.knownHistoricalBackend
             : 'none',
         hasRexPrefix: input.sessionNameStartsWithRexPrefix,
-      }),
-    ),
-    chip<
-      readonly DrawerCatalogBackendInferRow[],
-      ClassifiedDrawerCatalogBackendFacts,
-      DrawerCatalogTerminalBackend
-    >(
-      'decide_drawer_catalog_backend',
-      'classified_drawer_catalog_backend_facts',
-      'drawer_catalog_resolved_backend',
-      'Pure',
-      (table, facts) =>
-        decideRow(
+      }))(input);
+  return ((table: readonly DrawerCatalogBackendInferRow[], facts: ClassifiedDrawerCatalogBackendFacts): DrawerCatalogTerminalBackend => decideRow(
           table,
           (candidate) =>
             candidate.explicitBackendKind === facts.explicitBackendKind
@@ -142,14 +114,12 @@ export const DRAWER_CATALOG_BACKEND_INFER_CHIPS: CompositeChip<
               candidate.hasRexPrefix === undefined
               || candidate.hasRexPrefix === facts.hasRexPrefix
             ),
-        ).resolvedBackend,
-    ),
-  ],
-);
+        ).resolvedBackend)(table, stage0);
+}
 
 // ---------------------------------------------------------------------------
 // 2. Session Drawer Manual History Group Deduplication & Shadow Prune Policy
-//    Chip Spec §2.1 Cold Slot = readonly DrawerManualGroupRetentionRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export type DrawerManualGroupDisposition =
@@ -166,7 +136,7 @@ export interface DrawerManualGroupRetentionRow {
   readonly disposition: DrawerManualGroupDisposition;
 }
 
-// @table:decisions module=terminal_drawer_projection_chips object=SessionDrawerManualHistoryGroupPolicy
+// @table:decisions module=terminal_drawer_projection_policy object=SessionDrawerManualHistoryGroupPolicy
 export const DRAWER_MANUAL_GROUP_RETENTION_TABLE: readonly DrawerManualGroupRetentionRow[] =
   Object.freeze([
     {
@@ -223,25 +193,11 @@ interface ClassifiedDrawerManualGroupFacts {
   readonly hasRexShadowsToStrip: boolean;
 }
 
-export const DRAWER_MANUAL_GROUP_RETENTION_CHIPS: CompositeChip<
-  readonly DrawerManualGroupRetentionRow[],
-  DrawerManualGroupRetentionHotInput,
-  DrawerManualGroupDisposition
-> = bindTypedChips(
-  'terminal_drawer_projection.manual_group_retention.chips',
-  'drawer_manual_group_facts',
-  'drawer_manual_group_disposition',
-  [
-    chip<
-      readonly DrawerManualGroupRetentionRow[],
-      DrawerManualGroupRetentionHotInput,
-      ClassifiedDrawerManualGroupFacts
-    >(
-      'classify_drawer_manual_group_facts',
-      'drawer_manual_group_facts',
-      'classified_drawer_manual_group_facts',
-      'Pure',
-      (_table, input) => ({
+export function decideDrawerManualGroupRetention(
+  table: readonly DrawerManualGroupRetentionRow[],
+  input: DrawerManualGroupRetentionHotInput,
+): DrawerManualGroupDisposition {
+  const stage0: ClassifiedDrawerManualGroupFacts = ((input: DrawerManualGroupRetentionHotInput): ClassifiedDrawerManualGroupFacts => ({
         coveredByLiveRelayCatalog:
           input.coveredByExplicitBackendKey
           || input.coveredByResolvedBackendKey
@@ -250,19 +206,8 @@ export const DRAWER_MANUAL_GROUP_RETENTION_CHIPS: CompositeChip<
         isTmuxGroup: input.isTmuxGroup,
         hasPostFilterSessions: input.postShadowFilterSessionCount > 0,
         hasRexShadowsToStrip: input.isTmuxGroup && input.rexShadowMatchCount > 0,
-      }),
-    ),
-    chip<
-      readonly DrawerManualGroupRetentionRow[],
-      ClassifiedDrawerManualGroupFacts,
-      DrawerManualGroupDisposition
-    >(
-      'decide_drawer_manual_group_disposition',
-      'classified_drawer_manual_group_facts',
-      'drawer_manual_group_disposition',
-      'Pure',
-      (table, facts) =>
-        decideRow(
+      }))(input);
+  return ((table: readonly DrawerManualGroupRetentionRow[], facts: ClassifiedDrawerManualGroupFacts): DrawerManualGroupDisposition => decideRow(
           table,
           (candidate) =>
             candidate.coveredByLiveRelayCatalog
@@ -279,14 +224,12 @@ export const DRAWER_MANUAL_GROUP_RETENTION_CHIPS: CompositeChip<
               candidate.hasRexShadowsToStrip === undefined
               || candidate.hasRexShadowsToStrip === facts.hasRexShadowsToStrip
             ),
-        ).disposition,
-    ),
-  ],
-);
+        ).disposition)(table, stage0);
+}
 
 // ---------------------------------------------------------------------------
 // 3. Session Drawer Active Process Fallback Row Gate
-//    Chip Spec §2.1 Cold Slot = readonly DrawerActiveFallbackRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export interface DrawerActiveFallbackRow {
@@ -296,7 +239,7 @@ export interface DrawerActiveFallbackRow {
   readonly admitFallbackRow: boolean;
 }
 
-// @table:decisions module=terminal_drawer_projection_chips object=SessionDrawerActiveFallbackRowPolicy
+// @table:decisions module=terminal_drawer_projection_policy object=SessionDrawerActiveFallbackRowPolicy
 export const DRAWER_ACTIVE_FALLBACK_ROW_TABLE: readonly DrawerActiveFallbackRow[] =
   Object.freeze([
     {
@@ -339,44 +282,19 @@ interface ClassifiedDrawerActiveFallbackFacts {
   readonly isOpenNamedSession: boolean;
 }
 
-export const DRAWER_ACTIVE_FALLBACK_ROW_CHIPS: CompositeChip<
-  readonly DrawerActiveFallbackRow[],
-  DrawerActiveFallbackRowHotInput,
-  boolean
-> = bindTypedChips(
-  'terminal_drawer_projection.active_fallback_row.chips',
-  'drawer_active_fallback_facts',
-  'drawer_active_fallback_admitted',
-  [
-    chip<
-      readonly DrawerActiveFallbackRow[],
-      DrawerActiveFallbackRowHotInput,
-      ClassifiedDrawerActiveFallbackFacts
-    >(
-      'classify_drawer_active_fallback_facts',
-      'drawer_active_fallback_facts',
-      'classified_drawer_active_fallback_facts',
-      'Pure',
-      (_table, input) => ({
+export function decideDrawerActiveFallbackRow(
+  table: readonly DrawerActiveFallbackRow[],
+  input: DrawerActiveFallbackRowHotInput,
+): boolean {
+  const stage0: ClassifiedDrawerActiveFallbackFacts = ((input: DrawerActiveFallbackRowHotInput): ClassifiedDrawerActiveFallbackFacts => ({
         remoteCatalogIsEmpty: input.catalogItemCount === 0,
         hasUncoveredActiveSession:
           input.hasActiveSession && !input.activeAlreadyInCatalog,
         isOpenNamedSession:
           input.trimmedSessionNameLength > 0
           && input.activeSessionState !== 'closed',
-      }),
-    ),
-    chip<
-      readonly DrawerActiveFallbackRow[],
-      ClassifiedDrawerActiveFallbackFacts,
-      boolean
-    >(
-      'decide_drawer_active_fallback_row',
-      'classified_drawer_active_fallback_facts',
-      'drawer_active_fallback_admitted',
-      'Pure',
-      (table, facts) =>
-        decideRow(
+      }))(input);
+  return ((table: readonly DrawerActiveFallbackRow[], facts: ClassifiedDrawerActiveFallbackFacts): boolean => decideRow(
           table,
           (candidate) =>
             candidate.remoteCatalogIsEmpty === facts.remoteCatalogIsEmpty
@@ -389,14 +307,12 @@ export const DRAWER_ACTIVE_FALLBACK_ROW_CHIPS: CompositeChip<
               candidate.isOpenNamedSession === undefined
               || candidate.isOpenNamedSession === facts.isOpenNamedSession
             ),
-        ).admitFallbackRow,
-    ),
-  ],
-);
+        ).admitFallbackRow)(table, stage0);
+}
 
 // ---------------------------------------------------------------------------
 // 4. Session Drawer Host Filter Summary Accounting Bucket Policy
-//    Chip Spec §2.1 Cold Slot = readonly DrawerHostSummaryBucketRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export type DrawerHostSummaryBucket =
@@ -410,7 +326,7 @@ export interface DrawerHostSummaryBucketRow {
   readonly bucket: DrawerHostSummaryBucket;
 }
 
-// @table:decisions module=terminal_drawer_projection_chips object=SessionDrawerHostFilterSummaryPolicy
+// @table:decisions module=terminal_drawer_projection_policy object=SessionDrawerHostFilterSummaryPolicy
 export const DRAWER_HOST_SUMMARY_BUCKET_TABLE: readonly DrawerHostSummaryBucketRow[] =
   Object.freeze([
     {
@@ -441,41 +357,16 @@ interface ClassifiedDrawerHostSummaryFacts {
   readonly matchesRoleVisibilityMode: boolean;
 }
 
-export const DRAWER_HOST_SUMMARY_BUCKET_CHIPS: CompositeChip<
-  readonly DrawerHostSummaryBucketRow[],
-  DrawerHostSummaryBucketHotInput,
-  DrawerHostSummaryBucket
-> = bindTypedChips(
-  'terminal_drawer_projection.host_summary_bucket.chips',
-  'drawer_host_summary_facts',
-  'drawer_host_summary_bucket',
-  [
-    chip<
-      readonly DrawerHostSummaryBucketRow[],
-      DrawerHostSummaryBucketHotInput,
-      ClassifiedDrawerHostSummaryFacts
-    >(
-      'classify_drawer_host_summary_facts',
-      'drawer_host_summary_facts',
-      'classified_drawer_host_summary_facts',
-      'Pure',
-      (_table, input) => ({
+export function decideDrawerHostSummaryBucket(
+  table: readonly DrawerHostSummaryBucketRow[],
+  input: DrawerHostSummaryBucketHotInput,
+): DrawerHostSummaryBucket {
+  const stage0: ClassifiedDrawerHostSummaryFacts = ((input: DrawerHostSummaryBucketHotInput): ClassifiedDrawerHostSummaryFacts => ({
         hiddenBySessionName:
           input.trimmedSessionNameLength > 0 && input.isExplicitlyHiddenName,
         matchesRoleVisibilityMode: input.matchesRoleVisibilityMode,
-      }),
-    ),
-    chip<
-      readonly DrawerHostSummaryBucketRow[],
-      ClassifiedDrawerHostSummaryFacts,
-      DrawerHostSummaryBucket
-    >(
-      'decide_drawer_host_summary_bucket',
-      'classified_drawer_host_summary_facts',
-      'drawer_host_summary_bucket',
-      'Pure',
-      (table, facts) =>
-        decideRow(
+      }))(input);
+  return ((table: readonly DrawerHostSummaryBucketRow[], facts: ClassifiedDrawerHostSummaryFacts): DrawerHostSummaryBucket => decideRow(
           table,
           (candidate) =>
             candidate.hiddenBySessionName === facts.hiddenBySessionName
@@ -484,7 +375,5 @@ export const DRAWER_HOST_SUMMARY_BUCKET_CHIPS: CompositeChip<
               || candidate.matchesRoleVisibilityMode
                 === facts.matchesRoleVisibilityMode
             ),
-        ).bucket,
-    ),
-  ],
-);
+        ).bucket)(table, stage0);
+}

@@ -1,31 +1,49 @@
 import { describe, expect, it } from 'vitest';
 import {
   SESSION_QUICK_TAB_OPEN_ROUTE_CHIPS,
+  QUICK_TAB_OPEN_ROUTE_TABLE,
   SESSION_REMOTE_CATALOG_PICK_CHIPS,
+  REMOTE_CATALOG_SESSION_PICK_TABLE,
   SESSION_SAVED_CONNECTION_ROUTE_CHIPS,
+  SAVED_CONNECTION_OPEN_ROUTE_TABLE,
   SESSION_STREAM_CONTROL_PREPARE_CHIPS,
+  STREAM_CONTROL_HOST_PREP_TABLE,
 } from '../hooks/session-open-action-chips';
 import {
   FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS,
+  FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE,
   FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS,
+  FILE_DOWNLOAD_COMPLETION_POLICY_TABLE,
   FILE_DOWNLOAD_START_ADMISSION_CHIPS,
+  FILE_DOWNLOAD_START_ADMISSION_TABLE,
   FILE_PREVIEW_CHUNK_ADMISSION_CHIPS,
+  FILE_PREVIEW_CHUNK_COLD_SLOT,
 } from '../lib/file-transfer-session-chips';
 import {
   REMOTE_WINDOW_INPUT_ACK_CHIPS,
+  REMOTE_WINDOW_INPUT_ACK_COLD_SLOT,
   REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS,
+  REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT,
   REMOTE_WINDOW_QUALITY_SETTLE_CHIPS,
+  REMOTE_WINDOW_QUALITY_SETTLE_TABLE,
   REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS,
+  REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE,
 } from '../lib/remote-window-message-chips';
 import {
   SESSION_MUX_CHANNEL_OPENED_CHIPS,
+  MUX_CHANNEL_OPENED_ADMISSION_TABLE,
   SESSION_MUX_OPEN_INTENT_CHIPS,
+  MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE,
   SESSION_MUX_READY_DISPATCH_CHIPS,
+  MUX_READY_CHANNEL_DISPATCH_GATE_TABLE,
 } from '../contexts/session-transport-mux-chips';
 import {
   SESSION_CLOSE_DISPOSITION_CHIPS,
+  SESSION_CLOSE_DISPOSITION_TABLE,
   SESSION_CONNECT_REUSE_DISPOSITION_CHIPS,
+  SESSION_CONNECT_REUSE_DISPOSITION_TABLE,
   SESSION_SCHEDULE_RECONNECT_GATE_CHIPS,
+  SESSION_SCHEDULE_RECONNECT_COLD_SLOT,
 } from '../contexts/session-lifecycle-policy-chips';
 
 describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
@@ -85,7 +103,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
 
   it('executes useSessionOpenActions saved connection, catalog role pick, quick tab, and stream-control chips', () => {
     expect(
-      SESSION_SAVED_CONNECTION_ROUTE_CHIPS.run(undefined, {
+      SESSION_SAVED_CONNECTION_ROUTE_CHIPS.run(SAVED_CONNECTION_OPEN_ROUTE_TABLE, {
         hasExplicitSelection: false,
         hasReusablePreferredSession: false,
         existingSessionName: '',
@@ -95,7 +113,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
     ).toBe('reject-rex-catalog-required');
 
     expect(
-      SESSION_REMOTE_CATALOG_PICK_CHIPS.run(undefined, {
+      SESSION_REMOTE_CATALOG_PICK_CHIPS.run(REMOTE_CATALOG_SESSION_PICK_TABLE, {
         remoteSessionNames: ['worker-1', 'jenny-main'],
         historySessionName: 'stale-deleted',
         historyCollabByName: {
@@ -109,7 +127,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
     });
 
     expect(
-      SESSION_REMOTE_CATALOG_PICK_CHIPS.run(undefined, {
+      SESSION_REMOTE_CATALOG_PICK_CHIPS.run(REMOTE_CATALOG_SESSION_PICK_TABLE, {
         remoteSessionNames: [],
         historySessionName: '',
         generateSessionName: () => 'zterm-gen-1',
@@ -121,14 +139,14 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
     });
 
     expect(
-      SESSION_QUICK_TAB_OPEN_ROUTE_CHIPS.run(undefined, {
+      SESSION_QUICK_TAB_OPEN_ROUTE_CHIPS.run(QUICK_TAB_OPEN_ROUTE_TABLE, {
         target: { bridgeHost: '10.0.0.2', bridgePort: 3333 },
         requestedBackend: 'herdr',
       }),
     ).toBe('open-herdr-picker');
 
     expect(
-      SESSION_STREAM_CONTROL_PREPARE_CHIPS.run(undefined, {
+      SESSION_STREAM_CONTROL_PREPARE_CHIPS.run(STREAM_CONTROL_HOST_PREP_TABLE, {
         existingState: 'error',
       }),
     ).toBe('close-errored-and-create');
@@ -136,7 +154,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
 
   it('executes FileTransferSessionRuntime download start, chunk admission, and completion integrity chips', () => {
     expect(
-      FILE_DOWNLOAD_START_ADMISSION_CHIPS.run(undefined, {
+      FILE_DOWNLOAD_START_ADMISSION_CHIPS.run(FILE_DOWNLOAD_START_ADMISSION_TABLE, {
         disposed: false,
         probeGeneration: 2,
         openDownloadGeneration: 2,
@@ -150,7 +168,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
 
     const helloBase64 = btoa('hello');
     expect(
-      FILE_PREVIEW_CHUNK_ADMISSION_CHIPS.run(undefined, {
+      FILE_PREVIEW_CHUNK_ADMISSION_CHIPS.run(FILE_PREVIEW_CHUNK_COLD_SLOT, {
         chunkIndex: 0,
         totalChunks: 1,
         dataBase64: helloBase64,
@@ -167,7 +185,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
     });
 
     expect(
-      FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS.run(undefined, {
+      FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS.run(FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE, {
         hasActiveAssembly: true,
         chunkIndex: 0,
         totalChunks: 1,
@@ -181,7 +199,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
     });
 
     expect(
-      FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS.run(undefined, {
+      FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS.run(FILE_DOWNLOAD_COMPLETION_POLICY_TABLE, {
         expectedChunks: 1,
         orderedChunks: [helloBase64],
         trackedTotalBytes: 5,
@@ -195,7 +213,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
   });
 
   it('executes RemoteWindowMessageRuntime input coalescing, ACK disposition, atlas verify, and quality settle chips', () => {
-    const coalesced = REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS.run(undefined, {
+    const coalesced = REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS.run(REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT, {
       sessionId: 'sess-1',
       nowMs: 1000,
       generatedSequence: 'rw-input-1000-1',
@@ -218,7 +236,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
     ).toBe(-13);
 
     expect(
-      REMOTE_WINDOW_INPUT_ACK_CHIPS.run(undefined, {
+      REMOTE_WINDOW_INPUT_ACK_CHIPS.run(REMOTE_WINDOW_INPUT_ACK_COLD_SLOT, {
         inFlight: {
           sequence: 'seq-1',
           attempt: 2,
@@ -237,7 +255,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
     ).toBe('settle-failed-not-dispatched');
 
     expect(
-      REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS.run(undefined, {
+      REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS.run(REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE, {
         streamId: 'st-1',
         hasWorkspacePreparation: true,
         isCancelled: true,
@@ -247,7 +265,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
     ).toBe('reject-preparation-cancelled');
 
     expect(
-      REMOTE_WINDOW_QUALITY_SETTLE_CHIPS.run(undefined, {
+      REMOTE_WINDOW_QUALITY_SETTLE_CHIPS.run(REMOTE_WINDOW_QUALITY_SETTLE_TABLE, {
         status: 'degraded-unknown-bitrate',
       }),
     ).toBe('resolve-degraded-bitrate');
@@ -255,7 +273,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
 
   it('executes SessionContext mux transport and session lifecycle policy chips', () => {
     expect(
-      SESSION_MUX_OPEN_INTENT_CHIPS.run(undefined, {
+      SESSION_MUX_OPEN_INTENT_CHIPS.run(MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE, {
         terminalBackend: 'rex',
         expectedSessionIdentity: undefined,
       }),
@@ -266,7 +284,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
     });
 
     expect(
-      SESSION_MUX_CHANNEL_OPENED_CHIPS.run(undefined, {
+      SESSION_MUX_CHANNEL_OPENED_CHIPS.run(MUX_CHANNEL_OPENED_ADMISSION_TABLE, {
         sessionId: 'sess-1',
         expectedSessionIdentity: 'rex-id-1',
         terminalBackend: 'rex',
@@ -278,7 +296,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
     ).toBe('reject-exact-mismatch');
 
     expect(
-      SESSION_MUX_READY_DISPATCH_CHIPS.run(undefined, {
+      SESSION_MUX_READY_DISPATCH_CHIPS.run(MUX_READY_CHANNEL_DISPATCH_GATE_TABLE, {
         prioritySessionId: 'sess-1',
         openingChannelSessionIds: ['sess-2', 'sess-1'],
       }),
@@ -289,7 +307,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
     });
 
     expect(
-      SESSION_CONNECT_REUSE_DISPOSITION_CHIPS.run(undefined, {
+      SESSION_CONNECT_REUSE_DISPOSITION_CHIPS.run(SESSION_CONNECT_REUSE_DISPOSITION_TABLE, {
         source: 'reconnect',
         planAction: 'rebuild',
         planReason: 'orphaned-pending-open',
@@ -302,7 +320,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
     });
 
     expect(
-      SESSION_CLOSE_DISPOSITION_CHIPS.run(undefined, {
+      SESSION_CLOSE_DISPOSITION_CHIPS.run(SESSION_CLOSE_DISPOSITION_TABLE, {
         preserveTargetTransport: true,
         socketOpen: true,
         channelMessageOpen: true,
@@ -316,7 +334,7 @@ describe('Wave 7 Android runtime compile-time CompositeChip circuits', () => {
     });
 
     expect(
-      SESSION_SCHEDULE_RECONNECT_GATE_CHIPS.run(undefined, {
+      SESSION_SCHEDULE_RECONNECT_GATE_CHIPS.run(SESSION_SCHEDULE_RECONNECT_COLD_SLOT, {
         isManualClosed: false,
         hasTransportHost: true,
         retryable: true,

@@ -48,13 +48,13 @@ import {
 } from "../../hooks/useRemoteWindowShortcutStorage";
 import { RemoteWindowShortcutEditorOverlay } from "./RemoteWindowShortcutEditorOverlay";
 import {
-  QUICKBAR_DRAFT_SYNC_POLICY_CHIPS,
-  QUICKBAR_FILE_ATTACH_ROUTE_CHIPS,
-  QUICKBAR_SHELL_SURFACE_STATE_CHIPS,
-  QUICKBAR_SPLIT_TOOL_PLAN_CHIPS,
+  decideQuickbarDraftSyncPolicy,
+  decideQuickbarFileAttachRoute,
+  decideQuickbarShellSurfaceState,
+  decideQuickbarSplitToolPlan,
   REMOTE_SCREENSHOT_STATUS_LABEL_TABLE,
   resolveVirtualMicToolLabel,
-} from "./terminal-quickbar-chips";
+} from "./terminal-quickbar-policy";
 
 export { REMOTE_SCREENSHOT_STATUS_LABEL_TABLE };
 
@@ -239,7 +239,7 @@ function TerminalQuickBarComponent({
   } = useQuickBarClipboard({ onSendSequence });
   const splitToolPlan = useMemo(
     () =>
-      QUICKBAR_SPLIT_TOOL_PLAN_CHIPS.run(undefined, {
+      decideQuickbarSplitToolPlan({
         cornerDocked,
         splitAvailable,
         splitVisible,
@@ -355,7 +355,7 @@ function TerminalQuickBarComponent({
       typeof document !== "undefined" &&
       document.activeElement === quickInputTextareaRef.current;
 
-    const syncAction = QUICKBAR_DRAFT_SYNC_POLICY_CHIPS.run(undefined, {
+    const syncAction = decideQuickbarDraftSyncPolicy({
       previousSessionId,
       nextSessionId,
       quickInputFocused,
@@ -772,7 +772,7 @@ function TerminalQuickBarComponent({
     />
   );
 
-  const shellSurface = QUICKBAR_SHELL_SURFACE_STATE_CHIPS.run(undefined, {
+  const shellSurface = decideQuickbarShellSurfaceState({
     remoteWindowMode,
     cornerDocked,
     shellMode,
@@ -991,7 +991,7 @@ function TerminalQuickBarComponent({
           event.currentTarget.value = "";
           const attachMode = pendingFileAttachModeRef.current;
           pendingFileAttachModeRef.current = "attach";
-          const route = QUICKBAR_FILE_ATTACH_ROUTE_CHIPS.run(undefined, {
+          const route = decideQuickbarFileAttachRoute({
             hasFile: Boolean(file),
             activeSessionId,
             pendingMode: attachMode,

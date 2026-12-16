@@ -21,16 +21,16 @@ import {
   type SurfaceSize,
 } from './remote-window-overlay-geometry';
 import {
-  REMOTE_WINDOW_ASPECT_RESIZE_POLICY_CHIPS,
+  decideRemoteWindowAspectResizePolicy,
   REMOTE_WINDOW_ASPECT_RESIZE_TABLE,
-  REMOTE_WINDOW_CLOSE_DIALOG_POLICY_CHIPS,
+  decideRemoteWindowCloseDialogPolicy,
   REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE,
-  REMOTE_WINDOW_LOCKED_SLICE_PHASE_CHIPS,
+  decideRemoteWindowLockedSlicePhase,
   REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE,
-  REMOTE_WINDOW_RENDER_SURFACE_CHIPS,
+  decideRemoteWindowRenderSurface,
   REMOTE_WINDOW_RENDER_SURFACE_TABLE,
   type RemoteWindowCloseActionSlot,
-} from './remote-window-overlay-projection-chips';
+} from './remote-window-overlay-projection-policy';
 
 import {
   REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY,
@@ -134,8 +134,7 @@ export function resolveRemoteWindowCloseDialogProjection(
   actions: RemoteWindowCloseDialogActions,
 ): RemoteWindowCloseDialogProjection {
   const stateMessage = 'message' in state ? state.message : null;
-  const plan = REMOTE_WINDOW_CLOSE_DIALOG_POLICY_CHIPS.run(
-    REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE,
+  const plan = decideRemoteWindowCloseDialogPolicy(REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE,
     {
       rawPhaseOrStatus: state.phase,
       stateOrPayloadMessage: stateMessage,
@@ -161,8 +160,7 @@ export type RemoteWindowCloseResolution =
 
 export function resolveRemoteWindowCloseResult(result: unknown): RemoteWindowCloseResolution {
   const payload = result as RemoteWindowCloseResultPayload | undefined;
-  const plan = REMOTE_WINDOW_CLOSE_DIALOG_POLICY_CHIPS.run(
-    REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE,
+  const plan = decideRemoteWindowCloseDialogPolicy(REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE,
     {
       rawPhaseOrStatus: payload?.status ?? 'unverified',
       stateOrPayloadMessage: payload?.error ?? null,
@@ -225,8 +223,7 @@ export function computeRemoteWindowAspectResizeSize(options: {
   const aspectDeltaExceedsThresholdOrForced =
     force || Math.abs(currentAspect - targetAspect) / targetAspect >= 0.04;
 
-  const resizePlan = REMOTE_WINDOW_ASPECT_RESIZE_POLICY_CHIPS.run(
-    REMOTE_WINDOW_ASPECT_RESIZE_TABLE,
+  const resizePlan = decideRemoteWindowAspectResizePolicy(REMOTE_WINDOW_ASPECT_RESIZE_TABLE,
     {
       resizePolicy,
       targetEligibleForAdapt,
@@ -646,8 +643,7 @@ export function resolveRemoteWindowRenderProjection(options: {
   embeddedOverlayStyle: CSSProperties;
   baseFullscreenOverlayStyle: CSSProperties;
 }): RemoteWindowRenderProjection {
-  const plan = REMOTE_WINDOW_RENDER_SURFACE_CHIPS.run(
-    REMOTE_WINDOW_RENDER_SURFACE_TABLE,
+  const plan = decideRemoteWindowRenderSurface(REMOTE_WINDOW_RENDER_SURFACE_TABLE,
     {
       phase: options.phase,
       mode: options.mode,
@@ -751,8 +747,7 @@ export function projectRemoteWindowLockedSlice(
   const lockedState = state.phase === 'targetLocked' ? state : null;
   const streamId = lockedState ? (lockedState.streamId || null) : null;
   const streamStarted = lockedState ? Boolean(lockedState.streamStarted) : false;
-  const plan = REMOTE_WINDOW_LOCKED_SLICE_PHASE_CHIPS.run(
-    REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE,
+  const plan = decideRemoteWindowLockedSlicePhase(REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE,
     {
       phase: state.phase,
       lockedMode: lockedState?.mode ?? 'floating',

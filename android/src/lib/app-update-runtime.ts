@@ -295,10 +295,10 @@ function resolveRouteAwareManifestUrl(
       : '';
   return APP_UPDATE_ROUTE_MANIFEST_CHIPS.run(APP_UPDATE_ROUTE_MANIFEST_TABLE, {
     persistedUrl,
-    manifestSource: preferences.manifestSource,
+    manifestSource: preferences.manifestSource ?? '',
     explicitlySelected: Boolean(preferences.explicitlySelected),
     hasActiveRoute: Boolean(route),
-    routeResolvedPath: route?.resolvedPath,
+    routeResolvedPath: route?.resolvedPath ?? undefined,
     hasCandidates: Boolean(candidates?.length),
     tailscaleCandidateUrl,
     relayCandidateUrl,

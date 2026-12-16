@@ -27,9 +27,12 @@ import {
 } from './file-transfer-throughput-runtime';
 import {
   FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS,
+  FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE,
   FILE_DOWNLOAD_COMPLETION_VALIDATION_TABLE,
   FILE_DOWNLOAD_START_ADMISSION_CHIPS,
+  FILE_DOWNLOAD_START_ADMISSION_TABLE,
   FILE_PREVIEW_CHUNK_ADMISSION_CHIPS,
+  FILE_PREVIEW_CHUNK_COLD_SLOT,
   TEXT_PREVIEW_MAX_BYTES,
   buildOrderedPreviewChunks,
   decodeBase64Text,
@@ -409,7 +412,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
       intent: FileTransferDownloadIntent,
       probe?: FileTransferDownloadProbe,
     ) {
-      const precheck = FILE_DOWNLOAD_START_ADMISSION_CHIPS.run(undefined, {
+      const precheck = FILE_DOWNLOAD_START_ADMISSION_CHIPS.run(FILE_DOWNLOAD_START_ADMISSION_TABLE, {
         disposed,
         probeGeneration: probe?.generation,
         openDownloadGeneration,
@@ -438,7 +441,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
         downloadDir: intent.downloadDir,
         fileName: entry.name,
       });
-      const route = FILE_DOWNLOAD_START_ADMISSION_CHIPS.run(undefined, {
+      const route = FILE_DOWNLOAD_START_ADMISSION_CHIPS.run(FILE_DOWNLOAD_START_ADMISSION_TABLE, {
         disposed,
         probeGeneration: probe?.generation,
         openDownloadGeneration,
@@ -711,7 +714,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
             >;
 
             if (activePreviewRequestId === chunkMsg.payload.requestId) {
-              const previewDecision = FILE_PREVIEW_CHUNK_ADMISSION_CHIPS.run(undefined, {
+              const previewDecision = FILE_PREVIEW_CHUNK_ADMISSION_CHIPS.run(FILE_PREVIEW_CHUNK_COLD_SLOT, {
                 chunkIndex: chunkMsg.payload.chunkIndex,
                 totalChunks: chunkMsg.payload.totalChunks,
                 dataBase64: chunkMsg.payload.dataBase64,
@@ -739,7 +742,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
             }
 
             const chunkDownload = receiving(chunkMsg.payload.requestId);
-            const downloadDecision = FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS.run(undefined, {
+            const downloadDecision = FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS.run(FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE, {
               hasActiveAssembly: Boolean(chunkDownload),
               chunkIndex: chunkMsg.payload.chunkIndex,
               totalChunks: chunkMsg.payload.totalChunks,

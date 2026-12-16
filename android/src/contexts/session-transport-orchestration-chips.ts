@@ -14,14 +14,14 @@ export type TargetNetworkSignalSweepMode =
   | 'generation-changed-fail-sweep'
   | 'background-probe-sweep';
 
-type TargetNetworkSignalSweepRow = {
+export type TargetNetworkSignalSweepRow = {
   readonly foreground: boolean;
   readonly fingerprintChanged: boolean | undefined;
   readonly mode: TargetNetworkSignalSweepMode;
 };
 
 // @table:decisions module=session_transport_orchestration_chips object=TargetNetworkSignalSweepPlan
-export const TARGET_NETWORK_SIGNAL_SWEEP_TABLE: readonly TargetNetworkSignalSweepRow[] = [
+export const TARGET_NETWORK_SIGNAL_SWEEP_TABLE: readonly TargetNetworkSignalSweepRow[] = Object.freeze([
   {
     foreground: true,
     fingerprintChanged: undefined,
@@ -36,8 +36,7 @@ export const TARGET_NETWORK_SIGNAL_SWEEP_TABLE: readonly TargetNetworkSignalSwee
     foreground: false,
     fingerprintChanged: false,
     mode: 'background-probe-sweep',
-  },
-];
+  },]);
 
 export interface TargetNetworkSignalSweepInput {
   readonly source: string;
@@ -54,7 +53,7 @@ export interface TargetNetworkSignalSweepOutput {
 }
 
 export const TARGET_NETWORK_SIGNAL_SWEEP_CHIPS: CompositeChip<
-  undefined,
+  typeof TARGET_NETWORK_SIGNAL_SWEEP_TABLE,
   TargetNetworkSignalSweepInput,
   TargetNetworkSignalSweepOutput
 > = bindTypedChips(
@@ -63,7 +62,7 @@ export const TARGET_NETWORK_SIGNAL_SWEEP_CHIPS: CompositeChip<
   'target_network_signal_sweep_plan',
   [
     chip<
-      undefined,
+      typeof TARGET_NETWORK_SIGNAL_SWEEP_TABLE,
       TargetNetworkSignalSweepInput,
       {
         readonly foreground: boolean;
@@ -84,7 +83,7 @@ export const TARGET_NETWORK_SIGNAL_SWEEP_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof TARGET_NETWORK_SIGNAL_SWEEP_TABLE,
       {
         readonly foreground: boolean;
         readonly fingerprintChanged: boolean;
@@ -97,9 +96,8 @@ export const TARGET_NETWORK_SIGNAL_SWEEP_CHIPS: CompositeChip<
       'normalized_network_signal_facts',
       'target_network_signal_sweep_plan',
       'Pure',
-      (_ctx, facts) => ({
-        mode: decideRow(
-          TARGET_NETWORK_SIGNAL_SWEEP_TABLE,
+      (table, facts) => ({
+        mode: decideRow(table,
           (row) =>
             row.foreground === facts.foreground
             && (
@@ -125,7 +123,7 @@ export type TargetNetworkProbeAdmissionAction =
   | 'probe-foreground-open-standby-gate'
   | 'execute-target-probe';
 
-type TargetNetworkProbeAdmissionRow = {
+export type TargetNetworkProbeAdmissionRow = {
   readonly eligibleClientSocket: boolean;
   readonly foreground: boolean | undefined;
   readonly missingStandbyOrConnecting: boolean | undefined;
@@ -134,7 +132,7 @@ type TargetNetworkProbeAdmissionRow = {
 };
 
 // @table:decisions module=session_transport_orchestration_chips object=TargetNetworkProbeTargetAdmission
-export const TARGET_NETWORK_PROBE_ADMISSION_TABLE: readonly TargetNetworkProbeAdmissionRow[] = [
+export const TARGET_NETWORK_PROBE_ADMISSION_TABLE: readonly TargetNetworkProbeAdmissionRow[] = Object.freeze([
   {
     eligibleClientSocket: false,
     foreground: undefined,
@@ -169,8 +167,7 @@ export const TARGET_NETWORK_PROBE_ADMISSION_TABLE: readonly TargetNetworkProbeAd
     missingStandbyOrConnecting: false,
     isSocketOpen: false,
     action: 'execute-target-probe',
-  },
-];
+  },]);
 
 export interface TargetNetworkProbeAdmissionInput {
   readonly hasSocket: boolean;
@@ -183,7 +180,7 @@ export interface TargetNetworkProbeAdmissionInput {
 }
 
 export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: CompositeChip<
-  undefined,
+  typeof TARGET_NETWORK_PROBE_ADMISSION_TABLE,
   TargetNetworkProbeAdmissionInput,
   TargetNetworkProbeAdmissionAction
 > = bindTypedChips(
@@ -192,7 +189,7 @@ export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: CompositeChip<
   'target_probe_admission_action',
   [
     chip<
-      undefined,
+      typeof TARGET_NETWORK_PROBE_ADMISSION_TABLE,
       TargetNetworkProbeAdmissionInput,
       {
         readonly eligibleClientSocket: boolean;
@@ -214,7 +211,7 @@ export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof TARGET_NETWORK_PROBE_ADMISSION_TABLE,
       {
         readonly eligibleClientSocket: boolean;
         readonly foreground: boolean;
@@ -227,9 +224,8 @@ export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: CompositeChip<
       'normalized_probe_admission_facts',
       'target_probe_admission_action',
       'Pure',
-      (_ctx, facts) =>
-        decideRow(
-          TARGET_NETWORK_PROBE_ADMISSION_TABLE,
+      (table, facts) =>
+        decideRow(table,
           (row) =>
             row.eligibleClientSocket === facts.eligibleClientSocket
             && (row.foreground === undefined || row.foreground === facts.foreground)
@@ -252,14 +248,14 @@ export type TargetNetworkProbeFailureRouteAction =
   | 'submit-native-snapshot-probe-error'
   | 'submit-target-socket-failure';
 
-type TargetNetworkProbeFailureRouteRow = {
+export type TargetNetworkProbeFailureRouteRow = {
   readonly isInconclusiveBackgroundTimeout: boolean;
   readonly isNativeSnapshotError: boolean | undefined;
   readonly action: TargetNetworkProbeFailureRouteAction;
 };
 
 // @table:decisions module=session_transport_orchestration_chips object=TargetNetworkProbeFailureRoute
-export const TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE: readonly TargetNetworkProbeFailureRouteRow[] = [
+export const TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE: readonly TargetNetworkProbeFailureRouteRow[] = Object.freeze([
   {
     isInconclusiveBackgroundTimeout: true,
     isNativeSnapshotError: undefined,
@@ -274,8 +270,7 @@ export const TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE: readonly TargetNetworkPro
     isInconclusiveBackgroundTimeout: false,
     isNativeSnapshotError: false,
     action: 'submit-target-socket-failure',
-  },
-];
+  },]);
 
 export interface TargetNetworkProbeFailureRouteInput {
   readonly foreground: boolean;
@@ -283,7 +278,7 @@ export interface TargetNetworkProbeFailureRouteInput {
 }
 
 export const TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS: CompositeChip<
-  undefined,
+  typeof TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE,
   TargetNetworkProbeFailureRouteInput,
   TargetNetworkProbeFailureRouteAction
 > = bindTypedChips(
@@ -292,7 +287,7 @@ export const TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS: CompositeChip<
   'target_probe_failure_route_action',
   [
     chip<
-      undefined,
+      typeof TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE,
       TargetNetworkProbeFailureRouteInput,
       {
         readonly isInconclusiveBackgroundTimeout: boolean;
@@ -311,7 +306,7 @@ export const TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE,
       {
         readonly isInconclusiveBackgroundTimeout: boolean;
         readonly isNativeSnapshotError: boolean;
@@ -322,9 +317,8 @@ export const TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS: CompositeChip<
       'classified_probe_failure_facts',
       'target_probe_failure_route_action',
       'Pure',
-      (_ctx, facts) =>
-        decideRow(
-          TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE,
+      (table, facts) =>
+        decideRow(table,
           (row) =>
             row.isInconclusiveBackgroundTimeout === facts.isInconclusiveBackgroundTimeout
             && (
@@ -346,7 +340,7 @@ export type SessionLiveBufferAdmissionAction =
   | 'accept-cold-without-local-window'
   | 'reject-inactive-with-local-window';
 
-type SessionLiveBufferAdmissionRow = {
+export type SessionLiveBufferAdmissionRow = {
   readonly isActiveOrLive: boolean;
   readonly sessionExists: boolean | undefined;
   readonly hasLocalWindow: boolean | undefined;
@@ -355,7 +349,7 @@ type SessionLiveBufferAdmissionRow = {
 };
 
 // @table:decisions module=session_transport_orchestration_chips object=SessionLiveBufferAdmissionPolicy
-export const SESSION_LIVE_BUFFER_ADMISSION_TABLE: readonly SessionLiveBufferAdmissionRow[] = [
+export const SESSION_LIVE_BUFFER_ADMISSION_TABLE: readonly SessionLiveBufferAdmissionRow[] = Object.freeze([
   {
     isActiveOrLive: true,
     sessionExists: undefined,
@@ -383,8 +377,7 @@ export const SESSION_LIVE_BUFFER_ADMISSION_TABLE: readonly SessionLiveBufferAdmi
     hasLocalWindow: true,
     action: 'reject-inactive-with-local-window',
     accepted: false,
-  },
-];
+  },]);
 
 export interface SessionLiveBufferAdmissionInput {
   readonly isActiveOrLive: boolean;
@@ -398,7 +391,7 @@ export interface SessionLiveBufferAdmissionOutput {
 }
 
 export const SESSION_LIVE_BUFFER_ADMISSION_CHIPS: CompositeChip<
-  undefined,
+  typeof SESSION_LIVE_BUFFER_ADMISSION_TABLE,
   SessionLiveBufferAdmissionInput,
   SessionLiveBufferAdmissionOutput
 > = bindTypedChips(
@@ -407,7 +400,7 @@ export const SESSION_LIVE_BUFFER_ADMISSION_CHIPS: CompositeChip<
   'session_live_buffer_admission',
   [
     chip<
-      undefined,
+      typeof SESSION_LIVE_BUFFER_ADMISSION_TABLE,
       SessionLiveBufferAdmissionInput,
       SessionLiveBufferAdmissionInput
     >(
@@ -418,7 +411,7 @@ export const SESSION_LIVE_BUFFER_ADMISSION_CHIPS: CompositeChip<
       (_ctx, input) => input,
     ),
     chip<
-      undefined,
+      typeof SESSION_LIVE_BUFFER_ADMISSION_TABLE,
       SessionLiveBufferAdmissionInput,
       SessionLiveBufferAdmissionOutput
     >(
@@ -426,9 +419,8 @@ export const SESSION_LIVE_BUFFER_ADMISSION_CHIPS: CompositeChip<
       'normalized_live_buffer_facts',
       'session_live_buffer_admission',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(
-          SESSION_LIVE_BUFFER_ADMISSION_TABLE,
+      (table, facts) => {
+        const row = decideRow(table,
           (candidate) =>
             candidate.isActiveOrLive === facts.isActiveOrLive
             && (

@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS,
+  TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE,
   TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS,
+  TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE,
   TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS,
+  TRAVERSAL_STANDARD_CLOSE_TABLE,
   TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS,
+  TRAVERSAL_STANDARD_OPEN_TABLE,
 } from './traversal-socket-chips';
 import type { TraversalPlanCandidate } from './types';
 
@@ -47,7 +51,7 @@ describe('Wave 8D @zterm/shared traversal socket compile-time CompositeChip circ
     const relayRtc = makeCandidate('c3', 'rtc', 'relay-p2p', 'wss://relay.example/ws/client');
 
     expect(
-      TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS.run(undefined, {
+      TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS.run(TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE, {
         selected: null,
         diagnostics: [],
         remainingCandidates: [],
@@ -56,7 +60,7 @@ describe('Wave 8D @zterm/shared traversal socket compile-time CompositeChip circ
       }),
     ).toEqual({ action: 'emit-initial-terminal', batch: [] });
 
-    const tierPlan = TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS.run(undefined, {
+    const tierPlan = TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS.run(TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE, {
       selected: directA,
       diagnostics: [
         { candidateId: 'c1', path: 'direct', endpoint: directA.endpoint, selectable: true, tierCost: 1 },
@@ -73,7 +77,7 @@ describe('Wave 8D @zterm/shared traversal socket compile-time CompositeChip circ
 
   it('routes standard open, standard close, and unauthenticated direct-ws to RTC initial fallback', () => {
     expect(
-      TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS.run(undefined, {
+      TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS.run(TRAVERSAL_STANDARD_OPEN_TABLE, {
         isAdvanced: false,
         closedByClient: false,
         hasRaceHello: false,
@@ -83,7 +87,7 @@ describe('Wave 8D @zterm/shared traversal socket compile-time CompositeChip circ
     ).toBe('enqueue-opened-fallback');
 
     expect(
-      TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS.run(undefined, {
+      TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS.run(TRAVERSAL_STANDARD_CLOSE_TABLE, {
         isAdvanced: true,
         isSettled: false,
         closedByClient: false,
@@ -92,7 +96,7 @@ describe('Wave 8D @zterm/shared traversal socket compile-time CompositeChip circ
     ).toBe('ignore-superseded-close');
 
     expect(
-      TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS.run(undefined, {
+      TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS.run(TRAVERSAL_STANDARD_CLOSE_TABLE, {
         isAdvanced: false,
         isSettled: true,
         closedByClient: false,
@@ -101,7 +105,7 @@ describe('Wave 8D @zterm/shared traversal socket compile-time CompositeChip circ
     ).toBe('record-disconnect-and-reconnect');
 
     expect(
-      TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS.run(undefined, {
+      TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS.run(TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE, {
         candidateKind: 'ws',
         candidateUrl: 'ws://127.0.0.1:7681/ws',
         failureAction: 'terminate',
@@ -114,7 +118,7 @@ describe('Wave 8D @zterm/shared traversal socket compile-time CompositeChip circ
     });
 
     expect(
-      TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS.run(undefined, {
+      TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS.run(TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE, {
         candidateKind: 'ws',
         candidateUrl: 'ws://127.0.0.1:7681/ws?token=secret',
         failureAction: 'terminate',

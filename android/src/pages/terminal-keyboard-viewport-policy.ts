@@ -1,13 +1,10 @@
 import {
-  bindTypedChips,
-  chip,
   decideRow,
-  type CompositeChip,
 } from '@zterm/shared';
 
 // ---------------------------------------------------------------------------
 // 1. Terminal Keyboard Viewport Shell Height & Stable-Reference Sync Policy
-//    Chip Spec §2.1 Cold Slot = readonly TerminalKeyboardShellHeightRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export type TerminalKeyboardShellHeightSource =
@@ -24,7 +21,7 @@ export interface TerminalKeyboardShellHeightRow {
   readonly syncStableHeight: boolean;
 }
 
-// @table:decisions module=terminal_keyboard_viewport_chips object=TerminalKeyboardShellHeightPolicy
+// @table:decisions module=terminal_keyboard_viewport_policy object=TerminalKeyboardShellHeightPolicy
 export const TERMINAL_KEYBOARD_SHELL_HEIGHT_TABLE: readonly TerminalKeyboardShellHeightRow[] =
   Object.freeze([
     {
@@ -101,25 +98,11 @@ export interface TerminalKeyboardShellHeightOutput {
   readonly syncStableHeight: boolean;
 }
 
-export const TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS: CompositeChip<
-  readonly TerminalKeyboardShellHeightRow[],
-  TerminalKeyboardShellHeightHotInput,
-  TerminalKeyboardShellHeightOutput
-> = bindTypedChips(
-  'terminal_keyboard_viewport.shell_height.chips',
-  'terminal_keyboard_shell_height_facts',
-  'terminal_keyboard_shell_height_plan',
-  [
-    chip<
-      readonly TerminalKeyboardShellHeightRow[],
-      TerminalKeyboardShellHeightHotInput,
-      ClassifiedKeyboardShellHeightFacts
-    >(
-      'classify_terminal_keyboard_shell_height_facts',
-      'terminal_keyboard_shell_height_facts',
-      'classified_terminal_keyboard_shell_height_facts',
-      'Pure',
-      (_table, input) => ({
+export function decideTerminalKeyboardShellHeight(
+  table: readonly TerminalKeyboardShellHeightRow[],
+  input: TerminalKeyboardShellHeightHotInput,
+): TerminalKeyboardShellHeightOutput {
+  const stage0: ClassifiedKeyboardShellHeightFacts = ((input: TerminalKeyboardShellHeightHotInput): ClassifiedKeyboardShellHeightFacts => ({
         isAndroid: input.isAndroid,
         hasImeActivity:
           input.terminalKeyboardRequested || input.keyboardInset > 0,
@@ -128,18 +111,8 @@ export const TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS: CompositeChip<
         rawShellHeight: input.rawShellHeight,
         stableLayoutViewportHeight: input.stableLayoutViewportHeight,
         currentLayoutViewportHeight: input.currentLayoutViewportHeight,
-      }),
-    ),
-    chip<
-      readonly TerminalKeyboardShellHeightRow[],
-      ClassifiedKeyboardShellHeightFacts,
-      TerminalKeyboardShellHeightOutput
-    >(
-      'decide_terminal_keyboard_shell_height',
-      'classified_terminal_keyboard_shell_height_facts',
-      'terminal_keyboard_shell_height_plan',
-      'Pure',
-      (table, facts) => {
+      }))(input);
+  return ((table: readonly TerminalKeyboardShellHeightRow[], facts: ClassifiedKeyboardShellHeightFacts): TerminalKeyboardShellHeightOutput => {
         const row = decideRow(
           table,
           (candidate) =>
@@ -173,14 +146,12 @@ export const TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS: CompositeChip<
                 ),
           syncStableHeight: row.syncStableHeight,
         };
-      },
-    ),
-  ],
-);
+      })(table, stage0);
+}
 
 // ---------------------------------------------------------------------------
 // 2. Terminal Keyboard Toggle Action Policy
-//    Chip Spec §2.1 Cold Slot = readonly TerminalKeyboardToggleRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export type TerminalKeyboardToggleAction =
@@ -197,7 +168,7 @@ export interface TerminalKeyboardToggleRow {
   readonly nextRequested: boolean;
 }
 
-// @table:decisions module=terminal_keyboard_viewport_chips object=TerminalKeyboardToggleActionPolicy
+// @table:decisions module=terminal_keyboard_viewport_policy object=TerminalKeyboardToggleActionPolicy
 export const TERMINAL_KEYBOARD_TOGGLE_TABLE: readonly TerminalKeyboardToggleRow[] =
   Object.freeze([
     {
@@ -252,42 +223,18 @@ export interface TerminalKeyboardToggleOutput {
   readonly clearAndroidEditorActive: boolean;
 }
 
-export const TERMINAL_KEYBOARD_TOGGLE_CHIPS: CompositeChip<
-  readonly TerminalKeyboardToggleRow[],
-  TerminalKeyboardToggleHotInput,
-  TerminalKeyboardToggleOutput
-> = bindTypedChips(
-  'terminal_keyboard_viewport.toggle_action.chips',
-  'terminal_keyboard_toggle_facts',
-  'terminal_keyboard_toggle_plan',
-  [
-    chip<
-      readonly TerminalKeyboardToggleRow[],
-      TerminalKeyboardToggleHotInput,
-      ClassifiedKeyboardToggleFacts
-    >(
-      'classify_terminal_keyboard_toggle_facts',
-      'terminal_keyboard_toggle_facts',
-      'classified_terminal_keyboard_toggle_facts',
-      'Pure',
-      (_table, input) => ({
+export function decideTerminalKeyboardToggle(
+  table: readonly TerminalKeyboardToggleRow[],
+  input: TerminalKeyboardToggleHotInput,
+): TerminalKeyboardToggleOutput {
+  const stage0: ClassifiedKeyboardToggleFacts = ((input: TerminalKeyboardToggleHotInput): ClassifiedKeyboardToggleFacts => ({
         isAndroid: input.isAndroid,
         androidKeyboardVisible: input.androidKeyboardVisible,
         nonAndroidKeyboardActive:
           input.terminalKeyboardRequested || input.keyboardInset > 0,
         quickBarEditorFocused: input.quickBarEditorFocused,
-      }),
-    ),
-    chip<
-      readonly TerminalKeyboardToggleRow[],
-      ClassifiedKeyboardToggleFacts,
-      TerminalKeyboardToggleOutput
-    >(
-      'decide_terminal_keyboard_toggle_action',
-      'classified_terminal_keyboard_toggle_facts',
-      'terminal_keyboard_toggle_plan',
-      'Pure',
-      (table, facts) => {
+      }))(input);
+  return ((table: readonly TerminalKeyboardToggleRow[], facts: ClassifiedKeyboardToggleFacts): TerminalKeyboardToggleOutput => {
         const row = decideRow(
           table,
           (candidate) =>
@@ -310,14 +257,12 @@ export const TERMINAL_KEYBOARD_TOGGLE_CHIPS: CompositeChip<
           clearAndroidEditorActive:
             facts.quickBarEditorFocused && facts.isAndroid,
         };
-      },
-    ),
-  ],
-);
+      })(table, stage0);
+}
 
 // ---------------------------------------------------------------------------
 // 3. Terminal IME Active-Session Input Admission Gate
-//    Chip Spec §2.1 Cold Slot = readonly TerminalImeSessionEmitRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export type TerminalImeSessionDropReason =
@@ -333,7 +278,7 @@ export interface TerminalImeSessionEmitRow {
   readonly dropReason: TerminalImeSessionDropReason | null;
 }
 
-// @table:decisions module=terminal_keyboard_viewport_chips object=TerminalImeSessionEmitGate
+// @table:decisions module=terminal_keyboard_viewport_policy object=TerminalImeSessionEmitGate
 export const TERMINAL_IME_SESSION_EMIT_TABLE: readonly TerminalImeSessionEmitRow[] =
   Object.freeze([
     {
@@ -383,40 +328,16 @@ export interface TerminalImeSessionEmitOutput {
   readonly dropReason: TerminalImeSessionDropReason | null;
 }
 
-export const TERMINAL_IME_SESSION_EMIT_CHIPS: CompositeChip<
-  readonly TerminalImeSessionEmitRow[],
-  TerminalImeSessionEmitHotInput,
-  TerminalImeSessionEmitOutput
-> = bindTypedChips(
-  'terminal_keyboard_viewport.ime_session_emit.chips',
-  'terminal_ime_session_emit_facts',
-  'terminal_ime_session_emit_plan',
-  [
-    chip<
-      readonly TerminalImeSessionEmitRow[],
-      TerminalImeSessionEmitHotInput,
-      ClassifiedTerminalImeSessionEmitFacts
-    >(
-      'classify_terminal_ime_session_emit_facts',
-      'terminal_ime_session_emit_facts',
-      'classified_terminal_ime_session_emit_facts',
-      'Pure',
-      (_table, input) => ({
+export function decideTerminalImeSessionEmit(
+  table: readonly TerminalImeSessionEmitRow[],
+  input: TerminalImeSessionEmitHotInput,
+): TerminalImeSessionEmitOutput {
+  const stage0: ClassifiedTerminalImeSessionEmitFacts = ((input: TerminalImeSessionEmitHotInput): ClassifiedTerminalImeSessionEmitFacts => ({
         hasActiveSession: input.hasActiveSession,
         hasNonEmptyData: input.payloadByteCount > 0,
         quickBarEditorFocused: input.quickBarEditorFocused,
-      }),
-    ),
-    chip<
-      readonly TerminalImeSessionEmitRow[],
-      ClassifiedTerminalImeSessionEmitFacts,
-      TerminalImeSessionEmitOutput
-    >(
-      'decide_terminal_ime_session_emit',
-      'classified_terminal_ime_session_emit_facts',
-      'terminal_ime_session_emit_plan',
-      'Pure',
-      (table, facts) => {
+      }))(input);
+  return ((table: readonly TerminalImeSessionEmitRow[], facts: ClassifiedTerminalImeSessionEmitFacts): TerminalImeSessionEmitOutput => {
         const row = decideRow(
           table,
           (candidate) =>
@@ -434,14 +355,12 @@ export const TERMINAL_IME_SESSION_EMIT_CHIPS: CompositeChip<
           shouldEmit: row.shouldEmit,
           dropReason: row.dropReason,
         };
-      },
-    ),
-  ],
-);
+      })(table, stage0);
+}
 
 // ---------------------------------------------------------------------------
 // 4. Terminal IME Hardware/Soft Key Event Route Policy
-//    Chip Spec §2.1 Cold Slot = readonly TerminalImeKeyRouteRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export type TerminalImeKeyRouteAction =
@@ -461,7 +380,7 @@ export interface TerminalImeKeyRouteRow {
   readonly action: TerminalImeKeyRouteAction;
 }
 
-// @table:decisions module=terminal_keyboard_viewport_chips object=TerminalImeKeyEventRoutePolicy
+// @table:decisions module=terminal_keyboard_viewport_policy object=TerminalImeKeyEventRoutePolicy
 export const TERMINAL_IME_KEY_ROUTE_TABLE: readonly TerminalImeKeyRouteRow[] =
   Object.freeze([
     {
@@ -532,25 +451,11 @@ interface ClassifiedTerminalImeKeyRouteFacts {
   readonly hasTerminalKeySequence: boolean;
 }
 
-export const TERMINAL_IME_KEY_ROUTE_CHIPS: CompositeChip<
-  readonly TerminalImeKeyRouteRow[],
-  TerminalImeKeyRouteHotInput,
-  TerminalImeKeyRouteAction
-> = bindTypedChips(
-  'terminal_keyboard_viewport.ime_key_route.chips',
-  'terminal_ime_key_route_facts',
-  'terminal_ime_key_route_action',
-  [
-    chip<
-      readonly TerminalImeKeyRouteRow[],
-      TerminalImeKeyRouteHotInput,
-      ClassifiedTerminalImeKeyRouteFacts
-    >(
-      'classify_terminal_ime_key_route_facts',
-      'terminal_ime_key_route_facts',
-      'classified_terminal_ime_key_route_facts',
-      'Pure',
-      (_table, input) => ({
+export function decideTerminalImeKeyRoute(
+  table: readonly TerminalImeKeyRouteRow[],
+  input: TerminalImeKeyRouteHotInput,
+): TerminalImeKeyRouteAction {
+  const stage0: ClassifiedTerminalImeKeyRouteFacts = ((input: TerminalImeKeyRouteHotInput): ClassifiedTerminalImeKeyRouteFacts => ({
         sessionEligible:
           !input.disposed
           && input.hasActiveSession
@@ -559,19 +464,8 @@ export const TERMINAL_IME_KEY_ROUTE_CHIPS: CompositeChip<
         metaKey: input.metaKey,
         hasCtrlChord: input.hasCtrlChord,
         hasTerminalKeySequence: input.hasTerminalKeySequence,
-      }),
-    ),
-    chip<
-      readonly TerminalImeKeyRouteRow[],
-      ClassifiedTerminalImeKeyRouteFacts,
-      TerminalImeKeyRouteAction
-    >(
-      'decide_terminal_ime_key_route_action',
-      'classified_terminal_ime_key_route_facts',
-      'terminal_ime_key_route_action',
-      'Pure',
-      (table, facts) =>
-        decideRow(
+      }))(input);
+  return ((table: readonly TerminalImeKeyRouteRow[], facts: ClassifiedTerminalImeKeyRouteFacts): TerminalImeKeyRouteAction => decideRow(
           table,
           (candidate) =>
             candidate.sessionEligible === facts.sessionEligible
@@ -593,7 +487,5 @@ export const TERMINAL_IME_KEY_ROUTE_CHIPS: CompositeChip<
               || candidate.hasTerminalKeySequence
                 === facts.hasTerminalKeySequence
             ),
-        ).action,
-    ),
-  ],
-);
+        ).action)(table, stage0);
+}

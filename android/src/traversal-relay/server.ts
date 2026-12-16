@@ -60,9 +60,13 @@ import {
 } from './http-api-helpers';
 import {
   RELAY_CLIENT_PEER_ADMIT_CHIPS,
+  RELAY_CLIENT_PEER_ADMIT_TABLE,
   RELAY_HOST_ENVELOPE_ROUTE_CHIPS,
+  RELAY_HOST_ENVELOPE_ROUTE_TABLE,
   RELAY_HOST_REGISTRATION_ADMIT_CHIPS,
+  RELAY_HOST_REGISTRATION_TABLE,
   RELAY_HTTP_AUTH_GATE_CHIPS,
+  RELAY_HTTP_AUTH_GATE_TABLE,
   serveRelayUpdateStaticFile,
   type RelayHttpAuthMode,
 } from './relay-server-chips';
@@ -639,7 +643,7 @@ async function dispatchRelayHttpRouteTable(request: IncomingMessage, response: S
     }
   }
 
-  const gateAction = RELAY_HTTP_AUTH_GATE_CHIPS.run(undefined, {
+  const gateAction = RELAY_HTTP_AUTH_GATE_CHIPS.run(RELAY_HTTP_AUTH_GATE_TABLE, {
     method,
     matchedAuthMode: matchedRow?.auth ?? null,
     hasBodySchema: Boolean(matchedRow?.bodySchema),
@@ -916,7 +920,7 @@ function registerHost(ws: WebSocket, request: IncomingMessage, url: URL) {
   const key = hostKey(user?.id || '', hostId);
   const replacedHost = hosts.get(key);
 
-  const admitAction = RELAY_HOST_REGISTRATION_ADMIT_CHIPS.run(undefined, {
+  const admitAction = RELAY_HOST_REGISTRATION_ADMIT_CHIPS.run(RELAY_HOST_REGISTRATION_TABLE, {
     isAuthenticated: Boolean(user),
     hostId,
     deviceId,
@@ -968,7 +972,7 @@ function registerHost(ws: WebSocket, request: IncomingMessage, url: URL) {
   ws.on('message', (raw) => {
     try {
       if (hosts.get(key) !== host) {
-        RELAY_HOST_ENVELOPE_ROUTE_CHIPS.run(undefined, {
+        RELAY_HOST_ENVELOPE_ROUTE_CHIPS.run(RELAY_HOST_ENVELOPE_ROUTE_TABLE, {
           isCurrentHostSocket: false,
           envelopeType: '',
           hasPeerId: false,
@@ -980,7 +984,7 @@ function registerHost(ws: WebSocket, request: IncomingMessage, url: URL) {
       }
       const envelope = JSON.parse(String(raw)) as RelayHostEnvelope;
       const targetClient = envelope.peerId ? clients.get(envelope.peerId) ?? null : null;
-      const routeAction = RELAY_HOST_ENVELOPE_ROUTE_CHIPS.run(undefined, {
+      const routeAction = RELAY_HOST_ENVELOPE_ROUTE_CHIPS.run(RELAY_HOST_ENVELOPE_ROUTE_TABLE, {
         isCurrentHostSocket: true,
         envelopeType: envelope.type,
         hasPeerId: Boolean(envelope.peerId),
@@ -1042,7 +1046,7 @@ function registerClient(ws: WebSocket, request: IncomingMessage, url: URL) {
   const activeClient = findActiveClientPeerByLeaseKey(leaseKey);
   const hasResumableIdlePeer = Boolean(!activeClient && leaseKey && idleClients.has(leaseKey));
 
-  const admit = RELAY_CLIENT_PEER_ADMIT_CHIPS.run(undefined, {
+  const admit = RELAY_CLIENT_PEER_ADMIT_CHIPS.run(RELAY_CLIENT_PEER_ADMIT_TABLE, {
     isAuthenticated: Boolean(user),
     hostId,
     deviceId,

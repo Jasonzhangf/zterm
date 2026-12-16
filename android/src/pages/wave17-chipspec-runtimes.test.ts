@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DRAWER_ACTIVE_FALLBACK_ROW_CHIPS,
+  decideDrawerActiveFallbackRow,
   DRAWER_ACTIVE_FALLBACK_ROW_TABLE,
-  DRAWER_CATALOG_BACKEND_INFER_CHIPS,
+  decideDrawerCatalogBackendInfer,
   DRAWER_CATALOG_BACKEND_INFER_TABLE,
-  DRAWER_HOST_SUMMARY_BUCKET_CHIPS,
+  decideDrawerHostSummaryBucket,
   DRAWER_HOST_SUMMARY_BUCKET_TABLE,
-  DRAWER_MANUAL_GROUP_RETENTION_CHIPS,
+  decideDrawerManualGroupRetention,
   DRAWER_MANUAL_GROUP_RETENTION_TABLE,
   type DrawerActiveFallbackRow,
   type DrawerCatalogBackendInferRow,
   type DrawerHostSummaryBucketRow,
   type DrawerManualGroupRetentionRow,
-} from './terminal-drawer-projection-chips';
+} from './terminal-drawer-projection-policy';
 import {
   STREAM_START_ADMISSION_INTENT_CHIPS,
   STREAM_START_ADMISSION_INTENT_TABLE,
@@ -43,11 +43,16 @@ describe('Wave 17B & 17C: Android Drawer Projection & RemoteWindow Stream Starte
       expect(Object.isFrozen(table)).toBe(true);
     }
 
+    for (const fn of [
+      decideDrawerCatalogBackendInfer,
+      decideDrawerManualGroupRetention,
+      decideDrawerActiveFallbackRow,
+      decideDrawerHostSummaryBucket,
+    ]) {
+      expect(typeof fn).toBe('function');
+    }
+
     for (const circuit of [
-      DRAWER_CATALOG_BACKEND_INFER_CHIPS,
-      DRAWER_MANUAL_GROUP_RETENTION_CHIPS,
-      DRAWER_ACTIVE_FALLBACK_ROW_CHIPS,
-      DRAWER_HOST_SUMMARY_BUCKET_CHIPS,
       STREAM_START_ADMISSION_INTENT_CHIPS,
       STREAM_START_VIDEO_PROFILE_MODE_CHIPS,
       STREAM_START_LAUNCH_DISPATCH_CHIPS,
@@ -67,8 +72,7 @@ describe('Wave 17B & 17C: Android Drawer Projection & RemoteWindow Stream Starte
       sessionNameStartsWithRexPrefix: true,
     };
     expect(
-      DRAWER_CATALOG_BACKEND_INFER_CHIPS.run(
-        DRAWER_CATALOG_BACKEND_INFER_TABLE,
+      decideDrawerCatalogBackendInfer(DRAWER_CATALOG_BACKEND_INFER_TABLE,
         backendInput,
       ),
     ).toBe('rex');
@@ -80,7 +84,7 @@ describe('Wave 17B & 17C: Android Drawer Projection & RemoteWindow Stream Starte
       ),
     );
     expect(
-      DRAWER_CATALOG_BACKEND_INFER_CHIPS.run(swappedBackendTable, backendInput),
+      decideDrawerCatalogBackendInfer(swappedBackendTable, backendInput),
     ).toBe('herdr');
 
     // 2. Manual history group retention & shadow pruning
@@ -94,8 +98,7 @@ describe('Wave 17B & 17C: Android Drawer Projection & RemoteWindow Stream Starte
       postShadowFilterSessionCount: 1,
     };
     expect(
-      DRAWER_MANUAL_GROUP_RETENTION_CHIPS.run(
-        DRAWER_MANUAL_GROUP_RETENTION_TABLE,
+      decideDrawerManualGroupRetention(DRAWER_MANUAL_GROUP_RETENTION_TABLE,
         manualInput,
       ),
     ).toBe('retain-stripped-rex-shadows');
@@ -107,7 +110,7 @@ describe('Wave 17B & 17C: Android Drawer Projection & RemoteWindow Stream Starte
       ),
     );
     expect(
-      DRAWER_MANUAL_GROUP_RETENTION_CHIPS.run(swappedManualTable, manualInput),
+      decideDrawerManualGroupRetention(swappedManualTable, manualInput),
     ).toBe('drop-empty-tmux-group');
 
     // 3. Active fallback row gate
@@ -119,8 +122,7 @@ describe('Wave 17B & 17C: Android Drawer Projection & RemoteWindow Stream Starte
       activeSessionState: 'connected',
     };
     expect(
-      DRAWER_ACTIVE_FALLBACK_ROW_CHIPS.run(
-        DRAWER_ACTIVE_FALLBACK_ROW_TABLE,
+      decideDrawerActiveFallbackRow(DRAWER_ACTIVE_FALLBACK_ROW_TABLE,
         fallbackInput,
       ),
     ).toBe(true);
@@ -130,7 +132,7 @@ describe('Wave 17B & 17C: Android Drawer Projection & RemoteWindow Stream Starte
       ),
     );
     expect(
-      DRAWER_ACTIVE_FALLBACK_ROW_CHIPS.run(swappedFallbackTable, fallbackInput),
+      decideDrawerActiveFallbackRow(swappedFallbackTable, fallbackInput),
     ).toBe(false);
 
     // 4. Host summary bucket accounting
@@ -140,8 +142,7 @@ describe('Wave 17B & 17C: Android Drawer Projection & RemoteWindow Stream Starte
       matchesRoleVisibilityMode: false,
     };
     expect(
-      DRAWER_HOST_SUMMARY_BUCKET_CHIPS.run(
-        DRAWER_HOST_SUMMARY_BUCKET_TABLE,
+      decideDrawerHostSummaryBucket(DRAWER_HOST_SUMMARY_BUCKET_TABLE,
         summaryInput,
       ),
     ).toBe('count-role-filtered');
@@ -153,7 +154,7 @@ describe('Wave 17B & 17C: Android Drawer Projection & RemoteWindow Stream Starte
       ),
     );
     expect(
-      DRAWER_HOST_SUMMARY_BUCKET_CHIPS.run(swappedSummaryTable, summaryInput),
+      decideDrawerHostSummaryBucket(swappedSummaryTable, summaryInput),
     ).toBe('count-hidden');
   });
 

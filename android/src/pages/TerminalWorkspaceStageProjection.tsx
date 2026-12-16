@@ -16,7 +16,7 @@ import type { WorkspaceControl } from '../hooks/useWorkspaceEditor';
 import type { TerminalPageProps } from './terminal-page-types';
 import { WorkspaceTabStrip } from './WorkspaceTabStrip';
 import { WorkspaceStreamPane } from './WorkspaceStreamPane';
-import { TERMINAL_PANE_CLOSE_CHIPS } from './terminal-page-chips';
+import { decideTerminalPaneClose } from './terminal-page-policy';
 
 export interface VisibleWorkspacePaneEntry {
   readonly pane: AndroidWorkspacePane;
@@ -149,7 +149,7 @@ export function useTerminalWorkspaceStageProjection({
   );
 
   const closePane = (paneId: string) => {
-    const plan = TERMINAL_PANE_CLOSE_CHIPS.run(undefined, {
+    const plan = decideTerminalPaneClose({
       workspace,
       paneId,
       activeSessionId,

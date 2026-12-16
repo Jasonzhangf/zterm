@@ -28,16 +28,16 @@ import {
 import {
   PC_KEYBOARD_LAYOUT_TABLE,
   PC_VIEWS,
-  REMOTE_WINDOW_COMPOSER_IME_CHIPS,
-  REMOTE_WINDOW_DOCK_OCCLUSION_PLAN_CHIPS,
-  REMOTE_WINDOW_DRAFT_ACK_SETTLE_CHIPS,
-  REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS,
+  decideRemoteWindowComposerIme,
+  decideRemoteWindowDockOcclusionPlan,
+  decideRemoteWindowDraftAckSettle,
+  decideRemoteWindowPcKeyDispatch,
   buildPcShortcutCards,
   resolvePcModifierLabel,
   stepPcKeyboardView,
   type PcKeyboardModifiers,
   type PcKeyboardView,
-} from './remote-window-bottom-docks-chips';
+} from './remote-window-bottom-docks-policy';
 
 function keyboardBridge() {
   return (window as Window & { ZTermHarmonyKeyboard?: { show(): void; hide?(): void } }).ZTermHarmonyKeyboard;
@@ -51,7 +51,7 @@ function hideKeyboard() {
 
 function focusComposer(editor: HTMLTextAreaElement) {
   const bridge = keyboardBridge();
-  const action = REMOTE_WINDOW_COMPOSER_IME_CHIPS.run(undefined, {
+  const action = decideRemoteWindowComposerIme({
     readOnly: editor.readOnly,
     hasHarmonyShowBridge: typeof bridge?.show === 'function',
   });
@@ -345,7 +345,7 @@ export function RemoteWindowBottomDocks({
     if (typeof window === 'undefined') return undefined;
     const onInputAck = (detail: { sequence?: string; streamId?: string; targetId?: string }) => {
       const pending = pendingDraftSendRef.current;
-      const settlement = REMOTE_WINDOW_DRAFT_ACK_SETTLE_CHIPS.run(undefined, {
+      const settlement = decideRemoteWindowDraftAckSettle({
         pending,
         ackSequence: detail?.sequence,
         ackStreamId: detail?.streamId,
@@ -407,7 +407,7 @@ export function RemoteWindowBottomDocks({
         quickBarMeasuredHeightPx: quickH,
         inputDockMeasuredHeightPx: measuredInputDockHeightPx,
       });
-      const plan = REMOTE_WINDOW_DOCK_OCCLUSION_PLAN_CHIPS.run(undefined, {
+      const plan = decideRemoteWindowDockOcclusionPlan({
         landscapeFloating,
         baseOcclusionPx: baseOcclusion,
         pcKeyboardOpen,
@@ -1156,7 +1156,7 @@ export function RemoteWindowBottomDocks({
           code: string,
           explicitMods?: PcKeyboardModifiers,
         ) => {
-          const plan = REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS.run(undefined, {
+          const plan = decideRemoteWindowPcKeyDispatch({
             canSendInput: Boolean(activeSessionId && streamId && sendInput),
             elapsedSinceSwipeMs:
               pcSwipeConsumedAtRef.current > 0

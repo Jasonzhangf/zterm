@@ -86,11 +86,11 @@ import {
   type MirrorFixedWheelStep,
 } from "./useMirrorFixedZoomPan";
 import {
-  TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS,
-  TERMINAL_MIRROR_FIXED_SCALE_BOUNDS_CHIPS,
-  TERMINAL_SURFACE_CLICK_DISPOSITION_CHIPS,
-  TERMINAL_SURFACE_LAYER_STYLE_CHIPS,
-} from "./terminal-view-chips";
+  decideTerminalFollowScrollGuard,
+  decideTerminalMirrorFixedScaleBounds,
+  decideTerminalSurfaceClickDisposition,
+  decideTerminalSurfaceLayerStyle,
+} from "./terminal-view-policy";
 
 interface TerminalViewProps {
   sessionId: string | null;
@@ -265,7 +265,7 @@ function TerminalViewComponent({
     0,
     Math.round((renderBuffer.cols || 0) * resolvedCellWidthPx),
   );
-  const mirrorFixedScaleBounds = TERMINAL_MIRROR_FIXED_SCALE_BOUNDS_CHIPS.run(undefined, {
+  const mirrorFixedScaleBounds = decideTerminalMirrorFixedScaleBounds({
     widthMode,
     viewportClientWidthPx,
     logicalWidthPx: mirrorFixedLogicalWidthPx,
@@ -926,7 +926,7 @@ function TerminalViewComponent({
       const state = readFollowScrollState();
       const reading = isReading();
       if (reading) {
-        return TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS.run(undefined, {
+        return decideTerminalFollowScrollGuard({
           isReadingMode: true,
           hasRecentLayoutChange: false,
           hasPendingDriftGuard: false,
@@ -939,7 +939,7 @@ function TerminalViewComponent({
         }).handled;
       }
       const observedScrollTop = Math.max(0, host.scrollTop);
-      const guardDecision = TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS.run(undefined, {
+      const guardDecision = decideTerminalFollowScrollGuard({
         isReadingMode: false,
         hasRecentLayoutChange: hasTerminalFollowRecentViewportLayoutChange(state),
         hasPendingDriftGuard: hasTerminalFollowPendingDriftGuard(state),
@@ -1235,7 +1235,7 @@ function TerminalViewComponent({
     cursorKeysAppRef,
   });
 
-  const surfaceLayerStyle = TERMINAL_SURFACE_LAYER_STYLE_CHIPS.run(undefined, {
+  const surfaceLayerStyle = decideTerminalSurfaceLayerStyle({
     widthMode,
     copyModeActive,
     visualScaleValue: mirrorFixedVisualScale,
@@ -1255,7 +1255,7 @@ function TerminalViewComponent({
       data-projection-mode={projectionMode}
       data-copy-mode={copyModeActive ? "true" : undefined}
       onClick={() => {
-        const clickAction = TERMINAL_SURFACE_CLICK_DISPOSITION_CHIPS.run(undefined, {
+        const clickAction = decideTerminalSurfaceClickDisposition({
           sessionId,
           previewProjection,
           allowDomFocus,

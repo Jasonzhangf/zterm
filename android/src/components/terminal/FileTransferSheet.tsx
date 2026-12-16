@@ -37,12 +37,12 @@ import {
   buildTransferSheetOverlayStyle,
 } from "./transfer-sheet-layout";
 import {
-  FILE_ENTRY_OPEN_INTENT_CHIPS,
-  FILE_LOCAL_PANEL_STATE_CHIPS,
-  FILE_REMOTE_PANEL_STATE_CHIPS,
-  FILE_VERIFICATION_FAST_PATH_CHIPS,
+  decideFileEntryOpenIntent,
+  decideFileLocalPanelState,
+  decideFileRemotePanelState,
+  decideFileVerificationFastPath,
   type FileEntryOpenIntent,
-} from "./file-transfer-sheet-chips";
+} from "./file-transfer-sheet-policy";
 import type {
   FileEntry,
   FileListRequestPayload,
@@ -196,7 +196,7 @@ function resolveFileEntryOpenIntent(ctx: {
   canPreviewText: boolean;
   browserMode: boolean;
 }): FileEntryOpenIntent {
-  return FILE_ENTRY_OPEN_INTENT_CHIPS.run(undefined, ctx).intent;
+  return decideFileEntryOpenIntent(ctx).intent;
 }
 
 const TRANSFER_ROW_STATUS_COERCE_TABLE: Readonly<Record<string, 'done' | 'error' | 'transferring'>> = {
@@ -710,7 +710,7 @@ export function FileTransferSheet({
   }, [remoteCwd]);
 
   useEffect(() => {
-    const fastPathPlan = FILE_VERIFICATION_FAST_PATH_CHIPS.run(undefined, {
+    const fastPathPlan = decideFileVerificationFastPath({
       open,
       fastPathTarget,
       daemonFileScopeId,
@@ -774,12 +774,12 @@ export function FileTransferSheet({
 
   if (!open) return null;
 
-  const remotePanelProjection = FILE_REMOTE_PANEL_STATE_CHIPS.run(undefined, {
+  const remotePanelProjection = decideFileRemotePanelState({
     remoteLoading,
     remoteError,
     visibleEntryCount: visibleRemoteEntries.length,
   });
-  const localPanelProjection = FILE_LOCAL_PANEL_STATE_CHIPS.run(undefined, {
+  const localPanelProjection = decideFileLocalPanelState({
     localLoading,
     localPermissionGranted,
     localPermissionError,

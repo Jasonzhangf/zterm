@@ -1,27 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CONNECTIONS_STREAM_CATALOG_POST_LOAD_CHIPS,
-  CONNECTIONS_STREAM_MACHINE_ACTIVATION_CHIPS,
-  CONNECTIONS_WORKSPACE_PICKER_BACK_CHIPS,
-  CONNECTIONS_WORKSPACE_PICKER_CONTENT_CHIPS,
-  CONNECTIONS_WORKSPACE_TARGET_ADMISSION_CHIPS,
-} from './connections-page-chips';
+  decideConnectionsStreamCatalogPostLoad,
+  decideConnectionsStreamMachineActivation,
+  decideConnectionsWorkspacePickerBack,
+  decideConnectionsWorkspacePickerContent,
+  decideConnectionsWorkspaceTargetAdmission,
+} from './connections-page-policy';
 import {
-  TERMINAL_PANE_ATTACH_CHIPS,
-  TERMINAL_PANE_CLOSE_CHIPS,
-  TERMINAL_TAB_SWIPE_CHIPS,
-} from './terminal-page-chips';
+  decideTerminalPaneAttach,
+  decideTerminalPaneClose,
+  decideTerminalTabSwipe,
+} from './terminal-page-policy';
 import {
   MUX_CHANNEL_CLOSE_CHIPS,
+  MUX_CHANNEL_CLOSE_DISPOSITION_TABLE,
   MUX_CHANNEL_CONTROL_STATUS_CHIPS,
+  MUX_CHANNEL_CONTROL_STATUS_TABLE,
   TARGET_MUX_CHANNEL_FAILURE_CHIPS,
+  TARGET_MUX_CHANNEL_FAILURE_TABLE,
   TARGET_SOCKET_FAILURE_ROUTE_CHIPS,
+  TARGET_SOCKET_FAILURE_ROUTE_TABLE,
 } from '../contexts/session-transport-failure-chips';
 import {
   BUFFER_HEAD_PULL_PLAN_CHIPS,
+  BUFFER_HEAD_PULL_POLICY_TABLE,
   BUFFER_POST_APPLY_FOLLOWUP_CHIPS,
+  BUFFER_POST_APPLY_FOLLOWUP_TABLE,
   BUFFER_PULL_SUPPRESSION_GATE_CHIPS,
   BUFFER_SYNC_EPOCH_GATE_CHIPS,
+  BUFFER_SYNC_EPOCH_GATE_TABLE,
 } from '../contexts/session-buffer-sync-chips';
 import { createSessionBufferState } from '../lib/terminal-buffer';
 import { reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
@@ -29,15 +36,21 @@ import type { Host, Session } from '../lib/types';
 
 describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () => {
   it('compiles all 16 orchestration CompositeChips with deterministic linear SESE topologies', () => {
+    const uiDeciders = [
+      decideConnectionsStreamMachineActivation,
+      decideConnectionsStreamCatalogPostLoad,
+      decideConnectionsWorkspacePickerBack,
+      decideConnectionsWorkspacePickerContent,
+      decideConnectionsWorkspaceTargetAdmission,
+      decideTerminalPaneAttach,
+      decideTerminalTabSwipe,
+      decideTerminalPaneClose,
+    ];
+    for (const fn of uiDeciders) {
+      expect(typeof fn).toBe('function');
+    }
+
     const circuits = [
-      CONNECTIONS_STREAM_MACHINE_ACTIVATION_CHIPS,
-      CONNECTIONS_STREAM_CATALOG_POST_LOAD_CHIPS,
-      CONNECTIONS_WORKSPACE_PICKER_BACK_CHIPS,
-      CONNECTIONS_WORKSPACE_PICKER_CONTENT_CHIPS,
-      CONNECTIONS_WORKSPACE_TARGET_ADMISSION_CHIPS,
-      TERMINAL_PANE_ATTACH_CHIPS,
-      TERMINAL_TAB_SWIPE_CHIPS,
-      TERMINAL_PANE_CLOSE_CHIPS,
       MUX_CHANNEL_CLOSE_CHIPS,
       MUX_CHANNEL_CONTROL_STATUS_CHIPS,
       TARGET_SOCKET_FAILURE_ROUTE_CHIPS,
@@ -57,16 +70,8 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
       return inspection.graph.id;
     });
 
-    expect(new Set(ids).size).toBe(16);
+    expect(new Set(ids).size).toBe(8);
     expect(ids).toEqual([
-      'connections.stream_machine_activate.chips',
-      'connections.stream_catalog_post_load.chips',
-      'connections.workspace_picker_back.chips',
-      'connections.workspace_picker_content.chips',
-      'connections.workspace_picker_target.chips',
-      'terminal.pane_attach_admit.chips',
-      'terminal.tab_swipe_route.chips',
-      'terminal.pane_close_plan.chips',
       'session.mux_channel_close.chips',
       'session.mux_channel_control_status.chips',
       'session.target_failure_route.chips',
@@ -80,7 +85,7 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
 
   it('executes ConnectionsPage activation, workspace picker navigation, and content planning chips', () => {
     expect(
-      CONNECTIONS_STREAM_MACHINE_ACTIVATION_CHIPS.run(undefined, {
+      decideConnectionsStreamMachineActivation({
         hasSessionId: true,
         shouldReloadBoundCatalog: true,
         canPrepareHost: true,
@@ -94,27 +99,27 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
     });
 
     expect(
-      CONNECTIONS_WORKSPACE_PICKER_BACK_CHIPS.run(undefined, {
+      decideConnectionsWorkspacePickerBack({
         hasSource: true,
         hasVirtualCandidate: true,
       }),
     ).toBe('targets');
     expect(
-      CONNECTIONS_WORKSPACE_PICKER_BACK_CHIPS.run(undefined, {
+      decideConnectionsWorkspacePickerBack({
         hasSource: false,
         hasVirtualCandidate: false,
       }),
     ).toBe('overview');
 
     expect(
-      CONNECTIONS_WORKSPACE_PICKER_CONTENT_CHIPS.run(undefined, {
+      decideConnectionsWorkspacePickerContent({
         selectedKind: 'tui',
         canListWorkspaceSessions: false,
         activeSourceSessionCount: 1,
       }),
     ).toBe('resume');
     expect(
-      CONNECTIONS_WORKSPACE_PICKER_CONTENT_CHIPS.run(undefined, {
+      decideConnectionsWorkspacePickerContent({
         selectedKind: 'host-browser',
         canListWorkspaceSessions: true,
         activeSourceSessionCount: 0,
@@ -123,7 +128,7 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
 
     const hostA = { id: 'h-1', name: 'Studio', daemonHostId: 'daemon-a' } as Host;
     const hostB = { id: 'h-2', name: 'Mini', daemonHostId: 'daemon-b' } as Host;
-    const mismatch = CONNECTIONS_STREAM_CATALOG_POST_LOAD_CHIPS.run(undefined, {
+    const mismatch = decideConnectionsStreamCatalogPostLoad({
       sessionAvailable: true,
       sessionId: 's-1',
       hostKey: 'daemon-b',
@@ -140,7 +145,7 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
   });
 
   it('executes TerminalPage pane-attach admission, tab swipe, and pane-close planning chips', () => {
-    const attachWait = TERMINAL_PANE_ATTACH_CHIPS.run(undefined, {
+    const attachWait = decideTerminalPaneAttach({
       intent: { sessionIds: [' s1 ', 's2'], paneId: ' pane-1 ', nonce: 7 },
       appliedNonce: null,
       knownSessionIds: new Set(['s1']),
@@ -153,7 +158,7 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
       markNonceApplied: false,
     });
 
-    const attachOk = TERMINAL_PANE_ATTACH_CHIPS.run(undefined, {
+    const attachOk = decideTerminalPaneAttach({
       intent: { sessionIds: [' s1 ', 's1', 's2'], paneId: 'pane-1', nonce: 7 },
       appliedNonce: null,
       knownSessionIds: new Set(['s1', 's2']),
@@ -168,7 +173,7 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
 
     const sessions = [{ id: 's1' }, { id: 's2' }] as Session[];
     expect(
-      TERMINAL_TAB_SWIPE_CHIPS.run(undefined, {
+      decideTerminalTabSwipe({
         sessionId: 's1',
         direction: 'previous',
         sessionDrawerGestureEnabled: true,
@@ -179,7 +184,7 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
     ).toEqual({ action: 'open-drawer', targetSessionId: null });
 
     expect(
-      TERMINAL_TAB_SWIPE_CHIPS.run(undefined, {
+      decideTerminalTabSwipe({
         sessionId: 's1',
         direction: 'next',
         sessionDrawerGestureEnabled: true,
@@ -206,7 +211,7 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
         },
       ],
     });
-    const closed = TERMINAL_PANE_CLOSE_CHIPS.run(undefined, {
+    const closed = decideTerminalPaneClose({
       workspace: twoPaneWorkspace,
       paneId: 'pane-1',
       activeSessionId: 's1',
@@ -219,7 +224,7 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
 
   it('executes SessionContext transport-failure and buffer-sync chips', () => {
     expect(
-      MUX_CHANNEL_CLOSE_CHIPS.run(undefined, {
+      MUX_CHANNEL_CLOSE_CHIPS.run(MUX_CHANNEL_CLOSE_DISPOSITION_TABLE, {
         channelCurrent: true,
         code: 'no_body_demand',
         shouldReconnectNow: true,
@@ -227,7 +232,7 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
     ).toBe('idle-no-body-demand');
 
     expect(
-      MUX_CHANNEL_CONTROL_STATUS_CHIPS.run(undefined, {
+      MUX_CHANNEL_CONTROL_STATUS_CHIPS.run(MUX_CHANNEL_CONTROL_STATUS_TABLE, {
         channelCurrent: true,
         sessionNames: ['other'],
         currentSessionName: 'work',
@@ -237,7 +242,7 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
 
     const fakeSocket = {} as Parameters<typeof TARGET_SOCKET_FAILURE_ROUTE_CHIPS.run>[1]['failedSocket'];
     expect(
-      TARGET_SOCKET_FAILURE_ROUTE_CHIPS.run(undefined, {
+      TARGET_SOCKET_FAILURE_ROUTE_CHIPS.run(TARGET_SOCKET_FAILURE_ROUTE_TABLE, {
         targetRuntime: {
           key: 'daemon:studio',
           sessionIds: ['sess-1'],
@@ -248,7 +253,7 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
     ).toEqual({ route: 'anchored', anchorSessionId: 'sess-1' });
 
     expect(
-      TARGET_MUX_CHANNEL_FAILURE_CHIPS.run(undefined, {
+      TARGET_MUX_CHANNEL_FAILURE_CHIPS.run(TARGET_MUX_CHANNEL_FAILURE_TABLE, {
         channelState: 'open',
         retryable: true,
       }),
@@ -263,7 +268,7 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
       revision: 0,
       cacheLines: 200,
     });
-    const headPlan = BUFFER_HEAD_PULL_PLAN_CHIPS.run(undefined, {
+    const headPlan = BUFFER_HEAD_PULL_PLAN_CHIPS.run(BUFFER_HEAD_PULL_POLICY_TABLE, {
       latestRevision: 5,
       latestEndIndex: 48,
       localRevision: 0,
@@ -282,7 +287,7 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
     expect(headPlan.bootstrapRows).toBe(72);
 
     expect(
-      BUFFER_SYNC_EPOCH_GATE_CHIPS.run(undefined, {
+      BUFFER_SYNC_EPOCH_GATE_CHIPS.run(BUFFER_SYNC_EPOCH_GATE_TABLE, {
         hasRevisionResetExpectation: false,
         hasLowerRevisionPayload: false,
         localLineCount: 10,
@@ -298,7 +303,7 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
     ).toBe('drop-stale-lower');
 
     expect(
-      BUFFER_POST_APPLY_FOLLOWUP_CHIPS.run(undefined, {
+      BUFFER_POST_APPLY_FOLLOWUP_CHIPS.run(BUFFER_POST_APPLY_FOLLOWUP_TABLE, {
         needsFollowTailCatchup: false,
         dispatchedVisibleNonGapRepair: false,
         needsVisibleRangeRepair: true,

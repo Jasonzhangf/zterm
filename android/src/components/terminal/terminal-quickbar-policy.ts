@@ -1,8 +1,5 @@
 import {
-  bindTypedChips,
-  chip,
   decideRow,
-  type CompositeChip,
 } from '@zterm/shared';
 
 export const REMOTE_SCREENSHOT_STATUS_LABEL_TABLE: Readonly<Record<string, string>> = {
@@ -22,7 +19,7 @@ export function resolveVirtualMicToolLabel(
 }
 
 // ---------------------------------------------------------------------------
-// 1. QuickBar Shell Surface Visibility & Collapse Policy (@table:decisions + CompositeChip)
+// 1. QuickBar Shell Surface Visibility & Collapse Policy (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type QuickBarShellSurfaceMode =
@@ -41,7 +38,7 @@ type QuickBarShellSurfaceRow = {
   readonly showCollapsedReveal: boolean;
 };
 
-// @table:decisions module=terminal_quickbar_chips object=QuickBarShellSurfacePolicy
+// @table:decisions module=terminal_quickbar_policy object=QuickBarShellSurfacePolicy
 export const QUICKBAR_SHELL_SURFACE_TABLE: readonly QuickBarShellSurfaceRow[] = [
   {
     remoteWindowMode: true,
@@ -108,30 +105,20 @@ export interface QuickBarShellSurfaceOutput {
   readonly showCollapsedReveal: boolean;
 }
 
-export const QUICKBAR_SHELL_SURFACE_STATE_CHIPS: CompositeChip<
-  undefined,
-  QuickBarShellSurfaceInput,
-  QuickBarShellSurfaceOutput
-> = bindTypedChips(
-  'quickbar.shell_surface_state.chips',
-  'quickbar_shell_props',
-  'quickbar_shell_surface_projection',
-  [
-    chip<
-      undefined,
-      QuickBarShellSurfaceInput,
-      {
+export function decideQuickbarShellSurfaceState(
+  input: QuickBarShellSurfaceInput,
+): QuickBarShellSurfaceOutput {
+  const stage0: {
         readonly remoteWindowMode: boolean;
         readonly isInlineMode: boolean;
         readonly shellCollapsed: boolean;
         readonly floatingMenuOpen: boolean;
-      }
-    >(
-      'derive_quickbar_collapse_and_mode_facts',
-      'quickbar_shell_props',
-      'quickbar_collapse_facts',
-      'Pure',
-      (_ctx, input) => ({
+      } = ((input: QuickBarShellSurfaceInput): {
+        readonly remoteWindowMode: boolean;
+        readonly isInlineMode: boolean;
+        readonly shellCollapsed: boolean;
+        readonly floatingMenuOpen: boolean;
+      } => ({
         remoteWindowMode: input.remoteWindowMode,
         isInlineMode: input.shellMode === 'inline',
         shellCollapsed:
@@ -141,23 +128,13 @@ export const QUICKBAR_SHELL_SURFACE_STATE_CHIPS: CompositeChip<
           && !input.editorOpen
           && !input.shortcutEditorOpen,
         floatingMenuOpen: input.floatingMenuOpen,
-      }),
-    ),
-    chip<
-      undefined,
-      {
+      }))(input);
+  return ((facts: {
         readonly remoteWindowMode: boolean;
         readonly isInlineMode: boolean;
         readonly shellCollapsed: boolean;
         readonly floatingMenuOpen: boolean;
-      },
-      QuickBarShellSurfaceOutput
-    >(
-      'decide_quickbar_shell_surface_projection',
-      'quickbar_collapse_facts',
-      'quickbar_shell_surface_projection',
-      'Pure',
-      (_ctx, facts) => {
+      }): QuickBarShellSurfaceOutput => {
         const row = decideRow(
           QUICKBAR_SHELL_SURFACE_TABLE,
           (candidate) =>
@@ -183,13 +160,11 @@ export const QUICKBAR_SHELL_SURFACE_STATE_CHIPS: CompositeChip<
           showInlineRows: row.showInlineRows,
           showCollapsedReveal: row.showCollapsedReveal,
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 2. QuickBar Session Draft Sync Policy (@table:decisions + CompositeChip)
+// 2. QuickBar Session Draft Sync Policy (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type QuickBarDraftSyncAction =
@@ -205,7 +180,7 @@ type QuickBarDraftSyncRow = {
   readonly action: QuickBarDraftSyncAction;
 };
 
-// @table:decisions module=terminal_quickbar_chips object=QuickBarDraftSyncPolicy
+// @table:decisions module=terminal_quickbar_policy object=QuickBarDraftSyncPolicy
 export const QUICKBAR_DRAFT_SYNC_TABLE: readonly QuickBarDraftSyncRow[] = [
   {
     sessionChanged: true,
@@ -242,29 +217,18 @@ export interface QuickBarDraftSyncInput {
   readonly currentRefValue: string;
 }
 
-export const QUICKBAR_DRAFT_SYNC_POLICY_CHIPS: CompositeChip<
-  undefined,
-  QuickBarDraftSyncInput,
-  QuickBarDraftSyncAction
-> = bindTypedChips(
-  'quickbar.draft_sync_policy.chips',
-  'quickbar_draft_sync_context',
-  'quickbar_draft_sync_action',
-  [
-    chip<
-      undefined,
-      QuickBarDraftSyncInput,
-      {
+export function decideQuickbarDraftSyncPolicy(
+  input: QuickBarDraftSyncInput,
+): QuickBarDraftSyncAction {
+  const stage0: {
         readonly sessionChanged: boolean;
         readonly preserveDirtyFocusedDraft: boolean;
         readonly persistedEqualsCurrentRef: boolean;
-      }
-    >(
-      'inspect_draft_focus_and_dirty_state',
-      'quickbar_draft_sync_context',
-      'normalized_draft_sync_facts',
-      'Pure',
-      (_ctx, input) => {
+      } = ((input: QuickBarDraftSyncInput): {
+        readonly sessionChanged: boolean;
+        readonly preserveDirtyFocusedDraft: boolean;
+        readonly persistedEqualsCurrentRef: boolean;
+      } => {
         const persistedEqualsCurrentRef =
           input.nextPersistedValue === input.currentRefValue;
         return {
@@ -275,23 +239,12 @@ export const QUICKBAR_DRAFT_SYNC_POLICY_CHIPS: CompositeChip<
             && !persistedEqualsCurrentRef,
           persistedEqualsCurrentRef,
         };
-      },
-    ),
-    chip<
-      undefined,
-      {
+      })(input);
+  return ((facts: {
         readonly sessionChanged: boolean;
         readonly preserveDirtyFocusedDraft: boolean;
         readonly persistedEqualsCurrentRef: boolean;
-      },
-      QuickBarDraftSyncAction
-    >(
-      'decide_quickbar_draft_sync_action',
-      'normalized_draft_sync_facts',
-      'quickbar_draft_sync_action',
-      'Pure',
-      (_ctx, facts) =>
-        decideRow(
+      }): QuickBarDraftSyncAction => decideRow(
           QUICKBAR_DRAFT_SYNC_TABLE,
           (row) =>
             row.sessionChanged === facts.sessionChanged
@@ -303,13 +256,11 @@ export const QUICKBAR_DRAFT_SYNC_POLICY_CHIPS: CompositeChip<
               row.persistedEqualsCurrentRef === undefined
               || row.persistedEqualsCurrentRef === facts.persistedEqualsCurrentRef
             ),
-        ).action,
-    ),
-  ],
-);
+        ).action)(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 3. QuickBar Split Tool Projection (@table:decisions + CompositeChip)
+// 3. QuickBar Split Tool Projection (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type QuickBarSplitToolMode =
@@ -325,7 +276,7 @@ type QuickBarSplitToolRow = {
   readonly mode: QuickBarSplitToolMode;
 };
 
-// @table:decisions module=terminal_quickbar_chips object=QuickBarSplitToolProjection
+// @table:decisions module=terminal_quickbar_policy object=QuickBarSplitToolProjection
 export const QUICKBAR_SPLIT_TOOL_TABLE: readonly QuickBarSplitToolRow[] = [
   {
     cornerDocked: true,
@@ -367,31 +318,22 @@ export interface QuickBarSplitToolOutput {
   readonly actions: Array<{ id: string; label: string; sequence: string }>;
 }
 
-export const QUICKBAR_SPLIT_TOOL_PLAN_CHIPS: CompositeChip<
-  undefined,
-  QuickBarSplitToolInput,
-  QuickBarSplitToolOutput
-> = bindTypedChips(
-  'quickbar.split_tool_plan.chips',
-  'quickbar_split_tool_input',
-  'quickbar_split_tool_projection',
-  [
-    chip<
-      undefined,
-      QuickBarSplitToolInput,
-      {
+export function decideQuickbarSplitToolPlan(
+  input: QuickBarSplitToolInput,
+): QuickBarSplitToolOutput {
+  const stage0: {
         readonly cornerDocked: boolean;
         readonly splitAvailable: boolean;
         readonly splitVisible: boolean;
         readonly currentSplitCount: number;
         readonly normalizedCounts: number[];
-      }
-    >(
-      'normalize_split_count_options',
-      'quickbar_split_tool_input',
-      'normalized_split_tool_facts',
-      'Pure',
-      (_ctx, input) => ({
+      } = ((input: QuickBarSplitToolInput): {
+        readonly cornerDocked: boolean;
+        readonly splitAvailable: boolean;
+        readonly splitVisible: boolean;
+        readonly currentSplitCount: number;
+        readonly normalizedCounts: number[];
+      } => ({
         cornerDocked: input.cornerDocked,
         splitAvailable: input.splitAvailable,
         splitVisible: input.splitVisible,
@@ -403,24 +345,14 @@ export const QUICKBAR_SPLIT_TOOL_PLAN_CHIPS: CompositeChip<
             ),
           ),
         ).sort((a, b) => a - b),
-      }),
-    ),
-    chip<
-      undefined,
-      {
+      }))(input);
+  return ((facts: {
         readonly cornerDocked: boolean;
         readonly splitAvailable: boolean;
         readonly splitVisible: boolean;
         readonly currentSplitCount: number;
         readonly normalizedCounts: number[];
-      },
-      QuickBarSplitToolOutput
-    >(
-      'decide_split_tool_actions',
-      'normalized_split_tool_facts',
-      'quickbar_split_tool_projection',
-      'Pure',
-      (_ctx, facts) => {
+      }): QuickBarSplitToolOutput => {
         const hasCountOptions = facts.normalizedCounts.length > 0;
         const row = decideRow(
           QUICKBAR_SPLIT_TOOL_TABLE,
@@ -459,13 +391,11 @@ export const QUICKBAR_SPLIT_TOOL_PLAN_CHIPS: CompositeChip<
           normalizedCounts: facts.normalizedCounts,
           actions,
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 4. QuickBar Hidden File Attach Route (@table:decisions + CompositeChip)
+// 4. QuickBar Hidden File Attach Route (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type QuickBarFileAttachAction =
@@ -481,7 +411,7 @@ type QuickBarFileAttachRow = {
   readonly action: QuickBarFileAttachAction;
 };
 
-// @table:decisions module=terminal_quickbar_chips object=QuickBarFileAttachDisposition
+// @table:decisions module=terminal_quickbar_policy object=QuickBarFileAttachDisposition
 export const QUICKBAR_FILE_ATTACH_TABLE: readonly QuickBarFileAttachRow[] = [
   {
     hasFile: false,
@@ -515,49 +445,27 @@ export interface QuickBarFileAttachInput {
   readonly pendingMode: 'attach' | 'downloads-reveal';
 }
 
-export const QUICKBAR_FILE_ATTACH_ROUTE_CHIPS: CompositeChip<
-  undefined,
-  QuickBarFileAttachInput,
-  QuickBarFileAttachAction
-> = bindTypedChips(
-  'quickbar.file_attach_route.chips',
-  'quickbar_file_input_change',
-  'quickbar_file_attach_action',
-  [
-    chip<
-      undefined,
-      QuickBarFileAttachInput,
-      {
+export function decideQuickbarFileAttachRoute(
+  input: QuickBarFileAttachInput,
+): QuickBarFileAttachAction {
+  const stage0: {
         readonly hasFile: boolean;
         readonly hasTargetSession: boolean;
         readonly isDownloadsReveal: boolean;
-      }
-    >(
-      'inspect_file_attach_target_and_mode',
-      'quickbar_file_input_change',
-      'normalized_file_attach_facts',
-      'Pure',
-      (_ctx, input) => ({
+      } = ((input: QuickBarFileAttachInput): {
+        readonly hasFile: boolean;
+        readonly hasTargetSession: boolean;
+        readonly isDownloadsReveal: boolean;
+      } => ({
         hasFile: input.hasFile,
         hasTargetSession: Boolean(input.activeSessionId && input.activeSessionId.length > 0),
         isDownloadsReveal: input.pendingMode === 'downloads-reveal',
-      }),
-    ),
-    chip<
-      undefined,
-      {
+      }))(input);
+  return ((facts: {
         readonly hasFile: boolean;
         readonly hasTargetSession: boolean;
         readonly isDownloadsReveal: boolean;
-      },
-      QuickBarFileAttachAction
-    >(
-      'decide_file_attach_route',
-      'normalized_file_attach_facts',
-      'quickbar_file_attach_action',
-      'Pure',
-      (_ctx, facts) =>
-        decideRow(
+      }): QuickBarFileAttachAction => decideRow(
           QUICKBAR_FILE_ATTACH_TABLE,
           (row) =>
             row.hasFile === facts.hasFile
@@ -569,7 +477,5 @@ export const QUICKBAR_FILE_ATTACH_ROUTE_CHIPS: CompositeChip<
               row.isDownloadsReveal === undefined
               || row.isDownloadsReveal === facts.isDownloadsReveal
             ),
-        ).action,
-    ),
-  ],
-);
+        ).action)(stage0);
+}
