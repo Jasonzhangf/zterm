@@ -6,6 +6,18 @@
  * (Windows, Web, iPad) so congestion control and codec ranking never diverge.
  */
 
+import {
+  ABR_AUTO_ROUTE_SWITCH_CHIPS,
+  ABR_AUTO_ROUTE_SWITCH_TABLE,
+  ABR_LOSS_ATTRIBUTION_CHIPS,
+  ABR_LOSS_ATTRIBUTION_TABLE,
+  ABR_SMOOTH_BITRATE_SCALE_CHIPS,
+  ABR_SMOOTH_BITRATE_SCALE_TABLE,
+  ABR_STEP_PHASE_ACTION_CHIPS,
+  ABR_STEP_PHASE_ACTION_TABLE,
+  type AbrLossDiagnosisTemplate,
+} from './remote-window-abr-chips';
+
 export const REMOTE_WINDOW_ABR_FPS_LADDER = [5, 8, 10, 15, 18, 24, 30, 60] as const;
 export const REMOTE_WINDOW_ABR_GOP_LADDER = [6, 10, 15, 20] as const;
 export const REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS = 3_000_000;
@@ -80,12 +92,12 @@ export function applyBitrateToResolution(
 ): { width: number; height: number; scale: number } {
   const safeW = Math.max(320, Math.round(baseWidth));
   const safeH = Math.max(240, Math.round(baseHeight));
-  if (preference !== 'smooth') {
-    return { width: safeW & ~1, height: safeH & ~1, scale: 1.0 };
-  }
-  const scale = bitrateBps >= 4_500_000 ? 1.0 : bitrateBps >= 2_200_000 ? 0.75 : 0.5;
-  if (scale >= 1.0) {
-    return { width: safeW & ~1, height: safeH & ~1, scale: 1.0 };
+  const { scale, downscaleClamp } = ABR_SMOOTH_BITRATE_SCALE_CHIPS.run(
+    ABR_SMOOTH_BITRATE_SCALE_TABLE,
+    { preference, bitrateBps },
+  );
+  if (!downscaleClamp) {
+    return { width: safeW & ~1, height: safeH & ~1, scale };
   }
   const w = Math.max(Math.min(safeW, 1280), Math.round(safeW * scale)) & ~1;
   const h = Math.max(Math.min(safeH, 720), Math.round(safeH * scale)) & ~1;
@@ -102,35 +114,25 @@ export function resolveAutoRouteRecommendation(params: {
   alreadyOverridden: boolean;
   probes: ReadonlyArray<{ id: string; ok: boolean; rttMs: number | null }>;
 }): { switchTo: 'relay-only' | null; reason: string | null } {
-  const {
-    routePolicy,
-    lossAttribution,
-    rttMs,
-    baselineRttMs,
-    pathLabel,
-    routeDegradedStreak,
-    alreadyOverridden,
-    probes,
-  } = params;
-  if (routePolicy !== 'auto' || alreadyOverridden || pathLabel?.toLowerCase().includes('relay')) {
-    return { switchTo: null, reason: null };
-  }
-  const degraded =
-    lossAttribution === 'route-degraded'
-    || (baselineRttMs !== null && baselineRttMs >= 180)
-    || (rttMs !== null && rttMs >= 350);
-  if (!degraded || routeDegradedStreak < 8) {
-    return { switchTo: null, reason: null };
-  }
-  const relayProbe = probes.find((p) => p.id === 'webrtc-turn-relay');
-  if (!relayProbe?.ok || relayProbe.rttMs === null) {
-    return { switchTo: null, reason: null };
-  }
-  const currentObservedRtt = rttMs ?? baselineRttMs ?? 999;
-  return relayProbe.rttMs < currentObservedRtt * 0.75
+  const relayProbe = params.probes.find((p) => p.id === 'webrtc-turn-relay');
+  const recommendation = ABR_AUTO_ROUTE_SWITCH_CHIPS.run(
+    ABR_AUTO_ROUTE_SWITCH_TABLE,
+    {
+      routePolicy: params.routePolicy,
+      alreadyOverridden: params.alreadyOverridden,
+      isRelayPath: Boolean(params.pathLabel?.toLowerCase().includes('relay')),
+      lossAttribution: params.lossAttribution,
+      rttMs: params.rttMs,
+      baselineRttMs: params.baselineRttMs,
+      routeDegradedStreak: params.routeDegradedStreak,
+      hasHealthyRelayProbe: Boolean(relayProbe?.ok),
+      relayProbeRttMs: relayProbe?.ok ? relayProbe.rttMs : null,
+    },
+  );
+  return recommendation.switchTo === 'relay-only'
     ? {
         switchTo: 'relay-only',
-        reason: `当前路由高延迟抖动 (${currentObservedRtt}ms)，Auto 自动切换至 Relay TURN (${relayProbe.rttMs}ms)`,
+        reason: `当前路由高延迟抖动 (${recommendation.currentObservedRttMs}ms)，Auto 自动切换至 Relay TURN (${recommendation.relayProbeRttMs}ms)`,
       }
     : { switchTo: null, reason: null };
 }
@@ -152,8 +154,6 @@ export const REMOTE_WINDOW_RTT_SPIKE_DELTA_MS = 120;
 export const REMOTE_WINDOW_RTT_SPIKE_MIN_MS = 180;
 export const REMOTE_WINDOW_RTT_HEALTHY_DELTA_MS = 80;
 
-const CONGESTION_CONFIRM_TICKS = 4;
-const SEVERE_CONGESTION_CONFIRM_TICKS = 2;
 const RECOVERY_CONFIRM_TICKS = 8;
 const GOP_STEP_6S_TICKS = 20;
 const GOP_STEP_8S_TICKS = 45;
@@ -377,6 +377,36 @@ const GOP_STABILITY_RAMP_TABLE: ReadonlyArray<{ readonly minTicks: number; reado
     { minTicks: GOP_STEP_6S_TICKS, gopSec: 10 },
   ]);
 
+function formatAbrLossDiagnosis(
+  template: AbrLossDiagnosisTemplate,
+  context: {
+    reqMbps: string;
+    ceilMbps: string | null;
+    rttMs: number | null;
+    baselineRttMs: number | null;
+    clampedLoss: number;
+    ewmaLossPct: number;
+  },
+): string {
+  const { reqMbps, ceilMbps, rttMs, baselineRttMs, clampedLoss, ewmaLossPct } = context;
+  switch (template) {
+    case 'healthy-with-ceiling':
+      return `链路稳定 (当前 ${reqMbps}Mbps，实测上限 ~${ceilMbps ?? '--'}Mbps，RTT ${rttMs ?? '--'}ms)`;
+    case 'healthy-no-ceiling':
+      return `链路稳定 (当前 ${reqMbps}Mbps，RTT ${rttMs ?? '--'}ms)`;
+    case 'overshoot-over-ceiling':
+      return `策略码率超实测上限: 请求 ${reqMbps}Mbps > 实测上限 ${ceilMbps ?? '--'}Mbps (RTT ${rttMs ?? '--'}ms / 基线 ${baselineRttMs ?? '--'}ms)`;
+    case 'overshoot-bufferbloat':
+      return `策略码率过高引发缓冲膨胀: 请求 ${reqMbps}Mbps，RTT 飙升至 ${rttMs ?? '--'}ms (基线 ${baselineRttMs ?? '--'}ms)`;
+    case 'route-jitter-congestion':
+      return `当前线路抖动/拥塞: 低码率 ${reqMbps}Mbps 下 RTT ${rttMs ?? '--'}ms (基线 ${baselineRttMs ?? '--'}ms)，丢包 ${clampedLoss}%`;
+    case 'transient-stall-keyframe':
+      return `瞬时卡顿/关键帧恢复: 码率 ${reqMbps}Mbps / RTT ${rttMs ?? '--'}ms，平滑丢包 ${ewmaLossPct}%`;
+    case 'random-network-loss':
+      return `底层网络随机丢包: 码率 ${reqMbps}Mbps / RTT ${rttMs ?? '--'}ms 稳定，平滑丢包 ${ewmaLossPct}%`;
+  }
+}
+
 export function classifyLossAttribution(params: {
   currentBitrateBps: number;
   estimatedCeilingBps: number | null;
@@ -401,40 +431,26 @@ export function classifyLossAttribution(params: {
   } = params;
   const reqMbps = (currentBitrateBps / 1_000_000).toFixed(1);
   const ceilMbps = estimatedCeilingBps ? (estimatedCeilingBps / 1_000_000).toFixed(1) : null;
-
-  if (!congested) {
-    return {
-      attribution: 'healthy',
-      diagnosis: ceilMbps
-        ? `链路稳定 (当前 ${reqMbps}Mbps，实测上限 ~${ceilMbps}Mbps，RTT ${rttMs ?? '--'}ms)`
-        : `链路稳定 (当前 ${reqMbps}Mbps，RTT ${rttMs ?? '--'}ms)`,
-    };
-  }
-  const overCeiling = estimatedCeilingBps !== null && currentBitrateBps > Math.round(estimatedCeilingBps * 1.08);
-  const highRateBufferbloat = rttCongested && currentBitrateBps > 2_500_000;
-  if (overCeiling || highRateBufferbloat) {
-    return {
-      attribution: 'bitrate-overshoot',
-      diagnosis: ceilMbps
-        ? `策略码率超实测上限: 请求 ${reqMbps}Mbps > 实测上限 ${ceilMbps}Mbps (RTT ${rttMs ?? '--'}ms / 基线 ${baselineRttMs ?? '--'}ms)`
-        : `策略码率过高引发缓冲膨胀: 请求 ${reqMbps}Mbps，RTT 飙升至 ${rttMs ?? '--'}ms (基线 ${baselineRttMs ?? '--'}ms)`,
-    };
-  }
-  if (rttCongested || (baselineRttMs !== null && baselineRttMs >= 180)) {
-    return {
-      attribution: 'route-degraded',
-      diagnosis: `当前线路抖动/拥塞: 低码率 ${reqMbps}Mbps 下 RTT ${rttMs ?? '--'}ms (基线 ${baselineRttMs ?? '--'}ms)，丢包 ${clampedLoss}%`,
-    };
-  }
-  if (playbackStalled && ewmaLossPct < 0.5 && clampedLoss < 0.5) {
-    return {
-      attribution: 'network-loss',
-      diagnosis: `瞬时卡顿/关键帧恢复: 码率 ${reqMbps}Mbps / RTT ${rttMs ?? '--'}ms，平滑丢包 ${ewmaLossPct}%`,
-    };
-  }
+  const plan = ABR_LOSS_ATTRIBUTION_CHIPS.run(ABR_LOSS_ATTRIBUTION_TABLE, {
+    congested,
+    currentBitrateBps,
+    estimatedCeilingBps,
+    rttCongested,
+    baselineRttMs,
+    playbackStalled,
+    ewmaLossPct,
+    clampedLoss,
+  });
   return {
-    attribution: 'network-loss',
-    diagnosis: `底层网络随机丢包: 码率 ${reqMbps}Mbps / RTT ${rttMs ?? '--'}ms 稳定，平滑丢包 ${ewmaLossPct}%`,
+    attribution: plan.attribution,
+    diagnosis: formatAbrLossDiagnosis(plan.diagnosisTemplate, {
+      reqMbps,
+      ceilMbps,
+      rttMs,
+      baselineRttMs,
+      clampedLoss,
+      ewmaLossPct,
+    }),
   };
 }
 
@@ -519,65 +535,31 @@ export function stepRemoteWindowAbr(
     diagnosis,
   });
 
-  if (congested) {
-    const lossStreak = prev.lossStreak + 1;
-    const requiredTicks = severeCongestion ? SEVERE_CONGESTION_CONFIRM_TICKS : CONGESTION_CONFIRM_TICKS;
-    if (lossStreak < requiredTicks) {
-      return buildNoOpResult({ lossStreak, cleanStreak: 0, gopStableTicks: 0 });
+  const nextLossStreak = congested ? prev.lossStreak + 1 : 0;
+  const prefSpec = ABR_PREFERENCE_CONGESTION_SPEC_TABLE[preference] ?? ABR_PREFERENCE_CONGESTION_SPEC_TABLE.balanced;
+  const bitrateFloor = Math.max(400_000, Math.min(1_200_000, Math.round(targetBitrateBps * 0.2)));
+  const droppedBitrate = Math.max(bitrateFloor, Math.round(currentBitrate * prefSpec.bitrateDropFactor));
+  const fpsFloorForPref =
+    preference === 'balanced' && currentBitrate > Math.round(bitrateFloor * 1.25)
+      ? 15
+      : REMOTE_WINDOW_ABR_FPS_LADDER[0];
+  const shouldTrimFps =
+    preference === 'smooth'
+      ? currentBitrate <= Math.round(bitrateFloor * 1.15) || ewmaLossPct >= 7.0
+      : currentFps > fpsFloorForPref;
+  const fpsDropSteps = severeCongestion ? prefSpec.severeFpsDropSteps : 1;
+  let lowerFps = currentFps;
+  if (shouldTrimFps) {
+    for (let i = 0; i < fpsDropSteps; i++) {
+      const candidate = [...REMOTE_WINDOW_ABR_FPS_LADDER].reverse().find((f) => f < lowerFps && f >= fpsFloorForPref);
+      if (candidate === undefined) break;
+      lowerFps = candidate;
     }
-
-    const prefSpec = ABR_PREFERENCE_CONGESTION_SPEC_TABLE[preference] ?? ABR_PREFERENCE_CONGESTION_SPEC_TABLE.balanced;
-    const bitrateFloor = Math.max(400_000, Math.min(1_200_000, Math.round(targetBitrateBps * 0.2)));
-    const nextBitrate = Math.max(bitrateFloor, Math.round(currentBitrate * prefSpec.bitrateDropFactor));
-    estimatedCeilingBps = estimatedCeilingBps === null ? nextBitrate : Math.min(estimatedCeilingBps, nextBitrate);
-    const fpsFloorForPref =
-      preference === 'balanced' && currentBitrate > Math.round(bitrateFloor * 1.25)
-        ? 15
-        : REMOTE_WINDOW_ABR_FPS_LADDER[0];
-    const shouldTrimFps =
-      preference === 'smooth'
-        ? currentBitrate <= Math.round(bitrateFloor * 1.15) || ewmaLossPct >= 7.0
-        : currentFps > fpsFloorForPref;
-    const fpsDropSteps = severeCongestion ? prefSpec.severeFpsDropSteps : 1;
-    let lowerFps = currentFps;
-    if (shouldTrimFps) {
-      for (let i = 0; i < fpsDropSteps; i++) {
-        const candidate = [...REMOTE_WINDOW_ABR_FPS_LADDER].reverse().find((f) => f < lowerFps && f >= fpsFloorForPref);
-        if (candidate === undefined) break;
-        lowerFps = candidate;
-      }
-    }
-    const lowerGop = [...REMOTE_WINDOW_ABR_GOP_LADDER].reverse().find((g) => g < currentGop) ?? 6;
-    const nextGop = userLockedGop ? currentGop : Math.min(currentGop, lowerGop);
-
-    if (lowerFps < currentFps || nextBitrate < currentBitrate || nextGop < currentGop) {
-      return {
-        state: {
-          baselineRttMs,
-          ewmaLossPct,
-          lossStreak: 0,
-          cleanStreak: 0,
-          gopStableTicks: 0,
-          adaptedFps: lowerFps < targetFps ? lowerFps : null,
-          adaptedBitrateBps: nextBitrate < targetBitrateBps ? nextBitrate : null,
-          adaptedGopSec: userLockedGop ? prev.adaptedGopSec : nextGop,
-          measuredCleanBitrateBps,
-          estimatedCeilingBps,
-          lastLossAttribution: lossAttribution,
-          lastDiagnosis: diagnosis,
-        },
-        action: 'congestion',
-        nextBitrateBps: nextBitrate,
-        nextFps: lowerFps,
-        nextGopSec: nextGop,
-        lossAttribution,
-        diagnosis,
-        historyKind: 'congestion',
-        historyMessage: `${diagnosis} → 温和调整 ${lowerFps}fps · ${(nextBitrate / 1_000_000).toFixed(1)}Mbps · GOP ${nextGop}s`,
-      };
-    }
-    return buildNoOpResult({ lossStreak: 0, cleanStreak: 0, gopStableTicks: 0 });
   }
+  const lowerGop = [...REMOTE_WINDOW_ABR_GOP_LADDER].reverse().find((g) => g < currentGop) ?? 6;
+  const droppedGop = userLockedGop ? currentGop : Math.min(currentGop, lowerGop);
+  const hasCongestionParameterDrop =
+    lowerFps < currentFps || droppedBitrate < currentBitrate || droppedGop < currentGop;
 
   let gopStableTicks = prev.gopStableTicks;
   let nextGop = currentGop;
@@ -586,7 +568,7 @@ export function stepRemoteWindowAbr(
   let historyMessage: string | undefined;
 
   const linkStable = ewmaLossPct < 1.2 && clampedLoss < 2.0 && rttHealthy;
-  if (!userLockedGop && linkStable) {
+  if (!congested && !userLockedGop && linkStable) {
     gopStableTicks += 1;
     const targetGop = GOP_STABILITY_RAMP_TABLE.find((step) => gopStableTicks >= step.minTicks)?.gopSec ?? 6;
     if (targetGop > currentGop) {
@@ -605,16 +587,83 @@ export function stepRemoteWindowAbr(
   const needsFpsRamp = currentFps < effectiveCeilingFps;
   const needsRecovery = needsBitrateRamp || needsFpsRamp;
   const gopChanged = nextGop !== currentGop;
+  const nextCleanStreak = needsRecovery ? prev.cleanStreak + 1 : prev.cleanStreak;
 
-  if ((needsRecovery && linkStable) || gopChanged) {
-    const cleanStreak = needsRecovery ? prev.cleanStreak + 1 : prev.cleanStreak;
-    if (gopChanged || cleanStreak >= RECOVERY_CONFIRM_TICKS) {
-      const bitrateStep = Math.min(800_000, Math.max(250_000, Math.round(currentBitrate * 0.12)));
+  const phaseAction = ABR_STEP_PHASE_ACTION_CHIPS.run(
+    ABR_STEP_PHASE_ACTION_TABLE,
+    {
+      congested,
+      severeCongestion,
+      nextLossStreak,
+      hasCongestionParameterDrop,
+      needsRecovery,
+      linkStable,
+      gopChanged,
+      nextCleanStreak,
+    },
+  );
+
+  switch (phaseAction) {
+    case 'hold-congestion-streak':
+      return buildNoOpResult({
+        lossStreak: nextLossStreak,
+        cleanStreak: 0,
+        gopStableTicks: 0,
+      });
+    case 'apply-congestion-drop': {
+      estimatedCeilingBps =
+        estimatedCeilingBps === null
+          ? droppedBitrate
+          : Math.min(estimatedCeilingBps, droppedBitrate);
+      return {
+        state: {
+          baselineRttMs,
+          ewmaLossPct,
+          lossStreak: 0,
+          cleanStreak: 0,
+          gopStableTicks: 0,
+          adaptedFps: lowerFps < targetFps ? lowerFps : null,
+          adaptedBitrateBps: droppedBitrate < targetBitrateBps ? droppedBitrate : null,
+          adaptedGopSec: userLockedGop ? prev.adaptedGopSec : droppedGop,
+          measuredCleanBitrateBps,
+          estimatedCeilingBps,
+          lastLossAttribution: lossAttribution,
+          lastDiagnosis: diagnosis,
+        },
+        action: 'congestion',
+        nextBitrateBps: droppedBitrate,
+        nextFps: lowerFps,
+        nextGopSec: droppedGop,
+        lossAttribution,
+        diagnosis,
+        historyKind: 'congestion',
+        historyMessage: `${diagnosis} → 温和调整 ${lowerFps}fps · ${(droppedBitrate / 1_000_000).toFixed(1)}Mbps · GOP ${droppedGop}s`,
+      };
+    }
+    case 'reset-streaks-noop':
+      estimatedCeilingBps =
+        estimatedCeilingBps === null
+          ? droppedBitrate
+          : Math.min(estimatedCeilingBps, droppedBitrate);
+      return buildNoOpResult({
+        lossStreak: 0,
+        cleanStreak: 0,
+        gopStableTicks: 0,
+      });
+    case 'apply-recover-or-gop': {
+      const bitrateStep = Math.min(
+        800_000,
+        Math.max(250_000, Math.round(currentBitrate * 0.12)),
+      );
       const raisedBitrate = needsBitrateRamp
         ? Math.min(effectiveRecoveryCap, currentBitrate + bitrateStep)
         : currentBitrate;
       const raisedFps = needsFpsRamp
-        ? Math.min(effectiveCeilingFps, REMOTE_WINDOW_ABR_FPS_LADDER.find((f) => f > currentFps) ?? effectiveCeilingFps)
+        ? Math.min(
+            effectiveCeilingFps,
+            REMOTE_WINDOW_ABR_FPS_LADDER.find((f) => f > currentFps)
+              ?? effectiveCeilingFps,
+          )
         : currentFps;
       if (estimatedCeilingBps !== null && raisedBitrate > estimatedCeilingBps) {
         estimatedCeilingBps = raisedBitrate;
@@ -624,9 +673,11 @@ export function stepRemoteWindowAbr(
           baselineRttMs,
           ewmaLossPct,
           lossStreak: 0,
-          cleanStreak: cleanStreak >= RECOVERY_CONFIRM_TICKS ? 0 : cleanStreak,
+          cleanStreak:
+            nextCleanStreak >= RECOVERY_CONFIRM_TICKS ? 0 : nextCleanStreak,
           gopStableTicks,
-          adaptedBitrateBps: raisedBitrate === targetBitrateBps ? null : raisedBitrate,
+          adaptedBitrateBps:
+            raisedBitrate === targetBitrateBps ? null : raisedBitrate,
           adaptedFps: raisedFps === targetFps ? null : raisedFps,
           adaptedGopSec,
           measuredCleanBitrateBps,
@@ -644,8 +695,20 @@ export function stepRemoteWindowAbr(
         historyMessage,
       };
     }
-    return buildNoOpResult({ lossStreak: 0, cleanStreak, gopStableTicks, adaptedGopSec }, nextGop);
+    case 'accumulate-clean-streak':
+      return buildNoOpResult(
+        {
+          lossStreak: 0,
+          cleanStreak: nextCleanStreak,
+          gopStableTicks,
+          adaptedGopSec,
+        },
+        nextGop,
+      );
+    case 'steady-noop':
+      return buildNoOpResult(
+        { lossStreak: 0, cleanStreak: 0, gopStableTicks, adaptedGopSec },
+        nextGop,
+      );
   }
-
-  return buildNoOpResult({ lossStreak: 0, cleanStreak: 0, gopStableTicks, adaptedGopSec }, nextGop);
 }

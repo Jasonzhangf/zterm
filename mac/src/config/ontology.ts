@@ -16,6 +16,10 @@ export const MAC_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'MacShellOtaCheckOutcomePolicy', idField: 'windowId', authorityStore: 'operators/mac-app-shell-chips.ts', derivedViews: 'MacAppShell', owner: 'mac_app_shell_chips', stateful: false },
   { object: 'MacShellLayoutRestoreDisposition', idField: 'windowId', authorityStore: 'operators/mac-app-shell-chips.ts', derivedViews: 'MacAppShell', owner: 'mac_app_shell_chips', stateful: false },
   { object: 'MacShellHostDraftSaveRoute', idField: 'hostId', authorityStore: 'operators/mac-app-shell-chips.ts', derivedViews: 'MacAppShell', owner: 'mac_app_shell_chips', stateful: false },
+  { object: 'MacWorkspaceStoreTreeUpgradePolicy', idField: 'workspaceId', authorityStore: 'operators/mac-workspace-store-chips.ts', derivedViews: 'MacWorkspaceRecord', owner: 'mac_workspace_store_chips', stateful: false },
+  { object: 'MacWorkspaceStoreTabCreationPolicy', idField: 'tabId', authorityStore: 'operators/mac-workspace-store-chips.ts', derivedViews: 'MacTabRecord', owner: 'mac_workspace_store_chips', stateful: false },
+  { object: 'MacWorkspaceStoreTabOpenPolicy', idField: 'tabId', authorityStore: 'operators/mac-workspace-store-chips.ts', derivedViews: 'MacWorkspaceRecord', owner: 'mac_workspace_store_chips', stateful: false },
+  { object: 'MacWorkspaceStoreTabClosePolicy', idField: 'tabId', authorityStore: 'operators/mac-workspace-store-chips.ts', derivedViews: 'MacWorkspaceRecord', owner: 'mac_workspace_store_chips', stateful: false },
 ]);
 
 // @table:relations module=zterm_mac
@@ -35,4 +39,8 @@ export const MAC_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'MacWorkbench', relation: 'evaluates_ota_check_outcome_via', to: 'MacShellOtaCheckOutcomePolicy', cardinality: '0..1', direction: 'downward' },
   { from: 'MacWorkbench', relation: 'disposes_layout_restore_via', to: 'MacShellLayoutRestoreDisposition', cardinality: '0..8', direction: 'downward' },
   { from: 'MacWorkbench', relation: 'routes_host_draft_save_via', to: 'MacShellHostDraftSaveRoute', cardinality: '0..32', direction: 'downward' },
+  { from: 'MacWorkbench', relation: 'upgrades_workspace_pane_tree_via', to: 'MacWorkspaceStoreTreeUpgradePolicy', cardinality: '0..8', direction: 'downward' },
+  { from: 'MacWorkbench', relation: 'normalizes_workspace_tab_creation_via', to: 'MacWorkspaceStoreTabCreationPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'MacWorkbench', relation: 'opens_workspace_store_tab_via', to: 'MacWorkspaceStoreTabOpenPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'MacWorkbench', relation: 'closes_workspace_store_tab_via', to: 'MacWorkspaceStoreTabClosePolicy', cardinality: '0..64', direction: 'downward' },
 ]);
