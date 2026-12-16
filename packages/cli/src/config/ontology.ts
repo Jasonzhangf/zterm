@@ -20,6 +20,14 @@ export const CLI_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'CliSessionConnectionEventRoute', idField: 'channelId', authorityStore: 'operators/cli-terminal-session-chips.ts', derivedViews: 'TerminalSession', owner: 'cli_terminal_session_chips', stateful: false },
   { object: 'CliSessionTerminalExitSynthesis', idField: 'sessionId', authorityStore: 'operators/cli-terminal-session-chips.ts', derivedViews: 'TerminalSession', owner: 'cli_terminal_session_chips', stateful: false },
   { object: 'CliSessionStageFailurePolicy', idField: 'sessionId', authorityStore: 'operators/cli-terminal-session-chips.ts', derivedViews: 'TerminalSession', owner: 'cli_terminal_session_chips', stateful: false },
+  { object: 'CliDaemonPublicManifestValidationPolicy', idField: 'packageName', authorityStore: 'operators/cli-daemon-management-chips.ts', derivedViews: 'DaemonInstallResult', owner: 'cli_daemon_management_chips', stateful: false },
+  { object: 'CliDaemonPayloadCompatibilityPolicy', idField: 'payloadPackage', authorityStore: 'operators/cli-daemon-management-chips.ts', derivedViews: 'DaemonInstallResult', owner: 'cli_daemon_management_chips', stateful: false },
+  { object: 'CliDaemonDarwinHelperProbePolicy', idField: 'payloadPackage', authorityStore: 'operators/cli-daemon-management-chips.ts', derivedViews: 'DaemonInstallResult', owner: 'cli_daemon_management_chips', stateful: false },
+  { object: 'CliDaemonReadOnlyCommandPreflight', idField: 'subcommand', authorityStore: 'operators/cli-daemon-management-chips.ts', derivedViews: 'DaemonCommandResult', owner: 'cli_daemon_management_chips', stateful: false },
+  { object: 'CliAppCliErrorCodePolicy', idField: 'rawCliCode', authorityStore: 'operators/cli-app-messaging-chips.ts', derivedViews: 'AppErrorFrame', owner: 'cli_app_messaging_chips', stateful: false },
+  { object: 'CliAppFrameExitCodePolicy', idField: 'frameType', authorityStore: 'operators/cli-app-messaging-chips.ts', derivedViews: 'CliExitCode', owner: 'cli_app_messaging_chips', stateful: false },
+  { object: 'CliAppFileStartContinuationPolicy', idField: 'transferId', authorityStore: 'operators/cli-app-messaging-chips.ts', derivedViews: 'AppFileTransfer', owner: 'cli_app_messaging_chips', stateful: false },
+  { object: 'CliAppFileChunkStepPolicy', idField: 'transferId', authorityStore: 'operators/cli-app-messaging-chips.ts', derivedViews: 'AppFileTransfer', owner: 'cli_app_messaging_chips', stateful: false },
 ]);
 
 // @table:relations module=zterm_cli
@@ -43,4 +51,12 @@ export const CLI_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'CliViewportSession', relation: 'routes_connection_event_via', to: 'CliSessionConnectionEventRoute', cardinality: '0..256', direction: 'downward' },
   { from: 'CliViewportSession', relation: 'synthesizes_terminal_exit_via', to: 'CliSessionTerminalExitSynthesis', cardinality: '0..1', direction: 'downward' },
   { from: 'CliViewportSession', relation: 'classifies_stage_failure_via', to: 'CliSessionStageFailurePolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'CliProcess', relation: 'validates_daemon_public_manifest_via', to: 'CliDaemonPublicManifestValidationPolicy', cardinality: '0..4', direction: 'downward' },
+  { from: 'CliProcess', relation: 'verifies_daemon_payload_compat_via', to: 'CliDaemonPayloadCompatibilityPolicy', cardinality: '0..4', direction: 'downward' },
+  { from: 'CliProcess', relation: 'probes_daemon_native_helper_via', to: 'CliDaemonDarwinHelperProbePolicy', cardinality: '0..4', direction: 'downward' },
+  { from: 'CliProcess', relation: 'preflights_daemon_readonly_cmd_via', to: 'CliDaemonReadOnlyCommandPreflight', cardinality: '0..8', direction: 'downward' },
+  { from: 'CliProcess', relation: 'maps_app_cli_error_code_via', to: 'CliAppCliErrorCodePolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'CliProcess', relation: 'projects_app_frame_exit_code_via', to: 'CliAppFrameExitCodePolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'CliProcess', relation: 'gates_app_file_start_via', to: 'CliAppFileStartContinuationPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'CliProcess', relation: 'advances_app_file_chunk_via', to: 'CliAppFileChunkStepPolicy', cardinality: '0..16384', direction: 'downward' },
 ]);
