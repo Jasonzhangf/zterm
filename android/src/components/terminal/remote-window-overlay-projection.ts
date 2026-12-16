@@ -20,6 +20,17 @@ import {
   type SurfaceRect,
   type SurfaceSize,
 } from './remote-window-overlay-geometry';
+import {
+  REMOTE_WINDOW_ASPECT_RESIZE_POLICY_CHIPS,
+  REMOTE_WINDOW_ASPECT_RESIZE_TABLE,
+  REMOTE_WINDOW_CLOSE_DIALOG_POLICY_CHIPS,
+  REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE,
+  REMOTE_WINDOW_LOCKED_SLICE_PHASE_CHIPS,
+  REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE,
+  REMOTE_WINDOW_RENDER_SURFACE_CHIPS,
+  REMOTE_WINDOW_RENDER_SURFACE_TABLE,
+  type RemoteWindowCloseActionSlot,
+} from './remote-window-overlay-projection-chips';
 
 import {
   REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY,
@@ -102,120 +113,75 @@ export interface RemoteWindowCloseDialogActions {
   onExitLocal: () => void;
 }
 
-type RemoteWindowCloseErrorPhase = 'not_closed' | 'unverified' | 'failed';
-
-const REMOTE_WINDOW_CLOSE_OUTCOME_TITLE: Record<RemoteWindowCloseErrorPhase, string> = {
-  not_closed: '远端窗口未关闭',
-  failed: '远端关闭失败',
-  unverified: '关闭结果未确认',
-};
-
-const buildRetryableCloseOutcomeProjection = (
-  phase: RemoteWindowCloseErrorPhase,
-  message: string,
+function bindCloseActionSlot(
+  slot: RemoteWindowCloseActionSlot,
   actions: RemoteWindowCloseDialogActions,
-): RemoteWindowCloseDialogProjection => ({
-  open: true,
-  tone: 'error',
-  title: REMOTE_WINDOW_CLOSE_OUTCOME_TITLE[phase],
-  message,
-  confirmLabel: '重试',
-  cancelLabel: '本地退出',
-  busy: false,
-  showCancel: true,
-  onCancel: actions.onExitLocal,
-  onConfirm: actions.onConfirm,
-});
-
-export const REMOTE_WINDOW_CLOSE_DIALOG_PROJECTION_TABLE: {
-  readonly [K in RemoteWindowClosePhase['phase']]: (
-    state: Extract<RemoteWindowClosePhase, { phase: K }>,
-    actions: RemoteWindowCloseDialogActions,
-  ) => RemoteWindowCloseDialogProjection;
-} = {
-  idle: () => ({
-    open: false,
-    tone: 'warning',
-    title: '',
-    message: undefined,
-    confirmLabel: undefined,
-    cancelLabel: undefined,
-    busy: false,
-    showCancel: false,
-    onCancel: undefined,
-    onConfirm: undefined,
-  }),
-  confirming: (_state, actions) => ({
-    open: true,
-    tone: 'warning',
-    title: '关闭远端窗口？',
-    message: '这会请求远端关闭当前窗口并释放该串流资源，操作不可撤销。',
-    confirmLabel: '关闭远端窗口',
-    cancelLabel: '取消',
-    busy: false,
-    showCancel: true,
-    onCancel: actions.onCancelConfirm,
-    onConfirm: actions.onConfirm,
-  }),
-  closing: () => ({
-    open: true,
-    tone: 'warning',
-    title: '正在关闭远端窗口…',
-    message: '关闭请求已发出，正在等待远端确认。',
-    confirmLabel: '关闭中…',
-    cancelLabel: '',
-    busy: true,
-    showCancel: false,
-    onCancel: undefined,
-    onConfirm: undefined,
-  }),
-  unsupported: (state, actions) => ({
-    open: true,
-    tone: 'warning',
-    title: '远端不支持关闭',
-    message: state.message,
-    confirmLabel: '本地退出',
-    cancelLabel: '',
-    busy: false,
-    showCancel: false,
-    onCancel: undefined,
-    onConfirm: actions.onExitLocal,
-  }),
-  not_closed: (state, actions) => buildRetryableCloseOutcomeProjection('not_closed', state.message, actions),
-  failed: (state, actions) => buildRetryableCloseOutcomeProjection('failed', state.message, actions),
-  unverified: (state, actions) => buildRetryableCloseOutcomeProjection('unverified', state.message, actions),
-};
+): (() => void) | undefined {
+  switch (slot) {
+    case 'cancel-confirm':
+      return actions.onCancelConfirm;
+    case 'confirm':
+      return actions.onConfirm;
+    case 'exit-local':
+      return actions.onExitLocal;
+    case 'none':
+      return undefined;
+  }
+}
 
 export function resolveRemoteWindowCloseDialogProjection(
   state: RemoteWindowClosePhase,
   actions: RemoteWindowCloseDialogActions,
 ): RemoteWindowCloseDialogProjection {
-  const projector = REMOTE_WINDOW_CLOSE_DIALOG_PROJECTION_TABLE[state.phase] as (
-    s: RemoteWindowClosePhase,
-    a: RemoteWindowCloseDialogActions,
-  ) => RemoteWindowCloseDialogProjection;
-  return projector(state, actions);
+  const stateMessage = 'message' in state ? state.message : null;
+  const plan = REMOTE_WINDOW_CLOSE_DIALOG_POLICY_CHIPS.run(
+    REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE,
+    {
+      rawPhaseOrStatus: state.phase,
+      stateOrPayloadMessage: stateMessage,
+    },
+  );
+  return {
+    open: plan.open,
+    tone: plan.tone,
+    title: plan.title,
+    message: plan.dialogMessage,
+    confirmLabel: plan.confirmLabel,
+    cancelLabel: plan.cancelLabel,
+    busy: plan.busy,
+    showCancel: plan.showCancel,
+    onCancel: bindCloseActionSlot(plan.cancelSlot, actions),
+    onConfirm: bindCloseActionSlot(plan.confirmSlot, actions),
+  };
 }
 
 export type RemoteWindowCloseResolution =
   | { kind: 'closed' }
   | { kind: 'outcome'; phase: 'not_closed' | 'unverified' | 'failed' | 'unsupported'; message: string };
 
-const REMOTE_WINDOW_CLOSE_STATUS_RESOLUTION_TABLE: Readonly<
-  Record<string, (errorMessage?: string) => RemoteWindowCloseResolution>
-> = {
-  closed: () => ({ kind: 'closed' }),
-  not_closed: () => ({ kind: 'outcome', phase: 'not_closed', message: '远端窗口仍在运行，未确认关闭。' }),
-  unsupported: (err) => ({ kind: 'outcome', phase: 'unsupported', message: err || '该远端目标不支持远程关闭。' }),
-  failed: (err) => ({ kind: 'outcome', phase: 'failed', message: err || '无法确认远端窗口是否已关闭。' }),
-};
-
 export function resolveRemoteWindowCloseResult(result: unknown): RemoteWindowCloseResolution {
   const payload = result as RemoteWindowCloseResultPayload | undefined;
-  const resolver = payload?.status ? REMOTE_WINDOW_CLOSE_STATUS_RESOLUTION_TABLE[payload.status] : undefined;
-  return resolver
-    ? resolver(payload?.error)
-    : { kind: 'outcome', phase: 'unverified', message: payload?.error || '无法确认远端窗口是否已关闭。' };
+  const plan = REMOTE_WINDOW_CLOSE_DIALOG_POLICY_CHIPS.run(
+    REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE,
+    {
+      rawPhaseOrStatus: payload?.status ?? 'unverified',
+      stateOrPayloadMessage: payload?.error ?? null,
+    },
+  );
+  if (plan.isClosedOutcome) {
+    return { kind: 'closed' };
+  }
+  const outcomePhase: 'not_closed' | 'unverified' | 'failed' | 'unsupported' =
+    plan.phaseKind === 'not_closed'
+    || plan.phaseKind === 'failed'
+    || plan.phaseKind === 'unsupported'
+      ? plan.phaseKind
+      : 'unverified';
+  return {
+    kind: 'outcome',
+    phase: outcomePhase,
+    message: plan.resolvedResultMessage,
+  };
 }
 
 export function computeRemoteWindowAspectResizeSize(options: {
@@ -234,53 +200,56 @@ export function computeRemoteWindowAspectResizeSize(options: {
     resizePolicy = 'resize-remote-ppi',
     devicePixelRatio,
   } = options;
-  if (resizePolicy === 'preserve-remote') {
-    return null;
-  }
-  if (target.geometryPolicy !== 'adapt' || target.streamMode !== 'interactive'
-    || target.videoTarget.kind !== 'app-window' || target.videoTarget.pid <= 0
-    || isDesktopDisplayTarget(target) || target.compositeWindows?.length) {
-    return null;
-  }
-  if (!surfaceSize || !Number.isFinite(surfaceSize.width) || !Number.isFinite(surfaceSize.height)
-    || surfaceSize.width <= 0 || surfaceSize.height <= 0) {
-    return null;
-  }
-  // Orientation preferences cannot substitute for the measured, stable target.
   void displayOrientation;
-  const targetAspect = surfaceSize.width / surfaceSize.height;
+  void devicePixelRatio;
+
+  const hasValidSurfaceSize = Boolean(
+    surfaceSize
+    && Number.isFinite(surfaceSize.width)
+    && Number.isFinite(surfaceSize.height)
+    && surfaceSize.width > 0
+    && surfaceSize.height > 0,
+  );
+  const targetEligibleForAdapt =
+    target.geometryPolicy === 'adapt'
+    && target.streamMode === 'interactive'
+    && target.videoTarget.kind === 'app-window'
+    && target.videoTarget.pid > 0
+    && !isDesktopDisplayTarget(target)
+    && !target.compositeWindows?.length;
   const currentBounds = target.videoTarget.windowBoundsTopLeftPx;
+  const targetAspect = hasValidSurfaceSize && surfaceSize
+    ? surfaceSize.width / surfaceSize.height
+    : 1;
   const currentAspect = currentBounds.width / Math.max(1, currentBounds.height);
-  if (!force && Math.abs(currentAspect - targetAspect) / targetAspect < 0.04) {
+  const aspectDeltaExceedsThresholdOrForced =
+    force || Math.abs(currentAspect - targetAspect) / targetAspect >= 0.04;
+
+  const resizePlan = REMOTE_WINDOW_ASPECT_RESIZE_POLICY_CHIPS.run(
+    REMOTE_WINDOW_ASPECT_RESIZE_TABLE,
+    {
+      resizePolicy,
+      targetEligibleForAdapt,
+      hasValidSurfaceSize,
+      surfaceWidthPx: surfaceSize?.width ?? 0,
+      aspectDeltaExceedsThresholdOrForced,
+      isBrowserTarget: isRemoteWindowBrowserTarget(target),
+    },
+  );
+  if (resizePlan.resizeMode === 'skip-resize' || !surfaceSize) {
     return null;
   }
-  // Two resize modes:
-  // 1. 'resize-remote': preserve the original horizontal width and adjust only
-  //    vertical height to match targetAspect (native resolution, 1:1 sharp on zoom).
-  // 2. 'resize-remote-ppi': align remote logical width to the target device's
-  //    PPI & readable minimum font size (dp * factor), so text is crisp and
-  //    readable at 1x without needing to zoom.
-  const _dpr = Number.isFinite(devicePixelRatio) && (devicePixelRatio ?? 0) > 0
-    ? (devicePixelRatio as number)
-    : (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
-      ? window.devicePixelRatio
-      : 2);
-  void _dpr;
-  const isBrowser = isRemoteWindowBrowserTarget(target);
-  const ppiScale = isBrowser && surfaceSize.width < 520
-    ? 1.15
-    : surfaceSize.width < 520
-      ? 1.30
-      : 1.18;
-  const ppiTargetWidth = isBrowser && surfaceSize.width < 520
-    ? Math.max(390, Math.min(540, Math.round(surfaceSize.width * ppiScale)))
-    : Math.max(
-        450,
-        Math.min(1150, Math.round(surfaceSize.width * ppiScale)),
-      );
-  let width = resizePolicy === 'resize-remote-ppi'
-    ? ppiTargetWidth
-    : Math.max(360, Math.round(currentBounds.width));
+
+  let width =
+    resizePlan.resizeMode === 'ppi-scaled-width'
+      ? Math.max(
+          resizePlan.minWidthPx,
+          Math.min(
+            resizePlan.maxWidthPx,
+            Math.round(surfaceSize.width * resizePlan.ppiScale),
+          ),
+        )
+      : Math.max(resizePlan.minWidthPx, Math.round(currentBounds.width));
   let height = Math.max(1, Math.round(width / targetAspect));
   const display = target.capture.displayBoundsTopLeftPx;
   if (display && display.width > 0 && display.height > 0) {
@@ -677,53 +646,29 @@ export function resolveRemoteWindowRenderProjection(options: {
   embeddedOverlayStyle: CSSProperties;
   baseFullscreenOverlayStyle: CSSProperties;
 }): RemoteWindowRenderProjection {
-  const {
-    phase,
-    mode,
-    pipActive,
-    embedded,
-    embeddedFullscreen,
-    showEmbeddedLockedToolbar,
-    isDesktopTarget,
-    networkHudOpen,
-    hasCompositeLayout,
-    hasLockedAppWindowGroup,
-    inputMode,
-    fullscreenOverlayStyle,
-    floatingOverlayStyle,
-    embeddedOverlayStyle,
-    baseFullscreenOverlayStyle,
-  } = options;
+  const plan = REMOTE_WINDOW_RENDER_SURFACE_CHIPS.run(
+    REMOTE_WINDOW_RENDER_SURFACE_TABLE,
+    {
+      phase: options.phase,
+      mode: options.mode,
+      pipActive: options.pipActive,
+      landscapeFullscreen: Boolean(options.landscapeFullscreen),
+      embedded: options.embedded,
+      embeddedFullscreen: options.embeddedFullscreen,
+      showEmbeddedLockedToolbar: options.showEmbeddedLockedToolbar,
+      isDesktopTarget: options.isDesktopTarget,
+      networkHudOpen: options.networkHudOpen,
+      hasCompositeLayout: options.hasCompositeLayout,
+      hasLockedAppWindowGroup: options.hasLockedAppWindowGroup,
+      inputModeIsMouse: options.inputMode === 'mouse',
+    },
+  );
 
-  const locked = phase === 'targetLocked';
-  const surfaceMode: RemoteWindowRenderProjection['surfaceMode'] = pipActive
-    ? 'pip-pure-video'
-    : mode === 'fullscreen'
-      ? 'fullscreen'
-      : embedded
-        ? 'embedded'
-        : 'floating';
-
-  const quickBarSuppressed = pipActive || (!embedded && (
-    phase === 'targetEnumerating'
-    || phase === 'pickerOpen'
-    || (locked && mode === 'fullscreen')
-  ));
-
-  if (pipActive) {
-    return {
-      surfaceMode,
-      quickBarSuppressed: true,
-      showLockedToolbar: false,
-      showBottomDock: false,
-      showFloatingResizeHandles: false,
-      showDesktopCandidatePill: false,
-      showDesktopCandidateLayer: false,
-      showNetworkHud: false,
-      showCompositeStrip: false,
-      showVirtualMouseCursor: false,
-      overlayContainerStyle: {
-        ...baseFullscreenOverlayStyle,
+  let overlayContainerStyle: CSSProperties;
+  switch (plan.containerStyleKind) {
+    case 'pip-fixed-black':
+      overlayContainerStyle = {
+        ...options.baseFullscreenOverlayStyle,
         position: 'fixed',
         inset: 0,
         width: '100vw',
@@ -740,46 +685,48 @@ export function resolveRemoteWindowRenderProjection(options: {
         transform: 'none',
         zIndex: 2147483640,
         background: '#000',
-      },
-    };
+      };
+      break;
+    case 'fullscreen-zero-padding':
+      overlayContainerStyle = {
+        ...options.fullscreenOverlayStyle,
+        paddingTop: 0,
+        paddingLeft: 0,
+        paddingRight: 0,
+        paddingBottom: 0,
+      };
+      break;
+    case 'fullscreen-standard':
+      overlayContainerStyle = options.fullscreenOverlayStyle;
+      break;
+    case 'embedded-floating':
+      overlayContainerStyle = options.embeddedOverlayStyle;
+      break;
+    case 'standalone-floating':
+      overlayContainerStyle = options.floatingOverlayStyle;
+      break;
   }
 
   return {
-    surfaceMode,
-    quickBarSuppressed,
-    showLockedToolbar: !embedded || mode === 'fullscreen' || showEmbeddedLockedToolbar,
-    showBottomDock: mode === 'fullscreen' && (!embedded || embeddedFullscreen),
-    showFloatingResizeHandles: mode === 'floating',
-    showDesktopCandidatePill: locked && isDesktopTarget,
-    showDesktopCandidateLayer: locked && isDesktopTarget,
-    showNetworkHud: networkHudOpen,
-    showCompositeStrip: hasCompositeLayout && !hasLockedAppWindowGroup,
-    showVirtualMouseCursor: inputMode === 'mouse',
-    overlayContainerStyle: mode === 'fullscreen'
-      ? options.landscapeFullscreen
-        ? { ...fullscreenOverlayStyle, paddingTop: 0, paddingLeft: 0, paddingRight: 0, paddingBottom: 0 }
-        : fullscreenOverlayStyle
-      : embedded
-        ? embeddedOverlayStyle
-        : floatingOverlayStyle,
+    surfaceMode: plan.surfaceMode,
+    quickBarSuppressed: plan.quickBarSuppressed,
+    showLockedToolbar: plan.showLockedToolbar,
+    showBottomDock: plan.showBottomDock,
+    showFloatingResizeHandles: plan.showFloatingResizeHandles,
+    showDesktopCandidatePill: plan.showDesktopCandidatePill,
+    showDesktopCandidateLayer: plan.showDesktopCandidateLayer,
+    showNetworkHud: plan.showNetworkHud,
+    showCompositeStrip: plan.showCompositeStrip,
+    showVirtualMouseCursor: plan.showVirtualMouseCursor,
+    overlayContainerStyle,
   };
 }
-
 
 export interface RemoteWindowPhaseTraits {
   readonly isLocked: boolean;
   readonly isPickerOrEnumerating: boolean;
   readonly isActiveOverlayPhase: boolean;
 }
-
-export const REMOTE_WINDOW_PHASE_META_TABLE: Readonly<
-  Record<RemoteWindowOverlayState['phase'], RemoteWindowPhaseTraits>
-> = {
-  closed: { isLocked: false, isPickerOrEnumerating: false, isActiveOverlayPhase: false },
-  targetEnumerating: { isLocked: false, isPickerOrEnumerating: true, isActiveOverlayPhase: true },
-  pickerOpen: { isLocked: false, isPickerOrEnumerating: true, isActiveOverlayPhase: true },
-  targetLocked: { isLocked: true, isPickerOrEnumerating: false, isActiveOverlayPhase: true },
-};
 
 export interface RemoteWindowLockedSliceProjection {
   readonly isLocked: boolean;
@@ -801,35 +748,38 @@ export function projectRemoteWindowLockedSlice(
   state: RemoteWindowOverlayState,
   dualStreamSwitchPhase: string,
 ): RemoteWindowLockedSliceProjection {
-  const traits = REMOTE_WINDOW_PHASE_META_TABLE[state.phase];
-  if (state.phase !== 'targetLocked') {
-    return {
-      ...traits,
-      mode: 'floating',
-      isFullscreen: false,
-      isFloating: true,
-      target: null,
-      streamId: null,
-      streamTargetId: null,
-      streamStatus: null,
-      streamStarted: false,
-      activeStreamReady: false,
-      overviewCropVisible: dualStreamSwitchPhase === 'overview-crop-visible',
-    };
-  }
-  const streamId = state.streamId || null;
-  const streamStarted = Boolean(state.streamStarted);
+  const lockedState = state.phase === 'targetLocked' ? state : null;
+  const streamId = lockedState ? (lockedState.streamId || null) : null;
+  const streamStarted = lockedState ? Boolean(lockedState.streamStarted) : false;
+  const plan = REMOTE_WINDOW_LOCKED_SLICE_PHASE_CHIPS.run(
+    REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE,
+    {
+      phase: state.phase,
+      lockedMode: lockedState?.mode ?? 'floating',
+      streamStarted,
+      hasNonEmptyStreamId: Boolean(streamId),
+      dualStreamSwitchPhase,
+    },
+  );
   return {
-    ...traits,
-    mode: state.mode,
-    isFullscreen: state.mode === 'fullscreen',
-    isFloating: state.mode === 'floating',
-    target: state.target,
-    streamId,
-    streamTargetId: state.target.streamTargetId,
-    streamStatus: state.streamStatus,
-    streamStarted,
-    activeStreamReady: Boolean(streamStarted && streamId),
-    overviewCropVisible: dualStreamSwitchPhase === 'overview-crop-visible',
+    isLocked: plan.isLocked,
+    isPickerOrEnumerating: plan.isPickerOrEnumerating,
+    isActiveOverlayPhase: plan.isActiveOverlayPhase,
+    mode: plan.mode,
+    isFullscreen: plan.isFullscreen,
+    isFloating: plan.isFloating,
+    target: plan.useLockedTargetFields && lockedState ? lockedState.target : null,
+    streamId: plan.useLockedTargetFields ? streamId : null,
+    streamTargetId:
+      plan.useLockedTargetFields && lockedState
+        ? lockedState.target.streamTargetId
+        : null,
+    streamStatus:
+      plan.useLockedTargetFields && lockedState
+        ? lockedState.streamStatus
+        : null,
+    streamStarted: plan.useLockedTargetFields ? streamStarted : false,
+    activeStreamReady: plan.activeStreamReady,
+    overviewCropVisible: plan.overviewCropVisible,
   };
 }

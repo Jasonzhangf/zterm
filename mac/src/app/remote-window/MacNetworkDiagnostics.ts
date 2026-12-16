@@ -9,6 +9,16 @@ import {
 import { readMacRelayAccount } from '../server-directory/MacRelayAccount';
 import { buildIceServersFromBridgeSettings } from './mac-remote-window-stage-helpers';
 import type { MacRemoteWindowRoutePolicy } from './MacRemoteWindowClient';
+import {
+  MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS,
+  MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
+  MAC_DIAG_STORE_FLUSH_AND_CACHE_CHIPS,
+  MAC_DIAG_STORE_FLUSH_AND_CACHE_TABLE,
+  MAC_DIAG_TARGET_IDENTITY_CHIPS,
+  MAC_DIAG_TARGET_IDENTITY_TABLE,
+  MAC_DIAG_UPLOAD_ROUTE_CHIPS,
+  MAC_DIAG_UPLOAD_ROUTE_TABLE,
+} from '../../operators/mac-network-diagnostics-chips';
 
 export interface MacDiagnosticProbeResult {
   id: 'relay-https' | 'webrtc-stun-ipv4' | 'webrtc-stun-ipv6' | 'webrtc-turn-relay';
@@ -169,11 +179,20 @@ export async function runMacNetworkSelfTest(
 
   // 1. Relay HTTPS reachability
   const relayProbe: MacDiagnosticProbeResult = await (async () => {
-    if (!relayBaseUrl) {
+    const preflight = MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS.run(
+      MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
+      {
+        probeKind: 'relay-https',
+        hasPrerequisiteConfig: Boolean(relayBaseUrl),
+        hasRuntimeError: false,
+        targetConfirmed: false,
+      },
+    );
+    if (preflight.detailMode === 'relay-missing-base-endpoint') {
       return {
         id: 'relay-https',
         label: 'Relay HTTPS 信令',
-        ok: false,
+        ok: preflight.ok,
         rttMs: null,
         detail: '未配置 Relay 地址',
         testedAt: now,
@@ -190,20 +209,41 @@ export async function runMacNetworkSelfTest(
       });
       clearTimeout(timer);
       const rttMs = Date.now() - t0;
+      const verdict = MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS.run(
+        MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
+        {
+          probeKind: 'relay-https',
+          hasPrerequisiteConfig: true,
+          hasRuntimeError: false,
+          targetConfirmed: resp.ok,
+        },
+      );
       return {
         id: 'relay-https',
         label: 'Relay HTTPS 信令',
-        ok: resp.ok,
-        rttMs,
-        detail: resp.ok ? `HTTP ${resp.status} (${rttMs}ms)` : `HTTP ${resp.status}`,
+        ok: verdict.ok,
+        rttMs: verdict.includeRtt ? rttMs : null,
+        detail:
+          verdict.detailMode === 'relay-http-ok'
+            ? `HTTP ${resp.status} (${rttMs}ms)`
+            : `HTTP ${resp.status}`,
         testedAt: Date.now(),
       };
     } catch (err) {
+      const verdict = MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS.run(
+        MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
+        {
+          probeKind: 'relay-https',
+          hasPrerequisiteConfig: true,
+          hasRuntimeError: true,
+          targetConfirmed: false,
+        },
+      );
       return {
         id: 'relay-https',
         label: 'Relay HTTPS 信令',
-        ok: false,
-        rttMs: Date.now() - t0,
+        ok: verdict.ok,
+        rttMs: verdict.includeRtt ? Date.now() - t0 : null,
         detail: err instanceof Error ? err.message : String(err),
         testedAt: Date.now(),
       };
@@ -226,55 +266,94 @@ export async function runMacNetworkSelfTest(
     return ip.includes(':') && /\budp\b/i.test(c);
   });
 
+  const stunV4Verdict = MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS.run(
+    MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
+    {
+      probeKind: 'webrtc-stun-ipv4',
+      hasPrerequisiteConfig: true,
+      hasRuntimeError: Boolean(stunGather.error),
+      targetConfirmed: ipv4Srflx.length > 0,
+    },
+  );
   const stunIpv4Probe: MacDiagnosticProbeResult = {
     id: 'webrtc-stun-ipv4',
     label: 'WebRTC IPv4 UDP 打洞 (STUN)',
-    ok: ipv4Srflx.length > 0,
-    rttMs: stunGather.firstCandidateMs,
-    detail: stunGather.error
-      ? `错误: ${stunGather.error}`
-      : ipv4Srflx.length > 0
-        ? `srflx=${ipv4Srflx.map(extractCandidateIp).slice(0, 2).join(', ')} (host=${ipv4Host.length})`
-        : `未获取到公网 IPv4 srflx (host=${ipv4Host.length})`,
+    ok: stunV4Verdict.ok,
+    rttMs: stunV4Verdict.includeRtt ? stunGather.firstCandidateMs : null,
+    detail:
+      stunV4Verdict.detailMode === 'stun-v4-gather-error'
+        ? `错误: ${stunGather.error}`
+        : stunV4Verdict.detailMode === 'stun-v4-srflx-ok'
+          ? `srflx=${ipv4Srflx.map(extractCandidateIp).slice(0, 2).join(', ')} (host=${ipv4Host.length})`
+          : `未获取到公网 IPv4 srflx (host=${ipv4Host.length})`,
     testedAt: Date.now(),
   };
 
+  const stunV6Verdict = MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS.run(
+    MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
+    {
+      probeKind: 'webrtc-stun-ipv6',
+      hasPrerequisiteConfig: true,
+      hasRuntimeError: false,
+      targetConfirmed: ipv6Udp.length > 0,
+    },
+  );
   const stunIpv6Probe: MacDiagnosticProbeResult = {
     id: 'webrtc-stun-ipv6',
     label: 'WebRTC IPv6 UDP',
-    ok: ipv6Udp.length > 0,
-    rttMs: ipv6Udp.length > 0 ? stunGather.firstCandidateMs : null,
-    detail: ipv6Udp.length > 0
-      ? `IPv6 UDP 候选 ${ipv6Udp.length} 个 (${extractCandidateIp(ipv6Udp[0])})`
-      : '当前网络无可用 IPv6 UDP 候选',
+    ok: stunV6Verdict.ok,
+    rttMs: stunV6Verdict.includeRtt ? stunGather.firstCandidateMs : null,
+    detail:
+      stunV6Verdict.detailMode === 'stun-v6-udp-ok'
+        ? `IPv6 UDP 候选 ${ipv6Udp.length} 个 (${extractCandidateIp(ipv6Udp[0]!)})`
+        : '当前网络无可用 IPv6 UDP 候选',
     testedAt: Date.now(),
   };
 
   // 4. WebRTC Relay TURN Allocation
   const relayServers = buildIceServersFromBridgeSettings(bridgeSettings, 'relay-only');
   const turnProbe: MacDiagnosticProbeResult = await (async () => {
-    if (relayServers.length === 0) {
+    const preflight = MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS.run(
+      MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
+      {
+        probeKind: 'webrtc-turn-relay',
+        hasPrerequisiteConfig: relayServers.length > 0,
+        hasRuntimeError: false,
+        targetConfirmed: false,
+      },
+    );
+    if (preflight.detailMode === 'turn-missing-ice-servers') {
       return {
         id: 'webrtc-turn-relay',
         label: 'Relay TURN 中继分配',
-        ok: false,
+        ok: preflight.ok,
         rttMs: null,
         detail: '未获取到 TURN 服务器凭据 (iceServers=0)',
-        testedAt: Date.now(),
+        testedAt: now,
       };
     }
     const turnGather = await gatherCandidatesWithTimeout(relayServers, 'relay', 4000);
     const relayCands = turnGather.candidates.filter((c) => c.includes(' typ relay'));
+    const verdict = MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS.run(
+      MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
+      {
+        probeKind: 'webrtc-turn-relay',
+        hasPrerequisiteConfig: true,
+        hasRuntimeError: Boolean(turnGather.error),
+        targetConfirmed: relayCands.length > 0,
+      },
+    );
     return {
       id: 'webrtc-turn-relay',
       label: 'Relay TURN 中继分配',
-      ok: relayCands.length > 0,
-      rttMs: turnGather.firstCandidateMs,
-      detail: turnGather.error
-        ? `错误: ${turnGather.error}`
-        : relayCands.length > 0
-          ? `中继已分配 ${extractCandidateIp(relayCands[0])} (${turnGather.firstCandidateMs ?? '--'}ms)`
-          : 'TURN 分配超时（未返回 typ relay 候选）',
+      ok: verdict.ok,
+      rttMs: verdict.includeRtt ? turnGather.firstCandidateMs : null,
+      detail:
+        verdict.detailMode === 'turn-gather-error'
+          ? `错误: ${turnGather.error}`
+          : verdict.detailMode === 'turn-relay-allocated'
+            ? `中继已分配 ${extractCandidateIp(relayCands[0]!)} (${turnGather.firstCandidateMs ?? '--'}ms)`
+            : 'TURN 分配超时（未返回 typ relay 候选）',
       testedAt: Date.now(),
     };
   })();
@@ -356,16 +435,48 @@ export async function runMacFourLayerDiagnostics(
     || (current.latestStats?.remoteIp && s.targetHost?.trim() === current.latestStats.remoteIp.trim()),
   );
   const matchedServerAny = matchedServer as (typeof matchedServer & { daemonHostId?: string; relayHostId?: string }) | undefined;
+  const matchedDaemonHostId = matchedServerAny?.daemonHostId?.trim() || '';
+  const matchedRelayHostId = matchedServerAny?.relayHostId?.trim() || '';
+  const matchedServerName = matchedServer?.name?.trim() || '';
+  const hasNonDesktopActiveTitle = Boolean(
+    current.activeTargetTitle && current.activeTargetTitle !== '桌面全屏',
+  );
+  const sharedIdentityFacts = {
+    hasMatchedServerDaemonHostId: Boolean(matchedDaemonHostId),
+    hasMatchedServerRelayHostId: Boolean(matchedRelayHostId),
+    hasRawTargetHost: Boolean(rawTargetHost),
+    isRawIpHost,
+    hasMatchedServerName: Boolean(matchedServerName),
+    hasNonDesktopActiveTargetTitle: hasNonDesktopActiveTitle,
+    hasDaemonBaseEndpoint: Boolean(daemonBaseUrl),
+    hasRelayBaseEndpoint: Boolean(relayBaseUrl),
+  };
+  const daemonHostSource = MAC_DIAG_TARGET_IDENTITY_CHIPS.run(
+    MAC_DIAG_TARGET_IDENTITY_TABLE,
+    { mode: 'daemon-host-id', ...sharedIdentityFacts },
+  );
   const targetDaemonHostId =
-    matchedServerAny?.daemonHostId?.trim()
-    || matchedServerAny?.relayHostId?.trim()
-    || (!isRawIpHost && rawTargetHost ? rawTargetHost : null);
+    daemonHostSource === 'matched-daemon-host-id'
+      ? matchedDaemonHostId
+      : daemonHostSource === 'matched-relay-host-id'
+        ? matchedRelayHostId
+        : daemonHostSource === 'raw-target-hostname'
+          ? rawTargetHost
+          : null;
+  const targetLabelSource = MAC_DIAG_TARGET_IDENTITY_CHIPS.run(
+    MAC_DIAG_TARGET_IDENTITY_TABLE,
+    { mode: 'target-label', ...sharedIdentityFacts },
+  );
   const resolvedTargetLabel =
-    matchedServer?.name?.trim()
-    || (current.activeTargetTitle && current.activeTargetTitle !== '桌面全屏' ? current.activeTargetTitle : null)
-    || daemonBaseUrl
-    || relayBaseUrl
-    || 'Mac 客户端';
+    targetLabelSource === 'matched-server-name'
+      ? matchedServerName
+      : targetLabelSource === 'active-target-title'
+        ? (current.activeTargetTitle ?? 'Mac 客户端')
+        : targetLabelSource === 'daemon-base-endpoint'
+          ? daemonBaseUrl
+          : targetLabelSource === 'relay-base-endpoint'
+            ? relayBaseUrl
+            : 'Mac 客户端';
   const report = await runFourLayerNetworkDiagnostics({
     clientPlatform: 'mac',
     targetLabel: resolvedTargetLabel,
@@ -433,15 +544,38 @@ export async function sendMacDiagnosticsToServer(
     || relayAccount?.relayBaseUrl?.trim()
     || ''
   ).replace(/\/+$/, '');
-  // Always prefer the proven HTTP-200 reachable daemon URL discovered by Layer 2
-  const serverBaseUrl = report.serverUploadUrl || daemonCandidates[0]?.url || relayBaseUrl;
-  const isRelayTarget = Boolean(relayBaseUrl && serverBaseUrl === relayBaseUrl);
-  const authToken = isRelayTarget
-    ? (relayAccount?.accessToken || effectiveSettings?.targetAuthToken || null)
-    : (effectiveSettings?.targetAuthToken || null);
+  const provenUploadEndpoint = report.serverUploadUrl || '';
+  const firstDaemonEndpoint = daemonCandidates[0]?.url || '';
+  const candidateEndpoint =
+    provenUploadEndpoint || firstDaemonEndpoint || relayBaseUrl;
   const wsDevicesUrl = effectiveSettings?.traversalRelay?.wsDevicesUrl || relayAccount?.wsDevicesUrl || '';
   const relayAccessToken = effectiveSettings?.traversalRelay?.accessToken || relayAccount?.accessToken || '';
-  const relayWs = wsDevicesUrl && relayAccessToken
+  const uploadRoute = MAC_DIAG_UPLOAD_ROUTE_CHIPS.run(
+    MAC_DIAG_UPLOAD_ROUTE_TABLE,
+    {
+      hasProvenReportEndpoint: Boolean(provenUploadEndpoint),
+      hasDaemonCandidateEndpoint: Boolean(firstDaemonEndpoint),
+      hasRelayBaseEndpoint: Boolean(relayBaseUrl),
+      selectedEndpointMatchesRelayBase: Boolean(
+        relayBaseUrl && candidateEndpoint === relayBaseUrl,
+      ),
+      hasRelayWsEndpoint: Boolean(wsDevicesUrl),
+      hasRelayAccessToken: Boolean(relayAccessToken),
+    },
+  );
+  const serverBaseUrl =
+    uploadRoute.endpointSource === 'proven-report-endpoint'
+      ? provenUploadEndpoint
+      : uploadRoute.endpointSource === 'first-daemon-candidate'
+        ? firstDaemonEndpoint
+        : uploadRoute.endpointSource === 'relay-base-endpoint'
+          ? relayBaseUrl
+          : '';
+  const authToken =
+    uploadRoute.authTokenOrder === 'relay-token-then-target-token'
+      ? (relayAccount?.accessToken || effectiveSettings?.targetAuthToken || null)
+      : (effectiveSettings?.targetAuthToken || null);
+  const relayWs = uploadRoute.enableRelayWsFallback
     ? {
         wsDevicesUrl,
         accessToken: relayAccessToken,
@@ -621,16 +755,29 @@ class MacDiagnosticsStore {
     const report = this.fourLayerReport;
     if (!report) return map;
     const ageMs = Date.now() - Date.parse(report.generatedAt);
-    if (!Number.isFinite(ageMs) || ageMs > 5 * 60 * 1000) {
-      return map;
-    }
     for (const check of report.checks) {
-      if (!check.id.startsWith('daemon-')) continue;
       const hostMatch = check.detail.match(/\((?:[^·]*·\s*)?([0-9a-fA-F.:]+)\)/);
-      const host = hostMatch?.[1]?.trim().toLowerCase();
-      if (!host) continue;
-      const prev = map.get(host);
-      if (!prev || (!prev.ok && check.ok)) {
+      const host = hostMatch?.[1]?.trim().toLowerCase() || '';
+      const prev = host ? map.get(host) : undefined;
+      const cacheAction = MAC_DIAG_STORE_FLUSH_AND_CACHE_CHIPS.run(
+        MAC_DIAG_STORE_FLUSH_AND_CACHE_TABLE,
+        {
+          mode: 'host-reachability',
+          immediateFlushRequested: false,
+          elapsedSinceLastFlushMs: 0,
+          hasPendingFlushTimer: false,
+          reportAgeMs: ageMs,
+          isDaemonCheckId: check.id.startsWith('daemon-'),
+          hasParsedHost: Boolean(host),
+          hasExistingHostEntry: Boolean(prev),
+          existingHostOk: Boolean(prev?.ok),
+          candidateCheckOk: check.ok,
+        },
+      );
+      if (cacheAction === 'skip-stale-report') {
+        return map;
+      }
+      if (cacheAction === 'upsert-host-reachability' && host) {
         map.set(host, { ok: check.ok, rttMs: check.rttMs });
       }
     }
@@ -644,7 +791,22 @@ class MacDiagnosticsStore {
   private scheduleFlush(immediate: boolean) {
     const now = Date.now();
     const elapsed = now - this.lastDiskFlushAt;
-    if (immediate || elapsed >= 8000) {
+    const flushAction = MAC_DIAG_STORE_FLUSH_AND_CACHE_CHIPS.run(
+      MAC_DIAG_STORE_FLUSH_AND_CACHE_TABLE,
+      {
+        mode: 'flush-schedule',
+        immediateFlushRequested: immediate,
+        elapsedSinceLastFlushMs: elapsed,
+        hasPendingFlushTimer: Boolean(this.flushTimer),
+        reportAgeMs: 0,
+        isDaemonCheckId: false,
+        hasParsedHost: false,
+        hasExistingHostEntry: false,
+        existingHostOk: false,
+        candidateCheckOk: false,
+      },
+    );
+    if (flushAction === 'flush-now-and-clear-timer') {
       if (this.flushTimer) {
         clearTimeout(this.flushTimer);
         this.flushTimer = null;
@@ -652,7 +814,7 @@ class MacDiagnosticsStore {
       this.flushNow();
       return;
     }
-    if (!this.flushTimer) {
+    if (flushAction === 'arm-delayed-flush-timer') {
       this.flushTimer = setTimeout(() => {
         this.flushTimer = null;
         this.flushNow();
