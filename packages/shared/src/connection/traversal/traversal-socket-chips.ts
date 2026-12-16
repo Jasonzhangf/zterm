@@ -21,14 +21,14 @@ export type TraversalCandidateBatchPlanAction =
   | 'connect-initial-batch'
   | 'connect-standard-batch';
 
-type TraversalCandidateBatchPlanRow = {
+export type TraversalCandidateBatchPlanRow = {
   readonly hasNonEmptyBatch: boolean;
   readonly boundInitial: boolean;
   readonly action: TraversalCandidateBatchPlanAction;
 };
 
 // @table:decisions module=traversal_socket_chips object=TraversalCandidateBatchPlan
-export const TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE: readonly TraversalCandidateBatchPlanRow[] = [
+export const TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE: readonly TraversalCandidateBatchPlanRow[] = Object.freeze([
   {
     hasNonEmptyBatch: false,
     boundInitial: true,
@@ -48,8 +48,7 @@ export const TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE: readonly TraversalCandidateBa
     hasNonEmptyBatch: true,
     boundInitial: false,
     action: 'connect-standard-batch',
-  },
-];
+  },]);
 
 export interface TraversalCandidateBatchPlanInput {
   readonly selected: TraversalPlanCandidate | null;
@@ -65,7 +64,7 @@ export interface TraversalCandidateBatchPlanOutput {
 }
 
 export const TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS: CompositeChip<
-  undefined,
+  typeof TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE,
   TraversalCandidateBatchPlanInput,
   TraversalCandidateBatchPlanOutput
 > = bindTypedChips(
@@ -74,7 +73,7 @@ export const TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS: CompositeChip<
   'traversal_candidate_batch_plan',
   [
     chip<
-      undefined,
+      typeof TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE,
       TraversalCandidateBatchPlanInput,
       {
         readonly batch: TraversalPlanCandidate[];
@@ -130,7 +129,7 @@ export const TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE,
       {
         readonly batch: TraversalPlanCandidate[];
         readonly hasNonEmptyBatch: boolean;
@@ -142,9 +141,8 @@ export const TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS: CompositeChip<
       'assembled_candidate_batch',
       'traversal_candidate_batch_plan',
       'Pure',
-      (_ctx, assembled) => ({
-        action: decideRow(
-          TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE,
+      (table, assembled) => ({
+        action: decideRow(table,
           (row) =>
             row.hasNonEmptyBatch === assembled.hasNonEmptyBatch
             && row.boundInitial === assembled.boundInitial,
@@ -166,7 +164,7 @@ export type TraversalStandardOpenAction =
   | 'enqueue-opened-fallback'
   | 'promote-provisional-and-notify';
 
-type TraversalStandardOpenRow = {
+export type TraversalStandardOpenRow = {
   readonly isAttemptInactive: boolean;
   readonly hasRaceHello: boolean | undefined;
   readonly requireOpenConfirmation: boolean | undefined;
@@ -175,7 +173,7 @@ type TraversalStandardOpenRow = {
 };
 
 // @table:decisions module=traversal_socket_chips object=TraversalStandardOpenDisposition
-export const TRAVERSAL_STANDARD_OPEN_TABLE: readonly TraversalStandardOpenRow[] = [
+export const TRAVERSAL_STANDARD_OPEN_TABLE: readonly TraversalStandardOpenRow[] = Object.freeze([
   {
     isAttemptInactive: true,
     hasRaceHello: undefined,
@@ -210,8 +208,7 @@ export const TRAVERSAL_STANDARD_OPEN_TABLE: readonly TraversalStandardOpenRow[] 
     requireOpenConfirmation: true,
     hasPendingSettle: false,
     action: 'promote-provisional-and-notify',
-  },
-];
+  },]);
 
 export interface TraversalStandardOpenInput {
   readonly isAdvanced: boolean;
@@ -222,7 +219,7 @@ export interface TraversalStandardOpenInput {
 }
 
 export const TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS: CompositeChip<
-  undefined,
+  typeof TRAVERSAL_STANDARD_OPEN_TABLE,
   TraversalStandardOpenInput,
   TraversalStandardOpenAction
 > = bindTypedChips(
@@ -231,7 +228,7 @@ export const TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS: CompositeChip<
   'standard_backend_open_action',
   [
     chip<
-      undefined,
+      typeof TRAVERSAL_STANDARD_OPEN_TABLE,
       TraversalStandardOpenInput,
       {
         readonly isAttemptInactive: boolean;
@@ -252,7 +249,7 @@ export const TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof TRAVERSAL_STANDARD_OPEN_TABLE,
       {
         readonly isAttemptInactive: boolean;
         readonly hasRaceHello: boolean;
@@ -265,9 +262,8 @@ export const TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS: CompositeChip<
       'normalized_standard_open_state',
       'standard_backend_open_action',
       'Pure',
-      (_ctx, state) =>
-        decideRow(
-          TRAVERSAL_STANDARD_OPEN_TABLE,
+      (table, state) =>
+        decideRow(table,
           (row) =>
             row.isAttemptInactive === state.isAttemptInactive
             && (row.hasRaceHello === undefined || row.hasRaceHello === state.hasRaceHello)
@@ -295,7 +291,7 @@ export type TraversalStandardCloseAction =
   | 'record-disconnect-and-release'
   | 'emit-client-closed';
 
-type TraversalStandardCloseRow = {
+export type TraversalStandardCloseRow = {
   readonly isSupersededUnsettled: boolean;
   readonly isSettled: boolean | undefined;
   readonly closedByClient: boolean | undefined;
@@ -304,7 +300,7 @@ type TraversalStandardCloseRow = {
 };
 
 // @table:decisions module=traversal_socket_chips object=TraversalStandardCloseDisposition
-export const TRAVERSAL_STANDARD_CLOSE_TABLE: readonly TraversalStandardCloseRow[] = [
+export const TRAVERSAL_STANDARD_CLOSE_TABLE: readonly TraversalStandardCloseRow[] = Object.freeze([
   {
     isSupersededUnsettled: true,
     isSettled: undefined,
@@ -339,8 +335,7 @@ export const TRAVERSAL_STANDARD_CLOSE_TABLE: readonly TraversalStandardCloseRow[
     closedByClient: true,
     autoReconnect: undefined,
     action: 'emit-client-closed',
-  },
-];
+  },]);
 
 export interface TraversalStandardCloseInput {
   readonly isAdvanced: boolean;
@@ -350,7 +345,7 @@ export interface TraversalStandardCloseInput {
 }
 
 export const TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS: CompositeChip<
-  undefined,
+  typeof TRAVERSAL_STANDARD_CLOSE_TABLE,
   TraversalStandardCloseInput,
   TraversalStandardCloseAction
 > = bindTypedChips(
@@ -359,7 +354,7 @@ export const TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS: CompositeChip<
   'standard_backend_close_action',
   [
     chip<
-      undefined,
+      typeof TRAVERSAL_STANDARD_CLOSE_TABLE,
       TraversalStandardCloseInput,
       {
         readonly isSupersededUnsettled: boolean;
@@ -380,7 +375,7 @@ export const TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof TRAVERSAL_STANDARD_CLOSE_TABLE,
       {
         readonly isSupersededUnsettled: boolean;
         readonly isSettled: boolean;
@@ -393,9 +388,8 @@ export const TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS: CompositeChip<
       'normalized_standard_close_state',
       'standard_backend_close_action',
       'Pure',
-      (_ctx, state) =>
-        decideRow(
-          TRAVERSAL_STANDARD_CLOSE_TABLE,
+      (table, state) =>
+        decideRow(table,
           (row) =>
             row.isSupersededUnsettled === state.isSupersededUnsettled
             && (row.isSettled === undefined || row.isSettled === state.isSettled)
@@ -421,7 +415,7 @@ export type TraversalInitialFailureFallbackAction =
   | 'advance-past-unauthenticated-direct-ws'
   | 'terminate-initial-transaction';
 
-type TraversalInitialFailureFallbackRow = {
+export type TraversalInitialFailureFallbackRow = {
   readonly failureAction: 'advance' | 'terminate';
   readonly isAuthTermination: boolean | undefined;
   readonly canFallbackPastDirectWsAuth: boolean | undefined;
@@ -430,7 +424,7 @@ type TraversalInitialFailureFallbackRow = {
 };
 
 // @table:decisions module=traversal_socket_chips object=TraversalInitialFailureFallback
-export const TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE: readonly TraversalInitialFailureFallbackRow[] = [
+export const TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE: readonly TraversalInitialFailureFallbackRow[] = Object.freeze([
   {
     failureAction: 'advance',
     isAuthTermination: undefined,
@@ -458,8 +452,7 @@ export const TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE: readonly TraversalInitial
     canFallbackPastDirectWsAuth: undefined,
     action: 'terminate-initial-transaction',
     recordAuthFailure: false,
-  },
-];
+  },]);
 
 export interface TraversalInitialFailureFallbackInput {
   readonly candidateKind: TraversalPlanCandidate['kind'];
@@ -483,7 +476,7 @@ function hasNonEmptyTokenQueryParam(rawUrl: string): boolean {
 }
 
 export const TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS: CompositeChip<
-  undefined,
+  typeof TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE,
   TraversalInitialFailureFallbackInput,
   TraversalInitialFailureFallbackOutput
 > = bindTypedChips(
@@ -492,7 +485,7 @@ export const TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS: CompositeChip<
   'initial_attempt_failure_settlement',
   [
     chip<
-      undefined,
+      typeof TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE,
       TraversalInitialFailureFallbackInput,
       {
         readonly failureAction: 'advance' | 'terminate';
@@ -520,7 +513,7 @@ export const TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE,
       {
         readonly failureAction: 'advance' | 'terminate';
         readonly isAuthTermination: boolean;
@@ -532,9 +525,8 @@ export const TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS: CompositeChip<
       'inspected_initial_failure_facts',
       'initial_attempt_failure_settlement',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(
-          TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE,
+      (table, facts) => {
+        const row = decideRow(table,
           (candidate) =>
             candidate.failureAction === facts.failureAction
             && (

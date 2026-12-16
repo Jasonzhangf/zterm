@@ -1,13 +1,10 @@
 import {
-  bindTypedChips,
-  chip,
   decideRow,
-  type CompositeChip,
 } from '@zterm/shared';
 
 // ---------------------------------------------------------------------------
 // 1. Remote Window Close Result & Dialog Projection Policy
-//    Chip Spec §2.1 Cold Slot = readonly RemoteWindowCloseDialogPolicyRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export type RemoteWindowClosePhaseKind =
@@ -43,7 +40,7 @@ export interface RemoteWindowCloseDialogPolicyRow {
   readonly fallbackResultMessage: string;
 }
 
-// @table:decisions module=remote_window_overlay_projection_chips object=RemoteWindowCloseDialogAndOutcomePolicy
+// @table:decisions module=remote_window_overlay_projection_policy object=RemoteWindowCloseDialogAndOutcomePolicy
 export const REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE: readonly RemoteWindowCloseDialogPolicyRow[] =
   Object.freeze([
     {
@@ -203,25 +200,11 @@ export interface RemoteWindowCloseDialogPolicyOutput {
   readonly resolvedResultMessage: string;
 }
 
-export const REMOTE_WINDOW_CLOSE_DIALOG_POLICY_CHIPS: CompositeChip<
-  readonly RemoteWindowCloseDialogPolicyRow[],
-  RemoteWindowCloseDialogHotInput,
-  RemoteWindowCloseDialogPolicyOutput
-> = bindTypedChips(
-  'remote_window_overlay_projection.close_dialog_policy.chips',
-  'remote_window_close_dialog_facts',
-  'remote_window_close_dialog_plan',
-  [
-    chip<
-      readonly RemoteWindowCloseDialogPolicyRow[],
-      RemoteWindowCloseDialogHotInput,
-      ClassifiedCloseDialogFacts
-    >(
-      'classify_remote_window_close_dialog_facts',
-      'remote_window_close_dialog_facts',
-      'classified_remote_window_close_dialog_facts',
-      'Pure',
-      (_table, input) => {
+export function decideRemoteWindowCloseDialogPolicy(
+  table: readonly RemoteWindowCloseDialogPolicyRow[],
+  input: RemoteWindowCloseDialogHotInput,
+): RemoteWindowCloseDialogPolicyOutput {
+  const stage0: ClassifiedCloseDialogFacts = ((input: RemoteWindowCloseDialogHotInput): ClassifiedCloseDialogFacts => {
         const raw = input.rawPhaseOrStatus ?? '';
         const phaseKind: RemoteWindowClosePhaseKind =
           raw === 'closed'
@@ -238,18 +221,8 @@ export const REMOTE_WINDOW_CLOSE_DIALOG_POLICY_CHIPS: CompositeChip<
           phaseKind,
           stateOrPayloadMessage: input.stateOrPayloadMessage ?? null,
         };
-      },
-    ),
-    chip<
-      readonly RemoteWindowCloseDialogPolicyRow[],
-      ClassifiedCloseDialogFacts,
-      RemoteWindowCloseDialogPolicyOutput
-    >(
-      'decide_remote_window_close_dialog_plan',
-      'classified_remote_window_close_dialog_facts',
-      'remote_window_close_dialog_plan',
-      'Pure',
-      (table, facts) => {
+      })(input);
+  return ((table: readonly RemoteWindowCloseDialogPolicyRow[], facts: ClassifiedCloseDialogFacts): RemoteWindowCloseDialogPolicyOutput => {
         const row = decideRow(
           table,
           (candidate) => candidate.phaseKind === facts.phaseKind,
@@ -279,14 +252,12 @@ export const REMOTE_WINDOW_CLOSE_DIALOG_POLICY_CHIPS: CompositeChip<
           confirmSlot: row.confirmSlot,
           resolvedResultMessage,
         };
-      },
-    ),
-  ],
-);
+      })(table, stage0);
+}
 
 // ---------------------------------------------------------------------------
 // 2. Remote Window Aspect Resize Eligibility & PPI Width Mode Policy
-//    Chip Spec §2.1 Cold Slot = readonly RemoteWindowAspectResizeRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export type RemoteWindowAspectResizeMode =
@@ -305,7 +276,7 @@ export interface RemoteWindowAspectResizeRow {
   readonly maxWidthPx: number;
 }
 
-// @table:decisions module=remote_window_overlay_projection_chips object=RemoteWindowAspectResizePolicy
+// @table:decisions module=remote_window_overlay_projection_policy object=RemoteWindowAspectResizePolicy
 export const REMOTE_WINDOW_ASPECT_RESIZE_TABLE: readonly RemoteWindowAspectResizeRow[] =
   Object.freeze([
     {
@@ -383,25 +354,11 @@ export interface RemoteWindowAspectResizeOutput {
   readonly maxWidthPx: number;
 }
 
-export const REMOTE_WINDOW_ASPECT_RESIZE_POLICY_CHIPS: CompositeChip<
-  readonly RemoteWindowAspectResizeRow[],
-  RemoteWindowAspectResizeHotInput,
-  RemoteWindowAspectResizeOutput
-> = bindTypedChips(
-  'remote_window_overlay_projection.aspect_resize.chips',
-  'remote_window_aspect_resize_facts',
-  'remote_window_aspect_resize_plan',
-  [
-    chip<
-      readonly RemoteWindowAspectResizeRow[],
-      RemoteWindowAspectResizeHotInput,
-      ClassifiedAspectResizeFacts
-    >(
-      'classify_remote_window_aspect_resize_facts',
-      'remote_window_aspect_resize_facts',
-      'classified_remote_window_aspect_resize_facts',
-      'Pure',
-      (_table, input) => ({
+export function decideRemoteWindowAspectResizePolicy(
+  table: readonly RemoteWindowAspectResizeRow[],
+  input: RemoteWindowAspectResizeHotInput,
+): RemoteWindowAspectResizeOutput {
+  const stage0: ClassifiedAspectResizeFacts = ((input: RemoteWindowAspectResizeHotInput): ClassifiedAspectResizeFacts => ({
         eligibleToResize:
           input.resizePolicy !== 'preserve-remote'
           && input.targetEligibleForAdapt
@@ -410,18 +367,8 @@ export const REMOTE_WINDOW_ASPECT_RESIZE_POLICY_CHIPS: CompositeChip<
         isPpiMode: input.resizePolicy === 'resize-remote-ppi',
         isNarrowSurface: input.surfaceWidthPx < 520,
         isBrowserTarget: input.isBrowserTarget,
-      }),
-    ),
-    chip<
-      readonly RemoteWindowAspectResizeRow[],
-      ClassifiedAspectResizeFacts,
-      RemoteWindowAspectResizeOutput
-    >(
-      'decide_remote_window_aspect_resize_plan',
-      'classified_remote_window_aspect_resize_facts',
-      'remote_window_aspect_resize_plan',
-      'Pure',
-      (table, facts) => {
+      }))(input);
+  return ((table: readonly RemoteWindowAspectResizeRow[], facts: ClassifiedAspectResizeFacts): RemoteWindowAspectResizeOutput => {
         const row = decideRow(
           table,
           (candidate) =>
@@ -445,14 +392,12 @@ export const REMOTE_WINDOW_ASPECT_RESIZE_POLICY_CHIPS: CompositeChip<
           minWidthPx: row.minWidthPx,
           maxWidthPx: row.maxWidthPx,
         };
-      },
-    ),
-  ],
-);
+      })(table, stage0);
+}
 
 // ---------------------------------------------------------------------------
 // 3. Remote Window Render Surface & Overlay Chrome Visibility Policy
-//    Chip Spec §2.1 Cold Slot = readonly RemoteWindowRenderSurfaceRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export type RemoteWindowRenderSurfaceMode =
@@ -479,7 +424,7 @@ export interface RemoteWindowRenderSurfaceRow {
   readonly showFloatingResizeHandles: boolean;
 }
 
-// @table:decisions module=remote_window_overlay_projection_chips object=RemoteWindowRenderSurfaceProjectionPolicy
+// @table:decisions module=remote_window_overlay_projection_policy object=RemoteWindowRenderSurfaceProjectionPolicy
 export const REMOTE_WINDOW_RENDER_SURFACE_TABLE: readonly RemoteWindowRenderSurfaceRow[] =
   Object.freeze([
     {
@@ -563,36 +508,12 @@ export interface RemoteWindowRenderSurfaceOutput {
   readonly showVirtualMouseCursor: boolean;
 }
 
-export const REMOTE_WINDOW_RENDER_SURFACE_CHIPS: CompositeChip<
-  readonly RemoteWindowRenderSurfaceRow[],
-  RemoteWindowRenderSurfaceHotInput,
-  RemoteWindowRenderSurfaceOutput
-> = bindTypedChips(
-  'remote_window_overlay_projection.render_surface.chips',
-  'remote_window_render_surface_facts',
-  'remote_window_render_surface_plan',
-  [
-    chip<
-      readonly RemoteWindowRenderSurfaceRow[],
-      RemoteWindowRenderSurfaceHotInput,
-      RemoteWindowRenderSurfaceHotInput
-    >(
-      'classify_remote_window_render_surface_facts',
-      'remote_window_render_surface_facts',
-      'classified_remote_window_render_surface_facts',
-      'Pure',
-      (_table, input) => ({ ...input }),
-    ),
-    chip<
-      readonly RemoteWindowRenderSurfaceRow[],
-      RemoteWindowRenderSurfaceHotInput,
-      RemoteWindowRenderSurfaceOutput
-    >(
-      'decide_remote_window_render_surface_plan',
-      'classified_remote_window_render_surface_facts',
-      'remote_window_render_surface_plan',
-      'Pure',
-      (table, facts) => {
+export function decideRemoteWindowRenderSurface(
+  table: readonly RemoteWindowRenderSurfaceRow[],
+  input: RemoteWindowRenderSurfaceHotInput,
+): RemoteWindowRenderSurfaceOutput {
+  const stage0: RemoteWindowRenderSurfaceHotInput = ((input: RemoteWindowRenderSurfaceHotInput): RemoteWindowRenderSurfaceHotInput => ({ ...input }))(input);
+  return ((table: readonly RemoteWindowRenderSurfaceRow[], facts: RemoteWindowRenderSurfaceHotInput): RemoteWindowRenderSurfaceOutput => {
         const row = decideRow(
           table,
           (candidate) =>
@@ -649,14 +570,12 @@ export const REMOTE_WINDOW_RENDER_SURFACE_CHIPS: CompositeChip<
             facts.hasCompositeLayout && !facts.hasLockedAppWindowGroup,
           showVirtualMouseCursor: facts.inputModeIsMouse,
         };
-      },
-    ),
-  ],
-);
+      })(table, stage0);
+}
 
 // ---------------------------------------------------------------------------
 // 4. Remote Window Locked Slice & Phase Traits Projection Policy
-//    Chip Spec §2.1 Cold Slot = readonly RemoteWindowLockedSlicePhaseRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export interface RemoteWindowLockedSlicePhaseRow {
@@ -667,7 +586,7 @@ export interface RemoteWindowLockedSlicePhaseRow {
   readonly useLockedTargetFields: boolean;
 }
 
-// @table:decisions module=remote_window_overlay_projection_chips object=RemoteWindowLockedSlicePhasePolicy
+// @table:decisions module=remote_window_overlay_projection_policy object=RemoteWindowLockedSlicePhasePolicy
 export const REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE: readonly RemoteWindowLockedSlicePhaseRow[] =
   Object.freeze([
     {
@@ -720,36 +639,12 @@ export interface RemoteWindowLockedSlicePhaseOutput {
   readonly overviewCropVisible: boolean;
 }
 
-export const REMOTE_WINDOW_LOCKED_SLICE_PHASE_CHIPS: CompositeChip<
-  readonly RemoteWindowLockedSlicePhaseRow[],
-  RemoteWindowLockedSlicePhaseHotInput,
-  RemoteWindowLockedSlicePhaseOutput
-> = bindTypedChips(
-  'remote_window_overlay_projection.locked_slice_phase.chips',
-  'remote_window_locked_slice_facts',
-  'remote_window_locked_slice_plan',
-  [
-    chip<
-      readonly RemoteWindowLockedSlicePhaseRow[],
-      RemoteWindowLockedSlicePhaseHotInput,
-      RemoteWindowLockedSlicePhaseHotInput
-    >(
-      'classify_remote_window_locked_slice_facts',
-      'remote_window_locked_slice_facts',
-      'classified_remote_window_locked_slice_facts',
-      'Pure',
-      (_table, input) => ({ ...input }),
-    ),
-    chip<
-      readonly RemoteWindowLockedSlicePhaseRow[],
-      RemoteWindowLockedSlicePhaseHotInput,
-      RemoteWindowLockedSlicePhaseOutput
-    >(
-      'decide_remote_window_locked_slice_plan',
-      'classified_remote_window_locked_slice_facts',
-      'remote_window_locked_slice_plan',
-      'Pure',
-      (table, facts) => {
+export function decideRemoteWindowLockedSlicePhase(
+  table: readonly RemoteWindowLockedSlicePhaseRow[],
+  input: RemoteWindowLockedSlicePhaseHotInput,
+): RemoteWindowLockedSlicePhaseOutput {
+  const stage0: RemoteWindowLockedSlicePhaseHotInput = ((input: RemoteWindowLockedSlicePhaseHotInput): RemoteWindowLockedSlicePhaseHotInput => ({ ...input }))(input);
+  return ((table: readonly RemoteWindowLockedSlicePhaseRow[], facts: RemoteWindowLockedSlicePhaseHotInput): RemoteWindowLockedSlicePhaseOutput => {
         const row = decideRow(
           table,
           (candidate) => candidate.phase === facts.phase,
@@ -770,7 +665,5 @@ export const REMOTE_WINDOW_LOCKED_SLICE_PHASE_CHIPS: CompositeChip<
           overviewCropVisible:
             facts.dualStreamSwitchPhase === 'overview-crop-visible',
         };
-      },
-    ),
-  ],
-);
+      })(table, stage0);
+}

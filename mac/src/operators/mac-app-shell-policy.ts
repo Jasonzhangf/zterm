@@ -1,13 +1,10 @@
 import {
-  bindTypedChips,
-  chip,
   decideRow,
-  type CompositeChip,
 } from '@zterm/shared';
 
 // ---------------------------------------------------------------------------
 // 1. Mac Shell OTA Install Progress Policy
-//    Chip Spec §2.1 Cold Slot = readonly MacShellOtaProgressRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export type MacShellOtaPhase =
@@ -38,7 +35,7 @@ export interface MacShellOtaProgressRow {
   readonly fsmEventKind: MacShellOtaFsmEventKind;
 }
 
-// @table:decisions module=mac_app_shell_chips object=MacShellOtaInstallProgressPolicy
+// @table:decisions module=mac_app_shell_policy object=MacShellOtaInstallProgressPolicy
 export const MAC_SHELL_OTA_PROGRESS_TABLE: readonly MacShellOtaProgressRow[] =
   Object.freeze([
     {
@@ -111,25 +108,11 @@ export interface MacShellOtaProgressOutput {
   readonly percent: number | null;
 }
 
-export const MAC_SHELL_OTA_PROGRESS_CHIPS: CompositeChip<
-  readonly MacShellOtaProgressRow[],
-  MacShellOtaProgressHotInput,
-  MacShellOtaProgressOutput
-> = bindTypedChips(
-  'mac_app_shell.ota_progress.chips',
-  'mac_ota_progress_sample_facts',
-  'mac_ota_progress_projection',
-  [
-    chip<
-      readonly MacShellOtaProgressRow[],
-      MacShellOtaProgressHotInput,
-      ClassifiedMacShellOtaProgressFacts
-    >(
-      'classify_mac_ota_progress_sample',
-      'mac_ota_progress_sample_facts',
-      'classified_mac_ota_progress_facts',
-      'Pure',
-      (_table, input) => {
+export function decideMacShellOtaProgress(
+  table: readonly MacShellOtaProgressRow[],
+  input: MacShellOtaProgressHotInput,
+): MacShellOtaProgressOutput {
+  const stage0: ClassifiedMacShellOtaProgressFacts = ((input: MacShellOtaProgressHotInput): ClassifiedMacShellOtaProgressFacts => {
         const hasNumericPercent = typeof input.percent === 'number';
         const receivedBytes =
           typeof input.receivedBytes === 'number' ? input.receivedBytes : 0;
@@ -143,18 +126,8 @@ export const MAC_SHELL_OTA_PROGRESS_CHIPS: CompositeChip<
             ? (receivedBytes / (1024 * 1024)).toFixed(1)
             : '0.0',
         };
-      },
-    ),
-    chip<
-      readonly MacShellOtaProgressRow[],
-      ClassifiedMacShellOtaProgressFacts,
-      MacShellOtaProgressOutput
-    >(
-      'decide_mac_ota_progress_projection',
-      'classified_mac_ota_progress_facts',
-      'mac_ota_progress_projection',
-      'Pure',
-      (table, facts) => {
+      })(input);
+  return ((table: readonly MacShellOtaProgressRow[], facts: ClassifiedMacShellOtaProgressFacts): MacShellOtaProgressOutput => {
         const row = decideRow(
           table,
           (candidate) =>
@@ -179,14 +152,12 @@ export const MAC_SHELL_OTA_PROGRESS_CHIPS: CompositeChip<
           fsmEventKind: row.fsmEventKind,
           percent: row.fsmEventKind === 'DOWNLOAD_PROGRESS' ? facts.percentValue : null,
         };
-      },
-    ),
-  ],
-);
+      })(table, stage0);
+}
 
 // ---------------------------------------------------------------------------
 // 2. Mac Shell OTA Check Outcome Policy
-//    Chip Spec §2.1 Cold Slot = readonly MacShellOtaCheckOutcomeRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export type MacShellOtaCheckAction =
@@ -202,7 +173,7 @@ export interface MacShellOtaCheckOutcomeRow {
   readonly action: MacShellOtaCheckAction;
 }
 
-// @table:decisions module=mac_app_shell_chips object=MacShellOtaCheckOutcomePolicy
+// @table:decisions module=mac_app_shell_policy object=MacShellOtaCheckOutcomePolicy
 export const MAC_SHELL_OTA_CHECK_OUTCOME_TABLE: readonly MacShellOtaCheckOutcomeRow[] =
   Object.freeze([
     {
@@ -243,42 +214,17 @@ interface ClassifiedMacShellOtaCheckFacts {
   readonly isErrorStatus: boolean;
 }
 
-export const MAC_SHELL_OTA_CHECK_OUTCOME_CHIPS: CompositeChip<
-  readonly MacShellOtaCheckOutcomeRow[],
-  MacShellOtaCheckOutcomeHotInput,
-  MacShellOtaCheckAction
-> = bindTypedChips(
-  'mac_app_shell.ota_check_outcome.chips',
-  'mac_ota_check_response_facts',
-  'mac_ota_check_action',
-  [
-    chip<
-      readonly MacShellOtaCheckOutcomeRow[],
-      MacShellOtaCheckOutcomeHotInput,
-      ClassifiedMacShellOtaCheckFacts
-    >(
-      'classify_mac_ota_check_response',
-      'mac_ota_check_response_facts',
-      'classified_mac_ota_check_facts',
-      'Pure',
-      (_table, input) => ({
+export function decideMacShellOtaCheckOutcome(
+  table: readonly MacShellOtaCheckOutcomeRow[],
+  input: MacShellOtaCheckOutcomeHotInput,
+): MacShellOtaCheckAction {
+  const stage0: ClassifiedMacShellOtaCheckFacts = ((input: MacShellOtaCheckOutcomeHotInput): ClassifiedMacShellOtaCheckFacts => ({
         isUpdateAvailableWithPackage:
           input.status === 'update-available' && input.hasLatestPackage,
         manual: input.manual,
         isErrorStatus: input.status === 'error',
-      }),
-    ),
-    chip<
-      readonly MacShellOtaCheckOutcomeRow[],
-      ClassifiedMacShellOtaCheckFacts,
-      MacShellOtaCheckAction
-    >(
-      'decide_mac_ota_check_action',
-      'classified_mac_ota_check_facts',
-      'mac_ota_check_action',
-      'Pure',
-      (table, facts) =>
-        decideRow(
+      }))(input);
+  return ((table: readonly MacShellOtaCheckOutcomeRow[], facts: ClassifiedMacShellOtaCheckFacts): MacShellOtaCheckAction => decideRow(
           table,
           (candidate) =>
             candidate.isUpdateAvailableWithPackage
@@ -288,14 +234,12 @@ export const MAC_SHELL_OTA_CHECK_OUTCOME_CHIPS: CompositeChip<
               candidate.isErrorStatus === undefined
               || candidate.isErrorStatus === facts.isErrorStatus
             ),
-        ).action,
-    ),
-  ],
-);
+        ).action)(table, stage0);
+}
 
 // ---------------------------------------------------------------------------
 // 3. Mac Shell Layout Restore Disposition Policy
-//    Chip Spec §2.1 Cold Slot = readonly MacShellRestoreDispositionRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export type MacShellRestoreDisposition =
@@ -311,7 +255,7 @@ export interface MacShellRestoreDispositionRow {
   readonly disposition: MacShellRestoreDisposition;
 }
 
-// @table:decisions module=mac_app_shell_chips object=MacShellLayoutRestoreDisposition
+// @table:decisions module=mac_app_shell_policy object=MacShellLayoutRestoreDisposition
 export const MAC_SHELL_RESTORE_DISPOSITION_TABLE: readonly MacShellRestoreDispositionRow[] =
   Object.freeze([
     {
@@ -352,41 +296,16 @@ interface ClassifiedMacShellRestoreFacts {
   readonly isManualRestoreMode: boolean;
 }
 
-export const MAC_SHELL_RESTORE_DISPOSITION_CHIPS: CompositeChip<
-  readonly MacShellRestoreDispositionRow[],
-  MacShellRestoreDispositionHotInput,
-  MacShellRestoreDisposition
-> = bindTypedChips(
-  'mac_app_shell.restore_disposition.chips',
-  'mac_layout_restore_facts',
-  'mac_layout_restore_disposition',
-  [
-    chip<
-      readonly MacShellRestoreDispositionRow[],
-      MacShellRestoreDispositionHotInput,
-      ClassifiedMacShellRestoreFacts
-    >(
-      'classify_mac_layout_restore_facts',
-      'mac_layout_restore_facts',
-      'classified_mac_layout_restore_facts',
-      'Pure',
-      (_table, input) => ({
+export function decideMacShellRestoreDisposition(
+  table: readonly MacShellRestoreDispositionRow[],
+  input: MacShellRestoreDispositionHotInput,
+): MacShellRestoreDisposition {
+  const stage0: ClassifiedMacShellRestoreFacts = ((input: MacShellRestoreDispositionHotInput): ClassifiedMacShellRestoreFacts => ({
         hasRestorableItems: input.restorableCount > 0,
         shouldPrompt: input.shouldPrompt,
         isManualRestoreMode: input.startupRestoreMode === 'manual',
-      }),
-    ),
-    chip<
-      readonly MacShellRestoreDispositionRow[],
-      ClassifiedMacShellRestoreFacts,
-      MacShellRestoreDisposition
-    >(
-      'decide_mac_layout_restore_disposition',
-      'classified_mac_layout_restore_facts',
-      'mac_layout_restore_disposition',
-      'Pure',
-      (table, facts) =>
-        decideRow(
+      }))(input);
+  return ((table: readonly MacShellRestoreDispositionRow[], facts: ClassifiedMacShellRestoreFacts): MacShellRestoreDisposition => decideRow(
           table,
           (candidate) =>
             candidate.hasRestorableItems === facts.hasRestorableItems
@@ -398,14 +317,12 @@ export const MAC_SHELL_RESTORE_DISPOSITION_CHIPS: CompositeChip<
               candidate.isManualRestoreMode === undefined
               || candidate.isManualRestoreMode === facts.isManualRestoreMode
             ),
-        ).disposition,
-    ),
-  ],
-);
+        ).disposition)(table, stage0);
+}
 
 // ---------------------------------------------------------------------------
 // 4. Mac Shell Host Draft Save Route
-//    Chip Spec §2.1 Cold Slot = readonly MacShellDraftSaveRouteRow[]
+//    Table-driven UI policy (direct decideRow)
 // ---------------------------------------------------------------------------
 
 export type MacShellDraftSaveAction =
@@ -422,7 +339,7 @@ export interface MacShellDraftSaveRouteRow {
   readonly action: MacShellDraftSaveAction;
 }
 
-// @table:decisions module=mac_app_shell_chips object=MacShellHostDraftSaveRoute
+// @table:decisions module=mac_app_shell_policy object=MacShellHostDraftSaveRoute
 export const MAC_SHELL_DRAFT_SAVE_ROUTE_TABLE: readonly MacShellDraftSaveRouteRow[] =
   Object.freeze([
     {
@@ -470,44 +387,19 @@ interface ClassifiedMacShellDraftSaveFacts {
   readonly connectAfterSave: boolean;
 }
 
-export const MAC_SHELL_DRAFT_SAVE_ROUTE_CHIPS: CompositeChip<
-  readonly MacShellDraftSaveRouteRow[],
-  MacShellDraftSaveRouteHotInput,
-  MacShellDraftSaveAction
-> = bindTypedChips(
-  'mac_app_shell.draft_save_route.chips',
-  'mac_host_draft_save_facts',
-  'mac_host_draft_save_action',
-  [
-    chip<
-      readonly MacShellDraftSaveRouteRow[],
-      MacShellDraftSaveRouteHotInput,
-      ClassifiedMacShellDraftSaveFacts
-    >(
-      'classify_mac_host_draft_save_facts',
-      'mac_host_draft_save_facts',
-      'classified_mac_host_draft_save_facts',
-      'Pure',
-      (_table, input) => ({
+export function decideMacShellDraftSaveRoute(
+  table: readonly MacShellDraftSaveRouteRow[],
+  input: MacShellDraftSaveRouteHotInput,
+): MacShellDraftSaveAction {
+  const stage0: ClassifiedMacShellDraftSaveFacts = ((input: MacShellDraftSaveRouteHotInput): ClassifiedMacShellDraftSaveFacts => ({
         hasRequiredEndpointAndSession:
           input.bridgeHost.trim().length > 0 && input.sessionName.trim().length > 0,
         isEditingExistingHost:
           typeof input.editingHostId === 'string'
           && input.editingHostId.trim().length > 0,
         connectAfterSave: input.connectAfterSave,
-      }),
-    ),
-    chip<
-      readonly MacShellDraftSaveRouteRow[],
-      ClassifiedMacShellDraftSaveFacts,
-      MacShellDraftSaveAction
-    >(
-      'decide_mac_host_draft_save_action',
-      'classified_mac_host_draft_save_facts',
-      'mac_host_draft_save_action',
-      'Pure',
-      (table, facts) =>
-        decideRow(
+      }))(input);
+  return ((table: readonly MacShellDraftSaveRouteRow[], facts: ClassifiedMacShellDraftSaveFacts): MacShellDraftSaveAction => decideRow(
           table,
           (candidate) =>
             candidate.hasRequiredEndpointAndSession
@@ -520,7 +412,5 @@ export const MAC_SHELL_DRAFT_SAVE_ROUTE_CHIPS: CompositeChip<
               candidate.connectAfterSave === undefined
               || candidate.connectAfterSave === facts.connectAfterSave
             ),
-        ).action,
-    ),
-  ],
-);
+        ).action)(table, stage0);
+}

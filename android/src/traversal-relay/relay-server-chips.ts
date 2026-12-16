@@ -22,7 +22,7 @@ export type RelayHttpAuthGateAction =
   | 'authenticate-bearer-and-validate-body'
   | 'authenticate-bearer-only';
 
-type RelayHttpAuthGateRow = {
+export type RelayHttpAuthGateRow = {
   readonly isOptionsPreflight: boolean;
   readonly hasMatchedRoute: boolean | undefined;
   readonly authMode: RelayHttpAuthMode | undefined;
@@ -31,7 +31,7 @@ type RelayHttpAuthGateRow = {
 };
 
 // @table:decisions module=relay_server_chips object=RelayHttpRouteAdmission
-export const RELAY_HTTP_AUTH_GATE_TABLE: readonly RelayHttpAuthGateRow[] = [
+export const RELAY_HTTP_AUTH_GATE_TABLE: readonly RelayHttpAuthGateRow[] = Object.freeze([
   {
     isOptionsPreflight: true,
     hasMatchedRoute: undefined,
@@ -73,8 +73,7 @@ export const RELAY_HTTP_AUTH_GATE_TABLE: readonly RelayHttpAuthGateRow[] = [
     authMode: 'bearer-strict',
     requiresBodySchema: false,
     action: 'authenticate-bearer-only',
-  },
-];
+  },]);
 
 export interface RelayHttpAuthGateInput {
   readonly method: string;
@@ -83,7 +82,7 @@ export interface RelayHttpAuthGateInput {
 }
 
 export const RELAY_HTTP_AUTH_GATE_CHIPS: CompositeChip<
-  undefined,
+  typeof RELAY_HTTP_AUTH_GATE_TABLE,
   RelayHttpAuthGateInput,
   RelayHttpAuthGateAction
 > = bindTypedChips(
@@ -92,7 +91,7 @@ export const RELAY_HTTP_AUTH_GATE_CHIPS: CompositeChip<
   'http_auth_gate_action',
   [
     chip<
-      undefined,
+      typeof RELAY_HTTP_AUTH_GATE_TABLE,
       RelayHttpAuthGateInput,
       {
         readonly isOptionsPreflight: boolean;
@@ -113,7 +112,7 @@ export const RELAY_HTTP_AUTH_GATE_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof RELAY_HTTP_AUTH_GATE_TABLE,
       {
         readonly isOptionsPreflight: boolean;
         readonly hasMatchedRoute: boolean;
@@ -126,7 +125,7 @@ export const RELAY_HTTP_AUTH_GATE_CHIPS: CompositeChip<
       'normalized_http_auth_context',
       'http_auth_gate_action',
       'Pure',
-      (_ctx, facts) => decideRow(RELAY_HTTP_AUTH_GATE_TABLE, (row) => (
+      (table, facts) => decideRow(table, (row) => (
         row.isOptionsPreflight === facts.isOptionsPreflight
         && (row.hasMatchedRoute === undefined || row.hasMatchedRoute === facts.hasMatchedRoute)
         && (row.authMode === undefined || row.authMode === facts.authMode)
@@ -148,14 +147,14 @@ export type RelayHostRegistrationAction =
   | 'replace-existing-host-and-register'
   | 'register-fresh-host';
 
-type RelayHostRegistrationRow = {
+export type RelayHostRegistrationRow = {
   readonly validRegistration: boolean;
   readonly hasExistingHost: boolean | undefined;
   readonly action: RelayHostRegistrationAction;
 };
 
 // @table:decisions module=relay_server_chips object=RelayHostRegistrationAdmission
-export const RELAY_HOST_REGISTRATION_TABLE: readonly RelayHostRegistrationRow[] = [
+export const RELAY_HOST_REGISTRATION_TABLE: readonly RelayHostRegistrationRow[] = Object.freeze([
   {
     validRegistration: false,
     hasExistingHost: undefined,
@@ -170,8 +169,7 @@ export const RELAY_HOST_REGISTRATION_TABLE: readonly RelayHostRegistrationRow[] 
     validRegistration: true,
     hasExistingHost: false,
     action: 'register-fresh-host',
-  },
-];
+  },]);
 
 export interface RelayHostRegistrationChipInput {
   readonly isAuthenticated: boolean;
@@ -181,7 +179,7 @@ export interface RelayHostRegistrationChipInput {
 }
 
 export const RELAY_HOST_REGISTRATION_ADMIT_CHIPS: CompositeChip<
-  undefined,
+  typeof RELAY_HOST_REGISTRATION_TABLE,
   RelayHostRegistrationChipInput,
   RelayHostRegistrationAction
 > = bindTypedChips(
@@ -190,7 +188,7 @@ export const RELAY_HOST_REGISTRATION_ADMIT_CHIPS: CompositeChip<
   'host_ws_registration_action',
   [
     chip<
-      undefined,
+      typeof RELAY_HOST_REGISTRATION_TABLE,
       RelayHostRegistrationChipInput,
       { readonly validRegistration: boolean; readonly hasExistingHost: boolean }
     >(
@@ -207,7 +205,7 @@ export const RELAY_HOST_REGISTRATION_ADMIT_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof RELAY_HOST_REGISTRATION_TABLE,
       { readonly validRegistration: boolean; readonly hasExistingHost: boolean },
       RelayHostRegistrationAction
     >(
@@ -215,7 +213,7 @@ export const RELAY_HOST_REGISTRATION_ADMIT_CHIPS: CompositeChip<
       'validated_host_registration',
       'host_ws_registration_action',
       'Pure',
-      (_ctx, facts) => decideRow(RELAY_HOST_REGISTRATION_TABLE, (row) => (
+      (table, facts) => decideRow(table, (row) => (
         row.validRegistration === facts.validRegistration
         && (row.hasExistingHost === undefined || row.hasExistingHost === facts.hasExistingHost)
       )).action,
@@ -236,7 +234,7 @@ export type RelayClientPeerAdmitAction =
   | 'resume-idle-lease'
   | 'allocate-new-peer';
 
-type RelayClientPeerAdmitRow = {
+export type RelayClientPeerAdmitRow = {
   readonly isAuthenticated: boolean;
   readonly hasHostId: boolean | undefined;
   readonly hasDeviceId: boolean | undefined;
@@ -248,7 +246,7 @@ type RelayClientPeerAdmitRow = {
 };
 
 // @table:decisions module=relay_server_chips object=RelayClientPeerLeaseResolution
-export const RELAY_CLIENT_PEER_ADMIT_TABLE: readonly RelayClientPeerAdmitRow[] = [
+export const RELAY_CLIENT_PEER_ADMIT_TABLE: readonly RelayClientPeerAdmitRow[] = Object.freeze([
   {
     isAuthenticated: false,
     hasHostId: undefined,
@@ -318,8 +316,7 @@ export const RELAY_CLIENT_PEER_ADMIT_TABLE: readonly RelayClientPeerAdmitRow[] =
     hasResumableIdlePeer: false,
     action: 'allocate-new-peer',
     rejectCloseCode: null,
-  },
-];
+  },]);
 
 export interface RelayClientPeerAdmitInput {
   readonly isAuthenticated: boolean;
@@ -338,7 +335,7 @@ export interface RelayClientPeerAdmitOutput {
 }
 
 export const RELAY_CLIENT_PEER_ADMIT_CHIPS: CompositeChip<
-  undefined,
+  typeof RELAY_CLIENT_PEER_ADMIT_TABLE,
   RelayClientPeerAdmitInput,
   RelayClientPeerAdmitOutput
 > = bindTypedChips(
@@ -347,7 +344,7 @@ export const RELAY_CLIENT_PEER_ADMIT_CHIPS: CompositeChip<
   'client_peer_lease_decision',
   [
     chip<
-      undefined,
+      typeof RELAY_CLIENT_PEER_ADMIT_TABLE,
       RelayClientPeerAdmitInput,
       {
         readonly isAuthenticated: boolean;
@@ -377,7 +374,7 @@ export const RELAY_CLIENT_PEER_ADMIT_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof RELAY_CLIENT_PEER_ADMIT_TABLE,
       {
         readonly isAuthenticated: boolean;
         readonly trimmedHostId: string;
@@ -393,8 +390,8 @@ export const RELAY_CLIENT_PEER_ADMIT_CHIPS: CompositeChip<
       'normalized_client_peer_facts',
       'client_peer_lease_decision',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(RELAY_CLIENT_PEER_ADMIT_TABLE, (candidate) => (
+      (table, facts) => {
+        const row = decideRow(table, (candidate) => (
           candidate.isAuthenticated === facts.isAuthenticated
           && (candidate.hasHostId === undefined || candidate.hasHostId === facts.hasHostId)
           && (candidate.hasDeviceId === undefined || candidate.hasDeviceId === facts.hasDeviceId)
@@ -446,7 +443,7 @@ export type RelayHostEnvelopeRouteAction =
   | 'forward-signal-to-open-peer'
   | 'drop-unhandled-envelope';
 
-type RelayHostEnvelopeRouteRow = {
+export type RelayHostEnvelopeRouteRow = {
   readonly isCurrentHostSocket: boolean;
   readonly isDirectoryUpdate: boolean | undefined;
   readonly hasTargetPeerClient: boolean | undefined;
@@ -456,7 +453,7 @@ type RelayHostEnvelopeRouteRow = {
 };
 
 // @table:decisions module=relay_server_chips object=RelayHostEnvelopeRoute
-export const RELAY_HOST_ENVELOPE_ROUTE_TABLE: readonly RelayHostEnvelopeRouteRow[] = [
+export const RELAY_HOST_ENVELOPE_ROUTE_TABLE: readonly RelayHostEnvelopeRouteRow[] = Object.freeze([
   {
     isCurrentHostSocket: false,
     isDirectoryUpdate: undefined,
@@ -504,8 +501,7 @@ export const RELAY_HOST_ENVELOPE_ROUTE_TABLE: readonly RelayHostEnvelopeRouteRow
     isPeerClose: false,
     isForwardableOpenSignal: false,
     action: 'drop-unhandled-envelope',
-  },
-];
+  },]);
 
 export interface RelayHostEnvelopeRouteInput {
   readonly isCurrentHostSocket: boolean;
@@ -517,7 +513,7 @@ export interface RelayHostEnvelopeRouteInput {
 }
 
 export const RELAY_HOST_ENVELOPE_ROUTE_CHIPS: CompositeChip<
-  undefined,
+  typeof RELAY_HOST_ENVELOPE_ROUTE_TABLE,
   RelayHostEnvelopeRouteInput,
   RelayHostEnvelopeRouteAction
 > = bindTypedChips(
@@ -526,7 +522,7 @@ export const RELAY_HOST_ENVELOPE_ROUTE_CHIPS: CompositeChip<
   'host_envelope_route_action',
   [
     chip<
-      undefined,
+      typeof RELAY_HOST_ENVELOPE_ROUTE_TABLE,
       RelayHostEnvelopeRouteInput,
       {
         readonly isCurrentHostSocket: boolean;
@@ -552,7 +548,7 @@ export const RELAY_HOST_ENVELOPE_ROUTE_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof RELAY_HOST_ENVELOPE_ROUTE_TABLE,
       {
         readonly isCurrentHostSocket: boolean;
         readonly isDirectoryUpdate: boolean;
@@ -566,7 +562,7 @@ export const RELAY_HOST_ENVELOPE_ROUTE_CHIPS: CompositeChip<
       'classified_host_envelope',
       'host_envelope_route_action',
       'Pure',
-      (_ctx, facts) => decideRow(RELAY_HOST_ENVELOPE_ROUTE_TABLE, (row) => (
+      (table, facts) => decideRow(table, (row) => (
         row.isCurrentHostSocket === facts.isCurrentHostSocket
         && (row.isDirectoryUpdate === undefined || row.isDirectoryUpdate === facts.isDirectoryUpdate)
         && (

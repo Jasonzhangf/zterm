@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TERMINAL_IME_KEY_ROUTE_CHIPS,
+  decideTerminalImeKeyRoute,
   TERMINAL_IME_KEY_ROUTE_TABLE,
-  TERMINAL_IME_SESSION_EMIT_CHIPS,
+  decideTerminalImeSessionEmit,
   TERMINAL_IME_SESSION_EMIT_TABLE,
-  TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS,
+  decideTerminalKeyboardShellHeight,
   TERMINAL_KEYBOARD_SHELL_HEIGHT_TABLE,
-  TERMINAL_KEYBOARD_TOGGLE_CHIPS,
+  decideTerminalKeyboardToggle,
   TERMINAL_KEYBOARD_TOGGLE_TABLE,
   type TerminalImeKeyRouteRow,
   type TerminalImeSessionEmitRow,
   type TerminalKeyboardShellHeightRow,
   type TerminalKeyboardToggleRow,
-} from './terminal-keyboard-viewport-chips';
+} from './terminal-keyboard-viewport-policy';
 
 describe('Wave 16 Android Terminal Keyboard Viewport & IME Chip Spec Circuits', () => {
   it('retains pre-IME stable shell height on Android overlay and switches to current layout via Cold-Table swap', () => {
@@ -26,8 +26,7 @@ describe('Wave 16 Android Terminal Keyboard Viewport & IME Chip Spec Circuits', 
       currentLayoutViewportHeight: 540,
     };
     expect(
-      TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS.run(
-        TERMINAL_KEYBOARD_SHELL_HEIGHT_TABLE,
+      decideTerminalKeyboardShellHeight(TERMINAL_KEYBOARD_SHELL_HEIGHT_TABLE,
         hotInput,
       ),
     ).toEqual({
@@ -47,8 +46,7 @@ describe('Wave 16 Android Terminal Keyboard Viewport & IME Chip Spec Circuits', 
         ),
       );
     expect(
-      TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS.run(
-        preferCurrentLayoutTable,
+      decideTerminalKeyboardShellHeight(preferCurrentLayoutTable,
         hotInput,
       ),
     ).toEqual({
@@ -57,9 +55,7 @@ describe('Wave 16 Android Terminal Keyboard Viewport & IME Chip Spec Circuits', 
       shellHeight: 540,
       syncStableHeight: false,
     });
-    expect(
-      TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS.inspect().graph.nodes,
-    ).toHaveLength(2);
+    expect(typeof decideTerminalKeyboardShellHeight).toBe('function');
   });
 
   it('toggles Android IME hide when visible and flips toggle direction via Cold-Table swap', () => {
@@ -71,8 +67,7 @@ describe('Wave 16 Android Terminal Keyboard Viewport & IME Chip Spec Circuits', 
       quickBarEditorFocused: true,
     };
     expect(
-      TERMINAL_KEYBOARD_TOGGLE_CHIPS.run(
-        TERMINAL_KEYBOARD_TOGGLE_TABLE,
+      decideTerminalKeyboardToggle(TERMINAL_KEYBOARD_TOGGLE_TABLE,
         hotInput,
       ),
     ).toEqual({
@@ -95,7 +90,7 @@ describe('Wave 16 Android Terminal Keyboard Viewport & IME Chip Spec Circuits', 
       ),
     );
     expect(
-      TERMINAL_KEYBOARD_TOGGLE_CHIPS.run(reFocusImeTable, hotInput),
+      decideTerminalKeyboardToggle(reFocusImeTable, hotInput),
     ).toEqual({
       action: 'show-android-ime',
       nextRequested: true,
@@ -111,8 +106,7 @@ describe('Wave 16 Android Terminal Keyboard Viewport & IME Chip Spec Circuits', 
       quickBarEditorFocused: true,
     };
     expect(
-      TERMINAL_IME_SESSION_EMIT_CHIPS.run(
-        TERMINAL_IME_SESSION_EMIT_TABLE,
+      decideTerminalImeSessionEmit(TERMINAL_IME_SESSION_EMIT_TABLE,
         hotInput,
       ),
     ).toEqual({
@@ -134,7 +128,7 @@ describe('Wave 16 Android Terminal Keyboard Viewport & IME Chip Spec Circuits', 
         ),
       );
     expect(
-      TERMINAL_IME_SESSION_EMIT_CHIPS.run(passthroughQuickBarTable, hotInput),
+      decideTerminalImeSessionEmit(passthroughQuickBarTable, hotInput),
     ).toEqual({
       shouldEmit: true,
       dropReason: null,
@@ -152,7 +146,7 @@ describe('Wave 16 Android Terminal Keyboard Viewport & IME Chip Spec Circuits', 
       hasTerminalKeySequence: true,
     };
     expect(
-      TERMINAL_IME_KEY_ROUTE_CHIPS.run(TERMINAL_IME_KEY_ROUTE_TABLE, hotInput),
+      decideTerminalImeKeyRoute(TERMINAL_IME_KEY_ROUTE_TABLE, hotInput),
     ).toBe('ignore-meta-shortcut');
 
     const allowMetaTerminalKeyTable: readonly TerminalImeKeyRouteRow[] =
@@ -165,7 +159,7 @@ describe('Wave 16 Android Terminal Keyboard Viewport & IME Chip Spec Circuits', 
         ),
       );
     expect(
-      TERMINAL_IME_KEY_ROUTE_CHIPS.run(allowMetaTerminalKeyTable, hotInput),
+      decideTerminalImeKeyRoute(allowMetaTerminalKeyTable, hotInput),
     ).toBe('emit-terminal-key');
   });
 });

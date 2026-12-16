@@ -89,7 +89,7 @@ export type FileDownloadStartAdmissionAction =
   | 'start-binary-fast-path'
   | 'start-chunked-ws-download';
 
-type FileDownloadStartAdmissionRow = {
+export type FileDownloadStartAdmissionRow = {
   readonly disposed: boolean;
   readonly generationMismatch: boolean | undefined;
   readonly scopeMismatch: boolean | undefined;
@@ -98,7 +98,7 @@ type FileDownloadStartAdmissionRow = {
 };
 
 // @table:decisions module=file_transfer_session_chips object=FileDownloadStartAdmission
-export const FILE_DOWNLOAD_START_ADMISSION_TABLE: readonly FileDownloadStartAdmissionRow[] = [
+export const FILE_DOWNLOAD_START_ADMISSION_TABLE: readonly FileDownloadStartAdmissionRow[] = Object.freeze([
   {
     disposed: true,
     generationMismatch: undefined,
@@ -133,8 +133,7 @@ export const FILE_DOWNLOAD_START_ADMISSION_TABLE: readonly FileDownloadStartAdmi
     scopeMismatch: false,
     canUseBinaryFastPath: false,
     action: 'start-chunked-ws-download',
-  },
-];
+  },]);
 
 export interface FileDownloadStartAdmissionInput {
   readonly disposed: boolean;
@@ -148,7 +147,7 @@ export interface FileDownloadStartAdmissionInput {
 }
 
 export const FILE_DOWNLOAD_START_ADMISSION_CHIPS: CompositeChip<
-  undefined,
+  typeof FILE_DOWNLOAD_START_ADMISSION_TABLE,
   FileDownloadStartAdmissionInput,
   FileDownloadStartAdmissionAction
 > = bindTypedChips(
@@ -157,7 +156,7 @@ export const FILE_DOWNLOAD_START_ADMISSION_CHIPS: CompositeChip<
   'download_start_admission',
   [
     chip<
-      undefined,
+      typeof FILE_DOWNLOAD_START_ADMISSION_TABLE,
       FileDownloadStartAdmissionInput,
       {
         readonly disposed: boolean;
@@ -183,7 +182,7 @@ export const FILE_DOWNLOAD_START_ADMISSION_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof FILE_DOWNLOAD_START_ADMISSION_TABLE,
       {
         readonly disposed: boolean;
         readonly generationMismatch: boolean;
@@ -196,7 +195,7 @@ export const FILE_DOWNLOAD_START_ADMISSION_CHIPS: CompositeChip<
       'normalized_download_start_guards',
       'download_start_admission',
       'Pure',
-      (_ctx, facts) => decideRow(FILE_DOWNLOAD_START_ADMISSION_TABLE, (row) => (
+      (table, facts) => decideRow(table, (row) => (
         row.disposed === facts.disposed
         && (row.generationMismatch === undefined || row.generationMismatch === facts.generationMismatch)
         && (row.scopeMismatch === undefined || row.scopeMismatch === facts.scopeMismatch)
@@ -217,7 +216,7 @@ export type FilePreviewChunkAdmissionAction =
   | 'fail-exceeds-limit'
   | 'accept-preview-chunk';
 
-type FilePreviewChunkAdmissionRow = {
+export type FilePreviewChunkAdmissionRow = {
   readonly boundsValid: boolean;
   readonly countConsistent: boolean | undefined;
   readonly decodeValid: boolean | undefined;
@@ -226,7 +225,7 @@ type FilePreviewChunkAdmissionRow = {
 };
 
 // @table:decisions module=file_transfer_session_chips object=FilePreviewChunkAdmission
-export const FILE_PREVIEW_CHUNK_ADMISSION_TABLE: readonly FilePreviewChunkAdmissionRow[] = [
+export const FILE_PREVIEW_CHUNK_ADMISSION_TABLE: readonly FilePreviewChunkAdmissionRow[] = Object.freeze([
   {
     boundsValid: false,
     countConsistent: undefined,
@@ -261,8 +260,7 @@ export const FILE_PREVIEW_CHUNK_ADMISSION_TABLE: readonly FilePreviewChunkAdmiss
     decodeValid: true,
     withinByteBudget: true,
     action: 'accept-preview-chunk',
-  },
-];
+  },]);
 
 export interface FilePreviewChunkAdmissionInput {
   readonly chunkIndex: number;
@@ -292,8 +290,13 @@ interface NormalizedPreviewChunkFacts {
   readonly withinByteBudget: boolean;
 }
 
+export const FILE_PREVIEW_CHUNK_COLD_SLOT = Object.freeze({
+  table: FILE_PREVIEW_CHUNK_ADMISSION_TABLE,
+  maxPreviewBytes: TEXT_PREVIEW_MAX_BYTES,
+});
+
 export const FILE_PREVIEW_CHUNK_ADMISSION_CHIPS: CompositeChip<
-  undefined,
+  typeof FILE_PREVIEW_CHUNK_COLD_SLOT,
   FilePreviewChunkAdmissionInput,
   FilePreviewChunkAdmissionOutput
 > = bindTypedChips(
@@ -301,12 +304,13 @@ export const FILE_PREVIEW_CHUNK_ADMISSION_CHIPS: CompositeChip<
   'preview_chunk_frame',
   'preview_chunk_admission',
   [
-    chip<undefined, FilePreviewChunkAdmissionInput, NormalizedPreviewChunkFacts>(
+    chip<
+      typeof FILE_PREVIEW_CHUNK_COLD_SLOT, FilePreviewChunkAdmissionInput, NormalizedPreviewChunkFacts>(
       'inspect_preview_chunk',
       'preview_chunk_frame',
       'normalized_preview_chunk',
       'Pure',
-      (_ctx, input) => {
+      (ctx, input) => {
         const boundsValid =
           Number.isInteger(input.chunkIndex)
           && input.chunkIndex >= 0
@@ -331,7 +335,7 @@ export const FILE_PREVIEW_CHUNK_ADMISSION_CHIPS: CompositeChip<
           const decoded = decodeBase64Bytes(input.dataBase64);
           const nextReceivedBytes =
             input.currentReceivedBytes + decoded.length - input.previousChunkBytes;
-          const budget = input.maxPreviewBytes ?? TEXT_PREVIEW_MAX_BYTES;
+          const budget = input.maxPreviewBytes ?? ctx.maxPreviewBytes;
           return {
             chunkIndex: input.chunkIndex,
             boundsValid: true,
@@ -356,13 +360,14 @@ export const FILE_PREVIEW_CHUNK_ADMISSION_CHIPS: CompositeChip<
         }
       },
     ),
-    chip<undefined, NormalizedPreviewChunkFacts, FilePreviewChunkAdmissionOutput>(
+    chip<
+      typeof FILE_PREVIEW_CHUNK_COLD_SLOT, NormalizedPreviewChunkFacts, FilePreviewChunkAdmissionOutput>(
       'decide_preview_chunk_admission',
       'normalized_preview_chunk',
       'preview_chunk_admission',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(FILE_PREVIEW_CHUNK_ADMISSION_TABLE, (candidate) => (
+      (ctx, facts) => {
+        const row = decideRow(ctx.table, (candidate) => (
           candidate.boundsValid === facts.boundsValid
           && (candidate.countConsistent === undefined || candidate.countConsistent === facts.countConsistent)
           && (candidate.decodeValid === undefined || candidate.decodeValid === facts.decodeValid)
@@ -402,7 +407,7 @@ export type FileDownloadChunkAdmissionAction =
   | 'reject-decode-error'
   | 'accept-download-chunk';
 
-type FileDownloadChunkAdmissionRow = {
+export type FileDownloadChunkAdmissionRow = {
   readonly hasActiveAssembly: boolean;
   readonly boundsValid: boolean | undefined;
   readonly countConsistent: boolean | undefined;
@@ -413,7 +418,7 @@ type FileDownloadChunkAdmissionRow = {
 };
 
 // @table:decisions module=file_transfer_session_chips object=FileDownloadChunkAdmission
-export const FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE: readonly FileDownloadChunkAdmissionRow[] = [
+export const FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE: readonly FileDownloadChunkAdmissionRow[] = Object.freeze([
   {
     hasActiveAssembly: false,
     boundsValid: undefined,
@@ -476,8 +481,7 @@ export const FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE: readonly FileDownloadChunkAdmi
     duplicateMatches: undefined,
     decodeValid: true,
     action: 'accept-download-chunk',
-  },
-];
+  },]);
 
 export interface FileDownloadChunkAdmissionInput {
   readonly hasActiveAssembly: boolean;
@@ -494,7 +498,7 @@ export interface FileDownloadChunkAdmissionOutput {
 }
 
 export const FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS: CompositeChip<
-  undefined,
+  typeof FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE,
   FileDownloadChunkAdmissionInput,
   FileDownloadChunkAdmissionOutput
 > = bindTypedChips(
@@ -503,7 +507,7 @@ export const FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS: CompositeChip<
   'download_chunk_admission',
   [
     chip<
-      undefined,
+      typeof FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE,
       FileDownloadChunkAdmissionInput,
       {
         readonly hasActiveAssembly: boolean;
@@ -577,7 +581,7 @@ export const FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE,
       {
         readonly hasActiveAssembly: boolean;
         readonly boundsValid: boolean;
@@ -593,8 +597,8 @@ export const FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS: CompositeChip<
       'normalized_download_chunk',
       'download_chunk_admission',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(FILE_DOWNLOAD_CHUNK_ADMISSION_TABLE, (candidate) => (
+      (table, facts) => {
+        const row = decideRow(table, (candidate) => (
           candidate.hasActiveAssembly === facts.hasActiveAssembly
           && (candidate.boundsValid === undefined || candidate.boundsValid === facts.boundsValid)
           && (candidate.countConsistent === undefined || candidate.countConsistent === facts.countConsistent)
@@ -629,7 +633,7 @@ export type FileDownloadCompletionPolicyOutcome =
   | 'fail-payload-size-mismatch'
   | 'integrity-ok';
 
-type FileDownloadCompletionPolicyRow = {
+export type FileDownloadCompletionPolicyRow = {
   readonly missingChunks: boolean;
   readonly sourceSizeChanged: boolean | undefined;
   readonly payloadSizeMismatch: boolean | undefined;
@@ -637,7 +641,7 @@ type FileDownloadCompletionPolicyRow = {
 };
 
 // @table:decisions module=file_transfer_session_chips object=FileDownloadCompletionPolicy
-export const FILE_DOWNLOAD_COMPLETION_POLICY_TABLE: readonly FileDownloadCompletionPolicyRow[] = [
+export const FILE_DOWNLOAD_COMPLETION_POLICY_TABLE: readonly FileDownloadCompletionPolicyRow[] = Object.freeze([
   {
     missingChunks: true,
     sourceSizeChanged: undefined,
@@ -661,8 +665,7 @@ export const FILE_DOWNLOAD_COMPLETION_POLICY_TABLE: readonly FileDownloadComplet
     sourceSizeChanged: false,
     payloadSizeMismatch: false,
     outcome: 'integrity-ok',
-  },
-];
+  },]);
 
 export interface FileDownloadCompletionIntegrityOutput {
   readonly outcome: FileDownloadCompletionPolicyOutcome;
@@ -670,7 +673,7 @@ export interface FileDownloadCompletionIntegrityOutput {
 }
 
 export const FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS: CompositeChip<
-  undefined,
+  typeof FILE_DOWNLOAD_COMPLETION_POLICY_TABLE,
   DownloadCompletionIntegrityInput,
   FileDownloadCompletionIntegrityOutput
 > = bindTypedChips(
@@ -679,7 +682,7 @@ export const FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS: CompositeChip<
   'download_completion_integrity',
   [
     chip<
-      undefined,
+      typeof FILE_DOWNLOAD_COMPLETION_POLICY_TABLE,
       DownloadCompletionIntegrityInput,
       {
         readonly missingChunks: boolean;
@@ -705,7 +708,7 @@ export const FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof FILE_DOWNLOAD_COMPLETION_POLICY_TABLE,
       {
         readonly missingChunks: boolean;
         readonly sourceSizeChanged: boolean;
@@ -719,8 +722,8 @@ export const FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS: CompositeChip<
       'evaluated_completion_invariants',
       'download_completion_integrity',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(FILE_DOWNLOAD_COMPLETION_POLICY_TABLE, (candidate) => (
+      (table, facts) => {
+        const row = decideRow(table, (candidate) => (
           candidate.missingChunks === facts.missingChunks
           && (candidate.sourceSizeChanged === undefined || candidate.sourceSizeChanged === facts.sourceSizeChanged)
           && (
@@ -771,7 +774,7 @@ export const FILE_DOWNLOAD_COMPLETION_VALIDATION_TABLE = Object.freeze([
 export function validateCompletedSessionDownload(
   input: DownloadCompletionIntegrityInput,
 ): string | null {
-  return FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS.run(undefined, input).errorMessage;
+  return FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS.run(FILE_DOWNLOAD_COMPLETION_POLICY_TABLE, input).errorMessage;
 }
 
 // ---------------------------------------------------------------------------

@@ -277,7 +277,7 @@ export type ZoomCaptureHysteresisMode =
   | 'retain-sticky-zoom'
   | 'remain-unity';
 
-type ZoomCaptureHysteresisRow = {
+export type ZoomCaptureHysteresisRow = {
   readonly crossesEngageThreshold: boolean;
   readonly belowReleaseThreshold: boolean | undefined;
   readonly hasStickyPrevious: boolean | undefined;
@@ -285,7 +285,7 @@ type ZoomCaptureHysteresisRow = {
 };
 
 // @table:decisions module=remote_window_video_quality_chips object=RemoteWindowZoomCapturePolicy
-export const REMOTE_WINDOW_ZOOM_CAPTURE_TABLE: readonly ZoomCaptureHysteresisRow[] = [
+export const REMOTE_WINDOW_ZOOM_CAPTURE_TABLE: readonly ZoomCaptureHysteresisRow[] = Object.freeze([
   {
     crossesEngageThreshold: true,
     belowReleaseThreshold: undefined,
@@ -309,8 +309,7 @@ export const REMOTE_WINDOW_ZOOM_CAPTURE_TABLE: readonly ZoomCaptureHysteresisRow
     belowReleaseThreshold: false,
     hasStickyPrevious: false,
     mode: 'remain-unity',
-  },
-];
+  },]);
 
 export interface ZoomCaptureFactorChipInput {
   readonly previousFactor: number;
@@ -322,8 +321,16 @@ export interface ZoomCaptureFactorChipOutput {
   readonly factor: number;
 }
 
+export const REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT = Object.freeze({
+  table: REMOTE_WINDOW_ZOOM_CAPTURE_TABLE,
+  engageScale: REMOTE_WINDOW_ZOOM_CAPTURE_ENGAGE_SCALE,
+  releaseScale: REMOTE_WINDOW_ZOOM_CAPTURE_RELEASE_SCALE,
+  maxFactor: REMOTE_WINDOW_ZOOM_CAPTURE_MAX_FACTOR,
+  minStickyFactor: 2,
+});
+
 export const REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS: CompositeChip<
-  undefined,
+  typeof REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT,
   ZoomCaptureFactorChipInput,
   ZoomCaptureFactorChipOutput
 > = bindTypedChips(
@@ -332,7 +339,7 @@ export const REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS: CompositeChip<
   'zoom_capture_factor_decision',
   [
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT,
       ZoomCaptureFactorChipInput,
       {
         readonly scale: number;
@@ -346,19 +353,19 @@ export const REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS: CompositeChip<
       'zoom_scale_observation',
       'normalized_zoom_hysteresis',
       'Pure',
-      (_ctx, input) => {
+      (ctx, input) => {
         const scale = Number.isFinite(input.zoomScale) ? input.zoomScale : 1;
         return {
           scale,
           previousFactor: input.previousFactor,
-          crossesEngageThreshold: scale >= REMOTE_WINDOW_ZOOM_CAPTURE_ENGAGE_SCALE,
-          belowReleaseThreshold: scale < REMOTE_WINDOW_ZOOM_CAPTURE_RELEASE_SCALE,
-          hasStickyPrevious: Number.isFinite(input.previousFactor) && input.previousFactor >= 2,
+          crossesEngageThreshold: scale >= ctx.engageScale,
+          belowReleaseThreshold: scale < ctx.releaseScale,
+          hasStickyPrevious: Number.isFinite(input.previousFactor) && input.previousFactor >= ctx.minStickyFactor,
         };
       },
     ),
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT,
       {
         readonly scale: number;
         readonly previousFactor: number;
@@ -372,8 +379,8 @@ export const REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS: CompositeChip<
       'normalized_zoom_hysteresis',
       'zoom_capture_factor_decision',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(REMOTE_WINDOW_ZOOM_CAPTURE_TABLE, (candidate) => (
+      (ctx, facts) => {
+        const row = decideRow(ctx.table, (candidate) => (
           candidate.crossesEngageThreshold === facts.crossesEngageThreshold
           && (
             candidate.belowReleaseThreshold === undefined
@@ -386,9 +393,9 @@ export const REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS: CompositeChip<
         ));
         const factor =
           row.mode === 'engage-zoom-factor'
-            ? Math.min(REMOTE_WINDOW_ZOOM_CAPTURE_MAX_FACTOR, Math.max(1, Math.floor(facts.scale)))
+            ? Math.min(ctx.maxFactor, Math.max(1, Math.floor(facts.scale)))
             : row.mode === 'retain-sticky-zoom'
-              ? Math.min(REMOTE_WINDOW_ZOOM_CAPTURE_MAX_FACTOR, Math.max(2, facts.previousFactor))
+              ? Math.min(ctx.maxFactor, Math.max(ctx.minStickyFactor, facts.previousFactor))
               : 1;
         return { mode: row.mode, factor };
       },
@@ -400,7 +407,7 @@ export const REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS: CompositeChip<
 // 2. Video Pressure Classification (@table:decisions + CompositeChip)
 // ---------------------------------------------------------------------------
 
-type VideoPressureClassificationRow = {
+export type VideoPressureClassificationRow = {
   readonly hasPacketLossPressure: boolean;
   readonly hasRenderPressure: boolean | undefined;
   readonly hasLatencyPressure: boolean | undefined;
@@ -409,7 +416,7 @@ type VideoPressureClassificationRow = {
 };
 
 // @table:decisions module=remote_window_video_quality_chips object=RemoteWindowVideoPressureClassification
-export const REMOTE_WINDOW_VIDEO_PRESSURE_TABLE: readonly VideoPressureClassificationRow[] = [
+export const REMOTE_WINDOW_VIDEO_PRESSURE_TABLE: readonly VideoPressureClassificationRow[] = Object.freeze([
   {
     hasPacketLossPressure: true,
     hasRenderPressure: undefined,
@@ -437,8 +444,7 @@ export const REMOTE_WINDOW_VIDEO_PRESSURE_TABLE: readonly VideoPressureClassific
     hasLatencyPressure: false,
     cause: 'none',
     forwardSevereRender: false,
-  },
-];
+  },]);
 
 export interface VideoPressureClassifyInput {
   readonly sample: RemoteWindowVideoStatsSample;
@@ -450,8 +456,17 @@ export interface VideoPressureClassifyOutput {
   readonly severe: boolean;
 }
 
+export const REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT = Object.freeze({
+  table: REMOTE_WINDOW_VIDEO_PRESSURE_TABLE,
+  minLossRatio: 0.05,
+  minDroppedFrames: 3,
+  severeDroppedFrames: 20,
+  severeFreezeCount: 2,
+  maxJitterDelayMs: 250,
+});
+
 export const REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS: CompositeChip<
-  undefined,
+  typeof REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT,
   VideoPressureClassifyInput,
   VideoPressureClassifyOutput
 > = bindTypedChips(
@@ -460,7 +475,7 @@ export const REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS: CompositeChip<
   'classified_video_pressure',
   [
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT,
       VideoPressureClassifyInput,
       {
         readonly hasPacketLossPressure: boolean;
@@ -473,28 +488,28 @@ export const REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS: CompositeChip<
       'receiver_stats_sample',
       'extracted_pressure_signals',
       'Pure',
-      (_ctx, { sample, baselineRttMs }) => {
+      (ctx, { sample, baselineRttMs }) => {
         const rttMs = finiteNumber(sample.rttMs);
         const droppedDelta = finiteNumber(sample.framesDropped);
         const freezeDelta = finiteNumber(sample.freezeCount);
         const jitterDelayMs = finiteNumber(sample.jitterBufferDelayMs);
         const lossRatio = finiteNumber(sample.receivedPacketLossRatio);
         return {
-          hasPacketLossPressure: lossRatio !== null && lossRatio >= 0.05,
+          hasPacketLossPressure: lossRatio !== null && lossRatio >= ctx.minLossRatio,
           hasRenderPressure:
-            (droppedDelta !== null && droppedDelta >= 3)
+            (droppedDelta !== null && droppedDelta >= ctx.minDroppedFrames)
             || (freezeDelta !== null && freezeDelta > 0),
           hasSevereRender:
-            (droppedDelta !== null && droppedDelta >= 20)
-            || (freezeDelta !== null && freezeDelta >= 2),
+            (droppedDelta !== null && droppedDelta >= ctx.severeDroppedFrames)
+            || (freezeDelta !== null && freezeDelta >= ctx.severeFreezeCount),
           hasLatencyPressure:
             isBaselineRelativeRttSpike(rttMs, baselineRttMs)
-            || (jitterDelayMs !== null && jitterDelayMs >= 250),
+            || (jitterDelayMs !== null && jitterDelayMs >= ctx.maxJitterDelayMs),
         };
       },
     ),
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT,
       {
         readonly hasPacketLossPressure: boolean;
         readonly hasRenderPressure: boolean;
@@ -507,8 +522,8 @@ export const REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS: CompositeChip<
       'extracted_pressure_signals',
       'classified_video_pressure',
       'Pure',
-      (_ctx, signals) => {
-        const row = decideRow(REMOTE_WINDOW_VIDEO_PRESSURE_TABLE, (candidate) => (
+      (ctx, signals) => {
+        const row = decideRow(ctx.table, (candidate) => (
           candidate.hasPacketLossPressure === signals.hasPacketLossPressure
           && (
             candidate.hasRenderPressure === undefined
@@ -543,7 +558,7 @@ export type VideoAdaptiveStepOutcome =
   | 'restore-tier'
   | 'hold-recovery-window';
 
-type VideoAdaptiveStepRow = {
+export type VideoAdaptiveStepRow = {
   readonly hasKnownCaps: boolean;
   readonly hasSample: boolean | undefined;
   readonly hasPressure: boolean | undefined;
@@ -555,7 +570,7 @@ type VideoAdaptiveStepRow = {
 };
 
 // @table:decisions module=remote_window_video_quality_chips object=RemoteWindowVideoAdaptiveStepPolicy
-export const REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE: readonly VideoAdaptiveStepRow[] = [
+export const REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE: readonly VideoAdaptiveStepRow[] = Object.freeze([
   {
     hasKnownCaps: false,
     hasSample: undefined,
@@ -645,8 +660,7 @@ export const REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE: readonly VideoAdaptiveStep
     hasEstablishedMetrics: true,
     restoreWindowElapsed: false,
     outcome: 'hold-recovery-window',
-  },
-];
+  },]);
 
 export interface VideoAdaptiveStepChipInput {
   readonly hasKnownCaps: boolean;
@@ -659,7 +673,7 @@ export interface VideoAdaptiveStepChipInput {
 }
 
 export const REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS: CompositeChip<
-  undefined,
+  typeof REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE,
   VideoAdaptiveStepChipInput,
   VideoAdaptiveStepOutcome
 > = bindTypedChips(
@@ -668,7 +682,7 @@ export const REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS: CompositeChip<
   'adaptive_step_outcome',
   [
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE,
       VideoAdaptiveStepChipInput,
       {
         readonly hasKnownCaps: boolean;
@@ -695,7 +709,7 @@ export const REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE,
       {
         readonly hasKnownCaps: boolean;
         readonly hasSample: boolean;
@@ -711,7 +725,7 @@ export const REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS: CompositeChip<
       'normalized_adaptive_predicates',
       'adaptive_step_outcome',
       'Pure',
-      (_ctx, facts) => decideRow(REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE, (row) => (
+      (table, facts) => decideRow(table, (row) => (
         row.hasKnownCaps === facts.hasKnownCaps
         && (row.hasSample === undefined || row.hasSample === facts.hasSample)
         && (row.hasPressure === undefined || row.hasPressure === facts.hasPressure)
@@ -734,7 +748,7 @@ export const REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS: CompositeChip<
 // 4. Initial Network Hint Tier (@table:decisions + CompositeChip)
 // ---------------------------------------------------------------------------
 
-type InitialNetworkTierRow = {
+export type InitialNetworkTierRow = {
   readonly hasNetwork: boolean;
   readonly isSevereConstrained: boolean | undefined;
   readonly isModerateConstrained: boolean | undefined;
@@ -744,7 +758,7 @@ type InitialNetworkTierRow = {
 };
 
 // @table:decisions module=remote_window_video_quality_chips object=RemoteWindowInitialNetworkTier
-export const REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE: readonly InitialNetworkTierRow[] = [
+export const REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE: readonly InitialNetworkTierRow[] = Object.freeze([
   {
     hasNetwork: false,
     isSevereConstrained: undefined,
@@ -784,8 +798,7 @@ export const REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE: readonly InitialNetworkTi
     isHighLatency: false,
     cause: 'none',
     level: 0,
-  },
-];
+  },]);
 
 export interface InitialNetworkProfileChipOutput {
   readonly cause: 'none' | 'network' | 'latency';
@@ -793,7 +806,7 @@ export interface InitialNetworkProfileChipOutput {
 }
 
 export const REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS: CompositeChip<
-  undefined,
+  typeof REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE,
   RemoteWindowNetworkQualityInput | null | undefined,
   InitialNetworkProfileChipOutput
 > = bindTypedChips(
@@ -802,7 +815,7 @@ export const REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS: CompositeChip<
   'initial_network_tier',
   [
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE,
       RemoteWindowNetworkQualityInput | null | undefined,
       {
         readonly hasNetwork: boolean;
@@ -841,7 +854,7 @@ export const REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE,
       {
         readonly hasNetwork: boolean;
         readonly isSevereConstrained: boolean;
@@ -854,8 +867,8 @@ export const REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS: CompositeChip<
       'normalized_network_hints',
       'initial_network_tier',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE, (candidate) => (
+      (table, facts) => {
+        const row = decideRow(table, (candidate) => (
           candidate.hasNetwork === facts.hasNetwork
           && (
             candidate.isSevereConstrained === undefined

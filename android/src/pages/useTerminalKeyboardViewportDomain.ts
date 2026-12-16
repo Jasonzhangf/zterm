@@ -25,15 +25,15 @@ import {
   resolveWindowWidth,
 } from './terminal-keyboard-lift';
 import {
-  TERMINAL_IME_KEY_ROUTE_CHIPS,
+  decideTerminalImeKeyRoute,
   TERMINAL_IME_KEY_ROUTE_TABLE,
-  TERMINAL_IME_SESSION_EMIT_CHIPS,
+  decideTerminalImeSessionEmit,
   TERMINAL_IME_SESSION_EMIT_TABLE,
-  TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS,
+  decideTerminalKeyboardShellHeight,
   TERMINAL_KEYBOARD_SHELL_HEIGHT_TABLE,
-  TERMINAL_KEYBOARD_TOGGLE_CHIPS,
+  decideTerminalKeyboardToggle,
   TERMINAL_KEYBOARD_TOGGLE_TABLE,
-} from './terminal-keyboard-viewport-chips';
+} from './terminal-keyboard-viewport-policy';
 import type { RemoteWindowInputDebugSource } from './terminal-page-debug-helpers';
 
 type VirtualKeyboardApi = {
@@ -127,8 +127,7 @@ export function useTerminalKeyboardViewportDomain({
       keyboardInset,
       stableLayoutViewportHeightRef.current,
     );
-  const shellHeightPlan = TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS.run(
-    TERMINAL_KEYBOARD_SHELL_HEIGHT_TABLE,
+  const shellHeightPlan = decideTerminalKeyboardShellHeight(TERMINAL_KEYBOARD_SHELL_HEIGHT_TABLE,
     {
       isAndroid,
       terminalKeyboardRequested,
@@ -370,8 +369,7 @@ export function useTerminalKeyboardViewportDomain({
       }
     }
 
-    const togglePlan = TERMINAL_KEYBOARD_TOGGLE_CHIPS.run(
-      TERMINAL_KEYBOARD_TOGGLE_TABLE,
+    const togglePlan = decideTerminalKeyboardToggle(TERMINAL_KEYBOARD_TOGGLE_TABLE,
       {
         isAndroid,
         androidKeyboardVisible,
@@ -620,8 +618,7 @@ export function useTerminalKeyboardViewportDomain({
         activePaneId: activePaneIdAtEmit,
         quickBarEditorFocused: quickBarFocused,
       });
-      const emitDecision = TERMINAL_IME_SESSION_EMIT_CHIPS.run(
-        TERMINAL_IME_SESSION_EMIT_TABLE,
+      const emitDecision = decideTerminalImeSessionEmit(TERMINAL_IME_SESSION_EMIT_TABLE,
         {
           hasActiveSession: Boolean(sessionId),
           payloadByteCount: data.length,
@@ -739,8 +736,7 @@ export function useTerminalKeyboardViewportDomain({
               );
             }
           }
-          const routeAction = TERMINAL_IME_KEY_ROUTE_CHIPS.run(
-            TERMINAL_IME_KEY_ROUTE_TABLE,
+          const routeAction = decideTerminalImeKeyRoute(TERMINAL_IME_KEY_ROUTE_TABLE,
             {
               disposed,
               hasActiveSession: Boolean(sessionId),

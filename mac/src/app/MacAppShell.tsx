@@ -107,15 +107,15 @@ import { MacSettingsMenu } from './workspace/MacSettingsMenu';
 import { MacStartupRestoreModal } from './workspace/MacStartupRestoreModal';
 import { MinimalIcon } from '../components/MinimalIcon';
 import {
-  MAC_SHELL_DRAFT_SAVE_ROUTE_CHIPS,
+  decideMacShellDraftSaveRoute,
   MAC_SHELL_DRAFT_SAVE_ROUTE_TABLE,
-  MAC_SHELL_OTA_CHECK_OUTCOME_CHIPS,
+  decideMacShellOtaCheckOutcome,
   MAC_SHELL_OTA_CHECK_OUTCOME_TABLE,
-  MAC_SHELL_OTA_PROGRESS_CHIPS,
+  decideMacShellOtaProgress,
   MAC_SHELL_OTA_PROGRESS_TABLE,
-  MAC_SHELL_RESTORE_DISPOSITION_CHIPS,
+  decideMacShellRestoreDisposition,
   MAC_SHELL_RESTORE_DISPOSITION_TABLE,
-} from '../operators/mac-app-shell-chips';
+} from '../operators/mac-app-shell-policy';
 
 interface MacAppShellProps {
   windowId?: string;
@@ -395,8 +395,7 @@ export function MacAppShell(props: MacAppShellProps) {
     const defaultProfile = resolveDefaultMacLayoutProfile(profiles, prefs);
     const initialWb = defaultProfile ? applyMacLayoutProfileToWorkbench(base, defaultProfile) : base;
     const items = extractRestorableItems(initialWb, hosts, prefs);
-    const disposition = MAC_SHELL_RESTORE_DISPOSITION_CHIPS.run(
-      MAC_SHELL_RESTORE_DISPOSITION_TABLE,
+    const disposition = decideMacShellRestoreDisposition(MAC_SHELL_RESTORE_DISPOSITION_TABLE,
       {
         restorableCount: items.length,
         shouldPrompt: shouldPromptStartupRestore(items, prefs),
@@ -684,8 +683,7 @@ export function MacAppShell(props: MacAppShellProps) {
         const checking = base.state === 'CHECKING'
           ? base
           : applyAppUpdateOtaEvent(base, { type: 'CHECK_START' }, { nowMs }).memory;
-        const checkAction = MAC_SHELL_OTA_CHECK_OUTCOME_CHIPS.run(
-          MAC_SHELL_OTA_CHECK_OUTCOME_TABLE,
+        const checkAction = decideMacShellOtaCheckOutcome(MAC_SHELL_OTA_CHECK_OUTCOME_TABLE,
           {
             status: res.status,
             hasLatestPackage: Boolean(res.latest),
@@ -779,8 +777,7 @@ export function MacAppShell(props: MacAppShellProps) {
     const nextWb = applyMacLayoutProfileToWorkbench(workbench, target);
     setWorkbench(nextWb);
     const items = extractRestorableItems(nextWb, hosts, appPreferences);
-    const restoreDisposition = MAC_SHELL_RESTORE_DISPOSITION_CHIPS.run(
-      MAC_SHELL_RESTORE_DISPOSITION_TABLE,
+    const restoreDisposition = decideMacShellRestoreDisposition(MAC_SHELL_RESTORE_DISPOSITION_TABLE,
       {
         restorableCount: items.length,
         shouldPrompt: items.length > 0 && shouldPromptStartupRestore(items, appPreferences),
@@ -978,8 +975,7 @@ export function MacAppShell(props: MacAppShellProps) {
       pinned: Boolean(draft.pinned),
     };
 
-    const saveAction = MAC_SHELL_DRAFT_SAVE_ROUTE_CHIPS.run(
-      MAC_SHELL_DRAFT_SAVE_ROUTE_TABLE,
+    const saveAction = decideMacShellDraftSaveRoute(MAC_SHELL_DRAFT_SAVE_ROUTE_TABLE,
       {
         bridgeHost: normalized.bridgeHost,
         sessionName: normalized.sessionName,
@@ -1294,8 +1290,7 @@ export function MacAppShell(props: MacAppShellProps) {
                       ) {
                         return;
                       }
-                      const projection = MAC_SHELL_OTA_PROGRESS_CHIPS.run(
-                        MAC_SHELL_OTA_PROGRESS_TABLE,
+                      const projection = decideMacShellOtaProgress(MAC_SHELL_OTA_PROGRESS_TABLE,
                         {
                           phase: p.phase,
                           percent: p.percent,

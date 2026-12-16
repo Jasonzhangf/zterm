@@ -37,7 +37,7 @@ export type BufferHeadPullAction =
   | 'reading-repair'
   | 'idle';
 
-type BufferHeadPullPolicyRow = {
+export type BufferHeadPullPolicyRow = {
   readonly hasVisibleRange: boolean;
   readonly eligibleBootstrap: boolean | undefined;
   readonly isPassiveLiveSession: boolean | undefined;
@@ -48,7 +48,7 @@ type BufferHeadPullPolicyRow = {
 };
 
 // @table:decisions module=session_buffer_sync_chips object=BufferHeadPullPolicy
-export const BUFFER_HEAD_PULL_POLICY_TABLE: readonly BufferHeadPullPolicyRow[] = [
+export const BUFFER_HEAD_PULL_POLICY_TABLE: readonly BufferHeadPullPolicyRow[] = Object.freeze([
   {
     hasVisibleRange: false,
     eligibleBootstrap: true,
@@ -111,8 +111,7 @@ export const BUFFER_HEAD_PULL_POLICY_TABLE: readonly BufferHeadPullPolicyRow[] =
     needsTailRefresh: false,
     needsReadingRepair: false,
     action: 'idle',
-  },
-];
+  },]);
 
 export interface BufferHeadPullChipInput {
   readonly latestRevision: number;
@@ -155,7 +154,7 @@ interface EvaluatedBufferHeadStage {
 }
 
 export const BUFFER_HEAD_PULL_PLAN_CHIPS: CompositeChip<
-  undefined,
+  typeof BUFFER_HEAD_PULL_POLICY_TABLE,
   BufferHeadPullChipInput,
   BufferHeadPullChipOutput
 > = bindTypedChips(
@@ -163,7 +162,8 @@ export const BUFFER_HEAD_PULL_PLAN_CHIPS: CompositeChip<
   'buffer_head_snapshot',
   'buffer_head_pull_plan',
   [
-    chip<undefined, BufferHeadPullChipInput, EvaluatedBufferHeadStage>(
+    chip<
+      typeof BUFFER_HEAD_PULL_POLICY_TABLE, BufferHeadPullChipInput, EvaluatedBufferHeadStage>(
       'compute_bootstrap_and_refresh_demand',
       'buffer_head_snapshot',
       'evaluated_head_demand',
@@ -234,13 +234,14 @@ export const BUFFER_HEAD_PULL_PLAN_CHIPS: CompositeChip<
         };
       },
     ),
-    chip<undefined, EvaluatedBufferHeadStage, BufferHeadPullChipOutput>(
+    chip<
+      typeof BUFFER_HEAD_PULL_POLICY_TABLE, EvaluatedBufferHeadStage, BufferHeadPullChipOutput>(
       'decide_head_pull_action',
       'evaluated_head_demand',
       'buffer_head_pull_plan',
       'Pure',
-      (_ctx, stage) => {
-        const row = decideRow(BUFFER_HEAD_PULL_POLICY_TABLE, (candidate) => (
+      (table, stage) => {
+        const row = decideRow(table, (candidate) => (
           candidate.hasVisibleRange === stage.hasVisibleRange
           && (
             candidate.eligibleBootstrap === undefined
@@ -298,7 +299,7 @@ export type BufferPullSuppressionDecision =
   | 'skip-redundant-tail'
   | 'dispatch';
 
-type BufferPullSuppressionRow = {
+export type BufferPullSuppressionRow = {
   readonly hasInFlightPull: boolean;
   readonly pullExpired: boolean | undefined;
   readonly staleSettledByCoverage: boolean | undefined;
@@ -308,7 +309,7 @@ type BufferPullSuppressionRow = {
 };
 
 // @table:decisions module=session_buffer_sync_chips object=BufferPullSuppressionPolicy
-export const BUFFER_PULL_SUPPRESSION_TABLE: readonly BufferPullSuppressionRow[] = [
+export const BUFFER_PULL_SUPPRESSION_TABLE: readonly BufferPullSuppressionRow[] = Object.freeze([
   {
     hasInFlightPull: true,
     pullExpired: true,
@@ -388,8 +389,7 @@ export const BUFFER_PULL_SUPPRESSION_TABLE: readonly BufferPullSuppressionRow[] 
     inFlightDuplicate: undefined,
     suppressAfterInFlight: false,
     decision: 'dispatch',
-  },
-];
+  },]);
 
 export interface BufferPullSuppressionChipInput {
   readonly inFlightPull: SessionPullState | null;
@@ -423,7 +423,7 @@ export interface BufferPullSuppressionChipOutput {
 }
 
 export const BUFFER_PULL_SUPPRESSION_GATE_CHIPS: CompositeChip<
-  undefined,
+  typeof BUFFER_PULL_SUPPRESSION_TABLE,
   BufferPullSuppressionChipInput,
   BufferPullSuppressionChipOutput
 > = bindTypedChips(
@@ -432,7 +432,7 @@ export const BUFFER_PULL_SUPPRESSION_GATE_CHIPS: CompositeChip<
   'pull_suppression_outcome',
   [
     chip<
-      undefined,
+      typeof BUFFER_PULL_SUPPRESSION_TABLE,
       BufferPullSuppressionChipInput,
       {
         readonly hasInFlightPull: boolean;
@@ -562,7 +562,7 @@ export const BUFFER_PULL_SUPPRESSION_GATE_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof BUFFER_PULL_SUPPRESSION_TABLE,
       {
         readonly hasInFlightPull: boolean;
         readonly pullExpired: boolean;
@@ -585,8 +585,8 @@ export const BUFFER_PULL_SUPPRESSION_GATE_CHIPS: CompositeChip<
       'evaluated_pull_coverage',
       'pull_suppression_outcome',
       'Pure',
-      (_ctx, stage) => {
-        const row = decideRow(BUFFER_PULL_SUPPRESSION_TABLE, (candidate) => (
+      (table, stage) => {
+        const row = decideRow(table, (candidate) => (
           candidate.hasInFlightPull === stage.hasInFlightPull
           && (candidate.pullExpired === undefined || candidate.pullExpired === stage.pullExpired)
           && (
@@ -643,7 +643,7 @@ export type BufferSyncEpochGateKind =
   | 'apply-requested-overwrite'
   | 'apply-normal';
 
-type BufferSyncEpochGateRow = {
+export type BufferSyncEpochGateRow = {
   readonly waitResetNonEmpty: boolean;
   readonly staleLowerRevision: boolean | undefined;
   readonly unrequestedSameRevisionConflict: boolean | undefined;
@@ -653,7 +653,7 @@ type BufferSyncEpochGateRow = {
 };
 
 // @table:decisions module=session_buffer_sync_chips object=BufferSyncEpochGate
-export const BUFFER_SYNC_EPOCH_GATE_TABLE: readonly BufferSyncEpochGateRow[] = [
+export const BUFFER_SYNC_EPOCH_GATE_TABLE: readonly BufferSyncEpochGateRow[] = Object.freeze([
   {
     waitResetNonEmpty: true,
     staleLowerRevision: undefined,
@@ -701,8 +701,7 @@ export const BUFFER_SYNC_EPOCH_GATE_TABLE: readonly BufferSyncEpochGateRow[] = [
     revisionGapSparseWindow: false,
     requestedSameRevisionOverwrite: false,
     gate: 'apply-normal',
-  },
-];
+  },]);
 
 export interface BufferSyncEpochGateInput {
   readonly hasRevisionResetExpectation: boolean;
@@ -719,7 +718,7 @@ export interface BufferSyncEpochGateInput {
 }
 
 export const BUFFER_SYNC_EPOCH_GATE_CHIPS: CompositeChip<
-  undefined,
+  typeof BUFFER_SYNC_EPOCH_GATE_TABLE,
   BufferSyncEpochGateInput,
   BufferSyncEpochGateKind
 > = bindTypedChips(
@@ -728,7 +727,7 @@ export const BUFFER_SYNC_EPOCH_GATE_CHIPS: CompositeChip<
   'sync_epoch_gate_decision',
   [
     chip<
-      undefined,
+      typeof BUFFER_SYNC_EPOCH_GATE_TABLE,
       BufferSyncEpochGateInput,
       {
         readonly waitResetNonEmpty: boolean;
@@ -769,7 +768,7 @@ export const BUFFER_SYNC_EPOCH_GATE_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof BUFFER_SYNC_EPOCH_GATE_TABLE,
       {
         readonly waitResetNonEmpty: boolean;
         readonly staleLowerRevision: boolean;
@@ -783,7 +782,7 @@ export const BUFFER_SYNC_EPOCH_GATE_CHIPS: CompositeChip<
       'classified_epoch_flags',
       'sync_epoch_gate_decision',
       'Pure',
-      (_ctx, flags) => decideRow(BUFFER_SYNC_EPOCH_GATE_TABLE, (row) => (
+      (table, flags) => decideRow(table, (row) => (
         row.waitResetNonEmpty === flags.waitResetNonEmpty
         && (row.staleLowerRevision === undefined || row.staleLowerRevision === flags.staleLowerRevision)
         && (
@@ -809,7 +808,7 @@ export type BufferPostApplyFollowupAction =
   | 'reading-repair-catchup'
   | 'done';
 
-type BufferPostApplyFollowupRow = {
+export type BufferPostApplyFollowupRow = {
   readonly needsFollowTailCatchup: boolean;
   readonly dispatchedVisibleNonGapRepair: boolean | undefined;
   readonly needsVisibleRangeRepair: boolean | undefined;
@@ -817,7 +816,7 @@ type BufferPostApplyFollowupRow = {
 };
 
 // @table:decisions module=session_buffer_sync_chips object=BufferPostApplyFollowup
-export const BUFFER_POST_APPLY_FOLLOWUP_TABLE: readonly BufferPostApplyFollowupRow[] = [
+export const BUFFER_POST_APPLY_FOLLOWUP_TABLE: readonly BufferPostApplyFollowupRow[] = Object.freeze([
   {
     needsFollowTailCatchup: true,
     dispatchedVisibleNonGapRepair: undefined,
@@ -841,8 +840,7 @@ export const BUFFER_POST_APPLY_FOLLOWUP_TABLE: readonly BufferPostApplyFollowupR
     dispatchedVisibleNonGapRepair: false,
     needsVisibleRangeRepair: false,
     followup: 'done',
-  },
-];
+  },]);
 
 export interface BufferPostApplyFollowupInput {
   readonly needsFollowTailCatchup: boolean;
@@ -851,7 +849,7 @@ export interface BufferPostApplyFollowupInput {
 }
 
 export const BUFFER_POST_APPLY_FOLLOWUP_CHIPS: CompositeChip<
-  undefined,
+  typeof BUFFER_POST_APPLY_FOLLOWUP_TABLE,
   BufferPostApplyFollowupInput,
   BufferPostApplyFollowupAction
 > = bindTypedChips(
@@ -859,7 +857,8 @@ export const BUFFER_POST_APPLY_FOLLOWUP_CHIPS: CompositeChip<
   'post_apply_gap_facts',
   'post_apply_followup_action',
   [
-    chip<undefined, BufferPostApplyFollowupInput, BufferPostApplyFollowupInput>(
+    chip<
+      typeof BUFFER_POST_APPLY_FOLLOWUP_TABLE, BufferPostApplyFollowupInput, BufferPostApplyFollowupInput>(
       'inspect_post_apply_gaps',
       'post_apply_gap_facts',
       'normalized_post_apply_facts',
@@ -870,12 +869,13 @@ export const BUFFER_POST_APPLY_FOLLOWUP_CHIPS: CompositeChip<
         needsVisibleRangeRepair: Boolean(input.needsVisibleRangeRepair),
       }),
     ),
-    chip<undefined, BufferPostApplyFollowupInput, BufferPostApplyFollowupAction>(
+    chip<
+      typeof BUFFER_POST_APPLY_FOLLOWUP_TABLE, BufferPostApplyFollowupInput, BufferPostApplyFollowupAction>(
       'decide_post_apply_followup',
       'normalized_post_apply_facts',
       'post_apply_followup_action',
       'Pure',
-      (_ctx, facts) => decideRow(BUFFER_POST_APPLY_FOLLOWUP_TABLE, (row) => (
+      (table, facts) => decideRow(table, (row) => (
         row.needsFollowTailCatchup === facts.needsFollowTailCatchup
         && (
           row.dispatchedVisibleNonGapRepair === undefined

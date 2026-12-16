@@ -1,15 +1,12 @@
 import {
-  bindTypedChips,
-  chip,
   decideRow,
-  type CompositeChip,
 } from '@zterm/shared';
 import type { AppUpdatePreferences } from '../lib/app-update';
 import type { BridgeSettings } from '../lib/bridge-settings';
 import type { AppUpdateManifestCandidate } from '../lib/plugin-settings-update/settings-update-contract';
 
 // ---------------------------------------------------------------------------
-// 1. Settings Diagnostics Upload Target Plan (@table:decisions + CompositeChip)
+// 1. Settings Diagnostics Upload Target Plan (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type SettingsDiagUploadPlanKind =
@@ -26,7 +23,7 @@ type SettingsDiagUploadTargetRow = {
   readonly attachRelayWs: boolean;
 };
 
-// @table:decisions module=settings_page_chips object=SettingsDiagnosticsUploadTargetPlan
+// @table:decisions module=settings_page_policy object=SettingsDiagnosticsUploadTargetPlan
 export const SETTINGS_DIAG_UPLOAD_TARGET_TABLE: readonly SettingsDiagUploadTargetRow[] = [
   {
     isRelayTarget: true,
@@ -87,25 +84,10 @@ interface NormalizedDiagUploadFacts {
   readonly hasRelayWsChannel: boolean;
 }
 
-export const SETTINGS_DIAG_UPLOAD_TARGET_CHIPS: CompositeChip<
-  undefined,
-  SettingsDiagUploadTargetInput,
-  SettingsDiagUploadTargetOutput
-> = bindTypedChips(
-  'settings.diag_upload_target.chips',
-  'settings_diag_upload_context',
-  'settings_diag_upload_target_plan',
-  [
-    chip<
-      undefined,
-      SettingsDiagUploadTargetInput,
-      NormalizedDiagUploadFacts
-    >(
-      'resolve_settings_diag_upload_endpoints',
-      'settings_diag_upload_context',
-      'normalized_settings_diag_upload_facts',
-      'Pure',
-      (_ctx, input) => {
+export function decideSettingsDiagUploadTarget(
+  input: SettingsDiagUploadTargetInput,
+): SettingsDiagUploadTargetOutput {
+  const stage0: NormalizedDiagUploadFacts = ((input: SettingsDiagUploadTargetInput): NormalizedDiagUploadFacts => {
         const relayBaseUrl = input.traversalRelay?.relayBaseUrl?.trim() || '';
         const serverBaseUrl =
           input.reportServerUploadUrl
@@ -122,18 +104,8 @@ export const SETTINGS_DIAG_UPLOAD_TARGET_CHIPS: CompositeChip<
           isRelayTarget,
           hasRelayWsChannel,
         };
-      },
-    ),
-    chip<
-      undefined,
-      NormalizedDiagUploadFacts,
-      SettingsDiagUploadTargetOutput
-    >(
-      'decide_settings_diag_upload_target_plan',
-      'normalized_settings_diag_upload_facts',
-      'settings_diag_upload_target_plan',
-      'Pure',
-      (_ctx, facts) => {
+      })(input);
+  return ((facts: NormalizedDiagUploadFacts): SettingsDiagUploadTargetOutput => {
         const row = decideRow(
           SETTINGS_DIAG_UPLOAD_TARGET_TABLE,
           (candidate) =>
@@ -160,13 +132,11 @@ export const SETTINGS_DIAG_UPLOAD_TARGET_CHIPS: CompositeChip<
           authToken,
           relayWs,
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 2. Settings Update Manifest Auto-Sync (@table:decisions + CompositeChip)
+// 2. Settings Update Manifest Auto-Sync (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type SettingsUpdateManifestSyncAction =
@@ -183,7 +153,7 @@ type SettingsUpdateManifestSyncRow = {
   readonly action: SettingsUpdateManifestSyncAction;
 };
 
-// @table:decisions module=settings_page_chips object=SettingsUpdateManifestAutoSync
+// @table:decisions module=settings_page_policy object=SettingsUpdateManifestAutoSync
 export const SETTINGS_UPDATE_MANIFEST_SYNC_TABLE: readonly SettingsUpdateManifestSyncRow[] = [
   {
     userEditedInSession: true,
@@ -235,30 +205,20 @@ export interface SettingsUpdateManifestSyncOutput {
   readonly nextDraft: AppUpdatePreferences;
 }
 
-export const SETTINGS_UPDATE_MANIFEST_SYNC_CHIPS: CompositeChip<
-  undefined,
-  SettingsUpdateManifestSyncInput,
-  SettingsUpdateManifestSyncOutput
-> = bindTypedChips(
-  'settings.update_manifest_sync.chips',
-  'settings_update_manifest_sync_input',
-  'settings_update_manifest_sync_plan',
-  [
-    chip<
-      undefined,
-      SettingsUpdateManifestSyncInput,
-      {
+export function decideSettingsUpdateManifestSync(
+  input: SettingsUpdateManifestSyncInput,
+): SettingsUpdateManifestSyncOutput {
+  const stage0: {
         readonly input: SettingsUpdateManifestSyncInput;
         readonly pinnedByUserOrSelection: boolean;
         readonly hasTailscaleCandidate: boolean;
         readonly hasRelayCandidate: boolean;
-      }
-    >(
-      'inspect_settings_update_manifest_candidates',
-      'settings_update_manifest_sync_input',
-      'normalized_settings_manifest_sync_facts',
-      'Pure',
-      (_ctx, input) => ({
+      } = ((input: SettingsUpdateManifestSyncInput): {
+        readonly input: SettingsUpdateManifestSyncInput;
+        readonly pinnedByUserOrSelection: boolean;
+        readonly hasTailscaleCandidate: boolean;
+        readonly hasRelayCandidate: boolean;
+      } => ({
         input,
         pinnedByUserOrSelection:
           Boolean(input.currentDraft.manifestUrl.trim())
@@ -268,23 +228,13 @@ export const SETTINGS_UPDATE_MANIFEST_SYNC_CHIPS: CompositeChip<
           ),
         hasTailscaleCandidate: input.tailscaleCandidate !== null,
         hasRelayCandidate: input.relayCandidate !== null,
-      }),
-    ),
-    chip<
-      undefined,
-      {
+      }))(input);
+  return ((facts: {
         readonly input: SettingsUpdateManifestSyncInput;
         readonly pinnedByUserOrSelection: boolean;
         readonly hasTailscaleCandidate: boolean;
         readonly hasRelayCandidate: boolean;
-      },
-      SettingsUpdateManifestSyncOutput
-    >(
-      'decide_settings_update_manifest_sync_action',
-      'normalized_settings_manifest_sync_facts',
-      'settings_update_manifest_sync_plan',
-      'Pure',
-      (_ctx, facts) => {
+      }): SettingsUpdateManifestSyncOutput => {
         const row = decideRow(
           SETTINGS_UPDATE_MANIFEST_SYNC_TABLE,
           (candidate) =>
@@ -333,13 +283,11 @@ export const SETTINGS_UPDATE_MANIFEST_SYNC_CHIPS: CompositeChip<
           action: row.action,
           nextDraft: facts.input.propsPreferences,
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 3. Settings Live Preview Reconcile Policy (@table:decisions + CompositeChip)
+// 3. Settings Live Preview Reconcile Policy (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type SettingsLivePreviewReconcileAction =
@@ -351,7 +299,7 @@ type SettingsLivePreviewReconcileRow = {
   readonly action: SettingsLivePreviewReconcileAction;
 };
 
-// @table:decisions module=settings_page_chips object=SettingsLivePreviewReconcilePolicy
+// @table:decisions module=settings_page_policy object=SettingsLivePreviewReconcilePolicy
 export const SETTINGS_LIVE_PREVIEW_RECONCILE_TABLE: readonly SettingsLivePreviewReconcileRow[] = [
   {
     hasLivePreviewPatch: true,
@@ -371,47 +319,19 @@ export interface SettingsLivePreviewReconcileOutput {
   readonly action: SettingsLivePreviewReconcileAction;
 }
 
-export const SETTINGS_LIVE_PREVIEW_RECONCILE_CHIPS: CompositeChip<
-  undefined,
-  SettingsLivePreviewReconcileInput,
-  SettingsLivePreviewReconcileOutput
-> = bindTypedChips(
-  'settings.live_preview_reconcile.chips',
-  'settings_live_preview_state',
-  'settings_live_preview_reconcile_plan',
-  [
-    chip<
-      undefined,
-      SettingsLivePreviewReconcileInput,
-      SettingsLivePreviewReconcileInput
-    >(
-      'inspect_settings_live_preview_patch',
-      'settings_live_preview_state',
-      'normalized_settings_live_preview_facts',
-      'Pure',
-      (_ctx, input) => input,
-    ),
-    chip<
-      undefined,
-      SettingsLivePreviewReconcileInput,
-      SettingsLivePreviewReconcileOutput
-    >(
-      'decide_settings_live_preview_reconcile',
-      'normalized_settings_live_preview_facts',
-      'settings_live_preview_reconcile_plan',
-      'Pure',
-      (_ctx, facts) => ({
+export function decideSettingsLivePreviewReconcile(
+  facts: SettingsLivePreviewReconcileInput,
+): SettingsLivePreviewReconcileOutput {
+  return {
         action: decideRow(
           SETTINGS_LIVE_PREVIEW_RECONCILE_TABLE,
           (row) => row.hasLivePreviewPatch === facts.hasLivePreviewPatch,
         ).action,
-      }),
-    ),
-  ],
-);
+      };
+}
 
 // ---------------------------------------------------------------------------
-// 4. Settings Save Commit Disposition (@table:decisions + CompositeChip)
+// 4. Settings Save Commit Disposition (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type SettingsSaveCommitOutcome =
@@ -426,7 +346,7 @@ type SettingsSaveCommitRow = {
   readonly nextSaveState: 'saved' | 'error';
 };
 
-// @table:decisions module=settings_page_chips object=SettingsSaveCommitDisposition
+// @table:decisions module=settings_page_policy object=SettingsSaveCommitDisposition
 export const SETTINGS_SAVE_COMMIT_TABLE: readonly SettingsSaveCommitRow[] = [
   {
     bridgeSaveOk: false,
@@ -458,37 +378,10 @@ export interface SettingsSaveCommitOutput {
   readonly nextSaveState: 'saved' | 'error';
 }
 
-export const SETTINGS_SAVE_COMMIT_RESULT_CHIPS: CompositeChip<
-  undefined,
-  SettingsSaveCommitInput,
-  SettingsSaveCommitOutput
-> = bindTypedChips(
-  'settings.save_commit_result.chips',
-  'settings_save_commit_results',
-  'settings_save_commit_disposition',
-  [
-    chip<
-      undefined,
-      SettingsSaveCommitInput,
-      SettingsSaveCommitInput
-    >(
-      'normalize_settings_save_commit_results',
-      'settings_save_commit_results',
-      'normalized_settings_save_commit_facts',
-      'Pure',
-      (_ctx, input) => input,
-    ),
-    chip<
-      undefined,
-      SettingsSaveCommitInput,
-      SettingsSaveCommitOutput
-    >(
-      'decide_settings_save_commit_disposition',
-      'normalized_settings_save_commit_facts',
-      'settings_save_commit_disposition',
-      'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(
+export function decideSettingsSaveCommitResult(
+  facts: SettingsSaveCommitInput,
+): SettingsSaveCommitOutput {
+  const row = decideRow(
           SETTINGS_SAVE_COMMIT_TABLE,
           (candidate) =>
             candidate.bridgeSaveOk === facts.bridgeSaveOk
@@ -501,7 +394,4 @@ export const SETTINGS_SAVE_COMMIT_RESULT_CHIPS: CompositeChip<
           outcome: row.outcome,
           nextSaveState: row.nextSaveState,
         };
-      },
-    ),
-  ],
-);
+}

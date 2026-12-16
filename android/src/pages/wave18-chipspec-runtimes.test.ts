@@ -1,18 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  REMOTE_WINDOW_ASPECT_RESIZE_POLICY_CHIPS,
+  decideRemoteWindowAspectResizePolicy,
   REMOTE_WINDOW_ASPECT_RESIZE_TABLE,
-  REMOTE_WINDOW_CLOSE_DIALOG_POLICY_CHIPS,
+  decideRemoteWindowCloseDialogPolicy,
   REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE,
-  REMOTE_WINDOW_LOCKED_SLICE_PHASE_CHIPS,
+  decideRemoteWindowLockedSlicePhase,
   REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE,
-  REMOTE_WINDOW_RENDER_SURFACE_CHIPS,
+  decideRemoteWindowRenderSurface,
   REMOTE_WINDOW_RENDER_SURFACE_TABLE,
   type RemoteWindowAspectResizeRow,
   type RemoteWindowCloseDialogPolicyRow,
   type RemoteWindowLockedSlicePhaseRow,
   type RemoteWindowRenderSurfaceRow,
-} from '../components/terminal/remote-window-overlay-projection-chips';
+} from '../components/terminal/remote-window-overlay-projection-policy';
 import {
   projectRemoteWindowLockedSlice,
   resolveRemoteWindowCloseDialogProjection,
@@ -27,15 +27,13 @@ describe('Wave 18C: remote-window-overlay-projection Chip Spec 4-slot circuits',
     expect(Object.isFrozen(REMOTE_WINDOW_RENDER_SURFACE_TABLE)).toBe(true);
     expect(Object.isFrozen(REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE)).toBe(true);
 
-    for (const circuit of [
-      REMOTE_WINDOW_CLOSE_DIALOG_POLICY_CHIPS,
-      REMOTE_WINDOW_ASPECT_RESIZE_POLICY_CHIPS,
-      REMOTE_WINDOW_RENDER_SURFACE_CHIPS,
-      REMOTE_WINDOW_LOCKED_SLICE_PHASE_CHIPS,
+    for (const fn of [
+      decideRemoteWindowCloseDialogPolicy,
+      decideRemoteWindowAspectResizePolicy,
+      decideRemoteWindowRenderSurface,
+      decideRemoteWindowLockedSlicePhase,
     ]) {
-      const inspected = circuit.inspect();
-      expect(inspected.execution).toHaveLength(2);
-      expect(inspected.execution.every((step) => step.effect === 'Pure')).toBe(true);
+      expect(typeof fn).toBe('function');
     }
   });
 
@@ -45,8 +43,7 @@ describe('Wave 18C: remote-window-overlay-projection Chip Spec 4-slot circuits',
       stateOrPayloadMessage: null,
     };
 
-    const basePlan = REMOTE_WINDOW_CLOSE_DIALOG_POLICY_CHIPS.run(
-      REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE,
+    const basePlan = decideRemoteWindowCloseDialogPolicy(REMOTE_WINDOW_CLOSE_DIALOG_POLICY_TABLE,
       hotInput,
     );
     expect(basePlan.confirmSlot).toBe('exit-local');
@@ -65,8 +62,7 @@ describe('Wave 18C: remote-window-overlay-projection Chip Spec 4-slot circuits',
       ),
     );
 
-    const swappedPlan = REMOTE_WINDOW_CLOSE_DIALOG_POLICY_CHIPS.run(
-      customTable,
+    const swappedPlan = decideRemoteWindowCloseDialogPolicy(customTable,
       hotInput,
     );
     expect(swappedPlan.confirmSlot).toBe('confirm');
@@ -84,8 +80,7 @@ describe('Wave 18C: remote-window-overlay-projection Chip Spec 4-slot circuits',
     };
 
     expect(
-      REMOTE_WINDOW_ASPECT_RESIZE_POLICY_CHIPS.run(
-        REMOTE_WINDOW_ASPECT_RESIZE_TABLE,
+      decideRemoteWindowAspectResizePolicy(REMOTE_WINDOW_ASPECT_RESIZE_TABLE,
         hotInput,
       ),
     ).toEqual({
@@ -109,7 +104,7 @@ describe('Wave 18C: remote-window-overlay-projection Chip Spec 4-slot circuits',
     );
 
     expect(
-      REMOTE_WINDOW_ASPECT_RESIZE_POLICY_CHIPS.run(customTable, hotInput),
+      decideRemoteWindowAspectResizePolicy(customTable, hotInput),
     ).toEqual({
       resizeMode: 'ppi-scaled-width',
       ppiScale: 1.4,
@@ -134,8 +129,7 @@ describe('Wave 18C: remote-window-overlay-projection Chip Spec 4-slot circuits',
       inputModeIsMouse: true,
     };
 
-    const basePlan = REMOTE_WINDOW_RENDER_SURFACE_CHIPS.run(
-      REMOTE_WINDOW_RENDER_SURFACE_TABLE,
+    const basePlan = decideRemoteWindowRenderSurface(REMOTE_WINDOW_RENDER_SURFACE_TABLE,
       hotInput,
     );
     expect(basePlan.surfaceMode).toBe('floating');
@@ -154,8 +148,7 @@ describe('Wave 18C: remote-window-overlay-projection Chip Spec 4-slot circuits',
       ),
     );
 
-    const swappedPlan = REMOTE_WINDOW_RENDER_SURFACE_CHIPS.run(
-      customTable,
+    const swappedPlan = decideRemoteWindowRenderSurface(customTable,
       hotInput,
     );
     expect(swappedPlan.surfaceMode).toBe('embedded');
@@ -171,8 +164,7 @@ describe('Wave 18C: remote-window-overlay-projection Chip Spec 4-slot circuits',
       dualStreamSwitchPhase: 'overview-crop-visible',
     };
 
-    const basePlan = REMOTE_WINDOW_LOCKED_SLICE_PHASE_CHIPS.run(
-      REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE,
+    const basePlan = decideRemoteWindowLockedSlicePhase(REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE,
       hotInput,
     );
     expect(basePlan.isPickerOrEnumerating).toBe(true);
@@ -191,8 +183,7 @@ describe('Wave 18C: remote-window-overlay-projection Chip Spec 4-slot circuits',
       ),
     );
 
-    const swappedPlan = REMOTE_WINDOW_LOCKED_SLICE_PHASE_CHIPS.run(
-      customTable,
+    const swappedPlan = decideRemoteWindowLockedSlicePhase(customTable,
       hotInput,
     );
     expect(swappedPlan.isPickerOrEnumerating).toBe(false);

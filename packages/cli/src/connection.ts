@@ -80,9 +80,13 @@ import {
 import {
   CLI_ATTEMPT_FAILURE_ERROR_TABLE,
   CLI_CHANNEL_OPENED_ADMISSION_CHIPS,
+  CLI_CHANNEL_OPENED_ADMISSION_TABLE,
   CLI_MUX_ERROR_DISPOSITION_CHIPS,
+  CLI_MUX_ERROR_DISPOSITION_TABLE,
   CLI_MUX_READY_ADMISSION_CHIPS,
+  CLI_MUX_READY_ADMISSION_TABLE,
   CLI_TARGET_RESPONSE_SETTLE_CHIPS,
+  CLI_TARGET_RESPONSE_COLD_SLOT,
   type CliAttemptFailureMapping,
 } from './operators/cli-connection-chips.js';
 
@@ -648,7 +652,7 @@ export class SessionConnection {
     attemptId: AttemptId,
     frame: Extract<TerminalMuxServerFrame, { type: 'mux-ready' }>,
   ) {
-    const admission = CLI_MUX_READY_ADMISSION_CHIPS.run(undefined, {
+    const admission = CLI_MUX_READY_ADMISSION_CHIPS.run(CLI_MUX_READY_ADMISSION_TABLE, {
       attemptId,
       currentAttemptId: this.currentAttemptId,
       readyCommitted: this.readyCommitted,
@@ -725,7 +729,7 @@ export class SessionConnection {
     const pending = requestId ? this.pendingRequests.get(requestId) : undefined;
     if (pending) {
       const { message } = frame.payload;
-      const settlementAction = CLI_TARGET_RESPONSE_SETTLE_CHIPS.run(undefined, {
+      const settlementAction = CLI_TARGET_RESPONSE_SETTLE_CHIPS.run(CLI_TARGET_RESPONSE_COLD_SLOT, {
         requestKind: pending.kind,
         expectedStableId: pending.expectedStableId,
         expectedBackend: pending.expectedBackend,
@@ -782,7 +786,7 @@ export class SessionConnection {
   ) {
     const channelId = frame.payload.channelId;
     const pending = this.pendingChannelOpens.get(channelId);
-    const admission = CLI_CHANNEL_OPENED_ADMISSION_CHIPS.run(undefined, {
+    const admission = CLI_CHANNEL_OPENED_ADMISSION_CHIPS.run(CLI_CHANNEL_OPENED_ADMISSION_TABLE, {
       hasPendingOpen: Boolean(pending),
       expectedSessionName: pending?.sessionName,
       expectedStableId: pending?.expectedStableId,
@@ -869,7 +873,7 @@ export class SessionConnection {
   ) {
     const channelId = asNonEmptyString(frame.payload.channelId);
     const pending = channelId ? this.pendingChannelOpens.get(channelId) : undefined;
-    const disposition = CLI_MUX_ERROR_DISPOSITION_CHIPS.run(undefined, {
+    const disposition = CLI_MUX_ERROR_DISPOSITION_CHIPS.run(CLI_MUX_ERROR_DISPOSITION_TABLE, {
       hasPendingChannelOpenForId: Boolean(pending),
       state: this._state,
     });

@@ -31,7 +31,7 @@ export type MuxChannelOpenIntentOutcome =
   | 'admit-exact-existing'
   | 'admit-standard-open';
 
-type MuxChannelOpenIntentRow = {
+export type MuxChannelOpenIntentRow = {
   readonly isRexBackend: boolean;
   readonly hasIdentityDefined: boolean | undefined;
   readonly isIdentityNonBlank: boolean | undefined;
@@ -40,7 +40,7 @@ type MuxChannelOpenIntentRow = {
 };
 
 // @table:decisions module=session_transport_mux_chips object=MuxChannelOpenIntentAdmission
-export const MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE: readonly MuxChannelOpenIntentRow[] = [
+export const MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE: readonly MuxChannelOpenIntentRow[] = Object.freeze([
   {
     isRexBackend: true,
     hasIdentityDefined: false,
@@ -89,8 +89,7 @@ export const MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE: readonly MuxChannelOpenInt
     isIdentityNonBlank: true,
     hasBackendDefined: true,
     outcome: 'admit-exact-existing',
-  },
-];
+  },]);
 
 export interface MuxChannelOpenIntentChipInput {
   readonly terminalBackend?: TerminalBackendKind;
@@ -104,7 +103,7 @@ export interface MuxChannelOpenIntentChipOutput {
 }
 
 export const SESSION_MUX_OPEN_INTENT_CHIPS: CompositeChip<
-  undefined,
+  typeof MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE,
   MuxChannelOpenIntentChipInput,
   MuxChannelOpenIntentChipOutput
 > = bindTypedChips(
@@ -113,7 +112,7 @@ export const SESSION_MUX_OPEN_INTENT_CHIPS: CompositeChip<
   'mux_open_intent_admission',
   [
     chip<
-      undefined,
+      typeof MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE,
       MuxChannelOpenIntentChipInput,
       {
         readonly isRexBackend: boolean;
@@ -136,7 +135,7 @@ export const SESSION_MUX_OPEN_INTENT_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE,
       {
         readonly isRexBackend: boolean;
         readonly hasIdentityDefined: boolean;
@@ -149,8 +148,8 @@ export const SESSION_MUX_OPEN_INTENT_CHIPS: CompositeChip<
       'normalized_mux_open_intent',
       'mux_open_intent_admission',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE, (candidate) => (
+      (table, facts) => {
+        const row = decideRow(table, (candidate) => (
           candidate.isRexBackend === facts.isRexBackend
           && (
             candidate.hasIdentityDefined === undefined
@@ -193,7 +192,7 @@ export type MuxChannelOpenedAdmissionAction =
   | 'reject-exact-mismatch'
   | 'accept-channel-opened';
 
-type MuxChannelOpenedAdmissionRow = {
+export type MuxChannelOpenedAdmissionRow = {
   readonly hasResolvedSession: boolean;
   readonly requiresExactIdentity: boolean | undefined;
   readonly hasActiveExactAttempt: boolean | undefined;
@@ -202,7 +201,7 @@ type MuxChannelOpenedAdmissionRow = {
 };
 
 // @table:decisions module=session_transport_mux_chips object=MuxChannelOpenedAdmission
-export const MUX_CHANNEL_OPENED_ADMISSION_TABLE: readonly MuxChannelOpenedAdmissionRow[] = [
+export const MUX_CHANNEL_OPENED_ADMISSION_TABLE: readonly MuxChannelOpenedAdmissionRow[] = Object.freeze([
   {
     hasResolvedSession: false,
     requiresExactIdentity: undefined,
@@ -237,8 +236,7 @@ export const MUX_CHANNEL_OPENED_ADMISSION_TABLE: readonly MuxChannelOpenedAdmiss
     hasActiveExactAttempt: true,
     exactIdentityMatches: true,
     action: 'accept-channel-opened',
-  },
-];
+  },]);
 
 export interface MuxChannelOpenedChipInput {
   readonly sessionId: string | null;
@@ -251,7 +249,7 @@ export interface MuxChannelOpenedChipInput {
 }
 
 export const SESSION_MUX_CHANNEL_OPENED_CHIPS: CompositeChip<
-  undefined,
+  typeof MUX_CHANNEL_OPENED_ADMISSION_TABLE,
   MuxChannelOpenedChipInput,
   MuxChannelOpenedAdmissionAction
 > = bindTypedChips(
@@ -260,7 +258,7 @@ export const SESSION_MUX_CHANNEL_OPENED_CHIPS: CompositeChip<
   'mux_channel_opened_admission',
   [
     chip<
-      undefined,
+      typeof MUX_CHANNEL_OPENED_ADMISSION_TABLE,
       MuxChannelOpenedChipInput,
       {
         readonly hasResolvedSession: boolean;
@@ -294,7 +292,7 @@ export const SESSION_MUX_CHANNEL_OPENED_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof MUX_CHANNEL_OPENED_ADMISSION_TABLE,
       {
         readonly hasResolvedSession: boolean;
         readonly requiresExactIdentity: boolean;
@@ -307,7 +305,7 @@ export const SESSION_MUX_CHANNEL_OPENED_CHIPS: CompositeChip<
       'normalized_opened_channel_facts',
       'mux_channel_opened_admission',
       'Pure',
-      (_ctx, facts) => decideRow(MUX_CHANNEL_OPENED_ADMISSION_TABLE, (row) => (
+      (table, facts) => decideRow(table, (row) => (
         row.hasResolvedSession === facts.hasResolvedSession
         && (
           row.requiresExactIdentity === undefined
@@ -335,14 +333,14 @@ export type MuxReadyChannelDispatchAction =
   | 'fail-no-opening-channels'
   | 'activate-and-open-channels';
 
-type MuxReadyChannelDispatchRow = {
+export type MuxReadyChannelDispatchRow = {
   readonly hasPrioritySessionId: boolean;
   readonly hasOpeningChannels: boolean | undefined;
   readonly action: MuxReadyChannelDispatchAction;
 };
 
 // @table:decisions module=session_transport_mux_chips object=MuxReadyChannelDispatchGate
-export const MUX_READY_CHANNEL_DISPATCH_GATE_TABLE: readonly MuxReadyChannelDispatchRow[] = [
+export const MUX_READY_CHANNEL_DISPATCH_GATE_TABLE: readonly MuxReadyChannelDispatchRow[] = Object.freeze([
   {
     hasPrioritySessionId: false,
     hasOpeningChannels: undefined,
@@ -357,8 +355,7 @@ export const MUX_READY_CHANNEL_DISPATCH_GATE_TABLE: readonly MuxReadyChannelDisp
     hasPrioritySessionId: true,
     hasOpeningChannels: true,
     action: 'activate-and-open-channels',
-  },
-];
+  },]);
 
 export interface MuxReadyChannelDispatchInput {
   readonly prioritySessionId: string | null;
@@ -372,7 +369,7 @@ export interface MuxReadyChannelDispatchOutput {
 }
 
 export const SESSION_MUX_READY_DISPATCH_CHIPS: CompositeChip<
-  undefined,
+  typeof MUX_READY_CHANNEL_DISPATCH_GATE_TABLE,
   MuxReadyChannelDispatchInput,
   MuxReadyChannelDispatchOutput
 > = bindTypedChips(
@@ -381,7 +378,7 @@ export const SESSION_MUX_READY_DISPATCH_CHIPS: CompositeChip<
   'mux_ready_dispatch_decision',
   [
     chip<
-      undefined,
+      typeof MUX_READY_CHANNEL_DISPATCH_GATE_TABLE,
       MuxReadyChannelDispatchInput,
       {
         readonly trimmedPriorityId: string;
@@ -412,7 +409,7 @@ export const SESSION_MUX_READY_DISPATCH_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof MUX_READY_CHANNEL_DISPATCH_GATE_TABLE,
       {
         readonly trimmedPriorityId: string;
         readonly hasPrioritySessionId: boolean;
@@ -426,8 +423,8 @@ export const SESSION_MUX_READY_DISPATCH_CHIPS: CompositeChip<
       'normalized_mux_ready_facts',
       'mux_ready_dispatch_decision',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(MUX_READY_CHANNEL_DISPATCH_GATE_TABLE, (candidate) => (
+      (table, facts) => {
+        const row = decideRow(table, (candidate) => (
           candidate.hasPrioritySessionId === facts.hasPrioritySessionId
           && (
             candidate.hasOpeningChannels === undefined

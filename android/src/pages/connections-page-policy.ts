@@ -1,13 +1,10 @@
 import {
-  bindTypedChips,
-  chip,
   decideRow,
   isDesktopDisplayTarget,
   projectHostStreamCatalog,
   readRememberedStreamTarget,
   resolveStreamTargetSelectionDecision,
   sessionSemanticOwnersMatch,
-  type CompositeChip,
 } from '@zterm/shared';
 import type { Host, RemoteWindowStreamTargetManifest } from '../lib/types';
 import {
@@ -35,7 +32,7 @@ type WorkspacePickerBackRow = {
   readonly to: WorkspacePickerBackDestination;
 };
 
-// @table:decisions module=connections_page_chips object=WorkspacePickerNavigation
+// @table:decisions module=connections_page_policy object=WorkspacePickerNavigation
 export const WORKSPACE_PICKER_BACK_TABLE: readonly WorkspacePickerBackRow[] = [
   { source: false, size: undefined, to: 'overview' },
   { source: true, size: false, to: 'sources' },
@@ -52,7 +49,7 @@ type WorkspacePickerContentRow = {
   readonly action: WorkspacePickerContentAction;
 };
 
-// @table:decisions module=connections_page_chips object=WorkspacePickerContentPlan
+// @table:decisions module=connections_page_policy object=WorkspacePickerContentPlan
 export const WORKSPACE_CONTENT_TABLE: readonly WorkspacePickerContentRow[] = [
   { kind: 'tui', list: true, min: 0, max: 1_000_000, action: 'list' },
   { kind: 'tui', list: false, min: 0, max: 0, action: 'open' },
@@ -81,7 +78,7 @@ type StreamCatalogLaunchResolutionRow = {
   readonly errorMessage: string | null;
 };
 
-// @table:decisions module=connections_page_chips object=StreamCatalogLaunchResolution
+// @table:decisions module=connections_page_policy object=StreamCatalogLaunchResolution
 export const STREAM_CATALOG_LAUNCH_RESOLUTION_TABLE: readonly StreamCatalogLaunchResolutionRow[] = [
   {
     mode: 'none',
@@ -220,7 +217,7 @@ type WorkspaceVirtualDisplayAdmissionRow = {
   readonly action: WorkspaceTargetAdmissionAction;
 };
 
-// @table:decisions module=connections_page_chips object=WorkspaceVirtualDisplayAdmission
+// @table:decisions module=connections_page_policy object=WorkspaceVirtualDisplayAdmission
 export const WORKSPACE_VIRTUAL_DISPLAY_ADMISSION_TABLE: readonly WorkspaceVirtualDisplayAdmissionRow[] = [
   {
     hasSession: false,
@@ -260,7 +257,7 @@ export const WORKSPACE_VIRTUAL_DISPLAY_ADMISSION_TABLE: readonly WorkspaceVirtua
 ];
 
 // ---------------------------------------------------------------------------
-// 1. Stream Machine Activation CompositeChip
+// 1. Stream Machine Activation Policy
 // ---------------------------------------------------------------------------
 
 export interface StreamMachineActivationChipInput {
@@ -277,39 +274,20 @@ export interface StreamMachineActivationChipOutput {
   readonly shouldPrepareHost: boolean;
 }
 
-export const CONNECTIONS_STREAM_MACHINE_ACTIVATION_CHIPS: CompositeChip<
-  undefined,
-  StreamMachineActivationChipInput,
-  StreamMachineActivationChipOutput
-> = bindTypedChips(
-  'connections.stream_machine_activate.chips',
-  'activation_facts',
-  'activation_effect_plan',
-  [
-    chip<undefined, StreamMachineActivationChipInput, StreamMachineActivationAction>(
-      'resolve_activation_policy',
-      'activation_facts',
-      'activation_action',
-      'Pure',
-      (_ctx, input) => resolveStreamMachineActivationAction(input),
-    ),
-    chip<undefined, StreamMachineActivationAction, StreamMachineActivationChipOutput>(
-      'project_activation_effect',
-      'activation_action',
-      'activation_effect_plan',
-      'Pure',
-      (_ctx, action) => ({
+export function decideConnectionsStreamMachineActivation(
+  input: StreamMachineActivationChipInput,
+): StreamMachineActivationChipOutput {
+  const stage0: StreamMachineActivationAction = ((input: StreamMachineActivationChipInput): StreamMachineActivationAction => resolveStreamMachineActivationAction(input))(input);
+  return ((action: StreamMachineActivationAction): StreamMachineActivationChipOutput => ({
         action,
         shouldSelectTarget: action === 'select-and-reload' || action === 'select-only',
         shouldReloadCatalog: action === 'select-and-reload',
         shouldPrepareHost: action === 'prepare-host',
-      }),
-    ),
-  ],
-);
+      }))(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 2. Stream Catalog Post-Load Resolution CompositeChip
+// 2. Stream Catalog Post-Load Resolution Policy
 // ---------------------------------------------------------------------------
 
 export interface StreamCatalogPostLoadChipInput {
@@ -350,21 +328,10 @@ interface CatalogCandidateStage {
   readonly isDesktopTarget: boolean;
 }
 
-export const CONNECTIONS_STREAM_CATALOG_POST_LOAD_CHIPS: CompositeChip<
-  undefined,
-  StreamCatalogPostLoadChipInput,
-  StreamCatalogPostLoadDecision
-> = bindTypedChips(
-  'connections.stream_catalog_post_load.chips',
-  'catalog_load_snapshot',
-  'catalog_launch_decision',
-  [
-    chip<undefined, StreamCatalogPostLoadChipInput, CatalogGatedStage>(
-      'gate_catalog_availability',
-      'catalog_load_snapshot',
-      'gated_catalog_mode',
-      'Read',
-      (_ctx, input) => {
+export function decideConnectionsStreamCatalogPostLoad(
+  input: StreamCatalogPostLoadChipInput,
+): StreamCatalogPostLoadDecision {
+  const stage0: CatalogGatedStage = ((input: StreamCatalogPostLoadChipInput): CatalogGatedStage => {
         const catalog = projectHostStreamCatalog({
           available: input.sessionAvailable,
           targetCount: input.targets.length,
@@ -387,14 +354,8 @@ export const CONNECTIONS_STREAM_CATALOG_POST_LOAD_CHIPS: CompositeChip<
           catalogBlocked: false,
           launchMode,
         };
-      },
-    ),
-    chip<undefined, CatalogGatedStage, CatalogCandidateStage>(
-      'resolve_launch_candidate',
-      'gated_catalog_mode',
-      'resolved_candidate',
-      'Read',
-      (_ctx, gated) => {
+      })(input);
+  const stage1: CatalogCandidateStage = ((gated: CatalogGatedStage): CatalogCandidateStage => {
         const { input, launchMode } = gated;
         if (launchMode === 'open-active-target' && input.pendingActiveTarget) {
           const matchedTarget = resolveActiveStreamTarget(
@@ -453,14 +414,8 @@ export const CONNECTIONS_STREAM_CATALOG_POST_LOAD_CHIPS: CompositeChip<
           hasTargetId: false,
           isDesktopTarget: false,
         };
-      },
-    ),
-    chip<undefined, CatalogCandidateStage, StreamCatalogPostLoadDecision>(
-      'decide_launch_outcome',
-      'resolved_candidate',
-      'catalog_launch_decision',
-      'Pure',
-      (_ctx, stage) => {
+      })(stage0);
+  return ((stage: CatalogCandidateStage): StreamCatalogPostLoadDecision => {
         const { gated, matchedTarget, ownerMatches, hasTargetId, isDesktopTarget } = stage;
         if (gated.catalogBlocked) {
           return {
@@ -492,10 +447,8 @@ export const CONNECTIONS_STREAM_CATALOG_POST_LOAD_CHIPS: CompositeChip<
           consumePendingResume: gated.launchMode === 'resume-saved',
           consumeAutoEnter: gated.launchMode === 'auto-enter-default',
         };
-      },
-    ),
-  ],
-);
+      })(stage1);
+}
 
 // ---------------------------------------------------------------------------
 // 3. Workspace Picker Navigation, Content & Virtual Display Admission Chips
@@ -506,37 +459,18 @@ export interface WorkspacePickerBackInput {
   readonly hasVirtualCandidate: boolean;
 }
 
-export const CONNECTIONS_WORKSPACE_PICKER_BACK_CHIPS: CompositeChip<
-  undefined,
-  WorkspacePickerBackInput,
-  WorkspacePickerBackDestination
-> = bindTypedChips(
-  'connections.workspace_picker_back.chips',
-  'picker_cursor',
-  'back_destination',
-  [
-    chip<undefined, WorkspacePickerBackInput, WorkspacePickerBackInput>(
-      'extract_picker_cursor',
-      'picker_cursor',
-      'normalized_cursor',
-      'Pure',
-      (_ctx, input) => ({
+export function decideConnectionsWorkspacePickerBack(
+  input: WorkspacePickerBackInput,
+): WorkspacePickerBackDestination {
+  const stage0: WorkspacePickerBackInput = ((input: WorkspacePickerBackInput): WorkspacePickerBackInput => ({
         hasSource: Boolean(input.hasSource),
         hasVirtualCandidate: Boolean(input.hasVirtualCandidate),
-      }),
-    ),
-    chip<undefined, WorkspacePickerBackInput, WorkspacePickerBackDestination>(
-      'decide_back_destination',
-      'normalized_cursor',
-      'back_destination',
-      'Pure',
-      (_ctx, cursor) => decideRow(WORKSPACE_PICKER_BACK_TABLE, (row) => (
+      }))(input);
+  return ((cursor: WorkspacePickerBackInput): WorkspacePickerBackDestination => decideRow(WORKSPACE_PICKER_BACK_TABLE, (row) => (
         row.source === cursor.hasSource
         && (row.size === undefined || row.size === cursor.hasVirtualCandidate)
-      )).to,
-    ),
-  ],
-);
+      )).to)(stage0);
+}
 
 export interface WorkspacePickerContentInput {
   readonly selectedKind: 'tui' | WorkspaceStreamTargetKind;
@@ -544,39 +478,20 @@ export interface WorkspacePickerContentInput {
   readonly activeSourceSessionCount: number;
 }
 
-export const CONNECTIONS_WORKSPACE_PICKER_CONTENT_CHIPS: CompositeChip<
-  undefined,
-  WorkspacePickerContentInput,
-  WorkspacePickerContentAction
-> = bindTypedChips(
-  'connections.workspace_picker_content.chips',
-  'picker_content_request',
-  'picker_content_action',
-  [
-    chip<undefined, WorkspacePickerContentInput, WorkspacePickerContentInput>(
-      'classify_session_bounds',
-      'picker_content_request',
-      'bounded_content_request',
-      'Pure',
-      (_ctx, input) => ({
+export function decideConnectionsWorkspacePickerContent(
+  input: WorkspacePickerContentInput,
+): WorkspacePickerContentAction {
+  const stage0: WorkspacePickerContentInput = ((input: WorkspacePickerContentInput): WorkspacePickerContentInput => ({
         ...input,
         activeSourceSessionCount: Math.max(0, Math.floor(input.activeSourceSessionCount)),
-      }),
-    ),
-    chip<undefined, WorkspacePickerContentInput, WorkspacePickerContentAction>(
-      'decide_content_action',
-      'bounded_content_request',
-      'picker_content_action',
-      'Pure',
-      (_ctx, req) => decideRow(WORKSPACE_CONTENT_TABLE, (row) => (
+      }))(input);
+  return ((req: WorkspacePickerContentInput): WorkspacePickerContentAction => decideRow(WORKSPACE_CONTENT_TABLE, (row) => (
         row.kind === req.selectedKind
         && (row.list === undefined || row.list === req.canListWorkspaceSessions)
         && req.activeSourceSessionCount >= row.min
         && req.activeSourceSessionCount <= row.max
-      )).action,
-    ),
-  ],
-);
+      )).action)(stage0);
+}
 
 export interface WorkspaceTargetAdmissionInput {
   readonly sessionId: string | null;
@@ -597,21 +512,10 @@ interface WorkspaceTargetValidationStage {
   readonly resolvedTarget: RemoteWindowStreamTargetManifest | null;
 }
 
-export const CONNECTIONS_WORKSPACE_TARGET_ADMISSION_CHIPS: CompositeChip<
-  undefined,
-  WorkspaceTargetAdmissionInput,
-  WorkspaceTargetAdmissionOutput
-> = bindTypedChips(
-  'connections.workspace_picker_target.chips',
-  'workspace_target_selection',
-  'workspace_target_admission',
-  [
-    chip<undefined, WorkspaceTargetAdmissionInput, WorkspaceTargetValidationStage>(
-      'validate_and_resolve_target',
-      'workspace_target_selection',
-      'validated_target_stage',
-      'Pure',
-      (_ctx, input) => {
+export function decideConnectionsWorkspaceTargetAdmission(
+  input: WorkspaceTargetAdmissionInput,
+): WorkspaceTargetAdmissionOutput {
+  const stage0: WorkspaceTargetValidationStage = ((input: WorkspaceTargetAdmissionInput): WorkspaceTargetValidationStage => {
         if (!input.sessionId) {
           return { input, virtualSizeError: null, resolvedTarget: null };
         }
@@ -627,14 +531,8 @@ export const CONNECTIONS_WORKSPACE_TARGET_ADMISSION_CHIPS: CompositeChip<
           input.selectedKind,
         ) ?? null;
         return { input, virtualSizeError: null, resolvedTarget };
-      },
-    ),
-    chip<undefined, WorkspaceTargetValidationStage, WorkspaceTargetAdmissionOutput>(
-      'decide_target_admission',
-      'validated_target_stage',
-      'workspace_target_admission',
-      'Pure',
-      (_ctx, stage) => {
+      })(input);
+  return ((stage: WorkspaceTargetValidationStage): WorkspaceTargetAdmissionOutput => {
         const row = decideRow(WORKSPACE_VIRTUAL_DISPLAY_ADMISSION_TABLE, (candidate) => (
           candidate.hasSession === Boolean(stage.input.sessionId)
           && (candidate.hasVirtualSizeError === undefined || candidate.hasVirtualSizeError === Boolean(stage.virtualSizeError))
@@ -670,7 +568,5 @@ export const CONNECTIONS_WORKSPACE_TARGET_ADMISSION_CHIPS: CompositeChip<
           resolvedTarget: stage.resolvedTarget,
           errorMessage: null,
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}

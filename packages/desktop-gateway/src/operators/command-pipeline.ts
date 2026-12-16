@@ -33,7 +33,7 @@ export const DESKTOP_COMMAND_PIPELINE: AsyncCompositeChip<
   DesktopGatewayChipContext,
   unknown,
   DesktopCommandResultWire
-> = bindAsyncTypedChips<DesktopGatewayChipContext, unknown, DesktopCommandResultWire>(
+> = bindAsyncTypedChips(
   'desktop_gateway.command_execute',
   'raw_wire',
   'result_wire',

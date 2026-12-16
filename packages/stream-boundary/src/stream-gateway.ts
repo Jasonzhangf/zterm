@@ -1,4 +1,4 @@
-import { STREAM_OPEN_ADMISSION_CHIP } from './operators/stream-open-chips.js';
+import { STREAM_OPEN_ADMISSION_CHIP, STREAM_OPEN_MODE_RULES } from './operators/stream-open-chips.js';
 import {
   createDataEnvelope,
 } from '@zterm/runtime-contracts';
@@ -22,7 +22,7 @@ export class DataStreamGateway {
 
   open(request: DataStreamRequest): DataStreamHandle {
     STREAM_OPEN_ADMISSION_CHIP.run(
-      { hasChannel: (channelId) => this.#channels.has(channelId) },
+      { modeRules: STREAM_OPEN_MODE_RULES, hasChannel: (channelId) => this.#channels.has(channelId) },
       request,
     );
     const channel = new DataStreamChannel(

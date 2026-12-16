@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   CLI_CHANNEL_OPENED_ADMISSION_CHIPS,
+  CLI_CHANNEL_OPENED_ADMISSION_TABLE,
   CLI_MUX_ERROR_DISPOSITION_CHIPS,
+  CLI_MUX_ERROR_DISPOSITION_TABLE,
   CLI_MUX_READY_ADMISSION_CHIPS,
+  CLI_MUX_READY_ADMISSION_TABLE,
   CLI_TARGET_RESPONSE_SETTLE_CHIPS,
+  CLI_TARGET_RESPONSE_COLD_SLOT,
 } from './cli-connection-chips.js';
 
 describe('Wave 8E @zterm/cli connection compile-time CompositeChip circuits', () => {
@@ -26,7 +30,7 @@ describe('Wave 8E @zterm/cli connection compile-time CompositeChip circuits', ()
 
   it('settles target responses including snapshot identity verification and protocol mismatch', () => {
     expect(
-      CLI_TARGET_RESPONSE_SETTLE_CHIPS.run(undefined, {
+      CLI_TARGET_RESPONSE_SETTLE_CHIPS.run(CLI_TARGET_RESPONSE_COLD_SLOT, {
         requestKind: 'list-sessions',
         message: {
           type: 'sessions',
@@ -36,7 +40,7 @@ describe('Wave 8E @zterm/cli connection compile-time CompositeChip circuits', ()
     ).toBe('resolve-catalog-sessions');
 
     expect(
-      CLI_TARGET_RESPONSE_SETTLE_CHIPS.run(undefined, {
+      CLI_TARGET_RESPONSE_SETTLE_CHIPS.run(CLI_TARGET_RESPONSE_COLD_SLOT, {
         requestKind: 'snapshot',
         expectedStableId: 'tmux:$1',
         expectedBackend: 'tmux',
@@ -56,7 +60,7 @@ describe('Wave 8E @zterm/cli connection compile-time CompositeChip circuits', ()
 
   it('governs mux-ready host binding, channel-opened identity, and mux-error disposition', () => {
     expect(
-      CLI_MUX_READY_ADMISSION_CHIPS.run(undefined, {
+      CLI_MUX_READY_ADMISSION_CHIPS.run(CLI_MUX_READY_ADMISSION_TABLE, {
         attemptId: 1,
         currentAttemptId: 1,
         readyCommitted: false,
@@ -68,7 +72,7 @@ describe('Wave 8E @zterm/cli connection compile-time CompositeChip circuits', ()
     ).toBe('fail-daemon-binding-mismatch');
 
     expect(
-      CLI_CHANNEL_OPENED_ADMISSION_CHIPS.run(undefined, {
+      CLI_CHANNEL_OPENED_ADMISSION_CHIPS.run(CLI_CHANNEL_OPENED_ADMISSION_TABLE, {
         hasPendingOpen: true,
         expectedSessionName: 'main',
         expectedStableId: 'tmux:$1',
@@ -78,14 +82,14 @@ describe('Wave 8E @zterm/cli connection compile-time CompositeChip circuits', ()
     ).toBe('admit-opened-channel');
 
     expect(
-      CLI_MUX_ERROR_DISPOSITION_CHIPS.run(undefined, {
+      CLI_MUX_ERROR_DISPOSITION_CHIPS.run(CLI_MUX_ERROR_DISPOSITION_TABLE, {
         hasPendingChannelOpenForId: true,
         state: 'ready',
       }),
     ).toBe('reject-pending-channel-open');
 
     expect(
-      CLI_MUX_ERROR_DISPOSITION_CHIPS.run(undefined, {
+      CLI_MUX_ERROR_DISPOSITION_CHIPS.run(CLI_MUX_ERROR_DISPOSITION_TABLE, {
         hasPendingChannelOpenForId: false,
         state: 'awaiting-mux-ready',
       }),

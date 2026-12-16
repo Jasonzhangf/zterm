@@ -255,8 +255,8 @@ export function createImagePasteWaiterRuntime(): ImagePasteWaiterRuntime {
           expectedRequestId: pending?.requestId || '',
           frameType: message.type,
           payloadRequestId: payload?.requestId,
-          errorCode: payload && 'code' in payload ? payload.code : undefined,
-          errorMessage: payload && 'message' in payload ? payload.message : undefined,
+          errorCode: payload && 'code' in payload && typeof payload.code === 'string' ? payload.code : undefined,
+          errorMessage: payload && 'message' in payload && typeof payload.message === 'string' ? payload.message : undefined,
         },
       );
       if (receiptPlan.action === 'settle-paste-succeeded' && pending) {

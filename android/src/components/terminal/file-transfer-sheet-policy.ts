@@ -1,13 +1,10 @@
 import {
-  bindTypedChips,
-  chip,
   decideRow,
-  type CompositeChip,
 } from '@zterm/shared';
 import type { FileEntry } from '../../lib/types';
 
 // ---------------------------------------------------------------------------
-// 1. File Browser Entry Open Disposition (@table:decisions + CompositeChip)
+// 1. File Browser Entry Open Disposition (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type FileEntryOpenIntent =
@@ -23,7 +20,7 @@ type FileEntryOpenDispositionRow = {
   readonly intent: FileEntryOpenIntent;
 };
 
-// @table:decisions module=file_transfer_sheet_chips object=FileBrowserEntryOpenDisposition
+// @table:decisions module=file_transfer_sheet_policy object=FileBrowserEntryOpenDisposition
 export const FILE_BROWSER_ENTRY_OPEN_TABLE: readonly FileEntryOpenDispositionRow[] = [
   {
     isDirectory: true,
@@ -61,36 +58,10 @@ export interface FileEntryOpenIntentOutput {
   readonly intent: FileEntryOpenIntent;
 }
 
-export const FILE_ENTRY_OPEN_INTENT_CHIPS: CompositeChip<
-  undefined,
-  FileEntryOpenIntentInput,
-  FileEntryOpenIntentOutput
-> = bindTypedChips(
-  'file_sheet.entry_open_intent.chips',
-  'file_entry_open_context',
-  'file_entry_open_disposition',
-  [
-    chip<
-      undefined,
-      FileEntryOpenIntentInput,
-      FileEntryOpenIntentInput
-    >(
-      'normalize_file_entry_open_context',
-      'file_entry_open_context',
-      'normalized_file_entry_open_facts',
-      'Pure',
-      (_ctx, input) => input,
-    ),
-    chip<
-      undefined,
-      FileEntryOpenIntentInput,
-      FileEntryOpenIntentOutput
-    >(
-      'decide_file_entry_open_disposition',
-      'normalized_file_entry_open_facts',
-      'file_entry_open_disposition',
-      'Pure',
-      (_ctx, facts) => ({
+export function decideFileEntryOpenIntent(
+  facts: FileEntryOpenIntentInput,
+): FileEntryOpenIntentOutput {
+  return {
         intent: decideRow(
           FILE_BROWSER_ENTRY_OPEN_TABLE,
           (row) =>
@@ -104,13 +75,11 @@ export const FILE_ENTRY_OPEN_INTENT_CHIPS: CompositeChip<
               || row.browserMode === facts.browserMode
             ),
         ).intent,
-      }),
-    ),
-  ],
-);
+      };
+}
 
 // ---------------------------------------------------------------------------
-// 2. File Verification Fast-Path Policy (@table:decisions + CompositeChip)
+// 2. File Verification Fast-Path Policy (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type FileVerificationFastPathAction =
@@ -130,7 +99,7 @@ type FileVerificationFastPathRow = {
   readonly action: FileVerificationFastPathAction;
 };
 
-// @table:decisions module=file_transfer_sheet_chips object=FileVerificationFastPathPolicy
+// @table:decisions module=file_transfer_sheet_policy object=FileVerificationFastPathPolicy
 export const FILE_VERIFICATION_FAST_PATH_TABLE: readonly FileVerificationFastPathRow[] = [
   {
     isActiveWithTarget: false,
@@ -208,19 +177,10 @@ export interface FileVerificationFastPathOutput {
   readonly retryDelayMs: number;
 }
 
-export const FILE_VERIFICATION_FAST_PATH_CHIPS: CompositeChip<
-  undefined,
-  FileVerificationFastPathInput,
-  FileVerificationFastPathOutput
-> = bindTypedChips(
-  'file_sheet.verification_fast_path.chips',
-  'file_verification_fast_path_context',
-  'file_verification_fast_path_plan',
-  [
-    chip<
-      undefined,
-      FileVerificationFastPathInput,
-      {
+export function decideFileVerificationFastPath(
+  input: FileVerificationFastPathInput,
+): FileVerificationFastPathOutput {
+  const stage0: {
         readonly input: FileVerificationFastPathInput;
         readonly matchedFileEntry: Pick<FileEntry, 'name' | 'type' | 'size'> | null;
         readonly isActiveWithTarget: boolean;
@@ -228,13 +188,15 @@ export const FILE_VERIFICATION_FAST_PATH_CHIPS: CompositeChip<
         readonly hasExplicitByteSize: boolean;
         readonly remotePathAligned: boolean;
         readonly hasMatchingRemoteFile: boolean;
-      }
-    >(
-      'inspect_file_verification_fast_path_state',
-      'file_verification_fast_path_context',
-      'normalized_file_verification_fast_path_facts',
-      'Pure',
-      (_ctx, input) => {
+      } = ((input: FileVerificationFastPathInput): {
+        readonly input: FileVerificationFastPathInput;
+        readonly matchedFileEntry: Pick<FileEntry, 'name' | 'type' | 'size'> | null;
+        readonly isActiveWithTarget: boolean;
+        readonly hasDaemonScope: boolean;
+        readonly hasExplicitByteSize: boolean;
+        readonly remotePathAligned: boolean;
+        readonly hasMatchingRemoteFile: boolean;
+      } => {
         const target = input.fastPathTarget;
         const matchedCandidate = target
           ? input.remoteEntries.find((entry) => entry.name === target.fileName)
@@ -252,11 +214,8 @@ export const FILE_VERIFICATION_FAST_PATH_CHIPS: CompositeChip<
           remotePathAligned: target ? target.remotePath === input.currentRemotePath : false,
           hasMatchingRemoteFile: matchedFileEntry !== null,
         };
-      },
-    ),
-    chip<
-      undefined,
-      {
+      })(input);
+  return ((facts: {
         readonly input: FileVerificationFastPathInput;
         readonly matchedFileEntry: Pick<FileEntry, 'name' | 'type' | 'size'> | null;
         readonly isActiveWithTarget: boolean;
@@ -264,14 +223,7 @@ export const FILE_VERIFICATION_FAST_PATH_CHIPS: CompositeChip<
         readonly hasExplicitByteSize: boolean;
         readonly remotePathAligned: boolean;
         readonly hasMatchingRemoteFile: boolean;
-      },
-      FileVerificationFastPathOutput
-    >(
-      'decide_file_verification_fast_path_plan',
-      'normalized_file_verification_fast_path_facts',
-      'file_verification_fast_path_plan',
-      'Pure',
-      (_ctx, facts) => {
+      }): FileVerificationFastPathOutput => {
         const row = decideRow(
           FILE_VERIFICATION_FAST_PATH_TABLE,
           (candidate) =>
@@ -320,13 +272,11 @@ export const FILE_VERIFICATION_FAST_PATH_CHIPS: CompositeChip<
           downloadSpec,
           retryDelayMs: 350,
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 3. File Remote Panel State Projection (@table:decisions + CompositeChip)
+// 3. File Remote Panel State Projection (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type FileRemotePanelViewState =
@@ -342,7 +292,7 @@ type FileRemotePanelStateRow = {
   readonly viewState: FileRemotePanelViewState;
 };
 
-// @table:decisions module=file_transfer_sheet_chips object=FileRemotePanelStateProjection
+// @table:decisions module=file_transfer_sheet_policy object=FileRemotePanelStateProjection
 export const FILE_REMOTE_PANEL_STATE_TABLE: readonly FileRemotePanelStateRow[] = [
   {
     remoteLoading: true,
@@ -381,51 +331,31 @@ export interface FileRemotePanelStateOutput {
   readonly errorText: string;
 }
 
-export const FILE_REMOTE_PANEL_STATE_CHIPS: CompositeChip<
-  undefined,
-  FileRemotePanelStateInput,
-  FileRemotePanelStateOutput
-> = bindTypedChips(
-  'file_sheet.remote_panel_state.chips',
-  'file_remote_panel_inputs',
-  'file_remote_panel_projection',
-  [
-    chip<
-      undefined,
-      FileRemotePanelStateInput,
-      {
+export function decideFileRemotePanelState(
+  input: FileRemotePanelStateInput,
+): FileRemotePanelStateOutput {
+  const stage0: {
         readonly remoteLoading: boolean;
         readonly hasRemoteError: boolean;
         readonly hasVisibleEntries: boolean;
         readonly remoteError: string;
-      }
-    >(
-      'normalize_file_remote_panel_inputs',
-      'file_remote_panel_inputs',
-      'normalized_file_remote_panel_facts',
-      'Pure',
-      (_ctx, input) => ({
+      } = ((input: FileRemotePanelStateInput): {
+        readonly remoteLoading: boolean;
+        readonly hasRemoteError: boolean;
+        readonly hasVisibleEntries: boolean;
+        readonly remoteError: string;
+      } => ({
         remoteLoading: input.remoteLoading,
         hasRemoteError: Boolean(input.remoteError),
         hasVisibleEntries: input.visibleEntryCount > 0,
         remoteError: input.remoteError || '',
-      }),
-    ),
-    chip<
-      undefined,
-      {
+      }))(input);
+  return ((facts: {
         readonly remoteLoading: boolean;
         readonly hasRemoteError: boolean;
         readonly hasVisibleEntries: boolean;
         readonly remoteError: string;
-      },
-      FileRemotePanelStateOutput
-    >(
-      'decide_file_remote_panel_projection',
-      'normalized_file_remote_panel_facts',
-      'file_remote_panel_projection',
-      'Pure',
-      (_ctx, facts) => {
+      }): FileRemotePanelStateOutput => {
         const row = decideRow(
           FILE_REMOTE_PANEL_STATE_TABLE,
           (candidate) =>
@@ -445,13 +375,11 @@ export const FILE_REMOTE_PANEL_STATE_CHIPS: CompositeChip<
             ? `远程目录读取失败：${facts.remoteError}`
             : '',
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 4. File Local Panel State Projection (@table:decisions + CompositeChip)
+// 4. File Local Panel State Projection (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type FileLocalPanelViewState =
@@ -469,7 +397,7 @@ type FileLocalPanelStateRow = {
   readonly viewState: FileLocalPanelViewState;
 };
 
-// @table:decisions module=file_transfer_sheet_chips object=FileLocalPanelStateProjection
+// @table:decisions module=file_transfer_sheet_policy object=FileLocalPanelStateProjection
 export const FILE_LOCAL_PANEL_STATE_TABLE: readonly FileLocalPanelStateRow[] = [
   {
     localLoading: true,
@@ -521,51 +449,31 @@ export interface FileLocalPanelStateOutput {
   readonly statusMessage: string;
 }
 
-export const FILE_LOCAL_PANEL_STATE_CHIPS: CompositeChip<
-  undefined,
-  FileLocalPanelStateInput,
-  FileLocalPanelStateOutput
-> = bindTypedChips(
-  'file_sheet.local_panel_state.chips',
-  'file_local_panel_inputs',
-  'file_local_panel_projection',
-  [
-    chip<
-      undefined,
-      FileLocalPanelStateInput,
-      {
+export function decideFileLocalPanelState(
+  input: FileLocalPanelStateInput,
+): FileLocalPanelStateOutput {
+  const stage0: {
         readonly input: FileLocalPanelStateInput;
         readonly permissionExplicitlyDenied: boolean;
         readonly hasLocalListError: boolean;
         readonly hasVisibleEntries: boolean;
-      }
-    >(
-      'normalize_file_local_panel_inputs',
-      'file_local_panel_inputs',
-      'normalized_file_local_panel_facts',
-      'Pure',
-      (_ctx, input) => ({
+      } = ((input: FileLocalPanelStateInput): {
+        readonly input: FileLocalPanelStateInput;
+        readonly permissionExplicitlyDenied: boolean;
+        readonly hasLocalListError: boolean;
+        readonly hasVisibleEntries: boolean;
+      } => ({
         input,
         permissionExplicitlyDenied: input.localPermissionGranted === false,
         hasLocalListError: Boolean(input.localListError),
         hasVisibleEntries: input.visibleEntryCount > 0,
-      }),
-    ),
-    chip<
-      undefined,
-      {
+      }))(input);
+  return ((facts: {
         readonly input: FileLocalPanelStateInput;
         readonly permissionExplicitlyDenied: boolean;
         readonly hasLocalListError: boolean;
         readonly hasVisibleEntries: boolean;
-      },
-      FileLocalPanelStateOutput
-    >(
-      'decide_file_local_panel_projection',
-      'normalized_file_local_panel_facts',
-      'file_local_panel_projection',
-      'Pure',
-      (_ctx, facts) => {
+      }): FileLocalPanelStateOutput => {
         const row = decideRow(
           FILE_LOCAL_PANEL_STATE_TABLE,
           (candidate) =>
@@ -598,7 +506,5 @@ export const FILE_LOCAL_PANEL_STATE_CHIPS: CompositeChip<
           viewState: row.viewState,
           statusMessage,
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}

@@ -1,12 +1,9 @@
 import {
-  bindTypedChips,
-  chip,
   decideRow,
-  type CompositeChip,
 } from '@zterm/shared';
 
 // ---------------------------------------------------------------------------
-// 1. Tmux Picker Refresh Admission (@table:decisions + CompositeChip)
+// 1. Tmux Picker Refresh Admission (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type TmuxPickerRefreshAdmissionAction =
@@ -23,7 +20,7 @@ type TmuxPickerRefreshAdmissionRow = {
   readonly errorMessage: string | null;
 };
 
-// @table:decisions module=tmux_session_picker_chips object=TmuxPickerRefreshAdmission
+// @table:decisions module=tmux_session_picker_policy object=TmuxPickerRefreshAdmission
 export const TMUX_PICKER_REFRESH_ADMISSION_TABLE: readonly TmuxPickerRefreshAdmissionRow[] = [
   {
     hasBridgeHostOrRelay: false,
@@ -68,50 +65,29 @@ export interface TmuxPickerRefreshAdmissionOutput {
   readonly allowed: boolean;
 }
 
-export const TMUX_PICKER_REFRESH_ADMISSION_CHIPS: CompositeChip<
-  undefined,
-  TmuxPickerRefreshAdmissionInput,
-  TmuxPickerRefreshAdmissionOutput
-> = bindTypedChips(
-  'tmux_picker.refresh_admission.chips',
-  'tmux_picker_refresh_request',
-  'tmux_picker_refresh_admission',
-  [
-    chip<
-      undefined,
-      TmuxPickerRefreshAdmissionInput,
-      {
+export function decideTmuxPickerRefreshAdmission(
+  input: TmuxPickerRefreshAdmissionInput,
+): TmuxPickerRefreshAdmissionOutput {
+  const stage0: {
         readonly hasBridgeHostOrRelay: boolean;
         readonly relayEnabled: boolean;
         readonly hasAuthOrRelay: boolean;
-      }
-    >(
-      'normalize_tmux_picker_refresh_credentials',
-      'tmux_picker_refresh_request',
-      'normalized_tmux_refresh_facts',
-      'Pure',
-      (_ctx, input) => ({
+      } = ((input: TmuxPickerRefreshAdmissionInput): {
+        readonly hasBridgeHostOrRelay: boolean;
+        readonly relayEnabled: boolean;
+        readonly hasAuthOrRelay: boolean;
+      } => ({
         hasBridgeHostOrRelay:
           input.bridgeHost.trim().length > 0 || input.canUseRelayTransport,
         relayEnabled: input.relayEnabled,
         hasAuthOrRelay:
           Boolean(input.authToken?.trim()) || input.canUseRelayTransport,
-      }),
-    ),
-    chip<
-      undefined,
-      {
+      }))(input);
+  return ((facts: {
         readonly hasBridgeHostOrRelay: boolean;
         readonly relayEnabled: boolean;
         readonly hasAuthOrRelay: boolean;
-      },
-      TmuxPickerRefreshAdmissionOutput
-    >(
-      'decide_tmux_picker_refresh_admission',
-      'normalized_tmux_refresh_facts',
-      'tmux_picker_refresh_admission',
-      'Pure',
-      (_ctx, facts) => {
+      }): TmuxPickerRefreshAdmissionOutput => {
         const row = decideRow(
           TMUX_PICKER_REFRESH_ADMISSION_TABLE,
           (candidate) =>
@@ -130,13 +106,11 @@ export const TMUX_PICKER_REFRESH_ADMISSION_CHIPS: CompositeChip<
           errorMessage: row.errorMessage,
           allowed: row.action === 'execute-remote-discovery',
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 2. Tmux Picker Create Session Policy (@table:decisions + CompositeChip)
+// 2. Tmux Picker Create Session Policy (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type TmuxPickerCreateSessionAction =
@@ -153,7 +127,7 @@ type TmuxPickerCreateSessionRow = {
   readonly errorMessage: string | null;
 };
 
-// @table:decisions module=tmux_session_picker_chips object=TmuxPickerCreateSessionPolicy
+// @table:decisions module=tmux_session_picker_policy object=TmuxPickerCreateSessionPolicy
 export const TMUX_PICKER_CREATE_SESSION_TABLE: readonly TmuxPickerCreateSessionRow[] = [
   {
     hasTargetRoute: false,
@@ -198,30 +172,20 @@ export interface TmuxPickerCreateSessionOutput {
   readonly errorMessage: string | null;
 }
 
-export const TMUX_PICKER_CREATE_ADMISSION_CHIPS: CompositeChip<
-  undefined,
-  TmuxPickerCreateSessionInput,
-  TmuxPickerCreateSessionOutput
-> = bindTypedChips(
-  'tmux_picker.create_admission.chips',
-  'tmux_picker_create_request',
-  'tmux_picker_create_plan',
-  [
-    chip<
-      undefined,
-      TmuxPickerCreateSessionInput,
-      {
+export function decideTmuxPickerCreateAdmission(
+  input: TmuxPickerCreateSessionInput,
+): TmuxPickerCreateSessionOutput {
+  const stage0: {
         readonly hasTargetRoute: boolean;
         readonly sessionName: string;
         readonly hasSessionName: boolean;
         readonly isHerdrBackend: boolean;
-      }
-    >(
-      'normalize_tmux_create_session_request',
-      'tmux_picker_create_request',
-      'normalized_tmux_create_facts',
-      'Pure',
-      (_ctx, input) => {
+      } = ((input: TmuxPickerCreateSessionInput): {
+        readonly hasTargetRoute: boolean;
+        readonly sessionName: string;
+        readonly hasSessionName: boolean;
+        readonly isHerdrBackend: boolean;
+      } => {
         const sessionName = input.rawSessionName.trim();
         return {
           hasTargetRoute:
@@ -230,23 +194,13 @@ export const TMUX_PICKER_CREATE_ADMISSION_CHIPS: CompositeChip<
           hasSessionName: sessionName.length > 0,
           isHerdrBackend: input.backend === 'herdr',
         };
-      },
-    ),
-    chip<
-      undefined,
-      {
+      })(input);
+  return ((facts: {
         readonly hasTargetRoute: boolean;
         readonly sessionName: string;
         readonly hasSessionName: boolean;
         readonly isHerdrBackend: boolean;
-      },
-      TmuxPickerCreateSessionOutput
-    >(
-      'decide_tmux_create_session_plan',
-      'normalized_tmux_create_facts',
-      'tmux_picker_create_plan',
-      'Pure',
-      (_ctx, facts) => {
+      }): TmuxPickerCreateSessionOutput => {
         const row = decideRow(
           TMUX_PICKER_CREATE_SESSION_TABLE,
           (candidate) =>
@@ -265,13 +219,11 @@ export const TMUX_PICKER_CREATE_ADMISSION_CHIPS: CompositeChip<
           sessionName: facts.sessionName,
           errorMessage: row.errorMessage,
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 3. Tmux Picker Rename Submit Route (@table:decisions + CompositeChip)
+// 3. Tmux Picker Rename Submit Route (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type TmuxPickerRenameSubmitAction =
@@ -288,7 +240,7 @@ type TmuxPickerRenameSubmitRow = {
   readonly action: TmuxPickerRenameSubmitAction;
 };
 
-// @table:decisions module=tmux_session_picker_chips object=TmuxPickerRenameSubmitRoute
+// @table:decisions module=tmux_session_picker_policy object=TmuxPickerRenameSubmitRoute
 export const TMUX_PICKER_RENAME_SUBMIT_TABLE: readonly TmuxPickerRenameSubmitRow[] = [
   {
     hasValidRenameInput: false,
@@ -337,30 +289,20 @@ export interface TmuxPickerRenameSubmitOutput {
   readonly normalizedName: string;
 }
 
-export const TMUX_PICKER_RENAME_ROUTE_CHIPS: CompositeChip<
-  undefined,
-  TmuxPickerRenameSubmitInput,
-  TmuxPickerRenameSubmitOutput
-> = bindTypedChips(
-  'tmux_picker.rename_route.chips',
-  'tmux_picker_rename_submission',
-  'tmux_picker_rename_route_plan',
-  [
-    chip<
-      undefined,
-      TmuxPickerRenameSubmitInput,
-      {
+export function decideTmuxPickerRenameRoute(
+  input: TmuxPickerRenameSubmitInput,
+): TmuxPickerRenameSubmitOutput {
+  const stage0: {
         readonly normalizedName: string;
         readonly hasValidRenameInput: boolean;
         readonly isOpenTabKind: boolean;
         readonly nameChanged: boolean;
-      }
-    >(
-      'inspect_tmux_rename_target_and_delta',
-      'tmux_picker_rename_submission',
-      'normalized_tmux_rename_facts',
-      'Pure',
-      (_ctx, input) => {
+      } = ((input: TmuxPickerRenameSubmitInput): {
+        readonly normalizedName: string;
+        readonly hasValidRenameInput: boolean;
+        readonly isOpenTabKind: boolean;
+        readonly nameChanged: boolean;
+      } => {
         const normalizedName = input.rawNextName.trim();
         const hasValidRenameInput = Boolean(input.target && normalizedName.length > 0);
         const isOpenTabKind = input.target?.kind === 'openTab';
@@ -376,23 +318,13 @@ export const TMUX_PICKER_RENAME_ROUTE_CHIPS: CompositeChip<
           isOpenTabKind,
           nameChanged: normalizedName !== previousName,
         };
-      },
-    ),
-    chip<
-      undefined,
-      {
+      })(input);
+  return ((facts: {
         readonly normalizedName: string;
         readonly hasValidRenameInput: boolean;
         readonly isOpenTabKind: boolean;
         readonly nameChanged: boolean;
-      },
-      TmuxPickerRenameSubmitOutput
-    >(
-      'decide_tmux_rename_submit_route',
-      'normalized_tmux_rename_facts',
-      'tmux_picker_rename_route_plan',
-      'Pure',
-      (_ctx, facts) => ({
+      }): TmuxPickerRenameSubmitOutput => ({
         action: decideRow(
           TMUX_PICKER_RENAME_SUBMIT_TABLE,
           (row) =>
@@ -407,13 +339,11 @@ export const TMUX_PICKER_RENAME_ROUTE_CHIPS: CompositeChip<
             ),
         ).action,
         normalizedName: facts.normalizedName,
-      }),
-    ),
-  ],
-);
+      }))(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 4. Tmux Picker Unified Row View Projection (@table:decisions + CompositeChip)
+// 4. Tmux Picker Unified Row View Projection (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type TmuxPickerRowClickMode =
@@ -434,7 +364,7 @@ type TmuxPickerRowViewRow = {
   readonly showCheckbox: boolean;
 };
 
-// @table:decisions module=tmux_session_picker_chips object=TmuxPickerRowViewProjection
+// @table:decisions module=tmux_session_picker_policy object=TmuxPickerRowViewProjection
 export const TMUX_PICKER_ROW_VIEW_TABLE: readonly TmuxPickerRowViewRow[] = [
   {
     remotePresent: false,
@@ -480,37 +410,10 @@ export interface TmuxPickerRowProjectionOutput {
   readonly primaryAction: TmuxPickerRowPrimaryAction;
 }
 
-export const TMUX_PICKER_ROW_PROJECTION_CHIPS: CompositeChip<
-  undefined,
-  TmuxPickerRowProjectionInput,
-  TmuxPickerRowProjectionOutput
-> = bindTypedChips(
-  'tmux_picker.row_projection.chips',
-  'tmux_picker_row_facts',
-  'tmux_picker_row_projection',
-  [
-    chip<
-      undefined,
-      TmuxPickerRowProjectionInput,
-      TmuxPickerRowProjectionInput
-    >(
-      'normalize_tmux_picker_row_facts',
-      'tmux_picker_row_facts',
-      'normalized_tmux_row_facts',
-      'Pure',
-      (_ctx, input) => input,
-    ),
-    chip<
-      undefined,
-      TmuxPickerRowProjectionInput,
-      TmuxPickerRowProjectionOutput
-    >(
-      'decide_tmux_picker_row_projection',
-      'normalized_tmux_row_facts',
-      'tmux_picker_row_projection',
-      'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(
+export function decideTmuxPickerRowProjection(
+  facts: TmuxPickerRowProjectionInput,
+): TmuxPickerRowProjectionOutput {
+  const row = decideRow(
           TMUX_PICKER_ROW_VIEW_TABLE,
           (candidate) =>
             candidate.remotePresent === facts.remotePresent
@@ -528,7 +431,4 @@ export const TMUX_PICKER_ROW_PROJECTION_CHIPS: CompositeChip<
           clickMode: row.clickMode,
           primaryAction: row.primaryAction,
         };
-      },
-    ),
-  ],
-);
+}

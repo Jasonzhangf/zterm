@@ -33,15 +33,15 @@ import {
   buildSessionSemanticReuseKey,
 } from '../lib/session-semantic-identity';
 import {
-  DRAWER_ACTIVE_FALLBACK_ROW_CHIPS,
+  decideDrawerActiveFallbackRow,
   DRAWER_ACTIVE_FALLBACK_ROW_TABLE,
-  DRAWER_CATALOG_BACKEND_INFER_CHIPS,
+  decideDrawerCatalogBackendInfer,
   DRAWER_CATALOG_BACKEND_INFER_TABLE,
-  DRAWER_HOST_SUMMARY_BUCKET_CHIPS,
+  decideDrawerHostSummaryBucket,
   DRAWER_HOST_SUMMARY_BUCKET_TABLE,
-  DRAWER_MANUAL_GROUP_RETENTION_CHIPS,
+  decideDrawerManualGroupRetention,
   DRAWER_MANUAL_GROUP_RETENTION_TABLE,
-} from './terminal-drawer-projection-chips';
+} from './terminal-drawer-projection-policy';
 import type {
   Host,
   Session,
@@ -184,8 +184,7 @@ export function useTerminalDrawerProjection({
       // infer the backend from any non-tmux group that owns the exact session name.
       const backendLookupGroups = matchingDeviceGroups.length > 0 ? matchingDeviceGroups : sessionGroups;
       for (const group of backendLookupGroups) {
-        const backend = DRAWER_CATALOG_BACKEND_INFER_CHIPS.run(
-          DRAWER_CATALOG_BACKEND_INFER_TABLE,
+        const backend = decideDrawerCatalogBackendInfer(DRAWER_CATALOG_BACKEND_INFER_TABLE,
           {
             explicitBackend: group.terminalBackend,
             knownHistoricalBackend: null,
@@ -203,8 +202,7 @@ export function useTerminalDrawerProjection({
       const sessionsByBackend = new Map<'tmux' | 'herdr' | 'rex', typeof catalogSessions>();
       for (const session of catalogSessions) {
         const trimmedName = session.name.trim();
-        const backend = DRAWER_CATALOG_BACKEND_INFER_CHIPS.run(
-          DRAWER_CATALOG_BACKEND_INFER_TABLE,
+        const backend = decideDrawerCatalogBackendInfer(DRAWER_CATALOG_BACKEND_INFER_TABLE,
           {
             explicitBackend: session.backend,
             knownHistoricalBackend: knownBackendBySessionName.get(trimmedName) ?? null,
@@ -343,8 +341,7 @@ export function useTerminalDrawerProjection({
             (name) => !(name.trim().startsWith('rex-') && rexNames.has(name.trim())),
           )
         : group.sessionNames;
-      const disposition = DRAWER_MANUAL_GROUP_RETENTION_CHIPS.run(
-        DRAWER_MANUAL_GROUP_RETENTION_TABLE,
+      const disposition = decideDrawerManualGroupRetention(DRAWER_MANUAL_GROUP_RETENTION_TABLE,
         {
           isTmuxGroup,
           coveredByExplicitBackendKey: relayCatalogGroupBackendKeys.has(`${explicitHostId}::${groupBackend}`),
@@ -574,8 +571,7 @@ export function useTerminalDrawerProjection({
     // transiently empty remote catalog must not hide its drawer row (or the
     // rename/close actions attached to that row).
     const trimmedActiveSessionName = activeSession?.sessionName.trim() || '';
-    const admitFallbackRow = DRAWER_ACTIVE_FALLBACK_ROW_CHIPS.run(
-      DRAWER_ACTIVE_FALLBACK_ROW_TABLE,
+    const admitFallbackRow = decideDrawerActiveFallbackRow(DRAWER_ACTIVE_FALLBACK_ROW_TABLE,
       {
         catalogItemCount: items.length,
         hasActiveSession: Boolean(activeSession),
@@ -685,8 +681,7 @@ export function useTerminalDrawerProjection({
       const summary = ensure(hostKey);
       summary.unfilteredSessionCount += 1;
       const sessionName = resolveSessionNameForVisibility(item).trim();
-      const bucket = DRAWER_HOST_SUMMARY_BUCKET_CHIPS.run(
-        DRAWER_HOST_SUMMARY_BUCKET_TABLE,
+      const bucket = decideDrawerHostSummaryBucket(DRAWER_HOST_SUMMARY_BUCKET_TABLE,
         {
           trimmedSessionNameLength: sessionName.length,
           isExplicitlyHiddenName: hiddenNames.has(sessionName),

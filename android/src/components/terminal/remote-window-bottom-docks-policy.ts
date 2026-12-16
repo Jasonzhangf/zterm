@@ -1,8 +1,5 @@
 import {
-  bindTypedChips,
-  chip,
   decideRow,
-  type CompositeChip,
 } from '@zterm/shared';
 
 // ---------------------------------------------------------------------------
@@ -153,7 +150,7 @@ export function stepPcKeyboardView(current: PcKeyboardView, delta: -1 | 1): PcKe
 }
 
 // ---------------------------------------------------------------------------
-// 1. Composer IME Focus Bridge (@table:decisions + CompositeChip)
+// 1. Composer IME Focus Bridge (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type ComposerImeBridgeAction = 'none' | 'arkweb' | 'capacitor';
@@ -176,51 +173,23 @@ export interface ComposerImeChipInput {
   readonly hasHarmonyShowBridge: boolean;
 }
 
-export const REMOTE_WINDOW_COMPOSER_IME_CHIPS: CompositeChip<
-  undefined,
-  ComposerImeChipInput,
-  ComposerImeBridgeAction
-> = bindTypedChips(
-  'remote_window.composer_ime.chips',
-  'composer_focus_context',
-  'composer_ime_bridge_action',
-  [
-    chip<
-      undefined,
-      ComposerImeChipInput,
-      { readonly editable: boolean; readonly harmony: boolean }
-    >(
-      'inspect_composer_editability_and_bridge',
-      'composer_focus_context',
-      'normalized_composer_ime_facts',
-      'Pure',
-      (_ctx, input) => ({
+export function decideRemoteWindowComposerIme(
+  input: ComposerImeChipInput,
+): ComposerImeBridgeAction {
+  const stage0: { readonly editable: boolean; readonly harmony: boolean } = ((input: ComposerImeChipInput): { readonly editable: boolean; readonly harmony: boolean } => ({
         editable: !input.readOnly,
         harmony: input.hasHarmonyShowBridge,
-      }),
-    ),
-    chip<
-      undefined,
-      { readonly editable: boolean; readonly harmony: boolean },
-      ComposerImeBridgeAction
-    >(
-      'decide_composer_ime_bridge',
-      'normalized_composer_ime_facts',
-      'composer_ime_bridge_action',
-      'Pure',
-      (_ctx, facts) =>
-        decideRow(
+      }))(input);
+  return ((facts: { readonly editable: boolean; readonly harmony: boolean }): ComposerImeBridgeAction => decideRow(
           COMPOSER_IME_DECISION_TABLE,
           (row) =>
             row.editable === facts.editable
             && (row.harmony === undefined || row.harmony === facts.harmony),
-        ).action,
-    ),
-  ],
-);
+        ).action)(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 2. Standalone Draft Input ACK Settlement (@table:decisions + CompositeChip)
+// 2. Standalone Draft Input ACK Settlement (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type RemoteWindowDraftAckAction =
@@ -239,7 +208,7 @@ type RemoteWindowDraftAckRow = {
   readonly shouldScheduleAutoEnter: boolean;
 };
 
-// @table:decisions module=remote_window_bottom_docks_chips object=RemoteWindowDraftAckSettlement
+// @table:decisions module=remote_window_bottom_docks_policy object=RemoteWindowDraftAckSettlement
 export const REMOTE_WINDOW_DRAFT_ACK_TABLE: readonly RemoteWindowDraftAckRow[] = [
   {
     matchesPendingAck: false,
@@ -303,29 +272,18 @@ export interface RemoteWindowDraftAckOutput {
   readonly shouldScheduleAutoEnter: boolean;
 }
 
-export const REMOTE_WINDOW_DRAFT_ACK_SETTLE_CHIPS: CompositeChip<
-  undefined,
-  RemoteWindowDraftAckInput,
-  RemoteWindowDraftAckOutput
-> = bindTypedChips(
-  'remote_window.draft_ack_settle.chips',
-  'draft_input_ack_signal',
-  'draft_input_ack_settlement',
-  [
-    chip<
-      undefined,
-      RemoteWindowDraftAckInput,
-      {
+export function decideRemoteWindowDraftAckSettle(
+  input: RemoteWindowDraftAckInput,
+): RemoteWindowDraftAckOutput {
+  const stage0: {
         readonly matchesPendingAck: boolean;
         readonly currentDraftMatchesPending: boolean;
         readonly needsTrailingAutoEnter: boolean;
-      }
-    >(
-      'correlate_pending_draft_ack',
-      'draft_input_ack_signal',
-      'correlated_draft_ack_facts',
-      'Pure',
-      (_ctx, input) => {
+      } = ((input: RemoteWindowDraftAckInput): {
+        readonly matchesPendingAck: boolean;
+        readonly currentDraftMatchesPending: boolean;
+        readonly needsTrailingAutoEnter: boolean;
+      } => {
         const { pending } = input;
         const sequenceMatched = Boolean(
           pending
@@ -348,22 +306,12 @@ export const REMOTE_WINDOW_DRAFT_ACK_SETTLE_CHIPS: CompositeChip<
             pending && !pending.text.endsWith('\r') && !pending.text.endsWith('\n'),
           ),
         };
-      },
-    ),
-    chip<
-      undefined,
-      {
+      })(input);
+  return ((facts: {
         readonly matchesPendingAck: boolean;
         readonly currentDraftMatchesPending: boolean;
         readonly needsTrailingAutoEnter: boolean;
-      },
-      RemoteWindowDraftAckOutput
-    >(
-      'decide_draft_ack_settlement',
-      'correlated_draft_ack_facts',
-      'draft_input_ack_settlement',
-      'Pure',
-      (_ctx, facts) => {
+      }): RemoteWindowDraftAckOutput => {
         const row = decideRow(
           REMOTE_WINDOW_DRAFT_ACK_TABLE,
           (candidate) =>
@@ -382,13 +330,11 @@ export const REMOTE_WINDOW_DRAFT_ACK_SETTLE_CHIPS: CompositeChip<
           shouldClearDraft: row.shouldClearDraft,
           shouldScheduleAutoEnter: row.shouldScheduleAutoEnter,
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 3. Bottom Dock Occlusion Plan (@table:decisions + CompositeChip)
+// 3. Bottom Dock Occlusion Plan (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type RemoteWindowDockOcclusionMode =
@@ -404,7 +350,7 @@ type RemoteWindowDockOcclusionRow = {
   readonly mode: RemoteWindowDockOcclusionMode;
 };
 
-// @table:decisions module=remote_window_bottom_docks_chips object=RemoteWindowBottomDockOcclusionPlan
+// @table:decisions module=remote_window_bottom_docks_policy object=RemoteWindowBottomDockOcclusionPlan
 export const REMOTE_WINDOW_DOCK_OCCLUSION_TABLE: readonly RemoteWindowDockOcclusionRow[] = [
   {
     landscapeFloating: true,
@@ -444,54 +390,35 @@ export interface RemoteWindowDockOcclusionOutput {
   readonly occlusionPx: number;
 }
 
-export const REMOTE_WINDOW_DOCK_OCCLUSION_PLAN_CHIPS: CompositeChip<
-  undefined,
-  RemoteWindowDockOcclusionInput,
-  RemoteWindowDockOcclusionOutput
-> = bindTypedChips(
-  'remote_window.dock_occlusion_plan.chips',
-  'bottom_dock_occlusion_measurements',
-  'bottom_dock_occlusion_plan',
-  [
-    chip<
-      undefined,
-      RemoteWindowDockOcclusionInput,
-      {
+export function decideRemoteWindowDockOcclusionPlan(
+  input: RemoteWindowDockOcclusionInput,
+): RemoteWindowDockOcclusionOutput {
+  const stage0: {
         readonly landscapeFloating: boolean;
         readonly pcKeyboardOpen: boolean;
         readonly hasMeasuredPcHeight: boolean;
         readonly baseOcclusionPx: number;
         readonly ceilPcHeightPx: number;
-      }
-    >(
-      'normalize_dock_and_pc_keyboard_heights',
-      'bottom_dock_occlusion_measurements',
-      'normalized_dock_occlusion_facts',
-      'Pure',
-      (_ctx, input) => ({
+      } = ((input: RemoteWindowDockOcclusionInput): {
+        readonly landscapeFloating: boolean;
+        readonly pcKeyboardOpen: boolean;
+        readonly hasMeasuredPcHeight: boolean;
+        readonly baseOcclusionPx: number;
+        readonly ceilPcHeightPx: number;
+      } => ({
         landscapeFloating: input.landscapeFloating,
         pcKeyboardOpen: input.pcKeyboardOpen,
         hasMeasuredPcHeight: input.pcMeasuredHeightPx > 0,
         baseOcclusionPx: Math.max(0, input.baseOcclusionPx),
         ceilPcHeightPx: input.pcMeasuredHeightPx > 0 ? Math.ceil(input.pcMeasuredHeightPx) : 0,
-      }),
-    ),
-    chip<
-      undefined,
-      {
+      }))(input);
+  return ((facts: {
         readonly landscapeFloating: boolean;
         readonly pcKeyboardOpen: boolean;
         readonly hasMeasuredPcHeight: boolean;
         readonly baseOcclusionPx: number;
         readonly ceilPcHeightPx: number;
-      },
-      RemoteWindowDockOcclusionOutput
-    >(
-      'decide_bottom_dock_occlusion',
-      'normalized_dock_occlusion_facts',
-      'bottom_dock_occlusion_plan',
-      'Pure',
-      (_ctx, facts) => {
+      }): RemoteWindowDockOcclusionOutput => {
         const row = decideRow(
           REMOTE_WINDOW_DOCK_OCCLUSION_TABLE,
           (candidate) =>
@@ -514,13 +441,11 @@ export const REMOTE_WINDOW_DOCK_OCCLUSION_PLAN_CHIPS: CompositeChip<
                 ? Math.max(facts.baseOcclusionPx, 280)
                 : facts.baseOcclusionPx;
         return { mode: row.mode, occlusionPx };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 4. PC Virtual Key Dispatch Policy (@table:decisions + CompositeChip)
+// 4. PC Virtual Key Dispatch Policy (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type RemoteWindowPcKeyDispatchAction =
@@ -536,7 +461,7 @@ type RemoteWindowPcKeyDispatchRow = {
   readonly action: RemoteWindowPcKeyDispatchAction;
 };
 
-// @table:decisions module=remote_window_bottom_docks_chips object=RemoteWindowPcKeyDispatchPolicy
+// @table:decisions module=remote_window_bottom_docks_policy object=RemoteWindowPcKeyDispatchPolicy
 export const REMOTE_WINDOW_PC_KEY_DISPATCH_TABLE: readonly RemoteWindowPcKeyDispatchRow[] = [
   {
     suppressedBySwipe: true,
@@ -587,19 +512,10 @@ export interface RemoteWindowPcKeyDispatchOutput {
   readonly resetStickyMods: boolean;
 }
 
-export const REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS: CompositeChip<
-  undefined,
-  RemoteWindowPcKeyDispatchInput,
-  RemoteWindowPcKeyDispatchOutput
-> = bindTypedChips(
-  'remote_window.pc_key_dispatch.chips',
-  'pc_virtual_key_press',
-  'pc_virtual_key_dispatch_plan',
-  [
-    chip<
-      undefined,
-      RemoteWindowPcKeyDispatchInput,
-      {
+export function decideRemoteWindowPcKeyDispatch(
+  input: RemoteWindowPcKeyDispatchInput,
+): RemoteWindowPcKeyDispatchOutput {
+  const stage0: {
         readonly suppressedBySwipe: boolean;
         readonly canSendInput: boolean;
         readonly shouldClearStickyMods: boolean;
@@ -607,13 +523,15 @@ export const REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS: CompositeChip<
         readonly shiftKey: boolean;
         readonly altKey: boolean;
         readonly metaKey: boolean;
-      }
-    >(
-      'resolve_pc_key_modifiers_and_guards',
-      'pc_virtual_key_press',
-      'resolved_pc_key_facts',
-      'Pure',
-      (_ctx, input) => {
+      } = ((input: RemoteWindowPcKeyDispatchInput): {
+        readonly suppressedBySwipe: boolean;
+        readonly canSendInput: boolean;
+        readonly shouldClearStickyMods: boolean;
+        readonly ctrlKey: boolean;
+        readonly shiftKey: boolean;
+        readonly altKey: boolean;
+        readonly metaKey: boolean;
+      } => {
         const explicit = input.explicitMods;
         const hasAnySticky =
           input.stickyMods.ctrl
@@ -629,11 +547,8 @@ export const REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS: CompositeChip<
           altKey: explicit ? Boolean(explicit.alt) : input.stickyMods.alt,
           metaKey: explicit ? Boolean(explicit.meta) : input.stickyMods.meta,
         };
-      },
-    ),
-    chip<
-      undefined,
-      {
+      })(input);
+  return ((facts: {
         readonly suppressedBySwipe: boolean;
         readonly canSendInput: boolean;
         readonly shouldClearStickyMods: boolean;
@@ -641,14 +556,7 @@ export const REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS: CompositeChip<
         readonly shiftKey: boolean;
         readonly altKey: boolean;
         readonly metaKey: boolean;
-      },
-      RemoteWindowPcKeyDispatchOutput
-    >(
-      'decide_pc_key_dispatch_action',
-      'resolved_pc_key_facts',
-      'pc_virtual_key_dispatch_plan',
-      'Pure',
-      (_ctx, facts) => {
+      }): RemoteWindowPcKeyDispatchOutput => {
         const row = decideRow(
           REMOTE_WINDOW_PC_KEY_DISPATCH_TABLE,
           (candidate) =>
@@ -673,7 +581,5 @@ export const REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS: CompositeChip<
             || row.action === 'dispatch-keep-mods',
           resetStickyMods: row.action === 'dispatch-and-clear-sticky-mods',
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}

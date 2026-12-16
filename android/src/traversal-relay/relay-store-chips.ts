@@ -15,7 +15,7 @@ export type RelayChallengeConsumeDisposition =
   | 'reject-invalid-proof'
   | 'accept-challenge';
 
-type RelayChallengeVerificationRow = {
+export type RelayChallengeVerificationRow = {
   readonly challengeExists: boolean;
   readonly isExpired: boolean | undefined;
   readonly proofMatches: boolean | undefined;
@@ -27,7 +27,7 @@ type RelayChallengeVerificationRow = {
 };
 
 // @table:decisions module=relay_store_chips object=RelayMachineChallengeVerification
-export const RELAY_CHALLENGE_VERIFICATION_TABLE: readonly RelayChallengeVerificationRow[] = [
+export const RELAY_CHALLENGE_VERIFICATION_TABLE: readonly RelayChallengeVerificationRow[] = Object.freeze([
   {
     challengeExists: false,
     isExpired: undefined,
@@ -67,8 +67,7 @@ export const RELAY_CHALLENGE_VERIFICATION_TABLE: readonly RelayChallengeVerifica
     errorStatus: null,
     errorCode: null,
     errorMessage: null,
-  },
-];
+  },]);
 
 export interface RelayChallengeConsumeInput {
   readonly storedChallenge: {
@@ -88,7 +87,7 @@ export interface RelayChallengeConsumeOutput {
 }
 
 export const RELAY_CHALLENGE_CONSUME_CHIPS: CompositeChip<
-  undefined,
+  typeof RELAY_CHALLENGE_VERIFICATION_TABLE,
   RelayChallengeConsumeInput,
   RelayChallengeConsumeOutput
 > = bindTypedChips(
@@ -97,7 +96,7 @@ export const RELAY_CHALLENGE_CONSUME_CHIPS: CompositeChip<
   'relay_machine_challenge_disposition',
   [
     chip<
-      undefined,
+      typeof RELAY_CHALLENGE_VERIFICATION_TABLE,
       RelayChallengeConsumeInput,
       {
         readonly challengeExists: boolean;
@@ -119,7 +118,7 @@ export const RELAY_CHALLENGE_CONSUME_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof RELAY_CHALLENGE_VERIFICATION_TABLE,
       {
         readonly challengeExists: boolean;
         readonly isExpired: boolean;
@@ -131,9 +130,8 @@ export const RELAY_CHALLENGE_CONSUME_CHIPS: CompositeChip<
       'normalized_relay_challenge_facts',
       'relay_machine_challenge_disposition',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(
-          RELAY_CHALLENGE_VERIFICATION_TABLE,
+      (table, facts) => {
+        const row = decideRow(table,
           (candidate) =>
             candidate.challengeExists === facts.challengeExists
             && (
@@ -171,7 +169,7 @@ export type RelayOfflineCleanupDisposition =
 
 export type RelayDeviceCleanupRejectReason = 'online' | 'not_owned' | 'not_daemon';
 
-type RelayOfflineDeviceCleanupRow = {
+export type RelayOfflineDeviceCleanupRow = {
   readonly hasOwnedRows: boolean;
   readonly ownedByForeignAccount: boolean | undefined;
   readonly hasStoredConnectionFlag: boolean | undefined;
@@ -182,7 +180,7 @@ type RelayOfflineDeviceCleanupRow = {
 };
 
 // @table:decisions module=relay_store_chips object=RelayOfflineDeviceCleanupPolicy
-export const RELAY_OFFLINE_DEVICE_CLEANUP_TABLE: readonly RelayOfflineDeviceCleanupRow[] = [
+export const RELAY_OFFLINE_DEVICE_CLEANUP_TABLE: readonly RelayOfflineDeviceCleanupRow[] = Object.freeze([
   {
     hasOwnedRows: false,
     ownedByForeignAccount: true,
@@ -236,8 +234,7 @@ export const RELAY_OFFLINE_DEVICE_CLEANUP_TABLE: readonly RelayOfflineDeviceClea
     hasPhysicalSocketConnection: false,
     disposition: 'remove-offline-daemon',
     rejectReason: null,
-  },
-];
+  },]);
 
 export interface RelayOfflineDeviceCleanupInput {
   readonly deviceId: string;
@@ -256,7 +253,7 @@ export interface RelayOfflineDeviceCleanupOutput {
 }
 
 export const RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS: CompositeChip<
-  undefined,
+  typeof RELAY_OFFLINE_DEVICE_CLEANUP_TABLE,
   RelayOfflineDeviceCleanupInput,
   RelayOfflineDeviceCleanupOutput
 > = bindTypedChips(
@@ -265,7 +262,7 @@ export const RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS: CompositeChip<
   'relay_device_cleanup_disposition',
   [
     chip<
-      undefined,
+      typeof RELAY_OFFLINE_DEVICE_CLEANUP_TABLE,
       RelayOfflineDeviceCleanupInput,
       {
         readonly hasOwnedRows: boolean;
@@ -307,7 +304,7 @@ export const RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof RELAY_OFFLINE_DEVICE_CLEANUP_TABLE,
       {
         readonly hasOwnedRows: boolean;
         readonly ownedByForeignAccount: boolean;
@@ -321,9 +318,8 @@ export const RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS: CompositeChip<
       'normalized_relay_device_cleanup_facts',
       'relay_device_cleanup_disposition',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(
-          RELAY_OFFLINE_DEVICE_CLEANUP_TABLE,
+      (table, facts) => {
+        const row = decideRow(table,
           (candidate) =>
             candidate.hasOwnedRows === facts.hasOwnedRows
             && (
@@ -364,7 +360,7 @@ export type RelayMachineEnrollDispositionKind =
   | 'reject-device-already-enrolled'
   | 'create-new-active-machine';
 
-type RelayMachineEnrollRow = {
+export type RelayMachineEnrollRow = {
   readonly hasExistingProofMatch: boolean;
   readonly proofOwnedByCaller: boolean | undefined;
   readonly proofMachineActive: boolean | undefined;
@@ -381,7 +377,7 @@ type RelayMachineEnrollRow = {
 };
 
 // @table:decisions module=relay_store_chips object=RelayMachineEnrollDisposition
-export const RELAY_MACHINE_ENROLL_TABLE: readonly RelayMachineEnrollRow[] = [
+export const RELAY_MACHINE_ENROLL_TABLE: readonly RelayMachineEnrollRow[] = Object.freeze([
   {
     hasExistingProofMatch: true,
     proofOwnedByCaller: false,
@@ -447,8 +443,7 @@ export const RELAY_MACHINE_ENROLL_TABLE: readonly RelayMachineEnrollRow[] = [
     errorStatus: null,
     errorCode: null,
     errorMessage: null,
-  },
-];
+  },]);
 
 export interface RelayMachineEnrollInput {
   readonly callerUserId: string;
@@ -473,7 +468,7 @@ export interface RelayMachineEnrollOutput {
 }
 
 export const RELAY_MACHINE_ENROLL_DECISION_CHIPS: CompositeChip<
-  undefined,
+  typeof RELAY_MACHINE_ENROLL_TABLE,
   RelayMachineEnrollInput,
   RelayMachineEnrollOutput
 > = bindTypedChips(
@@ -482,7 +477,7 @@ export const RELAY_MACHINE_ENROLL_DECISION_CHIPS: CompositeChip<
   'relay_machine_enroll_disposition',
   [
     chip<
-      undefined,
+      typeof RELAY_MACHINE_ENROLL_TABLE,
       RelayMachineEnrollInput,
       {
         readonly hasExistingProofMatch: boolean;
@@ -508,7 +503,7 @@ export const RELAY_MACHINE_ENROLL_DECISION_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof RELAY_MACHINE_ENROLL_TABLE,
       {
         readonly hasExistingProofMatch: boolean;
         readonly proofOwnedByCaller: boolean;
@@ -522,9 +517,8 @@ export const RELAY_MACHINE_ENROLL_DECISION_CHIPS: CompositeChip<
       'normalized_relay_machine_enroll_facts',
       'relay_machine_enroll_disposition',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(
-          RELAY_MACHINE_ENROLL_TABLE,
+      (table, facts) => {
+        const row = decideRow(table,
           (candidate) =>
             candidate.hasExistingProofMatch === facts.hasExistingProofMatch
             && (
@@ -574,7 +568,7 @@ export type RelayMachineAccessDisposition =
   | 'reject-possession-invalid'
   | 'grant-possession-verified';
 
-type RelayMachineAccessGateRow = {
+export type RelayMachineAccessGateRow = {
   readonly machineExists: boolean;
   readonly ownedByCaller: boolean | undefined;
   readonly operation: RelayMachineAccessOperation | undefined;
@@ -592,7 +586,7 @@ type RelayMachineAccessGateRow = {
 };
 
 // @table:decisions module=relay_store_chips object=RelayMachinePossessionAndRevokeGate
-export const RELAY_MACHINE_ACCESS_GATE_TABLE: readonly RelayMachineAccessGateRow[] = [
+export const RELAY_MACHINE_ACCESS_GATE_TABLE: readonly RelayMachineAccessGateRow[] = Object.freeze([
   {
     machineExists: false,
     ownedByCaller: undefined,
@@ -691,8 +685,7 @@ export const RELAY_MACHINE_ACCESS_GATE_TABLE: readonly RelayMachineAccessGateRow
     errorStatus: null,
     errorCode: null,
     errorMessage: null,
-  },
-];
+  },]);
 
 export interface RelayMachineAccessGateInput {
   readonly operation: RelayMachineAccessOperation;
@@ -718,7 +711,7 @@ export interface RelayMachineAccessGateOutput {
 }
 
 export const RELAY_MACHINE_ACCESS_GATE_CHIPS: CompositeChip<
-  undefined,
+  typeof RELAY_MACHINE_ACCESS_GATE_TABLE,
   RelayMachineAccessGateInput,
   RelayMachineAccessGateOutput
 > = bindTypedChips(
@@ -727,7 +720,7 @@ export const RELAY_MACHINE_ACCESS_GATE_CHIPS: CompositeChip<
   'relay_machine_access_disposition',
   [
     chip<
-      undefined,
+      typeof RELAY_MACHINE_ACCESS_GATE_TABLE,
       RelayMachineAccessGateInput,
       {
         readonly machineExists: boolean;
@@ -756,7 +749,7 @@ export const RELAY_MACHINE_ACCESS_GATE_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof RELAY_MACHINE_ACCESS_GATE_TABLE,
       {
         readonly machineExists: boolean;
         readonly ownedByCaller: boolean;
@@ -770,9 +763,8 @@ export const RELAY_MACHINE_ACCESS_GATE_CHIPS: CompositeChip<
       'normalized_relay_machine_access_facts',
       'relay_machine_access_disposition',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(
-          RELAY_MACHINE_ACCESS_GATE_TABLE,
+      (table, facts) => {
+        const row = decideRow(table,
           (candidate) =>
             candidate.machineExists === facts.machineExists
             && (

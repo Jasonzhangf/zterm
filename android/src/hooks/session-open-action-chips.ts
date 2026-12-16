@@ -64,7 +64,7 @@ export type SavedConnectionOpenRouteAction =
   | 'reject-rex-catalog-required'
   | 'discover-remote-catalog';
 
-type SavedConnectionOpenRouteRow = {
+export type SavedConnectionOpenRouteRow = {
   readonly hasExplicitSelection: boolean;
   readonly hasReusablePreferredSession: boolean | undefined;
   readonly hasExistingHostSessionName: boolean | undefined;
@@ -74,7 +74,7 @@ type SavedConnectionOpenRouteRow = {
 };
 
 // @table:decisions module=session_open_action_chips object=SavedConnectionOpenRoute
-export const SAVED_CONNECTION_OPEN_ROUTE_TABLE: readonly SavedConnectionOpenRouteRow[] = [
+export const SAVED_CONNECTION_OPEN_ROUTE_TABLE: readonly SavedConnectionOpenRouteRow[] = Object.freeze([
   {
     hasExplicitSelection: true,
     hasReusablePreferredSession: undefined,
@@ -122,8 +122,7 @@ export const SAVED_CONNECTION_OPEN_ROUTE_TABLE: readonly SavedConnectionOpenRout
     hasMatchingOpenTab: undefined,
     isRexBackend: false,
     action: 'discover-remote-catalog',
-  },
-];
+  },]);
 
 export interface SavedConnectionOpenRouteInput {
   readonly hasExplicitSelection: boolean;
@@ -134,7 +133,7 @@ export interface SavedConnectionOpenRouteInput {
 }
 
 export const SESSION_SAVED_CONNECTION_ROUTE_CHIPS: CompositeChip<
-  undefined,
+  typeof SAVED_CONNECTION_OPEN_ROUTE_TABLE,
   SavedConnectionOpenRouteInput,
   SavedConnectionOpenRouteAction
 > = bindTypedChips(
@@ -143,7 +142,7 @@ export const SESSION_SAVED_CONNECTION_ROUTE_CHIPS: CompositeChip<
   'saved_connection_open_route',
   [
     chip<
-      undefined,
+      typeof SAVED_CONNECTION_OPEN_ROUTE_TABLE,
       SavedConnectionOpenRouteInput,
       {
         readonly hasExplicitSelection: boolean;
@@ -166,7 +165,7 @@ export const SESSION_SAVED_CONNECTION_ROUTE_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof SAVED_CONNECTION_OPEN_ROUTE_TABLE,
       {
         readonly hasExplicitSelection: boolean;
         readonly hasReusablePreferredSession: boolean;
@@ -180,7 +179,7 @@ export const SESSION_SAVED_CONNECTION_ROUTE_CHIPS: CompositeChip<
       'normalized_saved_connection_facts',
       'saved_connection_open_route',
       'Pure',
-      (_ctx, facts) => decideRow(SAVED_CONNECTION_OPEN_ROUTE_TABLE, (row) => (
+      (table, facts) => decideRow(table, (row) => (
         row.hasExplicitSelection === facts.hasExplicitSelection
         && (
           row.hasReusablePreferredSession === undefined
@@ -211,7 +210,7 @@ export type RemoteCatalogSessionPickSource =
   | 'pick-first-remote'
   | 'create-generated';
 
-type RemoteCatalogSessionPickRow = {
+export type RemoteCatalogSessionPickRow = {
   readonly hasHistoryMatch: boolean;
   readonly hasCeoMatch: boolean | undefined;
   readonly hasJennyMatch: boolean | undefined;
@@ -221,7 +220,7 @@ type RemoteCatalogSessionPickRow = {
 };
 
 // @table:decisions module=session_open_action_chips object=RemoteCatalogSessionPick
-export const REMOTE_CATALOG_SESSION_PICK_TABLE: readonly RemoteCatalogSessionPickRow[] = [
+export const REMOTE_CATALOG_SESSION_PICK_TABLE: readonly RemoteCatalogSessionPickRow[] = Object.freeze([
   {
     hasHistoryMatch: true,
     hasCeoMatch: undefined,
@@ -261,8 +260,7 @@ export const REMOTE_CATALOG_SESSION_PICK_TABLE: readonly RemoteCatalogSessionPic
     hasFirstRemoteSession: false,
     source: 'create-generated',
     requiresRemoteCreate: true,
-  },
-];
+  },]);
 
 export interface RemoteCatalogSessionPickInput {
   readonly remoteSessionNames: readonly string[];
@@ -287,7 +285,7 @@ interface NormalizedRemoteCatalogCandidates {
 }
 
 export const SESSION_REMOTE_CATALOG_PICK_CHIPS: CompositeChip<
-  undefined,
+  typeof REMOTE_CATALOG_SESSION_PICK_TABLE,
   RemoteCatalogSessionPickInput,
   RemoteCatalogSessionPickOutput
 > = bindTypedChips(
@@ -295,7 +293,8 @@ export const SESSION_REMOTE_CATALOG_PICK_CHIPS: CompositeChip<
   'remote_catalog_candidates',
   'remote_catalog_session_pick',
   [
-    chip<undefined, RemoteCatalogSessionPickInput, NormalizedRemoteCatalogCandidates>(
+    chip<
+      typeof REMOTE_CATALOG_SESSION_PICK_TABLE, RemoteCatalogSessionPickInput, NormalizedRemoteCatalogCandidates>(
       'extract_catalog_role_candidates',
       'remote_catalog_candidates',
       'extracted_catalog_candidates',
@@ -330,13 +329,14 @@ export const SESSION_REMOTE_CATALOG_PICK_CHIPS: CompositeChip<
         };
       },
     ),
-    chip<undefined, NormalizedRemoteCatalogCandidates, RemoteCatalogSessionPickOutput>(
+    chip<
+      typeof REMOTE_CATALOG_SESSION_PICK_TABLE, NormalizedRemoteCatalogCandidates, RemoteCatalogSessionPickOutput>(
       'decide_preferred_remote_session',
       'extracted_catalog_candidates',
       'remote_catalog_session_pick',
       'Pure',
-      (_ctx, candidates) => {
-        const row = decideRow(REMOTE_CATALOG_SESSION_PICK_TABLE, (candidate) => (
+      (table, candidates) => {
+        const row = decideRow(table, (candidate) => (
           candidate.hasHistoryMatch === Boolean(candidates.historyMatch)
           && (candidate.hasCeoMatch === undefined || candidate.hasCeoMatch === Boolean(candidates.ceoMatch))
           && (candidate.hasJennyMatch === undefined || candidate.hasJennyMatch === Boolean(candidates.jennyMatch))
@@ -375,7 +375,7 @@ export type QuickTabOpenRouteAction =
   | 'create-and-open-tmux'
   | 'open-generic-picker';
 
-type QuickTabOpenRouteRow = {
+export type QuickTabOpenRouteRow = {
   readonly hasResolvedTarget: boolean;
   readonly isRexTarget: boolean | undefined;
   readonly isHerdrRequest: boolean | undefined;
@@ -383,7 +383,7 @@ type QuickTabOpenRouteRow = {
 };
 
 // @table:decisions module=session_open_action_chips object=QuickTabOpenRoute
-export const QUICK_TAB_OPEN_ROUTE_TABLE: readonly QuickTabOpenRouteRow[] = [
+export const QUICK_TAB_OPEN_ROUTE_TABLE: readonly QuickTabOpenRouteRow[] = Object.freeze([
   {
     hasResolvedTarget: true,
     isRexTarget: true,
@@ -407,8 +407,7 @@ export const QUICK_TAB_OPEN_ROUTE_TABLE: readonly QuickTabOpenRouteRow[] = [
     isRexTarget: undefined,
     isHerdrRequest: undefined,
     action: 'open-generic-picker',
-  },
-];
+  },]);
 
 export interface QuickTabOpenRouteInput {
   readonly target: BridgeTarget | null;
@@ -416,7 +415,7 @@ export interface QuickTabOpenRouteInput {
 }
 
 export const SESSION_QUICK_TAB_OPEN_ROUTE_CHIPS: CompositeChip<
-  undefined,
+  typeof QUICK_TAB_OPEN_ROUTE_TABLE,
   QuickTabOpenRouteInput,
   QuickTabOpenRouteAction
 > = bindTypedChips(
@@ -425,7 +424,7 @@ export const SESSION_QUICK_TAB_OPEN_ROUTE_CHIPS: CompositeChip<
   'quick_tab_route_action',
   [
     chip<
-      undefined,
+      typeof QUICK_TAB_OPEN_ROUTE_TABLE,
       QuickTabOpenRouteInput,
       {
         readonly hasResolvedTarget: boolean;
@@ -444,7 +443,7 @@ export const SESSION_QUICK_TAB_OPEN_ROUTE_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof QUICK_TAB_OPEN_ROUTE_TABLE,
       {
         readonly hasResolvedTarget: boolean;
         readonly isRexTarget: boolean;
@@ -456,7 +455,7 @@ export const SESSION_QUICK_TAB_OPEN_ROUTE_CHIPS: CompositeChip<
       'normalized_quick_tab_facts',
       'quick_tab_route_action',
       'Pure',
-      (_ctx, facts) => decideRow(QUICK_TAB_OPEN_ROUTE_TABLE, (row) => (
+      (table, facts) => decideRow(table, (row) => (
         row.hasResolvedTarget === facts.hasResolvedTarget
         && (row.isRexTarget === undefined || row.isRexTarget === facts.isRexTarget)
         && (row.isHerdrRequest === undefined || row.isHerdrRequest === facts.isHerdrRequest)
@@ -475,7 +474,7 @@ export type StreamControlHostPrepAction =
   | 'reuse-healthy-existing'
   | 'create-new-control';
 
-type StreamControlHostPrepRow = {
+export type StreamControlHostPrepRow = {
   readonly hasExisting: boolean;
   readonly isErrorState: boolean | undefined;
   readonly needsReconnect: boolean | undefined;
@@ -483,7 +482,7 @@ type StreamControlHostPrepRow = {
 };
 
 // @table:decisions module=session_open_action_chips object=StreamControlHostPreparation
-export const STREAM_CONTROL_HOST_PREP_TABLE: readonly StreamControlHostPrepRow[] = [
+export const STREAM_CONTROL_HOST_PREP_TABLE: readonly StreamControlHostPrepRow[] = Object.freeze([
   {
     hasExisting: false,
     isErrorState: undefined,
@@ -507,15 +506,14 @@ export const STREAM_CONTROL_HOST_PREP_TABLE: readonly StreamControlHostPrepRow[]
     isErrorState: false,
     needsReconnect: false,
     action: 'reuse-healthy-existing',
-  },
-];
+  },]);
 
 export interface StreamControlHostPrepInput {
   readonly existingState: Session['state'] | null;
 }
 
 export const SESSION_STREAM_CONTROL_PREPARE_CHIPS: CompositeChip<
-  undefined,
+  typeof STREAM_CONTROL_HOST_PREP_TABLE,
   StreamControlHostPrepInput,
   StreamControlHostPrepAction
 > = bindTypedChips(
@@ -524,7 +522,7 @@ export const SESSION_STREAM_CONTROL_PREPARE_CHIPS: CompositeChip<
   'stream_control_prep_action',
   [
     chip<
-      undefined,
+      typeof STREAM_CONTROL_HOST_PREP_TABLE,
       StreamControlHostPrepInput,
       {
         readonly hasExisting: boolean;
@@ -546,7 +544,7 @@ export const SESSION_STREAM_CONTROL_PREPARE_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof STREAM_CONTROL_HOST_PREP_TABLE,
       {
         readonly hasExisting: boolean;
         readonly isErrorState: boolean;
@@ -558,7 +556,7 @@ export const SESSION_STREAM_CONTROL_PREPARE_CHIPS: CompositeChip<
       'classified_stream_control_state',
       'stream_control_prep_action',
       'Pure',
-      (_ctx, facts) => decideRow(STREAM_CONTROL_HOST_PREP_TABLE, (row) => (
+      (table, facts) => decideRow(table, (row) => (
         row.hasExisting === facts.hasExisting
         && (row.isErrorState === undefined || row.isErrorState === facts.isErrorState)
         && (row.needsReconnect === undefined || row.needsReconnect === facts.needsReconnect)

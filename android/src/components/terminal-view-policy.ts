@@ -1,12 +1,9 @@
 import {
-  bindTypedChips,
-  chip,
   decideRow,
-  type CompositeChip,
 } from '@zterm/shared';
 
 // ---------------------------------------------------------------------------
-// 1. Terminal Mirror-Fixed Scale & Offset Bounds (@table:decisions + CompositeChip)
+// 1. Terminal Mirror-Fixed Scale & Offset Bounds (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type TerminalMirrorFixedBoundsMode =
@@ -22,7 +19,7 @@ type TerminalMirrorFixedBoundsRow = {
   readonly mode: TerminalMirrorFixedBoundsMode;
 };
 
-// @table:decisions module=terminal_view_chips object=TerminalMirrorFixedScaleBounds
+// @table:decisions module=terminal_view_policy object=TerminalMirrorFixedScaleBounds
 export const TERMINAL_MIRROR_FIXED_BOUNDS_TABLE: readonly TerminalMirrorFixedBoundsRow[] = [
   {
     isMirrorFixed: false,
@@ -63,31 +60,22 @@ export interface TerminalMirrorFixedBoundsOutput {
   readonly maxHorizontalOffsetPx: number;
 }
 
-export const TERMINAL_MIRROR_FIXED_SCALE_BOUNDS_CHIPS: CompositeChip<
-  undefined,
-  TerminalMirrorFixedBoundsInput,
-  TerminalMirrorFixedBoundsOutput
-> = bindTypedChips(
-  'terminal_view.mirror_fixed_scale_bounds.chips',
-  'terminal_surface_width_geometry',
-  'terminal_mirror_fixed_scale_bounds',
-  [
-    chip<
-      undefined,
-      TerminalMirrorFixedBoundsInput,
-      {
+export function decideTerminalMirrorFixedScaleBounds(
+  input: TerminalMirrorFixedBoundsInput,
+): TerminalMirrorFixedBoundsOutput {
+  const stage0: {
         readonly isMirrorFixed: boolean;
         readonly hasPositiveGeometry: boolean;
         readonly ratio: number;
         readonly viewportClientWidthPx: number;
         readonly logicalWidthPx: number;
-      }
-    >(
-      'compute_mirror_fixed_width_ratio',
-      'terminal_surface_width_geometry',
-      'normalized_mirror_fixed_geometry_facts',
-      'Pure',
-      (_ctx, input) => {
+      } = ((input: TerminalMirrorFixedBoundsInput): {
+        readonly isMirrorFixed: boolean;
+        readonly hasPositiveGeometry: boolean;
+        readonly ratio: number;
+        readonly viewportClientWidthPx: number;
+        readonly logicalWidthPx: number;
+      } => {
         const hasPositiveGeometry =
           input.viewportClientWidthPx > 0 && input.logicalWidthPx > 0;
         return {
@@ -99,24 +87,14 @@ export const TERMINAL_MIRROR_FIXED_SCALE_BOUNDS_CHIPS: CompositeChip<
           viewportClientWidthPx: input.viewportClientWidthPx,
           logicalWidthPx: input.logicalWidthPx,
         };
-      },
-    ),
-    chip<
-      undefined,
-      {
+      })(input);
+  return ((facts: {
         readonly isMirrorFixed: boolean;
         readonly hasPositiveGeometry: boolean;
         readonly ratio: number;
         readonly viewportClientWidthPx: number;
         readonly logicalWidthPx: number;
-      },
-      TerminalMirrorFixedBoundsOutput
-    >(
-      'decide_mirror_fixed_scale_and_offset_bounds',
-      'normalized_mirror_fixed_geometry_facts',
-      'terminal_mirror_fixed_scale_bounds',
-      'Pure',
-      (_ctx, facts) => {
+      }): TerminalMirrorFixedBoundsOutput => {
         const ratioLessThanOne = facts.ratio < 1;
         const row = decideRow(
           TERMINAL_MIRROR_FIXED_BOUNDS_TABLE,
@@ -155,13 +133,11 @@ export const TERMINAL_MIRROR_FIXED_SCALE_BOUNDS_CHIPS: CompositeChip<
           minScale,
           maxHorizontalOffsetPx,
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 2. Terminal Follow-Mode Scroll Guard Policy (@table:decisions + CompositeChip)
+// 2. Terminal Follow-Mode Scroll Guard Policy (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type TerminalFollowScrollGuardAction =
@@ -188,7 +164,7 @@ type TerminalFollowScrollGuardRow = {
   readonly handled: boolean;
 };
 
-// @table:decisions module=terminal_view_chips object=TerminalFollowScrollGuardPolicy
+// @table:decisions module=terminal_view_policy object=TerminalFollowScrollGuardPolicy
 export const TERMINAL_FOLLOW_SCROLL_GUARD_TABLE: readonly TerminalFollowScrollGuardRow[] = [
   {
     isReadingMode: true,
@@ -318,19 +294,10 @@ export interface TerminalFollowScrollGuardOutput {
   readonly pendingBottomTarget: number | null;
 }
 
-export const TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS: CompositeChip<
-  undefined,
-  TerminalFollowScrollGuardInput,
-  TerminalFollowScrollGuardOutput
-> = bindTypedChips(
-  'terminal_view.follow_scroll_guard.chips',
-  'follow_scroll_guard_context',
-  'follow_scroll_guard_decision',
-  [
-    chip<
-      undefined,
-      TerminalFollowScrollGuardInput,
-      {
+export function decideTerminalFollowScrollGuard(
+  input: TerminalFollowScrollGuardInput,
+): TerminalFollowScrollGuardOutput {
+  const stage0: {
         readonly isReadingMode: boolean;
         readonly hasRecentLayoutChange: boolean;
         readonly hasPendingDriftWithTarget: boolean;
@@ -340,13 +307,17 @@ export const TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS: CompositeChip<
         readonly ignoredProgrammaticScroll: boolean;
         readonly shouldRealignOffBottomNonUpward: boolean;
         readonly pendingBottomTarget: number | null;
-      }
-    >(
-      'evaluate_follow_scroll_guard_predicates',
-      'follow_scroll_guard_context',
-      'normalized_follow_scroll_guard_facts',
-      'Pure',
-      (_ctx, input) => {
+      } = ((input: TerminalFollowScrollGuardInput): {
+        readonly isReadingMode: boolean;
+        readonly hasRecentLayoutChange: boolean;
+        readonly hasPendingDriftWithTarget: boolean;
+        readonly hasPendingViewportRealign: boolean;
+        readonly hasPendingDriftGuard: boolean;
+        readonly scrollTopUnchanged: boolean;
+        readonly ignoredProgrammaticScroll: boolean;
+        readonly shouldRealignOffBottomNonUpward: boolean;
+        readonly pendingBottomTarget: number | null;
+      } => {
         const hasPendingDriftWithTarget =
           input.hasPendingDriftGuard && input.pendingBottomTarget !== null;
         const earlyHandled =
@@ -374,11 +345,8 @@ export const TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS: CompositeChip<
             !upwardAwayFromSettledBottom && !input.isStillAtBottom,
           pendingBottomTarget: input.pendingBottomTarget,
         };
-      },
-    ),
-    chip<
-      undefined,
-      {
+      })(input);
+  return ((facts: {
         readonly isReadingMode: boolean;
         readonly hasRecentLayoutChange: boolean;
         readonly hasPendingDriftWithTarget: boolean;
@@ -388,14 +356,7 @@ export const TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS: CompositeChip<
         readonly ignoredProgrammaticScroll: boolean;
         readonly shouldRealignOffBottomNonUpward: boolean;
         readonly pendingBottomTarget: number | null;
-      },
-      TerminalFollowScrollGuardOutput
-    >(
-      'decide_follow_scroll_guard_action',
-      'normalized_follow_scroll_guard_facts',
-      'follow_scroll_guard_decision',
-      'Pure',
-      (_ctx, facts) => {
+      }): TerminalFollowScrollGuardOutput => {
         const row = decideRow(
           TERMINAL_FOLLOW_SCROLL_GUARD_TABLE,
           (candidate) =>
@@ -434,13 +395,11 @@ export const TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS: CompositeChip<
           handled: row.handled,
           pendingBottomTarget: facts.pendingBottomTarget,
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 3. Terminal Surface Click Disposition (@table:decisions + CompositeChip)
+// 3. Terminal Surface Click Disposition (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type TerminalSurfaceClickAction =
@@ -456,7 +415,7 @@ type TerminalSurfaceClickRow = {
   readonly action: TerminalSurfaceClickAction;
 };
 
-// @table:decisions module=terminal_view_chips object=TerminalSurfaceClickDisposition
+// @table:decisions module=terminal_view_policy object=TerminalSurfaceClickDisposition
 export const TERMINAL_SURFACE_CLICK_TABLE: readonly TerminalSurfaceClickRow[] = [
   {
     hasSession: false,
@@ -490,49 +449,27 @@ export interface TerminalSurfaceClickInput {
   readonly allowDomFocus: boolean;
 }
 
-export const TERMINAL_SURFACE_CLICK_DISPOSITION_CHIPS: CompositeChip<
-  undefined,
-  TerminalSurfaceClickInput,
-  TerminalSurfaceClickAction
-> = bindTypedChips(
-  'terminal_view.surface_click_disposition.chips',
-  'terminal_surface_click_context',
-  'terminal_surface_click_action',
-  [
-    chip<
-      undefined,
-      TerminalSurfaceClickInput,
-      {
+export function decideTerminalSurfaceClickDisposition(
+  input: TerminalSurfaceClickInput,
+): TerminalSurfaceClickAction {
+  const stage0: {
         readonly hasSession: boolean;
         readonly previewProjection: boolean;
         readonly allowDomFocus: boolean;
-      }
-    >(
-      'inspect_surface_click_session_and_projection',
-      'terminal_surface_click_context',
-      'normalized_surface_click_facts',
-      'Pure',
-      (_ctx, input) => ({
+      } = ((input: TerminalSurfaceClickInput): {
+        readonly hasSession: boolean;
+        readonly previewProjection: boolean;
+        readonly allowDomFocus: boolean;
+      } => ({
         hasSession: Boolean(input.sessionId),
         previewProjection: input.previewProjection,
         allowDomFocus: input.allowDomFocus,
-      }),
-    ),
-    chip<
-      undefined,
-      {
+      }))(input);
+  return ((facts: {
         readonly hasSession: boolean;
         readonly previewProjection: boolean;
         readonly allowDomFocus: boolean;
-      },
-      TerminalSurfaceClickAction
-    >(
-      'decide_surface_click_disposition',
-      'normalized_surface_click_facts',
-      'terminal_surface_click_action',
-      'Pure',
-      (_ctx, facts) =>
-        decideRow(
+      }): TerminalSurfaceClickAction => decideRow(
           TERMINAL_SURFACE_CLICK_TABLE,
           (row) =>
             row.hasSession === facts.hasSession
@@ -544,13 +481,11 @@ export const TERMINAL_SURFACE_CLICK_DISPOSITION_CHIPS: CompositeChip<
               row.allowDomFocus === undefined
               || row.allowDomFocus === facts.allowDomFocus
             ),
-        ).action,
-    ),
-  ],
-);
+        ).action)(stage0);
+}
 
 // ---------------------------------------------------------------------------
-// 4. Terminal Surface Layer CSS Projection (@table:decisions + CompositeChip)
+// 4. Terminal Surface Layer CSS Projection (@table:decisions + decideRow)
 // ---------------------------------------------------------------------------
 
 export type TerminalSurfaceTouchActionMode =
@@ -565,7 +500,7 @@ type TerminalSurfaceLayerStyleRow = {
   readonly touchAction: 'none' | 'pan-y' | 'auto';
 };
 
-// @table:decisions module=terminal_view_chips object=TerminalSurfaceLayerStylePlan
+// @table:decisions module=terminal_view_policy object=TerminalSurfaceLayerStylePlan
 export const TERMINAL_SURFACE_LAYER_STYLE_TABLE: readonly TerminalSurfaceLayerStyleRow[] = [
   {
     isMirrorFixed: true,
@@ -609,51 +544,31 @@ export interface TerminalSurfaceLayerStyleOutput {
   readonly gridWillChange: 'transform' | undefined;
 }
 
-export const TERMINAL_SURFACE_LAYER_STYLE_CHIPS: CompositeChip<
-  undefined,
-  TerminalSurfaceLayerStyleInput,
-  TerminalSurfaceLayerStyleOutput
-> = bindTypedChips(
-  'terminal_view.surface_layer_style.chips',
-  'terminal_surface_layer_props',
-  'terminal_surface_layer_style_plan',
-  [
-    chip<
-      undefined,
-      TerminalSurfaceLayerStyleInput,
-      {
+export function decideTerminalSurfaceLayerStyle(
+  input: TerminalSurfaceLayerStyleInput,
+): TerminalSurfaceLayerStyleOutput {
+  const stage0: {
         readonly isMirrorFixed: boolean;
         readonly copyModeActive: boolean;
         readonly visualScaleValue: number;
         readonly horizontalShiftPx: number;
-      }
-    >(
-      'normalize_surface_layer_style_facts',
-      'terminal_surface_layer_props',
-      'normalized_surface_layer_facts',
-      'Pure',
-      (_ctx, input) => ({
+      } = ((input: TerminalSurfaceLayerStyleInput): {
+        readonly isMirrorFixed: boolean;
+        readonly copyModeActive: boolean;
+        readonly visualScaleValue: number;
+        readonly horizontalShiftPx: number;
+      } => ({
         isMirrorFixed: input.widthMode === 'mirror-fixed',
         copyModeActive: input.copyModeActive,
         visualScaleValue: input.visualScaleValue,
         horizontalShiftPx: input.horizontalShiftPx,
-      }),
-    ),
-    chip<
-      undefined,
-      {
+      }))(input);
+  return ((facts: {
         readonly isMirrorFixed: boolean;
         readonly copyModeActive: boolean;
         readonly visualScaleValue: number;
         readonly horizontalShiftPx: number;
-      },
-      TerminalSurfaceLayerStyleOutput
-    >(
-      'decide_surface_layer_css_projection',
-      'normalized_surface_layer_facts',
-      'terminal_surface_layer_style_plan',
-      'Pure',
-      (_ctx, facts) => {
+      }): TerminalSurfaceLayerStyleOutput => {
         const row = decideRow(
           TERMINAL_SURFACE_LAYER_STYLE_TABLE,
           (candidate) =>
@@ -673,7 +588,5 @@ export const TERMINAL_SURFACE_LAYER_STYLE_CHIPS: CompositeChip<
             : undefined,
           gridWillChange: shiftedGrid ? 'transform' : undefined,
         };
-      },
-    ),
-  ],
-);
+      })(stage0);
+}

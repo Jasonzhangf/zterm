@@ -99,9 +99,9 @@ import type {
   Session,
 } from '../lib/types';
 import {
-  TERMINAL_PANE_ATTACH_CHIPS,
-  TERMINAL_TAB_SWIPE_CHIPS,
-} from './terminal-page-chips';
+  decideTerminalPaneAttach,
+  decideTerminalTabSwipe,
+} from './terminal-page-policy';
 import {
   RemoteWindowDirectLaunchShield,
   useTerminalWorkspaceStageProjection,
@@ -707,7 +707,7 @@ function TerminalPageComponent({
     if (!pendingPaneAttachIntent) {
       return;
     }
-    const decision = TERMINAL_PANE_ATTACH_CHIPS.run(undefined, {
+    const decision = decideTerminalPaneAttach({
       intent: pendingPaneAttachIntent,
       appliedNonce: appliedPaneAttachIntentNonceRef.current,
       knownSessionIds: new Set(sessions.map((session) => session.id)),
@@ -824,7 +824,7 @@ function TerminalPageComponent({
 
   const handleSwipeTab = useCallback((sessionId: string, direction: 'previous' | 'next') => {
     const splitActive = splitVisibleRef.current || Boolean(workspaceLayout);
-    const route = TERMINAL_TAB_SWIPE_CHIPS.run(undefined, {
+    const route = decideTerminalTabSwipe({
       sessionId,
       direction,
       sessionDrawerGestureEnabled,

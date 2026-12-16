@@ -85,7 +85,7 @@ export type CliTargetResponseSettlementAction =
   | 'resolve-snapshot-result'
   | 'reject-protocol-mismatch';
 
-type CliTargetResponseDecisionRow = {
+export type CliTargetResponseDecisionRow = {
   readonly isServerError: boolean;
   readonly isCatalogSessions: boolean | undefined;
   readonly isSnapshotIdentityMismatch: boolean | undefined;
@@ -94,7 +94,7 @@ type CliTargetResponseDecisionRow = {
 };
 
 // @table:decisions module=cli-connection object=CliTargetResponsePolicy
-export const CLI_TARGET_RESPONSE_DECISION_TABLE: readonly CliTargetResponseDecisionRow[] = [
+export const CLI_TARGET_RESPONSE_DECISION_TABLE: readonly CliTargetResponseDecisionRow[] = Object.freeze([
   {
     isServerError: true,
     isCatalogSessions: undefined,
@@ -129,8 +129,7 @@ export const CLI_TARGET_RESPONSE_DECISION_TABLE: readonly CliTargetResponseDecis
     isSnapshotIdentityMismatch: false,
     isValidSnapshotResult: false,
     action: 'reject-protocol-mismatch',
-  },
-];
+  },]);
 
 export type CliTargetServerMessage = Extract<
   TerminalMuxServerFrame,
@@ -144,8 +143,13 @@ export interface CliTargetResponseChipInput {
   readonly message: CliTargetServerMessage;
 }
 
+export const CLI_TARGET_RESPONSE_COLD_SLOT = Object.freeze({
+  table: CLI_TARGET_RESPONSE_DECISION_TABLE,
+  catalogRequestKinds: SESSION_CATALOG_REQUEST_KIND_SET,
+});
+
 export const CLI_TARGET_RESPONSE_SETTLE_CHIPS: CompositeChip<
-  undefined,
+  typeof CLI_TARGET_RESPONSE_COLD_SLOT,
   CliTargetResponseChipInput,
   CliTargetResponseSettlementAction
 > = bindTypedChips(
@@ -154,7 +158,7 @@ export const CLI_TARGET_RESPONSE_SETTLE_CHIPS: CompositeChip<
   'cli_target_response_action',
   [
     chip<
-      undefined,
+      typeof CLI_TARGET_RESPONSE_COLD_SLOT,
       CliTargetResponseChipInput,
       {
         readonly isServerError: boolean;
@@ -167,10 +171,10 @@ export const CLI_TARGET_RESPONSE_SETTLE_CHIPS: CompositeChip<
       'cli_target_response_context',
       'classified_target_response',
       'Pure',
-      (_ctx, input) => {
+      (ctx, input) => {
         const isServerError = input.message.type === 'error';
         const isCatalogSessions =
-          SESSION_CATALOG_REQUEST_KIND_SET.has(input.requestKind)
+          ctx.catalogRequestKinds.has(input.requestKind)
           && input.message.type === 'sessions';
         const isSnapshotPayload =
           input.requestKind === 'snapshot'
@@ -192,7 +196,7 @@ export const CLI_TARGET_RESPONSE_SETTLE_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof CLI_TARGET_RESPONSE_COLD_SLOT,
       {
         readonly isServerError: boolean;
         readonly isCatalogSessions: boolean;
@@ -205,9 +209,9 @@ export const CLI_TARGET_RESPONSE_SETTLE_CHIPS: CompositeChip<
       'classified_target_response',
       'cli_target_response_action',
       'Pure',
-      (_ctx, facts) =>
+      (ctx, facts) =>
         decideRow(
-          CLI_TARGET_RESPONSE_DECISION_TABLE,
+          ctx.table,
           (row) =>
             row.isServerError === facts.isServerError
             && (
@@ -236,14 +240,14 @@ export type CliMuxReadyAdmissionAction =
   | 'fail-daemon-binding-mismatch'
   | 'confirm-and-commit-ready';
 
-type CliMuxReadyAdmissionRow = {
+export type CliMuxReadyAdmissionRow = {
   readonly isExpectedAttemptState: boolean;
   readonly isHostIdentityMatched: boolean | undefined;
   readonly action: CliMuxReadyAdmissionAction;
 };
 
 // @table:decisions module=cli_connection_chips object=CliMuxReadyAdmission
-export const CLI_MUX_READY_ADMISSION_TABLE: readonly CliMuxReadyAdmissionRow[] = [
+export const CLI_MUX_READY_ADMISSION_TABLE: readonly CliMuxReadyAdmissionRow[] = Object.freeze([
   {
     isExpectedAttemptState: false,
     isHostIdentityMatched: undefined,
@@ -258,8 +262,7 @@ export const CLI_MUX_READY_ADMISSION_TABLE: readonly CliMuxReadyAdmissionRow[] =
     isExpectedAttemptState: true,
     isHostIdentityMatched: true,
     action: 'confirm-and-commit-ready',
-  },
-];
+  },]);
 
 export interface CliMuxReadyAdmissionInput {
   readonly attemptId: AttemptId;
@@ -272,7 +275,7 @@ export interface CliMuxReadyAdmissionInput {
 }
 
 export const CLI_MUX_READY_ADMISSION_CHIPS: CompositeChip<
-  undefined,
+  typeof CLI_MUX_READY_ADMISSION_TABLE,
   CliMuxReadyAdmissionInput,
   CliMuxReadyAdmissionAction
 > = bindTypedChips(
@@ -281,7 +284,7 @@ export const CLI_MUX_READY_ADMISSION_CHIPS: CompositeChip<
   'mux_ready_admission_action',
   [
     chip<
-      undefined,
+      typeof CLI_MUX_READY_ADMISSION_TABLE,
       CliMuxReadyAdmissionInput,
       {
         readonly isExpectedAttemptState: boolean;
@@ -306,7 +309,7 @@ export const CLI_MUX_READY_ADMISSION_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof CLI_MUX_READY_ADMISSION_TABLE,
       {
         readonly isExpectedAttemptState: boolean;
         readonly isHostIdentityMatched: boolean;
@@ -317,9 +320,8 @@ export const CLI_MUX_READY_ADMISSION_CHIPS: CompositeChip<
       'mux_ready_guard_facts',
       'mux_ready_admission_action',
       'Pure',
-      (_ctx, facts) =>
-        decideRow(
-          CLI_MUX_READY_ADMISSION_TABLE,
+      (table, facts) =>
+        decideRow(table,
           (row) =>
             row.isExpectedAttemptState === facts.isExpectedAttemptState
             && (
@@ -340,14 +342,14 @@ export type CliChannelOpenedAdmissionAction =
   | 'reject-identity-mismatch'
   | 'admit-opened-channel';
 
-type CliChannelOpenedAdmissionRow = {
+export type CliChannelOpenedAdmissionRow = {
   readonly hasPendingOpen: boolean;
   readonly identityMatches: boolean | undefined;
   readonly action: CliChannelOpenedAdmissionAction;
 };
 
 // @table:decisions module=cli_connection_chips object=CliChannelOpenedAdmission
-export const CLI_CHANNEL_OPENED_ADMISSION_TABLE: readonly CliChannelOpenedAdmissionRow[] = [
+export const CLI_CHANNEL_OPENED_ADMISSION_TABLE: readonly CliChannelOpenedAdmissionRow[] = Object.freeze([
   {
     hasPendingOpen: false,
     identityMatches: undefined,
@@ -362,8 +364,7 @@ export const CLI_CHANNEL_OPENED_ADMISSION_TABLE: readonly CliChannelOpenedAdmiss
     hasPendingOpen: true,
     identityMatches: true,
     action: 'admit-opened-channel',
-  },
-];
+  },]);
 
 export interface CliChannelOpenedAdmissionInput {
   readonly hasPendingOpen: boolean;
@@ -374,7 +375,7 @@ export interface CliChannelOpenedAdmissionInput {
 }
 
 export const CLI_CHANNEL_OPENED_ADMISSION_CHIPS: CompositeChip<
-  undefined,
+  typeof CLI_CHANNEL_OPENED_ADMISSION_TABLE,
   CliChannelOpenedAdmissionInput,
   CliChannelOpenedAdmissionAction
 > = bindTypedChips(
@@ -383,7 +384,7 @@ export const CLI_CHANNEL_OPENED_ADMISSION_CHIPS: CompositeChip<
   'channel_opened_admission_action',
   [
     chip<
-      undefined,
+      typeof CLI_CHANNEL_OPENED_ADMISSION_TABLE,
       CliChannelOpenedAdmissionInput,
       { readonly hasPendingOpen: boolean; readonly identityMatches: boolean }
     >(
@@ -400,7 +401,7 @@ export const CLI_CHANNEL_OPENED_ADMISSION_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof CLI_CHANNEL_OPENED_ADMISSION_TABLE,
       { readonly hasPendingOpen: boolean; readonly identityMatches: boolean },
       CliChannelOpenedAdmissionAction
     >(
@@ -408,9 +409,8 @@ export const CLI_CHANNEL_OPENED_ADMISSION_CHIPS: CompositeChip<
       'verified_channel_identity',
       'channel_opened_admission_action',
       'Pure',
-      (_ctx, facts) =>
-        decideRow(
-          CLI_CHANNEL_OPENED_ADMISSION_TABLE,
+      (table, facts) =>
+        decideRow(table,
           (row) =>
             row.hasPendingOpen === facts.hasPendingOpen
             && (
@@ -431,14 +431,14 @@ export type CliMuxErrorDispositionAction =
   | 'fail-initial-mux-attempt'
   | 'fail-ready-connection';
 
-type CliMuxErrorDispositionRow = {
+export type CliMuxErrorDispositionRow = {
   readonly hasPendingChannelOpen: boolean;
   readonly isConnectionReady: boolean | undefined;
   readonly action: CliMuxErrorDispositionAction;
 };
 
 // @table:decisions module=cli_connection_chips object=CliMuxErrorDisposition
-export const CLI_MUX_ERROR_DISPOSITION_TABLE: readonly CliMuxErrorDispositionRow[] = [
+export const CLI_MUX_ERROR_DISPOSITION_TABLE: readonly CliMuxErrorDispositionRow[] = Object.freeze([
   {
     hasPendingChannelOpen: true,
     isConnectionReady: undefined,
@@ -453,8 +453,7 @@ export const CLI_MUX_ERROR_DISPOSITION_TABLE: readonly CliMuxErrorDispositionRow
     hasPendingChannelOpen: false,
     isConnectionReady: true,
     action: 'fail-ready-connection',
-  },
-];
+  },]);
 
 export interface CliMuxErrorDispositionInput {
   readonly hasPendingChannelOpenForId: boolean;
@@ -462,7 +461,7 @@ export interface CliMuxErrorDispositionInput {
 }
 
 export const CLI_MUX_ERROR_DISPOSITION_CHIPS: CompositeChip<
-  undefined,
+  typeof CLI_MUX_ERROR_DISPOSITION_TABLE,
   CliMuxErrorDispositionInput,
   CliMuxErrorDispositionAction
 > = bindTypedChips(
@@ -471,7 +470,7 @@ export const CLI_MUX_ERROR_DISPOSITION_CHIPS: CompositeChip<
   'mux_error_disposition_action',
   [
     chip<
-      undefined,
+      typeof CLI_MUX_ERROR_DISPOSITION_TABLE,
       CliMuxErrorDispositionInput,
       { readonly hasPendingChannelOpen: boolean; readonly isConnectionReady: boolean }
     >(
@@ -485,7 +484,7 @@ export const CLI_MUX_ERROR_DISPOSITION_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof CLI_MUX_ERROR_DISPOSITION_TABLE,
       { readonly hasPendingChannelOpen: boolean; readonly isConnectionReady: boolean },
       CliMuxErrorDispositionAction
     >(
@@ -493,9 +492,8 @@ export const CLI_MUX_ERROR_DISPOSITION_CHIPS: CompositeChip<
       'mux_error_routing_facts',
       'mux_error_disposition_action',
       'Pure',
-      (_ctx, facts) =>
-        decideRow(
-          CLI_MUX_ERROR_DISPOSITION_TABLE,
+      (table, facts) =>
+        decideRow(table,
           (row) =>
             row.hasPendingChannelOpen === facts.hasPendingChannelOpen
             && (
