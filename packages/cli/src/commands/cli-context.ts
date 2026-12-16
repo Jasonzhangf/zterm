@@ -12,6 +12,11 @@ import type { PromptPort } from '../prompts.js';
 import type { runExecSession } from '../exec-session.js';
 import type { upgradeCli } from '../release.js';
 import type { runTerminalSession } from '../terminal-session.js';
+import {
+  isOfflineFallbackError,
+  readCachedAccount,
+  writeCachedAccount,
+} from '../directory-cache.js';
 import type { TerminalSessionCatalog } from '../../../shared/src/connection/protocol.js';
 import type { SharedConfigStore } from '../../../shared/src/node/shared-config.js';
 
@@ -166,32 +171,57 @@ export function authSession(auth: StoredCliAuth) {
   };
 }
 
+export interface RefreshAccountOptions {
+  store?: Pick<SharedConfigStore, 'path'>;
+  forceRefresh?: boolean;
+  now?: number;
+}
+
 export async function refreshAuthenticatedAccount(
   auth: StoredCliAuth,
   accountClient: Pick<AccountClient, 'me' | 'directory'>,
   signal: AbortSignal,
+  options: RefreshAccountOptions = {},
 ): Promise<AuthenticatedAccount> {
+  const cached = options.store
+    ? readCachedAccount(options.store, auth, options.now)
+    : null;
+  if (cached?.fresh && !options.forceRefresh) {
+    return cached.account;
+  }
+
   const session = authSession(auth);
-  const account = await accountClient.me(session, signal);
-  if (
-    account.relayBaseUrl !== auth.relayBaseUrl
-    || account.user.id !== auth.userId
-  ) {
-    throw new MainCommandError(
-      'auth_account_changed',
-      '当前登录账号与本机记录不一致。',
-      '请重新运行 zterm login。',
-    );
+  try {
+    const account = await accountClient.me(session, signal);
+    if (
+      account.relayBaseUrl !== auth.relayBaseUrl
+      || account.user.id !== auth.userId
+    ) {
+      throw new MainCommandError(
+        'auth_account_changed',
+        '当前登录账号与本机记录不一致。',
+        '请重新运行 zterm login。',
+      );
+    }
+    const directory = await accountClient.directory(session, signal);
+    if (directory.user.id !== auth.userId) {
+      throw new MainCommandError(
+        'auth_account_changed',
+        '服务器目录不属于当前登录账号。',
+        '请重新运行 zterm login。',
+      );
+    }
+    const freshAccount: AuthenticatedAccount = { ...account, directory };
+    if (options.store) {
+      writeCachedAccount(options.store, freshAccount, options.now);
+    }
+    return freshAccount;
+  } catch (error) {
+    if (cached && isOfflineFallbackError(error)) {
+      return cached.account;
+    }
+    throw error;
   }
-  const directory = await accountClient.directory(session, signal);
-  if (directory.user.id !== auth.userId) {
-    throw new MainCommandError(
-      'auth_account_changed',
-      '服务器目录不属于当前登录账号。',
-      '请重新运行 zterm login。',
-    );
-  }
-  return { ...account, directory };
 }
 
 export function sessionCatalog(

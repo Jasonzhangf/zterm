@@ -77,11 +77,25 @@ export async function resolveRemoteTarget(
     return { errorExitCode: 1 };
   }
 
-  const account = await refreshAuthenticatedAccount(auth, context.accountClient, context.signal);
-  const servers = serverChoices(account.directory);
+  let account = await refreshAuthenticatedAccount(auth, context.accountClient, context.signal, {
+    store: context.store,
+  });
+  let servers = serverChoices(account.directory);
 
   if (target.device !== undefined) {
-    const matched = matchServerChoice(servers, target.device);
+    let matched = matchServerChoice(servers, target.device);
+    if (matched.kind === 'error') {
+      try {
+        account = await refreshAuthenticatedAccount(auth, context.accountClient, context.signal, {
+          store: context.store,
+          forceRefresh: true,
+        });
+        servers = serverChoices(account.directory);
+        matched = matchServerChoice(servers, target.device);
+      } catch {
+        // Keep the initial match error if forced refresh is also unreachable.
+      }
+    }
     if (matched.kind === 'error') {
       writeLine(context.stderr, matched.message);
       writeLine(context.stderr, '请运行 zterm list 查看可用设备名称或 deviceId。');

@@ -164,7 +164,9 @@ async function prepareSlotAccount(
       '请重新登录或重新配置该槽位。',
     );
   }
-  const account = await refreshAuthenticatedAccount(auth, accountClient, signal);
+  const account = await refreshAuthenticatedAccount(auth, accountClient, signal, {
+    store: undefined,
+  });
   exactServer(account, binding.server);
   return account;
 }
@@ -189,12 +191,14 @@ function slotConnection(
 function createSlotConnectionFactory(
   accountClient: Pick<AccountClient, 'me' | 'directory'>,
   connectionFactory: MainContext['connectionFactory'],
+  store: MainContext['store'],
 ): SlotConnectionFactory {
   return async (options) => {
     const account = await refreshAuthenticatedAccount(
       options.account,
       accountClient,
       options.signal ?? new AbortController().signal,
+      { store },
     );
     exactServer(account, options.server);
     const connection = await connectionFactory(
@@ -326,14 +330,16 @@ function formatDeviceEndpoints(endpoints: readonly RelayEndpointCandidate[]): st
 
 async function loadBestEffortDirectory(
   context: MainContext,
+  forceRefresh = false,
 ): Promise<RelayAccountDirectory | undefined> {
   try {
     const auth = await readStoredCliAuth(context.store, context.signal);
     if (!auth) return undefined;
-    return await context.accountClient.directory(
-      { relayBaseUrl: auth.relayBaseUrl, accessToken: auth.accessToken },
-      context.signal,
-    );
+    const account = await refreshAuthenticatedAccount(auth, context.accountClient, context.signal, {
+      store: context.store,
+      forceRefresh,
+    });
+    return account.directory;
   } catch {
     return undefined;
   }
@@ -549,13 +555,14 @@ export async function runSlotList(
     write(context.stdout, SLOT_LIST_HELP);
     return 0;
   }
-  if (args.length !== 0) return usage(context.stderr, 'zterm slot list');
+  const forceRefresh = args.length === 1 && args[0] === '--refresh';
+  if (args.length > 0 && !forceRefresh) return usage(context.stderr, 'zterm slot list [--refresh]');
   const result = await slotListCommand({
     store: context.store,
     signal: context.signal,
   });
   if (result.kind === 'ok') {
-    const directory = await loadBestEffortDirectory(context);
+    const directory = await loadBestEffortDirectory(context, forceRefresh);
     printSlotList(result.value.slots, context.stdout, directory);
     return 0;
   }
@@ -597,7 +604,11 @@ async function runSlotSet(rest: string[], context: MainContext): Promise<number>
     store: context.store,
     account: context.accountClient,
     prompts: context.prompts,
-    connectionFactory: createSlotConnectionFactory(context.accountClient, context.connectionFactory),
+    connectionFactory: createSlotConnectionFactory(
+      context.accountClient,
+      context.connectionFactory,
+      context.store,
+    ),
     renderPreview: (snapshot, target) => renderSnapshotPreview(snapshot, target, context.stdout),
     slot,
     ...(deviceValue === undefined ? {} : { device: deviceValue }),
