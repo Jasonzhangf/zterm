@@ -1134,6 +1134,70 @@ pub const OBJECTS: &[ObjectRule] = &[
         "session_remote_window_chips",
         false,
     ),
+    ObjectRule::new(
+        "LiveTuiToolActionRoutePolicy",
+        "sessionId",
+        "live-tui-runtime-chips",
+        "LiveTuiRuntimeAdapter",
+        "live_tui_runtime_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "LiveTuiHostSourceProjectionPolicy",
+        "hostId",
+        "live-tui-runtime-chips",
+        "LiveTuiRuntimeAdapter",
+        "live_tui_runtime_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "LiveTuiProfileSaveTabAdmission",
+        "sessionId",
+        "live-tui-runtime-chips",
+        "LiveTuiRuntimeAdapter",
+        "live_tui_runtime_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "LiveTuiProfileRestoreTabAdmission",
+        "tabId",
+        "live-tui-runtime-chips",
+        "LiveTuiRuntimeAdapter",
+        "live_tui_runtime_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "BufferFrameRepairPreflightPolicy",
+        "sessionId",
+        "session-buffer-helpers-chips",
+        "SessionBufferHelpers",
+        "session_buffer_helpers_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "BufferFrameRejectionDisposition",
+        "sessionId",
+        "session-buffer-helpers-chips",
+        "SessionBufferHelpers",
+        "session_buffer_helpers_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "BufferPostApplyVisibleRangePolicy",
+        "sessionId",
+        "session-buffer-helpers-chips",
+        "SessionBufferHelpers",
+        "session_buffer_helpers_chips",
+        false,
+    ),
+    ObjectRule::new(
+        "BufferFullTailAuthorityPolicy",
+        "sessionId",
+        "session-buffer-helpers-chips",
+        "SessionBufferHelpers",
+        "session_buffer_helpers_chips",
+        false,
+    ),
     ObjectRule::new("Graph", "id", "DAGPipe", "inspectDagpipe", "dagpipe", false),
 ];
 
@@ -2114,6 +2178,62 @@ pub const RELATIONS: &[RelationRule] = &[
     },
     RelationRule {
         from: "ClientApp",
+        relation: "routes_live_tui_tool_action_via",
+        to: "LiveTuiToolActionRoutePolicy",
+        cardinality: "0..64",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "projects_live_tui_host_source_via",
+        to: "LiveTuiHostSourceProjectionPolicy",
+        cardinality: "0..128",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "admits_live_tui_profile_save_tab_via",
+        to: "LiveTuiProfileSaveTabAdmission",
+        cardinality: "0..64",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
+        relation: "admits_live_tui_profile_restore_tab_via",
+        to: "LiveTuiProfileRestoreTabAdmission",
+        cardinality: "0..64",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "BufferWindow",
+        relation: "preflights_frame_repair_via",
+        to: "BufferFrameRepairPreflightPolicy",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "BufferWindow",
+        relation: "disposes_frame_rejection_via",
+        to: "BufferFrameRejectionDisposition",
+        cardinality: "0..64",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "BufferWindow",
+        relation: "resolves_post_apply_visible_range_via",
+        to: "BufferPostApplyVisibleRangePolicy",
+        cardinality: "0..16",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "BufferWindow",
+        relation: "validates_full_tail_authority_via",
+        to: "BufferFullTailAuthorityPolicy",
+        cardinality: "0..64",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "ClientApp",
         relation: "exposes",
         to: "Graph",
         cardinality: "1..*",
@@ -2897,8 +3017,8 @@ mod tests {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 25);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 141);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 140);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 149);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 148);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 4);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 25);
 

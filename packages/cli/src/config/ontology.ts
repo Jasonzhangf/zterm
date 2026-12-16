@@ -16,6 +16,10 @@ export const CLI_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'CliSyncPullFileDispositionPolicy', idField: 'relPath', authorityStore: 'operators/cli-sync-chips.ts', derivedViews: 'CliSyncCommand', owner: 'cli_sync_chips', stateful: false },
   { object: 'CliSyncPullPrunePolicy', idField: 'relPath', authorityStore: 'operators/cli-sync-chips.ts', derivedViews: 'CliSyncCommand', owner: 'cli_sync_chips', stateful: false },
   { object: 'CliSyncOsSchedulerBackendPolicy', idField: 'bindingId', authorityStore: 'operators/cli-sync-chips.ts', derivedViews: 'CliSyncCommand', owner: 'cli_sync_chips', stateful: false },
+  { object: 'CliSessionLocalCommandRoutePolicy', idField: 'sessionId', authorityStore: 'operators/cli-terminal-session-chips.ts', derivedViews: 'TerminalSession', owner: 'cli_terminal_session_chips', stateful: false },
+  { object: 'CliSessionConnectionEventRoute', idField: 'channelId', authorityStore: 'operators/cli-terminal-session-chips.ts', derivedViews: 'TerminalSession', owner: 'cli_terminal_session_chips', stateful: false },
+  { object: 'CliSessionTerminalExitSynthesis', idField: 'sessionId', authorityStore: 'operators/cli-terminal-session-chips.ts', derivedViews: 'TerminalSession', owner: 'cli_terminal_session_chips', stateful: false },
+  { object: 'CliSessionStageFailurePolicy', idField: 'sessionId', authorityStore: 'operators/cli-terminal-session-chips.ts', derivedViews: 'TerminalSession', owner: 'cli_terminal_session_chips', stateful: false },
 ]);
 
 // @table:relations module=zterm_cli
@@ -35,4 +39,8 @@ export const CLI_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'CliProcess', relation: 'disposes_pull_entry_via', to: 'CliSyncPullFileDispositionPolicy', cardinality: '0..4096', direction: 'downward' },
   { from: 'CliProcess', relation: 'prunes_pull_entry_via', to: 'CliSyncPullPrunePolicy', cardinality: '0..4096', direction: 'downward' },
   { from: 'CliProcess', relation: 'selects_scheduler_backend_via', to: 'CliSyncOsSchedulerBackendPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'CliViewportSession', relation: 'routes_local_command_via', to: 'CliSessionLocalCommandRoutePolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'CliViewportSession', relation: 'routes_connection_event_via', to: 'CliSessionConnectionEventRoute', cardinality: '0..256', direction: 'downward' },
+  { from: 'CliViewportSession', relation: 'synthesizes_terminal_exit_via', to: 'CliSessionTerminalExitSynthesis', cardinality: '0..1', direction: 'downward' },
+  { from: 'CliViewportSession', relation: 'classifies_stage_failure_via', to: 'CliSessionStageFailurePolicy', cardinality: '0..16', direction: 'downward' },
 ]);

@@ -26,6 +26,16 @@ import {
   type BufferFrameAssemblyResult,
   type BufferFrameAssemblyResourceState,
 } from '../lib/buffer-frame-assembly/session-buffer-frame-assembly';
+import {
+  BUFFER_FRAME_REJECTION_DISPOSITION_CHIPS,
+  BUFFER_FRAME_REJECTION_DISPOSITION_TABLE,
+  BUFFER_FRAME_REPAIR_PREFLIGHT_CHIPS,
+  BUFFER_FRAME_REPAIR_PREFLIGHT_TABLE,
+  BUFFER_FULL_TAIL_AUTHORITY_CHIPS,
+  BUFFER_FULL_TAIL_AUTHORITY_TABLE,
+  BUFFER_POST_APPLY_VISIBLE_RANGE_CHIPS,
+  BUFFER_POST_APPLY_VISIBLE_RANGE_TABLE,
+} from './session-buffer-helpers-chips';
 
 interface MutableRefObject<T> {
   current: T;
@@ -74,16 +84,22 @@ export function dispatchPendingBufferFrameRepair(options: {
 }) {
   const resource = options.frameAssemblyStore.get(options.sessionId) || null;
   const errorTruth = resource?.error || null;
-  if (!resource || !errorTruth || errorTruth.repair.status !== 'pending' || !errorTruth.repair.range) {
+  const preflight = BUFFER_FRAME_REPAIR_PREFLIGHT_CHIPS.run(
+    BUFFER_FRAME_REPAIR_PREFLIGHT_TABLE,
+    {
+      hasResource: Boolean(resource),
+      hasErrorTruth: Boolean(errorTruth),
+      repairStatus: errorTruth?.repair.status ?? null,
+      hasRepairRange: Boolean(errorTruth?.repair.range),
+      errorRevision: errorTruth?.revision ?? null,
+      liveHeadRevision: options.liveHead?.revision ?? null,
+      dispatchedRevisions: resource?.repairDispatchedRevisions ?? [],
+    },
+  );
+  if (preflight.action === 'noop-no-pending-repair' || !resource || !errorTruth || !errorTruth.repair.range) {
     return false;
   }
-  const { startIndex, endIndex } = errorTruth.repair.range;
-  const liveHeadRevision = options.liveHead?.revision;
-  const repairRevision = errorTruth.revision
-    ?? (Number.isSafeInteger(liveHeadRevision) && Number(liveHeadRevision) > 0
-      ? Number(liveHeadRevision)
-      : null);
-  if (repairRevision === null) {
+  if (preflight.action === 'await-head-revision' || preflight.repairRevision === null) {
     options.runtimeDebug('session.buffer.frame.repair-awaiting-head', {
       sessionId: options.sessionId,
       error: errorTruth.error,
@@ -91,7 +107,8 @@ export function dispatchPendingBufferFrameRepair(options: {
     });
     return false;
   }
-  if (hasBufferFrameRepairDispatch(resource.repairDispatchedRevisions, repairRevision)) {
+  const repairRevision = preflight.repairRevision;
+  if (preflight.action === 'mark-already-dispatched') {
     options.frameAssemblyStore.set(options.sessionId, {
       ...resource,
       error: {
@@ -111,6 +128,7 @@ export function dispatchPendingBufferFrameRepair(options: {
     });
     return false;
   }
+  const { startIndex, endIndex } = errorTruth.repair.range;
   if (errorTruth.revision === null) {
     options.frameAssemblyStore.set(options.sessionId, {
       ...resource,
@@ -179,37 +197,43 @@ export function projectRejectedBufferFrameRuntime(options: {
   preservePending?: boolean;
 }) {
   const incomingRevision = options.rejection.repairRevision;
-  const retainedRevision = Math.max(
-    options.preservePending
-      ? -1
-      : options.currentResource?.pending?.revision ?? -1,
-    options.currentResource?.error?.revision ?? -1,
+  const repairAlreadyDispatched = incomingRevision !== null
+    && hasBufferFrameRepairDispatch(
+      options.currentResource?.repairDispatchedRevisions ?? [],
+      incomingRevision,
+    );
+  const disposition = BUFFER_FRAME_REJECTION_DISPOSITION_CHIPS.run(
+    BUFFER_FRAME_REJECTION_DISPOSITION_TABLE,
+    {
+      incomingRevision,
+      preservePending: Boolean(options.preservePending),
+      pendingRevision: options.currentResource?.pending?.revision ?? null,
+      errorRevision: options.currentResource?.error?.revision ?? null,
+      repairAlreadyDispatched,
+      rejectionError: options.rejection.error,
+      repairEligible: REPAIRABLE_BUFFER_FRAME_ERRORS.has(options.rejection.error),
+      hasRepairRange: Boolean(options.rejection.repairRange),
+    },
   );
-  if (incomingRevision !== null && retainedRevision >= 0 && incomingRevision < retainedRevision) {
+  if (disposition.status === 'ignore-stale-rejection') {
     options.runtimeDebug('session.buffer.frame.stale-rejection-observed', {
       sessionId: options.sessionId,
       error: options.rejection.error,
       incomingRevision,
-      retainedRevision,
+      retainedRevision: disposition.retainedRevision,
       retainedPendingRevision: options.currentResource?.pending?.revision ?? null,
       retainedErrorRevision: options.currentResource?.error?.revision ?? null,
       incoming: options.incomingSummary ?? null,
     });
     return;
   }
-  const repairAlreadyDispatched = incomingRevision !== null
-    && hasBufferFrameRepairDispatch(
-      options.currentResource?.repairDispatchedRevisions ?? [],
-      incomingRevision,
-    );
-  const repairEligible = REPAIRABLE_BUFFER_FRAME_ERRORS.has(options.rejection.error);
-  const repair = repairAlreadyDispatched
-    ? { status: 'dispatched' as const, range: options.rejection.repairRange }
-    : options.rejection.error === 'stale-frame'
+  const repair =
+    disposition.status === 'not-required'
       ? { status: 'not-required' as const, range: null }
-      : repairEligible && options.rejection.repairRange
-        ? { status: 'pending' as const, range: options.rejection.repairRange }
-        : { status: 'unavailable' as const, range: options.rejection.repairRange };
+      : {
+          status: disposition.status,
+          range: options.rejection.repairRange,
+        };
   const errorTruth = {
     error: options.rejection.error,
     revision: incomingRevision,
@@ -437,24 +461,23 @@ export function resolvePostApplyVisibleRange(options: {
   visibleRange: TerminalVisibleRange | null;
 }) {
   const visibleRange = options.visibleRange;
-  if (!visibleRange) {
+  const action = BUFFER_POST_APPLY_VISIBLE_RANGE_CHIPS.run(
+    BUFFER_POST_APPLY_VISIBLE_RANGE_TABLE,
+    {
+      hasCurrentVisibleRange: Boolean(visibleRange),
+      previousStartIndex: options.previousBuffer.startIndex || 0,
+      previousEndIndex: options.previousBuffer.endIndex || 0,
+      previousTailEndIndex:
+        options.previousBuffer.bufferTailEndIndex || options.previousBuffer.endIndex || 0,
+      nextTailEndIndex:
+        options.nextBuffer.bufferTailEndIndex || options.nextBuffer.endIndex || 0,
+      visibleEndIndex: visibleRange?.endIndex || 0,
+    },
+  );
+  if (action === 'build-default-without-current' || !visibleRange) {
     return buildDefaultSessionVisibleRange(options.head, undefined, options.nextBuffer);
   }
-  const previousTailEndIndex = Math.max(
-    0,
-    Math.floor(options.previousBuffer.bufferTailEndIndex || options.previousBuffer.endIndex || 0),
-  );
-  const previousHasLocalWindow = Math.max(
-    0,
-    Math.floor(options.previousBuffer.endIndex || 0),
-  ) > Math.max(0, Math.floor(options.previousBuffer.startIndex || 0));
-  const nextTailEndIndex = Math.max(
-    0,
-    Math.floor(options.nextBuffer.bufferTailEndIndex || options.nextBuffer.endIndex || 0),
-  );
-  const visibleEndIndex = Math.max(0, Math.floor(visibleRange.endIndex || 0));
-  const wasFollowingPreviousTail = previousHasLocalWindow && visibleEndIndex >= previousTailEndIndex - 1;
-  if (!wasFollowingPreviousTail || nextTailEndIndex === previousTailEndIndex) {
+  if (action === 'preserve-current-visible-range') {
     return visibleRange;
   }
   return buildDefaultSessionVisibleRange(options.head, visibleRange, options.nextBuffer);
@@ -465,103 +488,50 @@ export function isAuthoritativeFullTailPayload(options: {
   localBuffer: SessionBufferState;
 }) {
   const payload = options.payload;
-  const incomingRevision = readStrictBufferInteger(payload.revision);
-  const localRevision = readStrictBufferInteger(options.localBuffer.revision);
-  if (incomingRevision === null || localRevision === null) {
-    return false;
-  }
-  if (incomingRevision <= 0 || localRevision <= 0 || incomingRevision >= localRevision || payload.lines.length === 0) {
-    return false;
-  }
   const startIndex = readStrictBufferInteger(payload.startIndex);
   const endIndex = readStrictBufferInteger(payload.endIndex);
-  if (startIndex === null || startIndex < 0 || endIndex === null) {
-    return false;
-  }
-  if (endIndex <= startIndex) {
-    return false;
-  }
-  const hasFrameMetadata = payload.frameChunkCount !== undefined
-    || payload.frameStartIndex !== undefined
-    || payload.frameEndIndex !== undefined
-    || payload.frameChunkIndex !== undefined;
-  if (!hasFrameMetadata) {
-    const availableStartIndex = readStrictBufferInteger(payload.availableStartIndex);
-    const availableEndIndex = readStrictBufferInteger(payload.availableEndIndex);
-    if (
-      availableStartIndex === null
-      || availableEndIndex === null
-    ) {
-      return false;
-    }
-    if (
-      startIndex !== availableStartIndex
-      || endIndex !== availableEndIndex
-    ) {
-      return false;
-    }
-    const lineIndexes = normalizeWireLines(payload.lines, payload.cols || options.localBuffer.cols || 80)
-      .map((line) => line.index);
-    return lineIndexes.length === endIndex - startIndex
-      && lineIndexes.every((lineIndex, offset) => lineIndex === startIndex + offset);
-  }
-  const frameChunkCount = readStrictBufferInteger(payload.frameChunkCount);
-  const frameStartIndex = readStrictBufferInteger(payload.frameStartIndex);
-  const frameEndIndex = readStrictBufferInteger(payload.frameEndIndex);
-  const frameChunkIndex = readStrictBufferInteger(payload.frameChunkIndex);
-  const hasFrameWindowMetadata = payload.frameStartIndex !== undefined
-    || payload.frameEndIndex !== undefined
-    || payload.frameChunkIndex !== undefined;
-  if (frameChunkCount === null || frameChunkCount < 1) {
-    return false;
-  }
-  const generatedAt = readStrictBufferInteger(payload.generatedAt);
-  if (frameChunkCount === 1) {
-    if (
-      hasFrameWindowMetadata
-      && (
-        frameStartIndex !== startIndex
-        || frameEndIndex !== endIndex
-        || frameChunkIndex !== 0
+  const shouldNormalize =
+    startIndex !== null
+    && startIndex >= 0
+    && endIndex !== null
+    && endIndex > startIndex
+    && payload.lines.length > 0;
+  const lineIndexes = shouldNormalize
+    ? normalizeWireLines(payload.lines, payload.cols || options.localBuffer.cols || 80).map(
+        (line) => line.index,
       )
-    ) {
-      return false;
-    }
-  } else {
-    if (
-      frameStartIndex === null
-      || frameStartIndex < 0
-      || frameEndIndex === null
-      || frameEndIndex <= frameStartIndex
-      || frameChunkIndex === null
-      || frameChunkIndex < 0
-      || frameChunkIndex >= frameChunkCount
-      || generatedAt === null
-      || generatedAt <= 0
-      || startIndex < frameStartIndex
-      || endIndex > frameEndIndex
-      || frameChunkCount > frameEndIndex - frameStartIndex
-    ) {
-      return false;
-    }
-  }
-  const windowStartIndex = frameChunkCount === 1 ? startIndex : frameStartIndex!;
-  const windowEndIndex = frameChunkCount === 1 ? endIndex : frameEndIndex!;
-  const availableStartIndex = readStrictBufferInteger(payload.availableStartIndex);
-  const availableEndIndex = readStrictBufferInteger(payload.availableEndIndex);
-  if (availableStartIndex === null || availableEndIndex === null) {
-    return false;
-  }
-  if (
-    windowStartIndex !== availableStartIndex
-    || windowEndIndex !== availableEndIndex
-  ) {
-    return false;
-  }
-  const lineIndexes = normalizeWireLines(payload.lines, payload.cols || options.localBuffer.cols || 80)
-    .map((line) => line.index);
-  return lineIndexes.length === endIndex - startIndex
-    && lineIndexes.every((lineIndex, offset) => lineIndex === startIndex + offset);
+    : [];
+  const normalizedLinesContiguous =
+    shouldNormalize
+    && lineIndexes.every((lineIndex, offset) => lineIndex === startIndex! + offset);
+  return BUFFER_FULL_TAIL_AUTHORITY_CHIPS.run(
+    BUFFER_FULL_TAIL_AUTHORITY_TABLE,
+    {
+      incomingRevision: readStrictBufferInteger(payload.revision),
+      localRevision: readStrictBufferInteger(options.localBuffer.revision),
+      rawLineCount: payload.lines.length,
+      startIndex,
+      endIndex,
+      hasFrameMetadata:
+        payload.frameChunkCount !== undefined
+        || payload.frameStartIndex !== undefined
+        || payload.frameEndIndex !== undefined
+        || payload.frameChunkIndex !== undefined,
+      hasFrameWindowMetadata:
+        payload.frameStartIndex !== undefined
+        || payload.frameEndIndex !== undefined
+        || payload.frameChunkIndex !== undefined,
+      frameChunkCount: readStrictBufferInteger(payload.frameChunkCount),
+      frameStartIndex: readStrictBufferInteger(payload.frameStartIndex),
+      frameEndIndex: readStrictBufferInteger(payload.frameEndIndex),
+      frameChunkIndex: readStrictBufferInteger(payload.frameChunkIndex),
+      generatedAt: readStrictBufferInteger(payload.generatedAt),
+      availableStartIndex: readStrictBufferInteger(payload.availableStartIndex),
+      availableEndIndex: readStrictBufferInteger(payload.availableEndIndex),
+      normalizedLineCount: lineIndexes.length,
+      normalizedLinesContiguous,
+    },
+  );
 }
 
 export function resolveVisibleNonGapRepairRequestAfterSparseAdvance(options: {

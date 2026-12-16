@@ -516,7 +516,8 @@
         "src/ModularShellHost.tsx",
         "src/LiveTuiRuntimeAdapter.tsx",
         "src/LiveStreamRuntimeAdapter.tsx",
-        "src/pages/"
+        "src/pages/",
+        "src/live-tui-runtime-chips.ts"
       ]
     },
     {
@@ -1265,7 +1266,8 @@
         "src/lib/session-pull-state-helpers.ts",
         "src/contexts/session-visible-range-helpers.ts",
         "src/lib/session-head-store.ts",
-        "src/lib/session-tail-refresh-store.ts"
+        "src/lib/session-tail-refresh-store.ts",
+        "src/contexts/session-buffer-helpers-chips.ts"
       ]
     },
     {

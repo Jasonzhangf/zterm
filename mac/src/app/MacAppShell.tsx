@@ -106,6 +106,16 @@ import {
 import { MacSettingsMenu } from './workspace/MacSettingsMenu';
 import { MacStartupRestoreModal } from './workspace/MacStartupRestoreModal';
 import { MinimalIcon } from '../components/MinimalIcon';
+import {
+  MAC_SHELL_DRAFT_SAVE_ROUTE_CHIPS,
+  MAC_SHELL_DRAFT_SAVE_ROUTE_TABLE,
+  MAC_SHELL_OTA_CHECK_OUTCOME_CHIPS,
+  MAC_SHELL_OTA_CHECK_OUTCOME_TABLE,
+  MAC_SHELL_OTA_PROGRESS_CHIPS,
+  MAC_SHELL_OTA_PROGRESS_TABLE,
+  MAC_SHELL_RESTORE_DISPOSITION_CHIPS,
+  MAC_SHELL_RESTORE_DISPOSITION_TABLE,
+} from '../operators/mac-app-shell-chips';
 
 interface MacAppShellProps {
   windowId?: string;
@@ -334,37 +344,7 @@ interface MacOtaProgressSample {
   readonly percent?: number;
 }
 
-const MAC_OTA_INSTALL_PHASE_TABLE: Readonly<
-  Record<
-    MacOtaProgressPhase,
-    {
-      readonly formatLabel: (p: MacOtaProgressSample) => string;
-      readonly toFsmEvent: (p: MacOtaProgressSample) => Parameters<typeof applyAppUpdateOtaEvent>[1] | null;
-    }
-  >
-> = {
-  downloading: {
-    formatLabel: (p) =>
-      typeof p.percent === 'number'
-        ? `下载中 ${p.percent}%`
-        : p.receivedBytes
-          ? `下载中 ${(p.receivedBytes / (1024 * 1024)).toFixed(1)}MB`
-          : '下载中…',
-    toFsmEvent: (p) => (typeof p.percent === 'number' ? { type: 'DOWNLOAD_PROGRESS', percent: p.percent } : null),
-  },
-  extracting: {
-    formatLabel: () => '解压中…',
-    toFsmEvent: () => ({ type: 'DOWNLOAD_COMPLETE' }),
-  },
-  installing: {
-    formatLabel: () => '安装中…',
-    toFsmEvent: () => ({ type: 'EXTRACT_COMPLETE' }),
-  },
-  restarting: {
-    formatLabel: () => '正在自动重启…',
-    toFsmEvent: () => ({ type: 'INSTALL_COMPLETE' }),
-  },
-};
+
 
 export function MacAppShell(props: MacAppShellProps) {
   const {
@@ -415,8 +395,16 @@ export function MacAppShell(props: MacAppShellProps) {
     const defaultProfile = resolveDefaultMacLayoutProfile(profiles, prefs);
     const initialWb = defaultProfile ? applyMacLayoutProfileToWorkbench(base, defaultProfile) : base;
     const items = extractRestorableItems(initialWb, hosts, prefs);
-    if (items.length === 0) return new Set();
-    if (shouldPromptStartupRestore(items, prefs) || prefs.startupRestoreMode === 'manual') {
+    const disposition = MAC_SHELL_RESTORE_DISPOSITION_CHIPS.run(
+      MAC_SHELL_RESTORE_DISPOSITION_TABLE,
+      {
+        restorableCount: items.length,
+        shouldPrompt: shouldPromptStartupRestore(items, prefs),
+        startupRestoreMode: prefs.startupRestoreMode,
+      },
+    );
+    if (disposition === 'clear-empty-restore') return new Set();
+    if (disposition === 'pause-all-and-prompt' || disposition === 'pause-all-silent') {
       return new Set(items.map((i) => i.tabId));
     }
     return resolvePausedTabIds(items, new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId)));
@@ -696,7 +684,15 @@ export function MacAppShell(props: MacAppShellProps) {
         const checking = base.state === 'CHECKING'
           ? base
           : applyAppUpdateOtaEvent(base, { type: 'CHECK_START' }, { nowMs }).memory;
-        if (res.status === 'update-available' && res.latest) {
+        const checkAction = MAC_SHELL_OTA_CHECK_OUTCOME_CHIPS.run(
+          MAC_SHELL_OTA_CHECK_OUTCOME_TABLE,
+          {
+            status: res.status,
+            hasLatestPackage: Boolean(res.latest),
+            manual,
+          },
+        );
+        if (checkAction === 'apply-check-available' && res.latest) {
           return applyAppUpdateOtaEvent(
             checking,
             {
@@ -708,10 +704,11 @@ export function MacAppShell(props: MacAppShellProps) {
             { nowMs },
           ).memory;
         }
-        if (manual) {
-          return res.status === 'error'
-            ? applyAppUpdateOtaEvent(checking, { type: 'FAIL', message: res.error || '检查更新失败' }, { nowMs }).memory
-            : applyAppUpdateOtaEvent(checking, { type: 'CHECK_UP_TO_DATE' }, { nowMs }).memory;
+        if (checkAction === 'apply-fail') {
+          return applyAppUpdateOtaEvent(checking, { type: 'FAIL', message: res.error || '检查更新失败' }, { nowMs }).memory;
+        }
+        if (checkAction === 'apply-up-to-date') {
+          return applyAppUpdateOtaEvent(checking, { type: 'CHECK_UP_TO_DATE' }, { nowMs }).memory;
         }
         return base;
       });
@@ -782,31 +779,27 @@ export function MacAppShell(props: MacAppShellProps) {
     const nextWb = applyMacLayoutProfileToWorkbench(workbench, target);
     setWorkbench(nextWb);
     const items = extractRestorableItems(nextWb, hosts, appPreferences);
-    if (items.length === 0) {
+    const restoreDisposition = MAC_SHELL_RESTORE_DISPOSITION_CHIPS.run(
+      MAC_SHELL_RESTORE_DISPOSITION_TABLE,
+      {
+        restorableCount: items.length,
+        shouldPrompt: items.length > 0 && shouldPromptStartupRestore(items, appPreferences),
+        startupRestoreMode: appPreferences.startupRestoreMode,
+      },
+    );
+    if (restoreDisposition === 'clear-empty-restore') {
       setPausedTabIds(new Set());
       setStartupRestoreItems([]);
-      return;
+    } else if (restoreDisposition === 'pause-all-and-prompt') {
+      setPausedTabIds(new Set(items.map((i) => i.tabId)));
+      setStartupRestoreItems(items);
+    } else if (restoreDisposition === 'pause-all-silent') {
+      setPausedTabIds(new Set(items.map((i) => i.tabId)));
+      setStartupRestoreItems([]);
+    } else {
+      setPausedTabIds(resolvePausedTabIds(items, new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId))));
+      setStartupRestoreItems([]);
     }
-    const restoreDecision = shouldPromptStartupRestore(items, appPreferences)
-      ? 'prompt'
-      : appPreferences.startupRestoreMode === 'manual'
-        ? 'pause-all'
-        : 'auto-checked';
-    const restoreDecisionHandlers: Record<typeof restoreDecision, () => void> = {
-      prompt: () => {
-        setPausedTabIds(new Set(items.map((i) => i.tabId)));
-        setStartupRestoreItems(items);
-      },
-      'pause-all': () => {
-        setPausedTabIds(new Set(items.map((i) => i.tabId)));
-        setStartupRestoreItems([]);
-      },
-      'auto-checked': () => {
-        setPausedTabIds(resolvePausedTabIds(items, new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId))));
-        setStartupRestoreItems([]);
-      },
-    };
-    restoreDecisionHandlers[restoreDecision]();
   };
 
   const handleUpdatePreferences = (next: MacAppPreferences) => {
@@ -985,24 +978,34 @@ export function MacAppShell(props: MacAppShellProps) {
       pinned: Boolean(draft.pinned),
     };
 
-    if (!normalized.bridgeHost || !normalized.sessionName) {
+    const saveAction = MAC_SHELL_DRAFT_SAVE_ROUTE_CHIPS.run(
+      MAC_SHELL_DRAFT_SAVE_ROUTE_TABLE,
+      {
+        bridgeHost: normalized.bridgeHost,
+        sessionName: normalized.sessionName,
+        editingHostId,
+        connectAfterSave: Boolean(connectAfterSave),
+      },
+    );
+    if (saveAction === 'reject-missing-endpoint') {
       return;
     }
 
     rememberTarget(normalized);
 
-    if (editingHostId) {
+    if (saveAction === 'update-host-and-open-connection' && editingHostId) {
       updateHost(editingHostId, normalized);
-      if (connectAfterSave) {
-        setWorkbench((current) => openConnectionInWorkbench(current, normalized, { persistedHostId: editingHostId }));
-      } else {
-        setWorkbench((current) => setLauncherOpen(current, false));
-      }
+      setWorkbench((current) => openConnectionInWorkbench(current, normalized, { persistedHostId: editingHostId }));
+      return;
+    }
+    if (saveAction === 'update-host-and-close-launcher' && editingHostId) {
+      updateHost(editingHostId, normalized);
+      setWorkbench((current) => setLauncherOpen(current, false));
       return;
     }
 
     const saved = addHost(normalized);
-    if (connectAfterSave) {
+    if (saveAction === 'create-host-and-open-connection') {
       setWorkbench((current) => openConnectionInWorkbench(current, toEditableHost(saved), { persistedHostId: saved.id }));
       return;
     }
@@ -1283,13 +1286,41 @@ export function MacAppShell(props: MacAppShellProps) {
                     setMacOtaMemory(startRes.memory);
                     setMacOtaProgressLabel('连接下载…');
                     const offProgress = updater.onProgress?.((p) => {
-                      const spec = MAC_OTA_INSTALL_PHASE_TABLE[p.phase];
-                      if (!spec) return;
+                      if (
+                        p.phase !== 'downloading'
+                        && p.phase !== 'extracting'
+                        && p.phase !== 'installing'
+                        && p.phase !== 'restarting'
+                      ) {
+                        return;
+                      }
+                      const projection = MAC_SHELL_OTA_PROGRESS_CHIPS.run(
+                        MAC_SHELL_OTA_PROGRESS_TABLE,
+                        {
+                          phase: p.phase,
+                          percent: p.percent,
+                          receivedBytes: p.receivedBytes,
+                        },
+                      );
                       const nowMs = Date.now();
-                      setMacOtaProgressLabel(spec.formatLabel(p));
-                      const ev = spec.toFsmEvent(p);
-                      if (ev) {
-                        setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, ev, { nowMs }).memory);
+                      setMacOtaProgressLabel(projection.label);
+                      if (projection.fsmEventKind === 'DOWNLOAD_PROGRESS' && projection.percent !== null) {
+                        setMacOtaMemory((prev) =>
+                          applyAppUpdateOtaEvent(
+                            prev,
+                            { type: 'DOWNLOAD_PROGRESS', percent: projection.percent! },
+                            { nowMs },
+                          ).memory,
+                        );
+                      } else if (
+                        projection.fsmEventKind === 'DOWNLOAD_COMPLETE'
+                        || projection.fsmEventKind === 'EXTRACT_COMPLETE'
+                        || projection.fsmEventKind === 'INSTALL_COMPLETE'
+                      ) {
+                        const kind = projection.fsmEventKind;
+                        setMacOtaMemory((prev) =>
+                          applyAppUpdateOtaEvent(prev, { type: kind }, { nowMs }).memory,
+                        );
                       }
                     });
                     void updater.installUpdate(macOtaMemory.packageUrl).then((res) => {

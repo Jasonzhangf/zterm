@@ -51,6 +51,16 @@ import type {
   TuiRuntimeSnapshot,
   TuiToolActionId,
 } from './modules/tui';
+import {
+  LIVE_TUI_HOST_SOURCE_PROJECTION_CHIPS,
+  LIVE_TUI_HOST_SOURCE_PROJECTION_TABLE,
+  LIVE_TUI_PROFILE_RESTORE_TAB_CHIPS,
+  LIVE_TUI_PROFILE_RESTORE_TAB_TABLE,
+  LIVE_TUI_PROFILE_SAVE_TAB_CHIPS,
+  LIVE_TUI_PROFILE_SAVE_TAB_TABLE,
+  LIVE_TUI_TOOL_ACTION_ROUTE_CHIPS,
+  LIVE_TUI_TOOL_ACTION_ROUTE_TABLE,
+} from './live-tui-runtime-chips';
 
 export interface LiveTuiRuntimeAdapterOptions {
   readonly bridgeSettings: BridgeSettings;
@@ -414,14 +424,20 @@ export function useLiveTuiRuntimePort({
   const mergedHostItems = useMemo<readonly TuiLiveHostItem[]>(() => {
     return Object.freeze(
       projectedHosts.map((host) => {
-        const isRelay = Boolean(host.relayHostId || host.relayDeviceId);
-        const isBridge = (host.tags || []).includes('bridge-server');
+        const source = LIVE_TUI_HOST_SOURCE_PROJECTION_CHIPS.run(
+          LIVE_TUI_HOST_SOURCE_PROJECTION_TABLE,
+          {
+            relayHostId: host.relayHostId,
+            relayDeviceId: host.relayDeviceId,
+            hasBridgeServerTag: (host.tags || []).includes('bridge-server'),
+          },
+        );
         const endpoint = `${host.bridgeHost || host.daemonHostId || host.relayHostId || 'server'}:${host.bridgePort}`;
         return Object.freeze({
           hostId: host.id,
           name: host.name || host.bridgeHost || host.id,
           address: endpoint,
-          source: isRelay ? ('relay' as const) : isBridge ? ('bridge' as const) : ('saved' as const),
+          source,
         });
       }),
     );
@@ -473,39 +489,39 @@ export function useLiveTuiRuntimePort({
 
   const executeTool = useCallback((sessionId: string, toolId: TuiToolActionId) => {
     const ctx = latestCtxRef.current;
-    const toolActionHandlerTable: Record<TuiToolActionId, () => void> = {
-      'file-transfer': () => setFileTransferSessionId(sessionId),
-      'image-paste': () => {
-        pendingImageSessionIdRef.current = sessionId;
-        imageInputRef.current?.click();
-      },
-      'buffer-sync': () => ctx.resumeActiveSessionTransport(sessionId),
-      'remote-screenshot': () => {
-        void ctx
-          .requestRemoteScreenshot(sessionId)
-          .then((result) => {
-            if (!result.dataBase64) {
-              setToolError('远端截图为空');
-              return;
-            }
-            setScreenshotPreview({
-              sessionId,
-              dataUrl: `data:${result.mimeType || 'image/png'};base64,${result.dataBase64}`,
-            });
-          })
-          .catch((error: unknown) => {
-            setToolError(error instanceof Error ? error.message : String(error));
+    const plan = LIVE_TUI_TOOL_ACTION_ROUTE_CHIPS.run(
+      LIVE_TUI_TOOL_ACTION_ROUTE_TABLE,
+      { toolId },
+    );
+    if (plan.route === 'open-file-transfer') {
+      setFileTransferSessionId(sessionId);
+    } else if (plan.route === 'trigger-image-picker') {
+      pendingImageSessionIdRef.current = sessionId;
+      imageInputRef.current?.click();
+    } else if (plan.route === 'resume-transport') {
+      ctx.resumeActiveSessionTransport(sessionId);
+    } else if (plan.route === 'request-remote-screenshot') {
+      void ctx
+        .requestRemoteScreenshot(sessionId)
+        .then((result) => {
+          if (!result.dataBase64) {
+            setToolError('远端截图为空');
+            return;
+          }
+          setScreenshotPreview({
+            sessionId,
+            dataUrl: `data:${result.mimeType || 'image/png'};base64,${result.dataBase64}`,
           });
-      },
-      schedule: () => {
-        ctx.requestScheduleList(sessionId);
-        setScheduleSessionId(sessionId);
-      },
-      'scroll-up': () => ctx.sendInput(sessionId, '\x1b[5~'),
-      'scroll-down': () => ctx.sendInput(sessionId, '\x1b[6~'),
-      'shortcut-editor': () => {},
-    };
-    toolActionHandlerTable[toolId]?.();
+        })
+        .catch((error: unknown) => {
+          setToolError(error instanceof Error ? error.message : String(error));
+        });
+    } else if (plan.route === 'open-schedule-sheet') {
+      ctx.requestScheduleList(sessionId);
+      setScheduleSessionId(sessionId);
+    } else if (plan.route === 'send-ansi-sequence' && plan.ansiSequence) {
+      ctx.sendInput(sessionId, plan.ansiSequence);
+    }
   }, []);
 
   const tuiRuntimePort = useMemo<TuiRuntimePort>(
@@ -741,10 +757,17 @@ export function useLiveTuiRuntimePort({
     if (!openTabState.activeSessionId) throw new Error('打开一个终端会话后再保存工作台。');
     const paneId = 'terminal-pane';
     const tabs = openTabState.tabs.map((tab, index): WorkspaceProfile['panes'][number]['tabs'][number] => {
-      if (tab.terminalBackend === 'rex') {
+      const saveTabAdmission = LIVE_TUI_PROFILE_SAVE_TAB_CHIPS.run(
+        LIVE_TUI_PROFILE_SAVE_TAB_TABLE,
+        {
+          terminalBackend: tab.terminalBackend,
+          hostFound: Boolean(resolveProfileHost(tab.hostId)),
+        },
+      );
+      if (saveTabAdmission === 'reject-rex-backend' || tab.terminalBackend === 'rex') {
         throw new Error('共享工作台暂不支持保存需要稳定身份的 Rex 会话。');
       }
-      if (!resolveProfileHost(tab.hostId)) {
+      if (saveTabAdmission === 'reject-unsaved-host') {
         throw new Error(`请先保存「${tab.connectionName}」的连接配置。`);
       }
       return {
@@ -778,10 +801,23 @@ export function useLiveTuiRuntimePort({
     if (profile.layout.type !== 'pane') throw new Error('当前 Android 终端支持恢复单窗工作台。');
     const [pane] = profile.panes;
     const resolved = pane.tabs.map(({ id, title, target }) => {
-      if (target.type !== 'remote-tui') throw new Error(`当前 Android 终端无法恢复「${title}」。`);
-      const host = resolveProfileHost(target.hostId);
-      if (!host) throw new Error(`请先添加「${title}」使用的主机，再恢复工作台。`);
-      if (!target.backend && host.terminalBackend === 'rex') {
+      const host = target.type === 'remote-tui' ? resolveProfileHost(target.hostId) : undefined;
+      const restoreTabAdmission = LIVE_TUI_PROFILE_RESTORE_TAB_CHIPS.run(
+        LIVE_TUI_PROFILE_RESTORE_TAB_TABLE,
+        {
+          targetType: target.type,
+          hostFound: Boolean(host),
+          targetBackend: target.type === 'remote-tui' ? target.backend : null,
+          hostTerminalBackend: host?.terminalBackend,
+        },
+      );
+      if (restoreTabAdmission === 'reject-unsupported-target-type' || target.type !== 'remote-tui') {
+        throw new Error(`当前 Android 终端无法恢复「${title}」。`);
+      }
+      if (restoreTabAdmission === 'reject-missing-host' || !host) {
+        throw new Error(`请先添加「${title}」使用的主机，再恢复工作台。`);
+      }
+      if (restoreTabAdmission === 'reject-missing-rex-identity') {
         throw new Error(`共享工作台缺少「${title}」的 Rex 稳定会话身份。`);
       }
       return {
