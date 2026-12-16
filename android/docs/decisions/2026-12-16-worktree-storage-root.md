@@ -38,16 +38,23 @@ zterm_worktree_add my-task HEAD
 
 ## 挂载校验：失败必须显性中止
 
-helper 在 source 时和每次调用时都执行：
+helper 在 source 时、每次取路径时，以及 `zterm_worktree_add` 执行 `mkdir -p` 之前都会重新校验。判定不是前缀或 `grep` 文本匹配，而是按顺序走完以下五步，任一步失败即中止：
 
-```sh
-mount | grep -q '/Volumes/extension'
-```
+1. 卷目录 `/Volumes/extension` 存在。
+2. 目标根路径能解析出物理路径：用 `cd -P` + `pwd -P` 解 symlink；叶子目录尚不存在时，取最近存在的祖先解析后再补回缺失尾段。
+3. 对该物理路径执行 `df -P`，能取到挂载点字段；`df -P` 保证一条记录一行、挂载点作为行尾字段，因此含空格的挂载点不会被截断。
+4. 挂载点字符串**精确等于** `/Volumes/extension`，不是前缀匹配。
+5. 物理路径等于 `/Volumes/extension` 本身，或落在 `/Volumes/extension/` 之下（按 `${physical#"$V"/}` 做路径边界匹配，因此 `/Volumes/extension2` 永远无法通过）。
 
-校验失败时：
+校验失败时向 stderr 打印对应分支的原因，并返回非零；source 场景下 `set -e` 的调用方立即中止。各分支实际文案：
 
-- 向 stderr 打印 `ERROR: /Volumes/extension is not mounted; refusing to place worktrees anywhere else.`
-- 返回非零，source 场景下 `set -e` 的调用方立即中止。
+| 失败原因 | stderr 文案 |
+| --- | --- |
+| 卷目录不存在 | `zterm-worktree-root: ERROR: /Volumes/extension is not mounted; refusing to place worktrees anywhere else.` 并附 `zterm-worktree-root: mount the extension volume, then retry.` |
+| 物理路径无法解析 | `zterm-worktree-root: ERROR: cannot resolve a physical path for worktree root <root>; refusing to place worktrees anywhere else.` |
+| 无法解析挂载点 | `zterm-worktree-root: ERROR: cannot resolve the filesystem mount point of <root> (physical path: <physical>); refusing to place worktrees anywhere else.` |
+| 挂载点不是 `/Volumes/extension` | `zterm-worktree-root: ERROR: worktree root <root> resolves to <physical>, which is mounted at <mount>, not at /Volumes/extension.` 并附 `zterm-worktree-root: refusing to place worktrees anywhere else; point ZTERM_WORKTREE_ROOT at a path on /Volumes/extension.` |
+| 物理路径落在卷外 | `zterm-worktree-root: ERROR: worktree root <root> resolves to <physical>, which is outside /Volumes/extension/.` 并附 `zterm-worktree-root: refusing to place worktrees anywhere else; point ZTERM_WORKTREE_ROOT at a path on /Volumes/extension.` |
 
 **绝不静默回落到 `/tmp`、`/private/tmp` 或 `~/.codex`。** 回落会把大量 git 对象、`node_modules` 和构建产物写到系统临时卷，导致跨设备 `link`/`move` 失败（实测：`fatal: failed to move ... Cross-device link`）、重启后被清理、磁盘配额耗尽，并且让 worktree 位置不可预期。
 
