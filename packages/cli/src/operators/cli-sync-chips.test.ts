@@ -58,7 +58,7 @@ describe('Wave 13 CLI Sync Chip Spec Conformance', () => {
     ).toBe('skip-unchanged-file');
 
     const customTable: readonly CliSyncPublishEntryDiffRow[] = Object.freeze(
-      CLI_SYNC_PUBLISH_ENTRY_DIFF_TABLE.map((row) =>
+      CLI_SYNC_PUBLISH_ENTRY_DIFF_TABLE.map((row): CliSyncPublishEntryDiffRow =>
         row.matchesPrevDigestAndSize === true
           ? { ...row, action: 'upload-changed-file' }
           : row,
@@ -90,7 +90,7 @@ describe('Wave 13 CLI Sync Chip Spec Conformance', () => {
     ).toBe('skip-cached-stat-match');
 
     const customTable: readonly CliSyncPullEntryDispositionRow[] = Object.freeze(
-      CLI_SYNC_PULL_ENTRY_DISPOSITION_TABLE.map((row) =>
+      CLI_SYNC_PULL_ENTRY_DISPOSITION_TABLE.map((row): CliSyncPullEntryDispositionRow =>
         row.cachedEntryMatchesStatAndSha === true
           ? { ...row, disposition: 'verify-local-sha256' }
           : row,
@@ -114,7 +114,7 @@ describe('Wave 13 CLI Sync Chip Spec Conformance', () => {
     ).toBe('prune-deleted-upstream-file');
 
     const customTable: readonly CliSyncPullPruneRow[] = Object.freeze(
-      CLI_SYNC_PULL_PRUNE_POLICY_TABLE.map((row) =>
+      CLI_SYNC_PULL_PRUNE_POLICY_TABLE.map((row): CliSyncPullPruneRow =>
         row.action === 'prune-deleted-upstream-file'
           ? { ...row, action: 'retain-preserved-path' }
           : row,
@@ -143,7 +143,7 @@ describe('Wave 13 CLI Sync Chip Spec Conformance', () => {
     });
 
     const customTable: readonly CliSyncOsSchedulerBackendRow[] = Object.freeze(
-      CLI_SYNC_OS_SCHEDULER_BACKEND_TABLE.map((row) =>
+      CLI_SYNC_OS_SCHEDULER_BACKEND_TABLE.map((row): CliSyncOsSchedulerBackendRow =>
         row.isDarwinPlatform === true
           ? { ...row, backend: 'posix-crontab' }
           : row,

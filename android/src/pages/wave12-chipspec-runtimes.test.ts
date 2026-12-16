@@ -113,7 +113,7 @@ describe('Wave 12 AppSDK Chip Spec runtime CompositeChip circuits', () => {
     // Swapping the Cold Table alters the public render step without modifying Chip code.
     const failFastOnReconnectTable: readonly RemoteWindowVideoPrimaryModeRow[] =
       Object.freeze(
-        REMOTE_WINDOW_VIDEO_PRIMARY_MODE_TABLE.map((row) =>
+        REMOTE_WINDOW_VIDEO_PRIMARY_MODE_TABLE.map((row): RemoteWindowVideoPrimaryModeRow =>
           row.activeStep === 'frozenReconnecting'
             ? { ...row, primaryMode: 'failed', activeStep: 'none' }
             : row,
@@ -178,7 +178,7 @@ describe('Wave 12 AppSDK Chip Spec runtime CompositeChip circuits', () => {
 
     const forceRestartDuplicateTable: readonly RemoteWindowStreamSetupRow[] =
       Object.freeze(
-        REMOTE_WINDOW_STREAM_SETUP_TABLE.map((row) =>
+        REMOTE_WINDOW_STREAM_SETUP_TABLE.map((row): RemoteWindowStreamSetupRow =>
           row.isDuplicateActiveStream === true
             ? { ...row, action: 'admit-and-start-stream' }
             : row,
@@ -228,7 +228,7 @@ describe('Wave 12 AppSDK Chip Spec runtime CompositeChip circuits', () => {
     // Chip Spec §3.2 Table-Swap Control Proof: promote Tailscale rank over LAN (rank 0) via Cold Table
     const tailscaleFirstTable: readonly AppUpdateCandidatePriorityRow[] =
       Object.freeze(
-        APP_UPDATE_CANDIDATE_PRIORITY_TABLE.map((row) =>
+        APP_UPDATE_CANDIDATE_PRIORITY_TABLE.map((row): AppUpdateCandidatePriorityRow =>
           row.networkClass === 'tailscale-priority'
             ? { ...row, rank: 0 }
             : row.networkClass === 'lan-direct-priority'
@@ -280,7 +280,7 @@ describe('Wave 12 AppSDK Chip Spec runtime CompositeChip circuits', () => {
 
     const manualOverrideSuppressedTable: readonly AppUpdateCheckProjectionRow[] =
       Object.freeze(
-        APP_UPDATE_CHECK_PROJECTION_TABLE.map((row) =>
+        APP_UPDATE_CHECK_PROJECTION_TABLE.map((row): AppUpdateCheckProjectionRow =>
           row.isUnsuppressed === false && row.manualCheck === true
             ? { ...row, availableDisposition: 'expose-resolved-manifest' }
             : row,
@@ -318,7 +318,7 @@ describe('Wave 12 AppSDK Chip Spec runtime CompositeChip circuits', () => {
     // Chip Spec §3.2 Table-Swap Control Proof: policy table can block remote-window image uploads cleanly
     const disabledTargetUploadTable: readonly ImagePasteMuxSessionRow[] =
       Object.freeze(
-        IMAGE_PASTE_MUX_SESSION_TABLE.map((row) =>
+        IMAGE_PASTE_MUX_SESSION_TABLE.map((row): ImagePasteMuxSessionRow =>
           row.action === 'send-target-upload'
             ? {
                 ...row,
@@ -396,7 +396,7 @@ describe('Wave 12 AppSDK Chip Spec runtime CompositeChip circuits', () => {
 
     const forceSingleShotTable: readonly DirectHttpTransferEligibilityRow[] =
       Object.freeze(
-        DIRECT_HTTP_TRANSFER_ELIGIBILITY_TABLE.map((row) =>
+        DIRECT_HTTP_TRANSFER_ELIGIBILITY_TABLE.map((row): DirectHttpTransferEligibilityRow =>
           row.exceedsSingleShotThreshold === true
             ? { ...row, mode: 'http-single-shot', initialChunked: false }
             : row,

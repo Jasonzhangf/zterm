@@ -64,7 +64,7 @@ describe('Wave 13 Android Session Remote Window Chip Spec Conformance', () => {
     });
 
     const customTable: readonly RemoteWindowTransportPollRow[] = Object.freeze(
-      REMOTE_WINDOW_TRANSPORT_POLL_TABLE.map((row) =>
+      REMOTE_WINDOW_TRANSPORT_POLL_TABLE.map((row): RemoteWindowTransportPollRow =>
         row.action === 'sleep-and-retry'
           ? { ...row, action: 'rethrow-not-awaitable' }
           : row,
@@ -92,7 +92,7 @@ describe('Wave 13 Android Session Remote Window Chip Spec Conformance', () => {
     ).toBe('direct');
 
     const customTable: readonly RemoteWindowMediaIceRouteRow[] = Object.freeze(
-      REMOTE_WINDOW_MEDIA_ICE_ROUTE_TABLE.map((row) =>
+      REMOTE_WINDOW_MEDIA_ICE_ROUTE_TABLE.map((row): RemoteWindowMediaIceRouteRow =>
         row.isRtcDirectPath === true ? { ...row, routeKey: 'all' } : row,
       ),
     );
@@ -123,7 +123,7 @@ describe('Wave 13 Android Session Remote Window Chip Spec Conformance', () => {
     });
 
     const customTable: readonly RemoteWindowStreamStartPreflightRow[] = Object.freeze(
-      REMOTE_WINDOW_STREAM_START_PREFLIGHT_TABLE.map((row) =>
+      REMOTE_WINDOW_STREAM_START_PREFLIGHT_TABLE.map((row): RemoteWindowStreamStartPreflightRow =>
         row.missingRequiredTurnServer === true
           ? {
               ...row,
@@ -164,7 +164,7 @@ describe('Wave 13 Android Session Remote Window Chip Spec Conformance', () => {
     ).toBe('passthrough-raw-payload');
 
     const customTable: readonly RemoteWindowPayloadEnvelopeRow[] = Object.freeze(
-      REMOTE_WINDOW_PAYLOAD_ENVELOPE_TABLE.map((row) =>
+      REMOTE_WINDOW_PAYLOAD_ENVELOPE_TABLE.map((row): RemoteWindowPayloadEnvelopeRow =>
         row.action === 'wrap-mux-target-message'
           ? { ...row, action: 'passthrough-raw-payload' }
           : row,

@@ -48,6 +48,16 @@ import {
   type TerminalCleanupResult,
   type TerminalSignal,
 } from './terminal-lifecycle.js';
+import {
+  CLI_SESSION_CONNECTION_EVENT_CHIPS,
+  CLI_SESSION_CONNECTION_EVENT_TABLE,
+  CLI_SESSION_LOCAL_COMMAND_ROUTE_CHIPS,
+  CLI_SESSION_LOCAL_COMMAND_ROUTE_TABLE,
+  CLI_SESSION_STAGE_FAILURE_CHIPS,
+  CLI_SESSION_STAGE_FAILURE_TABLE,
+  CLI_SESSION_TERMINAL_EXIT_CHIPS,
+  CLI_SESSION_TERMINAL_EXIT_TABLE,
+} from './operators/cli-terminal-session-chips.js';
 
 // @table:protocols dir=ui protocol=cli_viewport_command module=terminal-session
 const CLI_VIEWPORT_COMMAND_SPEC_TABLE = [
@@ -59,9 +69,7 @@ const CLI_VIEWPORT_COMMAND_SPEC_TABLE = [
   { wireKey: 'pan-right', canonical: 'panColumns', targetOp: 'pan_columns_right', delta: 1 },
 ] as const;
 
-const CLI_VIEWPORT_COMMAND_BY_KEY = new Map<string, (typeof CLI_VIEWPORT_COMMAND_SPEC_TABLE)[number]>(
-  CLI_VIEWPORT_COMMAND_SPEC_TABLE.map((row) => [row.wireKey, row]),
-);
+void CLI_VIEWPORT_COMMAND_SPEC_TABLE;
 
 export interface TerminalSessionIo {
   stdin: NodeJS.ReadStream;
@@ -143,18 +151,22 @@ function codedError(code: string) {
 }
 
 function signalExitCode(signal: TerminalSignal) {
-  if (signal === 'SIGINT') return 130;
-  if (signal === 'SIGTERM') return 143;
-  return 129;
+  return CLI_SESSION_STAGE_FAILURE_CHIPS.run(
+    CLI_SESSION_STAGE_FAILURE_TABLE,
+    { signal },
+  ).exitCode;
 }
 
 function failureMessage(stage: string, error: unknown) {
-  const code = safeErrorCode(error);
-  if (stage === 'open') return `会话打开失败（${code}）。`;
-  if (stage === 'input') return `输入处理失败（${code}）。`;
-  if (stage === 'output') return `终端输出失败（${code}）。`;
-  if (stage === 'auth') return 'CLI 登录态已失效，请重新运行 zterm login。';
-  return `会话连接失败（${code}）。`;
+  return (
+    CLI_SESSION_STAGE_FAILURE_CHIPS.run(
+      CLI_SESSION_STAGE_FAILURE_TABLE,
+      {
+        stage,
+        safeCode: safeErrorCode(error),
+      },
+    ).message || '会话连接失败（unknown_error）。'
+  );
 }
 
 function timerUnref(timer: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>) {
@@ -327,27 +339,23 @@ export async function runTerminalSession(
   }
 
   function finishTerminal(cleanup: TerminalCleanupResult) {
-    let exitCode = terminalFailure?.exitCode ?? 0;
-    let message = terminalFailure?.message;
-
-    if (inputFailure) {
-      if (exitCode === 0) exitCode = 1;
-      message = inputFailure.kind === 'uncertain'
-        ? [
-          '部分输入可能已被远端接受，结果未确认。',
-          '已停止后续输入并断开。请检查远端状态后重连。',
-          `原因：${inputFailure.code}`,
-        ].join('')
-        : inputFailure.message || `输入未被接受（${inputFailure.code}）。`;
-    }
-
-    if (cleanup.kind === 'failed') {
-      const stages = [...new Set(cleanup.cleanupErrors.map((error) => error.stage))];
-      if (exitCode === 0) exitCode = 1;
-      message ??= `本地终端恢复失败（${stages.join(',') || 'cleanup'}）。`;
-    }
-
-    resolveTerminal(message === undefined ? { exitCode } : { exitCode, message });
+    const cleanupStagesCsv =
+      cleanup.kind === 'failed'
+        ? [...new Set(cleanup.cleanupErrors.map((error) => error.stage))].join(',')
+        : '';
+    const synthesized = CLI_SESSION_TERMINAL_EXIT_CHIPS.run(
+      CLI_SESSION_TERMINAL_EXIT_TABLE,
+      {
+        terminalExitCode: terminalFailure?.exitCode,
+        terminalMessage: terminalFailure?.message,
+        inputFailureKind: inputFailure?.kind ?? null,
+        inputFailureCode: inputFailure?.code ?? null,
+        inputFailureMessage: inputFailure?.message,
+        cleanupFailed: cleanup.kind === 'failed',
+        cleanupStagesCsv,
+      },
+    );
+    resolveTerminal(synthesized);
   }
 
   async function requestCleanup(cause: TerminalCleanupCause) {
@@ -372,12 +380,20 @@ export async function runTerminalSession(
   }
 
   function handleOutputFailure(error: unknown) {
-    if (hasEpipeCode(error)) {
-      recordFailure(1, '终端输出管道已关闭（EPIPE）。');
-      void requestCleanup({ kind: 'epipe', error });
-      return;
-    }
-    requestFailure({ kind: 'network-error', error }, 'output', error);
+    const plan = CLI_SESSION_STAGE_FAILURE_CHIPS.run(
+      CLI_SESSION_STAGE_FAILURE_TABLE,
+      {
+        stage: 'output',
+        isEpipe: hasEpipeCode(error),
+        safeCode: safeErrorCode(error),
+      },
+    );
+    recordFailure(plan.exitCode, plan.message);
+    void requestCleanup(
+      plan.cleanupKind === 'epipe'
+        ? { kind: 'epipe', error }
+        : { kind: 'network-error', error },
+    );
   }
 
   projection = createAnsiProjection({
@@ -505,18 +521,22 @@ export async function runTerminalSession(
   }
 
   function runLocalCommand(command: Extract<LocalInputIntent, { kind: 'local-command' }>['command']) {
-    if (command === 'close') {
+    const plan = CLI_SESSION_LOCAL_COMMAND_ROUTE_CHIPS.run(
+      CLI_SESSION_LOCAL_COMMAND_ROUTE_TABLE,
+      { command },
+    );
+    if (plan.action === 'request-normal-cleanup') {
       void requestCleanup({ kind: 'normal' });
       return;
     }
-    const spec = CLI_VIEWPORT_COMMAND_BY_KEY.get(command);
-    const snapshot = !spec
-      ? renderer.follow()
-      : spec.canonical === 'scrollLines'
-        ? renderer.scrollLines(spec.delta)
-        : spec.canonical === 'scrollPages'
-          ? renderer.scrollPages(spec.delta)
-          : renderer.panColumns(spec.delta);
+    const snapshot =
+      plan.action === 'scroll-lines'
+        ? renderer.scrollLines(plan.delta)
+        : plan.action === 'scroll-pages'
+          ? renderer.scrollPages(plan.delta)
+          : plan.action === 'pan-columns'
+            ? renderer.panColumns(plan.delta)
+            : renderer.follow();
     publishRendererSnapshot(snapshot);
   }
 
@@ -760,15 +780,27 @@ export async function runTerminalSession(
   }
 
   function onConnectionEvent(event: SessionConnectionEvent) {
-    if (cleanupStarted) return;
-    if (event.type === 'channel-opened') {
-      if (
-        event.sessionName !== binding.session.name
-        || event.stableId !== binding.session.stableId
-        || openedChannelId
-      ) {
-        return;
-      }
+    const action = CLI_SESSION_CONNECTION_EVENT_CHIPS.run(
+      CLI_SESSION_CONNECTION_EVENT_TABLE,
+      {
+        cleanupStarted,
+        eventType: event.type,
+        matchesBindingSessionAndStableId:
+          event.type === 'channel-opened'
+          && event.sessionName === binding.session.name
+          && event.stableId === binding.session.stableId,
+        hasOpenedChannelId: Boolean(openedChannelId),
+        matchesOpenedChannelId:
+          'channelId' in event && event.channelId === openedChannelId,
+        isInputAckChannelMessage:
+          event.type === 'channel-message' && event.message.type === 'input-ack',
+        hasReliableQueue: Boolean(reliableQueue),
+      },
+    );
+    if (action === 'ignore-event') {
+      return;
+    }
+    if (action === 'register-opened-channel' && event.type === 'channel-opened') {
       openedChannelId = event.channelId;
       currentGeneration();
       mirror.registerSession(event.channelId, {
@@ -777,34 +809,29 @@ export async function runTerminalSession(
       });
       return;
     }
-    if (event.type === 'channel-message') {
-      if (event.channelId !== openedChannelId) return;
-      if (event.message.type !== 'input-ack') {
-        mirror.handleMessage(event.channelId, event.message);
-      }
+    if (action === 'forward-mirror-message' && event.type === 'channel-message') {
+      mirror.handleMessage(event.channelId, event.message);
       return;
     }
-    if (event.type === 'input-ack') {
-      if (event.channelId !== openedChannelId || !reliableQueue) return;
+    if (action === 'forward-input-ack' && event.type === 'input-ack' && reliableQueue) {
       reliableQueue.handleAck(event.payload, {
         channel: event.channelId,
         generation: currentGeneration(),
       });
       return;
     }
-    if (event.type === 'channel-closed') {
-      if (event.channelId !== openedChannelId) return;
+    if (action === 'fail-channel-closed' && event.type === 'channel-closed') {
       channelClosed = true;
       const error = codedError(event.code || 'channel_closed');
       requestFailure({ kind: 'network-error', error }, 'connection', error);
       return;
     }
-    if (event.type === 'closed') {
+    if (action === 'fail-connection-closed') {
       const error = codedError('connection_closed');
       requestFailure({ kind: 'network-error', error }, 'connection', error);
       return;
     }
-    if (event.type === 'error') {
+    if (action === 'fail-connection-error' && event.type === 'error') {
       requestFailure({ kind: 'network-error', error: event.error }, 'connection', event.error);
     }
   }
