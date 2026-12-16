@@ -1,6 +1,7 @@
 mod encoder_fsm;
 mod encoder_pool;
 mod input_dispatch;
+mod media_chips;
 mod ontology;
 mod stage_fsm;
 mod stream_start;

@@ -1,127 +1,31 @@
 use serde_json::{json, Value};
-
-fn run_input_schedule(input: Value) -> Value {
-    zterm_dagpipe::phase3_core::run_phase3_input_schedule_json(
-        serde_json::to_string(&input).unwrap(),
-    )
-    .unwrap()
-}
-
-fn run_file_browse(input: Value) -> Value {
-    zterm_dagpipe::phase3_core::run_phase3_file_browse_json(serde_json::to_string(&input).unwrap())
-        .unwrap()
-}
+use zterm_dagpipe::phase3_core::*;
 
 fn run_upload(input: Value) -> Value {
-    zterm_dagpipe::phase3_core::run_phase3_upload_json(serde_json::to_string(&input).unwrap())
-        .unwrap()
-}
-
-fn run_download(input: Value) -> Value {
-    zterm_dagpipe::phase3_core::run_phase3_download_json(serde_json::to_string(&input).unwrap())
-        .unwrap()
+    run_phase3_upload_json(input.to_string()).expect("upload json")
 }
 
 fn run_attachment(input: Value) -> Value {
-    zterm_dagpipe::phase3_core::run_phase3_attachment_json(serde_json::to_string(&input).unwrap())
-        .unwrap()
+    run_phase3_attachment_json(input.to_string()).expect("attachment json")
 }
 
 fn run_screenshot(input: Value) -> Value {
-    zterm_dagpipe::phase3_core::run_phase3_screenshot_json(serde_json::to_string(&input).unwrap())
-        .unwrap()
+    run_phase3_screenshot_json(input.to_string()).expect("screenshot json")
 }
 
 #[test]
 fn compiles_phase3_graphs() {
-    let graphs = zterm_dagpipe::phase3_core::compile_phase3_graphs().unwrap();
+    let graphs = compile_phase3_graphs().expect("phase 3 graphs compile");
     assert_eq!(
         graphs,
         vec![
-            "daemon.input_schedule@0.1",
-            "daemon.file_transfer_browse@0.1",
             "daemon.file_transfer_upload@0.1",
-            "daemon.file_transfer_download@0.1",
             "daemon.attachment_delivery@0.1",
             "terminal.remote_screenshot@0.1",
         ]
     );
 }
 
-#[test]
-fn input_schedule_keeps_input_and_timer_chains_decoupled() {
-    let result = run_input_schedule(json!({
-        "execution_id": "phase3-input-schedule",
-        "attempt_id": "1",
-        "inputs": {
-            "arc.channel_input_event": { "channelId": "chan-1", "inputId": "i-1", "text": "ls\r" },
-            "arc.input_policy": { "maxInFlight": 8 },
-            "arc.schedule_policy": { "enabled": true },
-            "arc.schedule_source": { "jobs": [{ "jobId": "j-1", "command": "session-list" }] },
-        },
-    }));
-    assert_eq!(result["ok"], true);
-    let outputs = &result["outputs"];
-    assert_eq!(outputs["arc.backend_write_result"]["state"], "written");
-    assert_eq!(outputs["arc.input_ack"]["state"], "acknowledged");
-    assert_eq!(outputs["arc.schedule_dispatch"]["state"], "dispatched");
-    assert_eq!(
-        outputs["arc.schedule_dispatch"]["dispatched"][0]["jobId"],
-        "j-1"
-    );
-}
-
-#[test]
-fn input_schedule_rejects_invalid_channel_input() {
-    let result = run_input_schedule(json!({
-        "execution_id": "phase3-invalid-input",
-        "attempt_id": "1",
-        "inputs": {
-            "arc.channel_input_event": { "channelId": "chan-1" },
-            "arc.input_policy": {},
-            "arc.schedule_policy": {},
-            "arc.schedule_source": {},
-        },
-    }));
-    assert_eq!(result["ok"], false);
-}
-
-#[test]
-fn file_browse_validates_and_projects_daemon_listing() {
-    let result = run_file_browse(json!({
-        "execution_id": "phase3-browse",
-        "attempt_id": "1",
-        "inputs": {
-            "arc.file_browse_request": {
-                "path": "/tmp",
-                "entries": [{ "name": "a.txt", "kind": "file" }],
-            },
-            "arc.fs_permission_policy": { "allowRead": true },
-        },
-    }));
-    assert_eq!(result["ok"], true);
-    assert_eq!(
-        result["outputs"]["arc.file_browser_view"]["view"]["cwd"],
-        "/tmp"
-    );
-    assert_eq!(
-        result["outputs"]["arc.file_browser_view"]["view"]["entries"][0]["name"],
-        "a.txt"
-    );
-}
-
-#[test]
-fn file_browse_denied_when_permission_missing() {
-    let result = run_file_browse(json!({
-        "execution_id": "phase3-browse-deny",
-        "attempt_id": "1",
-        "inputs": {
-            "arc.file_browse_request": { "path": "/tmp" },
-            "arc.fs_permission_policy": { "allowRead": false },
-        },
-    }));
-    assert_eq!(result["ok"], false);
-}
 
 #[test]
 fn upload_segment_ack_completes_transfer() {
@@ -135,20 +39,6 @@ fn upload_segment_ack_completes_transfer() {
     }));
     assert_eq!(result["ok"], true);
     assert_eq!(result["outputs"]["arc.upload_complete"]["complete"], true);
-}
-
-#[test]
-fn download_segment_ack_completes_transfer() {
-    let result = run_download(json!({
-        "execution_id": "phase3-download",
-        "attempt_id": "1",
-        "inputs": {
-            "arc.download_intent": { "downloadId": "dl-1", "path": "/tmp/a.txt", "chunk": "abc", "segmentIndex": 0, "totalChunks": 1 },
-            "arc.transfer_policy": { "allowDownload": true },
-        },
-    }));
-    assert_eq!(result["ok"], true);
-    assert_eq!(result["outputs"]["arc.download_complete"]["complete"], true);
 }
 
 #[test]
@@ -240,98 +130,6 @@ fn upload_rejects_non_integer_or_zero_chunk_fields() {
 }
 
 #[test]
-fn download_ack_completes_only_on_exact_final_total_chunks() {
-    let result = run_download(json!({
-        "execution_id": "phase3-download-multi-batch",
-        "attempt_id": "1",
-        "inputs": {
-            "arc.download_intent": { "downloadId": "dl-mb", "path": "/tmp/a.txt", "chunk": "abc", "segmentIndex": 15, "totalChunks": 16 },
-            "arc.transfer_policy": { "allowDownload": true },
-        },
-    }));
-    assert_eq!(result["ok"], true);
-    assert_eq!(result["outputs"]["arc.download_complete"]["complete"], true);
-}
-
-#[test]
-fn download_ack_stays_in_progress_before_exact_total_chunks() {
-    let result = run_download(json!({
-        "execution_id": "phase3-download-in-progress",
-        "attempt_id": "1",
-        "inputs": {
-            "arc.download_intent": { "downloadId": "dl-2", "path": "/tmp/a.txt", "chunk": "abc", "segmentIndex": 7, "totalChunks": 16 },
-            "arc.transfer_policy": { "allowDownload": true },
-        },
-    }));
-    assert_eq!(result["ok"], true);
-    assert_eq!(
-        result["outputs"]["arc.download_complete"]["complete"],
-        false
-    );
-    assert_eq!(
-        result["outputs"]["arc.download_complete"]["state"],
-        "in-progress"
-    );
-}
-
-#[test]
-fn download_rejects_segment_index_at_or_above_total_chunks() {
-    for segment_index in [16, 17] {
-        let result = run_download(json!({
-            "execution_id": format!("phase3-download-overshoot-{segment_index}"),
-            "attempt_id": "1",
-            "inputs": {
-                "arc.download_intent": {
-                    "downloadId": "dl-overshoot",
-                    "path": "/tmp/a.txt",
-                    "chunk": "abc",
-                    "segmentIndex": segment_index,
-                    "totalChunks": 16,
-                },
-                "arc.transfer_policy": { "allowDownload": true },
-            },
-        }));
-        assert_eq!(result["ok"], false);
-        assert!(result["error"]
-            .as_str()
-            .unwrap()
-            .contains("out of range for totalChunks 16"));
-    }
-}
-
-#[test]
-fn download_rejects_non_integer_or_zero_chunk_fields() {
-    for intent in [
-        json!({ "downloadId": "dl-1", "path": "/tmp/a.txt", "segmentIndex": -1, "totalChunks": 1, "chunk": "abc" }),
-        json!({ "downloadId": "dl-1", "path": "/tmp/a.txt", "segmentIndex": 1.5, "totalChunks": 1, "chunk": "abc" }),
-        json!({ "downloadId": "dl-1", "path": "/tmp/a.txt", "segmentIndex": "0", "totalChunks": 1, "chunk": "abc" }),
-        json!({ "downloadId": "dl-1", "path": "/tmp/a.txt", "segmentIndex": 0, "totalChunks": -1, "chunk": "abc" }),
-        json!({ "downloadId": "dl-1", "path": "/tmp/a.txt", "segmentIndex": 0, "totalChunks": 0, "chunk": "abc" }),
-        json!({ "downloadId": "dl-1", "path": "/tmp/a.txt", "segmentIndex": 0, "totalChunks": "1", "chunk": "abc" }),
-    ] {
-        let result = run_download(json!({
-            "execution_id": "phase3-download-invalid-chunk-shape",
-            "attempt_id": "1",
-            "inputs": {
-                "arc.download_intent": intent,
-                "arc.transfer_policy": { "allowDownload": true },
-            },
-        }));
-        assert_eq!(result["ok"], false);
-        assert!(
-            result["error"]
-                .as_str()
-                .unwrap()
-                .contains("must be a non-negative integer")
-                || result["error"]
-                    .as_str()
-                    .unwrap()
-                    .contains("totalChunks must be at least 1")
-        );
-    }
-}
-
-#[test]
 fn upload_denied_when_policy_forbids_upload() {
     let result = run_upload(json!({
         "execution_id": "phase3-upload-deny",
@@ -339,19 +137,6 @@ fn upload_denied_when_policy_forbids_upload() {
         "inputs": {
             "arc.upload_intent": { "uploadId": "up-1" },
             "arc.transfer_policy": { "allowUpload": false },
-        },
-    }));
-    assert_eq!(result["ok"], false);
-}
-
-#[test]
-fn download_denied_when_policy_forbids_download() {
-    let result = run_download(json!({
-        "execution_id": "phase3-download-deny",
-        "attempt_id": "1",
-        "inputs": {
-            "arc.download_intent": { "downloadId": "dl-1", "path": "/tmp/a.txt" },
-            "arc.transfer_policy": { "allowDownload": false },
         },
     }));
     assert_eq!(result["ok"], false);

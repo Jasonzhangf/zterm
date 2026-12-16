@@ -2549,54 +2549,6 @@ macro_rules! bridge_op {
 
 pub const OPERATIONS: &[BridgeOperation] = checked(&[
     bridge_op!(
-        "daemon.mirror_publish",
-        &["runMirrorPublish"],
-        "BufferWindow",
-        Some(("ClientApp", "owns", "downward")),
-        "daemon.mirror_publish@0.2",
-        crate::daemon_core::run_mirror_publish_json
-    ),
-    bridge_op!(
-        "daemon.control_dispatch",
-        &["runControlDispatch"],
-        "ControlCommandExecution",
-        Some(("ClientApp", "owns", "downward")),
-        "daemon.control_dispatch@0.1",
-        crate::daemon_core::run_control_dispatch_json
-    ),
-    bridge_op!(
-        "android.connection_lifecycle",
-        &["runConnectionLifecycle"],
-        "ConnectionTarget",
-        Some(("ClientApp", "owns", "downward")),
-        "android.connection_lifecycle@0.1",
-        crate::core::run_connection_lifecycle_json
-    ),
-    bridge_op!(
-        "android.buffer_management",
-        &["runBufferManagement"],
-        "BufferWindow",
-        Some(("ClientApp", "owns", "downward")),
-        "android.buffer_management@0.1",
-        crate::core::run_buffer_management_json
-    ),
-    bridge_op!(
-        "android.buffer_render",
-        &["runBufferRender"],
-        "BufferWindow",
-        Some(("ClientApp", "owns", "downward")),
-        "android.buffer_render@0.1",
-        crate::core::run_buffer_render_json
-    ),
-    bridge_op!(
-        "android.input_dispatch",
-        &["runInputDispatch"],
-        "InputBatch",
-        Some(("ClientApp", "owns", "downward")),
-        "android.input_dispatch@0.1",
-        crate::core::run_input_dispatch_json
-    ),
-    bridge_op!(
         "relay.account_peer_route",
         &["runPhase2Relay"],
         "RelayAccount",
@@ -2613,36 +2565,12 @@ pub const OPERATIONS: &[BridgeOperation] = checked(&[
         crate::phase2_core::run_phase2_daemon_connection_json
     ),
     bridge_op!(
-        "daemon.input_schedule",
-        &["runPhase3InputSchedule"],
-        "InputBatch",
-        Some(("ClientApp", "owns", "downward")),
-        "daemon.input_schedule@0.1",
-        crate::phase3_core::run_phase3_input_schedule_json
-    ),
-    bridge_op!(
-        "daemon.file_transfer_browse",
-        &["runPhase3FileBrowse"],
-        "FileTransferJob",
-        Some(("ClientApp", "owns", "downward")),
-        "daemon.file_transfer_browse@0.1",
-        crate::phase3_core::run_phase3_file_browse_json
-    ),
-    bridge_op!(
         "daemon.file_transfer_upload",
         &["runPhase3Upload"],
         "FileTransferJob",
         Some(("ClientApp", "owns", "downward")),
         "daemon.file_transfer_upload@0.1",
         crate::phase3_core::run_phase3_upload_json
-    ),
-    bridge_op!(
-        "daemon.file_transfer_download",
-        &["runPhase3Download"],
-        "FileTransferJob",
-        Some(("ClientApp", "owns", "downward")),
-        "daemon.file_transfer_download@0.1",
-        crate::phase3_core::run_phase3_download_json
     ),
     bridge_op!(
         "daemon.attachment_delivery",
@@ -2740,14 +2668,6 @@ pub const OPERATIONS: &[BridgeOperation] = checked(&[
         "observability.debug@0.1",
         crate::phase7_core::run_phase7_debug_json
     ),
-    bridge_op!(
-        "android.connection_service",
-        &["runPhase8Connection"],
-        "ConnectionTarget",
-        Some(("ClientApp", "owns", "downward")),
-        "android.connection_service@0.1",
-        crate::phase8_core::run_phase8_connection_json
-    ),
 ]);
 
 pub fn model() -> Result<&'static Ontology<'static>, &'static str> {
@@ -2811,19 +2731,52 @@ fn extract_arc(request: &Value, arc_id: &str) -> Value {
 }
 
 // ---------------------------------------------------------------------------
-// Native Compiled CompositeChip<3>: android.input_dispatch
+// Strict 4-Slot Compile-Time `#[compile_chips(typed)]` Circuits (Zero `()` Hollow Cold Slots)
 // ---------------------------------------------------------------------------
 
-pub struct InputDispatchCtx {
-    pub committed_text: Value,
-    pub policy: Map<String, Value>,
-    pub transport: Map<String, Value>,
+#[derive(Debug, Clone, Copy)]
+pub struct InputDispatchColdPolicy {
+    pub default_chunk_bytes: u64,
+    pub default_max_in_flight: usize,
+    pub default_backpressure_buffered_bytes: u64,
 }
 
-struct PlannedInputBatch {
-    chunks: Vec<String>,
-    in_flight_slots: usize,
-    state: &'static str,
+pub const DEFAULT_INPUT_DISPATCH_COLD_POLICY: InputDispatchColdPolicy = InputDispatchColdPolicy {
+    default_chunk_bytes: 16 * 1024,
+    default_max_in_flight: 8,
+    default_backpressure_buffered_bytes: 128 * 1024,
+};
+
+#[derive(Debug, Clone)]
+pub struct InputDispatchHotInput {
+    pub raw_text: String,
+    pub override_chunk_bytes: Option<u64>,
+    pub override_max_in_flight: Option<usize>,
+    pub override_backpressure_threshold: Option<u64>,
+    pub buffered_bytes: u64,
+    pub transport_ready: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct NormalizedInputFacts {
+    pub text: String,
+    pub chunk_bytes: u64,
+    pub max_in_flight: usize,
+    pub backpressured: bool,
+    pub transport_ready: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct PlannedInputBatch {
+    pub chunks: Vec<String>,
+    pub in_flight_slots: usize,
+    pub state: &'static str,
+}
+
+#[derive(Debug, Clone)]
+pub struct InputDispatchEmission {
+    pub sends: Vec<(usize, String)>,
+    pub dropped_to_backpressure: bool,
 }
 
 fn normalize_text_str(raw: &str) -> String {
@@ -2871,62 +2824,47 @@ fn split_utf8_chunks(input: &str, max_chunk_bytes: u64) -> Vec<String> {
     chunks
 }
 
-fn chip_input_normalize(ctx: &InputDispatchCtx, _: ()) -> Result<String, String> {
-    let raw = match &ctx.committed_text {
-        Value::String(s) => s.as_str(),
-        Value::Object(map) => map.get("text").and_then(Value::as_str).unwrap_or(""),
-        _ => "",
-    };
-    Ok(normalize_text_str(raw))
+fn chip_input_normalize(
+    cold: &InputDispatchColdPolicy,
+    hot: InputDispatchHotInput,
+) -> Result<NormalizedInputFacts, String> {
+    let chunk_bytes = hot
+        .override_chunk_bytes
+        .filter(|&v| v > 0)
+        .unwrap_or(cold.default_chunk_bytes);
+    let max_in_flight = hot
+        .override_max_in_flight
+        .filter(|&v| v > 0)
+        .unwrap_or(cold.default_max_in_flight);
+    let threshold = hot
+        .override_backpressure_threshold
+        .filter(|&v| v > 0)
+        .unwrap_or(cold.default_backpressure_buffered_bytes);
+    Ok(NormalizedInputFacts {
+        text: normalize_text_str(&hot.raw_text),
+        chunk_bytes,
+        max_in_flight,
+        backpressured: hot.buffered_bytes >= threshold,
+        transport_ready: hot.transport_ready,
+    })
 }
 
-fn chip_input_plan(ctx: &InputDispatchCtx, text: String) -> Result<PlannedInputBatch, String> {
-    let chunk_bytes = ctx
-        .policy
-        .get("chunkBytes")
-        .and_then(Value::as_u64)
-        .filter(|&v| v > 0)
-        .unwrap_or(crate::core::TERMINAL_INPUT_CHUNK_BYTES as u64);
-    let max_in_flight =
-        ctx.policy
-            .get("maxInFlight")
-            .and_then(Value::as_u64)
-            .filter(|&v| v > 0)
-            .unwrap_or(crate::core::TERMINAL_RELIABLE_INPUT_MAX_IN_FLIGHT as u64) as usize;
-    let buffered_bytes = ctx
-        .transport
-        .get("bufferedBytes")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let backpressure_threshold = ctx
-        .transport
-        .get("backpressureThreshold")
-        .and_then(Value::as_u64)
-        .filter(|&v| v > 0)
-        .unwrap_or(crate::core::TERMINAL_INPUT_BACKPRESSURE_BUFFERED_BYTES);
-    let ready = ctx
-        .transport
-        .get("state")
-        .and_then(Value::as_str)
-        .is_some_and(|s| s == "ready")
-        || ctx
-            .transport
-            .get("ready")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-    let backpressured = buffered_bytes >= backpressure_threshold;
-    let chunks = split_utf8_chunks(&text, chunk_bytes);
-    let batch_state = if !ready {
+fn chip_input_plan(
+    _cold: &InputDispatchColdPolicy,
+    facts: NormalizedInputFacts,
+) -> Result<PlannedInputBatch, String> {
+    let chunks = split_utf8_chunks(&facts.text, facts.chunk_bytes);
+    let batch_state = if !facts.transport_ready {
         "blocked"
-    } else if backpressured {
+    } else if facts.backpressured {
         "backpressured"
     } else if chunks.is_empty() {
         "idle"
     } else {
         "queued"
     };
-    let in_flight_slots = if ready && !backpressured {
-        max_in_flight
+    let in_flight_slots = if facts.transport_ready && !facts.backpressured {
+        facts.max_in_flight
     } else {
         0
     };
@@ -2937,37 +2875,29 @@ fn chip_input_plan(ctx: &InputDispatchCtx, text: String) -> Result<PlannedInputB
     })
 }
 
-fn chip_input_emit(_ctx: &InputDispatchCtx, planned: PlannedInputBatch) -> Result<Value, String> {
+fn chip_input_emit(
+    _cold: &InputDispatchColdPolicy,
+    planned: PlannedInputBatch,
+) -> Result<InputDispatchEmission, String> {
     let sends = if planned.state == "queued" {
         planned
             .chunks
             .into_iter()
             .take(planned.in_flight_slots.max(1))
             .enumerate()
-            .map(|(index, chunk)| {
-                json!({
-                    "type": "input",
-                    "payload": {
-                        "version": 1,
-                        "seq": format!("input:{index}"),
-                        "data": chunk,
-                        "attempt": 1,
-                    },
-                })
-            })
-            .collect::<Vec<_>>()
+            .collect()
     } else {
         Vec::new()
     };
-    Ok(json!({
-        "sends": sends,
-        "droppedToBackpressure": planned.state == "backpressured" || planned.state == "blocked",
-        "role": "client.reliable_input.emit",
-    }))
+    Ok(InputDispatchEmission {
+        sends,
+        dropped_to_backpressure: planned.state == "backpressured" || planned.state == "blocked",
+    })
 }
 
 #[compile_chips(typed)]
-fn input_dispatch_chips() -> impl CompositeChip<InputDispatchCtx, (), Value> {
+fn input_dispatch_chips(
+) -> impl CompositeChip<InputDispatchColdPolicy, InputDispatchHotInput, InputDispatchEmission> {
     StaticChain::bind_chips(
         "android.input_dispatch.chips",
         "committed_text",
@@ -2999,67 +2929,147 @@ fn input_dispatch_chips() -> impl CompositeChip<InputDispatchCtx, (), Value> {
 }
 
 pub fn run_input_dispatch_chips(request: &Value) -> Value {
-    let ctx = InputDispatchCtx {
-        committed_text: extract_arc(request, "arc.committed_text"),
-        policy: extract_arc(request, "arc.input_policy")
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
-        transport: extract_arc(request, "arc.transport_facts")
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
+    let committed = extract_arc(request, "arc.committed_text");
+    let raw_text = match &committed {
+        Value::String(s) => s.clone(),
+        Value::Object(map) => map
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        _ => String::new(),
     };
-    match input_dispatch_chips().run(&ctx, ()) {
-        Ok(payload) => json!({
-            "ok": true,
-            "outputs": {
-                "arc.mux_channel_send": payload,
-            }
-        }),
+    let policy = extract_arc(request, "arc.input_policy");
+    let transport = extract_arc(request, "arc.transport_facts");
+    let transport_ready = transport
+        .get("state")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s == "ready")
+        || transport
+            .get("ready")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+    let hot = InputDispatchHotInput {
+        raw_text,
+        override_chunk_bytes: policy.get("chunkBytes").and_then(Value::as_u64),
+        override_max_in_flight: policy
+            .get("maxInFlight")
+            .and_then(Value::as_u64)
+            .map(|v| v as usize),
+        override_backpressure_threshold: transport
+            .get("backpressureThreshold")
+            .and_then(Value::as_u64),
+        buffered_bytes: transport
+            .get("bufferedBytes")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        transport_ready,
+    };
+    match input_dispatch_chips().run(&DEFAULT_INPUT_DISPATCH_COLD_POLICY, hot) {
+        Ok(emission) => {
+            let sends: Vec<Value> = emission
+                .sends
+                .into_iter()
+                .map(|(index, chunk)| {
+                    json!({
+                        "type": "input",
+                        "payload": {
+                            "version": 1,
+                            "seq": format!("input:{index}"),
+                            "data": chunk,
+                            "attempt": 1,
+                        },
+                    })
+                })
+                .collect();
+            json!({
+                "ok": true,
+                "outputs": {
+                    "arc.mux_channel_send": {
+                        "sends": sends,
+                        "droppedToBackpressure": emission.dropped_to_backpressure,
+                        "role": "client.reliable_input.emit",
+                    }
+                }
+            })
+        }
         Err(error) => json!({ "ok": false, "error": error }),
     }
 }
 
-pub struct ControlCommandCtx {
-    pub request: Map<String, Value>,
+#[derive(Debug, Clone, Copy)]
+pub struct ControlCommandColdPolicy {
+    pub require_capability_allow: bool,
+    pub completed_state: &'static str,
+}
+
+pub const DEFAULT_CONTROL_COMMAND_COLD_POLICY: ControlCommandColdPolicy =
+    ControlCommandColdPolicy {
+        require_capability_allow: true,
+        completed_state: "completed",
+    };
+
+#[derive(Debug, Clone)]
+pub struct ControlCommandHotInput {
+    pub command_id: String,
     pub allow_control: bool,
 }
 
-fn chip_control_authenticate(ctx: &ControlCommandCtx, _: ()) -> Result<(String, bool), String> {
-    let command_id = ctx
-        .request
-        .get("commandId")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    if command_id.is_empty() {
+#[derive(Debug, Clone)]
+pub struct AuthenticatedControlCommand {
+    pub command_id: String,
+    pub allow_control: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct GatedControlCommand {
+    pub command_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControlCommandReceipt {
+    pub command_id: String,
+    pub state: &'static str,
+}
+
+fn chip_control_authenticate(
+    _cold: &ControlCommandColdPolicy,
+    hot: ControlCommandHotInput,
+) -> Result<AuthenticatedControlCommand, String> {
+    if hot.command_id.is_empty() {
         return Err("control request requires commandId".into());
     }
-    Ok((command_id, ctx.allow_control))
+    Ok(AuthenticatedControlCommand {
+        command_id: hot.command_id,
+        allow_control: hot.allow_control,
+    })
 }
 
-fn chip_control_gate(ctx: &ControlCommandCtx, auth: (String, bool)) -> Result<String, String> {
-    let (command_id, authenticated) = auth;
-    if !ctx.allow_control || !authenticated {
+fn chip_control_gate(
+    cold: &ControlCommandColdPolicy,
+    auth: AuthenticatedControlCommand,
+) -> Result<GatedControlCommand, String> {
+    if cold.require_capability_allow && !auth.allow_control {
         return Err("control command denied by capability policy".into());
     }
-    Ok(command_id)
+    Ok(GatedControlCommand {
+        command_id: auth.command_id,
+    })
 }
 
-fn chip_control_route(_ctx: &ControlCommandCtx, command_id: String) -> Result<String, String> {
-    Ok(command_id)
-}
-
-fn chip_control_execute(_ctx: &ControlCommandCtx, command_id: String) -> Result<Value, String> {
-    Ok(json!({
-        "commandId": command_id,
-        "state": "completed",
-    }))
+fn chip_control_execute(
+    cold: &ControlCommandColdPolicy,
+    gated: GatedControlCommand,
+) -> Result<ControlCommandReceipt, String> {
+    Ok(ControlCommandReceipt {
+        command_id: gated.command_id,
+        state: cold.completed_state,
+    })
 }
 
 #[compile_chips(typed)]
-fn control_command_chips() -> impl CompositeChip<ControlCommandCtx, (), Value> {
+fn control_command_chips(
+) -> impl CompositeChip<ControlCommandColdPolicy, ControlCommandHotInput, ControlCommandReceipt> {
     StaticChain::bind_chips(
         "android.control_command.chips",
         "control_request",
@@ -3080,15 +3090,8 @@ fn control_command_chips() -> impl CompositeChip<ControlCommandCtx, (), Value> {
                 chip_control_gate,
             ),
             Chip::new(
-                "route_owner",
-                "gated_command",
-                "routed_command",
-                Effect::Pure,
-                chip_control_route,
-            ),
-            Chip::new(
                 "execute_control",
-                "routed_command",
+                "gated_command",
                 "control_result",
                 Effect::Pure,
                 chip_control_execute,
@@ -3098,51 +3101,88 @@ fn control_command_chips() -> impl CompositeChip<ControlCommandCtx, (), Value> {
 }
 
 pub fn run_control_command_chips(request: &Value) -> Value {
-    let req_map = extract_arc(request, "arc.control_request")
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+    let command_id = extract_arc(request, "arc.control_request")
+        .get("commandId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let allow_control = extract_arc(request, "arc.control_policy")
         .get("allowControl")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let ctx = ControlCommandCtx {
-        request: req_map,
-        allow_control,
-    };
-    match control_command_chips().run(&ctx, ()) {
-        Ok(payload) => json!({
+    match control_command_chips().run(
+        &DEFAULT_CONTROL_COMMAND_COLD_POLICY,
+        ControlCommandHotInput {
+            command_id,
+            allow_control,
+        },
+    ) {
+        Ok(receipt) => json!({
             "ok": true,
             "outputs": {
-                "arc.control_result": payload,
+                "arc.control_result": {
+                    "commandId": receipt.command_id,
+                    "state": receipt.state,
+                },
             }
         }),
         Err(error) => json!({ "ok": false, "error": error }),
     }
 }
 
-fn chip_validate_export(_: &(), req: Map<String, Value>) -> Result<String, String> {
-    let config_id = req
-        .get("configId")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    if config_id.is_empty() {
-        return Err("config export requires configId".into());
-    }
-    Ok(config_id)
+#[derive(Debug, Clone, Copy)]
+pub struct ConfigTransferColdPolicy {
+    pub missing_id_error: &'static str,
+    pub completed_state: &'static str,
 }
 
-fn chip_finish_export(_: &(), config_id: String) -> Result<Value, String> {
-    Ok(json!({
-        "configId": config_id,
-        "exported": true,
-        "state": "exported",
-    }))
+pub const CONFIG_EXPORT_COLD_POLICY: ConfigTransferColdPolicy = ConfigTransferColdPolicy {
+    missing_id_error: "config export requires configId",
+    completed_state: "exported",
+};
+
+pub const CONFIG_IMPORT_COLD_POLICY: ConfigTransferColdPolicy = ConfigTransferColdPolicy {
+    missing_id_error: "config import requires configId",
+    completed_state: "imported",
+};
+
+#[derive(Debug, Clone)]
+pub struct ConfigTransferHotInput {
+    pub config_id: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ValidatedConfigId(pub String);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigTransferReceipt {
+    pub config_id: String,
+    pub state: &'static str,
+}
+
+fn chip_validate_config_id(
+    cold: &ConfigTransferColdPolicy,
+    hot: ConfigTransferHotInput,
+) -> Result<ValidatedConfigId, String> {
+    if hot.config_id.is_empty() {
+        return Err(cold.missing_id_error.into());
+    }
+    Ok(ValidatedConfigId(hot.config_id))
+}
+
+fn chip_finish_config_transfer(
+    cold: &ConfigTransferColdPolicy,
+    validated: ValidatedConfigId,
+) -> Result<ConfigTransferReceipt, String> {
+    Ok(ConfigTransferReceipt {
+        config_id: validated.0,
+        state: cold.completed_state,
+    })
 }
 
 #[compile_chips(typed)]
-fn config_export_chips() -> impl CompositeChip<(), Map<String, Value>, Value> {
+fn config_export_chips(
+) -> impl CompositeChip<ConfigTransferColdPolicy, ConfigTransferHotInput, ConfigTransferReceipt> {
     StaticChain::bind_chips(
         "android.config_export.chips",
         "config_export_request",
@@ -3153,57 +3193,46 @@ fn config_export_chips() -> impl CompositeChip<(), Map<String, Value>, Value> {
                 "config_export_request",
                 "export_validation",
                 Effect::Pure,
-                chip_validate_export,
+                chip_validate_config_id,
             ),
             Chip::new(
                 "export_config",
                 "export_validation",
                 "exported_config",
                 Effect::Pure,
-                chip_finish_export,
+                chip_finish_config_transfer,
             ),
         ],
     )
 }
 
 pub fn run_config_export_chips(request: &Value) -> Value {
-    let req_map = extract_arc(request, "arc.config_export_request")
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-    match config_export_chips().run(&(), req_map) {
-        Ok(payload) => json!({
+    let config_id = extract_arc(request, "arc.config_export_request")
+        .get("configId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    match config_export_chips().run(
+        &CONFIG_EXPORT_COLD_POLICY,
+        ConfigTransferHotInput { config_id },
+    ) {
+        Ok(receipt) => json!({
             "ok": true,
             "outputs": {
-                "arc.exported_config": payload,
+                "arc.exported_config": {
+                    "configId": receipt.config_id,
+                    "exported": true,
+                    "state": receipt.state,
+                },
             }
         }),
         Err(error) => json!({ "ok": false, "error": error }),
     }
 }
 
-fn chip_validate_import(_: &(), req: Map<String, Value>) -> Result<String, String> {
-    let config_id = req
-        .get("configId")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    if config_id.is_empty() {
-        return Err("config import requires configId".into());
-    }
-    Ok(config_id)
-}
-
-fn chip_finish_import(_: &(), config_id: String) -> Result<Value, String> {
-    Ok(json!({
-        "configId": config_id,
-        "imported": true,
-        "state": "imported",
-    }))
-}
-
 #[compile_chips(typed)]
-fn config_import_chips() -> impl CompositeChip<(), Map<String, Value>, Value> {
+fn config_import_chips(
+) -> impl CompositeChip<ConfigTransferColdPolicy, ConfigTransferHotInput, ConfigTransferReceipt> {
     StaticChain::bind_chips(
         "android.config_import.chips",
         "config_import_request",
@@ -3214,29 +3243,37 @@ fn config_import_chips() -> impl CompositeChip<(), Map<String, Value>, Value> {
                 "config_import_request",
                 "import_validation",
                 Effect::Pure,
-                chip_validate_import,
+                chip_validate_config_id,
             ),
             Chip::new(
                 "import_config",
                 "import_validation",
                 "import_result",
                 Effect::Pure,
-                chip_finish_import,
+                chip_finish_config_transfer,
             ),
         ],
     )
 }
 
 pub fn run_config_import_chips(request: &Value) -> Value {
-    let req_map = extract_arc(request, "arc.config_import_request")
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-    match config_import_chips().run(&(), req_map) {
-        Ok(payload) => json!({
+    let config_id = extract_arc(request, "arc.config_import_request")
+        .get("configId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    match config_import_chips().run(
+        &CONFIG_IMPORT_COLD_POLICY,
+        ConfigTransferHotInput { config_id },
+    ) {
+        Ok(receipt) => json!({
             "ok": true,
             "outputs": {
-                "arc.import_result": payload,
+                "arc.import_result": {
+                    "configId": receipt.config_id,
+                    "imported": true,
+                    "state": receipt.state,
+                },
             }
         }),
         Err(error) => json!({ "ok": false, "error": error }),
@@ -3247,7 +3284,6 @@ pub fn inspect_dagpipe_json() -> Result<Value, String> {
     let bound_catalog = catalog().map_err(str::to_string)?;
     let _ = population_bindings().map_err(str::to_string)?;
     let compiled_sese = crate::compile_all_dagpipe_phases_result()?;
-    // Verify catalog lookup resolves every operation cleanly
     for op in OPERATIONS {
         if bound_catalog.resolve(op.command).is_none() {
             return Err(format!("CATALOG_UNBOUND_OPERATION:{}", op.command));
@@ -3313,14 +3349,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ontology_catalog_and_fixed_chips_bind_inspect_and_enforce_bounds() {
+    fn ontology_catalog_and_4slot_chips_bind_inspect_and_swap_cold_policy() {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
-        assert_eq!(inspected["commands"].as_array().unwrap().len(), 25);
+        assert_eq!(inspected["commands"].as_array().unwrap().len(), 15);
         assert_eq!(inspected["objects"].as_array().unwrap().len(), 169);
         assert_eq!(inspected["relations"].as_array().unwrap().len(), 168);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 4);
-        assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 25);
+        assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 15);
+
+        // Prove Cold-Slot swap flips control_command_chips decision without touching Chip code
+        let denied_hot = ControlCommandHotInput {
+            command_id: "cmd-7".into(),
+            allow_control: false,
+        };
+        assert!(control_command_chips()
+            .run(&DEFAULT_CONTROL_COMMAND_COLD_POLICY, denied_hot.clone())
+            .is_err());
+        let permissive_cold = ControlCommandColdPolicy {
+            require_capability_allow: false,
+            completed_state: "bypassed-in-test",
+        };
+        assert_eq!(
+            control_command_chips()
+                .run(&permissive_cold, denied_hot)
+                .expect("cold policy swap allows"),
+            ControlCommandReceipt {
+                command_id: "cmd-7".into(),
+                state: "bypassed-in-test",
+            }
+        );
 
         let bindings = population_bindings().expect("population bindings");
         assert_eq!(

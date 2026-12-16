@@ -20,23 +20,16 @@ const require = createRequire(typeof __filename !== 'undefined' ? __filename : i
 interface DagpipeNativeModule {
   inspectDagpipe: () => string;
   compilePhase0: () => string;
+  compileAllDagpipePhases: () => string;
   compilePhase2: () => string;
   compilePhase3: () => string;
   compilePhase4: () => string;
   compilePhase5: () => string;
   compilePhase6: () => string;
   compilePhase7: () => string;
-  compilePhase8: () => string;
-  runConnectionLifecycle: (inputJson: string) => string;
-  runBufferManagement: (inputJson: string) => string;
-  runBufferRender: (inputJson: string) => string;
-  runInputDispatch: (inputJson: string) => string;
   runPhase2Relay: (inputJson: string) => string;
   runPhase2DaemonConnection: (inputJson: string) => string;
-  runPhase3InputSchedule: (inputJson: string) => string;
-  runPhase3FileBrowse: (inputJson: string) => string;
   runPhase3Upload: (inputJson: string) => string;
-  runPhase3Download: (inputJson: string) => string;
   runPhase3Attachment: (inputJson: string) => string;
   runPhase3Screenshot: (inputJson: string) => string;
   runPhase4RemoteWindow: (inputJson: string) => string;
@@ -49,7 +42,6 @@ interface DagpipeNativeModule {
   runPhase7Release: (inputJson: string) => string;
   runPhase7Update: (inputJson: string) => string;
   runPhase7Debug: (inputJson: string) => string;
-  runPhase8Connection: (inputJson: string) => string;
 }
 
 function sourceIndexNode() {
@@ -84,8 +76,6 @@ function loadDagpipeNative(): DagpipeNativeModule {
 }
 
 function cached(): DagpipeNativeModule {
-  // NAPI modules are process-global once loaded. Keep the lookup lazy so tests
-  // can point ZTERM_DAGPIPE_NATIVE at a freshly built index.node.
   return loadDagpipeNative();
 }
 
@@ -99,6 +89,10 @@ export function inspectDagpipe(): DagpipeInspectionResult {
 
 export function compilePhase0(): DagpipeCompileResult {
   return JSON.parse(cached().compilePhase0()) as DagpipeCompileResult;
+}
+
+export function compileAllDagpipePhases(): DagpipeCompileResult {
+  return JSON.parse(cached().compileAllDagpipePhases()) as DagpipeCompileResult;
 }
 
 export function compilePhase2(): DagpipeCompileResult {
@@ -125,10 +119,6 @@ export function compilePhase7(): DagpipeCompileResult {
   return JSON.parse(cached().compilePhase7()) as DagpipeCompileResult;
 }
 
-export function compilePhase8(): DagpipeCompileResult {
-  return JSON.parse(cached().compilePhase8()) as DagpipeCompileResult;
-}
-
 function run(fn: keyof DagpipeNativeModule, input: Record<string, unknown>): DagpipeResult {
   const raw = JSON.parse(
     (cached()[fn] as (json: string) => string)(JSON.stringify(input)),
@@ -139,22 +129,6 @@ function run(fn: keyof DagpipeNativeModule, input: Record<string, unknown>): Dag
   return raw;
 }
 
-export function runConnectionLifecycle(input: Record<string, unknown>): DagpipeResult {
-  return run('runConnectionLifecycle', input);
-}
-
-export function runBufferManagement(input: Record<string, unknown>): DagpipeResult {
-  return run('runBufferManagement', input);
-}
-
-export function runBufferRender(input: Record<string, unknown>): DagpipeResult {
-  return run('runBufferRender', input);
-}
-
-export function runInputDispatch(input: Record<string, unknown>): DagpipeResult {
-  return run('runInputDispatch', input);
-}
-
 export function runPhase2Relay(input: Record<string, unknown>): DagpipeResult {
   return run('runPhase2Relay', input);
 }
@@ -163,20 +137,8 @@ export function runPhase2DaemonConnection(input: Record<string, unknown>): Dagpi
   return run('runPhase2DaemonConnection', input);
 }
 
-export function runPhase3InputSchedule(input: Record<string, unknown>): DagpipeResult {
-  return run('runPhase3InputSchedule', input);
-}
-
-export function runPhase3FileBrowse(input: Record<string, unknown>): DagpipeResult {
-  return run('runPhase3FileBrowse', input);
-}
-
 export function runPhase3Upload(input: Record<string, unknown>): DagpipeResult {
   return run('runPhase3Upload', input);
-}
-
-export function runPhase3Download(input: Record<string, unknown>): DagpipeResult {
-  return run('runPhase3Download', input);
 }
 
 export function runPhase3Attachment(input: Record<string, unknown>): DagpipeResult {
@@ -226,9 +188,3 @@ export function runPhase7Update(input: Record<string, unknown>): DagpipeResult {
 export function runPhase7Debug(input: Record<string, unknown>): DagpipeResult {
   return run('runPhase7Debug', input);
 }
-
-export function runPhase8Connection(input: Record<string, unknown>): DagpipeResult {
-  return run('runPhase8Connection', input);
-}
-
-export { readDagpipeInputChunks } from './dagpipe-input-chunks';

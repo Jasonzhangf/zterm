@@ -52,15 +52,12 @@ export const GOVERNED_TABLE_FILES = [
 ];
 
 export const DAGPIPE_PHASE_MODULES = [
-  "android/native/dagpipe/src/core.rs",
-  "android/native/dagpipe/src/daemon_core.rs",
   "android/native/dagpipe/src/phase2_core.rs",
   "android/native/dagpipe/src/phase3_core.rs",
   "android/native/dagpipe/src/phase4_core.rs",
   "android/native/dagpipe/src/phase5_core.rs",
   "android/native/dagpipe/src/phase6_core.rs",
   "android/native/dagpipe/src/phase7_core.rs",
-  "android/native/dagpipe/src/phase8_core.rs",
 ];
 
 function walkDirsAndFiles(dir, onDir, onFile) {

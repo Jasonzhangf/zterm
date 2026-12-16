@@ -63,10 +63,9 @@ fn make_registry() -> Registry {
             registry.register($op).expect("register operator")
         };
     }
-    // relay.account_peer_route uses the shared client.relay_account owner from
-    // core.rs; the old duplicated relay.account_directory operators are gone.
-    register!(crate::core::RelayAccountLogin);
-    register!(crate::core::RelayAccountPublishDevice);
+    // relay.account_peer_route owns client.relay_account.{login,publish_device} directly.
+    register!(RelayAccountLogin);
+    register!(RelayAccountPublishDevice);
     register!(RelayProjectDirectory);
     register!(RelayResolveRoutes);
     register!(RelayIssueLease);
@@ -126,6 +125,107 @@ pub fn run_phase2_relay_json(input_json: String) -> serde_json::Result<Value> {
 
 pub fn run_phase2_daemon_connection_json(input_json: String) -> serde_json::Result<Value> {
     crate::sese_core::run_cached_plan(daemon_connection_plan(), serde_json::from_str(&input_json)?)
+}
+
+struct RelayAccountLogin;
+
+impl Operator for RelayAccountLogin {
+    fn name(&self) -> &'static str {
+        "client.relay_account.login"
+    }
+
+    fn version(&self) -> &'static str {
+        "0.1"
+    }
+
+    fn input_type(&self) -> ValueType {
+        ValueType::Array
+    }
+
+    fn output_type(&self) -> ValueType {
+        ValueType::Object
+    }
+
+    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
+        let values = inputs(input);
+        let credentials = obj(values.first().cloned().unwrap_or_default());
+        let settings = obj(values.get(1).cloned().unwrap_or_default());
+        let account_id = get_str(&credentials, "accountId").to_string();
+        let auth_token = get_str(&credentials, "authToken").to_string();
+        if account_id.is_empty() && auth_token.is_empty() {
+            return Err("relay login requires account credentials".into());
+        }
+        Ok(json!({
+            "state": "logged-in",
+            "accountId": if account_id.is_empty() { "anon".to_string() } else { account_id },
+            "authToken": auth_token,
+            "tokenPerLogin": true,
+            "relayEnabled": get_bool(&settings, "relayEnabled"),
+            "savedDirectTargetsPreserved": true,
+            "role": "client.relay_account",
+        }))
+    }
+}
+
+struct RelayAccountPublishDevice;
+
+impl Operator for RelayAccountPublishDevice {
+    fn name(&self) -> &'static str {
+        "client.relay_account.publish_device"
+    }
+
+    fn version(&self) -> &'static str {
+        "0.1"
+    }
+
+    fn input_type(&self) -> ValueType {
+        ValueType::Any
+    }
+
+    fn output_type(&self) -> ValueType {
+        ValueType::Object
+    }
+
+    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
+        let values = inputs(input);
+        let session = obj(values.first().cloned().unwrap_or_default());
+        if get_str(&session, "state") != "logged-in" {
+            return Err("cannot publish device before relay login".into());
+        }
+        let capabilities = obj(values.get(1).cloned().unwrap_or_default());
+        let capabilities_device_id = get_str(&capabilities, "deviceId").to_string();
+        let session_device_id = get_str(&session, "deviceId").to_string();
+        let device_id = if capabilities_device_id.is_empty() {
+            if session_device_id.is_empty() {
+                "zterm-android-client".to_string()
+            } else {
+                session_device_id
+            }
+        } else {
+            capabilities_device_id
+        };
+        let routes = capabilities
+            .get("routes")
+            .cloned()
+            .unwrap_or(Value::Array(Vec::new()));
+        let platform = if get_str(&capabilities, "platform").is_empty() {
+            "android"
+        } else {
+            get_str(&capabilities, "platform")
+        };
+        Ok(json!({
+            "deviceId": device_id,
+            "id": device_id,
+            "connected": true,
+            "platform": platform,
+            "accountId": get_str(&session, "accountId"),
+            "published": true,
+            "state": "published",
+            "routes": routes,
+            "capabilities": capabilities,
+            "role": "client.relay_account.publish_device",
+        }))
+    }
 }
 
 struct RelayProjectDirectory;

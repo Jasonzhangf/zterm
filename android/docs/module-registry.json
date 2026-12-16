@@ -78,7 +78,6 @@
         "src/lib/app-version.ts",
         "src/lib/browser-storage.ts",
         "src/lib/dagpipe-bridge.ts",
-        "src/lib/dagpipe-input-chunks.ts",
         "src/lib/dagpipe-native-client.ts",
         "src/lib/dagpipe-types.ts",
         "src/lib/frozen-list-order.ts",
