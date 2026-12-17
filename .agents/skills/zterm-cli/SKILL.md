@@ -8,10 +8,26 @@ description: 使用本地已登录的 zterm CLI 非交互式执行远端命令�
 使用本机已安装的 `zterm`（`@jsonstudio/zterm-cli`）连接已登录账号下的远端 `zterm-daemon` / `zterm-daemon-lite`，支持：
 - `zterm list`：查看所有机器在线状态、IP/endpoint、操作系统/终端/版本及槽位绑定；
 - `zterm exec`：无需本地 `tmux`，直接非交互式在远端会话执行命令并返回 stdout 与真实退出码；
-- `zterm session`：在远端完整 CRUD 管理 tmux session（`list` / `create` / `rename` / `delete`）；
+- `zterm session`：在远端完整 CRUD 管理会话（`list` / `create` / `ttl` / `prune` / `rename` / `delete`）；
+- `zterm cp` / `zterm sync` / `zterm deliver`：点对点断点传输、设备间增量同步与多端投递；
 - `zterm slot set --device ...`：按主机名/ID 非交互式绑定槽位（`slot >= 1`，无上限）；
 - `zterm skill install`：在新机器安装完 CLI 后一键安装自带 `zterm-cli` skill；
 - `zterm <slot>`：在本地 PTY 中打开交互式远端终端。
+
+## 0. 核心机制与复用铁律（必读，禁止不停新建不复用）
+
+1. **单次鉴权 + 离线直连机制**：
+   - `zterm login` 一次鉴权后，设备目录与 `tailscale`/`lan` 端点缓存在本机 `~/.zterm/cli-directory-cache.json`（5 分钟软 TTL，公网 DNS/Relay 失效时自动降级直连），**不要每次操作都重新 login**。
+2. **CLI 进程不常驻，远端默认共享 `main` 通道**：
+   - 每次执行 `zterm exec` / `zterm cp` / `zterm session ...` 后，CLI 进程在命令结束时会**主动关闭本次连接**，不会一直挂着占句柄。
+   - **所有 Agent 默认共用远端 `main` 会话通道**：不传 `--session` 运行 `zterm exec --device <target> -- "<cmd>"` 时，会自动复用已有的 `main`（无会话时才自动创建 `main`）。
+3. **默认 Ephemeral（半小时闲置自动关闭），除非显式声明不关**：
+   - **所有新开出的远端 shell / session 默认都是 ephemeral**：闲置 **30 分钟** 后会由 daemon 后台 reaper 自动关闭回收（每次有读取或输入活跃访问会自动顺延 30 分钟）。
+   - **需要长期运行不关闭，必须显式声明 `--ttl 0`**（如 `zterm session create --device <target> worker --ttl 0` 或 `zterm session ttl --device <target> worker 0`）。
+4. **严禁不停新建、必须复用的实操铁律**：
+   - **日常命令直接 `zterm exec`，不要 `session create`**：能用 `zterm exec --device <target> -- "<cmd>"` 走共用 `main` 解决的，**严禁**每条命令/每个子任务都 `session create` 开新 shell/CMD。
+   - **确需独立会话时“先查再复用”**：必须先执行 `zterm session list --device <target>`，已有可用工作会话就直接 `--session <name>` 复用，禁止在未查列表的情况下盲目重复创建。
+   - **用完主动回收**：临时新建的会话无论成功、失败或超时，结束时用 `zterm session delete`（或 `zterm session prune --device <target> --keep main`）立即清理，不等 30 分钟超时。
 
 ## 1. 登录与设备/槽位总览
 

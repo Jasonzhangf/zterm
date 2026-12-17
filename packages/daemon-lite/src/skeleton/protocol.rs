@@ -226,9 +226,16 @@ impl MuxConnectionState {
             }
             "tmux-create-session" => {
                 let cwd = inner_payload.get("cwd").and_then(|v| v.as_str());
+                let ttl_ms = inner_payload.get("ttlMs").and_then(|v| v.as_u64());
                 let result = session_name("sessionName")
-                    .and_then(|name| self.pty.create_session_with_cwd(name, 80, 24, cwd));
+                    .and_then(|name| self.pty.create_session_with_options(name, 80, 24, cwd, ttl_ms));
                 self.build_session_mutation_reply(request_id, "tmux_create_failed", result)
+            }
+            "tmux-update-session-ttl" => {
+                let ttl_ms = inner_payload.get("ttlMs").and_then(|v| v.as_u64());
+                let result = session_name("sessionName")
+                    .and_then(|name| self.pty.update_session_ttl(name, ttl_ms));
+                self.build_session_mutation_reply(request_id, "tmux_ttl_failed", result)
             }
             "tmux-rename-session" => {
                 let result = session_name("sessionName").and_then(|name| {
