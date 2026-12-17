@@ -424,3 +424,39 @@ export const MAC_RW_TARGETS_CATALOG_CHIPS: CompositeChip<readonly MacRwTargetsCa
           && (r.explicitlyStopped === undefined || r.explicitlyStopped === facts.explicitlyStopped)
           && (r.hasResolvedTarget === undefined || r.hasResolvedTarget === facts.hasResolvedTarget)).disposition),
   ]);
+
+export type MacRwStopSettlementAction = 'ignore-non-terminal' | 'complete-local-stop' | 'recover-unexpected-remote-stop' | 'reset-idle-after-stop';
+export interface MacRwStopSettlementRow {
+  readonly isTerminalStopStatus: boolean;
+  readonly localStopPending: boolean | undefined;
+  readonly canSilentRecover: boolean | undefined;
+  readonly action: MacRwStopSettlementAction;
+}
+// @table:decisions module=mac_remote_window_client_chips object=MacRemoteWindowStopSettlementPolicy
+export const MAC_RW_STOP_STATUS_SETTLEMENT_TABLE: readonly MacRwStopSettlementRow[] = Object.freeze([
+  { isTerminalStopStatus: false, localStopPending: undefined, canSilentRecover: undefined, action: 'ignore-non-terminal' },
+  { isTerminalStopStatus: true, localStopPending: true, canSilentRecover: undefined, action: 'complete-local-stop' },
+  { isTerminalStopStatus: true, localStopPending: false, canSilentRecover: true, action: 'recover-unexpected-remote-stop' },
+  { isTerminalStopStatus: true, localStopPending: false, canSilentRecover: false, action: 'reset-idle-after-stop' },
+]);
+export interface MacRwStopSettlementInput { readonly status: string; readonly localStopPending: boolean; readonly hasActiveTarget: boolean; readonly disposed: boolean; }
+export interface MacRwStopSettlementOutput { readonly action: MacRwStopSettlementAction; readonly isTerminalStopStatus: boolean; }
+export const MAC_RW_STOP_STATUS_SETTLEMENT_CHIPS: CompositeChip<readonly MacRwStopSettlementRow[], MacRwStopSettlementInput, MacRwStopSettlementOutput> =
+  bindTypedChips('mac_remote_window.stop_settlement.chips', 'stream_stop_facts', 'stream_stop_settlement', [
+    chip('classify_stream_stop_status', 'stream_stop_facts', 'classified_stream_stop', 'Pure',
+      (_t: readonly MacRwStopSettlementRow[], h: MacRwStopSettlementInput) => ({
+        isTerminalStopStatus: h.status === 'stopping' || h.status === 'cleanup-pending' || h.status === 'released' || h.status === 'absent' || h.status === 'stopped',
+        localStopPending: h.localStopPending,
+        canSilentRecover: h.hasActiveTarget && !h.disposed,
+      })),
+    chip('decide_stream_stop_settlement', 'classified_stream_stop', 'stream_stop_settlement', 'Pure',
+      (table: readonly MacRwStopSettlementRow[], f: { isTerminalStopStatus: boolean; localStopPending: boolean; canSilentRecover: boolean }): MacRwStopSettlementOutput => ({
+        action: decideRow(table, (r) =>
+          r.isTerminalStopStatus === f.isTerminalStopStatus
+          && (r.localStopPending === undefined || r.localStopPending === f.localStopPending)
+          && (r.canSilentRecover === undefined || r.canSilentRecover === f.canSilentRecover)).action,
+        isTerminalStopStatus: f.isTerminalStopStatus,
+      })),
+  ]);
+export const decideMacRwStopStatusSettlement = (input: MacRwStopSettlementInput, table: readonly MacRwStopSettlementRow[] = MAC_RW_STOP_STATUS_SETTLEMENT_TABLE): MacRwStopSettlementOutput =>
+  MAC_RW_STOP_STATUS_SETTLEMENT_CHIPS.run(table, input);

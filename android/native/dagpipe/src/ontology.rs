@@ -193,6 +193,7 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("TerminalFollowScrollTargetPolicy", "sessionId", "terminal-view-policy", "TerminalView", "terminal_view_policy", false),
     ObjectRule::new("AndroidSendRetryPolicy", "policyId", "phase2_core::ANDROID_SEND_RETRY_TABLE", "ConnectionSnapshot", "connection_service", false),
     ObjectRule::new("AndroidRtcFlowDrainPolicy", "policyId", "phase2_core::ANDROID_RTC_FLOW_DRAIN_TABLE", "ConnectionSnapshot", "connection_service", false),
+    ObjectRule::new("QuickBarRowLayoutPolicy", "sessionId", "terminal-quickbar-policy", "TerminalQuickBar", "terminal_quickbar_policy", false),
 ];
 
 #[rustfmt::skip]
@@ -375,6 +376,7 @@ pub const RELATIONS: &[RelationRule] = &[
     RelationRule { from: "BufferWindow", relation: "resolves_follow_scroll_target_via", to: "TerminalFollowScrollTargetPolicy", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "ConnectionTarget", relation: "owns", to: "AndroidSendRetryPolicy", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "ConnectionTarget", relation: "owns", to: "AndroidRtcFlowDrainPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "InputBatch", relation: "projects_quickbar_row_layout_via", to: "QuickBarRowLayoutPolicy", cardinality: "0..1", direction: "downward" },
 ];
 
 macro_rules! bridge_op {
@@ -1195,8 +1197,8 @@ mod tests {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 15);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 178);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 177);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 179);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 178);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 20);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 15);
 

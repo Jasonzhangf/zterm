@@ -516,3 +516,29 @@ describe('Wave 13 & Wave 22C Mac Chip Spec Conformance (RemoteWindowClient, Stag
     expect(MAC_WORKBENCH_PANE_MUTATION_CHIPS.run(resetOverride, paneMutHot)).toBe('reset-pane-to-single-tab');
   });
 });
+
+import { MAC_STAGE_SLOT_CROP_RESOLUTION_CHIPS, resolveMacStageSlotCrop } from './mac-remote-window-stage-chips';
+import { MAC_RW_STOP_STATUS_SETTLEMENT_CHIPS, decideMacRwStopStatusSettlement } from './mac-remote-window-client-chips';
+import { describe as describeWave24Mac, expect as expectWave24Mac, it as itWave24Mac } from 'vitest';
+
+describeWave24Mac('Wave 24C Mac Remote Window 4-slot chips Cold-Table swap', () => {
+  itWave24Mac('swaps Cold Tables for MAC_STAGE_SLOT_CROP_RESOLUTION_CHIPS and MAC_RW_STOP_STATUS_SETTLEMENT_CHIPS', () => {
+    const cropHot = { propCrop: { nx: 0, ny: 0, nw: 0.5, nh: 0.5 }, liveCrop: null, targetCrop: null };
+    expectWave24Mac(resolveMacStageSlotCrop(cropHot)).toEqual({ nx: 0, ny: 0, nw: 0.5, nh: 0.5 });
+    expectWave24Mac(
+      MAC_STAGE_SLOT_CROP_RESOLUTION_CHIPS.run(
+        { rules: [{ hasPropCrop: true, hasLiveCrop: undefined, hasTargetCrop: undefined, isFullFrame: false, source: 'none', suppressAsFullFrame: true }], fullFrameThreshold: 0.995 },
+        cropHot,
+      ).activeCrop,
+    ).toBeNull();
+
+    const stopHot = { status: 'released', localStopPending: false, hasActiveTarget: true, disposed: false };
+    expectWave24Mac(decideMacRwStopStatusSettlement(stopHot).action).toBe('recover-unexpected-remote-stop');
+    expectWave24Mac(
+      MAC_RW_STOP_STATUS_SETTLEMENT_CHIPS.run(
+        [{ isTerminalStopStatus: true, localStopPending: false, canSilentRecover: true, action: 'reset-idle-after-stop' }],
+        stopHot,
+      ).action,
+    ).toBe('reset-idle-after-stop');
+  });
+});
