@@ -93,3 +93,14 @@ describe('@zterm/shared CompositeChip compiler, table-engine WASM lifecycle & On
     expect(getTableEngineWasmInstantiationCount()).toBe(baselineInstantiations + 1);
   });
 });
+
+import { TRAVERSAL_INITIAL_CONTROL_GATE_CHIPS, TRAVERSAL_INITIAL_CONTROL_GATE_TABLE } from '../connection/traversal/traversal-socket-chips';
+import { describe as describeWave25Shared, expect as expectWave25Shared, it as itWave25Shared } from 'vitest';
+
+describeWave25Shared('Wave 25C Traversal Initial Control Gate 4-slot chip Cold-Table swap', () => {
+  itWave25Shared('swaps Cold Table for TRAVERSAL_INITIAL_CONTROL_GATE_CHIPS without changing chip code', () => {
+    const hot = { transactionState: 'active' as const, closedByClient: false, currentAttemptId: 3, requestedAttemptId: 3, settled: false, advanced: false, opened: false, requireOpened: true };
+    expectWave25Shared(TRAVERSAL_INITIAL_CONTROL_GATE_CHIPS.run(TRAVERSAL_INITIAL_CONTROL_GATE_TABLE, hot)).toBe(false);
+    expectWave25Shared(TRAVERSAL_INITIAL_CONTROL_GATE_CHIPS.run([{ eligibleActiveAttempt: true, satisfiesOpenRequirement: false, allowed: true }], hot)).toBe(true);
+  });
+});

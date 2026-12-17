@@ -542,3 +542,23 @@ describeWave24Mac('Wave 24C Mac Remote Window 4-slot chips Cold-Table swap', () 
     ).toBe('reset-idle-after-stop');
   });
 });
+
+import { MAC_WORKBENCH_PANE_SPLIT_CHIPS, MAC_WORKBENCH_TAB_MOVE_CHIPS } from './mac-workbench-model-chips';
+import { describe as describeWave25Mac, expect as expectWave25Mac, it as itWave25Mac } from 'vitest';
+
+describeWave25Mac('Wave 25C Mac Workbench 4-slot chips Cold-Table swap', () => {
+  itWave25Mac('swaps Cold Tables for MAC_WORKBENCH_PANE_SPLIT_CHIPS and MAC_WORKBENCH_TAB_MOVE_CHIPS', () => {
+    const splitHot = { targetFound: true, paneCount: 2, allowExceedMaxPanes: false, direction: 'left' as const };
+    expectWave25Mac(
+      MAC_WORKBENCH_PANE_SPLIT_CHIPS.run({ rules: [{ targetFound: true, exceedsLimit: false, prependInSplitNode: true, action: 'split-keep-order' }], maxWorkspacePanes: 4 }, splitHot).action,
+    ).toBe('split-keep-order');
+    expectWave25Mac(
+      MAC_WORKBENCH_PANE_SPLIT_CHIPS.run({ rules: [{ targetFound: true, exceedsLimit: true, prependInSplitNode: undefined, action: 'noop-max-panes-reached' }], maxWorkspacePanes: 2 }, splitHot).action,
+    ).toBe('noop-max-panes-reached');
+
+    const moveHot = { samePane: false, hasSourceAndTargetPane: true, tabKind: 'connection', sourceTabCount: 1, targetHasSingleEmptyTab: true };
+    expectWave25Mac(
+      MAC_WORKBENCH_TAB_MOVE_CHIPS.run([{ validMove: true, sourceBecomesEmpty: true, targetHasSingleEmptyTab: true, action: 'move-keep-source-append-target', refillSourceWithEmpty: false, replaceTargetEmpty: false }], moveHot).replaceTargetEmpty,
+    ).toBe(false);
+  });
+});
