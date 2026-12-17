@@ -58,6 +58,12 @@ import type { AppUpdateManifestCandidate, AppUpdateRouteSnapshot } from './lib/a
 import { openConnectionsPage, openTerminalPage } from './lib/page-state';
 import { WorkspaceTabStrip } from './pages/WorkspaceTabStrip';
 import { ConnectionsPage } from './pages/ConnectionsPage';
+import { FileHubDrawer } from './pages/FileHubDrawer';
+import {
+  isAndroidShareIntentSupported,
+  ShareIntent,
+  type SharedIntentPayload,
+} from './plugins/ShareIntentPlugin';
 import { ConnectionPropertiesPage } from './pages/ConnectionPropertiesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TerminalPage } from './pages/TerminalPage';
@@ -164,6 +170,29 @@ export function AppContent({
   const focusHomeSettings = useRef(false);
   const workspacePickerOriginRef = useRef<{ workspaceId: string; paneId: string; hostId?: string } | null>(null);
   const [pendingPaneAttachIntent, setPendingPaneAttachIntent] = useState<{ sessionIds: string[]; paneId: string; nonce: number } | null>(null);
+  const [fileHubOpen, setFileHubOpen] = useState(false);
+  const [pendingSharedPayload, setPendingSharedPayload] = useState<SharedIntentPayload | null>(null);
+  useEffect(() => {
+    if (!isAndroidShareIntentSupported()) return;
+    let disposed = false;
+    void ShareIntent.getPendingShare()
+      .then((res) => {
+        if (!disposed && res?.share) {
+          setPendingSharedPayload(res.share);
+          setFileHubOpen(true);
+        }
+      })
+      .catch(() => undefined);
+    const handlePromise = ShareIntent.addListener('shareReceived', (payload) => {
+      if (disposed) return;
+      setPendingSharedPayload(payload);
+      setFileHubOpen(true);
+    });
+    return () => {
+      disposed = true;
+      void handlePromise.then((h) => h.remove()).catch(() => undefined);
+    };
+  }, []);
   const appUpdateRouteRef = useRef<AppUpdateRouteSnapshot | undefined>(undefined);
   const appUpdateManifestCandidatesRef = useRef<AppUpdateManifestCandidate[]>([]);
   const [appDialog, setAppDialog] = useState<{
@@ -1103,6 +1132,7 @@ export function AppContent({
               onRequestStreamTargets={requestRemoteWindowTargets}
               onConnectStreamTarget={handleConnectStreamTarget}
               onOpenSettings={handleOpenSettingsPage}
+              onOpenFileHub={() => setFileHubOpen(true)}
               onAddConnection={handleAddConnection}
               onEditConnection={handleEdit}
               onDismissPicker={dismissWorkspacePicker}
@@ -1182,6 +1212,7 @@ export function AppContent({
             onImagePaste={sendImagePaste}
             onFileAttach={sendFileAttach}
             onOpenSettings={handleOpenSettingsPage}
+            onOpenFileHub={() => setFileHubOpen(true)}
             onRequestRemoteScreenshot={requestRemoteScreenshot}
             virtualMicSupported={virtualMicSnapshot?.supported ?? false}
             virtualMicActive={virtualMicSnapshot?.active ?? false}
@@ -1311,6 +1342,13 @@ export function AppContent({
         appDialog={appDialog}
         onDismissAppDialog={() => setAppDialog(null)}
         permissionChecklist={permissionChecklist}
+      />
+      <FileHubDrawer
+        open={fileHubOpen}
+        hosts={hosts}
+        initialSharedPayload={pendingSharedPayload}
+        onConsumeInitialShared={() => setPendingSharedPayload(null)}
+        onClose={() => setFileHubOpen(false)}
       />
     </div>
   );
