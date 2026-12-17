@@ -42,35 +42,39 @@ description: 使用本地已登录的 zterm CLI 非交互式执行远端命令�
 # 按槽位执行
 zterm exec 2 -- uname -a
 
-# 按设备名直连（无需预先绑定槽位），并指定目标 session
-zterm exec --device coder2 --session main --timeout 15000 -- "ls -la /tmp"
+# 按设备名直连（无需预先绑定槽位），并指定目标 session 与超时
+zterm exec --device coder2 --session main --timeout 15s -- "ls -la /tmp"
 
-# 长耗时命令（构建、包安装、下载、跨区探测等预计 >30s）务必显式加大 --timeout（单位毫秒）
-zterm exec 3 --timeout 120000 -- "apt-get update && systemctl restart xray"
+# 长耗时命令（构建、包安装、下载、跨区探测等预计 >30s）务必显式加大 --timeout（默认 30000ms，支持 ms 或 60s / 2m）
+zterm exec 3 --timeout 2m -- "apt-get update && systemctl restart xray"
 
 # Windows PowerShell 设备自动适配 PowerShell 退出码包裹
 zterm exec --device jason-hw-desktop -- "Get-Service ZTermDaemon"
 ```
-- **长耗时命令策略**：若命令可能超过 `30s`，**必须**主动传入 `--timeout 60000` / `120000`（或更高）；若属于更长任务（数分钟以上），建议在支持 `tmux` 的机器上复用已有工作 session 或建单个独立后台 session 执行，再用 `zterm exec` 轮询结果。
+- **超时设置与阻塞处理**：
+  - `zterm exec` **默认超时为 `30000ms`（30s）**，超时返回退出码 `124` 并自动向远端发送 `Ctrl-C`（`\x03`）中断信号，避免单次超时把共用 `main` 会话锁死。
+  - 预计超过 30s 的命令（如安装、构建、下载、重启服务）**必须**主动设置 `--timeout`（支持纯毫秒如 `--timeout 120000`，或带单位如 `--timeout 2m`、`--timeout 90s`）。
+  - 若某台机器的 `main` 已被历史/外部前台进程卡死，或出现 `通道未就绪/无初始快照`、`main` 反复超时：**不要继续对 `main` 重试**，应新建临时会话执行（默认 30m 闲置自动回收，或 `zterm session delete` 立即删除）。
 - **跨区直连抖动兜底**：若本机直连某节点（如 DERP 抖动）失败，可通过 `coder2` 或 `hk-vps` 的 `zterm exec` 跳板访问。
-- **会话复用与用完必关（硬规范，严禁遗留一堆临时 CMD / Session）**：
-  1. **优先复用**：执行 `zterm exec` 前先用 `zterm session list --device <target>` 查看已有会话，默认复用固定会话（如 `--session main` 或单个固定工作会话），禁止每次执行命令或安装脚本都新开一个 session / CMD。
-  2. **用完必关**：凡是通过 `zterm session create` 临时新建的 session（含 macOS/Linux tmux session、Windows CMD / PowerShell 会话），无论成功、失败还是超时，任务结束前**必须**执行 `zterm session delete --device <target> <session>` 关闭回收，并用 `zterm session list --device <target>` 核验已清除。
-  3. **不误删常驻会话**：清理时仅删除本次任务新建的临时 session，保留用户常驻的 `main`、`server`、`master` 等会话；严禁使用 `tmux kill-server` 或 `kill-session -a`。
+- **默认 Ephemeral 生命周期（30 分钟闲置自动关闭，除非显式声明 `--ttl 0` 不关）**：
+  1. **默认半小时闲置自动回收**：所有新开出的远端 shell / session（含 `zterm session create` 与 `zterm exec` 自动创建的 `main`）**默认都是 ephemeral（临时会话）**，闲置超过 **30 分钟** 会由 daemon 自动关闭回收资源。
+  2. **需要长期保留必须显式声明不关**：若某会话需常驻运行，创建时必须传 `--ttl 0`（如 `zterm session create --device coder2 worker --ttl 0`），或事后调整/续期：`zterm session ttl --device coder2 worker 0`（设为常驻）/ `2h`（延长至 2 小时）/ `touch`（刷新 30m 租约）。
+  3. **优先复用共用通道**：日常 `zterm exec` 不指定 `--session` 时会自动创建或复用 `main` 通道；禁止每条命令都开新 session，多余会话可用 `zterm session prune --device <target> [--keep main]` 一键清理；严禁使用 `tmux kill-server` 或 `kill-session -a`。
 
-## 3. 完整 CRUD 管理远端 Sessions（避免多任务串流）
-
-在支持 `tmux` 的机器（如 `coder2`、`macbookair`）上，可按任务新建、重命名、查看与删除独立 session，互不干扰：
+## 3. 完整 CRUD 与 TTL 管理远端 Sessions（避免多任务串流）
 
 ```sh
 zterm session list --device coder2
-zterm session create --device coder2 patrol-task --cwd ~/code
+zterm session create --device coder2 patrol-task --cwd ~/code               # 默认 30m 闲置自动关闭
+zterm session create --device coder2 long-worker --ttl 0                   # 显式声明不关（常驻）
+zterm session ttl --device coder2 patrol-task 2h                           # 延长回收时间至 2h（或 touch 续期 / 0 常驻）
+zterm session prune --device coder2 --keep main                            # 回收除 main 外的多余 session
 zterm session rename --device coder2 patrol-task patrol-v2
 zterm exec --device coder2 --session patrol-v2 -- "git status"
 zterm session delete --device coder2 patrol-v2
 ```
 - 也可传 `<slot>` 替代 `--device <nameOrId>`（例如 `zterm session list 2`）。
-- 注：OpenWrt 上的 `zterm-daemon-lite` 默认提供单个 `main` `ash` 会话，不支持动态增删/重命名 tmux session，对同一路由器执行命令请串行调用 `zterm exec`。
+- 注：OpenWrt 上的 `zterm-daemon-lite` 默认提供单个 `main` 会话，对同一路由器执行命令请串行调用 `zterm exec`。
 
 ## 4. 一键安装自带 Skill（新机器部署后执行）
 

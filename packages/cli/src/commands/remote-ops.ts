@@ -29,20 +29,57 @@ import {
 } from './cli-context.js';
 
 export const EXEC_HELP = `用法：
-  zterm exec <slot> [--session <name>] [--timeout <ms>] [--] <command...>
-  zterm exec --device <nameOrId> [--session <name>] [--timeout <ms>] [--] <command...>
+  zterm exec <slot> [--session <name>] [--timeout <ms|60s|2m>] [--] <command...>
+  zterm exec --device <nameOrId> [--session <name>] [--timeout <ms|60s|2m>] [--] <command...>
 
-非交互式在远端会话执行命令，输出 stdout 并返回命令真实退出码（超时默认 30000ms，返回 124）。
+非交互式在远端会话执行命令，输出 stdout 并返回命令真实退出码（默认超时 30000ms，返回 124 并发送中断信号）。
 `;
 
 export const SESSION_HELP = `用法：
   zterm session list <slot|--device <nameOrId>>
-  zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>]
+  zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>] [--ttl <30m|2h|0>]
+  zterm session ttl <slot|--device <nameOrId>> <sessionName> [<30m|2h|0|touch>]
+  zterm session prune <slot|--device <nameOrId>> [--keep <name>]
   zterm session rename <slot|--device <nameOrId>> <sessionName> <nextSessionName>
   zterm session delete <slot|--device <nameOrId>> <sessionName>
 
-在远端机器上查看、创建、重命名或删除 session（tmux）。
+在远端机器上查看、创建、续期、清理、重命名或删除 session（默认新建 30 分钟后自动回收，--ttl 0 表示常驻）。
 `;
+
+function parseDurationUnitMs(raw: string, defaultUnit: 'ms' | 'm'): number | undefined {
+  const match = /^(\d+)(ms|s|m|h|d)?$/.exec(raw.trim().toLowerCase());
+  if (!match) return undefined;
+  const value = Number(match[1]);
+  const unit = (match[2] as 'ms' | 's' | 'm' | 'h' | 'd' | undefined) ?? defaultUnit;
+  const mult =
+    unit === 'ms' ? 1 :
+    unit === 's' ? 1000 :
+    unit === 'm' ? 60_000 :
+    unit === 'h' ? 3_600_000 :
+    86_400_000;
+  return value * mult;
+}
+
+export function parseTtlDurationMs(raw: string): number | undefined {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || trimmed === 'touch' || trimmed === 'renew') return undefined;
+  if (trimmed === '0' || trimmed === 'none' || trimmed === 'never' || trimmed === 'persistent') {
+    return 0;
+  }
+  const parsed = parseDurationUnitMs(trimmed, 'm');
+  if (parsed === undefined) {
+    throw new Error(`无效的 TTL 时长 "${raw}"（示例：30m、2h、1d、600s、0）`);
+  }
+  return parsed;
+}
+
+export function parseTimeoutDurationMs(raw: string): number | undefined {
+  const parsed = parseDurationUnitMs(raw, 'ms');
+  if (parsed === undefined || !Number.isInteger(parsed) || parsed <= 0) {
+    return undefined;
+  }
+  return parsed;
+}
 
 export async function resolveRemoteTarget(
   target: { slot?: number; device?: string },
@@ -218,21 +255,110 @@ export async function runSession(args: string[], context: MainContext): Promise<
     return 0;
   }
   const [subcommand, ...rest] = args;
-  const spec = SESSION_SUBCOMMAND_SPEC_TABLE.find(
-    (row) => row.name === subcommand || row.aliases?.includes(subcommand!),
-  );
-  if (!spec) {
-    return usage(context.stderr, 'zterm session list|create|rename|delete ...');
+  const action = subcommand === 'rm' || subcommand === 'kill' ? 'delete' : subcommand;
+  if (
+    action !== 'list'
+    && action !== 'create'
+    && action !== 'ttl'
+    && action !== 'prune'
+    && action !== 'rename'
+    && action !== 'delete'
+  ) {
+    return usage(context.stderr, 'zterm session list|create|ttl|prune|rename|delete ...');
   }
   if (hasHelp(rest)) {
     write(context.stdout, SESSION_HELP);
     return 0;
   }
 
-  const parsedTarget = splitTargetArgs(rest, spec.targetUsage);
+  const parsedTarget = splitTargetArgs(
+    rest,
+    `zterm session ${action} <slot|--device <nameOrId>>${
+      action === 'list'
+        ? ''
+        : action === 'prune'
+          ? ' [--keep <name>]'
+          : action === 'ttl'
+            ? ' <sessionName> [<duration|touch>]'
+            : action === 'rename'
+              ? ' <sessionName> <nextSessionName>'
+              : ' <sessionName>'
+    }`,
+  );
   if (isUsageError(parsedTarget)) return usage(context.stderr, parsedTarget.usageMessage);
-  const parsedArgs = spec.parseRest(parsedTarget.rest);
-  if (isUsageError(parsedArgs)) return usage(context.stderr, parsedArgs.usageMessage);
+
+  let sessionName: string | undefined;
+  let nextSessionName: string | undefined;
+  let cwd: string | undefined;
+  let ttlMs: number | undefined;
+  let keepSession = 'main';
+  if (action === 'list') {
+    if (parsedTarget.rest.length !== 0) {
+      return usage(context.stderr, 'zterm session list <slot|--device <nameOrId>>');
+    }
+  } else if (action === 'prune') {
+    const keepOpt = optionValue(parsedTarget.rest, '--keep');
+    if (isUsageError(keepOpt)) return usage(context.stderr, keepOpt.usageMessage);
+    if (keepOpt !== undefined) keepSession = keepOpt;
+    if (parsedTarget.rest.length !== (keepOpt === undefined ? 0 : 2)) {
+      return usage(context.stderr, 'zterm session prune <slot|--device <nameOrId>> [--keep <name>]');
+    }
+  } else if (action === 'create') {
+    sessionName = parsedTarget.rest[0];
+    if (!sessionName || sessionName.startsWith('--')) {
+      return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>] [--ttl <duration>]');
+    }
+    const createOpts = parsedTarget.rest.slice(1);
+    const cwdOption = optionValue(createOpts, '--cwd');
+    if (isUsageError(cwdOption)) return usage(context.stderr, cwdOption.usageMessage);
+    cwd = cwdOption;
+    const ttlOption = optionValue(createOpts, '--ttl');
+    if (isUsageError(ttlOption)) return usage(context.stderr, ttlOption.usageMessage);
+    if (ttlOption !== undefined) {
+      try {
+        ttlMs = parseTtlDurationMs(ttlOption);
+      } catch (err) {
+        writeLine(context.stderr, err instanceof Error ? err.message : String(err));
+        return 2;
+      }
+    }
+    const expectedOptLen = (cwd === undefined ? 0 : 2) + (ttlOption === undefined ? 0 : 2);
+    if (createOpts.length !== expectedOptLen) {
+      return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>] [--ttl <duration>]');
+    }
+  } else if (action === 'ttl') {
+    sessionName = parsedTarget.rest[0];
+    const ttlRaw = parsedTarget.rest[1] ?? 'touch';
+    if (!sessionName || sessionName.startsWith('--') || parsedTarget.rest.length > 2) {
+      return usage(context.stderr, 'zterm session ttl <slot|--device <nameOrId>> <sessionName> [<duration|touch>]');
+    }
+    try {
+      ttlMs = parseTtlDurationMs(ttlRaw);
+    } catch (err) {
+      writeLine(context.stderr, err instanceof Error ? err.message : String(err));
+      return 2;
+    }
+  } else if (action === 'rename') {
+    sessionName = parsedTarget.rest[0];
+    nextSessionName = parsedTarget.rest[1];
+    if (
+      !sessionName
+      || sessionName.startsWith('--')
+      || !nextSessionName
+      || nextSessionName.startsWith('--')
+      || parsedTarget.rest.length !== 2
+    ) {
+      return usage(
+        context.stderr,
+        'zterm session rename <slot|--device <nameOrId>> <sessionName> <nextSessionName>',
+      );
+    }
+  } else {
+    sessionName = parsedTarget.rest[0];
+    if (!sessionName || sessionName.startsWith('--') || parsedTarget.rest.length !== 1) {
+      return usage(context.stderr, 'zterm session delete <slot|--device <nameOrId>> <sessionName>');
+    }
+  }
 
   const resolved = await resolveRemoteTarget(parsedTarget, context);
   if ('errorExitCode' in resolved) return resolved.errorExitCode;
@@ -244,9 +370,55 @@ export async function runSession(args: string[], context: MainContext): Promise<
   );
 
   try {
-    const result = await spec.execute(connection, parsedArgs, context.signal);
-    if (spec.formatBanner) {
-      writeLine(context.stdout, spec.formatBanner(parsedArgs));
+    let result;
+    if (action === 'list') {
+      result = await connection.listSessions({}, context.signal);
+    } else if (action === 'create') {
+      result = await connection.createSession(
+        {
+          sessionName: sessionName!,
+          ...(cwd ? { cwd } : {}),
+          ...(ttlMs !== undefined ? { ttlMs } : {}),
+        },
+        context.signal,
+      );
+      writeLine(context.stdout, `已创建 session：${sessionName}`);
+    } else if (action === 'ttl') {
+      result = await connection.updateSessionTtl(
+        {
+          sessionName: sessionName!,
+          ...(ttlMs !== undefined ? { ttlMs } : {}),
+        },
+        context.signal,
+      );
+      writeLine(
+        context.stdout,
+        ttlMs === 0
+          ? `已将 session ${sessionName} 设为常驻（不自动回收）`
+          : ttlMs !== undefined
+            ? `已更新 session ${sessionName} 回收时间为 ${ttlMs}ms`
+            : `已续期 session ${sessionName}`,
+      );
+    } else if (action === 'prune') {
+      const listed = await connection.listSessions({}, context.signal);
+      const targets = sessionChoices(sessionCatalog(listed)).filter((s) => s.name !== keepSession);
+      result = listed;
+      for (const s of targets) {
+        result = await connection.killSession({ sessionName: s.name }, context.signal);
+        writeLine(context.stdout, `已回收 session：${s.name}`);
+      }
+      if (targets.length === 0) {
+        writeLine(context.stdout, `无需回收（仅存在保留 session: ${keepSession}）`);
+      }
+    } else if (action === 'rename') {
+      result = await connection.renameSession(
+        { sessionName: sessionName!, nextSessionName: nextSessionName! },
+        context.signal,
+      );
+      writeLine(context.stdout, `已重命名 session：${sessionName} -> ${nextSessionName}`);
+    } else {
+      result = await connection.killSession({ sessionName: sessionName! }, context.signal);
+      writeLine(context.stdout, `已删除 session：${sessionName}`);
     }
     const catalog = sessionChoices(sessionCatalog(result));
     if (catalog.length === 0) {
@@ -305,9 +477,9 @@ export async function runExec(args: string[], context: MainContext): Promise<num
     }
     if (arg === '--timeout') {
       const next = args[i + 1];
-      const parsed = next ? Number(next) : Number.NaN;
-      if (!Number.isInteger(parsed) || parsed <= 0) {
-        return usage(context.stderr, '--timeout 必须是正整数（毫秒）。');
+      const parsed = next ? parseTimeoutDurationMs(next) : undefined;
+      if (parsed === undefined) {
+        return usage(context.stderr, '--timeout 必须是正数时长（默认毫秒，支持 60s / 2m）。');
       }
       timeoutMs = parsed;
       i += 2;
@@ -360,6 +532,17 @@ export async function runExec(args: string[], context: MainContext): Promise<num
       } catch {}
       throw error;
     }
+    if (sessions.length === 0 && sessionQuery === undefined) {
+      try {
+        const created = await connection.createSession({ sessionName: 'main' }, context.signal);
+        sessions = sessionChoices(sessionCatalog(created));
+      } catch (error) {
+        try {
+          await connection.close('exec-create-main-failed');
+        } catch {}
+        throw error;
+      }
+    }
     if (sessions.length === 0) {
       try {
         await connection.close('exec-no-sessions');
@@ -380,14 +563,19 @@ export async function runExec(args: string[], context: MainContext): Promise<num
     } else if (sessions.length === 1) {
       selectedSession = sessions[0]!;
     } else {
-      try {
-        await connection.close('exec-session-ambiguous');
-      } catch {}
-      writeLine(
-        context.stderr,
-        `目标机器存在多个 session（${sessions.map((s) => s.name).join(', ')}），请使用 --session <name> 指定。`,
-      );
-      return 2;
+      const mainSession = sessions.find((s) => s.name === 'main');
+      if (mainSession) {
+        selectedSession = mainSession;
+      } else {
+        try {
+          await connection.close('exec-session-ambiguous');
+        } catch {}
+        writeLine(
+          context.stderr,
+          `目标机器存在多个 session（${sessions.map((s) => s.name).join(', ')}），请使用 --session <name> 指定。`,
+        );
+        return 2;
+      }
     }
   } else {
     selectedSession = resolved.boundBinding.session;
