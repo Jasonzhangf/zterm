@@ -16,7 +16,6 @@ const SAMPLE_HOSTS: Host[] = [
     tags: [],
     pinned: false,
     createdAt: 1,
-    updatedAt: 1,
   },
 ];
 
