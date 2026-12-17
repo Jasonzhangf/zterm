@@ -42,6 +42,8 @@ import { buildTerminalMuxHello, isTerminalMuxServerFrame } from '../protocol';
 import {
   TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS,
   TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE,
+  TRAVERSAL_INITIAL_CONTROL_GATE_CHIPS,
+  TRAVERSAL_INITIAL_CONTROL_GATE_TABLE,
   TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS,
   TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE,
   TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS,
@@ -49,9 +51,7 @@ import {
   TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS,
   TRAVERSAL_STANDARD_OPEN_TABLE,
 } from './traversal-socket-chips';
-
 export { classifyInitialFailure };
-
 interface TraversalSocketCommonOptions {
   platform: TraversalPlatform;
   overrideUrl?: string;
@@ -62,7 +62,6 @@ interface TraversalSocketCommonOptions {
   monitorStandby?: boolean;
   onConnectionLifetime?: (owner: object, required: boolean) => void;
 }
-
 export type TraversalSocketOptions =
   | (TraversalSocketCommonOptions & {
       candidateScope?: 'mode-default';
@@ -72,75 +71,45 @@ export type TraversalSocketOptions =
       candidateScope: 'bound-initial';
       initialAttemptPort: InitialAttemptPort;
     });
-
 export class TraversalSocket implements BridgeTransportSocket, InitialAttemptControl {
   public onopen: ((event?: Event) => void) | null = null;
-
   public onmessage: ((event: BridgeSocketMessageLike) => void) | null = null;
-
   public onerror: ((event?: Event) => void) | null = null;
-
   public onclose: ((event?: BridgeSocketCloseLike) => void) | null = null;
-
   private readonly diagnostics: TraversalDiagnostics;
-
   private readonly candidates: TraversalPlanCandidate[];
   private readonly standbyHostId?: string;
   private readonly onConnectionLifetime?: TraversalSocketCommonOptions['onConnectionLifetime'];
   private standby?: ReturnType<typeof monitorStandbyMux>;
   private raceHello?: string;
-
   private readonly traversalPathPriority: TraversalPlanCandidate['path'][];
-
   private backend: Backend | null = null;
-
   private activeAttempt: TraversalAttemptDiagnostic | null = null;
-
   private activeCandidate: TraversalPlanCandidate | null = null;
-
   private attemptedCandidateKeys = new Set<string>();
-
   private closedByClient = false;
-
   private reconnectAttempt = 0;
-
   private reconnectTimer: TraversalTimerHandle | null = null;
-
   private readonly platform: TraversalPlatform;
-
   private readonly routeHealthCache: Pick<TraversalRouteHealthCache, 'get' | 'recordSuccess' | 'recordFailure'>;
-
   private readonly routeHealthScope: TraversalRouteHealthScope;
-
   private readonly autoReconnect: boolean;
-
   private readonly requireOpenConfirmation: boolean;
-
   private readonly boundInitial: boolean;
-
   private readonly initialAttemptPort: InitialAttemptPort | null;
-
   private initialAttemptControl: {
     send: (id: number, data: string | ArrayBuffer) => boolean;
     confirm: (id: number) => boolean;
     fail: (id: number, failure: AttemptFailure) => boolean;
     cancel: () => void;
   } | null = null;
-
   private initialAttemptSequence = 0;
-
   private initialTerminalSent = false;
-
   private lastInitialFailure: AttemptFailure | null = null;
-
   private lastInitialAttemptId: number | undefined;
-
   private cancelActiveBatch: ((code?: number, reason?: string) => void) | null = null;
-
   private pendingConfirmationTimer: TraversalTimerHandle | null = null;
-
   private pendingSettle: (() => void) | null = null;
-
   public constructor(
     target: TraversalTargetSource,
     settings: TraversalSettingsSource,
@@ -182,22 +151,18 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     this.onConnectionLifetime?.(this, true);
     queueMicrotask(() => this.connectNext());
   }
-
   public get readyState() {
     return this.backend?.readyState ?? (this.closedByClient ? CLOSED : CONNECTING);
   }
-
   public get bufferedAmount() {
     return Math.max(0, Math.floor(this.backend?.bufferedAmount || 0));
   }
-
   public bufferedAmountForLane(lane: 'control' | 'bulk') {
     if (this.backend?.bufferedAmountForLane) {
       return Math.max(0, Math.floor(this.backend.bufferedAmountForLane(lane) || 0));
     }
     return this.bufferedAmount;
   }
-
   public getDiagnostics() {
     return {
       ...this.diagnostics,
@@ -205,15 +170,12 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       attempts: [...this.diagnostics.attempts],
     };
   }
-
   private candidateKey(candidate: TraversalPlanCandidate) {
     return candidate.id || `${candidate.path}:${candidate.endpoint}`;
   }
-
   private isAuthFailure(reason?: string) {
     return /auth|unauthorized|401|403|token/i.test(reason || '');
   }
-
   private markAttempt(
     candidate: TraversalPlanCandidate,
     stage: TraversalAttemptDiagnostic['stage'],
@@ -246,7 +208,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     this.diagnostics.attempts.push(attempt);
     this.activeAttempt = attempt;
   }
-
   private finishFailure(reason: string) {
     if (!this.autoReconnect) this.onConnectionLifetime?.(this, false);
     this.diagnostics.stage = 'error';
@@ -256,7 +217,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       this.scheduleReconnect(reason);
     }
   }
-
   private clearReconnectTimer() {
     if (this.reconnectTimer === null) {
       return;
@@ -264,7 +224,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     this.platform.timers.clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
   }
-
   private scheduleReconnect(reason: string) {
     if (this.closedByClient || this.reconnectTimer !== null) {
       return;
@@ -282,7 +241,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       this.connectNext();
     }, delay);
   }
-
   private emitInitialTerminal(failure: AttemptFailure, attemptId?: number) {
     if (!this.boundInitial || this.initialTerminalSent || this.closedByClient || !this.initialAttemptPort) {
       return;
@@ -296,7 +254,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       failure,
     });
   }
-
   private connectNext() {
     if (this.closedByClient || this.initialTerminalSent) {
       return;
@@ -315,7 +272,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       hasStandbyHostId: Boolean(this.standbyHostId),
       boundInitial: this.boundInitial,
     });
-
     if (batchPlan.action === 'emit-initial-terminal') {
       const failure = this.lastInitialFailure || ({
         stage: 'connect',
@@ -328,23 +284,19 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       this.finishFailure(this.diagnostics.reason || 'No traversal path succeeded');
       return;
     }
-
     const { batch } = batchPlan;
     for (const item of batch) {
       this.attemptedCandidateKeys.add(this.candidateKey(item));
     }
-
     if (batchPlan.action === 'connect-initial-batch') {
       this.connectInitialBatch(batch, selection);
       return;
     }
-
     this.activeAttempt = null;
     this.diagnostics.resolvedPath = undefined;
     this.diagnostics.resolvedEndpoint = undefined;
     this.diagnostics.resolvedRelayTransport = undefined;
     this.diagnostics.selectedIcePair = undefined;
-
     const attempts: {
       candidate: TraversalPlanCandidate;
       record: TraversalAttemptDiagnostic;
@@ -380,10 +332,8 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         startedAt: 0,
       };
     });
-
     let winnerSettled = false;
     this.raceHello = undefined;
-
     const releaseActiveBatch = () => {
       if (this.cancelActiveBatch === cancelBatch) {
         this.cancelActiveBatch = null;
@@ -405,10 +355,8 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       }
     };
     this.cancelActiveBatch = cancelBatch;
-
     let provisionalAttempt: (typeof attempts)[number] | null = null;
     const openedFallbacks: (typeof attempts)[number][] = [];
-
     const promoteOpenedCandidate = (candidate: (typeof attempts)[number], reason: string | undefined) => {
       provisionalAttempt = candidate;
       if (candidate.timer !== null) {
@@ -434,7 +382,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         }
       }, OPEN_CONFIRMATION_TIMEOUT_MS);
     };
-
     const failAttempt = (attempt: (typeof attempts)[number], reason: string, stage: 'closed' | 'error') => {
       if (attempt.settled || attempt.advanced || this.closedByClient) {
         return;
@@ -463,7 +410,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         this.connectNext();
       }
     };
-
     const settleWinner = (attempt: (typeof attempts)[number]) => {
       if (winnerSettled || attempt.settled || attempt.advanced || this.closedByClient) {
         return;
@@ -511,7 +457,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         this.onopen?.();
       }
     };
-
     for (const attempt of attempts) {
       attempt.startedAt = Date.now();
       const health = this.routeHealthCache.get(this.routeHealthScope, attempt.candidate);
@@ -660,7 +605,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       });
     }
   }
-
   private connectInitialBatch(
     batch: TraversalPlanCandidate[],
     selection: ReturnType<typeof selectBestTraversalRoute>,
@@ -682,17 +626,14 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         selectedIcePair?: TraversalSelectedIcePairDiagnostic;
       };
     };
-
     let transactionState: 'active' | 'committed' | 'closed' = 'active';
     let current: InitialAttempt | null = null;
     const openedFallbacks: InitialAttempt[] = [];
-
     this.activeAttempt = null;
     this.diagnostics.resolvedPath = undefined;
     this.diagnostics.resolvedEndpoint = undefined;
     this.diagnostics.resolvedRelayTransport = undefined;
     this.diagnostics.selectedIcePair = undefined;
-
     const attempts: InitialAttempt[] = batch.map((candidate) => {
       const attemptId: AttemptId = this.initialAttemptSequence + 1;
       this.initialAttemptSequence = attemptId;
@@ -729,7 +670,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         startedAt: 0,
       };
     });
-
     const releaseActiveBatch = () => {
       if (this.cancelActiveBatch === cancelBatch) {
         this.cancelActiveBatch = null;
@@ -948,13 +888,11 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
           authFailure: settlement.recordAuthFailure,
         },
       );
-
       if (current === attempt) {
         invalidateCurrent('failure', failure);
       } else {
         closeAttempt(attempt, reason);
       }
-
       if (this.closedByClient || this.initialTerminalSent) {
         return;
       }
@@ -1014,36 +952,26 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       this.initialAttemptControl = null;
     };
     this.cancelActiveBatch = cancelBatch;
-
+    const gateInitialOp = (id: number, requireOpened: boolean) =>
+      TRAVERSAL_INITIAL_CONTROL_GATE_CHIPS.run(TRAVERSAL_INITIAL_CONTROL_GATE_TABLE, {
+        transactionState,
+        closedByClient: this.closedByClient,
+        currentAttemptId: current?.id ?? null,
+        requestedAttemptId: id,
+        settled: Boolean(current?.settled),
+        advanced: Boolean(current?.advanced),
+        opened: Boolean(current?.opened),
+        requireOpened,
+      });
     this.initialAttemptControl = {
       send: (id, data) => {
-        const attempt = current;
-        if (
-          transactionState !== 'active'
-          || this.closedByClient
-          || !attempt
-          || attempt.id !== id
-          || attempt.settled
-          || attempt.advanced
-        ) {
-          return false;
-        }
-        attempt.backend.send(data);
+        if (!gateInitialOp(id, false) || !current) return false;
+        current.backend.send(data);
         return true;
       },
       confirm: (id) => {
+        if (!gateInitialOp(id, true) || !current) return false;
         const winner = current;
-        if (
-          transactionState !== 'active'
-          || this.closedByClient
-          || !winner
-          || winner.id !== id
-          || winner.settled
-          || winner.advanced
-          || !winner.opened
-        ) {
-          return false;
-        }
         transactionState = 'committed';
         winner.settled = true;
         clearConfirmationTimer();
@@ -1053,42 +981,22 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         this.initialAttemptControl = null;
         const rttMs = Date.now() - winner.startedAt;
         this.routeHealthCache.recordSuccess(this.routeHealthScope, winner.candidate, rttMs);
-        this.markAttempt(
-          winner.candidate,
-          'open',
-          true,
-          undefined,
-          rttMs,
-          winner.record.score,
-          winner.record,
-        );
+        this.markAttempt(winner.candidate, 'open', true, undefined, rttMs, winner.record.score, winner.record);
         this.diagnostics.stage = 'open';
         this.diagnostics.reason = undefined;
-        this.diagnostics.resolvedPath =
-          this.diagnostics.resolvedPath || winner.candidate.path;
+        this.diagnostics.resolvedPath = this.diagnostics.resolvedPath || winner.candidate.path;
         this.diagnostics.resolvedEndpoint = winner.candidate.endpoint;
         this.clearReconnectTimer();
         this.reconnectAttempt = 0;
         return true;
       },
       fail: (id, failure) => {
-        const attempt = current;
-        if (
-          transactionState !== 'active'
-          || this.closedByClient
-          || !attempt
-          || attempt.id !== id
-          || attempt.settled
-          || attempt.advanced
-        ) {
-          return false;
-        }
-        settleFailure(attempt, failure);
+        if (!gateInitialOp(id, false) || !current) return false;
+        settleFailure(current, failure);
         return true;
       },
       cancel: cancelBatch,
     };
-
     for (const attempt of attempts) {
       attempt.startedAt = Date.now();
       const health = this.routeHealthCache.get(this.routeHealthScope, attempt.candidate);
@@ -1184,55 +1092,47 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       });
     }
   }
-
   public sendForAttempt(id: number, data: string | ArrayBuffer) {
     if (!this.boundInitial || this.closedByClient || this.initialTerminalSent) {
       return false;
     }
     return this.initialAttemptControl?.send(id, data) || false;
   }
-
   public confirmAttempt(id: number) {
     if (!this.boundInitial || this.closedByClient || this.initialTerminalSent) {
       return false;
     }
     return this.initialAttemptControl?.confirm(id) || false;
   }
-
   public failAttempt(id: number, failure: AttemptFailure) {
     if (!this.boundInitial || this.closedByClient || this.initialTerminalSent) {
       return false;
     }
     return this.initialAttemptControl?.fail(id, failure) || false;
   }
-
   public send(data: string | ArrayBuffer, lane?: 'control' | 'bulk') {
     if (!this.backend || this.backend.readyState !== OPEN) {
       throw new Error('Traversal socket is not open');
     }
     this.backend.send(data, lane);
   }
-
   public enableBulkChannel(): boolean {
     if (!this.backend?.enableBulkChannel) {
       return false;
     }
     return this.backend.enableBulkChannel();
   }
-
   public raceMuxHello(sessionId: string, deviceId?: string) {
     if (!this.standbyHostId || !this.pendingSettle) return false;
     this.raceHello = JSON.stringify(buildTerminalMuxHello(sessionId, deviceId));
     this.send(this.raceHello);
     return true;
   }
-
   public probeStandbyPaths() {
     if (!this.standbyHostId || this.diagnostics.stage !== 'open') return false;
     this.standby?.probeNow();
     return true;
   }
-
   public confirmTransportReady() {
     if (this.boundInitial) {
       return;
@@ -1251,12 +1151,10 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       if (routes.length) this.standby = monitorStandbyMux(routes, this.platform, this.standbyHostId);
     }
   }
-
   private stopStandby() {
     this.standby?.stop();
     this.standby = undefined;
   }
-
   public close(code?: number, reason?: string) {
     this.onConnectionLifetime?.(this, false);
     this.stopStandby();
@@ -1271,7 +1169,6 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     this.cancelActiveBatch?.(code, reason);
     this.backend?.close(code, reason);
   }
-
   public reportFailure(reason: string, options?: { authFailure?: boolean }) {
     this.stopStandby();
     if (this.boundInitial) {

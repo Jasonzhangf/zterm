@@ -38,17 +38,14 @@ import {
   type PcKeyboardModifiers,
   type PcKeyboardView,
 } from './remote-window-bottom-docks-policy';
-
 function keyboardBridge() {
   return (window as Window & { ZTermHarmonyKeyboard?: { show(): void; hide?(): void } }).ZTermHarmonyKeyboard;
 }
-
 function hideKeyboard() {
   const bridge = keyboardBridge();
   if (bridge?.hide) bridge.hide();
   else void Keyboard.hide().catch(() => undefined);
 }
-
 function focusComposer(editor: HTMLTextAreaElement) {
   const bridge = keyboardBridge();
   const action = decideRemoteWindowComposerIme({
@@ -61,7 +58,6 @@ function focusComposer(editor: HTMLTextAreaElement) {
   if (action === 'arkweb') bridge!.show();
   else void Keyboard.show().catch(() => undefined);
 }
-
 export interface RemoteWindowBottomDocksProps {
   workspace?: boolean;
   openCorner?: RemoteWindowCorner | null;
@@ -131,7 +127,6 @@ export interface RemoteWindowBottomDocksProps {
     onFileAttach: (sessionId: string, file: File, options?: { pasteTarget?: { kind: 'downloads-reveal' } }) => Promise<void> | void;
   }) => ReactNode;
 }
-
 const pillBaseStyle = {
   position: 'absolute' as const,
   zIndex: 112,
@@ -144,7 +139,6 @@ const pillBaseStyle = {
   fontSize: 13,
   fontWeight: 600,
 };
-
 export function RemoteWindowBottomDocks({
   workspace = false,
   openCorner,
@@ -218,7 +212,6 @@ export function RemoteWindowBottomDocks({
       }
     });
   }, [setInputDockExpanded]);
-
   useLayoutEffect(() => {
     if (!inputDockExpanded) {
       return undefined;
@@ -228,7 +221,6 @@ export function RemoteWindowBottomDocks({
       void ImeAnchor?.setEditorActive?.({ active: false })?.catch?.(() => undefined);
     };
   }, [inputDockExpanded]);
-
   useLayoutEffect(() => {
     if (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) {
       return undefined;
@@ -244,13 +236,11 @@ export function RemoteWindowBottomDocks({
     focusComposerOnOpen.current = true;
     setInputDockExpanded(true);
   }, [onRequestKeyboard, remoteTextInputFocusNonce]);
-
   useLayoutEffect(() => {
     if (!focusComposerOnOpen.current || !composerRef.current) return;
     focusComposerOnOpen.current = false;
     focusComposer(composerRef.current);
   }, [inputDockExpanded, remoteTextInputFocusNonce]);
-
   useLayoutEffect(() => {
     if (remoteTextInputBlurNonce <= 0 || remoteTextInputBlurNonce === lastRemoteTextInputBlurNonceRef.current) {
       return undefined;
@@ -328,7 +318,6 @@ export function RemoteWindowBottomDocks({
   const pcSwipeRef = useRef<{ startX: number; startY: number; handled: boolean } | null>(null);
   const pcSwipeConsumedAtRef = useRef(0);
   const pendingEnterTimerRef = useRef<number | null>(null);
-
   useLayoutEffect(() => () => {
     if (pendingEnterTimerRef.current !== null) {
       window.clearTimeout(pendingEnterTimerRef.current);
@@ -340,7 +329,6 @@ export function RemoteWindowBottomDocks({
     }
     pendingDraftSendRef.current = null;
   }, [draftKey, streamId, Boolean(sendInput)]);
-
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const onInputAck = (detail: { sequence?: string; streamId?: string; targetId?: string }) => {
@@ -379,11 +367,9 @@ export function RemoteWindowBottomDocks({
     };
     return remoteWindowInputAckSignalChannel.subscribe(onInputAck);
   }, [activeSessionId, sendInput, streamId, draftKey, workspace]);
-
   useEffect(() => {
     return remoteWindowFavoritesSignalChannel.subscribe(() => setFavoriteApps(readRemoteWindowFavoriteApps()));
   }, []);
-
   useLayoutEffect(() => {
     const reportInputHeight = () => {
       const inputH = inputDockExpanded ? (inputDockRef.current?.getBoundingClientRect().height ?? 0) : 0;
@@ -396,7 +382,6 @@ export function RemoteWindowBottomDocks({
     observer.observe(inputDockRef.current);
     return () => observer.disconnect();
   }, [inputDockExpanded]);
-
   useLayoutEffect(() => {
     const report = () => {
       const quickH = showQuickBar ? (quickBarDockRef.current?.getBoundingClientRect().height ?? 0) : 0;
@@ -422,7 +407,6 @@ export function RemoteWindowBottomDocks({
     if (pcKeyboardPanelRef.current) observer.observe(pcKeyboardPanelRef.current);
     return () => observer.disconnect();
   }, [landscapeFloating, onBottomOcclusionChange, pcKeyboardOpen, pcKeyboardView, quickBarDockRef, showQuickBar, openCorner, inputDockExpanded, measuredInputDockHeightPx]);
-
   const layout = resolveRemoteWindowBottomDockLayout({
     imeOpen,
     bottomInsetPx,
@@ -432,7 +416,6 @@ export function RemoteWindowBottomDocks({
     inputDockMeasuredHeightPx: measuredInputDockHeightPx,
   });
   const { quickSlots, currentAppGroup } = resolveRemoteWindowFavoriteQuickSlots(targets, activeTarget, favoriteApps);
-
   const submitStandaloneText = () => {
     if (workspace && !sendInput) return;
     const text = inputDockDraft;
@@ -440,7 +423,6 @@ export function RemoteWindowBottomDocks({
     setLastSentDraft(text);
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.lastSentDraft.write(text);
     if (!workspace) REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.write(text);
-
     const prevPending = pendingDraftSendRef.current;
     if (prevPending?.retryTimerId != null) {
       window.clearTimeout(prevPending.retryTimerId);
@@ -449,7 +431,6 @@ export function RemoteWindowBottomDocks({
       ? prevPending.sequence
       : `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const targetId = activeTarget.streamTargetId;
-
     const dispatchedSeq = dispatchRemoteWindowStandaloneText({
       activeSessionId,
       streamId,
@@ -462,7 +443,6 @@ export function RemoteWindowBottomDocks({
       setDialogTransferStatus('连接未就绪，内容已保存在本地');
       return;
     }
-
     const MAX_IDEMPOTENT_ATTEMPTS = 6;
     const RETRY_INTERVAL_MS = 2500;
     const record = {
@@ -473,7 +453,6 @@ export function RemoteWindowBottomDocks({
       retryTimerId: null as number | null,
     };
     pendingDraftSendRef.current = record;
-
     const scheduleRetry = () => {
       record.retryTimerId = window.setTimeout(() => {
         if (pendingDraftSendRef.current !== record) return;
@@ -494,13 +473,11 @@ export function RemoteWindowBottomDocks({
             sendInput,
           });
         } catch {
-          // Keep retrying with the same idempotencyKey until budget expires.
         }
         scheduleRetry();
       }, RETRY_INTERVAL_MS);
     };
     scheduleRetry();
-
     if (autoCollapseAfterSend) {
       hideKeyboard();
       const standaloneTextarea = composerRef.current;
@@ -512,7 +489,6 @@ export function RemoteWindowBottomDocks({
       setInputDockExpanded(false);
     }
   };
-
   const handleTrackedImagePaste = async (
     sid: string,
     file: File,
@@ -546,7 +522,6 @@ export function RemoteWindowBottomDocks({
       throw error;
     }
   };
-
   const handleTrackedFileSend = async (sid: string, file: File) => {
     setInputDockExpanded(true);
     const id = `dlg-file-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -568,7 +543,6 @@ export function RemoteWindowBottomDocks({
       throw error;
     }
   };
-
   const runSequentialPickedTransfers = async (files: File[], transferOne: (sid: string, file: File) => Promise<void>) => {
     const targetSessionId = activeSessionId?.trim();
     if (!targetSessionId || files.length === 0) return;
@@ -576,14 +550,12 @@ export function RemoteWindowBottomDocks({
       try {
         await transferOne(targetSessionId, files[i]!);
       } catch {
-        // Error state already surfaced inside dialog preview strip.
       }
       if (i + 1 < files.length) {
         await new Promise((resolve) => window.setTimeout(resolve, 260));
       }
     }
   };
-
   const toggleInputDock = () => {
     if (!landscapeFloating) setPcKeyboardOpen(false);
     if (directImeInputRef.current) {
@@ -595,11 +567,9 @@ export function RemoteWindowBottomDocks({
       setInputDockExpanded(!inputDockExpanded);
     }
   };
-
   useEffect(() => {
     if (openCorner) setPcKeyboardOpen(false);
   }, [openCorner]);
-
   const windowButtons = quickSlots.map((slot) => {
     const target = slot.targets[0];
     if (!target) return null;
@@ -613,7 +583,6 @@ export function RemoteWindowBottomDocks({
       </button>
     );
   });
-
   return (
     <>
       <style>{`

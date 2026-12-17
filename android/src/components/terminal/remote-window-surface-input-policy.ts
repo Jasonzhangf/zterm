@@ -1,82 +1,33 @@
-import {
-  decideRow,
-} from '@zterm/shared';
+import { bindTypedChips, chip, decideRow, type CompositeChip } from '@zterm/shared';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { getRemoteWindowSourceRect } from '../../lib/remote-window-video-quality';
 import type { SurfaceTouchMode } from './useRemoteWindowTouchMode';
-import {
-  REMOTE_WINDOW_DOUBLE_TAP_MS,
-  REMOTE_WINDOW_DOUBLE_TAP_SLOP_PX,
-} from './remote-window-overlay-constants';
+import { REMOTE_WINDOW_DOUBLE_TAP_MS, REMOTE_WINDOW_DOUBLE_TAP_SLOP_PX } from './remote-window-overlay-constants';
 
-export interface CompositeWindowSlot {
-  windowId: string;
-  offsetX: number;
-  offsetY: number;
-  width: number;
-  height: number;
-}
+export interface CompositeWindowSlot { windowId: string; offsetX: number; offsetY: number; width: number; height: number; }
+export interface CompositeCanvasLayout { windows: CompositeWindowSlot[]; canvasWidth: number; canvasHeight: number; }
 
-export interface CompositeCanvasLayout {
-  windows: CompositeWindowSlot[];
-  canvasWidth: number;
-  canvasHeight: number;
-}
-
-export const SURFACE_LONG_PRESS_MODE_TABLE = Object.freeze({
-  actionPending: 'actionPending',
-  pan: 'pan',
-} as const);
-
+export const SURFACE_LONG_PRESS_MODE_TABLE = Object.freeze({ actionPending: 'actionPending', pan: 'pan' } as const);
 export const BROWSER_PINCH_PAGE_ZOOM_TABLE = Object.freeze({
   in: { key: '+', code: 'Equal', shiftKey: true },
   out: { key: '-', code: 'Minus', shiftKey: false },
 } as const);
 
-// ---------------------------------------------------------------------------
-// 1. Surface Source Rect & Atlas Crop Projection (@table:decisions + decideRow)
-// ---------------------------------------------------------------------------
-
-export type SurfaceSourceRectProjectionMode =
-  | 'single-window-source'
-  | 'dual-stream-focus-window-bounds'
-  | 'single-stream-atlas-focus-slot'
-  | 'composite-overview-canvas';
-
-type SurfaceSourceRectRow = {
+export type SurfaceSourceRectProjectionMode = 'single-window-source' | 'dual-stream-focus-window-bounds' | 'single-stream-atlas-focus-slot' | 'composite-overview-canvas';
+export interface SurfaceSourceRectRow {
   readonly hasCompositeLayout: boolean;
   readonly hasFocusedSlot: boolean | undefined;
   readonly hasDualStreamWindowRect: boolean | undefined;
   readonly mode: SurfaceSourceRectProjectionMode;
-};
+}
 
 // @table:decisions module=remote_window_surface_input_policy object=RemoteWindowSurfaceSourceProjection
-export const SURFACE_SOURCE_RECT_TABLE: readonly SurfaceSourceRectRow[] = [
-  {
-    hasCompositeLayout: false,
-    hasFocusedSlot: undefined,
-    hasDualStreamWindowRect: undefined,
-    mode: 'single-window-source',
-  },
-  {
-    hasCompositeLayout: true,
-    hasFocusedSlot: true,
-    hasDualStreamWindowRect: true,
-    mode: 'dual-stream-focus-window-bounds',
-  },
-  {
-    hasCompositeLayout: true,
-    hasFocusedSlot: true,
-    hasDualStreamWindowRect: false,
-    mode: 'single-stream-atlas-focus-slot',
-  },
-  {
-    hasCompositeLayout: true,
-    hasFocusedSlot: false,
-    hasDualStreamWindowRect: undefined,
-    mode: 'composite-overview-canvas',
-  },
-];
+export const SURFACE_SOURCE_RECT_TABLE: readonly SurfaceSourceRectRow[] = Object.freeze([
+  { hasCompositeLayout: false, hasFocusedSlot: undefined, hasDualStreamWindowRect: undefined, mode: 'single-window-source' },
+  { hasCompositeLayout: true, hasFocusedSlot: true, hasDualStreamWindowRect: true, mode: 'dual-stream-focus-window-bounds' },
+  { hasCompositeLayout: true, hasFocusedSlot: true, hasDualStreamWindowRect: false, mode: 'single-stream-atlas-focus-slot' },
+  { hasCompositeLayout: true, hasFocusedSlot: false, hasDualStreamWindowRect: undefined, mode: 'composite-overview-canvas' },
+]);
 
 export interface SurfaceSourceRectInput {
   readonly target: RemoteWindowStreamTargetManifest;
@@ -88,160 +39,47 @@ export interface SurfaceSourceRectInput {
 
 export interface SurfaceSourceRectOutput {
   readonly mode: SurfaceSourceRectProjectionMode;
-  readonly sourceRect: {
-    readonly x: number;
-    readonly y: number;
-    readonly width: number;
-    readonly height: number;
-  };
-  readonly atlasNormCrop: {
-    readonly nx: number;
-    readonly ny: number;
-    readonly nw: number;
-    readonly nh: number;
-  } | null;
+  readonly sourceRect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  readonly atlasNormCrop: { readonly nx: number; readonly ny: number; readonly nw: number; readonly nh: number } | null;
 }
 
-export function decideSurfaceSourceRectProjection(
-  input: SurfaceSourceRectInput,
-): SurfaceSourceRectOutput {
-  const stage0: {
-        readonly base: { x: number; y: number; width: number; height: number };
-        readonly compositeLayout: CompositeCanvasLayout | null;
-        readonly focusedWindowSlot: CompositeWindowSlot | null;
-        readonly hasOverviewMediaStream: boolean;
-        readonly dualStreamWindowRect: {
-          readonly x: number;
-          readonly y: number;
-          readonly width: number;
-          readonly height: number;
-        } | null;
-        readonly displaySourceSize: { readonly width: number; readonly height: number };
-      } = ((input: SurfaceSourceRectInput): {
-        readonly base: { x: number; y: number; width: number; height: number };
-        readonly compositeLayout: CompositeCanvasLayout | null;
-        readonly focusedWindowSlot: CompositeWindowSlot | null;
-        readonly hasOverviewMediaStream: boolean;
-        readonly dualStreamWindowRect: {
-          readonly x: number;
-          readonly y: number;
-          readonly width: number;
-          readonly height: number;
-        } | null;
-        readonly displaySourceSize: { readonly width: number; readonly height: number };
-      } => {
+export const SURFACE_SOURCE_RECT_CHIPS: CompositeChip<readonly SurfaceSourceRectRow[], SurfaceSourceRectInput, SurfaceSourceRectOutput> =
+  bindTypedChips('remote_window_surface.source_rect.chips', 'surface_source_facts', 'surface_source_projection', [
+    chip('extract_surface_source_facts', 'surface_source_facts', 'classified_surface_source', 'Pure',
+      (_t: readonly SurfaceSourceRectRow[], input: SurfaceSourceRectInput) => {
         const base = getRemoteWindowSourceRect(input.target);
-        let dualStreamWindowRect: {
-          readonly x: number;
-          readonly y: number;
-          readonly width: number;
-          readonly height: number;
-        } | null = null;
-        if (
-          input.compositeLayout
-          && input.focusedWindowSlot
-          && input.hasOverviewMediaStream
-        ) {
+        let dualStreamWindowRect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null = null;
+        if (input.compositeLayout && input.focusedWindowSlot && input.hasOverviewMediaStream) {
           const slotId = input.focusedWindowSlot.windowId;
-          const compositeWindow = (input.target.compositeWindows ?? []).find(
-            (item) => item.windowId === slotId,
-          );
-          const windowRect =
-            compositeWindow?.windowBoundsTopLeftPx
-            || (slotId === input.target.videoTarget.windowId
-              ? input.target.videoTarget.windowBoundsTopLeftPx
-              : null);
-          if (windowRect) {
-            dualStreamWindowRect = {
-              x: windowRect.x,
-              y: windowRect.y,
-              width: windowRect.width,
-              height: windowRect.height,
-            };
-          }
+          const cw = (input.target.compositeWindows ?? []).find((item) => item.windowId === slotId);
+          const wr = cw?.windowBoundsTopLeftPx || (slotId === input.target.videoTarget.windowId ? input.target.videoTarget.windowBoundsTopLeftPx : null);
+          if (wr) dualStreamWindowRect = { x: wr.x, y: wr.y, width: wr.width, height: wr.height };
         }
-        return {
-          base,
-          compositeLayout: input.compositeLayout,
-          focusedWindowSlot: input.focusedWindowSlot,
-          hasOverviewMediaStream: input.hasOverviewMediaStream,
-          dualStreamWindowRect,
-          displaySourceSize: input.displaySourceSize,
-        };
-      })(input);
-  return ((facts: {
-        readonly base: { x: number; y: number; width: number; height: number };
-        readonly compositeLayout: CompositeCanvasLayout | null;
-        readonly focusedWindowSlot: CompositeWindowSlot | null;
-        readonly hasOverviewMediaStream: boolean;
-        readonly dualStreamWindowRect: {
-          readonly x: number;
-          readonly y: number;
-          readonly width: number;
-          readonly height: number;
-        } | null;
-        readonly displaySourceSize: { readonly width: number; readonly height: number };
-      }): SurfaceSourceRectOutput => {
-        const hasCompositeLayout = Boolean(facts.compositeLayout);
-        const hasFocusedSlot = Boolean(facts.focusedWindowSlot);
-        const hasDualStreamWindowRect = Boolean(facts.dualStreamWindowRect);
-        const row = decideRow(
-          SURFACE_SOURCE_RECT_TABLE,
-          (candidate) =>
-            candidate.hasCompositeLayout === hasCompositeLayout
-            && (
-              candidate.hasFocusedSlot === undefined
-              || candidate.hasFocusedSlot === hasFocusedSlot
-            )
-            && (
-              candidate.hasDualStreamWindowRect === undefined
-              || candidate.hasDualStreamWindowRect === hasDualStreamWindowRect
-            ),
-        );
-        const slot = facts.focusedWindowSlot;
-        const sourceRect =
-          row.mode === 'dual-stream-focus-window-bounds' && facts.dualStreamWindowRect
-            ? facts.dualStreamWindowRect
-            : row.mode === 'single-stream-atlas-focus-slot' && slot
-              ? {
-                  x: facts.base.x + slot.offsetX,
-                  y: facts.base.y + slot.offsetY,
-                  width: slot.width,
-                  height: slot.height,
-                }
-              : row.mode === 'composite-overview-canvas'
-                ? {
-                    x: facts.base.x,
-                    y: facts.base.y,
-                    width: facts.displaySourceSize.width,
-                    height: facts.displaySourceSize.height,
-                  }
-                : facts.base;
-        const layout = facts.compositeLayout;
-        const atlasNormCrop =
-          layout
-          && slot
-          && !facts.hasOverviewMediaStream
-          && layout.canvasWidth > 0
-          && layout.canvasHeight > 0
-            ? {
-                nx: slot.offsetX / layout.canvasWidth,
-                ny: slot.offsetY / layout.canvasHeight,
-                nw: slot.width / layout.canvasWidth,
-                nh: slot.height / layout.canvasHeight,
-              }
-            : null;
-        return {
-          mode: row.mode,
-          sourceRect,
-          atlasNormCrop,
-        };
-      })(stage0);
-}
+        return { base, compositeLayout: input.compositeLayout, focusedWindowSlot: input.focusedWindowSlot, hasOverviewMediaStream: input.hasOverviewMediaStream, dualStreamWindowRect, displaySourceSize: input.displaySourceSize };
+      }),
+    chip('project_surface_source_rect', 'classified_surface_source', 'surface_source_projection', 'Pure',
+      (table: readonly SurfaceSourceRectRow[], f: { base: { x: number; y: number; width: number; height: number }; compositeLayout: CompositeCanvasLayout | null; focusedWindowSlot: CompositeWindowSlot | null; hasOverviewMediaStream: boolean; dualStreamWindowRect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null; displaySourceSize: { readonly width: number; readonly height: number } }): SurfaceSourceRectOutput => {
+        const row = decideRow(table, (c) =>
+          c.hasCompositeLayout === Boolean(f.compositeLayout)
+          && (c.hasFocusedSlot === undefined || c.hasFocusedSlot === Boolean(f.focusedWindowSlot))
+          && (c.hasDualStreamWindowRect === undefined || c.hasDualStreamWindowRect === Boolean(f.dualStreamWindowRect)));
+        const slot = f.focusedWindowSlot;
+        const sourceRect = row.mode === 'dual-stream-focus-window-bounds' && f.dualStreamWindowRect ? f.dualStreamWindowRect
+          : row.mode === 'single-stream-atlas-focus-slot' && slot ? { x: f.base.x + slot.offsetX, y: f.base.y + slot.offsetY, width: slot.width, height: slot.height }
+          : row.mode === 'composite-overview-canvas' ? { x: f.base.x, y: f.base.y, width: f.displaySourceSize.width, height: f.displaySourceSize.height }
+          : f.base;
+        const l = f.compositeLayout;
+        const atlasNormCrop = l && slot && !f.hasOverviewMediaStream && l.canvasWidth > 0 && l.canvasHeight > 0
+          ? { nx: slot.offsetX / l.canvasWidth, ny: slot.offsetY / l.canvasHeight, nw: slot.width / l.canvasWidth, nh: slot.height / l.canvasHeight }
+          : null;
+        return { mode: row.mode, sourceRect, atlasNormCrop };
+      }),
+  ]);
 
-// ---------------------------------------------------------------------------
-// 2. Surface Pinch Move Disposition (@table:decisions + decideRow)
-// ---------------------------------------------------------------------------
+export const decideSurfaceSourceRectProjection = (
+  input: SurfaceSourceRectInput,
+  table: readonly SurfaceSourceRectRow[] = SURFACE_SOURCE_RECT_TABLE,
+): SurfaceSourceRectOutput => SURFACE_SOURCE_RECT_CHIPS.run(table, input);
 
 export type SurfacePinchMoveDisposition =
   | 'ignore-browser-zoom-no-commit'
@@ -254,7 +92,7 @@ export type SurfacePinchMoveDisposition =
   | 'apply-anchored-viewport-scale'
   | 'apply-unanchored-viewport-scale';
 
-type SurfacePinchMoveRow = {
+export interface SurfacePinchMoveRow {
   readonly isBrowserZoomMode: boolean;
   readonly canCommitBrowserZoom: boolean | undefined;
   readonly webpageZoomUnavailable: boolean | undefined;
@@ -264,110 +102,20 @@ type SurfacePinchMoveRow = {
   readonly hasTwoPointers: boolean | undefined;
   readonly canAnchorViewport: boolean | undefined;
   readonly disposition: SurfacePinchMoveDisposition;
-};
+}
 
 // @table:decisions module=remote_window_surface_input_policy object=RemoteWindowSurfacePinchDisposition
-export const SURFACE_PINCH_DISPOSITION_TABLE: readonly SurfacePinchMoveRow[] = [
-  {
-    isBrowserZoomMode: true,
-    canCommitBrowserZoom: false,
-    webpageZoomUnavailable: undefined,
-    zoomIn: undefined,
-    isDirectTouchMode: undefined,
-    commit: undefined,
-    hasTwoPointers: undefined,
-    canAnchorViewport: undefined,
-    disposition: 'ignore-browser-zoom-no-commit',
-  },
-  {
-    isBrowserZoomMode: true,
-    canCommitBrowserZoom: true,
-    webpageZoomUnavailable: true,
-    zoomIn: undefined,
-    isDirectTouchMode: undefined,
-    commit: undefined,
-    hasTwoPointers: undefined,
-    canAnchorViewport: undefined,
-    disposition: 'report-webpage-zoom-unsupported',
-  },
-  {
-    isBrowserZoomMode: true,
-    canCommitBrowserZoom: true,
-    webpageZoomUnavailable: false,
-    zoomIn: true,
-    isDirectTouchMode: undefined,
-    commit: undefined,
-    hasTwoPointers: undefined,
-    canAnchorViewport: undefined,
-    disposition: 'dispatch-browser-page-zoom-in',
-  },
-  {
-    isBrowserZoomMode: true,
-    canCommitBrowserZoom: true,
-    webpageZoomUnavailable: false,
-    zoomIn: false,
-    isDirectTouchMode: undefined,
-    commit: undefined,
-    hasTwoPointers: undefined,
-    canAnchorViewport: undefined,
-    disposition: 'dispatch-browser-page-zoom-out',
-  },
-  {
-    isBrowserZoomMode: false,
-    canCommitBrowserZoom: undefined,
-    webpageZoomUnavailable: undefined,
-    zoomIn: undefined,
-    isDirectTouchMode: true,
-    commit: true,
-    hasTwoPointers: undefined,
-    canAnchorViewport: undefined,
-    disposition: 'report-direct-touch-unsupported',
-  },
-  {
-    isBrowserZoomMode: false,
-    canCommitBrowserZoom: undefined,
-    webpageZoomUnavailable: undefined,
-    zoomIn: undefined,
-    isDirectTouchMode: true,
-    commit: false,
-    hasTwoPointers: undefined,
-    canAnchorViewport: undefined,
-    disposition: 'ignore-direct-touch-uncommitted',
-  },
-  {
-    isBrowserZoomMode: false,
-    canCommitBrowserZoom: undefined,
-    webpageZoomUnavailable: undefined,
-    zoomIn: undefined,
-    isDirectTouchMode: false,
-    commit: undefined,
-    hasTwoPointers: false,
-    canAnchorViewport: undefined,
-    disposition: 'abort-insufficient-pointers',
-  },
-  {
-    isBrowserZoomMode: false,
-    canCommitBrowserZoom: undefined,
-    webpageZoomUnavailable: undefined,
-    zoomIn: undefined,
-    isDirectTouchMode: false,
-    commit: undefined,
-    hasTwoPointers: true,
-    canAnchorViewport: true,
-    disposition: 'apply-anchored-viewport-scale',
-  },
-  {
-    isBrowserZoomMode: false,
-    canCommitBrowserZoom: undefined,
-    webpageZoomUnavailable: undefined,
-    zoomIn: undefined,
-    isDirectTouchMode: false,
-    commit: undefined,
-    hasTwoPointers: true,
-    canAnchorViewport: false,
-    disposition: 'apply-unanchored-viewport-scale',
-  },
-];
+export const SURFACE_PINCH_DISPOSITION_TABLE: readonly SurfacePinchMoveRow[] = Object.freeze([
+  { isBrowserZoomMode: true, canCommitBrowserZoom: false, webpageZoomUnavailable: undefined, zoomIn: undefined, isDirectTouchMode: undefined, commit: undefined, hasTwoPointers: undefined, canAnchorViewport: undefined, disposition: 'ignore-browser-zoom-no-commit' },
+  { isBrowserZoomMode: true, canCommitBrowserZoom: true, webpageZoomUnavailable: true, zoomIn: undefined, isDirectTouchMode: undefined, commit: undefined, hasTwoPointers: undefined, canAnchorViewport: undefined, disposition: 'report-webpage-zoom-unsupported' },
+  { isBrowserZoomMode: true, canCommitBrowserZoom: true, webpageZoomUnavailable: false, zoomIn: true, isDirectTouchMode: undefined, commit: undefined, hasTwoPointers: undefined, canAnchorViewport: undefined, disposition: 'dispatch-browser-page-zoom-in' },
+  { isBrowserZoomMode: true, canCommitBrowserZoom: true, webpageZoomUnavailable: false, zoomIn: false, isDirectTouchMode: undefined, commit: undefined, hasTwoPointers: undefined, canAnchorViewport: undefined, disposition: 'dispatch-browser-page-zoom-out' },
+  { isBrowserZoomMode: false, canCommitBrowserZoom: undefined, webpageZoomUnavailable: undefined, zoomIn: undefined, isDirectTouchMode: true, commit: true, hasTwoPointers: undefined, canAnchorViewport: undefined, disposition: 'report-direct-touch-unsupported' },
+  { isBrowserZoomMode: false, canCommitBrowserZoom: undefined, webpageZoomUnavailable: undefined, zoomIn: undefined, isDirectTouchMode: true, commit: false, hasTwoPointers: undefined, canAnchorViewport: undefined, disposition: 'ignore-direct-touch-uncommitted' },
+  { isBrowserZoomMode: false, canCommitBrowserZoom: undefined, webpageZoomUnavailable: undefined, zoomIn: undefined, isDirectTouchMode: false, commit: undefined, hasTwoPointers: false, canAnchorViewport: undefined, disposition: 'abort-insufficient-pointers' },
+  { isBrowserZoomMode: false, canCommitBrowserZoom: undefined, webpageZoomUnavailable: undefined, zoomIn: undefined, isDirectTouchMode: false, commit: undefined, hasTwoPointers: true, canAnchorViewport: true, disposition: 'apply-anchored-viewport-scale' },
+  { isBrowserZoomMode: false, canCommitBrowserZoom: undefined, webpageZoomUnavailable: undefined, zoomIn: undefined, isDirectTouchMode: false, commit: undefined, hasTwoPointers: true, canAnchorViewport: false, disposition: 'apply-unanchored-viewport-scale' },
+]);
 
 export interface SurfacePinchDispositionInput {
   readonly adjusting: boolean;
@@ -382,127 +130,64 @@ export interface SurfacePinchDispositionInput {
   readonly hasPositiveSurfaceRect: boolean;
 }
 
-export function decideSurfacePinchDisposition(
-  input: SurfacePinchDispositionInput,
-): SurfacePinchMoveDisposition {
-  const stage0: {
-        readonly isBrowserZoomMode: boolean;
-        readonly canCommitBrowserZoom: boolean;
-        readonly webpageZoomUnavailable: boolean;
-        readonly zoomIn: boolean;
-        readonly isDirectTouchMode: boolean;
-        readonly commit: boolean;
-        readonly hasTwoPointers: boolean;
-        readonly canAnchorViewport: boolean;
-      } = ((input: SurfacePinchDispositionInput): {
-        readonly isBrowserZoomMode: boolean;
-        readonly canCommitBrowserZoom: boolean;
-        readonly webpageZoomUnavailable: boolean;
-        readonly zoomIn: boolean;
-        readonly isDirectTouchMode: boolean;
-        readonly commit: boolean;
-        readonly hasTwoPointers: boolean;
-        readonly canAnchorViewport: boolean;
-      } => ({
-        isBrowserZoomMode:
-          !input.adjusting
-          && (input.browserPageZoomEnabled || input.webpageZoomUnavailable),
-        canCommitBrowserZoom:
-          input.commit
-          && input.remoteWindowInteractionEnabled
-          && input.scaleRatio !== 1,
+export const SURFACE_PINCH_DISPOSITION_CHIPS: CompositeChip<readonly SurfacePinchMoveRow[], SurfacePinchDispositionInput, SurfacePinchMoveDisposition> =
+  bindTypedChips('remote_window_surface.pinch_disposition.chips', 'pinch_facts', 'pinch_disposition', [
+    chip('classify_surface_pinch', 'pinch_facts', 'classified_surface_pinch', 'Pure',
+      (_t: readonly SurfacePinchMoveRow[], input: SurfacePinchDispositionInput) => ({
+        isBrowserZoomMode: !input.adjusting && (input.browserPageZoomEnabled || input.webpageZoomUnavailable),
+        canCommitBrowserZoom: input.commit && input.remoteWindowInteractionEnabled && input.scaleRatio !== 1,
         webpageZoomUnavailable: input.webpageZoomUnavailable,
         zoomIn: input.scaleRatio > 1,
         isDirectTouchMode: input.touchMode === 'direct',
         commit: input.commit,
         hasTwoPointers: input.activePointerCount >= 2,
-        canAnchorViewport:
-          input.isTargetLocked
-          && input.remoteWindowInteractionEnabled
-          && input.hasPositiveSurfaceRect,
-      }))(input);
-  return ((facts: {
-        readonly isBrowserZoomMode: boolean;
-        readonly canCommitBrowserZoom: boolean;
-        readonly webpageZoomUnavailable: boolean;
-        readonly zoomIn: boolean;
-        readonly isDirectTouchMode: boolean;
-        readonly commit: boolean;
-        readonly hasTwoPointers: boolean;
-        readonly canAnchorViewport: boolean;
-      }): SurfacePinchMoveDisposition => decideRow(
-          SURFACE_PINCH_DISPOSITION_TABLE,
-          (row) =>
-            row.isBrowserZoomMode === facts.isBrowserZoomMode
-            && (
-              row.canCommitBrowserZoom === undefined
-              || row.canCommitBrowserZoom === facts.canCommitBrowserZoom
-            )
-            && (
-              row.webpageZoomUnavailable === undefined
-              || row.webpageZoomUnavailable === facts.webpageZoomUnavailable
-            )
-            && (row.zoomIn === undefined || row.zoomIn === facts.zoomIn)
-            && (
-              row.isDirectTouchMode === undefined
-              || row.isDirectTouchMode === facts.isDirectTouchMode
-            )
-            && (row.commit === undefined || row.commit === facts.commit)
-            && (
-              row.hasTwoPointers === undefined
-              || row.hasTwoPointers === facts.hasTwoPointers
-            )
-            && (
-              row.canAnchorViewport === undefined
-              || row.canAnchorViewport === facts.canAnchorViewport
-            ),
-        ).disposition)(stage0);
-}
+        canAnchorViewport: input.isTargetLocked && input.remoteWindowInteractionEnabled && input.hasPositiveSurfaceRect,
+      })),
+    chip('decide_surface_pinch', 'classified_surface_pinch', 'pinch_disposition', 'Pure',
+      (table: readonly SurfacePinchMoveRow[], f: { isBrowserZoomMode: boolean; canCommitBrowserZoom: boolean; webpageZoomUnavailable: boolean; zoomIn: boolean; isDirectTouchMode: boolean; commit: boolean; hasTwoPointers: boolean; canAnchorViewport: boolean }): SurfacePinchMoveDisposition =>
+        decideRow(table, (r) =>
+          r.isBrowserZoomMode === f.isBrowserZoomMode
+          && (r.canCommitBrowserZoom === undefined || r.canCommitBrowserZoom === f.canCommitBrowserZoom)
+          && (r.webpageZoomUnavailable === undefined || r.webpageZoomUnavailable === f.webpageZoomUnavailable)
+          && (r.zoomIn === undefined || r.zoomIn === f.zoomIn)
+          && (r.isDirectTouchMode === undefined || r.isDirectTouchMode === f.isDirectTouchMode)
+          && (r.commit === undefined || r.commit === f.commit)
+          && (r.hasTwoPointers === undefined || r.hasTwoPointers === f.hasTwoPointers)
+          && (r.canAnchorViewport === undefined || r.canAnchorViewport === f.canAnchorViewport)).disposition),
+  ]);
 
-// ---------------------------------------------------------------------------
-// 3. Classic Double-Tap Zoom Policy (@table:decisions + decideRow)
-// ---------------------------------------------------------------------------
+export const decideSurfacePinchDisposition = (
+  input: SurfacePinchDispositionInput,
+  table: readonly SurfacePinchMoveRow[] = SURFACE_PINCH_DISPOSITION_TABLE,
+): SurfacePinchMoveDisposition => SURFACE_PINCH_DISPOSITION_CHIPS.run(table, input);
 
-export type ClassicDoubleTapAction =
-  | 'pass-through-remote-events'
-  | 'record-first-tap-and-pass'
-  | 'consume-double-tap-fullscreen-zoom'
-  | 'consume-double-tap-non-fullscreen';
-
-type ClassicDoubleTapRow = {
+export type ClassicDoubleTapAction = 'pass-through-remote-events' | 'record-first-tap-and-pass' | 'consume-double-tap-fullscreen-zoom' | 'consume-double-tap-non-fullscreen';
+export interface ClassicDoubleTapRow {
   readonly eligibleClassicTouchClick: boolean;
   readonly withinDoubleTapWindow: boolean | undefined;
   readonly isFullscreenMode: boolean | undefined;
   readonly action: ClassicDoubleTapAction;
-};
+}
 
 // @table:decisions module=remote_window_surface_input_policy object=RemoteWindowClassicDoubleTapPolicy
-export const SURFACE_CLASSIC_DOUBLE_TAP_TABLE: readonly ClassicDoubleTapRow[] = [
-  {
-    eligibleClassicTouchClick: false,
-    withinDoubleTapWindow: undefined,
-    isFullscreenMode: undefined,
-    action: 'pass-through-remote-events',
-  },
-  {
-    eligibleClassicTouchClick: true,
-    withinDoubleTapWindow: false,
-    isFullscreenMode: undefined,
-    action: 'record-first-tap-and-pass',
-  },
-  {
-    eligibleClassicTouchClick: true,
-    withinDoubleTapWindow: true,
-    isFullscreenMode: true,
-    action: 'consume-double-tap-fullscreen-zoom',
-  },
-  {
-    eligibleClassicTouchClick: true,
-    withinDoubleTapWindow: true,
-    isFullscreenMode: false,
-    action: 'consume-double-tap-non-fullscreen',
-  },
-];
+export const SURFACE_CLASSIC_DOUBLE_TAP_TABLE: readonly ClassicDoubleTapRow[] = Object.freeze([
+  { eligibleClassicTouchClick: false, withinDoubleTapWindow: undefined, isFullscreenMode: undefined, action: 'pass-through-remote-events' },
+  { eligibleClassicTouchClick: true, withinDoubleTapWindow: false, isFullscreenMode: undefined, action: 'record-first-tap-and-pass' },
+  { eligibleClassicTouchClick: true, withinDoubleTapWindow: true, isFullscreenMode: true, action: 'consume-double-tap-fullscreen-zoom' },
+  { eligibleClassicTouchClick: true, withinDoubleTapWindow: true, isFullscreenMode: false, action: 'consume-double-tap-non-fullscreen' },
+]);
+
+export interface ClassicDoubleTapColdPolicy {
+  readonly rules: readonly ClassicDoubleTapRow[];
+  readonly doubleTapMs: number;
+  readonly doubleTapSlopPx: number;
+}
+
+export const DEFAULT_CLASSIC_DOUBLE_TAP_POLICY: ClassicDoubleTapColdPolicy = Object.freeze({
+  rules: SURFACE_CLASSIC_DOUBLE_TAP_TABLE,
+  doubleTapMs: REMOTE_WINDOW_DOUBLE_TAP_MS,
+  doubleTapSlopPx: REMOTE_WINDOW_DOUBLE_TAP_SLOP_PX,
+});
 
 export interface ClassicDoubleTapInput {
   readonly isLeftClick: boolean;
@@ -513,97 +198,52 @@ export interface ClassicDoubleTapInput {
   readonly nowMs: number;
   readonly clientX: number;
   readonly clientY: number;
-  readonly lastTap: {
-    readonly atMs: number;
-    readonly clientX: number;
-    readonly clientY: number;
-  } | null;
+  readonly lastTap: { readonly atMs: number; readonly clientX: number; readonly clientY: number } | null;
 }
 
-export function decideSurfaceClassicDoubleTap(
-  input: ClassicDoubleTapInput,
-): ClassicDoubleTapAction {
-  const stage0: {
-        readonly eligibleClassicTouchClick: boolean;
-        readonly withinDoubleTapWindow: boolean;
-        readonly isFullscreenMode: boolean;
-      } = ((input: ClassicDoubleTapInput): {
-        readonly eligibleClassicTouchClick: boolean;
-        readonly withinDoubleTapWindow: boolean;
-        readonly isFullscreenMode: boolean;
-      } => {
-        const eligibleClassicTouchClick =
-          input.isLeftClick
-          && input.isTargetLocked
-          && input.touchMode === 'classic'
-          && input.pointerType === 'touch';
+export const SURFACE_CLASSIC_DOUBLE_TAP_CHIPS: CompositeChip<ClassicDoubleTapColdPolicy, ClassicDoubleTapInput, ClassicDoubleTapAction> =
+  bindTypedChips('remote_window_surface.classic_double_tap.chips', 'double_tap_facts', 'double_tap_action', [
+    chip('classify_double_tap', 'double_tap_facts', 'classified_double_tap', 'Pure',
+      (cold: ClassicDoubleTapColdPolicy, input: ClassicDoubleTapInput) => {
+        const eligibleClassicTouchClick = input.isLeftClick && input.isTargetLocked && input.touchMode === 'classic' && input.pointerType === 'touch';
         const withinDoubleTapWindow = Boolean(
-          eligibleClassicTouchClick
-          && input.lastTap
-          && input.nowMs - input.lastTap.atMs <= REMOTE_WINDOW_DOUBLE_TAP_MS
-          && Math.hypot(
-            input.clientX - input.lastTap.clientX,
-            input.clientY - input.lastTap.clientY,
-          ) <= REMOTE_WINDOW_DOUBLE_TAP_SLOP_PX,
-        );
-        return {
-          eligibleClassicTouchClick,
-          withinDoubleTapWindow,
-          isFullscreenMode: input.isFullscreenMode,
-        };
-      })(input);
-  return ((facts: {
-        readonly eligibleClassicTouchClick: boolean;
-        readonly withinDoubleTapWindow: boolean;
-        readonly isFullscreenMode: boolean;
-      }): ClassicDoubleTapAction => decideRow(
-          SURFACE_CLASSIC_DOUBLE_TAP_TABLE,
-          (row) =>
-            row.eligibleClassicTouchClick === facts.eligibleClassicTouchClick
-            && (
-              row.withinDoubleTapWindow === undefined
-              || row.withinDoubleTapWindow === facts.withinDoubleTapWindow
-            )
-            && (
-              row.isFullscreenMode === undefined
-              || row.isFullscreenMode === facts.isFullscreenMode
-            ),
-        ).action)(stage0);
-}
+          eligibleClassicTouchClick && input.lastTap
+          && input.nowMs - input.lastTap.atMs <= cold.doubleTapMs
+          && Math.hypot(input.clientX - input.lastTap.clientX, input.clientY - input.lastTap.clientY) <= cold.doubleTapSlopPx);
+        return { eligibleClassicTouchClick, withinDoubleTapWindow, isFullscreenMode: input.isFullscreenMode };
+      }),
+    chip('decide_double_tap', 'classified_double_tap', 'double_tap_action', 'Pure',
+      (cold: ClassicDoubleTapColdPolicy, f: { eligibleClassicTouchClick: boolean; withinDoubleTapWindow: boolean; isFullscreenMode: boolean }): ClassicDoubleTapAction =>
+        decideRow(cold.rules, (r) =>
+          r.eligibleClassicTouchClick === f.eligibleClassicTouchClick
+          && (r.withinDoubleTapWindow === undefined || r.withinDoubleTapWindow === f.withinDoubleTapWindow)
+          && (r.isFullscreenMode === undefined || r.isFullscreenMode === f.isFullscreenMode)).action),
+  ]);
 
-// ---------------------------------------------------------------------------
-// 4. Surface Wheel Event Route (@table:decisions + decideRow)
-// ---------------------------------------------------------------------------
+export const decideSurfaceClassicDoubleTap = (
+  input: ClassicDoubleTapInput,
+  policy: ClassicDoubleTapColdPolicy = DEFAULT_CLASSIC_DOUBLE_TAP_POLICY,
+): ClassicDoubleTapAction => SURFACE_CLASSIC_DOUBLE_TAP_CHIPS.run(policy, input);
 
-export type SurfaceWheelRouteAction =
-  | 'ignore-disabled-or-adjusting'
-  | 'pan-split-scroll-surface'
-  | 'forward-remote-pixel-scroll';
-
-type SurfaceWheelRouteRow = {
-  readonly activeForWheel: boolean;
-  readonly shouldPanSplitSurface: boolean | undefined;
-  readonly action: SurfaceWheelRouteAction;
-};
+export type SurfaceWheelRouteAction = 'ignore-disabled-or-adjusting' | 'pan-split-scroll-surface' | 'forward-remote-pixel-scroll';
+export interface SurfaceWheelRouteRow { readonly activeForWheel: boolean; readonly shouldPanSplitSurface: boolean | undefined; readonly action: SurfaceWheelRouteAction; }
 
 // @table:decisions module=remote_window_surface_input_policy object=RemoteWindowSurfaceWheelRoute
-export const SURFACE_WHEEL_ROUTE_TABLE: readonly SurfaceWheelRouteRow[] = [
-  {
-    activeForWheel: false,
-    shouldPanSplitSurface: undefined,
-    action: 'ignore-disabled-or-adjusting',
-  },
-  {
-    activeForWheel: true,
-    shouldPanSplitSurface: true,
-    action: 'pan-split-scroll-surface',
-  },
-  {
-    activeForWheel: true,
-    shouldPanSplitSurface: false,
-    action: 'forward-remote-pixel-scroll',
-  },
-];
+export const SURFACE_WHEEL_ROUTE_TABLE: readonly SurfaceWheelRouteRow[] = Object.freeze([
+  { activeForWheel: false, shouldPanSplitSurface: undefined, action: 'ignore-disabled-or-adjusting' },
+  { activeForWheel: true, shouldPanSplitSurface: true, action: 'pan-split-scroll-surface' },
+  { activeForWheel: true, shouldPanSplitSurface: false, action: 'forward-remote-pixel-scroll' },
+]);
+
+export interface SurfaceWheelRouteColdPolicy {
+  readonly rules: readonly SurfaceWheelRouteRow[];
+  readonly lineDeltaUnitPx: number;
+}
+
+export const DEFAULT_SURFACE_WHEEL_ROUTE_POLICY: SurfaceWheelRouteColdPolicy = Object.freeze({
+  rules: SURFACE_WHEEL_ROUTE_TABLE,
+  lineDeltaUnitPx: 16,
+});
 
 export interface SurfaceWheelRouteInput {
   readonly remoteWindowInteractionEnabled: boolean;
@@ -614,50 +254,28 @@ export interface SurfaceWheelRouteInput {
   readonly ctrlKey: boolean;
 }
 
-export interface SurfaceWheelRouteOutput {
-  readonly action: SurfaceWheelRouteAction;
-  readonly splitPanDeltaY: number;
-}
+export interface SurfaceWheelRouteOutput { readonly action: SurfaceWheelRouteAction; readonly splitPanDeltaY: number; }
 
-export function decideSurfaceWheelRoute(
-  input: SurfaceWheelRouteInput,
-): SurfaceWheelRouteOutput {
-  const stage0: {
-        readonly activeForWheel: boolean;
-        readonly shouldPanSplitSurface: boolean;
-        readonly splitPanDeltaY: number;
-      } = ((input: SurfaceWheelRouteInput): {
-        readonly activeForWheel: boolean;
-        readonly shouldPanSplitSurface: boolean;
-        readonly splitPanDeltaY: number;
-      } => {
+export const SURFACE_WHEEL_ROUTE_CHIPS: CompositeChip<SurfaceWheelRouteColdPolicy, SurfaceWheelRouteInput, SurfaceWheelRouteOutput> =
+  bindTypedChips('remote_window_surface.wheel_route.chips', 'wheel_facts', 'wheel_route', [
+    chip('classify_surface_wheel', 'wheel_facts', 'classified_surface_wheel', 'Pure',
+      (cold: SurfaceWheelRouteColdPolicy, input: SurfaceWheelRouteInput) => {
         const hasSplitClip = typeof input.splitClipHeight === 'number';
-        const unit =
-          input.deltaMode === 2 && hasSplitClip
-            ? input.splitClipHeight!
-            : input.deltaMode === 1
-              ? 16
-              : 1;
+        const unit = input.deltaMode === 2 && hasSplitClip ? input.splitClipHeight! : input.deltaMode === 1 ? cold.lineDeltaUnitPx : 1;
         return {
           activeForWheel: input.remoteWindowInteractionEnabled && !input.adjusting,
           shouldPanSplitSurface: hasSplitClip && input.deltaY !== 0 && !input.ctrlKey,
           splitPanDeltaY: input.deltaY * unit,
         };
-      })(input);
-  return ((facts: {
-        readonly activeForWheel: boolean;
-        readonly shouldPanSplitSurface: boolean;
-        readonly splitPanDeltaY: number;
-      }): SurfaceWheelRouteOutput => ({
-        action: decideRow(
-          SURFACE_WHEEL_ROUTE_TABLE,
-          (row) =>
-            row.activeForWheel === facts.activeForWheel
-            && (
-              row.shouldPanSplitSurface === undefined
-              || row.shouldPanSplitSurface === facts.shouldPanSplitSurface
-            ),
-        ).action,
-        splitPanDeltaY: facts.splitPanDeltaY,
-      }))(stage0);
-}
+      }),
+    chip('decide_surface_wheel', 'classified_surface_wheel', 'wheel_route', 'Pure',
+      (cold: SurfaceWheelRouteColdPolicy, f: { activeForWheel: boolean; shouldPanSplitSurface: boolean; splitPanDeltaY: number }): SurfaceWheelRouteOutput => ({
+        action: decideRow(cold.rules, (r) => r.activeForWheel === f.activeForWheel && (r.shouldPanSplitSurface === undefined || r.shouldPanSplitSurface === f.shouldPanSplitSurface)).action,
+        splitPanDeltaY: f.splitPanDeltaY,
+      })),
+  ]);
+
+export const decideSurfaceWheelRoute = (
+  input: SurfaceWheelRouteInput,
+  policy: SurfaceWheelRouteColdPolicy = DEFAULT_SURFACE_WHEEL_ROUTE_POLICY,
+): SurfaceWheelRouteOutput => SURFACE_WHEEL_ROUTE_CHIPS.run(policy, input);

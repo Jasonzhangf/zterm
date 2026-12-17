@@ -121,7 +121,6 @@ import {
   MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS,
   MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE,
 } from '../operators/mac-app-shell-policy';
-
 interface MacAppShellProps {
   windowId?: string;
   hosts: Host[];
@@ -130,20 +129,10 @@ interface MacAppShellProps {
   setBridgeSettings: (next: SetStateAction<BridgeSettings>) => BridgeSettingsWriteResult;
   addHost: (host: EditableHost) => Host;
   updateHost: (id: string, updates: Partial<EditableHost>) => void;
-  /**
-   * test-only: 注入初始 workbench 状态（让测试可驱动 layout state）
-   * 生产代码不传（默认 createInitialWorkbenchState）
-   */
   __initialWorkbench?: MacWorkbenchState;
-  /**
-   * test-only: 外部 observer 拿 setWorkbench 引用
-   * 生产代码不传
-   */
   __workbenchSetter?: (setter: Dispatch<SetStateAction<MacWorkbenchState>>) => void;
 }
-
 const DEFAULT_RENDERER_WINDOW_ID = 'browser-dev-window';
-
 function toEditableHost(host: Host): EditableHost {
   return {
     name: host.name,
@@ -169,7 +158,6 @@ function toEditableHost(host: Host): EditableHost {
     transportMode: host.transportMode,
   };
 }
-
 function resolveTabRuntimeEnsureTarget(
   tab: MacWorkbenchTab | null,
   hosts: Host[],
@@ -191,7 +179,6 @@ function resolveTabRuntimeEnsureTarget(
   }
   return null;
 }
-
 function resolveWorkbenchRuntimeEnsureTargets(
   workbench: MacWorkbenchState,
   hosts: Host[],
@@ -210,7 +197,6 @@ function resolveWorkbenchRuntimeEnsureTargets(
   });
   return targets;
 }
-
 function recordAlphaP0RuntimeEnsureDecision(target: MacRuntimeEnsureTarget, connect: boolean) {
   if (typeof window === 'undefined') {
     return;
@@ -234,12 +220,10 @@ function recordAlphaP0RuntimeEnsureDecision(target: MacRuntimeEnsureTarget, conn
   });
   smoke.runtimeEnsureCalls = calls;
 }
-
 function resolveWorkbenchOpenSessionKeys(workbench: MacWorkbenchState, hosts: Host[]) {
   const sessionKeys = new Set<string>();
   workbench.workspace.panes.forEach((pane) => {
     pane.tabs.forEach((tab) => {
-      // Only TUI terminal tabs mark a TUI session as open; remote-stream tabs are decoupled from TUI.
       if (tab.kind !== 'connection') {
         return;
       }
@@ -253,12 +237,10 @@ function resolveWorkbenchOpenSessionKeys(workbench: MacWorkbenchState, hosts: Ho
   });
   return Array.from(sessionKeys);
 }
-
 function createBrowserWorkspaceStore(): MacWorkspaceStore | null {
   const storage = resolveDefaultBrowserStorage();
   return storage ? createMacWorkspaceStore(storage) : null;
 }
-
 function createInitialWorkbenchForWindow(
   windowId: string,
   hosts: Host[],
@@ -273,12 +255,8 @@ function createInitialWorkbenchForWindow(
   }
   return createWorkbenchStateFromWorkspaceRecord(store.load(windowId), hosts);
 }
-
 const MAC_APP_TABS_LAYOUT_PREFIX = 'zterm:mac-app-tabs-layout:v1:';
-
 function sanitizeRestoredAppTabs(appTabs: NonNullable<MacWorkbenchState['appTabs']>): NonNullable<MacWorkbenchState['appTabs']> {
-  // Strip ephemeral runtime tiled-slot crop rects on restart so Fullscreen Desktop
-  // is never cropped by a stale previous-session slot, and never restore fullscreen-app mode.
   return appTabs.map((appTab) => ({
     ...appTab,
     workspace: {
@@ -298,7 +276,6 @@ function sanitizeRestoredAppTabs(appTabs: NonNullable<MacWorkbenchState['appTabs
     },
   }));
 }
-
 function createMacAppTabsLayoutCell(windowId: string) {
   return createStorageSchemaTable({
     layout: {
@@ -315,16 +292,12 @@ function createMacAppTabsLayoutCell(windowId: string) {
     },
   }).layout;
 }
-
 function loadMacAppTabsLayout(windowId: string): { appTabs: MacWorkbenchState['appTabs']; activeAppTabId?: string } | null {
   return createMacAppTabsLayoutCell(windowId).read();
 }
-
 function saveMacAppTabsLayout(windowId: string, workbench: MacWorkbenchState): void {
   createMacAppTabsLayoutCell(windowId).write(ensureAppTabs(workbench));
 }
-
-
 type MacOtaProgressPhase = 'downloading' | 'extracting' | 'installing' | 'restarting';
 interface MacOtaProgressSample {
   readonly phase: MacOtaProgressPhase;
@@ -332,9 +305,6 @@ interface MacOtaProgressSample {
   readonly totalBytes?: number;
   readonly percent?: number;
 }
-
-
-
 export function MacAppShell(props: MacAppShellProps) {
   const {
     hosts,
@@ -431,7 +401,6 @@ export function MacAppShell(props: MacAppShellProps) {
   const [serverLiveSessions, setServerLiveSessions] = useState<Record<string, MacServerDirectoryLiveSessionSnapshot>>({});
   const [serverRefreshStates, setServerRefreshStates] = useState<Record<string, MacServerDirectoryRefreshState>>({});
   const [, setRuntimeEnsureRevision] = useState(0);
-  // notify test observer of setWorkbench ref
   useEffect(() => {
     if (props.__workbenchSetter) {
       props.__workbenchSetter(setWorkbench);
@@ -444,7 +413,6 @@ export function MacAppShell(props: MacAppShellProps) {
   }
   const runtimeRegistry = runtimeRegistryRef.current;
   const previousRuntimeKeysRef = useRef<Set<MacRuntimeKey>>(new Set());
-
   const activeTab = useMemo(() => resolveActiveTab(workbench), [workbench]);
   const appTabView = useMemo(() => ensureAppTabs(workbench), [workbench]);
   const switchWindow = (id: string) => setWorkbench(current => activateAppTab(current, id));
@@ -469,7 +437,6 @@ export function MacAppShell(props: MacAppShellProps) {
     openSessionKeys,
     selectedServerId,
   }), [bridgeSettings, hosts, openSessionKeys, relayAccount?.directory?.devices, selectedServerId, serverLiveSessions, serverRefreshStates]);
-
   useEffect(() => {
     const off = (window as unknown as { ztermMac?: { menu?: { onNewTab?: (cb: () => void) => () => void } } })
       .ztermMac?.menu?.onNewTab?.(() => {
@@ -477,14 +444,12 @@ export function MacAppShell(props: MacAppShellProps) {
       });
     return () => { off?.(); };
   }, []);
-
   useEffect(() => {
     if (!appTabMenu) return;
     const dismiss = () => setAppTabMenu(null);
     window.addEventListener('pointerdown', dismiss);
     return () => window.removeEventListener('pointerdown', dismiss);
   }, [appTabMenu]);
-
   useEffect(() => {
     if (props.__initialWorkbench) {
       return;
@@ -501,9 +466,7 @@ export function MacAppShell(props: MacAppShellProps) {
     }));
     saveMacAppTabsLayout(windowId, workbench);
   }, [hosts, props.__initialWorkbench, windowId, workbench]);
-
   useEffect(() => () => runtimeRegistry.dispose(), [runtimeRegistry]);
-
   const visibleStreamRuntimeKeys = useMemo(() => {
     const keys = new Set<MacRuntimeKey>();
     workbench.workspace.panes.forEach((pane) => {
@@ -515,7 +478,6 @@ export function MacAppShell(props: MacAppShellProps) {
     });
     return keys;
   }, [hosts, pausedTabIds, workbench.workspace.panes]);
-
   useEffect(() => {
     let createdAny = false;
     const activeTabPaused = Boolean(activeTab && pausedTabIds.has(activeTab.id));
@@ -545,7 +507,6 @@ export function MacAppShell(props: MacAppShellProps) {
       setRuntimeEnsureRevision((r) => r + 1);
     }
   }, [activeRuntimeEnsureTarget, activeTab, liveRuntimeKeys, pausedTabIds, runtimeEnsureTargets, runtimeRegistry, visibleStreamRuntimeKeys]);
-
   useEffect(() => {
     if (activeRuntimeKey && !liveRuntimeKeys.has(activeRuntimeKey)) {
       runtimeRegistry.setActiveRuntimeKey(null);
@@ -553,7 +514,6 @@ export function MacAppShell(props: MacAppShellProps) {
     }
     runtimeRegistry.setActiveRuntimeKey(activeRuntimeKey);
   }, [activeRuntimeKey, liveRuntimeKeys, runtimeRegistry]);
-
   const rememberTarget = (target: EditableHost) => {
     return setBridgeSettings((current) => {
       const next = upsertBridgeServer(current, {
@@ -565,17 +525,14 @@ export function MacAppShell(props: MacAppShellProps) {
       return setDefaultBridgeServer(next, buildBridgeServerPresetIdentityId(target.bridgeHost, target.bridgePort));
     });
   };
-
   const handleOpenHost = (host: Host, append: boolean) => {
     const target = toEditableHost(host);
     rememberTarget(target);
     setWorkbench((current) => openConnectionInWorkbench(current, target, { persistedHostId: host.id, append }));
   };
-
   const handleOpenLocalTmuxSession = (sessionName: string, append: boolean) => {
     setWorkbench((current) => openLocalTmuxInWorkbench(current, sessionName, { append }));
   };
-
   const handleOpenServerDirectorySession = (serverId: string, sessionName: string, append: boolean) => {
     setSelectedServerId(serverId);
     const intent = resolveMacServerDirectoryOpenIntent(serverDirectoryProjection, serverId, sessionName);
@@ -588,7 +545,6 @@ export function MacAppShell(props: MacAppShellProps) {
       append,
     }));
   };
-
   const upsertDirectoryServerHost = (server: (typeof serverDirectoryProjection.servers)[number], patch: { name?: string; pinned?: boolean }) => {
     if (server.primaryHostId) {
       updateHost(server.primaryHostId, patch);
@@ -605,12 +561,10 @@ export function MacAppShell(props: MacAppShellProps) {
       pinned: patch.pinned ?? server.pinned,
     });
   };
-
   const handleTogglePinServer = (serverId: string, pinned: boolean) => {
     const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
     if (server) upsertDirectoryServerHost(server, { pinned });
   };
-
   const handleRenameServer = (serverId: string, nextName: string) => {
     const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
     if (!server) return;
@@ -619,11 +573,9 @@ export function MacAppShell(props: MacAppShellProps) {
     }));
     upsertDirectoryServerHost(server, { name: nextName });
   };
-
   const openUnifiedRemoteStream = (target: EditableHost, persistedHostId?: string) => {
     setWorkbench((current) => openRemoteStreamAsAppTab(current, target, hosts, persistedHostId));
   };
-
   const handleBindPaneHost = (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => {
     const target = toEditableHost(host);
     const persisted = rememberTarget(target);
@@ -641,7 +593,6 @@ export function MacAppShell(props: MacAppShellProps) {
       return openConnectionInWorkbench(focused, target, { persistedHostId: host.id, append: false });
     });
   };
-
   const runMacUpdateCheck = useCallback(async (manual = false) => {
     const updater = (window.ztermMac as {
       appUpdate?: {
@@ -699,7 +650,6 @@ export function MacAppShell(props: MacAppShellProps) {
       }
     }
   }, []);
-
   useEffect(() => {
     void runMacUpdateCheck(false);
     const timer = window.setInterval(() => {
@@ -707,7 +657,6 @@ export function MacAppShell(props: MacAppShellProps) {
     }, 30 * 60 * 1000);
     return () => window.clearInterval(timer);
   }, [runMacUpdateCheck]);
-
   const handleSaveLayoutProfile = (name: string) => {
     const { profiles: nextProfiles } = upsertMacLayoutProfile(layoutProfiles, name, workbench);
     setLayoutProfiles(nextProfiles);
@@ -716,7 +665,6 @@ export function MacAppShell(props: MacAppShellProps) {
     setLayoutSavedToast(true);
     window.setTimeout(() => setLayoutSavedToast(false), 2000);
   };
-
   const handleSharedWorkspace = async (action: 'save' | 'restore') => {
     try {
       const storage = resolveDefaultBrowserStorage();
@@ -751,7 +699,6 @@ export function MacAppShell(props: MacAppShellProps) {
       if (action === 'restore') setRestoringSharedWorkspace(false);
     }
   };
-
   const handleRestoreLayoutProfile = (profileId: string) => {
     const target = layoutProfiles.find((p) => p.id === profileId);
     if (!target) return;
@@ -779,12 +726,10 @@ export function MacAppShell(props: MacAppShellProps) {
       setStartupRestoreItems([]);
     }
   };
-
   const handleUpdatePreferences = (next: MacAppPreferences) => {
     setAppPreferences(next);
     saveMacAppPreferences(next);
   };
-
   const handleConfirmStartupRestore = (selectedTabIds: Set<string>, rememberAsDefault: boolean) => {
     if (rememberAsDefault) {
       const nextItemAutoRestore = { ...appPreferences.itemAutoRestore };
@@ -800,7 +745,6 @@ export function MacAppShell(props: MacAppShellProps) {
     setPausedTabIds(resolvePausedTabIds(startupRestoreItems, selectedTabIds));
     setStartupRestoreItems([]);
   };
-
   const handleResumePausedTab = (tabId: string) => {
     setPausedTabIds((prev) => {
       if (!prev.has(tabId)) return prev;
@@ -809,13 +753,11 @@ export function MacAppShell(props: MacAppShellProps) {
       return next;
     });
   };
-
   const handleLaunchTui = (serverId: string) => {
     const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
     const sessionName = server?.sessions[0]?.sessionName || 'main';
     handleOpenServerDirectorySession(serverId, sessionName, false);
   };
-
   const handleLaunchStream = (serverId: string) => {
     const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
     if (!server) return;
@@ -850,7 +792,6 @@ export function MacAppShell(props: MacAppShellProps) {
       transportMode: server.transportMode,
     }, server.primaryHostId ?? server.id);
   };
-
   const handleRefreshServerDirectoryServer = (serverId: string) => {
     const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
     if (!server) {
@@ -896,7 +837,6 @@ export function MacAppShell(props: MacAppShellProps) {
         }));
       });
   };
-
   const syncRelayHosts = (nextAccount: MacRelayAccountState) => {
     const projected = projectRelayDirectoryToHosts(nextAccount.directory);
     for (const item of projected) {
@@ -923,7 +863,6 @@ export function MacAppShell(props: MacAppShellProps) {
       }
     }
   };
-
   useEffect(() => {
     if (!isLoaded || !relayAccount) return;
     syncRelayHosts(relayAccount);
@@ -935,11 +874,9 @@ export function MacAppShell(props: MacAppShellProps) {
       .catch((err) => { console.warn('[MacAppShell] relay account refresh failed:', err); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoaded]);
-
   const handleCreateWindow = () => {
     void window.ztermMac?.windowManager?.createWindow();
   };
-
   const handleSaveDraft = (draft: EditableHost, editingHostId?: string, connectAfterSave?: boolean) => {
     const normalized: EditableHost = {
       ...draft,
@@ -955,7 +892,6 @@ export function MacAppShell(props: MacAppShellProps) {
       tags: draft.tags || [],
       pinned: Boolean(draft.pinned),
     };
-
     const saveAction = decideMacShellDraftSaveRoute(MAC_SHELL_DRAFT_SAVE_ROUTE_TABLE,
       {
         bridgeHost: normalized.bridgeHost,
@@ -967,9 +903,7 @@ export function MacAppShell(props: MacAppShellProps) {
     if (saveAction === 'reject-missing-endpoint') {
       return;
     }
-
     rememberTarget(normalized);
-
     if (saveAction === 'update-host-and-open-connection' && editingHostId) {
       updateHost(editingHostId, normalized);
       setWorkbench((current) => openConnectionInWorkbench(current, normalized, { persistedHostId: editingHostId }));
@@ -980,7 +914,6 @@ export function MacAppShell(props: MacAppShellProps) {
       setWorkbench((current) => setLauncherOpen(current, false));
       return;
     }
-
     const saved = addHost(normalized);
     if (saveAction === 'create-host-and-open-connection') {
       setWorkbench((current) => openConnectionInWorkbench(current, toEditableHost(saved), { persistedHostId: saved.id }));
@@ -988,11 +921,9 @@ export function MacAppShell(props: MacAppShellProps) {
     }
     setWorkbench((current) => setLauncherOpen(current, false));
   };
-
   if (!isLoaded) {
     return <div className="mac-shell-loading">Loading workspace…</div>;
   }
-
   return (
     <div className="mac-shell-root" data-window-id={windowId}>
       <header className="mac-shell-header mac-tab-strip" data-split-visible={splitVisible ? 'true' : 'false'}>
@@ -1055,7 +986,6 @@ export function MacAppShell(props: MacAppShellProps) {
                 setWorkbench((current) => promoteTabToAppTab(current, payload.sourcePaneId!, payload.sourceTabId!));
               }
             } catch {
-              // ignore malformed drag payload
             }
           }}
           style={{
@@ -1200,7 +1130,6 @@ export function MacAppShell(props: MacAppShellProps) {
           />
         </section>
       </main>
-
       <MacSettingsMenu
         open={settingsMenuOpen}
         onClose={() => setSettingsMenuOpen(false)}
@@ -1336,7 +1265,6 @@ export function MacAppShell(props: MacAppShellProps) {
           setStartupRestoreItems([]);
         }}
       />
-
       <ConnectionLauncher
         open={workbench.launcherOpen}
         hosts={hosts}

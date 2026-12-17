@@ -1,7 +1,7 @@
 use crate::encoder_pool::{
     classify_encoding_tier, host_max_encoders, reconcile_shared_encoder,
     release_stream_owner, schedule_desktop_stage_release_if_unused, ActiveStreamOwner, AppState,
-    EncoderKey, EncodingDemand, ReservationError, MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS, STAGE_ATLAS_PID,
+    EncoderKey, EncodingDemand, ReservationError, MIN_ENCODER_BITRATE_BPS, STAGE_ATLAS_PID,
 };
 use crate::input_dispatch::handle_remote_input_envelope;
 use crate::virtual_stage::DesktopStageManager;
@@ -20,7 +20,6 @@ use zterm_protocol::{
     RemoteWindowStreamStartRequestV2Payload, RemoteWindowStreamTransportInfo, RemoteWindowVideoTarget,
 };
 use zterm_webrtc::{has_udp_media_turn, RTCPeerConnectionState, WebRtcEvent, WebRtcStreamSession};
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CaptureSource {
     Desktop,
@@ -28,8 +27,6 @@ enum CaptureSource {
     VirtualDisplay(u32, u32),
     Window { pid: i32, id: u32 },
 }
-
-// The catalog publishes display:<id> or an app's numeric window ID.
 fn capture_source(target: &RemoteWindowVideoTarget) -> Option<CaptureSource> {
     if target.window_id.starts_with("display:virtual:") {
         if target.pid != 0 || target.app_bundle_id.as_deref() != Some("com.zterm.virtual-display") {
@@ -50,9 +47,7 @@ fn capture_source(target: &RemoteWindowVideoTarget) -> Option<CaptureSource> {
         _ => None,
     }
 }
-
 use crate::virtual_display::{create as create_virtual_display, parse_virtual_display_id};
-
 fn virtual_stream_admission(source: Option<CaptureSource>, selected_target_count: usize) -> Result<(), &'static str> {
     use crate::media_chips::{
         capture_source_admission_chips, CaptureSourceAdmissionHotInput, CaptureSourceKind,
@@ -78,9 +73,6 @@ fn virtual_stream_admission(source: Option<CaptureSource>, selected_target_count
         None => Ok(()),
     }
 }
-
-// Workspace tiles always represent exact windows, even when their desktop
-// registration is shared. Only a legacy single-app page follows popup membership.
 fn stage_page_key(targets: &[(i32,u32,String)], plan: Option<&crate::workspace_atlas::Plan>) -> (i32,u32) {
     if let Some(plan) = plan { return plan.key(); }
     if let Some((pid, _, _)) = targets.first() {
@@ -98,8 +90,6 @@ fn stage_page_key(targets: &[(i32,u32,String)], plan: Option<&crate::workspace_a
     }
     (STAGE_ATLAS_PID, h | 0x8000_0000)
 }
-
-// Atlas budgets already account for every member and the link cap.
 // @table:decisions object=InitialEncoderBudget module=stream_start
 const INITIAL_ENCODER_BUDGET_FLOORS: &[(bool, std::ops::RangeInclusive<u64>, u32)] = &[
     (true, 0..=u64::MAX, MIN_ENCODER_BITRATE_BPS),
@@ -107,7 +97,6 @@ const INITIAL_ENCODER_BUDGET_FLOORS: &[(bool, std::ops::RangeInclusive<u64>, u32
     (false, 1_000_000..=1_999_999, 1_500_000),
     (false, 2_000_000..=u64::MAX, 2_500_000),
 ];
-
 fn initial_bitrate(workspace: bool, pixels: u64, requested: u32, limit: u32) -> u32 {
     use crate::media_chips::{initial_budget_chips, InitialBudgetColdPolicy, InitialBudgetHotInput};
     use pipeline_runtime::ontology::CompositeChip as _;
@@ -125,7 +114,6 @@ fn initial_bitrate(workspace: bool, pixels: u64, requested: u32, limit: u32) -> 
         )
         .expect("complete initial budget floors")
 }
-
 #[cfg(test)]
 mod source_tests {
     use super::*;
@@ -199,30 +187,26 @@ mod source_tests {
         assert!(valid_virtual_display_size(1280, 800));
     }
 }
-
-fn reject_unavailable_source(
+fn send_stream_error(
     request: &RemoteWindowStreamStartRequestV2Payload,
     outbox: &mpsc::UnboundedSender<Value>,
-    message: &str,
+    code: &str,
+    message: impl AsRef<str>,
 ) {
     let _ = outbox.send(json!({
         "type": "remote-window-error",
-        "payload": {
-            "requestId": request.request_id,
-            "streamId": request.stream_id,
-            "code": "remote_window_source_unavailable",
-            "message": message,
-        }
+        "payload": { "requestId": request.request_id, "streamId": request.stream_id, "code": code, "message": message.as_ref() }
     }));
 }
-
+fn reject_unavailable_source(request: &RemoteWindowStreamStartRequestV2Payload, outbox: &mpsc::UnboundedSender<Value>, message: &str) {
+    send_stream_error(request, outbox, "remote_window_source_unavailable", message);
+}
 async fn current_catalog() -> Option<Value> {
     tokio::task::spawn_blocking(|| {
         let raw = zterm_capture_vt::list_window_targets_json();
         serde_json::from_str(&raw).map(crate::with_virtual_display_target)
     }).await.ok()?.ok()
 }
-
 pub(crate) async fn handle_start_v2(
     conn_id: u64,
     req: RemoteWindowStreamStartRequestV2Payload,
@@ -287,8 +271,6 @@ pub(crate) async fn handle_start_v2(
             reject_unavailable_source(&req, out_tx, "组合串流需要选择主窗口。");
             return;
         };
-        // Do not release the previous stream, wake the display or change placement until
-        // every exact member has permission in a fresh, uncached host catalog.
         let primary = (pid, id, req.target.stream_target_id.clone());
         let Some(catalog) = current_catalog().await else {
             reject_unavailable_source(&req, out_tx, "无法读取主机当前窗口目录。");
@@ -302,7 +284,6 @@ pub(crate) async fn handle_start_v2(
             reject_unavailable_source(&req, out_tx, "组合串流需要主机当前允许的 2 至 4 个不同窗口，且包含主窗口。");
             return;
         };
-        // The stage raises its first requested window, independent of canonical tile order.
         effective_multi_targets.sort_by_key(|target| target != &primary);
         Some(plan)
     } else { None };
@@ -339,8 +320,6 @@ pub(crate) async fn handle_start_v2(
         reject_unavailable_source(&req, out_tx, reason);
         return;
     }
-    // Isolate per client instance / panel slot so multiple panels on the same
-    // transport can stream concurrently without kicking each other out.
     let slot_suffix = req
         .client_instance_id
         .as_deref()
@@ -374,25 +353,9 @@ pub(crate) async fn handle_start_v2(
     });
     if let Err(err) = admission {
         if let Some(msg) = err.strip_prefix("TURN:") {
-            let _ = out_tx.send(json!({
-                "type": "remote-window-error",
-                "payload": {
-                    "requestId": req.request_id,
-                    "streamId": req.stream_id,
-                    "code": "remote_window_turn_unavailable",
-                    "message": msg,
-                }
-            }));
+            send_stream_error(&req, out_tx, "remote_window_turn_unavailable", msg);
         } else if let Some(msg) = err.strip_prefix("CAPACITY:") {
-            let _ = out_tx.send(json!({
-                "type": "remote-window-error",
-                "payload": {
-                    "requestId": req.request_id,
-                    "streamId": req.stream_id,
-                    "code": "remote_window_subscription_budget_exceeded",
-                    "message": msg,
-                }
-            }));
+            send_stream_error(&req, out_tx, "remote_window_subscription_budget_exceeded", msg);
         } else {
             let msg = err.strip_prefix("SOURCE:").unwrap_or(&err);
             reject_unavailable_source(&req, out_tx, msg);
@@ -475,8 +438,6 @@ pub(crate) async fn handle_start_v2(
         Some(CaptureSource::Desktop) => (0, 0, 0, None),
         None => { reject_unavailable_source(&req, out_tx, "来源 ID 无效。请刷新来源列表。"); return; }
     };
-    // Explicit user-confirmed eviction: release the chosen active stream before
-    // checking encoder budget so the freed encoder slot can be reused immediately.
     if let Some(evict_id) = req
         .evict_stream_id
         .as_deref()
@@ -496,33 +457,25 @@ pub(crate) async fn handle_start_v2(
             release_stream_owner(owner, state).await;
         }
     }
-
     let codec = match req.video_profile.preferred_codec.as_deref() {
         Some("hevc") | Some("h265") => VideoCodec::Hevc,
         _ => VideoCodec::H264,
     };
-    let max_allowed_bps = if relay_only {
-        RELAY_MAX_BITRATE_BPS
-    } else {
-        30_000_000
-    };
-    let is_smooth = req.video_profile.preference.eq_ignore_ascii_case("smooth");
-    let (raw_w, raw_h) = (
-        req.video_profile.max_capture_width.clamp(320, 3840),
-        req.video_profile.max_capture_height.clamp(240, 2160),
-    );
-    // Resolution lock policy: only `smooth` mode may cap capture resolution to 1920x1080
-    // over public TURN relay. `balanced` / `quality` keep the requested rendering resolution
-    // and shed FPS aggressively instead.
-    let (capture_width, capture_height) = if relay_only && is_smooth && (raw_w > 1920 || raw_h > 1080) {
-        let scale = (1920.0 / raw_w as f64).min(1080.0 / raw_h as f64);
-        (
-            (((raw_w as f64 * scale).round() as u32).clamp(320, 1920)) & !1,
-            (((raw_h as f64 * scale).round() as u32).clamp(240, 1080)) & !1,
+    let profile_plan = crate::media_chips::stream_capture_profile_chips()
+        .run(
+            &crate::media_chips::DEFAULT_STREAM_CAPTURE_PROFILE_COLD_POLICY,
+            crate::media_chips::StreamCaptureProfileHotInput {
+                raw_width: req.video_profile.max_capture_width,
+                raw_height: req.video_profile.max_capture_height,
+                requested_fps: req.video_profile.max_frame_rate_fps,
+                requested_gop: req.video_profile.keyframe_interval_sec.unwrap_or(6),
+                relay_only,
+                is_smooth: req.video_profile.preference.eq_ignore_ascii_case("smooth"),
+                cursor_visible: matches!(req.video_profile.cursor_mode.as_deref(), Some("both") | Some("remote-only")),
+            },
         )
-    } else {
-        (raw_w, raw_h)
-    };
+        .expect("complete stream_capture_profile table");
+    let (capture_width, capture_height, max_allowed_bps) = (profile_plan.capture_width, profile_plan.capture_height, profile_plan.max_allowed_bps);
     let pixels = (capture_width as u64) * (capture_height as u64);
     let effective_bitrate_bps = initial_bitrate(workspace, pixels, req.video_profile.max_bitrate_bps, max_allowed_bps);
     let tier = classify_encoding_tier(effective_bitrate_bps, relay_only);
@@ -533,9 +486,6 @@ pub(crate) async fn handle_start_v2(
     } else {
         Vec::new()
     };
-
-    // A pending single window must not expand a live single-app capture, even
-    // when both windows belong to the same PID. Its source is the exact SCWindow.
     let independent_candidate = candidate && !workspace && target_window_id > 0
         && effective_stage_targets.len() == 1 && use_stage && cfg!(target_os = "macos");
     let (enc_pid, enc_wid) = if independent_candidate {
@@ -558,11 +508,6 @@ pub(crate) async fn handle_start_v2(
         target_display_id,
         codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
     };
-
-    // Host encoder budget gate: counts ONLY distinct hardware encoders (target_pid + window_id + codec).
-    // Sharing an existing encoder across unlimited clients (Mac/Phone/Relay/Direct) is ALWAYS free.
-    // Also prune any 0-subscriber stale encoders and exclude an encoder exclusively owned by the
-    // slot_key being replaced right now so target switching never hits false budget exhaustion.
     let max_encoders = host_max_encoders();
     let reservation = {
         let mut encoders = state.shared_encoders.lock().await;
@@ -657,10 +602,7 @@ pub(crate) async fn handle_start_v2(
             return;
         }
     };
-    // Only same-key requests wait here. Other streams can open, update or close.
     let _opening = opening.lock().await;
-
-    // Desktop viewers never participate in app placement.
     let transition = if enc_pid == STAGE_ATLAS_PID || workspace || independent_candidate {
         Some(state.stage_transition.lock().await)
     } else { None };
@@ -688,10 +630,6 @@ pub(crate) async fn handle_start_v2(
         if effective_stage_targets.is_empty() {
             None
         } else {
-            // Transmission-page scoped Stage Atlas target merge:
-            // 1) Only single-app pages have a popup membership monitor.
-            // 2) Only merge `staged_slots` from subscribers sharing the EXACT same `(enc_pid, enc_wid)`
-            //    so windows from other apps/streams never leak onto this transmission page.
             let mut atlas_targets: Vec<(i32, u32, String)> = Vec::new();
             let mut shared_anchors = Vec::new();
             let single_app_page = !independent_candidate && enc_wid & 0x8000_0000 == 0;
@@ -751,20 +689,7 @@ pub(crate) async fn handle_start_v2(
             .ok()
             .flatten();
             if let Some(multi) = multi_opt {
-                staged_slots = multi
-                    .slots
-                    .iter()
-                    .map(|s| crate::encoder_pool::ActiveStagedSlot {
-                        anchor: s.anchor,
-                        pid: s.pid,
-                        window_id: s.window_id,
-                        target_id: s.target_id.clone(),
-                        x: s.slot.x,
-                        y: s.slot.y,
-                        w: s.slot.w,
-                        h: s.slot.h,
-                    })
-                    .collect();
+                staged_slots = multi.to_active_slots();
                 if independent_candidate {
                     if staged_slots.len() != 1 || staged_slots[0].pid != target_pid
                         || staged_slots[0].window_id != target_window_id || !staged_slots[0].anchor {
@@ -775,8 +700,6 @@ pub(crate) async fn handle_start_v2(
                 } else if let Some(plan) = &atlas_plan {
                     let confirmed = current_catalog().await.and_then(|catalog|
                         plan.confirm(&catalog, &staged_slots));
-                    // Stacked windows share a physical cell only. Each SCWindow has a
-                    // dedicated source, so the desktop crop fallback does not apply here.
                     let Some(atlas) = confirmed else {
                         schedule_desktop_stage_release_if_unused(state).await;
                         reject_unavailable_source(&req, out_tx, "无法确认窗口权限、位置或原始像素尺寸，未开始组合串流。");
@@ -786,37 +709,7 @@ pub(crate) async fn handle_start_v2(
                     atlas_capture = Some((atlas.canvas, atlas.tiles));
                     None
                 } else {
-                tiled_layout = if multi.is_whole_frame_fallback {
-                    None
-                } else {
-                    Some(zterm_protocol::RemoteWindowTiledLayout {
-                        cols: multi.cols,
-                        rows: multi.rows,
-                        slots: multi
-                            .slots
-                            .iter()
-                            .map(|s| zterm_protocol::RemoteWindowTiledSlot {
-                                target_id: s.target_id.clone(),
-                                pid: s.pid,
-                                window_id: s.window_id,
-                                nx: s.nx,
-                                ny: s.ny,
-                                nw: s.nw,
-                                nh: s.nh,
-                            })
-                            .collect(),
-                        mask_rects: multi
-                            .mask_rects
-                            .iter()
-                            .map(|(nx, ny, nw, nh)| zterm_protocol::RemoteWindowNormalizedRect {
-                                nx: *nx,
-                                ny: *ny,
-                                nw: *nw,
-                                nh: *nh,
-                            })
-                            .collect(),
-                    })
-                };
+                tiled_layout = multi.to_tiled_layout();
                 Some(multi.union_rect)
                 }
             } else {
@@ -828,12 +721,6 @@ pub(crate) async fn handle_start_v2(
     } else {
         None
     };
-
-    // 3-Phase Smooth Atlas Expansion Handoff (Table 2B):
-    // When a newly added APP/window expands the shared StageAtlas bounding rectangle:
-    //   Phase 1: Broadcast `remote-window-atlas-expanding` so clients enter ReauthorizingPrimary
-    //   Phase 2: Update `sourceRect` + force immediate IDR on the shared encoder (zero reconnect)
-    //   Phase 3: Broadcast authoritative `remote-window-atlas-layout` with monotonic `layoutRev`
     if let Some((rx, ry, rw, rh)) = crop_rect {
         let next_layout_rev = state.atlas_layout_rev.fetch_add(1, Ordering::Relaxed) + 1;
         let (existing_subscribers, bbox_changed): (Vec<tokio::sync::mpsc::UnboundedSender<Value>>, bool) = {
@@ -909,9 +796,6 @@ pub(crate) async fn handle_start_v2(
             }
         }
     }
-
-    // Match capture canvas aspect ratio to the uniform tiled slot (or multi-app union rect)
-    // so SCStream renders 1:1 pixels with zero letterboxing or cropping.
     let (final_width, final_height) = if independent_candidate {
         let Some(slot) = staged_slots.first() else {
             reject_unavailable_source(&req, out_tx, "候选窗口缺少已确认的尺寸。");
@@ -928,11 +812,7 @@ pub(crate) async fn handle_start_v2(
     } else {
         (capture_width, capture_height)
     };
-    let initial_fps = if relay_only && !is_smooth {
-        req.video_profile.max_frame_rate_fps.clamp(1, 15)
-    } else {
-        req.video_profile.max_frame_rate_fps.clamp(1, 60)
-    };
+    let initial_fps = profile_plan.initial_fps;
     if let Err(reason) = authorize_capture() {
         reject_unavailable_source(&req, out_tx, reason);
         return;
@@ -943,7 +823,7 @@ pub(crate) async fn handle_start_v2(
         height: final_height,
         fps: initial_fps,
         bitrate_bps: effective_bitrate_bps,
-        keyframe_interval_sec: req.video_profile.keyframe_interval_sec.unwrap_or(6).clamp(1, 30),
+        keyframe_interval_sec: profile_plan.clamped_gop,
         target_pid,
         target_window_id,
         target_display_id,
@@ -951,10 +831,7 @@ pub(crate) async fn handle_start_v2(
         crop_y: crop_rect.map(|r| r.1).unwrap_or(0.0),
         crop_w: crop_rect.map(|r| r.2).unwrap_or(0.0),
         crop_h: crop_rect.map(|r| r.3).unwrap_or(0.0),
-        shows_cursor: matches!(
-            req.video_profile.cursor_mode.as_deref(),
-            Some("both") | Some("remote-only")
-        ),
+        shows_cursor: profile_plan.shows_cursor,
         on_audio: None,
     };
     let initial_demand = EncodingDemand {
@@ -1020,8 +897,6 @@ pub(crate) async fn handle_start_v2(
                 return;
             }
         }
-        // Workspace opens are serialized by _opening and stage_transition.
-        // Until the transport is ready an abort must drop the unpublished VT session.
         if publish_workspace {
             arc_cap
         } else {
@@ -1039,7 +914,6 @@ pub(crate) async fn handle_start_v2(
             }
         }
     };
-
     let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<WebRtcEvent>();
     tracing::info!(
         conn_id,
@@ -1081,7 +955,6 @@ pub(crate) async fn handle_start_v2(
             return;
         }
     };
-
     if publish_workspace {
         let mut encoders = state.shared_encoders.lock().await;
         let mut applied = state.shared_encoder_applied.lock().await;
@@ -1111,8 +984,6 @@ pub(crate) async fn handle_start_v2(
     let canvas_h = if actual_canvas_h > 0 { actual_canvas_h } else { capture_cfg.height & !1 };
     let epoch = state.next_epoch.fetch_add(1, Ordering::Relaxed);
     let remote_audio_enabled = Arc::new(AtomicBool::new(false));
-    // The independent SCWindow has no sourceRect. Retain host coordinates for
-    // input and transfer, without ever applying a desktop crop to that filter.
     let input_bounds = if independent_candidate {
         staged_slots.first().map(|slot| (slot.x,slot.y,slot.w,slot.h))
     } else { crop_rect };
@@ -1205,7 +1076,6 @@ pub(crate) async fn handle_start_v2(
         offer["payload"]["workspaceEpoch"] = json!(epoch.to_string());
     }
     let _ = out_tx.send(offer);
-
     let state_clone = Arc::clone(state);
     let out_clone = out_tx.clone();
     let stream_id = req.stream_id.clone();

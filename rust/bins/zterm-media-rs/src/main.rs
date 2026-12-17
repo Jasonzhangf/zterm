@@ -10,7 +10,6 @@ mod virtual_display;
 mod workspace_atlas;
 mod workspace_attempt;
 mod workspace_access;
-
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -40,7 +39,6 @@ use zterm_protocol::{
     VirtualMicAudioPayload, VirtualMicStartPayload,
 };
 use zterm_virtual_mic::VirtualMicManager;
-
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -49,7 +47,6 @@ async fn main() -> anyhow::Result<()> {
                 .unwrap_or_else(|_| "zterm_media_rs=info,zterm_webrtc=info,webrtc=warn".into()),
         )
         .init();
-
     const DEFAULT_MEDIA_RS_PORT: u16 = 3334;
     let port: u16 = std::env::var("ZTERM_MEDIA_RS_PORT")
         .ok()
@@ -63,13 +60,11 @@ async fn main() -> anyhow::Result<()> {
     if ipc_token.is_none() && !allow_unauthenticated_dev {
         anyhow::bail!("ZTERM_MEDIA_IPC_TOKEN is required (pass --allow-unauthenticated-dev only for local dev)");
     }
-
     let _idle_system_sleep_guard = zterm_capture_vt::MacIdleSystemSleepGuard::acquire();
     tracing::info!(
         idle_system_sleep_prevented = _idle_system_sleep_guard.is_active(),
         "initialized macOS idle system sleep guard"
     );
-
     let state = Arc::new(AppState {
         next_conn_id: AtomicU64::new(1),
         next_epoch: AtomicU64::new(1),
@@ -90,9 +85,6 @@ async fn main() -> anyhow::Result<()> {
         input: InputExecutor::spawn(),
         vmic: VirtualMicManager::new(),
     });
-
-    // Pre-warm window target catalog in the background on startup so the first
-    // `/api/targets` request returns immediately without blocking on enumeration.
     {
         let warm_state = Arc::clone(&state);
         tokio::spawn(async move {
@@ -106,7 +98,6 @@ async fn main() -> anyhow::Result<()> {
             }
         });
     }
-
     let has_auth = state.ipc_token.is_some();
     let shutdown_state = Arc::clone(&state);
     let app = Router::new()
@@ -117,9 +108,6 @@ async fn main() -> anyhow::Result<()> {
         .route("/ws", get(ws_handler))
         .route("/", get(ws_handler))
         .with_state(state);
-
-    // Monitor geometry and membership on the same tick while a stage is active.
-    // Follow manual moves without arranging the desktop.
     {
         let monitor_state = Arc::clone(&shutdown_state);
         tokio::spawn(async move {
@@ -145,20 +133,16 @@ async fn main() -> anyhow::Result<()> {
                 if !changed.is_empty() {
                     sync_stage_bounds_to_active_streams(&monitor_state, &changed).await;
                 }
-                // Discover same-app popups inside the selected surface.
                 sync_new_same_app_popups_to_active_streams(&monitor_state).await;
             }
         });
     }
-
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     tracing::info!(%addr, auth = %has_auth, "zterm-media-rs listening");
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
-
-    // Release only windows explicitly borrowed from the Dock.
     let ds = Arc::clone(&shutdown_state.desktop_stage);
     let _ = tokio::task::spawn_blocking(move || {
         if let Ok(mut guard) = ds.lock() {
@@ -168,7 +152,6 @@ async fn main() -> anyhow::Result<()> {
     .await;
     Ok(())
 }
-
 async fn shutdown_signal() {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
@@ -191,14 +174,12 @@ async fn shutdown_signal() {
     }
     tracing::info!("zterm-media-rs received shutdown signal, releasing virtual stage");
 }
-
 async fn dagpipe_inspect() -> impl IntoResponse {
     match ontology::inspect_media_dagpipe() {
         Ok(val) => (StatusCode::OK, Json(val)).into_response(),
         Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "ok": false, "error": err }))).into_response(),
     }
 }
-
 async fn health() -> impl IntoResponse {
     Json(json!({
         "ok": true,
@@ -206,7 +187,6 @@ async fn health() -> impl IntoResponse {
         "version": env!("CARGO_PKG_VERSION"),
     }))
 }
-
 async fn targets(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     const TARGETS_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(2);
     if let Ok(guard) = state.targets_cache.lock() {
@@ -226,7 +206,6 @@ async fn targets(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     }
     Json(parsed)
 }
-
 fn with_virtual_display_target(mut catalog: Value) -> Value {
     if let Some(windows) = catalog.get_mut("windows").and_then(Value::as_array_mut) {
         if cfg!(target_os = "macos") {
@@ -244,7 +223,6 @@ fn with_virtual_display_target(mut catalog: Value) -> Value {
     }
     catalog
 }
-
 #[cfg(test)]
 mod target_catalog_tests {
     use super::*;
@@ -283,7 +261,6 @@ mod target_catalog_tests {
         });
     }
 }
-
 #[cfg(target_os = "macos")]
 async fn close_native_window(pid: i32, window_id: u32) -> (&'static str, Option<&'static str>) {
     match tokio::task::spawn_blocking(move || zterm_input::close_app_window(pid, window_id)).await {
@@ -294,12 +271,10 @@ async fn close_native_window(pid: i32, window_id: u32) -> (&'static str, Option<
         Err(_) => ("failed", Some("Native window close task did not complete")),
     }
 }
-
 #[cfg(not(target_os = "macos"))]
 async fn close_native_window(_pid: i32, _window_id: u32) -> (&'static str, Option<&'static str>) {
     ("unsupported", Some("Exact app-window close is unavailable on this platform"))
 }
-
 async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let max_uplink_mbps = encoder_pool::host_max_uplink_mbps();
     let applied_snapshot: HashMap<encoder_pool::EncoderKey, EncodingDemand> = {
@@ -361,7 +336,6 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     };
     Json(snapshot)
 }
-
 async fn ws_handler(
     ws: WebSocketUpgrade,
     Query(query): Query<HashMap<String, String>>,
@@ -395,7 +369,6 @@ async fn ws_handler(
     }
     ws.on_upgrade(move |socket| handle_socket(socket, state))
 }
-
 async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
     let conn_id = state.next_conn_id.fetch_add(1, Ordering::Relaxed);
     tracing::info!(conn_id, "ws client connected");
@@ -403,7 +376,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
     let mut held_ptt_key: Option<(String, String)> = None;
     let (mut ws_sink, mut ws_stream) = socket.split();
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Value>();
-
     let writer = tokio::spawn(async move {
         while let Some(val) = out_rx.recv().await {
             let Ok(text) = serde_json::to_string(&val) else {
@@ -414,7 +386,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
             }
         }
     });
-
     while let Some(Ok(msg)) = ws_stream.next().await {
         let Message::Text(text) = msg else {
             continue;
@@ -426,7 +397,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
             continue;
         };
         let payload = envelope.get("payload").cloned().unwrap_or(Value::Null);
-
         match msg_type {
             "remote-window-stream-start-v2-request" => {
                 let adapt_geometry = payload["target"]["geometryPolicy"] == "adapt";
@@ -489,22 +459,26 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     let encoder_key = {
                         let mut guard = state.active_streams.lock().await;
                         if let Some(active) = guard.get_mut(&q.stream_id).filter(|s| s.owner_conn_id == conn_id) {
-                            let max_bps = if active.relay_only {
-                                encoder_pool::RELAY_MAX_BITRATE_BPS
-                            } else {
-                                30_000_000
-                            };
+                            use pipeline_runtime::ontology::CompositeChip as _;
+                            let prof = media_chips::stream_capture_profile_chips()
+                                .run(
+                                    &media_chips::DEFAULT_STREAM_CAPTURE_PROFILE_COLD_POLICY,
+                                    media_chips::StreamCaptureProfileHotInput {
+                                        raw_width: q.video_profile.max_capture_width,
+                                        raw_height: q.video_profile.max_capture_height,
+                                        requested_fps: q.video_profile.max_frame_rate_fps,
+                                        requested_gop: q.video_profile.keyframe_interval_sec.unwrap_or(6),
+                                        relay_only: active.relay_only,
+                                        is_smooth: true,
+                                        cursor_visible: matches!(q.video_profile.cursor_mode.as_deref(), Some("both") | Some("remote-only")),
+                                    },
+                                )
+                                .expect("complete stream_capture_profile table");
                             let demand = EncodingDemand {
-                                bitrate_bps: q
-                                    .video_profile
-                                    .max_bitrate_bps
-                                    .clamp(encoder_pool::MIN_ENCODER_BITRATE_BPS, max_bps),
-                                fps: q.video_profile.max_frame_rate_fps.clamp(1, 60),
-                                gop: q.video_profile.keyframe_interval_sec.unwrap_or(6).clamp(1, 30),
-                                shows_cursor: matches!(
-                                    q.video_profile.cursor_mode.as_deref(),
-                                    Some("both") | Some("remote-only")
-                                ),
+                                bitrate_bps: q.video_profile.max_bitrate_bps.clamp(encoder_pool::MIN_ENCODER_BITRATE_BPS, prof.max_allowed_bps),
+                                fps: prof.initial_fps,
+                                gop: prof.clamped_gop,
+                                shows_cursor: prof.shows_cursor,
                             };
                             active.demand = demand;
                             Some(active.encoder_key)
@@ -523,7 +497,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     DEFAULT_SWITCH_TARGET_COLD_POLICY,
                 };
                 use pipeline_runtime::ontology::CompositeChip as _;
-
                 let parse_u32 = |v: &Value| v.as_u64().or_else(|| v.as_str()?.parse().ok()).map(|n| n as u32);
                 let request_id = payload.get("requestId").and_then(Value::as_str).unwrap_or("").to_string();
                 let stream_id = payload.get("streamId").and_then(Value::as_str).unwrap_or("").to_string();
@@ -549,7 +522,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     .is_some_and(|id| id.starts_with("display:"));
                 let logical_w = payload.get("logicalWidth").and_then(Value::as_f64);
                 let logical_h = payload.get("logicalHeight").and_then(Value::as_f64);
-
                 let _transition = state.stage_transition.lock().await;
                 let mut switched = false;
                 let mut reason = "stream_not_found";
@@ -563,7 +535,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         }) && a.staged_slots.iter().any(|s| s.pid == target_pid && s.window_id == target_window_id),
                     ))
                 };
-
                 if let Some((old_key, session, already_in_capture)) = stream_snapshot {
                     use workspace_access::{Action, Resource};
                     let is_update_focus = msg_type == "remote-window-stream-update-focus";
@@ -599,7 +570,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 },
                             )
                             .expect("complete switch_target policy");
-
                         match plan {
                             SwitchTargetPlan::Reject(rej) => reason = rej,
                             SwitchTargetPlan::RoiFocusExisting => {
@@ -854,7 +824,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         }
                     }
                 }
-
                 let _ = out_tx.send(json!({
                     "type": "remote-window-stream-switched",
                     "payload": {
@@ -1134,7 +1103,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
             "remote-window-input" => {
                 if let Ok(input_payload) = serde_json::from_value::<RemoteWindowInputEventPayload>(payload) {
                     let seq = envelope.pointer("/control/sequence").and_then(Value::as_str).map(str::to_string);
-                    // Preserve wire order relative to focus and resize commands.
                     handle_remote_input_envelope(conn_id, None, &state, &out_tx, input_payload, seq).await;
                 }
             }
@@ -1172,36 +1140,34 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     let tx = out_tx.clone();
                     let state_clone = Arc::clone(&state);
                     tokio::task::spawn_blocking(move || {
+                        use media_chips::{clipboard_read_echo_chips, ClipboardReadEchoDisposition, ClipboardReadEchoHotInput, DEFAULT_CLIPBOARD_READ_ECHO_COLD_POLICY};
+                        use pipeline_runtime::ontology::CompositeChip as _;
                         let last_written = state_clone.last_written_clipboard_sig.lock().unwrap().clone();
-                        if zterm_clipboard::is_transient_paste_active() {
-                            send_clipboard_data(&tx, req.request_id, last_written.unwrap_or_default(), None, None, Some(true));
-                            return;
-                        }
-                        if req.explicit_text == Some(true) {
-                            let text = zterm_clipboard::read_text();
-                            let sig = text.as_deref().map(zterm_clipboard::text_signature).unwrap_or_default();
-                            send_clipboard_data(&tx, req.request_id, sig, text, None, None);
-                            return;
-                        }
-                        let current_cc = zterm_clipboard::change_count();
-                        let last_written_cc = *state_clone.last_written_clipboard_change_count.lock().unwrap();
-                        if last_written_cc.is_some() && last_written_cc == Some(current_cc) {
-                            send_clipboard_data(&tx, req.request_id, last_written.unwrap_or_default(), None, None, Some(true));
-                            return;
-                        }
-                        let is_unchanged_sig = |sig: &str| {
-                            req.last_signature.as_deref() == Some(sig) || last_written.as_deref() == Some(sig)
+                        let transient = zterm_clipboard::is_transient_paste_active();
+                        let explicit = req.explicit_text == Some(true);
+                        let same_cc = !transient && !explicit && *state_clone.last_written_clipboard_change_count.lock().unwrap() == Some(zterm_clipboard::change_count());
+                        let (sig, txt, img) = if transient || same_cc {
+                            (last_written.clone().unwrap_or_default(), None, None)
+                        } else if explicit {
+                            let t = zterm_clipboard::read_text();
+                            (t.as_deref().map(zterm_clipboard::text_signature).unwrap_or_default(), t, None)
+                        } else if let Some(b64) = zterm_clipboard::read_png_base64() {
+                            (zterm_clipboard::image_signature(&b64), None, Some(b64))
+                        } else if let Some(t) = zterm_clipboard::read_text() {
+                            (zterm_clipboard::text_signature(&t), Some(t), None)
+                        } else {
+                            (String::new(), None, None)
                         };
-                        if let Some(b64) = zterm_clipboard::read_png_base64() {
-                            let sig = zterm_clipboard::image_signature(&b64);
-                            let unchanged = is_unchanged_sig(&sig);
-                            send_clipboard_data(&tx, req.request_id, sig, None, (!unchanged).then_some(b64), unchanged.then_some(true));
-                            return;
-                        }
-                        if let Some(text) = zterm_clipboard::read_text() {
-                            let sig = zterm_clipboard::text_signature(&text);
-                            let unchanged = is_unchanged_sig(&sig);
-                            send_clipboard_data(&tx, req.request_id, sig, (!unchanged).then_some(text), None, unchanged.then_some(true));
+                        let known = req.last_signature.as_deref() == Some(sig.as_str()) || last_written.as_deref() == Some(sig.as_str());
+                        match clipboard_read_echo_chips().run(&DEFAULT_CLIPBOARD_READ_ECHO_COLD_POLICY, ClipboardReadEchoHotInput {
+                            is_transient_paste: transient, explicit_text: explicit, same_written_change_count: same_cc,
+                            has_payload: txt.is_some() || img.is_some(), sig_matches_known: known,
+                        }).expect("complete clipboard_read_echo table") {
+                            ClipboardReadEchoDisposition::SuppressUnchanged => send_clipboard_data(&tx, req.request_id, sig, None, None, Some(true)),
+                            ClipboardReadEchoDisposition::ForceEmitText => send_clipboard_data(&tx, req.request_id, sig, txt, None, None),
+                            ClipboardReadEchoDisposition::EmitSignatureUnchanged => send_clipboard_data(&tx, req.request_id, sig, None, None, Some(true)),
+                            ClipboardReadEchoDisposition::EmitFullPayload => send_clipboard_data(&tx, req.request_id, sig, txt, img, None),
+                            ClipboardReadEchoDisposition::NoClipboardPayload => {}
                         }
                     });
                 }
@@ -1248,8 +1214,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
             _ => {}
         }
     }
-
-    // Cleanup on WebSocket disconnect
     if let Some((key, code)) = held_ptt_key.take() {
         state.input.inject(make_ptt_key_event("up", key, code));
     }
@@ -1268,7 +1232,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
     }
     writer.abort();
 }
-
 async fn sync_stage_bounds_to_active_streams(
     state: &Arc<AppState>,
     changed: &[(i32, u32, f64, f64, f64, f64)],
@@ -1305,8 +1268,6 @@ async fn sync_stage_bounds_to_active_streams(
                     let mut min_y = f64::INFINITY;
                     let mut max_x = f64::NEG_INFINITY;
                     let mut max_y = f64::NEG_INFINITY;
-                    // Only selected windows define encoder geometry. Popup membership
-                    // is rechecked against these bounds on the same monitor tick.
                     for slot in s.staged_slots.iter().filter(|slot| slot.anchor) {
                         min_x = min_x.min(slot.x);
                         min_y = min_y.min(slot.y);
@@ -1336,8 +1297,6 @@ async fn sync_stage_bounds_to_active_streams(
                                 .collect(),
                             mask_rects: Vec::new(),
                         };
-                        // Stacked siblings share one surface. Sending overlapping tiles
-                        // would make clients crop a second layout over that same surface.
                         let stacked = s.staged_slots.len() > 1 && s.staged_slots.iter().all(|slot| slot.pid == pid);
                         encoder_updates.push((s.encoder_key, u, (!stacked).then(|| (s.out_tx.clone(), tl))));
                     }
@@ -1373,7 +1332,6 @@ async fn sync_stage_bounds_to_active_streams(
         }
     }
 }
-
 #[cfg(target_os = "macos")]
 async fn end_unavailable_window_streams(
     state: &Arc<AppState>, visible: &[(i32,u32)],
@@ -1409,7 +1367,6 @@ async fn end_unavailable_window_streams(
     }
     true
 }
-
 /// Periodically checks whether an actively streamed single-app StageAtlas page has opened a new
 /// popup/sibling window (or closed a popup window) on the active transmission display. Only
 /// re-stages and broadcasts an updated `remote-window-atlas-layout` when the app's on-page window
@@ -1482,7 +1439,6 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
             .map(|(k, (pid, fwid, slots, anchors))| (k, pid, fwid, slots, anchors))
             .collect()
     };
-
     for (enc_key, app_pid, focused_wid, existing_slots, anchors) in candidate_pages {
         let visible_wids: Vec<u32> = visible
             .iter()
@@ -1504,8 +1460,6 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         if !roles_changed && prev_set == next_set && existing_slots.iter().all(|s| s.anchor) {
             continue;
         }
-
-        // Observe popups without raising or moving them.
         let newly_opened_wid = next_set
             .iter()
             .copied()
@@ -1526,7 +1480,6 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
                 targets_for_stage.insert(0, top_item);
             }
         }
-
         let ds = Arc::clone(&state.desktop_stage);
         let staged_opt = tokio::task::spawn_blocking(move || {
             let mut guard = ds.lock().ok()?;
@@ -1536,7 +1489,6 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         .await
         .ok()
         .flatten();
-
         let Some(multi) = staged_opt else {
             continue;
         };
@@ -1547,51 +1499,8 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         }
         let newly_opened_wid = newly_opened_wid.filter(|w| included.contains(w));
         let (rx, ry, rw, rh) = multi.union_rect;
-        let new_staged_slots: Vec<crate::encoder_pool::ActiveStagedSlot> = multi
-            .slots
-            .iter()
-            .map(|s| crate::encoder_pool::ActiveStagedSlot {
-                anchor: s.anchor,
-                pid: s.pid,
-                window_id: s.window_id,
-                target_id: s.target_id.clone(),
-                x: s.slot.x,
-                y: s.slot.y,
-                w: s.slot.w,
-                h: s.slot.h,
-            })
-            .collect();
-        let tl = if multi.is_whole_frame_fallback {
-            None
-        } else {
-            Some(zterm_protocol::RemoteWindowTiledLayout {
-            cols: multi.cols,
-            rows: multi.rows,
-            slots: multi
-                .slots
-                .iter()
-                .map(|s| zterm_protocol::RemoteWindowTiledSlot {
-                    target_id: s.target_id.clone(),
-                    pid: s.pid,
-                    window_id: s.window_id,
-                    nx: s.nx,
-                    ny: s.ny,
-                    nw: s.nw,
-                    nh: s.nh,
-                })
-                .collect(),
-            mask_rects: multi
-                .mask_rects
-                .iter()
-                .map(|&(nx, ny, nw, nh)| zterm_protocol::RemoteWindowNormalizedRect {
-                    nx,
-                    ny,
-                    nw,
-                    nh,
-                })
-                .collect(),
-        }) };
-
+        let new_staged_slots = multi.to_active_slots();
+        let tl = multi.to_tiled_layout();
         let next_layout_rev =
             state.atlas_layout_rev.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         let (subscribers, bbox_changed) = {
@@ -1624,7 +1533,6 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
             }
             (subs, changed)
         };
-
         if bbox_changed && !subscribers.is_empty() {
             let expanding_msg = json!({
                 "type": "remote-window-atlas-expanding",
@@ -1656,14 +1564,11 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         }
     }
 }
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ResolvedMediaPasteTarget {
     AppWindow { pid: i32, window_id: u32, verify_os_window: bool },
     DesktopOrCurrentFocus,
 }
-
 #[derive(Debug, Clone)]
 pub(crate) struct PasteStreamSnapshot {
     pub stream_id: String,
@@ -1674,7 +1579,6 @@ pub(crate) struct PasteStreamSnapshot {
     pub encoder_target_window_id: u32,
     pub staged_slots: Vec<(String, i32, u32)>,
 }
-
 pub(crate) fn parse_app_window_target_id(tid: &str) -> Option<(i32, u32)> {
     let rest = tid.strip_prefix("app-window:")?;
     let (pid_s, wid_s) = rest.split_once(':')?;
@@ -1682,7 +1586,6 @@ pub(crate) fn parse_app_window_target_id(tid: &str) -> Option<(i32, u32)> {
     let wid = wid_s.parse::<u32>().ok().filter(|&w| w > 0)?;
     Some((pid, wid))
 }
-
 async fn rebind_exclusive_shared_encoder(
     state: &AppState,
     old_key: encoder_pool::EncoderKey,
@@ -1711,7 +1614,6 @@ async fn rebind_exclusive_shared_encoder(
     }
     Ok((cap, new_key))
 }
-
 async fn emit_stage_layout_state(
     state: &Arc<AppState>,
     out_tx: &mpsc::UnboundedSender<Value>,
@@ -1727,22 +1629,18 @@ async fn emit_stage_layout_state(
         "payload": { "requestId": request_id, "stage": stage }
     }));
 }
-
 fn shortcuts_file_path() -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".zterm").join("remote-window-shortcuts.json"))
 }
-
 fn is_recent_clipboard_echo(state: &AppState, sig: &str, current_cc: i64) -> bool {
     state.last_written_clipboard_sig.lock().unwrap().as_deref() == Some(sig)
         && *state.last_written_clipboard_change_count.lock().unwrap() == Some(current_cc)
 }
-
 fn record_clipboard_write(state: &AppState, sig: String) {
     let cc = zterm_clipboard::change_count();
     *state.last_written_clipboard_sig.lock().unwrap() = Some(sig);
     *state.last_written_clipboard_change_count.lock().unwrap() = Some(cc);
 }
-
 fn send_clipboard_data(
     tx: &mpsc::UnboundedSender<Value>,
     request_id: String,
@@ -1762,7 +1660,6 @@ fn send_clipboard_data(
         },
     }));
 }
-
 pub(crate) fn resolve_media_paste_target_from_snapshots(
     stream_id: Option<&str>,
     target_id: Option<&str>,
@@ -1773,13 +1670,11 @@ pub(crate) fn resolve_media_paste_target_from_snapshots(
         DEFAULT_CLIPBOARD_PASTE_COLD_POLICY,
     };
     use pipeline_runtime::ontology::CompositeChip as _;
-
     let sid = stream_id.map(str::trim).filter(|s| !s.is_empty());
     let tid = target_id.map(str::trim).filter(|s| !s.is_empty());
     let matched_stream = sid.and_then(|id| streams.iter().find(|s| s.stream_id == id));
     let target_is_desktop = tid.is_some_and(|t| t.starts_with("desktop:"));
     let parsed_candidate = tid.and_then(parse_app_window_target_id).unwrap_or((0, 0));
-
     let (desktop_eligible, active_candidate) = match (matched_stream, sid, tid) {
         (Some(stream), Some(_), Some(t)) => {
             let desk = target_is_desktop || (stream.target_id == t && stream.target_id.starts_with("desktop:"));
@@ -1830,7 +1725,6 @@ pub(crate) fn resolve_media_paste_target_from_snapshots(
             (false, win)
         }
     };
-
     match clipboard_paste_target_chips()
         .run(
             &DEFAULT_CLIPBOARD_PASTE_COLD_POLICY,
@@ -1864,7 +1758,6 @@ pub(crate) fn resolve_media_paste_target_from_snapshots(
         }
     }
 }
-
 fn resolve_media_paste_target(
     stream_id: Option<&str>,
     target_id: Option<&str>,
@@ -1884,7 +1777,6 @@ fn resolve_media_paste_target(
         .collect();
     resolve_media_paste_target_from_snapshots(stream_id, target_id, &snapshots)
 }
-
 fn emit_remote_clipboard_paste_result(
     out_tx: &mpsc::UnboundedSender<Value>,
     request_id: Option<&str>,
@@ -1900,7 +1792,6 @@ fn emit_remote_clipboard_paste_result(
     }
     let _ = out_tx.send(json!({ "type": "remote-clipboard-paste-result", "payload": payload }));
 }
-
 #[cfg(test)]
 mod paste_target_tests {
     use super::*;
