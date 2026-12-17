@@ -10,6 +10,7 @@ import {
   WS_TRANSFER_CHUNK_BYTES,
   type TransferConnection,
 } from './remote-transfer.js';
+import { resolveUploadDestination } from './commands/cp.js';
 
 describe('remote-transfer WS chunked resumable adapter', () => {
   const dirs: string[] = [];
@@ -157,5 +158,48 @@ describe('remote-transfer WS chunked resumable adapter', () => {
     expect(res.resumedBytes).toBe(WS_TRANSFER_CHUNK_BYTES);
     expect(readFileSync(localPath)).toEqual(payload);
     expect(res.sha256).toBe(createHash('sha256').update(payload).digest('hex'));
+  });
+
+  it('disambiguates remote directory vs full file path in zterm cp upload destination', async () => {
+    const listeners = new Set<(event: SessionConnectionEvent) => void>();
+    const connection: TransferConnection = {
+      onEvent(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      sendTargetMessage(msg) {
+        const m = msg as unknown as { type: string; payload: Record<string, unknown> };
+        if (m.type === 'file-list-request') {
+          const isExistingDir = m.payload.path === '/existing/dir';
+          queueMicrotask(() => {
+            for (const l of listeners) {
+              l({
+                type: 'target-message',
+                message: {
+                  type: isExistingDir ? 'file-list-response' : 'file-list-error',
+                  payload: { requestId: m.payload.requestId },
+                } as never,
+              });
+            }
+          });
+        }
+      },
+    };
+
+    expect(
+      await resolveUploadDestination(connection, '/tmp/report.md', '/existing/dir'),
+    ).toEqual({ remoteDir: '/existing/dir', fileName: 'report.md' });
+
+    expect(
+      await resolveUploadDestination(connection, '/tmp/report.md', '/existing/dir/report.md'),
+    ).toEqual({ remoteDir: '/existing/dir', fileName: 'report.md' });
+
+    expect(
+      await resolveUploadDestination(connection, '/tmp/report.md', '/existing/dir/renamed.md'),
+    ).toEqual({ remoteDir: '/existing/dir', fileName: 'renamed.md' });
+
+    expect(
+      await resolveUploadDestination(connection, '/tmp/report.md', '/new/dir/'),
+    ).toEqual({ remoteDir: '/new/dir/', fileName: 'report.md' });
   });
 });

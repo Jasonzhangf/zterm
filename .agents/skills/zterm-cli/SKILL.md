@@ -111,16 +111,41 @@ tmux send-keys -t zterm-remote C-] q
   - **OpenWrt 防火墙注意**：`daemon-lite` 会在 `:3333` 提供 Tailscale/LAN WebSocket mux；若 OpenWrt 的 `tailscale` zone 默认 `input='REJECT'`，需放行 `100.64.0.0/10`（及 `fd7a:115c:a1e0::/48`）到本机 TCP `3333`。
 - **传输加密**：`zterm` 与 `zterm-daemon` / `zterm-daemon-lite` 默认走 WebRTC DTLS-SCTP 端到端加密通道（`lan -> rtc-direct -> tailscale -> rtc-relay`），不走明文公网 `ws://`。
 
-## 7. 多端文件/图片投递与离线队列（`zterm deliver`，推荐给 Agent）
+## 7. 点对点断点传输、增量同步与多端投递（`zterm cp` / `zterm sync` / `zterm deliver`）
 
-向一台或多台已配对客户端（手机 / Mac / PC）投递任意文件或图片；若目标设备当前离线，daemon 会自动落盘存入 `~/.zterm/deliveries/` 离线队列（保留 48 小时），目标上线后自动推送、拉取并触发系统通知（Android 端默认自动下载保存到 `Download/zterm/`）：
+### 统一收件目录契约（所有 Agent / 机器人必知）
+- **桌面 / 服务器收件目录**：`~/Downloads/zterm/`（Android 手机为 `/storage/emulated/0/Download/zterm/`）。当用户从手机或其它机器向本机发送/投递文件时，默认落在该目录，本机 Agent 直接从 `~/Downloads/zterm/` 取件即可。
+- **传输日志**：所有 `zterm cp`、`zterm deliver --device` 及断点续传记录写入 `~/.zterm/logs/transfer.jsonl`（含 `bytes`、`resumedBytes`、`sha256`、`error`）。
+
+### 点对点断点续传（`zterm cp`）与设备间增量同步（`zterm sync`）
+```sh
+# 上传本地文件到远端默认收件目录 ~/Downloads/zterm/（默认开启分片断点续传与 SHA-256 校验）
+zterm cp /path/to/report.pdf coder2:
+
+# 上传到指定目录（目录建议以 / 结尾）或直接指定完整目标文件路径（支持覆盖）
+zterm cp /path/to/pkg.tgz coder2:~/Downloads/zterm/
+zterm cp /path/to/report.md coder2:/tmp/report.md
+
+# 拉取远端文件到本地
+zterm cp coder2:~/Downloads/zterm/result.bin ./
+
+# 跨机增量文件夹同步（支持 zterm://<target>/<remoteDir> 走 Tailscale/LAN 直连并断点续传）
+zterm sync publish --source ./build --target zterm://coder2/~/Downloads/zterm/build
+zterm sync pull --source zterm://coder2/~/Downloads/zterm/build --dest ./build
+```
+
+### 多端投递与 Agent Comm 通知（`zterm deliver`）
+向一台或多台已配对客户端（手机 / Mac / PC）投递任意文件或图片；若目标设备当前离线，daemon 会自动落盘存入 `~/.zterm/deliveries/` 离线队列（保留 48 小时），目标上线后自动推送、断点拉取并保存到 `Download/zterm/` 并触发系统通知：
 
 ```sh
-# 向所有已配对客户端投递文件或图片（离线自动排队，上线即发并通知）
+# 1. 向已配对客户端（如手机）投递文件或图片（离线自动排队，上线即发并落盘 Download/zterm/）
 zterm deliver --file /absolute/path/report.pdf --message "构建报告已生成"
 
-# 向指定多端投递（逗号分隔或重复 --to），支持 --request-id 幂等重试与 --json 输出
-zterm deliver --file /absolute/path/screenshot.png --to phone-a,macbook-b --request-id task-123 --json
+# 2. 跨机分片直投到目标机器 ~/Downloads/zterm/（纯文件投递）
+zterm deliver --file /absolute/path/report.pdf --device coder2
+
+# 3. 跨机投递并通知指定 Agent 取件（通过 Agent Comm `acomm send` 投递）
+zterm deliver --file /absolute/path/report.pdf --device coder2 --agent @coder2-agent --message "请查收"
 
 # 查看离线队列与各设备签收状态
 zterm deliver list --json
