@@ -7,7 +7,10 @@ import {
   decideRemoteWindowLockedSlicePhase,
   REMOTE_WINDOW_LOCKED_SLICE_PHASE_TABLE,
   decideRemoteWindowRenderSurface,
+  REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS,
+  REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE,
   REMOTE_WINDOW_RENDER_SURFACE_TABLE,
+  type RemoteWindowControllerDispositionRow,
   type RemoteWindowAspectResizeRow,
   type RemoteWindowCloseDialogPolicyRow,
   type RemoteWindowLockedSlicePhaseRow,
@@ -234,5 +237,30 @@ describe('Wave 18C: remote-window-overlay-projection Chip Spec 4-slot circuits',
     );
     expect(slice.isLocked).toBe(false);
     expect(slice.isActiveOverlayPhase).toBe(false);
+
+    const dispInput = {
+      browserOnly: true,
+      isBrowserTarget: false,
+      hasWorkspaceAtlas: true,
+      closeEmbedded: true,
+      embedded: true,
+      canStopStreams: true,
+      lockedStreamId: 'st-1',
+      canvasStreamId: 'st-2',
+      focusStreamId: 'st-1',
+      pendingFocusStreamId: null,
+    };
+    expect(REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS.run(REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE, dispInput)).toEqual({
+      pickRoute: 'reject-non-browser',
+      suppressEmbeddedReopen: true,
+      notifyCloseEmbedded: true,
+      streamIdsToStop: ['st-1', 'st-2'],
+    });
+    const swappedDispTable: readonly RemoteWindowControllerDispositionRow[] = Object.freeze(
+      REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE.map((row): RemoteWindowControllerDispositionRow =>
+        row.pickRoute === 'reject-non-browser' ? { ...row, pickRoute: 'route-workspace-atlas' } : row,
+      ),
+    );
+    expect(REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS.run(swappedDispTable, dispInput).pickRoute).toBe('route-workspace-atlas');
   });
 });

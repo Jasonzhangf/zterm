@@ -10,6 +10,10 @@ import {
   decideTerminalPaneAttach,
   decideTerminalPaneClose,
   decideTerminalTabSwipe,
+  resolveTerminalSessionGroupSlot,
+  TERMINAL_WORKSPACE_RESTORE_CHIPS,
+  TERMINAL_WORKSPACE_RESTORE_TABLE,
+  type TerminalWorkspaceRestoreRow,
 } from './terminal-page-policy';
 import {
   MUX_CHANNEL_CLOSE_CHIPS,
@@ -309,5 +313,28 @@ describe('Wave 6 Android orchestration compile-time CompositeChip circuits', () 
         needsVisibleRangeRepair: true,
       }),
     ).toBe('reading-repair-catchup');
+
+    expect(resolveTerminalSessionGroupSlot({ top: 's1', center: 's2', bottom: 's3' }, 's2')).toBe('center');
+    expect(resolveTerminalSessionGroupSlot({ top: 's1', center: 's2', bottom: 's3' }, 's9')).toBeNull();
+
+    const restoreInput = {
+      workspaceId: 'ws-1',
+      workspaceEditing: false,
+      restoredSnapshot: null,
+      activePaneSessionId: 's-pane',
+      interactiveSessionId: 's-pane',
+      activeSessionId: 's-old',
+    };
+    expect(TERMINAL_WORKSPACE_RESTORE_CHIPS.run(TERMINAL_WORKSPACE_RESTORE_TABLE, restoreInput)).toEqual({
+      action: 'commit-and-switch',
+      nextSnapshot: { workspaceId: 'ws-1', sessionId: 's-pane' },
+      switchSessionId: 's-pane',
+    });
+    const swappedRestoreTable: readonly TerminalWorkspaceRestoreRow[] = Object.freeze(
+      TERMINAL_WORKSPACE_RESTORE_TABLE.map((row): TerminalWorkspaceRestoreRow =>
+        row.action === 'commit-and-switch' ? { ...row, action: 'commit-only' } : row,
+      ),
+    );
+    expect(TERMINAL_WORKSPACE_RESTORE_CHIPS.run(swappedRestoreTable, restoreInput).switchSessionId).toBeNull();
   });
 });

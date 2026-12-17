@@ -1,66 +1,27 @@
-import {
-  decideRow,
-} from '@zterm/shared';
+import { bindTypedChips, chip, decideRow, type CompositeChip } from '@zterm/shared';
 import { closeQuadPane, reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
 import type { AndroidWorkspacePane, AndroidWorkspaceState, Session } from '../lib/types';
 
-// ---------------------------------------------------------------------------
-// 1. Terminal Pane Attach Admission (@table:decisions + decideRow)
-// ---------------------------------------------------------------------------
-
+// 1. Terminal Pane Attach Admission (4-Slot CompositeChip)
 export type TerminalPaneAttachDisposition =
-  | 'skip-applied'
-  | 'reject-invalid'
-  | 'reject-missing-pane'
-  | 'wait-sessions'
-  | 'attach';
+  | 'skip-applied' | 'reject-invalid' | 'reject-missing-pane' | 'wait-sessions' | 'attach';
 
-type TerminalPaneAttachAdmissionRow = {
+export interface TerminalPaneAttachAdmissionRow {
   readonly alreadyApplied: boolean;
   readonly validPayload: boolean | undefined;
   readonly paneExists: boolean | undefined;
   readonly allSessionsPresent: boolean | undefined;
   readonly disposition: TerminalPaneAttachDisposition;
-};
+}
 
 // @table:decisions module=terminal_page_policy object=TerminalPaneAttachAdmission
-export const TERMINAL_PANE_ATTACH_ADMISSION_TABLE: readonly TerminalPaneAttachAdmissionRow[] = [
-  {
-    alreadyApplied: true,
-    validPayload: undefined,
-    paneExists: undefined,
-    allSessionsPresent: undefined,
-    disposition: 'skip-applied',
-  },
-  {
-    alreadyApplied: false,
-    validPayload: false,
-    paneExists: undefined,
-    allSessionsPresent: undefined,
-    disposition: 'reject-invalid',
-  },
-  {
-    alreadyApplied: false,
-    validPayload: true,
-    paneExists: false,
-    allSessionsPresent: undefined,
-    disposition: 'reject-missing-pane',
-  },
-  {
-    alreadyApplied: false,
-    validPayload: true,
-    paneExists: true,
-    allSessionsPresent: false,
-    disposition: 'wait-sessions',
-  },
-  {
-    alreadyApplied: false,
-    validPayload: true,
-    paneExists: true,
-    allSessionsPresent: true,
-    disposition: 'attach',
-  },
-];
+export const TERMINAL_PANE_ATTACH_ADMISSION_TABLE: readonly TerminalPaneAttachAdmissionRow[] = Object.freeze([
+  { alreadyApplied: true, validPayload: undefined, paneExists: undefined, allSessionsPresent: undefined, disposition: 'skip-applied' },
+  { alreadyApplied: false, validPayload: false, paneExists: undefined, allSessionsPresent: undefined, disposition: 'reject-invalid' },
+  { alreadyApplied: false, validPayload: true, paneExists: false, allSessionsPresent: undefined, disposition: 'reject-missing-pane' },
+  { alreadyApplied: false, validPayload: true, paneExists: true, allSessionsPresent: false, disposition: 'wait-sessions' },
+  { alreadyApplied: false, validPayload: true, paneExists: true, allSessionsPresent: true, disposition: 'attach' },
+]);
 
 export interface TerminalPaneAttachChipInput {
   readonly intent: { readonly sessionIds: readonly string[]; readonly paneId: string; readonly nonce: number };
@@ -76,80 +37,76 @@ export interface TerminalPaneAttachChipOutput {
   readonly markNonceApplied: boolean;
 }
 
-interface NormalizedPaneAttachStage {
-  readonly input: TerminalPaneAttachChipInput;
+interface EvaluatedPaneAttachFacts {
   readonly alreadyApplied: boolean;
   readonly normalizedSessionIds: string[];
   readonly normalizedPaneId: string;
   readonly validPayload: boolean;
-}
-
-interface EvaluatedPaneAttachStage {
-  readonly normalized: NormalizedPaneAttachStage;
   readonly paneExists: boolean;
   readonly allSessionsPresent: boolean;
 }
 
-export function decideTerminalPaneAttach(
-  input: TerminalPaneAttachChipInput,
-): TerminalPaneAttachChipOutput {
-  const stage0: NormalizedPaneAttachStage = ((input: TerminalPaneAttachChipInput): NormalizedPaneAttachStage => {
-        const normalizedSessionIds = [
-          ...new Set(input.intent.sessionIds.map((sessionId) => sessionId.trim()).filter(Boolean)),
-        ];
-        const normalizedPaneId = input.intent.paneId.trim();
-        return {
-          input,
-          alreadyApplied: input.appliedNonce === input.intent.nonce,
-          normalizedSessionIds,
-          normalizedPaneId,
-          validPayload: normalizedSessionIds.length > 0 && normalizedPaneId.length > 0,
-        };
-      })(input);
-  const stage1: EvaluatedPaneAttachStage = ((normalized: NormalizedPaneAttachStage): EvaluatedPaneAttachStage => ({
-        normalized,
-        paneExists: normalized.input.workspacePaneIds.includes(normalized.normalizedPaneId),
-        allSessionsPresent: normalized.normalizedSessionIds.every((id) =>
-          normalized.input.knownSessionIds.has(id),
-        ),
-      }))(stage0);
-  return ((stage: EvaluatedPaneAttachStage): TerminalPaneAttachChipOutput => {
-        const row = decideRow(TERMINAL_PANE_ATTACH_ADMISSION_TABLE, (candidate) => (
-          candidate.alreadyApplied === stage.normalized.alreadyApplied
-          && (candidate.validPayload === undefined || candidate.validPayload === stage.normalized.validPayload)
-          && (candidate.paneExists === undefined || candidate.paneExists === stage.paneExists)
-          && (candidate.allSessionsPresent === undefined || candidate.allSessionsPresent === stage.allSessionsPresent)
-        ));
-        return {
-          disposition: row.disposition,
-          normalizedSessionIds: stage.normalized.normalizedSessionIds,
-          normalizedPaneId: stage.normalized.normalizedPaneId,
-          markNonceApplied:
-            row.disposition === 'reject-invalid'
-            || row.disposition === 'reject-missing-pane'
-            || row.disposition === 'attach',
-        };
-      })(stage1);
+export const TERMINAL_PANE_ATTACH_CHIPS: CompositeChip<
+  readonly TerminalPaneAttachAdmissionRow[],
+  TerminalPaneAttachChipInput,
+  TerminalPaneAttachChipOutput
+> = bindTypedChips('terminal_page.pane_attach_admission.chips', 'pane_attach_input', 'pane_attach_plan', [
+  chip<readonly TerminalPaneAttachAdmissionRow[], TerminalPaneAttachChipInput, EvaluatedPaneAttachFacts>(
+    'evaluate_pane_attach_facts', 'pane_attach_input', 'pane_attach_facts', 'Pure',
+    (_table, input) => {
+      const normalizedSessionIds = [...new Set(input.intent.sessionIds.map((id) => id.trim()).filter(Boolean))];
+      const normalizedPaneId = input.intent.paneId.trim();
+      return {
+        alreadyApplied: input.appliedNonce === input.intent.nonce,
+        normalizedSessionIds,
+        normalizedPaneId,
+        validPayload: normalizedSessionIds.length > 0 && normalizedPaneId.length > 0,
+        paneExists: input.workspacePaneIds.includes(normalizedPaneId),
+        allSessionsPresent: normalizedSessionIds.every((id) => input.knownSessionIds.has(id)),
+      };
+    },
+  ),
+  chip<readonly TerminalPaneAttachAdmissionRow[], EvaluatedPaneAttachFacts, TerminalPaneAttachChipOutput>(
+    'decide_pane_attach_plan', 'pane_attach_facts', 'pane_attach_plan', 'Pure',
+    (table, facts) => {
+      const row = decideRow(table, (c) =>
+        c.alreadyApplied === facts.alreadyApplied
+        && (c.validPayload === undefined || c.validPayload === facts.validPayload)
+        && (c.paneExists === undefined || c.paneExists === facts.paneExists)
+        && (c.allSessionsPresent === undefined || c.allSessionsPresent === facts.allSessionsPresent),
+      );
+      return {
+        disposition: row.disposition,
+        normalizedSessionIds: facts.normalizedSessionIds,
+        normalizedPaneId: facts.normalizedPaneId,
+        markNonceApplied:
+          row.disposition === 'reject-invalid'
+          || row.disposition === 'reject-missing-pane'
+          || row.disposition === 'attach',
+      };
+    },
+  ),
+]);
+
+export function decideTerminalPaneAttach(input: TerminalPaneAttachChipInput): TerminalPaneAttachChipOutput {
+  return TERMINAL_PANE_ATTACH_CHIPS.run(TERMINAL_PANE_ATTACH_ADMISSION_TABLE, input);
 }
 
-// ---------------------------------------------------------------------------
-// 2. Terminal Tab Swipe Policy (@table:decisions + decideRow)
-// ---------------------------------------------------------------------------
-
+// 2. Terminal Tab Swipe Policy (4-Slot CompositeChip)
 export type TerminalTabSwipeAction = 'open-drawer' | 'switch-pane-tab' | 'noop';
 
-type TerminalTabSwipePolicyRow = {
+export interface TerminalTabSwipePolicyRow {
   readonly openDrawerOnPrevious: boolean;
   readonly hasTargetSession: boolean | undefined;
   readonly action: TerminalTabSwipeAction;
-};
+}
 
 // @table:decisions module=terminal_page_policy object=TerminalTabSwipePolicy
-export const TERMINAL_TAB_SWIPE_POLICY_TABLE: readonly TerminalTabSwipePolicyRow[] = [
+export const TERMINAL_TAB_SWIPE_POLICY_TABLE: readonly TerminalTabSwipePolicyRow[] = Object.freeze([
   { openDrawerOnPrevious: true, hasTargetSession: undefined, action: 'open-drawer' },
   { openDrawerOnPrevious: false, hasTargetSession: true, action: 'switch-pane-tab' },
   { openDrawerOnPrevious: false, hasTargetSession: false, action: 'noop' },
-];
+]);
 
 export interface TerminalTabSwipeChipInput {
   readonly sessionId: string;
@@ -165,77 +122,63 @@ export interface TerminalTabSwipeChipOutput {
   readonly targetSessionId: string | null;
 }
 
-interface SwipeCandidateStage {
-  readonly openDrawerOnPrevious: boolean;
-  readonly targetSessionId: string | null;
+export const TERMINAL_TAB_SWIPE_CHIPS: CompositeChip<
+  readonly TerminalTabSwipePolicyRow[],
+  TerminalTabSwipeChipInput,
+  TerminalTabSwipeChipOutput
+> = bindTypedChips('terminal_page.tab_swipe.chips', 'tab_swipe_input', 'tab_swipe_plan', [
+  chip<readonly TerminalTabSwipePolicyRow[], TerminalTabSwipeChipInput, { readonly openDrawerOnPrevious: boolean; readonly targetSessionId: string | null }>(
+    'resolve_tab_swipe_candidate', 'tab_swipe_input', 'tab_swipe_facts', 'Pure',
+    (_table, input) => {
+      if (input.sessionDrawerGestureEnabled && input.direction === 'previous') {
+        return { openDrawerOnPrevious: true, targetSessionId: null };
+      }
+      const paneScopedSessions = input.splitActive
+        ? input.activePaneSessionIds
+            .map((id) => input.allSessions.find((s) => s.id === id) || null)
+            .filter((s): s is Session => Boolean(s))
+        : input.allSessions;
+      const currentIndex = paneScopedSessions.findIndex((s) => s.id === input.sessionId);
+      if (currentIndex < 0) return { openDrawerOnPrevious: false, targetSessionId: null };
+      const targetIndex = input.direction === 'previous' ? currentIndex - 1 : currentIndex + 1;
+      const targetSession = paneScopedSessions[targetIndex] || null;
+      return {
+        openDrawerOnPrevious: false,
+        targetSessionId: targetSession && targetSession.id !== input.sessionId ? targetSession.id : null,
+      };
+    },
+  ),
+  chip<readonly TerminalTabSwipePolicyRow[], { readonly openDrawerOnPrevious: boolean; readonly targetSessionId: string | null }, TerminalTabSwipeChipOutput>(
+    'decide_tab_swipe_action', 'tab_swipe_facts', 'tab_swipe_plan', 'Pure',
+    (table, facts) => {
+      const row = decideRow(table, (c) =>
+        c.openDrawerOnPrevious === facts.openDrawerOnPrevious
+        && (c.hasTargetSession === undefined || c.hasTargetSession === Boolean(facts.targetSessionId)),
+      );
+      return { action: row.action, targetSessionId: row.action === 'switch-pane-tab' ? facts.targetSessionId : null };
+    },
+  ),
+]);
+
+export function decideTerminalTabSwipe(input: TerminalTabSwipeChipInput): TerminalTabSwipeChipOutput {
+  return TERMINAL_TAB_SWIPE_CHIPS.run(TERMINAL_TAB_SWIPE_POLICY_TABLE, input);
 }
 
-export function decideTerminalTabSwipe(
-  input: TerminalTabSwipeChipInput,
-): TerminalTabSwipeChipOutput {
-  const stage0: SwipeCandidateStage = ((input: TerminalTabSwipeChipInput): SwipeCandidateStage => {
-        const openDrawerOnPrevious =
-          input.sessionDrawerGestureEnabled && input.direction === 'previous';
-        if (openDrawerOnPrevious) {
-          return { openDrawerOnPrevious: true, targetSessionId: null };
-        }
-        const paneScopedSessions = input.splitActive
-          ? input.activePaneSessionIds
-              .map((paneSessionId) =>
-                input.allSessions.find((session) => session.id === paneSessionId) || null,
-              )
-              .filter((session): session is Session => Boolean(session))
-          : input.allSessions;
-        const currentIndex = paneScopedSessions.findIndex(
-          (session) => session.id === input.sessionId,
-        );
-        if (currentIndex < 0) {
-          return { openDrawerOnPrevious: false, targetSessionId: null };
-        }
-        const targetIndex =
-          input.direction === 'previous' ? currentIndex - 1 : currentIndex + 1;
-        const targetSession = paneScopedSessions[targetIndex] || null;
-        if (!targetSession || targetSession.id === input.sessionId) {
-          return { openDrawerOnPrevious: false, targetSessionId: null };
-        }
-        return { openDrawerOnPrevious: false, targetSessionId: targetSession.id };
-      })(input);
-  return ((stage: SwipeCandidateStage): TerminalTabSwipeChipOutput => {
-        const row = decideRow(TERMINAL_TAB_SWIPE_POLICY_TABLE, (candidate) => (
-          candidate.openDrawerOnPrevious === stage.openDrawerOnPrevious
-          && (
-            candidate.hasTargetSession === undefined
-            || candidate.hasTargetSession === Boolean(stage.targetSessionId)
-          )
-        ));
-        return {
-          action: row.action,
-          targetSessionId: row.action === 'switch-pane-tab' ? stage.targetSessionId : null,
-        };
-      })(stage0);
-}
+// 3. Terminal Workspace Pane Close Plan (4-Slot CompositeChip)
+export type TerminalWorkspacePaneCloseStrategy = 'quad-close' | 'clear-single-pane' | 'prune-and-focus-retained';
 
-// ---------------------------------------------------------------------------
-// 3. Terminal Workspace Pane Close Plan (@table:decisions + decideRow)
-// ---------------------------------------------------------------------------
-
-export type TerminalWorkspacePaneCloseStrategy =
-  | 'quad-close'
-  | 'clear-single-pane'
-  | 'prune-and-focus-retained';
-
-type TerminalWorkspacePaneCloseRow = {
+export interface TerminalWorkspacePaneCloseRow {
   readonly isQuadLayout: boolean;
   readonly singlePaneRemaining: boolean | undefined;
   readonly strategy: TerminalWorkspacePaneCloseStrategy;
-};
+}
 
 // @table:decisions module=terminal_page_policy object=TerminalWorkspacePaneClose
-export const TERMINAL_WORKSPACE_PANE_CLOSE_TABLE: readonly TerminalWorkspacePaneCloseRow[] = [
+export const TERMINAL_WORKSPACE_PANE_CLOSE_TABLE: readonly TerminalWorkspacePaneCloseRow[] = Object.freeze([
   { isQuadLayout: true, singlePaneRemaining: undefined, strategy: 'quad-close' },
   { isQuadLayout: false, singlePaneRemaining: true, strategy: 'clear-single-pane' },
   { isQuadLayout: false, singlePaneRemaining: false, strategy: 'prune-and-focus-retained' },
-];
+]);
 
 export interface TerminalWorkspacePaneCloseInput {
   readonly workspace: AndroidWorkspaceState;
@@ -250,55 +193,165 @@ export interface TerminalWorkspacePaneCloseOutput {
   readonly switchToTuiSessionId: string | null;
 }
 
-interface ClassifiedPaneCloseStage {
-  readonly input: TerminalWorkspacePaneCloseInput;
-  readonly strategy: TerminalWorkspacePaneCloseStrategy;
-}
-
-export function decideTerminalPaneClose(
-  input: TerminalWorkspacePaneCloseInput,
-): TerminalWorkspacePaneCloseOutput {
-  const stage0: ClassifiedPaneCloseStage = ((input: TerminalWorkspacePaneCloseInput): ClassifiedPaneCloseStage => {
-        const row = decideRow(TERMINAL_WORKSPACE_PANE_CLOSE_TABLE, (candidate) => (
-          candidate.isQuadLayout === Boolean(input.workspace.quadLayout)
-          && (
-            candidate.singlePaneRemaining === undefined
-            || candidate.singlePaneRemaining === (input.workspace.panes.length === 1)
-          )
-        ));
-        return { input, strategy: row.strategy };
-      })(input);
-  return (({ input, strategy }: ClassifiedPaneCloseStage): TerminalWorkspacePaneCloseOutput => {
-        if (strategy === 'quad-close') {
-          return {
-            strategy,
-            nextWorkspace: reconcileWorkspaceSplitTree(closeQuadPane(input.workspace, input.paneId)),
-            switchToTuiSessionId: null,
-          };
-        }
-        const panes: AndroidWorkspacePane[] =
-          strategy === 'clear-single-pane'
-            ? input.workspace.panes.map((pane) => ({ ...pane, tabs: [], activeTabId: '' }))
-            : input.workspace.panes.filter((pane) => pane.id !== input.paneId);
-        const next = panes.find((pane) => pane.id === input.workspace.activePaneId) ?? panes[0]!;
-        const retained = panes.length === 1 ? [{ ...next, size: 1 }] : panes;
-        const nextWorkspace = reconcileWorkspaceSplitTree({
-          ...input.workspace,
-          panes: retained,
-          activePaneId: next.id,
-        });
-        const tab = next.tabs.find((item) => item.id === next.activeTabId);
-        const switchToTuiSessionId =
-          tab
-          && (!tab.content || tab.content.kind === 'tui')
-          && tab.sessionId !== input.activeSessionId
-          && input.sessions.some((session) => session.id === tab.sessionId)
-            ? tab.sessionId
-            : null;
+export const TERMINAL_WORKSPACE_PANE_CLOSE_CHIPS: CompositeChip<
+  readonly TerminalWorkspacePaneCloseRow[],
+  TerminalWorkspacePaneCloseInput,
+  TerminalWorkspacePaneCloseOutput
+> = bindTypedChips('terminal_page.workspace_pane_close.chips', 'pane_close_input', 'pane_close_plan', [
+  chip<readonly TerminalWorkspacePaneCloseRow[], TerminalWorkspacePaneCloseInput, { readonly input: TerminalWorkspacePaneCloseInput; readonly strategy: TerminalWorkspacePaneCloseStrategy }>(
+    'classify_pane_close_strategy', 'pane_close_input', 'pane_close_strategy_facts', 'Pure',
+    (table, input) => ({
+      input,
+      strategy: decideRow(table, (c) =>
+        c.isQuadLayout === Boolean(input.workspace.quadLayout)
+        && (c.singlePaneRemaining === undefined || c.singlePaneRemaining === (input.workspace.panes.length === 1)),
+      ).strategy,
+    }),
+  ),
+  chip<readonly TerminalWorkspacePaneCloseRow[], { readonly input: TerminalWorkspacePaneCloseInput; readonly strategy: TerminalWorkspacePaneCloseStrategy }, TerminalWorkspacePaneCloseOutput>(
+    'project_pane_close_workspace', 'pane_close_strategy_facts', 'pane_close_plan', 'Pure',
+    (_table, { input, strategy }) => {
+      if (strategy === 'quad-close') {
         return {
           strategy,
-          nextWorkspace,
-          switchToTuiSessionId,
+          nextWorkspace: reconcileWorkspaceSplitTree(closeQuadPane(input.workspace, input.paneId)),
+          switchToTuiSessionId: null,
         };
-      })(stage0);
+      }
+      const panes: AndroidWorkspacePane[] =
+        strategy === 'clear-single-pane'
+          ? input.workspace.panes.map((pane) => ({ ...pane, tabs: [], activeTabId: '' }))
+          : input.workspace.panes.filter((pane) => pane.id !== input.paneId);
+      const next = panes.find((pane) => pane.id === input.workspace.activePaneId) ?? panes[0]!;
+      const retained = panes.length === 1 ? [{ ...next, size: 1 }] : panes;
+      const nextWorkspace = reconcileWorkspaceSplitTree({ ...input.workspace, panes: retained, activePaneId: next.id });
+      const tab = next.tabs.find((item) => item.id === next.activeTabId);
+      const switchToTuiSessionId =
+        tab && (!tab.content || tab.content.kind === 'tui') && tab.sessionId !== input.activeSessionId && input.sessions.some((s) => s.id === tab.sessionId)
+          ? tab.sessionId
+          : null;
+      return { strategy, nextWorkspace, switchToTuiSessionId };
+    },
+  ),
+]);
+
+export function decideTerminalPaneClose(input: TerminalWorkspacePaneCloseInput): TerminalWorkspacePaneCloseOutput {
+  return TERMINAL_WORKSPACE_PANE_CLOSE_CHIPS.run(TERMINAL_WORKSPACE_PANE_CLOSE_TABLE, input);
+}
+
+// 4. Terminal Workspace Restore & Active Session Sync (4-Slot CompositeChip for TerminalPage.tsx)
+export type TerminalWorkspaceRestoreAction =
+  | 'skip-inactive' | 'skip-already-restored' | 'wait-interactive-session' | 'commit-and-switch' | 'commit-only';
+
+export interface TerminalWorkspaceRestoreRow {
+  readonly eligibleWorkspace: boolean;
+  readonly alreadyRestored: boolean | undefined;
+  readonly waitingInteractive: boolean | undefined;
+  readonly needsActiveSwitch: boolean | undefined;
+  readonly action: TerminalWorkspaceRestoreAction;
+  readonly commitSnapshot: boolean;
+}
+
+// @table:decisions module=terminal_page_policy object=TerminalWorkspaceRestorePolicy
+export const TERMINAL_WORKSPACE_RESTORE_TABLE: readonly TerminalWorkspaceRestoreRow[] = Object.freeze([
+  { eligibleWorkspace: false, alreadyRestored: undefined, waitingInteractive: undefined, needsActiveSwitch: undefined, action: 'skip-inactive', commitSnapshot: false },
+  { eligibleWorkspace: true, alreadyRestored: true, waitingInteractive: undefined, needsActiveSwitch: undefined, action: 'skip-already-restored', commitSnapshot: false },
+  { eligibleWorkspace: true, alreadyRestored: false, waitingInteractive: true, needsActiveSwitch: undefined, action: 'wait-interactive-session', commitSnapshot: false },
+  { eligibleWorkspace: true, alreadyRestored: false, waitingInteractive: false, needsActiveSwitch: true, action: 'commit-and-switch', commitSnapshot: true },
+  { eligibleWorkspace: true, alreadyRestored: false, waitingInteractive: false, needsActiveSwitch: false, action: 'commit-only', commitSnapshot: true },
+]);
+
+export interface TerminalWorkspaceRestoreInput {
+  readonly workspaceId?: string | null;
+  readonly workspaceEditing?: boolean;
+  readonly restoredSnapshot: { readonly workspaceId: string; readonly sessionId: string | null } | null;
+  readonly activePaneSessionId: string | null;
+  readonly interactiveSessionId: string | null;
+  readonly activeSessionId: string | null;
+}
+
+export interface TerminalWorkspaceRestoreOutput {
+  readonly action: TerminalWorkspaceRestoreAction;
+  readonly nextSnapshot: { readonly workspaceId: string; readonly sessionId: string | null } | null;
+  readonly switchSessionId: string | null;
+}
+
+export const TERMINAL_WORKSPACE_RESTORE_CHIPS: CompositeChip<
+  readonly TerminalWorkspaceRestoreRow[],
+  TerminalWorkspaceRestoreInput,
+  TerminalWorkspaceRestoreOutput
+> = bindTypedChips('terminal_page.workspace_restore.chips', 'workspace_restore_input', 'workspace_restore_plan', [
+  chip<readonly TerminalWorkspaceRestoreRow[], TerminalWorkspaceRestoreInput, {
+    readonly workspaceId: string;
+    readonly activePaneSessionId: string | null;
+    readonly interactiveSessionId: string | null;
+    readonly eligibleWorkspace: boolean;
+    readonly alreadyRestored: boolean;
+    readonly waitingInteractive: boolean;
+    readonly needsActiveSwitch: boolean;
+  }>(
+    'classify_workspace_restore_facts', 'workspace_restore_input', 'workspace_restore_facts', 'Pure',
+    (_table, input) => {
+      const workspaceId = input.workspaceId ?? '';
+      return {
+        workspaceId,
+        activePaneSessionId: input.activePaneSessionId,
+        interactiveSessionId: input.interactiveSessionId,
+        eligibleWorkspace: Boolean(workspaceId && !input.workspaceEditing),
+        alreadyRestored: Boolean(
+          input.restoredSnapshot
+          && input.restoredSnapshot.workspaceId === workspaceId
+          && input.restoredSnapshot.sessionId === input.activePaneSessionId,
+        ),
+        waitingInteractive: Boolean(input.activePaneSessionId && !input.interactiveSessionId),
+        needsActiveSwitch: Boolean(input.interactiveSessionId && input.activeSessionId !== input.interactiveSessionId),
+      };
+    },
+  ),
+  chip<readonly TerminalWorkspaceRestoreRow[], {
+    readonly workspaceId: string;
+    readonly activePaneSessionId: string | null;
+    readonly interactiveSessionId: string | null;
+    readonly eligibleWorkspace: boolean;
+    readonly alreadyRestored: boolean;
+    readonly waitingInteractive: boolean;
+    readonly needsActiveSwitch: boolean;
+  }, TerminalWorkspaceRestoreOutput>(
+    'decide_workspace_restore_plan', 'workspace_restore_facts', 'workspace_restore_plan', 'Pure',
+    (table, facts) => {
+      const row = decideRow(table, (c) =>
+        c.eligibleWorkspace === facts.eligibleWorkspace
+        && (c.alreadyRestored === undefined || c.alreadyRestored === facts.alreadyRestored)
+        && (c.waitingInteractive === undefined || c.waitingInteractive === facts.waitingInteractive)
+        && (c.needsActiveSwitch === undefined || c.needsActiveSwitch === facts.needsActiveSwitch),
+      );
+      return {
+        action: row.action,
+        nextSnapshot: row.commitSnapshot ? { workspaceId: facts.workspaceId, sessionId: facts.activePaneSessionId } : null,
+        switchSessionId: row.action === 'commit-and-switch' ? facts.interactiveSessionId : null,
+      };
+    },
+  ),
+]);
+
+// 5. Terminal Session Group Slot Lookup (1-Step decideRow UI Table)
+export interface TerminalSessionGroupSlotRow {
+  readonly matchKey: 'top' | 'center' | 'bottom' | 'none';
+  readonly slot: 'top' | 'center' | 'bottom' | null;
+}
+
+// @table:decisions module=terminal_page_policy object=TerminalSessionGroupSlotLookup
+export const TERMINAL_SESSION_GROUP_SLOT_TABLE: readonly TerminalSessionGroupSlotRow[] = Object.freeze([
+  { matchKey: 'top', slot: 'top' },
+  { matchKey: 'center', slot: 'center' },
+  { matchKey: 'bottom', slot: 'bottom' },
+  { matchKey: 'none', slot: null },
+]);
+
+export function resolveTerminalSessionGroupSlot(
+  slots: { readonly top: string | null; readonly center: string | null; readonly bottom: string | null },
+  sessionId: string,
+): 'top' | 'center' | 'bottom' | null {
+  const matchKey = slots.top === sessionId ? 'top' : slots.center === sessionId ? 'center' : slots.bottom === sessionId ? 'bottom' : 'none';
+  return decideRow(TERMINAL_SESSION_GROUP_SLOT_TABLE, (r) => r.matchKey === matchKey).slot;
 }

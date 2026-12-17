@@ -101,6 +101,9 @@ import type {
 import {
   decideTerminalPaneAttach,
   decideTerminalTabSwipe,
+  resolveTerminalSessionGroupSlot,
+  TERMINAL_WORKSPACE_RESTORE_CHIPS,
+  TERMINAL_WORKSPACE_RESTORE_TABLE,
 } from './terminal-page-policy';
 import {
   RemoteWindowDirectLaunchShield,
@@ -438,27 +441,25 @@ function TerminalPageComponent({
   const uiSession = splitVisible || workspaceLayout ? interactiveSession : (interactiveSession || activeSession || null);
   const restoredWorkspaceRef = useRef<{ workspaceId: string; sessionId: string | null } | null>(null);
   useLayoutEffect(() => {
-    if (!workspaceId || workspaceEditing) return;
-    const restored = restoredWorkspaceRef.current;
-    if (restored?.workspaceId === workspaceId && restored.sessionId === activePaneSessionId) return;
-    if (activePaneSessionId && !interactiveSession) return;
-    restoredWorkspaceRef.current = { workspaceId, sessionId: activePaneSessionId };
-    if (interactiveSession && activeSession?.id !== interactiveSession.id) onSwitchSession(interactiveSession.id);
+    const plan = TERMINAL_WORKSPACE_RESTORE_CHIPS.run(TERMINAL_WORKSPACE_RESTORE_TABLE, {
+      workspaceId,
+      workspaceEditing,
+      restoredSnapshot: restoredWorkspaceRef.current,
+      activePaneSessionId,
+      interactiveSessionId: interactiveSession?.id ?? null,
+      activeSessionId: activeSession?.id ?? null,
+    });
+    if (plan.nextSnapshot) restoredWorkspaceRef.current = plan.nextSnapshot;
+    if (plan.switchSessionId) onSwitchSession(plan.switchSessionId);
   }, [activePaneSessionId, activeSession?.id, interactiveSession, onSwitchSession, workspaceId, workspaceEditing]);
 
-  const handleCopyRuntimeSwitchSession = useCallback((sessionId: string) => {
-    onSwitchSession?.(sessionId);
-  }, [onSwitchSession]);
-  const handleCopyRuntimeSetActivePane = useCallback((paneId: string) => {
-    setActivePane(paneId);
-  }, [setActivePane]);
   const copyRuntime = useTerminalPageCopyRuntime({
     uiSessionId: uiSession?.id || null,
     activeSessionId: activeSession?.id || null,
     splitVisible,
     findPaneForSession,
-    onSwitchSession: handleCopyRuntimeSwitchSession,
-    setActivePane: handleCopyRuntimeSetActivePane,
+    onSwitchSession: useCallback((sessionId: string) => onSwitchSession?.(sessionId), [onSwitchSession]),
+    setActivePane,
     keepTerminalInputFocused: keepTerminalInputFocusedRef.current,
     sessionBufferStore,
   });
@@ -485,32 +486,21 @@ function TerminalPageComponent({
     effectiveSessionGroupSlotIds,
     sessionGroupFocusSlot,
   ), [effectiveSessionGroupSlotIds, sessionGroupFocusSlot]);
-  const resolveSessionGroupSlot = useCallback((sessionId: string): TerminalSessionGroupSlotName | null => {
-    if (effectiveSessionGroupSlotIds.top === sessionId) {
-      return 'top';
-    }
-    if (effectiveSessionGroupSlotIds.center === sessionId) {
-      return 'center';
-    }
-    if (effectiveSessionGroupSlotIds.bottom === sessionId) {
-      return 'bottom';
-    }
-    return null;
-  }, [effectiveSessionGroupSlotIds]);
-  const sessionGroupViewportSlotSessions = useMemo(() => ({
-    slots: {
-      top: sessionGroupViewportProjection.slots.top
-        ? sessions.find((session) => session.id === sessionGroupViewportProjection.slots.top) || null
-        : null,
-      center: sessionGroupViewportProjection.slots.center
-        ? sessions.find((session) => session.id === sessionGroupViewportProjection.slots.center) || null
-        : null,
-      bottom: sessionGroupViewportProjection.slots.bottom
-        ? sessions.find((session) => session.id === sessionGroupViewportProjection.slots.bottom) || null
-        : null,
-    },
-    visible: sessionGroupViewportProjection.visible,
-  }), [sessionGroupViewportProjection, sessions]);
+  const resolveSessionGroupSlot = useCallback(
+    (sessionId: string): TerminalSessionGroupSlotName | null => resolveTerminalSessionGroupSlot(effectiveSessionGroupSlotIds, sessionId),
+    [effectiveSessionGroupSlotIds],
+  );
+  const sessionGroupViewportSlotSessions = useMemo(() => {
+    const findById = (id: string | null) => (id ? sessions.find((s) => s.id === id) || null : null);
+    return {
+      slots: {
+        top: findById(sessionGroupViewportProjection.slots.top),
+        center: findById(sessionGroupViewportProjection.slots.center),
+        bottom: findById(sessionGroupViewportProjection.slots.bottom),
+      },
+      visible: sessionGroupViewportProjection.visible,
+    };
+  }, [sessionGroupViewportProjection, sessions]);
   const renderedPaneSessions = useMemo(() => (
     splitVisible
       ? visiblePaneEntries

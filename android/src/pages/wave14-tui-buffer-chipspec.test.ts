@@ -6,8 +6,11 @@ import {
   LIVE_TUI_PROFILE_RESTORE_TAB_TABLE,
   LIVE_TUI_PROFILE_SAVE_TAB_CHIPS,
   LIVE_TUI_PROFILE_SAVE_TAB_TABLE,
+  APP_DEEP_LINK_SESSION_ROUTE_CHIPS,
+  APP_DEEP_LINK_SESSION_ROUTE_TABLE,
   LIVE_TUI_TOOL_ACTION_ROUTE_CHIPS,
   LIVE_TUI_TOOL_ACTION_ROUTE_TABLE,
+  type AppDeepLinkSessionRouteRow,
   type LiveTuiHostSourceProjectionRow,
   type LiveTuiProfileRestoreTabRow,
   type LiveTuiProfileSaveTabRow,
@@ -295,5 +298,33 @@ describe('Wave 14 Android LiveTuiRuntime & SessionBufferHelpers Chip Spec Confor
     expect(
       BUFFER_FULL_TAIL_AUTHORITY_CHIPS.run(customAuthorityTable, fullTailInput),
     ).toBe(false);
+  });
+
+  it('evaluates APP_DEEP_LINK_SESSION_ROUTE_CHIPS and proves Cold-Table swap flips route & warning title', () => {
+    expect(Object.isFrozen(APP_DEEP_LINK_SESSION_ROUTE_TABLE)).toBe(true);
+    expect(APP_DEEP_LINK_SESSION_ROUTE_CHIPS.inspect().execution).toHaveLength(2);
+    const missingInput = {
+      targetKey: ' 127.0.0.1:7681 ',
+      channelId: ' ch-1 ',
+      sessionName: ' main ',
+      matchingSessionId: null,
+      matchingHostFound: false,
+    };
+    expect(APP_DEEP_LINK_SESSION_ROUTE_CHIPS.run(APP_DEEP_LINK_SESSION_ROUTE_TABLE, missingInput)).toEqual({
+      action: 'warn-missing-channel-session',
+      targetKey: '127.0.0.1:7681',
+      sessionName: 'main',
+      matchingSessionId: null,
+      warningTitle: '会话不可用',
+      warningMessage: '未找到目标 127.0.0.1:7681 的会话 main。',
+    });
+    const swappedTable: readonly AppDeepLinkSessionRouteRow[] = Object.freeze(
+      APP_DEEP_LINK_SESSION_ROUTE_TABLE.map((row): AppDeepLinkSessionRouteRow =>
+        row.action === 'warn-missing-channel-session'
+          ? { ...row, action: 'ignore-empty', warningTitle: '已静音' }
+          : row,
+      ),
+    );
+    expect(APP_DEEP_LINK_SESSION_ROUTE_CHIPS.run(swappedTable, missingInput).action).toBe('ignore-empty');
   });
 });

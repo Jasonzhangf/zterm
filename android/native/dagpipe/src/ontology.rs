@@ -186,6 +186,11 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("Graph", "id", "DAGPipe", "inspectDagpipe", "dagpipe", false),
     ObjectRule::new("AndroidNetworkRetirePolicy", "policyId", "phase2_core::ANDROID_NETWORK_RETIRE_TABLE", "ConnectionSnapshot", "connection_service", false),
     ObjectRule::new("AndroidSendAdmissionPolicy", "policyId", "phase2_core::ANDROID_SEND_ADMISSION_TABLE", "ConnectionSnapshot", "connection_service", false),
+    ObjectRule::new("AppDeepLinkSessionRoutePolicy", "targetKey", "live-tui-runtime-chips", "App", "live_tui_runtime_chips", false),
+    ObjectRule::new("TerminalWorkspaceRestorePolicy", "workspaceId", "terminal-page-policy", "TerminalPage", "terminal_page_policy", false),
+    ObjectRule::new("TerminalSessionGroupSlotLookup", "sessionId", "terminal-page-policy", "TerminalPage", "terminal_page_policy", false),
+    ObjectRule::new("RemoteWindowControllerDispositionPolicy", "targetId", "remote-window-overlay-projection-policy", "RemoteWindowOverlayController", "remote_window_overlay_projection_policy", false),
+    ObjectRule::new("TerminalFollowScrollTargetPolicy", "sessionId", "terminal-view-policy", "TerminalView", "terminal_view_policy", false),
 ];
 
 #[rustfmt::skip]
@@ -361,6 +366,11 @@ pub const RELATIONS: &[RelationRule] = &[
     RelationRule { from: "ClientApp", relation: "exposes", to: "Graph", cardinality: "1..*", direction: "forward" },
     RelationRule { from: "ConnectionTarget", relation: "owns", to: "AndroidNetworkRetirePolicy", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "ConnectionTarget", relation: "owns", to: "AndroidSendAdmissionPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "ClientApp", relation: "routes_deep_link_session_via", to: "AppDeepLinkSessionRoutePolicy", cardinality: "0..16", direction: "downward" },
+    RelationRule { from: "WorkspaceFlow", relation: "restores_workspace_session_via", to: "TerminalWorkspaceRestorePolicy", cardinality: "0..4", direction: "downward" },
+    RelationRule { from: "TerminalSessionChannel", relation: "looks_up_group_slot_via", to: "TerminalSessionGroupSlotLookup", cardinality: "0..4", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "disposes_controller_close_pick_via", to: "RemoteWindowControllerDispositionPolicy", cardinality: "0..16", direction: "downward" },
+    RelationRule { from: "BufferWindow", relation: "resolves_follow_scroll_target_via", to: "TerminalFollowScrollTargetPolicy", cardinality: "1..1", direction: "downward" },
 ];
 
 macro_rules! bridge_op {
@@ -1181,8 +1191,8 @@ mod tests {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 15);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 171);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 170);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 176);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 175);
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 18);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 15);
 

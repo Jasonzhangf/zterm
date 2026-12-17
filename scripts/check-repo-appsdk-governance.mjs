@@ -90,6 +90,10 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
 export const COMPILE_TIME_CHIP_JS_FILES = [
   "packages/runtime-contracts/src/operators/chips.ts",
   "packages/shared/src/fsm/chips.ts",
+  "android/src/live-tui-runtime-chips.ts",
+  "android/src/pages/terminal-page-policy.ts",
+  "android/src/components/terminal/remote-window-overlay-projection-policy.ts",
+  "android/src/components/terminal-view-policy.ts",
   "mac/src/operators/mac-remote-window-client-chips.ts",
   "mac/src/operators/mac-remote-window-stage-chips.ts",
   "win/src/operators/workspace-target-chips.ts",
