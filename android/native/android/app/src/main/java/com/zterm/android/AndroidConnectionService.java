@@ -531,7 +531,9 @@ public class AndroidConnectionService extends Service {
             if (!Objects.equals(activeDefaultNetwork, network)) return;
             boolean hasVpn = capabilities != null
                 && capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
-            if (hasVpn == activeNetworkHasVpn) return;
+            if (hasVpn == activeNetworkHasVpn) {
+                return;
+            }
             activeNetworkHasVpn = hasVpn;
             notifyNetworkTopologyChange(hasVpn ? "vpn-overlay-added" : "vpn-overlay-removed");
         });
@@ -1414,7 +1416,6 @@ public class AndroidConnectionService extends Service {
             if (relayCandidate != null) {
                 runCandidate(relayCandidate, candidateTimeouts, candidateSockets, candidateDiagnostics);
             }
-            processPendingDirectOpenFailures(candidateTimeouts, candidateSockets, candidateDiagnostics);
         }
 
         private void commitCandidate(RouteCandidateDiagnostic diagnostic, RouteCandidate candidate) {
@@ -1631,22 +1632,35 @@ public class AndroidConnectionService extends Service {
 
                     private boolean isOwnedRtc() {
                         AndroidRtcTransportBackend me = self();
-                        return me != null && (rtcBackend == me
-                            || candidateRtcBackends.get(diagnostic.candidateId) == me);
+                        return me != null && (rtcBackend == me || candidateRtcBackends.get(diagnostic.candidateId) == me);
+                    }
+
+                    private boolean isLiveRtcEpoch(boolean requireActiveBackend) {
+                        return !stopped && generation != null && transportNetworkGeneration == networkEpoch
+                            && (requireActiveBackend ? rtcBackend == self() : isOwnedRtc());
+                    }
+
+                    private void dispatchRtcCallback(boolean syncEligible, Runnable work) {
+                        if (syncEligible && openingSynchronously[0]) work.run();
+                        else workerHandler.post(work);
+                    }
+
+                    private void failUncommittedOrActiveRtc(String code, String msg) {
+                        if (committedCandidate == null || !committedCandidate.candidateId.equals(diagnostic.candidateId)) {
+                            if (rtcBackend == self()) rtcBackend = null;
+                            candidateFailure(code, msg, diagnostic, candidateTimeouts, candidateSockets, candidateDiagnostics);
+                        } else {
+                            transportFailure(code, msg);
+                        }
                     }
 
                     @Override
                     public void onRtcOpen() {
                         workerHandler.post(() -> {
-                            if (stopped || !isOwnedRtc() || generation == null
-                                || transportNetworkGeneration != networkEpoch) {
-                                return;
-                            }
+                            if (!isLiveRtcEpoch(false)) return;
                             if (committedCandidate != null || (rtcBackend != null && rtcBackend != self())) {
                                 AndroidRtcTransportBackend loser = candidateRtcBackends.remove(diagnostic.candidateId);
-                                if (loser != null) {
-                                    loser.closeQuietly("rtc lost race");
-                                }
+                                if (loser != null) loser.closeQuietly("rtc lost race");
                                 return;
                             }
                             rtcBackend = self();
@@ -1658,21 +1672,14 @@ public class AndroidConnectionService extends Service {
                     @Override
                     public void onRtcFlowChanged(long bufferedBytes) {
                         workerHandler.post(() -> {
-                            if (stopped || rtcBackend != self() || generation == null
-                                || transportNetworkGeneration != networkEpoch) {
-                                return;
-                            }
-                            handleRtcFlowChanged(bufferedBytes, System.currentTimeMillis());
+                            if (isLiveRtcEpoch(true)) handleRtcFlowChanged(bufferedBytes, System.currentTimeMillis());
                         });
                     }
 
                     @Override
                     public void onRtcText(String text) {
                         workerHandler.post(() -> {
-                            if (stopped || rtcBackend != self() || generation == null
-                                || transportNetworkGeneration != networkEpoch) {
-                                return;
-                            }
+                            if (!isLiveRtcEpoch(true)) return;
                             try {
                                 handleServerText(text, null);
                             } catch (JSONException | IllegalArgumentException error) {
@@ -1683,71 +1690,30 @@ public class AndroidConnectionService extends Service {
 
                     @Override
                     public void onRtcError(String message) {
-                        Runnable handle = () -> {
-                            if (stopped || !isOwnedRtc() || generation == null
-                                || transportNetworkGeneration != networkEpoch) {
-                                return;
-                            }
-                            if (committedCandidate == null
-                                || !committedCandidate.candidateId.equals(diagnostic.candidateId)) {
-                                if (rtcBackend == self()) {
-                                    rtcBackend = null;
-                                }
-                                candidateFailure("rtc", message, diagnostic,
-                                    candidateTimeouts, candidateSockets, candidateDiagnostics);
-                                return;
-                            }
-                            transportFailure("rtc", message);
-                        };
-                        if (openingSynchronously[0]) {
-                            handle.run();
-                        } else {
-                            workerHandler.post(handle);
-                        }
+                        dispatchRtcCallback(true, () -> {
+                            if (isLiveRtcEpoch(false)) failUncommittedOrActiveRtc("rtc", message);
+                        });
                     }
 
                     @Override
                     public void onRtcClosed(int code, String reason) {
-                        Runnable handle = () -> {
-                            if (stopped || !isOwnedRtc() || generation == null
-                                || transportNetworkGeneration != networkEpoch) {
-                                return;
-                            }
+                        dispatchRtcCallback(true, () -> {
+                            if (!isLiveRtcEpoch(false)) return;
                             if (isAuthRtcClose(code, reason)) {
                                 authFailure("auth-close-" + code, reason == null ? "rtc signaling auth closed" : reason);
-                            } else if (committedCandidate == null
-                                || !committedCandidate.candidateId.equals(diagnostic.candidateId)) {
-                                if (rtcBackend == self()) {
-                                    rtcBackend = null;
-                                }
-                                candidateFailure("rtc-closed-" + code,
-                                    reason == null ? "rtc closed" : reason,
-                                    diagnostic,
-                                    candidateTimeouts, candidateSockets, candidateDiagnostics);
                             } else {
-                                transportFailure("rtc-closed-" + code, reason);
+                                failUncommittedOrActiveRtc("rtc-closed-" + code, reason == null ? "rtc closed" : reason);
                             }
-                        };
-                        if (openingSynchronously[0]) {
-                            handle.run();
-                        } else {
-                            workerHandler.post(handle);
-                        }
+                        });
                     }
 
                     @Override
                     public void onRtcSelectedIcePair(String json) {
                         workerHandler.post(() -> {
-                            if (stopped || rtcBackend != self() || generation == null
-                                || transportNetworkGeneration != networkEpoch) {
-                                return;
-                            }
+                            if (!isLiveRtcEpoch(true)) return;
                             stateMachine.dispatch(AndroidConnectionServiceEvent.transportResolved(
-                                generation,
-                                candidate.path,
-                                resolvedRelayTransportFor(candidate),
-                                endpointFor(candidate),
-                                json), System.currentTimeMillis());
+                                generation, candidate.path, resolvedRelayTransportFor(candidate),
+                                endpointFor(candidate), json), System.currentTimeMillis());
                         });
                     }
                 });
@@ -1830,24 +1796,18 @@ public class AndroidConnectionService extends Service {
                     return;
                 }
             }
-            String signal = appendQuery(target.signalUrl, "hostId", rtcHostId);
+            String token = target.signalUrlFromRelay ? target.signalToken : target.authToken;
+            String signal = buildSignalingUrl(rtcHostId, "-", token);
+            candidates.add(new RouteCandidate(path.wireName(), signal, true, signal, servers, policy));
+        }
+
+        private String buildSignalingUrl(String rtcHostId, String deviceIdJoiner, String token) {
+            String url = appendQuery(target.signalUrl, "hostId", rtcHostId);
             if (nonEmpty(target.relayDeviceId)) {
-                // Use a unique per-attempt deviceId suffix so closing a timed-out
-                // rtc-direct signaling socket can never emit a colliding relay-peer-close
-                // that kills the newly-opened rtc-relay peer on the daemon.
-                String attemptDeviceId = target.relayDeviceId + "-"
-                    + UUID.randomUUID().toString().substring(0, 8);
-                signal = appendQuery(signal, "deviceId", attemptDeviceId);
+                url = appendQuery(url, "deviceId",
+                    target.relayDeviceId + deviceIdJoiner + UUID.randomUUID().toString().substring(0, 8));
             }
-            if (target.signalUrlFromRelay) {
-                if (nonEmpty(target.signalToken)) {
-                    signal = appendQuery(signal, "token", target.signalToken);
-                }
-            } else if (nonEmpty(target.authToken)) {
-                signal = appendQuery(signal, "token", target.authToken);
-            }
-            candidates.add(new RouteCandidate(path.wireName(), signal, true, signal,
-                servers, policy));
+            return nonEmpty(token) ? appendQuery(url, "token", token) : url;
         }
 
         private RouteCandidate buildWsRelayCandidate() {
@@ -1855,16 +1815,7 @@ public class AndroidConnectionService extends Service {
             if (!target.signalUrlFromRelay || !nonEmpty(target.signalUrl) || !nonEmpty(rtcHostId)) {
                 return null;
             }
-            String url = appendQuery(target.signalUrl, "hostId", rtcHostId);
-            if (nonEmpty(target.relayDeviceId)) {
-                String attemptDeviceId = target.relayDeviceId + "-ws-"
-                    + UUID.randomUUID().toString().substring(0, 8);
-                url = appendQuery(url, "deviceId", attemptDeviceId);
-            }
-            if (nonEmpty(target.signalToken)) {
-                url = appendQuery(url, "token", target.signalToken);
-            }
-            return new RouteCandidate("ws-relay", url);
+            return new RouteCandidate("ws-relay", buildSignalingUrl(rtcHostId, "-ws-", target.signalToken));
         }
 
         private String rtcHostId() {
@@ -1999,19 +1950,25 @@ public class AndroidConnectionService extends Service {
             return out.toString();
         }
 
+    private RouteCandidateDiagnostic liveSocketDiagnostic(WebSocket webSocket) {
+        if (stopped || generation == null || transportNetworkGeneration != networkEpoch) return null;
+        return diagnosticForSocket(webSocket);
+    }
+
+    private void handleSocketAuthRejection(String authCode, String message, RouteCandidateDiagnostic diagnostic) {
+        if (!nonEmpty(target.authToken) && hasRelayFallbackCandidate()) {
+            candidateFailure("websocket-auth-required", message, diagnostic,
+                candidateTimeouts, candidateSockets, candidateDiagnostics);
+        } else {
+            authFailure(authCode, message);
+        }
+    }
+
     @Override
     public void onOpen(WebSocket webSocket, Response response) {
         workerHandler.post(() -> {
-            if (stopped || generation == null
-                || transportNetworkGeneration != networkEpoch) {
-                closeQuietly(webSocket);
-                return;
-            }
-            RouteCandidateDiagnostic diagnostic = diagnosticForSocket(webSocket);
-            if (diagnostic == null) {
-                closeQuietly(webSocket);
-                return;
-            }
+            RouteCandidateDiagnostic diagnostic = liveSocketDiagnostic(webSocket);
+            if (diagnostic == null) { closeQuietly(webSocket); return; }
             sendCandidateHello(webSocket, diagnostic.candidateId);
         });
     }
@@ -2019,17 +1976,12 @@ public class AndroidConnectionService extends Service {
     @Override
     public void onMessage(WebSocket webSocket, String text) {
         workerHandler.post(() -> {
-            if (stopped || generation == null
-                || transportNetworkGeneration != networkEpoch) {
-                return;
-            }
-            RouteCandidateDiagnostic diag = diagnosticForSocket(webSocket);
+            RouteCandidateDiagnostic diag = liveSocketDiagnostic(webSocket);
             if (diag == null) return;
             try {
                 handleServerText(text, webSocket);
             } catch (JSONException | IllegalArgumentException error) {
-                if (committedCandidate == null
-                    || !committedCandidate.candidateId.equals(diag.candidateId)) {
+                if (committedCandidate == null || !committedCandidate.candidateId.equals(diag.candidateId)) {
                     candidateFailure("invalid-mux-frame", String.valueOf(error.getMessage()),
                         diag, candidateTimeouts, candidateSockets, candidateDiagnostics);
                 } else {
@@ -2042,13 +1994,9 @@ public class AndroidConnectionService extends Service {
     @Override
     public void onMessage(WebSocket webSocket, ByteString bytes) {
         workerHandler.post(() -> {
-            if (stopped || generation == null
-                || transportNetworkGeneration != networkEpoch) {
-                return;
+            if (liveSocketDiagnostic(webSocket) != null) {
+                transportFailure("binary-server-frame-not-supported", "mux server frames must be JSON text");
             }
-            if (diagnosticForSocket(webSocket) == null) return;
-            transportFailure("binary-server-frame-not-supported",
-                "mux server frames must be JSON text");
         });
     }
 
@@ -2057,23 +2005,13 @@ public class AndroidConnectionService extends Service {
         final String message = throwable == null ? "websocket failure" : String.valueOf(throwable.getMessage());
         final int httpCode = response != null ? response.code() : 0;
         workerHandler.post(() -> {
-            if (stopped || generation == null || transportNetworkGeneration != networkEpoch) {
-                return;
-            }
-            RouteCandidateDiagnostic diagnostic = diagnosticForSocket(webSocket);
+            RouteCandidateDiagnostic diagnostic = liveSocketDiagnostic(webSocket);
             if (diagnostic == null) return;
-            // Auth failure from HTTP 401/403 response body
             if (httpCode == 401 || httpCode == 403) {
-                if (!nonEmpty(target.authToken) && hasRelayFallbackCandidate()) {
-                    candidateFailure("websocket-auth-required", message, diagnostic,
-                        candidateTimeouts, candidateSockets, candidateDiagnostics);
-                    return;
-                }
-                authFailure("auth-http-" + httpCode, message);
+                handleSocketAuthRejection("auth-http-" + httpCode, message, diagnostic);
                 return;
             }
-            candidateFailure("websocket", message, diagnostic,
-                candidateTimeouts, candidateSockets, candidateDiagnostics);
+            candidateFailure("websocket", message, diagnostic, candidateTimeouts, candidateSockets, candidateDiagnostics);
         });
     }
 
@@ -2081,23 +2019,13 @@ public class AndroidConnectionService extends Service {
     public void onClosed(WebSocket webSocket, int code, String reason) {
         final String reasonText = reason == null ? "closed" : reason;
         workerHandler.post(() -> {
-            if (stopped || generation == null || transportNetworkGeneration != networkEpoch) {
-                return;
-            }
-            RouteCandidateDiagnostic diagnostic = diagnosticForSocket(webSocket);
+            RouteCandidateDiagnostic diagnostic = liveSocketDiagnostic(webSocket);
             if (diagnostic == null) return;
-            // Auth close codes: 4001=bridge token, 4003=auth, 4401=unauthorized, 4403=forbidden
             if (isAuthRtcClose(code, reasonText)) {
-                if (!nonEmpty(target.authToken) && hasRelayFallbackCandidate()) {
-                    candidateFailure("websocket-auth-required", reasonText, diagnostic,
-                        candidateTimeouts, candidateSockets, candidateDiagnostics);
-                    return;
-                }
-                authFailure("auth-close-" + code, reasonText);
+                handleSocketAuthRejection("auth-close-" + code, reasonText, diagnostic);
                 return;
             }
-            candidateFailure("websocket-closed", reasonText, diagnostic,
-                candidateTimeouts, candidateSockets, candidateDiagnostics);
+            candidateFailure("websocket-closed", reasonText, diagnostic, candidateTimeouts, candidateSockets, candidateDiagnostics);
         });
     }
 
@@ -2319,26 +2247,20 @@ public class AndroidConnectionService extends Service {
                 generation, pongNow), pongNow);
         }
 
+        private void failMuxHandshake(WebSocket webSocket, String code, String message) {
+            if (webSocket == null) transportFailure(code, message);
+            else candidateFailure(code, message, diagnosticForSocket(webSocket), candidateTimeouts, candidateSockets, candidateDiagnostics);
+        }
+
         private void handleMuxReady(JSONObject payload, WebSocket webSocket) throws JSONException {
             if (payload.optInt("version", -1) != MUX_PROTOCOL_VERSION) {
-                if (webSocket == null) {
-                    transportFailure("mux-version", "unsupported mux protocol version");
-                    return;
-                }
-                candidateFailure("mux-version", "unsupported mux protocol version",
-                    diagnosticForSocket(webSocket), candidateTimeouts, candidateSockets, candidateDiagnostics);
+                failMuxHandshake(webSocket, "mux-version", "unsupported mux protocol version");
                 return;
             }
             JSONObject capabilities = payload.optJSONObject("capabilities");
-            if (capabilities == null
-                || capabilities.optBoolean("channelEnvelope", false) == false
-                || capabilities.optBoolean("targetMessages", false) == false) {
-                if (webSocket == null) {
-                    transportFailure("mux-capabilities", "mux capabilities missing");
-                    return;
-                }
-                candidateFailure("mux-capabilities", "mux capabilities missing",
-                    diagnosticForSocket(webSocket), candidateTimeouts, candidateSockets, candidateDiagnostics);
+            if (capabilities == null || !capabilities.optBoolean("channelEnvelope", false)
+                || !capabilities.optBoolean("targetMessages", false)) {
+                failMuxHandshake(webSocket, "mux-capabilities", "mux capabilities missing");
                 return;
             }
             RouteCandidateDiagnostic active = webSocket != null
@@ -2528,23 +2450,17 @@ public class AndroidConnectionService extends Service {
             long rtcCtrlBuffered = rtcCtrlOpen ? currentRtc.bufferedAmount(AndroidRtcTransportBackend.LANE_CONTROL) : 0L;
             AndroidRouteDecisionEngine.SendAdmissionAction admission =
                 AndroidRouteDecisionEngine.decideSendAdmission(
-                    AndroidRouteDecisionEngine.DEFAULT_SEND_ADMISSION_TABLE,
-                    SEND_FLOW_HIGH_WATER_BYTES,
-                    stopped,
-                    requireOpenedChannel,
-                    hasSafeCh,
+                    AndroidRouteDecisionEngine.DEFAULT_SEND_ADMISSION_TABLE, SEND_FLOW_HIGH_WATER_BYTES,
+                    stopped, requireOpenedChannel, hasSafeCh,
                     hasSafeCh && desiredChannels.containsKey(safeChannelId),
-                    hasSafeCh && isChannelOpened(channelId),
-                    isChannelInputSendable(channelId, frame),
+                    hasSafeCh && isChannelOpened(channelId), isChannelInputSendable(channelId, frame),
                     current != null || currentRtc != null,
                     generation != null && transportNetworkGeneration == networkEpoch && isMuxReady(),
                     source != null && source.type == AndroidConnectionCommand.Type.CLOSE_CHANNEL,
                     !sendRetryPending && !sendStalled && retryDeferredFrames.isEmpty(),
                     AndroidRtcTransportBackend.LANE_CONTROL.equals(pendingLane),
                     AndroidRtcTransportBackend.LANE_BULK.equals(retryPendingLane),
-                    rtcCtrlOpen,
-                    rtcCtrlBuffered
-                );
+                    rtcCtrlOpen, rtcCtrlBuffered);
             switch (admission) {
                 case REJECT_TARGET_STOPPED:
                     publishFrameRejected(source, "frame-dropped-transport-retired", "target stopped");
@@ -2700,110 +2616,95 @@ public class AndroidConnectionService extends Service {
             syncRetryPendingOwner();
         }
 
+        private void rescheduleSendAttempt(
+            String lane, JSONObject frame, String channelId, AndroidConnectionCommand source,
+            boolean requireOpenedChannel, SendGate gate, WebSocket retrySocket,
+            AndroidRtcTransportBackend retryRtcBackend, String retryGeneration,
+            long retryNetworkGeneration, Long nextEpoch, int nextAttempt
+        ) {
+            setRetryPending(lane);
+            scheduleSendRetry(() -> attemptSendWithRetry(
+                frame, channelId, source, requireOpenedChannel, gate, retrySocket,
+                retryRtcBackend, retryGeneration, retryNetworkGeneration, nextEpoch, nextAttempt));
+        }
+
+        private void failWebSocketSendAfterMaxRetries(
+            JSONObject frame, String channelId, AndroidConnectionCommand source,
+            boolean requireOpenedChannel, SendGate gate, Long retryLifecycleEpoch, String message
+        ) {
+            clearRetryPending();
+            parkCurrentAndDeferredForReconnect(new DeferredSend(
+                frame, channelId, source, requireOpenedChannel, retryLifecycleEpoch, gate));
+            transportFailure("websocket-send", message);
+        }
+
         private void attemptSendWithRetry(
-            JSONObject frame,
-            String channelId,
-            AndroidConnectionCommand source,
-            boolean requireOpenedChannel,
-            SendGate gate,
-            WebSocket retrySocket,
-            AndroidRtcTransportBackend retryRtcBackend,
-            String retryGeneration,
-            long retryNetworkGeneration,
-            Long retryLifecycleEpoch,
-            int attempt
+            JSONObject frame, String channelId, AndroidConnectionCommand source,
+            boolean requireOpenedChannel, SendGate gate, WebSocket retrySocket,
+            AndroidRtcTransportBackend retryRtcBackend, String retryGeneration,
+            long retryNetworkGeneration, Long retryLifecycleEpoch, int attempt
         ) {
             String safeRetryChannelId = channelId == null ? null : channelId.trim();
+            boolean hasSafeChannel = safeRetryChannelId != null && !safeRetryChannelId.isEmpty();
             Long currentLifecycleEpoch = channelLifecycleEpoch(channelId);
-            boolean channelRetired = safeRetryChannelId != null && !safeRetryChannelId.isEmpty()
-                && !java.util.Objects.equals(retryLifecycleEpoch, currentLifecycleEpoch);
-            if (stopped || channelRetired
+            boolean channelRetired = hasSafeChannel && !java.util.Objects.equals(retryLifecycleEpoch, currentLifecycleEpoch);
+            boolean transportInvalid = stopped
                 || (socket != retrySocket || rtcBackend != retryRtcBackend)
-                || generation == null
-                || !retryGeneration.equals(generation)
+                || generation == null || !retryGeneration.equals(generation)
                 || retryNetworkGeneration != transportNetworkGeneration
                 || retryNetworkGeneration != networkEpoch
                 || (gate == SendGate.MUX_READY && !isMuxReady())
-                || (currentLifecycleEpoch != null && requireOpenedChannel
-                    && !isChannelOpened(safeRetryChannelId))) {
-                clearRetryPendingForLane(resolveClientFrameLane(frame));
-                if (channelRetired) {
-                    if (retryLifecycleEpoch != null) {
-                        removeDeferredFramesForChannel(safeRetryChannelId);
-                        return;
-                    }
-                    if (safeRetryChannelId != null && !safeRetryChannelId.isEmpty()
-                        && requireOpenedChannel
-                        && currentLifecycleEpoch != null
-                        && !desiredChannels.containsKey(safeRetryChannelId)) {
-                        removeDeferredFramesForChannel(safeRetryChannelId);
-                        return;
-                    }
-                    parkCurrentAndDeferredForReconnect(new DeferredSend(
-                        frame, channelId, source, requireOpenedChannel,
-                        currentLifecycleEpoch, gate));
-                    return;
-                }
-                if (safeRetryChannelId != null && !safeRetryChannelId.isEmpty()
-                    && requireOpenedChannel
-                    && currentLifecycleEpoch != null
-                    && !desiredChannels.containsKey(safeRetryChannelId)) {
-                    removeDeferredFramesForChannel(safeRetryChannelId);
-                    return;
-                }
-                parkCurrentAndDeferredForReconnect(new DeferredSend(
-                    frame, channelId, source, requireOpenedChannel,
-                    retryLifecycleEpoch, gate));
-                return;
-            }
-            if (!isChannelInputSendable(safeRetryChannelId, frame)) {
-                clearRetryPending();
-                holdUnreadyInput(safeRetryChannelId, frame, source);
-                return;
-            }
+                || (currentLifecycleEpoch != null && requireOpenedChannel && !isChannelOpened(safeRetryChannelId));
+            boolean undesiredOpenedChannel = hasSafeChannel && requireOpenedChannel
+                && currentLifecycleEpoch != null && !desiredChannels.containsKey(safeRetryChannelId);
             final String lane = resolveClientFrameLane(frame);
             final boolean rtcLaneOpen = retryRtcBackend != null && retryRtcBackend.isOpen(lane);
-            final long rtcLaneBuffered = retryRtcBackend != null
-                ? retryRtcBackend.bufferedAmount(lane) : 0L;
-            // A clear control lane may bypass a parked bulk-lane retry, but the
-            // bypass is admission-only: it must not consume, clear, or reschedule
-            // the parked bulk frame.
-            final boolean bypassingParkedBulkRetry =
-                AndroidRtcTransportBackend.LANE_CONTROL.equals(lane)
-                    && sendRetryPending
-                    && AndroidRtcTransportBackend.LANE_BULK.equals(retryPendingLane);
-            // Congestion admission is lane-scoped: park only the head frame of
-            // the lane whose buffered bytes are actually high. A bulk park
-            // above high water never flags a clear control lane as congested,
-            // because bufferedAmount(lane) reports only that lane's bytes.
-            if (rtcLaneOpen && isSendCongested(rtcLaneBuffered)) {
-                congestionDraining = true;
-                setRetryPending(lane);
-                scheduleSendRetry(() -> attemptSendWithRetry(
-                    frame, channelId, source, requireOpenedChannel, gate,
-                    retrySocket, retryRtcBackend, retryGeneration,
-                    retryNetworkGeneration, currentLifecycleEpoch,
-                    Math.min(attempt + 1, SEND_RETRY_MAX)));
-                return;
-            }
-            if (congestionDraining && rtcLaneOpen) {
-                if (rtcLaneBuffered > SEND_FLOW_LOW_WATER_BYTES) {
-                    if (!bypassingParkedBulkRetry) {
-                        setRetryPending(lane);
-                        scheduleSendRetry(() -> attemptSendWithRetry(
-                            frame, channelId, source, requireOpenedChannel, gate,
-                            retrySocket, retryRtcBackend, retryGeneration,
-                            retryNetworkGeneration, currentLifecycleEpoch,
-                            Math.min(attempt + 1, SEND_RETRY_MAX)));
-                        return;
-                    }
-                    // Control lane is below its own high water while a bulk retry
-                    // is parked. Send on the clear control lane without touching
-                    // the parked bulk owner's congestion state.
-                } else if (!bypassingParkedBulkRetry) {
+            final long rtcLaneBuffered = retryRtcBackend != null ? retryRtcBackend.bufferedAmount(lane) : 0L;
+            final boolean bypassingParkedBulkRetry = AndroidRtcTransportBackend.LANE_CONTROL.equals(lane)
+                && sendRetryPending && AndroidRtcTransportBackend.LANE_BULK.equals(retryPendingLane);
+
+            AndroidRouteDecisionEngine.SendRetryPrecheckAction precheck =
+                AndroidRouteDecisionEngine.decideSendRetryPrecheck(
+                    transportInvalid, channelRetired, retryLifecycleEpoch != null,
+                    undesiredOpenedChannel, isChannelInputSendable(safeRetryChannelId, frame),
+                    rtcLaneOpen, congestionDraining, bypassingParkedBulkRetry,
+                    rtcLaneBuffered, SEND_FLOW_HIGH_WATER_BYTES, SEND_FLOW_LOW_WATER_BYTES);
+
+            switch (precheck) {
+                case DROP_DEFERRED_FOR_CHANNEL:
+                    clearRetryPendingForLane(lane);
+                    removeDeferredFramesForChannel(safeRetryChannelId);
+                    return;
+                case PARK_FOR_RECONNECT_CURRENT_EPOCH:
+                case PARK_FOR_RECONNECT_RETRY_EPOCH:
+                    clearRetryPendingForLane(lane);
+                    parkCurrentAndDeferredForReconnect(new DeferredSend(
+                        frame, channelId, source, requireOpenedChannel,
+                        precheck == AndroidRouteDecisionEngine.SendRetryPrecheckAction.PARK_FOR_RECONNECT_CURRENT_EPOCH
+                            ? currentLifecycleEpoch : retryLifecycleEpoch, gate));
+                    return;
+                case HOLD_UNREADY_INPUT:
+                    clearRetryPending();
+                    holdUnreadyInput(safeRetryChannelId, frame, source);
+                    return;
+                case DEFER_HIGH_WATER_CONGESTION:
+                    congestionDraining = true;
+                    rescheduleSendAttempt(lane, frame, channelId, source, requireOpenedChannel, gate,
+                        retrySocket, retryRtcBackend, retryGeneration, retryNetworkGeneration,
+                        currentLifecycleEpoch, Math.min(attempt + 1, SEND_RETRY_MAX));
+                    return;
+                case DEFER_DRAINING_ABOVE_LOW_WATER:
+                    rescheduleSendAttempt(lane, frame, channelId, source, requireOpenedChannel, gate,
+                        retrySocket, retryRtcBackend, retryGeneration, retryNetworkGeneration,
+                        currentLifecycleEpoch, Math.min(attempt + 1, SEND_RETRY_MAX));
+                    return;
+                case SEND_AND_CLEAR_DRAINING:
                     congestionDraining = false;
-                }
+                    break;
+                default:
+                    break;
             }
+
             try {
                 boolean sent = retryRtcBackend != null
                     ? retryRtcBackend.sendText(frame.toString(), lane)
@@ -2817,45 +2718,20 @@ public class AndroidConnectionService extends Service {
                         clearRetryPendingForLane(lane);
                     }
                     consumeSuccessfulRetryFrame(frame, safeRetryChannelId);
-                    if (wasStalled) {
-                        publishCurrentTransportFlow(System.currentTimeMillis());
-                    }
-                    if (bypassingParkedBulkRetry) {
-                        // Admission-only bypass: leave the parked bulk retry as
-                        // the sole owner of bulk queue resumption.
-                        return;
-                    }
-                    java.util.ArrayDeque<JSONObject> sameChannelQueue =
-                        safeRetryChannelId == null || safeRetryChannelId.isEmpty()
-                            ? null : pendingFrames.get(safeRetryChannelId);
-                    if (!isChannelLifecycleFrame(frame)
-                        && sameChannelQueue != null && !sameChannelQueue.isEmpty()) {
-                        if (drainingPendingFrames.contains(safeRetryChannelId)) {
-                            // The active drain owns this channel's remaining FIFO.
-                            return;
-                        }
+                    if (wasStalled) publishCurrentTransportFlow(System.currentTimeMillis());
+                    if (bypassingParkedBulkRetry) return;
+                    java.util.ArrayDeque<JSONObject> sameChannelQueue = hasSafeChannel ? pendingFrames.get(safeRetryChannelId) : null;
+                    if (!isChannelLifecycleFrame(frame) && sameChannelQueue != null && !sameChannelQueue.isEmpty()) {
+                        if (drainingPendingFrames.contains(safeRetryChannelId)) return;
                         drainPendingFrames(safeRetryChannelId);
                     }
-                    if (sendRetryPending) {
-                        return;
-                    }
+                    if (sendRetryPending) return;
                     DeferredSend deferred = pollDeferredFrame();
                     if (deferred != null) {
-                        attemptSendWithRetry(
-                            deferred.frame,
-                            deferred.channelId,
-                            deferred.source,
-                            deferred.requireOpenedChannel,
-                            deferred.gate,
-                            retrySocket,
-                            retryRtcBackend,
-                            retryGeneration,
-                            retryNetworkGeneration,
-                                deferred.lifecycleEpoch,
-                                1
-                            );
-                    } else if (safeRetryChannelId != null && !safeRetryChannelId.isEmpty()
-                        && !isChannelLifecycleFrame(frame)
+                        attemptSendWithRetry(deferred.frame, deferred.channelId, deferred.source,
+                            deferred.requireOpenedChannel, deferred.gate, retrySocket, retryRtcBackend,
+                            retryGeneration, retryNetworkGeneration, deferred.lifecycleEpoch, 1);
+                    } else if (hasSafeChannel && !isChannelLifecycleFrame(frame)
                         && !drainingPendingFrames.contains(safeRetryChannelId)) {
                         drainPendingFrames(safeRetryChannelId);
                     }
@@ -2864,89 +2740,52 @@ public class AndroidConnectionService extends Service {
             } catch (RuntimeException error) {
                 if (channelLifecycleChanged(channelId, retryLifecycleEpoch)) {
                     clearRetryPending();
-                    removeDeferredFramesForChannel(
-                        channelId == null ? null : channelId.trim());
+                    removeDeferredFramesForChannel(safeRetryChannelId);
                     return;
                 }
                 if (attempt >= SEND_RETRY_MAX) {
-                    clearRetryPending();
-                    parkCurrentAndDeferredForReconnect(new DeferredSend(
-                        frame, channelId, source, requireOpenedChannel,
-                        retryLifecycleEpoch, gate));
-                    transportFailure("websocket-send", String.valueOf(error.getMessage()));
+                    failWebSocketSendAfterMaxRetries(frame, channelId, source, requireOpenedChannel,
+                        gate, retryLifecycleEpoch, String.valueOf(error.getMessage()));
                     return;
                 }
             }
-            // OPEN but send() returned false, or a retry was attempted, is a
-            // congestion wait for RTC. It must not escalate to reconnect.
+
+            if (channelLifecycleChanged(channelId, retryLifecycleEpoch)) {
+                clearRetryPending();
+                removeDeferredFramesForChannel(safeRetryChannelId);
+                return;
+            }
             if (rtcLaneOpen) {
-                if (channelLifecycleChanged(channelId, retryLifecycleEpoch)) {
-                    clearRetryPending();
-                    removeDeferredFramesForChannel(
-                        channelId == null ? null : channelId.trim());
-                    return;
-                }
-                long currentBuffered = rtcLaneBuffered;
-                if (isSendCongested(currentBuffered)) {
+                if (isSendCongested(rtcLaneBuffered)) {
                     congestionDraining = true;
-                    setRetryPending(lane);
-                    publishTransportFlow(currentBuffered, System.currentTimeMillis());
-                    scheduleSendRetry(() -> attemptSendWithRetry(
-                        frame, channelId, source, requireOpenedChannel, gate,
-                        retrySocket, retryRtcBackend, retryGeneration,
-                        retryNetworkGeneration, channelLifecycleEpoch(channelId),
-                        Math.min(attempt + 1, SEND_RETRY_MAX)));
+                    publishTransportFlow(rtcLaneBuffered, System.currentTimeMillis());
+                    rescheduleSendAttempt(lane, frame, channelId, source, requireOpenedChannel, gate,
+                        retrySocket, retryRtcBackend, retryGeneration, retryNetworkGeneration,
+                        channelLifecycleEpoch(channelId), Math.min(attempt + 1, SEND_RETRY_MAX));
                     return;
                 }
                 if (attempt >= SEND_RETRY_MAX) {
                     clearRetryPending();
                     sendStalled = true;
-                    sendStalledBufferedBytes = currentBuffered;
+                    sendStalledBufferedBytes = rtcLaneBuffered;
                     parkStalledFrameAtHead(new DeferredSend(
-                        frame, channelId, source, requireOpenedChannel,
-                        channelLifecycleEpoch(channelId), gate));
-                    publishTransportFlow(currentBuffered, System.currentTimeMillis());
+                        frame, channelId, source, requireOpenedChannel, channelLifecycleEpoch(channelId), gate));
+                    publishTransportFlow(rtcLaneBuffered, System.currentTimeMillis());
                     return;
                 }
-                setRetryPending(lane);
-                scheduleSendRetry(() -> attemptSendWithRetry(
-                    frame, channelId, source, requireOpenedChannel, gate,
-                    retrySocket, retryRtcBackend, retryGeneration,
-                    retryNetworkGeneration, channelLifecycleEpoch(channelId),
-                    attempt + 1));
-                return;
-            }
-            if (channelLifecycleChanged(channelId, retryLifecycleEpoch)) {
-                clearRetryPending();
-                removeDeferredFramesForChannel(
-                    channelId == null ? null : channelId.trim());
+                rescheduleSendAttempt(lane, frame, channelId, source, requireOpenedChannel, gate,
+                    retrySocket, retryRtcBackend, retryGeneration, retryNetworkGeneration,
+                    channelLifecycleEpoch(channelId), attempt + 1);
                 return;
             }
             if (attempt >= SEND_RETRY_MAX) {
-                clearRetryPending();
-                parkCurrentAndDeferredForReconnect(new DeferredSend(
-                    frame, channelId, source, requireOpenedChannel,
-                    retryLifecycleEpoch, gate));
-                transportFailure(
-                    "websocket-send",
-                    "send failed after " + SEND_RETRY_MAX + " attempts");
+                failWebSocketSendAfterMaxRetries(frame, channelId, source, requireOpenedChannel,
+                    gate, retryLifecycleEpoch, "send failed after " + SEND_RETRY_MAX + " attempts");
                 return;
             }
-            setRetryPending(lane);
-            final Long scheduledLifecycleEpoch = currentLifecycleEpoch;
-            scheduleSendRetry(() -> attemptSendWithRetry(
-                frame,
-                channelId,
-                source,
-                requireOpenedChannel,
-                gate,
-                retrySocket,
-                retryRtcBackend,
-                retryGeneration,
-                retryNetworkGeneration,
-                scheduledLifecycleEpoch,
-                attempt + 1
-            ));
+            rescheduleSendAttempt(lane, frame, channelId, source, requireOpenedChannel, gate,
+                retrySocket, retryRtcBackend, retryGeneration, retryNetworkGeneration,
+                currentLifecycleEpoch, attempt + 1);
         }
 
         private boolean channelLifecycleChanged(String channelId, Long expectedEpoch) {
@@ -3551,43 +3390,31 @@ public class AndroidConnectionService extends Service {
         }
 
         void handleRtcFlowChanged(long bufferedBytes, long sampledAt) {
-            long controlBufferedBytes = rtcBackend != null
-                ? rtcBackend.bufferedAmount(AndroidRtcTransportBackend.LANE_CONTROL)
+            long aggregateBufferedBytes = rtcBackend != null ? rtcBackend.bufferedAmount() : bufferedBytes;
+            boolean bulkOwned = sendRetryPending && AndroidRtcTransportBackend.LANE_BULK.equals(retryPendingLane);
+            long ownerLaneBuffered = rtcBackend != null
+                ? rtcBackend.bufferedAmount(bulkOwned ? AndroidRtcTransportBackend.LANE_BULK : AndroidRtcTransportBackend.LANE_CONTROL)
                 : bufferedBytes;
-            // Use the backend's own aggregate so bulk falls back to control
-            // without double-counting control bytes (bufferedAmount(lane)
-            // projects bulk onto control until zterm-bulk opens).
-            long aggregateBufferedBytes = rtcBackend != null
-                ? rtcBackend.bufferedAmount()
-                : bufferedBytes;
-            boolean wasStalled = false;
-            if (sendStalled && !isSendCongested(aggregateBufferedBytes)
-                && sendStalledBufferedBytes >= 0L
-                && aggregateBufferedBytes < sendStalledBufferedBytes) {
+            AndroidRouteDecisionEngine.RtcFlowDrainAction flowAction =
+                AndroidRouteDecisionEngine.decideRtcFlowDrain(
+                    sendStalled, sendStalledBufferedBytes, aggregateBufferedBytes,
+                    congestionDraining, ownerLaneBuffered, sendRetryPending,
+                    SEND_FLOW_HIGH_WATER_BYTES, SEND_FLOW_LOW_WATER_BYTES);
+            if (flowAction == AndroidRouteDecisionEngine.RtcFlowDrainAction.UNSTALL_CLEAR_DRAIN_AND_RESUME
+                || flowAction == AndroidRouteDecisionEngine.RtcFlowDrainAction.UNSTALL_AND_RESUME
+                || flowAction == AndroidRouteDecisionEngine.RtcFlowDrainAction.UNSTALL_CLEAR_DRAIN_HOLD_RETRY
+                || flowAction == AndroidRouteDecisionEngine.RtcFlowDrainAction.UNSTALL_HOLD_RETRY) {
                 sendStalled = false;
                 sendStalledBufferedBytes = -1L;
-                wasStalled = true;
             }
-            // Decide which lane owns the active draining state. A parked bulk
-            // retry owns congestionDraining until its own lane reaches low
-            // water; a clear control lane must not clear the bulk lane's state.
-            if (congestionDraining) {
-                if (sendRetryPending
-                    && AndroidRtcTransportBackend.LANE_BULK.equals(retryPendingLane)) {
-                    long bulkBufferedBytes = rtcBackend != null
-                        ? rtcBackend.bufferedAmount(AndroidRtcTransportBackend.LANE_BULK)
-                        : bufferedBytes;
-                    if (bulkBufferedBytes <= SEND_FLOW_LOW_WATER_BYTES) {
-                        congestionDraining = false;
-                    }
-                } else if (controlBufferedBytes <= SEND_FLOW_LOW_WATER_BYTES) {
-                    // Control retry or no lane-specific retry: retain the
-                    // control-lane low-water behavior.
-                    congestionDraining = false;
-                }
+            if (flowAction == AndroidRouteDecisionEngine.RtcFlowDrainAction.UNSTALL_CLEAR_DRAIN_AND_RESUME
+                || flowAction == AndroidRouteDecisionEngine.RtcFlowDrainAction.UNSTALL_CLEAR_DRAIN_HOLD_RETRY
+                || flowAction == AndroidRouteDecisionEngine.RtcFlowDrainAction.CLEAR_DRAIN_ONLY) {
+                congestionDraining = false;
             }
             publishTransportFlow(aggregateBufferedBytes, sampledAt);
-            if (wasStalled && !sendRetryPending) {
+            if (flowAction == AndroidRouteDecisionEngine.RtcFlowDrainAction.UNSTALL_CLEAR_DRAIN_AND_RESUME
+                || flowAction == AndroidRouteDecisionEngine.RtcFlowDrainAction.UNSTALL_AND_RESUME) {
                 resumeStalledSend();
             }
         }
