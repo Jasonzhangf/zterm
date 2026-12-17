@@ -1,454 +1,510 @@
-//! DAGpipe Phase 7 operators for release promotion, update lifecycle, and
-//! observability/debug.
+//! DAGpipe Phase 7 compile-time 4-slot `#[compile_chips(typed)]` circuits for
+//! release promotion, client update lifecycle, and observability/debug sampling.
+//! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use pipeline_runtime::*;
+use appsdk_chip_compiler::compile_chips;
+use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
+use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
-use std::sync::OnceLock;
 
-const RELEASE_GRAPH_JSON: &str =
-    include_str!("../../../docs/dagpipe/release-runtime-promotion.graph.json");
-const UPDATE_GRAPH_JSON: &str =
-    include_str!("../../../docs/dagpipe/release-update-lifecycle.graph.json");
-const DEBUG_GRAPH_JSON: &str = include_str!("../../../docs/dagpipe/observability-debug.graph.json");
+pub const RELEASE_GRAPH_ID: &str = "release.runtime_promotion";
+pub const RELEASE_GRAPH_VERSION: &str = "0.2";
+pub const UPDATE_GRAPH_ID: &str = "release.update_lifecycle";
+pub const DEBUG_GRAPH_ID: &str = "observability.debug";
+pub const PHASE7_GRAPH_VERSION: &str = "0.1";
 
-fn obj(value: Value) -> Map<String, Value> {
-    match value {
-        Value::Object(map) => map,
-        _ => Map::new(),
+// ---------------------------------------------------------------------------
+// 1. Release Runtime Promotion (`release.runtime_promotion.chips`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct ReleasePromotionColdPolicy {
+    pub started_state: &'static str,
+    pub missing_expected_digest_err: &'static str,
+    pub missing_artifact_digest_err: &'static str,
+    pub digest_mismatch_err: &'static str,
+}
+
+pub const DEFAULT_RELEASE_PROMOTION_COLD_POLICY: ReleasePromotionColdPolicy =
+    ReleasePromotionColdPolicy {
+        started_state: "started",
+        missing_expected_digest_err: "release policy requires expectedSha256",
+        missing_artifact_digest_err: "release artifact digest missing",
+        digest_mismatch_err: "release artifact digest mismatch",
+    };
+
+#[derive(Debug, Clone)]
+pub struct ReleasePromotionHotInput {
+    pub artifact_name: String,
+    pub actual_sha256: String,
+    pub expected_sha256: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct VerifiedReleaseArtifact {
+    pub artifact_name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct InstalledReleaseRuntime {
+    pub artifact_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartedReleaseRuntimeReceipt {
+    pub artifact_name: String,
+    pub state: &'static str,
+}
+
+fn chip_verify_release_digest(
+    cold: &ReleasePromotionColdPolicy,
+    hot: ReleasePromotionHotInput,
+) -> Result<VerifiedReleaseArtifact, String> {
+    if hot.expected_sha256.is_empty() {
+        return Err(cold.missing_expected_digest_err.into());
     }
-}
-
-fn inputs(value: Value) -> Vec<Value> {
-    match value {
-        Value::Array(items) => items,
-        other => vec![other],
+    if hot.actual_sha256.is_empty() {
+        return Err(cold.missing_artifact_digest_err.into());
     }
-}
-
-fn get_str<'a>(object: &'a Map<String, Value>, key: &str) -> &'a str {
-    object.get(key).and_then(Value::as_str).unwrap_or("")
-}
-
-fn get_bool(object: &Map<String, Value>, key: &str) -> bool {
-    object.get(key).and_then(Value::as_bool).unwrap_or(false)
-}
-
-fn make_registry() -> Registry {
-    let mut registry = Registry::default();
-    macro_rules! register {
-        ($op:expr) => {
-            registry.register($op).expect("register operator")
-        };
+    if hot.actual_sha256 != hot.expected_sha256 {
+        return Err(cold.digest_mismatch_err.into());
     }
-    register!(ReleaseVerifyDigest);
-    register!(ReleasePromoteDaemonArtifact);
-    register!(ReleaseInstallRuntime);
-    register!(ReleaseStartRuntime);
-    register!(UpdateCheck);
-    register!(UpdateDownload);
-    register!(UpdateVerifyDownload);
-    register!(UpdateInstallClient);
-    register!(DebugAuthorize);
-    register!(DebugSample);
-    register!(DebugStore);
-    register!(DebugExport);
-    register!(DebugCleanup);
-    crate::sese_core::register_sese_operators(&mut registry);
-    registry
+    Ok(VerifiedReleaseArtifact {
+        artifact_name: hot.artifact_name,
+    })
 }
 
-fn shared_registry() -> &'static Registry {
-    static REGISTRY: OnceLock<Registry> = OnceLock::new();
-    REGISTRY.get_or_init(make_registry)
+fn chip_promote_and_install_runtime(
+    _cold: &ReleasePromotionColdPolicy,
+    verified: VerifiedReleaseArtifact,
+) -> Result<InstalledReleaseRuntime, String> {
+    Ok(InstalledReleaseRuntime {
+        artifact_name: verified.artifact_name,
+    })
 }
 
-fn release_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
-    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
-        OnceLock::new();
-    PLAN.get_or_init(|| crate::sese_core::build_cached_plan(RELEASE_GRAPH_JSON, shared_registry()))
-        .as_ref()
+fn chip_start_promoted_runtime(
+    cold: &ReleasePromotionColdPolicy,
+    installed: InstalledReleaseRuntime,
+) -> Result<StartedReleaseRuntimeReceipt, String> {
+    Ok(StartedReleaseRuntimeReceipt {
+        artifact_name: installed.artifact_name,
+        state: cold.started_state,
+    })
 }
 
-fn update_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
-    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
-        OnceLock::new();
-    PLAN.get_or_init(|| crate::sese_core::build_cached_plan(UPDATE_GRAPH_JSON, shared_registry()))
-        .as_ref()
+#[compile_chips(typed)]
+pub fn release_promotion_chips() -> impl CompositeChip<
+    ReleasePromotionColdPolicy,
+    ReleasePromotionHotInput,
+    StartedReleaseRuntimeReceipt,
+> {
+    StaticChain::bind_chips(
+        "release.runtime_promotion.chips",
+        "release_request",
+        "runtime_started",
+        [
+            Chip::new(
+                "verify_release_digest",
+                "release_request",
+                "verified_artifact",
+                Effect::Pure,
+                chip_verify_release_digest,
+            ),
+            Chip::new(
+                "promote_and_install_runtime",
+                "verified_artifact",
+                "installed_runtime",
+                Effect::Pure,
+                chip_promote_and_install_runtime,
+            ),
+            Chip::new(
+                "start_promoted_runtime",
+                "installed_runtime",
+                "runtime_started",
+                Effect::Pure,
+                chip_start_promoted_runtime,
+            ),
+        ],
+    )
 }
 
-fn debug_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
-    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
-        OnceLock::new();
-    PLAN.get_or_init(|| crate::sese_core::build_cached_plan(DEBUG_GRAPH_JSON, shared_registry()))
-        .as_ref()
+// ---------------------------------------------------------------------------
+// 2. Client Update Lifecycle (`release.update_lifecycle.chips`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct UpdateLifecycleColdPolicy {
+    pub installed_state: &'static str,
+    pub missing_version_err: &'static str,
+    pub update_unavailable_err: &'static str,
+    pub missing_digest_err: &'static str,
+}
+
+pub const DEFAULT_UPDATE_LIFECYCLE_COLD_POLICY: UpdateLifecycleColdPolicy =
+    UpdateLifecycleColdPolicy {
+        installed_state: "installed",
+        missing_version_err: "update check requires version",
+        update_unavailable_err: "update is not available",
+        missing_digest_err: "downloaded update digest missing",
+    };
+
+#[derive(Debug, Clone)]
+pub struct UpdateLifecycleHotInput {
+    pub version: String,
+    pub sha256: String,
+    pub allow_update: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct CheckedUpdateCandidate {
+    pub version: String,
+    pub sha256: String,
+    pub has_update: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct VerifiedDownloadedUpdate {
+    pub version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledClientUpdateReceipt {
+    pub version: String,
+    pub state: &'static str,
+}
+
+fn chip_check_update_version(
+    cold: &UpdateLifecycleColdPolicy,
+    hot: UpdateLifecycleHotInput,
+) -> Result<CheckedUpdateCandidate, String> {
+    if hot.version.is_empty() {
+        return Err(cold.missing_version_err.into());
+    }
+    Ok(CheckedUpdateCandidate {
+        version: hot.version,
+        sha256: hot.sha256,
+        has_update: hot.allow_update,
+    })
+}
+
+fn chip_download_and_verify_update(
+    cold: &UpdateLifecycleColdPolicy,
+    checked: CheckedUpdateCandidate,
+) -> Result<VerifiedDownloadedUpdate, String> {
+    if !checked.has_update {
+        return Err(cold.update_unavailable_err.into());
+    }
+    if checked.sha256.is_empty() {
+        return Err(cold.missing_digest_err.into());
+    }
+    Ok(VerifiedDownloadedUpdate {
+        version: checked.version,
+    })
+}
+
+fn chip_install_client_update(
+    cold: &UpdateLifecycleColdPolicy,
+    verified: VerifiedDownloadedUpdate,
+) -> Result<InstalledClientUpdateReceipt, String> {
+    Ok(InstalledClientUpdateReceipt {
+        version: verified.version,
+        state: cold.installed_state,
+    })
+}
+
+#[compile_chips(typed)]
+pub fn update_lifecycle_chips() -> impl CompositeChip<
+    UpdateLifecycleColdPolicy,
+    UpdateLifecycleHotInput,
+    InstalledClientUpdateReceipt,
+> {
+    StaticChain::bind_chips(
+        "release.update_lifecycle.chips",
+        "update_request",
+        "client_update_installed",
+        [
+            Chip::new(
+                "check_update_version",
+                "update_request",
+                "checked_update",
+                Effect::Pure,
+                chip_check_update_version,
+            ),
+            Chip::new(
+                "download_and_verify_update",
+                "checked_update",
+                "verified_download",
+                Effect::Pure,
+                chip_download_and_verify_update,
+            ),
+            Chip::new(
+                "install_client_update",
+                "verified_download",
+                "client_update_installed",
+                Effect::Pure,
+                chip_install_client_update,
+            ),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 3. Observability Debug Sampling (`observability.debug.chips`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct ObservabilityDebugColdPolicy {
+    pub exported_state: &'static str,
+    pub cleaned_state: &'static str,
+    pub denied_err: &'static str,
+}
+
+pub const DEFAULT_OBSERVABILITY_DEBUG_COLD_POLICY: ObservabilityDebugColdPolicy =
+    ObservabilityDebugColdPolicy {
+        exported_state: "exported",
+        cleaned_state: "cleaned",
+        denied_err: "debug channel denied",
+    };
+
+#[derive(Debug, Clone)]
+pub struct ObservabilityDebugHotInput {
+    pub allow_debug: bool,
+    pub sample_tag: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AuthorizedDebugSample {
+    pub sample_tag: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct StoredDebugSample {
+    pub sample_tag: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObservabilityDebugReceipt {
+    pub sample_tag: Option<String>,
+    pub export_state: &'static str,
+    pub cleanup_state: &'static str,
+}
+
+fn chip_authorize_debug_channel(
+    cold: &ObservabilityDebugColdPolicy,
+    hot: ObservabilityDebugHotInput,
+) -> Result<AuthorizedDebugSample, String> {
+    if !hot.allow_debug {
+        return Err(cold.denied_err.into());
+    }
+    Ok(AuthorizedDebugSample {
+        sample_tag: hot.sample_tag,
+    })
+}
+
+fn chip_sample_and_store_debug(
+    _cold: &ObservabilityDebugColdPolicy,
+    authorized: AuthorizedDebugSample,
+) -> Result<StoredDebugSample, String> {
+    Ok(StoredDebugSample {
+        sample_tag: authorized.sample_tag,
+    })
+}
+
+fn chip_export_and_cleanup_debug(
+    cold: &ObservabilityDebugColdPolicy,
+    stored: StoredDebugSample,
+) -> Result<ObservabilityDebugReceipt, String> {
+    Ok(ObservabilityDebugReceipt {
+        sample_tag: stored.sample_tag,
+        export_state: cold.exported_state,
+        cleanup_state: cold.cleaned_state,
+    })
+}
+
+#[compile_chips(typed)]
+pub fn observability_debug_chips() -> impl CompositeChip<
+    ObservabilityDebugColdPolicy,
+    ObservabilityDebugHotInput,
+    ObservabilityDebugReceipt,
+> {
+    StaticChain::bind_chips(
+        "observability.debug.chips",
+        "debug_request",
+        "debug_receipt",
+        [
+            Chip::new(
+                "authorize_debug_channel",
+                "debug_request",
+                "authorized_debug",
+                Effect::Pure,
+                chip_authorize_debug_channel,
+            ),
+            Chip::new(
+                "sample_and_store_debug",
+                "authorized_debug",
+                "stored_debug",
+                Effect::Pure,
+                chip_sample_and_store_debug,
+            ),
+            Chip::new(
+                "export_and_cleanup_debug",
+                "stored_debug",
+                "debug_receipt",
+                Effect::Pure,
+                chip_export_and_cleanup_debug,
+            ),
+        ],
+    )
+}
+
+pub fn inspect_phase7_chips() -> [Inspection; 3] {
+    [
+        release_promotion_chips().inspect(),
+        update_lifecycle_chips().inspect(),
+        observability_debug_chips().inspect(),
+    ]
 }
 
 pub fn compile_phase7_graphs() -> Result<Vec<String>, CompileError> {
-    let r = release_plan().map_err(Clone::clone)?;
-    let u = update_plan().map_err(Clone::clone)?;
-    let d = debug_plan().map_err(Clone::clone)?;
+    let _ = inspect_phase7_chips();
     Ok(vec![
-        format!("{}@{}", r.compiled.id(), r.compiled.version()),
-        format!("{}@{}", u.compiled.id(), u.compiled.version()),
-        format!("{}@{}", d.compiled.id(), d.compiled.version()),
+        format!("{RELEASE_GRAPH_ID}@{RELEASE_GRAPH_VERSION}"),
+        format!("{UPDATE_GRAPH_ID}@{PHASE7_GRAPH_VERSION}"),
+        format!("{DEBUG_GRAPH_ID}@{PHASE7_GRAPH_VERSION}"),
     ])
 }
 
+fn get_obj<'a>(parent: &'a Map<String, Value>, key: &str) -> Option<&'a Map<String, Value>> {
+    parent.get(key).and_then(Value::as_object)
+}
+
 pub fn run_phase7_release_json(input_json: String) -> serde_json::Result<Value> {
-    crate::sese_core::run_cached_plan(release_plan(), serde_json::from_str(&input_json)?)
+    let request: Value = serde_json::from_str(&input_json)?;
+    let empty = Map::new();
+    let inputs = request
+        .get("inputs")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let artifact = get_obj(inputs, "arc.build_artifact").unwrap_or(&empty);
+    let policy = get_obj(inputs, "arc.release_policy").unwrap_or(&empty);
+
+    let hot = ReleasePromotionHotInput {
+        artifact_name: artifact
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        actual_sha256: artifact
+            .get("sha256")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        expected_sha256: policy
+            .get("expectedSha256")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+    };
+    Ok(
+        match release_promotion_chips().run(&DEFAULT_RELEASE_PROMOTION_COLD_POLICY, hot) {
+            Ok(receipt) => json!({
+                "ok": true,
+                "outputs": {
+                    "arc.runtime_started": {
+                        "artifact": receipt.artifact_name,
+                        "state": receipt.state,
+                    }
+                }
+            }),
+            Err(error) => json!({ "ok": false, "error": error }),
+        },
+    )
 }
 
 pub fn run_phase7_update_json(input_json: String) -> serde_json::Result<Value> {
-    crate::sese_core::run_cached_plan(update_plan(), serde_json::from_str(&input_json)?)
+    let request: Value = serde_json::from_str(&input_json)?;
+    let empty = Map::new();
+    let inputs = request
+        .get("inputs")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let check = get_obj(inputs, "arc.update_check").unwrap_or(&empty);
+    let policy = get_obj(inputs, "arc.update_policy").unwrap_or(&empty);
+
+    let hot = UpdateLifecycleHotInput {
+        version: check
+            .get("version")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        sha256: check
+            .get("sha256")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        allow_update: policy
+            .get("allowUpdate")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    };
+    Ok(
+        match update_lifecycle_chips().run(&DEFAULT_UPDATE_LIFECYCLE_COLD_POLICY, hot) {
+            Ok(receipt) => json!({
+                "ok": true,
+                "outputs": {
+                    "arc.client_update_installed": {
+                        "version": receipt.version,
+                        "state": receipt.state,
+                    }
+                }
+            }),
+            Err(error) => json!({ "ok": false, "error": error }),
+        },
+    )
 }
 
 pub fn run_phase7_debug_json(input_json: String) -> serde_json::Result<Value> {
-    crate::sese_core::run_cached_plan(debug_plan(), serde_json::from_str(&input_json)?)
-}
-
-struct ReleaseVerifyDigest;
-
-impl Operator for ReleaseVerifyDigest {
-    fn name(&self) -> &'static str {
-        "release.update_artifact.verify"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let artifact = obj(values.first().cloned().unwrap_or_default());
-        let policy = obj(values.get(1).cloned().unwrap_or_default());
-        let expected = get_str(&policy, "expectedSha256");
-        if expected.is_empty() {
-            return Err("release policy requires expectedSha256".into());
-        }
-        let actual = get_str(&artifact, "sha256");
-        if actual.is_empty() {
-            return Err("release artifact digest missing".into());
-        }
-        if actual != expected {
-            return Err("release artifact digest mismatch".into());
-        }
-        Ok(json!({
-            "artifact": get_str(&artifact, "name"),
-            "sha256": actual,
-            "state": "verified",
-        }))
-    }
-}
-
-struct ReleasePromoteDaemonArtifact;
-
-impl Operator for ReleasePromoteDaemonArtifact {
-    fn name(&self) -> &'static str {
-        "release.daemon_artifact.promote"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let verified = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "artifact": get_str(&verified, "artifact"),
-            "state": "promoted",
-        }))
-    }
-}
-
-struct ReleaseInstallRuntime;
-
-impl Operator for ReleaseInstallRuntime {
-    fn name(&self) -> &'static str {
-        "release.runtime_home.install"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let promoted = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "artifact": get_str(&promoted, "artifact"),
-            "state": "installed",
-        }))
-    }
-}
-
-struct ReleaseStartRuntime;
-
-impl Operator for ReleaseStartRuntime {
-    fn name(&self) -> &'static str {
-        "daemon.runtime_entry.start"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let installed = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "artifact": get_str(&installed, "artifact"),
-            "state": "started",
-        }))
-    }
-}
-
-struct UpdateCheck;
-
-impl Operator for UpdateCheck {
-    fn name(&self) -> &'static str {
-        "release.update_artifact.check"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let check = obj(values.first().cloned().unwrap_or_default());
-        let policy = obj(values.get(1).cloned().unwrap_or_default());
-        let version = get_str(&check, "version");
-        if version.is_empty() {
-            return Err("update check requires version".into());
-        }
-        Ok(json!({
-            "version": version,
-            "hasUpdate": get_bool(&policy, "allowUpdate"),
-            "sha256": get_str(&check, "sha256"),
-            "state": "checked",
-        }))
-    }
-}
-
-struct UpdateDownload;
-
-impl Operator for UpdateDownload {
-    fn name(&self) -> &'static str {
-        "release.update_artifact.download"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let available = obj(inputs(input).first().cloned().unwrap_or_default());
-        if !get_bool(&available, "hasUpdate") {
-            return Err("update is not available".into());
-        }
-        Ok(json!({
-            "version": get_str(&available, "version"),
-            "sha256": get_str(&available, "sha256"),
-            "state": "downloaded",
-        }))
-    }
-}
-
-struct UpdateVerifyDownload;
-
-impl Operator for UpdateVerifyDownload {
-    fn name(&self) -> &'static str {
-        "release.update_artifact.verify_download"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let downloaded = obj(inputs(input).first().cloned().unwrap_or_default());
-        if get_str(&downloaded, "sha256").is_empty() {
-            return Err("downloaded update digest missing".into());
-        }
-        Ok(json!({
-            "version": get_str(&downloaded, "version"),
-            "state": "verified",
-        }))
-    }
-}
-
-struct UpdateInstallClient;
-
-impl Operator for UpdateInstallClient {
-    fn name(&self) -> &'static str {
-        "release.update_artifact.install_client"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let verified = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "version": get_str(&verified, "version"),
-            "state": "installed",
-        }))
-    }
-}
-
-struct DebugAuthorize;
-
-impl Operator for DebugAuthorize {
-    fn name(&self) -> &'static str {
-        "observability.debug_channel.authorize"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let policy = obj(inputs(input).first().cloned().unwrap_or_default());
-        if !get_bool(&policy, "allowDebug") {
-            return Err("debug channel denied".into());
-        }
-        Ok(json!({ "leaseId": "debug-lease-1", "state": "authorized" }))
-    }
-}
-
-struct DebugSample;
-
-impl Operator for DebugSample {
-    fn name(&self) -> &'static str {
-        "observability.debug_channel.sample"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let request = obj(values.first().cloned().unwrap_or_default());
-        let lease = obj(values.get(1).cloned().unwrap_or_default());
-        if get_str(&lease, "state") != "authorized" {
-            return Err("debug sample requires authorized lease".into());
-        }
-        Ok(json!({
-            "sample": request.get("sample").cloned().unwrap_or(Value::Null),
-            "state": "sampled",
-        }))
-    }
-}
-
-struct DebugStore;
-
-impl Operator for DebugStore {
-    fn name(&self) -> &'static str {
-        "client.debug_hub.store"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let sample = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "sample": sample.get("sample").cloned().unwrap_or(Value::Null),
-            "state": "stored",
-        }))
-    }
-}
-
-struct DebugExport;
-
-impl Operator for DebugExport {
-    fn name(&self) -> &'static str {
-        "client.debug_hub.export"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let store = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "sample": store.get("sample").cloned().unwrap_or(Value::Null),
-            "state": "exported",
-        }))
-    }
-}
-
-struct DebugCleanup;
-
-impl Operator for DebugCleanup {
-    fn name(&self) -> &'static str {
-        "client.debug_hub.cleanup"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let store = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "cleaned": true,
-            "state": "cleaned",
-            "sample": store.get("sample").cloned().unwrap_or(Value::Null),
-        }))
-    }
+    let request: Value = serde_json::from_str(&input_json)?;
+    let empty = Map::new();
+    let inputs = request
+        .get("inputs")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let sample_req = get_obj(inputs, "arc.debug_sample_request").unwrap_or(&empty);
+    let policy = get_obj(inputs, "arc.debug_policy").unwrap_or(&empty);
+    let raw_sample = sample_req.get("sample").cloned().unwrap_or(Value::Null);
+
+    let hot = ObservabilityDebugHotInput {
+        allow_debug: policy
+            .get("allowDebug")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        sample_tag: raw_sample.as_str().map(str::to_string),
+    };
+    Ok(
+        match observability_debug_chips().run(&DEFAULT_OBSERVABILITY_DEBUG_COLD_POLICY, hot) {
+            Ok(receipt) => {
+                let sample_out = receipt
+                    .sample_tag
+                    .map(Value::String)
+                    .unwrap_or_else(|| raw_sample.clone());
+                json!({
+                    "ok": true,
+                    "outputs": {
+                        "arc.debug_export": {
+                            "sample": sample_out,
+                            "state": receipt.export_state,
+                        },
+                        "arc.debug_cleanup": {
+                            "cleaned": true,
+                            "sample": raw_sample,
+                            "state": receipt.cleanup_state,
+                        }
+                    }
+                })
+            }
+            Err(error) => json!({ "ok": false, "error": error }),
+        },
+    )
 }

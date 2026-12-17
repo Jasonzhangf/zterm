@@ -3290,12 +3290,18 @@ pub fn inspect_dagpipe_json() -> Result<Value, String> {
         }
     }
 
-    let chip_inspections = [
+    let mut chip_inspections = vec![
         input_dispatch_chips().inspect(),
         control_command_chips().inspect(),
         config_export_chips().inspect(),
         config_import_chips().inspect(),
     ];
+    chip_inspections.extend(crate::phase2_core::inspect_phase2_chips());
+    chip_inspections.extend(crate::phase3_core::inspect_phase3_chips());
+    chip_inspections.extend(crate::phase4_core::inspect_phase4_chips());
+    chip_inspections.extend(crate::phase5_core::inspect_phase5_chips());
+    chip_inspections.extend(crate::phase6_core::inspect_phase6_chips());
+    chip_inspections.extend(crate::phase7_core::inspect_phase7_chips());
 
     let mut execution = Map::new();
     let mut chip_graphs = Vec::with_capacity(chip_inspections.len());
@@ -3355,7 +3361,7 @@ mod tests {
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 15);
         assert_eq!(inspected["objects"].as_array().unwrap().len(), 169);
         assert_eq!(inspected["relations"].as_array().unwrap().len(), 168);
-        assert_eq!(inspected["graphs"].as_array().unwrap().len(), 4);
+        assert_eq!(inspected["graphs"].as_array().unwrap().len(), 16);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 15);
 
         // Prove Cold-Slot swap flips control_command_chips decision without touching Chip code

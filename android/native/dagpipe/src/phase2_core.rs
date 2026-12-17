@@ -1,1023 +1,703 @@
-//! DAGpipe Phase 2 operators for Relay peer routing and daemon connection
-//! channel catalog. These operators stay pure projections: they only consume
-//! ARC values and never access transport, session, or UI truth.
+//! DAGpipe Phase 2 compile-time 4-slot `#[compile_chips(typed)]` circuits for
+//! Relay account peer routing and daemon connection channel catalog settlement.
+//! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use pipeline_runtime::*;
+use appsdk_chip_compiler::compile_chips;
+use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
+use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
-use std::sync::OnceLock;
-
-const RELAY_GRAPH_JSON: &str =
-    include_str!("../../../docs/dagpipe/relay-account-peer-route.graph.json");
-const DAEMON_CONNECTION_GRAPH_JSON: &str =
-    include_str!("../../../docs/dagpipe/daemon-connection-channel-catalog.graph.json");
+use std::collections::BTreeMap;
 
 pub const RELAY_GRAPH_ID: &str = "relay.account_peer_route";
 pub const DAEMON_CONNECTION_CATALOG_GRAPH_ID: &str = "daemon.connection_channel_catalog";
 pub const PHASE2_GRAPH_VERSION: &str = "0.1";
 
-fn obj(value: Value) -> Map<String, Value> {
-    match value {
-        Value::Object(map) => map,
-        _ => Map::new(),
+// ---------------------------------------------------------------------------
+// 1. Relay Account Peer Route (`relay.account_peer_route.chips`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct RelayPeerRouteColdPolicy {
+    pub anon_account_id: &'static str,
+    pub default_device_id: &'static str,
+    pub default_platform: &'static str,
+    pub excluded_route_token: &'static str,
+    pub resume_action: &'static str,
+    pub ready_state: &'static str,
+    pub validated_state: &'static str,
+}
+
+pub const DEFAULT_RELAY_PEER_ROUTE_COLD_POLICY: RelayPeerRouteColdPolicy =
+    RelayPeerRouteColdPolicy {
+        anon_account_id: "anon",
+        default_device_id: "zterm-android-client",
+        default_platform: "android",
+        excluded_route_token: "auth-failure",
+        resume_action: "resume",
+        ready_state: "ready",
+        validated_state: "validated",
+    };
+
+#[derive(Debug, Clone)]
+pub struct RelayPeerRouteHotInput {
+    pub account_id: String,
+    pub auth_token: String,
+    pub relay_enabled: bool,
+    pub device_id: String,
+    pub platform: String,
+    pub device_routes: Vec<String>,
+    pub path_priority: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PublishedRelayDirectory {
+    pub account_id: String,
+    pub relay_enabled: bool,
+    pub device_id: String,
+    pub platform: String,
+    pub device_routes: Vec<String>,
+    pub path_priority: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct IssuedRelayPeerLease {
+    pub account_id: String,
+    pub device_id: String,
+    pub platform: String,
+    pub device_routes: Vec<String>,
+    pub lease_id: String,
+    pub target_key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelayPeerRouteReceipt {
+    pub account_id: String,
+    pub device_id: String,
+    pub platform: String,
+    pub device_routes: Vec<String>,
+    pub lease_id: String,
+    pub target_key: String,
+    pub resume_action: &'static str,
+    pub ready_state: &'static str,
+    pub validated_state: &'static str,
+}
+
+fn chip_login_and_publish_relay_device(
+    cold: &RelayPeerRouteColdPolicy,
+    hot: RelayPeerRouteHotInput,
+) -> Result<PublishedRelayDirectory, String> {
+    if hot.account_id.is_empty() && hot.auth_token.is_empty() {
+        return Err("relay login requires account credentials".into());
     }
+    let account_id = if hot.account_id.is_empty() {
+        cold.anon_account_id.to_string()
+    } else {
+        hot.account_id
+    };
+    let device_id = if hot.device_id.is_empty() {
+        cold.default_device_id.to_string()
+    } else {
+        hot.device_id
+    };
+    let platform = if hot.platform.is_empty() {
+        cold.default_platform.to_string()
+    } else {
+        hot.platform
+    };
+    Ok(PublishedRelayDirectory {
+        account_id,
+        relay_enabled: hot.relay_enabled,
+        device_id,
+        platform,
+        device_routes: hot.device_routes,
+        path_priority: hot.path_priority,
+    })
 }
 
-fn inputs(value: Value) -> Vec<Value> {
-    match value {
-        Value::Array(items) => items,
-        other => vec![other],
+fn chip_resolve_route_and_issue_lease(
+    cold: &RelayPeerRouteColdPolicy,
+    dir: PublishedRelayDirectory,
+) -> Result<IssuedRelayPeerLease, String> {
+    let _ = dir.relay_enabled;
+    let selected = dir
+        .path_priority
+        .iter()
+        .filter(|candidate| candidate.as_str() != cold.excluded_route_token && !candidate.is_empty())
+        .find(|candidate| dir.device_routes.iter().any(|r| r == *candidate))
+        .cloned()
+        .ok_or_else(|| "peer lease requires a selected route".to_string())?;
+    let lease_id = format!("lease-{}", dir.device_id);
+    Ok(IssuedRelayPeerLease {
+        account_id: dir.account_id,
+        device_id: dir.device_id,
+        platform: dir.platform,
+        device_routes: dir.device_routes,
+        lease_id,
+        target_key: selected,
+    })
+}
+
+fn chip_validate_and_bind_resume_target(
+    cold: &RelayPeerRouteColdPolicy,
+    issued: IssuedRelayPeerLease,
+) -> Result<RelayPeerRouteReceipt, String> {
+    Ok(RelayPeerRouteReceipt {
+        account_id: issued.account_id,
+        device_id: issued.device_id,
+        platform: issued.platform,
+        device_routes: issued.device_routes,
+        lease_id: issued.lease_id,
+        target_key: issued.target_key,
+        resume_action: cold.resume_action,
+        ready_state: cold.ready_state,
+        validated_state: cold.validated_state,
+    })
+}
+
+#[compile_chips(typed)]
+pub fn relay_peer_route_chips() -> impl CompositeChip<
+    RelayPeerRouteColdPolicy,
+    RelayPeerRouteHotInput,
+    RelayPeerRouteReceipt,
+> {
+    StaticChain::bind_chips(
+        "relay.account_peer_route.chips",
+        "relay_request",
+        "relay_resume_receipt",
+        [
+            Chip::new(
+                "login_and_publish_relay_device",
+                "relay_request",
+                "published_directory",
+                Effect::Pure,
+                chip_login_and_publish_relay_device,
+            ),
+            Chip::new(
+                "resolve_route_and_issue_lease",
+                "published_directory",
+                "issued_lease",
+                Effect::Pure,
+                chip_resolve_route_and_issue_lease,
+            ),
+            Chip::new(
+                "validate_and_bind_resume_target",
+                "issued_lease",
+                "relay_resume_receipt",
+                Effect::Pure,
+                chip_validate_and_bind_resume_target,
+            ),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 2. Daemon Connection Channel Catalog (`daemon.connection_channel_catalog.chips`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct DaemonConnectionColdPolicy {
+    pub mux_prefix: &'static str,
+    pub physical_subscriber_retained: bool,
+    pub zero_subscriber_release: bool,
+    pub default_surviving_channel_subscribed: bool,
+}
+
+pub const DEFAULT_DAEMON_CONNECTION_COLD_POLICY: DaemonConnectionColdPolicy =
+    DaemonConnectionColdPolicy {
+        mux_prefix: "mux-",
+        physical_subscriber_retained: true,
+        zero_subscriber_release: false,
+        default_surviving_channel_subscribed: true,
+    };
+
+#[derive(Debug, Clone)]
+pub struct DaemonConnectionHotInput {
+    pub connection_id: String,
+    pub mux_enabled: bool,
+    pub registered_channel_ids: Vec<String>,
+    pub removed_channel_id: Option<String>,
+    pub subscription_map_updates: Vec<(String, bool)>,
+    pub single_channel_update: Option<(String, bool)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NegotiatedMuxRegistry {
+    pub connection_id: String,
+    pub mux_session_id: String,
+    pub registered_channel_ids: Vec<String>,
+    pub initial_subscriptions: BTreeMap<String, bool>,
+    pub removed_channel_id: Option<String>,
+    pub subscription_map_updates: Vec<(String, bool)>,
+    pub single_channel_update: Option<(String, bool)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ReconciledAndReleasedChannels {
+    pub connection_id: String,
+    pub mux_session_id: String,
+    pub reconciled_by_channel: BTreeMap<String, bool>,
+    pub reconciled_body_subscribed: bool,
+    pub removed_channel_id: Option<String>,
+    pub release_state: &'static str,
+    pub surviving_channel_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DaemonConnectionCatalogReceipt {
+    pub connection_id: String,
+    pub mux_session_id: String,
+    pub reconciled_body_subscribed: bool,
+    pub removed_channel_id: Option<String>,
+    pub release_state: &'static str,
+    pub surviving_channel_ids: Vec<String>,
+    pub release_by_channel: BTreeMap<String, bool>,
+    pub effective_by_channel: BTreeMap<String, bool>,
+    pub effective_body_subscribed: bool,
+    pub physical_subscriber_retained: bool,
+    pub zero_subscriber_release: bool,
+}
+
+fn chip_accept_and_negotiate_mux(
+    cold: &DaemonConnectionColdPolicy,
+    hot: DaemonConnectionHotInput,
+) -> Result<NegotiatedMuxRegistry, String> {
+    if hot.connection_id.is_empty() {
+        return Err("physical connection requires connectionId".into());
     }
-}
-
-fn get_str<'a>(object: &'a Map<String, Value>, key: &str) -> &'a str {
-    object.get(key).and_then(Value::as_str).unwrap_or("")
-}
-
-fn get_bool(object: &Map<String, Value>, key: &str) -> bool {
-    object.get(key).and_then(Value::as_bool).unwrap_or(false)
-}
-
-fn subscription_map(channels: &Value) -> Map<String, Value> {
-    let mut map = Map::new();
-    if let Some(items) = channels.as_array() {
-        for channel in items {
-            if let Some(channel_id) = channel.get("channelId").and_then(Value::as_str) {
-                map.insert(channel_id.to_string(), Value::Bool(true));
-            }
+    if !hot.mux_enabled {
+        return Err("mux negotiation requires muxEnabled".into());
+    }
+    let mux_session_id = format!("{}{}", cold.mux_prefix, hot.connection_id);
+    let mut initial_subscriptions = BTreeMap::new();
+    for ch in &hot.registered_channel_ids {
+        if !ch.is_empty() {
+            initial_subscriptions.insert(ch.clone(), true);
         }
     }
-    map
-}
-
-fn array_of_strings(value: Option<&Value>) -> Vec<Value> {
-    match value {
-        Some(Value::Array(items)) => items.clone(),
-        _ => Vec::new(),
-    }
-}
-
-fn make_registry() -> Registry {
-    let mut registry = Registry::default();
-    macro_rules! register {
-        ($op:expr) => {
-            registry.register($op).expect("register operator")
-        };
-    }
-    // relay.account_peer_route owns client.relay_account.{login,publish_device} directly.
-    register!(RelayAccountLogin);
-    register!(RelayAccountPublishDevice);
-    register!(RelayProjectDirectory);
-    register!(RelayResolveRoutes);
-    register!(RelayIssueLease);
-    register!(RelayValidateLease);
-    register!(RelayBindTarget);
-    register!(RelayResumeTarget);
-    // daemon.connection_channel_catalog
-    register!(DaemonAcceptConnection);
-    register!(DaemonNegotiateMux);
-    register!(DaemonBindBulkChannel);
-    register!(DaemonRegisterChannel);
-    register!(DaemonBindBodySubscription);
-    register!(DaemonBuildSessionCatalog);
-    register!(DaemonPublishIdleFacts);
-    register!(DaemonUnregisterChannel);
-    register!(DaemonReleaseBodySubscription);
-    register!(DaemonReconcileBodySubscription);
-    register!(DaemonSettlePhysicalSubscriber);
-    crate::sese_core::register_sese_operators(&mut registry);
-    registry
-}
-
-fn shared_registry() -> &'static Registry {
-    static REGISTRY: OnceLock<Registry> = OnceLock::new();
-    REGISTRY.get_or_init(make_registry)
-}
-
-fn relay_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
-    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
-        OnceLock::new();
-    PLAN.get_or_init(|| crate::sese_core::build_cached_plan(RELAY_GRAPH_JSON, shared_registry()))
-        .as_ref()
-}
-
-fn daemon_connection_plan(
-) -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
-    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
-        OnceLock::new();
-    PLAN.get_or_init(|| {
-        crate::sese_core::build_cached_plan(DAEMON_CONNECTION_GRAPH_JSON, shared_registry())
+    Ok(NegotiatedMuxRegistry {
+        connection_id: hot.connection_id,
+        mux_session_id,
+        registered_channel_ids: hot.registered_channel_ids,
+        initial_subscriptions,
+        removed_channel_id: hot.removed_channel_id,
+        subscription_map_updates: hot.subscription_map_updates,
+        single_channel_update: hot.single_channel_update,
     })
-    .as_ref()
+}
+
+fn chip_reconcile_and_unregister_channels(
+    _cold: &DaemonConnectionColdPolicy,
+    reg: NegotiatedMuxRegistry,
+) -> Result<ReconciledAndReleasedChannels, String> {
+    let mut reconciled_by_channel = reg.initial_subscriptions;
+    for (channel_id, subscribed) in reg.subscription_map_updates {
+        if !reconciled_by_channel.contains_key(&channel_id) {
+            return Err(format!(
+                "channel {channel_id} is not registered on mux session"
+            ));
+        }
+        reconciled_by_channel.insert(channel_id, subscribed);
+    }
+    if let Some((channel_id, subscribed)) = reg.single_channel_update {
+        if !reconciled_by_channel.contains_key(&channel_id) {
+            return Err(format!(
+                "channel {channel_id} is not registered on mux session"
+            ));
+        }
+        reconciled_by_channel.insert(channel_id, subscribed);
+    }
+    let reconciled_body_subscribed = reconciled_by_channel.values().any(|&v| v);
+
+    let (removed_channel_id, release_state, surviving_channel_ids) = match reg
+        .removed_channel_id
+        .filter(|s| !s.is_empty())
+    {
+        None => (None, "not-requested", reg.registered_channel_ids),
+        Some(target_id) => {
+            if !reg.registered_channel_ids.iter().any(|ch| ch == &target_id) {
+                return Err(format!(
+                    "channel {target_id} is not registered on mux session"
+                ));
+            }
+            let remaining = reg
+                .registered_channel_ids
+                .into_iter()
+                .filter(|ch| ch != &target_id)
+                .collect::<Vec<_>>();
+            (Some(target_id), "released", remaining)
+        }
+    };
+
+    Ok(ReconciledAndReleasedChannels {
+        connection_id: reg.connection_id,
+        mux_session_id: reg.mux_session_id,
+        reconciled_by_channel,
+        reconciled_body_subscribed,
+        removed_channel_id,
+        release_state,
+        surviving_channel_ids,
+    })
+}
+
+fn chip_settle_physical_subscriber_and_catalog(
+    cold: &DaemonConnectionColdPolicy,
+    mid: ReconciledAndReleasedChannels,
+) -> Result<DaemonConnectionCatalogReceipt, String> {
+    let mut release_by_channel = BTreeMap::new();
+    let mut effective_by_channel = BTreeMap::new();
+    for ch in &mid.surviving_channel_ids {
+        if !ch.is_empty() {
+            release_by_channel.insert(ch.clone(), true);
+            let sub = mid
+                .reconciled_by_channel
+                .get(ch)
+                .copied()
+                .unwrap_or(cold.default_surviving_channel_subscribed);
+            effective_by_channel.insert(ch.clone(), sub);
+        }
+    }
+    let effective_body_subscribed = effective_by_channel.values().any(|&v| v);
+
+    Ok(DaemonConnectionCatalogReceipt {
+        connection_id: mid.connection_id,
+        mux_session_id: mid.mux_session_id,
+        reconciled_body_subscribed: mid.reconciled_body_subscribed,
+        removed_channel_id: mid.removed_channel_id,
+        release_state: mid.release_state,
+        surviving_channel_ids: mid.surviving_channel_ids,
+        release_by_channel,
+        effective_by_channel,
+        effective_body_subscribed,
+        physical_subscriber_retained: cold.physical_subscriber_retained,
+        zero_subscriber_release: cold.zero_subscriber_release,
+    })
+}
+
+#[compile_chips(typed)]
+pub fn daemon_connection_catalog_chips() -> impl CompositeChip<
+    DaemonConnectionColdPolicy,
+    DaemonConnectionHotInput,
+    DaemonConnectionCatalogReceipt,
+> {
+    StaticChain::bind_chips(
+        "daemon.connection_channel_catalog.chips",
+        "daemon_connection_request",
+        "daemon_connection_settlement",
+        [
+            Chip::new(
+                "accept_and_negotiate_mux",
+                "daemon_connection_request",
+                "negotiated_mux",
+                Effect::Pure,
+                chip_accept_and_negotiate_mux,
+            ),
+            Chip::new(
+                "reconcile_and_unregister_channels",
+                "negotiated_mux",
+                "reconciled_channels",
+                Effect::Pure,
+                chip_reconcile_and_unregister_channels,
+            ),
+            Chip::new(
+                "settle_physical_subscriber_and_catalog",
+                "reconciled_channels",
+                "daemon_connection_settlement",
+                Effect::Pure,
+                chip_settle_physical_subscriber_and_catalog,
+            ),
+        ],
+    )
+}
+
+pub fn inspect_phase2_chips() -> [Inspection; 2] {
+    [
+        relay_peer_route_chips().inspect(),
+        daemon_connection_catalog_chips().inspect(),
+    ]
 }
 
 pub fn compile_phase2_graphs() -> Result<Vec<String>, CompileError> {
-    relay_plan().map_err(Clone::clone)?;
-    daemon_connection_plan().map_err(Clone::clone)?;
+    let _ = inspect_phase2_chips();
     Ok(vec![
         format!("{RELAY_GRAPH_ID}@{PHASE2_GRAPH_VERSION}"),
         format!("{DAEMON_CONNECTION_CATALOG_GRAPH_ID}@{PHASE2_GRAPH_VERSION}"),
     ])
 }
 
+fn get_obj<'a>(parent: &'a Map<String, Value>, key: &str) -> Option<&'a Map<String, Value>> {
+    parent.get(key).and_then(Value::as_object)
+}
+
 pub fn run_phase2_relay_json(input_json: String) -> serde_json::Result<Value> {
-    crate::sese_core::run_cached_plan(relay_plan(), serde_json::from_str(&input_json)?)
+    let request: Value = serde_json::from_str(&input_json)?;
+    let empty = Map::new();
+    let inputs = request
+        .get("inputs")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let creds = get_obj(inputs, "arc.account_credentials").unwrap_or(&empty);
+    let settings = get_obj(inputs, "arc.relay_settings").unwrap_or(&empty);
+    let caps = get_obj(inputs, "arc.device_capabilities").unwrap_or(&empty);
+    let policy = get_obj(inputs, "arc.route_policy").unwrap_or(&empty);
+
+    let device_routes = caps
+        .get("routes")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let path_priority = policy
+        .get("pathPriority")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    let hot = RelayPeerRouteHotInput {
+        account_id: creds
+            .get("accountId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        auth_token: creds
+            .get("authToken")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        relay_enabled: settings
+            .get("relayEnabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        device_id: caps
+            .get("deviceId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        platform: caps
+            .get("platform")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        device_routes,
+        path_priority,
+    };
+
+    Ok(
+        match relay_peer_route_chips().run(&DEFAULT_RELAY_PEER_ROUTE_COLD_POLICY, hot) {
+            Ok(receipt) => json!({
+                "ok": true,
+                "outputs": {
+                    "arc.account_directory": {
+                        "accountId": receipt.account_id,
+                        "devices": [{
+                            "deviceId": receipt.device_id,
+                            "id": receipt.device_id,
+                            "connected": true,
+                            "platform": receipt.platform,
+                            "accountId": receipt.account_id,
+                            "published": true,
+                            "state": "published",
+                            "routes": receipt.device_routes,
+                            "capabilities": caps,
+                            "role": "client.relay_account.publish_device",
+                        }],
+                        "state": receipt.ready_state,
+                    },
+                    "arc.validated_lease": {
+                        "leaseId": receipt.lease_id,
+                        "targetKey": receipt.target_key,
+                        "state": receipt.validated_state,
+                    },
+                    "arc.resume_plan": {
+                        "action": receipt.resume_action,
+                        "targetKey": receipt.target_key,
+                        "state": receipt.ready_state,
+                    }
+                }
+            }),
+            Err(error) => json!({ "ok": false, "error": error }),
+        },
+    )
 }
 
 pub fn run_phase2_daemon_connection_json(input_json: String) -> serde_json::Result<Value> {
-    crate::sese_core::run_cached_plan(daemon_connection_plan(), serde_json::from_str(&input_json)?)
-}
-
-struct RelayAccountLogin;
-
-impl Operator for RelayAccountLogin {
-    fn name(&self) -> &'static str {
-        "client.relay_account.login"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn input_type(&self) -> ValueType {
-        ValueType::Array
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let credentials = obj(values.first().cloned().unwrap_or_default());
-        let settings = obj(values.get(1).cloned().unwrap_or_default());
-        let account_id = get_str(&credentials, "accountId").to_string();
-        let auth_token = get_str(&credentials, "authToken").to_string();
-        if account_id.is_empty() && auth_token.is_empty() {
-            return Err("relay login requires account credentials".into());
-        }
-        Ok(json!({
-            "state": "logged-in",
-            "accountId": if account_id.is_empty() { "anon".to_string() } else { account_id },
-            "authToken": auth_token,
-            "tokenPerLogin": true,
-            "relayEnabled": get_bool(&settings, "relayEnabled"),
-            "savedDirectTargetsPreserved": true,
-            "role": "client.relay_account",
-        }))
-    }
-}
-
-struct RelayAccountPublishDevice;
-
-impl Operator for RelayAccountPublishDevice {
-    fn name(&self) -> &'static str {
-        "client.relay_account.publish_device"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn input_type(&self) -> ValueType {
-        ValueType::Any
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let session = obj(values.first().cloned().unwrap_or_default());
-        if get_str(&session, "state") != "logged-in" {
-            return Err("cannot publish device before relay login".into());
-        }
-        let capabilities = obj(values.get(1).cloned().unwrap_or_default());
-        let capabilities_device_id = get_str(&capabilities, "deviceId").to_string();
-        let session_device_id = get_str(&session, "deviceId").to_string();
-        let device_id = if capabilities_device_id.is_empty() {
-            if session_device_id.is_empty() {
-                "zterm-android-client".to_string()
-            } else {
-                session_device_id
-            }
-        } else {
-            capabilities_device_id
-        };
-        let routes = capabilities
-            .get("routes")
-            .cloned()
-            .unwrap_or(Value::Array(Vec::new()));
-        let platform = if get_str(&capabilities, "platform").is_empty() {
-            "android"
-        } else {
-            get_str(&capabilities, "platform")
-        };
-        Ok(json!({
-            "deviceId": device_id,
-            "id": device_id,
-            "connected": true,
-            "platform": platform,
-            "accountId": get_str(&session, "accountId"),
-            "published": true,
-            "state": "published",
-            "routes": routes,
-            "capabilities": capabilities,
-            "role": "client.relay_account.publish_device",
-        }))
-    }
-}
-
-struct RelayProjectDirectory;
-
-impl Operator for RelayProjectDirectory {
-    fn name(&self) -> &'static str {
-        "relay.account_directory.project"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let session = obj(values.first().cloned().unwrap_or_default());
-        let device = obj(values.get(1).cloned().unwrap_or_default());
-        Ok(json!({
-            "accountId": get_str(&session, "accountId"),
-            "devices": vec![device],
-            "state": "ready",
-        }))
-    }
-}
-
-struct RelayResolveRoutes;
-
-impl Operator for RelayResolveRoutes {
-    fn name(&self) -> &'static str {
-        "relay.route_selection.resolve"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let directory = obj(values.first().cloned().unwrap_or_default());
-        let policy = obj(values.get(1).cloned().unwrap_or_default());
-        let raw_candidates = directory
-            .get("devices")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let path_priority = array_of_strings(policy.get("pathPriority"));
-        let selected = path_priority
-            .into_iter()
-            .filter(|candidate| candidate.as_str() != Some("auth-failure"))
-            .find(|candidate| {
-                candidate
-                    .as_str()
-                    .map(|candidate_id| {
-                        raw_candidates.iter().any(|raw| {
-                            raw.get("routes")
-                                .and_then(Value::as_array)
-                                .map(|routes| {
-                                    routes
-                                        .iter()
-                                        .any(|route| route.as_str() == Some(candidate_id))
-                                })
-                                .unwrap_or(false)
-                                && raw.get("state").and_then(Value::as_str) == Some("published")
-                        })
-                    })
-                    .unwrap_or(false)
-            })
-            .unwrap_or(Value::Null);
-        Ok(json!({
-            "candidates": raw_candidates,
-            "selected": selected,
-            "state": if selected.as_str().is_none_or(|s| s.is_empty()) {
-                "no-route"
-            } else {
-                "ready"
-            },
-        }))
-    }
-}
-
-struct RelayIssueLease;
-
-impl Operator for RelayIssueLease {
-    fn name(&self) -> &'static str {
-        "relay.peer_lease.issue"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let route_plan = obj(values.first().cloned().unwrap_or_default());
-        let device = obj(values.get(1).cloned().unwrap_or_default());
-        let target_key = get_str(&route_plan, "selected").to_string();
-        if target_key.is_empty() {
-            return Err("peer lease requires a selected route".into());
-        }
-        Ok(json!({
-            "leaseId": format!("lease-{}", get_str(&device, "deviceId")),
-            "accountId": get_str(&device, "accountId"),
-            "targetKey": target_key,
-            "state": "issued",
-        }))
-    }
-}
-
-struct RelayValidateLease;
-
-impl Operator for RelayValidateLease {
-    fn name(&self) -> &'static str {
-        "relay.peer_lease.validate"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let lease = obj(values.first().cloned().unwrap_or_default());
-        if get_str(&lease, "state") != "issued" {
-            return Err("peer lease is not issued".into());
-        }
-        Ok(json!({
-            "leaseId": get_str(&lease, "leaseId"),
-            "targetKey": get_str(&lease, "targetKey"),
-            "state": "validated",
-        }))
-    }
-}
-
-struct RelayBindTarget;
-
-impl Operator for RelayBindTarget {
-    fn name(&self) -> &'static str {
-        "relay.peer_lease.bind_target"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let lease = obj(values.first().cloned().unwrap_or_default());
-        let route_plan = obj(values.get(1).cloned().unwrap_or_default());
-        Ok(json!({
-            "targetKey": get_str(&lease, "targetKey"),
-            "endpoint": get_str(&route_plan, "selected"),
-            "state": "bound",
-        }))
-    }
-}
-
-struct RelayResumeTarget;
-
-impl Operator for RelayResumeTarget {
-    fn name(&self) -> &'static str {
-        "client.connection_home.resume_target"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let bound = obj(values.first().cloned().unwrap_or_default());
-        Ok(json!({
-            "action": "resume",
-            "targetKey": get_str(&bound, "targetKey"),
-            "state": "ready",
-        }))
-    }
-}
-
-struct DaemonAcceptConnection;
-
-impl Operator for DaemonAcceptConnection {
-    fn name(&self) -> &'static str {
-        "daemon.connection_gateway.accept"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let connection = obj(inputs(input).first().cloned().unwrap_or_default());
-        let connection_id = get_str(&connection, "connectionId").to_string();
-        if connection_id.is_empty() {
-            return Err("physical connection requires connectionId".into());
-        }
-        let channels = connection
-            .get("channels")
-            .cloned()
-            .unwrap_or_else(|| Value::Array(Vec::new()));
-        Ok(json!({
-            "connectionId": connection_id,
-            "channels": channels,
-            "state": "accepted",
-        }))
-    }
-}
-
-struct DaemonNegotiateMux;
-
-impl Operator for DaemonNegotiateMux {
-    fn name(&self) -> &'static str {
-        "daemon.connection_gateway.negotiate_mux"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let accepted = obj(values.first().cloned().unwrap_or_default());
-        let caps = obj(values.get(1).cloned().unwrap_or_default());
-        if !get_bool(&caps, "muxEnabled") {
-            return Err("mux negotiation requires muxEnabled".into());
-        }
-        let channels = accepted
-            .get("channels")
-            .cloned()
-            .unwrap_or_else(|| Value::Array(Vec::new()));
-        Ok(json!({
-            "muxSessionId": format!("mux-{}", get_str(&accepted, "connectionId")),
-            "channels": channels,
-            "state": "mux-ready",
-        }))
-    }
-}
-
-struct DaemonBindBulkChannel;
-
-impl Operator for DaemonBindBulkChannel {
-    fn name(&self) -> &'static str {
-        "daemon.connection_gateway.bind_bulk_channel"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let mux = obj(inputs(input).first().cloned().unwrap_or_default());
-        let mux_session_id = get_str(&mux, "muxSessionId").to_string();
-        if mux_session_id.is_empty() {
-            return Err("bulk channel binding requires a negotiated mux session".into());
-        }
-        Ok(json!({
-            "muxSessionId": mux_session_id,
-            "channels": mux.get("channels").cloned().unwrap_or_else(|| json!([])),
-            "bulkLane": "zterm-bulk",
-            "bulkOpen": false,
-            "state": "bound",
-        }))
-    }
-}
-
-struct DaemonRegisterChannel;
-
-impl Operator for DaemonRegisterChannel {
-    fn name(&self) -> &'static str {
-        "daemon.channel_mux.register"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let mux = obj(inputs(input).first().cloned().unwrap_or_default());
-        let channels = mux
-            .get("channels")
-            .cloned()
-            .unwrap_or_else(|| Value::Array(Vec::new()));
-        Ok(json!({
-            "muxSessionId": get_str(&mux, "muxSessionId"),
-            "channels": channels,
-            "state": "registered",
-        }))
-    }
-}
-
-struct DaemonBindBodySubscription;
-
-impl Operator for DaemonBindBodySubscription {
-    fn name(&self) -> &'static str {
-        "daemon.transport_subscriber.bind"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let registry = obj(inputs(input).first().cloned().unwrap_or_default());
-        let channels = registry
-            .get("channels")
-            .cloned()
-            .unwrap_or_else(|| Value::Array(Vec::new()));
-        let by_channel = subscription_map(&channels);
-        Ok(json!({
-            "muxSessionId": get_str(&registry, "muxSessionId"),
-            "bodySubscribed": !by_channel.is_empty(),
-            "bodySubscribedByChannel": Value::Object(by_channel),
-            "state": "bound",
-        }))
-    }
-}
-
-struct DaemonUnregisterChannel;
-
-impl Operator for DaemonUnregisterChannel {
-    fn name(&self) -> &'static str {
-        "daemon.channel_mux.unregister"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let registry = obj(values.first().cloned().unwrap_or_default());
-        let removal = obj(values.get(1).cloned().unwrap_or_default());
-        let channels = registry
-            .get("channels")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let removed_channel = removal
-            .get("removedChannelId")
-            .cloned()
-            .unwrap_or(Value::Null);
-        if removed_channel.is_null() || removed_channel.as_str().unwrap_or("").is_empty() {
-            return Ok(json!({
-                "muxSessionId": get_str(&registry, "muxSessionId"),
-                "removedChannelId": Value::Null,
-                "channels": channels,
-                "state": "noop",
-                "reason": "no removedChannelId requested",
-            }));
-        }
-        let removed_channel_id = removed_channel.as_str().unwrap_or("");
-        let registered = channels.iter().any(|channel| {
-            channel.get("channelId").and_then(Value::as_str) == Some(removed_channel_id)
-        });
-        if !registered {
-            return Err(format!(
-                "channel {} is not registered on mux session",
-                removed_channel_id
-            ));
-        }
-        let remaining = channels
-            .into_iter()
-            .filter(|channel| {
-                channel.get("channelId").and_then(Value::as_str) != Some(removed_channel_id)
-            })
-            .collect::<Vec<_>>();
-        Ok(json!({
-            "muxSessionId": get_str(&registry, "muxSessionId"),
-            "removedChannelId": removed_channel,
-            "channels": remaining,
-            "state": "unregistered",
-        }))
-    }
-}
-
-struct DaemonReleaseBodySubscription;
-
-impl Operator for DaemonReleaseBodySubscription {
-    fn name(&self) -> &'static str {
-        "daemon.transport_subscriber.release"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let removed = obj(inputs(input).first().cloned().unwrap_or_default());
-        match get_str(&removed, "state") {
-            "unregistered" => {}
-            "noop" => {
-                let channels = removed
-                    .get("channels")
-                    .cloned()
-                    .unwrap_or_else(|| Value::Array(Vec::new()));
-                let by_channel = subscription_map(&channels);
-                return Ok(json!({
-                    "muxSessionId": get_str(&removed, "muxSessionId"),
-                    "removedChannelId": Value::Null,
-                    "channels": channels,
-                    "bodySubscribed": !by_channel.is_empty(),
-                    "bodySubscribedByChannel": Value::Object(by_channel),
-                    "state": "not-requested",
-                }));
-            }
-            _ => {
-                return Err("body subscription release requires an unregistered channel".into());
-            }
-        }
-        let removed_channel = removed
-            .get("removedChannelId")
-            .cloned()
-            .unwrap_or(Value::Null);
-        let channels = removed
-            .get("channels")
-            .cloned()
-            .unwrap_or_else(|| Value::Array(Vec::new()));
-        let by_channel = subscription_map(&channels);
-        Ok(json!({
-            "muxSessionId": get_str(&removed, "muxSessionId"),
-            "removedChannelId": removed_channel,
-            "channels": channels,
-            "bodySubscribed": !by_channel.is_empty(),
-            "bodySubscribedByChannel": Value::Object(by_channel),
-            "state": "released",
-        }))
-    }
-}
-
-struct DaemonReconcileBodySubscription;
-
-impl Operator for DaemonReconcileBodySubscription {
-    fn name(&self) -> &'static str {
-        "daemon.transport_subscriber.reconcile_body_subscription"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let subscription = obj(values.first().cloned().unwrap_or_default());
-        let update = obj(values.get(1).cloned().unwrap_or_default());
-        let mut by_channel = match subscription.get("bodySubscribedByChannel") {
-            Some(Value::Object(map)) => map.clone(),
-            _ => Map::new(),
-        };
-        let mut reconciled = false;
-        if let Some(Value::Object(updates)) = update.get("bodySubscribedByChannel") {
-            for (channel_id, value) in updates {
-                if !by_channel.contains_key(channel_id) {
-                    return Err(format!(
-                        "channel {channel_id} is not registered on mux session"
-                    ));
-                }
-                by_channel.insert(
-                    channel_id.clone(),
-                    Value::Bool(value.as_bool().unwrap_or(false)),
-                );
-            }
-            reconciled = true;
-        }
-        let channel_id = get_str(&update, "channelId").to_string();
-        if !channel_id.is_empty() {
-            if !by_channel.contains_key(&channel_id) {
-                return Err(format!(
-                    "channel {channel_id} is not registered on mux session"
-                ));
-            }
-            let subscribed = update
+    let request: Value = serde_json::from_str(&input_json)?;
+    let empty = Map::new();
+    let inputs = request
+        .get("inputs")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let phys = get_obj(inputs, "arc.physical_connection").unwrap_or(&empty);
+    let mux_caps = get_obj(inputs, "arc.mux_capabilities").unwrap_or(&empty);
+    let catalog_req = get_obj(inputs, "arc.session_catalog_request").unwrap_or(&empty);
+    let removal_req = get_obj(inputs, "arc.channel_removal_request").unwrap_or(&empty);
+    let sub_update = get_obj(inputs, "arc.body_subscription_update").unwrap_or(&empty);
+
+    let raw_channels = phys
+        .get("channels")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let registered_channel_ids = raw_channels
+        .iter()
+        .filter_map(|ch| ch.get("channelId").and_then(Value::as_str))
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+
+    let subscription_map_updates = sub_update
+        .get("bodySubscribedByChannel")
+        .and_then(Value::as_object)
+        .map(|m| {
+            m.iter()
+                .map(|(k, v)| (k.clone(), v.as_bool().unwrap_or(false)))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    let single_channel_update = sub_update
+        .get("channelId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(|ch| {
+            let subscribed = sub_update
                 .get("subscribed")
-                .or_else(|| update.get("bodySubscribed"))
+                .or_else(|| sub_update.get("bodySubscribed"))
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            by_channel.insert(channel_id, Value::Bool(subscribed));
-            reconciled = true;
-        }
-        let body_subscribed = by_channel
-            .values()
-            .any(|value| value.as_bool() == Some(true));
-        Ok(json!({
-            "muxSessionId": get_str(&subscription, "muxSessionId"),
-            "bodySubscribed": body_subscribed,
-            "bodySubscribedByChannel": Value::Object(by_channel),
-            "state": if reconciled { "reconciled" } else { "bound" },
-        }))
-    }
-}
+            (ch.to_string(), subscribed)
+        });
 
-struct DaemonSettlePhysicalSubscriber;
+    let hot = DaemonConnectionHotInput {
+        connection_id: phys
+            .get("connectionId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        mux_enabled: mux_caps
+            .get("muxEnabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        registered_channel_ids,
+        removed_channel_id: removal_req
+            .get("removedChannelId")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        subscription_map_updates,
+        single_channel_update,
+    };
 
-impl Operator for DaemonSettlePhysicalSubscriber {
-    fn name(&self) -> &'static str {
-        "daemon.transport_subscriber.settle_physical_subscriber"
-    }
+    let requested_sessions = catalog_req
+        .get("sessionNames")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
 
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let accepted = obj(values.first().cloned().unwrap_or_default());
-        let reconciled = obj(values.get(1).cloned().unwrap_or_default());
-        let released = obj(values.get(2).cloned().unwrap_or_default());
-        let connection_id = get_str(&accepted, "connectionId").to_string();
-        if connection_id.is_empty() {
-            return Err("physical subscriber settlement requires connectionId".into());
-        }
-        let channels = released
-            .get("channels")
-            .cloned()
-            .unwrap_or_else(|| Value::Array(Vec::new()));
-        let active_ids = channels
-            .as_array()
-            .map(|items| {
-                items
+    Ok(
+        match daemon_connection_catalog_chips().run(&DEFAULT_DAEMON_CONNECTION_COLD_POLICY, hot) {
+            Ok(receipt) => {
+                let remaining_raw_channels = match receipt.removed_channel_id.as_deref() {
+                    Some(removed_id) => raw_channels
+                        .into_iter()
+                        .filter(|ch| ch.get("channelId").and_then(Value::as_str) != Some(removed_id))
+                        .collect::<Vec<_>>(),
+                    None => raw_channels,
+                };
+                let idle_sessions = requested_sessions
                     .iter()
-                    .filter_map(|channel| channel.get("channelId").and_then(Value::as_str))
-                    .map(|channel_id| channel_id.to_string())
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        let reconciled_by_channel = reconciled
-            .get("bodySubscribedByChannel")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        let mut effective_by_channel = Map::new();
-        for channel_id in active_ids {
-            let value = reconciled_by_channel
-                .get(&channel_id)
-                .cloned()
-                .unwrap_or(Value::Bool(true));
-            effective_by_channel.insert(channel_id, value);
-        }
-        let body_subscribed = effective_by_channel
-            .values()
-            .any(|value| value.as_bool() == Some(true));
-        Ok(json!({
-            "connectionId": connection_id,
-            "muxSessionId": get_str(&reconciled, "muxSessionId"),
-            "channels": channels,
-            "bodySubscribed": body_subscribed,
-            "bodySubscribedByChannel": Value::Object(effective_by_channel),
-            "physicalSubscriberRetained": true,
-            "zeroSubscriberRelease": false,
-            "state": "settled",
-        }))
-    }
-}
+                    .map(|s| {
+                        json!({
+                            "sessionId": s.get("sessionId").cloned().unwrap_or(Value::Null),
+                            "idle": false,
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                let removed_json = receipt
+                    .removed_channel_id
+                    .map(Value::String)
+                    .unwrap_or(Value::Null);
+                let release_by_channel_empty = receipt.release_by_channel.is_empty();
 
-struct DaemonBuildSessionCatalog;
-
-impl Operator for DaemonBuildSessionCatalog {
-    fn name(&self) -> &'static str {
-        "daemon.session_catalog.build"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let channel = obj(values.first().cloned().unwrap_or_default());
-        let subscription = obj(values.get(1).cloned().unwrap_or_default());
-        let request = obj(values.get(2).cloned().unwrap_or_default());
-        let requested = array_of_strings(request.get("sessionNames"));
-        Ok(json!({
-            "muxSessionId": get_str(&channel, "muxSessionId"),
-            "bodySubscribed": get_bool(&subscription, "bodySubscribed"),
-            "sessions": requested,
-            "state": "ready",
-        }))
-    }
-}
-
-struct DaemonPublishIdleFacts;
-
-impl Operator for DaemonPublishIdleFacts {
-    fn name(&self) -> &'static str {
-        "daemon.session_idle_detection.publish"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let catalog = obj(values.first().cloned().unwrap_or_default());
-        let sessions = catalog
-            .get("sessions")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        Ok(json!({
-            "sessions": sessions
-                .into_iter()
-                .map(|session| json!({
-                    "sessionId": session.get("sessionId").cloned().unwrap_or(Value::Null),
-                    "idle": false,
-                }))
-                .collect::<Vec<_>>(),
-            "state": "published",
-        }))
-    }
+                json!({
+                    "ok": true,
+                    "outputs": {
+                        "arc.session_catalog": {
+                            "muxSessionId": receipt.mux_session_id,
+                            "bodySubscribed": receipt.reconciled_body_subscribed,
+                            "sessions": requested_sessions,
+                            "state": "ready",
+                        },
+                        "arc.idle_facts": {
+                            "sessions": idle_sessions,
+                            "state": "published",
+                        },
+                        "arc.subscriber_released": {
+                            "muxSessionId": receipt.mux_session_id,
+                            "removedChannelId": removed_json,
+                            "channels": remaining_raw_channels,
+                            "bodySubscribed": !release_by_channel_empty,
+                            "bodySubscribedByChannel": receipt.release_by_channel,
+                            "state": receipt.release_state,
+                        },
+                        "arc.physical_subscriber_settlement": {
+                            "connectionId": receipt.connection_id,
+                            "muxSessionId": receipt.mux_session_id,
+                            "channels": remaining_raw_channels,
+                            "bodySubscribed": receipt.effective_body_subscribed,
+                            "bodySubscribedByChannel": receipt.effective_by_channel,
+                            "physicalSubscriberRetained": receipt.physical_subscriber_retained,
+                            "zeroSubscriberRelease": receipt.zero_subscriber_release,
+                            "state": "settled",
+                        }
+                    }
+                })
+            }
+            Err(error) => json!({ "ok": false, "error": error }),
+        },
+    )
 }
 
 #[cfg(test)]
-mod operator_tests {
+mod chip_tests {
     use super::*;
 
-    fn context() -> OperatorContext {
-        OperatorContext {
-            identity: Identity {
-                project_id: "zterm".into(),
-                graph_id: "test".into(),
-                graph_version: "0.1".into(),
-                execution_id: "execution".into(),
-                attempt_id: "attempt".into(),
-            },
-            node_id: "node".into(),
-        }
-    }
-
-    fn run(operator: &dyn Operator, values: Value) -> Result<Value, String> {
-        operator.execute(values, &context())
-    }
-
-    fn subscription() -> Value {
-        json!({
-            "muxSessionId": "mux-conn-1",
-            "bodySubscribed": true,
-            "bodySubscribedByChannel": { "s1": true, "s2": true },
-            "state": "bound",
-        })
-    }
-
     #[test]
-    fn reconcile_without_update_passes_through_binding() {
-        let result = run(
-            &DaemonReconcileBodySubscription,
-            json!([subscription(), {}]),
-        )
-        .unwrap();
-        assert_eq!(result["state"], "bound");
-        assert_eq!(result["bodySubscribed"], true);
-        assert_eq!(result["bodySubscribedByChannel"]["s1"], true);
-    }
+    fn daemon_connection_chips_reconcile_settle_and_flip_under_cold_policy_swap() {
+        let hot = DaemonConnectionHotInput {
+            connection_id: "conn-1".into(),
+            mux_enabled: true,
+            registered_channel_ids: vec!["s1".into(), "s2".into()],
+            removed_channel_id: Some("s1".into()),
+            subscription_map_updates: Vec::new(),
+            single_channel_update: Some(("s2".into(), false)),
+        };
+        let settled = daemon_connection_catalog_chips()
+            .run(&DEFAULT_DAEMON_CONNECTION_COLD_POLICY, hot.clone())
+            .unwrap();
+        assert_eq!(settled.mux_session_id, "mux-conn-1");
+        assert_eq!(settled.surviving_channel_ids, vec!["s2"]);
+        assert!(!settled.effective_body_subscribed);
+        assert!(settled.physical_subscriber_retained);
 
-    #[test]
-    fn reconcile_channel_update_marks_state_and_recomputes_aggregate() {
-        let result = run(
-            &DaemonReconcileBodySubscription,
-            json!([subscription(), { "channelId": "s1", "subscribed": false }]),
-        )
-        .unwrap();
-        assert_eq!(result["state"], "reconciled");
-        assert_eq!(result["bodySubscribedByChannel"]["s1"], false);
-        // s2 still subscribed so the aggregate stays true.
-        assert_eq!(result["bodySubscribed"], true);
-    }
-
-    #[test]
-    fn reconcile_rejects_unregistered_channel() {
-        let error = run(
-            &DaemonReconcileBodySubscription,
-            json!([subscription(), { "channelId": "unknown", "subscribed": false }]),
-        )
-        .unwrap_err();
-        assert!(error.contains("not registered"));
-    }
-
-    #[test]
-    fn settle_requires_connection_id() {
-        let error = run(
-            &DaemonSettlePhysicalSubscriber,
-            json!([{}, subscription(), { "channels": [] }]),
-        )
-        .unwrap_err();
-        assert!(error.contains("connectionId"));
-    }
-
-    #[test]
-    fn settle_filters_released_channels_and_retains_physical_subscriber() {
-        let result = run(
-            &DaemonSettlePhysicalSubscriber,
-            json!([
-                { "connectionId": "conn-1", "channels": [], "state": "accepted" },
-                {
-                    "muxSessionId": "mux-conn-1",
-                    "bodySubscribed": true,
-                    "bodySubscribedByChannel": { "s1": false, "s2": true },
-                    "state": "reconciled",
-                },
-                { "channels": [{ "channelId": "s2", "sessionName": "s2" }] },
-            ]),
-        )
-        .unwrap();
-        assert_eq!(result["state"], "settled");
-        assert_eq!(result["connectionId"], "conn-1");
-        assert_eq!(result["bodySubscribedByChannel"]["s2"], true);
-        assert!(result["bodySubscribedByChannel"].get("s1").is_none());
-        assert_eq!(result["bodySubscribed"], true);
-        assert_eq!(result["physicalSubscriberRetained"], true);
-        assert_eq!(result["zeroSubscriberRelease"], false);
-    }
-
-    #[test]
-    fn settle_defaults_surviving_channel_absent_from_reconciled_to_subscribed() {
-        let result = run(
-            &DaemonSettlePhysicalSubscriber,
-            json!([
-                { "connectionId": "conn-1" },
-                { "muxSessionId": "mux-conn-1", "bodySubscribedByChannel": {} },
-                { "channels": [{ "channelId": "s9" }] },
-            ]),
-        )
-        .unwrap();
-        assert_eq!(result["bodySubscribedByChannel"]["s9"], true);
-        assert_eq!(result["bodySubscribed"], true);
-        assert_eq!(result["physicalSubscriberRetained"], true);
-        assert_eq!(result["zeroSubscriberRelease"], false);
+        // Cold-Slot swap flips mux prefix & zero_subscriber_release without modifying Chip code
+        let alt_cold = DaemonConnectionColdPolicy {
+            mux_prefix: "alt-mux-",
+            physical_subscriber_retained: false,
+            zero_subscriber_release: true,
+            default_surviving_channel_subscribed: false,
+        };
+        let alt_settled = daemon_connection_catalog_chips()
+            .run(&alt_cold, hot)
+            .unwrap();
+        assert_eq!(alt_settled.mux_session_id, "alt-mux-conn-1");
+        assert!(!alt_settled.physical_subscriber_retained);
+        assert!(alt_settled.zero_subscriber_release);
     }
 }

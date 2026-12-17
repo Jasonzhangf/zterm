@@ -76,7 +76,11 @@ function createPassingSyntheticFixture() {
   }
 
   for (const dm of DAGPIPE_PHASE_MODULES) {
-    writeFixtureFile(root, dm, "use std::sync::OnceLock;\n");
+    writeFixtureFile(
+      root,
+      dm,
+      "#[compile_chips(typed)]\nfn c() { StaticChain::bind_chips(); }\n",
+    );
   }
 
   return root;
@@ -88,7 +92,7 @@ test("live repository passes V1 AppSDK 0.1.0019 governance gate", () => {
   assert.equal(result.ok, true);
 });
 
-test("governance gate blocks forbidden layer directories, legacy 0.1.4 files, singular @table:decision, and uncached run_graph", () => {
+test("governance gate blocks forbidden layer directories, legacy 0.1.4 files, singular @table:decision, and dynamic SESE Runtime::new", () => {
   const fixture = createPassingSyntheticFixture();
   try {
     assert.equal(
@@ -106,7 +110,7 @@ test("governance gate blocks forbidden layer directories, legacy 0.1.4 files, si
     writeFixtureFile(
       fixture,
       "android/native/dagpipe/src/phase6_core.rs",
-      "fn run_graph(req: Value) {}\n",
+      "fn run_graph(req: Value) { let _ = Runtime::new(); }\n",
     );
 
     const broken = checkV1AppsdkGovernance(fixture, { runExternalTools: false });
@@ -115,6 +119,8 @@ test("governance gate blocks forbidden layer directories, legacy 0.1.4 files, si
     assert.ok(broken.errors.some((e) => e.includes("android/.appsdk/goal.json")));
     assert.ok(broken.errors.some((e) => e.includes("singular @table:decision")));
     assert.ok(broken.errors.some((e) => e.includes("uncached hot-path fn run_graph")));
+    assert.ok(broken.errors.some((e) => e.includes("dynamic JSON-DOM SESE Runtime::new")));
+    assert.ok(broken.errors.some((e) => e.includes("must use compile-time #[compile_chips(typed)]")));
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
