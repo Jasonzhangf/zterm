@@ -1,46 +1,53 @@
+use crate::media_chips::{
+    stage_grid_geometry_chips, StageFontTierSpec, StageGridGeometryHotInput,
+    DEFAULT_STAGE_GEOMETRY_COLD_POLICY, STAGE_FONT_TIER_TABLE,
+};
+use pipeline_runtime::ontology::CompositeChip as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-const TOP_MENU_MARGIN: f64 = 38.0;
-const BOTTOM_MARGIN: f64 = 4.0;
-const TILE_GAP: f64 = 8.0;
-const MIN_WINDOW_SIZE: f64 = 120.;
-
 #[cfg(target_os = "macos")]
 pub(crate) fn visible_windows() -> Result<Vec<(i32, u32)>, &'static str> {
-    zterm_input::list_visible_app_windows(MIN_WINDOW_SIZE)
+    zterm_input::list_visible_app_windows(DEFAULT_STAGE_GEOMETRY_COLD_POLICY.min_window_size)
         .inspect_err(|reason| tracing::error!(reason, "cannot sample desktop windows"))
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum StageFontTier {
-    /// 1:1 (default 400x480, largest text on screen)
     XLarge,
-    /// 1.5:1 (default 600x720)
     Large,
-    /// 2:1 (default 800x960)
     Standard,
 }
 
 impl StageFontTier {
+    fn spec(self) -> &'static StageFontTierSpec {
+        let idx = match self {
+            Self::XLarge => 0,
+            Self::Large => 1,
+            Self::Standard => 2,
+        };
+        &STAGE_FONT_TIER_TABLE[idx]
+    }
+
     pub(crate) fn from_str_lossy(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "xlarge" | "xl" | "1:1" | "特大" => Some(Self::XLarge),
-            "large" | "l" | "1.5:1" | "大" => Some(Self::Large),
-            "standard" | "std" | "medium" | "m" | "2:1" | "标准" => Some(Self::Standard),
-            _ => None,
-        }
+        let needle = raw.trim().to_ascii_lowercase();
+        [Self::XLarge, Self::Large, Self::Standard]
+            .into_iter()
+            .find(|tier| tier.spec().aliases.contains(&needle.as_str()))
     }
 
     pub(crate) fn wire_name(self) -> &'static str {
-        match self {
-            Self::XLarge => "xlarge",
-            Self::Large => "large",
-            Self::Standard => "standard",
+        self.spec().wire_name
+    }
+
+    fn default_dims(self) -> StageTierDimensions {
+        let s = self.spec();
+        StageTierDimensions {
+            width: s.default_width,
+            height: s.default_height,
         }
     }
 }
@@ -63,18 +70,9 @@ impl Default for StageFontTierConfig {
     fn default() -> Self {
         Self {
             active_tier: StageFontTier::Standard,
-            xlarge: StageTierDimensions {
-                width: 400.0,
-                height: 480.0,
-            },
-            large: StageTierDimensions {
-                width: 600.0,
-                height: 720.0,
-            },
-            standard: StageTierDimensions {
-                width: 900.0,
-                height: 1000.0,
-            },
+            xlarge: StageFontTier::XLarge.default_dims(),
+            large: StageFontTier::Large.default_dims(),
+            standard: StageFontTier::Standard.default_dims(),
         }
     }
 }
@@ -89,13 +87,14 @@ impl StageFontTierConfig {
     }
 
     fn clamp_dims(dims: StageTierDimensions, fallback: StageTierDimensions) -> StageTierDimensions {
+        let p = &DEFAULT_STAGE_GEOMETRY_COLD_POLICY;
         let w = if dims.width.is_finite() && dims.width > 0.0 {
-            dims.width.clamp(240.0, 2400.0).round()
+            dims.width.clamp(p.min_slot_w, p.max_slot_w).round()
         } else {
             fallback.width
         };
         let h = if dims.height.is_finite() && dims.height > 0.0 {
-            dims.height.clamp(288.0, 2880.0).round()
+            dims.height.clamp(p.min_slot_h, p.max_slot_h).round()
         } else {
             fallback.height
         };
@@ -232,30 +231,26 @@ pub(crate) fn compute_stage_layout(
     desired_w: f64,
     desired_h: f64,
 ) -> DesktopStageLayout {
-    let usable_w = main_w.max(360.0);
-    let usable_h = (main_h - TOP_MENU_MARGIN - BOTTOM_MARGIN).max(320.0);
-    let mut slot_w = desired_w.max(240.0);
-    let mut slot_h = desired_h.max(288.0);
-    if slot_w > usable_w || slot_h > usable_h {
-        let scale = (usable_w / slot_w).min(usable_h / slot_h);
-        slot_w = (slot_w * scale).floor().max(240.0);
-        slot_h = (slot_h * scale).floor().max(288.0);
-    }
-    let cols_per_row = ((usable_w + TILE_GAP) / (slot_w + TILE_GAP))
-        .floor()
-        .max(1.0) as usize;
-    let rows = ((usable_h + TILE_GAP) / (slot_h + TILE_GAP))
-        .floor()
-        .max(1.0) as usize;
+    let metrics = stage_grid_geometry_chips()
+        .run(
+            &DEFAULT_STAGE_GEOMETRY_COLD_POLICY,
+            StageGridGeometryHotInput {
+                main_w,
+                main_h,
+                desired_w,
+                desired_h,
+            },
+        )
+        .expect("stage_grid_geometry_chips");
     DesktopStageLayout {
         main_x,
         main_y,
         main_w,
         main_h,
-        slot_w,
-        slot_h,
-        cols_per_row,
-        rows,
+        slot_w: metrics.slot_w,
+        slot_h: metrics.slot_h,
+        cols_per_row: metrics.cols_per_row,
+        rows: metrics.rows,
     }
 }
 
@@ -269,11 +264,12 @@ pub(crate) fn compute_slot_rect(
     if slot_index >= layout.max_capacity() {
         return None;
     }
+    let p = &DEFAULT_STAGE_GEOMETRY_COLD_POLICY;
     let cols = layout.cols_per_row.max(1);
     let row = slot_index / cols;
     let col = slot_index % cols;
-    let x = layout.main_x + (col as f64) * (layout.slot_w + TILE_GAP);
-    let y = layout.main_y + TOP_MENU_MARGIN + (row as f64) * (layout.slot_h + TILE_GAP);
+    let x = layout.main_x + (col as f64) * (layout.slot_w + p.tile_gap);
+    let y = layout.main_y + p.top_menu_margin + (row as f64) * (layout.slot_h + p.tile_gap);
     Some(StageSlotRect {
         x,
         y,
@@ -284,10 +280,7 @@ pub(crate) fn compute_slot_rect(
     })
 }
 
-/// Declarative near-square grid packing selector (Table 2: `MULTI_WINDOW_SQUARE_PACK_TABLE`):
-/// Minimizes total bounding-box area and deviation from a 1:1 square so both
-/// same-APP multi-window and multi-APP unified atlas rectangles stay as compact as possible.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) fn resolve_near_square_grid(
     window_count: usize,
     cell_w: f64,
@@ -296,7 +289,6 @@ pub(crate) fn resolve_near_square_grid(
     use crate::media_chips::{
         near_square_grid_chips, NearSquareGridHotInput, DEFAULT_NEAR_SQUARE_GRID_COLD_POLICY,
     };
-    use pipeline_runtime::ontology::CompositeChip as _;
     near_square_grid_chips()
         .run(
             &DEFAULT_NEAR_SQUARE_GRID_COLD_POLICY,
@@ -307,121 +299,6 @@ pub(crate) fn resolve_near_square_grid(
             },
         )
         .expect("near_square_grid_chips")
-}
-
-/// Pure zero-overlap row-major packer: given the target stage layout and each staged
-/// window's actual OS-enforced `(w, h)` after resize, packs windows left-to-right,
-/// top-to-bottom with `TILE_GAP` spacing so no two windows ever overlap even when an
-/// app enforces a minimum size larger than `layout.slot_w / slot_h`.
-/// Returns `(placed_rects, overflow_keys)` where any window that cannot fit within
-/// usable display bounds without overlapping or clipping is moved to `overflow_keys`.
-pub(crate) fn pack_non_overlapping_row_major(
-    layout: DesktopStageLayout,
-    windows: &[(i32, u32, f64, f64)],
-) -> (Vec<(i32, u32, StageSlotRect)>, Vec<(i32, u32)>) {
-    let max_x = layout.main_x + layout.main_w;
-    let max_y = layout.main_y + layout.main_h - BOTTOM_MARGIN;
-    let mut cursor_x = layout.main_x;
-    let mut cursor_y = layout.main_y + TOP_MENU_MARGIN;
-    let mut row_max_h = layout.slot_h;
-    let mut row = 0usize;
-    let mut col = 0usize;
-    let mut placed = Vec::new();
-    let mut overflow = Vec::new();
-
-    for &(pid, wid, actual_w, actual_h) in windows {
-        let w = actual_w.max(layout.slot_w);
-        let h = actual_h.max(layout.slot_h);
-        if col > 0 && cursor_x + w > max_x + 0.5 {
-            row += 1;
-            col = 0;
-            cursor_x = layout.main_x;
-            cursor_y += row_max_h + TILE_GAP;
-            row_max_h = layout.slot_h;
-        }
-        if cursor_y + h > max_y + 0.5 || cursor_x + w > max_x + 0.5 {
-            overflow.push((pid, wid));
-            continue;
-        }
-        placed.push((
-            pid,
-            wid,
-            StageSlotRect {
-                x: cursor_x,
-                y: cursor_y,
-                w,
-                h,
-                row,
-                col,
-            },
-        ));
-        cursor_x += w + TILE_GAP;
-        row_max_h = row_max_h.max(h);
-        col += 1;
-    }
-    (placed, overflow)
-}
-
-/// Zero-overlap placement that strictly preserves each window's fixed historical
-/// `slot_index` (row, col): anchors every window at `compute_slot_rect(layout, slot_idx)`
-/// and only nudges a right/below neighbor when an app's OS-enforced minimum size
-/// exceeds `layout.slot_w / slot_h`. Empty earlier slots NEVER pull later slots backward.
-pub(crate) fn pack_fixed_slots_non_overlapping(
-    layout: DesktopStageLayout,
-    windows: &[(i32, u32, usize, f64, f64)],
-) -> (Vec<(i32, u32, usize, StageSlotRect)>, Vec<(i32, u32)>) {
-    let max_x = layout.main_x + layout.main_w;
-    let max_y = layout.main_y + layout.main_h - BOTTOM_MARGIN;
-    let mut sorted: Vec<(i32, u32, usize, f64, f64)> = windows.to_vec();
-    sorted.sort_by_key(|&(_, _, slot_idx, _, _)| slot_idx);
-
-    let mut row_right_edge: HashMap<usize, f64> = HashMap::new();
-    let mut row_bottom_edge: HashMap<usize, f64> = HashMap::new();
-    let mut placed = Vec::new();
-    let mut overflow = Vec::new();
-
-    for (pid, wid, slot_idx, actual_w, actual_h) in sorted {
-        let Some(base) = compute_slot_rect(layout, slot_idx) else {
-            overflow.push((pid, wid));
-            continue;
-        };
-        let w = actual_w.max(layout.slot_w);
-        let h = actual_h.max(layout.slot_h);
-        let prev_row_bottom = if base.row > 0 {
-            row_bottom_edge
-                .get(&(base.row - 1))
-                .map(|b| b + TILE_GAP)
-                .unwrap_or(base.y)
-        } else {
-            base.y
-        };
-        let y = base.y.max(prev_row_bottom);
-        let x = row_right_edge
-            .get(&base.row)
-            .map(|r| base.x.max(r + TILE_GAP))
-            .unwrap_or(base.x);
-        if x + w > max_x + 0.5 || y + h > max_y + 0.5 {
-            overflow.push((pid, wid));
-            continue;
-        }
-        row_right_edge.insert(base.row, x + w);
-        let cur_bottom = row_bottom_edge.get(&base.row).copied().unwrap_or(0.0);
-        row_bottom_edge.insert(base.row, cur_bottom.max(y + h));
-        placed.push((
-            pid,
-            wid,
-            slot_idx,
-            StageSlotRect {
-                x,
-                y,
-                w,
-                h,
-                row: base.row,
-                col: base.col,
-            },
-        ));
-    }
-    (placed, overflow)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -807,14 +684,6 @@ impl DesktopStageManager {
         std::env::var("ZTERM_DESKTOP_STAGE").ok().as_deref() != Some("0")
     }
 
-    pub(crate) fn current_layout(&self) -> Option<DesktopStageLayout> {
-        self.layout
-    }
-
-    pub(crate) fn font_tier_config(&self) -> &StageFontTierConfig {
-        &self.config
-    }
-
     pub(crate) fn staged_window_count(&self) -> usize {
         self.app_registry
             .iter()
@@ -828,11 +697,12 @@ impl DesktopStageManager {
         let (mx, my, mw, mh) = zterm_input::main_display_bounds()?;
         let dims = self.config.active_dimensions();
         let desired = compute_stage_layout(mx, my, mw, mh, dims.width, dims.height);
+        let eps = DEFAULT_STAGE_GEOMETRY_COLD_POLICY.layout_drift_eps;
         if let Some(existing) = self.layout {
-            if (existing.main_w - desired.main_w).abs() <= 2.0
-                && (existing.main_h - desired.main_h).abs() <= 2.0
-                && (existing.slot_w - desired.slot_w).abs() <= 2.0
-                && (existing.slot_h - desired.slot_h).abs() <= 2.0
+            if (existing.main_w - desired.main_w).abs() <= eps
+                && (existing.main_h - desired.main_h).abs() <= eps
+                && (existing.slot_w - desired.slot_w).abs() <= eps
+                && (existing.slot_h - desired.slot_h).abs() <= eps
             {
                 return Some(existing);
             }
@@ -896,11 +766,12 @@ impl DesktopStageManager {
     }
 
     fn apply_bounds_os_if_needed(pid: i32, window_id: u32, rect: StageSlotRect) -> bool {
+        let eps = DEFAULT_STAGE_GEOMETRY_COLD_POLICY.bounds_match_eps;
         if let Some((ax, ay, aw, ah)) = zterm_input::get_window_bounds(window_id) {
-            if (ax - rect.x).abs() <= 4.0
-                && (ay - rect.y).abs() <= 4.0
-                && (aw - rect.w).abs() <= 4.0
-                && (ah - rect.h).abs() <= 4.0
+            if (ax - rect.x).abs() <= eps
+                && (ay - rect.y).abs() <= eps
+                && (aw - rect.w).abs() <= eps
+                && (ah - rect.h).abs() <= eps
             {
                 return false;
             }
@@ -948,9 +819,10 @@ impl DesktopStageManager {
             let Some(old) = legacy.get(&name) else {
                 continue;
             };
+            let eps = DEFAULT_STAGE_GEOMETRY_COLD_POLICY.bounds_match_eps;
             for i in 0..layout.max_capacity() {
                 let r = compute_slot_rect(layout, i).unwrap();
-                if (entry.current_x - r.x).abs() <= 4. && (entry.current_y - r.y).abs() <= 4. {
+                if (entry.current_x - r.x).abs() <= eps && (entry.current_y - r.y).abs() <= eps {
                     anchors.push((i != *old, i, name));
                     break;
                 }
@@ -1098,17 +970,18 @@ impl DesktopStageManager {
     /// updates `app_registry` whenever position or size changes (> 1px).
     /// Returns changed `(pid, window_id, x, y, w, h)` so active encoders update `sourceRect`.
     pub(crate) fn poll_and_sync_bounds(&mut self) -> Vec<(i32, u32, f64, f64, f64, f64)> {
+        let p = &DEFAULT_STAGE_GEOMETRY_COLD_POLICY;
         let mut updates = Vec::new();
         for (&(pid, wid), entry) in &mut self.app_registry {
             if let Some((ax, ay, aw, ah)) = zterm_input::get_window_bounds(wid) {
-                if aw < MIN_WINDOW_SIZE || ah < MIN_WINDOW_SIZE {
+                if aw < p.min_window_size || ah < p.min_window_size {
                     continue;
                 }
                 {
-                    let changed = (entry.current_x - ax).abs() > 1.5
-                        || (entry.current_y - ay).abs() > 1.5
-                        || (entry.current_w - aw).abs() > 1.5
-                        || (entry.current_h - ah).abs() > 1.5;
+                    let changed = (entry.current_x - ax).abs() > p.poll_drift_eps
+                        || (entry.current_y - ay).abs() > p.poll_drift_eps
+                        || (entry.current_w - aw).abs() > p.poll_drift_eps
+                        || (entry.current_h - ah).abs() > p.poll_drift_eps;
                     if changed {
                         entry.current_x = ax;
                         entry.current_y = ay;
@@ -1259,15 +1132,16 @@ impl DesktopStageManager {
     }
 
     fn cell_limits(layout: DesktopStageLayout, cell: StageSlotRect) -> (f64, f64) {
+        let half_gap = DEFAULT_STAGE_GEOMETRY_COLD_POLICY.tile_gap / 2.0;
         let right = if cell.col + 1 == layout.cols_per_row {
             layout.main_x + layout.main_w
         } else {
-            cell.x + cell.w + TILE_GAP / 2.
+            cell.x + cell.w + half_gap
         };
         let bottom = if cell.row + 1 == layout.rows {
             layout.main_y + layout.main_h
         } else {
-            cell.y + cell.h + TILE_GAP / 2.
+            cell.y + cell.h + half_gap
         };
         (right, bottom)
     }
@@ -1321,12 +1195,13 @@ impl DesktopStageManager {
         cell: StageSlotRect,
         actual: (f64, f64, f64, f64),
     ) -> bool {
+        let p = &DEFAULT_STAGE_GEOMETRY_COLD_POLICY;
         let (x, y, w, h) = actual;
         let (right, bottom) = Self::cell_limits(layout, cell);
-        (x - cell.x).abs() <= 4.
-            && (y - cell.y).abs() <= 4.
-            && w >= MIN_WINDOW_SIZE
-            && h >= MIN_WINDOW_SIZE
+        (x - cell.x).abs() <= p.bounds_match_eps
+            && (y - cell.y).abs() <= p.bounds_match_eps
+            && w >= p.min_window_size
+            && h >= p.min_window_size
             && x + w <= right
             && y + h <= bottom
     }
@@ -1405,9 +1280,10 @@ impl DesktopStageManager {
                 break;
             }
         }
+        let p = &DEFAULT_STAGE_GEOMETRY_COLD_POLICY;
         for (idx, ((pid, wid, _), rect)) in assigned.iter_mut().enumerate() {
             if let Some((ax, ay, aw, ah)) = settled[idx] {
-                if aw >= 200.0 && ah >= 160.0 {
+                if aw >= p.settle_min_w && ah >= p.settle_min_h {
                     rect.x = ax;
                     rect.y = ay;
                     rect.w = aw;
@@ -1579,8 +1455,9 @@ impl DesktopStageManager {
                         }
                         return None;
                     };
-                    if w < MIN_WINDOW_SIZE
-                        || h < MIN_WINDOW_SIZE
+                    let min_size = DEFAULT_STAGE_GEOMETRY_COLD_POLICY.min_window_size;
+                    if w < min_size
+                        || h < min_size
                         || x < layout.main_x
                         || y < layout.main_y
                         || x + w > layout.main_x + layout.main_w
@@ -1740,37 +1617,6 @@ impl DesktopStageManager {
             slots: staged_slots,
             mask_rects: Vec::new(),
             is_whole_frame_fallback,
-        })
-    }
-
-    pub(crate) fn has_any_window_overlap(rects: &[(f64, f64, f64, f64)]) -> bool {
-        const TOLERANCE: f64 = 2.0;
-        for i in 0..rects.len() {
-            let (ax, ay, aw, ah) = rects[i];
-            for &(bx, by, bw, bh) in &rects[(i + 1)..] {
-                if ax + TOLERANCE < bx + bw
-                    && bx + TOLERANCE < ax + aw
-                    && ay + TOLERANCE < by + bh
-                    && by + TOLERANCE < ay + ah
-                {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-
-    pub(crate) fn windows_fit_without_occlusion(
-        layout: DesktopStageLayout,
-        rects: &[(f64, f64, f64, f64)],
-    ) -> bool {
-        if Self::has_any_window_overlap(rects) {
-            return false;
-        }
-        let max_x = layout.main_x + layout.main_w + 2.0;
-        let max_y = layout.main_y + layout.main_h + 2.0;
-        rects.iter().all(|&(x, y, w, h)| {
-            x >= layout.main_x - 2.0 && y >= layout.main_y - 2.0 && x + w <= max_x && y + h <= max_y
         })
     }
 
@@ -2430,29 +2276,6 @@ mod tests {
     }
 
     #[test]
-    fn packs_non_overlapping_row_major_even_when_app_enforces_larger_min_size() {
-        let layout = compute_stage_layout(0.0, 0.0, 1700.0, 2100.0, 800.0, 960.0);
-        // App 1 enforces 860x980 min size (> 800x960); App 2 is 800x960; App 3 is 800x960
-        let (placed, overflow) = pack_non_overlapping_row_major(
-            layout,
-            &[
-                (1, 101, 860.0, 980.0),
-                (2, 102, 800.0, 960.0),
-                (3, 103, 800.0, 960.0),
-            ],
-        );
-        assert!(overflow.is_empty());
-        assert_eq!(placed.len(), 3);
-        // App 2 must start strictly after App 1's actual width + TILE_GAP (860 + 8 = 868), zero overlap!
-        assert_eq!(placed[0].2.x, 0.0);
-        assert_eq!(placed[1].2.x, 868.0);
-        assert!(placed[1].2.x >= placed[0].2.x + placed[0].2.w + TILE_GAP - 0.1);
-        // App 3 wraps to row 1 strictly below row 0's max height (38 + 980 + 8 = 1026), zero overlap!
-        assert_eq!(placed[2].2.row, 1);
-        assert_eq!(placed[2].2.y, TOP_MENU_MARGIN + 980.0 + TILE_GAP);
-    }
-
-    #[test]
     fn near_square_grid_table_packs_multi_window_compactly() {
         assert_eq!(resolve_near_square_grid(1, 900.0, 1080.0), (1, 1));
         assert_eq!(resolve_near_square_grid(2, 900.0, 1080.0), (2, 1));
@@ -2481,16 +2304,6 @@ mod tests {
         assert_eq!((placed[0].0, placed[0].1, placed[0].2.col), (20, 200, 1));
         assert_eq!((placed[1].0, placed[1].1, placed[1].2.col), (30, 300, 2));
 
-        let (fixed_packed, overflow) = pack_fixed_slots_non_overlapping(
-            layout,
-            &[(20, 200, 1, 900.0, 1000.0), (30, 300, 2, 900.0, 1000.0)],
-        );
-        assert!(overflow.is_empty());
-        assert_eq!(fixed_packed[0].2, 1);
-        assert_eq!(fixed_packed[0].3.col, 1);
-        assert_eq!(fixed_packed[1].2, 2);
-        assert_eq!(fixed_packed[1].3.col, 2);
-
         // When App B leaves and returns while slot 0 is still empty, it returns to its historical slot 1!
         mgr.app_registry.remove(&(20, 200));
         let (sb_return, _, _) = mgr.assign_or_evict_slot_in_memory(20, 200, &none).unwrap();
@@ -2508,7 +2321,7 @@ mod tests {
             let (slot, rect, victim) = mgr.assign_or_evict_slot_in_memory(10, wid, &none).unwrap();
             assert_eq!(
                 (slot, rect.x, rect.y, victim),
-                (0, 0.0, TOP_MENU_MARGIN, None)
+                (0, 0.0, DEFAULT_STAGE_GEOMETRY_COLD_POLICY.top_menu_margin, None)
             );
         }
         mgr.app_registry.clear();
@@ -2643,42 +2456,4 @@ mod tests {
         assert_eq!(restored_slot, 1);
     }
 
-    #[test]
-    fn detects_self_occlusion_and_rejects_overlapping_or_out_of_bounds_layouts() {
-        let layout = compute_stage_layout(0.0, 25.0, 2560.0, 1415.0, 900.0, 1000.0);
-        // Adjacent non-overlapping windows fit cleanly
-        let clean = vec![
-            (layout.main_x, layout.main_y, 900.0, 1000.0),
-            (layout.main_x + 908.0, layout.main_y, 900.0, 1000.0),
-        ];
-        assert!(!DesktopStageManager::has_any_window_overlap(&clean));
-        assert!(DesktopStageManager::windows_fit_without_occlusion(
-            layout, &clean
-        ));
-
-        // Self-occluding windows (e.g. window 1 forced wider than slot_w and overlapping window 2)
-        let overlapping = vec![
-            (layout.main_x, layout.main_y, 1200.0, 1000.0),
-            (layout.main_x + 908.0, layout.main_y, 900.0, 1000.0),
-        ];
-        assert!(DesktopStageManager::has_any_window_overlap(&overlapping));
-        assert!(!DesktopStageManager::windows_fit_without_occlusion(
-            layout,
-            &overlapping
-        ));
-
-        // Out-of-bounds window fails fit check
-        let oob = vec![
-            (layout.main_x, layout.main_y, 900.0, 1000.0),
-            (
-                layout.main_x + layout.main_w - 400.0,
-                layout.main_y,
-                900.0,
-                1000.0,
-            ),
-        ];
-        assert!(!DesktopStageManager::windows_fit_without_occlusion(
-            layout, &oob
-        ));
-    }
 }

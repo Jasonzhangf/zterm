@@ -11,21 +11,6 @@ pub enum EncoderLifecycleState {
     Releasing,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EncoderOp {
-    AttachSubscriber,
-    DetachSubscriber,
-    SetFocusPriority,
-    ReconfigureInPlace,
-    ForceRelease,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EnabledEncoderOp {
-    pub op: EncoderOp,
-    pub enabled: bool,
-    pub reason: Option<&'static str>,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EncoderMemory {
@@ -44,13 +29,9 @@ pub enum EncoderEvent {
         connection_streams: usize,
     },
     SubscriberDetached,
+    #[cfg_attr(not(test), allow(dead_code))]
     FocusChanged {
         is_focused: bool,
-    },
-    DemandUpdated {
-        bitrate_bps: u32,
-        fps: u32,
-        gop_sec: u32,
     },
     ReleaseConfirmed,
 }
@@ -75,25 +56,11 @@ const ATTACHABLE_STATES: &[EncoderLifecycleState] = &[
     EncoderLifecycleState::ActiveBackgroundRoi,
 ];
 
-const NON_IDLE_STATES: &[EncoderLifecycleState] = &[
-    EncoderLifecycleState::ActiveFocused,
-    EncoderLifecycleState::ActiveBackgroundRoi,
-    EncoderLifecycleState::Releasing,
-];
-
 #[derive(Clone, Copy)]
 pub(crate) struct EncoderTransitionRule {
     state: fn(EncoderLifecycleState) -> bool,
     fact: fn(&EncoderMemory, &EncoderEvent, &()) -> bool,
     op: fn(&EncoderMemory, &EncoderEvent, &()) -> Result<(EncoderMemory, bool), &'static str>,
-}
-
-#[derive(Clone, Copy)]
-struct EncoderEnabledOpRule {
-    op: EncoderOp,
-    state: fn(EncoderLifecycleState) -> bool,
-    fact: fn(&EncoderMemory) -> bool,
-    disabled_reason: &'static str,
 }
 
 fn is_active_state(state: EncoderLifecycleState) -> bool {
@@ -108,49 +75,6 @@ fn is_releasing(state: EncoderLifecycleState) -> bool {
 fn any_state(_: EncoderLifecycleState) -> bool {
     true
 }
-fn always(_: &EncoderMemory) -> bool {
-    true
-}
-fn has_subscribers(memory: &EncoderMemory) -> bool {
-    memory.subscriber_count > 0
-}
-fn is_non_idle(state: EncoderLifecycleState) -> bool {
-    NON_IDLE_STATES.contains(&state)
-}
-
-// @table:decisions object=EncoderPermissions module=encoder_fsm
-const ENCODER_ENABLED_OPS: [EncoderEnabledOpRule; 5] = [
-    EncoderEnabledOpRule {
-        op: EncoderOp::AttachSubscriber,
-        state: is_attachable_state,
-        fact: always,
-        disabled_reason: "encoder releasing",
-    },
-    EncoderEnabledOpRule {
-        op: EncoderOp::DetachSubscriber,
-        state: any_state,
-        fact: has_subscribers,
-        disabled_reason: "no active subscribers",
-    },
-    EncoderEnabledOpRule {
-        op: EncoderOp::SetFocusPriority,
-        state: is_active_state,
-        fact: always,
-        disabled_reason: "encoder not active",
-    },
-    EncoderEnabledOpRule {
-        op: EncoderOp::ReconfigureInPlace,
-        state: is_active_state,
-        fact: always,
-        disabled_reason: "encoder not active",
-    },
-    EncoderEnabledOpRule {
-        op: EncoderOp::ForceRelease,
-        state: is_non_idle,
-        fact: always,
-        disabled_reason: "already Idle",
-    },
-];
 
 fn guard_subscriber_attached(_m: &EncoderMemory, ev: &EncoderEvent, _ctx: &()) -> bool {
     matches!(ev, EncoderEvent::SubscriberAttached { .. })
@@ -179,9 +103,6 @@ fn guard_focus_changed_inactive(m: &EncoderMemory, ev: &EncoderEvent, _ctx: &())
     matches!(ev, EncoderEvent::FocusChanged { .. }) && !is_active_state(m.state)
 }
 
-fn guard_demand_updated(_m: &EncoderMemory, ev: &EncoderEvent, _ctx: &()) -> bool {
-    matches!(ev, EncoderEvent::DemandUpdated { .. })
-}
 
 fn guard_release_confirmed(_m: &EncoderMemory, ev: &EncoderEvent, _ctx: &()) -> bool {
     matches!(ev, EncoderEvent::ReleaseConfirmed)
@@ -284,25 +205,6 @@ fn refuse_focus_when_inactive(
     Err("cannot change ROI focus when encoder is inactive")
 }
 
-fn apply_demand_updated(
-    m: &EncoderMemory,
-    ev: &EncoderEvent,
-    _ctx: &(),
-) -> Result<(EncoderMemory, bool), &'static str> {
-    let EncoderEvent::DemandUpdated {
-        bitrate_bps,
-        fps,
-        gop_sec,
-    } = *ev
-    else {
-        return Err("expected DemandUpdated event");
-    };
-    let mut next = *m;
-    next.target_bitrate_bps = bitrate_bps;
-    next.target_fps = fps;
-    next.target_gop_sec = gop_sec;
-    Ok((next, false))
-}
 
 fn apply_release_confirmed(
     m: &EncoderMemory,
@@ -368,11 +270,6 @@ pub(crate) const ENCODER_TRANSITIONS: &[EncoderTransitionRule] = &[
     },
     EncoderTransitionRule {
         state: any_state,
-        fact: guard_demand_updated,
-        op: apply_demand_updated,
-    },
-    EncoderTransitionRule {
-        state: any_state,
         fact: guard_release_confirmed,
         op: apply_release_confirmed,
     },
@@ -390,26 +287,6 @@ fn evaluate_encoder_transition(
     (rule.op)(memory, event, &())
 }
 
-fn evaluate_enabled_operation(
-    rules: &[EncoderEnabledOpRule],
-    permission: &EncoderEnabledOpRule,
-    memory: &EncoderMemory,
-) -> EnabledEncoderOp {
-    let reason = appsdk_table_engine::authorize(
-        rules,
-        |rule| rule.op == permission.op,
-        |rule| (rule.state)(memory.state) && (rule.fact)(memory),
-        permission.disabled_reason,
-        |_| Ok(()),
-    )
-    .err();
-    EnabledEncoderOp {
-        op: permission.op,
-        enabled: reason.is_none(),
-        reason,
-    }
-}
-
 impl EncoderMemory {
     pub fn initial(bitrate_bps: u32, fps: u32, gop_sec: u32) -> Self {
         Self {
@@ -420,12 +297,6 @@ impl EncoderMemory {
             target_fps: fps,
             target_gop_sec: gop_sec,
         }
-    }
-
-    pub fn enabled_operations(&self) -> [EnabledEncoderOp; 5] {
-        ENCODER_ENABLED_OPS
-            .each_ref()
-            .map(|row| evaluate_enabled_operation(&ENCODER_ENABLED_OPS, row, self))
     }
 }
 
@@ -672,13 +543,4 @@ mod tests {
         assert_eq!(APPLY_CALLS.load(Ordering::SeqCst), 0);
     }
 
-    #[test]
-    fn conflicting_enabled_operation_rows_fail_closed() {
-        let memory = EncoderMemory::initial(10_000_000, 30, 12);
-        let mut rules = ENCODER_ENABLED_OPS.to_vec();
-        rules.push(ENCODER_ENABLED_OPS[0]);
-        let op = evaluate_enabled_operation(&rules, &rules[0], &memory);
-        assert!(!op.enabled);
-        assert_eq!(op.reason, Some("TABLE_RULE_AMBIGUOUS"));
-    }
 }
