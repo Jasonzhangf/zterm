@@ -8,23 +8,16 @@
 //! - Cold Input Slot (`&C`): frozen `@table:decisions` rules & numeric thresholds (zero `()` hollow Cold Slots).
 //! - Hot Input Slot (`I`): compact `Copy` value structs (`<= 32` bytes, zero heap clones or JSON DOM).
 //! - Intermediate & Output Ports: distinct domain types compiled via `#[compile_chips(typed)]`.
-
 use appsdk_chip_compiler::compile_chips;
 use appsdk_table_engine as table_engine;
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
 use std::ops::RangeInclusive;
-
-// ---------------------------------------------------------------------------
-// 1. Stream Candidate & Stage Preflight (`media.stream_start.candidate_preflight`)
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CandidatePreflightVerdict {
     AdmitInteractive { use_stage: bool, candidate: bool },
     AdmitOverview,
     RejectInvalidCandidate(&'static str),
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct CandidatePreflightRule {
     pub is_candidate: bool,
@@ -33,7 +26,6 @@ pub struct CandidatePreflightRule {
     pub desktop_stage_enabled: Option<bool>,
     pub verdict: CandidatePreflightVerdict,
 }
-
 // @table:decisions object=StreamCandidatePreflightPolicy module=media_chips
 pub const STREAM_CANDIDATE_PREFLIGHT_TABLE: &[CandidatePreflightRule] = &[
     CandidatePreflightRule { is_candidate: true, candidate_valid: Some(false), is_overview: None, desktop_stage_enabled: None, verdict: CandidatePreflightVerdict::RejectInvalidCandidate("候选布局必须有独立请求和串流标识，且不能替换旧流。") },
@@ -44,15 +36,12 @@ pub const STREAM_CANDIDATE_PREFLIGHT_TABLE: &[CandidatePreflightRule] = &[
     CandidatePreflightRule { is_candidate: false, candidate_valid: None, is_overview: Some(false), desktop_stage_enabled: Some(true), verdict: CandidatePreflightVerdict::AdmitInteractive { use_stage: true, candidate: false } },
     CandidatePreflightRule { is_candidate: false, candidate_valid: None, is_overview: Some(false), desktop_stage_enabled: Some(false), verdict: CandidatePreflightVerdict::AdmitInteractive { use_stage: false, candidate: false } },
 ];
-
 #[derive(Debug, Clone, Copy)]
 pub struct CandidatePreflightColdPolicy {
     pub rules: &'static [CandidatePreflightRule],
 }
-
 pub const DEFAULT_CANDIDATE_PREFLIGHT_COLD_POLICY: CandidatePreflightColdPolicy =
     CandidatePreflightColdPolicy { rules: STREAM_CANDIDATE_PREFLIGHT_TABLE };
-
 #[derive(Debug, Clone, Copy)]
 pub struct CandidatePreflightHotInput {
     pub is_overview: bool,
@@ -63,7 +52,6 @@ pub struct CandidatePreflightHotInput {
     pub request_id_non_empty: bool,
     pub has_evict_stream_id: bool,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct CandidatePreflightFacts {
     pub is_candidate: bool,
@@ -71,7 +59,6 @@ pub struct CandidatePreflightFacts {
     pub is_overview: bool,
     pub desktop_stage_enabled: bool,
 }
-
 fn chip_classify_candidate_preflight(
     _cold: &CandidatePreflightColdPolicy,
     hot: CandidatePreflightHotInput,
@@ -87,7 +74,6 @@ fn chip_classify_candidate_preflight(
         desktop_stage_enabled: hot.desktop_stage_enabled,
     })
 }
-
 fn chip_decide_candidate_preflight(
     cold: &CandidatePreflightColdPolicy,
     facts: CandidatePreflightFacts,
@@ -102,7 +88,6 @@ fn chip_decide_candidate_preflight(
     .ok_or_else(|| "CANDIDATE_PREFLIGHT_NO_MATCH".to_string())?;
     Ok(row.verdict)
 }
-
 #[compile_chips(typed)]
 pub fn candidate_preflight_chips() -> impl CompositeChip<
     CandidatePreflightColdPolicy,
@@ -119,25 +104,18 @@ pub fn candidate_preflight_chips() -> impl CompositeChip<
         ],
     )
 }
-
-// ---------------------------------------------------------------------------
-// 2. Capture Source Admission (`media.stream_start.capture_source_admit`)
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureSourceKind {
     Invalid,
     VirtualDisplay,
     PhysicalOrWindow,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct CaptureSourceAdmissionRule {
     pub kind: CaptureSourceKind,
     pub has_extra_targets: Option<bool>,
     pub rejection: Option<&'static str>,
 }
-
 // @table:decisions object=StreamCaptureSourceAdmissionPolicy module=media_chips
 pub const STREAM_CAPTURE_SOURCE_ADMISSION_TABLE: &[CaptureSourceAdmissionRule] = &[
     CaptureSourceAdmissionRule { kind: CaptureSourceKind::Invalid, has_extra_targets: None, rejection: Some("来源 ID 无效。请刷新来源列表。") },
@@ -145,27 +123,22 @@ pub const STREAM_CAPTURE_SOURCE_ADMISSION_TABLE: &[CaptureSourceAdmissionRule] =
     CaptureSourceAdmissionRule { kind: CaptureSourceKind::VirtualDisplay, has_extra_targets: Some(false), rejection: None },
     CaptureSourceAdmissionRule { kind: CaptureSourceKind::PhysicalOrWindow, has_extra_targets: None, rejection: None },
 ];
-
 #[derive(Debug, Clone, Copy)]
 pub struct CaptureSourceAdmissionColdPolicy {
     pub rules: &'static [CaptureSourceAdmissionRule],
 }
-
 pub const DEFAULT_CAPTURE_SOURCE_ADMISSION_COLD_POLICY: CaptureSourceAdmissionColdPolicy =
     CaptureSourceAdmissionColdPolicy { rules: STREAM_CAPTURE_SOURCE_ADMISSION_TABLE };
-
 #[derive(Debug, Clone, Copy)]
 pub struct CaptureSourceAdmissionHotInput {
     pub kind: CaptureSourceKind,
     pub selected_target_count: usize,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct CaptureSourceAdmissionFacts {
     pub kind: CaptureSourceKind,
     pub has_extra_targets: bool,
 }
-
 fn chip_classify_capture_source(
     _cold: &CaptureSourceAdmissionColdPolicy,
     hot: CaptureSourceAdmissionHotInput,
@@ -175,7 +148,6 @@ fn chip_classify_capture_source(
         has_extra_targets: hot.selected_target_count != 0,
     })
 }
-
 fn chip_decide_capture_source(
     cold: &CaptureSourceAdmissionColdPolicy,
     facts: CaptureSourceAdmissionFacts,
@@ -187,7 +159,6 @@ fn chip_decide_capture_source(
     .ok_or_else(|| "CAPTURE_SOURCE_ADMISSION_NO_MATCH".to_string())?;
     Ok(row.rejection)
 }
-
 #[compile_chips(typed)]
 pub fn capture_source_admission_chips() -> impl CompositeChip<
     CaptureSourceAdmissionColdPolicy,
@@ -204,18 +175,11 @@ pub fn capture_source_admission_chips() -> impl CompositeChip<
         ],
     )
 }
-
-// ---------------------------------------------------------------------------
-// 3. Initial Encoder Bitrate Budget (`media.stream_start.initial_budget`)
-// ---------------------------------------------------------------------------
-
 pub type InitialBudgetFloorRow = (bool, RangeInclusive<u64>, u32);
-
 #[derive(Debug, Clone, Copy)]
 pub struct InitialBudgetColdPolicy<'a> {
     pub floors: &'a [InitialBudgetFloorRow],
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct InitialBudgetHotInput {
     pub workspace: bool,
@@ -223,14 +187,12 @@ pub struct InitialBudgetHotInput {
     pub requested_bps: u32,
     pub limit_bps: u32,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct ResolvedFloorBudget {
     pub floor_bps: u32,
     pub requested_bps: u32,
     pub limit_bps: u32,
 }
-
 fn chip_lookup_initial_floor(
     cold: &InitialBudgetColdPolicy<'_>,
     hot: InitialBudgetHotInput,
@@ -241,14 +203,12 @@ fn chip_lookup_initial_floor(
         .2;
     Ok(ResolvedFloorBudget { floor_bps: floor, requested_bps: hot.requested_bps, limit_bps: hot.limit_bps })
 }
-
 fn chip_clamp_initial_bitrate(
     _cold: &InitialBudgetColdPolicy<'_>,
     resolved: ResolvedFloorBudget,
 ) -> Result<u32, String> {
     Ok(resolved.requested_bps.clamp(resolved.floor_bps.min(resolved.limit_bps), resolved.limit_bps))
 }
-
 #[compile_chips(typed)]
 pub fn initial_budget_chips<'a>() -> impl CompositeChip<InitialBudgetColdPolicy<'a>, InitialBudgetHotInput, u32> {
     StaticChain::bind_chips(
@@ -261,42 +221,32 @@ pub fn initial_budget_chips<'a>() -> impl CompositeChip<InitialBudgetColdPolicy<
         ],
     )
 }
-
-// ---------------------------------------------------------------------------
-// 4. Encoder Pool Uplink Scaling (`media.encoder_pool.uplink_scale`)
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UplinkAllocationMode {
     KeepRequested,
     ScaleProportionalWithFloor,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct UplinkAllocationRule {
     pub exceeds_host_uplink: bool,
     pub mode: UplinkAllocationMode,
 }
-
 // @table:decisions object=EncoderUplinkAllocationPolicy module=media_chips
 pub const ENCODER_UPLINK_ALLOCATION_TABLE: &[UplinkAllocationRule] = &[
     UplinkAllocationRule { exceeds_host_uplink: false, mode: UplinkAllocationMode::KeepRequested },
     UplinkAllocationRule { exceeds_host_uplink: true, mode: UplinkAllocationMode::ScaleProportionalWithFloor },
 ];
-
 #[derive(Debug, Clone, Copy)]
 pub struct EncoderUplinkColdPolicy {
     pub rules: &'static [UplinkAllocationRule],
     pub min_encoder_bitrate_bps: u32,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct EncoderUplinkHotInput {
     pub demand_bitrate_bps: u32,
     pub total_demanded_bps: u64,
     pub max_uplink_bps: u32,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct ClassifiedUplinkDemand {
     pub mode: UplinkAllocationMode,
@@ -304,7 +254,6 @@ pub struct ClassifiedUplinkDemand {
     pub total_demanded_bps: u64,
     pub max_uplink_bps: u32,
 }
-
 fn chip_classify_uplink_demand(
     cold: &EncoderUplinkColdPolicy,
     hot: EncoderUplinkHotInput,
@@ -320,7 +269,6 @@ fn chip_classify_uplink_demand(
         max_uplink_bps: hot.max_uplink_bps,
     })
 }
-
 fn chip_compute_allocated_bitrate(
     cold: &EncoderUplinkColdPolicy,
     classified: ClassifiedUplinkDemand,
@@ -335,7 +283,6 @@ fn chip_compute_allocated_bitrate(
         }
     }
 }
-
 #[compile_chips(typed)]
 pub fn encoder_uplink_scale_chips() -> impl CompositeChip<EncoderUplinkColdPolicy, EncoderUplinkHotInput, u32> {
     StaticChain::bind_chips(
@@ -348,18 +295,12 @@ pub fn encoder_uplink_scale_chips() -> impl CompositeChip<EncoderUplinkColdPolic
         ],
     )
 }
-
-// ---------------------------------------------------------------------------
-// 5. Near-Square Multi-Window Grid Packing (`media.virtual_stage.near_square_grid`)
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, Copy)]
 pub struct SquarePackRule {
     pub window_count: usize,
     pub cols: usize,
     pub rows: usize,
 }
-
 // @table:decisions object=MultiWindowSquarePackPolicy module=media_chips
 #[cfg_attr(not(test), allow(dead_code))]
 pub const MULTI_WINDOW_SQUARE_PACK_TABLE: &[SquarePackRule] = &[
@@ -370,7 +311,6 @@ pub const MULTI_WINDOW_SQUARE_PACK_TABLE: &[SquarePackRule] = &[
     SquarePackRule { window_count: 5, cols: 3, rows: 2 },
     SquarePackRule { window_count: 6, cols: 3, rows: 2 },
 ];
-
 #[derive(Debug, Clone, Copy)]
 pub struct NearSquareGridColdPolicy {
     pub rules: &'static [SquarePackRule],
@@ -378,7 +318,6 @@ pub struct NearSquareGridColdPolicy {
     pub aspect_tolerance: f64,
     pub aspect_penalty_weight: f64,
 }
-
 #[cfg_attr(not(test), allow(dead_code))]
 pub const DEFAULT_NEAR_SQUARE_GRID_COLD_POLICY: NearSquareGridColdPolicy = NearSquareGridColdPolicy {
     rules: MULTI_WINDOW_SQUARE_PACK_TABLE,
@@ -386,14 +325,12 @@ pub const DEFAULT_NEAR_SQUARE_GRID_COLD_POLICY: NearSquareGridColdPolicy = NearS
     aspect_tolerance: 0.05,
     aspect_penalty_weight: 0.35,
 };
-
 #[derive(Debug, Clone, Copy)]
 pub struct NearSquareGridHotInput {
     pub window_count: usize,
     pub cell_w: f64,
     pub cell_h: f64,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct NormalizedGridQuery {
     pub n: usize,
@@ -401,7 +338,6 @@ pub struct NormalizedGridQuery {
     pub safe_h: f64,
     pub table_hit: Option<(usize, usize)>,
 }
-
 fn chip_lookup_canonical_grid(
     cold: &NearSquareGridColdPolicy,
     hot: NearSquareGridHotInput,
@@ -419,7 +355,6 @@ fn chip_lookup_canonical_grid(
     };
     Ok(NormalizedGridQuery { n, safe_w, safe_h, table_hit })
 }
-
 fn chip_score_fallback_grid(
     cold: &NearSquareGridColdPolicy,
     query: NormalizedGridQuery,
@@ -438,7 +373,6 @@ fn chip_score_fallback_grid(
     }
     Ok((best_cols, best_rows))
 }
-
 #[compile_chips(typed)]
 pub fn near_square_grid_chips() -> impl CompositeChip<NearSquareGridColdPolicy, NearSquareGridHotInput, (usize, usize)> {
     StaticChain::bind_chips(
@@ -451,25 +385,18 @@ pub fn near_square_grid_chips() -> impl CompositeChip<NearSquareGridColdPolicy, 
         ],
     )
 }
-
-// ---------------------------------------------------------------------------
-// 6. Registered Cell Bounds Confirmation (`media.virtual_stage.bounds_confirm`)
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegisteredBoundsDisposition {
     AcceptObserved,
     RestoreOnceAndVerify,
     RejectPlacement,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct RegisteredBoundsConfirmRule {
     pub fits_cell: bool,
     pub is_selected: bool,
     pub disposition: RegisteredBoundsDisposition,
 }
-
 // @table:decisions object=RegisteredCellBoundsConfirmPolicy module=media_chips
 pub const REGISTERED_CELL_BOUNDS_CONFIRM_TABLE: &[RegisteredBoundsConfirmRule] = &[
     RegisteredBoundsConfirmRule { fits_cell: true, is_selected: true, disposition: RegisteredBoundsDisposition::AcceptObserved },
@@ -477,28 +404,23 @@ pub const REGISTERED_CELL_BOUNDS_CONFIRM_TABLE: &[RegisteredBoundsConfirmRule] =
     RegisteredBoundsConfirmRule { fits_cell: false, is_selected: true, disposition: RegisteredBoundsDisposition::RestoreOnceAndVerify },
     RegisteredBoundsConfirmRule { fits_cell: false, is_selected: false, disposition: RegisteredBoundsDisposition::RejectPlacement },
 ];
-
 #[derive(Debug, Clone, Copy)]
 pub struct RegisteredBoundsConfirmColdPolicy {
     pub rules: &'static [RegisteredBoundsConfirmRule],
 }
-
 pub const DEFAULT_REGISTERED_BOUNDS_CONFIRM_COLD_POLICY: RegisteredBoundsConfirmColdPolicy =
     RegisteredBoundsConfirmColdPolicy { rules: REGISTERED_CELL_BOUNDS_CONFIRM_TABLE };
-
 #[derive(Debug, Clone, Copy)]
 pub struct RegisteredBoundsConfirmHotInput {
     pub fits_cell: bool,
     pub is_selected: bool,
 }
-
 fn chip_normalize_bounds_facts(
     _cold: &RegisteredBoundsConfirmColdPolicy,
     hot: RegisteredBoundsConfirmHotInput,
 ) -> Result<(bool, bool), String> {
     Ok((hot.fits_cell, hot.is_selected))
 }
-
 fn chip_decide_bounds_disposition(
     cold: &RegisteredBoundsConfirmColdPolicy,
     facts: (bool, bool),
@@ -508,7 +430,6 @@ fn chip_decide_bounds_disposition(
         .ok_or_else(|| "REGISTERED_BOUNDS_CONFIRM_NO_MATCH".to_string())?;
     Ok(row.disposition)
 }
-
 #[compile_chips(typed)]
 pub fn registered_bounds_confirm_chips() -> impl CompositeChip<
     RegisteredBoundsConfirmColdPolicy,
@@ -525,11 +446,6 @@ pub fn registered_bounds_confirm_chips() -> impl CompositeChip<
         ],
     )
 }
-
-// ---------------------------------------------------------------------------
-// 7. Desktop Stage Grid & Font-Tier Geometry (`media.virtual_stage.grid_geometry`)
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StageFontTierSpec {
     pub wire_name: &'static str,
@@ -537,14 +453,12 @@ pub struct StageFontTierSpec {
     pub default_width: f64,
     pub default_height: f64,
 }
-
 // @table:decisions object=DesktopStageGeometryPolicy module=media_chips
 pub const STAGE_FONT_TIER_TABLE: &[StageFontTierSpec] = &[
     StageFontTierSpec { wire_name: "xlarge", aliases: &["xlarge", "xl", "1:1", "特大"], default_width: 400.0, default_height: 480.0 },
     StageFontTierSpec { wire_name: "large", aliases: &["large", "l", "1.5:1", "大"], default_width: 600.0, default_height: 720.0 },
     StageFontTierSpec { wire_name: "standard", aliases: &["standard", "std", "medium", "m", "2:1", "标准"], default_width: 900.0, default_height: 1000.0 },
 ];
-
 #[derive(Debug, Clone, Copy)]
 pub struct StageGeometryColdPolicy {
     pub tiers: &'static [StageFontTierSpec],
@@ -564,7 +478,6 @@ pub struct StageGeometryColdPolicy {
     pub settle_min_w: f64,
     pub settle_min_h: f64,
 }
-
 pub const DEFAULT_STAGE_GEOMETRY_COLD_POLICY: StageGeometryColdPolicy = StageGeometryColdPolicy {
     tiers: STAGE_FONT_TIER_TABLE,
     top_menu_margin: 38.0,
@@ -583,7 +496,6 @@ pub const DEFAULT_STAGE_GEOMETRY_COLD_POLICY: StageGeometryColdPolicy = StageGeo
     settle_min_w: 200.0,
     settle_min_h: 160.0,
 };
-
 #[derive(Debug, Clone, Copy)]
 pub struct StageGridGeometryHotInput {
     pub main_w: f64,
@@ -591,7 +503,6 @@ pub struct StageGridGeometryHotInput {
     pub desired_w: f64,
     pub desired_h: f64,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct UsableStageCanvas {
     pub usable_w: f64,
@@ -599,7 +510,6 @@ pub struct UsableStageCanvas {
     pub desired_w: f64,
     pub desired_h: f64,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct ScaledStageSlot {
     pub usable_w: f64,
@@ -607,7 +517,6 @@ pub struct ScaledStageSlot {
     pub slot_w: f64,
     pub slot_h: f64,
 }
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StageGridMetrics {
     pub slot_w: f64,
@@ -615,7 +524,6 @@ pub struct StageGridMetrics {
     pub cols_per_row: usize,
     pub rows: usize,
 }
-
 fn chip_compute_usable_stage_canvas(
     cold: &StageGeometryColdPolicy,
     hot: StageGridGeometryHotInput,
@@ -628,7 +536,6 @@ fn chip_compute_usable_stage_canvas(
         desired_h: hot.desired_h,
     })
 }
-
 fn chip_scale_stage_slot_dimensions(
     cold: &StageGeometryColdPolicy,
     canvas: UsableStageCanvas,
@@ -641,7 +548,6 @@ fn chip_scale_stage_slot_dimensions(
     }
     Ok(ScaledStageSlot { usable_w: canvas.usable_w, usable_h: canvas.usable_h, slot_w, slot_h })
 }
-
 fn chip_pack_stage_grid_counts(
     cold: &StageGeometryColdPolicy,
     scaled: ScaledStageSlot,
@@ -650,7 +556,6 @@ fn chip_pack_stage_grid_counts(
     let rows = ((scaled.usable_h + cold.tile_gap) / (scaled.slot_h + cold.tile_gap)).floor().max(1.0) as usize;
     Ok(StageGridMetrics { slot_w: scaled.slot_w, slot_h: scaled.slot_h, cols_per_row, rows })
 }
-
 #[compile_chips(typed)]
 pub fn stage_grid_geometry_chips() -> impl CompositeChip<
     StageGeometryColdPolicy,
@@ -668,11 +573,6 @@ pub fn stage_grid_geometry_chips() -> impl CompositeChip<
         ],
     )
 }
-
-// ---------------------------------------------------------------------------
-// 8. Stream Switch-Target / Update-Focus Arbitration (`media.switch_target.arbitrate`)
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwitchTargetPlan {
     Reject(&'static str),
@@ -681,7 +581,6 @@ pub enum SwitchTargetPlan {
     FullDesktopSourceRect,
     DirectWindowFilterSwitch,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct SwitchTargetRule {
     pub pending_workspace: Option<bool>,
@@ -693,7 +592,6 @@ pub struct SwitchTargetRule {
     pub is_full_desktop_target: Option<bool>,
     pub plan: SwitchTargetPlan,
 }
-
 // @table:decisions object=StreamSwitchTargetPolicy module=media_chips
 pub const STREAM_SWITCH_TARGET_TABLE: &[SwitchTargetRule] = &[
     SwitchTargetRule { pending_workspace: Some(true), missing_window_capture: None, display_boundary: None, can_roi_focus: None, old_is_workspace_or_attempt: None, can_stage_rect: None, is_full_desktop_target: None, plan: SwitchTargetPlan::Reject("workspace_placement_pending") },
@@ -705,15 +603,12 @@ pub const STREAM_SWITCH_TARGET_TABLE: &[SwitchTargetRule] = &[
     SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(false), display_boundary: Some(false), can_roi_focus: Some(false), old_is_workspace_or_attempt: Some(false), can_stage_rect: Some(false), is_full_desktop_target: Some(true), plan: SwitchTargetPlan::FullDesktopSourceRect },
     SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(false), display_boundary: Some(false), can_roi_focus: Some(false), old_is_workspace_or_attempt: Some(false), can_stage_rect: Some(false), is_full_desktop_target: Some(false), plan: SwitchTargetPlan::DirectWindowFilterSwitch },
 ];
-
 #[derive(Debug, Clone, Copy)]
 pub struct SwitchTargetColdPolicy {
     pub rules: &'static [SwitchTargetRule],
 }
-
 pub const DEFAULT_SWITCH_TARGET_COLD_POLICY: SwitchTargetColdPolicy =
     SwitchTargetColdPolicy { rules: STREAM_SWITCH_TARGET_TABLE };
-
 #[derive(Debug, Clone, Copy)]
 pub struct SwitchTargetHotInput {
     pub is_update_focus: bool,
@@ -728,7 +623,6 @@ pub struct SwitchTargetHotInput {
     pub old_is_workspace_or_attempt: bool,
     pub desktop_stage_enabled: bool,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct SwitchTargetFacts {
     pub pending_workspace: bool,
@@ -739,7 +633,6 @@ pub struct SwitchTargetFacts {
     pub can_stage_rect: bool,
     pub is_full_desktop_target: bool,
 }
-
 fn chip_classify_switch_target(
     _cold: &SwitchTargetColdPolicy,
     hot: SwitchTargetHotInput,
@@ -754,7 +647,6 @@ fn chip_classify_switch_target(
         is_full_desktop_target: hot.is_full_desktop_target,
     })
 }
-
 fn chip_decide_switch_target_plan(
     cold: &SwitchTargetColdPolicy,
     facts: SwitchTargetFacts,
@@ -772,7 +664,6 @@ fn chip_decide_switch_target_plan(
     .ok_or_else(|| "SWITCH_TARGET_PLAN_NO_MATCH".to_string())?;
     Ok(row.plan)
 }
-
 #[compile_chips(typed)]
 pub fn stream_switch_target_chips() -> impl CompositeChip<SwitchTargetColdPolicy, SwitchTargetHotInput, SwitchTargetPlan> {
     StaticChain::bind_chips(
@@ -785,11 +676,6 @@ pub fn stream_switch_target_chips() -> impl CompositeChip<SwitchTargetColdPolicy
         ],
     )
 }
-
-// ---------------------------------------------------------------------------
-// 9. Remote Clipboard Paste Target Routing (`media.clipboard.paste_route`)
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PasteRouteAction {
     DesktopOrFocus,
@@ -800,7 +686,6 @@ pub enum PasteRouteAction {
     RejectDesktopTargetNotActive,
     RejectTargetNotActive,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct ClipboardPasteTargetRule {
     pub has_stream_id: bool,
@@ -812,7 +697,6 @@ pub struct ClipboardPasteTargetRule {
     pub has_parsed_window: Option<bool>,
     pub action: PasteRouteAction,
 }
-
 // @table:decisions object=ClipboardPasteTargetPolicy module=media_chips
 pub const CLIPBOARD_PASTE_TARGET_TABLE: &[ClipboardPasteTargetRule] = &[
     ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(true), has_active_window: None, has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
@@ -831,15 +715,12 @@ pub const CLIPBOARD_PASTE_TARGET_TABLE: &[ClipboardPasteTargetRule] = &[
     ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
     ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(false), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
 ];
-
 #[derive(Debug, Clone, Copy)]
 pub struct ClipboardPasteColdPolicy {
     pub rules: &'static [ClipboardPasteTargetRule],
 }
-
 pub const DEFAULT_CLIPBOARD_PASTE_COLD_POLICY: ClipboardPasteColdPolicy =
     ClipboardPasteColdPolicy { rules: CLIPBOARD_PASTE_TARGET_TABLE };
-
 #[derive(Debug, Clone, Copy)]
 pub struct ClipboardPasteHotInput {
     pub active_candidate: (i32, u32),
@@ -850,7 +731,6 @@ pub struct ClipboardPasteHotInput {
     pub target_is_desktop: bool,
     pub desktop_eligible: bool,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct ClassifiedPasteFacts {
     pub active_candidate: (i32, u32),
@@ -863,14 +743,12 @@ pub struct ClassifiedPasteFacts {
     pub has_active_window: bool,
     pub has_parsed_window: bool,
 }
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PasteRouteOutcome {
     DesktopOrCurrentFocus,
     AppWindow { pid: i32, window_id: u32, verify_os_window: bool },
     Rejected(PasteRouteAction),
 }
-
 fn chip_classify_clipboard_paste_facts(
     _cold: &ClipboardPasteColdPolicy,
     hot: ClipboardPasteHotInput,
@@ -887,7 +765,6 @@ fn chip_classify_clipboard_paste_facts(
         has_parsed_window: hot.has_target_id && hot.parsed_candidate.0 > 0,
     })
 }
-
 fn chip_decide_clipboard_paste_route(
     cold: &ClipboardPasteColdPolicy,
     facts: ClassifiedPasteFacts,
@@ -918,7 +795,6 @@ fn chip_decide_clipboard_paste_route(
         reject => PasteRouteOutcome::Rejected(reject),
     })
 }
-
 #[compile_chips(typed)]
 pub fn clipboard_paste_target_chips() -> impl CompositeChip<
     ClipboardPasteColdPolicy,
@@ -935,8 +811,175 @@ pub fn clipboard_paste_target_chips() -> impl CompositeChip<
         ],
     )
 }
-
-pub fn inspect_all_media_chips() -> [Inspection; 9] {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureResolutionLockMode {
+    DownscaleRelaySmoothCap,
+    KeepClampedRequest,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct StreamCaptureProfileRule {
+    pub relay_only: bool,
+    pub is_smooth: bool,
+    pub exceeds_relay_cap: Option<bool>,
+    pub resolution_mode: CaptureResolutionLockMode,
+    pub cap_non_smooth_relay_fps: bool,
+    pub use_relay_bitrate_cap: bool,
+}
+// @table:decisions object=StreamCaptureProfilePolicy module=media_chips
+pub const STREAM_CAPTURE_PROFILE_TABLE: &[StreamCaptureProfileRule] = &[
+    StreamCaptureProfileRule { relay_only: true, is_smooth: true, exceeds_relay_cap: Some(true), resolution_mode: CaptureResolutionLockMode::DownscaleRelaySmoothCap, cap_non_smooth_relay_fps: false, use_relay_bitrate_cap: true },
+    StreamCaptureProfileRule { relay_only: true, is_smooth: true, exceeds_relay_cap: Some(false), resolution_mode: CaptureResolutionLockMode::KeepClampedRequest, cap_non_smooth_relay_fps: false, use_relay_bitrate_cap: true },
+    StreamCaptureProfileRule { relay_only: true, is_smooth: false, exceeds_relay_cap: None, resolution_mode: CaptureResolutionLockMode::KeepClampedRequest, cap_non_smooth_relay_fps: true, use_relay_bitrate_cap: true },
+    StreamCaptureProfileRule { relay_only: false, is_smooth: true, exceeds_relay_cap: None, resolution_mode: CaptureResolutionLockMode::KeepClampedRequest, cap_non_smooth_relay_fps: false, use_relay_bitrate_cap: false },
+    StreamCaptureProfileRule { relay_only: false, is_smooth: false, exceeds_relay_cap: None, resolution_mode: CaptureResolutionLockMode::KeepClampedRequest, cap_non_smooth_relay_fps: false, use_relay_bitrate_cap: false },
+];
+#[derive(Debug, Clone, Copy)]
+pub struct StreamCaptureProfileColdPolicy {
+    pub rules: &'static [StreamCaptureProfileRule],
+    pub min_width: u32,
+    pub max_width: u32,
+    pub min_height: u32,
+    pub max_height: u32,
+    pub relay_smooth_max_width: u32,
+    pub relay_smooth_max_height: u32,
+    pub relay_non_smooth_max_fps: u32,
+    pub default_max_fps: u32,
+    pub max_gop_sec: u32,
+    pub relay_max_bitrate_bps: u32,
+    pub direct_max_bitrate_bps: u32,
+}
+pub const DEFAULT_STREAM_CAPTURE_PROFILE_COLD_POLICY: StreamCaptureProfileColdPolicy = StreamCaptureProfileColdPolicy {
+    rules: STREAM_CAPTURE_PROFILE_TABLE,
+    min_width: 320, max_width: 3840, min_height: 240, max_height: 2160,
+    relay_smooth_max_width: 1920, relay_smooth_max_height: 1080,
+    relay_non_smooth_max_fps: 15, default_max_fps: 60, max_gop_sec: 30,
+    relay_max_bitrate_bps: crate::encoder_pool::RELAY_MAX_BITRATE_BPS,
+    direct_max_bitrate_bps: 30_000_000,
+};
+#[derive(Debug, Clone, Copy)]
+pub struct StreamCaptureProfileHotInput {
+    pub raw_width: u32,
+    pub raw_height: u32,
+    pub requested_fps: u32,
+    pub requested_gop: u32,
+    pub relay_only: bool,
+    pub is_smooth: bool,
+    pub cursor_visible: bool,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct ClassifiedCaptureProfileFacts {
+    pub clamped_w: u32,
+    pub clamped_h: u32,
+    pub requested_fps: u32,
+    pub requested_gop: u32,
+    pub relay_only: bool,
+    pub is_smooth: bool,
+    pub exceeds_relay_cap: bool,
+    pub cursor_visible: bool,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamCaptureProfilePlan {
+    pub capture_width: u32,
+    pub capture_height: u32,
+    pub max_allowed_bps: u32,
+    pub initial_fps: u32,
+    pub clamped_gop: u32,
+    pub shows_cursor: bool,
+}
+fn chip_classify_capture_profile(cold: &StreamCaptureProfileColdPolicy, hot: StreamCaptureProfileHotInput) -> Result<ClassifiedCaptureProfileFacts, String> {
+    let clamped_w = hot.raw_width.clamp(cold.min_width, cold.max_width);
+    let clamped_h = hot.raw_height.clamp(cold.min_height, cold.max_height);
+    Ok(ClassifiedCaptureProfileFacts {
+        clamped_w, clamped_h, requested_fps: hot.requested_fps, requested_gop: hot.requested_gop,
+        relay_only: hot.relay_only, is_smooth: hot.is_smooth,
+        exceeds_relay_cap: clamped_w > cold.relay_smooth_max_width || clamped_h > cold.relay_smooth_max_height,
+        cursor_visible: hot.cursor_visible,
+    })
+}
+fn chip_decide_capture_profile(cold: &StreamCaptureProfileColdPolicy, f: ClassifiedCaptureProfileFacts) -> Result<StreamCaptureProfilePlan, String> {
+    let row = table_engine::find_rule(cold.rules, |r| {
+        r.relay_only == f.relay_only && r.is_smooth == f.is_smooth && r.exceeds_relay_cap.is_none_or(|v| v == f.exceeds_relay_cap)
+    }).map_err(str::to_string)?.ok_or_else(|| "STREAM_CAPTURE_PROFILE_NO_MATCH".to_string())?;
+    let (capture_width, capture_height) = match row.resolution_mode {
+        CaptureResolutionLockMode::DownscaleRelaySmoothCap => {
+            let scale = (cold.relay_smooth_max_width as f64 / f.clamped_w as f64).min(cold.relay_smooth_max_height as f64 / f.clamped_h as f64);
+            ((((f.clamped_w as f64 * scale).round() as u32).clamp(cold.min_width, cold.relay_smooth_max_width)) & !1,
+             (((f.clamped_h as f64 * scale).round() as u32).clamp(cold.min_height, cold.relay_smooth_max_height)) & !1)
+        }
+        CaptureResolutionLockMode::KeepClampedRequest => (f.clamped_w, f.clamped_h),
+    };
+    let fps_cap = if row.cap_non_smooth_relay_fps { cold.relay_non_smooth_max_fps } else { cold.default_max_fps };
+    Ok(StreamCaptureProfilePlan {
+        capture_width, capture_height,
+        max_allowed_bps: if row.use_relay_bitrate_cap { cold.relay_max_bitrate_bps } else { cold.direct_max_bitrate_bps },
+        initial_fps: f.requested_fps.clamp(1, fps_cap.max(1)),
+        clamped_gop: f.requested_gop.clamp(1, cold.max_gop_sec.max(1)),
+        shows_cursor: f.cursor_visible,
+    })
+}
+#[compile_chips(typed)]
+pub fn stream_capture_profile_chips() -> impl CompositeChip<StreamCaptureProfileColdPolicy, StreamCaptureProfileHotInput, StreamCaptureProfilePlan> {
+    StaticChain::bind_chips("media.stream_start.capture_profile", "profile_request", "profile_plan", [
+        Chip::new("classify_capture_profile", "profile_request", "profile_facts", Effect::Pure, chip_classify_capture_profile),
+        Chip::new("decide_capture_profile", "profile_facts", "profile_plan", Effect::Pure, chip_decide_capture_profile),
+    ])
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipboardReadEchoDisposition {
+    SuppressUnchanged,
+    ForceEmitText,
+    EmitSignatureUnchanged,
+    EmitFullPayload,
+    NoClipboardPayload,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct ClipboardReadEchoRule {
+    pub is_transient_paste: bool,
+    pub explicit_text: Option<bool>,
+    pub same_written_change_count: Option<bool>,
+    pub has_payload: Option<bool>,
+    pub sig_matches_known: Option<bool>,
+    pub disposition: ClipboardReadEchoDisposition,
+}
+// @table:decisions object=ClipboardReadEchoPolicy module=media_chips
+pub const CLIPBOARD_READ_ECHO_TABLE: &[ClipboardReadEchoRule] = &[
+    ClipboardReadEchoRule { is_transient_paste: true, explicit_text: None, same_written_change_count: None, has_payload: None, sig_matches_known: None, disposition: ClipboardReadEchoDisposition::SuppressUnchanged },
+    ClipboardReadEchoRule { is_transient_paste: false, explicit_text: Some(true), same_written_change_count: None, has_payload: None, sig_matches_known: None, disposition: ClipboardReadEchoDisposition::ForceEmitText },
+    ClipboardReadEchoRule { is_transient_paste: false, explicit_text: Some(false), same_written_change_count: Some(true), has_payload: None, sig_matches_known: None, disposition: ClipboardReadEchoDisposition::SuppressUnchanged },
+    ClipboardReadEchoRule { is_transient_paste: false, explicit_text: Some(false), same_written_change_count: Some(false), has_payload: Some(false), sig_matches_known: None, disposition: ClipboardReadEchoDisposition::NoClipboardPayload },
+    ClipboardReadEchoRule { is_transient_paste: false, explicit_text: Some(false), same_written_change_count: Some(false), has_payload: Some(true), sig_matches_known: Some(true), disposition: ClipboardReadEchoDisposition::EmitSignatureUnchanged },
+    ClipboardReadEchoRule { is_transient_paste: false, explicit_text: Some(false), same_written_change_count: Some(false), has_payload: Some(true), sig_matches_known: Some(false), disposition: ClipboardReadEchoDisposition::EmitFullPayload },
+];
+#[derive(Debug, Clone, Copy)]
+pub struct ClipboardReadEchoColdPolicy { pub rules: &'static [ClipboardReadEchoRule] }
+pub const DEFAULT_CLIPBOARD_READ_ECHO_COLD_POLICY: ClipboardReadEchoColdPolicy = ClipboardReadEchoColdPolicy { rules: CLIPBOARD_READ_ECHO_TABLE };
+#[derive(Debug, Clone, Copy)]
+pub struct ClipboardReadEchoHotInput {
+    pub is_transient_paste: bool,
+    pub explicit_text: bool,
+    pub same_written_change_count: bool,
+    pub has_payload: bool,
+    pub sig_matches_known: bool,
+}
+fn chip_normalize_clipboard_echo(_c: &ClipboardReadEchoColdPolicy, hot: ClipboardReadEchoHotInput) -> Result<ClipboardReadEchoHotInput, String> { Ok(hot) }
+fn chip_decide_clipboard_echo(cold: &ClipboardReadEchoColdPolicy, f: ClipboardReadEchoHotInput) -> Result<ClipboardReadEchoDisposition, String> {
+    let row = table_engine::find_rule(cold.rules, |r| {
+        r.is_transient_paste == f.is_transient_paste
+            && r.explicit_text.is_none_or(|v| v == f.explicit_text)
+            && r.same_written_change_count.is_none_or(|v| v == f.same_written_change_count)
+            && r.has_payload.is_none_or(|v| v == f.has_payload)
+            && r.sig_matches_known.is_none_or(|v| v == f.sig_matches_known)
+    }).map_err(str::to_string)?.ok_or_else(|| "CLIPBOARD_READ_ECHO_NO_MATCH".to_string())?;
+    Ok(row.disposition)
+}
+#[compile_chips(typed)]
+pub fn clipboard_read_echo_chips() -> impl CompositeChip<ClipboardReadEchoColdPolicy, ClipboardReadEchoHotInput, ClipboardReadEchoDisposition> {
+    StaticChain::bind_chips("media.clipboard.read_echo", "clipboard_read_facts", "clipboard_read_disposition", [
+        Chip::new("normalize_clipboard_echo", "clipboard_read_facts", "normalized_clipboard_echo", Effect::Pure, chip_normalize_clipboard_echo),
+        Chip::new("decide_clipboard_echo", "normalized_clipboard_echo", "clipboard_read_disposition", Effect::Pure, chip_decide_clipboard_echo),
+    ])
+}
+pub fn inspect_all_media_chips() -> [Inspection; 11] {
     [
         candidate_preflight_chips().inspect(),
         capture_source_admission_chips().inspect(),
@@ -947,9 +990,10 @@ pub fn inspect_all_media_chips() -> [Inspection; 9] {
         stage_grid_geometry_chips().inspect(),
         stream_switch_target_chips().inspect(),
         clipboard_paste_target_chips().inspect(),
+        stream_capture_profile_chips().inspect(),
+        clipboard_read_echo_chips().inspect(),
     ]
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -969,6 +1013,17 @@ mod tests {
         assert!(std::mem::size_of::<SwitchTargetFacts>() <= 16);
         assert!(std::mem::size_of::<ClipboardPasteHotInput>() <= 32);
         assert!(std::mem::size_of::<ClassifiedPasteFacts>() <= 32);
+        assert!(std::mem::size_of::<StreamCaptureProfileHotInput>() <= 32);
+        assert!(std::mem::size_of::<ClassifiedCaptureProfileFacts>() <= 32);
+        assert!(std::mem::size_of::<ClipboardReadEchoHotInput>() <= 16);
+        let cap_hot = StreamCaptureProfileHotInput { raw_width: 2560, raw_height: 1440, requested_fps: 60, requested_gop: 6, relay_only: true, is_smooth: true, cursor_visible: true };
+        assert_eq!(stream_capture_profile_chips().run(&DEFAULT_STREAM_CAPTURE_PROFILE_COLD_POLICY, cap_hot).unwrap().capture_width, 1920);
+        static UNLOCKED_RELAY_PROFILE_RULES: &[StreamCaptureProfileRule] = &[StreamCaptureProfileRule { relay_only: true, is_smooth: true, exceeds_relay_cap: None, resolution_mode: CaptureResolutionLockMode::KeepClampedRequest, cap_non_smooth_relay_fps: false, use_relay_bitrate_cap: false }];
+        assert_eq!(stream_capture_profile_chips().run(&StreamCaptureProfileColdPolicy { rules: UNLOCKED_RELAY_PROFILE_RULES, ..DEFAULT_STREAM_CAPTURE_PROFILE_COLD_POLICY }, cap_hot).unwrap().capture_width, 2560);
+        let echo_hot = ClipboardReadEchoHotInput { is_transient_paste: false, explicit_text: false, same_written_change_count: false, has_payload: true, sig_matches_known: true };
+        assert_eq!(clipboard_read_echo_chips().run(&DEFAULT_CLIPBOARD_READ_ECHO_COLD_POLICY, echo_hot).unwrap(), ClipboardReadEchoDisposition::EmitSignatureUnchanged);
+        static FORCE_FULL_CLIP_RULES: &[ClipboardReadEchoRule] = &[ClipboardReadEchoRule { is_transient_paste: false, explicit_text: None, same_written_change_count: None, has_payload: None, sig_matches_known: None, disposition: ClipboardReadEchoDisposition::EmitFullPayload }];
+        assert_eq!(clipboard_read_echo_chips().run(&ClipboardReadEchoColdPolicy { rules: FORCE_FULL_CLIP_RULES }, echo_hot).unwrap(), ClipboardReadEchoDisposition::EmitFullPayload);
 
         // Cold-Table swap on near_square_grid_chips flips 4-window layout from (2,2) to (4,1)
         let hot_grid = NearSquareGridHotInput { window_count: 4, cell_w: 900.0, cell_h: 1080.0 };

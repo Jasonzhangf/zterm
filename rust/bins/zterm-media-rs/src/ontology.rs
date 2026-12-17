@@ -1,6 +1,5 @@
 //! Authoritative V1 Media Service Ontology, Scoped Populations, WS Permissions,
 //! and Compiled `CompositeChip` (`#[compile_chips(typed)]`) Stream Admission Pipeline (`media.stream.admit`).
-
 use appsdk_table_engine as table_engine;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::ontology::{
@@ -9,49 +8,13 @@ use pipeline_runtime::ontology::{
 };
 use serde_json::{json, Value};
 use std::sync::OnceLock;
-
 // @table:objects module=zterm_media_rs
 pub const OBJECTS: &[ObjectRule] = &[
-    ObjectRule::new(
-        "MediaHost",
-        "hostId",
-        "zterm-media-rs::AppState",
-        "/api/status",
-        "media",
-        false,
-    ),
-    ObjectRule::new(
-        "DesktopStage",
-        "stageId",
-        "virtual_stage::DesktopStageManager",
-        "/api/status#desktopStage",
-        "virtual_stage",
-        true,
-    ),
-    ObjectRule::new(
-        "VirtualDisplay",
-        "displayId",
-        "virtual_display::Admission",
-        "/api/targets",
-        "virtual_display",
-        true,
-    ),
-    ObjectRule::new(
-        "HardwareEncoder",
-        "encoderKey",
-        "encoder_pool::shared_encoders",
-        "/api/status#activeEncoders",
-        "encoder_pool",
-        true,
-    ),
-    ObjectRule::new(
-        "StreamSubscription",
-        "streamId",
-        "AppState::active_streams",
-        "/api/status#activeStreams",
-        "stream_start",
-        true,
-    ),
+    ObjectRule::new("MediaHost", "hostId", "zterm-media-rs::AppState", "/api/status", "media", false),
+    ObjectRule::new("DesktopStage", "stageId", "virtual_stage::DesktopStageManager", "/api/status#desktopStage", "virtual_stage", true),
+    ObjectRule::new("VirtualDisplay", "displayId", "virtual_display::Admission", "/api/targets", "virtual_display", true),
+    ObjectRule::new("HardwareEncoder", "encoderKey", "encoder_pool::shared_encoders", "/api/status#activeEncoders", "encoder_pool", true),
+    ObjectRule::new("StreamSubscription", "streamId", "AppState::active_streams", "/api/status#activeStreams", "stream_start", true),
     ObjectRule::new("StreamPlacement", "placementId", "virtual_stage::StreamPlacement", "/api/status#desktopStage", "virtual_stage", false),
     ObjectRule::new("RequestedSurface", "surfaceId", "virtual_stage::RequestedSurface", "/api/status#desktopStage", "virtual_stage", false),
     ObjectRule::new("LiveCell", "cellId", "virtual_stage::LiveCell", "/api/status#desktopStage", "virtual_stage", true),
@@ -78,46 +41,16 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("DesktopStageGeometryPolicy", "stageId", "media_chips::STAGE_FONT_TIER_TABLE", "/api/status#desktopStage", "media_chips", false),
     ObjectRule::new("StreamSwitchTargetPolicy", "streamId", "media_chips::STREAM_SWITCH_TARGET_TABLE", "/api/status#activeStreams", "media_chips", false),
     ObjectRule::new("ClipboardPasteTargetPolicy", "streamId", "media_chips::CLIPBOARD_PASTE_TARGET_TABLE", "/api/status#activeStreams", "media_chips", false),
-    ObjectRule::new(
-        "Graph",
-        "id",
-        "DAGPipe",
-        "/api/dagpipe",
-        "dagpipe",
-        false,
-    ),
+    ObjectRule::new("StreamCaptureProfilePolicy", "streamId", "media_chips::STREAM_CAPTURE_PROFILE_TABLE", "/api/status#activeStreams", "media_chips", false),
+    ObjectRule::new("ClipboardReadEchoPolicy", "streamId", "media_chips::CLIPBOARD_READ_ECHO_TABLE", "/api/status#activeStreams", "media_chips", false),
+    ObjectRule::new("Graph", "id", "DAGPipe", "/api/dagpipe", "dagpipe", false),
 ];
-
 // @table:relations module=zterm_media_rs
 pub const RELATIONS: &[RelationRule] = &[
-    RelationRule {
-        from: "MediaHost",
-        relation: "owns",
-        to: "DesktopStage",
-        cardinality: "0..1",
-        direction: "downward",
-    },
-    RelationRule {
-        from: "MediaHost",
-        relation: "owns",
-        to: "VirtualDisplay",
-        cardinality: "0..1",
-        direction: "downward",
-    },
-    RelationRule {
-        from: "MediaHost",
-        relation: "owns",
-        to: "HardwareEncoder",
-        cardinality: "0..8",
-        direction: "downward",
-    },
-    RelationRule {
-        from: "MediaHost",
-        relation: "owns",
-        to: "StreamSubscription",
-        cardinality: "0..32",
-        direction: "downward",
-    },
+    RelationRule { from: "MediaHost", relation: "owns", to: "DesktopStage", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "MediaHost", relation: "owns", to: "VirtualDisplay", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "MediaHost", relation: "owns", to: "HardwareEncoder", cardinality: "0..8", direction: "downward" },
+    RelationRule { from: "MediaHost", relation: "owns", to: "StreamSubscription", cardinality: "0..32", direction: "downward" },
     RelationRule { from: "DesktopStage", relation: "governs", to: "StageCapacity", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "DesktopStage", relation: "places", to: "StreamPlacement", cardinality: "0..16", direction: "downward" },
     RelationRule { from: "DesktopStage", relation: "projects", to: "RequestedSurface", cardinality: "0..16", direction: "downward" },
@@ -144,15 +77,10 @@ pub const RELATIONS: &[RelationRule] = &[
     RelationRule { from: "DesktopStage", relation: "sizes_grid_via", to: "DesktopStageGeometryPolicy", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "StreamSubscription", relation: "arbitrates_switch_via", to: "StreamSwitchTargetPolicy", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "RemoteInput", relation: "routes_paste_via", to: "ClipboardPasteTargetPolicy", cardinality: "1..1", direction: "downward" },
-    RelationRule {
-        from: "MediaHost",
-        relation: "exposes",
-        to: "Graph",
-        cardinality: "1..*",
-        direction: "forward",
-    },
+    RelationRule { from: "StreamSubscription", relation: "locks_capture_profile_via", to: "StreamCaptureProfilePolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "RemoteInput", relation: "gates_clipboard_read_echo_via", to: "ClipboardReadEchoPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "MediaHost", relation: "exposes", to: "Graph", cardinality: "1..*", direction: "forward" },
 ];
-
 pub struct WsPermissionRule {
     pub actor: &'static str,
     pub channel: &'static str,
@@ -160,16 +88,13 @@ pub struct WsPermissionRule {
     pub effect: &'static str,
     pub guard: fn(&WsUpgradeFacts) -> bool,
 }
-
 pub struct WsUpgradeFacts {
     pub has_cross_origin_header: bool,
     pub token_valid: bool,
 }
-
 fn same_origin_and_token_valid(facts: &WsUpgradeFacts) -> bool {
     !facts.has_cross_origin_header && facts.token_valid
 }
-
 // @table:permissions module=zterm_media_rs
 pub const MEDIA_WS_PERMISSIONS: &[WsPermissionRule] = &[WsPermissionRule {
     actor: "daemon_bridge",
@@ -178,7 +103,6 @@ pub const MEDIA_WS_PERMISSIONS: &[WsPermissionRule] = &[WsPermissionRule {
     effect: "allow",
     guard: same_origin_and_token_valid,
 }];
-
 pub fn model() -> Result<&'static Ontology<'static>, &'static str> {
     static MODEL: OnceLock<Result<Ontology<'static>, &'static str>> = OnceLock::new();
     MODEL
@@ -186,7 +110,6 @@ pub fn model() -> Result<&'static Ontology<'static>, &'static str> {
         .as_ref()
         .map_err(|e| *e)
 }
-
 pub struct StreamOntologyBinding {
     pub subscription_population: BoundRelation<'static>,
     #[cfg_attr(not(test), allow(dead_code))]
@@ -194,7 +117,6 @@ pub struct StreamOntologyBinding {
     #[cfg_attr(not(test), allow(dead_code))]
     pub encoder_population: BoundRelation<'static>,
 }
-
 pub fn stream_binding() -> Result<&'static StreamOntologyBinding, &'static str> {
     static BINDING: OnceLock<Result<StreamOntologyBinding, &'static str>> = OnceLock::new();
     BINDING
@@ -211,13 +133,11 @@ pub fn stream_binding() -> Result<&'static StreamOntologyBinding, &'static str> 
         .as_ref()
         .map_err(|e| *e)
 }
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WsAuthError {
     ForbiddenOrigin,
     UnauthorizedToken,
 }
-
 pub fn authorize_ws_upgrade(
     has_cross_origin_header: bool,
     token_valid: bool,
@@ -243,7 +163,6 @@ pub fn authorize_ws_upgrade(
     .map(|_| ())
     .map_err(|_| WsAuthError::UnauthorizedToken)
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct StreamAdmissionRule {
     pub has_composite_virtual_display: Option<bool>,
@@ -253,7 +172,6 @@ pub struct StreamAdmissionRule {
     pub has_udp_turn: Option<bool>,
     pub rejection: Option<&'static str>,
 }
-
 // @table:decisions object=StreamStartAdmissionPolicy module=zterm_media_rs
 pub const STREAM_START_ADMISSION_RULES: &[StreamAdmissionRule] = &[
     StreamAdmissionRule {
@@ -289,20 +207,17 @@ pub const STREAM_START_ADMISSION_RULES: &[StreamAdmissionRule] = &[
         rejection: None,
     },
 ];
-
 #[derive(Debug, Clone, Copy)]
 pub struct StreamAdmissionColdPolicy {
     pub rules: &'static [StreamAdmissionRule],
     pub capacity_exceeded_error: &'static str,
 }
-
 pub const DEFAULT_STREAM_ADMISSION_COLD_POLICY: StreamAdmissionColdPolicy =
     StreamAdmissionColdPolicy {
         rules: STREAM_START_ADMISSION_RULES,
         capacity_exceeded_error:
             "CAPACITY:主机串流订阅数量已达上限（上限 32 路），请先关闭闲置串流。",
     };
-
 #[derive(Debug, Clone, Copy)]
 pub struct StreamAdmissionInput {
     pub has_composite_virtual_display: bool,
@@ -313,26 +228,22 @@ pub struct StreamAdmissionInput {
     pub has_udp_turn: bool,
     pub next_subscription_count: usize,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct SourceCheckedStreamFacts {
     pub relay_only: bool,
     pub next_subscription_count: usize,
     pub table_rejection: Option<&'static str>,
 }
-
 #[derive(Debug, Clone, Copy)]
 pub struct TransportCheckedStreamFacts {
     pub relay_only: bool,
     pub next_subscription_count: usize,
 }
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AdmittedStreamReceipt {
     pub relay_only: bool,
     pub next_subscription_count: usize,
 }
-
 fn chip_validate_capture_source(
     cold: &StreamAdmissionColdPolicy,
     hot: StreamAdmissionInput,
@@ -367,7 +278,6 @@ fn chip_validate_capture_source(
         table_rejection: matched.rejection,
     })
 }
-
 fn chip_validate_turn_transport(
     _cold: &StreamAdmissionColdPolicy,
     facts: SourceCheckedStreamFacts,
@@ -380,7 +290,6 @@ fn chip_validate_turn_transport(
         next_subscription_count: facts.next_subscription_count,
     })
 }
-
 fn chip_enforce_subscription_population(
     cold: &StreamAdmissionColdPolicy,
     facts: TransportCheckedStreamFacts,
@@ -395,7 +304,6 @@ fn chip_enforce_subscription_population(
         next_subscription_count: facts.next_subscription_count,
     })
 }
-
 #[compile_chips(typed)]
 fn stream_admit_pipeline() -> impl CompositeChip<
     StreamAdmissionColdPolicy,
@@ -431,23 +339,19 @@ fn stream_admit_pipeline() -> impl CompositeChip<
         ],
     )
 }
-
 pub fn admit_stream_start(input: &StreamAdmissionInput) -> Result<AdmittedStreamReceipt, String> {
     stream_admit_pipeline().run(&DEFAULT_STREAM_ADMISSION_COLD_POLICY, *input)
 }
-
 pub fn inspect_media_dagpipe() -> Result<Value, String> {
     let _ = stream_binding().map_err(str::to_string)?;
     let mut execution = serde_json::Map::new();
     let mut graphs = Vec::with_capacity(10);
-
     let admit_insp = stream_admit_pipeline().inspect();
     execution.insert(
         admit_insp.graph.id.clone(),
         serde_json::to_value(&admit_insp.execution).map_err(|e| e.to_string())?,
     );
     graphs.push(serde_json::to_value(&admit_insp.graph).map_err(|e| e.to_string())?);
-
     for insp in crate::media_chips::inspect_all_media_chips() {
         execution.insert(
             insp.graph.id.clone(),
@@ -455,7 +359,6 @@ pub fn inspect_media_dagpipe() -> Result<Value, String> {
         );
         graphs.push(serde_json::to_value(&insp.graph).map_err(|e| e.to_string())?);
     }
-
     let objects: Vec<Value> = OBJECTS
         .iter()
         .map(|o| {
@@ -488,7 +391,6 @@ pub fn inspect_media_dagpipe() -> Result<Value, String> {
         "graphs": graphs,
     }))
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -496,9 +398,9 @@ mod tests {
     #[test]
     fn media_ontology_and_10_compiled_chips_enforce_bounds_permissions_and_cold_swap() {
         let inspected = inspect_media_dagpipe().expect("inspect media dagpipe");
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 32);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 31);
-        assert_eq!(inspected["graphs"].as_array().unwrap().len(), 10);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 34);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 33);
+        assert_eq!(inspected["graphs"].as_array().unwrap().len(), 12);
         assert_eq!(
             inspected["execution"]["media.stream.admit"]
                 .as_array()
