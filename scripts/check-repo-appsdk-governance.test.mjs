@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import {
   ALL_GOVERNED_APPSDK_UNITS,
   checkRepoAppsdkGovernance,
+  COMPILE_TIME_CHIP_JS_FILES,
   COMPILE_TIME_CHIP_RUST_FILES,
 } from "./check-repo-appsdk-governance.mjs";
 
@@ -53,10 +54,7 @@ function buildMinimalSyntheticRepo() {
     writeFixture(root, rsRel, "#[compile_chips(typed)]\nfn c() { StaticChain::bind_chips(); }\n");
   }
 
-  for (const tsChip of [
-    "packages/runtime-contracts/src/operators/chips.ts",
-    "packages/shared/src/fsm/chips.ts",
-  ]) {
+  for (const tsChip of COMPILE_TIME_CHIP_JS_FILES) {
     writeFixture(root, tsChip, "export function bindTypedChips() {}\n");
   }
 
