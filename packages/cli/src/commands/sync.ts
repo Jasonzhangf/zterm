@@ -13,10 +13,15 @@ import {
   deleteTargetFile,
   downloadFileResumable,
   isHttpUrl,
+  isZtermUri,
+  parseZtermUri,
   readRemoteText,
   sha256File,
   writeTargetFileAtomic,
+  type ZtermTransferResolver,
 } from './sync-transfer.js';
+import { parseSlot, type MainContext } from './cli-context.js';
+import { resolveRemoteTarget } from './remote-ops.js';
 import {
   CLI_SYNC_OS_SCHEDULER_BACKEND_CHIPS,
   CLI_SYNC_OS_SCHEDULER_BACKEND_TABLE,
@@ -36,6 +41,10 @@ export interface SyncCommandContext {
   env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
+  ztermResolver?: ZtermTransferResolver;
+  store?: MainContext['store'];
+  accountClient?: MainContext['accountClient'];
+  connectionFactory?: MainContext['connectionFactory'];
 }
 
 export interface SyncManifestFileEntry {
@@ -112,6 +121,14 @@ function resolvePath(raw: string): string {
 }
 
 function joinTarget(base: string, ...parts: string[]): string {
+  if (isZtermUri(base)) {
+    const cleanBase = base.replace(/\/+$/, '');
+    const joined = parts
+      .flatMap((p) => p.split('/'))
+      .filter(Boolean)
+      .join('/');
+    return joined ? `${cleanBase}/${joined}` : cleanBase;
+  }
   if (isHttpUrl(base)) {
     const cleanBase = base.replace(/\/+$/, '');
     const encoded = parts
@@ -237,6 +254,7 @@ export async function publishFolderSync(options: {
   auth?: string;
   force?: boolean;
   fetchImpl?: typeof fetch;
+  ztermResolver?: ZtermTransferResolver;
   signal?: AbortSignal;
 }) {
   const srcRoot = resolvePath(options.sourceDir);
@@ -259,6 +277,7 @@ export async function publishFolderSync(options: {
   const existingRaw = await readRemoteText(manifestUrlOrPath, {
     authHeader,
     fetchImpl: options.fetchImpl,
+    ztermResolver: options.ztermResolver,
     signal: options.signal,
   }).catch(() => null);
   if (existingRaw) {
@@ -330,6 +349,7 @@ export async function publishFolderSync(options: {
       target: destTarget,
       authHeader,
       fetchImpl: options.fetchImpl,
+      ztermResolver: options.ztermResolver,
       signal: options.signal,
     });
     uploadedBytes += entry.size;
@@ -364,6 +384,7 @@ export async function publishFolderSync(options: {
     target: manifestUrlOrPath,
     authHeader,
     fetchImpl: options.fetchImpl,
+    ztermResolver: options.ztermResolver,
     signal: options.signal,
   });
 
@@ -402,6 +423,7 @@ export async function pullFolderSync(options: {
   auth?: string;
   force?: boolean;
   fetchImpl?: typeof fetch;
+  ztermResolver?: ZtermTransferResolver;
   signal?: AbortSignal;
 }) {
   const destRoot = resolvePath(options.destDir);
@@ -410,6 +432,7 @@ export async function pullFolderSync(options: {
   const rawManifest = await readRemoteText(manifestSource, {
     authHeader,
     fetchImpl: options.fetchImpl,
+    ztermResolver: options.ztermResolver,
     signal: options.signal,
   });
   if (!rawManifest) {
@@ -517,6 +540,7 @@ export async function pullFolderSync(options: {
       maxRetries: options.maxRetries ?? 5,
       authHeader,
       fetchImpl: options.fetchImpl,
+      ztermResolver: options.ztermResolver,
       signal: options.signal,
     });
     resumedBytes += dl.resumedBytes;
@@ -853,12 +877,14 @@ export const SYNC_SCHEDULE_ACTION_TABLE: readonly CliSubcommandRow<SyncScheduleA
           job.mode === 'publish'
             ? await publishFolderSync({
                 sourceDir: job.source, target: job.target, channel: job.name, excludes: job.exclude,
-                concurrency: job.concurrency, auth: job.auth, fetchImpl: context.fetchImpl, signal: context.signal,
+                concurrency: job.concurrency, auth: job.auth, fetchImpl: context.fetchImpl,
+                ztermResolver: context.ztermResolver, signal: context.signal,
               })
             : await pullFolderSync({
                 source: job.source, destDir: job.target, channel: job.name, preserve: job.preserve,
                 concurrency: job.concurrency, chunkKb: job.chunkKb, bandwidthKbps: job.bandwidthKbps,
-                maxRetries: job.retries, auth: job.auth, fetchImpl: context.fetchImpl, signal: context.signal,
+                maxRetries: job.retries, auth: job.auth, fetchImpl: context.fetchImpl,
+                ztermResolver: context.ztermResolver, signal: context.signal,
               }),
         );
       }
@@ -895,6 +921,7 @@ export const SYNC_SUBCOMMAND_TABLE: readonly CliSubcommandRow<SyncCommandContext
         auth: typeof flags.auth === 'string' ? flags.auth : context.env?.ZTERM_SYNC_AUTH,
         force: flags.force === true,
         fetchImpl: context.fetchImpl,
+        ztermResolver: context.ztermResolver,
         signal: context.signal,
       });
       const pushSummary = flags.json === true
@@ -930,6 +957,7 @@ export const SYNC_SUBCOMMAND_TABLE: readonly CliSubcommandRow<SyncCommandContext
         auth: typeof flags.auth === 'string' ? flags.auth : context.env?.ZTERM_SYNC_AUTH,
         force: flags.force === true,
         fetchImpl: context.fetchImpl,
+        ztermResolver: context.ztermResolver,
         signal: context.signal,
       });
       const resumeNote = result.resumedBytes > 0 ? `，断点续传 ${result.resumedBytes} bytes` : '';
@@ -985,8 +1013,45 @@ export async function runSyncCommand(
   args: readonly string[],
   context: SyncCommandContext,
 ): Promise<number> {
+  const openedConnections = new Map<string, Promise<Awaited<ReturnType<MainContext['connectionFactory']>>>>();
+  const ztermResolver: ZtermTransferResolver | undefined = context.ztermResolver
+    ?? (context.store && context.accountClient && context.connectionFactory
+      ? async (ztermUri: string) => {
+          const parsed = parseZtermUri(ztermUri);
+          if (!parsed) throw new Error(`无效的 zterm:// 同步路径：${ztermUri}`);
+          let connPromise = openedConnections.get(parsed.target);
+          if (!connPromise) {
+            connPromise = (async () => {
+              const slotNum = parseSlot(parsed.target);
+              const resolved = await resolveRemoteTarget(
+                slotNum !== undefined ? { slot: slotNum } : { device: parsed.target },
+                context as MainContext,
+              );
+              if ('errorExitCode' in resolved) {
+                throw new Error(`无法解析目标设备：${parsed.target}`);
+              }
+              return context.connectionFactory!(
+                resolved.account,
+                {
+                  deviceId: resolved.server.deviceId,
+                  daemonHostId: resolved.server.daemonHostId,
+                },
+                context.signal,
+              );
+            })();
+            openedConnections.set(parsed.target, connPromise);
+          }
+          const connection = await connPromise;
+          return { connection, remotePath: parsed.remotePath };
+        }
+      : undefined);
+
+  const effectiveContext: SyncCommandContext = ztermResolver
+    ? { ...context, ztermResolver }
+    : context;
+
   try {
-    return await evaluateCliSubcommandTable(SYNC_SUBCOMMAND_TABLE, args, context, {
+    return await evaluateCliSubcommandTable(SYNC_SUBCOMMAND_TABLE, args, effectiveContext, {
       helpFlags: ['--help', '-h', 'help'],
       onHelp: () => {
         writeOut(context.stdout, SYNC_HELP);
@@ -1000,5 +1065,10 @@ export async function runSyncCommand(
   } catch (err) {
     writeOut(context.stderr, err instanceof Error ? err.message : String(err));
     return 1;
+  } finally {
+    for (const connPromise of openedConnections.values()) {
+      const conn = await connPromise.catch(() => null);
+      conn?.close('sync-complete');
+    }
   }
 }

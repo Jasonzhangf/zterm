@@ -147,4 +147,93 @@ describe('exec session readiness', () => {
       await running;
     }
   });
+
+  it('sends Ctrl-C interrupt on timeout after dispatch and reports unready channel before dispatch', async () => {
+    let onEvent: (event: SessionConnectionEvent) => void = () => {};
+    const channel: SessionChannel = {
+      id: 'exec-timeout-channel',
+      sessionName: 'main',
+      stableId: 'tmux:main-id',
+      send: vi.fn(),
+      sendBinary: vi.fn(),
+      close: vi.fn(),
+    };
+    const connection = {
+      onEvent(listener: (event: SessionConnectionEvent) => void) {
+        onEvent = listener;
+        return () => { onEvent = () => {}; };
+      },
+      async openExisting() {
+        onEvent({
+          type: 'channel-opened',
+          channelId: channel.id,
+          sessionName: channel.sessionName,
+          stableId: channel.stableId,
+        });
+        onEvent({
+          type: 'channel-message',
+          channelId: channel.id,
+          message: {
+            type: 'buffer-sync',
+            payload: {
+              revision: 1,
+              startIndex: 0,
+              endIndex: 1,
+              availableStartIndex: 0,
+              availableEndIndex: 1,
+              cols: 80,
+              rows: 24,
+              cursorKeysApp: false,
+              cursor: null,
+              lines: [{ i: 0, t: 'shell ready' }],
+            },
+          },
+        });
+        return channel;
+      },
+      close: vi.fn(),
+    };
+    const output = new Writable({ write(_chunk, _encoding, callback) { callback(); } });
+    const res = await runExecSession({
+      binding: {
+        account: { relayBaseUrl: 'http://localhost', userId: 'test' },
+        server: { daemonHostId: 'host', deviceId: 'device', displayName: 'tmux fixture' },
+        session: { backend: 'tmux', name: channel.sessionName, stableId: channel.stableId },
+        widthMode: 'mirror-fixed',
+      },
+      connection,
+      command: 'sleep 10',
+      timeoutMs: 30,
+      stdout: output,
+      stderr: output,
+    });
+    expect(res.exitCode).toBe(124);
+    expect(res.message).toContain('已发送中断信号');
+    const sentInputs = vi.mocked(channel.send).mock.calls
+      .filter(([msg]) => msg.type === 'input')
+      .map(([msg]) => (msg.type === 'input' ? msg.payload.data : ''));
+    expect(sentInputs.some((data) => data === '\x03')).toBe(true);
+    expect(connection.close).toHaveBeenCalledWith('exec-complete');
+
+    const unreadyConn = {
+      onEvent: () => () => {},
+      openExisting: () => new Promise<SessionChannel>(() => {}),
+      close: vi.fn(),
+    };
+    const unreadyRes = await runExecSession({
+      binding: {
+        account: { relayBaseUrl: 'http://localhost', userId: 'test' },
+        server: { daemonHostId: 'host', deviceId: 'device', displayName: 'tmux fixture' },
+        session: { backend: 'tmux', name: 'main', stableId: 'tmux:main-id' },
+        widthMode: 'mirror-fixed',
+      },
+      connection: unreadyConn,
+      command: 'echo ok',
+      timeoutMs: 25,
+      stdout: output,
+      stderr: output,
+    });
+    expect(unreadyRes.exitCode).toBe(124);
+    expect(unreadyRes.message).toContain('通道未就绪');
+  });
 });

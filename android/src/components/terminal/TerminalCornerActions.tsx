@@ -25,6 +25,7 @@ export interface TerminalCornerActionsProps {
   onOpenSettings?: () => void;
   onOpenTools: () => void;
   onOpenFileBrowser: () => void;
+  onOpenFileHub?: () => void;
   toolsContent?: ReactNode;
   onRequestScreenshot?: () => void;
   onToggleKeyboard: () => void;
@@ -44,6 +45,7 @@ export function TerminalCornerActions({
   onOpenSettings,
   onOpenTools,
   onOpenFileBrowser,
+  onOpenFileHub,
   toolsContent,
   onRequestScreenshot,
   onToggleKeyboard,
@@ -94,6 +96,7 @@ export function TerminalCornerActions({
       ...(onOpenSettings ? [{ id: 'settings', label: '设置', run: onOpenSettings }] : []),
     ],
     'bottom-left': [
+      ...(onOpenFileHub ? [{ id: 'file-hub', label: '文件中转站', run: onOpenFileHub }] : []),
       { id: 'file-browser', label: '文件浏览器', run: onOpenFileBrowser },
       ...(!toolsContent ? [{ id: 'tools', label: '文件与工具', run: onOpenTools }] : []),
       ...(!toolsContent && onRequestScreenshot

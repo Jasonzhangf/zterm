@@ -1,20 +1,34 @@
+import { execFile } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { DEFAULT_REMOTE_INBOX_DIR, uploadRemoteFile } from '../remote-transfer.js';
+import { appendTransferLog } from '../transfer-log.js';
+import { parseSlot, type MainContext } from './cli-context.js';
+import { resolveRemoteTarget } from './remote-ops.js';
+
+const execFileAsync = promisify(execFile);
 
 export interface DeliverCommandContext {
   stdout: { write: (chunk: string) => unknown };
   stderr: { write: (chunk: string) => unknown };
   env?: NodeJS.ProcessEnv;
+  signal?: AbortSignal;
+  store?: MainContext['store'];
+  accountClient?: MainContext['accountClient'];
+  connectionFactory?: MainContext['connectionFactory'];
 }
 
 const DELIVER_HELP = `用法：
   zterm deliver --file <path> [--to <device1,device2|all>] [--message <text>] [--sender <name>] [--session <name>] [--request-id <id>] [--daemon-url <url>] [--json]
+  zterm deliver --file <path> --device <nameOrId> [--dir <remoteDir>] [--agent <@agentId>] [--message <text>] [--json]
   zterm deliver list [--daemon-url <url>] [--json]
   zterm deliver status <attachmentId> [--daemon-url <url>] [--json]
 
-向一个或多个已配对终端（手机 / Mac / PC）投递文件或图片。
-如果目标设备当前离线，daemon 会持久化存入离线队列（保留 48 小时）；设备上线后自动推送、同步并弹出系统通知。
+向一个或多个已配对终端（手机 / Mac / PC）投递文件或图片：
+  - 本机/推送模式：如果目标设备（如手机）当前离线，daemon 会持久化存入离线队列（保留 48 小时）；设备上线后自动断点拉取至 Download/zterm 并弹出系统通知。
+  - 跨机直传模式（--device / --slot）：通过分片断点续传直投至目标机器 ~/Downloads/zterm/；指定 --agent <@agentId> 时，额外通过 Agent Comm (acomm) 通知对应 Agent 取件。
 `;
 
 interface LocalDaemonConnection {
@@ -75,6 +89,10 @@ type DeliverSubcommandId = 'send' | 'list' | 'status';
 interface DeliverParsedState {
   filePath: string;
   targetValues: string[];
+  device: string;
+  slot?: number;
+  remoteDir: string;
+  agentId: string;
   message: string;
   senderName: string;
   sourceSession: string;
@@ -90,6 +108,10 @@ const DELIVER_VALUE_FLAG_TABLE: ReadonlyArray<{
 }> = [
   { flags: ['--file', '-f'], apply: (s, v) => { s.filePath = v; } },
   { flags: ['--to', '--target', '--target-device', '-t'], apply: (s, v) => { s.targetValues.push(v); } },
+  { flags: ['--device', '-d'], apply: (s, v) => { s.device = v; } },
+  { flags: ['--slot'], apply: (s, v) => { s.slot = parseSlot(v); } },
+  { flags: ['--dir'], apply: (s, v) => { s.remoteDir = v; } },
+  { flags: ['--agent', '-a'], apply: (s, v) => { s.agentId = v; } },
   { flags: ['--message', '-m'], apply: (s, v) => { s.message = v; } },
   { flags: ['--sender'], apply: (s, v) => { s.senderName = v; } },
   { flags: ['--session'], apply: (s, v) => { s.sourceSession = v; } },
@@ -178,6 +200,103 @@ export const DELIVER_SUBCOMMAND_TABLE: Readonly<
       writeOut(context.stderr, `无法投递空文件（0 字节）：${absPath}`);
       return 1;
     }
+
+    if (state.device || state.slot !== undefined) {
+      if (!context.store || !context.accountClient || !context.connectionFactory) {
+        writeOut(context.stderr, '缺少 ZTerm 连接上下文，无法跨机投递。');
+        return 1;
+      }
+      const resolved = await resolveRemoteTarget(
+        state.slot !== undefined ? { slot: state.slot } : { device: state.device },
+        context as MainContext,
+      );
+      if ('errorExitCode' in resolved) return resolved.errorExitCode;
+
+      const conn = await context.connectionFactory(
+        resolved.account,
+        {
+          deviceId: resolved.server.deviceId,
+          daemonHostId: resolved.server.daemonHostId,
+        },
+        context.signal,
+      );
+      let uploaded;
+      try {
+        uploaded = await uploadRemoteFile({
+          connection: conn,
+          localPath: absPath,
+          remoteDir: state.remoteDir || DEFAULT_REMOTE_INBOX_DIR,
+          fileName: basename(absPath),
+          resume: true,
+          logContext: { op: 'deliver', target: resolved.server.deviceId, env: context.env },
+          signal: context.signal,
+        });
+      } finally {
+        conn.close('deliver-upload-complete');
+      }
+
+      let agentNotified = false;
+      let agentNotice = '';
+      if (state.agentId) {
+        const targetAgent = state.agentId.startsWith('@') ? state.agentId : `@${state.agentId}`;
+        const noteText = state.message
+          ? `${state.message}\n文件已投递到：${uploaded.remotePath} (${uploaded.bytes} B, sha256:${uploaded.sha256})`
+          : `收到投递文件：${uploaded.remotePath} (${uploaded.bytes} B, sha256:${uploaded.sha256})`;
+        try {
+          await execFileAsync('acomm', [
+            'send',
+            '--to',
+            targetAgent,
+            '--file-path',
+            uploaded.remotePath,
+            '--file-name',
+            basename(absPath),
+            '--content',
+            noteText,
+          ]);
+          agentNotified = true;
+        } catch (err) {
+          agentNotice = err instanceof Error ? err.message : String(err);
+        }
+        await appendTransferLog({
+          op: 'deliver',
+          status: agentNotified ? 'completed' : 'failed',
+          target: resolved.server.deviceId,
+          requestId: uploaded.requestId,
+          localPath: absPath,
+          remotePath: uploaded.remotePath,
+          bytes: uploaded.bytes,
+          resumedBytes: uploaded.resumedBytes,
+          transferredBytes: uploaded.transferredBytes,
+          sha256: uploaded.sha256,
+          elapsedMs: uploaded.elapsedMs,
+          agent: state.agentId,
+          agentNotified,
+          ...(agentNotice ? { error: agentNotice } : {}),
+        }, context.env);
+      }
+
+      if (state.jsonOutput) {
+        writeOut(context.stdout, JSON.stringify({
+          ok: true,
+          mode: state.agentId ? 'agent' : 'file',
+          device: resolved.server.deviceId,
+          ...uploaded,
+          ...(state.agentId ? { agent: state.agentId, agentNotified, ...(agentNotice ? { agentNotice } : {}) } : {}),
+        }, null, 2));
+        return 0;
+      }
+
+      const agentLine = state.agentId
+        ? `\nAgent 投递：${state.agentId} (${agentNotified ? '已通过 acomm 通知' : `acomm 通知失败: ${agentNotice}`})`
+        : '';
+      writeOut(
+        context.stdout,
+        `跨机投递完成：${uploaded.remotePath} (${uploaded.bytes} B，续传 ${uploaded.resumedBytes} B)${agentLine}`,
+      );
+      return 0;
+    }
+
     const targets = parseTargets(state.targetValues);
     const payload: Record<string, unknown> = {
       fileName: basename(absPath),
@@ -241,6 +360,9 @@ export async function runDeliverCommand(
   const state: DeliverParsedState = {
     filePath: '',
     targetValues: [],
+    device: '',
+    remoteDir: '',
+    agentId: '',
     message: '',
     senderName: '',
     sourceSession: '',

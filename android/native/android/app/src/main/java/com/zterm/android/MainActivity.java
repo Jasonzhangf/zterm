@@ -59,6 +59,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NetworkIdentityPlugin.class);
         registerPlugin(VirtualMicAudioPlugin.class);
         registerPlugin(RemoteWindowPipPlugin.class);
+        registerPlugin(ShareIntentPlugin.class);
         super.onCreate(savedInstanceState);
         Log.i(TAG, "onCreate()");
         Window window = getWindow();

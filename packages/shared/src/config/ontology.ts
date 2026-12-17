@@ -46,6 +46,7 @@ export const SHARED_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'ReliableInputPolicyActionApplication', idField: 'seq', authorityStore: 'reliable-input-queue-chips', derivedViews: 'ReliableInputQueue', owner: 'reliable_input_queue_chips', stateful: false },
   { object: 'ReliableInputPumpTransportGate', idField: 'connectionId', authorityStore: 'reliable-input-queue-chips', derivedViews: 'ReliableInputQueue', owner: 'reliable_input_queue_chips', stateful: false },
   { object: 'ReliableInputAckAdmissionPolicy', idField: 'seq', authorityStore: 'reliable-input-queue-chips', derivedViews: 'ReliableInputQueue', owner: 'reliable_input_queue_chips', stateful: false },
+  { object: 'FileHubBestRoutePolicy', idField: 'routeId', authorityStore: 'file-hub-chips', derivedViews: 'FileHubDrawer', owner: 'file_hub_chips', stateful: false },
   { object: 'Gate', idField: 'gateId', authorityStore: 'scripts/run-gate.mjs', derivedViews: 'ci-gate', owner: 'governance', stateful: false },
 ]);
 
@@ -94,5 +95,6 @@ export const SHARED_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'SharedRuntime', relation: 'applies_reliable_input_policy_via', to: 'ReliableInputPolicyActionApplication', cardinality: '0..256', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'gates_reliable_input_pump_via', to: 'ReliableInputPumpTransportGate', cardinality: '0..64', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'admits_reliable_input_ack_via', to: 'ReliableInputAckAdmissionPolicy', cardinality: '0..256', direction: 'downward' },
+  { from: 'SharedRuntime', relation: 'routes_file_hub', to: 'FileHubBestRoutePolicy', cardinality: '1..1', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'verifies', to: 'Gate', cardinality: '1..*', direction: 'forward' },
 ]);

@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, session, systemPreferences } from 'electron';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { promisify } from 'node:util';
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -695,7 +696,100 @@ const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
       return result;
     },
   },
+  {
+    channel: 'zterm:file-hub:select-files',
+    handler: async () => {
+      try {
+        const result = await dialog.showOpenDialog({
+          title: '选择要投放到中转站的文件',
+          properties: ['openFile', 'multiSelections'],
+        });
+        if (result.canceled || result.filePaths.length === 0) {
+          return { ok: false, canceled: true, paths: [] };
+        }
+        return { ok: true, paths: result.filePaths };
+      } catch (err) {
+        return { ok: false, paths: [], error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+  },
+  {
+    channel: 'zterm:file-hub:list',
+    handler: async () => runZtermHubCli(['list']),
+  },
+  {
+    channel: 'zterm:file-hub:put',
+    handler: async (
+      _event,
+      payload: {
+        filePath: string;
+        targets?: string[];
+        route?: 'auto' | 'direct' | 't2s';
+        message?: string;
+        agent?: string;
+      },
+    ) => {
+      const args = ['put', payload.filePath];
+      if (payload.targets && payload.targets.length > 0) {
+        args.push('--to', payload.targets.join(','));
+      }
+      if (payload.route) {
+        args.push('--route', payload.route);
+      }
+      if (payload.message?.trim()) {
+        args.push('--message', payload.message.trim());
+      }
+      if (payload.agent?.trim()) {
+        args.push('--agent', payload.agent.trim());
+      }
+      return runZtermHubCli(args);
+    },
+  },
+  {
+    channel: 'zterm:file-hub:get',
+    handler: async (_event, payload: { itemId: string; outDir?: string }) => {
+      const args = ['get', payload.itemId];
+      if (payload.outDir?.trim()) {
+        args.push('--out', payload.outDir.trim());
+      }
+      return runZtermHubCli(args);
+    },
+  },
+  {
+    channel: 'zterm:file-hub:rm',
+    handler: async (_event, payload: { itemId: string }) => runZtermHubCli(['rm', payload.itemId]),
+  },
 ];
+
+const execFileAsync = promisify(execFile);
+
+function resolveZtermCliBinary(): string {
+  const candidates = ['/opt/homebrew/bin/zterm', '/usr/local/bin/zterm', 'zterm'];
+  for (const candidate of candidates) {
+    if (candidate === 'zterm' || existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return 'zterm';
+}
+
+async function runZtermHubCli(args: string[]): Promise<Record<string, unknown>> {
+  try {
+    const bin = resolveZtermCliBinary();
+    const { stdout } = await execFileAsync(bin, ['hub', ...args, '--json'], {
+      timeout: 120_000,
+      maxBuffer: 4 * 1024 * 1024,
+      env: {
+        ...process.env,
+        PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH ?? ''}`,
+      },
+    });
+    return JSON.parse(stdout) as Record<string, unknown>;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: message };
+  }
+}
 
 app.whenReady().then(async () => {
   if (screenshotHelperOnlyMode) {

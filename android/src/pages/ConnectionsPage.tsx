@@ -99,6 +99,7 @@ interface ConnectionsPageProps {
   onConnectStreamTarget?: (sessionId: string, target: RemoteWindowStreamTargetManifest, kind?: 'stream' | 'host-browser', catalog?: RemoteWindowStreamTargetManifest[]) => void;
   onPrepareStreamHost?: (host: Host) => string | void;
   onOpenSettings: () => void;
+  onOpenFileHub?: () => void;
   onAddConnection?: () => void;
   onEditConnection?: (host: Host) => void;
   focusSettingsButtonNonce?: number;
@@ -122,6 +123,7 @@ export function ConnectionsPage({
   onConnectStreamTarget,
   onPrepareStreamHost,
   onOpenSettings,
+  onOpenFileHub,
   onAddConnection,
   onEditConnection,
   focusSettingsButtonNonce = 0,
@@ -933,18 +935,32 @@ export function ConnectionsPage({
               </h1>
             </div>
           </div>
-          <AmbientButton
-            variant="settings"
-            data-connections-settings-entry="true"
-            ref={settingsEntryRef}
-            aria-label="设置和升级"
-            title="设置和升级"
-            onClick={onOpenSettings}
-            style={homeAction}
-          >
-            <SettingsGlyph />
-            <span>设置</span>
-          </AmbientButton>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {onOpenFileHub ? (
+              <AmbientButton
+                variant="settings"
+                data-connections-file-hub-entry="true"
+                aria-label="文件中转站"
+                title="跨端文件中转站 (T2S Hub)"
+                onClick={onOpenFileHub}
+                style={homeAction}
+              >
+                <span>中转站</span>
+              </AmbientButton>
+            ) : null}
+            <AmbientButton
+              variant="settings"
+              data-connections-settings-entry="true"
+              ref={settingsEntryRef}
+              aria-label="设置和升级"
+              title="设置和升级"
+              onClick={onOpenSettings}
+              style={homeAction}
+            >
+              <SettingsGlyph />
+              <span>设置</span>
+            </AmbientButton>
+          </div>
         </header>
 
         <div

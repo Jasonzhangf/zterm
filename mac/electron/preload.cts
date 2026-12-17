@@ -87,4 +87,13 @@ contextBridge.exposeInMainWorld('ztermMac', {
   diagnostics: {
     writeReport: (report: unknown) => ipcRenderer.invoke('zterm:diagnostics:write-report', report),
   },
+  fileHub: {
+    selectFiles: () => ipcRenderer.invoke('zterm:file-hub:select-files'),
+    list: () => ipcRenderer.invoke('zterm:file-hub:list'),
+    put: (payload: { filePath: string; targets?: string[]; route?: 'auto' | 'direct' | 't2s'; message?: string; agent?: string }) =>
+      ipcRenderer.invoke('zterm:file-hub:put', payload),
+    get: (payload: { itemId: string; outDir?: string }) =>
+      ipcRenderer.invoke('zterm:file-hub:get', payload),
+    rm: (payload: { itemId: string }) => ipcRenderer.invoke('zterm:file-hub:rm', payload),
+  },
 });

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { AccountClientError, type AccountClient } from '../account-client.js';
+import { clearCachedAccount, writeCachedAccount } from '../directory-cache.js';
 import {
   AccountState,
   safeAuthGeneration,
@@ -440,6 +441,7 @@ export async function loginCommand(options: LoginCommandOptions): Promise<LoginC
         },
       };
     }
+    writeCachedAccount(options.store, authenticated);
     return {
       kind: 'ok',
       value: {
@@ -472,6 +474,7 @@ export async function logoutCommand(
 ): Promise<LogoutCommandResult> {
   try {
     const result = await new AccountState({ store: options.store }).logout(options.signal);
+    clearCachedAccount(options.store);
     return {
       kind: 'ok',
       value: {
