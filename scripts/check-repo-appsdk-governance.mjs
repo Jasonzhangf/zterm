@@ -90,6 +90,8 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
 export const COMPILE_TIME_CHIP_JS_FILES = [
   "packages/runtime-contracts/src/operators/chips.ts",
   "packages/shared/src/fsm/chips.ts",
+  "win/src/operators/workspace-target-chips.ts",
+  "v2/modules/accounts/src/operators/authority-chips.ts",
   "v2/modules/daemon/src/operators/http-chips.mjs",
   "v2/modules/webui/src/controllers/shell-chips.mjs",
 ];
@@ -206,7 +208,6 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
   const { requireAppsdkCli = false, runExternalTools = true } = options;
   const errors = [];
 
-  // 1. Verify all 30 governed AppSDK units across the entire monorepo
   for (const relUnit of ALL_GOVERNED_APPSDK_UNITS) {
     const unitDir = relUnit === "." ? root : join(root, relUnit);
     const projPath = join(unitDir, ".appsdk", "project.json");
@@ -258,9 +259,8 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
     }
   }
 
-  // 2. Scan all source trees repo-wide: 0 FORBIDDEN_LAYER_DIRS, 0 singular @table:decision, 0 runtime FixedChips in Rust
+  // Scan all source & docs trees repo-wide: 0 FORBIDDEN_LAYER_DIRS, 0 .graph.json, 0 singular @table:decision, 0 runtime FixedChips / hollow slots
   const referencedTableObjects = new Map();
-  const seseGraphFiles = [];
 
   for (const treeRel of REPO_SOURCE_TREES) {
     walkTree(
@@ -273,7 +273,7 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
       (filePath, fileName) => {
         const relFile = relative(root, filePath);
         if (fileName.endsWith(".graph.json")) {
-          seseGraphFiles.push(relFile);
+          errors.push(`legacy dynamic SESE .graph.json forbidden at ${relFile}; use compile-time 4-slot CompositeChip`);
           return;
         }
         if (!fileName.includes("bundle") && /\.(rs|ts|tsx|mjs|js)$/.test(fileName)) {
@@ -291,6 +291,9 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
           if (!isTestFile && fileName.endsWith(".rs")) {
             if (/#\[(?:appsdk_chip_compiler::)?compile_chips\]/.test(text)) {
               errors.push(`untyped #[compile_chips] in ${relFile}; use #[compile_chips(typed)]`);
+            }
+            if (/\bparse_graph_json\s*\(/.test(text)) {
+              errors.push(`dynamic SESE Runtime::new / parse_graph_json forbidden in ${relFile}`);
             }
             for (const slots of extractCompositeChipSlotLists(text)) {
               if (slots.some((s) => s === "()")) {
@@ -322,7 +325,7 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
       () => {},
       (filePath, fileName) => {
         if (fileName.endsWith(".graph.json")) {
-          seseGraphFiles.push(relative(root, filePath));
+          errors.push(`legacy dynamic SESE .graph.json forbidden at ${relative(root, filePath)}; use compile-time 4-slot CompositeChip`);
         }
       },
     );
@@ -335,7 +338,6 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
     }
   }
 
-  // 3. Enforce compile-time #[compile_chips(typed)] + StaticChain::bind_chips across all Rust chip modules
   for (const rsRel of COMPILE_TIME_CHIP_RUST_FILES) {
     const abs = join(root, rsRel);
     if (!existsSync(abs)) {
@@ -348,7 +350,6 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
     }
   }
 
-  // 4. Verify shared TypeScript/ESM CompositeChip compiler & governed V2 4-slot chip modules
   for (const chipJs of COMPILE_TIME_CHIP_JS_FILES) {
     const abs = join(root, chipJs);
     if (!existsSync(abs) || !readFileSync(abs, "utf8").includes("bindTypedChips")) {
@@ -356,7 +357,6 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
     }
   }
 
-  // 5. External tools: appsdk verify across all 30 units, dagpipe graph validate across all 69 SESE graphs, and 100% repo-wide table_tool.py --strict + Ontology object closure
   if (runExternalTools) {
     const appsdkBin = resolveBin("APPSDK_BIN", "appsdk");
     if (!appsdkBin) {
@@ -371,21 +371,6 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
           if (res.status !== 0) {
             errors.push(`appsdk ${subcmd[0]} failed for ${relUnit}: ${(res.stderr || res.stdout || "").trim()}`);
           }
-        }
-      }
-    }
-
-    const dagpipeBin = resolveBin("DAGPIPE_BIN", "dagpipe");
-    if (!dagpipeBin) {
-      if (requireAppsdkCli) {
-        errors.push("dagpipe CLI binary not found");
-      }
-    } else {
-      const uniqueGraphs = [...new Set(seseGraphFiles)].sort();
-      for (const graphRel of uniqueGraphs) {
-        const res = spawnSync(dagpipeBin, ["graph", "validate", join(root, graphRel)], { encoding: "utf8" });
-        if (res.status !== 0) {
-          errors.push(`dagpipe graph validate ${graphRel} failed: ${(res.stderr || res.stdout || "").trim()}`);
         }
       }
     }
@@ -437,7 +422,7 @@ function main() {
     process.exit(1);
   }
   console.log(
-    `Full-repo AppSDK governance gate passed (${ALL_GOVERNED_APPSDK_UNITS.length} governed units, 100% @table:* Ontology closure, compile-time StaticChain chips).`,
+    `Full-repo AppSDK governance gate passed (${ALL_GOVERNED_APPSDK_UNITS.length} governed units, 0 legacy .graph.json files, 100% @table:* Ontology closure, compile-time StaticChain chips).`,
   );
 }
 

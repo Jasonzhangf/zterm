@@ -59,19 +59,6 @@ export const GOVERNED_V2_TABLE_FILES = [
   "v2/modules/webui/src/state/ontology.mjs",
 ];
 
-export const GOVERNED_V2_GRAPHS = [
-  "v2/docs/dagpipe/graphs/accounts-authority.graph.json",
-  "v2/docs/dagpipe/graphs/goals-tickets-board.graph.json",
-  "v2/docs/dagpipe/graphs/local-group-binding-recovery.graph.json",
-  "v2/docs/dagpipe/graphs/machine-connection.graph.json",
-  "v2/docs/dagpipe/graphs/machine-terminal-input.graph.json",
-  "v2/docs/dagpipe/graphs/machine-terminal-open.graph.json",
-  "v2/docs/dagpipe/graphs/workspace-control-plane.graph.json",
-  "v2/docs/dagpipe/graphs/workspace-member-resolve.graph.json",
-  "v2/modules/organization/docs/dagpipe/graphs/manager-direct-reports.graph.json",
-  "v2/modules/organization/docs/dagpipe/graphs/member-manager-assignment.graph.json",
-];
-
 function walkDirsAndFiles(dir, onDir, onFile) {
   if (!existsSync(dir)) return;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -123,7 +110,6 @@ export function checkV2AppsdkGovernance(root, options = {}) {
   const { requireAppsdkCli = false, runExternalTools = true } = options;
   const errors = [];
 
-  // 1. Governed AppSDK 0.1.0019 project contracts + requirements ledgers
   for (const relProject of GOVERNED_V2_PROJECTS) {
     const projDir = join(root, relProject);
     const projectJsonPath = join(projDir, ".appsdk", "project.json");
@@ -160,7 +146,7 @@ export function checkV2AppsdkGovernance(root, options = {}) {
       errors.push(`missing .appsdk/requirements.json in ${relProject}`);
     } else {
       try {
-        const req = JSON.parse(readFileSync(reqJsonPath, "utf8"));
+        const req = JSON.parse(readFileSync(reqPathOr(reqJsonPath), "utf8"));
         if (expectedProjectId && req.project_id !== expectedProjectId) {
           errors.push(
             `${relProject}/.appsdk/requirements.json project_id "${req.project_id}" does not match "${expectedProjectId}"`,
@@ -181,14 +167,12 @@ export function checkV2AppsdkGovernance(root, options = {}) {
     }
   }
 
-  // 2. Banned static JSON ontology files must remain deleted
   for (const banned of BANNED_V2_LEGACY_PATHS) {
     if (existsSync(join(root, banned))) {
       errors.push(`deprecated static JSON ontology artifact exists: ${banned}`);
     }
   }
 
-  // 3. Zero FORBIDDEN_LAYER_DIRS, zero duplicate local table engines, zero singular @table:decision typos in v2/
   walkDirsAndFiles(
     join(root, "v2"),
     (dirPath, dirName) => {
@@ -197,19 +181,25 @@ export function checkV2AppsdkGovernance(root, options = {}) {
       }
     },
     (filePath, fileName) => {
+      const rel = relative(root, filePath);
+      if (fileName.endsWith(".graph.json")) {
+        errors.push(`legacy dynamic SESE .graph.json forbidden in V2 at ${rel}; use compile-time 4-slot CompositeChip`);
+      }
       if (fileName === "table_engine.rs" || fileName === "table-engine.ts" || fileName === "table-engine.mjs") {
-        errors.push(`duplicate local table engine forbidden at ${relative(root, filePath)}`);
+        errors.push(`duplicate local table engine forbidden at ${rel}`);
       }
       if (!fileName.includes("bundle") && /\.(rs|ts|tsx|mjs)$/.test(fileName)) {
         const text = readFileSync(filePath, "utf8");
         if (/@table:decision\b/.test(text)) {
-          errors.push(`invalid singular @table:decision annotation in ${relative(root, filePath)} (use @table:decisions)`);
+          errors.push(`invalid singular @table:decision annotation in ${rel} (use @table:decisions)`);
+        }
+        if (fileName.endsWith(".rs") && /\bparse_graph_json\s*\(/.test(text)) {
+          errors.push(`dynamic SESE Runtime::new / parse_graph_json forbidden in ${rel}`);
         }
       }
     },
   );
 
-  // 4. Unified shared appsdk-table-engine rev in v2/dagpipe-rs
   for (const manifestRel of ["v2/dagpipe-rs/Cargo.toml", "v2/dagpipe-rs/Cargo.lock"]) {
     const abs = join(root, manifestRel);
     if (!existsSync(abs)) {
@@ -222,7 +212,6 @@ export function checkV2AppsdkGovernance(root, options = {}) {
     }
   }
 
-  // 5. Ontology + FixedChips + OnceLock invariants across V2 governed files
   for (const tableFile of GOVERNED_V2_TABLE_FILES) {
     const abs = join(root, tableFile);
     if (!existsSync(abs)) {
@@ -250,17 +239,10 @@ export function checkV2AppsdkGovernance(root, options = {}) {
   if (existsSync(rsOps)) {
     const text = readFileSync(rsOps, "utf8");
     if (!text.includes("OnceLock") || !text.includes("compile_chips(typed)") || !text.includes("StaticChain::bind_chips")) {
-      errors.push("v2/dagpipe-rs/src/operators/mod.rs must cache compiled SESE plans in OnceLock and compile typed StaticChain chips");
+      errors.push("v2/dagpipe-rs/src/operators/mod.rs must cache compiled StaticChain inspections in OnceLock and compile typed StaticChain chips");
     }
   }
 
-  for (const graphRel of GOVERNED_V2_GRAPHS) {
-    if (!existsSync(join(root, graphRel))) {
-      errors.push(`missing governed V2 SESE graph: ${graphRel}`);
-    }
-  }
-
-  // 6. External CLI checks (appsdk verify, dagpipe graph validate, table_tool.py extract --strict)
   if (runExternalTools) {
     const appsdkBin = resolveBin("APPSDK_BIN", "appsdk");
     if (!appsdkBin) {
@@ -275,20 +257,6 @@ export function checkV2AppsdkGovernance(root, options = {}) {
           if (res.status !== 0) {
             errors.push(`appsdk ${subcmd.join(" ")} failed: ${(res.stderr || res.stdout || "").trim()}`);
           }
-        }
-      }
-    }
-
-    const dagpipeBin = resolveBin("DAGPIPE_BIN", "dagpipe");
-    if (!dagpipeBin) {
-      if (requireAppsdkCli) {
-        errors.push("dagpipe CLI binary not found on PATH or ~/.cargo/bin/dagpipe");
-      }
-    } else {
-      for (const graphRel of GOVERNED_V2_GRAPHS) {
-        const res = spawnSync(dagpipeBin, ["graph", "validate", join(root, graphRel)], { encoding: "utf8" });
-        if (res.status !== 0) {
-          errors.push(`dagpipe graph validate ${graphRel} failed: ${(res.stderr || res.stdout || "").trim()}`);
         }
       }
     }
@@ -309,6 +277,10 @@ export function checkV2AppsdkGovernance(root, options = {}) {
   return { ok: errors.length === 0, errors };
 }
 
+function reqPathOr(p) {
+  return p;
+}
+
 function main() {
   const requireAppsdkCli = process.argv.includes("--require-appsdk-cli");
   const root = new URL("..", import.meta.url).pathname;
@@ -321,7 +293,7 @@ function main() {
     process.exit(1);
   }
   console.log(
-    `V2 AppSDK 0.1.0019 governance gate passed (${GOVERNED_V2_PROJECTS.length} governed V2 projects, ${GOVERNED_V2_GRAPHS.length} SESE graphs, ${GOVERNED_V2_TABLE_FILES.length} @table:* files).`,
+    `V2 AppSDK 0.1.0019 governance gate passed (${GOVERNED_V2_PROJECTS.length} governed V2 projects, 0 legacy .graph.json files, ${GOVERNED_V2_TABLE_FILES.length} @table:* files).`,
   );
 }
 

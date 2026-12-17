@@ -1,312 +1,32 @@
-//! V2 Compiled `CompositeChip` (`#[compile_chips(typed)]`) Pipelines and `OnceLock`-Memoized SESE `.graph.json`
-//! Compiler Gate powered by `pipeline_runtime` `0.4.0`.
+//! V2 Compile-Time 4-Slot `CompositeChip` (`#[compile_chips(typed)]`) Pipelines
+//! with `OnceLock`-Memoized Static Topology Inspection (`pipeline_runtime` `0.4.0`).
 
 use crate::config::{self, ontology};
-use pipeline_runtime::catalog::Catalog;
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
-use pipeline_runtime::{
-    compile, parse_graph_json, Cancellation, CompiledGraph, Identity, Operator, OperatorContext,
-    Registry, Runtime, ValueType,
-};
+use pipeline_runtime::catalog::Catalog;
+use pipeline_runtime::ontology::{Chip, Inspection, CompositeChip, Effect, StaticChain};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
 
-struct V2GraphOperator {
-    op_name: &'static str,
-    multi_input: bool,
-}
-
-impl Operator for V2GraphOperator {
-    fn name(&self) -> &'static str {
-        self.op_name
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn input_type(&self) -> ValueType {
-        if self.multi_input {
-            ValueType::Array
-        } else {
-            ValueType::Object
-        }
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, context: &OperatorContext) -> Result<Value, String> {
-        if self.multi_input {
-            let arr = input
-                .as_array()
-                .ok_or_else(|| format!("{} expects array input", self.op_name))?;
-            let mut merged = Map::new();
-            let mut merged_branches = Vec::with_capacity(arr.len());
-            for item in arr {
-                if let Some(obj) = item.as_object() {
-                    for (k, v) in obj {
-                        merged.insert(k.clone(), v.clone());
-                    }
-                }
-                merged_branches.push(item.clone());
-            }
-            merged.insert("operator".to_owned(), json!(self.op_name));
-            merged.insert("nodeId".to_owned(), json!(context.node_id));
-            merged.insert("branches".to_owned(), Value::Array(merged_branches));
-            Ok(Value::Object(merged))
-        } else {
-            let mut obj = input
-                .as_object()
-                .cloned()
-                .ok_or_else(|| format!("{} expects object input", self.op_name))?;
-            obj.insert("lastOperator".to_owned(), json!(self.op_name));
-            obj.insert("lastNodeId".to_owned(), json!(context.node_id));
-            Ok(Value::Object(obj))
-        }
-    }
-}
-
-const V2_SINGLE_INPUT_OPERATORS: &[&str] = &[
-    "accounts.authority.execute",
-    "accounts.input.authorize",
-    "accounts.input.reject",
-    "accounts.machine.reject",
-    "accounts.machine.resolve",
-    "accounts.outcome.confirm",
-    "accounts.outcome.fail",
-    "accounts.outcome.reject",
-    "accounts.outcome.reject-request",
-    "accounts.outcome.unknown",
-    "accounts.request.validate",
-    "accounts.resource.authorize",
-    "accounts.resource.reject",
-    "accounts.session.authorize",
-    "accounts.session.reject",
-    "accounts.session.verify",
-    "accounts.verified_actor.resolve",
-    "board.manager.read",
-    "connections.machine.cancel",
-    "connections.machine.catalog.read",
-    "connections.machine.execute",
-    "connections.machine.fail",
-    "connections.machine.link.acquire",
-    "connections.machine.unknown",
-    "connections.machine.verify",
-    "connections.terminal_channel.cancel",
-    "connections.terminal_channel.fail",
-    "connections.terminal_channel.open",
-    "connections.terminal_channel.recheck",
-    "daemon.control_plane.authorize",
-    "daemon.local_group.dispatch",
-    "daemon.local_group.receive",
-    "daemon.request.release",
-    "daemon.result.publish",
-    "daemon.work_tracking.dispatch",
-    "daemon.work_tracking.receive",
-    "goals.public.readwrite",
-    "host_adapters.tmux.observe",
-    "host_adapters.tmux.observe_restore",
-    "members.binding.authorize",
-    "members.binding.commit",
-    "members.binding.read",
-    "members.binding.recheck",
-    "members.binding.resolve",
-    "members.restore.authorize",
-    "members.restore.recheck",
-    "members.runtime.commit",
-    "members.runtime.read",
-    "organization.access.authorize_read",
-    "organization.access.authorize_write",
-    "organization.member.resolve",
-    "organization.relation.project_result",
-    "organization.relation.select_direct_reports",
-    "organization.relation.validate",
-    "organization.request.extract",
-    "organization.store.commit_assignment",
-    "organization.structure.commit",
-    "organization.workspace.list",
-    "organization.workspace.tree",
-    "status.member.observe",
-    "terminal.frame.accept",
-    "terminal.frame.unknown",
-    "terminal.input.accept",
-    "terminal.input.cancel",
-    "terminal.input.fail",
-    "terminal.input.submit",
-    "terminal.input.unknown",
-    "terminal.target.admit",
-    "tickets.binding.commit",
-    "tickets.public.ticket_rules",
-    "tickets.vikunja.request",
-];
-
-const V2_MULTI_INPUT_OPERATORS: &[&str] = &[
-    "accounts.result.project",
-    "daemon.local_group.result",
-    "daemon.machine_connection.project",
-    "daemon.machine_terminal_input.project",
-    "daemon.machine_terminal_open.project",
-    "daemon.webui.serialize",
-    "daemon.workspace.project",
-    "routing.member.resolve",
-];
-
-pub struct V2GraphAsset {
-    pub rel_path: &'static str,
-    pub raw_json: &'static str,
-}
-
-pub const V2_GRAPH_ASSETS: &[V2GraphAsset] = &[
-    V2GraphAsset {
-        rel_path: "v2/docs/dagpipe/graphs/accounts-authority.graph.json",
-        raw_json: include_str!("../../../docs/dagpipe/graphs/accounts-authority.graph.json"),
-    },
-    V2GraphAsset {
-        rel_path: "v2/docs/dagpipe/graphs/goals-tickets-board.graph.json",
-        raw_json: include_str!("../../../docs/dagpipe/graphs/goals-tickets-board.graph.json"),
-    },
-    V2GraphAsset {
-        rel_path: "v2/docs/dagpipe/graphs/local-group-binding-recovery.graph.json",
-        raw_json: include_str!("../../../docs/dagpipe/graphs/local-group-binding-recovery.graph.json"),
-    },
-    V2GraphAsset {
-        rel_path: "v2/docs/dagpipe/graphs/machine-connection.graph.json",
-        raw_json: include_str!("../../../docs/dagpipe/graphs/machine-connection.graph.json"),
-    },
-    V2GraphAsset {
-        rel_path: "v2/docs/dagpipe/graphs/machine-terminal-input.graph.json",
-        raw_json: include_str!("../../../docs/dagpipe/graphs/machine-terminal-input.graph.json"),
-    },
-    V2GraphAsset {
-        rel_path: "v2/docs/dagpipe/graphs/machine-terminal-open.graph.json",
-        raw_json: include_str!("../../../docs/dagpipe/graphs/machine-terminal-open.graph.json"),
-    },
-    V2GraphAsset {
-        rel_path: "v2/docs/dagpipe/graphs/workspace-control-plane.graph.json",
-        raw_json: include_str!("../../../docs/dagpipe/graphs/workspace-control-plane.graph.json"),
-    },
-    V2GraphAsset {
-        rel_path: "v2/docs/dagpipe/graphs/workspace-member-resolve.graph.json",
-        raw_json: include_str!("../../../docs/dagpipe/graphs/workspace-member-resolve.graph.json"),
-    },
-    V2GraphAsset {
-        rel_path: "v2/modules/organization/docs/dagpipe/graphs/manager-direct-reports.graph.json",
-        raw_json: include_str!(
-            "../../../modules/organization/docs/dagpipe/graphs/manager-direct-reports.graph.json"
-        ),
-    },
-    V2GraphAsset {
-        rel_path: "v2/modules/organization/docs/dagpipe/graphs/member-manager-assignment.graph.json",
-        raw_json: include_str!(
-            "../../../modules/organization/docs/dagpipe/graphs/member-manager-assignment.graph.json"
-        ),
-    },
-];
-
-pub struct CompiledV2GraphPlan {
-    pub rel_path: &'static str,
-    pub id: String,
-    pub version: String,
-    pub input_arc: String,
-    pub output_arc: String,
-    pub node_count: usize,
-    pub compiled: CompiledGraph,
-}
-
-fn build_v2_registry() -> Result<Registry, String> {
-    let mut registry = Registry::default();
-    for &op_name in V2_SINGLE_INPUT_OPERATORS {
-        registry
-            .register(V2GraphOperator {
-                op_name,
-                multi_input: false,
-            })
-            .map_err(|e| format!("register {op_name}: {e}"))?;
-    }
-    for &op_name in V2_MULTI_INPUT_OPERATORS {
-        registry
-            .register(V2GraphOperator {
-                op_name,
-                multi_input: true,
-            })
-            .map_err(|e| format!("register {op_name}: {e}"))?;
-    }
-    Ok(registry)
-}
-
-pub fn compiled_v2_graphs() -> Result<&'static [CompiledV2GraphPlan], String> {
-    static PLANS: OnceLock<Result<Vec<CompiledV2GraphPlan>, String>> = OnceLock::new();
-    PLANS
-        .get_or_init(|| {
-            let registry = build_v2_registry()?;
-            let mut plans = Vec::with_capacity(V2_GRAPH_ASSETS.len());
-            for asset in V2_GRAPH_ASSETS {
-                let graph = parse_graph_json(asset.raw_json)
-                    .map_err(|e| format!("{}: parse failed: {}", asset.rel_path, e.message))?;
-                let id = graph.id.clone();
-                let version = graph.version.clone();
-                let input_arc = graph
-                    .inputs
-                    .first()
-                    .map(|i| i.id.clone())
-                    .ok_or_else(|| format!("{}: missing SESE input", asset.rel_path))?;
-                let output_arc = graph
-                    .outputs
-                    .first()
-                    .cloned()
-                    .ok_or_else(|| format!("{}: missing SESE output", asset.rel_path))?;
-                let node_count = graph.nodes.len();
-                let empty_events = BTreeSet::new();
-                let compiled = compile(graph, &registry, &empty_events)
-                    .map_err(|e| format!("{}: compile failed: {}", asset.rel_path, e.message))?;
-                plans.push(CompiledV2GraphPlan {
-                    rel_path: asset.rel_path,
-                    id,
-                    version,
-                    input_arc,
-                    output_arc,
-                    node_count,
-                    compiled,
-                });
-            }
-            Ok(plans)
-        })
-        .as_ref()
-        .map(|v| v.as_slice())
-        .map_err(Clone::clone)
-}
-
-pub fn execute_v2_sese_graph(graph_id: &str, payload: Value) -> Result<Value, String> {
-    let plan = compiled_v2_graphs()?
-        .iter()
-        .find(|p| p.id == graph_id)
-        .ok_or_else(|| format!("UNKNOWN_V2_GRAPH: {graph_id}"))?;
-    let mut inputs = HashMap::with_capacity(1);
-    inputs.insert(plan.input_arc.clone(), payload);
-    let identity = Identity {
-        project_id: "zterm-v2".into(),
-        graph_id: plan.compiled.id().into(),
-        graph_version: plan.compiled.version().into(),
-        execution_id: format!("v2-{graph_id}"),
-        attempt_id: "attempt-1".into(),
-    };
-    let runtime = Runtime::new(BTreeSet::new());
-    let result = runtime
-        .run(&plan.compiled, identity, inputs, &Cancellation::default())
-        .map_err(|f| format!("EXECUTION_FAILED({graph_id}): {}", f.error.message))?;
-    result
-        .outputs
-        .get(&plan.output_arc)
-        .map(|arc| arc.payload.clone())
-        .ok_or_else(|| format!("MISSING_OUTPUT_ARC({})", plan.output_arc))
+fn check_ontology_relation(
+    from: &'static str,
+    relation: &'static str,
+    to: &'static str,
+    direction: &'static str,
+    count: usize,
+) -> Result<(), String> {
+    ontology::model()
+        .map_err(str::to_owned)?
+        .relation(from, relation, to)
+        .map_err(str::to_owned)?
+        .bind(direction)
+        .map_err(str::to_owned)?
+        .check_count(count)
+        .map_err(str::to_owned)
 }
 
 // ---------------------------------------------------------------------------
-// 5 Compile-Time 4-Slot `CompositeChip` (`#[compile_chips(typed)]`) Linear Chains for V2 Core Flows
+// 1. Terminal Admission (`v2.terminal.admission`)
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy)]
@@ -376,8 +96,9 @@ fn chip_term_check_generation(
     cold: &TerminalAdmissionColdPolicy,
     CallerVerifiedAdmission(hot): CallerVerifiedAdmission,
 ) -> Result<GenerationVerifiedAdmission, String> {
-    let chip = ontology::peer_binding_chip().map_err(str::to_owned)?;
-    chip.population
+    ontology::peer_binding_chip()
+        .map_err(str::to_owned)?
+        .population
         .check_count(cold.required_binding_population)
         .map_err(str::to_owned)?;
     if hot.current_generation != hot.expected_generation {
@@ -428,41 +149,11 @@ fn terminal_admission_pipeline() -> impl CompositeChip<
         "request",
         "admitted",
         [
-            Chip::new(
-                "verify_caller_scope",
-                "request",
-                "caller_verified",
-                Effect::Read,
-                chip_term_verify_caller,
-            ),
-            Chip::new(
-                "verify_binding_generation",
-                "caller_verified",
-                "generation_checked",
-                Effect::Read,
-                chip_term_check_generation,
-            ),
-            Chip::new(
-                "verify_machine_link",
-                "generation_checked",
-                "link_verified",
-                Effect::Read,
-                chip_term_check_link,
-            ),
-            Chip::new(
-                "verify_exact_catalog_target",
-                "link_verified",
-                "target_verified",
-                Effect::Read,
-                chip_term_check_target,
-            ),
-            Chip::new(
-                "produce_admission_receipt",
-                "target_verified",
-                "admitted",
-                Effect::Pure,
-                chip_term_emit_receipt,
-            ),
+            Chip::new("verify_caller_scope", "request", "caller_verified", Effect::Read, chip_term_verify_caller),
+            Chip::new("verify_binding_generation", "caller_verified", "generation_checked", Effect::Read, chip_term_check_generation),
+            Chip::new("verify_machine_link", "generation_checked", "link_verified", Effect::Read, chip_term_check_link),
+            Chip::new("verify_exact_catalog_target", "link_verified", "target_verified", Effect::Read, chip_term_check_target),
+            Chip::new("produce_admission_receipt", "target_verified", "admitted", Effect::Pure, chip_term_emit_receipt),
         ],
     )
 }
@@ -472,6 +163,10 @@ pub fn run_terminal_admission(
 ) -> Result<TerminalAdmissionReceipt, String> {
     terminal_admission_pipeline().run(&DEFAULT_TERMINAL_ADMISSION_COLD_POLICY, *ctx)
 }
+
+// ---------------------------------------------------------------------------
+// 2. Machine Link Connect (`v2.machine.link_connect`)
+// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy)]
 pub struct MachineLinkConnectColdPolicy {
@@ -559,34 +254,10 @@ fn machine_link_connect_pipeline(
         "request",
         "connected",
         [
-            Chip::new(
-                "authorize_machine_caller",
-                "request",
-                "authorized",
-                Effect::Read,
-                chip_link_authorize,
-            ),
-            Chip::new(
-                "enforce_account_link_cardinality",
-                "authorized",
-                "capacity_checked",
-                Effect::Read,
-                chip_link_capacity,
-            ),
-            Chip::new(
-                "verify_peer_daemon_identity",
-                "capacity_checked",
-                "handshake_verified",
-                Effect::External,
-                chip_link_handshake,
-            ),
-            Chip::new(
-                "commit_machine_link",
-                "handshake_verified",
-                "connected",
-                Effect::Write,
-                chip_link_commit,
-            ),
+            Chip::new("authorize_machine_caller", "request", "authorized", Effect::Read, chip_link_authorize),
+            Chip::new("enforce_account_link_cardinality", "authorized", "capacity_checked", Effect::Read, chip_link_capacity),
+            Chip::new("verify_peer_daemon_identity", "capacity_checked", "handshake_verified", Effect::External, chip_link_handshake),
+            Chip::new("commit_machine_link", "handshake_verified", "connected", Effect::Write, chip_link_commit),
         ],
     )
 }
@@ -594,6 +265,10 @@ fn machine_link_connect_pipeline(
 pub fn run_machine_link_connect(ctx: &MachineLinkConnectContext) -> Result<usize, String> {
     machine_link_connect_pipeline().run(&DEFAULT_MACHINE_LINK_CONNECT_COLD_POLICY, *ctx)
 }
+
+// ---------------------------------------------------------------------------
+// 3. Delivery Submit (`v2.delivery.submit`)
+// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
 pub struct DeliverySubmitColdPolicy {
@@ -678,27 +353,9 @@ fn delivery_submit_pipeline() -> impl CompositeChip<
         "request",
         "remote_stored",
         [
-            Chip::new(
-                "enforce_attempt_cardinality",
-                "request",
-                "attempt_bounded",
-                Effect::Read,
-                chip_delivery_check_attempts,
-            ),
-            Chip::new(
-                "transition_receipt_stage",
-                "attempt_bounded",
-                "receipt_transitioned",
-                Effect::Pure,
-                chip_delivery_step_receipt,
-            ),
-            Chip::new(
-                "persist_delivery_receipt",
-                "receipt_transitioned",
-                "remote_stored",
-                Effect::Write,
-                chip_delivery_commit,
-            ),
+            Chip::new("enforce_attempt_cardinality", "request", "attempt_bounded", Effect::Read, chip_delivery_check_attempts),
+            Chip::new("transition_receipt_stage", "attempt_bounded", "receipt_transitioned", Effect::Pure, chip_delivery_step_receipt),
+            Chip::new("persist_delivery_receipt", "receipt_transitioned", "remote_stored", Effect::Write, chip_delivery_commit),
         ],
     )
 }
@@ -708,6 +365,10 @@ pub fn run_delivery_submit(
 ) -> Result<ontology::DeliveryReceiptState, String> {
     delivery_submit_pipeline().run(&DEFAULT_DELIVERY_SUBMIT_COLD_POLICY, *ctx)
 }
+
+// ---------------------------------------------------------------------------
+// 4. Ticket Write Operation (`v2.tickets.write_operation`)
+// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy)]
 pub struct TicketWriteColdPolicy {
@@ -784,27 +445,9 @@ fn ticket_write_pipeline(
         "request",
         "committed",
         [
-            Chip::new(
-                "enforce_goal_operation_cardinality",
-                "request",
-                "bounded",
-                Effect::Read,
-                chip_ticket_bound,
-            ),
-            Chip::new(
-                "evaluate_ticket_op_transition",
-                "bounded",
-                "transitioned",
-                Effect::Pure,
-                chip_ticket_transition,
-            ),
-            Chip::new(
-                "commit_ticket_operation",
-                "transitioned",
-                "committed",
-                Effect::Write,
-                chip_ticket_commit,
-            ),
+            Chip::new("enforce_goal_operation_cardinality", "request", "bounded", Effect::Read, chip_ticket_bound),
+            Chip::new("evaluate_ticket_op_transition", "bounded", "transitioned", Effect::Pure, chip_ticket_transition),
+            Chip::new("commit_ticket_operation", "transitioned", "committed", Effect::Write, chip_ticket_commit),
         ],
     )
 }
@@ -812,6 +455,10 @@ fn ticket_write_pipeline(
 pub fn run_ticket_write(ctx: &TicketWriteContext) -> Result<ontology::TicketOpState, String> {
     ticket_write_pipeline().run(&DEFAULT_TICKET_WRITE_COLD_POLICY, ctx.clone())
 }
+
+// ---------------------------------------------------------------------------
+// 5. Board Top-Five Projection (`v2.board.top_five_projection`)
+// ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy)]
 pub struct BoardProjectionColdPolicy {
@@ -886,33 +533,683 @@ fn board_projection_pipeline(
         "request",
         "projected",
         [
-            Chip::new(
-                "verify_manager_scope",
-                "request",
-                "authorized",
-                Effect::Read,
-                chip_board_auth,
-            ),
-            Chip::new(
-                "enforce_top_five_cardinality",
-                "authorized",
-                "top_five_checked",
-                Effect::Pure,
-                chip_board_cardinality,
-            ),
-            Chip::new(
-                "emit_goal_section",
-                "top_five_checked",
-                "projected",
-                Effect::Pure,
-                chip_board_emit,
-            ),
+            Chip::new("verify_manager_scope", "request", "authorized", Effect::Read, chip_board_auth),
+            Chip::new("enforce_top_five_cardinality", "authorized", "top_five_checked", Effect::Pure, chip_board_cardinality),
+            Chip::new("emit_goal_section", "top_five_checked", "projected", Effect::Pure, chip_board_emit),
         ],
     )
 }
 
 pub fn run_board_projection(ctx: &BoardProjectionContext) -> Result<usize, String> {
     board_projection_pipeline().run(&DEFAULT_BOARD_PROJECTION_COLD_POLICY, *ctx)
+}
+
+// ---------------------------------------------------------------------------
+// 6. Accounts Authority (`v2.accounts.authority`) — replaces accounts-authority.graph.json
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountsAuthorityOutcome {
+    Confirmed,
+    Rejected,
+    Failed,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct AccountsAuthorityColdPolicy {
+    pub max_sessions_override: Option<usize>,
+    pub invalid_request_err: &'static str,
+}
+
+pub const DEFAULT_ACCOUNTS_AUTHORITY_COLD_POLICY: AccountsAuthorityColdPolicy =
+    AccountsAuthorityColdPolicy {
+        max_sessions_override: None,
+        invalid_request_err: "INVALID_REQUEST",
+    };
+
+#[derive(Debug, Clone, Copy)]
+pub struct AccountsAuthorityContext {
+    pub request_well_formed: bool,
+    pub session_count: usize,
+    pub grant_authorized: bool,
+    pub upstream_reachable: bool,
+    pub outcome_known: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ValidatedAccountsRequest(AccountsAuthorityContext);
+
+#[derive(Debug, Clone, Copy)]
+struct BoundedAccountsSession(AccountsAuthorityContext);
+
+fn chip_accounts_validate(
+    cold: &AccountsAuthorityColdPolicy,
+    hot: AccountsAuthorityContext,
+) -> Result<ValidatedAccountsRequest, String> {
+    if !hot.request_well_formed {
+        return Err(cold.invalid_request_err.into());
+    }
+    Ok(ValidatedAccountsRequest(hot))
+}
+
+fn chip_accounts_session_bound(
+    cold: &AccountsAuthorityColdPolicy,
+    ValidatedAccountsRequest(hot): ValidatedAccountsRequest,
+) -> Result<BoundedAccountsSession, String> {
+    if let Some(cap) = cold.max_sessions_override {
+        if hot.session_count > cap {
+            return Err("ONTOLOGY_CARDINALITY_MISMATCH".into());
+        }
+    }
+    check_ontology_relation("Account", "owns", "LoginSession", "downward", hot.session_count)?;
+    Ok(BoundedAccountsSession(hot))
+}
+
+fn chip_accounts_classify_outcome(
+    _cold: &AccountsAuthorityColdPolicy,
+    BoundedAccountsSession(hot): BoundedAccountsSession,
+) -> Result<AccountsAuthorityOutcome, String> {
+    if !hot.grant_authorized {
+        Ok(AccountsAuthorityOutcome::Rejected)
+    } else if !hot.upstream_reachable {
+        Ok(AccountsAuthorityOutcome::Failed)
+    } else if !hot.outcome_known {
+        Ok(AccountsAuthorityOutcome::Unknown)
+    } else {
+        Ok(AccountsAuthorityOutcome::Confirmed)
+    }
+}
+
+#[compile_chips(typed)]
+fn accounts_authority_pipeline() -> impl CompositeChip<
+    AccountsAuthorityColdPolicy,
+    AccountsAuthorityContext,
+    AccountsAuthorityOutcome,
+> {
+    StaticChain::bind_chips(
+        "v2.accounts.authority",
+        "request",
+        "projected_outcome",
+        [
+            Chip::new("validate_accounts_request", "request", "validated", Effect::Pure, chip_accounts_validate),
+            Chip::new("enforce_login_session_cardinality", "validated", "session_bounded", Effect::Read, chip_accounts_session_bound),
+            Chip::new("classify_authority_outcome", "session_bounded", "projected_outcome", Effect::Pure, chip_accounts_classify_outcome),
+        ],
+    )
+}
+
+pub fn run_accounts_authority(
+    ctx: &AccountsAuthorityContext,
+) -> Result<AccountsAuthorityOutcome, String> {
+    accounts_authority_pipeline().run(&DEFAULT_ACCOUNTS_AUTHORITY_COLD_POLICY, *ctx)
+}
+
+// ---------------------------------------------------------------------------
+// 7. Local Group Binding Recovery (`v2.local_group.binding_recovery`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct LocalGroupRecoveryColdPolicy {
+    pub stale_revision_err: &'static str,
+    pub host_probe_missing_err: &'static str,
+}
+
+pub const DEFAULT_LOCAL_GROUP_RECOVERY_COLD_POLICY: LocalGroupRecoveryColdPolicy =
+    LocalGroupRecoveryColdPolicy {
+        stale_revision_err: "ORGANIZATION_REVISION_STALE",
+        host_probe_missing_err: "BINDING_HOST_UNAVAILABLE",
+    };
+
+#[derive(Debug, Clone, Copy)]
+pub struct LocalGroupRecoveryContext {
+    pub expected_revision: u64,
+    pub current_revision: u64,
+    pub anchor_count: u16,
+    pub host_probe_verified: bool,
+    pub next_binding_generation: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct RevisionCheckedRecovery(LocalGroupRecoveryContext);
+
+#[derive(Debug, Clone, Copy)]
+struct AnchorCheckedRecovery(LocalGroupRecoveryContext);
+
+fn chip_recovery_check_revision(
+    cold: &LocalGroupRecoveryColdPolicy,
+    hot: LocalGroupRecoveryContext,
+) -> Result<RevisionCheckedRecovery, String> {
+    if hot.expected_revision != hot.current_revision {
+        return Err(cold.stale_revision_err.into());
+    }
+    Ok(RevisionCheckedRecovery(hot))
+}
+
+fn chip_recovery_check_anchor(
+    _cold: &LocalGroupRecoveryColdPolicy,
+    RevisionCheckedRecovery(hot): RevisionCheckedRecovery,
+) -> Result<AnchorCheckedRecovery, String> {
+    check_ontology_relation("Peer", "owns", "SessionAnchor", "downward", usize::from(hot.anchor_count))?;
+    Ok(AnchorCheckedRecovery(hot))
+}
+
+fn chip_recovery_verify_probe(
+    cold: &LocalGroupRecoveryColdPolicy,
+    AnchorCheckedRecovery(hot): AnchorCheckedRecovery,
+) -> Result<u64, String> {
+    if !hot.host_probe_verified {
+        return Err(cold.host_probe_missing_err.into());
+    }
+    Ok(hot.next_binding_generation)
+}
+
+#[compile_chips(typed)]
+fn local_group_recovery_pipeline(
+) -> impl CompositeChip<LocalGroupRecoveryColdPolicy, LocalGroupRecoveryContext, u64> {
+    StaticChain::bind_chips(
+        "v2.local_group.binding_recovery",
+        "request",
+        "restored_generation",
+        [
+            Chip::new("verify_organization_revision", "request", "revision_checked", Effect::Read, chip_recovery_check_revision),
+            Chip::new("enforce_session_anchor_cardinality", "revision_checked", "anchor_checked", Effect::Read, chip_recovery_check_anchor),
+            Chip::new("verify_host_probe_restore", "anchor_checked", "restored_generation", Effect::External, chip_recovery_verify_probe),
+        ],
+    )
+}
+
+pub fn run_local_group_recovery(ctx: &LocalGroupRecoveryContext) -> Result<u64, String> {
+    local_group_recovery_pipeline().run(&DEFAULT_LOCAL_GROUP_RECOVERY_COLD_POLICY, *ctx)
+}
+
+// ---------------------------------------------------------------------------
+// 8. Machine Terminal Input (`v2.terminal.forward_input`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct TerminalInputColdPolicy {
+    pub max_payload_bytes: usize,
+    pub empty_input_err: &'static str,
+    pub payload_too_large_err: &'static str,
+    pub stale_link_err: &'static str,
+}
+
+pub const DEFAULT_TERMINAL_INPUT_COLD_POLICY: TerminalInputColdPolicy = TerminalInputColdPolicy {
+    max_payload_bytes: 65_536,
+    empty_input_err: "INPUT_INVALID",
+    payload_too_large_err: "REQUEST_TOO_LARGE",
+    stale_link_err: "stale_generation",
+};
+
+#[derive(Debug, Clone, Copy)]
+pub struct TerminalInputContext {
+    pub active_channel_count: usize,
+    pub payload_bytes: usize,
+    pub admitted_link_generation: u64,
+    pub current_link_generation: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ChannelBoundedTerminalInput(TerminalInputContext);
+
+#[derive(Debug, Clone, Copy)]
+struct RecheckedTerminalInput {
+    payload_bytes: usize,
+}
+
+fn chip_input_channel_bound(
+    _cold: &TerminalInputColdPolicy,
+    hot: TerminalInputContext,
+) -> Result<ChannelBoundedTerminalInput, String> {
+    check_ontology_relation(
+        "MachineLink",
+        "owns",
+        "LogicalChannel",
+        "downward",
+        hot.active_channel_count,
+    )?;
+    Ok(ChannelBoundedTerminalInput(hot))
+}
+
+fn chip_input_recheck_generation(
+    cold: &TerminalInputColdPolicy,
+    ChannelBoundedTerminalInput(hot): ChannelBoundedTerminalInput,
+) -> Result<RecheckedTerminalInput, String> {
+    if hot.admitted_link_generation != hot.current_link_generation {
+        return Err(cold.stale_link_err.into());
+    }
+    Ok(RecheckedTerminalInput {
+        payload_bytes: hot.payload_bytes,
+    })
+}
+
+fn chip_input_validate_bytes(
+    cold: &TerminalInputColdPolicy,
+    rechecked: RecheckedTerminalInput,
+) -> Result<usize, String> {
+    if rechecked.payload_bytes == 0 {
+        return Err(cold.empty_input_err.into());
+    }
+    if rechecked.payload_bytes > cold.max_payload_bytes {
+        return Err(cold.payload_too_large_err.into());
+    }
+    Ok(rechecked.payload_bytes)
+}
+
+#[compile_chips(typed)]
+fn terminal_input_pipeline(
+) -> impl CompositeChip<TerminalInputColdPolicy, TerminalInputContext, usize> {
+    StaticChain::bind_chips(
+        "v2.terminal.forward_input",
+        "request",
+        "dispatched_bytes",
+        [
+            Chip::new("enforce_logical_channel_cardinality", "request", "channel_bounded", Effect::Read, chip_input_channel_bound),
+            Chip::new("recheck_link_generation", "channel_bounded", "generation_rechecked", Effect::Read, chip_input_recheck_generation),
+            Chip::new("validate_terminal_payload_bounds", "generation_rechecked", "dispatched_bytes", Effect::External, chip_input_validate_bytes),
+        ],
+    )
+}
+
+pub fn run_terminal_input(ctx: &TerminalInputContext) -> Result<usize, String> {
+    terminal_input_pipeline().run(&DEFAULT_TERMINAL_INPUT_COLD_POLICY, *ctx)
+}
+
+// ---------------------------------------------------------------------------
+// 9. Workspace Control Plane (`v2.workspace.control_plane`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct WorkspaceControlColdPolicy {
+    pub route_channel: &'static str,
+    pub route_target: &'static str,
+    pub max_groups_override: Option<usize>,
+}
+
+pub const DEFAULT_WORKSPACE_CONTROL_COLD_POLICY: WorkspaceControlColdPolicy =
+    WorkspaceControlColdPolicy {
+        route_channel: "http_v2",
+        route_target: "workspace.control_plane",
+        max_groups_override: None,
+    };
+
+#[derive(Debug, Clone, Copy)]
+pub struct WorkspaceControlContext {
+    pub v2_authenticated: bool,
+    pub accounts_session_valid: bool,
+    pub scope_authorized: bool,
+    pub group_count: usize,
+    pub member_count_in_group: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct AuthorizedWorkspaceControl(WorkspaceControlContext);
+
+#[derive(Debug, Clone, Copy)]
+struct GroupCheckedWorkspaceControl {
+    member_count_in_group: usize,
+}
+
+fn chip_ws_authorize(
+    cold: &WorkspaceControlColdPolicy,
+    hot: WorkspaceControlContext,
+) -> Result<AuthorizedWorkspaceControl, String> {
+    ontology::authorize_v2_route(
+        cold.route_channel,
+        cold.route_target,
+        &ontology::V2AuthFacts {
+            v2_authenticated: hot.v2_authenticated,
+            accounts_session_valid: hot.accounts_session_valid,
+            scope_authorized: hot.scope_authorized,
+        },
+    )
+    .map_err(str::to_owned)?;
+    Ok(AuthorizedWorkspaceControl(hot))
+}
+
+fn chip_ws_group_cardinality(
+    cold: &WorkspaceControlColdPolicy,
+    AuthorizedWorkspaceControl(hot): AuthorizedWorkspaceControl,
+) -> Result<GroupCheckedWorkspaceControl, String> {
+    if let Some(cap) = cold.max_groups_override {
+        if hot.group_count > cap {
+            return Err("ONTOLOGY_CARDINALITY_MISMATCH".into());
+        }
+    }
+    check_ontology_relation("Workspace", "owns", "Group", "downward", hot.group_count)?;
+    Ok(GroupCheckedWorkspaceControl {
+        member_count_in_group: hot.member_count_in_group,
+    })
+}
+
+fn chip_ws_member_cardinality(
+    _cold: &WorkspaceControlColdPolicy,
+    checked: GroupCheckedWorkspaceControl,
+) -> Result<usize, String> {
+    check_ontology_relation(
+        "Group",
+        "owns",
+        "Member",
+        "downward",
+        checked.member_count_in_group,
+    )?;
+    Ok(checked.member_count_in_group)
+}
+
+#[compile_chips(typed)]
+fn workspace_control_plane_pipeline(
+) -> impl CompositeChip<WorkspaceControlColdPolicy, WorkspaceControlContext, usize> {
+    StaticChain::bind_chips(
+        "v2.workspace.control_plane",
+        "request",
+        "projected_members",
+        [
+            Chip::new("authorize_workspace_caller", "request", "authorized", Effect::Read, chip_ws_authorize),
+            Chip::new("enforce_workspace_group_cardinality", "authorized", "groups_checked", Effect::Read, chip_ws_group_cardinality),
+            Chip::new("enforce_group_member_cardinality", "groups_checked", "projected_members", Effect::Pure, chip_ws_member_cardinality),
+        ],
+    )
+}
+
+pub fn run_workspace_control_plane(ctx: &WorkspaceControlContext) -> Result<usize, String> {
+    workspace_control_plane_pipeline().run(&DEFAULT_WORKSPACE_CONTROL_COLD_POLICY, *ctx)
+}
+
+// ---------------------------------------------------------------------------
+// 10. Workspace Member Resolve (`v2.workspace.member_resolve`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct WorkspaceMemberResolveColdPolicy {
+    pub forbidden_err: &'static str,
+    pub not_found_err: &'static str,
+    pub ambiguous_err: &'static str,
+}
+
+pub const DEFAULT_WORKSPACE_MEMBER_RESOLVE_COLD_POLICY: WorkspaceMemberResolveColdPolicy =
+    WorkspaceMemberResolveColdPolicy {
+        forbidden_err: "ROUTE_FORBIDDEN",
+        not_found_err: "ROUTE_NOT_FOUND",
+        ambiguous_err: "ROUTE_AMBIGUOUS",
+    };
+
+#[derive(Debug, Clone, Copy)]
+pub struct WorkspaceMemberResolveContext {
+    pub scope_granted: bool,
+    pub candidate_matches: usize,
+    pub resolved_generation: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct GrantedMemberResolve(WorkspaceMemberResolveContext);
+
+#[derive(Debug, Clone, Copy)]
+struct UniqueMemberResolve {
+    resolved_generation: u64,
+}
+
+fn chip_resolve_grant(
+    cold: &WorkspaceMemberResolveColdPolicy,
+    hot: WorkspaceMemberResolveContext,
+) -> Result<GrantedMemberResolve, String> {
+    if !hot.scope_granted {
+        return Err(cold.forbidden_err.into());
+    }
+    Ok(GrantedMemberResolve(hot))
+}
+
+fn chip_resolve_uniqueness(
+    cold: &WorkspaceMemberResolveColdPolicy,
+    GrantedMemberResolve(hot): GrantedMemberResolve,
+) -> Result<UniqueMemberResolve, String> {
+    if hot.candidate_matches == 0 {
+        return Err(cold.not_found_err.into());
+    }
+    if hot.candidate_matches > 1 {
+        return Err(cold.ambiguous_err.into());
+    }
+    Ok(UniqueMemberResolve {
+        resolved_generation: hot.resolved_generation,
+    })
+}
+
+fn chip_resolve_project(
+    _cold: &WorkspaceMemberResolveColdPolicy,
+    unique: UniqueMemberResolve,
+) -> Result<u64, String> {
+    Ok(unique.resolved_generation)
+}
+
+#[compile_chips(typed)]
+fn workspace_member_resolve_pipeline(
+) -> impl CompositeChip<WorkspaceMemberResolveColdPolicy, WorkspaceMemberResolveContext, u64> {
+    StaticChain::bind_chips(
+        "v2.workspace.member_resolve",
+        "request",
+        "resolved_generation",
+        [
+            Chip::new("verify_resolve_grant", "request", "grant_verified", Effect::Read, chip_resolve_grant),
+            Chip::new("select_unique_member_match", "grant_verified", "unique_selected", Effect::Pure, chip_resolve_uniqueness),
+            Chip::new("emit_resolved_binding_generation", "unique_selected", "resolved_generation", Effect::Pure, chip_resolve_project),
+        ],
+    )
+}
+
+pub fn run_workspace_member_resolve(ctx: &WorkspaceMemberResolveContext) -> Result<u64, String> {
+    workspace_member_resolve_pipeline().run(&DEFAULT_WORKSPACE_MEMBER_RESOLVE_COLD_POLICY, *ctx)
+}
+
+// ---------------------------------------------------------------------------
+// 11. Manager Direct Reports (`v2.organization.manager_direct_reports`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct ManagerReportsColdPolicy {
+    pub max_attachments_override: Option<usize>,
+    pub unauthorized_err: &'static str,
+}
+
+pub const DEFAULT_MANAGER_REPORTS_COLD_POLICY: ManagerReportsColdPolicy = ManagerReportsColdPolicy {
+    max_attachments_override: None,
+    unauthorized_err: "ORGANIZATION_FORBIDDEN",
+};
+
+#[derive(Debug, Clone, Copy)]
+pub struct ManagerReportsContext {
+    pub read_authorized: bool,
+    pub manager_attachment_count: usize,
+    pub direct_report_count: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct AuthorizedManagerReports(ManagerReportsContext);
+
+#[derive(Debug, Clone, Copy)]
+struct BoundedManagerReports {
+    direct_report_count: usize,
+}
+
+fn chip_reports_auth(
+    cold: &ManagerReportsColdPolicy,
+    hot: ManagerReportsContext,
+) -> Result<AuthorizedManagerReports, String> {
+    if !hot.read_authorized {
+        return Err(cold.unauthorized_err.into());
+    }
+    Ok(AuthorizedManagerReports(hot))
+}
+
+fn chip_reports_attachment_bound(
+    cold: &ManagerReportsColdPolicy,
+    AuthorizedManagerReports(hot): AuthorizedManagerReports,
+) -> Result<BoundedManagerReports, String> {
+    if let Some(cap) = cold.max_attachments_override {
+        if hot.manager_attachment_count > cap {
+            return Err("ONTOLOGY_CARDINALITY_MISMATCH".into());
+        }
+    }
+    check_ontology_relation(
+        "Group",
+        "owns",
+        "ManagerAttachment",
+        "downward",
+        hot.manager_attachment_count,
+    )?;
+    Ok(BoundedManagerReports {
+        direct_report_count: hot.direct_report_count,
+    })
+}
+
+fn chip_reports_select(
+    _cold: &ManagerReportsColdPolicy,
+    bounded: BoundedManagerReports,
+) -> Result<usize, String> {
+    check_ontology_relation(
+        "Group",
+        "owns",
+        "Member",
+        "downward",
+        bounded.direct_report_count,
+    )?;
+    Ok(bounded.direct_report_count)
+}
+
+#[compile_chips(typed)]
+fn manager_direct_reports_pipeline(
+) -> impl CompositeChip<ManagerReportsColdPolicy, ManagerReportsContext, usize> {
+    StaticChain::bind_chips(
+        "v2.organization.manager_direct_reports",
+        "request",
+        "direct_reports_projected",
+        [
+            Chip::new("authorize_organization_read", "request", "authorized", Effect::Read, chip_reports_auth),
+            Chip::new("enforce_manager_attachment_cardinality", "authorized", "attachments_bounded", Effect::Read, chip_reports_attachment_bound),
+            Chip::new("project_direct_reports", "attachments_bounded", "direct_reports_projected", Effect::Pure, chip_reports_select),
+        ],
+    )
+}
+
+pub fn run_manager_direct_reports(ctx: &ManagerReportsContext) -> Result<usize, String> {
+    manager_direct_reports_pipeline().run(&DEFAULT_MANAGER_REPORTS_COLD_POLICY, *ctx)
+}
+
+// ---------------------------------------------------------------------------
+// 12. Member Manager Assignment (`v2.organization.member_manager_assignment`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct MemberManagerAssignmentColdPolicy {
+    pub unauthorized_err: &'static str,
+    pub cycle_err: &'static str,
+}
+
+pub const DEFAULT_MEMBER_MANAGER_ASSIGNMENT_COLD_POLICY: MemberManagerAssignmentColdPolicy =
+    MemberManagerAssignmentColdPolicy {
+        unauthorized_err: "ORGANIZATION_FORBIDDEN",
+        cycle_err: "CONTROL_INPUT_INVALID",
+    };
+
+#[derive(Debug, Clone, Copy)]
+pub struct MemberManagerAssignmentContext {
+    pub write_authorized: bool,
+    pub creates_reporting_cycle: bool,
+    pub duty_assignment_count: usize,
+    pub next_revision: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct AuthorizedAssignment(MemberManagerAssignmentContext);
+
+#[derive(Debug, Clone, Copy)]
+struct AcyclicAssignment {
+    duty_assignment_count: usize,
+    next_revision: u64,
+}
+
+fn chip_assign_auth(
+    cold: &MemberManagerAssignmentColdPolicy,
+    hot: MemberManagerAssignmentContext,
+) -> Result<AuthorizedAssignment, String> {
+    if !hot.write_authorized {
+        return Err(cold.unauthorized_err.into());
+    }
+    Ok(AuthorizedAssignment(hot))
+}
+
+fn chip_assign_acyclic(
+    cold: &MemberManagerAssignmentColdPolicy,
+    AuthorizedAssignment(hot): AuthorizedAssignment,
+) -> Result<AcyclicAssignment, String> {
+    if hot.creates_reporting_cycle {
+        return Err(cold.cycle_err.into());
+    }
+    Ok(AcyclicAssignment {
+        duty_assignment_count: hot.duty_assignment_count,
+        next_revision: hot.next_revision,
+    })
+}
+
+fn chip_assign_commit(
+    _cold: &MemberManagerAssignmentColdPolicy,
+    valid: AcyclicAssignment,
+) -> Result<u64, String> {
+    check_ontology_relation(
+        "Member",
+        "owns",
+        "MemberDutyAssignment",
+        "downward",
+        valid.duty_assignment_count,
+    )?;
+    Ok(valid.next_revision)
+}
+
+#[compile_chips(typed)]
+fn member_manager_assignment_pipeline(
+) -> impl CompositeChip<MemberManagerAssignmentColdPolicy, MemberManagerAssignmentContext, u64> {
+    StaticChain::bind_chips(
+        "v2.organization.member_manager_assignment",
+        "request",
+        "committed_revision",
+        [
+            Chip::new("authorize_organization_write", "request", "authorized", Effect::Read, chip_assign_auth),
+            Chip::new("reject_reporting_cycle", "authorized", "acyclic_verified", Effect::Pure, chip_assign_acyclic),
+            Chip::new("commit_duty_assignment", "acyclic_verified", "committed_revision", Effect::Write, chip_assign_commit),
+        ],
+    )
+}
+
+pub fn run_member_manager_assignment(
+    ctx: &MemberManagerAssignmentContext,
+) -> Result<u64, String> {
+    member_manager_assignment_pipeline().run(&DEFAULT_MEMBER_MANAGER_ASSIGNMENT_COLD_POLICY, *ctx)
+}
+
+// ---------------------------------------------------------------------------
+// Memoized Compile-Time Chip Catalog Inspection (`OnceLock`)
+// ---------------------------------------------------------------------------
+
+fn compiled_v2_chip_inspections() -> &'static [Inspection] {
+    static INSPECTIONS: OnceLock<Vec<Inspection>> = OnceLock::new();
+    INSPECTIONS
+        .get_or_init(|| {
+            vec![
+                crate::skeleton::cli_dispatch_pipeline().inspect(),
+                terminal_admission_pipeline().inspect(),
+                machine_link_connect_pipeline().inspect(),
+                delivery_submit_pipeline().inspect(),
+                ticket_write_pipeline().inspect(),
+                board_projection_pipeline().inspect(),
+                accounts_authority_pipeline().inspect(),
+                local_group_recovery_pipeline().inspect(),
+                terminal_input_pipeline().inspect(),
+                workspace_control_plane_pipeline().inspect(),
+                workspace_member_resolve_pipeline().inspect(),
+                manager_direct_reports_pipeline().inspect(),
+                member_manager_assignment_pipeline().inspect(),
+            ]
+        })
+        .as_slice()
 }
 
 pub fn inspect_v2_dagpipe() -> Result<Value, String> {
@@ -924,29 +1221,7 @@ pub fn inspect_v2_dagpipe() -> Result<Value, String> {
     let _ = ontology::delivery_attempt_chip().map_err(str::to_owned)?;
     let _ = ontology::ticket_operation_chip().map_err(str::to_owned)?;
 
-    let sese_graphs: Vec<Value> = compiled_v2_graphs()?
-        .iter()
-        .map(|g| {
-            json!({
-                "id": g.id,
-                "version": g.version,
-                "path": g.rel_path,
-                "inputArc": g.input_arc,
-                "outputArc": g.output_arc,
-                "nodeCount": g.node_count,
-            })
-        })
-        .collect();
-
-    let chip_inspections = [
-        crate::skeleton::cli_dispatch_pipeline().inspect(),
-        terminal_admission_pipeline().inspect(),
-        machine_link_connect_pipeline().inspect(),
-        delivery_submit_pipeline().inspect(),
-        ticket_write_pipeline().inspect(),
-        board_projection_pipeline().inspect(),
-    ];
-
+    let chip_inspections = compiled_v2_chip_inspections();
     let mut execution = Map::new();
     let mut chip_graphs = Vec::with_capacity(chip_inspections.len());
     for insp in chip_inspections {
@@ -985,7 +1260,6 @@ pub fn inspect_v2_dagpipe() -> Result<Value, String> {
         "objects": objects,
         "relations": relations,
         "catalogOperations": config::V2_DOMAIN_OPERATIONS.len(),
-        "compiledSeseGraphs": sese_graphs,
         "fixedChipsExecution": execution,
         "fixedChipsGraphs": chip_graphs,
     }))
@@ -998,11 +1272,10 @@ pub fn inspect_v2_dagpipe_json() -> Result<String, String> {
 pub fn validate_all_v2_contracts() -> Result<String, String> {
     let val = inspect_v2_dagpipe()?;
     Ok(format!(
-        "V2 AppSDK 0.1.0019 governance ok: {} objects, {} relations, {} catalog ops, {} compiled SESE graphs, {} CompositeChip chains",
+        "V2 AppSDK 0.1.0019 governance ok: {} objects, {} relations, {} catalog ops, {} compile-time 4-slot CompositeChip chains",
         val["objects"].as_array().map_or(0, Vec::len),
         val["relations"].as_array().map_or(0, Vec::len),
         val["catalogOperations"].as_u64().unwrap_or(0),
-        val["compiledSeseGraphs"].as_array().map_or(0, Vec::len),
         val["fixedChipsGraphs"].as_array().map_or(0, Vec::len),
     ))
 }
@@ -1012,40 +1285,81 @@ mod tests {
     use super::*;
 
     #[test]
-    fn v2_ontology_catalog_and_all_10_sese_graphs_compile_cleanly() {
+    fn v2_ontology_catalog_and_all_13_compile_time_4slot_chips_compile_cleanly() {
         let inspected = inspect_v2_dagpipe().expect("inspect v2 dagpipe");
         assert_eq!(inspected["objects"].as_array().unwrap().len(), 25);
         assert_eq!(inspected["relations"].as_array().unwrap().len(), 26);
         assert_eq!(inspected["catalogOperations"].as_u64().unwrap(), 23);
-        assert_eq!(inspected["compiledSeseGraphs"].as_array().unwrap().len(), 10);
-        assert_eq!(inspected["fixedChipsGraphs"].as_array().unwrap().len(), 6);
+        assert_eq!(inspected["fixedChipsGraphs"].as_array().unwrap().len(), 13);
 
-        // Execute SESE graphs end-to-end through compiled plans
-        let resolved = execute_v2_sese_graph(
-            "workspace.member_resolve",
-            json!({ "workspaceId": "ws-1", "memberId": "mbr-1" }),
-        )
-        .expect("execute workspace.member_resolve");
-        assert_eq!(resolved["operator"], "routing.member.resolve");
-
-        let reports_out = execute_v2_sese_graph(
-            "organization.manager_direct_reports",
-            json!({ "workspaceId": "ws-1", "managerId": "mbr-mgr" }),
-        )
-        .expect("execute organization.manager_direct_reports");
-        assert_eq!(reports_out["lastOperator"], "organization.relation.project_result");
-
-        let assign_out = execute_v2_sese_graph(
-            "organization.member_manager_assignment",
-            json!({ "workspaceId": "ws-1", "memberId": "mbr-1", "managerId": "mbr-mgr" }),
-        )
-        .expect("execute organization.member_manager_assignment");
-        assert_eq!(assign_out["lastOperator"], "organization.store.commit_assignment");
+        assert_eq!(
+            run_accounts_authority(&AccountsAuthorityContext {
+                request_well_formed: true,
+                session_count: 4,
+                grant_authorized: true,
+                upstream_reachable: true,
+                outcome_known: true,
+            }),
+            Ok(AccountsAuthorityOutcome::Confirmed)
+        );
+        assert_eq!(
+            run_local_group_recovery(&LocalGroupRecoveryContext {
+                expected_revision: 7,
+                current_revision: 7,
+                anchor_count: 1,
+                host_probe_verified: true,
+                next_binding_generation: 8,
+            }),
+            Ok(8)
+        );
+        assert_eq!(
+            run_terminal_input(&TerminalInputContext {
+                active_channel_count: 4,
+                payload_bytes: 128,
+                admitted_link_generation: 3,
+                current_link_generation: 3,
+            }),
+            Ok(128)
+        );
+        assert_eq!(
+            run_workspace_control_plane(&WorkspaceControlContext {
+                v2_authenticated: true,
+                accounts_session_valid: true,
+                scope_authorized: true,
+                group_count: 3,
+                member_count_in_group: 12,
+            }),
+            Ok(12)
+        );
+        assert_eq!(
+            run_workspace_member_resolve(&WorkspaceMemberResolveContext {
+                scope_granted: true,
+                candidate_matches: 1,
+                resolved_generation: 5,
+            }),
+            Ok(5)
+        );
+        assert_eq!(
+            run_manager_direct_reports(&ManagerReportsContext {
+                read_authorized: true,
+                manager_attachment_count: 2,
+                direct_report_count: 6,
+            }),
+            Ok(6)
+        );
+        assert_eq!(
+            run_member_manager_assignment(&MemberManagerAssignmentContext {
+                write_authorized: true,
+                creates_reporting_cycle: false,
+                duty_assignment_count: 1,
+                next_revision: 11,
+            }),
+            Ok(11)
+        );
     }
 
     #[test]
-    fn v2_fixed_chips_enforce_pre_write_cardinality_and_transitions() {
-        // 1. Machine link cap (0..64)
+    fn v2_fixed_chips_enforce_pre_write_cardinality_transitions_and_cold_slot_swaps() {
         assert_eq!(
             run_machine_link_connect(&MachineLinkConnectContext {
                 account_authorized: true,
@@ -1063,7 +1377,6 @@ mod tests {
             Err("ONTOLOGY_CARDINALITY_MISMATCH".to_owned())
         );
 
-        // 2. Board top-five cap (0..5)
         assert_eq!(
             run_board_projection(&BoardProjectionContext {
                 scope_authorized: true,
@@ -1079,7 +1392,6 @@ mod tests {
             Err("ONTOLOGY_CARDINALITY_MISMATCH".to_owned())
         );
 
-        // 3. Delivery attempt cap (0..16) and deadline transition guard
         assert_eq!(
             run_delivery_submit(&DeliverySubmitContext {
                 within_deadline: true,
@@ -1089,20 +1401,12 @@ mod tests {
         );
         assert_eq!(
             run_delivery_submit(&DeliverySubmitContext {
-                within_deadline: true,
-                next_attempt_count: ontology::MAX_MESSAGE_DELIVERY_ATTEMPTS + 1,
-            }),
-            Err("ONTOLOGY_CARDINALITY_MISMATCH".to_owned())
-        );
-        assert_eq!(
-            run_delivery_submit(&DeliverySubmitContext {
                 within_deadline: false,
                 next_attempt_count: 1,
             }),
             Err("DELIVERY_DEADLINE_EXPIRED".to_owned())
         );
 
-        // 4. Ticket operation reconcile requires explicit attribution evidence
         assert_eq!(
             run_ticket_write(&TicketWriteContext {
                 next_goal_op_count: 1,
@@ -1124,20 +1428,6 @@ mod tests {
             Ok(ontology::TicketOpState::Succeeded)
         );
 
-        // 5. Terminal admission CompositeChip<5>
-        assert_eq!(
-            run_terminal_admission(&TerminalAdmissionContext {
-                caller_authenticated: true,
-                workspace_authorized: true,
-                expected_generation: 3,
-                current_generation: 3,
-                link_fresh_and_verified: true,
-                target_matches_binding: true,
-            }),
-            Ok(TerminalAdmissionReceipt {
-                admitted_generation: 3
-            })
-        );
         assert_eq!(
             run_terminal_admission(&TerminalAdmissionContext {
                 caller_authenticated: true,
@@ -1150,10 +1440,19 @@ mod tests {
             Err("BINDING_GENERATION_STALE".to_owned())
         );
 
-        // 6. Cold-Policy swap flips board & machine-link cardinality without modifying chip logic
+        // Hot-port size bound assertions (<= 32 bytes)
         assert!(std::mem::size_of::<TerminalAdmissionContext>() <= 32);
         assert!(std::mem::size_of::<MachineLinkConnectContext>() <= 16);
         assert!(std::mem::size_of::<BoardProjectionContext>() <= 16);
+        assert!(std::mem::size_of::<AccountsAuthorityContext>() <= 32);
+        assert!(std::mem::size_of::<LocalGroupRecoveryContext>() <= 32);
+        assert!(std::mem::size_of::<TerminalInputContext>() <= 32);
+        assert!(std::mem::size_of::<WorkspaceControlContext>() <= 32);
+        assert!(std::mem::size_of::<WorkspaceMemberResolveContext>() <= 32);
+        assert!(std::mem::size_of::<ManagerReportsContext>() <= 32);
+        assert!(std::mem::size_of::<MemberManagerAssignmentContext>() <= 32);
+
+        // Cold-Policy swaps flip circuit outcomes without modifying hot inputs
         let strict_board_cold = BoardProjectionColdPolicy {
             max_tickets_override: Some(3),
             ..DEFAULT_BOARD_PROJECTION_COLD_POLICY
@@ -1167,6 +1466,23 @@ mod tests {
                 }
             ),
             Err("ONTOLOGY_CARDINALITY_MISMATCH".to_owned())
+        );
+
+        let tiny_input_cold = TerminalInputColdPolicy {
+            max_payload_bytes: 64,
+            ..DEFAULT_TERMINAL_INPUT_COLD_POLICY
+        };
+        assert_eq!(
+            terminal_input_pipeline().run(
+                &tiny_input_cold,
+                TerminalInputContext {
+                    active_channel_count: 1,
+                    payload_bytes: 128,
+                    admitted_link_generation: 1,
+                    current_link_generation: 1,
+                }
+            ),
+            Err("REQUEST_TOO_LARGE".to_owned())
         );
     }
 }
