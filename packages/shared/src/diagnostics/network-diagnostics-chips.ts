@@ -71,7 +71,7 @@ export function extractDiagnosticCandidateIp(cand: string): string {
 // 1. Diagnostic Layer Status Rollup (@table:decisions + CompositeChip)
 // ---------------------------------------------------------------------------
 
-type DiagnosticLayerStatusRow = {
+export type DiagnosticLayerStatusRow = {
   readonly allSkipped: boolean;
   readonly hasFail: boolean | undefined;
   readonly hasWarn: boolean | undefined;
@@ -79,7 +79,7 @@ type DiagnosticLayerStatusRow = {
 };
 
 // @table:decisions module=network_diagnostics_chips object=DiagnosticLayerStatusRollup
-export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_TABLE: readonly DiagnosticLayerStatusRow[] = [
+export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_TABLE: readonly DiagnosticLayerStatusRow[] = Object.freeze([
   {
     allSkipped: true,
     hasFail: undefined,
@@ -103,16 +103,20 @@ export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_TABLE: readonly DiagnosticLayerStatu
     hasFail: false,
     hasWarn: false,
     status: 'pass',
-  },
-];
+  },]);
 
 export interface DiagnosticLayerRollupInput {
   readonly layer: DiagnosticLayerId;
   readonly checks: DiagnosticCheckItem[];
 }
 
+export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_COLD_SLOT = Object.freeze({
+  table: DIAGNOSTIC_LAYER_STATUS_ROLLUP_TABLE,
+  layerTitles: DIAGNOSTIC_LAYER_TITLES,
+});
+
 export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS: CompositeChip<
-  undefined,
+  typeof DIAGNOSTIC_LAYER_STATUS_ROLLUP_COLD_SLOT,
   DiagnosticLayerRollupInput,
   DiagnosticLayerSummary
 > = bindTypedChips(
@@ -121,7 +125,7 @@ export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS: CompositeChip<
   'layer_status_summary',
   [
     chip<
-      undefined,
+      typeof DIAGNOSTIC_LAYER_STATUS_ROLLUP_COLD_SLOT,
       DiagnosticLayerRollupInput,
       {
         readonly layer: DiagnosticLayerId;
@@ -148,7 +152,7 @@ export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof DIAGNOSTIC_LAYER_STATUS_ROLLUP_COLD_SLOT,
       {
         readonly layer: DiagnosticLayerId;
         readonly checks: DiagnosticCheckItem[];
@@ -163,9 +167,9 @@ export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS: CompositeChip<
       'aggregated_layer_facts',
       'layer_status_summary',
       'Pure',
-      (_ctx, facts) => {
+      (ctx, facts) => {
         const status = decideRow(
-          DIAGNOSTIC_LAYER_STATUS_ROLLUP_TABLE,
+          ctx.table,
           (row) =>
             row.allSkipped === facts.allSkipped
             && (row.hasFail === undefined || row.hasFail === facts.hasFail)
@@ -173,7 +177,7 @@ export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS: CompositeChip<
         ).status;
         return {
           layer: facts.layer,
-          title: DIAGNOSTIC_LAYER_TITLES[facts.layer],
+          title: ctx.layerTitles[facts.layer],
           status,
           passedCount: facts.passedCount,
           totalCount: facts.checks.length,
@@ -194,7 +198,7 @@ export type DiagnosticDnsTargetMode =
   | 'probe-via-custom-lookup'
   | 'probe-via-http-health';
 
-type DiagnosticDnsTargetRow = {
+export type DiagnosticDnsTargetRow = {
   readonly hasValidHost: boolean;
   readonly isIpLiteral: boolean | undefined;
   readonly hasCustomDnsLookup: boolean | undefined;
@@ -202,7 +206,7 @@ type DiagnosticDnsTargetRow = {
 };
 
 // @table:decisions module=network_diagnostics_chips object=DiagnosticDnsTargetPlan
-export const DIAGNOSTIC_DNS_TARGET_TABLE: readonly DiagnosticDnsTargetRow[] = [
+export const DIAGNOSTIC_DNS_TARGET_TABLE: readonly DiagnosticDnsTargetRow[] = Object.freeze([
   {
     hasValidHost: false,
     isIpLiteral: undefined,
@@ -226,8 +230,7 @@ export const DIAGNOSTIC_DNS_TARGET_TABLE: readonly DiagnosticDnsTargetRow[] = [
     isIpLiteral: false,
     hasCustomDnsLookup: false,
     mode: 'probe-via-http-health',
-  },
-];
+  },]);
 
 export interface DiagnosticDnsTargetInput {
   readonly url: string;
@@ -240,7 +243,7 @@ export interface DiagnosticDnsTargetOutput {
 }
 
 export const DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS: CompositeChip<
-  undefined,
+  typeof DIAGNOSTIC_DNS_TARGET_TABLE,
   DiagnosticDnsTargetInput,
   DiagnosticDnsTargetOutput
 > = bindTypedChips(
@@ -249,7 +252,7 @@ export const DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS: CompositeChip<
   'dns_target_execution_plan',
   [
     chip<
-      undefined,
+      typeof DIAGNOSTIC_DNS_TARGET_TABLE,
       DiagnosticDnsTargetInput,
       {
         readonly host: string | null;
@@ -273,7 +276,7 @@ export const DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof DIAGNOSTIC_DNS_TARGET_TABLE,
       {
         readonly host: string | null;
         readonly hasValidHost: boolean;
@@ -286,9 +289,8 @@ export const DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS: CompositeChip<
       'parsed_dns_target_facts',
       'dns_target_execution_plan',
       'Pure',
-      (_ctx, facts) => ({
-        mode: decideRow(
-          DIAGNOSTIC_DNS_TARGET_TABLE,
+      (table, facts) => ({
+        mode: decideRow(table,
           (row) =>
             row.hasValidHost === facts.hasValidHost
             && (row.isIpLiteral === undefined || row.isIpLiteral === facts.isIpLiteral)
@@ -314,7 +316,7 @@ export type DiagnosticTopologyRelationshipKind =
   | 'relay-p2p-or-turn-reachable'
   | 'relay-only-no-data-channel';
 
-type DiagnosticTopologyRelationshipRow = {
+export type DiagnosticTopologyRelationshipRow = {
   readonly relayAndDirectBothDown: boolean;
   readonly daemonOfflineWithoutDirect: boolean | undefined;
   readonly hasReachableDirect: boolean | undefined;
@@ -323,7 +325,7 @@ type DiagnosticTopologyRelationshipRow = {
 };
 
 // @table:decisions module=network_diagnostics_chips object=DiagnosticTopologyRelationship
-export const DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE: readonly DiagnosticTopologyRelationshipRow[] = [
+export const DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE: readonly DiagnosticTopologyRelationshipRow[] = Object.freeze([
   {
     relayAndDirectBothDown: true,
     daemonOfflineWithoutDirect: undefined,
@@ -358,8 +360,7 @@ export const DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE: readonly DiagnosticTopologyRelat
     hasReachableDirect: false,
     hasRtcOrTurnChannel: false,
     kind: 'relay-only-no-data-channel',
-  },
-];
+  },]);
 
 export interface DiagnosticTopologySummaryInput {
   readonly daemonDisplayName: string;
@@ -381,7 +382,7 @@ export interface DiagnosticTopologySummaryOutput {
 }
 
 export const DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS: CompositeChip<
-  undefined,
+  typeof DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE,
   DiagnosticTopologySummaryInput,
   DiagnosticTopologySummaryOutput
 > = bindTypedChips(
@@ -390,7 +391,7 @@ export const DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS: CompositeChip<
   'topology_relationship_summary',
   [
     chip<
-      undefined,
+      typeof DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE,
       DiagnosticTopologySummaryInput,
       {
         readonly input: DiagnosticTopologySummaryInput;
@@ -419,7 +420,7 @@ export const DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE,
       {
         readonly input: DiagnosticTopologySummaryInput;
         readonly relayAndDirectBothDown: boolean;
@@ -433,9 +434,8 @@ export const DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS: CompositeChip<
       'topology_reachability_predicates',
       'topology_relationship_summary',
       'Pure',
-      (_ctx, facts) => {
-        const kind = decideRow(
-          DIAGNOSTIC_TOPOLOGY_SUMMARY_TABLE,
+      (table, facts) => {
+        const kind = decideRow(table,
           (row) =>
             row.relayAndDirectBothDown === facts.relayAndDirectBothDown
             && (
@@ -513,7 +513,7 @@ export type DiagnosticReportUploadStrategy =
   | 'http-only'
   | 'unconfigured';
 
-type DiagnosticReportUploadRow = {
+export type DiagnosticReportUploadRow = {
   readonly hasRelayWsCredentials: boolean;
   readonly hasReachableDaemonHttp: boolean | undefined;
   readonly hasHttpBaseUrl: boolean | undefined;
@@ -521,7 +521,7 @@ type DiagnosticReportUploadRow = {
 };
 
 // @table:decisions module=network_diagnostics_chips object=DiagnosticReportUploadRoute
-export const DIAGNOSTIC_REPORT_UPLOAD_TABLE: readonly DiagnosticReportUploadRow[] = [
+export const DIAGNOSTIC_REPORT_UPLOAD_TABLE: readonly DiagnosticReportUploadRow[] = Object.freeze([
   {
     hasRelayWsCredentials: true,
     hasReachableDaemonHttp: false,
@@ -551,8 +551,7 @@ export const DIAGNOSTIC_REPORT_UPLOAD_TABLE: readonly DiagnosticReportUploadRow[
     hasReachableDaemonHttp: undefined,
     hasHttpBaseUrl: false,
     strategy: 'unconfigured',
-  },
-];
+  },]);
 
 export interface DiagnosticReportUploadRouteInput {
   readonly checks: readonly DiagnosticCheckItem[];
@@ -562,7 +561,7 @@ export interface DiagnosticReportUploadRouteInput {
 }
 
 export const DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS: CompositeChip<
-  undefined,
+  typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE,
   DiagnosticReportUploadRouteInput,
   DiagnosticReportUploadStrategy
 > = bindTypedChips(
@@ -571,7 +570,7 @@ export const DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS: CompositeChip<
   'diagnostics_upload_strategy',
   [
     chip<
-      undefined,
+      typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE,
       DiagnosticReportUploadRouteInput,
       {
         readonly hasRelayWsCredentials: boolean;
@@ -594,7 +593,7 @@ export const DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof DIAGNOSTIC_REPORT_UPLOAD_TABLE,
       {
         readonly hasRelayWsCredentials: boolean;
         readonly hasReachableDaemonHttp: boolean;
@@ -606,9 +605,8 @@ export const DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS: CompositeChip<
       'normalized_upload_route_facts',
       'diagnostics_upload_strategy',
       'Pure',
-      (_ctx, facts) =>
-        decideRow(
-          DIAGNOSTIC_REPORT_UPLOAD_TABLE,
+      (table, facts) =>
+        decideRow(table,
           (row) =>
             row.hasRelayWsCredentials === facts.hasRelayWsCredentials
             && (

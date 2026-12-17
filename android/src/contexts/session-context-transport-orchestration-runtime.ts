@@ -86,9 +86,13 @@ import {
 } from './session-transport-failure-chips';
 import {
   SESSION_LIVE_BUFFER_ADMISSION_CHIPS,
+  SESSION_LIVE_BUFFER_ADMISSION_TABLE,
   TARGET_NETWORK_PROBE_ADMISSION_CHIPS,
+  TARGET_NETWORK_PROBE_ADMISSION_TABLE,
   TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS,
+  TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE,
   TARGET_NETWORK_SIGNAL_SWEEP_CHIPS,
+  TARGET_NETWORK_SIGNAL_SWEEP_TABLE,
 } from './session-transport-orchestration-chips';
 
 interface MutableRefObject<T> {
@@ -180,7 +184,7 @@ export function notifyTargetNetworkSignalRuntime(options: {
   const outcomes: TargetNetworkProbeOutcome[] = [];
   const isForegroundSignal = options.signal.source === 'foreground-resume';
   const shouldWakeReconnects = 'connected' in options.signal && options.signal.connected === true;
-  const sweepPlan = TARGET_NETWORK_SIGNAL_SWEEP_CHIPS.run(undefined, {
+  const sweepPlan = TARGET_NETWORK_SIGNAL_SWEEP_CHIPS.run(TARGET_NETWORK_SIGNAL_SWEEP_TABLE, {
     source: isForegroundSignal ? 'foreground-resume' : options.signal.source,
     connected: shouldWakeReconnects,
     fingerprintChanged: 'fingerprintChanged' in options.signal ? options.signal.fingerprintChanged : undefined,
@@ -211,7 +215,7 @@ export function notifyTargetNetworkSignalRuntime(options: {
 
   for (const targetRuntime of options.targetRuntimes) {
     const socket = targetRuntime.terminalTransport;
-    const admission = TARGET_NETWORK_PROBE_ADMISSION_CHIPS.run(undefined, {
+    const admission = TARGET_NETWORK_PROBE_ADMISSION_CHIPS.run(TARGET_NETWORK_PROBE_ADMISSION_TABLE, {
       hasSocket: Boolean(socket),
       isServiceOwned: socket?.transportOwnership === 'service',
       foreground,
@@ -236,20 +240,22 @@ export function notifyTargetNetworkSignalRuntime(options: {
         options.sendTargetProbe(targetRuntime.key, probeSocket, sentAt);
       },
       onFailure: (failure) => {
-        const failureRoute = TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS.run(undefined, {
+        const failureRoute = TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS.run(TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE, {
           foreground,
           failureType: failure.type,
         });
+        if (failure.type === 'TargetNetworkProbeError04NativeSnapshot') {
+          if (failureRoute === 'submit-native-snapshot-probe-error') {
+            options.submitTargetNetworkProbeError(failure);
+          }
+          return;
+        }
         if (failureRoute === 'log-inconclusive-background-timeout') {
           options.runtimeDebug('session.mux.target-network-probe.inconclusive', {
             targetKey: failure.targetKey,
             source: options.signal.source,
             readyState: failure.socket.readyState,
           });
-          return;
-        }
-        if (failureRoute === 'submit-native-snapshot-probe-error' && failure.type === 'TargetNetworkProbeError04NativeSnapshot') {
-          options.submitTargetNetworkProbeError(failure);
           return;
         }
         options.submitTargetSocketFailure(
@@ -539,7 +545,7 @@ export function createSessionTransportOrchestrationRuntime(options: {
         const sessionExists = options.stateRef.current.sessions.some(
           (candidate) => candidate.id === sessionId,
         );
-        return SESSION_LIVE_BUFFER_ADMISSION_CHIPS.run(undefined, {
+        return SESSION_LIVE_BUFFER_ADMISSION_CHIPS.run(SESSION_LIVE_BUFFER_ADMISSION_TABLE, {
           isActiveOrLive,
           sessionExists,
           hasLocalWindow:

@@ -42,8 +42,12 @@ import {
   type MacWorkspaceRecord,
 } from './workspace-store';
 import {
+  MAC_WORKBENCH_APP_TAB_LIFECYCLE_CHIPS,
+  MAC_WORKBENCH_APP_TAB_LIFECYCLE_TABLE,
   MAC_WORKBENCH_CONNECTION_OPEN_CHIPS,
   MAC_WORKBENCH_CONNECTION_OPEN_TABLE,
+  MAC_WORKBENCH_PANE_MUTATION_CHIPS,
+  MAC_WORKBENCH_PANE_MUTATION_TABLE,
   MAC_WORKBENCH_TAB_CLOSE_CHIPS,
   MAC_WORKBENCH_TAB_CLOSE_TABLE,
   MAC_WORKBENCH_TARGET_RESOLVE_CHIPS,
@@ -951,39 +955,56 @@ export function togglePaneSplitDirection(
   return { ...state, paneTreeRoot: nextTree };
 }
 
+function createFreshEmptyAppTab(): MacAppTabContainer {
+  const pane = createPaneWith(createEmptyTab());
+  return {
+    id: createId('apptab'),
+    title: 'New Tab',
+    workspace: { panes: [pane], activePaneId: pane.id },
+    paneTreeRoot: undefined,
+  };
+}
+
+function selectAppTabContainer(
+  state: MacWorkbenchState,
+  appTabs: MacAppTabContainer[],
+  active: MacAppTabContainer,
+): MacWorkbenchState {
+  return {
+    ...state,
+    appTabs,
+    activeAppTabId: active.id,
+    workspace: active.workspace,
+    paneTreeRoot: active.paneTreeRoot,
+    launcherOpen: false,
+    pendingSessionReplacement: undefined,
+  };
+}
+
 export function closeWorkspacePane(
   state: MacWorkbenchState,
   targetPaneId: string,
 ): MacWorkbenchState {
-  if (state.workspace.panes.length <= 1) {
+  const panes = state.workspace.panes;
+  const action = MAC_WORKBENCH_PANE_MUTATION_CHIPS.run(MAC_WORKBENCH_PANE_MUTATION_TABLE, {
+    op: 'close-pane',
+    paneFound: panes.length <= 1 ? Boolean(panes[0]) : true,
+    workspacePaneCount: panes.length,
+    hasPaneTreeRoot: Boolean(state.paneTreeRoot),
+  });
+  if (action === 'noop-missing-pane') return state;
+  if (action === 'reset-only-pane-to-empty') {
     const emptyTab = createEmptyTab();
-    const onlyPane = state.workspace.panes[0];
-    if (!onlyPane) return state;
-    const nextWs = updateWorkspacePane(state.workspace, onlyPane.id, (p) => ({
-      ...p,
-      tabs: [emptyTab],
-      activeTabId: emptyTab.id,
-    }));
+    const onlyPane = panes[0]!;
+    const nextWs = updateWorkspacePane(state.workspace, onlyPane.id, (p) => ({ ...p, tabs: [emptyTab], activeTabId: emptyTab.id }));
     return withWorkspaceProjection(state, setActivePane(nextWs, onlyPane.id));
   }
-  let nextTree = state.paneTreeRoot;
-  let nextActivePaneId = state.workspace.activePaneId;
-  if (nextTree) {
-    const closed = closeSplitTreePane(
-      { tree: nextTree, activePaneId: state.workspace.activePaneId },
-      targetPaneId,
-    );
-    nextTree = closed.tree;
-    nextActivePaneId = closed.activePaneId;
-  }
+  const closed = action === 'close-split-tree-and-remove-pane' && state.paneTreeRoot
+    ? closeSplitTreePane({ tree: state.paneTreeRoot, activePaneId: state.workspace.activePaneId }, targetPaneId)
+    : { tree: state.paneTreeRoot, activePaneId: state.workspace.activePaneId };
   const nextWs = removePaneFromWorkspace(state.workspace, targetPaneId);
-  if (!nextWs.panes.some((p) => p.id === nextActivePaneId)) {
-    nextActivePaneId = nextWs.panes[0]?.id ?? '';
-  }
-  return withWorkspaceProjection(
-    { ...state, paneTreeRoot: nextTree },
-    setActivePane(nextWs, nextActivePaneId),
-  );
+  const nextActivePaneId = nextWs.panes.some((p) => p.id === closed.activePaneId) ? closed.activePaneId : (nextWs.panes[0]?.id ?? '');
+  return withWorkspaceProjection({ ...state, paneTreeRoot: closed.tree }, setActivePane(nextWs, nextActivePaneId));
 }
 
 export function setPaneContentTab(
@@ -992,108 +1013,62 @@ export function setPaneContentTab(
   tab: MacWorkbenchTab,
 ): MacWorkbenchState {
   const pane = state.workspace.panes.find((p) => p.id === targetPaneId);
-  if (!pane) return state;
-  const nextWs = updateWorkspacePane(state.workspace, targetPaneId, (p) => {
-    const active = p.tabs.find((t) => t.id === p.activeTabId);
-    if (active && active.kind === 'empty') {
-      return {
-        ...p,
-        tabs: p.tabs.map((t) => (t.id === active.id ? tab : t)),
-        activeTabId: tab.id,
-      };
-    }
-    return {
-      ...p,
-      tabs: [tab],
-      activeTabId: tab.id,
-    };
+  const activeTab = pane?.tabs.find((t) => t.id === pane.activeTabId);
+  const action = MAC_WORKBENCH_PANE_MUTATION_CHIPS.run(MAC_WORKBENCH_PANE_MUTATION_TABLE, {
+    op: 'set-content',
+    paneFound: Boolean(pane),
+    activeTabKind: activeTab?.kind ?? null,
+    workspacePaneCount: state.workspace.panes.length,
+    hasPaneTreeRoot: Boolean(state.paneTreeRoot),
   });
-  return withWorkspaceProjection(
-    { ...state, launcherOpen: false, pendingSessionReplacement: undefined },
-    setActivePane(nextWs, targetPaneId),
-  );
+  if (action === 'noop-missing-pane') return state;
+  const nextWs = updateWorkspacePane(state.workspace, targetPaneId, (p) => ({
+    ...p,
+    tabs: action === 'replace-empty-tab-in-place' && activeTab ? p.tabs.map((t) => (t.id === activeTab.id ? tab : t)) : [tab],
+    activeTabId: tab.id,
+  }));
+  return withWorkspaceProjection({ ...state, launcherOpen: false, pendingSessionReplacement: undefined }, setActivePane(nextWs, targetPaneId));
 }
 
 export function appendEmptyAppTab(state: MacWorkbenchState): MacWorkbenchState {
   const { appTabs } = ensureAppTabs(state);
-  const emptyTab = createEmptyTab();
-  const pane = createPaneWith(emptyTab);
-  const newWorkspace: WorkspaceState<MacWorkbenchTab> = {
-    panes: [pane],
-    activePaneId: pane.id,
-  };
-  const newAppTab: MacAppTabContainer = {
-    id: createId('apptab'),
-    title: 'New Tab',
-    workspace: newWorkspace,
-    paneTreeRoot: undefined,
-  };
-  return {
-    ...state,
-    appTabs: [...appTabs, newAppTab],
-    activeAppTabId: newAppTab.id,
-    workspace: newWorkspace,
-    paneTreeRoot: undefined,
-    launcherOpen: false,
-    pendingSessionReplacement: undefined,
-  };
+  const fresh = createFreshEmptyAppTab();
+  return selectAppTabContainer(state, [...appTabs, fresh], fresh);
 }
 
 export function activateAppTab(state: MacWorkbenchState, appTabId: string): MacWorkbenchState {
   const { appTabs, activeAppTabId } = ensureAppTabs(state);
-  if (appTabId === activeAppTabId) {
-    return { ...state, appTabs, activeAppTabId };
-  }
-  const target = appTabs.find((t) => t.id === appTabId);
-  if (!target) return state;
-  return {
-    ...state,
-    appTabs,
-    activeAppTabId: target.id,
-    workspace: target.workspace,
-    paneTreeRoot: target.paneTreeRoot,
-    launcherOpen: false,
-    pendingSessionReplacement: undefined,
-  };
+  const targetIndex = appTabs.findIndex((t) => t.id === appTabId);
+  const plan = MAC_WORKBENCH_APP_TAB_LIFECYCLE_CHIPS.run(MAC_WORKBENCH_APP_TAB_LIFECYCLE_TABLE, {
+    op: 'activate',
+    targetIndex,
+    appTabCount: appTabs.length,
+    isAlreadyActive: appTabId === activeAppTabId,
+  });
+  if (plan.action === 'sync-active-container') return { ...state, appTabs, activeAppTabId };
+  if (plan.action !== 'switch-to-target-app-tab') return state;
+  return selectAppTabContainer(state, appTabs, appTabs[targetIndex]!);
 }
 
 export function closeAppTab(state: MacWorkbenchState, appTabId: string): MacWorkbenchState {
   const { appTabs, activeAppTabId } = ensureAppTabs(state);
-  const idx = appTabs.findIndex((t) => t.id === appTabId);
-  if (idx < 0) return state;
-  if (appTabs.length <= 1) {
-    const emptyTab = createEmptyTab();
-    const pane = createPaneWith(emptyTab);
-    const freshWs: WorkspaceState<MacWorkbenchTab> = { panes: [pane], activePaneId: pane.id };
-    const freshAppTab: MacAppTabContainer = {
-      id: createId('apptab'),
-      title: 'New Tab',
-      workspace: freshWs,
-      paneTreeRoot: undefined,
-    };
-    return {
-      ...state,
-      appTabs: [freshAppTab],
-      activeAppTabId: freshAppTab.id,
-      workspace: freshWs,
-      paneTreeRoot: undefined,
-      launcherOpen: false,
-      pendingSessionReplacement: undefined,
-    };
+  const targetIndex = appTabs.findIndex((t) => t.id === appTabId);
+  const plan = MAC_WORKBENCH_APP_TAB_LIFECYCLE_CHIPS.run(MAC_WORKBENCH_APP_TAB_LIFECYCLE_TABLE, {
+    op: 'close',
+    targetIndex,
+    appTabCount: appTabs.length,
+    isAlreadyActive: appTabId === activeAppTabId,
+  });
+  if (plan.action === 'noop-missing-app-tab') return state;
+  if (plan.action === 'reset-single-fresh-app-tab') {
+    const fresh = createFreshEmptyAppTab();
+    return selectAppTabContainer(state, [fresh], fresh);
   }
   const remaining = appTabs.filter((t) => t.id !== appTabId);
-  const nextActive = appTabId === activeAppTabId
-    ? (remaining[Math.min(idx, remaining.length - 1)] ?? remaining[0]!)
+  const nextActive = plan.action === 'remove-and-activate-neighbor'
+    ? (remaining[plan.neighborIndex] ?? remaining[0]!)
     : (remaining.find((t) => t.id === activeAppTabId) ?? remaining[0]!);
-  return {
-    ...state,
-    appTabs: remaining,
-    activeAppTabId: nextActive.id,
-    workspace: nextActive.workspace,
-    paneTreeRoot: nextActive.paneTreeRoot,
-    launcherOpen: false,
-    pendingSessionReplacement: undefined,
-  };
+  return selectAppTabContainer(state, remaining, nextActive);
 }
 
 export function renameAppTab(state: MacWorkbenchState, appTabId: string, title: string): MacWorkbenchState {

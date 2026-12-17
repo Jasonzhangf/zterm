@@ -7,13 +7,6 @@ const plugin = vi.hoisted(() => ({
   sendCommand: vi.fn(),
 }));
 
-const dagpipe = vi.hoisted(() => ({
-  runDagpipeConnection: vi.fn(),
-  runDagpipeBufferManagement: vi.fn(),
-  runDagpipeBufferRender: vi.fn(),
-  runDagpipeInputDispatch: vi.fn(),
-  runDagpipePhase8Connection: vi.fn(),
-}));
 
 vi.mock('../plugins/AndroidConnectionServicePlugin', () => ({
   readAndroidConnectionServiceSnapshot: (targetKey: string) => plugin.readSnapshot(targetKey),
@@ -23,9 +16,6 @@ vi.mock('../plugins/AndroidConnectionServicePlugin', () => ({
   sendAndroidConnectionCommand: (command: unknown) => plugin.sendCommand(command),
 }));
 
-vi.mock('../lib/dagpipe-native-client', () => ({
-  ...dagpipe,
-}));
 
 import {
   AndroidConnectionServiceTransportSocket,
@@ -69,16 +59,15 @@ describe('AndroidConnectionServiceTransportSocket', () => {
     plugin.readSnapshot.mockReset();
     plugin.addListener.mockReset();
     plugin.sendCommand.mockReset();
-    dagpipe.runDagpipeBufferManagement.mockReset();
-    dagpipe.runDagpipeBufferRender.mockReset();
-    dagpipe.runDagpipeConnection.mockReset();
-    dagpipe.runDagpipeInputDispatch.mockReset();
-    dagpipe.runDagpipePhase8Connection.mockReset();
-    dagpipe.runDagpipeConnection.mockResolvedValue({ ok: true, outputs: {} });
-    dagpipe.runDagpipeBufferManagement.mockResolvedValue({ ok: true, outputs: {} });
-    dagpipe.runDagpipeBufferRender.mockResolvedValue({ ok: true, outputs: {} });
-    dagpipe.runDagpipeInputDispatch.mockResolvedValue({ ok: true, outputs: {} });
-    dagpipe.runDagpipePhase8Connection.mockResolvedValue({ ok: true, outputs: {} });
+
+
+
+
+
+
+
+
+
     plugin.readSnapshot.mockResolvedValue({
       state: 'connecting',
       generation: null,

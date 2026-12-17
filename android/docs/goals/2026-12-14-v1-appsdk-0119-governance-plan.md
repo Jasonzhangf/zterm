@@ -2,6 +2,7 @@
 
 - **基线提交**：`origin/main` @ `291cbbded`（已含 PR #500 `appsdk-table-engine` `ae45194c` 统一与 PR #502）
 - **工作树与分支**：`/Users/fanzhang/.codex/worktrees/zterm-v1-appsdk-0119/zterm`（`codex/v1-appsdk-0119-governance`）
+  - 历史记录（已失效）：上述 `~/.codex/worktrees/zterm-v1-appsdk-0119/zterm` 是当时的落盘位置，现已废弃。现行真源为 `/Volumes/extension/worktrees/zterm/<name>`，见 [worktree 存储根决策](../decisions/2026-12-16-worktree-storage-root.md)。本节保留历史信息，不作为当前落盘路径。
 - **目标 SDK 基线**：
   - `appsdk 0.1.0019 (rust)`（`https://github.com/Jasonzhangf/appsdk.git` @ `792244f20b24cf6631aaade3a36713af63adcb5b`）
   - `pipeline_runtime` / `dagpipe 0.4.0`（含 `ontology::{Ontology, ObjectRule, RelationRule, Ownership, BoundRelation, Chip, Effect, FixedChips, CompiledChain}` 与 `catalog::{Operation, Catalog, checked}`）

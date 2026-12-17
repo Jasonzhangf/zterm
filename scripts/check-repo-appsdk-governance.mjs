@@ -75,9 +75,34 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "packages/daemon-lite/src/operators/delivery.rs",
   "packages/daemon-lite/src/operators/transfer/mod.rs",
   "rust/bins/zterm-media-rs/src/ontology.rs",
+  "rust/bins/zterm-media-rs/src/media_chips.rs",
   "android/native/dagpipe/src/ontology.rs",
+  "android/native/dagpipe/src/phase2_core.rs",
+  "android/native/dagpipe/src/phase3_core.rs",
+  "android/native/dagpipe/src/phase4_core.rs",
+  "android/native/dagpipe/src/phase5_core.rs",
+  "android/native/dagpipe/src/phase6_core.rs",
+  "android/native/dagpipe/src/phase7_core.rs",
   "v2/dagpipe-rs/src/skeleton/mod.rs",
   "v2/dagpipe-rs/src/operators/mod.rs",
+];
+
+export const COMPILE_TIME_CHIP_JS_FILES = [
+  "packages/runtime-contracts/src/operators/chips.ts",
+  "packages/shared/src/fsm/chips.ts",
+  "android/src/live-tui-runtime-chips.ts",
+  "android/src/pages/terminal-page-policy.ts",
+  "android/src/components/terminal/remote-window-overlay-projection-policy.ts",
+  "android/src/components/terminal/terminal-quickbar-policy.ts",
+  "android/src/components/terminal-view-policy.ts",
+  "mac/src/operators/mac-app-shell-policy.ts",
+  "mac/src/operators/mac-remote-window-client-chips.ts",
+  "mac/src/operators/mac-remote-window-stage-chips.ts",
+  "mac/src/operators/mac-workbench-model-chips.ts",
+  "win/src/operators/workspace-target-chips.ts",
+  "v2/modules/accounts/src/operators/authority-chips.ts",
+  "v2/modules/daemon/src/operators/http-chips.mjs",
+  "v2/modules/webui/src/controllers/shell-chips.mjs",
 ];
 
 const IGNORED_WALK_DIRS = new Set([
@@ -91,6 +116,62 @@ const IGNORED_WALK_DIRS = new Set([
   "build",
   ".gradle",
 ]);
+
+function splitTopLevelTypeArgs(raw) {
+  const parts = [];
+  let depthAngle = 0;
+  let depthParen = 0;
+  let depthBracket = 0;
+  let depthBrace = 0;
+  let cur = "";
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === "<") depthAngle++;
+    else if (ch === ">" && raw[i - 1] !== "-" && raw[i - 1] !== "=" && depthAngle > 0) depthAngle--;
+    else if (ch === "(") depthParen++;
+    else if (ch === ")" && depthParen > 0) depthParen--;
+    else if (ch === "[") depthBracket++;
+    else if (ch === "]" && depthBracket > 0) depthBracket--;
+    else if (ch === "{") depthBrace++;
+    else if (ch === "}" && depthBrace > 0) depthBrace--;
+
+    if (
+      ch === "," &&
+      depthAngle === 0 &&
+      depthParen === 0 &&
+      depthBracket === 0 &&
+      depthBrace === 0
+    ) {
+      parts.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+function extractCompositeChipSlotLists(text) {
+  const results = [];
+  const re = /\bCompositeChip\s*</g;
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    const start = match.index + match[0].length;
+    let depth = 1;
+    let i = start;
+    while (i < text.length && depth > 0) {
+      const ch = text[i];
+      if (ch === "<") depth++;
+      else if (ch === ">" && text[i - 1] !== "-" && text[i - 1] !== "=") depth--;
+      i++;
+    }
+    if (depth === 0) {
+      results.push(splitTopLevelTypeArgs(text.slice(start, i - 1)));
+    }
+  }
+  return results;
+}
 
 function walkTree(dir, onDir, onFile) {
   if (!existsSync(dir)) return;
@@ -136,7 +217,6 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
   const { requireAppsdkCli = false, runExternalTools = true } = options;
   const errors = [];
 
-  // 1. Verify all 30 governed AppSDK units across the entire monorepo
   for (const relUnit of ALL_GOVERNED_APPSDK_UNITS) {
     const unitDir = relUnit === "." ? root : join(root, relUnit);
     const projPath = join(unitDir, ".appsdk", "project.json");
@@ -188,9 +268,8 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
     }
   }
 
-  // 2. Scan all source trees repo-wide: 0 FORBIDDEN_LAYER_DIRS, 0 singular @table:decision, 0 runtime FixedChips in Rust
+  // Scan all source & docs trees repo-wide: 0 FORBIDDEN_LAYER_DIRS, 0 .graph.json, 0 singular @table:decision, 0 runtime FixedChips / hollow slots
   const referencedTableObjects = new Map();
-  const seseGraphFiles = [];
 
   for (const treeRel of REPO_SOURCE_TREES) {
     walkTree(
@@ -203,7 +282,7 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
       (filePath, fileName) => {
         const relFile = relative(root, filePath);
         if (fileName.endsWith(".graph.json")) {
-          seseGraphFiles.push(relFile);
+          errors.push(`legacy dynamic SESE .graph.json forbidden at ${relFile}; use compile-time 4-slot CompositeChip`);
           return;
         }
         if (!fileName.includes("bundle") && /\.(rs|ts|tsx|mjs|js)$/.test(fileName)) {
@@ -212,7 +291,31 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
             errors.push(`singular @table:decision typo in ${relFile}`);
           }
           if (fileName.endsWith(".rs") && /\bFixedChips\b/.test(text)) {
-            errors.push(`legacy runtime FixedChips slot found in ${relFile}; use #[compile_chips] / StaticChain::bind_chips`);
+            errors.push(`legacy runtime FixedChips slot found in ${relFile}; use #[compile_chips(typed)] / StaticChain::bind_chips`);
+          }
+          const isTestFile =
+            /\.(?:test|spec)\.[A-Za-z0-9]+$/.test(fileName) ||
+            relFile.includes("/tests/") ||
+            relFile.includes("/__tests__/");
+          if (!isTestFile && fileName.endsWith(".rs")) {
+            if (/#\[(?:appsdk_chip_compiler::)?compile_chips\]/.test(text)) {
+              errors.push(`untyped #[compile_chips] in ${relFile}; use #[compile_chips(typed)]`);
+            }
+            if (/\bparse_graph_json\s*\(/.test(text)) {
+              errors.push(`dynamic SESE Runtime::new / parse_graph_json forbidden in ${relFile}`);
+            }
+            for (const slots of extractCompositeChipSlotLists(text)) {
+              if (slots.some((s) => s === "()")) {
+                errors.push(`hollow () slot in Rust CompositeChip<...> in ${relFile}`);
+              }
+            }
+          }
+          if (!isTestFile && /\.(ts|tsx|mjs|js)$/.test(fileName) && relFile !== "packages/runtime-contracts/src/operators/chips.ts") {
+            for (const slots of extractCompositeChipSlotLists(text)) {
+              if (slots.some((s) => s === "undefined" || s === "null" || s === "void")) {
+                errors.push(`hollow ${slots.join(", ")} slot in TypeScript CompositeChip<...> in ${relFile}`);
+              }
+            }
           }
           for (const match of text.matchAll(/@table:(?:transitions|decisions|ui)\b[^\n]*?\bobject=([A-Za-z0-9_]+)/g)) {
             const objName = match[1];
@@ -231,7 +334,7 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
       () => {},
       (filePath, fileName) => {
         if (fileName.endsWith(".graph.json")) {
-          seseGraphFiles.push(relative(root, filePath));
+          errors.push(`legacy dynamic SESE .graph.json forbidden at ${relative(root, filePath)}; use compile-time 4-slot CompositeChip`);
         }
       },
     );
@@ -244,7 +347,6 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
     }
   }
 
-  // 3. Enforce compile-time #[compile_chips] + StaticChain::bind_chips across all Rust chip modules
   for (const rsRel of COMPILE_TIME_CHIP_RUST_FILES) {
     const abs = join(root, rsRel);
     if (!existsSync(abs)) {
@@ -252,23 +354,18 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
       continue;
     }
     const text = readFileSync(abs, "utf8");
-    if (!text.includes("compile_chips") || !text.includes("StaticChain::bind_chips")) {
-      errors.push(`${rsRel} must use compile-time #[compile_chips] and StaticChain::bind_chips`);
+    if (!text.includes("compile_chips(typed)") || !text.includes("StaticChain::bind_chips")) {
+      errors.push(`${rsRel} must use compile-time #[compile_chips(typed)] and StaticChain::bind_chips`);
     }
   }
 
-  // 4. Verify shared TypeScript CompositeChip compiler exists in runtime-contracts and shared
-  for (const chipTs of [
-    "packages/runtime-contracts/src/operators/chips.ts",
-    "packages/shared/src/fsm/chips.ts",
-  ]) {
-    const abs = join(root, chipTs);
+  for (const chipJs of COMPILE_TIME_CHIP_JS_FILES) {
+    const abs = join(root, chipJs);
     if (!existsSync(abs) || !readFileSync(abs, "utf8").includes("bindTypedChips")) {
-      errors.push(`missing TypeScript CompositeChip compiler in ${chipTs}`);
+      errors.push(`missing TypeScript CompositeChip compiler in ${chipJs}`);
     }
   }
 
-  // 5. External tools: appsdk verify across all 30 units, dagpipe graph validate across all 69 SESE graphs, and 100% repo-wide table_tool.py --strict + Ontology object closure
   if (runExternalTools) {
     const appsdkBin = resolveBin("APPSDK_BIN", "appsdk");
     if (!appsdkBin) {
@@ -283,21 +380,6 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
           if (res.status !== 0) {
             errors.push(`appsdk ${subcmd[0]} failed for ${relUnit}: ${(res.stderr || res.stdout || "").trim()}`);
           }
-        }
-      }
-    }
-
-    const dagpipeBin = resolveBin("DAGPIPE_BIN", "dagpipe");
-    if (!dagpipeBin) {
-      if (requireAppsdkCli) {
-        errors.push("dagpipe CLI binary not found");
-      }
-    } else {
-      const uniqueGraphs = [...new Set(seseGraphFiles)].sort();
-      for (const graphRel of uniqueGraphs) {
-        const res = spawnSync(dagpipeBin, ["graph", "validate", join(root, graphRel)], { encoding: "utf8" });
-        if (res.status !== 0) {
-          errors.push(`dagpipe graph validate ${graphRel} failed: ${(res.stderr || res.stdout || "").trim()}`);
         }
       }
     }
@@ -349,7 +431,7 @@ function main() {
     process.exit(1);
   }
   console.log(
-    `Full-repo AppSDK governance gate passed (${ALL_GOVERNED_APPSDK_UNITS.length} governed units, 100% @table:* Ontology closure, compile-time StaticChain chips).`,
+    `Full-repo AppSDK governance gate passed (${ALL_GOVERNED_APPSDK_UNITS.length} governed units, 0 legacy .graph.json files, 100% @table:* Ontology closure, compile-time StaticChain chips).`,
   );
 }
 

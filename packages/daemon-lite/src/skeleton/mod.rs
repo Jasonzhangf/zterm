@@ -109,62 +109,87 @@ pub fn catalog() -> Result<&'static Catalog<'static, Args, Result<(), String>>, 
         .map_err(|e| *e)
 }
 
-fn is_help(value: &str) -> bool {
-    matches!(value, "help" | "--help" | "-h")
+#[derive(Debug, Clone, Copy)]
+pub struct DaemonCliColdPolicy {
+    pub usage: &'static str,
+    pub version: &'static str,
+    pub help_flags: &'static [&'static str],
+    pub version_flags: &'static [&'static str],
 }
 
-fn is_version(value: &str) -> bool {
-    matches!(value, "--version" | "-V")
+pub const DEFAULT_DAEMON_CLI_COLD_POLICY: DaemonCliColdPolicy = DaemonCliColdPolicy {
+    usage: CLI_USAGE,
+    version: env!("CARGO_PKG_VERSION"),
+    help_flags: &["help", "--help", "-h"],
+    version_flags: &["--version", "-V"],
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CliDispatchOutcome {
+    PrintedVersion,
+    PrintedHelp,
+    InvokedCommand,
 }
 
-fn resolve_cli(_: &(), argv: Vec<String>) -> Result<ResolvedCliInvocation, String> {
+fn resolve_cli(
+    cold: &DaemonCliColdPolicy,
+    argv: Vec<String>,
+) -> Result<ResolvedCliInvocation, String> {
     let mut args = argv.into_iter().peekable();
     let key = args.next().unwrap_or_default();
-    if is_version(&key) {
+    if cold.version_flags.contains(&key.as_str()) {
         return Ok(ResolvedCliInvocation::Version);
     }
     let row = catalog().map_err(str::to_string)?.resolve(&key);
+    let is_help_flag = |s: &str| cold.help_flags.contains(&s);
     let help = key.is_empty()
-        || is_help(&key)
+        || is_help_flag(&key)
         || (args.len() == 1
-            && args.peek().is_some_and(|s| is_help(s))
+            && args.peek().is_some_and(|s| is_help_flag(s))
             && !row.is_some_and(|r| r.delegates_help()));
     gate::select(
         help,
         row,
-        |row| Ok(ResolvedCliInvocation::Help(row.map_or(CLI_USAGE, |r| r.usage()))),
+        |row| Ok(ResolvedCliInvocation::Help(row.map_or(cold.usage, |r| r.usage()))),
         |row| {
             Ok(ResolvedCliInvocation::Bound(
-                row.ok_or_else(|| format!("unknown command '{key}'\n{CLI_USAGE}"))?,
+                row.ok_or_else(|| format!("unknown command '{key}'\n{}", cold.usage))?,
                 args,
             ))
         },
     )
 }
 
-fn invoke_cli(_: &(), resolved: ResolvedCliInvocation) -> Result<(), String> {
+fn invoke_cli(
+    cold: &DaemonCliColdPolicy,
+    resolved: ResolvedCliInvocation,
+) -> Result<CliDispatchOutcome, String> {
     match resolved {
         ResolvedCliInvocation::Version => {
-            println!("zterm-daemon-lite {}", env!("CARGO_PKG_VERSION"));
-            Ok(())
+            println!("zterm-daemon-lite {}", cold.version);
+            Ok(CliDispatchOutcome::PrintedVersion)
         }
         ResolvedCliInvocation::Help(usage) => {
             println!("{usage}");
-            Ok(())
+            Ok(CliDispatchOutcome::PrintedHelp)
         }
-        ResolvedCliInvocation::Bound(row, args) => row.invoke(args),
+        ResolvedCliInvocation::Bound(row, args) => {
+            row.invoke(args)?;
+            Ok(CliDispatchOutcome::InvokedCommand)
+        }
     }
 }
 
 #[compile_chips(typed)]
-pub fn dispatch_pipeline() -> impl CompositeChip<(), Vec<String>, ()> {
+pub fn dispatch_pipeline(
+) -> impl CompositeChip<DaemonCliColdPolicy, Vec<String>, CliDispatchOutcome> {
     StaticChain::bind_chips(
         "daemon.cli.dispatch",
         "argv",
-        "result",
+        "outcome",
         [
             Chip::new("resolve", "argv", "bound", Effect::Pure, resolve_cli),
-            Chip::new("invoke", "bound", "result", Effect::External, invoke_cli),
+            Chip::new("invoke", "bound", "outcome", Effect::External, invoke_cli),
         ],
     )
 }
@@ -172,7 +197,9 @@ pub fn dispatch_pipeline() -> impl CompositeChip<(), Vec<String>, ()> {
 pub fn dispatch(argv: Vec<String>) -> Result<(), String> {
     config::ontology::authorize_channel("cli", "daemon.control", true)
         .map_err(str::to_string)?;
-    dispatch_pipeline().run(&(), argv)
+    dispatch_pipeline()
+        .run(&DEFAULT_DAEMON_CLI_COLD_POLICY, argv)
+        .map(|_| ())
 }
 
 pub fn dagpipe_inspect_json() -> Result<Value, String> {

@@ -25,9 +25,13 @@ import {
 } from '@zterm/shared/relay-directory';
 import {
   RELAY_CHALLENGE_CONSUME_CHIPS,
+  RELAY_CHALLENGE_VERIFICATION_TABLE,
   RELAY_MACHINE_ACCESS_GATE_CHIPS,
+  RELAY_MACHINE_ACCESS_GATE_TABLE,
   RELAY_MACHINE_ENROLL_DECISION_CHIPS,
+  RELAY_MACHINE_ENROLL_TABLE,
   RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS,
+  RELAY_OFFLINE_DEVICE_CLEANUP_TABLE,
 } from './relay-store-chips';
 
 export interface TraversalRelayUserRecord {
@@ -497,7 +501,7 @@ export class TraversalRelayStore {
   ) {
     const key = this.challengeKey(userId, requestId);
     const challenge = challenges.get(key) ?? null;
-    const outcome = RELAY_CHALLENGE_CONSUME_CHIPS.run(undefined, {
+    const outcome = RELAY_CHALLENGE_CONSUME_CHIPS.run(RELAY_CHALLENGE_VERIFICATION_TABLE, {
       storedChallenge: challenge,
       providedChallengeValue: challengeValue,
       nowMs: Date.now(),
@@ -889,7 +893,7 @@ export class TraversalRelayStore {
     }> = [];
     for (const deviceId of requestedDeviceIds) {
       const ownedRows = ownedRowsByDeviceId.get(deviceId) ?? [];
-      const outcome = RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS.run(undefined, {
+      const outcome = RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS.run(RELAY_OFFLINE_DEVICE_CLEANUP_TABLE, {
         deviceId,
         ownedRows,
         ownedByForeignAccount: foreignDeviceIds.has(deviceId),
@@ -997,7 +1001,7 @@ export class TraversalRelayStore {
           && machine.deviceId === pending.deviceId
         ),
       );
-      const enrollOutcome = RELAY_MACHINE_ENROLL_DECISION_CHIPS.run(undefined, {
+      const enrollOutcome = RELAY_MACHINE_ENROLL_DECISION_CHIPS.run(RELAY_MACHINE_ENROLL_TABLE, {
         callerUserId: options.userId,
         targetDeviceId: pending.deviceId,
         existingByProof,
@@ -1038,7 +1042,7 @@ export class TraversalRelayStore {
   public createPossessionChallenge(userId: string, machineId: string) {
     this.requireUserById(this.data, userId);
     const machine = this.data.machines.find((entry) => entry.machineId === machineId) ?? null;
-    const gateOutcome = RELAY_MACHINE_ACCESS_GATE_CHIPS.run(undefined, {
+    const gateOutcome = RELAY_MACHINE_ACCESS_GATE_CHIPS.run(RELAY_MACHINE_ACCESS_GATE_TABLE, {
       operation: 'create-possession',
       callerUserId: userId,
       machine,
@@ -1087,7 +1091,7 @@ export class TraversalRelayStore {
       options.challenge,
     );
     const machine = this.data.machines.find((entry) => entry.machineId === pending.machineId) ?? null;
-    const gateOutcome = RELAY_MACHINE_ACCESS_GATE_CHIPS.run(undefined, {
+    const gateOutcome = RELAY_MACHINE_ACCESS_GATE_CHIPS.run(RELAY_MACHINE_ACCESS_GATE_TABLE, {
       operation: 'verify-possession',
       callerUserId: options.userId,
       machine,
@@ -1112,7 +1116,7 @@ export class TraversalRelayStore {
     const now = stableNow();
     return this.commitCandidate((candidate) => {
       const machine = candidate.machines.find((entry) => entry.machineId === machineId) ?? null;
-      const gateOutcome = RELAY_MACHINE_ACCESS_GATE_CHIPS.run(undefined, {
+      const gateOutcome = RELAY_MACHINE_ACCESS_GATE_CHIPS.run(RELAY_MACHINE_ACCESS_GATE_TABLE, {
         operation: 'revoke',
         callerUserId: userId,
         machine,

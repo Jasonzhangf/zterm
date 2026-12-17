@@ -16,6 +16,16 @@ import {
   normalizeSessionTerminalBackend,
   sessionSemanticOwnersMatch,
 } from '../lib/session-semantic-identity';
+import {
+  SESSION_HISTORY_COLLAB_MERGE_CHIPS,
+  SESSION_HISTORY_COLLAB_MERGE_TABLE,
+  SESSION_HISTORY_GROUP_ADMISSION_CHIPS,
+  SESSION_HISTORY_GROUP_ADMISSION_TABLE,
+  SESSION_HISTORY_LAST_OPENED_CHIPS,
+  SESSION_HISTORY_LAST_OPENED_TABLE,
+  SESSION_HISTORY_REMOTE_PRUNE_CHIPS,
+  SESSION_HISTORY_REMOTE_PRUNE_TABLE,
+} from './session-history-storage-chips';
 
 const MAX_GROUP_ENTRIES = 12;
 
@@ -53,11 +63,22 @@ function buildSessionCollabMerge(
   canonical: { sessionCollabByName?: Record<string, TerminalSessionCollabProjection>; sessionCollabByNameCleared?: boolean },
   existing?: Record<string, TerminalSessionCollabProjection>,
 ): Partial<SessionGroupHistory> {
-  if (canonical.sessionCollabByNameCleared && !canonical.sessionCollabByName) {
+  const next = { ...(existing || {}), ...(canonical.sessionCollabByName || {}) };
+  const action = SESSION_HISTORY_COLLAB_MERGE_CHIPS.run(
+    SESSION_HISTORY_COLLAB_MERGE_TABLE,
+    {
+      isExplicitlyCleared: Boolean(canonical.sessionCollabByNameCleared),
+      hasCanonicalCollabMap: Boolean(canonical.sessionCollabByName),
+      mergedEntryCount: Object.keys(next).length,
+    },
+  );
+  if (action === 'clear-authoritative-empty') {
     return { sessionCollabByName: {}, sessionCollabByNameCleared: true };
   }
-  const next = { ...(existing || {}), ...(canonical.sessionCollabByName || {}) };
-  return Object.keys(next).length > 0 ? { sessionCollabByName: next } : {};
+  if (action === 'emit-merged-collab') {
+    return { sessionCollabByName: next };
+  }
+  return {};
 }
 
 function sessionGroupOwnersMatch(
@@ -105,6 +126,40 @@ function normalizeGroupEntry(
   const sessionNames = Array.isArray(candidate.sessionNames)
     ? candidate.sessionNames.map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean)
     : [];
+  const bridgePort =
+    typeof candidate.bridgePort === 'number' && Number.isFinite(candidate.bridgePort)
+      ? candidate.bridgePort
+      : DEFAULT_BRIDGE_PORT;
+  const canonicalOwner = (bridgeHost || daemonHostId) && sessionNames.length > 0
+    ? canonicalizeSessionGroupOwner({
+        daemonHostId,
+        authToken: typeof candidate.authToken === 'string' ? candidate.authToken : undefined,
+        bridgeHost,
+        bridgePort,
+      }, relayDevices)
+    : { daemonHostId };
+  const canonicalDaemonHostId = canonicalOwner.daemonHostId;
+  const computedServerGroupKey = toServerGroupKey({
+    daemonHostId: canonicalDaemonHostId,
+    bridgeHost,
+    bridgePort,
+    terminalBackend,
+  });
+  const admission = SESSION_HISTORY_GROUP_ADMISSION_CHIPS.run(
+    SESSION_HISTORY_GROUP_ADMISSION_TABLE,
+    {
+      bridgeHost,
+      rawDaemonHostId: daemonHostId,
+      canonicalDaemonHostId,
+      candidateId: typeof candidate.id === 'string' ? candidate.id : undefined,
+      computedServerGroupKey,
+      sessionCount: sessionNames.length,
+    },
+  );
+  if (!admission.admit) {
+    return null;
+  }
+
   const sessionCwdByName = candidate.sessionCwdByName && typeof candidate.sessionCwdByName === 'object'
     ? Object.fromEntries(Object.entries(candidate.sessionCwdByName).filter(([name, cwd]) => (
       sessionNames.includes(name) && typeof cwd === 'string' && cwd.trim()
@@ -125,8 +180,6 @@ function normalizeGroupEntry(
       sessionNames.includes(name) && typeof identity === 'string' && identity.trim()
     )).map(([name, identity]) => [name, identity as string]))
     : {};
-  // An explicit clear directive means the current catalog is authoritative and
-  // unclassified for these sessions. It wins over a stale stored map.
   const sessionCollabByNameCleared = Boolean(
     (candidate as { sessionCollabByNameCleared?: boolean }).sessionCollabByNameCleared,
   );
@@ -138,49 +191,32 @@ function normalizeGroupEntry(
     new Date().toISOString(),
   );
 
-  if ((!bridgeHost && !daemonHostId) || sessionNames.length === 0) {
-    return null;
-  }
-
   const sortedSessionNames = [...new Set(sessionNames)].sort((a, b) => a.localeCompare(b));
   const sortedMissingSessionNames = [...new Set(missingSessionNames)]
     .filter((item) => sortedSessionNames.includes(item))
     .sort((a, b) => a.localeCompare(b));
   const missingSessionNameSet = new Set(sortedMissingSessionNames);
-  const lastOpenedSessionName = typeof candidate.lastOpenedSessionName === 'string'
+  const rawLastOpenedSessionName = typeof candidate.lastOpenedSessionName === 'string'
     ? candidate.lastOpenedSessionName.trim()
     : '';
-  const bridgePort =
-    typeof candidate.bridgePort === 'number' && Number.isFinite(candidate.bridgePort)
-      ? candidate.bridgePort
-      : DEFAULT_BRIDGE_PORT;
-  const canonicalOwner = canonicalizeSessionGroupOwner({
-    daemonHostId,
-    authToken: typeof candidate.authToken === 'string' ? candidate.authToken : undefined,
-    bridgeHost,
-    bridgePort,
-  }, relayDevices);
-  const canonicalDaemonHostId = canonicalOwner.daemonHostId;
+  const resolvedLastOpened = SESSION_HISTORY_LAST_OPENED_CHIPS.run(
+    SESSION_HISTORY_LAST_OPENED_TABLE,
+    {
+      primaryName: rawLastOpenedSessionName,
+      primaryInSessionList: sortedSessionNames.includes(rawLastOpenedSessionName),
+      primaryIsMissing: missingSessionNameSet.has(rawLastOpenedSessionName),
+      fallbackName: undefined,
+      fallbackInSessionList: false,
+      fallbackIsMissing: false,
+    },
+  ).lastOpenedSessionName;
+  const collabProjection = buildSessionCollabMerge({
+    sessionCollabByName: Object.keys(sessionCollabByName).length > 0 ? sessionCollabByName : undefined,
+    sessionCollabByNameCleared,
+  });
 
   return {
-    id:
-      typeof candidate.id === 'string' && candidate.id.trim()
-        ? (
-          canonicalDaemonHostId !== daemonHostId
-            ? toServerGroupKey({
-              daemonHostId: canonicalDaemonHostId,
-              bridgeHost,
-              bridgePort,
-              terminalBackend,
-            })
-            : candidate.id
-        )
-        : toServerGroupKey({
-          daemonHostId: canonicalDaemonHostId,
-          bridgeHost,
-          bridgePort,
-          terminalBackend,
-        }),
+    id: admission.resolvedGroupId,
     name: typeof candidate.name === 'string' && candidate.name.trim() ? candidate.name : `${daemonHostId || bridgeHost} · ${sortedSessionNames.length} sessions`,
     bridgeHost,
     bridgePort,
@@ -190,18 +226,10 @@ function normalizeGroupEntry(
     ...(relayEndpointCandidates.length > 0 ? { relayEndpointCandidates } : {}),
     sessionNames: sortedSessionNames,
     ...(Object.keys(sessionCwdByName).length > 0 ? { sessionCwdByName } : {}),
-    ...(Object.keys(sessionCollabByName).length > 0 ? { sessionCollabByName } : {}),
+    ...collabProjection,
     ...(Object.keys(sessionIdentityByName).length > 0 ? { sessionIdentityByName } : {}),
-    ...(sessionCollabByNameCleared && Object.keys(sessionCollabByName).length === 0
-      ? { sessionCollabByName: {}, sessionCollabByNameCleared: true }
-      : {}),
     missingSessionNames: sortedMissingSessionNames,
-    lastOpenedSessionName:
-      lastOpenedSessionName
-      && sortedSessionNames.includes(lastOpenedSessionName)
-      && !missingSessionNameSet.has(lastOpenedSessionName)
-        ? lastOpenedSessionName
-        : undefined,
+    lastOpenedSessionName: resolvedLastOpened,
     lastOpenedAt:
       typeof candidate.lastOpenedAt === 'number' && Number.isFinite(candidate.lastOpenedAt)
         ? candidate.lastOpenedAt
@@ -245,9 +273,19 @@ function mergeSessionGroupEntries(
     .filter((sessionName) => sessionNames.includes(sessionName))
     .sort((a, b) => a.localeCompare(b));
   const missingSessionNameSet = new Set(missingSessionNames);
-  const lastOpenedSessionName = [primary.lastOpenedSessionName, supplement.lastOpenedSessionName]
-    .map((sessionName) => sessionName?.trim() || '')
-    .find((sessionName) => sessionNames.includes(sessionName) && !missingSessionNameSet.has(sessionName));
+  const primaryOpened = primary.lastOpenedSessionName?.trim() || '';
+  const supplementOpened = supplement.lastOpenedSessionName?.trim() || '';
+  const lastOpenedSessionName = SESSION_HISTORY_LAST_OPENED_CHIPS.run(
+    SESSION_HISTORY_LAST_OPENED_TABLE,
+    {
+      primaryName: primaryOpened,
+      primaryInSessionList: sessionNames.includes(primaryOpened),
+      primaryIsMissing: missingSessionNameSet.has(primaryOpened),
+      fallbackName: supplementOpened,
+      fallbackInSessionList: sessionNames.includes(supplementOpened),
+      fallbackIsMissing: missingSessionNameSet.has(supplementOpened),
+    },
+  ).lastOpenedSessionName;
   const relayEndpointCandidates = mergeRelayEndpointCandidates(
     primary.relayEndpointCandidates,
     supplement.relayEndpointCandidates,
@@ -349,6 +387,11 @@ export function useSessionHistoryStorage(
         ...canonicalGroup.sessionNames,
       ])];
       const groupSessionNameSet = new Set(mergedSessionNames);
+      const retainedMissingSessionNames = (existing?.missingSessionNames || []).filter((sessionName) => (
+        mergedSessionNames.includes(sessionName)
+      ));
+      const retainedMissingSet = new Set(retainedMissingSessionNames);
+      const incomingLastOpened = canonicalGroup.lastOpenedSessionName?.trim() || '';
       const filtered = canonicalCurrent.filter(
         (item) => !sessionGroupOwnersMatch(item, canonicalGroup),
       );
@@ -363,17 +406,19 @@ export function useSessionHistoryStorage(
         ),
         sessionNames: mergedSessionNames,
         sessionCwdByName: { ...(existing?.sessionCwdByName || {}), ...(canonicalGroup.sessionCwdByName || {}) },
-        // An authoritative empty catalog clears previous roles; an omitted
-        // field preserves the stored map so a partial refresh cannot resurrect
-        // a stale classification.
         ...buildSessionCollabMerge(canonicalGroup, existing?.sessionCollabByName),
-        missingSessionNames: (existing?.missingSessionNames || []).filter((sessionName) => (
-          mergedSessionNames.includes(sessionName)
-        )),
-        lastOpenedSessionName: canonicalGroup.lastOpenedSessionName?.trim()
-          || (existingLastOpenedSessionName && groupSessionNameSet.has(existingLastOpenedSessionName)
-            ? existingLastOpenedSessionName
-            : undefined),
+        missingSessionNames: retainedMissingSessionNames,
+        lastOpenedSessionName: SESSION_HISTORY_LAST_OPENED_CHIPS.run(
+          SESSION_HISTORY_LAST_OPENED_TABLE,
+          {
+            primaryName: incomingLastOpened,
+            primaryInSessionList: groupSessionNameSet.has(incomingLastOpened),
+            primaryIsMissing: retainedMissingSet.has(incomingLastOpened),
+            fallbackName: existingLastOpenedSessionName,
+            fallbackInSessionList: groupSessionNameSet.has(existingLastOpenedSessionName),
+            fallbackIsMissing: retainedMissingSet.has(existingLastOpenedSessionName),
+          },
+        ).lastOpenedSessionName,
         lastOpenedAt: Date.now(),
       }, relayDevicesRef.current);
 
@@ -492,14 +537,11 @@ export function useSessionHistoryStorage(
       let changed = false;
       let matchedAny = false;
       const next = collapseServerGroups(current, relayDevicesRef.current).flatMap((item) => {
-        if (!sessionGroupOwnersMatch(item, canonicalTarget)) {
+        const ownerMatches = sessionGroupOwnersMatch(item, canonicalTarget);
+        if (!ownerMatches) {
           return [item];
         }
         matchedAny = true;
-        if (normalizedRemoteSessionNames.length === 0) {
-          changed = true;
-          return [];
-        }
         const nextLastOpenedSessionName = item.lastOpenedSessionName && remoteSessionNameSet.has(item.lastOpenedSessionName)
           ? item.lastOpenedSessionName
           : undefined;
@@ -522,21 +564,33 @@ export function useSessionHistoryStorage(
             Object.entries(item.sessionIdentityByName || {}).filter(([name]) => remoteSessionNameSet.has(name)),
           );
         Object.assign(nextSessionIdentityByName, catalogIdentityByName);
-        const prevCwdJson = JSON.stringify(item.sessionCwdByName || {});
-        const nextCwdJson = JSON.stringify(nextSessionCwdByName);
-        const prevCollabJson = JSON.stringify(item.sessionCollabByName || {});
-        const nextCollabJson = JSON.stringify(nextSessionCollabByName);
-        const prevIdentityJson = JSON.stringify(item.sessionIdentityByName || {});
-        const nextIdentityJson = JSON.stringify(nextSessionIdentityByName);
-        if (item.sessionNames.join('\u0000') === normalizedRemoteSessionNames.join('\u0000')
+        const projectionUnchanged =
+          item.sessionNames.join('\u0000') === normalizedRemoteSessionNames.join('\u0000')
           && (item.missingSessionNames || []).length === 0
           && item.lastOpenedSessionName === nextLastOpenedSessionName
-          && prevCwdJson === nextCwdJson
-          && prevCollabJson === nextCollabJson
-          && prevIdentityJson === nextIdentityJson) {
+          && JSON.stringify(item.sessionCwdByName || {}) === JSON.stringify(nextSessionCwdByName)
+          && JSON.stringify(item.sessionCollabByName || {}) === JSON.stringify(nextSessionCollabByName)
+          && JSON.stringify(item.sessionIdentityByName || {}) === JSON.stringify(nextSessionIdentityByName);
+        const itemPlan = SESSION_HISTORY_REMOTE_PRUNE_CHIPS.run(
+          SESSION_HISTORY_REMOTE_PRUNE_TABLE,
+          {
+            mode: 'item',
+            ownerMatches,
+            remoteSessionCount: normalizedRemoteSessionNames.length,
+            projectionUnchanged,
+            matchedAnyGroup: matchedAny,
+            hasAuthoritativeCatalog: hasCatalog,
+          },
+        );
+        if (itemPlan.marksChanged) {
+          changed = true;
+        }
+        if (itemPlan.action === 'drop-empty-remote-group') {
+          return [];
+        }
+        if (itemPlan.action === 'keep-synced-group') {
           return [item];
         }
-        changed = true;
         return [{
           ...item,
           sessionNames: normalizedRemoteSessionNames,
@@ -547,7 +601,18 @@ export function useSessionHistoryStorage(
           lastOpenedSessionName: nextLastOpenedSessionName,
         }];
       });
-      if (!matchedAny && hasCatalog && normalizedRemoteSessionNames.length > 0) {
+      const tailPlan = SESSION_HISTORY_REMOTE_PRUNE_CHIPS.run(
+        SESSION_HISTORY_REMOTE_PRUNE_TABLE,
+        {
+          mode: 'unmatched-tail',
+          ownerMatches: false,
+          remoteSessionCount: normalizedRemoteSessionNames.length,
+          projectionUnchanged: false,
+          matchedAnyGroup: matchedAny,
+          hasAuthoritativeCatalog: hasCatalog,
+        },
+      );
+      if (tailPlan.action === 'create-catalog-group') {
         const created = normalizeGroupEntry({
           name: canonicalTarget.daemonHostId || canonicalTarget.bridgeHost,
           bridgeHost: canonicalTarget.bridgeHost,

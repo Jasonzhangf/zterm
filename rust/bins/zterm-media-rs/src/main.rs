@@ -1,6 +1,7 @@
 mod encoder_fsm;
 mod encoder_pool;
 mod input_dispatch;
+mod media_chips;
 mod ontology;
 mod stage_fsm;
 mod stream_start;
@@ -517,80 +518,58 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 }
             }
             "remote-window-stream-switch-target" | "remote-window-stream-update-focus" => {
-                let request_id = payload
-                    .get("requestId")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let stream_id = payload
-                    .get("streamId")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
+                use media_chips::{
+                    stream_switch_target_chips, SwitchTargetHotInput, SwitchTargetPlan,
+                    DEFAULT_SWITCH_TARGET_COLD_POLICY,
+                };
+                use pipeline_runtime::ontology::CompositeChip as _;
+
+                let parse_u32 = |v: &Value| v.as_u64().or_else(|| v.as_str()?.parse().ok()).map(|n| n as u32);
+                let request_id = payload.get("requestId").and_then(Value::as_str).unwrap_or("").to_string();
+                let stream_id = payload.get("streamId").and_then(Value::as_str).unwrap_or("").to_string();
                 let target_id = payload
                     .get("targetId")
-                    .and_then(|v| v.as_str())
-                    .or_else(|| {
-                        payload
-                            .get("target")
-                            .and_then(|t| t.get("streamTargetId"))
-                            .and_then(|v| v.as_str())
-                    })
+                    .and_then(Value::as_str)
+                    .or_else(|| payload.pointer("/target/streamTargetId").and_then(Value::as_str))
                     .unwrap_or("")
                     .to_string();
                 let target_pid = payload
                     .get("targetPid")
-                    .and_then(|v| v.as_i64())
-                    .or_else(|| {
-                        payload
-                            .get("target")
-                            .and_then(|t| t.get("videoTarget"))
-                            .and_then(|vt| vt.get("pid"))
-                            .and_then(|v| v.as_i64())
-                    })
+                    .and_then(Value::as_i64)
+                    .or_else(|| payload.pointer("/target/videoTarget/pid").and_then(Value::as_i64))
                     .unwrap_or(0) as i32;
                 let target_window_id = payload
                     .get("targetWindowId")
-                    .and_then(|v| {
-                        v.as_u64()
-                            .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
-                    })
-                    .or_else(|| {
-                        payload
-                            .get("target")
-                            .and_then(|t| t.get("videoTarget"))
-                            .and_then(|vt| vt.get("windowId"))
-                            .and_then(|v| {
-                                v.as_u64()
-                                    .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
-                            })
-                    })
-                    .unwrap_or(0) as u32;
+                    .and_then(parse_u32)
+                    .or_else(|| payload.pointer("/target/videoTarget/windowId").and_then(parse_u32))
+                    .unwrap_or(0);
                 let is_display_target = payload
                     .pointer("/target/videoTarget/windowId")
                     .and_then(Value::as_str)
                     .is_some_and(|id| id.starts_with("display:"));
-                let logical_w = payload.get("logicalWidth").and_then(|v| v.as_f64());
-                let logical_h = payload.get("logicalHeight").and_then(|v| v.as_f64());
+                let logical_w = payload.get("logicalWidth").and_then(Value::as_f64);
+                let logical_h = payload.get("logicalHeight").and_then(Value::as_f64);
 
                 let _transition = state.stage_transition.lock().await;
                 let mut switched = false;
                 let mut reason = "stream_not_found";
                 let stream_snapshot = {
                     let guard = state.active_streams.lock().await;
-                    guard
-                        .get(&stream_id)
-                        .map(|a| (a.encoder_key, workspace_access::Session::active(conn_id, a),
-                            a.requested_windows.iter().any(|(p,w,id)| *p == target_pid && *w == target_window_id
-                                && (a.workspace_atlas.is_none() || id == &target_id))
-                            && a.staged_slots.iter().any(|s| s.pid == target_pid && s.window_id == target_window_id)))
+                    guard.get(&stream_id).map(|a| (
+                        a.encoder_key,
+                        workspace_access::Session::active(conn_id, a),
+                        a.requested_windows.iter().any(|(p, w, id)| {
+                            *p == target_pid && *w == target_window_id && (a.workspace_atlas.is_none() || id == &target_id)
+                        }) && a.staged_slots.iter().any(|s| s.pid == target_pid && s.window_id == target_window_id),
+                    ))
                 };
 
                 if let Some((old_key, session, already_in_capture)) = stream_snapshot {
                     use workspace_access::{Action, Resource};
+                    let is_update_focus = msg_type == "remote-window-stream-update-focus";
                     let window = Resource::Window(target_pid, target_window_id);
                     let permission = session.check(Action::Focus, window).and_then(|()| {
-                        if already_in_capture && msg_type == "remote-window-stream-update-focus" {
+                        if already_in_capture && is_update_focus {
                             return Ok(());
                         }
                         session.check(Action::CaptureWindow, window)?;
@@ -598,344 +577,285 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     });
                     if let Err(denied) = permission {
                         reason = denied;
-                    } else if state.desktop_stage.lock().map_or(true, |stage| stage.has_pending_workspace()) {
-                        reason = "workspace_placement_pending";
-                    } else if !zterm_capture_vt::APP_WINDOW_CAPTURE_AVAILABLE && target_window_id > 0 {
-                        reason = "app_window_capture_unavailable";
-                    } else if old_key.target_display_id != 0 || is_display_target {
-                        reason = "display_switch_requires_start_v2";
-                    } else if already_in_capture && msg_type == "remote-window-stream-update-focus" && target_pid > 0 && target_window_id > 0 {
-                        // Raise the exact target CGWindowID (`AXMain + AXFocused + AXRaise`) so switching
-                        // between adjacent or stacked same-app windows brings the selected window to Z-top.
-                        if let Err(denied) = workspace_attempt::focus_window(target_pid, target_window_id).await {
-                            reason = denied;
-                        } else {
-                            let mut guard = state.active_streams.lock().await;
-                            for (sid, active) in guard.iter_mut() {
-                                if active.owner_conn_id == conn_id {
-                                    active.is_focused = sid == &stream_id;
-                                }
-                            }
-                            if let Some(active) = guard.get_mut(&stream_id) {
-                                active.focused_pid = target_pid;
-                                active.focused_window_id = target_window_id;
-                                active.is_focused = true;
-                                if !target_id.is_empty() {
-                                    active.target_id = target_id.clone();
-                                }
-                            }
-                            drop(guard);
-                            reconcile_shared_encoder(old_key, &state).await;
-                            // The client already has every workspace tile in the same frame.
-                            if old_key.target_pid != workspace_atlas::ATLAS_PID {
-                                if let Some(cap) = state.shared_encoders.lock().await.get(&old_key).cloned() {
-                                    cap.refresh_capture_region();
-                                    cap.force_keyframe();
-                                }
-                            }
-                            switched = true;
-                            reason = "ok_roi_focus";
-                        }
-                    } else if matches!(old_key.target_pid, workspace_atlas::ATLAS_PID | workspace_attempt::WINDOW_PID) {
-                        reason = "workspace_membership_requires_start_v2";
-                    } else if DesktopStageManager::is_enabled() && target_pid > 0 && target_window_id > 0 {
-                        // Fast Main-Desktop 2-Row Tiled Stage switch (works from Desktop OR another App):
-                        // update SCStreamConfiguration.sourceRect to the target app's
-                        // tiled slot coordinates + focus it (~10-20ms, zero SCShareableContent
-                        // scan, zero updateContentFilter rebuild).
-                        let t0 = std::time::Instant::now();
-                        let ds = Arc::clone(&state.desktop_stage);
-                        let new_key = encoder_pool::EncoderKey {
-                            target_pid: encoder_pool::STAGE_ATLAS_PID,
-                            target_window_id: target_pid as u32,
-                            target_display_id: 0,
-                            codec_id: old_key.codec_id,
-                        };
-                        let available = {
-                            let pool = state.shared_encoders.lock().await;
-                            pool.get(&old_key).is_some_and(|c| c.subscriber_count() <= 1)
-                                && (old_key == new_key || !pool.get(&new_key).is_some_and(|c| c.subscriber_count() > 0))
-                        };
-                        let protected = state.active_streams.lock().await.iter()
-                            .filter(|(sid,_)| *sid != &stream_id)
-                            .flat_map(|(_,s)| s.stage_keys())
-                            .collect();
-                        let switch_state = Arc::clone(&state);
-                        let next_slot = tokio::task::spawn_blocking(move || {
-                            if !available { return None; }
-                            let mut guard = ds.lock().ok()?;
-                            guard.ensure_stage()?;
-                            switch_state.stage_release_gen.fetch_add(1, Ordering::SeqCst);
-                            #[cfg(target_os="macos")]
-                            let visible = virtual_stage::visible_windows().ok()?;
-                            #[cfg(not(target_os="macos"))]
-                            let visible = Vec::new();
-                            let target = [(target_pid, target_window_id, String::new())];
-                            guard.select_on_desktop(&target, &target, &[], &visible, protected)?.slots.first().map(|s| s.slot)
-                        })
-                        .await
-                        .ok()
-                        .flatten();
-                        if let Some(slot) = next_slot {
-                            let cap_opt = {
-                                let mut encoders = state.shared_encoders.lock().await;
-                                if old_key != new_key {
-                                    let stale_new = encoders
-                                        .get(&new_key)
-                                        .is_some_and(|c| c.subscriber_count() == 0);
-                                    if stale_new {
-                                        encoders.remove(&new_key);
-                                        state.shared_encoder_applied.lock().await.remove(&new_key);
-                                    }
-                                }
-                                if let Some(cap) = encoders.get(&old_key).cloned() {
-                                    if cap.subscriber_count() > 1 {
-                                        None
-                                    } else if old_key != new_key && !encoders.contains_key(&new_key) {
-                                        encoders.remove(&old_key);
-                                        encoders.insert(new_key, Arc::clone(&cap));
-                                        let mut applied = state.shared_encoder_applied.lock().await;
-                                        if let Some(d) = applied.remove(&old_key) {
-                                            applied.insert(new_key, d);
-                                        }
-                                        Some((cap, new_key))
-                                    } else if old_key == new_key {
-                                        Some((cap, old_key))
-                                    } else {
-                                        None
-                                    }
+                    } else {
+                        let plan = stream_switch_target_chips()
+                            .run(
+                                &DEFAULT_SWITCH_TARGET_COLD_POLICY,
+                                SwitchTargetHotInput {
+                                    is_update_focus,
+                                    already_in_capture,
+                                    pending_workspace: state.desktop_stage.lock().map_or(true, |s| s.has_pending_workspace()),
+                                    window_capture_available: zterm_capture_vt::APP_WINDOW_CAPTURE_AVAILABLE,
+                                    target_has_window_id: target_window_id > 0,
+                                    has_valid_window_target: target_pid > 0 && target_window_id > 0,
+                                    is_full_desktop_target: target_pid == 0 && target_window_id == 0,
+                                    old_is_display: old_key.target_display_id != 0,
+                                    new_is_display: is_display_target,
+                                    old_is_workspace_or_attempt: matches!(
+                                        old_key.target_pid,
+                                        workspace_atlas::ATLAS_PID | workspace_attempt::WINDOW_PID
+                                    ),
+                                    desktop_stage_enabled: DesktopStageManager::is_enabled(),
+                                },
+                            )
+                            .expect("complete switch_target policy");
+
+                        match plan {
+                            SwitchTargetPlan::Reject(rej) => reason = rej,
+                            SwitchTargetPlan::RoiFocusExisting => {
+                                if let Err(denied) = workspace_attempt::focus_window(target_pid, target_window_id).await {
+                                    reason = denied;
                                 } else {
-                                    None
-                                }
-                            };
-                            if let Some((cap, effective_key)) = cap_opt {
-                                cap.set_source_rect(slot.x, slot.y, slot.w, slot.h);
-                                cap.force_keyframe();
-                                {
                                     let mut guard = state.active_streams.lock().await;
+                                    for (sid, active) in guard.iter_mut() {
+                                        if active.owner_conn_id == conn_id {
+                                            active.is_focused = sid == &stream_id;
+                                        }
+                                    }
                                     if let Some(active) = guard.get_mut(&stream_id) {
-                                        active.encoder_key = effective_key;
-                                        active.adapt_geometry = payload["target"]["geometryPolicy"] == "adapt";
-                                        (active.canvas_width, active.canvas_height) = cap.dimensions();
-                                        active.requested_windows = vec![(target_pid, target_window_id, target_id.clone())];
-                                        active.crop_rect = Some((slot.x, slot.y, slot.w, slot.h));
-                                        active.staged_slots = vec![encoder_pool::ActiveStagedSlot {
-                                            anchor: true,
-                                            pid: target_pid, window_id: target_window_id, target_id: target_id.clone(),
-                                            x: slot.x, y: slot.y, w: slot.w, h: slot.h,
-                                        }];
                                         active.focused_pid = target_pid;
                                         active.focused_window_id = target_window_id;
+                                        active.is_focused = true;
                                         if !target_id.is_empty() {
                                             active.target_id = target_id.clone();
                                         }
                                     }
+                                    drop(guard);
+                                    reconcile_shared_encoder(old_key, &state).await;
+                                    if old_key.target_pid != workspace_atlas::ATLAS_PID {
+                                        if let Some(cap) = state.shared_encoders.lock().await.get(&old_key).cloned() {
+                                            cap.refresh_capture_region();
+                                            cap.force_keyframe();
+                                        }
+                                    }
+                                    switched = true;
+                                    reason = "ok_roi_focus";
                                 }
-                                switched = true;
-                                reason = "ok";
-                                tracing::info!(
-                                    conn_id,
-                                    stream_id = %stream_id,
+                            }
+                            SwitchTargetPlan::DesktopStageSourceRect => {
+                                let t0 = std::time::Instant::now();
+                                let ds = Arc::clone(&state.desktop_stage);
+                                let new_key = encoder_pool::EncoderKey {
+                                    target_pid: encoder_pool::STAGE_ATLAS_PID,
+                                    target_window_id: target_pid as u32,
+                                    target_display_id: 0,
+                                    codec_id: old_key.codec_id,
+                                };
+                                let available = {
+                                    let pool = state.shared_encoders.lock().await;
+                                    pool.get(&old_key).is_some_and(|c| c.subscriber_count() <= 1)
+                                        && (old_key == new_key || !pool.get(&new_key).is_some_and(|c| c.subscriber_count() > 0))
+                                };
+                                let protected = state
+                                    .active_streams
+                                    .lock()
+                                    .await
+                                    .iter()
+                                    .filter(|(sid, _)| *sid != &stream_id)
+                                    .flat_map(|(_, s)| s.stage_keys())
+                                    .collect();
+                                let switch_state = Arc::clone(&state);
+                                let next_slot = tokio::task::spawn_blocking(move || {
+                                    if !available {
+                                        return None;
+                                    }
+                                    let mut guard = ds.lock().ok()?;
+                                    guard.ensure_stage()?;
+                                    switch_state.stage_release_gen.fetch_add(1, Ordering::SeqCst);
+                                    #[cfg(target_os = "macos")]
+                                    let visible = virtual_stage::visible_windows().ok()?;
+                                    #[cfg(not(target_os = "macos"))]
+                                    let visible = Vec::new();
+                                    let target = [(target_pid, target_window_id, String::new())];
+                                    guard.select_on_desktop(&target, &target, &[], &visible, protected)?.slots.first().map(|s| s.slot)
+                                })
+                                .await
+                                .ok()
+                                .flatten();
+                                if let Some(slot) = next_slot {
+                                    match rebind_exclusive_shared_encoder(
+                                        &state,
+                                        old_key,
+                                        new_key,
+                                        "shared_encoder_busy_or_missing",
+                                        "shared_encoder_busy_or_missing",
+                                    )
+                                    .await
+                                    {
+                                        Ok((cap, effective_key)) => {
+                                            cap.set_source_rect(slot.x, slot.y, slot.w, slot.h);
+                                            cap.force_keyframe();
+                                            if let Some(active) = state.active_streams.lock().await.get_mut(&stream_id) {
+                                                active.encoder_key = effective_key;
+                                                active.adapt_geometry = payload["target"]["geometryPolicy"] == "adapt";
+                                                (active.canvas_width, active.canvas_height) = cap.dimensions();
+                                                active.requested_windows = vec![(target_pid, target_window_id, target_id.clone())];
+                                                active.crop_rect = Some((slot.x, slot.y, slot.w, slot.h));
+                                                active.staged_slots = vec![encoder_pool::ActiveStagedSlot {
+                                                    anchor: true,
+                                                    pid: target_pid,
+                                                    window_id: target_window_id,
+                                                    target_id: target_id.clone(),
+                                                    x: slot.x,
+                                                    y: slot.y,
+                                                    w: slot.w,
+                                                    h: slot.h,
+                                                }];
+                                                active.focused_pid = target_pid;
+                                                active.focused_window_id = target_window_id;
+                                                if !target_id.is_empty() {
+                                                    active.target_id = target_id.clone();
+                                                }
+                                            }
+                                            switched = true;
+                                            reason = "ok";
+                                            tracing::info!(
+                                                conn_id,
+                                                stream_id = %stream_id,
+                                                target_pid,
+                                                target_window_id,
+                                                row = slot.row,
+                                                col = slot.col,
+                                                slot_x = slot.x,
+                                                slot_y = slot.y,
+                                                elapsed_ms = t0.elapsed().as_millis() as u64,
+                                                "instant desktop-stage sourceRect switch (zero filter rebuild)"
+                                            );
+                                        }
+                                        Err(err) => reason = err,
+                                    }
+                                } else {
+                                    schedule_desktop_stage_release_if_unused(&state).await;
+                                    reason = if available { "stage_slot_unavailable" } else { "shared_encoder_busy_or_missing" };
+                                }
+                            }
+                            SwitchTargetPlan::FullDesktopSourceRect => {
+                                let new_key = encoder_pool::EncoderKey {
+                                    target_pid: 0,
+                                    target_window_id: 0,
+                                    target_display_id: 0,
+                                    codec_id: old_key.codec_id,
+                                };
+                                match rebind_exclusive_shared_encoder(
+                                    &state,
+                                    old_key,
+                                    new_key,
+                                    "shared_encoder_busy_or_missing",
+                                    "shared_encoder_busy_or_missing",
+                                )
+                                .await
+                                {
+                                    Ok((cap, effective_key)) => {
+                                        cap.set_source_rect(0.0, 0.0, 0.0, 0.0);
+                                        if let Some(active) = state.active_streams.lock().await.get_mut(&stream_id) {
+                                            active.encoder_key = effective_key;
+                                            active.adapt_geometry = false;
+                                            (active.canvas_width, active.canvas_height) = cap.dimensions();
+                                            active.crop_rect = None;
+                                            active.staged_slots.clear();
+                                            active.focused_pid = 0;
+                                            active.focused_window_id = 0;
+                                            if !target_id.is_empty() {
+                                                active.target_id = target_id.clone();
+                                            }
+                                        }
+                                        schedule_desktop_stage_release_if_unused(&state).await;
+                                        switched = true;
+                                        reason = "ok";
+                                    }
+                                    Err(err) => reason = err,
+                                }
+                            }
+                            SwitchTargetPlan::DirectWindowFilterSwitch => {
+                                let new_key = encoder_pool::EncoderKey {
                                     target_pid,
                                     target_window_id,
-                                    row = slot.row,
-                                    col = slot.col,
-                                    slot_x = slot.x,
-                                    slot_y = slot.y,
-                                    elapsed_ms = t0.elapsed().as_millis() as u64,
-                                    "instant desktop-stage sourceRect switch (zero filter rebuild)"
-                                );
-                            } else {
-                                reason = "shared_encoder_busy_or_missing";
-                            }
-                        } else {
-                            schedule_desktop_stage_release_if_unused(&state).await;
-                            reason = if available { "stage_slot_unavailable" } else { "shared_encoder_busy_or_missing" };
-                        }
-                    } else if target_pid == 0 && target_window_id == 0 {
-                        // Fast switch back to full desktop: clear SCStreamConfiguration.sourceRect (~10ms)
-                        let new_key = encoder_pool::EncoderKey {
-                            target_pid: 0,
-                            target_window_id: 0,
-                            target_display_id: 0,
-                            codec_id: old_key.codec_id,
-                        };
-                        let cap_opt = {
-                            let mut encoders = state.shared_encoders.lock().await;
-                            if let Some(cap) = encoders.get(&old_key).cloned() {
-                                if cap.subscriber_count() > 1 {
-                                    None
-                                } else if old_key != new_key && !encoders.contains_key(&new_key) {
-                                    encoders.remove(&old_key);
-                                    encoders.insert(new_key, Arc::clone(&cap));
-                                    let mut applied = state.shared_encoder_applied.lock().await;
-                                    if let Some(d) = applied.remove(&old_key) {
-                                        applied.insert(new_key, d);
-                                    }
-                                    Some((cap, new_key))
-                                } else {
-                                    Some((cap, old_key))
-                                }
-                            } else {
-                                None
-                            }
-                        };
-                        if let Some((cap, effective_key)) = cap_opt {
-                            cap.set_source_rect(0.0, 0.0, 0.0, 0.0);
-                            {
-                                let mut guard = state.active_streams.lock().await;
-                                if let Some(active) = guard.get_mut(&stream_id) {
-                                    active.encoder_key = effective_key;
-                                    active.adapt_geometry = false;
-                                    (active.canvas_width, active.canvas_height) = cap.dimensions();
-                                    active.crop_rect = None;
-                                    active.staged_slots.clear();
-                                    active.focused_pid = 0;
-                                    active.focused_window_id = 0;
-                                    if !target_id.is_empty() {
-                                        active.target_id = target_id.clone();
-                                    }
-                                }
-                            }
-                            schedule_desktop_stage_release_if_unused(&state).await;
-                            switched = true;
-                            reason = "ok";
-                        } else {
-                            reason = "shared_encoder_busy_or_missing";
-                        }
-                    } else {
-                    let new_key = encoder_pool::EncoderKey {
-                        target_pid,
-                        target_window_id,
-                        target_display_id: 0,
-                        codec_id: old_key.codec_id,
-                    };
-                    let cap_opt = {
-                        let mut encoders = state.shared_encoders.lock().await;
-                        // Evict any zero-subscriber stale entry at new_key so switching back to a
-                        // previously visited APP never fails with shared_encoder.
-                        if old_key != new_key {
-                            let stale_new = encoders
-                                .get(&new_key)
-                                .is_some_and(|c| c.subscriber_count() == 0);
-                            if stale_new {
-                                encoders.remove(&new_key);
-                                state.shared_encoder_applied.lock().await.remove(&new_key);
-                            }
-                        }
-                        if let Some(cap) = encoders.get(&old_key) {
-                            if cap.subscriber_count() <= 1 && (old_key == new_key || !encoders.contains_key(&new_key)) {
-                                let moved = encoders.remove(&old_key).unwrap();
-                                encoders.insert(new_key, Arc::clone(&moved));
-                                let mut applied = state.shared_encoder_applied.lock().await;
-                                if let Some(d) = applied.remove(&old_key) {
-                                    applied.insert(new_key, d);
-                                }
-                                Some(moved)
-                            } else {
-                                reason = "shared_encoder";
-                                None
-                            }
-                        } else {
-                            reason = "encoder_not_found";
-                            None
-                        }
-                    };
-
-                    if let Some(cap) = cap_opt {
-                        {
-                            let mut guard = state.active_streams.lock().await;
-                            if let Some(active) = guard.get_mut(&stream_id) {
-                                active.encoder_key = new_key;
-                                active.focused_pid = target_pid;
-                                active.focused_window_id = target_window_id;
-                            }
-                        }
-
-                        // Restore previous window bounds in background if it was resized.
-                        if old_key != new_key && old_key.target_pid > 0 && old_key.target_window_id > 0 {
-                            let prev_orig = state
-                                .original_window_bounds
-                                .lock()
+                                    target_display_id: 0,
+                                    codec_id: old_key.codec_id,
+                                };
+                                match rebind_exclusive_shared_encoder(
+                                    &state,
+                                    old_key,
+                                    new_key,
+                                    "shared_encoder",
+                                    "encoder_not_found",
+                                )
                                 .await
-                                .remove(&(old_key.target_pid, old_key.target_window_id));
-                            if let Some((ow, oh)) = prev_orig {
-                                let old_pid = old_key.target_pid;
-                                tokio::spawn(async move {
-                                    let _ = tokio::task::spawn_blocking(move || {
-                                        zterm_input::resize_app_window(old_pid, ow, oh)
-                                    })
-                                    .await;
-                                });
-                            }
-                        }
-
-                        // Save new window original bounds and adapt to unified logical aspect ratio.
-                        if target_pid > 0 && target_window_id > 0 {
-                            if let (Some(lw), Some(lh)) = (logical_w, logical_h) {
-                                if lw >= 320.0 && lh >= 240.0 {
-                                    let win_key = (target_pid, target_window_id);
-                                    let already_saved = state
-                                        .original_window_bounds
-                                        .lock()
-                                        .await
-                                        .contains_key(&win_key);
-                                    if !already_saved {
-                                        let wid = target_window_id;
-                                        if let Some((_, _, orig_w, orig_h)) =
-                                            tokio::task::spawn_blocking(move || {
-                                                zterm_input::get_window_bounds(wid)
-                                            })
-                                            .await
-                                            .ok()
-                                            .flatten()
-                                        {
-                                            state
+                                {
+                                    Ok((cap, _)) => {
+                                        if let Some(active) = state.active_streams.lock().await.get_mut(&stream_id) {
+                                            active.encoder_key = new_key;
+                                            active.focused_pid = target_pid;
+                                            active.focused_window_id = target_window_id;
+                                        }
+                                        if old_key != new_key && old_key.target_pid > 0 && old_key.target_window_id > 0 {
+                                            if let Some((ow, oh)) = state
                                                 .original_window_bounds
                                                 .lock()
                                                 .await
-                                                .entry(win_key)
-                                                .or_insert((orig_w, orig_h));
+                                                .remove(&(old_key.target_pid, old_key.target_window_id))
+                                            {
+                                                let old_pid = old_key.target_pid;
+                                                tokio::spawn(async move {
+                                                    let _ = tokio::task::spawn_blocking(move || {
+                                                        zterm_input::resize_app_window(old_pid, ow, oh)
+                                                    })
+                                                    .await;
+                                                });
+                                            }
                                         }
+                                        if target_pid > 0 && target_window_id > 0 {
+                                            if let (Some(lw), Some(lh)) = (logical_w, logical_h) {
+                                                if lw >= 320.0 && lh >= 240.0 {
+                                                    let win_key = (target_pid, target_window_id);
+                                                    if !state.original_window_bounds.lock().await.contains_key(&win_key) {
+                                                        let wid = target_window_id;
+                                                        if let Some((_, _, orig_w, orig_h)) =
+                                                            tokio::task::spawn_blocking(move || zterm_input::get_window_bounds(wid))
+                                                                .await
+                                                                .ok()
+                                                                .flatten()
+                                                        {
+                                                            state.original_window_bounds.lock().await.entry(win_key).or_insert((orig_w, orig_h));
+                                                        }
+                                                    }
+                                                    let _ = tokio::task::spawn_blocking(move || {
+                                                        zterm_input::resize_app_window(target_pid, lw, lh)
+                                                    })
+                                                    .await;
+                                                }
+                                            }
+                                        }
+                                        if target_pid > 0 {
+                                            let _ = tokio::task::spawn_blocking(move || zterm_input::focus_app_window(target_pid)).await;
+                                        }
+                                        cap.switch_target(target_pid, target_window_id);
+                                        cap.force_keyframe();
+                                        let cap_delayed = Arc::clone(&cap);
+                                        tokio::spawn(async move {
+                                            tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+                                            cap_delayed.force_keyframe();
+                                        });
+                                        switched = true;
+                                        reason = "ok";
+                                        tracing::info!(
+                                            conn_id,
+                                            stream_id = %stream_id,
+                                            old_pid = old_key.target_pid,
+                                            old_win = old_key.target_window_id,
+                                            target_pid,
+                                            target_window_id,
+                                            "hot-switched stream target on locked canvas without WebRTC reconnect"
+                                        );
                                     }
-                                    let _ = tokio::task::spawn_blocking(move || {
-                                        zterm_input::resize_app_window(target_pid, lw, lh)
-                                    })
-                                    .await;
+                                    Err(err) => reason = err,
                                 }
                             }
                         }
-
-                        // Focus new APP window before switching capture filter so WindowServer keeps it active.
-                        if target_pid > 0 {
-                            let _ = tokio::task::spawn_blocking(move || {
-                                zterm_input::focus_app_window(target_pid)
-                            })
-                            .await;
-                        }
-                        cap.switch_target(target_pid, target_window_id);
-                        cap.force_keyframe();
-                        let cap_delayed = Arc::clone(&cap);
-                        tokio::spawn(async move {
-                            tokio::time::sleep(std::time::Duration::from_millis(180)).await;
-                            cap_delayed.force_keyframe();
-                        });
-                        switched = true;
-                        reason = "ok";
-                        tracing::info!(
-                            conn_id,
-                            stream_id = %stream_id,
-                            old_pid = old_key.target_pid,
-                            old_win = old_key.target_window_id,
-                            target_pid,
-                            target_window_id,
-                            "hot-switched stream target on locked canvas without WebRTC reconnect"
-                        );
-                    }
                     }
                 }
 
-                let _ = out_tx.send(serde_json::json!({
+                let _ = out_tx.send(json!({
                     "type": "remote-window-stream-switched",
                     "payload": {
                         "requestId": request_id,
@@ -1073,11 +993,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     if let Some(b64) = image_b64 {
                         let sig = zterm_clipboard::image_signature(&b64);
                         match zterm_clipboard::write_png_base64(&b64) {
-                            Ok(true) => {
-                                let cc = zterm_clipboard::change_count();
-                                *state_clone.last_written_clipboard_sig.lock().unwrap() = Some(sig);
-                                *state_clone.last_written_clipboard_change_count.lock().unwrap() = Some(cc);
-                            }
+                            Ok(true) => record_clipboard_write(&state_clone, sig),
                             Ok(false) => {
                                 emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some("failed to write PNG image into host clipboard".to_string()));
                                 return;
@@ -1109,193 +1025,115 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 });
             }
             "remote-window-stage-relayout-request" => {
-                let request_id = payload
-                    .get("requestId")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
+                let request_id = payload.get("requestId").and_then(Value::as_str).unwrap_or("").to_string();
                 let state_clone = Arc::clone(&state);
                 let out_clone = out_tx.clone();
                 tokio::spawn(async move {
                     let _transition = state_clone.stage_transition.lock().await;
-                    let pinned_streaming: std::collections::HashSet<(i32, u32)> = {
-                        let guard = state_clone.active_streams.lock().await;
-                        guard
-                            .values()
-                            .flat_map(|s| s.staged_slots.iter().map(|slot| (slot.pid, slot.window_id)))
-                            .filter(|&(p, w)| p > 0 && w > 0)
-                            .collect()
-                    };
+                    let pinned_streaming: std::collections::HashSet<(i32, u32)> = state_clone
+                        .active_streams
+                        .lock()
+                        .await
+                        .values()
+                        .flat_map(|s| s.staged_slots.iter().map(|slot| (slot.pid, slot.window_id)))
+                        .filter(|&(p, w)| p > 0 && w > 0)
+                        .collect();
                     let ds = Arc::clone(&state_clone.desktop_stage);
                     let (changed, snap) = tokio::task::spawn_blocking(move || {
-                        let Ok(mut guard) = ds.lock() else {
-                            return (Vec::new(), json!(null));
-                        };
+                        let Ok(mut guard) = ds.lock() else { return (Vec::new(), json!(null)); };
                         if guard.has_pending_workspace() || guard.ensure_stage().is_none() {
                             return (Vec::new(), json!(null));
                         }
-                        #[cfg(target_os="macos")]
-                        let Ok(visible) = virtual_stage::visible_windows() else {
-                            return (Vec::new(), json!(null));
-                        };
-                        #[cfg(not(target_os="macos"))]
+                        #[cfg(target_os = "macos")]
+                        let Ok(visible) = virtual_stage::visible_windows() else { return (Vec::new(), json!(null)); };
+                        #[cfg(not(target_os = "macos"))]
                         let visible = Vec::new();
                         if !guard.observe_visible(&visible, pinned_streaming) {
                             return (Vec::new(), json!(null));
                         }
-                        let changed = guard.relayout_by_priority();
-                        let snap = guard.snapshot_json();
-                        (changed, snap)
+                        (guard.relayout_by_priority(), guard.snapshot_json())
                     })
                     .await
                     .unwrap_or_else(|_| (Vec::new(), json!(null)));
-                    if !changed.is_empty() {
-                        sync_stage_bounds_to_active_streams(&state_clone, &changed).await;
-                    }
-                    let _ = out_clone.send(json!({
-                        "type": "remote-window-stage-layout-state",
-                        "payload": {
-                            "requestId": request_id,
-                            "stage": snap,
-                        }
-                    }));
+                    emit_stage_layout_state(&state_clone, &out_clone, request_id, changed, snap).await;
                 });
             }
             "remote-window-stage-font-scale-request" => {
-                let request_id = payload
-                    .get("requestId")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let tier = payload
-                    .get("tier")
-                    .and_then(|v| v.as_str())
-                    .and_then(virtual_stage::StageFontTier::from_str_lossy);
+                let request_id = payload.get("requestId").and_then(Value::as_str).unwrap_or("").to_string();
+                let tier = payload.get("tier").and_then(Value::as_str).and_then(virtual_stage::StageFontTier::from_str_lossy);
                 let parse_dims = |key: &str| -> Option<virtual_stage::StageTierDimensions> {
-                    let obj = payload.get("tiers").and_then(|t| t.get(key))?;
-                    let width = obj.get("width").and_then(|v| v.as_f64())?;
-                    let height = obj.get("height").and_then(|v| v.as_f64())?;
-                    Some(virtual_stage::StageTierDimensions { width, height })
+                    let obj = payload.get("tiers")?.get(key)?;
+                    Some(virtual_stage::StageTierDimensions {
+                        width: obj.get("width")?.as_f64()?,
+                        height: obj.get("height")?.as_f64()?,
+                    })
                 };
-                let xlarge = parse_dims("xlarge");
-                let large = parse_dims("large");
-                let standard = parse_dims("standard");
+                let (xlarge, large, standard) = (parse_dims("xlarge"), parse_dims("large"), parse_dims("standard"));
                 let state_clone = Arc::clone(&state);
                 let out_clone = out_tx.clone();
                 tokio::spawn(async move {
                     let ds = Arc::clone(&state_clone.desktop_stage);
                     let (changed, snap) = tokio::task::spawn_blocking(move || {
-                        let Ok(mut guard) = ds.lock() else {
-                            return (Vec::new(), json!(null));
-                        };
+                        let Ok(mut guard) = ds.lock() else { return (Vec::new(), json!(null)); };
                         if guard.has_pending_workspace() {
                             return (Vec::new(), json!(null));
                         }
-                        let changed = guard.update_font_tier_config(tier, xlarge, large, standard);
-                        let snap = guard.snapshot_json();
-                        (changed, snap)
+                        (guard.update_font_tier_config(tier, xlarge, large, standard), guard.snapshot_json())
                     })
                     .await
                     .unwrap_or_else(|_| (Vec::new(), json!(null)));
-                    if !changed.is_empty() {
-                        sync_stage_bounds_to_active_streams(&state_clone, &changed).await;
-                    }
-                    let _ = out_clone.send(json!({
-                        "type": "remote-window-stage-layout-state",
-                        "payload": {
-                            "requestId": request_id,
-                            "stage": snap,
-                        }
-                    }));
+                    emit_stage_layout_state(&state_clone, &out_clone, request_id, changed, snap).await;
                 });
             }
             "remote-window-shortcuts-get-request" => {
-                let request_id = payload
-                    .get("requestId")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
+                let request_id = payload.get("requestId").and_then(Value::as_str).unwrap_or("").to_string();
                 let out_clone = out_tx.clone();
                 tokio::spawn(async move {
                     let stored = tokio::task::spawn_blocking(|| {
-                        let home = std::env::var("HOME").ok()?;
-                        let path = std::path::PathBuf::from(home).join(".zterm").join("remote-window-shortcuts.json");
-                        let raw = std::fs::read_to_string(path).ok()?;
-                        serde_json::from_str::<serde_json::Value>(&raw).ok()
+                        serde_json::from_str::<Value>(&std::fs::read_to_string(shortcuts_file_path()?).ok()?).ok()
                     })
                     .await
                     .ok()
                     .flatten();
-                    let items = stored
-                        .as_ref()
-                        .and_then(|v| v.get("items"))
-                        .cloned()
-                        .unwrap_or_else(|| json!([]));
-                    let updated_at = stored
-                        .as_ref()
-                        .and_then(|v| v.get("updatedAt"))
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(0);
+                    let items = stored.as_ref().and_then(|v| v.get("items")).cloned().unwrap_or_else(|| json!([]));
+                    let updated_at = stored.as_ref().and_then(|v| v.get("updatedAt")).and_then(Value::as_u64).unwrap_or(0);
                     let _ = out_clone.send(json!({
                         "type": "remote-window-shortcuts-state",
-                        "payload": {
-                            "requestId": request_id,
-                            "items": items,
-                            "updatedAt": updated_at,
-                        }
+                        "payload": { "requestId": request_id, "items": items, "updatedAt": updated_at }
                     }));
                 });
             }
             "remote-window-shortcuts-sync-request" => {
-                let request_id = payload
-                    .get("requestId")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
+                let request_id = payload.get("requestId").and_then(Value::as_str).unwrap_or("").to_string();
                 let items = payload.get("items").cloned().unwrap_or_else(|| json!([]));
-                let updated_at = payload
-                    .get("updatedAt")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or_else(|| {
-                        std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_millis() as u64)
-                            .unwrap_or(0)
-                    });
+                let updated_at = payload.get("updatedAt").and_then(Value::as_u64).unwrap_or_else(|| {
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0)
+                });
                 let out_clone = out_tx.clone();
                 tokio::spawn(async move {
                     let items_for_write = items.clone();
                     let _ = tokio::task::spawn_blocking(move || {
-                        let Ok(home) = std::env::var("HOME") else { return; };
-                        let dir = std::path::PathBuf::from(home).join(".zterm");
-                        let _ = std::fs::create_dir_all(&dir);
-                        let path = dir.join("remote-window-shortcuts.json");
-                        let doc = json!({
-                            "items": items_for_write,
-                            "updatedAt": updated_at,
-                        });
-                        if let Ok(text) = serde_json::to_string_pretty(&doc) {
+                        let Some(path) = shortcuts_file_path() else { return; };
+                        if let Some(dir) = path.parent() {
+                            let _ = std::fs::create_dir_all(dir);
+                        }
+                        if let Ok(text) = serde_json::to_string_pretty(&json!({ "items": items_for_write, "updatedAt": updated_at })) {
                             let _ = std::fs::write(path, text);
                         }
                     })
                     .await;
                     let _ = out_clone.send(json!({
                         "type": "remote-window-shortcuts-state",
-                        "payload": {
-                            "requestId": request_id,
-                            "items": items,
-                            "updatedAt": updated_at,
-                        }
+                        "payload": { "requestId": request_id, "items": items, "updatedAt": updated_at }
                     }));
                 });
             }
             "remote-window-input" => {
                 if let Ok(input_payload) = serde_json::from_value::<RemoteWindowInputEventPayload>(payload) {
-                    let seq = envelope
-                        .get("control")
-                        .and_then(|c| c.get("sequence"))
-                        .and_then(|s| s.as_str())
-                        .map(|s| s.to_string());
+                    let seq = envelope.pointer("/control/sequence").and_then(Value::as_str).map(str::to_string);
                     // Preserve wire order relative to focus and resize commands.
                     handle_remote_input_envelope(conn_id, None, &state, &out_tx, input_payload, seq).await;
                 }
@@ -1307,41 +1145,21 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         let current_cc = zterm_clipboard::change_count();
                         if let Some(b64) = clip.image_png_base64 {
                             let sig = zterm_clipboard::image_signature(&b64);
-                            {
-                                let last_sig = state_clone.last_written_clipboard_sig.lock().unwrap();
-                                let last_cc = state_clone.last_written_clipboard_change_count.lock().unwrap();
-                                if last_sig.as_deref() == Some(sig.as_str()) && *last_cc == Some(current_cc) {
-                                    return;
-                                }
+                            if is_recent_clipboard_echo(&state_clone, &sig, current_cc) {
+                                return;
                             }
                             match zterm_clipboard::write_png_base64(&b64) {
-                                Ok(true) => {
-                                    let cc = zterm_clipboard::change_count();
-                                    *state_clone.last_written_clipboard_sig.lock().unwrap() = Some(sig);
-                                    *state_clone.last_written_clipboard_change_count.lock().unwrap() = Some(cc);
-                                    tracing::info!(b64_len = b64.len(), change_count = cc, "remote-clipboard-set wrote png image");
-                                }
-                                Ok(false) => {
-                                    tracing::warn!(b64_len = b64.len(), "remote-clipboard-set write_png_base64 returned false");
-                                }
-                                Err(err) => {
-                                    tracing::warn!(error = %err, b64_len = b64.len(), "remote-clipboard-set write_png_base64 failed");
-                                }
+                                Ok(true) => record_clipboard_write(&state_clone, sig),
+                                Ok(false) => tracing::warn!(b64_len = b64.len(), "remote-clipboard-set write_png_base64 returned false"),
+                                Err(err) => tracing::warn!(error = %err, b64_len = b64.len(), "remote-clipboard-set write_png_base64 failed"),
                             }
                         } else if let Some(text) = clip.text {
                             let sig = zterm_clipboard::text_signature(&text);
-                            {
-                                let last_sig = state_clone.last_written_clipboard_sig.lock().unwrap();
-                                let last_cc = state_clone.last_written_clipboard_change_count.lock().unwrap();
-                                if last_sig.as_deref() == Some(sig.as_str()) && *last_cc == Some(current_cc) {
-                                    return;
-                                }
+                            if is_recent_clipboard_echo(&state_clone, &sig, current_cc) {
+                                return;
                             }
                             if zterm_clipboard::write_text(&text) {
-                                let cc = zterm_clipboard::change_count();
-                                *state_clone.last_written_clipboard_sig.lock().unwrap() = Some(sig);
-                                *state_clone.last_written_clipboard_change_count.lock().unwrap() = Some(cc);
-                                tracing::info!(text_len = text.len(), change_count = cc, "remote-clipboard-set wrote text");
+                                record_clipboard_write(&state_clone, sig);
                             } else {
                                 tracing::warn!(text_len = text.len(), "remote-clipboard-set write_text returned false");
                             }
@@ -1354,116 +1172,43 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     let tx = out_tx.clone();
                     let state_clone = Arc::clone(&state);
                     tokio::task::spawn_blocking(move || {
+                        let last_written = state_clone.last_written_clipboard_sig.lock().unwrap().clone();
                         if zterm_clipboard::is_transient_paste_active() {
-                            let last_written = state_clone.last_written_clipboard_sig.lock().unwrap().clone();
-                            let _ = tx.send(json!({
-                                "type": "remote-clipboard-data",
-                                "payload": RemoteClipboardDataPayload {
-                                    request_id: Some(req.request_id),
-                                    signature: last_written.unwrap_or_default(),
-                                    text: None,
-                                    image_png_base64: None,
-                                    unchanged: Some(true),
-                                },
-                            }));
+                            send_clipboard_data(&tx, req.request_id, last_written.unwrap_or_default(), None, None, Some(true));
                             return;
                         }
-                        // Explicit user reads are text only and do not participate in
-                        // echo suppression. Never expose a transient paste above.
                         if req.explicit_text == Some(true) {
                             let text = zterm_clipboard::read_text();
-                            let signature = text.as_deref().map(zterm_clipboard::text_signature).unwrap_or_default();
-                            let _ = tx.send(json!({
-                                "type": "remote-clipboard-data",
-                                "payload": RemoteClipboardDataPayload {
-                                    request_id: Some(req.request_id),
-                                    signature,
-                                    text,
-                                    image_png_base64: None,
-                                    unchanged: None,
-                                },
-                            }));
+                            let sig = text.as_deref().map(zterm_clipboard::text_signature).unwrap_or_default();
+                            send_clipboard_data(&tx, req.request_id, sig, text, None, None);
                             return;
                         }
                         let current_cc = zterm_clipboard::change_count();
-                        let last_written = state_clone.last_written_clipboard_sig.lock().unwrap().clone();
                         let last_written_cc = *state_clone.last_written_clipboard_change_count.lock().unwrap();
                         if last_written_cc.is_some() && last_written_cc == Some(current_cc) {
-                            let _ = tx.send(json!({
-                                "type": "remote-clipboard-data",
-                                "payload": RemoteClipboardDataPayload {
-                                    request_id: Some(req.request_id),
-                                    signature: last_written.unwrap_or_default(),
-                                    text: None,
-                                    image_png_base64: None,
-                                    unchanged: Some(true),
-                                },
-                            }));
+                            send_clipboard_data(&tx, req.request_id, last_written.unwrap_or_default(), None, None, Some(true));
                             return;
                         }
+                        let is_unchanged_sig = |sig: &str| {
+                            req.last_signature.as_deref() == Some(sig) || last_written.as_deref() == Some(sig)
+                        };
                         if let Some(b64) = zterm_clipboard::read_png_base64() {
                             let sig = zterm_clipboard::image_signature(&b64);
-                            if req.last_signature.as_deref() == Some(sig.as_str()) || last_written.as_deref() == Some(sig.as_str()) {
-                                let _ = tx.send(json!({
-                                    "type": "remote-clipboard-data",
-                                    "payload": RemoteClipboardDataPayload {
-                                        request_id: Some(req.request_id),
-                                        signature: sig,
-                                        text: None,
-                                        image_png_base64: None,
-                                        unchanged: Some(true),
-                                    },
-                                }));
-                                return;
-                            }
-                            let _ = tx.send(json!({
-                                "type": "remote-clipboard-data",
-                                "payload": RemoteClipboardDataPayload {
-                                    request_id: Some(req.request_id),
-                                    signature: sig,
-                                    text: None,
-                                    image_png_base64: Some(b64),
-                                    unchanged: None,
-                                },
-                            }));
+                            let unchanged = is_unchanged_sig(&sig);
+                            send_clipboard_data(&tx, req.request_id, sig, None, (!unchanged).then_some(b64), unchanged.then_some(true));
                             return;
                         }
                         if let Some(text) = zterm_clipboard::read_text() {
                             let sig = zterm_clipboard::text_signature(&text);
-                            if req.last_signature.as_deref() == Some(sig.as_str()) || last_written.as_deref() == Some(sig.as_str()) {
-                                let _ = tx.send(json!({
-                                    "type": "remote-clipboard-data",
-                                    "payload": RemoteClipboardDataPayload {
-                                        request_id: Some(req.request_id),
-                                        signature: sig,
-                                        text: None,
-                                        image_png_base64: None,
-                                        unchanged: Some(true),
-                                    },
-                                }));
-                                return;
-                            }
-                            let _ = tx.send(json!({
-                                "type": "remote-clipboard-data",
-                                "payload": RemoteClipboardDataPayload {
-                                    request_id: Some(req.request_id),
-                                    signature: sig,
-                                    text: Some(text),
-                                    image_png_base64: None,
-                                    unchanged: None,
-                                },
-                            }));
+                            let unchanged = is_unchanged_sig(&sig);
+                            send_clipboard_data(&tx, req.request_id, sig, (!unchanged).then_some(text), None, unchanged.then_some(true));
                         }
                     });
                 }
             }
             "virtual-mic-start" => {
                 if let Ok(req) = serde_json::from_value::<VirtualMicStartPayload>(payload) {
-                    let vmic_state = state.vmic.start(&conn_owner_key, req.sample_rate);
-                    let _ = out_tx.send(json!({
-                        "type": "virtual-mic-state",
-                        "payload": vmic_state,
-                    }));
+                    let _ = out_tx.send(json!({ "type": "virtual-mic-state", "payload": state.vmic.start(&conn_owner_key, req.sample_rate) }));
                 }
             }
             "virtual-mic-audio" => {
@@ -1475,17 +1220,10 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 if let Some((key, code)) = held_ptt_key.take() {
                     state.input.inject(make_ptt_key_event("up", key, code));
                 }
-                let vmic_state = state.vmic.stop(&conn_owner_key);
-                let _ = out_tx.send(json!({
-                    "type": "virtual-mic-state",
-                    "payload": vmic_state,
-                }));
+                let _ = out_tx.send(json!({ "type": "virtual-mic-state", "payload": state.vmic.stop(&conn_owner_key) }));
             }
             "virtual-mic-ptt-down" => {
-                let ptt_key = payload
-                    .get("pttKey")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("right-option");
+                let ptt_key = payload.get("pttKey").and_then(Value::as_str).unwrap_or("right-option");
                 let (key, code) = map_ptt_key(ptt_key);
                 held_ptt_key = Some((key.clone(), code.clone()));
                 state.input.inject(make_ptt_key_event("down", key, code));
@@ -1495,26 +1233,14 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     state.input.inject(make_ptt_key_event("up", key, code));
                 }
             }
-            "remote-audio-start" => {
-                let guard = state.active_streams.lock().await;
-                for active in guard.values() {
+            "remote-audio-start" | "remote-audio-stop" => {
+                let active_flag = msg_type == "remote-audio-start";
+                for active in state.active_streams.lock().await.values() {
                     if active.owner_conn_id == conn_id {
-                        active.remote_audio_enabled.store(true, Ordering::Relaxed);
+                        active.remote_audio_enabled.store(active_flag, Ordering::Relaxed);
                         let _ = out_tx.send(json!({
                             "type": "remote-audio-state",
-                            "payload": { "active": true, "sampleRate": 24000 },
-                        }));
-                    }
-                }
-            }
-            "remote-audio-stop" => {
-                let guard = state.active_streams.lock().await;
-                for active in guard.values() {
-                    if active.owner_conn_id == conn_id {
-                        active.remote_audio_enabled.store(false, Ordering::Relaxed);
-                        let _ = out_tx.send(json!({
-                            "type": "remote-audio-state",
-                            "payload": { "active": false, "sampleRate": 24000 },
+                            "payload": { "active": active_flag, "sampleRate": 24000 },
                         }));
                     }
                 }
@@ -1957,68 +1683,186 @@ pub(crate) fn parse_app_window_target_id(tid: &str) -> Option<(i32, u32)> {
     Some((pid, wid))
 }
 
+async fn rebind_exclusive_shared_encoder(
+    state: &AppState,
+    old_key: encoder_pool::EncoderKey,
+    new_key: encoder_pool::EncoderKey,
+    busy_reason: &'static str,
+    missing_reason: &'static str,
+) -> Result<(Arc<zterm_capture_vt::CaptureVtSession>, encoder_pool::EncoderKey), &'static str> {
+    let mut encoders = state.shared_encoders.lock().await;
+    if old_key != new_key && encoders.get(&new_key).is_some_and(|c| c.subscriber_count() == 0) {
+        encoders.remove(&new_key);
+        state.shared_encoder_applied.lock().await.remove(&new_key);
+    }
+    let Some(cap) = encoders.get(&old_key).cloned() else {
+        return Err(missing_reason);
+    };
+    if cap.subscriber_count() > 1 || (old_key != new_key && encoders.contains_key(&new_key)) {
+        return Err(busy_reason);
+    }
+    if old_key != new_key {
+        encoders.remove(&old_key);
+        encoders.insert(new_key, Arc::clone(&cap));
+        let mut applied = state.shared_encoder_applied.lock().await;
+        if let Some(d) = applied.remove(&old_key) {
+            applied.insert(new_key, d);
+        }
+    }
+    Ok((cap, new_key))
+}
+
+async fn emit_stage_layout_state(
+    state: &Arc<AppState>,
+    out_tx: &mpsc::UnboundedSender<Value>,
+    request_id: String,
+    changed: Vec<(i32, u32, f64, f64, f64, f64)>,
+    stage: Value,
+) {
+    if !changed.is_empty() {
+        sync_stage_bounds_to_active_streams(state, &changed).await;
+    }
+    let _ = out_tx.send(json!({
+        "type": "remote-window-stage-layout-state",
+        "payload": { "requestId": request_id, "stage": stage }
+    }));
+}
+
+fn shortcuts_file_path() -> Option<std::path::PathBuf> {
+    Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".zterm").join("remote-window-shortcuts.json"))
+}
+
+fn is_recent_clipboard_echo(state: &AppState, sig: &str, current_cc: i64) -> bool {
+    state.last_written_clipboard_sig.lock().unwrap().as_deref() == Some(sig)
+        && *state.last_written_clipboard_change_count.lock().unwrap() == Some(current_cc)
+}
+
+fn record_clipboard_write(state: &AppState, sig: String) {
+    let cc = zterm_clipboard::change_count();
+    *state.last_written_clipboard_sig.lock().unwrap() = Some(sig);
+    *state.last_written_clipboard_change_count.lock().unwrap() = Some(cc);
+}
+
+fn send_clipboard_data(
+    tx: &mpsc::UnboundedSender<Value>,
+    request_id: String,
+    signature: String,
+    text: Option<String>,
+    image_png_base64: Option<String>,
+    unchanged: Option<bool>,
+) {
+    let _ = tx.send(json!({
+        "type": "remote-clipboard-data",
+        "payload": RemoteClipboardDataPayload {
+            request_id: Some(request_id),
+            signature,
+            text,
+            image_png_base64,
+            unchanged,
+        },
+    }));
+}
+
 pub(crate) fn resolve_media_paste_target_from_snapshots(
     stream_id: Option<&str>,
     target_id: Option<&str>,
     streams: &[PasteStreamSnapshot],
 ) -> Result<ResolvedMediaPasteTarget, String> {
+    use media_chips::{
+        clipboard_paste_target_chips, ClipboardPasteHotInput, PasteRouteAction, PasteRouteOutcome,
+        DEFAULT_CLIPBOARD_PASTE_COLD_POLICY,
+    };
+    use pipeline_runtime::ontology::CompositeChip as _;
+
     let sid = stream_id.map(str::trim).filter(|s| !s.is_empty());
     let tid = target_id.map(str::trim).filter(|s| !s.is_empty());
-    if let Some(sid) = sid {
-        if let Some(stream) = streams.iter().find(|s| s.stream_id == sid) {
-            if let Some(tid) = tid {
-                if tid.starts_with("desktop:") || (stream.target_id == tid && stream.target_id.starts_with("desktop:")) {
-                    return Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus);
-                }
-                if let Some(&(_, pid, wid)) = stream.staged_slots.iter().find(|(st, pid, _)| st == tid && *pid > 0) {
-                    return Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id: wid, verify_os_window: false });
-                }
-                if stream.target_id == tid && stream.encoder_target_pid > 0 {
-                    return Ok(ResolvedMediaPasteTarget::AppWindow { pid: stream.encoder_target_pid, window_id: stream.encoder_target_window_id, verify_os_window: false });
-                }
-                if let Some((pid, wid)) = parse_app_window_target_id(tid) {
-                    return Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id: wid, verify_os_window: true });
-                }
-                return Err(format!("remote-window target '{tid}' is not active in stream '{sid}'"));
-            }
-            if stream.focused_pid > 0 {
-                return Ok(ResolvedMediaPasteTarget::AppWindow { pid: stream.focused_pid, window_id: stream.focused_window_id, verify_os_window: false });
-            }
-            if let Some(&(_, pid, wid)) = stream.staged_slots.iter().find(|(_, pid, _)| *pid > 0) {
-                return Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id: wid, verify_os_window: false });
-            }
-            if stream.encoder_target_pid > 0 {
-                return Ok(ResolvedMediaPasteTarget::AppWindow { pid: stream.encoder_target_pid, window_id: stream.encoder_target_window_id, verify_os_window: false });
-            }
-            return Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus);
+    let matched_stream = sid.and_then(|id| streams.iter().find(|s| s.stream_id == id));
+    let target_is_desktop = tid.is_some_and(|t| t.starts_with("desktop:"));
+    let parsed_candidate = tid.and_then(parse_app_window_target_id).unwrap_or((0, 0));
+
+    let (desktop_eligible, active_candidate) = match (matched_stream, sid, tid) {
+        (Some(stream), Some(_), Some(t)) => {
+            let desk = target_is_desktop || (stream.target_id == t && stream.target_id.starts_with("desktop:"));
+            let win = stream
+                .staged_slots
+                .iter()
+                .find(|(st, pid, _)| st == t && *pid > 0)
+                .map(|&(_, pid, wid)| (pid, wid))
+                .or_else(|| {
+                    (stream.target_id == t && stream.encoder_target_pid > 0)
+                        .then_some((stream.encoder_target_pid, stream.encoder_target_window_id))
+                })
+                .unwrap_or((0, 0));
+            (desk, win)
         }
-        if let Some((pid, wid)) = tid.and_then(parse_app_window_target_id) {
-            return Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id: wid, verify_os_window: true });
+        (Some(stream), Some(_), None) => {
+            let win = (stream.focused_pid > 0)
+                .then_some((stream.focused_pid, stream.focused_window_id))
+                .or_else(|| stream.staged_slots.iter().find(|(_, p, _)| *p > 0).map(|&(_, p, w)| (p, w)))
+                .or_else(|| (stream.encoder_target_pid > 0).then_some((stream.encoder_target_pid, stream.encoder_target_window_id)))
+                .unwrap_or((0, 0));
+            (false, win)
         }
-        return Err(format!("remote-window stream '{sid}' is not active"));
+        (None, Some(_), _) => (false, (0, 0)),
+        (_, None, Some(t)) => {
+            let desk = target_is_desktop && streams.iter().any(|s| s.target_id.starts_with("desktop:"));
+            let win = streams
+                .iter()
+                .flat_map(|s| s.staged_slots.iter())
+                .find(|(st, pid, _)| st == t && *pid > 0)
+                .map(|&(_, pid, wid)| (pid, wid))
+                .unwrap_or((0, 0));
+            (desk, win)
+        }
+        (_, None, None) => {
+            let win = streams
+                .iter()
+                .flat_map(|s| s.staged_slots.iter())
+                .find(|(_, pid, _)| *pid > 0)
+                .map(|&(_, pid, wid)| (pid, wid))
+                .or_else(|| {
+                    streams
+                        .iter()
+                        .find(|s| s.encoder_target_pid > 0)
+                        .map(|s| (s.encoder_target_pid, s.encoder_target_window_id))
+                })
+                .unwrap_or((0, 0));
+            (false, win)
+        }
+    };
+
+    match clipboard_paste_target_chips()
+        .run(
+            &DEFAULT_CLIPBOARD_PASTE_COLD_POLICY,
+            ClipboardPasteHotInput {
+                active_candidate,
+                parsed_candidate,
+                has_stream_id: sid.is_some(),
+                stream_found: matched_stream.is_some(),
+                has_target_id: tid.is_some(),
+                target_is_desktop,
+                desktop_eligible,
+            },
+        )
+        .map_err(|e| e.to_string())?
+    {
+        PasteRouteOutcome::DesktopOrCurrentFocus => Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus),
+        PasteRouteOutcome::AppWindow { pid, window_id, verify_os_window } => {
+            Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id, verify_os_window })
+        }
+        PasteRouteOutcome::Rejected(PasteRouteAction::RejectTargetNotInStream) => {
+            Err(format!("remote-window target '{}' is not active in stream '{}'", tid.unwrap_or(""), sid.unwrap_or("")))
+        }
+        PasteRouteOutcome::Rejected(PasteRouteAction::RejectStreamNotActive) => {
+            Err(format!("remote-window stream '{}' is not active", sid.unwrap_or("")))
+        }
+        PasteRouteOutcome::Rejected(PasteRouteAction::RejectDesktopTargetNotActive) => {
+            Err(format!("desktop stream target '{}' is not active", tid.unwrap_or("")))
+        }
+        PasteRouteOutcome::Rejected(_) => {
+            Err(format!("remote-window target '{}' is not active", tid.unwrap_or("")))
+        }
     }
-    if let Some(tid) = tid {
-        if tid.starts_with("desktop:") {
-            if streams.iter().any(|s| s.target_id.starts_with("desktop:")) {
-                return Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus);
-            }
-            return Err(format!("desktop stream target '{tid}' is not active"));
-        }
-        if let Some(&(_, pid, wid)) = streams.iter().flat_map(|s| s.staged_slots.iter()).find(|(st, pid, _)| st == tid && *pid > 0) {
-            return Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id: wid, verify_os_window: false });
-        }
-        if let Some((pid, wid)) = parse_app_window_target_id(tid) {
-            return Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id: wid, verify_os_window: true });
-        }
-        return Err(format!("remote-window target '{tid}' is not active"));
-    }
-    if let Some(&(_, pid, wid)) = streams.iter().flat_map(|s| s.staged_slots.iter()).find(|(_, pid, _)| *pid > 0) {
-        return Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id: wid, verify_os_window: false });
-    }
-    if let Some(s) = streams.iter().find(|s| s.encoder_target_pid > 0) {
-        return Ok(ResolvedMediaPasteTarget::AppWindow { pid: s.encoder_target_pid, window_id: s.encoder_target_window_id, verify_os_window: false });
-    }
-    Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus)
 }
 
 fn resolve_media_paste_target(
@@ -2074,6 +1918,14 @@ mod paste_target_tests {
         assert_eq!(
             resolve_media_paste_target_from_snapshots(Some("rw-1"), Some("app-window:42:100"), &streams),
             Ok(ResolvedMediaPasteTarget::AppWindow { pid: 42, window_id: 100, verify_os_window: false })
+        );
+        assert_eq!(
+            resolve_media_paste_target_from_snapshots(Some("rw-1"), None, &streams),
+            Ok(ResolvedMediaPasteTarget::AppWindow { pid: 42, window_id: 100, verify_os_window: false })
+        );
+        assert_eq!(
+            resolve_media_paste_target_from_snapshots(Some("rw-stale"), Some("app-window:55:202"), &streams),
+            Ok(ResolvedMediaPasteTarget::AppWindow { pid: 55, window_id: 202, verify_os_window: true })
         );
         assert!(resolve_media_paste_target_from_snapshots(Some("rw-stale"), Some("desktop:main"), &streams).is_err());
         assert!(resolve_media_paste_target_from_snapshots(Some("rw-1"), Some("unknown-slot"), &streams).is_err());

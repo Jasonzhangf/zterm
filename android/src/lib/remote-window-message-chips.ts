@@ -197,14 +197,14 @@ export type RemoteWindowInputEnqueueAction =
   | 'coalesce-continuous-scroll'
   | 'store-continuous-sample';
 
-type RemoteWindowInputEnqueueRow = {
+export type RemoteWindowInputEnqueueRow = {
   readonly isContinuous: boolean;
   readonly canCoalesceScroll: boolean | undefined;
   readonly action: RemoteWindowInputEnqueueAction;
 };
 
 // @table:decisions module=remote_window_message_chips object=RemoteWindowInputEnqueuePlan
-export const REMOTE_WINDOW_INPUT_ENQUEUE_TABLE: readonly RemoteWindowInputEnqueueRow[] = [
+export const REMOTE_WINDOW_INPUT_ENQUEUE_TABLE: readonly RemoteWindowInputEnqueueRow[] = Object.freeze([
   {
     isContinuous: false,
     canCoalesceScroll: undefined,
@@ -219,8 +219,7 @@ export const REMOTE_WINDOW_INPUT_ENQUEUE_TABLE: readonly RemoteWindowInputEnqueu
     isContinuous: true,
     canCoalesceScroll: false,
     action: 'store-continuous-sample',
-  },
-];
+  },]);
 
 export interface RemoteWindowInputEnqueueChipInput {
   readonly sessionId: string;
@@ -237,8 +236,13 @@ export interface RemoteWindowInputEnqueueChipOutput {
   readonly control: RemoteWindowInputDeliveryControl;
 }
 
+export const REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT = Object.freeze({
+  table: REMOTE_WINDOW_INPUT_ENQUEUE_TABLE,
+  actionDeadlineMs: REMOTE_WINDOW_INPUT_ACTION_DEADLINE_MS,
+});
+
 export const REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS: CompositeChip<
-  undefined,
+  typeof REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT,
   RemoteWindowInputEnqueueChipInput,
   RemoteWindowInputEnqueueChipOutput
 > = bindTypedChips(
@@ -247,7 +251,7 @@ export const REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS: CompositeChip<
   'remote_window_input_enqueue_plan',
   [
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT,
       RemoteWindowInputEnqueueChipInput,
       {
         readonly isContinuous: boolean;
@@ -262,7 +266,7 @@ export const REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS: CompositeChip<
       'raw_remote_window_input',
       'classified_input_lane',
       'Pure',
-      (_ctx, input) => {
+      (ctx, input) => {
         const event = input.payload.event;
         const isContinuous =
           event.kind === 'scroll' || (event.kind === 'pointer' && event.phase === 'move');
@@ -276,7 +280,7 @@ export const REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS: CompositeChip<
             : {
                 deadlineMs:
                   input.payload.deadlineMs
-                  ?? sampledAtMs + REMOTE_WINDOW_INPUT_ACTION_DEADLINE_MS,
+                  ?? sampledAtMs + ctx.actionDeadlineMs,
               }),
         };
         const explicitSeq = (
@@ -312,7 +316,7 @@ export const REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT,
       {
         readonly isContinuous: boolean;
         readonly canCoalesceScroll: boolean;
@@ -327,8 +331,8 @@ export const REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS: CompositeChip<
       'classified_input_lane',
       'remote_window_input_enqueue_plan',
       'Pure',
-      (_ctx, classified) => {
-        const row = decideRow(REMOTE_WINDOW_INPUT_ENQUEUE_TABLE, (candidate) => (
+      (ctx, classified) => {
+        const row = decideRow(ctx.table, (candidate) => (
           candidate.isContinuous === classified.isContinuous
           && (
             candidate.canCoalesceScroll === undefined
@@ -377,7 +381,7 @@ export type RemoteWindowInputAckAction =
   | 'settle-failed-not-dispatched'
   | 'settle-failed-unconfirmed';
 
-type RemoteWindowInputAckRow = {
+export type RemoteWindowInputAckRow = {
   readonly sequenceMatchesInFlight: boolean;
   readonly payloadValid: boolean | undefined;
   readonly accepted: boolean | undefined;
@@ -387,7 +391,7 @@ type RemoteWindowInputAckRow = {
 };
 
 // @table:decisions module=remote_window_message_chips object=RemoteWindowInputAckDisposition
-export const REMOTE_WINDOW_INPUT_ACK_TABLE: readonly RemoteWindowInputAckRow[] = [
+export const REMOTE_WINDOW_INPUT_ACK_TABLE: readonly RemoteWindowInputAckRow[] = Object.freeze([
   {
     sequenceMatchesInFlight: false,
     payloadValid: undefined,
@@ -435,8 +439,7 @@ export const REMOTE_WINDOW_INPUT_ACK_TABLE: readonly RemoteWindowInputAckRow[] =
     canRetry: false,
     notDispatchedNack: false,
     action: 'settle-failed-unconfirmed',
-  },
-];
+  },]);
 
 export interface RemoteWindowInputAckChipInput {
   readonly inFlight: {
@@ -457,8 +460,14 @@ export interface RemoteWindowInputAckChipInput {
   readonly maxAttempts?: number;
 }
 
+export const REMOTE_WINDOW_INPUT_ACK_COLD_SLOT = Object.freeze({
+  table: REMOTE_WINDOW_INPUT_ACK_TABLE,
+  maxReliableAttempts: REMOTE_WINDOW_INPUT_RELIABLE_MAX_ATTEMPTS,
+  notDispatchedNackCodes: REMOTE_WINDOW_INPUT_NOT_DISPATCHED_NACK_CODES,
+});
+
 export const REMOTE_WINDOW_INPUT_ACK_CHIPS: CompositeChip<
-  undefined,
+  typeof REMOTE_WINDOW_INPUT_ACK_COLD_SLOT,
   RemoteWindowInputAckChipInput,
   RemoteWindowInputAckAction
 > = bindTypedChips(
@@ -467,7 +476,7 @@ export const REMOTE_WINDOW_INPUT_ACK_CHIPS: CompositeChip<
   'remote_window_input_ack_action',
   [
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_INPUT_ACK_COLD_SLOT,
       RemoteWindowInputAckChipInput,
       {
         readonly sequenceMatchesInFlight: boolean;
@@ -481,7 +490,7 @@ export const REMOTE_WINDOW_INPUT_ACK_CHIPS: CompositeChip<
       'remote_window_input_ack_frame',
       'verified_input_ack_facts',
       'Pure',
-      (_ctx, input) => {
+      (ctx, input) => {
         const inFlight = input.inFlight;
         const sequenceMatchesInFlight = Boolean(inFlight && inFlight.sequence === input.ackSequence);
         if (!sequenceMatchesInFlight || !inFlight) {
@@ -498,13 +507,13 @@ export const REMOTE_WINDOW_INPUT_ACK_CHIPS: CompositeChip<
           && input.ackTargetId === inFlight.targetId
           && (!input.carriesGeometry || inFlight.eventKind === 'window-resize')
           && (!input.ackTargetManifestId || input.ackTargetManifestId === inFlight.targetId);
-        const maxAttempts = input.maxAttempts ?? REMOTE_WINDOW_INPUT_RELIABLE_MAX_ATTEMPTS;
+        const maxAttempts = input.maxAttempts ?? ctx.maxReliableAttempts;
         const canRetry =
           !input.ackAccepted && Boolean(input.ackRetryable) && inFlight.attempt < maxAttempts;
         const notDispatchedNack = Boolean(
           !input.ackAccepted
           && input.ackErrorCode
-          && REMOTE_WINDOW_INPUT_NOT_DISPATCHED_NACK_CODES.has(input.ackErrorCode),
+          && ctx.notDispatchedNackCodes.has(input.ackErrorCode),
         );
         return {
           sequenceMatchesInFlight: true,
@@ -516,7 +525,7 @@ export const REMOTE_WINDOW_INPUT_ACK_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_INPUT_ACK_COLD_SLOT,
       {
         readonly sequenceMatchesInFlight: boolean;
         readonly payloadValid: boolean;
@@ -530,7 +539,7 @@ export const REMOTE_WINDOW_INPUT_ACK_CHIPS: CompositeChip<
       'verified_input_ack_facts',
       'remote_window_input_ack_action',
       'Pure',
-      (_ctx, facts) => decideRow(REMOTE_WINDOW_INPUT_ACK_TABLE, (row) => (
+      (ctx, facts) => decideRow(ctx.table, (row) => (
         row.sequenceMatchesInFlight === facts.sequenceMatchesInFlight
         && (row.payloadValid === undefined || row.payloadValid === facts.payloadValid)
         && (row.accepted === undefined || row.accepted === facts.accepted)
@@ -552,7 +561,7 @@ export type WorkspaceAtlasVerificationOutcome =
   | 'reject-atlas-mismatch'
   | 'accept-verified-atlas';
 
-type WorkspaceAtlasVerificationRow = {
+export type WorkspaceAtlasVerificationRow = {
   readonly hasWorkspacePreparation: boolean;
   readonly isCancelled: boolean | undefined;
   readonly hasValidEpoch: boolean | undefined;
@@ -562,7 +571,7 @@ type WorkspaceAtlasVerificationRow = {
 };
 
 // @table:decisions module=remote_window_message_chips object=RemoteWindowWorkspaceAtlasVerification
-export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE: readonly WorkspaceAtlasVerificationRow[] = [
+export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE: readonly WorkspaceAtlasVerificationRow[] = Object.freeze([
   {
     hasWorkspacePreparation: true,
     isCancelled: true,
@@ -626,8 +635,7 @@ export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE: readonly WorkspaceAtlas
     requiresAtlasVerify: true,
     atlasTopologyMatches: true,
     outcome: 'accept-verified-atlas',
-  },
-];
+  },]);
 
 export interface WorkspaceAtlasVerifyChipInput {
   readonly streamId: string;
@@ -646,7 +654,7 @@ export interface WorkspaceAtlasVerifyChipOutput {
 }
 
 export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS: CompositeChip<
-  undefined,
+  typeof REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE,
   WorkspaceAtlasVerifyChipInput,
   WorkspaceAtlasVerifyChipOutput
 > = bindTypedChips(
@@ -655,7 +663,7 @@ export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS: CompositeChip<
   'workspace_atlas_verification',
   [
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE,
       WorkspaceAtlasVerifyChipInput,
       {
         readonly hasWorkspacePreparation: boolean;
@@ -717,7 +725,7 @@ export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE,
       {
         readonly hasWorkspacePreparation: boolean;
         readonly isCancelled: boolean;
@@ -732,8 +740,8 @@ export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS: CompositeChip<
       'inspected_atlas_reply_facts',
       'workspace_atlas_verification',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE, (candidate) => (
+      (table, facts) => {
+        const row = decideRow(table, (candidate) => (
           candidate.hasWorkspacePreparation === facts.hasWorkspacePreparation
           && (candidate.isCancelled === undefined || candidate.isCancelled === facts.isCancelled)
           && (candidate.hasValidEpoch === undefined || candidate.hasValidEpoch === facts.hasValidEpoch)
@@ -773,14 +781,14 @@ export type RemoteWindowQualitySettleOutcome =
   | 'resolve-degraded-bitrate'
   | 'reject-quality-error';
 
-type RemoteWindowQualitySettleRow = {
+export type RemoteWindowQualitySettleRow = {
   readonly isApplied: boolean;
   readonly isDegradedUnknownBitrate: boolean | undefined;
   readonly outcome: RemoteWindowQualitySettleOutcome;
 };
 
 // @table:decisions module=remote_window_message_chips object=RemoteWindowQualitySettlePolicy
-export const REMOTE_WINDOW_QUALITY_SETTLE_TABLE: readonly RemoteWindowQualitySettleRow[] = [
+export const REMOTE_WINDOW_QUALITY_SETTLE_TABLE: readonly RemoteWindowQualitySettleRow[] = Object.freeze([
   {
     isApplied: true,
     isDegradedUnknownBitrate: undefined,
@@ -795,11 +803,10 @@ export const REMOTE_WINDOW_QUALITY_SETTLE_TABLE: readonly RemoteWindowQualitySet
     isApplied: false,
     isDegradedUnknownBitrate: false,
     outcome: 'reject-quality-error',
-  },
-];
+  },]);
 
 export const REMOTE_WINDOW_QUALITY_SETTLE_CHIPS: CompositeChip<
-  undefined,
+  typeof REMOTE_WINDOW_QUALITY_SETTLE_TABLE,
   Pick<RemoteWindowStreamQualityResultPayload, 'status'>,
   RemoteWindowQualitySettleOutcome
 > = bindTypedChips(
@@ -808,7 +815,7 @@ export const REMOTE_WINDOW_QUALITY_SETTLE_CHIPS: CompositeChip<
   'stream_quality_settle_outcome',
   [
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_QUALITY_SETTLE_TABLE,
       Pick<RemoteWindowStreamQualityResultPayload, 'status'>,
       { readonly isApplied: boolean; readonly isDegradedUnknownBitrate: boolean }
     >(
@@ -822,7 +829,7 @@ export const REMOTE_WINDOW_QUALITY_SETTLE_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof REMOTE_WINDOW_QUALITY_SETTLE_TABLE,
       { readonly isApplied: boolean; readonly isDegradedUnknownBitrate: boolean },
       RemoteWindowQualitySettleOutcome
     >(
@@ -830,7 +837,7 @@ export const REMOTE_WINDOW_QUALITY_SETTLE_CHIPS: CompositeChip<
       'classified_quality_status',
       'stream_quality_settle_outcome',
       'Pure',
-      (_ctx, facts) => decideRow(REMOTE_WINDOW_QUALITY_SETTLE_TABLE, (row) => (
+      (table, facts) => decideRow(table, (row) => (
         row.isApplied === facts.isApplied
         && (
           row.isDegradedUnknownBitrate === undefined

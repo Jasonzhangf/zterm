@@ -1,0 +1,1048 @@
+//! Compile-time 4-slot `#[compile_chips(typed)]` (`StaticChain::bind_chips`) circuits for
+//! `zterm-media-rs`: stream-start candidate preflight, capture-source admission, initial encoder
+//! bitrate budget, encoder-pool uplink allocation, near-square multi-window grid packing,
+//! desktop-stage registered cell bounds confirmation, desktop-stage grid geometry, stream
+//! switch-target arbitration, and remote-clipboard paste target routing.
+//!
+//! Strictly adheres to AppSDK Chip Spec §2.1, §2.4.1, §3 & §4.1:
+//! - Cold Input Slot (`&C`): frozen `@table:decisions` rules & numeric thresholds (zero `()` hollow Cold Slots).
+//! - Hot Input Slot (`I`): compact `Copy` value structs (`<= 32` bytes, zero heap clones or JSON DOM).
+//! - Intermediate & Output Ports: distinct domain types compiled via `#[compile_chips(typed)]`.
+
+use appsdk_chip_compiler::compile_chips;
+use appsdk_table_engine as table_engine;
+use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
+use std::ops::RangeInclusive;
+
+// ---------------------------------------------------------------------------
+// 1. Stream Candidate & Stage Preflight (`media.stream_start.candidate_preflight`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CandidatePreflightVerdict {
+    AdmitInteractive { use_stage: bool, candidate: bool },
+    AdmitOverview,
+    RejectInvalidCandidate(&'static str),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CandidatePreflightRule {
+    pub is_candidate: bool,
+    pub candidate_valid: Option<bool>,
+    pub is_overview: Option<bool>,
+    pub desktop_stage_enabled: Option<bool>,
+    pub verdict: CandidatePreflightVerdict,
+}
+
+// @table:decisions object=StreamCandidatePreflightPolicy module=media_chips
+pub const STREAM_CANDIDATE_PREFLIGHT_TABLE: &[CandidatePreflightRule] = &[
+    CandidatePreflightRule { is_candidate: true, candidate_valid: Some(false), is_overview: None, desktop_stage_enabled: None, verdict: CandidatePreflightVerdict::RejectInvalidCandidate("候选布局必须有独立请求和串流标识，且不能替换旧流。") },
+    CandidatePreflightRule { is_candidate: true, candidate_valid: Some(true), is_overview: Some(true), desktop_stage_enabled: None, verdict: CandidatePreflightVerdict::AdmitOverview },
+    CandidatePreflightRule { is_candidate: true, candidate_valid: Some(true), is_overview: Some(false), desktop_stage_enabled: Some(true), verdict: CandidatePreflightVerdict::AdmitInteractive { use_stage: true, candidate: true } },
+    CandidatePreflightRule { is_candidate: true, candidate_valid: Some(true), is_overview: Some(false), desktop_stage_enabled: Some(false), verdict: CandidatePreflightVerdict::AdmitInteractive { use_stage: false, candidate: true } },
+    CandidatePreflightRule { is_candidate: false, candidate_valid: None, is_overview: Some(true), desktop_stage_enabled: None, verdict: CandidatePreflightVerdict::AdmitOverview },
+    CandidatePreflightRule { is_candidate: false, candidate_valid: None, is_overview: Some(false), desktop_stage_enabled: Some(true), verdict: CandidatePreflightVerdict::AdmitInteractive { use_stage: true, candidate: false } },
+    CandidatePreflightRule { is_candidate: false, candidate_valid: None, is_overview: Some(false), desktop_stage_enabled: Some(false), verdict: CandidatePreflightVerdict::AdmitInteractive { use_stage: false, candidate: false } },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct CandidatePreflightColdPolicy {
+    pub rules: &'static [CandidatePreflightRule],
+}
+
+pub const DEFAULT_CANDIDATE_PREFLIGHT_COLD_POLICY: CandidatePreflightColdPolicy =
+    CandidatePreflightColdPolicy { rules: STREAM_CANDIDATE_PREFLIGHT_TABLE };
+
+#[derive(Debug, Clone, Copy)]
+pub struct CandidatePreflightHotInput {
+    pub is_overview: bool,
+    pub desktop_stage_enabled: bool,
+    pub has_attempt: bool,
+    pub attempt_matches_stream_id: bool,
+    pub stream_id_non_empty: bool,
+    pub request_id_non_empty: bool,
+    pub has_evict_stream_id: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CandidatePreflightFacts {
+    pub is_candidate: bool,
+    pub candidate_valid: bool,
+    pub is_overview: bool,
+    pub desktop_stage_enabled: bool,
+}
+
+fn chip_classify_candidate_preflight(
+    _cold: &CandidatePreflightColdPolicy,
+    hot: CandidatePreflightHotInput,
+) -> Result<CandidatePreflightFacts, String> {
+    let candidate_valid = hot.attempt_matches_stream_id
+        && hot.stream_id_non_empty
+        && hot.request_id_non_empty
+        && !hot.has_evict_stream_id;
+    Ok(CandidatePreflightFacts {
+        is_candidate: hot.has_attempt,
+        candidate_valid,
+        is_overview: hot.is_overview,
+        desktop_stage_enabled: hot.desktop_stage_enabled,
+    })
+}
+
+fn chip_decide_candidate_preflight(
+    cold: &CandidatePreflightColdPolicy,
+    facts: CandidatePreflightFacts,
+) -> Result<CandidatePreflightVerdict, String> {
+    let row = table_engine::find_rule(cold.rules, |r| {
+        r.is_candidate == facts.is_candidate
+            && r.candidate_valid.is_none_or(|v| v == facts.candidate_valid)
+            && r.is_overview.is_none_or(|v| v == facts.is_overview)
+            && r.desktop_stage_enabled.is_none_or(|v| v == facts.desktop_stage_enabled)
+    })
+    .map_err(str::to_string)?
+    .ok_or_else(|| "CANDIDATE_PREFLIGHT_NO_MATCH".to_string())?;
+    Ok(row.verdict)
+}
+
+#[compile_chips(typed)]
+pub fn candidate_preflight_chips() -> impl CompositeChip<
+    CandidatePreflightColdPolicy,
+    CandidatePreflightHotInput,
+    CandidatePreflightVerdict,
+> {
+    StaticChain::bind_chips(
+        "media.stream_start.candidate_preflight",
+        "preflight_input",
+        "preflight_verdict",
+        [
+            Chip::new("classify_candidate_preflight", "preflight_input", "preflight_facts", Effect::Pure, chip_classify_candidate_preflight),
+            Chip::new("decide_candidate_preflight", "preflight_facts", "preflight_verdict", Effect::Pure, chip_decide_candidate_preflight),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 2. Capture Source Admission (`media.stream_start.capture_source_admit`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureSourceKind {
+    Invalid,
+    VirtualDisplay,
+    PhysicalOrWindow,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CaptureSourceAdmissionRule {
+    pub kind: CaptureSourceKind,
+    pub has_extra_targets: Option<bool>,
+    pub rejection: Option<&'static str>,
+}
+
+// @table:decisions object=StreamCaptureSourceAdmissionPolicy module=media_chips
+pub const STREAM_CAPTURE_SOURCE_ADMISSION_TABLE: &[CaptureSourceAdmissionRule] = &[
+    CaptureSourceAdmissionRule { kind: CaptureSourceKind::Invalid, has_extra_targets: None, rejection: Some("来源 ID 无效。请刷新来源列表。") },
+    CaptureSourceAdmissionRule { kind: CaptureSourceKind::VirtualDisplay, has_extra_targets: Some(true), rejection: Some("触控扩展屏仅支持单一交互目标，不能同时选择其他窗口。") },
+    CaptureSourceAdmissionRule { kind: CaptureSourceKind::VirtualDisplay, has_extra_targets: Some(false), rejection: None },
+    CaptureSourceAdmissionRule { kind: CaptureSourceKind::PhysicalOrWindow, has_extra_targets: None, rejection: None },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct CaptureSourceAdmissionColdPolicy {
+    pub rules: &'static [CaptureSourceAdmissionRule],
+}
+
+pub const DEFAULT_CAPTURE_SOURCE_ADMISSION_COLD_POLICY: CaptureSourceAdmissionColdPolicy =
+    CaptureSourceAdmissionColdPolicy { rules: STREAM_CAPTURE_SOURCE_ADMISSION_TABLE };
+
+#[derive(Debug, Clone, Copy)]
+pub struct CaptureSourceAdmissionHotInput {
+    pub kind: CaptureSourceKind,
+    pub selected_target_count: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CaptureSourceAdmissionFacts {
+    pub kind: CaptureSourceKind,
+    pub has_extra_targets: bool,
+}
+
+fn chip_classify_capture_source(
+    _cold: &CaptureSourceAdmissionColdPolicy,
+    hot: CaptureSourceAdmissionHotInput,
+) -> Result<CaptureSourceAdmissionFacts, String> {
+    Ok(CaptureSourceAdmissionFacts {
+        kind: hot.kind,
+        has_extra_targets: hot.selected_target_count != 0,
+    })
+}
+
+fn chip_decide_capture_source(
+    cold: &CaptureSourceAdmissionColdPolicy,
+    facts: CaptureSourceAdmissionFacts,
+) -> Result<Option<&'static str>, String> {
+    let row = table_engine::find_rule(cold.rules, |r| {
+        r.kind == facts.kind && r.has_extra_targets.is_none_or(|v| v == facts.has_extra_targets)
+    })
+    .map_err(str::to_string)?
+    .ok_or_else(|| "CAPTURE_SOURCE_ADMISSION_NO_MATCH".to_string())?;
+    Ok(row.rejection)
+}
+
+#[compile_chips(typed)]
+pub fn capture_source_admission_chips() -> impl CompositeChip<
+    CaptureSourceAdmissionColdPolicy,
+    CaptureSourceAdmissionHotInput,
+    Option<&'static str>,
+> {
+    StaticChain::bind_chips(
+        "media.stream_start.capture_source_admit",
+        "capture_source_input",
+        "capture_source_rejection",
+        [
+            Chip::new("classify_capture_source", "capture_source_input", "capture_source_facts", Effect::Pure, chip_classify_capture_source),
+            Chip::new("decide_capture_source", "capture_source_facts", "capture_source_rejection", Effect::Pure, chip_decide_capture_source),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 3. Initial Encoder Bitrate Budget (`media.stream_start.initial_budget`)
+// ---------------------------------------------------------------------------
+
+pub type InitialBudgetFloorRow = (bool, RangeInclusive<u64>, u32);
+
+#[derive(Debug, Clone, Copy)]
+pub struct InitialBudgetColdPolicy<'a> {
+    pub floors: &'a [InitialBudgetFloorRow],
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct InitialBudgetHotInput {
+    pub workspace: bool,
+    pub pixels: u64,
+    pub requested_bps: u32,
+    pub limit_bps: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ResolvedFloorBudget {
+    pub floor_bps: u32,
+    pub requested_bps: u32,
+    pub limit_bps: u32,
+}
+
+fn chip_lookup_initial_floor(
+    cold: &InitialBudgetColdPolicy<'_>,
+    hot: InitialBudgetHotInput,
+) -> Result<ResolvedFloorBudget, String> {
+    let floor = table_engine::find_rule(cold.floors, |r| r.0 == hot.workspace && r.1.contains(&hot.pixels))
+        .map_err(str::to_string)?
+        .ok_or_else(|| "INITIAL_BUDGET_FLOOR_NO_MATCH".to_string())?
+        .2;
+    Ok(ResolvedFloorBudget { floor_bps: floor, requested_bps: hot.requested_bps, limit_bps: hot.limit_bps })
+}
+
+fn chip_clamp_initial_bitrate(
+    _cold: &InitialBudgetColdPolicy<'_>,
+    resolved: ResolvedFloorBudget,
+) -> Result<u32, String> {
+    Ok(resolved.requested_bps.clamp(resolved.floor_bps.min(resolved.limit_bps), resolved.limit_bps))
+}
+
+#[compile_chips(typed)]
+pub fn initial_budget_chips<'a>() -> impl CompositeChip<InitialBudgetColdPolicy<'a>, InitialBudgetHotInput, u32> {
+    StaticChain::bind_chips(
+        "media.stream_start.initial_budget",
+        "budget_request",
+        "initial_bitrate_bps",
+        [
+            Chip::new("lookup_initial_floor", "budget_request", "resolved_floor", Effect::Pure, chip_lookup_initial_floor),
+            Chip::new("clamp_initial_bitrate", "resolved_floor", "initial_bitrate_bps", Effect::Pure, chip_clamp_initial_bitrate),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 4. Encoder Pool Uplink Scaling (`media.encoder_pool.uplink_scale`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UplinkAllocationMode {
+    KeepRequested,
+    ScaleProportionalWithFloor,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct UplinkAllocationRule {
+    pub exceeds_host_uplink: bool,
+    pub mode: UplinkAllocationMode,
+}
+
+// @table:decisions object=EncoderUplinkAllocationPolicy module=media_chips
+pub const ENCODER_UPLINK_ALLOCATION_TABLE: &[UplinkAllocationRule] = &[
+    UplinkAllocationRule { exceeds_host_uplink: false, mode: UplinkAllocationMode::KeepRequested },
+    UplinkAllocationRule { exceeds_host_uplink: true, mode: UplinkAllocationMode::ScaleProportionalWithFloor },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct EncoderUplinkColdPolicy {
+    pub rules: &'static [UplinkAllocationRule],
+    pub min_encoder_bitrate_bps: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct EncoderUplinkHotInput {
+    pub demand_bitrate_bps: u32,
+    pub total_demanded_bps: u64,
+    pub max_uplink_bps: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ClassifiedUplinkDemand {
+    pub mode: UplinkAllocationMode,
+    pub demand_bitrate_bps: u32,
+    pub total_demanded_bps: u64,
+    pub max_uplink_bps: u32,
+}
+
+fn chip_classify_uplink_demand(
+    cold: &EncoderUplinkColdPolicy,
+    hot: EncoderUplinkHotInput,
+) -> Result<ClassifiedUplinkDemand, String> {
+    let exceeds = hot.total_demanded_bps > hot.max_uplink_bps as u64;
+    let row = table_engine::find_rule(cold.rules, |r| r.exceeds_host_uplink == exceeds)
+        .map_err(str::to_string)?
+        .ok_or_else(|| "UPLINK_ALLOCATION_NO_MATCH".to_string())?;
+    Ok(ClassifiedUplinkDemand {
+        mode: row.mode,
+        demand_bitrate_bps: hot.demand_bitrate_bps,
+        total_demanded_bps: hot.total_demanded_bps,
+        max_uplink_bps: hot.max_uplink_bps,
+    })
+}
+
+fn chip_compute_allocated_bitrate(
+    cold: &EncoderUplinkColdPolicy,
+    classified: ClassifiedUplinkDemand,
+) -> Result<u32, String> {
+    match classified.mode {
+        UplinkAllocationMode::KeepRequested => Ok(classified.demand_bitrate_bps),
+        UplinkAllocationMode::ScaleProportionalWithFloor => {
+            let scaled = ((classified.demand_bitrate_bps as u64)
+                .saturating_mul(classified.max_uplink_bps as u64)
+                / classified.total_demanded_bps.max(1)) as u32;
+            Ok(scaled.max(cold.min_encoder_bitrate_bps).min(classified.demand_bitrate_bps))
+        }
+    }
+}
+
+#[compile_chips(typed)]
+pub fn encoder_uplink_scale_chips() -> impl CompositeChip<EncoderUplinkColdPolicy, EncoderUplinkHotInput, u32> {
+    StaticChain::bind_chips(
+        "media.encoder_pool.uplink_scale",
+        "uplink_demand",
+        "allocated_bitrate_bps",
+        [
+            Chip::new("classify_uplink_demand", "uplink_demand", "classified_uplink", Effect::Pure, chip_classify_uplink_demand),
+            Chip::new("compute_allocated_bitrate", "classified_uplink", "allocated_bitrate_bps", Effect::Pure, chip_compute_allocated_bitrate),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 5. Near-Square Multi-Window Grid Packing (`media.virtual_stage.near_square_grid`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct SquarePackRule {
+    pub window_count: usize,
+    pub cols: usize,
+    pub rows: usize,
+}
+
+// @table:decisions object=MultiWindowSquarePackPolicy module=media_chips
+#[cfg_attr(not(test), allow(dead_code))]
+pub const MULTI_WINDOW_SQUARE_PACK_TABLE: &[SquarePackRule] = &[
+    SquarePackRule { window_count: 1, cols: 1, rows: 1 },
+    SquarePackRule { window_count: 2, cols: 2, rows: 1 },
+    SquarePackRule { window_count: 3, cols: 2, rows: 2 },
+    SquarePackRule { window_count: 4, cols: 2, rows: 2 },
+    SquarePackRule { window_count: 5, cols: 3, rows: 2 },
+    SquarePackRule { window_count: 6, cols: 3, rows: 2 },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct NearSquareGridColdPolicy {
+    pub rules: &'static [SquarePackRule],
+    pub unified_cell_aspect: f64,
+    pub aspect_tolerance: f64,
+    pub aspect_penalty_weight: f64,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub const DEFAULT_NEAR_SQUARE_GRID_COLD_POLICY: NearSquareGridColdPolicy = NearSquareGridColdPolicy {
+    rules: MULTI_WINDOW_SQUARE_PACK_TABLE,
+    unified_cell_aspect: 10.0 / 12.0,
+    aspect_tolerance: 0.05,
+    aspect_penalty_weight: 0.35,
+};
+
+#[derive(Debug, Clone, Copy)]
+pub struct NearSquareGridHotInput {
+    pub window_count: usize,
+    pub cell_w: f64,
+    pub cell_h: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct NormalizedGridQuery {
+    pub n: usize,
+    pub safe_w: f64,
+    pub safe_h: f64,
+    pub table_hit: Option<(usize, usize)>,
+}
+
+fn chip_lookup_canonical_grid(
+    cold: &NearSquareGridColdPolicy,
+    hot: NearSquareGridHotInput,
+) -> Result<NormalizedGridQuery, String> {
+    let n = hot.window_count.max(1);
+    let safe_w = hot.cell_w.max(1.0);
+    let safe_h = hot.cell_h.max(1.0);
+    let is_unified = (safe_w / safe_h - cold.unified_cell_aspect).abs() < cold.aspect_tolerance;
+    let table_hit = if is_unified {
+        table_engine::find_rule(cold.rules, |r| r.window_count == n)
+            .map_err(str::to_string)?
+            .map(|r| (r.cols, r.rows))
+    } else {
+        None
+    };
+    Ok(NormalizedGridQuery { n, safe_w, safe_h, table_hit })
+}
+
+fn chip_score_fallback_grid(
+    cold: &NearSquareGridColdPolicy,
+    query: NormalizedGridQuery,
+) -> Result<(usize, usize), String> {
+    if let Some(grid) = query.table_hit {
+        return Ok(grid);
+    }
+    let (mut best_cols, mut best_rows, mut best_score) = (1usize, query.n, f64::INFINITY);
+    for cols in 1..=query.n {
+        let rows = (query.n + cols - 1) / cols;
+        let (total_w, total_h) = ((cols as f64) * query.safe_w, (rows as f64) * query.safe_h);
+        let score = total_w * total_h * (1.0 + cold.aspect_penalty_weight * (total_w / total_h).ln().abs());
+        if score < best_score {
+            (best_score, best_cols, best_rows) = (score, cols, rows);
+        }
+    }
+    Ok((best_cols, best_rows))
+}
+
+#[compile_chips(typed)]
+pub fn near_square_grid_chips() -> impl CompositeChip<NearSquareGridColdPolicy, NearSquareGridHotInput, (usize, usize)> {
+    StaticChain::bind_chips(
+        "media.virtual_stage.near_square_grid",
+        "grid_query",
+        "grid_dimensions",
+        [
+            Chip::new("lookup_canonical_grid", "grid_query", "normalized_grid_query", Effect::Pure, chip_lookup_canonical_grid),
+            Chip::new("score_fallback_grid", "normalized_grid_query", "grid_dimensions", Effect::Pure, chip_score_fallback_grid),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 6. Registered Cell Bounds Confirmation (`media.virtual_stage.bounds_confirm`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegisteredBoundsDisposition {
+    AcceptObserved,
+    RestoreOnceAndVerify,
+    RejectPlacement,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct RegisteredBoundsConfirmRule {
+    pub fits_cell: bool,
+    pub is_selected: bool,
+    pub disposition: RegisteredBoundsDisposition,
+}
+
+// @table:decisions object=RegisteredCellBoundsConfirmPolicy module=media_chips
+pub const REGISTERED_CELL_BOUNDS_CONFIRM_TABLE: &[RegisteredBoundsConfirmRule] = &[
+    RegisteredBoundsConfirmRule { fits_cell: true, is_selected: true, disposition: RegisteredBoundsDisposition::AcceptObserved },
+    RegisteredBoundsConfirmRule { fits_cell: true, is_selected: false, disposition: RegisteredBoundsDisposition::AcceptObserved },
+    RegisteredBoundsConfirmRule { fits_cell: false, is_selected: true, disposition: RegisteredBoundsDisposition::RestoreOnceAndVerify },
+    RegisteredBoundsConfirmRule { fits_cell: false, is_selected: false, disposition: RegisteredBoundsDisposition::RejectPlacement },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct RegisteredBoundsConfirmColdPolicy {
+    pub rules: &'static [RegisteredBoundsConfirmRule],
+}
+
+pub const DEFAULT_REGISTERED_BOUNDS_CONFIRM_COLD_POLICY: RegisteredBoundsConfirmColdPolicy =
+    RegisteredBoundsConfirmColdPolicy { rules: REGISTERED_CELL_BOUNDS_CONFIRM_TABLE };
+
+#[derive(Debug, Clone, Copy)]
+pub struct RegisteredBoundsConfirmHotInput {
+    pub fits_cell: bool,
+    pub is_selected: bool,
+}
+
+fn chip_normalize_bounds_facts(
+    _cold: &RegisteredBoundsConfirmColdPolicy,
+    hot: RegisteredBoundsConfirmHotInput,
+) -> Result<(bool, bool), String> {
+    Ok((hot.fits_cell, hot.is_selected))
+}
+
+fn chip_decide_bounds_disposition(
+    cold: &RegisteredBoundsConfirmColdPolicy,
+    facts: (bool, bool),
+) -> Result<RegisteredBoundsDisposition, String> {
+    let row = table_engine::find_rule(cold.rules, |r| (r.fits_cell, r.is_selected) == facts)
+        .map_err(str::to_string)?
+        .ok_or_else(|| "REGISTERED_BOUNDS_CONFIRM_NO_MATCH".to_string())?;
+    Ok(row.disposition)
+}
+
+#[compile_chips(typed)]
+pub fn registered_bounds_confirm_chips() -> impl CompositeChip<
+    RegisteredBoundsConfirmColdPolicy,
+    RegisteredBoundsConfirmHotInput,
+    RegisteredBoundsDisposition,
+> {
+    StaticChain::bind_chips(
+        "media.virtual_stage.bounds_confirm",
+        "bounds_observation",
+        "bounds_disposition",
+        [
+            Chip::new("normalize_bounds_facts", "bounds_observation", "bounds_facts", Effect::Pure, chip_normalize_bounds_facts),
+            Chip::new("decide_bounds_disposition", "bounds_facts", "bounds_disposition", Effect::Pure, chip_decide_bounds_disposition),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 7. Desktop Stage Grid & Font-Tier Geometry (`media.virtual_stage.grid_geometry`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StageFontTierSpec {
+    pub wire_name: &'static str,
+    pub aliases: &'static [&'static str],
+    pub default_width: f64,
+    pub default_height: f64,
+}
+
+// @table:decisions object=DesktopStageGeometryPolicy module=media_chips
+pub const STAGE_FONT_TIER_TABLE: &[StageFontTierSpec] = &[
+    StageFontTierSpec { wire_name: "xlarge", aliases: &["xlarge", "xl", "1:1", "特大"], default_width: 400.0, default_height: 480.0 },
+    StageFontTierSpec { wire_name: "large", aliases: &["large", "l", "1.5:1", "大"], default_width: 600.0, default_height: 720.0 },
+    StageFontTierSpec { wire_name: "standard", aliases: &["standard", "std", "medium", "m", "2:1", "标准"], default_width: 900.0, default_height: 1000.0 },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct StageGeometryColdPolicy {
+    pub tiers: &'static [StageFontTierSpec],
+    pub top_menu_margin: f64,
+    pub bottom_margin: f64,
+    pub tile_gap: f64,
+    pub min_window_size: f64,
+    pub min_usable_w: f64,
+    pub min_usable_h: f64,
+    pub min_slot_w: f64,
+    pub max_slot_w: f64,
+    pub min_slot_h: f64,
+    pub max_slot_h: f64,
+    pub bounds_match_eps: f64,
+    pub layout_drift_eps: f64,
+    pub poll_drift_eps: f64,
+    pub settle_min_w: f64,
+    pub settle_min_h: f64,
+}
+
+pub const DEFAULT_STAGE_GEOMETRY_COLD_POLICY: StageGeometryColdPolicy = StageGeometryColdPolicy {
+    tiers: STAGE_FONT_TIER_TABLE,
+    top_menu_margin: 38.0,
+    bottom_margin: 4.0,
+    tile_gap: 8.0,
+    min_window_size: 120.0,
+    min_usable_w: 360.0,
+    min_usable_h: 320.0,
+    min_slot_w: 240.0,
+    max_slot_w: 2400.0,
+    min_slot_h: 288.0,
+    max_slot_h: 2880.0,
+    bounds_match_eps: 4.0,
+    layout_drift_eps: 2.0,
+    poll_drift_eps: 1.5,
+    settle_min_w: 200.0,
+    settle_min_h: 160.0,
+};
+
+#[derive(Debug, Clone, Copy)]
+pub struct StageGridGeometryHotInput {
+    pub main_w: f64,
+    pub main_h: f64,
+    pub desired_w: f64,
+    pub desired_h: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct UsableStageCanvas {
+    pub usable_w: f64,
+    pub usable_h: f64,
+    pub desired_w: f64,
+    pub desired_h: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ScaledStageSlot {
+    pub usable_w: f64,
+    pub usable_h: f64,
+    pub slot_w: f64,
+    pub slot_h: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StageGridMetrics {
+    pub slot_w: f64,
+    pub slot_h: f64,
+    pub cols_per_row: usize,
+    pub rows: usize,
+}
+
+fn chip_compute_usable_stage_canvas(
+    cold: &StageGeometryColdPolicy,
+    hot: StageGridGeometryHotInput,
+) -> Result<UsableStageCanvas, String> {
+    let _ = cold.tiers.first().ok_or("STAGE_FONT_TIER_TABLE_EMPTY")?;
+    Ok(UsableStageCanvas {
+        usable_w: hot.main_w.max(cold.min_usable_w),
+        usable_h: (hot.main_h - cold.top_menu_margin - cold.bottom_margin).max(cold.min_usable_h),
+        desired_w: hot.desired_w,
+        desired_h: hot.desired_h,
+    })
+}
+
+fn chip_scale_stage_slot_dimensions(
+    cold: &StageGeometryColdPolicy,
+    canvas: UsableStageCanvas,
+) -> Result<ScaledStageSlot, String> {
+    let (mut slot_w, mut slot_h) = (canvas.desired_w.max(cold.min_slot_w), canvas.desired_h.max(cold.min_slot_h));
+    if slot_w > canvas.usable_w || slot_h > canvas.usable_h {
+        let scale = (canvas.usable_w / slot_w).min(canvas.usable_h / slot_h);
+        slot_w = (slot_w * scale).floor().max(cold.min_slot_w);
+        slot_h = (slot_h * scale).floor().max(cold.min_slot_h);
+    }
+    Ok(ScaledStageSlot { usable_w: canvas.usable_w, usable_h: canvas.usable_h, slot_w, slot_h })
+}
+
+fn chip_pack_stage_grid_counts(
+    cold: &StageGeometryColdPolicy,
+    scaled: ScaledStageSlot,
+) -> Result<StageGridMetrics, String> {
+    let cols_per_row = ((scaled.usable_w + cold.tile_gap) / (scaled.slot_w + cold.tile_gap)).floor().max(1.0) as usize;
+    let rows = ((scaled.usable_h + cold.tile_gap) / (scaled.slot_h + cold.tile_gap)).floor().max(1.0) as usize;
+    Ok(StageGridMetrics { slot_w: scaled.slot_w, slot_h: scaled.slot_h, cols_per_row, rows })
+}
+
+#[compile_chips(typed)]
+pub fn stage_grid_geometry_chips() -> impl CompositeChip<
+    StageGeometryColdPolicy,
+    StageGridGeometryHotInput,
+    StageGridMetrics,
+> {
+    StaticChain::bind_chips(
+        "media.virtual_stage.grid_geometry",
+        "stage_bounds",
+        "stage_grid_metrics",
+        [
+            Chip::new("compute_usable_stage_canvas", "stage_bounds", "usable_canvas", Effect::Pure, chip_compute_usable_stage_canvas),
+            Chip::new("scale_stage_slot_dimensions", "usable_canvas", "scaled_slot", Effect::Pure, chip_scale_stage_slot_dimensions),
+            Chip::new("pack_stage_grid_counts", "scaled_slot", "stage_grid_metrics", Effect::Pure, chip_pack_stage_grid_counts),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 8. Stream Switch-Target / Update-Focus Arbitration (`media.switch_target.arbitrate`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SwitchTargetPlan {
+    Reject(&'static str),
+    RoiFocusExisting,
+    DesktopStageSourceRect,
+    FullDesktopSourceRect,
+    DirectWindowFilterSwitch,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SwitchTargetRule {
+    pub pending_workspace: Option<bool>,
+    pub missing_window_capture: Option<bool>,
+    pub display_boundary: Option<bool>,
+    pub can_roi_focus: Option<bool>,
+    pub old_is_workspace_or_attempt: Option<bool>,
+    pub can_stage_rect: Option<bool>,
+    pub is_full_desktop_target: Option<bool>,
+    pub plan: SwitchTargetPlan,
+}
+
+// @table:decisions object=StreamSwitchTargetPolicy module=media_chips
+pub const STREAM_SWITCH_TARGET_TABLE: &[SwitchTargetRule] = &[
+    SwitchTargetRule { pending_workspace: Some(true), missing_window_capture: None, display_boundary: None, can_roi_focus: None, old_is_workspace_or_attempt: None, can_stage_rect: None, is_full_desktop_target: None, plan: SwitchTargetPlan::Reject("workspace_placement_pending") },
+    SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(true), display_boundary: None, can_roi_focus: None, old_is_workspace_or_attempt: None, can_stage_rect: None, is_full_desktop_target: None, plan: SwitchTargetPlan::Reject("app_window_capture_unavailable") },
+    SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(false), display_boundary: Some(true), can_roi_focus: None, old_is_workspace_or_attempt: None, can_stage_rect: None, is_full_desktop_target: None, plan: SwitchTargetPlan::Reject("display_switch_requires_start_v2") },
+    SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(false), display_boundary: Some(false), can_roi_focus: Some(true), old_is_workspace_or_attempt: None, can_stage_rect: None, is_full_desktop_target: None, plan: SwitchTargetPlan::RoiFocusExisting },
+    SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(false), display_boundary: Some(false), can_roi_focus: Some(false), old_is_workspace_or_attempt: Some(true), can_stage_rect: None, is_full_desktop_target: None, plan: SwitchTargetPlan::Reject("workspace_membership_requires_start_v2") },
+    SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(false), display_boundary: Some(false), can_roi_focus: Some(false), old_is_workspace_or_attempt: Some(false), can_stage_rect: Some(true), is_full_desktop_target: None, plan: SwitchTargetPlan::DesktopStageSourceRect },
+    SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(false), display_boundary: Some(false), can_roi_focus: Some(false), old_is_workspace_or_attempt: Some(false), can_stage_rect: Some(false), is_full_desktop_target: Some(true), plan: SwitchTargetPlan::FullDesktopSourceRect },
+    SwitchTargetRule { pending_workspace: Some(false), missing_window_capture: Some(false), display_boundary: Some(false), can_roi_focus: Some(false), old_is_workspace_or_attempt: Some(false), can_stage_rect: Some(false), is_full_desktop_target: Some(false), plan: SwitchTargetPlan::DirectWindowFilterSwitch },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct SwitchTargetColdPolicy {
+    pub rules: &'static [SwitchTargetRule],
+}
+
+pub const DEFAULT_SWITCH_TARGET_COLD_POLICY: SwitchTargetColdPolicy =
+    SwitchTargetColdPolicy { rules: STREAM_SWITCH_TARGET_TABLE };
+
+#[derive(Debug, Clone, Copy)]
+pub struct SwitchTargetHotInput {
+    pub is_update_focus: bool,
+    pub already_in_capture: bool,
+    pub pending_workspace: bool,
+    pub window_capture_available: bool,
+    pub target_has_window_id: bool,
+    pub has_valid_window_target: bool,
+    pub is_full_desktop_target: bool,
+    pub old_is_display: bool,
+    pub new_is_display: bool,
+    pub old_is_workspace_or_attempt: bool,
+    pub desktop_stage_enabled: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SwitchTargetFacts {
+    pub pending_workspace: bool,
+    pub missing_window_capture: bool,
+    pub display_boundary: bool,
+    pub can_roi_focus: bool,
+    pub old_is_workspace_or_attempt: bool,
+    pub can_stage_rect: bool,
+    pub is_full_desktop_target: bool,
+}
+
+fn chip_classify_switch_target(
+    _cold: &SwitchTargetColdPolicy,
+    hot: SwitchTargetHotInput,
+) -> Result<SwitchTargetFacts, String> {
+    Ok(SwitchTargetFacts {
+        pending_workspace: hot.pending_workspace,
+        missing_window_capture: !hot.window_capture_available && hot.target_has_window_id,
+        display_boundary: hot.old_is_display || hot.new_is_display,
+        can_roi_focus: hot.already_in_capture && hot.is_update_focus && hot.has_valid_window_target,
+        old_is_workspace_or_attempt: hot.old_is_workspace_or_attempt,
+        can_stage_rect: hot.desktop_stage_enabled && hot.has_valid_window_target,
+        is_full_desktop_target: hot.is_full_desktop_target,
+    })
+}
+
+fn chip_decide_switch_target_plan(
+    cold: &SwitchTargetColdPolicy,
+    facts: SwitchTargetFacts,
+) -> Result<SwitchTargetPlan, String> {
+    let row = table_engine::find_rule(cold.rules, |r| {
+        r.pending_workspace.is_none_or(|v| v == facts.pending_workspace)
+            && r.missing_window_capture.is_none_or(|v| v == facts.missing_window_capture)
+            && r.display_boundary.is_none_or(|v| v == facts.display_boundary)
+            && r.can_roi_focus.is_none_or(|v| v == facts.can_roi_focus)
+            && r.old_is_workspace_or_attempt.is_none_or(|v| v == facts.old_is_workspace_or_attempt)
+            && r.can_stage_rect.is_none_or(|v| v == facts.can_stage_rect)
+            && r.is_full_desktop_target.is_none_or(|v| v == facts.is_full_desktop_target)
+    })
+    .map_err(str::to_string)?
+    .ok_or_else(|| "SWITCH_TARGET_PLAN_NO_MATCH".to_string())?;
+    Ok(row.plan)
+}
+
+#[compile_chips(typed)]
+pub fn stream_switch_target_chips() -> impl CompositeChip<SwitchTargetColdPolicy, SwitchTargetHotInput, SwitchTargetPlan> {
+    StaticChain::bind_chips(
+        "media.switch_target.arbitrate",
+        "switch_request",
+        "switch_plan",
+        [
+            Chip::new("classify_switch_target", "switch_request", "switch_facts", Effect::Pure, chip_classify_switch_target),
+            Chip::new("decide_switch_target_plan", "switch_facts", "switch_plan", Effect::Pure, chip_decide_switch_target_plan),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 9. Remote Clipboard Paste Target Routing (`media.clipboard.paste_route`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasteRouteAction {
+    DesktopOrFocus,
+    UseActiveWindow,
+    UseParsedWindowVerified,
+    RejectTargetNotInStream,
+    RejectStreamNotActive,
+    RejectDesktopTargetNotActive,
+    RejectTargetNotActive,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ClipboardPasteTargetRule {
+    pub has_stream_id: bool,
+    pub stream_found: bool,
+    pub has_target_id: Option<bool>,
+    pub target_is_desktop: Option<bool>,
+    pub desktop_eligible: Option<bool>,
+    pub has_active_window: Option<bool>,
+    pub has_parsed_window: Option<bool>,
+    pub action: PasteRouteAction,
+}
+
+// @table:decisions object=ClipboardPasteTargetPolicy module=media_chips
+pub const CLIPBOARD_PASTE_TARGET_TABLE: &[ClipboardPasteTargetRule] = &[
+    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(true), has_active_window: None, has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
+    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(false), has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
+    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(false), has_active_window: Some(false), has_parsed_window: Some(true), action: PasteRouteAction::UseParsedWindowVerified },
+    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(false), has_active_window: Some(false), has_parsed_window: Some(false), action: PasteRouteAction::RejectTargetNotInStream },
+    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
+    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(false), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
+    ClipboardPasteTargetRule { has_stream_id: true, stream_found: false, has_target_id: None, target_is_desktop: None, desktop_eligible: None, has_active_window: None, has_parsed_window: Some(true), action: PasteRouteAction::UseParsedWindowVerified },
+    ClipboardPasteTargetRule { has_stream_id: true, stream_found: false, has_target_id: None, target_is_desktop: None, desktop_eligible: None, has_active_window: None, has_parsed_window: Some(false), action: PasteRouteAction::RejectStreamNotActive },
+    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(true), desktop_eligible: Some(true), has_active_window: None, has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
+    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(true), desktop_eligible: Some(false), has_active_window: None, has_parsed_window: None, action: PasteRouteAction::RejectDesktopTargetNotActive },
+    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(false), desktop_eligible: None, has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
+    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(false), desktop_eligible: None, has_active_window: Some(false), has_parsed_window: Some(true), action: PasteRouteAction::UseParsedWindowVerified },
+    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(false), desktop_eligible: None, has_active_window: Some(false), has_parsed_window: Some(false), action: PasteRouteAction::RejectTargetNotActive },
+    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
+    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(false), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct ClipboardPasteColdPolicy {
+    pub rules: &'static [ClipboardPasteTargetRule],
+}
+
+pub const DEFAULT_CLIPBOARD_PASTE_COLD_POLICY: ClipboardPasteColdPolicy =
+    ClipboardPasteColdPolicy { rules: CLIPBOARD_PASTE_TARGET_TABLE };
+
+#[derive(Debug, Clone, Copy)]
+pub struct ClipboardPasteHotInput {
+    pub active_candidate: (i32, u32),
+    pub parsed_candidate: (i32, u32),
+    pub has_stream_id: bool,
+    pub stream_found: bool,
+    pub has_target_id: bool,
+    pub target_is_desktop: bool,
+    pub desktop_eligible: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ClassifiedPasteFacts {
+    pub active_candidate: (i32, u32),
+    pub parsed_candidate: (i32, u32),
+    pub has_stream_id: bool,
+    pub stream_found: bool,
+    pub has_target_id: bool,
+    pub target_is_desktop: bool,
+    pub desktop_eligible: bool,
+    pub has_active_window: bool,
+    pub has_parsed_window: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasteRouteOutcome {
+    DesktopOrCurrentFocus,
+    AppWindow { pid: i32, window_id: u32, verify_os_window: bool },
+    Rejected(PasteRouteAction),
+}
+
+fn chip_classify_clipboard_paste_facts(
+    _cold: &ClipboardPasteColdPolicy,
+    hot: ClipboardPasteHotInput,
+) -> Result<ClassifiedPasteFacts, String> {
+    Ok(ClassifiedPasteFacts {
+        active_candidate: hot.active_candidate,
+        parsed_candidate: hot.parsed_candidate,
+        has_stream_id: hot.has_stream_id,
+        stream_found: hot.has_stream_id && hot.stream_found,
+        has_target_id: hot.has_target_id,
+        target_is_desktop: hot.has_target_id && hot.target_is_desktop,
+        desktop_eligible: hot.desktop_eligible,
+        has_active_window: hot.active_candidate.0 > 0,
+        has_parsed_window: hot.has_target_id && hot.parsed_candidate.0 > 0,
+    })
+}
+
+fn chip_decide_clipboard_paste_route(
+    cold: &ClipboardPasteColdPolicy,
+    facts: ClassifiedPasteFacts,
+) -> Result<PasteRouteOutcome, String> {
+    let row = table_engine::find_rule(cold.rules, |r| {
+        r.has_stream_id == facts.has_stream_id
+            && r.stream_found == facts.stream_found
+            && r.has_target_id.is_none_or(|v| v == facts.has_target_id)
+            && r.target_is_desktop.is_none_or(|v| v == facts.target_is_desktop)
+            && r.desktop_eligible.is_none_or(|v| v == facts.desktop_eligible)
+            && r.has_active_window.is_none_or(|v| v == facts.has_active_window)
+            && r.has_parsed_window.is_none_or(|v| v == facts.has_parsed_window)
+    })
+    .map_err(str::to_string)?
+    .ok_or_else(|| "CLIPBOARD_PASTE_TARGET_NO_MATCH".to_string())?;
+    Ok(match row.action {
+        PasteRouteAction::DesktopOrFocus => PasteRouteOutcome::DesktopOrCurrentFocus,
+        PasteRouteAction::UseActiveWindow => PasteRouteOutcome::AppWindow {
+            pid: facts.active_candidate.0,
+            window_id: facts.active_candidate.1,
+            verify_os_window: false,
+        },
+        PasteRouteAction::UseParsedWindowVerified => PasteRouteOutcome::AppWindow {
+            pid: facts.parsed_candidate.0,
+            window_id: facts.parsed_candidate.1,
+            verify_os_window: true,
+        },
+        reject => PasteRouteOutcome::Rejected(reject),
+    })
+}
+
+#[compile_chips(typed)]
+pub fn clipboard_paste_target_chips() -> impl CompositeChip<
+    ClipboardPasteColdPolicy,
+    ClipboardPasteHotInput,
+    PasteRouteOutcome,
+> {
+    StaticChain::bind_chips(
+        "media.clipboard.paste_route",
+        "paste_query",
+        "paste_outcome",
+        [
+            Chip::new("classify_clipboard_paste_facts", "paste_query", "paste_facts", Effect::Pure, chip_classify_clipboard_paste_facts),
+            Chip::new("decide_clipboard_paste_route", "paste_facts", "paste_outcome", Effect::Pure, chip_decide_clipboard_paste_route),
+        ],
+    )
+}
+
+pub fn inspect_all_media_chips() -> [Inspection; 9] {
+    [
+        candidate_preflight_chips().inspect(),
+        capture_source_admission_chips().inspect(),
+        initial_budget_chips::<'static>().inspect(),
+        encoder_uplink_scale_chips().inspect(),
+        near_square_grid_chips().inspect(),
+        registered_bounds_confirm_chips().inspect(),
+        stage_grid_geometry_chips().inspect(),
+        stream_switch_target_chips().inspect(),
+        clipboard_paste_target_chips().inspect(),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_chips_enforce_compact_hot_ports_and_cold_table_swap() {
+        assert!(std::mem::size_of::<CandidatePreflightHotInput>() <= 32);
+        assert!(std::mem::size_of::<CaptureSourceAdmissionHotInput>() <= 32);
+        assert!(std::mem::size_of::<InitialBudgetHotInput>() <= 32);
+        assert!(std::mem::size_of::<EncoderUplinkHotInput>() <= 32);
+        assert!(std::mem::size_of::<NearSquareGridHotInput>() <= 32);
+        assert!(std::mem::size_of::<RegisteredBoundsConfirmHotInput>() <= 16);
+        assert!(std::mem::size_of::<StageGridGeometryHotInput>() <= 32);
+        assert!(std::mem::size_of::<UsableStageCanvas>() <= 32);
+        assert!(std::mem::size_of::<ScaledStageSlot>() <= 32);
+        assert!(std::mem::size_of::<SwitchTargetHotInput>() <= 16);
+        assert!(std::mem::size_of::<SwitchTargetFacts>() <= 16);
+        assert!(std::mem::size_of::<ClipboardPasteHotInput>() <= 32);
+        assert!(std::mem::size_of::<ClassifiedPasteFacts>() <= 32);
+
+        // Cold-Table swap on near_square_grid_chips flips 4-window layout from (2,2) to (4,1)
+        let hot_grid = NearSquareGridHotInput { window_count: 4, cell_w: 900.0, cell_h: 1080.0 };
+        assert_eq!(near_square_grid_chips().run(&DEFAULT_NEAR_SQUARE_GRID_COLD_POLICY, hot_grid).unwrap(), (2, 2));
+        static HORIZONTAL_RIBBON_RULES: &[SquarePackRule] = &[SquarePackRule { window_count: 4, cols: 4, rows: 1 }];
+        let ribbon_cold = NearSquareGridColdPolicy { rules: HORIZONTAL_RIBBON_RULES, ..DEFAULT_NEAR_SQUARE_GRID_COLD_POLICY };
+        assert_eq!(near_square_grid_chips().run(&ribbon_cold, hot_grid).unwrap(), (4, 1));
+
+        // Cold-Table swap on registered_bounds_confirm_chips flips unselected drift disposition
+        let drift_hot = RegisteredBoundsConfirmHotInput { fits_cell: false, is_selected: false };
+        assert_eq!(
+            registered_bounds_confirm_chips().run(&DEFAULT_REGISTERED_BOUNDS_CONFIRM_COLD_POLICY, drift_hot).unwrap(),
+            RegisteredBoundsDisposition::RejectPlacement
+        );
+        static STRICT_RESTORE_ALL_RULES: &[RegisteredBoundsConfirmRule] = &[
+            RegisteredBoundsConfirmRule { fits_cell: false, is_selected: false, disposition: RegisteredBoundsDisposition::RestoreOnceAndVerify },
+        ];
+        assert_eq!(
+            registered_bounds_confirm_chips().run(&RegisteredBoundsConfirmColdPolicy { rules: STRICT_RESTORE_ALL_RULES }, drift_hot).unwrap(),
+            RegisteredBoundsDisposition::RestoreOnceAndVerify
+        );
+
+        // Cold-Table swap on stage_grid_geometry_chips flips grid capacity via tile_gap
+        let stage_hot = StageGridGeometryHotInput { main_w: 1808.0, main_h: 1042.0, desired_w: 900.0, desired_h: 1000.0 };
+        assert_eq!(stage_grid_geometry_chips().run(&DEFAULT_STAGE_GEOMETRY_COLD_POLICY, stage_hot).unwrap().cols_per_row, 2);
+        let wide_gap_cold = StageGeometryColdPolicy { tile_gap: 64.0, ..DEFAULT_STAGE_GEOMETRY_COLD_POLICY };
+        assert_eq!(stage_grid_geometry_chips().run(&wide_gap_cold, stage_hot).unwrap().cols_per_row, 1);
+
+        // Cold-Table swap on stream_switch_target_chips flips stage switch to direct filter switch
+        let switch_hot = SwitchTargetHotInput {
+            is_update_focus: false,
+            already_in_capture: false,
+            pending_workspace: false,
+            window_capture_available: true,
+            target_has_window_id: true,
+            has_valid_window_target: true,
+            is_full_desktop_target: false,
+            old_is_display: false,
+            new_is_display: false,
+            old_is_workspace_or_attempt: false,
+            desktop_stage_enabled: true,
+        };
+        assert_eq!(
+            stream_switch_target_chips().run(&DEFAULT_SWITCH_TARGET_COLD_POLICY, switch_hot).unwrap(),
+            SwitchTargetPlan::DesktopStageSourceRect
+        );
+        static FORCE_DIRECT_FILTER_RULES: &[SwitchTargetRule] = &[
+            SwitchTargetRule { pending_workspace: None, missing_window_capture: None, display_boundary: None, can_roi_focus: None, old_is_workspace_or_attempt: None, can_stage_rect: None, is_full_desktop_target: None, plan: SwitchTargetPlan::DirectWindowFilterSwitch },
+        ];
+        assert_eq!(
+            stream_switch_target_chips().run(&SwitchTargetColdPolicy { rules: FORCE_DIRECT_FILTER_RULES }, switch_hot).unwrap(),
+            SwitchTargetPlan::DirectWindowFilterSwitch
+        );
+
+        // Cold-Table swap on clipboard_paste_target_chips flips stale-stream parsed fallback to rejection
+        let paste_hot = ClipboardPasteHotInput {
+            active_candidate: (0, 0),
+            parsed_candidate: (42, 100),
+            has_stream_id: true,
+            stream_found: false,
+            has_target_id: true,
+            target_is_desktop: false,
+            desktop_eligible: false,
+        };
+        assert_eq!(
+            clipboard_paste_target_chips().run(&DEFAULT_CLIPBOARD_PASTE_COLD_POLICY, paste_hot).unwrap(),
+            PasteRouteOutcome::AppWindow { pid: 42, window_id: 100, verify_os_window: true }
+        );
+        static STRICT_ACTIVE_STREAM_ONLY_RULES: &[ClipboardPasteTargetRule] = &[
+            ClipboardPasteTargetRule { has_stream_id: true, stream_found: false, has_target_id: None, target_is_desktop: None, desktop_eligible: None, has_active_window: None, has_parsed_window: None, action: PasteRouteAction::RejectStreamNotActive },
+        ];
+        assert_eq!(
+            clipboard_paste_target_chips().run(&ClipboardPasteColdPolicy { rules: STRICT_ACTIVE_STREAM_ONLY_RULES }, paste_hot).unwrap(),
+            PasteRouteOutcome::Rejected(PasteRouteAction::RejectStreamNotActive)
+        );
+    }
+}

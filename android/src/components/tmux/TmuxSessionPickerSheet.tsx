@@ -29,11 +29,11 @@ import {
   shouldAutoRefreshTmuxPicker,
 } from './tmux-session-picker-rows';
 import {
-  TMUX_PICKER_CREATE_ADMISSION_CHIPS,
-  TMUX_PICKER_REFRESH_ADMISSION_CHIPS,
-  TMUX_PICKER_RENAME_ROUTE_CHIPS,
-  TMUX_PICKER_ROW_PROJECTION_CHIPS,
-} from './tmux-session-picker-chips';
+  decideTmuxPickerCreateAdmission,
+  decideTmuxPickerRefreshAdmission,
+  decideTmuxPickerRenameRoute,
+  decideTmuxPickerRowProjection,
+} from './tmux-session-picker-policy';
 import { AmbientButton, AmbientInput } from '../ambient';
 
 interface TmuxSessionPickerSheetProps {
@@ -224,7 +224,7 @@ export function TmuxSessionPickerSheet({
     const discoveryTarget = { ...selectedTarget, terminalBackend: undefined };
     const relayHostId = getTargetRelayHostId(discoveryTarget);
     const canUseRelayTransport = relayEnabled && Boolean(relayHostId) && hasRelayRtcEndpointCandidate(selectedTarget);
-    const admission = TMUX_PICKER_REFRESH_ADMISSION_CHIPS.run(undefined, {
+    const admission = decideTmuxPickerRefreshAdmission({
       bridgeHost: discoveryTarget.bridgeHost,
       authToken: discoveryTarget.authToken,
       relayEnabled,
@@ -297,7 +297,7 @@ export function TmuxSessionPickerSheet({
   ]);
 
   const handleCreateSession = async (backend = newSessionBackend) => {
-    const createPlan = TMUX_PICKER_CREATE_ADMISSION_CHIPS.run(undefined, {
+    const createPlan = decideTmuxPickerCreateAdmission({
       bridgeHost: selectedTarget.bridgeHost,
       canUseRelayTransport: selectedTargetCanUseRelayTransport,
       rawSessionName: newSessionName,
@@ -373,7 +373,7 @@ export function TmuxSessionPickerSheet({
 
   const submitRename = (nextName: string) => {
     const target = renameTarget;
-    const renamePlan = TMUX_PICKER_RENAME_ROUTE_CHIPS.run(undefined, {
+    const renamePlan = decideTmuxPickerRenameRoute({
       target,
       rawNextName: nextName,
     });
@@ -874,7 +874,7 @@ export function TmuxSessionPickerSheet({
             const { sessionName } = row;
             const selected = selectedSessions.includes(sessionName);
             const active = row.openTab?.id === activeTabId;
-            const rowView = TMUX_PICKER_ROW_PROJECTION_CHIPS.run(undefined, {
+            const rowView = decideTmuxPickerRowProjection({
               remotePresent: row.remotePresent,
               hasOpenTab: Boolean(row.openTab),
               isActiveTab: active,

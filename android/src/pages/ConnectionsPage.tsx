@@ -58,12 +58,12 @@ import {
   type ServerUsageRecord,
 } from './connections-page-helpers';
 import {
-  CONNECTIONS_STREAM_CATALOG_POST_LOAD_CHIPS,
-  CONNECTIONS_STREAM_MACHINE_ACTIVATION_CHIPS,
-  CONNECTIONS_WORKSPACE_PICKER_BACK_CHIPS,
-  CONNECTIONS_WORKSPACE_PICKER_CONTENT_CHIPS,
-  CONNECTIONS_WORKSPACE_TARGET_ADMISSION_CHIPS,
-} from './connections-page-chips';
+  decideConnectionsStreamCatalogPostLoad,
+  decideConnectionsStreamMachineActivation,
+  decideConnectionsWorkspacePickerBack,
+  decideConnectionsWorkspacePickerContent,
+  decideConnectionsWorkspaceTargetAdmission,
+} from './connections-page-policy';
 import { useConnectionsHostHealthProbe } from './useConnectionsHostHealthProbe';
 import { ConnectionsWorkspacePickerSection } from './ConnectionsWorkspacePickerSection';
 import { ConnectionsSavedServersSection } from './ConnectionsSavedServersSection';
@@ -400,7 +400,7 @@ export function ConnectionsPage({
     shouldReloadBoundCatalog: boolean,
     fallbackSelectWhenUnprepared: boolean,
   ) => {
-    const effectPlan = CONNECTIONS_STREAM_MACHINE_ACTIVATION_CHIPS.run(undefined, {
+    const effectPlan = decideConnectionsStreamMachineActivation({
       hasSessionId: Boolean(machine.sessionId),
       shouldReloadBoundCatalog,
       canPrepareHost: Boolean(machine.host && onPrepareStreamHost),
@@ -497,7 +497,7 @@ export function ConnectionsPage({
       setStreamTargetSnapshot({ sessionId, targets: response.targets });
       if (workspacePicker) return;
 
-      const decision = CONNECTIONS_STREAM_CATALOG_POST_LOAD_CHIPS.run(undefined, {
+      const decision = decideConnectionsStreamCatalogPostLoad({
         sessionAvailable: currentCatalogSessionRef.current === sessionId,
         sessionId,
         hostKey: resolvedStreamMachine?.key || sessionId,
@@ -681,7 +681,7 @@ export function ConnectionsPage({
   };
 
   const backWorkspacePicker = () => {
-    const destination = CONNECTIONS_WORKSPACE_PICKER_BACK_CHIPS.run(undefined, {
+    const destination = decideConnectionsWorkspacePickerBack({
       hasSource: Boolean(source),
       hasVirtualCandidate: Boolean(workspaceVirtualCandidate),
     });
@@ -711,7 +711,7 @@ export function ConnectionsPage({
   }, [workspacePicker, sourceId, source]);
 
   const chooseWorkspacePickerKind = (host: Host, selectedKind: 'tui' | WorkspaceStreamTargetKind) => {
-    const action = CONNECTIONS_WORKSPACE_PICKER_CONTENT_CHIPS.run(undefined, {
+    const action = decideConnectionsWorkspacePickerContent({
       selectedKind,
       canListWorkspaceSessions: Boolean(onListWorkspaceSessions),
       activeSourceSessionCount: sourceSessions.length,
@@ -758,7 +758,7 @@ export function ConnectionsPage({
     const selectedKind = workspacePickerKind;
     const host = source;
     if (!selectedKind || selectedKind === 'tui' || !host) return;
-    const admission = CONNECTIONS_WORKSPACE_TARGET_ADMISSION_CHIPS.run(undefined, {
+    const admission = decideConnectionsWorkspaceTargetAdmission({
       sessionId: catalogSessionId,
       selectedKind,
       target,

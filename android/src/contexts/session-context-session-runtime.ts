@@ -34,8 +34,11 @@ import {
 import {
   MAX_RECONNECT_ATTEMPTS,
   SESSION_CLOSE_DISPOSITION_CHIPS,
+  SESSION_CLOSE_DISPOSITION_TABLE,
   SESSION_CONNECT_REUSE_DISPOSITION_CHIPS,
+  SESSION_CONNECT_REUSE_DISPOSITION_TABLE,
   SESSION_SCHEDULE_RECONNECT_GATE_CHIPS,
+  SESSION_SCHEDULE_RECONNECT_COLD_SLOT,
   executeReconnectHostProbeAndFallback,
 } from './session-lifecycle-policy-chips';
 
@@ -134,7 +137,7 @@ export function connectSessionRuntime(options: {
     pendingTransportOpenStale,
     source: 'connect',
   });
-  const decision = SESSION_CONNECT_REUSE_DISPOSITION_CHIPS.run(undefined, {
+  const decision = SESSION_CONNECT_REUSE_DISPOSITION_CHIPS.run(SESSION_CONNECT_REUSE_DISPOSITION_TABLE, {
     source: 'connect',
     planAction: reusePlan.action,
     planReason: reusePlan.reason,
@@ -366,7 +369,7 @@ export function closeSessionRuntime(options: {
     || !sessionResource.channel
     || sessionResource.channel.state === 'opening'
     || sessionResource.channel.state === 'open';
-  const closePlan = SESSION_CLOSE_DISPOSITION_CHIPS.run(undefined, {
+  const closePlan = SESSION_CLOSE_DISPOSITION_CHIPS.run(SESSION_CLOSE_DISPOSITION_TABLE, {
     preserveTargetTransport: Boolean(options.closeOptions?.preserveTargetTransport),
     socketOpen: Boolean(ws && ws.readyState === WebSocket.OPEN),
     channelMessageOpen,
@@ -562,7 +565,7 @@ export function reconnectSessionRuntime(options: {
     reason: reusePlan.reason,
     targetKey,
   });
-  const decision = SESSION_CONNECT_REUSE_DISPOSITION_CHIPS.run(undefined, {
+  const decision = SESSION_CONNECT_REUSE_DISPOSITION_CHIPS.run(SESSION_CONNECT_REUSE_DISPOSITION_TABLE, {
     source: 'reconnect',
     planAction: reusePlan.action,
     planReason: reusePlan.reason,
@@ -663,7 +666,7 @@ export function scheduleReconnectRuntime(options: {
   const existingReconnectRuntime =
     options.refs.reconnectStore.read(options.sessionId)
     || options.refs.reconnectStore.createRuntime();
-  const gateDecision = SESSION_SCHEDULE_RECONNECT_GATE_CHIPS.run(undefined, {
+  const gateDecision = SESSION_SCHEDULE_RECONNECT_GATE_CHIPS.run(SESSION_SCHEDULE_RECONNECT_COLD_SLOT, {
     isManualClosed,
     hasTransportHost,
     retryable: Boolean(options.retryable),

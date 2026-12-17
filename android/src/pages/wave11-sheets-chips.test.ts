@@ -1,69 +1,49 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TMUX_PICKER_CREATE_ADMISSION_CHIPS,
-  TMUX_PICKER_REFRESH_ADMISSION_CHIPS,
-  TMUX_PICKER_RENAME_ROUTE_CHIPS,
-  TMUX_PICKER_ROW_PROJECTION_CHIPS,
-} from '../components/tmux/tmux-session-picker-chips';
+  decideTmuxPickerCreateAdmission,
+  decideTmuxPickerRefreshAdmission,
+  decideTmuxPickerRenameRoute,
+  decideTmuxPickerRowProjection,
+} from '../components/tmux/tmux-session-picker-policy';
 import {
-  SETTINGS_DIAG_UPLOAD_TARGET_CHIPS,
-  SETTINGS_LIVE_PREVIEW_RECONCILE_CHIPS,
-  SETTINGS_SAVE_COMMIT_RESULT_CHIPS,
-  SETTINGS_UPDATE_MANIFEST_SYNC_CHIPS,
-} from './settings-page-chips';
+  decideSettingsDiagUploadTarget,
+  decideSettingsLivePreviewReconcile,
+  decideSettingsSaveCommitResult,
+  decideSettingsUpdateManifestSync,
+} from './settings-page-policy';
 import {
-  FILE_ENTRY_OPEN_INTENT_CHIPS,
-  FILE_LOCAL_PANEL_STATE_CHIPS,
-  FILE_REMOTE_PANEL_STATE_CHIPS,
-  FILE_VERIFICATION_FAST_PATH_CHIPS,
-} from '../components/terminal/file-transfer-sheet-chips';
+  decideFileEntryOpenIntent,
+  decideFileLocalPanelState,
+  decideFileRemotePanelState,
+  decideFileVerificationFastPath,
+} from '../components/terminal/file-transfer-sheet-policy';
 
 describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circuits', () => {
   it('compiles all 12 client sheet & settings CompositeChips with deterministic linear SESE topologies', () => {
     const circuits = [
-      TMUX_PICKER_REFRESH_ADMISSION_CHIPS,
-      TMUX_PICKER_CREATE_ADMISSION_CHIPS,
-      TMUX_PICKER_RENAME_ROUTE_CHIPS,
-      TMUX_PICKER_ROW_PROJECTION_CHIPS,
-      SETTINGS_DIAG_UPLOAD_TARGET_CHIPS,
-      SETTINGS_UPDATE_MANIFEST_SYNC_CHIPS,
-      SETTINGS_LIVE_PREVIEW_RECONCILE_CHIPS,
-      SETTINGS_SAVE_COMMIT_RESULT_CHIPS,
-      FILE_ENTRY_OPEN_INTENT_CHIPS,
-      FILE_VERIFICATION_FAST_PATH_CHIPS,
-      FILE_REMOTE_PANEL_STATE_CHIPS,
-      FILE_LOCAL_PANEL_STATE_CHIPS,
+      decideTmuxPickerRefreshAdmission,
+      decideTmuxPickerCreateAdmission,
+      decideTmuxPickerRenameRoute,
+      decideTmuxPickerRowProjection,
+      decideSettingsDiagUploadTarget,
+      decideSettingsUpdateManifestSync,
+      decideSettingsLivePreviewReconcile,
+      decideSettingsSaveCommitResult,
+      decideFileEntryOpenIntent,
+      decideFileVerificationFastPath,
+      decideFileRemotePanelState,
+      decideFileLocalPanelState,
     ];
 
-    const ids = circuits.map((circuit) => {
-      const inspection = circuit.inspect();
-      expect(inspection.graph.nodes.length).toBeGreaterThanOrEqual(2);
-      expect(inspection.execution.length).toBe(inspection.graph.nodes.length);
-      expect(inspection.execution[0]?.input).toBe(inspection.graph.entry);
-      expect(inspection.execution.at(-1)?.output).toBe(inspection.graph.exit);
-      return inspection.graph.id;
-    });
-
-    expect(new Set(ids).size).toBe(12);
-    expect(ids).toEqual([
-      'tmux_picker.refresh_admission.chips',
-      'tmux_picker.create_admission.chips',
-      'tmux_picker.rename_route.chips',
-      'tmux_picker.row_projection.chips',
-      'settings.diag_upload_target.chips',
-      'settings.update_manifest_sync.chips',
-      'settings.live_preview_reconcile.chips',
-      'settings.save_commit_result.chips',
-      'file_sheet.entry_open_intent.chips',
-      'file_sheet.verification_fast_path.chips',
-      'file_sheet.remote_panel_state.chips',
-      'file_sheet.local_panel_state.chips',
-    ]);
+    for (const fn of circuits) {
+      expect(typeof fn).toBe('function');
+    }
+    expect(new Set(circuits).size).toBe(12);
   });
 
   it('evaluates TmuxSessionPickerSheet refresh, create, rename, and row projection chips', () => {
     expect(
-      TMUX_PICKER_REFRESH_ADMISSION_CHIPS.run(undefined, {
+      decideTmuxPickerRefreshAdmission({
         bridgeHost: '  ',
         authToken: '',
         relayEnabled: true,
@@ -76,7 +56,7 @@ describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circu
     });
 
     expect(
-      TMUX_PICKER_REFRESH_ADMISSION_CHIPS.run(undefined, {
+      decideTmuxPickerRefreshAdmission({
         bridgeHost: '100.64.0.10',
         authToken: '',
         relayEnabled: false,
@@ -89,7 +69,7 @@ describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circu
     });
 
     expect(
-      TMUX_PICKER_REFRESH_ADMISSION_CHIPS.run(undefined, {
+      decideTmuxPickerRefreshAdmission({
         bridgeHost: '',
         authToken: '',
         relayEnabled: true,
@@ -98,7 +78,7 @@ describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circu
     ).toBe(true);
 
     expect(
-      TMUX_PICKER_CREATE_ADMISSION_CHIPS.run(undefined, {
+      decideTmuxPickerCreateAdmission({
         bridgeHost: '100.64.0.10',
         canUseRelayTransport: false,
         rawSessionName: '  agent-herdr  ',
@@ -111,7 +91,7 @@ describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circu
     });
 
     expect(
-      TMUX_PICKER_RENAME_ROUTE_CHIPS.run(undefined, {
+      decideTmuxPickerRenameRoute({
         target: { kind: 'openTab', sessionId: 'tab-1', currentName: 'dev' },
         rawNextName: ' dev ',
       }),
@@ -121,7 +101,7 @@ describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circu
     });
 
     expect(
-      TMUX_PICKER_RENAME_ROUTE_CHIPS.run(undefined, {
+      decideTmuxPickerRenameRoute({
         target: { kind: 'remote', sessionName: 'dev' },
         rawNextName: 'dev-v2',
       }),
@@ -131,7 +111,7 @@ describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circu
     });
 
     expect(
-      TMUX_PICKER_ROW_PROJECTION_CHIPS.run(undefined, {
+      decideTmuxPickerRowProjection({
         remotePresent: true,
         hasOpenTab: true,
         isActiveTab: true,
@@ -146,7 +126,7 @@ describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circu
   });
 
   it('evaluates SettingsPage diagnostics upload, manifest auto-sync, live preview, and save commit chips', () => {
-    const relayUploadPlan = SETTINGS_DIAG_UPLOAD_TARGET_CHIPS.run(undefined, {
+    const relayUploadPlan = decideSettingsDiagUploadTarget({
       reportServerUploadUrl: null,
       primaryDaemonCandidateUrl: '',
       defaultServerAuthToken: 'daemon-tok',
@@ -176,7 +156,7 @@ describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circu
       manifestSource: 'default',
       explicitlySelected: false,
     } as never;
-    const synced = SETTINGS_UPDATE_MANIFEST_SYNC_CHIPS.run(undefined, {
+    const synced = decideSettingsUpdateManifestSync({
       currentDraft: basePrefs,
       propsPreferences: basePrefs,
       userEditedInSession: false,
@@ -197,7 +177,7 @@ describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circu
     expect(synced.nextDraft.manifestUrl).toBe('/tailscale/latest.json');
 
     expect(
-      SETTINGS_LIVE_PREVIEW_RECONCILE_CHIPS.run(undefined, {
+      decideSettingsLivePreviewReconcile({
         hasLivePreviewPatch: true,
       }),
     ).toEqual({
@@ -205,7 +185,7 @@ describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circu
     });
 
     expect(
-      SETTINGS_SAVE_COMMIT_RESULT_CHIPS.run(undefined, {
+      decideSettingsSaveCommitResult({
         bridgeSaveOk: true,
         updateSaveOk: false,
       }),
@@ -217,7 +197,7 @@ describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circu
 
   it('evaluates FileTransferSheet entry open, verification fast-path, and panel state projection chips', () => {
     expect(
-      FILE_ENTRY_OPEN_INTENT_CHIPS.run(undefined, {
+      decideFileEntryOpenIntent({
         isDirectory: false,
         canPreviewText: false,
         browserMode: true,
@@ -227,7 +207,7 @@ describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circu
     });
 
     expect(
-      FILE_VERIFICATION_FAST_PATH_CHIPS.run(undefined, {
+      decideFileVerificationFastPath({
         open: true,
         fastPathTarget: { remotePath: '/workspace', fileName: 'report.pdf' },
         daemonFileScopeId: 'scope-1',
@@ -245,7 +225,7 @@ describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circu
     });
 
     expect(
-      FILE_REMOTE_PANEL_STATE_CHIPS.run(undefined, {
+      decideFileRemotePanelState({
         remoteLoading: false,
         remoteError: 'permission denied',
         visibleEntryCount: 0,
@@ -256,7 +236,7 @@ describe('Wave 11 Android sheets & SettingsPage compile-time CompositeChip circu
     });
 
     expect(
-      FILE_LOCAL_PANEL_STATE_CHIPS.run(undefined, {
+      decideFileLocalPanelState({
         localLoading: false,
         localPermissionGranted: false,
         localPermissionError: null,

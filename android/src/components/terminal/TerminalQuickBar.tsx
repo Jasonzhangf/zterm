@@ -5,16 +5,10 @@ import { useQuickBarSwipeGesture } from "./useQuickBarSwipeGesture";
 import { useQuickBarTransferActions } from "./useQuickBarTransferActions";
 import { useQuickBarClipboard } from "./useQuickBarClipboard";
 import { useQuickBarActionDispatcher } from "./useQuickBarActionDispatcher";
-import {
-  QuickBarBaseActionButton,
-  QuickBarTransferToolButton,
-} from "./QuickBarActionButtons";
+import { QuickBarBaseActionButton, QuickBarTransferToolButton } from "./QuickBarActionButtons";
 import { QuickBarClipboardAndUploadOverlays } from "./QuickBarClipboardAndUploadOverlays";
 import { QuickBarVirtualMicPttButton } from "./QuickBarVirtualMicPttButton";
-import {
-  QuickActionEditorOverlay,
-  type QuickActionEditorInitialRequest,
-} from "./QuickActionEditorOverlay";
+import { QuickActionEditorOverlay, type QuickActionEditorInitialRequest } from "./QuickActionEditorOverlay";
 import { TerminalShortcutEditorOverlay } from "./TerminalShortcutEditorOverlay";
 import { FloatingQuickMenuOverlay } from "./FloatingQuickMenuOverlay";
 import { encodeTerminalSgrMouseWheel } from "../../lib/terminal-mouse-wheel-sgr";
@@ -48,22 +42,20 @@ import {
 } from "../../hooks/useRemoteWindowShortcutStorage";
 import { RemoteWindowShortcutEditorOverlay } from "./RemoteWindowShortcutEditorOverlay";
 import {
-  QUICKBAR_DRAFT_SYNC_POLICY_CHIPS,
-  QUICKBAR_FILE_ATTACH_ROUTE_CHIPS,
-  QUICKBAR_SHELL_SURFACE_STATE_CHIPS,
-  QUICKBAR_SPLIT_TOOL_PLAN_CHIPS,
+  decideQuickbarDraftSyncPolicy,
+  decideQuickbarFileAttachRoute,
+  decideQuickbarRowLayoutPlan,
+  decideQuickbarShellSurfaceState,
+  decideQuickbarSplitToolPlan,
   REMOTE_SCREENSHOT_STATUS_LABEL_TABLE,
   resolveVirtualMicToolLabel,
-} from "./terminal-quickbar-chips";
+} from "./terminal-quickbar-policy";
 
 export { REMOTE_SCREENSHOT_STATUS_LABEL_TABLE };
 
 export interface TerminalQuickBarProps {
-  /** Selects the isolated toolbar projection used by the fullscreen remote window. */
   remoteWindowMode?: boolean;
-  /** Hides the inline draft input and collapse button when hosted inside the 4-corner bottom-left dock. */
   shortcutsOnly?: boolean;
-  /** Rehomes terminal tools in the shell's bottom-left corner and removes overlapping floating entries. */
   cornerDocked?: boolean;
   pcKeyboardOpen?: boolean;
   onTogglePcKeyboard?: () => void;
@@ -120,7 +112,6 @@ export interface TerminalQuickBarProps {
   onEditorDomFocusChange?: (active: boolean) => void;
   onMeasuredHeightChange?: (height: number) => void;
   onOpenFileTransfer?: (mode?: "browser" | "sync") => void;
-  /** Open the attachment drawer (received/history files). */
   onOpenAttachment?: () => void;
   onToggleDebugOverlay?: () => void;
   debugOverlayVisible?: boolean;
@@ -129,13 +120,7 @@ export interface TerminalQuickBarProps {
   absoluteLineNumbersVisible?: boolean;
   copyModeActive?: boolean;
   onToggleCopyMode?: () => void;
-  remoteScreenshotStatus?:
-    | "idle"
-    | "capturing"
-    | "transferring"
-    | "preview-ready"
-    | "saving"
-    | "failed";
+  remoteScreenshotStatus?: "idle" | "capturing" | "transferring" | "preview-ready" | "saving" | "failed";
   remoteWindowInputActive?: boolean;
   shortcutSmartSort?: boolean;
   shortcutFrequencyMap?: Record<string, number>;
@@ -144,20 +129,48 @@ export interface TerminalQuickBarProps {
   onRemoteWindowShortcutActionsChange?: (actions: RemoteWindowShortcutAction[]) => void;
 }
 
-const TOP_SHORTCUT_EDITOR_ENTRY: { id: string; label: string; sequence: string } = {
-  id: "shortcut-editor-top",
-  label: "+",
-  sequence: "",
-};
-const BOTTOM_SHORTCUT_EDITOR_ENTRY: { id: string; label: string; sequence: string } = {
-  id: "shortcut-editor-bottom",
-  label: "+",
-  sequence: "",
-};
-const QUICKBAR_COLLAPSED_BOTTOM_GESTURE_GUARD_PX =
-  FLOATING_BUBBLE_SIZE + FLOATING_BUBBLE_MARGIN * 2;
-const QUICKBAR_COLLAPSED_REVEAL_SURFACE_HEIGHT_PX =
-  QUICKBAR_COLLAPSED_BOTTOM_GESTURE_GUARD_PX * 2;
+const TOP_SHORTCUT_EDITOR_ENTRY = { id: "shortcut-editor-top", label: "+", sequence: "" };
+const BOTTOM_SHORTCUT_EDITOR_ENTRY = { id: "shortcut-editor-bottom", label: "+", sequence: "" };
+const QUICKBAR_COLLAPSED_BOTTOM_GESTURE_GUARD_PX = FLOATING_BUBBLE_SIZE + FLOATING_BUBBLE_MARGIN * 2;
+const QUICKBAR_COLLAPSED_REVEAL_SURFACE_HEIGHT_PX = QUICKBAR_COLLAPSED_BOTTOM_GESTURE_GUARD_PX * 2;
+
+const HIDDEN_FILE_INPUT_STYLE = {
+  position: "absolute", width: "1px", height: "1px", padding: 0, margin: "-1px",
+  overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", border: 0, opacity: 0, pointerEvents: "none",
+} as const;
+
+const SCROLL_TRACK_SHELL_STYLE = {
+  flex: 1, minWidth: 0, display: "flex", alignItems: "center", overflow: "hidden", backgroundColor: "transparent",
+} as const;
+
+const FIXED_CLUSTER_STYLE = {
+  display: "grid",
+  gridTemplateColumns: `repeat(${QUICK_BAR_FIXED_COLUMNS}, minmax(${FIXED_BUTTON_MIN_WIDTH}px, 1fr))`,
+  gap: `${QUICK_BAR_ROW_GAP}px`,
+  flexShrink: 0,
+  alignItems: "center",
+  padding: `2px ${FIXED_CLUSTER_PADDING_X}px`,
+  borderRadius: "12px",
+  border: "1px solid var(--zterm-panel-border)",
+  width: `${QUICK_BAR_FIXED_COLUMNS * FIXED_BUTTON_MIN_WIDTH + (QUICK_BAR_FIXED_COLUMNS - 1) * QUICK_BAR_ROW_GAP + FIXED_CLUSTER_PADDING_X * 2}px`,
+} as const;
+
+const SCROLL_TRACK_STYLE = {
+  width: "100%", minWidth: 0, display: "flex", gap: `${QUICK_BAR_ROW_GAP}px`,
+  overflowX: "auto", overflowY: "hidden", WebkitOverflowScrolling: "touch",
+  touchAction: "pan-x", scrollbarWidth: "none", padding: "3px 4px",
+} as const;
+
+const TOP_SHELL_ROW_STYLE = {
+  minHeight: "40px", display: "flex", alignItems: "stretch",
+  gap: `${QUICK_BAR_ROW_GAP}px`, padding: `0 ${QUICK_BAR_SIDE_PADDING}px`, marginBottom: `${QUICK_BAR_ROW_GAP}px`,
+} as const;
+
+const SECOND_SHELL_ROW_STYLE = {
+  minHeight: "40px", display: "flex", alignItems: "stretch",
+  gap: `${QUICK_BAR_ROW_GAP}px`, padding: `2px ${QUICK_BAR_SIDE_PADDING}px 4px`,
+  backgroundColor: "color-mix(in srgb, var(--amb-panel-text) 2%, transparent)",
+} as const;
 
 function TerminalQuickBarComponent({
   remoteWindowMode = false,
@@ -224,32 +237,19 @@ function TerminalQuickBarComponent({
   onRemoteWindowShortcutActionsChange,
 }: TerminalQuickBarProps) {
   const [editorOpen, setEditorOpen] = useState(false);
-  const [editorRequest, setEditorRequest] =
-    useState<QuickActionEditorInitialRequest | null>(null);
+  const [editorRequest, setEditorRequest] = useState<QuickActionEditorInitialRequest | null>(null);
   const [shortcutEditorOpen, setShortcutEditorOpen] = useState(false);
   const [floatingMenuOpen, setFloatingMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const {
-    clipboardHistory,
-    clipboardBusy,
-    clipboardError,
-    captureSystemClipboard,
-    handleClipboardPaste,
+    clipboardHistory, clipboardBusy, clipboardError, captureSystemClipboard, handleClipboardPaste,
   } = useQuickBarClipboard({ onSendSequence });
   const splitToolPlan = useMemo(
-    () =>
-      QUICKBAR_SPLIT_TOOL_PLAN_CHIPS.run(undefined, {
-        cornerDocked,
-        splitAvailable,
-        splitVisible,
-        currentSplitCount,
-        splitCountOptions,
-      }),
+    () => decideQuickbarSplitToolPlan({ cornerDocked, splitAvailable, splitVisible, currentSplitCount, splitCountOptions }),
     [cornerDocked, currentSplitCount, splitAvailable, splitCountOptions, splitVisible],
   );
-  const normalizedSplitCountOptions = splitToolPlan.normalizedCounts;
-  const splitToolActions = splitToolPlan.actions;
+  const { normalizedCounts: normalizedSplitCountOptions, actions: splitToolActions } = splitToolPlan;
 
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -262,22 +262,18 @@ function TerminalQuickBarComponent({
   const quickInputDirtyRef = useRef(false);
   const quickInputValueRef = useRef(sessionDraft || "");
   const [quickInputValue, setQuickInputValue] = useState(sessionDraft || "");
-  const [landscape, setLandscape] = useState(
-    () => resolveTerminalOrientation() === "landscape",
-  );
+  const [landscape, setLandscape] = useState(() => resolveTerminalOrientation() === "landscape");
 
   const [localRemoteWindowShortcuts, setLocalRemoteWindowShortcuts] = useState<RemoteWindowShortcutAction[]>(
     () => readStoredRemoteWindowShortcutActions(),
   );
-  const remoteWindowShortcutBase = remoteWindowShortcutActions ?? localRemoteWindowShortcuts;
   const resolvedRemoteWindowShortcuts = useFrozenEntryOrder(
-    remoteWindowShortcutBase,
+    remoteWindowShortcutActions ?? localRemoteWindowShortcuts,
     (action) => action.id,
     (left, right) => {
       if (shortcutSmartSort && shortcutFrequencyMap) {
-        const lf = shortcutFrequencyMap[left.id] || 0;
-        const rf = shortcutFrequencyMap[right.id] || 0;
-        if (lf !== rf) return rf - lf;
+        const diff = (shortcutFrequencyMap[right.id] || 0) - (shortcutFrequencyMap[left.id] || 0);
+        if (diff !== 0) return diff;
       }
       return left.order - right.order;
     },
@@ -305,45 +301,32 @@ function TerminalQuickBarComponent({
     shortcutActions,
     (action) => action.id,
     (left, right) => {
-      if (left.row !== right.row) {
-        return (
-          SHORTCUT_ROW_ORDER.indexOf(left.row) -
-          SHORTCUT_ROW_ORDER.indexOf(right.row)
-        );
-      }
+      if (left.row !== right.row) return SHORTCUT_ROW_ORDER.indexOf(left.row) - SHORTCUT_ROW_ORDER.indexOf(right.row);
       if (shortcutSmartSort && shortcutFrequencyMap) {
-        const lf = shortcutFrequencyMap[left.id] || 0;
-        const rf = shortcutFrequencyMap[right.id] || 0;
-        if (lf !== rf) return rf - lf;
+        const diff = (shortcutFrequencyMap[right.id] || 0) - (shortcutFrequencyMap[left.id] || 0);
+        if (diff !== 0) return diff;
       }
       return left.order - right.order;
     },
     shortcutSmartSort ? 'smart' : 'manual',
   );
   const floatingPanelBottomPx = 124;
-  const [overlayViewportMetrics, setOverlayViewportMetrics] = useState(() =>
-    resolveOverlayViewportMetrics(keyboardInsetPx),
-  );
-  const overlaySheetHeightStyle =
-    overlayViewportMetrics.sheetHeightPx !== null
-      ? `${overlayViewportMetrics.sheetHeightPx}px`
-      : "calc(100dvh - 16px)";
+  const [overlayViewportMetrics, setOverlayViewportMetrics] = useState(() => resolveOverlayViewportMetrics(keyboardInsetPx));
+  const overlaySheetHeightStyle = overlayViewportMetrics.sheetHeightPx !== null
+    ? `${overlayViewportMetrics.sheetHeightPx}px`
+    : "calc(100dvh - 16px)";
   const overlayBottomInsetStyle = `${overlayViewportMetrics.bottomInsetPx}px`;
-  const persistQuickInputValue = useCallback(
-    (nextValue: string) => {
-      quickInputDirtyRef.current = true;
-      quickInputValueRef.current = nextValue;
-      setQuickInputValue(nextValue);
-      onSessionDraftChange?.(nextValue);
-    },
-    [onSessionDraftChange],
-  );
+
+  const persistQuickInputValue = useCallback((nextValue: string) => {
+    quickInputDirtyRef.current = true;
+    quickInputValueRef.current = nextValue;
+    setQuickInputValue(nextValue);
+    onSessionDraftChange?.(nextValue);
+  }, [onSessionDraftChange]);
 
   useEffect(() => {
     quickInputValueRef.current = quickInputValue;
-    if ((sessionDraft || "") === quickInputValue) {
-      quickInputDirtyRef.current = false;
-    }
+    if ((sessionDraft || "") === quickInputValue) quickInputDirtyRef.current = false;
   }, [quickInputValue, sessionDraft]);
 
   useEffect(() => {
@@ -351,44 +334,27 @@ function TerminalQuickBarComponent({
     const nextPersistedValue = sessionDraft || "";
     const previousSessionId = quickInputSessionIdRef.current;
     quickInputSessionIdRef.current = nextSessionId;
-    const quickInputFocused =
-      typeof document !== "undefined" &&
-      document.activeElement === quickInputTextareaRef.current;
-
-    const syncAction = QUICKBAR_DRAFT_SYNC_POLICY_CHIPS.run(undefined, {
-      previousSessionId,
-      nextSessionId,
-      quickInputFocused,
+    const quickInputFocused = typeof document !== "undefined" && document.activeElement === quickInputTextareaRef.current;
+    const syncAction = decideQuickbarDraftSyncPolicy({
+      previousSessionId, nextSessionId, quickInputFocused,
       quickInputDirty: quickInputDirtyRef.current,
-      nextPersistedValue,
-      currentRefValue: quickInputValueRef.current,
+      nextPersistedValue, currentRefValue: quickInputValueRef.current,
     });
-
     if (syncAction === "reset-for-session-switch") {
       quickInputDirtyRef.current = false;
       quickInputValueRef.current = nextPersistedValue;
       setQuickInputValue(nextPersistedValue);
       return;
     }
-    if (syncAction === "preserve-focused-dirty-draft") {
-      return;
-    }
+    if (syncAction === "preserve-focused-dirty-draft") return;
     quickInputValueRef.current = nextPersistedValue;
-    setQuickInputValue((current) =>
-      current === nextPersistedValue ? current : nextPersistedValue,
-    );
-    if (syncAction === "sync-persisted-and-clear-dirty") {
-      quickInputDirtyRef.current = false;
-    }
+    setQuickInputValue((current) => (current === nextPersistedValue ? current : nextPersistedValue));
+    if (syncAction === "sync-persisted-and-clear-dirty") quickInputDirtyRef.current = false;
   }, [activeSessionId, sessionDraft]);
 
   const sendSessionDraft = () => {
-    const payload = normalizeSequenceForImmediateSend(
-      quickInputValueRef.current,
-    );
-    if (!payload) {
-      return;
-    }
+    const payload = normalizeSequenceForImmediateSend(quickInputValueRef.current);
+    if (!payload) return;
     quickInputDirtyRef.current = false;
     quickInputValueRef.current = "";
     setQuickInputValue("");
@@ -397,9 +363,7 @@ function TerminalQuickBarComponent({
   };
 
   const showToast = useCallback((message: string) => {
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     setToastMessage(message);
     toastTimerRef.current = window.setTimeout(() => {
       toastTimerRef.current = null;
@@ -413,53 +377,24 @@ function TerminalQuickBarComponent({
   }, []);
 
   const {
-    repeatingActionId,
-    suppressKeyboardClickRef,
-    suppressActionClickRef,
-    tmuxCopyPressActiveRef,
-    tmuxCopySuppressClickRef,
-    repeatLongPressTimerRef,
-    pressedRepeatableActionIdRef,
-    clearRepeatLongPressTimer,
-    stopRepeatingAction,
-    isRemoteWindowTerminalOnlyAction,
-    triggerActionSequence,
-    isRepeatableAction,
-    triggerCopyModeFromPressStart,
-    finishCopyModePress,
-    startRepeatingAction,
+    repeatingActionId, suppressKeyboardClickRef, suppressActionClickRef, tmuxCopyPressActiveRef,
+    tmuxCopySuppressClickRef, repeatLongPressTimerRef, pressedRepeatableActionIdRef,
+    clearRepeatLongPressTimer, stopRepeatingAction, isRemoteWindowTerminalOnlyAction,
+    triggerActionSequence, isRepeatableAction, triggerCopyModeFromPressStart,
+    finishCopyModePress, startRepeatingAction,
   } = useQuickBarActionDispatcher({
-    activeSessionId,
-    remoteWindowInputActive,
-    remoteScreenshotSupported,
-    virtualMicSupported,
-    onToggleKeyboard,
-    onToggleCopyMode,
-    onToggleDebugOverlay,
-    onToggleAbsoluteLineNumbers,
-    onOpenAttachment,
-    onSetSplitCount,
-    onToggleSplitLayout,
-    onToggleVirtualMic,
-    onRequestRemoteScreenshot,
-    onSendSequence,
-    onShortcutUse,
-    handleClipboardPaste,
-    openShortcutEditor,
-    showToast,
+    activeSessionId, remoteWindowInputActive, remoteScreenshotSupported, virtualMicSupported,
+    onToggleKeyboard, onToggleCopyMode, onToggleDebugOverlay, onToggleAbsoluteLineNumbers,
+    onOpenAttachment, onSetSplitCount, onToggleSplitLayout, onToggleVirtualMic,
+    onRequestRemoteScreenshot, onSendSequence, onShortcutUse, handleClipboardPaste,
+    openShortcutEditor, showToast,
   });
 
-  const openEditor = useCallback(
-    (
-      mode: "list" | "create" | "edit" = "list",
-      action?: DraftQuickAction,
-    ) => {
-      setFloatingMenuOpen(false);
-      setEditorRequest({ mode, action });
-      setEditorOpen(true);
-    },
-    [],
-  );
+  const openEditor = useCallback((mode: "list" | "create" | "edit" = "list", action?: DraftQuickAction) => {
+    setFloatingMenuOpen(false);
+    setEditorRequest({ mode, action });
+    setEditorOpen(true);
+  }, []);
 
   const closeEditor = useCallback(() => {
     setEditorOpen(false);
@@ -474,197 +409,71 @@ function TerminalQuickBarComponent({
   const screenshotToolLabel = REMOTE_SCREENSHOT_STATUS_LABEL_TABLE[remoteScreenshotStatus] ?? "截图";
 
   const {
-    imageUploadBatch,
-    clipboardSheetOpen,
-    setClipboardSheetOpen,
-    clipboardDraftText,
-    setClipboardDraftText,
-    clipboardSending,
-    handleSendClipboardText,
-    startImagePicker,
-    handleImagePickerButtonClick,
-    handleImageInputChange,
-    handleFilePickerButtonClick,
-    handleSendFileRevealButtonClick,
-    handleSyncSheetButtonClick,
+    imageUploadBatch, clipboardSheetOpen, setClipboardSheetOpen, clipboardDraftText, setClipboardDraftText,
+    clipboardSending, handleSendClipboardText, startImagePicker, handleImagePickerButtonClick,
+    handleImageInputChange, handleFilePickerButtonClick, handleSendFileRevealButtonClick, handleSyncSheetButtonClick,
   } = useQuickBarTransferActions({
-    activeSessionId,
-    keyboardVisible,
-    fileTransferSupported,
-    imageInputRef,
-    fileInputRef,
-    pendingFileAttachModeRef,
-    onImagePaste,
-    onOpenFileTransfer,
-    showToast,
+    activeSessionId, keyboardVisible, fileTransferSupported, imageInputRef, fileInputRef,
+    pendingFileAttachModeRef, onImagePaste, onOpenFileTransfer, showToast,
   });
 
-  const transferToolActions = useMemo(
-    () => [
-      {
-        id: "file-picker-button",
-        label: "文件",
-        onClick: handleFilePickerButtonClick,
-        supported: fileTransferSupported,
-      },
-      {
-        id: "send-file-reveal-button",
-        label: "发文件",
-        onClick: handleSendFileRevealButtonClick,
-        supported: fileTransferSupported,
-      },
-      {
-        id: "image-picker-button",
-        label: "图片",
-        onClick: handleImagePickerButtonClick,
-        supported: imagePasteSupported,
-      },
-      {
-        id: "clipboard-tool-button",
-        label: "剪贴板",
-        onClick: () => setClipboardSheetOpen(true),
-        supported: imagePasteSupported,
-      },
-      {
-        id: "sync-sheet-button",
-        label: "同步",
-        onClick: handleSyncSheetButtonClick,
-        supported: fileTransferSupported,
-      },
-    ],
-    [
-      handleFilePickerButtonClick,
-      handleSendFileRevealButtonClick,
-      handleImagePickerButtonClick,
-      handleSyncSheetButtonClick,
-      fileTransferSupported,
-      imagePasteSupported,
-      setClipboardSheetOpen,
-    ],
-  );
+  const transferToolActions = useMemo(() => [
+    { id: "file-picker-button", label: "文件", onClick: handleFilePickerButtonClick, supported: fileTransferSupported },
+    { id: "send-file-reveal-button", label: "发文件", onClick: handleSendFileRevealButtonClick, supported: fileTransferSupported },
+    { id: "image-picker-button", label: "图片", onClick: handleImagePickerButtonClick, supported: imagePasteSupported },
+    { id: "clipboard-tool-button", label: "剪贴板", onClick: () => setClipboardSheetOpen(true), supported: imagePasteSupported },
+    { id: "sync-sheet-button", label: "同步", onClick: handleSyncSheetButtonClick, supported: fileTransferSupported },
+  ], [
+    handleFilePickerButtonClick, handleSendFileRevealButtonClick, handleImagePickerButtonClick,
+    handleSyncSheetButtonClick, fileTransferSupported, imagePasteSupported, setClipboardSheetOpen,
+  ]);
 
-  const virtualMicToolLabel = resolveVirtualMicToolLabel(
-    virtualMicActive,
-    virtualMicPending,
-  );
-  const toolRowActions = useMemo(
-    () => [
-      { id: "virtual-mic", label: virtualMicToolLabel, sequence: "" },
-      { id: "remote-screenshot", label: screenshotToolLabel, sequence: "" },
-      { id: "line-numbers", label: "行号", sequence: "" },
-      { id: "debug-overlay", label: "状态", sequence: "" },
-    ],
-    [screenshotToolLabel, virtualMicToolLabel],
-  );
+  const virtualMicToolLabel = resolveVirtualMicToolLabel(virtualMicActive, virtualMicPending);
+  const toolRowActions = useMemo(() => [
+    { id: "virtual-mic", label: virtualMicToolLabel, sequence: "" },
+    { id: "remote-screenshot", label: screenshotToolLabel, sequence: "" },
+    { id: "line-numbers", label: "行号", sequence: "" },
+    { id: "debug-overlay", label: "状态", sequence: "" },
+  ], [screenshotToolLabel, virtualMicToolLabel]);
 
-  const topFixedActions = useMemo(
-    () => [
-      { id: "tmux-copy", label: "拷贝", sequence: "" },
-      { id: "arrow-up", label: "↑", sequence: "\x1b[A" },
-      { id: "keyboard", label: "键盘", sequence: "" },
-    ],
-    [],
-  );
+  const topFixedActions = useMemo(() => [
+    { id: "tmux-copy", label: "拷贝", sequence: "" },
+    { id: "arrow-up", label: "↑", sequence: "\x1b[A" },
+    { id: "keyboard", label: "键盘", sequence: "" },
+  ], []);
 
-  const bottomFixedActions = useMemo(
-    () => [
-      { id: "arrow-left", label: "←", sequence: "\x1b[D" },
-      { id: "arrow-down", label: "↓", sequence: "\x1b[B" },
-      { id: "arrow-right", label: "→", sequence: "\x1b[C" },
-    ],
-    [],
-  );
+  const bottomFixedActions = useMemo(() => [
+    { id: "arrow-left", label: "←", sequence: "\x1b[D" },
+    { id: "arrow-down", label: "↓", sequence: "\x1b[B" },
+    { id: "arrow-right", label: "→", sequence: "\x1b[C" },
+  ], []);
 
   const [topScrollActions, bottomScrollActions] = useMemo(() => {
     const consumedSequences = new Set<string>();
     return [
-      buildVisibleShortcutRowActions(
-        "top-scroll",
-        sortedShortcutActions,
-        consumedSequences,
-      ),
-      buildVisibleShortcutRowActions(
-        "bottom-scroll",
-        sortedShortcutActions,
-        consumedSequences,
-      ),
+      buildVisibleShortcutRowActions("top-scroll", sortedShortcutActions, consumedSequences),
+      buildVisibleShortcutRowActions("bottom-scroll", sortedShortcutActions, consumedSequences),
     ];
   }, [sortedShortcutActions]);
-  const mergedScrollActions = useMemo(
-    () => [...topScrollActions, ...bottomScrollActions],
-    [bottomScrollActions, topScrollActions],
-  );
+  const mergedScrollActions = useMemo(() => [...topScrollActions, ...bottomScrollActions], [bottomScrollActions, topScrollActions]);
 
   useEffect(() => {
-    if (shellMode !== "floating-collapsed") {
-      return;
-    }
-    setFloatingMenuOpen(false);
+    if (shellMode === "floating-collapsed") setFloatingMenuOpen(false);
   }, [shellMode]);
 
-  const scrollTrackShellStyle = {
-    flex: 1,
-    minWidth: 0,
-    display: "flex",
-    alignItems: "center",
-    overflow: "hidden",
-    backgroundColor: "transparent",
-  } as const;
-
-  const fixedClusterStyle = {
-    display: "grid",
-    gridTemplateColumns: `repeat(${QUICK_BAR_FIXED_COLUMNS}, minmax(${FIXED_BUTTON_MIN_WIDTH}px, 1fr))`,
-    gap: `${QUICK_BAR_ROW_GAP}px`,
-    flexShrink: 0,
-    alignItems: "center",
-    padding: `2px ${FIXED_CLUSTER_PADDING_X}px`,
-    borderRadius: "12px",
-    border: "1px solid var(--zterm-panel-border)",
-    width: `${QUICK_BAR_FIXED_COLUMNS * FIXED_BUTTON_MIN_WIDTH + (QUICK_BAR_FIXED_COLUMNS - 1) * QUICK_BAR_ROW_GAP + FIXED_CLUSTER_PADDING_X * 2}px`,
-  } as const;
-
-  const scrollTrackStyle = {
-    width: "100%",
-    minWidth: 0,
-    display: "flex",
-    gap: `${QUICK_BAR_ROW_GAP}px`,
-    overflowX: "auto",
-    overflowY: "hidden",
-    WebkitOverflowScrolling: "touch",
-    touchAction: "pan-x",
-    scrollbarWidth: "none",
-    padding: "3px 4px",
-  } as const;
-
   useEffect(() => {
-    if (!floatingMenuOpen || typeof document === "undefined") {
-      return;
-    }
-
+    if (!floatingMenuOpen || typeof document === "undefined") return;
     const closeIfOutside = (event: PointerEvent | MouseEvent | TouchEvent) => {
       const target = event.target as Node | null;
-      if (!target) {
-        return;
-      }
-      if (floatingPanelRef.current?.contains(target)) {
-        return;
-      }
-      setFloatingMenuOpen(false);
+      if (target && !floatingPanelRef.current?.contains(target)) setFloatingMenuOpen(false);
     };
-
     document.addEventListener("pointerdown", closeIfOutside, true);
-    return () => {
-      document.removeEventListener("pointerdown", closeIfOutside, true);
-    };
+    return () => document.removeEventListener("pointerdown", closeIfOutside, true);
   }, [floatingMenuOpen]);
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-    const syncLandscape = () => {
-      setLandscape(resolveTerminalOrientation() === "landscape");
-    };
+    if (typeof window === "undefined") return;
+    const syncLandscape = () => setLandscape(resolveTerminalOrientation() === "landscape");
     syncLandscape();
     window.addEventListener("resize", syncLandscape);
     window.visualViewport?.addEventListener("resize", syncLandscape);
@@ -675,53 +484,32 @@ function TerminalQuickBarComponent({
   }, []);
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-
+    if (typeof window === "undefined") return;
     const syncOverlayViewportMetrics = () => {
       const nextMetrics = resolveOverlayViewportMetrics(keyboardInsetPx);
       setOverlayViewportMetrics((current) =>
-        current.sheetHeightPx === nextMetrics.sheetHeightPx &&
-        current.bottomInsetPx === nextMetrics.bottomInsetPx
+        current.sheetHeightPx === nextMetrics.sheetHeightPx && current.bottomInsetPx === nextMetrics.bottomInsetPx
           ? current
           : nextMetrics,
       );
     };
-
     syncOverlayViewportMetrics();
     window.addEventListener("resize", syncOverlayViewportMetrics);
-    window.visualViewport?.addEventListener(
-      "resize",
-      syncOverlayViewportMetrics,
-    );
-    window.visualViewport?.addEventListener(
-      "scroll",
-      syncOverlayViewportMetrics,
-    );
-
+    window.visualViewport?.addEventListener("resize", syncOverlayViewportMetrics);
+    window.visualViewport?.addEventListener("scroll", syncOverlayViewportMetrics);
     return () => {
       window.removeEventListener("resize", syncOverlayViewportMetrics);
-      window.visualViewport?.removeEventListener(
-        "resize",
-        syncOverlayViewportMetrics,
-      );
-      window.visualViewport?.removeEventListener(
-        "scroll",
-        syncOverlayViewportMetrics,
-      );
+      window.visualViewport?.removeEventListener("resize", syncOverlayViewportMetrics);
+      window.visualViewport?.removeEventListener("scroll", syncOverlayViewportMetrics);
     };
   }, [keyboardInsetPx]);
 
-  useEffect(
-    () => () => {
-      if (domEditorFocusTimerRef.current !== null) {
-        window.clearTimeout(domEditorFocusTimerRef.current);
-        domEditorFocusTimerRef.current = null;
-      }
-    },
-    [],
-  );
+  useEffect(() => () => {
+    if (domEditorFocusTimerRef.current !== null) {
+      window.clearTimeout(domEditorFocusTimerRef.current);
+      domEditorFocusTimerRef.current = null;
+    }
+  }, []);
 
   const renderBaseActionButton = (
     action: { id: string; label: string; sequence: string },
@@ -764,45 +552,43 @@ function TerminalQuickBarComponent({
   const renderTransferToolButton = (
     action: { id: string; label: string; onClick: () => void; supported?: boolean },
     options?: { compact?: boolean },
-  ) => (
-    <QuickBarTransferToolButton
-      key={action.id}
-      action={action}
-      compact={options?.compact}
-    />
-  );
+  ) => <QuickBarTransferToolButton key={action.id} action={action} compact={options?.compact} />;
 
-  const shellSurface = QUICKBAR_SHELL_SURFACE_STATE_CHIPS.run(undefined, {
-    remoteWindowMode,
-    cornerDocked,
-    shellMode,
-    collapsed,
-    floatingMenuOpen,
-    editorOpen,
-    shortcutEditorOpen,
+  const shellSurface = decideQuickbarShellSurfaceState({
+    remoteWindowMode, cornerDocked, shellMode, collapsed, floatingMenuOpen, editorOpen, shortcutEditorOpen,
   });
+  const rowLayout = useMemo(
+    () => decideQuickbarRowLayoutPlan({ landscape, cornerDocked }),
+    [cornerDocked, landscape],
+  );
   const { shellCollapsed } = shellSurface;
+
+  const renderToolTrack = (compactTools: boolean) => {
+    const toolOpt = compactTools ? { compact: true } : undefined;
+    return (
+      <div style={SCROLL_TRACK_SHELL_STYLE}>
+        <div data-testid="quickbar-tool-row" data-quickbar-scroll-track="true" style={SCROLL_TRACK_STYLE}>
+          {renderBaseActionButton({ id: "terminal-scroll-up", label: "↑滚", sequence: encodeTerminalSgrMouseWheel("up", 1, 1) }, { compact: true })}
+          {renderBaseActionButton({ id: "terminal-scroll-down", label: "↓滚", sequence: encodeTerminalSgrMouseWheel("down", 1, 1) }, { compact: true })}
+          {renderBaseActionButton({ id: "attachment-drawer", label: "📎", sequence: "" }, { compact: true })}
+          {splitToolActions.map((action) => renderBaseActionButton(action, toolOpt))}
+          {transferToolActions.map((action) => renderTransferToolButton(action, toolOpt))}
+          {toolRowActions.map((action) => renderBaseActionButton(action, toolOpt))}
+        </div>
+      </div>
+    );
+  };
 
   useEffect(() => {
     const host = rootRef.current;
-    if (!host) {
-      return;
-    }
-
+    if (!host) return;
     const syncHeight = () => {
       if (shellCollapsed) {
         onMeasuredHeightChange?.(0);
         return;
       }
-      const measuredPx = Math.max(
-        0,
-        Math.round(
-          host.getBoundingClientRect().height || host.offsetHeight || 0,
-        ),
-      );
-      onMeasuredHeightChange?.(measuredPx);
+      onMeasuredHeightChange?.(Math.max(0, Math.round(host.getBoundingClientRect().height || host.offsetHeight || 0)));
     };
-
     syncHeight();
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncHeight) : null;
     observer?.observe(host);
@@ -815,34 +601,27 @@ function TerminalQuickBarComponent({
 
   const blockShellEvent = (event: React.SyntheticEvent<HTMLElement>) => {
     const target = event.target as HTMLElement | null;
-    if (
-      event.type.startsWith("touch") &&
-      target?.closest('[data-quickbar-pan-surface="true"]')
-    ) {
-      return;
-    }
-    if (shouldAllowQuickBarShellPointerEvent(target)) {
-      return;
-    }
+    if (event.type.startsWith("touch") && target?.closest('[data-quickbar-pan-surface="true"]')) return;
+    if (shouldAllowQuickBarShellPointerEvent(target)) return;
     event.stopPropagation();
     event.preventDefault();
   };
 
+  const maybeBlockShellEvent = (event: React.SyntheticEvent<HTMLElement>) => {
+    if (!remoteWindowMode) blockShellEvent(event);
+  };
+
   const {
-    handleQuickBarRowsTouchStart,
-    handleQuickBarRowsTouchMove,
-    handleQuickBarRowsTouchEnd,
-    resetQuickBarRowsGesture,
-    handleCollapsedRevealTouchStart,
-    handleCollapsedRevealTouchMove,
-    handleCollapsedRevealTouchEnd,
-    resetCollapsedRevealGesture,
+    handleQuickBarRowsTouchStart, handleQuickBarRowsTouchMove, handleQuickBarRowsTouchEnd, resetQuickBarRowsGesture,
+    handleCollapsedRevealTouchStart, handleCollapsedRevealTouchMove, handleCollapsedRevealTouchEnd, resetCollapsedRevealGesture,
   } = useQuickBarSwipeGesture({
-    rootRef,
-    collapseAvailable: cornerDocked ? false : collapseAvailable,
-    collapsed,
-    onCollapsedChange,
+    rootRef, collapseAvailable: cornerDocked ? false : collapseAvailable, collapsed, onCollapsedChange,
   });
+
+  const visibleTopFixedActions = rowLayout.hideTopKeyboard
+    ? topFixedActions.filter((action) => action.id !== "keyboard")
+    : topFixedActions;
+  const topRowScrollActions = rowLayout.useMergedTopScroll ? mergedScrollActions : topScrollActions;
 
   return (
     <div
@@ -851,73 +630,33 @@ function TerminalQuickBarComponent({
       data-quickbar-surface={shellSurface.surfaceAttr}
       onFocusCapture={(event) => {
         const target = event.target as HTMLElement | null;
-        if (!target) {
-          return;
-        }
-        if (target instanceof HTMLInputElement && target.type === "file") {
-          return;
-        }
-        if (
-          target instanceof HTMLInputElement ||
-          target instanceof HTMLTextAreaElement
-        ) {
+        if (!target || (target instanceof HTMLInputElement && target.type === "file")) return;
+        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
           onEditorDomFocusChange?.(true);
         }
       }}
       onBlurCapture={() => {
-        if (domEditorFocusTimerRef.current !== null) {
-          window.clearTimeout(domEditorFocusTimerRef.current);
-        }
+        if (domEditorFocusTimerRef.current !== null) window.clearTimeout(domEditorFocusTimerRef.current);
         domEditorFocusTimerRef.current = window.setTimeout(() => {
           domEditorFocusTimerRef.current = null;
           const activeElement = document.activeElement;
           const stillFocused =
-            (rootRef.current?.contains(activeElement) ||
-              (activeElement instanceof HTMLElement &&
-                activeElement.closest('[data-testid="shortcut-editor-overlay"]') !== null)) &&
-            (activeElement instanceof HTMLInputElement ||
-              activeElement instanceof HTMLTextAreaElement) &&
-            !(
-              activeElement instanceof HTMLInputElement &&
-              activeElement.type === "file"
-            );
+            (rootRef.current?.contains(activeElement)
+              || (activeElement instanceof HTMLElement && activeElement.closest('[data-testid="shortcut-editor-overlay"]') !== null))
+            && (activeElement instanceof HTMLInputElement || activeElement instanceof HTMLTextAreaElement)
+            && !(activeElement instanceof HTMLInputElement && activeElement.type === "file");
           onEditorDomFocusChange?.(Boolean(stillFocused));
         }, 0);
       }}
-      onPointerDownCapture={(event) => {
-        if (!remoteWindowMode) {
-          blockShellEvent(event);
-        }
-      }}
-      onTouchStartCapture={(event) => {
-        if (!remoteWindowMode) {
-          blockShellEvent(event);
-        }
-      }}
-      onMouseDownCapture={(event) => {
-        if (!remoteWindowMode) {
-          blockShellEvent(event);
-        }
-      }}
-      onClickCapture={(event) => {
-        if (!remoteWindowMode) {
-          blockShellEvent(event);
-        }
-      }}
+      onPointerDownCapture={maybeBlockShellEvent}
+      onTouchStartCapture={maybeBlockShellEvent}
+      onMouseDownCapture={maybeBlockShellEvent}
+      onClickCapture={maybeBlockShellEvent}
       style={remoteWindowMode ? undefined : {
-        padding:
-          shellSurface.surfaceAttr === "transparent"
-            ? "0"
-            : "8px 0 calc(env(safe-area-inset-bottom, 0px) + 6px)",
+        padding: shellSurface.surfaceAttr === "transparent" ? "0" : "8px 0 calc(env(safe-area-inset-bottom, 0px) + 6px)",
         position: "relative",
-        backgroundColor:
-          shellSurface.surfaceAttr === "transparent"
-            ? "transparent"
-            : "var(--zterm-panel-bg)",
-        borderTop:
-          shellSurface.surfaceAttr === "transparent"
-            ? "none"
-            : "1px solid var(--zterm-panel-border)",
+        backgroundColor: shellSurface.surfaceAttr === "transparent" ? "transparent" : "var(--zterm-panel-bg)",
+        borderTop: shellSurface.surfaceAttr === "transparent" ? "none" : "1px solid var(--zterm-panel-border)",
       }}
     >
       {remoteWindowMode ? (
@@ -943,88 +682,58 @@ function TerminalQuickBarComponent({
           onRemoteClipboard={onRemoteClipboard}
         />
       ) : (
-      <>
-      <AmbientInput
-        ref={imageInputRef}
-        type="file"
-        disabled={!imagePasteSupported}
-        accept="image/*"
-        multiple
-        tabIndex={-1}
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          width: "1px",
-          height: "1px",
-          padding: 0,
-          margin: "-1px",
-          overflow: "hidden",
-          clip: "rect(0, 0, 0, 0)",
-          whiteSpace: "nowrap",
-          border: 0,
-          opacity: 0,
-          pointerEvents: "none",
-        }}
-        onChange={handleImageInputChange}
-      />
-      <AmbientInput
-        ref={fileInputRef}
-        type="file"
-        disabled={!fileTransferSupported}
-        tabIndex={-1}
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          width: "1px",
-          height: "1px",
-          padding: 0,
-          margin: "-1px",
-          overflow: "hidden",
-          clip: "rect(0, 0, 0, 0)",
-          whiteSpace: "nowrap",
-          border: 0,
-          opacity: 0,
-          pointerEvents: "none",
-        }}
-        onChange={async (event) => {
-          const file = event.target.files?.[0];
-          event.currentTarget.value = "";
-          const attachMode = pendingFileAttachModeRef.current;
-          pendingFileAttachModeRef.current = "attach";
-          const route = QUICKBAR_FILE_ATTACH_ROUTE_CHIPS.run(undefined, {
-            hasFile: Boolean(file),
-            activeSessionId,
-            pendingMode: attachMode,
-          });
-          if (route === "ignore-empty-file" || !file) {
-            return;
-          }
-          if (route === "toast-missing-session" || !activeSessionId) {
-            showToast("当前没有可用的目标 session");
-            return;
-          }
-          try {
-            if (route === "dispatch-downloads-reveal") {
-              await onFileAttach?.(activeSessionId, file, { pasteTarget: { kind: "downloads-reveal" } });
-              showToast("已发送到远端下载目录并打开定位");
-            } else {
-              await onFileAttach?.(activeSessionId, file);
-            }
-          } catch (error) {
-            showToast(error instanceof Error ? `传文件失败：${error.message}` : "传文件失败");
-          }
-        }}
-      />
-      <QuickActionEditorOverlay
-        open={editorOpen}
-        quickActions={quickActions}
-        initialRequest={editorRequest}
-        overlayBottomInsetStyle={overlayBottomInsetStyle}
-        overlaySheetHeightStyle={overlaySheetHeightStyle}
-        onQuickActionsChange={onQuickActionsChange}
-        onClose={closeEditor}
-      />
-      </>
+        <>
+          <AmbientInput
+            ref={imageInputRef}
+            type="file"
+            disabled={!imagePasteSupported}
+            accept="image/*"
+            multiple
+            tabIndex={-1}
+            aria-hidden="true"
+            style={HIDDEN_FILE_INPUT_STYLE}
+            onChange={handleImageInputChange}
+          />
+          <AmbientInput
+            ref={fileInputRef}
+            type="file"
+            disabled={!fileTransferSupported}
+            tabIndex={-1}
+            aria-hidden="true"
+            style={HIDDEN_FILE_INPUT_STYLE}
+            onChange={async (event) => {
+              const file = event.target.files?.[0];
+              event.currentTarget.value = "";
+              const attachMode = pendingFileAttachModeRef.current;
+              pendingFileAttachModeRef.current = "attach";
+              const route = decideQuickbarFileAttachRoute({ hasFile: Boolean(file), activeSessionId, pendingMode: attachMode });
+              if (route === "ignore-empty-file" || !file) return;
+              if (route === "toast-missing-session" || !activeSessionId) {
+                showToast("当前没有可用的目标 session");
+                return;
+              }
+              try {
+                if (route === "dispatch-downloads-reveal") {
+                  await onFileAttach?.(activeSessionId, file, { pasteTarget: { kind: "downloads-reveal" } });
+                  showToast("已发送到远端下载目录并打开定位");
+                } else {
+                  await onFileAttach?.(activeSessionId, file);
+                }
+              } catch (error) {
+                showToast(error instanceof Error ? `传文件失败：${error.message}` : "传文件失败");
+              }
+            }}
+          />
+          <QuickActionEditorOverlay
+            open={editorOpen}
+            quickActions={quickActions}
+            initialRequest={editorRequest}
+            overlayBottomInsetStyle={overlayBottomInsetStyle}
+            overlaySheetHeightStyle={overlaySheetHeightStyle}
+            onQuickActionsChange={onQuickActionsChange}
+            onClose={closeEditor}
+          />
+        </>
       )}
 
       <RemoteWindowShortcutEditorOverlay
@@ -1047,332 +756,141 @@ function TerminalQuickBarComponent({
       />
 
       {!remoteWindowMode && (
-      <>
-      <FloatingQuickMenuOverlay
-        open={floatingMenuOpen && !editorOpen}
-        activeSessionId={activeSessionId}
-        keyboardInsetPx={keyboardInsetPx}
-        floatingPanelRef={floatingPanelRef}
-        floatingPanelBottomPx={floatingPanelBottomPx}
-        setFloatingMenuOpen={setFloatingMenuOpen}
-        quickInputTextareaRef={quickInputTextareaRef}
-        quickInputValueRef={quickInputValueRef}
-        quickInputValue={quickInputValue}
-        persistQuickInputValue={persistQuickInputValue}
-        sendSessionDraft={sendSessionDraft}
-        openEditor={openEditor}
-        sortedQuickActions={sortedQuickActions}
-        onSendSequence={onSendSequence}
-        showToast={showToast}
-        isRemoteWindowTerminalOnlyAction={isRemoteWindowTerminalOnlyAction}
-        captureSystemClipboard={captureSystemClipboard}
-        clipboardBusy={clipboardBusy}
-        clipboardError={clipboardError}
-        clipboardHistory={clipboardHistory}
-        copyDebugLabel={copyDebugLabel}
-        splitAvailable={splitAvailable}
-        splitVisible={splitVisible}
-        currentSplitCount={currentSplitCount}
-        normalizedSplitCountOptions={normalizedSplitCountOptions}
-        onSetSplitCount={onSetSplitCount}
-        onToggleSplitLayout={onToggleSplitLayout}
-        onCycleSplitPane={onCycleSplitPane}
-        onOpenScheduleComposer={onOpenScheduleComposer}
-      />
-      {shellSurface.showInlineRows && (
-        <div
-          data-testid="terminal-quickbar-shell-rows"
-          data-quickbar-pan-surface="true"
-          onTouchStart={handleQuickBarRowsTouchStart}
-          onTouchMove={handleQuickBarRowsTouchMove}
-          onTouchEnd={handleQuickBarRowsTouchEnd}
-          onTouchCancel={resetQuickBarRowsGesture}
-          style={{ position: "relative", touchAction: "pan-y" }}
-        >
-          <QuickBarVirtualMicPttButton
-            active={virtualMicActive}
-            supported={virtualMicSupported}
-            pttActive={virtualMicPttActive}
-            onStartPtt={onStartVirtualMicPtt}
-            onStopPtt={onStopVirtualMicPtt}
-          />
-          {landscape ? (
-            <>
-              <div
-                data-quickbar-shell-row="true"
-                style={{
-                  minHeight: "40px",
-                  display: "flex",
-                  alignItems: "stretch",
-                  gap: `${QUICK_BAR_ROW_GAP}px`,
-                  padding: `0 ${QUICK_BAR_SIDE_PADDING}px`,
-                  marginBottom: `${QUICK_BAR_ROW_GAP}px`,
-                }}
-              >
-                <div
-                  data-testid="quickbar-fixed-cluster-top"
-                  data-quickbar-fixed-cluster="true"
-                  style={fixedClusterStyle}
-                >
-                  {topFixedActions.filter((action) => !cornerDocked || action.id !== 'keyboard').map((action) =>
-                    renderBaseActionButton(action, {
-                      fixed: true,
-                      compact: true,
-                    }),
-                  )}
-                </div>
-                <div style={scrollTrackShellStyle}>
-                  <div
-                    data-quickbar-scroll-track="true"
-                    style={scrollTrackStyle}
-                  >
-                    {mergedScrollActions.map((action) =>
-                      renderBaseActionButton(action, { compact: true }),
-                    )}
-                    {renderBaseActionButton(TOP_SHORTCUT_EDITOR_ENTRY, {
-                      compact: true,
-                      ariaLabel: "编辑第一行快捷按钮",
-                    })}
-                    {renderBaseActionButton(BOTTOM_SHORTCUT_EDITOR_ENTRY, {
-                      compact: true,
-                      ariaLabel: "编辑第二行快捷按钮",
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <div
-                data-quickbar-shell-row="true"
-                style={{
-                  minHeight: "40px",
-                  display: "flex",
-                  alignItems: "stretch",
-                  gap: `${QUICK_BAR_ROW_GAP}px`,
-                  padding: `2px ${QUICK_BAR_SIDE_PADDING}px 4px`,
-                  backgroundColor: "color-mix(in srgb, var(--amb-panel-text) 2%, transparent)",
-                }}
-              >
-                <div
-                  data-testid="quickbar-fixed-cluster-bottom"
-                  data-quickbar-fixed-cluster="true"
-                  style={fixedClusterStyle}
-                >
-                  {bottomFixedActions.map((action) =>
-                    renderBaseActionButton(action, {
-                      fixed: true,
-                      compact: true,
-                    }),
-                  )}
-                </div>
-                <div style={scrollTrackShellStyle}>
-                  <div
-                    data-testid="quickbar-tool-row"
-                    data-quickbar-scroll-track="true"
-                    style={scrollTrackStyle}
-                  >
-                    {renderBaseActionButton(
-                      { id: "terminal-scroll-up", label: "↑滚", sequence: encodeTerminalSgrMouseWheel("up", 1, 1) },
-                      { compact: true },
-                    )}
-                    {renderBaseActionButton(
-                      { id: "terminal-scroll-down", label: "↓滚", sequence: encodeTerminalSgrMouseWheel("down", 1, 1) },
-                      { compact: true },
-                    )}
-                    {renderBaseActionButton(
-                      { id: "attachment-drawer", label: "📎", sequence: "" },
-                      { compact: true },
-                    )}
-                    {splitToolActions.map((action) =>
-                      renderBaseActionButton(action, { compact: true }),
-                    )}
-                    {transferToolActions.map((action) =>
-                      renderTransferToolButton(action, { compact: true }),
-                    )}
-                    {toolRowActions.map((action) =>
-                      renderBaseActionButton(action, { compact: true }),
-                    )}
-                  </div>
-                </div>
-              </div>
-            </>
-          ) : (
-            <>
-              <div
-                data-quickbar-shell-row="true"
-                style={{
-                  minHeight: "40px",
-                  display: "flex",
-                  alignItems: "stretch",
-                  gap: `${QUICK_BAR_ROW_GAP}px`,
-                  padding: `0 ${QUICK_BAR_SIDE_PADDING}px`,
-                  marginBottom: `${QUICK_BAR_ROW_GAP}px`,
-                }}
-              >
-                <div
-                  data-testid="quickbar-fixed-cluster-top"
-                  data-quickbar-fixed-cluster="true"
-                  style={fixedClusterStyle}
-                >
-                  {topFixedActions.filter((action) => !cornerDocked || action.id !== 'keyboard').map((action) =>
-                    renderBaseActionButton(action, {
-                      fixed: true,
-                      compact: true,
-                    }),
-                  )}
-                </div>
-                <div style={scrollTrackShellStyle}>
-                  <div
-                    data-quickbar-scroll-track="true"
-                    style={scrollTrackStyle}
-                  >
-                    {topScrollActions.map((action) =>
-                      renderBaseActionButton(action, { compact: true }),
-                    )}
-                    {renderBaseActionButton(TOP_SHORTCUT_EDITOR_ENTRY, {
-                      compact: true,
-                      ariaLabel: "编辑第一行快捷按钮",
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <div
-                data-quickbar-shell-row="true"
-                style={{
-                  minHeight: "40px",
-                  display: "flex",
-                  alignItems: "stretch",
-                  gap: `${QUICK_BAR_ROW_GAP}px`,
-                  padding: `2px ${QUICK_BAR_SIDE_PADDING}px 4px`,
-                  backgroundColor: "color-mix(in srgb, var(--amb-panel-text) 2%, transparent)",
-                }}
-              >
-                <div
-                  data-testid="quickbar-fixed-cluster-bottom"
-                  data-quickbar-fixed-cluster="true"
-                  style={fixedClusterStyle}
-                >
-                  {bottomFixedActions.map((action) =>
-                    renderBaseActionButton(action, {
-                      fixed: true,
-                      compact: true,
-                    }),
-                  )}
-                </div>
-                <div style={scrollTrackShellStyle}>
-                  <div
-                    data-quickbar-scroll-track="true"
-                    style={scrollTrackStyle}
-                  >
-                    {bottomScrollActions.map((action) =>
-                      renderBaseActionButton(action, { compact: true }),
-                    )}
-                    {renderBaseActionButton(BOTTOM_SHORTCUT_EDITOR_ENTRY, {
-                      compact: true,
-                      ariaLabel: "编辑第二行快捷按钮",
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <div
-                data-quickbar-shell-row="true"
-                style={{
-                  display: "flex",
-                  alignItems: "stretch",
-                  padding: `2px ${QUICK_BAR_SIDE_PADDING}px 4px`,
-                }}
-              >
-                <div style={scrollTrackShellStyle}>
-                  <div
-                    data-testid="quickbar-tool-row"
-                    data-quickbar-scroll-track="true"
-                    style={scrollTrackStyle}
-                  >
-                    {renderBaseActionButton(
-                      { id: "terminal-scroll-up", label: "↑滚", sequence: encodeTerminalSgrMouseWheel("up", 1, 1) },
-                      { compact: true },
-                    )}
-                    {renderBaseActionButton(
-                      { id: "terminal-scroll-down", label: "↓滚", sequence: encodeTerminalSgrMouseWheel("down", 1, 1) },
-                      { compact: true },
-                    )}
-                    {renderBaseActionButton(
-                      { id: "attachment-drawer", label: "📎", sequence: "" },
-                      { compact: true },
-                    )}
-                    {splitToolActions.map((action) =>
-                      renderBaseActionButton(action),
-                    )}
-                    {transferToolActions.map((action) =>
-                      renderTransferToolButton(action),
-                    )}
-                    {toolRowActions.map((action) =>
-                      renderBaseActionButton(action),
-                    )}
-                  </div>
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-      )}
-      {shellSurface.showCollapsedReveal ? (
         <>
-          <div
-            data-testid="terminal-quickbar-collapsed-reveal-surface"
-            data-quickbar-allow-pointer="true"
-            onTouchStart={handleCollapsedRevealTouchStart}
-            onTouchMove={handleCollapsedRevealTouchMove}
-            onTouchEnd={handleCollapsedRevealTouchEnd}
-            onTouchCancel={resetCollapsedRevealGesture}
-            onClick={() => onCollapsedChange?.(false)}
-            style={{
-              position: "fixed",
-              left: 0,
-              right: 0,
-              bottom: 0,
-              zIndex: 127,
-              height: `calc(${QUICKBAR_COLLAPSED_REVEAL_SURFACE_HEIGHT_PX}px + env(safe-area-inset-bottom, 0px))`,
-              touchAction: "none",
-            }}
+          <FloatingQuickMenuOverlay
+            open={floatingMenuOpen && !editorOpen}
+            activeSessionId={activeSessionId}
+            keyboardInsetPx={keyboardInsetPx}
+            floatingPanelRef={floatingPanelRef}
+            floatingPanelBottomPx={floatingPanelBottomPx}
+            setFloatingMenuOpen={setFloatingMenuOpen}
+            quickInputTextareaRef={quickInputTextareaRef}
+            quickInputValueRef={quickInputValueRef}
+            quickInputValue={quickInputValue}
+            persistQuickInputValue={persistQuickInputValue}
+            sendSessionDraft={sendSessionDraft}
+            openEditor={openEditor}
+            sortedQuickActions={sortedQuickActions}
+            onSendSequence={onSendSequence}
+            showToast={showToast}
+            isRemoteWindowTerminalOnlyAction={isRemoteWindowTerminalOnlyAction}
+            captureSystemClipboard={captureSystemClipboard}
+            clipboardBusy={clipboardBusy}
+            clipboardError={clipboardError}
+            clipboardHistory={clipboardHistory}
+            copyDebugLabel={copyDebugLabel}
+            splitAvailable={splitAvailable}
+            splitVisible={splitVisible}
+            currentSplitCount={currentSplitCount}
+            normalizedSplitCountOptions={normalizedSplitCountOptions}
+            onSetSplitCount={onSetSplitCount}
+            onToggleSplitLayout={onToggleSplitLayout}
+            onCycleSplitPane={onCycleSplitPane}
+            onOpenScheduleComposer={onOpenScheduleComposer}
           />
-          <div
-            data-testid="terminal-quickbar-collapsed-keyboard"
-            style={{
-              position: "fixed",
-              right: `calc(${FLOATING_BUBBLE_SIZE + FLOATING_BUBBLE_MARGIN + 8}px + env(safe-area-inset-right, 0px))`,
-              bottom: `calc(${FLOATING_BUBBLE_MARGIN}px + env(safe-area-inset-bottom, 0px))`,
-              zIndex: 128,
-              width: "78px",
-              height: `${FLOATING_BUBBLE_SIZE}px`,
+          {shellSurface.showInlineRows && (
+            <div
+              data-testid="terminal-quickbar-shell-rows"
+              data-quickbar-pan-surface="true"
+              onTouchStart={handleQuickBarRowsTouchStart}
+              onTouchMove={handleQuickBarRowsTouchMove}
+              onTouchEnd={handleQuickBarRowsTouchEnd}
+              onTouchCancel={resetQuickBarRowsGesture}
+              style={{ position: "relative", touchAction: "pan-y" }}
+            >
+              <QuickBarVirtualMicPttButton
+                active={virtualMicActive}
+                supported={virtualMicSupported}
+                pttActive={virtualMicPttActive}
+                onStartPtt={onStartVirtualMicPtt}
+                onStopPtt={onStopVirtualMicPtt}
+              />
+              <div data-quickbar-shell-row="true" style={TOP_SHELL_ROW_STYLE}>
+                <div data-testid="quickbar-fixed-cluster-top" data-quickbar-fixed-cluster="true" style={FIXED_CLUSTER_STYLE}>
+                  {visibleTopFixedActions.map((action) => renderBaseActionButton(action, { fixed: true, compact: true }))}
+                </div>
+                <div style={SCROLL_TRACK_SHELL_STYLE}>
+                  <div data-quickbar-scroll-track="true" style={SCROLL_TRACK_STYLE}>
+                    {topRowScrollActions.map((action) => renderBaseActionButton(action, { compact: true }))}
+                    {renderBaseActionButton(TOP_SHORTCUT_EDITOR_ENTRY, { compact: true, ariaLabel: "编辑第一行快捷按钮" })}
+                    {rowLayout.showBothTopEditors
+                      ? renderBaseActionButton(BOTTOM_SHORTCUT_EDITOR_ENTRY, { compact: true, ariaLabel: "编辑第二行快捷按钮" })
+                      : null}
+                  </div>
+                </div>
+              </div>
+
+              <div data-quickbar-shell-row="true" style={SECOND_SHELL_ROW_STYLE}>
+                <div data-testid="quickbar-fixed-cluster-bottom" data-quickbar-fixed-cluster="true" style={FIXED_CLUSTER_STYLE}>
+                  {bottomFixedActions.map((action) => renderBaseActionButton(action, { fixed: true, compact: true }))}
+                </div>
+                {rowLayout.embedToolsInSecondRow ? (
+                  renderToolTrack(rowLayout.compactToolRow)
+                ) : (
+                  <div style={SCROLL_TRACK_SHELL_STYLE}>
+                    <div data-quickbar-scroll-track="true" style={SCROLL_TRACK_STYLE}>
+                      {bottomScrollActions.map((action) => renderBaseActionButton(action, { compact: true }))}
+                      {renderBaseActionButton(BOTTOM_SHORTCUT_EDITOR_ENTRY, { compact: true, ariaLabel: "编辑第二行快捷按钮" })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {!rowLayout.embedToolsInSecondRow ? (
+                <div
+                  data-quickbar-shell-row="true"
+                  style={{ display: "flex", alignItems: "stretch", padding: `2px ${QUICK_BAR_SIDE_PADDING}px 4px` }}
+                >
+                  {renderToolTrack(rowLayout.compactToolRow)}
+                </div>
+              ) : null}
+            </div>
+          )}
+          {shellSurface.showCollapsedReveal ? (
+            <>
+              <div
+                data-testid="terminal-quickbar-collapsed-reveal-surface"
+                data-quickbar-allow-pointer="true"
+                onTouchStart={handleCollapsedRevealTouchStart}
+                onTouchMove={handleCollapsedRevealTouchMove}
+                onTouchEnd={handleCollapsedRevealTouchEnd}
+                onTouchCancel={resetCollapsedRevealGesture}
+                onClick={() => onCollapsedChange?.(false)}
+                style={{
+                  position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 127,
+                  height: `calc(${QUICKBAR_COLLAPSED_REVEAL_SURFACE_HEIGHT_PX}px + env(safe-area-inset-bottom, 0px))`,
+                  touchAction: "none",
+                }}
+              />
+              <div
+                data-testid="terminal-quickbar-collapsed-keyboard"
+                style={{
+                  position: "fixed",
+                  right: `calc(${FLOATING_BUBBLE_SIZE + FLOATING_BUBBLE_MARGIN + 8}px + env(safe-area-inset-right, 0px))`,
+                  bottom: `calc(${FLOATING_BUBBLE_MARGIN}px + env(safe-area-inset-bottom, 0px))`,
+                  zIndex: 128, width: "78px", height: `${FLOATING_BUBBLE_SIZE}px`,
+                }}
+              >
+                {renderBaseActionButton({ id: "keyboard", label: "键盘", sequence: "" }, { fixed: true, compact: true })}
+              </div>
+            </>
+          ) : null}
+          <QuickBarClipboardAndUploadOverlays
+            clipboardSheetOpen={clipboardSheetOpen}
+            clipboardDraftText={clipboardDraftText}
+            clipboardSending={clipboardSending}
+            onClipboardDraftTextChange={setClipboardDraftText}
+            onCloseClipboardSheet={() => setClipboardSheetOpen(false)}
+            onSendClipboardText={() => void handleSendClipboardText()}
+            onPickClipboardImage={() => {
+              setClipboardSheetOpen(false);
+              startImagePicker(true);
             }}
-          >
-            {renderBaseActionButton(
-              { id: "keyboard", label: "键盘", sequence: "" },
-              { fixed: true, compact: true },
-            )}
-          </div>
+            toastMessage={toastMessage}
+            imageUploadBatch={imageUploadBatch}
+          />
+          <style>{`@keyframes terminal-quickbar-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
         </>
-      ) : null}
-      <QuickBarClipboardAndUploadOverlays
-        clipboardSheetOpen={clipboardSheetOpen}
-        clipboardDraftText={clipboardDraftText}
-        clipboardSending={clipboardSending}
-        onClipboardDraftTextChange={setClipboardDraftText}
-        onCloseClipboardSheet={() => setClipboardSheetOpen(false)}
-        onSendClipboardText={() => void handleSendClipboardText()}
-        onPickClipboardImage={() => {
-          setClipboardSheetOpen(false);
-          startImagePicker(true);
-        }}
-        toastMessage={toastMessage}
-        imageUploadBatch={imageUploadBatch}
-      />
-      <style>
-        {`@keyframes terminal-quickbar-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}
-      </style>
-      </>
       )}
     </div>
   );

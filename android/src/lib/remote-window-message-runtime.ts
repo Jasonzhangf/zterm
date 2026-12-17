@@ -30,13 +30,16 @@ import type {
 import type { BridgeTransportSocket } from './traversal/types';
 import {
   REMOTE_WINDOW_INPUT_ACK_CHIPS,
+  REMOTE_WINDOW_INPUT_ACK_COLD_SLOT,
   REMOTE_WINDOW_INPUT_ACTION_DEADLINE_MS,
   REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS,
+  REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT,
   REMOTE_WINDOW_INPUT_PERMISSION_DENIED,
   REMOTE_WINDOW_INPUT_RELIABLE_ACK_TIMEOUT_MS,
   REMOTE_WINDOW_INPUT_RELIABLE_MAX_ATTEMPTS,
   REMOTE_WINDOW_INPUT_SMOOTH_FLUSH_INTERVAL_MS,
   REMOTE_WINDOW_QUALITY_SETTLE_CHIPS,
+  REMOTE_WINDOW_QUALITY_SETTLE_TABLE,
   REMOTE_WINDOW_RPC_SPEC_TABLE,
   REMOTE_WINDOW_STREAM_CLOSE_REQUEST_TIMEOUT_MS,
   REMOTE_WINDOW_STREAM_QUALITY_REQUEST_TIMEOUT_MS,
@@ -44,6 +47,7 @@ import {
   REMOTE_WINDOW_STREAM_STOP_REQUEST_TIMEOUT_MS,
   REMOTE_WINDOW_TARGETS_REQUEST_TIMEOUT_MS,
   REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS,
+  REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE,
   buildRemoteWindowError,
   isRemoteWindowStreamCleanupReleased,
   projectRemoteWindowCleanupResult,
@@ -415,7 +419,7 @@ export function createRemoteWindowMessageRuntime(input?: {
       pending.payload.event.kind,
     ].join('|');
     const existingContinuous = pendingContinuousInput.get(existingKey);
-    const plan = REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS.run(undefined, {
+    const plan = REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS.run(REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT, {
       sessionId: pending.sessionId,
       payload: pending.payload,
       existingContinuousPayload: existingContinuous?.payload,
@@ -445,7 +449,7 @@ export function createRemoteWindowMessageRuntime(input?: {
   ) => {
     const control = message.control;
     const inFlight = reliableInputInFlight;
-    const ackAction = REMOTE_WINDOW_INPUT_ACK_CHIPS.run(undefined, {
+    const ackAction = REMOTE_WINDOW_INPUT_ACK_CHIPS.run(REMOTE_WINDOW_INPUT_ACK_COLD_SLOT, {
       inFlight: inFlight
         ? {
             sequence: inFlight.control.sequence,
@@ -638,7 +642,7 @@ export function createRemoteWindowMessageRuntime(input?: {
             && meta.streamGroupId === msg.payload.streamGroupId
             && meta.revision === msg.payload.revision,
           () => {
-            const settleOutcome = REMOTE_WINDOW_QUALITY_SETTLE_CHIPS.run(undefined, {
+            const settleOutcome = REMOTE_WINDOW_QUALITY_SETTLE_CHIPS.run(REMOTE_WINDOW_QUALITY_SETTLE_TABLE, {
               status: msg.payload.status,
             });
             if (settleOutcome !== 'reject-quality-error') {
@@ -849,7 +853,7 @@ export function createRemoteWindowMessageRuntime(input?: {
           });
         })
         .then((reply) => {
-          const verified = REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS.run(undefined, {
+          const verified = REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS.run(REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE, {
             streamId,
             hasWorkspacePreparation: Boolean(options.workspacePreparation),
             isCancelled: cancelled,

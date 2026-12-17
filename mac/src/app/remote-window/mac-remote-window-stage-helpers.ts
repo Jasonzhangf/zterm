@@ -243,3 +243,26 @@ export function buildMacRemoteClipboardSetPayload(
   const kind = classifyMacClipboardPayloadKind(item);
   return MAC_REMOTE_CLIPBOARD_PAYLOAD_TABLE[kind](item);
 }
+
+export async function uploadFileRevealChunks(
+  sendRawJson: (msg: unknown) => boolean,
+  file: File,
+): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const chunkSize = 16 * 1024;
+  const chunkCount = Math.max(1, Math.ceil(bytes.byteLength / chunkSize));
+  const requestId = `mac-reveal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const fileName = file.name || 'attachment';
+  sendRawJson({
+    type: 'file-upload-start',
+    payload: { requestId, targetDir: '', fileName, fileSize: bytes.byteLength, chunkCount, revealInFileManager: true },
+  });
+  for (let i = 0; i < chunkCount; i += 1) {
+    const slice = bytes.subarray(i * chunkSize, Math.min(bytes.byteLength, (i + 1) * chunkSize));
+    let binary = '';
+    for (let j = 0; j < slice.length; j += 1) binary += String.fromCharCode(slice[j]);
+    sendRawJson({ type: 'file-upload-chunk', payload: { requestId, chunkIndex: i, dataBase64: btoa(binary) } });
+  }
+  sendRawJson({ type: 'file-upload-end', payload: { requestId } });
+  return fileName;
+}

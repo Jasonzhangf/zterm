@@ -78,7 +78,6 @@
         "src/lib/app-version.ts",
         "src/lib/browser-storage.ts",
         "src/lib/dagpipe-bridge.ts",
-        "src/lib/dagpipe-input-chunks.ts",
         "src/lib/dagpipe-native-client.ts",
         "src/lib/dagpipe-types.ts",
         "src/lib/frozen-list-order.ts",
@@ -516,7 +515,8 @@
         "src/ModularShellHost.tsx",
         "src/LiveTuiRuntimeAdapter.tsx",
         "src/LiveStreamRuntimeAdapter.tsx",
-        "src/pages/"
+        "src/pages/",
+        "src/live-tui-runtime-chips.ts"
       ]
     },
     {
@@ -894,7 +894,7 @@
         "src/pages/ConnectionsPage.tsx",
         "src/pages/ConnectionsSavedServersSection.tsx",
         "src/pages/ConnectionsWorkspacePickerSection.tsx",
-        "src/pages/connections-page-chips.ts",
+        "src/pages/connections-page-policy.ts",
         "src/pages/connections-page-helpers.tsx",
         "src/pages/useConnectionsHostHealthProbe.ts",
         "src/pages/workspace-stream-target.ts"
@@ -1043,6 +1043,8 @@
         "src/hooks/useOpenTabRuntime.ts",
         "src/hooks/useOpenTabSessionActions.ts",
         "src/hooks/useSessionDraftStorage.ts",
+        "src/hooks/session-history-storage-chips.ts",
+        "src/hooks/session-history-storage-chips.test.ts",
         "src/hooks/useSessionHistoryStorage.ts",
         "src/hooks/useSessionOpenActions.ts",
         "src/hooks/session-open-actions-types.ts",
@@ -1265,7 +1267,8 @@
         "src/lib/session-pull-state-helpers.ts",
         "src/contexts/session-visible-range-helpers.ts",
         "src/lib/session-head-store.ts",
-        "src/lib/session-tail-refresh-store.ts"
+        "src/lib/session-tail-refresh-store.ts",
+        "src/contexts/session-buffer-helpers-chips.ts"
       ]
     },
     {
@@ -1364,7 +1367,7 @@
         "src/components/terminal/useTerminalDomInputBridge.ts",
         "src/components/terminal/useTerminalViewportSyncEffects.ts",
         "src/components/terminal/VisibleRow.tsx",
-        "src/components/terminal-view-chips.ts",
+        "src/components/terminal-view-policy.ts",
         "src/components/useMirrorFixedZoomPan.ts",
         "src/lib/terminal-mirror-fixed-pan-storage.ts"
       ]
@@ -1494,7 +1497,7 @@
         "native/android/app/src/main/java/com/zterm/android/PickedImageUriPlugin.java",
         "src/lib/terminal-quickbar-logic.ts",
         "src/lib/terminal-quickbar-storage.ts",
-        "src/components/terminal/terminal-quickbar-chips.ts"
+        "src/components/terminal/terminal-quickbar-policy.ts"
       ]
     },
     {
@@ -1604,7 +1607,7 @@
         "src/lib/junction-preview-layout.ts",
         "src/lib/junction-preview-navigation.ts",
         "src/lib/terminal-preview-cell-geometry-table.ts",
-        "src/components/terminal/terminal-session-drawer-chips.ts",
+        "src/components/terminal/terminal-session-drawer-policy.ts",
         "src/lib/terminal-session-drawer-table.ts",
         "src/lib/terminal-tab-swipe-gesture.ts"
       ]
@@ -1747,10 +1750,12 @@
         "src/components/terminal/useRemoteWindowSelectionAdmission.ts",
         "src/lib/remote-window-message-chips.ts",
         "src/lib/remote-window-video-quality-chips.ts",
-        "src/components/terminal/remote-window-bottom-docks-chips.ts",
-        "src/components/terminal/remote-window-surface-input-chips.ts",
+        "src/components/terminal/remote-window-bottom-docks-policy.ts",
+        "src/components/terminal/remote-window-surface-input-policy.ts",
         "src/lib/remote-window-overlay-chips.ts",
-        "src/contexts/session-remote-window-chips.ts"
+        "src/contexts/session-remote-window-chips.ts",
+        "src/components/terminal/remote-window-stream-starter-chips.ts",
+        "src/components/terminal/remote-window-overlay-projection-policy.ts"
       ]
     },
     {
@@ -1828,7 +1833,7 @@
         "src/lib/zterm-verification-download-link.test.ts",
         "src/lib/plugin-file-browser/",
         "src/lib/file-transfer-session-chips.ts",
-        "src/components/terminal/file-transfer-sheet-chips.ts",
+        "src/components/terminal/file-transfer-sheet-policy.ts",
         "src/contexts/session-transfer-chips.ts"
       ]
     },
@@ -2787,7 +2792,6 @@
       ],
       "canonical_docs": [
         "docs/decisions/2026-10-28-cli-cross-machine-messaging.md",
-        "docs/dagpipe/daemon-app-messaging.graph.json",
         "docs/modules/project-modules.md"
       ],
       "required_gates": [
@@ -2820,7 +2824,6 @@
         "resource.mirror_store"
       ],
       "canonical_docs": [
-        "docs/dagpipe/daemon-virtual-mic.graph.json",
         "docs/modules/project-modules.md"
       ],
       "required_gates": [

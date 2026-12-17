@@ -18,6 +18,16 @@ import {
   type CliSubcommandRow,
 } from './cli-context.js';
 import {
+  CLI_APP_ERROR_CODE_CHIPS,
+  CLI_APP_ERROR_CODE_TABLE,
+  CLI_APP_FILE_CHUNK_STEP_CHIPS,
+  CLI_APP_FILE_CHUNK_STEP_TABLE,
+  CLI_APP_FILE_START_CONTINUATION_CHIPS,
+  CLI_APP_FILE_START_CONTINUATION_TABLE,
+  CLI_APP_FRAME_EXIT_CODE_CHIPS,
+  CLI_APP_FRAME_EXIT_CODE_TABLE,
+} from '../operators/cli-app-messaging-chips.js';
+import {
   APP_FILE_CHUNK_BYTES,
   APP_MAX_FILE_BYTES,
   APP_MAX_PATH_IDENTITY_BYTES,
@@ -25,7 +35,6 @@ import {
   appErrorPayload,
   computeAppChunkCount,
   type AppClientFrame,
-  type AppErrorCode,
   type AppFileMetadata,
   type AppServerFrame,
   type AppTarget,
@@ -107,31 +116,16 @@ async function emitFrame(stream: Writable, frame: AppServerFrame) {
   await writeText(stream, `${JSON.stringify(frame)}\n`);
 }
 
-const APP_CLI_ERROR_CODE_TABLE: Readonly<Record<string, AppErrorCode>> = {
-  cancelled: 'cancelled',
-  invalid_request: 'invalid_frame',
-  file_not_found: 'invalid_frame',
-  file_not_regular: 'invalid_frame',
-  file_too_large: 'invalid_frame',
-  missing_identity: 'missing_identity',
-  auth_missing: 'unauthorized',
-  missing_auth_token: 'unauthorized',
-  unauthorized: 'unauthorized',
-  peer_ambiguous: 'ambiguous_message_id',
-  peer_not_found: 'not_found',
-  no_direct_endpoint: 'unreachable',
-  unreachable: 'unreachable',
-  source_changed: 'source_changed',
-  result_unknown: 'result_unknown',
-};
-
 async function emitLocalError(stream: Writable, error: unknown, requestId?: string) {
-  const code = error instanceof AppCliError ? error.code : 'internal_error';
+  const rawCliCode = error instanceof AppCliError ? error.code : 'internal_error';
   const message = error instanceof Error ? error.message : String(error);
+  const mappedCode = CLI_APP_ERROR_CODE_CHIPS.run(CLI_APP_ERROR_CODE_TABLE, {
+    rawCliCode,
+  });
   await emitFrame(stream, {
     type: 'app-error',
     payload: appErrorPayload({
-      code: APP_CLI_ERROR_CODE_TABLE[code] ?? 'internal_error',
+      code: mappedCode,
       stage: 'cli',
       message,
       requestId,
@@ -222,17 +216,12 @@ async function connectLocal(context: AppCommandContext, onEvent?: (frame: AppSer
 }
 
 function exitCodeFor(frame: AppServerFrame): number {
-  if (frame.type === 'app-error') {
-    return frame.payload.code === 'result_unknown' ? 3 : 1;
-  }
-  if (frame.type === 'app-send-result') {
-    if (frame.payload.status === 'resultUnknown') return 3;
-    if (frame.payload.status === 'received' || frame.payload.status === 'delivered' || frame.payload.status === 'consumed' || frame.payload.status === 'receiving') {
-      return 0;
-    }
-    return 1;
-  }
-  return 0;
+  return CLI_APP_FRAME_EXIT_CODE_CHIPS.run(CLI_APP_FRAME_EXIT_CODE_TABLE, {
+    frameType: frame.type,
+    errorCode: frame.type === 'app-error' ? frame.payload.code : undefined,
+    sendStatus:
+      frame.type === 'app-send-result' ? frame.payload.status : undefined,
+  });
 }
 
 async function hashFile(filePath: string): Promise<string> {
@@ -306,44 +295,91 @@ async function runFileTransfer(
       file,
     },
   });
-  if (start.type === 'app-error') return start;
-  if (start.type !== 'app-send-result') {
-    return {
-      type: 'app-error',
-      payload: appErrorPayload({ code: 'invalid_frame', stage: 'cli', message: 'unexpected file-start response', messageId, transferId: messageId }),
-    };
-  }
-  // Only continue into chunk/commit when the remote is durably receiving this transfer.
-  // For any other start outcome (received/delivered/consumed/resultUnknown/rejected/unreachable)
-  // return the start frame unchanged so its original transferId survives and no downstream
-  // chunk/commit can overwrite an uncertain start with invalid_state.
-  if (start.payload.status !== 'receiving') {
+  const startPlan = CLI_APP_FILE_START_CONTINUATION_CHIPS.run(
+    CLI_APP_FILE_START_CONTINUATION_TABLE,
+    {
+      startFrameType: start.type,
+      startStatus:
+        start.type === 'app-send-result' ? start.payload.status : undefined,
+      persistedOffset:
+        start.type === 'app-send-result'
+          ? start.payload.persistedOffset
+          : undefined,
+      totalBytes: file.totalBytes,
+    },
+  );
+  if (startPlan.action === 'passthrough-start-frame') {
     return start;
   }
-  let offset = start.payload.persistedOffset ?? 0;
-  if (!Number.isInteger(offset) || offset < 0 || offset > file.totalBytes) {
+  if (startPlan.action === 'emit-unexpected-start-error') {
     return {
       type: 'app-error',
-      payload: appErrorPayload({ code: 'invalid_chunk', stage: 'cli', message: 'remote persisted offset is invalid', messageId, transferId: messageId }),
+      payload: appErrorPayload({
+        code: startPlan.errorCode ?? 'invalid_frame',
+        stage: 'cli',
+        message: 'unexpected file-start response',
+        messageId,
+        transferId: messageId,
+      }),
     };
   }
+  if (startPlan.action === 'emit-invalid-offset-error') {
+    return {
+      type: 'app-error',
+      payload: appErrorPayload({
+        code: startPlan.errorCode ?? 'invalid_chunk',
+        stage: 'cli',
+        message: 'remote persisted offset is invalid',
+        messageId,
+        transferId: messageId,
+      }),
+    };
+  }
+  let offset = startPlan.initialOffset;
   const handle = await open(filePath, 'r');
   try {
     while (offset < file.totalBytes) {
-      if (offset % APP_FILE_CHUNK_BYTES !== 0 && offset !== file.totalBytes) {
-        return {
-          type: 'app-error',
-          payload: appErrorPayload({ code: 'invalid_chunk', stage: 'cli', message: 'remote persisted offset is not a chunk boundary', messageId, transferId: messageId }),
-        };
-      }
       const chunkIndex = Math.floor(offset / APP_FILE_CHUNK_BYTES);
       const length = Math.min(APP_FILE_CHUNK_BYTES, file.totalBytes - offset);
       const buffer = Buffer.alloc(length);
-      const { bytesRead } = await handle.read(buffer, 0, length, offset);
-      if (bytesRead !== length) {
+      const aligned =
+        offset % APP_FILE_CHUNK_BYTES === 0 || offset === file.totalBytes;
+      const readResult = aligned
+        ? await handle.read(buffer, 0, length, offset)
+        : { bytesRead: 0 };
+      const preSendPlan = CLI_APP_FILE_CHUNK_STEP_CHIPS.run(
+        CLI_APP_FILE_CHUNK_STEP_TABLE,
+        {
+          phase: 'pre-send',
+          offset,
+          chunkBytes: APP_FILE_CHUNK_BYTES,
+          totalBytes: file.totalBytes,
+          expectedLength: length,
+          bytesRead: readResult.bytesRead,
+        },
+      );
+      if (preSendPlan.action === 'emit-unaligned-offset-error') {
         return {
           type: 'app-error',
-          payload: appErrorPayload({ code: 'source_changed', stage: 'cli', message: 'source file changed while reading', messageId, transferId: messageId }),
+          payload: appErrorPayload({
+            code: preSendPlan.errorCode ?? 'invalid_chunk',
+            stage: 'cli',
+            message: 'remote persisted offset is not a chunk boundary',
+            messageId,
+            transferId: messageId,
+          }),
+        };
+      }
+      if (preSendPlan.action === 'emit-source-changed-read-error') {
+        return {
+          type: 'app-error',
+          payload: appErrorPayload({
+            code: preSendPlan.errorCode ?? 'source_changed',
+            stage: 'cli',
+            message: 'source file changed while reading',
+            messageId,
+            transferId: messageId,
+          }),
         };
       }
       const result = await connection.request({
@@ -357,28 +393,53 @@ async function runFileTransfer(
           dataBase64: buffer.toString('base64'),
         },
       });
-      if (result.type === 'app-error') return result;
-      // A chunk response can carry the daemon's normal app-send-result with status
-      // resultUnknown when the remote dropped the connection mid-chunk
-      // (daemon-app-messaging-runtime.ts:757). Preserve that frame verbatim so its
-      // original messageId/transferId survive and the caller can exit 3; rewriting it
-      // to a generic app-error would lose the transfer identity and exit semantics.
-      if (result.type === 'app-send-result' && result.payload.status === 'resultUnknown') {
+      const postSendPlan = CLI_APP_FILE_CHUNK_STEP_CHIPS.run(
+        CLI_APP_FILE_CHUNK_STEP_TABLE,
+        {
+          phase: 'post-send',
+          offset,
+          chunkBytes: APP_FILE_CHUNK_BYTES,
+          totalBytes: file.totalBytes,
+          expectedLength: length,
+          responseFrameType: result.type,
+          responseStatus:
+            result.type === 'app-send-result'
+              ? result.payload.status
+              : undefined,
+          responsePersistedOffset:
+            result.type === 'app-send-result'
+              ? result.payload.persistedOffset
+              : undefined,
+        },
+      );
+      if (postSendPlan.action === 'passthrough-chunk-frame') {
         return result;
       }
-      if (result.type !== 'app-send-result' || typeof result.payload.persistedOffset !== 'number') {
+      if (postSendPlan.action === 'emit-missing-durable-offset-error') {
         return {
           type: 'app-error',
-          payload: appErrorPayload({ code: 'result_unknown', stage: 'cli', message: 'file chunk has no durable offset result', messageId, transferId: messageId }),
+          payload: appErrorPayload({
+            code: postSendPlan.errorCode ?? 'result_unknown',
+            stage: 'cli',
+            message: 'file chunk has no durable offset result',
+            messageId,
+            transferId: messageId,
+          }),
         };
       }
-      if (result.payload.persistedOffset !== offset + length) {
+      if (postSendPlan.action === 'emit-unexpected-offset-advance-error') {
         return {
           type: 'app-error',
-          payload: appErrorPayload({ code: 'invalid_chunk', stage: 'cli', message: 'remote persisted offset did not advance as expected', messageId, transferId: messageId }),
+          payload: appErrorPayload({
+            code: postSendPlan.errorCode ?? 'invalid_chunk',
+            stage: 'cli',
+            message: 'remote persisted offset did not advance as expected',
+            messageId,
+            transferId: messageId,
+          }),
         };
       }
-      offset = result.payload.persistedOffset;
+      offset = postSendPlan.nextOffset;
     }
   } finally {
     await handle.close();

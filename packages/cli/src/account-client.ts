@@ -16,6 +16,16 @@ import {
   type SyncedSlot,
   type SyncedSlotBinding,
 } from '../../shared/src/connection/cli-slot-config.js';
+import {
+  CLI_ACCOUNT_HTTP_RESPONSE_GATE_CHIPS,
+  CLI_ACCOUNT_HTTP_RESPONSE_GATE_TABLE,
+  CLI_ACCOUNT_RELAY_URL_VALIDATE_CHIPS,
+  CLI_ACCOUNT_RELAY_URL_VALIDATE_TABLE,
+  CLI_ACCOUNT_SLOT_HTTP_ACTION_CHIPS,
+  CLI_ACCOUNT_SLOT_HTTP_ACTION_TABLE,
+  CLI_ACCOUNT_SLOT_SERVER_ERROR_CHIPS,
+  CLI_ACCOUNT_SLOT_SERVER_ERROR_TABLE,
+} from './operators/cli-account-client-chips.js';
 
 export interface LoginInput {
   relayBaseUrl: string;
@@ -80,54 +90,6 @@ const ENDPOINT_KINDS = new Set([
   'ipv4',
   'relay-rtc',
 ]);
-
-const SLOT_STATUS_ACTIONS: Partial<Record<number, string>> = {
-  400: '请检查本地槽位数据后修正。',
-  409: '请刷新后重试，避免删除仍被引用的设备。',
-  413: '槽位数据过大，请减少数量或体积后重试。',
-  503: '请稍后重试或检查 relay 服务。',
-};
-
-const SLOT_SERVER_ERROR_STATUS = new Map<AccountClientErrorCode, number>([
-  ['invalid_request', 400],
-  ['invalid_slot_config', 400],
-  ['invalid_device_set', 400],
-  ['auth_invalid', 401],
-  ['device_cleanup_rejected', 409],
-  ['request_too_large', 413],
-  ['slot_config_unavailable', 503],
-  ['persistence_failed', 503],
-]);
-
-function isSlotStage(stage: AccountClientStage): boolean {
-  return stage === 'slot-read' || stage === 'slot-write';
-}
-
-function slotHttpAction(
-  stage: AccountClientStage,
-  status: number,
-  definitiveRejection: boolean,
-): string {
-  if (stage === 'slot-write' && !definitiveRejection) {
-    return '请先重新读取云端槽位确认当前内容，再决定是否再次推送。';
-  }
-  if (status === 401) {
-    return '请运行 zterm login。';
-  }
-  if (stage === 'slot-read' && status === 503) {
-    return '请稍后重试或检查 relay 服务。';
-  }
-  return SLOT_STATUS_ACTIONS[status] ?? '请稍后重试或检查 relay 服务。';
-}
-
-function slotServerErrorCode(value: unknown): AccountClientErrorCode | undefined {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  return SLOT_SERVER_ERROR_STATUS.has(value as AccountClientErrorCode)
-    ? value as AccountClientErrorCode
-    : undefined;
-}
 
 function validateOutboundSlots(slots: readonly SyncedSlot[]): SyncedSlot[] {
   if (!Array.isArray(slots)) {
@@ -207,31 +169,43 @@ async function readSlotApiError(
   response: Response,
 ): Promise<{ code: AccountClientErrorCode; definitiveRejection: true } | undefined> {
   const contentType = response.headers.get('content-type') ?? '';
-  if (!contentType.includes('json')) {
-    return undefined;
-  }
+  const isJsonContentType = contentType.includes('json');
   let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
+  if (isJsonContentType) {
+    try {
+      payload = await response.json();
+    } catch {
+      payload = undefined;
+    }
+  }
+  const envelope =
+    payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? (payload as Record<string, unknown>)
+      : undefined;
+  const errorObj =
+    envelope?.ok === false
+    && envelope.error
+    && typeof envelope.error === 'object'
+    && !Array.isArray(envelope.error)
+      ? (envelope.error as Record<string, unknown>)
+      : undefined;
+  const decision = CLI_ACCOUNT_SLOT_SERVER_ERROR_CHIPS.run(
+    CLI_ACCOUNT_SLOT_SERVER_ERROR_TABLE,
+    {
+      isJsonContentType,
+      isErrorEnvelope: Boolean(errorObj),
+      rawServerCode:
+        typeof errorObj?.code === 'string' ? errorObj.code : undefined,
+      httpStatus: response.status,
+    },
+  );
+  if (!decision.definitiveRejection || !decision.resolvedCode) {
     return undefined;
   }
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    return undefined;
-  }
-  const envelope = payload as Record<string, unknown>;
-  if (envelope.ok !== false) {
-    return undefined;
-  }
-  const error = envelope.error;
-  if (!error || typeof error !== 'object' || Array.isArray(error)) {
-    return undefined;
-  }
-  const code = slotServerErrorCode((error as Record<string, unknown>).code);
-  if (code === undefined || SLOT_SERVER_ERROR_STATUS.get(code) !== response.status) {
-    return undefined;
-  }
-  return { code, definitiveRejection: true };
+  return {
+    code: decision.resolvedCode,
+    definitiveRejection: true,
+  };
 }
 
 export class AccountClientError extends Error {
@@ -440,7 +414,16 @@ export class AccountClient {
       );
     }
 
-    if (!isSlotStage(stage) && (response.status === 401 || response.status === 403)) {
+    const responseAction = CLI_ACCOUNT_HTTP_RESPONSE_GATE_CHIPS.run(
+      CLI_ACCOUNT_HTTP_RESPONSE_GATE_TABLE,
+      {
+        stage,
+        httpStatus: response.status,
+        responseOk: response.ok,
+      },
+    );
+
+    if (responseAction === 'throw-auth-invalid') {
       response.body?.cancel().catch(() => undefined);
       throw new AccountClientError(
         stage === 'login'
@@ -456,7 +439,7 @@ export class AccountClient {
       );
     }
 
-    if (isSlotStage(stage) && response.status === 404) {
+    if (responseAction === 'throw-cloud-sync-unsupported') {
       response.body?.cancel().catch(() => undefined);
       throw new AccountClientError(
         '云槽同步接口不可用（HTTP 404）。',
@@ -470,10 +453,14 @@ export class AccountClient {
       );
     }
 
-    if (!response.ok) {
-      const serverError = isSlotStage(stage)
-        ? await readSlotApiError(response)
-        : undefined;
+    if (
+      responseAction === 'inspect-slot-http-error'
+      || responseAction === 'throw-generic-http-failure'
+    ) {
+      const serverError =
+        responseAction === 'inspect-slot-http-error'
+          ? await readSlotApiError(response)
+          : undefined;
       if (signal.aborted) {
         throw cancelledError(stage, signal.reason, requestDispatched);
       }
@@ -481,15 +468,24 @@ export class AccountClient {
         response.body?.cancel().catch(() => undefined);
       }
       const definitiveRejection = serverError?.definitiveRejection ?? false;
+      const action =
+        responseAction === 'inspect-slot-http-error'
+          ? CLI_ACCOUNT_SLOT_HTTP_ACTION_CHIPS.run(
+              CLI_ACCOUNT_SLOT_HTTP_ACTION_TABLE,
+              {
+                stage,
+                httpStatus: response.status,
+                definitiveRejection,
+              },
+            )
+          : '请稍后重试或检查 relay 服务。';
       throw new AccountClientError(
         `${publicStage(stage)}请求失败（HTTP ${response.status}）。`,
         {
           stage,
           code: serverError?.code ?? 'http_failure',
           status: response.status,
-          action: isSlotStage(stage)
-            ? slotHttpAction(stage, response.status, definitiveRejection)
-            : '请稍后重试或检查 relay 服务。',
+          action,
           requestDispatched,
           definitiveRejection,
         },
@@ -603,25 +599,14 @@ function normalizeRelayBaseUrl(
   stage: AccountClientStage,
   requestDispatched?: boolean,
 ) {
-  if (typeof input !== 'string' || input.trim().length === 0) {
-    throw invalidRequestError(stage, '缺少 relay 地址。', requestDispatched);
+  const decision = CLI_ACCOUNT_RELAY_URL_VALIDATE_CHIPS.run(
+    CLI_ACCOUNT_RELAY_URL_VALIDATE_TABLE,
+    { rawInput: input },
+  );
+  if (decision.errorMessage) {
+    throw invalidRequestError(stage, decision.errorMessage, requestDispatched);
   }
-  let parsed: URL;
-  try {
-    parsed = new URL(input.trim());
-  } catch {
-    throw invalidRequestError(stage, 'relay 地址不是有效 URL。', requestDispatched);
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw invalidRequestError(stage, 'relay 地址只支持 http 或 https。', requestDispatched);
-  }
-  if (parsed.search.length > 0 || parsed.hash.length > 0) {
-    throw invalidRequestError(stage, 'relay 地址不能带查询参数或 fragment。', requestDispatched);
-  }
-  if (!parsed.pathname.endsWith('/')) {
-    parsed.pathname = `${parsed.pathname}/`;
-  }
-  return parsed.toString();
+  return decision.normalizedUrl;
 }
 
 function buildEndpointUrl(baseUrl: string, path: string) {

@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   RELAY_CHALLENGE_CONSUME_CHIPS,
+  RELAY_CHALLENGE_VERIFICATION_TABLE,
   RELAY_MACHINE_ACCESS_GATE_CHIPS,
+  RELAY_MACHINE_ACCESS_GATE_TABLE,
   RELAY_MACHINE_ENROLL_DECISION_CHIPS,
+  RELAY_MACHINE_ENROLL_TABLE,
   RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS,
+  RELAY_OFFLINE_DEVICE_CLEANUP_TABLE,
 } from './relay-store-chips';
 
 describe('Wave 11 TraversalRelayStore compile-time CompositeChip circuits', () => {
@@ -34,7 +38,7 @@ describe('Wave 11 TraversalRelayStore compile-time CompositeChip circuits', () =
 
   it('evaluates challenge consumption across missing, expired, invalid proof, and valid proof', () => {
     expect(
-      RELAY_CHALLENGE_CONSUME_CHIPS.run(undefined, {
+      RELAY_CHALLENGE_CONSUME_CHIPS.run(RELAY_CHALLENGE_VERIFICATION_TABLE, {
         storedChallenge: null,
         providedChallengeValue: 'abc',
         nowMs: 1000,
@@ -48,7 +52,7 @@ describe('Wave 11 TraversalRelayStore compile-time CompositeChip circuits', () =
     });
 
     expect(
-      RELAY_CHALLENGE_CONSUME_CHIPS.run(undefined, {
+      RELAY_CHALLENGE_CONSUME_CHIPS.run(RELAY_CHALLENGE_VERIFICATION_TABLE, {
         storedChallenge: {
           challenge: 'abc',
           expiresAt: new Date(900).toISOString(),
@@ -65,7 +69,7 @@ describe('Wave 11 TraversalRelayStore compile-time CompositeChip circuits', () =
     });
 
     expect(
-      RELAY_CHALLENGE_CONSUME_CHIPS.run(undefined, {
+      RELAY_CHALLENGE_CONSUME_CHIPS.run(RELAY_CHALLENGE_VERIFICATION_TABLE, {
         storedChallenge: {
           challenge: 'abc',
           expiresAt: new Date(5000).toISOString(),
@@ -84,7 +88,7 @@ describe('Wave 11 TraversalRelayStore compile-time CompositeChip circuits', () =
 
   it('evaluates offline device cleanup across foreign, absent, non-daemon, online, and removable daemons', () => {
     expect(
-      RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS.run(undefined, {
+      RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS.run(RELAY_OFFLINE_DEVICE_CLEANUP_TABLE, {
         deviceId: 'dev-foreign',
         ownedRows: [],
         ownedByForeignAccount: true,
@@ -96,7 +100,7 @@ describe('Wave 11 TraversalRelayStore compile-time CompositeChip circuits', () =
     });
 
     expect(
-      RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS.run(undefined, {
+      RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS.run(RELAY_OFFLINE_DEVICE_CLEANUP_TABLE, {
         deviceId: 'dev-client-only',
         ownedRows: [
           {
@@ -116,7 +120,7 @@ describe('Wave 11 TraversalRelayStore compile-time CompositeChip circuits', () =
     });
 
     expect(
-      RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS.run(undefined, {
+      RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS.run(RELAY_OFFLINE_DEVICE_CLEANUP_TABLE, {
         deviceId: 'dev-offline-daemon',
         ownedRows: [
           {
@@ -136,7 +140,7 @@ describe('Wave 11 TraversalRelayStore compile-time CompositeChip circuits', () =
 
   it('evaluates machine enroll, possession challenge, and revoke gate policies', () => {
     expect(
-      RELAY_MACHINE_ENROLL_DECISION_CHIPS.run(undefined, {
+      RELAY_MACHINE_ENROLL_DECISION_CHIPS.run(RELAY_MACHINE_ENROLL_TABLE, {
         callerUserId: 'user-1',
         targetDeviceId: 'dev-1',
         existingByProof: {
@@ -154,7 +158,7 @@ describe('Wave 11 TraversalRelayStore compile-time CompositeChip circuits', () =
     });
 
     expect(
-      RELAY_MACHINE_ENROLL_DECISION_CHIPS.run(undefined, {
+      RELAY_MACHINE_ENROLL_DECISION_CHIPS.run(RELAY_MACHINE_ENROLL_TABLE, {
         callerUserId: 'user-1',
         targetDeviceId: 'dev-2',
         existingByProof: null,
@@ -163,7 +167,7 @@ describe('Wave 11 TraversalRelayStore compile-time CompositeChip circuits', () =
     ).toBe('machine_device_conflict');
 
     expect(
-      RELAY_MACHINE_ACCESS_GATE_CHIPS.run(undefined, {
+      RELAY_MACHINE_ACCESS_GATE_CHIPS.run(RELAY_MACHINE_ACCESS_GATE_TABLE, {
         operation: 'verify-possession',
         callerUserId: 'user-1',
         machine: {
@@ -181,7 +185,7 @@ describe('Wave 11 TraversalRelayStore compile-time CompositeChip circuits', () =
     });
 
     expect(
-      RELAY_MACHINE_ACCESS_GATE_CHIPS.run(undefined, {
+      RELAY_MACHINE_ACCESS_GATE_CHIPS.run(RELAY_MACHINE_ACCESS_GATE_TABLE, {
         operation: 'revoke',
         callerUserId: 'user-1',
         machine: {

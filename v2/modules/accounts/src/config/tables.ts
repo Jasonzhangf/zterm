@@ -27,3 +27,19 @@ export function decideRelayHttpCategory(status: number) {
         : "upstream_unavailable";
   return decideRow(RELAY_HTTP_DECISION_ROWS, (row) => row.fact === fact);
 }
+
+export type AccountsAuthorityOutcomeFact =
+  | "malformed_request"
+  | "confirmed"
+  | "rejected"
+  | "failure"
+  | "unknown";
+
+// @table:decisions object=Account module=v2_accounts
+export const ACCOUNTS_AUTHORITY_OUTCOME_ROWS = Object.freeze([
+  { state: "resolving_authority", fact: "malformed_request" as AccountsAuthorityOutcomeFact, op: "accounts.outcome.reject-request", escalation: "caller_fix", status: "rejected_request", executeAuthority: false },
+  { state: "resolving_authority", fact: "confirmed" as AccountsAuthorityOutcomeFact, op: "accounts.outcome.confirm", escalation: "none", status: "confirmed", executeAuthority: true },
+  { state: "resolving_authority", fact: "rejected" as AccountsAuthorityOutcomeFact, op: "accounts.outcome.reject", escalation: "reauthorize", status: "rejected", executeAuthority: true },
+  { state: "resolving_authority", fact: "failure" as AccountsAuthorityOutcomeFact, op: "accounts.outcome.fail", escalation: "inspect_authority", status: "failure", executeAuthority: true },
+  { state: "resolving_authority", fact: "unknown" as AccountsAuthorityOutcomeFact, op: "accounts.outcome.unknown", escalation: "fail_closed", status: "unknown", executeAuthority: true },
+]);

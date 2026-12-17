@@ -86,11 +86,13 @@ import {
   type MirrorFixedWheelStep,
 } from "./useMirrorFixedZoomPan";
 import {
-  TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS,
-  TERMINAL_MIRROR_FIXED_SCALE_BOUNDS_CHIPS,
-  TERMINAL_SURFACE_CLICK_DISPOSITION_CHIPS,
-  TERMINAL_SURFACE_LAYER_STYLE_CHIPS,
-} from "./terminal-view-chips";
+  decideTerminalFollowScrollGuard,
+  decideTerminalMirrorFixedScaleBounds,
+  decideTerminalSurfaceClickDisposition,
+  decideTerminalSurfaceLayerStyle,
+  TERMINAL_FOLLOW_SCROLL_TARGET_CHIPS,
+  TERMINAL_FOLLOW_SCROLL_TARGET_TABLE,
+} from "./terminal-view-policy";
 
 interface TerminalViewProps {
   sessionId: string | null;
@@ -265,7 +267,7 @@ function TerminalViewComponent({
     0,
     Math.round((renderBuffer.cols || 0) * resolvedCellWidthPx),
   );
-  const mirrorFixedScaleBounds = TERMINAL_MIRROR_FIXED_SCALE_BOUNDS_CHIPS.run(undefined, {
+  const mirrorFixedScaleBounds = decideTerminalMirrorFixedScaleBounds({
     widthMode,
     viewportClientWidthPx,
     logicalWidthPx: mirrorFixedLogicalWidthPx,
@@ -682,23 +684,15 @@ function TerminalViewComponent({
 
     const nextViewport = measureTerminalViewport(host, fontSize, rowHeight);
     const nextClientHeight = Math.max(0, Math.round(host.clientHeight || 0));
-    const effectiveViewportRows = nextViewport.rows;
-    const effectiveViewport =
-      effectiveViewportRows === nextViewport.rows
-        ? nextViewport
-        : { ...nextViewport, rows: effectiveViewportRows };
-    const viewportLayoutChanged = hasTerminalViewportLayoutChanged({
-      nextViewport: effectiveViewport,
-      nextClientHeight,
-      viewportRows,
-      viewportClientHeightPx,
-    });
-
-    markFollowViewportRealignOnLayoutDrift(viewportLayoutChanged);
-    commitMeasuredViewportState(
-      effectiveViewport,
-      nextClientHeight,
+    markFollowViewportRealignOnLayoutDrift(
+      hasTerminalViewportLayoutChanged({
+        nextViewport,
+        nextClientHeight,
+        viewportRows,
+        viewportClientHeightPx,
+      }),
     );
+    commitMeasuredViewportState(nextViewport, nextClientHeight);
 
     const previousViewport = lastViewportRef.current;
     emitWidthModeSignalIfNeeded(nextViewport);
@@ -793,44 +787,36 @@ function TerminalViewComponent({
   );
 
   const resolveFollowScrollTarget = useCallback(
-    (host: HTMLDivElement, nextRenderBottomIndex: number) => {
-      // CSS zoom changes the native DOM scroll range. During a quickbar
-      // resize, render state can still carry the previous client height; the
-      // live DOM bottom is the only authoritative follow target in zoom mode.
-      if (
-        widthModeRef.current === "mirror-fixed" &&
-        mirrorFixedVisualScale > 1
-      ) {
-        return Math.max(0, host.scrollHeight - host.clientHeight);
-      }
-      return resolveFollowScrollSyncTarget(
-        host,
-        nextRenderBottomIndex,
-        resolveScrollTopForRenderBottomIndex,
-      );
-    },
+    (host: HTMLDivElement, nextRenderBottomIndex: number) =>
+      TERMINAL_FOLLOW_SCROLL_TARGET_CHIPS.run(TERMINAL_FOLLOW_SCROLL_TARGET_TABLE, {
+        hasHost: true,
+        widthMode: widthModeRef.current,
+        mirrorFixedVisualScale,
+        domScrollHeight: host.scrollHeight,
+        domClientHeight: host.clientHeight,
+        logicalScrollTop: resolveFollowScrollSyncTarget(host, nextRenderBottomIndex, resolveScrollTopForRenderBottomIndex),
+      }).resolvedScrollTop,
     [mirrorFixedVisualScale, resolveScrollTopForRenderBottomIndex],
   );
 
   const syncScrollHostToRenderBottom = useCallback(
     (nextRenderBottomIndex: number) => {
       const host = containerRef.current;
-      if (!host) {
-        applyTransition(
-          cancelTerminalFollowScrollRuntime(readFollowScrollState()),
-        );
-        return;
-      }
-
-      const nextTarget = resolveFollowScrollTarget(host, nextRenderBottomIndex);
+      const plan = TERMINAL_FOLLOW_SCROLL_TARGET_CHIPS.run(TERMINAL_FOLLOW_SCROLL_TARGET_TABLE, {
+        hasHost: Boolean(host),
+        widthMode: widthModeRef.current,
+        mirrorFixedVisualScale,
+        domScrollHeight: host?.scrollHeight ?? 0,
+        domClientHeight: host?.clientHeight ?? 0,
+        logicalScrollTop: host ? resolveFollowScrollSyncTarget(host, nextRenderBottomIndex, resolveScrollTopForRenderBottomIndex) : 0,
+      });
       applyTransition(
-        commitProgrammaticTerminalScrollRuntime(
-          readFollowScrollState(),
-          nextTarget,
-        ),
+        plan.targetMode === "cancel-no-host"
+          ? cancelTerminalFollowScrollRuntime(readFollowScrollState())
+          : commitProgrammaticTerminalScrollRuntime(readFollowScrollState(), plan.resolvedScrollTop),
       );
     },
-    [applyTransition, readFollowScrollState, resolveFollowScrollTarget],
+    [applyTransition, mirrorFixedVisualScale, readFollowScrollState, resolveScrollTopForRenderBottomIndex],
   );
   syncScrollHostToRenderBottomRef.current = syncScrollHostToRenderBottom;
 
@@ -926,7 +912,7 @@ function TerminalViewComponent({
       const state = readFollowScrollState();
       const reading = isReading();
       if (reading) {
-        return TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS.run(undefined, {
+        return decideTerminalFollowScrollGuard({
           isReadingMode: true,
           hasRecentLayoutChange: false,
           hasPendingDriftGuard: false,
@@ -939,7 +925,7 @@ function TerminalViewComponent({
         }).handled;
       }
       const observedScrollTop = Math.max(0, host.scrollTop);
-      const guardDecision = TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS.run(undefined, {
+      const guardDecision = decideTerminalFollowScrollGuard({
         isReadingMode: false,
         hasRecentLayoutChange: hasTerminalFollowRecentViewportLayoutChange(state),
         hasPendingDriftGuard: hasTerminalFollowPendingDriftGuard(state),
@@ -1235,7 +1221,7 @@ function TerminalViewComponent({
     cursorKeysAppRef,
   });
 
-  const surfaceLayerStyle = TERMINAL_SURFACE_LAYER_STYLE_CHIPS.run(undefined, {
+  const surfaceLayerStyle = decideTerminalSurfaceLayerStyle({
     widthMode,
     copyModeActive,
     visualScaleValue: mirrorFixedVisualScale,
@@ -1255,7 +1241,7 @@ function TerminalViewComponent({
       data-projection-mode={projectionMode}
       data-copy-mode={copyModeActive ? "true" : undefined}
       onClick={() => {
-        const clickAction = TERMINAL_SURFACE_CLICK_DISPOSITION_CHIPS.run(undefined, {
+        const clickAction = decideTerminalSurfaceClickDisposition({
           sessionId,
           previewProjection,
           allowDomFocus,

@@ -1,4 +1,8 @@
 import { projectRemoteWindowLockedSlice } from './remote-window-overlay-projection';
+import {
+  REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS,
+  REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE,
+} from './remote-window-overlay-projection-policy';
 import { isRemoteWindowBrowserTarget } from '@zterm/shared';
 import {
   memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
@@ -652,9 +656,15 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   });
   // closeEmbedded=true 用户关窗口并抑制自动重开；false 后台停流保留重开行为。
   const handleClose = useCallback((closeEmbedded = false) => {
-    if (closeEmbedded && embedded) {
-      suppressEmbeddedReopenRef.current = true;
-    }
+    const closePlan = REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS.run(REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE, {
+      browserOnly, isBrowserTarget: true, hasWorkspaceAtlas: Boolean(workspaceAtlasTargets),
+      closeEmbedded, embedded, canStopStreams: Boolean(activeSessionId && stopStream),
+      lockedStreamId: state.phase === 'targetLocked' ? state.streamId : null,
+      canvasStreamId: activeCanvasStreamIdRef.current,
+      focusStreamId: activeFocusStreamIdRef.current,
+      pendingFocusStreamId: pendingFocusStreamIdRef.current,
+    });
+    if (closePlan.suppressEmbeddedReopen) suppressEmbeddedReopenRef.current = true;
     setBrowserPickerOpen(false);
     setBrowserUserAgent('desktop');
     setBrowserUserAgentStatus('idle');
@@ -669,22 +679,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     activeHandoffRef.current = null;
     handoffVideoVisibilityRef.current = null;
     streamRequestEpochRef.current += 1;
-    const streamIdsToStop = new Set<string>();
-    if (activeSessionId && stopStream) {
-      if (state.phase === 'targetLocked' && state.streamId) {
-        streamIdsToStop.add(state.streamId);
-      }
-      if (activeCanvasStreamIdRef.current) {
-        streamIdsToStop.add(activeCanvasStreamIdRef.current);
-      }
-      if (activeFocusStreamIdRef.current) {
-        streamIdsToStop.add(activeFocusStreamIdRef.current);
-      }
-      if (pendingFocusStreamIdRef.current) {
-        streamIdsToStop.add(pendingFocusStreamIdRef.current);
-      }
-    }
-    stopRemoteWindowOverlayStreams(state, setState, activeSessionId, streamIdsToStop, stopStream);
+    stopRemoteWindowOverlayStreams(state, setState, activeSessionId, new Set(closePlan.streamIdsToStop), stopStream);
     activeStreamIdRef.current = null;
     activeCanvasStreamIdRef.current = null;
     activeFocusStreamIdRef.current = null;
@@ -716,7 +711,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       overviewCropTargetId: null,
       error: null,
     }));
-    if (closeEmbedded && embedded) onCloseEmbedded?.();
+    if (closePlan.notifyCloseEmbedded) onCloseEmbedded?.();
   }, [
     activeSessionId,
     settleGestureSequence,
@@ -1028,13 +1023,15 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     onStreamPlaying: workspacePane && (!hasDecodedFrame || workspaceFailure || (workspaceAtlasTargets && !atlasSlotReady)) ? undefined : onStreamPlaying,
   });
   const browserSafeSelectTarget = useCallback((target: RemoteWindowStreamTargetManifest) => {
-    if (browserOnly && !isRemoteWindowBrowserTarget(target)) return;
-    if (workspaceAtlasTargets) {
-      workspaceAtlasSelect?.(target.streamTargetId);
-      return;
-    }
+    const pickPlan = REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS.run(REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE, {
+      browserOnly, isBrowserTarget: isRemoteWindowBrowserTarget(target), hasWorkspaceAtlas: Boolean(workspaceAtlasTargets),
+      closeEmbedded: false, embedded, canStopStreams: false,
+      lockedStreamId: null, canvasStreamId: null, focusStreamId: null, pendingFocusStreamId: null,
+    });
+    if (pickPlan.pickRoute === 'reject-non-browser') return;
+    if (pickPlan.pickRoute === 'route-workspace-atlas') { workspaceAtlasSelect?.(target.streamTargetId); return; }
     handleSelectTarget(target);
-  }, [browserOnly, handleSelectTarget, workspaceAtlasSelect, workspaceAtlasTargets]);
+  }, [browserOnly, embedded, handleSelectTarget, workspaceAtlasSelect, workspaceAtlasTargets]);
   useEffect(() => {
     if (!workspacePane || workspaceFocused) return;
     settleGestureSequence();

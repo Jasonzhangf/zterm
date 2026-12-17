@@ -24,9 +24,13 @@ import {
 } from '../fsm/table-engine';
 import {
   NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS,
+  NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT,
   NETWORK_ROUTE_ICE_POLICY_CHIPS,
+  NETWORK_ROUTE_ICE_POLICY_TABLE,
   NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS,
+  NETWORK_ROUTE_PATH_CLASSIFY_TABLE,
   NETWORK_ROUTE_TRANSITION_PLAN_CHIPS,
+  NETWORK_ROUTE_TRANSITION_PLAN_COLD_SLOT,
 } from './network-route-fsm-chips';
 
 export type NetworkRouteState =
@@ -183,7 +187,7 @@ export function createInitialNetworkRouteMemory(
 }
 
 export function deriveIceTransportPolicy(memory: NetworkRouteMemory): 'all' | 'relay' {
-  return NETWORK_ROUTE_ICE_POLICY_CHIPS.run(undefined, {
+  return NETWORK_ROUTE_ICE_POLICY_CHIPS.run(NETWORK_ROUTE_ICE_POLICY_TABLE, {
     state: memory.state,
     userPolicy: memory.userPolicy,
   }).iceTransportPolicy;
@@ -192,14 +196,14 @@ export function deriveIceTransportPolicy(memory: NetworkRouteMemory): 'all' | 'r
 export function deriveEffectiveRoutePolicy(
   memory: NetworkRouteMemory,
 ): 'auto' | 'direct-only' | 'lan-direct' | 'tailscale' | 'relay-only' {
-  return NETWORK_ROUTE_ICE_POLICY_CHIPS.run(undefined, {
+  return NETWORK_ROUTE_ICE_POLICY_CHIPS.run(NETWORK_ROUTE_ICE_POLICY_TABLE, {
     state: memory.state,
     userPolicy: memory.userPolicy,
   }).effectivePolicy;
 }
 
 export function classifyPathKindFromLabel(label: string | null | undefined): NetworkRoutePathKind {
-  return NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS.run(undefined, label);
+  return NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS.run(NETWORK_ROUTE_PATH_CLASSIFY_TABLE, label);
 }
 
 export const NETWORK_ROUTE_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
@@ -1021,7 +1025,7 @@ export function evaluateNetworkRouteTransition(
 ): NetworkRouteTransitionResult {
   // Specific route changes precede the generic telemetry update.
   const result = evaluateFsmTable(NETWORK_ROUTE_TRANSITION_TABLE, memory, event, ctx, undefined, 'ordered');
-  return NETWORK_ROUTE_TRANSITION_PLAN_CHIPS.run(undefined, {
+  return NETWORK_ROUTE_TRANSITION_PLAN_CHIPS.run(NETWORK_ROUTE_TRANSITION_PLAN_COLD_SLOT, {
     fromState: memory.state,
     eventType: event.type,
     matched: result.matched,
@@ -1117,7 +1121,7 @@ export function selectBestRouteCandidate(
   memory: NetworkRouteMemory,
   candidates: readonly RouteCandidateInput[],
 ): RouteCandidateInput | null {
-  return NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS.run(undefined, {
+  return NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS.run(NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT, {
     pathScores: memory.pathScores,
     candidates,
   });

@@ -57,7 +57,6 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("LiveCell", "cellId", "virtual_stage::LiveCell", "/api/status#desktopStage", "virtual_stage", true),
     ObjectRule::new("EncoderAdmission", "encoderKey", "encoder_pool::EncoderAdmission", "/api/status#activeEncoders", "encoder_pool", false),
     ObjectRule::new("EncodingTier", "tierId", "encoder_pool::EncodingTier", "/api/status#activeEncoders", "encoder_pool", false),
-    ObjectRule::new("EncoderPermissions", "encoderKey", "encoder_fsm::EncoderPermissions", "/api/status#activeEncoders", "encoder_fsm", false),
     ObjectRule::new("EncoderLifecycle", "encoderKey", "encoder_fsm::EncoderLifecycle", "/api/status#activeEncoders", "encoder_fsm", true),
     ObjectRule::new("StageCapacity", "stageId", "stage_fsm::StageCapacity", "/api/status#desktopStage", "stage_fsm", true),
     ObjectRule::new("MacDisplayCaptureWakePolicy", "displayId", "zterm_capture_vt::WakePolicy", "/api/targets", "zterm-capture-vt", false),
@@ -70,6 +69,15 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("AtlasQuality", "encoderKey", "zterm_capture_vt::ATLAS_QUALITY", "/api/status#activeEncoders", "zterm-capture-vt", false),
     ObjectRule::new("RemoteEditableHit", "windowId", "zterm_input::macos::EDITOR_ROLES", "/api/status#activeStreams", "macos_accessibility", false),
     ObjectRule::new("WindowFocus", "windowId", "zterm_input::macos::FOCUSED_TARGETS", "/api/status#activeStreams", "macos_accessibility", false),
+    ObjectRule::new("StreamStartAdmissionPolicy", "streamId", "ontology::STREAM_START_ADMISSION_RULES", "/api/status#activeStreams", "zterm_media_rs", false),
+    ObjectRule::new("StreamCandidatePreflightPolicy", "streamId", "media_chips::STREAM_CANDIDATE_PREFLIGHT_TABLE", "/api/status#activeStreams", "media_chips", false),
+    ObjectRule::new("StreamCaptureSourceAdmissionPolicy", "streamId", "media_chips::STREAM_CAPTURE_SOURCE_ADMISSION_TABLE", "/api/status#activeStreams", "media_chips", false),
+    ObjectRule::new("EncoderUplinkAllocationPolicy", "encoderKey", "media_chips::ENCODER_UPLINK_ALLOCATION_TABLE", "/api/status#activeEncoders", "media_chips", false),
+    ObjectRule::new("MultiWindowSquarePackPolicy", "stageId", "media_chips::MULTI_WINDOW_SQUARE_PACK_TABLE", "/api/status#desktopStage", "media_chips", false),
+    ObjectRule::new("RegisteredCellBoundsConfirmPolicy", "cellId", "media_chips::REGISTERED_CELL_BOUNDS_CONFIRM_TABLE", "/api/status#desktopStage", "media_chips", false),
+    ObjectRule::new("DesktopStageGeometryPolicy", "stageId", "media_chips::STAGE_FONT_TIER_TABLE", "/api/status#desktopStage", "media_chips", false),
+    ObjectRule::new("StreamSwitchTargetPolicy", "streamId", "media_chips::STREAM_SWITCH_TARGET_TABLE", "/api/status#activeStreams", "media_chips", false),
+    ObjectRule::new("ClipboardPasteTargetPolicy", "streamId", "media_chips::CLIPBOARD_PASTE_TARGET_TABLE", "/api/status#activeStreams", "media_chips", false),
     ObjectRule::new(
         "Graph",
         "id",
@@ -116,7 +124,6 @@ pub const RELATIONS: &[RelationRule] = &[
     RelationRule { from: "DesktopStage", relation: "renders", to: "LiveCell", cardinality: "0..16", direction: "downward" },
     RelationRule { from: "HardwareEncoder", relation: "admits", to: "EncoderAdmission", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "HardwareEncoder", relation: "selects", to: "EncodingTier", cardinality: "1..1", direction: "downward" },
-    RelationRule { from: "HardwareEncoder", relation: "authorizes", to: "EncoderPermissions", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "HardwareEncoder", relation: "tracks", to: "EncoderLifecycle", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "VirtualDisplay", relation: "wakes_via", to: "MacDisplayCaptureWakePolicy", cardinality: "0..1", direction: "downward" },
     RelationRule { from: "StreamSubscription", relation: "regulates", to: "VideoQos", cardinality: "1..1", direction: "downward" },
@@ -128,6 +135,15 @@ pub const RELATIONS: &[RelationRule] = &[
     RelationRule { from: "HardwareEncoder", relation: "adapts_tiles_via", to: "AtlasQuality", cardinality: "0..4", direction: "downward" },
     RelationRule { from: "RemoteInput", relation: "probes_editor_via", to: "RemoteEditableHit", cardinality: "0..1", direction: "downward" },
     RelationRule { from: "RemoteInput", relation: "focuses_window_via", to: "WindowFocus", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "StreamSubscription", relation: "admits_start_via", to: "StreamStartAdmissionPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "StreamSubscription", relation: "preflights_candidate_via", to: "StreamCandidatePreflightPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "StreamSubscription", relation: "validates_capture_source_via", to: "StreamCaptureSourceAdmissionPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "HardwareEncoder", relation: "scales_uplink_via", to: "EncoderUplinkAllocationPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "DesktopStage", relation: "packs_square_grid_via", to: "MultiWindowSquarePackPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "LiveCell", relation: "confirms_registered_bounds_via", to: "RegisteredCellBoundsConfirmPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "DesktopStage", relation: "sizes_grid_via", to: "DesktopStageGeometryPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "StreamSubscription", relation: "arbitrates_switch_via", to: "StreamSwitchTargetPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "RemoteInput", relation: "routes_paste_via", to: "ClipboardPasteTargetPolicy", cardinality: "1..1", direction: "downward" },
     RelationRule {
         from: "MediaHost",
         relation: "exposes",
@@ -173,7 +189,9 @@ pub fn model() -> Result<&'static Ontology<'static>, &'static str> {
 
 pub struct StreamOntologyBinding {
     pub subscription_population: BoundRelation<'static>,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub subscription_ownership: Ownership<'static>,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub encoder_population: BoundRelation<'static>,
 }
 
@@ -227,6 +245,65 @@ pub fn authorize_ws_upgrade(
 }
 
 #[derive(Debug, Clone, Copy)]
+pub struct StreamAdmissionRule {
+    pub has_composite_virtual_display: Option<bool>,
+    pub requires_window_capture: Option<bool>,
+    pub window_capture_available: Option<bool>,
+    pub relay_only: Option<bool>,
+    pub has_udp_turn: Option<bool>,
+    pub rejection: Option<&'static str>,
+}
+
+// @table:decisions object=StreamStartAdmissionPolicy module=zterm_media_rs
+pub const STREAM_START_ADMISSION_RULES: &[StreamAdmissionRule] = &[
+    StreamAdmissionRule {
+        has_composite_virtual_display: Some(true),
+        requires_window_capture: None,
+        window_capture_available: None,
+        relay_only: None,
+        has_udp_turn: None,
+        rejection: Some("SOURCE:触控扩展屏不能作为组合窗口。"),
+    },
+    StreamAdmissionRule {
+        has_composite_virtual_display: Some(false),
+        requires_window_capture: Some(true),
+        window_capture_available: Some(false),
+        relay_only: None,
+        has_udp_turn: None,
+        rejection: Some("SOURCE:此主机暂不支持应用窗口采集。"),
+    },
+    StreamAdmissionRule {
+        has_composite_virtual_display: Some(false),
+        requires_window_capture: None,
+        window_capture_available: None,
+        relay_only: Some(true),
+        has_udp_turn: Some(false),
+        rejection: Some("TURN:仅中继串流需要可用的 TURN/UDP 服务器。"),
+    },
+    StreamAdmissionRule {
+        has_composite_virtual_display: Some(false),
+        requires_window_capture: None,
+        window_capture_available: None,
+        relay_only: None,
+        has_udp_turn: None,
+        rejection: None,
+    },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct StreamAdmissionColdPolicy {
+    pub rules: &'static [StreamAdmissionRule],
+    pub capacity_exceeded_error: &'static str,
+}
+
+pub const DEFAULT_STREAM_ADMISSION_COLD_POLICY: StreamAdmissionColdPolicy =
+    StreamAdmissionColdPolicy {
+        rules: STREAM_START_ADMISSION_RULES,
+        capacity_exceeded_error:
+            "CAPACITY:主机串流订阅数量已达上限（上限 32 路），请先关闭闲置串流。",
+    };
+
+#[derive(Debug, Clone, Copy)]
 pub struct StreamAdmissionInput {
     pub has_composite_virtual_display: bool,
     pub virtual_admission_error: Option<&'static str>,
@@ -237,53 +314,94 @@ pub struct StreamAdmissionInput {
     pub next_subscription_count: usize,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct SourceCheckedStreamFacts {
+    pub relay_only: bool,
+    pub next_subscription_count: usize,
+    pub table_rejection: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct TransportCheckedStreamFacts {
+    pub relay_only: bool,
+    pub next_subscription_count: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AdmittedStreamReceipt {
     pub relay_only: bool,
     pub next_subscription_count: usize,
 }
 
-fn chip_validate_capture_source(ctx: &StreamAdmissionInput, _: ()) -> Result<(), String> {
-    if ctx.has_composite_virtual_display {
-        return Err("SOURCE:触控扩展屏不能作为组合窗口。".into());
+fn chip_validate_capture_source(
+    cold: &StreamAdmissionColdPolicy,
+    hot: StreamAdmissionInput,
+) -> Result<SourceCheckedStreamFacts, String> {
+    if let Some(msg) = hot.virtual_admission_error {
+        if !hot.has_composite_virtual_display {
+            return Err(format!("SOURCE:{msg}"));
+        }
     }
-    if let Some(msg) = ctx.virtual_admission_error {
-        return Err(format!("SOURCE:{msg}"));
+    let matched = cold
+        .rules
+        .iter()
+        .find(|r| {
+            r.has_composite_virtual_display
+                .is_none_or(|v| v == hot.has_composite_virtual_display)
+                && r.requires_window_capture
+                    .is_none_or(|v| v == hot.requires_window_capture)
+                && r.window_capture_available
+                    .is_none_or(|v| v == hot.window_capture_available)
+                && r.relay_only.is_none_or(|v| v == hot.relay_only)
+                && r.has_udp_turn.is_none_or(|v| v == hot.has_udp_turn)
+        })
+        .ok_or_else(|| "SOURCE:串流准入规则未命中。".to_string())?;
+    if let Some(rej) = matched.rejection {
+        if rej.starts_with("SOURCE:") {
+            return Err(rej.to_string());
+        }
     }
-    if ctx.requires_window_capture && !ctx.window_capture_available {
-        return Err("SOURCE:此主机暂不支持应用窗口采集。".into());
-    }
-    Ok(())
+    Ok(SourceCheckedStreamFacts {
+        relay_only: hot.relay_only,
+        next_subscription_count: hot.next_subscription_count,
+        table_rejection: matched.rejection,
+    })
 }
 
-fn chip_validate_turn_transport(ctx: &StreamAdmissionInput, _: ()) -> Result<(), String> {
-    if ctx.relay_only && !ctx.has_udp_turn {
-        return Err("TURN:仅中继串流需要可用的 TURN/UDP 服务器。".into());
+fn chip_validate_turn_transport(
+    _cold: &StreamAdmissionColdPolicy,
+    facts: SourceCheckedStreamFacts,
+) -> Result<TransportCheckedStreamFacts, String> {
+    if let Some(rej) = facts.table_rejection {
+        return Err(rej.to_string());
     }
-    Ok(())
+    Ok(TransportCheckedStreamFacts {
+        relay_only: facts.relay_only,
+        next_subscription_count: facts.next_subscription_count,
+    })
 }
 
-fn chip_enforce_subscription_population(ctx: &StreamAdmissionInput, _: ()) -> Result<(), String> {
+fn chip_enforce_subscription_population(
+    cold: &StreamAdmissionColdPolicy,
+    facts: TransportCheckedStreamFacts,
+) -> Result<AdmittedStreamReceipt, String> {
     let binding = stream_binding().map_err(str::to_string)?;
     binding
         .subscription_population
-        .check_count(ctx.next_subscription_count)
-        .map_err(|_| "CAPACITY:主机串流订阅数量已达上限（上限 32 路），请先关闭闲置串流。".to_string())?;
-    Ok(())
-}
-
-fn chip_produce_admission_receipt(
-    ctx: &StreamAdmissionInput,
-    _: (),
-) -> Result<AdmittedStreamReceipt, String> {
+        .check_count(facts.next_subscription_count)
+        .map_err(|_| cold.capacity_exceeded_error.to_string())?;
     Ok(AdmittedStreamReceipt {
-        relay_only: ctx.relay_only,
-        next_subscription_count: ctx.next_subscription_count,
+        relay_only: facts.relay_only,
+        next_subscription_count: facts.next_subscription_count,
     })
 }
 
 #[compile_chips(typed)]
-fn stream_admit_pipeline() -> impl CompositeChip<StreamAdmissionInput, (), AdmittedStreamReceipt> {
+fn stream_admit_pipeline() -> impl CompositeChip<
+    StreamAdmissionColdPolicy,
+    StreamAdmissionInput,
+    AdmittedStreamReceipt,
+> {
     StaticChain::bind_chips(
         "media.stream.admit",
         "request",
@@ -306,28 +424,38 @@ fn stream_admit_pipeline() -> impl CompositeChip<StreamAdmissionInput, (), Admit
             Chip::new(
                 "enforce_subscription_population",
                 "transport_checked",
-                "population_checked",
+                "admitted",
                 Effect::Read,
                 chip_enforce_subscription_population,
-            ),
-            Chip::new(
-                "produce_admission_receipt",
-                "population_checked",
-                "admitted",
-                Effect::Pure,
-                chip_produce_admission_receipt,
             ),
         ],
     )
 }
 
 pub fn admit_stream_start(input: &StreamAdmissionInput) -> Result<AdmittedStreamReceipt, String> {
-    stream_admit_pipeline().run(input, ())
+    stream_admit_pipeline().run(&DEFAULT_STREAM_ADMISSION_COLD_POLICY, *input)
 }
 
 pub fn inspect_media_dagpipe() -> Result<Value, String> {
     let _ = stream_binding().map_err(str::to_string)?;
-    let insp = stream_admit_pipeline().inspect();
+    let mut execution = serde_json::Map::new();
+    let mut graphs = Vec::with_capacity(10);
+
+    let admit_insp = stream_admit_pipeline().inspect();
+    execution.insert(
+        admit_insp.graph.id.clone(),
+        serde_json::to_value(&admit_insp.execution).map_err(|e| e.to_string())?,
+    );
+    graphs.push(serde_json::to_value(&admit_insp.graph).map_err(|e| e.to_string())?);
+
+    for insp in crate::media_chips::inspect_all_media_chips() {
+        execution.insert(
+            insp.graph.id.clone(),
+            serde_json::to_value(&insp.execution).map_err(|e| e.to_string())?,
+        );
+        graphs.push(serde_json::to_value(&insp.graph).map_err(|e| e.to_string())?);
+    }
+
     let objects: Vec<Value> = OBJECTS
         .iter()
         .map(|o| {
@@ -356,10 +484,8 @@ pub fn inspect_media_dagpipe() -> Result<Value, String> {
     Ok(json!({
         "objects": objects,
         "relations": relations,
-        "execution": {
-            insp.graph.id.clone(): insp.execution,
-        },
-        "graphs": [insp.graph],
+        "execution": Value::Object(execution),
+        "graphs": graphs,
     }))
 }
 
@@ -368,16 +494,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn media_ontology_and_stream_admit_chips_enforce_bounds_and_permissions() {
+    fn media_ontology_and_10_compiled_chips_enforce_bounds_permissions_and_cold_swap() {
         let inspected = inspect_media_dagpipe().expect("inspect media dagpipe");
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 24);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 23);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 32);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 31);
+        assert_eq!(inspected["graphs"].as_array().unwrap().len(), 10);
         assert_eq!(
             inspected["execution"]["media.stream.admit"]
                 .as_array()
                 .unwrap()
                 .len(),
-            4
+            3
         );
 
         let binding = stream_binding().expect("stream binding");
@@ -393,7 +520,6 @@ mod tests {
             Err("ONTOLOGY_CARDINALITY_MISMATCH")
         );
 
-        // Valid admission
         let ok = admit_stream_start(&StreamAdmissionInput {
             has_composite_virtual_display: false,
             virtual_admission_error: None,
@@ -406,7 +532,35 @@ mod tests {
         .expect("32 subscriptions allowed");
         assert_eq!(ok.next_subscription_count, 32);
 
-        // 33rd subscription rejected by Ontology BoundRelation::check_count
+        // Cold-Table swap proof on stream_admit_pipeline
+        let relay_no_turn = StreamAdmissionInput {
+            has_composite_virtual_display: false,
+            virtual_admission_error: None,
+            requires_window_capture: false,
+            window_capture_available: true,
+            relay_only: true,
+            has_udp_turn: false,
+            next_subscription_count: 1,
+        };
+        assert!(stream_admit_pipeline()
+            .run(&DEFAULT_STREAM_ADMISSION_COLD_POLICY, relay_no_turn)
+            .is_err());
+        static ALLOW_TCP_TURN_RULES: &[StreamAdmissionRule] = &[StreamAdmissionRule {
+            has_composite_virtual_display: None,
+            requires_window_capture: None,
+            window_capture_available: None,
+            relay_only: None,
+            has_udp_turn: None,
+            rejection: None,
+        }];
+        let swapped_policy = StreamAdmissionColdPolicy {
+            rules: ALLOW_TCP_TURN_RULES,
+            ..DEFAULT_STREAM_ADMISSION_COLD_POLICY
+        };
+        assert!(stream_admit_pipeline()
+            .run(&swapped_policy, relay_no_turn)
+            .is_ok());
+
         let over = admit_stream_start(&StreamAdmissionInput {
             has_composite_virtual_display: false,
             virtual_admission_error: None,
@@ -419,7 +573,6 @@ mod tests {
         .expect_err("33rd subscription must be refused");
         assert!(over.starts_with("CAPACITY:"));
 
-        // WS permissions
         assert_eq!(authorize_ws_upgrade(false, true), Ok(()));
         assert_eq!(
             authorize_ws_upgrade(true, true),

@@ -25,14 +25,14 @@ export type SessionConnectReuseDispositionAction =
   | 'reconnect-skip'
   | 'reconnect-schedule-new';
 
-type SessionConnectReuseDispositionRow = {
+export type SessionConnectReuseDispositionRow = {
   readonly source: 'connect' | 'reconnect';
   readonly reuseAction: 'reuse-open' | 'wait-existing-open' | 'skip' | 'rebuild';
   readonly disposition: SessionConnectReuseDispositionAction;
 };
 
 // @table:decisions module=session_lifecycle_policy_chips object=SessionConnectReuseDisposition
-export const SESSION_CONNECT_REUSE_DISPOSITION_TABLE: readonly SessionConnectReuseDispositionRow[] = [
+export const SESSION_CONNECT_REUSE_DISPOSITION_TABLE: readonly SessionConnectReuseDispositionRow[] = Object.freeze([
   { source: 'connect', reuseAction: 'reuse-open', disposition: 'connect-reuse-open' },
   { source: 'connect', reuseAction: 'wait-existing-open', disposition: 'connect-wait-or-skip' },
   { source: 'connect', reuseAction: 'skip', disposition: 'connect-wait-or-skip' },
@@ -40,8 +40,7 @@ export const SESSION_CONNECT_REUSE_DISPOSITION_TABLE: readonly SessionConnectReu
   { source: 'reconnect', reuseAction: 'reuse-open', disposition: 'reconnect-reuse-open' },
   { source: 'reconnect', reuseAction: 'wait-existing-open', disposition: 'reconnect-wait-existing' },
   { source: 'reconnect', reuseAction: 'skip', disposition: 'reconnect-skip' },
-  { source: 'reconnect', reuseAction: 'rebuild', disposition: 'reconnect-schedule-new' },
-];
+  { source: 'reconnect', reuseAction: 'rebuild', disposition: 'reconnect-schedule-new' },]);
 
 export interface SessionConnectReuseChipInput {
   readonly source: 'connect' | 'reconnect';
@@ -57,7 +56,7 @@ export interface SessionConnectReuseChipOutput {
 }
 
 export const SESSION_CONNECT_REUSE_DISPOSITION_CHIPS: CompositeChip<
-  undefined,
+  typeof SESSION_CONNECT_REUSE_DISPOSITION_TABLE,
   SessionConnectReuseChipInput,
   SessionConnectReuseChipOutput
 > = bindTypedChips(
@@ -66,7 +65,7 @@ export const SESSION_CONNECT_REUSE_DISPOSITION_CHIPS: CompositeChip<
   'connect_reuse_disposition',
   [
     chip<
-      undefined,
+      typeof SESSION_CONNECT_REUSE_DISPOSITION_TABLE,
       SessionConnectReuseChipInput,
       {
         readonly source: 'connect' | 'reconnect';
@@ -88,7 +87,7 @@ export const SESSION_CONNECT_REUSE_DISPOSITION_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof SESSION_CONNECT_REUSE_DISPOSITION_TABLE,
       {
         readonly source: 'connect' | 'reconnect';
         readonly reuseAction: 'reuse-open' | 'wait-existing-open' | 'skip' | 'rebuild';
@@ -101,8 +100,8 @@ export const SESSION_CONNECT_REUSE_DISPOSITION_CHIPS: CompositeChip<
       'normalized_reuse_plan',
       'connect_reuse_disposition',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(SESSION_CONNECT_REUSE_DISPOSITION_TABLE, (candidate) => (
+      (table, facts) => {
+        const row = decideRow(table, (candidate) => (
           candidate.source === facts.source && candidate.reuseAction === facts.reuseAction
         ));
         return {
@@ -128,7 +127,7 @@ export const SESSION_CONNECT_REUSE_DISPOSITION_CHIPS: CompositeChip<
 
 export type SessionCloseStopFrameKind = 'none' | 'unsubscribe-body' | 'close-session';
 
-type SessionCloseDispositionRow = {
+export type SessionCloseDispositionRow = {
   readonly preserveTargetTransport: boolean;
   readonly canSendStopFrame: boolean;
   readonly isLastTargetSession: boolean | undefined;
@@ -140,7 +139,7 @@ type SessionCloseDispositionRow = {
 };
 
 // @table:decisions module=session_lifecycle_policy_chips object=SessionCloseDispositionPolicy
-export const SESSION_CLOSE_DISPOSITION_TABLE: readonly SessionCloseDispositionRow[] = [
+export const SESSION_CLOSE_DISPOSITION_TABLE: readonly SessionCloseDispositionRow[] = Object.freeze([
   {
     preserveTargetTransport: true,
     canSendStopFrame: true,
@@ -200,8 +199,7 @@ export const SESSION_CLOSE_DISPOSITION_TABLE: readonly SessionCloseDispositionRo
     shouldCloseSocket: true,
     shouldCloseControlSocket: false,
     purgeSessionStores: true,
-  },
-];
+  },]);
 
 export interface SessionCloseDispositionInput {
   readonly preserveTargetTransport: boolean;
@@ -219,7 +217,7 @@ export interface SessionCloseDispositionOutput {
 }
 
 export const SESSION_CLOSE_DISPOSITION_CHIPS: CompositeChip<
-  undefined,
+  typeof SESSION_CLOSE_DISPOSITION_TABLE,
   SessionCloseDispositionInput,
   SessionCloseDispositionOutput
 > = bindTypedChips(
@@ -228,7 +226,7 @@ export const SESSION_CLOSE_DISPOSITION_CHIPS: CompositeChip<
   'session_close_disposition',
   [
     chip<
-      undefined,
+      typeof SESSION_CLOSE_DISPOSITION_TABLE,
       SessionCloseDispositionInput,
       {
         readonly preserveTargetTransport: boolean;
@@ -247,7 +245,7 @@ export const SESSION_CLOSE_DISPOSITION_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof SESSION_CLOSE_DISPOSITION_TABLE,
       {
         readonly preserveTargetTransport: boolean;
         readonly canSendStopFrame: boolean;
@@ -259,8 +257,8 @@ export const SESSION_CLOSE_DISPOSITION_CHIPS: CompositeChip<
       'normalized_close_context',
       'session_close_disposition',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(SESSION_CLOSE_DISPOSITION_TABLE, (candidate) => (
+      (table, facts) => {
+        const row = decideRow(table, (candidate) => (
           candidate.preserveTargetTransport === facts.preserveTargetTransport
           && candidate.canSendStopFrame === facts.canSendStopFrame
           && (
@@ -300,7 +298,7 @@ export type SessionScheduleReconnectAction =
   | 'fail-max-attempts'
   | 'arm-reconnect-attempt';
 
-type SessionScheduleReconnectRow = {
+export type SessionScheduleReconnectRow = {
   readonly blockedByManualOrHost: boolean;
   readonly retryable: boolean | undefined;
   readonly autoReconnectAllowed: boolean | undefined;
@@ -309,7 +307,7 @@ type SessionScheduleReconnectRow = {
 };
 
 // @table:decisions module=session_lifecycle_policy_chips object=SessionScheduleReconnectGate
-export const SESSION_SCHEDULE_RECONNECT_GATE_TABLE: readonly SessionScheduleReconnectRow[] = [
+export const SESSION_SCHEDULE_RECONNECT_GATE_TABLE: readonly SessionScheduleReconnectRow[] = Object.freeze([
   {
     blockedByManualOrHost: true,
     retryable: undefined,
@@ -344,8 +342,7 @@ export const SESSION_SCHEDULE_RECONNECT_GATE_TABLE: readonly SessionScheduleReco
     autoReconnectAllowed: true,
     exceededMaxAttempts: false,
     action: 'arm-reconnect-attempt',
-  },
-];
+  },]);
 
 export interface SessionScheduleReconnectGateInput {
   readonly isManualClosed: boolean;
@@ -365,8 +362,13 @@ export interface SessionScheduleReconnectGateOutput {
   readonly nextDelayMs: number | null;
 }
 
+export const SESSION_SCHEDULE_RECONNECT_COLD_SLOT = Object.freeze({
+  table: SESSION_SCHEDULE_RECONNECT_GATE_TABLE,
+  maxReconnectAttempts: MAX_RECONNECT_ATTEMPTS,
+});
+
 export const SESSION_SCHEDULE_RECONNECT_GATE_CHIPS: CompositeChip<
-  undefined,
+  typeof SESSION_SCHEDULE_RECONNECT_COLD_SLOT,
   SessionScheduleReconnectGateInput,
   SessionScheduleReconnectGateOutput
 > = bindTypedChips(
@@ -375,7 +377,7 @@ export const SESSION_SCHEDULE_RECONNECT_GATE_CHIPS: CompositeChip<
   'schedule_reconnect_decision',
   [
     chip<
-      undefined,
+      typeof SESSION_SCHEDULE_RECONNECT_COLD_SLOT,
       SessionScheduleReconnectGateInput,
       {
         readonly blockedByManualOrHost: boolean;
@@ -390,10 +392,10 @@ export const SESSION_SCHEDULE_RECONNECT_GATE_CHIPS: CompositeChip<
       'schedule_reconnect_request',
       'evaluated_reconnect_eligibility',
       'Pure',
-      (_ctx, input) => {
+      (ctx, input) => {
         const nextAttempt = input.resetAttempt ? 0 : input.existingAttempt;
         const nextDelayMs = input.immediate ? 0 : input.existingNextDelayMs;
-        const maxAttempts = input.maxAttempts ?? MAX_RECONNECT_ATTEMPTS;
+        const maxAttempts = input.maxAttempts ?? ctx.maxReconnectAttempts;
         return {
           blockedByManualOrHost: input.isManualClosed || !input.hasTransportHost,
           retryable: input.retryable,
@@ -405,7 +407,7 @@ export const SESSION_SCHEDULE_RECONNECT_GATE_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof SESSION_SCHEDULE_RECONNECT_COLD_SLOT,
       {
         readonly blockedByManualOrHost: boolean;
         readonly retryable: boolean;
@@ -420,8 +422,8 @@ export const SESSION_SCHEDULE_RECONNECT_GATE_CHIPS: CompositeChip<
       'evaluated_reconnect_eligibility',
       'schedule_reconnect_decision',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(SESSION_SCHEDULE_RECONNECT_GATE_TABLE, (candidate) => (
+      (ctx, facts) => {
+        const row = decideRow(ctx.table, (candidate) => (
           candidate.blockedByManualOrHost === facts.blockedByManualOrHost
           && (candidate.retryable === undefined || candidate.retryable === facts.retryable)
           && (

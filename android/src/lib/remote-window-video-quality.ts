@@ -17,10 +17,12 @@ import type {
 } from './types';
 import {
   REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS,
+  REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE,
   REMOTE_WINDOW_QUALITY_BITRATE_MULTIPLIER_STORAGE_KEY,
   REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS,
   REMOTE_WINDOW_QUALITY_MAX_FRAME_RATE_STORAGE_KEY,
   REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS,
+  REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE,
   REMOTE_WINDOW_VIDEO_BITRATE_BOUNDS,
   REMOTE_WINDOW_VIDEO_BITRATE_GLOBAL_STORAGE_KEY,
   REMOTE_WINDOW_VIDEO_BITRATE_STORAGE_KEY,
@@ -31,9 +33,11 @@ import {
   REMOTE_WINDOW_VIDEO_PREFERENCE_GLOBAL_STORAGE_KEY,
   REMOTE_WINDOW_VIDEO_PREFERENCE_STORAGE_KEY,
   REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS,
+  REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT,
   REMOTE_WINDOW_VIDEO_QUALITY_TIERS,
   REMOTE_WINDOW_ZOOM_CAPTURE_ENGAGE_SCALE,
   REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS,
+  REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT,
   REMOTE_WINDOW_ZOOM_CAPTURE_MAX_FACTOR,
   REMOTE_WINDOW_ZOOM_CAPTURE_RELEASE_SCALE,
   VIDEO_PREFERENCE_BASE_TABLE,
@@ -303,7 +307,7 @@ export function resolveRemoteWindowZoomCaptureFactor(
   previous: number,
   zoomScale: number,
 ): number {
-  return REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS.run(undefined, {
+  return REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS.run(REMOTE_WINDOW_ZOOM_CAPTURE_COLD_SLOT, {
     previousFactor: previous,
     zoomScale,
   }).factor;
@@ -581,7 +585,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
     ? updateBaselineRttMs(prevBaselineRttMs, sample.rttMs)
     : prevBaselineRttMs;
   const pressure = sample
-    ? REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS.run(undefined, {
+    ? REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS.run(REMOTE_WINDOW_VIDEO_PRESSURE_COLD_SLOT, {
         sample,
         baselineRttMs: prevBaselineRttMs,
       })
@@ -613,7 +617,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
     sample && stableSinceMs !== null && sample.sampledAtMs - stableSinceMs >= restoreStableMs,
   );
 
-  const stepOutcome = REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS.run(undefined, {
+  const stepOutcome = REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS.run(REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_TABLE, {
     hasKnownCaps,
     hasSample: sample !== null,
     pressureCause: pressure.cause,
@@ -762,7 +766,7 @@ export function resolveInitialRemoteWindowVideoProfile(
     maxBitrateCapBps?: number | null;
   } = {},
 ) {
-  const tier = REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS.run(undefined, network);
+  const tier = REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS.run(REMOTE_WINDOW_INITIAL_NETWORK_TIER_TABLE, network);
   return buildRemoteWindowVideoProfile(preference, {
     interactionActive,
     ...(tier.level > 0 ? { cause: tier.cause, level: tier.level } : {}),

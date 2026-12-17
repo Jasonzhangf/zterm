@@ -1,4 +1,4 @@
-import { IOS_NATIVE_BRIDGE_ADMISSION_CHIP } from './operators/native-bridge-chips.js';
+import { IOS_NATIVE_BRIDGE_ADMISSION_CHIP, IOS_NATIVE_BRIDGE_ADMISSION_POLICY } from './operators/native-bridge-chips.js';
 import {
   createIosCapacitorAdapter,
   createIosDeviceLifecycleManager,

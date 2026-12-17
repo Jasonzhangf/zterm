@@ -41,7 +41,7 @@ export type MuxChannelCloseAction =
   | 'exact-idle'
   | 'query-control-sessions';
 
-type MuxChannelCloseDispositionRow = {
+export type MuxChannelCloseDispositionRow = {
   readonly channelCurrent: boolean;
   readonly isNoBodyDemand: boolean | undefined;
   readonly hasExpectedIdentity: boolean | undefined;
@@ -50,7 +50,7 @@ type MuxChannelCloseDispositionRow = {
 };
 
 // @table:decisions module=session_transport_failure_chips object=MuxChannelCloseDisposition
-export const MUX_CHANNEL_CLOSE_DISPOSITION_TABLE: readonly MuxChannelCloseDispositionRow[] = [
+export const MUX_CHANNEL_CLOSE_DISPOSITION_TABLE: readonly MuxChannelCloseDispositionRow[] = Object.freeze([
   {
     channelCurrent: false,
     isNoBodyDemand: true,
@@ -99,8 +99,7 @@ export const MUX_CHANNEL_CLOSE_DISPOSITION_TABLE: readonly MuxChannelCloseDispos
     hasExpectedIdentity: false,
     shouldReconnectNow: undefined,
     action: 'query-control-sessions',
-  },
-];
+  },]);
 
 export interface MuxChannelCloseChipInput {
   readonly channelCurrent: boolean;
@@ -125,7 +124,7 @@ interface NormalizedMuxChannelCloseStage {
 }
 
 export const MUX_CHANNEL_CLOSE_CHIPS: CompositeChip<
-  undefined,
+  typeof MUX_CHANNEL_CLOSE_DISPOSITION_TABLE,
   MuxChannelCloseChipInput,
   MuxChannelCloseChipOutput
 > = bindTypedChips(
@@ -133,7 +132,8 @@ export const MUX_CHANNEL_CLOSE_CHIPS: CompositeChip<
   'mux_channel_close_signal',
   'mux_channel_close_disposition',
   [
-    chip<undefined, MuxChannelCloseChipInput, NormalizedMuxChannelCloseStage>(
+    chip<
+      typeof MUX_CHANNEL_CLOSE_DISPOSITION_TABLE, MuxChannelCloseChipInput, NormalizedMuxChannelCloseStage>(
       'inspect_closed_channel',
       'mux_channel_close_signal',
       'normalized_close_facts',
@@ -149,13 +149,14 @@ export const MUX_CHANNEL_CLOSE_CHIPS: CompositeChip<
         };
       },
     ),
-    chip<undefined, NormalizedMuxChannelCloseStage, MuxChannelCloseChipOutput>(
+    chip<
+      typeof MUX_CHANNEL_CLOSE_DISPOSITION_TABLE, NormalizedMuxChannelCloseStage, MuxChannelCloseChipOutput>(
       'decide_close_disposition',
       'normalized_close_facts',
       'mux_channel_close_disposition',
       'Pure',
-      (_ctx, facts) => {
-        const row = decideRow(MUX_CHANNEL_CLOSE_DISPOSITION_TABLE, (candidate) => (
+      (table, facts) => {
+        const row = decideRow(table, (candidate) => (
           candidate.channelCurrent === facts.channelCurrent
           && (candidate.isNoBodyDemand === undefined || candidate.isNoBodyDemand === facts.isNoBodyDemand)
           && (candidate.hasExpectedIdentity === undefined || candidate.hasExpectedIdentity === facts.hasExpectedIdentity)
@@ -185,7 +186,7 @@ export type MuxChannelControlStatusAction =
   | 'present-reconnect'
   | 'present-noop';
 
-type MuxChannelControlStatusRow = {
+export type MuxChannelControlStatusRow = {
   readonly channelCurrent: boolean;
   readonly queryUnavailable: boolean | undefined;
   readonly sessionMissing: boolean | undefined;
@@ -194,7 +195,7 @@ type MuxChannelControlStatusRow = {
 };
 
 // @table:decisions module=session_transport_failure_chips object=MuxChannelControlStatusOutcome
-export const MUX_CHANNEL_CONTROL_STATUS_TABLE: readonly MuxChannelControlStatusRow[] = [
+export const MUX_CHANNEL_CONTROL_STATUS_TABLE: readonly MuxChannelControlStatusRow[] = Object.freeze([
   {
     channelCurrent: false,
     queryUnavailable: undefined,
@@ -236,8 +237,7 @@ export const MUX_CHANNEL_CONTROL_STATUS_TABLE: readonly MuxChannelControlStatusR
     sessionMissing: false,
     shouldReconnectNow: false,
     outcome: 'present-noop',
-  },
-];
+  },]);
 
 export interface MuxChannelControlStatusInput {
   readonly channelCurrent: boolean;
@@ -247,7 +247,7 @@ export interface MuxChannelControlStatusInput {
 }
 
 export const MUX_CHANNEL_CONTROL_STATUS_CHIPS: CompositeChip<
-  undefined,
+  typeof MUX_CHANNEL_CONTROL_STATUS_TABLE,
   MuxChannelControlStatusInput,
   MuxChannelControlStatusAction
 > = bindTypedChips(
@@ -256,7 +256,7 @@ export const MUX_CHANNEL_CONTROL_STATUS_CHIPS: CompositeChip<
   'control_status_outcome',
   [
     chip<
-      undefined,
+      typeof MUX_CHANNEL_CONTROL_STATUS_TABLE,
       MuxChannelControlStatusInput,
       {
         readonly channelCurrent: boolean;
@@ -278,7 +278,7 @@ export const MUX_CHANNEL_CONTROL_STATUS_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof MUX_CHANNEL_CONTROL_STATUS_TABLE,
       {
         readonly channelCurrent: boolean;
         readonly queryUnavailable: boolean;
@@ -291,7 +291,7 @@ export const MUX_CHANNEL_CONTROL_STATUS_CHIPS: CompositeChip<
       'classified_control_status',
       'control_status_outcome',
       'Pure',
-      (_ctx, facts) => decideRow(MUX_CHANNEL_CONTROL_STATUS_TABLE, (row) => (
+      (table, facts) => decideRow(table, (row) => (
         row.channelCurrent === facts.channelCurrent
         && (row.queryUnavailable === undefined || row.queryUnavailable === facts.queryUnavailable)
         && (row.sessionMissing === undefined || row.sessionMissing === facts.sessionMissing)
@@ -307,18 +307,17 @@ export const MUX_CHANNEL_CONTROL_STATUS_CHIPS: CompositeChip<
 
 export type TargetSocketFailureRouteResult = 'stale' | 'anchored' | 'idle-retired';
 
-type TargetSocketFailureRouteRow = {
+export type TargetSocketFailureRouteRow = {
   readonly exactSocketMatch: boolean;
   readonly hasAnchorSession: boolean | undefined;
   readonly route: TargetSocketFailureRouteResult;
 };
 
 // @table:decisions module=session_transport_failure_chips object=TargetSocketFailureRoute
-export const TARGET_SOCKET_FAILURE_ROUTE_TABLE: readonly TargetSocketFailureRouteRow[] = [
+export const TARGET_SOCKET_FAILURE_ROUTE_TABLE: readonly TargetSocketFailureRouteRow[] = Object.freeze([
   { exactSocketMatch: false, hasAnchorSession: undefined, route: 'stale' },
   { exactSocketMatch: true, hasAnchorSession: true, route: 'anchored' },
-  { exactSocketMatch: true, hasAnchorSession: false, route: 'idle-retired' },
-];
+  { exactSocketMatch: true, hasAnchorSession: false, route: 'idle-retired' },]);
 
 export interface TargetSocketFailureChipInput {
   readonly targetRuntime: NetworkProbeTargetRuntimeView | null;
@@ -331,7 +330,7 @@ export interface TargetSocketFailureChipOutput {
 }
 
 export const TARGET_SOCKET_FAILURE_ROUTE_CHIPS: CompositeChip<
-  undefined,
+  typeof TARGET_SOCKET_FAILURE_ROUTE_TABLE,
   TargetSocketFailureChipInput,
   TargetSocketFailureChipOutput
 > = bindTypedChips(
@@ -340,7 +339,7 @@ export const TARGET_SOCKET_FAILURE_ROUTE_CHIPS: CompositeChip<
   'target_failure_route',
   [
     chip<
-      undefined,
+      typeof TARGET_SOCKET_FAILURE_ROUTE_TABLE,
       TargetSocketFailureChipInput,
       { readonly exactSocketMatch: boolean; readonly anchorSessionId: string | null }
     >(
@@ -359,7 +358,7 @@ export const TARGET_SOCKET_FAILURE_ROUTE_CHIPS: CompositeChip<
       },
     ),
     chip<
-      undefined,
+      typeof TARGET_SOCKET_FAILURE_ROUTE_TABLE,
       { readonly exactSocketMatch: boolean; readonly anchorSessionId: string | null },
       TargetSocketFailureChipOutput
     >(
@@ -367,8 +366,8 @@ export const TARGET_SOCKET_FAILURE_ROUTE_CHIPS: CompositeChip<
       'verified_target_generation',
       'target_failure_route',
       'Pure',
-      (_ctx, verified) => {
-        const row = decideRow(TARGET_SOCKET_FAILURE_ROUTE_TABLE, (candidate) => (
+      (table, verified) => {
+        const row = decideRow(table, (candidate) => (
           candidate.exactSocketMatch === verified.exactSocketMatch
           && (
             candidate.hasAnchorSession === undefined
@@ -389,18 +388,17 @@ export type TargetMuxChannelFailurePlanKind =
   | 'non-retryable-fail'
   | 'mark-reconnecting-replay';
 
-type TargetMuxChannelFailureRow = {
+export type TargetMuxChannelFailureRow = {
   readonly channelActive: boolean;
   readonly retryable: boolean | undefined;
   readonly plan: TargetMuxChannelFailurePlanKind;
 };
 
 // @table:decisions module=session_transport_failure_chips object=TargetMuxChannelFailurePlan
-export const TARGET_MUX_CHANNEL_FAILURE_TABLE: readonly TargetMuxChannelFailureRow[] = [
+export const TARGET_MUX_CHANNEL_FAILURE_TABLE: readonly TargetMuxChannelFailureRow[] = Object.freeze([
   { channelActive: false, retryable: undefined, plan: 'cleanup-pending-only' },
   { channelActive: true, retryable: false, plan: 'non-retryable-fail' },
-  { channelActive: true, retryable: true, plan: 'mark-reconnecting-replay' },
-];
+  { channelActive: true, retryable: true, plan: 'mark-reconnecting-replay' },]);
 
 export interface TargetMuxChannelFailureChipInput {
   readonly channelState: 'opening' | 'open' | 'closing' | 'closed' | null;
@@ -408,7 +406,7 @@ export interface TargetMuxChannelFailureChipInput {
 }
 
 export const TARGET_MUX_CHANNEL_FAILURE_CHIPS: CompositeChip<
-  undefined,
+  typeof TARGET_MUX_CHANNEL_FAILURE_TABLE,
   TargetMuxChannelFailureChipInput,
   TargetMuxChannelFailurePlanKind
 > = bindTypedChips(
@@ -417,7 +415,7 @@ export const TARGET_MUX_CHANNEL_FAILURE_CHIPS: CompositeChip<
   'channel_replay_plan',
   [
     chip<
-      undefined,
+      typeof TARGET_MUX_CHANNEL_FAILURE_TABLE,
       TargetMuxChannelFailureChipInput,
       { readonly channelActive: boolean; readonly retryable: boolean }
     >(
@@ -431,7 +429,7 @@ export const TARGET_MUX_CHANNEL_FAILURE_CHIPS: CompositeChip<
       }),
     ),
     chip<
-      undefined,
+      typeof TARGET_MUX_CHANNEL_FAILURE_TABLE,
       { readonly channelActive: boolean; readonly retryable: boolean },
       TargetMuxChannelFailurePlanKind
     >(
@@ -439,7 +437,7 @@ export const TARGET_MUX_CHANNEL_FAILURE_CHIPS: CompositeChip<
       'normalized_channel_failure',
       'channel_replay_plan',
       'Pure',
-      (_ctx, facts) => decideRow(TARGET_MUX_CHANNEL_FAILURE_TABLE, (row) => (
+      (table, facts) => decideRow(table, (row) => (
         row.channelActive === facts.channelActive
         && (row.retryable === undefined || row.retryable === facts.retryable)
       )).plan,
@@ -489,7 +487,7 @@ export function executeResolveMuxChannelClosedWithControlStatus(
   };
 
   const currentClosedChannel = readCurrentClosedChannel();
-  const disposition = MUX_CHANNEL_CLOSE_CHIPS.run(undefined, {
+  const disposition = MUX_CHANNEL_CLOSE_CHIPS.run(MUX_CHANNEL_CLOSE_DISPOSITION_TABLE, {
     channelCurrent: Boolean(currentClosedChannel),
     code: options.code,
     expectedSessionIdentity: options.expectedSessionIdentity,
@@ -543,7 +541,7 @@ export function executeResolveMuxChannelClosedWithControlStatus(
     .then((sessionNames) => {
       const latestClosed = readCurrentClosedChannel();
       const currentSessionName = latestClosed?.sessionName || options.sessionName;
-      const outcome = MUX_CHANNEL_CONTROL_STATUS_CHIPS.run(undefined, {
+      const outcome = MUX_CHANNEL_CONTROL_STATUS_CHIPS.run(MUX_CHANNEL_CONTROL_STATUS_TABLE, {
         channelCurrent: Boolean(latestClosed),
         sessionNames,
         currentSessionName,
@@ -748,7 +746,7 @@ export function executeHandleTargetMuxTransportFailure(
       options.pendingSessionTransportOpenIntentsRef.current,
       sessionId,
     );
-    const plan = TARGET_MUX_CHANNEL_FAILURE_CHIPS.run(undefined, {
+    const plan = TARGET_MUX_CHANNEL_FAILURE_CHIPS.run(TARGET_MUX_CHANNEL_FAILURE_TABLE, {
       channelState: channel?.state ?? null,
       retryable: options.retryable !== false,
     });
@@ -809,7 +807,7 @@ export interface RouteTargetSocketFailureOptions {
 export function executeRouteTargetSocketFailure(
   options: RouteTargetSocketFailureOptions,
 ): TargetSocketFailureRouteResult {
-  const decision = TARGET_SOCKET_FAILURE_ROUTE_CHIPS.run(undefined, {
+  const decision = TARGET_SOCKET_FAILURE_ROUTE_CHIPS.run(TARGET_SOCKET_FAILURE_ROUTE_TABLE, {
     targetRuntime: options.readTargetTransportRuntime(options.targetKey),
     failedSocket: options.failedSocket,
   });

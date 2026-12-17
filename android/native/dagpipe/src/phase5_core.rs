@@ -1,578 +1,513 @@
-//! DAGpipe Phase 5 operators for Android session shell and preview projection.
-//!
-//! These operators consume ARC values only and never own transport, terminal
-//! body, buffer, renderer, or UI truth.
+//! DAGpipe Phase 5 compile-time 4-slot `#[compile_chips(typed)]` circuits for
+//! Android session shell lifecycle and preview lattice projection.
+//! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use pipeline_runtime::*;
+use appsdk_chip_compiler::compile_chips;
+use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
+use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
-use std::sync::OnceLock;
-
-const SHELL_LIFECYCLE_GRAPH_JSON: &str =
-    include_str!("../../../docs/dagpipe/android-session-shell-lifecycle.graph.json");
-const PREVIEW_LATTICE_GRAPH_JSON: &str =
-    include_str!("../../../docs/dagpipe/android-session-preview-lattice.graph.json");
 
 pub const SHELL_LIFECYCLE_GRAPH_ID: &str = "android.session_shell_lifecycle";
 pub const PREVIEW_LATTICE_GRAPH_ID: &str = "android.session_preview_lattice";
 pub const PHASE5_GRAPH_VERSION: &str = "0.1";
 
-fn obj(value: Value) -> Map<String, Value> {
-    match value {
-        Value::Object(map) => map,
-        _ => Map::new(),
+// ---------------------------------------------------------------------------
+// 1. Session Shell Lifecycle (`android.session_shell_lifecycle.chips`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct ShellLifecycleColdPolicy {
+    pub default_visible: bool,
+    pub default_body_subscribed: bool,
+    pub default_target_match: bool,
+    pub subscribed_state: &'static str,
+    pub projected_state: &'static str,
+    pub missing_session_id_err: &'static str,
+}
+
+pub const DEFAULT_SHELL_LIFECYCLE_COLD_POLICY: ShellLifecycleColdPolicy =
+    ShellLifecycleColdPolicy {
+        default_visible: true,
+        default_body_subscribed: true,
+        default_target_match: true,
+        subscribed_state: "subscribed",
+        projected_state: "projected",
+        missing_session_id_err: "open tab requires sessionId",
+    };
+
+#[derive(Debug, Clone)]
+pub struct ShellLifecycleHotInput {
+    pub session_id: String,
+    pub visible: Option<bool>,
+    pub requested_reattach: bool,
+    pub body_subscribed: Option<bool>,
+    pub generation: Option<String>,
+    pub target_match: Option<bool>,
+}
+
+#[derive(Debug, Clone)]
+pub struct OpenedShellSession {
+    pub session_id: String,
+    pub visible: bool,
+    pub requested_reattach: bool,
+    pub body_subscribed: bool,
+    pub generation: Option<String>,
+    pub target_match: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReattachedShellSession {
+    pub session_id: String,
+    pub visible: bool,
+    pub mode: &'static str,
+    pub action: &'static str,
+    pub generation: Option<String>,
+    pub body_subscribed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellLifecycleReceipt {
+    pub session_id: String,
+    pub visible: bool,
+    pub mode: &'static str,
+    pub action: &'static str,
+    pub generation: Option<String>,
+    pub body_subscribed: bool,
+    pub subscribed_state: &'static str,
+    pub projected_state: &'static str,
+}
+
+fn chip_open_and_activate_tab(
+    cold: &ShellLifecycleColdPolicy,
+    hot: ShellLifecycleHotInput,
+) -> Result<OpenedShellSession, String> {
+    if hot.session_id.is_empty() {
+        return Err(cold.missing_session_id_err.into());
     }
-}
-
-fn inputs(value: Value) -> Vec<Value> {
-    match value {
-        Value::Array(items) => items,
-        other => vec![other],
-    }
-}
-
-fn get_str<'a>(object: &'a Map<String, Value>, key: &str) -> &'a str {
-    object.get(key).and_then(Value::as_str).unwrap_or("")
-}
-
-fn make_registry() -> Registry {
-    let mut registry = Registry::default();
-    macro_rules! register {
-        ($op:expr) => {
-            registry.register($op).expect("register operator")
-        };
-    }
-    register!(ShellOpenTab);
-    register!(SessionActivate);
-    register!(SessionSubscribe);
-    register!(SessionReattachProjection);
-    register!(ShellProject);
-    register!(ShellProjectQuickbar);
-    register!(ShellProjectCopy);
-    register!(KeyboardProjectLift);
-    register!(PreviewOpen);
-    register!(PreviewProjectLattice);
-    register!(PreviewSelectCell);
-    register!(PreviewApplySelectedCell);
-    register!(PreviewPanFocus);
-    register!(PreviewApplyPannedFocus);
-    crate::sese_core::register_sese_operators(&mut registry);
-    registry
-}
-
-fn shared_registry() -> &'static Registry {
-    static REGISTRY: OnceLock<Registry> = OnceLock::new();
-    REGISTRY.get_or_init(make_registry)
-}
-
-fn shell_lifecycle_plan(
-) -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
-    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
-        OnceLock::new();
-    PLAN.get_or_init(|| {
-        crate::sese_core::build_cached_plan(SHELL_LIFECYCLE_GRAPH_JSON, shared_registry())
+    Ok(OpenedShellSession {
+        session_id: hot.session_id,
+        visible: hot.visible.unwrap_or(cold.default_visible),
+        requested_reattach: hot.requested_reattach,
+        body_subscribed: hot.body_subscribed.unwrap_or(cold.default_body_subscribed),
+        generation: hot.generation,
+        target_match: hot.target_match.unwrap_or(cold.default_target_match),
     })
-    .as_ref()
 }
 
-fn preview_lattice_plan(
-) -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
-    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
-        OnceLock::new();
-    PLAN.get_or_init(|| {
-        crate::sese_core::build_cached_plan(PREVIEW_LATTICE_GRAPH_JSON, shared_registry())
+fn chip_reattach_and_subscribe_session(
+    _cold: &ShellLifecycleColdPolicy,
+    opened: OpenedShellSession,
+) -> Result<ReattachedShellSession, String> {
+    let mode = if opened.requested_reattach {
+        "reattach"
+    } else {
+        "bind"
+    };
+    let action = if opened.requested_reattach && opened.target_match {
+        "reattach"
+    } else {
+        "bind"
+    };
+    Ok(ReattachedShellSession {
+        session_id: opened.session_id,
+        visible: opened.visible,
+        mode,
+        action,
+        generation: opened.generation,
+        body_subscribed: opened.body_subscribed,
     })
-    .as_ref()
+}
+
+fn chip_project_shell_surfaces(
+    cold: &ShellLifecycleColdPolicy,
+    reattached: ReattachedShellSession,
+) -> Result<ShellLifecycleReceipt, String> {
+    Ok(ShellLifecycleReceipt {
+        session_id: reattached.session_id,
+        visible: reattached.visible,
+        mode: reattached.mode,
+        action: reattached.action,
+        generation: reattached.generation,
+        body_subscribed: reattached.body_subscribed,
+        subscribed_state: cold.subscribed_state,
+        projected_state: cold.projected_state,
+    })
+}
+
+#[compile_chips(typed)]
+pub fn session_shell_lifecycle_chips() -> impl CompositeChip<
+    ShellLifecycleColdPolicy,
+    ShellLifecycleHotInput,
+    ShellLifecycleReceipt,
+> {
+    StaticChain::bind_chips(
+        "android.session_shell_lifecycle.chips",
+        "shell_request",
+        "shell_receipt",
+        [
+            Chip::new(
+                "open_and_activate_tab",
+                "shell_request",
+                "opened_session",
+                Effect::Pure,
+                chip_open_and_activate_tab,
+            ),
+            Chip::new(
+                "reattach_and_subscribe_session",
+                "opened_session",
+                "reattached_session",
+                Effect::Pure,
+                chip_reattach_and_subscribe_session,
+            ),
+            Chip::new(
+                "project_shell_surfaces",
+                "reattached_session",
+                "shell_receipt",
+                Effect::Pure,
+                chip_project_shell_surfaces,
+            ),
+        ],
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 2. Session Preview Lattice (`android.session_preview_lattice.chips`)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct PreviewLatticeColdPolicy {
+    pub applied_state: &'static str,
+    pub skipped_state: &'static str,
+    pub missing_session_id_err: &'static str,
+}
+
+pub const DEFAULT_PREVIEW_LATTICE_COLD_POLICY: PreviewLatticeColdPolicy =
+    PreviewLatticeColdPolicy {
+        applied_state: "applied",
+        skipped_state: "skipped",
+        missing_session_id_err: "preview open requires sessionId",
+    };
+
+#[derive(Debug, Clone)]
+pub struct PreviewLatticeHotInput {
+    pub session_id: String,
+    pub cell_count: usize,
+    pub selected_cell_id: String,
+    pub pan_direction: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct OpenedPreviewLattice {
+    pub session_id: String,
+    pub selected_cell_id: String,
+    pub pan_direction: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct EvaluatedPreviewFocus {
+    pub session_id: String,
+    pub selected_cell_id: String,
+    pub has_selection: bool,
+    pub pan_direction: String,
+    pub has_pan: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewLatticeReceipt {
+    pub session_id: String,
+    pub selected_cell_id: String,
+    pub selection_state: &'static str,
+    pub pan_direction: String,
+    pub pan_state: &'static str,
+}
+
+fn chip_open_preview_lattice(
+    cold: &PreviewLatticeColdPolicy,
+    hot: PreviewLatticeHotInput,
+) -> Result<OpenedPreviewLattice, String> {
+    let _ = hot.cell_count;
+    if hot.session_id.is_empty() {
+        return Err(cold.missing_session_id_err.into());
+    }
+    Ok(OpenedPreviewLattice {
+        session_id: hot.session_id,
+        selected_cell_id: hot.selected_cell_id,
+        pan_direction: hot.pan_direction,
+    })
+}
+
+fn chip_evaluate_select_and_pan(
+    _cold: &PreviewLatticeColdPolicy,
+    opened: OpenedPreviewLattice,
+) -> Result<EvaluatedPreviewFocus, String> {
+    let has_selection = !opened.selected_cell_id.is_empty();
+    let has_pan = !opened.pan_direction.is_empty();
+    Ok(EvaluatedPreviewFocus {
+        session_id: opened.session_id,
+        selected_cell_id: opened.selected_cell_id,
+        has_selection,
+        pan_direction: opened.pan_direction,
+        has_pan,
+    })
+}
+
+fn chip_apply_preview_focus(
+    cold: &PreviewLatticeColdPolicy,
+    evaluated: EvaluatedPreviewFocus,
+) -> Result<PreviewLatticeReceipt, String> {
+    Ok(PreviewLatticeReceipt {
+        session_id: evaluated.session_id,
+        selected_cell_id: evaluated.selected_cell_id,
+        selection_state: if evaluated.has_selection {
+            cold.applied_state
+        } else {
+            cold.skipped_state
+        },
+        pan_direction: evaluated.pan_direction,
+        pan_state: if evaluated.has_pan {
+            cold.applied_state
+        } else {
+            cold.skipped_state
+        },
+    })
+}
+
+#[compile_chips(typed)]
+pub fn session_preview_lattice_chips() -> impl CompositeChip<
+    PreviewLatticeColdPolicy,
+    PreviewLatticeHotInput,
+    PreviewLatticeReceipt,
+> {
+    StaticChain::bind_chips(
+        "android.session_preview_lattice.chips",
+        "preview_request",
+        "preview_receipt",
+        [
+            Chip::new(
+                "open_preview_lattice",
+                "preview_request",
+                "opened_lattice",
+                Effect::Pure,
+                chip_open_preview_lattice,
+            ),
+            Chip::new(
+                "evaluate_select_and_pan",
+                "opened_lattice",
+                "evaluated_focus",
+                Effect::Pure,
+                chip_evaluate_select_and_pan,
+            ),
+            Chip::new(
+                "apply_preview_focus",
+                "evaluated_focus",
+                "preview_receipt",
+                Effect::Pure,
+                chip_apply_preview_focus,
+            ),
+        ],
+    )
+}
+
+pub fn inspect_phase5_chips() -> [Inspection; 2] {
+    [
+        session_shell_lifecycle_chips().inspect(),
+        session_preview_lattice_chips().inspect(),
+    ]
 }
 
 pub fn compile_phase5_graphs() -> Result<Vec<String>, CompileError> {
-    shell_lifecycle_plan().map_err(Clone::clone)?;
-    preview_lattice_plan().map_err(Clone::clone)?;
+    let _ = inspect_phase5_chips();
     Ok(vec![
         format!("{SHELL_LIFECYCLE_GRAPH_ID}@{PHASE5_GRAPH_VERSION}"),
         format!("{PREVIEW_LATTICE_GRAPH_ID}@{PHASE5_GRAPH_VERSION}"),
     ])
 }
 
+fn get_obj<'a>(parent: &'a Map<String, Value>, key: &str) -> Option<&'a Map<String, Value>> {
+    parent.get(key).and_then(Value::as_object)
+}
+
 pub fn run_phase5_shell_lifecycle_json(input_json: String) -> serde_json::Result<Value> {
-    crate::sese_core::run_cached_plan(shell_lifecycle_plan(), serde_json::from_str(&input_json)?)
+    let request: Value = serde_json::from_str(&input_json)?;
+    let empty = Map::new();
+    let inputs = request
+        .get("inputs")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let open_intent = get_obj(inputs, "arc.open_tab_intent").unwrap_or(&empty);
+    let shell_state = get_obj(inputs, "arc.shell_state").unwrap_or(&empty);
+    let lifecycle_demand = get_obj(inputs, "arc.lifecycle_demand").unwrap_or(&empty);
+    let transport_proj = get_obj(inputs, "arc.native_transport_projection").unwrap_or(&empty);
+
+    let hot = ShellLifecycleHotInput {
+        session_id: open_intent
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        visible: shell_state.get("visible").and_then(Value::as_bool),
+        requested_reattach: lifecycle_demand.get("mode").and_then(Value::as_str)
+            == Some("reattach"),
+        body_subscribed: lifecycle_demand
+            .get("bodySubscribed")
+            .and_then(Value::as_bool),
+        generation: transport_proj
+            .get("generation")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        target_match: transport_proj.get("targetMatch").and_then(Value::as_bool),
+    };
+
+    Ok(
+        match session_shell_lifecycle_chips().run(&DEFAULT_SHELL_LIFECYCLE_COLD_POLICY, hot) {
+            Ok(receipt) => json!({
+                "ok": true,
+                "outputs": {
+                    "arc.body_subscription": {
+                        "sessionId": receipt.session_id,
+                        "bodySubscribed": receipt.body_subscribed,
+                        "state": receipt.subscribed_state,
+                    },
+                    "arc.shell_projection": {
+                        "sessionId": receipt.session_id,
+                        "visible": receipt.visible,
+                        "state": receipt.projected_state,
+                    },
+                    "arc.quickbar_projection": {
+                        "sessionId": receipt.session_id,
+                        "state": receipt.projected_state,
+                    },
+                    "arc.copy_projection": {
+                        "sessionId": receipt.session_id,
+                        "state": receipt.projected_state,
+                    },
+                    "arc.keyboard_lift": {
+                        "sessionId": receipt.session_id,
+                        "state": receipt.projected_state,
+                    }
+                }
+            }),
+            Err(error) => json!({ "ok": false, "error": error }),
+        },
+    )
 }
 
 pub fn run_phase5_preview_lattice_json(input_json: String) -> serde_json::Result<Value> {
-    crate::sese_core::run_cached_plan(preview_lattice_plan(), serde_json::from_str(&input_json)?)
-}
+    let request: Value = serde_json::from_str(&input_json)?;
+    let empty = Map::new();
+    let inputs = request
+        .get("inputs")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let preview_open = get_obj(inputs, "arc.preview_open_intent").unwrap_or(&empty);
+    let preview_select = get_obj(inputs, "arc.preview_select").unwrap_or(&empty);
+    let focus_pan = get_obj(inputs, "arc.focus_pan").unwrap_or(&empty);
 
-struct ShellOpenTab;
+    let hot = PreviewLatticeHotInput {
+        session_id: preview_open
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        cell_count: preview_open
+            .get("cells")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len),
+        selected_cell_id: preview_select
+            .get("cellId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        pan_direction: focus_pan
+            .get("direction")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+    };
 
-impl Operator for ShellOpenTab {
-    fn name(&self) -> &'static str {
-        "client.app_shell.open_tab"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let intent = obj(inputs(input).first().cloned().unwrap_or_default());
-        let session_id = get_str(&intent, "sessionId").to_string();
-        if session_id.is_empty() {
-            return Err("open tab requires sessionId".into());
-        }
-        Ok(json!({ "sessionId": session_id, "state": "opened" }))
-    }
-}
-
-struct SessionActivate;
-
-impl Operator for SessionActivate {
-    fn name(&self) -> &'static str {
-        "client.session_runtime.activate"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let tab = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "sessionId": get_str(&tab, "sessionId"),
-            "state": "active",
-        }))
-    }
-}
-
-struct SessionSubscribe;
-
-impl Operator for SessionSubscribe {
-    fn name(&self) -> &'static str {
-        "client.session_runtime.subscribe"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let session = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "sessionId": get_str(&session, "sessionId"),
-            "bodySubscribed": session
-                .get("bodySubscribed")
-                .and_then(Value::as_bool)
-                .unwrap_or(true),
-            "state": "subscribed",
-        }))
-    }
-}
-
-struct SessionReattachProjection;
-
-impl Operator for SessionReattachProjection {
-    fn name(&self) -> &'static str {
-        "client.session_runtime.reattach_projection"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let active_session = obj(values.first().cloned().unwrap_or_default());
-        let lifecycle_demand = obj(values.get(1).cloned().unwrap_or_default());
-        let native_transport_projection = obj(values.get(2).cloned().unwrap_or_default());
-        let session_id = get_str(&active_session, "sessionId").to_string();
-        if session_id.is_empty() {
-            return Err("reattach projection requires sessionId".into());
-        }
-        let mode = match get_str(&lifecycle_demand, "mode") {
-            "reattach" => "reattach",
-            _ => "bind",
-        };
-        let generation = native_transport_projection
-            .get("generation")
-            .cloned()
-            .unwrap_or(Value::Null);
-        let target_match = native_transport_projection
-            .get("targetMatch")
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
-        let action = if mode == "reattach" && target_match {
-            "reattach"
-        } else {
-            "bind"
-        };
-        let body_subscribed = lifecycle_demand
-            .get("bodySubscribed")
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
-        Ok(json!({
-            "sessionId": session_id,
-            "mode": mode,
-            "action": action,
-            "generation": generation,
-            "bodySubscribed": body_subscribed,
-            "state": "retained",
-        }))
-    }
-}
-
-struct ShellProject;
-
-impl Operator for ShellProject {
-    fn name(&self) -> &'static str {
-        "client.terminal_shell.project"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let subscription = obj(values.first().cloned().unwrap_or_default());
-        let shell_state = obj(values.get(1).cloned().unwrap_or_default());
-        Ok(json!({
-            "sessionId": get_str(&subscription, "sessionId"),
-            "visible": shell_state.get("visible").cloned().unwrap_or(json!(true)),
-            "state": "projected",
-        }))
-    }
-}
-
-struct ShellProjectQuickbar;
-
-impl Operator for ShellProjectQuickbar {
-    fn name(&self) -> &'static str {
-        "client.terminal_shell.project_quickbar"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let shell_projection = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "sessionId": get_str(&shell_projection, "sessionId"),
-            "state": "projected",
-        }))
-    }
+    Ok(
+        match session_preview_lattice_chips().run(&DEFAULT_PREVIEW_LATTICE_COLD_POLICY, hot) {
+            Ok(receipt) => json!({
+                "ok": true,
+                "outputs": {
+                    "arc.focus_selection": {
+                        "sessionId": receipt.session_id,
+                        "cellId": receipt.selected_cell_id,
+                        "state": receipt.selection_state,
+                    },
+                    "arc.focus_panned": {
+                        "sessionId": receipt.session_id,
+                        "direction": receipt.pan_direction,
+                        "state": receipt.pan_state,
+                    }
+                }
+            }),
+            Err(error) => json!({ "ok": false, "error": error }),
+        },
+    )
 }
 
 #[cfg(test)]
-mod operator_tests {
+mod chip_tests {
     use super::*;
 
-    fn context() -> OperatorContext {
-        OperatorContext {
-            identity: Identity {
-                project_id: "zterm".into(),
-                graph_id: "test".into(),
-                graph_version: "0.1".into(),
-                execution_id: "execution".into(),
-                attempt_id: "attempt".into(),
-            },
-            node_id: "node".into(),
-        }
-    }
-
     #[test]
-    fn reattach_with_matching_target_reuses_generation() {
-        let result = SessionReattachProjection
-            .execute(
-                json!([
-                    { "sessionId": "s1", "state": "active" },
-                    { "mode": "reattach" },
-                    { "generation": "gen-live", "targetMatch": true },
-                ]),
-                &context(),
+    fn reattach_with_matching_target_reuses_generation_and_cold_swap_flips_visibility() {
+        let receipt = session_shell_lifecycle_chips()
+            .run(
+                &DEFAULT_SHELL_LIFECYCLE_COLD_POLICY,
+                ShellLifecycleHotInput {
+                    session_id: "s1".into(),
+                    visible: None,
+                    requested_reattach: true,
+                    body_subscribed: None,
+                    generation: Some("gen-live".into()),
+                    target_match: Some(true),
+                },
             )
             .unwrap();
-        assert_eq!(result["state"], "retained");
-        assert_eq!(result["mode"], "reattach");
-        assert_eq!(result["action"], "reattach");
-        assert_eq!(result["generation"], "gen-live");
-        assert_eq!(result["bodySubscribed"], true);
-    }
+        assert_eq!(receipt.mode, "reattach");
+        assert_eq!(receipt.action, "reattach");
+        assert_eq!(receipt.generation.as_deref(), Some("gen-live"));
+        assert!(receipt.visible);
 
-    #[test]
-    fn reattach_falls_back_to_bind_on_target_mismatch() {
-        let result = SessionReattachProjection
-            .execute(
-                json!([
-                    { "sessionId": "s1" },
-                    { "mode": "reattach" },
-                    { "generation": "gen-live", "targetMatch": false },
-                ]),
-                &context(),
+        // Cold-Slot swap flips default visibility without changing Chip code
+        let hidden_cold = ShellLifecycleColdPolicy {
+            default_visible: false,
+            ..DEFAULT_SHELL_LIFECYCLE_COLD_POLICY
+        };
+        let hidden = session_shell_lifecycle_chips()
+            .run(
+                &hidden_cold,
+                ShellLifecycleHotInput {
+                    session_id: "s1".into(),
+                    visible: None,
+                    requested_reattach: true,
+                    body_subscribed: None,
+                    generation: Some("gen-live".into()),
+                    target_match: Some(false),
+                },
             )
             .unwrap();
-        assert_eq!(result["mode"], "reattach");
-        assert_eq!(result["action"], "bind");
-    }
-
-    #[test]
-    fn reattach_defaults_to_bind_mode() {
-        let result = SessionReattachProjection
-            .execute(json!([{ "sessionId": "s1" }, {}, {}]), &context())
-            .unwrap();
-        assert_eq!(result["mode"], "bind");
-        assert_eq!(result["action"], "bind");
-        assert_eq!(result["generation"], Value::Null);
-        assert_eq!(result["bodySubscribed"], true);
+        assert_eq!(hidden.action, "bind");
+        assert!(!hidden.visible);
     }
 
     #[test]
     fn reattach_requires_session_id() {
-        let error = SessionReattachProjection
-            .execute(json!([{}, {}, {}]), &context())
+        let err = session_shell_lifecycle_chips()
+            .run(
+                &DEFAULT_SHELL_LIFECYCLE_COLD_POLICY,
+                ShellLifecycleHotInput {
+                    session_id: String::new(),
+                    visible: None,
+                    requested_reattach: false,
+                    body_subscribed: None,
+                    generation: None,
+                    target_match: None,
+                },
+            )
             .unwrap_err();
-        assert!(error.contains("sessionId"));
-    }
-}
-
-struct PreviewOpen;
-
-impl Operator for PreviewOpen {
-    fn name(&self) -> &'static str {
-        "client.session_drawer_preview.open"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let intent = obj(inputs(input).first().cloned().unwrap_or_default());
-        if get_str(&intent, "sessionId").is_empty() {
-            return Err("preview open requires sessionId".into());
-        }
-        Ok(json!({
-            "sessionId": get_str(&intent, "sessionId"),
-            "state": "open",
-        }))
-    }
-}
-
-struct PreviewProjectLattice;
-
-impl Operator for PreviewProjectLattice {
-    fn name(&self) -> &'static str {
-        "client.session_drawer_preview.project_lattice"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let preview = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "sessionId": get_str(&preview, "sessionId"),
-            "cells": preview.get("cells").cloned().unwrap_or_else(|| json!([])),
-            "state": "projected",
-        }))
-    }
-}
-
-struct PreviewSelectCell;
-
-impl Operator for PreviewSelectCell {
-    fn name(&self) -> &'static str {
-        "client.session_drawer_preview.select_cell"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let lattice = obj(values.first().cloned().unwrap_or_default());
-        let select = obj(values.get(1).cloned().unwrap_or_default());
-        let cell = get_str(&select, "cellId").to_string();
-        Ok(json!({
-            "sessionId": get_str(&lattice, "sessionId"),
-            "cellId": cell,
-            "state": if cell.is_empty() { "skipped" } else { "selected" },
-        }))
-    }
-}
-
-struct PreviewApplySelectedCell;
-
-impl Operator for PreviewApplySelectedCell {
-    fn name(&self) -> &'static str {
-        "client.session_drawer_preview.apply_selected_cell"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let selected = obj(inputs(input).first().cloned().unwrap_or_default());
-        if get_str(&selected, "state") == "skipped" {
-            return Ok(json!({
-                "sessionId": get_str(&selected, "sessionId"),
-                "cellId": get_str(&selected, "cellId"),
-                "state": "skipped",
-            }));
-        }
-        Ok(json!({
-            "sessionId": get_str(&selected, "sessionId"),
-            "cellId": get_str(&selected, "cellId"),
-            "state": "applied",
-        }))
-    }
-}
-
-struct PreviewPanFocus;
-
-impl Operator for PreviewPanFocus {
-    fn name(&self) -> &'static str {
-        "client.session_drawer_preview.pan_focus"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let lattice = obj(values.first().cloned().unwrap_or_default());
-        let pan = obj(values.get(1).cloned().unwrap_or_default());
-        let direction = get_str(&pan, "direction").to_string();
-        Ok(json!({
-            "sessionId": get_str(&lattice, "sessionId"),
-            "direction": direction,
-            "state": if direction.is_empty() { "skipped" } else { "panned" },
-        }))
-    }
-}
-
-struct PreviewApplyPannedFocus;
-
-impl Operator for PreviewApplyPannedFocus {
-    fn name(&self) -> &'static str {
-        "client.session_drawer_preview.apply_panned_focus"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let panned = obj(inputs(input).first().cloned().unwrap_or_default());
-        if get_str(&panned, "state") == "skipped" {
-            return Ok(json!({
-                "sessionId": get_str(&panned, "sessionId"),
-                "direction": get_str(&panned, "direction"),
-                "state": "skipped",
-            }));
-        }
-        Ok(json!({
-            "sessionId": get_str(&panned, "sessionId"),
-            "direction": get_str(&panned, "direction"),
-            "state": "applied",
-        }))
-    }
-}
-
-struct ShellProjectCopy;
-
-impl Operator for ShellProjectCopy {
-    fn name(&self) -> &'static str {
-        "client.terminal_shell.project_copy"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let shell_projection = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "sessionId": get_str(&shell_projection, "sessionId"),
-            "state": "projected",
-        }))
-    }
-}
-
-struct KeyboardProjectLift;
-
-impl Operator for KeyboardProjectLift {
-    fn name(&self) -> &'static str {
-        "client.terminal_shell.project_keyboard"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let shell_projection = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "sessionId": get_str(&shell_projection, "sessionId"),
-            "state": "projected",
-        }))
+        assert!(err.contains("sessionId"));
     }
 }

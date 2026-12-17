@@ -2,6 +2,8 @@
 
 日期：2026-12-14
 工作树：`/Users/fanzhang/.codex/worktrees/zterm-v2-appsdk-0119/zterm`
+
+历史记录（已失效）：上述 `~/.codex/worktrees/zterm-v2-appsdk-0119/zterm` 是当时的落盘位置，现已废弃。现行真源为 `/Volumes/extension/worktrees/zterm/<name>`，见 [worktree 存储根决策](../../../android/docs/decisions/2026-12-16-worktree-storage-root.md)。本行保留历史信息，不作为当前落盘路径。
 分支：`codex/v2-appsdk-0119-governance`（基于 `codex/v1-appsdk-0119-governance` @ `ee055acac`）
 上游治理基准：
 - `appsdk 0.1.0019` (`792244f20b24cf6631aaade3a36713af63adcb5b`)

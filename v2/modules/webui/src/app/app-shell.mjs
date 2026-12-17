@@ -1,5 +1,22 @@
 import { createPropertyController } from '../controllers/property-controller.mjs'
-import { createSessionController, HEALTHY_STATUSES, normalizeTypedError } from '../controllers/session-controller.mjs'
+import { createSessionController, normalizeTypedError } from '../controllers/session-controller.mjs'
+import {
+  extractFormSubmissionDetail,
+  isWorkspaceScopeErrorCode,
+  MACHINE_CONNECTION_PROJECTION_CHIP,
+  preserveDomainTypedError,
+  projectAccountsSession,
+  resolveAccountsSessionFailure,
+  resolveHeaderConnPill,
+  resolveMachineActionSpec,
+  resolveWorkTrackingRetention,
+  SHELL_ACTION_DISPATCH_CHIP,
+  TERMINAL_PANE_PROJECTION_CHIP,
+  VIEWPORT_ADAPTATION_CHIP,
+  WORKSPACE_RECORD_VALIDATION_CHIP,
+  workTrackingOperationId,
+} from '../controllers/shell-chips.mjs'
+import { WEBUI_SHELL_COLD_POLICY } from '../state/ontology.mjs'
 import { createDeliveryClient } from '../clients/delivery-client.mjs'
 import {
   renderStatusBadge,
@@ -25,7 +42,6 @@ import {
   renderWorkspaceQuickSwitch,
 } from '../features/sessions/index.mjs'
 import {
-  ROUTES,
   GLOBAL_ROUTES,
   WORKSPACE_ROUTES,
   isWorkspaceScopedRoute,
@@ -40,11 +56,6 @@ import { renderSessionsPage } from '../pages/sessions/index.mjs'
 import { renderBoardPage } from '../pages/board/index.mjs'
 import { renderTicketsPage } from '../pages/tickets/index.mjs'
 
-// The daemon ticket contract accepts only all/open/closed. The WebUI must not
-// dispatch any other status, even if a stale control or programmatic caller
-// supplies one. Unsupported values are ignored before touching state or wire.
-const SUPPORTED_TICKET_FILTERS = Object.freeze(['all', 'open', 'closed'])
-
 function esc(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -54,58 +65,15 @@ function esc(value) {
     .replace(/'/g, '&#39;')
 }
 
-function nowIso() {
-  return new Date().toISOString()
-}
+const nowIso = () => new Date().toISOString()
 
 function newOperationId(prefix) {
-  if (typeof globalThis.crypto?.randomUUID === 'function') {
-    return `${prefix}-${globalThis.crypto.randomUUID()}`
-  }
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  return typeof globalThis.crypto?.randomUUID === 'function'
+    ? `${prefix}-${globalThis.crypto.randomUUID()}`
+    : `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
-function workTrackingOperationId(error) {
-  return error?.operation?.operationRef?.operationId
-    || error?.operationRef?.operationId
-    || error?.operationId
-    || null
-}
-
-function preserveWorkTrackingError(error, fallbackCode) {
-  const typed = normalizeTypedError(error, fallbackCode)
-  if (!error || typeof error !== 'object') return typed
-  const operationId = workTrackingOperationId(error)
-  if (operationId) typed.operationId = operationId
-  for (const field of ['operation', 'operationRef', 'operationId', 'owningModule', 'providerStatus', 'retryDisposition']) {
-    if (error[field] !== undefined) typed[field] = error[field]
-  }
-  return typed
-}
-
-function preserveLocalGroupError(error, fallbackCode) {
-  const typed = normalizeTypedError(error, fallbackCode)
-  if (!error || typeof error !== 'object') return typed
-  for (const field of [
-    'status',
-    'cause',
-    'details',
-    'owningModule',
-    'operationId',
-    'retryDisposition',
-  ]) {
-    if (error[field] !== undefined) typed[field] = error[field]
-  }
-  return typed
-}
-
-function retainWorkTrackingOperation(entry, {
-  operation = null,
-  operationId,
-  kind,
-  ticketId = null,
-  state = 'pending',
-} = {}) {
+function retainWorkTrackingOperation(entry, { operation = null, operationId, kind, ticketId = null, state = 'pending' } = {}) {
   const resolvedOperationId = operation?.operationRef?.operationId || operationId
   if (!resolvedOperationId) return
   const record = {
@@ -123,311 +91,63 @@ function retainWorkTrackingOperation(entry, {
 }
 
 function clearWorkTrackingOperation(entry, operationId) {
-  if (!operationId) return
-  entry.workTrackingOperations = entry.workTrackingOperations.filter((item) => item.operationId !== operationId)
+  if (operationId) entry.workTrackingOperations = entry.workTrackingOperations.filter((item) => item.operationId !== operationId)
 }
 
 function memoryStorage() {
   const values = new Map()
   return {
-    getItem(key) {
-      return values.has(key) ? values.get(key) : null
-    },
-    setItem(key, value) {
-      values.set(key, String(value))
-    },
-    removeItem(key) {
-      values.delete(key)
-    },
+    getItem: (key) => (values.has(key) ? values.get(key) : null),
+    setItem: (key, value) => { values.set(key, String(value)) },
+    removeItem: (key) => { values.delete(key) },
   }
 }
 
-export function isMobileUserAgent(userAgent = '') {
-  return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(String(userAgent || ''))
+export function isMobileUserAgent(userAgent = '', policy = WEBUI_SHELL_COLD_POLICY) {
+  return policy.viewport.mobileUaPattern.test(String(userAgent || ''))
 }
 
-export function computeViewportMode({ width, height, userAgent = '' } = {}) {
-  const w = Number.isFinite(Number(width)) && Number(width) > 0 ? Number(width) : 1440
-  const h = Number.isFinite(Number(height)) && Number(height) > 0 ? Number(height) : 900
-  const aspect = w / h
-  const mobileUa = isMobileUserAgent(userAgent)
-
-  if (w < 960) return 'mobile'
-  if (aspect < 0.85 && w < 1100) return 'mobile'
-  if (mobileUa && (w < 1100 || h < 540)) return 'mobile'
-  return 'desktop'
+export function computeViewportMode({ width, height, userAgent = '' } = {}, policy = WEBUI_SHELL_COLD_POLICY) {
+  return VIEWPORT_ADAPTATION_CHIP.run(policy.viewport, { width, height, userAgent }).viewportMode
 }
 
-function daemonUnavailableError(message = 'Daemon API port is not configured.') {
-  return normalizeTypedError({
-    code: 'DAEMON_API_UNAVAILABLE',
-    category: 'connection',
-    message,
-    retryable: true,
-  }, 'DAEMON_API_UNAVAILABLE')
-}
+const typedShellError = (code, category, message, retryable = false) => normalizeTypedError({ code, category, message, retryable }, code)
+const daemonUnavailableError = (message = 'Daemon API port is not configured.') => typedShellError('DAEMON_API_UNAVAILABLE', 'connection', message, true)
+const workspaceSelectionRequiredError = (message = 'Please select or create a workspace first.') => typedShellError('WORKSPACE_SELECTION_REQUIRED', 'validation', message, false)
+const managerSelectionRequiredError = (message = 'Select a manager before loading the board.') => typedShellError('BOARD_MANAGER_REQUIRED', 'validation', message, false)
+const accountsLoginRequiredError = () => typedShellError('ACCOUNTS_LOGIN_REQUIRED', 'auth', 'Sign in with an accounts session before loading machines.', false)
+const loadingLoadable = () => ({ status: 'loading', value: null, observedAt: null, freshness: 'loading', error: null })
+const readyLoadable = (value, observedAt = nowIso()) => ({ status: 'ready', value, observedAt, freshness: 'fresh', error: null })
+const unavailableLoadable = (error) => ({ status: 'unavailable', value: null, observedAt: nowIso(), freshness: 'unavailable', error: normalizeTypedError(error, 'DAEMON_API_UNAVAILABLE') })
 
-function terminalUnavailableError(message = 'Terminal client port is not configured.') {
-  return normalizeTypedError({
-    code: 'TERMINAL_CLIENT_UNAVAILABLE',
-    category: 'terminal',
-    message,
-    retryable: true,
-  }, 'TERMINAL_CLIENT_UNAVAILABLE')
-}
-
-function terminalNotLoadedError() {
-  return normalizeTypedError({
-    code: 'TERMINAL_NOT_LOADED',
-    category: 'terminal',
-    message: 'Terminal body is not loaded until this member receives focus.',
-    retryable: false,
-  }, 'TERMINAL_NOT_LOADED')
-}
-
-function terminalStartingError() {
-  return normalizeTypedError({
-    code: 'TERMINAL_FRAME_PENDING',
-    category: 'terminal',
-    message: 'This terminal is attached and waiting for its first frame.',
-    retryable: true,
-  }, 'TERMINAL_FRAME_PENDING')
-}
-
-const VISIBLE_PEER_SLOT_COUNT = 4
-
-function workspaceSelectionRequiredError(message = 'Please select or create a workspace first.') {
-  return normalizeTypedError({
-    code: 'WORKSPACE_SELECTION_REQUIRED',
-    category: 'validation',
-    message,
-    retryable: false,
-  }, 'WORKSPACE_SELECTION_REQUIRED')
-}
-
-function managerSelectionRequiredError(message = 'Select a manager before loading the board.') {
-  return normalizeTypedError({
-    code: 'BOARD_MANAGER_REQUIRED',
-    category: 'validation',
-    message,
-    retryable: false,
-  }, 'BOARD_MANAGER_REQUIRED')
-}
-
-function validateWorkspaceScopedRecord(
-  record,
-  expectedWorkspaceId,
-  requiredStringFields = [],
-  errorCode = 'PROTOCOL_RESPONSE_INVALID',
-) {
-  if (!record || typeof record !== 'object' || Array.isArray(record)) {
-    throw normalizeTypedError({
-      code: errorCode,
-      category: 'protocol',
-      message: 'Backend returned a malformed record.',
-      retryable: false,
-    }, errorCode)
-  }
-  if (
-    record.workspaceId !== undefined &&
-    record.workspaceId !== null &&
-    String(record.workspaceId) !== String(expectedWorkspaceId)
-  ) {
-    throw normalizeTypedError({
-      code: 'WORKSPACE_SCOPE_MISMATCH',
-      category: 'protocol',
-      message: `Response workspaceId (${record.workspaceId}) does not match requested workspaceId (${expectedWorkspaceId}).`,
-      retryable: false,
-    }, 'WORKSPACE_SCOPE_MISMATCH')
-  }
-  for (const field of requiredStringFields) {
-    if (typeof record[field] !== 'string' || record[field].trim() === '') {
-      throw normalizeTypedError({
-        code: errorCode,
-        category: 'protocol',
-        message: `Backend response is missing authoritative field "${field}".`,
-        retryable: false,
-      }, errorCode)
-    }
-  }
-  return record
-}
-
-function loadingLoadable() {
-  return {
-    status: 'loading',
-    value: null,
-    observedAt: null,
-    freshness: 'loading',
-    error: null,
-  }
-}
-
-function unavailableLoadable(error) {
-  return {
-    status: 'unavailable',
-    value: null,
-    observedAt: nowIso(),
-    freshness: 'unavailable',
-    error: normalizeTypedError(error, 'DAEMON_API_UNAVAILABLE'),
-  }
-}
-
-function machineTypedError(error, fallbackCode = 'MACHINE_ACTION_FAILED') {
-  const typed = normalizeTypedError(error, fallbackCode)
-  if (!error || typeof error !== 'object') return typed
-  for (const field of ['owningModule', 'operationId', 'status']) {
-    if (error[field] !== undefined && error[field] !== null && error[field] !== '') {
-      typed[field] = error[field]
-    }
-  }
-  if (typeof error.category === 'string' && error.category !== '') {
-    typed.category = error.category
-  } else if (!typed.category || typed.category === 'session') {
-    typed.category = 'machine'
-  }
-  return typed
-}
-
-function accountsLoginRequiredError() {
-  return normalizeTypedError({
-    code: 'ACCOUNTS_LOGIN_REQUIRED',
-    category: 'auth',
-    message: 'Sign in with an accounts session before loading machines.',
-    retryable: false,
-  }, 'ACCOUNTS_LOGIN_REQUIRED')
-}
-
-function accountsTypedError(error, fallbackCode = 'ACCOUNTS_ACTION_FAILED') {
-  const typed = normalizeTypedError(error, fallbackCode)
-  if (!error || typeof error !== 'object') return typed
-  for (const field of ['owningModule', 'operationId', 'status', 'retryDisposition', 'cause', 'details']) {
-    if (error[field] !== undefined && error[field] !== null && error[field] !== '') {
-      typed[field] = error[field]
-    }
-  }
-  return typed
-}
-
-function projectAccountsSession(payload) {
-  const account = payload?.account
-  const accountId = typeof account?.accountId === 'string' ? account.accountId.trim() : ''
-  const loginName = typeof account?.loginName === 'string' ? account.loginName.trim() : ''
-  if (accountId === '' || loginName === '') {
-    throw accountsTypedError({
-      code: 'ACCOUNTS_SESSION_RESPONSE_INVALID',
-      category: 'protocol',
-      message: 'Accounts returned a malformed account projection.',
-    }, 'ACCOUNTS_SESSION_RESPONSE_INVALID')
-  }
-  return {
-    accountId,
-    loginName,
-  }
-}
-
-function projectMachineConnection(connection) {
-  if (!connection || typeof connection !== 'object' || Array.isArray(connection)) return null
-  const capabilities = connection.capabilities && typeof connection.capabilities === 'object'
-    ? connection.capabilities
-    : {}
-  const backpressure = connection.backpressure && typeof connection.backpressure === 'object'
-    ? connection.backpressure
-    : {}
-  const projected = {
-    machineId: String(connection.machineId ?? ''),
-    status: String(connection.status ?? 'unavailable'),
-    freshness: String(connection.freshness ?? 'unavailable'),
-    observedAt: typeof connection.observedAt === 'string' ? connection.observedAt : null,
-    transportKind: typeof connection.transportKind === 'string' ? connection.transportKind : null,
-    path: typeof connection.path === 'string' ? connection.path : null,
-    peerIdentityVerified: connection.peerIdentityVerified === true,
-    peerIdentity: connection.peerIdentityVerified === true && typeof connection.peerIdentity === 'string'
-      ? connection.peerIdentity
-      : null,
-    capabilities: {
-      channelKinds: Array.isArray(capabilities.channelKinds)
-        ? capabilities.channelKinds.filter((item) => typeof item === 'string')
-        : [],
-      transportKind: typeof capabilities.transportKind === 'string' ? capabilities.transportKind : null,
-    },
-    backpressure: {
-      queuedBytes: Number(backpressure.queuedBytes) || 0,
-      bufferedBytes: Number(backpressure.bufferedBytes) || 0,
-      backpressured: backpressure.backpressured === true,
-    },
-  }
-  if (connection.generation !== undefined && connection.generation !== null) {
-    projected.generation = connection.generation
-  }
-  return projected
-}
-
-function projectMachineObservation(observation) {
-  if (!observation || typeof observation !== 'object' || Array.isArray(observation)) return null
-  const value = observation.value && typeof observation.value === 'object' ? observation.value : {}
-  return {
-    source: typeof observation.source === 'string' ? observation.source : 'connections',
-    observedAt: typeof observation.observedAt === 'string' ? observation.observedAt : null,
-    value: {
-      machineId: typeof value.machineId === 'string' ? value.machineId : '',
-      generation: value.generation ?? null,
-      status: typeof value.status === 'string' ? value.status : 'unavailable',
-      freshness: typeof value.freshness === 'string' ? value.freshness : 'unavailable',
-      sessions: Number.isInteger(value.sessions) ? value.sessions : null,
-    },
-  }
-}
-
-function projectMachineSessionCatalog(sessions) {
-  return sessions.map((session) => ({
-    name: String(session?.name ?? ''),
-    backend: String(session?.backend ?? ''),
-    stableId: String(session?.stableId ?? ''),
-  }))
-}
+const projectMachineSessionCatalog = (sessions) => sessions.map((session) => ({
+  name: String(session?.name ?? ''),
+  backend: String(session?.backend ?? ''),
+  stableId: String(session?.stableId ?? ''),
+}))
 
 function buildHelpers() {
   return {
-    renderStatusBadge,
-    renderErrorNotice,
-    renderFormActions,
-    renderWorkspaceTree,
-    renderMemberPicker,
-    renderMemberStatusList,
-    renderWindowHeader,
-    renderWindowFrame,
-    renderPropertyPanel,
-    renderGoalTicketList,
-    renderTicketList,
-    renderTicketDetail,
-    renderDeliveryStatus,
-    renderWorkspaceQuickSwitch,
-    renderSplitLayout,
-    renderSessionWorkbench,
-    renderSessionPreviewCanvas,
-    renderSessionFocusView,
+    renderStatusBadge, renderErrorNotice, renderFormActions, renderWorkspaceTree,
+    renderMemberPicker, renderMemberStatusList, renderWindowHeader, renderWindowFrame,
+    renderPropertyPanel, renderGoalTicketList, renderTicketList, renderTicketDetail,
+    renderDeliveryStatus, renderWorkspaceQuickSwitch, renderSplitLayout,
+    renderSessionWorkbench, renderSessionPreviewCanvas, renderSessionFocusView,
   }
 }
 
 function resolveDeliveryPort(injectedDeliveryClient, daemonApi) {
   if (injectedDeliveryClient) return injectedDeliveryClient
-  if (
-    daemonApi &&
-    (typeof daemonApi.submitDelivery === 'function' ||
-      typeof daemonApi.sendMessage === 'function' ||
-      typeof daemonApi.offerFileTransfer === 'function')
-  ) {
+  if (daemonApi && (typeof daemonApi.submitDelivery === 'function' || typeof daemonApi.sendMessage === 'function' || typeof daemonApi.offerFileTransfer === 'function')) {
     return createDeliveryClient({
       transport: {
         async sendMessage(payload) {
-          if (typeof daemonApi.submitDelivery === 'function') return daemonApi.submitDelivery(payload)
-          return daemonApi.sendMessage(payload)
+          return typeof daemonApi.submitDelivery === 'function' ? daemonApi.submitDelivery(payload) : daemonApi.sendMessage(payload)
         },
         async offerFileTransfer(payload) {
           if (typeof daemonApi.offerFileTransfer === 'function') return daemonApi.offerFileTransfer(payload)
           if (typeof daemonApi.submitDelivery === 'function') return daemonApi.submitDelivery(payload)
-          throw normalizeTypedError({ code: 'DELIVERY_CLIENT_UNAVAILABLE', message: 'File transfer transport is not configured.' }, 'DELIVERY_CLIENT_UNAVAILABLE')
+          throw typedShellError('DELIVERY_CLIENT_UNAVAILABLE', 'delivery', 'File transfer transport is not configured.')
         },
       },
     })
@@ -435,13 +155,45 @@ function resolveDeliveryPort(injectedDeliveryClient, daemonApi) {
   return null
 }
 
-function isWorkspaceScopeErrorCode(code = '') {
-  return (
-    code === 'WORKSPACE_NOT_FOUND' ||
-    code === 'AUTH_FORBIDDEN' ||
-    code === 'WORKSPACE_FORBIDDEN'
-  )
+function emptyWorkspaceProjection() {
+  return {
+    workspaceScopeError: null,
+    lastError: null,
+    transitionError: null,
+    transitionPending: false,
+    members: [],
+    groups: [],
+    membersLoadable: loadingLoadable(),
+    goalsLoadable: loadingLoadable(),
+    ticketsLoadable: loadingLoadable(),
+    layout: null,
+    selectedMemberId: null,
+    ownerMemberSelected: false,
+    selectedGoalId: null,
+    selectedTicketId: null,
+    boardLoadable: loadingLoadable(),
+    workTrackingOperations: [],
+    activeTicketFilter: 'all',
+    openPropertyByWindow: {},
+    overflowOpenByWindow: {},
+    machineFilter: '',
+    localGroupResults: {},
+    localGroupMemberResults: {},
+    localGroupPending: { group: false, member: false },
+    localGroupPendingByMemberId: {},
+    receipts: [],
+    transfers: [],
+  }
 }
+
+const WORKSPACE_PROJECTION_FIELDS = Object.freeze([
+  'workspaceScopeError', 'lastError', 'transitionError', 'transitionPending',
+  'members', 'groups', 'membersLoadable', 'goalsLoadable', 'ticketsLoadable',
+  'layout', 'selectedMemberId', 'ownerMemberSelected', 'selectedGoalId', 'selectedTicketId',
+  'boardLoadable', 'workTrackingOperations', 'openPropertyByWindow', 'overflowOpenByWindow',
+  'machineFilter', 'localGroupResults', 'localGroupMemberResults', 'localGroupPending',
+  'localGroupPendingByMemberId', 'receipts', 'transfers',
+])
 
 export function createWebUIApp({
   daemonApi: injectedDaemonApi = null,
@@ -455,17 +207,17 @@ export function createWebUIApp({
   viewportWidth = null,
   viewportHeight = null,
   userAgent = null,
+  policy = WEBUI_SHELL_COLD_POLICY,
 } = {}) {
   const resolvedWidth = typeof viewportWidth === 'number'
     ? viewportWidth
-    : (typeof globalThis.innerWidth === 'number' && globalThis.innerWidth > 0 ? globalThis.innerWidth : 1440)
+    : (typeof globalThis.innerWidth === 'number' && globalThis.innerWidth > 0 ? globalThis.innerWidth : policy.viewport.defaultWidthPx)
   const resolvedHeight = typeof viewportHeight === 'number'
     ? viewportHeight
-    : (typeof globalThis.innerHeight === 'number' && globalThis.innerHeight > 0 ? globalThis.innerHeight : 900)
+    : (typeof globalThis.innerHeight === 'number' && globalThis.innerHeight > 0 ? globalThis.innerHeight : policy.viewport.defaultHeightPx)
   const resolvedUserAgent = typeof userAgent === 'string'
     ? userAgent
     : (typeof globalThis.navigator?.userAgent === 'string' ? globalThis.navigator.userAgent : '')
-
   const rawLocationHash = typeof initialHash === 'string'
     ? initialHash
     : (typeof globalThis.location?.hash === 'string' && globalThis.location.hash ? globalThis.location.hash : '')
@@ -477,7 +229,6 @@ export function createWebUIApp({
   const daemonApi = injectedDaemonApi
   const terminalClient = injectedTerminalClient
   const deliveryClient = resolveDeliveryPort(injectedDeliveryClient, daemonApi)
-
   const browserStorage = (typeof window !== 'undefined' && typeof document !== 'undefined' && window.localStorage && typeof window.localStorage.getItem === 'function')
     ? window.localStorage
     : null
@@ -485,16 +236,17 @@ export function createWebUIApp({
   const layoutStore = createLayoutStore({ storage: backingStorage })
   const propertyController = createPropertyController({ daemonApi })
   const sessionController = createSessionController({
-    daemonApi,
-    terminalClient,
-    deliveryClient,
-    terminalViewportFactory,
-    layoutStore,
-    accountId: 'acc-default',
+    daemonApi, terminalClient, deliveryClient, terminalViewportFactory, layoutStore, accountId: 'acc-default',
   })
   const helpers = buildHelpers()
-
   const workspaceDataById = new Map()
+
+  const machineError = (error, fallback = 'MACHINE_ACTION_FAILED') => preserveDomainTypedError('machine', error, fallback, policy)
+  const accountsError = (error, fallback = 'ACCOUNTS_ACTION_FAILED') => preserveDomainTypedError('accounts', error, fallback, policy)
+  const localGroupError = (error, fallback) => preserveDomainTypedError('localGroup', error, fallback, policy)
+
+  const validateScopedRecord = (record, expectedWorkspaceId, requiredStringFields = [], errorCode, extra = {}) =>
+    WORKSPACE_RECORD_VALIDATION_CHIP.run(policy.workspaceValidation, { record, expectedWorkspaceId, requiredStringFields, errorCode, ...extra })
 
   function ensureWorkspaceEntry(workspaceId) {
     const key = String(workspaceId || '')
@@ -502,92 +254,41 @@ export function createWebUIApp({
       workspaceDataById.set(key, {
         workspaceId: key,
         workspace: null,
-        workspaceScopeError: null,
-        lastError: null,
-        transitionError: null,
-        transitionPending: false,
-        members: [],
-        groups: [],
-        membersLoadable: loadingLoadable(),
-        goalsLoadable: loadingLoadable(),
-        ticketsLoadable: loadingLoadable(),
-        layout: null,
-        selectedMemberId: null,
-        ownerMemberSelected: false,
-        selectedGoalId: null,
-        selectedTicketId: null,
-        boardLoadable: loadingLoadable(),
-        workTrackingOperations: [],
-        activeTicketFilter: 'all',
-        openPropertyByWindow: {},
-        overflowOpenByWindow: {},
-        machineFilter: '',
-        localGroupResults: {},
-        localGroupMemberResults: {},
-        localGroupPending: { group: false, member: false },
-        localGroupPendingByMemberId: {},
+        ...emptyWorkspaceProjection(),
         localGroupScopeEpoch: 0,
-        receipts: [],
-        transfers: [],
         requestSeq: 0,
       })
     }
     return workspaceDataById.get(key)
   }
 
+  const initialViewport = VIEWPORT_ADAPTATION_CHIP.run(policy.viewport, {
+    width: resolvedWidth, height: resolvedHeight, userAgent: resolvedUserAgent,
+  })
+
   const state = {
     activeRoute: parsedInitial.route,
     route: parsedInitial.route,
     routeScope: isWorkspaceScopedRoute(parsedInitial.route) ? 'workspace' : 'global',
-    viewportWidth: resolvedWidth,
-    viewportHeight: resolvedHeight,
+    viewportWidth: initialViewport.width,
+    viewportHeight: initialViewport.height,
     userAgent: resolvedUserAgent,
-    viewportMode: computeViewportMode({ width: resolvedWidth, height: resolvedHeight, userAgent: resolvedUserAgent }),
+    viewportMode: initialViewport.viewportMode,
     mobileNavOpen: false,
     workspaces: [],
     workspacesLoadable: loadingLoadable(),
-    accountsSession: {
-      status: 'checking',
-      account: null,
-      error: null,
-      pending: false,
-    },
+    accountsSession: { status: 'checking', account: null, error: null, pending: false },
     activeWorkspaceId: parsedInitial.workspaceId ?? initialWorkspaceId ?? null,
     explicitRequestedWorkspaceId: parsedInitial.explicitWorkspace ? parsedInitial.workspaceId : (initialWorkspaceId ?? null),
-    workspaceScopeError: null,
-    members: [],
-    groups: [],
-    membersLoadable: loadingLoadable(),
+    ...emptyWorkspaceProjection(),
     connectionsLoadable: loadingLoadable(),
     machineConnections: {},
     machineSessions: {},
     machineDirectoryObservation: null,
-    layout: null,
-    selectedMemberId: null,
-    ownerMemberSelected: false,
-    selectedGoalId: null,
-    selectedTicketId: null,
-    boardLoadable: loadingLoadable(),
-    workTrackingOperations: [],
-    activeTicketFilter: 'all',
-    transitionPending: false,
-    transitionError: null,
-    ticketsLoadable: loadingLoadable(),
-    goalsLoadable: loadingLoadable(),
     bootstrap: { status: 'loading', value: null, error: null },
     formPending: false,
-    lastError: null,
-    receipts: [],
-    transfers: [],
-    openPropertyByWindow: {},
-    overflowOpenByWindow: {},
     workspaceOverflowOpen: false,
     propertyLoading: false,
-    machineFilter: '',
-    localGroupResults: {},
-    localGroupMemberResults: {},
-    localGroupPending: { group: false, member: false },
-    localGroupPendingByMemberId: {},
     workspaceDataById,
     mountedRoot: null,
     document: null,
@@ -598,8 +299,14 @@ export function createWebUIApp({
   let suppressHashListener = false
   const listeners = new Set()
 
-  function notify() {
-    for (const listener of listeners) listener(state)
+  const notify = () => { for (const listener of listeners) listener(state) }
+  const commitRender = () => { notify(); render() }
+  const syncAndRenderActive = (workspaceId) => {
+    if (state.activeWorkspaceId === workspaceId) {
+      syncActiveWorkspaceProjection()
+      notify()
+      render()
+    }
   }
 
   const unsubscribeTerminalStatus = typeof terminalClient?.subscribeStatus === 'function'
@@ -636,28 +343,7 @@ export function createWebUIApp({
   function syncActiveWorkspaceProjection() {
     const wsId = state.activeWorkspaceId
     if (!wsId) {
-      state.workspaceScopeError = null
-      state.members = []
-      state.groups = []
-      state.layout = null
-      state.selectedMemberId = null
-      state.ownerMemberSelected = false
-      state.selectedGoalId = null
-      state.selectedTicketId = null
-      state.activeTicketFilter = 'all'
-      state.transitionPending = false
-      state.transitionError = null
-      state.boardLoadable = loadingLoadable()
-      state.workTrackingOperations = []
-      state.openPropertyByWindow = {}
-      state.overflowOpenByWindow = {}
-      state.machineFilter = ''
-      state.localGroupResults = {}
-      state.localGroupMemberResults = {}
-      state.localGroupPending = { group: false, member: false }
-      state.localGroupPendingByMemberId = {}
-      state.receipts = []
-      state.transfers = []
+      Object.assign(state, emptyWorkspaceProjection())
       if (state.workspacesLoadable.status === 'unavailable') {
         const err = state.workspacesLoadable.error || daemonUnavailableError()
         state.membersLoadable = unavailableLoadable(err)
@@ -665,46 +351,18 @@ export function createWebUIApp({
         state.ticketsLoadable = unavailableLoadable(err)
         state.lastError = err
       } else {
-        state.membersLoadable = { status: 'ready', value: [], observedAt: nowIso(), freshness: 'fresh', error: null }
-        state.goalsLoadable = { status: 'ready', value: [], observedAt: nowIso(), freshness: 'fresh', error: null }
-        state.ticketsLoadable = { status: 'ready', value: [], observedAt: nowIso(), freshness: 'fresh', error: null }
+        state.membersLoadable = readyLoadable([])
+        state.goalsLoadable = readyLoadable([])
+        state.ticketsLoadable = readyLoadable([])
         state.lastError = null
       }
       return
     }
-
     const entry = ensureWorkspaceEntry(wsId)
-    state.workspaceScopeError = entry.workspaceScopeError
-    state.lastError = entry.lastError
-    state.transitionError = entry.transitionError
-    state.transitionPending = entry.transitionPending
-    state.members = entry.members
-    state.groups = entry.groups
-    state.membersLoadable = entry.membersLoadable
-    state.goalsLoadable = entry.goalsLoadable
-    state.ticketsLoadable = entry.ticketsLoadable
-    state.layout = entry.layout
-    state.selectedMemberId = entry.selectedMemberId
-    state.ownerMemberSelected = entry.ownerMemberSelected
-    state.selectedGoalId = entry.selectedGoalId
-    state.selectedTicketId = entry.selectedTicketId
-    state.boardLoadable = entry.boardLoadable
-    state.workTrackingOperations = entry.workTrackingOperations
+    for (const field of WORKSPACE_PROJECTION_FIELDS) state[field] = entry[field]
     state.activeTicketFilter = entry.activeTicketFilter || 'all'
-    state.openPropertyByWindow = entry.openPropertyByWindow
-    state.overflowOpenByWindow = entry.overflowOpenByWindow
-    state.machineFilter = entry.machineFilter
-    state.localGroupResults = entry.localGroupResults
-    state.localGroupMemberResults = entry.localGroupMemberResults
-    state.localGroupPending = entry.localGroupPending
-    state.localGroupPendingByMemberId = entry.localGroupPendingByMemberId
-    state.receipts = entry.receipts
-    state.transfers = entry.transfers
   }
 
-  // One handle per visible pane. The visible set is the same primary + four
-  // peers the desktop 1+4 workbench renders, so every rendered body owns its
-  // own stream instead of only the focused member.
   function visibleMemberIdsForProjection() {
     const members = state.members || []
     const layout = state.layout
@@ -712,8 +370,22 @@ export function createWebUIApp({
     const available = new Set(members.map((member) => String(member.memberId)))
     const primary = layout?.primaryMemberId || members[0]?.memberId || null
     const peers = layout?.peerMemberIds || members.slice(1).map((member) => member.memberId)
-    return [...new Set([primary, ...(peers || []).slice(0, VISIBLE_PEER_SLOT_COUNT)].map(String))]
+    return [...new Set([primary, ...(peers || []).slice(0, policy.terminalPanes.visiblePeerSlotCount)].map(String))]
       .filter((memberId) => available.has(memberId))
+  }
+
+  function renderViewportInnerHtml(member, handle) {
+    if (typeof terminalViewportFactory === 'function') {
+      const rendered = terminalViewportFactory({ member, handle })
+      return typeof rendered === 'string' ? rendered : (rendered?.html || '')
+    }
+    if (terminalViewportFactory && typeof terminalViewportFactory.renderViewport === 'function') {
+      const rendered = terminalViewportFactory.renderViewport({ member, handle })
+      return typeof rendered === 'string' ? rendered : (rendered?.html || '')
+    }
+    if (typeof handle.renderViewportHtml === 'function') return handle.renderViewportHtml(member)
+    if (typeof handle.viewportHtml === 'string') return handle.viewportHtml
+    return `<div class="terminal-mount-slot" data-terminal-mount="true" data-member-id="${esc(member.memberId)}" data-handle-id="${esc(handle.handleId || '')}" data-session-id="${esc(handle.sessionId || member.sessionId || '')}"></div>`
   }
 
   function terminalBodiesForMembers(members) {
@@ -722,96 +394,49 @@ export function createWebUIApp({
     for (const member of members) {
       const memberId = String(member.memberId)
       const handle = sessionController.getTerminalHandle(member.memberId)
-      const memberRuntimeState = sessionController.getMemberState(member.memberId)
-      const isVisible = visibleMemberIds.has(memberId)
-      const isAttached = Boolean(
-        isVisible &&
-        handle &&
-        HEALTHY_STATUSES.includes(handle.status) &&
-        (typeof handle.isBodyActive !== 'function' || handle.isBodyActive())
-      )
-      const handleError = memberRuntimeState?.lastError
-        || (handle && handle.status === 'unavailable' && handle.lastError ? handle.lastError : null)
-      if (isAttached) {
-        const terminalSnapshot = typeof handle.getSnapshot === 'function' ? handle.getSnapshot() : null
-        const frameCount = Number.isFinite(terminalSnapshot?.deliveredFrameCount)
-          ? terminalSnapshot.deliveredFrameCount
-          : 0
-        let viewportInnerHtml = ''
-        if (typeof terminalViewportFactory === 'function') {
-          const rendered = terminalViewportFactory({ member, handle })
-          viewportInnerHtml = typeof rendered === 'string' ? rendered : (rendered?.html || '')
-        } else if (terminalViewportFactory && typeof terminalViewportFactory.renderViewport === 'function') {
-          const rendered = terminalViewportFactory.renderViewport({ member, handle })
-          viewportInnerHtml = typeof rendered === 'string' ? rendered : (rendered?.html || '')
-        } else if (typeof handle.renderViewportHtml === 'function') {
-          viewportInnerHtml = handle.renderViewportHtml(member)
-        } else if (typeof handle.viewportHtml === 'string') {
-          viewportInnerHtml = handle.viewportHtml
-        } else {
-          viewportInnerHtml = `<div class="terminal-mount-slot" data-terminal-mount="true" data-member-id="${esc(member.memberId)}" data-handle-id="${esc(handle.handleId || '')}" data-session-id="${esc(handle.sessionId || member.sessionId || '')}"></div>`
-        }
-        const pendingHtml = frameCount === 0
-          ? `<div class="v2-terminal-pending" data-terminal-pending="true" role="status" aria-live="polite"><span>Waiting for the first terminal frame...</span><code>TERMINAL_FRAME_PENDING</code></div>`
-          : ''
-        out[member.memberId] = `<div class="terminal-viewport" data-terminal-body="true" data-terminal-status="attached" data-member-id="${esc(member.memberId)}" data-handle-id="${esc(handle.handleId || '')}" data-session-id="${esc(handle.sessionId || member.sessionId || '')}">${pendingHtml}${viewportInnerHtml}<div class="terminal-scroll-owner">Scroll stays inside this terminal.</div></div>`
-      } else if (isVisible && terminalClient && !handleError) {
-        const err = terminalStartingError()
-        out[member.memberId] = `<div class="terminal-viewport" data-terminal-body="true" data-terminal-status="starting" data-member-id="${esc(member.memberId)}"><div class="v2-terminal-pending" data-terminal-pending="true" role="status" aria-live="polite"><span>Attaching this terminal and waiting for its first frame...</span><code>TERMINAL_FRAME_PENDING</code></div>${renderErrorNotice({ error: err }).html}<div class="terminal-scroll-owner">Scroll stays inside this terminal.</div></div>`
+      const pane = TERMINAL_PANE_PROJECTION_CHIP.run(policy.terminalPanes, {
+        member, handle,
+        memberRuntimeState: sessionController.getMemberState(member.memberId),
+        isVisible: visibleMemberIds.has(memberId),
+        hasTerminalClient: Boolean(terminalClient),
+      })
+      const pendingHtml = pane.showPendingBanner
+        ? `<div class="v2-terminal-pending" data-terminal-pending="true" role="status" aria-live="polite"><span>${esc(pane.pendingMessage)}</span><code>TERMINAL_FRAME_PENDING</code></div>`
+        : ''
+      if (pane.isAttached) {
+        out[member.memberId] = `<div class="terminal-viewport" data-terminal-body="true" data-terminal-status="attached" data-member-id="${esc(member.memberId)}" data-handle-id="${esc(handle.handleId || '')}" data-session-id="${esc(handle.sessionId || member.sessionId || '')}">${pendingHtml}${renderViewportInnerHtml(member, handle)}<div class="terminal-scroll-owner">Scroll stays inside this terminal.</div></div>`
       } else {
-        let err
-        let terminalStatus
-        if (!terminalClient) {
-          err = terminalUnavailableError()
-          terminalStatus = 'unavailable'
-        } else if (!isVisible) {
-          err = terminalNotLoadedError()
-          terminalStatus = 'not-loaded'
-        } else if (handleError) {
-          err = handleError
-          terminalStatus = 'unavailable'
-        } else {
-          err = terminalStartingError()
-          terminalStatus = 'starting'
-        }
-        const noticeHtml = renderErrorNotice({ error: err }).html
-        out[member.memberId] = `<div class="terminal-viewport" data-terminal-body="true" data-terminal-status="${terminalStatus}" data-member-id="${esc(member.memberId)}">${noticeHtml}<div class="terminal-scroll-owner">Scroll stays inside this terminal.</div></div>`
+        out[member.memberId] = `<div class="terminal-viewport" data-terminal-body="true" data-terminal-status="${pane.terminalStatus}" data-member-id="${esc(member.memberId)}">${pendingHtml}${renderErrorNotice({ error: pane.error }).html}<div class="terminal-scroll-owner">Scroll stays inside this terminal.</div></div>`
       }
     }
     return out
+  }
+
+  function resolveWindowMemberId(windowId, explicitMemberId = null) {
+    if (explicitMemberId) return explicitMemberId
+    return propertyController.openWindowMemberMap?.get?.(windowId)
+      || (windowId === 'window-primary'
+        ? (state.layout?.primaryMemberId || state.members[0]?.memberId)
+        : String(windowId || '').replace(/^window-(?:peer-)?/, ''))
   }
 
   function propertyPanelsByWindow() {
     const out = {}
     for (const [windowId, isOpen] of Object.entries(state.openPropertyByWindow)) {
       if (!isOpen) continue
-      const boundMemberId = propertyController.openWindowMemberMap?.get?.(windowId)
-        || (windowId === 'window-primary' ? (state.layout?.primaryMemberId || state.members[0]?.memberId) : windowId.replace(/^window-(?:peer-)?/, ''))
+      const boundMemberId = resolveWindowMemberId(windowId)
       if (!boundMemberId) continue
       const memberState = propertyController.getMemberState(boundMemberId)
       const memberDelivery = sessionController.getMemberState(boundMemberId)
       const memberReceipts = (memberDelivery?.receipts || [])
         .filter((r) => r.receiptId || r.deliveryRef)
-        .map((r) => ({
-          ...r,
-          deliveryRef: r.deliveryRef ?? r.receiptId ?? '',
-        }))
+        .map((r) => ({ ...r, deliveryRef: r.deliveryRef ?? r.receiptId ?? '' }))
       const memberTransfers = (state.transfers || []).filter((t) => t?.target?.memberId === boundMemberId)
-      const deliveryHtml = renderDeliveryStatus({
-        receipts: memberReceipts,
-        transfers: memberTransfers,
-        error: memberDelivery?.lastError || null,
-      }).html
-      const panelHtml =
-        renderPropertyPanel({
-          windowId,
-          memberId: boundMemberId,
-          propertiesLoadable: memberState.propertiesLoadable,
-          draft: memberState.draft,
-          saving: memberState.saving,
-          saveError: memberState.saveError,
-        }).html +
-        `<div class="v2-member-delivery-drawer" data-role="member-delivery-status" data-member-id="${esc(boundMemberId)}">${deliveryHtml}</div>`
+      const deliveryHtml = renderDeliveryStatus({ receipts: memberReceipts, transfers: memberTransfers, error: memberDelivery?.lastError || null }).html
+      const panelHtml = renderPropertyPanel({
+        windowId, memberId: boundMemberId, propertiesLoadable: memberState.propertiesLoadable,
+        draft: memberState.draft, saving: memberState.saving, saveError: memberState.saveError,
+      }).html + `<div class="v2-member-delivery-drawer" data-role="member-delivery-status" data-member-id="${esc(boundMemberId)}">${deliveryHtml}</div>`
       out[windowId] = panelHtml
       out[`window-${boundMemberId}`] = panelHtml
       out[`window-peer-${boundMemberId}`] = panelHtml
@@ -828,12 +453,7 @@ export function createWebUIApp({
   function sessionsState() {
     return {
       ...state,
-      workspaces: state.workspaces,
-      workspacesLoadable: state.workspacesLoadable,
       activeWorkspace: activeWorkspaceRecord(),
-      workspaceScopeError: state.workspaceScopeError,
-      members: state.members,
-      membersLoadable: state.membersLoadable,
       layout: state.layout || {
         primaryMemberId: state.members[0]?.memberId ?? null,
         peerMemberIds: state.members.slice(1).map((member) => member.memberId),
@@ -842,125 +462,49 @@ export function createWebUIApp({
         previewViewport: { zoom: 1, panX: 0, panY: 0 },
         openPropertyByWindow: state.openPropertyByWindow,
       },
-      viewportMode: state.viewportMode,
       terminalBodiesByMember: terminalBodiesForMembers(state.members),
       propertyPanelsByWindow: propertyPanelsByWindow(),
-      overflowOpenByWindow: state.overflowOpenByWindow,
-      receipts: state.receipts,
-      transfers: state.transfers,
-      lastError: state.lastError,
     }
   }
 
   function renderPage() {
     const activeWorkspace = activeWorkspaceRecord()
-    if (state.activeRoute === 'setup') {
-      return renderSetupPage({
-        ...state,
-        bootstrap: state.bootstrap,
-      }, helpers)
+    switch (state.activeRoute) {
+      case 'setup':
+        return renderSetupPage({ ...state, bootstrap: state.bootstrap }, helpers)
+      case 'connections':
+        return renderConnectionsPage({ ...state, machinesLoadable: state.connectionsLoadable, machines: state.connectionsLoadable.value || [] }, helpers)
+      case 'workspaces':
+        return renderWorkspacesPage({ ...state }, helpers)
+      case 'board':
+        return renderBoardPage({ ...state, activeWorkspace }, helpers)
+      case 'tickets':
+        return renderTicketsPage({ ...state, activeWorkspace, activeFilter: state.activeTicketFilter || 'all' }, helpers)
+      default:
+        return renderSessionsPage(sessionsState(), helpers)
     }
-    if (state.activeRoute === 'connections') {
-      return renderConnectionsPage({
-        ...state,
-        machinesLoadable: state.connectionsLoadable,
-        machines: state.connectionsLoadable.value || [],
-        machineConnections: state.machineConnections,
-        machineSessions: state.machineSessions,
-      }, helpers)
-    }
-    if (state.activeRoute === 'workspaces') {
-      return renderWorkspacesPage({
-        ...state,
-        workspacesLoadable: state.workspacesLoadable,
-        membersLoadable: state.membersLoadable,
-        groups: state.groups,
-        machineFilter: state.machineFilter,
-        localGroupResults: state.localGroupResults,
-        localGroupMemberResults: state.localGroupMemberResults,
-        localGroupPending: state.localGroupPending,
-        localGroupPendingByMemberId: state.localGroupPendingByMemberId,
-      }, helpers)
-    }
-    if (state.activeRoute === 'board') {
-      return renderBoardPage({
-        ...state,
-        activeWorkspace,
-        workspaceScopeError: state.workspaceScopeError,
-        workspacesLoadable: state.workspacesLoadable,
-        goalsLoadable: state.goalsLoadable,
-        ticketsLoadable: state.ticketsLoadable,
-        membersLoadable: state.membersLoadable,
-        boardLoadable: state.boardLoadable,
-        selectedGoalId: state.selectedGoalId,
-      }, helpers)
-    }
-    if (state.activeRoute === 'tickets') {
-      return renderTicketsPage({
-        ...state,
-        activeWorkspace,
-        workspaceScopeError: state.workspaceScopeError,
-        workspacesLoadable: state.workspacesLoadable,
-        ticketsLoadable: state.ticketsLoadable,
-        selectedTicketId: state.selectedTicketId,
-        activeFilter: state.activeTicketFilter || 'all',
-        transitionPending: state.transitionPending,
-        transitionError: state.transitionError,
-      }, helpers)
-    }
-    return renderSessionsPage(sessionsState(), helpers)
   }
 
   function buildBreadcrumbHtml() {
-    const routeTitles = {
-      sessions: 'Sessions 多终端工作台',
-      board: 'Manager Board（当前工作区）',
-      tickets: 'Tickets 任务单（当前工作区）',
-      workspaces: 'Workspace 连接合并与分层治理',
-      connections: '连接与机器恢复',
-      setup: '初始化向导与全局配置',
-    }
-    const activeWs = activeWorkspaceRecord()
-    const wsPath = activeWs?.path || activeWs?.name || state.activeWorkspaceId || '未选择 Workspace'
+    const pageTitle = policy.routeTitles[state.activeRoute] || state.activeRoute
     if (isWorkspaceScopedRoute(state.activeRoute)) {
-      return `<span>分层 Workspace</span><span class="sep">/</span><span data-role="breadcrumb-workspace">${esc(wsPath)}</span><span class="sep">/</span><span class="current" data-role="breadcrumb-page">${esc(routeTitles[state.activeRoute] || state.activeRoute)}</span>`
+      const activeWs = activeWorkspaceRecord()
+      const wsPath = activeWs?.path || activeWs?.name || state.activeWorkspaceId || '未选择 Workspace'
+      return `<span>分层 Workspace</span><span class="sep">/</span><span data-role="breadcrumb-workspace">${esc(wsPath)}</span><span class="sep">/</span><span class="current" data-role="breadcrumb-page">${esc(pageTitle)}</span>`
     }
-    return `<span>全局连接与配置</span><span class="sep">/</span><span class="current" data-role="breadcrumb-page">${esc(routeTitles[state.activeRoute] || state.activeRoute)}</span>`
+    return `<span>全局连接与配置</span><span class="sep">/</span><span class="current" data-role="breadcrumb-page">${esc(pageTitle)}</span>`
   }
 
   function renderShell() {
     const page = renderPage()
-    const activeWs = activeWorkspaceRecord()
-    const sidebarTreeHtml = renderWorkspaceTree({
-      workspacesLoadable: state.workspacesLoadable,
-      activeWorkspaceId: state.activeWorkspaceId,
-      variant: 'sidebar',
-    }).html
-
-    const globalNavItems = [
-      { route: 'workspaces', label: 'Workspace 连接合并' },
-      { route: 'connections', label: '连接与机器恢复' },
-      { route: 'setup', label: '初始化向导' },
-    ]
-
-    const globalNavHtml = globalNavItems.map((item) => {
+    const sidebarTreeHtml = renderWorkspaceTree({ workspacesLoadable: state.workspacesLoadable, activeWorkspaceId: state.activeWorkspaceId, variant: 'sidebar' }).html
+    const globalNavHtml = policy.globalNavItems.map((item) => {
       const isCurrent = state.activeRoute === item.route
       return `<button type="button" class="nav-item v2-nav-item${isCurrent ? ' active' : ''}" data-action="navigate" data-route="${item.route}" data-route-scope="global" aria-current="${isCurrent}"><span class="label">${esc(item.label)}</span></button>`
     }).join('')
-
-    const connReady = state.connectionsLoadable.status === 'ready'
-    const connStatus = state.connectionsLoadable.status
-    const connDotClass = connReady ? 'dot-online' : (connStatus === 'loading' ? 'dot-busy' : 'dot-offline')
-    const accountsStatus = state.accountsSession.status
-    const connLabel = accountsStatus !== 'authenticated'
-      ? (accountsStatus === 'checking' ? '正在检查 accounts 登录...' : 'Accounts 登录后可用')
-      : (connReady
-        ? `${state.connectionsLoadable.value?.length ?? 0} Machines 已同步`
-        : (connStatus === 'loading' ? '正在同步机器目录...' : '机器目录不可用 (Unavailable)'))
-
-    const errors = state.lastError && !state.workspaceScopeError
-      ? renderErrorNotice({ error: state.lastError }).html
-      : ''
+    const { connStatus, connDotClass, connLabel } = resolveHeaderConnPill(state.accountsSession.status, state.connectionsLoadable, policy)
+    const viewportBadge = `${state.viewportMode === 'mobile' ? '自适应窄屏' : '自适应桌面'} (${state.viewportWidth}×${state.viewportHeight})`
+    const errors = state.lastError && !state.workspaceScopeError ? renderErrorNotice({ error: state.lastError }).html : ''
 
     return {
       page,
@@ -994,7 +538,7 @@ export function createWebUIApp({
                   <span id="header-conn-label">${esc(connLabel)}</span>
                 </span>
                 <a class="badge badge-neutral" data-role="terminal-open-link" href="/features/terminal/index.html">终端 TUI</a>
-                <span class="badge badge-neutral" data-role="header-viewport-badge" data-viewport-mode="${esc(state.viewportMode)}">${esc(state.viewportMode === 'mobile' ? `自适应窄屏 (${state.viewportWidth}×${state.viewportHeight})` : `自适应桌面 (${state.viewportWidth}×${state.viewportHeight})`)}</span>
+                <span class="badge badge-neutral" data-role="header-viewport-badge" data-viewport-mode="${esc(state.viewportMode)}">${esc(viewportBadge)}</span>
               </div>
             </header>
             <main class="page-body v2-app-content" id="page-body">
@@ -1007,13 +551,47 @@ export function createWebUIApp({
     }
   }
 
+  const pendingFrameWatches = new Set()
+  const terminalStashByMemberId = new Map()
+  const clearPendingFrameWatches = () => { for (const stop of pendingFrameWatches) stop(); pendingFrameWatches.clear() }
+
+  function watchPendingFrame(viewport, memberId) {
+    if (!viewport || typeof viewport.querySelector !== 'function') return
+    const notice = viewport.querySelector('[data-terminal-pending="true"]')
+    if (!notice) return
+    const handle = sessionController.getTerminalHandle(memberId)
+    if (!handle || typeof handle.getSnapshot !== 'function') { notice.remove(); return }
+    const frameCount = () => {
+      const snapshot = handle.getSnapshot()
+      return Number.isFinite(snapshot?.deliveredFrameCount) ? snapshot.deliveredFrameCount : 0
+    }
+    if (frameCount() > 0) { notice.remove(); return }
+    const canSubscribe = typeof handle.subscribe === 'function'
+    if (!canSubscribe && typeof setInterval !== 'function') return
+    let unsubscribeFrame = null
+    let timer = null
+    let stopped = false
+    function stop() {
+      if (stopped) return
+      stopped = true
+      unsubscribeFrame?.()
+      if (timer !== null) clearInterval(timer)
+      pendingFrameWatches.delete(stop)
+    }
+    const removeWhenFrameReady = () => {
+      if (!viewport.isConnected) { stop(); return }
+      if (frameCount() > 0) { notice.remove(); stop() }
+    }
+    pendingFrameWatches.add(stop)
+    if (canSubscribe) unsubscribeFrame = handle.subscribe(removeWhenFrameReady)
+    else timer = setInterval(removeWhenFrameReady, 400)
+  }
+
   function mountTerminalViewportsIfNeeded() {
     if (!state.mountedRoot || typeof state.mountedRoot.querySelectorAll !== 'function') return
-    const slots = state.mountedRoot.querySelectorAll('[data-terminal-mount="true"]')
-    for (const slot of slots) {
+    for (const slot of state.mountedRoot.querySelectorAll('[data-terminal-mount="true"]')) {
       const memberId = slot.getAttribute('data-member-id')
-      if (!memberId) continue
-      const handle = sessionController.getTerminalHandle(memberId)
+      const handle = memberId ? sessionController.getTerminalHandle(memberId) : null
       if (!handle) continue
       if (terminalViewportFactory && typeof terminalViewportFactory.mount === 'function') {
         terminalViewportFactory.mount(slot, { memberId, handle })
@@ -1024,73 +602,10 @@ export function createWebUIApp({
     }
   }
 
-  const pendingFrameWatches = new Set()
-
-  function clearPendingFrameWatches() {
-    for (const stop of pendingFrameWatches) stop()
-    pendingFrameWatches.clear()
-  }
-
-  // A stream can be attached before its first buffer frame arrives. Keep the
-  // typed pending notice until the handle reports a delivered frame, and never
-  // close or re-subscribe the stream from the shell.
-  function watchPendingFrame(viewport, memberId) {
-    if (!viewport || typeof viewport.querySelector !== 'function') return
-    const notice = viewport.querySelector('[data-terminal-pending="true"]')
-    if (!notice) return
-    const handle = sessionController.getTerminalHandle(memberId)
-    if (!handle || typeof handle.getSnapshot !== 'function') {
-      notice.remove()
-      return
-    }
-    const frameCount = () => {
-      const snapshot = typeof handle.getSnapshot === 'function' ? handle.getSnapshot() : null
-      return Number.isFinite(snapshot?.deliveredFrameCount) ? snapshot.deliveredFrameCount : 0
-    }
-    if (frameCount() > 0) {
-      notice.remove()
-      return
-    }
-    const canSubscribe = typeof handle.subscribe === 'function'
-    if (!canSubscribe && typeof setInterval !== 'function') return
-    let unsubscribeFrame = null
-    let timer = null
-    let stopped = false
-    const removeWhenFrameReady = () => {
-      if (!viewport.isConnected) {
-        stop()
-        return
-      }
-      if (frameCount() > 0) {
-        notice.remove()
-        stop()
-      }
-    }
-    function stop() {
-      if (stopped) return
-      stopped = true
-      unsubscribeFrame?.()
-      if (timer !== null) clearInterval(timer)
-      pendingFrameWatches.delete(stop)
-    }
-    pendingFrameWatches.add(stop)
-    if (canSubscribe) {
-      unsubscribeFrame = handle.subscribe(removeWhenFrameReady)
-    } else {
-      timer = setInterval(removeWhenFrameReady, 400)
-    }
-  }
-
-  // Keep mounted renderer elements in the document at their current size while
-  // the shell HTML is replaced. A detach collapses the renderer's observed box
-  // to 0x0, which resets the terminal buffer geometry and loses scrollback.
-  const terminalStashByMemberId = new Map()
-
   function stashTerminalViewports() {
     if (!state.mountedRoot || typeof state.mountedRoot.querySelectorAll !== 'function') return
     if (typeof document === 'undefined' || !document.createElement || !document.body) return
-    const slots = state.mountedRoot.querySelectorAll('[data-terminal-mount="true"]')
-    for (const slot of slots) {
+    for (const slot of state.mountedRoot.querySelectorAll('[data-terminal-mount="true"]')) {
       const memberId = slot.getAttribute('data-member-id')
       const rendererElement = slot.firstElementChild
       if (!memberId || !rendererElement) continue
@@ -1099,11 +614,7 @@ export function createWebUIApp({
         stash = document.createElement('div')
         stash.setAttribute('data-role', 'terminal-renderer-stash')
         stash.setAttribute('data-member-id', memberId)
-        stash.style.position = 'fixed'
-        stash.style.left = '-20000px'
-        stash.style.top = '0'
-        stash.style.visibility = 'hidden'
-        stash.style.pointerEvents = 'none'
+        Object.assign(stash.style, { position: 'fixed', left: '-20000px', top: '0', visibility: 'hidden', pointerEvents: 'none' })
         document.body.appendChild(stash)
         terminalStashByMemberId.set(memberId, stash)
       }
@@ -1112,11 +623,6 @@ export function createWebUIApp({
       stash.appendChild(rendererElement)
     }
   }
-
-  // The shell replaces its whole DOM on every render, which detaches the cached
-  // renderer element and resets the terminal scroller. Capture follow/reading
-  // before the swap and put it back after the renderer element is re-attached.
-  const TERMINAL_FOLLOW_THRESHOLD_PX = 5
 
   function captureTerminalScrollState() {
     const snapshots = new Map()
@@ -1127,24 +633,16 @@ export function createWebUIApp({
       const scrollTop = Number(viewport.scrollTop) || 0
       const scrollHeight = Number(viewport.scrollHeight) || 0
       const clientHeight = Number(viewport.clientHeight) || 0
-      snapshots.set(memberId, {
-        scrollTop,
-        atBottom: scrollHeight - scrollTop - clientHeight <= TERMINAL_FOLLOW_THRESHOLD_PX,
-      })
+      snapshots.set(memberId, { scrollTop, atBottom: scrollHeight - scrollTop - clientHeight <= policy.terminalPanes.terminalFollowThresholdPx })
     }
     return snapshots
   }
 
   function restoreTerminalScrollState(snapshots) {
-    if (!snapshots || snapshots.size === 0) return
-    if (!state.mountedRoot || typeof state.mountedRoot.querySelectorAll !== 'function') return
+    if (!snapshots || snapshots.size === 0 || !state.mountedRoot || typeof state.mountedRoot.querySelectorAll !== 'function') return
     for (const viewport of state.mountedRoot.querySelectorAll('.terminal-viewport[data-member-id]')) {
-      const memberId = viewport.getAttribute('data-member-id')
-      const snapshot = memberId ? snapshots.get(memberId) : null
-      if (!snapshot) continue
-      viewport.scrollTop = snapshot.atBottom
-        ? viewport.scrollHeight
-        : Math.min(snapshot.scrollTop, viewport.scrollHeight)
+      const snapshot = snapshots.get(viewport.getAttribute('data-member-id'))
+      if (snapshot) viewport.scrollTop = snapshot.atBottom ? viewport.scrollHeight : Math.min(snapshot.scrollTop, viewport.scrollHeight)
     }
   }
 
@@ -1161,120 +659,65 @@ export function createWebUIApp({
     return shell
   }
 
+  async function loadScopedCollection(entry, seq, {
+    portMethod, portMissingMsg, loadableField, selectedIdField, idKey, requiredFields, invalidCode, invalidArrayMsg, unavailableCode, fetchItems,
+  }) {
+    if (!daemonApi || typeof daemonApi[portMethod] !== 'function') {
+      if (entry.requestSeq === seq) entry[loadableField] = unavailableLoadable(daemonUnavailableError(portMissingMsg))
+      return
+    }
+    try {
+      const items = await fetchItems()
+      if (entry.requestSeq !== seq) return
+      if (!Array.isArray(items)) throw typedShellError(invalidCode, 'protocol', invalidArrayMsg, false)
+      const validated = items.map((item) => validateScopedRecord(item, entry.workspaceId, requiredFields, invalidCode, { stampWorkspace: true }))
+      entry[loadableField] = readyLoadable(validated)
+      if (!entry[selectedIdField] || !validated.some((x) => x[idKey] === entry[selectedIdField])) {
+        entry[selectedIdField] = validated[0]?.[idKey] || null
+      }
+    } catch (error) {
+      if (entry.requestSeq === seq) {
+        const typed = normalizeTypedError(error, unavailableCode)
+        entry[loadableField] = unavailableLoadable(typed)
+        entry.lastError = typed
+      }
+    }
+  }
+
   async function loadWorkspaceScopedResources(workspaceId, seq) {
     const entry = ensureWorkspaceEntry(workspaceId)
+    await loadScopedCollection(entry, seq, {
+      portMethod: 'listTickets', portMissingMsg: 'Ticket service port is not configured.',
+      loadableField: 'ticketsLoadable', selectedIdField: 'selectedTicketId', idKey: 'ticketId',
+      requiredFields: ['ticketId', 'title', 'status'], invalidCode: 'TICKET_RESPONSE_INVALID',
+      invalidArrayMsg: 'listTickets did not return an array.', unavailableCode: 'TICKETS_UNAVAILABLE',
+      fetchItems: () => daemonApi.listTickets({
+        workspaceId, status: entry.activeTicketFilter && entry.activeTicketFilter !== 'all' ? entry.activeTicketFilter : undefined,
+      }),
+    })
+    await loadScopedCollection(entry, seq, {
+      portMethod: 'listGoals', portMissingMsg: 'Goal board port is not configured.',
+      loadableField: 'goalsLoadable', selectedIdField: 'selectedGoalId', idKey: 'goalId',
+      requiredFields: ['goalId', 'title', 'status'], invalidCode: 'GOAL_RESPONSE_INVALID',
+      invalidArrayMsg: 'listGoals did not return an array.', unavailableCode: 'GOALS_UNAVAILABLE',
+      fetchItems: () => daemonApi.listGoals({ workspaceId }),
+    })
 
-    // 1. Per-workspace Tickets
-    if (!daemonApi || typeof daemonApi.listTickets !== 'function') {
-      if (entry.requestSeq === seq) {
-        entry.ticketsLoadable = unavailableLoadable(daemonUnavailableError('Ticket service port is not configured.'))
-      }
-    } else {
-      try {
-        const tickets = await daemonApi.listTickets({
-          workspaceId,
-          status: entry.activeTicketFilter && entry.activeTicketFilter !== 'all' ? entry.activeTicketFilter : undefined,
-        })
-        if (entry.requestSeq === seq) {
-          if (!Array.isArray(tickets)) {
-            throw normalizeTypedError({
-              code: 'TICKET_RESPONSE_INVALID',
-              category: 'protocol',
-              message: 'listTickets did not return an array.',
-              retryable: false,
-            }, 'TICKET_RESPONSE_INVALID')
-          }
-          const validatedList = tickets.map((item) => {
-            validateWorkspaceScopedRecord(item, workspaceId, ['ticketId', 'title', 'status'], 'TICKET_RESPONSE_INVALID')
-            return {
-              ...item,
-              workspaceId: item.workspaceId ?? workspaceId,
-            }
-          })
-          entry.ticketsLoadable = { status: 'ready', value: validatedList, observedAt: nowIso(), freshness: 'fresh', error: null }
-          if (!entry.selectedTicketId || !validatedList.some((t) => t.ticketId === entry.selectedTicketId)) {
-            entry.selectedTicketId = validatedList[0]?.ticketId || null
-          }
-        }
-      } catch (error) {
-        if (entry.requestSeq === seq) {
-          const typed = normalizeTypedError(error, 'TICKETS_UNAVAILABLE')
-          entry.ticketsLoadable = unavailableLoadable(typed)
-          entry.lastError = typed
-        }
-      }
-    }
-
-    // 2. Per-workspace Goals
-    if (!daemonApi || typeof daemonApi.listGoals !== 'function') {
-      if (entry.requestSeq === seq) {
-        entry.goalsLoadable = unavailableLoadable(daemonUnavailableError('Goal board port is not configured.'))
-      }
-    } else {
-      try {
-        const goals = await daemonApi.listGoals({ workspaceId })
-        if (entry.requestSeq === seq) {
-          if (!Array.isArray(goals)) {
-            throw normalizeTypedError({
-              code: 'GOAL_RESPONSE_INVALID',
-              category: 'protocol',
-              message: 'listGoals did not return an array.',
-              retryable: false,
-            }, 'GOAL_RESPONSE_INVALID')
-          }
-          const validatedGoals = goals.map((item) => {
-            validateWorkspaceScopedRecord(item, workspaceId, ['goalId', 'title', 'status'], 'GOAL_RESPONSE_INVALID')
-            return {
-              ...item,
-              workspaceId: item.workspaceId ?? workspaceId,
-            }
-          })
-          entry.goalsLoadable = { status: 'ready', value: validatedGoals, observedAt: nowIso(), freshness: 'fresh', error: null }
-          if (!entry.selectedGoalId || !validatedGoals.some((g) => g.goalId === entry.selectedGoalId)) {
-            entry.selectedGoalId = validatedGoals[0]?.goalId || null
-          }
-        }
-      } catch (error) {
-        if (entry.requestSeq === seq) {
-          const typed = normalizeTypedError(error, 'GOALS_UNAVAILABLE')
-          entry.goalsLoadable = unavailableLoadable(typed)
-          entry.lastError = typed
-        }
-      }
-    }
-
-    // 3. Manager board. The manager must be an explicit member selection.
     if (!daemonApi || typeof daemonApi.queryManagerBoard !== 'function') {
-      if (entry.requestSeq === seq) {
-        entry.boardLoadable = unavailableLoadable(daemonUnavailableError('Manager board port is not configured.'))
-      }
+      if (entry.requestSeq === seq) entry.boardLoadable = unavailableLoadable(daemonUnavailableError('Manager board port is not configured.'))
     } else if (!entry.ownerMemberSelected || !entry.selectedMemberId) {
-      if (entry.requestSeq === seq) {
-        entry.boardLoadable = unavailableLoadable(managerSelectionRequiredError())
-      }
+      if (entry.requestSeq === seq) entry.boardLoadable = unavailableLoadable(managerSelectionRequiredError())
     } else {
       try {
-        const board = await daemonApi.queryManagerBoard({
-          workspaceId,
-          managerId: entry.selectedMemberId,
-        })
+        const board = await daemonApi.queryManagerBoard({ workspaceId, managerId: entry.selectedMemberId })
         if (entry.requestSeq === seq) {
-          validateWorkspaceScopedRecord(board, workspaceId, [], 'BOARD_RESPONSE_INVALID')
-          if (!Array.isArray(board.goals) || !Array.isArray(board.memberStatuses)) {
-            throw normalizeTypedError({
-              code: 'BOARD_RESPONSE_INVALID',
-              category: 'protocol',
-              message: 'queryManagerBoard did not return goal and member status arrays.',
-              retryable: false,
-            }, 'BOARD_RESPONSE_INVALID')
-          }
-          entry.boardLoadable = {
-            status: 'ready',
-            value: board,
-            observedAt: new Date(board.observedAt).toISOString(),
-            freshness: 'fresh',
-            error: null,
-          }
+          validateScopedRecord(board, workspaceId, [], 'BOARD_RESPONSE_INVALID', {
+            requiredArrayFields: [
+              { field: 'goals', message: 'queryManagerBoard did not return goal and member status arrays.' },
+              { field: 'memberStatuses', message: 'queryManagerBoard did not return goal and member status arrays.' },
+            ],
+          })
+          entry.boardLoadable = readyLoadable(board, new Date(board.observedAt).toISOString())
         }
       } catch (error) {
         if (entry.requestSeq === seq) {
@@ -1284,38 +727,26 @@ export function createWebUIApp({
         }
       }
     }
-
-    if (entry.requestSeq === seq && state.activeWorkspaceId === workspaceId) {
-      syncActiveWorkspaceProjection()
-      notify()
-      render()
-    }
+    if (entry.requestSeq === seq) syncAndRenderActive(workspaceId)
   }
 
-  function isSameLocalGroupScope(entry, scope) {
-    return (
-      String(entry.workspaceId) === scope.workspaceId
-      && Number(entry.localGroupScopeEpoch) === scope.epoch
-      && String(entry.selectedMemberId ?? '') === scope.memberId
-    )
-  }
+  const makeLocalGroupScope = (entry, memberId = null) => ({
+    workspaceId: String(entry.workspaceId),
+    epoch: Number(entry.localGroupScopeEpoch),
+    memberId: memberId === null ? null : String(memberId ?? entry.selectedMemberId ?? ''),
+  })
 
-  function makeLocalGroupScope(entry, memberId) {
-    return {
-      workspaceId: String(entry.workspaceId),
-      epoch: Number(entry.localGroupScopeEpoch),
-      memberId: String(memberId ?? entry.selectedMemberId ?? ''),
-    }
-  }
+  const localGroupScopeChanged = (entry, scope) => (
+    state.activeWorkspaceId !== scope.workspaceId
+    || Number(entry.localGroupScopeEpoch) !== scope.epoch
+    || (scope.memberId !== null && String(entry.selectedMemberId ?? '') !== scope.memberId)
+  )
 
   function setMemberLocalGroupPending(entry, memberId, operation, pending) {
     if (!memberId) return
     entry.localGroupPendingByMemberId = {
       ...entry.localGroupPendingByMemberId,
-      [memberId]: {
-        ...entry.localGroupPendingByMemberId[memberId],
-        [operation]: pending === true,
-      },
+      [memberId]: { ...entry.localGroupPendingByMemberId[memberId], [operation]: pending === true },
     }
   }
 
@@ -1328,25 +759,22 @@ export function createWebUIApp({
     try {
       runtimeProjection = await daemonApi.getMemberRuntime({ workspaceId, memberId })
     } catch {
-      // A missing projection blocks typed bind/verify operations but does not
-      // replace the last authoritative workspace snapshot.
       return null
     }
     if (
-      entry.requestSeq !== requestSeq
-      || !isSameLocalGroupScope(entry, scope)
+      entry.requestSeq !== requestSeq || String(entry.workspaceId) !== scope.workspaceId
+      || Number(entry.localGroupScopeEpoch) !== scope.epoch
+      || String(entry.selectedMemberId ?? '') !== scope.memberId
       || state.activeWorkspaceId !== workspaceId
     ) {
       return null
     }
-
     const memberIndex = entry.members.findIndex((item) => item.memberId === memberId)
     if (memberIndex === -1) return null
     const current = entry.members[memberIndex]
     const projectedMember = runtimeProjection.member || current
     const updatedMember = {
-      ...current,
-      ...projectedMember,
+      ...current, ...projectedMember,
       groupId: projectedMember.groupId ?? current.groupId,
       runtime: runtimeProjection.runtime ?? null,
       binding: runtimeProjection.binding ?? null,
@@ -1356,12 +784,9 @@ export function createWebUIApp({
     }
     const members = entry.members.map((item) => (item.memberId === memberId ? updatedMember : item))
     entry.members = members
-    if (entry.membersLoadable.status === 'ready') {
-      entry.membersLoadable = { ...entry.membersLoadable, value: members }
-    }
+    if (entry.membersLoadable.status === 'ready') entry.membersLoadable = { ...entry.membersLoadable, value: members }
     syncActiveWorkspaceProjection()
-    notify()
-    render()
+    commitRender()
     return updatedMember
   }
 
@@ -1370,31 +795,14 @@ export function createWebUIApp({
     if (!id) return null
     if (!state.machineConnections[id]) {
       state.machineConnections[id] = {
-        machineId: id,
-        connection: null,
-        observation: null,
-        status: 'unavailable',
-        freshness: 'unavailable',
-        observedAt: null,
-        pending: false,
-        pendingAction: null,
-        error: null,
+        machineId: id, connection: null, observation: null, status: 'unavailable',
+        freshness: 'unavailable', observedAt: null, pending: false, pendingAction: null, error: null,
       }
     }
     if (!state.machineSessions[id]) {
-      state.machineSessions[id] = {
-        machineId: id,
-        sessions: [],
-        observation: null,
-        loaded: false,
-        pending: false,
-        error: null,
-      }
+      state.machineSessions[id] = { machineId: id, sessions: [], observation: null, loaded: false, pending: false, error: null }
     }
-    return {
-      connection: state.machineConnections[id],
-      sessions: state.machineSessions[id],
-    }
+    return { connection: state.machineConnections[id], sessions: state.machineSessions[id] }
   }
 
   function clearMachineState() {
@@ -1406,49 +814,23 @@ export function createWebUIApp({
 
   async function loadAccountsSession() {
     if (!daemonApi || typeof daemonApi.accountsSessionState !== 'function') {
-      state.accountsSession = {
-        status: 'error',
-        account: null,
-        error: daemonUnavailableError('Accounts session API port is not configured.'),
-        pending: false,
-      }
+      state.accountsSession = { status: 'error', account: null, error: daemonUnavailableError('Accounts session API port is not configured.'), pending: false }
       clearMachineState()
-      notify()
-      render()
+      commitRender()
       return state.accountsSession
     }
-
-    state.accountsSession = {
-      status: 'checking',
-      account: null,
-      error: null,
-      pending: true,
-    }
+    state.accountsSession = { status: 'checking', account: null, error: null, pending: true }
     clearMachineState()
-    notify()
-    render()
-
+    commitRender()
     try {
       const payload = await daemonApi.accountsSessionState()
-      state.accountsSession = {
-        status: 'authenticated',
-        account: projectAccountsSession(payload),
-        error: null,
-        pending: false,
-      }
+      state.accountsSession = { status: 'authenticated', account: projectAccountsSession(payload, policy), error: null, pending: false }
     } catch (error) {
-      const typed = accountsTypedError(error, 'ACCOUNTS_SESSION_UNAVAILABLE')
-      const unauthenticated = typed.code === 'AUTHENTICATION_REQUIRED'
-        || typed.code === 'MACHINE_ACCOUNT_SESSION_REQUIRED'
-      state.accountsSession = {
-        status: unauthenticated ? 'unauthenticated' : 'error',
-        account: null,
-        error: unauthenticated ? null : typed,
-        pending: false,
-      }
+      const typed = accountsError(error, 'ACCOUNTS_SESSION_UNAVAILABLE')
+      const outcome = resolveAccountsSessionFailure(typed, policy)
+      state.accountsSession = { status: outcome.nextStatus, account: null, error: outcome.exposeError ? typed : null, pending: false }
     }
-    notify()
-    render()
+    commitRender()
     return state.accountsSession
   }
 
@@ -1463,117 +845,58 @@ export function createWebUIApp({
   async function loginAccounts({ loginName, credential } = {}) {
     if (!daemonApi || typeof daemonApi.accountsLogin !== 'function') {
       const error = daemonUnavailableError('Accounts login API port is not configured.')
-      state.accountsSession = {
-        status: 'error',
-        account: null,
-        error,
-        pending: false,
-      }
-      notify()
-      render()
+      state.accountsSession = { status: 'error', account: null, error, pending: false }
+      commitRender()
       return { ok: false, error }
     }
     if (state.accountsSession.pending) {
-      return {
-        ok: false,
-        error: accountsTypedError({
-          code: 'ACCOUNTS_LOGIN_PENDING',
-          category: 'conflict',
-          message: 'An accounts login request is already pending.',
-        }, 'ACCOUNTS_LOGIN_PENDING'),
-      }
+      return { ok: false, error: accountsError({ code: 'ACCOUNTS_LOGIN_PENDING', category: 'conflict', message: 'An accounts login request is already pending.' }, 'ACCOUNTS_LOGIN_PENDING') }
     }
-
-    state.accountsSession = {
-      status: 'checking',
-      account: null,
-      error: null,
-      pending: true,
-    }
-    notify()
-    render()
-
+    state.accountsSession = { status: 'checking', account: null, error: null, pending: true }
+    commitRender()
     let account
     try {
-      const payload = await daemonApi.accountsLogin({
-        loginName,
-        credential,
-      })
-      account = projectAccountsSession(payload)
+      account = projectAccountsSession(await daemonApi.accountsLogin({ loginName, credential }), policy)
     } catch (error) {
-      const typed = accountsTypedError(error, 'ACCOUNTS_LOGIN_FAILED')
-      state.accountsSession = {
-        status: 'error',
-        account: null,
-        error: typed,
-        pending: false,
-      }
+      const typed = accountsError(error, 'ACCOUNTS_LOGIN_FAILED')
+      state.accountsSession = { status: 'error', account: null, error: typed, pending: false }
       clearMachineState()
       return { ok: false, error: typed }
     }
-
-    state.accountsSession = {
-      status: 'authenticated',
-      account,
-      error: null,
-      pending: false,
-    }
+    state.accountsSession = { status: 'authenticated', account, error: null, pending: false }
     accountsSessionChecked = true
     try {
       await loadMachines()
     } finally {
       state.accountsSession.pending = false
-      notify()
-      render()
+      commitRender()
     }
     return { ok: true, account }
   }
 
   async function logoutAccounts() {
     if (state.accountsSession.pending) {
-      return {
-        ok: false,
-        error: accountsTypedError({
-          code: 'ACCOUNTS_ACTION_PENDING',
-          category: 'conflict',
-          message: 'An accounts session action is already pending.',
-        }, 'ACCOUNTS_ACTION_PENDING'),
-      }
+      return { ok: false, error: accountsError({ code: 'ACCOUNTS_ACTION_PENDING', category: 'conflict', message: 'An accounts session action is already pending.' }, 'ACCOUNTS_ACTION_PENDING') }
     }
     if (!daemonApi || typeof daemonApi.accountsLogout !== 'function') {
       const error = daemonUnavailableError('Accounts logout API port is not configured.')
-      state.accountsSession = {
-        status: 'error',
-        account: null,
-        error,
-        pending: false,
-      }
+      state.accountsSession = { status: 'error', account: null, error, pending: false }
       clearMachineState()
-      notify()
-      render()
+      commitRender()
       return { ok: false, error }
     }
-
     state.accountsSession.pending = true
-    notify()
-    render()
-
+    commitRender()
     let error = null
     try {
       await daemonApi.accountsLogout()
     } catch (logoutError) {
-      error = accountsTypedError(logoutError, 'ACCOUNTS_LOGOUT_FAILED')
+      error = accountsError(logoutError, 'ACCOUNTS_LOGOUT_FAILED')
     } finally {
       accountsSessionChecked = true
       clearMachineState()
-      state.accountsSession = {
-        status: error ? 'error' : 'unauthenticated',
-        account: null,
-        error,
-        pending: false,
-      }
-      notify()
-      render()
+      state.accountsSession = { status: error ? 'error' : 'unauthenticated', account: null, error, pending: false }
+      commitRender()
     }
     return error ? { ok: false, error } : { ok: true }
   }
@@ -1581,200 +904,114 @@ export function createWebUIApp({
   function applyMachineConnectionPayload(machineId, payload) {
     const entry = ensureMachineState(machineId)
     if (!entry) return
-    const connection = projectMachineConnection(payload?.connection)
-    const observation = projectMachineObservation(payload?.observation)
-    const observationStatus = observation?.value?.status
-    entry.connection.connection = connection
-    entry.connection.observation = observation
-    entry.connection.status = typeof observationStatus === 'string' ? observationStatus : 'unavailable'
-    entry.connection.freshness = observation?.value?.freshness
-      || connection?.freshness
-      || 'unavailable'
-    entry.connection.observedAt = observation?.observedAt || connection?.observedAt || nowIso()
-    entry.connection.error = null
-    entry.sessions.sessions = []
-    entry.sessions.observation = null
-    entry.sessions.loaded = false
-    entry.sessions.error = null
+    const projected = MACHINE_CONNECTION_PROJECTION_CHIP.run(policy.machineProjection, {
+      connection: payload?.connection, observation: payload?.observation, nowIso: nowIso(),
+    })
+    Object.assign(entry.connection, {
+      connection: projected.connection, observation: projected.observation,
+      status: projected.status, freshness: projected.freshness, observedAt: projected.observedAt, error: null,
+    })
+    Object.assign(entry.sessions, { sessions: [], observation: null, loaded: false, error: null })
   }
 
   async function loadMachines() {
     if (state.accountsSession.status !== 'authenticated') {
       state.connectionsLoadable = unavailableLoadable(accountsLoginRequiredError())
-      notify()
-      render()
+      commitRender()
       return state.connectionsLoadable
     }
     if (!daemonApi || typeof daemonApi.listMachines !== 'function') {
-      state.connectionsLoadable = unavailableLoadable(
-        daemonUnavailableError('Machine directory API port is not configured.'),
-      )
-      notify()
-      render()
+      state.connectionsLoadable = unavailableLoadable(daemonUnavailableError('Machine directory API port is not configured.'))
+      commitRender()
       return state.connectionsLoadable
     }
-
     state.connectionsLoadable = loadingLoadable()
-    notify()
-    render()
-
+    commitRender()
     try {
       const payload = await daemonApi.listMachines()
       if (!payload || !Array.isArray(payload.machines)) {
-        throw machineTypedError({
-          code: 'MACHINES_RESPONSE_INVALID',
-          category: 'protocol',
-          message: 'Daemon returned a malformed machine directory.',
-        })
+        throw machineError({ code: 'MACHINES_RESPONSE_INVALID', category: 'protocol', message: 'Daemon returned a malformed machine directory.' })
       }
-      const observation = projectMachineObservation(payload.observation)
-      for (const machine of payload.machines) {
-        ensureMachineState(machine?.machineId)
-      }
+      const { observation } = MACHINE_CONNECTION_PROJECTION_CHIP.run(policy.machineProjection, {
+        connection: null, observation: payload.observation, nowIso: nowIso(),
+      })
+      for (const machine of payload.machines) ensureMachineState(machine?.machineId)
       state.machineDirectoryObservation = observation
-      state.connectionsLoadable = {
-        status: 'ready',
-        value: payload.machines,
-        observedAt: observation?.observedAt || nowIso(),
-        freshness: 'fresh',
-        error: null,
-      }
+      state.connectionsLoadable = readyLoadable(payload.machines, observation?.observedAt || nowIso())
     } catch (error) {
-      state.connectionsLoadable = unavailableLoadable(machineTypedError(error, 'MACHINES_UNAVAILABLE'))
+      state.connectionsLoadable = unavailableLoadable(machineError(error, 'MACHINES_UNAVAILABLE'))
     }
-    notify()
-    render()
+    commitRender()
     return state.connectionsLoadable
   }
 
-  async function runMachineConnectionAction(machineId, action) {
+  function acquireMachineEntryForAction(machineId) {
     const id = String(machineId || '').trim()
-    if (!id) {
-      return {
-        ok: false,
-        error: machineTypedError({
-          code: 'MACHINE_ID_REQUIRED',
-          category: 'validation',
-          message: 'A machineId is required.',
-        }, 'MACHINE_ID_REQUIRED'),
-      }
-    }
-
+    if (!id) return { error: machineError({ code: 'MACHINE_ID_REQUIRED', category: 'validation', message: 'A machineId is required.' }, 'MACHINE_ID_REQUIRED') }
     const entry = ensureMachineState(id)
     if (entry.connection.pending || entry.sessions.pending) {
-      return {
-        ok: false,
-        error: machineTypedError({
-          code: 'MACHINE_ACTION_PENDING',
-          category: 'conflict',
-          message: 'A machine action is already pending.',
-        }, 'MACHINE_ACTION_PENDING'),
-      }
+      return { error: machineError({ code: 'MACHINE_ACTION_PENDING', category: 'conflict', message: 'A machine action is already pending.' }, 'MACHINE_ACTION_PENDING') }
     }
+    return { id, entry }
+  }
 
+  async function runMachineConnectionAction(machineId, action) {
+    const acquired = acquireMachineEntryForAction(machineId)
+    if (acquired.error) return { ok: false, error: acquired.error }
+    const { id, entry } = acquired
     entry.connection.pending = true
     entry.connection.pendingAction = action
     entry.connection.error = null
-    notify()
-    render()
-
+    commitRender()
+    const actionSpec = resolveMachineActionSpec(action, policy)
     try {
-      if (action === 'connect-machine') {
-        const payload = await daemonApi.connectMachine({ machineId: id })
+      if (!actionSpec) {
+        throw machineError({ code: 'MACHINE_ACTION_UNSUPPORTED', category: 'validation', message: `Unsupported machine action ${action}.` }, 'MACHINE_ACTION_UNSUPPORTED')
+      }
+      const payload = await daemonApi[actionSpec.apiMethod]({ machineId: id })
+      if (actionSpec.applyPayload) {
         applyMachineConnectionPayload(id, payload)
-      } else if (action === 'recover-machine') {
-        const payload = await daemonApi.recoverMachine({ machineId: id })
-        applyMachineConnectionPayload(id, payload)
-      } else if (action === 'disconnect-machine') {
-        await daemonApi.disconnectMachine({ machineId: id })
-        entry.connection.connection = null
-        entry.connection.observation = projectMachineObservation({
-          source: 'connections',
-          observedAt: nowIso(),
-          value: { machineId: id, status: 'unavailable', freshness: 'unavailable' },
-        })
-        entry.connection.status = 'unavailable'
-        entry.connection.freshness = 'unavailable'
-        entry.connection.observedAt = entry.connection.observation.observedAt
-        entry.connection.error = null
-        entry.sessions.sessions = []
-        entry.sessions.observation = null
-        entry.sessions.loaded = false
-        entry.sessions.error = null
       } else {
-        throw machineTypedError({
-          code: 'MACHINE_ACTION_UNSUPPORTED',
-          category: 'validation',
-          message: `Unsupported machine action ${action}.`,
-        }, 'MACHINE_ACTION_UNSUPPORTED')
+        applyMachineConnectionPayload(id, {
+          connection: null,
+          observation: { source: 'connections', observedAt: nowIso(), value: { machineId: id, status: 'unavailable', freshness: 'unavailable' } },
+        })
       }
-      return {
-        ok: true,
-        machineId: id,
-        status: entry.connection.status,
-        freshness: entry.connection.freshness,
-        connection: entry.connection.connection,
-      }
+      return { ok: true, machineId: id, status: entry.connection.status, freshness: entry.connection.freshness, connection: entry.connection.connection }
     } catch (error) {
-      const typed = machineTypedError(error, action === 'connect-machine'
-        ? 'MACHINE_CONNECT_FAILED'
-        : action === 'recover-machine'
-          ? 'MACHINE_RECOVER_FAILED'
-          : 'MACHINE_DISCONNECT_FAILED')
+      const typed = machineError(error, actionSpec ? actionSpec.fallbackCode : 'MACHINE_DISCONNECT_FAILED')
       entry.connection.error = typed
       return { ok: false, machineId: id, error: typed }
     } finally {
       entry.connection.pending = false
       entry.connection.pendingAction = null
-      notify()
-      render()
+      commitRender()
     }
   }
 
   async function loadMachineSessions(machineId) {
-    const id = String(machineId || '').trim()
-    if (!id) {
-      return {
-        ok: false,
-        error: machineTypedError({
-          code: 'MACHINE_ID_REQUIRED',
-          category: 'validation',
-          message: 'A machineId is required.',
-        }, 'MACHINE_ID_REQUIRED'),
-      }
-    }
-
-    const entry = ensureMachineState(id)
-    if (entry.connection.pending || entry.sessions.pending) {
-      return {
-        ok: false,
-        error: machineTypedError({
-          code: 'MACHINE_ACTION_PENDING',
-          category: 'conflict',
-          message: 'A machine action is already pending.',
-        }, 'MACHINE_ACTION_PENDING'),
-      }
-    }
-
+    const acquired = acquireMachineEntryForAction(machineId)
+    if (acquired.error) return { ok: false, error: acquired.error }
+    const { id, entry } = acquired
     entry.sessions.pending = true
     entry.sessions.error = null
-    notify()
-    render()
-
+    commitRender()
     try {
       const payload = await daemonApi.listMachineSessions({ machineId: id })
+      const { observation } = MACHINE_CONNECTION_PROJECTION_CHIP.run(policy.machineProjection, {
+        connection: null, observation: payload.observation, nowIso: nowIso(),
+      })
       entry.sessions.sessions = projectMachineSessionCatalog(payload.sessions)
-      entry.sessions.observation = projectMachineObservation(payload.observation)
+      entry.sessions.observation = observation
       entry.sessions.loaded = true
       return { ok: true, machineId: id, sessions: entry.sessions.sessions }
     } catch (error) {
-      const typed = machineTypedError(error, 'MACHINE_SESSIONS_FAILED')
+      const typed = machineError(error, 'MACHINE_SESSIONS_FAILED')
       entry.sessions.error = typed
       return { ok: false, machineId: id, error: typed }
     } finally {
       entry.sessions.pending = false
-      notify()
-      render()
+      commitRender()
     }
   }
 
@@ -1784,49 +1021,27 @@ export function createWebUIApp({
     state.activeWorkspaceId = workspaceId || null
     state.workspaceOverflowOpen = false
     state.mobileNavOpen = false
-
-    if (isWorkspaceScopedRoute(state.activeRoute)) {
-      updateLocationHash(state.activeRoute, state.activeWorkspaceId)
-    }
-
+    if (isWorkspaceScopedRoute(state.activeRoute)) updateLocationHash(state.activeRoute, state.activeWorkspaceId)
     if (!workspaceId) {
       syncActiveWorkspaceProjection()
-      notify()
-      render()
+      commitRender()
       return sessionController.getState()
     }
 
     const entry = ensureWorkspaceEntry(workspaceId)
-    if (scopeChanged) {
-      entry.localGroupScopeEpoch = Number(entry.localGroupScopeEpoch || 0) + 1
-    }
+    if (scopeChanged) entry.localGroupScopeEpoch = Number(entry.localGroupScopeEpoch || 0) + 1
     const seq = ++entry.requestSeq
     entry.workspaceScopeError = null
     entry.lastError = entry.transitionError || null
-    if (entry.membersLoadable.status !== 'ready') {
-      entry.membersLoadable = loadingLoadable()
+    for (const key of ['membersLoadable', 'goalsLoadable', 'ticketsLoadable', 'boardLoadable']) {
+      if (entry[key].status !== 'ready') entry[key] = loadingLoadable()
     }
-    if (entry.goalsLoadable.status !== 'ready') {
-      entry.goalsLoadable = loadingLoadable()
-    }
-    if (entry.ticketsLoadable.status !== 'ready') {
-      entry.ticketsLoadable = loadingLoadable()
-    }
-    if (entry.boardLoadable.status !== 'ready') {
-      entry.boardLoadable = loadingLoadable()
-    }
-
-    // Immediately switch active projection to target workspace (never flash previous workspace's data)
     syncActiveWorkspaceProjection()
-    notify()
-    render()
+    commitRender()
 
     const result = await sessionController.loadWorkspaceSessions(workspaceId)
     const loadable = sessionController.getWorkspaceLoadable()
-
-    if (entry.requestSeq !== seq) {
-      return result
-    }
+    if (entry.requestSeq !== seq) return result
 
     if (loadable.status === 'unavailable') {
       const err = loadable.error || daemonUnavailableError()
@@ -1836,14 +1051,8 @@ export function createWebUIApp({
       entry.ticketsLoadable = unavailableLoadable(err)
       entry.boardLoadable = unavailableLoadable(err)
       entry.lastError = err
-      if (isWorkspaceScopeErrorCode(err.code)) {
-        entry.workspaceScopeError = err
-      }
-      if (state.activeWorkspaceId === workspaceId) {
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
+      if (isWorkspaceScopeErrorCode(err.code, policy)) entry.workspaceScopeError = err
+      syncAndRenderActive(workspaceId)
       return result
     }
 
@@ -1851,46 +1060,30 @@ export function createWebUIApp({
     entry.workspace = value.workspace || state.workspaces.find((ws) => ws.workspaceId === workspaceId) || null
     if (entry.workspace) {
       state.workspaces = state.workspaces.map((workspace) => (
-        String(workspace.workspaceId) === String(workspaceId)
-          ? { ...workspace, ...entry.workspace }
-          : workspace
+        String(workspace.workspaceId) === String(workspaceId) ? { ...workspace, ...entry.workspace } : workspace
       ))
-      state.workspacesLoadable = {
-        ...state.workspacesLoadable,
-        value: state.workspaces,
-        observedAt: nowIso(),
-        freshness: 'fresh',
-        error: null,
-      }
+      state.workspacesLoadable = { ...state.workspacesLoadable, value: state.workspaces, observedAt: nowIso(), freshness: 'fresh', error: null }
     }
     entry.members = value.members || []
     entry.groups = Array.isArray(value.groups) ? value.groups : entry.groups
     entry.layout = value.layout || entry.layout
-    entry.membersLoadable = { status: 'ready', value: entry.members, observedAt: nowIso(), freshness: 'fresh', error: null }
+    entry.membersLoadable = readyLoadable(entry.members)
     entry.selectedMemberId = entry.selectedMemberId || entry.members[0]?.memberId || null
 
     if (state.activeWorkspaceId === workspaceId && entry.selectedMemberId) {
       await loadMemberRuntimeProjection(workspaceId, entry.selectedMemberId)
       syncActiveWorkspaceProjection()
-      notify()
-      render()
+      commitRender()
     }
     if (state.activeWorkspaceId === workspaceId && entry.requestSeq === seq) {
       await sessionController.attachVisibleMembers(workspaceId)
       syncActiveWorkspaceProjection()
-      notify()
-      render()
+      commitRender()
     }
-
     await loadWorkspaceScopedResources(workspaceId, seq)
-
     if (entry.requestSeq === seq) {
       entry.lastError = entry.lastError || sessionController.getLastOperationError()
-      if (state.activeWorkspaceId === workspaceId) {
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
+      syncAndRenderActive(workspaceId)
     }
     return result
   }
@@ -1906,7 +1099,7 @@ export function createWebUIApp({
     try {
       const workspaces = await daemonApi.listWorkspaces()
       state.workspaces = Array.isArray(workspaces) ? workspaces : []
-      state.workspacesLoadable = { status: 'ready', value: state.workspaces, observedAt: nowIso(), freshness: 'fresh', error: null }
+      state.workspacesLoadable = readyLoadable(state.workspaces)
       if (!state.activeWorkspaceId && !state.explicitRequestedWorkspaceId && state.workspaces.length > 0) {
         state.activeWorkspaceId = state.workspaces[0].workspaceId
       }
@@ -1921,13 +1114,12 @@ export function createWebUIApp({
   async function loadBootstrapSurface() {
     if (!daemonApi || typeof daemonApi.getBootstrap !== 'function') {
       state.bootstrap = { status: 'unavailable', value: null, error: daemonUnavailableError() }
-    } else {
-      try {
-        const bootstrap = await daemonApi.getBootstrap()
-        state.bootstrap = { status: 'ready', value: bootstrap, error: null }
-      } catch (error) {
-        state.bootstrap = { status: 'unavailable', value: null, error: normalizeTypedError(error, 'BOOTSTRAP_UNAVAILABLE') }
-      }
+      return
+    }
+    try {
+      state.bootstrap = { status: 'ready', value: await daemonApi.getBootstrap(), error: null }
+    } catch (error) {
+      state.bootstrap = { status: 'unavailable', value: null, error: normalizeTypedError(error, 'BOOTSTRAP_UNAVAILABLE') }
     }
   }
 
@@ -1938,13 +1130,10 @@ export function createWebUIApp({
     await loadBootstrapSurface()
     if (state.activeRoute === 'connections') {
       await ensureAccountsSession()
-      if (state.accountsSession.status === 'authenticated') {
-        await loadMachines()
-      }
+      if (state.accountsSession.status === 'authenticated') await loadMachines()
     }
     await loadWorkspace(state.activeWorkspaceId)
-    notify()
-    render()
+    commitRender()
     return app
   }
 
@@ -1957,7 +1146,6 @@ export function createWebUIApp({
     const requestedWorkspaceId = options.workspaceId !== undefined
       ? options.workspaceId
       : (parsed.explicitWorkspace ? parsed.workspaceId : state.activeWorkspaceId)
-
     state.mobileNavOpen = false
 
     if (isWorkspaceScopedRoute(nextRoute)) {
@@ -1975,20 +1163,15 @@ export function createWebUIApp({
         }
       }
       syncActiveWorkspaceProjection()
-      notify()
-      render()
+      commitRender()
       return app
     }
-
     setRoute(nextRoute, null)
     if (nextRoute === 'connections' && state.connectionsLoadable.status !== 'ready') {
       await ensureAccountsSession()
-      if (state.accountsSession.status === 'authenticated') {
-        await loadMachines()
-      }
+      if (state.accountsSession.status === 'authenticated') await loadMachines()
     }
-    notify()
-    render()
+    commitRender()
     return app
   }
 
@@ -1996,30 +1179,20 @@ export function createWebUIApp({
     if (typeof width === 'number' && width > 0) state.viewportWidth = width
     if (typeof height === 'number' && height > 0) state.viewportHeight = height
     if (typeof nextUserAgent === 'string') state.userAgent = nextUserAgent
-    state.viewportMode = computeViewportMode({
-      width: state.viewportWidth,
-      height: state.viewportHeight,
-      userAgent: state.userAgent,
+    const decision = VIEWPORT_ADAPTATION_CHIP.run(policy.viewport, {
+      width: state.viewportWidth, height: state.viewportHeight, userAgent: state.userAgent,
     })
-    if (state.viewportMode === 'desktop') {
-      state.mobileNavOpen = false
-    }
-    notify()
-    render()
+    state.viewportMode = decision.viewportMode
+    if (decision.closeMobileNav) state.mobileNavOpen = false
+    commitRender()
   }
 
   async function toggleProperty(windowId, memberId) {
-    const resolvedMemberId = memberId
-      || (windowId === 'window-primary' ? (state.layout?.primaryMemberId || state.members[0]?.memberId) : String(windowId || '').replace(/^window-(?:peer-)?/, ''))
+    const resolvedMemberId = resolveWindowMemberId(windowId, memberId)
     const isOpen = Boolean(state.openPropertyByWindow[windowId])
     state.openPropertyByWindow[windowId] = !isOpen
-    if (state.activeWorkspaceId) {
-      const entry = ensureWorkspaceEntry(state.activeWorkspaceId)
-      entry.openPropertyByWindow = { ...state.openPropertyByWindow }
-    }
-    if (state.layout) {
-      state.layout.openPropertyByWindow = { ...(state.layout.openPropertyByWindow || {}), [windowId]: !isOpen }
-    }
+    if (state.activeWorkspaceId) ensureWorkspaceEntry(state.activeWorkspaceId).openPropertyByWindow = { ...state.openPropertyByWindow }
+    if (state.layout) state.layout.openPropertyByWindow = { ...(state.layout.openPropertyByWindow || {}), [windowId]: !isOpen }
     if (!isOpen && resolvedMemberId) {
       state.propertyLoading = true
       propertyController.openWindowProperties(windowId, resolvedMemberId)
@@ -2028,14 +1201,12 @@ export function createWebUIApp({
     } else {
       propertyController.closeWindowProperties(windowId)
     }
-    notify()
-    render()
+    commitRender()
   }
 
   async function saveProperties(memberId, patch) {
     const result = await propertyController.saveMemberProperties(memberId, patch)
-    notify()
-    render()
+    commitRender()
     return result
   }
 
@@ -2057,26 +1228,13 @@ export function createWebUIApp({
         recipientMemberId,
         body: messageBody,
       })
-      if (entry) {
-        entry.receipts.push(receipt)
-        entry.lastError = null
-      }
-      if (state.activeWorkspaceId === targetWorkspaceId) {
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
+      if (entry) { entry.receipts.push(receipt); entry.lastError = null }
+      syncAndRenderActive(targetWorkspaceId)
       return receipt
     } catch (error) {
       const typed = normalizeTypedError(error, 'DELIVERY_TARGET_UNKNOWN_STATE')
-      if (entry) {
-        entry.lastError = typed
-      }
-      if (state.activeWorkspaceId === targetWorkspaceId) {
-        state.lastError = typed
-        notify()
-        render()
-      }
+      if (entry) entry.lastError = typed
+      if (state.activeWorkspaceId === targetWorkspaceId) { state.lastError = typed; commitRender() }
       throw error
     }
   }
@@ -2087,151 +1245,88 @@ export function createWebUIApp({
     try {
       const result = await sessionController.sendTerminalInput(memberId, data)
       if (entry) entry.lastError = null
-      if (state.activeWorkspaceId === targetWorkspaceId) {
-        state.lastError = null
-        notify()
-        render()
-      }
+      if (state.activeWorkspaceId === targetWorkspaceId) { state.lastError = null; commitRender() }
       return result
     } catch (error) {
       const typed = normalizeTypedError(error, 'SESSION_TARGET_UNAVAILABLE')
       if (entry) entry.lastError = typed
-      if (state.activeWorkspaceId === targetWorkspaceId) {
-        state.lastError = typed
-        notify()
-        render()
-      }
+      if (state.activeWorkspaceId === targetWorkspaceId) { state.lastError = typed; commitRender() }
       throw error
     }
   }
 
+  const failEntryTransition = (entry, workspaceId, err) => {
+    entry.lastError = err
+    entry.transitionError = err
+    syncAndRenderActive(workspaceId)
+    return { ok: false, error: err }
+  }
+
+  async function runWorkTrackingMutation({ entry, workspaceId, opPrefix, kind, ticketId = null, fallbackCode, syncOnSuccess = true, execute }) {
+    let operationId = null
+    try {
+      operationId = newOperationId(opPrefix)
+      retainWorkTrackingOperation(entry, { operationId, kind, ticketId, state: 'pending' })
+      const outcome = await execute(operationId)
+      entry.lastError = null
+      entry.transitionError = null
+      clearWorkTrackingOperation(entry, operationId)
+      await loadWorkspaceScopedResources(workspaceId, ++entry.requestSeq)
+      if (syncOnSuccess) syncAndRenderActive(workspaceId)
+      return outcome
+    } catch (error) {
+      const typed = preserveDomainTypedError('workTracking', error, fallbackCode, policy)
+      const operation = typed.operation ?? null
+      const failedOperationId = workTrackingOperationId(typed)
+      const retention = resolveWorkTrackingRetention(operation?.state, policy)
+      if (!retention.retain) clearWorkTrackingOperation(entry, failedOperationId)
+      else retainWorkTrackingOperation(entry, { operation, operationId: failedOperationId || operationId, kind, ticketId, state: retention.nextState })
+      return failEntryTransition(entry, workspaceId, typed)
+    }
+  }
+
   async function createOrReportTicket({
-    workspaceId = state.activeWorkspaceId,
-    title,
-    description,
-    priority = 0,
-    goalId = state.selectedGoalId,
-    ownerMemberId = state.ownerMemberSelected ? state.selectedMemberId : null,
+    workspaceId = state.activeWorkspaceId, title, description, priority = 0,
+    goalId = state.selectedGoalId, ownerMemberId = state.ownerMemberSelected ? state.selectedMemberId : null,
   } = {}) {
     if (!workspaceId) {
       const err = workspaceSelectionRequiredError()
       state.lastError = err
-      notify()
-      render()
+      commitRender()
       return { ok: false, error: err }
     }
     const entry = ensureWorkspaceEntry(workspaceId)
     if (!goalId || !ownerMemberId) {
-      const err = normalizeTypedError({
-        code: 'TICKET_SELECTION_REQUIRED',
-        category: 'validation',
-        message: 'Select a goal and an owner before creating a ticket.',
-        retryable: false,
-      }, 'TICKET_SELECTION_REQUIRED')
-      entry.lastError = err
-      entry.transitionError = err
-      if (state.activeWorkspaceId === workspaceId) {
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
-      return { ok: false, error: err }
+      return failEntryTransition(entry, workspaceId, typedShellError('TICKET_SELECTION_REQUIRED', 'validation', 'Select a goal and an owner before creating a ticket.'))
     }
     if (!daemonApi || typeof daemonApi.createTicket !== 'function') {
-      const err = daemonUnavailableError('Ticket write port is not configured.')
-      entry.lastError = err
-      entry.transitionError = err
-      if (state.activeWorkspaceId === workspaceId) {
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
-      return { ok: false, error: err }
+      return failEntryTransition(entry, workspaceId, daemonUnavailableError('Ticket write port is not configured.'))
     }
-    let operationId = null
-    try {
-      operationId = newOperationId('ticket-create')
-      retainWorkTrackingOperation(entry, { operationId, kind: 'create', state: 'pending' })
-      const created = await daemonApi.createTicket({
-        workspaceId,
-        operationId,
-        goalId,
-        ownerMemberId,
-        category: 'requirement',
-        title: String(title || ''),
-        description: String(description || ''),
-        priority,
-      })
-      validateWorkspaceScopedRecord(created, workspaceId, ['ticketId', 'title', 'status'], 'TICKET_RESPONSE_INVALID')
-      if (!Array.isArray(created.allowedTransitions)) {
-        throw normalizeTypedError({
-          code: 'TICKET_RESPONSE_INVALID',
-          category: 'protocol',
-          message: 'Backend ticket response is missing authoritative allowedTransitions array.',
-          retryable: false,
-        }, 'TICKET_RESPONSE_INVALID')
-      }
-      const existing = entry.ticketsLoadable.status === 'ready' && Array.isArray(entry.ticketsLoadable.value)
-        ? entry.ticketsLoadable.value
-        : []
-      const record = {
-        ...created,
-        workspaceId: created.workspaceId ?? workspaceId,
-      }
-      const nextList = [record, ...existing.filter((item) => item.ticketId !== record.ticketId)]
-      entry.ticketsLoadable = { status: 'ready', value: nextList, observedAt: nowIso(), freshness: 'fresh', error: null }
-      entry.selectedTicketId = record.ticketId
-      entry.lastError = null
-      entry.transitionError = null
-      clearWorkTrackingOperation(entry, operationId)
-      const seq = ++entry.requestSeq
-      await loadWorkspaceScopedResources(workspaceId, seq)
-      if (state.activeWorkspaceId === workspaceId) {
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
-      return { ok: true, ticket: record }
-    } catch (error) {
-      const typed = preserveWorkTrackingError(error, 'TICKET_REPORT_FAILED')
-      const operation = typed.operation ?? null
-      const operationState = operation?.state
-      const failedOperationId = workTrackingOperationId(typed)
-      if (operationState === 'failed' || operationState === 'superseded') {
-        clearWorkTrackingOperation(entry, failedOperationId)
-      } else {
-        retainWorkTrackingOperation(entry, {
-          operation,
-          operationId: failedOperationId || operationId,
-          kind: 'create',
-          state: operationState === 'pending' ? 'pending' : 'unknown',
+    return runWorkTrackingMutation({
+      entry, workspaceId, opPrefix: 'ticket-create', kind: 'create', fallbackCode: 'TICKET_REPORT_FAILED',
+      execute: async (operationId) => {
+        const created = await daemonApi.createTicket({
+          workspaceId, operationId, goalId, ownerMemberId, category: 'requirement',
+          title: String(title || ''), description: String(description || ''), priority,
         })
-      }
-      entry.lastError = typed
-      entry.transitionError = typed
-      if (state.activeWorkspaceId === workspaceId) {
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
-      return { ok: false, error: typed }
-    }
+        const record = validateScopedRecord(created, workspaceId, ['ticketId', 'title', 'status'], 'TICKET_RESPONSE_INVALID', {
+          stampWorkspace: true,
+          requiredArrayFields: [{ field: 'allowedTransitions', message: 'Backend ticket response is missing authoritative allowedTransitions array.' }],
+        })
+        const existing = entry.ticketsLoadable.status === 'ready' && Array.isArray(entry.ticketsLoadable.value) ? entry.ticketsLoadable.value : []
+        entry.ticketsLoadable = readyLoadable([record, ...existing.filter((item) => item.ticketId !== record.ticketId)])
+        entry.selectedTicketId = record.ticketId
+        return { ok: true, ticket: record }
+      },
+    })
   }
 
   async function appendWorkspaceTicketReport({
-    workspaceId = state.activeWorkspaceId,
-    ticketId = state.selectedTicketId,
-    body,
-    reportKind = 'status',
-    actorMemberId = state.ownerMemberSelected ? state.selectedMemberId : null,
+    workspaceId = state.activeWorkspaceId, ticketId = state.selectedTicketId,
+    body, reportKind = 'status', actorMemberId = state.ownerMemberSelected ? state.selectedMemberId : null,
   } = {}) {
     if (!workspaceId || !ticketId || !actorMemberId) {
-      return { ok: false, error: normalizeTypedError({
-        code: 'TICKET_REPORT_SELECTION_REQUIRED',
-        category: 'validation',
-        message: 'Select a ticket and owner before appending a report.',
-        retryable: false,
-      }, 'TICKET_REPORT_SELECTION_REQUIRED') }
+      return { ok: false, error: typedShellError('TICKET_REPORT_SELECTION_REQUIRED', 'validation', 'Select a ticket and owner before appending a report.') }
     }
     const entry = ensureWorkspaceEntry(workspaceId)
     if (!daemonApi || typeof daemonApi.appendReport !== 'function') {
@@ -2240,49 +1335,13 @@ export function createWebUIApp({
       entry.transitionError = error
       return { ok: false, error }
     }
-    let operationId = null
-    try {
-      operationId = newOperationId('ticket-report')
-      retainWorkTrackingOperation(entry, { operationId, kind: 'appendReport', ticketId, state: 'pending' })
-      const payload = await daemonApi.appendReport({
-        workspaceId,
-        ticketId,
-        operationId,
-        actorMemberId,
-        reportKind,
-        body: String(body || ''),
-      })
-      entry.lastError = null
-      entry.transitionError = null
-      clearWorkTrackingOperation(entry, operationId)
-      const seq = ++entry.requestSeq
-      await loadWorkspaceScopedResources(workspaceId, seq)
-      return { ok: true, operation: payload.operation }
-    } catch (error) {
-      const typed = preserveWorkTrackingError(error, 'TICKET_REPORT_FAILED')
-      const operation = typed.operation ?? null
-      const operationState = operation?.state
-      const failedOperationId = workTrackingOperationId(typed)
-      if (operationState === 'failed' || operationState === 'superseded') {
-        clearWorkTrackingOperation(entry, failedOperationId)
-      } else {
-        retainWorkTrackingOperation(entry, {
-          operation,
-          operationId: failedOperationId || operationId,
-          kind: 'appendReport',
-          ticketId,
-          state: operationState === 'pending' ? 'pending' : 'unknown',
-        })
-      }
-      entry.lastError = typed
-      entry.transitionError = typed
-      if (state.activeWorkspaceId === workspaceId) {
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
-      return { ok: false, error: typed }
-    }
+    return runWorkTrackingMutation({
+      entry, workspaceId, opPrefix: 'ticket-report', kind: 'appendReport', ticketId, fallbackCode: 'TICKET_REPORT_FAILED', syncOnSuccess: false,
+      execute: async (operationId) => {
+        const payload = await daemonApi.appendReport({ workspaceId, ticketId, operationId, actorMemberId, reportKind, body: String(body || '') })
+        return { ok: true, operation: payload.operation }
+      },
+    })
   }
 
   async function transitionWorkspaceTicket({ workspaceId = state.activeWorkspaceId, ticketId = state.selectedTicketId, transition, nextStatus } = {}) {
@@ -2290,945 +1349,445 @@ export function createWebUIApp({
     if (!workspaceId) {
       const err = workspaceSelectionRequiredError()
       state.lastError = err
-      notify()
-      render()
+      commitRender()
       return { ok: false, error: err }
     }
     const entry = ensureWorkspaceEntry(workspaceId)
     if (!daemonApi || typeof daemonApi.transitionTicket !== 'function') {
-      const err = daemonUnavailableError('Ticket transition port is not configured.')
-      entry.lastError = err
-      entry.transitionError = err
-      if (state.activeWorkspaceId === workspaceId) {
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
-      return { ok: false, error: err }
+      return failEntryTransition(entry, workspaceId, daemonUnavailableError('Ticket transition port is not configured.'))
     }
-    let operationId = null
-    try {
-      operationId = newOperationId(`ticket-${requestedTransition || 'transition'}`)
-      retainWorkTrackingOperation(entry, { operationId, kind: requestedTransition || 'transition', ticketId, state: 'pending' })
-      const updated = await daemonApi.transitionTicket({
-        workspaceId,
-        ticketId,
-        operationId,
-        transition: requestedTransition,
-      })
-      validateWorkspaceScopedRecord(updated, workspaceId, ['ticketId', 'title', 'status'], 'TICKET_RESPONSE_INVALID')
-      if (!Array.isArray(updated.allowedTransitions)) {
-        throw normalizeTypedError({
-          code: 'TICKET_RESPONSE_INVALID',
-          category: 'protocol',
-          message: 'Backend ticket transition response is missing authoritative allowedTransitions array.',
-          retryable: false,
-        }, 'TICKET_RESPONSE_INVALID')
-      }
-      if (String(updated.ticketId) !== String(ticketId)) {
-        throw normalizeTypedError({
-          code: 'TICKET_RESPONSE_INVALID',
-          category: 'protocol',
-          message: `Response ticketId (${updated.ticketId}) does not match requested ticketId (${ticketId}).`,
-          retryable: false,
-        }, 'TICKET_RESPONSE_INVALID')
-      }
-      const existing = entry.ticketsLoadable.status === 'ready' && Array.isArray(entry.ticketsLoadable.value)
-        ? entry.ticketsLoadable.value
-        : []
-      const record = {
-        ...updated,
-        workspaceId: updated.workspaceId ?? workspaceId,
-      }
-      const nextList = existing.map((item) =>
-        item.ticketId === ticketId ? { ...item, ...record } : item
-      )
-      entry.ticketsLoadable = { status: 'ready', value: nextList, observedAt: nowIso(), freshness: 'fresh', error: null }
-      entry.lastError = null
-      entry.transitionError = null
-      clearWorkTrackingOperation(entry, operationId)
-      const seq = ++entry.requestSeq
-      await loadWorkspaceScopedResources(workspaceId, seq)
-      if (state.activeWorkspaceId === workspaceId) {
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
-      return { ok: true, ticket: record }
-    } catch (error) {
-      const typed = preserveWorkTrackingError(error, 'TICKET_TRANSITION_FAILED')
-      const operation = typed.operation ?? null
-      const operationState = operation?.state
-      const failedOperationId = workTrackingOperationId(typed)
-      if (operationState === 'failed' || operationState === 'superseded') {
-        clearWorkTrackingOperation(entry, failedOperationId)
-      } else {
-        retainWorkTrackingOperation(entry, {
-          operation,
-          operationId: failedOperationId || operationId,
-          kind: requestedTransition || 'transition',
-          ticketId,
-          state: operationState === 'pending' ? 'pending' : 'unknown',
+    return runWorkTrackingMutation({
+      entry, workspaceId, opPrefix: `ticket-${requestedTransition || 'transition'}`,
+      kind: requestedTransition || 'transition', ticketId, fallbackCode: 'TICKET_TRANSITION_FAILED',
+      execute: async (operationId) => {
+        const updated = await daemonApi.transitionTicket({ workspaceId, ticketId, operationId, transition: requestedTransition })
+        const record = validateScopedRecord(updated, workspaceId, ['ticketId', 'title', 'status'], 'TICKET_RESPONSE_INVALID', {
+          stampWorkspace: true,
+          requiredArrayFields: [{ field: 'allowedTransitions', message: 'Backend ticket transition response is missing authoritative allowedTransitions array.' }],
         })
-      }
-      entry.lastError = typed
-      entry.transitionError = typed
-      if (state.activeWorkspaceId === workspaceId) {
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
-      return { ok: false, error: typed }
-    }
+        if (String(record.ticketId) !== String(ticketId)) {
+          throw typedShellError('TICKET_RESPONSE_INVALID', 'protocol', `Response ticketId (${record.ticketId}) does not match requested ticketId (${ticketId}).`)
+        }
+        const existing = entry.ticketsLoadable.status === 'ready' && Array.isArray(entry.ticketsLoadable.value) ? entry.ticketsLoadable.value : []
+        entry.ticketsLoadable = readyLoadable(existing.map((item) => (item.ticketId === ticketId ? { ...item, ...record } : item)))
+        return { ok: true, ticket: record }
+      },
+    })
   }
 
-  function explicitOwnerMemberId(workspaceId) {
+  const explicitOwnerMemberId = (workspaceId) => {
     if (!workspaceId) return null
     const target = ensureWorkspaceEntry(workspaceId)
     return target.ownerMemberSelected ? target.selectedMemberId : null
   }
 
-  async function createWorkspaceGoal({
-    workspaceId = state.activeWorkspaceId,
-    title,
-    ownerMemberId = explicitOwnerMemberId(workspaceId),
-  } = {}) {
+  async function createWorkspaceGoal({ workspaceId = state.activeWorkspaceId, title, ownerMemberId = explicitOwnerMemberId(workspaceId) } = {}) {
     if (!workspaceId) {
       const err = workspaceSelectionRequiredError()
       state.lastError = err
-      notify()
-      render()
+      commitRender()
       return { ok: false, error: err }
     }
     const entry = ensureWorkspaceEntry(workspaceId)
     if (!daemonApi || typeof daemonApi.createGoal !== 'function') {
       const err = daemonUnavailableError('Goal write port is not configured.')
       entry.lastError = err
-      if (state.activeWorkspaceId === workspaceId) {
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
+      syncAndRenderActive(workspaceId)
       return { ok: false, error: err }
     }
     try {
-      if (!ownerMemberId) {
-        throw normalizeTypedError({
-          code: 'GOAL_OWNER_REQUIRED',
-          category: 'validation',
-          message: 'Select an owner before creating a goal.',
-          retryable: false,
-        }, 'GOAL_OWNER_REQUIRED')
-      }
-      const created = await daemonApi.createGoal({
-        workspaceId,
-        title: String(title || ''),
-        ownerMemberId,
-      })
-      validateWorkspaceScopedRecord(created, workspaceId, ['goalId', 'title', 'status'], 'GOAL_RESPONSE_INVALID')
-      const existing = entry.goalsLoadable.status === 'ready' && Array.isArray(entry.goalsLoadable.value)
-        ? entry.goalsLoadable.value
-        : []
-      const record = {
-        ...created,
-        workspaceId: created.workspaceId ?? workspaceId,
-      }
-      entry.goalsLoadable = { status: 'ready', value: [record, ...existing.filter((g) => g.goalId !== record.goalId)], observedAt: nowIso(), freshness: 'fresh', error: null }
+      if (!ownerMemberId) throw typedShellError('GOAL_OWNER_REQUIRED', 'validation', 'Select an owner before creating a goal.')
+      const created = await daemonApi.createGoal({ workspaceId, title: String(title || ''), ownerMemberId })
+      const record = validateScopedRecord(created, workspaceId, ['goalId', 'title', 'status'], 'GOAL_RESPONSE_INVALID', { stampWorkspace: true })
+      const existing = entry.goalsLoadable.status === 'ready' && Array.isArray(entry.goalsLoadable.value) ? entry.goalsLoadable.value : []
+      entry.goalsLoadable = readyLoadable([record, ...existing.filter((g) => g.goalId !== record.goalId)])
       entry.selectedGoalId = record.goalId
       entry.lastError = null
-      const seq = ++entry.requestSeq
-      await loadWorkspaceScopedResources(workspaceId, seq)
-      if (state.activeWorkspaceId === workspaceId) {
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
+      await loadWorkspaceScopedResources(workspaceId, ++entry.requestSeq)
+      syncAndRenderActive(workspaceId)
       return { ok: true, goal: record }
     } catch (error) {
       const typed = normalizeTypedError(error, 'GOAL_CREATE_FAILED')
       entry.lastError = typed
-      if (state.activeWorkspaceId === workspaceId) {
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
+      syncAndRenderActive(workspaceId)
       return { ok: false, error: typed }
     }
   }
 
-  function localGroupScopeChanged(entry, scope) {
-    return (
-      state.activeWorkspaceId !== scope.workspaceId
-      || Number(entry.localGroupScopeEpoch) !== scope.epoch
-      || (scope.memberId !== null && String(entry.selectedMemberId ?? '') !== scope.memberId)
-    )
-  }
-
-  function setWorkspaceLocalGroupResult(entry, operation, result) {
-    entry.localGroupResults = { ...entry.localGroupResults, [operation]: result }
-  }
-
-  function setMemberLocalGroupResult(entry, memberId, result) {
-    entry.localGroupMemberResults = {
-      ...entry.localGroupMemberResults,
-      [memberId]: result,
-    }
-  }
-
-  function organizationRevision(entry) {
+  const organizationRevision = (entry) => {
     const revision = Number(entry.workspace?.revision)
     return Number.isInteger(revision) ? revision : null
   }
 
-  async function createLocalGroupGroup(detail = {}) {
+  async function runWorkspaceLocalGroupAction({ detail, opKey, portMethod, portMissingMsg, successMessage, fallbackCode, invoke }) {
     const workspaceId = detail.workspaceId || state.activeWorkspaceId
-    if (!workspaceId) {
-      return { ok: false, error: workspaceSelectionRequiredError() }
-    }
-    if (!daemonApi || typeof daemonApi.createGroup !== 'function') {
-      return { ok: false, error: daemonUnavailableError('Group creation port is not configured.') }
-    }
-
+    if (!workspaceId) return { ok: false, error: workspaceSelectionRequiredError() }
+    if (!daemonApi || typeof daemonApi[portMethod] !== 'function') return { ok: false, error: daemonUnavailableError(portMissingMsg) }
     const entry = ensureWorkspaceEntry(workspaceId)
-    const scope = { workspaceId: String(workspaceId), epoch: Number(entry.localGroupScopeEpoch), memberId: null }
-    entry.localGroupPending = { ...entry.localGroupPending, group: true }
+    const scope = makeLocalGroupScope(entry, null)
+    entry.localGroupPending = { ...entry.localGroupPending, [opKey]: true }
     syncActiveWorkspaceProjection()
     render()
-
     try {
       const expectedRevision = organizationRevision(entry)
       if (!Number.isInteger(expectedRevision)) {
-        throw normalizeTypedError({
-          code: 'ORGANIZATION_REVISION_UNAVAILABLE',
-          category: 'validation',
-          message: 'The authoritative organization revision is not loaded.',
-          retryable: false,
-        }, 'ORGANIZATION_REVISION_UNAVAILABLE')
+        throw typedShellError('ORGANIZATION_REVISION_UNAVAILABLE', 'validation', 'The authoritative organization revision is not loaded.')
       }
+      const receipt = await invoke({ workspaceId, expectedRevision })
+      if (!localGroupScopeChanged(entry, scope)) {
+        entry.localGroupResults = { ...entry.localGroupResults, [opKey]: { status: 'success', message: successMessage } }
+        await loadWorkspace(workspaceId)
+      }
+      return { ok: true, receipt }
+    } catch (error) {
+      const typed = localGroupError(error, fallbackCode)
+      if (!localGroupScopeChanged(entry, scope)) {
+        entry.localGroupResults = { ...entry.localGroupResults, [opKey]: { status: 'error', message: typed.message, error: typed } }
+        syncActiveWorkspaceProjection()
+        commitRender()
+      }
+      return { ok: false, error: typed }
+    } finally {
+      entry.localGroupPending = { ...entry.localGroupPending, [opKey]: false }
+      syncActiveWorkspaceProjection()
+      commitRender()
+    }
+  }
+
+  async function runMemberLocalGroupAction({ detail, opKey, portMethod, portMissingMsg, selectMemberMsg, successMessage, fallbackCode, reloadOnlyWhenSameScope = false, invoke }) {
+    const workspaceId = detail.workspaceId || state.activeWorkspaceId
+    if (!workspaceId) return { ok: false, error: workspaceSelectionRequiredError() }
+    if (!daemonApi || typeof daemonApi[portMethod] !== 'function') return { ok: false, error: daemonUnavailableError(portMissingMsg) }
+    const entry = ensureWorkspaceEntry(workspaceId)
+    const memberId = detail.memberId || entry.selectedMemberId
+    if (!memberId) return { ok: false, error: typedShellError('MEMBER_SELECTION_REQUIRED', 'validation', selectMemberMsg) }
+
+    const scope = makeLocalGroupScope(entry, memberId)
+    setMemberLocalGroupPending(entry, memberId, opKey, true)
+    syncActiveWorkspaceProjection()
+    commitRender()
+    try {
+      const outcome = await invoke({ workspaceId, memberId, entry, scope })
+      if (outcome && outcome.earlyReturn) return outcome.earlyReturn
+      const { receipt } = outcome
+      if (!reloadOnlyWhenSameScope || !localGroupScopeChanged(entry, scope)) {
+        entry.localGroupMemberResults = { ...entry.localGroupMemberResults, [memberId]: { status: 'success', message: successMessage } }
+        await loadWorkspace(workspaceId)
+      }
+      return { ok: true, receipt }
+    } catch (error) {
+      const typed = localGroupError(error, fallbackCode)
+      if (!localGroupScopeChanged(entry, scope)) {
+        entry.localGroupMemberResults = { ...entry.localGroupMemberResults, [memberId]: { status: 'error', message: typed.message, error: typed } }
+        syncActiveWorkspaceProjection()
+        commitRender()
+      }
+      return { ok: false, error: typed }
+    } finally {
+      setMemberLocalGroupPending(entry, memberId, opKey, false)
+      syncActiveWorkspaceProjection()
+      commitRender()
+    }
+  }
+
+  const createLocalGroupGroup = (detail = {}) => runWorkspaceLocalGroupAction({
+    detail, opKey: 'group', portMethod: 'createGroup', portMissingMsg: 'Group creation port is not configured.',
+    successMessage: 'Group created.', fallbackCode: 'GROUP_CREATION_FAILED',
+    invoke: async ({ workspaceId, expectedRevision }) => {
       const receipt = await daemonApi.createGroup({
-        workspaceId,
-        name: detail.name,
-        parentGroupId: detail.parentGroupId ?? detail.groupParentId ?? null,
-        expectedRevision,
+        workspaceId, name: detail.name, parentGroupId: detail.parentGroupId ?? detail.groupParentId ?? null, expectedRevision,
       })
       if (!receipt || typeof receipt !== 'object' || !receipt.groupId) {
-        throw normalizeTypedError({
-          code: 'GROUP_RESPONSE_INVALID',
-          category: 'protocol',
-          message: 'Group creation did not return a stable group receipt.',
-          retryable: false,
-        }, 'GROUP_RESPONSE_INVALID')
+        throw typedShellError('GROUP_RESPONSE_INVALID', 'protocol', 'Group creation did not return a stable group receipt.')
       }
-      if (!localGroupScopeChanged(entry, scope)) {
-        setWorkspaceLocalGroupResult(entry, 'group', { status: 'success', message: 'Group created.' })
-        await loadWorkspace(workspaceId)
-      }
-      return { ok: true, receipt }
-    } catch (error) {
-      const typed = preserveLocalGroupError(error, 'GROUP_CREATION_FAILED')
-      if (!localGroupScopeChanged(entry, scope)) {
-        setWorkspaceLocalGroupResult(entry, 'group', {
-          status: 'error',
-          message: typed.message,
-          error: typed,
-        })
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
-      return { ok: false, error: typed }
-    } finally {
-      entry.localGroupPending = { ...entry.localGroupPending, group: false }
-      syncActiveWorkspaceProjection()
-      notify()
-      render()
-    }
-  }
+      return receipt
+    },
+  })
 
-  async function createLocalGroupMember(detail = {}) {
-    const workspaceId = detail.workspaceId || state.activeWorkspaceId
-    if (!workspaceId) {
-      return { ok: false, error: workspaceSelectionRequiredError() }
-    }
-    if (!daemonApi || typeof daemonApi.createMember !== 'function') {
-      return { ok: false, error: daemonUnavailableError('Member creation port is not configured.') }
-    }
-
-    const entry = ensureWorkspaceEntry(workspaceId)
-    const scope = { workspaceId: String(workspaceId), epoch: Number(entry.localGroupScopeEpoch), memberId: null }
-    entry.localGroupPending = { ...entry.localGroupPending, member: true }
-    syncActiveWorkspaceProjection()
-    render()
-
-    try {
-      const expectedRevision = organizationRevision(entry)
-      if (!Number.isInteger(expectedRevision)) {
-        throw normalizeTypedError({
-          code: 'ORGANIZATION_REVISION_UNAVAILABLE',
-          category: 'validation',
-          message: 'The authoritative organization revision is not loaded.',
-          retryable: false,
-        }, 'ORGANIZATION_REVISION_UNAVAILABLE')
-      }
+  const createLocalGroupMember = (detail = {}) => runWorkspaceLocalGroupAction({
+    detail, opKey: 'member', portMethod: 'createMember', portMissingMsg: 'Member creation port is not configured.',
+    successMessage: 'Member created.', fallbackCode: 'MEMBER_CREATION_FAILED',
+    invoke: async ({ workspaceId, expectedRevision }) => {
       const receipt = await daemonApi.createMember({
-        workspaceId,
-        groupId: detail.groupId || detail.memberGroupId,
-        name: detail.name,
-        expectedRevision,
+        workspaceId, groupId: detail.groupId || detail.memberGroupId, name: detail.name, expectedRevision,
       })
       if (!receipt || typeof receipt !== 'object' || !receipt.memberId) {
-        throw normalizeTypedError({
-          code: 'MEMBER_RESPONSE_INVALID',
-          category: 'protocol',
-          message: 'Member creation did not return a stable member receipt.',
-          retryable: false,
-        }, 'MEMBER_RESPONSE_INVALID')
+        throw typedShellError('MEMBER_RESPONSE_INVALID', 'protocol', 'Member creation did not return a stable member receipt.')
       }
-      if (!localGroupScopeChanged(entry, scope)) {
-        setWorkspaceLocalGroupResult(entry, 'member', { status: 'success', message: 'Member created.' })
-        await loadWorkspace(workspaceId)
-      }
-      return { ok: true, receipt }
-    } catch (error) {
-      const typed = preserveLocalGroupError(error, 'MEMBER_CREATION_FAILED')
-      if (!localGroupScopeChanged(entry, scope)) {
-        setWorkspaceLocalGroupResult(entry, 'member', {
-          status: 'error',
-          message: typed.message,
-          error: typed,
-        })
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
-      return { ok: false, error: typed }
-    } finally {
-      entry.localGroupPending = { ...entry.localGroupPending, member: false }
-      syncActiveWorkspaceProjection()
-      notify()
-      render()
-    }
-  }
+      return receipt
+    },
+  })
 
-  async function configureMemberRuntime(detail = {}) {
-    const workspaceId = detail.workspaceId || state.activeWorkspaceId
-    if (!workspaceId) {
-      return { ok: false, error: workspaceSelectionRequiredError() }
-    }
-    if (!daemonApi || typeof daemonApi.configureMemberRuntime !== 'function') {
-      return { ok: false, error: daemonUnavailableError('Runtime configuration port is not configured.') }
-    }
-
-    const entry = ensureWorkspaceEntry(workspaceId)
-    const memberId = detail.memberId || entry.selectedMemberId
-    if (!memberId) {
-      return { ok: false, error: normalizeTypedError({
-        code: 'MEMBER_SELECTION_REQUIRED',
-        category: 'validation',
-        message: 'Select a member before configuring its runtime.',
-        retryable: false,
-      }, 'MEMBER_SELECTION_REQUIRED') }
-    }
-
-    const scope = makeLocalGroupScope(entry, memberId)
-    setMemberLocalGroupPending(entry, memberId, 'runtime', true)
-    syncActiveWorkspaceProjection()
-    notify()
-    render()
-
-    try {
+  const configureMemberRuntime = (detail = {}) => runMemberLocalGroupAction({
+    detail, opKey: 'runtime', portMethod: 'configureMemberRuntime', portMissingMsg: 'Runtime configuration port is not configured.',
+    selectMemberMsg: 'Select a member before configuring its runtime.', successMessage: 'Runtime configured.',
+    fallbackCode: 'RUNTIME_CONFIGURATION_FAILED', reloadOnlyWhenSameScope: true,
+    invoke: async ({ workspaceId, memberId }) => {
       const receipt = await daemonApi.configureMemberRuntime({
-        workspaceId,
-        memberId,
-        machineId: detail.machineId,
-        hostKind: detail.hostKind,
-        agentKind: detail.agentKind,
-        launchProfileRef: detail.launchProfileRef,
+        workspaceId, memberId, machineId: detail.machineId, hostKind: detail.hostKind,
+        agentKind: detail.agentKind, launchProfileRef: detail.launchProfileRef,
       })
       if (!receipt || typeof receipt !== 'object' || receipt.memberId !== memberId) {
-        throw normalizeTypedError({
-          code: 'RUNTIME_RESPONSE_INVALID',
-          category: 'protocol',
-          message: 'Runtime configuration did not return the selected member receipt.',
-          retryable: false,
-        }, 'RUNTIME_RESPONSE_INVALID')
+        throw typedShellError('RUNTIME_RESPONSE_INVALID', 'protocol', 'Runtime configuration did not return the selected member receipt.')
       }
-      if (!localGroupScopeChanged(entry, scope)) {
-        setMemberLocalGroupResult(entry, memberId, { status: 'success', message: 'Runtime configured.' })
-        await loadWorkspace(workspaceId)
-      }
-      return { ok: true, receipt }
-    } catch (error) {
-      const typed = preserveLocalGroupError(error, 'RUNTIME_CONFIGURATION_FAILED')
-      if (!localGroupScopeChanged(entry, scope)) {
-        setMemberLocalGroupResult(entry, memberId, {
-          status: 'error',
-          message: typed.message,
-          error: typed,
-        })
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
-      return { ok: false, error: typed }
-    } finally {
-      setMemberLocalGroupPending(entry, memberId, 'runtime', false)
-      syncActiveWorkspaceProjection()
-      notify()
-      render()
-    }
-  }
+      return { receipt }
+    },
+  })
 
-  async function bindMemberSession(detail = {}) {
-    const workspaceId = detail.workspaceId || state.activeWorkspaceId
-    if (!workspaceId) {
-      return { ok: false, error: workspaceSelectionRequiredError() }
-    }
-    if (!daemonApi || typeof daemonApi.bindMemberSession !== 'function') {
-      return { ok: false, error: daemonUnavailableError('Session binding port is not configured.') }
-    }
-
-    const entry = ensureWorkspaceEntry(workspaceId)
-    const memberId = detail.memberId || entry.selectedMemberId
-    if (!memberId) {
-      return { ok: false, error: normalizeTypedError({
-        code: 'MEMBER_SELECTION_REQUIRED',
-        category: 'validation',
-        message: 'Select a member before binding a session.',
-        retryable: false,
-      }, 'MEMBER_SELECTION_REQUIRED') }
-    }
-
-    const scope = makeLocalGroupScope(entry, memberId)
-    setMemberLocalGroupPending(entry, memberId, 'binding', true)
-    syncActiveWorkspaceProjection()
-    notify()
-    render()
-
-    try {
+  const bindMemberSession = (detail = {}) => runMemberLocalGroupAction({
+    detail, opKey: 'binding', portMethod: 'bindMemberSession', portMissingMsg: 'Session binding port is not configured.',
+    selectMemberMsg: 'Select a member before binding a session.', successMessage: 'Session bound.', fallbackCode: 'SESSION_BINDING_FAILED',
+    invoke: async ({ workspaceId, memberId, entry, scope }) => {
       const sessionId = String(detail.sessionId ?? '').trim()
       const anchor = String(detail.anchor ?? '').trim()
-      if (sessionId === '' || anchor === '') {
-        throw normalizeTypedError({
-          code: 'BINDING_TARGET_REQUIRED',
-          category: 'validation',
-          message: 'Session ID and pane anchor are required.',
-          retryable: false,
-        }, 'BINDING_TARGET_REQUIRED')
-      }
-
+      if (sessionId === '' || anchor === '') throw typedShellError('BINDING_TARGET_REQUIRED', 'validation', 'Session ID and pane anchor are required.')
       const projection = await loadMemberRuntimeProjection(workspaceId, memberId)
       if (localGroupScopeChanged(entry, scope)) {
-        return { ok: false, error: normalizeTypedError({
-          code: 'LOCAL_GROUP_SCOPE_CHANGED',
-          category: 'validation',
-          message: 'The selected workspace or member changed during this request.',
-          retryable: false,
-        }, 'LOCAL_GROUP_SCOPE_CHANGED') }
+        return { earlyReturn: { ok: false, error: typedShellError('LOCAL_GROUP_SCOPE_CHANGED', 'validation', 'The selected workspace or member changed during this request.') } }
       }
-      const expectedGeneration = projection?.bindingGeneration
-      if (!Number.isInteger(expectedGeneration)) {
-        throw normalizeTypedError({
-          code: 'BINDING_GENERATION_UNAVAILABLE',
-          category: 'validation',
-          message: 'The authoritative binding generation is not loaded.',
-          retryable: false,
-        }, 'BINDING_GENERATION_UNAVAILABLE')
+      if (!Number.isInteger(projection?.bindingGeneration)) {
+        throw typedShellError('BINDING_GENERATION_UNAVAILABLE', 'validation', 'The authoritative binding generation is not loaded.')
       }
       const receipt = await daemonApi.bindMemberSession({
-        workspaceId,
-        memberId,
-        sessionId,
-        anchor,
-        expectedGeneration,
+        workspaceId, memberId, sessionId, anchor, expectedGeneration: projection.bindingGeneration,
         ...(detail.terminalTarget !== undefined ? { terminalTarget: detail.terminalTarget } : {}),
       })
       if (!receipt || typeof receipt !== 'object' || receipt.memberId !== memberId) {
-        throw normalizeTypedError({
-          code: 'BINDING_RESPONSE_INVALID',
-          category: 'protocol',
-          message: 'Session binding did not return the selected member receipt.',
-          retryable: false,
-        }, 'BINDING_RESPONSE_INVALID')
+        throw typedShellError('BINDING_RESPONSE_INVALID', 'protocol', 'Session binding did not return the selected member receipt.')
       }
-      setMemberLocalGroupResult(entry, memberId, { status: 'success', message: 'Session bound.' })
-      await loadWorkspace(workspaceId)
-      return { ok: true, receipt }
-    } catch (error) {
-      const typed = preserveLocalGroupError(error, 'SESSION_BINDING_FAILED')
-      if (!localGroupScopeChanged(entry, scope)) {
-        setMemberLocalGroupResult(entry, memberId, {
-          status: 'error',
-          message: typed.message,
-          error: typed,
-        })
-        syncActiveWorkspaceProjection()
-        notify()
-        render()
-      }
-      return { ok: false, error: typed }
-    } finally {
-      setMemberLocalGroupPending(entry, memberId, 'binding', false)
-      syncActiveWorkspaceProjection()
-      notify()
-      render()
-    }
-  }
+      return { receipt }
+    },
+  })
 
-  async function restoreMemberBinding(detail = {}) {
-    const workspaceId = detail.workspaceId || state.activeWorkspaceId
-    if (!workspaceId) {
-      return { ok: false, error: workspaceSelectionRequiredError() }
-    }
-    if (!daemonApi || typeof daemonApi.restoreMemberBinding !== 'function') {
-      return { ok: false, error: daemonUnavailableError('Binding verification port is not configured.') }
-    }
-
-    const entry = ensureWorkspaceEntry(workspaceId)
-    const memberId = detail.memberId || entry.selectedMemberId
-    if (!memberId) {
-      return { ok: false, error: normalizeTypedError({
-        code: 'MEMBER_SELECTION_REQUIRED',
-        category: 'validation',
-        message: 'Select a member before verifying its saved binding.',
-        retryable: false,
-      }, 'MEMBER_SELECTION_REQUIRED') }
-    }
-
-    const scope = makeLocalGroupScope(entry, memberId)
-    setMemberLocalGroupPending(entry, memberId, 'restore', true)
-    syncActiveWorkspaceProjection()
-    notify()
-    render()
-
-    try {
+  const restoreMemberBinding = (detail = {}) => runMemberLocalGroupAction({
+    detail, opKey: 'restore', portMethod: 'restoreMemberBinding', portMissingMsg: 'Binding verification port is not configured.',
+    selectMemberMsg: 'Select a member before verifying its saved binding.', successMessage: 'Binding verified.', fallbackCode: 'BINDING_VERIFICATION_FAILED',
+    invoke: async ({ workspaceId, memberId, entry, scope }) => {
       const projection = await loadMemberRuntimeProjection(workspaceId, memberId)
       if (localGroupScopeChanged(entry, scope)) {
-        return { ok: false, error: normalizeTypedError({
-          code: 'LOCAL_GROUP_SCOPE_CHANGED',
-          category: 'validation',
-          message: 'The selected workspace or member changed during this request.',
-          retryable: false,
-        }, 'LOCAL_GROUP_SCOPE_CHANGED') }
+        return { earlyReturn: { ok: false, error: typedShellError('LOCAL_GROUP_SCOPE_CHANGED', 'validation', 'The selected workspace or member changed during this request.') } }
       }
       if (!projection || !Number.isInteger(projection.bindingGeneration)) {
-        throw normalizeTypedError({
-          code: 'BINDING_GENERATION_UNAVAILABLE',
-          category: 'validation',
-          message: 'The authoritative binding generation is not loaded.',
-          retryable: false,
-        }, 'BINDING_GENERATION_UNAVAILABLE')
+        throw typedShellError('BINDING_GENERATION_UNAVAILABLE', 'validation', 'The authoritative binding generation is not loaded.')
       }
       const machineId = projection.runtime?.machineId
       if (typeof machineId !== 'string' || machineId === '') {
-        throw normalizeTypedError({
-          code: 'BINDING_MACHINE_UNAVAILABLE',
-          category: 'validation',
-          message: 'The authoritative runtime machine is not loaded.',
-          retryable: false,
-        }, 'BINDING_MACHINE_UNAVAILABLE')
+        throw typedShellError('BINDING_MACHINE_UNAVAILABLE', 'validation', 'The authoritative runtime machine is not loaded.')
       }
-      const receipt = await daemonApi.restoreMemberBinding({
-        workspaceId,
-        memberId,
-        machineId,
-        expectedGeneration: projection.bindingGeneration,
-      })
+      const receipt = await daemonApi.restoreMemberBinding({ workspaceId, memberId, machineId, expectedGeneration: projection.bindingGeneration })
       if (!receipt || typeof receipt !== 'object' || receipt.restored !== true) {
-        throw normalizeTypedError({
-          code: 'RESTORE_RESPONSE_INVALID',
-          category: 'protocol',
-          message: 'Binding verification did not return a verification receipt.',
-          retryable: false,
-        }, 'RESTORE_RESPONSE_INVALID')
+        throw typedShellError('RESTORE_RESPONSE_INVALID', 'protocol', 'Binding verification did not return a verification receipt.')
       }
-      setMemberLocalGroupResult(entry, memberId, { status: 'success', message: 'Binding verified.' })
-      await loadWorkspace(workspaceId)
-      return { ok: true, receipt }
-    } catch (error) {
-      const typed = preserveLocalGroupError(error, 'BINDING_VERIFICATION_FAILED')
-      if (!localGroupScopeChanged(entry, scope)) {
-        setMemberLocalGroupResult(entry, memberId, {
-          status: 'error',
-          message: typed.message,
-          error: typed,
-        })
-        syncActiveWorkspaceProjection()
-        notify()
+      return { receipt }
+    },
+  })
+
+  const actionHandlers = {
+    layout_shortcut: async (p) => {
+      const result = await dispatchAction('apply-layout-operation', p.op)
+      return p.returnResult ? result : app
+    },
+    navigate: (p) => navigate(p.detail.route, { workspaceId: p.workspaceId }),
+    navigate_scoped: (p) => {
+      state.navigationMemberId = p.detail.memberId || null
+      return navigate(p.targetRoute, { workspaceId: p.workspaceId })
+    },
+    toggle_mobile_nav: () => { state.mobileNavOpen = !state.mobileNavOpen; commitRender(); return app },
+    select_workspace: async (p) => {
+      state.explicitRequestedWorkspaceId = p.explicitWorkspaceId
+      await loadWorkspace(p.explicitWorkspaceId)
+      return app
+    },
+    toggle_workspace_overflow: () => { state.workspaceOverflowOpen = !state.workspaceOverflowOpen; render(); return app },
+    filter_tickets: async (p) => {
+      if (!p.workspaceId) return app
+      const requestedFilter = p.detail.filter || p.detail.status || 'all'
+      if (!policy.supportedTicketFilters.includes(requestedFilter)) return app
+      const entry = ensureWorkspaceEntry(p.workspaceId)
+      entry.activeTicketFilter = requestedFilter
+      if (state.activeWorkspaceId === p.workspaceId) state.activeTicketFilter = requestedFilter
+      if (daemonApi && typeof daemonApi.listTickets === 'function') await loadWorkspaceScopedResources(p.workspaceId, ++entry.requestSeq)
+      else { syncActiveWorkspaceProjection(); commitRender() }
+      return app
+    },
+    open_workspace_ticket: async (p) => {
+      if (p.workspaceId) {
+        const entry = ensureWorkspaceEntry(p.workspaceId)
+        entry.selectedTicketId = p.detail.ticketId || entry.selectedTicketId
+      }
+      await navigate(p.targetRoute, { workspaceId: p.workspaceId })
+      return app
+    },
+    login_accounts: (p) => loginAccounts(p.detail),
+    create_group: (p) => createLocalGroupGroup({ ...p.detail, workspaceId: p.workspaceId }),
+    create_member: (p) => createLocalGroupMember({ ...p.detail, workspaceId: p.workspaceId }),
+    configure_runtime: (p) => configureMemberRuntime({ ...p.detail, workspaceId: p.workspaceId, memberId: p.memberId }),
+    bind_session: (p) => bindMemberSession({ ...p.detail, workspaceId: p.workspaceId, memberId: p.memberId }),
+    restore_binding: (p) => restoreMemberBinding({ ...p.detail, workspaceId: p.workspaceId, memberId: p.memberId }),
+    filter_members_by_machine: (p) => {
+      const filter = String(p.detail.machineId ?? p.detail.value ?? '')
+      state.machineFilter = filter
+      if (state.activeWorkspaceId) ensureWorkspaceEntry(state.activeWorkspaceId).machineFilter = filter
+      syncActiveWorkspaceProjection()
+      render()
+      return app
+    },
+    unsupported_agent: (p) => ({ ok: false, error: typedShellError(p.errorCode, 'unsupported', p.errorMessage) }),
+    create_goal: (p) => createWorkspaceGoal({ workspaceId: p.workspaceId, title: p.detail.title || 'Workspace Milestone Goal', ownerMemberId: p.detail.ownerMemberId }),
+    report_ticket_form: (p) => createOrReportTicket({
+      workspaceId: p.workspaceId, title: p.detail.title || 'Reported ticket', description: p.detail.description || '',
+      goalId: p.goalId, ownerMemberId: p.ownerMemberId, priority: p.detail.priority ?? 0,
+    }),
+    create_ticket: (p) => createOrReportTicket({
+      workspaceId: p.workspaceId, title: p.detail.title || 'Workspace ticket', description: p.detail.description || '',
+      priority: p.detail.priority ?? 0, goalId: p.goalId, ownerMemberId: p.ownerMemberId,
+    }),
+    append_ticket_report: (p) => appendWorkspaceTicketReport({
+      workspaceId: p.workspaceId, ticketId: p.ticketId, body: p.detail.body || '', reportKind: p.detail.reportKind || 'status',
+    }),
+    transition_ticket: (p) => transitionWorkspaceTicket({
+      workspaceId: p.workspaceId, ticketId: p.ticketId, transition: p.detail.transition || p.detail.nextStatus || 'review',
+    }),
+    toggle_property: async (p) => { await toggleProperty(p.detail.windowId, p.detail.memberId); return app },
+    save_member_properties: (p) => {
+      const resolvedMemberId = p.detail.memberId
+        || (p.detail.windowId ? propertyController.openWindowMemberMap?.get?.(p.detail.windowId) : null)
+        || state.selectedMemberId || state.members[0]?.memberId
+      if (!resolvedMemberId) {
+        state.lastError = daemonUnavailableError()
+        render()
+        return { ok: false, error: state.lastError }
+      }
+      return saveProperties(resolvedMemberId, propertyController.getMemberState(resolvedMemberId).draft || p.detail.patch || {})
+    },
+    cancel_form: (p) => {
+      if (p.detail.windowId) {
+        state.openPropertyByWindow[p.detail.windowId] = false
+        propertyController.closeWindowProperties(p.detail.windowId)
+      }
+      render()
+      return app
+    },
+    update_property_draft: (p) => { propertyController.updateDraft(p.detail.memberId, p.detail.patch || {}); render(); return app },
+    toggle_window_overflow: (p) => { state.overflowOpenByWindow[p.detail.windowId] = !state.overflowOpenByWindow[p.detail.windowId]; render(); return app },
+    apply_layout_operation: async (p) => {
+      const result = await sessionController.applyLayoutOperation(state.activeWorkspaceId, p.detail.operation || p.detail)
+      if (result.ok) {
+        state.layout = result.layout
+        if (state.activeWorkspaceId) ensureWorkspaceEntry(state.activeWorkspaceId).layout = result.layout
+        commitRender()
+      } else {
+        state.lastError = result.error
         render()
       }
-      return { ok: false, error: typed }
-    } finally {
-      setMemberLocalGroupPending(entry, memberId, 'restore', false)
-      syncActiveWorkspaceProjection()
-      notify()
+      return result
+    },
+    preview_zoom_reset: async () => {
+      if (state.layout) {
+        state.layout.previewViewport = { zoom: 1, panX: 0, panY: 0 }
+        await layoutStore.saveLayout(state.layout)
+      }
+      commitRender()
+      return app
+    },
+    enter_member_focus: async (p) => {
+      await dispatchAction('apply-layout-operation', { kind: 'enterMemberFocus', memberId: p.detail.memberId || state.members[0]?.memberId })
+      return app
+    },
+    remove_stale_member: async (p) => {
+      if (p.detail.memberId) {
+        state.layout = await layoutStore.removeStaleMember('acc-default', state.activeWorkspaceId, p.detail.memberId, state.members)
+        state.members = state.members.filter((m) => m.memberId !== p.detail.memberId)
+        state.membersLoadable = readyLoadable(state.members)
+        if (state.activeWorkspaceId) {
+          const entry = ensureWorkspaceEntry(state.activeWorkspaceId)
+          entry.layout = state.layout
+          entry.members = state.members
+          entry.membersLoadable = state.membersLoadable
+        }
+        commitRender()
+      }
+      return app
+    },
+    send_terminal_input: (p) => sendTerminalInput(p.detail.memberId, p.detail.data || ''),
+    send_member_message: (p) => sendMessage(p.detail.memberId || p.detail.recipientMemberId, p.detail.body || '', { workspaceId: p.workspaceId }),
+    select_member: async (p) => {
+      if (state.activeWorkspaceId) {
+        const entry = ensureWorkspaceEntry(state.activeWorkspaceId)
+        if (String(entry.selectedMemberId ?? '') !== String(p.detail.memberId ?? '')) {
+          entry.localGroupScopeEpoch = Number(entry.localGroupScopeEpoch || 0) + 1
+        }
+      }
+      state.selectedMemberId = p.detail.memberId
+      state.ownerMemberSelected = true
+      if (state.activeWorkspaceId) {
+        const entry = ensureWorkspaceEntry(state.activeWorkspaceId)
+        entry.selectedMemberId = p.detail.memberId
+        entry.ownerMemberSelected = true
+        if (p.detail.memberId) await loadMemberRuntimeProjection(state.activeWorkspaceId, p.detail.memberId)
+        if (state.activeRoute === 'board') {
+          await loadWorkspaceScopedResources(state.activeWorkspaceId, ++entry.requestSeq)
+          return app
+        }
+      }
       render()
-    }
+      return app
+    },
+    select_goal: (p) => {
+      state.selectedGoalId = p.detail.goalId
+      if (state.activeWorkspaceId) ensureWorkspaceEntry(state.activeWorkspaceId).selectedGoalId = p.detail.goalId
+      render()
+      return app
+    },
+    select_ticket: (p) => {
+      state.selectedTicketId = p.detail.ticketId
+      if (state.activeWorkspaceId) ensureWorkspaceEntry(state.activeWorkspaceId).selectedTicketId = p.detail.ticketId
+      render()
+      return app
+    },
+    machine_action: (p) => runMachineConnectionAction(p.detail.machineId, p.action),
+    list_machine_sessions: (p) => loadMachineSessions(p.detail.machineId),
+    logout_accounts: () => logoutAccounts(),
+    retry_surface: async () => {
+      state.lastError = null
+      if (state.activeWorkspaceId) {
+        const entry = ensureWorkspaceEntry(state.activeWorkspaceId)
+        entry.lastError = null
+        entry.transitionError = null
+      }
+      await loadWorkspaces()
+      await loadBootstrapSurface()
+      await loadWorkspace(state.activeWorkspaceId)
+      render()
+      return app
+    },
+    unsupported_action: (p) => ({ ok: false, error: normalizeTypedError(new Error(p.errorMessage), p.errorCode) }),
   }
 
   async function dispatchAction(action, detail = {}) {
-    switch (action) {
-      case 'navigate':
-        return navigate(detail.route, { workspaceId: detail.workspaceId || state.activeWorkspaceId })
-      case 'open-board':
-        state.navigationMemberId = detail.memberId || null
-        return navigate('board', { workspaceId: detail.workspaceId || state.activeWorkspaceId })
-      case 'open-tickets':
-        state.navigationMemberId = detail.memberId || null
-        return navigate('tickets', { workspaceId: detail.workspaceId || state.activeWorkspaceId })
-      case 'toggle-mobile-nav':
-        state.mobileNavOpen = !state.mobileNavOpen
-        notify()
-        render()
-        return app
-      case 'quick-switch-workspace':
-      case 'select-workspace': {
-        const nextWsId = detail.workspaceId !== undefined ? detail.workspaceId : state.activeWorkspaceId
-        state.explicitRequestedWorkspaceId = nextWsId
-        await loadWorkspace(nextWsId)
-        return app
-      }
-      case 'toggle-workspace-overflow':
-        state.workspaceOverflowOpen = !state.workspaceOverflowOpen
-        render()
-        return app
-      case 'filter-tickets': {
-        const targetWsId = detail.workspaceId || state.activeWorkspaceId
-        if (!targetWsId) return app
-        const requestedFilter = detail.filter || detail.status || 'all'
-        if (!SUPPORTED_TICKET_FILTERS.includes(requestedFilter)) return app
-        const entry = ensureWorkspaceEntry(targetWsId)
-        entry.activeTicketFilter = requestedFilter
-        if (state.activeWorkspaceId === targetWsId) {
-          state.activeTicketFilter = entry.activeTicketFilter
-        }
-        if (daemonApi && typeof daemonApi.listTickets === 'function') {
-          const seq = ++entry.requestSeq
-          await loadWorkspaceScopedResources(targetWsId, seq)
-        } else {
-          syncActiveWorkspaceProjection()
-          notify()
-          render()
-        }
-        return app
-      }
-      case 'open-workspace-ticket': {
-        const targetWsId = detail.workspaceId || state.activeWorkspaceId
-        if (targetWsId) {
-          const entry = ensureWorkspaceEntry(targetWsId)
-          entry.selectedTicketId = detail.ticketId || entry.selectedTicketId
-        }
-        await navigate('tickets', { workspaceId: targetWsId })
-        return app
-      }
-      case 'create-group':
-      case 'create-local-group':
-        return createLocalGroupGroup({
-          ...detail,
-          workspaceId: detail.workspaceId || state.activeWorkspaceId,
-        })
-      case 'create-member':
-      case 'create-local-member':
-        return createLocalGroupMember({
-          ...detail,
-          workspaceId: detail.workspaceId || state.activeWorkspaceId,
-        })
-      case 'configure-member-runtime':
-      case 'configure-runtime':
-        return configureMemberRuntime({
-          ...detail,
-          workspaceId: detail.workspaceId || state.activeWorkspaceId,
-          memberId: detail.memberId || state.selectedMemberId,
-        })
-      case 'bind-member-session':
-      case 'bind-session':
-        return bindMemberSession({
-          ...detail,
-          workspaceId: detail.workspaceId || state.activeWorkspaceId,
-          memberId: detail.memberId || state.selectedMemberId,
-        })
-      case 'restore-member-binding':
-      case 'verify-member-binding':
-        return restoreMemberBinding({
-          ...detail,
-          workspaceId: detail.workspaceId || state.activeWorkspaceId,
-          memberId: detail.memberId || state.selectedMemberId,
-        })
-      case 'filter-members-by-machine': {
-        const filter = String(detail.machineId ?? detail.value ?? '')
-        state.machineFilter = filter
-        if (state.activeWorkspaceId) {
-          ensureWorkspaceEntry(state.activeWorkspaceId).machineFilter = filter
-        }
-        syncActiveWorkspaceProjection()
-        render()
-        return app
-      }
-      case 'start-agent':
-      case 'resume-agent':
-        return {
-          ok: false,
-          error: normalizeTypedError({
-            code: action === 'start-agent' ? 'AGENT_START_UNSUPPORTED' : 'AGENT_RESUME_UNSUPPORTED',
-            category: 'unsupported',
-            message: 'Agent start and resume are not supported by this daemon composition.',
-            retryable: false,
-          }, action === 'start-agent' ? 'AGENT_START_UNSUPPORTED' : 'AGENT_RESUME_UNSUPPORTED'),
-        }
-      case 'create-goal':
-      case 'create-workspace-goal':
-        return createWorkspaceGoal({
-          workspaceId: detail.workspaceId || state.activeWorkspaceId,
-          title: detail.title || 'Workspace Milestone Goal',
-          ownerMemberId: detail.ownerMemberId,
-        })
-      case 'report-ticket':
-      case 'create-ticket':
-        return createOrReportTicket({
-          workspaceId: detail.workspaceId || state.activeWorkspaceId,
-          title: detail.title || 'Workspace ticket',
-          description: detail.description || '',
-          priority: detail.priority ?? 0,
-          goalId: detail.goalId || state.selectedGoalId,
-          ownerMemberId: detail.ownerMemberId || (state.ownerMemberSelected ? state.selectedMemberId : null),
-        })
-      case 'append-ticket-report':
-        return appendWorkspaceTicketReport({
-          workspaceId: detail.workspaceId || state.activeWorkspaceId,
-          ticketId: detail.ticketId || state.selectedTicketId,
-          body: detail.body || '',
-          reportKind: detail.reportKind || 'status',
-        })
-      case 'transition-ticket':
-        return transitionWorkspaceTicket({
-          workspaceId: detail.workspaceId || state.activeWorkspaceId,
-          ticketId: detail.ticketId || state.selectedTicketId,
-          transition: detail.transition || detail.nextStatus || 'review',
-        })
-      case 'toggle-property':
-        await toggleProperty(detail.windowId, detail.memberId)
-        return app
-      case 'save-properties':
-      case 'submit-form': {
-        if (detail.formId === 'accounts-login-form') {
-          return loginAccounts(detail)
-        }
-        if (detail.formId === 'workspace-group-create-form') {
-          return createLocalGroupGroup({
-            ...detail,
-            workspaceId: detail.workspaceId || state.activeWorkspaceId,
-          })
-        }
-        if (detail.formId === 'workspace-member-create-form') {
-          return createLocalGroupMember({
-            ...detail,
-            workspaceId: detail.workspaceId || state.activeWorkspaceId,
-          })
-        }
-        if (detail.formId === 'workspace-runtime-form') {
-          return configureMemberRuntime({
-            ...detail,
-            workspaceId: detail.workspaceId || state.activeWorkspaceId,
-            memberId: detail.memberId || state.selectedMemberId,
-          })
-        }
-        if (detail.formId === 'workspace-binding-form') {
-          return bindMemberSession({
-            ...detail,
-            workspaceId: detail.workspaceId || state.activeWorkspaceId,
-            memberId: detail.memberId || state.selectedMemberId,
-          })
-        }
-        if (detail.formId === 'ticket-report-form') {
-          return createOrReportTicket({
-            workspaceId: detail.workspaceId || state.activeWorkspaceId,
-            title: detail.title || 'Reported ticket',
-            description: detail.description || '',
-            goalId: detail.goalId || state.selectedGoalId,
-            ownerMemberId: detail.ownerMemberId,
-            priority: detail.priority ?? 0,
-          })
-        }
-        if (detail.formId === 'ticket-append-report-form') {
-          return appendWorkspaceTicketReport({
-            workspaceId: detail.workspaceId || state.activeWorkspaceId,
-            ticketId: detail.ticketId || state.selectedTicketId,
-            body: detail.body || '',
-            reportKind: detail.reportKind || 'status',
-          })
-        }
-        const resolvedMemberId = detail.memberId
-          || (detail.windowId ? propertyController.openWindowMemberMap?.get?.(detail.windowId) : null)
-          || state.selectedMemberId
-          || state.members[0]?.memberId
-        if (!resolvedMemberId) {
-          state.lastError = daemonUnavailableError()
-          render()
-          return { ok: false, error: state.lastError }
-        }
-        const stateForMember = propertyController.getMemberState(resolvedMemberId)
-        return saveProperties(resolvedMemberId, stateForMember.draft || detail.patch || {})
-      }
-      case 'cancel-form': {
-        if (detail.windowId) {
-          state.openPropertyByWindow[detail.windowId] = false
-          propertyController.closeWindowProperties(detail.windowId)
-        }
-        render()
-        return app
-      }
-      case 'update-property-draft':
-        propertyController.updateDraft(detail.memberId, detail.patch || {})
-        render()
-        return app
-      case 'toggle-window-overflow':
-      case 'open-overflow':
-        state.overflowOpenByWindow[detail.windowId] = !state.overflowOpenByWindow[detail.windowId]
-        render()
-        return app
-      case 'apply-layout-operation': {
-        const result = await sessionController.applyLayoutOperation(state.activeWorkspaceId, detail.operation || detail)
-        if (result.ok) {
-          state.layout = result.layout
-          if (state.activeWorkspaceId) {
-            ensureWorkspaceEntry(state.activeWorkspaceId).layout = result.layout
-          }
-          notify()
-          render()
-        } else {
-          state.lastError = result.error
-          render()
-        }
-        return result
-      }
-      case 'drag-border':
-        return dispatchAction('apply-layout-operation', { kind: 'dragBorder', ...detail })
-      case 'pan-zoom-preview':
-        return dispatchAction('apply-layout-operation', { kind: 'panZoomPreview', ...detail })
-      case 'preview-zoom-in':
-        return dispatchAction('apply-layout-operation', { kind: 'panZoomPreview', zoomFactor: 1.2 })
-      case 'preview-zoom-out':
-        return dispatchAction('apply-layout-operation', { kind: 'panZoomPreview', zoomFactor: 0.8 })
-      case 'preview-pan-up':
-        return dispatchAction('apply-layout-operation', { kind: 'panZoomPreview', deltaX: 0, deltaY: -24, zoomFactor: 1 })
-      case 'preview-pan-down':
-        return dispatchAction('apply-layout-operation', { kind: 'panZoomPreview', deltaX: 0, deltaY: 24, zoomFactor: 1 })
-      case 'preview-pan-left':
-        return dispatchAction('apply-layout-operation', { kind: 'panZoomPreview', deltaX: -24, deltaY: 0, zoomFactor: 1 })
-      case 'preview-pan-right':
-        return dispatchAction('apply-layout-operation', { kind: 'panZoomPreview', deltaX: 24, deltaY: 0, zoomFactor: 1 })
-      case 'preview-zoom-reset':
-        if (state.layout) {
-          state.layout.previewViewport = { zoom: 1, panX: 0, panY: 0 }
-          await layoutStore.saveLayout(state.layout)
-        }
-        notify()
-        render()
-        return app
-      case 'switch-mobile-mode':
-        await dispatchAction('apply-layout-operation', { kind: 'switchMobileMode', mobileMode: detail.mobileMode || detail.mode || 'preview' })
-        return app
-      case 'focus-prev-member':
-        await dispatchAction('apply-layout-operation', { kind: 'stepMobileFocus', direction: 'prev' })
-        return app
-      case 'focus-next-member':
-        await dispatchAction('apply-layout-operation', { kind: 'stepMobileFocus', direction: 'next' })
-        return app
-      case 'return-to-preview':
-        await dispatchAction('apply-layout-operation', { kind: 'switchMobileMode', mobileMode: 'preview' })
-        return app
-      case 'enter-member-focus': {
-        const memberId = detail.memberId || state.members[0]?.memberId
-        await dispatchAction('apply-layout-operation', { kind: 'enterMemberFocus', memberId })
-        return app
-      }
-      case 'promote-primary': {
-        const result = await dispatchAction('apply-layout-operation', { kind: 'promotePrimary', memberId: detail.memberId })
-        return result
-      }
-      case 'remove-stale-member': {
-        if (detail.memberId) {
-          state.layout = await layoutStore.removeStaleMember('acc-default', state.activeWorkspaceId, detail.memberId, state.members)
-          state.members = state.members.filter((m) => m.memberId !== detail.memberId)
-          state.membersLoadable = { status: 'ready', value: state.members, observedAt: nowIso(), freshness: 'fresh', error: null }
-          if (state.activeWorkspaceId) {
-            const entry = ensureWorkspaceEntry(state.activeWorkspaceId)
-            entry.layout = state.layout
-            entry.members = state.members
-            entry.membersLoadable = state.membersLoadable
-          }
-          notify()
-          render()
-        }
-        return app
-      }
-      case 'send-terminal-input':
-        return sendTerminalInput(detail.memberId, detail.data || '')
-      case 'send-member-message':
-        return sendMessage(detail.memberId || detail.recipientMemberId, detail.body || '', { workspaceId: detail.workspaceId || state.activeWorkspaceId })
-      case 'select-member':
-      case 'toggle-member':
-        if (state.activeWorkspaceId) {
-          const entry = ensureWorkspaceEntry(state.activeWorkspaceId)
-          if (String(entry.selectedMemberId ?? '') !== String(detail.memberId ?? '')) {
-            entry.localGroupScopeEpoch = Number(entry.localGroupScopeEpoch || 0) + 1
-          }
-        }
-        state.selectedMemberId = detail.memberId
-        state.ownerMemberSelected = true
-        if (state.activeWorkspaceId) {
-          const entry = ensureWorkspaceEntry(state.activeWorkspaceId)
-          entry.selectedMemberId = detail.memberId
-          entry.ownerMemberSelected = true
-          if (detail.memberId) {
-            await loadMemberRuntimeProjection(state.activeWorkspaceId, detail.memberId)
-          }
-          if (state.activeRoute === 'board') {
-            const seq = ++entry.requestSeq
-            await loadWorkspaceScopedResources(state.activeWorkspaceId, seq)
-            return app
-          }
-        }
-        render()
-        return app
-      case 'select-goal':
-        state.selectedGoalId = detail.goalId
-        if (state.activeWorkspaceId) {
-          ensureWorkspaceEntry(state.activeWorkspaceId).selectedGoalId = detail.goalId
-        }
-        render()
-        return app
-      case 'select-ticket':
-        state.selectedTicketId = detail.ticketId
-        if (state.activeWorkspaceId) {
-          ensureWorkspaceEntry(state.activeWorkspaceId).selectedTicketId = detail.ticketId
-        }
-        render()
-        return app
-      case 'connect-machine':
-      case 'recover-machine':
-      case 'disconnect-machine':
-        return runMachineConnectionAction(detail.machineId, action)
-      case 'list-machine-sessions':
-        return loadMachineSessions(detail.machineId)
-      case 'logout-accounts':
-        return logoutAccounts()
-      case 'retry-error':
-      case 'retry-form':
-        state.lastError = null
-        if (state.activeWorkspaceId) {
-          const entry = ensureWorkspaceEntry(state.activeWorkspaceId)
-          entry.lastError = null
-          entry.transitionError = null
-        }
-        await loadWorkspaces()
-        await loadBootstrapSurface()
-        await loadWorkspace(state.activeWorkspaceId)
-        render()
-        return app
-      default:
-        return { ok: false, error: normalizeTypedError(new Error(`Unsupported action ${action}`), 'UI_ACTION_UNSUPPORTED') }
+    const plan = SHELL_ACTION_DISPATCH_CHIP.run(policy, {
+      action,
+      detail,
+      activeWorkspaceId: state.activeWorkspaceId,
+      selectedMemberId: state.selectedMemberId,
+      selectedGoalId: state.selectedGoalId,
+      selectedTicketId: state.selectedTicketId,
+      ownerMemberSelected: state.ownerMemberSelected,
+    })
+    const handler = actionHandlers[plan.handlerKey] || actionHandlers.unsupported_action
+    return handler(plan)
+  }
+
+  function detachRootListeners(root, win) {
+    if (!root) return
+    if (root.__ztermV2Handler) root.removeEventListener('click', root.__ztermV2Handler)
+    if (root.__ztermV2InputHandler) root.removeEventListener('input', root.__ztermV2InputHandler)
+    if (root.__ztermV2PointerDownHandler) root.removeEventListener('pointerdown', root.__ztermV2PointerDownHandler)
+    if (win && root.__ztermV2ResizeHandler) {
+      win.removeEventListener('resize', root.__ztermV2ResizeHandler)
+      win.removeEventListener('orientationchange', root.__ztermV2ResizeHandler)
     }
+    if (win && root.__ztermV2HashHandler) win.removeEventListener('hashchange', root.__ztermV2HashHandler)
   }
 
   function attachRoot(root) {
@@ -3237,34 +1796,13 @@ export function createWebUIApp({
     const doc = root.ownerDocument || globalThis.document
     state.document = doc
     const win = doc?.defaultView || (typeof window !== 'undefined' ? window : null)
-    if (win && typeof win.innerWidth === 'number' && win.innerWidth > 0 && viewportWidth === null) {
-      state.viewportWidth = win.innerWidth
-    }
-    if (win && typeof win.innerHeight === 'number' && win.innerHeight > 0 && viewportHeight === null) {
-      state.viewportHeight = win.innerHeight
-    }
-    if (win?.navigator?.userAgent && userAgent === null) {
-      state.userAgent = win.navigator.userAgent
-    }
-    state.viewportMode = computeViewportMode({
-      width: state.viewportWidth,
-      height: state.viewportHeight,
-      userAgent: state.userAgent,
-    })
-
+    if (win && typeof win.innerWidth === 'number' && win.innerWidth > 0 && viewportWidth === null) state.viewportWidth = win.innerWidth
+    if (win && typeof win.innerHeight === 'number' && win.innerHeight > 0 && viewportHeight === null) state.viewportHeight = win.innerHeight
+    if (win?.navigator?.userAgent && userAgent === null) state.userAgent = win.navigator.userAgent
+    state.viewportMode = computeViewportMode({ width: state.viewportWidth, height: state.viewportHeight, userAgent: state.userAgent }, policy)
     render()
     if (!doc) return
-
-    if (root.__ztermV2Handler) root.removeEventListener('click', root.__ztermV2Handler)
-    if (root.__ztermV2InputHandler) root.removeEventListener('input', root.__ztermV2InputHandler)
-    if (root.__ztermV2PointerDownHandler) root.removeEventListener('pointerdown', root.__ztermV2PointerDownHandler)
-    if (win && root.__ztermV2ResizeHandler) {
-      win.removeEventListener('resize', root.__ztermV2ResizeHandler)
-      win.removeEventListener('orientationchange', root.__ztermV2ResizeHandler)
-    }
-    if (win && root.__ztermV2HashHandler) {
-      win.removeEventListener('hashchange', root.__ztermV2HashHandler)
-    }
+    detachRootListeners(root, win)
 
     const resolveAttr = (element, attrName) => {
       const direct = element.getAttribute?.(attrName)
@@ -3279,55 +1817,10 @@ export function createWebUIApp({
       const action = target.getAttribute('data-action')
       const detail = {}
       for (const attr of ['windowId', 'memberId', 'workspaceId', 'route', 'ticketId', 'goalId', 'machineId', 'mode', 'mobileMode', 'formId', 'filter', 'status', 'transition']) {
-        const key = attr.replace(/[A-Z]/g, (match) => `-${match.toLowerCase()}`)
-        const value = resolveAttr(target, `data-${key}`)
+        const value = resolveAttr(target, `data-${attr.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`)
         if (value != null) detail[attr] = value
       }
-      if (action === 'submit-form' && detail.formId === 'ticket-report-form') {
-        const formEl = target.closest?.('form') || root.querySelector?.('#ticket-report-form')
-        detail.title = formEl?.querySelector?.('[name="ticketTitle"]')?.value || ''
-        detail.description = formEl?.querySelector?.('[name="ticketDescription"]')?.value || ''
-        detail.goalId = formEl?.querySelector?.('[name="ticketGoalId"]')?.value || ''
-        detail.ownerMemberId = formEl?.querySelector?.('[name="ticketOwnerMemberId"]')?.value || ''
-        detail.priority = Number(formEl?.querySelector?.('[name="ticketPriority"]')?.value || 0)
-      }
-      if (action === 'submit-form' && detail.formId === 'accounts-login-form') {
-        const formEl = target.closest?.('form') || root.querySelector?.('#accounts-login-form')
-        detail.loginName = formEl?.querySelector?.('[name="loginName"]')?.value || ''
-        detail.credential = formEl?.querySelector?.('[name="credential"]')?.value || ''
-      }
-      if (action === 'submit-form' && detail.formId === 'ticket-append-report-form') {
-        const formEl = target.closest?.('form') || root.querySelector?.('#ticket-append-report-form')
-        detail.body = formEl?.querySelector?.('[name="ticketReportBody"]')?.value || ''
-        detail.reportKind = formEl?.querySelector?.('[name="ticketReportKind"]')?.value || 'status'
-      }
-      if (action === 'create-workspace-goal') {
-        const formEl = target.closest?.('form') || root.querySelector?.('#board-goal-form')
-        detail.title = formEl?.querySelector?.('[name="goalTitle"]')?.value || ''
-        detail.ownerMemberId = formEl?.querySelector?.('[name="goalOwnerMemberId"]')?.value || ''
-      }
-      if (action === 'submit-form' && detail.formId === 'workspace-group-create-form') {
-        const formEl = target.closest?.('form') || root.querySelector?.('#workspace-group-create-form')
-        detail.name = formEl?.querySelector?.('[name="groupName"]')?.value || ''
-        detail.parentGroupId = formEl?.querySelector?.('[name="groupParentId"]')?.value || null
-      }
-      if (action === 'submit-form' && detail.formId === 'workspace-member-create-form') {
-        const formEl = target.closest?.('form') || root.querySelector?.('#workspace-member-create-form')
-        detail.name = formEl?.querySelector?.('[name="memberName"]')?.value || ''
-        detail.groupId = formEl?.querySelector?.('[name="memberGroupId"]')?.value || ''
-      }
-      if (action === 'submit-form' && detail.formId === 'workspace-runtime-form') {
-        const formEl = target.closest?.('form') || root.querySelector?.('#workspace-runtime-form')
-        detail.machineId = formEl?.querySelector?.('[name="runtimeMachineId"]')?.value || ''
-        detail.hostKind = formEl?.querySelector?.('[name="runtimeHostKind"]')?.value || ''
-        detail.agentKind = formEl?.querySelector?.('[name="runtimeAgentKind"]')?.value || ''
-        detail.launchProfileRef = formEl?.querySelector?.('[name="runtimeLaunchProfileRef"]')?.value || ''
-      }
-      if (action === 'submit-form' && detail.formId === 'workspace-binding-form') {
-        const formEl = target.closest?.('form') || root.querySelector?.('#workspace-binding-form')
-        detail.sessionId = formEl?.querySelector?.('[name="bindingSessionId"]')?.value || ''
-        detail.anchor = formEl?.querySelector?.('[name="bindingAnchor"]')?.value || ''
-      }
+      extractFormSubmissionDetail(action, detail, target, root, policy)
       event.preventDefault?.()
       void dispatchAction(action, detail)
     }
@@ -3356,20 +1849,14 @@ export function createWebUIApp({
       const windowId = resolveAttr(handle, 'data-window-id') || (splitter === 'vertical-main' ? 'window-primary' : null)
       const rowIndex = Number(resolveAttr(handle, 'data-row-index') ?? 0)
       event.preventDefault?.()
-
       const onPointerUp = (upEvent) => {
         doc.removeEventListener('pointerup', onPointerUp)
         const deltaX = (upEvent.clientX ?? startX) - startX
         const deltaY = (upEvent.clientY ?? startY) - startY
         if (Math.abs(deltaX) > 1 || Math.abs(deltaY) > 1) {
           void dispatchAction('drag-border', {
-            windowId,
-            edge: splitter === 'horizontal-peer-row' ? 's' : edge,
-            rowIndex,
-            deltaX,
-            deltaY,
-            containerWidth: state.viewportWidth || 1280,
-            containerHeight: state.viewportHeight || 760,
+            windowId, edge: splitter === 'horizontal-peer-row' ? 's' : edge, rowIndex, deltaX, deltaY,
+            containerWidth: state.viewportWidth || 1280, containerHeight: state.viewportHeight || 760,
           })
         }
       }
@@ -3378,27 +1865,18 @@ export function createWebUIApp({
 
     const onWindowResize = () => {
       if (!win) return
-      const nextW = typeof win.innerWidth === 'number' && win.innerWidth > 0 ? win.innerWidth : state.viewportWidth
-      const nextH = typeof win.innerHeight === 'number' && win.innerHeight > 0 ? win.innerHeight : state.viewportHeight
       setViewport({
-        width: nextW,
-        height: nextH,
+        width: typeof win.innerWidth === 'number' && win.innerWidth > 0 ? win.innerWidth : state.viewportWidth,
+        height: typeof win.innerHeight === 'number' && win.innerHeight > 0 ? win.innerHeight : state.viewportHeight,
         userAgent: win.navigator?.userAgent ?? state.userAgent,
       })
     }
 
     const onHashChange = () => {
       if (suppressHashListener || !win?.location) return
-      const parsed = parseNavigationTarget(win.location.hash, {
-        fallbackRoute: state.activeRoute,
-        fallbackWorkspaceId: state.activeWorkspaceId,
-      })
-      if (parsed.explicitWorkspace) {
-        state.explicitRequestedWorkspaceId = parsed.workspaceId
-      }
-      void navigate(win.location.hash, {
-        workspaceId: parsed.explicitWorkspace ? parsed.workspaceId : state.activeWorkspaceId,
-      })
+      const parsed = parseNavigationTarget(win.location.hash, { fallbackRoute: state.activeRoute, fallbackWorkspaceId: state.activeWorkspaceId })
+      if (parsed.explicitWorkspace) state.explicitRequestedWorkspaceId = parsed.workspaceId
+      void navigate(win.location.hash, { workspaceId: parsed.explicitWorkspace ? parsed.workspaceId : state.activeWorkspaceId })
     }
 
     root.addEventListener('click', onClick)
@@ -3449,21 +1927,8 @@ export function createWebUIApp({
       clearPendingFrameWatches()
       unsubscribeTerminalStatus?.()
       const win = state.document?.defaultView || (typeof window !== 'undefined' ? window : null)
-      if (state.mountedRoot && state.document) {
-        if (state.mountedRoot.__ztermV2Handler) state.mountedRoot.removeEventListener('click', state.mountedRoot.__ztermV2Handler)
-        if (state.mountedRoot.__ztermV2InputHandler) state.mountedRoot.removeEventListener('input', state.mountedRoot.__ztermV2InputHandler)
-        if (state.mountedRoot.__ztermV2PointerDownHandler) state.mountedRoot.removeEventListener('pointerdown', state.mountedRoot.__ztermV2PointerDownHandler)
-        if (win && state.mountedRoot.__ztermV2ResizeHandler) {
-          win.removeEventListener('resize', state.mountedRoot.__ztermV2ResizeHandler)
-          win.removeEventListener('orientationchange', state.mountedRoot.__ztermV2ResizeHandler)
-        }
-        if (win && state.mountedRoot.__ztermV2HashHandler) {
-          win.removeEventListener('hashchange', state.mountedRoot.__ztermV2HashHandler)
-        }
-      }
-      for (const stash of terminalStashByMemberId.values()) {
-        stash.remove()
-      }
+      if (state.mountedRoot && state.document) detachRootListeners(state.mountedRoot, win)
+      for (const stash of terminalStashByMemberId.values()) stash.remove()
       terminalStashByMemberId.clear()
       listeners.clear()
     },

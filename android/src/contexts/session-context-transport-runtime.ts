@@ -52,9 +52,12 @@ import {
 } from '@zterm/shared/protocol';
 import {
   SESSION_MUX_CHANNEL_OPENED_CHIPS,
+  MUX_CHANNEL_OPENED_ADMISSION_TABLE,
   SESSION_MUX_OPEN_INTENT_CHIPS,
+  MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE,
   SESSION_MUX_OPEN_INTENT_ERROR_MESSAGE_TABLE,
   SESSION_MUX_READY_DISPATCH_CHIPS,
+  MUX_READY_CHANNEL_DISPATCH_GATE_TABLE,
   type SessionMuxOpenIntentFailureReason,
 } from './session-transport-mux-chips';
 
@@ -147,7 +150,7 @@ export function buildSessionMuxChannelOpenFrame(options: {
 }) {
   const geometry = options.geometry || null;
   const expectedSessionIdentity = options.host?.expectedSessionIdentity;
-  const intentAdmission = SESSION_MUX_OPEN_INTENT_CHIPS.run(undefined, {
+  const intentAdmission = SESSION_MUX_OPEN_INTENT_CHIPS.run(MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE, {
     terminalBackend: options.host?.terminalBackend,
     expectedSessionIdentity,
   });
@@ -412,7 +415,7 @@ export function handleTargetMuxServerFrameRuntime(options: {
       const currentChannel = sessionId ? readCurrentChannel(sessionId) : null;
       const sessionHost = sessionId ? options.readSessionTransportHost?.(sessionId) : null;
       const expectedSessionIdentity = sessionHost?.expectedSessionIdentity;
-      const openedAdmission = SESSION_MUX_CHANNEL_OPENED_CHIPS.run(undefined, {
+      const openedAdmission = SESSION_MUX_CHANNEL_OPENED_CHIPS.run(MUX_CHANNEL_OPENED_ADMISSION_TABLE, {
         sessionId,
         expectedSessionIdentity,
         terminalBackend: sessionHost?.terminalBackend,
@@ -653,7 +656,7 @@ export function bindTargetMuxTransportSocketLifecycleRuntime(options: {
               prioritySessionId.trim(),
             )
           : [];
-        const readyDecision = SESSION_MUX_READY_DISPATCH_CHIPS.run(undefined, {
+        const readyDecision = SESSION_MUX_READY_DISPATCH_CHIPS.run(MUX_READY_CHANNEL_DISPATCH_GATE_TABLE, {
           prioritySessionId,
           openingChannelSessionIds: openingChannels.map((channel) => channel.sessionId),
         });

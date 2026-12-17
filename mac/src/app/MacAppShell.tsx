@@ -107,6 +107,20 @@ import {
 import { MacSettingsMenu } from './workspace/MacSettingsMenu';
 import { MacStartupRestoreModal } from './workspace/MacStartupRestoreModal';
 import { MinimalIcon } from '../components/MinimalIcon';
+import {
+  decideMacShellDraftSaveRoute,
+  MAC_SHELL_DRAFT_SAVE_ROUTE_TABLE,
+  decideMacShellOtaCheckOutcome,
+  MAC_SHELL_OTA_CHECK_OUTCOME_TABLE,
+  decideMacShellOtaProgress,
+  MAC_SHELL_OTA_PROGRESS_TABLE,
+  decideMacShellRestoreDisposition,
+  MAC_SHELL_RESTORE_DISPOSITION_TABLE,
+  MAC_SHELL_SHARED_WORKSPACE_ROUTE_CHIPS,
+  MAC_SHELL_SHARED_WORKSPACE_ROUTE_TABLE,
+  MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS,
+  MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE,
+} from '../operators/mac-app-shell-policy';
 
 interface MacAppShellProps {
   windowId?: string;
@@ -160,38 +174,22 @@ function resolveTabRuntimeEnsureTarget(
   tab: MacWorkbenchTab | null,
   hosts: Host[],
 ): MacRuntimeEnsureTarget | null {
-  if (!tab) {
-    return null;
+  const runtimeKey = tab ? resolveTabRuntimeKey(tab, hosts) : null;
+  const sessionName = tab?.kind === 'local-tmux' ? resolveLocalTmuxSessionName(tab) : '';
+  const target = tab && (tab.kind === 'connection' || tab.kind === 'remote-stream') ? resolveTabTarget(tab, hosts) : null;
+  const plan = MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS.run(MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE, {
+    tabKind: tab?.kind ?? null,
+    hasRuntimeKey: Boolean(runtimeKey),
+    hasLocalTmuxSession: Boolean(sessionName),
+    hasRemoteTarget: Boolean(target),
+  });
+  if (plan.action === 'admit-local-tmux' && tab && runtimeKey) {
+    return { kind: 'local-tmux', runtimeKey, sessionName, title: tab.title };
   }
-  const runtimeKey = resolveTabRuntimeKey(tab, hosts);
-  if (!runtimeKey) {
-    return null;
+  if ((plan.action === 'admit-remote-control-only' || plan.action === 'admit-remote-terminal') && runtimeKey && target && plan.connectionPlane) {
+    return { kind: 'remote', runtimeKey, target, connectionPlane: plan.connectionPlane };
   }
-  if (tab.kind === 'local-tmux') {
-    const sessionName = resolveLocalTmuxSessionName(tab);
-    if (!sessionName) {
-      return null;
-    }
-    return {
-      kind: 'local-tmux',
-      runtimeKey,
-      sessionName,
-      title: tab.title,
-    };
-  }
-  if (tab.kind !== 'connection' && tab.kind !== 'remote-stream') {
-    return null;
-  }
-  const target = resolveTabTarget(tab, hosts);
-  if (!target) {
-    return null;
-  }
-  return {
-    kind: 'remote',
-    runtimeKey,
-    target,
-    connectionPlane: tab.kind === 'remote-stream' ? 'control-only' : 'terminal',
-  };
+  return null;
 }
 
 function resolveWorkbenchRuntimeEnsureTargets(
@@ -335,37 +333,7 @@ interface MacOtaProgressSample {
   readonly percent?: number;
 }
 
-const MAC_OTA_INSTALL_PHASE_TABLE: Readonly<
-  Record<
-    MacOtaProgressPhase,
-    {
-      readonly formatLabel: (p: MacOtaProgressSample) => string;
-      readonly toFsmEvent: (p: MacOtaProgressSample) => Parameters<typeof applyAppUpdateOtaEvent>[1] | null;
-    }
-  >
-> = {
-  downloading: {
-    formatLabel: (p) =>
-      typeof p.percent === 'number'
-        ? `下载中 ${p.percent}%`
-        : p.receivedBytes
-          ? `下载中 ${(p.receivedBytes / (1024 * 1024)).toFixed(1)}MB`
-          : '下载中…',
-    toFsmEvent: (p) => (typeof p.percent === 'number' ? { type: 'DOWNLOAD_PROGRESS', percent: p.percent } : null),
-  },
-  extracting: {
-    formatLabel: () => '解压中…',
-    toFsmEvent: () => ({ type: 'DOWNLOAD_COMPLETE' }),
-  },
-  installing: {
-    formatLabel: () => '安装中…',
-    toFsmEvent: () => ({ type: 'EXTRACT_COMPLETE' }),
-  },
-  restarting: {
-    formatLabel: () => '正在自动重启…',
-    toFsmEvent: () => ({ type: 'INSTALL_COMPLETE' }),
-  },
-};
+
 
 export function MacAppShell(props: MacAppShellProps) {
   const {
@@ -416,8 +384,15 @@ export function MacAppShell(props: MacAppShellProps) {
     const defaultProfile = resolveDefaultMacLayoutProfile(profiles, prefs);
     const initialWb = defaultProfile ? applyMacLayoutProfileToWorkbench(base, defaultProfile) : base;
     const items = extractRestorableItems(initialWb, hosts, prefs);
-    if (items.length === 0) return new Set();
-    if (shouldPromptStartupRestore(items, prefs) || prefs.startupRestoreMode === 'manual') {
+    const disposition = decideMacShellRestoreDisposition(MAC_SHELL_RESTORE_DISPOSITION_TABLE,
+      {
+        restorableCount: items.length,
+        shouldPrompt: shouldPromptStartupRestore(items, prefs),
+        startupRestoreMode: prefs.startupRestoreMode,
+      },
+    );
+    if (disposition === 'clear-empty-restore') return new Set();
+    if (disposition === 'pause-all-and-prompt' || disposition === 'pause-all-silent') {
       return new Set(items.map((i) => i.tabId));
     }
     return resolvePausedTabIds(items, new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId)));
@@ -548,10 +523,15 @@ export function MacAppShell(props: MacAppShellProps) {
       if (!runtimeRegistry.getRuntime(target.runtimeKey)) {
         createdAny = true;
       }
-      const connect = Boolean(
-        (!activeTabPaused && activeRuntimeEnsureTarget && target.runtimeKey === activeRuntimeEnsureTarget.runtimeKey)
-        || visibleStreamRuntimeKeys.has(target.runtimeKey),
-      );
+      const { shouldConnect: connect } = MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS.run(MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE, {
+        tabKind: target.kind === 'local-tmux' ? 'local-tmux' : 'connection',
+        hasRuntimeKey: true,
+        hasLocalTmuxSession: true,
+        hasRemoteTarget: true,
+        activeTabPaused,
+        isActiveTarget: Boolean(activeRuntimeEnsureTarget && target.runtimeKey === activeRuntimeEnsureTarget.runtimeKey),
+        isVisibleStream: visibleStreamRuntimeKeys.has(target.runtimeKey),
+      });
       recordAlphaP0RuntimeEnsureDecision(target, connect);
       runtimeRegistry.ensureRuntime(target, { connect });
     });
@@ -609,48 +589,35 @@ export function MacAppShell(props: MacAppShellProps) {
     }));
   };
 
-  const handleTogglePinServer = (serverId: string, pinned: boolean) => {
-    const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
-    if (!server) return;
+  const upsertDirectoryServerHost = (server: (typeof serverDirectoryProjection.servers)[number], patch: { name?: string; pinned?: boolean }) => {
     if (server.primaryHostId) {
-      updateHost(server.primaryHostId, { pinned });
+      updateHost(server.primaryHostId, patch);
       return;
     }
     addHost({
-      name: server.name,
+      name: patch.name ?? server.name,
       bridgeHost: server.targetHost,
       bridgePort: server.targetPort,
       sessionName: server.sessions[0]?.sessionName || 'main',
       authToken: server.authToken || '',
       authType: 'password',
       tags: [],
-      pinned,
+      pinned: patch.pinned ?? server.pinned,
     });
+  };
+
+  const handleTogglePinServer = (serverId: string, pinned: boolean) => {
+    const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
+    if (server) upsertDirectoryServerHost(server, { pinned });
   };
 
   const handleRenameServer = (serverId: string, nextName: string) => {
     const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
     if (!server) return;
     setBridgeSettings((current) => upsertBridgeServer(current, {
-      name: nextName,
-      targetHost: server.targetHost,
-      targetPort: server.targetPort,
-      authToken: server.authToken,
+      name: nextName, targetHost: server.targetHost, targetPort: server.targetPort, authToken: server.authToken,
     }));
-    if (server.primaryHostId) {
-      updateHost(server.primaryHostId, { name: nextName });
-      return;
-    }
-    addHost({
-      name: nextName,
-      bridgeHost: server.targetHost,
-      bridgePort: server.targetPort,
-      sessionName: server.sessions[0]?.sessionName || 'main',
-      authToken: server.authToken || '',
-      authType: 'password',
-      tags: [],
-      pinned: server.pinned,
-    });
+    upsertDirectoryServerHost(server, { name: nextName });
   };
 
   const openUnifiedRemoteStream = (target: EditableHost, persistedHostId?: string) => {
@@ -698,7 +665,14 @@ export function MacAppShell(props: MacAppShellProps) {
         const checking = base.state === 'CHECKING'
           ? base
           : applyAppUpdateOtaEvent(base, { type: 'CHECK_START' }, { nowMs }).memory;
-        if (res.status === 'update-available' && res.latest) {
+        const checkAction = decideMacShellOtaCheckOutcome(MAC_SHELL_OTA_CHECK_OUTCOME_TABLE,
+          {
+            status: res.status,
+            hasLatestPackage: Boolean(res.latest),
+            manual,
+          },
+        );
+        if (checkAction === 'apply-check-available' && res.latest) {
           return applyAppUpdateOtaEvent(
             checking,
             {
@@ -710,10 +684,11 @@ export function MacAppShell(props: MacAppShellProps) {
             { nowMs },
           ).memory;
         }
-        if (manual) {
-          return res.status === 'error'
-            ? applyAppUpdateOtaEvent(checking, { type: 'FAIL', message: res.error || '检查更新失败' }, { nowMs }).memory
-            : applyAppUpdateOtaEvent(checking, { type: 'CHECK_UP_TO_DATE' }, { nowMs }).memory;
+        if (checkAction === 'apply-fail') {
+          return applyAppUpdateOtaEvent(checking, { type: 'FAIL', message: res.error || '检查更新失败' }, { nowMs }).memory;
+        }
+        if (checkAction === 'apply-up-to-date') {
+          return applyAppUpdateOtaEvent(checking, { type: 'CHECK_UP_TO_DATE' }, { nowMs }).memory;
         }
         return base;
       });
@@ -745,32 +720,31 @@ export function MacAppShell(props: MacAppShellProps) {
   const handleSharedWorkspace = async (action: 'save' | 'restore') => {
     try {
       const storage = resolveDefaultBrowserStorage();
-      if (!storage) {
-        setSharedWorkspaceStatus('当前环境不支持本地存储。');
+      const profile = storage && action === 'restore' ? loadWorkspaceProfile(storage) : null;
+      const route = MAC_SHELL_SHARED_WORKSPACE_ROUTE_CHIPS.run(MAC_SHELL_SHARED_WORKSPACE_ROUTE_TABLE, {
+        action,
+        hasStorage: Boolean(storage),
+        hasSavedProfile: Boolean(profile),
+      });
+      if (route.routeAction === 'reject-no-storage' || route.routeAction === 'reject-missing-profile') {
+        setSharedWorkspaceStatus(route.statusMessage);
         return;
       }
-      if (action === 'save') {
+      if (route.routeAction === 'export-and-save-profile' && storage) {
         const record = createWorkspaceRecordFromWorkbenchState(workbench, { windowId, hosts });
         saveWorkspaceProfile(storage, exportMacWorkbenchProfile(record, hosts));
-        setSharedWorkspaceStatus('已保存当前应用标签页的共享工作台。');
-        return;
-      }
-      const profile = loadWorkspaceProfile(storage);
-      if (!profile) {
-        setSharedWorkspaceStatus('还没有已保存的共享工作台。');
+        setSharedWorkspaceStatus(route.statusMessage);
         return;
       }
       setRestoringSharedWorkspace(true);
-      const restored = await restoreMacWorkbenchProfile(profile, hosts, () => {
+      const restored = await restoreMacWorkbenchProfile(profile!, hosts, () => {
         if (!window.ztermMac?.localTmux) throw new Error('Local tmux is unavailable.');
         return window.ztermMac.localTmux.listSessions();
       });
-      if (workbenchRef.current !== workbench) {
-        throw new Error('当前工作台在恢复期间已更改。');
-      }
+      if (workbenchRef.current !== workbench) throw new Error('当前工作台在恢复期间已更改。');
       const next = { ...workbench, ...restored };
       setWorkbench({ ...next, ...ensureAppTabs(next) });
-      setSharedWorkspaceStatus('已恢复当前应用标签页的共享工作台。');
+      setSharedWorkspaceStatus(route.statusMessage);
     } catch (error) {
       setSharedWorkspaceStatus(error instanceof Error ? error.message : String(error));
     } finally {
@@ -784,31 +758,26 @@ export function MacAppShell(props: MacAppShellProps) {
     const nextWb = applyMacLayoutProfileToWorkbench(workbench, target);
     setWorkbench(nextWb);
     const items = extractRestorableItems(nextWb, hosts, appPreferences);
-    if (items.length === 0) {
+    const restoreDisposition = decideMacShellRestoreDisposition(MAC_SHELL_RESTORE_DISPOSITION_TABLE,
+      {
+        restorableCount: items.length,
+        shouldPrompt: items.length > 0 && shouldPromptStartupRestore(items, appPreferences),
+        startupRestoreMode: appPreferences.startupRestoreMode,
+      },
+    );
+    if (restoreDisposition === 'clear-empty-restore') {
       setPausedTabIds(new Set());
       setStartupRestoreItems([]);
-      return;
+    } else if (restoreDisposition === 'pause-all-and-prompt') {
+      setPausedTabIds(new Set(items.map((i) => i.tabId)));
+      setStartupRestoreItems(items);
+    } else if (restoreDisposition === 'pause-all-silent') {
+      setPausedTabIds(new Set(items.map((i) => i.tabId)));
+      setStartupRestoreItems([]);
+    } else {
+      setPausedTabIds(resolvePausedTabIds(items, new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId))));
+      setStartupRestoreItems([]);
     }
-    const restoreDecision = shouldPromptStartupRestore(items, appPreferences)
-      ? 'prompt'
-      : appPreferences.startupRestoreMode === 'manual'
-        ? 'pause-all'
-        : 'auto-checked';
-    const restoreDecisionHandlers: Record<typeof restoreDecision, () => void> = {
-      prompt: () => {
-        setPausedTabIds(new Set(items.map((i) => i.tabId)));
-        setStartupRestoreItems(items);
-      },
-      'pause-all': () => {
-        setPausedTabIds(new Set(items.map((i) => i.tabId)));
-        setStartupRestoreItems([]);
-      },
-      'auto-checked': () => {
-        setPausedTabIds(resolvePausedTabIds(items, new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId))));
-        setStartupRestoreItems([]);
-      },
-    };
-    restoreDecisionHandlers[restoreDecision]();
   };
 
   const handleUpdatePreferences = (next: MacAppPreferences) => {
@@ -987,24 +956,33 @@ export function MacAppShell(props: MacAppShellProps) {
       pinned: Boolean(draft.pinned),
     };
 
-    if (!normalized.bridgeHost || !normalized.sessionName) {
+    const saveAction = decideMacShellDraftSaveRoute(MAC_SHELL_DRAFT_SAVE_ROUTE_TABLE,
+      {
+        bridgeHost: normalized.bridgeHost,
+        sessionName: normalized.sessionName,
+        editingHostId,
+        connectAfterSave: Boolean(connectAfterSave),
+      },
+    );
+    if (saveAction === 'reject-missing-endpoint') {
       return;
     }
 
     rememberTarget(normalized);
 
-    if (editingHostId) {
+    if (saveAction === 'update-host-and-open-connection' && editingHostId) {
       updateHost(editingHostId, normalized);
-      if (connectAfterSave) {
-        setWorkbench((current) => openConnectionInWorkbench(current, normalized, { persistedHostId: editingHostId }));
-      } else {
-        setWorkbench((current) => setLauncherOpen(current, false));
-      }
+      setWorkbench((current) => openConnectionInWorkbench(current, normalized, { persistedHostId: editingHostId }));
+      return;
+    }
+    if (saveAction === 'update-host-and-close-launcher' && editingHostId) {
+      updateHost(editingHostId, normalized);
+      setWorkbench((current) => setLauncherOpen(current, false));
       return;
     }
 
     const saved = addHost(normalized);
-    if (connectAfterSave) {
+    if (saveAction === 'create-host-and-open-connection') {
       setWorkbench((current) => openConnectionInWorkbench(current, toEditableHost(saved), { persistedHostId: saved.id }));
       return;
     }
@@ -1125,21 +1103,14 @@ export function MacAppShell(props: MacAppShellProps) {
                     onBlur={() => {
                       const next = renamingAppTabTitle.trim();
                       setRenamingAppTabId(null);
-                      if (next) {
-                        setWorkbench((current) => renameAppTab(current, appTab.id, next));
-                      }
+                      if (next) setWorkbench((current) => renameAppTab(current, appTab.id, next));
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
+                      if (e.key === 'Enter' || e.key === 'Escape') {
                         e.preventDefault();
-                        const next = renamingAppTabTitle.trim();
+                        const next = e.key === 'Enter' ? renamingAppTabTitle.trim() : '';
                         setRenamingAppTabId(null);
-                        if (next) {
-                          setWorkbench((current) => renameAppTab(current, appTab.id, next));
-                        }
-                      } else if (e.key === 'Escape') {
-                        e.preventDefault();
-                        setRenamingAppTabId(null);
+                        if (next) setWorkbench((current) => renameAppTab(current, appTab.id, next));
                       }
                     }}
                     style={{
@@ -1299,13 +1270,40 @@ export function MacAppShell(props: MacAppShellProps) {
                     setMacOtaMemory(startRes.memory);
                     setMacOtaProgressLabel('连接下载…');
                     const offProgress = updater.onProgress?.((p) => {
-                      const spec = MAC_OTA_INSTALL_PHASE_TABLE[p.phase];
-                      if (!spec) return;
+                      if (
+                        p.phase !== 'downloading'
+                        && p.phase !== 'extracting'
+                        && p.phase !== 'installing'
+                        && p.phase !== 'restarting'
+                      ) {
+                        return;
+                      }
+                      const projection = decideMacShellOtaProgress(MAC_SHELL_OTA_PROGRESS_TABLE,
+                        {
+                          phase: p.phase,
+                          percent: p.percent,
+                          receivedBytes: p.receivedBytes,
+                        },
+                      );
                       const nowMs = Date.now();
-                      setMacOtaProgressLabel(spec.formatLabel(p));
-                      const ev = spec.toFsmEvent(p);
-                      if (ev) {
-                        setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, ev, { nowMs }).memory);
+                      setMacOtaProgressLabel(projection.label);
+                      if (projection.fsmEventKind === 'DOWNLOAD_PROGRESS' && projection.percent !== null) {
+                        setMacOtaMemory((prev) =>
+                          applyAppUpdateOtaEvent(
+                            prev,
+                            { type: 'DOWNLOAD_PROGRESS', percent: projection.percent! },
+                            { nowMs },
+                          ).memory,
+                        );
+                      } else if (
+                        projection.fsmEventKind === 'DOWNLOAD_COMPLETE'
+                        || projection.fsmEventKind === 'EXTRACT_COMPLETE'
+                        || projection.fsmEventKind === 'INSTALL_COMPLETE'
+                      ) {
+                        const kind = projection.fsmEventKind;
+                        setMacOtaMemory((prev) =>
+                          applyAppUpdateOtaEvent(prev, { type: kind }, { nowMs }).memory,
+                        );
                       }
                     });
                     void updater.installUpdate(macOtaMemory.packageUrl).then((res) => {

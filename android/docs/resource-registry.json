@@ -1910,7 +1910,7 @@
       "canonical_docs": [
         "docs/resource-map.md",
         "docs/architecture.md",
-        "docs/dagpipe/daemon-connection-channel-catalog.graph.json"
+        "docs/dagpipe/android-phase2-route-catalog-design.md"
       ],
       "capability_gaps": [
         "Source adapter is implemented; installed restricted-service-PATH catalog/output/input/stale/reconnect acceptance requires separate runtime evidence. No implicit tmux fallback."
@@ -4282,8 +4282,7 @@
       ],
       "canonical_docs": [
         "docs/resource-map.md",
-        "docs/decisions/2026-10-28-cli-cross-machine-messaging.md",
-        "docs/dagpipe/daemon-app-messaging.graph.json"
+        "docs/decisions/2026-10-28-cli-cross-machine-messaging.md"
       ]
     },
     {

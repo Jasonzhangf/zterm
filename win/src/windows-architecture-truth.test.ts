@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_WINDOWS_REMOTE_ACCESS_POLICY,
+  WINDOWS_REMOTE_ACCESS_CLIENT_CHIP,
+} from './operators/workspace-target-chips';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
@@ -8,7 +12,7 @@ const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
 describe('windows desktop shell architecture truth', () => {
   it('binds real Electron/preload/renderer entries and the shared renderer', () => {
     expect(read('electron/main.ts')).toContain('new BrowserWindow');
-    expect(read('electron/main.ts')).toContain("preload.cjs");
+    expect(read('electron/main.ts')).toContain('preload.cjs');
     expect(read('electron/preload.cts')).toContain("exposeInMainWorld('ztermWindows'");
     expect(read('src/main.tsx')).toContain('<WindowsDesktopApp />');
     expect(read('src/WindowsDesktopApp.tsx')).toContain('MacTerminalView');
@@ -20,7 +24,16 @@ describe('windows desktop shell architecture truth', () => {
   });
 
   it('does not import Mac IPC, local tmux, daemon, mirror, or renderer copies', () => {
-    const source = [read('electron/main.ts'), read('electron/preload.cts'), read('electron/windows-file-system.ts'), read('src/WindowsDesktopApp.tsx'), read('src/WindowsFileBrowserPanel.tsx'), read('src/windows-terminal-session.ts'), read('src/windows-workspace.ts'), read('src/windows-terminal-registry.ts')].join('\n');
+    const source = [
+      read('electron/main.ts'),
+      read('electron/preload.cts'),
+      read('electron/windows-file-system.ts'),
+      read('src/WindowsDesktopApp.tsx'),
+      read('src/WindowsFileBrowserPanel.tsx'),
+      read('src/windows-terminal-session.ts'),
+      read('src/windows-workspace.ts'),
+      read('src/windows-terminal-registry.ts'),
+    ].join('\n');
     expect(source).not.toContain('ztermMac');
     expect(source).not.toContain('local-tmux');
     expect(source).not.toContain('src/server');
@@ -50,7 +63,6 @@ describe('windows desktop shell architecture truth', () => {
     const nodeBuiltins = new Set(['url', 'path', 'fs', 'fs/promises', 'crypto', 'os']);
     const runtimePackages = specifiers
       .filter((specifier) => !specifier.startsWith('.') && !specifier.startsWith('node:') && !nodeBuiltins.has(specifier))
-      // Electron is provided by the packaged runtime binary, not by node_modules.
       .filter((specifier) => specifier !== 'electron')
       .map((specifier) => (specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0]!));
 
@@ -71,42 +83,46 @@ describe('windows desktop shell architecture truth', () => {
     expect(packageJson.build.publish[0].provider).toBe('generic');
     const verifyScript = read('scripts/verify-windows-package.mjs');
     expect(verifyScript).toContain('alpha.yml');
-    // The asar header pickle length is authoritative; a padding-byte heuristic
-    // misreads 3-byte padding and shifts every packed file by one byte.
     expect(verifyScript).toContain('8 + headerPickleSize');
     expect(verifyScript).not.toContain('paddingBytes');
   });
 
-  it('binds the DAGPipe windows remote-access graph to win owners and the phase0 gate', () => {
-    const graph = JSON.parse(readFileSync(
-      path.join(root, '..', 'android', 'docs', 'dagpipe', 'windows-remote-access-client.graph.json'),
-      'utf8',
-    ));
-    expect(graph.id).toBe('windows.remote_access_client');
-    expect(graph.inputs.map((input: { id: string }) => input.id)).toEqual(['arc.request']);
-    expect(graph.outputs).toEqual(['arc.windows_remote_access_result']);
+  it('binds compile-time 4-slot WINDOWS_REMOTE_ACCESS_CLIENT_CHIP to win owners and Cold-Slot policy', () => {
+    const inspected = WINDOWS_REMOTE_ACCESS_CLIENT_CHIP.inspect();
+    expect(inspected.graph.id).toBe('windows.remote_access_client');
+    expect(inspected.graph.entry).toBe('arc.request');
+    expect(inspected.graph.exit).toBe('arc.windows_remote_access_result');
 
-    const operators = new Set(graph.nodes.map((node: { operator: string }) => node.operator));
-    const ownerBindings: Array<[string, string, string]> = [
-      ['windows.profile_store.select', 'src/windows-profile-store.ts', 'createWindowsProfileStore'],
-      ['windows.profile_store.resolve_target', 'src/windows-profile-store.ts', 'resolveTarget'],
-      ['windows.session_catalog.list', 'src/windows-terminal-session.ts', 'createWindowsSessionControl'],
-      ['windows.sidebar.project', 'src/WindowsDesktopApp.tsx', 'WindowsSidebar'],
-      ['windows.session_transport.bind_shared', 'src/windows-terminal-session.ts', 'openBridgeConnection'],
-      ['windows.workspace.compose', 'src/windows-workspace.ts', 'splitWindowsWorkspace'],
-      ['windows.shell.render_shared_terminal', 'src/WindowsDesktopApp.tsx', 'MacTerminalView'],
-      ['windows.statusbar.project', 'src/WindowsStatusBar.tsx', 'WindowsSessionStatus'],
-      ['windows.file_browser.project', 'src/WindowsFileBrowserPanel.tsx', 'WindowsFileBrowserPanel'],
-      ['windows.workspace.cleanup_runtime', 'src/windows-workspace.ts', 'closeWindowsWorkspaceTarget'],
-    ];
-    for (const [operator, file, marker] of ownerBindings) {
-      expect(operators.has(operator), operator).toBe(true);
+    for (const [operator, file, marker] of DEFAULT_WINDOWS_REMOTE_ACCESS_POLICY.ownerBindings) {
       expect(read(file), `${operator} -> ${marker}`).toContain(marker);
     }
 
-    const androidPackage = JSON.parse(readFileSync(path.join(root, '..', 'android', 'package.json'), 'utf8'));
-    expect(androidPackage.scripts['test:dagpipe-phase0']).toContain('validate-dagpipe-graphs.mjs');
-    const validator = readFileSync(path.join(root, '..', 'android', 'scripts', 'validate-dagpipe-graphs.mjs'), 'utf8');
-    expect(validator).toContain('.graph.json');
+    const readyWithFiles = WINDOWS_REMOTE_ACCESS_CLIENT_CHIP.run(
+      DEFAULT_WINDOWS_REMOTE_ACCESS_POLICY,
+      {
+        profileSelected: true,
+        transportConnected: true,
+        fileBrowserRequested: true,
+        cleanupRequested: false,
+        activePaneCount: 40,
+      },
+    );
+    expect(readyWithFiles.primaryOperator).toBe('windows.file_browser.project');
+    expect(readyWithFiles.showFileBrowser).toBe(true);
+    expect(readyWithFiles.clampedPaneCount).toBe(32);
+
+    // Cold-Slot swap clamps active panes to 4 without modifying hot input
+    const compactOut = WINDOWS_REMOTE_ACCESS_CLIENT_CHIP.run(
+      { ...DEFAULT_WINDOWS_REMOTE_ACCESS_POLICY, maxActivePanes: 4 },
+      {
+        profileSelected: true,
+        transportConnected: true,
+        fileBrowserRequested: false,
+        cleanupRequested: false,
+        activePaneCount: 40,
+      },
+    );
+    expect(compactOut.clampedPaneCount).toBe(4);
+    expect(compactOut.primaryOperator).toBe('windows.shell.render_shared_terminal');
   });
 });

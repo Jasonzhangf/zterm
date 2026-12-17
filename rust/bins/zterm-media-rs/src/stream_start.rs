@@ -54,10 +54,28 @@ fn capture_source(target: &RemoteWindowVideoTarget) -> Option<CaptureSource> {
 use crate::virtual_display::{create as create_virtual_display, parse_virtual_display_id};
 
 fn virtual_stream_admission(source: Option<CaptureSource>, selected_target_count: usize) -> Result<(), &'static str> {
-    match source {
-        Some(CaptureSource::VirtualDisplay(_, _)) if selected_target_count != 0 => Err("触控扩展屏仅支持单一交互目标，不能同时选择其他窗口。"),
-        None => Err("来源 ID 无效。请刷新来源列表。"),
-        _ => Ok(()),
+    use crate::media_chips::{
+        capture_source_admission_chips, CaptureSourceAdmissionHotInput, CaptureSourceKind,
+        DEFAULT_CAPTURE_SOURCE_ADMISSION_COLD_POLICY,
+    };
+    use pipeline_runtime::ontology::CompositeChip as _;
+    let kind = match source {
+        None => CaptureSourceKind::Invalid,
+        Some(CaptureSource::VirtualDisplay(_, _)) => CaptureSourceKind::VirtualDisplay,
+        Some(_) => CaptureSourceKind::PhysicalOrWindow,
+    };
+    match capture_source_admission_chips()
+        .run(
+            &DEFAULT_CAPTURE_SOURCE_ADMISSION_COLD_POLICY,
+            CaptureSourceAdmissionHotInput {
+                kind,
+                selected_target_count,
+            },
+        )
+        .expect("complete capture source admission table")
+    {
+        Some(reason) => Err(reason),
+        None => Ok(()),
     }
 }
 
@@ -91,14 +109,21 @@ const INITIAL_ENCODER_BUDGET_FLOORS: &[(bool, std::ops::RangeInclusive<u64>, u32
 ];
 
 fn initial_bitrate(workspace: bool, pixels: u64, requested: u32, limit: u32) -> u32 {
-    let floor = appsdk_table_engine::find_rule(
-        INITIAL_ENCODER_BUDGET_FLOORS,
-        |r| r.0 == workspace && r.1.contains(&pixels),
-    )
-    .expect("unique rate floor")
-    .expect("complete rate floors")
-    .2;
-    requested.clamp(floor.min(limit), limit)
+    use crate::media_chips::{initial_budget_chips, InitialBudgetColdPolicy, InitialBudgetHotInput};
+    use pipeline_runtime::ontology::CompositeChip as _;
+    initial_budget_chips()
+        .run(
+            &InitialBudgetColdPolicy {
+                floors: INITIAL_ENCODER_BUDGET_FLOORS,
+            },
+            InitialBudgetHotInput {
+                workspace,
+                pixels,
+                requested_bps: requested,
+                limit_bps: limit,
+            },
+        )
+        .expect("complete initial budget floors")
 }
 
 #[cfg(test)]
@@ -209,19 +234,40 @@ pub(crate) async fn handle_start_v2(
 ) {
     let source = capture_source(&req.target.video_target);
     use crate::workspace_access::{Action, Resource, Session};
+    use crate::media_chips::{
+        candidate_preflight_chips, CandidatePreflightHotInput, CandidatePreflightVerdict,
+        DEFAULT_CANDIDATE_PREFLIGHT_COLD_POLICY,
+    };
+    use pipeline_runtime::ontology::CompositeChip as _;
     let overview = req.purpose.as_deref() == Some("overview");
     let session = Session { conn: conn_id, owner: conn_id, overview, pending: false };
-    // An overview captures the exact source directly. It must not raise or
-    // rearrange windows, or displace the interactive stream's focus.
-    let use_stage = DesktopStageManager::is_enabled() && !overview;
-    let candidate = attempt.is_some();
-    if let Some(id) = &attempt {
-        if id.as_str() != Some(&req.stream_id) || req.stream_id.trim().is_empty()
-            || req.request_id.trim().is_empty() || req.evict_stream_id.is_some() {
-            reject_unavailable_source(&req, out_tx, "候选布局必须有独立请求和串流标识，且不能替换旧流。");
+    let (use_stage, candidate) = match candidate_preflight_chips()
+        .run(
+            &DEFAULT_CANDIDATE_PREFLIGHT_COLD_POLICY,
+            CandidatePreflightHotInput {
+                is_overview: overview,
+                desktop_stage_enabled: DesktopStageManager::is_enabled(),
+                has_attempt: attempt.is_some(),
+                attempt_matches_stream_id: attempt
+                    .as_ref()
+                    .is_some_and(|id| id.as_str() == Some(&req.stream_id)),
+                stream_id_non_empty: !req.stream_id.trim().is_empty(),
+                request_id_non_empty: !req.request_id.trim().is_empty(),
+                has_evict_stream_id: req.evict_stream_id.is_some(),
+            },
+        )
+        .expect("complete candidate preflight table")
+    {
+        CandidatePreflightVerdict::RejectInvalidCandidate(reason) => {
+            reject_unavailable_source(&req, out_tx, reason);
             return;
         }
-    }
+        CandidatePreflightVerdict::AdmitOverview => (false, attempt.is_some()),
+        CandidatePreflightVerdict::AdmitInteractive {
+            use_stage,
+            candidate,
+        } => (use_stage, candidate),
+    };
     let mut effective_multi_targets: Vec<_> = req.selected_targets.iter().filter_map(|t| {
         match capture_source(&t.video_target) {
             Some(CaptureSource::Window { pid, id }) => Some((pid, id, t.stream_target_id.clone())),

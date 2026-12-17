@@ -222,48 +222,57 @@ pub(crate) enum PreparedPasteImageAction {
     },
 }
 
-struct PastePipelineCtx<'a> {
+struct PastePipelineColdCtx<'a> {
     rules: &'a [PasteDecisionSpecRow],
+    pty: &'a Arc<PtyManager>,
+    media: &'a Arc<MediaBridge>,
+    default_paste_shortcut: &'static str,
+    default_terminal_seq: &'static str,
+}
+
+#[derive(Clone, Copy)]
+struct PasteImageHotRequest<'a> {
     file_path: &'a Path,
     clipboard_only: bool,
     paste_sequence: Option<&'a str>,
     paste_target: Option<&'a Value>,
     session_name: Option<&'a str>,
-    pty: &'a Arc<PtyManager>,
-    media: &'a Arc<MediaBridge>,
 }
 
 struct ClassifiedPaste<'a> {
+    req: PasteImageHotRequest<'a>,
     classified: PasteTargetClassification<'a>,
     trimmed_session: Option<&'a str>,
     facts: PasteImageDecisionFacts,
 }
 
 struct DecidedPaste<'a> {
+    req: PasteImageHotRequest<'a>,
     classified: PasteTargetClassification<'a>,
     trimmed_session: Option<&'a str>,
     action: PasteImageApprovedAction,
 }
 
 fn chip_classify_paste<'a>(
-    ctx: &PastePipelineCtx<'a>,
-    _: (),
+    cold: &PastePipelineColdCtx<'a>,
+    req: PasteImageHotRequest<'a>,
 ) -> Result<ClassifiedPaste<'a>, String> {
-    let classified = classify_paste_target(ctx.paste_target);
-    let trimmed_session = ctx.session_name.map(str::trim).filter(|s| !s.is_empty());
+    let classified = classify_paste_target(req.paste_target);
+    let trimmed_session = req.session_name.map(str::trim).filter(|s| !s.is_empty());
     let session_exists = trimmed_session
-        .map(|sess| ctx.pty.list_sessions().iter().any(|s| s.name == sess))
+        .map(|sess| cold.pty.list_sessions().iter().any(|s| s.name == sess))
         .unwrap_or(false);
     let facts = PasteImageDecisionFacts {
-        clipboard_only: ctx.clipboard_only,
+        clipboard_only: req.clipboard_only,
         has_unsupported_target_kind: classified.has_unsupported_target_kind,
         is_remote_window: classified.is_remote_window,
         has_remote_window_target: classified.has_remote_window_target,
-        media_available: ctx.media.is_available(),
+        media_available: cold.media.is_available(),
         has_session_name: trimmed_session.is_some(),
         session_exists,
     };
     Ok(ClassifiedPaste {
+        req,
         classified,
         trimmed_session,
         facts,
@@ -271,11 +280,12 @@ fn chip_classify_paste<'a>(
 }
 
 fn chip_decide_paste<'a>(
-    ctx: &PastePipelineCtx<'a>,
+    cold: &PastePipelineColdCtx<'a>,
     state: ClassifiedPaste<'a>,
 ) -> Result<DecidedPaste<'a>, String> {
-    let action = resolve_paste_image_decision(ctx.rules, state.facts)?;
+    let action = resolve_paste_image_decision(cold.rules, state.facts)?;
     Ok(DecidedPaste {
+        req: state.req,
         classified: state.classified,
         trimmed_session: state.trimmed_session,
         action,
@@ -283,27 +293,22 @@ fn chip_decide_paste<'a>(
 }
 
 fn chip_prepare_paste<'a>(
-    ctx: &PastePipelineCtx<'a>,
+    cold: &PastePipelineColdCtx<'a>,
     state: DecidedPaste<'a>,
 ) -> Result<PreparedPasteImageAction, String> {
     let prepared = match state.action {
         PasteImageApprovedAction::CopyClipboardOnly => PreparedPasteImageAction::CopyClipboardOnly,
         PasteImageApprovedAction::PasteToRemoteWindow => {
-            let bytes = fs::read(ctx.file_path).map_err(|e| {
+            let bytes = fs::read(state.req.file_path).map_err(|e| {
                 format!(
                     "failed to read paste image '{}': {e}",
-                    ctx.file_path.display()
+                    state.req.file_path.display()
                 )
             })?;
-            let paste_shortcut =
-                state
-                    .classified
-                    .paste_shortcut
-                    .unwrap_or(if cfg!(target_os = "macos") {
-                        "cmd+v"
-                    } else {
-                        "ctrl+v"
-                    });
+            let paste_shortcut = state
+                .classified
+                .paste_shortcut
+                .unwrap_or(cold.default_paste_shortcut);
             let request_id = format!("paste-{}", uuid::Uuid::new_v4());
             let msg = json!({
                 "type": "remote-clipboard-paste",
@@ -321,10 +326,11 @@ fn chip_prepare_paste<'a>(
             let sess = state.trimmed_session.ok_or_else(|| {
                 "terminal paste requires an explicit target sessionName".to_string()
             })?;
-            let seq = ctx
+            let seq = state
+                .req
                 .paste_sequence
                 .filter(|s| !s.is_empty())
-                .unwrap_or("\x16");
+                .unwrap_or(cold.default_terminal_seq);
             PreparedPasteImageAction::PasteToTerminalSession {
                 session_name: sess.to_string(),
                 paste_seq: seq.to_string(),
@@ -335,9 +341,11 @@ fn chip_prepare_paste<'a>(
 }
 
 #[appsdk_chip_compiler::compile_chips(typed)]
-fn paste_image_pipeline<'a>(
-) -> impl pipeline_runtime::ontology::CompositeChip<PastePipelineCtx<'a>, (), PreparedPasteImageAction>
-{
+fn paste_image_pipeline<'a>() -> impl pipeline_runtime::ontology::CompositeChip<
+    PastePipelineColdCtx<'a>,
+    PasteImageHotRequest<'a>,
+    PreparedPasteImageAction,
+> {
     use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
     StaticChain::bind_chips(
         "daemon.transfer.paste_image",
@@ -371,14 +379,24 @@ fn paste_image_pipeline<'a>(
 
 pub(crate) fn paste_image_inspection() -> pipeline_runtime::ontology::Inspection {
     use pipeline_runtime::ontology::CompositeChip;
-    let p = paste_image_pipeline();
-    p.inspect()
+    paste_image_pipeline::<'static>().inspect()
+}
+
+struct AdmittedUploadCommit {
+    request_id: String,
+    completed: CompletedUpload,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CommittedUploadReceipt {
+    pub request_id: String,
+    pub retained_count: usize,
 }
 
 fn chip_enforce_upload_population(
     mgr: &TransferManager,
     candidate: (String, CompletedUpload),
-) -> Result<(String, CompletedUpload), String> {
+) -> Result<AdmittedUploadCommit, String> {
     let (request_id, completed) = candidate;
     let chip = crate::config::ontology::transfer_chip().map_err(str::to_string)?;
     let mut map = mgr.completed_uploads.lock().unwrap();
@@ -395,27 +413,38 @@ fn chip_enforce_upload_population(
     chip.population
         .check_count(next_count)
         .map_err(str::to_string)?;
-    Ok((request_id, completed))
+    Ok(AdmittedUploadCommit {
+        request_id,
+        completed,
+    })
 }
 
 fn chip_store_completed_upload(
     mgr: &TransferManager,
-    admitted: (String, CompletedUpload),
-) -> Result<(), String> {
-    let (request_id, completed) = admitted;
+    admitted: AdmittedUploadCommit,
+) -> Result<CommittedUploadReceipt, String> {
+    let AdmittedUploadCommit {
+        request_id,
+        completed,
+    } = admitted;
     let mut map = mgr.completed_uploads.lock().unwrap();
     let mut order = mgr.completed_order.lock().unwrap();
     if !map.contains_key(&request_id) {
         order.push_back(request_id.clone());
     }
-    map.insert(request_id, completed);
-    Ok(())
+    map.insert(request_id.clone(), completed);
+    Ok(CommittedUploadReceipt {
+        request_id,
+        retained_count: map.len(),
+    })
 }
 
 #[appsdk_chip_compiler::compile_chips(typed)]
-fn commit_upload_pipeline(
-) -> impl pipeline_runtime::ontology::CompositeChip<TransferManager, (String, CompletedUpload), ()>
-{
+fn commit_upload_pipeline() -> impl pipeline_runtime::ontology::CompositeChip<
+    TransferManager,
+    (String, CompletedUpload),
+    CommittedUploadReceipt,
+> {
     use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
     StaticChain::bind_chips(
         "daemon.transfer.commit_upload",
@@ -501,18 +530,26 @@ impl TransferManager {
         pty: &Arc<PtyManager>,
         media: &Arc<MediaBridge>,
     ) -> Result<PreparedPasteImageAction, String> {
-        let ctx = PastePipelineCtx {
+        let cold = PastePipelineColdCtx {
             rules: self.paste_rules,
+            pty,
+            media,
+            default_paste_shortcut: if cfg!(target_os = "macos") {
+                "cmd+v"
+            } else {
+                "ctrl+v"
+            },
+            default_terminal_seq: "\x16",
+        };
+        let hot = PasteImageHotRequest {
             file_path,
             clipboard_only,
             paste_sequence,
             paste_target,
             session_name,
-            pty,
-            media,
         };
         use pipeline_runtime::ontology::CompositeChip;
-        paste_image_pipeline().run(&ctx, ())
+        paste_image_pipeline().run(&cold, hot)
     }
 
     pub(crate) fn execute_sync_paste_image_action(

@@ -67,7 +67,11 @@ collab task close <id>            # owner; verifies merged/clean, releases claim
 ```
 
 Peers never share worktrees. Each task owner starts from latest main in one
-declared clean `./playground/` worktree, implements and tests, commits the exact
+declared clean worktree under `/Volumes/extension/worktrees/zterm/<name>`
+(see `android/docs/decisions/2026-12-16-worktree-storage-root.md`; resolve the
+path with `. scripts/worktree-root.sh` and `zterm_worktree_path <name>`, never
+`/tmp`, `/private/tmp`, `~/.codex/worktrees` or in-repo `playground/`),
+implements and tests, commits the exact
 change set, syncs latest main again, verifies the candidate, acquires a short
 integration lease, merges the exact commit to main, verifies and pushes main,
 then closes the task to remove only its clean merged worktree/branch. Delivery

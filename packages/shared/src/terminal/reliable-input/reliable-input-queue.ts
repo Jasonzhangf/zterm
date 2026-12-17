@@ -4,6 +4,16 @@ import {
   splitTerminalInputUtf8Chunks,
   TERMINAL_INPUT_CHUNK_BYTES,
 } from '../input-chunking';
+import {
+  RELIABLE_INPUT_ACK_ADMISSION_CHIPS,
+  RELIABLE_INPUT_ACK_ADMISSION_TABLE,
+  RELIABLE_INPUT_CLI_NO_REPLAY_POLICY_CHIPS,
+  RELIABLE_INPUT_CLI_NO_REPLAY_TABLE,
+  RELIABLE_INPUT_POLICY_APPLICATION_CHIPS,
+  RELIABLE_INPUT_POLICY_APPLICATION_TABLE,
+  RELIABLE_INPUT_PUMP_TRANSPORT_GATE_CHIPS,
+  RELIABLE_INPUT_PUMP_TRANSPORT_GATE_TABLE,
+} from './reliable-input-queue-chips';
 
 export const TERMINAL_RELIABLE_INPUT_RETRY_MS = 500;
 export const TERMINAL_RELIABLE_INPUT_ACK_TIMEOUT_MS = 5000;
@@ -212,60 +222,70 @@ export const cliNoReplayPolicy: ReliableInputPolicy = {
   maxInFlight: 1,
   initialAttempt: 0,
   decide(event) {
-    if (event.kind === 'ack' && event.ack.accepted === true) {
+    const plan = RELIABLE_INPUT_CLI_NO_REPLAY_POLICY_CHIPS.run(
+      RELIABLE_INPUT_CLI_NO_REPLAY_TABLE,
+      {
+        eventKind: event.kind,
+        ackAccepted: event.kind === 'ack' && event.ack.accepted === true,
+      },
+    );
+    if (plan.decisionKind === 'accept') {
       return { action: 'accept' };
     }
-    if (event.kind === 'ack') {
-      return {
-        action: 'stop',
-        outcome: 'uncertain',
-        error: failure(
-          'nack',
-          event.ack.error || 'input_rejected',
-          'input write result is unconfirmed',
-          event.ack,
-        ),
-      };
+    switch (plan.failureStage) {
+      case 'nack':
+        return {
+          action: 'stop',
+          outcome: 'uncertain',
+          error: failure(
+            'nack',
+            event.kind === 'ack' ? (event.ack.error || 'input_rejected') : 'input_rejected',
+            'input write result is unconfirmed',
+            event.kind === 'ack' ? event.ack : undefined,
+          ),
+        };
+      case 'timeout':
+        return {
+          action: 'stop',
+          outcome: 'uncertain',
+          error: failure(
+            'timeout',
+            'input_ack_timeout',
+            'input ACK was not received before the deadline',
+          ),
+        };
+      case 'generation':
+        return {
+          action: 'stop',
+          outcome: 'uncertain',
+          error: failure(
+            'generation',
+            'input_transport_generation_changed',
+            'transport channel or generation changed after send',
+          ),
+        };
+      case 'send':
+        return {
+          action: 'stop',
+          outcome: 'uncertain',
+          error: failureFromUnknown(
+            'send',
+            event.kind === 'send-error' ? event.error : new Error('input_send_failed'),
+          ),
+        };
+      case 'protocol':
+      default:
+        return {
+          action: 'stop',
+          outcome: 'uncertain',
+          error: failure(
+            'protocol',
+            event.kind === 'protocol-error' ? event.reason : 'input_ack_protocol_conflict',
+            'input ACK protocol fields conflicted with the sent item',
+            event.kind === 'protocol-error' ? event.ack : undefined,
+          ),
+        };
     }
-    if (event.kind === 'timeout') {
-      return {
-        action: 'stop',
-        outcome: 'uncertain',
-        error: failure(
-          'timeout',
-          'input_ack_timeout',
-          'input ACK was not received before the deadline',
-        ),
-      };
-    }
-    if (event.kind === 'generation-change') {
-      return {
-        action: 'stop',
-        outcome: 'uncertain',
-        error: failure(
-          'generation',
-          'input_transport_generation_changed',
-          'transport channel or generation changed after send',
-        ),
-      };
-    }
-    if (event.kind === 'send-error') {
-      return {
-        action: 'stop',
-        outcome: 'uncertain',
-        error: failureFromUnknown('send', event.error),
-      };
-    }
-    return {
-      action: 'stop',
-      outcome: 'uncertain',
-      error: failure(
-        'protocol',
-        event.reason,
-        'input ACK protocol fields conflicted with the sent item',
-        event.ack,
-      ),
-    };
   },
   acknowledgePollDelayMs() {
     return TERMINAL_RELIABLE_INPUT_RETRY_MS;
@@ -462,24 +482,63 @@ export function createReliableInputQueue(
   const applyPolicy = (
     event: ReliableInputPolicyEvent,
     item: ReliableInputItem,
-  ): { retryDelayMs: number | null; continuePump: boolean } => {
+  ): {
+    retryDelayMs: number | null;
+    continuePump: boolean;
+    immediatePumpOnRetry: boolean;
+  } => {
     const action = options.policy.decide(event);
-    if (action.action === 'accept') {
-      settle(item, 'accepted');
-      return { retryDelayMs: null, continuePump: true };
+    const safeRetryDelayMs =
+      action.action === 'retry'
+        ? normalizeDelay(action.delayMs, retryIntervalMs)
+        : 0;
+    const applicationPlan = RELIABLE_INPUT_POLICY_APPLICATION_CHIPS.run(
+      RELIABLE_INPUT_POLICY_APPLICATION_TABLE,
+      {
+        actionKind: action.action,
+        safeRetryDelayMs,
+      },
+    );
+    switch (applicationPlan.settlementMode) {
+      case 'settle-accepted':
+        settle(item, 'accepted');
+        return {
+          retryDelayMs: null,
+          continuePump: applicationPlan.continuePump,
+          immediatePumpOnRetry: false,
+        };
+      case 'requeue-retry': {
+        const delayMs = applyRetry(
+          event,
+          item,
+          action.action === 'retry' ? action.delayMs : safeRetryDelayMs,
+        );
+        return {
+          retryDelayMs: delayMs,
+          continuePump: applicationPlan.continuePump,
+          immediatePumpOnRetry: applicationPlan.immediatePumpOnRetry,
+        };
+      }
+      case 'settle-drop':
+        if (action.action === 'drop') {
+          settle(item, action.outcome, action.error);
+        }
+        return {
+          retryDelayMs: null,
+          continuePump: applicationPlan.continuePump,
+          immediatePumpOnRetry: false,
+        };
+      case 'stop-queue':
+      default:
+        if (action.action === 'stop') {
+          stop(item, action.outcome, action.error);
+        }
+        return {
+          retryDelayMs: null,
+          continuePump: applicationPlan.continuePump,
+          immediatePumpOnRetry: false,
+        };
     }
-    if (action.action === 'retry') {
-      return {
-        retryDelayMs: applyRetry(event, item, action.delayMs),
-        continuePump: false,
-      };
-    }
-    if (action.action === 'drop') {
-      settle(item, action.outcome, action.error);
-      return { retryDelayMs: null, continuePump: true };
-    }
-    stop(item, action.outcome, action.error);
-    return { retryDelayMs: null, continuePump: false };
   };
 
   const handleSendFailure = (item: ReliableInputItem, error: unknown) => {
@@ -534,8 +593,22 @@ export function createReliableInputQueue(
     }
 
     const transport = readTransportSafely();
-    if (transport.closed) {
+    const gate = RELIABLE_INPUT_PUMP_TRANSPORT_GATE_CHIPS.run(
+      RELIABLE_INPUT_PUMP_TRANSPORT_GATE_TABLE,
+      {
+        queueClosed: closed,
+        activeItemCount: activeItems.length,
+        transportClosed: Boolean(transport.closed),
+        transportAvailable: transport.available,
+        transportReady: transport.ready,
+        transportBackpressured: transport.backpressured,
+      },
+    );
+    if (gate.entryAction === 'close-remaining') {
       closeRemaining();
+      return;
+    }
+    if (gate.entryAction !== 'check-generation-then-gate') {
       return;
     }
 
@@ -560,7 +633,7 @@ export function createReliableInputQueue(
         return;
       }
       if (decision.retryDelayMs !== null) {
-        if (decision.retryDelayMs === 0) {
+        if (decision.immediatePumpOnRetry) {
           pump();
         } else {
           scheduleNext(decision.retryDelayMs);
@@ -569,7 +642,7 @@ export function createReliableInputQueue(
       }
     }
 
-    if (!transport.available || !transport.ready) {
+    if (gate.postGenAction === 'wait-transport-unavailable') {
       emit({
         kind: 'wait',
         reason: 'transport-unavailable',
@@ -578,7 +651,7 @@ export function createReliableInputQueue(
       scheduleNext(retryIntervalMs);
       return;
     }
-    if (transport.backpressured) {
+    if (gate.postGenAction === 'wait-backpressure') {
       emit({
         kind: 'wait',
         reason: 'backpressure',
@@ -602,7 +675,7 @@ export function createReliableInputQueue(
           return;
         }
         if (decision.retryDelayMs !== null) {
-          if (decision.retryDelayMs === 0) {
+          if (decision.immediatePumpOnRetry) {
             pump();
           } else {
             scheduleNext(decision.retryDelayMs);
@@ -703,29 +776,50 @@ export function createReliableInputQueue(
     payload: TerminalInputAckPayload,
     context: ReliableInputAckContext,
   ): ReliableInputAckResult => {
-    if (!payload || typeof payload.seq !== 'string') {
-      return { kind: 'ignored', reason: 'invalid-payload' };
-    }
-    const item = activeItems.find(
-      (candidate) => candidate.seq === payload.seq && candidate.state === 'sent',
+    const hasStringSeq = Boolean(payload && typeof payload.seq === 'string');
+    const item = hasStringSeq
+      ? activeItems.find(
+          (candidate) => candidate.seq === payload.seq && candidate.state === 'sent',
+        )
+      : undefined;
+    const ackPlan = RELIABLE_INPUT_ACK_ADMISSION_CHIPS.run(
+      RELIABLE_INPUT_ACK_ADMISSION_TABLE,
+      {
+        hasStringSeq,
+        sentItemFound: Boolean(item),
+        contextMatched: item
+          ? contextMatches(context, {
+              channel: item.channel,
+              generation: item.generation,
+            })
+          : false,
+        payloadVersionIsV1: Boolean(payload && payload.version === 1),
+        payloadAcceptedIsBoolean: Boolean(
+          payload && typeof payload.accepted === 'boolean',
+        ),
+        payloadBytesIsNonNegativeSafeInt: Boolean(
+          payload
+          && Number.isSafeInteger(payload.bytes)
+          && payload.bytes >= 0,
+        ),
+        payloadAccepted: Boolean(payload && payload.accepted === true),
+        payloadBytes: payload && typeof payload.bytes === 'number' ? payload.bytes : -1,
+        sentItemBytes: item?.bytes ?? -1,
+      },
     );
-    if (!item) {
+
+    if (ackPlan.ackAction === 'ignore-invalid-payload') {
+      return { kind: 'ignored', reason: ackPlan.fixedReason ?? 'invalid-payload' };
+    }
+    if (ackPlan.ackAction === 'ignore-unknown-seq') {
       emit({ kind: 'ack-ignored', seq: payload.seq, reason: 'unknown-seq' });
-      return { kind: 'ignored', reason: 'unknown-seq' };
+      return { kind: 'ignored', reason: ackPlan.fixedReason ?? 'unknown-seq' };
     }
-    if (!contextMatches(context, {
-      channel: item.channel,
-      generation: item.generation,
-    })) {
+    if (ackPlan.ackAction === 'ignore-stale-context' || !item) {
       emit({ kind: 'ack-ignored', seq: payload.seq, reason: 'stale-context' });
-      return { kind: 'ignored', reason: 'stale-context' };
+      return { kind: 'ignored', reason: ackPlan.fixedReason ?? 'stale-context' };
     }
-    if (
-      payload.version !== 1
-      || typeof payload.accepted !== 'boolean'
-      || !Number.isSafeInteger(payload.bytes)
-      || payload.bytes < 0
-    ) {
+    if (ackPlan.ackAction === 'apply-protocol-conflict') {
       const decision = applyPolicy({
         kind: 'protocol-error',
         item: toSnapshot(item),
@@ -736,7 +830,7 @@ export function createReliableInputQueue(
         ? { kind: 'settled', reason: 'protocol-error' }
         : { kind: closed ? 'closed' : 'settled', reason: 'protocol-error' };
     }
-    if (payload.accepted === true && payload.bytes !== item.bytes) {
+    if (ackPlan.ackAction === 'apply-bytes-mismatch') {
       const decision = applyPolicy({
         kind: 'protocol-error',
         item: toSnapshot(item),

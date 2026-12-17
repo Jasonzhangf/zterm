@@ -67,14 +67,14 @@ import {
 } from './remote-window-virtual-mouse';
 import {
   BROWSER_PINCH_PAGE_ZOOM_TABLE,
-  SURFACE_CLASSIC_DOUBLE_TAP_CHIPS,
+  decideSurfaceClassicDoubleTap,
   SURFACE_LONG_PRESS_MODE_TABLE,
-  SURFACE_PINCH_DISPOSITION_CHIPS,
-  SURFACE_SOURCE_RECT_PROJECTION_CHIPS,
-  SURFACE_WHEEL_ROUTE_CHIPS,
+  decideSurfacePinchDisposition,
+  decideSurfaceSourceRectProjection,
+  decideSurfaceWheelRoute,
   type CompositeCanvasLayout,
   type CompositeWindowSlot,
-} from './remote-window-surface-input-chips';
+} from './remote-window-surface-input-policy';
 
 export {
   BROWSER_PINCH_PAGE_ZOOM_TABLE,
@@ -217,7 +217,7 @@ export function useRemoteWindowSurfaceInput({
         )
       : null;
     const content = renderedContent ?? resolveZoomedContentRect(displaySurface, displaySourceSize, viewport, displayMode).content;
-    const projection = SURFACE_SOURCE_RECT_PROJECTION_CHIPS.run(undefined, {
+    const projection = decideSurfaceSourceRectProjection({
       target: state.target,
       compositeLayout,
       focusedWindowSlot,
@@ -320,7 +320,7 @@ export function useRemoteWindowSurfaceInput({
       },
       'pinch-move': (eff) => {
         const surfaceRect = videoSurfaceRef.current?.getBoundingClientRect();
-        const disposition = SURFACE_PINCH_DISPOSITION_CHIPS.run(undefined, {
+        const disposition = decideSurfacePinchDisposition({
           adjusting,
           browserPageZoomEnabled,
           webpageZoomUnavailable,
@@ -859,7 +859,7 @@ export function useRemoteWindowSurfaceInput({
         const isLeftClick = result.remoteEvents.some(
           (remoteEvent) => remoteEvent.kind === 'click' && remoteEvent.button === 'left',
         );
-        const doubleTapAction = SURFACE_CLASSIC_DOUBLE_TAP_CHIPS.run(undefined, {
+        const doubleTapAction = decideSurfaceClassicDoubleTap({
           isLeftClick,
           isTargetLocked: state.phase === 'targetLocked',
           touchMode,
@@ -1117,7 +1117,7 @@ export function useRemoteWindowSurfaceInput({
   }, [settleGestureSequence, surfaceGestureRef, surfacePointersRef]);
 
   const handleVideoSurfaceWheel = useCallback((event: ReactWheelEvent<HTMLDivElement>) => {
-    const wheelPlan = SURFACE_WHEEL_ROUTE_CHIPS.run(undefined, {
+    const wheelPlan = decideSurfaceWheelRoute({
       remoteWindowInteractionEnabled,
       adjusting,
       splitClipHeight: splitScrollSurface?.clipHeight,

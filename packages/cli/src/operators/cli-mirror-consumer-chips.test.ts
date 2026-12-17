@@ -62,7 +62,7 @@ describe('Wave 12D @zterm/cli MirrorConsumer Chip Spec CompositeChip circuits', 
 
     const strictHeadAuthorityTable: readonly CliMirrorEffectiveBoundsRow[] =
       Object.freeze(
-        CLI_MIRROR_EFFECTIVE_BOUNDS_TABLE.map((row) =>
+        CLI_MIRROR_EFFECTIVE_BOUNDS_TABLE.map((row): CliMirrorEffectiveBoundsRow =>
           row.hasHead === true && row.headNotBehindCurrentBody === false
             ? { ...row, source: 'use-head-bounds' }
             : row,
@@ -92,7 +92,7 @@ describe('Wave 12D @zterm/cli MirrorConsumer Chip Spec CompositeChip circuits', 
 
     const preferTailRefreshTable: readonly CliMirrorVisibleRequestRow[] =
       Object.freeze(
-        CLI_MIRROR_VISIBLE_REQUEST_TABLE.map((row) =>
+        CLI_MIRROR_VISIBLE_REQUEST_TABLE.map((row): CliMirrorVisibleRequestRow =>
           row.route === 'request-reading-gap-repair'
             ? { ...row, route: 'request-tail-refresh' }
             : row,
@@ -122,7 +122,7 @@ describe('Wave 12D @zterm/cli MirrorConsumer Chip Spec CompositeChip circuits', 
     });
 
     const noCeilingOnResetTable: readonly CliMirrorHeadEpochRow[] = Object.freeze(
-      CLI_MIRROR_HEAD_EPOCH_TABLE.map((row) =>
+      CLI_MIRROR_HEAD_EPOCH_TABLE.map((row): CliMirrorHeadEpochRow =>
         row.action === 'reset-epoch-with-ceiling'
           ? { ...row, action: 'reset-epoch-without-ceiling' }
           : row,
@@ -139,7 +139,7 @@ describe('Wave 12D @zterm/cli MirrorConsumer Chip Spec CompositeChip circuits', 
 
   it('disposes rejected mirror buffer frames with repair deduplication and obeys Cold-Table swaps', () => {
     const freshGapInput = {
-      rejectionError: 'gap-detected' as const,
+      rejectionError: 'non-contiguous-frame' as const,
       currentErrorRevision: null,
       rejectionRepairRevision: 25,
       headRevision: 25,
@@ -159,7 +159,7 @@ describe('Wave 12D @zterm/cli MirrorConsumer Chip Spec CompositeChip circuits', 
 
     const passiveErrorRecordTable: readonly CliMirrorFrameRejectionRow[] =
       Object.freeze(
-        CLI_MIRROR_FRAME_REJECTION_TABLE.map((row) =>
+        CLI_MIRROR_FRAME_REJECTION_TABLE.map((row): CliMirrorFrameRejectionRow =>
           row.disposition === 'record-error-and-dispatch-repair'
             ? {
                 ...row,

@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import {
   checkV2AppsdkGovernance,
   EXPECTED_TABLE_ENGINE_REV,
-  GOVERNED_V2_GRAPHS,
   GOVERNED_V2_PROJECTS,
   GOVERNED_V2_TABLE_FILES,
 } from "./check-v2-appsdk-governance.mjs";
@@ -69,10 +68,6 @@ function createPassingSyntheticFixture() {
     "use std::sync::OnceLock;\n#[compile_chips(typed)]\nfn p() { StaticChain::bind_chips(); }\n",
   );
 
-  for (const g of GOVERNED_V2_GRAPHS) {
-    writeFixtureFile(root, g, "{}");
-  }
-
   return root;
 }
 
@@ -82,7 +77,7 @@ test("live repository passes V2 AppSDK 0.1.0019 governance gate", () => {
   assert.equal(result.ok, true);
 });
 
-test("V2 governance gate rejects forbidden layer dirs, legacy delivery-ontology.json, duplicate table engine, and singular @table:decision", () => {
+test("V2 governance gate rejects forbidden layer dirs, legacy delivery-ontology.json, .graph.json, duplicate table engine, and singular @table:decision", () => {
   const fixture = createPassingSyntheticFixture();
   try {
     assert.equal(checkV2AppsdkGovernance(fixture, { runExternalTools: false }).ok, true);
@@ -90,6 +85,7 @@ test("V2 governance gate rejects forbidden layer dirs, legacy delivery-ontology.
     mkdirSync(join(fixture, "v2/modules/tickets/src/composition"), { recursive: true });
     mkdirSync(join(fixture, "v2/modules/accounts/src/ports"), { recursive: true });
     writeFixtureFile(fixture, "v2/docs/mvp/delivery-ontology.json", "{}");
+    writeFixtureFile(fixture, "v2/docs/dagpipe/graphs/legacy.graph.json", "{}");
     writeFixtureFile(fixture, "v2/modules/daemon/src/table-engine.mjs", "export {};");
     writeFixtureFile(fixture, "v2/modules/board/src/bad.ts", "// @table:decision object=Bad\n");
 
@@ -98,6 +94,7 @@ test("V2 governance gate rejects forbidden layer dirs, legacy delivery-ontology.
     assert.ok(broken.errors.some((e) => e.includes('forbidden layer directory "composition"')));
     assert.ok(broken.errors.some((e) => e.includes('forbidden layer directory "ports"')));
     assert.ok(broken.errors.some((e) => e.includes("v2/docs/mvp/delivery-ontology.json")));
+    assert.ok(broken.errors.some((e) => e.includes("legacy dynamic SESE .graph.json forbidden")));
     assert.ok(broken.errors.some((e) => e.includes("duplicate local table engine")));
     assert.ok(broken.errors.some((e) => e.includes("singular @table:decision")));
   } finally {

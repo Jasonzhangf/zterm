@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import {
   ALL_GOVERNED_APPSDK_UNITS,
   checkRepoAppsdkGovernance,
+  COMPILE_TIME_CHIP_JS_FILES,
   COMPILE_TIME_CHIP_RUST_FILES,
 } from "./check-repo-appsdk-governance.mjs";
 
@@ -53,10 +54,7 @@ function buildMinimalSyntheticRepo() {
     writeFixture(root, rsRel, "#[compile_chips(typed)]\nfn c() { StaticChain::bind_chips(); }\n");
   }
 
-  for (const tsChip of [
-    "packages/runtime-contracts/src/operators/chips.ts",
-    "packages/shared/src/fsm/chips.ts",
-  ]) {
+  for (const tsChip of COMPILE_TIME_CHIP_JS_FILES) {
     writeFixture(root, tsChip, "export function bindTypedChips() {}\n");
   }
 
@@ -78,13 +76,27 @@ test("full-repo gate rejects runtime FixedChips regressions and forbidden layer 
     writeFixture(
       fixture,
       "packages/daemon-lite/src/operators/extra.rs",
-      "use pipeline_runtime::ontology::FixedChips;\n",
+      "use pipeline_runtime::ontology::FixedChips;\n#[compile_chips]\nfn hollow() -> impl CompositeChip<(), u32, u32> {}\n",
+    );
+    writeFixture(
+      fixture,
+      "android/src/lib/hollow-chips.ts",
+      "export const bad: CompositeChip<undefined, number, number> = null as never;\n",
+    );
+    writeFixture(
+      fixture,
+      "android/docs/dagpipe/zombie.graph.json",
+      "{}",
     );
 
     const broken = checkRepoAppsdkGovernance(fixture, { runExternalTools: false });
     assert.equal(broken.ok, false);
     assert.ok(broken.errors.some((e) => e.includes('forbidden layer directory "adapters"')));
     assert.ok(broken.errors.some((e) => e.includes("legacy runtime FixedChips slot")));
+    assert.ok(broken.errors.some((e) => e.includes("untyped #[compile_chips]")));
+    assert.ok(broken.errors.some((e) => e.includes("hollow () slot in Rust CompositeChip")));
+    assert.ok(broken.errors.some((e) => e.includes("hollow undefined, number, number slot in TypeScript CompositeChip")));
+    assert.ok(broken.errors.some((e) => e.includes("legacy dynamic SESE .graph.json forbidden")));
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

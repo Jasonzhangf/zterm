@@ -15,17 +15,25 @@ import {
   type SplitTreeNode,
   type SplitTreePlacement,
   type SplitTreeSplitNode,
-  type SplitTreeTab,
   moveTabBetweenPanes,
   normalizePaneSizes,
   removePaneFromWorkspace,
-  resizePaneRatio,
   setActivePane,
   updateWorkspacePane,
   type WorkspacePane,
   type WorkspaceState,
   type WorkspaceTab,
 } from '@zterm/shared';
+import {
+  MAC_WORKSPACE_STORE_TAB_CLOSE_CHIPS,
+  MAC_WORKSPACE_STORE_TAB_CLOSE_TABLE,
+  MAC_WORKSPACE_TAB_CREATION_CHIPS,
+  MAC_WORKSPACE_TAB_CREATION_TABLE,
+  MAC_WORKSPACE_TAB_OPEN_CHIPS,
+  MAC_WORKSPACE_TAB_OPEN_TABLE,
+  MAC_WORKSPACE_TREE_UPGRADE_CHIPS,
+  MAC_WORKSPACE_TREE_UPGRADE_TABLE,
+} from '../../operators/mac-workspace-store-chips';
 
 export type MacRuntimeKey =
   | `remote:${string}:${string}`
@@ -218,10 +226,29 @@ export function createRemoteMacTab(options: {
 }): MacTabRecord {
   const sessionName = options.sessionName.trim();
   const serverId = options.serverId.trim();
+  const explicitTitle = options.title?.trim() || '';
+  const plan = MAC_WORKSPACE_TAB_CREATION_CHIPS.run(
+    MAC_WORKSPACE_TAB_CREATION_TABLE,
+    {
+      mode: 'remote',
+      requestedRemoteKind: options.kind ?? null,
+      trimmedTitleLength: explicitTitle.length,
+      trimmedSessionNameLength: sessionName.length,
+      trimmedServerIdLength: serverId.length,
+    },
+  );
+  const resolvedTitle =
+    plan.titleSource === 'explicit-title'
+      ? explicitTitle
+      : plan.titleSource === 'session-name'
+        ? sessionName
+        : plan.titleSource === 'server-id'
+          ? serverId
+          : plan.defaultFallbackTitle;
   return {
     id: options.id ?? createId('tab'),
-    kind: options.kind ?? 'remote',
-    title: options.title?.trim() || sessionName || serverId || 'Remote session',
+    kind: plan.resolvedKind,
+    title: resolvedTitle,
     serverId,
     sessionName,
     runtimeKey: buildRemoteMacRuntimeKey(serverId, sessionName),
@@ -234,10 +261,27 @@ export function createLocalTmuxMacTab(options: {
   sessionName: string;
 }): MacTabRecord {
   const sessionName = options.sessionName.trim();
+  const explicitTitle = options.title?.trim() || '';
+  const plan = MAC_WORKSPACE_TAB_CREATION_CHIPS.run(
+    MAC_WORKSPACE_TAB_CREATION_TABLE,
+    {
+      mode: 'local-tmux',
+      requestedRemoteKind: null,
+      trimmedTitleLength: explicitTitle.length,
+      trimmedSessionNameLength: sessionName.length,
+      trimmedServerIdLength: 0,
+    },
+  );
+  const resolvedTitle =
+    plan.titleSource === 'explicit-title'
+      ? explicitTitle
+      : plan.titleSource === 'session-name'
+        ? sessionName
+        : plan.defaultFallbackTitle;
   return {
     id: options.id ?? createId('tab'),
-    kind: 'local-tmux',
-    title: options.title?.trim() || sessionName || 'Local tmux',
+    kind: plan.resolvedKind,
+    title: resolvedTitle,
     localSessionName: sessionName,
     runtimeKey: buildLocalTmuxMacRuntimeKey(sessionName),
   };
@@ -283,13 +327,26 @@ function projectPaneTreeBreadcrumb(
   previous: MacPaneTreeRecord | null | undefined,
 ): MacPaneTreeRecord {
   const paneIds = listSplitTreePaneIds(tree as SplitTreeNode<MacTabRecord>);
-  const lastSplit = previous?.lastSplit && paneIds.includes(previous.lastSplit.newPaneId)
-    ? previous.lastSplit
-    : undefined;
+  const upgradePlan = MAC_WORKSPACE_TREE_UPGRADE_CHIPS.run(
+    MAC_WORKSPACE_TREE_UPGRADE_TABLE,
+    {
+      paneCount: panes.length,
+      hasPreviousTree: true,
+      previousTreeLeafIdsMatchPanes: true,
+      hasPreviousLastSplit: Boolean(previous?.lastSplit),
+      previousLastSplitNewPanePresent: Boolean(
+        previous?.lastSplit && paneIds.includes(previous.lastSplit.newPaneId),
+      ),
+      hasActivePaneIdOverride: false,
+      workspaceActivePanePresent: true,
+    },
+  );
   return {
     kind: 'row',
     paneIds,
-    ...(lastSplit ? { lastSplit } : {}),
+    ...(upgradePlan.retainLastSplitBreadcrumb && previous?.lastSplit
+      ? { lastSplit: previous.lastSplit }
+      : {}),
   };
 }
 
@@ -303,16 +360,31 @@ function buildPaneTreeRoot(
   fallbackPaneIds: string[],
   previousTree?: MacPaneTreeNode,
 ): MacPaneTreeNode {
-  if (panes.length === 0) {
+  const previousIds = previousTree
+    ? listSplitTreePaneIds(previousTree as SplitTreeNode<MacTabRecord>)
+    : [];
+  const currentIds = panes.map((pane) => pane.id);
+  const previousTreeLeafIdsMatchPanes =
+    Boolean(previousTree)
+    && previousIds.length === currentIds.length
+    && previousIds.every((id, i) => id === currentIds[i]);
+  const upgradePlan = MAC_WORKSPACE_TREE_UPGRADE_CHIPS.run(
+    MAC_WORKSPACE_TREE_UPGRADE_TABLE,
+    {
+      paneCount: panes.length,
+      hasPreviousTree: Boolean(previousTree),
+      previousTreeLeafIdsMatchPanes,
+      hasPreviousLastSplit: false,
+      previousLastSplitNewPanePresent: false,
+      hasActivePaneIdOverride: false,
+      workspaceActivePanePresent: true,
+    },
+  );
+  if (upgradePlan.treeResolution === 'reject-empty-panes') {
     throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: at least one pane is required');
   }
-  // Reuse previous tree shape if pane ids line up (preserves split ratios).
-  if (previousTree) {
-    const previousIds = listSplitTreePaneIds(previousTree as SplitTreeNode<MacTabRecord>);
-    const currentIds = panes.map((pane) => pane.id);
-    if (previousIds.length === currentIds.length && previousIds.every((id, i) => id === currentIds[i])) {
-      return previousTree;
-    }
+  if (upgradePlan.treeResolution === 'reuse-previous-tree' && previousTree) {
+    return previousTree;
   }
   const built = buildSplitTreeFromPanes<MacTabRecord>(
     panes.map((pane) => pane.tabs[0]!).filter((tab): tab is MacTabRecord => Boolean(tab)),
@@ -339,11 +411,24 @@ function withWorkspaceState(
 ): MacWorkspaceRecord {
   const panes = normalizePaneSizes(workspace.panes) as MacPaneRecord[];
   const paneTreeRoot = options?.paneTreeRoot ?? record.paneTreeRoot;
-  const activePaneId = options?.activePaneIdOverride ?? (
-    panes.some((pane) => pane.id === workspace.activePaneId)
-      ? workspace.activePaneId
-      : panes[0]?.id ?? ''
+  const upgradePlan = MAC_WORKSPACE_TREE_UPGRADE_CHIPS.run(
+    MAC_WORKSPACE_TREE_UPGRADE_TABLE,
+    {
+      paneCount: Math.max(1, panes.length),
+      hasPreviousTree: true,
+      previousTreeLeafIdsMatchPanes: true,
+      hasPreviousLastSplit: false,
+      previousLastSplitNewPanePresent: false,
+      hasActivePaneIdOverride: options?.activePaneIdOverride !== undefined,
+      workspaceActivePanePresent: panes.some((pane) => pane.id === workspace.activePaneId),
+    },
   );
+  const activePaneId =
+    upgradePlan.activePaneSource === 'override'
+      ? (options?.activePaneIdOverride ?? '')
+      : upgradePlan.activePaneSource === 'workspace-active'
+        ? workspace.activePaneId
+        : (panes[0]?.id ?? '');
   const next: MacWorkspaceRecord = {
     ...record,
     panes,
@@ -466,17 +551,31 @@ export function openMacWorkspaceTab(
 ): MacWorkspaceRecord {
   const workspace = asWorkspaceState(record);
   const paneId = options.paneId ?? workspace.activePaneId;
-  const pane = workspace.panes.find((item) => item.id === paneId) ?? workspace.panes[0];
-  if (!pane) {
+  const requestedPane = workspace.panes.find((item) => item.id === paneId);
+  const candidatePane = requestedPane ?? workspace.panes[0];
+  const openPlan = MAC_WORKSPACE_TAB_OPEN_CHIPS.run(
+    MAC_WORKSPACE_TAB_OPEN_TABLE,
+    {
+      requestedPaneFound: Boolean(requestedPane),
+      workspacePaneCount: workspace.panes.length,
+      appendRequested: Boolean(options.append),
+      targetPaneTabCount: candidatePane?.tabs.length ?? 0,
+      firstTabKind: candidatePane?.tabs[0]?.kind ?? null,
+    },
+  );
+  if (openPlan.openAction === 'noop-no-pane' || !candidatePane) {
     return record;
   }
-  const replacingEmpty = !options.append && pane.tabs.length === 1 && pane.tabs[0].kind === 'empty';
-  const nextWorkspace = updateWorkspacePane(workspace, pane.id, (currentPane) => ({
+  const targetPane = openPlan.paneSource === 'requested-pane' && requestedPane
+    ? requestedPane
+    : workspace.panes[0]!;
+  const replacingEmpty = openPlan.openAction === 'replace-single-empty-tab';
+  const nextWorkspace = updateWorkspacePane(workspace, targetPane.id, (currentPane) => ({
     ...currentPane,
     tabs: replacingEmpty ? [tab] : [...currentPane.tabs, tab],
     activeTabId: tab.id,
   }));
-  return withWorkspaceState(record, setActivePane(nextWorkspace, pane.id), { updatedAt: options.updatedAt });
+  return withWorkspaceState(record, setActivePane(nextWorkspace, targetPane.id), { updatedAt: options.updatedAt });
 }
 
 export function splitMacWorkspacePane(
@@ -576,49 +675,58 @@ export function closeMacWorkspaceTab(
   updatedAt?: number,
 ): MacWorkspaceRecord {
   const workspace = asWorkspaceState(record);
-  for (const pane of workspace.panes) {
-    if (!pane.tabs.some((tab) => tab.id === tabId)) {
-      continue;
-    }
-    if (pane.tabs.length === 1) {
-      if (workspace.panes.length === 1) {
-        const replacement = createMacWorkspacePane(createEmptyMacTab(), 1);
-        const replacementTree = createSplitTreeLeaf<MacTabRecord>(
-          replacement.tabs[0]!,
-          replacement.id,
-        );
-        return withWorkspaceState(record, {
-          panes: [replacement],
-          activePaneId: replacement.id,
-        }, {
-          paneTreeRoot: materializeTree(replacementTree, [replacement]),
-          activePaneIdOverride: replacement.id,
-          updatedAt,
-        });
-      }
-      const nextWorkspace = removePaneFromWorkspace(workspace, pane.id);
-      const hydrated = hydrateWorkspaceFromTree(record.paneTreeRoot, record.panes);
-      const closed = closeSplitTreePane<MacTabRecord>({ tree: hydrated, activePaneId: record.activePaneId }, pane.id, {
-        fallbackPaneId: nextWorkspace.activePaneId,
-      });
-      return withWorkspaceState(record, nextWorkspace, {
-        paneTreeRoot: materializeTree(closed.tree, record.panes.filter((p) => p.id !== pane.id)),
-        activePaneIdOverride: nextWorkspace.activePaneId,
-        updatedAt,
-      });
-    }
-    const remaining = pane.tabs.filter((tab) => tab.id !== tabId);
-    const activeTabId = pane.activeTabId === tabId
-      ? remaining[remaining.length - 1]?.id ?? remaining[0].id
-      : pane.activeTabId;
-    const next = updateWorkspacePane(workspace, pane.id, (currentPane) => ({
-      ...currentPane,
-      tabs: remaining,
-      activeTabId,
-    }));
-    return withWorkspaceState(record, next, { updatedAt });
+  const owningPane = workspace.panes.find((candidate) =>
+    candidate.tabs.some((tab) => tab.id === tabId),
+  );
+  const closeAction = MAC_WORKSPACE_STORE_TAB_CLOSE_CHIPS.run(
+    MAC_WORKSPACE_STORE_TAB_CLOSE_TABLE,
+    {
+      paneFound: Boolean(owningPane),
+      paneTabCount: owningPane?.tabs.length ?? 0,
+      workspacePaneCount: workspace.panes.length,
+      closingActiveTab: owningPane?.activeTabId === tabId,
+    },
+  );
+  if (closeAction === 'noop-tab-not-found' || !owningPane) {
+    return record;
   }
-  return record;
+  if (closeAction === 'reset-last-pane-to-empty') {
+    const replacement = createMacWorkspacePane(createEmptyMacTab(), 1);
+    const replacementTree = createSplitTreeLeaf<MacTabRecord>(
+      replacement.tabs[0]!,
+      replacement.id,
+    );
+    return withWorkspaceState(record, {
+      panes: [replacement],
+      activePaneId: replacement.id,
+    }, {
+      paneTreeRoot: materializeTree(replacementTree, [replacement]),
+      activePaneIdOverride: replacement.id,
+      updatedAt,
+    });
+  }
+  if (closeAction === 'remove-pane-and-collapse-split') {
+    const nextWorkspace = removePaneFromWorkspace(workspace, owningPane.id);
+    const hydrated = hydrateWorkspaceFromTree(record.paneTreeRoot, record.panes);
+    const closed = closeSplitTreePane<MacTabRecord>({ tree: hydrated, activePaneId: record.activePaneId }, owningPane.id, {
+      fallbackPaneId: nextWorkspace.activePaneId,
+    });
+    return withWorkspaceState(record, nextWorkspace, {
+      paneTreeRoot: materializeTree(closed.tree, record.panes.filter((p) => p.id !== owningPane.id)),
+      activePaneIdOverride: nextWorkspace.activePaneId,
+      updatedAt,
+    });
+  }
+  const remaining = owningPane.tabs.filter((tab) => tab.id !== tabId);
+  const activeTabId = closeAction === 'remove-tab-focus-tail-remaining'
+    ? remaining[remaining.length - 1]?.id ?? remaining[0].id
+    : owningPane.activeTabId;
+  const next = updateWorkspacePane(workspace, owningPane.id, (currentPane) => ({
+    ...currentPane,
+    tabs: remaining,
+    activeTabId,
+  }));
+  return withWorkspaceState(record, next, { updatedAt });
 }
 
 export function moveMacWorkspaceTab(
