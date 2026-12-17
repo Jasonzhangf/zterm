@@ -56,6 +56,7 @@ export const GOVERNED_V2_TABLE_FILES = [
   "v2/modules/tickets/src/config/tables.ts",
   "v2/modules/members/src/config/tables.mjs",
   "v2/modules/routing/src/config/tables.mjs",
+  "v2/modules/webui/src/state/ontology.mjs",
 ];
 
 export const GOVERNED_V2_GRAPHS = [

@@ -85,6 +85,77 @@ export const V2_DAEMON_PERMISSIONS = Object.freeze([
   { actor: "workspace_member", channel: "sse_v2", target: "terminal.stream_and_input", effect: "allow", guard: "workspace_and_binding_verified" },
 ]);
 
+// @table:decisions object=V2Daemon module=v2_daemon
+export const DAEMON_HTTP_ROUTE_ROWS = Object.freeze([
+  { state: "routing_http", fact: "health", op: "dispatch_health", escalation: "none", pattern: "/api/health", matchMode: "method_and_path", methods: Object.freeze(["GET"]), family: "core", operationId: "daemon.health", portReq: "none" },
+  { state: "routing_http", fact: "dagpipe", op: "dispatch_dagpipe", escalation: "none", pattern: "/api/dagpipe", matchMode: "method_and_path", methods: Object.freeze(["GET"]), family: "core", operationId: "daemon.dagpipe", portReq: "none" },
+  { state: "routing_http", fact: "auth-login", op: "dispatch_auth_login", escalation: "none", pattern: "/api/auth/login", matchMode: "method_and_path", methods: Object.freeze(["POST"]), family: "core", operationId: "auth.login", portReq: "none" },
+  { state: "routing_http", fact: "auth-session", op: "dispatch_auth_session", escalation: "none", pattern: "/api/auth/session", matchMode: "method_and_path", methods: Object.freeze(["GET"]), family: "core", operationId: "auth.session", portReq: "none" },
+  { state: "routing_http", fact: "auth-logout", op: "dispatch_auth_logout", escalation: "none", pattern: "/api/auth/logout", matchMode: "method_and_path", methods: Object.freeze(["POST"]), family: "core", operationId: "auth.logout", portReq: "none" },
+  { state: "routing_http", fact: "accounts-login", op: "dispatch_accounts_login", escalation: "reauthenticate", pattern: "/api/accounts/login", matchMode: "method_and_path", methods: Object.freeze(["POST"]), family: "core", operationId: "accounts.login", portReq: "accounts_auth" },
+  { state: "routing_http", fact: "accounts-session", op: "dispatch_accounts_session", escalation: "reauthenticate", pattern: "/api/accounts/session", matchMode: "method_and_path", methods: Object.freeze(["GET"]), family: "core", operationId: "accounts.session", portReq: "accounts_auth" },
+  { state: "routing_http", fact: "accounts-logout", op: "dispatch_accounts_logout", escalation: "reauthenticate", pattern: "/api/accounts/logout", matchMode: "method_and_path", methods: Object.freeze(["POST"]), family: "core", operationId: "accounts.logout", portReq: "accounts_auth" },
+  { state: "routing_http", fact: "v1-sessions", op: "dispatch_v1_sessions", escalation: "reauthenticate", pattern: "/api/sessions", matchMode: "method_and_path", methods: Object.freeze(["GET"]), family: "core", operationId: "terminal.sessions", portReq: "none" },
+  { state: "routing_http", fact: "machine-list", op: "dispatch_machine_list", escalation: "reauthenticate", pattern: "/api/machines", matchMode: "path_first", methods: Object.freeze(["GET"]), family: "machine", operationId: "machine.list", portReq: "machine_list" },
+  { state: "routing_http", fact: "machine-connect", op: "dispatch_machine_connect", escalation: "recover_link", pattern: "/api/machines/:machineId/connect", matchMode: "path_first", methods: Object.freeze(["POST"]), family: "machine", operationId: "machine.connect", portReq: "machine_link" },
+  { state: "routing_http", fact: "machine-connection", op: "dispatch_machine_connection", escalation: "recover_link", pattern: "/api/machines/:machineId/connection", matchMode: "path_first", methods: Object.freeze(["GET"]), family: "machine", operationId: "machine.connection", portReq: "machine_link" },
+  { state: "routing_http", fact: "machine-recover", op: "dispatch_machine_recover", escalation: "recover_link", pattern: "/api/machines/:machineId/recover", matchMode: "path_first", methods: Object.freeze(["POST"]), family: "machine", operationId: "machine.recover", portReq: "machine_link" },
+  { state: "routing_http", fact: "machine-disconnect", op: "dispatch_machine_disconnect", escalation: "recover_link", pattern: "/api/machines/:machineId/disconnect", matchMode: "path_first", methods: Object.freeze(["POST"]), family: "machine", operationId: "machine.disconnect", portReq: "machine_link" },
+  { state: "routing_http", fact: "machine-sessions", op: "dispatch_machine_sessions", escalation: "recover_link", pattern: "/api/machines/:machineId/sessions", matchMode: "path_first", methods: Object.freeze(["GET"]), family: "machine", operationId: "machine.sessions", portReq: "machine_link" },
+  { state: "routing_http", fact: "terminal-stream", op: "dispatch_terminal_stream", escalation: "configure_port", pattern: "/api/terminal/stream", matchMode: "method_and_path", methods: Object.freeze(["GET"]), family: "core", operationId: "terminal.stream", portReq: "terminal_admission" },
+  { state: "routing_http", fact: "terminal-input", op: "dispatch_terminal_input", escalation: "configure_port", pattern: "/api/terminal/input", matchMode: "method_and_path", methods: Object.freeze(["POST"]), family: "core", operationId: "terminal.input", portReq: "terminal_admission" },
+  { state: "routing_http", fact: "workspaces-list", op: "dispatch_workspaces_list", escalation: "configure_port", pattern: "/api/workspaces", matchMode: "method_and_path", methods: Object.freeze(["GET"]), family: "core", operationId: "workspace.list", portReq: "org_list" },
+  { state: "routing_http", fact: "work-goals", op: "dispatch_work_goals", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/goals", matchMode: "path_first", methods: Object.freeze(["GET", "POST"]), family: "work", operationId: "work-goals", portReq: "work_tracking" },
+  { state: "routing_http", fact: "work-goal", op: "dispatch_work_goal", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/goals/:goalId", matchMode: "path_first", methods: Object.freeze(["GET"]), family: "work", operationId: "work-goal", portReq: "work_tracking" },
+  { state: "routing_http", fact: "work-board", op: "dispatch_work_board", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/board", matchMode: "path_first", methods: Object.freeze(["GET"]), family: "work", operationId: "work-board", portReq: "work_tracking" },
+  { state: "routing_http", fact: "work-tickets", op: "dispatch_work_tickets", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/tickets", matchMode: "path_first", methods: Object.freeze(["GET", "POST"]), family: "work", operationId: "work-tickets", portReq: "work_tracking" },
+  { state: "routing_http", fact: "work-ticket", op: "dispatch_work_ticket", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/tickets/:bindingId", matchMode: "path_first", methods: Object.freeze(["GET"]), family: "work", operationId: "work-ticket", portReq: "work_tracking" },
+  { state: "routing_http", fact: "work-ticket-report", op: "dispatch_work_ticket_report", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/tickets/:bindingId/reports", matchMode: "path_first", methods: Object.freeze(["POST"]), family: "work", operationId: "work-ticket-report", portReq: "work_tracking" },
+  { state: "routing_http", fact: "work-ticket-close", op: "dispatch_work_ticket_close", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/tickets/:bindingId/close", matchMode: "path_first", methods: Object.freeze(["POST"]), family: "work", operationId: "work-ticket-close", portReq: "work_tracking" },
+  { state: "routing_http", fact: "work-ticket-reopen", op: "dispatch_work_ticket_reopen", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/tickets/:bindingId/reopen", matchMode: "path_first", methods: Object.freeze(["POST"]), family: "work", operationId: "work-ticket-reopen", portReq: "work_tracking" },
+  { state: "routing_http", fact: "work-ticket-operations", op: "dispatch_work_ticket_operations", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/ticket-operations", matchMode: "path_first", methods: Object.freeze(["GET"]), family: "work", operationId: "work-ticket-operations", portReq: "work_tracking" },
+  { state: "routing_http", fact: "tree", op: "dispatch_workspace_tree", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/tree", matchMode: "path_first", methods: Object.freeze(["GET"]), family: "workspace", operationId: "workspace.tree", portReq: "control_tree" },
+  { state: "routing_http", fact: "create-group", op: "dispatch_create_group", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/groups", matchMode: "path_first", methods: Object.freeze(["POST"]), family: "workspace", operationId: "workspace.group.create", portReq: "org_create_group" },
+  { state: "routing_http", fact: "create-member", op: "dispatch_create_member", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/members", matchMode: "path_first", methods: Object.freeze(["POST"]), family: "workspace", operationId: "workspace.member.create", portReq: "org_create_member" },
+  { state: "routing_http", fact: "resolve", op: "dispatch_workspace_resolve", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/resolve", matchMode: "path_first", methods: Object.freeze(["POST"]), family: "workspace", operationId: "workspace.resolve", portReq: "routing_resolve" },
+  { state: "routing_http", fact: "member-runtime", op: "dispatch_member_runtime", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/members/:memberId/runtime", matchMode: "path_first", methods: Object.freeze(["GET", "POST"]), family: "workspace", operationId: "workspace.member-runtime", portReq: "control_tree" },
+  { state: "routing_http", fact: "member-binding", op: "dispatch_member_binding", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/members/:memberId/binding", matchMode: "path_first", methods: Object.freeze(["POST"]), family: "workspace", operationId: "workspace.member-binding", portReq: "control_host_probe" },
+  { state: "routing_http", fact: "member-restore-binding", op: "dispatch_member_restore_binding", escalation: "configure_port", pattern: "/api/workspaces/:workspaceId/members/:memberId/restore-binding", matchMode: "path_first", methods: Object.freeze(["POST"]), family: "workspace", operationId: "workspace.member-restore-binding", portReq: "control_host_probe" },
+]);
+
+// @table:decisions object=V2Daemon module=v2_daemon
+export const DAEMON_HTTP_FALLBACK_ROWS = Object.freeze([
+  { state: "unmatched_http", fact: "static_get", op: "serve_static_asset", escalation: "none", httpStatus: 200, errorCode: null },
+  { state: "unmatched_http", fact: "api_get_or_post", op: "reject_method_not_allowed", escalation: "caller_fix", httpStatus: 405, errorCode: "METHOD_NOT_ALLOWED" },
+  { state: "unmatched_http", fact: "unmatched_route", op: "reject_route_not_found", escalation: "resource_missing", httpStatus: 404, errorCode: "ROUTE_NOT_FOUND" },
+]);
+
+// @table:decisions object=LoginSession module=v2_daemon
+export const DAEMON_V2_AUTH_DECISION_ROWS = Object.freeze([
+  { state: "verifying_v2_auth", fact: "v2_token_unconfigured", op: "reject_v2_auth_unconfigured", escalation: "configure_port", ok: false, errorCode: "V2_AUTH_UNCONFIGURED", message: "V2 credential is not configured." },
+  { state: "verifying_v2_auth", fact: "header_token_valid", op: "allow_header_credential", escalation: "none", ok: true, kind: "header", errorCode: null, message: null },
+  { state: "verifying_v2_auth", fact: "header_token_invalid", op: "reject_v2_credential_invalid", escalation: "reauthenticate", ok: false, errorCode: "V2_CREDENTIAL_INVALID", message: "V2 credential is invalid." },
+  { state: "verifying_v2_auth", fact: "cookie_session_expired", op: "reject_v2_session_expired", escalation: "reauthenticate", ok: false, errorCode: "V2_SESSION_EXPIRED", message: "V2 session has expired." },
+  { state: "verifying_v2_auth", fact: "cookie_session_missing", op: "reject_v2_credential_required", escalation: "reauthenticate", ok: false, errorCode: "V2_CREDENTIAL_REQUIRED", message: "A V2 credential is required." },
+  { state: "verifying_v2_auth", fact: "cross_origin_disallowed", op: "reject_origin_not_allowed", escalation: "access_denied", ok: false, errorCode: "ORIGIN_NOT_ALLOWED", message: "Cross-origin request is not allowed." },
+  { state: "verifying_v2_auth", fact: "csrf_invalid", op: "reject_csrf_required", escalation: "access_denied", ok: false, errorCode: "CSRF_REQUIRED", message: "A valid CSRF header is required." },
+  { state: "verifying_v2_auth", fact: "cookie_session_valid", op: "allow_cookie_session", escalation: "none", ok: true, kind: "cookie", errorCode: null, message: null },
+]);
+
+// @table:decisions object=Member module=v2_daemon
+export const DAEMON_MEMBER_AVAILABILITY_ROWS = Object.freeze([
+  { state: "projecting_member", fact: "binding_missing", op: "project_unbound_unavailable", escalation: "bind_session", status: "unavailable", defaultReason: "binding_not_found" },
+  { state: "projecting_member", fact: "observer_unconfigured", op: "project_unknown_host", escalation: "configure_observer", status: "unknown", defaultReason: "host_observation_unavailable" },
+  { state: "projecting_member", fact: "host_observed_available", op: "project_bound_available", escalation: "none", status: "bound", defaultReason: "host_observed" },
+  { state: "projecting_member", fact: "host_observed_unavailable", op: "project_host_unavailable", escalation: "recover_host", status: "unavailable", defaultReason: "host_unavailable" },
+  { state: "projecting_member", fact: "host_observation_typed_error", op: "project_typed_error_unavailable", escalation: "inspect_host_error", status: "unavailable", defaultReason: null },
+  { state: "projecting_member", fact: "host_observation_generic_error", op: "project_generic_error_unavailable", escalation: "inspect_host_error", status: "unavailable", defaultReason: "host_observation_failed" },
+]);
+
+export function resolveMemberAvailabilityDecision(fact) {
+  return decideRow(DAEMON_MEMBER_AVAILABILITY_ROWS, (row) => row.fact === fact);
+}
+
 const HTTP_400_CODES = new Set([
   "CONTROL_INPUT_INVALID",
   "VALIDATION",
@@ -148,6 +219,8 @@ const HTTP_404_CODES = new Set([
   "TERMINAL_TARGET_IDENTITY_MISMATCH",
   "MACHINE_NOT_FOUND",
 ]);
+
+const HTTP_405_CODES = new Set(["METHOD_NOT_ALLOWED"]);
 
 const HTTP_409_CODES = new Set([
   "GOAL_NAME_CONFLICT",
@@ -215,6 +288,7 @@ export const DAEMON_ERROR_STATUS_ROWS = Object.freeze([
   { state: "handling_request", fact: "unauthorized_code", op: "respond_401", escalation: "reauthenticate", httpStatus: 401 },
   { state: "handling_request", fact: "forbidden_code", op: "respond_403", escalation: "access_denied", httpStatus: 403 },
   { state: "handling_request", fact: "not_found_code", op: "respond_404", escalation: "resource_missing", httpStatus: 404 },
+  { state: "handling_request", fact: "method_not_allowed_code", op: "respond_405", escalation: "caller_fix", httpStatus: 405 },
   { state: "handling_request", fact: "conflict_or_stale_code", op: "respond_409", escalation: "reconcile_state", httpStatus: 409 },
   { state: "handling_request", fact: "payload_too_large_code", op: "respond_413", escalation: "shrink_request", httpStatus: 413 },
   { state: "handling_request", fact: "failed_dependency_code", op: "respond_424", escalation: "recover_link_or_binding", httpStatus: 424 },
@@ -232,6 +306,7 @@ function classifyDaemonErrorFact(error) {
   if (HTTP_401_CODES.has(code)) return "unauthorized_code";
   if (HTTP_403_CODES.has(code)) return "forbidden_code";
   if (HTTP_404_CODES.has(code)) return "not_found_code";
+  if (HTTP_405_CODES.has(code)) return "method_not_allowed_code";
   if (HTTP_409_CODES.has(code)) return "conflict_or_stale_code";
   if (HTTP_413_CODES.has(code)) return "payload_too_large_code";
   if (HTTP_424_CODES.has(code)) return "failed_dependency_code";
@@ -242,9 +317,9 @@ function classifyDaemonErrorFact(error) {
   return "unclassified_error_code";
 }
 
-export function resolveDaemonErrorStatus(error) {
+export function resolveDaemonErrorStatus(error, statusRows = DAEMON_ERROR_STATUS_ROWS) {
   const fact = classifyDaemonErrorFact(error);
-  const row = decideRow(DAEMON_ERROR_STATUS_ROWS, (candidate) => candidate.fact === fact);
+  const row = decideRow(statusRows, (candidate) => candidate.fact === fact);
   return row.fact === "explicit_http_status" ? error.status : row.httpStatus;
 }
 
@@ -281,6 +356,33 @@ export function resolveAdmissionErrorTranslation(error) {
           : "unclassified_upstream_error";
   return decideRow(TERMINAL_ADMISSION_TRANSLATION_ROWS, (row) => row.fact === fact);
 }
+
+export const DAEMON_HTTP_COLD_POLICY = Object.freeze({
+  maxBodyBytes: 64 * 1024,
+  defaultSessionTtlMs: 60 * 60 * 1000,
+  sessionCookieName: "zterm_v2_session",
+  keepaliveIntervalMs: 15000,
+  defaultTicketLimit: 50,
+  routeRows: DAEMON_HTTP_ROUTE_ROWS,
+  fallbackRows: DAEMON_HTTP_FALLBACK_ROWS,
+  authRows: DAEMON_V2_AUTH_DECISION_ROWS,
+  errorStatusRows: DAEMON_ERROR_STATUS_ROWS,
+  memberAvailabilityRows: DAEMON_MEMBER_AVAILABILITY_ROWS,
+  composedErrorModules: Object.freeze(["tickets", "board", "goals"]),
+  ticketStatuses: Object.freeze(["all", "open", "closed"]),
+  ticketCategories: Object.freeze(["requirement", "bug", "report", "other"]),
+  ticketReportKinds: Object.freeze(["status", "result", "blocker", "note"]),
+  memberAgentCapabilities: Object.freeze({ start: "unsupported", resume: "unsupported" }),
+  contentTypes: Object.freeze({
+    ".html": "text/html; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".wasm": "application/wasm",
+  }),
+});
 
 function parseCardinalityBounds(cardinality) {
   const [minText, maxText] = String(cardinality).split("..");

@@ -87,6 +87,13 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "v2/dagpipe-rs/src/operators/mod.rs",
 ];
 
+export const COMPILE_TIME_CHIP_JS_FILES = [
+  "packages/runtime-contracts/src/operators/chips.ts",
+  "packages/shared/src/fsm/chips.ts",
+  "v2/modules/daemon/src/operators/http-chips.mjs",
+  "v2/modules/webui/src/controllers/shell-chips.mjs",
+];
+
 const IGNORED_WALK_DIRS = new Set([
   ".git",
   "node_modules",
@@ -291,7 +298,7 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
               }
             }
           }
-          if (!isTestFile && /\.(ts|tsx)$/.test(fileName) && relFile !== "packages/runtime-contracts/src/operators/chips.ts") {
+          if (!isTestFile && /\.(ts|tsx|mjs|js)$/.test(fileName) && relFile !== "packages/runtime-contracts/src/operators/chips.ts") {
             for (const slots of extractCompositeChipSlotLists(text)) {
               if (slots.some((s) => s === "undefined" || s === "null" || s === "void")) {
                 errors.push(`hollow ${slots.join(", ")} slot in TypeScript CompositeChip<...> in ${relFile}`);
@@ -341,14 +348,11 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
     }
   }
 
-  // 4. Verify shared TypeScript CompositeChip compiler exists in runtime-contracts and shared
-  for (const chipTs of [
-    "packages/runtime-contracts/src/operators/chips.ts",
-    "packages/shared/src/fsm/chips.ts",
-  ]) {
-    const abs = join(root, chipTs);
+  // 4. Verify shared TypeScript/ESM CompositeChip compiler & governed V2 4-slot chip modules
+  for (const chipJs of COMPILE_TIME_CHIP_JS_FILES) {
+    const abs = join(root, chipJs);
     if (!existsSync(abs) || !readFileSync(abs, "utf8").includes("bindTypedChips")) {
-      errors.push(`missing TypeScript CompositeChip compiler in ${chipTs}`);
+      errors.push(`missing TypeScript CompositeChip compiler in ${chipJs}`);
     }
   }
 
