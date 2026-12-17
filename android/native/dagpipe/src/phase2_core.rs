@@ -122,7 +122,9 @@ fn chip_resolve_route_and_issue_lease(
     let selected = dir
         .path_priority
         .iter()
-        .filter(|candidate| candidate.as_str() != cold.excluded_route_token && !candidate.is_empty())
+        .filter(|candidate| {
+            candidate.as_str() != cold.excluded_route_token && !candidate.is_empty()
+        })
         .find(|candidate| dir.device_routes.iter().any(|r| r == *candidate))
         .cloned()
         .ok_or_else(|| "peer lease requires a selected route".to_string())?;
@@ -155,11 +157,8 @@ fn chip_validate_and_bind_resume_target(
 }
 
 #[compile_chips(typed)]
-pub fn relay_peer_route_chips() -> impl CompositeChip<
-    RelayPeerRouteColdPolicy,
-    RelayPeerRouteHotInput,
-    RelayPeerRouteReceipt,
-> {
+pub fn relay_peer_route_chips(
+) -> impl CompositeChip<RelayPeerRouteColdPolicy, RelayPeerRouteHotInput, RelayPeerRouteReceipt> {
     StaticChain::bind_chips(
         "relay.account_peer_route.chips",
         "relay_request",
@@ -308,25 +307,23 @@ fn chip_reconcile_and_unregister_channels(
     }
     let reconciled_body_subscribed = reconciled_by_channel.values().any(|&v| v);
 
-    let (removed_channel_id, release_state, surviving_channel_ids) = match reg
-        .removed_channel_id
-        .filter(|s| !s.is_empty())
-    {
-        None => (None, "not-requested", reg.registered_channel_ids),
-        Some(target_id) => {
-            if !reg.registered_channel_ids.iter().any(|ch| ch == &target_id) {
-                return Err(format!(
-                    "channel {target_id} is not registered on mux session"
-                ));
+    let (removed_channel_id, release_state, surviving_channel_ids) =
+        match reg.removed_channel_id.filter(|s| !s.is_empty()) {
+            None => (None, "not-requested", reg.registered_channel_ids),
+            Some(target_id) => {
+                if !reg.registered_channel_ids.iter().any(|ch| ch == &target_id) {
+                    return Err(format!(
+                        "channel {target_id} is not registered on mux session"
+                    ));
+                }
+                let remaining = reg
+                    .registered_channel_ids
+                    .into_iter()
+                    .filter(|ch| ch != &target_id)
+                    .collect::<Vec<_>>();
+                (Some(target_id), "released", remaining)
             }
-            let remaining = reg
-                .registered_channel_ids
-                .into_iter()
-                .filter(|ch| ch != &target_id)
-                .collect::<Vec<_>>();
-            (Some(target_id), "released", remaining)
-        }
-    };
+        };
 
     Ok(ReconciledAndReleasedChannels {
         connection_id: reg.connection_id,
@@ -409,10 +406,12 @@ pub fn daemon_connection_catalog_chips() -> impl CompositeChip<
     )
 }
 
-pub fn inspect_phase2_chips() -> [Inspection; 2] {
+pub fn inspect_phase2_chips() -> [Inspection; 4] {
     [
         relay_peer_route_chips().inspect(),
         daemon_connection_catalog_chips().inspect(),
+        android_network_retire_chips().inspect(),
+        android_send_admission_chips().inspect(),
     ]
 }
 
@@ -606,7 +605,9 @@ pub fn run_phase2_daemon_connection_json(input_json: String) -> serde_json::Resu
                 let remaining_raw_channels = match receipt.removed_channel_id.as_deref() {
                     Some(removed_id) => raw_channels
                         .into_iter()
-                        .filter(|ch| ch.get("channelId").and_then(Value::as_str) != Some(removed_id))
+                        .filter(|ch| {
+                            ch.get("channelId").and_then(Value::as_str) != Some(removed_id)
+                        })
                         .collect::<Vec<_>>(),
                     None => raw_channels,
                 };
@@ -664,8 +665,375 @@ pub fn run_phase2_daemon_connection_json(input_json: String) -> serde_json::Resu
     )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AndroidNetworkChangeKind {
+    NewNetworkOrVpnChanged,
+    DefaultNetworkLost,
+    OtherRetire,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AndroidNetworkRetireAction {
+    ImmediateReconnectFromBackoff,
+    StartOrContinueIdle,
+    FailAndImmediateReconnect,
+    FailAndParkOffline,
+    FailAndScheduleBackoff,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct AndroidNetworkRetireRow {
+    pub has_generation: bool,
+    pub is_new_network: Option<bool>,
+    pub in_backoff_state: Option<bool>,
+    pub confirmed_offline_lost: Option<bool>,
+    pub action: AndroidNetworkRetireAction,
+}
+
+#[rustfmt::skip]
+// @table:decisions module=phase2_core object=AndroidNetworkRetirePolicy
+pub const ANDROID_NETWORK_RETIRE_TABLE: &[AndroidNetworkRetireRow] = &[
+    AndroidNetworkRetireRow { has_generation: false, is_new_network: Some(true), in_backoff_state: Some(true), confirmed_offline_lost: None, action: AndroidNetworkRetireAction::ImmediateReconnectFromBackoff },
+    AndroidNetworkRetireRow { has_generation: false, is_new_network: Some(true), in_backoff_state: Some(false), confirmed_offline_lost: None, action: AndroidNetworkRetireAction::StartOrContinueIdle },
+    AndroidNetworkRetireRow { has_generation: false, is_new_network: Some(false), in_backoff_state: None, confirmed_offline_lost: None, action: AndroidNetworkRetireAction::StartOrContinueIdle },
+    AndroidNetworkRetireRow { has_generation: true, is_new_network: Some(true), in_backoff_state: None, confirmed_offline_lost: None, action: AndroidNetworkRetireAction::FailAndImmediateReconnect },
+    AndroidNetworkRetireRow { has_generation: true, is_new_network: Some(false), in_backoff_state: None, confirmed_offline_lost: Some(true), action: AndroidNetworkRetireAction::FailAndParkOffline },
+    AndroidNetworkRetireRow { has_generation: true, is_new_network: Some(false), in_backoff_state: None, confirmed_offline_lost: Some(false), action: AndroidNetworkRetireAction::FailAndScheduleBackoff },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct AndroidNetworkRetireColdPolicy {
+    pub rules: &'static [AndroidNetworkRetireRow],
+}
+
+pub const DEFAULT_ANDROID_NETWORK_RETIRE_COLD_POLICY: AndroidNetworkRetireColdPolicy =
+    AndroidNetworkRetireColdPolicy {
+        rules: ANDROID_NETWORK_RETIRE_TABLE,
+    };
+
+#[derive(Debug, Clone, Copy)]
+pub struct AndroidNetworkRetireHotInput {
+    pub kind: AndroidNetworkChangeKind,
+    pub has_generation: bool,
+    pub in_backoff_state: bool,
+    pub has_network_callback: bool,
+    pub has_active_default_network: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ClassifiedAndroidNetworkRetireFacts {
+    pub has_generation: bool,
+    pub is_new_network: bool,
+    pub in_backoff_state: bool,
+    pub confirmed_offline_lost: bool,
+}
+
+fn chip_classify_android_network_retire(
+    _cold: &AndroidNetworkRetireColdPolicy,
+    hot: AndroidNetworkRetireHotInput,
+) -> Result<ClassifiedAndroidNetworkRetireFacts, String> {
+    Ok(ClassifiedAndroidNetworkRetireFacts {
+        has_generation: hot.has_generation,
+        is_new_network: hot.kind == AndroidNetworkChangeKind::NewNetworkOrVpnChanged,
+        in_backoff_state: hot.in_backoff_state,
+        confirmed_offline_lost: hot.kind == AndroidNetworkChangeKind::DefaultNetworkLost
+            && hot.has_network_callback
+            && !hot.has_active_default_network,
+    })
+}
+
+fn chip_decide_android_network_retire(
+    cold: &AndroidNetworkRetireColdPolicy,
+    facts: ClassifiedAndroidNetworkRetireFacts,
+) -> Result<AndroidNetworkRetireAction, String> {
+    let mut matched = None;
+    for row in cold.rules {
+        if row.has_generation == facts.has_generation
+            && row.is_new_network.is_none_or(|v| v == facts.is_new_network)
+            && row
+                .in_backoff_state
+                .is_none_or(|v| v == facts.in_backoff_state)
+            && row
+                .confirmed_offline_lost
+                .is_none_or(|v| v == facts.confirmed_offline_lost)
+        {
+            if matched.is_some() {
+                return Err("AMBIGUOUS_ANDROID_NETWORK_RETIRE_ROW".into());
+            }
+            matched = Some(row.action);
+        }
+    }
+    matched.ok_or_else(|| "UNMATCHED_ANDROID_NETWORK_RETIRE_ROW".into())
+}
+
+#[compile_chips(typed)]
+pub fn android_network_retire_chips() -> impl CompositeChip<
+    AndroidNetworkRetireColdPolicy,
+    AndroidNetworkRetireHotInput,
+    AndroidNetworkRetireAction,
+> {
+    StaticChain::bind_chips(
+        "android.connection_service.network_retire.chips",
+        "network_retire_facts",
+        "network_retire_action",
+        [
+            Chip::new(
+                "classify_android_network_retire",
+                "network_retire_facts",
+                "classified_network_retire",
+                Effect::Pure,
+                chip_classify_android_network_retire,
+            ),
+            Chip::new(
+                "decide_android_network_retire",
+                "classified_network_retire",
+                "network_retire_action",
+                Effect::Pure,
+                chip_decide_android_network_retire,
+            ),
+        ],
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AndroidSendAdmissionAction {
+    RejectTargetStopped,
+    RejectChannelNotOpen,
+    HoldUnreadyInput,
+    AttemptImmediate,
+    BypassParkedBulkOnControl,
+    RejectTargetFramePending,
+    EnqueueDeferred,
+    EnqueuePending,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct AndroidSendAdmissionRow {
+    pub stopped: bool,
+    pub missing_required_channel: Option<bool>,
+    pub input_sendable: Option<bool>,
+    pub transport_ready: Option<bool>,
+    pub is_channel_close: Option<bool>,
+    pub queue_idle: Option<bool>,
+    pub can_control_bypass_bulk: Option<bool>,
+    pub has_safe_channel_id: Option<bool>,
+    pub action: AndroidSendAdmissionAction,
+}
+
+#[rustfmt::skip]
+// @table:decisions module=phase2_core object=AndroidSendAdmissionPolicy
+pub const ANDROID_SEND_ADMISSION_TABLE: &[AndroidSendAdmissionRow] = &[
+    AndroidSendAdmissionRow { stopped: true, missing_required_channel: None, input_sendable: None, transport_ready: None, is_channel_close: None, queue_idle: None, can_control_bypass_bulk: None, has_safe_channel_id: None, action: AndroidSendAdmissionAction::RejectTargetStopped },
+    AndroidSendAdmissionRow { stopped: false, missing_required_channel: Some(true), input_sendable: None, transport_ready: None, is_channel_close: None, queue_idle: None, can_control_bypass_bulk: None, has_safe_channel_id: None, action: AndroidSendAdmissionAction::RejectChannelNotOpen },
+    AndroidSendAdmissionRow { stopped: false, missing_required_channel: Some(false), input_sendable: Some(false), transport_ready: None, is_channel_close: None, queue_idle: None, can_control_bypass_bulk: None, has_safe_channel_id: None, action: AndroidSendAdmissionAction::HoldUnreadyInput },
+    AndroidSendAdmissionRow { stopped: false, missing_required_channel: Some(false), input_sendable: Some(true), transport_ready: Some(true), is_channel_close: Some(true), queue_idle: None, can_control_bypass_bulk: None, has_safe_channel_id: None, action: AndroidSendAdmissionAction::AttemptImmediate },
+    AndroidSendAdmissionRow { stopped: false, missing_required_channel: Some(false), input_sendable: Some(true), transport_ready: Some(true), is_channel_close: Some(false), queue_idle: Some(true), can_control_bypass_bulk: None, has_safe_channel_id: None, action: AndroidSendAdmissionAction::AttemptImmediate },
+    AndroidSendAdmissionRow { stopped: false, missing_required_channel: Some(false), input_sendable: Some(true), transport_ready: Some(true), is_channel_close: Some(false), queue_idle: Some(false), can_control_bypass_bulk: Some(true), has_safe_channel_id: None, action: AndroidSendAdmissionAction::BypassParkedBulkOnControl },
+    AndroidSendAdmissionRow { stopped: false, missing_required_channel: Some(false), input_sendable: Some(true), transport_ready: Some(true), is_channel_close: Some(false), queue_idle: Some(false), can_control_bypass_bulk: Some(false), has_safe_channel_id: Some(false), action: AndroidSendAdmissionAction::RejectTargetFramePending },
+    AndroidSendAdmissionRow { stopped: false, missing_required_channel: Some(false), input_sendable: Some(true), transport_ready: Some(true), is_channel_close: Some(false), queue_idle: Some(false), can_control_bypass_bulk: Some(false), has_safe_channel_id: Some(true), action: AndroidSendAdmissionAction::EnqueueDeferred },
+    AndroidSendAdmissionRow { stopped: false, missing_required_channel: Some(false), input_sendable: Some(true), transport_ready: Some(false), is_channel_close: None, queue_idle: None, can_control_bypass_bulk: None, has_safe_channel_id: Some(false), action: AndroidSendAdmissionAction::RejectTargetFramePending },
+    AndroidSendAdmissionRow { stopped: false, missing_required_channel: Some(false), input_sendable: Some(true), transport_ready: Some(false), is_channel_close: None, queue_idle: None, can_control_bypass_bulk: None, has_safe_channel_id: Some(true), action: AndroidSendAdmissionAction::EnqueuePending },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct AndroidSendAdmissionColdPolicy {
+    pub rules: &'static [AndroidSendAdmissionRow],
+    pub high_water_bytes: u32,
+}
+
+pub const DEFAULT_ANDROID_SEND_ADMISSION_COLD_POLICY: AndroidSendAdmissionColdPolicy =
+    AndroidSendAdmissionColdPolicy {
+        rules: ANDROID_SEND_ADMISSION_TABLE,
+        high_water_bytes: 128 * 1024,
+    };
+
+#[derive(Debug, Clone, Copy)]
+pub struct AndroidSendAdmissionHotInput {
+    pub control_lane_buffered_bytes: u32,
+    pub flags: u16,
+}
+
+pub const SEND_FLAG_STOPPED: u16 = 1 << 0;
+pub const SEND_FLAG_REQUIRE_OPENED_CHANNEL: u16 = 1 << 1;
+pub const SEND_FLAG_HAS_SAFE_CHANNEL_ID: u16 = 1 << 2;
+pub const SEND_FLAG_CHANNEL_DESIRED: u16 = 1 << 3;
+pub const SEND_FLAG_CHANNEL_OPENED: u16 = 1 << 4;
+pub const SEND_FLAG_INPUT_SENDABLE: u16 = 1 << 5;
+pub const SEND_FLAG_HAS_ACTIVE_TRANSPORT: u16 = 1 << 6;
+pub const SEND_FLAG_EPOCH_MATCHED_MUX_READY: u16 = 1 << 7;
+pub const SEND_FLAG_IS_CHANNEL_CLOSE: u16 = 1 << 8;
+pub const SEND_FLAG_QUEUE_IDLE: u16 = 1 << 9;
+pub const SEND_FLAG_IS_CONTROL_LANE: u16 = 1 << 10;
+pub const SEND_FLAG_BULK_RETRY_OWNED: u16 = 1 << 11;
+pub const SEND_FLAG_RTC_CONTROL_LANE_OPEN: u16 = 1 << 12;
+
+#[derive(Debug, Clone, Copy)]
+pub struct ClassifiedAndroidSendAdmissionFacts {
+    pub stopped: bool,
+    pub missing_required_channel: bool,
+    pub input_sendable: bool,
+    pub transport_ready: bool,
+    pub is_channel_close: bool,
+    pub queue_idle: bool,
+    pub can_control_bypass_bulk: bool,
+    pub has_safe_channel_id: bool,
+}
+
+fn chip_classify_android_send_admission(
+    cold: &AndroidSendAdmissionColdPolicy,
+    hot: AndroidSendAdmissionHotInput,
+) -> Result<ClassifiedAndroidSendAdmissionFacts, String> {
+    let has = |m: u16| (hot.flags & m) != 0;
+    let require_open = has(SEND_FLAG_REQUIRE_OPENED_CHANNEL);
+    let has_ch = has(SEND_FLAG_HAS_SAFE_CHANNEL_ID);
+    Ok(ClassifiedAndroidSendAdmissionFacts {
+        stopped: has(SEND_FLAG_STOPPED),
+        missing_required_channel: require_open && (!has_ch || !has(SEND_FLAG_CHANNEL_DESIRED)),
+        input_sendable: has(SEND_FLAG_INPUT_SENDABLE),
+        transport_ready: has(SEND_FLAG_HAS_ACTIVE_TRANSPORT)
+            && has(SEND_FLAG_EPOCH_MATCHED_MUX_READY)
+            && (!has_ch || !require_open || has(SEND_FLAG_CHANNEL_OPENED)),
+        is_channel_close: has(SEND_FLAG_IS_CHANNEL_CLOSE),
+        queue_idle: has(SEND_FLAG_QUEUE_IDLE),
+        can_control_bypass_bulk: has(SEND_FLAG_IS_CONTROL_LANE)
+            && has(SEND_FLAG_BULK_RETRY_OWNED)
+            && has(SEND_FLAG_RTC_CONTROL_LANE_OPEN)
+            && hot.control_lane_buffered_bytes < cold.high_water_bytes,
+        has_safe_channel_id: has_ch,
+    })
+}
+
+fn chip_decide_android_send_admission(
+    cold: &AndroidSendAdmissionColdPolicy,
+    facts: ClassifiedAndroidSendAdmissionFacts,
+) -> Result<AndroidSendAdmissionAction, String> {
+    let mut matched = None;
+    for row in cold.rules {
+        if row.stopped == facts.stopped
+            && row
+                .missing_required_channel
+                .is_none_or(|v| v == facts.missing_required_channel)
+            && row.input_sendable.is_none_or(|v| v == facts.input_sendable)
+            && row
+                .transport_ready
+                .is_none_or(|v| v == facts.transport_ready)
+            && row
+                .is_channel_close
+                .is_none_or(|v| v == facts.is_channel_close)
+            && row.queue_idle.is_none_or(|v| v == facts.queue_idle)
+            && row
+                .can_control_bypass_bulk
+                .is_none_or(|v| v == facts.can_control_bypass_bulk)
+            && row
+                .has_safe_channel_id
+                .is_none_or(|v| v == facts.has_safe_channel_id)
+        {
+            if matched.is_some() {
+                return Err("AMBIGUOUS_ANDROID_SEND_ADMISSION_ROW".into());
+            }
+            matched = Some(row.action);
+        }
+    }
+    matched.ok_or_else(|| "UNMATCHED_ANDROID_SEND_ADMISSION_ROW".into())
+}
+
+#[compile_chips(typed)]
+pub fn android_send_admission_chips() -> impl CompositeChip<
+    AndroidSendAdmissionColdPolicy,
+    AndroidSendAdmissionHotInput,
+    AndroidSendAdmissionAction,
+> {
+    StaticChain::bind_chips(
+        "android.connection_service.send_admission.chips",
+        "send_admission_facts",
+        "send_admission_action",
+        [
+            Chip::new(
+                "classify_android_send_admission",
+                "send_admission_facts",
+                "classified_send_admission",
+                Effect::Pure,
+                chip_classify_android_send_admission,
+            ),
+            Chip::new(
+                "decide_android_send_admission",
+                "classified_send_admission",
+                "send_admission_action",
+                Effect::Pure,
+                chip_decide_android_send_admission,
+            ),
+        ],
+    )
+}
+
 #[cfg(test)]
 mod chip_tests {
+    #[test]
+    fn android_connection_service_chips_enforce_hot_32b_and_cold_table_swap() {
+        assert!(std::mem::size_of::<AndroidNetworkRetireHotInput>() <= 32);
+        assert!(std::mem::size_of::<ClassifiedAndroidNetworkRetireFacts>() <= 32);
+        assert!(std::mem::size_of::<AndroidSendAdmissionHotInput>() <= 32);
+        assert!(std::mem::size_of::<ClassifiedAndroidSendAdmissionFacts>() <= 32);
+
+        let retire_hot = AndroidNetworkRetireHotInput {
+            kind: AndroidNetworkChangeKind::DefaultNetworkLost,
+            has_generation: true,
+            in_backoff_state: false,
+            has_network_callback: true,
+            has_active_default_network: false,
+        };
+        assert_eq!(
+            android_network_retire_chips()
+                .run(&DEFAULT_ANDROID_NETWORK_RETIRE_COLD_POLICY, retire_hot)
+                .unwrap(),
+            AndroidNetworkRetireAction::FailAndParkOffline
+        );
+        #[rustfmt::skip]
+        static EAGER_BACKOFF_RETIRE_TABLE: &[AndroidNetworkRetireRow] = &[
+            AndroidNetworkRetireRow { has_generation: true, is_new_network: Some(false), in_backoff_state: None, confirmed_offline_lost: Some(true), action: AndroidNetworkRetireAction::FailAndScheduleBackoff },
+        ];
+        assert_eq!(
+            android_network_retire_chips()
+                .run(
+                    &AndroidNetworkRetireColdPolicy {
+                        rules: EAGER_BACKOFF_RETIRE_TABLE,
+                    },
+                    retire_hot,
+                )
+                .unwrap(),
+            AndroidNetworkRetireAction::FailAndScheduleBackoff
+        );
+
+        let send_hot = AndroidSendAdmissionHotInput {
+            control_lane_buffered_bytes: 96 * 1024,
+            flags: SEND_FLAG_HAS_SAFE_CHANNEL_ID
+                | SEND_FLAG_CHANNEL_DESIRED
+                | SEND_FLAG_CHANNEL_OPENED
+                | SEND_FLAG_INPUT_SENDABLE
+                | SEND_FLAG_HAS_ACTIVE_TRANSPORT
+                | SEND_FLAG_EPOCH_MATCHED_MUX_READY
+                | SEND_FLAG_IS_CONTROL_LANE
+                | SEND_FLAG_BULK_RETRY_OWNED
+                | SEND_FLAG_RTC_CONTROL_LANE_OPEN,
+        };
+        assert_eq!(
+            android_send_admission_chips()
+                .run(&DEFAULT_ANDROID_SEND_ADMISSION_COLD_POLICY, send_hot)
+                .unwrap(),
+            AndroidSendAdmissionAction::BypassParkedBulkOnControl
+        );
+        let strict_cold = AndroidSendAdmissionColdPolicy {
+            rules: ANDROID_SEND_ADMISSION_TABLE,
+            high_water_bytes: 64 * 1024,
+        };
+        assert_eq!(
+            android_send_admission_chips()
+                .run(&strict_cold, send_hot)
+                .unwrap(),
+            AndroidSendAdmissionAction::EnqueueDeferred
+        );
+    }
+
     use super::*;
 
     #[test]

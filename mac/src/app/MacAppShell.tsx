@@ -115,6 +115,10 @@ import {
   MAC_SHELL_OTA_PROGRESS_TABLE,
   decideMacShellRestoreDisposition,
   MAC_SHELL_RESTORE_DISPOSITION_TABLE,
+  MAC_SHELL_SHARED_WORKSPACE_ROUTE_CHIPS,
+  MAC_SHELL_SHARED_WORKSPACE_ROUTE_TABLE,
+  MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS,
+  MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE,
 } from '../operators/mac-app-shell-policy';
 
 interface MacAppShellProps {
@@ -169,38 +173,22 @@ function resolveTabRuntimeEnsureTarget(
   tab: MacWorkbenchTab | null,
   hosts: Host[],
 ): MacRuntimeEnsureTarget | null {
-  if (!tab) {
-    return null;
+  const runtimeKey = tab ? resolveTabRuntimeKey(tab, hosts) : null;
+  const sessionName = tab?.kind === 'local-tmux' ? resolveLocalTmuxSessionName(tab) : '';
+  const target = tab && (tab.kind === 'connection' || tab.kind === 'remote-stream') ? resolveTabTarget(tab, hosts) : null;
+  const plan = MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS.run(MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE, {
+    tabKind: tab?.kind ?? null,
+    hasRuntimeKey: Boolean(runtimeKey),
+    hasLocalTmuxSession: Boolean(sessionName),
+    hasRemoteTarget: Boolean(target),
+  });
+  if (plan.action === 'admit-local-tmux' && tab && runtimeKey) {
+    return { kind: 'local-tmux', runtimeKey, sessionName, title: tab.title };
   }
-  const runtimeKey = resolveTabRuntimeKey(tab, hosts);
-  if (!runtimeKey) {
-    return null;
+  if ((plan.action === 'admit-remote-control-only' || plan.action === 'admit-remote-terminal') && runtimeKey && target && plan.connectionPlane) {
+    return { kind: 'remote', runtimeKey, target, connectionPlane: plan.connectionPlane };
   }
-  if (tab.kind === 'local-tmux') {
-    const sessionName = resolveLocalTmuxSessionName(tab);
-    if (!sessionName) {
-      return null;
-    }
-    return {
-      kind: 'local-tmux',
-      runtimeKey,
-      sessionName,
-      title: tab.title,
-    };
-  }
-  if (tab.kind !== 'connection' && tab.kind !== 'remote-stream') {
-    return null;
-  }
-  const target = resolveTabTarget(tab, hosts);
-  if (!target) {
-    return null;
-  }
-  return {
-    kind: 'remote',
-    runtimeKey,
-    target,
-    connectionPlane: tab.kind === 'remote-stream' ? 'control-only' : 'terminal',
-  };
+  return null;
 }
 
 function resolveWorkbenchRuntimeEnsureTargets(
@@ -533,10 +521,15 @@ export function MacAppShell(props: MacAppShellProps) {
       if (!runtimeRegistry.getRuntime(target.runtimeKey)) {
         createdAny = true;
       }
-      const connect = Boolean(
-        (!activeTabPaused && activeRuntimeEnsureTarget && target.runtimeKey === activeRuntimeEnsureTarget.runtimeKey)
-        || visibleStreamRuntimeKeys.has(target.runtimeKey),
-      );
+      const { shouldConnect: connect } = MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS.run(MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE, {
+        tabKind: target.kind === 'local-tmux' ? 'local-tmux' : 'connection',
+        hasRuntimeKey: true,
+        hasLocalTmuxSession: true,
+        hasRemoteTarget: true,
+        activeTabPaused,
+        isActiveTarget: Boolean(activeRuntimeEnsureTarget && target.runtimeKey === activeRuntimeEnsureTarget.runtimeKey),
+        isVisibleStream: visibleStreamRuntimeKeys.has(target.runtimeKey),
+      });
       recordAlphaP0RuntimeEnsureDecision(target, connect);
       runtimeRegistry.ensureRuntime(target, { connect });
     });
@@ -594,48 +587,35 @@ export function MacAppShell(props: MacAppShellProps) {
     }));
   };
 
-  const handleTogglePinServer = (serverId: string, pinned: boolean) => {
-    const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
-    if (!server) return;
+  const upsertDirectoryServerHost = (server: (typeof serverDirectoryProjection.servers)[number], patch: { name?: string; pinned?: boolean }) => {
     if (server.primaryHostId) {
-      updateHost(server.primaryHostId, { pinned });
+      updateHost(server.primaryHostId, patch);
       return;
     }
     addHost({
-      name: server.name,
+      name: patch.name ?? server.name,
       bridgeHost: server.targetHost,
       bridgePort: server.targetPort,
       sessionName: server.sessions[0]?.sessionName || 'main',
       authToken: server.authToken || '',
       authType: 'password',
       tags: [],
-      pinned,
+      pinned: patch.pinned ?? server.pinned,
     });
+  };
+
+  const handleTogglePinServer = (serverId: string, pinned: boolean) => {
+    const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
+    if (server) upsertDirectoryServerHost(server, { pinned });
   };
 
   const handleRenameServer = (serverId: string, nextName: string) => {
     const server = serverDirectoryProjection.servers.find((item) => item.id === serverId);
     if (!server) return;
     setBridgeSettings((current) => upsertBridgeServer(current, {
-      name: nextName,
-      targetHost: server.targetHost,
-      targetPort: server.targetPort,
-      authToken: server.authToken,
+      name: nextName, targetHost: server.targetHost, targetPort: server.targetPort, authToken: server.authToken,
     }));
-    if (server.primaryHostId) {
-      updateHost(server.primaryHostId, { name: nextName });
-      return;
-    }
-    addHost({
-      name: nextName,
-      bridgeHost: server.targetHost,
-      bridgePort: server.targetPort,
-      sessionName: server.sessions[0]?.sessionName || 'main',
-      authToken: server.authToken || '',
-      authType: 'password',
-      tags: [],
-      pinned: server.pinned,
-    });
+    upsertDirectoryServerHost(server, { name: nextName });
   };
 
   const openUnifiedRemoteStream = (target: EditableHost, persistedHostId?: string) => {
@@ -738,32 +718,31 @@ export function MacAppShell(props: MacAppShellProps) {
   const handleSharedWorkspace = async (action: 'save' | 'restore') => {
     try {
       const storage = resolveDefaultBrowserStorage();
-      if (!storage) {
-        setSharedWorkspaceStatus('当前环境不支持本地存储。');
+      const profile = storage && action === 'restore' ? loadWorkspaceProfile(storage) : null;
+      const route = MAC_SHELL_SHARED_WORKSPACE_ROUTE_CHIPS.run(MAC_SHELL_SHARED_WORKSPACE_ROUTE_TABLE, {
+        action,
+        hasStorage: Boolean(storage),
+        hasSavedProfile: Boolean(profile),
+      });
+      if (route.routeAction === 'reject-no-storage' || route.routeAction === 'reject-missing-profile') {
+        setSharedWorkspaceStatus(route.statusMessage);
         return;
       }
-      if (action === 'save') {
+      if (route.routeAction === 'export-and-save-profile' && storage) {
         const record = createWorkspaceRecordFromWorkbenchState(workbench, { windowId, hosts });
         saveWorkspaceProfile(storage, exportMacWorkbenchProfile(record, hosts));
-        setSharedWorkspaceStatus('已保存当前应用标签页的共享工作台。');
-        return;
-      }
-      const profile = loadWorkspaceProfile(storage);
-      if (!profile) {
-        setSharedWorkspaceStatus('还没有已保存的共享工作台。');
+        setSharedWorkspaceStatus(route.statusMessage);
         return;
       }
       setRestoringSharedWorkspace(true);
-      const restored = await restoreMacWorkbenchProfile(profile, hosts, () => {
+      const restored = await restoreMacWorkbenchProfile(profile!, hosts, () => {
         if (!window.ztermMac?.localTmux) throw new Error('Local tmux is unavailable.');
         return window.ztermMac.localTmux.listSessions();
       });
-      if (workbenchRef.current !== workbench) {
-        throw new Error('当前工作台在恢复期间已更改。');
-      }
+      if (workbenchRef.current !== workbench) throw new Error('当前工作台在恢复期间已更改。');
       const next = { ...workbench, ...restored };
       setWorkbench({ ...next, ...ensureAppTabs(next) });
-      setSharedWorkspaceStatus('已恢复当前应用标签页的共享工作台。');
+      setSharedWorkspaceStatus(route.statusMessage);
     } catch (error) {
       setSharedWorkspaceStatus(error instanceof Error ? error.message : String(error));
     } finally {
@@ -1108,21 +1087,14 @@ export function MacAppShell(props: MacAppShellProps) {
                     onBlur={() => {
                       const next = renamingAppTabTitle.trim();
                       setRenamingAppTabId(null);
-                      if (next) {
-                        setWorkbench((current) => renameAppTab(current, appTab.id, next));
-                      }
+                      if (next) setWorkbench((current) => renameAppTab(current, appTab.id, next));
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
+                      if (e.key === 'Enter' || e.key === 'Escape') {
                         e.preventDefault();
-                        const next = renamingAppTabTitle.trim();
+                        const next = e.key === 'Enter' ? renamingAppTabTitle.trim() : '';
                         setRenamingAppTabId(null);
-                        if (next) {
-                          setWorkbench((current) => renameAppTab(current, appTab.id, next));
-                        }
-                      } else if (e.key === 'Escape') {
-                        e.preventDefault();
-                        setRenamingAppTabId(null);
+                        if (next) setWorkbench((current) => renameAppTab(current, appTab.id, next));
                       }
                     }}
                     style={{

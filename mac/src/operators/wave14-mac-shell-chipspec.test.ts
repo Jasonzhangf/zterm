@@ -8,6 +8,12 @@ import {
   MAC_SHELL_OTA_PROGRESS_TABLE,
   decideMacShellRestoreDisposition,
   MAC_SHELL_RESTORE_DISPOSITION_TABLE,
+  MAC_SHELL_SHARED_WORKSPACE_ROUTE_CHIPS,
+  MAC_SHELL_SHARED_WORKSPACE_ROUTE_TABLE,
+  MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS,
+  MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE,
+  type MacShellSharedWorkspaceRouteRow,
+  type MacShellTabRuntimeEnsureRow,
   type MacShellDraftSaveRouteRow,
   type MacShellOtaCheckOutcomeRow,
   type MacShellOtaProgressRow,
@@ -154,5 +160,47 @@ describe('Wave 14 MacAppShell Chip Spec Conformance', () => {
     expect(
       decideMacShellDraftSaveRoute(customTable, createAndConnectInput),
     ).toBe('create-host-and-close-launcher');
+  });
+
+  it('evaluates Wave 23C MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS & MAC_SHELL_SHARED_WORKSPACE_ROUTE_CHIPS with Cold-Table swap', () => {
+    expect(Object.isFrozen(MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE)).toBe(true);
+    expect(Object.isFrozen(MAC_SHELL_SHARED_WORKSPACE_ROUTE_TABLE)).toBe(true);
+
+    const ensureInput = {
+      tabKind: 'remote-stream',
+      hasRuntimeKey: true,
+      hasLocalTmuxSession: false,
+      hasRemoteTarget: true,
+      activeTabPaused: true,
+      isActiveTarget: true,
+      isVisibleStream: true,
+    };
+    expect(MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS.run(MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE, ensureInput)).toEqual({
+      action: 'admit-remote-control-only',
+      connectionPlane: 'control-only',
+      shouldConnect: true,
+    });
+    const terminalOverrideTable: readonly MacShellTabRuntimeEnsureRow[] = Object.freeze(
+      MAC_SHELL_TAB_RUNTIME_ENSURE_TABLE.map((row): MacShellTabRuntimeEnsureRow =>
+        row.action === 'admit-remote-control-only'
+          ? { ...row, connectionPlane: 'terminal' }
+          : row,
+      ),
+    );
+    expect(MAC_SHELL_TAB_RUNTIME_ENSURE_CHIPS.run(terminalOverrideTable, ensureInput).connectionPlane).toBe('terminal');
+
+    const restoreWsInput = { action: 'restore' as const, hasStorage: true, hasSavedProfile: false };
+    expect(MAC_SHELL_SHARED_WORKSPACE_ROUTE_CHIPS.run(MAC_SHELL_SHARED_WORKSPACE_ROUTE_TABLE, restoreWsInput)).toEqual({
+      routeAction: 'reject-missing-profile',
+      statusMessage: '还没有已保存的共享工作台。',
+    });
+    const swappedWsTable: readonly MacShellSharedWorkspaceRouteRow[] = Object.freeze(
+      MAC_SHELL_SHARED_WORKSPACE_ROUTE_TABLE.map((row): MacShellSharedWorkspaceRouteRow =>
+        row.routeAction === 'reject-missing-profile'
+          ? { ...row, statusMessage: '自定义空配置提示' }
+          : row,
+      ),
+    );
+    expect(MAC_SHELL_SHARED_WORKSPACE_ROUTE_CHIPS.run(swappedWsTable, restoreWsInput).statusMessage).toBe('自定义空配置提示');
   });
 });

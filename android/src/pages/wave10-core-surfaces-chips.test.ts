@@ -14,6 +14,9 @@ import {
   decideTerminalMirrorFixedScaleBounds,
   decideTerminalSurfaceClickDisposition,
   decideTerminalSurfaceLayerStyle,
+  TERMINAL_FOLLOW_SCROLL_TARGET_CHIPS,
+  TERMINAL_FOLLOW_SCROLL_TARGET_TABLE,
+  type TerminalFollowScrollTargetRow,
 } from '../components/terminal-view-policy';
 import {
   decideDrawerEmptyStateProjection,
@@ -171,5 +174,27 @@ describe('Wave 10 Android compile-time CompositeChips (transport orchestration, 
         hostHiddenCount: 2,
       }),
     ).toBe('empty-all-sessions-hidden');
+
+    const scrollTargetInput = {
+      hasHost: true,
+      widthMode: 'mirror-fixed',
+      mirrorFixedVisualScale: 1.4,
+      domScrollHeight: 1200,
+      domClientHeight: 400,
+      logicalScrollTop: 650,
+    };
+    expect(TERMINAL_FOLLOW_SCROLL_TARGET_CHIPS.run(TERMINAL_FOLLOW_SCROLL_TARGET_TABLE, scrollTargetInput)).toEqual({
+      targetMode: 'dom-scroll-bottom',
+      resolvedScrollTop: 800,
+    });
+    const swappedTargetTable: readonly TerminalFollowScrollTargetRow[] = Object.freeze(
+      TERMINAL_FOLLOW_SCROLL_TARGET_TABLE.map((row): TerminalFollowScrollTargetRow =>
+        row.targetMode === 'dom-scroll-bottom' ? { ...row, zoomScaleThreshold: 2.0, targetMode: 'logical-render-bottom' } : row,
+      ),
+    );
+    expect(TERMINAL_FOLLOW_SCROLL_TARGET_CHIPS.run(swappedTargetTable, scrollTargetInput)).toEqual({
+      targetMode: 'logical-render-bottom',
+      resolvedScrollTop: 650,
+    });
   });
 });

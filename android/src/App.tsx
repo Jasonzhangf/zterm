@@ -3,6 +3,10 @@ import {
   generateWorkspaceId,
   isSessionOpenRuntimeEntry,
 } from '@zterm/shared';
+import {
+  APP_DEEP_LINK_SESSION_ROUTE_CHIPS,
+  APP_DEEP_LINK_SESSION_ROUTE_TABLE,
+} from './live-tui-runtime-chips';
 import { rememberPlayingStream } from './pages/connections-page-helpers';
 /**
  * App - 主应用入口
@@ -350,8 +354,6 @@ export function AppContent({
   }, [networkIdentity, reportTargetNetworkProbeError]);
   useAttachmentNotifications({ getPendingAttachments });
   const screenOrientationLock = useScreenOrientationLock();
-  void sendMessageRaw;
-  void onFileTransferMessage;
   const { hosts, isLoaded: hostsLoaded, addHost, upsertHost, updateHost, deleteHost } = useHostStorage();
   const homeSavedConnections = useMemo(
     () => projectHomeSavedConnections(hosts, bridgeSettings, relayDevices),
@@ -439,13 +441,8 @@ export function AppContent({
     restoreWorkspaceOnLaunch: Boolean(initialStream) || (book.autoRestore && hasWorkspace),
     syncSavedHostToServerPreset: (hostData) => {
       persistBridgeSettings((current) => upsertBridgeServer(current, {
-        name: hostData.name,
-        targetHost: hostData.bridgeHost,
-        targetPort: hostData.bridgePort,
-        authToken: hostData.authToken,
-        relayHostId: hostData.daemonHostId || hostData.relayHostId,
-        relayDeviceId: hostData.relayDeviceId,
-        relayDeviceName: hostData.name,
+        name: hostData.name, targetHost: hostData.bridgeHost, targetPort: hostData.bridgePort, authToken: hostData.authToken,
+        relayHostId: hostData.daemonHostId || hostData.relayHostId, relayDeviceId: hostData.relayDeviceId, relayDeviceName: hostData.name,
       }));
     },
   });
@@ -453,31 +450,17 @@ export function AppContent({
 
   const handleImportConnectionShareLink = useCallback((input: string) => {
     const parsed = parseConnectionConfigShareLink(input);
-    if (!parsed.ok) {
-      return parsed;
-    }
+    if (!parsed.ok) return parsed;
     const importedHosts = parsed.hosts.map((host) => upsertHost(host));
-    if (parsed.quickActions.length > 0) {
-      setQuickActions(parsed.quickActions);
-    }
-    if (parsed.shortcutActions.length > 0) {
-      setShortcutActions(parsed.shortcutActions);
-    }
+    if (parsed.quickActions.length > 0) setQuickActions(parsed.quickActions);
+    if (parsed.shortcutActions.length > 0) setShortcutActions(parsed.shortcutActions);
     const persistenceResult = persistBridgeSettings((current) => importedHosts.reduce((settings, importedHost) => upsertBridgeServer(settings, {
-        name: importedHost.name,
-        targetHost: importedHost.bridgeHost,
-        targetPort: importedHost.bridgePort,
-        authToken: importedHost.authToken,
-        relayHostId: importedHost.daemonHostId || importedHost.relayHostId,
-        relayDeviceId: importedHost.relayDeviceId,
-        relayDeviceName: importedHost.name,
-      }), current));
+      name: importedHost.name, targetHost: importedHost.bridgeHost, targetPort: importedHost.bridgePort, authToken: importedHost.authToken,
+      relayHostId: importedHost.daemonHostId || importedHost.relayHostId, relayDeviceId: importedHost.relayDeviceId, relayDeviceName: importedHost.name,
+    }), current));
     if (!persistenceResult || !persistenceResult.ok) {
       const error = persistenceResult?.error || new Error('桥接设置持久化未返回结果');
-      return {
-        ok: false as const,
-        error: error instanceof Error ? error.message : String(error),
-      };
+      return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
     }
     setPageState(openConnectionsPage());
     return {
@@ -771,38 +754,25 @@ export function AppContent({
   };
 
   openSessionDeepLinkRef.current = (targetKey, channelId, sessionName) => {
-    if (!targetKey.trim() || !sessionName.trim()) {
-      return;
-    }
-    const buildKey = (candidate: Pick<Host, 'bridgeHost' | 'bridgePort' | 'authToken'> & Partial<Pick<Host,
-      'daemonHostId' | 'relayHostId' | 'relayDeviceId' | 'tailscaleHost' | 'ipv6Host' | 'ipv4Host'
-      | 'signalUrl' | 'relayEndpointCandidates' | 'transportMode'>>) => buildTransportTargetKey(candidate);
-    const matchingSession = [...state.sessions]
-      .sort((left, right) => (
-        right.id === state.activeSessionId ? 1 : 0
-      ) - (left.id === state.activeSessionId ? 1 : 0))
-      .find((candidate) => (
-        isSessionOpenRuntimeEntry(candidate)
-        && candidate.sessionName === sessionName.trim()
-        && buildKey(candidate) === targetKey.trim()
-      ));
-    if (matchingSession) {
-      handleSwitchSessionWithHistory(matchingSession.id);
-      ensureTerminalPageVisible();
-      return;
-    }
-    const matchingHost = hosts.find((host) => buildKey(host) === targetKey.trim());
-    if (matchingHost) {
-      handleOpenSingleTmuxSession(buildBridgeTargetFromHost(matchingHost), sessionName.trim());
-      return;
-    }
-    setAppDialog({
-      tone: 'warning',
-      title: '会话不可用',
-      message: channelId.trim()
-        ? `未找到目标 ${targetKey.trim()} 的会话 ${sessionName.trim()}。`
-        : `未找到目标 ${targetKey.trim()} 的会话。`,
+    const trimmedTarget = targetKey.trim();
+    const trimmedSession = sessionName.trim();
+    const matchingSession = trimmedTarget && trimmedSession
+      ? [...state.sessions]
+          .sort((l, r) => (r.id === state.activeSessionId ? 1 : 0) - (l.id === state.activeSessionId ? 1 : 0))
+          .find((c) => isSessionOpenRuntimeEntry(c) && c.sessionName === trimmedSession && buildTransportTargetKey(c) === trimmedTarget)
+      : undefined;
+    const matchingHost = trimmedTarget ? hosts.find((h) => buildTransportTargetKey(h) === trimmedTarget) : undefined;
+    const route = APP_DEEP_LINK_SESSION_ROUTE_CHIPS.run(APP_DEEP_LINK_SESSION_ROUTE_TABLE, {
+      targetKey, channelId, sessionName, matchingSessionId: matchingSession?.id ?? null, matchingHostFound: Boolean(matchingHost),
     });
+    if (route.action === 'switch-existing-session' && route.matchingSessionId) {
+      handleSwitchSessionWithHistory(route.matchingSessionId);
+      ensureTerminalPageVisible();
+    } else if (route.action === 'open-host-tmux-session' && matchingHost) {
+      handleOpenSingleTmuxSession(buildBridgeTargetFromHost(matchingHost), route.sessionName);
+    } else if (route.warningMessage) {
+      setAppDialog({ tone: 'warning', title: route.warningTitle, message: route.warningMessage });
+    }
   };
 
   const activeStreamSessionId = pageState.kind === 'stream' ? pageState.streamSessionId : null;
@@ -1469,41 +1439,15 @@ export default function App({ initialStream }: Pick<AppContentProps, 'initialStr
       })
       : undefined
   ), [pluginHost, pluginRuntimeReady]);
-  const debugConsoleRender = pluginRuntimeReady && pluginHost.hasUiSlot(DEBUG_CONSOLE_UI_SLOT_ID)
-    ? pluginHost
-      .readUiSlot<TerminalDebugOverlayProps>(DEBUG_CONSOLE_UI_SLOT_ID)
-      .render
-    : undefined;
-  const sessionDrawerRender = pluginRuntimeReady && pluginHost.hasUiSlot(SESSION_DRAWER_UI_SLOT_ID)
-    ? pluginHost
-      .readUiSlot<SessionDrawerUiProps>(SESSION_DRAWER_UI_SLOT_ID)
-      .render
-    : undefined;
-  const fileBrowserRender = pluginRuntimeReady && pluginHost.hasUiSlot(FILE_BROWSER_UI_SLOT_ID)
-    ? pluginHost
-      .readUiSlot<FileBrowserUiProps>(FILE_BROWSER_UI_SLOT_ID)
-      .render
-    : undefined;
-  const settingsUpdateRender = pluginRuntimeReady && pluginHost.hasUiSlot(SETTINGS_UPDATE_UI_SLOT_ID)
-    ? pluginHost
-      .readUiSlot<SettingsUpdateUiProps>(SETTINGS_UPDATE_UI_SLOT_ID)
-      .render
-    : undefined;
-  const remoteWindowRender = pluginRuntimeReady && pluginHost.hasUiSlot(REMOTE_WINDOW_UI_SLOT_ID)
-    ? pluginHost
-      .readUiSlot<RemoteWindowUiProps>(REMOTE_WINDOW_UI_SLOT_ID)
-      .render
-    : undefined;
-  const quickBarRender = pluginRuntimeReady && pluginHost.hasUiSlot(QUICKBAR_UI_SLOT_ID)
-    ? pluginHost
-      .readUiSlot<QuickBarUiProps>(QUICKBAR_UI_SLOT_ID)
-      .render
-    : undefined;
-  const terminalShellRender = pluginRuntimeReady && pluginHost.hasUiSlot(TERMINAL_SHELL_UI_SLOT_ID)
-    ? pluginHost
-      .readUiSlot<TerminalShellUiProps>(TERMINAL_SHELL_UI_SLOT_ID)
-      .render
-    : undefined;
+  const readReadyUiSlot = <P,>(slotId: string) =>
+    pluginRuntimeReady && pluginHost.hasUiSlot(slotId) ? pluginHost.readUiSlot<P>(slotId).render : undefined;
+  const debugConsoleRender = readReadyUiSlot<TerminalDebugOverlayProps>(DEBUG_CONSOLE_UI_SLOT_ID);
+  const sessionDrawerRender = readReadyUiSlot<SessionDrawerUiProps>(SESSION_DRAWER_UI_SLOT_ID);
+  const fileBrowserRender = readReadyUiSlot<FileBrowserUiProps>(FILE_BROWSER_UI_SLOT_ID);
+  const settingsUpdateRender = readReadyUiSlot<SettingsUpdateUiProps>(SETTINGS_UPDATE_UI_SLOT_ID);
+  const remoteWindowRender = readReadyUiSlot<RemoteWindowUiProps>(REMOTE_WINDOW_UI_SLOT_ID);
+  const quickBarRender = readReadyUiSlot<QuickBarUiProps>(QUICKBAR_UI_SLOT_ID);
+  const terminalShellRender = readReadyUiSlot<TerminalShellUiProps>(TERMINAL_SHELL_UI_SLOT_ID);
   if (pluginRuntimeError) {
     console.error('[zterm:plugin-runtime-error]', pluginRuntimeError);
     return (
@@ -1576,83 +1520,20 @@ export function createAppPluginHost(): PluginHost {
   const host = createPluginHost();
   host.provideCapability('network:native-snapshot', readNativeNetworkIdentitySnapshot);
   host.install(
-    {
-      pluginId: 'network-identity',
-      version: '1.0.0',
-      requires: ['network:native-snapshot'],
-      provides: ['network:sample-interfaces'],
-    },
+    { pluginId: 'network-identity', version: '1.0.0', requires: ['network:native-snapshot'], provides: ['network:sample-interfaces'] },
     { create: () => new NetworkIdentityCapabilityPlugin() },
   );
-  host.install(
-    {
-      pluginId: 'debug-console',
-      version: '1.0.0',
-      requires: [],
-      provides: [],
-      providesUiSlots: [DEBUG_CONSOLE_UI_SLOT_ID],
-    },
-    { create: () => new DebugConsoleUiPlugin() },
-  );
-  host.install(
-    {
-      pluginId: 'session-drawer',
-      version: '1.0.0',
-      requires: [],
-      provides: [],
-      providesUiSlots: [SESSION_DRAWER_UI_SLOT_ID],
-    },
-    { create: () => new SessionDrawerUiPlugin() },
-  );
-  host.install(
-    {
-      pluginId: 'file-browser',
-      version: '1.0.0',
-      requires: [],
-      provides: [],
-      providesUiSlots: [FILE_BROWSER_UI_SLOT_ID],
-    },
-    { create: () => new FileBrowserUiPlugin() },
-  );
-  host.install(
-    {
-      pluginId: 'settings-update',
-      version: '1.0.0',
-      requires: [],
-      provides: [],
-      providesUiSlots: [SETTINGS_UPDATE_UI_SLOT_ID],
-    },
-    { create: () => new SettingsUpdateUiPlugin() },
-  );
-  host.install(
-    {
-      pluginId: 'remote-window',
-      version: '1.0.0',
-      requires: [],
-      provides: [],
-      providesUiSlots: [REMOTE_WINDOW_UI_SLOT_ID],
-    },
-    { create: () => new RemoteWindowUiPlugin() },
-  );
-  host.install(
-    {
-      pluginId: 'quickbar',
-      version: '1.0.0',
-      requires: [],
-      provides: [],
-      providesUiSlots: [QUICKBAR_UI_SLOT_ID],
-    },
-    { create: () => new QuickBarUiPlugin() },
-  );
-  host.install(
-    {
-      pluginId: 'terminal-shell',
-      version: '1.0.0',
-      requires: [],
-      provides: [],
-      providesUiSlots: [TERMINAL_SHELL_UI_SLOT_ID],
-    },
-    { create: () => new TerminalShellUiPlugin() },
-  );
+  const uiPlugins = [
+    ['debug-console', DEBUG_CONSOLE_UI_SLOT_ID, () => new DebugConsoleUiPlugin()],
+    ['session-drawer', SESSION_DRAWER_UI_SLOT_ID, () => new SessionDrawerUiPlugin()],
+    ['file-browser', FILE_BROWSER_UI_SLOT_ID, () => new FileBrowserUiPlugin()],
+    ['settings-update', SETTINGS_UPDATE_UI_SLOT_ID, () => new SettingsUpdateUiPlugin()],
+    ['remote-window', REMOTE_WINDOW_UI_SLOT_ID, () => new RemoteWindowUiPlugin()],
+    ['quickbar', QUICKBAR_UI_SLOT_ID, () => new QuickBarUiPlugin()],
+    ['terminal-shell', TERMINAL_SHELL_UI_SLOT_ID, () => new TerminalShellUiPlugin()],
+  ] as const;
+  for (const [pluginId, slotId, create] of uiPlugins) {
+    host.install({ pluginId, version: '1.0.0', requires: [], provides: [], providesUiSlots: [slotId] }, { create });
+  }
   return host;
 }
