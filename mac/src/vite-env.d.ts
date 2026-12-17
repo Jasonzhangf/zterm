@@ -37,6 +37,48 @@ declare global {
         ) => () => void;
       };
       runtimeGateway: DesktopGatewayPreloadApi;
+      fileHub?: {
+        selectFiles: () => Promise<{ ok: boolean; paths: string[]; canceled?: boolean; error?: string }>;
+        list: () => Promise<{
+          ok: boolean;
+          backend?: string;
+          rootDir?: string;
+          manifest?: {
+            schemaVersion: string;
+            updatedAt: string;
+            items: Array<{
+              itemId: string;
+              fileName: string;
+              bytes: number;
+              sha256: string;
+              sourceDevice: string;
+              targetDevices: string[];
+              route: string;
+              storageKind: string;
+              hubRelPath?: string;
+              message?: string;
+              agent?: string;
+              createdAt: string;
+              expiresAt?: string;
+            }>;
+          };
+          error?: string;
+        }>;
+        put: (payload: {
+          filePath: string;
+          targets?: string[];
+          route?: 'auto' | 'direct' | 't2s';
+          message?: string;
+          agent?: string;
+        }) => Promise<{
+          ok: boolean;
+          routePlan?: { route: string; label: string; usesT2sHub: boolean };
+          item?: unknown;
+          error?: string;
+        }>;
+        get: (payload: { itemId: string; outDir?: string }) => Promise<{ ok: boolean; localPath?: string; error?: string }>;
+        rm: (payload: { itemId: string }) => Promise<{ ok: boolean; removedId?: string; error?: string }>;
+      };
     };
   }
 }

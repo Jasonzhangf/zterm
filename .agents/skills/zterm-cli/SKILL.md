@@ -174,6 +174,15 @@ zterm deliver status <attachmentId> --json
 
 HTTP API：`POST /api/v1/deliveries`（兼容 `POST /api/v1/attachments/images`）、`GET /api/v1/deliveries`、`GET /api/v1/deliveries/:id`。
 
+### 跨端文件中转站（`zterm hub`，基于 T2S NAS `zterm-hub/`）
+自动选择最佳链路：单台在线设备优先 LAN / Tailscale 点对点直传；多设备投放或离线目标自动落盘 T2S 共享中转目录 `zterm-hub/`（本机已挂载 `~/Mounts/t2s-nvme11` 时直写，未挂载时走 `zterm` T2S 远端通道）：
+```sh
+zterm hub put /path/to/file.zip [--to macbookair,claw|all] [--route auto|direct|t2s] [--message "说明"] [--agent @claw]
+zterm hub list [--json]
+zterm hub get <itemId|fileName> [--out ~/Downloads/zterm]
+zterm hub rm <itemId>
+```
+
 ## 8. 结构化跨机消息/文件通道（大文件传输推荐）
 
 大配置文件/脚本建议用 `zterm app send-file`，避免在终端里粘贴超长文本：

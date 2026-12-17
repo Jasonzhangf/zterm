@@ -23,6 +23,7 @@ import {
 import { loadWorkspaceProfile, saveWorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
 import { exportMacWorkbenchProfile, restoreMacWorkbenchProfile } from './workspace/workbench-profile';
 import { ConnectionLauncher } from '../components/ConnectionLauncher';
+import { FileHubDrawer } from '../components/FileHubDrawer';
 import { FileTransferSheet } from '../components/FileTransferSheet';
 import { MacFileBrowserPanel } from './file-browser/MacFileBrowserPanel';
 import { MacPaneWorkbench } from './MacPaneWorkbench';
@@ -432,6 +433,7 @@ export function MacAppShell(props: MacAppShellProps) {
     return shouldPromptStartupRestore(items, prefs) ? items : [];
   });
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
+  const [fileHubOpen, setFileHubOpen] = useState(false);
   const openFiles = () => setFileBrowserOpen(true);
   const openLauncher = () => {
     setFileBrowserOpen(false);
@@ -1040,6 +1042,20 @@ export function MacAppShell(props: MacAppShellProps) {
         >
           <MinimalIcon name="split" /><span className="mac-action-label">Split</span>
         </button>
+        <button
+          className="mac-secondary-button"
+          type="button"
+          data-testid="mac-file-hub-button"
+          onClick={() => {
+            setFileBrowserOpen(false);
+            setSettingsMenuOpen(false);
+            setFileHubOpen(true);
+          }}
+          aria-label="文件中转站"
+          title="跨端文件中转站 (T2S Hub)"
+        >
+          <span className="mac-action-label">中转站</span>
+        </button>
         <div
           data-testid="mac-app-tab-bar"
           onDragOver={(e) => {
@@ -1352,6 +1368,10 @@ export function MacAppShell(props: MacAppShellProps) {
           />
         );
       })()}
+      <FileHubDrawer
+        open={fileHubOpen}
+        onClose={() => setFileHubOpen(false)}
+      />
       <MacRelayLoginModal
         open={relayLoginOpen}
         account={relayAccount}

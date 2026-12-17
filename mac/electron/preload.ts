@@ -155,6 +155,42 @@ contextBridge.exposeInMainWorld('ztermMac', {
     writeReport: (report: unknown) =>
       ipcRenderer.invoke('zterm:diagnostics:write-report', report) as Promise<{ ok: boolean; path?: string; error?: string }>,
   },
+  fileHub: {
+    selectFiles: () =>
+      ipcRenderer.invoke('zterm:file-hub:select-files') as Promise<{ ok: boolean; paths: string[]; canceled?: boolean; error?: string }>,
+    list: () =>
+      ipcRenderer.invoke('zterm:file-hub:list') as Promise<{
+        ok: boolean;
+        backend?: string;
+        rootDir?: string;
+        manifest?: {
+          schemaVersion: string;
+          updatedAt: string;
+          items: Array<{
+            itemId: string;
+            fileName: string;
+            bytes: number;
+            sha256: string;
+            sourceDevice: string;
+            targetDevices: string[];
+            route: string;
+            storageKind: string;
+            hubRelPath?: string;
+            message?: string;
+            agent?: string;
+            createdAt: string;
+            expiresAt?: string;
+          }>;
+        };
+        error?: string;
+      }>,
+    put: (payload: { filePath: string; targets?: string[]; route?: 'auto' | 'direct' | 't2s'; message?: string; agent?: string }) =>
+      ipcRenderer.invoke('zterm:file-hub:put', payload) as Promise<{ ok: boolean; routePlan?: { route: string; label: string; usesT2sHub: boolean }; item?: unknown; error?: string }>,
+    get: (payload: { itemId: string; outDir?: string }) =>
+      ipcRenderer.invoke('zterm:file-hub:get', payload) as Promise<{ ok: boolean; localPath?: string; error?: string }>,
+    rm: (payload: { itemId: string }) =>
+      ipcRenderer.invoke('zterm:file-hub:rm', payload) as Promise<{ ok: boolean; removedId?: string; error?: string }>,
+  },
   remoteWindow: {
     setShortcutCapture: (active: boolean) => ipcRenderer.send('zterm:remote-window:capture-shortcuts', active),
     onInterceptedKey: (listener: (payload: { phase: 'down' | 'up'; key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; clipboardText?: string }) => void) => {

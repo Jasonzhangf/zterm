@@ -5,6 +5,7 @@ import { loginCommand, logoutCommand } from './commands/auth.js';
 import { resolveSlotCommand, selectSlotCommand } from './commands/slots.js';
 import { runCpCommand } from './commands/cp.js';
 import { runDeliverCommand } from './commands/deliver.js';
+import { runHubCommand } from './commands/hub.js';
 import { runSyncCommand } from './commands/sync.js';
 import {
   getDaemonConfig,
@@ -72,6 +73,7 @@ const HELP = `用法：
   zterm cp <target>:<remoteFile> <localPath> [--bandwidth-kbps <kbps>] [--no-resume] [--json]
   zterm deliver --file <path> [--to <device1,device2|all>] [--device <target>] [--agent <@agent>] [--message <text>] [--json]
   zterm deliver list|status [<attachmentId>] [--json]
+  zterm hub put|list|get|rm [--help]
   zterm sync publish|pull|schedule|status [--help]
   zterm app stream|send|send-file|status|ack|consume
   zterm api --help
@@ -156,6 +158,7 @@ const CLI_COMMAND_SPEC_TABLE: Readonly<Record<string, CliSubcommandHandler>> = {
   daemon: runDaemon,
   cp: runCpCommand,
   deliver: runDeliverCommand,
+  hub: runHubCommand,
   sync: runSyncCommand,
   app: runAppCommand,
   api: (args, ctx) => {

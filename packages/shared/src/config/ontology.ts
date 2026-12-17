@@ -30,6 +30,7 @@ export const SHARED_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'ViewportZoomPan', idField: 'viewportId', authorityStore: 'ui-projection-tables', derivedViews: 'ViewportControls', owner: 'ui-projection-tables', stateful: true },
   { object: 'TransportSession', idField: 'sessionId', authorityStore: 'ui-projection-tables', derivedViews: 'TransportStatus', owner: 'ui-projection-tables', stateful: true },
   { object: 'SessionRuntimeCapability', idField: 'sessionId', authorityStore: 'ui-projection-tables', derivedViews: 'CapabilityView', owner: 'ui-projection-tables', stateful: false },
+  { object: 'FileHubBestRoutePolicy', idField: 'routeId', authorityStore: 'file-hub-chips', derivedViews: 'FileHubDrawer', owner: 'file_hub_chips', stateful: false },
   { object: 'Gate', idField: 'gateId', authorityStore: 'scripts/run-gate.mjs', derivedViews: 'ci-gate', owner: 'governance', stateful: false },
 ]);
 
@@ -62,5 +63,6 @@ export const SHARED_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'SharedRuntime', relation: 'projects', to: 'ViewportZoomPan', cardinality: '0..16', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'projects', to: 'TransportSession', cardinality: '0..64', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'projects', to: 'SessionRuntimeCapability', cardinality: '0..64', direction: 'downward' },
+  { from: 'SharedRuntime', relation: 'routes_file_hub', to: 'FileHubBestRoutePolicy', cardinality: '1..1', direction: 'downward' },
   { from: 'SharedRuntime', relation: 'verifies', to: 'Gate', cardinality: '1..*', direction: 'forward' },
 ]);
