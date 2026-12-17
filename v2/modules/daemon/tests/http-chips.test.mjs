@@ -5,6 +5,7 @@ import { DAEMON_HTTP_COLD_POLICY } from "../src/config/ontology.mjs";
 import {
   DAEMON_ERROR_NORMALIZER_CHIP,
   DAEMON_HTTP_ROUTE_CHIP,
+  DAEMON_PORT_REQUIREMENT_CHIP,
   DAEMON_V2_AUTH_CHIP,
 } from "../src/operators/http-chips.mjs";
 
@@ -27,7 +28,6 @@ test("DAEMON_HTTP_ROUTE_CHIP compiles 3-step typed circuit and swaps route decis
   assert.deepEqual(matched.params, { workspaceId: "ws-alpha", bindingId: "bind-1" });
   assert.equal(matched.methodAllowed, true);
 
-  // Cold-Table swap: restrict routeRows to health-only and remap unmatched API fallback to 404
   const swappedPolicy = Object.freeze({
     ...DAEMON_HTTP_COLD_POLICY,
     routeRows: Object.freeze([DAEMON_HTTP_COLD_POLICY.routeRows[0]]),
@@ -70,7 +70,6 @@ test("DAEMON_V2_AUTH_CHIP enforces bearer, cookie, origin, and CSRF rules and fl
   assert.equal(ok.kind, "cookie");
   assert.equal(ok.sid, "sid-1");
 
-  // Cold-Table swap: flip cookie_session_valid policy row to deny cookie auth (header-only lockdown mode)
   const headerOnlyPolicy = Object.freeze({
     ...DAEMON_HTTP_COLD_POLICY,
     authRows: Object.freeze(
@@ -100,7 +99,6 @@ test("DAEMON_ERROR_NORMALIZER_CHIP normalizes composed errors and flips HTTP sta
   assert.equal(resDefault.payload.code, "TICKET_SCOPE_FORBIDDEN");
   assert.equal(resDefault.payload.owningModule, "tickets");
 
-  // Cold-Table swap: override forbidden_code status from 403 to 404 (stealth masking mode)
   const stealthPolicy = Object.freeze({
     ...DAEMON_HTTP_COLD_POLICY,
     errorStatusRows: Object.freeze(
@@ -114,4 +112,50 @@ test("DAEMON_ERROR_NORMALIZER_CHIP normalizes composed errors and flips HTTP sta
     operationId: "work-tickets",
   });
   assert.equal(resStealth.httpStatus, 404);
+});
+
+test("DAEMON_PORT_REQUIREMENT_CHIP enforces ordered port predicates and flips via Cold Slot swap", () => {
+  const inspected = DAEMON_PORT_REQUIREMENT_CHIP.inspect();
+  assert.equal(inspected.graph.id, "v2.daemon.http.port_requirement");
+  assert.deepEqual(inspected.graph.nodes, [
+    "probe_daemon_ports",
+    "evaluate_port_rule",
+    "materialize_port_verdict",
+  ]);
+
+  const partialContext = {
+    organization: { queryTree: () => ({}) },
+    members: { queryRuntime: () => ({}), queryBindingState: () => ({}), hasHostProbe: () => false },
+  };
+  const treeOk = DAEMON_PORT_REQUIREMENT_CHIP.run(DAEMON_HTTP_COLD_POLICY, {
+    portReq: "control_tree",
+    context: partialContext,
+    operationId: "workspace.tree",
+  });
+  assert.equal(treeOk.ok, true);
+
+  const probeFail = DAEMON_PORT_REQUIREMENT_CHIP.run(DAEMON_HTTP_COLD_POLICY, {
+    portReq: "control_host_probe",
+    context: partialContext,
+    operationId: "workspace.member-binding",
+  });
+  assert.equal(probeFail.ok, false);
+  assert.equal(probeFail.errorCode, "CONTROL_HOST_PROBE_UNCONFIGURED");
+
+  const relaxedPolicy = Object.freeze({
+    ...DAEMON_HTTP_COLD_POLICY,
+    portRequirementRows: Object.freeze(
+      DAEMON_HTTP_COLD_POLICY.portRequirementRows.map((row) =>
+        row.fact === "control_host_probe"
+          ? { ...row, checks: row.checks.filter((c) => c.flag !== "hasHostProbe") }
+          : row,
+      ),
+    ),
+  });
+  const relaxedOk = DAEMON_PORT_REQUIREMENT_CHIP.run(relaxedPolicy, {
+    portReq: "control_host_probe",
+    context: partialContext,
+    operationId: "workspace.member-binding",
+  });
+  assert.equal(relaxedOk.ok, true);
 });

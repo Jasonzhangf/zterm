@@ -317,4 +317,107 @@ final class AndroidRouteDecisionEngine {
     static boolean nonEmpty(String value) {
         return value != null && !value.trim().isEmpty();
     }
+
+    public enum SendRetryPrecheckAction {
+        DROP_DEFERRED_FOR_CHANNEL, PARK_FOR_RECONNECT_CURRENT_EPOCH, PARK_FOR_RECONNECT_RETRY_EPOCH,
+        HOLD_UNREADY_INPUT, DEFER_HIGH_WATER_CONGESTION, DEFER_DRAINING_ABOVE_LOW_WATER,
+        SEND_AND_CLEAR_DRAINING, SEND_NOW
+    }
+
+    public static final class SendRetryRow {
+        final boolean transportInvalid;
+        final Boolean dropDeferred, parkCurrentEpoch, inputSendable, highWaterCongested, drainingHold, clearDrainingBeforeSend;
+        final SendRetryPrecheckAction action;
+        SendRetryRow(boolean transportInvalid, Boolean dropDeferred, Boolean parkCurrentEpoch, Boolean inputSendable,
+                     Boolean highWaterCongested, Boolean drainingHold, Boolean clearDrainingBeforeSend, SendRetryPrecheckAction action) {
+            this.transportInvalid = transportInvalid; this.dropDeferred = dropDeferred; this.parkCurrentEpoch = parkCurrentEpoch;
+            this.inputSendable = inputSendable; this.highWaterCongested = highWaterCongested; this.drainingHold = drainingHold;
+            this.clearDrainingBeforeSend = clearDrainingBeforeSend; this.action = action;
+        }
+    }
+
+    public static final List<SendRetryRow> DEFAULT_SEND_RETRY_TABLE = List.of(
+        new SendRetryRow(true, Boolean.TRUE, null, null, null, null, null, SendRetryPrecheckAction.DROP_DEFERRED_FOR_CHANNEL),
+        new SendRetryRow(true, Boolean.FALSE, Boolean.TRUE, null, null, null, null, SendRetryPrecheckAction.PARK_FOR_RECONNECT_CURRENT_EPOCH),
+        new SendRetryRow(true, Boolean.FALSE, Boolean.FALSE, null, null, null, null, SendRetryPrecheckAction.PARK_FOR_RECONNECT_RETRY_EPOCH),
+        new SendRetryRow(false, null, null, Boolean.FALSE, null, null, null, SendRetryPrecheckAction.HOLD_UNREADY_INPUT),
+        new SendRetryRow(false, null, null, Boolean.TRUE, Boolean.TRUE, null, null, SendRetryPrecheckAction.DEFER_HIGH_WATER_CONGESTION),
+        new SendRetryRow(false, null, null, Boolean.TRUE, Boolean.FALSE, Boolean.TRUE, null, SendRetryPrecheckAction.DEFER_DRAINING_ABOVE_LOW_WATER),
+        new SendRetryRow(false, null, null, Boolean.TRUE, Boolean.FALSE, Boolean.FALSE, Boolean.TRUE, SendRetryPrecheckAction.SEND_AND_CLEAR_DRAINING),
+        new SendRetryRow(false, null, null, Boolean.TRUE, Boolean.FALSE, Boolean.FALSE, Boolean.FALSE, SendRetryPrecheckAction.SEND_NOW)
+    );
+
+    public static SendRetryPrecheckAction decideSendRetryPrecheck(
+        boolean transportInvalid, boolean channelRetired, boolean hadRetryEpoch, boolean undesiredOpenedChannel,
+        boolean inputSendable, boolean rtcLaneOpen, boolean congestionDraining, boolean bypassingParkedBulk,
+        long laneBufferedBytes, long highWaterBytes, long lowWaterBytes
+    ) {
+        boolean invalid = transportInvalid || channelRetired;
+        boolean dropDeferred = (channelRetired && hadRetryEpoch) || undesiredOpenedChannel;
+        boolean parkCurrentEpoch = channelRetired && !hadRetryEpoch;
+        boolean highWaterCongested = rtcLaneOpen && laneBufferedBytes >= highWaterBytes;
+        boolean draining = rtcLaneOpen && congestionDraining;
+        boolean aboveLow = laneBufferedBytes > lowWaterBytes;
+        boolean drainingHold = draining && aboveLow && !bypassingParkedBulk;
+        boolean clearDraining = draining && !aboveLow && !bypassingParkedBulk;
+        SendRetryPrecheckAction matched = null;
+        for (SendRetryRow row : DEFAULT_SEND_RETRY_TABLE) {
+            if (row.transportInvalid == invalid
+                && (row.dropDeferred == null || row.dropDeferred == dropDeferred)
+                && (row.parkCurrentEpoch == null || row.parkCurrentEpoch == parkCurrentEpoch)
+                && (row.inputSendable == null || row.inputSendable == inputSendable)
+                && (row.highWaterCongested == null || row.highWaterCongested == highWaterCongested)
+                && (row.drainingHold == null || row.drainingHold == drainingHold)
+                && (row.clearDrainingBeforeSend == null || row.clearDrainingBeforeSend == clearDraining)) {
+                if (matched != null) throw new IllegalStateException("Ambiguous SendRetryRow");
+                matched = row.action;
+            }
+        }
+        if (matched == null) throw new IllegalStateException("Unmatched SendRetryRow");
+        return matched;
+    }
+
+    public enum RtcFlowDrainAction {
+        UNSTALL_CLEAR_DRAIN_AND_RESUME, UNSTALL_AND_RESUME,
+        UNSTALL_CLEAR_DRAIN_HOLD_RETRY, UNSTALL_HOLD_RETRY,
+        CLEAR_DRAIN_ONLY, KEEP_CURRENT_FLOW_STATE
+    }
+
+    public static final class RtcFlowDrainRow {
+        final boolean unstall, clearDrain;
+        final Boolean retryPending;
+        final RtcFlowDrainAction action;
+        RtcFlowDrainRow(boolean unstall, boolean clearDrain, Boolean retryPending, RtcFlowDrainAction action) {
+            this.unstall = unstall; this.clearDrain = clearDrain; this.retryPending = retryPending; this.action = action;
+        }
+    }
+
+    public static final List<RtcFlowDrainRow> DEFAULT_RTC_FLOW_DRAIN_TABLE = List.of(
+        new RtcFlowDrainRow(true, true, Boolean.FALSE, RtcFlowDrainAction.UNSTALL_CLEAR_DRAIN_AND_RESUME),
+        new RtcFlowDrainRow(true, false, Boolean.FALSE, RtcFlowDrainAction.UNSTALL_AND_RESUME),
+        new RtcFlowDrainRow(true, true, Boolean.TRUE, RtcFlowDrainAction.UNSTALL_CLEAR_DRAIN_HOLD_RETRY),
+        new RtcFlowDrainRow(true, false, Boolean.TRUE, RtcFlowDrainAction.UNSTALL_HOLD_RETRY),
+        new RtcFlowDrainRow(false, true, null, RtcFlowDrainAction.CLEAR_DRAIN_ONLY),
+        new RtcFlowDrainRow(false, false, null, RtcFlowDrainAction.KEEP_CURRENT_FLOW_STATE)
+    );
+
+    public static RtcFlowDrainAction decideRtcFlowDrain(
+        boolean sendStalled, long stalledBufferedBytes, long aggregateBufferedBytes,
+        boolean congestionDraining, long ownerLaneBufferedBytes, boolean sendRetryPending,
+        long highWaterBytes, long lowWaterBytes
+    ) {
+        boolean unstall = sendStalled && aggregateBufferedBytes < highWaterBytes
+            && stalledBufferedBytes >= 0L && aggregateBufferedBytes < stalledBufferedBytes;
+        boolean clearDrain = congestionDraining && ownerLaneBufferedBytes <= lowWaterBytes;
+        RtcFlowDrainAction matched = null;
+        for (RtcFlowDrainRow row : DEFAULT_RTC_FLOW_DRAIN_TABLE) {
+            if (row.unstall == unstall && row.clearDrain == clearDrain
+                && (row.retryPending == null || row.retryPending == sendRetryPending)) {
+                if (matched != null) throw new IllegalStateException("Ambiguous RtcFlowDrainRow");
+                matched = row.action;
+            }
+        }
+        if (matched == null) throw new IllegalStateException("Unmatched RtcFlowDrainRow");
+        return matched;
+    }
 }

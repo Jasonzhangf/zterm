@@ -93,6 +93,7 @@ export const COMPILE_TIME_CHIP_JS_FILES = [
   "android/src/live-tui-runtime-chips.ts",
   "android/src/pages/terminal-page-policy.ts",
   "android/src/components/terminal/remote-window-overlay-projection-policy.ts",
+  "android/src/components/terminal/terminal-quickbar-policy.ts",
   "android/src/components/terminal-view-policy.ts",
   "mac/src/operators/mac-app-shell-policy.ts",
   "mac/src/operators/mac-remote-window-client-chips.ts",

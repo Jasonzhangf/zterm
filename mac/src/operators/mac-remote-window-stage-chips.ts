@@ -317,3 +317,51 @@ export function resolveMacStageRecoveryBanner(phase: MacRemoteWindowPhase, error
   const row = decideRow(MAC_STAGE_RECOVERY_BANNER_TABLE, (r) => r.phaseClass === phaseClass);
   return row.useSnapshotError && error ? error : row.fallbackText;
 }
+
+export type MacStageSlotCropSource = 'prop-crop' | 'live-slot-crop' | 'target-slot-crop' | 'none';
+export interface MacStageSlotCropRow {
+  readonly hasPropCrop: boolean;
+  readonly hasLiveCrop: boolean | undefined;
+  readonly hasTargetCrop: boolean | undefined;
+  readonly isFullFrame: boolean | undefined;
+  readonly source: MacStageSlotCropSource;
+  readonly suppressAsFullFrame: boolean;
+}
+// @table:decisions module=mac_remote_window_stage_chips object=MacRemoteStageSlotCropPolicy
+export const MAC_STAGE_SLOT_CROP_TABLE: readonly MacStageSlotCropRow[] = Object.freeze([
+  { hasPropCrop: true, hasLiveCrop: undefined, hasTargetCrop: undefined, isFullFrame: true, source: 'none', suppressAsFullFrame: true },
+  { hasPropCrop: true, hasLiveCrop: undefined, hasTargetCrop: undefined, isFullFrame: false, source: 'prop-crop', suppressAsFullFrame: false },
+  { hasPropCrop: false, hasLiveCrop: true, hasTargetCrop: undefined, isFullFrame: true, source: 'none', suppressAsFullFrame: true },
+  { hasPropCrop: false, hasLiveCrop: true, hasTargetCrop: undefined, isFullFrame: false, source: 'live-slot-crop', suppressAsFullFrame: false },
+  { hasPropCrop: false, hasLiveCrop: false, hasTargetCrop: true, isFullFrame: true, source: 'none', suppressAsFullFrame: true },
+  { hasPropCrop: false, hasLiveCrop: false, hasTargetCrop: true, isFullFrame: false, source: 'target-slot-crop', suppressAsFullFrame: false },
+  { hasPropCrop: false, hasLiveCrop: false, hasTargetCrop: false, isFullFrame: undefined, source: 'none', suppressAsFullFrame: false },
+]);
+export interface MacStageSlotCropColdPolicy { readonly rules: readonly MacStageSlotCropRow[]; readonly fullFrameThreshold: number; }
+export const DEFAULT_MAC_STAGE_SLOT_CROP_POLICY: MacStageSlotCropColdPolicy = Object.freeze({ rules: MAC_STAGE_SLOT_CROP_TABLE, fullFrameThreshold: 0.995 });
+export interface MacStageSlotCropHotInput {
+  readonly propCrop: NormalizedCropRect | null;
+  readonly liveCrop: NormalizedCropRect | null;
+  readonly targetCrop: NormalizedCropRect | null;
+}
+export interface MacStageSlotCropOutput { readonly activeCrop: NormalizedCropRect | null; readonly source: MacStageSlotCropSource; }
+export const MAC_STAGE_SLOT_CROP_RESOLUTION_CHIPS: CompositeChip<MacStageSlotCropColdPolicy, MacStageSlotCropHotInput, MacStageSlotCropOutput> =
+  bindTypedChips('mac_remote_window.stage_slot_crop.chips', 'slot_crop_candidates', 'resolved_slot_crop', [
+    chip('pick_raw_slot_crop', 'slot_crop_candidates', 'classified_slot_crop', 'Pure',
+      (cold: MacStageSlotCropColdPolicy, h: MacStageSlotCropHotInput) => {
+        const raw = h.propCrop ?? h.liveCrop ?? h.targetCrop ?? null;
+        const isFullFrame = raw !== null && raw.nw >= cold.fullFrameThreshold && raw.nh >= cold.fullFrameThreshold;
+        return { h, raw, isFullFrame };
+      }),
+    chip('decide_active_slot_crop', 'classified_slot_crop', 'resolved_slot_crop', 'Pure',
+      (cold: MacStageSlotCropColdPolicy, s: { h: MacStageSlotCropHotInput; raw: NormalizedCropRect | null; isFullFrame: boolean }): MacStageSlotCropOutput => {
+        const row = decideRow(cold.rules, (r) =>
+          r.hasPropCrop === (s.h.propCrop !== null)
+          && (r.hasLiveCrop === undefined || r.hasLiveCrop === (s.h.liveCrop !== null))
+          && (r.hasTargetCrop === undefined || r.hasTargetCrop === (s.h.targetCrop !== null))
+          && (r.isFullFrame === undefined || r.isFullFrame === s.isFullFrame));
+        return { activeCrop: row.source === 'none' ? null : s.raw, source: row.source };
+      }),
+  ]);
+export const resolveMacStageSlotCrop = (input: MacStageSlotCropHotInput, policy: MacStageSlotCropColdPolicy = DEFAULT_MAC_STAGE_SLOT_CROP_POLICY): NormalizedCropRect | null =>
+  MAC_STAGE_SLOT_CROP_RESOLUTION_CHIPS.run(policy, input).activeCrop;

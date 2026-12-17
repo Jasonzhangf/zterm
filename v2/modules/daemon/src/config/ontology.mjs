@@ -156,129 +156,72 @@ export function resolveMemberAvailabilityDecision(fact) {
   return decideRow(DAEMON_MEMBER_AVAILABILITY_ROWS, (row) => row.fact === fact);
 }
 
+const chk = (flag, errorCode, message, cause = undefined) => Object.freeze({ flag, errorCode, message, cause });
+
+// @table:decisions object=V2Daemon module=v2_daemon
+export const DAEMON_PORT_REQUIREMENT_ROWS = Object.freeze([
+  { state: "checking_ports", fact: "none", op: "allow_without_port", escalation: "none", checks: Object.freeze([]) },
+  { state: "checking_ports", fact: "accounts_auth", op: "require_accounts_auth", escalation: "configure_port", checks: Object.freeze([chk("hasAccountsAuth", "ACCOUNTS_SERVICE_UNCONFIGURED", "The accounts session service is not configured.")]) },
+  { state: "checking_ports", fact: "terminal_admission", op: "require_terminal_admission", escalation: "configure_port", checks: Object.freeze([chk("hasAdmission", "TERMINAL_ADMISSION_REQUIRED", "Terminal admission is not configured; the token-only legacy path is disabled.", Object.freeze({ reason: "admission-missing" }))]) },
+  { state: "checking_ports", fact: "machine_list", op: "require_machine_list", escalation: "reauthenticate", checks: Object.freeze([chk("hasAccountsToken", "MACHINE_ACCOUNT_SESSION_REQUIRED", "An accounts session credential is required."), chk("hasMachineService", "MACHINE_SERVICE_UNCONFIGURED", "The accounts machine directory port is not configured.")]) },
+  { state: "checking_ports", fact: "machine_link", op: "require_machine_link", escalation: "configure_port", checks: Object.freeze([chk("hasConnectionManager", "MACHINE_CONNECTIONS_UNCONFIGURED", "The connections manager is not configured."), chk("hasAccountsToken", "MACHINE_ACCOUNT_SESSION_REQUIRED", "An accounts session credential is required."), chk("hasMachineAuthorization", "MACHINE_AUTHORIZATION_UNCONFIGURED", "The accounts machine authorization port is not configured.")]) },
+  { state: "checking_ports", fact: "work_tracking", op: "require_work_tracking", escalation: "configure_port", checks: Object.freeze([chk("hasWorkTracking", "WORK_TRACKING_UNCONFIGURED", "Goals, tickets, and board are not configured.")]) },
+  { state: "checking_ports", fact: "org_list", op: "require_org_list", escalation: "configure_port", checks: Object.freeze([chk("hasOrgList", "CONTROL_ORGANIZATION_UNCONFIGURED", "The organization listWorkspaces port is not configured.")]) },
+  { state: "checking_ports", fact: "org_create_group", op: "require_org_create_group", escalation: "configure_port", checks: Object.freeze([chk("hasOrgCreateGroup", "CONTROL_ORGANIZATION_UNCONFIGURED", "The organization createGroup port is not configured.")]) },
+  { state: "checking_ports", fact: "org_create_member", op: "require_org_create_member", escalation: "configure_port", checks: Object.freeze([chk("hasOrgCreateMember", "CONTROL_ORGANIZATION_UNCONFIGURED", "The organization addMember port is not configured.")]) },
+  { state: "checking_ports", fact: "routing_resolve", op: "require_routing_resolve", escalation: "configure_port", checks: Object.freeze([chk("hasRoutingResolve", "CONTROL_ROUTING_UNCONFIGURED", "The routing port is not configured.")]) },
+  { state: "checking_ports", fact: "control_tree", op: "require_control_tree", escalation: "configure_port", checks: Object.freeze([chk("hasOrgTree", "CONTROL_ORGANIZATION_UNCONFIGURED", "The organization tree port is not configured."), chk("hasMembersControl", "CONTROL_MEMBERS_UNCONFIGURED", "The members runtime/binding port is not configured.")]) },
+  { state: "checking_ports", fact: "control_host_probe", op: "require_control_host_probe", escalation: "configure_port", checks: Object.freeze([chk("hasOrgTree", "CONTROL_ORGANIZATION_UNCONFIGURED", "The organization tree port is not configured."), chk("hasMembersControl", "CONTROL_MEMBERS_UNCONFIGURED", "The members runtime/binding port is not configured."), chk("hasHostProbe", "CONTROL_HOST_PROBE_UNCONFIGURED", "The members host probe is not configured.")]) },
+]);
+
+// @table:decisions object=V2Daemon module=v2_daemon
+export const DAEMON_STATIC_MOUNT_ROWS = Object.freeze([
+  { state: "serving_static", fact: "shared_fsm_dist", op: "mount_shared_fsm", escalation: "none", prefix: "/packages/shared/dist/fsm/", mountKey: "sharedFsm" },
+  { state: "serving_static", fact: "runtime_contracts_dist", op: "mount_runtime_contracts", escalation: "none", prefix: "/packages/runtime-contracts/dist/operators/", mountKey: "runtimeContracts" },
+  { state: "serving_static", fact: "webui_root", op: "mount_webui_root", escalation: "none", prefix: "/", mountKey: "webui", indexPath: "features/terminal/index.html" },
+]);
+
 const HTTP_400_CODES = new Set([
-  "CONTROL_INPUT_INVALID",
-  "VALIDATION",
-  "GOAL_INVALID_NAME",
-  "GOAL_PARENT_INVALID",
-  "GOAL_OWNER_INVALID",
-  "BOARD_INVALID_REQUEST",
-  "INVALID_REQUEST",
-  "PROVIDER_VALIDATION_FAILED",
-  "TARGET_REQUIRED",
-  "INPUT_INVALID",
-  "REQUEST_INVALID_JSON",
-  "invalid_input",
-  "TERMINAL_TARGET_IDENTITY_REQUIRED",
+  "CONTROL_INPUT_INVALID", "VALIDATION", "GOAL_INVALID_NAME", "GOAL_PARENT_INVALID", "GOAL_OWNER_INVALID",
+  "BOARD_INVALID_REQUEST", "INVALID_REQUEST", "PROVIDER_VALIDATION_FAILED", "TARGET_REQUIRED",
+  "INPUT_INVALID", "REQUEST_INVALID_JSON", "invalid_input", "TERMINAL_TARGET_IDENTITY_REQUIRED",
 ]);
-
 const HTTP_401_CODES = new Set([
-  "CONTROL_CREDENTIAL_REQUIRED",
-  "CONTROL_AUTH_INVALID",
-  "UNAUTHENTICATED",
-  "BOARD_UNAUTHORIZED",
-  "PROVIDER_UNAUTHORIZED",
-  "V2_CREDENTIAL_REQUIRED",
-  "V2_CREDENTIAL_INVALID",
-  "V2_SESSION_EXPIRED",
-  "MACHINE_ACCOUNT_SESSION_REQUIRED",
-  "unauthorized",
-  "peer_identity_mismatch",
+  "CONTROL_CREDENTIAL_REQUIRED", "CONTROL_AUTH_INVALID", "UNAUTHENTICATED", "BOARD_UNAUTHORIZED",
+  "PROVIDER_UNAUTHORIZED", "V2_CREDENTIAL_REQUIRED", "V2_CREDENTIAL_INVALID", "V2_SESSION_EXPIRED",
+  "MACHINE_ACCOUNT_SESSION_REQUIRED", "unauthorized", "peer_identity_mismatch",
 ]);
-
 const HTTP_403_CODES = new Set([
-  "TICKET_SCOPE_FORBIDDEN",
-  "TICKET_REPORT_DELEGATION_FORBIDDEN",
-  "GOAL_FORBIDDEN",
-  "BOARD_SCOPE_FORBIDDEN",
-  "ORGANIZATION_FORBIDDEN",
-  "ROUTE_FORBIDDEN",
-  "MEMBER_FORBIDDEN_SCOPE",
-  "MEMBER_FORBIDDEN_WORKSPACE",
-  "MEMBER_FORBIDDEN_MEMBER",
-  "CSRF_REQUIRED",
-  "ORIGIN_NOT_ALLOWED",
-  "WORKSPACE_AUTHORIZATION_REQUIRED",
-  "WORKSPACE_FORBIDDEN",
-  "MACHINE_REVOKED",
-  "directory_rejected",
+  "TICKET_SCOPE_FORBIDDEN", "TICKET_REPORT_DELEGATION_FORBIDDEN", "GOAL_FORBIDDEN", "BOARD_SCOPE_FORBIDDEN",
+  "ORGANIZATION_FORBIDDEN", "ROUTE_FORBIDDEN", "MEMBER_FORBIDDEN_SCOPE", "MEMBER_FORBIDDEN_WORKSPACE",
+  "MEMBER_FORBIDDEN_MEMBER", "CSRF_REQUIRED", "ORIGIN_NOT_ALLOWED", "WORKSPACE_AUTHORIZATION_REQUIRED",
+  "WORKSPACE_FORBIDDEN", "MACHINE_REVOKED", "directory_rejected",
 ]);
-
 const HTTP_404_CODES = new Set([
-  "GOAL_WORKSPACE_NOT_FOUND",
-  "GOAL_NOT_FOUND",
-  "BOARD_NOT_FOUND",
-  "PROVIDER_NOT_FOUND",
-  "WORKSPACE_NOT_FOUND",
-  "GROUP_NOT_FOUND",
-  "MEMBER_NOT_FOUND",
-  "ROUTE_NOT_FOUND",
-  "CONTROL_MEMBER_NOT_FOUND",
-  "MEMBER_BINDING_NOT_FOUND",
-  "TARGET_NOT_FOUND",
-  "TERMINAL_TARGET_IDENTITY_MISMATCH",
-  "MACHINE_NOT_FOUND",
+  "GOAL_WORKSPACE_NOT_FOUND", "GOAL_NOT_FOUND", "BOARD_NOT_FOUND", "PROVIDER_NOT_FOUND", "WORKSPACE_NOT_FOUND",
+  "GROUP_NOT_FOUND", "MEMBER_NOT_FOUND", "ROUTE_NOT_FOUND", "CONTROL_MEMBER_NOT_FOUND",
+  "MEMBER_BINDING_NOT_FOUND", "TARGET_NOT_FOUND", "TERMINAL_TARGET_IDENTITY_MISMATCH", "MACHINE_NOT_FOUND",
 ]);
-
 const HTTP_405_CODES = new Set(["METHOD_NOT_ALLOWED"]);
-
 const HTTP_409_CODES = new Set([
-  "GOAL_NAME_CONFLICT",
-  "GOAL_NOT_EMPTY",
-  "GOAL_REFERENCED",
-  "GROUP_NAME_CONFLICT",
-  "MEMBER_NAME_CONFLICT",
-  "BINDING_CONFLICT",
-  "OPERATION_CONFLICT",
-  "OPERATION_SUPERSEDED",
-  "WRITE_OUTCOME_UNKNOWN",
-  "ROUTE_AMBIGUOUS",
-  "ORGANIZATION_REVISION_STALE",
-  "BINDING_GENERATION_STALE",
-  "MEMBER_BINDING_INVALID",
-  "BINDING_HOST_MISMATCH",
-  "MACHINE_NOT_CONNECTED",
-  "machine_mismatch",
-  "stale_generation",
-  "ONTOLOGY_CARDINALITY_MISMATCH",
+  "GOAL_NAME_CONFLICT", "GOAL_NOT_EMPTY", "GOAL_REFERENCED", "GROUP_NAME_CONFLICT", "MEMBER_NAME_CONFLICT",
+  "BINDING_CONFLICT", "OPERATION_CONFLICT", "OPERATION_SUPERSEDED", "WRITE_OUTCOME_UNKNOWN", "ROUTE_AMBIGUOUS",
+  "ORGANIZATION_REVISION_STALE", "BINDING_GENERATION_STALE", "MEMBER_BINDING_INVALID", "BINDING_HOST_MISMATCH",
+  "MACHINE_NOT_CONNECTED", "machine_mismatch", "stale_generation", "ONTOLOGY_CARDINALITY_MISMATCH",
 ]);
-
 const HTTP_413_CODES = new Set(["REQUEST_TOO_LARGE"]);
-
 const HTTP_424_CODES = new Set([
-  "TERMINAL_TARGET_BINDING_UNAVAILABLE",
-  "link_not_found",
-  "link_closed",
-  "unreachable",
-  "unsupported_channel",
-  "channel_close_failed",
+  "TERMINAL_TARGET_BINDING_UNAVAILABLE", "link_not_found", "link_closed", "unreachable",
+  "unsupported_channel", "channel_close_failed",
 ]);
-
-const HTTP_502_CODES = new Set([
-  "BOARD_INVALID_RESPONSE",
-  "V1_CONNECTION_AUTH_FAILED",
-  "unknown",
-]);
-
+const HTTP_502_CODES = new Set(["BOARD_INVALID_RESPONSE", "V1_CONNECTION_AUTH_FAILED", "unknown"]);
 const HTTP_503_CODES = new Set([
-  "CONTROL_AUTH_UNCONFIGURED",
-  "CONTROL_ORGANIZATION_UNCONFIGURED",
-  "CONTROL_MEMBERS_UNCONFIGURED",
-  "CONTROL_ROUTING_UNCONFIGURED",
-  "CONTROL_HOST_PROBE_UNCONFIGURED",
-  "GOAL_REFERENCE_UNAVAILABLE",
-  "PROVIDER_UNAVAILABLE",
-  "WORK_TRACKING_UNCONFIGURED",
-  "WORK_TRACKING_ACTOR_UNCONFIGURED",
-  "MEMBER_RUNTIME_NOT_CONFIGURED",
-  "BINDING_HOST_UNAVAILABLE",
-  "BINDING_HOST_IDENTITY_UNAVAILABLE",
-  "V2_AUTH_UNCONFIGURED",
-  "ACCOUNTS_SERVICE_UNCONFIGURED",
-  "TERMINAL_ADMISSION_REQUIRED",
-  "MACHINE_SERVICE_UNCONFIGURED",
-  "MACHINE_AUTHORIZATION_UNCONFIGURED",
-  "MACHINE_CONNECTIONS_UNCONFIGURED",
+  "CONTROL_AUTH_UNCONFIGURED", "CONTROL_ORGANIZATION_UNCONFIGURED", "CONTROL_MEMBERS_UNCONFIGURED",
+  "CONTROL_ROUTING_UNCONFIGURED", "CONTROL_HOST_PROBE_UNCONFIGURED", "GOAL_REFERENCE_UNAVAILABLE",
+  "PROVIDER_UNAVAILABLE", "WORK_TRACKING_UNCONFIGURED", "WORK_TRACKING_ACTOR_UNCONFIGURED",
+  "MEMBER_RUNTIME_NOT_CONFIGURED", "BINDING_HOST_UNAVAILABLE", "BINDING_HOST_IDENTITY_UNAVAILABLE",
+  "V2_AUTH_UNCONFIGURED", "ACCOUNTS_SERVICE_UNCONFIGURED", "TERMINAL_ADMISSION_REQUIRED",
+  "MACHINE_SERVICE_UNCONFIGURED", "MACHINE_AUTHORIZATION_UNCONFIGURED", "MACHINE_CONNECTIONS_UNCONFIGURED",
 ]);
 
 // @table:decisions object=V2Daemon module=v2_daemon
@@ -298,9 +241,7 @@ export const DAEMON_ERROR_STATUS_ROWS = Object.freeze([
 ]);
 
 function classifyDaemonErrorFact(error) {
-  if (error && Number.isInteger(error.status)) {
-    return "explicit_http_status";
-  }
+  if (error && Number.isInteger(error.status)) return "explicit_http_status";
   const code = String(error?.code || "");
   if (HTTP_400_CODES.has(code)) return "bad_request_code";
   if (HTTP_401_CODES.has(code)) return "unauthorized_code";
@@ -311,9 +252,7 @@ function classifyDaemonErrorFact(error) {
   if (HTTP_413_CODES.has(code)) return "payload_too_large_code";
   if (HTTP_424_CODES.has(code)) return "failed_dependency_code";
   if (HTTP_503_CODES.has(code)) return "service_unconfigured_code";
-  if (HTTP_502_CODES.has(code) || code.startsWith("V1_") || code.startsWith("TERMINAL_")) {
-    return "upstream_gateway_code";
-  }
+  if (HTTP_502_CODES.has(code) || code.startsWith("V1_") || code.startsWith("TERMINAL_")) return "upstream_gateway_code";
   return "unclassified_error_code";
 }
 
@@ -324,14 +263,8 @@ export function resolveDaemonErrorStatus(error, statusRows = DAEMON_ERROR_STATUS
 }
 
 export const ADMISSION_PASS_THROUGH_CODES = new Set([
-  "UNAUTHENTICATED",
-  "ROUTE_FORBIDDEN",
-  "ROUTE_AMBIGUOUS",
-  "VALIDATION",
-  "MEMBER_BINDING_NOT_FOUND",
-  "MEMBER_RUNTIME_NOT_CONFIGURED",
-  "MEMBER_BINDING_INVALID",
-  "BINDING_GENERATION_STALE",
+  "UNAUTHENTICATED", "ROUTE_FORBIDDEN", "ROUTE_AMBIGUOUS", "VALIDATION",
+  "MEMBER_BINDING_NOT_FOUND", "MEMBER_RUNTIME_NOT_CONFIGURED", "MEMBER_BINDING_INVALID", "BINDING_GENERATION_STALE",
 ]);
 
 // @table:decisions object=TerminalTarget module=v2_daemon
@@ -368,6 +301,8 @@ export const DAEMON_HTTP_COLD_POLICY = Object.freeze({
   authRows: DAEMON_V2_AUTH_DECISION_ROWS,
   errorStatusRows: DAEMON_ERROR_STATUS_ROWS,
   memberAvailabilityRows: DAEMON_MEMBER_AVAILABILITY_ROWS,
+  portRequirementRows: DAEMON_PORT_REQUIREMENT_ROWS,
+  staticMountRows: DAEMON_STATIC_MOUNT_ROWS,
   composedErrorModules: Object.freeze(["tickets", "board", "goals"]),
   ticketStatuses: Object.freeze(["all", "open", "closed"]),
   ticketCategories: Object.freeze(["requirement", "bug", "report", "other"]),
@@ -384,26 +319,14 @@ export const DAEMON_HTTP_COLD_POLICY = Object.freeze({
   }),
 });
 
-function parseCardinalityBounds(cardinality) {
-  const [minText, maxText] = String(cardinality).split("..");
+export function checkV2RelationCount(from, relation, to, nextCount) {
+  const rel = lookupRow(V2_DAEMON_RELATIONS, (row) => row.from === from && row.relation === relation && row.to === to);
+  if (!rel) throw new Error(`ONTOLOGY_RELATION_NOT_FOUND:${from}:${relation}:${to}`);
+  const [minText, maxText] = String(rel.cardinality).split("..");
   const min = Number(minText);
   const max = maxText === "*" ? Number.POSITIVE_INFINITY : Number(maxText);
-  return { min, max };
-}
-
-export function checkV2RelationCount(from, relation, to, nextCount) {
-  const rel = lookupRow(
-    V2_DAEMON_RELATIONS,
-    (row) => row.from === from && row.relation === relation && row.to === to,
-  );
-  if (!rel) {
-    throw new Error(`ONTOLOGY_RELATION_NOT_FOUND:${from}:${relation}:${to}`);
-  }
-  const { min, max } = parseCardinalityBounds(rel.cardinality);
   if (!Number.isInteger(nextCount) || nextCount < min || nextCount > max) {
-    const err = new Error(
-      `Relation ${from} --${relation}--> ${to} cardinality ${rel.cardinality} violated by count ${nextCount}.`,
-    );
+    const err = new Error(`Relation ${from} --${relation}--> ${to} cardinality ${rel.cardinality} violated by count ${nextCount}.`);
     err.code = "ONTOLOGY_CARDINALITY_MISMATCH";
     throw err;
   }

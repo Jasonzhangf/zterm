@@ -34,6 +34,8 @@ export const MAC_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'MacDiagnosticsTargetIdentityPolicy', idField: 'targetId', authorityStore: 'operators/mac-network-diagnostics-chips.ts', derivedViews: 'FourLayerDiagnosticsReport', owner: 'mac_network_diagnostics_chips', stateful: false },
   { object: 'MacDiagnosticsUploadRoutePolicy', idField: 'reportId', authorityStore: 'operators/mac-network-diagnostics-chips.ts', derivedViews: 'DiagnosticsUploadResult', owner: 'mac_network_diagnostics_chips', stateful: false },
   { object: 'MacDiagnosticsStoreFlushAndCachePolicy', idField: 'host', authorityStore: 'operators/mac-network-diagnostics-chips.ts', derivedViews: 'MacDiagnosticsStore', owner: 'mac_network_diagnostics_chips', stateful: false },
+  { object: 'MacRemoteStageSlotCropPolicy', idField: 'stageId', authorityStore: 'operators/mac-remote-window-stage-chips.ts', derivedViews: 'MacRemoteWindowStage', owner: 'mac_remote_window_stage_chips', stateful: false },
+  { object: 'MacRemoteWindowStopSettlementPolicy', idField: 'connectionId', authorityStore: 'operators/mac-remote-window-client-chips.ts', derivedViews: 'MacRemoteWindowClient', owner: 'mac_remote_window_client_chips', stateful: false },
 ]);
 
 // @table:relations module=zterm_mac
@@ -71,4 +73,6 @@ export const MAC_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'MacRemoteWindowStage', relation: 'resolves_diag_target_identity_via', to: 'MacDiagnosticsTargetIdentityPolicy', cardinality: '0..16', direction: 'downward' },
   { from: 'MacRemoteWindowStage', relation: 'routes_diag_report_upload_via', to: 'MacDiagnosticsUploadRoutePolicy', cardinality: '0..16', direction: 'downward' },
   { from: 'MacRemoteWindowStage', relation: 'throttles_diag_store_flush_and_cache_via', to: 'MacDiagnosticsStoreFlushAndCachePolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'MacRemoteWindowStage', relation: 'resolves_slot_crop_via', to: 'MacRemoteStageSlotCropPolicy', cardinality: '0..8', direction: 'downward' },
+  { from: 'MacRemoteWindowStage', relation: 'settles_stop_status_via', to: 'MacRemoteWindowStopSettlementPolicy', cardinality: '0..8', direction: 'downward' },
 ]);

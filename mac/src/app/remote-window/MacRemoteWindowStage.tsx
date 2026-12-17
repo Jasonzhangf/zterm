@@ -33,7 +33,6 @@ import {
   MacVirtualMicController,
   type MacVirtualMicSnapshot,
 } from './MacVirtualMicController';
-
 import {
   dispatchSharedAppStreamModeAction,
   getSharedAppStreamModeState,
@@ -60,7 +59,7 @@ import {
   MAC_STAGE_INTERCEPTED_KEY_TABLE,
   MAC_STAGE_MENU_ANCHOR_CHIPS,
   MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS,
-  resolveMacStageRecoveryBanner,
+  resolveMacStageRecoveryBanner, resolveMacStageSlotCrop,
 } from '../../operators/mac-remote-window-stage-chips';
 import { useMacRemoteClipboardSync } from './useMacRemoteClipboardSync';
 import { useMacRemoteAudio } from './useMacRemoteAudio';
@@ -71,7 +70,6 @@ import { MacRemoteWindowControlCenter } from './MacRemoteWindowControlCenter';
 import { macDiagnosticsStore } from './MacNetworkDiagnostics';
 import type { PanelScreenshotStream } from '../MacPanelScreenshot';
 import { intersectScreenshotRects, resolvePanelScreenshotAppRegions } from './panel-screenshot-app-regions';
-
 export function resolveViewerCropRect(
   snapshot: Pick<MacRemoteWindowSessionSnapshot, 'tiledLayout' | 'selectedTargets' | 'activeTarget'>,
 ): {
@@ -91,9 +89,7 @@ export function resolveViewerCropRect(
     activeTarget: snapshot.activeTarget?.videoTarget,
   });
 }
-
 export type MacRemoteTiledSlotProp = MacRemoteTiledSlotSpec;
-
 interface MacRemoteWindowStageProps {
   open: boolean;
   active?: boolean;
@@ -122,13 +118,11 @@ interface MacRemoteWindowStageProps {
   onSplitPane?: (direction: 'up' | 'down' | 'left' | 'right') => void;
   onClose: () => void;
 }
-
 const embeddedStreamCache = new Map<string, {
   client: MacRemoteWindowClient;
   mic: MacVirtualMicController;
   transport: MacRemoteWindowTransportPort;
 }>();
-
 export function releaseMacRemoteStreamScope(scope: string): void {
   const stream = embeddedStreamCache.get(scope);
   embeddedStreamCache.delete(scope);
@@ -136,7 +130,6 @@ export function releaseMacRemoteStreamScope(scope: string): void {
   stream?.mic.dispose();
   releaseSharedAppStreamModeState(scope);
 }
-
 export const MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE = createStorageSchemaTable({
   appScaleMode: {
     kind: 'enum',
@@ -145,7 +138,6 @@ export const MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE = createStorageSchemaTable({
     allowed: ['actual', 'fit'] as const,
   },
 });
-
 export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onAssignPanelAppTarget, onStreamSnapshot, onOpenFiles, onSplitPane, onClose }: MacRemoteWindowStageProps) {
   const bridgeSettingsRef = useRef(bridgeSettings);
   bridgeSettingsRef.current = bridgeSettings;
@@ -163,7 +155,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   const stageRootRef = useRef<HTMLDivElement | null>(null);
   const imeInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [screenMode, setScreenMode] = useState<'normal' | 'fullscreen' | 'immersive'>('normal');
-  // Mac never auto-opens the virtual microphone on startup; user toggles mic manually when needed.
   const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(false);
   const [syncedShortcuts, setSyncedShortcuts] = useState<SyncedRemoteWindowShortcutItem[] | undefined>(undefined);
   useEffect(() => {
@@ -186,7 +177,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       unsubShortcuts?.();
     };
   }, [open, transport]);
-
   const [stageFocused, setStageFocused] = useState(false);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [displayMode, setDisplayMode] = useState<RemoteWindowDisplayMode>('fit');
@@ -260,7 +250,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     occupied: false,
     error: '',
   });
-
   const {
     autoSyncClipboard,
     toggleClipboardSync,
@@ -281,7 +270,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     setClipboardFeedback(msg);
     window.setTimeout(() => setClipboardFeedback(''), ms);
   };
-
   const {
     autoRemoteAudio,
     setAutoRemoteAudio,
@@ -295,7 +283,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     micSnapshot,
     micRef,
   });
-
   useEffect(() => {
     if (snapshot.phase === 'streaming') {
       hasEverStreamedRef.current = true;
@@ -306,15 +293,12 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       setRecoveryOverlayReady(true);
       return undefined;
     }
-    // Keep-alive UX: once streaming has started, wait 10s of continuous non-streaming
-    // before popping up the recovery overlay so brief blips never block the view.
     setRecoveryOverlayReady(false);
     const timer = window.setTimeout(() => {
       setRecoveryOverlayReady(true);
     }, NETWORK_ROUTE_CONSTANTS.RECOVERY_OVERLAY_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [snapshot.phase]);
-
   const {
     hostLoad,
     netStats,
@@ -329,7 +313,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     clientRef,
     videoRef,
   });
-
   useEffect(() => {
     const rw = (window as unknown as { ztermMac?: { remoteWindow?: {
       setShortcutCapture?: (active: boolean) => void;
@@ -383,7 +366,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       rw.setShortcutCapture?.(false);
     };
   }, [active, autoSyncClipboard, inputLockedByMode, stageFocused, snapshot.phase, transport]);
-
   useEffect(() => {
     if (!open || !transport) {
       if (!persistKey) {
@@ -394,7 +376,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       micRef.current = null;
       return;
     }
-
     if (sourcePersistKey) {
       const sourceEntry = embeddedStreamCache.get(sourcePersistKey);
       if (!sourceEntry || sourceEntry.transport !== transport) return undefined;
@@ -409,13 +390,11 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         if (micRef.current === sourceEntry.mic) micRef.current = null;
       };
     }
-
     let cached = persistKey ? embeddedStreamCache.get(persistKey) : undefined;
     if (cached && cached.transport !== transport) {
       releaseMacRemoteStreamScope(persistKey!);
       cached = undefined;
     }
-
     let client: MacRemoteWindowClient;
     let mic: MacVirtualMicController;
     if (cached) {
@@ -441,7 +420,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         embeddedStreamCache.set(persistKey, { client, mic, transport });
       }
     }
-
     clientRef.current = client;
     micRef.current = mic;
     const unsub = client.subscribe(setSnapshot);
@@ -450,7 +428,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     if (!cached || livePhase === 'error' || (livePhase === 'idle' && !client.getSnapshot().activeTarget)) {
       client.startOrWaitForConnection();
     }
-
     return () => {
       unsub();
       unsubMic();
@@ -460,23 +437,18 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       if (micRef.current === mic) {
         micRef.current = null;
       }
-      // Hiding or moving an open tab detaches its view. Closing the owning tab
-      // releases its stream through the workbench.
       if (!persistKey) {
         client.dispose();
         mic.dispose();
       }
     };
   }, [embedded, open, persistKey, sourcePersistKey, transport]);
-
   useEffect(() => {
     if (active && open && snapshot.phase === 'streaming') {
       imeInputRef.current?.focus({ preventScroll: true });
     }
   }, [active, open, snapshot.phase]);
-
   const autoStartAttemptedKeyRef = useRef<string | null>(null);
-
   useEffect(() => {
     const livePhase = clientRef.current?.getSnapshot().phase ?? snapshot.phase;
     if (!open || !transport || livePhase !== 'idle') {
@@ -501,7 +473,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     }, 150);
     return () => window.clearTimeout(timer);
   }, [open, persistKey, transport, snapshot.phase, snapshot.activeTarget, snapshot.targets.length]);
-
   useEffect(() => {
     const onFsChange = () => {
       if (document.fullscreenElement !== stageRootRef.current) {
@@ -511,10 +482,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
-
   const onTiledSlotsChangeRef = useRef(onTiledSlotsChange);
   onTiledSlotsChangeRef.current = onTiledSlotsChange;
-
   const awaitingSourceSelection = embedded && !sourcePersistKey
     && snapshot.phase === 'idle' && snapshot.targets.length > 0 && !snapshot.activeTarget;
   const hasLiveTiledLayout = Boolean(snapshot.tiledLayout && snapshot.tiledLayout.slots.length > 0);
@@ -525,7 +494,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     if (sourcePersistKey) return;
     dispatchSharedAppStreamModeAction(adjustKey, { type: 'SYNC_EXTERNAL_MODE', isAppMode });
   }, [adjustKey, isAppMode, sourcePersistKey]);
-
   useEffect(() => {
     const el = surfaceRef.current;
     if (!open || !el || typeof ResizeObserver === 'undefined') return undefined;
@@ -542,13 +510,11 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     ro.observe(el);
     return () => ro.disconnect();
   }, [open]);
-
   const tiledSlots = snapshot.tiledLayout?.slots ?? [];
   const activeSameAppPid = snapshot.activeTarget?.videoTarget?.pid ?? 0;
   const allowedSelectedIds = snapshot.selectedTargets.length > 0
     ? new Set(snapshot.selectedTargets.map((t) => t.streamTargetId))
     : null;
-  // Strictly exclude slots outside the active transmission page (other unrelated apps).
   const pageScopedTiledSlots = tiledSlots.filter((s) => {
     if (slotCrop && s.targetId === slotCrop.targetId) return true;
     if (allowedSelectedIds && allowedSelectedIds.size > 1) {
@@ -582,8 +548,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   const activePreviewSlot: MacRemoteTiledSlotProp | null = isLayoutPreview
     ? (slotCrop ?? appModeState.previewSlots[0] ?? null)
     : null;
-  // Only apply a slotCrop when the live stream actually carries a tiledLayout;
-  // never crop Fullscreen Desktop with a stale persisted slotCrop after restart.
   const matchedLiveSlotCrop = hasLiveTiledLayout && slotCrop
     ? (enrichedTiledSlots.find((s) => s.targetId === slotCrop.targetId) ?? slotCrop)
     : null;
@@ -644,7 +608,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           );
           next[s.targetId] = canvas.toDataURL('image/jpeg', 0.72);
         } catch {
-          // ignore transient frame capture error
         }
       }
       if (Object.keys(next).length > 0) {
@@ -687,7 +650,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     railAnchorRect,
     targetMenuPosition,
   });
-
   const dedicatedAutoAppliedRef = useRef<string>('');
   useEffect(() => {
     if (!open || sourcePersistKey || !dedicatedStreamMode || snapshot.targets.length === 0) return;
@@ -709,7 +671,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       }
     }
   }, [open, sourcePersistKey, dedicatedStreamMode, dedicatedTargetId, snapshot.targets, snapshot.activeTarget?.streamTargetId]);
-
   const lastTiledSigRef = useRef<string>('');
   useEffect(() => {
     if (sourcePersistKey || isLayoutPreview) return;
@@ -718,14 +679,12 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     lastTiledSigRef.current = sig;
     onTiledSlotsChangeRef.current?.(enrichedTiledSlots);
   }, [sourcePersistKey, isLayoutPreview, enrichedTiledSlots]);
-
   const exitLayoutPreview = () => {
     const restoreSlots = getSharedAppStreamModeState(adjustKey).returnState.slots;
     dispatchSharedAppStreamModeAction(adjustKey, { type: 'EXIT_LAYOUT_PREVIEW' });
     lastTiledSigRef.current = '';
     onTiledSlotsChangeRef.current?.(restoreSlots);
   };
-
   const cancelAppPicker = () => {
     const prev = getSharedAppStreamModeState(adjustKey);
     if (prev.mode !== 'AppPickerOpen') return;
@@ -737,7 +696,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       onTiledSlotsChangeRef.current?.(restoreSlots);
     }
   };
-
   const openAppPicker = () => {
     setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
     if (snapshot.targets.length === 0) clientRef.current?.requestTargets();
@@ -759,7 +717,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   };
   const openAppPickerRef = useRef(openAppPicker);
   openAppPickerRef.current = openAppPicker;
-
   const {
     imeAnchor,
     sendImeText,
@@ -779,7 +736,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     imeInputRef,
     onStageFocusedChange: setStageFocused,
   });
-
   useEffect(() => {
     if (!controlCenterOpen && !netStatsOpen && !appsMenuOpen) return undefined;
     const onPointerDownOutside = (event: PointerEvent) => {
@@ -804,7 +760,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     window.addEventListener('pointerdown', onPointerDownOutside, true);
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
   }, [appsMenuOpen, controlCenterOpen, netStatsOpen]);
-
   const screenshotRegions = useRef<PanelScreenshotStream['getAppRegions']>(() => []);
   screenshotRegions.current = (pane) => {
     const video = videoRef.current;
@@ -832,7 +787,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       fit: stageViewport.screenshotFit,
     });
   };
-
   useEffect(() => {
     onActiveTargetChangeRef.current?.(snapshot.activeTarget);
     onStreamSnapshotRef.current?.({
@@ -865,7 +819,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       },
     });
   }, [snapshot.activeTarget, snapshot.targets, transport]);
-
   useEffect(() => {
     if (!preferBrowserTarget || autoPickedBrowserRef.current || snapshot.targets.length === 0) {
       return;
@@ -876,7 +829,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       clientRef.current?.startStream(browserTarget, getSurfaceSize());
     }
   }, [preferBrowserTarget, snapshot.activeTarget?.streamTargetId, snapshot.targets]);
-
   useEffect(() => {
     if (
       !open
@@ -894,7 +846,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       clientRef.current?.setBrowserUserAgent(snapshot.activeTarget, 'desktop');
     }
   }, [open, snapshot.activeTarget, snapshot.phase, snapshot.streamId]);
-
   useEffect(() => {
     const surface = surfaceRef.current;
     if (!open || snapshot.phase !== 'streaming' || !surface || typeof ResizeObserver === 'undefined') {
@@ -902,8 +853,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     }
     const syncSurfaceAndRemoteWindow = (w: number, h: number) => {
       if (w < 100 || h < 100) return;
-      // HostStage owns fixed 16:9 app window geometry on the host; client only updates
-      // its preferred render surface size without fighting HostStage with window-resize.
       clientRef.current?.updateVideoOptions({}, { width: w, height: h });
     };
     const initialRect = surface.getBoundingClientRect();
@@ -927,7 +876,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       ro.disconnect();
     };
   }, [autoResizeWindow, open, snapshot.activeTarget, snapshot.phase, snapshot.streamId]);
-
   useEffect(() => {
     const video = videoRef.current;
     if (!video) {
@@ -941,11 +889,9 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       void video.play().catch(() => {});
     }
   }, [snapshot.mediaStream, Boolean(viewerCropRect), isLayoutPreview]);
-
   if (!open) {
     return null;
   }
-
   const getSurfaceSize = () => {
     const rect = surfaceRef.current?.getBoundingClientRect();
     return {
@@ -953,7 +899,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       height: rect?.height && rect.height > 0 ? rect.height : 1080,
     };
   };
-
   return (
     <div
       ref={stageRootRef}
@@ -983,7 +928,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           onSelectLocalIp={railAnchorRect ? undefined : (ip) => clientRef.current?.setPreferredLocalIp(ip, getSurfaceSize())}
         />
       ) : null}
-
       {controlCenterOpen ? (
         <MacRemoteWindowControlCenter
           compact={Boolean(railAnchorRect)}
@@ -1033,7 +977,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           }}
         />
       ) : null}
-
       {appsMenuOpen ? (
         <div
           id="mac-stream-menu-target"
@@ -1240,7 +1183,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           </div>
         </div>
       ) : null}
-
       {snapshot.phase === 'streaming' && snapshot.error && (
         <div role="alert" style={{ color: 'var(--shell-panelText)', background: 'var(--shell-panelSurface)',
           padding: '4px 8px', fontSize: 12, overflowWrap: 'anywhere' }}>{snapshot.error}</div>
