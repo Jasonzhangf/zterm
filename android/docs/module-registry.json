@@ -2792,7 +2792,6 @@
       ],
       "canonical_docs": [
         "docs/decisions/2026-10-28-cli-cross-machine-messaging.md",
-        "docs/dagpipe/daemon-app-messaging.graph.json",
         "docs/modules/project-modules.md"
       ],
       "required_gates": [
@@ -2825,7 +2824,6 @@
         "resource.mirror_store"
       ],
       "canonical_docs": [
-        "docs/dagpipe/daemon-virtual-mic.graph.json",
         "docs/modules/project-modules.md"
       ],
       "required_gates": [

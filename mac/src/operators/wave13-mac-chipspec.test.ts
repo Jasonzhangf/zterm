@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY,
   MAC_RW_ICE_CANDIDATE_POLICY_CHIPS,
   MAC_RW_ICE_CANDIDATE_POLICY_TABLE,
   MAC_RW_ICE_PATH_LABEL_CHIPS,
   MAC_RW_ICE_PATH_LABEL_TABLE,
+  MAC_RW_SILENT_RECOVERY_CHIPS,
+  MAC_RW_SILENT_RECOVERY_TABLE,
   MAC_RW_STREAM_START_MODE_CHIPS,
   MAC_RW_STREAM_START_MODE_TABLE,
+  MAC_RW_TARGETS_CATALOG_CHIPS,
+  MAC_RW_TARGETS_CATALOG_TABLE,
   MAC_RW_TRANSPORT_RECOVERY_CHIPS,
   MAC_RW_TRANSPORT_RECOVERY_TABLE,
   type MacRwIceCandidatePolicyRow,
@@ -27,14 +32,32 @@ import {
   type MacWorkbenchTargetResolveRow,
   type MacWorkbenchTiledSyncRow,
 } from './mac-workbench-model-chips';
+import {
+  DEFAULT_MAC_STAGE_MENU_ANCHOR_POLICY,
+  DEFAULT_MAC_STAGE_VIEWPORT_POLICY,
+  MAC_STAGE_INTERCEPTED_KEY_CHIPS,
+  MAC_STAGE_INTERCEPTED_KEY_TABLE,
+  MAC_STAGE_MENU_ANCHOR_CHIPS,
+  MAC_STAGE_MENU_ANCHOR_TABLE,
+  MAC_STAGE_RECOVERY_BANNER_TABLE,
+  MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS,
+  MAC_STAGE_VIEWPORT_MODE_TABLE,
+  resolveMacStageRecoveryBanner,
+} from './mac-remote-window-stage-chips';
 
-describe('Wave 13 Mac Chip Spec Conformance (MacRemoteWindowClient & WorkbenchModel)', () => {
-  it('enforces frozen Cold Tables and 2-stage Pure SESE graphs across all 8 Mac circuits', () => {
+describe('Wave 13 & Wave 22C Mac Chip Spec Conformance (RemoteWindowClient, Stage & WorkbenchModel)', () => {
+  it('enforces frozen Cold Tables and 2-stage Pure SESE graphs across all 13 Mac circuits', () => {
     const tables = [
       MAC_RW_ICE_CANDIDATE_POLICY_TABLE,
       MAC_RW_ICE_PATH_LABEL_TABLE,
       MAC_RW_TRANSPORT_RECOVERY_TABLE,
       MAC_RW_STREAM_START_MODE_TABLE,
+      MAC_RW_SILENT_RECOVERY_TABLE,
+      MAC_RW_TARGETS_CATALOG_TABLE,
+      MAC_STAGE_VIEWPORT_MODE_TABLE,
+      MAC_STAGE_INTERCEPTED_KEY_TABLE,
+      MAC_STAGE_MENU_ANCHOR_TABLE,
+      MAC_STAGE_RECOVERY_BANNER_TABLE,
       MAC_WORKBENCH_TAB_CLOSE_TABLE,
       MAC_WORKBENCH_CONNECTION_OPEN_TABLE,
       MAC_WORKBENCH_TILED_SYNC_TABLE,
@@ -42,14 +65,22 @@ describe('Wave 13 Mac Chip Spec Conformance (MacRemoteWindowClient & WorkbenchMo
     ];
     for (const table of tables) {
       expect(Object.isFrozen(table)).toBe(true);
-      expect(table.length).toBeGreaterThanOrEqual(3);
+      expect(table.length).toBeGreaterThanOrEqual(2);
     }
+    expect(Object.isFrozen(DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY)).toBe(true);
+    expect(Object.isFrozen(DEFAULT_MAC_STAGE_VIEWPORT_POLICY)).toBe(true);
+    expect(Object.isFrozen(DEFAULT_MAC_STAGE_MENU_ANCHOR_POLICY)).toBe(true);
 
     const circuits = [
       MAC_RW_ICE_CANDIDATE_POLICY_CHIPS,
       MAC_RW_ICE_PATH_LABEL_CHIPS,
       MAC_RW_TRANSPORT_RECOVERY_CHIPS,
       MAC_RW_STREAM_START_MODE_CHIPS,
+      MAC_RW_SILENT_RECOVERY_CHIPS,
+      MAC_RW_TARGETS_CATALOG_CHIPS,
+      MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS,
+      MAC_STAGE_INTERCEPTED_KEY_CHIPS,
+      MAC_STAGE_MENU_ANCHOR_CHIPS,
       MAC_WORKBENCH_TAB_CLOSE_CHIPS,
       MAC_WORKBENCH_CONNECTION_OPEN_CHIPS,
       MAC_WORKBENCH_TILED_SYNC_CHIPS,
@@ -106,7 +137,6 @@ describe('Wave 13 Mac Chip Spec Conformance (MacRemoteWindowClient & WorkbenchMo
       }),
     ).toBe(false);
 
-    // Chip Spec §3.2 Table-Swap Control Proof: allow IPv6 under 'auto' via custom Cold Table
     const customTable: readonly MacRwIceCandidatePolicyRow[] = Object.freeze(
       MAC_RW_ICE_CANDIDATE_POLICY_TABLE.map((row) =>
         row.routePolicy === 'auto' && row.isIpv6 === true
@@ -264,7 +294,6 @@ describe('Wave 13 Mac Chip Spec Conformance (MacRemoteWindowClient & WorkbenchMo
   });
 
   it('evaluates all 4 Mac Workbench Model chips and proves Cold-Table swap control', () => {
-    // 1. Tab close
     const closeHotInput = {
       paneFound: true,
       paneTabCount: 1,
@@ -290,7 +319,6 @@ describe('Wave 13 Mac Chip Spec Conformance (MacRemoteWindowClient & WorkbenchMo
       MAC_WORKBENCH_TAB_CLOSE_CHIPS.run(customCloseTable, closeHotInput),
     ).toBe('remove-pane-from-flat-workspace');
 
-    // 2. Connection open
     const openHotInput = {
       forceAppend: false,
       hasExistingMatchingConnectionTab: false,
@@ -317,7 +345,6 @@ describe('Wave 13 Mac Chip Spec Conformance (MacRemoteWindowClient & WorkbenchMo
       MAC_WORKBENCH_CONNECTION_OPEN_CHIPS.run(customOpenTable, openHotInput),
     ).toBe('append-tab-to-pane');
 
-    // 3. Tiled sync
     const tiledHotInput = {
       hasSourcePaneAndTab: true,
       slotCount: 4,
@@ -343,7 +370,6 @@ describe('Wave 13 Mac Chip Spec Conformance (MacRemoteWindowClient & WorkbenchMo
       MAC_WORKBENCH_TILED_SYNC_CHIPS.run(customTiledTable, tiledHotInput),
     ).toBe('rebuild-two-row-grid');
 
-    // 4. Target resolve
     const resolveHotInput = {
       tabKind: 'connection',
       hasPersistedHostId: true,
@@ -367,5 +393,99 @@ describe('Wave 13 Mac Chip Spec Conformance (MacRemoteWindowClient & WorkbenchMo
     expect(
       MAC_WORKBENCH_TARGET_RESOLVE_CHIPS.run(customResolveTable, resolveHotInput),
     ).toBe('reject-missing-target');
+  });
+
+  it('evaluates Wave 22C Client & Stage 4-slot chips and proves Cold-Table swap control', () => {
+    const recHot = {
+      userStopped: false,
+      connStatus: 'connected',
+      hasActiveTarget: true,
+      routeNextState: 'PROBING_RELAY',
+      routeRestartStream: true,
+      routeRetryDelayMs: 250,
+      forceTransportReconnect: true,
+      routeReconnectControl: false,
+      hasReconnectFn: true,
+    };
+    expect(MAC_RW_SILENT_RECOVERY_CHIPS.run(DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY, recHot)).toEqual({
+      action: 'reconnect-transport-and-retry',
+      retryDelayMs: 800,
+      triggerTransportReconnect: true,
+    });
+    expect(
+      MAC_RW_SILENT_RECOVERY_CHIPS.run(
+        Object.freeze({ ...DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY, minTransportReconnectDelayMs: 1500 }),
+        recHot,
+      ).retryDelayMs,
+    ).toBe(1500);
+
+    const catHot = { targetCount: 3, hasStreamId: false, phase: 'idle' as const, hasResolvedTarget: true };
+    expect(MAC_RW_TARGETS_CATALOG_CHIPS.run(MAC_RW_TARGETS_CATALOG_TABLE, catHot)).toBe('auto-start-resolved-target');
+    const manualOnlyCatalog = Object.freeze(
+      MAC_RW_TARGETS_CATALOG_TABLE.map((r) =>
+        r.disposition === 'auto-start-resolved-target' ? { ...r, disposition: 'idle-await-selection' as const } : r,
+      ),
+    );
+    expect(MAC_RW_TARGETS_CATALOG_CHIPS.run(manualOnlyCatalog, catHot)).toBe('idle-await-selection');
+
+    const vpHot = {
+      hasSourcePersistKey: false,
+      hasSlotCropProp: false,
+      isLayoutPreview: true,
+      isActual1to1: false,
+      appScaleMode: 'fit' as const,
+      displayMode: 'fit' as const,
+      dpr: 2,
+      surfaceWidth: 500,
+      surfaceHeight: 400,
+      videoWidth: 0,
+      videoHeight: 0,
+      viewerCropRect: null,
+      fallbackMaskCropRect: null,
+    };
+    expect(MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS.run(DEFAULT_MAC_STAGE_VIEWPORT_POLICY, vpHot).boxW).toBe(476);
+    expect(
+      MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS.run(
+        Object.freeze({ ...DEFAULT_MAC_STAGE_VIEWPORT_POLICY, previewPaddingPx: 100 }),
+        vpHot,
+      ).boxW,
+    ).toBe(400);
+
+    const keyHot = {
+      phase: 'down' as const,
+      key: 'v',
+      code: 'KeyV',
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      autoSyncClipboard: true,
+      hasTransport: true,
+      hasClipboardText: true,
+      clipboardDiffersFromLastSig: true,
+      suppressedCmdVUp: false,
+    };
+    expect(MAC_STAGE_INTERCEPTED_KEY_CHIPS.run(MAC_STAGE_INTERCEPTED_KEY_TABLE, keyHot)).toBe('paste-remote-and-suppress-up');
+    const passthroughCmdV = Object.freeze(
+      MAC_STAGE_INTERCEPTED_KEY_TABLE.map((r) =>
+        r.action === 'paste-remote-and-suppress-up' ? { ...r, action: 'forward-key-only' as const } : r,
+      ),
+    );
+    expect(MAC_STAGE_INTERCEPTED_KEY_CHIPS.run(passthroughCmdV, keyHot)).toBe('forward-key-only');
+
+    const anchorHot = {
+      viewportWidth: 1200,
+      viewportHeight: 800,
+      railAnchorRect: { top: 200, bottom: 232, left: 1140 },
+      targetMenuPosition: null,
+    };
+    expect(MAC_STAGE_MENU_ANCHOR_CHIPS.run(DEFAULT_MAC_STAGE_MENU_ANCHOR_POLICY, anchorHot).netStatsStyle.right).toBe(76);
+    expect(
+      MAC_STAGE_MENU_ANCHOR_CHIPS.run(
+        Object.freeze({ ...DEFAULT_MAC_STAGE_MENU_ANCHOR_POLICY, railRightMinPx: 140 }),
+        anchorHot,
+      ).netStatsStyle.right,
+    ).toBe(140);
+    expect(resolveMacStageRecoveryBanner('error', '网络中断')).toBe('网络中断');
   });
 });

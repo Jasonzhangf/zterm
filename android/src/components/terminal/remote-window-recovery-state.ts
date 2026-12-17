@@ -37,7 +37,7 @@ const REMOTE_WINDOW_RECOVERY_BACKOFF_DELAYS_MS = [100, 500, 1500, 3000, 5000] as
 
 /**
  * Pure message-driven state transition for remote-window stream recovery.
- * Maps to `android/docs/dagpipe/remote-window-recovery.graph.json`.
+ * Maps to `android/native/dagpipe/src/phase4_core.rs`.
  */
 export function reduceRemoteWindowRecoveryDecision(
   signal: RemoteWindowRecoverySignal,

@@ -3,7 +3,6 @@ import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
 import {
   applyWorkspaceUiShellEvent,
   buildRemoteWindowPreviewSlots,
-  computeDesktopRemoteWindowResizeSize,
   createStorageSchemaTable,
   isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
@@ -18,14 +17,10 @@ import {
   type RemoteWindowDisplayMode,
   type RemoteWindowStreamTargetManifest,
   type SyncedRemoteWindowShortcutItem,
-  type WorkspaceUiShellMemory,
 } from '@zterm/shared';
 import {
   MacRemoteWindowClient,
   resolveAppFullscreenKey,
-  type MacRemoteWindowCodecOption,
-  type MacRemoteWindowCursorMode,
-  type MacRemoteWindowRoutePolicy,
   type MacRemoteWindowSessionSnapshot,
   type MacRemoteWindowTransportPort,
 } from './MacRemoteWindowClient';
@@ -54,8 +49,19 @@ import {
   buildIceServersFromBridgeSettings,
   buildMacRemoteClipboardSetPayload,
   resolveDedicatedStreamAutoStart,
+  uploadFileRevealChunks,
   writeMacClipboardItemToLocal,
 } from './mac-remote-window-stage-helpers';
+import {
+  clampTargetCornerMenuPosition,
+  DEFAULT_MAC_STAGE_MENU_ANCHOR_POLICY,
+  DEFAULT_MAC_STAGE_VIEWPORT_POLICY,
+  MAC_STAGE_INTERCEPTED_KEY_CHIPS,
+  MAC_STAGE_INTERCEPTED_KEY_TABLE,
+  MAC_STAGE_MENU_ANCHOR_CHIPS,
+  MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS,
+  resolveMacStageRecoveryBanner,
+} from '../../operators/mac-remote-window-stage-chips';
 import { useMacRemoteClipboardSync } from './useMacRemoteClipboardSync';
 import { useMacRemoteAudio } from './useMacRemoteAudio';
 import { useMacRemoteWindowTelemetry } from './useMacRemoteWindowTelemetry';
@@ -211,7 +217,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   const [railAnchorRect, setRailAnchorRect] = useState<{ top: number; bottom: number; left: number } | null>(null);
   const [targetMenuPosition, setTargetMenuPosition] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
   const [autoResizeWindow, setAutoResizeWindow] = useState<boolean>(true);
-  const lastResizedWindowKeyRef = useRef<string>('');
   const lastAutoDesktopUaStreamIdRef = useRef<string>('');
   const autoPickedBrowserRef = useRef<boolean>(false);
   const hasEverStreamedRef = useRef<boolean>(false);
@@ -272,6 +277,10 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     transport,
     hasClient: () => Boolean(clientRef.current),
   });
+  const flashClipboardFeedback = (msg: string, ms = 2500) => {
+    setClipboardFeedback(msg);
+    window.setTimeout(() => setClipboardFeedback(''), ms);
+  };
 
   const {
     autoRemoteAudio,
@@ -331,27 +340,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     rw.setShortcutCapture?.(true);
     let suppressedCmdVUp = false;
     const off = rw.onInterceptedKey((p) => {
-      const isCmdV = p.metaKey && !p.ctrlKey && !p.altKey && !p.shiftKey && (p.code === 'KeyV' || p.key.toLowerCase() === 'v');
-      if (isCmdV) {
-        if (p.phase === 'down' && autoSyncClipboard && transport && p.clipboardText) {
-          const sig = buildClipboardTextSignature(p.clipboardText);
-          if (sig !== lastSyncedClipboardSigRef.current) {
-            suppressedCmdVUp = true;
-            suppressRemotePullUntilRef.current = Date.now() + 2000;
-            transport.sendRawJson({
-              type: 'remote-clipboard-paste',
-              payload: { text: p.clipboardText },
-            });
-            return;
-          }
-        }
-        if (p.phase === 'up' && suppressedCmdVUp) {
-          suppressedCmdVUp = false;
-          return;
-        }
-      }
-      clientRef.current?.sendInput({
-        kind: 'key',
+      const clipSig = p.clipboardText ? buildClipboardTextSignature(p.clipboardText) : '';
+      const keyAction = MAC_STAGE_INTERCEPTED_KEY_CHIPS.run(MAC_STAGE_INTERCEPTED_KEY_TABLE, {
         phase: p.phase,
         key: p.key,
         code: p.code,
@@ -359,15 +349,31 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         ctrlKey: p.ctrlKey,
         altKey: p.altKey,
         shiftKey: p.shiftKey,
+        autoSyncClipboard,
+        hasTransport: Boolean(transport),
+        hasClipboardText: Boolean(p.clipboardText),
+        clipboardDiffersFromLastSig: Boolean(clipSig && clipSig !== lastSyncedClipboardSigRef.current),
+        suppressedCmdVUp,
+      });
+      if (keyAction === 'paste-remote-and-suppress-up' && transport && p.clipboardText) {
+        suppressedCmdVUp = true;
+        suppressRemotePullUntilRef.current = Date.now() + 2000;
+        transport.sendRawJson({ type: 'remote-clipboard-paste', payload: { text: p.clipboardText } });
+        return;
+      }
+      if (keyAction === 'swallow-suppressed-cmd-v-up') {
+        suppressedCmdVUp = false;
+        return;
+      }
+      clientRef.current?.sendInput({
+        kind: 'key', phase: p.phase, key: p.key, code: p.code,
+        metaKey: p.metaKey, ctrlKey: p.ctrlKey, altKey: p.altKey, shiftKey: p.shiftKey,
       }, 'reliable');
-      if (p.phase === 'up' && p.metaKey && (p.key === 'c' || p.key === 'C' || p.key === 'x' || p.key === 'X')) {
+      if (keyAction === 'forward-key-and-pull-clipboard') {
         window.setTimeout(() => {
           transport?.sendRawJson({
             type: 'remote-clipboard-get',
-            payload: {
-              requestId: `mac-clip-copy-${Date.now()}`,
-              lastSignature: lastSyncedClipboardSigRef.current || undefined,
-            },
+            payload: { requestId: `mac-clip-copy-${Date.now()}`, lastSignature: lastSyncedClipboardSigRef.current || undefined },
           });
         }, 250);
       }
@@ -652,8 +658,35 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   const viewerCropRect = (isLayoutPreview || snapshot.atlasExpanding)
     ? null
     : (activeSlotCrop ?? resolveViewerCropRect(snapshot));
-  const isFullscreenAppTab = false;
   const isActual1to1 = isAppMode && appScaleMode === 'actual';
+  const activeBounds = snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
+  const stageViewport = MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS.run(DEFAULT_MAC_STAGE_VIEWPORT_POLICY, {
+    hasSourcePersistKey: Boolean(sourcePersistKey),
+    hasSlotCropProp: Boolean(slotCrop),
+    isLayoutPreview,
+    isActual1to1,
+    appScaleMode,
+    displayMode,
+    dpr: typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 2,
+    surfaceWidth: surfaceBounds.width,
+    surfaceHeight: surfaceBounds.height,
+    videoWidth: videoDims?.width ?? 0,
+    videoHeight: videoDims?.height ?? 0,
+    previewOrigWidth: activePreviewSlot?.origWidth,
+    previewOrigHeight: activePreviewSlot?.origHeight,
+    activeSlotOrigWidth: activeSlotCrop?.origWidth,
+    activeSlotOrigHeight: activeSlotCrop?.origHeight,
+    activeWindowWidth: activeBounds?.width,
+    activeWindowHeight: activeBounds?.height,
+    viewerCropRect,
+    fallbackMaskCropRect: !viewerCropRect && !isActual1to1 ? resolveViewerCropRect(snapshot) : null,
+  });
+  const menuAnchorStyles = MAC_STAGE_MENU_ANCHOR_CHIPS.run(DEFAULT_MAC_STAGE_MENU_ANCHOR_POLICY, {
+    viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 1200,
+    viewportHeight: typeof window !== 'undefined' ? window.innerHeight : 800,
+    railAnchorRect,
+    targetMenuPosition,
+  });
 
   const dedicatedAutoAppliedRef = useRef<string>('');
   useEffect(() => {
@@ -796,7 +829,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       videoBox: relative(video.getBoundingClientRect()),
       visibleBox,
       frameSize: { width: video.videoWidth, height: video.videoHeight },
-      fit: viewerCropRect ? 'fill' : !isActual1to1 && displayMode === 'fill' ? 'cover' : 'contain',
+      fit: stageViewport.screenshotFit,
     });
   };
 
@@ -927,43 +960,19 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       className="mac-remote-stage"
       data-testid="mac-remote-window-stage"
       data-screen-mode={screenMode}
-      style={embedded && screenMode === 'normal'
-        ? {
-            position: 'relative',
-            width: '100%',
-            height: '100%',
-            minHeight: 0,
-            background: '#0b0f17',
-            color: '#e6edf7',
-            display: 'flex',
-            flexDirection: 'column',
-          }
-        : {
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1200,
-            background: '#0b0f17',
-            color: '#e6edf7',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
+      style={{
+        background: '#0b0f17',
+        color: '#e6edf7',
+        display: 'flex',
+        flexDirection: 'column',
+        ...(embedded && screenMode === 'normal'
+          ? { position: 'relative', width: '100%', height: '100%', minHeight: 0 }
+          : { position: 'fixed', inset: 0, zIndex: 1200 }),
+      }}
     >
       {netStatsOpen ? (
         <MacRemoteWindowNetStatsCard
-          style={railAnchorRect
-            ? {
-                position: 'fixed',
-                right: Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8),
-                top: Math.max(12, Math.min(railAnchorRect.top, (typeof window !== 'undefined' ? window.innerHeight : 800) - 290)),
-                zIndex: 1380,
-              }
-            : {
-                position: 'absolute',
-                top: '100%',
-                right: 120,
-                marginTop: 6,
-                zIndex: 1360,
-              }}
+          style={menuAnchorStyles.netStatsStyle}
           netStats={netStats}
           hostLoad={hostLoad}
           qualityPreset={snapshot.qualityPreset}
@@ -978,20 +987,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       {controlCenterOpen ? (
         <MacRemoteWindowControlCenter
           compact={Boolean(railAnchorRect)}
-          style={railAnchorRect
-            ? {
-                position: 'fixed',
-                right: Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8),
-                top: Math.max(12, Math.min(railAnchorRect.top - 120, (typeof window !== 'undefined' ? window.innerHeight : 800) - 430)),
-                zIndex: 1380,
-              }
-            : {
-                position: 'absolute',
-                top: '100%',
-                right: 12,
-                marginTop: 6,
-                zIndex: 1350,
-              }}
+          style={menuAnchorStyles.controlCenterStyle}
           snapshot={snapshot}
           netStats={netStats}
           displayMode={displayMode}
@@ -1008,7 +1004,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             }
           }}
           onToggleDisplayMode={() => setDisplayMode((m) => (m === 'fit' ? 'fill' : 'fit'))}
-          onToggleAutoResizeWindow={() => { lastResizedWindowKeyRef.current = ''; setAutoResizeWindow((v) => !v); }}
+          onToggleAutoResizeWindow={() => setAutoResizeWindow((v) => !v)}
           onToggleClipboardSync={toggleClipboardSync}
           onToggleAutoVirtualMic={() => {
             const next = !autoVirtualMic;
@@ -1048,18 +1044,9 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           onKeyDownCapture={(e) => e.stopPropagation()}
           onKeyUpCapture={(e) => e.stopPropagation()}
           style={{
-            position: 'fixed',
-            left: targetMenuPosition?.left ?? (railAnchorRect
-              ? Math.max(8, Math.min(railAnchorRect.left, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 328))
-              : 8),
-            top: targetMenuPosition?.top ?? (railAnchorRect
-              ? Math.max(8, Math.min(railAnchorRect.bottom + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - 428))
-              : 56),
+            ...menuAnchorStyles.appsMenuPositionStyle,
             zIndex: 80,
-            width: targetMenuPosition?.width ?? 320,
-            maxWidth: targetMenuPosition?.width ?? 'calc(100vw - 16px)',
             boxSizing: 'border-box',
-            maxHeight: targetMenuPosition?.maxHeight ?? '72vh',
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
@@ -1419,16 +1406,9 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                 })}
             </div>
           </div>
-        ) : isLayoutPreview ? (
+        ) : stageViewport.mode === 'layout-preview' ? (
           (() => {
-            const origW = activePreviewSlot?.origWidth || 960;
-            const origH = activePreviewSlot?.origHeight || 720;
-            const availW = surfaceBounds.width > 40 ? surfaceBounds.width - 24 : origW;
-            const availH = surfaceBounds.height > 40 ? surfaceBounds.height - 24 : origH;
-            const rawScale = Math.min(availW / origW, availH / origH);
-            const scale = appScaleMode === 'actual' ? Math.min(1, rawScale) : rawScale;
-            const boxW = Math.max(120, Math.round(origW * scale));
-            const boxH = Math.max(90, Math.round(origH * scale));
+            const { previewOrigW: origW, previewOrigH: origH, boxW, boxH, scale } = stageViewport;
             return (
               <div
                 data-testid="mac-layout-preview-stage"
@@ -1526,74 +1506,23 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
               </div>
             );
           })()
-        ) : viewerCropRect ? (
-          (() => {
-            const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 2;
-            const origW = (videoDims && videoDims.width > 0 ? Math.round((videoDims.width * viewerCropRect.nw) / dpr) : 0)
-              || activeSlotCrop?.origWidth
-              || 1600;
-            const origH = (videoDims && videoDims.height > 0 ? Math.round((videoDims.height * viewerCropRect.nh) / dpr) : 0)
-              || activeSlotCrop?.origHeight
-              || 900;
-            const availW = surfaceBounds.width > 0 ? surfaceBounds.width : origW;
-            const availH = surfaceBounds.height > 0 ? surfaceBounds.height : origH;
-            // Always preserve exact 16:9 / source aspect ratio and scale smoothly with the panel
-            const scale = Math.min(availW / origW, availH / origH);
-            const boxW = Math.max(1, Math.round(origW * scale));
-            const boxH = Math.max(1, Math.round(origH * scale));
-            return (
-              <div
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  overflow: 'hidden',
-                }}
-              >
-                <div
-                  data-testid="mac-cropped-aspect-box"
-                  style={{
-                    position: 'relative',
-                    overflow: 'hidden',
-                    width: `${boxW}px`,
-                    height: `${boxH}px`,
-                    flexShrink: 0,
-                  }}
-                >
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted={Boolean(sourcePersistKey)}
-                    data-panel-cropped="true"
-                    onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                    onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-                    style={{
-                      position: 'absolute',
-                      left: `${(-viewerCropRect.nx / viewerCropRect.nw) * 100}%`,
-                      top: `${(-viewerCropRect.ny / viewerCropRect.nh) * 100}%`,
-                      width: `${(100 / viewerCropRect.nw)}%`,
-                      height: `${(100 / viewerCropRect.nh)}%`,
-                      objectFit: 'fill',
-                    }}
-                  />
-                </div>
-              </div>
-            );
-          })()
+        ) : stageViewport.mode === 'cropped-aspect-box' ? (
+          <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+            <div data-testid="mac-cropped-aspect-box" style={{ position: 'relative', overflow: 'hidden', width: `${stageViewport.boxW}px`, height: `${stageViewport.boxH}px`, flexShrink: 0 }}>
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted={Boolean(sourcePersistKey)}
+                data-panel-cropped="true"
+                onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+                style={stageViewport.croppedVideoStyle}
+              />
+            </div>
+          </div>
         ) : (
-          <div
-            style={{
-              width: '100%',
-              height: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              overflow: 'hidden',
-            }}
-          >
+          <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
             <video
               ref={videoRef}
               autoPlay
@@ -1601,31 +1530,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
               muted={Boolean(sourcePersistKey)}
               onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
               onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-              style={isActual1to1
-                ? (() => {
-                    const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 2;
-                    const bounds = snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
-                    const logicalW = videoDims && videoDims.width > 0
-                      ? Math.round(videoDims.width / dpr)
-                      : (bounds && bounds.width > 0 ? Math.round(bounds.width) : undefined);
-                    const logicalH = videoDims && videoDims.height > 0
-                      ? Math.round(videoDims.height / dpr)
-                      : (bounds && bounds.height > 0 ? Math.round(bounds.height) : undefined);
-                    return {
-                      width: logicalW ? `${logicalW}px` : 'auto',
-                      height: logicalH ? `${logicalH}px` : 'auto',
-                      maxWidth: '100%',
-                      maxHeight: '100%',
-                      objectFit: 'contain',
-                      objectPosition: 'center center',
-                    };
-                  })()
-                : {
-                    width: '100%',
-                    height: '100%',
-                    objectFit: displayMode === 'fill' ? 'cover' : 'contain',
-                    objectPosition: 'center center',
-                  }}
+              style={stageViewport.uncroppedVideoStyle}
             />
           </div>
         )}
@@ -1745,24 +1650,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           </div>
         ) : null}
         {!viewerCropRect && !isActual1to1 && snapshot.tiledLayout?.maskRects?.length ? (
-          <div
-            data-testid="mac-tiled-black-masks"
-            style={(() => {
-              const crop = resolveViewerCropRect(snapshot);
-              if (crop) {
-                return {
-                  position: 'absolute',
-                  left: `${(-crop.nx / crop.nw) * 100}%`,
-                  top: `${(-crop.ny / crop.nh) * 100}%`,
-                  width: `${(100 / crop.nw)}%`,
-                  height: `${(100 / crop.nh)}%`,
-                  pointerEvents: 'none',
-                  zIndex: 2,
-                };
-              }
-              return { position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 };
-            })()}
-          >
+          <div data-testid="mac-tiled-black-masks" style={stageViewport.maskOverlayStyle}>
             {snapshot.tiledLayout.maskRects.map((rect, idx) => (
               <div
                 key={`mask-${idx}`}
@@ -1881,13 +1769,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             }}
           >
             <div style={{ fontSize: 14, fontWeight: 600 }}>
-              {snapshot.phase === 'loading-targets'
-                ? '正在获取可串流窗口与桌面…'
-                : snapshot.phase === 'connecting'
-                  ? '正在建立/恢复远程视频流…'
-                  : snapshot.phase === 'error'
-                    ? (snapshot.error || '无法恢复连接，请检查网络')
-                    : '正在连接默认全屏桌面…'}
+              {resolveMacStageRecoveryBanner(snapshot.phase, snapshot.error)}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button
@@ -1941,8 +1823,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           }}
           onUploadImage={(file) => {
             if (!transport) {
-              setClipboardFeedback('远端控制通道未连接，无法粘贴图片');
-              window.setTimeout(() => setClipboardFeedback(''), 2500);
+              flashClipboardFeedback('远端控制通道未连接，无法粘贴图片');
               return;
             }
             const reader = new FileReader();
@@ -1962,45 +1843,16 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                 },
               });
               if (!sent) {
-                setClipboardFeedback('远端控制通道未就绪，图片粘贴发送失败');
-                window.setTimeout(() => setClipboardFeedback(''), 2500);
+                flashClipboardFeedback('远端控制通道未就绪，图片粘贴发送失败');
               }
             };
             reader.readAsDataURL(file);
           }}
           onSendFileReveal={(file) => {
             if (!transport) return;
-            void file.arrayBuffer().then((buf) => {
-              const bytes = new Uint8Array(buf);
-              const chunkSize = 16 * 1024;
-              const chunkCount = Math.max(1, Math.ceil(bytes.byteLength / chunkSize));
-              const requestId = `mac-reveal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-              transport.sendRawJson({
-                type: 'file-upload-start',
-                payload: {
-                  requestId,
-                  targetDir: '',
-                  fileName: file.name || 'attachment',
-                  fileSize: bytes.byteLength,
-                  chunkCount,
-                  revealInFileManager: true,
-                },
-              });
-              for (let i = 0; i < chunkCount; i += 1) {
-                const slice = bytes.subarray(i * chunkSize, Math.min(bytes.byteLength, (i + 1) * chunkSize));
-                let binary = '';
-                for (let j = 0; j < slice.length; j += 1) {
-                  binary += String.fromCharCode(slice[j]);
-                }
-                transport.sendRawJson({
-                  type: 'file-upload-chunk',
-                  payload: { requestId, chunkIndex: i, dataBase64: btoa(binary) },
-                });
-              }
-              transport.sendRawJson({ type: 'file-upload-end', payload: { requestId } });
-              setClipboardFeedback(`已发送 ${file.name} 到远端下载目录并定位`);
-              window.setTimeout(() => setClipboardFeedback(''), 3000);
-            }).catch(() => {});
+            void uploadFileRevealChunks((m) => transport.sendRawJson(m), file)
+              .then((name) => flashClipboardFeedback(`已发送 ${name} 到远端下载目录并定位`, 3000))
+              .catch(() => {});
           }}
           onSendKey={(key, mods) => clientRef.current?.sendKeyTap(key, mods)}
           onSendText={(sequence) => {
@@ -2042,19 +1894,16 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
               macClip,
               navigator.clipboard?.writeText ? (t) => navigator.clipboard.writeText(t) : undefined,
             );
-            setClipboardFeedback('已写入本机剪贴板');
-            window.setTimeout(() => setClipboardFeedback(''), 2000);
+            flashClipboardFeedback('已写入本机剪贴板', 2000);
           }}
           onPasteToRemote={(item) => {
             if (!transport) {
-              setClipboardFeedback('远端控制通道未连接，无法粘贴');
-              window.setTimeout(() => setClipboardFeedback(''), 2500);
+              flashClipboardFeedback('远端控制通道未连接，无法粘贴');
               return;
             }
             const remotePayload = buildMacRemoteClipboardSetPayload(item);
             if (!remotePayload) {
-              setClipboardFeedback('剪贴板条目为空，未发送粘贴');
-              window.setTimeout(() => setClipboardFeedback(''), 2500);
+              flashClipboardFeedback('剪贴板条目为空，未发送粘贴');
               return;
             }
             lastSyncedClipboardSigRef.current = item.signature;
@@ -2069,8 +1918,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
               },
             });
             if (!sent) {
-              setClipboardFeedback('远端控制通道未就绪，粘贴发送失败');
-              window.setTimeout(() => setClipboardFeedback(''), 2500);
+              flashClipboardFeedback('远端控制通道未就绪，粘贴发送失败');
             }
           }}
         />
@@ -2086,8 +1934,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           onFileTransferMessage={(handler) => transport.onServerMessage?.((msg) => handler(msg)) ?? (() => {})}
           onSendPathToAgent={(fullPath) => {
             sendImeText(fullPath);
-            setClipboardFeedback(`已发送路径给 Agent: ${fullPath}`);
-            window.setTimeout(() => setClipboardFeedback(''), 2000);
+            flashClipboardFeedback(`已发送路径给 Agent: ${fullPath}`, 2000);
           }}
         />
       ) : null}
@@ -2134,26 +1981,17 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
               toggleCornerMenu('target');
               const rect = event.currentTarget.getBoundingClientRect();
               setRailAnchorRect({ top: rect.top, bottom: rect.bottom, left: rect.left });
-              const body = stageRootRef.current?.querySelector<HTMLElement>('[data-layout-contract="four-corners-by-container-width"]');
-              const bounds = body?.getBoundingClientRect();
-              const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
-              const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
-              const containerLeft = bounds && bounds.width > 0 ? bounds.left : 0;
-              const containerTop = bounds && bounds.height > 0 ? bounds.top : 0;
-              const containerWidth = bounds && bounds.width > 0 ? bounds.width : viewportWidth;
-              const containerHeight = bounds && bounds.height > 0 ? bounds.height : viewportHeight;
-              const width = Math.max(0, Math.min(320, containerWidth - 16));
-              const maxHeight = Math.max(0, Math.min(viewportHeight * 0.72, containerHeight - 16));
-              const minLeft = containerLeft + 8;
-              const maxLeft = Math.max(minLeft, containerLeft + containerWidth - width - 8);
-              const minTop = containerTop + 8;
-              const maxTop = Math.max(minTop, containerTop + containerHeight - maxHeight - 8);
-              setTargetMenuPosition({
-                left: Math.max(minLeft, Math.min(rect.right - width, maxLeft)),
-                top: Math.max(minTop, Math.min(rect.bottom + 8, maxTop)),
-                width,
-                maxHeight,
-              });
+              const bounds = stageRootRef.current
+                ?.querySelector<HTMLElement>('[data-layout-contract="four-corners-by-container-width"]')
+                ?.getBoundingClientRect();
+              setTargetMenuPosition(
+                clampTargetCornerMenuPosition(
+                  rect,
+                  bounds,
+                  typeof window !== 'undefined' ? window.innerWidth : 1200,
+                  typeof window !== 'undefined' ? window.innerHeight : 800,
+                ),
+              );
               openAppPicker();
             }}
           >目标</button>

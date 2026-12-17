@@ -6,17 +6,20 @@ import {
   dispatchRemoteInputOp,
 } from './remote-operations';
 import {
+  DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY,
   MAC_RW_ICE_CANDIDATE_POLICY_CHIPS,
   MAC_RW_ICE_CANDIDATE_POLICY_TABLE,
   MAC_RW_ICE_PATH_LABEL_CHIPS,
   MAC_RW_ICE_PATH_LABEL_TABLE,
+  MAC_RW_SILENT_RECOVERY_CHIPS,
   MAC_RW_STREAM_START_MODE_CHIPS,
   MAC_RW_STREAM_START_MODE_TABLE,
+  MAC_RW_TARGETS_CATALOG_CHIPS,
+  MAC_RW_TARGETS_CATALOG_TABLE,
   MAC_RW_TRANSPORT_RECOVERY_CHIPS,
   MAC_RW_TRANSPORT_RECOVERY_TABLE,
 } from '../../operators/mac-remote-window-client-chips';
 import {
-  applyBitrateToResolution,
   applyNetworkRouteEvent,
   applyRemoteWindowStreamEvent,
   applyVideoReceiverPlayoutBuffer,
@@ -67,7 +70,6 @@ import {
   resolveRemoteWindowResolutionDimensions,
   resolveRemoteWindowVideoProfile,
   type RemoteWindowResolutionMode,
-  resolveSlowStartBitrateBps,
   stepRemoteWindowAbr,
   type BridgeServerMessage,
   type RemoteWindowAbrState,
@@ -194,17 +196,6 @@ export interface MacConnectionHistoryEntry {
   detail: string;
 }
 
-function classifyIcePathLabel(
-  localIp: string | null, remoteIp: string | null, candidateType: string | null, remoteCandidateType: string | null,
-): string | null {
-  return MAC_RW_ICE_PATH_LABEL_CHIPS.run(MAC_RW_ICE_PATH_LABEL_TABLE, {
-    localIp,
-    remoteIp,
-    candidateType,
-    remoteCandidateType,
-  });
-}
-
 export interface MacRemoteWindowSessionSnapshot {
   phase: 'idle' | 'loading-targets' | 'connecting' | 'streaming' | 'stopping' | 'cleanup-pending' | 'stopped' | 'error';
   targets: RemoteWindowStreamTargetManifest[];
@@ -297,12 +288,12 @@ const MAC_STREAM_PHASE_TO_FSM_SYNC_TABLE: Readonly<
   'cleanup-pending': (mem, ctx) =>
     applyRemoteWindowStreamEvent(mem, { type: 'STOP_REQUESTED', awaitCleanup: true }, { nowMs: ctx.nowMs, hasTarget: ctx.hasTarget }).memory,
   stopped: (mem, ctx) => {
-    const confirmed = applyRemoteWindowStreamEvent(mem, { type: 'CLEANUP_CONFIRMED' }, { nowMs: ctx.nowMs, hasTarget: ctx.hasTarget });
-    return confirmed.refusedReason ? createInitialRemoteWindowStreamMemory(ctx.nowMs) : confirmed.memory;
+    const c = applyRemoteWindowStreamEvent(mem, { type: 'CLEANUP_CONFIRMED' }, { nowMs: ctx.nowMs, hasTarget: ctx.hasTarget });
+    return c.refusedReason ? createInitialRemoteWindowStreamMemory(ctx.nowMs) : c.memory;
   },
   idle: (mem, ctx) => {
-    const confirmed = applyRemoteWindowStreamEvent(mem, { type: 'CLEANUP_CONFIRMED' }, { nowMs: ctx.nowMs, hasTarget: ctx.hasTarget });
-    return confirmed.refusedReason ? createInitialRemoteWindowStreamMemory(ctx.nowMs) : confirmed.memory;
+    const c = applyRemoteWindowStreamEvent(mem, { type: 'CLEANUP_CONFIRMED' }, { nowMs: ctx.nowMs, hasTarget: ctx.hasTarget });
+    return c.refusedReason ? createInitialRemoteWindowStreamMemory(ctx.nowMs) : c.memory;
   },
   error: (mem, ctx) =>
     ctx.occupied
@@ -360,7 +351,6 @@ export class MacRemoteWindowClient {
   private prevFreezeCount = 0;
   private prevPliCount = 0;
   private abrState: RemoteWindowAbrState = createRemoteWindowAbrState();
-  private learnedCeilingBps: number | null = readPersistedVideoPrefs().learnedCeilingBps ?? null;
   /** Single immutable FSM memory owner for all connection/route decisions. */
   private routeMemory: NetworkRouteMemory = createInitialNetworkRouteMemory('auto');
   /** Single immutable FSM memory owner for remote-window stream session lifecycle. */
@@ -443,6 +433,20 @@ export class MacRemoteWindowClient {
     this.clearWatchdogTimers();
     if (this.retryTimer !== null) { clearTimeout(this.retryTimer); this.retryTimer = null; }
     if (this.disconnectGraceTimer !== null) { clearTimeout(this.disconnectGraceTimer); this.disconnectGraceTimer = null; }
+  }
+
+  private resetStatsCounters() {
+    this.prevStatsAtMs = 0;
+    this.prevBytesRecv = 0;
+    this.prevBytesSent = 0;
+    this.prevPacketsLost = 0;
+    this.prevPacketsRecv = 0;
+    this.prevFreezeCount = 0;
+    this.prevPliCount = 0;
+  }
+
+  private resetPendingStreamSnapshot(phase: MacRemoteWindowSessionSnapshot['phase']) {
+    this.setSnapshot({ phase, streamId: null, mediaStream: null, occupied: false, error: '' });
   }
 
   private closePeerTransport() {
@@ -663,7 +667,7 @@ export class MacRemoteWindowClient {
           if (this.snapshot.phase === 'loading-targets' && this.transport.getState?.().connection?.status === 'disconnected') {
             this.setSnapshot({ phase: 'error', error: '主机连接尚未建立，请先连接主机或点击重试' });
           }
-        }, 6000);
+        }, DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.initialConnectWatchdogMs);
       }
     }
   }
@@ -681,27 +685,6 @@ export class MacRemoteWindowClient {
     if (!ok && loadingCatalog) {
       this.setSnapshot({ phase: 'error', error: '终端连接未就绪，请先连接主机' });
     }
-  }
-
-  refreshTargetsAsync(timeoutMs = 1500): Promise<RemoteWindowStreamTargetManifest[]> {
-    const prevTargets = this.snapshot.targets;
-    return new Promise((resolve) => {
-      let settled = false;
-      const done = (targets: RemoteWindowStreamTargetManifest[]) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        unsub();
-        resolve(targets);
-      };
-      const timer = setTimeout(() => done(this.snapshot.targets), timeoutMs);
-      const unsub = this.subscribe((snap) => {
-        if (snap.targets !== prevTargets) {
-          done(snap.targets);
-        }
-      });
-      this.requestTargets();
-    });
   }
 
   startStream(
@@ -862,8 +845,12 @@ export class MacRemoteWindowClient {
       this.setSnapshot({ phase: 'error', error: '无法发送串流请求：连接已断开' });
       return;
     }
-    const offerTimeoutMs = iceTransportPolicy === 'relay' ? 5_000 : 4_000;
-    const watchdogTimeoutMs = iceTransportPolicy === 'relay' ? 8_000 : 6_000;
+    const offerTimeoutMs = iceTransportPolicy === 'relay'
+      ? DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.offerTimeoutRelayMs
+      : DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.offerTimeoutDirectMs;
+    const watchdogTimeoutMs = iceTransportPolicy === 'relay'
+      ? DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.streamWatchdogRelayMs
+      : DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.streamWatchdogDirectMs;
     this.offerWatchdogTimer = setTimeout(() => {
       this.offerWatchdogTimer = null;
       if (this.snapshot.streamId === streamId && this.snapshot.phase === 'connecting' && !this.pc) {
@@ -959,7 +946,6 @@ export class MacRemoteWindowClient {
         type: 'USER_SET_POLICY',
         policy: this.mapRoutePolicyToFsm(patch.routePolicy),
       });
-      this.learnedCeilingBps = null;
       this.recordHistory('mode', `网络模式切换为 ${patch.routePolicy}`);
     }
     writePersistedVideoPrefs({
@@ -1057,12 +1043,7 @@ export class MacRemoteWindowClient {
       const localIp = localCand?.address ?? localCand?.ip ?? null;
       const remoteIp = remoteCand?.address ?? remoteCand?.ip ?? null;
       const candidateType = localCand?.candidateType ?? null;
-      const pathLabel = classifyIcePathLabel(
-        localIp,
-        remoteIp,
-        candidateType,
-        remoteCand?.candidateType ?? null,
-      );
+      const pathLabel = MAC_RW_ICE_PATH_LABEL_CHIPS.run(MAC_RW_ICE_PATH_LABEL_TABLE, { localIp, remoteIp, candidateType, remoteCandidateType: remoteCand?.candidateType ?? null });
       const pathKey = `${pathLabel ?? '-'}:${localIp ?? '-'}:${remoteIp ?? '-'}`;
       if (this.lastLoggedPathKey !== pathKey && (localIp || remoteIp)) {
         this.lastLoggedPathKey = pathKey;
@@ -1112,7 +1093,7 @@ export class MacRemoteWindowClient {
     pliDelta = 0,
     receivedBitrateBps: number | null = null,
   ) {
-    const { streamId, activeTarget, qualityPreset, maxBitrateBps } = this.snapshot;
+    const { streamId, activeTarget } = this.snapshot;
     if (!streamId || !activeTarget || this.snapshot.phase !== 'streaming') {
       return;
     }
@@ -1132,7 +1113,6 @@ export class MacRemoteWindowClient {
     const isRelayPath = deriveIceTransportPolicy(this.routeMemory) === 'relay'
       || Boolean(this.lastPathLabel?.toLowerCase().includes('relay'));
     if (result.state.estimatedCeilingBps !== null && !isRelayPath) {
-      this.learnedCeilingBps = result.state.estimatedCeilingBps;
       writePersistedVideoPrefs({
         ...readPersistedVideoPrefs(),
         learnedCeilingBps: result.state.estimatedCeilingBps,
@@ -1155,13 +1135,7 @@ export class MacRemoteWindowClient {
       });
       return;
     }
-    // Single-owner bitrate control: server VideoQoS owns real-time VBR ramp/cut from
-    // RTCP Receiver Reports. Client-side telemetry only records diagnostics & auto-route
-    // recommendations and never sends conflicting quality-request clamps.
-    void qualityPreset;
-    void maxBitrateBps;
-    void baseProfile;
-    return;
+    // Server VideoQoS owns real-time VBR ramp/cut from RTCP Receiver Reports.
   }
 
   private async selectAtlasTarget(target: RemoteWindowStreamTargetManifest) {
@@ -1283,12 +1257,6 @@ export class MacRemoteWindowClient {
     this.sendInput(upEvent, 'reliable');
   }
 
-  pasteTextToRemote(text: string) {
-    for (const ch of Array.from(text)) {
-      this.sendKeyTap(ch);
-    }
-  }
-
   stopStream(confirmCleanup = true) {
     this.startRequestId = null;
     this.inputPacketLane.clear();
@@ -1303,13 +1271,7 @@ export class MacRemoteWindowClient {
       this.stopRequest = null;
     }
     this.clearRecoveryTimers();
-    this.prevStatsAtMs = 0;
-    this.prevBytesRecv = 0;
-    this.prevBytesSent = 0;
-    this.prevPacketsLost = 0;
-    this.prevPacketsRecv = 0;
-    this.prevFreezeCount = 0;
-    this.prevPliCount = 0;
+    this.resetStatsCounters();
     this.abrState = createRemoteWindowAbrState();
     this.lastLoggedPathKey = null;
     const { streamId, activeTarget } = this.snapshot;
@@ -1321,7 +1283,7 @@ export class MacRemoteWindowClient {
         const timer = setTimeout(() => {
           this.stopRequest = null;
           this.setSnapshot({ phase: 'cleanup-pending', error: '远端尚未确认释放串流资源。' });
-        }, 12000);
+        }, DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.stopCleanupTimeoutMs);
         this.stopRequest = { requestId, timer };
       }
       const sent = this.transport.sendRawJson({
@@ -1397,30 +1359,38 @@ export class MacRemoteWindowClient {
       on: 'remote-window-targets-response',
       handle: (typed) => {
         const targets = (typed.payload?.targets as RemoteWindowStreamTargetManifest[] | undefined) ?? [];
-        const explicitlyStopped = this.snapshot.phase === 'stopped';
-        if (targets.length === 0 && !this.snapshot.streamId && !explicitlyStopped) {
+        const { activeTarget, streamId, phase } = this.snapshot;
+        const explicitlyStopped = phase === 'stopped';
+        const nextTarget = !streamId && targets.length > 0
+          ? resolveStreamTargetSelectionDecision({
+              targets,
+              activeTargetId: activeTarget?.streamTargetId ?? null,
+              remembered: readRememberedStreamTarget(this.hostStorageKey),
+              explicitlyStopped,
+              allowDefaultFallback: this.autoStartDefaultTarget,
+              pickDefaultTarget: (items) => resolveDefaultRemoteWindowTarget([...items]),
+            })
+          : null;
+        const disposition = MAC_RW_TARGETS_CATALOG_CHIPS.run(MAC_RW_TARGETS_CATALOG_TABLE, {
+          targetCount: targets.length,
+          hasStreamId: Boolean(streamId),
+          phase,
+          hasResolvedTarget: Boolean(nextTarget),
+        });
+        if (disposition === 'error-empty-catalog') {
           this.setSnapshot({
             phase: 'error', targets: [], activeTarget: null,
             error: '未获取到可串流窗口目标（请确认远端屏幕录制权限与媒体服务状态），可点击重试',
           });
           return;
         }
-        const { activeTarget, streamId } = this.snapshot;
-        const listedTarget = targets.find((t) => t.streamTargetId === activeTarget?.streamTargetId);
-        if (streamId) {
-          this.setSnapshot({ targets, activeTarget: listedTarget ?? activeTarget });
+        if (disposition === 'refresh-live-stream-targets') {
+          const listed = targets.find((t) => t.streamTargetId === activeTarget?.streamTargetId);
+          this.setSnapshot({ targets, activeTarget: listed ?? activeTarget });
           return;
         }
-        const nextTarget = resolveStreamTargetSelectionDecision({
-          targets,
-          activeTargetId: activeTarget?.streamTargetId ?? null,
-          remembered: readRememberedStreamTarget(this.hostStorageKey),
-          explicitlyStopped,
-          allowDefaultFallback: this.autoStartDefaultTarget,
-          pickDefaultTarget: (items) => resolveDefaultRemoteWindowTarget([...items]),
-        });
-        this.setSnapshot({ phase: explicitlyStopped ? 'stopped' : 'idle', targets, activeTarget: nextTarget });
-        if (nextTarget && !explicitlyStopped) {
+        this.setSnapshot({ phase: disposition === 'keep-stopped-catalog' ? 'stopped' : 'idle', targets, activeTarget: nextTarget });
+        if (disposition === 'auto-start-resolved-target' && nextTarget) {
           this.startStream(nextTarget, this.lastSurfaceSize, { selectedTargets: [], fullscreenApp: false });
         }
       },
@@ -1506,7 +1476,7 @@ export class MacRemoteWindowClient {
                     this.recordHistory('disconnected', 'WebRTC 连接中断超过 5s，自动重连');
                     this.scheduleSilentRecovery('WebRTC 连接中断');
                   }
-                }, 5000) as unknown as number;
+                }, DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.disconnectGraceMs) as unknown as number;
               },
               'fail-immediately': () => {
                 if (pc.connectionState !== 'failed') return;
@@ -1612,38 +1582,26 @@ export class MacRemoteWindowClient {
     this.userStopped = false;
     this.ensureTransportRecoveryListener();
     this.clearRecoveryTimers();
-    this.routeMemory = createInitialNetworkRouteMemory(
-      this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
-      Date.now(),
-    );
+    this.routeMemory = createInitialNetworkRouteMemory(this.mapRoutePolicyToFsm(this.snapshot.routePolicy), Date.now());
     this.closePeerTransport();
     this.recordHistory('mode', '用户手动触发立即重连');
     const connStatus = this.transport.getState?.().connection.status;
     if (connStatus && connStatus !== 'connected') {
-      this.setSnapshot({
-        phase: this.snapshot.activeTarget ? 'connecting' : 'loading-targets',
-        streamId: null,
-        mediaStream: null,
-        occupied: false,
-        error: '',
-      });
+      this.resetPendingStreamSnapshot(this.snapshot.activeTarget ? 'connecting' : 'loading-targets');
       this.connectingWatchdogTimer = setTimeout(() => {
         this.connectingWatchdogTimer = null;
         const latest = this.transport.getState?.().connection;
         if (latest && latest.status !== 'connected' && this.snapshot.phase !== 'streaming') {
-          this.setSnapshot({
-            phase: 'error',
-            error: latest.error || '主机连接超时，请点击立即重连',
-          });
+          this.setSnapshot({ phase: 'error', error: latest.error || '主机连接超时，请点击立即重连' });
         }
-      }, 10_000);
+      }, DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.forceReconnectWatchdogMs);
       this.transport.reconnect?.();
       return;
     }
     if (this.snapshot.activeTarget) {
       this.startStream(this.snapshot.activeTarget, surfaceSize, { takeover: true });
     } else {
-      this.setSnapshot({ phase: 'loading-targets', streamId: null, mediaStream: null, error: '' });
+      this.resetPendingStreamSnapshot('loading-targets');
       this.requestTargets();
     }
   }
@@ -1656,67 +1614,53 @@ export class MacRemoteWindowClient {
     this.startRequestId = null;
     this.ensureTransportRecoveryListener();
     this.clearWatchdogTimers();
-    // Always tear down the dead PeerConnection immediately so transport recovery
-    // (phase === 'connecting' && !this.pc) is never blocked by a stale RTCPeerConnection.
     this.closePeerTransport();
     const target = this.snapshot.activeTarget;
     const connStatus = this.transport.getState?.().connection.status;
-    if (connStatus && connStatus !== 'connected') {
-      this.dispatchRouteEvent({ type: 'CONTROL_DROP', reason });
-      this.setSnapshot({
-        phase: target ? 'connecting' : 'loading-targets',
-        streamId: null,
-        mediaStream: null,
-        occupied: false,
-        error: '',
-      });
-      if (connStatus !== 'connecting') this.transport.reconnect?.();
+    const controlDisconnected = Boolean(connStatus && connStatus !== 'connected');
+    const plan = this.dispatchRouteEvent(
+      controlDisconnected
+        ? { type: 'CONTROL_DROP', reason }
+        : { type: RECOVERY_CAUSE_EVENT_TYPE_TABLE[options?.cause ?? 'ice-failed'], reason },
+    );
+    const decision = MAC_RW_SILENT_RECOVERY_CHIPS.run(DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY, {
+      userStopped: this.userStopped,
+      connStatus,
+      hasActiveTarget: Boolean(target),
+      routeNextState: plan?.nextState ?? null,
+      routeRestartStream: Boolean(plan?.restartStream),
+      routeRetryDelayMs: plan?.retryDelayMs ?? 0,
+      forceTransportReconnect: Boolean(options?.forceTransportReconnect),
+      routeReconnectControl: Boolean(plan?.reconnectControlTransport),
+      hasReconnectFn: typeof this.transport.reconnect === 'function',
+    });
+    if (decision.action === 'await-control-reconnect') {
+      this.resetPendingStreamSnapshot(target ? 'connecting' : 'loading-targets');
+      if (decision.triggerTransportReconnect) this.transport.reconnect?.();
       return;
     }
-    const fsmEvent: NetworkRouteEvent = {
-      type: RECOVERY_CAUSE_EVENT_TYPE_TABLE[options?.cause ?? 'ice-failed'],
-      reason,
-    };
-    const plan = this.dispatchRouteEvent(fsmEvent);
-    if (target && plan && plan.nextState !== 'FAILED_EXHAUSTED' && plan.restartStream) {
+    if (decision.action === 'reconnect-transport-and-retry' || decision.action === 'delayed-stream-retry') {
       if (this.retryTimer !== null) {
         clearTimeout(this.retryTimer);
         this.retryTimer = null;
       }
-      this.setSnapshot({
-        phase: 'connecting',
-        streamId: null,
-        mediaStream: null,
-        occupied: false,
-        error: '',
-      });
-      const shouldReconnectTransport = Boolean(options?.forceTransportReconnect || plan.reconnectControlTransport);
-      this.recordHistory('mode', plan.reason);
-      if (shouldReconnectTransport && typeof this.transport.reconnect === 'function') {
-        this.transport.reconnect();
-        this.retryTimer = setTimeout(() => {
-          this.retryTimer = null;
-          if (!this.userStopped && this.snapshot.activeTarget && !this.snapshot.streamId) {
-            const latestConn = this.transport.getState?.().connection.status;
-            if (!latestConn || latestConn === 'connected') {
-              this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
-                takeover: true,
-                preserveAutoRouteOverride: true,
-              });
-            }
-          }
-        }, Math.max(800, plan.retryDelayMs)) as unknown as number;
-        return;
-      }
+      this.resetPendingStreamSnapshot('connecting');
+      if (plan) this.recordHistory('mode', plan.reason);
+      if (decision.triggerTransportReconnect) this.transport.reconnect?.();
+      const requireConnected = decision.action === 'reconnect-transport-and-retry';
       this.retryTimer = setTimeout(() => {
         this.retryTimer = null;
-        if (!this.userStopped && this.snapshot.activeTarget) {
-          this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
-            takeover: true,
-            preserveAutoRouteOverride: true,
-          });
+        if (this.userStopped || !this.snapshot.activeTarget) return;
+        if (requireConnected) {
+          if (this.snapshot.streamId) return;
+          const latestConn = this.transport.getState?.().connection.status;
+          if (latestConn && latestConn !== 'connected') return;
         }
-      }, plan.retryDelayMs) as unknown as number;
+        this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
+          takeover: true,
+          preserveAutoRouteOverride: true,
+        });
+      }, decision.retryDelayMs) as unknown as number;
       return;
     }
     this.setSnapshot({

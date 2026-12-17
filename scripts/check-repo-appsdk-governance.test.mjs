@@ -83,6 +83,11 @@ test("full-repo gate rejects runtime FixedChips regressions and forbidden layer 
       "android/src/lib/hollow-chips.ts",
       "export const bad: CompositeChip<undefined, number, number> = null as never;\n",
     );
+    writeFixture(
+      fixture,
+      "android/docs/dagpipe/zombie.graph.json",
+      "{}",
+    );
 
     const broken = checkRepoAppsdkGovernance(fixture, { runExternalTools: false });
     assert.equal(broken.ok, false);
@@ -91,6 +96,7 @@ test("full-repo gate rejects runtime FixedChips regressions and forbidden layer 
     assert.ok(broken.errors.some((e) => e.includes("untyped #[compile_chips]")));
     assert.ok(broken.errors.some((e) => e.includes("hollow () slot in Rust CompositeChip")));
     assert.ok(broken.errors.some((e) => e.includes("hollow undefined, number, number slot in TypeScript CompositeChip")));
+    assert.ok(broken.errors.some((e) => e.includes("legacy dynamic SESE .graph.json forbidden")));
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

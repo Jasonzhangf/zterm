@@ -57,7 +57,6 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("LiveCell", "cellId", "virtual_stage::LiveCell", "/api/status#desktopStage", "virtual_stage", true),
     ObjectRule::new("EncoderAdmission", "encoderKey", "encoder_pool::EncoderAdmission", "/api/status#activeEncoders", "encoder_pool", false),
     ObjectRule::new("EncodingTier", "tierId", "encoder_pool::EncodingTier", "/api/status#activeEncoders", "encoder_pool", false),
-    ObjectRule::new("EncoderPermissions", "encoderKey", "encoder_fsm::EncoderPermissions", "/api/status#activeEncoders", "encoder_fsm", false),
     ObjectRule::new("EncoderLifecycle", "encoderKey", "encoder_fsm::EncoderLifecycle", "/api/status#activeEncoders", "encoder_fsm", true),
     ObjectRule::new("StageCapacity", "stageId", "stage_fsm::StageCapacity", "/api/status#desktopStage", "stage_fsm", true),
     ObjectRule::new("MacDisplayCaptureWakePolicy", "displayId", "zterm_capture_vt::WakePolicy", "/api/targets", "zterm-capture-vt", false),
@@ -76,6 +75,9 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("EncoderUplinkAllocationPolicy", "encoderKey", "media_chips::ENCODER_UPLINK_ALLOCATION_TABLE", "/api/status#activeEncoders", "media_chips", false),
     ObjectRule::new("MultiWindowSquarePackPolicy", "stageId", "media_chips::MULTI_WINDOW_SQUARE_PACK_TABLE", "/api/status#desktopStage", "media_chips", false),
     ObjectRule::new("RegisteredCellBoundsConfirmPolicy", "cellId", "media_chips::REGISTERED_CELL_BOUNDS_CONFIRM_TABLE", "/api/status#desktopStage", "media_chips", false),
+    ObjectRule::new("DesktopStageGeometryPolicy", "stageId", "media_chips::STAGE_FONT_TIER_TABLE", "/api/status#desktopStage", "media_chips", false),
+    ObjectRule::new("StreamSwitchTargetPolicy", "streamId", "media_chips::STREAM_SWITCH_TARGET_TABLE", "/api/status#activeStreams", "media_chips", false),
+    ObjectRule::new("ClipboardPasteTargetPolicy", "streamId", "media_chips::CLIPBOARD_PASTE_TARGET_TABLE", "/api/status#activeStreams", "media_chips", false),
     ObjectRule::new(
         "Graph",
         "id",
@@ -122,7 +124,6 @@ pub const RELATIONS: &[RelationRule] = &[
     RelationRule { from: "DesktopStage", relation: "renders", to: "LiveCell", cardinality: "0..16", direction: "downward" },
     RelationRule { from: "HardwareEncoder", relation: "admits", to: "EncoderAdmission", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "HardwareEncoder", relation: "selects", to: "EncodingTier", cardinality: "1..1", direction: "downward" },
-    RelationRule { from: "HardwareEncoder", relation: "authorizes", to: "EncoderPermissions", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "HardwareEncoder", relation: "tracks", to: "EncoderLifecycle", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "VirtualDisplay", relation: "wakes_via", to: "MacDisplayCaptureWakePolicy", cardinality: "0..1", direction: "downward" },
     RelationRule { from: "StreamSubscription", relation: "regulates", to: "VideoQos", cardinality: "1..1", direction: "downward" },
@@ -140,6 +141,9 @@ pub const RELATIONS: &[RelationRule] = &[
     RelationRule { from: "HardwareEncoder", relation: "scales_uplink_via", to: "EncoderUplinkAllocationPolicy", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "DesktopStage", relation: "packs_square_grid_via", to: "MultiWindowSquarePackPolicy", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "LiveCell", relation: "confirms_registered_bounds_via", to: "RegisteredCellBoundsConfirmPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "DesktopStage", relation: "sizes_grid_via", to: "DesktopStageGeometryPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "StreamSubscription", relation: "arbitrates_switch_via", to: "StreamSwitchTargetPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "RemoteInput", relation: "routes_paste_via", to: "ClipboardPasteTargetPolicy", cardinality: "1..1", direction: "downward" },
     RelationRule {
         from: "MediaHost",
         relation: "exposes",
@@ -185,7 +189,9 @@ pub fn model() -> Result<&'static Ontology<'static>, &'static str> {
 
 pub struct StreamOntologyBinding {
     pub subscription_population: BoundRelation<'static>,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub subscription_ownership: Ownership<'static>,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub encoder_population: BoundRelation<'static>,
 }
 
@@ -311,7 +317,6 @@ pub struct StreamAdmissionInput {
 #[derive(Debug, Clone, Copy)]
 pub struct SourceCheckedStreamFacts {
     pub relay_only: bool,
-    pub has_udp_turn: bool,
     pub next_subscription_count: usize,
     pub table_rejection: Option<&'static str>,
 }
@@ -358,7 +363,6 @@ fn chip_validate_capture_source(
     }
     Ok(SourceCheckedStreamFacts {
         relay_only: hot.relay_only,
-        has_udp_turn: hot.has_udp_turn,
         next_subscription_count: hot.next_subscription_count,
         table_rejection: matched.rejection,
     })
@@ -435,7 +439,7 @@ pub fn admit_stream_start(input: &StreamAdmissionInput) -> Result<AdmittedStream
 pub fn inspect_media_dagpipe() -> Result<Value, String> {
     let _ = stream_binding().map_err(str::to_string)?;
     let mut execution = serde_json::Map::new();
-    let mut graphs = Vec::with_capacity(7);
+    let mut graphs = Vec::with_capacity(10);
 
     let admit_insp = stream_admit_pipeline().inspect();
     execution.insert(
@@ -490,11 +494,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn media_ontology_and_7_compiled_chips_enforce_bounds_permissions_and_cold_swap() {
+    fn media_ontology_and_10_compiled_chips_enforce_bounds_permissions_and_cold_swap() {
         let inspected = inspect_media_dagpipe().expect("inspect media dagpipe");
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 30);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 29);
-        assert_eq!(inspected["graphs"].as_array().unwrap().len(), 7);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 32);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 31);
+        assert_eq!(inspected["graphs"].as_array().unwrap().len(), 10);
         assert_eq!(
             inspected["execution"]["media.stream.admit"]
                 .as_array()
