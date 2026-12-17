@@ -79,6 +79,43 @@ declare global {
         get: (payload: { itemId: string; outDir?: string }) => Promise<{ ok: boolean; localPath?: string; error?: string }>;
         rm: (payload: { itemId: string }) => Promise<{ ok: boolean; removedId?: string; error?: string }>;
       };
+      clipboardHub?: {
+        list: () => Promise<{
+          ok: boolean;
+          localItems: Array<{
+            entryId: string;
+            kind: 'text' | 'image';
+            text?: string;
+            imagePngBase64?: string;
+            sourceDevice: string;
+            createdAt: string;
+            updatedAtMs: number;
+            shared?: boolean;
+          }>;
+          sharedItems: Array<{
+            entryId: string;
+            kind: 'text' | 'image';
+            text?: string;
+            imagePngBase64?: string;
+            sourceDevice: string;
+            createdAt: string;
+            updatedAtMs: number;
+            shared?: boolean;
+          }>;
+          quickPhrases: Array<{
+            phraseId: string;
+            title: string;
+            content: string;
+            createdAt: string;
+            updatedAt: string;
+          }>;
+          error?: string;
+        }>;
+        share: (item: unknown) => Promise<{ ok: boolean; sharedItems?: unknown[]; error?: string }>;
+        savePhrase: (payload: { phraseId?: string; title: string; content: string }) => Promise<{ ok: boolean; quickPhrases?: unknown[]; error?: string }>;
+        deletePhrase: (phraseId: string) => Promise<{ ok: boolean; quickPhrases?: unknown[]; error?: string }>;
+        clearLocal: () => Promise<{ ok: boolean; localItems?: unknown[]; error?: string }>;
+      };
     };
   }
 }

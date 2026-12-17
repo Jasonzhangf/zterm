@@ -100,6 +100,7 @@ interface ConnectionsPageProps {
   onPrepareStreamHost?: (host: Host) => string | void;
   onOpenSettings: () => void;
   onOpenFileHub?: () => void;
+  onOpenClipboardHub?: () => void;
   onAddConnection?: () => void;
   onEditConnection?: (host: Host) => void;
   focusSettingsButtonNonce?: number;
@@ -124,6 +125,7 @@ export function ConnectionsPage({
   onPrepareStreamHost,
   onOpenSettings,
   onOpenFileHub,
+  onOpenClipboardHub,
   onAddConnection,
   onEditConnection,
   focusSettingsButtonNonce = 0,
@@ -946,6 +948,18 @@ export function ConnectionsPage({
                 style={homeAction}
               >
                 <span>中转站</span>
+              </AmbientButton>
+            ) : null}
+            {onOpenClipboardHub ? (
+              <AmbientButton
+                variant="settings"
+                data-connections-clipboard-hub-entry="true"
+                aria-label="剪贴板与快捷短语"
+                title="本机/共享剪贴板与快捷短语"
+                onClick={onOpenClipboardHub}
+                style={homeAction}
+              >
+                <span>剪贴板</span>
               </AmbientButton>
             ) : null}
             <AmbientButton

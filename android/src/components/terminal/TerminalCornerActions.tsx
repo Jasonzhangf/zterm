@@ -26,6 +26,7 @@ export interface TerminalCornerActionsProps {
   onOpenTools: () => void;
   onOpenFileBrowser: () => void;
   onOpenFileHub?: () => void;
+  onOpenClipboardHub?: () => void;
   toolsContent?: ReactNode;
   onRequestScreenshot?: () => void;
   onToggleKeyboard: () => void;
@@ -46,6 +47,7 @@ export function TerminalCornerActions({
   onOpenTools,
   onOpenFileBrowser,
   onOpenFileHub,
+  onOpenClipboardHub,
   toolsContent,
   onRequestScreenshot,
   onToggleKeyboard,
@@ -97,6 +99,7 @@ export function TerminalCornerActions({
     ],
     'bottom-left': [
       ...(onOpenFileHub ? [{ id: 'file-hub', label: '文件中转站', run: onOpenFileHub }] : []),
+      ...(onOpenClipboardHub ? [{ id: 'clipboard-hub', label: '剪贴板与短语', run: onOpenClipboardHub }] : []),
       { id: 'file-browser', label: '文件浏览器', run: onOpenFileBrowser },
       ...(!toolsContent ? [{ id: 'tools', label: '文件与工具', run: onOpenTools }] : []),
       ...(!toolsContent && onRequestScreenshot

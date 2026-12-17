@@ -62,6 +62,7 @@ import type { AppUpdateManifestCandidate, AppUpdateRouteSnapshot } from './lib/a
 import { openConnectionsPage, openTerminalPage } from './lib/page-state';
 import { WorkspaceTabStrip } from './pages/WorkspaceTabStrip';
 import { ConnectionsPage } from './pages/ConnectionsPage';
+import { ClipboardHubDrawer } from './pages/ClipboardHubDrawer';
 import { FileHubDrawer } from './pages/FileHubDrawer';
 import {
   isAndroidShareIntentSupported,
@@ -175,6 +176,7 @@ export function AppContent({
   const workspacePickerOriginRef = useRef<{ workspaceId: string; paneId: string; hostId?: string } | null>(null);
   const [pendingPaneAttachIntent, setPendingPaneAttachIntent] = useState<{ sessionIds: string[]; paneId: string; nonce: number } | null>(null);
   const [fileHubOpen, setFileHubOpen] = useState(false);
+  const [clipboardHubOpen, setClipboardHubOpen] = useState(false);
   const [pendingSharedPayload, setPendingSharedPayload] = useState<SharedIntentPayload | null>(null);
   useEffect(() => {
     if (!isAndroidShareIntentSupported()) return;
@@ -1103,6 +1105,7 @@ export function AppContent({
               onConnectStreamTarget={handleConnectStreamTarget}
               onOpenSettings={handleOpenSettingsPage}
               onOpenFileHub={() => setFileHubOpen(true)}
+              onOpenClipboardHub={() => setClipboardHubOpen(true)}
               onAddConnection={handleAddConnection}
               onEditConnection={handleEdit}
               onDismissPicker={dismissWorkspacePicker}
@@ -1183,6 +1186,7 @@ export function AppContent({
             onFileAttach={sendFileAttach}
             onOpenSettings={handleOpenSettingsPage}
             onOpenFileHub={() => setFileHubOpen(true)}
+            onOpenClipboardHub={() => setClipboardHubOpen(true)}
             onRequestRemoteScreenshot={requestRemoteScreenshot}
             virtualMicSupported={virtualMicSnapshot?.supported ?? false}
             virtualMicActive={virtualMicSnapshot?.active ?? false}
@@ -1319,6 +1323,16 @@ export function AppContent({
         initialSharedPayload={pendingSharedPayload}
         onConsumeInitialShared={() => setPendingSharedPayload(null)}
         onClose={() => setFileHubOpen(false)}
+      />
+      <ClipboardHubDrawer
+        open={clipboardHubOpen}
+        onClose={() => setClipboardHubOpen(false)}
+        hasActiveRemoteTarget={Boolean(terminalActiveSession)}
+        onSendTextToRemote={(text) => {
+          if (terminalActiveSession) {
+            sendFocusedTerminalInput(terminalActiveSession.id, text);
+          }
+        }}
       />
     </div>
   );

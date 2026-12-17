@@ -23,6 +23,7 @@ import {
 import { loadWorkspaceProfile, saveWorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
 import { exportMacWorkbenchProfile, restoreMacWorkbenchProfile } from './workspace/workbench-profile';
 import { ConnectionLauncher } from '../components/ConnectionLauncher';
+import { ClipboardDrawer } from '../components/ClipboardDrawer';
 import { FileHubDrawer } from '../components/FileHubDrawer';
 import { FileTransferSheet } from '../components/FileTransferSheet';
 import { MacFileBrowserPanel } from './file-browser/MacFileBrowserPanel';
@@ -379,6 +380,7 @@ export function MacAppShell(props: MacAppShellProps) {
   });
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
   const [fileHubOpen, setFileHubOpen] = useState(false);
+  const [clipboardDrawerOpen, setClipboardDrawerOpen] = useState(false);
   const openFiles = () => setFileBrowserOpen(true);
   const openLauncher = () => {
     setFileBrowserOpen(false);
@@ -965,6 +967,21 @@ export function MacAppShell(props: MacAppShellProps) {
         >
           <span className="mac-action-label">中转站</span>
         </button>
+        <button
+          className="mac-secondary-button"
+          type="button"
+          data-testid="mac-clipboard-hub-button"
+          onClick={() => {
+            setFileBrowserOpen(false);
+            setSettingsMenuOpen(false);
+            setFileHubOpen(false);
+            setClipboardDrawerOpen(true);
+          }}
+          aria-label="剪贴板与快捷短语"
+          title="本机/共享剪贴板与快捷短语"
+        >
+          <span className="mac-action-label">剪贴板</span>
+        </button>
         <div
           data-testid="mac-app-tab-bar"
           onDragOver={(e) => {
@@ -1297,6 +1314,16 @@ export function MacAppShell(props: MacAppShellProps) {
       <FileHubDrawer
         open={fileHubOpen}
         onClose={() => setFileHubOpen(false)}
+      />
+      <ClipboardDrawer
+        open={clipboardDrawerOpen}
+        onClose={() => setClipboardDrawerOpen(false)}
+        hasActiveRemoteTarget={Boolean(activeRuntimeKey)}
+        onSendTextToRemote={(text) => {
+          if (activeRuntimeKey) {
+            runtimeRegistry.sendInput(activeRuntimeKey, text);
+          }
+        }}
       />
       <MacRelayLoginModal
         open={relayLoginOpen}

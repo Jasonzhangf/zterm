@@ -143,6 +143,7 @@ export interface TerminalPageProps {
   ) => Promise<void> | void;
   onOpenSettings?: () => void;
   onOpenFileHub?: () => void;
+  onOpenClipboardHub?: () => void;
   onRequestRemoteScreenshot?: (
     sessionId: string,
     onProgress?: (progress: RemoteScreenshotStatusPayload) => void,
@@ -293,6 +294,7 @@ export function terminalPagePropsEqual(
     && prev.onFileAttach === next.onFileAttach
     && prev.onOpenSettings === next.onOpenSettings
     && prev.onOpenFileHub === next.onOpenFileHub
+    && prev.onOpenClipboardHub === next.onOpenClipboardHub
     && prev.onRequestRemoteScreenshot === next.onRequestRemoteScreenshot
     && prev.virtualMicSupported === next.virtualMicSupported
     && prev.virtualMicActive === next.virtualMicActive
