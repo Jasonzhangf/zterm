@@ -11,7 +11,7 @@ const SAMPLE_HOSTS: Host[] = [
     bridgeHost: '100.77.11.8',
     bridgePort: 3333,
     sessionName: 'main',
-    authType: 'token',
+    authType: 'password',
     authToken: 'token-1',
     autoReconnect: true,
     tags: [],

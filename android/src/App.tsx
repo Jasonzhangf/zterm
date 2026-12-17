@@ -191,7 +191,7 @@ export function AppContent({
       if (disposed) return;
       setPendingSharedPayload(payload);
       setFileHubOpen(true);
-    });
+    }).catch(() => ({ remove: async () => undefined }));
     return () => {
       disposed = true;
       void handlePromise.then((h) => h.remove()).catch(() => undefined);
