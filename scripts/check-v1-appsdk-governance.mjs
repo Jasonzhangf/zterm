@@ -256,8 +256,11 @@ export function checkV1AppsdkGovernance(root, options = {}) {
     if (/\bfn\s+run_graph\s*\(/.test(text)) {
       errors.push(`${dagMod} still contains uncached hot-path fn run_graph(...)`);
     }
-    if (!text.includes("OnceLock")) {
-      errors.push(`${dagMod} must cache compiled plans in OnceLock`);
+    if (/\b(?:Runtime::new|Registry::default)\s*\(/.test(text)) {
+      errors.push(`${dagMod} still contains dynamic JSON-DOM SESE Runtime::new / Registry::default`);
+    }
+    if (!text.includes("compile_chips(typed)") || !text.includes("StaticChain::bind_chips")) {
+      errors.push(`${dagMod} must use compile-time #[compile_chips(typed)] and StaticChain::bind_chips`);
     }
   }
 

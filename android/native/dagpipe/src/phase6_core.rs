@@ -1,14 +1,12 @@
-//! DAGpipe Phase 6 operators: `composition_plugin` SESE graph + direct delegation
-//! to compile-time 4-slot `#[compile_chips(typed)]` circuits in `ontology.rs` for
-//! `control_command`, `config_export`, and `config_import` (dead duplicate dynamic
-//! `Control*` and `Config*` Operator structs physically ablated).
+//! DAGpipe Phase 6 compile-time 4-slot `#[compile_chips(typed)]` circuits:
+//! `composition_plugin_chips` + delegation to `ontology.rs` 4-slot circuits for
+//! `control_command`, `config_export`, and `config_import`.
+//! Zero dynamic JSON-DOM `Runtime::new` / `Registry` interpretation.
 
-use pipeline_runtime::*;
+use appsdk_chip_compiler::compile_chips;
+use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, Inspection, StaticChain};
+use pipeline_runtime::CompileError;
 use serde_json::{json, Map, Value};
-use std::sync::OnceLock;
-
-const COMPOSITION_GRAPH_JSON: &str =
-    include_str!("../../../docs/dagpipe/android-composition-plugin.graph.json");
 
 pub const COMPOSITION_GRAPH_ID: &str = "android.composition_plugin";
 pub const CONTROL_GRAPH_ID: &str = "android.control_command";
@@ -16,55 +14,128 @@ pub const CONFIG_EXPORT_GRAPH_ID: &str = "android.config_export";
 pub const CONFIG_IMPORT_GRAPH_ID: &str = "android.config_import";
 pub const PHASE6_GRAPH_VERSION: &str = "0.1";
 
-fn obj(value: Value) -> Map<String, Value> {
-    match value {
-        Value::Object(map) => map,
-        _ => Map::new(),
+#[derive(Debug, Clone, Copy)]
+pub struct CompositionPluginColdPolicy {
+    pub active_state: &'static str,
+    pub missing_runtime_id_err: &'static str,
+    pub missing_plugin_id_err: &'static str,
+}
+
+pub const DEFAULT_COMPOSITION_PLUGIN_COLD_POLICY: CompositionPluginColdPolicy =
+    CompositionPluginColdPolicy {
+        active_state: "active",
+        missing_runtime_id_err: "composition request requires runtimeId",
+        missing_plugin_id_err: "plugin manifest requires pluginId",
+    };
+
+#[derive(Debug, Clone)]
+pub struct CompositionPluginHotInput {
+    pub runtime_id: String,
+    pub plugin_id: String,
+    pub ui_slots: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ValidatedCompositionRuntime {
+    pub runtime_id: String,
+    pub plugin_id: String,
+    pub ui_slots: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RegisteredPluginSlots {
+    pub plugin_id: String,
+    pub ui_slots: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivatedPluginsReceipt {
+    pub plugin_id: String,
+    pub ui_slots: Vec<String>,
+    pub state: &'static str,
+}
+
+fn chip_validate_and_compose_runtime(
+    cold: &CompositionPluginColdPolicy,
+    hot: CompositionPluginHotInput,
+) -> Result<ValidatedCompositionRuntime, String> {
+    if hot.runtime_id.is_empty() {
+        return Err(cold.missing_runtime_id_err.into());
     }
+    Ok(ValidatedCompositionRuntime {
+        runtime_id: hot.runtime_id,
+        plugin_id: hot.plugin_id,
+        ui_slots: hot.ui_slots,
+    })
 }
 
-fn inputs(value: Value) -> Vec<Value> {
-    match value {
-        Value::Array(items) => items,
-        other => vec![other],
+fn chip_register_plugin_manifest(
+    cold: &CompositionPluginColdPolicy,
+    composed: ValidatedCompositionRuntime,
+) -> Result<RegisteredPluginSlots, String> {
+    let _ = &composed.runtime_id;
+    if composed.plugin_id.is_empty() {
+        return Err(cold.missing_plugin_id_err.into());
     }
+    Ok(RegisteredPluginSlots {
+        plugin_id: composed.plugin_id,
+        ui_slots: composed.ui_slots,
+    })
 }
 
-fn get_str<'a>(object: &'a Map<String, Value>, key: &str) -> &'a str {
-    object.get(key).and_then(Value::as_str).unwrap_or("")
+fn chip_activate_plugin_slots(
+    cold: &CompositionPluginColdPolicy,
+    registered: RegisteredPluginSlots,
+) -> Result<ActivatedPluginsReceipt, String> {
+    Ok(ActivatedPluginsReceipt {
+        plugin_id: registered.plugin_id,
+        ui_slots: registered.ui_slots,
+        state: cold.active_state,
+    })
 }
 
-fn make_registry() -> Registry {
-    let mut registry = Registry::default();
-    macro_rules! register {
-        ($op:expr) => {
-            registry.register($op).expect("register operator")
-        };
-    }
-    register!(CompositionValidatePorts);
-    register!(CompositionCompose);
-    register!(PluginReadManifest);
-    register!(PluginRegisterCapabilities);
-    register!(PluginRegisterUISlots);
-    register!(PluginActivate);
-    crate::sese_core::register_sese_operators(&mut registry);
-    registry
+#[compile_chips(typed)]
+pub fn composition_plugin_chips() -> impl CompositeChip<
+    CompositionPluginColdPolicy,
+    CompositionPluginHotInput,
+    ActivatedPluginsReceipt,
+> {
+    StaticChain::bind_chips(
+        "android.composition_plugin.chips",
+        "composition_request",
+        "activated_plugins",
+        [
+            Chip::new(
+                "validate_and_compose_runtime",
+                "composition_request",
+                "composed_runtime",
+                Effect::Pure,
+                chip_validate_and_compose_runtime,
+            ),
+            Chip::new(
+                "register_plugin_manifest",
+                "composed_runtime",
+                "registered_slots",
+                Effect::Pure,
+                chip_register_plugin_manifest,
+            ),
+            Chip::new(
+                "activate_plugin_slots",
+                "registered_slots",
+                "activated_plugins",
+                Effect::Pure,
+                chip_activate_plugin_slots,
+            ),
+        ],
+    )
 }
 
-fn shared_registry() -> &'static Registry {
-    static REGISTRY: OnceLock<Registry> = OnceLock::new();
-    REGISTRY.get_or_init(make_registry)
-}
-
-fn composition_plan() -> Result<&'static crate::sese_core::CachedGraphPlan, &'static CompileError> {
-    static PLAN: OnceLock<Result<crate::sese_core::CachedGraphPlan, CompileError>> =
-        OnceLock::new();
-    PLAN.get_or_init(|| crate::sese_core::build_cached_plan(COMPOSITION_GRAPH_JSON, shared_registry()))
-        .as_ref()
+pub fn inspect_phase6_chips() -> [Inspection; 1] {
+    [composition_plugin_chips().inspect()]
 }
 
 pub fn compile_phase6_graphs() -> Result<Vec<String>, CompileError> {
-    composition_plan().map_err(Clone::clone)?;
+    let _ = inspect_phase6_chips();
     Ok(vec![
         format!("{COMPOSITION_GRAPH_ID}@{PHASE6_GRAPH_VERSION}"),
         format!("{CONTROL_GRAPH_ID}@{PHASE6_GRAPH_VERSION}"),
@@ -73,9 +144,61 @@ pub fn compile_phase6_graphs() -> Result<Vec<String>, CompileError> {
     ])
 }
 
+fn get_obj<'a>(parent: &'a Map<String, Value>, key: &str) -> Option<&'a Map<String, Value>> {
+    parent.get(key).and_then(Value::as_object)
+}
+
 pub fn run_phase6_composition_json(input_json: String) -> serde_json::Result<Value> {
     let request: Value = serde_json::from_str(&input_json)?;
-    crate::sese_core::run_cached_plan(composition_plan(), request)
+    let empty = Map::new();
+    let inputs = request
+        .get("inputs")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let comp = get_obj(inputs, "arc.composition_request").unwrap_or(&empty);
+    let manifest = get_obj(inputs, "arc.plugin_manifest").unwrap_or(&empty);
+
+    let runtime_id = comp
+        .get("runtimeId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let plugin_id = manifest
+        .get("pluginId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let ui_slots = manifest
+        .get("uiSlots")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    let hot = CompositionPluginHotInput {
+        runtime_id,
+        plugin_id,
+        ui_slots,
+    };
+    Ok(
+        match composition_plugin_chips().run(&DEFAULT_COMPOSITION_PLUGIN_COLD_POLICY, hot) {
+            Ok(receipt) => json!({
+                "ok": true,
+                "outputs": {
+                    "arc.activated_plugins": {
+                        "pluginId": receipt.plugin_id,
+                        "uiSlots": receipt.ui_slots,
+                        "state": receipt.state,
+                    }
+                }
+            }),
+            Err(error) => json!({ "ok": false, "error": error }),
+        },
+    )
 }
 
 pub fn run_phase6_control_json(input_json: String) -> serde_json::Result<Value> {
@@ -91,165 +214,4 @@ pub fn run_phase6_config_export_json(input_json: String) -> serde_json::Result<V
 pub fn run_phase6_config_import_json(input_json: String) -> serde_json::Result<Value> {
     let request: Value = serde_json::from_str(&input_json)?;
     Ok(crate::ontology::run_config_import_chips(&request))
-}
-
-struct CompositionValidatePorts;
-
-impl Operator for CompositionValidatePorts {
-    fn name(&self) -> &'static str {
-        "client.composition_root.validate_ports"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let request = obj(inputs(input).first().cloned().unwrap_or_default());
-        let runtime_id = get_str(&request, "runtimeId").to_string();
-        if runtime_id.is_empty() {
-            return Err("composition request requires runtimeId".into());
-        }
-        Ok(json!({
-            "runtimeId": runtime_id,
-            "ports": request.get("ports").cloned().unwrap_or_else(|| json!([])),
-            "state": "validated",
-        }))
-    }
-}
-
-struct CompositionCompose;
-
-impl Operator for CompositionCompose {
-    fn name(&self) -> &'static str {
-        "client.composition_root.compose"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let validated = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "runtimeId": get_str(&validated, "runtimeId"),
-            "state": "composed",
-        }))
-    }
-}
-
-struct PluginReadManifest;
-
-impl Operator for PluginReadManifest {
-    fn name(&self) -> &'static str {
-        "client.plugin_host.read_manifest"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let values = inputs(input);
-        let _runtime = obj(values.first().cloned().unwrap_or_default());
-        let manifest = obj(values.get(1).cloned().unwrap_or_default());
-        let plugin_id = get_str(&manifest, "pluginId").to_string();
-        if plugin_id.is_empty() {
-            return Err("plugin manifest requires pluginId".into());
-        }
-        Ok(json!({
-            "pluginId": plugin_id,
-            "capabilities": manifest.get("capabilities").cloned().unwrap_or_else(|| json!([])),
-            "uiSlots": manifest.get("uiSlots").cloned().unwrap_or_else(|| json!([])),
-            "state": "read",
-        }))
-    }
-}
-
-struct PluginRegisterCapabilities;
-
-impl Operator for PluginRegisterCapabilities {
-    fn name(&self) -> &'static str {
-        "client.plugin_host.register_capabilities"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let manifest = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "pluginId": get_str(&manifest, "pluginId"),
-            "capabilities": manifest.get("capabilities").cloned().unwrap_or_else(|| json!([])),
-            "uiSlots": manifest.get("uiSlots").cloned().unwrap_or_else(|| json!([])),
-            "state": "registered",
-        }))
-    }
-}
-
-struct PluginRegisterUISlots;
-
-impl Operator for PluginRegisterUISlots {
-    fn name(&self) -> &'static str {
-        "client.plugin_host.register_ui_slots"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let capability = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "pluginId": get_str(&capability, "pluginId"),
-            "uiSlots": capability.get("uiSlots").cloned().unwrap_or_else(|| json!([])),
-            "state": "registered",
-        }))
-    }
-}
-
-struct PluginActivate;
-
-impl Operator for PluginActivate {
-    fn name(&self) -> &'static str {
-        "client.plugin_host.activate"
-    }
-
-    fn version(&self) -> &'static str {
-        "0.1"
-    }
-
-    fn output_type(&self) -> ValueType {
-        ValueType::Object
-    }
-
-    fn execute(&self, input: Value, _context: &OperatorContext) -> Result<Value, String> {
-        let slots = obj(inputs(input).first().cloned().unwrap_or_default());
-        Ok(json!({
-            "pluginId": get_str(&slots, "pluginId"),
-            "uiSlots": slots.get("uiSlots").cloned().unwrap_or_else(|| json!([])),
-            "state": "active",
-        }))
-    }
 }

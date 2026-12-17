@@ -77,6 +77,12 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "rust/bins/zterm-media-rs/src/ontology.rs",
   "rust/bins/zterm-media-rs/src/media_chips.rs",
   "android/native/dagpipe/src/ontology.rs",
+  "android/native/dagpipe/src/phase2_core.rs",
+  "android/native/dagpipe/src/phase3_core.rs",
+  "android/native/dagpipe/src/phase4_core.rs",
+  "android/native/dagpipe/src/phase5_core.rs",
+  "android/native/dagpipe/src/phase6_core.rs",
+  "android/native/dagpipe/src/phase7_core.rs",
   "v2/dagpipe-rs/src/skeleton/mod.rs",
   "v2/dagpipe-rs/src/operators/mod.rs",
 ];
