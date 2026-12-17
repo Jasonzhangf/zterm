@@ -13,7 +13,6 @@ const SAMPLE_HOSTS: Host[] = [
     sessionName: 'main',
     authType: 'password',
     authToken: 'token-1',
-    autoReconnect: true,
     tags: [],
     pinned: false,
     createdAt: 1,
