@@ -25,8 +25,14 @@ import {
   MAC_WORKBENCH_TAB_CLOSE_TABLE,
   MAC_WORKBENCH_TARGET_RESOLVE_CHIPS,
   MAC_WORKBENCH_TARGET_RESOLVE_TABLE,
+  MAC_WORKBENCH_APP_TAB_LIFECYCLE_CHIPS,
+  MAC_WORKBENCH_APP_TAB_LIFECYCLE_TABLE,
+  MAC_WORKBENCH_PANE_MUTATION_CHIPS,
+  MAC_WORKBENCH_PANE_MUTATION_TABLE,
   MAC_WORKBENCH_TILED_SYNC_CHIPS,
   MAC_WORKBENCH_TILED_SYNC_TABLE,
+  type MacWorkbenchAppTabLifecycleRow,
+  type MacWorkbenchPaneMutationRow,
   type MacWorkbenchConnectionOpenRow,
   type MacWorkbenchTabCloseRow,
   type MacWorkbenchTargetResolveRow,
@@ -487,5 +493,26 @@ describe('Wave 13 & Wave 22C Mac Chip Spec Conformance (RemoteWindowClient, Stag
       ).netStatsStyle.right,
     ).toBe(140);
     expect(resolveMacStageRecoveryBanner('error', '网络中断')).toBe('网络中断');
+
+    const closeAppTabHot = { op: 'close' as const, targetIndex: 1, appTabCount: 3, isAlreadyActive: true };
+    expect(MAC_WORKBENCH_APP_TAB_LIFECYCLE_CHIPS.run(MAC_WORKBENCH_APP_TAB_LIFECYCLE_TABLE, closeAppTabHot)).toEqual({
+      action: 'remove-and-activate-neighbor',
+      neighborIndex: 1,
+    });
+    const retainOverride: readonly MacWorkbenchAppTabLifecycleRow[] = Object.freeze(
+      MAC_WORKBENCH_APP_TAB_LIFECYCLE_TABLE.map((r): MacWorkbenchAppTabLifecycleRow =>
+        r.action === 'remove-and-activate-neighbor' ? { ...r, action: 'remove-and-retain-active' } : r,
+      ),
+    );
+    expect(MAC_WORKBENCH_APP_TAB_LIFECYCLE_CHIPS.run(retainOverride, closeAppTabHot).action).toBe('remove-and-retain-active');
+
+    const paneMutHot = { op: 'set-content' as const, paneFound: true, activeTabKind: 'empty', workspacePaneCount: 2, hasPaneTreeRoot: true };
+    expect(MAC_WORKBENCH_PANE_MUTATION_CHIPS.run(MAC_WORKBENCH_PANE_MUTATION_TABLE, paneMutHot)).toBe('replace-empty-tab-in-place');
+    const resetOverride: readonly MacWorkbenchPaneMutationRow[] = Object.freeze(
+      MAC_WORKBENCH_PANE_MUTATION_TABLE.map((r): MacWorkbenchPaneMutationRow =>
+        r.action === 'replace-empty-tab-in-place' ? { ...r, action: 'reset-pane-to-single-tab' } : r,
+      ),
+    );
+    expect(MAC_WORKBENCH_PANE_MUTATION_CHIPS.run(resetOverride, paneMutHot)).toBe('reset-pane-to-single-tab');
   });
 });
