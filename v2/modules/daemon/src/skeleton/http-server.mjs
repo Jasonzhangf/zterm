@@ -45,9 +45,7 @@ export function resolveV1WsUrl(baseUrl, token) {
     ? `ws://${process.env.ZTERM_V1_HOST}:${process.env.ZTERM_V1_PORT}/ws`
     : "ws://127.0.0.1:3333/ws";
   const url = new URL(trimmed || fallback);
-  if (token && !url.searchParams.has("token")) {
-    url.searchParams.set("token", token);
-  }
+  if (token && !url.searchParams.has("token")) url.searchParams.set("token", token);
   return url.toString();
 }
 
@@ -58,14 +56,10 @@ function validateNonEmptyString(value, field, operationId) {
   return value;
 }
 
-function requireBodyText(body, field, operationId) {
-  return validateNonEmptyString(body?.[field], field, operationId);
-}
+const requireBodyText = (body, field, operationId) => validateNonEmptyString(body?.[field], field, operationId);
 
 function validateExpectedRevision(value, operationId) {
-  if (!Number.isInteger(value)) {
-    throw daemonTypedError("CONTROL_INPUT_INVALID", operationId, "expectedRevision must be an integer.");
-  }
+  if (!Number.isInteger(value)) throw daemonTypedError("CONTROL_INPUT_INVALID", operationId, "expectedRevision must be an integer.");
   return value;
 }
 
@@ -85,32 +79,22 @@ function parsePositiveInteger(value, field, fallback, operationId) {
   return parsed;
 }
 
-function parseOptionalInteger(value) {
-  return value === null || value.trim() === "" ? undefined : Number(value);
-}
-
-function optionalQueryText(url, name) {
+const parseOptionalInteger = (value) => (value === null || value.trim() === "" ? undefined : Number(value));
+const optionalQueryText = (url, name) => {
   const value = url.searchParams.get(name);
   return value === null || value === "" ? undefined : value;
-}
+};
 
 function assertRouteMethod(route, request) {
   if (!route.methodAllowed) {
-    throw daemonTypedError(
-      "METHOD_NOT_ALLOWED",
-      route.operationId,
-      "HTTP method is not allowed for this endpoint.",
-      `${request.method} ${request.url}`,
-    );
+    throw daemonTypedError("METHOD_NOT_ALLOWED", route.operationId, "HTTP method is not allowed for this endpoint.", `${request.method} ${request.url}`);
   }
 }
 
 function redactWsUrl(value) {
   try {
     const url = new URL(value);
-    if (url.searchParams.has("token")) {
-      url.searchParams.set("token", "<redacted>");
-    }
+    if (url.searchParams.has("token")) url.searchParams.set("token", "<redacted>");
     return url.toString();
   } catch {
     return "<invalid-url>";
@@ -148,64 +132,32 @@ export function createDaemon({
   const terminal = terminalPort || createLazyTerminal({ wsUrl: resolvedV1WsUrl, clientInstanceId, log });
   const terminalAdmission = admission
     ? createTerminalAdmission({
-        auth: admission.auth,
-        members: admission.members,
-        routing: admission.routing,
-        machineTerminal: admission.machineTerminal,
-        resolveBindingTarget: admission.resolveBindingTarget,
-        terminal,
-        log,
+        auth: admission.auth, members: admission.members, routing: admission.routing,
+        machineTerminal: admission.machineTerminal, resolveBindingTarget: admission.resolveBindingTarget,
+        terminal, log,
       })
     : null;
   const context = {
-    policy,
-    terminal,
-    admission: terminalAdmission,
-    v2Token,
-    webuiDir,
-    sessions: new Map(),
-    sessionTtlMs,
-    log,
-    resolvedV1WsUrl,
-    workspaceAuth,
-    organization,
-    members,
-    routing,
-    memberHostObserver,
-    terminalCatalog,
-    authService,
-    machineService,
-    machineAuthorization,
-    connectionManager,
-    machineLinks,
-    goals,
-    tickets,
-    board,
-    resolveActor,
+    policy, terminal, admission: terminalAdmission, v2Token, webuiDir, sessions: new Map(), sessionTtlMs, log, resolvedV1WsUrl,
+    workspaceAuth, organization, members, routing, memberHostObserver, terminalCatalog,
+    authService, machineService, machineAuthorization, connectionManager, machineLinks,
+    goals, tickets, board, resolveActor,
   };
 
   const server = createServer((request, response) => {
     handleRequest({ request, response, context }).catch((error) => {
       const typed = asTypedError(error, {
-        code: "DAEMON_REQUEST_FAILED",
-        owningModule: "daemon",
-        operationId: "request",
-        message: "The daemon request failed.",
+        code: "DAEMON_REQUEST_FAILED", owningModule: "daemon", operationId: "request", message: "The daemon request failed.",
       });
       log({ event: "request.error", path: request.url, error: typed.toJSON() });
-      if (!response.headersSent) {
-        sendJson(response, statusForError(typed), { error: typed.toJSON() });
-      } else {
-        response.end();
-      }
+      if (!response.headersSent) sendJson(response, statusForError(typed), { error: typed.toJSON() });
+      else response.end();
     });
   });
 
   server.on("close", () => {
     for (const link of machineLinks.values()) {
-      try {
-        context.connectionManager?.closeOwnLink(link);
-      } catch {}
+      try { context.connectionManager?.closeOwnLink(link); } catch {}
     }
     machineLinks.clear();
     void terminal.close?.();
@@ -225,99 +177,135 @@ function createLazyTerminal({ wsUrl, clientInstanceId, log }) {
     return terminal;
   }
   return {
-    async listSessions() {
-      return (await ensureTerminal()).listSessions();
-    },
-    async subscribe(target, callbacks) {
-      return (await ensureTerminal()).subscribe(target, callbacks);
-    },
-    async input(target, data) {
-      return (await ensureTerminal()).input(target, data);
-    },
-    async close() {
-      if (!terminal) return;
-      return (await ensureTerminal()).close?.();
-    },
+    listSessions: async () => (await ensureTerminal()).listSessions(),
+    subscribe: async (target, callbacks) => (await ensureTerminal()).subscribe(target, callbacks),
+    input: async (target, data) => (await ensureTerminal()).input(target, data),
+    close: async () => (terminal ? (await ensureTerminal()).close?.() : undefined),
   };
 }
+
+const CORE_ROUTE_HANDLERS = Object.freeze({
+  health: ({ response }) => sendJson(response, 200, { status: "ok", observation: observation("daemon", { livenessOnly: true }) }),
+  dagpipe: ({ response }) => sendJson(response, 200, {
+    status: "ok", dagpipe: inspectV2DaemonDagpipe(), observation: observation("dagpipe", { scope: "zterm-v2-daemon" }),
+  }),
+  "auth-login": ({ request, response, context }) => login(request, response, context),
+  "auth-session": ({ request, response, context }) => sessionState(request, response, context),
+  "auth-logout": ({ request, response, context }) => logout(request, response, context),
+  "accounts-login": ({ request, response, context }) => accountsLogin(request, response, context),
+  "accounts-session": ({ request, response, context }) => accountsSession(request, response, context),
+  "accounts-logout": ({ request, response, context }) => accountsLogout(request, response, context),
+  "v1-sessions": async ({ request, response, context }) => {
+    authenticate(request, context);
+    const sessions = await context.terminal.listSessions();
+    return sendJson(response, 200, { sessions, observation: observation("v1-mux", { sessions: sessions.length }) });
+  },
+  "terminal-stream": ({ request, response, context, url, route }) => {
+    assertDaemonPortRequirement(route.portReq, context, route.operationId);
+    return streamTerminal(request, response, context, url, extractAccountsSessionHeader(request.headers));
+  },
+  "terminal-input": ({ request, response, context, route }) => {
+    assertDaemonPortRequirement(route.portReq, context, route.operationId);
+    return sendTerminalInput(request, response, context, extractAccountsSessionHeader(request.headers));
+  },
+  "workspaces-list": ({ request, response, context, route }) => listWorkspaces(request, response, context, route),
+});
 
 async function handleRequest({ request, response, context }) {
   const url = new URL(request.url, "http://127.0.0.1");
   context.log({ event: "request", method: request.method, path: url.pathname });
-
-  const resolved = DAEMON_HTTP_ROUTE_CHIP.run(context.policy, {
-    method: request.method,
-    pathname: url.pathname,
-  });
+  const resolved = DAEMON_HTTP_ROUTE_CHIP.run(context.policy, { method: request.method, pathname: url.pathname });
 
   if (!resolved.matched) {
-    if (resolved.fallbackOp === "serve_static_asset") {
-      return serveStatic(response, context, url.pathname);
-    }
+    if (resolved.fallbackOp === "serve_static_asset") return serveStatic(response, context, url.pathname);
     const isMethodErr = resolved.errorCode === "METHOD_NOT_ALLOWED";
     return sendJson(response, resolved.httpStatus, {
       error: daemonTypedError(
-        resolved.errorCode,
-        "route",
+        resolved.errorCode, "route",
         isMethodErr ? "HTTP method is not allowed for this endpoint." : "Route was not found.",
         isMethodErr ? `${request.method} ${url.pathname}` : url.pathname,
       ).toJSON(),
     });
   }
-
-  if (resolved.family === "machine") {
-    return handleMachineRoute({ request, response, context, route: resolved });
-  }
+  if (resolved.family === "machine") return handleMachineRoute({ request, response, context, route: resolved });
   if (resolved.family === "workspace" || resolved.family === "work") {
     return handleWorkspaceRoute({ request, response, context, url, route: resolved });
   }
+  const coreHandler = CORE_ROUTE_HANDLERS[resolved.kind];
+  if (coreHandler) return coreHandler({ request, response, context, url, route: resolved });
+  return sendJson(response, 404, { error: daemonTypedError("ROUTE_NOT_FOUND", "route", "Route was not found.", url.pathname).toJSON() });
+}
 
-  switch (resolved.kind) {
-    case "health":
-      return sendJson(response, 200, {
-        status: "ok",
-        observation: observation("daemon", { livenessOnly: true }),
-      });
-    case "dagpipe":
-      return sendJson(response, 200, {
-        status: "ok",
-        dagpipe: inspectV2DaemonDagpipe(),
-        observation: observation("dagpipe", { scope: "zterm-v2-daemon" }),
-      });
-    case "auth-login":
-      return login(request, response, context);
-    case "auth-session":
-      return sessionState(request, response, context);
-    case "auth-logout":
-      return logout(request, response, context);
-    case "accounts-login":
-      return accountsLogin(request, response, context);
-    case "accounts-session":
-      return accountsSession(request, response, context);
-    case "accounts-logout":
-      return accountsLogout(request, response, context);
-    case "v1-sessions": {
-      authenticate(request, context);
-      const sessions = await context.terminal.listSessions();
-      return sendJson(response, 200, {
-        sessions,
-        observation: observation("v1-mux", { sessions: sessions.length }),
+const connectOrRecoverMachine = async ({ response, context, route, machineId, accountsToken, authorization, linkKey }) => {
+  const link = await withTerminalAdmission(
+    route.operationId, () => context.connectionManager.connect(machineId, accountsToken, authorization),
+  );
+  let connection;
+  try {
+    connection = await withTerminalAdmission(route.operationId, () => context.connectionManager.observeLink(link));
+  } catch (error) {
+    try { context.connectionManager.closeOwnLink(link); } catch {}
+    throw error;
+  }
+  if (!context.machineLinks.has(linkKey)) {
+    let existingForAccount = 0;
+    for (const key of context.machineLinks.keys()) {
+      if (machineLinkAccountId(key) === authorization.accountId) existingForAccount += 1;
+    }
+    try {
+      checkV2RelationCount("Account", "owns", "MachineLink", existingForAccount + 1);
+    } catch (err) {
+      try { context.connectionManager.closeOwnLink(link); } catch {}
+      throw daemonTypedError("ONTOLOGY_CARDINALITY_MISMATCH", route.operationId, err.message, {
+        accountId: authorization.accountId, nextCount: existingForAccount + 1,
       });
     }
-    case "terminal-stream":
-      assertDaemonPortRequirement(resolved.portReq, context, resolved.operationId);
-      return streamTerminal(request, response, context, url, extractAccountsSessionHeader(request.headers));
-    case "terminal-input":
-      assertDaemonPortRequirement(resolved.portReq, context, resolved.operationId);
-      return sendTerminalInput(request, response, context, extractAccountsSessionHeader(request.headers));
-    case "workspaces-list":
-      return listWorkspaces(request, response, context, resolved);
-    default:
-      return sendJson(response, 404, {
-        error: daemonTypedError("ROUTE_NOT_FOUND", "route", "Route was not found.", url.pathname).toJSON(),
-      });
   }
-}
+  context.machineLinks.set(linkKey, link);
+  return sendJson(response, 200, {
+    connection,
+    observation: observation("connections", {
+      machineId: connection.machineId, generation: connection.generation, status: connection.status, freshness: connection.freshness,
+    }),
+  });
+};
+
+const MACHINE_LINK_HANDLERS = Object.freeze({
+  "machine-connect": connectOrRecoverMachine,
+  "machine-recover": connectOrRecoverMachine,
+  "machine-connection": async ({ response, context, route, machineId, linkKey }) => {
+    const link = context.machineLinks.get(linkKey);
+    if (!link) {
+      return sendJson(response, 200, {
+        connection: null, status: "unavailable",
+        observation: observation("connections", { machineId, status: "unavailable", freshness: "unavailable" }),
+      });
+    }
+    const connection = await withTerminalAdmission(route.operationId, () => context.connectionManager.observeLink(link));
+    return sendJson(response, 200, {
+      connection, status: connection.status,
+      observation: observation("connections", {
+        machineId: connection.machineId, generation: connection.generation, status: connection.status, freshness: connection.freshness,
+      }),
+    });
+  },
+  "machine-disconnect": async ({ response, context, route, machineId, linkKey }) => {
+    const link = requireCurrentMachineLink(linkKey, machineId, context, route.operationId);
+    await withTerminalAdmission(route.operationId, () => context.connectionManager.closeOwnLink(link));
+    context.machineLinks.delete(linkKey);
+    return sendJson(response, 200, {
+      disconnected: true, machineId, connection: null, status: "unavailable",
+      observation: observation("connections", { machineId, status: "unavailable", freshness: "unavailable" }),
+    });
+  },
+  "machine-sessions": async ({ response, context, route, machineId, linkKey }) => {
+    const link = requireCurrentMachineLink(linkKey, machineId, context, route.operationId);
+    const sessions = await withTerminalAdmission(route.operationId, () => context.connectionManager.listSessions(link));
+    return sendJson(response, 200, {
+      sessions, observation: observation("connections", { machineId, generation: link.generation, sessions: sessions.length }),
+    });
+  },
+});
 
 async function handleMachineRoute({ request, response, context, route }) {
   authenticate(request, context);
@@ -327,141 +315,22 @@ async function handleMachineRoute({ request, response, context, route }) {
   if (route.kind === "machine-list") {
     assertRouteMethod(route, request);
     assertDaemonPortRequirement(route.portReq, context, route.operationId, { accountsToken });
-    const machines = await runControlOperation(
-      route.operationId,
-      () => context.machineService.listAuthorizedMachines(accountsToken),
-      context.policy,
-    );
-    return sendJson(response, 200, {
-      machines,
-      observation: observation("accounts", { machines: machines.length }),
-    });
+    const machines = await runControlOperation(route.operationId, () => context.machineService.listAuthorizedMachines(accountsToken), context.policy);
+    return sendJson(response, 200, { machines, observation: observation("accounts", { machines: machines.length }) });
   }
 
   assertDaemonPortRequirement(route.portReq, context, route.operationId, { accountsToken });
   assertRouteMethod(route, request);
   const authorization = await authorizeCallerMachine(machineId, accountsToken, context, route.operationId);
   const linkKey = machineLinkKey(authorization, machineId);
-
-  if (route.kind === "machine-connect" || route.kind === "machine-recover") {
-    const link = await withTerminalAdmission(
-      route.operationId,
-      () => context.connectionManager.connect(machineId, accountsToken, authorization),
-    );
-    let connection;
-    try {
-      connection = await withTerminalAdmission(
-        route.operationId,
-        () => context.connectionManager.observeLink(link),
-      );
-    } catch (error) {
-      try { context.connectionManager.closeOwnLink(link); } catch {}
-      throw error;
-    }
-    if (!context.machineLinks.has(linkKey)) {
-      let existingForAccount = 0;
-      for (const key of context.machineLinks.keys()) {
-        if (machineLinkAccountId(key) === authorization.accountId) existingForAccount += 1;
-      }
-      try {
-        checkV2RelationCount("Account", "owns", "MachineLink", existingForAccount + 1);
-      } catch (err) {
-        try { context.connectionManager.closeOwnLink(link); } catch {}
-        throw daemonTypedError(
-          "ONTOLOGY_CARDINALITY_MISMATCH",
-          route.operationId,
-          err.message,
-          { accountId: authorization.accountId, nextCount: existingForAccount + 1 },
-        );
-      }
-    }
-    context.machineLinks.set(linkKey, link);
-    return sendJson(response, 200, {
-      connection,
-      observation: observation("connections", {
-        machineId: connection.machineId,
-        generation: connection.generation,
-        status: connection.status,
-        freshness: connection.freshness,
-      }),
-    });
-  }
-
-  if (route.kind === "machine-connection") {
-    const link = context.machineLinks.get(linkKey);
-    if (!link) {
-      return sendJson(response, 200, {
-        connection: null,
-        status: "unavailable",
-        observation: observation("connections", {
-          machineId,
-          status: "unavailable",
-          freshness: "unavailable",
-        }),
-      });
-    }
-    const connection = await withTerminalAdmission(
-      route.operationId,
-      () => context.connectionManager.observeLink(link),
-    );
-    return sendJson(response, 200, {
-      connection,
-      status: connection.status,
-      observation: observation("connections", {
-        machineId: connection.machineId,
-        generation: connection.generation,
-        status: connection.status,
-        freshness: connection.freshness,
-      }),
-    });
-  }
-
-  if (route.kind === "machine-disconnect") {
-    const link = requireCurrentMachineLink(linkKey, machineId, context, route.operationId);
-    await withTerminalAdmission(route.operationId, () => context.connectionManager.closeOwnLink(link));
-    context.machineLinks.delete(linkKey);
-    return sendJson(response, 200, {
-      disconnected: true,
-      machineId,
-      connection: null,
-      status: "unavailable",
-      observation: observation("connections", {
-        machineId,
-        status: "unavailable",
-        freshness: "unavailable",
-      }),
-    });
-  }
-
-  if (route.kind === "machine-sessions") {
-    const link = requireCurrentMachineLink(linkKey, machineId, context, route.operationId);
-    const sessions = await withTerminalAdmission(
-      route.operationId,
-      () => context.connectionManager.listSessions(link),
-    );
-    return sendJson(response, 200, {
-      sessions,
-      observation: observation("connections", {
-        machineId,
-        generation: link.generation,
-        sessions: sessions.length,
-      }),
-    });
-  }
-
+  const handler = MACHINE_LINK_HANDLERS[route.kind];
+  if (handler) return handler({ request, response, context, route, machineId, accountsToken, authorization, linkKey });
   throw daemonTypedError("ROUTE_NOT_FOUND", route.operationId, "Route was not found.", request.url);
 }
 
 function requireCurrentMachineLink(linkKey, machineId, context, operationId) {
   const link = context.machineLinks.get(linkKey);
-  if (!link) {
-    throw daemonTypedError(
-      "MACHINE_NOT_CONNECTED",
-      operationId,
-      "The machine has no current connection in this caller scope.",
-      { machineId },
-    );
-  }
+  if (!link) throw daemonTypedError("MACHINE_NOT_CONNECTED", operationId, "The machine has no current connection in this caller scope.", { machineId });
   return link;
 }
 
@@ -469,9 +338,7 @@ async function authorizeCallerMachine(machineId, accountsToken, context, operati
   return runControlOperation(operationId, async () => {
     const authorization = await context.machineAuthorization.authorizeCallerMachine(machineId, accountsToken);
     const accountId = typeof authorization?.accountId === "string" ? authorization.accountId.trim() : "";
-    if (!accountId) {
-      throw daemonTypedError("MACHINE_ACCOUNT_SESSION_REQUIRED", operationId, "The accounts machine authorization has no account scope.");
-    }
+    if (!accountId) throw daemonTypedError("MACHINE_ACCOUNT_SESSION_REQUIRED", operationId, "The accounts machine authorization has no account scope.");
     if (authorization.machineId !== machineId) {
       throw daemonTypedError("machine_mismatch", operationId, "Machine authorization does not match the requested machine.", machineId);
     }
@@ -479,141 +346,99 @@ async function authorizeCallerMachine(machineId, accountsToken, context, operati
   }, context.policy);
 }
 
-function machineLinkKey(authorization, machineId) {
-  return JSON.stringify([authorization.accountId, machineId]);
+const machineLinkKey = (authorization, machineId) => JSON.stringify([authorization.accountId, machineId]);
+const machineLinkAccountId = (key) => JSON.parse(key)[0];
+
+function requireMembersPort(context, method, label, opId) {
+  if (typeof context.members[method] !== "function") {
+    throw daemonTypedError("CONTROL_MEMBERS_UNCONFIGURED", opId, `The members ${label} port is not configured.`);
+  }
 }
 
-function machineLinkAccountId(key) {
-  const [accountId] = JSON.parse(key);
-  return accountId;
-}
-
-async function handleWorkspaceRoute({ request, response, context, url, route }) {
-  const { token, account } = await controlAuth(request, context);
-  assertDaemonPortRequirement(
-    route.portReq,
-    context,
-    route.family === "workspace" ? route.kind : route.operationId,
-  );
-  if (route.family === "work") {
-    return handleWorkTrackingRoute({ request, response, context, url, route, token, account });
-  }
-
-  const { workspaceId, memberId } = route.params;
-  if (route.kind === "member-runtime" && request.method === "GET") {
-    const member = await queryMemberControl(token, workspaceId, memberId, context);
-    return sendJson(response, 200, member);
-  }
-  assertRouteMethod(route, request);
-
-  if (route.kind === "tree") {
-    const tree = await listWorkspaceTree(token, workspaceId, context);
-    return sendJson(response, 200, tree);
-  }
-
-  const body = await readJson(request, context.policy);
-  const opId = route.operationId;
-
-  if (route.kind === "create-group") {
+const WORKSPACE_POST_HANDLERS = Object.freeze({
+  "create-group": async ({ response, context, token, workspaceId, body, opId }) => {
     const group = await runControlOperation(opId, () => context.organization.createGroup({
-      token,
-      workspaceId,
-      name: requireBodyText(body, "name", opId),
-      parentGroupId: body.parentGroupId ?? null,
-      expectedRevision: validateExpectedRevision(body.expectedRevision, opId),
+      token, workspaceId, name: requireBodyText(body, "name", opId),
+      parentGroupId: body.parentGroupId ?? null, expectedRevision: validateExpectedRevision(body.expectedRevision, opId),
     }), context.policy);
     return sendJson(response, 201, { group });
-  }
-
-  if (route.kind === "create-member") {
+  },
+  "create-member": async ({ response, context, token, workspaceId, body, opId }) => {
     const member = await runControlOperation(opId, () => context.organization.addMember({
-      token,
-      workspaceId,
-      groupId: requireBodyText(body, "groupId", opId),
-      name: requireBodyText(body, "name", opId),
+      token, workspaceId, groupId: requireBodyText(body, "groupId", opId), name: requireBodyText(body, "name", opId),
       ...(body.managerMemberId !== undefined ? { managerMemberId: body.managerMemberId } : {}),
       expectedRevision: validateExpectedRevision(body.expectedRevision, opId),
     }), context.policy);
     return sendJson(response, 201, { member });
-  }
-
-  if (route.kind === "member-runtime") {
+  },
+  "member-runtime": async ({ response, context, token, workspaceId, memberId, body, opId }) => {
     await findAuthorizedMember(token, workspaceId, memberId, context, opId);
-    if (typeof context.members.configureRuntime !== "function") {
-      throw daemonTypedError("CONTROL_MEMBERS_UNCONFIGURED", opId, "The members runtime write port is not configured.");
-    }
+    requireMembersPort(context, "configureRuntime", "runtime write", opId);
     const runtime = await runControlOperation(opId, () => context.members.configureRuntime({
-      token,
-      memberId,
+      token, memberId,
       machineId: requireBodyText(body, "machineId", opId),
       hostKind: requireBodyText(body, "hostKind", opId),
       agentKind: requireBodyText(body, "agentKind", opId),
       launchProfileRef: requireBodyText(body, "launchProfileRef", opId),
     }), context.policy);
     return sendJson(response, 200, { runtime });
-  }
-
-  if (route.kind === "member-binding") {
+  },
+  "member-binding": async ({ response, context, token, workspaceId, memberId, body, opId }) => {
     await findAuthorizedMember(token, workspaceId, memberId, context, opId);
-    if (typeof context.members.bindSession !== "function") {
-      throw daemonTypedError("CONTROL_MEMBERS_UNCONFIGURED", opId, "The members binding port is not configured.");
-    }
+    requireMembersPort(context, "bindSession", "binding", opId);
     validateNonNegativeInt(body.expectedGeneration, "expectedGeneration", opId);
     const binding = await runControlOperation(opId, () => context.members.bindSession({
-      token,
-      memberId,
+      token, memberId,
       sessionId: requireBodyText(body, "sessionId", opId),
       anchor: requireBodyText(body, "anchor", opId),
       expectedGeneration: body.expectedGeneration,
       ...(body.terminalTarget !== undefined ? { terminalTarget: body.terminalTarget } : {}),
     }), context.policy);
     return sendJson(response, 200, { binding });
-  }
-
-  if (route.kind === "member-restore-binding") {
+  },
+  "member-restore-binding": async ({ response, context, token, workspaceId, memberId, body, opId }) => {
     await findAuthorizedMember(token, workspaceId, memberId, context, opId);
-    if (typeof context.members.restoreBinding !== "function") {
-      throw daemonTypedError("CONTROL_MEMBERS_UNCONFIGURED", opId, "The members restore port is not configured.");
-    }
+    requireMembersPort(context, "restoreBinding", "restore", opId);
     validateNonNegativeInt(body.expectedGeneration, "expectedGeneration", opId);
     const verification = await runControlOperation(opId, () => context.members.restoreBinding({
-      token,
-      memberId,
-      machineId: requireBodyText(body, "machineId", opId),
-      expectedGeneration: body.expectedGeneration,
+      token, memberId, machineId: requireBodyText(body, "machineId", opId), expectedGeneration: body.expectedGeneration,
     }), context.policy);
     return sendJson(response, 200, { verification });
-  }
-
-  if (route.kind === "resolve") {
+  },
+  resolve: async ({ response, context, token, workspaceId, body, opId }) => {
     const address = buildResolveAddress(body);
-    const resolved = await runControlOperation(
-      opId,
-      () => context.routing.resolve({ token, workspaceId, address }),
-      context.policy,
-    );
-    return sendJson(response, 200, {
-      resolved,
-      observation: observation("routing", { workspaceId, memberId: resolved.memberId }),
-    });
-  }
+    const resolved = await runControlOperation(opId, () => context.routing.resolve({ token, workspaceId, address }), context.policy);
+    return sendJson(response, 200, { resolved, observation: observation("routing", { workspaceId, memberId: resolved.memberId }) });
+  },
+});
 
-  throw daemonTypedError("ROUTE_NOT_FOUND", "workspace.route", "Route was not found.", request.url);
+async function handleWorkspaceRoute({ request, response, context, url, route }) {
+  const { token, account } = await controlAuth(request, context);
+  assertDaemonPortRequirement(route.portReq, context, route.family === "workspace" ? route.kind : route.operationId);
+  if (route.family === "work") return handleWorkTrackingRoute({ request, response, context, url, route, token, account });
+
+  const { workspaceId, memberId } = route.params;
+  if (route.kind === "member-runtime" && request.method === "GET") {
+    return sendJson(response, 200, await queryMemberControl(token, workspaceId, memberId, context));
+  }
+  assertRouteMethod(route, request);
+  if (route.kind === "tree") return sendJson(response, 200, await listWorkspaceTree(token, workspaceId, context));
+
+  const handler = WORKSPACE_POST_HANDLERS[route.kind];
+  if (!handler) throw daemonTypedError("ROUTE_NOT_FOUND", "workspace.route", "Route was not found.", request.url);
+  const body = await readJson(request, context.policy);
+  return handler({ response, context, token, workspaceId, memberId, body, opId: route.operationId });
 }
 
 async function resolveWorkTrackingActor(context, token, account, workspaceId) {
   const resolver = typeof context.tickets?.resolveActor === "function"
     ? context.tickets.resolveActor.bind(context.tickets)
     : (typeof context.resolveActor === "function" ? context.resolveActor : null);
-  if (!resolver) {
-    throw daemonTypedError("WORK_TRACKING_ACTOR_UNCONFIGURED", "work-tracking.auth", "The verified account-to-member resolver is not configured.");
-  }
+  if (!resolver) throw daemonTypedError("WORK_TRACKING_ACTOR_UNCONFIGURED", "work-tracking.auth", "The verified account-to-member resolver is not configured.");
   return runControlOperation("work-tracking.auth", () => resolver({ token, account, workspaceId }), context.policy);
 }
 
-function projectTicketObservation(item, allowedTransitions = []) {
-  return (!item || typeof item !== "object") ? item : { ...item, allowedTransitions };
-}
+const projectTicketObservation = (item, allowedTransitions = []) => ((!item || typeof item !== "object") ? item : { ...item, allowedTransitions });
 
 async function handleWorkTrackingRoute({ request, response, context, url, route, token, account }) {
   assertRouteMethod(route, request);
@@ -624,41 +449,25 @@ async function handleWorkTrackingRoute({ request, response, context, url, route,
     if (request.method === "GET") {
       const parentGoalId = optionalQueryText(url, "parentGoalId");
       const goals = await runControlOperation(operationId, () => context.goals.listGoals({
-        token,
-        workspaceId,
-        ...(parentGoalId ? { parentGoalId } : {}),
+        token, workspaceId, ...(parentGoalId ? { parentGoalId } : {}),
       }), context.policy);
       return sendJson(response, 200, { goals });
     }
     const body = await readJson(request, context.policy);
     const goal = await runControlOperation(operationId, () => context.goals.createGoal({
-      token,
-      workspaceId,
-      name: requireBodyText(body, "name", operationId),
-      ownerMemberId: requireBodyText(body, "ownerMemberId", operationId),
+      token, workspaceId, name: requireBodyText(body, "name", operationId), ownerMemberId: requireBodyText(body, "ownerMemberId", operationId),
       ...(body.parentGoalId !== undefined ? { parentGoalId: body.parentGoalId } : {}),
       ...(body.status !== undefined ? { status: body.status } : {}),
     }), context.policy);
     return sendJson(response, 200, { goal });
   }
-
   if (route.kind === "work-goal") {
-    const goal = await runControlOperation(
-      operationId,
-      () => context.goals.getGoal({ token, workspaceId, goalId }),
-      context.policy,
-    );
+    const goal = await runControlOperation(operationId, () => context.goals.getGoal({ token, workspaceId, goalId }), context.policy);
     return sendJson(response, 200, { goal });
   }
-
   if (route.kind === "work-board") {
     const managerId = requireBodyText({ managerId: url.searchParams.get("managerId") }, "managerId", operationId);
-    const result = await runControlOperation(
-      operationId,
-      () => context.board.queryManagerBoard({ token, workspaceId, managerId }),
-      context.policy,
-    );
-    return sendJson(response, 200, result);
+    return sendJson(response, 200, await runControlOperation(operationId, () => context.board.queryManagerBoard({ token, workspaceId, managerId }), context.policy));
   }
 
   const actor = await resolveWorkTrackingActor(context, token, account, workspaceId);
@@ -673,26 +482,20 @@ async function handleWorkTrackingRoute({ request, response, context, url, route,
       const ownerFilter = optionalQueryText(url, "ownerMemberId");
       const cursor = optionalQueryText(url, "cursor");
       const result = await runControlOperation(operationId, () => context.tickets.list(actor, {
-        workspaceId,
+        workspaceId, status,
         ...(goalFilter ? { goalId: goalFilter } : {}),
-        status,
         ...(ownerFilter ? { ownerMemberId: ownerFilter } : {}),
         limit: parsePositiveInteger(url.searchParams.get("limit"), "limit", context.policy.defaultTicketLimit, operationId),
         ...(cursor ? { cursor } : {}),
       }), context.policy);
-      const items = await Promise.all(result.items.map(async (item) => projectTicketObservation(
-        item,
-        await context.tickets.authorizedTransitions(actor, item),
-      )));
+      const items = await Promise.all(result.items.map(async (item) => projectTicketObservation(item, await context.tickets.authorizedTransitions(actor, item))));
       return sendJson(response, 200, { ...result, items });
     }
     const body = await readJson(request, context.policy);
     if (!context.policy.ticketCategories.includes(body.category)) {
       throw daemonTypedError("CONTROL_INPUT_INVALID", operationId, "category must be requirement, bug, report, or other.");
     }
-    if (!Number.isSafeInteger(body.priority)) {
-      throw daemonTypedError("CONTROL_INPUT_INVALID", operationId, "priority must be an integer.");
-    }
+    if (!Number.isSafeInteger(body.priority)) throw daemonTypedError("CONTROL_INPUT_INVALID", operationId, "priority must be an integer.");
     const result = await runControlOperation(operationId, async () => {
       const created = await context.tickets.create(actor, {
         operationId: requireBodyText(body, "operationId", operationId),
@@ -706,31 +509,16 @@ async function handleWorkTrackingRoute({ request, response, context, url, route,
       });
       if (created.operation?.state === "succeeded" && created.binding?.bindingId) {
         const authoritative = await context.tickets.get(actor, { bindingId: created.binding.bindingId });
-        return {
-          ...created,
-          ticket: projectTicketObservation(
-            authoritative,
-            await context.tickets.authorizedTransitions(actor, authoritative),
-          ),
-        };
+        return { ...created, ticket: projectTicketObservation(authoritative, await context.tickets.authorizedTransitions(actor, authoritative)) };
       }
       return created;
     }, context.policy);
     return sendJson(response, 200, result);
   }
-
   if (route.kind === "work-ticket") {
-    const ticketObs = await runControlOperation(
-      operationId,
-      () => context.tickets.getInWorkspace(actor, workspaceId, bindingId),
-      context.policy,
-    );
-    return sendJson(response, 200, projectTicketObservation(
-      ticketObs,
-      await context.tickets.authorizedTransitions(actor, ticketObs),
-    ));
+    const ticketObs = await runControlOperation(operationId, () => context.tickets.getInWorkspace(actor, workspaceId, bindingId), context.policy);
+    return sendJson(response, 200, projectTicketObservation(ticketObs, await context.tickets.authorizedTransitions(actor, ticketObs)));
   }
-
   if (route.kind === "work-ticket-report") {
     const body = await readJson(request, context.policy);
     if (!context.policy.ticketReportKinds.includes(body.reportKind)) {
@@ -746,40 +534,28 @@ async function handleWorkTrackingRoute({ request, response, context, url, route,
     }), context.policy);
     return sendJson(response, 200, result);
   }
-
   if (route.kind === "work-ticket-close" || route.kind === "work-ticket-reopen") {
     const body = await readJson(request, context.policy);
     const method = route.kind === "work-ticket-close" ? "closeInWorkspace" : "reopenInWorkspace";
     const result = await runControlOperation(operationId, () => context.tickets[method](actor, workspaceId, {
-      operationId: requireBodyText(body, "operationId", operationId),
-      bindingId,
+      operationId: requireBodyText(body, "operationId", operationId), bindingId,
     }), context.policy);
     return sendJson(response, 200, result);
   }
-
   if (route.kind === "work-ticket-operations") {
-    const operations = await runControlOperation(
-      operationId,
-      () => context.tickets.listPendingWrites(actor, workspaceId),
-      context.policy,
-    );
+    const operations = await runControlOperation(operationId, () => context.tickets.listPendingWrites(actor, workspaceId), context.policy);
     return sendJson(response, 200, { operations: context.tickets.operationsView(operations) });
   }
-
   throw daemonTypedError("ROUTE_NOT_FOUND", operationId, "Route was not found.", request.url);
 }
 
 async function controlAuth(request, context) {
-  if (!requestOriginAllowed(request.headers)) {
-    throw daemonTypedError("ORIGIN_NOT_ALLOWED", "control.auth", "Cross-origin request is not allowed.");
-  }
+  if (!requestOriginAllowed(request.headers)) throw daemonTypedError("ORIGIN_NOT_ALLOWED", "control.auth", "Cross-origin request is not allowed.");
   if (!context.workspaceAuth || typeof context.workspaceAuth.verify !== "function") {
     throw daemonTypedError("CONTROL_AUTH_UNCONFIGURED", "control.auth", "The control-plane workspace authorization adapter is not configured.");
   }
   const token = extractAccountsSessionHeader(request.headers) || extractBearerToken(request.headers);
-  if (!token) {
-    throw daemonTypedError("CONTROL_CREDENTIAL_REQUIRED", "control.auth", "A control-plane credential is required.");
-  }
+  if (!token) throw daemonTypedError("CONTROL_CREDENTIAL_REQUIRED", "control.auth", "A control-plane credential is required.");
   const account = await runControlOperation("control.auth", () => context.workspaceAuth.verify(token), context.policy);
   if (!account || typeof account !== "object") {
     throw daemonTypedError("CONTROL_AUTH_INVALID", "control.auth", "The workspace authorization adapter returned an invalid account context.");
@@ -790,41 +566,19 @@ async function controlAuth(request, context) {
 async function listWorkspaces(request, response, context, route) {
   const { token } = await controlAuth(request, context);
   assertDaemonPortRequirement(route.portReq, context, route.operationId);
-  const workspaces = await runControlOperation(
-    route.operationId,
-    () => context.organization.listWorkspaces({ token }),
-    context.policy,
-  );
-  sendJson(response, 200, {
-    workspaces,
-    observation: observation("organization", { workspaces: workspaces.length }),
-  });
+  const workspaces = await runControlOperation(route.operationId, () => context.organization.listWorkspaces({ token }), context.policy);
+  sendJson(response, 200, { workspaces, observation: observation("organization", { workspaces: workspaces.length }) });
 }
 
 async function listWorkspaceTree(token, workspaceId, context) {
-  const tree = await runControlOperation(
-    "workspace.tree",
-    () => context.organization.queryTree({ token, workspaceId }),
-    context.policy,
-  );
-  const groups = collectGroups(tree.root);
-  const members = groups.flatMap((group) => group.members ?? []);
-  const controls = new Map();
+  const tree = await runControlOperation("workspace.tree", () => context.organization.queryTree({ token, workspaceId }), context.policy);
+  const members = collectGroups(tree.root).flatMap((group) => group.members ?? []);
   for (const member of members) {
-    controls.set(member.memberId, await projectMemberControl(token, member, context, { preserveUnbound: true }));
-  }
-  for (const member of members) {
-    const control = controls.get(member.memberId);
-    Object.assign(member, {
-      availability: control.availability,
-      runtime: control.runtime,
-      binding: control.binding,
-    });
+    const control = await projectMemberControl(token, member, context, { preserveUnbound: true });
+    Object.assign(member, { availability: control.availability, runtime: control.runtime, binding: control.binding });
   }
   const terminalCatalog = await observeTerminalCatalog(context);
-  const organizationTargets = new Set(
-    members.flatMap((member) => [member.memberId, member.name].filter(Boolean)),
-  );
+  const organizationTargets = new Set(members.flatMap((member) => [member.memberId, member.name].filter(Boolean)));
   const unassignedTerminalTargets = terminalCatalog.status === "observed"
     ? terminalCatalog.sessions
         .map((session) => session.name ?? session.id ?? session.target ?? null)
@@ -855,21 +609,16 @@ async function observeTerminalCatalog(context) {
     sessions = await context.terminalCatalog.listSessions();
   } catch (error) {
     return {
-      status: "unknown",
-      reason: "terminal_catalog_unavailable",
-      sessions: null,
+      status: "unknown", reason: "terminal_catalog_unavailable", sessions: null,
       error: toControlErrorRecord(error, "workspace.tree.terminal-catalog", context.policy),
     };
   }
   if (!Array.isArray(sessions)) {
     return {
-      status: "unknown",
-      reason: "terminal_catalog_invalid",
-      sessions: null,
+      status: "unknown", reason: "terminal_catalog_invalid", sessions: null,
       error: toControlErrorRecord(
         daemonTypedError("TERMINAL_CATALOG_INVALID", "workspace.tree.terminal-catalog", "The terminal catalog port returned an invalid observation."),
-        "workspace.tree.terminal-catalog",
-        context.policy,
+        "workspace.tree.terminal-catalog", context.policy,
       ),
     };
   }
@@ -879,9 +628,7 @@ async function observeTerminalCatalog(context) {
 function collectGroups(node, result = []) {
   if (!node) return result;
   result.push(node);
-  for (const child of node.children ?? []) {
-    collectGroups(child, result);
-  }
+  for (const child of node.children ?? []) collectGroups(child, result);
   return result;
 }
 
@@ -891,14 +638,9 @@ async function queryMemberControl(token, workspaceId, memberId, context, options
 }
 
 async function findAuthorizedMember(token, workspaceId, memberId, context, operationId) {
-  const tree = await runControlOperation(
-    operationId,
-    () => context.organization.queryTree({ token, workspaceId }),
-    context.policy,
-  );
-  const group = collectGroups(tree.root)
-    .find((candidate) => (candidate.members ?? []).some((member) => member.memberId === memberId));
-  const member = group?.members?.find((candidate) => candidate.memberId === memberId);
+  const tree = await runControlOperation(operationId, () => context.organization.queryTree({ token, workspaceId }), context.policy);
+  const group = collectGroups(tree.root).find((c) => (c.members ?? []).some((m) => m.memberId === memberId));
+  const member = group?.members?.find((c) => c.memberId === memberId);
   if (!group || !member) {
     throw daemonTypedError("CONTROL_MEMBER_NOT_FOUND", operationId, "The member is not in the requested workspace.", `${memberId} in ${workspaceId}`);
   }
@@ -918,82 +660,48 @@ async function projectMemberControl(token, member, context, options = {}) {
     }
   }
   if (runtime) {
-    const bindingState = await runControlOperation(
-      "workspace.member-runtime",
-      () => context.members.queryBindingState({ token, memberId }),
-      context.policy,
-    );
+    const bindingState = await runControlOperation("workspace.member-runtime", () => context.members.queryBindingState({ token, memberId }), context.policy);
     bindingGeneration = bindingState.generation;
     binding = bindingState.binding ?? null;
   }
-  let availability;
-  if (binding) {
-    availability = await observeMemberAvailability(context, { memberId, runtime, binding });
-  } else {
-    const decision = resolveMemberAvailabilityDecision("binding_missing");
-    availability = {
-      status: decision.status,
-      reason: decision.defaultReason,
-      unbound: options.preserveUnbound === true,
-      observedAt: new Date().toISOString(),
-      bindingGeneration: null,
-      sessionId: null,
-      anchor: null,
-    };
-  }
-
+  const availability = binding
+    ? await observeMemberAvailability(context, { memberId, runtime, binding })
+    : (() => {
+        const decision = resolveMemberAvailabilityDecision("binding_missing");
+        return {
+          status: decision.status, reason: decision.defaultReason, unbound: options.preserveUnbound === true,
+          observedAt: new Date().toISOString(), bindingGeneration: null, sessionId: null, anchor: null,
+        };
+      })();
   return {
-    member: { ...member },
-    runtime,
-    binding,
-    availability,
-    bindingGeneration,
+    member: { ...member }, runtime, binding, availability, bindingGeneration,
     agentCapabilities: context.policy.memberAgentCapabilities,
   };
 }
 
 async function observeMemberAvailability(context, { memberId, runtime, binding }) {
   const baseBindingGeneration = binding.generation ?? binding.bindingGeneration ?? null;
+  const baseProjection = (decision, reason, extra = {}) => ({
+    status: decision.status,
+    reason,
+    observedAt: extra.observedAt ?? new Date().toISOString(),
+    bindingGeneration: baseBindingGeneration,
+    sessionId: extra.sessionId ?? binding.sessionId ?? null,
+    anchor: extra.anchor ?? binding.anchor ?? null,
+    machineId: extra.machineId ?? runtime.machineId ?? null,
+  });
   if (!context.memberHostObserver || typeof context.memberHostObserver.observe !== "function") {
     const decision = resolveMemberAvailabilityDecision("observer_unconfigured");
-    return {
-      status: decision.status,
-      reason: decision.defaultReason,
-      observedAt: new Date().toISOString(),
-      bindingGeneration: baseBindingGeneration,
-      sessionId: binding.sessionId ?? null,
-      anchor: binding.anchor ?? null,
-      machineId: runtime.machineId ?? null,
-    };
+    return baseProjection(decision, decision.defaultReason);
   }
   try {
     const obs = await context.memberHostObserver.observe({ memberId, runtime, binding });
-    const decision = resolveMemberAvailabilityDecision(
-      obs.available === false ? "host_observed_unavailable" : "host_observed_available",
-    );
-    return {
-      status: decision.status,
-      reason: obs.available === false ? (obs.reason ?? decision.defaultReason) : decision.defaultReason,
-      observedAt: obs.observedAt ?? new Date().toISOString(),
-      bindingGeneration: baseBindingGeneration,
-      sessionId: obs.sessionId ?? binding.sessionId ?? null,
-      anchor: obs.anchor ?? binding.anchor ?? null,
-      machineId: obs.machineId ?? runtime.machineId ?? null,
-    };
+    const decision = resolveMemberAvailabilityDecision(obs.available === false ? "host_observed_unavailable" : "host_observed_available");
+    return baseProjection(decision, obs.available === false ? (obs.reason ?? decision.defaultReason) : decision.defaultReason, obs);
   } catch (error) {
     const typed = isControlTypedError(error);
-    const decision = resolveMemberAvailabilityDecision(
-      typed ? "host_observation_typed_error" : "host_observation_generic_error",
-    );
-    return {
-      status: decision.status,
-      reason: typed ? error.code : decision.defaultReason,
-      observedAt: new Date().toISOString(),
-      bindingGeneration: baseBindingGeneration,
-      sessionId: binding.sessionId ?? null,
-      anchor: binding.anchor ?? null,
-      machineId: runtime.machineId ?? null,
-    };
+    const decision = resolveMemberAvailabilityDecision(typed ? "host_observation_typed_error" : "host_observation_generic_error");
+    return baseProjection(decision, typed ? error.code : decision.defaultReason);
   }
 }
 
@@ -1002,27 +710,17 @@ function buildResolveAddress(body) {
     machineId: validateNonEmptyString(body?.machineId, "machineId", "workspace.resolve"),
     groupPath: validateNonEmptyString(body?.groupPath, "groupPath", "workspace.resolve"),
   };
-  if (body.memberId !== undefined) {
-    address.memberId = validateNonEmptyString(body.memberId, "memberId", "workspace.resolve");
-  }
-  if (body.memberName !== undefined) {
-    address.memberName = validateNonEmptyString(body.memberName, "memberName", "workspace.resolve");
-  }
-  if (body.expectedGeneration !== undefined) {
-    address.expectedGeneration = validateNonNegativeInt(body.expectedGeneration, "expectedGeneration", "workspace.resolve");
-  }
+  if (body.memberId !== undefined) address.memberId = validateNonEmptyString(body.memberId, "memberId", "workspace.resolve");
+  if (body.memberName !== undefined) address.memberName = validateNonEmptyString(body.memberName, "memberName", "workspace.resolve");
+  if (body.expectedGeneration !== undefined) address.expectedGeneration = validateNonNegativeInt(body.expectedGeneration, "expectedGeneration", "workspace.resolve");
   return address;
 }
 
 function readSession(request, context) {
   const sid = parseCookies(request.headers.cookie)[context.policy.sessionCookieName];
-  if (!sid) {
-    return null;
-  }
+  if (!sid) return null;
   const session = context.sessions.get(sid);
-  if (!session) {
-    return { expired: true };
-  }
+  if (!session) return { expired: true };
   if (session.expiresAt <= Date.now()) {
     context.sessions.delete(sid);
     return { expired: true };
@@ -1045,89 +743,50 @@ function sessionCookieValue(sid, context) {
 
 function authenticate(request, context, options = {}) {
   const decision = DAEMON_V2_AUTH_CHIP.run(context.policy, {
-    headers: request.headers,
-    v2Token: context.v2Token,
-    sessionRecord: readSession(request, context),
-    requireCsrf: options.requireCsrf === true,
+    headers: request.headers, v2Token: context.v2Token, sessionRecord: readSession(request, context), requireCsrf: options.requireCsrf === true,
   });
-  if (!decision.ok) {
-    throw daemonTypedError(decision.errorCode, "auth", decision.message);
-  }
-  return decision.kind === "cookie"
-    ? { kind: "cookie", sid: decision.sid }
-    : { kind: "header" };
+  if (!decision.ok) throw daemonTypedError(decision.errorCode, "auth", decision.message);
+  return decision.kind === "cookie" ? { kind: "cookie", sid: decision.sid } : { kind: "header" };
 }
 
 async function login(request, response, context) {
-  if (!context.v2Token) {
-    throw daemonTypedError("V2_AUTH_UNCONFIGURED", "auth.login", "V2 credential is not configured.");
-  }
-  if (!requestOriginAllowed(request.headers)) {
-    throw daemonTypedError("ORIGIN_NOT_ALLOWED", "auth.login", "Cross-origin login is not allowed.");
-  }
+  if (!context.v2Token) throw daemonTypedError("V2_AUTH_UNCONFIGURED", "auth.login", "V2 credential is not configured.");
+  if (!requestOriginAllowed(request.headers)) throw daemonTypedError("ORIGIN_NOT_ALLOWED", "auth.login", "Cross-origin login is not allowed.");
   const body = await readJson(request, context.policy);
-  const provided = typeof body.token === "string" && body.token.trim()
-    ? body.token.trim()
-    : extractV2CredentialHeader(request.headers);
+  const provided = typeof body.token === "string" && body.token.trim() ? body.token.trim() : extractV2CredentialHeader(request.headers);
   const decision = DAEMON_V2_AUTH_CHIP.run(context.policy, {
-    headers: provided ? { authorization: `Bearer ${provided}` } : {},
-    v2Token: context.v2Token,
-    sessionRecord: null,
+    headers: provided ? { authorization: `Bearer ${provided}` } : {}, v2Token: context.v2Token, sessionRecord: null,
   });
-  if (!decision.ok) {
-    throw daemonTypedError(decision.errorCode, "auth.login", decision.message);
-  }
+  if (!decision.ok) throw daemonTypedError(decision.errorCode, "auth.login", decision.message);
   const session = createSession(context);
   response.setHeader("set-cookie", sessionCookieValue(session.sid, context));
-  sendJson(response, 200, {
-    ok: true,
-    csrfToken: session.csrf,
-    expiresAt: new Date(session.expiresAt).toISOString(),
-  });
+  sendJson(response, 200, { ok: true, csrfToken: session.csrf, expiresAt: new Date(session.expiresAt).toISOString() });
 }
 
 function sessionState(request, response, context) {
-  if (!context.v2Token) {
-    return sendJson(response, 200, { authenticated: false, configured: false });
-  }
+  if (!context.v2Token) return sendJson(response, 200, { authenticated: false, configured: false });
   const session = readSession(request, context);
   const authenticated = Boolean(session && !session.expired);
-  sendJson(response, 200, {
-    authenticated,
-    configured: true,
-    ...(authenticated ? { csrf: session.csrf } : {}),
-  });
+  sendJson(response, 200, { authenticated, configured: true, ...(authenticated ? { csrf: session.csrf } : {}) });
 }
 
 function logout(request, response, context) {
   const session = readSession(request, context);
-  if (session && session.sid) {
-    context.sessions.delete(session.sid);
-  }
+  if (session?.sid) context.sessions.delete(session.sid);
   response.setHeader("set-cookie", `${context.policy.sessionCookieName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
   sendJson(response, 200, { ok: true });
 }
 
 async function accountsLogin(request, response, context) {
   authenticate(request, context);
-  if (!requestOriginAllowed(request.headers)) {
-    throw daemonTypedError("ORIGIN_NOT_ALLOWED", "accounts.login", "Cross-origin login is not allowed.");
-  }
+  if (!requestOriginAllowed(request.headers)) throw daemonTypedError("ORIGIN_NOT_ALLOWED", "accounts.login", "Cross-origin login is not allowed.");
   assertDaemonPortRequirement("accounts_auth", context, "accounts.login");
   const body = await readJson(request, context.policy);
   const loginName = validateNonEmptyString(body.loginName, "loginName", "accounts.login");
   const credential = validateNonEmptyString(body.credential, "credential", "accounts.login");
-  const result = await runControlOperation(
-    "accounts.login",
-    () => context.authService.login({ loginName, credential }),
-    context.policy,
-  );
+  const result = await runControlOperation("accounts.login", () => context.authService.login({ loginName, credential }), context.policy);
   return sendJson(response, 200, {
-    token: result.token,
-    account: {
-      accountId: result.authContext.accountId,
-      loginName: result.authContext.loginName,
-    },
+    token: result.token, account: { accountId: result.authContext.accountId, loginName: result.authContext.loginName },
   });
 }
 
@@ -1135,27 +794,16 @@ async function accountsSession(request, response, context) {
   authenticate(request, context);
   assertDaemonPortRequirement("accounts_auth", context, "accounts.session");
   const authContext = await runControlOperation(
-    "accounts.session",
-    () => context.authService.verifySession(extractAccountsSessionHeader(request.headers)),
-    context.policy,
+    "accounts.session", () => context.authService.verifySession(extractAccountsSessionHeader(request.headers)), context.policy,
   );
-  return sendJson(response, 200, {
-    account: {
-      accountId: authContext.accountId,
-      loginName: authContext.loginName,
-    },
-  });
+  return sendJson(response, 200, { account: { accountId: authContext.accountId, loginName: authContext.loginName } });
 }
 
 async function accountsLogout(request, response, context) {
   authenticate(request, context);
   assertDaemonPortRequirement("accounts_auth", context, "accounts.logout");
   const token = extractAccountsSessionHeader(request.headers);
-  const authContext = await runControlOperation(
-    "accounts.logout",
-    () => context.authService.verifySession(token),
-    context.policy,
-  );
+  const authContext = await runControlOperation("accounts.logout", () => context.authService.verifySession(token), context.policy);
   await closeAccountMachineLinks(authContext.accountId, context, "accounts.logout");
   await runControlOperation("accounts.logout", () => context.authService.logout(token), context.policy);
   return sendJson(response, 200, { ok: true });
@@ -1164,9 +812,7 @@ async function accountsLogout(request, response, context) {
 async function closeAccountMachineLinks(accountId, context, operationId) {
   const accountLinks = [];
   for (const [key, link] of context.machineLinks) {
-    if (machineLinkAccountId(key) === accountId) {
-      accountLinks.push({ key, link });
-    }
+    if (machineLinkAccountId(key) === accountId) accountLinks.push({ key, link });
   }
   for (const { key, link } of accountLinks) {
     await withTerminalAdmission(operationId, () => context.connectionManager.closeOwnLink(link));
@@ -1177,9 +823,7 @@ async function closeAccountMachineLinks(accountId, context, operationId) {
 async function streamTerminal(request, response, context, url, callerToken) {
   assertDaemonPortRequirement("terminal_admission", context, "terminal.stream");
   authenticate(request, context);
-  if (!callerToken) {
-    throw daemonTypedError("MACHINE_ACCOUNT_SESSION_REQUIRED", "terminal.stream", "An accounts session credential is required.");
-  }
+  if (!callerToken) throw daemonTypedError("MACHINE_ACCOUNT_SESSION_REQUIRED", "terminal.stream", "An accounts session credential is required.");
   let streamResolution = await withTerminalAdmission("terminal.stream", () => context.admission.admit({
     callerToken,
     workspaceId: url.searchParams.get("workspaceId"),
@@ -1187,21 +831,13 @@ async function streamTerminal(request, response, context, url, callerToken) {
     machineId: url.searchParams.get("machineId"),
     groupPath: url.searchParams.get("groupPath"),
     expectedGeneration: parseOptionalInteger(url.searchParams.get("expectedGeneration")),
-    target: requireTarget(
-      {
-        backend: url.searchParams.get("backend"),
-        stableId: url.searchParams.get("stableId"),
-      },
-      "terminal.stream",
-    ),
+    target: requireTarget({ backend: url.searchParams.get("backend"), stableId: url.searchParams.get("stableId") }, "terminal.stream"),
   }));
   const streamSession = streamResolution.session;
   const target = streamSession.stableId;
   streamResolution = {
     ...streamResolution,
-    terminal: await withTerminalAdmission("terminal.stream", () => (
-      context.admission.requireCurrent(streamResolution, "terminal.stream")
-    )),
+    terminal: await withTerminalAdmission("terminal.stream", () => context.admission.requireCurrent(streamResolution, "terminal.stream")),
   };
 
   let closed = false;
@@ -1211,72 +847,39 @@ async function streamTerminal(request, response, context, url, callerToken) {
   const pending = [];
   const send = (event, data) => {
     if (closed || response.writableEnded || response.destroyed) return;
-    if (!started) {
-      pending.push([event, data]);
-      return;
-    }
-    response.write(`event: ${event}\n`);
-    response.write(`data: ${JSON.stringify(data)}\n\n`);
+    if (!started) { pending.push([event, data]); return; }
+    response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
-
   function finish() {
     if (closed) return;
     closed = true;
     if (heartbeat) clearInterval(heartbeat);
     try { subscription?.close(); } catch {}
-    if (!response.writableEnded && !response.destroyed) {
-      response.end();
-    }
+    if (!response.writableEnded && !response.destroyed) response.end();
   }
-
   request.on("close", finish);
   response.on("close", finish);
+
+  const streamFailedError = (error) => asTypedError(error, {
+    code: "TERMINAL_STREAM_FAILED", owningModule: "daemon", operationId: "terminal.stream", message: "The terminal stream failed.",
+  }).toJSON();
 
   try {
     const terminal = streamResolution?.terminal || context.terminal;
     subscription = await terminal.subscribe(target, {
-      onFrame: (frame, meta) => {
-        send("buffer", {
-          target: meta.target,
-          source: "v1-mux",
-          observedAt: meta.observedAt,
-          frame,
-          ansi: frameToAnsi(frame),
-          buffer: frameToText(frame),
-        });
-      },
-      onError: (error) => {
-        send("error", {
-          error: asTypedError(error, {
-            code: "TERMINAL_STREAM_FAILED",
-            owningModule: "daemon",
-            operationId: "terminal.stream",
-            message: "The terminal stream failed.",
-          }).toJSON(),
-        });
-        finish();
-      },
+      onFrame: (frame, meta) => send("buffer", {
+        target: meta.target, source: "v1-mux", observedAt: meta.observedAt, frame, ansi: frameToAnsi(frame), buffer: frameToText(frame),
+      }),
+      onError: (error) => { send("error", { error: streamFailedError(error) }); finish(); },
     });
-    if (!closed && subscription?.ready) {
-      await subscription.ready;
-    }
+    if (!closed && subscription?.ready) await subscription.ready;
   } catch (error) {
     if (closed) {
-      context.log({
-        event: "terminal.stream.subscriber_closed_before_ready",
-        target,
-        error: asTypedError(error, {
-          code: "TERMINAL_STREAM_FAILED",
-          owningModule: "daemon",
-          operationId: "terminal.stream",
-          message: "The terminal stream failed.",
-        }).toJSON(),
-      });
+      context.log({ event: "terminal.stream.subscriber_closed_before_ready", target, error: streamFailedError(error) });
       return;
     }
     throw error;
   }
-
   if (closed) {
     try { subscription.close(); } catch {}
     return;
@@ -1294,29 +897,20 @@ async function streamTerminal(request, response, context, url, callerToken) {
     source: "v1-mux",
     observedAt: new Date().toISOString(),
     ...(streamSession ? {
-      backend: streamSession.backend,
-      stableId: streamSession.stableId,
-      memberId: streamResolution.resolution.memberId,
-      bindingGeneration: streamResolution.resolution.bindingGeneration,
+      backend: streamSession.backend, stableId: streamSession.stableId,
+      memberId: streamResolution.resolution.memberId, bindingGeneration: streamResolution.resolution.bindingGeneration,
     } : {}),
   });
-  for (const [event, data] of pending.splice(0, pending.length)) {
-    send(event, data);
-  }
-
+  for (const [event, data] of pending.splice(0, pending.length)) send(event, data);
   heartbeat = setInterval(() => {
-    if (!closed && !response.writableEnded) {
-      response.write(": keepalive\n\n");
-    }
+    if (!closed && !response.writableEnded) response.write(": keepalive\n\n");
   }, context.policy.keepaliveIntervalMs);
 }
 
 async function sendTerminalInput(request, response, context, callerToken) {
   assertDaemonPortRequirement("terminal_admission", context, "terminal.input");
   authenticate(request, context);
-  if (!callerToken) {
-    throw daemonTypedError("MACHINE_ACCOUNT_SESSION_REQUIRED", "terminal.input", "An accounts session credential is required.");
-  }
+  if (!callerToken) throw daemonTypedError("MACHINE_ACCOUNT_SESSION_REQUIRED", "terminal.input", "An accounts session credential is required.");
   const body = await readJson(request, context.policy);
   let machineId = body.machineId;
   if (context.connectionManager || context.machineAuthorization) {
@@ -1327,15 +921,9 @@ async function sendTerminalInput(request, response, context, callerToken) {
     const current = await withTerminalAdmission("terminal.input", () => context.connectionManager.observeLink(link));
     if (current.status !== "connected" || current.freshness !== "fresh") {
       throw daemonTypedError(
-        "TERMINAL_TARGET_BINDING_UNAVAILABLE",
-        "terminal.input",
+        "TERMINAL_TARGET_BINDING_UNAVAILABLE", "terminal.input",
         "The machine has no connected and fresh UI link in this caller scope.",
-        {
-          reason: "machine-link-unavailable",
-          machineId,
-          status: current.status,
-          freshness: current.freshness,
-        },
+        { reason: "machine-link-unavailable", machineId, status: current.status, freshness: current.freshness },
       );
     }
   }
@@ -1379,24 +967,26 @@ async function readJson(request, policy = DAEMON_HTTP_COLD_POLICY) {
   }
 }
 
-function resolveStaticFileTarget(webuiDir, pathname) {
-  if (pathname.startsWith("/packages/shared/dist/fsm/")) {
-    const relative = pathname.slice("/packages/shared/dist/fsm/".length);
-    return { root: sharedFsmDistDir, resolved: path.resolve(sharedFsmDistDir, relative) };
+function resolveStaticFileTarget(webuiDir, pathname, policy = DAEMON_HTTP_COLD_POLICY) {
+  const roots = { sharedFsm: sharedFsmDistDir, runtimeContracts: runtimeContractsOperatorsDistDir, webui: path.resolve(webuiDir) };
+  for (const row of policy.staticMountRows) {
+    if (row.prefix !== "/" && pathname.startsWith(row.prefix)) {
+      const root = roots[row.mountKey];
+      return { root, resolved: path.resolve(root, pathname.slice(row.prefix.length)) };
+    }
+    if (row.prefix === "/") {
+      const root = roots[row.mountKey];
+      const relative = pathname === "/" ? row.indexPath : pathname.replace(/^\/+/u, "");
+      return { root, resolved: path.resolve(root, relative) };
+    }
   }
-  if (pathname.startsWith("/packages/runtime-contracts/dist/operators/")) {
-    const relative = pathname.slice("/packages/runtime-contracts/dist/operators/".length);
-    return { root: runtimeContractsOperatorsDistDir, resolved: path.resolve(runtimeContractsOperatorsDistDir, relative) };
-  }
-  const relative = pathname === "/" ? "features/terminal/index.html" : pathname.replace(/^\/+/u, "");
   const root = path.resolve(webuiDir);
-  return { root, resolved: path.resolve(root, relative) };
+  return { root, resolved: path.resolve(root, pathname.replace(/^\/+/u, "")) };
 }
 
 async function serveStatic(response, context, pathname) {
-  const { root, resolved } = resolveStaticFileTarget(context.webuiDir, pathname);
-  const withinRoot = resolved === root || resolved.startsWith(`${root}${path.sep}`);
-  if (!withinRoot) {
+  const { root, resolved } = resolveStaticFileTarget(context.webuiDir, pathname, context.policy);
+  if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) {
     throw daemonTypedError("ROUTE_NOT_FOUND", "static", "Route was not found.", pathname);
   }
   let info;
@@ -1405,9 +995,7 @@ async function serveStatic(response, context, pathname) {
   } catch {
     throw daemonTypedError("ROUTE_NOT_FOUND", "static", "Route was not found.", pathname);
   }
-  if (!info.isFile()) {
-    throw daemonTypedError("ROUTE_NOT_FOUND", "static", "Route was not found.", pathname);
-  }
+  if (!info.isFile()) throw daemonTypedError("ROUTE_NOT_FOUND", "static", "Route was not found.", pathname);
   response.writeHead(200, {
     "content-type": context.policy.contentTypes[path.extname(resolved)] || "application/octet-stream",
     "cache-control": "no-store",
@@ -1416,14 +1004,8 @@ async function serveStatic(response, context, pathname) {
 }
 
 function sendJson(response, status, payload) {
-  if (response.headersSent) {
-    response.end();
-    return;
-  }
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-  });
+  if (response.headersSent) { response.end(); return; }
+  response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   response.end(JSON.stringify(payload));
 }
 
