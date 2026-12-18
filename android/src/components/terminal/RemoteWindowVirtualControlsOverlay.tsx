@@ -12,10 +12,7 @@ import {
   VIRTUAL_CONTROL_LAYOUT_PROFILE_TABLE,
   VIRTUAL_CONTROL_MODIFIER_KEY_TABLE,
   VIRTUAL_CONTROL_OPACITY_TABLE,
-  VIRTUAL_CONTROL_PRESET_TABLE,
   VIRTUAL_MOUSE_IDLE_SHRINK_MS,
-  addCustomVirtualKeyWidget,
-  addVirtualControlWidget,
   applyVirtualControlLayoutProfile,
   moveVirtualControlWidget,
   readRemoteWindowGameMode,
@@ -28,6 +25,7 @@ import {
   resetDefaultVirtualControls,
   resolveVirtualControlDragMode,
   resolveVirtualControlModifier,
+  resolveVirtualControlTapAction,
   setVirtualControlsOpacityMode,
   setVirtualControlsVisible,
   toggleVirtualControlCollapsed,
@@ -38,8 +36,13 @@ import {
   type VirtualControlWidget,
   type VirtualControlsState,
 } from '@zterm/shared';
+import {
+  buildRemoteWindowKeyInputEventsFromSequence,
+  buildRemoteWindowTextInputEvents,
+} from '../../lib/remote-window-input-mapping';
 import type { RemoteWindowTouchSurfaceGeometry } from '../../lib/remote-window-touch-action-runtime';
 import type { RemoteWindowInputEventPayload } from '../../lib/types';
+import { RemoteWindowVirtualControlPickerModal } from './RemoteWindowVirtualControlPickerModal';
 import {
   RemoteWindowVirtualControlWidgetItem,
   type LatchedModifiers,
@@ -68,42 +71,6 @@ export interface RemoteWindowVirtualControlsOverlayProps {
   /** Optional portal target; defaults to document.body for independent top-level layering. */
   portalContainer?: HTMLElement | null;
 }
-
-const CUSTOM_KEY_CHOICES: Array<{ label: string; spec: VirtualControlKeySpec }> = [
-  { label: 'Esc', spec: { key: 'Escape', code: 'Escape' } },
-  { label: 'Tab', spec: { key: 'Tab', code: 'Tab' } },
-  { label: 'Enter', spec: { key: 'Enter', code: 'Enter' } },
-  { label: 'Space', spec: { key: ' ', code: 'Space' } },
-  { label: 'Backspace', spec: { key: 'Backspace', code: 'Backspace' } },
-  { label: 'Delete', spec: { key: 'Delete', code: 'Delete' } },
-  { label: 'Home', spec: { key: 'Home', code: 'Home' } },
-  { label: 'End', spec: { key: 'End', code: 'End' } },
-  { label: 'PageUp', spec: { key: 'PageUp', code: 'PageUp' } },
-  { label: 'PageDown', spec: { key: 'PageDown', code: 'PageDown' } },
-  { label: 'F5', spec: { key: 'F5', code: 'F5' } },
-  { label: 'F11', spec: { key: 'F11', code: 'F11' } },
-  { label: 'F12', spec: { key: 'F12', code: 'F12' } },
-  { label: 'A', spec: { key: 'a', code: 'KeyA' } },
-  { label: 'C', spec: { key: 'c', code: 'KeyC' } },
-  { label: 'V', spec: { key: 'v', code: 'KeyV' } },
-  { label: 'Z', spec: { key: 'z', code: 'KeyZ' } },
-  { label: 'W', spec: { key: 'w', code: 'KeyW' } },
-  { label: 'S', spec: { key: 's', code: 'KeyS' } },
-  { label: 'D', spec: { key: 'd', code: 'KeyD' } },
-  { label: 'Q', spec: { key: 'q', code: 'KeyQ' } },
-  { label: 'E', spec: { key: 'e', code: 'KeyE' } },
-  { label: 'R', spec: { key: 'r', code: 'KeyR' } },
-  { label: 'F', spec: { key: 'f', code: 'KeyF' } },
-];
-
-const PICKER_CATEGORIES: ReadonlyArray<{
-  category: 'mouse' | 'dpad' | 'key';
-  title: string;
-}> = Object.freeze([
-  { category: 'mouse', title: '鼠标与滚轮' },
-  { category: 'dpad', title: '方向轮盘' },
-  { category: 'key', title: '常用按键与快捷组合' },
-]);
 
 const LONG_PRESS_MOVE_MS = 420;
 const SHORT_DRAG_THRESHOLD_PX = 6;
@@ -200,6 +167,7 @@ export function RemoteWindowVirtualControlsOverlay({
   const [quickActionWidgetId, setQuickActionWidgetId] = useState<string | null>(null);
   const [mouseActivityNonce, setMouseActivityNonce] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [editingWidgetId, setEditingWidgetId] = useState<string | null>(null);
   const [dragLockActive, setDragLockActive] = useState(false);
   const [latchedModifiers, setLatchedModifiers] = useState<LatchedModifiers>({
     ctrl: false,
@@ -207,12 +175,6 @@ export function RemoteWindowVirtualControlsOverlay({
     shift: false,
     meta: false,
   });
-  const [customLabel, setCustomLabel] = useState('Ctrl+S');
-  const [customKeyIndex, setCustomKeyIndex] = useState(19);
-  const [customCtrl, setCustomCtrl] = useState(true);
-  const [customAlt, setCustomAlt] = useState(false);
-  const [customShift, setCustomShift] = useState(false);
-  const [customMeta, setCustomMeta] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const suppressedTapUntilRef = useRef<Map<string, number>>(new Map());
@@ -325,6 +287,7 @@ export function RemoteWindowVirtualControlsOverlay({
       setEditing(false);
       setQuickActionWidgetId(null);
       setPickerOpen(false);
+      setEditingWidgetId(null);
     }
   }, [active, clearWidgetGesture]);
 
@@ -359,7 +322,10 @@ export function RemoteWindowVirtualControlsOverlay({
         }
         setEditing((prev) => {
           const next = !prev;
-          if (!next) setPickerOpen(false);
+          if (!next) {
+            setPickerOpen(false);
+            setEditingWidgetId(null);
+          }
           return next;
         });
         return;
@@ -369,6 +335,7 @@ export function RemoteWindowVirtualControlsOverlay({
           updateState(setVirtualControlsVisible(stateRef.current, true));
         }
         setEditing(true);
+        setEditingWidgetId(null);
         setPickerOpen(true);
         return;
       }
@@ -516,6 +483,36 @@ export function RemoteWindowVirtualControlsOverlay({
     emitKeyTap(spec);
   };
 
+  const activateVirtualWidget = (widget: VirtualControlWidget) => {
+    const action = resolveVirtualControlTapAction(widget);
+    if (action === 'latched-modifier' && widget.keySpec) {
+      pressVirtualKey(widget.keySpec);
+      return;
+    }
+    if (action === 'key-sequence' && widget.keySequence) {
+      for (const step of widget.keySequence) {
+        emitKeyTap(step);
+      }
+      return;
+    }
+    if (action === 'text-sequence' && widget.textSequence) {
+      publishRemoteWindowInputContext();
+      const hw = readRemoteWindowKeyboardMode() === 'hardware' || readRemoteWindowGameMode();
+      const seqEvents = buildRemoteWindowKeyInputEventsFromSequence(widget.textSequence);
+      const events = seqEvents.length > 0 ? seqEvents : buildRemoteWindowTextInputEvents(widget.textSequence);
+      for (const ev of events) {
+        emitRemoteWindowActionInput(
+          hw ? { ...ev, hardwareKeycode: true } : ev,
+          'reliable',
+        );
+      }
+      return;
+    }
+    if (action === 'single-key' && widget.keySpec) {
+      emitKeyTap(widget.keySpec);
+    }
+  };
+
   const applyWidgetReposition = (
     g: NonNullable<typeof widgetGestureRef.current>,
     clientX: number,
@@ -657,7 +654,7 @@ export function RemoteWindowVirtualControlsOverlay({
 
   const handleWidgetPointerDown = (event: ReactPointerEvent<HTMLDivElement>, widget: VirtualControlWidget) => {
     const targetEl = event.target as HTMLElement | null;
-    if (targetEl?.closest('[data-virtual-remove-btn="true"]')) {
+    if (targetEl?.closest('[data-virtual-remove-btn="true"]') || targetEl?.closest('[data-virtual-edit-btn="true"]')) {
       return;
     }
     event.stopPropagation();
@@ -805,7 +802,10 @@ export function RemoteWindowVirtualControlsOverlay({
     }
     setEditing((prev) => {
       const next = !prev;
-      if (!next) setPickerOpen(false);
+      if (!next) {
+        setPickerOpen(false);
+        setEditingWidgetId(null);
+      }
       return next;
     });
   };
@@ -866,7 +866,10 @@ export function RemoteWindowVirtualControlsOverlay({
                 <button
                   type="button"
                   data-testid="virtual-controls-add-button"
-                  onClick={() => setPickerOpen(true)}
+                  onClick={() => {
+                    setEditingWidgetId(null);
+                    setPickerOpen(true);
+                  }}
                   style={editBarBtnAccentStyle}
                 >
                   + 添加键位
@@ -1019,6 +1022,43 @@ export function RemoteWindowVirtualControlsOverlay({
                   </button>
                 )}
 
+                {editing && widget.kind === 'virtual-key' && (
+                  <button
+                    type="button"
+                    data-testid={`virtual-widget-edit-${widget.id}`}
+                    data-virtual-edit-btn="true"
+                    aria-label={`编辑 ${widget.label}`}
+                    onPointerDown={stopBubble}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      clearWidgetGesture();
+                      setQuickActionWidgetId(null);
+                      setEditingWidgetId(widget.id);
+                      setPickerOpen(true);
+                    }}
+                    style={{
+                      position: 'absolute',
+                      top: -8,
+                      left: -8,
+                      zIndex: 5,
+                      width: 22,
+                      height: 22,
+                      borderRadius: 999,
+                      border: '1px solid rgba(255,255,255,0.45)',
+                      background: 'var(--zterm-settings-accent, #60a5fa)',
+                      color: 'var(--zterm-settings-accent-text, #0f172a)',
+                      fontSize: 11,
+                      lineHeight: 1,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ✎
+                  </button>
+                )}
+
                 <RemoteWindowVirtualControlWidgetItem
                   widget={widget}
                   editing={editing}
@@ -1032,6 +1072,7 @@ export function RemoteWindowVirtualControlsOverlay({
                   onToggleMouseDragLock={toggleMouseDragLock}
                   onFireMouseWheel={fireMouseWheel}
                   onPressVirtualKey={pressVirtualKey}
+                  onActivateVirtualWidget={activateVirtualWidget}
                   onToggleCollapsed={(widgetId) => {
                     updateState(toggleVirtualControlCollapsed(stateRef.current, widgetId));
                     markVirtualMouseActivity();
@@ -1045,168 +1086,17 @@ export function RemoteWindowVirtualControlsOverlay({
         </div>
       )}
 
-      {/* Built-in Preset & Custom Key Picker */}
+      {/* Built-in Preset & Universal Custom Key/Macro/Text Picker */}
       {editing && pickerOpen && (
-        <div
-          data-testid="virtual-controls-picker"
-          onPointerDown={stopBubble}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 440,
-            background: 'rgba(6, 10, 18, 0.56)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 16,
-            pointerEvents: 'auto',
+        <RemoteWindowVirtualControlPickerModal
+          state={state}
+          editingWidget={editingWidgetId ? state.widgets.find((w) => w.id === editingWidgetId) ?? null : null}
+          onUpdateState={updateState}
+          onClose={() => {
+            setPickerOpen(false);
+            setEditingWidgetId(null);
           }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setPickerOpen(false);
-          }}
-        >
-          <div
-            style={{
-              width: 'min(440px, 100%)',
-              maxHeight: '80dvh',
-              overflow: 'auto',
-              borderRadius: 16,
-              padding: 14,
-              background: 'var(--zterm-panel-bg, #151c28)',
-              border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.16))',
-              color: 'var(--zterm-panel-text, #f1f5f9)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 12,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <strong style={{ fontSize: 14 }}>添加虚拟键鼠与快捷键</strong>
-              <button type="button" onClick={() => setPickerOpen(false)} style={editBarBtnStyle}>关闭</button>
-            </div>
-
-            {PICKER_CATEGORIES.map((group) => (
-              <div key={group.category} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <span style={{ fontSize: 11, opacity: 0.72 }}>{group.title}</span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {VIRTUAL_CONTROL_PRESET_TABLE
-                    .filter((preset) => preset.category === group.category)
-                    .map((preset) => {
-                      const added = state.widgets.some((w) => w.id === preset.presetId);
-                      return (
-                        <button
-                          key={preset.presetId}
-                          type="button"
-                          data-testid={`virtual-preset-${preset.presetId}`}
-                          onClick={() => {
-                            updateState(
-                              added
-                                ? removeVirtualControlWidget(state, preset.presetId)
-                                : addVirtualControlWidget(state, preset.presetId),
-                            );
-                          }}
-                          style={{
-                            padding: '6px 10px',
-                            borderRadius: 10,
-                            border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.2))',
-                            background: added ? 'var(--zterm-settings-accent, #60a5fa)' : 'transparent',
-                            color: added ? 'var(--zterm-settings-accent-text, #0f172a)' : 'inherit',
-                            fontSize: 12,
-                            cursor: 'pointer',
-                          }}
-                          title={preset.description}
-                        >
-                          {added ? `✓ ${preset.label}` : `+ ${preset.label}`}
-                        </button>
-                      );
-                    })}
-                </div>
-              </div>
-            ))}
-
-            <div
-              style={{
-                borderTop: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.12))',
-                paddingTop: 10,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-              }}
-            >
-              <strong style={{ fontSize: 12 }}>自定义虚拟按键</strong>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                <input
-                  type="text"
-                  aria-label="自定义按键名称"
-                  value={customLabel}
-                  onChange={(e) => setCustomLabel(e.currentTarget.value)}
-                  placeholder="显示名称"
-                  style={{
-                    width: 92,
-                    padding: '5px 8px',
-                    borderRadius: 8,
-                    border: '1px solid var(--zterm-panel-border)',
-                    background: 'transparent',
-                    color: 'inherit',
-                    fontSize: 12,
-                  }}
-                />
-                <select
-                  aria-label="自定义按键键值"
-                  value={customKeyIndex}
-                  onChange={(e) => setCustomKeyIndex(Number(e.currentTarget.value))}
-                  style={{
-                    padding: '5px 8px',
-                    borderRadius: 8,
-                    border: '1px solid var(--zterm-panel-border)',
-                    background: '#182230',
-                    color: '#f3f6fb',
-                    fontSize: 12,
-                  }}
-                >
-                  {CUSTOM_KEY_CHOICES.map((c, idx) => (
-                    <option key={c.spec.code} value={idx}>{c.label}</option>
-                  ))}
-                </select>
-                <label style={{ fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                  <input type="checkbox" checked={customCtrl} onChange={(e) => setCustomCtrl(e.currentTarget.checked)} /> Ctrl
-                </label>
-                <label style={{ fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                  <input type="checkbox" checked={customAlt} onChange={(e) => setCustomAlt(e.currentTarget.checked)} /> Alt
-                </label>
-                <label style={{ fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                  <input type="checkbox" checked={customShift} onChange={(e) => setCustomShift(e.currentTarget.checked)} /> Shift
-                </label>
-                <label style={{ fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                  <input type="checkbox" checked={customMeta} onChange={(e) => setCustomMeta(e.currentTarget.checked)} /> Win
-                </label>
-                <button
-                  type="button"
-                  data-testid="virtual-custom-key-add"
-                  onClick={() => {
-                    const chosen = CUSTOM_KEY_CHOICES[customKeyIndex];
-                    if (!chosen) return;
-                    updateState(
-                      addCustomVirtualKeyWidget(state, {
-                        label: customLabel || chosen.label,
-                        keySpec: {
-                          ...chosen.spec,
-                          ...(customCtrl ? { ctrlKey: true } : {}),
-                          ...(customAlt ? { altKey: true } : {}),
-                          ...(customShift ? { shiftKey: true } : {}),
-                          ...(customMeta ? { metaKey: true } : {}),
-                        },
-                      }),
-                    );
-                  }}
-                  style={editBarBtnAccentStyle}
-                >
-                  添加
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        />
       )}
     </div>
   );

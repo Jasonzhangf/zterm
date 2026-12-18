@@ -402,4 +402,110 @@ describe('RemoteWindowVirtualControlsOverlay', () => {
       vi.useRealTimers();
     }
   });
+
+  it('creates arbitrary chord keys, full-keyboard keys, multi-step macros, text commands, saved-shortcut pins, and edits in place', () => {
+    const emit = vi.fn();
+    render(
+      <RemoteWindowVirtualControlsOverlay
+        virtualMousePosRef={{ current: { normX: 0.5, normY: 0.5 } }}
+        setVirtualMousePos={vi.fn()}
+        resolveSurfaceInputGeometry={() => GEOMETRY}
+        emitRemoteWindowActionInput={emit}
+        publishRemoteWindowInputContext={vi.fn()}
+      />,
+    );
+
+    act(() => { remoteVirtualControlsCommandChannel.publish('open-picker'); });
+    expect(screen.getByTestId('virtual-controls-picker')).toBeTruthy();
+
+    // 1. Free expression chord (e.g. Ctrl+Shift+P, never existed in old 24-key dropdown)
+    fireEvent.change(screen.getByTestId('virtual-custom-key-input'), { target: { value: 'Ctrl+Shift+P' } });
+    fireEvent.change(screen.getByTestId('virtual-custom-label-input'), { target: { value: '命令面板' } });
+    fireEvent.click(screen.getByTestId('virtual-custom-key-add'));
+
+    // 2. Full keyboard category picker (F2)
+    fireEvent.click(screen.getByTestId('virtual-key-cat-function'));
+    fireEvent.change(screen.getByTestId('virtual-custom-label-input'), { target: { value: '重命名F2' } });
+    fireEvent.click(screen.getByTestId('virtual-key-choice-fn-f2'));
+    fireEvent.click(screen.getByTestId('virtual-custom-key-add'));
+
+    // 3. Multi-step macro (Ctrl+B -> c)
+    fireEvent.click(screen.getByTestId('virtual-builder-mode-macro'));
+    fireEvent.change(screen.getByTestId('virtual-custom-key-input'), { target: { value: 'Ctrl+B' } });
+    fireEvent.click(screen.getByTestId('virtual-macro-append-step'));
+    fireEvent.change(screen.getByTestId('virtual-custom-key-input'), { target: { value: 'c' } });
+    fireEvent.click(screen.getByTestId('virtual-macro-append-step'));
+    fireEvent.change(screen.getByTestId('virtual-custom-label-input'), { target: { value: '新窗格' } });
+    fireEvent.click(screen.getByTestId('virtual-custom-key-add'));
+
+    // 4. Text/command button with auto-Enter
+    fireEvent.click(screen.getByTestId('virtual-builder-mode-text'));
+    fireEvent.change(screen.getByTestId('virtual-custom-label-input'), { target: { value: '继续' } });
+    fireEvent.change(screen.getByTestId('virtual-custom-text-input'), { target: { value: '继续执行' } });
+    fireEvent.click(screen.getByTestId('virtual-custom-key-add'));
+
+    // 5. One-tap pin from user's saved shortcuts
+    fireEvent.click(screen.getByTestId('virtual-shortcut-pin-rw-preset-cmd-c'));
+
+    // Close picker & finish editing, verify all buttons emit exact actions
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    fireEvent.click(screen.getByTestId('virtual-controls-done-button'));
+
+    emit.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '虚拟按键 命令面板' }));
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'key', phase: 'down', key: 'p', code: 'KeyP', ctrlKey: true, shiftKey: true }),
+      'reliable',
+    );
+
+    emit.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '虚拟按键 重命名F2' }));
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'key', phase: 'down', key: 'F2', code: 'F2' }),
+      'reliable',
+    );
+
+    emit.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '虚拟按键 新窗格' }));
+    expect(emit).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ kind: 'key', phase: 'down', key: 'b', code: 'KeyB', ctrlKey: true }),
+      'reliable',
+    );
+    expect(emit).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({ kind: 'key', phase: 'down', key: 'c', code: 'KeyC' }),
+      'reliable',
+    );
+
+    emit.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '虚拟按键 继续' }));
+    expect(emit).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ kind: 'key', phase: 'down', text: '继续执行' }),
+      'reliable',
+    );
+    expect(emit).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' }),
+      'reliable',
+    );
+
+    // 6. Edit existing button in place
+    act(() => { remoteVirtualControlsCommandChannel.publish('toggle-edit'); });
+    const f2WidgetEl = screen.getByRole('button', { name: '虚拟按键 重命名F2' }).closest('[data-testid^="virtual-widget-"]')!;
+    const f2WidgetId = f2WidgetEl.getAttribute('data-testid')!.replace('virtual-widget-', '');
+    fireEvent.click(screen.getByTestId(`virtual-widget-edit-${f2WidgetId}`));
+    fireEvent.change(screen.getByTestId('virtual-custom-label-input'), { target: { value: '改为F9' } });
+    fireEvent.change(screen.getByTestId('virtual-custom-key-input'), { target: { value: 'F9' } });
+    fireEvent.click(screen.getByTestId('virtual-custom-key-add'));
+    fireEvent.click(screen.getByTestId('virtual-controls-done-button'));
+
+    emit.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '虚拟按键 改为F9' }));
+    expect(emit).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'key', phase: 'down', key: 'F9', code: 'F9' }),
+      'reliable',
+    );
+  });
 });

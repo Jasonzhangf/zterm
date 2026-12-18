@@ -1698,6 +1698,7 @@
         "src/lib/harmony-drop-bridge.ts",
         "src/components/terminal/RemoteDisplayAppMover.tsx",
         "src/components/terminal/RemoteWindowVirtualControlsOverlay.tsx",
+        "src/components/terminal/RemoteWindowVirtualControlPickerModal.tsx",
         "src/components/terminal/RemoteWindowVirtualControlWidgets.tsx",
         "src/components/terminal/useRemoteWindowFloatingDock.tsx",
         "src/components/terminal/draggable-bubble-shared.ts",

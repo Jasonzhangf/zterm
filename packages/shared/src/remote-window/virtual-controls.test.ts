@@ -1,21 +1,27 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import {
+  VIRTUAL_CONTROL_FULL_KEY_CATALOG,
   addCustomVirtualKeyWidget,
   addVirtualControlWidget,
   applyVirtualControlLayoutProfile,
   createDefaultVirtualControlsState,
+  formatVirtualControlActionSummary,
+  formatVirtualControlKeySpec,
   moveVirtualControlDock,
   moveVirtualControlWidget,
+  parseVirtualControlKeyExpression,
   readSharedVirtualControlsState,
   removeVirtualControlWidget,
   resetDefaultVirtualControls,
   resolveVirtualControlDragMode,
   resolveVirtualControlLayerActive,
   resolveVirtualControlModifier,
+  resolveVirtualControlTapAction,
   setVirtualControlsOpacityMode,
   setVirtualControlsVisible,
   toggleVirtualControlCollapsed,
+  updateCustomVirtualKeyWidget,
   virtualControlsNeedCursor,
   writeSharedVirtualControlsState,
 } from './virtual-controls';
@@ -166,5 +172,68 @@ describe('virtual-controls shared semantic owner', () => {
     expect(
       resolveVirtualControlDragMode({ kind: 'virtual-wheel', collapsed: false, editing: false, isDragHandle: false }),
     ).toBe('long-press-drag');
+  });
+
+  it('supports full keyboard catalog, free expression parsing, macros, text widgets, and in-place editing', () => {
+    expect(VIRTUAL_CONTROL_FULL_KEY_CATALOG.filter((e) => e.category === 'letters')).toHaveLength(26);
+    expect(VIRTUAL_CONTROL_FULL_KEY_CATALOG.filter((e) => e.category === 'digits')).toHaveLength(10);
+    expect(VIRTUAL_CONTROL_FULL_KEY_CATALOG.filter((e) => e.category === 'function')).toHaveLength(12);
+
+    expect(parseVirtualControlKeyExpression('B')).toEqual({ key: 'b', code: 'KeyB' });
+    expect(parseVirtualControlKeyExpression('Ctrl+Shift+P')).toEqual({
+      key: 'p',
+      code: 'KeyP',
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(parseVirtualControlKeyExpression('⌘+Space')).toEqual({
+      key: ' ',
+      code: 'Space',
+      metaKey: true,
+    });
+    expect(parseVirtualControlKeyExpression('Ctrl++')).toEqual({
+      key: '+',
+      code: 'Equal',
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(formatVirtualControlKeySpec({ key: 'p', code: 'KeyP', ctrlKey: true, shiftKey: true })).toBe('Ctrl+Shift+P');
+
+    let state = createDefaultVirtualControlsState();
+    state = addCustomVirtualKeyWidget(state, {
+      label: '',
+      keySequence: [
+        { key: 'b', code: 'KeyB', ctrlKey: true },
+        { key: 'c', code: 'KeyC' },
+      ],
+      xPct: 0.35,
+      yPct: 0.65,
+    });
+    const macro = state.widgets.find((w) => w.keySequence?.length === 2)!;
+    expect(macro.label).toBe('Ctrl+B → C');
+    expect(resolveVirtualControlTapAction(macro)).toBe('key-sequence');
+    expect(formatVirtualControlActionSummary(macro)).toBe('Ctrl+B → C');
+
+    state = addCustomVirtualKeyWidget(state, {
+      label: '继续',
+      textSequence: '继续执行\r',
+    });
+    const textBtn = state.widgets.find((w) => w.textSequence === '继续执行\r')!;
+    expect(resolveVirtualControlTapAction(textBtn)).toBe('text-sequence');
+    expect(resolveVirtualControlTapAction({ keySpec: { key: 'Control', code: 'ControlLeft', ctrlKey: true } })).toBe('latched-modifier');
+    expect(resolveVirtualControlTapAction({ keySpec: { key: 'p', code: 'KeyP', ctrlKey: true } })).toBe('single-key');
+
+    state = updateCustomVirtualKeyWidget(state, macro.id, {
+      label: '分屏',
+      textSequence: '/split\r',
+    });
+    const updated = state.widgets.find((w) => w.id === macro.id)!;
+    expect(updated.label).toBe('分屏');
+    expect(updated.textSequence).toBe('/split\r');
+    expect(updated.keySequence).toBeUndefined();
+    expect(updated.xPct).toBe(0.35);
+
+    writeSharedVirtualControlsState(state);
+    expect(readSharedVirtualControlsState()).toEqual(state);
   });
 });

@@ -23,6 +23,22 @@ export type VirtualControlOpacityMode = 'standard' | 'translucent';
 
 export type VirtualControlModifierKind = 'ctrl' | 'alt' | 'shift' | 'meta';
 
+export type VirtualControlKeyCatalogCategory =
+  | 'common'
+  | 'letters'
+  | 'digits'
+  | 'function'
+  | 'symbols'
+  | 'navigation'
+  | 'modifiers';
+
+export type VirtualControlTapActionKind =
+  | 'latched-modifier'
+  | 'key-sequence'
+  | 'text-sequence'
+  | 'single-key'
+  | 'none';
+
 export interface VirtualControlKeySpec {
   key: string;
   code: string;
@@ -30,6 +46,13 @@ export interface VirtualControlKeySpec {
   shiftKey?: boolean;
   altKey?: boolean;
   metaKey?: boolean;
+}
+
+export interface VirtualControlKeyCatalogEntry {
+  readonly id: string;
+  readonly category: VirtualControlKeyCatalogCategory;
+  readonly label: string;
+  readonly spec: VirtualControlKeySpec;
 }
 
 export interface VirtualControlWidget {
@@ -42,6 +65,8 @@ export interface VirtualControlWidget {
   yPct: number;
   collapsed?: boolean;
   keySpec?: VirtualControlKeySpec;
+  keySequence?: VirtualControlKeySpec[];
+  textSequence?: string;
 }
 
 export interface VirtualControlsState {
@@ -481,6 +506,411 @@ export const VIRTUAL_CONTROL_MODIFIER_KEY_TABLE: ReadonlyArray<{
   { modifier: 'meta', key: 'Meta', codes: ['MetaLeft', 'MetaRight'] },
 ]);
 
+export const VIRTUAL_CONTROL_KEY_CATEGORY_TABS: ReadonlyArray<{
+  readonly category: VirtualControlKeyCatalogCategory;
+  readonly label: string;
+}> = Object.freeze([
+  { category: 'common', label: '常用' },
+  { category: 'letters', label: 'A-Z' },
+  { category: 'digits', label: '0-9' },
+  { category: 'function', label: 'F1-F12' },
+  { category: 'symbols', label: '符号' },
+  { category: 'navigation', label: '方向' },
+  { category: 'modifiers', label: '修饰' },
+]);
+
+const SYMBOL_KEY_DEFS: ReadonlyArray<readonly [string, string, string]> = [
+  ['minus', '-', 'Minus'],
+  ['equal', '=', 'Equal'],
+  ['bracket-left', '[', 'BracketLeft'],
+  ['bracket-right', ']', 'BracketRight'],
+  ['backslash', '\\', 'Backslash'],
+  ['semicolon', ';', 'Semicolon'],
+  ['quote', "'", 'Quote'],
+  ['comma', ',', 'Comma'],
+  ['period', '.', 'Period'],
+  ['slash', '/', 'Slash'],
+  ['backquote', '`', 'Backquote'],
+];
+
+const SHIFTED_SYMBOL_MAP: Readonly<Record<string, { code: string; baseKey: string }>> = {
+  '!': { code: 'Digit1', baseKey: '1' },
+  '@': { code: 'Digit2', baseKey: '2' },
+  '#': { code: 'Digit3', baseKey: '3' },
+  '$': { code: 'Digit4', baseKey: '4' },
+  '%': { code: 'Digit5', baseKey: '5' },
+  '^': { code: 'Digit6', baseKey: '6' },
+  '&': { code: 'Digit7', baseKey: '7' },
+  '*': { code: 'Digit8', baseKey: '8' },
+  '(': { code: 'Digit9', baseKey: '9' },
+  ')': { code: 'Digit0', baseKey: '0' },
+  '_': { code: 'Minus', baseKey: '-' },
+  '+': { code: 'Equal', baseKey: '=' },
+  '{': { code: 'BracketLeft', baseKey: '[' },
+  '}': { code: 'BracketRight', baseKey: ']' },
+  '|': { code: 'Backslash', baseKey: '\\' },
+  ':': { code: 'Semicolon', baseKey: ';' },
+  '"': { code: 'Quote', baseKey: "'" },
+  '<': { code: 'Comma', baseKey: ',' },
+  '>': { code: 'Period', baseKey: '.' },
+  '?': { code: 'Slash', baseKey: '/' },
+  '~': { code: 'Backquote', baseKey: '`' },
+};
+
+const SPECIAL_KEY_ALIASES: Readonly<Record<string, VirtualControlKeySpec>> = Object.freeze({
+  esc: { key: 'Escape', code: 'Escape' },
+  escape: { key: 'Escape', code: 'Escape' },
+  tab: { key: 'Tab', code: 'Tab' },
+  enter: { key: 'Enter', code: 'Enter' },
+  return: { key: 'Enter', code: 'Enter' },
+  cr: { key: 'Enter', code: 'Enter' },
+  space: { key: ' ', code: 'Space' },
+  spc: { key: ' ', code: 'Space' },
+  bksp: { key: 'Backspace', code: 'Backspace' },
+  bs: { key: 'Backspace', code: 'Backspace' },
+  backspace: { key: 'Backspace', code: 'Backspace' },
+  del: { key: 'Delete', code: 'Delete' },
+  delete: { key: 'Delete', code: 'Delete' },
+  ins: { key: 'Insert', code: 'Insert' },
+  insert: { key: 'Insert', code: 'Insert' },
+  up: { key: 'ArrowUp', code: 'ArrowUp' },
+  arrowup: { key: 'ArrowUp', code: 'ArrowUp' },
+  '↑': { key: 'ArrowUp', code: 'ArrowUp' },
+  down: { key: 'ArrowDown', code: 'ArrowDown' },
+  arrowdown: { key: 'ArrowDown', code: 'ArrowDown' },
+  '↓': { key: 'ArrowDown', code: 'ArrowDown' },
+  left: { key: 'ArrowLeft', code: 'ArrowLeft' },
+  arrowleft: { key: 'ArrowLeft', code: 'ArrowLeft' },
+  '←': { key: 'ArrowLeft', code: 'ArrowLeft' },
+  right: { key: 'ArrowRight', code: 'ArrowRight' },
+  arrowright: { key: 'ArrowRight', code: 'ArrowRight' },
+  '→': { key: 'ArrowRight', code: 'ArrowRight' },
+  home: { key: 'Home', code: 'Home' },
+  end: { key: 'End', code: 'End' },
+  pgup: { key: 'PageUp', code: 'PageUp' },
+  pageup: { key: 'PageUp', code: 'PageUp' },
+  pgdn: { key: 'PageDown', code: 'PageDown' },
+  pagedown: { key: 'PageDown', code: 'PageDown' },
+  plus: { key: '+', code: 'Equal', shiftKey: true },
+  minus: { key: '-', code: 'Minus' },
+  comma: { key: ',', code: 'Comma' },
+  period: { key: '.', code: 'Period' },
+  slash: { key: '/', code: 'Slash' },
+  backslash: { key: '\\', code: 'Backslash' },
+  semicolon: { key: ';', code: 'Semicolon' },
+  quote: { key: "'", code: 'Quote' },
+  backquote: { key: '`', code: 'Backquote' },
+  tilde: { key: '~', code: 'Backquote', shiftKey: true },
+  caps: { key: 'CapsLock', code: 'CapsLock' },
+  capslock: { key: 'CapsLock', code: 'CapsLock' },
+});
+
+const MODIFIER_ALIAS_MAP: Readonly<Record<string, VirtualControlModifierKind>> = Object.freeze({
+  ctrl: 'ctrl',
+  control: 'ctrl',
+  ctl: 'ctrl',
+  alt: 'alt',
+  opt: 'alt',
+  option: 'alt',
+  shift: 'shift',
+  shf: 'shift',
+  meta: 'meta',
+  win: 'meta',
+  cmd: 'meta',
+  command: 'meta',
+  super: 'meta',
+  '⌘': 'meta',
+});
+
+export const VIRTUAL_CONTROL_FULL_KEY_CATALOG: readonly VirtualControlKeyCatalogEntry[] = Object.freeze([
+  { id: 'esc', category: 'common', label: 'Esc', spec: { key: 'Escape', code: 'Escape' } },
+  { id: 'tab', category: 'common', label: 'Tab', spec: { key: 'Tab', code: 'Tab' } },
+  { id: 'enter', category: 'common', label: 'Enter', spec: { key: 'Enter', code: 'Enter' } },
+  { id: 'space', category: 'common', label: 'Space', spec: { key: ' ', code: 'Space' } },
+  { id: 'backspace', category: 'common', label: 'Bksp', spec: { key: 'Backspace', code: 'Backspace' } },
+  { id: 'delete', category: 'common', label: 'Del', spec: { key: 'Delete', code: 'Delete' } },
+  { id: 'insert', category: 'common', label: 'Ins', spec: { key: 'Insert', code: 'Insert' } },
+  ...Array.from({ length: 26 }, (_, idx) => {
+    const upper = String.fromCharCode(65 + idx);
+    const lower = String.fromCharCode(97 + idx);
+    return {
+      id: `letter-${lower}`,
+      category: 'letters' as const,
+      label: upper,
+      spec: { key: lower, code: `Key${upper}` },
+    };
+  }),
+  ...Array.from({ length: 10 }, (_, idx) => {
+    const d = String(idx);
+    return {
+      id: `digit-${d}`,
+      category: 'digits' as const,
+      label: d,
+      spec: { key: d, code: `Digit${d}` },
+    };
+  }),
+  ...Array.from({ length: 12 }, (_, idx) => {
+    const fk = `F${idx + 1}`;
+    return {
+      id: `fn-${fk.toLowerCase()}`,
+      category: 'function' as const,
+      label: fk,
+      spec: { key: fk, code: fk },
+    };
+  }),
+  ...SYMBOL_KEY_DEFS.map(([id, key, code]) => ({
+    id: `sym-${id}`,
+    category: 'symbols' as const,
+    label: key,
+    spec: { key, code },
+  })),
+  { id: 'nav-up', category: 'navigation', label: '↑', spec: { key: 'ArrowUp', code: 'ArrowUp' } },
+  { id: 'nav-down', category: 'navigation', label: '↓', spec: { key: 'ArrowDown', code: 'ArrowDown' } },
+  { id: 'nav-left', category: 'navigation', label: '←', spec: { key: 'ArrowLeft', code: 'ArrowLeft' } },
+  { id: 'nav-right', category: 'navigation', label: '→', spec: { key: 'ArrowRight', code: 'ArrowRight' } },
+  { id: 'nav-home', category: 'navigation', label: 'Home', spec: { key: 'Home', code: 'Home' } },
+  { id: 'nav-end', category: 'navigation', label: 'End', spec: { key: 'End', code: 'End' } },
+  { id: 'nav-pgup', category: 'navigation', label: 'PgUp', spec: { key: 'PageUp', code: 'PageUp' } },
+  { id: 'nav-pgdn', category: 'navigation', label: 'PgDn', spec: { key: 'PageDown', code: 'PageDown' } },
+  { id: 'mod-ctrl', category: 'modifiers', label: 'Ctrl', spec: { key: 'Control', code: 'ControlLeft', ctrlKey: true } },
+  { id: 'mod-alt', category: 'modifiers', label: 'Alt', spec: { key: 'Alt', code: 'AltLeft', altKey: true } },
+  { id: 'mod-shift', category: 'modifiers', label: 'Shift', spec: { key: 'Shift', code: 'ShiftLeft', shiftKey: true } },
+  { id: 'mod-meta', category: 'modifiers', label: 'Win/⌘', spec: { key: 'Meta', code: 'MetaLeft', metaKey: true } },
+]);
+
+function normalizeKeySpec(raw: unknown): VirtualControlKeySpec | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.key !== 'string' || obj.key.length === 0 || typeof obj.code !== 'string' || obj.code.length === 0) {
+    return undefined;
+  }
+  return {
+    key: obj.key,
+    code: obj.code,
+    ...(obj.ctrlKey === true ? { ctrlKey: true } : {}),
+    ...(obj.shiftKey === true ? { shiftKey: true } : {}),
+    ...(obj.altKey === true ? { altKey: true } : {}),
+    ...(obj.metaKey === true ? { metaKey: true } : {}),
+  };
+}
+
+function resolveSingleKeyToken(token: string): VirtualControlKeySpec | null {
+  if (!token) return null;
+  if (token === ' ') return { key: ' ', code: 'Space' };
+  const lower = token.toLowerCase();
+  const alias = SPECIAL_KEY_ALIASES[lower];
+  if (alias) return { ...alias };
+  if (/^f([1-9]|1[0-2])$/i.test(token)) {
+    const fk = token.toUpperCase();
+    return { key: fk, code: fk };
+  }
+  const mod = MODIFIER_ALIAS_MAP[lower];
+  if (mod) {
+    const entry = VIRTUAL_CONTROL_MODIFIER_KEY_TABLE.find((row) => row.modifier === mod);
+    if (entry) {
+      return {
+        key: entry.key,
+        code: entry.codes[0]!,
+        ...(mod === 'ctrl' ? { ctrlKey: true } : {}),
+        ...(mod === 'alt' ? { altKey: true } : {}),
+        ...(mod === 'shift' ? { shiftKey: true } : {}),
+        ...(mod === 'meta' ? { metaKey: true } : {}),
+      };
+    }
+  }
+  if (/^[a-zA-Z]$/.test(token)) {
+    return { key: token.toLowerCase(), code: `Key${token.toUpperCase()}` };
+  }
+  if (/^[0-9]$/.test(token)) {
+    return { key: token, code: `Digit${token}` };
+  }
+  const unshifted = SYMBOL_KEY_DEFS.find(([, key]) => key === token);
+  if (unshifted) {
+    return { key: unshifted[1], code: unshifted[2] };
+  }
+  const shifted = SHIFTED_SYMBOL_MAP[token];
+  if (shifted) {
+    return { key: token, code: shifted.code, shiftKey: true };
+  }
+  return null;
+}
+
+export function parseVirtualControlKeyExpression(raw: string): VirtualControlKeySpec | null {
+  if (!raw) return null;
+  if (raw === ' ') return { key: ' ', code: 'Space' };
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed === '+') {
+    return { key: '+', code: 'Equal', shiftKey: true };
+  }
+  const singleDirect = resolveSingleKeyToken(trimmed);
+  if (singleDirect && !trimmed.includes('+') && !/\s/.test(trimmed)) {
+    return singleDirect;
+  }
+
+  let parts: string[];
+  if (trimmed.includes('+')) {
+    const prepared = trimmed.replace(/\+\+$/, '+__PLUS__');
+    parts = prepared.split('+').map((part) => (part === '__PLUS__' ? '+' : part.trim())).filter(Boolean);
+  } else {
+    parts = trimmed.split(/\s+/).filter(Boolean);
+  }
+  if (parts.length === 0) return null;
+  if (parts.length === 1) {
+    return resolveSingleKeyToken(parts[0]!);
+  }
+
+  const mods: Record<VirtualControlModifierKind, boolean> = {
+    ctrl: false,
+    alt: false,
+    shift: false,
+    meta: false,
+  };
+  for (let i = 0; i < parts.length - 1; i++) {
+    const mod = MODIFIER_ALIAS_MAP[parts[i]!.toLowerCase()];
+    if (!mod) return null;
+    mods[mod] = true;
+  }
+  const baseSpec = resolveSingleKeyToken(parts[parts.length - 1]!);
+  if (!baseSpec) return null;
+  if (resolveVirtualControlModifier(baseSpec)) return null;
+  const ctrlKey = mods.ctrl || baseSpec.ctrlKey === true;
+  const altKey = mods.alt || baseSpec.altKey === true;
+  const shiftKey = mods.shift || baseSpec.shiftKey === true;
+  const metaKey = mods.meta || baseSpec.metaKey === true;
+  return {
+    key: baseSpec.key,
+    code: baseSpec.code,
+    ...(ctrlKey ? { ctrlKey: true } : {}),
+    ...(altKey ? { altKey: true } : {}),
+    ...(shiftKey ? { shiftKey: true } : {}),
+    ...(metaKey ? { metaKey: true } : {}),
+  };
+}
+
+export function parseVirtualControlKeyFromKeyboardEvent(input: {
+  key: string;
+  code: string;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  metaKey?: boolean;
+}): VirtualControlKeySpec | null {
+  const key = input.key;
+  const code = input.code;
+  if (!key || !code || key === 'Process' || key === 'Unidentified') return null;
+  if (['ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight'].includes(code)) {
+    return null;
+  }
+  const base =
+    /^[a-zA-Z]$/.test(key) && /^Key[A-Z]$/.test(code)
+      ? { key: key.toLowerCase(), code }
+      : /^[0-9]$/.test(key) && /^Digit[0-9]$/.test(code)
+        ? { key, code }
+        : { key, code };
+  return {
+    ...base,
+    ...(input.ctrlKey ? { ctrlKey: true } : {}),
+    ...(input.altKey ? { altKey: true } : {}),
+    ...(input.shiftKey ? { shiftKey: true } : {}),
+    ...(input.metaKey ? { metaKey: true } : {}),
+  };
+}
+
+export function formatVirtualControlKeySpec(spec: VirtualControlKeySpec): string {
+  const standaloneMod = resolveVirtualControlModifier(spec);
+  if (standaloneMod) {
+    if (standaloneMod === 'ctrl') return 'Ctrl';
+    if (standaloneMod === 'alt') return 'Alt';
+    if (standaloneMod === 'shift') return 'Shift';
+    return 'Win/⌘';
+  }
+  const parts: string[] = [];
+  if (spec.ctrlKey) parts.push('Ctrl');
+  if (spec.altKey) parts.push('Alt');
+  if (spec.shiftKey) parts.push('Shift');
+  if (spec.metaKey) parts.push('⌘');
+  const keyName =
+    spec.key === ' ' ? 'Space'
+      : spec.key === 'Escape' ? 'Esc'
+      : spec.key === 'Backspace' ? 'Bksp'
+      : spec.key === 'Delete' ? 'Del'
+      : spec.key === 'ArrowUp' ? '↑'
+      : spec.key === 'ArrowDown' ? '↓'
+      : spec.key === 'ArrowLeft' ? '←'
+      : spec.key === 'ArrowRight' ? '→'
+      : spec.key === 'PageUp' ? 'PgUp'
+      : spec.key === 'PageDown' ? 'PgDn'
+      : /^[a-z]$/.test(spec.key) ? spec.key.toUpperCase()
+      : spec.key;
+  parts.push(keyName);
+  return parts.join('+');
+}
+
+export function formatVirtualControlActionSummary(
+  widget: Pick<VirtualControlWidget, 'keySpec' | 'keySequence' | 'textSequence'>,
+): string {
+  if (widget.keySequence && widget.keySequence.length > 0) {
+    return widget.keySequence.map((step) => formatVirtualControlKeySpec(step)).join(' → ');
+  }
+  if (widget.textSequence && widget.textSequence.length > 0) {
+    const cleaned = widget.textSequence.replace(/\r$/, '');
+    const withEnter = widget.textSequence.endsWith('\r');
+    return `${cleaned || '⏎'}${withEnter ? ' ⏎' : ''}`;
+  }
+  if (widget.keySpec) {
+    return formatVirtualControlKeySpec(widget.keySpec);
+  }
+  return '';
+}
+
+export interface VirtualControlTapActionRow {
+  readonly ruleId: string;
+  readonly when: (widget: Pick<VirtualControlWidget, 'keySpec' | 'keySequence' | 'textSequence'>) => boolean;
+  readonly action: VirtualControlTapActionKind;
+}
+
+/**
+ * @table:decisions 虚拟浮钮点击动作分派表：
+ * - 单一修饰键 -> 开关锁存状态（Ctrl/Alt/Shift/Win）
+ * - 多步键序列 -> 按顺序依次发送各步组合键
+ * - 文本/指令序列 -> 发送文本与控制符（含可选自动回车）
+ * - 单键或组合键 -> 发送按键 down/up 事件
+ */
+export const VIRTUAL_CONTROL_TAP_ACTION_TABLE: readonly VirtualControlTapActionRow[] = Object.freeze([
+  {
+    ruleId: 'latched-modifier',
+    when: (widget) => Boolean(resolveVirtualControlModifier(widget.keySpec) && !widget.keySequence?.length && !widget.textSequence),
+    action: 'latched-modifier',
+  },
+  {
+    ruleId: 'key-sequence-macro',
+    when: (widget) => Boolean(widget.keySequence && widget.keySequence.length > 0),
+    action: 'key-sequence',
+  },
+  {
+    ruleId: 'text-sequence-command',
+    when: (widget) => Boolean(widget.textSequence && widget.textSequence.length > 0),
+    action: 'text-sequence',
+  },
+  {
+    ruleId: 'single-key-spec',
+    when: (widget) => Boolean(widget.keySpec?.key && widget.keySpec?.code),
+    action: 'single-key',
+  },
+  {
+    ruleId: 'no-op',
+    when: () => true,
+    action: 'none',
+  },
+]);
+
+export function resolveVirtualControlTapAction(
+  widget: Pick<VirtualControlWidget, 'keySpec' | 'keySequence' | 'textSequence'>,
+): VirtualControlTapActionKind {
+  return decideRow(VIRTUAL_CONTROL_TAP_ACTION_TABLE, (row) => row.when(widget), 'ordered').action;
+}
+
 const VALID_KINDS = new Set<VirtualControlKind>([
   'virtual-mouse',
   'virtual-wheel',
@@ -605,16 +1035,12 @@ export function normalizeVirtualControlsState(raw: unknown): VirtualControlsStat
     const label = typeof rec.label === 'string' ? rec.label.trim() : '';
     if (!id || seen.has(id) || !VALID_KINDS.has(kind) || !label) continue;
     seen.add(id);
-    const keyObj = rec.keySpec && typeof rec.keySpec === 'object' ? (rec.keySpec as Record<string, unknown>) : null;
-    const keySpec = keyObj && typeof keyObj.key === 'string' && typeof keyObj.code === 'string'
-      ? {
-          key: keyObj.key,
-          code: keyObj.code,
-          ...(keyObj.ctrlKey === true ? { ctrlKey: true } : {}),
-          ...(keyObj.shiftKey === true ? { shiftKey: true } : {}),
-          ...(keyObj.altKey === true ? { altKey: true } : {}),
-          ...(keyObj.metaKey === true ? { metaKey: true } : {}),
-        }
+    const keySpec = normalizeKeySpec(rec.keySpec);
+    const keySequence = Array.isArray(rec.keySequence)
+      ? rec.keySequence.map((item) => normalizeKeySpec(item)).filter((item): item is VirtualControlKeySpec => Boolean(item)).slice(0, 12)
+      : undefined;
+    const textSequence = typeof rec.textSequence === 'string' && rec.textSequence.length > 0
+      ? rec.textSequence.slice(0, 512)
       : undefined;
     widgets.push({
       id,
@@ -624,6 +1050,8 @@ export function normalizeVirtualControlsState(raw: unknown): VirtualControlsStat
       yPct: clampVirtualControlCoord(Number(rec.yPct), 'y'),
       ...(typeof rec.collapsed === 'boolean' ? { collapsed: rec.collapsed } : {}),
       ...(keySpec ? { keySpec } : {}),
+      ...(keySequence && keySequence.length > 0 ? { keySequence } : {}),
+      ...(textSequence ? { textSequence } : {}),
     });
   }
   return { visible, profileId, opacityMode, dockXPct, dockYPct, widgets };
@@ -699,12 +1127,48 @@ export function addVirtualControlWidget(
   };
 }
 
+function normalizeCustomActionInput(input: {
+  label?: string;
+  keySpec?: VirtualControlKeySpec;
+  keySequence?: VirtualControlKeySpec[];
+  textSequence?: string;
+}): {
+  label: string;
+  keySpec?: VirtualControlKeySpec;
+  keySequence?: VirtualControlKeySpec[];
+  textSequence?: string;
+} | null {
+  const keySequence = Array.isArray(input.keySequence)
+    ? input.keySequence.map((item) => normalizeKeySpec(item)).filter((item): item is VirtualControlKeySpec => Boolean(item)).slice(0, 12)
+    : undefined;
+  const textSequence = typeof input.textSequence === 'string' && input.textSequence.length > 0
+    ? input.textSequence.slice(0, 512)
+    : undefined;
+  const keySpec = !keySequence?.length && !textSequence ? normalizeKeySpec(input.keySpec) : undefined;
+  if (!keySpec && !keySequence?.length && !textSequence) return null;
+  const fallbackLabel = formatVirtualControlActionSummary({ keySpec, keySequence, textSequence }) || '按键';
+  const label = (input.label?.trim() || fallbackLabel).slice(0, 16);
+  return {
+    label,
+    ...(keySpec ? { keySpec } : {}),
+    ...(keySequence && keySequence.length > 0 ? { keySequence } : {}),
+    ...(textSequence ? { textSequence } : {}),
+  };
+}
+
 export function addCustomVirtualKeyWidget(
   state: VirtualControlsState,
-  input: { label: string; keySpec: VirtualControlKeySpec; xPct?: number; yPct?: number },
+  input: {
+    label: string;
+    keySpec?: VirtualControlKeySpec;
+    keySequence?: VirtualControlKeySpec[];
+    textSequence?: string;
+    xPct?: number;
+    yPct?: number;
+  },
 ): VirtualControlsState {
-  const label = input.label.trim().slice(0, 12);
-  if (!label || !input.keySpec.key || !input.keySpec.code) return state;
+  const normalized = normalizeCustomActionInput(input);
+  if (!normalized) return state;
   const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   return {
     ...state,
@@ -714,12 +1178,39 @@ export function addCustomVirtualKeyWidget(
       {
         id: `custom-key-${suffix}`,
         kind: 'virtual-key',
-        label,
+        ...normalized,
         xPct: clampVirtualControlCoord(input.xPct ?? 0.5, 'x'),
         yPct: clampVirtualControlCoord(input.yPct ?? 0.5, 'y'),
-        keySpec: { ...input.keySpec },
       },
     ],
+  };
+}
+
+export function updateCustomVirtualKeyWidget(
+  state: VirtualControlsState,
+  widgetId: string,
+  patch: {
+    label: string;
+    keySpec?: VirtualControlKeySpec;
+    keySequence?: VirtualControlKeySpec[];
+    textSequence?: string;
+  },
+): VirtualControlsState {
+  const normalized = normalizeCustomActionInput(patch);
+  if (!normalized) return state;
+  return {
+    ...state,
+    widgets: state.widgets.map((widget) => {
+      if (widget.id !== widgetId || widget.kind !== 'virtual-key') return widget;
+      return {
+        id: widget.id,
+        kind: widget.kind,
+        xPct: widget.xPct,
+        yPct: widget.yPct,
+        ...(typeof widget.collapsed === 'boolean' ? { collapsed: widget.collapsed } : {}),
+        ...normalized,
+      };
+    }),
   };
 }
 

@@ -5,7 +5,9 @@ import {
   type CSSProperties,
 } from 'react';
 import {
+  formatVirtualControlActionSummary,
   resolveVirtualControlModifier,
+  resolveVirtualControlTapAction,
   type VirtualControlKeySpec,
   type VirtualControlModifierKind,
   type VirtualControlWidget,
@@ -26,6 +28,7 @@ export interface RemoteWindowVirtualControlWidgetItemProps {
   onToggleMouseDragLock: () => void;
   onFireMouseWheel: (deltaY: number) => void;
   onPressVirtualKey: (spec: VirtualControlKeySpec) => void;
+  onActivateVirtualWidget?: (widget: VirtualControlWidget) => void;
   onToggleCollapsed: (widgetId: string) => void;
   onToggleEditor: () => void;
   onVirtualMouseActivity?: () => void;
@@ -71,6 +74,7 @@ export function RemoteWindowVirtualControlWidgetItem({
   onToggleMouseDragLock,
   onFireMouseWheel,
   onPressVirtualKey,
+  onActivateVirtualWidget,
   onToggleCollapsed,
   onToggleEditor,
   onVirtualMouseActivity,
@@ -89,7 +93,8 @@ export function RemoteWindowVirtualControlWidgetItem({
     controlId: string;
     startX: number;
     startY: number;
-    spec: VirtualControlKeySpec;
+    spec?: VirtualControlKeySpec;
+    activateWidget?: boolean;
   } | null>(null);
   const handledPointerClickUntilRef = useRef<number>(0);
 
@@ -100,15 +105,27 @@ export function RemoteWindowVirtualControlWidgetItem({
     setPressedControlId(null);
   }, [dragging, editing]);
 
-  const fireKeyActionOnTap = (controlId: string, spec: VirtualControlKeySpec, viaPointerUp: boolean) => {
+  const fireKeyActionOnTap = (
+    controlId: string,
+    spec: VirtualControlKeySpec | undefined,
+    viaPointerUp: boolean,
+    activateWidget = false,
+  ) => {
     if (editing || dragging || isTapSuppressed(widget.id)) return;
+    const invoke = () => {
+      if (activateWidget && onActivateVirtualWidget) {
+        onActivateVirtualWidget(widget);
+      } else if (spec) {
+        onPressVirtualKey(spec);
+      }
+    };
     if (viaPointerUp) {
       handledPointerClickUntilRef.current = Date.now() + 400;
-      onPressVirtualKey(spec);
+      invoke();
       return;
     }
     if (Date.now() < handledPointerClickUntilRef.current) return;
-    onPressVirtualKey(spec);
+    invoke();
     void controlId;
   };
 
@@ -624,7 +641,7 @@ export function RemoteWindowVirtualControlWidgetItem({
             const g = tapKeyGestureRef.current;
             tapKeyGestureRef.current = null;
             setPressedControlId(null);
-            if (g && g.pointerId === event.pointerId && g.controlId === 'Enter') {
+            if (g && g.pointerId === event.pointerId && g.controlId === 'Enter' && g.spec) {
               fireKeyActionOnTap('Enter', g.spec, true);
             }
           }}
@@ -685,22 +702,27 @@ export function RemoteWindowVirtualControlWidgetItem({
     );
   }
 
-  const mod = resolveVirtualControlModifier(widget.keySpec);
+  const tapAction = resolveVirtualControlTapAction(widget);
+  const canActivate = tapAction !== 'none';
+  const mod = tapAction === 'latched-modifier' ? resolveVirtualControlModifier(widget.keySpec) : null;
   const active = Boolean(mod && latchedModifiers[mod]);
   const isPressed = pressedControlId === widget.id;
+  const actionSummary = formatVirtualControlActionSummary(widget);
   return (
     <button
       type="button"
       aria-label={`虚拟按键 ${widget.label}`}
       aria-pressed={mod ? active : undefined}
+      title={actionSummary || undefined}
       onPointerDown={(event) => {
-        if (editing || dragging || !widget.keySpec) return;
+        if (editing || dragging || !canActivate) return;
         tapKeyGestureRef.current = {
           pointerId: event.pointerId,
           controlId: widget.id,
           startX: event.clientX,
           startY: event.clientY,
           spec: widget.keySpec,
+          activateWidget: true,
         };
         setPressedControlId(widget.id);
       }}
@@ -717,18 +739,18 @@ export function RemoteWindowVirtualControlWidgetItem({
         tapKeyGestureRef.current = null;
         setPressedControlId(null);
         if (g && g.pointerId === event.pointerId && g.controlId === widget.id) {
-          fireKeyActionOnTap(widget.id, g.spec, true);
+          fireKeyActionOnTap(widget.id, g.spec, true, Boolean(g.activateWidget));
         }
       }}
       onPointerCancel={() => { tapKeyGestureRef.current = null; setPressedControlId(null); }}
       onClick={() => {
-        if (widget.keySpec) {
-          fireKeyActionOnTap(widget.id, widget.keySpec, false);
+        if (canActivate) {
+          fireKeyActionOnTap(widget.id, widget.keySpec, false, true);
         }
       }}
       style={{
         minWidth: 44,
-        maxWidth: 76,
+        maxWidth: 112,
         minHeight: 38,
         padding: '6px 10px',
         borderRadius: 999,
@@ -743,6 +765,9 @@ export function RemoteWindowVirtualControlWidgetItem({
         fontWeight: 600,
         lineHeight: 1.15,
         textAlign: 'center',
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
         cursor: 'pointer',
         touchAction: 'none',
       }}
