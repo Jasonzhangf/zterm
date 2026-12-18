@@ -840,10 +840,13 @@ impl WebRtcStreamSession {
                         duration: dur,
                         ..Default::default()
                     };
-                    match rt_handle.block_on(tokio::time::timeout(
-                        Duration::from_secs(4),
-                        track_clone.write_sample(&sample),
-                    )) {
+                    match rt_handle.block_on(async {
+                        tokio::time::timeout(
+                            Duration::from_secs(4),
+                            track_clone.write_sample(&sample),
+                        )
+                        .await
+                    }) {
                         Ok(Ok(_)) => {
                             consecutive_write_timeouts = 0;
                             sent_frames += 1;
@@ -3162,5 +3165,25 @@ mod pause_tests {
         assert!(!set(true));
         assert!(set(false));
         assert!(!set(false));
+    }
+
+    #[tokio::test]
+    async fn pump_thread_timeout_inside_async_block_on_does_not_panic_for_missing_reactor() {
+        let rt_handle = tokio::runtime::Handle::current();
+        let joined = std::thread::Builder::new()
+            .name("test-pump-timeout".to_string())
+            .spawn(move || {
+                let res = rt_handle.block_on(async {
+                    tokio::time::timeout(
+                        std::time::Duration::from_millis(50),
+                        async { 42u32 },
+                    )
+                    .await
+                });
+                assert_eq!(res.unwrap(), 42);
+            })
+            .expect("spawn thread")
+            .join();
+        assert!(joined.is_ok());
     }
 }
