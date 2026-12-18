@@ -58,6 +58,7 @@ export interface ExtractedWebRtcStatsSnapshot {
   packetsRecv: number;
   freezeCount: number;
   pliCount: number;
+  framesDecoded: number;
   framesDropped: number;
   fps: number | null;
   width: number;
@@ -90,6 +91,7 @@ export const WEBRTC_STATS_REPORT_EXTRACT_TABLE: readonly WebRtcStatsExtractRule[
       acc.packetsRecv += Number(r.packetsReceived ?? 0);
       acc.freezeCount += Number(r.freezeCount ?? 0);
       acc.pliCount += Number(r.pliCount ?? 0);
+      acc.framesDecoded += Number(r.framesDecoded ?? 0);
       acc.framesDropped += Number(r.framesDropped ?? 0);
       const fps = finiteNum(r.framesPerSecond);
       if (fps !== undefined) acc.fps = Math.round(fps);
@@ -162,6 +164,7 @@ export function extractWebRtcStatsSnapshot(
     packetsRecv: 0,
     freezeCount: 0,
     pliCount: 0,
+    framesDecoded: 0,
     framesDropped: 0,
     fps: null,
     width: 0,

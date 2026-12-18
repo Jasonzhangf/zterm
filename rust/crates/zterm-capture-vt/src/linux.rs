@@ -603,6 +603,10 @@ impl CaptureVtSession {
         self.inner.lan_subscribers.load(Ordering::Acquire)
     }
 
+    pub fn set_lan_subscribers(&self, count: usize) {
+        self.inner.lan_subscribers.store(count, Ordering::Release);
+    }
+
     pub fn applied_encoding(&self) -> (u32, u32, u32) {
         (
             self.inner.applied_bitrate_bps.load(Ordering::Acquire),
@@ -734,6 +738,11 @@ impl CaptureVtSession {
         }
     }
 
+    pub fn force_recovery_keyframe(&self, recovery_bitrate_bps: u32) {
+        self.apply_congestion_bitrate(recovery_bitrate_bps);
+        self.force_keyframe();
+    }
+
     pub fn set_audio_capture_enabled(&self, _enabled: bool) {}
 
     pub fn refresh_capture_region(&self) {
@@ -741,6 +750,8 @@ impl CaptureVtSession {
             let _ = c.kill();
         }
     }
+
+    pub fn switch_display(&self, _display_id: u32, _width: u32, _height: u32) {}
 
     pub fn set_source_rect(&self, x: f64, y: f64, w: f64, h: f64) {
         {

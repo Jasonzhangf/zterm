@@ -5,6 +5,7 @@ import {
   createInitialNetworkRouteMemory,
   deriveIceTransportPolicy,
   enabledNetworkRouteOperations,
+  evaluateMediaStallRecovery,
   evaluateNetworkRouteTransition,
   NETWORK_ROUTE_CONSTANTS,
   rankTraversalCandidates,
@@ -201,5 +202,62 @@ describe('network-route-fsm operator', () => {
     expect(res.plan?.iceTransportPolicy).toBe('relay');
     expect(res.plan?.restartStream).toBe(true);
     expect(res.plan?.reconnectControlTransport).toBe(false);
+  });
+
+  it('MEDIA_STALL_RECOVERY_RULES escalates from compact keyframe to takeover reconnect even when partial downlink bandwidthBps > 0', () => {
+    expect(evaluateMediaStallRecovery({ framesDecodedDelta: 1, pliDelta: 2, freezeDelta: 1, stalledTicks: 3 })).toEqual({
+      action: 'ResetStall',
+      nextStalledTicks: 0,
+      mediaStalled: false,
+    });
+    expect(evaluateMediaStallRecovery({ framesDecodedDelta: 0, pliDelta: 0, freezeDelta: 0, stalledTicks: 2 })).toEqual({
+      action: 'StaticVfrHealthy',
+      nextStalledTicks: 0,
+      mediaStalled: false,
+    });
+    expect(evaluateMediaStallRecovery({ framesDecodedDelta: 0, pliDelta: 1, freezeDelta: 0, stalledTicks: 0 })).toEqual({
+      action: 'Observe',
+      nextStalledTicks: 1,
+      mediaStalled: false,
+    });
+    expect(evaluateMediaStallRecovery({ framesDecodedDelta: 0, pliDelta: 1, freezeDelta: 0, stalledTicks: 1 })).toEqual({
+      action: 'RequestLowBitrateKeyframe',
+      nextStalledTicks: 2,
+      mediaStalled: true,
+    });
+    expect(evaluateMediaStallRecovery({ framesDecodedDelta: 0, pliDelta: 1, freezeDelta: 0, stalledTicks: 3 })).toEqual({
+      action: 'ReconnectTakeover',
+      nextStalledTicks: 4,
+      mediaStalled: true,
+    });
+
+    let mem = createInitialNetworkRouteMemory('auto', 1_000);
+    mem = applyNetworkRouteEvent(mem, { type: 'USER_START' }, { nowMs: 1_000 }).memory;
+    mem = applyNetworkRouteEvent(
+      mem,
+      { type: 'ICE_CONNECTED', path: { kind: 'tailscale', label: 'Tailscale 100.66.1.82 <-> 100.86.84.63', rttMs: 55 } },
+      { nowMs: 2_000 },
+    ).memory;
+    expect(mem.state).toBe('CONNECTED_DIRECT');
+
+    // Partial undecoded packets arrive (bandwidthBps = 250_000 > 0) while decoder is stalled -> MUST count as degraded stall!
+    let cur = mem;
+    for (let i = 1; i < NETWORK_ROUTE_CONSTANTS.DEGRADED_STREAK_CONFIRM_THRESHOLD; i += 1) {
+      const step = applyNetworkRouteEvent(
+        cur,
+        { type: 'TELEMETRY_SAMPLE', rttMs: 55, lossPct: 0, bandwidthBps: 250_000, routeDegraded: false, mediaStalled: true },
+        { nowMs: 2_000 + i * 1_000 },
+      );
+      expect(step.memory.state).toBe('DEGRADED_OBSERVING');
+      expect(step.memory.degradedStreak).toBe(i);
+      cur = step.memory;
+    }
+    const triggered = applyNetworkRouteEvent(
+      cur,
+      { type: 'TELEMETRY_SAMPLE', rttMs: 55, lossPct: 0, bandwidthBps: 250_000, routeDegraded: false, mediaStalled: true },
+      { nowMs: 2_000 + NETWORK_ROUTE_CONSTANTS.DEGRADED_STREAK_CONFIRM_THRESHOLD * 1_000 },
+    );
+    expect(triggered.plan?.nextState).toBe('FALLBACK_RELAY');
+    expect(triggered.plan?.restartStream).toBe(true);
   });
 });

@@ -338,6 +338,9 @@ impl WebRtcStreamSession {
                         let now_ms = session_epoch.elapsed().as_millis() as u64 + 1;
                         let ov = overflow_for_rtcp.load(Ordering::Acquire);
                         let loss_pct_now = ((frac as u32 * 100) / 255) as u8;
+                        if loss_pct_now == 0 && consecutive_plis > 0 && last_pli.elapsed() >= Duration::from_secs(3) {
+                            consecutive_plis = 0;
+                        }
                         let shared_subs = cap_for_rtcp.subscriber_count();
                         let has_lan_subscriber = cap_for_rtcp.lan_subscriber_count() > 0;
                         let queue_overflow_recent = ov > 0 && now_ms.saturating_sub(ov) < 6_000 && (loss_pct_now > 0 || jitter_ms >= 80);
@@ -423,7 +426,8 @@ impl WebRtcStreamSession {
                         }
                     }
 
-                    // 2. Faster PLI/FIR recovery (900ms initial cooldown instead of 2500ms).
+                    // 2. Table-driven PLI/FIR escalation: replay cached IDR -> normal IDR ->
+                    //    compact low-bitrate recovery IDR so large frames never get stuck in a drop spiral.
                     let wants_keyframe = packets.iter().any(|pkt| {
                         pkt.as_any().downcast_ref::<webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication>().is_some()
                             || pkt.as_any().downcast_ref::<webrtc::rtcp::payload_feedbacks::full_intra_request::FullIntraRequest>().is_some()
@@ -435,32 +439,60 @@ impl WebRtcStreamSession {
                     if elapsed >= Duration::from_secs(6) {
                         consecutive_plis = 0;
                     }
-                    let cooldown = if consecutive_plis >= 2 {
-                        Duration::from_millis(2500)
-                    } else {
-                        Duration::from_millis(900)
-                    };
+                    let next_count = consecutive_plis.saturating_add(1);
+                    let plan = resolve_pli_recovery_plan(next_count);
+                    let cooldown = Duration::from_millis(plan.cooldown_ms);
                     if elapsed >= cooldown {
                         last_pli = Instant::now();
-                        consecutive_plis = consecutive_plis.saturating_add(1);
-                        // Avoid double-IDR bursts (cached IDR + fresh IDR back-to-back) which
-                        // overwhelm Wi-Fi / TURN UDP buffers and trigger 70-90% loss spirals.
-                        // Replay cached IDR on first PLI for instant static-screen recovery;
-                        // force a single fresh keyframe at the current VBR bitrate otherwise.
-                        if consecutive_plis == 1 {
-                            tracing::info!(
-                                consecutive_plis,
-                                cooldown_ms = cooldown.as_millis() as u64,
-                                "received RTCP PLI/FIR from peer, replaying cached IDR"
-                            );
-                            cap_for_rtcp.replay_last_keyframe_to(&slot_for_rtcp);
-                        } else {
-                            tracing::info!(
-                                consecutive_plis,
-                                cooldown_ms = cooldown.as_millis() as u64,
-                                "received RTCP PLI/FIR from peer, forcing fresh keyframe"
-                            );
-                            cap_for_rtcp.force_keyframe();
+                        consecutive_plis = next_count;
+                        match plan.action {
+                            PliRecoveryAction::ReplayCachedIdr => {
+                                tracing::info!(
+                                    consecutive_plis,
+                                    cooldown_ms = plan.cooldown_ms,
+                                    "received RTCP PLI/FIR from peer, replaying cached IDR"
+                                );
+                                cap_for_rtcp.replay_last_keyframe_to(&slot_for_rtcp);
+                            }
+                            PliRecoveryAction::ForceNormalKeyframe => {
+                                tracing::info!(
+                                    consecutive_plis,
+                                    cooldown_ms = plan.cooldown_ms,
+                                    "received RTCP PLI/FIR from peer, forcing fresh keyframe"
+                                );
+                                cap_for_rtcp.force_keyframe();
+                            }
+                            PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct } => {
+                                let base_bps = qos.current_bitrate_bps().max(VideoQosController::FLOOR_BPS);
+                                let recovery_bps = ((base_bps as u64 * bitrate_pct as u64) / 100)
+                                    .clamp(VideoQosController::FLOOR_BPS as u64, 3_500_000) as u32;
+                                let shared_subs = cap_for_rtcp.subscriber_count();
+                                let has_lan_subscriber = cap_for_rtcp.lan_subscriber_count() > 0;
+                                if resolve_subscriber_qos_apply_mode(
+                                    shared_subs <= 1,
+                                    lan_direct_now,
+                                    has_lan_subscriber,
+                                    true,
+                                ) == SubscriberQosApplyMode::AdjustEncoderAndPacer
+                                {
+                                    qos.apply_wan_initial_cap_with_scale(
+                                        recovery_bps,
+                                        qos.current_fps(),
+                                        qos.current_sampling_scale_pct(),
+                                    );
+                                    pacer_for_rtcp.store(
+                                        compute_stream_pacer_bps(recovery_bps, effective_relay),
+                                        Ordering::Relaxed,
+                                    );
+                                }
+                                tracing::info!(
+                                    consecutive_plis,
+                                    cooldown_ms = plan.cooldown_ms,
+                                    recovery_kbps = recovery_bps / 1000,
+                                    "received repeated RTCP PLI/FIR, forcing compact reflow recovery IDR"
+                                );
+                                cap_for_rtcp.force_recovery_keyframe(recovery_bps);
+                            }
                         }
                     }
                 }
@@ -488,7 +520,8 @@ impl WebRtcStreamSession {
             if let Some(keyframe) = media_request(&msg.data) {
                 if keyframe {
                     if let Some(capture) = source.as_ref().and_then(|weak| weak.upgrade()) {
-                        capture.force_keyframe();
+                        let compact_bps = capture.applied_encoding().0.min(3_500_000).max(VideoQosController::FLOOR_BPS);
+                        capture.force_recovery_keyframe(compact_bps);
                     }
                 }
                 let channel = weak_dc.upgrade();
@@ -737,6 +770,7 @@ impl WebRtcStreamSession {
         let video_paused_for_pump = Arc::clone(&video_paused);
         let overflow_for_pump = Arc::clone(&last_overflow_ms);
         let lan_direct_for_pump = Arc::clone(&is_lan_direct);
+        let event_tx_for_pump = event_tx.clone();
         let rt_handle = tokio::runtime::Handle::current();
         std::thread::Builder::new()
             .name("zterm-webrtc-pump".to_string())
@@ -745,6 +779,7 @@ impl WebRtcStreamSession {
                 let mut last_pts_us: Option<i64> = None;
                 let mut sent_frames: u64 = 0;
                 let mut last_overflow_kf = Instant::now() - Duration::from_secs(10);
+                let mut consecutive_write_timeouts: u32 = 0;
                 while let Some(frame) = slot_clone.take_blocking(|| {
                     overflow_for_pump.store(session_epoch.elapsed().as_millis() as u64 + 1, Ordering::Release);
                     if connected_for_pump.load(Ordering::Acquire)
@@ -805,16 +840,34 @@ impl WebRtcStreamSession {
                         duration: dur,
                         ..Default::default()
                     };
-                    match rt_handle.block_on(track_clone.write_sample(&sample)) {
-                        Ok(_) => {
+                    match rt_handle.block_on(tokio::time::timeout(
+                        Duration::from_secs(4),
+                        track_clone.write_sample(&sample),
+                    )) {
+                        Ok(Ok(_)) => {
+                            consecutive_write_timeouts = 0;
                             sent_frames += 1;
                             sent.store(sent_frames, Ordering::Relaxed);
                             if sent_frames <= 3 || sent_frames % 120 == 0 {
                                 tracing::info!(sent_frames, bytes = len, keyframe = kf, "webrtc write_sample ok");
                             }
                         }
-                        Err(err) => {
+                        Ok(Err(err)) => {
+                            consecutive_write_timeouts = 0;
                             tracing::warn!(%err, "webrtc write_sample failed");
+                        }
+                        Err(_) => {
+                            consecutive_write_timeouts = consecutive_write_timeouts.saturating_add(1);
+                            tracing::warn!(
+                                consecutive_write_timeouts,
+                                "webrtc write_sample timed out after 4s"
+                            );
+                            if consecutive_write_timeouts >= 3 {
+                                tracing::error!("webrtc write_sample stalled 3 consecutive times; terminating wedged stream");
+                                slot_clone.close();
+                                let _ = event_tx_for_pump.send(WebRtcEvent::StateChanged(RTCPeerConnectionState::Failed));
+                                break;
+                            }
                         }
                     }
                 }
@@ -959,6 +1012,14 @@ impl WebRtcStreamSession {
 
     pub fn sent_frames(&self) -> u64 {
         self.sent.load(Ordering::Relaxed)
+    }
+
+    pub fn is_lan_direct(&self) -> bool {
+        self.is_lan_direct.load(Ordering::Acquire)
+    }
+
+    pub fn is_relay_pair(&self) -> bool {
+        self.relay_only || self.is_relay_pair.load(Ordering::Acquire)
     }
 
     pub async fn close(&self) {
@@ -1187,6 +1248,72 @@ fn resolve_wan_initial_encode_cap(
     )
     .ok()
     .and_then(|plan| plan[0])
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PliRecoveryAction {
+    ReplayCachedIdr,
+    ForceNormalKeyframe,
+    ForceCompactRecoveryKeyframe { bitrate_pct: u32 },
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PliRecoveryFacts {
+    consecutive_plis: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PliRecoveryPlan {
+    cooldown_ms: u64,
+    action: PliRecoveryAction,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PliRecoveryRule {
+    when: fn(&PliRecoveryFacts) -> bool,
+    cooldown_ms: u64,
+    action: PliRecoveryAction,
+}
+
+// consecutive_plis -> cooldown & keyframe recovery action (escalate to compact reflow IDR on repeats)
+// @table:decisions object=VideoQos module=zterm_webrtc
+const PLI_RECOVERY_ESCALATION_RULES: &[PliRecoveryRule] = &[
+    PliRecoveryRule {
+        when: |f| f.consecutive_plis <= 1,
+        cooldown_ms: 900,
+        action: PliRecoveryAction::ReplayCachedIdr,
+    },
+    PliRecoveryRule {
+        when: |f| f.consecutive_plis == 2,
+        cooldown_ms: 900,
+        action: PliRecoveryAction::ForceNormalKeyframe,
+    },
+    PliRecoveryRule {
+        when: |f| f.consecutive_plis == 3,
+        cooldown_ms: 2000,
+        action: PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 50 },
+    },
+    PliRecoveryRule {
+        when: |_| true,
+        cooldown_ms: 2500,
+        action: PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 30 },
+    },
+];
+
+fn resolve_pli_recovery_plan(consecutive_plis: u32) -> PliRecoveryPlan {
+    let facts = PliRecoveryFacts { consecutive_plis };
+    appsdk_table_engine::decide(
+        PLI_RECOVERY_ESCALATION_RULES,
+        appsdk_table_engine::Mode::Ordered,
+        |row| (row.when)(&facts),
+        |row| {
+            Ok(PliRecoveryPlan {
+                cooldown_ms: row.cooldown_ms,
+                action: row.action,
+            })
+        },
+    )
+    .expect("complete PLI recovery escalation rules")[0]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2553,6 +2680,25 @@ mod qos_tests {
         let ramp = qos.on_rtcp_sample(0, 15, 1_500_000, 24, t0 + Duration::from_secs(8));
         assert!(matches!(ramp, Some((_, 24, "clean-link-ramp"))));
         assert_eq!(qos.current_sampling_scale_pct(), 75);
+    }
+
+    #[test]
+    fn pli_recovery_escalation_table_steps_down_to_compact_idr_after_repeats() {
+        let p1 = resolve_pli_recovery_plan(1);
+        assert_eq!(p1.cooldown_ms, 900);
+        assert_eq!(p1.action, PliRecoveryAction::ReplayCachedIdr);
+
+        let p2 = resolve_pli_recovery_plan(2);
+        assert_eq!(p2.cooldown_ms, 900);
+        assert_eq!(p2.action, PliRecoveryAction::ForceNormalKeyframe);
+
+        let p3 = resolve_pli_recovery_plan(3);
+        assert_eq!(p3.cooldown_ms, 2000);
+        assert_eq!(p3.action, PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 50 });
+
+        let p4 = resolve_pli_recovery_plan(4);
+        assert_eq!(p4.cooldown_ms, 2500);
+        assert_eq!(p4.action, PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 30 });
     }
 }
 

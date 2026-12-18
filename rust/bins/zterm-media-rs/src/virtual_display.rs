@@ -300,10 +300,108 @@ pub(crate) fn is_available() -> bool {
     zterm_capture_vt::virtual_display::is_available()
 }
 
+struct VirtualDisplayInner {
+    display: VirtualDisplay,
+    display_id: u32,
+    bounds: (f64, f64, f64, f64),
+    pixel_size: (u32, u32),
+}
+
 pub(crate) struct VirtualDisplayLease {
-    _display: VirtualDisplay,
-    pub(crate) display_id: u32,
-    pub(crate) bounds: (f64, f64, f64, f64),
+    // Field order matters: minimize/restore tracked app windows BEFORE dropping VirtualDisplay!
+    app_placements: std::sync::Mutex<Vec<VirtualDisplayAppPlacementGuard>>,
+    inner: std::sync::Mutex<VirtualDisplayInner>,
+}
+
+impl VirtualDisplayLease {
+    pub(crate) fn display_id(&self) -> u32 {
+        self.inner.lock().map(|g| g.display_id).unwrap_or(0)
+    }
+
+    pub(crate) fn bounds(&self) -> (f64, f64, f64, f64) {
+        self.inner.lock().map(|g| g.bounds).unwrap_or((0.0, 0.0, 1280.0, 800.0))
+    }
+
+    pub(crate) fn pixel_size(&self) -> (u32, u32) {
+        self.inner.lock().map(|g| g.pixel_size).unwrap_or((1280, 800))
+    }
+
+    pub(crate) fn first_app_target(&self) -> Option<(i32, u32)> {
+        self.app_placements
+            .lock()
+            .ok()
+            .and_then(|g| g.first().map(|p| (p.pid(), p.window_id())))
+    }
+
+    pub(crate) fn add_app_placement(&self, guard: VirtualDisplayAppPlacementGuard) {
+        let Ok(mut list) = self.app_placements.lock() else {
+            std::mem::forget(guard);
+            return;
+        };
+        if list
+            .iter()
+            .any(|g| g.pid() == guard.pid() && g.window_id() == guard.window_id())
+        {
+            std::mem::forget(guard);
+            return;
+        }
+        list.push(guard);
+    }
+
+    pub(crate) fn extend_app_placements(&self, guards: Vec<VirtualDisplayAppPlacementGuard>) {
+        for guard in guards {
+            self.add_app_placement(guard);
+        }
+    }
+
+    pub(crate) fn swap_resolution(
+        &self,
+        width: u32,
+        height: u32,
+    ) -> Result<Option<(u32, (f64, f64, f64, f64), VirtualDisplay)>, &'static str> {
+        let cur = self.pixel_size();
+        if cur.0.abs_diff(width) <= 2 && cur.1.abs_diff(height) <= 2 {
+            return Ok(None);
+        }
+        let next = create(width, height)?;
+        let next_inner = next
+            .inner
+            .into_inner()
+            .map_err(|_| "虚拟屏内部状态锁定失败。")?;
+        let new_id = next_inner.display_id;
+        let new_bounds = next_inner.bounds;
+
+        let tracked: Vec<(i32, u32)> = self
+            .app_placements
+            .lock()
+            .map(|list| list.iter().map(|g| (g.pid(), g.window_id())).collect())
+            .unwrap_or_default();
+        for (pid, wid) in tracked {
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            {
+                let _ = zterm_input::set_window_bounds_for_window(
+                    pid,
+                    wid,
+                    new_bounds.0,
+                    new_bounds.1,
+                    new_bounds.2,
+                    new_bounds.3,
+                );
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            let _ = (pid, wid);
+        }
+
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| "虚拟屏状态锁定失败。")?;
+        let old_display = std::mem::replace(&mut inner.display, next_inner.display);
+        inner.display_id = next_inner.display_id;
+        inner.bounds = next_inner.bounds;
+        inner.pixel_size = next_inner.pixel_size;
+        Ok(Some((new_id, new_bounds, old_display)))
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -559,27 +657,196 @@ pub(crate) fn move_app_to_display_bounds(
 }
 
 #[derive(Default)]
-pub(crate) struct VirtualDisplayAdmission(std::sync::Arc<std::sync::Mutex<bool>>);
+pub(crate) struct SharedVirtualDisplayManager {
+    active: std::sync::Mutex<Option<std::sync::Weak<VirtualDisplayLease>>>,
+    create_gate: tokio::sync::Mutex<()>,
+}
 
-pub(crate) struct VirtualDisplayReservation(std::sync::Arc<std::sync::Mutex<bool>>);
+impl SharedVirtualDisplayManager {
+    pub(crate) fn current(&self) -> Option<std::sync::Arc<VirtualDisplayLease>> {
+        self.active.lock().ok()?.as_ref()?.upgrade()
+    }
 
-impl VirtualDisplayAdmission {
-    pub(crate) fn reserve(&self) -> Option<VirtualDisplayReservation> {
-        let mut active = self.0.lock().ok()?;
-        if *active {
-            return None;
+    pub(crate) fn try_reuse_or_register_with<F>(
+        &self,
+        factory: F,
+    ) -> Result<(std::sync::Arc<VirtualDisplayLease>, bool), &'static str>
+    where
+        F: FnOnce() -> Result<VirtualDisplayLease, &'static str>,
+    {
+        if let Some(existing) = self.current() {
+            return Ok((existing, true));
         }
-        *active = true;
-        Some(VirtualDisplayReservation(self.0.clone()))
+        let lease = std::sync::Arc::new(factory()?);
+        if let Ok(mut guard) = self.active.lock() {
+            if let Some(existing) = guard.as_ref().and_then(std::sync::Weak::upgrade) {
+                return Ok((existing, true));
+            }
+            *guard = Some(std::sync::Arc::downgrade(&lease));
+        }
+        Ok((lease, false))
+    }
+
+    pub(crate) async fn acquire_or_create(
+        &self,
+        width: u32,
+        height: u32,
+    ) -> Result<(std::sync::Arc<VirtualDisplayLease>, bool), &'static str> {
+        if let Some(existing) = self.current() {
+            return Ok((existing, true));
+        }
+        let _gate = self.create_gate.lock().await;
+        if let Some(existing) = self.current() {
+            return Ok((existing, true));
+        }
+        let created = tokio::task::spawn_blocking(move || create(width, height))
+            .await
+            .map_err(|_| "扩展屏创建任务中断。")??;
+        let lease = std::sync::Arc::new(created);
+        if let Ok(mut guard) = self.active.lock() {
+            *guard = Some(std::sync::Arc::downgrade(&lease));
+        }
+        Ok((lease, false))
     }
 }
 
-impl Drop for VirtualDisplayReservation {
-    fn drop(&mut self) {
-        if let Ok(mut active) = self.0.lock() {
-            *active = false;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct VirtualDisplaySubscriberRankFacts {
+    pub is_focused: bool,
+    pub video_paused: bool,
+    pub is_lan_direct: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct VirtualDisplaySubscriberRankRule {
+    when: fn(&VirtualDisplaySubscriberRankFacts) -> bool,
+    priority_tier: u8,
+}
+
+// (is_focused, !video_paused, is_lan_direct) -> virtual display resolution priority tier (lower wins)
+// @table:decisions object=VirtualDisplay module=virtual_display
+const VIRTUAL_DISPLAY_RESIZE_POLICY_RULES: &[VirtualDisplaySubscriberRankRule] = &[
+    VirtualDisplaySubscriberRankRule {
+        when: |f| f.is_focused && !f.video_paused && f.is_lan_direct,
+        priority_tier: 0,
+    },
+    VirtualDisplaySubscriberRankRule {
+        when: |f| f.is_focused && !f.video_paused && !f.is_lan_direct,
+        priority_tier: 1,
+    },
+    VirtualDisplaySubscriberRankRule {
+        when: |f| !f.is_focused && !f.video_paused && f.is_lan_direct,
+        priority_tier: 2,
+    },
+    VirtualDisplaySubscriberRankRule {
+        when: |f| !f.is_focused && !f.video_paused && !f.is_lan_direct,
+        priority_tier: 3,
+    },
+    VirtualDisplaySubscriberRankRule {
+        when: |_| true,
+        priority_tier: 4,
+    },
+];
+
+pub(crate) fn rank_virtual_display_subscriber(facts: VirtualDisplaySubscriberRankFacts) -> u8 {
+    appsdk_table_engine::decide(
+        VIRTUAL_DISPLAY_RESIZE_POLICY_RULES,
+        appsdk_table_engine::Mode::Ordered,
+        |row| (row.when)(&facts),
+        |row| Ok(row.priority_tier),
+    )
+    .expect("complete virtual display resize policy rules")[0]
+}
+
+pub(crate) fn select_virtual_display_target_size(
+    candidates: &[(u32, u32, VirtualDisplaySubscriberRankFacts, u64)],
+) -> Option<(u32, u32)> {
+    candidates
+        .iter()
+        .filter(|(w, h, _, _)| valid_virtual_display_size(*w, *h))
+        .min_by(|a, b| {
+            let rank_a = rank_virtual_display_subscriber(a.2);
+            let rank_b = rank_virtual_display_subscriber(b.2);
+            rank_a.cmp(&rank_b).then_with(|| b.3.cmp(&a.3))
+        })
+        .map(|(w, h, _, _)| (*w, *h))
+}
+
+pub(crate) async fn reconcile_virtual_display_size(state: &std::sync::Arc<crate::encoder_pool::AppState>) {
+    let Some(lease) = state.virtual_display_manager.current() else {
+        return;
+    };
+    let _resize_guard = state.virtual_display_resize_gate.lock().await;
+    let candidates: Vec<(u32, u32, VirtualDisplaySubscriberRankFacts, u64)> = {
+        let guard = state.active_streams.lock().await;
+        guard
+            .values()
+            .filter(|s| s._virtual_display.is_some())
+            .filter_map(|s| {
+                let (w, h) = s.requested_virtual_size?;
+                Some((
+                    w,
+                    h,
+                    VirtualDisplaySubscriberRankFacts {
+                        is_focused: s.is_focused,
+                        video_paused: s.video_paused,
+                        is_lan_direct: s.network_tier == crate::encoder_pool::SubscriberNetworkTier::LanDirect,
+                    },
+                    s.last_active_ms,
+                ))
+            })
+            .collect()
+    };
+    let Some((target_w, target_h)) = select_virtual_display_target_size(&candidates) else {
+        return;
+    };
+    let cur = lease.pixel_size();
+    if cur.0.abs_diff(target_w) <= 2 && cur.1.abs_diff(target_h) <= 2 {
+        return;
+    }
+    let lease_for_swap = std::sync::Arc::clone(&lease);
+    let swapped = tokio::task::spawn_blocking(move || lease_for_swap.swap_resolution(target_w, target_h))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten();
+    let Some((new_id, new_bounds, old_display)) = swapped else {
+        return;
+    };
+    {
+        let mut guard = state.active_streams.lock().await;
+        for active in guard.values_mut() {
+            if active._virtual_display.is_some() {
+                active.display_bounds = Some(new_bounds);
+                active.canvas_width = target_w;
+                active.canvas_height = target_h;
+            }
         }
     }
+    let encoders_to_switch: Vec<_> = {
+        let encoders = state.shared_encoders.lock().await;
+        encoders
+            .iter()
+            .filter(|(k, _)| k.target_pid == crate::encoder_pool::VIRTUAL_DISPLAY_ENCODER_PID)
+            .map(|(_, c)| std::sync::Arc::clone(c))
+            .collect()
+    };
+    for cap in encoders_to_switch {
+        cap.switch_display(new_id, target_w, target_h);
+    }
+    if let Ok(mut cache) = state.targets_cache.lock() {
+        *cache = None;
+    }
+    tracing::info!(
+        new_display_id = new_id,
+        width = target_w,
+        height = target_h,
+        "hot-switched shared virtual display resolution to match active subscriber focus"
+    );
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let _ = tokio::task::spawn_blocking(move || drop(old_display)).await;
+    });
 }
 
 pub(crate) fn valid_virtual_display_size(width: u32, height: u32) -> bool {
@@ -624,9 +891,13 @@ pub(crate) fn create(width: u32, height: u32) -> Result<VirtualDisplayLease, &'s
             return Err("虚拟扩展屏返回了无效 displayId 或边界。");
         }
         Ok(VirtualDisplayLease {
-            _display: display,
-            display_id: id,
-            bounds,
+            app_placements: std::sync::Mutex::new(Vec::new()),
+            inner: std::sync::Mutex::new(VirtualDisplayInner {
+                display,
+                display_id: id,
+                bounds,
+                pixel_size: (width, height),
+            }),
         })
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -638,9 +909,13 @@ pub(crate) fn create(width: u32, height: u32) -> Result<VirtualDisplayLease, &'s
         #[cfg(target_os = "linux")]
         zterm_input::set_active_x11_display(Some(format!(":{id}")));
         Ok(VirtualDisplayLease {
-            _display: display,
-            display_id: id,
-            bounds,
+            app_placements: std::sync::Mutex::new(Vec::new()),
+            inner: std::sync::Mutex::new(VirtualDisplayInner {
+                display,
+                display_id: id,
+                bounds,
+                pixel_size: (width, height),
+            }),
         })
     }
 }
@@ -699,24 +974,53 @@ mod tests {
     }
 
     #[test]
-    fn virtual_display_admission_reserves_a_single_interactive_stream() {
-        let admission = VirtualDisplayAdmission::default();
-        let first = admission.reserve().expect("first stream is admitted");
-        assert!(admission.reserve().is_none());
-        drop(first);
-        assert!(admission.reserve().is_some());
-    }
-
-    #[test]
-    fn failed_start_drops_reservation_and_allows_next_attempt() {
-        let admission = VirtualDisplayAdmission::default();
-        {
-            let _attempt = admission
-                .reserve()
-                .expect("attempt reserves exclusive slot");
-            // The attempt exits before stream ownership is committed.
-        }
-        assert!(admission.reserve().is_some());
+    fn virtual_display_resize_policy_ranks_active_lan_then_active_wan_then_recency() {
+        let lan_focused = (
+            1920,
+            1200,
+            VirtualDisplaySubscriberRankFacts {
+                is_focused: true,
+                video_paused: false,
+                is_lan_direct: true,
+            },
+            100,
+        );
+        let phone_focused = (
+            1280,
+            800,
+            VirtualDisplaySubscriberRankFacts {
+                is_focused: true,
+                video_paused: false,
+                is_lan_direct: false,
+            },
+            200,
+        );
+        let lan_unfocused = (
+            1920,
+            1200,
+            VirtualDisplaySubscriberRankFacts {
+                is_focused: false,
+                video_paused: false,
+                is_lan_direct: true,
+            },
+            300,
+        );
+        // Active LAN beats active WAN even if WAN interacted more recently.
+        assert_eq!(
+            select_virtual_display_target_size(&[phone_focused, lan_focused]),
+            Some((1920, 1200))
+        );
+        // Active WAN beats unfocused background LAN!
+        assert_eq!(
+            select_virtual_display_target_size(&[lan_unfocused, phone_focused]),
+            Some((1280, 800))
+        );
+        // Between two equally ranked focused clients, more recently active wins.
+        let newer_phone = (1170, 2532, phone_focused.2, 500);
+        assert_eq!(
+            select_virtual_display_target_size(&[phone_focused, newer_phone]),
+            Some((1170, 2532))
+        );
     }
 
     #[test]

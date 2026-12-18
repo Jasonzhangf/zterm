@@ -61,7 +61,7 @@ fn capture_source(target: &RemoteWindowVideoTarget) -> Option<CaptureSource> {
 }
 
 use crate::virtual_display::{
-    create as create_virtual_display, parse_virtual_display_id, place_app_on_virtual_display,
+    parse_virtual_display_id, place_app_on_virtual_display,
     restore_pinned_apps_to_virtual_display,
 };
 
@@ -569,8 +569,8 @@ mod source_tests {
         assert_ne!(page.1 & 0x8000_0000, 0);
         assert_eq!(page, key(12,11,[4,1]));
         assert_ne!(page, key(11,13,[1,4]));
-        assert_ne!(page, key(11,12,[1,2]));
-        assert_ne!(page, key(12,11,[1,4]));
+        assert_eq!(page, key(11,12,[1,2]));
+        assert_eq!(page, key(12,11,[1,4]));
         assert_eq!(stage_page_key(&[window(11), window(12)], None), (STAGE_ATLAS_PID, 7));
     }
 
@@ -1153,9 +1153,10 @@ pub(crate) async fn handle_start_v2(
             }
         }
     }
-    let mut virtual_display = None;
-    let mut virtual_app_placements: Vec<crate::virtual_display::VirtualDisplayAppPlacementGuard> = Vec::new();
+    let mut virtual_display: Option<Arc<crate::virtual_display::VirtualDisplayLease>> = None;
+    let virtual_app_placements: Vec<crate::virtual_display::VirtualDisplayAppPlacementGuard> = Vec::new();
     let mut focused_app_override: Option<(i32, u32)> = None;
+    let mut requested_virtual_size: Option<(u32, u32)> = None;
     let (target_pid, target_window_id, target_display_id, display_bounds) = match source {
         Some(CaptureSource::Display(id)) => {
             if zterm_capture_vt::is_display_asleep(id) { zterm_capture_vt::wake_display_now(); }
@@ -1174,138 +1175,132 @@ pub(crate) async fn handle_start_v2(
             }
         }
         Some(CaptureSource::VirtualDisplay(width, height)) => {
-            let Some(permit) = state.virtual_display_admission.reserve() else {
-                reject_unavailable_source(&req, out_tx, "触控扩展屏正在使用中，请先停止该串流。");
-                return;
-            };
-            let result = tokio::task::spawn_blocking(move || {
-                create_virtual_display(width, height).map(|display| (display, permit))
-            }).await;
-            let owned = match result {
-                Ok(Ok(owned)) => owned,
-                Ok(Err(message)) => {
+            requested_virtual_size = Some((width, height));
+            let result = state.virtual_display_manager.acquire_or_create(width, height).await;
+            let (lease, reused) = match result {
+                Ok(acquired) => acquired,
+                Err(message) => {
                     reject_unavailable_source(&req, out_tx, message);
                     return;
                 }
-                Err(error) => {
-                    tracing::error!(%error, "virtual display creation task failed");
-                    reject_unavailable_source(&req, out_tx, "扩展屏创建任务中断。");
-                    return;
-                }
             };
-            let mut linux_virtual_browser_launched = false;
-            if let Some(adapted_target) = virtual_adapted_app {
-                #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-                if let VirtualAdaptedTarget::AutoLaunchBrowser = adapted_target {
-                    let preferred_bundle = req
-                        .selected_targets
-                        .first()
-                        .and_then(|t| t.video_target.app_bundle_id.clone());
-                    let disp_id = owned.0.display_id;
-                    let launched = tokio::task::spawn_blocking(move || {
-                        crate::browser_launch::launch_browser_on_linux_virtual_display(
-                            preferred_bundle.as_deref(),
-                            disp_id,
-                            width,
-                            height,
-                        )
-                    })
-                    .await;
-                    match launched {
-                        Ok(Ok(())) => {
-                            linux_virtual_browser_launched = true;
-                        }
-                        Ok(Err(message)) => {
-                            drop(owned);
-                            reject_unavailable_source(&req, out_tx, message);
-                            return;
-                        }
-                        Err(error) => {
-                            drop(owned);
-                            tracing::error!(%error, "linux virtual display browser launch failed");
-                            reject_unavailable_source(&req, out_tx, "虚拟适配屏浏览器启动任务中断。");
-                            return;
-                        }
-                    }
-                }
-                if !linux_virtual_browser_launched {
-                let (app_pid, app_wid) = match adapted_target {
-                    VirtualAdaptedTarget::Window { pid, id } => (pid, id),
-                    VirtualAdaptedTarget::AutoLaunchBrowser => {
+            if reused {
+                focused_app_override = lease.first_app_target();
+            } else {
+                let mut linux_virtual_browser_launched = false;
+                if let Some(adapted_target) = virtual_adapted_app {
+                    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+                    if let VirtualAdaptedTarget::AutoLaunchBrowser = adapted_target {
                         let preferred_bundle = req
                             .selected_targets
                             .first()
                             .and_then(|t| t.video_target.app_bundle_id.clone());
+                        let disp_id = lease.display_id();
                         let launched = tokio::task::spawn_blocking(move || {
-                            crate::browser_launch::ensure_and_discover_browser_window(
+                            crate::browser_launch::launch_browser_on_linux_virtual_display(
                                 preferred_bundle.as_deref(),
+                                disp_id,
+                                width,
+                                height,
                             )
                         })
                         .await;
-                        if let Ok(mut guard) = state.targets_cache.lock() {
-                            *guard = None;
-                        }
                         match launched {
-                            Ok(Ok(Some((pid, wid)))) => (pid, wid),
-                            Ok(Ok(None)) => {
-                                drop(owned);
-                                reject_unavailable_source(&req, out_tx, "主机不支持单窗口适配串流。");
-                                return;
+                            Ok(Ok(())) => {
+                                linux_virtual_browser_launched = true;
                             }
                             Ok(Err(message)) => {
-                                drop(owned);
+                                drop(lease);
                                 reject_unavailable_source(&req, out_tx, message);
                                 return;
                             }
                             Err(error) => {
-                                drop(owned);
-                                tracing::error!(%error, "virtual display browser auto-launch task failed");
-                                reject_unavailable_source(&req, out_tx, "浏览器自动启动任务中断。");
+                                drop(lease);
+                                tracing::error!(%error, "linux virtual display browser launch failed");
+                                reject_unavailable_source(&req, out_tx, "虚拟适配屏浏览器启动任务中断。");
                                 return;
                             }
                         }
                     }
-                };
-                let vbounds = owned.0.bounds;
-                let placed = tokio::task::spawn_blocking(move || {
-                    place_app_on_virtual_display(app_pid, app_wid, vbounds)
-                })
-                .await;
-                match placed {
-                    Ok(Ok(guard)) => {
-                        virtual_app_placements.push(guard);
-                        focused_app_override = Some((app_pid, app_wid));
-                    }
-                    Ok(Err(message)) => {
-                        drop(owned);
-                        reject_unavailable_source(&req, out_tx, message);
-                        return;
-                    }
-                    Err(error) => {
-                        drop(owned);
-                        tracing::error!(%error, "virtual display app placement task failed");
-                        reject_unavailable_source(&req, out_tx, "虚拟适配屏窗口放置任务中断。");
-                        return;
-                    }
-                }
-                }
-            } else {
-                let vbounds = owned.0.bounds;
-                if let Ok(guards) = tokio::task::spawn_blocking(move || {
-                    restore_pinned_apps_to_virtual_display(vbounds)
-                })
-                .await
-                {
-                    if focused_app_override.is_none() {
-                        if let Some(last) = guards.last() {
-                            focused_app_override = Some((last.pid(), last.window_id()));
+                    if !linux_virtual_browser_launched {
+                        let (app_pid, app_wid) = match adapted_target {
+                            VirtualAdaptedTarget::Window { pid, id } => (pid, id),
+                            VirtualAdaptedTarget::AutoLaunchBrowser => {
+                                let preferred_bundle = req
+                                    .selected_targets
+                                    .first()
+                                    .and_then(|t| t.video_target.app_bundle_id.clone());
+                                let launched = tokio::task::spawn_blocking(move || {
+                                    crate::browser_launch::ensure_and_discover_browser_window(
+                                        preferred_bundle.as_deref(),
+                                    )
+                                })
+                                .await;
+                                if let Ok(mut guard) = state.targets_cache.lock() {
+                                    *guard = None;
+                                }
+                                match launched {
+                                    Ok(Ok(Some((pid, wid)))) => (pid, wid),
+                                    Ok(Ok(None)) => {
+                                        drop(lease);
+                                        reject_unavailable_source(&req, out_tx, "主机不支持单窗口适配串流。");
+                                        return;
+                                    }
+                                    Ok(Err(message)) => {
+                                        drop(lease);
+                                        reject_unavailable_source(&req, out_tx, message);
+                                        return;
+                                    }
+                                    Err(error) => {
+                                        drop(lease);
+                                        tracing::error!(%error, "virtual display browser auto-launch task failed");
+                                        reject_unavailable_source(&req, out_tx, "浏览器自动启动任务中断。");
+                                        return;
+                                    }
+                                }
+                            }
+                        };
+                        let vbounds = lease.bounds();
+                        let placed = tokio::task::spawn_blocking(move || {
+                            place_app_on_virtual_display(app_pid, app_wid, vbounds)
+                        })
+                        .await;
+                        match placed {
+                            Ok(Ok(guard)) => {
+                                lease.add_app_placement(guard);
+                                focused_app_override = Some((app_pid, app_wid));
+                            }
+                            Ok(Err(message)) => {
+                                drop(lease);
+                                reject_unavailable_source(&req, out_tx, message);
+                                return;
+                            }
+                            Err(error) => {
+                                drop(lease);
+                                tracing::error!(%error, "virtual display app placement task failed");
+                                reject_unavailable_source(&req, out_tx, "虚拟适配屏窗口放置任务中断。");
+                                return;
+                            }
                         }
                     }
-                    virtual_app_placements.extend(guards);
+                } else {
+                    let vbounds = lease.bounds();
+                    if let Ok(guards) = tokio::task::spawn_blocking(move || {
+                        restore_pinned_apps_to_virtual_display(vbounds)
+                    })
+                    .await
+                    {
+                        if focused_app_override.is_none() {
+                            if let Some(last) = guards.last() {
+                                focused_app_override = Some((last.pid(), last.window_id()));
+                            }
+                        }
+                        lease.extend_app_placements(guards);
+                    }
                 }
             }
-            let resolved = (0, 0, owned.0.display_id, Some(owned.0.bounds));
-            virtual_display = Some(owned);
+            let resolved = (0, 0, lease.display_id(), Some(lease.bounds()));
+            virtual_display = Some(lease);
             resolved
         }
         Some(CaptureSource::AutoLaunchBrowser) => {
@@ -1396,27 +1391,28 @@ pub(crate) async fn handle_start_v2(
     // when both windows belong to the same PID. Its source is the exact SCWindow.
     let independent_candidate = candidate && !workspace && target_window_id > 0
         && effective_stage_targets.len() == 1 && use_stage && cfg!(target_os = "macos");
-    let (enc_pid, enc_wid) = if independent_candidate {
-        (crate::workspace_attempt::WINDOW_PID, target_window_id)
+    let (enc_pid, enc_wid, enc_display_id) = if virtual_display.is_some() {
+        (crate::encoder_pool::VIRTUAL_DISPLAY_ENCODER_PID, 0, 0)
+    } else if independent_candidate {
+        (crate::workspace_attempt::WINDOW_PID, target_window_id, target_display_id)
     } else if !effective_stage_targets.is_empty() && use_stage {
-        stage_page_key(&effective_stage_targets, atlas_plan.as_ref())
+        let (p, w) = stage_page_key(&effective_stage_targets, atlas_plan.as_ref());
+        (p, w, target_display_id)
     } else if effective_stage_targets.len() >= 2 {
         let mut h: u32 = 2166136261;
         for (p, w, _) in &effective_stage_targets {
             h = (h ^ (*p as u32)).wrapping_mul(16777619);
             h = (h ^ *w).wrapping_mul(16777619);
         }
-        (-(effective_stage_targets.len() as i32), h)
+        (-(effective_stage_targets.len() as i32), h, target_display_id)
     } else {
-        (target_pid, target_window_id)
+        (target_pid, target_window_id, target_display_id)
     };
     let encoder_key = EncoderKey {
         target_pid: enc_pid,
         target_window_id: enc_wid,
-        target_display_id,
+        target_display_id: enc_display_id,
         codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
-        relay_only,
-        lane,
     };
 
     // Host encoder budget gate: counts ONLY distinct hardware encoders (target_pid + window_id + codec).
@@ -1608,7 +1604,7 @@ pub(crate) async fn handle_start_v2(
                     }
                     if !workspace && !independent_candidate && active.encoder_key.target_pid == enc_pid
                         && active.encoder_key.target_window_id == enc_wid
-                        && active.encoder_key.target_display_id == target_display_id
+                        && active.encoder_key.target_display_id == enc_display_id
                     {
                         for target in &active.requested_windows {
                             shared_anchors.push(target.clone());
@@ -1827,7 +1823,7 @@ pub(crate) async fn handle_start_v2(
             for active in guard.values_mut() {
                 if active.encoder_key.target_pid == enc_pid
                     && active.encoder_key.target_window_id == enc_wid
-                    && active.encoder_key.target_display_id == target_display_id
+                    && active.encoder_key.target_display_id == enc_display_id
                 {
                     if let Some((px, py, pw, ph)) = active.crop_rect {
                         if (px - rx).abs() > 1.0
@@ -1866,7 +1862,7 @@ pub(crate) async fn handle_start_v2(
                 .filter(|(k, _)| {
                     k.target_pid == enc_pid
                         && k.target_window_id == enc_wid
-                        && k.target_display_id == target_display_id
+                        && k.target_display_id == enc_display_id
                 })
                 .map(|(_, c)| Arc::clone(c))
                 .collect()
@@ -2219,6 +2215,15 @@ pub(crate) async fn handle_start_v2(
                 }
             }
         }
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let initial_network_tier = if relay_only {
+            crate::encoder_pool::SubscriberNetworkTier::Relay
+        } else {
+            crate::encoder_pool::SubscriberNetworkTier::WanDirect
+        };
         guard.insert(
             req.stream_id.clone(),
             ActiveStreamOwner {
@@ -2243,6 +2248,10 @@ pub(crate) async fn handle_start_v2(
                 target_id: target_id.clone(),
                 target_title,
                 relay_only,
+                network_tier: initial_network_tier,
+                quality_lane: lane,
+                requested_virtual_size,
+                last_active_ms: if claim { now_ms } else { 0 },
                 canvas_width: canvas_w,
                 canvas_height: canvas_h,
                 is_focused: claim,
@@ -2387,6 +2396,22 @@ pub(crate) async fn handle_start_v2(
                     );
                     if s == RTCPeerConnectionState::Connected {
                         disconnect_seq.fetch_add(1, Ordering::Relaxed);
+                        let is_lan = webrtc.is_lan_direct();
+                        let is_relay = webrtc.is_relay_pair();
+                        let tier = if is_lan {
+                            crate::encoder_pool::SubscriberNetworkTier::LanDirect
+                        } else if is_relay || relay_only {
+                            crate::encoder_pool::SubscriberNetworkTier::Relay
+                        } else {
+                            crate::encoder_pool::SubscriberNetworkTier::WanDirect
+                        };
+                        {
+                            let mut guard = state_clone.active_streams.lock().await;
+                            if let Some(active) = guard.get_mut(&stream_id).filter(|a| a.epoch == epoch) {
+                                active.network_tier = tier;
+                            }
+                        }
+                        reconcile_shared_encoder(encoder_key, &state_clone).await;
                         let webrtc_delayed = Arc::clone(&webrtc);
                         tokio::spawn(async move {
                             tokio::time::sleep(std::time::Duration::from_millis(400)).await;

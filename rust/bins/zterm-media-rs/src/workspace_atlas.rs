@@ -255,9 +255,15 @@ impl Plan {
     }
 
     pub(crate) fn key(&self) -> (i32, u32) {
+        let mut members: Vec<(i32, u32)> = self
+            .0
+            .iter()
+            .map(|(_, (pid, wid, _))| (*pid, *wid))
+            .collect();
+        members.sort_unstable();
         let mut h: u32 = 2166136261;
-        for ((number, _, _), (pid, wid, _)) in &self.0 {
-            for value in [*number as u32, *pid as u32, *wid] {
+        for (pid, wid) in members {
+            for value in [pid as u32, wid] {
                 h = (h ^ value).wrapping_mul(16777619);
             }
         }
@@ -598,5 +604,18 @@ mod tests {
             assert!((atlas.canvas.0 as u64) * (atlas.canvas.1 as u64) <= MAX_ATLAS_PIXELS);
             assert_eq!(atlas.tiles.len(), count as usize);
         }
+    }
+
+    #[test]
+    fn same_window_set_produces_identical_encoder_key_regardless_of_slot_numbers() {
+        let slots = [source(1), source(2), source(3)];
+        let catalog = readback(&slots);
+        let targets: Vec<_> = slots
+            .iter()
+            .map(|s| (s.pid, s.window_id, s.target_id.clone()))
+            .collect();
+        let mac_plan = prepare(&catalog, &targets[0], &targets, &[1, 2, 3]).unwrap();
+        let phone_plan = prepare(&catalog, &targets[1], &[targets[2].clone(), targets[0].clone(), targets[1].clone()], &[4, 1, 2]).unwrap();
+        assert_eq!(mac_plan.key(), phone_plan.key());
     }
 }

@@ -201,7 +201,7 @@ describe('MacRemoteWindowClient', () => {
     expect(startReq?.payload?.videoProfile).toMatchObject({
       maxCaptureWidth: 3840,
       maxCaptureHeight: 2160,
-      maxBitrateBps: 3_000_000,
+      maxBitrateBps: 4_074_074,
       preferredCodec: 'h264',
       keyframeIntervalSec: 12,
     });
@@ -212,7 +212,7 @@ describe('MacRemoteWindowClient', () => {
     expect(qualityReq?.payload?.videoProfile).toMatchObject({
       maxCaptureWidth: 3840,
       maxCaptureHeight: 2160,
-      maxBitrateBps: 4_000_000,
+      maxBitrateBps: 5_432_099,
       preferredCodec: 'h264',
       keyframeIntervalSec: 15,
     });
@@ -533,7 +533,7 @@ describe('MacRemoteWindowClient', () => {
         payload: { message: 'daemon restart' },
       });
       vi.advanceTimersByTime(500);
-      expect(getStartPolicies()).toEqual(['all', 'all', 'all']);
+      expect(getStartPolicies()).toEqual(['all', 'all', 'relay']);
 
       const getStartRequests = () =>
         sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');
@@ -886,5 +886,165 @@ describe('MacRemoteWindowClient', () => {
     expect(client.getSnapshot().phase).toBe('stopped');
     expect(client.getSnapshot().streamId).toBeNull();
     client.dispose();
+  });
+
+  it('surfaces selectable encoder conflict dialog on remote_window_encoder_budget_exceeded and retries with evictStreamId', () => {
+    vi.useFakeTimers();
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    let onServerMessage: ((msg: BridgeServerMessage) => void) | null = null;
+    const client = new MacRemoteWindowClient({
+      sendRawJson: (msg) => {
+        sent.push(msg as { type: string; payload?: Record<string, unknown> });
+        return true;
+      },
+      onServerMessage: (h) => {
+        onServerMessage = h;
+        return () => {
+          onServerMessage = null;
+        };
+      },
+      getState: () => ({ connection: { status: 'connected' } }),
+      subscribe: () => () => {},
+    });
+
+    try {
+      const target = makeTarget('display:1', 'desktop');
+      client.startStream(target, { width: 1280, height: 800 });
+      const failedStreamId = client.getSnapshot().streamId!;
+
+      onServerMessage!({
+        type: 'remote-window-error',
+        payload: {
+          requestId: 'req-conflict',
+          streamId: failedStreamId,
+          code: 'remote_window_encoder_budget_exceeded',
+          message: '硬件编码器已满',
+          maxEncoders: 2,
+          activeStreams: [
+            {
+              streamId: 'old-stream-1',
+              targetId: 'display:2',
+              targetTitle: 'Side Monitor',
+              width: 1920,
+              height: 1080,
+              subscriberCount: 1,
+              isDesktop: true,
+            },
+          ],
+        },
+      } as unknown as BridgeServerMessage);
+
+      expect(client.getSnapshot().phase).toBe('error');
+      expect(client.getSnapshot().encoderConflict).toMatchObject({
+        failedStreamId,
+        maxEncoders: 2,
+        message: '硬件编码器已满',
+      });
+
+      const beforeAdvance = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').length;
+      vi.advanceTimersByTime(5000);
+      expect(sent.filter((m) => m.type === 'remote-window-stream-start-v2-request')).toHaveLength(beforeAdvance);
+
+      client.resolveEncoderConflictByEvicting('old-stream-1', { width: 1280, height: 800 });
+      expect(client.getSnapshot().encoderConflict).toBeNull();
+      const latestStart = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').at(-1);
+      expect(latestStart?.payload?.evictStreamId).toBe('old-stream-1');
+    } finally {
+      client.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('requests compact keyframe on decoder stall then triggers takeover reconnect when framesDecoded stays frozen', async () => {
+    vi.useFakeTimers();
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    const dcSent: string[] = [];
+    let onServerMessage: ((msg: BridgeServerMessage) => void) | null = null;
+    let onTrack: ((ev: { receiver: { playoutDelayHint?: number; jitterBufferTarget?: number }; streams: Array<{ getTracks: () => unknown[] }>; track: { kind: string } }) => void) | null = null;
+    const channel = {
+      label: 'zterm-input',
+      readyState: 'open',
+      bufferedAmount: 0,
+      send: (d: unknown) => { dcSent.push(String(d)); },
+      close: () => {},
+      onopen: null as (() => void) | null,
+      onclose: null as (() => void) | null,
+      onmessage: null as (() => void) | null,
+    };
+    const videoReceiver = { track: { kind: 'video' }, playoutDelayHint: undefined as number | undefined, jitterBufferTarget: undefined as number | undefined };
+    let packetsRecv = 10;
+    let pliCount = 0;
+    const peer = {
+      connectionState: 'connected',
+      iceConnectionState: 'connected',
+      ondatachannel: null as ((ev: { channel: typeof channel }) => void) | null,
+      oniceconnectionstatechange: null as (() => void) | null,
+      onconnectionstatechange: null as (() => void) | null,
+      createDataChannel: () => channel,
+      addTransceiver: () => {},
+      close: vi.fn(),
+      getTransceivers: () => [],
+      getReceivers: () => [videoReceiver],
+      getStats: async () => {
+        packetsRecv += 100;
+        pliCount += 1;
+        return new Map<string, Record<string, unknown>>([
+          ['in1', { type: 'inbound-rtp', kind: 'video', bytesReceived: packetsRecv * 1000, packetsLost: 0, packetsReceived: packetsRecv, freezeCount: 0, pliCount, framesDecoded: 10, framesPerSecond: 0 }],
+          ['tr1', { type: 'transport', selectedCandidatePairId: 'cp1' }],
+          ['cp1', { type: 'candidate-pair', selected: true, state: 'succeeded', currentRoundTripTime: 0.04, localCandidateId: 'lc1' }],
+          ['lc1', { type: 'local-candidate', ip: '100.66.1.82', candidateType: 'host' }],
+        ]);
+      },
+      setRemoteDescription: async () => {},
+      createAnswer: async () => ({ type: 'answer', sdp: 'v=0\r\n' }),
+      setLocalDescription: async () => {},
+      set onicecandidate(_fn: unknown) {},
+      set ontrack(fn: typeof onTrack) { onTrack = fn; },
+    };
+    vi.stubGlobal('RTCPeerConnection', class { constructor() { return peer; } });
+    vi.stubGlobal('MediaStream', class { constructor(tracks: unknown[]) { return { getTracks: () => tracks }; } });
+
+    const client = new MacRemoteWindowClient({
+      sendRawJson: (msg) => {
+        sent.push(msg as { type: string; payload?: Record<string, unknown> });
+        return true;
+      },
+      onServerMessage: (h) => { onServerMessage = h; return () => { onServerMessage = null; }; },
+      getState: () => ({ connection: { status: 'connected' } }),
+      subscribe: () => () => {},
+    });
+
+    try {
+      client.startStream(makeTarget('display:1', 'desktop'), { width: 1280, height: 800 });
+      const streamId = client.getSnapshot().streamId!;
+      await onServerMessage?.({
+        type: 'remote-window-stream-offer-v2',
+        payload: { requestId: 'r1', streamId, mediaPlanVersion: 2, offer: { type: 'offer', sdp: 'v=0\r\n' } },
+      } as unknown as BridgeServerMessage);
+      peer.ondatachannel?.({ channel });
+      onTrack?.({ receiver: videoReceiver, streams: [{ getTracks: () => [] }], track: { kind: 'video' } });
+
+      // Tick 1 establishes baseline framesDecoded=10; Tick 2 observes; Tick 3 sends compact keyframe
+      await vi.advanceTimersByTimeAsync(1100);
+      await client.getNetworkStats();
+      await vi.advanceTimersByTimeAsync(1100);
+      await client.getNetworkStats();
+      await vi.advanceTimersByTimeAsync(1100);
+      await client.getNetworkStats();
+      expect(dcSent).toContain('zterm-media-v1:keyframe');
+
+      const startCountBefore = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').length;
+      await vi.advanceTimersByTimeAsync(1100);
+      await client.getNetworkStats();
+      await vi.advanceTimersByTimeAsync(1100);
+      await client.getNetworkStats();
+      const startReqs = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(startReqs.length).toBeGreaterThan(startCountBefore);
+      expect(startReqs.at(-1)?.payload?.takeover).toBe(true);
+    } finally {
+      client.dispose();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });

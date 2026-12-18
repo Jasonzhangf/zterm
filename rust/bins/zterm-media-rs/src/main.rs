@@ -198,7 +198,8 @@ async fn main() -> anyhow::Result<()> {
         last_written_clipboard_sig: std::sync::Mutex::new(None),
         last_written_clipboard_change_count: std::sync::Mutex::new(None),
         targets_cache: std::sync::Mutex::new(None),
-        virtual_display_admission: Default::default(),
+        virtual_display_manager: Default::default(),
+        virtual_display_resize_gate: Mutex::new(()),
         input: InputExecutor::spawn(),
         vmic: VirtualMicManager::new(),
         audio_subscribers: Arc::new(std::sync::Mutex::new(HashMap::new())),
@@ -496,7 +497,9 @@ async fn collect_active_encoder_groups(
     for ((enc_pid, enc_wid, enc_disp), mut entries) in grouped {
         entries.sort_by(|a, b| a.0.cmp(b.0));
         let Some((_, rep)) = entries.first().copied() else { continue };
-        let is_display = enc_disp > 0 || (enc_pid == 0 && enc_wid == 0);
+        let is_display = enc_disp > 0
+            || (enc_pid == 0 && enc_wid == 0)
+            || enc_pid == encoder_pool::VIRTUAL_DISPLAY_ENCODER_PID;
         let is_group = !is_display
             && (rep.workspace_atlas.is_some()
                 || rep.requested_windows.len() >= 2
@@ -617,6 +620,11 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
                     "targetPid": active.encoder_key.target_pid,
                     "targetWindowId": active.encoder_key.target_window_id,
                     "tier": encoder_pool::classify_encoding_tier(active.demand.bitrate_bps, active.relay_only).as_str(),
+                    "networkTier": match active.network_tier {
+                        encoder_pool::SubscriberNetworkTier::LanDirect => "lan",
+                        encoder_pool::SubscriberNetworkTier::WanDirect => "wan",
+                        encoder_pool::SubscriberNetworkTier::Relay => "relay",
+                    },
                     "relayOnly": active.relay_only,
                     "bitrateBps": effective_bps,
                     "fps": active.demand.fps,
@@ -859,7 +867,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     let game_mode = q.video_profile.game_mode.unwrap_or(false);
                     let is_smooth = q.video_profile.preference.eq_ignore_ascii_case("smooth");
                     let high_fps_or_game = game_mode || q.video_profile.max_frame_rate_fps > 60;
-                    let mut resumed_stream = false;
+                    let resumed_stream;
                     let mut keyframe_op = QualityKeyframeOp::KeepGop;
                     let mut live_resize_info: Option<(encoder_pool::EncoderKey, u32, u32)> = None;
                     let encoder_key = {
@@ -901,9 +909,21 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 ),
                                 game_mode,
                             };
+                            let prev_paused = active.video_paused;
                             active.demand = demand;
                             active.video_paused = paused;
+                            active.quality_lane = encoder_pool::classify_encoder_quality_lane(
+                                active.relay_only,
+                                is_smooth,
+                                demand.bitrate_bps,
+                            );
                             resumed_stream = active.webrtc.set_video_paused(paused);
+                            if resumed_stream || (prev_paused && !paused) {
+                                active.last_active_ms = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .map(|d| d.as_millis() as u64)
+                                    .unwrap_or(0);
+                            }
                             keyframe_op = resolve_quality_keyframe_op(
                                 resumed_stream,
                                 prev_bitrate_bps,
@@ -1050,16 +1070,27 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     use workspace_access::{Action, Resource};
                     if msg_type == "remote-window-stream-update-focus"
                         && target_pid == 0
-                        && (old_key.target_display_id != 0 || old_key.target_pid == 0 || is_display_target)
+                        && (old_key.target_display_id != 0
+                            || old_key.target_pid == 0
+                            || old_key.target_pid == encoder_pool::VIRTUAL_DISPLAY_ENCODER_PID
+                            || is_display_target)
                     {
                         if let Err(denied) = session.check(Action::Focus, Resource::Display) {
                             reason = denied;
                         } else {
+                            let now_ms = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_millis() as u64)
+                                .unwrap_or(0);
                             {
                                 let mut guard = state.active_streams.lock().await;
                                 for (sid, active) in guard.iter_mut() {
                                     if active.owner_conn_id == conn_id {
-                                        active.is_focused = sid == &stream_id;
+                                        let is_target = sid == &stream_id;
+                                        active.is_focused = is_target;
+                                        if is_target {
+                                            active.last_active_ms = now_ms;
+                                        }
                                     }
                                 }
                             }
@@ -1111,6 +1142,10 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             }
                         };
                         if focus_ok {
+                            let now_ms = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_millis() as u64)
+                                .unwrap_or(0);
                             let mut guard = state.active_streams.lock().await;
                             for (sid, active) in guard.iter_mut() {
                                 if active.owner_conn_id == conn_id {
@@ -1121,6 +1156,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 active.focused_pid = target_pid;
                                 active.focused_window_id = target_window_id;
                                 active.is_focused = true;
+                                active.last_active_ms = now_ms;
                                 if !target_id.is_empty() {
                                     active.target_id = target_id.clone();
                                 }
@@ -1155,8 +1191,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             target_window_id: target_pid as u32,
                             target_display_id: 0,
                             codec_id: old_key.codec_id,
-                            relay_only: old_key.relay_only,
-                            lane: old_key.lane,
                         };
                         let available = {
                             let pool = state.shared_encoders.lock().await;
@@ -1270,8 +1304,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             target_window_id: 0,
                             target_display_id: 0,
                             codec_id: old_key.codec_id,
-                            relay_only: old_key.relay_only,
-                            lane: old_key.lane,
                         };
                         let cap_opt = {
                             let mut encoders = state.shared_encoders.lock().await;
@@ -1322,8 +1354,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         target_window_id,
                         target_display_id: 0,
                         codec_id: old_key.codec_id,
-                        relay_only: old_key.relay_only,
-                        lane: old_key.lane,
                     };
                     let mut evicted_captures = Vec::new();
                     let cap_opt = {
@@ -1891,7 +1921,10 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             .filter(|active| active.owner_conn_id == conn_id)
                             .and_then(|active| {
                                 active
-                                    .display_bounds
+                                    ._virtual_display
+                                    .as_ref()
+                                    .map(|v| v.bounds())
+                                    .or(active.display_bounds)
                                     .map(|bounds| (bounds, active._virtual_display.is_some()))
                             })
                     };
@@ -1929,14 +1962,18 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             if let Some(guard) = maybe_guard {
                                 let mut active_guard = state_clone.active_streams.lock().await;
                                 if let Some(active) = active_guard.get_mut(&stream_id) {
-                                    let already_tracked = active
-                                        ._virtual_app_placements
-                                        .iter()
-                                        .any(|g| g.pid() == guard.pid() && g.window_id() == guard.window_id());
-                                    if !already_tracked {
-                                        active._virtual_app_placements.push(guard);
+                                    if let Some(ref lease) = active._virtual_display {
+                                        lease.add_app_placement(guard);
                                     } else {
-                                        std::mem::forget(guard);
+                                        let already_tracked = active
+                                            ._virtual_app_placements
+                                            .iter()
+                                            .any(|g| g.pid() == guard.pid() && g.window_id() == guard.window_id());
+                                        if !already_tracked {
+                                            active._virtual_app_placements.push(guard);
+                                        } else {
+                                            std::mem::forget(guard);
+                                        }
                                     }
                                 }
                             }

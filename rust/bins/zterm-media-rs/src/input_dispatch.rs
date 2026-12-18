@@ -415,7 +415,7 @@ async fn dispatch_input(
                 | Pointer { x, y, normalized_x, normalized_y, .. }
                 | Scroll { x, y, normalized_x, normalized_y, .. } => {
                     let Some((nx,ny)) = crate::workspace_atlas::local_point(slot, *normalized_x, *normalized_y) else {
-                        tracing::warn!(
+                        tracing::debug!(
                             stream_id = %input_payload.stream_id,
                             target_id = %input_payload.target_id,
                             normalized_x = *normalized_x,
@@ -581,13 +581,26 @@ async fn dispatch_input(
                     DesktopClickFocusAction::ClearCacheAndFocusDesktopOnly
                     | DesktopClickFocusAction::ActivateHitWindow => {
                         clear_last_focus_cache();
+                        let mut focused_key = None;
+                        let now_ms = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0);
                         {
                             let mut guard = state.active_streams.lock().await;
                             for (sid, active) in guard.iter_mut() {
                                 if active.owner_conn_id == conn_id {
-                                    active.is_focused = sid == &input_payload.stream_id;
+                                    let is_target = sid == &input_payload.stream_id;
+                                    active.is_focused = is_target;
+                                    if is_target {
+                                        active.last_active_ms = now_ms;
+                                        focused_key = Some(active.encoder_key);
+                                    }
                                 }
                             }
+                        }
+                        if let Some(key) = focused_key {
+                            crate::encoder_pool::reconcile_shared_encoder(key, state).await;
                         }
                         if hit_differs {
                             if let Some((hp, hw)) = hit {

@@ -487,6 +487,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     occupied: false,
     error: '',
     hostUnlock: null,
+    encoderConflict: null,
   });
   const {
     autoSyncClipboard,
@@ -3055,7 +3056,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
               </div>
             );
           }
-          if (!snapshot.hostUnlock?.required && (snapshot.phase === 'streaming' || !recoveryOverlayReady)) return null;
+          if (!snapshot.hostUnlock?.required && !snapshot.encoderConflict && (snapshot.phase === 'streaming' || !recoveryOverlayReady)) return null;
           return (
           <div
             style={{
@@ -3075,6 +3076,76 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             <div style={{ fontSize: 14, fontWeight: 600 }}>
               {resolveMacStageRecoveryBanner(snapshot.phase, snapshot.error)}
             </div>
+            {snapshot.encoderConflict ? (
+              <div
+                data-testid="mac-encoder-conflict-card"
+                onPointerDown={(e) => e.stopPropagation()}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  width: 340,
+                  maxWidth: '90%',
+                  padding: 12,
+                  borderRadius: 10,
+                  border: '1px solid rgba(148, 163, 184, 0.28)',
+                  background: 'rgba(15, 23, 42, 0.92)',
+                }}
+              >
+                <div style={{ fontSize: 12, color: '#cbd5e1' }}>
+                  {`主机当前硬件编码器已达上限 (${snapshot.encoderConflict.maxEncoders})，请选择需要释放的活动串流后继续：`}
+                </div>
+                {snapshot.encoderConflict.activeStreams.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
+                    {snapshot.encoderConflict.activeStreams.map((stream) => (
+                      <div
+                        key={stream.streamId}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          padding: '6px 8px',
+                          borderRadius: 6,
+                          background: 'rgba(30, 41, 59, 0.9)',
+                          border: '1px solid rgba(148, 163, 184, 0.2)',
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {stream.targetTitle || stream.targetId}
+                          </div>
+                          <div style={{ fontSize: 11, color: '#94a3b8' }}>
+                            {stream.width > 0 && stream.height > 0 ? `${stream.width}x${stream.height}` : (stream.isDesktop ? '桌面' : '窗口')}
+                            {stream.subscriberCount > 1 ? ` · ${stream.subscriberCount} 订阅` : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="mac-primary-button"
+                          data-testid={`mac-evict-stream-${stream.streamId}`}
+                          onClick={() => clientRef.current?.resolveEncoderConflictByEvicting(stream.streamId, getSurfaceSize())}
+                        >
+                          释放并切换
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 12, color: '#94a3b8' }}>暂无可列出的活动串流，可尝试刷新或重试。</div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid="mac-encoder-conflict-dismiss"
+                    onClick={() => clientRef.current?.dismissEncoderConflict()}
+                  >
+                    取消
+                  </button>
+                </div>
+              </div>
+            ) : null}
             {snapshot.hostUnlock?.required && snapshot.hostUnlock.supported ? (
               <form
                 data-testid="mac-remote-unlock-card"

@@ -40,6 +40,7 @@ import {
   enabledNetworkRouteOperations,
   enabledRemoteWindowStreamOperations,
   evaluateFrameDispatchTable,
+  evaluateMediaStallRecovery,
   extractWebRtcStatsSnapshot,
   resolveActiveWebRtcCandidatePair,
   resolveWebRtcDataChannelRole,
@@ -88,6 +89,7 @@ import {
   type RemoteWindowLossAttribution,
   type RemoteWindowQualityPreset,
   type RemoteWindowActiveEncoderGroup,
+  type RemoteWindowActiveEncoderStreamSummary,
   type RemoteWindowStreamAnswerV2Payload,
   type RemoteWindowStreamStartRequestV2Payload,
   type RemoteWindowStreamTargetManifest,
@@ -249,6 +251,12 @@ export interface MacRemoteWindowHostUnlockState {
   pending: boolean;
   feedback: string;
 }
+export interface MacRemoteWindowEncoderConflictState {
+  failedStreamId: string;
+  maxEncoders: number;
+  activeStreams: RemoteWindowActiveEncoderStreamSummary[];
+  message: string;
+}
 export interface MacRemoteWindowSessionSnapshot {
   phase: 'idle' | 'loading-targets' | 'connecting' | 'streaming' | 'stopping' | 'cleanup-pending' | 'stopped' | 'error';
   targets: RemoteWindowStreamTargetManifest[];
@@ -280,6 +288,7 @@ export interface MacRemoteWindowSessionSnapshot {
   occupied: boolean;
   error: string;
   hostUnlock: MacRemoteWindowHostUnlockState | null;
+  encoderConflict: MacRemoteWindowEncoderConflictState | null;
 }
 export interface MacRemoteWindowTransportPort {
   sendRawJson: (message: unknown) => boolean;
@@ -409,6 +418,8 @@ export class MacRemoteWindowClient {
   private prevPacketsRecv = 0;
   private prevFreezeCount = 0;
   private prevPliCount = 0;
+  private prevFramesDecoded = 0;
+  private decoderStallTicks = 0;
   private abrState: RemoteWindowAbrState = createRemoteWindowAbrState();
   /** Single immutable FSM memory owner for all connection/route decisions. */
   private routeMemory: NetworkRouteMemory = createInitialNetworkRouteMemory('auto');
@@ -474,6 +485,7 @@ export class MacRemoteWindowClient {
       occupied: false,
       error: '',
       hostUnlock: null,
+      encoderConflict: null,
     };
   })();
   constructor(
@@ -519,9 +531,11 @@ export class MacRemoteWindowClient {
     this.prevPacketsRecv = 0;
     this.prevFreezeCount = 0;
     this.prevPliCount = 0;
+    this.prevFramesDecoded = 0;
+    this.decoderStallTicks = 0;
   }
   private resetPendingStreamSnapshot(phase: MacRemoteWindowSessionSnapshot['phase']) {
-    this.setSnapshot({ phase, streamId: null, mediaStream: null, occupied: false, error: '' });
+    this.setSnapshot({ phase, streamId: null, mediaStream: null, occupied: false, error: '', encoderConflict: null });
   }
 
   private clearPendingLocalCandidateTimers() {
@@ -866,6 +880,7 @@ export class MacRemoteWindowClient {
       selectedTargets?: RemoteWindowStreamTargetManifest[];
       fullscreenApp?: boolean;
       preserveAutoRouteOverride?: boolean;
+      evictStreamId?: string;
     },
   ) {
     const startOps = enabledRemoteWindowStreamOperations(this.streamMemory, { nowMs: Date.now(), hasTarget: true });
@@ -991,6 +1006,7 @@ export class MacRemoteWindowClient {
       mediaStream: null,
       occupied: false,
       error: '',
+      encoderConflict: null,
     });
     const iceServers = this.transport.getIceServers?.(effectiveRoutePolicy) ?? [];
     const iceTransportPolicy = deriveIceTransportPolicy(this.routeMemory);
@@ -999,6 +1015,7 @@ export class MacRemoteWindowClient {
       streamId,
       clientInstanceId: this.clientInstanceId,
       ...(options?.takeover ? { takeover: true } : {}),
+      ...(options?.evictStreamId ? { evictStreamId: options.evictStreamId } : {}),
       purpose: 'focus',
       mediaPlan: 'single-focus',
       mediaPlanVersion: 2,
@@ -1225,6 +1242,7 @@ export class MacRemoteWindowClient {
         packetsRecv,
         freezeCount,
         pliCount,
+        framesDecoded,
         fps,
         candidates,
       } = extracted;
@@ -1247,7 +1265,9 @@ export class MacRemoteWindowClient {
       const deltaRecv = this.prevStatsAtMs > 0 ? Math.max(0, packetsRecv - this.prevPacketsRecv) : 0;
       const freezeDelta = this.prevStatsAtMs > 0 ? Math.max(0, freezeCount - this.prevFreezeCount) : 0;
       const pliDelta = this.prevStatsAtMs > 0 ? Math.max(0, pliCount - this.prevPliCount) : 0;
+      const framesDecodedDelta = this.prevStatsAtMs > 0 ? Math.max(0, framesDecoded - this.prevFramesDecoded) : 0;
       const packetLossPct = deltaLost + deltaRecv > 0 ? Number(((deltaLost * 100) / (deltaLost + deltaRecv)).toFixed(2)) : 0;
+      const hasPrevStats = this.prevStatsAtMs > 0;
       this.prevStatsAtMs = nowMs;
       this.prevBytesRecv = bytesRecv;
       this.prevBytesSent = bytesSent;
@@ -1255,6 +1275,7 @@ export class MacRemoteWindowClient {
       this.prevPacketsRecv = packetsRecv;
       this.prevFreezeCount = freezeCount;
       this.prevPliCount = pliCount;
+      this.prevFramesDecoded = framesDecoded;
       const localCand = localCandidateId ? candidates.get(localCandidateId) : undefined;
       const remoteCand = remoteCandidateId ? candidates.get(remoteCandidateId) : undefined;
       const localIp = localCand?.address ?? localCand?.ip ?? null;
@@ -1272,7 +1293,39 @@ export class MacRemoteWindowClient {
       if (pathLabel && pathLabel !== prevPathLabel) {
         this.applyDetectedPlayoutBuffer();
       }
-      this.maybeAdaptBitrateForNetwork(packetLossPct, rttMs, freezeDelta, pliDelta, downlinkBps);
+      const stallDecision = hasPrevStats && this.snapshot.phase === 'streaming'
+        ? evaluateMediaStallRecovery({
+            framesDecodedDelta,
+            pliDelta,
+            freezeDelta,
+            stalledTicks: this.decoderStallTicks,
+          })
+        : { action: 'Observe' as const, nextStalledTicks: 0, mediaStalled: false };
+      this.decoderStallTicks = stallDecision.nextStalledTicks;
+      if (stallDecision.action === 'RequestLowBitrateKeyframe') {
+        try {
+          if (this.inputChannel?.readyState === 'open') {
+            this.inputChannel.send('zterm-media-v1:keyframe');
+          }
+        } catch {
+          // ignore transient datachannel send error while requesting recovery IDR
+        }
+      } else if (stallDecision.action === 'ReconnectTakeover' && this.snapshot.activeTarget) {
+        this.decoderStallTicks = 0;
+        this.recordHistory('mode', '画面解码停滞，自动无感重建连接');
+        this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
+          takeover: true,
+          preserveAutoRouteOverride: true,
+        });
+      }
+      this.maybeAdaptBitrateForNetwork(
+        packetLossPct,
+        rttMs,
+        freezeDelta,
+        pliDelta,
+        downlinkBps,
+        stallDecision.mediaStalled,
+      );
       const snapshotStats = {
         downlinkBps,
         uplinkBps,
@@ -1310,6 +1363,7 @@ export class MacRemoteWindowClient {
     freezeDelta = 0,
     pliDelta = 0,
     receivedBitrateBps: number | null = null,
+    decoderStalled = false,
   ) {
     const { streamId, activeTarget } = this.snapshot;
     if (!streamId || !activeTarget || this.snapshot.phase !== 'streaming') {
@@ -1344,7 +1398,7 @@ export class MacRemoteWindowClient {
       lossPct: packetLossPct,
       bandwidthBps: receivedBitrateBps ?? result.nextBitrateBps,
       routeDegraded: result.lossAttribution === 'route-degraded',
-      mediaStalled: (receivedBitrateBps ?? 0) <= 0 && (pliDelta > 0 || freezeDelta > 0),
+      mediaStalled: decoderStalled || ((receivedBitrateBps ?? 0) <= 0 && (pliDelta > 0 || freezeDelta > 0)),
     });
     if (routePlan?.restartStream) {
       this.recordHistory('mode', routePlan.reason);
@@ -1573,6 +1627,7 @@ export class MacRemoteWindowClient {
       phase: this.snapshot.targets.length > 0 ? 'idle' : this.snapshot.phase,
       streamId: null,
       mediaStream: null,
+      encoderConflict: null,
     });
   }
   dispose() {
@@ -1757,7 +1812,7 @@ export class MacRemoteWindowClient {
             this.dispatchRouteEvent({ type: 'ICE_CONNECTED', path: { kind: classifyPathKindFromLabel(pathLabel), label: pathLabel } });
             if (this.retryTimer !== null) { clearTimeout(this.retryTimer); this.retryTimer = null; }
             this.clearWatchdogTimers();
-            this.setSnapshot({ phase: 'streaming', mediaStream: stream, occupied: false, error: '' });
+            this.setSnapshot({ phase: 'streaming', mediaStream: stream, occupied: false, error: '', encoderConflict: null });
             this.startGamepadPolling();
           };
           pc.oniceconnectionstatechange = () => {
@@ -1945,6 +2000,37 @@ export class MacRemoteWindowClient {
           this.recordHistory('error', message);
           return;
         }
+        if (typed.payload?.code === 'remote_window_encoder_budget_exceeded') {
+          if (
+            typed.payload.streamId &&
+            this.snapshot.streamId &&
+            typed.payload.streamId !== this.snapshot.streamId
+          ) {
+            return;
+          }
+          const rawActive = Array.isArray(typed.payload.activeStreams)
+            ? (typed.payload.activeStreams as RemoteWindowActiveEncoderStreamSummary[])
+            : [];
+          const maxEncoders = Number(typed.payload.maxEncoders ?? 1) || 1;
+          const failedStreamId = String(typed.payload.streamId || this.snapshot.streamId || '');
+          this.clearRecoveryTimers();
+          this.closePeerTransport();
+          this.setSnapshot({
+            phase: 'error',
+            streamId: null,
+            mediaStream: null,
+            occupied: false,
+            error: message,
+            encoderConflict: {
+              failedStreamId,
+              maxEncoders,
+              activeStreams: rawActive,
+              message,
+            },
+          });
+          this.recordHistory('error', message);
+          return;
+        }
         if (typed.payload?.code === 'remote_window_source_unavailable') {
           if (!this.startRequestId || typed.payload.requestId !== this.startRequestId || typed.payload.streamId !== this.snapshot.streamId) return;
           this.stopStream(false);
@@ -1959,6 +2045,25 @@ export class MacRemoteWindowClient {
   ];
   private async handleServerMessage(msg: BridgeServerMessage) {
     await evaluateFrameDispatchTable(this.serverDispatchTable, msg as { type: string; payload?: Record<string, unknown> });
+  }
+
+  public resolveEncoderConflictByEvicting(
+    evictStreamId: string,
+    surfaceSize: { width: number; height: number },
+  ) {
+    const target = this.snapshot.activeTarget;
+    const selectedTargets = this.snapshot.selectedTargets;
+    this.setSnapshot({ encoderConflict: null });
+    if (!target) return;
+    this.startStream(target, surfaceSize, {
+      takeover: true,
+      evictStreamId,
+      selectedTargets: selectedTargets.length > 0 ? selectedTargets : undefined,
+    });
+  }
+
+  public dismissEncoderConflict() {
+    this.setSnapshot({ encoderConflict: null });
   }
 
   public submitRemoteUnlock(params: {

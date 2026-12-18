@@ -497,6 +497,8 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     private var lastSingleStreamConfigKey: SingleStreamConfigKey?
     var samplingScalePct: UInt32 = 100
     var forceNextKeyframe = true
+    private var pendingCompactRecoveryBps: UInt32? = nil
+    private var restoreNormalRateAfterIdr = false
     var stopped = false
 
     var stream: SCStream?
@@ -558,11 +560,16 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         self.sessionWidth = width
         self.sessionHeight = height
         let codecType: CMVideoCodecType = useHevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
-        let encoderSpec: [CFString: Any] = [
+        var encoderSpec: [CFString: Any] = [
             kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: true,
         ]
+        var lowLatencyEnabled = false
+        if #available(macOS 11.3, *) {
+            encoderSpec[kVTVideoEncoderSpecification_EnableLowLatencyRateControl] = true
+            lowLatencyEnabled = true
+        }
         var newSession: VTCompressionSession?
-        let status = VTCompressionSessionCreate(
+        var status = VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault,
             width: Int32(width),
             height: Int32(height),
@@ -574,6 +581,24 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             refcon: Unmanaged.passUnretained(self).toOpaque(),
             compressionSessionOut: &newSession
         )
+        if status != noErr && lowLatencyEnabled {
+            if #available(macOS 11.3, *) {
+                encoderSpec.removeValue(forKey: kVTVideoEncoderSpecification_EnableLowLatencyRateControl)
+            }
+            newSession = nil
+            status = VTCompressionSessionCreate(
+                allocator: kCFAllocatorDefault,
+                width: Int32(width),
+                height: Int32(height),
+                codecType: codecType,
+                encoderSpecification: encoderSpec as CFDictionary,
+                imageBufferAttributes: nil,
+                compressedDataAllocator: nil,
+                outputCallback: vtOutputCallback,
+                refcon: Unmanaged.passUnretained(self).toOpaque(),
+                compressionSessionOut: &newSession
+            )
+        }
         guard status == noErr, let vt = newSession else {
             reportError("VTCompressionSessionCreate failed: \(status)")
             return nil
@@ -602,13 +627,15 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             key: kVTCompressionPropertyKey_ProfileLevel,
             value: useHevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel
         )
-        // Give VBR a 1s burst window (1.5x rate, 180KB floor) so keyframes
-        // do not crush dark flat UI surfaces; RTP pacer smooths UDP bursts.
+        // Smooth short burst window (0.25s) keeps IDRs compact for Tailscale/WAN UDP while
+        // allowing subsequent P-frames to reflow crisp UI details cleanly.
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateBps))
-        let windowSec = 1.0
-        let rawWindowBytes = Int64(Double(bitrateBps) * 1.5 / 8.0 * windowSec)
-        let burstBytes = max(180_000, rawWindowBytes)
-        let maxBytesPerWindow = NSNumber(value: tiles.isEmpty ? min(2_000_000, burstBytes) : burstBytes)
+        let windowSec = 0.25
+        let rawWindowBytes = Int64(Double(bitrateBps) * 1.25 / 8.0 * windowSec)
+        let burstBytes = tiles.isEmpty
+            ? min(450_000, max(64_000, rawWindowBytes))
+            : min(550_000, max(96_000, rawWindowBytes))
+        let maxBytesPerWindow = NSNumber(value: burstBytes)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerWindow, NSNumber(value: windowSec)] as CFArray)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: Double(keyframeIntervalSec)))
@@ -617,8 +644,8 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_TransferFunction, value: kCVImageBufferTransferFunction_ITU_R_709_2)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_YCbCrMatrix, value: kCVImageBufferYCbCrMatrix_ITU_R_709_2)
         if #available(macOS 12.0, *) {
-            // Stage 3 quality degradation allows higher QP ceiling when bitrate drops below 3.5 Mbps.
-            let maxQp: Int = bitrateBps < 1_500_000 ? 46 : (bitrateBps < 3_500_000 ? 42 : (bitrateBps < 10_000_000 ? 38 : 34))
+            // Relaxed QP ceiling avoids forcing 800KB+ IDR spikes on 4K desktops; P-frames reflow sharp details.
+            let maxQp: Int = bitrateBps < 1_500_000 ? 46 : (bitrateBps < 3_500_000 ? 42 : (bitrateBps < 10_000_000 ? 40 : 38))
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: maxQp))
         }
         if !useHevc {
@@ -1206,6 +1233,75 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lock.unlock()
     }
 
+    func switchDisplay(targetDisplayId nextDisplayId: UInt32, width nextW: UInt32, height nextH: UInt32) {
+        let clampedW = max(320, nextW & ~1)
+        let clampedH = max(240, nextH & ~1)
+        lock.lock()
+        guard !stopped, let scStream = stream else {
+            self.targetDisplayId = nextDisplayId
+            self.targetPid = 0
+            self.targetWindowId = 0
+            self.width = clampedW
+            self.height = clampedH
+            self.cropX = 0
+            self.cropY = 0
+            self.cropW = 0
+            self.cropH = 0
+            lock.unlock()
+            return
+        }
+        self.targetDisplayId = nextDisplayId
+        self.targetPid = 0
+        self.targetWindowId = 0
+        self.width = clampedW
+        self.height = clampedH
+        self.cropX = 0
+        self.cropY = 0
+        self.cropW = 0
+        self.cropH = 0
+        self.switchEpoch &+= 1
+        let myEpoch = self.switchEpoch
+        self.forceNextKeyframe = true
+        sampleQueue.async { [weak self] in self?.lastSingleFrame = nil }
+        lock.unlock()
+
+        Task {
+            do {
+                var matchedDisplay: SCDisplay? = nil
+                for _ in 0..<8 {
+                    let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+                    if let disp = content.displays.first(where: { $0.displayID == nextDisplayId }) {
+                        matchedDisplay = disp
+                        break
+                    }
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+                self.lock.lock()
+                let superseded = self.stopped || self.stream !== scStream || self.switchEpoch != myEpoch
+                self.lock.unlock()
+                if superseded { return }
+                guard let disp = matchedDisplay else {
+                    reportError("switchDisplay: display \(nextDisplayId) unavailable")
+                    return
+                }
+                let newFilter = SCContentFilter(display: disp, excludingWindows: [])
+                try await scStream.updateContentFilter(newFilter)
+                self.lock.lock()
+                let stillCurrent = !self.stopped && self.stream === scStream && self.switchEpoch == myEpoch
+                if stillCurrent {
+                    self.activeFilter = newFilter
+                    self.singleWindowBinding = nil
+                    self.forceNextKeyframe = true
+                    self.enqueueConfigurationLocked()
+                }
+                self.lock.unlock()
+                fputs("[zterm-capture-vt] SCStream hot-switched display to did=\(nextDisplayId) \(clampedW)x\(clampedH) epoch=\(myEpoch)\n", stderr)
+            } catch {
+                reportError("ScreenCaptureKit switchDisplay failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
     func switchTarget(targetPid nextPid: Int32, targetWindowId nextWindowId: UInt32) {
         lock.lock()
         guard !stopped, let scStream = stream else {
@@ -1280,6 +1376,18 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
 
     func requestKeyframe() {
         lock.lock()
+        forceNextKeyframe = true
+        lock.unlock()
+        if !tiles.isEmpty {
+            sampleQueue.async { [weak self] in self?.scheduleAtlas() }
+        } else {
+            sampleQueue.async { [weak self] in self?.reencodeLastSingleFrameIfNeeded() }
+        }
+    }
+
+    func requestRecoveryKeyframe(bitrateBps recoveryBitrateBps: UInt32) {
+        lock.lock()
+        pendingCompactRecoveryBps = max(400_000, min(recoveryBitrateBps, self.bitrateBps))
         forceNextKeyframe = true
         lock.unlock()
         if !tiles.isEmpty {
@@ -1444,7 +1552,33 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         }
         let shouldForce = forceNextKeyframe
         forceNextKeyframe = false
+        let compactBps = shouldForce ? pendingCompactRecoveryBps : nil
+        if shouldForce {
+            pendingCompactRecoveryBps = nil
+        }
+        let shouldRestoreRate = !shouldForce && restoreNormalRateAfterIdr
+        if shouldRestoreRate {
+            restoreNormalRateAfterIdr = false
+        }
+        let curBitrate = self.bitrateBps
+        let curFps = self.fps
+        let curGop = self.keyframeIntervalSec
+        if compactBps != nil {
+            restoreNormalRateAfterIdr = true
+        }
         lock.unlock()
+
+        if let compactBps {
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: compactBps))
+            let compactWindowSec = 0.20
+            let compactWindowBytes = min(180_000, max(48_000, Int64(Double(compactBps) * 1.15 / 8.0 * compactWindowSec)))
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [NSNumber(value: compactWindowBytes), NSNumber(value: compactWindowSec)] as CFArray)
+            if #available(macOS 12.0, *) {
+                VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: 46))
+            }
+        } else if shouldRestoreRate {
+            applyEncoderProperties(vt, bitrateBps: curBitrate, fps: curFps, keyframeIntervalSec: curGop)
+        }
 
         var frameProps: [CFString: Any]? = nil
         if shouldForce {
@@ -1711,6 +1845,13 @@ public func zterm_vt_force_keyframe(handle: UnsafeMutableRawPointer?) {
     context.requestKeyframe()
 }
 
+@_cdecl("zterm_vt_request_recovery_keyframe")
+public func zterm_vt_request_recovery_keyframe(handle: UnsafeMutableRawPointer?, recoveryBitrateBps: UInt32) {
+    guard let handle = handle else { return }
+    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+    context.requestRecoveryKeyframe(bitrateBps: recoveryBitrateBps)
+}
+
 @_cdecl("zterm_vt_set_source_rect")
 public func zterm_vt_set_source_rect(
     handle: UnsafeMutableRawPointer?,
@@ -1742,6 +1883,18 @@ public func zterm_vt_switch_target(
     guard let handle = handle else { return }
     let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
     context.switchTarget(targetPid: targetPid, targetWindowId: targetWindowId)
+}
+
+@_cdecl("zterm_vt_switch_display")
+public func zterm_vt_switch_display(
+    handle: UnsafeMutableRawPointer?,
+    targetDisplayId: UInt32,
+    width: UInt32,
+    height: UInt32
+) {
+    guard let handle = handle else { return }
+    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+    context.switchDisplay(targetDisplayId: targetDisplayId, width: width, height: height)
 }
 
 @_cdecl("zterm_vt_stop")

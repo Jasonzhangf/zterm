@@ -2056,6 +2056,12 @@ impl CaptureVtSession {
         self.inner.lan_subscribers.load(Ordering::Acquire)
     }
 
+    pub fn set_lan_subscribers(&self, count: usize) {
+        self.inner.lan_subscribers.store(count, Ordering::Release);
+    }
+
+    pub fn switch_display(&self, _display_id: u32, _width: u32, _height: u32) {}
+
     pub fn applied_encoding(&self) -> (u32, u32, u32) {
         (
             self.inner.applied_bitrate_bps.load(Ordering::Acquire),
@@ -2152,6 +2158,11 @@ impl CaptureVtSession {
             self.inner.sampling_scale_pct.store(next_scale, Ordering::Release);
             self.apply_runtime_encoding(clamped_bps, clamped_fps, kf, shows_cursor, None);
         }
+    }
+
+    pub fn force_recovery_keyframe(&self, recovery_bitrate_bps: u32) {
+        self.apply_congestion_bitrate(recovery_bitrate_bps);
+        self.force_keyframe();
     }
 
     pub fn force_keyframe(&self) {

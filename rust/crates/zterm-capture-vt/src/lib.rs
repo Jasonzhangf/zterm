@@ -753,6 +753,7 @@ extern "C" {
     fn zterm_vt_set_audio_capture_enabled(handle: *mut c_void, enabled: bool);
 
     fn zterm_vt_force_keyframe(handle: *mut c_void);
+    fn zterm_vt_request_recovery_keyframe(handle: *mut c_void, recovery_bitrate_bps: u32);
     fn zterm_vt_set_atlas_focus(
         handle: *mut c_void, window: u32, quality: *const u32, count: u32,
     ) -> bool;
@@ -761,6 +762,7 @@ extern "C" {
     );
     fn zterm_vt_refresh_capture(handle: *mut c_void);
     fn zterm_vt_switch_target(handle: *mut c_void, target_pid: i32, target_window_id: u32);
+    fn zterm_vt_switch_display(handle: *mut c_void, target_display_id: u32, width: u32, height: u32);
     fn zterm_vt_wait_for_startup(handle: *mut c_void, timeout_milliseconds: u32) -> bool;
     fn zterm_vt_stop(handle: *mut c_void);
 }
@@ -1017,6 +1019,10 @@ impl CaptureVtSession {
         self.lan_subscribers.load(Ordering::Acquire)
     }
 
+    pub fn set_lan_subscribers(&self, count: usize) {
+        self.lan_subscribers.store(count, Ordering::Release);
+    }
+
     pub fn applied_encoding(&self) -> (u32, u32, u32) {
         (
             self.applied_bitrate_bps.load(Ordering::Acquire),
@@ -1114,6 +1120,12 @@ impl CaptureVtSession {
         }
     }
 
+    pub fn force_recovery_keyframe(&self, recovery_bitrate_bps: u32) {
+        unsafe {
+            zterm_vt_request_recovery_keyframe(self.handle, recovery_bitrate_bps);
+        }
+    }
+
     pub fn set_audio_capture_enabled(&self, enabled: bool) {
         unsafe {
             zterm_vt_set_audio_capture_enabled(self.handle, enabled);
@@ -1129,6 +1141,16 @@ impl CaptureVtSession {
     pub fn switch_target(&self, target_pid: i32, target_window_id: u32) {
         unsafe {
             zterm_vt_switch_target(self.handle, target_pid, target_window_id);
+        }
+    }
+
+    pub fn switch_display(&self, display_id: u32, width: u32, height: u32) {
+        let next = ((width & !1).clamp(320, 3840), (height & !1).clamp(240, 2160));
+        *self.canvas_budget.lock().unwrap() = next;
+        *self.canvas.lock().unwrap() = next;
+        *self.crop_rect.lock().unwrap() = (0.0, 0.0, 0.0, 0.0);
+        unsafe {
+            zterm_vt_switch_display(self.handle, display_id, next.0, next.1);
         }
     }
 

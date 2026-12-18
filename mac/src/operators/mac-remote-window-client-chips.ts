@@ -204,7 +204,7 @@ export const MAC_RW_TRANSPORT_RECOVERY_CHIPS: CompositeChip<readonly MacRwTransp
           needsTargetCatalogReload: input.phase === 'loading-targets' || (input.phase === 'error' && !input.hasActiveTarget),
           needsDeadStreamRestart: input.hasActiveTarget && (input.phase === 'error' || input.phase === 'connecting' || input.phase === 'streaming') && peerDeadOrMissing,
           canSurfaceTransportError: !input.hasPeerConnection && input.phase !== 'streaming',
-          routeMemoryResetEligible: input.routeState === 'IDLE' || input.routeState === 'FAILED_EXHAUSTED',
+          routeMemoryResetEligible: input.routeState === 'IDLE' || input.routeState === 'FAILED_EXHAUSTED' || input.routeState === 'FALLBACK_RELAY',
         };
       }),
     chip('decide_transport_recovery_action', 'classified_transport_recovery_facts', 'transport_recovery_plan', 'Pure',

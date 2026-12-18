@@ -82,6 +82,11 @@
       "types": "./dist/config/ontology.d.ts",
       "import": "./dist/config/ontology.js",
       "default": "./dist/config/ontology.js"
+    },
+    "./operators/clipboard-hub-chips": {
+      "types": "./dist/operators/clipboard-hub-chips.d.ts",
+      "import": "./dist/operators/clipboard-hub-chips.js",
+      "default": "./dist/operators/clipboard-hub-chips.js"
     }
   },
   "peerDependencies": {

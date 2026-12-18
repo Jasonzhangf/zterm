@@ -17,6 +17,7 @@ import {
   type PostSwitchGuardState,
 } from '../connection/traversal/multi-path-prober';
 import {
+  decideRow,
   evaluateEnabledOpsTable,
   evaluateFsmTable,
   type FsmEnabledOpRow,
@@ -928,7 +929,8 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
     guard: (m, e) => {
       if (m.userPolicy !== 'auto') return false;
       const ev = e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>;
-      if (ev.bandwidthBps > 0 || (!ev.routeDegraded && !ev.mediaStalled)) return true;
+      if (ev.mediaStalled) return false;
+      if (ev.bandwidthBps > 0 || !ev.routeDegraded) return true;
       const highRtt = typeof ev.rttMs === 'number' && ev.rttMs >= NETWORK_ROUTE_CONSTANTS.DEGRADED_RTT_FLOOR_MS;
       return !(ev.routeDegraded && highRtt);
     },
@@ -1127,4 +1129,70 @@ export function selectBestRouteCandidate(
     pathScores: memory.pathScores,
     candidates,
   });
+}
+
+export type MediaStallRecoveryAction =
+  | 'ResetStall'
+  | 'StaticVfrHealthy'
+  | 'Observe'
+  | 'RequestLowBitrateKeyframe'
+  | 'ReconnectTakeover';
+
+export interface MediaStallRecoveryInput {
+  readonly framesDecodedDelta: number;
+  readonly pliDelta: number;
+  readonly freezeDelta: number;
+  readonly stalledTicks: number;
+}
+
+export interface MediaStallRecoveryDecision {
+  readonly action: MediaStallRecoveryAction;
+  readonly nextStalledTicks: number;
+  readonly mediaStalled: boolean;
+}
+
+export interface MediaStallRecoveryRule {
+  readonly when: (facts: MediaStallRecoveryInput) => boolean;
+  readonly action: MediaStallRecoveryAction;
+}
+
+// @table:decisions module=network_route_fsm object=NetworkRoute
+export const MEDIA_STALL_RECOVERY_RULES: readonly MediaStallRecoveryRule[] = Object.freeze([
+  {
+    when: (f) => f.framesDecodedDelta > 0,
+    action: 'ResetStall',
+  },
+  {
+    when: (f) => f.pliDelta === 0 && f.freezeDelta === 0 && f.stalledTicks === 0,
+    action: 'StaticVfrHealthy',
+  },
+  {
+    when: (f) => f.pliDelta === 0 && f.freezeDelta === 0 && f.stalledTicks > 0,
+    action: 'StaticVfrHealthy',
+  },
+  {
+    when: (f) => (f.pliDelta > 0 || f.freezeDelta > 0) && f.stalledTicks + 1 >= 4,
+    action: 'ReconnectTakeover',
+  },
+  {
+    when: (f) => (f.pliDelta > 0 || f.freezeDelta > 0) && f.stalledTicks + 1 >= 2,
+    action: 'RequestLowBitrateKeyframe',
+  },
+  {
+    when: () => true,
+    action: 'Observe',
+  },
+]);
+
+export function evaluateMediaStallRecovery(input: MediaStallRecoveryInput): MediaStallRecoveryDecision {
+  const row = decideRow(MEDIA_STALL_RECOVERY_RULES, (candidate) => candidate.when(input), 'ordered');
+  if (row.action === 'ResetStall' || row.action === 'StaticVfrHealthy') {
+    return { action: row.action, nextStalledTicks: 0, mediaStalled: false };
+  }
+  const nextStalledTicks = input.stalledTicks + 1;
+  return {
+    action: row.action,
+    nextStalledTicks,
+    mediaStalled: nextStalledTicks >= 2,
+  };
 }

@@ -414,7 +414,7 @@ mod tests {
 
     #[tokio::test]
     async fn pool_applies_only_unambiguous_roi_plans() {
-        use crate::encoder_pool::{plan_demands, publish_demands, EncoderKey, EncoderQualityLane, EncodingDemand};
+        use crate::encoder_pool::{plan_demands, publish_demands, EncoderKey, EncodingDemand};
         use std::collections::HashMap;
         use tokio::sync::Mutex;
         let key = |id| EncoderKey {
@@ -422,8 +422,6 @@ mod tests {
             target_window_id: 0,
             target_display_id: id,
             codec_id: 0,
-            relay_only: false,
-            lane: EncoderQualityLane::Balanced,
         };
         let full = EncodingDemand {
             bitrate_bps: 10_000_000,

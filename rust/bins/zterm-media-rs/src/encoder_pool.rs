@@ -13,6 +13,9 @@ pub(crate) const RELAY_MAX_BITRATE_BPS: u32 = 8_000_000;
 pub(crate) const MIN_ENCODER_BITRATE_BPS: u32 = 500_000;
 /// Sentinel `target_pid` for the unified rectangular multi-APP / multi-window Stage Atlas encoder.
 pub(crate) const STAGE_ATLAS_PID: i32 = -1;
+/// Sentinel `target_pid` for the shared virtual stage display encoder so live virtual display
+/// resolution swaps (`make-before-break` new `display_id`) never break encoder sharing identity.
+pub(crate) const VIRTUAL_DISPLAY_ENCODER_PID: i32 = -12;
 const DEFAULT_HOST_MAX_UPLINK_MBPS: u32 = 100;
 /// Default concurrent distinct hardware encoders per Host (e.g. 1x 4K desktop + 7x distinct APPs on macOS/Windows).
 /// Clients watching the SAME target/APP ALWAYS share 1 push encoder (unlimited subscribers).
@@ -180,13 +183,72 @@ pub(crate) fn classify_encoder_quality_lane(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum SubscriberNetworkTier {
+    LanDirect,
+    WanDirect,
+    Relay,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SharedEncoderCohortDecision {
+    SelectActiveLan,
+    SelectActiveConstrained,
+    SelectBackgroundLan,
+    SelectBackgroundConstrained,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SharedEncoderActiveProfileFacts {
+    pub has_active_lan: bool,
+    pub has_active_constrained: bool,
+    pub has_any_lan: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SharedEncoderActiveProfileRule {
+    when: fn(&SharedEncoderActiveProfileFacts) -> bool,
+    decision: SharedEncoderCohortDecision,
+}
+
+// (has_active_lan, has_active_constrained, has_any_lan) -> winning subscriber cohort for shared encoder
+// @table:decisions object=HardwareEncoder module=encoder_pool
+const SHARED_ENCODER_ACTIVE_PROFILE_RULES: &[SharedEncoderActiveProfileRule] = &[
+    SharedEncoderActiveProfileRule {
+        when: |f| f.has_active_lan,
+        decision: SharedEncoderCohortDecision::SelectActiveLan,
+    },
+    SharedEncoderActiveProfileRule {
+        when: |f| !f.has_active_lan && f.has_active_constrained,
+        decision: SharedEncoderCohortDecision::SelectActiveConstrained,
+    },
+    SharedEncoderActiveProfileRule {
+        when: |f| !f.has_active_lan && !f.has_active_constrained && f.has_any_lan,
+        decision: SharedEncoderCohortDecision::SelectBackgroundLan,
+    },
+    SharedEncoderActiveProfileRule {
+        when: |_| true,
+        decision: SharedEncoderCohortDecision::SelectBackgroundConstrained,
+    },
+];
+
+pub(crate) fn select_shared_encoder_cohort(
+    facts: SharedEncoderActiveProfileFacts,
+) -> SharedEncoderCohortDecision {
+    appsdk_table_engine::decide(
+        SHARED_ENCODER_ACTIVE_PROFILE_RULES,
+        appsdk_table_engine::Mode::Ordered,
+        |row| (row.when)(&facts),
+        |row| Ok(row.decision),
+    )
+    .expect("complete shared encoder active profile rules")[0]
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct EncoderKey {
     pub target_pid: i32,
     pub target_window_id: u32,
     pub target_display_id: u32,
     pub codec_id: u8,
-    pub relay_only: bool,
-    pub lane: EncoderQualityLane,
 }
 
 #[derive(Default)]
@@ -335,6 +397,10 @@ pub(crate) struct ActiveStreamOwner {
     pub target_id: String,
     pub target_title: String,
     pub relay_only: bool,
+    pub network_tier: SubscriberNetworkTier,
+    pub quality_lane: EncoderQualityLane,
+    pub requested_virtual_size: Option<(u32, u32)>,
+    pub last_active_ms: u64,
     pub canvas_width: u32,
     pub canvas_height: u32,
     pub is_focused: bool,
@@ -344,9 +410,9 @@ pub(crate) struct ActiveStreamOwner {
     pub out_tx: tokio::sync::mpsc::UnboundedSender<serde_json::Value>,
     pub remote_audio_enabled: Arc<AtomicBool>,
     pub _audio_subscription: AudioSubscriptionGuard,
-    // Drop order is declaration order: restore every moved APP window before tearing down the virtual display.
+    // Drop order is declaration order: per-stream app placements restore if any, then shared virtual display drops.
     pub _virtual_app_placements: Vec<crate::virtual_display::VirtualDisplayAppPlacementGuard>,
-    pub _virtual_display: Option<(VirtualDisplayLease, crate::virtual_display::VirtualDisplayReservation)>,
+    pub _virtual_display: Option<Arc<VirtualDisplayLease>>,
 }
 
 impl ActiveStreamOwner {
@@ -375,7 +441,8 @@ pub(crate) struct AppState {
     pub last_written_clipboard_sig: std::sync::Mutex<Option<String>>,
     pub last_written_clipboard_change_count: std::sync::Mutex<Option<i64>>,
     pub targets_cache: std::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>,
-    pub virtual_display_admission: crate::virtual_display::VirtualDisplayAdmission,
+    pub virtual_display_manager: crate::virtual_display::SharedVirtualDisplayManager,
+    pub virtual_display_resize_gate: Mutex<()>,
     pub input: InputExecutor,
     pub vmic: VirtualMicManager,
     pub audio_subscribers: AudioSubscriberRegistry,
@@ -460,31 +527,112 @@ fn is_stream_network_constrained(
     .map(|plan| plan[0])
 }
 
-pub(crate) fn plan_demands(
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SubscriberProfileInput {
+    pub owner_conn_id: u64,
+    pub encoder_key: EncoderKey,
+    pub demand: EncodingDemand,
+    pub is_focused: bool,
+    pub video_paused: bool,
+    pub network_tier: SubscriberNetworkTier,
+    pub quality_lane: EncoderQualityLane,
+}
+
+pub(crate) fn plan_demands_with_focus(
     rules: &[crate::encoder_fsm::EncoderTransitionRule],
-    streams: impl Iterator<Item = (u64, EncoderKey, EncodingDemand, bool)> + Clone,
+    subscribers: impl Iterator<Item = SubscriberProfileInput> + Clone,
     max_uplink_bps: u32,
-) -> Result<HashMap<EncoderKey, EncodingDemand>, &'static str> {
-    // Count active streams per client so ROI priority throttles unfocused/background
-    // panels (35% bitrate, <= 8fps, longer GOP) ONLY when the network path is constrained
-    // (relay/smooth lane or host uplink over budget). On healthy direct LAN all streams
-    // stay at full bitrate and FPS.
+) -> Result<(HashMap<EncoderKey, EncodingDemand>, HashMap<EncoderKey, (usize, bool)>), &'static str> {
+    let all_subs: Vec<SubscriberProfileInput> = subscribers.collect();
+    let mut by_key_indices: HashMap<EncoderKey, Vec<usize>> = HashMap::new();
+    for (idx, sub) in all_subs.iter().enumerate() {
+        by_key_indices.entry(sub.encoder_key).or_default().push(idx);
+    }
+
+    let mut cohort_by_key: HashMap<EncoderKey, SharedEncoderCohortDecision> = HashMap::new();
+    let mut lan_meta_by_key: HashMap<EncoderKey, (usize, bool)> = HashMap::new();
+    let mut effective_streams: Vec<(u64, EncoderKey, EncodingDemand, bool, bool)> = Vec::new();
+
+    for (key, idxs) in &by_key_indices {
+        let mut active_lan = 0usize;
+        let mut active_constrained = 0usize;
+        let mut any_lan = 0usize;
+        for &idx in idxs {
+            let s = &all_subs[idx];
+            if s.video_paused {
+                continue;
+            }
+            let is_lan = s.network_tier == SubscriberNetworkTier::LanDirect
+                && s.quality_lane != EncoderQualityLane::Smooth;
+            if is_lan {
+                any_lan += 1;
+                if s.is_focused {
+                    active_lan += 1;
+                }
+            } else if s.is_focused {
+                active_constrained += 1;
+            }
+        }
+        let cohort = select_shared_encoder_cohort(SharedEncoderActiveProfileFacts {
+            has_active_lan: active_lan > 0,
+            has_active_constrained: active_constrained > 0,
+            has_any_lan: any_lan > 0,
+        });
+        cohort_by_key.insert(*key, cohort);
+        let (lan_protect_count, path_constrained) = match cohort {
+            SharedEncoderCohortDecision::SelectActiveLan => (active_lan, false),
+            SharedEncoderCohortDecision::SelectBackgroundLan => (any_lan, false),
+            SharedEncoderCohortDecision::SelectActiveConstrained
+            | SharedEncoderCohortDecision::SelectBackgroundConstrained => (0, true),
+        };
+        lan_meta_by_key.insert(*key, (lan_protect_count, path_constrained));
+
+        for &idx in idxs {
+            let s = &all_subs[idx];
+            let include = if s.video_paused {
+                true
+            } else {
+                let is_lan = s.network_tier == SubscriberNetworkTier::LanDirect
+                    && s.quality_lane != EncoderQualityLane::Smooth;
+                match cohort {
+                    SharedEncoderCohortDecision::SelectActiveLan => is_lan && s.is_focused,
+                    SharedEncoderCohortDecision::SelectActiveConstrained => !is_lan && s.is_focused,
+                    SharedEncoderCohortDecision::SelectBackgroundLan => is_lan,
+                    SharedEncoderCohortDecision::SelectBackgroundConstrained => true,
+                }
+            };
+            if !include {
+                continue;
+            }
+            let (_, k, demand, focused) = effective_subscriber_demand(
+                s.owner_conn_id,
+                s.encoder_key,
+                s.demand,
+                s.is_focused,
+                s.video_paused,
+            );
+            let sub_constrained = s.network_tier == SubscriberNetworkTier::Relay
+                || s.quality_lane == EncoderQualityLane::Smooth;
+            effective_streams.push((s.owner_conn_id, k, demand, focused, sub_constrained));
+        }
+    }
+
     let mut streams_per_conn: HashMap<u64, usize> = HashMap::new();
     let mut peak_bps_by_key: HashMap<EncoderKey, u32> = HashMap::new();
-    for (owner, key, demand, _) in streams.clone() {
-        *streams_per_conn.entry(owner).or_insert(0) += 1;
+    for (owner, key, demand, _, _) in &effective_streams {
+        *streams_per_conn.entry(*owner).or_insert(0) += 1;
         peak_bps_by_key
-            .entry(key)
+            .entry(*key)
             .and_modify(|cur| *cur = (*cur).max(demand.bitrate_bps))
             .or_insert(demand.bitrate_bps);
     }
     let total_requested_bps: u64 = peak_bps_by_key.values().map(|&bps| bps as u64).sum();
     let uplink_over_budget = total_requested_bps > max_uplink_bps as u64;
     let mut grouped: HashMap<EncoderKey, Vec<EncodingDemand>> = HashMap::new();
-    for (owner, key, demand, is_focused) in streams {
+    for (owner, key, demand, is_focused, sub_constrained) in effective_streams {
         let network_constrained = is_stream_network_constrained(
-            key.relay_only,
-            key.lane == EncoderQualityLane::Smooth,
+            false,
+            sub_constrained,
             uplink_over_budget,
         )?;
         let fsm_mem =
@@ -506,10 +654,29 @@ pub(crate) fn plan_demands(
             game_mode: demand.game_mode,
         });
     }
-    Ok(grouped
+    let demands = grouped
         .into_iter()
         .filter_map(|(k, ds)| aggregate_encoding_demands(ds).map(|agg| (k, agg)))
-        .collect())
+        .collect();
+    let _ = all_subs.len();
+    Ok((demands, lan_meta_by_key))
+}
+
+pub(crate) fn plan_demands(
+    rules: &[crate::encoder_fsm::EncoderTransitionRule],
+    streams: impl Iterator<Item = (u64, EncoderKey, EncodingDemand, bool)> + Clone,
+    max_uplink_bps: u32,
+) -> Result<HashMap<EncoderKey, EncodingDemand>, &'static str> {
+    let converted = streams.map(|(owner_conn_id, encoder_key, demand, is_focused)| SubscriberProfileInput {
+        owner_conn_id,
+        encoder_key,
+        demand,
+        is_focused,
+        video_paused: false,
+        network_tier: SubscriberNetworkTier::LanDirect,
+        quality_lane: EncoderQualityLane::Balanced,
+    });
+    plan_demands_with_focus(rules, converted, max_uplink_bps).map(|(demands, _)| demands)
 }
 
 pub(crate) fn effective_subscriber_demand(
@@ -539,15 +706,31 @@ pub(crate) fn effective_subscriber_demand(
 
 pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
     let max_uplink_bps = host_max_uplink_bps();
-    let raw_by_key = {
+    let planned = {
         let guard = state.active_streams.lock().await;
-        let streams = guard
-            .values()
-            .map(|s| effective_subscriber_demand(s.owner_conn_id, s.encoder_key, s.demand, s.is_focused, s.video_paused));
-        plan_demands(crate::encoder_fsm::ENCODER_TRANSITIONS, streams, max_uplink_bps)
+        let streams = guard.values().map(|s| SubscriberProfileInput {
+            owner_conn_id: s.owner_conn_id,
+            encoder_key: s.encoder_key,
+            demand: s.demand,
+            is_focused: s.is_focused,
+            video_paused: s.video_paused,
+            network_tier: s.network_tier,
+            quality_lane: s.quality_lane,
+        });
+        plan_demands_with_focus(crate::encoder_fsm::ENCODER_TRANSITIONS, streams, max_uplink_bps)
+    };
+    let (raw_by_key, lan_meta_by_key) = match planned {
+        Ok(res) => res,
+        Err(reason) => {
+            tracing::error!(
+                reason,
+                "Encoder reconciliation rejected before planning demands"
+            );
+            return;
+        }
     };
     if let Err(reason) = publish_demands(
-        raw_by_key,
+        Ok(raw_by_key),
         max_uplink_bps,
         &state.shared_encoder_applied,
         &state.shared_encoders,
@@ -569,11 +752,14 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
         );
         return;
     }
-    // A focus switch need not change the aggregate rate. Refresh the ROI
-    // from committed owners even when publish_demands sent no rate update.
+    let captures = state.shared_encoders.lock().await.clone();
+    for (key, cap) in &captures {
+        if let Some(&(lan_count, _)) = lan_meta_by_key.get(key) {
+            cap.set_lan_subscribers(lan_count);
+        }
+    }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
-        let captures = state.shared_encoders.lock().await.clone();
         let owners = state.active_streams.lock().await;
         for (key, cap) in captures {
             if key.target_pid != crate::workspace_atlas::ATLAS_PID { continue; }
@@ -582,11 +768,12 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
                 .map(|s| s.focused_window_id);
             if let Some(window) = windows.next() {
                 let exclusive = windows.next().is_none();
-                let path_constrained = key.relay_only || key.lane == EncoderQualityLane::Smooth;
+                let path_constrained = lan_meta_by_key.get(&key).is_some_and(|&(_, constrained)| constrained);
                 cap.set_atlas_primary(window, exclusive, path_constrained);
             }
         }
     }
+    crate::virtual_display::reconcile_virtual_display_size(state).await;
 }
 
 pub(crate) async fn publish_demands<C: Clone>(
@@ -768,8 +955,6 @@ mod tests {
             target_window_id: 0,
             target_display_id: id,
             codec_id: 0,
-            relay_only: false,
-            lane: EncoderQualityLane::Balanced,
         };
         let mut starts = EncoderStarts::default();
         let external = starts.reserve(vec![display(1)], display(3), 2).unwrap();
@@ -816,7 +1001,7 @@ mod tests {
     #[test]
     fn rejected_reservation_does_not_prune_or_insert() {
         let key = |id| EncoderKey {
-            target_pid: 0, target_window_id: 0, target_display_id: id, codec_id: 0, relay_only: false, lane: EncoderQualityLane::Balanced,
+            target_pid: 0, target_window_id: 0, target_display_id: id, codec_id: 0,
         };
         let mut starts = EncoderStarts::default();
         drop(starts.reserve(vec![], key(1), 0).unwrap());
@@ -828,7 +1013,7 @@ mod tests {
     #[test]
     fn conflicting_admission_rules_do_not_mutate_reservations() {
         let key = |id| EncoderKey {
-            target_pid: 0, target_window_id: 0, target_display_id: id, codec_id: 0, relay_only: false, lane: EncoderQualityLane::Balanced,
+            target_pid: 0, target_window_id: 0, target_display_id: id, codec_id: 0,
         };
         let mut starts = EncoderStarts::default();
         let _opening = starts.reserve(vec![], key(1), 2).unwrap();
@@ -878,16 +1063,12 @@ mod tests {
             target_window_id: 1,
             target_display_id: 0,
             codec_id: 1,
-            relay_only: false,
-            lane: EncoderQualityLane::Sharp,
         };
         let phone_key = EncoderKey {
             target_pid: 100,
             target_window_id: 1,
             target_display_id: 0,
             codec_id: 0,
-            relay_only: false,
-            lane: EncoderQualityLane::Balanced,
         };
         let mut demands = HashMap::new();
         demands.insert(
@@ -926,24 +1107,18 @@ mod tests {
             target_window_id: 0,
             target_display_id: 0,
             codec_id: 0,
-            relay_only: false,
-            lane: EncoderQualityLane::Balanced,
         };
         let app_a = EncoderKey {
             target_pid: 100,
             target_window_id: 1,
             target_display_id: 0,
             codec_id: 0,
-            relay_only: false,
-            lane: EncoderQualityLane::Balanced,
         };
         let app_b = EncoderKey {
             target_pid: 200,
             target_window_id: 2,
             target_display_id: 0,
             codec_id: 0,
-            relay_only: false,
-            lane: EncoderQualityLane::Balanced,
         };
         // 1x 4K desktop + 1x APP A active (2/2 budget used):
         let active = vec![desktop_key, app_a];
@@ -1003,7 +1178,7 @@ mod tests {
 
     #[test]
     fn paused_subscribers_drop_demand_to_1fps_without_starving_active_subscribers() {
-        let k = EncoderKey { target_pid: 9, target_window_id: 2, target_display_id: 0, codec_id: 0, relay_only: false, lane: EncoderQualityLane::Balanced };
+        let k = EncoderKey { target_pid: 9, target_window_id: 2, target_display_id: 0, codec_id: 0 };
         let high = EncodingDemand { bitrate_bps: 6_000_000, fps: 30, gop: 2, shows_cursor: true, game_mode: false };
         let all_paused = vec![
             effective_subscriber_demand(1, k, high, false, true),
@@ -1022,56 +1197,88 @@ mod tests {
     }
 
     #[test]
-    fn separates_relay_only_and_direct_shared_encoders_for_same_display() {
-        let direct_key = EncoderKey {
+    fn converged_shared_encoder_prioritizes_active_lan_and_yields_to_active_wan_when_lan_unfocused() {
+        let shared_key = EncoderKey {
             target_pid: 0,
             target_window_id: 0,
             target_display_id: 8,
             codec_id: 0,
-            relay_only: false,
-            lane: EncoderQualityLane::Sharp,
         };
-        let smooth_direct_key = EncoderKey {
-            lane: EncoderQualityLane::Smooth,
-            ..direct_key
-        };
-        let relay_key = EncoderKey {
-            relay_only: true,
-            lane: EncoderQualityLane::Smooth,
-            ..direct_key
-        };
-        assert_ne!(direct_key, smooth_direct_key);
-        assert_ne!(direct_key, relay_key);
-        assert_eq!(classify_encoder_quality_lane(false, true, 16_000_000), EncoderQualityLane::Smooth);
-        assert_eq!(classify_encoder_quality_lane(true, false, 22_000_000), EncoderQualityLane::Smooth);
-        assert_eq!(classify_encoder_quality_lane(false, false, 22_000_000), EncoderQualityLane::Sharp);
-        assert_eq!(classify_encoder_quality_lane(false, false, 16_500_000), EncoderQualityLane::Balanced);
-
-        let direct_demand = EncodingDemand {
+        let lan_demand = EncodingDemand {
             bitrate_bps: 22_000_000,
-            fps: 30,
+            fps: 60,
             gop: 6,
             shows_cursor: true,
             game_mode: false,
         };
-        let relay_demand = EncodingDemand {
+        let wan_demand = EncodingDemand {
             bitrate_bps: 2_500_000,
             fps: 15,
             gop: 4,
             shows_cursor: true,
             game_mode: false,
         };
-        let planned = plan_demands(
+
+        // Case 1: Both LAN and WAN active -> LAN wins on shared encoder, LAN protect count = 1.
+        let (planned_both, meta_both) = plan_demands_with_focus(
             crate::encoder_fsm::ENCODER_TRANSITIONS,
             [
-                effective_subscriber_demand(1, direct_key, direct_demand, true, false),
-                effective_subscriber_demand(2, relay_key, relay_demand, true, false),
+                SubscriberProfileInput {
+                    owner_conn_id: 1,
+                    encoder_key: shared_key,
+                    demand: lan_demand,
+                    is_focused: true,
+                    video_paused: false,
+                    network_tier: SubscriberNetworkTier::LanDirect,
+                    quality_lane: EncoderQualityLane::Sharp,
+                },
+                SubscriberProfileInput {
+                    owner_conn_id: 2,
+                    encoder_key: shared_key,
+                    demand: wan_demand,
+                    is_focused: true,
+                    video_paused: false,
+                    network_tier: SubscriberNetworkTier::Relay,
+                    quality_lane: EncoderQualityLane::Smooth,
+                },
             ]
             .into_iter(),
             100_000_000,
         )
         .unwrap();
-        assert_eq!(planned[&direct_key].bitrate_bps, 22_000_000);
-        assert_eq!(planned[&relay_key].bitrate_bps, 2_500_000);
+        assert_eq!(planned_both[&shared_key].bitrate_bps, 22_000_000);
+        assert_eq!(planned_both[&shared_key].fps, 60);
+        assert_eq!(meta_both[&shared_key], (1, false));
+
+        // Case 2: LAN unfocused (background), WAN focused -> WAN wins on the exact SAME encoder!
+        let (planned_wan, meta_wan) = plan_demands_with_focus(
+            crate::encoder_fsm::ENCODER_TRANSITIONS,
+            [
+                SubscriberProfileInput {
+                    owner_conn_id: 1,
+                    encoder_key: shared_key,
+                    demand: lan_demand,
+                    is_focused: false,
+                    video_paused: false,
+                    network_tier: SubscriberNetworkTier::LanDirect,
+                    quality_lane: EncoderQualityLane::Sharp,
+                },
+                SubscriberProfileInput {
+                    owner_conn_id: 2,
+                    encoder_key: shared_key,
+                    demand: wan_demand,
+                    is_focused: true,
+                    video_paused: false,
+                    network_tier: SubscriberNetworkTier::Relay,
+                    quality_lane: EncoderQualityLane::Smooth,
+                },
+            ]
+            .into_iter(),
+            100_000_000,
+        )
+        .unwrap();
+        assert_eq!(planned_wan[&shared_key].bitrate_bps, 2_500_000);
+        assert_eq!(planned_wan[&shared_key].fps, 15);
+        assert_eq!(meta_wan[&shared_key], (0, true));
     }
 }

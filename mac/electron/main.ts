@@ -9,7 +9,7 @@ import {
   upsertQuickPhrase,
   type ClipboardHistoryItem,
   type QuickPhraseItem,
-} from '@zterm/shared';
+} from '@zterm/shared/operators/clipboard-hub-chips';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { LocalTmuxManager } from './local-tmux.js';
