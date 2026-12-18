@@ -335,4 +335,96 @@ describe('Mac workbench pane state', () => {
     const followerTab = state.workspace.panes.find((p) => p.id !== sourcePane.id)!.tabs[0]!;
     expect(followerTab.remoteStreamSourceKey).toBe(sourceTab.id);
   });
+
+  it('syncRemoteTiledPanels rebinds restored 4-window followers in place without recursive pane splitting even when canonical slot order shifts', () => {
+    let state: MacWorkbenchState = createInitialWorkbenchState();
+    state = openConnectionInWorkbench(state, makeTarget('studio'), { kind: 'remote-stream' });
+    const sourcePane = state.workspace.panes[0]!;
+    const sourceTab = sourcePane.tabs[0]!;
+
+    const slots4 = [
+      { targetId: 'win-1', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'One' },
+      { targetId: 'win-2', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Two' },
+      { targetId: 'win-3', pid: 3, windowId: 30, nx: 0, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Three' },
+      { targetId: 'win-4', pid: 4, windowId: 40, nx: 0.5, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Four' },
+    ];
+    state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, slots4);
+    expect(state.workspace.panes).toHaveLength(4);
+    const originalPaneIds = state.workspace.panes.map((p) => p.id);
+
+    // Simulate restart sanitization: clear runtime remoteStreamSlot on all panes while preserving remoteStreamSourceKey & remoteStreamTargetId.
+    const restored: MacWorkbenchState = {
+      ...state,
+      workspace: {
+        ...state.workspace,
+        panes: state.workspace.panes.map((p) => ({
+          ...p,
+          tabs: p.tabs.map((t) => ({ ...t, remoteStreamSlot: undefined })),
+        })),
+      },
+    };
+
+    // Daemon sends slots in a shifted canonical order (win-2 first, win-1 second).
+    const shiftedSlots = [slots4[1]!, slots4[0]!, slots4[2]!, slots4[3]!];
+    const rebound = syncRemoteTiledPanels(restored, sourcePane.id, sourceTab.id, shiftedSlots);
+    expect(rebound.workspace.panes).toHaveLength(4);
+    expect(rebound.workspace.panes.map((p) => p.id)).toEqual(originalPaneIds);
+    expect(rebound.workspace.panes[0]!.tabs[0]!.remoteStreamSlot?.targetId).toBe('win-1');
+    expect(rebound.workspace.panes.map((p) => p.tabs[0]!.remoteStreamSlot?.targetId)).toEqual([
+      'win-1',
+      'win-2',
+      'win-3',
+      'win-4',
+    ]);
+  });
+
+  it('syncRemoteTiledPanels heals already-duplicated recursive followers back to 4 panes', () => {
+    let state: MacWorkbenchState = createInitialWorkbenchState();
+    state = openConnectionInWorkbench(state, makeTarget('studio'), { kind: 'remote-stream' });
+    const sourcePane = state.workspace.panes[0]!;
+    const sourceTab = sourcePane.tabs[0]!;
+
+    const slots4 = [
+      { targetId: 'win-1', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'One' },
+      { targetId: 'win-2', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Two' },
+      { targetId: 'win-3', pid: 3, windowId: 30, nx: 0, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Three' },
+      { targetId: 'win-4', pid: 4, windowId: 40, nx: 0.5, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Four' },
+    ];
+    state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, slots4);
+
+    // Inject duplicated unslotted followers mimicking prior recursive split bug
+    const dupState: MacWorkbenchState = {
+      ...state,
+      workspace: {
+        ...state.workspace,
+        panes: [
+          ...state.workspace.panes.map((p) => ({
+            ...p,
+            tabs: p.tabs.map((t) => ({ ...t, remoteStreamSlot: undefined })),
+          })),
+          {
+            id: 'dup-pane-1',
+            size: 1,
+            tabs: [{
+              id: 'dup-tab-1',
+              kind: 'remote-stream',
+              title: 'studio · Two (dup)',
+              remoteStreamSourceKey: sourceTab.id,
+              remoteStreamTargetId: 'win-2',
+            }],
+            activeTabId: 'dup-tab-1',
+          },
+        ],
+      },
+    };
+    const healed = syncRemoteTiledPanels(dupState, sourcePane.id, sourceTab.id, slots4);
+    expect(healed.workspace.panes).toHaveLength(4);
+    expect(healed.workspace.panes.some((p) => p.id === 'dup-pane-1')).toBe(false);
+    expect(healed.workspace.panes.map((p) => p.tabs[0]!.remoteStreamSlot?.targetId)).toEqual([
+      'win-1',
+      'win-2',
+      'win-3',
+      'win-4',
+    ]);
+  });
 });

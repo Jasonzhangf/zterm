@@ -689,26 +689,35 @@ export function syncRemoteTiledPanels(
 ): MacWorkbenchState {
   const sourcePane = state.workspace.panes.find((p) => p.id === sourcePaneId);
   const sourceTab = sourcePane?.tabs.find((t) => t.id === sourceTabId);
+  const primaryTargetId = sourceTab?.remoteStreamSlot?.targetId || sourceTab?.remoteStreamTargetId;
+  const matchedPrimarySlot = primaryTargetId ? slots.find((s) => s.targetId === primaryTargetId) : undefined;
+  const orderedSlots = matchedPrimarySlot
+    ? [matchedPrimarySlot, ...slots.filter((s) => s.targetId !== matchedPrimarySlot.targetId)]
+    : slots;
   const existingFollowers = new Map<string, { paneId: string; tabId: string }>();
   const followerIds: Array<{ paneId: string; tabId: string }> = [];
   for (const p of state.workspace.panes) {
     for (const t of p.tabs) {
-      if (t.remoteStreamSourceKey === sourceTabId && t.remoteStreamSlot) {
+      const assignedTargetId = t.remoteStreamSlot?.targetId || t.remoteStreamTargetId;
+      if (t.remoteStreamSourceKey === sourceTabId && assignedTargetId) {
         followerIds.push({ paneId: p.id, tabId: t.id });
-        existingFollowers.set(t.remoteStreamSlot.targetId, { paneId: p.id, tabId: t.id });
+        if (!existingFollowers.has(assignedTargetId)) {
+          existingFollowers.set(assignedTargetId, { paneId: p.id, tabId: t.id });
+        }
       }
     }
   }
-  const followerSlots = slots.length >= 2 ? slots.slice(1) : [];
+  const followerSlots = orderedSlots.length >= 2 ? orderedSlots.slice(1) : [];
   const allFollowerIdsMatch =
-    slots.length >= 2
+    orderedSlots.length >= 2
+    && followerIds.length === followerSlots.length
     && existingFollowers.size === followerSlots.length
     && followerSlots.every((slot) => existingFollowers.has(slot.targetId));
   const syncAction = MAC_WORKBENCH_TILED_SYNC_CHIPS.run(
     MAC_WORKBENCH_TILED_SYNC_TABLE,
     {
       hasSourcePaneAndTab: Boolean(sourcePane && sourceTab),
-      slotCount: slots.length,
+      slotCount: orderedSlots.length,
       sourceHasSlot: Boolean(sourceTab?.remoteStreamSlot),
       existingFollowerCount: followerIds.length,
       allFollowerIdsMatch,
@@ -735,16 +744,18 @@ export function syncRemoteTiledPanels(
     }
     return next;
   }
-  const firstSlot = slots[0]!;
+  const firstSlot = orderedSlots[0]!;
   const updatedPrimaryWs = updateWorkspacePane(next.workspace, sourcePaneId, (p) => ({
     ...p,
-    tabs: p.tabs.map((t) => (t.id === sourceTabId ? { ...t, remoteStreamSlot: firstSlot } : t)),
+    tabs: p.tabs.map((t) => (t.id === sourceTabId
+      ? { ...t, remoteStreamSlot: firstSlot, remoteStreamTargetId: firstSlot.targetId }
+      : t)),
   }));
   next = withWorkspaceProjection(next, updatedPrimaryWs);
 
   // Consolidate any standalone remote-stream panes on the same host whose windows
   // were merged into this multi-app group.
-  const mergedTargetIds = new Set(slots.map((s) => s.targetId));
+  const mergedTargetIds = new Set(orderedSlots.map((s) => s.targetId));
   const redundantStandaloneTabs: string[] = [];
   for (const p of next.workspace.panes) {
     for (const t of p.tabs) {
@@ -771,7 +782,9 @@ export function syncRemoteTiledPanels(
       const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
       const ws = updateWorkspacePane(next.workspace, hit.paneId, (p) => ({
         ...p,
-        tabs: p.tabs.map((t) => (t.id === hit.tabId ? { ...t, title: label, remoteStreamSlot: slot } : t)),
+        tabs: p.tabs.map((t) => (t.id === hit.tabId
+          ? { ...t, title: label, remoteStreamSlot: slot, remoteStreamTargetId: slot.targetId }
+          : t)),
       }));
       next = withWorkspaceProjection(next, ws);
     }
@@ -780,7 +793,8 @@ export function syncRemoteTiledPanels(
   const oldFollowerTabs: string[] = [];
   for (const p of next.workspace.panes) {
     for (const t of p.tabs) {
-      if (t.remoteStreamSourceKey === sourceTabId && t.remoteStreamSlot) {
+      const assignedTargetId = t.remoteStreamSlot?.targetId || t.remoteStreamTargetId;
+      if (t.remoteStreamSourceKey === sourceTabId && assignedTargetId) {
         oldFollowerTabs.push(t.id);
       }
     }

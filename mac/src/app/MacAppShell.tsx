@@ -310,26 +310,46 @@ export function sanitizeRestoredAppTabs(appTabs: NonNullable<MacWorkbenchState['
           .map((tab) => tab.id),
       ),
     );
+    const sanitizeTab = (tab: MacWorkbenchTab): MacWorkbenchTab => {
+      if (tab.kind !== 'remote-stream') return tab;
+      const keepSourceKey = Boolean(
+        tab.remoteStreamSourceKey
+        && tab.remoteStreamIsolation !== 'standalone'
+        && validPrimaryTabIds.has(tab.remoteStreamSourceKey),
+      );
+      return {
+        ...tab,
+        remoteStreamSlot: undefined,
+        remoteStreamSourceKey: keepSourceKey ? tab.remoteStreamSourceKey : undefined,
+        remoteStreamSelectedTargetIds: keepSourceKey ? undefined : tab.remoteStreamSelectedTargetIds,
+        remoteStreamMode: tab.remoteStreamMode === 'fullscreen-app' ? undefined : tab.remoteStreamMode,
+      };
+    };
+    const sanitizeTree = (node?: MacWorkbenchState['paneTreeRoot']): MacWorkbenchState['paneTreeRoot'] => {
+      if (!node) return node;
+      if (node.type === 'leaf') {
+        return {
+          ...node,
+          pane: {
+            ...node.pane,
+            tabs: node.pane.tabs.map(sanitizeTab),
+          },
+        };
+      }
+      return {
+        ...node,
+        first: sanitizeTree(node.first)!,
+        second: sanitizeTree(node.second)!,
+      };
+    };
     return {
       ...appTab,
+      paneTreeRoot: sanitizeTree(appTab.paneTreeRoot),
       workspace: {
         ...appTab.workspace,
         panes: appTab.workspace.panes.map((pane) => ({
           ...pane,
-          tabs: pane.tabs.map((tab) => {
-            if (tab.kind !== 'remote-stream') return tab;
-            const keepSourceKey = Boolean(
-              tab.remoteStreamSourceKey
-              && tab.remoteStreamIsolation !== 'standalone'
-              && validPrimaryTabIds.has(tab.remoteStreamSourceKey),
-            );
-            return {
-              ...tab,
-              remoteStreamSlot: undefined,
-              remoteStreamSourceKey: keepSourceKey ? tab.remoteStreamSourceKey : undefined,
-              remoteStreamMode: tab.remoteStreamMode === 'fullscreen-app' ? undefined : tab.remoteStreamMode,
-            };
-          }),
+          tabs: pane.tabs.map(sanitizeTab),
         })),
       },
     };
