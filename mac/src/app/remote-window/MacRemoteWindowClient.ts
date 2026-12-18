@@ -49,7 +49,9 @@ import {
   selectBestRouteCandidate,
   isDesktopDisplayTarget,
   isFsmOpEnabled,
+  resolveCanonicalAppTarget,
   resolveStreamTargetSelectionDecision,
+  type CanonicalAppQuery,
   negotiateRemoteWindowReceiverOffer,
   normalizeStageFontTierConfig,
   projectWebGamepadToInputEvent,
@@ -449,6 +451,8 @@ export class MacRemoteWindowClient {
   private clientInstanceId = `mac-${Math.random().toString(36).slice(2, 10)}`;
   private preferredTargetId?: string;
   private preferredSelectedTargetIds: string[] = [];
+  private preferredApp?: CanonicalAppQuery;
+  private preferredSelectedApps: CanonicalAppQuery[] = [];
   private static lastFocusedHostScope: { streamId: string; targetId: string; atMs: number } | null = null;
   private snapshot: MacRemoteWindowSessionSnapshot = (() => {
     const saved = readPersistedVideoPrefs();
@@ -494,20 +498,35 @@ export class MacRemoteWindowClient {
     private readonly hostStorageKey = 'default',
     preferredTargetId?: string,
     preferredSelectedTargetIds?: readonly string[],
+    preferredApp?: CanonicalAppQuery,
+    preferredSelectedApps?: readonly CanonicalAppQuery[],
   ) {
     this.transport = transport;
     this.preferredTargetId = preferredTargetId?.trim() || undefined;
     this.preferredSelectedTargetIds = preferredSelectedTargetIds ? [...preferredSelectedTargetIds] : [];
+    this.preferredApp = preferredApp;
+    this.preferredSelectedApps = preferredSelectedApps ? preferredSelectedApps.map((app) => ({ ...app })) : [];
     macDiagnosticsStore.setLiveTransportSender((message) => this.transport.sendRawJson(message));
     this.unsubscribeTransport = transport.onServerMessage?.((msg) => {
       void this.handleServerMessage(msg);
     }) ?? null;
   }
 
-  setPreferredTarget(targetId?: string, selectedTargetIds?: readonly string[]) {
+  setPreferredTarget(
+    targetId?: string,
+    selectedTargetIds?: readonly string[],
+    preferredApp?: CanonicalAppQuery,
+    preferredSelectedApps?: readonly CanonicalAppQuery[],
+  ) {
     this.preferredTargetId = targetId?.trim() || undefined;
     if (selectedTargetIds !== undefined) {
       this.preferredSelectedTargetIds = [...selectedTargetIds];
+    }
+    if (preferredApp !== undefined) {
+      this.preferredApp = preferredApp;
+    }
+    if (preferredSelectedApps !== undefined) {
+      this.preferredSelectedApps = preferredSelectedApps.map((app) => ({ ...app }));
     }
   }
 
@@ -1694,16 +1713,43 @@ export class MacRemoteWindowClient {
             seenDisplayKeys.add(t.videoTarget.windowId || t.streamTargetId);
           }
         }
-        const preferredSelected = !streamId && this.preferredSelectedTargetIds.length >= 2
-          ? this.preferredSelectedTargetIds
-              .map((id) => targets.find((t) => t.streamTargetId === id))
-              .filter((t): t is RemoteWindowStreamTargetManifest => Boolean(t && t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0))
-          : [];
+        const preferredSelected: RemoteWindowStreamTargetManifest[] = [];
+        if (!streamId && this.preferredSelectedApps.length >= 2) {
+          const reserved = new Set<string>();
+          for (const appQuery of this.preferredSelectedApps) {
+            const matched = resolveCanonicalAppTarget({ saved: appQuery, targets, reserved });
+            if (matched) {
+              reserved.add(matched.streamTargetId);
+              preferredSelected.push(matched);
+            }
+          }
+        } else if (!streamId && this.preferredSelectedTargetIds.length >= 2) {
+          for (const id of this.preferredSelectedTargetIds) {
+            const found = targets.find((t) => t.streamTargetId === id);
+            if (found && found.videoTarget.kind === 'app-window' && found.videoTarget.pid > 0) {
+              preferredSelected.push(found);
+            }
+          }
+        }
+        const preferredAppMatch = !streamId && targets.length > 0 && preferredSelected.length < 2 && this.preferredApp
+          ? resolveCanonicalAppTarget({
+              saved: {
+                ...this.preferredApp,
+                ...(this.preferredTargetId && !this.preferredApp.targetRef
+                  ? { targetRef: this.preferredTargetId }
+                  : {}),
+              },
+              targets,
+            })
+          : null;
         const nextTarget = !streamId && targets.length > 0
           ? ((preferredSelected.length >= 2 ? preferredSelected[0]! : null)
             ?? resolveStreamTargetSelectionDecision({
               targets,
-              activeTargetId: activeTarget?.streamTargetId ?? this.preferredTargetId ?? null,
+              activeTargetId: activeTarget?.streamTargetId
+                ?? preferredAppMatch?.streamTargetId
+                ?? this.preferredTargetId
+                ?? null,
               remembered: readRememberedStreamTarget(this.hostStorageKey),
               explicitlyStopped,
               allowDefaultFallback: this.autoStartDefaultTarget || seenDisplayKeys.size === 1,

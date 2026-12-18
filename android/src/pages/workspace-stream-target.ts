@@ -1,33 +1,17 @@
 /// <reference path="../../../packages/shared/src/workspace/workspace-core-wasm.d.ts" />
 import { workspaceDisplaySize } from 'virtual:zterm-workspace-core';
-import { decideRow, isRemoteWindowBrowserTarget } from '@zterm/shared';
+import {
+  canonicalAppIdentityMatches,
+  decideRow,
+  isRemoteWindowBrowserTarget,
+  resolveCanonicalAppTarget,
+} from '@zterm/shared';
 import type { AndroidWorkspaceState, RemoteWindowStreamTargetManifest } from '../lib/types';
 
 type AppRef = SavedApplication & { targetRef: string };
 
-function applicationBundle(value?: string) {
-  const bundle = value?.trim();
-  return bundle === 'unknown-app' ? undefined : bundle || undefined;
-}
-
 export function sameApplication(saved: AppRef, current: AppRef): boolean | undefined {
-  if ([saved, current].some(item => /^(?:app-window:0:|display:)/.test(item.targetRef))) return undefined;
-  const bundle = applicationBundle(saved.appBundleId);
-  const other = applicationBundle(current.appBundleId);
-  if (bundle && other) return bundle === other;
-  const currentOwner = current.ownerName?.trim();
-  const savedOwner = saved.ownerName?.trim()
-    || (saved.title?.includes(' · ') ? saved.title.split(' · ')[0]?.trim() : undefined);
-  if (savedOwner && currentOwner) return savedOwner === currentOwner;
-  const title = saved.title?.trim();
-  if (title && currentOwner && (
-    title === currentOwner
-    || title.endsWith(` — ${currentOwner}`)
-    || title.endsWith(` - ${currentOwner}`)
-  )) {
-    return true;
-  }
-  return undefined;
+  return canonicalAppIdentityMatches(saved, current);
 }
 
 export function releaseRecycledWindow(layout: AndroidWorkspaceState, selected: AppRef & { connectionRef: string }) {
@@ -133,21 +117,27 @@ export function resolveWorkspaceStreamTarget(
     return resized && template.streamTargetId === streamTargetId ? template : resized;
   }
   const eligible = targets.filter(target => kind !== 'host-browser' || isRemoteWindowBrowserTarget(target));
-  const bundle = applicationBundle(saved?.appBundleId);
   const identity = (t: RemoteWindowStreamTargetManifest) =>
     sameApplication({ ...saved, targetRef: streamTargetId }, { ...t.videoTarget, targetRef: t.streamTargetId });
   const exact = eligible.filter(t => t.streamTargetId === streamTargetId && identity(t) !== false);
   // The host lists windows front-to-back. Keep distinct live siblings reserved
   // for their own slots. Never substitute a desktop, composite or another host.
-  const candidates = eligible.filter(t => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0
-    && !t.compositeWindows?.length && !reserved.has(t.streamTargetId) && identity(t) === true);
-  const available = candidates.length > 0 && (!!bundle ||
-    new Set(candidates.map(t => applicationBundle(t.videoTarget.appBundleId) || t.videoTarget.pid)).size === 1);
+  const canonicalCandidate = resolveCanonicalAppTarget({
+    saved: {
+      targetRef: streamTargetId,
+      appBundleId: saved?.appBundleId,
+      ownerName: saved?.ownerName,
+      title: saved?.title,
+    },
+    targets: eligible,
+    reserved,
+  });
+  const available = canonicalCandidate !== null;
   const rule = decideRow(APPLICATION_BINDINGS, row => row.exact === Math.min(exact.length, 2)
     && (row.available === null || row.available === available));
   switch (rule.action) {
     case 'keep': return exact[0]!;
-    case 'rebind': return candidates[0]!;
+    case 'rebind': return canonicalCandidate;
     case 'missing': return null;
   }
 }

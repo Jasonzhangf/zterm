@@ -104,6 +104,7 @@ export const COMPILE_TIME_CHIP_JS_FILES = [
   "mac/src/operators/mac-remote-window-client-chips.ts",
   "mac/src/operators/mac-remote-window-stage-chips.ts",
   "mac/src/operators/mac-workbench-model-chips.ts",
+  "mac/src/operators/mac-ui-hierarchy-chips.ts",
   "win/src/operators/workspace-target-chips.ts",
   "v2/modules/accounts/src/operators/authority-chips.ts",
   "v2/modules/daemon/src/operators/http-chips.mjs",

@@ -1710,8 +1710,16 @@ impl DesktopStageManager {
                         continue;
                     }
                     if !zterm_input::set_window_minimized(pid, wid, false) {
-                        tracing::warn!(pid, wid, "selected window did not leave Dock");
-                        return None;
+                        if zterm_input::get_window_bounds(wid).is_some() {
+                            tracing::warn!(
+                                pid,
+                                wid,
+                                "set_window_minimized returned false but live window bounds exist; continuing"
+                            );
+                        } else {
+                            tracing::warn!(pid, wid, "selected window did not leave Dock");
+                            return None;
+                        }
                     }
                     let mut settled_before = zterm_input::get_window_bounds(wid);
                     for _ in 0..15 {

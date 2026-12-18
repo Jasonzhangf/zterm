@@ -84,6 +84,287 @@ export const STREAM_TARGET_RECOVERY_DECISION_TABLE = [
   { state: 'recovering', fact: 'noMatch', op: 'await_user_selection' },
 ] as const;
 
+export interface CanonicalAppQuery {
+  readonly targetRef?: string;
+  readonly appBundleId?: string;
+  readonly appName?: string;
+  readonly ownerName?: string;
+  readonly title?: string;
+}
+
+interface CanonicalAppAliasRule {
+  readonly canonicalKey: string;
+  readonly canonicalName: string;
+  readonly aliases: readonly string[];
+  readonly bundleIds: readonly string[];
+}
+
+export const CANONICAL_APP_NAME_ALIAS_TABLE: readonly CanonicalAppAliasRule[] = [
+  {
+    canonicalKey: 'antigravity',
+    canonicalName: 'Antigravity',
+    aliases: ['antigravity', 'anti gravity', 'anti-gravity', 'anti_gravity'],
+    bundleIds: ['com.google.antigravity', 'com.antigravity.app'],
+  },
+  {
+    canonicalKey: 'gemini-desktop',
+    canonicalName: 'Gemini Desktop',
+    aliases: ['gemini', 'gemini desktop', 'gemini-desktop', 'google gemini'],
+    bundleIds: ['com.google.gemini', 'com.gemini.desktop'],
+  },
+  {
+    canonicalKey: 'google-chrome',
+    canonicalName: 'Google Chrome',
+    aliases: ['google chrome', 'chrome', 'google-chrome', 'chromium', 'google-chrome-stable'],
+    bundleIds: ['com.google.chrome', 'org.chromium.chromium', 'google-chrome', 'chromium'],
+  },
+  {
+    canonicalKey: 'iterm2',
+    canonicalName: 'iTerm',
+    aliases: ['iterm', 'iterm2', 'iterm 2'],
+    bundleIds: ['com.googlecode.iterm2'],
+  },
+  {
+    canonicalKey: 'wechat',
+    canonicalName: 'WeChat',
+    aliases: ['wechat', 'weixin', '微信'],
+    bundleIds: ['com.tencent.xinwechat'],
+  },
+  {
+    canonicalKey: 'visual-studio-code',
+    canonicalName: 'Visual Studio Code',
+    aliases: ['visual studio code', 'vscode', 'vs code', 'code'],
+    bundleIds: ['com.microsoft.vscode', 'code'],
+  },
+  {
+    canonicalKey: 'zterm',
+    canonicalName: 'ZTerm',
+    aliases: ['zterm', 'zterm mac', 'zterm-mac'],
+    bundleIds: ['com.zterm.mac', 'com.jsonstudio.zterm'],
+  },
+  {
+    canonicalKey: 'cursor',
+    canonicalName: 'Cursor',
+    aliases: ['cursor'],
+    bundleIds: ['com.todesktop.230313mzl4w4u92', 'cursor'],
+  },
+  {
+    canonicalKey: 'finder',
+    canonicalName: 'Finder',
+    aliases: ['finder', '访达'],
+    bundleIds: ['com.apple.finder'],
+  },
+  {
+    canonicalKey: 'deepseek-harness',
+    canonicalName: 'DeepSeek Harness',
+    aliases: ['deepseek harness', 'deepseek-harness'],
+    bundleIds: [],
+  },
+];
+
+function cleanAppNameCandidate(value?: string | null): string {
+  let trimmed = value?.trim() ?? '';
+  if (!trimmed) return '';
+  if (trimmed.includes(' · ')) {
+    trimmed = trimmed.split(' · ')[0]?.trim() ?? '';
+  }
+  trimmed = trimmed.replace(/\.(app|exe)$/i, '').trim();
+  return trimmed;
+}
+
+function collapseAppToken(value: string): string {
+  return value.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+}
+
+function lookupCanonicalAppRule(
+  appNameOrOwner?: string | null,
+  bundleId?: string | null,
+): CanonicalAppAliasRule | undefined {
+  const rawBundle = bundleId?.trim().toLowerCase() ?? '';
+  const cleanedBundle = rawBundle === 'unknown-app' ? '' : rawBundle;
+  if (cleanedBundle) {
+    const byBundle = CANONICAL_APP_NAME_ALIAS_TABLE.find(rule =>
+      rule.bundleIds.includes(cleanedBundle));
+    if (byBundle) return byBundle;
+  }
+  const cleanedName = cleanAppNameCandidate(appNameOrOwner);
+  if (!cleanedName) return undefined;
+  const collapsed = collapseAppToken(cleanedName);
+  const compact = collapsed.replace(/\s+/g, '');
+  return CANONICAL_APP_NAME_ALIAS_TABLE.find(rule =>
+    rule.aliases.some(alias => {
+      const a = collapseAppToken(alias);
+      return a === collapsed || a.replace(/\s+/g, '') === compact;
+    }),
+  );
+}
+
+/** Extract stable display name for an app from ownerName/appName/formatted title. */
+export function extractCanonicalAppName(
+  rawNameOrOwner?: string | null,
+  bundleId?: string | null,
+): string {
+  const cleaned = cleanAppNameCandidate(rawNameOrOwner);
+  if (!cleaned) {
+    const byBundle = lookupCanonicalAppRule(undefined, bundleId);
+    return byBundle?.canonicalName ?? '';
+  }
+  if (/^(?:app-window:\d+:|display:|composite:|browser:auto)/i.test(cleaned)) {
+    const byBundle = lookupCanonicalAppRule(undefined, bundleId);
+    return byBundle?.canonicalName ?? '';
+  }
+  return cleaned;
+}
+
+/** Normalize app name/bundle into a cross-machine, restart-stable comparison key. */
+export function normalizeCanonicalAppName(
+  rawNameOrOwner?: string | null,
+  bundleId?: string | null,
+): string {
+  const rule = lookupCanonicalAppRule(rawNameOrOwner, bundleId);
+  if (rule) return rule.canonicalKey;
+  const cleaned = extractCanonicalAppName(rawNameOrOwner, bundleId);
+  if (!cleaned) return '';
+  return collapseAppToken(cleaned).replace(/\s+/g, '-');
+}
+
+function extractTailOwnerFromTitle(title?: string | null): string {
+  const raw = title?.trim() ?? '';
+  if (!raw) return '';
+  const emIdx = raw.lastIndexOf(' — ');
+  if (emIdx >= 0) return raw.slice(emIdx + 3).trim();
+  const dashIdx = raw.lastIndexOf(' - ');
+  if (dashIdx >= 0) return raw.slice(dashIdx + 3).trim();
+  return '';
+}
+
+function isNonAppWindowRef(ref?: string | null): boolean {
+  return Boolean(ref && /^(?:app-window:0:|display:|desktop:)/.test(ref));
+}
+
+/**
+ * Compare whether a saved app query and a live window query refer to the same application.
+ * Returns `true` / `false` when explicit app identity exists, or `undefined` when ambiguous.
+ */
+export function canonicalAppIdentityMatches(
+  saved: CanonicalAppQuery,
+  current: CanonicalAppQuery,
+): boolean | undefined {
+  if (isNonAppWindowRef(saved.targetRef) || isNonAppWindowRef(current.targetRef)) {
+    return undefined;
+  }
+  const rawSavedBundle = saved.appBundleId?.trim().toLowerCase() ?? '';
+  const rawCurrentBundle = current.appBundleId?.trim().toLowerCase() ?? '';
+  const savedBundle = rawSavedBundle === 'unknown-app' ? '' : rawSavedBundle;
+  const currentBundle = rawCurrentBundle === 'unknown-app' ? '' : rawCurrentBundle;
+  const savedExplicitRaw = saved.appName?.trim()
+    || saved.ownerName?.trim()
+    || (saved.title?.includes(' · ') ? saved.title.split(' · ')[0]?.trim() : '');
+  const currentExplicitRaw = current.appName?.trim()
+    || current.ownerName?.trim()
+    || (current.title?.includes(' · ') ? current.title.split(' · ')[0]?.trim() : '');
+
+  const savedKey = normalizeCanonicalAppName(savedExplicitRaw, savedBundle);
+  const currentKey = normalizeCanonicalAppName(currentExplicitRaw, currentBundle);
+
+  if (savedKey && currentKey) {
+    return savedKey === currentKey;
+  }
+  if (savedBundle && currentBundle) {
+    return savedBundle === currentBundle;
+  }
+
+  // Legacy formatted window titles such as "Doc — DeepSeek Harness".
+  const tailOwner = extractTailOwnerFromTitle(saved.title);
+  if (tailOwner && currentKey) {
+    if (normalizeCanonicalAppName(tailOwner) === currentKey) {
+      return true;
+    }
+  }
+  // Exact canonical match when saved only carried an app name in `title` (e.g. "Gemini Desktop").
+  const titleText = saved.title?.trim() ?? '';
+  if (!savedExplicitRaw && titleText && currentKey) {
+    if (normalizeCanonicalAppName(titleText) === currentKey) {
+      return true;
+    }
+  }
+  return undefined;
+}
+
+export interface ResolveCanonicalAppTargetOptions {
+  readonly saved: CanonicalAppQuery & { readonly targetRef?: string };
+  readonly targets: readonly RemoteWindowStreamTargetManifest[];
+  readonly reserved?: ReadonlySet<string>;
+}
+
+/**
+ * Resolve a saved app/window descriptor against live daemon targets without relying
+ * on runtime `pid:wid`. Ranks non-minimized windows and window-title hints first.
+ */
+export function resolveCanonicalAppTarget(
+  options: ResolveCanonicalAppTargetOptions,
+): RemoteWindowStreamTargetManifest | null {
+  const { saved, targets, reserved } = options;
+  const eligible = targets.filter(target =>
+    target.videoTarget?.kind === 'app-window'
+    && (target.videoTarget?.pid ?? 0) > 0
+    && !target.compositeWindows?.length
+    && !reserved?.has(target.streamTargetId),
+  );
+  if (eligible.length === 0) return null;
+
+  const targetRef = saved.targetRef?.trim() ?? '';
+  if (targetRef) {
+    const exact = eligible.find(t =>
+      t.streamTargetId === targetRef
+      && canonicalAppIdentityMatches(saved, {
+        targetRef: t.streamTargetId,
+        appBundleId: t.videoTarget?.appBundleId,
+        ownerName: t.videoTarget?.ownerName,
+        title: t.videoTarget?.title,
+      }) !== false,
+    );
+    if (exact) return exact;
+  }
+
+  const candidates = eligible.filter(t =>
+    canonicalAppIdentityMatches(saved, {
+      targetRef: t.streamTargetId,
+      appBundleId: t.videoTarget?.appBundleId,
+      ownerName: t.videoTarget?.ownerName,
+      title: t.videoTarget?.title,
+    }) === true,
+  );
+  if (candidates.length === 0) return null;
+
+  const titleHint = normalizeKey(saved.title);
+  const rank = (target: RemoteWindowStreamTargetManifest): number => {
+    let score = 0;
+    if (titleHint && normalizeKey(target.videoTarget?.title) === titleHint) score += 2;
+    else if (
+      titleHint
+      && normalizeKey(target.videoTarget?.title)
+      && (normalizeKey(target.videoTarget?.title).includes(titleHint)
+        || titleHint.includes(normalizeKey(target.videoTarget?.title)))
+    ) {
+      score += 1;
+    }
+    return score;
+  };
+
+  let best = candidates[0]!;
+  let bestScore = rank(best);
+  for (let i = 1; i < candidates.length; i += 1) {
+    const candidate = candidates[i]!;
+    const score = rank(candidate);
+    if (score > bestScore) {
+      best = candidate;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 type MatchRule<TQuery> = {
   readonly id: string;
   readonly match: (target: RemoteWindowStreamTargetManifest, query: TQuery) => boolean;
@@ -101,25 +382,33 @@ const REMEMBERED_TARGET_MATCH_TABLE: readonly MatchRule<RememberedStreamTarget>[
   {
     id: 'owner-and-title',
     match: (t, r) => {
-      const ro = normalizeKey(r.ownerName);
-      const rb = normalizeKey(r.appBundleId);
       const rt = normalizeKey(r.title);
       if (!rt) return false;
-      const sameApp = (ro && normalizeKey(t.videoTarget?.ownerName) === ro)
-        || (rb && normalizeKey(t.videoTarget?.appBundleId) === rb);
-      return Boolean(sameApp) && normalizeKey(t.videoTarget?.title) === rt;
+      const sameApp = canonicalAppIdentityMatches(
+        { appBundleId: r.appBundleId, ownerName: r.ownerName },
+        {
+          targetRef: t.streamTargetId,
+          appBundleId: t.videoTarget?.appBundleId,
+          ownerName: t.videoTarget?.ownerName,
+          title: t.videoTarget?.title,
+        },
+      ) === true;
+      return sameApp && normalizeKey(t.videoTarget?.title) === rt;
     },
   },
   {
     id: 'owner-only',
     match: (t, r) => {
       if (r.isDesktop) return false;
-      const ro = normalizeKey(r.ownerName);
-      const rb = normalizeKey(r.appBundleId);
-      return Boolean(
-        (ro && normalizeKey(t.videoTarget?.ownerName) === ro)
-        || (rb && normalizeKey(t.videoTarget?.appBundleId) === rb),
-      );
+      return canonicalAppIdentityMatches(
+        { appBundleId: r.appBundleId, ownerName: r.ownerName, title: r.title },
+        {
+          targetRef: t.streamTargetId,
+          appBundleId: t.videoTarget?.appBundleId,
+          ownerName: t.videoTarget?.ownerName,
+          title: t.videoTarget?.title,
+        },
+      ) === true;
     },
   },
 ];
@@ -132,19 +421,31 @@ const SAVED_SESSION_TARGET_MATCH_TABLE: readonly MatchRule<SavedStreamSessionTar
   {
     id: 'bundle-and-title',
     match: (t, q) => {
-      const qb = normalizeKey(q.appBundleId);
       const qt = normalizeKey(q.title);
-      return Boolean(qb && qt)
-        && normalizeKey(t.videoTarget?.appBundleId) === qb
-        && normalizeKey(t.videoTarget?.title) === qt;
+      if (!qt) return false;
+      const sameApp = canonicalAppIdentityMatches(
+        { appBundleId: q.appBundleId, title: q.title },
+        {
+          targetRef: t.streamTargetId,
+          appBundleId: t.videoTarget?.appBundleId,
+          ownerName: t.videoTarget?.ownerName,
+          title: t.videoTarget?.title,
+        },
+      ) === true;
+      return sameApp && normalizeKey(t.videoTarget?.title) === qt;
     },
   },
   {
     id: 'bundle-only',
-    match: (t, q) => {
-      const qb = normalizeKey(q.appBundleId);
-      return Boolean(qb) && normalizeKey(t.videoTarget?.appBundleId) === qb;
-    },
+    match: (t, q) => canonicalAppIdentityMatches(
+      { appBundleId: q.appBundleId },
+      {
+        targetRef: t.streamTargetId,
+        appBundleId: t.videoTarget?.appBundleId,
+        ownerName: t.videoTarget?.ownerName,
+        title: t.videoTarget?.title,
+      },
+    ) === true,
   },
 ];
 

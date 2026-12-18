@@ -137,4 +137,60 @@ describe('Android workspace layout sync conversions', () => {
     );
     expect(status.status).toBe('synced');
   });
+
+  it('extracts canonical appName from formatted titles and .app suffixes when creating synced drafts', () => {
+    const layout: AndroidWorkspaceState = {
+      activePaneId: 'p1',
+      quadLayout: 'bottom',
+      panes: [
+        {
+          id: 'p1',
+          size: 0.5,
+          activeTabId: 't1',
+          tabs: [
+            {
+              id: 't1',
+              sessionId: 't1',
+              content: {
+                kind: 'stream',
+                connectionRef: 'android-local-host-id',
+                targetRef: 'app-window:1640:18842',
+                title: 'Google Chrome · HumanAgent',
+              },
+            },
+          ],
+        },
+        {
+          id: 'p2',
+          size: 0.5,
+          activeTabId: 't2',
+          tabs: [
+            {
+              id: 't2',
+              sessionId: 't2',
+              content: {
+                kind: 'stream',
+                connectionRef: 'android-local-host-id',
+                targetRef: 'app-window:443:51',
+                ownerName: 'iTerm.app',
+                title: 'Default (tmux)',
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const draft = androidLayoutToSyncedDraft('Browser & Shell', layout, [MAC_HOST]);
+    expect(draft.items[0]?.target).toEqual({
+      kind: 'window',
+      appName: 'Google Chrome',
+      windowTitle: 'Google Chrome · HumanAgent',
+    });
+    expect(draft.items[1]?.target).toEqual({
+      kind: 'window',
+      appName: 'iTerm',
+      windowTitle: 'Default (tmux)',
+    });
+  });
 });

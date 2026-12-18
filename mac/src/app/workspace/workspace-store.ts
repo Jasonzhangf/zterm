@@ -58,6 +58,13 @@ export interface MacWindowRecord {
   lastFocusedAt: number;
 }
 
+export interface MacRemoteStreamAppDescriptor {
+  targetId?: string;
+  appName?: string;
+  appBundleId?: string;
+  title?: string;
+}
+
 export interface MacTabRecord extends WorkspaceTab {
   id: string;
   kind: MacWorkspaceTabKind;
@@ -71,8 +78,11 @@ export interface MacTabRecord extends WorkspaceTab {
   remoteStreamSourceKey?: string;
   remoteStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
   remoteStreamTargetId?: string;
+  remoteStreamAppName?: string;
+  remoteStreamAppBundleId?: string;
   remoteStreamIsolation?: 'merged' | 'standalone';
   remoteStreamSelectedTargetIds?: string[];
+  remoteStreamSelectedApps?: MacRemoteStreamAppDescriptor[];
 }
 
 export type MacPaneRecord = WorkspacePane<MacTabRecord>;
@@ -233,8 +243,11 @@ export function createRemoteMacTab(options: {
   remoteStreamSourceKey?: string;
   remoteStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
   remoteStreamTargetId?: string;
+  remoteStreamAppName?: string;
+  remoteStreamAppBundleId?: string;
   remoteStreamIsolation?: 'merged' | 'standalone';
   remoteStreamSelectedTargetIds?: string[];
+  remoteStreamSelectedApps?: readonly MacRemoteStreamAppDescriptor[];
 }): MacTabRecord {
   const sessionName = options.sessionName.trim();
   const serverId = options.serverId.trim();
@@ -268,9 +281,14 @@ export function createRemoteMacTab(options: {
     ...(options.remoteStreamSourceKey ? { remoteStreamSourceKey: options.remoteStreamSourceKey } : {}),
     ...(options.remoteStreamMode ? { remoteStreamMode: options.remoteStreamMode } : {}),
     ...(options.remoteStreamTargetId ? { remoteStreamTargetId: options.remoteStreamTargetId } : {}),
+    ...(options.remoteStreamAppName ? { remoteStreamAppName: options.remoteStreamAppName } : {}),
+    ...(options.remoteStreamAppBundleId ? { remoteStreamAppBundleId: options.remoteStreamAppBundleId } : {}),
     ...(options.remoteStreamIsolation ? { remoteStreamIsolation: options.remoteStreamIsolation } : {}),
     ...(options.remoteStreamSelectedTargetIds && options.remoteStreamSelectedTargetIds.length > 0
       ? { remoteStreamSelectedTargetIds: [...options.remoteStreamSelectedTargetIds] }
+      : {}),
+    ...(options.remoteStreamSelectedApps && options.remoteStreamSelectedApps.length > 0
+      ? { remoteStreamSelectedApps: options.remoteStreamSelectedApps.map((app) => ({ ...app })) }
       : {}),
   };
 }

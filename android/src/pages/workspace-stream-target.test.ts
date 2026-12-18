@@ -142,3 +142,35 @@ it('accepts auto-launch browser targets with pid 0 and Ego Lite bundle ID', () =
   expect(adapted?.streamTargetId).toBe('app-window:0:display:virtual:900x1950');
   expect(adapted?.adaptedAppTarget).toEqual(egoAuto);
 });
+
+it('rebinds multi-PID and cross-machine apps by canonical app name without bundle restriction', () => {
+  const antiGravityPidA = makeTarget('app-window:5100:11', 'Antigravity', '', 5100);
+  antiGravityPidA.videoTarget.ownerName = 'Anti Gravity';
+  antiGravityPidA.videoTarget.title = 'zterm workspace';
+  const antiGravityPidB = makeTarget('app-window:5200:22', 'Antigravity', '', 5200);
+  antiGravityPidB.videoTarget.ownerName = 'Antigravity';
+  antiGravityPidB.videoTarget.title = 'other repo';
+
+  const geminiLinux = makeTarget('app-window:6100:33', 'Gemini', 'unknown-app', 6100);
+  geminiLinux.videoTarget.ownerName = 'Gemini';
+  geminiLinux.videoTarget.title = 'Gemini Chat';
+
+  // Even without matching bundleId and across multiple PIDs, canonical app identity + title hint binds reliably.
+  expect(
+    resolveWorkspaceStreamTarget(
+      [antiGravityPidB, antiGravityPidA],
+      'app-window:100:2',
+      'stream',
+      { ownerName: 'Antigravity', title: 'zterm workspace' },
+    ),
+  ).toBe(antiGravityPidA);
+
+  expect(
+    resolveWorkspaceStreamTarget(
+      [antiGravityPidA, geminiLinux],
+      'app-window:777:888',
+      'stream',
+      { ownerName: 'Gemini Desktop', appBundleId: 'com.google.gemini', title: 'Gemini Chat' },
+    ),
+  ).toBe(geminiLinux);
+});

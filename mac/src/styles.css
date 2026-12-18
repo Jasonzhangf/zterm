@@ -1208,36 +1208,113 @@ textarea:focus-visible {
   flex-shrink: 0;
 }
 
+.mac-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .mac-shell-header.mac-tab-strip,
 .mac-workspace-dock {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 3px;
+  min-height: 30px;
+  padding: 2px 5px;
   border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent);
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--shell-panelSurface);
   flex: none;
   min-width: 0;
   overflow: visible;
-  font-size: 12px;
+  font-size: 11px;
+}
+
+.mac-topbar-zone {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.mac-topbar-zone--tabs {
+  flex: 1 1 auto;
+  min-width: 80px;
+}
+
+.mac-topbar-zone--servers {
+  max-width: 44cqi;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mac-topbar-divider {
+  width: 1px;
+  height: 16px;
+  background: color-mix(in srgb, var(--shell-panelMuted) 26%, transparent);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.mac-quick-server-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: 24px;
+  padding: 0 2px 0 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent);
+  background: var(--shell-panelBg);
+  color: var(--shell-panelText);
+  flex-shrink: 0;
+}
+
+.mac-quick-server-pill[data-active="true"] {
+  border-color: color-mix(in srgb, var(--shell-panelText) 55%, transparent);
+  background: var(--shell-panelActive);
+  color: var(--shell-panelActiveText);
+}
+
+.mac-quick-server-pill > button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
 }
 
 :is(.mac-shell-header, .mac-workspace-dock) > button,
+.mac-topbar-zone > button,
 .mac-compact-panes button, .mac-window-card, .mac-window-chooser {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  min-height: 30px;
-  min-width: 30px;
-  padding: 0 8px;
+  gap: 4px;
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0 7px;
   border-radius: 6px;
   border: 1px solid transparent;
   background: var(--shell-panelBg);
   color: var(--shell-panelText);
   white-space: nowrap;
+  font-size: 11px;
 }
 
 .mac-window-chooser {
@@ -1538,11 +1615,13 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   flex: none;
+  min-height: 24px;
   gap: 4px;
-  padding: 2px 6px;
+  padding: 1px 6px;
   background: var(--shell-panelSurface);
   color: var(--shell-panelMuted);
   user-select: none;
+  font-size: 11px;
 }
 
 [data-pane-active="true"] > .mac-pane-heading {
@@ -1552,14 +1631,14 @@ textarea:focus-visible {
 }
 
 .mac-pane-heading button, .mac-terminal-control {
-  min-width: 24px;
-  min-height: 24px;
-  padding: 2px 5px;
+  min-width: 22px;
+  min-height: 20px;
+  padding: 1px 5px;
   border-radius: 5px;
   background: transparent;
   color: inherit;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .mac-terminal-meta {
@@ -1569,11 +1648,11 @@ textarea:focus-visible {
   white-space: nowrap;
   overflow-x: auto;
   scrollbar-width: thin;
-  gap: 8px;
-  min-height: 26px;
-  padding: 0 8px;
+  gap: 6px;
+  min-height: 22px;
+  padding: 0 6px;
   color: #9eb0c9;
-  font-size: 11px;
+  font-size: 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   background: #151a22;
 }
@@ -2820,9 +2899,10 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 .mac-remote-stage-corner {
   position: absolute;
   z-index: 24;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  max-width: calc(100% - 16px);
+  gap: 4px;
+  max-width: calc(50% - 12px);
   pointer-events: auto;
 }
 
@@ -2832,17 +2912,58 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 }
 
 .mac-remote-stage-corner-entry {
-  min-width: 56px;
-  min-height: 34px;
+  min-width: 0;
+  min-height: 26px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
   border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 36%, transparent);
-  background: var(--shell-panelSurface);
+  background: color-mix(in srgb, var(--shell-panelSurface) 88%, transparent);
   color: var(--shell-panelText);
+  backdrop-filter: blur(10px);
+  opacity: 0.84;
+  transition: opacity 120ms ease, background-color 120ms ease;
 }
 
-.mac-remote-stage-corner-entry:hover {
+.mac-remote-stage-corner-entry:hover,
+.mac-remote-stage-corner-entry[aria-expanded="true"] {
+  opacity: 1;
   border-color: currentColor;
   background: var(--shell-panelActive);
   color: var(--shell-panelActiveText);
+}
+
+.mac-corner-micro-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 26px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--shell-panelSurface) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 34%, transparent);
+  backdrop-filter: blur(10px);
+  opacity: 0.84;
+  transition: opacity 120ms ease;
+}
+
+.mac-corner-micro-capsule:hover,
+.mac-corner-micro-capsule:focus-within {
+  opacity: 1;
+}
+
+.mac-corner-micro-capsule .mac-secondary-button {
+  min-height: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
 }
 
 .mac-remote-stage-menu {
@@ -2898,6 +3019,38 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 .mac-remote-stage-corner--top-left .mac-remote-stage-menu {
   top: calc(100% + 6px);
   left: 0;
+}
+
+.mac-remote-stage-corner--top-right {
+  top: 8px;
+  right: 8px;
+  justify-content: flex-end;
+}
+
+.mac-remote-stage-corner--top-right .mac-remote-stage-menu {
+  top: calc(100% + 6px);
+  right: 0;
+}
+
+.mac-remote-stage-corner--bottom-left {
+  bottom: 8px;
+  left: 8px;
+}
+
+.mac-remote-stage-corner--bottom-left .mac-remote-stage-menu {
+  bottom: calc(100% + 6px);
+  left: 0;
+}
+
+.mac-remote-stage-corner--bottom-right {
+  bottom: 8px;
+  right: 8px;
+  justify-content: flex-end;
+}
+
+.mac-remote-stage-corner--bottom-right .mac-remote-stage-menu {
+  bottom: calc(100% + 6px);
+  right: 0;
 }
 
 @container (max-width: 640px) {

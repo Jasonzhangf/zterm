@@ -9,6 +9,7 @@ import {
   formatBridgeSessionTarget,
   projectOtaButtonView,
   resolveDefaultBrowserStorage,
+  resolveHostStreamCapability,
   setDefaultBridgeServer,
   upsertBridgeServer,
   type AppUpdateOtaMemory,
@@ -60,6 +61,7 @@ import {
   listWorkbenchRuntimeKeys,
   openConnectionInWorkbench,
   renameAppTab,
+  createConnectionTab,
   createRemoteStreamTab,
   createWebTab,
   openLocalTmuxInWorkbench,
@@ -71,6 +73,7 @@ import {
   setPaneContentTab,
   splitActivePaneRight,
   splitActivePaneWithTab,
+  splitPaneInDirection,
   type MacWorkbenchState,
   type MacWorkbenchTab,
   createWorkbenchStateFromWorkspaceRecord,
@@ -322,6 +325,7 @@ export function sanitizeRestoredAppTabs(appTabs: NonNullable<MacWorkbenchState['
         remoteStreamSlot: undefined,
         remoteStreamSourceKey: keepSourceKey ? tab.remoteStreamSourceKey : undefined,
         remoteStreamSelectedTargetIds: keepSourceKey ? undefined : tab.remoteStreamSelectedTargetIds,
+        remoteStreamSelectedApps: keepSourceKey ? undefined : tab.remoteStreamSelectedApps,
         remoteStreamMode: tab.remoteStreamMode === 'fullscreen-app' ? undefined : tab.remoteStreamMode,
       };
     };
@@ -628,6 +632,7 @@ export function MacAppShell(props: MacAppShellProps) {
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
   const [fileHubOpen, setFileHubOpen] = useState(false);
   const [clipboardDrawerOpen, setClipboardDrawerOpen] = useState(false);
+  const [serverDrawerOpen, setServerDrawerOpen] = useState(false);
   const openFiles = () => setFileBrowserOpen(true);
   const openLauncher = () => {
     setFileBrowserOpen(false);
@@ -899,6 +904,48 @@ export function MacAppShell(props: MacAppShellProps) {
       const focused = { ...current, workspace: { ...current.workspace, activePaneId: paneId } };
       return openConnectionInWorkbench(focused, target, { persistedHostId: host.id, append: false });
     });
+  };
+  const handleSplitAndBindPaneHost = (paneId: string, host: Host, mode: 'tui' | 'remote-stream') => {
+    const target = toEditableHost(host);
+    const persisted = rememberTarget(target);
+    if (persisted?.ok === false) throw persisted.error;
+    const nextTab = mode === 'remote-stream'
+      ? createRemoteStreamTab(target, host.id)
+      : createConnectionTab(target, host.id);
+    setWorkbench((current) => {
+      const afterSplit = splitPaneInDirection(current, paneId, 'right');
+      return setPaneContentTab(afterSplit, afterSplit.workspace.activePaneId, nextTab);
+    });
+  };
+  const resolveHostForServer = (server: (typeof serverDirectoryProjection.servers)[number]): Host => {
+    const matched = hosts.find(
+      (h) =>
+        h.id === server.primaryHostId
+        || h.id === server.id
+        || (server.targetHost && h.bridgeHost === server.targetHost && h.bridgePort === server.targetPort),
+    );
+    if (matched) return matched;
+    return {
+      id: server.primaryHostId ?? server.id,
+      createdAt: 0,
+      name: server.name || server.endpointLabel || server.id,
+      bridgeHost: server.targetHost || '127.0.0.1',
+      bridgePort: server.targetPort || DEFAULT_BRIDGE_PORT,
+      sessionName: server.sessions[0]?.sessionName || 'main',
+      authToken: server.authToken || '',
+      authType: 'password',
+      tags: [],
+      pinned: server.pinned,
+      relayHostId: server.relayHostId,
+      daemonHostId: server.daemonHostId,
+      relayDeviceId: server.relayDeviceId,
+      relayEndpointCandidates: server.relayEndpointCandidates,
+      tailscaleHost: server.tailscaleHost,
+      ipv6Host: server.ipv6Host,
+      ipv4Host: server.ipv4Host,
+      signalUrl: server.signalUrl,
+      transportMode: server.transportMode,
+    };
   };
   const runMacUpdateCheck = useCallback(async (manual = false) => {
     const updater = (window.ztermMac as {
@@ -1527,270 +1574,415 @@ export function MacAppShell(props: MacAppShellProps) {
         data-split-visible={splitVisible ? 'true' : 'false'}
         style={windowDisplayState.collapsed ? { display: 'none' } : undefined}
       >
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-settings-button"
-          title="项目设置、默认配置与布局 Profile"
-          aria-label="布局与设置"
-          aria-expanded={settingsMenuOpen}
-          onClick={() => {
-            setFileBrowserOpen(false);
-            setSettingsMenuOpen(v => !v);
-          }}
-        >
-          <MinimalIcon name="settings" /><span className="mac-action-label">布局与设置</span>
-        </button>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-display-projection-button"
-          title="读取 Mac 内建与外接显示器，将独立窗口按分辨率投影到多个屏幕"
-          aria-label="多屏投影"
-          aria-expanded={displayPopoverOpen}
-          onClick={() => {
-            setSettingsMenuOpen(false);
-            setFileBrowserOpen(false);
-            void refreshLocalDisplays();
-            setDisplayPopoverOpen((v) => !v);
-          }}
-        >
-          <span className="mac-action-label">
-            {localDisplays.length > 1 ? `多屏 ${localDisplays.length}` : '多屏'}
-          </span>
-        </button>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-window-collapse-button"
-          title="收起成当前屏幕顶部悬浮小按钮，再次点击即可放大还原"
-          onClick={handleToggleWindowCollapse}
-        >
-          <span className="mac-action-label">收起</span>
-        </button>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-window-fit-display-button"
-          title="按当前所在屏幕工作区尺寸放回铺满"
-          onClick={handleFitWindowToDisplay}
-        >
-          <span className="mac-action-label">铺满本屏</span>
-        </button>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-window-fullscreen-button"
-          title={windowDisplayState.fullScreen ? '退出全屏并还原到当前屏幕' : '将本窗口在本屏幕进入全屏'}
-          onClick={() => handleSetWindowFullScreen()}
-        >
-          <span className="mac-action-label">{windowDisplayState.fullScreen ? '退出全屏' : '全屏'}</span>
-        </button>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-window-apply-display-layout-button"
-          title={
-            windowDisplayState.physicalWidth && windowDisplayState.physicalHeight
-              ? `当前屏幕：${windowDisplayState.displayLabel} (${windowDisplayState.physicalWidth}×${windowDisplayState.physicalHeight}) · 按分辨率自动排版并铺满`
-              : '感知当前屏幕分辨率并铺满排版'
-          }
-          onClick={handleApplyCurrentDisplayLayout}
-        >
-          <span className="mac-action-label">
-            {windowDisplayState.physicalWidth && windowDisplayState.physicalHeight
-              ? `按本屏排版 (${windowDisplayState.physicalWidth}×${windowDisplayState.physicalHeight})`
-              : '按本屏排版'}
-          </span>
-        </button>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-new-window-button"
-          title="新建一个独立 ZTerm 实例窗口（可自由拖放到任意显示器）"
-          onClick={handleCreateIndependentWindow}
-        >
-          <span className="mac-action-label">+ 新窗口</span>
-        </button>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          onClick={() => setWorkbench(current => splitActivePaneRight(current))}
-          aria-label="向右分屏"
-          title="Split pane right"
-        >
-          <MinimalIcon name="split" /><span className="mac-action-label">Split</span>
-        </button>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-file-hub-button"
-          onClick={() => {
-            setFileBrowserOpen(false);
-            setSettingsMenuOpen(false);
-            setFileHubOpen(true);
-          }}
-          aria-label="文件中转站"
-          title="跨端文件中转站 (T2S Hub)"
-        >
-          <span className="mac-action-label">中转站</span>
-        </button>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-clipboard-hub-button"
-          onClick={() => {
-            setFileBrowserOpen(false);
-            setSettingsMenuOpen(false);
-            setFileHubOpen(false);
-            setClipboardDrawerOpen(true);
-          }}
-          aria-label="剪贴板与快捷短语"
-          title="本机/共享剪贴板与快捷短语"
-        >
-          <span className="mac-action-label">剪贴板</span>
-        </button>
-        <div
-          data-testid="mac-app-tab-bar"
-          onDragOver={(e) => {
-            if (e.dataTransfer.types.includes('application/x-zterm-pane-tab')) {
-              e.preventDefault();
-              e.dataTransfer.dropEffect = 'move';
-              if (!tabBarDragOver) setTabBarDragOver(true);
-            }
-          }}
-          onDragLeave={() => setTabBarDragOver(false)}
-          onDrop={(e) => {
-            setTabBarDragOver(false);
-            const raw = e.dataTransfer.getData('application/x-zterm-pane-tab');
-            if (!raw) return;
-            e.preventDefault();
-            try {
-              const payload = JSON.parse(raw) as { sourcePaneId?: string; sourceTabId?: string };
-              if (payload.sourcePaneId && payload.sourceTabId) {
-                setWorkbench((current) => promoteTabToAppTab(current, payload.sourcePaneId!, payload.sourceTabId!));
+        <div className="mac-topbar-zone mac-topbar-zone--tabs">
+          <div
+            data-testid="mac-app-tab-bar"
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes('application/x-zterm-pane-tab')) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (!tabBarDragOver) setTabBarDragOver(true);
               }
-            } catch {
-            }
-          }}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 4,
-            flex: 1,
-            minWidth: 0,
-            overflowX: 'auto',
-            borderRadius: 8,
-            padding: tabBarDragOver ? '2px 4px' : 0,
-            background: tabBarDragOver ? PANE_DOCK_CONFIG.previewBackground : 'transparent',
-            outline: tabBarDragOver ? PANE_DOCK_CONFIG.previewBorder : 'none',
-            transition: PANE_DOCK_CONFIG.previewTransition,
-          }}
-        >
-          {appTabView.appTabs.map((appTab) => {
-            const isActive = appTab.id === appTabView.activeAppTabId;
-            return (
-              <div
-                key={appTab.id}
-                ref={isActive ? activeWindow : undefined}
-                className="mac-window-card"
-                data-testid={`mac-app-tab-${appTab.id}`}
-                data-active={isActive ? 'true' : 'false'}
-                onClick={() => switchWindow(appTab.id)}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  setRenamingAppTabId(appTab.id);
-                  setRenamingAppTabTitle(appTab.title);
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setAppTabMenu({ appTabId: appTab.id, left: e.clientX, top: e.clientY });
-                }}
-              >
-                {renamingAppTabId === appTab.id ? (
-                  <input
-                    type="text"
-                    autoFocus
-                    data-testid={`mac-app-tab-rename-input-${appTab.id}`}
-                    value={renamingAppTabTitle}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={(e) => setRenamingAppTabTitle(e.target.value)}
-                    onBlur={() => {
-                      const next = renamingAppTabTitle.trim();
-                      setRenamingAppTabId(null);
-                      if (next) setWorkbench((current) => renameAppTab(current, appTab.id, next));
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === 'Escape') {
-                        e.preventDefault();
-                        const next = e.key === 'Enter' ? renamingAppTabTitle.trim() : '';
+            }}
+            onDragLeave={() => setTabBarDragOver(false)}
+            onDrop={(e) => {
+              setTabBarDragOver(false);
+              const raw = e.dataTransfer.getData('application/x-zterm-pane-tab');
+              if (!raw) return;
+              e.preventDefault();
+              try {
+                const payload = JSON.parse(raw) as { sourcePaneId?: string; sourceTabId?: string };
+                if (payload.sourcePaneId && payload.sourceTabId) {
+                  setWorkbench((current) => promoteTabToAppTab(current, payload.sourcePaneId!, payload.sourceTabId!));
+                }
+              } catch {
+              }
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 3,
+              flex: 1,
+              minWidth: 0,
+              overflowX: 'auto',
+              scrollbarWidth: 'none',
+              borderRadius: 6,
+              padding: tabBarDragOver ? '2px 4px' : 0,
+              background: tabBarDragOver ? PANE_DOCK_CONFIG.previewBackground : 'transparent',
+              outline: tabBarDragOver ? PANE_DOCK_CONFIG.previewBorder : 'none',
+              transition: PANE_DOCK_CONFIG.previewTransition,
+            }}
+          >
+            {appTabView.appTabs.map((appTab) => {
+              const isActive = appTab.id === appTabView.activeAppTabId;
+              return (
+                <div
+                  key={appTab.id}
+                  ref={isActive ? activeWindow : undefined}
+                  className="mac-window-card"
+                  data-testid={`mac-app-tab-${appTab.id}`}
+                  data-active={isActive ? 'true' : 'false'}
+                  onClick={() => switchWindow(appTab.id)}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    setRenamingAppTabId(appTab.id);
+                    setRenamingAppTabTitle(appTab.title);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setAppTabMenu({ appTabId: appTab.id, left: e.clientX, top: e.clientY });
+                  }}
+                >
+                  {renamingAppTabId === appTab.id ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      data-testid={`mac-app-tab-rename-input-${appTab.id}`}
+                      value={renamingAppTabTitle}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setRenamingAppTabTitle(e.target.value)}
+                      onBlur={() => {
+                        const next = renamingAppTabTitle.trim();
                         setRenamingAppTabId(null);
                         if (next) setWorkbench((current) => renameAppTab(current, appTab.id, next));
-                      }
-                    }}
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === 'Escape') {
+                          e.preventDefault();
+                          const next = e.key === 'Enter' ? renamingAppTabTitle.trim() : '';
+                          setRenamingAppTabId(null);
+                          if (next) setWorkbench((current) => renameAppTab(current, appTab.id, next));
+                        }
+                      }}
+                      style={{
+                        width: Math.max(72, renamingAppTabTitle.length * 8 + 14),
+                        background: 'var(--shell-panelSurface)',
+                        color: 'var(--shell-panelText)',
+                        border: '1px solid currentColor',
+                        borderRadius: 4,
+                        padding: '1px 5px',
+                        fontSize: 11,
+                        outline: 'none',
+                      }}
+                    />
+                  ) : (
+                    <button type="button" title={appTab.title} aria-pressed={isActive}>{appTab.title}</button>
+                  )}
+                  {appTabView.appTabs.length > 1 ? (
+                    <button
+                      type="button"
+                      aria-label={`Close ${appTab.title}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setWorkbench((current) => closeAppTab(current, appTab.id));
+                      }}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--shell-panelMuted)',
+                        cursor: 'pointer',
+                        padding: '0 2px',
+                        fontSize: 11,
+                        lineHeight: 1,
+                      }}
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-app-tab-add"
+            aria-label="新建标签页"
+            title="新建标签页 (Cmd+T)"
+            onClick={() => setWorkbench((current) => appendEmptyAppTab(current))}
+          >
+            +
+          </button>
+        </div>
+
+        <span className="mac-topbar-divider" aria-hidden="true" />
+
+        <div className="mac-topbar-zone mac-topbar-zone--servers" data-testid="mac-topbar-server-pills">
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-server-drawer-toggle"
+            aria-expanded={serverDrawerOpen}
+            title="展开或收起服务器目录与网络策略抽屉"
+            onClick={() => {
+              setSettingsMenuOpen(false);
+              setDisplayPopoverOpen(false);
+              setServerDrawerOpen((v) => !v);
+            }}
+          >
+            <span className="mac-action-label">主机</span>
+            <span aria-hidden="true" style={{ fontSize: 9, opacity: 0.75 }}>▾</span>
+          </button>
+          {serverDirectoryProjection.servers.slice(0, 6).map((server) => {
+            const supportsStream = server.supportsStream ?? resolveHostStreamCapability({
+              platform: server.platform,
+              daemonVersion: server.daemonVersion,
+            });
+            const activePaneTarget = activeTab ? resolveTabTarget(activeTab, hosts) : undefined;
+            const isCurrentServer = Boolean(
+              (activeTab?.persistedHostId && (activeTab.persistedHostId === server.primaryHostId || activeTab.persistedHostId === server.id))
+              || (activePaneTarget && server.targetHost && activePaneTarget.bridgeHost === server.targetHost),
+            );
+            return (
+              <div
+                key={server.id}
+                className="mac-quick-server-pill"
+                data-testid={`mac-quick-server-pill-${server.id}`}
+                data-active={isCurrentServer ? 'true' : 'false'}
+              >
+                <button
+                  type="button"
+                  title={`${server.name} (${server.endpointLabel}) · 点击在当前分屏快速切换此服务器`}
+                  onClick={() => {
+                    setSelectedServerId(server.id);
+                    const hostObj = resolveHostForServer(server);
+                    const targetPaneId = workbench.workspace.activePaneId;
+                    const preferStream = supportsStream && (activeTab?.kind === 'remote-stream' || !activeTab);
+                    handleBindPaneHost(targetPaneId, hostObj, preferStream ? 'remote-stream' : 'tui');
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
                     style={{
-                      width: Math.max(80, renamingAppTabTitle.length * 8 + 16),
-                      background: 'var(--shell-panelSurface)',
-                      color: 'var(--shell-panelText)',
-                      border: '1px solid currentColor',
-                      borderRadius: 4,
-                      padding: '1px 5px',
-                      fontSize: 12,
-                      outline: 'none',
+                      width: 6,
+                      height: 6,
+                      borderRadius: 999,
+                      background: server.isOnline ? '#22c55e' : '#64748b',
+                      flexShrink: 0,
                     }}
                   />
-                ) : (
-                  <button type="button" title={appTab.title} aria-pressed={isActive}>{appTab.title}</button>
-                )}
-                {appTabView.appTabs.length > 1 ? (
-                  <button
-                    type="button"
-                    aria-label={`Close ${appTab.title}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setWorkbench((current) => closeAppTab(current, appTab.id));
-                    }}
-                    style={{
-                      background: 'transparent',
-                      border: 'none',
-                      color: 'var(--shell-panelMuted)',
-                      cursor: 'pointer',
-                      padding: '0 2px',
-                      fontSize: 12,
-                      lineHeight: 1,
-                    }}
-                  >
-                    ×
-                  </button>
-                ) : null}
+                  <span style={{ maxWidth: 88, overflow: 'hidden', textOverflow: 'ellipsis' }}>{server.name}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid={`mac-quick-server-split-${server.id}`}
+                  title={`在右侧新分屏打开 ${server.name} 的${supportsStream ? '桌面/应用' : '终端'}`}
+                  onClick={() => {
+                    setSelectedServerId(server.id);
+                    const hostObj = resolveHostForServer(server);
+                    handleSplitAndBindPaneHost(
+                      workbench.workspace.activePaneId,
+                      hostObj,
+                      supportsStream ? 'remote-stream' : 'tui',
+                    );
+                  }}
+                  style={{ opacity: 0.72, padding: '2px 4px', fontSize: 10 }}
+                >
+                  ◫
+                </button>
               </div>
             );
           })}
         </div>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-app-tab-add"
-          aria-label="新建标签页"
-          title="新建标签页 (Cmd+T)"
-          onClick={() => setWorkbench((current) => appendEmptyAppTab(current))}
-        >
-          +
-        </button>
-        {appTabView.appTabs.length > 1 ? (
-          <select
-            className="mac-window-chooser"
-            aria-label="切换窗口"
-            title="切换窗口"
-            value={appTabView.activeAppTabId}
-            onChange={event => switchWindow(event.currentTarget.value)}
+
+        <span className="mac-topbar-divider" aria-hidden="true" />
+
+        <div className="mac-topbar-zone mac-topbar-zone--layout">
+          <button
+            className="mac-secondary-button"
+            type="button"
+            onClick={() => setWorkbench((current) => splitActivePaneRight(current))}
+            aria-label="向右分屏"
+            title="向右分屏 (Split)"
           >
-            {appTabView.appTabs.map((tab, index) => (
-              <option key={tab.id} value={tab.id}>{index + 1} · {tab.title}</option>
-            ))}
-          </select>
-        ) : null}
+            <MinimalIcon name="split" /><span className="mac-action-label">Split</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-display-projection-button"
+            title="读取 Mac 内建与外接显示器，将独立窗口按分辨率投影到多个屏幕"
+            aria-label="多屏投影"
+            aria-expanded={displayPopoverOpen}
+            onClick={() => {
+              setSettingsMenuOpen(false);
+              setFileBrowserOpen(false);
+              setServerDrawerOpen(false);
+              void refreshLocalDisplays();
+              setDisplayPopoverOpen((v) => !v);
+            }}
+          >
+            <span className="mac-action-label">
+              {localDisplays.length > 1 ? `多屏 ${localDisplays.length}` : '多屏'}
+            </span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-window-apply-display-layout-button"
+            title={
+              windowDisplayState.physicalWidth && windowDisplayState.physicalHeight
+                ? `当前屏幕：${windowDisplayState.displayLabel} (${windowDisplayState.physicalWidth}×${windowDisplayState.physicalHeight}) · 按分辨率自动排版并铺满`
+                : '感知当前屏幕分辨率并铺满排版'
+            }
+            onClick={handleApplyCurrentDisplayLayout}
+          >
+            <span className="mac-action-label">按本屏排版</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-open-connection-hub"
+            aria-label="打开连接"
+            aria-expanded={connectionHubOpen}
+            title="本地屏幕、多窗口实例与云端布局同步"
+            onClick={() => setConnectionHubOpen((prev) => !prev)}
+          >
+            <MinimalIcon name="terminal" />
+            <span className="mac-action-label">
+              {windowInstances.length > 1 ? `连接(${windowInstances.length})` : '连接'}
+            </span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-new-window-button"
+            title="新建一个独立 ZTerm 实例窗口（可自由拖放到任意显示器）"
+            onClick={handleCreateIndependentWindow}
+          >
+            <span className="mac-action-label">+新窗</span>
+            <span className="mac-sr-only">New Window</span>
+          </button>
+        </div>
+
+        <span className="mac-topbar-divider" aria-hidden="true" />
+
+        <div className="mac-topbar-zone mac-topbar-zone--tools">
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-files-button"
+            aria-label="文件浏览"
+            title="本机与远端文件浏览 (Files)"
+            onClick={() => {
+              setSettingsMenuOpen(false);
+              setFileHubOpen(false);
+              openFiles();
+            }}
+          >
+            <MinimalIcon name="folder" /><span className="mac-action-label">文件</span>
+            <span className="mac-sr-only">Files</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-file-hub-button"
+            onClick={() => {
+              setFileBrowserOpen(false);
+              setSettingsMenuOpen(false);
+              setFileHubOpen(true);
+            }}
+            aria-label="文件中转站"
+            title="跨端文件中转站 (T2S Hub)"
+          >
+            <span className="mac-action-label">中转</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-clipboard-hub-button"
+            onClick={() => {
+              setFileBrowserOpen(false);
+              setSettingsMenuOpen(false);
+              setFileHubOpen(false);
+              setClipboardDrawerOpen(true);
+            }}
+            aria-label="剪贴板与快捷短语"
+            title="本机/共享剪贴板与快捷短语"
+          >
+            <span className="mac-action-label">剪贴板</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-window-collapse-button"
+            title="收起成当前屏幕顶部悬浮小按钮，再次点击即可放大还原"
+            onClick={handleToggleWindowCollapse}
+          >
+            <span className="mac-action-label">收起</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-window-fit-display-button"
+            title="按当前所在屏幕工作区尺寸放回铺满"
+            onClick={handleFitWindowToDisplay}
+          >
+            <span className="mac-action-label">铺满</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-window-fullscreen-button"
+            title={windowDisplayState.fullScreen ? '退出全屏并还原到当前屏幕' : '将本窗口在本屏幕进入全屏'}
+            onClick={() => handleSetWindowFullScreen()}
+          >
+            <span className="mac-action-label">{windowDisplayState.fullScreen ? '退全屏' : '全屏'}</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-settings-button"
+            title="项目设置、默认配置与布局 Profile"
+            aria-label="布局与设置"
+            aria-expanded={settingsMenuOpen}
+            onClick={() => {
+              setFileBrowserOpen(false);
+              setServerDrawerOpen(false);
+              setSettingsMenuOpen((v) => !v);
+            }}
+          >
+            <MinimalIcon name="settings" />
+          </button>
+        </div>
       </header>
+      <div
+        data-testid="mac-server-drawer-overlay"
+        style={{
+          position: 'fixed',
+          top: 38,
+          left: 8,
+          zIndex: 1320,
+          maxHeight: 'calc(100vh - 48px)',
+          display: serverDrawerOpen && !windowDisplayState.collapsed ? 'flex' : 'none',
+          boxShadow: '0 18px 44px rgba(0, 0, 0, 0.48)',
+          borderRadius: 10,
+        }}
+      >
+        <MacServerDirectoryRail
+          projection={serverDirectoryProjection}
+          onOpenSession={(srvId, sessName, append) => {
+            handleOpenServerDirectorySession(srvId, sessName, append);
+            setServerDrawerOpen(false);
+          }}
+          onRefreshServer={handleRefreshServerDirectoryServer}
+          onOpenConnectionLauncher={() => {
+            setServerDrawerOpen(false);
+            openLauncher();
+          }}
+          onSelectServer={setSelectedServerId}
+          onLaunchTui={(srvId) => {
+            handleLaunchTui(srvId);
+            setServerDrawerOpen(false);
+          }}
+          onLaunchStream={(srvId) => {
+            handleLaunchStream(srvId);
+            setServerDrawerOpen(false);
+          }}
+          onTogglePinServer={handleTogglePinServer}
+          onRenameServer={handleRenameServer}
+        />
+      </div>
       <main className="mac-workspace-main" style={windowDisplayState.collapsed ? { display: 'none' } : undefined}>
         <section className="mac-terminal-stage">
           <MacPaneWorkbench
@@ -1812,17 +2004,11 @@ export function MacAppShell(props: MacAppShellProps) {
             pausedTabIds={pausedTabIds}
             onResumePausedTab={handleResumePausedTab}
             onBindPaneHost={handleBindPaneHost}
+            onSplitAndBindPaneHost={handleSplitAndBindPaneHost}
             onOpenFiles={openFiles}
             onOpenConnectionLauncher={openLauncher}
             onToggleConnectionHub={() => setConnectionHubOpen((prev) => !prev)}
             connectionHubOpen={connectionHubOpen}
-            connectionSummaryLabel={
-              windowInstances.length > 1
-                ? `连接 (${windowInstances.length}窗)`
-                : windowDisplayState.displayLabel && windowDisplayState.displayLabel !== '当前屏幕'
-                  ? `连接 · ${windowDisplayState.displayLabel}`
-                  : '连接'
-            }
             windowFullScreen={windowDisplayState.fullScreen}
             onSetWindowFullScreen={handleSetWindowFullScreen}
           />

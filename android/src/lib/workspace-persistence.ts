@@ -17,6 +17,7 @@ import {
   type WorkspaceBook,
   type WorkspaceContent,
 } from './types';
+import { extractCanonicalAppName } from '@zterm/shared';
 import { getBrowserStorage } from './browser-storage';
 import type { LocalSyncedLayoutBinding } from '@zterm/shared/workspace/synced-layout';
 import { MAX_QUAD_PANES, QUAD_PANE_COUNT } from './workspace-split-tree';
@@ -51,7 +52,17 @@ export function saveWorkspaceLayout(name: string, layout: AndroidWorkspaceState)
     for (const tab of pane.tabs) {
       // Only TUI tabs reference persisted terminal sessions. Streams resolve
       // the target from its host on launch, never from a live control session.
-      if (tab.content && tab.content.kind !== 'tui') tab.sessionId = tab.id;
+      if (tab.content && tab.content.kind !== 'tui') {
+        tab.sessionId = tab.id;
+        if (tab.content.kind === 'stream' || tab.content.kind === 'host-browser') {
+          const explicitAppSource = tab.content.ownerName?.trim()
+            || (tab.content.title?.includes(' · ') ? tab.content.title : undefined);
+          const canonicalOwner = extractCanonicalAppName(explicitAppSource, tab.content.appBundleId);
+          if (canonicalOwner) {
+            tab.content.ownerName = canonicalOwner;
+          }
+        }
+      }
     }
   }
   layouts.set(key, snapshot);

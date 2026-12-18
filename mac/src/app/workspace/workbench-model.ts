@@ -16,7 +16,7 @@ import {
   type WorkspaceState,
   type WorkspaceTab,
 } from '@zterm/shared';
-import { DEFAULT_BRIDGE_PORT } from '@zterm/shared';
+import { DEFAULT_BRIDGE_PORT, extractCanonicalAppName } from '@zterm/shared';
 
 export const MAC_MAX_WORKSPACE_PANES = Number.POSITIVE_INFINITY;
 import type { EditableHost, Host } from '@zterm/shared';
@@ -31,10 +31,12 @@ import {
   parseMacWorkspaceRecord,
   type MacPaneTreeNode,
   type MacPaneRecord,
+  type MacRemoteStreamAppDescriptor,
   type MacRuntimeKey,
   type MacTabRecord,
   type MacWorkspaceRecord,
 } from './workspace-store';
+export type { MacRemoteStreamAppDescriptor };
 import {
   MAC_WORKBENCH_APP_TAB_LIFECYCLE_CHIPS,
   MAC_WORKBENCH_APP_TAB_LIFECYCLE_TABLE,
@@ -80,8 +82,11 @@ export interface MacWorkbenchTab extends WorkspaceTab {
   remoteStreamSlot?: MacRemoteStreamSlotMeta;
   remoteStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
   remoteStreamTargetId?: string;
+  remoteStreamAppName?: string;
+  remoteStreamAppBundleId?: string;
   remoteStreamIsolation?: 'merged' | 'standalone';
   remoteStreamSelectedTargetIds?: string[];
+  remoteStreamSelectedApps?: MacRemoteStreamAppDescriptor[];
 }
 export type MacPaneSplitDirection = 'up' | 'down' | 'left' | 'right';
 export interface MacAppTabContainer {
@@ -780,10 +785,19 @@ export function syncRemoteTiledPanels(
     for (const slot of followerSlots) {
       const hit = existingFollowers.get(slot.targetId)!;
       const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
+      const descriptor = sourceTab.remoteStreamSelectedApps?.find((app) => app.targetId === slot.targetId);
+      const followerAppName = descriptor?.appName || extractCanonicalAppName(slot.title) || undefined;
       const ws = updateWorkspacePane(next.workspace, hit.paneId, (p) => ({
         ...p,
         tabs: p.tabs.map((t) => (t.id === hit.tabId
-          ? { ...t, title: label, remoteStreamSlot: slot, remoteStreamTargetId: slot.targetId }
+          ? {
+              ...t,
+              title: label,
+              remoteStreamSlot: slot,
+              remoteStreamTargetId: slot.targetId,
+              ...(followerAppName ? { remoteStreamAppName: followerAppName } : {}),
+              ...(descriptor?.appBundleId ? { remoteStreamAppBundleId: descriptor.appBundleId } : {}),
+            }
           : t)),
       }));
       next = withWorkspaceProjection(next, ws);
@@ -826,6 +840,8 @@ export function syncRemoteTiledPanels(
   let workspace = next.workspace;
   for (const slot of followerSlots) {
     const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
+    const descriptor = sourceTab.remoteStreamSelectedApps?.find((app) => app.targetId === slot.targetId);
+    const followerAppName = descriptor?.appName || extractCanonicalAppName(slot.title) || undefined;
     const followerTab: MacWorkbenchTab = {
       id: createId('tab'),
       kind: 'remote-stream',
@@ -837,6 +853,8 @@ export function syncRemoteTiledPanels(
       remoteStreamSourceKey: sourceTabId,
       remoteStreamSlot: slot,
       remoteStreamTargetId: slot.targetId,
+      ...(followerAppName ? { remoteStreamAppName: followerAppName } : {}),
+      ...(descriptor?.appBundleId ? { remoteStreamAppBundleId: descriptor.appBundleId } : {}),
     };
     const followerPaneId = createId('pane');
     const followerPane: WorkspacePane<MacWorkbenchTab> = {
@@ -1134,9 +1152,14 @@ function hydrateRemoteTabFromRecord(
     ...(tab.remoteStreamSourceKey ? { remoteStreamSourceKey: tab.remoteStreamSourceKey } : {}),
     ...(tab.remoteStreamMode ? { remoteStreamMode: tab.remoteStreamMode } : {}),
     ...(tab.remoteStreamTargetId ? { remoteStreamTargetId: tab.remoteStreamTargetId } : {}),
+    ...(tab.remoteStreamAppName ? { remoteStreamAppName: tab.remoteStreamAppName } : {}),
+    ...(tab.remoteStreamAppBundleId ? { remoteStreamAppBundleId: tab.remoteStreamAppBundleId } : {}),
     ...(tab.remoteStreamIsolation ? { remoteStreamIsolation: tab.remoteStreamIsolation } : {}),
     ...(tab.remoteStreamSelectedTargetIds && tab.remoteStreamSelectedTargetIds.length > 0
       ? { remoteStreamSelectedTargetIds: [...tab.remoteStreamSelectedTargetIds] }
+      : {}),
+    ...(tab.remoteStreamSelectedApps && tab.remoteStreamSelectedApps.length > 0
+      ? { remoteStreamSelectedApps: tab.remoteStreamSelectedApps.map((app) => ({ ...app })) }
       : {}),
     draftTarget: persistedHost ? {
       name: persistedHost.name,
@@ -1172,8 +1195,26 @@ function serializeRemoteTabToRecord(
     remoteStreamSourceKey: tab.remoteStreamSourceKey,
     remoteStreamMode: tab.remoteStreamMode,
     remoteStreamTargetId: tab.remoteStreamTargetId,
+    remoteStreamAppName: tab.remoteStreamAppName,
+    remoteStreamAppBundleId: tab.remoteStreamAppBundleId,
     remoteStreamIsolation: tab.remoteStreamIsolation,
     remoteStreamSelectedTargetIds: tab.remoteStreamSelectedTargetIds,
+    remoteStreamSelectedApps: tab.remoteStreamSelectedApps,
+  });
+}
+
+function sameRemoteStreamSelectedApps(
+  a?: readonly MacRemoteStreamAppDescriptor[],
+  b?: readonly MacRemoteStreamAppDescriptor[],
+): boolean {
+  if ((a?.length ?? 0) !== (b?.length ?? 0)) return false;
+  return (a ?? []).every((item, idx) => {
+    const other = b?.[idx];
+    return Boolean(other)
+      && item.targetId === other?.targetId
+      && item.appName === other?.appName
+      && item.appBundleId === other?.appBundleId
+      && item.title === other?.title;
   });
 }
 
@@ -1183,8 +1224,11 @@ export function updateRemoteStreamTabTarget(
   tabId: string,
   patch: {
     targetId?: string;
+    appName?: string;
+    appBundleId?: string;
     isolation?: 'merged' | 'standalone';
     selectedTargetIds?: string[];
+    selectedApps?: MacRemoteStreamAppDescriptor[];
     title?: string;
     detachSource?: boolean;
   },
@@ -1195,10 +1239,15 @@ export function updateRemoteStreamTabTarget(
     tabs: pane.tabs.map((tab) => {
       if (tab.id !== tabId) return tab;
       const nextTargetId = patch.targetId !== undefined ? patch.targetId : tab.remoteStreamTargetId;
+      const nextAppName = patch.appName !== undefined ? patch.appName : tab.remoteStreamAppName;
+      const nextAppBundleId = patch.appBundleId !== undefined ? patch.appBundleId : tab.remoteStreamAppBundleId;
       const nextIsolation = patch.isolation !== undefined ? patch.isolation : tab.remoteStreamIsolation;
       const nextSelectedIds = patch.selectedTargetIds !== undefined
         ? patch.selectedTargetIds
         : tab.remoteStreamSelectedTargetIds;
+      const nextSelectedApps = patch.selectedApps !== undefined
+        ? patch.selectedApps
+        : tab.remoteStreamSelectedApps;
       const nextTitle = patch.title && patch.title.trim() ? patch.title.trim() : tab.title;
       const nextSourceKey = patch.detachSource ? undefined : tab.remoteStreamSourceKey;
       const nextSlot = patch.detachSource ? undefined : tab.remoteStreamSlot;
@@ -1206,8 +1255,11 @@ export function updateRemoteStreamTabTarget(
         && (nextSelectedIds ?? []).every((id, i) => id === tab.remoteStreamSelectedTargetIds?.[i]);
       if (
         nextTargetId === tab.remoteStreamTargetId
+        && nextAppName === tab.remoteStreamAppName
+        && nextAppBundleId === tab.remoteStreamAppBundleId
         && nextIsolation === tab.remoteStreamIsolation
         && sameSelected
+        && sameRemoteStreamSelectedApps(nextSelectedApps, tab.remoteStreamSelectedApps)
         && nextTitle === tab.title
         && nextSourceKey === tab.remoteStreamSourceKey
         && nextSlot === tab.remoteStreamSlot
@@ -1219,8 +1271,11 @@ export function updateRemoteStreamTabTarget(
         ...tab,
         title: nextTitle,
         remoteStreamTargetId: nextTargetId,
+        remoteStreamAppName: nextAppName,
+        remoteStreamAppBundleId: nextAppBundleId,
         remoteStreamIsolation: nextIsolation,
         remoteStreamSelectedTargetIds: nextSelectedIds,
+        remoteStreamSelectedApps: nextSelectedApps,
         remoteStreamSourceKey: nextSourceKey,
         remoteStreamSlot: nextSlot,
       };
@@ -1233,7 +1288,7 @@ export function openStandaloneAppPanels(
   state: MacWorkbenchState,
   sourcePaneId: string,
   sourceTabId: string,
-  apps: ReadonlyArray<{ targetId: string; title: string }>,
+  apps: ReadonlyArray<{ targetId: string; title: string; appName?: string; appBundleId?: string }>,
 ): MacWorkbenchState {
   if (apps.length === 0) return state;
   const sourcePane = state.workspace.panes.find((p) => p.id === sourcePaneId);
@@ -1244,10 +1299,19 @@ export function openStandaloneAppPanels(
   const formatTitle = (appTitle: string) => (hostPrefix ? `${hostPrefix} · ${appTitle}` : appTitle);
 
   const firstApp = apps[0]!;
+  const firstCanonicalName = firstApp.appName || extractCanonicalAppName(firstApp.title, firstApp.appBundleId) || undefined;
   let next = updateRemoteStreamTabTarget(state, sourcePaneId, sourceTabId, {
     targetId: firstApp.targetId,
+    ...(firstCanonicalName ? { appName: firstCanonicalName } : {}),
+    ...(firstApp.appBundleId ? { appBundleId: firstApp.appBundleId } : {}),
     isolation: 'standalone',
     selectedTargetIds: [firstApp.targetId],
+    selectedApps: [{
+      targetId: firstApp.targetId,
+      ...(firstCanonicalName ? { appName: firstCanonicalName } : {}),
+      ...(firstApp.appBundleId ? { appBundleId: firstApp.appBundleId } : {}),
+      title: firstApp.title,
+    }],
     title: formatTitle(firstApp.title),
     detachSource: true,
   });
@@ -1268,6 +1332,7 @@ export function openStandaloneAppPanels(
   let insertTargetPaneId = sourcePaneId;
   for (let i = 1; i < apps.length; i += 1) {
     const app = apps[i]!;
+    const canonicalAppName = app.appName || extractCanonicalAppName(app.title, app.appBundleId) || undefined;
     const newTab: MacWorkbenchTab = {
       id: createId('tab'),
       kind: 'remote-stream',
@@ -1277,8 +1342,16 @@ export function openStandaloneAppPanels(
       draftTarget: sourceTab.draftTarget,
       preferredTargetKind: sourceTab.preferredTargetKind,
       remoteStreamTargetId: app.targetId,
+      ...(canonicalAppName ? { remoteStreamAppName: canonicalAppName } : {}),
+      ...(app.appBundleId ? { remoteStreamAppBundleId: app.appBundleId } : {}),
       remoteStreamIsolation: 'standalone',
       remoteStreamSelectedTargetIds: [app.targetId],
+      remoteStreamSelectedApps: [{
+        targetId: app.targetId,
+        ...(canonicalAppName ? { appName: canonicalAppName } : {}),
+        ...(app.appBundleId ? { appBundleId: app.appBundleId } : {}),
+        title: app.title,
+      }],
     };
     const direction: MacPaneSplitDirection = i % 2 === 1 ? 'right' : 'down';
     const prevActive = next.workspace.activePaneId;

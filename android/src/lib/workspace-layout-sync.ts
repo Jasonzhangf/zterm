@@ -16,6 +16,7 @@ import type {
   AndroidWorkspaceState,
   Host,
 } from './types';
+import { extractCanonicalAppName } from '@zterm/shared';
 import { QUAD_PANE_COUNT } from './workspace-split-tree';
 import { resolveWorkspaceHostByConnectionRef } from './workspace-persistence';
 
@@ -70,7 +71,10 @@ export function androidLayoutToSyncedDraft(
         displayName: content.title || content.targetRef,
       };
     } else {
-      const appName = (content.ownerName || content.title || content.targetRef || 'Window').trim();
+      const appName = extractCanonicalAppName(
+        content.ownerName || content.title || content.targetRef,
+        content.appBundleId,
+      ) || (content.ownerName || content.title || content.targetRef || 'Window').trim();
       const windowTitle =
         content.title && content.title.trim() !== appName ? content.title.trim() : undefined;
       target = {

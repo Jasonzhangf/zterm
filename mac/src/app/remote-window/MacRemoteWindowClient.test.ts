@@ -1047,4 +1047,113 @@ describe('MacRemoteWindowClient', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('rebinds saved single-app and merged multi-app tabs by canonical app name after restart or host switch', async () => {
+    const peer = {
+      connectionState: 'connected',
+      close: vi.fn(),
+      getTransceivers: () => [],
+      setRemoteDescription: async () => {},
+      createAnswer: async () => ({ type: 'answer', sdp: 'ok' }),
+      setLocalDescription: async () => {},
+      ontrack: undefined as undefined | ((ev: unknown) => void),
+    };
+    vi.stubGlobal('RTCPeerConnection', class { constructor() { return peer; } });
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    let receive: (msg: BridgeServerMessage) => void = () => {};
+
+    const singleClient = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => { sent.push(msg as { type: string; payload?: Record<string, unknown> }); return true; },
+        onServerMessage: (fn) => { receive = fn; return () => {}; },
+      },
+      true,
+      'host-single-rebind',
+      'app-window:101:202',
+      ['app-window:101:202'],
+      { targetRef: 'app-window:101:202', appName: 'Antigravity', appBundleId: 'com.google.antigravity' },
+    );
+
+    const desktopTarget = makeTarget('display:1', 'desktop');
+    const restartedAntigravity: RemoteWindowStreamTargetManifest = {
+      ...makeTarget('app-window:8888:9999', 'app-window'),
+      videoTarget: {
+        ...makeTarget('app-window:8888:9999', 'app-window').videoTarget,
+        pid: 8888,
+        ownerName: 'Anti Gravity',
+        appBundleId: 'linux.antigravity',
+        title: 'zterm workspace',
+      },
+    };
+    const restartedGemini: RemoteWindowStreamTargetManifest = {
+      ...makeTarget('app-window:7777:6666', 'app-window'),
+      videoTarget: {
+        ...makeTarget('app-window:7777:6666', 'app-window').videoTarget,
+        pid: 7777,
+        ownerName: 'Gemini',
+        appBundleId: 'com.gemini.desktop',
+        title: 'Main Chat',
+      },
+    };
+
+    try {
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: {
+          requestId: 'req-single',
+          targets: [desktopTarget, restartedGemini, restartedAntigravity],
+        },
+      } as unknown as BridgeServerMessage);
+
+      expect(singleClient.getSnapshot().activeTarget?.streamTargetId).toBe('app-window:8888:9999');
+      const startSingle = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect((startSingle?.payload?.target as { streamTargetId?: string } | undefined)?.streamTargetId).toBe('app-window:8888:9999');
+    } finally {
+      singleClient.dispose();
+    }
+
+    sent.length = 0;
+    const multiClient = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => { sent.push(msg as { type: string; payload?: Record<string, unknown> }); return true; },
+        onServerMessage: (fn) => { receive = fn; return () => {}; },
+      },
+      true,
+      'host-multi-rebind',
+      'app-window:101:202',
+      ['app-window:101:202', 'app-window:303:404'],
+      { targetRef: 'app-window:101:202', appName: 'Antigravity' },
+      [
+        { targetRef: 'app-window:101:202', appName: 'Antigravity' },
+        { targetRef: 'app-window:303:404', appName: 'Gemini Desktop' },
+      ],
+    );
+
+    try {
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: {
+          requestId: 'req-multi',
+          targets: [desktopTarget, restartedAntigravity, restartedGemini],
+        },
+      } as unknown as BridgeServerMessage);
+
+      expect(multiClient.getSnapshot().selectedTargets.map((t) => t.streamTargetId)).toEqual([
+        'app-window:8888:9999',
+        'app-window:7777:6666',
+      ]);
+      const startMulti = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(
+        (startMulti?.payload?.selectedTargets as RemoteWindowStreamTargetManifest[] | undefined)?.map(
+          (t) => t.streamTargetId,
+        ),
+      ).toEqual([
+        'app-window:8888:9999',
+        'app-window:7777:6666',
+      ]);
+    } finally {
+      multiClient.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
 });

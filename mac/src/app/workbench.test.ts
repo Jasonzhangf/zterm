@@ -427,4 +427,33 @@ describe('Mac workbench pane state', () => {
       'win-4',
     ]);
   });
+
+  it('persists canonical remoteStreamAppName, bundleId, and selectedApps across workspace serialization', () => {
+    let state: MacWorkbenchState = createInitialWorkbenchState();
+    state = openConnectionInWorkbench(state, makeTarget('studio'), { kind: 'remote-stream' });
+    const pane = state.workspace.panes[0]!;
+    const tab = pane.tabs[0]!;
+
+    state = updateRemoteStreamTabTarget(state, pane.id, tab.id, {
+      targetId: 'app-window:443:51',
+      appName: 'Antigravity',
+      appBundleId: 'com.google.antigravity',
+      isolation: 'merged',
+      selectedTargetIds: ['app-window:443:51', 'app-window:882:19'],
+      selectedApps: [
+        { targetId: 'app-window:443:51', appName: 'Antigravity', appBundleId: 'com.google.antigravity', title: 'zterm' },
+        { targetId: 'app-window:882:19', appName: 'Gemini Desktop', appBundleId: 'com.gemini.desktop', title: 'Gemini' },
+      ],
+    });
+
+    const record = createWorkspaceRecordFromWorkbenchState(state, { windowId: 'win-test', hosts: [makeTarget('studio')] });
+    const rehydrated = createWorkbenchStateFromWorkspaceRecord(record, [makeTarget('studio')]);
+    const restoredTab = rehydrated.workspace.panes[0]!.tabs[0]!;
+    expect(restoredTab.remoteStreamAppName).toBe('Antigravity');
+    expect(restoredTab.remoteStreamAppBundleId).toBe('com.google.antigravity');
+    expect(restoredTab.remoteStreamSelectedApps).toEqual([
+      { targetId: 'app-window:443:51', appName: 'Antigravity', appBundleId: 'com.google.antigravity', title: 'zterm' },
+      { targetId: 'app-window:882:19', appName: 'Gemini Desktop', appBundleId: 'com.gemini.desktop', title: 'Gemini' },
+    ]);
+  });
 });
