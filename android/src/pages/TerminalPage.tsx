@@ -173,6 +173,7 @@ function TerminalPageComponent({
   renderTerminalShell,
   onOpenConnections: openConnections,
   onOpenFileHub,
+  onOpenClipboardHub,
   pipBlocked = false,
   onOpenQuickTabPicker,
   onOpenDrawerRemoteSession,
@@ -1327,6 +1328,7 @@ function TerminalPageComponent({
                   onOpenConnections={() => onOpenConnections?.()}
                   onOpenSettings={onOpenSettings}
                   onOpenFileHub={onOpenFileHub}
+                  onOpenClipboardHub={onOpenClipboardHub}
                   onOpenTools={() => setAttachmentDrawerOpen(true)}
                   onOpenFileBrowser={() => handleQuickBarOpenFileTransfer('browser')}
                   toolsContent={quickBarNode}

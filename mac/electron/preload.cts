@@ -96,4 +96,12 @@ contextBridge.exposeInMainWorld('ztermMac', {
       ipcRenderer.invoke('zterm:file-hub:get', payload),
     rm: (payload: { itemId: string }) => ipcRenderer.invoke('zterm:file-hub:rm', payload),
   },
+  clipboardHub: {
+    list: () => ipcRenderer.invoke('zterm:clipboard-hub:list'),
+    share: (item: unknown) => ipcRenderer.invoke('zterm:clipboard-hub:share', { item }),
+    savePhrase: (payload: { phraseId?: string; title: string; content: string }) =>
+      ipcRenderer.invoke('zterm:clipboard-hub:save-phrase', payload),
+    deletePhrase: (phraseId: string) => ipcRenderer.invoke('zterm:clipboard-hub:delete-phrase', { phraseId }),
+    clearLocal: () => ipcRenderer.invoke('zterm:clipboard-hub:clear-local'),
+  },
 });

@@ -1,8 +1,15 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, session, systemPreferences } from 'electron';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
-import { homedir, networkInterfaces } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir, hostname, networkInterfaces } from 'node:os';
+import {
+  removeQuickPhrase,
+  upsertClipboardHistoryEntry,
+  upsertQuickPhrase,
+  type ClipboardHistoryItem,
+  type QuickPhraseItem,
+} from '@zterm/shared';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { LocalTmuxManager } from './local-tmux.js';
@@ -759,7 +766,146 @@ const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
     channel: 'zterm:file-hub:rm',
     handler: async (_event, payload: { itemId: string }) => runZtermHubCli(['rm', payload.itemId]),
   },
+  {
+    channel: 'zterm:clipboard-hub:list',
+    handler: () => {
+      captureCurrentClipboardEntry();
+      return {
+        ok: true,
+        localItems: readJsonArrayFile<ClipboardHistoryItem>(localClipboardHistoryPath()),
+        sharedItems: readJsonArrayFile<ClipboardHistoryItem>(sharedClipboardPath()),
+        quickPhrases: readJsonArrayFile<QuickPhraseItem>(quickPhrasesPath()),
+      };
+    },
+  },
+  {
+    channel: 'zterm:clipboard-hub:share',
+    handler: (_event, payload: { item: ClipboardHistoryItem }) => {
+      const targetPath = sharedClipboardPath();
+      const existing = readJsonArrayFile<ClipboardHistoryItem>(targetPath);
+      const next = upsertClipboardHistoryEntry(
+        existing,
+        {
+          ...payload.item,
+          shared: true,
+          sourceDevice: payload.item.sourceDevice || hostname(),
+          updatedAtMs: Date.now(),
+        },
+        100,
+      );
+      writeJsonArrayFile(targetPath, next);
+      return { ok: true, sharedItems: next };
+    },
+  },
+  {
+    channel: 'zterm:clipboard-hub:save-phrase',
+    handler: (_event, payload: { phraseId?: string; title: string; content: string }) => {
+      const targetPath = quickPhrasesPath();
+      const existing = readJsonArrayFile<QuickPhraseItem>(targetPath);
+      const next = upsertQuickPhrase(existing, payload);
+      writeJsonArrayFile(targetPath, next);
+      return { ok: true, quickPhrases: next };
+    },
+  },
+  {
+    channel: 'zterm:clipboard-hub:delete-phrase',
+    handler: (_event, payload: { phraseId: string }) => {
+      const targetPath = quickPhrasesPath();
+      const existing = readJsonArrayFile<QuickPhraseItem>(targetPath);
+      const next = removeQuickPhrase(existing, payload.phraseId);
+      writeJsonArrayFile(targetPath, next);
+      return { ok: true, quickPhrases: next };
+    },
+  },
+  {
+    channel: 'zterm:clipboard-hub:clear-local',
+    handler: () => {
+      writeJsonArrayFile(localClipboardHistoryPath(), []);
+      return { ok: true, localItems: [] };
+    },
+  },
 ];
+
+function localClipboardHistoryPath(): string {
+  return path.join(homedir(), '.zterm', 'clipboard-history.json');
+}
+
+function quickPhrasesPath(): string {
+  return path.join(homedir(), '.zterm', 'quick-phrases.json');
+}
+
+function sharedClipboardPath(): string {
+  const t2sMountHub = path.join(homedir(), 'Mounts', 't2s-nvme11', 'zterm-hub');
+  if (existsSync(path.join(homedir(), 'Mounts', 't2s-nvme11'))) {
+    mkdirSync(t2sMountHub, { recursive: true });
+    return path.join(t2sMountHub, 'shared-clipboard.json');
+  }
+  return path.join(homedir(), '.zterm', 'shared-clipboard.json');
+}
+
+function readJsonArrayFile<T>(filePath: string): T[] {
+  try {
+    if (!existsSync(filePath)) return [];
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeJsonArrayFile<T>(filePath: string, items: readonly T[]): void {
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.tmp`;
+  writeFileSync(tmpPath, `${JSON.stringify(items, null, 2)}\n`, 'utf8');
+  renameSync(tmpPath, filePath);
+}
+
+let lastCapturedClipboardSignature = '';
+
+function captureCurrentClipboardEntry(): void {
+  try {
+    const img = clipboard.readImage();
+    if (!img.isEmpty()) {
+      const pngBase64 = img.toPNG().toString('base64');
+      const sig = `img:${pngBase64.length}:${pngBase64.slice(0, 64)}`;
+      if (sig === lastCapturedClipboardSignature) return;
+      lastCapturedClipboardSignature = sig;
+      const nowMs = Date.now();
+      const existing = readJsonArrayFile<ClipboardHistoryItem>(localClipboardHistoryPath());
+      const next = upsertClipboardHistoryEntry(existing, {
+        entryId: `clip-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+        kind: 'image',
+        imagePngBase64: pngBase64,
+        sourceDevice: hostname(),
+        createdAt: new Date(nowMs).toISOString(),
+        updatedAtMs: nowMs,
+      });
+      writeJsonArrayFile(localClipboardHistoryPath(), next);
+      return;
+    }
+
+    const text = clipboard.readText();
+    if (!text) return;
+    const sig = `txt:${text.length}:${text}`;
+    if (sig === lastCapturedClipboardSignature) return;
+    lastCapturedClipboardSignature = sig;
+    const nowMs = Date.now();
+    const existing = readJsonArrayFile<ClipboardHistoryItem>(localClipboardHistoryPath());
+    const next = upsertClipboardHistoryEntry(existing, {
+      entryId: `clip-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      kind: 'text',
+      text,
+      sourceDevice: hostname(),
+      createdAt: new Date(nowMs).toISOString(),
+      updatedAtMs: nowMs,
+    });
+    writeJsonArrayFile(localClipboardHistoryPath(), next);
+  } catch {
+    // ignore transient clipboard read errors
+  }
+}
+
+let clipboardPollTimer: ReturnType<typeof setInterval> | null = null;
 
 const execFileAsync = promisify(execFile);
 
@@ -838,6 +984,9 @@ app.whenReady().then(async () => {
     callback(permission === 'media' || permission === 'clipboard-read' || permission === 'clipboard-sanitized-write');
   });
 
+  captureCurrentClipboardEntry();
+  clipboardPollTimer = setInterval(captureCurrentClipboardEntry, 1500);
+
   if (!screenshotHelperOnlyMode) {
     macWindowManager?.restoreWindows();
   }
@@ -859,6 +1008,10 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  if (clipboardPollTimer) {
+    clearInterval(clipboardPollTimer);
+    clipboardPollTimer = null;
+  }
   if (hotkeyTapChild) {
     try {
       hotkeyTapChild.stdin?.write('quit\n');

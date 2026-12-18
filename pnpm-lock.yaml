@@ -312,6 +312,9 @@ importers:
       '@jsonstudio/wtermmod-react':
         specifier: ^0.1.9
         version: 0.1.9(@jsonstudio/wtermmod-dom@0.1.9)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
+      '@zterm/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       react:
         specifier: ^19.0.0
         version: 19.2.5

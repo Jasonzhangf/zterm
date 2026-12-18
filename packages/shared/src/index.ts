@@ -80,3 +80,4 @@ export * from './remote-window/webrtc-diagnostics-table';
 export * from './connection/bridge-route-auth-table';
 export * from './connection/terminal-buffer-window-table';
 export * from './operators/file-hub-chips';
+export * from './operators/clipboard-hub-chips';

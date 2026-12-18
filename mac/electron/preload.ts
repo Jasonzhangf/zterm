@@ -191,6 +191,24 @@ contextBridge.exposeInMainWorld('ztermMac', {
     rm: (payload: { itemId: string }) =>
       ipcRenderer.invoke('zterm:file-hub:rm', payload) as Promise<{ ok: boolean; removedId?: string; error?: string }>,
   },
+  clipboardHub: {
+    list: () =>
+      ipcRenderer.invoke('zterm:clipboard-hub:list') as Promise<{
+        ok: boolean;
+        localItems: unknown[];
+        sharedItems: unknown[];
+        quickPhrases: unknown[];
+        error?: string;
+      }>,
+    share: (item: unknown) =>
+      ipcRenderer.invoke('zterm:clipboard-hub:share', { item }) as Promise<{ ok: boolean; sharedItems?: unknown[]; error?: string }>,
+    savePhrase: (payload: { phraseId?: string; title: string; content: string }) =>
+      ipcRenderer.invoke('zterm:clipboard-hub:save-phrase', payload) as Promise<{ ok: boolean; quickPhrases?: unknown[]; error?: string }>,
+    deletePhrase: (phraseId: string) =>
+      ipcRenderer.invoke('zterm:clipboard-hub:delete-phrase', { phraseId }) as Promise<{ ok: boolean; quickPhrases?: unknown[]; error?: string }>,
+    clearLocal: () =>
+      ipcRenderer.invoke('zterm:clipboard-hub:clear-local') as Promise<{ ok: boolean; localItems?: unknown[]; error?: string }>,
+  },
   remoteWindow: {
     setShortcutCapture: (active: boolean) => ipcRenderer.send('zterm:remote-window:capture-shortcuts', active),
     onInterceptedKey: (listener: (payload: { phase: 'down' | 'up'; key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; clipboardText?: string }) => void) => {
