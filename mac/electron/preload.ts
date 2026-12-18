@@ -270,12 +270,101 @@ contextBridge.exposeInMainWorld('ztermMac', {
         };
         error?: string;
       }>,
-    put: (payload: { filePath: string; targets?: string[]; route?: 'auto' | 'direct' | 't2s'; message?: string; agent?: string }) =>
+    put: (payload: {
+      filePath: string;
+      targets?: string[];
+      route?: 'auto' | 'direct' | 'hub' | 't2s';
+      device?: string;
+      message?: string;
+      agent?: string;
+    }) =>
       ipcRenderer.invoke('zterm:file-hub:put', payload) as Promise<{ ok: boolean; routePlan?: { route: string; label: string; usesT2sHub: boolean }; item?: unknown; error?: string }>,
     get: (payload: { itemId: string; outDir?: string }) =>
       ipcRenderer.invoke('zterm:file-hub:get', payload) as Promise<{ ok: boolean; localPath?: string; error?: string }>,
     rm: (payload: { itemId: string }) =>
       ipcRenderer.invoke('zterm:file-hub:rm', payload) as Promise<{ ok: boolean; removedId?: string; error?: string }>,
+    storageList: () =>
+      ipcRenderer.invoke('zterm:file-hub:storage-list') as Promise<{
+        ok: boolean;
+        defaultStorageDeviceId?: string | null;
+        defaultStorageRoot?: string | null;
+        shareDirName?: string;
+        devices?: Array<{
+          deviceId: string;
+          daemonHostId?: string;
+          displayName: string;
+          storageKind: 'nas' | 'server' | 'custom';
+          defaultRootPath: string;
+          shareDirName: string;
+          localMountPath?: string;
+          connected?: boolean;
+          source: 'daemon-registered' | 'account-configured';
+        }>;
+        error?: string;
+      }>,
+    storageRegister: (payload: {
+      device: string;
+      rootPath: string;
+      storageKind?: 'nas' | 'server' | 'custom';
+      shareDirName?: string;
+      localMountPath?: string;
+      label?: string;
+      setDefault?: boolean;
+    }) =>
+      ipcRenderer.invoke('zterm:file-hub:storage-register', payload) as Promise<{
+        ok: boolean;
+        syncedToRelay?: boolean;
+        device?: unknown;
+        config?: unknown;
+        error?: string;
+      }>,
+    configGet: () =>
+      ipcRenderer.invoke('zterm:file-hub:config-get') as Promise<{
+        ok: boolean;
+        config?: {
+          schemaVersion: 1;
+          defaultStorageDeviceId?: string;
+          defaultStorageRoot?: string;
+          shareDirName: string;
+          localMountRoot?: string;
+          registeredStorageDevices: Array<{
+            deviceId: string;
+            daemonHostId?: string;
+            displayName: string;
+            storageKind: 'nas' | 'server' | 'custom';
+            defaultRootPath: string;
+            shareDirName: string;
+            localMountPath?: string;
+            connected?: boolean;
+            source: 'daemon-registered' | 'account-configured';
+          }>;
+          updatedAt: string;
+        };
+        storageDevices?: Array<{
+          deviceId: string;
+          daemonHostId?: string;
+          displayName: string;
+          storageKind: 'nas' | 'server' | 'custom';
+          defaultRootPath: string;
+          shareDirName: string;
+          localMountPath?: string;
+          connected?: boolean;
+          source: 'daemon-registered' | 'account-configured';
+        }>;
+        error?: string;
+      }>,
+    configSet: (payload: {
+      deviceId?: string;
+      rootPath?: string;
+      shareDirName?: string;
+      localMountRoot?: string;
+    }) =>
+      ipcRenderer.invoke('zterm:file-hub:config-set', payload) as Promise<{
+        ok: boolean;
+        syncedToRelay?: boolean;
+        config?: unknown;
+        error?: string;
+      }>,
   },
   clipboardHub: {
     list: () =>

@@ -1070,6 +1070,7 @@ mod tests {
             daemon_host_id: id.to_string(),
             device_id: id.to_string(),
             relay: None,
+            storage: None,
         }
     }
 

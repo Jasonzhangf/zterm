@@ -59,12 +59,14 @@ describe('zterm hub blackbox CLI flow', () => {
     const putJson = JSON.parse(putOut.read()) as {
       ok: boolean;
       routePlan: { route: string; usesT2sHub: boolean };
-      item: { itemId: string; fileName: string; storageKind: string };
+      item: { itemId: string; fileName: string; storageKind: string; hubRelPath: string };
     };
     expect(putJson.ok).toBe(true);
     expect(putJson.routePlan.route).toBe('t2s-shared-hub');
     expect(putJson.routePlan.usesT2sHub).toBe(true);
     expect(putJson.item.storageKind).toBe('t2s-hub');
+    expect(putJson.item.hubRelPath).toBe('share/demo-report.txt');
+    expect(await readFile(join(workDir, 't2s-hub', 'share', 'demo-report.txt'), 'utf8')).toBe('hello-zterm-file-hub\n');
 
     const listOut = createBufferStream();
     const listErr = createBufferStream();
@@ -114,5 +116,80 @@ describe('zterm hub blackbox CLI flow', () => {
       manifest: { items: Array<{ itemId: string }> };
     };
     expect(listAfterJson.manifest.items).toHaveLength(0);
+  });
+
+  it('registers storage devices, configures default share path, and lands files in share/', async () => {
+    const store = new SharedConfigStore({ homeDir: join(workDir, 'home-storage') });
+    const mountHubRoot = join(workDir, 'mounted-nas', 'zterm-hub');
+
+    const regOut = createBufferStream();
+    const regErr = createBufferStream();
+    const regCode = await runMain(
+      [
+        'hub',
+        'storage',
+        'register',
+        't2s-nas',
+        '--root',
+        '/data/zterm-hub',
+        '--kind',
+        'nas',
+        '--share-dir',
+        'share',
+        '--mount',
+        mountHubRoot,
+        '--label',
+        'T2S NAS',
+        '--default',
+        '--json',
+      ],
+      { store, stdout: regOut.stream, stderr: regErr.stream },
+    );
+    expect(regErr.read()).toBe('');
+    expect(regCode).toBe(0);
+    const regJson = JSON.parse(regOut.read()) as {
+      ok: boolean;
+      device: { deviceId: string; storageKind: string; shareDirName: string };
+      config: { defaultStorageDeviceId: string; defaultStorageRoot: string; localMountRoot: string };
+    };
+    expect(regJson.ok).toBe(true);
+    expect(regJson.device.deviceId).toBe('t2s-nas');
+    expect(regJson.config.defaultStorageDeviceId).toBe('t2s-nas');
+    expect(regJson.config.defaultStorageRoot).toBe('/data/zterm-hub');
+
+    const listOut = createBufferStream();
+    expect(await runMain(['hub', 'storage', 'list', '--json'], { store, stdout: listOut.stream, stderr: createBufferStream().stream })).toBe(0);
+    const storageListJson = JSON.parse(listOut.read()) as {
+      devices: Array<{ deviceId: string; displayName: string }>;
+    };
+    expect(storageListJson.devices[0]?.deviceId).toBe('t2s-nas');
+
+    const cfgOut = createBufferStream();
+    expect(await runMain(['hub', 'config', 'set', '--share-dir', 'team-share', '--json'], { store, stdout: cfgOut.stream, stderr: createBufferStream().stream })).toBe(0);
+    const cfgJson = JSON.parse(cfgOut.read()) as { config: { shareDirName: string } };
+    expect(cfgJson.config.shareDirName).toBe('team-share');
+
+    // Clear env override so mounted localMountRoot from config is resolved via storage selection policy.
+    delete process.env.ZTERM_HUB_MOUNT_DIR;
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(mountHubRoot, { recursive: true });
+    const src = join(workDir, 'asset.txt');
+    await writeFile(src, 'shared-via-config\n', 'utf8');
+
+    const putOut = createBufferStream();
+    const putErr = createBufferStream();
+    const putCode = await runMain(['hub', 'put', src, '--route', 'hub', '--json'], {
+      store,
+      stdout: putOut.stream,
+      stderr: putErr.stream,
+    });
+    expect(putErr.read()).toBe('');
+    expect(putCode).toBe(0);
+    const putJson = JSON.parse(putOut.read()) as {
+      item: { hubRelPath: string; storageDeviceId: string };
+    };
+    expect(putJson.item.storageDeviceId).toBe('t2s-nas');
+    expect(putJson.item.hubRelPath).toBe('team-share/asset.txt');
+    expect(await readFile(join(mountHubRoot, 'team-share', 'asset.txt'), 'utf8')).toBe('shared-via-config\n');
   });
 });

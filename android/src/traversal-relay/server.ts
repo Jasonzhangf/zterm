@@ -30,6 +30,7 @@ import {
   RelayLayoutSyncStore,
   SyncedLayoutNotFoundError,
 } from './layout-sync-store';
+import { RelayFileHubConfigStore } from './file-hub-config-store';
 import {
   asString,
   clientPeerLeaseKey,
@@ -180,6 +181,9 @@ const slotConfigStore = new RelaySlotConfigStore(
 );
 const layoutSyncStore = new RelayLayoutSyncStore(
   join(dirname(STORE_PATH), 'synced-layouts.json'),
+);
+const fileHubConfigStore = new RelayFileHubConfigStore(
+  join(dirname(STORE_PATH), 'file-hub-config.json'),
 );
 const hosts = new Map<string, RelayHostConnection>();
 const clients = new Map<string, RelayClientConnection>();
@@ -618,6 +622,39 @@ const RELAY_HTTP_ROUTE_TABLE: readonly RelayHttpRouteRow[] = [
         ...(expectedVersion !== undefined ? { expectedVersion } : {}),
       });
       serveJson(response, { ok: true, ...deleted });
+    },
+  },
+  {
+    id: 'file-hub-config-get', methods: ['GET'], exactPaths: ['/api/file-hub/config'], auth: 'bearer-strict',
+    handle: ({ response, user }) => {
+      serveJson(response, { ok: true, config: fileHubConfigStore.read(user.id) });
+    },
+  },
+  {
+    id: 'file-hub-config-put', methods: ['PUT'], exactPaths: ['/api/file-hub/config'], auth: 'bearer-strict',
+    bodySchema: {
+      allowedKeys: [
+        'schemaVersion',
+        'defaultStorageDeviceId',
+        'defaultStorageRoot',
+        'shareDirName',
+        'localMountRoot',
+        'registeredStorageDevices',
+        'updatedAt',
+      ],
+      errorCode: 'invalid_file_hub_config',
+    },
+    handle: ({ response, user, body }) => {
+      try {
+        const config = fileHubConfigStore.write(user.id, body);
+        serveJson(response, { ok: true, config });
+      } catch (error) {
+        throw new ApiRouteError(
+          400,
+          'invalid_file_hub_config',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
     },
   },
   {

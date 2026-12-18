@@ -13,8 +13,6 @@ const fixtureEntry = join(packageRoot, 'src', 'fixture-entry.ts');
 const distEntry = join(packageRoot, 'dist', 'main.mjs');
 const apiDocSource = join(repoRoot, 'docs', 'api', 'zterm-interconnect-v1.md');
 const apiDocTarget = join(packageRoot, 'docs', 'zterm-interconnect-v1.md');
-const skillSource = join(repoRoot, '.agents', 'skills', 'zterm-cli', 'SKILL.md');
-const skillTarget = join(packageRoot, 'skills', 'zterm-cli', 'SKILL.md');
 const fixtureMode = process.argv.includes('--fixture');
 const entry = fixtureMode ? fixtureEntry : mainEntry;
 
@@ -22,9 +20,13 @@ if (existsSync(apiDocSource)) {
   mkdirSync(dirname(apiDocTarget), { recursive: true });
   copyFileSync(apiDocSource, apiDocTarget);
 }
-if (existsSync(skillSource)) {
-  mkdirSync(dirname(skillTarget), { recursive: true });
-  copyFileSync(skillSource, skillTarget);
+for (const skillName of ['zterm-cli', 'zterm-file-hub']) {
+  const src = join(repoRoot, '.agents', 'skills', skillName, 'SKILL.md');
+  const dst = join(packageRoot, 'skills', skillName, 'SKILL.md');
+  if (existsSync(src)) {
+    mkdirSync(dirname(dst), { recursive: true });
+    copyFileSync(src, dst);
+  }
 }
 
 if (!existsSync(entry)) {

@@ -85,6 +85,30 @@ async fn login_relay(base: &str, username: &str, password: &str) -> Result<Relay
     })
 }
 
+fn build_storage_registered_app(
+    cfg: &DaemonConfig,
+    now_iso: &str,
+) -> Option<crate::operators::public_v1::RegisteredApp> {
+    let storage = cfg.storage.as_ref()?;
+    Some(crate::operators::public_v1::RegisteredApp {
+        app_id: "zterm-storage".to_string(),
+        instance_id: "storage-node".to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        protocol_version: 1,
+        status: "online".to_string(),
+        capabilities: vec!["file-hub-storage".to_string(), "nas-share".to_string()],
+        metadata: Some(json!({
+            "role": storage.role,
+            "storageKind": storage.storage_kind,
+            "defaultStorageRoot": storage.default_root_path,
+            "shareSubdir": storage.share_subdir,
+            "mountHint": storage.mount_hint,
+            "label": storage.label,
+        })),
+        updated_at: now_iso.to_string(),
+    })
+}
+
 async fn build_directory_update(
     cfg: &DaemonConfig,
     pty: &PtyManager,
@@ -151,6 +175,9 @@ async fn build_directory_update(
         .collect();
 
     let mut apps = public_v1.registered_apps_snapshot();
+    if let Some(storage_app) = build_storage_registered_app(cfg, &now_iso) {
+        apps.push(storage_app);
+    }
     if media.is_available() {
         apps.push(crate::operators::public_v1::RegisteredApp {
             app_id: "zterm-media".to_string(),
@@ -380,5 +407,42 @@ pub async fn run_relay_loop(
         public_v1.set_relay_connected(false);
         eprintln!("relay ws disconnected, reconnecting in 2s...");
         tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::StorageConfig;
+
+    #[test]
+    fn storage_registered_app_emits_zterm_storage_metadata() {
+        let base_dir = std::env::temp_dir().join(format!("zterm-daemon-lite-storage-{}", uuid::Uuid::new_v4()));
+        let cfg = DaemonConfig {
+            zterm_dir: base_dir.clone(),
+            config_path: base_dir.join("config.json"),
+            host: "127.0.0.1".to_string(),
+            port: 3333,
+            auth_token: String::new(),
+            daemon_host_id: "t2s".to_string(),
+            device_id: "t2s".to_string(),
+            relay: None,
+            storage: Some(StorageConfig {
+                role: "storage".to_string(),
+                storage_kind: "nas".to_string(),
+                default_root_path: "/tmp/zfsv3/nvme11/data/zterm-hub".to_string(),
+                share_subdir: "share".to_string(),
+                mount_hint: Some("~/Mounts/t2s-nvme11/zterm-hub".to_string()),
+                label: Some("T2S NAS".to_string()),
+            }),
+        };
+        let app = build_storage_registered_app(&cfg, "2026-12-18T00:00:00Z").expect("storage app");
+        let serialized = serde_json::to_value(&app).expect("serialize");
+        assert_eq!(serialized["appId"], "zterm-storage");
+        assert_eq!(serialized["capabilities"], json!(["file-hub-storage", "nas-share"]));
+        assert_eq!(serialized["metadata"]["role"], "storage");
+        assert_eq!(serialized["metadata"]["storageKind"], "nas");
+        assert_eq!(serialized["metadata"]["defaultStorageRoot"], "/tmp/zfsv3/nvme11/data/zterm-hub");
+        assert_eq!(serialized["metadata"]["shareSubdir"], "share");
     }
 }

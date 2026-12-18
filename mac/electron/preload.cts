@@ -157,11 +157,24 @@ contextBridge.exposeInMainWorld('ztermMac', {
   fileHub: {
     selectFiles: () => ipcRenderer.invoke('zterm:file-hub:select-files'),
     list: () => ipcRenderer.invoke('zterm:file-hub:list'),
-    put: (payload: { filePath: string; targets?: string[]; route?: 'auto' | 'direct' | 't2s'; message?: string; agent?: string }) =>
+    put: (payload: { filePath: string; targets?: string[]; route?: 'auto' | 'direct' | 'hub' | 't2s'; device?: string; message?: string; agent?: string }) =>
       ipcRenderer.invoke('zterm:file-hub:put', payload),
     get: (payload: { itemId: string; outDir?: string }) =>
       ipcRenderer.invoke('zterm:file-hub:get', payload),
     rm: (payload: { itemId: string }) => ipcRenderer.invoke('zterm:file-hub:rm', payload),
+    storageList: () => ipcRenderer.invoke('zterm:file-hub:storage-list'),
+    storageRegister: (payload: {
+      device: string;
+      rootPath: string;
+      storageKind?: 'nas' | 'server' | 'custom';
+      shareDirName?: string;
+      localMountPath?: string;
+      label?: string;
+      setDefault?: boolean;
+    }) => ipcRenderer.invoke('zterm:file-hub:storage-register', payload),
+    configGet: () => ipcRenderer.invoke('zterm:file-hub:config-get'),
+    configSet: (payload: { deviceId?: string; rootPath?: string; shareDirName?: string; localMountRoot?: string }) =>
+      ipcRenderer.invoke('zterm:file-hub:config-set', payload),
   },
   clipboardHub: {
     list: () => ipcRenderer.invoke('zterm:clipboard-hub:list'),

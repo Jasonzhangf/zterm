@@ -5,15 +5,29 @@ import {
   FILE_HUB_BEST_ROUTE_TABLE,
   FILE_HUB_MANIFEST_NAME,
   FILE_HUB_ROUTE_LABELS,
+  FILE_HUB_SHARE_DIR_NAME,
   FILE_HUB_T2S_PHYSICAL_ROOT,
+  buildFileHubShareRelPath,
+  mergeFileHubStorageDeviceOptions,
+  parseAccountFileHubConfig,
   pruneExpiredFileHubManifest,
   removeFileHubManifestItem,
+  resolveFileHubShareDir,
   upsertFileHubManifestItem,
+  type AccountFileHubConfig,
   type FileHubItem,
   type FileHubManifest,
   type FileHubRoutePreference,
+  type FileHubStorageDeviceOption,
+  type FileHubStorageKind,
 } from '@zterm/shared';
 import { FILE_TRANSFER_WIRE_CHUNK_BYTES } from '@zterm/shared/protocol';
+import {
+  loadAccountFileHubConfig,
+  readLocalFileHubConfig,
+  saveAccountFileHubConfig,
+} from '../lib/file-hub-config-client';
+import { readTraversalRelayAccountState } from '../lib/traversal-relay-client';
 import {
   dropItemToUploadFile,
   hasActiveRemoteWindowDropTarget,
@@ -128,9 +142,42 @@ function isT2sHost(host: Host): boolean {
     .some((v) => v.toLowerCase().includes('t2s') || v.trim() === '100.77.11.8');
 }
 
-function resolveHubRootForHost(host: Host): string {
+function matchesHostToStorageDevice(host: Host, dev: FileHubStorageDeviceOption): boolean {
+  const candidates = [host.relayDeviceId, host.daemonHostId, host.id, host.name]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map((v) => v.trim().toLowerCase());
+  const keys = [dev.deviceId, dev.daemonHostId, dev.displayName]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map((v) => v.trim().toLowerCase());
+  return candidates.some((c) => keys.includes(c));
+}
+
+function resolveHubRootForHost(
+  host: Host,
+  storageOption?: FileHubStorageDeviceOption | null,
+  config?: AccountFileHubConfig | null,
+): string {
+  if (storageOption?.defaultRootPath?.trim()) {
+    return storageOption.defaultRootPath.trim().replace(/\/+$/, '');
+  }
+  if (host.storageProfile?.defaultRootPath?.trim()) {
+    return host.storageProfile.defaultRootPath.trim().replace(/\/+$/, '');
+  }
+  if (
+    config?.defaultStorageRoot?.trim()
+    && (!config.defaultStorageDeviceId || matchesHostToStorageDevice(host, {
+      deviceId: config.defaultStorageDeviceId,
+      displayName: config.defaultStorageDeviceId,
+      storageKind: 'nas',
+      defaultRootPath: config.defaultStorageRoot,
+      shareDirName: config.shareDirName || FILE_HUB_SHARE_DIR_NAME,
+      source: 'account-configured',
+    }))
+  ) {
+    return config.defaultStorageRoot.trim().replace(/\/+$/, '');
+  }
   if (isT2sHost(host)) return FILE_HUB_T2S_PHYSICAL_ROOT;
-  return '~/Mounts/t2s-nvme11/zterm-hub';
+  return '~/zterm-hub';
 }
 
 function detectSourceDeviceLabel(): string {
@@ -356,12 +403,50 @@ export function FileHubDrawer({
   onConsumeInitialDropped,
   onClose,
 }: FileHubDrawerProps) {
-  const defaultHost = useMemo(() => hosts.find(isT2sHost) ?? hosts[0] ?? null, [hosts]);
-  const [selectedHostId, setSelectedHostId] = useState<string>(() => defaultHost?.id ?? '');
-  const activeHost = useMemo(
-    () => hosts.find((h) => h.id === selectedHostId) ?? defaultHost,
-    [hosts, selectedHostId, defaultHost],
+  const [hubConfig, setHubConfig] = useState<AccountFileHubConfig>(() => readLocalFileHubConfig());
+  const directoryDevices = useMemo(
+    () => readTraversalRelayAccountState()?.directory?.devices ?? [],
+    [open, hosts],
   );
+  const storageOptions = useMemo(
+    () => mergeFileHubStorageDeviceOptions(directoryDevices, hubConfig),
+    [directoryDevices, hubConfig],
+  );
+  const preferredConfiguredHost = useMemo(() => {
+    if (hubConfig.defaultStorageDeviceId) {
+      const configuredOption = storageOptions.find((d) => d.deviceId === hubConfig.defaultStorageDeviceId);
+      if (configuredOption) {
+        const matched = hosts.find((h) => matchesHostToStorageDevice(h, configuredOption));
+        if (matched) return matched;
+      }
+    }
+    for (const option of storageOptions) {
+      const matched = hosts.find((h) => matchesHostToStorageDevice(h, option));
+      if (matched) return matched;
+    }
+    return hosts.find((h) => h.isStorageDevice) ?? hosts.find(isT2sHost) ?? hosts[0] ?? null;
+  }, [hosts, storageOptions, hubConfig.defaultStorageDeviceId]);
+
+  const [selectedHostId, setSelectedHostId] = useState<string>(() => preferredConfiguredHost?.id ?? '');
+  const activeHost = useMemo(
+    () => hosts.find((h) => h.id === selectedHostId) ?? preferredConfiguredHost,
+    [hosts, selectedHostId, preferredConfiguredHost],
+  );
+  const activeStorageOption = useMemo(
+    () => (activeHost ? storageOptions.find((d) => matchesHostToStorageDevice(activeHost, d)) ?? null : null),
+    [activeHost, storageOptions],
+  );
+  const activeHubRoot = useMemo(
+    () => (activeHost ? resolveHubRootForHost(activeHost, activeStorageOption, hubConfig) : hubConfig.defaultStorageRoot ?? ''),
+    [activeHost, activeStorageOption, hubConfig],
+  );
+  const activeShareDirName = activeStorageOption?.shareDirName || hubConfig.shareDirName || FILE_HUB_SHARE_DIR_NAME;
+
+  const [storageEditorOpen, setStorageEditorOpen] = useState(false);
+  const [rootDraft, setRootDraft] = useState(() => hubConfig.defaultStorageRoot || FILE_HUB_T2S_PHYSICAL_ROOT);
+  const [shareDirDraft, setShareDirDraft] = useState(() => hubConfig.shareDirName || FILE_HUB_SHARE_DIR_NAME);
+  const [kindDraft, setKindDraft] = useState<FileHubStorageKind>('nas');
+  const [savingStorageConfig, setSavingStorageConfig] = useState(false);
 
   const [items, setItems] = useState<FileHubItem[]>([]);
   const [stagedFiles, setStagedFiles] = useState<StagedHubFile[]>([]);
@@ -378,10 +463,32 @@ export function FileHubDrawer({
   const lastConsumedDroppedRef = useRef<readonly ResolvedSuperHubDropItem[] | null>(null);
 
   useEffect(() => {
-    if (!selectedHostId && defaultHost) {
-      setSelectedHostId(defaultHost.id);
+    if (!selectedHostId && preferredConfiguredHost) {
+      setSelectedHostId(preferredConfiguredHost.id);
     }
-  }, [defaultHost, selectedHostId]);
+  }, [preferredConfiguredHost, selectedHostId]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void loadAccountFileHubConfig().then((loaded) => {
+      if (cancelled) return;
+      setHubConfig(loaded);
+      if (loaded.defaultStorageRoot) setRootDraft(loaded.defaultStorageRoot);
+      if (loaded.shareDirName) setShareDirDraft(loaded.shareDirName);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (activeStorageOption?.defaultRootPath) {
+      setRootDraft(activeStorageOption.defaultRootPath);
+      setShareDirDraft(activeStorageOption.shareDirName || FILE_HUB_SHARE_DIR_NAME);
+      setKindDraft(activeStorageOption.storageKind);
+    }
+  }, [activeStorageOption]);
 
   useEffect(() => {
     if (!initialSharedPayload || lastConsumedShareRef.current === initialSharedPayload) return;
@@ -452,7 +559,7 @@ export function FileHubDrawer({
     setLoading(true);
     setErrorText(null);
     try {
-      const hubRoot = resolveHubRootForHost(activeHost);
+      const hubRoot = activeHubRoot || resolveHubRootForHost(activeHost, activeStorageOption, hubConfig);
       const sessionId = await transport.prepareHostSession(activeHost);
       try {
         const bytes = await downloadRemoteBytesViaTransport(
@@ -472,7 +579,7 @@ export function FileHubDrawer({
     } finally {
       setLoading(false);
     }
-  }, [activeHost, transport]);
+  }, [activeHost, activeHubRoot, activeStorageOption, hubConfig, transport]);
 
   useEffect(() => {
     if (open && activeHost && transport) {
@@ -527,7 +634,8 @@ export function FileHubDrawer({
     });
 
     try {
-      const hubRoot = resolveHubRootForHost(activeHost);
+      const hubRoot = activeHubRoot || resolveHubRootForHost(activeHost, activeStorageOption, hubConfig);
+      const shareDir = resolveFileHubShareDir(hubRoot, activeShareDirName);
       const sessionId = await transport.prepareHostSession(activeHost);
       let manifest: FileHubManifest | null = null;
       if (routePlan.usesT2sHub) {
@@ -548,7 +656,12 @@ export function FileHubDrawer({
       for (const staged of stagedFiles) {
         const nowMs = Date.now();
         const itemId = `hub-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-        const remoteDir = routePlan.usesT2sHub ? `${hubRoot}/items/${itemId}` : '~/Downloads/zterm';
+        const activeExisting = manifest ? pruneExpiredFileHubManifest(manifest, nowMs).items : [];
+        const hubRelPath = routePlan.usesT2sHub
+          ? buildFileHubShareRelPath(staged.fileName, activeExisting, itemId, activeShareDirName)
+          : '';
+        const remoteDir = routePlan.usesT2sHub ? shareDir : '~/Downloads/zterm';
+        const uploadFileName = routePlan.usesT2sHub ? (hubRelPath.split('/').pop() || staged.fileName) : staged.fileName;
 
         const readSlice = async (offset: number, length: number): Promise<string> => {
           if (staged.cachePath) {
@@ -570,7 +683,7 @@ export function FileHubDrawer({
           transport,
           sessionId,
           remoteDir,
-          staged.fileName,
+          uploadFileName,
           staged.bytes,
           readSlice,
         );
@@ -585,7 +698,9 @@ export function FileHubDrawer({
             targetDevices: normalizedTargets,
             route: routePlan.route,
             storageKind: 't2s-hub',
-            hubRelPath: `items/${itemId}/${staged.fileName}`,
+            storageDeviceId: activeStorageOption?.deviceId || activeHost.relayDeviceId || activeHost.id,
+            storageRoot: hubRoot,
+            hubRelPath,
             ...(messageText.trim() ? { message: messageText.trim() } : {}),
             createdAt: new Date(nowMs).toISOString(),
             expiresAt: new Date(nowMs + DEFAULT_FILE_HUB_TTL_MS).toISOString(),
@@ -611,7 +726,7 @@ export function FileHubDrawer({
           async (offset, length) => uint8ToBase64(encoded.subarray(offset, offset + length)),
         );
         setItems([...manifest.items]);
-        setStatusText(`已通过 ${routePlan.label} 投放 ${stagedFiles.length} 个文件至中转站`);
+        setStatusText(`已通过 ${routePlan.label} 投放 ${stagedFiles.length} 个文件至 ${shareDir}`);
       }
 
       setStagedFiles([]);
@@ -623,10 +738,46 @@ export function FileHubDrawer({
   };
 
   const resolveItemRemotePath = (host: Host, item: FileHubItem): string | null => {
-    const hubRoot = resolveHubRootForHost(host);
+    const hubRoot = item.storageRoot || activeHubRoot || resolveHubRootForHost(host, activeStorageOption, hubConfig);
     if (item.hubRelPath) return `${hubRoot}/${item.hubRelPath}`;
     if (item.remotePath) return item.remotePath;
     return null;
+  };
+
+  const handleSaveDefaultStorage = async () => {
+    if (!activeHost || !rootDraft.trim()) return;
+    setSavingStorageConfig(true);
+    setErrorText(null);
+    setStatusText(null);
+    const deviceId = activeStorageOption?.deviceId || activeHost.relayDeviceId || activeHost.daemonHostId || activeHost.id;
+    const cleanRoot = rootDraft.trim().replace(/\/+$/, '');
+    const cleanShare = shareDirDraft.trim().replace(/^\/+|\/+$/g, '') || FILE_HUB_SHARE_DIR_NAME;
+    const entry: FileHubStorageDeviceOption = {
+      deviceId,
+      ...(activeHost.daemonHostId ? { daemonHostId: activeHost.daemonHostId } : {}),
+      displayName: activeStorageOption?.displayName || activeHost.name,
+      storageKind: kindDraft,
+      defaultRootPath: cleanRoot,
+      shareDirName: cleanShare,
+      source: 'account-configured',
+    };
+    const next = parseAccountFileHubConfig({
+      ...hubConfig,
+      defaultStorageDeviceId: entry.deviceId,
+      defaultStorageRoot: entry.defaultRootPath,
+      shareDirName: entry.shareDirName,
+      registeredStorageDevices: [
+        entry,
+        ...hubConfig.registeredStorageDevices.filter((d) => d.deviceId !== entry.deviceId),
+      ],
+    });
+    const res = await saveAccountFileHubConfig(next);
+    setHubConfig(res.config);
+    setSavingStorageConfig(false);
+    setStorageEditorOpen(false);
+    setStatusText(
+      `已设定默认存储：${entry.displayName} (${resolveFileHubShareDir(entry.defaultRootPath, entry.shareDirName)})${res.syncedToRelay ? '，已同步到账号' : ''}`,
+    );
   };
 
   const handlePullItem = async (item: FileHubItem) => {
@@ -711,7 +862,7 @@ export function FileHubDrawer({
     setBusyId(item.itemId);
     setErrorText(null);
     try {
-      const hubRoot = resolveHubRootForHost(activeHost);
+      const hubRoot = item.storageRoot || activeHubRoot || resolveHubRootForHost(activeHost, activeStorageOption, hubConfig);
       const sessionId = await transport.prepareHostSession(activeHost);
       const bytes = await downloadRemoteBytesViaTransport(
         transport,
@@ -774,12 +925,20 @@ export function FileHubDrawer({
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <div>
-            <div style={{ fontSize: 16, fontWeight: 700 }}>跨端文件中转站 (T2S Hub)</div>
+            <div style={{ fontSize: 16, fontWeight: 700 }}>跨端文件中转站 (File Hub)</div>
             <div style={{ fontSize: 12, opacity: 0.72 }}>
-              支持系统分享、超级中转站拖入、以及多机器异步拉取
+              共享目录：{activeHost ? resolveFileHubShareDir(activeHubRoot, activeShareDirName) : '未选择存储设备'}
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              data-testid="android-file-hub-storage-toggle"
+              onClick={() => setStorageEditorOpen((v) => !v)}
+              style={{ padding: '6px 10px', borderRadius: 8 }}
+            >
+              存储配置
+            </button>
             <button type="button" onClick={() => void refreshList()} disabled={loading} style={{ padding: '6px 10px', borderRadius: 8 }}>
               刷新
             </button>
@@ -789,19 +948,87 @@ export function FileHubDrawer({
           </div>
         </div>
 
+        {storageEditorOpen ? (
+          <div
+            data-testid="android-file-hub-storage-config"
+            style={{
+              padding: 10,
+              borderRadius: 10,
+              background: 'rgba(255,255,255,0.05)',
+              border: '1px solid rgba(255,255,255,0.12)',
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: 8,
+            }}
+          >
+            <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4, gridColumn: 'span 2' }}>
+              默认存储根路径
+              <input
+                type="text"
+                data-testid="android-file-hub-storage-root-input"
+                value={rootDraft}
+                onChange={(e) => setRootDraft(e.target.value)}
+                placeholder="/tmp/zfsv3/nvme11/.../zterm-hub"
+                style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
+              />
+            </label>
+            <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              共享子目录 (share)
+              <input
+                type="text"
+                data-testid="android-file-hub-share-dir-input"
+                value={shareDirDraft}
+                onChange={(e) => setShareDirDraft(e.target.value)}
+                placeholder="share"
+                style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
+              />
+            </label>
+            <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              设备类型
+              <select
+                value={kindDraft}
+                onChange={(e) => setKindDraft(e.target.value as FileHubStorageKind)}
+                style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
+              >
+                <option value="nas">NAS 存储设备 (MAAS/NAS)</option>
+                <option value="server">服务器存储</option>
+                <option value="custom">自定义共享节点</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              data-testid="android-file-hub-storage-save"
+              onClick={() => void handleSaveDefaultStorage()}
+              disabled={savingStorageConfig || !activeHost}
+              style={{ gridColumn: 'span 2', padding: '8px 10px', borderRadius: 8, background: '#16a34a', color: '#fff', border: 'none', fontWeight: 600 }}
+            >
+              {savingStorageConfig ? '保存中...' : '标注当前主机为存储设备并设为默认'}
+            </button>
+          </div>
+        ) : null}
+
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
           <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            中转网关主机
+            存储设备 / 网关
             <select
+              data-testid="android-file-hub-host-select"
               value={activeHost?.id ?? ''}
               onChange={(e) => setSelectedHostId(e.target.value)}
               style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
             >
-              {hosts.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name} ({h.bridgeHost})
-                </option>
-              ))}
+              {hosts.map((h) => {
+                const storageOpt = storageOptions.find((d) => matchesHostToStorageDevice(h, d));
+                const badge = storageOpt
+                  ? `[存储设备 · ${storageOpt.storageKind.toUpperCase()}]`
+                  : h.isStorageDevice
+                    ? '[存储设备]'
+                    : '';
+                return (
+                  <option key={h.id} value={h.id}>
+                    {badge ? `${badge} ` : ''}{h.name} ({h.bridgeHost})
+                  </option>
+                );
+              })}
             </select>
           </label>
           <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -812,6 +1039,7 @@ export function FileHubDrawer({
               style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
             >
               <option value="auto">自动最佳链路</option>
+              <option value="hub">共享存储 (Hub share)</option>
               <option value="direct">直传远端</option>
               <option value="t2s">T2S 中转站</option>
             </select>

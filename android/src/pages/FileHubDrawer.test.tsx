@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FILE_HUB_MANIFEST_NAME, type FileHubManifest } from '@zterm/shared';
 import { FileHubDrawer, type FileHubTransportPort } from './FileHubDrawer';
 import type { Host } from '../lib/types';
@@ -29,6 +29,10 @@ function encodeBase64(text: string): string {
 }
 
 describe('FileHubDrawer', () => {
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+  });
   it('stages dropped items, uploads to T2S Hub using real daemon wire protocol, and renders remote items', async () => {
     const manifest: FileHubManifest = {
       schemaVersion: 'zterm-file-hub/v1',
@@ -131,12 +135,104 @@ describe('FileHubDrawer', () => {
     fireEvent.click(uploadBtn);
 
     await waitFor(() => {
-      expect(screen.getByText(/投放 1 个文件至中转站/)).toBeTruthy();
+      expect(screen.getByText(/\/tmp\/zfsv3\/nvme11\/18675515367a\/data\/zterm-hub\/share/)).toBeTruthy();
     });
 
     const uploadStarts = sentMessages.filter((entry) => entry.msg.type === 'file-upload-start');
     expect(uploadStarts.length).toBeGreaterThanOrEqual(2);
-    expect((uploadStarts[0].msg.payload as Record<string, unknown>).targetDir).toContain('/items/');
+    expect((uploadStarts[0].msg.payload as Record<string, unknown>).targetDir).toBe(
+      '/tmp/zfsv3/nvme11/18675515367a/data/zterm-hub/share',
+    );
     expect((uploadStarts[1].msg.payload as Record<string, unknown>).fileName).toBe(FILE_HUB_MANIFEST_NAME);
+  });
+
+  it('auto-selects registered storage device from Relay directory and saves custom share folder', async () => {
+    window.localStorage.setItem(
+      'zterm:traversal-relay-account',
+      JSON.stringify({
+        relayBaseUrl: 'https://relay.example.com',
+        accessToken: 'tok-123',
+        user: { id: 'u1', username: 'jason' },
+        directory: {
+          schemaVersion: 1,
+          user: { id: 'u1', username: 'jason' },
+          updatedAt: '2026-12-18T00:00:00.000Z',
+          devices: [
+            {
+              deviceId: 'nas-box',
+              deviceName: 'Office NAS',
+              platform: 'linux',
+              appVersion: '0.1.6',
+              client: { connected: false, lastSeenAt: '2026-12-18T00:00:00.000Z' },
+              daemon: {
+                hostId: 'nas-box',
+                version: '0.1.6',
+                presence: { connected: true, lastSeenAt: '2026-12-18T00:00:00.000Z' },
+                endpoints: [],
+                sessions: [],
+                apps: [
+                  {
+                    appId: 'zterm-storage',
+                    instanceId: 'storage-node',
+                    version: '0.1.6',
+                    protocolVersion: 1,
+                    status: 'online',
+                    capabilities: ['file-hub-storage'],
+                    metadata: {
+                      role: 'storage',
+                      storageKind: 'nas',
+                      defaultStorageRoot: '/volume1/zterm-hub',
+                      shareSubdir: 'share',
+                      label: 'Office NAS',
+                    },
+                    updatedAt: '2026-12-18T00:00:00.000Z',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      }),
+    );
+
+    const transport: FileHubTransportPort = {
+      prepareHostSession: vi.fn(async () => 'stream-nas'),
+      subscribeFileTransferMessages: () => () => undefined,
+      sendMessage: vi.fn(() => true),
+    };
+
+    const devHost = makeHost('dev-1', 'coder2', '10.0.136.3');
+    const nasHost: Host = { ...makeHost('nas-1', 'Office NAS', '100.77.11.9'), relayDeviceId: 'nas-box' };
+
+    try {
+      render(
+        <FileHubDrawer
+          open
+          hosts={[devHost, nasHost]}
+          transport={transport}
+          onClose={() => undefined}
+        />,
+      );
+
+      const selectEl = screen.getByTestId('android-file-hub-host-select') as HTMLSelectElement;
+      expect(selectEl.value).toBe('nas-1');
+      expect(screen.getByText(/\[存储设备 · NAS\] Office NAS/)).toBeTruthy();
+      expect(screen.getByText(/\/volume1\/zterm-hub\/share/)).toBeTruthy();
+
+      fireEvent.click(screen.getByTestId('android-file-hub-storage-toggle'));
+      fireEvent.change(screen.getByTestId('android-file-hub-storage-root-input'), {
+        target: { value: '/srv/custom-hub' },
+      });
+      fireEvent.change(screen.getByTestId('android-file-hub-share-dir-input'), {
+        target: { value: 'shared-files' },
+      });
+      fireEvent.click(screen.getByTestId('android-file-hub-storage-save'));
+
+      await waitFor(() => {
+        expect(screen.getByText(/已设定默认存储：Office NAS \(\/srv\/custom-hub\/shared-files\)/)).toBeTruthy();
+      });
+    } finally {
+      window.localStorage.clear();
+    }
   });
 });

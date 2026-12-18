@@ -2275,6 +2275,7 @@ export function MacAppShell(props: MacAppShellProps) {
       })()}
       <FileHubDrawer
         open={fileHubOpen}
+        hosts={hosts}
         onClose={() => setFileHubOpen(false)}
       />
       <ClipboardDrawer

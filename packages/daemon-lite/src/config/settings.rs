@@ -19,6 +19,16 @@ pub struct RelayConfig {
     pub device_name: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StorageConfig {
+    pub role: String,
+    pub storage_kind: String,
+    pub default_root_path: String,
+    pub share_subdir: String,
+    pub mount_hint: Option<String>,
+    pub label: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct DaemonConfig {
     pub zterm_dir: PathBuf,
@@ -29,6 +39,7 @@ pub struct DaemonConfig {
     pub daemon_host_id: String,
     pub device_id: String,
     pub relay: Option<RelayConfig>,
+    pub storage: Option<StorageConfig>,
 }
 
 pub fn hostname_string() -> String {
@@ -139,6 +150,9 @@ pub fn load_config() -> Result<DaemonConfig> {
     let relay_map = android
         .and_then(|m| get_obj(m, "relay"))
         .or_else(|| mobile.and_then(|m| get_obj(m, "relay")));
+    let storage_map = android
+        .and_then(|m| get_obj(m, "storage"))
+        .or_else(|| mobile.and_then(|m| get_obj(m, "storage")));
 
     let host = env_nonempty("ZTERM_HOST")
         .or_else(|| env_nonempty("HOST"))
@@ -201,6 +215,8 @@ pub fn load_config() -> Result<DaemonConfig> {
         ensure_daemon_id(&zterm_dir, &hostname)?
     };
 
+    let storage = load_storage_config(storage_map);
+
     Ok(DaemonConfig {
         zterm_dir,
         config_path,
@@ -210,7 +226,66 @@ pub fn load_config() -> Result<DaemonConfig> {
         daemon_host_id,
         device_id,
         relay,
+        storage,
     })
+}
+
+fn load_storage_config(storage_map: Option<&Map<String, Value>>) -> Option<StorageConfig> {
+    let role = env_nonempty("ZTERM_DEVICE_ROLE")
+        .or_else(|| {
+            let s = get_str(storage_map, "role");
+            if s.is_empty() { None } else { Some(s) }
+        });
+    let default_root_path = env_nonempty("ZTERM_STORAGE_ROOT")
+        .or_else(|| {
+            let s = get_str(storage_map, "defaultRootPath");
+            if s.is_empty() { None } else { Some(s) }
+        })
+        .or_else(|| {
+            let s = get_str(storage_map, "defaultStorageRoot");
+            if s.is_empty() { None } else { Some(s) }
+        })?;
+    if role.as_deref() != Some("storage") && storage_map.is_none() && env_nonempty("ZTERM_STORAGE_ROOT").is_none() {
+        return None;
+    }
+    let storage_kind = env_nonempty("ZTERM_STORAGE_KIND")
+        .or_else(|| {
+            let s = get_str(storage_map, "storageKind");
+            if s.is_empty() { None } else { Some(s) }
+        })
+        .unwrap_or_else(|| "nas".to_string());
+    let share_subdir = env_nonempty("ZTERM_STORAGE_SHARE_DIR")
+        .or_else(|| {
+            let s = get_str(storage_map, "shareSubdir");
+            if s.is_empty() { None } else { Some(s) }
+        })
+        .unwrap_or_else(|| "share".to_string());
+    let mount_hint = env_nonempty("ZTERM_STORAGE_MOUNT_HINT").or_else(|| {
+        let s = get_str(storage_map, "mountHint");
+        if s.is_empty() { None } else { Some(s) }
+    });
+    let label = env_nonempty("ZTERM_STORAGE_LABEL").or_else(|| {
+        let s = get_str(storage_map, "label");
+        if s.is_empty() { None } else { Some(s) }
+    });
+    Some(StorageConfig {
+        role: role.unwrap_or_else(|| "storage".to_string()),
+        storage_kind,
+        default_root_path,
+        share_subdir,
+        mount_hint,
+        label,
+    })
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct StorageCliOptions {
+    pub device_role: Option<String>,
+    pub storage_kind: Option<String>,
+    pub storage_root: Option<String>,
+    pub storage_share_dir: Option<String>,
+    pub storage_mount_hint: Option<String>,
+    pub storage_label: Option<String>,
 }
 
 pub fn configure_relay_cmd(
@@ -219,6 +294,7 @@ pub fn configure_relay_cmd(
     password_stdin: bool,
     host_id: String,
     device_name: Option<String>,
+    storage_opts: StorageCliOptions,
 ) -> Result<()> {
     if !password_stdin {
         anyhow::bail!("configure-relay requires --password-stdin");
@@ -266,6 +342,54 @@ pub fn configure_relay_cmd(
     relay_obj.insert("hostId".to_string(), Value::String(host_id.trim().to_string()));
     relay_obj.insert("deviceId".to_string(), Value::String(host_id.trim().to_string()));
     relay_obj.insert("deviceName".to_string(), Value::String(resolved_name.clone()));
+
+    if storage_opts.device_role.as_deref() == Some("storage") || storage_opts.storage_root.is_some() {
+        let storage_root = storage_opts
+            .storage_root
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .context("--storage-root is required when registering a storage device")?;
+        let storage_val = android_obj
+            .entry("storage")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if !storage_val.is_object() {
+            *storage_val = Value::Object(Map::new());
+        }
+        let storage_obj = storage_val.as_object_mut().unwrap();
+        storage_obj.insert("role".to_string(), Value::String("storage".to_string()));
+        storage_obj.insert(
+            "storageKind".to_string(),
+            Value::String(
+                storage_opts
+                    .storage_kind
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("nas")
+                    .to_string(),
+            ),
+        );
+        storage_obj.insert("defaultRootPath".to_string(), Value::String(storage_root.to_string()));
+        storage_obj.insert(
+            "shareSubdir".to_string(),
+            Value::String(
+                storage_opts
+                    .storage_share_dir
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("share")
+                    .to_string(),
+            ),
+        );
+        if let Some(hint) = storage_opts.storage_mount_hint.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            storage_obj.insert("mountHint".to_string(), Value::String(hint.to_string()));
+        }
+        if let Some(label) = storage_opts.storage_label.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            storage_obj.insert("label".to_string(), Value::String(label.to_string()));
+        }
+    }
 
     let tmp_path = zterm_dir.join(format!("config.json.tmp-{}", uuid::Uuid::new_v4()));
     let serialized = serde_json::to_string_pretty(&Value::Object(root))?;

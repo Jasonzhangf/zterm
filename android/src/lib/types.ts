@@ -8,6 +8,7 @@ export type RemoteWindowPipSurface = 'closed' | 'blocked' | { width: number; hei
 
 import type {
   RelayEndpointCandidate,
+  RelayRegisteredApp,
   RelayTmuxSessionSnapshot,
 } from '@zterm/shared/relay-directory';
 import type {
@@ -385,6 +386,7 @@ export interface TraversalRelayDeviceSnapshot {
     version: string;
     endpoints?: RelayEndpointCandidate[];
     sessions?: RelayTmuxSessionSnapshot[];
+    apps?: RelayRegisteredApp[];
   };
 }
 

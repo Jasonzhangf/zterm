@@ -132,7 +132,8 @@ declare global {
         put: (payload: {
           filePath: string;
           targets?: string[];
-          route?: 'auto' | 'direct' | 't2s';
+          route?: 'auto' | 'direct' | 'hub' | 't2s';
+          device?: string;
           message?: string;
           agent?: string;
         }) => Promise<{
@@ -143,6 +144,130 @@ declare global {
         }>;
         get: (payload: { itemId: string; outDir?: string }) => Promise<{ ok: boolean; localPath?: string; error?: string }>;
         rm: (payload: { itemId: string }) => Promise<{ ok: boolean; removedId?: string; error?: string }>;
+        storageList?: () => Promise<{
+          ok: boolean;
+          defaultStorageDeviceId?: string | null;
+          defaultStorageRoot?: string | null;
+          shareDirName?: string;
+          devices?: Array<{
+            deviceId: string;
+            daemonHostId?: string;
+            displayName: string;
+            storageKind: 'nas' | 'server' | 'custom';
+            defaultRootPath: string;
+            shareDirName: string;
+            localMountPath?: string;
+            connected?: boolean;
+            source: 'daemon-registered' | 'account-configured';
+          }>;
+          error?: string;
+        }>;
+        storageRegister?: (payload: {
+          device: string;
+          rootPath: string;
+          storageKind?: 'nas' | 'server' | 'custom';
+          shareDirName?: string;
+          localMountPath?: string;
+          label?: string;
+          setDefault?: boolean;
+        }) => Promise<{
+          ok: boolean;
+          syncedToRelay?: boolean;
+          device?: {
+            deviceId: string;
+            daemonHostId?: string;
+            displayName: string;
+            storageKind: 'nas' | 'server' | 'custom';
+            defaultRootPath: string;
+            shareDirName: string;
+            localMountPath?: string;
+            connected?: boolean;
+            source: 'daemon-registered' | 'account-configured';
+          };
+          config?: {
+            schemaVersion: 1;
+            defaultStorageDeviceId?: string;
+            defaultStorageRoot?: string;
+            shareDirName: string;
+            localMountRoot?: string;
+            registeredStorageDevices: Array<{
+              deviceId: string;
+              daemonHostId?: string;
+              displayName: string;
+              storageKind: 'nas' | 'server' | 'custom';
+              defaultRootPath: string;
+              shareDirName: string;
+              localMountPath?: string;
+              connected?: boolean;
+              source: 'daemon-registered' | 'account-configured';
+            }>;
+            updatedAt: string;
+          };
+          error?: string;
+        }>;
+        configGet?: () => Promise<{
+          ok: boolean;
+          config?: {
+            schemaVersion: 1;
+            defaultStorageDeviceId?: string;
+            defaultStorageRoot?: string;
+            shareDirName: string;
+            localMountRoot?: string;
+            registeredStorageDevices: Array<{
+              deviceId: string;
+              daemonHostId?: string;
+              displayName: string;
+              storageKind: 'nas' | 'server' | 'custom';
+              defaultRootPath: string;
+              shareDirName: string;
+              localMountPath?: string;
+              connected?: boolean;
+              source: 'daemon-registered' | 'account-configured';
+            }>;
+            updatedAt: string;
+          };
+          storageDevices?: Array<{
+            deviceId: string;
+            daemonHostId?: string;
+            displayName: string;
+            storageKind: 'nas' | 'server' | 'custom';
+            defaultRootPath: string;
+            shareDirName: string;
+            localMountPath?: string;
+            connected?: boolean;
+            source: 'daemon-registered' | 'account-configured';
+          }>;
+          error?: string;
+        }>;
+        configSet?: (payload: {
+          deviceId?: string;
+          rootPath?: string;
+          shareDirName?: string;
+          localMountRoot?: string;
+        }) => Promise<{
+          ok: boolean;
+          syncedToRelay?: boolean;
+          config?: {
+            schemaVersion: 1;
+            defaultStorageDeviceId?: string;
+            defaultStorageRoot?: string;
+            shareDirName: string;
+            localMountRoot?: string;
+            registeredStorageDevices: Array<{
+              deviceId: string;
+              daemonHostId?: string;
+              displayName: string;
+              storageKind: 'nas' | 'server' | 'custom';
+              defaultRootPath: string;
+              shareDirName: string;
+              localMountPath?: string;
+              connected?: boolean;
+              source: 'daemon-registered' | 'account-configured';
+            }>;
+            updatedAt: string;
+          };
+          error?: string;
+        }>;
       };
       clipboardHub?: {
         list: () => Promise<{

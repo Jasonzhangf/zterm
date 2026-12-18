@@ -1148,7 +1148,8 @@ const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
       payload: {
         filePath: string;
         targets?: string[];
-        route?: 'auto' | 'direct' | 't2s';
+        route?: 'auto' | 'direct' | 'hub' | 't2s';
+        device?: string;
         message?: string;
         agent?: string;
       },
@@ -1159,6 +1160,9 @@ const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
       }
       if (payload.route) {
         args.push('--route', payload.route);
+      }
+      if (payload.device?.trim()) {
+        args.push('--device', payload.device.trim());
       }
       if (payload.message?.trim()) {
         args.push('--message', payload.message.trim());
@@ -1182,6 +1186,74 @@ const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
   {
     channel: 'zterm:file-hub:rm',
     handler: async (_event, payload: { itemId: string }) => runZtermHubCli(['rm', payload.itemId]),
+  },
+  {
+    channel: 'zterm:file-hub:storage-list',
+    handler: async () => runZtermHubCli(['storage', 'list']),
+  },
+  {
+    channel: 'zterm:file-hub:storage-register',
+    handler: async (
+      _event,
+      payload: {
+        device: string;
+        rootPath: string;
+        storageKind?: 'nas' | 'server' | 'custom';
+        shareDirName?: string;
+        localMountPath?: string;
+        label?: string;
+        setDefault?: boolean;
+      },
+    ) => {
+      const args = ['storage', 'register', payload.device.trim(), '--root', payload.rootPath.trim()];
+      if (payload.storageKind) {
+        args.push('--kind', payload.storageKind);
+      }
+      if (payload.shareDirName?.trim()) {
+        args.push('--share-dir', payload.shareDirName.trim());
+      }
+      if (payload.localMountPath?.trim()) {
+        args.push('--mount', payload.localMountPath.trim());
+      }
+      if (payload.label?.trim()) {
+        args.push('--label', payload.label.trim());
+      }
+      if (payload.setDefault) {
+        args.push('--default');
+      }
+      return runZtermHubCli(args);
+    },
+  },
+  {
+    channel: 'zterm:file-hub:config-get',
+    handler: async () => runZtermHubCli(['config', 'show']),
+  },
+  {
+    channel: 'zterm:file-hub:config-set',
+    handler: async (
+      _event,
+      payload: {
+        deviceId?: string;
+        rootPath?: string;
+        shareDirName?: string;
+        localMountRoot?: string;
+      },
+    ) => {
+      const args = ['config', 'set'];
+      if (payload.deviceId?.trim()) {
+        args.push('--device', payload.deviceId.trim());
+      }
+      if (payload.rootPath?.trim()) {
+        args.push('--root', payload.rootPath.trim());
+      }
+      if (payload.shareDirName?.trim()) {
+        args.push('--share-dir', payload.shareDirName.trim());
+      }
+      if (payload.localMountRoot?.trim()) {
+        args.push('--mount', payload.localMountRoot.trim());
+      }
+      return runZtermHubCli(args);
+    },
   },
   {
     channel: 'zterm:clipboard-hub:list',
@@ -1251,7 +1323,43 @@ function quickPhrasesPath(): string {
   return path.join(homedir(), '.zterm', 'quick-phrases.json');
 }
 
+function resolveConfiguredMountDir(): string | null {
+  try {
+    const configPath = path.join(homedir(), '.zterm', 'file-hub-config.json');
+    if (!existsSync(configPath)) return null;
+    const raw = JSON.parse(readFileSync(configPath, 'utf8')) as {
+      localMountRoot?: unknown;
+      defaultStorageDeviceId?: unknown;
+      registeredStorageDevices?: Array<{ deviceId?: unknown; localMountPath?: unknown }>;
+    };
+    const defaultDeviceMount =
+      typeof raw.defaultStorageDeviceId === 'string' && Array.isArray(raw.registeredStorageDevices)
+        ? raw.registeredStorageDevices.find((item) => item?.deviceId === raw.defaultStorageDeviceId)?.localMountPath
+        : undefined;
+    const candidate =
+      typeof raw.localMountRoot === 'string' && raw.localMountRoot.trim()
+        ? raw.localMountRoot.trim()
+        : typeof defaultDeviceMount === 'string' && defaultDeviceMount.trim()
+          ? defaultDeviceMount.trim()
+          : '';
+    if (!candidate) return null;
+    const expanded = candidate === '~'
+      ? homedir()
+      : candidate.startsWith('~/')
+        ? path.join(homedir(), candidate.slice(2))
+        : candidate;
+    return existsSync(expanded) ? expanded : null;
+  } catch {
+    return null;
+  }
+}
+
 function sharedClipboardPath(): string {
+  const configuredMount = resolveConfiguredMountDir();
+  if (configuredMount) {
+    mkdirSync(configuredMount, { recursive: true });
+    return path.join(configuredMount, 'shared-clipboard.json');
+  }
   const t2sMountHub = path.join(homedir(), 'Mounts', 't2s-nvme11', 'zterm-hub');
   if (existsSync(path.join(homedir(), 'Mounts', 't2s-nvme11'))) {
     mkdirSync(t2sMountHub, { recursive: true });

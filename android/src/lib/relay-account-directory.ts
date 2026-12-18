@@ -1,5 +1,6 @@
 import {
   normalizeRelayEndpointCandidates,
+  normalizeRelayRegisteredApps,
   normalizeRelayTmuxSessionSnapshots,
   type RelayAccountDirectory,
   type RelayDirectoryDaemon,
@@ -42,6 +43,7 @@ function normalizeDirectoryDaemon(input: unknown, now: string): RelayDirectoryDa
     presence: normalizePresence(candidate.presence, now),
     endpoints: normalizeRelayEndpointCandidates(candidate.endpoints, now),
     sessions: normalizeRelayTmuxSessionSnapshots(candidate.sessions, now),
+    ...(candidate.apps !== undefined ? { apps: normalizeRelayRegisteredApps(candidate.apps, now) } : {}),
     lastPublishedAt: asString(candidate.lastPublishedAt) || now,
   };
 }
@@ -290,6 +292,7 @@ export function projectRelayDirectoryDeviceSnapshots(
           endpoints: device.daemon.endpoints,
           // Collab projection is read-only client data; preserve it verbatim.
           sessions: device.daemon.sessions,
+          ...(device.daemon.apps ? { apps: device.daemon.apps } : {}),
         }
       : {
           connected: false,

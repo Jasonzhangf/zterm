@@ -1,6 +1,8 @@
 import {
+  BUNDLED_SKILL_NAMES,
   installSkill,
   readBundledSkill,
+  type BundledSkillName,
   type SkillInstallTarget,
 } from './skill.js';
 import {
@@ -16,10 +18,10 @@ import {
 
 export const SKILL_HELP = `用法：
   zterm skill install [--target all|agents|gemini|codex|project] [--dir <path>]
-  zterm skill show
+  zterm skill show [zterm-cli|zterm-file-hub]
 
-安装或查看随 @jsonstudio/zterm-cli 自带的 zterm-cli Agent Skill。
-默认 --target all 会写入 ~/.agents/skills/zterm-cli/、~/.gemini/config/skills/zterm-cli/ 与 ~/.codex/skills/zterm-cli/。
+安装或查看随 @jsonstudio/zterm-cli 自带的 Agent Skills（zterm-cli 与 zterm-file-hub）。
+默认 --target all 会写入 ~/.agents/skills/、~/.gemini/config/skills/ 与 ~/.codex/skills/。
 `;
 
 const SKILL_ALLOWED_TARGETS = new Set<SkillInstallTarget>(['all', 'agents', 'gemini', 'codex', 'project']);
@@ -115,8 +117,12 @@ export const SKILL_SUBCOMMAND_TABLE: readonly CliSubcommandRow<MainContext>[] = 
   {
     name: 'show',
     run: (rest, context) => {
-      if (rest.length !== 0) return usage(context.stderr, 'zterm skill show');
-      write(context.stdout, readBundledSkill());
+      if (rest.length > 1) return usage(context.stderr, 'zterm skill show [zterm-cli|zterm-file-hub]');
+      const requested = rest[0] ?? 'zterm-cli';
+      if (!BUNDLED_SKILL_NAMES.includes(requested as BundledSkillName)) {
+        return usage(context.stderr, `未知内置 skill：${requested}（可选：zterm-cli | zterm-file-hub）`);
+      }
+      write(context.stdout, readBundledSkill(requested as BundledSkillName));
       return 0;
     },
   },
@@ -139,8 +145,8 @@ export const SKILL_SUBCOMMAND_TABLE: readonly CliSubcommandRow<MainContext>[] = 
         ...(targetValue === undefined ? {} : { target: targetValue as SkillInstallTarget }),
         ...(dirValue === undefined ? {} : { projectDir: dirValue }),
       });
-      for (const path of result.installedPaths) {
-        writeLine(context.stdout, `已安装 zterm-cli skill：${path}`);
+      for (const entry of result.installedEntries) {
+        writeLine(context.stdout, `已安装 ${entry.skillName} skill：${entry.path}`);
       }
       for (const path of result.skippedSymlinks) {
         writeLine(context.stdout, `已跳过符号链接目录（与主目录共用）：${path}`);

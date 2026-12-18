@@ -38,7 +38,7 @@ pub const COMMANDS: &[Route] = checked(&[
         &[],
         "RelayBinding",
         Some(("DaemonHost", "owns", "downward")),
-        "configure-relay --relay-url <url> --username <user> [--password-stdin] --host-id <id> [--device-name <name>]",
+        "configure-relay --relay-url <url> --username <user> [--password-stdin] --host-id <id> [--device-name <name>] [--device-role storage --storage-root <path>]",
         |mut args| skeleton::cmd_configure_relay(&mut args)
     ),
     op!(

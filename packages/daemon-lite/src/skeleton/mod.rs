@@ -303,6 +303,18 @@ struct ConfigureRelayArgs {
     host_id: String,
     #[arg(long)]
     device_name: Option<String>,
+    #[arg(long)]
+    device_role: Option<String>,
+    #[arg(long)]
+    storage_kind: Option<String>,
+    #[arg(long)]
+    storage_root: Option<String>,
+    #[arg(long)]
+    storage_share_dir: Option<String>,
+    #[arg(long)]
+    storage_mount_hint: Option<String>,
+    #[arg(long)]
+    storage_label: Option<String>,
 }
 
 pub fn cmd_configure_relay(args: &mut Args) -> Result<(), String> {
@@ -315,6 +327,14 @@ pub fn cmd_configure_relay(args: &mut Args) -> Result<(), String> {
         parsed.password_stdin,
         parsed.host_id,
         parsed.device_name,
+        config::StorageCliOptions {
+            device_role: parsed.device_role,
+            storage_kind: parsed.storage_kind,
+            storage_root: parsed.storage_root,
+            storage_share_dir: parsed.storage_share_dir,
+            storage_mount_hint: parsed.storage_mount_hint,
+            storage_label: parsed.storage_label,
+        },
     )
     .map_err(|e| e.to_string())
 }
