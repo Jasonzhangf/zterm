@@ -420,4 +420,62 @@ final class AndroidRouteDecisionEngine {
         if (matched == null) throw new IllegalStateException("Unmatched RtcFlowDrainRow");
         return matched;
     }
+
+    public enum ForegroundResumeAction {
+        WAKE_BACKOFF_RECONNECT,
+        SEND_FAST_LIVENESS_PROBE,
+        KEEP_ACTIVE,
+        NOOP
+    }
+
+    public static final class ForegroundResumeRow {
+        final boolean inBackoff;
+        final Boolean isOpen;
+        final Boolean probePending;
+        final Boolean silenceExceeded;
+        final ForegroundResumeAction action;
+
+        ForegroundResumeRow(boolean inBackoff, Boolean isOpen, Boolean probePending,
+                            Boolean silenceExceeded, ForegroundResumeAction action) {
+            this.inBackoff = inBackoff;
+            this.isOpen = isOpen;
+            this.probePending = probePending;
+            this.silenceExceeded = silenceExceeded;
+            this.action = action;
+        }
+    }
+
+    public static final List<ForegroundResumeRow> DEFAULT_FOREGROUND_RESUME_TABLE = List.of(
+        new ForegroundResumeRow(true, null, null, null, ForegroundResumeAction.WAKE_BACKOFF_RECONNECT),
+        new ForegroundResumeRow(false, Boolean.TRUE, Boolean.FALSE, Boolean.TRUE, ForegroundResumeAction.SEND_FAST_LIVENESS_PROBE),
+        new ForegroundResumeRow(false, Boolean.TRUE, Boolean.FALSE, Boolean.FALSE, ForegroundResumeAction.KEEP_ACTIVE),
+        new ForegroundResumeRow(false, Boolean.TRUE, Boolean.TRUE, null, ForegroundResumeAction.KEEP_ACTIVE),
+        new ForegroundResumeRow(false, Boolean.FALSE, null, null, ForegroundResumeAction.NOOP)
+    );
+
+    public static ForegroundResumeAction decideForegroundResumeAction(
+        AndroidConnectionServiceSnapshot.State state,
+        boolean inBackoff,
+        boolean silenceExceeded,
+        boolean probePending
+    ) {
+        boolean effectiveBackoff = inBackoff
+            || state == AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT;
+        boolean effectiveOpen = !effectiveBackoff
+            && (state == AndroidConnectionServiceSnapshot.State.MUX_READY
+                || state == AndroidConnectionServiceSnapshot.State.CHANNELS_READY
+                || state == AndroidConnectionServiceSnapshot.State.HEALTHY);
+        ForegroundResumeAction matched = null;
+        for (ForegroundResumeRow row : DEFAULT_FOREGROUND_RESUME_TABLE) {
+            if (row.inBackoff == effectiveBackoff
+                && (row.isOpen == null || row.isOpen == effectiveOpen)
+                && (row.probePending == null || row.probePending == probePending)
+                && (row.silenceExceeded == null || row.silenceExceeded == silenceExceeded)) {
+                if (matched != null) throw new IllegalStateException("Ambiguous ForegroundResumeRow");
+                matched = row.action;
+            }
+        }
+        if (matched == null) throw new IllegalStateException("Unmatched ForegroundResumeRow");
+        return matched;
+    }
 }

@@ -219,7 +219,6 @@ export function notifyTargetNetworkSignalRuntime(options: {
       hasSocket: Boolean(socket),
       isServiceOwned: socket?.transportOwnership === 'service',
       foreground,
-      hasProbeStandbyPaths: Boolean(socket?.probeStandbyPaths),
       readyState: socket?.readyState ?? -1,
       connectingStateValue: WebSocket.CONNECTING,
       openStateValue: WebSocket.OPEN,
@@ -227,13 +226,11 @@ export function notifyTargetNetworkSignalRuntime(options: {
     if (
       !socket
       || admission === 'skip-missing-or-service-socket'
-      || admission === 'skip-foreground-connecting-or-no-standby'
-      || (admission === 'probe-foreground-open-standby-gate' && !socket.probeStandbyPaths?.())
+      || admission === 'skip-foreground-connecting'
     ) {
       continue;
     }
-    if (foreground && (!socket.probeStandbyPaths || socket.readyState === WebSocket.CONNECTING)) continue;
-    if (foreground && socket.readyState === WebSocket.OPEN) {
+    if (admission === 'probe-foreground-open') {
       socket.probeStandbyPaths?.();
     }
     const result = options.targetNetworkProbeRuntime.probe({

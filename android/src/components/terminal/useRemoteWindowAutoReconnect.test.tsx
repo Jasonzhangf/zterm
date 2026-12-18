@@ -329,7 +329,7 @@ it('probes active stream liveness 1.5s after network change and rebuilds if stal
   );
 });
 
-it('triggers 30s direct recovery probe when streaming in FALLBACK_RELAY', () => {
+it('keeps streaming in FALLBACK_RELAY across 30s when media is not stalled', () => {
   vi.useFakeTimers();
   const retry = vi.fn();
   const state = {
@@ -346,9 +346,76 @@ it('triggers 30s direct recovery probe when streaming in FALLBACK_RELAY', () => 
   act(() => {
     vi.advanceTimersByTime(30_000);
   });
+  expect(retry).not.toHaveBeenCalled();
+});
+
+it('recovers a previously played failed stream immediately on foreground resume', () => {
+  const retry = vi.fn();
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'error', streamId: 'failed-after-play', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  const { rerender } = renderHook((appForegroundActive: boolean) => useRemoteWindowAutoReconnect({
+    state, activeSessionId: 'session', appForegroundActive, sessionTransportReady: true,
+    receiverAttached: true, videoHasPlayed: true, onRetryTarget: retry,
+  }), { initialProps: false });
+
+  rerender(true);
+  expect(retry).toHaveBeenCalledTimes(1);
+});
+
+it('probes active stream liveness 800ms after foreground resume and recovers stalled streams', async () => {
+  vi.useFakeTimers();
+  const retry = vi.fn();
+  const probeLiveness = vi.fn(async () => false);
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'streaming', streamId: 'live-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  const { rerender } = renderHook((appForegroundActive: boolean) => useRemoteWindowAutoReconnect({
+    state, activeSessionId: 'session', appForegroundActive,
+    onProbeActiveStreamLiveness: probeLiveness, onRetryTarget: retry,
+  }), { initialProps: false });
+
+  rerender(true);
+  expect(probeLiveness).not.toHaveBeenCalled();
+  await act(async () => {
+    vi.advanceTimersByTime(799);
+    await Promise.resolve();
+  });
+  expect(probeLiveness).not.toHaveBeenCalled();
+  await act(async () => {
+    vi.advanceTimersByTime(1);
+    await Promise.resolve();
+  });
+  expect(probeLiveness).toHaveBeenCalledTimes(1);
   expect(retry).toHaveBeenCalledWith(
     { streamTargetId: 'editor' },
     [],
-    expect.objectContaining({ iceTransportPolicy: 'all' }),
+    expect.objectContaining({ iceTransportPolicy: 'all', ephemeralSmoothFallback: false }),
   );
+});
+
+it('does not restart a live stream when 800ms foreground resume liveness probe passes', async () => {
+  vi.useFakeTimers();
+  const retry = vi.fn();
+  const probeLiveness = vi.fn(async () => true);
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'streaming', streamId: 'live-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  renderHook(() => useRemoteWindowAutoReconnect({
+    state, activeSessionId: 'session',
+    onProbeActiveStreamLiveness: probeLiveness, onRetryTarget: retry,
+  }));
+
+  act(() => {
+    window.ZTermNativeLifecycle?.notifyForegroundResume();
+  });
+  await act(async () => {
+    vi.advanceTimersByTime(800);
+    await Promise.resolve();
+  });
+  expect(probeLiveness).toHaveBeenCalledTimes(1);
+  expect(retry).not.toHaveBeenCalled();
 });

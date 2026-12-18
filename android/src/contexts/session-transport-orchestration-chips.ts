@@ -24,7 +24,12 @@ export type TargetNetworkSignalSweepRow = {
 export const TARGET_NETWORK_SIGNAL_SWEEP_TABLE: readonly TargetNetworkSignalSweepRow[] = Object.freeze([
   {
     foreground: true,
-    fingerprintChanged: undefined,
+    fingerprintChanged: true,
+    mode: 'generation-changed-fail-sweep',
+  },
+  {
+    foreground: true,
+    fingerprintChanged: false,
     mode: 'foreground-standby-probe-sweep',
   },
   {
@@ -36,7 +41,8 @@ export const TARGET_NETWORK_SIGNAL_SWEEP_TABLE: readonly TargetNetworkSignalSwee
     foreground: false,
     fingerprintChanged: false,
     mode: 'background-probe-sweep',
-  },]);
+  },
+]);
 
 export interface TargetNetworkSignalSweepInput {
   readonly source: string;
@@ -78,7 +84,7 @@ export const TARGET_NETWORK_SIGNAL_SWEEP_CHIPS: CompositeChip<
       (_ctx, input) => ({
         foreground: input.source === 'foreground-resume',
         fingerprintChanged: input.fingerprintChanged === true,
-        shouldWakeReconnects: input.connected === true,
+        shouldWakeReconnects: input.connected === true || input.source === 'foreground-resume',
         generationFailureMessage: `client network generation changed to ${input.networkGeneration ?? 'unknown'}`,
       }),
     ),
@@ -119,14 +125,14 @@ export const TARGET_NETWORK_SIGNAL_SWEEP_CHIPS: CompositeChip<
 
 export type TargetNetworkProbeAdmissionAction =
   | 'skip-missing-or-service-socket'
-  | 'skip-foreground-connecting-or-no-standby'
-  | 'probe-foreground-open-standby-gate'
+  | 'skip-foreground-connecting'
+  | 'probe-foreground-open'
   | 'execute-target-probe';
 
 export type TargetNetworkProbeAdmissionRow = {
   readonly eligibleClientSocket: boolean;
   readonly foreground: boolean | undefined;
-  readonly missingStandbyOrConnecting: boolean | undefined;
+  readonly isConnecting: boolean | undefined;
   readonly isSocketOpen: boolean | undefined;
   readonly action: TargetNetworkProbeAdmissionAction;
 };
@@ -136,44 +142,45 @@ export const TARGET_NETWORK_PROBE_ADMISSION_TABLE: readonly TargetNetworkProbeAd
   {
     eligibleClientSocket: false,
     foreground: undefined,
-    missingStandbyOrConnecting: undefined,
+    isConnecting: undefined,
     isSocketOpen: undefined,
     action: 'skip-missing-or-service-socket',
   },
   {
     eligibleClientSocket: true,
     foreground: false,
-    missingStandbyOrConnecting: undefined,
+    isConnecting: undefined,
     isSocketOpen: undefined,
     action: 'execute-target-probe',
   },
   {
     eligibleClientSocket: true,
     foreground: true,
-    missingStandbyOrConnecting: true,
+    isConnecting: true,
     isSocketOpen: undefined,
-    action: 'skip-foreground-connecting-or-no-standby',
+    action: 'skip-foreground-connecting',
   },
   {
     eligibleClientSocket: true,
     foreground: true,
-    missingStandbyOrConnecting: false,
+    isConnecting: false,
     isSocketOpen: true,
-    action: 'probe-foreground-open-standby-gate',
+    action: 'probe-foreground-open',
   },
   {
     eligibleClientSocket: true,
     foreground: true,
-    missingStandbyOrConnecting: false,
+    isConnecting: false,
     isSocketOpen: false,
     action: 'execute-target-probe',
-  },]);
+  },
+]);
 
 export interface TargetNetworkProbeAdmissionInput {
   readonly hasSocket: boolean;
   readonly isServiceOwned: boolean;
   readonly foreground: boolean;
-  readonly hasProbeStandbyPaths: boolean;
+  readonly hasProbeStandbyPaths?: boolean;
   readonly readyState: number;
   readonly connectingStateValue: number;
   readonly openStateValue: number;
@@ -194,7 +201,7 @@ export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: CompositeChip<
       {
         readonly eligibleClientSocket: boolean;
         readonly foreground: boolean;
-        readonly missingStandbyOrConnecting: boolean;
+        readonly isConnecting: boolean;
         readonly isSocketOpen: boolean;
       }
     >(
@@ -205,8 +212,7 @@ export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: CompositeChip<
       (_ctx, input) => ({
         eligibleClientSocket: input.hasSocket && !input.isServiceOwned,
         foreground: input.foreground,
-        missingStandbyOrConnecting:
-          !input.hasProbeStandbyPaths || input.readyState === input.connectingStateValue,
+        isConnecting: input.readyState === input.connectingStateValue,
         isSocketOpen: input.readyState === input.openStateValue,
       }),
     ),
@@ -215,7 +221,7 @@ export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: CompositeChip<
       {
         readonly eligibleClientSocket: boolean;
         readonly foreground: boolean;
-        readonly missingStandbyOrConnecting: boolean;
+        readonly isConnecting: boolean;
         readonly isSocketOpen: boolean;
       },
       TargetNetworkProbeAdmissionAction
@@ -230,8 +236,8 @@ export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: CompositeChip<
             row.eligibleClientSocket === facts.eligibleClientSocket
             && (row.foreground === undefined || row.foreground === facts.foreground)
             && (
-              row.missingStandbyOrConnecting === undefined
-              || row.missingStandbyOrConnecting === facts.missingStandbyOrConnecting
+              row.isConnecting === undefined
+              || row.isConnecting === facts.isConnecting
             )
             && (row.isSocketOpen === undefined || row.isSocketOpen === facts.isSocketOpen),
         ).action,

@@ -1570,9 +1570,6 @@ export function RemoteWindowBottomDocks({
         const keyBtnStyle = {
           minHeight: 34,
           borderRadius: 7,
-          border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.12))',
-          background: 'var(--zterm-surface-elevated, rgba(255,255,255,0.06))',
-          color: 'var(--zterm-panel-text, #f3f4f6)',
           fontSize: 12,
           fontWeight: 600,
           cursor: 'pointer',

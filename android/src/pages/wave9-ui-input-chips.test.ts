@@ -16,6 +16,8 @@ import {
   decideSurfacePinchDisposition,
   decideSurfaceSourceRectProjection,
   decideSurfaceWheelRoute,
+  decideWorkspacePinchStageTransition,
+  WORKSPACE_PINCH_STAGE_TRANSITION_TABLE,
 } from '../components/terminal/remote-window-surface-input-policy';
 
 describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circuits', () => {
@@ -206,5 +208,114 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
         ctrlKey: false,
       }),
     ).toEqual({ action: 'pan-split-scroll-surface', splitPanDeltaY: 32 });
+  });
+
+  it('governs multi-pane pinch maximize, fullscreen restore, latched overshoot prevention, and real video zoom', () => {
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: false,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.4,
+      }),
+    ).toBe('pass-through-video-zoom');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.08,
+      }),
+    ).toBe('hold-until-threshold');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.15,
+      }),
+    ).toBe('maximize-workspace-pane');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: true,
+        workspacePaneZoomed: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.5,
+      }),
+    ).toBe('ignore-latched-stage-transition');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.3,
+      }),
+    ).toBe('pass-through-video-zoom');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: true,
+        startScale: 2,
+        currentScale: 1,
+        scaleRatio: 0.48,
+      }),
+    ).toBe('pass-through-video-zoom');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 0.9,
+      }),
+    ).toBe('hold-until-threshold');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 0.85,
+      }),
+    ).toBe('restore-workspace-multi-pane');
+
+    const replacedTable = WORKSPACE_PINCH_STAGE_TRANSITION_TABLE.map((row) =>
+      row.action === 'maximize-workspace-pane'
+        ? { ...row, action: 'hold-until-threshold' as const }
+        : row,
+    );
+    expect(
+      decideWorkspacePinchStageTransition(
+        {
+          eligible: true,
+          stageTransitionHandled: false,
+          workspacePaneZoomed: false,
+          startScale: 1,
+          currentScale: 1,
+          scaleRatio: 1.3,
+        },
+        replacedTable,
+      ),
+    ).toBe('hold-until-threshold');
   });
 });

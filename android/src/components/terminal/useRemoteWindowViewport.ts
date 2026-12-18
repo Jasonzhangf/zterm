@@ -42,6 +42,7 @@ export interface UseRemoteWindowViewportOptions {
   pipActive?: boolean;
   workspaceSplit?: boolean;
   workspaceQuad?: boolean;
+  workspacePaneZoomed?: boolean;
   onResetGestures: () => void;
 }
 
@@ -77,13 +78,15 @@ export function useRemoteWindowViewport({
   pipActive = false,
   workspaceSplit = false,
   workspaceQuad = false,
+  workspacePaneZoomed = false,
   onResetGestures,
 }: UseRemoteWindowViewportOptions) {
+  const effectiveWorkspaceQuad = workspaceQuad && !workspacePaneZoomed;
   const [surfaceSize, setSurfaceSize] = useState<SurfaceSize | null>(null);
   const [quickBarHeightPx, setQuickBarHeightPx] = useState(0);
   const [landscapeFullscreen, setLandscapeFullscreen] = useState(false);
   const [verticalAlign, setVerticalAlign] = useState<RemoteWindowVerticalAlign>(
-    () => resolveOrientationProjectionPolicy(workspaceQuad).policy.verticalAlign,
+    () => resolveOrientationProjectionPolicy(effectiveWorkspaceQuad).policy.verticalAlign,
   );
   const verticalAlignRef = useRef<RemoteWindowVerticalAlign>(verticalAlign);
   verticalAlignRef.current = verticalAlign;
@@ -103,7 +106,7 @@ export function useRemoteWindowViewport({
     : surfaceSize;
   // Only free splits extend the surface for vertical scrolling. Quad panes
   // use the actual measured bounds for drawing, zoom and pointer mapping.
-  const widthFit = workspaceSplit && !workspaceQuad && !pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen';
+  const widthFit = workspaceSplit && !workspaceQuad && !workspacePaneZoomed && !pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen';
   const splitSource = widthFit
     ? resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current)
     : null;
@@ -294,7 +297,7 @@ export function useRemoteWindowViewport({
         // The window is the orientation fact; a short surface caused by docks
         // or the keyboard is not a device rotation. ResizeObserver still owns
         // the actual surface dimensions used by the shared aspect operator.
-        const { projection, policy } = resolveOrientationProjectionPolicy(workspaceQuad);
+        const { projection, policy } = resolveOrientationProjectionPolicy(effectiveWorkspaceQuad);
         if (currentState.mode === 'fullscreen' && measuredOrientationRef.current !== projection) {
           measuredOrientationRef.current = projection;
           const mode = policy.mode === 'saved' ? portraitDisplayModeRef.current : policy.mode;
@@ -375,7 +378,7 @@ export function useRemoteWindowViewport({
       viewport?.removeEventListener('resize', handleResize);
       viewport?.removeEventListener('scroll', handleResize);
     };
-  }, [floatingOverlayRef, focusedWindowSlotRef, fullscreenDisplayMode, imeLiftActive, lockedMode, lockedPhase, lockedTargetId, pipActive, receiverFrameH, receiverFrameW, videoSurfaceRef, widthFit, workspaceQuad, sourceWidth, sourceHeight]);
+  }, [effectiveWorkspaceQuad, floatingOverlayRef, focusedWindowSlotRef, fullscreenDisplayMode, imeLiftActive, lockedMode, lockedPhase, lockedTargetId, pipActive, receiverFrameH, receiverFrameW, videoSurfaceRef, widthFit, workspacePaneZoomed, sourceWidth, sourceHeight]);
 
   useEffect(() => () => {
     if (pendingViewportFrameRef.current !== null) {

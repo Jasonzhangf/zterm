@@ -104,6 +104,8 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly onUseWebSocketSession?: (sessionId: string) => void;
   readonly splitPane: (paneId: string, direction: 'right' | 'down') => void;
   readonly setActivePane: (paneId: string) => void;
+  readonly zoomedPaneId?: string | null;
+  readonly setPaneZoomed?: (paneId: string, zoomed: boolean) => void;
   readonly handleRemoteWindowInputContextChange: (context: RemoteWindowInputContext | null) => void;
   readonly handleRemoteWindowOverlayOpenStateChange: (open: boolean) => void;
   readonly handleRemoteWindowBodySubscriptionSuppressedChange: (suppressed: boolean) => void;
@@ -153,6 +155,8 @@ export function useTerminalWorkspaceStageProjection({
   onUseWebSocketSession,
   splitPane,
   setActivePane,
+  zoomedPaneId = null,
+  setPaneZoomed,
   handleRemoteWindowInputContextChange,
   handleRemoteWindowOverlayOpenStateChange,
   handleRemoteWindowBodySubscriptionSuppressedChange,
@@ -468,6 +472,10 @@ export function useTerminalWorkspaceStageProjection({
                     workspacePreviewVisible: focused || !quad || (visiblePreviewPaneIds ? visiblePreviewPaneIds.has(pane.id) : true),
                     workspaceSplit: splitVisible,
                     workspaceQuad: Boolean(quad && splitVisible),
+                    workspacePaneZoomed: Boolean(zoomedPaneId && zoomedPaneId === pane.id),
+                    onSetWorkspacePaneZoomed: splitVisible && focused && setPaneZoomed
+                      ? (zoomed: boolean) => setPaneZoomed(pane.id, zoomed)
+                      : undefined,
                     workspaceAtlasPreviews: grouped ? previews : undefined,
                     workspaceAtlasSelect: grouped
                       ? (id: string) => {

@@ -279,3 +279,118 @@ export const decideSurfaceWheelRoute = (
   input: SurfaceWheelRouteInput,
   policy: SurfaceWheelRouteColdPolicy = DEFAULT_SURFACE_WHEEL_ROUTE_POLICY,
 ): SurfaceWheelRouteOutput => SURFACE_WHEEL_ROUTE_CHIPS.run(policy, input);
+
+export const WORKSPACE_PINCH_EXPAND_RATIO = 1.15;
+export const WORKSPACE_PINCH_RESTORE_RATIO = 0.85;
+export const WORKSPACE_PINCH_BASE_SCALE_EPSILON = 1.02;
+
+export type WorkspacePinchStageAction =
+  | 'pass-through-video-zoom'
+  | 'ignore-latched-stage-transition'
+  | 'hold-until-threshold'
+  | 'maximize-workspace-pane'
+  | 'restore-workspace-multi-pane';
+
+export type WorkspacePinchDirection = 'expand' | 'shrink' | 'neutral';
+
+export interface WorkspacePinchStageTransitionRow {
+  readonly eligible: boolean;
+  readonly stageTransitionHandled: boolean | undefined;
+  readonly workspacePaneZoomed: boolean | undefined;
+  readonly atBaseScale: boolean | undefined;
+  readonly direction: WorkspacePinchDirection | undefined;
+  readonly crossedThreshold: boolean | undefined;
+  readonly action: WorkspacePinchStageAction;
+}
+
+// @table:decisions module=remote_window_surface_input_policy object=RemoteWindowWorkspacePinchStageTransition
+export const WORKSPACE_PINCH_STAGE_TRANSITION_TABLE: readonly WorkspacePinchStageTransitionRow[] = Object.freeze([
+  { eligible: false, stageTransitionHandled: undefined, workspacePaneZoomed: undefined, atBaseScale: undefined, direction: undefined, crossedThreshold: undefined, action: 'pass-through-video-zoom' },
+  { eligible: true, stageTransitionHandled: true, workspacePaneZoomed: undefined, atBaseScale: undefined, direction: undefined, crossedThreshold: undefined, action: 'ignore-latched-stage-transition' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: false, atBaseScale: true, direction: 'expand', crossedThreshold: true, action: 'maximize-workspace-pane' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: false, atBaseScale: true, direction: 'expand', crossedThreshold: false, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: false, atBaseScale: true, direction: 'shrink', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: false, atBaseScale: true, direction: 'neutral', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: false, atBaseScale: false, direction: undefined, crossedThreshold: undefined, action: 'pass-through-video-zoom' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: true, atBaseScale: true, direction: 'shrink', crossedThreshold: true, action: 'restore-workspace-multi-pane' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: true, atBaseScale: true, direction: 'shrink', crossedThreshold: false, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: true, atBaseScale: true, direction: 'expand', crossedThreshold: undefined, action: 'pass-through-video-zoom' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: true, atBaseScale: true, direction: 'neutral', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: true, atBaseScale: false, direction: undefined, crossedThreshold: undefined, action: 'pass-through-video-zoom' },
+]);
+
+export interface WorkspacePinchStageTransitionInput {
+  readonly eligible: boolean;
+  readonly stageTransitionHandled: boolean;
+  readonly workspacePaneZoomed: boolean;
+  readonly startScale: number;
+  readonly currentScale: number;
+  readonly scaleRatio: number;
+}
+
+export const WORKSPACE_PINCH_STAGE_TRANSITION_CHIPS: CompositeChip<
+  readonly WorkspacePinchStageTransitionRow[],
+  WorkspacePinchStageTransitionInput,
+  WorkspacePinchStageAction
+> = bindTypedChips(
+  'remote_window_surface.workspace_pinch_stage.chips',
+  'workspace_pinch_facts',
+  'workspace_pinch_stage_action',
+  [
+    chip(
+      'classify_workspace_pinch_stage',
+      'workspace_pinch_facts',
+      'classified_workspace_pinch_stage',
+      'Pure',
+      (_table: readonly WorkspacePinchStageTransitionRow[], input: WorkspacePinchStageTransitionInput) => {
+        const direction: WorkspacePinchDirection =
+          input.scaleRatio > 1 ? 'expand' : input.scaleRatio < 1 ? 'shrink' : 'neutral';
+        const crossedThreshold =
+          (direction === 'expand' && input.scaleRatio >= WORKSPACE_PINCH_EXPAND_RATIO)
+          || (direction === 'shrink' && input.scaleRatio <= WORKSPACE_PINCH_RESTORE_RATIO);
+        return {
+          eligible: input.eligible,
+          stageTransitionHandled: input.stageTransitionHandled,
+          workspacePaneZoomed: input.workspacePaneZoomed,
+          atBaseScale:
+            input.startScale <= WORKSPACE_PINCH_BASE_SCALE_EPSILON
+            && input.currentScale <= WORKSPACE_PINCH_BASE_SCALE_EPSILON,
+          direction,
+          crossedThreshold,
+        };
+      },
+    ),
+    chip(
+      'decide_workspace_pinch_stage',
+      'classified_workspace_pinch_stage',
+      'workspace_pinch_stage_action',
+      'Pure',
+      (
+        table: readonly WorkspacePinchStageTransitionRow[],
+        f: {
+          eligible: boolean;
+          stageTransitionHandled: boolean;
+          workspacePaneZoomed: boolean;
+          atBaseScale: boolean;
+          direction: WorkspacePinchDirection;
+          crossedThreshold: boolean;
+        },
+      ): WorkspacePinchStageAction =>
+        decideRow(
+          table,
+          (r) =>
+            r.eligible === f.eligible
+            && (r.stageTransitionHandled === undefined || r.stageTransitionHandled === f.stageTransitionHandled)
+            && (r.workspacePaneZoomed === undefined || r.workspacePaneZoomed === f.workspacePaneZoomed)
+            && (r.atBaseScale === undefined || r.atBaseScale === f.atBaseScale)
+            && (r.direction === undefined || r.direction === f.direction)
+            && (r.crossedThreshold === undefined || r.crossedThreshold === f.crossedThreshold),
+        ).action,
+    ),
+  ],
+);
+
+export const decideWorkspacePinchStageTransition = (
+  input: WorkspacePinchStageTransitionInput,
+  table: readonly WorkspacePinchStageTransitionRow[] = WORKSPACE_PINCH_STAGE_TRANSITION_TABLE,
+): WorkspacePinchStageAction => WORKSPACE_PINCH_STAGE_TRANSITION_CHIPS.run(table, input);

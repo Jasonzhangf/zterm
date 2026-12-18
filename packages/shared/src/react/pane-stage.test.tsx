@@ -451,4 +451,27 @@ describe('PaneStage public consumer', () => {
     expect(latest.has('p5')).toBe(false);
     expect(latest.has('p6')).toBe(false);
   });
+
+  it('reports only the zoomed pane as visible when zoomedPaneId is active and restores previews when unzoomed', () => {
+    const four = Array.from({ length: 4 }, (_, idx) => ({
+      id: `p${idx + 1}`,
+      isActive: idx === 0,
+      render: () => <span>{`p${idx + 1}`}</span>,
+    }));
+    const onVisible = vi.fn();
+    const { rerender } = render(
+      <PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four} zoomedPaneId="p1" onVisiblePreviewPanesChange={onVisible} />,
+    );
+    const whileZoomed = onVisible.mock.calls.at(-1)?.[0] as ReadonlySet<string>;
+    expect([...whileZoomed]).toEqual(['p1']);
+
+    rerender(
+      <PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four} zoomedPaneId={null} onVisiblePreviewPanesChange={onVisible} />,
+    );
+    const restored = onVisible.mock.calls.at(-1)?.[0] as ReadonlySet<string>;
+    expect(restored.has('p1')).toBe(true);
+    expect(restored.has('p2')).toBe(true);
+    expect(restored.has('p3')).toBe(true);
+    expect(restored.has('p4')).toBe(true);
+  });
 });

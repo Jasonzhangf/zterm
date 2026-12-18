@@ -1473,7 +1473,7 @@ describe('RemoteWindowOverlay', () => {
 
     expect(startStream.mock.calls[0]?.[3].videoProfile).toMatchObject({
       maxBitrateBps: 3_000_000,
-      maxFrameRateFps: 60,
+      maxFrameRateFps: 30,
     });
     fireEvent.click(getToolsActionByTestId('remote-window-more-toggle'));
     const capInput = screen.getByTestId('remote-window-bitrate-cap-input') as HTMLInputElement;

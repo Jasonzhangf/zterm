@@ -91,6 +91,8 @@ public class AndroidConnectionService extends Service {
     private static final long HEARTBEAT_INTERVAL_MS = 10_000L;
     private static final long HEARTBEAT_BACKGROUND_INTERVAL_MS = 25_000L;
     private static final long HEARTBEAT_WAKELOCK_LEASE_MS = 3_500L;
+    private static final long FOREGROUND_RESUME_SILENCE_MS = 5_000L;
+    private static final long FOREGROUND_RESUME_PROBE_TIMEOUT_MS = 1_500L;
     private static final long ROUTE_PROBE_FOREGROUND_INTERVAL_MS = 45_000L;
     private static final long ROUTE_PROBE_BACKGROUND_INTERVAL_MS = 120_000L;
     private static final long STANDBY_REPLY_TIMEOUT_MS = 3_000L;
@@ -158,7 +160,7 @@ public class AndroidConnectionService extends Service {
         instance.uiForeground = true;
         instance.workerHandler.post(() -> {
             for (TargetRuntime runtime : instance.targets.values()) {
-                runtime.probeOnBindOrResume();
+                runtime.probeOnForegroundResume();
             }
         });
     }
@@ -1090,6 +1092,7 @@ public class AndroidConnectionService extends Service {
         volatile long lastPingAt;
         volatile long lastPingIntervalMs = HEARTBEAT_INTERVAL_MS;
         volatile long lastMuxRttMs = -1L;
+        private volatile Runnable foregroundResumeProbeTimeoutTask;
         private final Map<String, StandbyMux> standby = new LinkedHashMap<>();
         volatile long transportNetworkGeneration;
         /**
@@ -1175,6 +1178,73 @@ public class AndroidConnectionService extends Service {
             // Binding is an observer operation. Opening, heartbeat, failure and
             // backoff all continue on their original service generation.
             if (!stopped && stateMachine != null) publishSnapshot(stateMachine.readSnapshot());
+        }
+
+        private void cancelForegroundResumeProbeTimeout() {
+            Runnable task = foregroundResumeProbeTimeoutTask;
+            if (task != null) {
+                foregroundResumeProbeTimeoutTask = null;
+                if (workerHandler != null) {
+                    workerHandler.removeCallbacks(task);
+                }
+            }
+        }
+
+        void probeOnForegroundResume() {
+            if (stopped || stateMachine == null) {
+                return;
+            }
+            AndroidConnectionServiceSnapshot snapshot = stateMachine.readSnapshot();
+            publishSnapshot(snapshot);
+            long now = System.currentTimeMillis();
+            boolean silenceExceeded = (now - lastActivityAt) >= FOREGROUND_RESUME_SILENCE_MS;
+            boolean probePending = foregroundResumeProbeTimeoutTask != null;
+            AndroidRouteDecisionEngine.ForegroundResumeAction action =
+                AndroidRouteDecisionEngine.decideForegroundResumeAction(
+                    snapshot.state, backoffPending, silenceExceeded, probePending);
+            if (action == AndroidRouteDecisionEngine.ForegroundResumeAction.WAKE_BACKOFF_RECONNECT) {
+                fireImmediateReconnectFromBackoff();
+                return;
+            }
+            if (action != AndroidRouteDecisionEngine.ForegroundResumeAction.SEND_FAST_LIVENESS_PROBE) {
+                return;
+            }
+            final String expectedGeneration = generation;
+            if (expectedGeneration == null || (socket == null && rtcBackend == null)) {
+                return;
+            }
+            final long probeSentAt = now;
+            final java.util.concurrent.atomic.AtomicReference<Runnable> taskRef =
+                new java.util.concurrent.atomic.AtomicReference<>();
+            Runnable timeoutTask = () -> {
+                if (foregroundResumeProbeTimeoutTask != taskRef.get()) {
+                    return;
+                }
+                foregroundResumeProbeTimeoutTask = null;
+                if (stopped || !expectedGeneration.equals(generation)
+                    || (socket == null && rtcBackend == null)
+                    || lastActivityAt >= probeSentAt) {
+                    return;
+                }
+                transportFailure(
+                    "foreground-resume-probe-timeout",
+                    "foreground resume mux probe timed out",
+                    null,
+                    true);
+            };
+            taskRef.set(timeoutTask);
+            foregroundResumeProbeTimeoutTask = timeoutTask;
+            if (workerHandler != null) {
+                workerHandler.postDelayed(timeoutTask, FOREGROUND_RESUME_PROBE_TIMEOUT_MS);
+            }
+            acquireWakeLock(HEARTBEAT_WAKELOCK_LEASE_MS);
+            lastPingAt = probeSentAt;
+            try {
+                send(muxFrame("mux-ping", new JSONObject().put("sentAt", probeSentAt)));
+            } catch (JSONException error) {
+                cancelForegroundResumeProbeTimeout();
+                transportFailure("mux-ping", String.valueOf(error.getMessage()), null, true);
+            }
         }
 
         void setRoutePolicy(AndroidConnectionServiceRoutePolicy policy) {
@@ -2234,7 +2304,9 @@ public class AndroidConnectionService extends Service {
 
         private void handleMuxPong(JSONObject payload) {
             heartbeatMisses = 0;
+            cancelForegroundResumeProbeTimeout();
             long pongNow = System.currentTimeMillis();
+            lastActivityAt = pongNow;
             long pongSentAt = payload.optLong("sentAt", 0L);
             if (pongSentAt > 0L) {
                 lastMuxRttMs = Math.max(0L, pongNow - pongSentAt);
@@ -2408,6 +2480,7 @@ public class AndroidConnectionService extends Service {
 
         private void recordServerActivity() {
             heartbeatMisses = 0;
+            cancelForegroundResumeProbeTimeout();
             lastActivityAt = System.currentTimeMillis();
             physicalErrorFirstAtMillis = 0L;
             physicalErrorProjected = false;
@@ -3467,9 +3540,19 @@ public class AndroidConnectionService extends Service {
         }
 
         private void transportFailure(String code, String message, RouteCandidateDiagnostic failed) {
+            transportFailure(code, message, failed, false);
+        }
+
+        private void transportFailure(
+            String code,
+            String message,
+            RouteCandidateDiagnostic failed,
+            boolean immediateReconnect
+        ) {
             if (stopped || generation == null) {
                 return;
             }
+            cancelForegroundResumeProbeTimeout();
             long nowMillis = System.currentTimeMillis();
             if (physicalErrorFirstAtMillis == 0L) {
                 physicalErrorFirstAtMillis = nowMillis;
@@ -3499,7 +3582,11 @@ public class AndroidConnectionService extends Service {
                 physicalErrorProjected = true;
                 publishPhysicalError(code, message);
             }
-            scheduleBackoff();
+            if (immediateReconnect) {
+                fireImmediateReconnectFromBackoff();
+            } else {
+                scheduleBackoff();
+            }
         }
 
         private boolean isConnectingState() {
@@ -3575,6 +3662,7 @@ public class AndroidConnectionService extends Service {
 
         private void retireFatalGeneration(String code, String message, boolean auth) {
             if (stopped || generation == null) return;
+            cancelForegroundResumeProbeTimeout();
             stopStandby();
             closeQuietly(socket);
             socket = null;
@@ -3605,6 +3693,7 @@ public class AndroidConnectionService extends Service {
         }
 
         private void resetAttemptState() {
+            cancelForegroundResumeProbeTimeout();
             closeUncommittedCandidates("reset-attempt",
                 committedCandidate == null ? null : committedCandidate.candidateId);
             generation = null;
@@ -3627,6 +3716,7 @@ public class AndroidConnectionService extends Service {
 
         void close(String reason) {
             stopped = true;
+            cancelForegroundResumeProbeTimeout();
             stopStandby();
             backoffPending = false;
             backoffTimerGeneration += 1;
@@ -3654,6 +3744,7 @@ public class AndroidConnectionService extends Service {
         }
 
         private void closeCurrent(String reason) {
+            cancelForegroundResumeProbeTimeout();
             stopStandby();
             closeUncommittedCandidates(reason, committedCandidate == null ? null : committedCandidate.candidateId);
             WebSocket current = socket;

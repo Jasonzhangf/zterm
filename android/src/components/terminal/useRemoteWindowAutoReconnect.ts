@@ -43,6 +43,8 @@ export function useRemoteWindowAutoReconnect({
   onProbeActiveStreamLiveness,
   onRetryTarget,
 }: UseRemoteWindowAutoReconnectOptions) {
+  void receiverAttached;
+  void videoHasPlayed;
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [waitingForNetworkOnline, setWaitingForNetworkOnline] = useState(false);
   const reconnectTimerRef = useRef<number | null>(null);
@@ -60,6 +62,13 @@ export function useRemoteWindowAutoReconnect({
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
+    }
+  }, []);
+
+  const clearLivenessProbeTimer = useCallback(() => {
+    if (livenessProbeTimerRef.current !== null) {
+      window.clearTimeout(livenessProbeTimerRef.current);
+      livenessProbeTimerRef.current = null;
     }
   }, []);
 
@@ -117,7 +126,6 @@ export function useRemoteWindowAutoReconnect({
       || state.streamHandoff !== null
       || !activeSessionId?.trim()
       || !sessionTransportReady
-      || (type === 'foreground-resume' && receiverAttached && videoHasPlayed)
     ) return;
     const decision = reduceRemoteWindowRecoveryDecision({
       type,
@@ -135,7 +143,31 @@ export function useRemoteWindowAutoReconnect({
       }
     }
     handleRetryFailedStream(decision.fallbackToSmooth);
-  }, [activeSessionId, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, receiverAttached, sessionTransportReady, state, videoHasPlayed]);
+  }, [activeSessionId, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, sessionTransportReady, state]);
+
+  const scheduleActiveStreamLivenessCheck = useCallback((delayMs: number) => {
+    if (
+      state.phase !== 'targetLocked'
+      || state.streamStatus !== 'streaming'
+      || autoReconnectSuppressed
+      || state.streamHandoff !== null
+      || !activeSessionId?.trim()
+      || !onProbeActiveStreamLivenessRef.current
+    ) {
+      return;
+    }
+    clearLivenessProbeTimer();
+    livenessProbeTimerRef.current = window.setTimeout(() => {
+      livenessProbeTimerRef.current = null;
+      const probe = onProbeActiveStreamLivenessRef.current;
+      if (!probe) return;
+      void probe().then((alive) => {
+        if (!alive && state.phase === 'targetLocked' && state.streamStatus === 'streaming') {
+          handleRetryFailedStream(false, 'all');
+        }
+      }).catch(() => undefined);
+    }, delayMs);
+  }, [activeSessionId, autoReconnectSuppressed, clearLivenessProbeTimer, handleRetryFailedStream, state]);
 
   useEffect(() => {
     const returning = appForegroundActive && !prevAppForegroundActiveRef.current;
@@ -143,11 +175,17 @@ export function useRemoteWindowAutoReconnect({
     if (!isErrorOrWaiting || !appForegroundActive || (resumedFailureRef.current?.attempt ?? 0) < reconnectAttempt) {
       resumedFailureRef.current = null;
     }
-    if (!isErrorOrWaiting) return;
-    if (returning) resumeFailedTarget();
+    const handleForegroundResume = () => {
+      if (isErrorOrWaiting) {
+        resumeFailedTarget('foreground-resume');
+      } else {
+        scheduleActiveStreamLivenessCheck(800);
+      }
+    };
+    if (returning) handleForegroundResume();
     // ArkWeb can resume without ever reporting a DOM visibility transition.
-    return subscribeNativeForegroundResume(resumeFailedTarget);
-  }, [appForegroundActive, isErrorOrWaiting, reconnectAttempt, resumeFailedTarget]);
+    return subscribeNativeForegroundResume(handleForegroundResume);
+  }, [appForegroundActive, isErrorOrWaiting, reconnectAttempt, resumeFailedTarget, scheduleActiveStreamLivenessCheck]);
 
   useEffect(() => {
     clearReconnectTimer();
@@ -265,40 +303,16 @@ export function useRemoteWindowAutoReconnect({
   useEffect(() => {
     const handleNetworkChange = () => {
       resumeFailedTarget('online');
-      if (
-        state.phase === 'targetLocked'
-        && state.streamStatus === 'streaming'
-        && !autoReconnectSuppressed
-        && state.streamHandoff === null
-        && activeSessionId?.trim()
-        && onProbeActiveStreamLivenessRef.current
-      ) {
-        if (livenessProbeTimerRef.current !== null) {
-          window.clearTimeout(livenessProbeTimerRef.current);
-        }
-        livenessProbeTimerRef.current = window.setTimeout(() => {
-          livenessProbeTimerRef.current = null;
-          const probe = onProbeActiveStreamLivenessRef.current;
-          if (!probe) return;
-          void probe().then((alive) => {
-            if (!alive && state.phase === 'targetLocked' && state.streamStatus === 'streaming') {
-              handleRetryFailedStream(false, 'all');
-            }
-          }).catch(() => undefined);
-        }, 1_500);
-      }
+      scheduleActiveStreamLivenessCheck(1_500);
     };
     window.addEventListener('online', handleNetworkChange);
     const unsubscribeNativeNetwork = subscribeNativeNetworkChange(handleNetworkChange);
     return () => {
       window.removeEventListener('online', handleNetworkChange);
       unsubscribeNativeNetwork();
-      if (livenessProbeTimerRef.current !== null) {
-        window.clearTimeout(livenessProbeTimerRef.current);
-        livenessProbeTimerRef.current = null;
-      }
+      clearLivenessProbeTimer();
     };
-  }, [activeSessionId, autoReconnectSuppressed, handleRetryFailedStream, resumeFailedTarget, state]);
+  }, [clearLivenessProbeTimer, resumeFailedTarget, scheduleActiveStreamLivenessCheck]);
 
   // Reveal the manual action once automatic attempts are exhausted.
   const silentRetryActive = isErrorOrWaiting && !retryExhausted;

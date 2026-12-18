@@ -64,7 +64,7 @@ export function useSessionProviderRuntime(options: {
   const sessionHeartbeatStoreRef = useRef(createSessionHeartbeatStore());
   const sessionReconnectStoreRef = useRef(createSessionReconnectStore());
   const targetNetworkProbeRuntimeRef = useRef(createSessionTargetNetworkProbeRuntime({
-    probeTimeoutMs: 2_500,
+    probeTimeoutMs: 1_500,
     now: Date.now,
   }));
   const handshakeTimeoutsRef = useRef<Map<string, number>>(new Map());

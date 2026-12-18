@@ -333,7 +333,9 @@ export function PaneTreeStage<TTabId extends string>({
   useEffect(() => {
     if (!onVisiblePreviewPanesChange) return;
     const visible = new Set<string>();
-    if (!quadLayout || !previewRail || zoom) {
+    if (zoom) {
+      visible.add(zoom);
+    } else if (!quadLayout || !previewRail) {
       for (const slot of slots) visible.add(slot.id);
     } else {
       if (activeId) visible.add(activeId);

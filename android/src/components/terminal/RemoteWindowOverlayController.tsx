@@ -122,21 +122,18 @@ export interface RemoteWindowOverlayProps extends
   Pick<UseRemoteWindowStreamStarterOptions, 'startStream' | 'stopStream' | 'updateFocus'>,
   Pick<UseRemoteWindowCatalogOptions, 'requestTargets'>,
   Pick<UseRemoteWindowCloseFlowOptions, 'closeRemoteWindowStream'>,
-  Pick<UseRemoteWindowViewportOptions, 'workspaceSplit' | 'workspaceQuad'>,
+  Pick<UseRemoteWindowViewportOptions, 'workspaceSplit' | 'workspaceQuad' | 'workspacePaneZoomed'>,
   Pick<UseRemoteWindowScreenshotOptions, 'requestScreenshot'> {
-  workspaceTabs?: ReactNode;
-  workspacePane?: boolean;
-  workspaceAtlasTargets?: RemoteWindowStreamTargetManifest[];
-  workspaceAtlasFocus?: string;
-  workspaceAtlasSelect?: (id: string) => void;
-  workspaceAtlasPreviews?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
+  workspaceSplit?: boolean; workspaceQuad?: boolean; workspacePaneZoomed?: boolean;
+  workspaceAtlasTargets?: RemoteWindowStreamTargetManifest[]; workspaceAtlasFocus?: string;
+  workspaceAtlasSelect?: (id: string) => void; workspaceAtlasPreviews?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
   workspaceCandidate?: boolean; workspaceSlotId?: string;
   onWorkspaceFailure?: (message: string) => void; onWorkspaceRetry?: () => void;
-  workspaceFocused?: boolean;
-  workspacePreviewVisible?: boolean;
+  workspaceFocused?: boolean; workspacePreviewVisible?: boolean; onSetWorkspacePaneZoomed?: (zoomed: boolean) => void;
   resolveLaunchTarget?: (selected: RemoteWindowStreamTargetManifest, targets: RemoteWindowStreamTargetManifest[]) => RemoteWindowStreamTargetManifest | null;
   onStreamPlaying?: (sessionId: string, target: RemoteWindowStreamTargetManifest) => void;
   browserOnly?: boolean; browserEntryEnabled?: boolean;
+  workspaceTabs?: ReactNode; workspacePane?: boolean;
   activeSessionId?: string | null;
   /** Stable host identity supplied by the session owner; never a transport/session ID. */
   hostId?: string | null;
@@ -185,15 +182,9 @@ export interface RemoteWindowOverlayProps extends
 }
 export type { RemoteWindowInputContext };
 export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayController({
-  workspaceTabs,
-  workspacePane = false,
-  workspaceSplit = false,
-  workspaceQuad = false,
-  workspaceAtlasTargets,
-  workspaceAtlasFocus,
-  workspaceAtlasSelect,
-  workspaceAtlasPreviews,
-  workspaceCandidate = false, workspaceSlotId, onWorkspaceFailure, onWorkspaceRetry, workspaceFocused = true, workspacePreviewVisible = true,
+  workspaceTabs, workspacePane = false, workspaceSplit = false, workspaceQuad = false, workspacePaneZoomed = false,
+  workspaceAtlasTargets, workspaceAtlasFocus, workspaceAtlasSelect, workspaceAtlasPreviews,
+  workspaceCandidate = false, workspaceSlotId, onWorkspaceFailure, onWorkspaceRetry, workspaceFocused = true, workspacePreviewVisible = true, onSetWorkspacePaneZoomed,
   resolveLaunchTarget,
   activeSessionId,
   hostId,
@@ -510,10 +501,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     startPanY: number;
     moved: boolean;
   } | null>(null);
-  const surfacePinchStartRef = useRef<{
-    pointerId: number;
-    startScale: number;
-  } | null>(null);
+  const surfacePinchStartRef = useRef<{ pointerId: number; startScale: number; stageTransitionHandled?: boolean } | null>(null);
   // The drawer owns embedded floating expansion. Only standalone floating and
   // embedded fullscreen run the remote-window input gesture arena.
   const authority = useWorkspaceFocus({
@@ -564,18 +552,11 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     surfaceSize,
     viewportDebugSnapshot,
   } = useRemoteWindowViewport({
-    workspaceSplit, workspaceQuad,
-    state,
-    receiverFrameSize,
-    focusedWindowSlotRef,
-    videoSurfaceRef,
-    floatingOverlayRef,
-    bottomInsetPx,
-    bottomChromeInsetPx,
-    quickBarDockRef,
+    workspaceSplit, workspaceQuad, workspacePaneZoomed,
+    state, receiverFrameSize, focusedWindowSlotRef, videoSurfaceRef, floatingOverlayRef,
+    bottomInsetPx, bottomChromeInsetPx, quickBarDockRef,
     extraBottomDockHeightPx: workspacePane ? 0 : bottomDockOcclusionPx,
-    pipActive,
-    onResetGestures: resetSurfaceGestures,
+    pipActive, onResetGestures: resetSurfaceGestures,
   });
   const {
     lastAck, qualityStatus, failureMessage, adaptiveCause, senderParametersDegraded,
@@ -1140,6 +1121,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     publishRemoteWindowInputContext,
     requestBoundVideoPlayback,
     handleDoubleTapZoom,
+    workspacePaneZoomed,
+    onSetWorkspacePaneZoomed,
   });
 
   const lockedBaseSurface = baseSurfaceSize ?? surfaceSize;
