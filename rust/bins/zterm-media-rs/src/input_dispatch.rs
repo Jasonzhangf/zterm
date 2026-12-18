@@ -158,6 +158,54 @@ fn transfer_requires_authorized_exclusive_target() {
     assert!(!transfer_allowed(true, true, false));
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RegisteredWindowResizeDecision {
+    RefusePreserveStageCell,
+    ApplyResize,
+}
+
+#[derive(Clone, Copy)]
+struct RegisteredWindowResizeRule {
+    is_registered_desktop_stage: bool,
+    decision: RegisteredWindowResizeDecision,
+}
+
+// @table:decisions object=StageTransfer module=remote_window_input
+const REGISTERED_WINDOW_RESIZE_POLICY_RULES: &[RegisteredWindowResizeRule] = &[
+    RegisteredWindowResizeRule {
+        is_registered_desktop_stage: true,
+        decision: RegisteredWindowResizeDecision::RefusePreserveStageCell,
+    },
+    RegisteredWindowResizeRule {
+        is_registered_desktop_stage: false,
+        decision: RegisteredWindowResizeDecision::ApplyResize,
+    },
+];
+
+fn decide_registered_window_resize(
+    is_registered_desktop_stage: bool,
+) -> RegisteredWindowResizeDecision {
+    appsdk_table_engine::decide(
+        REGISTERED_WINDOW_RESIZE_POLICY_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| row.is_registered_desktop_stage == is_registered_desktop_stage,
+        |row| Ok(row.decision),
+    )
+    .expect("complete disjoint StageTransfer resize rules")[0]
+}
+
+#[test]
+fn registered_desktop_stage_refuses_remote_window_resize() {
+    assert_eq!(
+        decide_registered_window_resize(true),
+        RegisteredWindowResizeDecision::RefusePreserveStageCell
+    );
+    assert_eq!(
+        decide_registered_window_resize(false),
+        RegisteredWindowResizeDecision::ApplyResize
+    );
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct InputFacts {
     owner: bool,
@@ -338,32 +386,42 @@ async fn dispatch_input(
         };
         {
             accepted = false;
-            #[cfg(target_os = "macos")]
-            if allowed {
-                let stage = Arc::clone(&state.desktop_stage);
-                let result = tokio::task::spawn_blocking(move || {
-                    // The peer can request adaptation, but only a current host
-                    // catalog entry for the exact registered window may grant it.
-                    let raw = zterm_capture_vt::list_window_targets_json();
-                    let catalog = crate::with_virtual_display_target(serde_json::from_str(&raw).ok()?);
-                    catalog["windows"].as_array()?.iter().find(|row| {
-                        row["pid"] == pid && row["windowId"].as_str().and_then(|value| value.parse().ok()) == Some(wid)
-                            && row["geometryPolicy"] == "adapt"
-                    })?;
-                    stage.lock().ok()?.resize_registered((pid, wid), width, height)
-                }).await;
-                if let Ok(Some((x, y, w, h))) = result {
-                    if let Some(cache) = WINDOW_BOUNDS_CACHE.get() {
-                        if let Ok(mut entries) = cache.lock() {
-                            entries.remove(&wid);
+            if decide_registered_window_resize(true)
+                == RegisteredWindowResizeDecision::RefusePreserveStageCell
+            {
+                tracing::info!(
+                    pid,
+                    wid,
+                    width,
+                    height,
+                    "refused remote window-resize to preserve desktop stage cell geometry"
+                );
+            } else {
+                #[cfg(target_os = "macos")]
+                if allowed {
+                    let stage = Arc::clone(&state.desktop_stage);
+                    let result = tokio::task::spawn_blocking(move || {
+                        let raw = zterm_capture_vt::list_window_targets_json();
+                        let catalog = crate::with_virtual_display_target(serde_json::from_str(&raw).ok()?);
+                        catalog["windows"].as_array()?.iter().find(|row| {
+                            row["pid"] == pid && row["windowId"].as_str().and_then(|value| value.parse().ok()) == Some(wid)
+                                && row["geometryPolicy"] == "adapt"
+                        })?;
+                        stage.lock().ok()?.resize_registered((pid, wid), width, height)
+                    }).await;
+                    if let Ok(Some((x, y, w, h))) = result {
+                        if let Some(cache) = WINDOW_BOUNDS_CACHE.get() {
+                            if let Ok(mut entries) = cache.lock() {
+                                entries.remove(&wid);
+                            }
                         }
+                        crate::sync_stage_bounds_to_active_streams(state, &[(pid, wid, x, y, w, h)]).await;
+                        accepted = true;
                     }
-                    crate::sync_stage_bounds_to_active_streams(state, &[(pid, wid, x, y, w, h)]).await;
-                    accepted = true;
                 }
-            }
-            if !accepted {
-                tracing::warn!(pid, wid, allowed, width, height, "registered window resize refused");
+                if !accepted {
+                    tracing::warn!(pid, wid, allowed, width, height, "registered window resize refused");
+                }
             }
         }
     } else {
@@ -437,7 +495,13 @@ async fn dispatch_input(
         }
         zterm_capture_vt::wake_display_for_remote_activity();
         if let zterm_protocol::RemoteWindowInputEvent::Gamepad { connected, buttons, .. } = &event {
-            if target_pid > 0 && (*connected && *buttons != 0) && should_refresh_window_focus(target_pid, target_window_id) {
+            if target_pid > 0
+                && (*connected && *buttons != 0)
+                && crate::ontology::decide_host_os_focus(
+                    crate::ontology::HostOsFocusTrigger::UserGamepadButton,
+                ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+                && should_refresh_window_focus(target_pid, target_window_id)
+            {
                 let _ = tokio::task::spawn_blocking(move || {
                     zterm_input::focus_specific_window(target_pid, target_window_id);
                 }).await;
@@ -445,40 +509,61 @@ async fn dispatch_input(
             state.input.inject(event);
             return accepted;
         }
-        if target_pid > 0 && should_refresh_window_focus(target_pid, target_window_id) {
-            match &event {
-                zterm_protocol::RemoteWindowInputEvent::Key { phase, text, hardware_keycode, .. } if phase == "down" => {
-                    let bypass_ax_probe = hardware_keycode.unwrap_or(false)
-                        || zterm_input::is_pid_hardware_keycode_vm(target_pid);
-                    if !bypass_ax_probe && text.as_ref().is_some_and(|t| !t.is_empty()) {
-                        let _ = tokio::task::spawn_blocking(move || {
-                            zterm_input::ensure_text_input_focused(target_pid, target_window_id);
-                        }).await;
-                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                    } else {
-                        let _ = tokio::task::spawn_blocking(move || {
-                            zterm_input::focus_specific_window(target_pid, target_window_id);
-                        }).await;
-                    }
+        if target_pid > 0 {
+            let focus_trigger = match &event {
+                zterm_protocol::RemoteWindowInputEvent::Key { phase, .. } if phase == "down" => {
+                    Some(crate::ontology::HostOsFocusTrigger::UserKeyDown)
                 }
                 zterm_protocol::RemoteWindowInputEvent::Click { .. } => {
-                    let _ = tokio::task::spawn_blocking(move || {
-                        zterm_input::focus_specific_window(target_pid, target_window_id);
-                    }).await;
+                    Some(crate::ontology::HostOsFocusTrigger::UserClickOrPointerDown)
                 }
                 zterm_protocol::RemoteWindowInputEvent::Pointer { phase, .. } if phase == "down" => {
-                    let _ = tokio::task::spawn_blocking(move || {
-                        zterm_input::focus_specific_window(target_pid, target_window_id);
-                    }).await;
+                    Some(crate::ontology::HostOsFocusTrigger::UserClickOrPointerDown)
                 }
                 zterm_protocol::RemoteWindowInputEvent::Scroll { phase, move_cursor, .. }
                     if phase.as_deref() == Some("start") || *move_cursor == Some(true) =>
                 {
-                    let _ = tokio::task::spawn_blocking(move || {
-                        zterm_input::focus_specific_window(target_pid, target_window_id);
-                    }).await;
+                    Some(crate::ontology::HostOsFocusTrigger::PassiveScroll)
                 }
-                _ => {}
+                _ => None,
+            };
+            if focus_trigger.is_some_and(|trigger| {
+                crate::ontology::decide_host_os_focus(trigger)
+                    == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+            }) && should_refresh_window_focus(target_pid, target_window_id)
+            {
+                match &event {
+                    zterm_protocol::RemoteWindowInputEvent::Key { phase, text, hardware_keycode, .. } if phase == "down" => {
+                        let bypass_ax_probe = hardware_keycode.unwrap_or(false)
+                            || zterm_input::is_pid_hardware_keycode_vm(target_pid);
+                        if !bypass_ax_probe && text.as_ref().is_some_and(|t| !t.is_empty()) {
+                            let _ = tokio::task::spawn_blocking(move || {
+                                zterm_input::ensure_text_input_focused(target_pid, target_window_id);
+                            }).await;
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                        } else {
+                            let _ = tokio::task::spawn_blocking(move || {
+                                zterm_input::focus_specific_window(target_pid, target_window_id);
+                            }).await;
+                        }
+                    }
+                    zterm_protocol::RemoteWindowInputEvent::Click { .. } => {
+                        let _ = tokio::task::spawn_blocking(move || {
+                            zterm_input::focus_specific_window(target_pid, target_window_id);
+                        }).await;
+                    }
+                    zterm_protocol::RemoteWindowInputEvent::Pointer { phase, .. } if phase == "down" => {
+                        let _ = tokio::task::spawn_blocking(move || {
+                            zterm_input::focus_specific_window(target_pid, target_window_id);
+                        }).await;
+                    }
+                    zterm_protocol::RemoteWindowInputEvent::Scroll { .. } => {
+                        let _ = tokio::task::spawn_blocking(move || {
+                            zterm_input::focus_specific_window(target_pid, target_window_id);
+                        }).await;
+                    }
+                    _ => {}
+                }
             }
         }
         let mut clicked_screen_pt: Option<(f64, f64)> = None;

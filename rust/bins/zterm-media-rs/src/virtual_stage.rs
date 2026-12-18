@@ -1901,7 +1901,11 @@ impl DesktopStageManager {
             if self.registry.apps != before.apps {
                 self.save_slot_history();
             }
-            if !self.has_pending_workspace() {
+            if !self.has_pending_workspace()
+                && crate::ontology::decide_host_os_focus(
+                    crate::ontology::HostOsFocusTrigger::StagePlacement,
+                ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+            {
                 let _ = zterm_input::focus_specific_window(*first_pid, *first_wid);
             }
         }

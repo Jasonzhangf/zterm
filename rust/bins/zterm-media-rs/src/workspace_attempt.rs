@@ -235,7 +235,18 @@ async fn execute(
             };
             let has_window_target = pid > 0 && wid > 0;
             let focus_ok = if has_window_target {
-                focus_window(pid, wid).await.is_ok()
+                if crate::ontology::decide_host_os_focus(
+                    crate::ontology::HostOsFocusTrigger::WorkspaceCommit,
+                ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+                {
+                    focus_window(pid, wid).await.is_ok()
+                } else {
+                    tokio::task::spawn_blocking(move || {
+                        zterm_input::get_window_bounds(wid).is_some()
+                    })
+                    .await
+                    .unwrap_or(false)
+                }
             } else {
                 true
             };

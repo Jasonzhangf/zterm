@@ -487,7 +487,12 @@ pub(crate) fn place_app_on_virtual_display(
     }
     persist_placement_state(pid, window_id, orig_bounds, was_minimized);
     pin_app_to_virtual_display(pid, window_id);
-    let _ = zterm_input::focus_specific_window(pid, window_id);
+    if crate::ontology::decide_host_os_focus(
+        crate::ontology::HostOsFocusTrigger::VirtualDisplayPlacement,
+    ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+    {
+        let _ = zterm_input::focus_specific_window(pid, window_id);
+    }
     Ok(VirtualDisplayAppPlacementGuard {
         pid,
         window_id,
@@ -641,7 +646,12 @@ pub(crate) fn move_app_to_display_bounds(
     if !moved {
         return Err("无法将应用窗口移动到当前屏幕。");
     }
-    let _ = zterm_input::focus_specific_window(pid, window_id);
+    if crate::ontology::decide_host_os_focus(
+        crate::ontology::HostOsFocusTrigger::VirtualDisplayPlacement,
+    ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+    {
+        let _ = zterm_input::focus_specific_window(pid, window_id);
+    }
     if action.track_virtual_restore {
         persist_placement_state(pid, window_id, orig_bounds, was_minimized);
         pin_app_to_virtual_display(pid, window_id);

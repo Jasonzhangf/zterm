@@ -1117,29 +1117,44 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     } else if old_key.target_display_id != 0 || is_display_target {
                         reason = "display_switch_requires_start_v2";
                     } else if already_in_capture && msg_type == "remote-window-stream-update-focus" && target_pid > 0 && target_window_id > 0 {
-                        // Raise the exact target CGWindowID (`AXMain + AXFocused + AXRaise`) so switching
-                        // between adjacent or stacked same-app windows brings the selected window to Z-top.
-                        let focus_res = workspace_attempt::focus_window(target_pid, target_window_id).await;
-                        let focus_ok = if focus_res.is_ok() {
-                            true
+                        // Only explicit user input focuses the host OS window; view-focus updates
+                        // update subscription/ROI state after read-only window liveness check.
+                        let (focus_ok, native_focus_confirmed) = if crate::ontology::decide_host_os_focus(
+                            crate::ontology::HostOsFocusTrigger::StreamViewFocusUpdate,
+                        ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+                        {
+                            let focus_res = workspace_attempt::focus_window(target_pid, target_window_id).await;
+                            if focus_res.is_ok() {
+                                (true, true)
+                            } else {
+                                let still_exists = tokio::task::spawn_blocking(move || {
+                                    zterm_input::get_window_bounds(target_window_id).is_some()
+                                })
+                                .await
+                                .unwrap_or(false);
+                                if still_exists {
+                                    tracing::warn!(
+                                        stream_id = %stream_id,
+                                        pid = target_pid,
+                                        wid = target_window_id,
+                                        "native focus readback lagged on live staged window; reconciling focus internally"
+                                    );
+                                    (true, false)
+                                } else {
+                                    reason = "window_closed";
+                                    (false, false)
+                                }
+                            }
                         } else {
                             let still_exists = tokio::task::spawn_blocking(move || {
                                 zterm_input::get_window_bounds(target_window_id).is_some()
                             })
                             .await
                             .unwrap_or(false);
-                            if still_exists {
-                                tracing::warn!(
-                                    stream_id = %stream_id,
-                                    pid = target_pid,
-                                    wid = target_window_id,
-                                    "native focus readback lagged on live staged window; reconciling focus internally"
-                                );
-                                true
-                            } else {
+                            if !still_exists {
                                 reason = "window_closed";
-                                false
                             }
+                            (still_exists, true)
                         };
                         if focus_ok {
                             let now_ms = std::time::SystemTime::now()
@@ -1171,7 +1186,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 }
                             }
                             switched = true;
-                            reason = if focus_res.is_ok() {
+                            reason = if native_focus_confirmed {
                                 "ok_roi_focus"
                             } else {
                                 "ok_roi_focus_deferred"
@@ -1401,62 +1416,13 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             }
                         }
 
-                        // Restore previous window bounds in background if it was resized.
-                        if old_key != new_key && old_key.target_pid > 0 && old_key.target_window_id > 0 {
-                            let prev_orig = state
-                                .original_window_bounds
-                                .lock()
-                                .await
-                                .remove(&(old_key.target_pid, old_key.target_window_id));
-                            if let Some((ow, oh)) = prev_orig {
-                                let old_pid = old_key.target_pid;
-                                tokio::spawn(async move {
-                                    let _ = tokio::task::spawn_blocking(move || {
-                                        zterm_input::resize_app_window(old_pid, ow, oh)
-                                    })
-                                    .await;
-                                });
-                            }
-                        }
-
-                        // Save new window original bounds and adapt to unified logical aspect ratio.
-                        if target_pid > 0 && target_window_id > 0 {
-                            if let (Some(lw), Some(lh)) = (logical_w, logical_h) {
-                                if lw >= 320.0 && lh >= 240.0 {
-                                    let win_key = (target_pid, target_window_id);
-                                    let already_saved = state
-                                        .original_window_bounds
-                                        .lock()
-                                        .await
-                                        .contains_key(&win_key);
-                                    if !already_saved {
-                                        let wid = target_window_id;
-                                        if let Some((_, _, orig_w, orig_h)) =
-                                            tokio::task::spawn_blocking(move || {
-                                                zterm_input::get_window_bounds(wid)
-                                            })
-                                            .await
-                                            .ok()
-                                            .flatten()
-                                        {
-                                            state
-                                                .original_window_bounds
-                                                .lock()
-                                                .await
-                                                .entry(win_key)
-                                                .or_insert((orig_w, orig_h));
-                                        }
-                                    }
-                                    let _ = tokio::task::spawn_blocking(move || {
-                                        zterm_input::resize_app_window(target_pid, lw, lh)
-                                    })
-                                    .await;
-                                }
-                            }
-                        }
-
-                        // Focus new APP window before switching capture filter so WindowServer keeps it active.
-                        if target_pid > 0 {
+                        // Hot-switching stream targets never mutates host window geometry or steals OS focus.
+                        let _ = (logical_w, logical_h);
+                        if target_pid > 0
+                            && crate::ontology::decide_host_os_focus(
+                                crate::ontology::HostOsFocusTrigger::StreamHotSwitch,
+                            ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+                        {
                             let _ = tokio::task::spawn_blocking(move || {
                                 zterm_input::focus_app_window(target_pid)
                             })
@@ -1658,7 +1624,11 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some(format!("remote-window target window {window_id} is no longer open")));
                             return;
                         }
-                        if pid > 0 {
+                        if pid > 0
+                            && crate::ontology::decide_host_os_focus(
+                                crate::ontology::HostOsFocusTrigger::UserExplicitPaste,
+                            ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+                        {
                             zterm_input::ensure_text_input_focused(pid, window_id);
                             std::thread::sleep(std::time::Duration::from_millis(80));
                         }

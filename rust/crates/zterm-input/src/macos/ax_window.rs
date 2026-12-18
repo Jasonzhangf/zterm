@@ -1444,15 +1444,6 @@ pub fn set_window_bounds_for_window(
             return false;
         }
         let _ = AXUIElementSetMessagingTimeout(app, 0.25);
-        let attr_frontmost = cf_str(b"AXFrontmost\0");
-        if !attr_frontmost.is_null() {
-            // Positioning a registered window never activates its application.
-            if window_id == 0 {
-                let _ = AXUIElementSetAttributeValue(app, attr_frontmost, kCFBooleanTrue);
-            }
-            CFRelease(attr_frontmost);
-        }
-        let action_raise = cf_str(b"AXRaise\0");
         let attr_focused = cf_str(b"AXFocusedWindow\0");
         let attr_windows = cf_str(b"AXWindows\0");
         let attr_pos = cf_str(b"AXPosition\0");
@@ -1496,9 +1487,6 @@ pub fn set_window_bounds_for_window(
 
         let mut ok = false;
         if !target_win.is_null() {
-            if window_id == 0 && !action_raise.is_null() {
-                let _ = AXUIElementPerformAction(target_win as *mut c_void, action_raise);
-            }
             let pt = CGPoint { x, y };
             let sz = CGSize { width, height };
             let ax_pos = AXValueCreate(K_AX_VALUE_TYPE_CG_POINT, &pt as *const CGPoint as *const c_void);
@@ -1526,6 +1514,14 @@ pub fn set_window_bounds_for_window(
             if !ax_size.is_null() && !attr_size.is_null() {
                 resized = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_size, ax_size) == 0;
             }
+            // Re-pin top-left origin if AppKit/Electron anchored resize to bottom-left.
+            if resized && moved && window_id != 0 && !ax_pos.is_null() && !attr_pos.is_null() {
+                if let Some((left, top, _, _)) = get_window_bounds(window_id) {
+                    if (left - x).abs() > 1.0 || (top - y).abs() > 1.0 {
+                        let _ = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_pos, ax_pos);
+                    }
+                }
+            }
             if !ax_pos.is_null() { CFRelease(ax_pos); }
             if !ax_size.is_null() { CFRelease(ax_size); }
             ok = moved || resized;
@@ -1533,7 +1529,6 @@ pub fn set_window_bounds_for_window(
 
         if !owned_val.is_null() { CFRelease(owned_val); }
         if !windows_val.is_null() { CFRelease(windows_val); }
-        if !action_raise.is_null() { CFRelease(action_raise); }
         if !attr_focused.is_null() { CFRelease(attr_focused); }
         if !attr_windows.is_null() { CFRelease(attr_windows); }
         if !attr_pos.is_null() { CFRelease(attr_pos); }

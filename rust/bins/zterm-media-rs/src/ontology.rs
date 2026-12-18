@@ -545,6 +545,90 @@ pub fn decide_server_encoder_reuse(facts: ServerEncoderReuseFacts) -> ServerEnco
     .expect("complete disjoint ServerEncoderReuse rules")[0]
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostOsFocusTrigger {
+    StreamStart,
+    StagePlacement,
+    WorkspaceCommit,
+    StreamViewFocusUpdate,
+    StreamHotSwitch,
+    VirtualDisplayPlacement,
+    PassiveScroll,
+    UserClickOrPointerDown,
+    UserKeyDown,
+    UserGamepadButton,
+    UserExplicitPaste,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostOsFocusDecision {
+    PreserveCurrentOsFocus,
+    FocusInteractedWindow,
+}
+
+pub struct HostOsFocusRule {
+    pub trigger: HostOsFocusTrigger,
+    pub decision: HostOsFocusDecision,
+}
+
+// @table:decisions object=WindowFocus module=ontology
+pub const HOST_OS_FOCUS_RULES: &[HostOsFocusRule] = &[
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::StreamStart,
+        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::StagePlacement,
+        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::WorkspaceCommit,
+        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::StreamViewFocusUpdate,
+        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::StreamHotSwitch,
+        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::VirtualDisplayPlacement,
+        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::PassiveScroll,
+        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::UserClickOrPointerDown,
+        decision: HostOsFocusDecision::FocusInteractedWindow,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::UserKeyDown,
+        decision: HostOsFocusDecision::FocusInteractedWindow,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::UserGamepadButton,
+        decision: HostOsFocusDecision::FocusInteractedWindow,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::UserExplicitPaste,
+        decision: HostOsFocusDecision::FocusInteractedWindow,
+    },
+];
+
+pub fn decide_host_os_focus(trigger: HostOsFocusTrigger) -> HostOsFocusDecision {
+    table_engine::decide(
+        HOST_OS_FOCUS_RULES,
+        table_engine::Mode::Unique,
+        |row| row.trigger == trigger,
+        |row| Ok(row.decision),
+    )
+    .expect("complete disjoint WindowFocus host OS focus rules")[0]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -574,6 +658,35 @@ mod tests {
             }
         }
         assert_eq!(seen, 16);
+    }
+
+    #[test]
+    fn host_os_focus_table_only_allows_explicit_user_input_triggers() {
+        for trigger in [
+            HostOsFocusTrigger::StreamStart,
+            HostOsFocusTrigger::StagePlacement,
+            HostOsFocusTrigger::WorkspaceCommit,
+            HostOsFocusTrigger::StreamViewFocusUpdate,
+            HostOsFocusTrigger::StreamHotSwitch,
+            HostOsFocusTrigger::VirtualDisplayPlacement,
+            HostOsFocusTrigger::PassiveScroll,
+        ] {
+            assert_eq!(
+                decide_host_os_focus(trigger),
+                HostOsFocusDecision::PreserveCurrentOsFocus
+            );
+        }
+        for trigger in [
+            HostOsFocusTrigger::UserClickOrPointerDown,
+            HostOsFocusTrigger::UserKeyDown,
+            HostOsFocusTrigger::UserGamepadButton,
+            HostOsFocusTrigger::UserExplicitPaste,
+        ] {
+            assert_eq!(
+                decide_host_os_focus(trigger),
+                HostOsFocusDecision::FocusInteractedWindow
+            );
+        }
     }
 
     #[test]

@@ -1723,7 +1723,10 @@ pub(crate) async fn handle_start_v2(
                                 a.owner_conn_id == conn_id && a.is_focused && a.slot_key != slot_key
                             })
                         };
-                        if should_claim_focus_on_stream_start(candidate, overview, has_other_focused_slot)
+                        if crate::ontology::decide_host_os_focus(
+                            crate::ontology::HostOsFocusTrigger::StreamStart,
+                        ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+                            && should_claim_focus_on_stream_start(candidate, overview, has_other_focused_slot)
                             && target_pid > 0
                             && target_window_id > 0
                         {
@@ -1784,7 +1787,10 @@ pub(crate) async fn handle_start_v2(
                                 a.owner_conn_id == conn_id && a.is_focused && a.slot_key != slot_key
                             })
                         };
-                        if should_claim_focus_on_stream_start(candidate, overview, has_other_focused_slot)
+                        if crate::ontology::decide_host_os_focus(
+                            crate::ontology::HostOsFocusTrigger::StreamStart,
+                        ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+                            && should_claim_focus_on_stream_start(candidate, overview, has_other_focused_slot)
                             && target_pid > 0
                             && target_window_id > 0
                         {
