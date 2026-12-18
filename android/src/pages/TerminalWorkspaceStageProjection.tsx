@@ -56,6 +56,8 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly workspaceTabs?: Array<{ id: string; title: string; active: boolean }>;
   readonly workspaceAutoRestore?: boolean;
   readonly workspaceCandidate?: boolean;
+  readonly workspaceCandidateGroupIds?: ReadonlySet<string>;
+  readonly workspaceGroupRevisions?: Readonly<Record<string, string>>;
   readonly workspaceHosts?: Host[];
   readonly workspaceControls?: Session[];
   readonly visiblePaneEntries: readonly VisibleWorkspacePaneEntry[];
@@ -119,6 +121,8 @@ export function useTerminalWorkspaceStageProjection({
   workspaceTabs,
   workspaceAutoRestore,
   workspaceCandidate,
+  workspaceCandidateGroupIds,
+  workspaceGroupRevisions,
   workspaceHosts,
   workspaceControls,
   visiblePaneEntries,
@@ -397,6 +401,8 @@ export function useTerminalWorkspaceStageProjection({
                   <span>{stream.title || stream.targetRef}</span>
                   <small>点击切换</small>
                 </button>
+              ) : stream && workspaceCandidate && workspaceCandidateGroupIds && group && !workspaceCandidateGroupIds.has(group.id) ? (
+                <div data-candidate-reused={group.id} />
               ) : stream ? (
                 <WorkspaceStreamPane
                   key={JSON.stringify([
@@ -406,6 +412,7 @@ export function useTerminalWorkspaceStageProjection({
                           (item) => workspace.panes.find((p) => p.id === item.paneId)?.activeTabId,
                         )
                       : pane.activeTabId,
+                    workspaceGroupRevisions?.[group?.id ?? pane.id] ?? '',
                   ])}
                   onSingleWindowMode={
                     grouped

@@ -94,7 +94,7 @@ describe('FileHubDrawer', () => {
     });
   });
 
-  it('auto-populates registered storage devices, registers a storage device, saves default share dir, and puts via hub route', async () => {
+  it('shows single-storage compact pill, filters to storage devices when multiple exist, avoids refresh storm, and hands off to Settings', async () => {
     const t2sOption = {
       deviceId: 't2s',
       displayName: 'T2S NAS',
@@ -103,6 +103,14 @@ describe('FileHubDrawer', () => {
       shareDirName: 'share',
       localMountPath: '~/Mounts/t2s-nvme11/zterm-hub',
       source: 'daemon-registered' as const,
+    };
+    const officeNasOption = {
+      deviceId: 'office-nas',
+      displayName: 'Office NAS',
+      storageKind: 'nas' as const,
+      defaultRootPath: '/volume1/zterm-hub',
+      shareDirName: 'share',
+      source: 'account-configured' as const,
     };
     const initialConfig = {
       schemaVersion: 1 as const,
@@ -119,66 +127,26 @@ describe('FileHubDrawer', () => {
       rootDir: '/tmp/zfsv3/nvme11/18675515367a/data/zterm-hub',
       manifest: { schemaVersion: 'zterm-file-hub/v1', updatedAt: '2026-12-18T00:00:00.000Z', items: [] },
     });
-    const storageListMock = vi.fn().mockResolvedValue({
-      ok: true,
-      defaultStorageDeviceId: 't2s',
-      defaultStorageRoot: '/tmp/zfsv3/nvme11/18675515367a/data/zterm-hub',
-      shareDirName: 'share',
-      devices: [t2sOption],
-    });
+    const storageListMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        defaultStorageDeviceId: 't2s',
+        defaultStorageRoot: '/tmp/zfsv3/nvme11/18675515367a/data/zterm-hub',
+        shareDirName: 'share',
+        devices: [t2sOption],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        defaultStorageDeviceId: 't2s',
+        defaultStorageRoot: '/tmp/zfsv3/nvme11/18675515367a/data/zterm-hub',
+        shareDirName: 'share',
+        devices: [t2sOption, officeNasOption],
+      });
     const configGetMock = vi.fn().mockResolvedValue({
       ok: true,
       config: initialConfig,
       storageDevices: [t2sOption],
-    });
-    const storageRegisterMock = vi.fn().mockResolvedValue({
-      ok: true,
-      syncedToRelay: true,
-      device: {
-        deviceId: 'office-nas',
-        displayName: 'office-nas',
-        storageKind: 'nas',
-        defaultRootPath: '/volume1/zterm-hub',
-        shareDirName: 'share',
-        source: 'account-configured',
-      },
-      config: {
-        ...initialConfig,
-        defaultStorageDeviceId: 'office-nas',
-        defaultStorageRoot: '/volume1/zterm-hub',
-        registeredStorageDevices: [
-          t2sOption,
-          {
-            deviceId: 'office-nas',
-            displayName: 'office-nas',
-            storageKind: 'nas',
-            defaultRootPath: '/volume1/zterm-hub',
-            shareDirName: 'share',
-            source: 'account-configured',
-          },
-        ],
-      },
-    });
-    const configSetMock = vi.fn().mockResolvedValue({
-      ok: true,
-      syncedToRelay: true,
-      config: {
-        ...initialConfig,
-        defaultStorageDeviceId: 'office-nas',
-        defaultStorageRoot: '/volume1/zterm-hub',
-        shareDirName: 'shared-files',
-        registeredStorageDevices: [
-          t2sOption,
-          {
-            deviceId: 'office-nas',
-            displayName: 'office-nas',
-            storageKind: 'nas',
-            defaultRootPath: '/volume1/zterm-hub',
-            shareDirName: 'shared-files',
-            source: 'account-configured',
-          },
-        ],
-      },
     });
     const selectFilesMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -201,52 +169,31 @@ describe('FileHubDrawer', () => {
           get: vi.fn(),
           rm: vi.fn(),
           storageList: storageListMock,
-          storageRegister: storageRegisterMock,
           configGet: configGetMock,
-          configSet: configSetMock,
         },
       },
     });
 
-    render(<FileHubDrawer open onClose={vi.fn()} />);
-
-    const storageSelect = screen.getByTestId('mac-file-hub-storage-select') as HTMLSelectElement;
-    await waitFor(() => {
-      expect(storageSelect.value).toBe('t2s');
-      expect(screen.getByText(/\[存储设备 · NAS\] T2S NAS/)).toBeTruthy();
-    });
-
-    fireEvent.click(screen.getByTestId('mac-file-hub-storage-toggle'));
-    fireEvent.change(screen.getByTestId('mac-file-hub-storage-device-input'), { target: { value: 'office-nas' } });
-    fireEvent.change(screen.getByTestId('mac-file-hub-storage-root-input'), { target: { value: '/volume1/zterm-hub' } });
-    fireEvent.click(screen.getByTestId('mac-file-hub-storage-register'));
+    const onClose = vi.fn();
+    const onOpenSettings = vi.fn();
+    const nonStorageHost = { id: 'coder2', name: 'coder2', bridgeHost: '10.0.136.3' } as never;
+    const view = render(<FileHubDrawer open hosts={[nonStorageHost]} onClose={onClose} onOpenSettings={onOpenSettings} />);
 
     await waitFor(() => {
-      expect(storageRegisterMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          device: 'office-nas',
-          rootPath: '/volume1/zterm-hub',
-          storageKind: 'nas',
-          shareDirName: 'share',
-          setDefault: true,
-        }),
-      );
-      expect(storageSelect.value).toBe('office-nas');
+      expect(screen.getByTestId('mac-file-hub-storage-pill').textContent).toContain('T2S NAS');
+      expect(screen.queryByTestId('mac-file-hub-storage-select')).toBeNull();
+      expect(screen.queryByText(/coder2/)).toBeNull();
     });
 
-    fireEvent.click(screen.getByTestId('mac-file-hub-storage-toggle'));
-    fireEvent.change(screen.getByTestId('mac-file-hub-share-dir-input'), { target: { value: 'shared-files' } });
-    fireEvent.click(screen.getByTestId('mac-file-hub-storage-save'));
+    // Rerender must not cause a refresh storm while open
+    view.rerender(<FileHubDrawer open hosts={[nonStorageHost]} onClose={onClose} onOpenSettings={onOpenSettings} />);
+    expect(listMock).toHaveBeenCalledTimes(1);
 
-    await waitFor(() => {
-      expect(configSetMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          deviceId: 'office-nas',
-          rootPath: '/volume1/zterm-hub',
-          shareDirName: 'shared-files',
-        }),
-      );
-    });
+    // Clicking manual refresh loads updated multi-storage list and exposes selector
+    fireEvent.click(screen.getByTestId('mac-file-hub-refresh-btn'));
+    const storageSelect = (await screen.findByTestId('mac-file-hub-storage-select')) as HTMLSelectElement;
+    expect(storageSelect.value).toBe('t2s');
+    fireEvent.change(storageSelect, { target: { value: 'office-nas' } });
 
     fireEvent.change(screen.getByTestId('mac-file-hub-route-select'), { target: { value: 'hub' } });
     fireEvent.click(screen.getByText('选择文件投放'));
@@ -260,5 +207,9 @@ describe('FileHubDrawer', () => {
         }),
       );
     });
+
+    fireEvent.click(screen.getByTestId('mac-file-hub-open-settings'));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onOpenSettings).toHaveBeenCalledOnce();
   });
 });

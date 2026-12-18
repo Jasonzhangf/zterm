@@ -212,6 +212,26 @@ test('KeyboardBridge showRemoteIme re-attaches IMF on every trigger, preferring 
   keyboard.showRemoteIme();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls, [['attach', true, 2]]);
+
+  // When attachWithUIContext throws, attachRemoteImeSession falls back to attach().
+  calls.length = 0;
+  controller.attachWithUIContext = async () => { throw new Error('uiContext unavailable'); };
+  keyboard.bind(() => {}, { id: 'ctx-fail' });
+  keyboard.showRemoteIme();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [['attach', true, 2]]);
+
+  // Stale nativeAttached session is detached before show() triggers ArkWeb IMF, and benign detached hide errors are suppressed.
+  calls.length = 0;
+  keyboard.show();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ['stopInputSession', 'showTextInput']);
+
+  controller.hideTextInput = async () => { throw new Error('input method client detached. need to be attached first!'); };
+  calls.length = 0;
+  keyboard.hide();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, []);
 });
 
 test('native page show explicitly notifies the Web foreground recovery owner', () => {

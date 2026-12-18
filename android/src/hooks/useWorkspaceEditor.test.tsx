@@ -45,7 +45,7 @@ it.each(['apply', 'back'] as const)('refreshes the exact sibling in place and pr
 });
 
 it.each(['apply', 'back'] as const)('refreshes a reopened app only in its missing slot and handles %s', async event => {
-  const saved = event === 'apply' ? { ...windowTarget, ownerName: 'Old owner' } : { ...windowTarget, appBundleId: undefined };
+  const saved = event === 'apply' ? { ...windowTarget, title: 'Old doc' } : { ...windowTarget, appBundleId: undefined };
   const { layout, commit, result, send } = editWindows(saved);
   const original = structuredClone(layout);
   const content = { ...windowTarget, targetRef: 'app-window:22:2', title: 'After' };
@@ -81,7 +81,7 @@ it.each([
   { name: 'a stale catalog', selection: { targetRef: 'app-window:22:2' }, catalog: ['app1'] },
   { name: 'a different host', selection: { connectionRef: 'two' }, catalog: [windowTarget.targetRef] },
   { name: 'a display', selection: { targetRef: 'app-window:0:display:1' }, catalog: ['app-window:0:display:1'] },
-  { name: 'a conflicting bundle', selection: { targetRef: 'other', appBundleId: 'org.other' }, catalog: ['other'] },
+  { name: 'a conflicting bundle', selection: { targetRef: 'other', appBundleId: 'org.other', ownerName: 'Other' }, catalog: ['other'] },
 ])('binds $name to the requested pane without taking over the original window', ({ catalog, selection }) => {
   const { layout, result, send } = editWindows(windowTarget);
   const content = { ...windowTarget, ...selection };
@@ -214,6 +214,8 @@ function prepare() {
   const { result } = renderHook(() => useWorkspaceEditor(page, commit));
   const send = (...args: Parameters<typeof result.current.send>) => act(() => result.current.send(...args));
   send('edit');
+  send('choose', { pane: 'A' });
+  send('bind', { content: { kind: 'stream', connectionRef: 'one', targetRef: 'app1-next' } });
   const pane = result.current.editor!.layout.panes[3]!.id;
   send('choose', { pane });
   send('bind', { content: { kind: 'stream', connectionRef: 'two', targetRef: 'app2' } });
@@ -353,4 +355,168 @@ it('binds a 5th pane slot (第 5 格) in overview without throwing and applies c
   act(() => result.current.send('apply'));
   expect(commit).toHaveBeenCalledOnce();
   expect(commit.mock.calls[0][0].panes).toHaveLength(5);
+});
+
+it('decouples an untouched remote virtual display on Machine B when merging/editing Machine A windows', async () => {
+  const baseLayout = {
+    quadLayout: 'bottom' as const,
+    activePaneId: 'p5',
+    panes: [
+      {
+        id: 'p1',
+        size: 0.2,
+        activeTabId: 't1',
+        tabs: [{ id: 't1', sessionId: 't1', content: { kind: 'stream' as const, connectionRef: 'mac-studio', targetRef: 'app-window:1:10' } }],
+      },
+      {
+        id: 'p2',
+        size: 0.2,
+        activeTabId: 't2',
+        tabs: [{ id: 't2', sessionId: 't2', content: { kind: 'stream' as const, connectionRef: 'mac-studio', targetRef: 'app-window:2:20' } }],
+      },
+      {
+        id: 'p3',
+        size: 0.2,
+        activeTabId: 't3',
+        tabs: [],
+      },
+      {
+        id: 'p4',
+        size: 0.2,
+        activeTabId: 't4',
+        tabs: [],
+      },
+      {
+        id: 'p5',
+        size: 0.2,
+        activeTabId: 't5',
+        tabs: [{
+          id: 't5',
+          sessionId: 't5',
+          content: {
+            kind: 'stream' as const,
+            connectionRef: 'jason-hw-desktop',
+            targetRef: 'app-window:0:display:virtual:1280x800',
+            streamIsolation: 'solo' as const,
+          },
+        }],
+      },
+    ],
+  };
+  const commit = vi.fn();
+  const { result } = renderHook(() => useWorkspaceEditor({ ...page, layout: baseLayout }, commit));
+  const initialLiveKey = result.current.liveKey;
+  const send = (...args: Parameters<typeof result.current.send>) => act(() => result.current.send(...args));
+
+  send('edit');
+  send('choose', { pane: 'p3' });
+  send('bind', { content: { kind: 'stream', connectionRef: 'mac-studio', targetRef: 'app-window:3:30' } });
+  send('apply');
+
+  const attempt = result.current.editor?.attempt;
+  expect(attempt).toBeDefined();
+  expect([...attempt!.pending]).toEqual(['p1']);
+  expect([...attempt!.candidateGroupIds]).toEqual(['p1']);
+  expect(attempt!.unchangedGroupCount).toBe(1);
+
+  const controlA = { commit: vi.fn(async () => {}), cancel: vi.fn(async () => {}) };
+  send('prepared', { attempt: attempt!.id, group: 'p1', control: controlA });
+  send('ready', { attempt: attempt!.id, group: 'p1' });
+  await act(async () => {});
+
+  expect(controlA.commit).toHaveBeenCalledOnce();
+  expect(commit).toHaveBeenCalledOnce();
+  expect(result.current.liveKey).toBe(initialLiveKey);
+  expect(result.current.groupRevisions['p1']).toBe(attempt!.id);
+  expect(result.current.groupRevisions['p5']).toBeUndefined();
+});
+
+it('keeps only the primary error on withdraw even if host cancel rejects', async () => {
+  const { send, result, control, attempt } = prepare();
+  control.cancel.mockRejectedValueOnce(new Error('workspace_restore_failed'));
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    send('failed', { attempt, error: '无法打开所选来源。请刷新来源列表。' });
+    await act(async () => {});
+    expect(result.current.editor?.error).toBe('无法打开所选来源。请刷新来源列表。');
+    expect(result.current.editor?.error).not.toContain('主机未确认撤销');
+    expect(result.current.editor?.error).not.toContain('workspace_restore_failed');
+  } finally {
+    warnSpy.mockRestore();
+  }
+});
+
+it('keeps untouched Host B solo virtual display reuse-live even when Host A pane insertion shifts Host B slot index', async () => {
+  const hostBSoloPane = {
+    id: 'p5',
+    size: 0.25,
+    activeTabId: 't5',
+    tabs: [{
+      id: 't5',
+      sessionId: 't5',
+      content: {
+        kind: 'stream' as const,
+        connectionRef: 'jason-hw-desktop',
+        targetRef: 'app-window:0:display:virtual:1280x800',
+        streamIsolation: 'solo' as const,
+      },
+    }],
+  };
+  const baseLayout = {
+    quadLayout: 'bottom' as const,
+    activePaneId: 'p5',
+    panes: [
+      {
+        id: 'p1',
+        size: 0.25,
+        activeTabId: 't1',
+        tabs: [{ id: 't1', sessionId: 't1', content: { kind: 'stream' as const, connectionRef: 'mac-studio', targetRef: 'app-window:1:10' } }],
+      },
+      {
+        id: 'p2',
+        size: 0.25,
+        activeTabId: 't2',
+        tabs: [{ id: 't2', sessionId: 't2', content: { kind: 'stream' as const, connectionRef: 'mac-studio', targetRef: 'app-window:2:20' } }],
+      },
+      {
+        id: 'p3',
+        size: 0.25,
+        activeTabId: 't3',
+        tabs: [],
+      },
+      hostBSoloPane,
+    ],
+  };
+  const commit = vi.fn();
+  const { result } = renderHook(() => useWorkspaceEditor({ ...page, layout: baseLayout }, commit));
+  const initialLiveKey = result.current.liveKey;
+  const send = (...args: Parameters<typeof result.current.send>) => act(() => result.current.send(...args));
+
+  // Insert an extra empty pane before p5 so Host B shifts from slot 4 to slot 5 while binding p3 on Host A
+  const shiftedLayout = {
+    ...baseLayout,
+    panes: [baseLayout.panes[0]!, baseLayout.panes[1]!, baseLayout.panes[2]!, { id: 'p-extra', size: 0.2, activeTabId: '', tabs: [] }, hostBSoloPane],
+  };
+  send('edit');
+  send('change', { layout: shiftedLayout });
+  send('choose', { pane: 'p3' });
+  send('bind', { content: { kind: 'stream', connectionRef: 'mac-studio', targetRef: 'app-window:3:30' } });
+  send('apply');
+
+  const attempt = result.current.editor?.attempt;
+  expect(attempt).toBeDefined();
+  expect([...attempt!.pending]).toEqual(['p1']);
+  expect([...attempt!.candidateGroupIds]).toEqual(['p1']);
+  expect(attempt!.unchangedGroupCount).toBe(1);
+
+  const controlA = { commit: vi.fn(async () => {}), cancel: vi.fn(async () => {}) };
+  send('prepared', { attempt: attempt!.id, group: 'p1', control: controlA });
+  send('ready', { attempt: attempt!.id, group: 'p1' });
+  await act(async () => {});
+
+  expect(controlA.commit).toHaveBeenCalledOnce();
+  expect(commit).toHaveBeenCalledOnce();
+  expect(result.current.liveKey).toBe(initialLiveKey);
+  expect(result.current.groupRevisions['p1']).toBe(attempt!.id);
+  expect(result.current.groupRevisions['p5']).toBeUndefined();
 });

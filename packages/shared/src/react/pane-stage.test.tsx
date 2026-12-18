@@ -374,25 +374,32 @@ describe('PaneStage public consumer', () => {
     expect(release).toHaveBeenCalledWith(1);
     expect(change).toHaveBeenLastCalledWith('root', .4);
   });
-  it('supports leftmost and rightmost overscroll pull gestures on preview thumbnails to add windows', () => {
+  it('supports leftmost and rightmost overscroll pull gestures on preview thumbnails only after deliberate pull', () => {
     width = 390; height = 780;
     const four = ['a', 'b', 'c', 'd'].map(id => ({ ...slots[0]!, id, isActive: id === 'a', render: () => <span>{id}</span> }));
     const onAdd = vi.fn();
     render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four} onPreviewRailAdd={onAdd} />);
     const thumbB = frame('b');
+    // Light 80px touch/swipe does NOT arm or add an empty slot
+    pointer(thumbB, 'pointerdown', 60, 40, 10);
+    pointer(window as unknown as Element, 'pointermove', 140, 40, 10);
+    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.armed).toBe('false');
+    pointer(window as unknown as Element, 'pointerup', 140, 40, 10);
+    expect(onAdd).not.toHaveBeenCalled();
+
     pointer(thumbB, 'pointerdown', 60, 40, 11);
-    pointer(window as unknown as Element, 'pointermove', 190, 40, 11);
+    pointer(window as unknown as Element, 'pointermove', 250, 40, 11);
     expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.edge).toBe('start');
     expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.armed).toBe('true');
-    pointer(window as unknown as Element, 'pointerup', 190, 40, 11);
+    pointer(window as unknown as Element, 'pointerup', 250, 40, 11);
     expect(onAdd).toHaveBeenCalledWith('start');
 
     const thumbD = frame('d');
     pointer(thumbD, 'pointerdown', 320, 40, 12);
-    pointer(window as unknown as Element, 'pointermove', 190, 40, 12);
+    pointer(window as unknown as Element, 'pointermove', 130, 40, 12);
     expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.edge).toBe('end');
     expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.armed).toBe('true');
-    pointer(window as unknown as Element, 'pointerup', 190, 40, 12);
+    pointer(window as unknown as Element, 'pointerup', 130, 40, 12);
     expect(onAdd).toHaveBeenCalledWith('end');
   });
   it('supports vertical top and bottom overscroll pull gestures on quadLayout="left" preview thumbnails and sets pan-x touchAction', () => {
@@ -403,19 +410,39 @@ describe('PaneStage public consumer', () => {
     const thumbB = frame('b');
     expect(thumbB.style.touchAction).toBe('pan-x');
     pointer(thumbB, 'pointerdown', 340, 40, 31);
-    pointer(window as unknown as Element, 'pointermove', 340, 120, 31);
+    pointer(window as unknown as Element, 'pointermove', 340, 230, 31);
     expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.edge).toBe('start');
     expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.armed).toBe('true');
-    pointer(window as unknown as Element, 'pointerup', 340, 120, 31);
+    pointer(window as unknown as Element, 'pointerup', 340, 230, 31);
     expect(onAdd).toHaveBeenCalledWith('start');
 
     const thumbD = frame('d');
     pointer(thumbD, 'pointerdown', 340, 620, 32);
-    pointer(window as unknown as Element, 'pointermove', 340, 540, 32);
+    pointer(window as unknown as Element, 'pointermove', 340, 430, 32);
     expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.edge).toBe('end');
     expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.armed).toBe('true');
-    pointer(window as unknown as Element, 'pointerup', 340, 540, 32);
+    pointer(window as unknown as Element, 'pointerup', 340, 430, 32);
     expect(onAdd).toHaveBeenCalledWith('end');
+  });
+  it('does not add an empty slot when scrolling a scrollable rail past the edge in one swipe', () => {
+    width = 390; height = 780;
+    const six = Array.from({ length: 6 }, (_, idx) => ({
+      ...slots[0]!,
+      id: `p${idx + 1}`,
+      isActive: idx === 0,
+      render: () => <span>{`p${idx + 1}`}</span>,
+    }));
+    const onAdd = vi.fn();
+    render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={six} onPreviewRailAdd={onAdd} />);
+    const rail = screen.getByTestId('pane-stage-preview-rail');
+    rail.scrollLeft = 40;
+    fireEvent.scroll(rail);
+    const thumb3 = frame('p3');
+    pointer(thumb3, 'pointerdown', 200, 40, 41);
+    pointer(window as unknown as Element, 'pointermove', 520, 40, 41);
+    expect(screen.queryByTestId('preview-rail-overscroll-indicator')).toBeNull();
+    pointer(window as unknown as Element, 'pointerup', 520, 40, 41);
+    expect(onAdd).not.toHaveBeenCalled();
   });
   it('supports long-press drag reordering of top preview thumbnails without promoting the tile', () => {
     vi.useFakeTimers();

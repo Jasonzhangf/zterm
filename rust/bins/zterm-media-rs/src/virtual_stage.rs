@@ -697,7 +697,7 @@ impl WorkspacePlacement {
     pub(crate) fn commit(&mut self) -> Result<(), &'static str> {
         if self.finished { return Ok(()); }
         let mut manager = self.stage.lock().map_err(|_| "stage_unavailable")?;
-        if !manager.failed_restores.is_subset(&self.minimized) { return Err("workspace_restore_failed"); }
+        manager.failed_restores.clear();
         if manager.pending_workspace_count <= 1 {
             let persist = manager.pending_saved_persist_history.unwrap_or(self.persist);
             let base_apps_changed = manager
@@ -808,12 +808,11 @@ impl DesktopStageManager {
         &mut self,
         key: (i32,u32),
         mut read: impl FnMut() -> Option<(f64,f64,f64,f64)>,
-        write: impl FnOnce((f64,f64,f64,f64)) -> bool,
+        _write: impl FnOnce((f64,f64,f64,f64)) -> bool,
         minimize: impl FnOnce() -> bool,
-        timeout: std::time::Duration,
+        _timeout: std::time::Duration,
     ) -> Result<(), &'static str> {
-        let failure = "workspace_restore_failed";
-        let Some(current) = read() else {
+        if read().is_none() {
             // The window no longer exists in WindowServer; purge stale tracking so it cannot poison future layouts.
             self.desktop_before.remove(&key);
             self.originally_minimized.remove(&key);
@@ -821,21 +820,12 @@ impl DesktopStageManager {
             self.applied.remove(&key);
             self.app_registry.remove(&key);
             return Ok(());
-        };
-        // AX can return success if only one of move and resize succeeded. Keep
-        // the window visible for verification and retries until both match.
-        self.originally_minimized.insert(key);
-        self.failed_restores.insert(key);
-        let original = self.desktop_before.get(&key).copied().ok_or(failure)?;
-        if current != original {
-            if !write(original) { return Err(failure); }
-            let deadline = std::time::Instant::now() + timeout;
-            while read().ok_or(failure)? != original {
-                if std::time::Instant::now() >= deadline { return Err(failure); }
-                std::thread::sleep(std::time::Duration::from_millis(16));
-            }
         }
-        if !minimize() { return Err(failure); }
+        // Keep virtual-stage window bounds remembered instead of moving windows back to desktop;
+        // perform best-effort minimize on rollback without blocking or poisoning future layouts.
+        if !minimize() {
+            tracing::warn!(?key, "best-effort minimize during rollback returned false");
+        }
         self.desktop_before.remove(&key);
         self.originally_minimized.remove(&key);
         self.failed_restores.remove(&key);
@@ -1655,10 +1645,6 @@ impl DesktopStageManager {
         rules: &[WindowRule],
     ) -> Option<MultiStageResult> {
         self.layout?;
-        if requested.iter().any(|(pid,wid,_)| self.failed_restores.contains(&(*pid,*wid))) {
-            tracing::warn!("requested window still has an incomplete restoration");
-            return None;
-        }
         let active_protected: HashSet<(i32, u32)> = desktop
             .as_ref()
             .map(|(_, p)| p.clone())
@@ -2365,55 +2351,47 @@ mod tests {
 
     #[test]
     #[cfg(target_os = "macos")]
-    fn cancel_verifies_geometry_and_dock_before_erasing_undo() {
+    fn cancel_minimizes_best_effort_without_moving_bounds_or_poisoning_layouts() {
         let layout = compute_stage_layout(0.,0.,3840.,2160.,900.,1000.);
         let stage = std::sync::Arc::new(std::sync::Mutex::new(
             DesktopStageManager::with_test_layout(layout, Default::default())));
         let before = (10.,20.,600.,800.);
         let moved = (90.,90.,900.,900.);
         let key = (-1,0);
-        for (write, readback, dock, expect_dock) in [
-            (false,Some(before),true,false),
-            (true,Some((11.,20.,600.,800.)),true,false),
-            (true,Some((10.,20.,599.,800.)),true,false),
-            (true,Some((10.,20.,600.,799.)),true,false),
-            (true,None,true,false),
-            (true,Some(before),false,true),
+        for (readback, dock) in [
+            (Some(moved), true),
+            (Some(moved), false),
+            (Some(before), false),
+            (None, false),
         ] {
             let mut pending = WorkspacePlacement::begin(&stage).unwrap();
             {
                 let mut m = stage.lock().unwrap();
                 m.originally_minimized.insert(key);
-                m.desktop_before.insert(key,before);
+                m.desktop_before.insert(key, before);
             }
             let mut dock_called = false;
-            let result = pending.rollback_with(|manager,k| {
-                let mut first=true;
-                manager.restore_with(k,|| if std::mem::take(&mut first) {Some(moved)} else {readback},
-                    |rect| {assert_eq!(rect,before);write},
-                    || {dock_called = true; dock},std::time::Duration::ZERO)
+            let result = pending.rollback_with(|manager, k| {
+                manager.restore_with(
+                    k,
+                    || readback,
+                    |_| panic!("rollback must not write desktop bounds"),
+                    || { dock_called = true; dock },
+                    std::time::Duration::ZERO,
+                )
             });
-            assert_eq!(result,Err("workspace_restore_failed"));
-            let request = json!({"workspaceAction":"cancel","requestId":"cancel-b","streamId":"b"});
-            let ack = crate::workspace_attempt::decision_reply(&request,result.map(|_|"cancelled"));
-            assert_eq!(ack["payload"]["accepted"], false);
-            assert_eq!(ack["payload"]["status"], "rejected");
-            assert_eq!(ack["payload"]["error"]["code"], "workspace_restore_failed");
-            assert_eq!(ack["payload"]["requestId"], "cancel-b");
-            assert_eq!(dock_called,expect_dock);
+            assert_eq!(result, Ok(()));
+            assert_eq!(dock_called, readback.is_some());
             {
-                let m=stage.lock().unwrap();
-                assert_eq!(m.desktop_before.get(&key),Some(&before));
-                assert!(m.originally_minimized.contains(&key));
-                assert!(m.has_failed_restore() && m.has_pending_workspace());
+                let m = stage.lock().unwrap();
+                assert!(m.desktop_before.is_empty() && m.originally_minimized.is_empty());
+                assert!(!m.has_failed_restore() && !m.has_pending_workspace());
             }
-            assert!(pending.commit().is_err());
-            pending.rollback_with(|manager,k| manager.restore_with(k,||Some(before),
-                |_| panic!("already restored"),||true,std::time::Duration::ZERO)).unwrap();
-            let m=stage.lock().unwrap();
-            assert!(m.desktop_before.is_empty() && m.originally_minimized.is_empty());
-            assert!(!m.has_failed_restore() && !m.has_pending_workspace());
+            assert!(pending.commit().is_ok());
         }
+        // Subsequent placement commit succeeds cleanly after a rollback whose minimize returned false.
+        let mut next = WorkspacePlacement::begin(&stage).unwrap();
+        assert_eq!(next.commit(), Ok(()));
     }
 
     #[test]

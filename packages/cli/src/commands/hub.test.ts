@@ -192,4 +192,39 @@ describe('zterm hub blackbox CLI flow', () => {
     expect(putJson.item.hubRelPath).toBe('team-share/asset.txt');
     expect(await readFile(join(mountHubRoot, 'team-share', 'asset.txt'), 'utf8')).toBe('shared-via-config\n');
   });
+
+  it('lists and pulls historical files in share/ even when hub-manifest.json is absent', async () => {
+    const store = new SharedConfigStore({ homeDir: join(workDir, 'home-history') });
+    const { mkdir } = await import('node:fs/promises');
+    const shareDir = join(workDir, 't2s-hub', 'share');
+    await mkdir(shareDir, { recursive: true });
+    await writeFile(join(shareDir, 'historical-pack.bin'), 'historical-share-content\n', 'utf8');
+
+    const listOut = createBufferStream();
+    const listErr = createBufferStream();
+    const listCode = await runMain(['hub', 'list', '--json'], {
+      store,
+      stdout: listOut.stream,
+      stderr: listErr.stream,
+    });
+    expect(listErr.read()).toBe('');
+    expect(listCode).toBe(0);
+    const listJson = JSON.parse(listOut.read()) as {
+      ok: boolean;
+      manifest: { items: Array<{ itemId: string; fileName: string; hubRelPath: string }> };
+    };
+    expect(listJson.manifest.items.some((i) => i.itemId === 'share:historical-pack.bin')).toBe(true);
+
+    const outDir = join(workDir, 'downloads-history');
+    const getOut = createBufferStream();
+    const getErr = createBufferStream();
+    const getCode = await runMain(['hub', 'get', 'historical-pack.bin', '--out', outDir, '--json'], {
+      store,
+      stdout: getOut.stream,
+      stderr: getErr.stream,
+    });
+    expect(getErr.read()).toBe('');
+    expect(getCode).toBe(0);
+    expect(await readFile(join(outDir, 'historical-pack.bin'), 'utf8')).toBe('historical-share-content\n');
+  });
 });

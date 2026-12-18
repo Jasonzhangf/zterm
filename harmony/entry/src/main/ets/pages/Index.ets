@@ -303,7 +303,11 @@ class KeyboardBridge {
 
   hide(): void {
     inputMethod.getController().hideTextInput().catch((error: Error) => {
-      hilog.error(0x0000, 'ZTerm', 'Cannot hide ArkWeb keyboard: %{public}s', error.message);
+      const msg = error?.message || '';
+      if (msg.indexOf('detached') >= 0 || msg.indexOf('need to be attached') >= 0) {
+        return;
+      }
+      hilog.error(0x0000, 'ZTerm', 'Cannot hide ArkWeb keyboard: %{public}s', msg);
     });
     this.detachIfNeeded();
   }
@@ -333,11 +337,15 @@ class KeyboardBridge {
     textConfig: inputMethod.TextConfig,
   ): Promise<void> {
     if (this.uiContext !== null && typeof controller.attachWithUIContext === 'function') {
-      await controller.attachWithUIContext(this.uiContext, textConfig, {
-        showKeyboard: true,
-        requestKeyboardReason: inputMethod.RequestKeyboardReason.TOUCH,
-      });
-      return;
+      try {
+        await controller.attachWithUIContext(this.uiContext, textConfig, {
+          showKeyboard: true,
+          requestKeyboardReason: inputMethod.RequestKeyboardReason.TOUCH,
+        });
+        return;
+      } catch (_uiContextError) {
+        // Fall back to attach() when attachWithUIContext fails for an unfocused UIContext.
+      }
     }
     await controller.attach(true, textConfig, inputMethod.RequestKeyboardReason.TOUCH);
   }
@@ -386,13 +394,7 @@ class KeyboardBridge {
   private async showForEditor(): Promise<void> {
     const controller = inputMethod.getController();
     if (this.nativeAttached) {
-      try {
-        await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH);
-        return;
-      } catch (_error) {
-        this.nativeAttached = false;
-        this.detachNativeListeners(controller);
-      }
+      this.detachIfNeeded();
     }
     try {
       await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH);

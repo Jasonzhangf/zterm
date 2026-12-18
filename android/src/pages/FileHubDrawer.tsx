@@ -8,24 +8,24 @@ import {
   FILE_HUB_SHARE_DIR_NAME,
   FILE_HUB_T2S_PHYSICAL_ROOT,
   buildFileHubShareRelPath,
+  mergeFileHubManifestWithShareEntries,
   mergeFileHubStorageDeviceOptions,
-  parseAccountFileHubConfig,
   pruneExpiredFileHubManifest,
   removeFileHubManifestItem,
   resolveFileHubShareDir,
   upsertFileHubManifestItem,
   type AccountFileHubConfig,
+  type FileHubDirectoryEntry,
   type FileHubItem,
   type FileHubManifest,
   type FileHubRoutePreference,
   type FileHubStorageDeviceOption,
-  type FileHubStorageKind,
 } from '@zterm/shared';
 import { FILE_TRANSFER_WIRE_CHUNK_BYTES } from '@zterm/shared/protocol';
+import { AmbientButton, AmbientInput, AmbientSelect } from '../components/ambient';
 import {
   loadAccountFileHubConfig,
   readLocalFileHubConfig,
-  saveAccountFileHubConfig,
 } from '../lib/file-hub-config-client';
 import { readTraversalRelayAccountState } from '../lib/traversal-relay-client';
 import {
@@ -117,6 +117,7 @@ export interface FileHubDrawerProps {
   onConsumeInitialShared?: () => void;
   initialDroppedItems?: readonly ResolvedSuperHubDropItem[] | null;
   onConsumeInitialDropped?: () => void;
+  onOpenSettings?: () => void;
   onClose: () => void;
 }
 
@@ -284,6 +285,67 @@ async function downloadRemoteBytesViaTransport(
   });
 }
 
+async function listRemoteDirViaTransport(
+  transport: FileHubTransportPort,
+  sessionId: string,
+  remotePath: string,
+): Promise<FileHubDirectoryEntry[]> {
+  const requestId = `hub-ls-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return new Promise<FileHubDirectoryEntry[]>((resolvePromise, rejectPromise) => {
+    let unsub: (() => void) | null = null;
+    const timer = setTimeout(() => {
+      unsub?.();
+      rejectPromise(new Error(`读取共享目录超时 (${remotePath})`));
+    }, 15_000);
+
+    const finishOk = (entries: FileHubDirectoryEntry[]) => {
+      clearTimeout(timer);
+      unsub?.();
+      resolvePromise(entries);
+    };
+    const finishErr = (message: string) => {
+      clearTimeout(timer);
+      unsub?.();
+      rejectPromise(new Error(message));
+    };
+
+    unsub = transport.subscribeFileTransferMessages((msg) => {
+      const msgType = typeof msg.type === 'string' ? msg.type : '';
+      const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
+      if (payload.requestId !== requestId) return;
+
+      if (msgType === 'file-list-response') {
+        const rawEntries = Array.isArray(payload.entries) ? payload.entries : [];
+        const entries: FileHubDirectoryEntry[] = rawEntries
+          .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+          .map((entry) => ({
+            name: typeof entry.name === 'string' ? entry.name : '',
+            isDir: entry.type === 'directory',
+            size: Number(entry.size ?? 0),
+            mtimeMs: Number(entry.modified ?? 0),
+          }))
+          .filter((entry) => entry.name.length > 0);
+        finishOk(entries);
+        return;
+      }
+      if (msgType === 'file-download-error' || msgType === 'file-transfer-error') {
+        finishErr(String(payload.error ?? payload.message ?? '读取共享目录失败'));
+      }
+    });
+
+    const sent = transport.sendMessage(sessionId, {
+      type: 'file-list-request',
+      payload: {
+        requestId,
+        path: remotePath,
+      },
+    });
+    if (!sent) {
+      finishErr('文件传输连接未就绪');
+    }
+  });
+}
+
 async function uploadRemoteChunksViaTransport(
   transport: FileHubTransportPort,
   sessionId: string,
@@ -401,36 +463,48 @@ export function FileHubDrawer({
   onConsumeInitialShared,
   initialDroppedItems,
   onConsumeInitialDropped,
+  onOpenSettings,
   onClose,
 }: FileHubDrawerProps) {
   const [hubConfig, setHubConfig] = useState<AccountFileHubConfig>(() => readLocalFileHubConfig());
+  const hostsIdentityKey = useMemo(
+    () => hosts.map((h) => `${h.id}:${h.relayDeviceId ?? ''}:${h.isStorageDevice ? '1' : '0'}`).join('|'),
+    [hosts],
+  );
   const directoryDevices = useMemo(
-    () => readTraversalRelayAccountState()?.directory?.devices ?? [],
-    [open, hosts],
+    () => (open ? (readTraversalRelayAccountState()?.directory?.devices ?? []) : []),
+    [open, hostsIdentityKey],
   );
   const storageOptions = useMemo(
     () => mergeFileHubStorageDeviceOptions(directoryDevices, hubConfig),
     [directoryDevices, hubConfig],
   );
+  const storageHosts = useMemo(
+    () =>
+      hosts.filter((h) =>
+        Boolean(h.isStorageDevice || storageOptions.some((d) => matchesHostToStorageDevice(h, d)) || isT2sHost(h)),
+      ),
+    [hosts, storageOptions],
+  );
   const preferredConfiguredHost = useMemo(() => {
     if (hubConfig.defaultStorageDeviceId) {
       const configuredOption = storageOptions.find((d) => d.deviceId === hubConfig.defaultStorageDeviceId);
       if (configuredOption) {
-        const matched = hosts.find((h) => matchesHostToStorageDevice(h, configuredOption));
+        const matched = storageHosts.find((h) => matchesHostToStorageDevice(h, configuredOption));
         if (matched) return matched;
       }
     }
     for (const option of storageOptions) {
-      const matched = hosts.find((h) => matchesHostToStorageDevice(h, option));
+      const matched = storageHosts.find((h) => matchesHostToStorageDevice(h, option));
       if (matched) return matched;
     }
-    return hosts.find((h) => h.isStorageDevice) ?? hosts.find(isT2sHost) ?? hosts[0] ?? null;
-  }, [hosts, storageOptions, hubConfig.defaultStorageDeviceId]);
+    return storageHosts.find((h) => h.isStorageDevice) ?? storageHosts.find(isT2sHost) ?? storageHosts[0] ?? null;
+  }, [storageHosts, storageOptions, hubConfig.defaultStorageDeviceId]);
 
   const [selectedHostId, setSelectedHostId] = useState<string>(() => preferredConfiguredHost?.id ?? '');
   const activeHost = useMemo(
-    () => hosts.find((h) => h.id === selectedHostId) ?? preferredConfiguredHost,
-    [hosts, selectedHostId, preferredConfiguredHost],
+    () => storageHosts.find((h) => h.id === selectedHostId) ?? preferredConfiguredHost,
+    [storageHosts, selectedHostId, preferredConfiguredHost],
   );
   const activeStorageOption = useMemo(
     () => (activeHost ? storageOptions.find((d) => matchesHostToStorageDevice(activeHost, d)) ?? null : null),
@@ -441,12 +515,6 @@ export function FileHubDrawer({
     [activeHost, activeStorageOption, hubConfig],
   );
   const activeShareDirName = activeStorageOption?.shareDirName || hubConfig.shareDirName || FILE_HUB_SHARE_DIR_NAME;
-
-  const [storageEditorOpen, setStorageEditorOpen] = useState(false);
-  const [rootDraft, setRootDraft] = useState(() => hubConfig.defaultStorageRoot || FILE_HUB_T2S_PHYSICAL_ROOT);
-  const [shareDirDraft, setShareDirDraft] = useState(() => hubConfig.shareDirName || FILE_HUB_SHARE_DIR_NAME);
-  const [kindDraft, setKindDraft] = useState<FileHubStorageKind>('nas');
-  const [savingStorageConfig, setSavingStorageConfig] = useState(false);
 
   const [items, setItems] = useState<FileHubItem[]>([]);
   const [stagedFiles, setStagedFiles] = useState<StagedHubFile[]>([]);
@@ -461,12 +529,16 @@ export function FileHubDrawer({
   const webFileInputRef = useRef<HTMLInputElement | null>(null);
   const lastConsumedShareRef = useRef<SharedIntentPayload | null>(null);
   const lastConsumedDroppedRef = useRef<readonly ResolvedSuperHubDropItem[] | null>(null);
+  const inFlightRef = useRef(false);
+  const lastAutoRefreshKeyRef = useRef('');
 
   useEffect(() => {
     if (!selectedHostId && preferredConfiguredHost) {
       setSelectedHostId(preferredConfiguredHost.id);
+    } else if (selectedHostId && !storageHosts.some((h) => h.id === selectedHostId)) {
+      setSelectedHostId(preferredConfiguredHost?.id ?? '');
     }
-  }, [preferredConfiguredHost, selectedHostId]);
+  }, [preferredConfiguredHost, selectedHostId, storageHosts]);
 
   useEffect(() => {
     if (!open) return;
@@ -474,21 +546,11 @@ export function FileHubDrawer({
     void loadAccountFileHubConfig().then((loaded) => {
       if (cancelled) return;
       setHubConfig(loaded);
-      if (loaded.defaultStorageRoot) setRootDraft(loaded.defaultStorageRoot);
-      if (loaded.shareDirName) setShareDirDraft(loaded.shareDirName);
     });
     return () => {
       cancelled = true;
     };
   }, [open]);
-
-  useEffect(() => {
-    if (activeStorageOption?.defaultRootPath) {
-      setRootDraft(activeStorageOption.defaultRootPath);
-      setShareDirDraft(activeStorageOption.shareDirName || FILE_HUB_SHARE_DIR_NAME);
-      setKindDraft(activeStorageOption.storageKind);
-    }
-  }, [activeStorageOption]);
 
   useEffect(() => {
     if (!initialSharedPayload || lastConsumedShareRef.current === initialSharedPayload) return;
@@ -547,45 +609,94 @@ export function FileHubDrawer({
     onConsumeInitialDropped?.();
   }, [initialDroppedItems, onConsumeInitialDropped]);
 
+  const latestRefreshDepsRef = useRef({
+    activeHost,
+    activeHubRoot,
+    activeShareDirName,
+    activeStorageOption,
+    hubConfig,
+    transport,
+  });
+  latestRefreshDepsRef.current = {
+    activeHost,
+    activeHubRoot,
+    activeShareDirName,
+    activeStorageOption,
+    hubConfig,
+    transport,
+  };
+
   const refreshList = useCallback(async () => {
-    if (!activeHost) {
-      setErrorText('请先在连接列表添加至少一台主机（推荐 T2S）。');
+    if (inFlightRef.current) return;
+    const {
+      activeHost: host,
+      activeHubRoot: hubRootSnapshot,
+      activeShareDirName: shareDirNameSnapshot,
+      activeStorageOption: storageOption,
+      hubConfig: configSnapshot,
+      transport: currentTransport,
+    } = latestRefreshDepsRef.current;
+    if (!host) {
+      setErrorText('尚未配置存储设备，请点右上角“设置”标注存储设备（如 T2S）。');
       return;
     }
-    if (!transport) {
+    if (!currentTransport) {
       setErrorText('文件传输通道尚未就绪。');
       return;
     }
+    inFlightRef.current = true;
     setLoading(true);
     setErrorText(null);
     try {
-      const hubRoot = activeHubRoot || resolveHubRootForHost(activeHost, activeStorageOption, hubConfig);
-      const sessionId = await transport.prepareHostSession(activeHost);
-      try {
-        const bytes = await downloadRemoteBytesViaTransport(
-          transport,
+      const hubRoot = hubRootSnapshot || resolveHubRootForHost(host, storageOption, configSnapshot);
+      const shareDir = resolveFileHubShareDir(hubRoot, shareDirNameSnapshot);
+      const sessionId = await currentTransport.prepareHostSession(host);
+      const [manifestRes, dirRes] = await Promise.allSettled([
+        downloadRemoteBytesViaTransport(
+          currentTransport,
           sessionId,
           `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`,
           FILE_HUB_MANIFEST_NAME,
-        );
-        const parsed = JSON.parse(new TextDecoder().decode(bytes)) as FileHubManifest;
-        const manifest = pruneExpiredFileHubManifest(parsed);
-        setItems([...manifest.items]);
-      } catch {
-        setItems([]);
+        ),
+        listRemoteDirViaTransport(currentTransport, sessionId, shareDir),
+      ]);
+      let manifest: FileHubManifest | null = null;
+      if (manifestRes.status === 'fulfilled') {
+        try {
+          const parsed = JSON.parse(new TextDecoder().decode(manifestRes.value)) as FileHubManifest;
+          manifest = pruneExpiredFileHubManifest(parsed);
+        } catch {
+          manifest = null;
+        }
       }
+      const shareEntries = dirRes.status === 'fulfilled' ? dirRes.value : [];
+      const mergedItems = mergeFileHubManifestWithShareEntries(manifest?.items ?? [], shareEntries, {
+        storageDeviceId: storageOption?.deviceId || host.relayDeviceId || host.id,
+        storageRoot: hubRoot,
+        shareDirName: shareDirNameSnapshot,
+      });
+      setItems([...mergedItems]);
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
-  }, [activeHost, activeHubRoot, activeStorageOption, hubConfig, transport]);
+  }, []);
+
+  const autoRefreshKey = open && activeHost && transport
+    ? `${activeHost.id}|${activeHubRoot}|${activeShareDirName}`
+    : '';
 
   useEffect(() => {
-    if (open && activeHost && transport) {
-      void refreshList();
+    if (!open) {
+      lastAutoRefreshKeyRef.current = '';
+      return;
     }
-  }, [open, activeHost, transport, refreshList]);
+    if (!autoRefreshKey || autoRefreshKey === lastAutoRefreshKeyRef.current) return;
+    lastAutoRefreshKeyRef.current = autoRefreshKey;
+    void refreshList();
+  }, [open, autoRefreshKey, refreshList]);
 
   const handlePickFiles = async () => {
     if (isAndroidShareIntentSupported()) {
@@ -725,7 +836,15 @@ export function FileHubDrawer({
           encoded.length,
           async (offset, length) => uint8ToBase64(encoded.subarray(offset, offset + length)),
         );
-        setItems([...manifest.items]);
+        const uploadedManifest = manifest;
+        setItems((prev) => [
+          ...uploadedManifest.items,
+          ...prev.filter(
+            (item) =>
+              item.itemId.startsWith('share:')
+              && !uploadedManifest.items.some((m) => m.hubRelPath && m.hubRelPath === item.hubRelPath),
+          ),
+        ]);
         setStatusText(`已通过 ${routePlan.label} 投放 ${stagedFiles.length} 个文件至 ${shareDir}`);
       }
 
@@ -742,42 +861,6 @@ export function FileHubDrawer({
     if (item.hubRelPath) return `${hubRoot}/${item.hubRelPath}`;
     if (item.remotePath) return item.remotePath;
     return null;
-  };
-
-  const handleSaveDefaultStorage = async () => {
-    if (!activeHost || !rootDraft.trim()) return;
-    setSavingStorageConfig(true);
-    setErrorText(null);
-    setStatusText(null);
-    const deviceId = activeStorageOption?.deviceId || activeHost.relayDeviceId || activeHost.daemonHostId || activeHost.id;
-    const cleanRoot = rootDraft.trim().replace(/\/+$/, '');
-    const cleanShare = shareDirDraft.trim().replace(/^\/+|\/+$/g, '') || FILE_HUB_SHARE_DIR_NAME;
-    const entry: FileHubStorageDeviceOption = {
-      deviceId,
-      ...(activeHost.daemonHostId ? { daemonHostId: activeHost.daemonHostId } : {}),
-      displayName: activeStorageOption?.displayName || activeHost.name,
-      storageKind: kindDraft,
-      defaultRootPath: cleanRoot,
-      shareDirName: cleanShare,
-      source: 'account-configured',
-    };
-    const next = parseAccountFileHubConfig({
-      ...hubConfig,
-      defaultStorageDeviceId: entry.deviceId,
-      defaultStorageRoot: entry.defaultRootPath,
-      shareDirName: entry.shareDirName,
-      registeredStorageDevices: [
-        entry,
-        ...hubConfig.registeredStorageDevices.filter((d) => d.deviceId !== entry.deviceId),
-      ],
-    });
-    const res = await saveAccountFileHubConfig(next);
-    setHubConfig(res.config);
-    setSavingStorageConfig(false);
-    setStorageEditorOpen(false);
-    setStatusText(
-      `已设定默认存储：${entry.displayName} (${resolveFileHubShareDir(entry.defaultRootPath, entry.shareDirName)})${res.syncedToRelay ? '，已同步到账号' : ''}`,
-    );
   };
 
   const handlePullItem = async (item: FileHubItem) => {
@@ -859,6 +942,10 @@ export function FileHubDrawer({
 
   const handleRemoveItem = async (item: FileHubItem) => {
     if (!activeHost || !transport) return;
+    if (item.itemId.startsWith('share:')) {
+      setStatusText('该文件来自共享目录历史文件，请在存储设备 share 目录直接清理。');
+      return;
+    }
     setBusyId(item.itemId);
     setErrorText(null);
     try {
@@ -892,6 +979,24 @@ export function FileHubDrawer({
   if (!open) return null;
 
   const canSendToActiveRemote = hasActiveRemoteWindowDropTarget();
+  const fieldStyle = {
+    minHeight: '38px',
+    fontSize: '13px',
+    padding: '0 10px',
+    borderRadius: '10px',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    border: '1px solid rgba(255, 255, 255, 0.14)',
+    color: '#f8fafc',
+  };
+  const headerBtnStyle = {
+    minHeight: '34px',
+    padding: '0 12px',
+    borderRadius: '10px',
+    fontSize: '13px',
+    fontWeight: 600,
+    whiteSpace: 'nowrap' as const,
+    flexShrink: 0,
+  };
 
   return (
     <div
@@ -899,23 +1004,27 @@ export function FileHubDrawer({
       role="dialog"
       aria-modal="true"
       aria-label="文件中转站"
+      onClick={onClose}
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 950,
-        background: 'rgba(6, 10, 18, 0.78)',
+        zIndex: 1200,
+        background: 'rgba(6, 10, 18, 0.72)',
+        backdropFilter: 'blur(8px)',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'flex-end',
       }}
     >
       <div
+        onClick={(e) => e.stopPropagation()}
         style={{
-          background: 'var(--zterm-panel-surface, #111827)',
+          background: 'rgba(18, 22, 32, 0.96)',
           color: 'var(--zterm-panel-text, #f8fafc)',
-          borderTopLeftRadius: 16,
-          borderTopRightRadius: 16,
-          borderTop: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.14))',
+          borderTopLeftRadius: 18,
+          borderTopRightRadius: 18,
+          borderTop: '1px solid rgba(255, 255, 255, 0.12)',
+          boxShadow: '0 -12px 36px rgba(0, 0, 0, 0.45)',
           padding: 16,
           maxHeight: '86vh',
           display: 'flex',
@@ -923,145 +1032,127 @@ export function FileHubDrawer({
           gap: 12,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <div>
-            <div style={{ fontSize: 16, fontWeight: 700 }}>跨端文件中转站 (File Hub)</div>
-            <div style={{ fontSize: 12, opacity: 0.72 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: 16, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              跨端文件中转站 (File Hub)
+            </div>
+            <div style={{ fontSize: 12, opacity: 0.72, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               共享目录：{activeHost ? resolveFileHubShareDir(activeHubRoot, activeShareDirName) : '未选择存储设备'}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
+            <AmbientButton
               type="button"
-              data-testid="android-file-hub-storage-toggle"
-              onClick={() => setStorageEditorOpen((v) => !v)}
-              style={{ padding: '6px 10px', borderRadius: 8 }}
+              variant="option"
+              data-testid="android-file-hub-open-settings"
+              onClick={() => {
+                onClose();
+                onOpenSettings?.();
+              }}
+              style={headerBtnStyle}
             >
-              存储配置
-            </button>
-            <button type="button" onClick={() => void refreshList()} disabled={loading} style={{ padding: '6px 10px', borderRadius: 8 }}>
+              设置
+            </AmbientButton>
+            <AmbientButton
+              type="button"
+              variant="option"
+              data-testid="android-file-hub-refresh-btn"
+              onClick={() => void refreshList()}
+              disabled={loading}
+              style={headerBtnStyle}
+            >
               刷新
-            </button>
-            <button type="button" onClick={onClose} style={{ padding: '6px 10px', borderRadius: 8 }}>
+            </AmbientButton>
+            <AmbientButton
+              type="button"
+              variant="option"
+              onClick={onClose}
+              style={headerBtnStyle}
+            >
               关闭
-            </button>
+            </AmbientButton>
           </div>
         </div>
 
-        {storageEditorOpen ? (
-          <div
-            data-testid="android-file-hub-storage-config"
-            style={{
-              padding: 10,
-              borderRadius: 10,
-              background: 'rgba(255,255,255,0.05)',
-              border: '1px solid rgba(255,255,255,0.12)',
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: 8,
-            }}
-          >
-            <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4, gridColumn: 'span 2' }}>
-              默认存储根路径
-              <input
-                type="text"
-                data-testid="android-file-hub-storage-root-input"
-                value={rootDraft}
-                onChange={(e) => setRootDraft(e.target.value)}
-                placeholder="/tmp/zfsv3/nvme11/.../zterm-hub"
-                style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
-              />
-            </label>
-            <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-              共享子目录 (share)
-              <input
-                type="text"
-                data-testid="android-file-hub-share-dir-input"
-                value={shareDirDraft}
-                onChange={(e) => setShareDirDraft(e.target.value)}
-                placeholder="share"
-                style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
-              />
-            </label>
-            <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-              设备类型
-              <select
-                value={kindDraft}
-                onChange={(e) => setKindDraft(e.target.value as FileHubStorageKind)}
-                style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
-              >
-                <option value="nas">NAS 存储设备 (MAAS/NAS)</option>
-                <option value="server">服务器存储</option>
-                <option value="custom">自定义共享节点</option>
-              </select>
-            </label>
-            <button
-              type="button"
-              data-testid="android-file-hub-storage-save"
-              onClick={() => void handleSaveDefaultStorage()}
-              disabled={savingStorageConfig || !activeHost}
-              style={{ gridColumn: 'span 2', padding: '8px 10px', borderRadius: 8, background: '#16a34a', color: '#fff', border: 'none', fontWeight: 600 }}
-            >
-              {savingStorageConfig ? '保存中...' : '标注当前主机为存储设备并设为默认'}
-            </button>
-          </div>
-        ) : null}
-
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <div style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ opacity: 0.78 }}>存储设备</span>
+            {storageHosts.length > 1 ? (
+              <AmbientSelect
+                data-testid="android-file-hub-host-select"
+                value={activeHost?.id ?? ''}
+                onChange={(e) => setSelectedHostId(e.target.value)}
+                style={fieldStyle}
+              >
+                {storageHosts.map((h) => {
+                  const storageOpt = storageOptions.find((d) => matchesHostToStorageDevice(h, d));
+                  const badge = storageOpt
+                    ? `[存储 · ${storageOpt.storageKind.toUpperCase()}]`
+                    : '[存储设备]';
+                  return (
+                    <option key={h.id} value={h.id}>
+                      {badge} {h.name} ({h.bridgeHost})
+                    </option>
+                  );
+                })}
+              </AmbientSelect>
+            ) : (
+              <div
+                data-testid="android-file-hub-storage-pill"
+                style={{
+                  minHeight: 38,
+                  padding: '0 10px',
+                  borderRadius: 10,
+                  background: 'rgba(255, 255, 255, 0.06)',
+                  border: '1px solid rgba(255, 255, 255, 0.14)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 6,
+                  fontSize: 13,
+                  overflow: 'hidden',
+                }}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {activeHost
+                    ? `[存储 · ${(activeStorageOption?.storageKind ?? 'nas').toUpperCase()}] ${activeStorageOption?.displayName || activeHost.name}`
+                    : '尚未配置存储设备，请点右上角设置'}
+                </span>
+              </div>
+            )}
+          </div>
           <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            存储设备 / 网关
-            <select
-              data-testid="android-file-hub-host-select"
-              value={activeHost?.id ?? ''}
-              onChange={(e) => setSelectedHostId(e.target.value)}
-              style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
-            >
-              {hosts.map((h) => {
-                const storageOpt = storageOptions.find((d) => matchesHostToStorageDevice(h, d));
-                const badge = storageOpt
-                  ? `[存储设备 · ${storageOpt.storageKind.toUpperCase()}]`
-                  : h.isStorageDevice
-                    ? '[存储设备]'
-                    : '';
-                return (
-                  <option key={h.id} value={h.id}>
-                    {badge ? `${badge} ` : ''}{h.name} ({h.bridgeHost})
-                  </option>
-                );
-              })}
-            </select>
-          </label>
-          <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            链路策略
-            <select
+            <span style={{ opacity: 0.78 }}>链路策略</span>
+            <AmbientSelect
               value={routePref}
               onChange={(e) => setRoutePref(e.target.value as FileHubRoutePreference)}
-              style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
+              style={fieldStyle}
             >
               <option value="auto">自动最佳链路</option>
               <option value="hub">共享存储 (Hub share)</option>
               <option value="direct">直传远端</option>
               <option value="t2s">T2S 中转站</option>
-            </select>
+            </AmbientSelect>
           </label>
           <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            目标设备
-            <input
+            <span style={{ opacity: 0.78 }}>目标设备</span>
+            <AmbientInput
               type="text"
               value={targetsText}
               onChange={(e) => setTargetsText(e.target.value)}
               placeholder="all / MacStudio"
-              style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
+              style={fieldStyle}
             />
           </label>
           <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            附言（可选）
-            <input
+            <span style={{ opacity: 0.78 }}>附言（可选）</span>
+            <AmbientInput
               type="text"
               value={messageText}
               onChange={(e) => setMessageText(e.target.value)}
               placeholder="例如：微信分享的文件"
-              style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
+              style={fieldStyle}
             />
           </label>
         </div>
@@ -1090,23 +1181,25 @@ export function FileHubDrawer({
         />
 
         <div style={{ display: 'flex', gap: 8 }}>
-          <button
+          <AmbientButton
             type="button"
+            variant="option"
             onClick={() => void handlePickFiles()}
             disabled={uploading}
-            style={{ flex: 1, padding: '10px 12px', borderRadius: 10, fontWeight: 600 }}
+            style={{ flex: 1, minHeight: 42, borderRadius: 12, fontSize: 14, fontWeight: 600 }}
           >
             选择本地文件
-          </button>
+          </AmbientButton>
           {stagedFiles.length > 0 && (
-            <button
+            <AmbientButton
               type="button"
+              variant="accent"
               onClick={() => void handleSendStaged()}
               disabled={uploading || !activeHost}
-              style={{ flex: 1, padding: '10px 12px', borderRadius: 10, fontWeight: 700, background: '#2563eb', color: '#fff', border: 'none' }}
+              style={{ flex: 1, minHeight: 42, borderRadius: 12, fontSize: 14, fontWeight: 700 }}
             >
               {uploading ? '投放中...' : `一键投放到中转站 (${stagedFiles.length})`}
-            </button>
+            </AmbientButton>
           )}
         </div>
 
@@ -1118,13 +1211,14 @@ export function FileHubDrawer({
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {f.fileName} ({formatBytes(f.bytes)})
                 </span>
-                <button
+                <AmbientButton
                   type="button"
+                  variant="option"
                   onClick={() => setStagedFiles((prev) => prev.filter((x) => x.id !== f.id))}
-                  style={{ fontSize: 11, padding: '2px 6px' }}
+                  style={{ fontSize: 11, padding: '2px 8px', minHeight: 24, borderRadius: 6 }}
                 >
                   移除
-                </button>
+                </AmbientButton>
               </div>
             ))}
           </div>
@@ -1144,7 +1238,7 @@ export function FileHubDrawer({
         <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 120 }}>
           {items.length === 0 ? (
             <div style={{ fontSize: 13, opacity: 0.6, textAlign: 'center', padding: 20 }}>
-              {loading ? '正在读取中转站清单...' : '中转站暂无待取文件'}
+              {loading ? '正在读取共享目录...' : '共享目录暂无文件'}
             </div>
           ) : (
             items.map((item) => (
@@ -1156,7 +1250,7 @@ export function FileHubDrawer({
                   justifyContent: 'space-between',
                   gap: 10,
                   padding: '10px 12px',
-                  borderRadius: 10,
+                  borderRadius: 12,
                   background: 'rgba(255,255,255,0.04)',
                   border: '1px solid rgba(255,255,255,0.1)',
                 }}
@@ -1172,31 +1266,36 @@ export function FileHubDrawer({
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                   {canSendToActiveRemote ? (
-                    <button
+                    <AmbientButton
                       type="button"
+                      variant="option"
                       onClick={() => void handlePushItemToRemote(item)}
                       disabled={busyId === item.itemId}
-                      style={{ padding: '6px 10px', borderRadius: 8 }}
+                      style={{ padding: '6px 10px', borderRadius: 8, fontSize: 12, whiteSpace: 'nowrap' }}
                     >
                       {busyId === item.itemId ? '...' : '发到当前远端'}
-                    </button>
+                    </AmbientButton>
                   ) : null}
-                  <button
+                  <AmbientButton
                     type="button"
+                    variant="accent"
                     onClick={() => void handlePullItem(item)}
                     disabled={busyId === item.itemId}
-                    style={{ padding: '6px 10px', borderRadius: 8 }}
+                    style={{ padding: '6px 10px', borderRadius: 8, fontSize: 12, whiteSpace: 'nowrap' }}
                   >
                     {busyId === item.itemId ? '...' : '接收'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleRemoveItem(item)}
-                    disabled={busyId === item.itemId}
-                    style={{ padding: '6px 8px', borderRadius: 8 }}
-                  >
-                    删
-                  </button>
+                  </AmbientButton>
+                  {!item.itemId.startsWith('share:') ? (
+                    <AmbientButton
+                      type="button"
+                      variant="option"
+                      onClick={() => void handleRemoveItem(item)}
+                      disabled={busyId === item.itemId}
+                      style={{ padding: '6px 8px', borderRadius: 8, fontSize: 12, whiteSpace: 'nowrap' }}
+                    >
+                      删
+                    </AmbientButton>
+                  ) : null}
                 </div>
               </div>
             ))

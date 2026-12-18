@@ -25,6 +25,7 @@ import type {
   SettingsUpdateUiSlot,
 } from '../lib/plugin-settings-update/settings-update-contract';
 import { ConnectionConfigSection } from '../components/settings/ConnectionConfigSection';
+import { FileHubSettingsSection } from '../components/settings/FileHubSettingsSection';
 import type { VirtualMicPttKey } from '@zterm/shared/protocol';
 import {
   VIRTUAL_MIC_PTT_KEY_OPTIONS,
@@ -57,7 +58,7 @@ import {
   writeRemoteWindowTouchScrollFraction,
   writeRemoteWindowTouchScrollInverted,
 } from '../components/terminal/remote-window-overlay-storage';
-import type { RemoteWindowVideoPreference, TraversalRelayDeviceSnapshot } from '../lib/types';
+import type { Host, RemoteWindowVideoPreference, TraversalRelayDeviceSnapshot } from '../lib/types';
 import { buildAppUpdateManifestCandidates, pickPreferredTailscaleManifestCandidate } from '../lib/app-update-relay-manifest';
 import {
   clampConfigFormNumber,
@@ -87,6 +88,7 @@ import {
 
 interface SettingsPageProps {
   settings: BridgeSettings;
+  savedConnections?: readonly Host[];
   relayDevices?: TraversalRelayDeviceSnapshot[];
   currentVersionName: string;
   currentVersionCode: number;
@@ -386,6 +388,7 @@ const EMPTY_RELAY_DEVICES: TraversalRelayDeviceSnapshot[] = [];
 
 export function SettingsPage({
   settings,
+  savedConnections = [],
   relayDevices = EMPTY_RELAY_DEVICES,
   currentVersionName,
   currentVersionCode,
@@ -754,6 +757,11 @@ export function SettingsPage({
               setDraft((current) => removeBridgeServer(current, defaultServer?.id || current.defaultServerId || ''))
             }
             onRelaySettingsChange={handleRelaySettingsChange}
+          />
+          <FileHubSettingsSection
+            savedConnections={savedConnections}
+            relayDevices={relayDevices}
+            mutedColor={settingsTheme.muted}
           />
         </SettingsGroup>
         ) : null}

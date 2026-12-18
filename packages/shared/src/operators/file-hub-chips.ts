@@ -544,3 +544,59 @@ export function buildFileHubShareRelPath(
   }
   return `${shareSegment}/${safeBase}-${suffix}`;
 }
+
+export interface FileHubDirectoryEntry {
+  readonly name: string;
+  readonly isDir?: boolean;
+  readonly size?: number;
+  readonly mtimeMs?: number;
+}
+
+export function mergeFileHubManifestWithShareEntries(
+  manifestItems: readonly FileHubItem[],
+  entries: readonly FileHubDirectoryEntry[],
+  options: {
+    readonly shareDirName?: string | null;
+    readonly storageDeviceId?: string;
+    readonly storageRoot?: string;
+    readonly nowMs?: number;
+  } = {},
+): FileHubItem[] {
+  const shareSegment = normalizeShareSegment(options.shareDirName);
+  const nowMs = options.nowMs ?? Date.now();
+  const byRelPath = new Set<string>();
+  const merged: FileHubItem[] = [...manifestItems];
+  for (const item of manifestItems) {
+    if (item.hubRelPath) {
+      byRelPath.add(item.hubRelPath);
+    }
+  }
+  for (const entry of entries) {
+    if (entry.isDir) continue;
+    const rawName = entry.name?.trim().split(/[/\\]/).pop() ?? '';
+    if (!rawName || rawName === '.' || rawName === '..' || rawName === FILE_HUB_MANIFEST_NAME) {
+      continue;
+    }
+    const relPath = `${shareSegment}/${rawName}`;
+    if (byRelPath.has(relPath)) continue;
+    byRelPath.add(relPath);
+    const mtimeMs = typeof entry.mtimeMs === 'number' && Number.isFinite(entry.mtimeMs) && entry.mtimeMs > 0
+      ? entry.mtimeMs
+      : nowMs;
+    merged.push({
+      itemId: `share:${rawName}`,
+      fileName: rawName,
+      bytes: typeof entry.size === 'number' && Number.isFinite(entry.size) && entry.size >= 0 ? entry.size : 0,
+      sha256: '',
+      sourceDevice: options.storageDeviceId?.trim() || '共享目录',
+      targetDevices: ['*'],
+      route: 't2s-shared-hub',
+      storageKind: 't2s-hub',
+      ...(options.storageDeviceId ? { storageDeviceId: options.storageDeviceId } : {}),
+      ...(options.storageRoot ? { storageRoot: options.storageRoot } : {}),
+      hubRelPath: relPath,
+      createdAt: new Date(mtimeMs).toISOString(),
+    });
+  }
+  return merged.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}

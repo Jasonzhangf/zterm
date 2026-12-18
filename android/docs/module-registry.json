@@ -873,6 +873,7 @@
       "status": "active",
       "owned_paths": [
         "src/components/settings/ConnectionConfigSection.tsx",
+        "src/components/settings/FileHubSettingsSection.tsx",
         "src/components/settings/connection-config-entries.test.ts",
         "src/components/connection-form/",
         "src/components/tmux/",

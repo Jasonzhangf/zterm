@@ -84,6 +84,7 @@ export interface UseRemoteWindowControlMessagesOptions {
   setCanvasLayout: Dispatch<SetStateAction<RemoteWindowCanvasLayoutV1 | null>>;
   daemonStaticStageActiveRef?: MutableRefObject<boolean>;
   currentLockedTargetRef?: MutableRefObject<RemoteWindowStreamTargetManifest | null>;
+  focusedTargetIdRef?: MutableRefObject<string | null>;
   setState: Dispatch<SetStateAction<RemoteWindowOverlayState>>;
   setRemoteTextInputFocusNonce: Dispatch<SetStateAction<number>>;
   setRemoteTextInputBlurNonce?: Dispatch<SetStateAction<number>>;
@@ -221,6 +222,7 @@ export function useRemoteWindowControlMessages({
   setCanvasLayout,
   daemonStaticStageActiveRef,
   currentLockedTargetRef,
+  focusedTargetIdRef,
   setState,
   setRemoteTextInputFocusNonce,
   setRemoteTextInputBlurNonce,
@@ -417,7 +419,11 @@ export function useRemoteWindowControlMessages({
       if (msg.payload.streamId !== activeStreamIdRef.current) {
         return;
       }
-      if (msg.payload.targetId !== currentLockedTargetRef?.current?.streamTargetId) {
+      const expectedTargetId = focusedTargetIdRef?.current ?? currentLockedTargetRef?.current?.streamTargetId;
+      if (
+        msg.payload.targetId !== expectedTargetId
+        && msg.payload.targetId !== currentLockedTargetRef?.current?.streamTargetId
+      ) {
         return;
       }
       if (!msg.control.accepted) {

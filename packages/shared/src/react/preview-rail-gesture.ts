@@ -2,23 +2,26 @@ import { decideRow } from '../fsm/table-engine';
 
 export const PREVIEW_RAIL_LONG_PRESS_MS = 380;
 export const PREVIEW_RAIL_LONG_PRESS_MOVE_SLOP_PX = 8;
-export const PREVIEW_RAIL_OVERSCROLL_ARM_PX = 34;
-export const PREVIEW_RAIL_OVERSCROLL_MAX_PULL_PX = 76;
+export const PREVIEW_RAIL_OVERSCROLL_DEADZONE_PX = 24;
+export const PREVIEW_RAIL_OVERSCROLL_ARM_PX = 64;
+export const PREVIEW_RAIL_OVERSCROLL_MAX_PULL_PX = 96;
 
 export type PreviewRailOverscrollEdge = 'start' | 'end' | null;
 
 // @table:decisions object=PreviewRailGesture module=zterm_shared
 const OVERSCROLL_RULES = Object.freeze([
-  { dominantPrimary: false, atStart: null, atEnd: null, pullingPositive: null, edge: null as PreviewRailOverscrollEdge },
-  { dominantPrimary: true, atStart: true, atEnd: null, pullingPositive: true, edge: 'start' as PreviewRailOverscrollEdge },
-  { dominantPrimary: true, atStart: null, atEnd: true, pullingPositive: false, edge: 'end' as PreviewRailOverscrollEdge },
-  { dominantPrimary: true, atStart: false, atEnd: null, pullingPositive: true, edge: null as PreviewRailOverscrollEdge },
-  { dominantPrimary: true, atStart: null, atEnd: false, pullingPositive: false, edge: null as PreviewRailOverscrollEdge },
+  { startedAtEdge: false, dominantPrimary: null, atStart: null, atEnd: null, pullingPositive: null, edge: null as PreviewRailOverscrollEdge },
+  { startedAtEdge: true, dominantPrimary: false, atStart: null, atEnd: null, pullingPositive: null, edge: null as PreviewRailOverscrollEdge },
+  { startedAtEdge: true, dominantPrimary: true, atStart: true, atEnd: null, pullingPositive: true, edge: 'start' as PreviewRailOverscrollEdge },
+  { startedAtEdge: true, dominantPrimary: true, atStart: null, atEnd: true, pullingPositive: false, edge: 'end' as PreviewRailOverscrollEdge },
+  { startedAtEdge: true, dominantPrimary: true, atStart: false, atEnd: null, pullingPositive: true, edge: null as PreviewRailOverscrollEdge },
+  { startedAtEdge: true, dominantPrimary: true, atStart: null, atEnd: false, pullingPositive: false, edge: null as PreviewRailOverscrollEdge },
 ]);
 
 export function resolvePreviewRailOverscroll(facts: {
   atStart: boolean;
   atEnd: boolean;
+  startedAtEdge?: boolean;
   deltaPrimaryPx: number;
   deltaCrossPx: number;
 }): {
@@ -26,15 +29,16 @@ export function resolvePreviewRailOverscroll(facts: {
   readonly pullPx: number;
   readonly armed: boolean;
 } {
-  const { atStart, atEnd, deltaPrimaryPx, deltaCrossPx } = facts;
+  const { atStart, atEnd, startedAtEdge = true, deltaPrimaryPx, deltaCrossPx } = facts;
   const absPrimary = Math.abs(deltaPrimaryPx);
   const absCross = Math.abs(deltaCrossPx);
-  const dominantPrimary = absPrimary > 6 && absPrimary >= absCross * 1.15;
+  const dominantPrimary = absPrimary > PREVIEW_RAIL_OVERSCROLL_DEADZONE_PX && absPrimary >= absCross * 1.6;
   const pullingPositive = deltaPrimaryPx > 0;
   const { edge } = decideRow(
     OVERSCROLL_RULES,
     (row) =>
-      row.dominantPrimary === dominantPrimary
+      row.startedAtEdge === startedAtEdge
+      && (row.dominantPrimary === null || row.dominantPrimary === dominantPrimary)
       && (row.atStart === null || row.atStart === atStart)
       && (row.atEnd === null || row.atEnd === atEnd)
       && (row.pullingPositive === null || row.pullingPositive === pullingPositive),
@@ -43,7 +47,8 @@ export function resolvePreviewRailOverscroll(facts: {
   if (!edge) {
     return { edge: null, pullPx: 0, armed: false };
   }
-  const rawPull = Math.min(PREVIEW_RAIL_OVERSCROLL_MAX_PULL_PX, absPrimary * 0.62);
+  const effectiveDelta = Math.max(0, absPrimary - PREVIEW_RAIL_OVERSCROLL_DEADZONE_PX);
+  const rawPull = Math.min(PREVIEW_RAIL_OVERSCROLL_MAX_PULL_PX, effectiveDelta * 0.42);
   return {
     edge,
     pullPx: rawPull,

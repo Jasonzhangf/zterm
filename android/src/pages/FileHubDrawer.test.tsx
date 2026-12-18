@@ -90,6 +90,21 @@ describe('FileHubDrawer', () => {
               });
             }
           });
+        } else if (msgType === 'file-list-request') {
+          queueMicrotask(() => {
+            for (const h of listeners) {
+              h({
+                type: 'file-list-response',
+                payload: {
+                  requestId: reqId,
+                  path: String(payload.path ?? ''),
+                  entries: [
+                    { name: 'history-archive.zip', type: 'file', size: 4096, modified: Date.parse('2026-12-18T02:00:00.000Z') },
+                  ],
+                },
+              });
+            }
+          });
         } else if (msgType === 'file-upload-end') {
           queueMicrotask(() => {
             for (const h of listeners) {
@@ -130,7 +145,11 @@ describe('FileHubDrawer', () => {
 
     await waitFor(() => {
       expect(screen.getByText('report.pdf')).toBeTruthy();
+      expect(screen.getByText('history-archive.zip')).toBeTruthy();
     });
+    expect(screen.getByTestId('android-file-hub-storage-pill')).toBeTruthy();
+    expect(screen.queryByTestId('android-file-hub-host-select')).toBeNull();
+
     const uploadBtn = await screen.findByRole('button', { name: '一键投放到中转站 (1)' });
     fireEvent.click(uploadBtn);
 
@@ -146,7 +165,7 @@ describe('FileHubDrawer', () => {
     expect((uploadStarts[1].msg.payload as Record<string, unknown>).fileName).toBe(FILE_HUB_MANIFEST_NAME);
   });
 
-  it('auto-selects registered storage device from Relay directory and saves custom share folder', async () => {
+  it('filters out non-storage servers, avoids refresh storm across rerenders, and hands off to Settings', async () => {
     window.localStorage.setItem(
       'zterm:traversal-relay-account',
       JSON.stringify({
@@ -195,42 +214,81 @@ describe('FileHubDrawer', () => {
       }),
     );
 
+    const listeners = new Set<(msg: Record<string, unknown>) => void>();
     const transport: FileHubTransportPort = {
       prepareHostSession: vi.fn(async () => 'stream-nas'),
-      subscribeFileTransferMessages: () => () => undefined,
-      sendMessage: vi.fn(() => true),
+      subscribeFileTransferMessages: (h) => {
+        listeners.add(h);
+        return () => listeners.delete(h);
+      },
+      sendMessage: vi.fn((_sessionId, msg) => {
+        const msgType = String(msg.type);
+        const payload = (msg.payload ?? {}) as Record<string, unknown>;
+        const reqId = String(payload.requestId ?? '');
+        if (msgType === 'file-download-request') {
+          queueMicrotask(() => {
+            for (const h of listeners) {
+              h({
+                type: 'file-download-error',
+                payload: { requestId: reqId, error: 'missing manifest' },
+              });
+            }
+          });
+        } else if (msgType === 'file-list-request') {
+          queueMicrotask(() => {
+            for (const h of listeners) {
+              h({
+                type: 'file-list-response',
+                payload: { requestId: reqId, path: '/volume1/zterm-hub/share', entries: [] },
+              });
+            }
+          });
+        }
+        return true;
+      }),
     };
 
     const devHost = makeHost('dev-1', 'coder2', '10.0.136.3');
     const nasHost: Host = { ...makeHost('nas-1', 'Office NAS', '100.77.11.9'), relayDeviceId: 'nas-box' };
+    const onClose = vi.fn();
+    const onOpenSettings = vi.fn();
 
     try {
-      render(
+      const view = render(
         <FileHubDrawer
           open
           hosts={[devHost, nasHost]}
           transport={transport}
-          onClose={() => undefined}
+          onOpenSettings={onOpenSettings}
+          onClose={onClose}
         />,
       );
 
-      const selectEl = screen.getByTestId('android-file-hub-host-select') as HTMLSelectElement;
-      expect(selectEl.value).toBe('nas-1');
-      expect(screen.getByText(/\[存储设备 · NAS\] Office NAS/)).toBeTruthy();
+      await waitFor(() => {
+        expect(transport.prepareHostSession).toHaveBeenCalledTimes(1);
+      });
+
+      expect(screen.getByTestId('android-file-hub-storage-pill').textContent).toContain('Office NAS');
+      expect(screen.queryByText(/coder2/)).toBeNull();
       expect(screen.getByText(/\/volume1\/zterm-hub\/share/)).toBeTruthy();
 
-      fireEvent.click(screen.getByTestId('android-file-hub-storage-toggle'));
-      fireEvent.change(screen.getByTestId('android-file-hub-storage-root-input'), {
-        target: { value: '/srv/custom-hub' },
-      });
-      fireEvent.change(screen.getByTestId('android-file-hub-share-dir-input'), {
-        target: { value: 'shared-files' },
-      });
-      fireEvent.click(screen.getByTestId('android-file-hub-storage-save'));
-
+      // Re-rendering with fresh host array refs must NOT trigger another refresh storm.
+      view.rerender(
+        <FileHubDrawer
+          open
+          hosts={[{ ...devHost }, { ...nasHost }]}
+          transport={transport}
+          onOpenSettings={onOpenSettings}
+          onClose={onClose}
+        />,
+      );
       await waitFor(() => {
-        expect(screen.getByText(/已设定默认存储：Office NAS \(\/srv\/custom-hub\/shared-files\)/)).toBeTruthy();
+        expect(transport.prepareHostSession).toHaveBeenCalledTimes(1);
       });
+
+      fireEvent.click(screen.getByTestId('android-file-hub-open-settings'));
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(onOpenSettings).toHaveBeenCalledOnce();
     } finally {
       window.localStorage.clear();
     }

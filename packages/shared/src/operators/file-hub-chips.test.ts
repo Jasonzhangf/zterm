@@ -8,6 +8,7 @@ import {
   FILE_HUB_STORAGE_SELECTION_TABLE,
   buildFileHubShareRelPath,
   extractStorageDeviceFromRelayDevice,
+  mergeFileHubManifestWithShareEntries,
   mergeFileHubStorageDeviceOptions,
   parseAccountFileHubConfig,
   pruneExpiredFileHubManifest,
@@ -191,5 +192,23 @@ describe('file-hub best-route and manifest chips', () => {
         hasLocalMountHint: false,
       }),
     ).toBe('configured-storage-device');
+
+    const mergedWithShare = mergeFileHubManifestWithShareEntries(
+      existing,
+      [
+        { name: 'report.pdf', isDir: false, size: 100, mtimeMs: Date.parse('2026-12-18T00:00:00.000Z') },
+        { name: 'legacy-build.apk', isDir: false, size: 4096, mtimeMs: Date.parse('2026-12-18T01:00:00.000Z') },
+        { name: 'subfolder', isDir: true, size: 0, mtimeMs: Date.parse('2026-12-18T02:00:00.000Z') },
+      ],
+      { shareDirName: 'share', storageDeviceId: 't2s', storageRoot: '/srv/zterm-hub' },
+    );
+    expect(mergedWithShare.map((i) => i.itemId)).toEqual(['share:legacy-build.apk', 'hub-1']);
+    expect(mergedWithShare[0]).toMatchObject({
+      fileName: 'legacy-build.apk',
+      bytes: 4096,
+      hubRelPath: 'share/legacy-build.apk',
+      storageDeviceId: 't2s',
+      storageRoot: '/srv/zterm-hub',
+    });
   });
 });

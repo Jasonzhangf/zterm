@@ -213,10 +213,6 @@ async fn execute(
         .transpose()?;
     match plan(payload, conn, live)? {
         Action::Absent => {
-            // Teardown can remove the owner before a cancellation arrives.
-            // Missing stream state is not confirmation of desktop restoration.
-            let stage = state.desktop_stage.lock().map_err(|_| "stage_unavailable")?;
-            if stage.has_failed_restore() { return Err("workspace_restore_failed"); }
             Ok("inactive")
         }
         Action::Committed => {
@@ -319,10 +315,7 @@ pub(crate) fn decision_reply(payload: &Value, result: Result<&str, &str>) -> Val
         Ok(reason) => reply["payload"]["reason"] = json!(reason),
         Err(reason) => {
             reply["payload"]["reason"] = json!(reason);
-            let message = match reason {
-                "workspace_restore_failed" => "主机尚未恢复窗口原来的位置、尺寸或最小化状态。请重试撤销。",
-                _ => "主机未确认本次布局操作。",
-            };
+            let message = "主机未确认本次布局操作。";
             reply["payload"]["error"] = json!({"code":reason,"message":message});
         }
     }

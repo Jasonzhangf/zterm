@@ -71,6 +71,8 @@ export type DrawerRemoteSessionTarget = {
 export interface TerminalPageProps {
   workspaceEditing?: boolean;
   workspaceCandidate?: boolean;
+  workspaceCandidateGroupIds?: ReadonlySet<string>;
+  workspaceGroupRevisions?: Readonly<Record<string, string>>;
   onWorkspaceReady?: (group: string) => void;
   onWorkspacePrepared?: (group: string, control: import('../hooks/useWorkspaceEditor').WorkspaceControl) => void;
   onWorkspaceFailure?: (error: string) => void;
@@ -260,6 +262,8 @@ export function terminalPagePropsEqual(
     && prev.workspaceId === next.workspaceId
     && prev.workspaceEditing === next.workspaceEditing
     && prev.workspaceCandidate === next.workspaceCandidate
+    && prev.workspaceCandidateGroupIds === next.workspaceCandidateGroupIds
+    && prev.workspaceGroupRevisions === next.workspaceGroupRevisions
     && prev.onWorkspaceReady === next.onWorkspaceReady
     && prev.onWorkspacePrepared === next.onWorkspacePrepared
     && prev.onWorkspaceFailure === next.onWorkspaceFailure

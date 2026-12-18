@@ -266,6 +266,8 @@ export function PaneTreeStage<TTabId extends string>({
     startX: number;
     startY: number;
     startScroll: number;
+    startedAtStart: boolean;
+    startedAtEnd: boolean;
     scrolled: boolean;
     reordering: boolean;
     timer: number | null;
@@ -398,6 +400,7 @@ export function PaneTreeStage<TTabId extends string>({
               const nextOverscroll = resolvePreviewRailOverscroll({
                 atStart: rawTarget < 0,
                 atEnd: rawTarget > maxScroll,
+                startedAtEdge: rawTarget < 0 ? g.startedAtStart : g.startedAtEnd,
                 deltaPrimaryPx: excessPull,
                 deltaCrossPx: deltaCross,
               });
@@ -422,6 +425,7 @@ export function PaneTreeStage<TTabId extends string>({
         const nextOverscroll = resolvePreviewRailOverscroll({
           atStart,
           atEnd,
+          startedAtEdge: true,
           deltaPrimaryPx: deltaPrimary,
           deltaCrossPx: deltaCross,
         });
@@ -562,6 +566,16 @@ export function PaneTreeStage<TTabId extends string>({
     const startScroll = railRef.current
       ? (quadLayout === 'bottom' ? railRef.current.scrollLeft : railRef.current.scrollTop)
       : 0;
+    const maxStartScroll = previewRail.scrollable
+      ? Math.max(
+          0,
+          quadLayout === 'bottom'
+            ? previewRail.trackWidth - previewRail.railRect.width
+            : previewRail.trackHeight - previewRail.railRect.height,
+        )
+      : 0;
+    const startedAtStart = !previewRail.scrollable || startScroll <= 1;
+    const startedAtEnd = !previewRail.scrollable || startScroll >= maxStartScroll - 1;
     gestureRef.current = {
       pointerId: event.pointerId,
       fromId: paneId,
@@ -569,6 +583,8 @@ export function PaneTreeStage<TTabId extends string>({
       startX: event.clientX,
       startY: event.clientY,
       startScroll,
+      startedAtStart,
+      startedAtEnd,
       scrolled: false,
       reordering: false,
       timer,

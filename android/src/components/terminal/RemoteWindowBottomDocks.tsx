@@ -71,6 +71,8 @@ function hideKeyboard() {
   else void Keyboard.hide().catch(() => undefined);
 }
 
+let isFocusingComposer = false;
+
 function focusComposer(editor: HTMLTextAreaElement, options?: { remoteTriggered?: boolean }) {
   const bridge = keyboardBridge();
   const action = decideRemoteWindowComposerIme({
@@ -81,7 +83,12 @@ function focusComposer(editor: HTMLTextAreaElement, options?: { remoteTriggered?
   if (options?.remoteTriggered) {
     void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
   }
-  editor.focus({ preventScroll: true });
+  isFocusingComposer = true;
+  try {
+    editor.focus({ preventScroll: true });
+  } finally {
+    isFocusingComposer = false;
+  }
   if (document.activeElement !== editor) return;
   if (action === 'arkweb') {
     if (options?.remoteTriggered && bridge?.showRemoteIme) bridge.showRemoteIme();
@@ -275,7 +282,22 @@ export function RemoteWindowBottomDocks({
     });
   }, [setInputDockExpanded]);
 
+  const wasInputDockExpandedRef = useRef(inputDockExpanded);
+  const skipNextCloseHideRef = useRef(false);
+  const hideKeyboardOnInputCollapse = () => {
+    if (inputDockExpanded) skipNextCloseHideRef.current = true;
+    hideKeyboard();
+  };
   useLayoutEffect(() => {
+    const wasExpanded = wasInputDockExpandedRef.current;
+    wasInputDockExpandedRef.current = inputDockExpanded;
+    if (wasExpanded && !inputDockExpanded) {
+      const skip = skipNextCloseHideRef.current;
+      skipNextCloseHideRef.current = false;
+      if (!skip && !directImeInputRef.current) {
+        hideKeyboard();
+      }
+    }
     if (!inputDockExpanded) {
       return undefined;
     }
@@ -328,7 +350,7 @@ export function RemoteWindowBottomDocks({
     focusComposerOnOpen.current = false;
     focusComposerRemoteTriggeredRef.current = false;
     // ArkWeb must still have an attached editor when hideTextInput is issued.
-    hideKeyboard();
+    hideKeyboardOnInputCollapse();
     setInputDockExpanded(false);
     setPcKeyboardOpen(false);
     const active = document.activeElement;
@@ -722,7 +744,7 @@ export function RemoteWindowBottomDocks({
     dispatchTextWithRetry(text, targetId, idempotencyKey);
 
     if (autoCollapseAfterSend) {
-      hideKeyboard();
+      hideKeyboardOnInputCollapse();
       const standaloneTextarea = composerRef.current;
       standaloneTextarea?.blur();
       const activeEl = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
@@ -1435,8 +1457,11 @@ export function RemoteWindowBottomDocks({
               readOnly={Boolean(inputBlocked)}
               value={inputDockDraft}
               onClick={event => focusComposer(event.currentTarget)}
-              onFocus={() => {
+              onFocus={event => {
                 void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
+                if (!isFocusingComposer && typeof keyboardBridge()?.show === 'function') {
+                  focusComposer(event.currentTarget);
+                }
               }}
               onChange={(e) => {
                 setInputDockDraft(e.target.value);
@@ -1554,7 +1579,7 @@ export function RemoteWindowBottomDocks({
           {showInputCard ? (
             <button type="button" data-testid="remote-window-input-collapse-bar" aria-label="输入" aria-expanded="true"
               onClick={() => {
-                hideKeyboard();
+                hideKeyboardOnInputCollapse();
                 setInputDockExpanded(false);
               }}
               style={{ flex: '0 0 auto', alignSelf: 'stretch', minHeight: 34, border: 0, borderTop: '1px solid var(--zterm-panel-border)', borderRadius: 0, background: 'transparent', color: 'var(--zterm-panel-muted)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>

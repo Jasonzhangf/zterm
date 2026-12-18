@@ -4,24 +4,19 @@ import Foundation
 import ImageIO
 
 private let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
-private let jpegSignature: [UInt8] = [0xFF, 0xD8, 0xFF]
 
 private func isPngData(_ data: Data) -> Bool {
     data.count >= pngSignature.count && data.prefix(pngSignature.count).elementsEqual(pngSignature)
 }
 
-private func isJpegData(_ data: Data) -> Bool {
-    data.count >= jpegSignature.count && data.prefix(jpegSignature.count).elementsEqual(jpegSignature)
-}
-
-private func orientCGImage(_ cgImage: CGImage, exifOrientation: UInt32) -> CGImage {
-    guard exifOrientation >= 2 && exifOrientation <= 8 else { return cgImage }
+private func renderNormalized8BitSrgb(_ cgImage: CGImage, exifOrientation: UInt32) -> CGImage? {
     let width = cgImage.width
     let height = cgImage.height
-    let swapDims = exifOrientation >= 5
+    guard width > 0, height > 0 else { return nil }
+    let swapDims = exifOrientation >= 5 && exifOrientation <= 8
     let outW = swapDims ? height : width
     let outH = swapDims ? width : height
-    let colorSpace = cgImage.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
     let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
     guard let ctx = CGContext(
         data: nil,
@@ -32,7 +27,7 @@ private func orientCGImage(_ cgImage: CGImage, exifOrientation: UInt32) -> CGIma
         space: colorSpace,
         bitmapInfo: bitmapInfo.rawValue
     ) else {
-        return cgImage
+        return nil
     }
     var transform = CGAffineTransform.identity
     switch exifOrientation {
@@ -55,20 +50,26 @@ private func orientCGImage(_ cgImage: CGImage, exifOrientation: UInt32) -> CGIma
     }
     ctx.concatenate(transform)
     ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-    return ctx.makeImage() ?? cgImage
+    return ctx.makeImage()
 }
 
 private func normalizeToPngData(_ data: Data) -> Data? {
-    if isPngData(data) {
-        return data
-    }
     guard let source = CGImageSourceCreateWithData(data as CFData, nil),
           let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-        return nil
+        return isPngData(data) ? data : nil
     }
     let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
     let orientation = (props?[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value ?? 1
-    let normalized = orientCGImage(cgImage, exifOrientation: orientation)
+    // Fast-path only already canonical 8-bit sRGB upright PNGs so byte equality holds.
+    if isPngData(data),
+       orientation == 1,
+       cgImage.bitsPerComponent == 8,
+       cgImage.colorSpace?.name == CGColorSpace.sRGB {
+        return data
+    }
+    guard let normalized = renderNormalized8BitSrgb(cgImage, exifOrientation: orientation) else {
+        return nil
+    }
     let out = NSMutableData()
     guard let dest = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil) else {
         return nil
@@ -154,9 +155,6 @@ public func zterm_clipboard_write_png(ptr: UnsafePointer<UInt8>?, len: Int) -> B
         pb.clearContents()
         let item = NSPasteboardItem()
         item.setData(pngData, forType: .png)
-        if isJpegData(data) {
-            item.setData(data, forType: AppKit.NSPasteboard.PasteboardType("public.jpeg"))
-        }
         if let img = NSImage(data: pngData), let tiff = img.tiffRepresentation {
             item.setData(tiff, forType: .tiff)
         }

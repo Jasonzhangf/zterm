@@ -618,6 +618,11 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const currentLockedTarget = lockedSlice.target;
   const currentLockedTargetRef = useRef<RemoteWindowStreamTargetManifest | null>(currentLockedTarget);
   currentLockedTargetRef.current = currentLockedTarget;
+  const focusedTargetIdRef = useRef<string | null>(null);
+  focusedTargetIdRef.current = atlasTarget?.streamTargetId
+    ?? dualStreamSwitch.activeTargetId
+    ?? currentLockedTarget?.streamTargetId
+    ?? null;
   const { inputError: deliveryError, setInputError, sendDockInput } = useRemoteWindowInputFeedback(
     activeSessionId, currentLockedStreamId, currentLockedTarget?.streamTargetId, sendInput);
   const inputError = authority.error ?? deliveryError;
@@ -961,6 +966,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setCanvasLayout,
     daemonStaticStageActiveRef,
     currentLockedTargetRef,
+    focusedTargetIdRef,
     setState,
     setRemoteTextInputFocusNonce,
     setRemoteTextInputBlurNonce,

@@ -165,52 +165,26 @@ pub fn options_cors_response() -> Response {
 pub(super) fn write_image_to_clipboard(path: &Path, mime_type: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        let lower_mime = mime_type.to_ascii_lowercase();
-        let lower_ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-
-        let (target_path, temp_png, apple_class) =
-            if lower_mime.contains("png") || lower_ext == "png" {
-                (path.to_path_buf(), None, "«class PNGf»")
-            } else if lower_mime.contains("jpeg")
-                || lower_mime.contains("jpg")
-                || lower_ext == "jpg"
-                || lower_ext == "jpeg"
-            {
-                (path.to_path_buf(), None, "JPEG picture")
-            } else {
-                let converted = path.with_extension("zterm-clip.png");
-                let status = Command::new("/usr/bin/sips")
-                    .args(["-s", "format", "png"])
-                    .arg(path)
-                    .arg("--out")
-                    .arg(&converted)
-                    .output()
-                    .map_err(|e| format!("sips failed: {e}"))?;
-                if !status.status.success() {
-                    return Err(format!(
-                        "sips convert failed: {}",
-                        String::from_utf8_lossy(&status.stderr)
-                    ));
-                }
-                (converted.clone(), Some(converted), "«class PNGf»")
-            };
-
-        let escaped = target_path
+        let _ = mime_type;
+        let png_bytes = read_image_as_png_bytes(path)?;
+        let temp_png = std::env::temp_dir()
+            .join(format!("zterm-clipboard-{}.png", uuid::Uuid::new_v4()));
+        fs::write(&temp_png, &png_bytes).map_err(|e| {
+            format!(
+                "failed to write normalized PNG clipboard file '{}': {e}",
+                temp_png.display()
+            )
+        })?;
+        let escaped = temp_png
             .to_string_lossy()
             .replace('\\', "\\\\")
             .replace('"', "\\\"");
-        let script = format!("set the clipboard to (read (POSIX file \"{escaped}\") as {apple_class})");
+        let script = format!("set the clipboard to (read (POSIX file \"{escaped}\") as «class PNGf»)");
         let out = Command::new("/usr/bin/osascript")
             .args(["-e", &script])
-            .output()
-            .map_err(|e| format!("osascript failed: {e}"))?;
-        if let Some(tmp) = temp_png {
-            let _ = fs::remove_file(tmp);
-        }
+            .output();
+        let _ = fs::remove_file(&temp_png);
+        let out = out.map_err(|e| format!("osascript failed: {e}"))?;
         if !out.status.success() {
             return Err(format!(
                 "osascript clipboard failed: {}",

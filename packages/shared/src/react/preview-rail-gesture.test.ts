@@ -7,19 +7,32 @@ import {
 } from './preview-rail-gesture';
 
 describe('preview-rail-gesture', () => {
-  it('detects start and end overscroll pulls and arms only past threshold', () => {
+  it('ignores deadzone noise and requires a deliberate pull past threshold starting at the edge', () => {
+    const jitter = resolvePreviewRailOverscroll({
+      atStart: true,
+      atEnd: false,
+      startedAtEdge: true,
+      deltaPrimaryPx: 20,
+      deltaCrossPx: 2,
+    });
+    expect(jitter).toEqual({ edge: null, pullPx: 0, armed: false });
+
     const lightStart = resolvePreviewRailOverscroll({
       atStart: true,
       atEnd: false,
-      deltaPrimaryPx: 40,
+      startedAtEdge: true,
+      deltaPrimaryPx: 80,
       deltaCrossPx: 4,
     });
-    expect(lightStart).toEqual({ edge: 'start', pullPx: 24.8, armed: false });
+    expect(lightStart.edge).toBe('start');
+    expect(lightStart.pullPx).toBeCloseTo((80 - 24) * 0.42);
+    expect(lightStart.armed).toBe(false);
 
     const armedStart = resolvePreviewRailOverscroll({
       atStart: true,
       atEnd: false,
-      deltaPrimaryPx: 64,
+      startedAtEdge: true,
+      deltaPrimaryPx: 190,
       deltaCrossPx: 5,
     });
     expect(armedStart.edge).toBe('start');
@@ -29,7 +42,8 @@ describe('preview-rail-gesture', () => {
     const armedEnd = resolvePreviewRailOverscroll({
       atStart: false,
       atEnd: true,
-      deltaPrimaryPx: -64,
+      startedAtEdge: true,
+      deltaPrimaryPx: -190,
       deltaCrossPx: 8,
     });
     expect(armedEnd.edge).toBe('end');
@@ -37,9 +51,19 @@ describe('preview-rail-gesture', () => {
 
     expect(
       resolvePreviewRailOverscroll({
+        atStart: true,
+        atEnd: false,
+        startedAtEdge: false,
+        deltaPrimaryPx: 240,
+        deltaCrossPx: 0,
+      }),
+    ).toEqual({ edge: null, pullPx: 0, armed: false });
+
+    expect(
+      resolvePreviewRailOverscroll({
         atStart: false,
         atEnd: false,
-        deltaPrimaryPx: 140,
+        deltaPrimaryPx: 240,
         deltaCrossPx: 0,
       }),
     ).toEqual({ edge: null, pullPx: 0, armed: false });

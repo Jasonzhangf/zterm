@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -16,6 +16,7 @@ import {
   FILE_HUB_T2S_DIR_NAME,
   buildFileHubShareRelPath,
   createDefaultAccountFileHubConfig,
+  mergeFileHubManifestWithShareEntries,
   mergeFileHubStorageDeviceOptions,
   parseAccountFileHubConfig,
   pruneExpiredFileHubManifest,
@@ -24,6 +25,7 @@ import {
   upsertFileHubManifestItem,
   type AccountFileHubConfig,
   type FileHubDirectPath,
+  type FileHubDirectoryEntry,
   type FileHubItem,
   type FileHubManifest,
   type FileHubRoutePreference,
@@ -31,10 +33,12 @@ import {
   type FileHubStorageDeviceOption,
   type FileHubStorageKind,
 } from '../../../shared/src/operators/file-hub-chips.js';
+import type { TerminalMuxTargetClientMessage } from '../../../shared/src/connection/protocol.js';
 import {
   DEFAULT_REMOTE_INBOX_DIR,
   downloadRemoteFile,
   uploadRemoteFile,
+  type TransferConnection,
 } from '../remote-transfer.js';
 import { appendTransferLog } from '../transfer-log.js';
 import { readStoredCliAuth } from './auth.js';
@@ -511,6 +515,161 @@ function inferDirectPath(server?: SlotServerChoice): FileHubDirectPath {
   return 'none';
 }
 
+async function listRemoteShareDir(
+  conn: TransferConnection,
+  remotePath: string,
+  signal?: AbortSignal,
+): Promise<FileHubDirectoryEntry[]> {
+  const requestId = `zterm-hub-ls-${randomUUID().slice(0, 8)}`;
+  return new Promise<FileHubDirectoryEntry[]>((resolvePromise) => {
+    let settled = false;
+    const finish = (entries: FileHubDirectoryEntry[]) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      unsubscribe();
+      resolvePromise(entries);
+    };
+    const timer = setTimeout(() => finish([]), 10_000);
+    const unsubscribe = conn.onEvent((event) => {
+      if (event.type !== 'target-message') return;
+      const msg = event.message as unknown as {
+        type?: string;
+        payload?: {
+          requestId?: unknown;
+          entries?: Array<{ name?: unknown; type?: unknown; size?: unknown; modified?: unknown }>;
+        };
+      };
+      if (!msg?.payload || msg.payload.requestId !== requestId) return;
+      if (msg.type === 'file-list-error') {
+        finish([]);
+        return;
+      }
+      if (msg.type !== 'file-list-response') return;
+      const rawEntries = Array.isArray(msg.payload.entries) ? msg.payload.entries : [];
+      const mapped: FileHubDirectoryEntry[] = rawEntries
+        .filter((e): e is { name: string; type?: unknown; size?: unknown; modified?: unknown } => typeof e?.name === 'string')
+        .map((e) => ({
+          name: e.name,
+          isDir: e.type === 'directory',
+          size: typeof e.size === 'number' ? e.size : 0,
+          mtimeMs: typeof e.modified === 'number' ? e.modified : undefined,
+        }));
+      finish(mapped);
+    });
+    if (signal?.aborted) {
+      finish([]);
+      return;
+    }
+    try {
+      conn.sendTargetMessage({
+        type: 'file-list-request',
+        payload: { requestId, path: remotePath },
+      } as unknown as TerminalMuxTargetClientMessage);
+    } catch {
+      finish([]);
+    }
+  });
+}
+
+async function listShareDirEntriesFromBackend(
+  backend: HubStorageBackend,
+  context: MainContext,
+): Promise<FileHubDirectoryEntry[]> {
+  const shareDir = resolveFileHubShareDir(backend.rootDir, backend.shareDirName);
+  if (backend.kind === 'local-mount') {
+    try {
+      const dirents = await readdir(shareDir, { withFileTypes: true });
+      const entries: FileHubDirectoryEntry[] = [];
+      for (const dirent of dirents) {
+        if (!dirent.name || dirent.name.startsWith('.')) continue;
+        if (dirent.isDirectory()) {
+          entries.push({ name: dirent.name, isDir: true });
+          continue;
+        }
+        try {
+          const st = await stat(join(shareDir, dirent.name));
+          entries.push({
+            name: dirent.name,
+            isDir: st.isDirectory(),
+            size: st.size,
+            mtimeMs: st.mtimeMs,
+          });
+        } catch {
+          entries.push({ name: dirent.name, isDir: false, size: 0 });
+        }
+      }
+      return entries;
+    } catch {
+      return [];
+    }
+  }
+
+  try {
+    const conn = await context.connectionFactory(
+      backend.account,
+      {
+        deviceId: backend.server.deviceId,
+        daemonHostId: backend.server.daemonHostId,
+      },
+      context.signal,
+    );
+    try {
+      return await listRemoteShareDir(conn, shareDir, context.signal);
+    } finally {
+      await conn.close();
+    }
+  } catch {
+    return [];
+  }
+}
+
+async function notifyLocalDaemonPushIfConfigured(
+  context: MainContext,
+  options: {
+    localPath: string;
+    fileName: string;
+    targets: readonly string[];
+    message?: string;
+    storageDisplayName: string;
+    hubRelPath: string;
+  },
+): Promise<{ pushed: boolean; onlineClients?: number }> {
+  const storeDir = dirname(context.store.path);
+  if (storeDir !== join(homedir(), '.zterm') || typeof fetch !== 'function') {
+    return { pushed: false };
+  }
+  try {
+    const rawCfg = await readFile(join(storeDir, 'config.json'), 'utf8');
+    const cfg = JSON.parse(rawCfg) as { port?: number; authToken?: string };
+    const port = typeof cfg.port === 'number' && cfg.port > 0 ? cfg.port : 3333;
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    if (typeof cfg.authToken === 'string' && cfg.authToken.trim()) {
+      headers.authorization = `Bearer ${cfg.authToken.trim()}`;
+    }
+    const resp = await fetch(`http://127.0.0.1:${port}/api/v1/deliveries`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        filePath: options.localPath,
+        fileName: options.fileName,
+        targetDeviceIds: [...options.targets],
+        senderAgentId: 'zterm-hub',
+        senderName: 'zterm File Hub',
+        message: options.message
+          ? `${options.message} (${options.storageDisplayName}: ${options.hubRelPath})`
+          : `File Hub (${options.storageDisplayName}): ${options.hubRelPath}`,
+      }),
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!resp.ok) return { pushed: false };
+    const body = (await resp.json().catch(() => null)) as { ok?: boolean; onlineClients?: number } | null;
+    return body?.ok ? { pushed: true, onlineClients: body.onlineClients } : { pushed: false };
+  } catch {
+    return { pushed: false };
+  }
+}
+
 async function notifyAgentIfRequested(
   agent: string | undefined,
   summary: string,
@@ -719,6 +878,14 @@ async function runHubPut(args: string[], context: MainContext): Promise<number> 
       agent,
       `[zterm hub] ${sourceDevice} 已投放文件 ${fileName} (${fileStat.size} bytes, id=${itemId}) 至 ${backend.storageDisplayName} (${hubRelPath})${message ? `：${message}` : ''}。取件命令：zterm hub get ${itemId}`,
     );
+    const pushNotice = await notifyLocalDaemonPushIfConfigured(context, {
+      localPath,
+      fileName,
+      targets,
+      message,
+      storageDisplayName: backend.storageDisplayName,
+      hubRelPath,
+    });
 
     if (jsonOutput) {
       writeLine(
@@ -735,15 +902,17 @@ async function runHubPut(args: string[], context: MainContext): Promise<number> 
             },
             item,
             agentNotice,
+            pushNotice,
           },
           null,
           2,
         ),
       );
     } else {
+      const pushSuffix = pushNotice.pushed ? '（已同步触发设备推送通知）' : '';
       writeLine(
         context.stdout,
-        `已投放至共享存储中转站 (${backend.storageDisplayName} -> ${hubRelPath})：${itemId} (${fileName}, ${fileStat.size} bytes)`,
+        `已投放至共享存储中转站 (${backend.storageDisplayName} -> ${hubRelPath})：${itemId} (${fileName}, ${fileStat.size} bytes)${pushSuffix}`,
       );
     }
     return 0;
@@ -822,9 +991,18 @@ async function runHubList(args: string[], context: MainContext): Promise<number>
   if ('errorExitCode' in backend) return backend.errorExitCode;
 
   const rawManifest = await readManifestFromBackend(backend, context);
-  const manifest = rawManifest
-    ? pruneExpiredFileHubManifest(rawManifest)
-    : { schemaVersion: 'zterm-file-hub/v1' as const, updatedAt: new Date().toISOString(), items: [] };
+  const shareEntries = await listShareDirEntriesFromBackend(backend, context);
+  const activeItems = rawManifest ? pruneExpiredFileHubManifest(rawManifest).items : [];
+  const mergedItems = mergeFileHubManifestWithShareEntries(activeItems, shareEntries, {
+    shareDirName: backend.shareDirName,
+    storageDeviceId: backend.storageDeviceId,
+    storageRoot: backend.rootDir,
+  });
+  const manifest: FileHubManifest = {
+    schemaVersion: 'zterm-file-hub/v1',
+    updatedAt: rawManifest?.updatedAt ?? new Date().toISOString(),
+    items: mergedItems,
+  };
 
   if (jsonOutput) {
     writeLine(context.stdout, JSON.stringify({ ok: true, backend: backend.kind, rootDir: backend.rootDir, manifest }, null, 2));
@@ -883,8 +1061,14 @@ async function runHubGet(args: string[], context: MainContext): Promise<number> 
   if ('errorExitCode' in backend) return backend.errorExitCode;
 
   const rawManifest = await readManifestFromBackend(backend, context);
-  const manifest = rawManifest ? pruneExpiredFileHubManifest(rawManifest) : null;
-  const item = manifest?.items.find(
+  const shareEntries = await listShareDirEntriesFromBackend(backend, context);
+  const activeItems = rawManifest ? pruneExpiredFileHubManifest(rawManifest).items : [];
+  const mergedItems = mergeFileHubManifestWithShareEntries(activeItems, shareEntries, {
+    shareDirName: backend.shareDirName,
+    storageDeviceId: backend.storageDeviceId,
+    storageRoot: backend.rootDir,
+  });
+  const item = mergedItems.find(
     (entry) =>
       entry.itemId === query ||
       entry.itemId.startsWith(query) ||

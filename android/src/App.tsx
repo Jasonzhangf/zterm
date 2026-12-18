@@ -960,7 +960,7 @@ export function AppContent({
     [terminalSessions],
   );
 
-  const { editor, liveKey, send: edit, discard, changeLayout, terminalTarget } = useWorkspaceEditor(activePage, (layout, newTab) => {
+  const { editor, liveKey, groupRevisions, send: edit, discard, changeLayout, terminalTarget } = useWorkspaceEditor(activePage, (layout, newTab) => {
     if (newTab) workspaceBook.createWorkspace({ id: newTab, layout });
     else workspaceBook.setLayout(activePage.id, layout);
     const pane = layout.panes.find(item => item.id === layout.activePaneId);
@@ -1308,6 +1308,7 @@ export function AppContent({
         {pageState.kind === 'settings' && (
           <SettingsPage
             settings={bridgeSettings}
+            savedConnections={homeSavedConnections}
             relayDevices={relayDevices}
             currentVersionName={APP_VERSION}
             currentVersionCode={APP_VERSION_CODE}
@@ -1489,6 +1490,8 @@ export function AppContent({
           <TerminalPage
             workspaceEditing={Boolean(editor)}
             workspaceCandidate={Boolean(candidate)}
+            workspaceCandidateGroupIds={candidate ? candidate.candidateGroupIds : undefined}
+            workspaceGroupRevisions={candidate ? undefined : groupRevisions}
             onWorkspacePrepared={candidate ? (group, control) => edit('prepared', { attempt: candidate.id, group, control }) : undefined}
             onWorkspaceReady={candidate ? group => edit('ready', { attempt: candidate.id, group }) : undefined}
             onWorkspaceFailure={candidate ? error => edit('failed', { attempt: candidate.id, error }) : undefined}
@@ -1803,6 +1806,10 @@ export function AppContent({
         onConsumeInitialShared={() => setPendingSharedPayload(null)}
         initialDroppedItems={pendingDroppedHubItems}
         onConsumeInitialDropped={() => setPendingDroppedHubItems(null)}
+        onOpenSettings={() => {
+          setFileHubOpen(false);
+          handleOpenSettingsPage();
+        }}
         onClose={() => setFileHubOpen(false)}
       />
       <ClipboardHubDrawer

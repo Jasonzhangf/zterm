@@ -1262,4 +1262,28 @@ mod tests {
         assert_eq!(ok_json["payload"]["message"]["type"], "image-pasted");
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn normalizes_jpeg_stored_as_bin_ignoring_png_mime_hint() {
+        let tmp = std::env::temp_dir().join(format!("zterm-bin-jpg-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let src_png = tmp.join("src.png");
+        let bin_jpg = tmp.join("paste-image-123.bin");
+        fs::write(&src_png, TEST_PNG_1X1).unwrap();
+        let sips = std::process::Command::new("/usr/bin/sips")
+            .args(["-s", "format", "jpeg"])
+            .arg(&src_png)
+            .arg("--out")
+            .arg(&bin_jpg)
+            .status()
+            .unwrap();
+        assert!(sips.success());
+        let raw_bin = fs::read(&bin_jpg).unwrap();
+        assert!(raw_bin.starts_with(&[0xFF, 0xD8, 0xFF]));
+
+        let normalized = read_image_as_png_bytes(&bin_jpg).unwrap();
+        assert!(normalized.starts_with(&PNG_MAGIC));
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

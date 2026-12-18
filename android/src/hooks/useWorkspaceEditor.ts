@@ -7,9 +7,23 @@ import { releaseRecycledWindow, sameApplication } from '../pages/workspace-strea
 
 type Draft = { layout: AndroidWorkspaceState; page: string; newTab?: string; pane?: string; error?: string };
 export type WorkspaceControl = { commit: () => Promise<void>; cancel: () => Promise<void> };
-type Attempt = { id: string; layout: AndroidWorkspaceState; pending: Set<string>;
-  phase: 'pending' | 'committing' | 'withdrawing'; controls: Map<string, WorkspaceControl> };
+type Attempt = {
+  id: string;
+  layout: AndroidWorkspaceState;
+  pending: Set<string>;
+  candidateGroupIds: ReadonlySet<string>;
+  unchangedGroupCount: number;
+  phase: 'pending' | 'committing' | 'withdrawing';
+  controls: Map<string, WorkspaceControl>;
+};
 type Editor = Draft & { attempt?: Attempt; notice?: string };
+
+// @table:decisions object=WorkspaceCommit module=workspace_editor
+const CANDIDATE_GROUP_POLICY = [
+  { newTab: true, unchangedInLive: null, op: 'prepare' },
+  { newTab: false, unchangedInLive: true, op: 'reuse-live' },
+  { newTab: false, unchangedInLive: false, op: 'prepare' },
+] as const;
 
 // @table:decisions object=WorkspaceFlow module=workspace_editor
 const FLOW = [
@@ -133,6 +147,7 @@ export function useWorkspaceEditor(
 ) {
   const [editor, setEditor] = useState<Editor>();
   const [liveKey, setLiveKey] = useState('initial');
+  const [groupRevisions, setGroupRevisions] = useState<Record<string, string>>({});
   const current = useRef<Editor | undefined>(undefined);
   const pane = page.layout.panes.find(item => item.id === page.layout.activePaneId);
   const tab = pane?.tabs.find(item => item.id === pane.activeTabId);
@@ -199,9 +214,10 @@ export function useWorkspaceEditor(
         void Promise.allSettled(Array.from(attempt.controls.values(), control => control.cancel())).then(results => {
           if (current.current?.attempt !== cancelling) return;
           const failed = results.find(r => r.status === 'rejected');
-          update({ ...prev!, notice: undefined, attempt: undefined, error: failed
-            ? [data.error, '主机未确认撤销，请核对远端布局', String(failed.reason)].filter(Boolean).join(' · ')
-            : data.error });
+          if (failed) {
+            console.warn('布局撤销通知未确认', failed.reason);
+          }
+          update({ ...prev!, notice: undefined, attempt: undefined, error: data.error });
         });
         break;
       }
@@ -242,10 +258,32 @@ export function useWorkspaceEditor(
         switch (plan.op) {
           case 'reject': update({ ...prev!, error: next.error }); break;
           case 'commit': update(); commit(layout, prev!.newTab); break;
-          case 'prepare': update({ ...prev!, error: undefined, attempt: {
-            id: generateWorkspaceId('apply'), layout, pending: new Set(next.groups.map(group => group.id)),
-            phase: 'pending', controls: new Map(),
-          } }); break;
+          case 'prepare': {
+            const oldSignatures = new Set(Object.values(old.groupSignatures));
+            const isNewTab = Boolean(prev!.newTab);
+            const groupsToPrepare = next.groups.filter((group) => {
+              const unchangedInLive = oldSignatures.has(next.groupSignatures[group.id] ?? '');
+              return decideRow(CANDIDATE_GROUP_POLICY, (row) =>
+                row.newTab === isNewTab && (row.unchangedInLive === null || row.unchangedInLive === unchangedInLive),
+              ).op === 'prepare';
+            });
+            if (groupsToPrepare.length === 0) {
+              update();
+              commit(layout, prev!.newTab);
+              break;
+            }
+            const candidateIds = new Set(groupsToPrepare.map(group => group.id));
+            update({ ...prev!, error: undefined, attempt: {
+              id: generateWorkspaceId('apply'),
+              layout,
+              pending: new Set(candidateIds),
+              candidateGroupIds: candidateIds,
+              unchangedGroupCount: next.groups.length - groupsToPrepare.length,
+              phase: 'pending',
+              controls: new Map(),
+            } });
+            break;
+          }
         }
         break;
       }
@@ -270,7 +308,17 @@ export function useWorkspaceEditor(
             return;
           }
           update();
-          setLiveKey(attempt.id);
+          if (attempt.unchangedGroupCount === 0) {
+            setLiveKey(attempt.id);
+          } else {
+            setGroupRevisions((prevRevisions) => {
+              const nextRevisions = { ...prevRevisions };
+              for (const gid of attempt.candidateGroupIds) {
+                nextRevisions[gid] = attempt.id;
+              }
+              return nextRevisions;
+            });
+          }
           commit(attempt.layout, prev!.newTab);
         });
         break;
@@ -304,7 +352,7 @@ export function useWorkspaceEditor(
         break;
     }
   }
-  return { editor, liveKey, send, changeLayout, terminalTarget, discard: () => update() };
+  return { editor, liveKey, groupRevisions, send, changeLayout, terminalTarget, discard: () => update() };
 }
 
 // @table:decisions object=WorkspaceBinding module=workspace_editor

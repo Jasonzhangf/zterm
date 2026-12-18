@@ -1,7 +1,7 @@
 import wrtc from '@roamhq/wrtc';
 import { createServer, type Server } from 'node:http';
 import { createRequire } from 'node:module';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AuthenticatedAccount } from './account-client.js';
 import { createApplicationConnection } from './application-connection.js';
 import type {
@@ -392,4 +392,34 @@ describe('createApplicationConnection public contract', () => {
       }
     },
   );
+
+  it('defers loading @roamhq/wrtc so non-WebRTC CLI usage and direct WS connect succeed when wrtc.node fails to dlopen', async () => {
+    vi.resetModules();
+    vi.doMock('@roamhq/wrtc', () => {
+      throw new Error('GLIBC_2.32 not found');
+    });
+    try {
+      const mod = await import('./application-connection.js');
+      expect(typeof mod.createApplicationConnection).toBe('function');
+
+      const direct = await startFixture();
+      const signaling = await startSignalingProbe();
+      try {
+        const account = accountFor(direct.url);
+        account.ws = { client: signaling.url };
+        const connection = await mod.createApplicationConnection(account, {
+          deviceId: 'device-1',
+          daemonHostId: 'daemon-1',
+        });
+        expect(signaling.connectionCount()).toBe(0);
+        await connection.close('lazy-wrtc-test-done');
+      } finally {
+        await signaling.close();
+        await direct.close();
+      }
+    } finally {
+      vi.doUnmock('@roamhq/wrtc');
+      vi.resetModules();
+    }
+  });
 });

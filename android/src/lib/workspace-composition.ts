@@ -50,7 +50,7 @@ export function workspaceComposition(
   layout: AndroidWorkspaceState,
   hosts?: readonly Host[],
 ): {
-  groups: Group[]; error?: string; signature: string;
+  groups: Group[]; groupSignatures: Record<string, string>; error?: string; signature: string;
 } {
   const rawGroups = new Map<string, {
     byHost: boolean;
@@ -62,6 +62,8 @@ export function workspaceComposition(
       slot: number;
       kind: 'stream' | 'host-browser';
       activeTabId: string;
+      appBundleId?: string;
+      ownerName?: string;
     }>;
   }>();
   const seen = new Map<string, number>();
@@ -98,6 +100,8 @@ export function workspaceComposition(
       slot,
       kind: memberKind,
       activeTabId: pane.activeTabId,
+      appBundleId: content && 'appBundleId' in content ? content.appBundleId : undefined,
+      ownerName: content && 'ownerName' in content ? content.ownerName : undefined,
     });
     rawGroups.set(groupKey, group);
   }
@@ -129,6 +133,7 @@ export function workspaceComposition(
       )
     : finalizedGroups;
   const identity: Array<[string, string, number, string, string, string, string | null | undefined]> = [];
+  const groupSignatures: Record<string, string> = {};
   const groups: Group[] = activeGroups.map((group) => {
     for (const member of group.members) {
       identity.push([
@@ -141,6 +146,19 @@ export function workspaceComposition(
         member.activeTabId,
       ]);
     }
+    groupSignatures[group.id] = JSON.stringify([
+      group.id,
+      group.connectionRef,
+      ...group.members.map((member) => [
+        member.paneId,
+        group.members.length > 1 ? member.slot : 0,
+        member.kind,
+        member.targetRef,
+        member.activeTabId,
+        member.appBundleId ?? '',
+        member.ownerName ?? '',
+      ]),
+    ]);
     return {
       id: group.id,
       primary: group.primary,
@@ -153,5 +171,5 @@ export function workspaceComposition(
     };
   });
   const signature = JSON.stringify(identity);
-  return error ? { groups: [], error, signature } : { groups, signature };
+  return error ? { groups: [], groupSignatures: {}, error, signature } : { groups, groupSignatures, signature };
 }

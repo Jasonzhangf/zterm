@@ -865,4 +865,24 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(restored.value).toBe('');
     view2.unmount();
   });
+
+  it('calls HarmonyOS show on composer focus and hide when input corner closes', () => {
+    const show = vi.fn();
+    const showRemoteIme = vi.fn();
+    const hide = vi.fn();
+    vi.stubGlobal('ZTermHarmonyKeyboard', { show, hide, showRemoteIme });
+    const props = createProps();
+    const { rerender, unmount } = render(
+      <RemoteWindowBottomDocks {...props} workspace openCorner="input" onInputExpandedChange={vi.fn()} />,
+    );
+    const input = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+    fireEvent.focus(input);
+    expect(show).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <RemoteWindowBottomDocks {...props} workspace openCorner={null} onInputExpandedChange={vi.fn()} />,
+    );
+    expect(hide).toHaveBeenCalledTimes(1);
+    unmount();
+  });
 });

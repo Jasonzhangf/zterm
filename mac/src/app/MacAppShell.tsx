@@ -2276,6 +2276,10 @@ export function MacAppShell(props: MacAppShellProps) {
       <FileHubDrawer
         open={fileHubOpen}
         hosts={hosts}
+        onOpenSettings={() => {
+          setFileHubOpen(false);
+          setSettingsMenuOpen(true);
+        }}
         onClose={() => setFileHubOpen(false)}
       />
       <ClipboardDrawer
