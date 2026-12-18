@@ -272,6 +272,7 @@ impl WebRtcStreamSession {
 
         let session_epoch = Instant::now();
         let last_overflow_ms = Arc::new(AtomicU64::new(0));
+        let sent = Arc::new(AtomicU64::new(0));
         if let Some(cap) = shared_capture.as_ref().or(owned_capture.as_ref()) {
             let initial_bps = cap.max_bitrate_bps().max(VideoQosController::FLOOR_BPS);
             let ceiling_fps_init = cap.max_fps().clamp(5, 144);
@@ -289,9 +290,11 @@ impl WebRtcStreamSession {
             let overflow_for_rtcp = Arc::clone(&last_overflow_ms);
             let lan_direct_for_rtcp = Arc::clone(&is_lan_direct);
             let relay_pair_for_rtcp = Arc::clone(&is_relay_pair);
+            let sent_for_rtcp = Arc::clone(&sent);
             tokio::spawn(async move {
                 let mut last_pli = Instant::now() - Duration::from_secs(10);
                 let mut consecutive_plis: u32 = 0;
+                let mut sent_at_last_pli: u64 = 0;
                 let mut qos = VideoQosController::with_route_and_preference(
                     initial_bps,
                     initial_fps,
@@ -338,7 +341,11 @@ impl WebRtcStreamSession {
                         let now_ms = session_epoch.elapsed().as_millis() as u64 + 1;
                         let ov = overflow_for_rtcp.load(Ordering::Acquire);
                         let loss_pct_now = ((frac as u32 * 100) / 255) as u8;
-                        if loss_pct_now == 0 && consecutive_plis > 0 && last_pli.elapsed() >= Duration::from_secs(3) {
+                        if loss_pct_now == 0
+                            && consecutive_plis > 0
+                            && last_pli.elapsed() >= Duration::from_secs(3)
+                            && sent_for_rtcp.load(Ordering::Relaxed) > sent_at_last_pli
+                        {
                             consecutive_plis = 0;
                         }
                         let shared_subs = cap_for_rtcp.subscriber_count();
@@ -436,7 +443,8 @@ impl WebRtcStreamSession {
                         continue;
                     }
                     let elapsed = last_pli.elapsed();
-                    if elapsed >= Duration::from_secs(6) {
+                    let sent_now = sent_for_rtcp.load(Ordering::Relaxed);
+                    if elapsed >= Duration::from_secs(6) && sent_now > sent_at_last_pli {
                         consecutive_plis = 0;
                     }
                     let next_count = consecutive_plis.saturating_add(1);
@@ -444,6 +452,7 @@ impl WebRtcStreamSession {
                     let cooldown = Duration::from_millis(plan.cooldown_ms);
                     if elapsed >= cooldown {
                         last_pli = Instant::now();
+                        sent_at_last_pli = sent_now;
                         consecutive_plis = next_count;
                         match plan.action {
                             PliRecoveryAction::ReplayCachedIdr => {
@@ -500,7 +509,6 @@ impl WebRtcStreamSession {
         }
 
         let dc = pc.create_data_channel("zterm-input", None).await?;
-        let sent = Arc::new(AtomicU64::new(0));
         let progress = Arc::clone(&sent);
         let weak_dc = Arc::downgrade(&dc);
         dc.on_open(Box::new(move || Box::pin(async move {

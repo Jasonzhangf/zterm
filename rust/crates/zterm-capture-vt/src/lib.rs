@@ -767,12 +767,28 @@ extern "C" {
     fn zterm_vt_stop(handle: *mut c_void);
 }
 
+const ENCODER_WEDGE_TIMEOUT_MS: u64 = 5_000;
+
+fn unix_now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(1)
+        .max(1)
+}
+
+fn is_pending_keyframe_wedged(pending_since_ms: u64, now_ms: u64) -> bool {
+    pending_since_ms > 0 && now_ms.saturating_sub(pending_since_ms) >= ENCODER_WEDGE_TIMEOUT_MS
+}
+
 struct CallbackState {
     slot: Arc<LatestFrameSlot>,
     subscribers: Arc<Mutex<Vec<Arc<LatestFrameSlot>>>>,
     last_keyframe: Mutex<Option<EncodedFrame>>,
     last_error: Mutex<Option<String>>,
     on_audio: Option<AudioPcmCallback>,
+    last_encoded_frame_ms: AtomicU64,
+    pending_keyframe_since_ms: AtomicU64,
 }
 
 extern "C" fn on_audio_trampoline(ctx: *mut c_void, ptr: *const i16, len: usize, sample_rate: u32) {
@@ -809,6 +825,8 @@ extern "C" fn on_nalu_trampoline(
     };
     let mut cached = state.last_keyframe.lock().unwrap();
     if state.slot.while_open(|| ()).is_none() { return; }
+    state.last_encoded_frame_ms.store(unix_now_ms(), Ordering::Release);
+    state.pending_keyframe_since_ms.store(0, Ordering::Release);
     if is_keyframe {
         *cached = Some(frame.clone());
     }
@@ -910,6 +928,8 @@ impl CaptureVtSession {
             last_keyframe: Mutex::new(None),
             last_error: Mutex::new(None),
             on_audio: cfg.on_audio,
+            last_encoded_frame_ms: AtomicU64::new(0),
+            pending_keyframe_since_ms: AtomicU64::new(0),
         });
         let ctx_ptr = (&*state as *const CallbackState) as *mut c_void;
         let handle = unsafe {
@@ -1114,13 +1134,30 @@ impl CaptureVtSession {
         self.apply_congestion_encoding(target_bitrate_bps, target_fps);
     }
 
+    fn mark_keyframe_requested(&self) {
+        let _ = self.state.pending_keyframe_since_ms.compare_exchange(
+            0,
+            unix_now_ms(),
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+    }
+
+    /// Returns true when a keyframe request has received zero encoded NALUs for at least 5 seconds.
+    pub fn is_encoder_wedged(&self) -> bool {
+        let pending_since = self.state.pending_keyframe_since_ms.load(Ordering::Acquire);
+        is_pending_keyframe_wedged(pending_since, unix_now_ms())
+    }
+
     pub fn force_keyframe(&self) {
+        self.mark_keyframe_requested();
         unsafe {
             zterm_vt_force_keyframe(self.handle);
         }
     }
 
     pub fn force_recovery_keyframe(&self, recovery_bitrate_bps: u32) {
+        self.mark_keyframe_requested();
         unsafe {
             zterm_vt_request_recovery_keyframe(self.handle, recovery_bitrate_bps);
         }
@@ -1252,6 +1289,8 @@ fn stopped_secondary_invalidates_cached_idr_and_late_frames() {
         last_keyframe: Mutex::new(None),
         last_error: Mutex::new(None),
         on_audio: None,
+        last_encoded_frame_ms: AtomicU64::new(0),
+        pending_keyframe_since_ms: AtomicU64::new(0),
     });
     let ctx = (&*state as *const CallbackState) as *mut c_void;
     let frame = [1u8, 2, 3];
@@ -1265,6 +1304,37 @@ fn stopped_secondary_invalidates_cached_idr_and_late_frames() {
     assert!(state.last_keyframe.lock().unwrap().is_none());
     assert!(subscriber.take_blocking(|| unreachable!()).is_none());
     assert!(state.slot.while_open(|| panic!("replayed dead capture")).is_none());
+}
+
+#[test]
+fn nalu_delivery_clears_wedged_pending_keyframe_timestamp() {
+    let subscriber = LatestFrameSlot::new();
+    let now_ms = unix_now_ms();
+    let state = Box::new(CallbackState {
+        slot: LatestFrameSlot::new(),
+        subscribers: Arc::new(Mutex::new(vec![Arc::clone(&subscriber)])),
+        last_keyframe: Mutex::new(None),
+        last_error: Mutex::new(None),
+        on_audio: None,
+        last_encoded_frame_ms: AtomicU64::new(0),
+        pending_keyframe_since_ms: AtomicU64::new(now_ms.saturating_sub(6_000)),
+    });
+    assert!(is_pending_keyframe_wedged(
+        state.pending_keyframe_since_ms.load(Ordering::Acquire),
+        now_ms,
+    ));
+    assert!(!is_pending_keyframe_wedged(now_ms.saturating_sub(1_000), now_ms));
+
+    let ctx = (&*state as *const CallbackState) as *mut c_void;
+    let frame = [1u8, 2, 3];
+    on_nalu_trampoline(ctx, frame.as_ptr(), frame.len(), 200, false, 64, 64);
+
+    assert_eq!(state.pending_keyframe_since_ms.load(Ordering::Acquire), 0);
+    assert!(state.last_encoded_frame_ms.load(Ordering::Acquire) > 0);
+    assert!(!is_pending_keyframe_wedged(
+        state.pending_keyframe_since_ms.load(Ordering::Acquire),
+        unix_now_ms(),
+    ));
 }
 }
 

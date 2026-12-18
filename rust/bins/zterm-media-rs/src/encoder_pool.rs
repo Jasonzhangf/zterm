@@ -557,10 +557,14 @@ pub(crate) fn plan_demands_with_focus(
         let mut active_lan = 0usize;
         let mut active_constrained = 0usize;
         let mut any_lan = 0usize;
+        let mut raw_lan_count = 0usize;
         for &idx in idxs {
             let s = &all_subs[idx];
             if s.video_paused {
                 continue;
+            }
+            if s.network_tier == SubscriberNetworkTier::LanDirect {
+                raw_lan_count += 1;
             }
             let is_lan = s.network_tier == SubscriberNetworkTier::LanDirect
                 && s.quality_lane != EncoderQualityLane::Smooth;
@@ -585,7 +589,7 @@ pub(crate) fn plan_demands_with_focus(
             SharedEncoderCohortDecision::SelectActiveConstrained
             | SharedEncoderCohortDecision::SelectBackgroundConstrained => (0, true),
         };
-        lan_meta_by_key.insert(*key, (lan_protect_count, path_constrained));
+        lan_meta_by_key.insert(*key, (lan_protect_count.max(raw_lan_count), path_constrained));
 
         for &idx in idxs {
             let s = &all_subs[idx];
@@ -1279,6 +1283,38 @@ mod tests {
         .unwrap();
         assert_eq!(planned_wan[&shared_key].bitrate_bps, 2_500_000);
         assert_eq!(planned_wan[&shared_key].fps, 15);
-        assert_eq!(meta_wan[&shared_key], (0, true));
+        assert_eq!(meta_wan[&shared_key], (1, true));
+
+        // Case 3: Focused Smooth-lane LAN subscriber sharing with focused Relay subscriber
+        // still preserves lan_count >= 1 so Relay RTCP congestion cannot ping-pong the encoder.
+        let (planned_smooth_lan, meta_smooth_lan) = plan_demands_with_focus(
+            crate::encoder_fsm::ENCODER_TRANSITIONS,
+            [
+                SubscriberProfileInput {
+                    owner_conn_id: 1,
+                    encoder_key: shared_key,
+                    demand: wan_demand,
+                    is_focused: true,
+                    video_paused: false,
+                    network_tier: SubscriberNetworkTier::LanDirect,
+                    quality_lane: EncoderQualityLane::Smooth,
+                },
+                SubscriberProfileInput {
+                    owner_conn_id: 2,
+                    encoder_key: shared_key,
+                    demand: wan_demand,
+                    is_focused: true,
+                    video_paused: false,
+                    network_tier: SubscriberNetworkTier::Relay,
+                    quality_lane: EncoderQualityLane::Smooth,
+                },
+            ]
+            .into_iter(),
+            100_000_000,
+        )
+        .unwrap();
+        assert_eq!(planned_smooth_lan[&shared_key].bitrate_bps, 2_500_000);
+        assert!(meta_smooth_lan[&shared_key].0 >= 1);
+        assert!(meta_smooth_lan[&shared_key].1);
     }
 }

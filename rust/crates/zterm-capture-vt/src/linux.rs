@@ -743,6 +743,10 @@ impl CaptureVtSession {
         self.force_keyframe();
     }
 
+    pub fn is_encoder_wedged(&self) -> bool {
+        false
+    }
+
     pub fn set_audio_capture_enabled(&self, _enabled: bool) {}
 
     pub fn refresh_capture_region(&self) {

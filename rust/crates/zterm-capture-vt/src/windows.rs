@@ -2165,6 +2165,10 @@ impl CaptureVtSession {
         self.force_keyframe();
     }
 
+    pub fn is_encoder_wedged(&self) -> bool {
+        false
+    }
+
     pub fn force_keyframe(&self) {
         let fresh_kf = self
             .inner

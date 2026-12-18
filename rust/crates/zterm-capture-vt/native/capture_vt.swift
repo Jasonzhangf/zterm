@@ -499,6 +499,10 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     var forceNextKeyframe = true
     private var pendingCompactRecoveryBps: UInt32? = nil
     private var restoreNormalRateAfterIdr = false
+    private var rateUpdateScheduled = false
+    private var lastAppliedVtBitrate: UInt32 = 0
+    private var lastAppliedVtFps: UInt32 = 0
+    private var lastAppliedVtGop: UInt32 = 0
     var stopped = false
 
     var stream: SCStream?
@@ -545,21 +549,29 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         }
     }
 
+    // Caller must hold self.lock and execute on sampleQueue; returns with self.lock held.
     func ensureCompressionSession(width: UInt32, height: UInt32) -> VTCompressionSession? {
         if let existing = session, self.sessionWidth == width, self.sessionHeight == height {
             return existing
         }
-        if let old = session {
+        let oldSession = session
+        session = nil
+        self.sessionWidth = 0
+        self.sessionHeight = 0
+        self.lastAppliedVtBitrate = 0
+        self.lastAppliedVtFps = 0
+        self.lastAppliedVtGop = 0
+        let b = self.bitrateBps
+        let f = self.fps
+        let g = self.keyframeIntervalSec
+        let codecType: CMVideoCodecType = useHevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
+        lock.unlock()
+
+        if let old = oldSession {
             VTCompressionSessionCompleteFrames(old, untilPresentationTimeStamp: .invalid)
             VTCompressionSessionInvalidate(old)
-            session = nil
-            self.sessionWidth = 0
-            self.sessionHeight = 0
         }
 
-        self.sessionWidth = width
-        self.sessionHeight = height
-        let codecType: CMVideoCodecType = useHevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
         var encoderSpec: [CFString: Any] = [
             kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: true,
         ]
@@ -601,24 +613,34 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         }
         guard status == noErr, let vt = newSession else {
             reportError("VTCompressionSessionCreate failed: \(status)")
+            lock.lock()
             return nil
         }
-        let b = self.bitrateBps
-        let f = self.fps
-        let g = self.keyframeIntervalSec
-        applyEncoderProperties(vt, bitrateBps: b, fps: f, keyframeIntervalSec: g)
+        applyInitialSessionProperties(vt)
+        applyDynamicRateProperties(vt, bitrateBps: b, fps: f, keyframeIntervalSec: g, forceApply: true)
         let prepared = VTCompressionSessionPrepareToEncodeFrames(vt)
         if prepared != noErr {
             VTCompressionSessionInvalidate(vt)
             reportError("VTCompressionSessionPrepareToEncodeFrames failed: \(prepared)")
+            lock.lock()
+            return nil
+        }
+
+        lock.lock()
+        if self.stopped {
+            lock.unlock()
+            VTCompressionSessionInvalidate(vt)
+            lock.lock()
             return nil
         }
         session = vt
+        self.sessionWidth = width
+        self.sessionHeight = height
         forceNextKeyframe = true
         return vt
     }
 
-    func applyEncoderProperties(_ vt: VTCompressionSession, bitrateBps: UInt32, fps: UInt32, keyframeIntervalSec: UInt32) {
+    func applyInitialSessionProperties(_ vt: VTCompressionSession) {
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AllowTemporalCompression, value: kCFBooleanTrue)
@@ -627,6 +649,31 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             key: kVTCompressionPropertyKey_ProfileLevel,
             value: useHevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel
         )
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ColorPrimaries, value: kCVImageBufferColorPrimaries_ITU_R_709_2)
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_TransferFunction, value: kCVImageBufferTransferFunction_ITU_R_709_2)
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_YCbCrMatrix, value: kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+        if !useHevc {
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_H264EntropyMode, value: kVTH264EntropyMode_CABAC)
+        }
+    }
+
+    func applyDynamicRateProperties(
+        _ vt: VTCompressionSession,
+        bitrateBps: UInt32,
+        fps: UInt32,
+        keyframeIntervalSec: UInt32,
+        forceApply: Bool = false
+    ) {
+        if !forceApply
+            && bitrateBps == lastAppliedVtBitrate
+            && fps == lastAppliedVtFps
+            && keyframeIntervalSec == lastAppliedVtGop
+        {
+            return
+        }
+        lastAppliedVtBitrate = bitrateBps
+        lastAppliedVtFps = fps
+        lastAppliedVtGop = keyframeIntervalSec
         // Smooth short burst window (0.25s) keeps IDRs compact for Tailscale/WAN UDP while
         // allowing subsequent P-frames to reflow crisp UI details cleanly.
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateBps))
@@ -640,16 +687,10 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: Double(keyframeIntervalSec)))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: fps * keyframeIntervalSec))
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ColorPrimaries, value: kCVImageBufferColorPrimaries_ITU_R_709_2)
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_TransferFunction, value: kCVImageBufferTransferFunction_ITU_R_709_2)
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_YCbCrMatrix, value: kCVImageBufferYCbCrMatrix_ITU_R_709_2)
         if #available(macOS 12.0, *) {
             // Relaxed QP ceiling avoids forcing 800KB+ IDR spikes on 4K desktops; P-frames reflow sharp details.
             let maxQp: Int = bitrateBps < 1_500_000 ? 46 : (bitrateBps < 3_500_000 ? 42 : (bitrateBps < 10_000_000 ? 40 : 38))
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: maxQp))
-        }
-        if !useHevc {
-            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_H264EntropyMode, value: kVTH264EntropyMode_CABAC)
         }
     }
 
@@ -856,22 +897,27 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         self.showsCursor = showsCursor
         if configChanged { enqueueConfigurationLocked() }
         let isStopped = self.stopped
+        var scheduleRateUpdate = false
+        if !isStopped && !self.rateUpdateScheduled {
+            self.rateUpdateScheduled = true
+            scheduleRateUpdate = true
+        }
         lock.unlock()
 
-        if !isStopped {
-            // Serialize VTSessionSetProperty on sampleQueue (same queue as VTCompressionSessionEncodeFrame)
-            // and never call VideoToolbox while holding self.lock, preventing AB-BA deadlock during
-            // multi-client fan-out reconcile_shared_encoder().
+        if scheduleRateUpdate {
+            // Coalesce rate updates onto sampleQueue and never call VideoToolbox while holding self.lock,
+            // preventing XPC saturation and AB-BA deadlock during multi-client fan-out.
             sampleQueue.async { [weak self] in
                 guard let self = self else { return }
                 self.lock.lock()
+                self.rateUpdateScheduled = false
                 let vt = self.stopped ? nil : self.session
                 let b = self.bitrateBps
                 let f = self.fps
                 let g = self.keyframeIntervalSec
                 self.lock.unlock()
                 if let vt = vt {
-                    self.applyEncoderProperties(vt, bitrateBps: b, fps: f, keyframeIntervalSec: g)
+                    self.applyDynamicRateProperties(vt, bitrateBps: b, fps: f, keyframeIntervalSec: g)
                 }
             }
         }
@@ -1043,9 +1089,10 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             binding: binding
         )
         let previous = configurationUpdate
+        previous?.cancel()
         configurationUpdate = Task { [weak self] in
             await previous?.value
-            guard let self, self.isActive(scStream) else { return }
+            guard !Task.isCancelled, let self, self.isActive(scStream) else { return }
             do {
                 try await scStream.updateConfiguration(cfg)
                 self.requestKeyframe()
@@ -1446,18 +1493,22 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             }
             _ = sem.wait(timeout: .now() + .seconds(4))
         }
+        let clearDone = DispatchSemaphore(value: 0)
         if !tiles.isEmpty {
-            sampleQueue.sync {
-                frames.removeAll()
-                frameSeq.removeAll()
-                previews.removeAll()
-                compositor.clearCaches()
+            sampleQueue.async {
+                self.frames.removeAll()
+                self.frameSeq.removeAll()
+                self.previews.removeAll()
+                self.compositor.clearCaches()
+                clearDone.signal()
             }
         } else {
-            sampleQueue.sync {
-                lastSingleFrame = nil
+            sampleQueue.async {
+                self.lastSingleFrame = nil
+                clearDone.signal()
             }
         }
+        _ = clearDone.wait(timeout: .now() + .milliseconds(500))
         if !tiles.isEmpty { finishAtlasStartup() }
         lock.lock()
         let oldPool = pool
@@ -1577,7 +1628,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: 46))
             }
         } else if shouldRestoreRate {
-            applyEncoderProperties(vt, bitrateBps: curBitrate, fps: curFps, keyframeIntervalSec: curGop)
+            applyDynamicRateProperties(vt, bitrateBps: curBitrate, fps: curFps, keyframeIntervalSec: curGop, forceApply: true)
         }
 
         var frameProps: [CFString: Any]? = nil

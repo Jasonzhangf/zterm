@@ -496,6 +496,7 @@ pub enum ServerEncoderReuseDecision {
 pub struct ServerEncoderReuseFacts {
     pub has_existing_encoder: bool,
     pub subscriber_count_zero: bool,
+    pub encoder_wedged: bool,
     pub workspace_matches: bool,
 }
 
@@ -511,15 +512,25 @@ pub const SERVER_ENCODER_REUSE_RULES: &[ServerEncoderReuseRule] = &[
         op: ServerEncoderReuseDecision::CreateFresh,
     },
     ServerEncoderReuseRule {
-        when: |f| f.has_existing_encoder && f.subscriber_count_zero,
+        when: |f| f.has_existing_encoder && (f.subscriber_count_zero || f.encoder_wedged),
         op: ServerEncoderReuseDecision::EvictStaleAndCreateFresh,
     },
     ServerEncoderReuseRule {
-        when: |f| f.has_existing_encoder && !f.subscriber_count_zero && f.workspace_matches,
+        when: |f| {
+            f.has_existing_encoder
+                && !f.subscriber_count_zero
+                && !f.encoder_wedged
+                && f.workspace_matches
+        },
         op: ServerEncoderReuseDecision::ReuseExisting,
     },
     ServerEncoderReuseRule {
-        when: |f| f.has_existing_encoder && !f.subscriber_count_zero && !f.workspace_matches,
+        when: |f| {
+            f.has_existing_encoder
+                && !f.subscriber_count_zero
+                && !f.encoder_wedged
+                && !f.workspace_matches
+        },
         op: ServerEncoderReuseDecision::RejectIncompatibleActiveSubscribers,
     },
 ];
@@ -537,6 +548,33 @@ pub fn decide_server_encoder_reuse(facts: ServerEncoderReuseFacts) -> ServerEnco
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn server_encoder_reuse_evicts_wedged_encoder_and_is_exhaustive() {
+        let mut seen = 0;
+        for has_existing_encoder in [false, true] {
+            for subscriber_count_zero in [false, true] {
+                for encoder_wedged in [false, true] {
+                    for workspace_matches in [false, true] {
+                        let decision = decide_server_encoder_reuse(ServerEncoderReuseFacts {
+                            has_existing_encoder,
+                            subscriber_count_zero,
+                            encoder_wedged,
+                            workspace_matches,
+                        });
+                        seen += 1;
+                        if has_existing_encoder && !subscriber_count_zero && encoder_wedged {
+                            assert_eq!(
+                                decision,
+                                ServerEncoderReuseDecision::EvictStaleAndCreateFresh
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(seen, 16);
+    }
 
     #[test]
     fn media_ontology_and_10_compiled_chips_enforce_bounds_permissions_and_cold_swap() {

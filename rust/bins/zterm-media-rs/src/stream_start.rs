@@ -1955,6 +1955,9 @@ pub(crate) async fn handle_start_v2(
     let existing_subscriber_zero = existing_capture
         .as_ref()
         .is_some_and(|c| c.subscriber_count() == 0);
+    let existing_encoder_wedged = existing_capture
+        .as_ref()
+        .is_some_and(|c| c.is_encoder_wedged());
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let existing_workspace_matches = existing_capture
         .as_ref()
@@ -1965,6 +1968,7 @@ pub(crate) async fn handle_start_v2(
         crate::ontology::ServerEncoderReuseFacts {
             has_existing_encoder: existing_capture.is_some(),
             subscriber_count_zero: existing_subscriber_zero,
+            encoder_wedged: existing_encoder_wedged,
             workspace_matches: existing_workspace_matches,
         },
     );
@@ -2007,6 +2011,13 @@ pub(crate) async fn handle_start_v2(
         crate::ontology::ServerEncoderReuseDecision::EvictStaleAndCreateFresh
         | crate::ontology::ServerEncoderReuseDecision::CreateFresh => {
             if reuse_decision == crate::ontology::ServerEncoderReuseDecision::EvictStaleAndCreateFresh {
+                if existing_encoder_wedged {
+                    tracing::warn!(
+                        ?encoder_key,
+                        subs = existing_capture.as_ref().map_or(0, |c| c.subscriber_count()),
+                        "evicting wedged hardware encoder (pending keyframe stalled >= 5s) and creating fresh encoder"
+                    );
+                }
                 let mut evicted = Vec::new();
                 if let Some(old_cap) = state.shared_encoders.lock().await.remove(&encoder_key) {
                     evicted.push(old_cap);
