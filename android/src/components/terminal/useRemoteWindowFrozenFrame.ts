@@ -29,8 +29,11 @@ export function useRemoteWindowFrozenFrame({
     };
     capture();
     if (!streaming) return;
-    const timer = window.setInterval(capture, 1500);
+    const timer = window.setInterval(capture, 5000);
     return () => window.clearInterval(timer);
   }, [available, buffer, canvasRef, targetKey, frameSize, cropped, decoded, streaming]);
+  useEffect(() => () => {
+    buffer.clearAll();
+  }, [buffer]);
   return { buffer, available };
 }

@@ -57,6 +57,8 @@ export interface RemoteWindowLockedToolbarProps {
   mode: 'floating' | 'fullscreen';
   moreContent: (tools: ReactNode) => ReactNode;
   moreOpen: boolean;
+  networkHudOpen?: boolean;
+  onToggleNetworkHud?: () => void;
   screenshotBusy: boolean;
   screenshotButtonStyle: CSSProperties;
   streamStatusText: string;
@@ -112,6 +114,8 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   mode,
   moreContent,
   moreOpen,
+  networkHudOpen = false,
+  onToggleNetworkHud,
   screenshotBusy,
   screenshotButtonStyle,
   streamStatusText,
@@ -279,6 +283,20 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
     ...(inWorkspaceHeader ? { minHeight: 36, height: 36 } : {}) } : {};
   const tools = (
     <>
+      {mode === 'fullscreen' && onToggleNetworkHud ? (
+        <AmbientButton variant="quickbar"
+          type="button"
+          data-no-drag="true"
+          data-testid="remote-window-network-hud-toggle"
+          aria-label={networkHudOpen ? '隐藏网络状态浮窗' : '显示网络状态浮窗'}
+          aria-pressed={networkHudOpen}
+          onClick={onToggleNetworkHud}
+          style={networkHudOpen ? styles.headerModeButtonActive : styles.headerModeButton}
+          title={networkHudOpen ? '隐藏网络状态浮窗' : '显示网络状态浮窗'}
+        >
+          网络
+        </AmbientButton>
+      ) : null}
       {mode === 'fullscreen' ? (
         <AmbientButton variant="quickbar" type="button" data-testid="remote-window-floating-toggle" aria-label="打开浮窗" onClick={onShrink} style={styles.headerModeButton} title="打开浮窗（应用最小化时保持前台悬浮）">
           浮窗
@@ -398,9 +416,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
     pointerEvents: 'auto',
     borderRadius: 999,
     border: '1px solid var(--zterm-panel-border)',
-    background: 'color-mix(in srgb, var(--zterm-panel-bg) 94%, transparent)',
-    backdropFilter: 'blur(16px)',
-    WebkitBackdropFilter: 'blur(16px)',
+    background: 'var(--zterm-panel-bg)',
     padding: iconCorners ? '3px 0' : '3px 6px',
   };
   const tabStrip = workspaceTabs ? (

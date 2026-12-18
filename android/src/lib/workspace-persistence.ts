@@ -1,5 +1,6 @@
 import {
   createDefaultWorkspaceState,
+  decideRow,
   distributeEvenPaneSizes,
   sessionSemanticOwnersMatch,
   type SplitTreeNode,
@@ -17,10 +18,12 @@ import {
   type WorkspaceContent,
 } from './types';
 import { getBrowserStorage } from './browser-storage';
-import { QUAD_PANE_COUNT } from './workspace-split-tree';
+import type { LocalSyncedLayoutBinding } from '@zterm/shared/workspace/synced-layout';
+import { MAX_QUAD_PANES, QUAD_PANE_COUNT } from './workspace-split-tree';
 
 const WORKSPACE_BOOK_STORAGE_KEY = 'zterm:workspace-book';
 const NAMED_LAYOUTS_KEY = 'zterm:workspace-layouts:v1';
+const LAYOUT_SYNC_BINDINGS_KEY = 'zterm:workspace-layout-sync-bindings:v1';
 
 function readNamedLayouts(): Map<string, AndroidWorkspaceState> {
   const raw = getBrowserStorage()?.getItem(NAMED_LAYOUTS_KEY);
@@ -63,6 +66,83 @@ export function listWorkspaceLayouts(): string[] {
   return [...readNamedLayouts().keys()];
 }
 
+export function renameWorkspaceLayout(oldName: string, newName: string): void {
+  const from = oldName.trim();
+  const to = newName.trim();
+  if (!from || !to) throw new Error('请输入有效的布局名称');
+  const storage = getBrowserStorage();
+  if (!storage) throw new Error('当前设备无法修改布局');
+  const layouts = readNamedLayouts();
+  const target = layouts.get(from);
+  if (!target) throw new Error(`未找到布局：${from}`);
+  if (from === to) return;
+  if (layouts.has(to)) throw new Error(`已存在同名布局：${to}`);
+  const next = new Map<string, AndroidWorkspaceState>();
+  for (const [k, v] of layouts.entries()) {
+    next.set(k === from ? to : k, v);
+  }
+  storage.setItem(NAMED_LAYOUTS_KEY, JSON.stringify([...next]));
+  renameWorkspaceLayoutSyncBinding(from, to);
+}
+
+export function deleteWorkspaceLayout(name: string): boolean {
+  const key = name.trim();
+  if (!key) return false;
+  const storage = getBrowserStorage();
+  if (!storage) throw new Error('当前设备无法删除布局');
+  const layouts = readNamedLayouts();
+  if (!layouts.delete(key)) return false;
+  storage.setItem(NAMED_LAYOUTS_KEY, JSON.stringify([...layouts]));
+  deleteWorkspaceLayoutSyncBinding(key);
+  return true;
+}
+
+export function readWorkspaceLayoutSyncBindings(): Record<string, LocalSyncedLayoutBinding> {
+  const raw = getBrowserStorage()?.getItem(LAYOUT_SYNC_BINDINGS_KEY);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as Record<string, LocalSyncedLayoutBinding>;
+  } catch {
+    return {};
+  }
+}
+
+export function upsertWorkspaceLayoutSyncBinding(
+  layoutName: string,
+  binding: LocalSyncedLayoutBinding,
+): void {
+  const key = layoutName.trim();
+  const storage = getBrowserStorage();
+  if (!key || !storage) return;
+  const all = readWorkspaceLayoutSyncBindings();
+  all[key] = binding;
+  storage.setItem(LAYOUT_SYNC_BINDINGS_KEY, JSON.stringify(all));
+}
+
+export function deleteWorkspaceLayoutSyncBinding(layoutName: string): void {
+  const key = layoutName.trim();
+  const storage = getBrowserStorage();
+  if (!key || !storage) return;
+  const all = readWorkspaceLayoutSyncBindings();
+  if (!(key in all)) return;
+  delete all[key];
+  storage.setItem(LAYOUT_SYNC_BINDINGS_KEY, JSON.stringify(all));
+}
+
+export function renameWorkspaceLayoutSyncBinding(oldName: string, newName: string): void {
+  const from = oldName.trim();
+  const to = newName.trim();
+  const storage = getBrowserStorage();
+  if (!from || !to || from === to || !storage) return;
+  const all = readWorkspaceLayoutSyncBindings();
+  if (!(from in all)) return;
+  all[to] = all[from];
+  delete all[from];
+  storage.setItem(LAYOUT_SYNC_BINDINGS_KEY, JSON.stringify(all));
+}
+
 type StreamContent = Exclude<WorkspaceContent, { kind: 'tui' }>;
 
 
@@ -74,15 +154,137 @@ export function workspaceStreamMetadata(value: Pick<StreamContent, 'title' | 'ap
   };
 }
 
+function stripHostPort(value: string): string {
+  const trimmed = value.trim();
+  const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(trimmed);
+  if (bracketed?.[1]) return bracketed[1];
+  const hostPort = /^([^:]+):(\d+)$/.exec(trimmed);
+  return hostPort?.[1] ? hostPort[1] : trimmed;
+}
+
+function extractConnectionRefTokens(ref: string): {
+  canonicalTokens: ReadonlySet<string>;
+  endpointTokens: ReadonlySet<string>;
+} {
+  const canonicalTokens = new Set<string>([ref]);
+  const endpointTokens = new Set<string>([ref, stripHostPort(ref)]);
+  if (ref.startsWith('relay-device:')) {
+    const rest = ref.slice('relay-device:'.length).trim();
+    const colon = rest.indexOf(':');
+    const deviceId = (colon >= 0 ? rest.slice(0, colon) : rest).trim();
+    const remainder = (colon >= 0 ? rest.slice(colon + 1) : '').trim();
+    if (deviceId) canonicalTokens.add(deviceId);
+    if (remainder) {
+      canonicalTokens.add(remainder);
+      endpointTokens.add(remainder);
+      endpointTokens.add(stripHostPort(remainder));
+    }
+  } else if (ref.startsWith('bridge-preset:')) {
+    const rest = ref.slice('bridge-preset:'.length).trim();
+    const daemonIdx = rest.indexOf('::daemon:');
+    const endpointPart = (daemonIdx >= 0 ? rest.slice(0, daemonIdx) : rest).trim();
+    const daemonId = daemonIdx >= 0 ? rest.slice(daemonIdx + '::daemon:'.length).trim() : '';
+    if (daemonId) canonicalTokens.add(daemonId);
+    if (endpointPart) {
+      canonicalTokens.add(endpointPart);
+      endpointTokens.add(endpointPart);
+      endpointTokens.add(stripHostPort(endpointPart));
+    }
+    if (rest && rest !== endpointPart) {
+      canonicalTokens.add(rest);
+      endpointTokens.add(rest);
+    }
+  }
+  return { canonicalTokens, endpointTokens };
+}
+
+// @table:decisions object=SyncedWindowGroupSync module=workspace_persistence
+const WORKSPACE_HOST_RESOLUTION_ROWS = [
+  { tier: 'id', matched: true },
+  { tier: 'canonical', matched: true },
+  { tier: 'endpoint', matched: true },
+  { tier: 'none', matched: null },
+] as const;
+
+/** Resolves a persisted workspace connectionRef to its live Host record across id, canonical IDs, and endpoint IPs. */
+export function resolveWorkspaceHostByConnectionRef(
+  hosts: readonly Host[],
+  connectionRef: string | undefined,
+): Host | undefined {
+  const ref = connectionRef?.trim();
+  if (!ref || hosts.length === 0) return undefined;
+  const { canonicalTokens, endpointTokens } = extractConnectionRefTokens(ref);
+  const byId = hosts.find((host) => host.id.trim() === ref);
+  const canonicalMatches = hosts.filter((host) => {
+    const ids = [host.daemonHostId?.trim(), host.relayHostId?.trim(), host.relayDeviceId?.trim()];
+    return ids.some((id) => Boolean(id && canonicalTokens.has(id)));
+  });
+  const endpointMatches = hosts.filter((host) => {
+    const bridgeHost = host.bridgeHost?.trim() || '';
+    const bridgeEndpoint = bridgeHost && host.bridgePort ? `${bridgeHost}:${host.bridgePort}` : '';
+    const candidateHosts = [
+      bridgeHost,
+      bridgeEndpoint,
+      host.tailscaleHost?.trim() || '',
+      host.ipv4Host?.trim() || '',
+      host.ipv6Host?.trim() || '',
+      ...(host.relayEndpointCandidates ?? []).flatMap((candidate) => {
+        const ch = candidate.host?.trim() || '';
+        return ch ? [ch, candidate.port ? `${ch}:${candidate.port}` : ''] : [];
+      }),
+    ].filter(Boolean);
+    return candidateHosts.some((item) => endpointTokens.has(item) || endpointTokens.has(stripHostPort(item)));
+  });
+  const matchedByTier = {
+    id: Boolean(byId),
+    canonical: canonicalMatches.length === 1,
+    endpoint: endpointMatches.length === 1,
+    none: true,
+  } as const;
+  const decision = decideRow(
+    WORKSPACE_HOST_RESOLUTION_ROWS,
+    (row) => row.matched === null || matchedByTier[row.tier],
+    'ordered',
+  );
+  switch (decision.tier) {
+    case 'id':
+      return byId;
+    case 'canonical':
+      return canonicalMatches[0];
+    case 'endpoint':
+      return endpointMatches[0];
+    case 'none':
+      return undefined;
+  }
+}
+
 export function workspaceStreamHost(hosts: readonly Host[], session: Session) {
   const matches = hosts.filter(host => sessionSemanticOwnersMatch(host, session));
   return matches.find(host => host.id === session.hostId) ?? (matches.length === 1 ? matches[0] : undefined);
 }
 
 export function workspaceStreamSelection(
-  connectionRef: string, target: RemoteWindowStreamTargetManifest, kind: StreamContent['kind'],
+  connectionRef: string,
+  target: RemoteWindowStreamTargetManifest,
+  kind: StreamContent['kind'],
+  options?: { streamIsolation?: 'solo' },
 ): StreamContent {
-  return { kind, connectionRef, targetRef: target.streamTargetId, ...workspaceStreamMetadata(target.videoTarget) };
+  const adapted = target.adaptedAppTarget;
+  return {
+    kind,
+    connectionRef,
+    targetRef: target.streamTargetId,
+    ...workspaceStreamMetadata(target.videoTarget),
+    ...(adapted
+      ? {
+          adaptedAppRef: adapted.streamTargetId,
+          ...(adapted.videoTarget.appBundleId?.trim() ? { adaptedAppBundleId: adapted.videoTarget.appBundleId.trim() } : {}),
+          ...(adapted.videoTarget.ownerName?.trim() ? { adaptedAppOwnerName: adapted.videoTarget.ownerName.trim() } : {}),
+          ...(adapted.videoTarget.title?.trim() ? { adaptedAppTitle: adapted.videoTarget.title.trim() } : {}),
+        }
+      : {}),
+    ...(options?.streamIsolation === 'solo' ? { streamIsolation: 'solo' as const } : {}),
+  };
 }
 
 function normalizeWorkspaceContent(input: unknown): WorkspaceContent {
@@ -94,8 +296,21 @@ function normalizeWorkspaceContent(input: unknown): WorkspaceContent {
   if ((value.kind === 'stream' || value.kind === 'host-browser')
     && typeof value.connectionRef === 'string' && value.connectionRef.trim()
     && typeof value.targetRef === 'string' && value.targetRef.trim()) {
-    return { kind: value.kind, connectionRef: value.connectionRef.trim(), targetRef: value.targetRef.trim(),
-      ...workspaceStreamMetadata(value) };
+    const adaptedAppRef = typeof value.adaptedAppRef === 'string' && value.adaptedAppRef.trim() ? value.adaptedAppRef.trim() : undefined;
+    const adaptedAppBundleId = typeof value.adaptedAppBundleId === 'string' && value.adaptedAppBundleId.trim() ? value.adaptedAppBundleId.trim() : undefined;
+    const adaptedAppOwnerName = typeof value.adaptedAppOwnerName === 'string' && value.adaptedAppOwnerName.trim() ? value.adaptedAppOwnerName.trim() : undefined;
+    const adaptedAppTitle = typeof value.adaptedAppTitle === 'string' && value.adaptedAppTitle.trim() ? value.adaptedAppTitle.trim() : undefined;
+    return {
+      kind: value.kind,
+      connectionRef: value.connectionRef.trim(),
+      targetRef: value.targetRef.trim(),
+      ...workspaceStreamMetadata(value),
+      ...(adaptedAppRef ? { adaptedAppRef } : {}),
+      ...(adaptedAppBundleId ? { adaptedAppBundleId } : {}),
+      ...(adaptedAppOwnerName ? { adaptedAppOwnerName } : {}),
+      ...(adaptedAppTitle ? { adaptedAppTitle } : {}),
+      ...(value.streamIsolation === 'solo' ? { streamIsolation: 'solo' as const } : {}),
+    };
   }
   throw new Error('workspace content has an invalid kind or stable reference');
 }
@@ -217,8 +432,9 @@ export function normalizeAndroidWorkspaceState(input: unknown): AndroidWorkspace
     : normalizedPanes[0].id;
   if (candidate.quadLayout !== undefined) {
     if ((candidate.quadLayout !== 'left' && candidate.quadLayout !== 'bottom')
-      || panes.length !== QUAD_PANE_COUNT || new Set(panes.map(pane => pane.id)).size !== QUAD_PANE_COUNT) {
-      throw new Error('workspace quad layout requires four unique slots and a supported orientation');
+      || panes.length < QUAD_PANE_COUNT || panes.length > MAX_QUAD_PANES
+      || new Set(panes.map(pane => pane.id)).size !== panes.length) {
+      throw new Error(`workspace quad layout requires ${QUAD_PANE_COUNT} to ${MAX_QUAD_PANES} unique slots and a supported orientation`);
     }
     return { panes: normalizedPanes, activePaneId, quadLayout: candidate.quadLayout };
   }

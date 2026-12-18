@@ -7,7 +7,10 @@ import {
 } from '@zterm/shared';
 import { createMacPermissionChecklistAdapter } from '../lib/mac-permission-checklist';
 import { MacAppShell } from './MacAppShell';
-import { resolveMacRendererWindowId } from './window/window-id';
+import {
+  resolveMacRendererWindowDisplayContext,
+  resolveMacRendererWindowId,
+} from './window/window-id';
 
 interface ErrorBoundaryState {
   error: Error | null;
@@ -66,6 +69,7 @@ export function MacDesktopApp() {
   const { hosts, isLoaded, addHost, updateHost } = useHostStorage();
   const { settings, setSettings } = useBridgeSettingsStorage();
   const windowId = resolveMacRendererWindowId(globalThis.window.location);
+  const displayContext = resolveMacRendererWindowDisplayContext(globalThis.window.location);
   const permissionAdapter = useMemo(() => createMacPermissionChecklistAdapter(), []);
   const permissionChecklist = usePermissionChecklist(permissionAdapter);
 
@@ -73,6 +77,7 @@ export function MacDesktopApp() {
     <MacErrorBoundary>
       <MacAppShell
         windowId={windowId}
+        initialDisplayLayout={displayContext.layoutPreset}
         hosts={hosts}
         isLoaded={isLoaded}
         bridgeSettings={settings}

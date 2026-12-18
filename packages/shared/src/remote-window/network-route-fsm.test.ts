@@ -36,7 +36,7 @@ describe('network-route-fsm operator', () => {
     expect(r2.plan?.iceTransportPolicy).toBe('all');
   });
 
-  it('only falls back to FALLBACK_RELAY after 3 direct ICE failures and always records enteredStateAtMs', () => {
+  it('only falls back to FALLBACK_RELAY after 2 direct ICE failures and always records enteredStateAtMs', () => {
     let mem = createInitialNetworkRouteMemory('auto', 1_000);
     mem = applyNetworkRouteEvent(mem, { type: 'USER_START' }, { nowMs: 1_000 }).memory;
 
@@ -46,13 +46,9 @@ describe('network-route-fsm operator', () => {
     expect(f1.plan?.reconnectControlTransport).toBe(true);
 
     const f2 = applyNetworkRouteEvent(f1.memory, { type: 'ICE_FAILED' }, { nowMs: 4_000 });
-    expect(f2.plan?.nextState).toBe('PROBING_DIRECT_FIRST');
-    expect(f2.plan?.iceTransportPolicy).toBe('all');
-
-    const f3 = applyNetworkRouteEvent(f2.memory, { type: 'ICE_FAILED' }, { nowMs: 6_000 });
-    expect(f3.plan?.nextState).toBe('FALLBACK_RELAY');
-    expect(f3.plan?.iceTransportPolicy).toBe('relay');
-    expect(f3.memory.enteredStateAtMs).toBe(6_000);
+    expect(f2.plan?.nextState).toBe('FALLBACK_RELAY');
+    expect(f2.plan?.iceTransportPolicy).toBe('relay');
+    expect(f2.memory.enteredStateAtMs).toBe(4_000);
   });
 
   it('auto-recovers from FALLBACK_RELAY after 30s without requiring manual diagnostics, and confirms good direct switch', () => {
@@ -79,10 +75,19 @@ describe('network-route-fsm operator', () => {
     expect(keepAlive.plan?.nextState).toBe('FALLBACK_RELAY');
     expect(keepAlive.plan?.restartStream).toBe(false);
 
-    // Only when Relay media stalls (bandwidthBps === 0) after 30s does it probe direct
-    const rec = applyNetworkRouteEvent(
+    // Static VFR screen on Relay (bandwidthBps: 0, mediaStalled: false) after 30s+ stays alive!
+    const staticRelay = applyNetworkRouteEvent(
       keepAlive.memory,
-      { type: 'TELEMETRY_SAMPLE', rttMs: 90, lossPct: 2, bandwidthBps: 0, routeDegraded: true },
+      { type: 'TELEMETRY_SAMPLE', rttMs: 90, lossPct: 0, bandwidthBps: 0, routeDegraded: false, mediaStalled: false },
+      { nowMs: 2_000 + NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS + 500 },
+    );
+    expect(staticRelay.plan?.nextState).toBe('FALLBACK_RELAY');
+    expect(staticRelay.plan?.restartStream).toBe(false);
+
+    // Only when Relay media stalls (bandwidthBps === 0 && mediaStalled === true) after 30s does it probe direct
+    const rec = applyNetworkRouteEvent(
+      staticRelay.memory,
+      { type: 'TELEMETRY_SAMPLE', rttMs: 90, lossPct: 2, bandwidthBps: 0, routeDegraded: true, mediaStalled: true },
       { nowMs: 2_000 + NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS + 1_000 },
     );
     expect(rec.plan?.nextState).toBe('RECOVERY_PROBING');

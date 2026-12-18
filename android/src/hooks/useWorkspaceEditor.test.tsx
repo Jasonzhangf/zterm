@@ -331,3 +331,26 @@ it('explains back while a host acknowledgement is outstanding', async () => {
   await act(async () => release());
   expect(commit).toHaveBeenCalledOnce();
 });
+
+it('binds a 5th pane slot (第 5 格) in overview without throwing and applies cleanly', () => {
+  const panes = [0, 1, 2, 3].map(i => ({
+    id: 'p' + i,
+    size: 0.25,
+    activeTabId: 't' + i,
+    tabs: [{ id: 't' + i, sessionId: 's' + i }],
+  }));
+  const empty5 = { id: 'p4', size: 0.2, activeTabId: '', tabs: [] };
+  const layout5 = { quadLayout: 'bottom' as const, activePaneId: 'p0', panes: [...panes.map(p => ({ ...p, size: 0.2 })), empty5] };
+  const commit = vi.fn();
+  const { result } = renderHook(() => useWorkspaceEditor({ ...page, layout: panesToLayout(panes) }, commit));
+  function panesToLayout(base: typeof panes) {
+    return { quadLayout: 'bottom' as const, activePaneId: 'p0', panes: base };
+  }
+  act(() => result.current.send('choose', { page: { ...page, layout: layout5 }, pane: 'p4' }));
+  act(() => result.current.send('bind', { content: { kind: 'tui', sessionId: 's4', connectionRef: 'hostA' } }));
+  expect(result.current.editor?.pane).toBeUndefined();
+  expect(result.current.editor?.layout.panes[4].tabs[0].sessionId).toBe('s4');
+  act(() => result.current.send('apply'));
+  expect(commit).toHaveBeenCalledOnce();
+  expect(commit.mock.calls[0][0].panes).toHaveLength(5);
+});

@@ -91,6 +91,7 @@ export function useSessionProviderCoreAssemblies(
     fileTransferMessageRuntimeRef,
     imagePasteWaiterRuntimeRef,
     remoteWindowMessageRuntimeRef,
+    remoteWindowReceiverRuntimeRef,
     handleSocketConnectedBaselineRef,
     finalizeSocketFailureBaselineRef,
     handleSocketServerMessageRef,
@@ -324,6 +325,7 @@ export function useSessionProviderCoreAssemblies(
     sessionTerminalReadyTimeoutMs: SESSION_TERMINAL_READY_TIMEOUT_MS,
     onSessionTransportTeardown: (sessionId, reason) => {
       remoteWindowMessageRuntimeRef.current?.teardownTransport(sessionId, reason);
+      remoteWindowReceiverRuntimeRef.current?.abortPendingSetups?.(reason, sessionId);
     },
     refreshHostForReconnect: options.latestSessionHostsRef
       ? (host) => mergeHostWithLatestProjection(host, options.latestSessionHostsRef?.current || [])

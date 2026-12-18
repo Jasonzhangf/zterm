@@ -334,6 +334,7 @@ describe('TerminalPage portrait session drawer', () => {
 
   it.each([true, false])('promotes a browser without forwarding the selection tap, atlas=%s', async atlas => {
     const change = vi.fn();
+    const exit = vi.fn();
     const host = { id: 'host', daemonHostId: 'studio' };
     const targets = ['app', 'browser'].map((streamTargetId, index) => ({
       streamTargetId, workspaceAtlas: atlas, workspaceAtlasSlots: atlas,
@@ -353,7 +354,10 @@ describe('TerminalPage portrait session drawer', () => {
       workspaceLayout={{ activePaneId, panes, quadLayout: 'bottom' }} onWorkspaceLayoutChange={change}
       workspaceHosts={[host as Host]} workspaceControls={[{ ...host, id: 'ctl', state: 'connected' } as Session]}
       onRequestRemoteWindowTargets={request as never} onRequestRemoteWindowStreamStart={start}
-      renderRemoteWindow={props => <div data-testid="receiver">{props.workspaceAtlasFocus ?? props.pendingStreamLaunchIntent?.target.streamTargetId}</div>}
+      onWorkspaceExit={exit}
+      renderRemoteWindow={props => <button type="button" data-testid="receiver" onClick={props.onExplicitClose}>
+        {props.workspaceAtlasFocus ?? props.pendingStreamLaunchIntent?.target.streamTargetId}
+      </button>}
       sessions={[]} activeSession={null} sessionGroups={[]} onSwitchSession={vi.fn()} onMoveSession={vi.fn()}
       onRenameSession={vi.fn()} onCloseSession={vi.fn()} onOpenConnections={vi.fn()}
       onOpenQuickTabPicker={vi.fn()} onResize={vi.fn()} onTerminalInput={vi.fn()}
@@ -376,6 +380,10 @@ describe('TerminalPage portrait session drawer', () => {
     await verify('app', 'browser');
     if (atlas) expect(request).toHaveBeenCalledOnce();
     expect(start).not.toHaveBeenCalled();
+    change.mockClear();
+    fireEvent.click(screen.getByTestId('receiver'));
+    expect(exit).toHaveBeenCalledOnce();
+    expect(change).not.toHaveBeenCalled();
   });
 
   it('keeps a restored Chrome split unobstructed when the remote TUI directory arrives', () => {

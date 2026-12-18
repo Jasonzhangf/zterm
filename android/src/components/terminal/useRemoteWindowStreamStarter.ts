@@ -56,6 +56,10 @@ import {
   type SurfaceSize,
 } from './remote-window-overlay-helpers';
 import {
+  extractRemoteWindowUnlockPromptFromError,
+  type RemoteWindowHostUnlockState,
+} from './RemoteWindowHostUnlockCard';
+import {
   resolveUnifiedStreamCanvasProfile,
   type RemoteWindowFontScalePreset,
 } from './remote-window-canvas-profile';
@@ -160,6 +164,7 @@ export interface UseRemoteWindowStreamStarterOptions {
   setReceiverStartupTelemetry: Dispatch<SetStateAction<RemoteWindowReceiverStartupTelemetry | null>>;
   setStreamCapability: Dispatch<SetStateAction<RemoteWindowStreamCapabilityTelemetry | null>>;
   setCanvasLayout: Dispatch<SetStateAction<RemoteWindowCanvasLayoutV1 | null>>;
+  onUnlockRequired?: (prompt: Omit<RemoteWindowHostUnlockState, 'pending' | 'feedback'>) => void;
 }
 
 /**
@@ -224,6 +229,7 @@ export function useRemoteWindowStreamStarter({
   setReceiverStartupTelemetry,
   setStreamCapability,
   setCanvasLayout,
+  onUnlockRequired,
 }: UseRemoteWindowStreamStarterOptions) {
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -257,11 +263,20 @@ export function useRemoteWindowStreamStarter({
         embeddedFullscreen,
       },
     );
+    const retryStuckCleanup =
+      directLaunch
+      && !takeover
+      && admissionIntent.admissionEventKind !== 'SWITCH_TARGET'
+      && isTargetLocked
+      && Boolean(state.streamFsm)
+      && (state.streamFsm!.state === 'STOPPING' || state.streamFsm!.state === 'CLEANUP_PENDING');
     const admission = admitRemoteWindowStreamStart(
       state,
       admissionIntent.admissionEventKind === 'SWITCH_TARGET'
         ? { type: 'SWITCH_TARGET', targetId: target.streamTargetId, streamId: focusStreamId }
-        : { type: 'START_STREAM', targetId: target.streamTargetId, streamId: focusStreamId, takeover },
+        : retryStuckCleanup
+          ? { type: 'RETRY', targetId: target.streamTargetId, streamId: focusStreamId }
+          : { type: 'START_STREAM', targetId: target.streamTargetId, streamId: focusStreamId, takeover },
     );
     if (admission.refusedReason) return { refusedReason: admission.refusedReason };
     // Only shared admission transfers ownership of in-flight stream settlement.
@@ -618,6 +633,10 @@ export function useRemoteWindowStreamStarter({
         );
         if (settlementAction === 'ignore-stale-rejection') {
           return;
+        }
+        const unlockPrompt = extractRemoteWindowUnlockPromptFromError(error);
+        if (unlockPrompt) {
+          onUnlockRequired?.(unlockPrompt);
         }
         if (handoff && (
           settlementAction === 'downgrade-handoff-to-direct-failure'

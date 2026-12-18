@@ -28,10 +28,42 @@ import type {
   MacRemoteWindowSessionSnapshot,
 } from './MacRemoteWindowClient';
 
+export function MacStreamPlaybackControls({
+  phase,
+  streamId,
+  hasActiveTarget,
+  error,
+  onStopStream,
+  onStartStream,
+}: {
+  phase: MacRemoteWindowSessionSnapshot['phase'];
+  streamId: string | null;
+  hasActiveTarget: boolean;
+  error: string;
+  onStopStream?: () => void;
+  onStartStream?: () => void;
+}) {
+  return (
+    <>
+      {onStopStream && streamId && (
+        <button type="button" className="mac-secondary-button" disabled={phase === 'stopping'} onClick={onStopStream}>
+          {phase === 'cleanup-pending' ? '重试停止' : '停止串流'}
+        </button>
+      )}
+      {onStartStream && hasActiveTarget && (phase === 'stopped' || phase === 'cleanup-pending' || phase === 'error') && (
+        <button type="button" className="mac-secondary-button" onClick={onStartStream}>
+          {phase === 'stopped' ? '开始串流' : '重新串流'}
+        </button>
+      )}
+      {phase === 'cleanup-pending' && error && <p role="status">{error}</p>}
+    </>
+  );
+}
+
 const SELECT_STYLE: CSSProperties = {
-  background: '#1f2937',
-  color: '#f3f4f6',
-  border: '1px solid #374151',
+  background: 'var(--shell-panelBg)',
+  color: 'var(--shell-panelText)',
+  border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 36%, transparent)',
   borderRadius: 6,
   padding: '3px 6px',
 };
@@ -45,9 +77,9 @@ const ROW_STYLE: CSSProperties = {
 
 function toggleStyle(active: boolean): CSSProperties {
   return {
-    background: active ? 'rgba(226, 232, 240, 0.09)' : 'transparent',
-    color: active ? '#f1f5f9' : '#9ca3af',
-    borderColor: active ? 'rgba(226, 232, 240, 0.34)' : 'rgba(148, 163, 184, 0.2)',
+    background: active ? 'var(--shell-panelActive)' : 'transparent',
+    color: active ? 'var(--shell-panelActiveText)' : 'var(--shell-panelMuted)',
+    borderColor: active ? 'currentColor' : 'color-mix(in srgb, var(--shell-panelMuted) 30%, transparent)',
   };
 }
 
@@ -149,28 +181,28 @@ export function MacRemoteWindowControlCenter({
       data-testid="mac-remote-window-network-menu"
       style={{
         width: 310,
-        background: 'rgba(17, 24, 39, 0.98)',
-        border: '1px solid rgba(255,255,255,0.16)',
+        background: 'var(--shell-panelSurface)',
+        color: 'var(--shell-panelText)',
+        border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
         borderRadius: 12,
         padding: 12,
         display: 'flex',
         flexDirection: 'column',
         gap: 10,
-        boxShadow: '0 16px 40px rgba(0,0,0,0.55)',
+        boxShadow: '0 16px 40px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
         ...style,
       }}
     >
       <strong style={{ fontSize: 13 }}>控制中心（画质 · 网络 · 工具）</strong>
 
-      {onStopStream && snapshot.streamId && (
-        <button type="button" className="mac-secondary-button" disabled={snapshot.phase === 'stopping'} onClick={onStopStream}>
-          {snapshot.phase === 'cleanup-pending' ? '重试停止' : '停止串流'}
-        </button>
-      )}
-      {onStartStream && snapshot.phase === 'stopped' && snapshot.activeTarget && (
-        <button type="button" className="mac-secondary-button" onClick={onStartStream}>开始串流</button>
-      )}
-      {snapshot.phase === 'cleanup-pending' && <p role="status">{snapshot.error}</p>}
+      <MacStreamPlaybackControls
+        phase={snapshot.phase}
+        streamId={snapshot.streamId}
+        hasActiveTarget={Boolean(snapshot.activeTarget)}
+        error={snapshot.error}
+        onStopStream={onStopStream}
+        onStartStream={onStartStream}
+      />
 
       <label style={ROW_STYLE}>
         <span>画质预设（保持原生分辨率）</span>
@@ -313,8 +345,8 @@ export function MacRemoteWindowControlCenter({
       </label>
 
       {onStageRelayout || onStageFontScaleChange ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: '#cbd5e1' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: 'var(--shell-panelMuted)' }}>
             <span>全局 APP 排布（10:12 · 服务器同步）</span>
             {onStageRelayout ? (
               <button
@@ -353,7 +385,7 @@ export function MacRemoteWindowControlCenter({
                 })}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
-                <span style={{ color: '#94a3b8', flexShrink: 0 }}>像素</span>
+                <span style={{ color: 'var(--shell-panelMuted)', flexShrink: 0 }}>像素</span>
                 <input
                   type="number"
                   min={240}
@@ -393,7 +425,7 @@ export function MacRemoteWindowControlCenter({
         </div>
       ) : null}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 8 }}>
         {(() => {
           const diag = formatAbrDiagnosisSummary(netStats);
           return (
@@ -405,8 +437,8 @@ export function MacRemoteWindowControlCenter({
                 gap: 3,
                 padding: '6px 8px',
                 borderRadius: 8,
-                background: 'rgba(15, 23, 42, 0.72)',
-                border: '1px solid rgba(148, 163, 184, 0.16)',
+                background: 'var(--shell-panelBg)',
+                border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)',
                 fontSize: 11,
               }}
             >
@@ -470,8 +502,8 @@ export function MacRemoteWindowControlCenter({
                 style={{
                   padding: '5px 7px',
                   borderRadius: 6,
-                  background: 'rgba(15, 23, 42, 0.55)',
-                  border: '1px solid rgba(148, 163, 184, 0.14)',
+                  background: 'var(--shell-panelBg)',
+                  border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 2,
@@ -557,7 +589,7 @@ export function MacRemoteWindowControlCenter({
         </>
       ) : null}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 8 }}>
         <button type="button" className="mac-secondary-button" onClick={onToggleDisplayMode}>
           {displayMode === 'fit' ? '窗口：适应' : '窗口：铺满'}
         </button>
@@ -582,9 +614,11 @@ export function MacRemoteWindowControlCenter({
             <MinimalIcon name="file-transfer" size={13} /> 文件传输
           </button>
         ) : null}
-        <button type="button" className="mac-secondary-button" onClick={onRefreshTargets}>
-          刷新目标
-        </button>
+        {!compact ? (
+          <button type="button" className="mac-secondary-button" onClick={onRefreshTargets}>
+            刷新目标
+          </button>
+        ) : null}
       </div>
     </div>
   );

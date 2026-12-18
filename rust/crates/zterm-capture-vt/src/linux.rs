@@ -1,9 +1,15 @@
+use crate::linux_capture_plan::{
+    ffmpeg_devices_supports_x11grab, find_next_start_code, parse_xdpyinfo_geometry,
+    parse_xrandr_monitors, resolve_desktop_capture_region, should_respawn_ffmpeg_for_abr,
+    LinuxCaptureRegion, LinuxMonitor,
+};
 use crate::{CaptureConfig, EncodedFrame, LatestFrameSlot, APP_WINDOW_CAPTURE_AVAILABLE};
 use bytes::Bytes;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 struct LinuxCaptureInner {
@@ -12,8 +18,15 @@ struct LinuxCaptureInner {
     subscribers: Mutex<Vec<Arc<LatestFrameSlot>>>,
     last_keyframe: Mutex<Option<EncodedFrame>>,
     last_error: Mutex<Option<String>>,
+    last_respawn: Mutex<Instant>,
     stop_flag: AtomicBool,
     child: Mutex<Option<Child>>,
+    lan_subscribers: AtomicUsize,
+    applied_bitrate_bps: AtomicU32,
+    applied_fps: AtomicU32,
+    applied_sampling_scale_pct: AtomicU32,
+    ceiling_bitrate_bps: AtomicU32,
+    ceiling_fps: AtomicU32,
 }
 
 pub struct CaptureVtSession {
@@ -24,24 +37,157 @@ pub struct CaptureVtSession {
 unsafe impl Send for CaptureVtSession {}
 unsafe impl Sync for CaptureVtSession {}
 
-fn display_env() -> String {
-    std::env::var("DISPLAY")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| ":99".to_string())
+static MANAGED_XVFB: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
+static X11_FFMPEG_BIN: OnceLock<String> = OnceLock::new();
+
+fn resolve_x11_ffmpeg_bin() -> &'static str {
+    X11_FFMPEG_BIN.get_or_init(|| {
+        let mut candidates: Vec<String> = Vec::new();
+        if let Ok(env_bin) = std::env::var("ZTERM_FFMPEG_BIN") {
+            let trimmed = env_bin.trim();
+            if !trimmed.is_empty() {
+                candidates.push(trimmed.to_string());
+            }
+        }
+        candidates.extend([
+            "/usr/bin/ffmpeg".to_string(),
+            "ffmpeg".to_string(),
+            "/usr/local/bin/ffmpeg".to_string(),
+        ]);
+        for cand in candidates {
+            if let Ok(out) = Command::new(&cand).args(["-hide_banner", "-devices"]).output() {
+                let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+                text.push('\n');
+                text.push_str(&String::from_utf8_lossy(&out.stderr));
+                if ffmpeg_devices_supports_x11grab(&text) {
+                    return cand;
+                }
+            }
+        }
+        "ffmpeg".to_string()
+    })
 }
 
-fn xdotool(display: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new("xdotool").env("DISPLAY", display).args(args).output().ok()?;
-    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+fn command_in_path(bin: &str) -> bool {
+    let Some(paths) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&paths).any(|dir| dir.join(bin).is_file())
+}
+
+fn ensure_managed_xvfb() -> Option<String> {
+    if Path::new("/tmp/.X11-unix/X99").exists() {
+        return Some(":99".to_string());
+    }
+    if !command_in_path("Xvfb") {
+        return None;
+    }
+    let lock = MANAGED_XVFB.get_or_init(|| Mutex::new(None));
+    let mut guard = lock.lock().unwrap();
+    if let Some(ref mut child) = *guard {
+        if let Ok(None) = child.try_wait() {
+            if Path::new("/tmp/.X11-unix/X99").exists() {
+                return Some(":99".to_string());
+            }
+        }
+    }
+    let child = Command::new("Xvfb")
+        .args([":99", "-screen", "0", "1920x1080x24", "-nolisten", "tcp"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    *guard = Some(child);
+    for _ in 0..20 {
+        if Path::new("/tmp/.X11-unix/X99").exists() {
+            return Some(":99".to_string());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    None
+}
+
+fn discover_live_x11_display() -> String {
+    if let Ok(disp) = std::env::var("DISPLAY") {
+        let trimmed = disp.trim();
+        if !trimmed.is_empty() {
+            if let Some(num) = trimmed.strip_prefix(':').and_then(|s| s.split('.').next()) {
+                let sock = format!("/tmp/.X11-unix/X{num}");
+                if Path::new(&sock).exists() {
+                    return trimmed.to_string();
+                }
+            } else {
+                return trimmed.to_string();
+            }
+        }
+    }
+    let mut nums: Vec<u32> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir("/tmp/.X11-unix") {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let s = name.to_string_lossy();
+            if let Some(rest) = s.strip_prefix('X') {
+                if let Ok(n) = rest.parse::<u32>() {
+                    nums.push(n);
+                }
+            }
+        }
+    }
+    nums.sort_unstable();
+    if let Some(n) = nums.first() {
+        return format!(":{n}");
+    }
+    ensure_managed_xvfb().unwrap_or_else(|| ":99".to_string())
+}
+
+fn discover_xauthority() -> Option<String> {
+    if let Ok(val) = std::env::var("XAUTHORITY") {
+        let trimmed = val.trim();
+        if !trimmed.is_empty() && Path::new(trimmed).exists() {
+            return Some(trimmed.to_string());
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let candidate = PathBuf::from(home).join(".Xauthority");
+        if candidate.exists() {
+            return Some(candidate.to_string_lossy().into_owned());
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir("/run/user") {
+        for entry in entries.flatten() {
+            for rel in ["gdm/Xauthority", ".Xauthority"] {
+                let candidate = entry.path().join(rel);
+                if candidate.exists() {
+                    return Some(candidate.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn run_x11_cmd(bin: &str, display: &str, args: &[&str]) -> Option<String> {
+    let mut cmd = Command::new(bin);
+    cmd.env("DISPLAY", display);
+    if let Some(auth) = discover_xauthority() {
+        cmd.env("XAUTHORITY", auth);
+    }
+    let output = cmd.args(args).output().ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 fn window_geometry(display: &str, id: &str) -> Option<(u32, u32, i32, i32)> {
-    let text = xdotool(display, &["getwindowgeometry", "--shell", id])?;
-    let field = |key| text.lines().find_map(|line| {
-        let (name, value) = line.split_once('=')?;
-        (name == key).then_some(value)
-    });
+    let text = run_x11_cmd("xdotool", display, &["getwindowgeometry", "--shell", id])?;
+    let field = |key| {
+        text.lines().find_map(|line| {
+            let (name, value) = line.split_once('=')?;
+            (name == key).then_some(value)
+        })
+    };
     let x: i32 = field("X")?.parse().ok()?;
     let y: i32 = field("Y")?.parse().ok()?;
     let width: u32 = field("WIDTH")?.parse().ok()?;
@@ -49,139 +195,210 @@ fn window_geometry(display: &str, id: &str) -> Option<(u32, u32, i32, i32)> {
     (x >= 0 && y >= 0 && width >= 64 && height >= 64).then_some((width, height, x, y))
 }
 
+fn list_display_monitors() -> Vec<LinuxMonitor> {
+    let display = discover_live_x11_display();
+    if let Some(out) = run_x11_cmd("xrandr", &display, &["--query"]) {
+        let mut parsed = parse_xrandr_monitors(&out);
+        if !parsed.is_empty() {
+            parsed.sort_by_key(|m| !m.primary);
+            return parsed;
+        }
+    }
+    if let Some(out) = run_x11_cmd("xdpyinfo", &display, &[]) {
+        if let Some((x, y, width, height)) = parse_xdpyinfo_geometry(&out) {
+            return vec![LinuxMonitor {
+                name: "X11".to_string(),
+                x,
+                y,
+                width,
+                height,
+                primary: true,
+            }];
+        }
+    }
+    if let Some(out) = run_x11_cmd("xdotool", &display, &["getdisplaygeometry"]) {
+        let mut parts = out.split_whitespace();
+        if let (Some(Ok(w)), Some(Ok(h))) = (
+            parts.next().map(|s| s.parse::<f64>()),
+            parts.next().map(|s| s.parse::<f64>()),
+        ) {
+            if w >= 320.0 && h >= 240.0 {
+                return vec![LinuxMonitor {
+                    name: "X11".to_string(),
+                    x: 0.0,
+                    y: 0.0,
+                    width: w,
+                    height: h,
+                    primary: true,
+                }];
+            }
+        }
+    }
+    Vec::new()
+}
+
 pub fn capture_display_bounds(display_id: u32) -> Option<(f64, f64, f64, f64)> {
-    if display_id != 1 {
+    if let Some((_, bounds)) = crate::virtual_display::lookup_linux_virtual_display(display_id) {
+        return Some(bounds);
+    }
+    let monitors = list_display_monitors();
+    if monitors.is_empty() {
         return None;
     }
-    let output = xdotool(&display_env(), &["getdisplaygeometry"])?;
-    let mut parts = output.split_whitespace();
-    let width: f64 = parts.next()?.parse().ok()?;
-    let height: f64 = parts.next()?.parse().ok()?;
-    (width >= 320.0 && height >= 240.0).then_some((0.0, 0.0, width, height))
+    let idx = usize::try_from(display_id.saturating_sub(1)).ok()?;
+    let monitor = monitors.get(idx).or_else(|| (display_id == 0).then(|| &monitors[0]))?;
+    Some((monitor.x, monitor.y, monitor.width, monitor.height))
+}
+
+fn resolve_x11_display_for_id(display_id: u32) -> String {
+    if let Some((disp, _)) = crate::virtual_display::lookup_linux_virtual_display(display_id) {
+        return disp;
+    }
+    discover_live_x11_display()
 }
 
 pub fn list_window_targets_json() -> String {
-    let Some((x, y, width, height)) = capture_display_bounds(1) else {
-        return r#"{"windows":[]}"#.to_string();
-    };
-    let display_bounds = serde_json::json!({ "x": x, "y": y, "width": width, "height": height });
-    let mut windows = vec![serde_json::json!({
-        "windowId": "display:1",
-        "ownerName": "桌面全屏",
-        "appBundleId": "com.zterm.desktop",
-        "pid": 0,
-        "title": format!("主显示器 ({width}×{height})"),
-        "frame": display_bounds,
-        "displayId": "1",
-        "displayBoundsTopLeftPx": display_bounds,
-        "captureSource": "X11",
-        "coordinateSpace": "x11-root-px"
-    })];
-    if !APP_WINDOW_CAPTURE_AVAILABLE {
-        return serde_json::json!({ "windows": windows }).to_string();
+    let monitors = list_display_monitors();
+    if monitors.is_empty() {
+        return serde_json::json!({
+            "windows": [],
+            "error": "LINUX_X11_DISPLAY_UNAVAILABLE",
+            "message": "Linux 主机未检测到可用的 X11 显示或 Xvfb。"
+        })
+        .to_string();
     }
-    let display = display_env();
-    let visible = xdotool(&display, &["search", "--onlyvisible", "--name", "."]).unwrap_or_default();
-    let self_pid = std::process::id() as i32;
-    windows.extend(visible.lines().take(32).filter_map(|id| {
-        let id = id.trim();
-        let window_id: u32 = id.parse().ok()?;
-        let pid: i32 = xdotool(&display, &["getwindowpid", id])?.trim().parse().ok()?;
-        if window_id == 0 || pid <= 0 || pid == self_pid {
-            return None;
-        }
-        let title = xdotool(&display, &["getwindowname", id])?;
-        let title = title.trim();
-        if title.is_empty() {
-            return None;
-        }
-        let (width, height, x, y) = window_geometry(&display, id)?;
-        Some(serde_json::json!({
-            "windowId": id,
-            "ownerName": title,
-            "appBundleId": "",
-            "pid": pid,
-            "title": title,
-            "frame": { "x": x, "y": y, "width": width, "height": height },
-            "displayId": "1",
-            "displayBoundsTopLeftPx": display_bounds,
-            "captureSource": "X11",
-            "coordinateSpace": "x11-root-px"
-        }))
-    }));
+    let multi = monitors.len() > 1;
+    let mut windows: Vec<serde_json::Value> = monitors
+        .iter()
+        .enumerate()
+        .map(|(idx, mon)| {
+            let display_num = idx + 1;
+            let display_bounds = serde_json::json!({
+                "x": mon.x,
+                "y": mon.y,
+                "width": mon.width,
+                "height": mon.height,
+            });
+            let title = if display_num == 1 && !multi {
+                format!("主显示器 ({}×{})", mon.width as u32, mon.height as u32)
+            } else {
+                format!("显示器 {} ({} · {}×{})", display_num, mon.name, mon.width as u32, mon.height as u32)
+            };
+            serde_json::json!({
+                "windowId": format!("display:{display_num}"),
+                "ownerName": if display_num == 1 { "桌面全屏".to_string() } else { format!("显示器 {display_num}") },
+                "appBundleId": "com.zterm.desktop",
+                "pid": 0,
+                "title": title,
+                "frame": display_bounds,
+                "displayId": display_num.to_string(),
+                "displayBoundsTopLeftPx": display_bounds,
+                "captureSource": "X11",
+                "coordinateSpace": "x11-root-px"
+            })
+        })
+        .collect();
+
+    if APP_WINDOW_CAPTURE_AVAILABLE {
+        let display = discover_live_x11_display();
+        let display_bounds = serde_json::json!({
+            "x": monitors[0].x,
+            "y": monitors[0].y,
+            "width": monitors[0].width,
+            "height": monitors[0].height,
+        });
+        let visible = run_x11_cmd("xdotool", &display, &["search", "--onlyvisible", "--name", "."]).unwrap_or_default();
+        let self_pid = std::process::id() as i32;
+        windows.extend(visible.lines().take(32).filter_map(|id| {
+            let id = id.trim();
+            let window_id: u32 = id.parse().ok()?;
+            let pid: i32 = run_x11_cmd("xdotool", &display, &["getwindowpid", id])?
+                .trim()
+                .parse()
+                .ok()?;
+            if window_id == 0 || pid <= 0 || pid == self_pid {
+                return None;
+            }
+            let title = run_x11_cmd("xdotool", &display, &["getwindowname", id])?;
+            let title = title.trim();
+            if title.is_empty() {
+                return None;
+            }
+            let (width, height, x, y) = window_geometry(&display, id)?;
+            Some(serde_json::json!({
+                "windowId": id,
+                "ownerName": title,
+                "appBundleId": "",
+                "pid": pid,
+                "title": title,
+                "frame": { "x": x, "y": y, "width": width, "height": height },
+                "displayId": "1",
+                "displayBoundsTopLeftPx": display_bounds,
+                "captureSource": "X11",
+                "coordinateSpace": "x11-root-px"
+            }))
+        }));
+    }
     serde_json::json!({ "windows": windows }).to_string()
 }
 
-fn resolve_capture_region(cfg: &CaptureConfig) -> Option<(u32, u32, i32, i32, u32, u32)> {
+fn resolve_capture_region(cfg: &CaptureConfig) -> Option<LinuxCaptureRegion> {
     if cfg.target_window_id > 0 && !APP_WINDOW_CAPTURE_AVAILABLE {
         return None;
     }
-    let (cap_w, cap_h, x, y) = if cfg.crop_w > 0.0 && cfg.crop_h > 0.0 {
-        (
-            (cfg.crop_w.round() as u32).max(64) & !1,
-            (cfg.crop_h.round() as u32).max(64) & !1,
-            (cfg.crop_x.round() as i32).max(0),
-            (cfg.crop_y.round() as i32).max(0),
-        )
+    let display_bounds = capture_display_bounds(cfg.target_display_id.max(1))?;
+    let crop = if cfg.crop_w > 0.0 && cfg.crop_h > 0.0 {
+        Some((cfg.crop_x, cfg.crop_y, cfg.crop_w, cfg.crop_h))
     } else if cfg.target_window_id > 0 {
         let id = cfg.target_window_id.to_string();
-        let (width, height, x, y) = window_geometry(&display_env(), &id)?;
-        (width & !1, height & !1, x, y)
+        let (width, height, x, y) = window_geometry(&discover_live_x11_display(), &id)?;
+        Some((f64::from(x), f64::from(y), f64::from(width), f64::from(height)))
     } else {
-        let w = cfg.width.clamp(320, 1920) & !1;
-        let h = cfg.height.clamp(240, 1080) & !1;
-        return Some((w, h, 0, 0, w, h));
+        None
     };
-    let out_w = cap_w.min(cfg.width.max(320)) & !1;
-    let out_h = cap_h.min(cfg.height.max(240)) & !1;
-    Some((cap_w, cap_h, x, y, out_w, out_h))
+    resolve_desktop_capture_region(display_bounds, crop, cfg.width, cfg.height)
 }
 
-fn fit_capture_size(cap_w: u32, cap_h: u32, out_w: u32, out_h: u32) -> (u32, u32) {
-    let scale = (f64::from(out_w) / f64::from(cap_w))
-        .min(f64::from(out_h) / f64::from(cap_h))
-        .min(1.0);
-    let fit = |dimension| ((f64::from(dimension) * scale) as u32 & !1).max(2);
-    (fit(cap_w), fit(cap_h))
-}
-
-fn spawn_ffmpeg(cfg: &CaptureConfig) -> std::io::Result<(Child, u32, u32)> {
-    let display = display_env();
-    let (cap_w, cap_h, x, y, out_w, out_h) = resolve_capture_region(cfg).ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, "X11 capture window geometry is unavailable")
+fn spawn_ffmpeg(cfg: &CaptureConfig, inner: &Arc<LinuxCaptureInner>) -> std::io::Result<(Child, u32, u32)> {
+    let display = resolve_x11_display_for_id(cfg.target_display_id);
+    let region = resolve_capture_region(cfg).ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "X11 capture display geometry is unavailable")
     })?;
     let fps = cfg.fps.clamp(5, 60);
-    let gop = (fps * cfg.keyframe_interval_sec.clamp(2, 20)).max(fps);
+    let gop = (fps * cfg.keyframe_interval_sec.clamp(1, 2)).max(30);
     let kbps = (cfg.bitrate_bps / 1000).clamp(400, 20_000);
-    let input_spec = format!("{display}+{x},{y}");
-    let size_spec = format!("{cap_w}x{cap_h}");
+    let input_spec = format!("{display}+{},{}", region.x, region.y);
+    let size_spec = format!("{}x{}", region.cap_w, region.cap_h);
     let fps_str = fps.to_string();
     let gop_str = gop.to_string();
     let rate_str = format!("{kbps}k");
-    let buf_str = format!("{}k", (kbps / 4).max(200));
+    let buf_str = format!("{}k", (kbps / 6).max(120));
 
     let mut args: Vec<String> = vec![
         "-loglevel".into(), "error".into(),
         "-fflags".into(), "nobuffer".into(),
         "-flags".into(), "low_delay".into(),
+        "-probesize".into(), "32".into(),
+        "-analyzeduration".into(), "0".into(),
+        "-thread_queue_size".into(), "4".into(),
         "-f".into(), "x11grab".into(),
         "-framerate".into(), fps_str,
         "-video_size".into(), size_spec,
         "-draw_mouse".into(), if cfg.shows_cursor { "1" } else { "0" }.into(),
         "-i".into(), input_spec,
     ];
-    let (final_w, final_h) = fit_capture_size(cap_w, cap_h, out_w, out_h);
-    if (final_w, final_h) != (cap_w, cap_h) {
+    if (region.final_w, region.final_h) != (region.cap_w, region.cap_h) {
         args.push("-vf".into());
-        args.push(format!("scale={final_w}:{final_h}"));
+        args.push(format!("scale={}:{}", region.final_w, region.final_h));
     }
     args.extend([
+        "-threads".into(), "1".into(),
         "-c:v".into(), "libx264".into(),
         "-preset".into(), "ultrafast".into(),
         "-tune".into(), "zerolatency".into(),
         "-profile:v".into(), "baseline".into(),
         "-pix_fmt".into(), "yuv420p".into(),
-        "-x264-params".into(), "sliced-threads=0:slices=1:repeat-headers=1:rc-lookahead=0:sync-lookahead=0:bframes=0".into(),
+        "-x264-params".into(), "threads=1:sliced-threads=0:slices=1:repeat-headers=1:rc-lookahead=0:sync-lookahead=0:bframes=0".into(),
         "-g".into(), gop_str.clone(),
         "-keyint_min".into(), gop_str,
         "-b:v".into(), rate_str.clone(),
@@ -192,29 +409,41 @@ fn spawn_ffmpeg(cfg: &CaptureConfig) -> std::io::Result<(Child, u32, u32)> {
         "pipe:1".into(),
     ]);
 
-    let child = Command::new("ffmpeg")
-        .env("DISPLAY", &display)
-        .args(&args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()?;
-    Ok((child, final_w, final_h))
-}
-
-fn find_next_start_code(buf: &[u8], from: usize) -> Option<(usize, usize)> {
-    let mut i = from;
-    while i + 3 < buf.len() {
-        if buf[i] == 0 && buf[i + 1] == 0 {
-            if buf[i + 2] == 1 {
-                return Some((i, 3));
-            }
-            if i + 4 < buf.len() && buf[i + 2] == 0 && buf[i + 3] == 1 {
-                return Some((i, 4));
-            }
-        }
-        i += 1;
+    let mut cmd = Command::new(resolve_x11_ffmpeg_bin());
+    cmd.env("DISPLAY", &display);
+    if let Some(auth) = discover_xauthority() {
+        cmd.env("XAUTHORITY", auth);
     }
-    None
+    let mut child = cmd
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    if let Some(stderr) = child.stderr.take() {
+        let err_inner = Arc::clone(inner);
+        std::thread::Builder::new()
+            .name("zterm-capture-x11-err".to_string())
+            .spawn(move || {
+                let reader = BufReader::new(stderr);
+                for line in reader.lines().map_while(Result::ok) {
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    tracing::warn!(target: "zterm_capture_vt::linux", line = %trimmed, "ffmpeg x11grab stderr");
+                    if let Ok(mut guard) = err_inner.last_error.lock() {
+                        *guard = Some(trimmed.to_string());
+                    }
+                }
+            })
+            .ok();
+    }
+    if let Ok(mut guard) = inner.last_respawn.lock() {
+        *guard = Instant::now();
+    }
+    Ok((child, region.final_w, region.final_h))
 }
 
 fn push_frame(inner: &LinuxCaptureInner, frame: EncodedFrame) {
@@ -235,7 +464,7 @@ fn run_capture_loop(inner: Arc<LinuxCaptureInner>) {
     let started_at = Instant::now();
     while !inner.stop_flag.load(Ordering::Relaxed) {
         let cfg = inner.cfg.lock().unwrap().clone();
-        let spawned = spawn_ffmpeg(&cfg);
+        let spawned = spawn_ffmpeg(&cfg, &inner);
         let (mut child, w, h) = match spawned {
             Ok(ok) => ok,
             Err(err) => {
@@ -322,6 +551,8 @@ fn run_capture_loop(inner: Arc<LinuxCaptureInner>) {
 
 impl CaptureVtSession {
     pub fn start(cfg: CaptureConfig) -> anyhow::Result<(Self, Arc<LatestFrameSlot>)> {
+        let initial_bitrate_bps = cfg.bitrate_bps;
+        let initial_fps = cfg.fps;
         let slot = LatestFrameSlot::new();
         let inner = Arc::new(LinuxCaptureInner {
             cfg: Mutex::new(cfg),
@@ -329,14 +560,55 @@ impl CaptureVtSession {
             subscribers: Mutex::new(Vec::new()),
             last_keyframe: Mutex::new(None),
             last_error: Mutex::new(None),
+            last_respawn: Mutex::new(Instant::now() - Duration::from_secs(10)),
             stop_flag: AtomicBool::new(false),
             child: Mutex::new(None),
+            lan_subscribers: AtomicUsize::new(0),
+            applied_bitrate_bps: AtomicU32::new(initial_bitrate_bps),
+            applied_fps: AtomicU32::new(initial_fps),
+            applied_sampling_scale_pct: AtomicU32::new(100),
+            ceiling_bitrate_bps: AtomicU32::new(initial_bitrate_bps),
+            ceiling_fps: AtomicU32::new(initial_fps),
         });
         let worker_inner = Arc::clone(&inner);
         let worker = std::thread::Builder::new()
             .name("zterm-capture-x11".to_string())
             .spawn(move || run_capture_loop(worker_inner))?;
         Ok((Self { inner, worker: Some(worker) }, slot))
+    }
+
+    pub fn inc_lan_subscribers(&self) -> usize {
+        self.inner.lan_subscribers.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    pub fn dec_lan_subscribers(&self) -> usize {
+        let mut cur = self.inner.lan_subscribers.load(Ordering::Acquire);
+        loop {
+            if cur == 0 {
+                return 0;
+            }
+            match self.inner.lan_subscribers.compare_exchange_weak(
+                cur,
+                cur - 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return cur - 1,
+                Err(actual) => cur = actual,
+            }
+        }
+    }
+
+    pub fn lan_subscriber_count(&self) -> usize {
+        self.inner.lan_subscribers.load(Ordering::Acquire)
+    }
+
+    pub fn applied_encoding(&self) -> (u32, u32, u32) {
+        (
+            self.inner.applied_bitrate_bps.load(Ordering::Acquire),
+            self.inner.applied_fps.load(Ordering::Acquire),
+            self.inner.applied_sampling_scale_pct.load(Ordering::Acquire),
+        )
     }
 
     pub fn update_encoding(&self, bitrate_bps: u32, fps: u32, keyframe_interval_sec: u32, shows_cursor: bool) {
@@ -347,51 +619,110 @@ impl CaptureVtSession {
             cfg.keyframe_interval_sec = keyframe_interval_sec;
             cfg.shows_cursor = shows_cursor;
         }
+        self.inner.ceiling_bitrate_bps.store(bitrate_bps, Ordering::Release);
+        self.inner.ceiling_fps.store(fps, Ordering::Release);
+        self.inner.applied_bitrate_bps.store(bitrate_bps, Ordering::Release);
+        self.inner.applied_fps.store(fps, Ordering::Release);
         if let Some(c) = self.inner.child.lock().unwrap().as_mut() {
             let _ = c.kill();
         }
     }
 
+    fn apply_abr_respawn(&self, bitrate_bps: u32, fps: u32) {
+        {
+            let mut cfg = self.inner.cfg.lock().unwrap();
+            cfg.bitrate_bps = bitrate_bps;
+            cfg.fps = fps;
+        }
+        self.inner.applied_bitrate_bps.store(bitrate_bps, Ordering::Release);
+        self.inner.applied_fps.store(fps, Ordering::Release);
+        if let Some(c) = self.inner.child.lock().unwrap().as_mut() {
+            let _ = c.kill();
+        }
+    }
+
+    pub fn update_encoding_profile(
+        &self,
+        bitrate_bps: u32,
+        fps: u32,
+        keyframe_interval_sec: u32,
+        shows_cursor: bool,
+        game_mode: bool,
+    ) {
+        {
+            let mut cfg = self.inner.cfg.lock().unwrap();
+            cfg.game_mode = game_mode;
+        }
+        self.update_encoding(bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
+    }
+
     pub fn max_bitrate_bps(&self) -> u32 {
-        self.inner.cfg.lock().map(|c| c.bitrate_bps).unwrap_or(8_000_000)
+        self.inner.ceiling_bitrate_bps.load(Ordering::Acquire)
     }
 
     pub fn max_fps(&self) -> u32 {
-        self.inner.cfg.lock().map(|c| c.fps).unwrap_or(30)
+        self.inner.ceiling_fps.load(Ordering::Acquire)
     }
 
     pub fn dimensions(&self) -> (u32, u32) {
         let config = self.inner.cfg.lock().unwrap().clone();
         resolve_capture_region(&config)
-            .map(|(cap_w, cap_h, _, _, out_w, out_h)| fit_capture_size(cap_w, cap_h, out_w, out_h))
+            .map(|region| (region.final_w, region.final_h))
             .unwrap_or_default()
     }
 
     pub fn apply_congestion_bitrate(&self, target_bitrate_bps: u32) {
-        let (cur_bps, fps, kf, shows_cursor) = self
+        let ceiling_bps = self.max_bitrate_bps();
+        let (cur_bps, fps) = self
             .inner
             .cfg
             .lock()
-            .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor))
-            .unwrap_or((8_000_000, 30, 6, true));
-        let clamped = target_bitrate_bps.clamp(400_000, cur_bps.max(400_000));
-        if clamped.abs_diff(cur_bps) * 5 >= cur_bps {
-            self.update_encoding(clamped, fps, kf, shows_cursor);
+            .map(|c| (c.bitrate_bps, c.fps))
+            .unwrap_or((8_000_000, 30));
+        let clamped = target_bitrate_bps.clamp(400_000, ceiling_bps.max(400_000));
+        let elapsed_ms = self
+            .inner
+            .last_respawn
+            .lock()
+            .map(|t| t.elapsed().as_millis())
+            .unwrap_or(0);
+        if should_respawn_ffmpeg_for_abr(cur_bps, clamped, fps, fps, elapsed_ms) {
+            self.apply_abr_respawn(clamped, fps);
         }
     }
 
     pub fn apply_congestion_encoding(&self, target_bitrate_bps: u32, target_fps: u32) {
-        let (cur_bps, cur_fps, kf, shows_cursor) = self
+        let ceiling_bps = self.max_bitrate_bps();
+        let ceiling_fps = self.max_fps();
+        let (cur_bps, cur_fps) = self
             .inner
             .cfg
             .lock()
-            .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor))
-            .unwrap_or((8_000_000, 30, 6, true));
-        let clamped_bps = target_bitrate_bps.clamp(400_000, cur_bps.max(400_000));
-        let clamped_fps = target_fps.clamp(5, cur_fps.max(5));
-        if clamped_fps != cur_fps || clamped_bps.abs_diff(cur_bps) * 5 >= cur_bps {
-            self.update_encoding(clamped_bps, clamped_fps, kf, shows_cursor);
+            .map(|c| (c.bitrate_bps, c.fps))
+            .unwrap_or((8_000_000, 30));
+        let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(400_000));
+        let clamped_fps = target_fps.clamp(10, ceiling_fps.max(10));
+        let elapsed_ms = self
+            .inner
+            .last_respawn
+            .lock()
+            .map(|t| t.elapsed().as_millis())
+            .unwrap_or(0);
+        if should_respawn_ffmpeg_for_abr(cur_bps, clamped_bps, cur_fps, clamped_fps, elapsed_ms) {
+            self.apply_abr_respawn(clamped_bps, clamped_fps);
         }
+    }
+
+    pub fn apply_congestion_encoding_with_scale(
+        &self,
+        target_bitrate_bps: u32,
+        target_fps: u32,
+        sampling_scale_pct: u32,
+    ) {
+        self.inner
+            .applied_sampling_scale_pct
+            .store(sampling_scale_pct.clamp(50, 100), Ordering::Release);
+        self.apply_congestion_encoding(target_bitrate_bps, target_fps);
     }
 
     pub fn force_keyframe(&self) {
@@ -402,6 +733,8 @@ impl CaptureVtSession {
             }
         }
     }
+
+    pub fn set_audio_capture_enabled(&self, _enabled: bool) {}
 
     pub fn refresh_capture_region(&self) {
         if let Some(c) = self.inner.child.lock().unwrap().as_mut() {
@@ -433,9 +766,22 @@ impl CaptureVtSession {
         }
     }
 
+    pub fn update_capture_dimensions(&self, _width: u32, _height: u32) -> bool {
+        false
+    }
+
     pub fn replay_last_keyframe_to(&self, sub: &Arc<LatestFrameSlot>) {
         if let Some(kf) = self.inner.last_keyframe.lock().unwrap().clone() {
             sub.push(kf);
+        }
+    }
+
+    pub fn push_cached_keyframe_or_force(&self, sub: &Arc<LatestFrameSlot>) {
+        let cached = self.inner.last_keyframe.lock().unwrap().clone();
+        if let Some(kf) = cached {
+            sub.push(kf);
+        } else {
+            self.force_keyframe();
         }
     }
 

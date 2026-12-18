@@ -1,7 +1,8 @@
-import { remoteWindowInputAckSignalChannel } from '@zterm/shared';
+import { decideRow, remoteWindowInputAckSignalChannel } from '@zterm/shared';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { RemoteWindowPasteShortcut } from './remote-window-overlay-helpers';
 import type { RemoteWindowInputEventPayload } from '../../lib/types';
+import { publishMoveAppToDisplayResult } from './RemoteDisplayAppMover';
 
 export interface RemoteWindowInputContext {
   sessionId: string;
@@ -53,9 +54,11 @@ import {
   createRemoteWindowAtlasViewTracker,
   failRemoteWindowStream,
   type RemoteWindowOverlayState,
+  type RemoteWindowStreamHandoffState,
 } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
 import type { SurfaceSize } from './remote-window-overlay-helpers';
+import type { RemoteWindowHostUnlockState } from './RemoteWindowHostUnlockCard';
 
 export interface UseRemoteWindowControlMessagesOptions {
   activeSessionId?: string | null;
@@ -66,6 +69,8 @@ export interface UseRemoteWindowControlMessagesOptions {
   activeCanvasStreamIdRef: MutableRefObject<string | null>;
   activeFocusStreamIdRef: MutableRefObject<string | null>;
   pendingFocusStreamIdRef: MutableRefObject<string | null>;
+  activeHandoffRef?: MutableRefObject<RemoteWindowStreamHandoffState | null>;
+  handoffPreviousInvalidatedRef?: MutableRefObject<string | null>;
   collectStreamStatsRef: MutableRefObject<(() => Promise<RemoteWindowVideoStatsSample | null>) | null>;
   resetQualityApplyState: () => void;
   clearSurfacePointerState: () => void;
@@ -83,6 +88,108 @@ export interface UseRemoteWindowControlMessagesOptions {
   setRemoteTextInputFocusNonce: Dispatch<SetStateAction<number>>;
   setRemoteTextInputBlurNonce?: Dispatch<SetStateAction<number>>;
   setInputError?: Dispatch<SetStateAction<string | null>>;
+  onUnlockRequired?: (prompt: Omit<RemoteWindowHostUnlockState, 'pending' | 'feedback'>) => void;
+}
+
+type StoppedStatusDetailKind =
+  | 'takeover'
+  | 'source-unavailable'
+  | 'stream-disconnected'
+  | 'custom'
+  | 'empty';
+
+type StoppedStatusRule =
+  | {
+      readonly scope: 'handoff-previous';
+      readonly action: 'mark-handoff-invalidated';
+    }
+  | {
+      readonly scope: 'stop-ack';
+      readonly action: 'ignore-stop-ack';
+    }
+  | {
+      readonly scope: 'fail';
+      readonly detailKind: StoppedStatusDetailKind;
+      readonly action: 'fail';
+      readonly fixedMessage: string | null;
+    };
+
+// @table:decisions module=use_remote_window_control_messages object=RemoteWindowStream
+const REMOTE_WINDOW_STOPPED_STATUS_RULES: ReadonlyArray<StoppedStatusRule> = [
+  { scope: 'handoff-previous', action: 'mark-handoff-invalidated' },
+  { scope: 'stop-ack', action: 'ignore-stop-ack' },
+  {
+    scope: 'fail',
+    detailKind: 'takeover',
+    action: 'fail',
+    fixedMessage: '当前远程窗口已被其他设备接替',
+  },
+  {
+    scope: 'fail',
+    detailKind: 'source-unavailable',
+    action: 'fail',
+    fixedMessage: '远程窗口已关闭或不可用',
+  },
+  {
+    scope: 'fail',
+    detailKind: 'stream-disconnected',
+    action: 'fail',
+    fixedMessage: '远程画面连接已断开，正在重连',
+  },
+  {
+    scope: 'fail',
+    detailKind: 'custom',
+    action: 'fail',
+    fixedMessage: null,
+  },
+  {
+    scope: 'fail',
+    detailKind: 'empty',
+    action: 'fail',
+    fixedMessage: '远程画面已停止，正在重连',
+  },
+];
+
+export type RemoteWindowStoppedStatusDisposition =
+  | { action: 'mark-handoff-invalidated' }
+  | { action: 'ignore-stop-ack' }
+  | { action: 'fail'; message: string };
+
+export function resolveRemoteWindowStoppedStatusDisposition(input: {
+  isHandoffPrevious: boolean;
+  hasCleanupAck: boolean;
+  message?: string;
+  reason?: string;
+}): RemoteWindowStoppedStatusDisposition {
+  const rawDetail = (input.message || input.reason || '').trim();
+  const scope: StoppedStatusRule['scope'] = input.isHandoffPrevious
+    ? 'handoff-previous'
+    : input.hasCleanupAck
+      ? 'stop-ack'
+      : 'fail';
+  const detailKind: StoppedStatusDetailKind = rawDetail.includes('remote_window_takeover')
+    ? 'takeover'
+    : rawDetail.includes('remote_window_source_unavailable')
+      ? 'source-unavailable'
+      : rawDetail.includes('stream_disconnected')
+        ? 'stream-disconnected'
+        : rawDetail.length > 0
+          ? 'custom'
+          : 'empty';
+  const row = decideRow(REMOTE_WINDOW_STOPPED_STATUS_RULES, (candidate) => (
+    candidate.scope === scope
+    && (candidate.scope !== 'fail' || candidate.detailKind === detailKind)
+  ));
+  if (row.action === 'mark-handoff-invalidated') {
+    return { action: 'mark-handoff-invalidated' };
+  }
+  if (row.action === 'ignore-stop-ack') {
+    return { action: 'ignore-stop-ack' };
+  }
+  return {
+    action: 'fail',
+    message: row.fixedMessage ?? rawDetail,
+  };
 }
 
 /**
@@ -99,6 +206,8 @@ export function useRemoteWindowControlMessages({
   activeCanvasStreamIdRef,
   activeFocusStreamIdRef,
   pendingFocusStreamIdRef,
+  activeHandoffRef,
+  handoffPreviousInvalidatedRef,
   collectStreamStatsRef,
   resetQualityApplyState,
   clearSurfacePointerState,
@@ -116,6 +225,7 @@ export function useRemoteWindowControlMessages({
   setRemoteTextInputFocusNonce,
   setRemoteTextInputBlurNonce,
   setInputError,
+  onUnlockRequired,
 }: UseRemoteWindowControlMessagesOptions): void {
   const atlasTrackerRef = useRef<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>(null);
   // Permission changes must not replace the transport listener during a handoff.
@@ -129,7 +239,20 @@ export function useRemoteWindowControlMessages({
       return undefined;
     }
     return onRemoteWindowMessage((msg) => {
+      if (msg.type === 'remote-window-move-app-to-display-result') {
+        publishMoveAppToDisplayResult(msg.payload);
+        return;
+      }
       if (msg.type === 'remote-window-error') {
+        if (msg.payload?.code === 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE') {
+          onUnlockRequired?.({
+            supported: msg.payload.unlockSupported !== false,
+            hasSavedCredential: Boolean(msg.payload.hasSavedCredential),
+            autoUnlockEnabled: Boolean(msg.payload.autoUnlockEnabled),
+            username: String(msg.payload.username || ''),
+            message: String(msg.payload.message || 'Windows 当前已锁屏或未登录交互桌面'),
+          });
+        }
         if (msg.payload?.streamId && msg.payload.streamId !== activeStreamIdRef.current) {
           return;
         }
@@ -226,6 +349,23 @@ export function useRemoteWindowControlMessages({
           if (!stoppedStreamId) {
             return;
           }
+          const disposition = resolveRemoteWindowStoppedStatusDisposition({
+            isHandoffPrevious: Boolean(
+              activeHandoffRef?.current && activeHandoffRef.current.previousStreamId === stoppedStreamId,
+            ),
+            hasCleanupAck: Boolean(msg.payload.cleanup),
+            message: msg.payload.message,
+            reason: msg.payload.reason,
+          });
+          if (disposition.action === 'mark-handoff-invalidated') {
+            if (handoffPreviousInvalidatedRef) {
+              handoffPreviousInvalidatedRef.current = stoppedStreamId;
+            }
+            return;
+          }
+          if (disposition.action === 'ignore-stop-ack') {
+            return;
+          }
           atlasTrackerRef.current!.dispatch({ type: 'STREAM_STOPPED' });
           activeStreamIdRef.current = null;
           if (stoppedStreamId === activeCanvasStreamIdRef.current) {
@@ -249,11 +389,7 @@ export function useRemoteWindowControlMessages({
           setState((current) => failRemoteWindowStream(
             current,
             stoppedStreamId,
-            new Error(
-              msg.payload.message?.includes('remote_window_takeover')
-                ? '当前远程窗口已被其他设备接替'
-                : (msg.payload.message || 'remote window stream stopped'),
-            ),
+            new Error(disposition.message),
           ));
           return;
         }

@@ -217,9 +217,9 @@ const SESSION_SOCKET_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<
   void
 >[] = [
   {
-    on: 'remote-window-shortcuts-state',
+    on: ['remote-window-shortcuts-state', 'remote-window-move-app-to-display-result'],
     handle: (msg, { options }) => {
-      options.remoteWindowMessageRuntime?.dispatch(msg as Extract<ServerMessage, { type: 'remote-window-shortcuts-state' }>);
+      options.remoteWindowMessageRuntime?.dispatch(msg as Extract<ServerMessage, { type: 'remote-window-shortcuts-state' | 'remote-window-move-app-to-display-result' }>);
     },
   },
   {

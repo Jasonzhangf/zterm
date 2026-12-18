@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { STORAGE_KEYS, type ServerMessage } from './lib/types';
@@ -125,9 +125,13 @@ class ResizeObserverMock {
   }
 }
 
+const backListeners = vi.hoisted(() => new Set<() => void>());
 vi.mock('@capacitor/app', () => ({
   App: {
-    addListener: vi.fn(async () => ({ remove: vi.fn() })),
+    addListener: vi.fn(async (event: string, listener: () => void) => {
+      if (event === 'backButton') backListeners.add(listener);
+      return { remove: async () => { backListeners.delete(listener); } };
+    }),
   },
 }));
 
@@ -399,6 +403,46 @@ describe('App first paint regression with real TerminalPage/TerminalView', () =>
     expect(screen.queryByTestId('workspace-home')).toBeNull();
     expect(localStorage.getItem('zterm:workspace-book')).toContain('app:42');
     expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).toContain('session-1');
+    const saved = localStorage.getItem('zterm:workspace-book');
+    fireEvent.click(screen.getByRole('button', { name: '工作区菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '分区布局' }));
+    fireEvent.click(screen.getByRole('button', { name: '退出布局' }));
+    expect(screen.queryByText(/找不到上次连接的主机/)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).toContain('session-1');
+    expect(localStorage.getItem('zterm:workspace-book')).toBe(saved);
+    fireEvent.click(screen.getByRole('button', { name: '恢复上次布局' }));
+    expect(await screen.findByText(/找不到上次连接的主机/)).toBeTruthy();
+    expect(localStorage.getItem('zterm:workspace-book')).toBe(saved);
+  });
+
+  it('returns through the picker and editor before Android Back exits the live layout', async () => {
+    render(<App initialStream={{ kind: 'stream', connectionRef: 'missing', targetRef: 'app:1' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: '重新选择' }));
+    expect(screen.getByTestId('connections-page')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '返回上一级' }));
+    expect(screen.queryByTestId('connections-page')).toBeNull();
+    expect(screen.getByTestId('workspace-layout-editor')).toBeTruthy();
+    const back = () => act(() => { backListeners.forEach(listener => listener()); });
+    back();
+    expect(screen.queryByTestId('workspace-layout-editor')).toBeNull();
+    expect(screen.getByText(/找不到上次连接的主机/)).toBeTruthy();
+    back();
+    expect(screen.getByTestId('workspace-home')).toBeTruthy();
+  });
+
+  it('releases an empty layout on WebView Back and leaves its saved layout intact', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: '＋ 新建标签' }));
+    fireEvent.click(screen.getByRole('button', { name: '左大右三' }));
+    fireEvent.click(screen.getByRole('button', { name: '应用' }));
+    expect(screen.getAllByRole('button', { name: '添加内容' })).toHaveLength(4);
+    const saved = localStorage.getItem('zterm:workspace-book');
+    await waitFor(() => expect(history.state?.ztermWorkspaceEditor).toBe(true));
+    act(() => history.back());
+    expect(await screen.findByTestId('workspace-home')).toBeTruthy();
+    expect(localStorage.getItem('zterm:workspace-book')).toBe(saved);
+    fireEvent.click(screen.getByRole('button', { name: '恢复上次布局' }));
+    expect(screen.getAllByRole('button', { name: '添加内容' })).toHaveLength(4);
   });
 
   it('cold start drops current-process tab keys without opening a session WebSocket while page focus is stale', async () => {

@@ -114,6 +114,65 @@ fn with_live_capture(
         .ok_or("workspace_capture_stopped")?
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WorkspaceCommitFocusDisposition {
+    Commit,
+    CommitWithWarn,
+    RejectCaptureStopped,
+}
+
+#[derive(Clone, Copy)]
+struct WorkspaceCommitFocusRule {
+    has_window_target: bool,
+    focus_ok: Option<bool>,
+    capture_live: Option<bool>,
+    disposition: WorkspaceCommitFocusDisposition,
+}
+
+// @table:decisions object=WorkspaceAction module=workspace_attempt
+const WORKSPACE_COMMIT_FOCUS_RULES: &[WorkspaceCommitFocusRule] = &[
+    WorkspaceCommitFocusRule {
+        has_window_target: false,
+        focus_ok: None,
+        capture_live: None,
+        disposition: WorkspaceCommitFocusDisposition::Commit,
+    },
+    WorkspaceCommitFocusRule {
+        has_window_target: true,
+        focus_ok: Some(true),
+        capture_live: None,
+        disposition: WorkspaceCommitFocusDisposition::Commit,
+    },
+    WorkspaceCommitFocusRule {
+        has_window_target: true,
+        focus_ok: Some(false),
+        capture_live: Some(true),
+        disposition: WorkspaceCommitFocusDisposition::CommitWithWarn,
+    },
+    WorkspaceCommitFocusRule {
+        has_window_target: true,
+        focus_ok: Some(false),
+        capture_live: Some(false),
+        disposition: WorkspaceCommitFocusDisposition::RejectCaptureStopped,
+    },
+];
+
+fn resolve_workspace_commit_focus(
+    has_window_target: bool,
+    focus_ok: bool,
+    capture_live: bool,
+) -> WorkspaceCommitFocusDisposition {
+    appsdk_table_engine::find_rule(WORKSPACE_COMMIT_FOCUS_RULES, |r| {
+        r.has_window_target == has_window_target
+            && r.focus_ok.is_none_or(|v| v == focus_ok)
+            && r.capture_live.is_none_or(|v| v == capture_live)
+    })
+    .ok()
+    .flatten()
+    .map(|r| r.disposition)
+    .unwrap_or(WorkspaceCommitFocusDisposition::RejectCaptureStopped)
+}
+
 pub(crate) async fn focus_window(pid: i32, wid: u32) -> Result<(), &'static str> {
     tokio::task::spawn_blocking(move || zterm_input::focus_specific_window(pid, wid))
         .await
@@ -166,14 +225,34 @@ async fn execute(
             Ok("committed")
         }
         Action::Commit => {
-            let owner = streams.get_mut(id).ok_or("workspace_stream_missing")?;
-            crate::workspace_access::authorize_commit(conn, owner)?;
-            #[cfg(target_os = "macos")]
-            with_live_capture(&owner.source_slot, || Ok(()))?;
-            let (pid, wid) = (owner.focused_pid, owner.focused_window_id);
-            if pid > 0 && wid > 0 {
-                focus_window(pid, wid).await?;
+            let (pid, wid, capture_live) = {
+                let owner = streams.get(id).ok_or("workspace_stream_missing")?;
+                crate::workspace_access::authorize_commit(conn, owner)?;
+                #[cfg(target_os = "macos")]
+                let live = with_live_capture(&owner.source_slot, || Ok(())).is_ok();
+                #[cfg(not(target_os = "macos"))]
+                let live = true;
+                if !live {
+                    return Err("workspace_capture_stopped");
+                }
+                (owner.focused_pid, owner.focused_window_id, live)
+            };
+            let has_window_target = pid > 0 && wid > 0;
+            let focus_ok = if has_window_target {
+                focus_window(pid, wid).await.is_ok()
+            } else {
+                true
+            };
+            match resolve_workspace_commit_focus(has_window_target, focus_ok, capture_live) {
+                WorkspaceCommitFocusDisposition::Commit => {}
+                WorkspaceCommitFocusDisposition::CommitWithWarn => {
+                    tracing::warn!(stream_id = %id, pid, wid, "workspace focus unavailable; committing live capture anyway");
+                }
+                WorkspaceCommitFocusDisposition::RejectCaptureStopped => {
+                    return Err("workspace_focus_failed");
+                }
             }
+            let owner = streams.get_mut(id).ok_or("workspace_stream_missing")?;
             let attempt = owner
                 .workspace_attempt
                 .as_mut()
@@ -342,6 +421,26 @@ mod tests {
         assert_eq!(
             plan(&request, 7, Some((7, 27, &finished))),
             Ok(Action::Committed)
+        );
+    }
+
+    #[test]
+    fn workspace_commit_focus_table_permits_live_capture_when_focus_fails() {
+        assert_eq!(
+            resolve_workspace_commit_focus(false, false, true),
+            WorkspaceCommitFocusDisposition::Commit
+        );
+        assert_eq!(
+            resolve_workspace_commit_focus(true, true, true),
+            WorkspaceCommitFocusDisposition::Commit
+        );
+        assert_eq!(
+            resolve_workspace_commit_focus(true, false, true),
+            WorkspaceCommitFocusDisposition::CommitWithWarn
+        );
+        assert_eq!(
+            resolve_workspace_commit_focus(true, false, false),
+            WorkspaceCommitFocusDisposition::RejectCaptureStopped
         );
     }
 }

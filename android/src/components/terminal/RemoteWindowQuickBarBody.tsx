@@ -38,6 +38,7 @@ export interface RemoteWindowQuickBarBodyProps {
   shortcutsOnly?: boolean;
   pcKeyboardOpen?: boolean;
   onTogglePcKeyboard?: () => void;
+  onStageRelayout?: () => void;
 }
 
 const REMOTE_WINDOW_BUTTON_STYLE = {
@@ -72,6 +73,7 @@ export function RemoteWindowQuickBarBody({
   shortcutsOnly = false,
   pcKeyboardOpen = false,
   onTogglePcKeyboard,
+  onStageRelayout,
 }: RemoteWindowQuickBarBodyProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
@@ -512,6 +514,22 @@ export function RemoteWindowQuickBarBody({
                 {directImeInput ? '直输✓' : '直输'}
               </AmbientButton>
               {clipboardButtons}
+              {onStageRelayout ? (
+                <AmbientButton
+                  variant="quickbar"
+                  type="button"
+                  data-testid="remote-window-quickbar-stage-relayout"
+                  aria-label="一键排版"
+                  title="一键按比例重排并恢复远端窗口布局"
+                  onClick={onStageRelayout}
+                  style={{
+                    ...REMOTE_WINDOW_BUTTON_STYLE,
+                    padding: '0 var(--rw-key-inset, 10px)',
+                  }}
+                >
+                  ⊞ 一键排版
+                </AmbientButton>
+              ) : null}
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-image" aria-label="图片" title="选择图片并粘贴到远程窗口" disabled={!imagePasteSupported} onClick={() => imageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传图</AmbientButton>
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-send-file" aria-label="发文件并定位" title="传输文件到远端下载目录并弹窗定位" disabled={!fileTransferSupported} onClick={() => sendFileRevealInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>发文件</AmbientButton>
               {streamSpecialKeyItems.map(renderShortcutBtn)}

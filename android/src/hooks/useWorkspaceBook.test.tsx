@@ -283,4 +283,20 @@ describe('useWorkspaceBook', () => {
     expect(renderHook(() => useWorkspaceBook()).result.current.activePage.layout.panes[0]!.tabs[0]?.content)
       .toEqual({ kind: 'host-browser', connectionRef: 'host-a', targetRef: 'safari' });
   });
+
+  it('resets cleanly to an empty book while preserving autoRestore when closing the last tab', () => {
+    const { result } = renderHook(() => useWorkspaceBook());
+    const id = result.current.activePage.id;
+    const pane = result.current.activePage.layout.activePaneId;
+    act(() => result.current.setAutoRestore(false));
+    act(() => result.current.attachContent(id, pane, 's1', {
+      kind: 'stream', connectionRef: 'host-a', targetRef: 'display:1', title: 'Desktop',
+    }));
+    expect(result.current.activePage.layout.panes[0]?.tabs).toHaveLength(1);
+
+    act(() => result.current.closeWorkspace(id));
+    expect(result.current.book.pages).toHaveLength(1);
+    expect(result.current.book.pages[0]?.layout.panes[0]?.tabs).toEqual([]);
+    expect(result.current.book.autoRestore).toBe(false);
+  });
 });

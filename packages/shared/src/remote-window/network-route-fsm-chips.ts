@@ -213,7 +213,7 @@ export const NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS: CompositeChip<
       (_ctx, label) => {
         const lower = (label || '').toLowerCase();
         return {
-          hasRelayToken: lower.includes('relay') || lower.includes('turn'),
+          hasRelayToken: lower.includes('relay') || lower.includes('turn') || lower.includes('中继'),
           hasTailscaleToken:
             lower.includes('tailscale')
             || /100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(lower),

@@ -25,4 +25,41 @@ describe('RemoteWindowFrozenFrameBuffer', () => {
     expect(buffer.hasFrame('app-1')).toBe(false);
     expect(buffer.getFrameSize('app-1')).toBeNull();
   });
+
+  it('releases backing canvas dimensions on clear, clearAll, and capacity eviction', () => {
+    const buffer = new RemoteWindowFrozenFrameBuffer(2);
+    const created: HTMLCanvasElement[] = [];
+    const origCreate = document.createElement.bind(document);
+    const createSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      const el = origCreate(tagName);
+      if (tagName === 'canvas') {
+        vi.spyOn(el as HTMLCanvasElement, 'getContext').mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+        created.push(el as HTMLCanvasElement);
+      }
+      return el;
+    });
+
+    try {
+      const src = origCreate('canvas');
+      src.width = 640;
+      src.height = 480;
+      expect(buffer.captureFromCanvas('a', src, 640, 480, 1)).toBe(true);
+      expect(buffer.captureFromCanvas('b', src, 640, 480, 2)).toBe(true);
+      expect(created[0]?.width).toBe(640);
+      expect(buffer.captureFromCanvas('c', src, 640, 480, 3)).toBe(true);
+      expect(buffer.hasFrame('a')).toBe(false);
+      expect(created[0]?.width).toBe(0);
+      expect(created[0]?.height).toBe(0);
+      expect(buffer.hasFrame('b')).toBe(true);
+      expect(buffer.hasFrame('c')).toBe(true);
+
+      buffer.clearAll();
+      expect(created[1]?.width).toBe(0);
+      expect(created[1]?.height).toBe(0);
+      expect(created[2]?.width).toBe(0);
+      expect(created[2]?.height).toBe(0);
+    } finally {
+      createSpy.mockRestore();
+    }
+  });
 });

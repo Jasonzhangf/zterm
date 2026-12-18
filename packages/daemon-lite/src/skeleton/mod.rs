@@ -388,7 +388,8 @@ async fn run_daemon_async() -> anyhow::Result<()> {
     let pty = Arc::new(pty::PtyManager::new()?);
     let public_v1 = public_v1::PublicV1Runtime::new(&cfg, cfg.port);
     let media = media_bridge::MediaBridge::new(&cfg.zterm_dir);
-    let catalog = remote_window_catalog::RemoteWindowCatalog::new(media.port());
+    let unlock = crate::operators::windows_unlock::WindowsUnlockManager::new(&cfg.zterm_dir, media.port());
+    let catalog = remote_window_catalog::RemoteWindowCatalog::with_unlock(media.port(), unlock);
     let transfer = transfer::TransferManager::new(&cfg.zterm_dir);
     let delivery = delivery::DeliveryManager::new(&cfg.zterm_dir);
     println!(

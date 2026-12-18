@@ -921,6 +921,31 @@ describe('session context remote window runtime', () => {
       username: 'turn-user',
       credential: 'turn-credential',
     });
+    for (const resolvedPath of ['tailscale', 'lan', 'rtc-direct', undefined] as const) {
+      const resolvedServers = resolveRemoteWindowStreamIceServers({
+        session: { ...session, daemonHostId: undefined, resolvedPath },
+        bridgeSettings,
+      });
+      expect(resolvedServers).toBeDefined();
+      expect(resolvedServers).toContainEqual({
+        urls: 'turn:relay.codewhisper.cc:3479?transport=udp',
+        username: 'turn-user',
+        credential: 'turn-credential',
+      });
+    }
+    expect(resolveRemoteWindowStreamIceServers({
+      session: { ...session, daemonHostId: undefined, resolvedPath: 'tailscale' },
+      bridgeSettings,
+      iceTransportPolicy: 'relay',
+    })).toEqual([{
+      urls: 'turn:relay.codewhisper.cc:3479?transport=udp',
+      username: 'turn-user',
+      credential: 'turn-credential',
+    }]);
+    expect(resolveRemoteWindowStreamIceServers({
+      session: { ...session, daemonHostId: undefined, resolvedPath: 'tailscale' },
+      bridgeSettings: undefined,
+    })).toBeUndefined();
 
     await requestRemoteWindowStreamStartRuntime({
       sessionId: 'session-1',

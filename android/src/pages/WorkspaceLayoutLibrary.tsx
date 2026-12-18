@@ -1,10 +1,60 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { decideRow } from '@zterm/shared';
-import type { AndroidWorkspaceState } from '../lib/types';
-import { listWorkspaceLayouts, loadWorkspaceLayout, saveWorkspaceLayout } from '../lib/workspace-persistence';
+import {
+  RelayLayoutSyncClient,
+  SYNCED_LAYOUT_DELETE_CLOUD_CHIP,
+  SYNCED_LAYOUT_DOWNLOAD_CHIP,
+  SYNCED_LAYOUT_DOWNLOAD_ROWS,
+  SYNCED_LAYOUT_RENAME_CLOUD_CHIP,
+  SYNCED_LAYOUT_STATUS_ROWS,
+  SYNCED_LAYOUT_UPLOAD_CHIP,
+  SYNCED_LAYOUT_UPLOAD_ROWS,
+  computeSyncedLayoutContentHash,
+  type SyncedLayoutSyncStatus,
+  type SyncedWindowGroup,
+} from '@zterm/shared/workspace/synced-layout';
+import type { AndroidWorkspaceState, Host } from '../lib/types';
+import {
+  deleteWorkspaceLayout,
+  listWorkspaceLayouts,
+  loadWorkspaceLayout,
+  readWorkspaceLayoutSyncBindings,
+  renameWorkspaceLayout,
+  saveWorkspaceLayout,
+  upsertWorkspaceLayoutSyncBinding,
+  deleteWorkspaceLayoutSyncBinding,
+} from '../lib/workspace-persistence';
+import {
+  androidLayoutToSyncedDraft,
+  getAndroidLayoutSyncStatus,
+  syncedGroupToAndroidLayout,
+} from '../lib/workspace-layout-sync';
 import './WorkspaceLayoutLibrary.css';
 
-type Props = { layout: AndroidWorkspaceState; onLoad: (layout: AndroidWorkspaceState) => void; disabled?: boolean };
+type Props = {
+  layout: AndroidWorkspaceState;
+  onLoad: (layout: AndroidWorkspaceState) => void;
+  disabled?: boolean;
+  hosts?: readonly Host[];
+  relayBaseUrl?: string;
+  relayAccessToken?: string;
+  deviceId?: string;
+};
+
+type ConflictPrompt = {
+  message: string;
+  confirmLabel: string;
+  onConfirm: () => Promise<void> | void;
+};
+
+const SYNC_STATUS_BADGES: Record<SyncedLayoutSyncStatus, string> = {
+  'local-only': '仅本地',
+  synced: '已同步',
+  'ahead-local': '本地较新',
+  'behind-cloud': '云端较新',
+  diverged: '冲突',
+  'cloud-deleted': '云端已删',
+};
 
 // @table:decisions object=WorkspaceLayoutSave module=workspace_layout_editor
 const SAVE_ROWS = [
@@ -12,16 +62,44 @@ const SAVE_ROWS = [
   { exists: true, action: 'confirm' },
 ] as const;
 
-export function WorkspaceLayoutLibrary({ layout, onLoad, disabled = false }: Props) {
+export function WorkspaceLayoutLibrary({
+  layout,
+  onLoad,
+  disabled = false,
+  hosts = [],
+  relayBaseUrl,
+  relayAccessToken,
+  deviceId = 'android-client',
+}: Props) {
   const [names, setNames] = useState<string[]>([]);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
   const [pending, setPending] = useState<string | null>(null);
 
+  const [renamingLocal, setRenamingLocal] = useState<string | null>(null);
+  const [localRenameDraft, setLocalRenameDraft] = useState('');
+
+  const [cloudLayouts, setCloudLayouts] = useState<SyncedWindowGroup[]>([]);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncStatusMessage, setSyncStatusMessage] = useState('');
+  const [syncConflict, setSyncConflict] = useState<ConflictPrompt | null>(null);
+  const [renamingCloudId, setRenamingCloudId] = useState<string | null>(null);
+  const [cloudRenameDraft, setCloudRenameDraft] = useState('');
+
+  const relaySignedIn = Boolean(relayBaseUrl?.trim() && relayAccessToken?.trim());
+  const createClient = useCallback(() => {
+    if (!relayBaseUrl?.trim() || !relayAccessToken?.trim()) return null;
+    return new RelayLayoutSyncClient({
+      relayBaseUrl: relayBaseUrl.trim(),
+      accessToken: relayAccessToken.trim(),
+    });
+  }, [relayBaseUrl, relayAccessToken]);
+
   function run(action: () => void) {
     setError('');
     setSaved('');
+    setSyncStatusMessage('');
     try {
       action();
     } catch (cause) {
@@ -29,8 +107,34 @@ export function WorkspaceLayoutLibrary({ layout, onLoad, disabled = false }: Pro
     }
   }
 
+  const refreshCloud = useCallback(async (quiet = false) => {
+    const client = createClient();
+    if (!client) return;
+    setSyncBusy(true);
+    try {
+      const list = await client.listLayouts();
+      setCloudLayouts(list);
+      if (!quiet) {
+        setSyncStatusMessage(`已同步云端布局列表（${list.length} 个）`);
+      }
+    } catch (cause) {
+      if (!quiet) {
+        setError(cause instanceof Error ? cause.message : String(cause));
+      }
+    } finally {
+      setSyncBusy(false);
+    }
+  }, [createClient]);
+
   useEffect(() => { run(() => setNames(listWorkspaceLayouts())); }, []);
   useEffect(() => { setPending(null); }, [layout]);
+  useEffect(() => {
+    if (relaySignedIn) {
+      void refreshCloud(true);
+    } else {
+      setCloudLayouts([]);
+    }
+  }, [relaySignedIn, refreshCloud]);
 
   function save(key: string) {
     saveWorkspaceLayout(key, layout);
@@ -48,6 +152,170 @@ export function WorkspaceLayoutLibrary({ layout, onLoad, disabled = false }: Pro
     }
     onLoad(next);
   }
+
+  async function uploadLocal(key: string, forceOverwrite = false) {
+    const client = createClient();
+    if (!client) {
+      setError('请先在设置中登录 ZTerm 账号');
+      return;
+    }
+    const localSnapshot = loadWorkspaceLayout(key);
+    if (!localSnapshot) {
+      setError(`本地布局「${key}」不存在`);
+      return;
+    }
+    setError('');
+    setSyncStatusMessage('');
+    setSyncConflict(null);
+    setSyncBusy(true);
+    try {
+      const draft = androidLayoutToSyncedDraft(key, localSnapshot, hosts);
+      const binding = readWorkspaceLayoutSyncBindings()[key];
+      const outcome = await SYNCED_LAYOUT_UPLOAD_CHIP.run(
+        {
+          client,
+          statusRows: SYNCED_LAYOUT_STATUS_ROWS,
+          uploadRows: SYNCED_LAYOUT_UPLOAD_ROWS,
+          deviceId,
+        },
+        { draft, binding, forceOverwrite },
+      );
+      setCloudLayouts(outcome.cloudLayouts);
+      if (outcome.kind === 'conflict') {
+        setSyncConflict({
+          message: outcome.message,
+          confirmLabel: outcome.actionLabel,
+          onConfirm: () => uploadLocal(key, true),
+        });
+        return;
+      }
+      upsertWorkspaceLayoutSyncBinding(key, outcome.binding);
+      setSyncStatusMessage(`已上传「${outcome.cloud.name}」（v${outcome.cloud.version}）`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function downloadCloud(cloudId: string, forceOverwrite = false) {
+    const client = createClient();
+    if (!client) return;
+    setError('');
+    setSyncStatusMessage('');
+    setSyncConflict(null);
+    setSyncBusy(true);
+    try {
+      const outcome = await SYNCED_LAYOUT_DOWNLOAD_CHIP.run(
+        { client, downloadRows: SYNCED_LAYOUT_DOWNLOAD_ROWS },
+        {
+          cloudId,
+          forceOverwrite,
+          matchLocal: (cloud) => {
+            const bindings = readWorkspaceLayoutSyncBindings();
+            const matchedNameById = Object.entries(bindings).find(([, b]) => b.cloudId === cloud.id)?.[0];
+            const existingName =
+              (matchedNameById && loadWorkspaceLayout(matchedNameById) ? matchedNameById : undefined)
+              ?? (loadWorkspaceLayout(cloud.name) ? cloud.name : undefined);
+            if (!existingName) return null;
+            const localLayout = loadWorkspaceLayout(existingName);
+            let localHash: string | undefined;
+            if (localLayout) {
+              try {
+                localHash = computeSyncedLayoutContentHash(
+                  androidLayoutToSyncedDraft(existingName, localLayout, hosts),
+                );
+              } catch {
+                localHash = undefined;
+              }
+            }
+            return { existingName, localHash, binding: bindings[existingName] };
+          },
+        },
+      );
+      if (outcome.kind === 'conflict') {
+        setSyncConflict({
+          message: outcome.message,
+          confirmLabel: outcome.actionLabel,
+          onConfirm: () => downloadCloud(cloudId, true),
+        });
+        return;
+      }
+      const converted = syncedGroupToAndroidLayout(outcome.cloud, hosts);
+      saveWorkspaceLayout(outcome.cloud.name, converted);
+      if (outcome.existingName && outcome.existingName !== outcome.cloud.name) {
+        deleteWorkspaceLayout(outcome.existingName);
+      }
+      upsertWorkspaceLayoutSyncBinding(outcome.cloud.name, outcome.binding);
+      setNames(listWorkspaceLayouts());
+      onLoad(converted);
+      setSyncStatusMessage(`已下载并加载「${outcome.cloud.name}」（v${outcome.cloud.version}）`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function renameCloud(cloud: SyncedWindowGroup, nextName: string) {
+    const client = createClient();
+    const trimmed = nextName.trim();
+    if (!client || !trimmed) return;
+    setError('');
+    setSyncBusy(true);
+    try {
+      const updated = await SYNCED_LAYOUT_RENAME_CLOUD_CHIP.run(
+        { client, deviceId },
+        { cloud, nextName: trimmed },
+      );
+      setCloudLayouts((prev) => prev.map((item) => (item.id === cloud.id ? updated : item)));
+      const boundName = Object.entries(readWorkspaceLayoutSyncBindings()).find(
+        ([, b]) => b.cloudId === cloud.id,
+      )?.[0];
+      if (boundName && loadWorkspaceLayout(boundName)) {
+        if (boundName !== updated.name) {
+          renameWorkspaceLayout(boundName, updated.name);
+        }
+        upsertWorkspaceLayoutSyncBinding(updated.name, {
+          cloudId: updated.id,
+          lastSyncedVersion: updated.version,
+          lastSyncedHash: updated.contentHash,
+          syncedAt: Date.now(),
+        });
+        setNames(listWorkspaceLayouts());
+      }
+      setRenamingCloudId(null);
+      setSyncStatusMessage(`已重命名云端布局为「${updated.name}」`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function removeCloud(cloud: SyncedWindowGroup) {
+    const client = createClient();
+    if (!client) return;
+    setError('');
+    setSyncBusy(true);
+    try {
+      await SYNCED_LAYOUT_DELETE_CLOUD_CHIP.run(
+        { client },
+        { cloudId: cloud.id, expectedVersion: cloud.version },
+      );
+      setCloudLayouts((prev) => prev.filter((item) => item.id !== cloud.id));
+      for (const [localName, b] of Object.entries(readWorkspaceLayoutSyncBindings())) {
+        if (b.cloudId === cloud.id) deleteWorkspaceLayoutSyncBinding(localName);
+      }
+      setSyncStatusMessage(`已删除云端布局「${cloud.name}」`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  const bindings = readWorkspaceLayoutSyncBindings();
 
   return <div className="workspace-library" role="group" aria-label="保存和加载布局">
     {pending ? <div className="workspace-library-confirm">
@@ -72,13 +340,185 @@ export function WorkspaceLayoutLibrary({ layout, onLoad, disabled = false }: Pro
       </form>
       {names.length > 0 && <div className="workspace-library-presets">
         <span>一键应用</span>
-        <div role="group" aria-label="已保存的布局">
-          {names.map(key => <button key={key} type="button" title={key} disabled={disabled}
-            onClick={() => run(() => load(key))}>{key}</button>)}
+        <div className="workspace-library-preset-list" role="group" aria-label="已保存的布局">
+          {names.map((key) => {
+            const localLayout = loadWorkspaceLayout(key);
+            const syncMeta = localLayout && relaySignedIn
+              ? getAndroidLayoutSyncStatus(key, localLayout, hosts, bindings[key], cloudLayouts)
+              : null;
+            const isRenaming = renamingLocal === key;
+            return (
+              <div key={key} className="workspace-library-preset-card">
+                {isRenaming ? (
+                  <div className="workspace-library-preset-rename">
+                    <input
+                      aria-label={`重命名 ${key}`}
+                      value={localRenameDraft}
+                      onChange={(e) => setLocalRenameDraft(e.currentTarget.value)}
+                    />
+                    <div className="workspace-library-preset-actions">
+                      <button
+                        type="button"
+                        disabled={disabled || !localRenameDraft.trim()}
+                        onClick={() => run(() => {
+                          renameWorkspaceLayout(key, localRenameDraft);
+                          setRenamingLocal(null);
+                          setNames(listWorkspaceLayouts());
+                        })}
+                      >
+                        保存名称
+                      </button>
+                      <button type="button" disabled={disabled} onClick={() => setRenamingLocal(null)}>
+                        取消
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="workspace-library-preset-head">
+                      <button type="button" className="workspace-library-preset-apply" title={key} disabled={disabled}
+                        onClick={() => run(() => load(key))}>{key}</button>
+                      {syncMeta && (
+                        <small className="workspace-library-sync-badge">
+                          {SYNC_STATUS_BADGES[syncMeta.status]}
+                        </small>
+                      )}
+                    </div>
+                    <div className="workspace-library-preset-actions">
+                      {relaySignedIn && (
+                        <button
+                          type="button"
+                          disabled={disabled || syncBusy}
+                          aria-label={`上传 ${key}`}
+                          onClick={() => { void uploadLocal(key); }}
+                        >
+                          上传
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        aria-label={`重命名 ${key}`}
+                        onClick={() => {
+                          setRenamingLocal(key);
+                          setLocalRenameDraft(key);
+                        }}
+                      >
+                        改名
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        aria-label={`删除本地布局 ${key}`}
+                        onClick={() => run(() => {
+                          deleteWorkspaceLayout(key);
+                          setNames(listWorkspaceLayouts());
+                        })}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>}
+      {relaySignedIn && (
+        <div className="workspace-library-cloud" role="group" aria-label="云端同步布局">
+          <div className="workspace-library-cloud-head">
+            <span>云端同步布局</span>
+            <button
+              type="button"
+              disabled={disabled || syncBusy}
+              onClick={() => { void refreshCloud(false); }}
+            >
+              {syncBusy ? '同步中…' : '刷新云端'}
+            </button>
+          </div>
+          {cloudLayouts.length === 0 ? (
+            <small className="workspace-library-cloud-empty">云端暂无布局，可将本地布局点击“上传”。</small>
+          ) : (
+            <div className="workspace-library-cloud-list">
+              {cloudLayouts.map((cloud) => (
+                <div key={cloud.id} className="workspace-library-cloud-item">
+                  {renamingCloudId === cloud.id ? (
+                    <>
+                      <input
+                        aria-label={`云端重命名 ${cloud.name}`}
+                        value={cloudRenameDraft}
+                        onChange={(e) => setCloudRenameDraft(e.currentTarget.value)}
+                      />
+                      <button
+                        type="button"
+                        disabled={disabled || syncBusy || !cloudRenameDraft.trim()}
+                        onClick={() => { void renameCloud(cloud, cloudRenameDraft); }}
+                      >
+                        确定
+                      </button>
+                      <button type="button" disabled={disabled} onClick={() => setRenamingCloudId(null)}>
+                        取消
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="workspace-library-cloud-name">
+                        {cloud.name}（{cloud.items.length}窗 · v{cloud.version}）
+                      </span>
+                      <button
+                        type="button"
+                        disabled={disabled || syncBusy}
+                        aria-label={`下载 ${cloud.name}`}
+                        onClick={() => { void downloadCloud(cloud.id); }}
+                      >
+                        下载
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled || syncBusy}
+                        aria-label={`云端重命名 ${cloud.name}`}
+                        onClick={() => {
+                          setRenamingCloudId(cloud.id);
+                          setCloudRenameDraft(cloud.name);
+                        }}
+                      >
+                        重命名
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled || syncBusy}
+                        aria-label={`删除云端 ${cloud.name}`}
+                        onClick={() => { void removeCloud(cloud); }}
+                      >
+                        删除云端
+                      </button>
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </>}
+    {syncConflict && (
+      <div className="workspace-library-confirm" role="alert">
+        <span>{syncConflict.message}</span>
+        <button type="button" disabled={disabled || syncBusy} onClick={() => setSyncConflict(null)}>
+          取消
+        </button>
+        <button
+          type="button"
+          disabled={disabled || syncBusy}
+          onClick={() => { void syncConflict.onConfirm(); }}
+        >
+          {syncConflict.confirmLabel}
+        </button>
+      </div>
+    )}
     {saved && <span role="status">已保存“{saved}”</span>}
+    {syncStatusMessage && <span role="status">{syncStatusMessage}</span>}
     {error && <span role="alert">{error}</span>}
   </div>;
 }

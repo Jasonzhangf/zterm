@@ -12,6 +12,60 @@ use tokio::io::AsyncReadExt;
 pub const WS_TRANSFER_CHUNK_BYTES: usize = 16 * 1024;
 pub(super) const HTTP_STREAM_READ_BYTES: usize = 64 * 1024;
 pub(super) const MAX_COMPLETED_UPLOAD_CACHE: usize = 64;
+pub(super) const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+pub(super) fn read_image_as_png_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    let bytes = fs::read(path).map_err(|e| {
+        format!("failed to read paste image '{}': {e}", path.display())
+    })?;
+    if bytes.starts_with(&PNG_MAGIC) {
+        return Ok(bytes);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let converted_path = std::env::temp_dir()
+            .join(format!("zterm-paste-{}.png", uuid::Uuid::new_v4()));
+        let output = Command::new("/usr/bin/sips")
+            .args(["-s", "format", "png"])
+            .arg(path)
+            .arg("--out")
+            .arg(&converted_path)
+            .output();
+        let result = match output {
+            Err(e) => Err(format!(
+                "failed to convert paste image '{}' to PNG via sips: {e}",
+                path.display()
+            )),
+            Ok(out) if !out.status.success() => Err(format!(
+                "sips PNG conversion failed for '{}': {}",
+                path.display(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            )),
+            Ok(_) => fs::read(&converted_path).map_err(|e| {
+                format!(
+                    "failed to read converted PNG '{}': {e}",
+                    converted_path.display()
+                )
+            }),
+        };
+        let _ = fs::remove_file(&converted_path);
+        let converted = result?;
+        if !converted.starts_with(&PNG_MAGIC) {
+            return Err(format!(
+                "converted image '{}' did not produce valid PNG bytes",
+                path.display()
+            ));
+        }
+        Ok(converted)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(format!(
+            "remote-window paste requires PNG bytes, and '{}' is not PNG",
+            path.display()
+        ))
+    }
+}
 
 pub(super) fn now_ms() -> u64 {
     SystemTime::now()

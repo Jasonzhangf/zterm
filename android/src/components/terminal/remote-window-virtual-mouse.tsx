@@ -25,10 +25,13 @@ export function resolveVirtualMouseAbsoluteCoords(
   pos: VirtualMousePosition,
   geometry: RemoteWindowTouchSurfaceGeometry,
 ): { x: number; y: number; normalizedX: number; normalizedY: number } {
-  const normalizedX = clampUnit(pos.normX);
-  const normalizedY = clampUnit(pos.normY);
-  const x = geometry.sourceRect.x + normalizedX * geometry.sourceRect.width;
-  const y = geometry.sourceRect.y + normalizedY * geometry.sourceRect.height;
+  const localNormX = clampUnit(pos.normX);
+  const localNormY = clampUnit(pos.normY);
+  const crop = geometry.atlasNormCrop;
+  const normalizedX = crop ? clampUnit(crop.nx + localNormX * crop.nw) : localNormX;
+  const normalizedY = crop ? clampUnit(crop.ny + localNormY * crop.nh) : localNormY;
+  const x = geometry.sourceRect.x + localNormX * geometry.sourceRect.width;
+  const y = geometry.sourceRect.y + localNormY * geometry.sourceRect.height;
   return { x, y, normalizedX, normalizedY };
 }
 
@@ -37,12 +40,27 @@ export function stepVirtualMousePosition(
   deltaClientX: number,
   deltaClientY: number,
   geometry: RemoteWindowTouchSurfaceGeometry,
+  sensitivity = VIRTUAL_MOUSE_SENSITIVITY,
 ): VirtualMousePosition {
   const width = Math.max(1, geometry.surfaceRect.width);
   const height = Math.max(1, geometry.surfaceRect.height);
   return {
-    normX: clampUnit(pos.normX + (deltaClientX * VIRTUAL_MOUSE_SENSITIVITY) / width),
-    normY: clampUnit(pos.normY + (deltaClientY * VIRTUAL_MOUSE_SENSITIVITY) / height),
+    normX: clampUnit(pos.normX + (deltaClientX * sensitivity) / width),
+    normY: clampUnit(pos.normY + (deltaClientY * sensitivity) / height),
+  };
+}
+
+/** Places the remote cursor just outside the top-left corner of the expanded virtual mouse. */
+export function alignVirtualCursorNearMouse(
+  mouseCenterClientX: number,
+  mouseCenterClientY: number,
+  geometry: RemoteWindowTouchSurfaceGeometry,
+): VirtualMousePosition {
+  const width = Math.max(1, geometry.surfaceRect.width);
+  const height = Math.max(1, geometry.surfaceRect.height);
+  return {
+    normX: clampUnit((mouseCenterClientX - 74 - geometry.surfaceRect.left) / width),
+    normY: clampUnit((mouseCenterClientY - 70 - geometry.surfaceRect.top) / height),
   };
 }
 
@@ -67,7 +85,7 @@ export function buildVirtualMouseMoveEvent(
 export function buildVirtualMouseClickEvent(
   pos: VirtualMousePosition,
   geometry: RemoteWindowTouchSurfaceGeometry,
-  button: 'left' | 'right' = 'left',
+  button: 'left' | 'right' | 'middle' = 'left',
 ): RemoteWindowInputEventPayload['event'] {
   const coords = resolveVirtualMouseAbsoluteCoords(pos, geometry);
   return {
@@ -75,6 +93,47 @@ export function buildVirtualMouseClickEvent(
     pointerId: 1,
     button,
     clickCount: 1,
+    x: coords.x,
+    y: coords.y,
+    normalizedX: coords.normalizedX,
+    normalizedY: coords.normalizedY,
+    moveCursor: true,
+  };
+}
+
+export function buildVirtualMousePointerEvent(
+  pos: VirtualMousePosition,
+  geometry: RemoteWindowTouchSurfaceGeometry,
+  phase: 'down' | 'up' | 'move',
+  button: 'left' | 'right' | 'middle' | 'none' = 'left',
+  buttons = phase === 'up' ? 0 : 1,
+): RemoteWindowInputEventPayload['event'] {
+  const coords = resolveVirtualMouseAbsoluteCoords(pos, geometry);
+  return {
+    kind: 'pointer',
+    phase,
+    pointerId: 1,
+    button,
+    buttons,
+    x: coords.x,
+    y: coords.y,
+    normalizedX: coords.normalizedX,
+    normalizedY: coords.normalizedY,
+  };
+}
+
+export function buildVirtualMouseScrollEvent(
+  pos: VirtualMousePosition,
+  geometry: RemoteWindowTouchSurfaceGeometry,
+  deltaY: number,
+): RemoteWindowInputEventPayload['event'] {
+  const coords = resolveVirtualMouseAbsoluteCoords(pos, geometry);
+  return {
+    kind: 'scroll',
+    phase: 'update',
+    unit: 'pixel',
+    deltaX: 0,
+    deltaY,
     x: coords.x,
     y: coords.y,
     normalizedX: coords.normalizedX,

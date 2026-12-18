@@ -232,6 +232,10 @@ export function notifyTargetNetworkSignalRuntime(options: {
     ) {
       continue;
     }
+    if (foreground && (!socket.probeStandbyPaths || socket.readyState === WebSocket.CONNECTING)) continue;
+    if (foreground && socket.readyState === WebSocket.OPEN) {
+      socket.probeStandbyPaths?.();
+    }
     const result = options.targetNetworkProbeRuntime.probe({
       foreground,
       targetKey: targetRuntime.key,

@@ -468,4 +468,83 @@ describe('useOpenTabRuntime explicit resume gating', () => {
     expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBeNull();
   });
+
+  it('cold-restores persisted TUI tabs even when __zterm_stream_control__ session already exists in runtime', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ sessions: ['humanagent-pi-93'] }),
+    })));
+    localStorage.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify([
+      {
+        sessionId: 'tui-restored-1',
+        hostId: 'host-mac-studio',
+        connectionName: '100.66.1.82 · humanagent-pi-93',
+        bridgeHost: '100.66.1.82',
+        bridgePort: 3333,
+        daemonHostId: 'mac-studio',
+        sessionName: 'humanagent-pi-93',
+        authToken: '',
+        createdAt: 100,
+      },
+    ]));
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_SESSION, 'tui-restored-1');
+
+    const createSession = vi.fn((_host, opts) => opts?.sessionId || 'tui-restored-1');
+    const streamControl = buildSession('stream-ctrl-1', 'connected');
+    streamControl.sessionName = '__zterm_stream_control__';
+    const bridgeSettings = { servers: [] } as any;
+    const hosts = [{
+      id: 'host-mac-studio',
+      name: 'Mac Studio',
+      bridgeHost: '100.66.1.82',
+      bridgePort: 3333,
+      daemonHostId: 'mac-studio',
+      sessionName: 'humanagent-pi-93',
+    }] as any;
+    const sessions = [streamControl];
+    const sessionGroups: any[] = [];
+    const closeSession = vi.fn();
+    const switchSession = vi.fn();
+    const moveSession = vi.fn();
+    const renameSession = vi.fn();
+    const reconnectSession = vi.fn();
+    const resumeActiveSessionTransport = vi.fn(() => true);
+    const notifyTargetNetworkSignal = vi.fn();
+    const reportTargetNetworkProbeError = vi.fn();
+    const clearSessionDraft = vi.fn();
+    const ensureTerminalPageVisible = vi.fn();
+    const setPageState = vi.fn();
+    const pruneSessionGroupSelectionToRemoteTruth = vi.fn();
+
+    renderHook(() => useOpenTabRuntime({
+      fromLiveShell: true,
+      bridgeSettings,
+      hosts,
+      hostsLoaded: true,
+      restoreSwitchReason: 'restore-sync' as const,
+      sessions,
+      sessionGroups,
+      runtimeActiveSessionId: streamControl.id,
+      createSession,
+      closeSession,
+      switchSession,
+      moveSession,
+      renameSession,
+      reconnectSession,
+      resumeActiveSessionTransport,
+      notifyTargetNetworkSignal,
+      reportTargetNetworkProbeError,
+      clearSessionDraft,
+      ensureTerminalPageVisible,
+      setPageState,
+      pruneSessionGroupSelectionToRemoteTruth,
+    }));
+
+    await waitFor(() => {
+      expect(createSession).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionName: 'humanagent-pi-93' }),
+        expect.objectContaining({ sessionId: 'tui-restored-1', connect: false }),
+      );
+    }, { timeout: 4000 });
+  });
 });

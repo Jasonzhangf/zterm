@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createForegroundRefreshRuntime } from '../lib/app-foreground-refresh';
+import { subscribeNativeNetworkChange } from '../lib/native-lifecycle-channel';
 import { createNetworkIdentityRuntime } from '../lib/network-identity';
 import {
   useOpenTabLifecycleEffects,
@@ -662,5 +663,51 @@ describe('useOpenTabLifecycleEffects', () => {
 
     expect(notifyTargetNetworkSignal).not.toHaveBeenCalled();
     expect(capacitorNetworkHarness.getStatus).not.toHaveBeenCalled();
+  });
+
+  it('broadcasts ZTermNativeLifecycle.notifyNetworkChange on Capacitor network switch without re-entering notifyTargetNetworkSignal', async () => {
+    const notifyTargetNetworkSignal = vi.fn();
+    const nativeNetworkSubscriber = vi.fn();
+    const unsubscribe = subscribeNativeNetworkChange(nativeNetworkSubscriber);
+    const networkIdentity = createNetworkIdentityRuntime({
+      sampleInterfaces: async () => [],
+    });
+
+    const Harness = () => {
+      const sessionsRef = useRef<Session[]>([baseSession]);
+      const openTabStateRef = useRef({ tabs: [{ sessionId: 's1' }], activeSessionId: 's1' });
+      const foregroundRefreshRuntimeRef = useRef(createForegroundRefreshRuntime());
+      useOpenTabLifecycleEffects({
+        sessionsRef,
+        openTabStateRef,
+        foregroundRefreshRuntimeRef,
+        onForegroundResume: vi.fn(),
+        auditOpenTabsAgainstRemoteSessions: vi.fn(async () => undefined),
+        notifyTargetNetworkSignal,
+        reportTargetNetworkProbeError: vi.fn(),
+        bumpFollowResetEpoch: vi.fn(),
+        networkIdentity,
+      });
+      return <div>mounted</div>;
+    };
+
+    try {
+      render(<Harness />);
+      capacitorNetworkHarness.emit('networkStatusChange', { connected: true, connectionType: 'wifi' });
+      notifyTargetNetworkSignal.mockClear();
+      nativeNetworkSubscriber.mockClear();
+
+      capacitorNetworkHarness.emit('networkStatusChange', { connected: true, connectionType: 'cellular' });
+      expect(nativeNetworkSubscriber).toHaveBeenCalledTimes(1);
+      expect(notifyTargetNetworkSignal).toHaveBeenCalledTimes(1);
+      expect(notifyTargetNetworkSignal).toHaveBeenCalledWith(expect.objectContaining({
+        source: 'capacitor',
+        connected: true,
+        connectionType: 'cellular',
+        fingerprintChanged: true,
+      }));
+    } finally {
+      unsubscribe();
+    }
   });
 });

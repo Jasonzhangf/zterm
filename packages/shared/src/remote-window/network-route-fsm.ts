@@ -127,6 +127,7 @@ export type NetworkRouteEvent =
       lossPct: number;
       bandwidthBps: number;
       routeDegraded: boolean;
+      mediaStalled?: boolean;
     };
 
 export interface NetworkRouteTransitionPlan {
@@ -156,7 +157,7 @@ export interface RouteCandidateInput {
 }
 
 export const NETWORK_ROUTE_CONSTANTS = {
-  DIRECT_MAX_ATTEMPTS_BEFORE_RELAY: 3,
+  DIRECT_MAX_ATTEMPTS_BEFORE_RELAY: 2,
   RELAY_MAX_ATTEMPTS_BEFORE_EXHAUSTED: 2,
   DEGRADED_STREAK_CONFIRM_THRESHOLD: 8,
   DEGRADED_RTT_FLOOR_MS: 350,
@@ -867,14 +868,15 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
     },
     actions: [{ reason: '切后质量观察中' }],
   },
-  // TELEMETRY_SAMPLE: FALLBACK_RELAY keep-alive first — never tear down a live moving Relay stream
-  // just to probe direct. Only probe direct when Relay media itself stalls (bandwidthBps <= 0).
+  // TELEMETRY_SAMPLE: FALLBACK_RELAY keep-alive first — never tear down a live moving
+  // or static VFR Relay stream unless media genuinely stalled with zero throughput.
   {
     from: 'FALLBACK_RELAY',
     on: 'TELEMETRY_SAMPLE',
     guard: (m, e, ctx) => {
       const ev = e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>;
-      return ev.bandwidthBps <= 0
+      return ev.mediaStalled === true
+        && ev.bandwidthBps <= 0
         && isOpEnabled(enabledNetworkRouteOperations(m, ctx), 'autoRecoverToDirect').enabled;
     },
     to: 'RECOVERY_PROBING',
@@ -926,7 +928,7 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
     guard: (m, e) => {
       if (m.userPolicy !== 'auto') return false;
       const ev = e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>;
-      if (ev.bandwidthBps > 0) return true;
+      if (ev.bandwidthBps > 0 || (!ev.routeDegraded && !ev.mediaStalled)) return true;
       const highRtt = typeof ev.rttMs === 'number' && ev.rttMs >= NETWORK_ROUTE_CONSTANTS.DEGRADED_RTT_FLOOR_MS;
       return !(ev.routeDegraded && highRtt);
     },

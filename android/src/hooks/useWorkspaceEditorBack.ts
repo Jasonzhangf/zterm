@@ -28,9 +28,9 @@ function releaseHistory() {
   history.back();
 }
 
-export function useWorkspaceEditorBack(open: boolean, picking: boolean, onBack: () => void) {
-  const latest = useRef({ picking, onBack });
-  useLayoutEffect(() => { latest.current = { picking, onBack }; });
+export function useWorkspaceEditorBack(open: boolean, picking: boolean, onBack: () => void, allowEscape = true) {
+  const latest = useRef({ picking, onBack, allowEscape });
+  useLayoutEffect(() => { latest.current = { picking, onBack, allowEscape }; });
   useLayoutEffect(() => {
     if (!open) return;
     editorBack = () => {
@@ -44,7 +44,7 @@ export function useWorkspaceEditorBack(open: boolean, picking: boolean, onBack: 
       queueMicrotask(armHistory);
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return;
+      if (!latest.current.allowEscape || event.key !== 'Escape' || event.isComposing) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!event.repeat) dispatchWorkspaceEditorBack();

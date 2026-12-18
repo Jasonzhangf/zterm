@@ -437,7 +437,7 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
       />,
     );
 
-    fireEvent.click(container.querySelector(`[data-testid="pane-tab-close-${activePane.activeTabId}"]`)!);
+    fireEvent.click(container.querySelector(`[data-testid="mac-pane-close-${activePane.id}"]`)!);
 
     expect(nextWorkbench.workspace.panes.length).toBe(1);
     expect(nextWorkbench.workspace.panes.some((pane) => pane.id === nextWorkbench.workspace.activePaneId)).toBe(true);
@@ -607,7 +607,7 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
       />,
     );
 
-    fireEvent.contextMenu(container.querySelector(`[data-tab-id="${firstPane.tabs[1].id}"]`)!, { clientX: 100, clientY: 200 });
+    fireEvent.contextMenu(container.querySelector(`[data-testid="mac-pane-rex-header-${firstPane.id}"]`)!, { clientX: 100, clientY: 200 });
     fireEvent.click(Array.from(container.querySelectorAll('[data-testid="mac-pane-context-menu"] button')).find((button) =>
       button.textContent?.includes('Move to P2'),
     )!);

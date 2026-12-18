@@ -9,6 +9,7 @@ import type {
   ClientMessage,
   RemoteWindowBrowserUserAgent,
   RemoteWindowCloseRequestPayload,
+  RemoteWindowUnlockRequestPayload,
   RemoteWindowInputDeliveryControl,
   RemoteWindowInputEventPayload,
   RemoteWindowStreamAnswerV2Payload,
@@ -83,6 +84,7 @@ export type RemoteWindowControlMessage = Extract<
   | { type: 'remote-window-targets-response' }
   | { type: 'remote-clipboard-data' }
   | { type: 'remote-window-shortcuts-state' }
+  | { type: 'remote-window-move-app-to-display-result' }
   | { type: 'remote-window-stream-started' }
   | { type: 'remote-window-stream-offer-v2' }
   | { type: 'remote-window-stream-ice-candidate' }
@@ -96,6 +98,8 @@ export type RemoteWindowControlMessage = Extract<
   | { type: 'remote-window-error' }
   | { type: 'remote-window-browser-user-agent-result' }
   | { type: 'remote-window-close-result' }
+  | { type: 'remote-window-unlock-status-response' }
+  | { type: 'remote-window-unlock-response' }
 >;
 
 type RemoteWindowInputClientMessage = Extract<ClientMessage, { type: 'remote-window-input' }>;
@@ -148,6 +152,7 @@ const REMOTE_WINDOW_CONTROL_TYPE_SCHEMA: readonly FrameDispatchRow<
   { on: 'remote-window-targets-response', handle: () => true },
   { on: 'remote-clipboard-data', handle: () => true },
   { on: 'remote-window-shortcuts-state', handle: () => true },
+  { on: 'remote-window-move-app-to-display-result', handle: () => true },
   { on: 'remote-window-stream-started', handle: () => true },
   { on: 'remote-window-stream-offer-v2', handle: () => true },
   { on: 'remote-window-stream-ice-candidate', handle: () => true },
@@ -160,6 +165,8 @@ const REMOTE_WINDOW_CONTROL_TYPE_SCHEMA: readonly FrameDispatchRow<
   { on: 'remote-window-error', handle: () => true },
   { on: 'remote-window-browser-user-agent-result', handle: () => true },
   { on: 'remote-window-close-result', handle: () => true },
+  { on: 'remote-window-unlock-status-response', handle: () => true },
+  { on: 'remote-window-unlock-response', handle: () => true },
 ];
 
 const REMOTE_WINDOW_CONTROL_TYPES = buildFrameDispatchSet(REMOTE_WINDOW_CONTROL_TYPE_SCHEMA);
@@ -417,6 +424,7 @@ export function createRemoteWindowMessageRuntime(input?: {
       pending.payload.targetId,
       pending.payload.layoutGeneration ?? '',
       pending.payload.event.kind,
+      ...(pending.payload.event.kind === 'gamepad' ? [String(pending.payload.event.padIndex)] : []),
     ].join('|');
     const existingContinuous = pendingContinuousInput.get(existingKey);
     const plan = REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS.run(REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT, {
@@ -537,6 +545,7 @@ export function createRemoteWindowMessageRuntime(input?: {
     {
       on: [
         'remote-window-shortcuts-state',
+        'remote-window-move-app-to-display-result',
         'remote-window-atlas-expanding',
         'remote-window-atlas-layout',
         'remote-window-stream-focus-result',
@@ -627,7 +636,12 @@ export function createRemoteWindowMessageRuntime(input?: {
           () =>
             msg.payload.switched === true
               ? { ok: true, value: undefined }
-              : { ok: false, error: new Error('主机未切换到所选窗口：' + msg.payload.reason) },
+              : {
+                  ok: false,
+                  error: Object.assign(new Error('主机未切换到所选窗口：' + msg.payload.reason), {
+                    focusSwitchReason: msg.payload.reason,
+                  }),
+                },
         ),
     },
     {
@@ -681,6 +695,34 @@ export function createRemoteWindowMessageRuntime(input?: {
           },
         );
         return notifySubscribers(msg) || handled;
+      },
+    },
+    {
+      on: 'remote-window-unlock-status-response',
+      handle: (msg, ctx) => {
+        if (msg.type !== 'remote-window-unlock-status-response') return false;
+        const handled = rpcTable.resolveIf(
+          'unlock-status',
+          msg.payload.requestId,
+          (meta) => meta.ws === ctx.ws,
+          msg.payload,
+        );
+        const observed = notifySubscribers(msg);
+        return handled || observed;
+      },
+    },
+    {
+      on: 'remote-window-unlock-response',
+      handle: (msg, ctx) => {
+        if (msg.type !== 'remote-window-unlock-response') return false;
+        const handled = rpcTable.resolveIf(
+          'unlock-host',
+          msg.payload.requestId,
+          (meta) => meta.ws === ctx.ws,
+          msg.payload,
+        );
+        const observed = notifySubscribers(msg);
+        return handled || observed;
       },
     },
     {
@@ -1106,6 +1148,65 @@ export function createRemoteWindowMessageRuntime(input?: {
           sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
             type: 'remote-window-close-request',
             payload,
+          });
+        },
+      );
+    },
+
+    requestHostUnlockStatus(
+      sessionId: string,
+      options: {
+        ws: BridgeTransportSocket;
+        sendSocketPayload: (
+          sessionId: string,
+          ws: BridgeTransportSocket,
+          data: string | ArrayBuffer,
+        ) => void;
+      },
+    ) {
+      const targetSessionId = sessionId.trim();
+      if (!targetSessionId) {
+        throw new Error('No target session for host unlock status');
+      }
+      const requestId = `rw-unlock-st-${now()}-${Math.random().toString(36).slice(2, 8)}`;
+      return rpcTable.begin(
+        'unlock-status',
+        requestId,
+        { sessionId: targetSessionId, ws: options.ws },
+        () => {
+          sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
+            type: 'remote-window-unlock-status-request',
+            payload: { requestId },
+          });
+        },
+      );
+    },
+
+    requestHostUnlock(
+      sessionId: string,
+      options: {
+        ws: BridgeTransportSocket;
+        request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>;
+        sendSocketPayload: (
+          sessionId: string,
+          ws: BridgeTransportSocket,
+          data: string | ArrayBuffer,
+        ) => void;
+      },
+    ) {
+      const targetSessionId = sessionId.trim();
+      if (!targetSessionId) {
+        throw new Error('No target session for host unlock');
+      }
+      const requestId = `rw-unlock-${now()}-${Math.random().toString(36).slice(2, 8)}`;
+      return rpcTable.begin(
+        'unlock-host',
+        requestId,
+        { sessionId: targetSessionId, ws: options.ws },
+        () => {
+          sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
+            type: 'remote-window-unlock-request',
+            payload: { requestId, ...options.request },
           });
         },
       );

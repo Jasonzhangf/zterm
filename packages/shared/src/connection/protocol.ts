@@ -40,6 +40,10 @@ import type {
   RemoteWindowBrowserUserAgentResultPayload,
   RemoteWindowStreamTargetsResponsePayload,
   RemoteWindowStreamErrorPayload,
+  RemoteWindowUnlockStatusRequestPayload,
+  RemoteWindowUnlockStatusResponsePayload,
+  RemoteWindowUnlockRequestPayload,
+  RemoteWindowUnlockResponsePayload,
   RemoteWindowStreamStartRequestPayload,
   RemoteWindowStreamStartRequestV2Payload,
   RemoteWindowStreamUpdateFocusRequestPayload,
@@ -119,6 +123,11 @@ export type BridgeClientMessage =
   | { type: 'remote-window-targets-request'; payload: RemoteWindowStreamRequestPayload }
   | { type: 'remote-window-shortcuts-get-request'; payload: { requestId: string } }
   | { type: 'remote-window-shortcuts-sync-request'; payload: { requestId: string; items: SyncedRemoteWindowShortcutItem[]; updatedAt: number } }
+  | { type: 'remote-window-stage-relayout-request'; payload: { requestId: string } }
+  | { type: 'remote-window-stage-font-scale-request'; payload: { requestId: string; tier: string; tiers?: unknown } }
+  | { type: 'remote-window-move-app-to-display-request'; payload: { requestId: string; streamId: string; targetPid: number; targetWindowId: number; fullscreen?: boolean } }
+  | { type: 'remote-audio-start'; payload?: Record<string, unknown> }
+  | { type: 'remote-audio-stop'; payload?: Record<string, unknown> }
   | { type: 'remote-window-browser-user-agent-request'; payload: RemoteWindowBrowserUserAgentRequestPayload }
   | { type: 'remote-window-stream-start-request'; payload: RemoteWindowStreamStartRequestPayload }
   | { type: 'remote-window-stream-start-v2-request'; payload: RemoteWindowStreamStartRequestV2Payload }
@@ -127,6 +136,8 @@ export type BridgeClientMessage =
   | { type: 'remote-window-stream-ice-candidate'; payload: RemoteWindowStreamIceCandidatePayload }
   | { type: 'remote-window-stream-stop-request'; payload: RemoteWindowStreamStopRequestPayload }
   | { type: 'remote-window-close-request'; payload: RemoteWindowCloseRequestPayload }
+  | { type: 'remote-window-unlock-status-request'; payload: RemoteWindowUnlockStatusRequestPayload }
+  | { type: 'remote-window-unlock-request'; payload: RemoteWindowUnlockRequestPayload }
   | { type: 'remote-window-stream-quality-request'; payload: RemoteWindowStreamQualityRequestPayload }
   | {
       type: 'remote-window-input';
@@ -203,6 +214,7 @@ export type BridgeServerControlMessage =
   | { type: 'remote-screenshot-status'; payload: RemoteScreenshotStatusPayload }
   | { type: 'remote-window-targets-response'; payload: RemoteWindowStreamTargetsResponsePayload }
   | { type: 'remote-window-shortcuts-state'; payload: { requestId: string; items: SyncedRemoteWindowShortcutItem[]; updatedAt: number } }
+  | { type: 'remote-window-move-app-to-display-result'; payload: { requestId: string; ok: boolean; fullscreen?: boolean; error?: string } }
   | { type: 'remote-window-browser-user-agent-result'; payload: RemoteWindowBrowserUserAgentResultPayload }
   | { type: 'remote-window-stream-started'; payload: RemoteWindowStreamStartedPayload }
   | { type: 'remote-window-stream-offer-v2'; payload: RemoteWindowStreamStartedOfferV2Payload }
@@ -211,6 +223,8 @@ export type BridgeServerControlMessage =
   | { type: 'remote-window-atlas-expanding'; payload: RemoteWindowAtlasExpandingPayload }
   | { type: 'remote-window-atlas-layout'; payload: RemoteWindowAtlasLayoutPayload }
   | { type: 'remote-window-close-result'; payload: RemoteWindowCloseResultPayload }
+  | { type: 'remote-window-unlock-status-response'; payload: RemoteWindowUnlockStatusResponsePayload }
+  | { type: 'remote-window-unlock-response'; payload: RemoteWindowUnlockResponsePayload }
   | { type: 'remote-window-stream-focus-result'; payload: RemoteWindowStreamFocusResultPayload }
   | { type: 'remote-window-stream-switched'; payload: {
       requestId: string; streamId: string; targetId: string; targetPid: number; targetWindowId: number;
@@ -290,6 +304,11 @@ export const TERMINAL_MUX_TARGET_CLIENT_MESSAGE_TYPES = [
   'terminal-snapshot-request',
   'remote-window-shortcuts-get-request',
   'remote-window-shortcuts-sync-request',
+  'remote-window-stage-relayout-request',
+  'remote-window-stage-font-scale-request',
+  'remote-window-move-app-to-display-request',
+  'remote-audio-start',
+  'remote-audio-stop',
   'virtual-mic-start',
   'virtual-mic-stop',
   'virtual-mic-audio',
@@ -355,6 +374,7 @@ export type TerminalMuxTargetServerMessageType =
   | 'attachment-asset-data'
   | 'terminal-snapshot-result'
   | 'remote-window-shortcuts-state'
+  | 'remote-window-move-app-to-display-result'
   | 'virtual-mic-state'
   | 'remote-clipboard-data'
   | 'file-upload-progress'
@@ -417,6 +437,8 @@ export const TERMINAL_MUX_CHANNEL_CLIENT_MESSAGE_TYPES = [
   'remote-window-stream-ice-candidate',
   'remote-window-stream-stop-request',
   'remote-window-close-request',
+  'remote-window-unlock-status-request',
+  'remote-window-unlock-request',
   'remote-window-stream-quality-request',
   'remote-window-input',
   'file-list-request',

@@ -38,6 +38,7 @@ export const MAC_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'MacRemoteWindowStopSettlementPolicy', idField: 'connectionId', authorityStore: 'operators/mac-remote-window-client-chips.ts', derivedViews: 'MacRemoteWindowClient', owner: 'mac_remote_window_client_chips', stateful: false },
   { object: 'MacWorkbenchPaneSplitPolicy', idField: 'paneId', authorityStore: 'operators/mac-workbench-model-chips.ts', derivedViews: 'MacWorkbench', owner: 'mac_workbench_model_chips', stateful: false },
   { object: 'MacWorkbenchTabMovePolicy', idField: 'tabId', authorityStore: 'operators/mac-workbench-model-chips.ts', derivedViews: 'MacWorkbench', owner: 'mac_workbench_model_chips', stateful: false },
+  { object: 'MacDisplayProjection', idField: 'displayId', authorityStore: 'window-manager.ts', derivedViews: 'MacDisplayProjectionPopover', owner: 'display_projection', stateful: true },
 ]);
 
 // @table:relations module=zterm_mac
@@ -79,4 +80,5 @@ export const MAC_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'MacRemoteWindowStage', relation: 'settles_stop_status_via', to: 'MacRemoteWindowStopSettlementPolicy', cardinality: '0..8', direction: 'downward' },
   { from: 'MacWorkbench', relation: 'splits_workspace_pane_via', to: 'MacWorkbenchPaneSplitPolicy', cardinality: '0..16', direction: 'downward' },
   { from: 'MacWorkbench', relation: 'moves_tab_between_panes_via', to: 'MacWorkbenchTabMovePolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'MacWorkbench', relation: 'projects_to', to: 'MacDisplayProjection', cardinality: '1..8', direction: 'downward' },
 ]);

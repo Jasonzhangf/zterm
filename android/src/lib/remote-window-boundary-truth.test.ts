@@ -178,4 +178,15 @@ describe('remote window architecture boundary truth', () => {
     expect(compact(starter)).toContain('maxBitrateCapBps: resolveRemoteWindowVideoCapBps(');
   });
 
+  it('keeps the virtual control space an independent layer decoupled from corner and more menus', () => {
+    const controller = read('src/components/terminal/RemoteWindowOverlayController.tsx');
+    const morePanel = read('src/components/terminal/RemoteWindowMorePanel.tsx');
+
+    expect(controller).toContain('resolveVirtualControlLayerActive');
+    expect(controller).not.toContain('useRemoteWindowVirtualControls');
+    expect(controller).not.toMatch(/!openCorner\s*&&\s*!streamStatusOpen[\s\S]{0,120}RemoteWindowVirtualControlsOverlay/);
+    expect(morePanel).not.toContain('onToggleVirtualControls');
+    expect(morePanel).not.toContain('onEditVirtualControls');
+  });
+
 });

@@ -1,16 +1,24 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { WorkspaceTabStrip } from './WorkspaceTabStrip';
-import { PaneStage } from '@zterm/shared';
+import { PaneStage, resolveAdaptiveStagePresentation } from '@zterm/shared';
 import { afterEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { WorkspaceControls, WorkspaceControlsProvider } from '../components/terminal/WorkspaceControls';
+import {
+  useWorkspaceStreamSettingsBridge,
+  WorkspaceControls,
+  WorkspaceControlsProvider,
+  WorkspaceToolbarBinding,
+} from '../components/terminal/WorkspaceControls';
 import { RemoteWindowDeck } from '../components/terminal/RemoteWindowDeck';
+import { RemoteWindowNetworkHud, useRemoteWindowNetworkHud } from '../components/terminal/RemoteWindowNetworkHud';
+import { RemoteWindowAppSwitch } from '../components/terminal/RemoteWindowAppSwitch';
 import type { RemoteWindowStreamTargetManifest } from '../lib/types';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-it('shares the tab row with an interactive network readout without a second title after layout editing', () => {
+it('keeps the top tab bar free of inline RTT/Mbps telemetry while allowing the floating network HUD to open and close', () => {
   const target: RemoteWindowStreamTargetManifest = {
     streamTargetId: 'a',
     videoTarget: { kind: 'app-window', title: 'Editor', appBundleId: 'com.example.editor',
@@ -25,32 +33,45 @@ it('shares the tab row with an interactive network readout without a second titl
     return new DOMRect(0, 10, 410, 700);
   });
   const onLayout = vi.fn();
-  const toggleNetwork = vi.fn();
-  const stage = (blocked: boolean, quad?: 'bottom', atlas = false) => <WorkspaceControlsProvider blocked={blocked} onLayout={onLayout}>
-    <WorkspaceControls /><div className="workspace-header"><WorkspaceTabStrip onAdd={vi.fn()} onSelect={vi.fn()}
-      tabs={[{ id: 'a', active: true, title: 'Editor' }]} /></div>
-    <main data-pane-tree="true">{quad && <section data-pane-active="false" />}<section data-pane-active="true" /></main>
-    {!blocked && <RemoteWindowDeck active={target} atlas={atlas} siblings={atlas ? [target] : undefined}
-      pending={atlas ? null : undefined} rtt={43} received={1200000} networkOpen={false}
-      toggleNetwork={toggleNetwork} select={vi.fn()} thumbnails={{ current: new Map() }} bottom={0} concealed={false} />}
-  </WorkspaceControlsProvider>;
-  const view = render(stage(true));
+  function Stage({ blocked, quad, atlas = false }: { blocked: boolean; quad?: 'bottom'; atlas?: boolean }) {
+    const [hudOpen, setHudOpen] = useRemoteWindowNetworkHud();
+    return <WorkspaceControlsProvider blocked={blocked} onLayout={onLayout}>
+      <WorkspaceControls /><div className="workspace-header"><WorkspaceTabStrip onAdd={vi.fn()} onSelect={vi.fn()}
+        tabs={[{ id: 'a', active: true, title: 'Editor' }]}
+        networkHudOpen={hudOpen}
+        onToggleNetworkHud={() => setHudOpen(!hudOpen)}
+        actions={<button type="button" onClick={() => setHudOpen(!hudOpen)}>{hudOpen ? '隐藏网络浮窗' : '显示网络浮窗'}</button>} /></div>
+      <main data-pane-tree="true">{quad && <section data-pane-active="false" />}<section data-pane-active="true" /></main>
+      {!blocked && <RemoteWindowDeck active={target} atlas={atlas} siblings={atlas ? [target] : undefined}
+        pending={atlas ? null : undefined} select={vi.fn()} thumbnails={{ current: new Map() }} bottom={0} concealed={false} />}
+      {hudOpen && <RemoteWindowNetworkHud transportLabel="直连" streamStatusText="已连接"
+        sample={{ rttMs: 43, receivedBitrateBps: 1_200_000, framesPerSecond: 60, receivedPacketLossRatio: 0.012 } as never}
+        targetBitrateBps={4_000_000}
+        onClose={() => setHudOpen(false)} />}
+    </WorkspaceControlsProvider>;
+  }
+  const view = render(<Stage blocked />);
   const edge = () => view.container.querySelector<HTMLElement>('[data-workspace-controls]')!.style.getPropertyValue('--workspace-strip-top');
-  view.rerender(stage(false, 'bottom'));
+  view.rerender(<Stage blocked={false} quad="bottom" />);
   expect(edge()).toBe('14px');
-  const network = () => within(screen.getByRole('navigation')).getByTestId('remote-window-deck-network');
-  expect(network().textContent).toContain('RTT 43 ms');
-  expect(network().textContent).toContain('1.20 Mbps');
+  expect(within(screen.getByRole('navigation')).queryByTestId('remote-window-deck-network')).toBeNull();
   expect(view.container.querySelector('.rw-deck-name')).toBeNull();
-  fireEvent.click(network());
-  expect(toggleNetwork).toHaveBeenCalledOnce();
-  view.rerender(stage(true));
+  // Quick toggle opens the floating network HUD directly in one tap
+  fireEvent.click(screen.getByTestId('workspace-network-hud-toggle'));
+  const hud = screen.getByTestId('remote-window-network-hud');
+  expect(hud.textContent).toContain('43 ms');
+  expect(hud.textContent).toContain('1.20 Mbps');
+  expect(hud.textContent).toContain('60 FPS');
+  expect(hud.textContent).toContain('1.2%');
+  fireEvent.click(screen.getByTestId('remote-window-network-hud-close'));
+  expect(screen.queryByTestId('remote-window-network-hud')).toBeNull();
+  fireEvent.click(screen.getByLabelText('工作区菜单'));
+  fireEvent.click(screen.getByText('显示网络浮窗'));
+  expect(screen.getByTestId('remote-window-network-hud')).toBeTruthy();
+  fireEvent.click(screen.getByTestId('workspace-network-hud-toggle'));
+  expect(screen.queryByTestId('remote-window-network-hud')).toBeNull();
+  view.rerender(<Stage blocked={false} quad="bottom" atlas />);
   expect(screen.queryByTestId('remote-window-deck-network')).toBeNull();
-  view.rerender(stage(false));
-  expect(network()).toBeTruthy();
-  expect(edge()).toBe('14px');
-  view.rerender(stage(false, 'bottom', true));
-  expect(network()).toBeTruthy();
   expect(screen.queryByRole('status')).toBeNull();
   expect(screen.queryByTestId('remote-window-deck-count')).toBeNull();
   expect(view.container.querySelector('.rw-deck')).toBeNull();
@@ -74,4 +95,212 @@ it('keeps the workspace canvas origin flush with its measured stage when returni
     const style = getComputedStyle(screen.getByTestId('pane-stage-split'));
     expect([style.paddingLeft, style.paddingTop, style.paddingRight, style.paddingBottom].map(parseFloat)).toEqual([0, 0, 0, 0]);
   }
+});
+
+it('re-layouts saved quadLayout into a tiled desktop grid on wide windows and back to phone quad when narrow', () => {
+  const panes = ['a', 'b', 'c', 'd'].map((id) => ({
+    id,
+    activeTabId: `tab-${id}`,
+    tabs: [{ id: `tab-${id}` }],
+  }));
+  const slots = panes.map((pane) => ({
+    id: pane.id,
+    title: pane.id,
+    size: 1,
+    isActive: pane.id === 'a',
+    tabIds: [pane.activeTabId],
+    activeTabId: pane.activeTabId,
+    render: () => pane.id,
+  }));
+  let stageSize = { width: 390, height: 844 };
+  const resizeCallbacks = new Set<ResizeObserverCallback>();
+  vi.stubGlobal('ResizeObserver', class MockResizeObserver {
+    private readonly callback: ResizeObserverCallback;
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback;
+    }
+    observe() {
+      resizeCallbacks.add(this.callback);
+    }
+    unobserve() {}
+    disconnect() {
+      resizeCallbacks.delete(this.callback);
+    }
+  });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() =>
+    new DOMRect(0, 0, stageSize.width, stageSize.height),
+  );
+  const renderForViewport = (viewportWidth: number, viewportHeight: number) => {
+    stageSize = { width: viewportWidth, height: viewportHeight };
+    const adaptive = resolveAdaptiveStagePresentation({
+      viewportWidth,
+      viewportHeight,
+      panes,
+      savedQuadLayout: 'bottom',
+    });
+    return (
+      <PaneStage
+        platform={adaptive.platform}
+        landscape={viewportWidth > viewportHeight}
+        splitVisible
+        slots={slots}
+        splitTree={adaptive.splitTree}
+        quadLayout={adaptive.quadLayout}
+      />
+    );
+  };
+  const notifyResize = () => {
+    act(() => {
+      for (const callback of resizeCallbacks) callback([], {} as ResizeObserver);
+    });
+  };
+
+  const frameWidth = (id: string) => parseFloat(
+    view.container.querySelector<HTMLElement>(`[data-pane-id="${id}"]`)!.style.width,
+  );
+
+  const view = render(renderForViewport(390, 844));
+  expect(screen.getByTestId('pane-stage-split').getAttribute('data-stage-mode')).toBe('split-default');
+  expect(frameWidth('a')).toBe(390);
+  expect(frameWidth('b')).toBeLessThan(150);
+  expect(view.container.querySelectorAll('[data-testid="pane-stage-divider"]')).toHaveLength(0);
+
+  view.rerender(renderForViewport(1280, 800));
+  notifyResize();
+  expect(screen.getByTestId('pane-stage-split').getAttribute('data-stage-mode')).toBe('desktop-split');
+  expect(frameWidth('a')).toBeGreaterThan(500);
+  expect(frameWidth('b')).toBeGreaterThan(500);
+  expect(view.container.querySelectorAll('[data-testid="pane-stage-divider"]').length).toBeGreaterThan(0);
+
+  view.rerender(renderForViewport(390, 844));
+  notifyResize();
+  expect(screen.getByTestId('pane-stage-split').getAttribute('data-stage-mode')).toBe('split-default');
+  expect(frameWidth('a')).toBe(390);
+  expect(frameWidth('b')).toBeLessThan(150);
+  expect(view.container.querySelectorAll('[data-testid="pane-stage-divider"]')).toHaveLength(0);
+  vi.unstubAllGlobals();
+});
+
+it('routes workspace top-right menu directly to unified stream settings and allows switching host/target from target menu', () => {
+  const onOpenMore = vi.fn();
+  const onChangeHostOrTarget = vi.fn();
+  const onCloseStream = vi.fn();
+  const onDismiss = vi.fn();
+
+  const target: RemoteWindowStreamTargetManifest = {
+    streamTargetId: 'app-window:1:100',
+    videoTarget: {
+      kind: 'app-window',
+      appBundleId: 'com.example.App',
+      pid: 1,
+      windowId: '100',
+      title: 'Window 1',
+      windowBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 },
+      cropRectTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 },
+    },
+    inputTarget: { kind: 'app-window' },
+    streamMode: 'interactive',
+    focusPolicy: 'bring-to-focus',
+    inputRoute: 'os-event',
+    capture: {
+      source: 'ScreenCaptureKit',
+      coordinateSpace: 'macos-top-left-px',
+      displayId: 'display-1',
+      displayBoundsTopLeftPx: { x: 0, y: 0, width: 1920, height: 1080 },
+      scale: 1,
+      createdAt: '2026-07-20T00:00:00.000Z',
+    },
+  };
+
+  render(
+    <>
+      <WorkspaceTabStrip
+        tabs={[{ id: 'ws-1', active: true, title: 'Win' }]}
+        onSelect={vi.fn()}
+        onAdd={vi.fn()}
+        onOpenMore={onOpenMore}
+        actions={<button type="button">分区布局</button>}
+      />
+      <RemoteWindowAppSwitch
+        targets={[target]}
+        activeTargetId={target.streamTargetId}
+        catalogSyncError={null}
+        onSelectTarget={vi.fn()}
+        onDismiss={onDismiss}
+        onChangeHostOrTarget={onChangeHostOrTarget}
+        onCloseStream={onCloseStream}
+      />
+    </>,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '工作区菜单' }));
+  expect(onOpenMore).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: '分区布局' })).toBeNull();
+
+  fireEvent.click(screen.getByTestId('remote-window-switch-host-target'));
+  expect(onDismiss).toHaveBeenCalledTimes(1);
+  expect(onChangeHostOrTarget).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByTestId('remote-window-target-close-stream'));
+  expect(onDismiss).toHaveBeenCalledTimes(2);
+  expect(onCloseStream).toHaveBeenCalledTimes(1);
+});
+
+it('keeps useWorkspaceStreamSettingsBridge stable when WorkspaceToolbarBinding registers fresh objects on every render', () => {
+  let renders = 0;
+  function StageConsumer() {
+    renders += 1;
+    if (renders > 20) throw new Error('infinite render loop');
+    const [moreOpen, setMoreOpen] = useState(false);
+    const bridge = useWorkspaceStreamSettingsBridge();
+    return (
+      <>
+        <WorkspaceTabStrip
+          tabs={[{ id: 'a', active: true, title: 'Editor' }]}
+          onAdd={vi.fn()}
+          onSelect={vi.fn()}
+          onOpenMore={bridge.onToggleMore}
+          moreOpen={bridge.moreOpen}
+        />
+        <WorkspaceToolbarBinding
+          activeTitle="Editor"
+          appSwitchContent={null}
+          appSwitchOpen={false}
+          dragHandleProps={{}}
+          gestureGuide=""
+          inputMode="touch"
+          inputSupported
+          mode="fullscreen"
+          moreContent={() => null}
+          moreOpen={moreOpen}
+          screenshotBusy={false}
+          screenshotButtonStyle={{}}
+          streamStatusText="已连接"
+          targetKindLabel="窗口"
+          onClose={vi.fn()}
+          onFullscreen={vi.fn()}
+          onRequestKeyboard={vi.fn()}
+          onScreenshot={vi.fn()}
+          onShrink={vi.fn()}
+          onToggleAppSwitch={vi.fn()}
+          onToggleInputMode={vi.fn()}
+          onToggleMore={() => setMoreOpen((v) => !v)}
+          deviceError={false}
+          onPictureAction={vi.fn()}
+        />
+      </>
+    );
+  }
+
+  render(
+    <WorkspaceControlsProvider blocked={false} onLayout={vi.fn()}>
+      <StageConsumer />
+    </WorkspaceControlsProvider>,
+  );
+
+  expect(renders).toBeLessThan(10);
+  const menuBtn = screen.getByLabelText('工作区菜单');
+  expect(menuBtn.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(menuBtn);
+  expect(menuBtn.getAttribute('aria-expanded')).toBe('true');
 });

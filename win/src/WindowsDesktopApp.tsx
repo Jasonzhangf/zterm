@@ -7,6 +7,8 @@ import {
   resolveActiveTab,
   resolveLayoutProfile,
   resolvePaneProfile,
+  resolveTerminalCtrlChord,
+  resolveTerminalKeyboardInput,
   type PaneSlotDefinition,
   type PaneTabDescriptor,
   type WorkspacePane,
@@ -75,6 +77,72 @@ function useShellLayout() {
   return { shell, compact };
 }
 
+const WINDOWS_TERMINAL_SHORTCUTS: ReadonlyArray<{
+  readonly id: string;
+  readonly label: string;
+  readonly title: string;
+  readonly key: string;
+  readonly ctrlKey?: boolean;
+}> = [
+  { id: 'esc', label: 'Esc', title: '发送 Escape', key: 'Escape' },
+  { id: 'tab', label: 'Tab', title: '发送 Tab', key: 'Tab' },
+  { id: 'left', label: '←', title: '发送左方向键', key: 'ArrowLeft' },
+  { id: 'up', label: '↑', title: '发送上方向键', key: 'ArrowUp' },
+  { id: 'down', label: '↓', title: '发送下方向键', key: 'ArrowDown' },
+  { id: 'right', label: '→', title: '发送右方向键', key: 'ArrowRight' },
+  { id: 'enter', label: 'Enter', title: '发送 Enter', key: 'Enter' },
+  { id: 'ctrl-c', label: '^C', title: '发送 Ctrl+C', key: 'c', ctrlKey: true },
+];
+
+function WindowsTerminalShortcuts({ session, disabled }: {
+  session: WindowsTerminalSession | null;
+  disabled: boolean;
+}) {
+  const snapshot = useSyncExternalStore(
+    session?.subscribe ?? (() => () => undefined),
+    session?.getSnapshot ?? (() => null),
+    session?.getSnapshot ?? (() => null),
+  );
+  const canSend = !disabled && Boolean(session && snapshot && snapshot.status === 'connected');
+  const cursorKeysApp = Boolean(snapshot?.buffer?.cursorKeysApp);
+  return (
+    <div
+      className="terminal-shortcuts"
+      data-testid="windows-terminal-shortcuts"
+      role="toolbar"
+      aria-label="终端快捷按键"
+    >
+      {WINDOWS_TERMINAL_SHORTCUTS.map((sc) => (
+        <button
+          key={sc.id}
+          type="button"
+          className="title-command"
+          title={sc.title}
+          disabled={!canSend}
+          onClick={() => {
+            if (!canSend || !session) return;
+            const fakeEvent = {
+              key: sc.key,
+              ctrlKey: Boolean(sc.ctrlKey),
+              altKey: false,
+              metaKey: false,
+              shiftKey: false,
+            } as KeyboardEvent;
+            const sequence = sc.ctrlKey
+              ? resolveTerminalCtrlChord(fakeEvent)
+              : resolveTerminalKeyboardInput(fakeEvent, cursorKeysApp);
+            if (sequence) {
+              session.sendInput(sequence);
+            }
+          }}
+        >
+          {sc.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function QuickPaneSwitch({ workspace, onSwitch }: {
   workspace: WindowsWorkspaceState;
   onSwitch: (paneId: string) => void;
@@ -126,7 +194,7 @@ export function WindowsSidebar({
   activeProfileId,
   newSessionName,
   filter,
-  onSearchFocusChange,
+  onFieldFocusChange,
   onActiveProfileChange,
   onNewSessionNameChange,
   onFilterChange,
@@ -144,7 +212,7 @@ export function WindowsSidebar({
   activeProfileId: string | null;
   newSessionName: string;
   filter: string;
-  onSearchFocusChange: (focused: boolean) => void;
+  onFieldFocusChange: (focused: boolean) => void;
   onActiveProfileChange: (profileId: string) => void;
   onNewSessionNameChange: (value: string) => void;
   onFilterChange: (value: string) => void;
@@ -202,10 +270,12 @@ export function WindowsSidebar({
         </div>
         {controlSnapshot.error ? <div className="control-error">{controlSnapshot.error}</div> : null}
         <input ref={searchRef} aria-label="搜索 Session" placeholder="filter sessions" value={filter}
-          onFocus={() => onSearchFocusChange(true)} onBlur={() => onSearchFocusChange(false)}
+          onFocus={() => onFieldFocusChange(true)} onBlur={() => onFieldFocusChange(false)}
           onChange={(event) => onFilterChange(event.target.value)} />
         <div className="session-create-row">
-          <input aria-label="新建 Session" placeholder="new-session" value={newSessionName} onChange={(event) => onNewSessionNameChange(event.target.value)} />
+          <input aria-label="新建 Session" placeholder="new-session" value={newSessionName}
+            onFocus={() => onFieldFocusChange(true)} onBlur={() => onFieldFocusChange(false)}
+            onChange={(event) => onNewSessionNameChange(event.target.value)} />
           <button className="secondary small" disabled={!normalizeWindowsNewSessionName(newSessionName) || controlSnapshot.status === 'loading'} onClick={onCreateSession}>新建</button>
         </div>
         <div className="session-list" aria-label="Session 列表">
@@ -376,7 +446,7 @@ export function WindowsDesktopApp() {
   const [profileDraft, setProfileDraft] = useState<WindowsConnectionProfile | null>(null);
   const [panel, setPanel] = useState<ShellPanel | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [searchFocused, setSearchFocused] = useState(false);
+  const [fieldFocused, setFieldFocused] = useState(false);
   const [splitDirection, setSplitDirection] = useState<SplitTreePlacement>('right');
   const [contextMenu, setContextMenu] = useState<WindowsPaneContextMenuState | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
@@ -406,7 +476,7 @@ export function WindowsDesktopApp() {
 
   const dismissPanel = () => {
     setPanel(null);
-    setSearchFocused(false);
+    setFieldFocused(false);
     setPendingSessionReplacement(null);
   };
   useLayoutEffect(() => {
@@ -558,7 +628,7 @@ export function WindowsDesktopApp() {
               onClick={() => {
                 setPendingSessionReplacement(null);
                 setPanel(panel === 'layout' ? null : 'layout');
-              }}>布局</button>
+              }}>{panel === 'layout' ? '退出布局' : '布局'}</button>
           )}
           {(!compact || panel === 'layout') && (
             <div className="windows-pane-toolbar" role="group" aria-label="窗格布局">
@@ -586,7 +656,7 @@ export function WindowsDesktopApp() {
             onClick={() => {
               dismissPanel();
               setWorkspace(zoomWindowsWorkspacePane(workspace, workspace.zoomedPaneId ? null : workspace.activePaneId));
-            }}>{workspace.zoomedPaneId ? '还原' : '放大'}</button>
+            }}>{workspace.zoomedPaneId ? '返回布局' : '放大'}</button>
         </div>
         <WindowsConnectionStateIndicator registry={registry} workspace={workspace} />
         <button className="title-command" aria-label="窗口与会话" aria-expanded={compact ? panel === 'targets' : undefined}
@@ -605,7 +675,7 @@ export function WindowsDesktopApp() {
           activeProfileId={profileSnapshot.activeProfileId}
           newSessionName={newSessionName}
           filter={sessionFilter}
-          onSearchFocusChange={setSearchFocused}
+          onFieldFocusChange={setFieldFocused}
           onActiveProfileChange={id => {
             profileStore.setActiveProfile(id);
             setProfileDraft(null);
@@ -622,7 +692,7 @@ export function WindowsDesktopApp() {
         />}
         <WindowsWorkspaceStage
           workspace={workspace}
-          inputEnabled={!panel && !contextMenu && !searchFocused}
+          inputEnabled={!panel && !contextMenu && !fieldFocused}
           registry={registry}
           onChange={setWorkspace}
           onEmptyPaneSelect={handleEmptyPaneSelect}
@@ -654,10 +724,18 @@ export function WindowsDesktopApp() {
             setPendingSessionReplacement(null);
             setPanel(panel === 'files' ? null : 'files');
           }}>Files</button>
-        <QuickPaneSwitch workspace={workspace} onSwitch={paneId => {
-          dismissPanel();
-          setWorkspace(activateWindowsWorkspacePane(workspace, paneId));
-        }} />
+        <div className="dock-center">
+          {!compact && (
+            <WindowsTerminalShortcuts
+              session={activeTab ? registry.get(activeTab.id) : null}
+              disabled={Boolean(panel || contextMenu || fieldFocused)}
+            />
+          )}
+          <QuickPaneSwitch workspace={workspace} onSwitch={paneId => {
+            dismissPanel();
+            setWorkspace(activateWindowsWorkspacePane(workspace, paneId));
+          }} />
+        </div>
         <button className="primary" title="连接设置" aria-label="连接设置" aria-expanded={panel === 'connection'}
           onClick={() => {
             setProfileDraft(profileDraft ?? activeProfile);

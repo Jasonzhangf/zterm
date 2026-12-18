@@ -11,11 +11,38 @@ use keymap::{flags_from_held_keys, is_modifier_keycode, post_modifier_flags_chan
 
 pub use ax_window::{
     close_app_window, ensure_text_input_focused, focus_app_window, focus_specific_window,
-    get_window_bounds, get_window_owner_name, list_visible_app_windows, main_display_bounds,
+    frontmost_app_pid, frontmost_process_path, get_window_bounds, get_window_owner_name,
+    list_visible_app_windows, main_display_bounds, process_path_for_pid,
     remember_clicked_input_box, resize_app_window, set_window_bounds,
-    set_window_bounds_for_window, set_window_minimized,
+    set_window_bounds_for_window, set_window_minimized, window_at_point,
 };
 pub use keymap::{ascii_char_to_macos_keycode, dom_code_to_macos_keycode};
+
+const VM_HARDWARE_KEYCODE_PATH_MARKERS: &[&str] = &[
+    "terminal-mac",
+    "terminalmac.app",
+    "utm.app",
+    "parallels",
+    "vmware fusion",
+    "virtualbuddy",
+    "virtualbox",
+    "tart",
+];
+
+pub fn is_hardware_keycode_vm_process_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    VM_HARDWARE_KEYCODE_PATH_MARKERS
+        .iter()
+        .any(|marker| lower.contains(marker))
+}
+
+pub fn is_pid_hardware_keycode_vm(pid: i32) -> bool {
+    process_path_for_pid(pid).is_some_and(|path| is_hardware_keycode_vm_process_path(&path))
+}
+
+fn is_frontmost_hardware_keycode_vm() -> bool {
+    frontmost_process_path().is_some_and(|path| is_hardware_keycode_vm_process_path(&path))
+}
 
 const K_CG_MOUSE_EVENT_NUMBER: u32 = 0;
 const K_CG_MOUSE_EVENT_CLICK_STATE: u32 = 1;
@@ -233,6 +260,20 @@ fn clear_all_modifiers(source: CGEventSourceRef) {
     }
 }
 
+fn clear_held_modifiers(
+    source: CGEventSourceRef,
+    held_keys: &mut HashSet<CGKeyCode>,
+    auto_mods: &mut HashSet<CGKeyCode>,
+) {
+    for m_vk in [54u16, 55u16, 56u16, 58u16, 59u16, 60u16, 61u16, 62u16] {
+        held_keys.remove(&m_vk);
+        auto_mods.remove(&m_vk);
+    }
+    if !source.is_null() {
+        clear_all_modifiers(source);
+    }
+}
+
 fn run_input_loop(rx: mpsc::Receiver<InputCommand>) {
     let source = unsafe { CGEventSourceCreate(K_CG_EVENT_SOURCE_STATE_PRIVATE) };
     let mut held_keys: HashSet<CGKeyCode> = HashSet::new();
@@ -364,7 +405,9 @@ fn execute_event(
     click_tracker: &mut ClickStateTracker,
 ) {
     match event {
-        RemoteWindowInputEvent::Focus | RemoteWindowInputEvent::WindowResize { .. } => {}
+        RemoteWindowInputEvent::Focus
+        | RemoteWindowInputEvent::WindowResize { .. }
+        | RemoteWindowInputEvent::Gamepad { .. } => {}
         RemoteWindowInputEvent::Pointer {
             phase,
             button,
@@ -390,6 +433,12 @@ fn execute_event(
                 click_tracker.current()
             };
             unsafe {
+                if ((phase == "move" && *buttons == 0) || phase == "down")
+                    && x.is_finite()
+                    && y.is_finite()
+                {
+                    CGWarpMouseCursorPosition(CGPoint { x: *x, y: *y });
+                }
                 let ev = CGEventCreateMouseEvent(source, ev_type, CGPoint { x: *x, y: *y }, cg_btn);
                 if !ev.is_null() {
                     if phase == "down" || phase == "up" || *buttons > 0 {
@@ -448,6 +497,9 @@ fn execute_event(
             let wheel1 = (-delta_y).round().clamp(-32767.0, 32767.0) as i32;
             let wheel2 = (-delta_x).round().clamp(-32767.0, 32767.0) as i32;
             unsafe {
+                if x.is_finite() && y.is_finite() {
+                    CGWarpMouseCursorPosition(CGPoint { x: *x, y: *y });
+                }
                 let ev = CGEventCreateScrollWheelEvent2(source, units, 2, wheel1, wheel2, 0);
                 if !ev.is_null() {
                     CGEventSetLocation(ev, CGPoint { x: *x, y: *y });
@@ -461,6 +513,7 @@ fn execute_event(
             key,
             code,
             text,
+            hardware_keycode,
             shift_key,
             alt_key,
             ctrl_key,
@@ -583,12 +636,17 @@ fn execute_event(
             if unicode_str.is_empty() || !down {
                 return;
             }
-            // On macOS Lock Screen (`CGSSessionScreenIsLocked == true`), `NSSecureTextField`
-            // blocks `Cmd+V` clipboard paste and ignores `K_CG_SESSION_EVENT_TAP` synthetic strings.
-            // Inject ASCII password characters directly as hardware-equivalent `K_CG_HID_EVENT_TAP`
-            // virtual keystrokes so mobile/desktop remote password entry unlocks the screen cleanly.
+            if flags == 0 {
+                clear_held_modifiers(source, held_keys, auto_mods);
+            }
+            // On macOS Lock Screen (`CGSSessionScreenIsLocked == true`), or when targeting a
+            // VM / explicit hardware-keycode client mode (`VZUSBKeyboardConfiguration`, e.g.
+            // `TerminalMac`), inject ASCII characters directly as hardware-equivalent
+            // `K_CG_HID_EVENT_TAP` virtual keystrokes instead of vk=0 Unicode or host Cmd+V.
             if unicode_str.is_ascii()
-                && is_macos_screen_locked()
+                && (is_macos_screen_locked()
+                    || hardware_keycode.unwrap_or(false)
+                    || is_frontmost_hardware_keycode_vm())
                 && inject_ascii_via_hid_keycodes(source, unicode_str, flags | flags_from_held_keys(held_keys))
             {
                 return;
@@ -599,6 +657,7 @@ fn execute_event(
             // CGEventKeyboardSetUnicodeString with vk=0 is dropped or reordered by Chromium/Electron TSM and macOS IMEs.
             // Use atomic NSPasteboard + Cmd+V and restore the previous clipboard contents.
             if utf16.len() > 12 || has_non_ascii {
+                clear_held_modifiers(source, held_keys, auto_mods);
                 let already_transient = zterm_clipboard::is_transient_paste_active();
                 let prev_png = if already_transient {
                     None
@@ -614,6 +673,7 @@ fn execute_event(
                 zterm_clipboard::write_text(unicode_str);
                 let injected_cc = zterm_clipboard::change_count();
                 std::thread::sleep(std::time::Duration::from_millis(20));
+                post_modifier_flags_changed(source, 55, true, K_CG_EVENT_FLAG_MASK_COMMAND);
                 unsafe {
                     let ev_down = CGEventCreateKeyboardEvent(source, 9, true); // kVK_ANSI_V = 9
                     if !ev_down.is_null() {
@@ -621,6 +681,7 @@ fn execute_event(
                         CGEventPost(K_CG_HID_EVENT_TAP, ev_down);
                         CFRelease(ev_down);
                     }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
                     let ev_up = CGEventCreateKeyboardEvent(source, 9, false);
                     if !ev_up.is_null() {
                         CGEventSetFlags(ev_up, K_CG_EVENT_FLAG_MASK_COMMAND);
@@ -628,6 +689,7 @@ fn execute_event(
                         CFRelease(ev_up);
                     }
                 }
+                post_modifier_flags_changed(source, 55, false, 0);
                 std::thread::sleep(std::time::Duration::from_millis(25));
                 if prev_png.is_some() || prev_text.is_some() {
                     std::thread::spawn(move || {
@@ -644,38 +706,29 @@ fn execute_event(
                 }
                 return;
             }
-            let mut offset = 0usize;
-            let mut chunk_idx = 0usize;
-            while offset < utf16.len() {
-                let mut end = (offset + 20).min(utf16.len());
-                if end < utf16.len() && (0xD800..=0xDBFF).contains(&utf16[end - 1]) {
-                    end -= 1;
+            for (idx, &unit) in utf16.iter().enumerate() {
+                if idx > 0 {
+                    std::thread::sleep(std::time::Duration::from_micros(4000));
                 }
-                if end == offset {
-                    end = (offset + 2).min(utf16.len());
-                }
-                let chunk = &utf16[offset..end];
-                if chunk_idx > 0 {
-                    std::thread::sleep(std::time::Duration::from_micros(8000));
-                }
+                let vk = char::from_u32(unit as u32)
+                    .and_then(ascii_char_to_macos_keycode)
+                    .map(|(k, _)| k)
+                    .unwrap_or(0);
                 unsafe {
-                    let ev_down = CGEventCreateKeyboardEvent(source, 0, true);
+                    let ev_down = CGEventCreateKeyboardEvent(source, vk, true);
                     if !ev_down.is_null() {
-                        CGEventKeyboardSetUnicodeString(ev_down, chunk.len(), chunk.as_ptr());
+                        CGEventKeyboardSetUnicodeString(ev_down, 1, &unit as *const u16);
                         CGEventSetFlags(ev_down, flags);
                         CGEventPost(K_CG_SESSION_EVENT_TAP, ev_down);
                         CFRelease(ev_down);
                     }
-                    let ev_up = CGEventCreateKeyboardEvent(source, 0, false);
+                    let ev_up = CGEventCreateKeyboardEvent(source, vk, false);
                     if !ev_up.is_null() {
-                        CGEventKeyboardSetUnicodeString(ev_up, 0, std::ptr::null());
                         CGEventSetFlags(ev_up, flags);
                         CGEventPost(K_CG_SESSION_EVENT_TAP, ev_up);
                         CFRelease(ev_up);
                     }
                 }
-                offset = end;
-                chunk_idx += 1;
             }
             std::thread::sleep(std::time::Duration::from_micros(4000));
         }
@@ -761,5 +814,14 @@ mod tests {
         let (c2, n2) = tracker.on_down(0, 201.0, 301.0);
         assert_eq!(c2, 2);
         assert!(n2 > n1);
+    }
+
+    #[test]
+    fn recognizes_vm_process_paths_for_hardware_keycode_injection() {
+        assert!(is_hardware_keycode_vm_process_path(
+            "/Users/fanzhang/.local/lib/terminal-mac/0.2.0/TerminalMac.app/Contents/MacOS/terminal-mac"
+        ));
+        assert!(is_hardware_keycode_vm_process_path("/Applications/UTM.app/Contents/MacOS/UTM"));
+        assert!(!is_hardware_keycode_vm_process_path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"));
     }
 }

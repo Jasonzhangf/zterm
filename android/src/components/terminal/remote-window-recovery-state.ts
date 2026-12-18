@@ -30,10 +30,10 @@ export interface RemoteWindowRecoveryDecision {
   retryNow: boolean;
 }
 
-export const REMOTE_WINDOW_RECOVERY_MAX_ERROR_ATTEMPTS = 5;
+export const REMOTE_WINDOW_RECOVERY_MAX_ERROR_ATTEMPTS = 8;
 export const REMOTE_WINDOW_SILENT_RETRY_ATTEMPTS = 3;
 export const REMOTE_WINDOW_SILENT_RETRY_GRACE_MS = 10_000;
-const REMOTE_WINDOW_RECOVERY_BACKOFF_DELAYS_MS = [100, 500, 1500, 3000, 5000] as const;
+const REMOTE_WINDOW_RECOVERY_BACKOFF_DELAYS_MS = [100, 500, 1500, 3000, 5000, 8000, 10000, 10000] as const;
 
 /**
  * Pure message-driven state transition for remote-window stream recovery.
@@ -70,7 +70,7 @@ export function reduceRemoteWindowRecoveryDecision(
       return {
         phase: 'idle',
         delayMs: null,
-        fallbackToSmooth: signal.streamStatus === 'error',
+        fallbackToSmooth: false,
         resetAttempt: true,
         retryNow: true,
       };
@@ -107,7 +107,7 @@ export function reduceRemoteWindowRecoveryDecision(
     return {
       phase: 'awaiting-online',
       delayMs: null,
-      fallbackToSmooth: true,
+      fallbackToSmooth: false,
       resetAttempt: false,
       retryNow: false,
     };
@@ -130,7 +130,7 @@ export function reduceRemoteWindowRecoveryDecision(
   return {
     phase: 'backoff-scheduled',
     delayMs,
-    fallbackToSmooth: signal.attempt >= 1,
+    fallbackToSmooth: false,
     resetAttempt: false,
     retryNow: false,
   };

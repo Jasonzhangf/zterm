@@ -16,12 +16,15 @@ import {
   type WheelEvent as ReactWheelEvent,
 } from 'react';
 import {
+  decideRow,
+  readRemoteWindowGameMode,
   resolveRemoteWindowDisplaySourceSize,
   resolveRemoteWindowNormalizedPoint,
   resolveRemoteWindowSourceRect,
   resolveRenderedMediaContentRect,
   resolveZoomedContentRect,
   type RemoteWindowDisplayMode,
+  type RemoteWindowKeyboardMode,
   type RemoteWindowStreamTargetManifest,
 } from '@zterm/shared';
 import type { MacRemoteWindowClient, MacRemoteWindowTransportPort } from './MacRemoteWindowClient';
@@ -34,12 +37,62 @@ function isCurrentInputOwner(owner: InputOwner): boolean {
   return owner.streamId === streamId && owner.targetId === activeTarget?.streamTargetId;
 }
 
+const BARE_MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
+
+export type MacRemoteKeyDownAction =
+  | 'pass-to-ime'
+  | 'refocus-ime-and-pass'
+  | 'refocus-ime-and-send-text'
+  | 'send-key-without-prevent'
+  | 'prevent-and-send-key';
+
+type MacRemoteKeyDownRule = {
+  when: (input: {
+    isComposing: boolean;
+    isPlainPrintable: boolean;
+    hardwarePassthrough: boolean;
+    isImeInputFocused: boolean;
+    isBareModifier: boolean;
+  }) => boolean;
+  action: MacRemoteKeyDownAction;
+};
+
+// @table:decisions module=use_mac_remote_window_input_handlers object=MacRemoteWindowStage
+const MAC_REMOTE_KEY_DOWN_RULES: readonly MacRemoteKeyDownRule[] = [
+  { when: (i) => i.isComposing && i.isImeInputFocused, action: 'pass-to-ime' },
+  { when: (i) => i.isComposing && !i.isImeInputFocused, action: 'refocus-ime-and-pass' },
+  { when: (i) => i.hardwarePassthrough, action: 'prevent-and-send-key' },
+  { when: (i) => i.isPlainPrintable && i.isImeInputFocused, action: 'pass-to-ime' },
+  { when: (i) => i.isPlainPrintable && !i.isImeInputFocused, action: 'refocus-ime-and-send-text' },
+  { when: (i) => i.isBareModifier && i.isImeInputFocused, action: 'send-key-without-prevent' },
+  { when: () => true, action: 'prevent-and-send-key' },
+];
+
+export function resolveMacRemoteKeyDownAction(input: {
+  isComposing: boolean;
+  isPlainPrintable: boolean;
+  hardwarePassthrough: boolean;
+  isImeInputFocused: boolean;
+  isBareModifier?: boolean;
+}): MacRemoteKeyDownAction {
+  const normalized = {
+    isComposing: input.isComposing,
+    isPlainPrintable: input.isPlainPrintable,
+    hardwarePassthrough: input.hardwarePassthrough,
+    isImeInputFocused: input.isImeInputFocused,
+    isBareModifier: Boolean(input.isBareModifier),
+  };
+  return decideRow(MAC_REMOTE_KEY_DOWN_RULES, (row) => row.when(normalized), 'ordered').action;
+}
+
 export interface UseMacRemoteWindowInputHandlersOptions {
   phase: string;
+  active?: boolean;
   streamId: string | null;
   transport: MacRemoteWindowTransportPort | null;
   activeTarget: RemoteWindowStreamTargetManifest | null;
   displayMode: RemoteWindowDisplayMode;
+  keyboardMode?: RemoteWindowKeyboardMode;
   centeredVideo?: boolean;
   disabled?: boolean;
   clientRef: MutableRefObject<MacRemoteWindowClient | null>;
@@ -55,10 +108,12 @@ export interface UseMacRemoteWindowInputHandlersOptions {
  */
 export function useMacRemoteWindowInputHandlers({
   phase,
+  active = true,
   streamId,
   transport,
   activeTarget,
   displayMode,
+  keyboardMode = 'auto',
   centeredVideo = false,
   disabled = false,
   clientRef,
@@ -155,6 +210,12 @@ export function useMacRemoteWindowInputHandlers({
   }, [clientRef, finishWheelGesture, forceReleaseStalePointer]);
 
   useEffect(() => {
+    if (!active) {
+      releaseAllRemoteModifiers();
+    }
+  }, [active, releaseAllRemoteModifiers]);
+
+  useEffect(() => {
     const onWinBlur = () => releaseAllRemoteModifiers();
     const onVisChange = () => {
       if (document.hidden) releaseAllRemoteModifiers();
@@ -167,6 +228,11 @@ export function useMacRemoteWindowInputHandlers({
     };
   }, [releaseAllRemoteModifiers]);
 
+  const isHardwareKeycode = keyboardMode === 'hardware' || readRemoteWindowGameMode();
+  const focusImeInput = useCallback(() => {
+    imeInputRef.current?.focus({ preventScroll: true });
+  }, [imeInputRef]);
+
   const sendImeText = useCallback((text: string) => {
     if (!text) return;
     clientRef.current?.sendInput({
@@ -175,8 +241,9 @@ export function useMacRemoteWindowInputHandlers({
       key: text,
       code: '',
       text,
+      ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
     }, 'reliable');
-  }, [clientRef]);
+  }, [clientRef, isHardwareKeycode]);
 
   const mapPointerPoint = useCallback((clientX: number, clientY: number) => {
     if (disabled) {
@@ -270,9 +337,9 @@ export function useMacRemoteWindowInputHandlers({
   const handleSurfaceFocus = useCallback((e: ReactFocusEvent<HTMLDivElement>) => {
     onStageFocusedChange(true);
     if (e.target === surfaceRef.current) {
-      imeInputRef.current?.focus({ preventScroll: true });
+      focusImeInput();
     }
-  }, [imeInputRef, onStageFocusedChange, surfaceRef]);
+  }, [focusImeInput, onStageFocusedChange, surfaceRef]);
 
   const handleSurfaceBlur = useCallback((e: ReactFocusEvent<HTMLDivElement>) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
@@ -282,13 +349,6 @@ export function useMacRemoteWindowInputHandlers({
   }, [onStageFocusedChange, releaseAllRemoteModifiers]);
 
   const handlePointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-    const owner = getInputOwner();
-    if (!owner) return;
-    if (activeRemotePointerRef.current) {
-      // Never lock out future clicks if a prior pointerup was missed (e.g. off-window drag or blur).
-      forceReleaseStalePointer();
-    }
-    isComposingRef.current = false;
     e.preventDefault();
     const rect = e.currentTarget.getBoundingClientRect();
     const anchorLeft = Math.max(8, Math.min(Math.max(8, rect.width - 24), Math.round(e.clientX - rect.left)));
@@ -299,7 +359,14 @@ export function useMacRemoteWindowInputHandlers({
       imeInputRef.current.style.left = `${anchorLeft}px`;
       imeInputRef.current.style.top = `${anchorTop}px`;
     }
-    imeInputRef.current?.focus({ preventScroll: true });
+    focusImeInput();
+    const owner = getInputOwner();
+    if (!owner) return;
+    if (activeRemotePointerRef.current) {
+      // Never lock out future clicks if a prior pointerup was missed (e.g. off-window drag or blur).
+      forceReleaseStalePointer();
+    }
+    isComposingRef.current = false;
     const pt = mapPointerPoint(e.clientX, e.clientY);
     if (!pt) return;
     const button = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
@@ -400,17 +467,44 @@ export function useMacRemoteWindowInputHandlers({
   }, [finishWheelGesture, getInputOwner, mapPointerPoint]);
 
   const handleKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (disabled) return;
-    if (e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229) {
-      return;
-    }
+    if (!active || disabled) return;
+    const isComposing = Boolean(
+      e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229,
+    );
     // Let plain printable characters flow into the hidden <textarea> so
-    // macOS IME, dead keys, reflow re-editing, and Voice Input work natively.
+    // macOS IME, dead keys, reflow re-editing, and Voice Input work natively,
+    // unless hardware keycode pass-through mode is explicitly enabled for VMs.
     const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
-    if (isPlainPrintable) {
+    const hardwarePassthrough = isHardwareKeycode && Boolean(e.code);
+    const isImeInputFocused = Boolean(
+      imeInputRef.current && (e.target === imeInputRef.current || document.activeElement === imeInputRef.current),
+    );
+    const action = resolveMacRemoteKeyDownAction({
+      isComposing,
+      isPlainPrintable,
+      hardwarePassthrough,
+      isImeInputFocused,
+      isBareModifier: BARE_MODIFIER_KEYS.has(e.key),
+    });
+    if (action === 'pass-to-ime') {
       return;
     }
-    e.preventDefault();
+    if (action === 'refocus-ime-and-pass') {
+      focusImeInput();
+      return;
+    }
+    if (action === 'refocus-ime-and-send-text') {
+      e.preventDefault();
+      focusImeInput();
+      sendImeText(e.key);
+      return;
+    }
+    if (action !== 'send-key-without-prevent') {
+      e.preventDefault();
+    }
+    if (!isImeInputFocused) {
+      focusImeInput();
+    }
     sentKeyDownCodesRef.current.add(e.code || e.key);
     clientRef.current?.sendInput({
       kind: 'key',
@@ -421,8 +515,9 @@ export function useMacRemoteWindowInputHandlers({
       ctrlKey: e.ctrlKey,
       altKey: e.altKey,
       shiftKey: e.shiftKey,
+      ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
     }, 'reliable');
-  }, [clientRef, disabled]);
+  }, [active, clientRef, disabled, focusImeInput, imeInputRef, isHardwareKeycode, sendImeText]);
 
   const handleKeyUp = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
     const keyToken = e.code || e.key;
@@ -434,10 +529,12 @@ export function useMacRemoteWindowInputHandlers({
       return;
     }
     const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
-    if (isPlainPrintable) {
+    if (isPlainPrintable && !(isHardwareKeycode && Boolean(e.code))) {
       return;
     }
-    e.preventDefault();
+    if (!BARE_MODIFIER_KEYS.has(e.key)) {
+      e.preventDefault();
+    }
     clientRef.current?.sendInput({
       kind: 'key',
       phase: 'up',
@@ -447,10 +544,12 @@ export function useMacRemoteWindowInputHandlers({
       ctrlKey: e.ctrlKey,
       altKey: e.altKey,
       shiftKey: e.shiftKey,
+      ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
     }, 'reliable');
-  }, [clientRef]);
+  }, [clientRef, isHardwareKeycode]);
 
   const handleImePaste = useCallback((e: ReactClipboardEvent<HTMLTextAreaElement>) => {
+    if (!active || disabled) return;
     const text = e.clipboardData?.getData('text/plain');
     if (text) {
       e.preventDefault();
@@ -460,6 +559,7 @@ export function useMacRemoteWindowInputHandlers({
         key: text,
         code: '',
         text,
+        ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
       }, 'reliable');
       clientRef.current?.sendInput({
         kind: 'key',
@@ -467,12 +567,13 @@ export function useMacRemoteWindowInputHandlers({
         key: text,
         code: '',
         text,
+        ...(isHardwareKeycode ? { hardwareKeycode: true } : {}),
       }, 'reliable');
     }
-  }, [clientRef]);
+  }, [active, clientRef, disabled, isHardwareKeycode]);
 
   const handleImeInput = useCallback((e: ReactFormEvent<HTMLTextAreaElement>) => {
-    if (disabled || isComposingRef.current) return;
+    if (!active || disabled || isComposingRef.current) return;
     const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType || '';
     if (inputType === 'insertFromComposition' || inputType === 'insertCompositionText') {
       return;
@@ -488,25 +589,26 @@ export function useMacRemoteWindowInputHandlers({
       return;
     }
     sendImeText(text);
-  }, [disabled, sendImeText]);
+  }, [active, disabled, sendImeText]);
 
-  const handleImeCompositionStart = useCallback((e: ReactCompositionEvent<HTMLTextAreaElement>) => {
+  const handleImeCompositionStart = useCallback((_e: ReactCompositionEvent<HTMLTextAreaElement>) => {
     isComposingRef.current = true;
-    e.currentTarget.value = '';
   }, []);
 
   const handleImeCompositionEnd = useCallback((e: ReactCompositionEvent<HTMLTextAreaElement>) => {
     isComposingRef.current = false;
     const text = e.data || e.currentTarget.value || '';
     e.currentTarget.value = '';
+    if (!active || disabled) return;
     if (text) {
       lastCompositionCommitRef.current = { text, at: performance.now() };
     }
     sendImeText(text);
-  }, [disabled, sendImeText]);
+  }, [active, disabled, sendImeText]);
 
   return {
     imeAnchor,
+    focusImeInput,
     sendImeText,
     surfaceHandlers: {
       onFocus: handleSurfaceFocus,

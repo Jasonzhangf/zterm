@@ -3,6 +3,11 @@ import type {
   RemoteWindowStreamTargetManifest,
   RemoteWindowVideoProfile,
 } from '../connection/protocol';
+import { resolveGameModePolicy } from './game-mode-policy';
+import {
+  resolveRemoteWindowStreamResolution,
+  type RemoteWindowResolutionMode,
+} from './remote-window-abr';
 
 export type RemoteWindowDisplayMode = 'fit' | 'fill';
 export type RemoteWindowResizePolicy = 'resize-remote-ppi' | 'resize-remote' | 'preserve-remote';
@@ -72,10 +77,10 @@ export const REMOTE_WINDOW_QUALITY_PRESETS: Record<
   smooth: {
     label: '流畅',
     targetFps: 30,
-    minBitrateBps: 1_500_000,
+    minBitrateBps: 1_200_000,
     maxBitrateBps: 4_000_000,
-    maxCaptureWidth: 3840,
-    maxCaptureHeight: 2160,
+    maxCaptureWidth: 1920,
+    maxCaptureHeight: 1080,
     keyframeIntervalSec: 6,
     preferredCodec: 'h264',
   },
@@ -83,6 +88,19 @@ export const REMOTE_WINDOW_QUALITY_PRESETS: Record<
 
 export const REMOTE_WINDOW_REF_4K_PIXELS = 3840 * 2160;
 export const REMOTE_WINDOW_REF_4K30_SHARP_BPS = 22_000_000;
+
+interface PixelBudgetPresetSpec {
+  readonly ratio: number;
+  readonly floorBps: number;
+  readonly maxBps30: number;
+  readonly maxBpsHighFps: number;
+}
+
+const PIXEL_BUDGET_PRESET_TABLE: Readonly<Record<RemoteWindowQualityPreset, PixelBudgetPresetSpec>> = {
+  sharp: { ratio: 1.0, floorBps: 4_000_000, maxBps30: 30_000_000, maxBpsHighFps: 45_000_000 },
+  balanced: { ratio: 0.75, floorBps: 3_000_000, maxBps30: 20_000_000, maxBpsHighFps: 35_000_000 },
+  smooth: { ratio: 0.22, floorBps: 1_200_000, maxBps30: 4_000_000, maxBpsHighFps: 6_000_000 },
+};
 
 export function workspaceWindowPixelSize(target: RemoteWindowStreamTargetManifest): RemoteWindowSurfaceSize {
   const { sourcePixelWidth: width, sourcePixelHeight: height } = target;
@@ -108,25 +126,140 @@ export function computePixelBudgetBitrateBps(
   pixels: number,
   fps: number,
 ): number {
-  const safeFps = Math.max(5, Math.min(60, Number.isFinite(fps) ? fps : 30));
-  const presetRatio = preset === 'sharp' ? 1.0 : preset === 'balanced' ? 0.85 : 0.7;
-  const floorBps = preset === 'sharp' ? 4_000_000 : preset === 'balanced' ? 3_000_000 : 2_500_000;
+  const safeFps = Math.max(5, Math.min(144, Number.isFinite(fps) ? fps : 30));
+  const spec = PIXEL_BUDGET_PRESET_TABLE[preset] ?? PIXEL_BUDGET_PRESET_TABLE.balanced;
+  const maxBps = safeFps > 60 ? spec.maxBpsHighFps : spec.maxBps30;
   const pixelRateRatio = (pixels / REMOTE_WINDOW_REF_4K_PIXELS) * (safeFps / 30);
-  const scaled = Math.round(REMOTE_WINDOW_REF_4K30_SHARP_BPS * presetRatio * pixelRateRatio);
-  return Math.max(floorBps, Math.min(30_000_000, scaled));
+  const scaled = Math.round(REMOTE_WINDOW_REF_4K30_SHARP_BPS * spec.ratio * pixelRateRatio);
+  return Math.max(spec.floorBps, Math.min(maxBps, scaled));
+}
+
+export type RemoteWindowPlayoutPathKind = 'lan' | 'tailscale' | 'p2p' | 'relay' | 'unknown';
+
+export const REMOTE_WINDOW_PLAYOUT_DELAY_TABLE: Record<
+  RemoteWindowPlayoutPathKind,
+  Record<RemoteWindowQualityPreset | 'quality', number>
+> = Object.freeze({
+  lan: { smooth: 0.01, balanced: 0.01, sharp: 0.015, quality: 0.015 },
+  tailscale: { smooth: 0.02, balanced: 0.03, sharp: 0.045, quality: 0.045 },
+  p2p: { smooth: 0.02, balanced: 0.03, sharp: 0.045, quality: 0.045 },
+  relay: { smooth: 0.035, balanced: 0.055, sharp: 0.075, quality: 0.075 },
+  unknown: { smooth: 0.025, balanced: 0.05, sharp: 0.07, quality: 0.07 },
+});
+
+export type RemoteWindowIceDirectTier =
+  | 'same-subnet-lan'
+  | 'other-lan'
+  | 'tailscale'
+  | 'srflx'
+  | 'relay'
+  | 'unknown';
+
+export interface RemoteWindowIceDirectTierPlan {
+  readonly tier: RemoteWindowIceDirectTier;
+  readonly delayMs: number;
+  readonly ip: string | null;
+}
+
+const RFC1918_172_RE = /^172\.(1[6-9]|2\d|3[01])\./;
+const TAILSCALE_CGNAT_RE = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
+
+function isPrivateLanIpv4(ip: string): boolean {
+  return ip.startsWith('192.168.') || ip.startsWith('10.') || RFC1918_172_RE.test(ip);
+}
+
+function sameIpv4Prefix24(a: string, b: string): boolean {
+  const pa = a.split('.');
+  const pb = b.split('.');
+  return pa.length === 4 && pb.length === 4 && pa[0] === pb[0] && pa[1] === pb[1] && pa[2] === pb[2];
+}
+
+const ICE_DIRECT_TIER_DELAY_TABLE: ReadonlyArray<{
+  readonly match: (ctx: {
+    candidateType: string;
+    ip: string;
+    isPrivateLan: boolean;
+    isTailscale: boolean;
+    sameSubnetAsPreferredLan: boolean;
+    preferredIsPrivateLan: boolean;
+  }) => RemoteWindowIceDirectTierPlan | null;
+}> = [
+  {
+    match: ({ candidateType, ip, isPrivateLan, sameSubnetAsPreferredLan }) =>
+      candidateType === 'host' && isPrivateLan && sameSubnetAsPreferredLan
+        ? { tier: 'same-subnet-lan', delayMs: 0, ip }
+        : null,
+  },
+  {
+    match: ({ candidateType, ip, isPrivateLan, preferredIsPrivateLan }) =>
+      candidateType === 'host' && isPrivateLan
+        ? { tier: 'other-lan', delayMs: preferredIsPrivateLan ? 120 : 0, ip }
+        : null,
+  },
+  {
+    match: ({ candidateType, ip }) =>
+      candidateType === 'srflx' || candidateType === 'prflx'
+        ? { tier: 'srflx', delayMs: 140, ip: ip || null }
+        : null,
+  },
+  {
+    match: ({ candidateType, ip, isTailscale, preferredIsPrivateLan }) =>
+      candidateType === 'host' && isTailscale
+        ? { tier: 'tailscale', delayMs: preferredIsPrivateLan ? 100 : 0, ip }
+        : null,
+  },
+  {
+    match: ({ candidateType, ip }) =>
+      candidateType === 'relay'
+        ? { tier: 'relay', delayMs: 1200, ip: ip || null }
+        : null,
+  },
+];
+
+/**
+ * Classifies an ICE candidate into a direct-first staggered release tier so shared
+ * /24 LAN candidates race without contention against cross-subnet Wi-Fi, Tailscale, or TURN.
+ */
+export function classifyIceCandidateDirectTier(
+  candidateStr: string,
+  preferredHostIp?: string | null,
+): RemoteWindowIceDirectTierPlan {
+  const trimmed = candidateStr.trim().replace(/^a=/, '');
+  const parts = trimmed.split(/\s+/);
+  const ip = (parts[4] || '').trim();
+  const typIndex = parts.indexOf('typ');
+  const candidateType = typIndex >= 0 ? (parts[typIndex + 1] || '').toLowerCase() : '';
+  const cleanPreferred = (preferredHostIp || '').trim();
+  const preferredIsPrivateLan = Boolean(cleanPreferred && isPrivateLanIpv4(cleanPreferred));
+  const isPrivateLan = Boolean(ip && !ip.includes(':') && isPrivateLanIpv4(ip));
+  const isTailscale = Boolean(
+    ip && (TAILSCALE_CGNAT_RE.test(ip) || ip.toLowerCase().startsWith('fd7a:115c:a1e0:')),
+  );
+  const ctx = {
+    candidateType,
+    ip,
+    isPrivateLan,
+    isTailscale,
+    sameSubnetAsPreferredLan: Boolean(preferredIsPrivateLan && isPrivateLan && sameIpv4Prefix24(ip, cleanPreferred)),
+    preferredIsPrivateLan,
+  };
+  for (const row of ICE_DIRECT_TIER_DELAY_TABLE) {
+    const matched = row.match(ctx);
+    if (matched) return matched;
+  }
+  return { tier: 'unknown', delayMs: 0, ip: ip || null };
 }
 
 export function applyVideoReceiverPlayoutBuffer(
   receiver: unknown,
   preset: RemoteWindowQualityPreset | 'quality' = 'balanced',
+  pathKind: RemoteWindowPlayoutPathKind = 'unknown',
+  gameMode = false,
 ): number {
-  // Small jitter/playout buffer absorbs transient network jitter so the stream
-  // stays smooth without flapping on single-packet micro-delays.
-  const delaySec = preset === 'smooth'
-    ? 0.025
-    : preset === 'sharp' || preset === 'quality'
-      ? 0.07
-      : 0.05;
+  const tableRow = REMOTE_WINDOW_PLAYOUT_DELAY_TABLE[pathKind] ?? REMOTE_WINDOW_PLAYOUT_DELAY_TABLE.unknown;
+  const delaySec = gameMode
+    ? resolveGameModePolicy(true, pathKind).playoutDelaySec
+    : (tableRow[preset] ?? tableRow.balanced);
   if (!receiver || typeof receiver !== 'object') {
     return delaySec;
   }
@@ -343,10 +476,13 @@ export function resolveRenderedMediaContentRect(
   };
 }
 
+export type RemoteWindowVerticalAlign = 'center' | 'top';
+
 export function resolveAspectRect(
   surface: RemoteWindowSurfaceSize,
   source: { width: number; height: number },
   _displayMode: RemoteWindowDisplayMode = 'fit',
+  verticalAlign: RemoteWindowVerticalAlign = 'center',
 ): RemoteWindowSurfaceRect {
   const surfaceWidth = Math.max(1, surface.width);
   const surfaceHeight = Math.max(1, surface.height);
@@ -359,7 +495,7 @@ export function resolveAspectRect(
   const baseHeight = sourceHeight * scaleRatio;
   return {
     left: (surfaceWidth - baseWidth) / 2,
-    top: (surfaceHeight - baseHeight) / 2,
+    top: verticalAlign === 'top' ? 0 : (surfaceHeight - baseHeight) / 2,
     width: baseWidth,
     height: baseHeight,
   };
@@ -387,8 +523,9 @@ export function resolveZoomedContentRect(
   source: RemoteWindowSurfaceSize,
   viewport: RemoteWindowViewportState,
   displayMode: RemoteWindowDisplayMode = 'fit',
+  verticalAlign: RemoteWindowVerticalAlign = 'center',
 ): { base: RemoteWindowSurfaceRect; content: RemoteWindowSurfaceRect } {
-  const base = resolveAspectRect(surface, source, displayMode);
+  const base = resolveAspectRect(surface, source, displayMode, verticalAlign);
   const scale = Math.max(1, viewport.scale);
   const scaledWidth = base.width * scale;
   const scaledHeight = base.height * scale;
@@ -540,39 +677,65 @@ export function resolveRemoteWindowVideoProfile(
   options?: {
     devicePixelRatio?: number;
     captureResolution?: { width: number; height: number } | null;
+    resolutionMode?: RemoteWindowResolutionMode;
     maxFrameRateFps?: number;
     maxBitrateBps?: number;
     preferredCodec?: 'auto' | 'h264' | 'hevc' | 'vp9' | 'vp8' | 'av1';
     keyframeIntervalSec?: number;
     cursorMode?: 'both' | 'local-only' | 'remote-only';
+    gameMode?: boolean;
   },
 ): RemoteWindowVideoProfile {
   const cfg = REMOTE_WINDOW_QUALITY_PRESETS[preset];
+  const gameMode = options?.gameMode === true;
+  const resolutionMode = options?.resolutionMode ?? 'native';
   const dpr = Number.isFinite(options?.devicePixelRatio) && (options?.devicePixelRatio ?? 0) > 0
     ? Math.min(3, Math.max(1, options!.devicePixelRatio!))
     : 1;
-  const width = cfg.maxCaptureWidth ?? Math.max(320, Math.min(3840, Math.round(surfaceSize.width * dpr)));
-  const height = cfg.maxCaptureHeight ?? Math.max(240, Math.min(2160, Math.round(surfaceSize.height * dpr)));
-  const maxFrameRateFps = Number.isFinite(options?.maxFrameRateFps) && (options?.maxFrameRateFps ?? 0) >= 1
-    ? Math.min(60, Math.round(options!.maxFrameRateFps!))
-    : cfg.targetFps;
+  const rawWidth = cfg.maxCaptureWidth ?? Math.max(320, Math.min(3840, Math.round(surfaceSize.width * dpr)));
+  const rawHeight = cfg.maxCaptureHeight ?? Math.max(240, Math.min(2160, Math.round(surfaceSize.height * dpr)));
   const capRes = options?.captureResolution;
-  const bitrateRefW = capRes && capRes.width > 0
-    ? capRes.width
-    : surfaceSize.width > 0
-      ? Math.min(3840, Math.round(surfaceSize.width * dpr))
-      : width;
-  const bitrateRefH = capRes && capRes.height > 0
-    ? capRes.height
-    : surfaceSize.height > 0
-      ? Math.min(2160, Math.round(surfaceSize.height * dpr))
-      : height;
+  const hasCapRes = Boolean(capRes && capRes.width > 0 && capRes.height > 0);
+  const unclampedSource = resolutionMode === 'native'
+    ? { width: rawWidth, height: rawHeight }
+    : hasCapRes
+      ? {
+          width: Math.max(320, Math.min(3840, Math.round(capRes!.width))),
+          height: Math.max(240, Math.min(2160, Math.round(capRes!.height))),
+        }
+      : { width: 3840, height: 2160 };
+  const resolvedSize = resolveRemoteWindowStreamResolution({
+    sourceSize: unclampedSource,
+    qualityPreset: preset,
+    resolutionMode,
+  });
+  const width = resolvedSize.width;
+  const height = resolvedSize.height;
+  const maxFpsCap = gameMode ? 144 : 60;
+  const maxFrameRateFps = Number.isFinite(options?.maxFrameRateFps) && (options?.maxFrameRateFps ?? 0) >= 1
+    ? Math.min(maxFpsCap, Math.round(options!.maxFrameRateFps!))
+    : (gameMode ? 60 : cfg.targetFps);
+  const bitrateRefW = resolutionMode !== 'native'
+    ? width
+    : hasCapRes
+      ? capRes!.width
+      : surfaceSize.width > 0
+        ? Math.min(3840, Math.round(surfaceSize.width * dpr))
+        : width;
+  const bitrateRefH = resolutionMode !== 'native'
+    ? height
+    : hasCapRes
+      ? capRes!.height
+      : surfaceSize.height > 0
+        ? Math.min(2160, Math.round(surfaceSize.height * dpr))
+        : height;
+  const maxBpsCap = gameMode || maxFrameRateFps > 60 ? 45_000_000 : 30_000_000;
   const maxBitrateBps = Number.isFinite(options?.maxBitrateBps) && (options?.maxBitrateBps ?? 0) >= 500_000
-    ? Math.min(30_000_000, Math.round(options!.maxBitrateBps!))
+    ? Math.min(maxBpsCap, Math.round(options!.maxBitrateBps!))
     : computeResolutionScaledBitrateBps(preset, bitrateRefW, bitrateRefH, maxFrameRateFps);
   const keyframeIntervalSec = Number.isFinite(options?.keyframeIntervalSec) && (options?.keyframeIntervalSec ?? 0) >= 1
     ? Math.min(30, Math.round(options!.keyframeIntervalSec!))
-    : cfg.keyframeIntervalSec;
+    : (gameMode ? 12 : cfg.keyframeIntervalSec);
   const preferredCodec = options?.preferredCodec ?? cfg.preferredCodec;
   return {
     preference: preset === 'smooth' ? 'smooth' : 'quality',
@@ -580,13 +743,14 @@ export function resolveRemoteWindowVideoProfile(
     maxFrameRateFps,
     maxCaptureWidth: width,
     maxCaptureHeight: height,
-    maxFrameAgeMs: 120,
+    maxFrameAgeMs: gameMode ? 24 : 120,
     interactionActive: true,
     overviewMaxBitrateBps: Math.min(1_500_000, Math.round(maxBitrateBps * 0.25)),
     overviewMaxFrameRateFps: Math.min(6, maxFrameRateFps),
     preferredCodec,
     keyframeIntervalSec,
     ...(options?.cursorMode ? { cursorMode: options.cursorMode } : {}),
+    ...(gameMode ? { gameMode: true } : {}),
   };
 }
 

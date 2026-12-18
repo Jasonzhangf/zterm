@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { RemoteAudioPlaybackController, readAutoRemoteAudioEnabled } from '@zterm/shared';
+import {
+  RemoteAudioPlaybackController,
+  readAutoRemoteAudioEnabled,
+  remoteAutoAudioSignalChannel,
+  resolveRemoteAudioCommand,
+} from '@zterm/shared';
 import type { MacRemoteWindowTransportPort } from './MacRemoteWindowClient';
 import type { MacVirtualMicController, MacVirtualMicSnapshot } from './MacVirtualMicController';
 
@@ -24,12 +29,12 @@ export function useMacRemoteAudio({
   const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
   const [remoteAudioActive, setRemoteAudioActive] = useState<boolean>(false);
   const autoMicTriggeredRef = useRef(false);
-  const autoAudioTriggeredRef = useRef(false);
+
+  useEffect(() => remoteAutoAudioSignalChannel.subscribe(setAutoRemoteAudio), []);
 
   useEffect(() => {
     if (!open || !streaming || !transport) {
       autoMicTriggeredRef.current = false;
-      autoAudioTriggeredRef.current = false;
     }
   }, [open, streaming, transport]);
 
@@ -38,12 +43,6 @@ export function useMacRemoteAudio({
       autoMicTriggeredRef.current = false;
     }
   }, [autoVirtualMic]);
-
-  useEffect(() => {
-    if (!autoRemoteAudio) {
-      autoAudioTriggeredRef.current = false;
-    }
-  }, [autoRemoteAudio]);
 
   useEffect(() => {
     if (!open || !transport) {
@@ -83,13 +82,18 @@ export function useMacRemoteAudio({
         void micRef.current?.start();
       }
     }
-    if (autoRemoteAudio && !autoAudioTriggeredRef.current) {
-      autoAudioTriggeredRef.current = true;
-      if (!remoteAudioActive) {
-        transport.sendRawJson({ type: 'remote-audio-start' });
-      }
+    const cmd = resolveRemoteAudioCommand({
+      streaming: open && streaming,
+      desiredEnabled: autoRemoteAudio,
+      active: remoteAudioActive,
+    });
+    if (cmd === 'start') {
+      remoteAudioPlayerRef.current?.unlock(24000);
+      transport.sendRawJson({ type: 'remote-audio-start' });
+    } else if (cmd === 'stop') {
+      transport.sendRawJson({ type: 'remote-audio-stop' });
     }
-  }, [autoRemoteAudio, autoVirtualMic, micRef, open, streaming, transport]);
+  }, [autoRemoteAudio, autoVirtualMic, micRef, open, remoteAudioActive, streaming, transport]);
 
   return {
     autoRemoteAudio,

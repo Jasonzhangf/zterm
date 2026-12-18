@@ -668,7 +668,7 @@ export function attachSameAppCompositeWindows(
 
 export function admitRemoteWindowStreamStart(
   state: RemoteWindowOverlayState,
-  event: Extract<RemoteWindowStreamEvent, { type: 'START_STREAM' | 'SWITCH_TARGET' }>,
+  event: Extract<RemoteWindowStreamEvent, { type: 'START_STREAM' | 'SWITCH_TARGET' | 'RETRY' }>,
 ) {
   return applyRemoteWindowStreamEvent(
     foldOverlayStateIntoStreamFsm(state),

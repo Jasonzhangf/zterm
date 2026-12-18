@@ -695,7 +695,9 @@ function TerminalViewComponent({
     commitMeasuredViewportState(nextViewport, nextClientHeight);
 
     const previousViewport = lastViewportRef.current;
-    emitWidthModeSignalIfNeeded(nextViewport);
+    if ((host.clientWidth || 0) >= 180) {
+      emitWidthModeSignalIfNeeded(nextViewport);
+    }
     scheduleViewportResizeCommit(nextViewport, previousViewport);
   }, [
     commitMeasuredViewportState,
@@ -1131,6 +1133,7 @@ function TerminalViewComponent({
       },
     ));
     lastReportedViewportRef.current = "";
+    lastWidthModeSignalRef.current = null;
     previousRefreshSessionIdRef.current = sessionId;
     previousInputResetEpochRef.current = inputResetEpoch;
     previousFollowResetEpochRef.current = followResetEpoch;
@@ -1149,11 +1152,29 @@ function TerminalViewComponent({
     if (!consumeFollowResetTrigger()) {
       return;
     }
+    lastWidthModeSignalRef.current = null;
+    runViewportRefreshRef.current();
     alignRenderBottomToFollow({
       resetReportedViewport: true,
       immediateScrollSync: true,
     });
+    const rafId = window.requestAnimationFrame(() => {
+      runViewportRefreshRef.current();
+      alignRenderBottomToFollow({
+        resetReportedViewport: false,
+        immediateScrollSync: true,
+      });
+    });
+    return () => window.cancelAnimationFrame(rafId);
   }, [alignRenderBottomToFollow, consumeFollowResetTrigger]);
+
+  useEffect(() => {
+    if (!active || !onWidthModeChange || !sessionId) {
+      lastWidthModeSignalRef.current = null;
+      return;
+    }
+    runViewportRefreshRef.current();
+  }, [active, onWidthModeChange, sessionId, widthMode]);
 
   useEffect(() => {
     if (!consumeViewportRefreshTrigger()) {
@@ -1275,6 +1296,8 @@ function TerminalViewComponent({
         markUserScrollIntentRuntime(250);
       }}
       style={{
+        flex: 1,
+        minHeight: 0,
         width: "100%",
         height: "100%",
         position: "relative",

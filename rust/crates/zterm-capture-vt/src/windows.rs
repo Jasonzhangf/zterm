@@ -1,19 +1,80 @@
-use crate::{CaptureConfig, EncodedFrame, LatestFrameSlot};
+use crate::{covers_same_window_set, CaptureConfig, EncodedFrame, LatestFrameSlot, VirtualDisplayBounds};
 use bytes::Bytes;
-use std::io::Read;
+use std::io::{Read, Write};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 #[repr(C)]
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 struct Rect {
     left: i32,
     top: i32,
     right: i32,
     bottom: i32,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct WindowPlacement {
+    length: u32,
+    flags: u32,
+    show_cmd: u32,
+    pt_min_position: Point,
+    pt_max_position: Point,
+    rc_normal_position: Rect,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct BitmapInfoHeader {
+    bi_size: u32,
+    bi_width: i32,
+    bi_height: i32,
+    bi_planes: u16,
+    bi_bit_count: u16,
+    bi_compression: u32,
+    bi_size_image: u32,
+    bi_x_pels_per_meter: i32,
+    bi_y_pels_per_meter: i32,
+    bi_clr_used: u32,
+    bi_clr_important: u32,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct BitmapInfo {
+    bmi_header: BitmapInfoHeader,
+    bmi_colors: [u32; 1],
+}
+
+const BI_RGB: u32 = 0;
+const DIB_RGB_COLORS: u32 = 0;
+const SRCCOPY: u32 = 0x00CC_0020;
+const HALFTONE: i32 = 4;
+const PW_RENDERFULLCONTENT: u32 = 0x0000_0002;
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct MonitorInfo {
+    cb_size: u32,
+    rc_monitor: Rect,
+    rc_work: Rect,
+    dw_flags: u32,
 }
 
 #[repr(C)]
@@ -24,6 +85,14 @@ struct UserObjectFlags {
     flags: u32,
 }
 
+const GWL_EXSTYLE: i32 = -20;
+const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+const WS_EX_APPWINDOW: u32 = 0x0004_0000;
+const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
+const DWMWA_CLOAKED: u32 = 14;
+const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+const MONITORINFOF_PRIMARY: u32 = 0x0000_0001;
+
 #[link(name = "user32")]
 extern "system" {
     fn GetProcessWindowStation() -> isize;
@@ -31,16 +100,240 @@ extern "system" {
         object: isize, index: i32, info: *mut UserObjectFlags, size: u32, needed: *mut u32,
     ) -> i32;
     fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
+    fn GetWindowPlacement(hwnd: isize, lpwndpl: *mut WindowPlacement) -> i32;
     fn GetSystemMetrics(index: i32) -> i32;
     fn IsWindow(hwnd: isize) -> i32;
     fn IsWindowVisible(hwnd: isize) -> i32;
+    fn IsIconic(hwnd: isize) -> i32;
+    fn GetWindowLongW(hwnd: isize, index: i32) -> i32;
     fn GetWindowTextLengthW(hwnd: isize) -> i32;
     fn GetWindowTextW(hwnd: isize, lp_string: *mut u16, n_max_count: i32) -> i32;
     fn GetWindowThreadProcessId(hwnd: isize, lpdw_process_id: *mut u32) -> u32;
     fn EnumWindows(lp_enum_func: extern "system" fn(isize, isize) -> i32, lparam: isize) -> i32;
+    fn EnumDisplayMonitors(
+        hdc: isize,
+        lprc_clip: *const Rect,
+        lpfn_enum: extern "system" fn(isize, isize, *mut Rect, isize) -> i32,
+        dw_data: isize,
+    ) -> i32;
+    fn GetMonitorInfoW(hmonitor: isize, lpmi: *mut MonitorInfo) -> i32;
+    fn GetDC(hwnd: isize) -> isize;
+    fn ReleaseDC(hwnd: isize, hdc: isize) -> i32;
+    fn PrintWindow(hwnd: isize, hdc_blt: isize, n_flags: u32) -> i32;
 }
 
-pub fn capture_display_bounds(_display_id: u32) -> Option<(f64, f64, f64, f64)> {
+#[link(name = "gdi32")]
+extern "system" {
+    fn CreateCompatibleDC(hdc: isize) -> isize;
+    fn DeleteDC(hdc: isize) -> i32;
+    fn CreateCompatibleBitmap(hdc: isize, cx: i32, cy: i32) -> isize;
+    fn CreateDIBSection(
+        hdc: isize,
+        pbmi: *const BitmapInfo,
+        usage: u32,
+        ppv_bits: *mut *mut u8,
+        h_section: isize,
+        offset: u32,
+    ) -> isize;
+    fn SelectObject(hdc: isize, h: isize) -> isize;
+    fn DeleteObject(ho: isize) -> i32;
+    fn BitBlt(
+        hdc: isize,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        hdc_src: isize,
+        x1: i32,
+        y1: i32,
+        rop: u32,
+    ) -> i32;
+    fn StretchBlt(
+        hdc_dest: isize,
+        x_dest: i32,
+        y_dest: i32,
+        w_dest: i32,
+        h_dest: i32,
+        hdc_src: isize,
+        x_src: i32,
+        y_src: i32,
+        w_src: i32,
+        h_src: i32,
+        rop: u32,
+    ) -> i32;
+    fn SetStretchBltMode(hdc: isize, mode: i32) -> i32;
+    fn GdiFlush() -> i32;
+}
+
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmGetWindowAttribute(
+        hwnd: isize,
+        dw_attribute: u32,
+        pv_attribute: *mut core::ffi::c_void,
+        cb_attribute: u32,
+    ) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn OpenProcess(desired_access: u32, inherit: i32, pid: u32) -> isize;
+    fn QueryFullProcessImageNameW(
+        process: isize,
+        flags: u32,
+        exe_name: *mut u16,
+        size: *mut u32,
+    ) -> i32;
+    fn CloseHandle(handle: isize) -> i32;
+}
+
+#[link(name = "ole32")]
+extern "system" {
+    fn CoInitializeEx(pv_reserved: *const core::ffi::c_void, dw_co_init: u32) -> i32;
+    fn CoUninitialize();
+    fn CoCreateInstance(
+        rclsid: *const AudioGuid,
+        p_unk_outer: *const core::ffi::c_void,
+        dw_cls_context: u32,
+        riid: *const AudioGuid,
+        ppv: *mut *mut core::ffi::c_void,
+    ) -> i32;
+    fn CoTaskMemFree(pv: *const core::ffi::c_void);
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct AudioGuid {
+    data1: u32,
+    data2: u16,
+    data3: u16,
+    data4: [u8; 8],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct WaveFormatEx {
+    w_format_tag: u16,
+    n_channels: u16,
+    n_samples_per_sec: u32,
+    n_avg_bytes_per_sec: u32,
+    n_block_align: u16,
+    w_bits_per_sample: u16,
+    cb_size: u16,
+}
+
+fn query_process_exe_basename(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return None;
+    }
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle == 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(handle);
+        if ok == 0 || len == 0 {
+            return None;
+        }
+        let full = String::from_utf16_lossy(&buf[..len as usize]);
+        let basename = full.rsplit(['\\', '/']).next()?.trim();
+        (!basename.is_empty()).then(|| basename.to_string())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct WindowsDisplayDescriptor {
+    id: u32,
+    primary: bool,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+}
+
+impl WindowsDisplayDescriptor {
+    fn to_bounds_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "x": self.x,
+            "y": self.y,
+            "width": self.width,
+            "height": self.height,
+        })
+    }
+
+    fn title(&self) -> String {
+        if self.primary {
+            format!("主显示器 ({}×{})", self.width, self.height)
+        } else {
+            format!("显示器 {} ({}×{})", self.id, self.width, self.height)
+        }
+    }
+}
+
+fn assign_display_ids(raw: Vec<(bool, i32, i32, i32, i32)>) -> Vec<WindowsDisplayDescriptor> {
+    let mut entries: Vec<(bool, i32, i32, i32, i32)> = raw
+        .into_iter()
+        .filter(|(_, _, _, w, h)| *w >= 320 && *h >= 240)
+        .collect();
+    entries.sort_by_key(|(primary, x, y, w, h)| (!*primary, *x, *y, *w, *h));
+    let mut next_secondary = 2u32;
+    let mut has_primary = false;
+    let mut out = Vec::with_capacity(entries.len());
+    for (primary, x, y, width, height) in entries {
+        let id = if primary && !has_primary {
+            has_primary = true;
+            1
+        } else if !has_primary && out.is_empty() {
+            has_primary = true;
+            1
+        } else {
+            let assigned = next_secondary;
+            next_secondary += 1;
+            assigned
+        };
+        out.push(WindowsDisplayDescriptor {
+            id,
+            primary: id == 1,
+            x,
+            y,
+            width,
+            height,
+        });
+    }
+    out
+}
+
+extern "system" fn enum_display_monitor_cb(
+    hmonitor: isize,
+    _hdc: isize,
+    _rect: *mut Rect,
+    lparam: isize,
+) -> i32 {
+    unsafe {
+        let mut info = MonitorInfo {
+            cb_size: std::mem::size_of::<MonitorInfo>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(hmonitor, &mut info) != 0 {
+            let raw = &mut *(lparam as *mut Vec<(bool, i32, i32, i32, i32)>);
+            let w = info.rc_monitor.right - info.rc_monitor.left;
+            let h = info.rc_monitor.bottom - info.rc_monitor.top;
+            raw.push((
+                (info.dw_flags & MONITORINFOF_PRIMARY) != 0,
+                info.rc_monitor.left,
+                info.rc_monitor.top,
+                w,
+                h,
+            ));
+        }
+        1
+    }
+}
+
+fn interactive_station_visible() -> bool {
     // Non-interactive window stations also return synthetic screen metrics.
     const UOI_FLAGS: i32 = 1;
     const WSF_VISIBLE: u32 = 1;
@@ -54,23 +347,148 @@ pub fn capture_display_bounds(_display_id: u32) -> Option<(f64, f64, f64, f64)> 
             std::ptr::null_mut(),
         )
     };
-    if ok == 0 || flags.flags & WSF_VISIBLE == 0 {
-        return None;
+    ok != 0 && (flags.flags & WSF_VISIBLE) != 0
+}
+
+fn enumerate_windows_displays() -> Vec<WindowsDisplayDescriptor> {
+    if !interactive_station_visible() {
+        return Vec::new();
+    }
+    let mut raw: Vec<(bool, i32, i32, i32, i32)> = Vec::new();
+    unsafe {
+        EnumDisplayMonitors(
+            0,
+            std::ptr::null(),
+            enum_display_monitor_cb,
+            &mut raw as *mut Vec<(bool, i32, i32, i32, i32)> as isize,
+        );
+    }
+    let displays = assign_display_ids(raw);
+    if !displays.is_empty() {
+        return displays;
     }
     let w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-    (w >= 320 && h >= 240).then_some((0.0, 0.0, f64::from(w), f64::from(h)))
+    assign_display_ids(vec![(true, 0, 0, w, h)])
 }
 
-struct EnumWindowsTargetsCtx {
+pub fn list_attached_display_bounds() -> Vec<VirtualDisplayBounds> {
+    enumerate_windows_displays()
+        .into_iter()
+        .map(|d| VirtualDisplayBounds {
+            x: f64::from(d.x),
+            y: f64::from(d.y),
+            width: f64::from(d.width),
+            height: f64::from(d.height),
+        })
+        .collect()
+}
+
+unsafe fn visible_window_rect(hwnd: isize) -> Option<Rect> {
+    if IsWindow(hwnd) == 0 {
+        return None;
+    }
+    let mut ext = Rect::default();
+    if DwmGetWindowAttribute(
+        hwnd,
+        DWMWA_EXTENDED_FRAME_BOUNDS,
+        (&mut ext as *mut Rect).cast(),
+        std::mem::size_of::<Rect>() as u32,
+    ) == 0
+        && ext.right > ext.left
+        && ext.bottom > ext.top
+    {
+        return Some(ext);
+    }
+    let mut rect = Rect::default();
+    (GetWindowRect(hwnd, &mut rect) != 0 && rect.right > rect.left && rect.bottom > rect.top)
+        .then_some(rect)
+}
+
+pub fn capture_display_bounds(display_id: u32) -> Option<(f64, f64, f64, f64)> {
+    let displays = enumerate_windows_displays();
+    let target = if display_id == 0 {
+        displays.iter().find(|d| d.primary).or_else(|| displays.first())
+    } else {
+        displays.iter().find(|d| d.id == display_id)
+    }?;
+    Some((
+        f64::from(target.x),
+        f64::from(target.y),
+        f64::from(target.width),
+        f64::from(target.height),
+    ))
+}
+
+pub fn find_display_by_rect(x: i32, y: i32, w: i32, h: i32) -> Option<(u32, VirtualDisplayBounds)> {
+    let displays = enumerate_windows_displays();
+    let target = displays
+        .iter()
+        .find(|d| d.x == x && d.y == y && d.width == w && d.height == h)
+        .or_else(|| displays.iter().find(|d| d.width == w && d.height == h))?;
+    Some((
+        target.id,
+        VirtualDisplayBounds {
+            x: f64::from(target.x),
+            y: f64::from(target.y),
+            width: f64::from(target.width),
+            height: f64::from(target.height),
+        },
+    ))
+}
+
+struct EnumWindowsTargetsCtx<'a> {
     self_pid: u32,
-    display_bounds: serde_json::Value,
+    displays: &'a [WindowsDisplayDescriptor],
     windows: Vec<serde_json::Value>,
+}
+
+fn match_display_for_rect<'a>(
+    displays: &'a [WindowsDisplayDescriptor],
+    rect: &Rect,
+) -> Option<&'a WindowsDisplayDescriptor> {
+    let cx = rect.left + (rect.right - rect.left) / 2;
+    let cy = rect.top + (rect.bottom - rect.top) / 2;
+    displays
+        .iter()
+        .find(|d| cx >= d.x && cx < d.x + d.width && cy >= d.y && cy < d.y + d.height)
+        .or_else(|| displays.first())
+}
+
+fn resolve_target_window_rect(
+    minimized: bool,
+    placement_rect: Option<Rect>,
+    visible_rect: Option<Rect>,
+) -> Option<Rect> {
+    let candidate = if minimized {
+        placement_rect.or(visible_rect)
+    } else {
+        visible_rect
+    }?;
+    let w = candidate.right - candidate.left;
+    let h = candidate.bottom - candidate.top;
+    (w >= 200 && h >= 160).then_some(candidate)
 }
 
 extern "system" fn enum_window_target_cb(hwnd: isize, lparam: isize) -> i32 {
     unsafe {
         if IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let minimized = IsIconic(hwnd) != 0;
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if (ex_style & WS_EX_TOOLWINDOW) != 0 && (ex_style & WS_EX_APPWINDOW) == 0 {
+            return 1;
+        }
+        let mut cloaked: u32 = 0;
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            (&mut cloaked as *mut u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        ) == 0
+            && cloaked != 0
+        {
             return 1;
         }
         let title_len = GetWindowTextLengthW(hwnd);
@@ -79,19 +497,28 @@ extern "system" fn enum_window_target_cb(hwnd: isize, lparam: isize) -> i32 {
         }
         let mut pid: u32 = 0;
         GetWindowThreadProcessId(hwnd, &mut pid);
-        let ctx = &mut *(lparam as *mut EnumWindowsTargetsCtx);
+        let ctx = &mut *(lparam as *mut EnumWindowsTargetsCtx<'_>);
         if pid == 0 || pid == ctx.self_pid {
             return 1;
         }
-        let mut rect = Rect::default();
-        if GetWindowRect(hwnd, &mut rect) == 0 {
+        let placement_rect = if minimized {
+            let mut wp = WindowPlacement {
+                length: std::mem::size_of::<WindowPlacement>() as u32,
+                ..Default::default()
+            };
+            (GetWindowPlacement(hwnd, &mut wp) != 0).then_some(wp.rc_normal_position)
+        } else {
+            None
+        };
+        let Some(rect) = resolve_target_window_rect(
+            minimized,
+            placement_rect,
+            if minimized { None } else { visible_window_rect(hwnd) },
+        ) else {
             return 1;
-        }
+        };
         let w = rect.right - rect.left;
         let h = rect.bottom - rect.top;
-        if w < 200 || h < 160 {
-            return 1;
-        }
         let mut buf = vec![0u16; (title_len as usize).min(512) + 1];
         let copied = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
         if copied <= 0 {
@@ -101,10 +528,21 @@ extern "system" fn enum_window_target_cb(hwnd: isize, lparam: isize) -> i32 {
         if title.is_empty() {
             return 1;
         }
+        let exe_basename = query_process_exe_basename(pid);
+        if crate::windows_identity::is_ignored_windows_window(&title, exe_basename.as_deref()) {
+            return 1;
+        }
+        let (owner_name, app_bundle_id) =
+            crate::windows_identity::resolve_windows_app_identity(exe_basename.as_deref(), &title);
+        let disp = match_display_for_rect(ctx.displays, &rect);
+        let display_id = disp.map(|d| d.id.to_string()).unwrap_or_else(|| "1".to_string());
+        let display_bounds = disp
+            .map(|d| d.to_bounds_json())
+            .unwrap_or_else(|| serde_json::json!({ "x": 0, "y": 0, "width": 1920, "height": 1080 }));
         ctx.windows.push(serde_json::json!({
             "windowId": hwnd.to_string(),
-            "ownerName": title,
-            "appBundleId": "",
+            "ownerName": owner_name,
+            "appBundleId": app_bundle_id,
             "pid": pid as i32,
             "title": title,
             "frame": {
@@ -113,43 +551,47 @@ extern "system" fn enum_window_target_cb(hwnd: isize, lparam: isize) -> i32 {
                 "width": w,
                 "height": h,
             },
-            "displayId": "1",
-            "displayBoundsTopLeftPx": ctx.display_bounds,
+            "sourcePixelWidth": w,
+            "sourcePixelHeight": h,
+            "displayId": display_id,
+            "displayBoundsTopLeftPx": display_bounds,
+            "minimized": minimized,
         }));
         1
     }
 }
 
 pub fn list_window_targets_json() -> String {
-    let Some((_, _, width, height)) = capture_display_bounds(1) else {
+    let displays = enumerate_windows_displays();
+    if displays.is_empty() {
         return serde_json::json!({
             "windows": [], "error": "WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE",
             "message": "Windows 采集进程没有可用的交互桌面"
         }).to_string();
-    };
-    let (screen_w, screen_h) = (width as i32, height as i32);
-    let display_bounds = serde_json::json!({
-        "x": 0,
-        "y": 0,
-        "width": screen_w,
-        "height": screen_h,
-    });
-    let mut ctx = EnumWindowsTargetsCtx {
-        self_pid: std::process::id(),
-        display_bounds: display_bounds.clone(),
-        windows: vec![serde_json::json!({
-            "windowId": "display:1",
+    }
+    let mut initial_targets: Vec<serde_json::Value> = Vec::with_capacity(displays.len() + 16);
+    for disp in &displays {
+        let bounds = disp.to_bounds_json();
+        initial_targets.push(serde_json::json!({
+            "windowId": format!("display:{}", disp.id),
             "ownerName": "桌面全屏",
             "appBundleId": "com.zterm.desktop",
             "pid": 0,
-            "title": format!("主显示器 ({screen_w}×{screen_h})"),
-            "frame": display_bounds,
-            "displayId": "1",
-            "displayBoundsTopLeftPx": display_bounds,
-        })],
+            "title": disp.title(),
+            "frame": bounds,
+            "sourcePixelWidth": disp.width,
+            "sourcePixelHeight": disp.height,
+            "displayId": disp.id.to_string(),
+            "displayBoundsTopLeftPx": bounds,
+        }));
+    }
+    let mut ctx = EnumWindowsTargetsCtx {
+        self_pid: std::process::id(),
+        displays: &displays,
+        windows: initial_targets,
     };
     unsafe {
-        EnumWindows(enum_window_target_cb, &mut ctx as *mut EnumWindowsTargetsCtx as isize);
+        EnumWindows(enum_window_target_cb, &mut ctx as *mut EnumWindowsTargetsCtx<'_> as isize);
     }
     serde_json::json!({ "windows": ctx.windows }).to_string()
 }
@@ -163,9 +605,20 @@ const SM_CYSCREEN: i32 = 1;
 
 struct WindowsCaptureInner {
     cfg: Mutex<CaptureConfig>,
+    ceiling: Mutex<(u32, u32)>,
+    canvas_budget: (u32, u32),
+    tiles: Vec<[u32; 6]>,
     slot: Arc<LatestFrameSlot>,
     subscribers: Mutex<Vec<Arc<LatestFrameSlot>>>,
     last_keyframe: Mutex<Option<EncodedFrame>>,
+    last_keyframe_at: Mutex<Option<Instant>>,
+    intentional_restart: AtomicBool,
+    sampling_scale_pct: AtomicU32,
+    lan_subscribers: AtomicUsize,
+    applied_bitrate_bps: AtomicU32,
+    applied_fps: AtomicU32,
+    last_restart_at: Mutex<Instant>,
+    first_frame_ready: AtomicBool,
     last_error: Mutex<Option<String>>,
     stop_flag: AtomicBool,
     child: Mutex<Option<Child>>,
@@ -174,6 +627,7 @@ struct WindowsCaptureInner {
 pub struct CaptureVtSession {
     inner: Arc<WindowsCaptureInner>,
     worker: Option<std::thread::JoinHandle<()>>,
+    audio_worker: Option<std::thread::JoinHandle<()>>,
 }
 
 unsafe impl Send for CaptureVtSession {}
@@ -195,7 +649,7 @@ fn resolve_ffmpeg_binary() -> PathBuf {
     PathBuf::from("ffmpeg.exe")
 }
 
-fn resolve_capture_region(cfg: &CaptureConfig) -> (u32, u32, i32, i32, u32, u32) {
+fn resolve_capture_region(cfg: &CaptureConfig) -> Option<(u32, u32, i32, i32, u32, u32)> {
     let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(640);
     let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(480);
     let vx = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
@@ -212,86 +666,573 @@ fn resolve_capture_region(cfg: &CaptureConfig) -> (u32, u32, i32, i32, u32, u32)
         let cap_h = ((raw_h as u32) / 2) * 2;
         let out_w = cap_w.min(cfg.width.max(320));
         let out_h = cap_h.min(cfg.height.max(240));
-        return (cap_w, cap_h, x, y, (out_w / 2) * 2, (out_h / 2) * 2);
+        return Some((cap_w, cap_h, x, y, (out_w / 2) * 2, (out_h / 2) * 2));
     }
 
     if cfg.target_window_id > 0 {
         let hwnd = cfg.target_window_id as isize;
-        let mut rect = Rect::default();
-        if unsafe { IsWindow(hwnd) != 0 && GetWindowRect(hwnd, &mut rect) != 0 } {
-            let x = rect.left.clamp(vx, vx + vw - 64);
-            let y = rect.top.clamp(vy, vy + vh - 64);
-            let raw_w = (rect.right - x).clamp(64, vw - (x - vx));
-            let raw_h = (rect.bottom - y).clamp(64, vh - (y - vy));
-            let cap_w = ((raw_w as u32) / 2) * 2;
-            let cap_h = ((raw_h as u32) / 2) * 2;
-            let out_w = cap_w.min(cfg.width.max(320));
-            let out_h = cap_h.min(cfg.height.max(240));
-            return (cap_w, cap_h, x, y, (out_w / 2) * 2, (out_h / 2) * 2);
+        if let Some(rect) = unsafe { visible_window_rect(hwnd) } {
+            let cap_w = ((rect.right - rect.left).clamp(64, 3840) as u32) & !1;
+            let cap_h = ((rect.bottom - rect.top).clamp(64, 2160) as u32) & !1;
+            let (out_w, out_h) = fit_capture_size(cap_w, cap_h, cfg.width.max(320), cfg.height.max(240));
+            return Some((cap_w, cap_h, rect.left, rect.top, out_w, out_h));
         }
+        return None;
+    }
+
+    if cfg.target_display_id > 0 {
+        let (dx, dy, dw, dh) = capture_display_bounds(cfg.target_display_id)?;
+        let cap_w = ((dw as u32) / 2) * 2;
+        let cap_h = ((dh as u32) / 2) * 2;
+        let scale_w = cfg.width.clamp(320, cap_w);
+        let scale_h = cfg.height.clamp(240, cap_h);
+        return Some((
+            cap_w,
+            cap_h,
+            dx.round() as i32,
+            dy.round() as i32,
+            (scale_w / 2) * 2,
+            (scale_h / 2) * 2,
+        ));
     }
 
     let cap_w = ((screen_w as u32) / 2) * 2;
     let cap_h = ((screen_h as u32) / 2) * 2;
     let scale_w = cfg.width.clamp(320, cap_w);
     let scale_h = cfg.height.clamp(240, cap_h);
-    (cap_w, cap_h, 0, 0, (scale_w / 2) * 2, (scale_h / 2) * 2)
+    Some((cap_w, cap_h, 0, 0, (scale_w / 2) * 2, (scale_h / 2) * 2))
 }
 
-fn spawn_ffmpeg(cfg: &CaptureConfig) -> std::io::Result<(Child, u32, u32)> {
-    let ffmpeg = resolve_ffmpeg_binary();
-    let (cap_w, cap_h, x, y, out_w, out_h) = resolve_capture_region(cfg);
-    let fps = cfg.fps.clamp(5, 60);
-    let gop = (fps * cfg.keyframe_interval_sec.clamp(2, 20)).max(fps);
-    let kbps = (cfg.bitrate_bps / 1000).clamp(400, 20_000);
-    let size_spec = format!("{cap_w}x{cap_h}");
-    let offset_x = x.to_string();
-    let offset_y = y.to_string();
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WindowsEncoderBackend {
+    Nvenc,
+    Qsv,
+    Amf,
+    MediaFoundation,
+    Libx264,
+}
+
+struct WindowsEncoderProbeSpec {
+    backend: WindowsEncoderBackend,
+    codec_name: &'static str,
+    probe_args: &'static [&'static str],
+}
+
+const WINDOWS_ENCODER_PROBE_TABLE: &[WindowsEncoderProbeSpec] = &[
+    WindowsEncoderProbeSpec {
+        backend: WindowsEncoderBackend::Nvenc,
+        codec_name: "h264_nvenc",
+        probe_args: &["-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ull"],
+    },
+    WindowsEncoderProbeSpec {
+        backend: WindowsEncoderBackend::Qsv,
+        codec_name: "h264_qsv",
+        probe_args: &[
+            "-vf", "format=nv12",
+            "-c:v", "h264_qsv",
+            "-preset", "fast",
+            "-async_depth", "1",
+            "-look_ahead", "0",
+            "-profile:v", "baseline",
+            "-forced_idr", "1",
+            "-aud", "1",
+        ],
+    },
+    WindowsEncoderProbeSpec {
+        backend: WindowsEncoderBackend::Amf,
+        codec_name: "h264_amf",
+        probe_args: &["-c:v", "h264_amf", "-usage", "ultralowlatency"],
+    },
+    WindowsEncoderProbeSpec {
+        backend: WindowsEncoderBackend::MediaFoundation,
+        codec_name: "h264_mf",
+        probe_args: &["-vf", "format=nv12", "-c:v", "h264_mf"],
+    },
+    WindowsEncoderProbeSpec {
+        backend: WindowsEncoderBackend::Libx264,
+        codec_name: "libx264",
+        probe_args: &["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency"],
+    },
+];
+
+fn detect_windows_encoder_backend(ffmpeg: &PathBuf) -> WindowsEncoderBackend {
+    static DETECTED: OnceLock<WindowsEncoderBackend> = OnceLock::new();
+    if let Ok(override_name) = std::env::var("ZTERM_WIN_ENCODER") {
+        let lower = override_name.trim().to_ascii_lowercase();
+        for spec in WINDOWS_ENCODER_PROBE_TABLE {
+            if spec.codec_name == lower {
+                return spec.backend;
+            }
+        }
+    }
+    *DETECTED.get_or_init(|| {
+        for spec in WINDOWS_ENCODER_PROBE_TABLE {
+            let mut cmd = Command::new(ffmpeg);
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            cmd.args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=128x128:d=0.05",
+                "-frames:v",
+                "1",
+            ]);
+            cmd.args(spec.probe_args);
+            cmd.args(["-f", "null", "-"]);
+            cmd.stdout(Stdio::null()).stderr(Stdio::null());
+            if cmd.status().is_ok_and(|st| st.success()) {
+                tracing::info!(encoder = spec.codec_name, "selected Windows low-latency H.264 encoder");
+                return spec.backend;
+            }
+        }
+        WindowsEncoderBackend::Libx264
+    })
+}
+
+#[derive(Clone, Copy)]
+enum FfmpegInputSpec {
+    GdiGrab {
+        cap_w: u32,
+        cap_h: u32,
+        x: i32,
+        y: i32,
+        shows_cursor: bool,
+    },
+    DdaGrab {
+        output_idx: u32,
+        cap_w: u32,
+        cap_h: u32,
+        crop_rel_x: i32,
+        crop_rel_y: i32,
+        display_w: u32,
+        display_h: u32,
+        shows_cursor: bool,
+    },
+    RawPipeBgra {
+        cap_w: u32,
+        cap_h: u32,
+    },
+}
+
+fn resolve_windows_capture_fps(
+    backend: WindowsEncoderBackend,
+    requested_fps: u32,
+    final_w: u32,
+    final_h: u32,
+) -> u32 {
+    let clamped = requested_fps.clamp(5, 144);
+    let is_4k_or_larger = u64::from(final_w) * u64::from(final_h) >= 3840 * 2160;
+    if !is_4k_or_larger {
+        return clamped;
+    }
+    match backend {
+        WindowsEncoderBackend::Nvenc => clamped,
+        WindowsEncoderBackend::Qsv
+        | WindowsEncoderBackend::Amf
+        | WindowsEncoderBackend::MediaFoundation => clamped.min(60),
+        WindowsEncoderBackend::Libx264 => clamped.min(30),
+    }
+}
+
+fn resolve_windows_gop_seconds(keyframe_interval_sec: u32, bitrate_bps: u32, game_mode: bool) -> u32 {
+    if game_mode || bitrate_bps < 6_000_000 {
+        2
+    } else {
+        keyframe_interval_sec.clamp(2, 4)
+    }
+}
+
+fn build_ffmpeg_args_with_input(
+    backend: WindowsEncoderBackend,
+    cfg: &CaptureConfig,
+    input: FfmpegInputSpec,
+    final_w: u32,
+    final_h: u32,
+) -> Vec<String> {
+    let fps = resolve_windows_capture_fps(backend, cfg.fps, final_w, final_h);
+    let gop_sec = resolve_windows_gop_seconds(cfg.keyframe_interval_sec, cfg.bitrate_bps, cfg.game_mode);
+    let gop = (fps * gop_sec).max(fps * 2);
+    let kbps = (cfg.bitrate_bps / 1000).clamp(400, 45_000);
     let fps_str = fps.to_string();
     let gop_str = gop.to_string();
     let rate_str = format!("{kbps}k");
-    let buf_str = format!("{}k", (kbps / 4).max(200));
+    // Tighten VBV window to 166ms (game mode) / 250ms (standard) with fast bilinear scaling
+    // to minimize LAN end-to-end queuing delay while keeping sufficient IDR bit budget.
+    let buf_kbps = if cfg.game_mode {
+        (kbps / 6).max(600)
+    } else {
+        (kbps / 4).max(800)
+    };
+    let buf_str = format!("{buf_kbps}k");
+
+    let (cap_w, cap_h) = match input {
+        FfmpegInputSpec::GdiGrab { cap_w, cap_h, .. }
+        | FfmpegInputSpec::DdaGrab { cap_w, cap_h, .. }
+        | FfmpegInputSpec::RawPipeBgra { cap_w, cap_h } => (cap_w, cap_h),
+    };
 
     let mut args: Vec<String> = vec![
         "-loglevel".into(), "error".into(),
-        "-fflags".into(), "nobuffer".into(),
+        "-probesize".into(), "32".into(),
+        "-analyzeduration".into(), "0".into(),
+        "-fflags".into(), "+nobuffer+discardcorrupt".into(),
         "-flags".into(), "low_delay".into(),
-        "-f".into(), "gdigrab".into(),
-        "-framerate".into(), fps_str,
-        "-draw_mouse".into(), if cfg.shows_cursor { "1" } else { "0" }.into(),
-        "-offset_x".into(), offset_x,
-        "-offset_y".into(), offset_y,
-        "-video_size".into(), size_spec,
-        "-i".into(), "desktop".into(),
+        "-sws_flags".into(), "fast_bilinear".into(),
     ];
-    let (final_w, final_h) = fit_capture_size(cap_w, cap_h, out_w, out_h);
-    if (final_w, final_h) != (cap_w, cap_h) {
-        args.push("-vf".into());
-        args.push(format!("scale={final_w}:{final_h}"));
+
+    let needs_scale = (final_w, final_h) != (cap_w, cap_h);
+    let needs_nv12 = matches!(backend, WindowsEncoderBackend::Qsv | WindowsEncoderBackend::MediaFoundation);
+
+    match input {
+        FfmpegInputSpec::GdiGrab { cap_w, cap_h, x, y, shows_cursor } => {
+            args.extend([
+                "-rtbufsize".into(), if cfg.game_mode { "2M" } else { "4M" }.into(),
+                "-f".into(), "gdigrab".into(),
+                "-framerate".into(), fps_str,
+                "-draw_mouse".into(), if shows_cursor { "1" } else { "0" }.into(),
+                "-offset_x".into(), x.to_string(),
+                "-offset_y".into(), y.to_string(),
+                "-video_size".into(), format!("{cap_w}x{cap_h}"),
+                "-i".into(), "desktop".into(),
+            ]);
+            let mut vf_parts: Vec<String> = Vec::new();
+            if needs_scale {
+                vf_parts.push(format!("scale={final_w}:{final_h}"));
+            }
+            if needs_nv12 {
+                vf_parts.push("format=nv12".to_string());
+            }
+            if !vf_parts.is_empty() {
+                args.push("-vf".into());
+                args.push(vf_parts.join(","));
+            }
+        }
+        FfmpegInputSpec::DdaGrab {
+            output_idx,
+            cap_w,
+            cap_h,
+            crop_rel_x,
+            crop_rel_y,
+            display_w,
+            display_h,
+            shows_cursor,
+        } => {
+            let mut chain = format!(
+                "ddagrab=output_idx={output_idx}:framerate={fps_str}:draw_mouse={}",
+                if shows_cursor { 1 } else { 0 }
+            );
+            chain.push_str(",hwdownload,format=bgra");
+            if cap_w < display_w || cap_h < display_h || crop_rel_x != 0 || crop_rel_y != 0 {
+                let cx = crop_rel_x.max(0);
+                let cy = crop_rel_y.max(0);
+                chain.push_str(&format!(",crop={cap_w}:{cap_h}:{cx}:{cy}"));
+            }
+            if needs_scale {
+                chain.push_str(&format!(",scale={final_w}:{final_h}"));
+            }
+            if needs_nv12 {
+                chain.push_str(",format=nv12");
+            }
+            args.extend(["-filter_complex".into(), chain]);
+        }
+        FfmpegInputSpec::RawPipeBgra { cap_w, cap_h } => {
+            args.extend([
+                "-f".into(), "rawvideo".into(),
+                "-pix_fmt".into(), "bgra".into(),
+                "-video_size".into(), format!("{cap_w}x{cap_h}"),
+                "-framerate".into(), fps_str,
+                "-i".into(), "pipe:0".into(),
+            ]);
+            let mut vf_parts: Vec<String> = Vec::new();
+            if needs_scale {
+                vf_parts.push(format!("scale={final_w}:{final_h}"));
+            }
+            if needs_nv12 {
+                vf_parts.push("format=nv12".to_string());
+            }
+            if !vf_parts.is_empty() {
+                args.push("-vf".into());
+                args.push(vf_parts.join(","));
+            }
+        }
     }
+
+    match backend {
+        WindowsEncoderBackend::Nvenc => {
+            args.extend([
+                "-c:v".into(), "h264_nvenc".into(),
+                "-preset".into(), "p1".into(),
+                "-tune".into(), "ull".into(),
+                "-rc".into(), "cbr".into(),
+                "-cbr".into(), "1".into(),
+                "-zerolatency".into(), "1".into(),
+                "-bf".into(), "0".into(),
+                "-no-scenecut".into(), "1".into(),
+                "-rc-lookahead".into(), "0".into(),
+                "-spatial_aq".into(), "0".into(),
+                "-temporal_aq".into(), "0".into(),
+                "-forced-idr".into(), "1".into(),
+                "-pix_fmt".into(), "yuv420p".into(),
+                "-g".into(), gop_str,
+                "-b:v".into(), rate_str.clone(),
+                "-maxrate".into(), rate_str,
+                "-bufsize".into(), buf_str,
+                "-delay".into(), "0".into(),
+            ]);
+        }
+        WindowsEncoderBackend::Qsv => {
+            args.extend([
+                "-c:v".into(), "h264_qsv".into(),
+                "-preset".into(), "veryfast".into(),
+                "-async_depth".into(), "1".into(),
+                "-extbrc".into(), "0".into(),
+                "-bf".into(), "0".into(),
+                "-look_ahead".into(), "0".into(),
+                "-profile:v".into(), "baseline".into(),
+                "-forced_idr".into(), "1".into(),
+                "-idr_interval".into(), "0".into(),
+                "-aud".into(), "1".into(),
+                "-g".into(), gop_str,
+                "-b:v".into(), rate_str.clone(),
+                "-maxrate".into(), rate_str,
+                "-bufsize".into(), buf_str,
+            ]);
+        }
+        WindowsEncoderBackend::Amf => {
+            args.extend([
+                "-c:v".into(), "h264_amf".into(),
+                "-usage".into(), "ultralowlatency".into(),
+                "-quality".into(), "speed".into(),
+                "-rc".into(), "cbr".into(),
+                "-enforce_hrd".into(), "1".into(),
+                "-filler_data".into(), "0".into(),
+                "-bf".into(), "0".into(),
+                "-pix_fmt".into(), "yuv420p".into(),
+                "-g".into(), gop_str,
+                "-b:v".into(), rate_str.clone(),
+                "-maxrate".into(), rate_str,
+                "-bufsize".into(), buf_str,
+            ]);
+        }
+        WindowsEncoderBackend::MediaFoundation => {
+            args.extend([
+                "-c:v".into(), "h264_mf".into(),
+                "-rate_control".into(), "cbr".into(),
+                "-scenario".into(), "display_remoting".into(),
+                "-quality".into(), "0".into(),
+                "-g".into(), gop_str,
+                "-b:v".into(), rate_str,
+            ]);
+        }
+        WindowsEncoderBackend::Libx264 => {
+            let cbr_params = format!(
+                "sliced-threads=0:slices=1:repeat-headers=1:rc-lookahead=0:sync-lookahead=0:bframes=0:scenecut=0:vbv-maxrate={kbps}:vbv-bufsize={buf_kbps}",
+            );
+            args.extend([
+                "-c:v".into(), "libx264".into(),
+                "-preset".into(), "ultrafast".into(),
+                "-tune".into(), "zerolatency".into(),
+                "-profile:v".into(), "baseline".into(),
+                "-threads".into(), "4".into(),
+                "-pix_fmt".into(), "yuv420p".into(),
+                "-x264-params".into(), cbr_params,
+                "-g".into(), gop_str.clone(),
+                "-keyint_min".into(), gop_str,
+                "-b:v".into(), rate_str.clone(),
+                "-maxrate".into(), rate_str,
+                "-bufsize".into(), buf_str,
+            ]);
+        }
+    }
+
     args.extend([
-        "-c:v".into(), "libx264".into(),
-        "-preset".into(), "ultrafast".into(),
-        "-tune".into(), "zerolatency".into(),
-        "-profile:v".into(), "baseline".into(),
-        "-pix_fmt".into(), "yuv420p".into(),
-        "-x264-params".into(), "sliced-threads=0:slices=1:repeat-headers=1:rc-lookahead=0:sync-lookahead=0:bframes=0".into(),
-        "-g".into(), gop_str.clone(),
-        "-keyint_min".into(), gop_str,
-        "-b:v".into(), rate_str.clone(),
-        "-maxrate".into(), rate_str,
-        "-bufsize".into(), buf_str,
+        "-avioflags".into(), "direct".into(),
         "-flush_packets".into(), "1".into(),
+        "-max_delay".into(), "0".into(),
         "-f".into(), "h264".into(),
         "pipe:1".into(),
     ]);
+    args
+}
 
-    let child = Command::new(&ffmpeg)
+#[cfg(test)]
+fn build_ffmpeg_args(
+    backend: WindowsEncoderBackend,
+    cfg: &CaptureConfig,
+    cap_w: u32,
+    cap_h: u32,
+    x: i32,
+    y: i32,
+    final_w: u32,
+    final_h: u32,
+) -> Vec<String> {
+    build_ffmpeg_args_with_input(
+        backend,
+        cfg,
+        FfmpegInputSpec::GdiGrab {
+            cap_w,
+            cap_h,
+            x,
+            y,
+            shows_cursor: cfg.shows_cursor,
+        },
+        final_w,
+        final_h,
+    )
+}
+
+fn resolve_ddagrab_input(
+    cfg: &CaptureConfig,
+    cap_w: u32,
+    cap_h: u32,
+    x: i32,
+    y: i32,
+) -> Option<FfmpegInputSpec> {
+    let displays = enumerate_windows_displays();
+    let idx = if cfg.target_display_id > 0 {
+        displays.iter().position(|d| d.id == cfg.target_display_id)?
+    } else {
+        displays
+            .iter()
+            .position(|d| x >= d.x && x < d.x + d.width && y >= d.y && y < d.y + d.height)
+            .or_else(|| displays.iter().position(|d| d.primary))?
+    };
+    let disp = &displays[idx];
+    let disp_w = (disp.width.max(2) as u32) & !1;
+    let disp_h = (disp.height.max(2) as u32) & !1;
+    let rel_x = (x - disp.x).clamp(0, disp.width.saturating_sub(2));
+    let rel_y = (y - disp.y).clamp(0, disp.height.saturating_sub(2));
+    Some(FfmpegInputSpec::DdaGrab {
+        output_idx: idx as u32,
+        cap_w: cap_w.min(disp_w),
+        cap_h: cap_h.min(disp_h),
+        crop_rel_x: rel_x,
+        crop_rel_y: rel_y,
+        display_w: disp_w,
+        display_h: disp_h,
+        shows_cursor: cfg.shows_cursor,
+    })
+}
+
+fn scale_windows_output_size(w: u32, h: u32, scale_pct: u32) -> (u32, u32) {
+    let pct = scale_pct.clamp(50, 100);
+    if pct >= 100 || w < 64 || h < 64 {
+        return ((w & !1).max(2), (h & !1).max(2));
+    }
+    let scaled_w = ((w as u64 * u64::from(pct)) / 100) as u32;
+    let scaled_h = ((h as u64 * u64::from(pct)) / 100) as u32;
+    let out_w = (scaled_w & !1).clamp(320.min(w & !1), (w & !1).max(2));
+    let out_h = (scaled_h & !1).clamp(240.min(h & !1), (h & !1).max(2));
+    ((out_w & !1).max(2), (out_h & !1).max(2))
+}
+
+fn spawn_ffmpeg(
+    cfg: &CaptureConfig,
+    budget: (u32, u32),
+    tiles: &[[u32; 6]],
+    scale_pct: u32,
+    force_software: bool,
+    force_gdi: bool,
+) -> std::io::Result<(Child, u32, u32, WindowsEncoderBackend, (u32, u32), Vec<[u32; 6]>, bool)> {
+    let ffmpeg = resolve_ffmpeg_binary();
+    let backend = if force_software {
+        WindowsEncoderBackend::Libx264
+    } else {
+        detect_windows_encoder_backend(&ffmpeg)
+    };
+    let input_kind = crate::windows_capture_policy::decide_windows_capture_input(
+        crate::windows_capture_policy::WindowsCaptureInputFacts {
+            has_tiles: !tiles.is_empty(),
+            has_target_window: cfg.target_window_id > 0,
+            high_fps_or_game: cfg.game_mode || cfg.fps > 60,
+            dda_failed: force_gdi,
+        },
+    );
+    if !tiles.is_empty() {
+        let cap_w = (budget.0 & !1).max(2);
+        let cap_h = (budget.1 & !1).max(2);
+        let (base_w, base_h) = fit_capture_size(cap_w, cap_h, cfg.width.max(320), cfg.height.max(240));
+        let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
+        let args = build_ffmpeg_args_with_input(
+            backend,
+            cfg,
+            FfmpegInputSpec::RawPipeBgra { cap_w, cap_h },
+            final_w,
+            final_h,
+        );
+        let mut cmd = Command::new(&ffmpeg);
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let child = cmd
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()?;
+        return Ok((child, final_w, final_h, backend, (cap_w, cap_h), tiles.to_vec(), false));
+    }
+    if cfg.target_window_id > 0 {
+        let Some((cap_w, cap_h, _, _, base_w, base_h)) = resolve_capture_region(cfg) else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "WINDOWS_TARGET_WINDOW_UNAVAILABLE",
+            ));
+        };
+        let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
+        let single_tile = vec![[cfg.target_pid as u32, cfg.target_window_id, 0, 0, cap_w, cap_h]];
+        let args = build_ffmpeg_args_with_input(
+            backend,
+            cfg,
+            FfmpegInputSpec::RawPipeBgra { cap_w, cap_h },
+            final_w,
+            final_h,
+        );
+        let mut cmd = Command::new(&ffmpeg);
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let child = cmd
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()?;
+        return Ok((child, final_w, final_h, backend, (cap_w, cap_h), single_tile, false));
+    }
+    let Some((cap_w, cap_h, x, y, out_w, out_h)) = resolve_capture_region(cfg) else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "WINDOWS_TARGET_DISPLAY_UNAVAILABLE",
+        ));
+    };
+    let (base_w, base_h) = fit_capture_size(cap_w, cap_h, out_w, out_h);
+    let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
+    let dda_input = if input_kind == crate::windows_capture_policy::WindowsCaptureInputKind::DdaGrab {
+        resolve_ddagrab_input(cfg, cap_w, cap_h, x, y)
+    } else {
+        None
+    };
+    let used_dda = dda_input.is_some();
+    let input_spec = dda_input.unwrap_or(FfmpegInputSpec::GdiGrab {
+        cap_w,
+        cap_h,
+        x,
+        y,
+        shows_cursor: cfg.shows_cursor,
+    });
+    let args = build_ffmpeg_args_with_input(backend, cfg, input_spec, final_w, final_h);
+    let mut cmd = Command::new(&ffmpeg);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let child = cmd
         .args(&args)
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()?;
-    Ok((child, final_w, final_h))
+    Ok((child, final_w, final_h, backend, (cap_w, cap_h), Vec::new(), used_dda))
 }
 
 fn fit_capture_size(cap_w: u32, cap_h: u32, out_w: u32, out_h: u32) -> (u32, u32) {
@@ -319,8 +1260,10 @@ fn find_next_start_code(buf: &[u8], from: usize) -> Option<(usize, usize)> {
 }
 
 fn push_frame(inner: &WindowsCaptureInner, frame: EncodedFrame) {
+    inner.first_frame_ready.store(true, Ordering::Release);
     if frame.is_keyframe {
         *inner.last_keyframe.lock().unwrap() = Some(frame.clone());
+        *inner.last_keyframe_at.lock().unwrap() = Some(Instant::now());
     }
     let subs = inner.subscribers.lock().unwrap();
     if subs.is_empty() {
@@ -332,27 +1275,189 @@ fn push_frame(inner: &WindowsCaptureInner, frame: EncodedFrame) {
     }
 }
 
+fn contains_annexb_nal(au: &[u8], target_type: u8) -> bool {
+    let mut pos = 0usize;
+    while let Some((sc, sc_len)) = find_next_start_code(au, pos) {
+        if let Some(&hdr) = au.get(sc + sc_len) {
+            if (hdr & 0x1f) == target_type {
+                return true;
+            }
+        }
+        pos = sc + sc_len;
+    }
+    false
+}
+
+fn feed_atlas_frames(
+    mut stdin: std::process::ChildStdin,
+    inner: Arc<WindowsCaptureInner>,
+    canvas_w: u32,
+    canvas_h: u32,
+    fps: u32,
+    tiles: Vec<[u32; 6]>,
+) {
+    let w = (canvas_w & !1).max(2) as i32;
+    let h = (canvas_h & !1).max(2) as i32;
+    let byte_len = (w as usize) * (h as usize) * 4;
+    let screen_dc = unsafe { GetDC(0) };
+    let atlas_dc = unsafe { CreateCompatibleDC(screen_dc) };
+    let tile_dc = unsafe { CreateCompatibleDC(screen_dc) };
+    let bmi = BitmapInfo {
+        bmi_header: BitmapInfoHeader {
+            bi_size: std::mem::size_of::<BitmapInfoHeader>() as u32,
+            bi_width: w,
+            bi_height: -h,
+            bi_planes: 1,
+            bi_bit_count: 32,
+            bi_compression: BI_RGB,
+            ..Default::default()
+        },
+        bmi_colors: [0],
+    };
+    let mut bits_ptr: *mut u8 = std::ptr::null_mut();
+    let atlas_bmp = unsafe { CreateDIBSection(screen_dc, &bmi, DIB_RGB_COLORS, &mut bits_ptr, 0, 0) };
+    if atlas_dc == 0 || tile_dc == 0 || atlas_bmp == 0 || bits_ptr.is_null() {
+        unsafe {
+            if atlas_bmp != 0 { DeleteObject(atlas_bmp); }
+            if atlas_dc != 0 { DeleteDC(atlas_dc); }
+            if tile_dc != 0 { DeleteDC(tile_dc); }
+            if screen_dc != 0 { ReleaseDC(0, screen_dc); }
+        }
+        return;
+    }
+    let old_atlas_obj = unsafe { SelectObject(atlas_dc, atlas_bmp) };
+    unsafe { SetStretchBltMode(atlas_dc, HALFTONE) };
+
+    let mut scratch_bmp: isize = 0;
+    let mut scratch_w: i32 = 0;
+    let mut scratch_h: i32 = 0;
+    let frame_period = Duration::from_micros(1_000_000 / u64::from(fps.clamp(5, 120)));
+
+    while !inner.stop_flag.load(Ordering::Relaxed) {
+        let tick_start = Instant::now();
+        let slice = unsafe { std::slice::from_raw_parts_mut(bits_ptr, byte_len) };
+        for px in slice.chunks_exact_mut(4) {
+            px[0] = 0x1e;
+            px[1] = 0x1a;
+            px[2] = 0x17;
+            px[3] = 0xff;
+        }
+        for &[_, wid, dx, dy, dw, dh] in &tiles {
+            let hwnd = wid as isize;
+            let mut win_rect = Rect::default();
+            if unsafe { IsWindow(hwnd) == 0 || GetWindowRect(hwnd, &mut win_rect) == 0 } {
+                continue;
+            }
+            let raw_w = (win_rect.right - win_rect.left).max(1);
+            let raw_h = (win_rect.bottom - win_rect.top).max(1);
+            if raw_w > scratch_w || raw_h > scratch_h || scratch_bmp == 0 {
+                let new_w = raw_w.max(scratch_w);
+                let new_h = raw_h.max(scratch_h);
+                let next_bmp = unsafe { CreateCompatibleBitmap(screen_dc, new_w, new_h) };
+                if next_bmp != 0 {
+                    unsafe {
+                        SelectObject(tile_dc, next_bmp);
+                        if scratch_bmp != 0 {
+                            DeleteObject(scratch_bmp);
+                        }
+                    }
+                    scratch_bmp = next_bmp;
+                    scratch_w = new_w;
+                    scratch_h = new_h;
+                }
+            }
+            if scratch_bmp == 0 {
+                continue;
+            }
+            let captured = unsafe {
+                PrintWindow(hwnd, tile_dc, PW_RENDERFULLCONTENT) != 0
+                    || PrintWindow(hwnd, tile_dc, 0) != 0
+                    || BitBlt(tile_dc, 0, 0, raw_w, raw_h, screen_dc, win_rect.left, win_rect.top, SRCCOPY) != 0
+            };
+            if !captured {
+                continue;
+            }
+            let ext_rect = unsafe { visible_window_rect(hwnd) }.unwrap_or(win_rect);
+            let src_x = (ext_rect.left - win_rect.left).clamp(0, (raw_w - 1).max(0));
+            let src_y = (ext_rect.top - win_rect.top).clamp(0, (raw_h - 1).max(0));
+            let sw = (ext_rect.right - ext_rect.left).clamp(1, (raw_w - src_x).max(1));
+            let sh = (ext_rect.bottom - ext_rect.top).clamp(1, (raw_h - src_y).max(1));
+            let dest_x = dx as i32;
+            let dest_y = dy as i32;
+            let dest_w = (dw as i32).max(1);
+            let dest_h = (dh as i32).max(1);
+            unsafe {
+                if sw == dest_w && sh == dest_h {
+                    let _ = BitBlt(atlas_dc, dest_x, dest_y, dest_w, dest_h, tile_dc, src_x, src_y, SRCCOPY);
+                } else {
+                    let _ = StretchBlt(atlas_dc, dest_x, dest_y, dest_w, dest_h, tile_dc, src_x, src_y, sw, sh, SRCCOPY);
+                }
+            }
+        }
+        unsafe { GdiFlush() };
+        let frame_bytes = unsafe { std::slice::from_raw_parts(bits_ptr as *const u8, byte_len) };
+        if stdin.write_all(frame_bytes).is_err() {
+            break;
+        }
+        let elapsed = tick_start.elapsed();
+        if elapsed < frame_period {
+            std::thread::sleep(frame_period - elapsed);
+        }
+    }
+
+    unsafe {
+        SelectObject(atlas_dc, old_atlas_obj);
+        if scratch_bmp != 0 {
+            DeleteObject(scratch_bmp);
+        }
+        DeleteObject(atlas_bmp);
+        DeleteDC(tile_dc);
+        DeleteDC(atlas_dc);
+        ReleaseDC(0, screen_dc);
+    }
+}
+
 fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
     let started_at = Instant::now();
+    let mut force_software_fallback = false;
+    let mut force_gdi_fallback = false;
+    let budget = inner.canvas_budget;
+    let tiles = inner.tiles.clone();
     while !inner.stop_flag.load(Ordering::Relaxed) {
         let cfg = inner.cfg.lock().unwrap().clone();
-        let spawned = spawn_ffmpeg(&cfg);
-        let (mut child, w, h) = match spawned {
+        let scale_pct = inner.sampling_scale_pct.load(Ordering::Relaxed);
+        let spawned = spawn_ffmpeg(&cfg, budget, &tiles, scale_pct, force_software_fallback, force_gdi_fallback);
+        let (mut child, w, h, backend, feed_canvas, feed_tiles, used_dda) = match spawned {
             Ok(ok) => ok,
             Err(err) => {
-                *inner.last_error.lock().unwrap() = Some(format!("ffmpeg gdigrab spawn failed: {err}"));
+                *inner.last_error.lock().unwrap() = Some(format!("ffmpeg capture spawn failed: {err}"));
+                if err.kind() == std::io::ErrorKind::NotFound {
+                    break;
+                }
                 std::thread::sleep(Duration::from_millis(500));
                 continue;
             }
         };
         let mut stdout = child.stdout.take().expect("ffmpeg stdout piped");
+        let stdin_opt = child.stdin.take();
         *inner.child.lock().unwrap() = Some(child);
 
+        let feeder_handle = stdin_opt.map(|stdin| {
+            let feeder_inner = Arc::clone(&inner);
+            let fps = cfg.fps;
+            std::thread::Builder::new()
+                .name("zterm-atlas-win-feed".to_string())
+                .spawn(move || feed_atlas_frames(stdin, feeder_inner, feed_canvas.0, feed_canvas.1, fps, feed_tiles))
+                .ok()
+        }).flatten();
+
         let mut buf: Vec<u8> = Vec::with_capacity(256 * 1024);
-        let mut read_tmp = [0u8; 32 * 1024];
+        let mut read_tmp = [0u8; 8 * 1024];
         let mut pending_au: Vec<u8> = Vec::with_capacity(128 * 1024);
         let mut pending_is_kf = false;
         let mut pending_has_vcl = false;
+        let mut cached_sps_pps: Vec<u8> = Vec::new();
+        let mut emitted_frames = 0u64;
 
         while !inner.stop_flag.load(Ordering::Relaxed) {
             match stdout.read(&mut read_tmp) {
@@ -372,18 +1477,38 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
                         };
                         let nal_unit = &buf[..next_pos];
                         let nal_type = nal_unit.get(sc_len).map(|b| b & 0x1f).unwrap_or(0);
+                        // Strip H.264 Filler Data (NAL type 12) so trailing CBR filler never
+                        // bleeds into the next access unit or stalls mobile decoders.
+                        if nal_type == 12 {
+                            buf.drain(..next_pos);
+                            continue;
+                        }
+                        if nal_type == 7 {
+                            cached_sps_pps.clear();
+                            cached_sps_pps.extend_from_slice(nal_unit);
+                        } else if nal_type == 8 && !cached_sps_pps.is_empty() {
+                            cached_sps_pps.extend_from_slice(nal_unit);
+                        }
                         let is_vcl = nal_type == 1 || nal_type == 5;
                         if pending_has_vcl && (nal_type == 7 || nal_type == 9 || is_vcl) && !pending_au.is_empty() {
+                            let mut payload = std::mem::take(&mut pending_au);
+                            if pending_is_kf && !cached_sps_pps.is_empty() && !contains_annexb_nal(&payload, 7) {
+                                let mut combined = Vec::with_capacity(cached_sps_pps.len() + payload.len());
+                                combined.extend_from_slice(&cached_sps_pps);
+                                combined.extend_from_slice(&payload);
+                                payload = combined;
+                            }
                             push_frame(
                                 &inner,
                                 EncodedFrame {
-                                    data: Bytes::from(std::mem::take(&mut pending_au)),
+                                    data: Bytes::from(payload),
                                     pts_us: started_at.elapsed().as_micros() as i64,
                                     is_keyframe: pending_is_kf,
                                     width: w,
                                     height: h,
                                 },
                             );
+                            emitted_frames += 1;
                             pending_is_kf = false;
                             pending_has_vcl = false;
                         }
@@ -396,16 +1521,24 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
                         pending_au.extend_from_slice(nal_unit);
                         buf.drain(..next_pos);
                         if is_vcl {
+                            let mut payload = std::mem::take(&mut pending_au);
+                            if pending_is_kf && !cached_sps_pps.is_empty() && !contains_annexb_nal(&payload, 7) {
+                                let mut combined = Vec::with_capacity(cached_sps_pps.len() + payload.len());
+                                combined.extend_from_slice(&cached_sps_pps);
+                                combined.extend_from_slice(&payload);
+                                payload = combined;
+                            }
                             push_frame(
                                 &inner,
                                 EncodedFrame {
-                                    data: Bytes::from(std::mem::take(&mut pending_au)),
+                                    data: Bytes::from(payload),
                                     pts_us: started_at.elapsed().as_micros() as i64,
                                     is_keyframe: pending_is_kf,
                                     width: w,
                                     height: h,
                                 },
                             );
+                            emitted_frames += 1;
                             pending_is_kf = false;
                             pending_has_vcl = false;
                         }
@@ -418,99 +1551,641 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
             let _ = c.kill();
             let _ = c.wait();
         }
+        if let Some(h) = feeder_handle {
+            let _ = h.join();
+        }
+        let was_intentional = inner.intentional_restart.swap(false, Ordering::AcqRel);
+        if !was_intentional && emitted_frames == 0 && !inner.stop_flag.load(Ordering::Relaxed) {
+            if used_dda && !force_gdi_fallback {
+                tracing::warn!(?backend, "ddagrab exited without emitting frames; falling back to gdigrab");
+                force_gdi_fallback = true;
+            } else if !matches!(backend, WindowsEncoderBackend::Libx264) {
+                tracing::warn!(?backend, "hardware encoder exited without emitting frames; falling back to libx264");
+                force_software_fallback = true;
+            }
+        }
+    }
+}
+
+const CLSID_MM_DEVICE_ENUMERATOR: AudioGuid = AudioGuid {
+    data1: 0xBCDE_0395,
+    data2: 0xE52F,
+    data3: 0x467C,
+    data4: [0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E],
+};
+const IID_IMM_DEVICE_ENUMERATOR: AudioGuid = AudioGuid {
+    data1: 0xA956_64D2,
+    data2: 0x9614,
+    data3: 0x4F35,
+    data4: [0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6],
+};
+const IID_IAUDIO_CLIENT: AudioGuid = AudioGuid {
+    data1: 0x1CB9_AD4C,
+    data2: 0xDBFA,
+    data3: 0x4C32,
+    data4: [0xB1, 0x78, 0xC2, 0xF5, 0x68, 0xA7, 0x03, 0xB2],
+};
+const IID_IAUDIO_CAPTURE_CLIENT: AudioGuid = AudioGuid {
+    data1: 0xC8AD_BD64,
+    data2: 0xE71E,
+    data3: 0x48A0,
+    data4: [0xA4, 0xDE, 0x18, 0x5C, 0x39, 0x5C, 0xD3, 0x17],
+};
+
+struct WasapiComPtr(*mut core::ffi::c_void);
+
+impl Drop for WasapiComPtr {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                let vtbl = *(self.0 as *const *const *const core::ffi::c_void);
+                let release: extern "system" fn(*mut core::ffi::c_void) -> u32 =
+                    core::mem::transmute(*vtbl.add(2));
+                release(self.0);
+            }
+        }
+    }
+}
+
+struct WasapiComInit {
+    uninit: bool,
+}
+
+impl WasapiComInit {
+    fn init() -> Option<Self> {
+        let hr = unsafe { CoInitializeEx(core::ptr::null(), 0) };
+        if hr >= 0 {
+            Some(Self { uninit: true })
+        } else if hr == 0x8001_0106_u32 as i32 {
+            Some(Self { uninit: false })
+        } else {
+            None
+        }
+    }
+}
+
+impl Drop for WasapiComInit {
+    fn drop(&mut self) {
+        if self.uninit {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+fn downmix_resample_to_24k_mono(
+    data: *const u8,
+    frames: usize,
+    channels: usize,
+    src_rate: u32,
+    is_float32: bool,
+    bits_per_sample: u16,
+    out: &mut Vec<i16>,
+) {
+    out.clear();
+    if frames == 0 || channels == 0 || src_rate == 0 {
+        return;
+    }
+    let mono_sample = |idx: usize| -> f32 {
+        let mut sum = 0.0f32;
+        if is_float32 && bits_per_sample == 32 {
+            let ptr = unsafe { core::slice::from_raw_parts(data as *const f32, frames * channels) };
+            for ch in 0..channels {
+                sum += ptr[idx * channels + ch];
+            }
+        } else if bits_per_sample == 16 {
+            let ptr = unsafe { core::slice::from_raw_parts(data as *const i16, frames * channels) };
+            for ch in 0..channels {
+                sum += f32::from(ptr[idx * channels + ch]) / 32768.0;
+            }
+        }
+        (sum / channels as f32).clamp(-1.0, 1.0)
+    };
+    const TARGET_RATE: u32 = 24_000;
+    if src_rate == TARGET_RATE {
+        out.reserve(frames);
+        for i in 0..frames {
+            out.push((mono_sample(i) * 32767.0).round() as i16);
+        }
+        return;
+    }
+    let out_len = ((frames as u64 * u64::from(TARGET_RATE)) / u64::from(src_rate)).max(1) as usize;
+    out.reserve(out_len);
+    let step = f64::from(src_rate) / f64::from(TARGET_RATE);
+    for o in 0..out_len {
+        let src_pos = (o as f64) * step;
+        let idx0 = (src_pos.floor() as usize).min(frames - 1);
+        let idx1 = (idx0 + 1).min(frames - 1);
+        let frac = (src_pos - idx0 as f64) as f32;
+        let s = mono_sample(idx0) * (1.0 - frac) + mono_sample(idx1) * frac;
+        out.push((s * 32767.0).round() as i16);
+    }
+}
+
+fn run_wasapi_loopback(inner: Arc<WindowsCaptureInner>, on_audio: crate::AudioPcmCallback) {
+    let Some(_com) = WasapiComInit::init() else {
+        tracing::warn!("WASAPI loopback CoInitializeEx failed; continuing video without audio");
+        return;
+    };
+    unsafe {
+        let mut enum_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+        if CoCreateInstance(
+            &CLSID_MM_DEVICE_ENUMERATOR,
+            core::ptr::null(),
+            0x17, // CLSCTX_ALL
+            &IID_IMM_DEVICE_ENUMERATOR,
+            &mut enum_raw,
+        ) < 0
+            || enum_raw.is_null()
+        {
+            tracing::warn!("WASAPI IMMDeviceEnumerator unavailable; continuing video without audio");
+            return;
+        }
+        let enumerator = WasapiComPtr(enum_raw);
+        let enum_vtbl = *(enumerator.0 as *const *const *const core::ffi::c_void);
+        let get_default_endpoint: extern "system" fn(
+            *mut core::ffi::c_void,
+            u32,
+            u32,
+            *mut *mut core::ffi::c_void,
+        ) -> i32 = core::mem::transmute(*enum_vtbl.add(4));
+        let mut dev_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+        if get_default_endpoint(enumerator.0, 0, 1, &mut dev_raw) < 0 || dev_raw.is_null() {
+            tracing::warn!("WASAPI default render audio endpoint unavailable");
+            return;
+        }
+        let device = WasapiComPtr(dev_raw);
+        let dev_vtbl = *(device.0 as *const *const *const core::ffi::c_void);
+        let activate: extern "system" fn(
+            *mut core::ffi::c_void,
+            *const AudioGuid,
+            u32,
+            *const core::ffi::c_void,
+            *mut *mut core::ffi::c_void,
+        ) -> i32 = core::mem::transmute(*dev_vtbl.add(3));
+        let mut client_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+        if activate(device.0, &IID_IAUDIO_CLIENT, 0x17, core::ptr::null(), &mut client_raw) < 0
+            || client_raw.is_null()
+        {
+            tracing::warn!("WASAPI IAudioClient activation failed");
+            return;
+        }
+        let client = WasapiComPtr(client_raw);
+        let client_vtbl = *(client.0 as *const *const *const core::ffi::c_void);
+        let initialize: extern "system" fn(
+            *mut core::ffi::c_void,
+            u32,
+            u32,
+            i64,
+            i64,
+            *const WaveFormatEx,
+            *const AudioGuid,
+        ) -> i32 = core::mem::transmute(*client_vtbl.add(3));
+        let get_mix_format: extern "system" fn(
+            *mut core::ffi::c_void,
+            *mut *mut WaveFormatEx,
+        ) -> i32 = core::mem::transmute(*client_vtbl.add(8));
+        let start_client: extern "system" fn(*mut core::ffi::c_void) -> i32 =
+            core::mem::transmute(*client_vtbl.add(10));
+        let stop_client: extern "system" fn(*mut core::ffi::c_void) -> i32 =
+            core::mem::transmute(*client_vtbl.add(11));
+        let get_service: extern "system" fn(
+            *mut core::ffi::c_void,
+            *const AudioGuid,
+            *mut *mut core::ffi::c_void,
+        ) -> i32 = core::mem::transmute(*client_vtbl.add(14));
+
+        let mut mix_fmt: *mut WaveFormatEx = core::ptr::null_mut();
+        if get_mix_format(client.0, &mut mix_fmt) < 0 || mix_fmt.is_null() {
+            tracing::warn!("WASAPI GetMixFormat failed");
+            return;
+        }
+        let wfx = *mix_fmt;
+        let is_float32 = if wfx.w_format_tag == 3 {
+            true
+        } else if wfx.w_format_tag == 0xFFFE && wfx.cb_size >= 22 {
+            // SubFormat GUID offset in WAVEFORMATEXTENSIBLE is +24 bytes from start (+20..24 data1)
+            let sub_data1 = *((mix_fmt as *const u8).add(24) as *const u32);
+            sub_data1 == 3
+        } else {
+            false
+        };
+        // Initialize 100ms shared loopback buffer (1_000_000 100ns units).
+        const AUDCLNT_STREAMFLAGS_LOOPBACK: u32 = 0x0002_0000;
+        let init_hr = initialize(
+            client.0,
+            0,
+            AUDCLNT_STREAMFLAGS_LOOPBACK,
+            1_000_000,
+            0,
+            mix_fmt,
+            core::ptr::null(),
+        );
+        CoTaskMemFree(mix_fmt as *const core::ffi::c_void);
+        if init_hr < 0 {
+            tracing::warn!(init_hr, "WASAPI Initialize loopback failed");
+            return;
+        }
+        let mut cap_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+        if get_service(client.0, &IID_IAUDIO_CAPTURE_CLIENT, &mut cap_raw) < 0 || cap_raw.is_null() {
+            tracing::warn!("WASAPI GetService IAudioCaptureClient failed");
+            return;
+        }
+        let capture = WasapiComPtr(cap_raw);
+        let cap_vtbl = *(capture.0 as *const *const *const core::ffi::c_void);
+        let get_buffer: extern "system" fn(
+            *mut core::ffi::c_void,
+            *mut *mut u8,
+            *mut u32,
+            *mut u32,
+            *mut u64,
+            *mut u64,
+        ) -> i32 = core::mem::transmute(*cap_vtbl.add(3));
+        let release_buffer: extern "system" fn(*mut core::ffi::c_void, u32) -> i32 =
+            core::mem::transmute(*cap_vtbl.add(4));
+        let get_next_packet_size: extern "system" fn(*mut core::ffi::c_void, *mut u32) -> i32 =
+            core::mem::transmute(*cap_vtbl.add(5));
+
+        if start_client(client.0) < 0 {
+            tracing::warn!("WASAPI Start failed");
+            return;
+        }
+        tracing::info!(
+            channels = wfx.n_channels,
+            sample_rate = wfx.n_samples_per_sec,
+            bits = wfx.w_bits_per_sample,
+            is_float32,
+            "WASAPI loopback audio capture started"
+        );
+        let mut pcm_out: Vec<i16> = Vec::with_capacity(1024);
+        const AUDCLNT_BUFFERFLAGS_SILENT: u32 = 0x2;
+        while !inner.stop_flag.load(Ordering::Relaxed) {
+            let mut packet_frames: u32 = 0;
+            while get_next_packet_size(capture.0, &mut packet_frames) >= 0 && packet_frames > 0 {
+                let mut data_ptr: *mut u8 = core::ptr::null_mut();
+                let mut num_frames: u32 = 0;
+                let mut flags: u32 = 0;
+                if get_buffer(
+                    capture.0,
+                    &mut data_ptr,
+                    &mut num_frames,
+                    &mut flags,
+                    core::ptr::null_mut(),
+                    core::ptr::null_mut(),
+                ) < 0
+                {
+                    break;
+                }
+                if (flags & AUDCLNT_BUFFERFLAGS_SILENT) == 0 && !data_ptr.is_null() && num_frames > 0 {
+                    downmix_resample_to_24k_mono(
+                        data_ptr,
+                        num_frames as usize,
+                        wfx.n_channels as usize,
+                        wfx.n_samples_per_sec,
+                        is_float32,
+                        wfx.w_bits_per_sample,
+                        &mut pcm_out,
+                    );
+                    if !pcm_out.is_empty() && pcm_out.iter().any(|&s| s != 0) {
+                        on_audio(&pcm_out, 24_000);
+                    }
+                }
+                let _ = release_buffer(capture.0, num_frames);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = stop_client(client.0);
     }
 }
 
 impl CaptureVtSession {
     pub fn start(cfg: CaptureConfig) -> anyhow::Result<(Self, Arc<LatestFrameSlot>)> {
-        anyhow::ensure!(
-            capture_display_bounds(cfg.target_display_id).is_some(),
-            "WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE"
-        );
+        let budget = (cfg.width, cfg.height);
+        Self::start_with_tiles(cfg, budget, &[])
+    }
+
+    pub fn start_with_tiles(
+        cfg: CaptureConfig,
+        budget: (u32, u32),
+        tiles: &[[u32; 6]],
+    ) -> anyhow::Result<(Self, Arc<LatestFrameSlot>)> {
+        if tiles.is_empty() && cfg.target_window_id > 0 {
+            anyhow::ensure!(
+                unsafe { visible_window_rect(cfg.target_window_id as isize).is_some() },
+                "WINDOWS_TARGET_WINDOW_UNAVAILABLE"
+            );
+        } else if tiles.is_empty() {
+            anyhow::ensure!(
+                capture_display_bounds(cfg.target_display_id).is_some(),
+                "WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE"
+            );
+        } else {
+            anyhow::ensure!(
+                interactive_station_visible(),
+                "WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE"
+            );
+        }
+        let ceiling_bps = cfg.bitrate_bps.max(400_000);
+        let ceiling_fps = cfg.fps.clamp(5, 144);
+        let mut initial_cfg = cfg;
+        if initial_cfg.game_mode && ceiling_fps > 60 {
+            // Start smooth at 60 FPS and let RTCP VideoQoS climb up to 144 FPS when healthy.
+            initial_cfg.fps = 60;
+        }
+        let initial_bitrate_bps = initial_cfg.bitrate_bps;
+        let initial_fps = initial_cfg.fps;
         let slot = LatestFrameSlot::new();
         let inner = Arc::new(WindowsCaptureInner {
-            cfg: Mutex::new(cfg),
+            cfg: Mutex::new(initial_cfg),
+            ceiling: Mutex::new((ceiling_bps, ceiling_fps)),
+            canvas_budget: ((budget.0 & !1).max(2), (budget.1 & !1).max(2)),
+            tiles: tiles.to_vec(),
             slot: Arc::clone(&slot),
             subscribers: Mutex::new(Vec::new()),
             last_keyframe: Mutex::new(None),
+            last_keyframe_at: Mutex::new(None),
+            intentional_restart: AtomicBool::new(false),
+            sampling_scale_pct: AtomicU32::new(100),
+            lan_subscribers: AtomicUsize::new(0),
+            applied_bitrate_bps: AtomicU32::new(initial_bitrate_bps),
+            applied_fps: AtomicU32::new(initial_fps),
+            last_restart_at: Mutex::new(Instant::now()),
+            first_frame_ready: AtomicBool::new(false),
             last_error: Mutex::new(None),
             stop_flag: AtomicBool::new(false),
             child: Mutex::new(None),
+        });
+        let on_audio_cb = inner.cfg.lock().ok().and_then(|c| c.on_audio.clone());
+        let audio_worker = on_audio_cb.and_then(|cb| {
+            let audio_inner = Arc::clone(&inner);
+            std::thread::Builder::new()
+                .name("zterm-audio-win".to_string())
+                .spawn(move || run_wasapi_loopback(audio_inner, cb))
+                .ok()
         });
         let worker_inner = Arc::clone(&inner);
         let worker = std::thread::Builder::new()
             .name("zterm-capture-win".to_string())
             .spawn(move || run_capture_loop(worker_inner))?;
-        Ok((Self { inner, worker: Some(worker) }, slot))
+        Ok((Self { inner, worker: Some(worker), audio_worker }, slot))
+    }
+
+    pub fn source_slot(&self) -> std::sync::Weak<LatestFrameSlot> {
+        Arc::downgrade(&self.inner.slot)
+    }
+
+    pub fn matches_tiles(&self, tiles: &[[u32; 6]]) -> bool {
+        self.inner.tiles == tiles
+    }
+
+    pub fn tiles(&self) -> &[[u32; 6]] {
+        &self.inner.tiles
+    }
+
+    pub fn covers_same_windows(&self, tiles: &[[u32; 6]]) -> bool {
+        covers_same_window_set(&self.inner.tiles, tiles)
+    }
+
+    pub fn set_atlas_primary(&self, _window_id: u32, _exclusive: bool, _path_constrained: bool) -> bool {
+        true
+    }
+
+    pub fn wait_for_startup(&self, timeout_milliseconds: u32) -> anyhow::Result<()> {
+        let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_milliseconds));
+        while Instant::now() < deadline {
+            if self.inner.first_frame_ready.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            if let Some(err) = self.last_error() {
+                anyhow::bail!(err);
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        if let Some(err) = self.last_error() {
+            anyhow::bail!(err);
+        }
+        Ok(())
     }
 
     pub fn update_encoding(&self, bitrate_bps: u32, fps: u32, keyframe_interval_sec: u32, shows_cursor: bool) {
-        {
-            let mut cfg = self.inner.cfg.lock().unwrap();
-            cfg.bitrate_bps = bitrate_bps;
-            cfg.fps = fps;
-            cfg.keyframe_interval_sec = keyframe_interval_sec;
-            cfg.shows_cursor = shows_cursor;
+        let ceiling_bps = bitrate_bps.max(400_000);
+        let ceiling_fps = fps.clamp(5, 144);
+        *self.inner.ceiling.lock().unwrap() = (ceiling_bps, ceiling_fps);
+        self.apply_runtime_encoding(ceiling_bps, ceiling_fps, keyframe_interval_sec, shows_cursor, None);
+    }
+
+    pub fn update_encoding_profile(
+        &self,
+        bitrate_bps: u32,
+        fps: u32,
+        keyframe_interval_sec: u32,
+        shows_cursor: bool,
+        game_mode: bool,
+    ) {
+        let ceiling_bps = bitrate_bps.max(400_000);
+        let ceiling_fps = fps.clamp(5, 144);
+        *self.inner.ceiling.lock().unwrap() = (ceiling_bps, ceiling_fps);
+        let initial_fps = if game_mode && ceiling_fps > 60 { 60 } else { ceiling_fps };
+        let needs_restart = {
+            let cfg = self.inner.cfg.lock().unwrap();
+            cfg.game_mode != game_mode
+                || cfg.shows_cursor != shows_cursor
+                || cfg.keyframe_interval_sec != keyframe_interval_sec
+                || cfg.bitrate_bps.abs_diff(ceiling_bps) * 100 >= cfg.bitrate_bps.max(1) * 15
+                || cfg.fps.abs_diff(initial_fps) * 100 >= cfg.fps.max(1) * 15
+        };
+        if needs_restart {
+            self.apply_runtime_encoding(ceiling_bps, initial_fps, keyframe_interval_sec, shows_cursor, Some(game_mode));
         }
+    }
+
+    fn request_ffmpeg_restart(&self) {
+        self.inner.intentional_restart.store(true, Ordering::Release);
+        *self.inner.last_restart_at.lock().unwrap() = Instant::now();
         if let Some(c) = self.inner.child.lock().unwrap().as_mut() {
             let _ = c.kill();
         }
     }
 
+    fn apply_runtime_encoding(
+        &self,
+        bitrate_bps: u32,
+        fps: u32,
+        keyframe_interval_sec: u32,
+        shows_cursor: bool,
+        game_mode: Option<bool>,
+    ) {
+        let clamped_fps = fps.clamp(5, 144);
+        {
+            let mut cfg = self.inner.cfg.lock().unwrap();
+            cfg.bitrate_bps = bitrate_bps;
+            cfg.fps = clamped_fps;
+            cfg.keyframe_interval_sec = keyframe_interval_sec;
+            cfg.shows_cursor = shows_cursor;
+            if let Some(gm) = game_mode {
+                cfg.game_mode = gm;
+            }
+        }
+        self.inner.applied_bitrate_bps.store(bitrate_bps, Ordering::Release);
+        self.inner.applied_fps.store(clamped_fps, Ordering::Release);
+        self.request_ffmpeg_restart();
+    }
+
+    pub fn inc_lan_subscribers(&self) -> usize {
+        self.inner.lan_subscribers.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    pub fn dec_lan_subscribers(&self) -> usize {
+        let mut cur = self.inner.lan_subscribers.load(Ordering::Acquire);
+        loop {
+            if cur == 0 {
+                return 0;
+            }
+            match self.inner.lan_subscribers.compare_exchange_weak(
+                cur,
+                cur - 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return cur - 1,
+                Err(actual) => cur = actual,
+            }
+        }
+    }
+
+    pub fn lan_subscriber_count(&self) -> usize {
+        self.inner.lan_subscribers.load(Ordering::Acquire)
+    }
+
+    pub fn applied_encoding(&self) -> (u32, u32, u32) {
+        (
+            self.inner.applied_bitrate_bps.load(Ordering::Acquire),
+            self.inner.applied_fps.load(Ordering::Acquire),
+            self.inner.sampling_scale_pct.load(Ordering::Acquire),
+        )
+    }
+
     pub fn max_bitrate_bps(&self) -> u32 {
-        self.inner.cfg.lock().map(|c| c.bitrate_bps).unwrap_or(8_000_000)
+        self.inner.ceiling.lock().map(|c| c.0).unwrap_or(8_000_000)
     }
 
     pub fn max_fps(&self) -> u32 {
-        self.inner.cfg.lock().map(|c| c.fps).unwrap_or(30)
+        self.inner.ceiling.lock().map(|c| c.1).unwrap_or(30)
     }
 
     pub fn dimensions(&self) -> (u32, u32) {
         let cfg = self.inner.cfg.lock().unwrap();
-        let (cap_w, cap_h, _, _, out_w, out_h) = resolve_capture_region(&cfg);
+        if !self.inner.tiles.is_empty() {
+            return fit_capture_size(
+                self.inner.canvas_budget.0,
+                self.inner.canvas_budget.1,
+                cfg.width.max(320),
+                cfg.height.max(240),
+            );
+        }
+        let Some((cap_w, cap_h, _, _, out_w, out_h)) = resolve_capture_region(&cfg) else {
+            return (0, 0);
+        };
         fit_capture_size(cap_w, cap_h, out_w, out_h)
     }
 
     pub fn apply_congestion_bitrate(&self, target_bitrate_bps: u32) {
+        if self.inner.last_restart_at.lock().unwrap().elapsed() < Duration::from_secs(8) {
+            return;
+        }
+        let ceiling_bps = self.max_bitrate_bps().max(400_000);
         let (cur_bps, fps, kf, shows_cursor) = self
             .inner
             .cfg
             .lock()
             .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor))
-            .unwrap_or((8_000_000, 30, 6, true));
-        let clamped = target_bitrate_bps.clamp(400_000, cur_bps.max(400_000));
-        if clamped.abs_diff(cur_bps) * 5 >= cur_bps {
-            self.update_encoding(clamped, fps, kf, shows_cursor);
+            .unwrap_or((8_000_000, 30, 4, true));
+        let clamped = target_bitrate_bps.clamp(400_000, ceiling_bps);
+        if clamped.abs_diff(cur_bps) * 100 >= cur_bps.max(1) * 35 {
+            self.apply_runtime_encoding(clamped, fps, kf, shows_cursor, None);
         }
     }
 
     pub fn apply_congestion_encoding(&self, target_bitrate_bps: u32, target_fps: u32) {
+        if self.inner.last_restart_at.lock().unwrap().elapsed() < Duration::from_secs(8) {
+            return;
+        }
+        let (ceiling_bps, ceiling_fps) = *self.inner.ceiling.lock().unwrap();
         let (cur_bps, cur_fps, kf, shows_cursor) = self
             .inner
             .cfg
             .lock()
             .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor))
-            .unwrap_or((8_000_000, 30, 6, true));
-        let clamped_bps = target_bitrate_bps.clamp(400_000, cur_bps.max(400_000));
-        let clamped_fps = target_fps.clamp(5, cur_fps.max(5));
-        if clamped_fps != cur_fps || clamped_bps.abs_diff(cur_bps) * 5 >= cur_bps {
-            self.update_encoding(clamped_bps, clamped_fps, kf, shows_cursor);
+            .unwrap_or((8_000_000, 30, 4, true));
+        let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(400_000));
+        let clamped_fps = target_fps.clamp(10, ceiling_fps.clamp(10, 144));
+        let significant_bps = clamped_bps.abs_diff(cur_bps) * 100 >= cur_bps.max(1) * 35;
+        let significant_fps = clamped_fps.abs_diff(cur_fps) * 100 >= cur_fps.max(1) * 35;
+        if significant_bps || significant_fps {
+            self.apply_runtime_encoding(clamped_bps, clamped_fps, kf, shows_cursor, None);
+        }
+    }
+
+    pub fn apply_congestion_encoding_with_scale(
+        &self,
+        target_bitrate_bps: u32,
+        target_fps: u32,
+        sampling_scale_pct: u32,
+    ) {
+        if self.inner.last_restart_at.lock().unwrap().elapsed() < Duration::from_secs(4) {
+            return;
+        }
+        let next_scale = sampling_scale_pct.clamp(50, 100);
+        let prev_scale = self.inner.sampling_scale_pct.load(Ordering::Acquire);
+        let scale_changed = next_scale != prev_scale;
+        let (ceiling_bps, ceiling_fps) = *self.inner.ceiling.lock().unwrap();
+        let (cur_bps, cur_fps, kf, shows_cursor) = self
+            .inner
+            .cfg
+            .lock()
+            .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor))
+            .unwrap_or((8_000_000, 30, 4, true));
+        let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(400_000));
+        let clamped_fps = target_fps.clamp(10, ceiling_fps.clamp(10, 144));
+        let significant_bps = clamped_bps.abs_diff(cur_bps) * 100 >= cur_bps.max(1) * 25;
+        let significant_fps = clamped_fps.abs_diff(cur_fps) * 100 >= cur_fps.max(1) * 25;
+        if scale_changed || significant_bps || significant_fps {
+            self.inner.sampling_scale_pct.store(next_scale, Ordering::Release);
+            self.apply_runtime_encoding(clamped_bps, clamped_fps, kf, shows_cursor, None);
         }
     }
 
     pub fn force_keyframe(&self) {
-        if let Some(kf) = self.inner.last_keyframe.lock().unwrap().clone() {
-            let subs = self.inner.subscribers.lock().unwrap();
-            for sub in subs.iter() {
-                sub.push(kf.clone());
+        let fresh_kf = self
+            .inner
+            .last_keyframe_at
+            .lock()
+            .unwrap()
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(1));
+        if fresh_kf {
+            if let Some(kf) = self.inner.last_keyframe.lock().unwrap().clone() {
+                let subs = self.inner.subscribers.lock().unwrap();
+                for sub in subs.iter() {
+                    sub.push(kf.clone());
+                }
             }
+            return;
+        }
+        let needs_restart = self
+            .inner
+            .last_keyframe_at
+            .lock()
+            .unwrap()
+            .is_none_or(|at| at.elapsed() >= Duration::from_secs(2))
+            && self.inner.last_restart_at.lock().unwrap().elapsed() >= Duration::from_secs(4);
+        if needs_restart {
+            self.request_ffmpeg_restart();
         }
     }
 
+    pub fn set_audio_capture_enabled(&self, _enabled: bool) {}
+
     pub fn refresh_capture_region(&self) {
-        if let Some(c) = self.inner.child.lock().unwrap().as_mut() {
-            let _ = c.kill();
-        }
+        self.request_ffmpeg_restart();
     }
 
     pub fn set_source_rect(&self, x: f64, y: f64, w: f64, h: f64) {
@@ -521,9 +2196,7 @@ impl CaptureVtSession {
             cfg.crop_w = w;
             cfg.crop_h = h;
         }
-        if let Some(c) = self.inner.child.lock().unwrap().as_mut() {
-            let _ = c.kill();
-        }
+        self.request_ffmpeg_restart();
     }
 
     pub fn switch_target(&self, target_pid: i32, target_window_id: u32) {
@@ -532,14 +2205,25 @@ impl CaptureVtSession {
             cfg.target_pid = target_pid;
             cfg.target_window_id = target_window_id;
         }
-        if let Some(c) = self.inner.child.lock().unwrap().as_mut() {
-            let _ = c.kill();
-        }
+        self.request_ffmpeg_restart();
+    }
+
+    pub fn update_capture_dimensions(&self, _width: u32, _height: u32) -> bool {
+        false
     }
 
     pub fn replay_last_keyframe_to(&self, sub: &Arc<LatestFrameSlot>) {
         if let Some(kf) = self.inner.last_keyframe.lock().unwrap().clone() {
             sub.push(kf);
+        }
+    }
+
+    pub fn push_cached_keyframe_or_force(&self, sub: &Arc<LatestFrameSlot>) {
+        let cached = self.inner.last_keyframe.lock().unwrap().clone();
+        if let Some(kf) = cached {
+            sub.push(kf);
+        } else {
+            self.force_keyframe();
         }
     }
 
@@ -575,6 +2259,9 @@ impl Drop for CaptureVtSession {
         if let Some(handle) = self.worker.take() {
             let _ = handle.join();
         }
+        if let Some(handle) = self.audio_worker.take() {
+            let _ = handle.join();
+        }
     }
 }
 
@@ -588,4 +2275,275 @@ fn noninteractive_station_has_no_capture_target() {
         .err()
         .expect("a non-interactive station cannot start a desktop encoder");
     assert_eq!(error.to_string(), "WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn assigns_primary_display_id_1_and_orders_secondary_monitors() {
+        let sorted = assign_display_ids(vec![
+            (false, 1920, 0, 2560, 1440),
+            (true, 0, 0, 1920, 1080),
+            (false, -1280, 0, 1280, 720),
+        ]);
+        assert_eq!(sorted.len(), 3);
+        assert_eq!(sorted[0].id, 1);
+        assert!(sorted[0].primary);
+        assert_eq!(sorted[0].x, 0);
+        assert_eq!(sorted[1].id, 2);
+        assert_eq!(sorted[1].x, -1280);
+        assert_eq!(sorted[2].id, 3);
+        assert_eq!(sorted[2].x, 1920);
+    }
+
+    #[test]
+    fn qsv_args_include_low_latency_flags_and_half_second_vbv() {
+        let cfg = CaptureConfig {
+            width: 1920,
+            height: 1080,
+            fps: 60,
+            bitrate_bps: 12_000_000,
+            keyframe_interval_sec: 4,
+            ..CaptureConfig::default()
+        };
+        let args = build_ffmpeg_args(
+            WindowsEncoderBackend::Qsv,
+            &cfg,
+            1920,
+            1080,
+            1920,
+            0,
+            1920,
+            1080,
+        );
+        assert!(args.windows(2).any(|w| w == ["-c:v", "h264_qsv"]));
+        assert!(args.windows(2).any(|w| w == ["-preset", "veryfast"]));
+        assert!(args.windows(2).any(|w| w == ["-extbrc", "0"]));
+        assert!(args.windows(2).any(|w| w == ["-sws_flags", "fast_bilinear"]));
+        assert!(args.windows(2).any(|w| w == ["-profile:v", "baseline"]));
+        assert!(args.windows(2).any(|w| w == ["-forced_idr", "1"]));
+        assert!(args.windows(2).any(|w| w == ["-aud", "1"]));
+        assert!(args.windows(2).any(|w| w == ["-async_depth", "1"]));
+        assert!(args.windows(2).any(|w| w == ["-offset_x", "1920"]));
+        assert!(args.windows(2).any(|w| w == ["-rtbufsize", "4M"]));
+        assert!(args.windows(2).any(|w| w == ["-maxrate", "12000k"]));
+        assert!(args.windows(2).any(|w| w == ["-bufsize", "3000k"]));
+        assert!(args.windows(2).any(|w| w == ["-g", "240"]));
+    }
+
+    #[test]
+    fn raw_pipe_atlas_args_include_rawvideo_bgra_and_qsv() {
+        let cfg = CaptureConfig {
+            width: 1200,
+            height: 1400,
+            fps: 30,
+            bitrate_bps: 6_000_000,
+            keyframe_interval_sec: 5,
+            ..CaptureConfig::default()
+        };
+        let args = build_ffmpeg_args_with_input(
+            WindowsEncoderBackend::Qsv,
+            &cfg,
+            FfmpegInputSpec::RawPipeBgra {
+                cap_w: 1800,
+                cap_h: 2000,
+            },
+            1200,
+            1334,
+        );
+        assert!(args.windows(2).any(|w| w == ["-f", "rawvideo"]));
+        assert!(args.windows(2).any(|w| w == ["-pix_fmt", "bgra"]));
+        assert!(args.windows(2).any(|w| w == ["-i", "pipe:0"]));
+        assert!(args.windows(2).any(|w| w == ["-c:v", "h264_qsv"]));
+        assert!(args.windows(2).any(|w| w == ["-bufsize", "1500k"]));
+    }
+
+    #[test]
+    fn game_mode_144fps_ddagrab_nvenc_and_qsv_args_use_smooth_cbr_and_bounded_gop() {
+        let cfg = CaptureConfig {
+            width: 1920,
+            height: 1080,
+            fps: 144,
+            bitrate_bps: 36_000_000,
+            keyframe_interval_sec: 12,
+            game_mode: true,
+            ..CaptureConfig::default()
+        };
+        let args = build_ffmpeg_args_with_input(
+            WindowsEncoderBackend::Qsv,
+            &cfg,
+            FfmpegInputSpec::DdaGrab {
+                output_idx: 0,
+                cap_w: 1920,
+                cap_h: 1080,
+                crop_rel_x: 0,
+                crop_rel_y: 0,
+                display_w: 1920,
+                display_h: 1080,
+                shows_cursor: true,
+            },
+            1920,
+            1080,
+        );
+        assert!(args.windows(2).any(|w| w[0] == "-filter_complex" && w[1].contains("ddagrab=output_idx=0:framerate=144")));
+        assert!(args.windows(2).any(|w| w == ["-preset", "veryfast"]));
+        assert!(args.windows(2).any(|w| w == ["-b:v", "36000k"]));
+        assert!(args.windows(2).any(|w| w == ["-maxrate", "36000k"]));
+        assert!(args.windows(2).any(|w| w == ["-bufsize", "6000k"]));
+        assert!(args.windows(2).any(|w| w == ["-g", "288"]));
+
+        let nvenc = build_ffmpeg_args_with_input(
+            WindowsEncoderBackend::Nvenc,
+            &cfg,
+            FfmpegInputSpec::DdaGrab {
+                output_idx: 0,
+                cap_w: 1920,
+                cap_h: 1080,
+                crop_rel_x: 0,
+                crop_rel_y: 0,
+                display_w: 1920,
+                display_h: 1080,
+                shows_cursor: true,
+            },
+            1920,
+            1080,
+        );
+        assert!(nvenc.windows(2).any(|w| w == ["-c:v", "h264_nvenc"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-cbr", "1"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-no-scenecut", "1"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-maxrate", "36000k"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-bufsize", "6000k"]));
+
+        // 4K caps QSV/x264 hwdownload FPS to avoid memory-bandwidth stalls while keeping NVENC uncapped.
+        let qsv_4k = build_ffmpeg_args_with_input(
+            WindowsEncoderBackend::Qsv,
+            &cfg,
+            FfmpegInputSpec::DdaGrab {
+                output_idx: 0,
+                cap_w: 3840,
+                cap_h: 2160,
+                crop_rel_x: 0,
+                crop_rel_y: 0,
+                display_w: 3840,
+                display_h: 2160,
+                shows_cursor: true,
+            },
+            3840,
+            2160,
+        );
+        assert!(qsv_4k.windows(2).any(|w| w[0] == "-filter_complex" && w[1].contains("framerate=60")));
+
+        let x264_4k = build_ffmpeg_args_with_input(
+            WindowsEncoderBackend::Libx264,
+            &cfg,
+            FfmpegInputSpec::GdiGrab {
+                cap_w: 3840,
+                cap_h: 2160,
+                x: 0,
+                y: 0,
+                shows_cursor: true,
+            },
+            3840,
+            2160,
+        );
+        assert!(x264_4k.windows(2).any(|w| w == ["-framerate", "30"]));
+        assert!(x264_4k.windows(2).any(|w| w[0] == "-x264-params" && !w[1].contains("intra-refresh=1")));
+    }
+
+    #[test]
+    fn intentional_restart_flag_and_congestion_cooldown_prevent_thrash() {
+        let slot = LatestFrameSlot::new();
+        let inner = Arc::new(WindowsCaptureInner {
+            cfg: Mutex::new(CaptureConfig {
+                width: 1920,
+                height: 1080,
+                fps: 60,
+                bitrate_bps: 12_000_000,
+                keyframe_interval_sec: 4,
+                game_mode: true,
+                ..CaptureConfig::default()
+            }),
+            ceiling: Mutex::new((12_000_000, 144)),
+            canvas_budget: (1920, 1080),
+            tiles: Vec::new(),
+            slot,
+            subscribers: Mutex::new(Vec::new()),
+            last_keyframe: Mutex::new(None),
+            last_keyframe_at: Mutex::new(None),
+            intentional_restart: AtomicBool::new(false),
+            sampling_scale_pct: AtomicU32::new(100),
+            lan_subscribers: AtomicUsize::new(0),
+            applied_bitrate_bps: AtomicU32::new(12_000_000),
+            applied_fps: AtomicU32::new(60),
+            last_restart_at: Mutex::new(Instant::now()),
+            first_frame_ready: AtomicBool::new(false),
+            last_error: Mutex::new(None),
+            stop_flag: AtomicBool::new(false),
+            child: Mutex::new(None),
+        });
+        let session = CaptureVtSession { inner: Arc::clone(&inner), worker: None, audio_worker: None };
+        // Within 8s cooldown, congestion updates do not kill/restart ffmpeg.
+        session.apply_congestion_encoding(4_000_000, 30);
+        assert!(!inner.intentional_restart.load(Ordering::Acquire));
+        assert_eq!(inner.cfg.lock().unwrap().fps, 60);
+
+        // Outside cooldown and with >=35% change, restart is marked intentional so zero-frame exit does not trip software fallback.
+        *inner.last_restart_at.lock().unwrap() = Instant::now() - Duration::from_secs(10);
+        session.apply_congestion_encoding(6_000_000, 30);
+        assert!(inner.intentional_restart.swap(false, Ordering::AcqRel));
+        assert_eq!(inner.cfg.lock().unwrap().fps, 30);
+        assert_eq!(inner.cfg.lock().unwrap().bitrate_bps, 6_000_000);
+        std::mem::forget(session);
+    }
+
+    #[test]
+    fn libx264_args_omit_nal_hrd_cbr_filler_and_keep_repeat_headers() {
+        let cfg = CaptureConfig {
+            width: 1920,
+            height: 1080,
+            fps: 30,
+            bitrate_bps: 4_000_000,
+            keyframe_interval_sec: 2,
+            ..CaptureConfig::default()
+        };
+        let args = build_ffmpeg_args_with_input(
+            WindowsEncoderBackend::Libx264,
+            &cfg,
+            FfmpegInputSpec::RawPipeBgra {
+                cap_w: 1920,
+                cap_h: 1080,
+            },
+            1920,
+            1080,
+        );
+        let x264_params = args
+            .windows(2)
+            .find(|w| w[0] == "-x264-params")
+            .map(|w| w[1].as_str())
+            .expect("x264 params present");
+        assert!(!x264_params.contains("nal-hrd=cbr"));
+        assert!(x264_params.contains("repeat-headers=1"));
+        assert!(x264_params.contains("bframes=0"));
+    }
+
+    #[test]
+    fn minimized_target_uses_placement_rect_when_iconic() {
+        let iconic = Rect { left: -32000, top: -32000, right: -31840, bottom: -31970 };
+        let normal = Rect { left: 120, top: 80, right: 1120, bottom: 780 };
+        assert_eq!(resolve_target_window_rect(true, Some(normal), Some(iconic)), Some(normal));
+        let too_small = Rect { left: 0, top: 0, right: 150, bottom: 120 };
+        assert_eq!(resolve_target_window_rect(true, Some(too_small), Some(iconic)), None);
+        assert_eq!(resolve_target_window_rect(false, Some(normal), Some(Rect { left: 10, top: 10, right: 900, bottom: 700 })), Some(Rect { left: 10, top: 10, right: 900, bottom: 700 }));
+    }
+
+    #[test]
+    fn scale_windows_output_size_respects_percent_even_pixels_and_floors() {
+        assert_eq!(scale_windows_output_size(1920, 1080, 100), (1920, 1080));
+        assert_eq!(scale_windows_output_size(1920, 1080, 75), (1440, 810));
+        assert_eq!(scale_windows_output_size(1920, 1080, 50), (960, 540));
+        assert_eq!(scale_windows_output_size(600, 720, 50), (320, 360));
+        assert_eq!(scale_windows_output_size(600, 720, 20), (320, 360));
+    }
 }

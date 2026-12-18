@@ -139,8 +139,10 @@ export function updateWorkspacePane<TTab extends WorkspaceTab>(
 export function addPaneToWorkspace<TTab extends WorkspaceTab>(
   current: WorkspaceState<TTab>,
   newPane: WorkspacePane<TTab>,
+  options?: { maxPanes?: number },
 ): WorkspaceState<TTab> {
-  if (current.panes.length >= MAX_WORKSPACE_PANES) {
+  const maxPanes = options?.maxPanes ?? MAX_WORKSPACE_PANES;
+  if (current.panes.length >= maxPanes) {
     return current;
   }
   const next = cloneWorkspaceState(current);

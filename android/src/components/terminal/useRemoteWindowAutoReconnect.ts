@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  NETWORK_ROUTE_CONSTANTS,
   applyNetworkRouteEvent,
+  classifyPathKindFromLabel,
   createInitialNetworkRouteMemory,
   deriveIceTransportPolicy,
   type NetworkRouteMemory,
 } from '@zterm/shared';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
-import { subscribeNativeForegroundResume } from '../../lib/native-lifecycle-channel';
+import { subscribeNativeForegroundResume, subscribeNativeNetworkChange } from '../../lib/native-lifecycle-channel';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
   reduceRemoteWindowRecoveryDecision,
@@ -17,8 +19,11 @@ export interface UseRemoteWindowAutoReconnectOptions {
   activeSessionId?: string | null;
   appForegroundActive?: boolean;
   sessionTransportReady?: boolean;
+  suppressAutoReconnect?: boolean;
   receiverAttached?: boolean;
   videoHasPlayed?: boolean;
+  activeRoutePathLabel?: string | null;
+  onProbeActiveStreamLiveness?: () => Promise<boolean>;
   onRetryTarget: (
     target: RemoteWindowStreamTargetManifest,
     targets: RemoteWindowStreamTargetManifest[],
@@ -31,19 +36,25 @@ export function useRemoteWindowAutoReconnect({
   activeSessionId,
   appForegroundActive = true,
   sessionTransportReady = true,
+  suppressAutoReconnect = false,
   receiverAttached = true,
   videoHasPlayed = true,
+  activeRoutePathLabel = null,
+  onProbeActiveStreamLiveness,
   onRetryTarget,
 }: UseRemoteWindowAutoReconnectOptions) {
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [waitingForNetworkOnline, setWaitingForNetworkOnline] = useState(false);
   const reconnectTimerRef = useRef<number | null>(null);
+  const livenessProbeTimerRef = useRef<number | null>(null);
   const routeMemoryRef = useRef<NetworkRouteMemory>(createInitialNetworkRouteMemory('auto'));
   const prevTransportReadyRef = useRef(sessionTransportReady);
   const prevAppForegroundActiveRef = useRef(appForegroundActive);
   const resumedFailureRef = useRef<{ state: RemoteWindowOverlayState; attempt?: number } | null>(null);
   const onRetryTargetRef = useRef(onRetryTarget);
   onRetryTargetRef.current = onRetryTarget;
+  const onProbeActiveStreamLivenessRef = useRef(onProbeActiveStreamLiveness);
+  onProbeActiveStreamLivenessRef.current = onProbeActiveStreamLiveness;
 
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
@@ -73,7 +84,8 @@ export function useRemoteWindowAutoReconnect({
     });
   }, [activeSessionId, clearReconnectTimer, state]);
 
-  const autoReconnectSuppressed = state.phase === 'targetLocked'
+  const autoReconnectSuppressed = suppressAutoReconnect
+    || (state.phase === 'targetLocked'
     && state.streamStatus === 'error'
     && Boolean(
       state.streamErrorMessage?.includes('已被其他设备')
@@ -81,8 +93,9 @@ export function useRemoteWindowAutoReconnect({
       || state.streamErrorMessage?.includes('remote_window_stream_occupied')
       || state.streamErrorMessage?.includes('remote_window_takeover')
       || state.streamErrorMessage?.includes('编码资源已满')
-      || state.streamErrorMessage?.includes('remote_window_encoder_budget_exceeded'),
-    );
+      || state.streamErrorMessage?.includes('remote_window_encoder_budget_exceeded')
+      || state.streamErrorMessage?.includes('已锁屏'),
+    ));
   const isErrorOrWaiting = state.phase === 'targetLocked' && state.streamStatus === 'error' && !autoReconnectSuppressed;
   const recoveryDecision = reduceRemoteWindowRecoveryDecision({
     type: 'sync',
@@ -117,7 +130,9 @@ export function useRemoteWindowAutoReconnect({
     clearReconnectTimer();
     if (decision.resetAttempt) {
       setReconnectAttempt(0);
-      routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
+      if (state.phase !== 'targetLocked') {
+        routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
+      }
     }
     handleRetryFailedStream(decision.fallbackToSmooth);
   }, [activeSessionId, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, receiverAttached, sessionTransportReady, state, videoHasPlayed]);
@@ -151,7 +166,9 @@ export function useRemoteWindowAutoReconnect({
     });
     if (decision.resetAttempt) {
       setReconnectAttempt(0);
-      routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
+      if (state.phase !== 'targetLocked') {
+        routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
+      }
     }
     setWaitingForNetworkOnline(decision.phase === 'awaiting-online');
     const delayMs = decision.delayMs;
@@ -190,11 +207,98 @@ export function useRemoteWindowAutoReconnect({
     if (becameReady) resumeFailedTarget('transport-ready');
   }, [resumeFailedTarget, sessionTransportReady]);
 
+  // Feed ICE_CONNECTED into routeMemoryRef when streaming starts or active path changes,
+  // and run a 30s Relay recovery check while on FALLBACK_RELAY so streams can return to LAN/direct.
   useEffect(() => {
-    const onOnline = () => resumeFailedTarget('online');
-    window.addEventListener('online', onOnline);
-    return () => window.removeEventListener('online', onOnline);
-  }, [resumeFailedTarget]);
+    if (state.phase !== 'targetLocked' || state.streamStatus !== 'streaming' || !activeSessionId?.trim()) {
+      return undefined;
+    }
+    const nowMs = Date.now();
+    if (routeMemoryRef.current.state === 'IDLE') {
+      routeMemoryRef.current = applyNetworkRouteEvent(
+        routeMemoryRef.current,
+        { type: 'USER_START', policy: 'auto' },
+        { nowMs },
+      ).memory;
+    }
+    const pathKind = classifyPathKindFromLabel(activeRoutePathLabel);
+    const shouldFeedConnected =
+      routeMemoryRef.current.activePath?.kind !== pathKind
+      || (routeMemoryRef.current.state !== 'CONNECTED_DIRECT' && routeMemoryRef.current.state !== 'FALLBACK_RELAY');
+    if (shouldFeedConnected) {
+      routeMemoryRef.current = applyNetworkRouteEvent(
+        routeMemoryRef.current,
+        {
+          type: 'ICE_CONNECTED',
+          path: {
+            kind: pathKind,
+            label: activeRoutePathLabel || (pathKind === 'relay' ? 'Relay' : 'Direct'),
+          },
+        },
+        { nowMs },
+      ).memory;
+    }
+    if (routeMemoryRef.current.state !== 'FALLBACK_RELAY') {
+      return undefined;
+    }
+    const probeTimer = window.setInterval(() => {
+      if (
+        routeMemoryRef.current.state !== 'FALLBACK_RELAY'
+        || state.streamHandoff !== null
+        || autoReconnectSuppressed
+      ) {
+        return;
+      }
+      const res = applyNetworkRouteEvent(
+        routeMemoryRef.current,
+        { type: 'TELEMETRY_SAMPLE', rttMs: null, lossPct: 0, bandwidthBps: 0, routeDegraded: false, mediaStalled: false },
+        { nowMs: Date.now() },
+      );
+      routeMemoryRef.current = res.memory;
+      if (res.plan?.restartStream) {
+        handleRetryFailedStream(false, deriveIceTransportPolicy(routeMemoryRef.current));
+      }
+    }, NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS);
+    return () => window.clearInterval(probeTimer);
+  }, [activeRoutePathLabel, activeSessionId, autoReconnectSuppressed, handleRetryFailedStream, state]);
+
+  useEffect(() => {
+    const handleNetworkChange = () => {
+      resumeFailedTarget('online');
+      if (
+        state.phase === 'targetLocked'
+        && state.streamStatus === 'streaming'
+        && !autoReconnectSuppressed
+        && state.streamHandoff === null
+        && activeSessionId?.trim()
+        && onProbeActiveStreamLivenessRef.current
+      ) {
+        if (livenessProbeTimerRef.current !== null) {
+          window.clearTimeout(livenessProbeTimerRef.current);
+        }
+        livenessProbeTimerRef.current = window.setTimeout(() => {
+          livenessProbeTimerRef.current = null;
+          const probe = onProbeActiveStreamLivenessRef.current;
+          if (!probe) return;
+          void probe().then((alive) => {
+            if (!alive && state.phase === 'targetLocked' && state.streamStatus === 'streaming') {
+              handleRetryFailedStream(false, 'all');
+            }
+          }).catch(() => undefined);
+        }, 1_500);
+      }
+    };
+    window.addEventListener('online', handleNetworkChange);
+    const unsubscribeNativeNetwork = subscribeNativeNetworkChange(handleNetworkChange);
+    return () => {
+      window.removeEventListener('online', handleNetworkChange);
+      unsubscribeNativeNetwork();
+      if (livenessProbeTimerRef.current !== null) {
+        window.clearTimeout(livenessProbeTimerRef.current);
+        livenessProbeTimerRef.current = null;
+      }
+    };
+  }, [activeSessionId, autoReconnectSuppressed, handleRetryFailedStream, resumeFailedTarget, state]);
 
   // Reveal the manual action once automatic attempts are exhausted.
   const silentRetryActive = isErrorOrWaiting && !retryExhausted;

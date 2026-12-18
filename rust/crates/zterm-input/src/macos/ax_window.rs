@@ -182,6 +182,78 @@ pub fn list_visible_app_windows(min_size: f64) -> Result<Vec<(i32, u32)>, &'stat
     Ok(out)
 }
 
+pub fn window_at_point(screen_x: f64, screen_y: f64) -> Option<(i32, u32)> {
+    if !screen_x.is_finite() || !screen_y.is_finite() {
+        return None;
+    }
+    const K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY: u32 = 1 << 0;
+    const K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS: u32 = 1 << 4;
+    let self_pid = std::process::id() as i32;
+    let mut found: Option<(i32, u32)> = None;
+    unsafe {
+        let list = CGWindowListCopyWindowInfo(
+            K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS,
+            0,
+        );
+        if list.is_null() {
+            return None;
+        }
+        let count = CFArrayGetCount(list);
+        let key_layer = cf_str(b"kCGWindowLayer\0");
+        let key_pid = cf_str(b"kCGWindowOwnerPID\0");
+        let key_num = cf_str(b"kCGWindowNumber\0");
+        let key_bounds = cf_str(b"kCGWindowBounds\0");
+        for i in 0..count {
+            let dict = CFArrayGetValueAtIndex(list, i);
+            if dict.is_null() {
+                continue;
+            }
+            let read_i64 = |key: *const c_void| -> Option<i64> {
+                let item = CFDictionaryGetValue(dict, key);
+                let mut val = 0i64;
+                (!item.is_null() && CFNumberGetValue(item, 4, (&mut val as *mut i64).cast()))
+                    .then_some(val)
+            };
+            if read_i64(key_layer) != Some(0) {
+                continue;
+            }
+            let pid = match read_i64(key_pid) {
+                Some(p) if p > 0 && (p as i32) != self_pid => p as i32,
+                _ => continue,
+            };
+            let wid = match read_i64(key_num) {
+                Some(w) if w > 0 => w as u32,
+                _ => continue,
+            };
+            let bounds_dict = CFDictionaryGetValue(dict, key_bounds);
+            if bounds_dict.is_null() {
+                continue;
+            }
+            let mut rect = CGRect::default();
+            if !CGRectMakeWithDictionaryRepresentation(bounds_dict, &mut rect)
+                || rect.size.width < 40.0
+                || rect.size.height < 40.0
+            {
+                continue;
+            }
+            if screen_x >= rect.origin.x
+                && screen_x <= rect.origin.x + rect.size.width
+                && screen_y >= rect.origin.y
+                && screen_y <= rect.origin.y + rect.size.height
+            {
+                found = Some((pid, wid));
+                break;
+            }
+        }
+        CFRelease(key_layer);
+        CFRelease(key_pid);
+        CFRelease(key_num);
+        CFRelease(key_bounds);
+        CFRelease(list);
+    }
+    found
+}
+
 type AxGetWindowFn = unsafe extern "C" fn(*const c_void, *mut u32) -> i32;
 
 fn ax_element_window_id(el: *const c_void) -> Option<u32> {
@@ -260,7 +332,7 @@ pub fn set_window_minimized(pid: i32, window_id: u32, minimized: bool) -> bool {
                 Some(state)
             };
             let before = read_state();
-            ok = if before == Some(false) && !minimized {
+            ok = if before == Some(minimized) {
                 true
             } else {
                 if before == Some(!minimized) && AXUIElementSetAttributeValue(chosen, attr_min, val) == 0 {
@@ -423,9 +495,34 @@ extern "C" {
 }
 
 static REMEMBERED_INPUT_BOX: OnceLock<Mutex<HashMap<(i32, u32), (f64, f64)>>> = OnceLock::new();
+static AX_MANUAL_ACCESSIBILITY_PIDS: OnceLock<Mutex<std::collections::HashSet<i32>>> =
+    OnceLock::new();
 
 fn remembered_input_map() -> &'static Mutex<HashMap<(i32, u32), (f64, f64)>> {
     REMEMBERED_INPUT_BOX.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+unsafe fn ensure_ax_manual_accessibility(app: *mut c_void, pid: i32) {
+    if app.is_null() || pid <= 0 {
+        return;
+    }
+    let cache = AX_MANUAL_ACCESSIBILITY_PIDS.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
+    if let Ok(guard) = cache.lock() {
+        if guard.contains(&pid) {
+            return;
+        }
+    }
+    let attr = cf_str(b"AXManualAccessibility\0");
+    if !attr.is_null() {
+        let _ = AXUIElementSetAttributeValue(app, attr, kCFBooleanTrue);
+        CFRelease(attr);
+    }
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() > 256 {
+            guard.clear();
+        }
+        guard.insert(pid);
+    }
 }
 
 unsafe fn cf_str(name: &[u8]) -> *const c_void {
@@ -495,9 +592,32 @@ unsafe fn ax_is_attr_settable(el: *mut c_void, attr_bytes: &[u8]) -> bool {
     err == 0 && settable
 }
 
+const FOCUSED_EDITOR_FALLBACK_PADDING: (f64, f64) = (24.0, 64.0);
+
 fn point_in_rect(px: f64, py: f64, rect: (f64, f64, f64, f64)) -> bool {
+    point_in_padded_rect(px, py, rect, 0.0, 0.0)
+}
+
+fn point_in_padded_rect(
+    px: f64,
+    py: f64,
+    rect: (f64, f64, f64, f64),
+    pad_x: f64,
+    pad_y: f64,
+) -> bool {
     let (x, y, w, h) = rect;
-    px >= x && px < x + w && py >= y && py < y + h
+    px >= x - pad_x && px < x + w + pad_x && py >= y - pad_y && py < y + h + pad_y
+}
+
+#[test]
+fn focused_editor_fallback_padding_covers_composer_card_without_matching_distant_clicks() {
+    let antigravity_textarea = (278.0, 1945.0, 593.0, 40.0);
+    let (pad_x, pad_y) = FOCUSED_EDITOR_FALLBACK_PADDING;
+    assert!(point_in_padded_rect(280.0, 2020.0, antigravity_textarea, pad_x, pad_y));
+    assert!(point_in_padded_rect(260.0, 1955.0, antigravity_textarea, pad_x, pad_y));
+    assert!(!point_in_padded_rect(253.0, 1955.0, antigravity_textarea, pad_x, pad_y));
+    assert!(!point_in_padded_rect(350.0, 1800.0, antigravity_textarea, pad_x, pad_y));
+    assert!(!point_in_padded_rect(350.0, 2050.0, antigravity_textarea, pad_x, pad_y));
 }
 
 #[test]
@@ -583,6 +703,16 @@ unsafe fn ax_hit_or_parent_editable_rect(
     screen_x: f64,
     screen_y: f64,
 ) -> Option<(f64, f64, f64, f64)> {
+    ax_hit_or_parent_editable_rect_padded(hit_el, screen_x, screen_y, 0.0, 0.0)
+}
+
+unsafe fn ax_hit_or_parent_editable_rect_padded(
+    hit_el: *mut c_void,
+    screen_x: f64,
+    screen_y: f64,
+    pad_x: f64,
+    pad_y: f64,
+) -> Option<(f64, f64, f64, f64)> {
     let mut cur = hit_el;
     let mut retained_parent: *mut c_void = std::ptr::null_mut();
     let mut result = None;
@@ -594,7 +724,8 @@ unsafe fn ax_hit_or_parent_editable_rect(
         }
         let Some(role) = ax_copy_string_attr(cur, b"AXRole\0") else { break; };
         if ax_is_editable_input(cur, &role) {
-            result = ax_element_rect(cur).filter(|rect| point_in_rect(screen_x, screen_y, *rect));
+            result = ax_element_rect(cur)
+                .filter(|rect| point_in_padded_rect(screen_x, screen_y, *rect, pad_x, pad_y));
             break;
         }
         if depth + 1 == MAX_HIT_DEPTH || !can_inherit_editor(&role) {
@@ -756,6 +887,39 @@ unsafe fn find_primary_input_box_center(app: *mut c_void) -> Option<(f64, f64)> 
     best.map(|(_, cx, cy)| (cx, cy))
 }
 
+// Container roles where CopyElementAtPosition can return an opaque wrapper
+// (e.g. Electron / Chromium / Qt) even though the click actually landed inside
+// the active AXFocusedUIElement editor bounding box.
+// @table:decisions object=MacFocusedFallbackRole module=macos_accessibility
+const FOCUSED_FALLBACK_CONTAINER_ROLES: &[(&str, bool)] = &[
+    ("AXWindow", true),
+    ("AXWebArea", true),
+    ("AXScrollArea", true),
+    ("AXGroup", true),
+    ("AXUnknown", true),
+];
+
+fn allows_focused_editor_fallback(hit_role: Option<&str>) -> bool {
+    match hit_role {
+        None => true,
+        Some(role) => matches!(
+            appsdk_table_engine::find_rule(FOCUSED_FALLBACK_CONTAINER_ROLES, |r| r.0 == role && r.1),
+            Ok(Some(_))
+        ),
+    }
+}
+
+#[test]
+fn focused_fallback_only_allows_opaque_containers() {
+    assert!(allows_focused_editor_fallback(None));
+    for allowed in ["AXWindow", "AXWebArea", "AXScrollArea", "AXGroup", "AXUnknown"] {
+        assert!(allows_focused_editor_fallback(Some(allowed)), "{allowed}");
+    }
+    for blocked in ["AXButton", "AXLink", "AXCheckBox", "AXMenuItem", "AXToolbar"] {
+        assert!(!allows_focused_editor_fallback(Some(blocked)), "{blocked}");
+    }
+}
+
 pub fn remember_clicked_input_box(pid: i32, window_id: u32, screen_x: f64, screen_y: f64) -> bool {
     unsafe {
         let effective_pid = if pid > 0 {
@@ -771,11 +935,14 @@ pub fn remember_clicked_input_box(pid: i32, window_id: u32, screen_x: f64, scree
             return false;
         }
         let _ = AXUIElementSetMessagingTimeout(app, 0.25);
+        ensure_ax_manual_accessibility(app, effective_pid);
         let mut remembered = false;
+        let mut hit_role: Option<String> = None;
         let mut hit_el: *mut c_void = std::ptr::null_mut();
         if AXUIElementCopyElementAtPosition(app, screen_x as f32, screen_y as f32, &mut hit_el) == 0
             && !hit_el.is_null()
         {
+            hit_role = ax_copy_string_attr(hit_el, b"AXRole\0");
             if ax_hit_or_parent_editable_rect(hit_el, screen_x, screen_y).is_some() {
                 if pid > 0 && window_id > 0 {
                     store_remembered_input_from_screen_pt(pid, window_id, screen_x, screen_y);
@@ -784,8 +951,35 @@ pub fn remember_clicked_input_box(pid: i32, window_id: u32, screen_x: f64, scree
             }
             CFRelease(hit_el as *const c_void);
         }
-        // AXFocusedUIElement can still refer to a previous editor underneath
-        // the clicked control. Only the hit at this point may open the IME.
+        // Only fall back to AXFocusedUIElement when hit-testing failed or landed on
+        // an opaque container wrapper AND the focused element is strictly editable
+        // with its bounding rect containing the exact clicked point.
+        if !remembered && allows_focused_editor_fallback(hit_role.as_deref()) {
+            let attr_focused = cf_str(b"AXFocusedUIElement\0");
+            if !attr_focused.is_null() {
+                let mut focused_el: *const c_void = std::ptr::null();
+                if AXUIElementCopyAttributeValue(app, attr_focused, &mut focused_el) == 0
+                    && !focused_el.is_null()
+                {
+                    if ax_hit_or_parent_editable_rect_padded(
+                        focused_el as *mut c_void,
+                        screen_x,
+                        screen_y,
+                        FOCUSED_EDITOR_FALLBACK_PADDING.0,
+                        FOCUSED_EDITOR_FALLBACK_PADDING.1,
+                    )
+                    .is_some()
+                    {
+                        if pid > 0 && window_id > 0 {
+                            store_remembered_input_from_screen_pt(pid, window_id, screen_x, screen_y);
+                        }
+                        remembered = true;
+                    }
+                    CFRelease(focused_el);
+                }
+                CFRelease(attr_focused);
+            }
+        }
         CFRelease(app as *const c_void);
         remembered
     }
@@ -812,6 +1006,36 @@ unsafe fn frontmost_focused_pid() -> Option<i32> {
     let got_pid = AXUIElementGetPid(app_val, &mut pid) == 0 && pid > 0;
     CFRelease(app_val);
     if got_pid { Some(pid) } else { None }
+}
+
+extern "C" {
+    fn proc_pidpath(pid: i32, buffer: *mut u8, buffersize: u32) -> i32;
+}
+
+pub fn process_path_for_pid(pid: i32) -> Option<String> {
+    if pid <= 0 {
+        return None;
+    }
+    let mut buf = [0u8; 4096];
+    let len = unsafe { proc_pidpath(pid, buf.as_mut_ptr(), buf.len() as u32) };
+    if len <= 0 {
+        return None;
+    }
+    let slice = &buf[..(len as usize).min(buf.len())];
+    std::str::from_utf8(slice)
+        .ok()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+pub fn frontmost_app_pid() -> Option<i32> {
+    unsafe { frontmost_focused_pid() }
+}
+
+pub fn frontmost_process_path() -> Option<String> {
+    let pid = unsafe { frontmost_focused_pid()? };
+    process_path_for_pid(pid)
 }
 
 pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
@@ -898,10 +1122,42 @@ fn skip_raise_requires_the_exact_front_window() {
     assert!(already_focused(7, 0, Some(7), || panic!("app-only AX query")));
 }
 
+fn activate_running_app(pid: i32) {
+    #[link(name = "AppKit", kind = "framework")]
+    #[link(name = "objc", kind = "dylib")]
+    extern "C" {
+        fn objc_getClass(name: *const std::ffi::c_char) -> *const c_void;
+        fn sel_registerName(name: *const std::ffi::c_char) -> *const c_void;
+        fn objc_msgSend();
+    }
+    if pid <= 0 {
+        return;
+    }
+    unsafe {
+        let cls = objc_getClass(b"NSRunningApplication\0".as_ptr().cast());
+        if cls.is_null() {
+            return;
+        }
+        let sel_lookup = sel_registerName(b"runningApplicationWithProcessIdentifier:\0".as_ptr().cast());
+        let sel_activate = sel_registerName(b"activateWithOptions:\0".as_ptr().cast());
+        let msg_lookup: unsafe extern "C" fn(*const c_void, *const c_void, i32) -> *const c_void =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        let app_obj = msg_lookup(cls, sel_lookup, pid);
+        if app_obj.is_null() {
+            return;
+        }
+        // NSApplicationActivateIgnoringOtherApps = 1 << 1 = 2
+        let msg_activate: unsafe extern "C" fn(*const c_void, *const c_void, usize) -> bool =
+            std::mem::transmute(objc_msgSend as *const c_void);
+        let _ = msg_activate(app_obj, sel_activate, 2);
+    }
+}
+
 pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
     if pid <= 0 {
         return false;
     }
+    activate_running_app(pid);
     unsafe {
         let app = AXUIElementCreateApplication(pid);
         if app.is_null() {
@@ -909,19 +1165,35 @@ pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
         }
         let _ = AXUIElementSetMessagingTimeout(app, 0.25);
         let attr_focused_win = cf_str(b"AXFocusedWindow\0");
+        let attr_main_win = cf_str(b"AXMainWindow\0");
         // Reasserting AXMain/AXFocused can disturb an editor's active text field.
-        let confirmed = || already_focused(pid, window_id, frontmost_focused_pid(), || {
+        let confirmed = |sole_window: bool| already_focused(pid, window_id, frontmost_focused_pid(), || {
             let mut win = std::ptr::null();
-            if attr_focused_win.is_null() || AXUIElementCopyAttributeValue(app, attr_focused_win, &mut win) != 0
-                || win.is_null() {
-                return None;
+            if !attr_focused_win.is_null()
+                && AXUIElementCopyAttributeValue(app, attr_focused_win, &mut win) == 0
+                && !win.is_null()
+            {
+                let id = ax_element_window_id(win);
+                CFRelease(win);
+                if id.is_some() {
+                    return id;
+                }
             }
-            let id = ax_element_window_id(win);
-            CFRelease(win);
-            id
+            if !attr_main_win.is_null()
+                && AXUIElementCopyAttributeValue(app, attr_main_win, &mut win) == 0
+                && !win.is_null()
+            {
+                let id = ax_element_window_id(win);
+                CFRelease(win);
+                if id.is_some() {
+                    return id;
+                }
+            }
+            sole_window.then_some(window_id)
         });
-        if confirmed() {
+        if confirmed(false) {
             if !attr_focused_win.is_null() { CFRelease(attr_focused_win); }
+            if !attr_main_win.is_null() { CFRelease(attr_main_win); }
             CFRelease(app as *const c_void);
             return true;
         }
@@ -932,13 +1204,14 @@ pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
 
         let mut windows_ref: *const c_void = std::ptr::null();
         let mut target_win: *mut c_void = std::ptr::null_mut();
+        let mut window_count: isize = 0;
         if window_id > 0
             && !attr_windows.is_null()
             && AXUIElementCopyAttributeValue(app, attr_windows, &mut windows_ref) == 0
             && !windows_ref.is_null()
         {
-            let count = CFArrayGetCount(windows_ref);
-            for i in 0..count {
+            window_count = CFArrayGetCount(windows_ref);
+            for i in 0..window_count {
                 let cand = CFArrayGetValueAtIndex(windows_ref, i) as *mut c_void;
                 if ax_element_window_id(cand) == Some(window_id) {
                     target_win = cand;
@@ -946,9 +1219,10 @@ pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
                 }
             }
         }
+        let sole_window = window_count == 1 && !target_win.is_null();
 
         if window_id > 0 && target_win.is_null() {
-            for value in [windows_ref, attr_windows, attr_focused_win, attr_main, attr_focused, action_raise, app as *const c_void] {
+            for value in [windows_ref, attr_windows, attr_focused_win, attr_main_win, attr_main, attr_focused, action_raise, app as *const c_void] {
                 if !value.is_null() { CFRelease(value); }
             }
             return false;
@@ -957,7 +1231,6 @@ pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
         let mut ok = false;
         if !attr_frontmost.is_null() {
             ok = AXUIElementSetAttributeValue(app, attr_frontmost, kCFBooleanTrue) == 0;
-            CFRelease(attr_frontmost);
         }
         if !target_win.is_null() {
             if !attr_main.is_null() {
@@ -982,13 +1255,24 @@ pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
 
         // AXRaise can return before the front window actually changes. A
         // sibling window has the same PID and must never receive this grant.
-        let mut ready = confirmed();
+        let mut ready = confirmed(sole_window);
         if ok && !ready {
-            for _ in 0..6 {
+            for iter in 0..16 {
+                if iter == 4 {
+                    if !attr_frontmost.is_null() {
+                        let _ = AXUIElementSetAttributeValue(app, attr_frontmost, kCFBooleanTrue);
+                    }
+                    if !target_win.is_null() && !action_raise.is_null() {
+                        let _ = AXUIElementPerformAction(target_win, action_raise);
+                    }
+                }
                 std::thread::sleep(std::time::Duration::from_millis(25));
-                ready = confirmed();
+                ready = confirmed(sole_window);
                 if ready { break; }
             }
+        }
+        if !attr_frontmost.is_null() {
+            CFRelease(attr_frontmost);
         }
         if !windows_ref.is_null() {
             CFRelease(windows_ref);
@@ -998,6 +1282,9 @@ pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
         }
         if !attr_focused_win.is_null() {
             CFRelease(attr_focused_win);
+        }
+        if !attr_main_win.is_null() {
+            CFRelease(attr_main_win);
         }
         if !attr_main.is_null() {
             CFRelease(attr_main);

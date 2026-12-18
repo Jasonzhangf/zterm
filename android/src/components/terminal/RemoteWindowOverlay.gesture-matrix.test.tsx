@@ -1156,4 +1156,47 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     expect(remotePayloads(sendInput)).toEqual([]);
     expect(stylePx(content.style.top)).toBe(topBefore);
   });
+
+  it('sends remote double-click on fullscreen double-tap and resets zoom via the floating pill', async () => {
+    const { sendInput, surface } = await openRemoteWindow(true);
+    const content = projectionElement();
+    const initialWidth = stylePx(content.style.width);
+    expect(screen.queryByTestId('remote-window-zoom-reset-pill')).toBeNull();
+
+    const firstTap = nextPointerId();
+    fireEvent.pointerDown(surface, touchOptions(firstTap, 160, 110, 8000));
+    await releasePointer(surface, firstTap, 160, 110);
+
+    const secondTap = nextPointerId();
+    fireEvent.pointerDown(surface, touchOptions(secondTap, 162, 112, 8140));
+    await releasePointer(surface, secondTap, 162, 112);
+
+    const clicks = remotePayloads(sendInput)
+      .map(({ event }) => event)
+      .filter((event): event is Extract<typeof event, { kind: 'click' }> => event.kind === 'click');
+    expect(clicks.map((event) => event.clickCount)).toEqual([1, 2]);
+    expect(stylePx(content.style.width)).toBe(initialWidth);
+    expect(screen.queryByTestId('remote-window-zoom-reset-pill')).toBeNull();
+
+    const zoomOut = pinchMove(surface, 'out');
+    await waitFor(() => {
+      expect(screen.getByTestId('remote-window-zoom-reset-pill')).toBeTruthy();
+    });
+    await releasePair(
+      surface,
+      zoomOut.firstPointerId,
+      zoomOut.secondPointerId,
+      zoomOut.firstEndX,
+      zoomOut.secondEndX,
+      zoomOut.y,
+    );
+
+    const pill = screen.getByTestId('remote-window-zoom-reset-pill');
+    expect(pill.textContent).toContain('复位');
+    fireEvent.click(pill);
+    await waitFor(() => {
+      expect(screen.queryByTestId('remote-window-zoom-reset-pill')).toBeNull();
+      expect(stylePx(content.style.width)).toBe(initialWidth);
+    });
+  });
 });

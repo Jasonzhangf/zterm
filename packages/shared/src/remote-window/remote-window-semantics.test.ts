@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { RemoteWindowStreamTargetManifest } from '../connection/protocol';
 import {
+  applyVideoReceiverPlayoutBuffer,
   buildRemoteWindowAppTargetGroups,
   buildRemoteWindowPreviewSlots,
+  classifyIceCandidateDirectTier,
   isDesktopDisplayTarget,
   resolveDefaultRemoteWindowTarget,
   resolveRemoteTiledViewerCropRect,
@@ -38,6 +40,13 @@ describe('remote window actual source display', () => {
       expect(rect.width / rect.height).toBeCloseTo(sourceWidth / sourceHeight, 6);
     },
   );
+
+  it('supports top vertical alignment without shifting centered left offset', () => {
+    const centered = resolveAspectRect({ width: 412, height: 600 }, { width: 900, height: 900 }, 'fit');
+    const topAligned = resolveAspectRect({ width: 412, height: 600 }, { width: 900, height: 900 }, 'fit', 'top');
+    expect(centered.top).toBeCloseTo(94, 4);
+    expect(topAligned).toEqual({ left: 0, top: 0, width: 412, height: 412 });
+  });
 });
 
 function makeTarget(
@@ -101,12 +110,30 @@ describe('remote-window-semantics', () => {
   });
 
   it('resolves video profile from quality preset, DPR, and surface size', () => {
-    const profile = resolveRemoteWindowVideoProfile('balanced', { width: 1440, height: 900 }, { devicePixelRatio: 2 });
-    expect(profile.maxFrameRateFps).toBe(30);
-    expect(profile.maxCaptureWidth).toBe(3840);
-    expect(profile.maxCaptureHeight).toBe(2160);
-    // Balanced uses 85% of the 22 Mbps 4K/30 reference, scaled to 2880×1800.
-    expect(profile.maxBitrateBps).toBe(11_687_500);
+    const balanced = resolveRemoteWindowVideoProfile('balanced', { width: 1440, height: 900 }, { devicePixelRatio: 2 });
+    expect(balanced.maxFrameRateFps).toBe(30);
+    expect(balanced.maxCaptureWidth).toBe(3840);
+    expect(balanced.maxCaptureHeight).toBe(2160);
+    // Balanced uses 75% of the 22 Mbps 4K/30 reference, scaled to 2880×1800.
+    expect(balanced.maxBitrateBps).toBe(10_312_500);
+
+    const sharp = resolveRemoteWindowVideoProfile('sharp', { width: 1920, height: 1080 }, { devicePixelRatio: 2 });
+    expect(sharp.maxBitrateBps).toBe(22_000_000);
+    expect(sharp.preference).toBe('quality');
+
+    const smooth = resolveRemoteWindowVideoProfile('smooth', { width: 1920, height: 1080 }, { devicePixelRatio: 2 });
+    expect(smooth.maxCaptureWidth).toBeLessThanOrEqual(1920);
+    expect(smooth.maxCaptureHeight).toBeLessThanOrEqual(1080);
+    expect(smooth.maxBitrateBps).toBeLessThanOrEqual(4_000_000);
+    expect(smooth.preference).toBe('smooth');
+
+    const explicit4kOnSmooth = resolveRemoteWindowVideoProfile('smooth', { width: 1920, height: 1080 }, {
+      devicePixelRatio: 2,
+      captureResolution: { width: 3840, height: 2160 },
+      resolutionMode: '2160p',
+    });
+    expect(explicit4kOnSmooth.maxCaptureWidth).toBe(3840);
+    expect(explicit4kOnSmooth.maxCaptureHeight).toBe(2160);
   });
 
   it('atomically computes tiled viewer crop rects and 1:1 preview slots', () => {
@@ -137,5 +164,66 @@ describe('remote-window-semantics', () => {
     expect(preview4[1]).toMatchObject({ targetId: 'b', nx: 0.5, ny: 0, nw: 0.5, nh: 0.5 });
     expect(preview4[2]).toMatchObject({ targetId: 'c', nx: 0, ny: 0.5, nw: 0.5, nh: 0.5 });
     expect(preview4[3]).toMatchObject({ targetId: 'd', nx: 0.5, ny: 0.5, nw: 0.5, nh: 0.5 });
+  });
+
+  it('shrinks playout/jitter buffer on LAN while preserving relay/tailscale buffering', () => {
+    const lanReceiver = { playoutDelayHint: null as number | null, jitterBufferTarget: null as number | null };
+    const relayReceiver = { playoutDelayHint: null as number | null, jitterBufferTarget: null as number | null };
+    const defaultReceiver = { playoutDelayHint: null as number | null, jitterBufferTarget: null as number | null };
+
+    expect(applyVideoReceiverPlayoutBuffer(lanReceiver, 'balanced', 'lan')).toBe(0.01);
+    expect(lanReceiver.playoutDelayHint).toBe(0.01);
+    expect(lanReceiver.jitterBufferTarget).toBe(10);
+
+    expect(applyVideoReceiverPlayoutBuffer(lanReceiver, 'sharp', 'lan')).toBe(0.015);
+    expect(applyVideoReceiverPlayoutBuffer(relayReceiver, 'balanced', 'relay')).toBe(0.055);
+    expect(relayReceiver.jitterBufferTarget).toBe(55);
+
+    expect(applyVideoReceiverPlayoutBuffer(defaultReceiver, 'balanced')).toBe(0.05);
+    expect(defaultReceiver.jitterBufferTarget).toBe(50);
+  });
+
+  it('staggers non-same-subnet ICE candidates behind same-/24 LAN host candidates', () => {
+    expect(
+      classifyIceCandidateDirectTier(
+        'candidate:1 1 udp 2122260223 192.168.99.214 53624 typ host',
+        '192.168.99.120',
+      ),
+    ).toEqual({ tier: 'same-subnet-lan', delayMs: 0, ip: '192.168.99.214' });
+
+    expect(
+      classifyIceCandidateDirectTier(
+        'candidate:2 1 udp 2122194687 192.168.100.86 50101 typ host',
+        '192.168.99.120',
+      ),
+    ).toEqual({ tier: 'other-lan', delayMs: 120, ip: '192.168.100.86' });
+
+    expect(
+      classifyIceCandidateDirectTier(
+        'candidate:3 1 udp 1900000000 100.86.84.63 52272 typ host',
+        '192.168.99.120',
+      ),
+    ).toEqual({ tier: 'tailscale', delayMs: 100, ip: '100.86.84.63' });
+
+    expect(
+      classifyIceCandidateDirectTier(
+        'candidate:3 1 udp 1900000000 100.86.84.63 52272 typ host',
+        null,
+      ),
+    ).toEqual({ tier: 'tailscale', delayMs: 0, ip: '100.86.84.63' });
+
+    expect(
+      classifyIceCandidateDirectTier(
+        'candidate:4 1 udp 1686052607 183.23.150.225 52615 typ srflx raddr 0.0.0.0 rport 52615',
+        '192.168.99.120',
+      ),
+    ).toEqual({ tier: 'srflx', delayMs: 140, ip: '183.23.150.225' });
+
+    expect(
+      classifyIceCandidateDirectTier(
+        'candidate:5 1 udp 41885439 159.75.134.56 54321 typ relay',
+        '192.168.99.120',
+      ),
+    ).toEqual({ tier: 'relay', delayMs: 1200, ip: '159.75.134.56' });
   });
 });

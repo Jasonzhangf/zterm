@@ -90,10 +90,11 @@ describe('useRemoteWindowQuality owner', () => {
     const view = renderHook(({ index, cap }: { index: number; cap: number | null }) => useRemoteWindowQuality({
       activeSessionId: 'session', streamId: 'stream', targetId: String(index), mediaPlan: 'single-focus',
       streamReady: true, qualityStreamActive: true, videoPreference: 'quality', bitrateTier: 'good',
+      maxFrameRateFps: 30,
       workspaceAtlasTargets: targets, target: targets[index], maxBitrateCapBps: cap,
       updateStreamQuality: update, collectStatsRef: { current: null },
     }), { initialProps: { index: 0, cap: null as number | null } });
-    const expected = Math.round(18_700_000 * (800 + 3 * 1920) / (3840 * 2));
+    const expected = Math.round(16_500_000 * (800 + 3 * 1920) / (3840 * 2));
     await waitFor(() => expect(view.result.current.lastAck?.profile.maxBitrateBps).toBe(expected));
     view.rerender({ index: 2, cap: null });
     await waitFor(() => expect(update.mock.lastCall?.[1].targetId).toBe('2'));
@@ -780,5 +781,34 @@ describe('useRemoteWindowQuality adaptive wiring', () => {
       pending[1](null);
       await Promise.resolve();
     });
+  });
+
+  it('tracks adaptiveCause and lastStatsSample without issuing client quality writes when serverManagedAdaptive is true', async () => {
+    vi.useFakeTimers();
+    const updateStreamQuality = vi.fn<Parameters<RemoteWindowQualityUpdater>, ReturnType<RemoteWindowQualityUpdater>>(
+      async (_sessionId, payload) => appliedResult(payload),
+    );
+    const sample = { ...credible(1000), receivedPacketLossRatio: 0.12, framesDropped: 25 };
+    const collectStats = vi.fn(async () => sample);
+    const { result } = renderHook(() => useRemoteWindowQuality({
+      activeSessionId: 'session',
+      streamId: 'stream',
+      targetId: 'target-1',
+      mediaPlan: 'single-focus',
+      streamReady: true,
+      qualityStreamActive: true,
+      videoPreference: 'quality',
+      serverManagedAdaptive: true,
+      updateStreamQuality,
+      collectStatsRef: { current: collectStats },
+    }));
+
+    await flush();
+    expect(updateStreamQuality).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(result.current.lastStatsSample).toEqual(sample);
+    expect(updateStreamQuality).toHaveBeenCalledTimes(1);
   });
 });

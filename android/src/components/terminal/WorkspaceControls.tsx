@@ -1,5 +1,5 @@
 import {
-  createContext, useContext, useLayoutEffect, useMemo, useRef, useState,
+  createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState,
   type ComponentPropsWithRef, type Dispatch, type ReactNode, type SetStateAction,
 } from 'react';
 import { decideRow } from '@zterm/shared';
@@ -12,6 +12,7 @@ import {
 } from '../../lib/remote-window-dual-stream-runtime';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
+import { REMOTE_WINDOW_WORKSPACE_FOCUS_TIMEOUT_MESSAGE } from '../../lib/remote-window-message-chips';
 import { isRemoteWindowInputSupported } from './remote-window-overlay-helpers';
 import type { UseRemoteWindowStreamStarterOptions } from './useRemoteWindowStreamStarter';
 
@@ -22,6 +23,13 @@ const ToolbarRegistration = createContext<Register<Toolbar> | null>(null);
 const DockRegistration = createContext<Register<Dock> | null>(null);
 export const WorkspaceDeckHost = createContext<HTMLDivElement | null>(null);
 const Controls = createContext<{ toolbar: Toolbar | null; dock: Dock | null; setHost: Register<HTMLDivElement>; onLayout: () => void } | null>(null);
+const StreamSettingsBridge = createContext<{
+  hasStreamToolbar: boolean;
+  moreOpen: boolean;
+  orientationLandscape: boolean;
+  onToggleMore: () => void;
+  onToggleOrientation?: () => void;
+} | null>(null);
 const Navigation = createContext<{
   corner: [RemoteWindowCorner | null, Register<RemoteWindowCorner>];
   blocked: boolean;
@@ -36,12 +44,37 @@ export function WorkspaceControlsProvider({ children, onLayout, blocked }: {
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [corner, setCorner] = useState<RemoteWindowCorner | null>(null);
   const selectedWindow = useRef<{ session: string; restore: () => void } | null>(null);
+  const toolbarRef = useRef<Toolbar | null>(null);
+  toolbarRef.current = toolbar;
+  const hasStreamToolbar = Boolean(toolbar);
+  const moreOpen = Boolean(toolbar?.moreOpen);
+  const orientationLandscape = toolbar?.displayOrientation === 'landscape'
+    || (toolbar?.displayOrientation !== 'portrait' && typeof window !== 'undefined' && window.innerWidth > window.innerHeight);
+  const hasOrientationToggle = Boolean(toolbar?.onToggleOrientation);
+  const onToggleMore = useCallback(() => {
+    toolbarRef.current?.onToggleMore?.();
+  }, []);
+  const onToggleOrientation = useCallback(() => {
+    toolbarRef.current?.onToggleOrientation?.();
+  }, []);
+  const streamSettingsBridge = useMemo(
+    () => ({
+      hasStreamToolbar,
+      moreOpen,
+      orientationLandscape,
+      onToggleMore,
+      onToggleOrientation: hasOrientationToggle ? onToggleOrientation : undefined,
+    }),
+    [hasOrientationToggle, hasStreamToolbar, moreOpen, onToggleMore, onToggleOrientation, orientationLandscape],
+  );
   const navigation = useMemo(() => ({ corner: [corner, setCorner] as [typeof corner, typeof setCorner], blocked, selectedWindow }), [corner, blocked]);
   return <Navigation.Provider value={navigation}>
     <ToolbarRegistration.Provider value={setToolbar}>
       <DockRegistration.Provider value={setDock}>
         <WorkspaceDeckHost.Provider value={host}>
-          <Controls.Provider value={{ toolbar, dock, setHost, onLayout }}>{children}</Controls.Provider>
+          <StreamSettingsBridge.Provider value={streamSettingsBridge}>
+            <Controls.Provider value={{ toolbar, dock, setHost, onLayout }}>{children}</Controls.Provider>
+          </StreamSettingsBridge.Provider>
         </WorkspaceDeckHost.Provider>
       </DockRegistration.Provider>
     </ToolbarRegistration.Provider>
@@ -50,14 +83,75 @@ export function WorkspaceControlsProvider({ children, onLayout, blocked }: {
 
 export const useWorkspaceNavigation = () => useContext(Navigation);
 
+export function useWorkspaceStreamSettingsBridge() {
+  const bridge = useContext(StreamSettingsBridge);
+  return bridge ?? {
+    hasStreamToolbar: false,
+    moreOpen: false,
+    orientationLandscape: false,
+    onToggleMore: undefined,
+    onToggleOrientation: undefined,
+  };
+}
+
+const RECOVERABLE_FOCUS_REASONS = new Set([
+  'stream_not_found',
+  'workspace_membership_requires_start_v2',
+  'display_switch_requires_start_v2',
+  'workspace_action_denied',
+  'workspace_placement_pending',
+  'workspace_focus_failed',
+  'window_focus_failed',
+]);
+
+// @table:decisions object=RemoteWindowOverlay module=workspace-controls
+const WORKSPACE_FOCUS_ERROR_ACTION_ROWS = [
+  { recoverable: true, reason: 'stream_not_found', action: 'recover-stream' },
+  { recoverable: true, reason: 'workspace_membership_requires_start_v2', action: 'recover-stream' },
+  { recoverable: true, reason: 'display_switch_requires_start_v2', action: 'recover-stream' },
+  { recoverable: true, reason: 'workspace_action_denied', action: 'recover-stream' },
+  { recoverable: true, reason: 'workspace_placement_pending', action: 'recover-stream' },
+  { recoverable: true, reason: 'workspace_focus_failed', action: 'recover-stream' },
+  { recoverable: true, reason: 'window_focus_failed', action: 'recover-stream' },
+  { recoverable: true, reason: 'focus_timeout', action: 'recover-stream' },
+  { recoverable: true, reason: 'transport_not_ready', action: 'recover-stream' },
+  { recoverable: false, reason: null, action: 'report-error' },
+] as const;
+
+export function decideWorkspaceFocusErrorAction(error: unknown): 'recover-stream' | 'report-error' {
+  const rawReason = typeof error === 'object' && error !== null && 'focusSwitchReason' in error
+    ? String((error as { focusSwitchReason?: unknown }).focusSwitchReason ?? '')
+    : '';
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  const classifiedReason = RECOVERABLE_FOCUS_REASONS.has(rawReason)
+    ? rawReason
+    : !rawReason && message.includes(REMOTE_WINDOW_WORKSPACE_FOCUS_TIMEOUT_MESSAGE)
+      ? 'focus_timeout'
+      : !rawReason && message.includes('requires an open daemon connection')
+        ? 'transport_not_ready'
+        : rawReason;
+  const recoverable = Boolean(classifiedReason && (
+    RECOVERABLE_FOCUS_REASONS.has(classifiedReason)
+    || classifiedReason === 'focus_timeout'
+    || classifiedReason === 'transport_not_ready'
+  ));
+  return decideRow(
+    WORKSPACE_FOCUS_ERROR_ACTION_ROWS,
+    row => row.recoverable === recoverable && (row.reason === null || row.reason === classifiedReason),
+  ).action;
+}
+
 // Focus is exclusive across all receivers on one host. The selected atlas tile
 // still needs fresh host focus after a separate browser takes the connection.
 export function useWorkspaceFocus(facts: FocusFacts & {
   split: boolean; decoded: boolean; update?: UseRemoteWindowStreamStarterOptions['updateFocus'];
   atlasTarget?: RemoteWindowStreamTargetManifest; setFocus: Dispatch<SetStateAction<RemoteWindowDualStreamState>>;
+  transportReady?: boolean;
+  appForegroundActive?: boolean;
+  onRecoverStream?: (streamId: string, target: RemoteWindowStreamTargetManifest) => boolean;
 }) {
   const owner = useWorkspaceNavigation()?.selectedWindow;
-  const { state, session, decoded, update } = facts;
+  const { state, session, decoded, update, onRecoverStream } = facts;
   const grant = decideWorkspaceFocus(facts);
   const split = owner && facts.workspace && facts.split && !facts.candidate;
   const target = split && state.phase === 'targetLocked' && state.streamStarted && !state.streamHandoff
@@ -69,8 +163,8 @@ export function useWorkspaceFocus(facts: FocusFacts & {
   const identity = useMemo(() => ({ selected }), [selected, session, facts.workspaceSlotId, target?.streamTargetId, video?.pid, video?.windowId]);
   const [receipt, setReceipt] = useState<{ identity: typeof identity; error?: string }>();
   const focus = grant.request ? facts.focus : null;
-  const latest = useRef({ target, update, focus });
-  useLayoutEffect(() => { latest.current = { target, update, focus }; });
+  const latest = useRef({ target, update, focus, onRecoverStream });
+  useLayoutEffect(() => { latest.current = { target, update, focus, onRecoverStream }; });
   const setFocus = facts.setFocus;
   useLayoutEffect(() => {
     if (!owner || !identity.selected || !session) return;
@@ -97,8 +191,16 @@ export function useWorkspaceFocus(facts: FocusFacts & {
         });
         setReceipt({ identity });
       }, error => {
-        if (owner.current === registration && request === revision)
-          setReceipt({ identity, error: error instanceof Error ? error.message : String(error) });
+        if (owner.current !== registration || request !== revision) return;
+        const recoveryTarget = latest.current.target;
+        if (
+          decideWorkspaceFocusErrorAction(error) === 'recover-stream'
+          && recoveryTarget
+          && latest.current.onRecoverStream?.(streamId, recoveryTarget)
+        ) {
+          return;
+        }
+        setReceipt({ identity, error: error instanceof Error ? error.message : String(error) });
       });
     } };
     owner.current = registration;
@@ -109,6 +211,23 @@ export function useWorkspaceFocus(facts: FocusFacts & {
     if (!owner || !session || !stream || !decoded || grant.input || grant.request) return;
     if (owner.current?.session === session) owner.current.restore();
   }, [owner, session, stream, decoded]);
+  const prevResumeSignalRef = useRef({
+    transportReady: facts.transportReady,
+    appForegroundActive: facts.appForegroundActive,
+  });
+  useLayoutEffect(() => {
+    const prev = prevResumeSignalRef.current;
+    prevResumeSignalRef.current = {
+      transportReady: facts.transportReady,
+      appForegroundActive: facts.appForegroundActive,
+    };
+    const transportBecameReady = Boolean(facts.transportReady && prev.transportReady === false);
+    const appBecameForeground = Boolean(facts.appForegroundActive && prev.appForegroundActive === false);
+    if (!owner || (!transportBecameReady && !appBecameForeground)) return;
+    if (receipt?.identity === identity && receipt.error && owner.current?.session === session) {
+      owner.current?.restore();
+    }
+  }, [facts.appForegroundActive, facts.transportReady, identity, owner, receipt, session]);
   const current = receipt?.identity === identity ? receipt : undefined;
   return { ...grant, request: grant.request && !requiresFocus,
     input: grant.input && (!requiresFocus || (!!current && !current.error)), error: current?.error };
@@ -131,9 +250,22 @@ export function WorkspaceDockBinding(props: Dock) {
   return null;
 }
 
+// @table:decisions object=WorkspaceBack module=workspace-controls
+const WORKSPACE_BACK = [
+  { editing: true, corner: null, action: 'editor' },
+  { editing: false, corner: true, action: 'dismiss' },
+  { editing: false, corner: false, action: 'exit' },
+] as const;
+
+export function decideWorkspaceBack(editing: boolean, corner: boolean) {
+  return decideRow(WORKSPACE_BACK, row => row.editing === editing
+    && (row.corner === null || row.corner === corner)).action;
+}
+
 export function WorkspaceControls() {
   const controls = useContext(Controls);
-  const blocked = useWorkspaceNavigation()?.blocked;
+  const navigation = useWorkspaceNavigation();
+  const blocked = navigation?.blocked;
   const root = useRef<HTMLDivElement>(null);
   const setHost = controls?.setHost;
   const hasToolbar = Boolean(controls?.toolbar);

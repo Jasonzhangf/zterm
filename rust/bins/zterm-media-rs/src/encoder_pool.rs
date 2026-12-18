@@ -14,9 +14,12 @@ pub(crate) const MIN_ENCODER_BITRATE_BPS: u32 = 500_000;
 /// Sentinel `target_pid` for the unified rectangular multi-APP / multi-window Stage Atlas encoder.
 pub(crate) const STAGE_ATLAS_PID: i32 = -1;
 const DEFAULT_HOST_MAX_UPLINK_MBPS: u32 = 100;
-/// Default concurrent distinct hardware encoders per Host (e.g. 1x 4K desktop + 3x distinct APPs).
+/// Default concurrent distinct hardware encoders per Host (e.g. 1x 4K desktop + 7x distinct APPs on macOS/Windows).
 /// Clients watching the SAME target/APP ALWAYS share 1 push encoder (unlimited subscribers).
+#[cfg(target_os = "linux")]
 const DEFAULT_HOST_MAX_ENCODERS: usize = 4;
+#[cfg(not(target_os = "linux"))]
+const DEFAULT_HOST_MAX_ENCODERS: usize = 8;
 
 pub(crate) fn host_max_encoders() -> usize {
     std::env::var("ZTERM_MAX_ENCODERS")
@@ -116,11 +119,74 @@ pub(crate) fn host_max_uplink_bps() -> u32 {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum EncoderQualityLane {
+    Sharp,
+    Balanced,
+    Smooth,
+}
+
+#[derive(Clone)]
+struct QualityLaneRule {
+    relay_only: Option<bool>,
+    is_smooth: Option<bool>,
+    bitrate_range: Option<std::ops::RangeInclusive<u32>>,
+    lane: EncoderQualityLane,
+}
+
+// @table:decisions object=HardwareEncoder module=encoder_pool
+const ENCODER_QUALITY_LANE_RULES: &[QualityLaneRule] = &[
+    QualityLaneRule {
+        relay_only: Some(true),
+        is_smooth: None,
+        bitrate_range: None,
+        lane: EncoderQualityLane::Smooth,
+    },
+    QualityLaneRule {
+        relay_only: Some(false),
+        is_smooth: Some(true),
+        bitrate_range: None,
+        lane: EncoderQualityLane::Smooth,
+    },
+    QualityLaneRule {
+        relay_only: Some(false),
+        is_smooth: Some(false),
+        bitrate_range: Some(18_000_000..=u32::MAX),
+        lane: EncoderQualityLane::Sharp,
+    },
+    QualityLaneRule {
+        relay_only: Some(false),
+        is_smooth: Some(false),
+        bitrate_range: Some(0..=17_999_999),
+        lane: EncoderQualityLane::Balanced,
+    },
+];
+
+pub(crate) fn classify_encoder_quality_lane(
+    relay_only: bool,
+    is_smooth: bool,
+    bitrate_bps: u32,
+) -> EncoderQualityLane {
+    appsdk_table_engine::find_rule(ENCODER_QUALITY_LANE_RULES, |row| {
+        row.relay_only.is_none_or(|v| v == relay_only)
+            && row.is_smooth.is_none_or(|v| v == is_smooth)
+            && row
+                .bitrate_range
+                .as_ref()
+                .is_none_or(|range| range.contains(&bitrate_bps))
+    })
+    .expect("unique quality lane rules")
+    .expect("complete quality lane rules")
+    .lane
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct EncoderKey {
     pub target_pid: i32,
     pub target_window_id: u32,
     pub target_display_id: u32,
     pub codec_id: u8,
+    pub relay_only: bool,
+    pub lane: EncoderQualityLane,
 }
 
 #[derive(Default)]
@@ -169,6 +235,7 @@ pub(crate) struct EncodingDemand {
     pub fps: u32,
     pub gop: u32,
     pub shows_cursor: bool,
+    pub game_mode: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -181,6 +248,68 @@ pub(crate) struct ActiveStagedSlot {
     pub y: f64,
     pub w: f64,
     pub h: f64,
+}
+
+pub(crate) struct AudioSubscriberEntry {
+    pub epoch: u64,
+    pub enabled: Arc<AtomicBool>,
+    pub out_tx: tokio::sync::mpsc::UnboundedSender<serde_json::Value>,
+}
+
+pub(crate) type AudioSubscriberRegistry = Arc<std::sync::Mutex<HashMap<String, AudioSubscriberEntry>>>;
+
+pub(crate) struct AudioSubscriptionGuard {
+    pub stream_id: String,
+    pub epoch: u64,
+    pub registry: AudioSubscriberRegistry,
+}
+
+impl Drop for AudioSubscriptionGuard {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.registry.lock() {
+            if guard.get(&self.stream_id).is_some_and(|e| e.epoch == self.epoch) {
+                guard.remove(&self.stream_id);
+            }
+        }
+    }
+}
+
+pub(crate) fn publish_audio_pcm_to_subscribers(
+    registry: &AudioSubscriberRegistry,
+    pcm: &[i16],
+    sample_rate: u32,
+) {
+    if pcm.is_empty() {
+        return;
+    }
+    let targets: Vec<tokio::sync::mpsc::UnboundedSender<serde_json::Value>> = {
+        let Ok(guard) = registry.lock() else { return; };
+        guard
+            .values()
+            .filter(|entry| entry.enabled.load(Ordering::Relaxed))
+            .map(|entry| entry.out_tx.clone())
+            .collect()
+    };
+    if targets.is_empty() {
+        return;
+    }
+    use base64::Engine;
+    let mut le_bytes = Vec::with_capacity(pcm.len() * 2);
+    for &sample in pcm {
+        le_bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&le_bytes);
+    let msg = serde_json::json!({
+        "type": "remote-audio-data",
+        "payload": {
+            "sampleRate": sample_rate.max(8000),
+            "channels": 1,
+            "dataBase64": b64,
+        }
+    });
+    for tx in targets {
+        let _ = tx.send(msg.clone());
+    }
 }
 
 pub(crate) struct ActiveStreamOwner {
@@ -209,11 +338,14 @@ pub(crate) struct ActiveStreamOwner {
     pub canvas_width: u32,
     pub canvas_height: u32,
     pub is_focused: bool,
+    pub video_paused: bool,
     pub demand: EncodingDemand,
     pub webrtc: Arc<WebRtcStreamSession>,
     pub out_tx: tokio::sync::mpsc::UnboundedSender<serde_json::Value>,
     pub remote_audio_enabled: Arc<AtomicBool>,
-    // Drop the screen before permitting its replacement.
+    pub _audio_subscription: AudioSubscriptionGuard,
+    // Drop order is declaration order: restore every moved APP window before tearing down the virtual display.
+    pub _virtual_app_placements: Vec<crate::virtual_display::VirtualDisplayAppPlacementGuard>,
     pub _virtual_display: Option<(VirtualDisplayLease, crate::virtual_display::VirtualDisplayReservation)>,
 }
 
@@ -246,6 +378,7 @@ pub(crate) struct AppState {
     pub virtual_display_admission: crate::virtual_display::VirtualDisplayAdmission,
     pub input: InputExecutor,
     pub vmic: VirtualMicManager,
+    pub audio_subscribers: AudioSubscriberRegistry,
 }
 
 pub(crate) fn aggregate_encoding_demands(
@@ -260,6 +393,7 @@ pub(crate) fn aggregate_encoding_demands(
                 fps: cur.fps.max(demand.fps),
                 gop: cur.gop.min(demand.gop),
                 shows_cursor: cur.shows_cursor || demand.shows_cursor,
+                game_mode: cur.game_mode || demand.game_mode,
             },
         });
     }
@@ -299,19 +433,60 @@ pub(crate) fn allocate_uplink_budget(
         .collect()
 }
 
+// (relay_only, is_smooth_lane, uplink_over_budget) -> network_constrained
+// @table:decisions object=HardwareEncoder module=encoder_pool
+const STREAM_NETWORK_CONSTRAINED_RULES: &[(bool, bool, bool, bool)] = &[
+    (false, false, false, false),
+    (false, false, true, true),
+    (false, true, false, true),
+    (false, true, true, true),
+    (true, false, false, true),
+    (true, false, true, true),
+    (true, true, false, true),
+    (true, true, true, true),
+];
+
+fn is_stream_network_constrained(
+    relay_only: bool,
+    is_smooth_lane: bool,
+    uplink_over_budget: bool,
+) -> Result<bool, &'static str> {
+    appsdk_table_engine::decide(
+        STREAM_NETWORK_CONSTRAINED_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| (row.0, row.1, row.2) == (relay_only, is_smooth_lane, uplink_over_budget),
+        |row| Ok(row.3),
+    )
+    .map(|plan| plan[0])
+}
+
 pub(crate) fn plan_demands(
     rules: &[crate::encoder_fsm::EncoderTransitionRule],
     streams: impl Iterator<Item = (u64, EncoderKey, EncodingDemand, bool)> + Clone,
+    max_uplink_bps: u32,
 ) -> Result<HashMap<EncoderKey, EncodingDemand>, &'static str> {
     // Count active streams per client so ROI priority throttles unfocused/background
-    // panels (35% bitrate, <= 8fps, longer GOP) while keeping the focused App at full
-    // bitrate and full FPS.
+    // panels (35% bitrate, <= 8fps, longer GOP) ONLY when the network path is constrained
+    // (relay/smooth lane or host uplink over budget). On healthy direct LAN all streams
+    // stay at full bitrate and FPS.
     let mut streams_per_conn: HashMap<u64, usize> = HashMap::new();
-    for (owner, ..) in streams.clone() {
+    let mut peak_bps_by_key: HashMap<EncoderKey, u32> = HashMap::new();
+    for (owner, key, demand, _) in streams.clone() {
         *streams_per_conn.entry(owner).or_insert(0) += 1;
+        peak_bps_by_key
+            .entry(key)
+            .and_modify(|cur| *cur = (*cur).max(demand.bitrate_bps))
+            .or_insert(demand.bitrate_bps);
     }
+    let total_requested_bps: u64 = peak_bps_by_key.values().map(|&bps| bps as u64).sum();
+    let uplink_over_budget = total_requested_bps > max_uplink_bps as u64;
     let mut grouped: HashMap<EncoderKey, Vec<EncodingDemand>> = HashMap::new();
     for (owner, key, demand, is_focused) in streams {
+        let network_constrained = is_stream_network_constrained(
+            key.relay_only,
+            key.lane == EncoderQualityLane::Smooth,
+            uplink_over_budget,
+        )?;
         let fsm_mem =
             crate::encoder_fsm::EncoderMemory::initial(demand.bitrate_bps, demand.fps, demand.gop);
         let plan = crate::encoder_fsm::apply_with(
@@ -320,6 +495,7 @@ pub(crate) fn plan_demands(
             crate::encoder_fsm::EncoderEvent::SubscriberAttached {
                 is_focused,
                 connection_streams: streams_per_conn[&owner],
+                network_constrained,
             },
         )?;
         grouped.entry(key).or_default().push(EncodingDemand {
@@ -327,6 +503,7 @@ pub(crate) fn plan_demands(
             fps: plan.effective_fps,
             gop: plan.effective_gop_sec,
             shows_cursor: demand.shows_cursor,
+            game_mode: demand.game_mode,
         });
     }
     Ok(grouped
@@ -335,25 +512,52 @@ pub(crate) fn plan_demands(
         .collect())
 }
 
+pub(crate) fn effective_subscriber_demand(
+    owner_conn_id: u64,
+    encoder_key: EncoderKey,
+    demand: EncodingDemand,
+    is_focused: bool,
+    video_paused: bool,
+) -> (u64, EncoderKey, EncodingDemand, bool) {
+    if video_paused {
+        (
+            owner_conn_id,
+            encoder_key,
+            EncodingDemand {
+                bitrate_bps: MIN_ENCODER_BITRATE_BPS,
+                fps: 1,
+                gop: demand.gop.max(10),
+                shows_cursor: false,
+                game_mode: false,
+            },
+            false,
+        )
+    } else {
+        (owner_conn_id, encoder_key, demand, is_focused)
+    }
+}
+
 pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
+    let max_uplink_bps = host_max_uplink_bps();
     let raw_by_key = {
         let guard = state.active_streams.lock().await;
         let streams = guard
             .values()
-            .map(|s| (s.owner_conn_id, s.encoder_key, s.demand, s.is_focused));
-        plan_demands(crate::encoder_fsm::ENCODER_TRANSITIONS, streams)
+            .map(|s| effective_subscriber_demand(s.owner_conn_id, s.encoder_key, s.demand, s.is_focused, s.video_paused));
+        plan_demands(crate::encoder_fsm::ENCODER_TRANSITIONS, streams, max_uplink_bps)
     };
     if let Err(reason) = publish_demands(
         raw_by_key,
-        host_max_uplink_bps(),
+        max_uplink_bps,
         &state.shared_encoder_applied,
         &state.shared_encoders,
         |cap, demand| {
-            cap.update_encoding(
+            cap.update_encoding_profile(
                 demand.bitrate_bps,
                 demand.fps,
                 demand.gop,
                 demand.shows_cursor,
+                demand.game_mode,
             );
         },
     )
@@ -367,17 +571,19 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
     }
     // A focus switch need not change the aggregate rate. Refresh the ROI
     // from committed owners even when publish_demands sent no rate update.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         let captures = state.shared_encoders.lock().await.clone();
         let owners = state.active_streams.lock().await;
         for (key, cap) in captures {
             if key.target_pid != crate::workspace_atlas::ATLAS_PID { continue; }
             let mut windows = owners.values()
-                .filter(|s| s.encoder_key == key)
+                .filter(|s| s.encoder_key == key && !s.video_paused)
                 .map(|s| s.focused_window_id);
             if let Some(window) = windows.next() {
-                cap.set_atlas_primary(window, windows.next().is_none());
+                let exclusive = windows.next().is_none();
+                let path_constrained = key.relay_only || key.lane == EncoderQualityLane::Smooth;
+                cap.set_atlas_primary(window, exclusive, path_constrained);
             }
         }
     }
@@ -427,11 +633,22 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
     }
 }
 
+/// Drop `CaptureVtSession` handles off tokio async workers so native
+/// `SCStream.stopCapture()` / VideoToolbox teardown never holds async mutexes
+/// or stalls the async runtime.
+pub(crate) async fn drop_captures_blocking(captures: Vec<Arc<CaptureVtSession>>) {
+    if captures.is_empty() {
+        return;
+    }
+    let _ = tokio::task::spawn_blocking(move || drop(captures)).await;
+}
+
 /// Return whether a shared page still needs its membership refreshed.
 pub(crate) async fn release_stream_resources(mut removed: ActiveStreamOwner, state: &Arc<AppState>) -> bool {
     // Restore an unconfirmed candidate before the first asynchronous close.
     drop(removed.workspace_attempt.take());
     removed.webrtc.close().await;
+    let mut dropped_captures = Vec::new();
     let release = {
         let mut encoders = state.shared_encoders.lock().await;
         if let Some(cap) = encoders.get(&removed.encoder_key) {
@@ -457,7 +674,9 @@ pub(crate) async fn release_stream_resources(mut removed: ActiveStreamOwner, sta
                 Ok(plan.should_stop_capture)
             });
             if decision == Ok(true) {
-                encoders.remove(&removed.encoder_key);
+                if let Some(old_cap) = encoders.remove(&removed.encoder_key) {
+                    dropped_captures.push(old_cap);
+                }
                 state
                     .shared_encoder_applied
                     .lock()
@@ -469,6 +688,7 @@ pub(crate) async fn release_stream_resources(mut removed: ActiveStreamOwner, sta
             Ok(true)
         }
     };
+    drop_captures_blocking(dropped_captures).await;
     match release {
         Ok(_) => reconcile_all_encoders(state).await,
         Err(reason) => tracing::error!(reason, "Encoder release rejected"),
@@ -480,10 +700,28 @@ pub(crate) async fn release_stream_resources(mut removed: ActiveStreamOwner, sta
         );
         state.original_window_bounds.lock().await.remove(&win_key);
     }
+    let has_stage_keys = removed.stage_keys().next().is_some();
+    let had_virtual_display = removed._virtual_display.is_some();
+    removed._virtual_app_placements.clear();
+    drop(removed._virtual_display.take());
+    if had_virtual_display {
+        let any_virtual_active = state
+            .active_streams
+            .lock()
+            .await
+            .values()
+            .any(|s| s._virtual_display.is_some());
+        if !any_virtual_active {
+            let _ = tokio::task::spawn_blocking(move || {
+                crate::virtual_display::recover_orphaned_virtual_display_state(any_virtual_active);
+            })
+            .await;
+        }
+    }
     if state.active_streams.lock().await.is_empty() {
         state.input.release_all();
     }
-    if removed.stage_keys().next().is_some() {
+    if has_stage_keys {
         schedule_desktop_stage_release_if_unused(state).await;
         return release == Ok(false);
     }
@@ -530,6 +768,8 @@ mod tests {
             target_window_id: 0,
             target_display_id: id,
             codec_id: 0,
+            relay_only: false,
+            lane: EncoderQualityLane::Balanced,
         };
         let mut starts = EncoderStarts::default();
         let external = starts.reserve(vec![display(1)], display(3), 2).unwrap();
@@ -551,12 +791,14 @@ mod tests {
             fps: 30,
             gop: 6,
             shows_cursor: true,
+            game_mode: false,
         };
         let phone = EncodingDemand {
             bitrate_bps: 4_000_000,
             fps: 24,
             gop: 3,
             shows_cursor: false,
+            game_mode: false,
         };
         assert_eq!(
             aggregate_encoding_demands([desktop, phone]),
@@ -565,6 +807,7 @@ mod tests {
                 fps: 30,
                 gop: 3,
                 shows_cursor: true,
+                game_mode: false,
             })
         );
         assert_eq!(aggregate_encoding_demands([]), None);
@@ -573,7 +816,7 @@ mod tests {
     #[test]
     fn rejected_reservation_does_not_prune_or_insert() {
         let key = |id| EncoderKey {
-            target_pid: 0, target_window_id: 0, target_display_id: id, codec_id: 0,
+            target_pid: 0, target_window_id: 0, target_display_id: id, codec_id: 0, relay_only: false, lane: EncoderQualityLane::Balanced,
         };
         let mut starts = EncoderStarts::default();
         drop(starts.reserve(vec![], key(1), 0).unwrap());
@@ -585,7 +828,7 @@ mod tests {
     #[test]
     fn conflicting_admission_rules_do_not_mutate_reservations() {
         let key = |id| EncoderKey {
-            target_pid: 0, target_window_id: 0, target_display_id: id, codec_id: 0,
+            target_pid: 0, target_window_id: 0, target_display_id: id, codec_id: 0, relay_only: false, lane: EncoderQualityLane::Balanced,
         };
         let mut starts = EncoderStarts::default();
         let _opening = starts.reserve(vec![], key(1), 2).unwrap();
@@ -635,12 +878,16 @@ mod tests {
             target_window_id: 1,
             target_display_id: 0,
             codec_id: 1,
+            relay_only: false,
+            lane: EncoderQualityLane::Sharp,
         };
         let phone_key = EncoderKey {
             target_pid: 100,
             target_window_id: 1,
             target_display_id: 0,
             codec_id: 0,
+            relay_only: false,
+            lane: EncoderQualityLane::Balanced,
         };
         let mut demands = HashMap::new();
         demands.insert(
@@ -650,6 +897,7 @@ mod tests {
                 fps: 30,
                 gop: 6,
                 shows_cursor: true,
+                game_mode: false,
             },
         );
         demands.insert(
@@ -659,6 +907,7 @@ mod tests {
                 fps: 24,
                 gop: 4,
                 shows_cursor: false,
+                game_mode: false,
             },
         );
 
@@ -677,18 +926,24 @@ mod tests {
             target_window_id: 0,
             target_display_id: 0,
             codec_id: 0,
+            relay_only: false,
+            lane: EncoderQualityLane::Balanced,
         };
         let app_a = EncoderKey {
             target_pid: 100,
             target_window_id: 1,
             target_display_id: 0,
             codec_id: 0,
+            relay_only: false,
+            lane: EncoderQualityLane::Balanced,
         };
         let app_b = EncoderKey {
             target_pid: 200,
             target_window_id: 2,
             target_display_id: 0,
             codec_id: 0,
+            relay_only: false,
+            lane: EncoderQualityLane::Balanced,
         };
         // 1x 4K desktop + 1x APP A active (2/2 budget used):
         let active = vec![desktop_key, app_a];
@@ -700,5 +955,123 @@ mod tests {
         assert_eq!(can_admit_encoder(ADMISSION, &active, app_b, 2), Ok(false));
         // Once APP A or desktop is evicted -> admitted!
         assert_eq!(can_admit_encoder(ADMISSION, &[desktop_key], app_b, 2), Ok(true));
+    }
+
+    #[test]
+    fn audio_subscribers_receive_pcm_only_when_enabled_and_cleanup_by_epoch() {
+        let registry: AudioSubscriberRegistry = Arc::new(std::sync::Mutex::new(HashMap::new()));
+        let (tx_on, mut rx_on) = tokio::sync::mpsc::unbounded_channel();
+        let (tx_off, mut rx_off) = tokio::sync::mpsc::unbounded_channel();
+        let enabled_on = Arc::new(AtomicBool::new(true));
+        let enabled_off = Arc::new(AtomicBool::new(false));
+        {
+            let mut guard = registry.lock().unwrap();
+            guard.insert("s-on".to_string(), AudioSubscriberEntry {
+                epoch: 1,
+                enabled: Arc::clone(&enabled_on),
+                out_tx: tx_on,
+            });
+            guard.insert("s-off".to_string(), AudioSubscriberEntry {
+                epoch: 2,
+                enabled: Arc::clone(&enabled_off),
+                out_tx: tx_off,
+            });
+        }
+        let guard_on = AudioSubscriptionGuard {
+            stream_id: "s-on".to_string(),
+            epoch: 1,
+            registry: Arc::clone(&registry),
+        };
+        publish_audio_pcm_to_subscribers(&registry, &[1000, -1000], 24_000);
+        let msg = rx_on.try_recv().expect("enabled subscriber receives audio");
+        assert_eq!(msg["type"], "remote-audio-data");
+        assert_eq!(msg["payload"]["sampleRate"], 24_000);
+        assert!(rx_off.try_recv().is_err());
+
+        // Replace s-on with epoch 3: dropping old guard(epoch=1) must keep epoch=3 intact.
+        {
+            let (tx_new, _) = tokio::sync::mpsc::unbounded_channel();
+            registry.lock().unwrap().insert("s-on".to_string(), AudioSubscriberEntry {
+                epoch: 3,
+                enabled: Arc::new(AtomicBool::new(true)),
+                out_tx: tx_new,
+            });
+        }
+        drop(guard_on);
+        assert_eq!(registry.lock().unwrap().get("s-on").map(|e| e.epoch), Some(3));
+    }
+
+    #[test]
+    fn paused_subscribers_drop_demand_to_1fps_without_starving_active_subscribers() {
+        let k = EncoderKey { target_pid: 9, target_window_id: 2, target_display_id: 0, codec_id: 0, relay_only: false, lane: EncoderQualityLane::Balanced };
+        let high = EncodingDemand { bitrate_bps: 6_000_000, fps: 30, gop: 2, shows_cursor: true, game_mode: false };
+        let all_paused = vec![
+            effective_subscriber_demand(1, k, high, false, true),
+        ];
+        let planned_paused = plan_demands(crate::encoder_fsm::ENCODER_TRANSITIONS, all_paused.into_iter(), 100_000_000).unwrap();
+        assert_eq!(planned_paused[&k].fps, 1);
+        assert_eq!(planned_paused[&k].bitrate_bps, MIN_ENCODER_BITRATE_BPS);
+
+        let mixed = vec![
+            effective_subscriber_demand(1, k, high, false, true),
+            effective_subscriber_demand(1, k, high, true, false),
+        ];
+        let planned_mixed = plan_demands(crate::encoder_fsm::ENCODER_TRANSITIONS, mixed.into_iter(), 100_000_000).unwrap();
+        assert_eq!(planned_mixed[&k].fps, 30);
+        assert_eq!(planned_mixed[&k].bitrate_bps, 6_000_000);
+    }
+
+    #[test]
+    fn separates_relay_only_and_direct_shared_encoders_for_same_display() {
+        let direct_key = EncoderKey {
+            target_pid: 0,
+            target_window_id: 0,
+            target_display_id: 8,
+            codec_id: 0,
+            relay_only: false,
+            lane: EncoderQualityLane::Sharp,
+        };
+        let smooth_direct_key = EncoderKey {
+            lane: EncoderQualityLane::Smooth,
+            ..direct_key
+        };
+        let relay_key = EncoderKey {
+            relay_only: true,
+            lane: EncoderQualityLane::Smooth,
+            ..direct_key
+        };
+        assert_ne!(direct_key, smooth_direct_key);
+        assert_ne!(direct_key, relay_key);
+        assert_eq!(classify_encoder_quality_lane(false, true, 16_000_000), EncoderQualityLane::Smooth);
+        assert_eq!(classify_encoder_quality_lane(true, false, 22_000_000), EncoderQualityLane::Smooth);
+        assert_eq!(classify_encoder_quality_lane(false, false, 22_000_000), EncoderQualityLane::Sharp);
+        assert_eq!(classify_encoder_quality_lane(false, false, 16_500_000), EncoderQualityLane::Balanced);
+
+        let direct_demand = EncodingDemand {
+            bitrate_bps: 22_000_000,
+            fps: 30,
+            gop: 6,
+            shows_cursor: true,
+            game_mode: false,
+        };
+        let relay_demand = EncodingDemand {
+            bitrate_bps: 2_500_000,
+            fps: 15,
+            gop: 4,
+            shows_cursor: true,
+            game_mode: false,
+        };
+        let planned = plan_demands(
+            crate::encoder_fsm::ENCODER_TRANSITIONS,
+            [
+                effective_subscriber_demand(1, direct_key, direct_demand, true, false),
+                effective_subscriber_demand(2, relay_key, relay_demand, true, false),
+            ]
+            .into_iter(),
+            100_000_000,
+        )
+        .unwrap();
+        assert_eq!(planned[&direct_key].bitrate_bps, 22_000_000);
+        assert_eq!(planned[&relay_key].bitrate_bps, 2_500_000);
     }
 }

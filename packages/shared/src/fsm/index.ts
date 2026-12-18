@@ -12,6 +12,7 @@ export * from './table-engine';
 export * from './chips';
 export * from '../remote-window/network-route-fsm';
 export * from './remote-window-stream-fsm';
+export * from './stream-recovery-table';
 export * from './app-update-ota-fsm';
 export * from './file-transfer-fsm';
 export * from './client-transport-mux-fsm';

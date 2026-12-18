@@ -5,6 +5,7 @@ use crate::skeleton::protocol::{MuxConnectionState, OutboundFrame};
 use crate::operators::pty::PtyManager;
 use crate::operators::public_v1::{v1_router, PublicV1Runtime};
 use crate::operators::remote_window_catalog::{CatalogRequests, RemoteWindowCatalog};
+use crate::operators::windows_unlock::{is_unlock_message, UnlockRequests, WindowsUnlockManager};
 use crate::operators::transfer::{
     options_cors_response, FileDownloadQuery, RemoteTransferQuery, RemoteTransferStatusQuery,
     TransferManager,
@@ -102,6 +103,8 @@ pub(crate) async fn run_relay_mux_peer(
     let mut client_device_id: Option<String> = None;
 
     let mut catalogs = CatalogRequests::default();
+    let unlock_manager = WindowsUnlockManager::new(media.zterm_dir(), media.port());
+    let mut unlock_requests = UnlockRequests::default();
     let send_text = |text: String, tx: &tokio::sync::mpsc::Sender<(String, serde_json::Value)>, pid: &str| {
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
             tx.try_send((pid.to_string(), val)).is_ok()
@@ -113,6 +116,12 @@ pub(crate) async fn run_relay_mux_peer(
     loop {
         tokio::select! {
             wrapped = catalogs.reply() => {
+                if signal_out_tx.send((peer_id.clone(), wrapped)).await.is_err() {
+                    media.close_transport(&mux.transport_id);
+                    return;
+                }
+            }
+            wrapped = unlock_requests.reply() => {
                 if signal_out_tx.send((peer_id.clone(), wrapped)).await.is_err() {
                     media.close_transport(&mux.transport_id);
                     return;
@@ -157,6 +166,10 @@ pub(crate) async fn run_relay_mux_peer(
                             media.close_transport(&mux.transport_id);
                             return;
                         }
+                        continue;
+                    }
+                    if is_unlock_message(inner_type) {
+                        unlock_requests.submit(&unlock_manager, inner_type, inner, lane.channel());
                         continue;
                     }
                     if inner_type == "diagnostics-report-upload" {
@@ -335,6 +348,8 @@ async fn handle_ws_socket(
 ) {
     let (mut write, mut read) = socket.split();
     let mut catalogs = CatalogRequests::default();
+    let unlock_manager = WindowsUnlockManager::new(media.zterm_dir(), media.port());
+    let mut unlock_requests = UnlockRequests::default();
     let mut mux = MuxConnectionState::new(daemon_host_id, Arc::clone(&pty));
     let mut pty_rx = pty.subscribe();
     let (media_tx, mut media_rx) = tokio::sync::mpsc::channel::<serde_json::Value>(128);
@@ -347,6 +362,12 @@ async fn handle_ws_socket(
     loop {
         tokio::select! {
             wrapped = catalogs.reply() => {
+                if write.send(AxumWsMessage::Text(wrapped.to_string())).await.is_err() {
+                    media.close_transport(&mux.transport_id);
+                    return;
+                }
+            }
+            wrapped = unlock_requests.reply() => {
                 if write.send(AxumWsMessage::Text(wrapped.to_string())).await.is_err() {
                     media.close_transport(&mux.transport_id);
                     return;
@@ -390,6 +411,10 @@ async fn handle_ws_socket(
                                         media.close_transport(&mux.transport_id);
                                         return;
                                     }
+                                    continue;
+                                }
+                                if is_unlock_message(inner_type) {
+                                    unlock_requests.submit(&unlock_manager, inner_type, inner, lane.channel());
                                     continue;
                                 }
                                 if inner_type == "diagnostics-report-upload" {

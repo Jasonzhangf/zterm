@@ -48,6 +48,12 @@ pub fn hostname_string() -> String {
 }
 
 fn default_zterm_dir() -> PathBuf {
+    if let Ok(explicit) = env::var("ZTERM_HOME") {
+        let trimmed = explicit.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
     let home = env::var("HOME")
         .ok()
         .filter(|s| !s.trim().is_empty())

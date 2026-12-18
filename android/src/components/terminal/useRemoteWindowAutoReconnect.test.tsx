@@ -155,11 +155,11 @@ it('stops automatic retry after the configured bounded attempts', () => {
     receiverAttached: false, videoHasPlayed: false, onRetryTarget: retry,
   }));
 
-  for (const delay of [100, 500, 1500, 3000, 5000, 120_000]) {
+  for (const delay of [100, 500, 1500, 3000, 5000, 8000, 10_000, 10_000, 120_000]) {
     act(() => vi.advanceTimersByTime(delay));
   }
 
-  expect(retry).toHaveBeenCalledTimes(5);
+  expect(retry).toHaveBeenCalledTimes(8);
 });
 
 it('projects exhausted automatic retries as a manual recovery state', () => {
@@ -174,11 +174,11 @@ it('projects exhausted automatic retries as a manual recovery state', () => {
     receiverAttached: false, videoHasPlayed: false, onRetryTarget: retry,
   }));
 
-  for (const delay of [100, 500, 1500, 3000, 5000]) {
+  for (const delay of [100, 500, 1500, 3000, 5000, 8000, 10_000, 10_000]) {
     act(() => vi.advanceTimersByTime(delay));
   }
 
-  expect(retry).toHaveBeenCalledTimes(5);
+  expect(retry).toHaveBeenCalledTimes(8);
   expect(result.current.silentRetryActive).toBe(false);
   expect(result.current.reconnectStatusText).toBe('自动重连已停止，可手动重试');
 });
@@ -296,4 +296,59 @@ it('keeps the scheduled error retry when the parent supplies a new inline retry 
   act(() => vi.advanceTimersByTime(50));
 
   expect(retry).toHaveBeenCalledTimes(1);
+});
+
+it('probes active stream liveness 1.5s after network change and rebuilds if stalled', async () => {
+  vi.useFakeTimers();
+  const retry = vi.fn();
+  const probeLiveness = vi.fn(async () => false);
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'streaming', streamId: 'live-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  renderHook(() => useRemoteWindowAutoReconnect({
+    state,
+    activeSessionId: 'session',
+    onProbeActiveStreamLiveness: probeLiveness,
+    onRetryTarget: retry,
+  }));
+
+  act(() => {
+    window.dispatchEvent(new Event('online'));
+  });
+  expect(probeLiveness).not.toHaveBeenCalled();
+  await act(async () => {
+    vi.advanceTimersByTime(1500);
+    await Promise.resolve();
+  });
+  expect(probeLiveness).toHaveBeenCalledTimes(1);
+  expect(retry).toHaveBeenCalledWith(
+    { streamTargetId: 'editor' },
+    [],
+    expect.objectContaining({ iceTransportPolicy: 'all', ephemeralSmoothFallback: false }),
+  );
+});
+
+it('triggers 30s direct recovery probe when streaming in FALLBACK_RELAY', () => {
+  vi.useFakeTimers();
+  const retry = vi.fn();
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'streaming', streamId: 'relay-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  renderHook(() => useRemoteWindowAutoReconnect({
+    state,
+    activeSessionId: 'session',
+    activeRoutePathLabel: 'Relay (TURN)',
+    onRetryTarget: retry,
+  }));
+
+  act(() => {
+    vi.advanceTimersByTime(30_000);
+  });
+  expect(retry).toHaveBeenCalledWith(
+    { streamTargetId: 'editor' },
+    [],
+    expect.objectContaining({ iceTransportPolicy: 'all' }),
+  );
 });

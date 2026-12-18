@@ -17,6 +17,7 @@ import type {
   Host,
   PanePlatform,
   PaneSlotDefinition,
+  RemoteWindowStreamTargetManifest,
 } from '@zterm/shared';
 import {
   listSplitTreePaneIds,
@@ -35,11 +36,13 @@ import {
   createRemoteStreamTab,
   createWebTab,
   moveTabToPane,
+  openStandaloneAppPanels,
   renamePaneTab,
   setPaneContentTab,
   splitPaneInDirection,
   syncRemoteTiledPanels,
   togglePaneSplitDirection,
+  updateRemoteStreamTabTarget,
   beginPendingSessionReplacement,
   setLauncherOpen,
   type MacPaneSplitDirection,
@@ -71,6 +74,11 @@ interface MacPaneWorkbenchProps {
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   onOpenFiles?: () => void;
   onOpenConnectionLauncher?: () => void;
+  onToggleConnectionHub?: () => void;
+  connectionHubOpen?: boolean;
+  connectionSummaryLabel?: string;
+  windowFullScreen?: boolean;
+  onSetWindowFullScreen?: (fullScreen: boolean) => void;
 }
 
 
@@ -95,6 +103,11 @@ export function MacPaneWorkbench({
   onBindPaneHost,
   onOpenFiles,
   onOpenConnectionLauncher,
+  onToggleConnectionHub,
+  connectionHubOpen = false,
+  connectionSummaryLabel,
+  windowFullScreen = false,
+  onSetWindowFullScreen,
 }: MacPaneWorkbenchProps) {
   const retainedStreamScopes = useRef(new Set<string>());
   useLayoutEffect(() => {
@@ -125,22 +138,53 @@ export function MacPaneWorkbench({
     });
   }, [setWorkbench]);
   const [requestedZoomedPaneId, setZoomedPaneId] = useState<string | null>(null);
+  const [fullscreenPaneId, setFullscreenPaneId] = useState<string | null>(null);
   const zoomedPaneId = requestedZoomedPaneId === activePaneId ? activePaneId : null;
+  const activeFullscreenPaneId = fullscreenPaneId === activePaneId ? activePaneId : null;
+  const prevWindowFullScreenRef = useRef(windowFullScreen);
   useEffect(() => {
     if (requestedZoomedPaneId !== zoomedPaneId) setZoomedPaneId(null);
-  }, [requestedZoomedPaneId, zoomedPaneId]);
+    if (fullscreenPaneId !== activeFullscreenPaneId) setFullscreenPaneId(null);
+  }, [requestedZoomedPaneId, zoomedPaneId, fullscreenPaneId, activeFullscreenPaneId]);
+  useEffect(() => {
+    if (prevWindowFullScreenRef.current && !windowFullScreen && fullscreenPaneId !== null) {
+      setFullscreenPaneId(null);
+      setZoomedPaneId(null);
+    }
+    prevWindowFullScreenRef.current = windowFullScreen;
+  }, [windowFullScreen, fullscreenPaneId]);
   const handleTogglePaneZoom = useCallback((paneId: string) => {
     handleActivatePane(paneId);
+    setFullscreenPaneId(null);
     setZoomedPaneId((current) => current === paneId ? null : paneId);
   }, [handleActivatePane]);
+  const handleTogglePaneFullscreen = useCallback((paneId: string) => {
+    if (fullscreenPaneId === paneId) {
+      setFullscreenPaneId(null);
+      setZoomedPaneId(null);
+      onSetWindowFullScreen?.(false);
+      return;
+    }
+    handleActivatePane(paneId);
+    setFullscreenPaneId(paneId);
+    setZoomedPaneId(paneId);
+    onSetWindowFullScreen?.(true);
+  }, [fullscreenPaneId, handleActivatePane, onSetWindowFullScreen]);
   useEffect(() => {
-    if (!zoomedPaneId) return;
+    if (!zoomedPaneId && !activeFullscreenPaneId) return;
     const restoreOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) setZoomedPaneId(null);
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        const wasFullscreen = activeFullscreenPaneId !== null;
+        setZoomedPaneId(null);
+        setFullscreenPaneId(null);
+        if (wasFullscreen) {
+          onSetWindowFullScreen?.(false);
+        }
+      }
     };
     window.addEventListener('keydown', restoreOnEscape);
     return () => window.removeEventListener('keydown', restoreOnEscape);
-  }, [zoomedPaneId]);
+  }, [zoomedPaneId, activeFullscreenPaneId, onSetWindowFullScreen]);
   const [contextMenu, setContextMenu] = useState<MacPaneContextMenuState | null>(null);
   const [dragSession, setDragSession] = useState<{ sourcePaneId: string; sourceTabId: string } | null>(null);
   const [dropPreview, setDropPreview] = useState<{ targetPaneId: string; zone: PaneDropZone } | null>(null);
@@ -261,6 +305,43 @@ export function MacPaneWorkbench({
     setWorkbench((prev) => renamePaneTab(prev, paneId, tabId, title));
   }, [setWorkbench]);
 
+  const handleRemoteStreamTargetChange = useCallback((
+    paneId: string,
+    tabId: string,
+    info: { targetId: string; isolation?: 'merged' | 'standalone'; selectedTargetIds?: string[] },
+  ) => {
+    setWorkbench((prev) => updateRemoteStreamTabTarget(prev, paneId, tabId, info));
+  }, [setWorkbench]);
+
+  const handleOpenStandaloneAppPanels = useCallback((
+    paneId: string,
+    tabId: string,
+    apps: ReadonlyArray<{ targetId: string; title: string }>,
+  ) => {
+    setWorkbench((prev) => openStandaloneAppPanels(prev, paneId, tabId, apps));
+  }, [setWorkbench]);
+
+  const handleDetachPanelStandaloneApp = useCallback((
+    paneId: string,
+    tabId: string,
+    target: RemoteWindowStreamTargetManifest,
+  ) => {
+    const label = target.videoTarget.ownerName?.trim() || target.videoTarget.title?.trim() || target.streamTargetId;
+    setWorkbench((prev) => {
+      const pane = prev.workspace.panes.find((p) => p.id === paneId);
+      const tab = pane?.tabs.find((t) => t.id === tabId);
+      const hostPrefix = tab?.draftTarget?.name?.trim() || tab?.draftTarget?.bridgeHost?.trim() || '';
+      const nextTitle = hostPrefix ? `${hostPrefix} · ${label}` : label;
+      return updateRemoteStreamTabTarget(prev, paneId, tabId, {
+        targetId: target.streamTargetId,
+        isolation: 'standalone',
+        selectedTargetIds: [target.streamTargetId],
+        title: nextTitle,
+        detachSource: true,
+      });
+    });
+  }, [setWorkbench]);
+
   const handleRemoteTiledSlotsChange = useCallback((
     paneId: string,
     tabId: string,
@@ -312,7 +393,13 @@ export function MacPaneWorkbench({
             p.id === paneId
               ? {
                   ...p,
-                  tabs: p.tabs.map((t) => (t.id === tabId ? { ...t, title: label, remoteStreamSlot: slot } : t)),
+                  tabs: p.tabs.map((t) => (t.id === tabId ? {
+                    ...t,
+                    title: label,
+                    remoteStreamSlot: slot,
+                    remoteStreamTargetId: slot.targetId,
+                    remoteStreamIsolation: 'merged',
+                  } : t)),
                 }
               : p,
           ),
@@ -519,15 +606,20 @@ export function MacPaneWorkbench({
         onSelectPaneContent={handleSelectPaneContent}
         onSplitPane={handleSplitPaneDirect}
         onTogglePaneZoom={handleTogglePaneZoom}
+        onTogglePaneFullscreen={handleTogglePaneFullscreen}
         zoomed={zoomedPaneId === pane.id}
+        paneFullscreen={activeFullscreenPaneId === pane.id}
         onOpenFiles={onOpenFiles}
         pausedTabIds={pausedTabIds}
         onResumePausedTab={onResumePausedTab}
         onBindPaneHost={onBindPaneHost}
         onAutoTitleTab={handleAutoTitleTab}
+        onRemoteStreamTargetChange={handleRemoteStreamTargetChange}
         onRemoteTiledSlotsChange={handleRemoteTiledSlotsChange}
         onToggleSplitDirection={handleToggleSplitDirection}
         onOpenDedicatedStreamTab={handleOpenDedicatedStreamTab}
+        onOpenStandaloneAppPanels={handleOpenStandaloneAppPanels}
+        onDetachPanelStandaloneApp={handleDetachPanelStandaloneApp}
         onAssignPanelAppTarget={handleAssignPanelAppTarget}
         renamingTab={renamingPaneTab}
         onRenamingTabTitleChange={(title) => setRenamingPaneTab((prev) => (prev ? { ...prev, title } : null))}
@@ -654,32 +746,42 @@ export function MacPaneWorkbench({
             <MinimalIcon name="folder" /><span className="mac-action-label">文件</span>
           </button>
         )}
-        <nav className="mac-compact-panes" aria-label="Workspace panes">
-          {panes.map((pane, index) => {
-            const active = pane.id === activePaneId;
-            const tab = pane.tabs.find(tab => tab.id === pane.activeTabId);
-            const title = tab?.remoteStreamSlot?.title || tab?.title || 'New Tab';
-            return (
-              <button
-                key={pane.id}
-                ref={active ? activeShortcut : undefined}
-                className="mac-secondary-button"
-                type="button"
-                title={title}
-                data-testid={`mac-narrow-pane-${pane.id}`}
-                aria-pressed={active}
-                onClick={() => handleActivatePane(active ? recentPanes.current[1] ?? pane.id : pane.id)}
-              >
-                P{paneIndexLookup.get(pane.id) ?? index + 1}
-                <span>{title}</span>
-              </button>
-            );
-          })}
-        </nav>
-        {onOpenConnectionLauncher && (
-          <button className="mac-primary-button" type="button" aria-label="打开连接" title="打开连接"
-            onClick={onOpenConnectionLauncher}>
-            <MinimalIcon name="terminal" /><span className="mac-action-label">连接</span>
+        {panes.length > 1 ? (
+          <nav className="mac-compact-panes" aria-label="Workspace panes">
+            {panes.map((pane, index) => {
+              const active = pane.id === activePaneId;
+              const tab = pane.tabs.find(tab => tab.id === pane.activeTabId);
+              const title = tab?.remoteStreamSlot?.title || tab?.title || 'New Tab';
+              return (
+                <button
+                  key={pane.id}
+                  ref={active ? activeShortcut : undefined}
+                  className="mac-secondary-button"
+                  type="button"
+                  title={title}
+                  data-testid={`mac-narrow-pane-${pane.id}`}
+                  aria-pressed={active}
+                  onClick={() => handleActivatePane(active ? recentPanes.current[1] ?? pane.id : pane.id)}
+                >
+                  P{paneIndexLookup.get(pane.id) ?? index + 1}
+                  <span>{title}</span>
+                </button>
+              );
+            })}
+          </nav>
+        ) : null}
+        {(onToggleConnectionHub || onOpenConnectionLauncher) && (
+          <button
+            className="mac-primary-button"
+            type="button"
+            data-testid="mac-open-connection-hub"
+            aria-label="打开连接"
+            aria-expanded={onToggleConnectionHub ? connectionHubOpen : undefined}
+            title="本地屏幕、连接与布局同步"
+            onClick={onToggleConnectionHub ?? onOpenConnectionLauncher}
+          >
+            <MinimalIcon name="terminal" />
+            <span className="mac-action-label">{connectionSummaryLabel || '连接'}</span>
           </button>
         )}
       </footer>
@@ -694,19 +796,6 @@ export function MacPaneWorkbench({
           }}
           role="menu"
         >
-          <button type="button" role="menuitem" data-testid="mac-pane-split-up" onClick={() => handleSplitContextPane('up')}>
-            向上分屏 (Split Up)
-          </button>
-          <button type="button" role="menuitem" data-testid="mac-pane-split-down" onClick={() => handleSplitContextPane('down')}>
-            向下分屏 (Split Down)
-          </button>
-          <button type="button" role="menuitem" data-testid="mac-pane-split-left" onClick={() => handleSplitContextPane('left')}>
-            向左分屏 (Split Left)
-          </button>
-          <button type="button" role="menuitem" data-testid="mac-pane-split-right" onClick={() => handleSplitContextPane('right')}>
-            向右分屏 (Split Right)
-          </button>
-          <div style={{ height: 1, background: 'rgba(255,255,255,0.1)', margin: '4px 0' }} />
           <button
             type="button"
             role="menuitem"

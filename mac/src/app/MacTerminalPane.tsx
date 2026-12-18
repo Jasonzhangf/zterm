@@ -4,6 +4,7 @@ import {
   DEFAULT_BRIDGE_PORT,
   MacTerminalView,
   PaneTabs,
+  decideRow,
   isDesktopDisplayTarget,
   supportsRemoteWindowHost,
   type BridgeSettings,
@@ -11,6 +12,7 @@ import {
   type PanePlatform,
   type PaneProfile,
   type PaneTabDescriptor,
+  type RemoteWindowStreamTargetManifest,
   type WorkspacePane,
 } from '@zterm/shared';
 import {
@@ -21,7 +23,13 @@ import {
   type MacPaneSplitDirection,
   type MacWorkbenchTab,
 } from './workbench';
-import { MacRemoteWindowStage, type MacRemoteTiledSlotProp } from './remote-window/MacRemoteWindowStage';
+import {
+  MacRemoteWindowStage,
+  releaseMacRemoteStreamScope,
+  resolveTargetActiveGroupStatus,
+  type MacPanelTargetMenuState,
+  type MacRemoteTiledSlotProp,
+} from './remote-window/MacRemoteWindowStage';
 import { MacPanelScreenshot, type PanelScreenshotStream } from './MacPanelScreenshot';
 import { useMacRuntimeState, type MacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
 import {
@@ -30,6 +38,29 @@ import {
   resolvePaneDropZone,
   type PaneDropZone,
 } from './workspace/pane-dock-operator';
+
+// @table:decisions module=MacTerminalPane object=MacWorkbench
+export const MAC_PANE_TAB_BAR_VISIBILITY_RULES: readonly {
+  readonly splitVisible: boolean | null;
+  readonly isSoloRemoteStream: boolean | null;
+  readonly showInnerTabBar: boolean;
+}[] = Object.freeze([
+  { splitVisible: true, isSoloRemoteStream: null, showInnerTabBar: false },
+  { splitVisible: false, isSoloRemoteStream: true, showInnerTabBar: false },
+  { splitVisible: false, isSoloRemoteStream: false, showInnerTabBar: true },
+]);
+
+export function resolveMacPaneInnerTabBarVisible(
+  splitVisible: boolean,
+  isSoloRemoteStream: boolean,
+): boolean {
+  return decideRow(
+    MAC_PANE_TAB_BAR_VISIBILITY_RULES,
+    (row) =>
+      (row.splitVisible === null || row.splitVisible === splitVisible)
+      && (row.isSoloRemoteStream === null || row.isSoloRemoteStream === isSoloRemoteStream),
+  ).showInnerTabBar;
+}
 
 export const MAC_TAB_RENAME_KEY_ACTION_TABLE: Readonly<
   Record<string, (actions: { commit: () => void; cancel: () => void }) => void>
@@ -77,15 +108,20 @@ export function MacTerminalPane({
   onSelectPaneContent,
   onSplitPane,
   onTogglePaneZoom,
+  onTogglePaneFullscreen,
   zoomed = false,
+  paneFullscreen = false,
   onOpenFiles,
   pausedTabIds,
   onResumePausedTab,
   onBindPaneHost,
   onAutoTitleTab,
+  onRemoteStreamTargetChange,
   onRemoteTiledSlotsChange,
   onToggleSplitDirection,
   onOpenDedicatedStreamTab,
+  onOpenStandaloneAppPanels,
+  onDetachPanelStandaloneApp,
   onAssignPanelAppTarget,
   renamingTab,
   onRenamingTabTitleChange,
@@ -117,12 +153,19 @@ export function MacTerminalPane({
   onSelectPaneContent: (paneId: string, kind: 'tui' | 'remote-stream' | 'web' | 'local-shell') => void;
   onSplitPane: (paneId: string, direction: MacPaneSplitDirection) => void;
   onTogglePaneZoom?: (paneId: string) => void;
+  onTogglePaneFullscreen?: (paneId: string) => void;
   zoomed?: boolean;
+  paneFullscreen?: boolean;
   onOpenFiles?: () => void;
   pausedTabIds?: ReadonlySet<string>;
   onResumePausedTab?: (tabId: string) => void;
   onBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => boolean | void;
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
+  onRemoteStreamTargetChange?: (
+    paneId: string,
+    tabId: string,
+    info: { targetId: string; isolation?: 'merged' | 'standalone'; selectedTargetIds?: string[] },
+  ) => void;
   onRemoteTiledSlotsChange?: (paneId: string, tabId: string, slots: MacRemoteTiledSlotProp[]) => void;
   onToggleSplitDirection?: (paneId: string) => void;
   onOpenDedicatedStreamTab?: (
@@ -130,6 +173,16 @@ export function MacTerminalPane({
     tabId: string,
     mode: 'desktop' | 'fullscreen-app',
     appTarget?: { targetId: string; title: string },
+  ) => void;
+  onOpenStandaloneAppPanels?: (
+    paneId: string,
+    tabId: string,
+    apps: ReadonlyArray<{ targetId: string; title: string }>,
+  ) => void;
+  onDetachPanelStandaloneApp?: (
+    paneId: string,
+    tabId: string,
+    target: RemoteWindowStreamTargetManifest,
   ) => void;
   onAssignPanelAppTarget?: (paneId: string, tabId: string, slot: MacRemoteTiledSlotProp) => void;
   renamingTab?: { paneId: string; tabId: string; title: string } | null;
@@ -152,6 +205,7 @@ export function MacTerminalPane({
   const runtimeState = useMacRuntimeState(runtimeRegistry, runtimeKey);
   const [tabStep, setTabStep] = useState<ReturnType<typeof stepWorkspaceNewTab>>(TabStep.Type);
   const [choosingWeb, setChoosingWeb] = useState(false);
+  const [switchingHost, setSwitchingHost] = useState(false);
   const [bindError, setBindError] = useState('');
   const pendingBindKind = choosingWeb ? 'web' : tabStep === TabStep.Host ? 'tui' : tabStep === TabStep.StreamHost ? 'remote-stream' : null;
   const returnToTabTypes = () => {
@@ -159,6 +213,57 @@ export function MacTerminalPane({
     setBindError('');
     setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Back));
   };
+  useEffect(() => {
+    setSwitchingHost(false);
+    setTargetMenuOpen(false);
+    setPanelTargetMenuState(null);
+  }, [activeTab?.id]);
+  const [panelTargetMenuState, setPanelTargetMenuState] = useState<MacPanelTargetMenuState | null>(null);
+  const [targetMenuOpen, setTargetMenuOpen] = useState(false);
+  const [mergeAppInMenu, setMergeAppInMenu] = useState(true);
+  const targetMenuRef = useRef<HTMLDivElement | null>(null);
+  const targetSwitcherBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!switchingHost) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setSwitchingHost(false);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [switchingHost]);
+
+  useEffect(() => {
+    if (!targetMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && (targetMenuRef.current?.contains(target) || targetSwitcherBtnRef.current?.contains(target))) {
+        return;
+      }
+      setTargetMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setTargetMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [targetMenuOpen]);
+
+  const handleRequestSwitchHost = useCallback(() => {
+    setBindError('');
+    setTargetMenuOpen(false);
+    setSwitchingHost((prev) => !prev);
+  }, []);
 
   const tabDescriptors: PaneTabDescriptor[] = pane.tabs.map((tab) => ({
     id: tab.id,
@@ -295,7 +400,6 @@ export function MacTerminalPane({
       cleanup();
       if (!dragging) {
         onActivatePane(pane.id);
-        onContextMenuTab(pane.id, activeTab.id, { left: anchorRect.left, top: anchorRect.bottom + 4 });
         return;
       }
       if (currentHit) {
@@ -316,7 +420,8 @@ export function MacTerminalPane({
     window.addEventListener('keydown', onKeyDown, true);
   };
 
-  const hideSoloStreamTabs = activeTab?.kind === 'remote-stream' && pane.tabs.length === 1;
+  const isSoloRemoteStream = activeTab?.kind === 'remote-stream' && pane.tabs.length === 1;
+  const showInnerTabBar = resolveMacPaneInnerTabBarVisible(Boolean(splitVisible), isSoloRemoteStream);
   const canDragActiveTab = Boolean(activeTab);
 
   return (
@@ -363,24 +468,24 @@ export function MacTerminalPane({
           // ignore malformed drag payload
         }
       }}
-      onContextMenu={(e) => {
-        if (e.defaultPrevented) {
-          return;
-        }
-        e.preventDefault();
-        onActivatePane(pane.id);
-        onContextMenuTab(pane.id, activeTab?.id ?? pane.activeTabId ?? '', { left: e.clientX, top: e.clientY });
-      }}
+      onContextMenu={undefined}
     >
-      {activeTab ? (
+      {activeTab || splitVisible || zoomed || paneFullscreen ? (
         <div
           data-testid={`mac-pane-rex-header-${pane.id}`}
           className="mac-pane-heading"
+          style={{ position: 'relative' }}
+          onContextMenu={(event) => {
+            if (!activeTab) return;
+            event.preventDefault();
+            event.stopPropagation();
+            onContextMenuTab(pane.id, activeTab.id, { left: event.clientX, top: event.clientY });
+          }}
         >
           <div
             data-testid={`mac-pane-move-handle-${pane.id}`}
-            title="按住拖拽可移动此面板并预览合并布局；点击打开面板设置"
-            onPointerDown={startPointerPaneDrag}
+            title="按住拖拽可移动此面板并预览合并布局"
+            onPointerDown={activeTab ? startPointerPaneDrag : undefined}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -388,23 +493,326 @@ export function MacTerminalPane({
               minWidth: 0,
               flex: 1,
               height: '100%',
-              cursor: isBeingDragged ? 'grabbing' : 'grab',
+              cursor: activeTab ? (isBeingDragged ? 'grabbing' : 'grab') : 'default',
               fontSize: 11,
               fontWeight: 600,
               touchAction: 'none',
             }}
           >
             <span style={{ opacity: 0.85, fontSize: 12, letterSpacing: '-1px' }}>⋮⋮</span>
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {activeTab.remoteStreamSlot?.title || activeTab.title || 'Panel'}
-            </span>
+            {activeTab?.kind === 'remote-stream' ? (
+              <button
+                ref={targetSwitcherBtnRef}
+                type="button"
+                data-testid={`mac-pane-target-switcher-${pane.id}`}
+                aria-expanded={targetMenuOpen}
+                title="切换此面板的远端显示器或窗口"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setTargetMenuOpen((prev) => {
+                    const next = !prev;
+                    if (next) panelTargetMenuState?.refreshTargets();
+                    return next;
+                  });
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  minWidth: 0,
+                  maxWidth: '100%',
+                  background: targetMenuOpen ? 'rgba(99, 102, 241, 0.18)' : 'transparent',
+                  border: '1px solid transparent',
+                  borderRadius: 5,
+                  color: 'inherit',
+                  padding: '2px 6px',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {activeTab?.remoteStreamSlot?.title || activeTab?.title || `分屏 ${paneIndex}`}
+                </span>
+                <span aria-hidden="true" style={{ opacity: 0.75, fontSize: 10 }}>▾</span>
+              </button>
+            ) : (
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {activeTab?.remoteStreamSlot?.title || activeTab?.title || `分屏 ${paneIndex}`}
+              </span>
+            )}
           </div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+          {targetMenuOpen && activeTab?.kind === 'remote-stream' ? (
+            <div
+              ref={targetMenuRef}
+              data-testid={`mac-pane-target-menu-${pane.id}`}
+              role="menu"
+              aria-label="切换面板串流目标"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => event.stopPropagation()}
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 4px)',
+                left: 8,
+                zIndex: 45,
+                minWidth: 250,
+                maxWidth: 340,
+                maxHeight: 360,
+                overflowY: 'auto',
+                borderRadius: 10,
+                border: '1px solid var(--shell-border, rgba(148, 163, 184, 0.32))',
+                background: 'var(--shell-panelSurface, #161b26)',
+                color: 'var(--shell-panelText, #e2e8f0)',
+                boxShadow: '0 14px 36px rgba(0, 0, 0, 0.45)',
+                padding: 8,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 4px' }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted, #94a3b8)' }}>
+                  面板 {paneIndex} · 切换显示器 / 窗口
+                </span>
+                <button
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid={`mac-pane-target-refresh-${pane.id}`}
+                  onClick={() => panelTargetMenuState?.refreshTargets()}
+                  style={{ minHeight: 22, padding: '0 6px', fontSize: 10 }}
+                >
+                  刷新
+                </button>
+              </div>
+              {panelTargetMenuState && panelTargetMenuState.activeGroups.length > 0 ? (
+                <div
+                  data-testid={`mac-pane-active-groups-${pane.id}`}
+                  style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingBottom: 4, borderBottom: '1px solid rgba(148, 163, 184, 0.16)' }}
+                >
+                  <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted, #94a3b8)', padding: '2px 4px' }}>
+                    正在串流的编码组 ({panelTargetMenuState.activeGroups.length})
+                  </div>
+                  {panelTargetMenuState.activeGroups.map((group) => {
+                    const isAppGroup = group.kind === 'app-group';
+                    return (
+                      <div
+                        key={group.groupId}
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 4,
+                          padding: '5px 6px',
+                          borderRadius: 6,
+                          border: '1px solid rgba(148, 163, 184, 0.22)',
+                          background: 'var(--shell-panelBg, #0f172a)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: 10 }}>
+                          <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {group.title}
+                          </span>
+                          <span style={{ color: 'var(--shell-panelMuted, #94a3b8)', flexShrink: 0 }}>
+                            {group.subscriberCount} 端
+                          </span>
+                        </div>
+                        {isAppGroup && group.members.length > 0 ? (
+                          <div style={{ fontSize: 10, color: 'var(--shell-panelMuted, #94a3b8)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {group.members.map((m) => m.title).join(' · ')}
+                          </div>
+                        ) : null}
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="mac-primary-button"
+                            style={{ flex: 1, fontSize: 10, minHeight: 22, padding: '2px 6px' }}
+                            onClick={() => {
+                              panelTargetMenuState.joinGroup(group);
+                              setTargetMenuOpen(false);
+                            }}
+                          >
+                            {isAppGroup ? '加入组合' : '加入此流'}
+                          </button>
+                          {isAppGroup ? (
+                            <button
+                              type="button"
+                              className="mac-secondary-button"
+                              style={{ fontSize: 10, minHeight: 22, padding: '2px 6px' }}
+                              onClick={() => {
+                                panelTargetMenuState.editGroup(group);
+                                setTargetMenuOpen(false);
+                              }}
+                            >
+                              修改组合
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {panelTargetMenuState && panelTargetMenuState.displays.length > 0 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted, #94a3b8)', padding: '2px 4px' }}>
+                    对端显示器 ({panelTargetMenuState.displays.length})
+                  </div>
+                  {panelTargetMenuState.displays.map((disp) => {
+                    const isCurrent = panelTargetMenuState.activeTarget?.streamTargetId === disp.streamTargetId;
+                    return (
+                      <button
+                        key={disp.streamTargetId}
+                        type="button"
+                        role="menuitem"
+                        data-testid={`mac-pane-target-option-${disp.streamTargetId}`}
+                        className="mac-secondary-button"
+                        onClick={() => {
+                          panelTargetMenuState.selectDisplay(disp);
+                          setTargetMenuOpen(false);
+                        }}
+                        style={{
+                          width: '100%',
+                          justifyContent: 'space-between',
+                          textAlign: 'left',
+                          fontSize: 11,
+                          minHeight: 26,
+                          padding: '3px 8px',
+                          borderColor: isCurrent ? 'var(--shell-accent, #6366f1)' : undefined,
+                        }}
+                      >
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {disp.videoTarget.title || disp.videoTarget.windowId}
+                        </span>
+                        {isCurrent ? <span>✓</span> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {panelTargetMenuState && panelTargetMenuState.appTargets.length > 0 ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 4px', gap: 6 }}>
+                    <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted, #94a3b8)' }}>
+                      对端窗口 ({panelTargetMenuState.appTargets.length})
+                    </span>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, color: 'var(--shell-panelText, #e2e8f0)', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        data-testid={`mac-pane-target-merge-${pane.id}`}
+                        checked={mergeAppInMenu}
+                        onChange={(e) => setMergeAppInMenu(e.currentTarget.checked)}
+                      />
+                      <span>合并一起串流</span>
+                    </label>
+                  </div>
+                  {panelTargetMenuState.appTargets.map((win) => {
+                    const isCurrent = panelTargetMenuState.activeTarget?.streamTargetId === win.streamTargetId;
+                    const winLabel = win.videoTarget.ownerName || win.videoTarget.title || win.videoTarget.windowId;
+                    const winSubTitle = win.videoTarget.title && win.videoTarget.title !== winLabel ? win.videoTarget.title : '';
+                    const activeStatus = resolveTargetActiveGroupStatus(win.streamTargetId, panelTargetMenuState.activeGroups);
+                    return (
+                      <div
+                        key={win.streamTargetId}
+                        style={{ display: 'flex', alignItems: 'center', gap: 4 }}
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          data-testid={`mac-pane-target-option-${win.streamTargetId}`}
+                          className="mac-secondary-button"
+                          onClick={() => {
+                            panelTargetMenuState.selectAppTarget(win, mergeAppInMenu);
+                            setTargetMenuOpen(false);
+                          }}
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            justifyContent: 'space-between',
+                            textAlign: 'left',
+                            fontSize: 11,
+                            minHeight: 26,
+                            padding: '3px 8px',
+                            borderColor: isCurrent ? 'var(--shell-accent, #6366f1)' : undefined,
+                          }}
+                        >
+                          <span style={{ minWidth: 0, flex: 1 }}>
+                            <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {winLabel}
+                            </span>
+                            {winSubTitle ? (
+                              <span style={{ display: 'block', fontSize: 9, color: 'var(--shell-panelMuted, #94a3b8)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {winSubTitle}
+                              </span>
+                            ) : null}
+                          </span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                            {activeStatus.label ? (
+                              <span style={{ fontSize: 9, padding: '1px 4px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7' }}>
+                                {activeStatus.label}
+                              </span>
+                            ) : null}
+                            {isCurrent ? <span>✓</span> : null}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="mac-secondary-button"
+                          title="单独起一路独立串流"
+                          onClick={() => {
+                            panelTargetMenuState.startStandaloneApp(win);
+                            setTargetMenuOpen(false);
+                          }}
+                          style={{ fontSize: 10, minHeight: 26, padding: '0 6px', flexShrink: 0 }}
+                        >
+                          独立流
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {!panelTargetMenuState || (panelTargetMenuState.displays.length === 0 && panelTargetMenuState.appTargets.length === 0) ? (
+                <div style={{ fontSize: 11, color: 'var(--shell-panelMuted, #94a3b8)', padding: '4px 6px' }}>
+                  正在等待对端显示器与窗口列表…
+                </div>
+              ) : null}
+              {hosts.some(supportsRemoteWindowHost) && onBindPaneHost ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mac-secondary-button"
+                  onClick={() => {
+                    setTargetMenuOpen(false);
+                    setSwitchingHost(true);
+                  }}
+                  style={{ width: '100%', fontSize: 11, minHeight: 26, justifyContent: 'center' }}
+                >
+                  换机器…
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            {activeTab?.kind === 'remote-stream' && hosts.some(supportsRemoteWindowHost) && onBindPaneHost ? (
+              <button
+                type="button"
+                data-testid={`mac-pane-switch-host-${pane.id}`}
+                title={switchingHost ? '退出换机器并回到当前画面 (Esc)' : '回退到主机列表重新选择串流机器'}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  handleRequestSwitchHost();
+                }}
+              >
+                {switchingHost ? '退出切换' : '换机器'}
+              </button>
+            ) : null}
             {onTogglePaneZoom ? (
               <button
                 type="button"
+                data-testid={`mac-pane-zoom-${pane.id}`}
                 aria-label={zoomed ? '还原面板' : '放大面板'}
-                title={zoomed ? '还原面板 (Esc)' : '放大面板'}
+                title={zoomed ? '还原分屏 (Esc)' : '在本窗口内单独放大此分屏'}
                 aria-pressed={zoomed}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
@@ -412,7 +820,23 @@ export function MacTerminalPane({
                   onTogglePaneZoom(pane.id);
                 }}
               >
-                {zoomed ? '⊡' : '□'}
+                {zoomed ? '还原' : '放大'}
+              </button>
+            ) : null}
+            {onTogglePaneFullscreen ? (
+              <button
+                type="button"
+                data-testid={`mac-pane-fullscreen-${pane.id}`}
+                aria-label={paneFullscreen ? '退出单屏全屏' : '单格全屏'}
+                title={paneFullscreen ? '退出单格全屏并恢复分屏 (Esc)' : '将此分屏单独全屏铺满当前显示器'}
+                aria-pressed={paneFullscreen}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onTogglePaneFullscreen(pane.id);
+                }}
+              >
+                {paneFullscreen ? '退出全屏' : '单格全屏'}
               </button>
             ) : null}
             <button
@@ -437,21 +861,24 @@ export function MacTerminalPane({
             >
               ⬓
             </button>
-            <button
-              type="button"
-              title="关闭面板"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onCloseTab(pane.id, activeTab.id);
-              }}
-            >
-              ×
-            </button>
+            {activeTab ? (
+              <button
+                type="button"
+                data-testid={`mac-pane-close-${pane.id}`}
+                title="关闭面板"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCloseTab(pane.id, activeTab.id);
+                }}
+              >
+                ×
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}
-      {!hideSoloStreamTabs ? (
+      {showInnerTabBar ? (
         <div
           data-testid={`mac-pane-drag-handle-${pane.id}`}
           onPointerDown={(e) => {
@@ -474,28 +901,28 @@ export function MacTerminalPane({
             onContextMenuTab={(tabId, anchor) => onContextMenuTab(pane.id, tabId, anchor)}
             onRenameTab={(tabId) => onRenameTab(pane.id, tabId)}
           />
-          {renamingTab?.paneId === pane.id ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px', background: '#0f172a', borderBottom: '1px solid rgba(59,130,246,0.35)' }}>
-              <input
-                type="text"
-                autoFocus
-                data-testid={`mac-pane-tab-rename-input-${pane.id}`}
-                value={renamingTab.title}
-                onChange={(e) => onRenamingTabTitleChange?.(e.target.value)}
-                onBlur={() => onCommitRenameTab?.()}
-                onKeyDown={(e) => {
-                  if (Object.prototype.hasOwnProperty.call(MAC_TAB_RENAME_KEY_ACTION_TABLE, e.key)) {
-                    e.preventDefault();
-                    MAC_TAB_RENAME_KEY_ACTION_TABLE[e.key]!({
-                      commit: () => onCommitRenameTab?.(),
-                      cancel: () => onCancelRenameTab?.(),
-                    });
-                  }
-                }}
-                style={{ flex: 1, background: '#1e293b', color: '#f8fafc', border: '1px solid rgba(59,130,246,0.7)', borderRadius: 4, padding: '2px 6px', fontSize: 12 }}
-              />
-            </div>
-          ) : null}
+        </div>
+      ) : null}
+      {renamingTab?.paneId === pane.id ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px', background: 'var(--shell-panelSurface)', borderBottom: '1px solid color-mix(in srgb, var(--shell-panelMuted) 30%, transparent)' }}>
+          <input
+            type="text"
+            autoFocus
+            data-testid={`mac-pane-tab-rename-input-${pane.id}`}
+            value={renamingTab.title}
+            onChange={(e) => onRenamingTabTitleChange?.(e.target.value)}
+            onBlur={() => onCommitRenameTab?.()}
+            onKeyDown={(e) => {
+              if (Object.prototype.hasOwnProperty.call(MAC_TAB_RENAME_KEY_ACTION_TABLE, e.key)) {
+                e.preventDefault();
+                MAC_TAB_RENAME_KEY_ACTION_TABLE[e.key]!({
+                  commit: () => onCommitRenameTab?.(),
+                  cancel: () => onCancelRenameTab?.(),
+                });
+              }
+            }}
+            style={{ flex: 1, background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid var(--shell-panelMuted)', borderRadius: 4, padding: '2px 6px', fontSize: 12 }}
+          />
         </div>
       ) : null}
       {paneDragGhost ? (
@@ -585,12 +1012,12 @@ export function MacTerminalPane({
               width: '100%',
               height: '100%',
               padding: 24,
-              background: '#0b0f17',
-              color: '#e2e8f0',
+              background: 'var(--shell-panelBg)',
+              color: 'var(--shell-panelText)',
             }}
           >
             <div style={{ fontSize: 15, fontWeight: 600 }}>⏸ 已暂停自动恢复 · {activeTab.title}</div>
-            <div style={{ fontSize: 12, color: '#94a3b8' }}>
+            <div style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>
               {activeTab.kind === 'remote-stream' ? '桌面串流未自动建立，点击下方按钮立即连接。' : 'TUI 会话未自动建立，点击下方按钮立即恢复。'}
             </div>
             <button
@@ -603,48 +1030,133 @@ export function MacTerminalPane({
             </button>
           </div>
         ) : activeTab?.kind === 'remote-stream' ? (
-          <MacRemoteWindowStage
-            key={runtimeKey ? buildMacRemoteStreamScope(runtimeKey, activeTab.id) : activeTab.id}
-            open
-            embedded
-            active={isActivePane}
-            persistKey={runtimeKey ? buildMacRemoteStreamScope(runtimeKey, activeTab.id) : undefined}
-            sourcePersistKey={runtimeKey && activeTab.remoteStreamSourceKey
-              ? buildMacRemoteStreamScope(runtimeKey, activeTab.remoteStreamSourceKey)
-              : undefined}
-            slotCrop={activeTab.remoteStreamSlot}
-            dedicatedStreamMode={activeTab.remoteStreamMode}
-            dedicatedTargetId={activeTab.remoteStreamTargetId}
-            thumbHostKey={activeTab.persistedHostId || resolveTabTarget(activeTab, hosts)?.bridgeHost}
-            hostEndpoint={activeTarget}
-            preferBrowserTarget={activeTab.preferredTargetKind === 'browser'}
-            transport={runtimeKey ? runtimeRegistry.getRuntime(runtimeKey) : null}
-            onReconnectTransport={runtimeKey ? () => { runtimeRegistry.reconnectRuntime(runtimeKey); } : undefined}
-            bridgeSettings={bridgeSettings}
-            onTiledSlotsChange={(slots) => onRemoteTiledSlotsChange?.(pane.id, activeTab.id, slots)}
-            onToggleSplitDirection={() => onToggleSplitDirection?.(pane.id)}
-            onOpenDedicatedStreamTab={(mode, appTarget) => onOpenDedicatedStreamTab?.(pane.id, activeTab.id, mode, appTarget)}
-            onAssignPanelAppTarget={(slot) => onAssignPanelAppTarget?.(pane.id, activeTab.id, slot)}
-            onStreamSnapshot={(stream) => setScreenshotStream({ tabId: activeTab.id, stream })}
-            onActiveTargetChange={(target) => {
-              if (!target || !onAutoTitleTab) return;
-              const hostLabel = activeTab.draftTarget?.name?.trim() || activeTab.draftTarget?.bridgeHost?.trim() || 'Remote';
-              const targetLabel = isDesktopDisplayTarget(target)
-                ? (target.videoTarget.title?.trim() || '显示器')
-                : target.videoTarget.kind === 'iterm2-pane'
-                ? (target.videoTarget.title?.trim() || 'Pane')
-                : target.videoTarget.kind === 'app-window'
-                  ? (target.videoTarget.ownerName?.trim() || target.videoTarget.title?.trim() || 'Window')
-                  : (target.videoTarget.title?.trim() || '桌面');
-              const nextTitle = `${hostLabel} · ${targetLabel}`;
-              if (nextTitle !== activeTab.title) {
-                onAutoTitleTab(pane.id, activeTab.id, nextTitle);
-              }
-            }}
-            onOpenFiles={onOpenFiles}
-            onSplitPane={(dir) => onSplitPane(pane.id, dir)}
-            onClose={() => onCloseTab(pane.id, activeTab.id)}
-          />
+          <>
+            <MacRemoteWindowStage
+              key={runtimeKey ? buildMacRemoteStreamScope(runtimeKey, activeTab.id) : activeTab.id}
+              open
+              embedded
+              active={isActivePane && !switchingHost}
+              persistKey={runtimeKey ? buildMacRemoteStreamScope(runtimeKey, activeTab.id) : undefined}
+              sourcePersistKey={runtimeKey && activeTab.remoteStreamSourceKey
+                ? buildMacRemoteStreamScope(runtimeKey, activeTab.remoteStreamSourceKey)
+                : undefined}
+              slotCrop={activeTab.remoteStreamSlot}
+              dedicatedStreamMode={activeTab.remoteStreamMode}
+              dedicatedTargetId={activeTab.remoteStreamTargetId}
+              preferredSelectedTargetIds={activeTab.remoteStreamSelectedTargetIds}
+              thumbHostKey={activeTab.persistedHostId || resolveTabTarget(activeTab, hosts)?.bridgeHost}
+              hostEndpoint={activeTarget}
+              preferBrowserTarget={activeTab.preferredTargetKind === 'browser'}
+              transport={runtimeKey ? runtimeRegistry.getRuntime(runtimeKey) : null}
+              onReconnectTransport={runtimeKey ? () => { runtimeRegistry.reconnectRuntime(runtimeKey); } : undefined}
+              bridgeSettings={bridgeSettings}
+              onRemoteStreamTargetChange={(info) => onRemoteStreamTargetChange?.(pane.id, activeTab.id, info)}
+              onTiledSlotsChange={(slots) => onRemoteTiledSlotsChange?.(pane.id, activeTab.id, slots)}
+              onToggleSplitDirection={() => onToggleSplitDirection?.(pane.id)}
+              onOpenDedicatedStreamTab={(mode, appTarget) => onOpenDedicatedStreamTab?.(pane.id, activeTab.id, mode, appTarget)}
+              onOpenStandaloneAppPanels={(apps) => onOpenStandaloneAppPanels?.(pane.id, activeTab.id, apps)}
+              onDetachPanelStandaloneApp={(target) => onDetachPanelStandaloneApp?.(pane.id, activeTab.id, target)}
+              onAssignPanelAppTarget={(slot) => onAssignPanelAppTarget?.(pane.id, activeTab.id, slot)}
+              onStreamSnapshot={(stream) => setScreenshotStream({ tabId: activeTab.id, stream })}
+              onPanelTargetMenuStateChange={setPanelTargetMenuState}
+              onActiveTargetChange={(target) => {
+                if (!target || !onAutoTitleTab) return;
+                const hostLabel = activeTab.draftTarget?.name?.trim() || activeTab.draftTarget?.bridgeHost?.trim() || 'Remote';
+                const targetLabel = isDesktopDisplayTarget(target)
+                  ? (target.videoTarget.title?.trim() || '显示器')
+                  : target.videoTarget.kind === 'iterm2-pane'
+                  ? (target.videoTarget.title?.trim() || 'Pane')
+                  : target.videoTarget.kind === 'app-window'
+                    ? (target.videoTarget.ownerName?.trim() || target.videoTarget.title?.trim() || 'Window')
+                    : (target.videoTarget.title?.trim() || '桌面');
+                const nextTitle = `${hostLabel} · ${targetLabel}`;
+                if (nextTitle !== activeTab.title) {
+                  onAutoTitleTab(pane.id, activeTab.id, nextTitle);
+                }
+              }}
+              onOpenFiles={onOpenFiles}
+              onSwitchHost={hosts.some(supportsRemoteWindowHost) && onBindPaneHost ? handleRequestSwitchHost : undefined}
+              onSplitPane={(dir) => onSplitPane(pane.id, dir)}
+              onClose={() => onCloseTab(pane.id, activeTab.id)}
+            />
+            {switchingHost ? (
+              <div
+                className="mac-terminal-empty"
+                data-testid={`mac-pane-switch-host-picker-${pane.id}`}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  zIndex: 15,
+                  background: 'var(--shell-panelBg)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'safe center',
+                  gap: 14,
+                  width: '100%',
+                  height: '100%',
+                  padding: 24,
+                  overflowY: 'auto',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', maxWidth: 420 }}>
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid={`mac-pane-switch-host-cancel-${pane.id}`}
+                    onClick={() => setSwitchingHost(false)}
+                    style={{ minHeight: 26, padding: '0 8px', fontSize: 11 }}
+                  >
+                    ← 返回当前画面 (Esc)
+                  </button>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>重新选择机器 · 远程桌面串流</div>
+                </div>
+                <div style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {hosts.filter(supportsRemoteWindowHost).map((host) => (
+                    <button
+                      key={host.id}
+                      type="button"
+                      className="mac-secondary-button"
+                      data-testid={`mac-pane-switch-bind-stream-${host.id}`}
+                      onClick={() => {
+                        try {
+                          const prevScope = activeTab?.kind === 'remote-stream' && runtimeKey
+                            ? buildMacRemoteStreamScope(runtimeKey, activeTab.id)
+                            : null;
+                          const prevHostId = activeTab?.persistedHostId ?? resolveTabTarget(activeTab, hosts)?.bridgeHost;
+                          if (onBindPaneHost?.(pane.id, host, 'remote-stream') === false) return;
+                          if (prevScope && prevHostId !== host.id && prevHostId !== host.bridgeHost) {
+                            releaseMacRemoteStreamScope(prevScope);
+                          }
+                          setSwitchingHost(false);
+                        } catch (error) {
+                          setBindError(error instanceof Error ? error.message : String(error));
+                        }
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        width: '100%',
+                        padding: '10px 12px',
+                        minHeight: 44,
+                        textAlign: 'left',
+                      }}
+                    >
+                      <span style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {host.name || host.bridgeHost}
+                      </span>
+                      <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)', maxWidth: '55%', overflowWrap: 'anywhere' }}>
+                        {host.bridgeHost}:{host.bridgePort}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {bindError && <p role="status">{bindError}</p>}
+              </div>
+            ) : null}
+          </>
         ) : activeTab?.kind === 'web' ? (
           <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: 'var(--shell-panelBg)' }}>
             <form

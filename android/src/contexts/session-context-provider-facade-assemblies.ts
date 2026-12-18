@@ -263,6 +263,7 @@ export function useSessionProviderFacadeAssemblies(
     setRemoteWindowBrowserUserAgent,
     stopRemoteWindowStream,
     closeRemoteWindowStream,
+    unlockRemoteWindowHost,
     sendRemoteWindowInput,
     resizeRemoteWindowTarget,
   } = sessionInteractionRuntime;
@@ -330,6 +331,7 @@ export function useSessionProviderFacadeAssemblies(
     updateRemoteWindowFocus,
     stopRemoteWindowStream,
     closeRemoteWindowStream,
+    unlockRemoteWindowHost,
     sendRemoteWindowInput,
     resizeRemoteWindowTarget,
     updateSessionViewport,
@@ -386,6 +388,7 @@ export function useSessionProviderFacadeAssemblies(
     setActiveBodySubscriptionSuppressed,
     stopRemoteWindowStream,
     closeRemoteWindowStream,
+    unlockRemoteWindowHost,
     switchSession,
     toggleScheduleJob,
     updateSessionViewport,

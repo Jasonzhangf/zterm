@@ -19,8 +19,7 @@ export const styles: Record<string, CSSProperties> = {
     overflow: 'hidden',
     pointerEvents: 'auto',
     borderRadius: 10,
-    background: 'color-mix(in srgb, var(--zterm-panel-bg) 88%, transparent)',
-    backdropFilter: 'blur(6px)',
+    background: 'var(--zterm-panel-bg)',
     padding: 5,
   },
   compositeThumbRow: {
@@ -73,7 +72,6 @@ export const styles: Record<string, CSSProperties> = {
     fontWeight: 900,
     fontSize: 16,
     boxShadow: 'var(--zterm-settings-shadow)',
-    backdropFilter: 'blur(10px)',
     touchAction: 'none',
     userSelect: 'none',
     WebkitUserSelect: 'none',
@@ -98,7 +96,6 @@ export const styles: Record<string, CSSProperties> = {
     background: 'var(--zterm-panel-bg)',
     color: 'var(--zterm-panel-active-text)',
     boxShadow: 'var(--zterm-settings-shadow)',
-    backdropFilter: 'blur(14px)',
   },
   panelHeader: {
     display: 'flex',
@@ -255,7 +252,6 @@ export const styles: Record<string, CSSProperties> = {
     background: 'var(--zterm-panel-bg)',
     border: '1px solid var(--zterm-panel-border)',
     boxShadow: 'var(--zterm-settings-shadow)',
-    backdropFilter: 'blur(12px)',
     pointerEvents: 'none',
     animation: 'zterm-remote-window-shot-pop 160ms ease-out both',
   },
@@ -906,7 +902,7 @@ export const styles: Record<string, CSSProperties> = {
   },
   videoStatus: {
     position: 'relative',
-    zIndex: 1,
+    zIndex: 3,
     fontSize: 14,
     fontWeight: 900,
     background: 'var(--zterm-panel-bg)',
@@ -916,7 +912,7 @@ export const styles: Record<string, CSSProperties> = {
   },
   videoMeta: {
     position: 'relative',
-    zIndex: 1,
+    zIndex: 3,
     maxWidth: '90%',
     overflow: 'hidden',
     textOverflow: 'ellipsis',

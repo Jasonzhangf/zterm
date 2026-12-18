@@ -15,7 +15,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MacAppShell } from './MacAppShell';
+import { MacAppShell, sanitizeRestoredAppTabs } from './MacAppShell';
 import { openConnectionInWorkbench, splitActivePaneRight, createInitialWorkbenchState, type MacWorkbenchState } from './workbench';
 import { buildBridgeServerPresetIdentityId } from '@zterm/shared';
 import {
@@ -220,19 +220,65 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(container.querySelectorAll('[data-testid="pane-stage-frame"]').length).toBe(2);
   });
 
-  it('Split 按钮在 4 panes 时禁用', () => {
+  it('Split 按钮在 4+ panes 时仍保持启用，且恢复布局保留每格目标', () => {
     let state = createInitialWorkbenchState();
     state = openConnectionInWorkbench(state, makeTarget('a'));
     state = splitActivePaneRight(state);
     state = splitActivePaneRight(state);
     state = splitActivePaneRight(state);
-    // 此时 panes=4
+    // 此时 panes=4，允许继续多次分屏
     const { container } = renderShell(state);
     const splitBtn = Array.from(container.querySelectorAll('button')).find(
       (b) => b.textContent && b.textContent.includes('Split'),
     ) as HTMLButtonElement | undefined;
     expect(splitBtn).toBeTruthy();
-    expect(splitBtn!.disabled).toBe(true);
+    expect(splitBtn!.disabled).toBe(false);
+
+    const sanitized = sanitizeRestoredAppTabs([
+      {
+        id: 'app-1',
+        title: 'Studio',
+        workspace: {
+          activePaneId: 'p1',
+          panes: [
+            {
+              id: 'p1',
+              size: 1,
+              activeTabId: 't1',
+              tabs: [{
+                id: 't1',
+                kind: 'remote-stream',
+                title: 'Cell 1',
+                remoteStreamTargetId: 'win-1',
+                remoteStreamIsolation: 'standalone',
+                remoteStreamSelectedTargetIds: ['win-1'],
+                remoteStreamSourceKey: 'missing-primary',
+                remoteStreamMode: 'fullscreen-app',
+                remoteStreamSlot: {
+                  targetId: 'win-1',
+                  pid: 1,
+                  windowId: 10,
+                  nx: 0,
+                  ny: 0,
+                  nw: 0.5,
+                  nh: 1,
+                  origWidth: 800,
+                  origHeight: 600,
+                  title: 'Cell 1',
+                },
+              }],
+            },
+          ],
+        },
+      },
+    ]);
+    const restoredTab = sanitized[0]!.workspace.panes[0]!.tabs[0]!;
+    expect(restoredTab.remoteStreamTargetId).toBe('win-1');
+    expect(restoredTab.remoteStreamIsolation).toBe('standalone');
+    expect(restoredTab.remoteStreamSelectedTargetIds).toEqual(['win-1']);
+    expect(restoredTab.remoteStreamSlot).toBeUndefined();
+    expect(restoredTab.remoteStreamSourceKey).toBeUndefined();
+    expect(restoredTab.remoteStreamMode).toBeUndefined();
   });
 
   it('Split 按钮在 <4 panes 时启用', () => {

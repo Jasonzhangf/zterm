@@ -499,26 +499,44 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
     renameSessionRef.current = renameSession;
   }, [renameSession]);
 
-  const runtimeSessionStructure = useMemo(() => sessions.map((session) => ({
-    id: session.id,
-    hostId: session.hostId,
-    connectionName: session.connectionName,
-    bridgeHost: session.bridgeHost,
-    bridgePort: session.bridgePort,
-    daemonHostId: session.daemonHostId,
-    sessionName: session.sessionName,
-    authToken: session.authToken,
-    autoCommand: session.autoCommand,
-    customName: session.customName,
-    createdAt: session.createdAt,
-  })), [sessionStructureSignature]);
+  // Hidden stream control sessions live in SessionContext alongside TUI tabs;
+  // excluding them lets persisted TUI tabs cold-restore normally on startup.
+  const runtimeSessionStructure = useMemo(
+    () => sessions
+      .filter((session) => session.sessionName !== '__zterm_stream_control__')
+      .map((session) => ({
+        id: session.id,
+        hostId: session.hostId,
+        connectionName: session.connectionName,
+        bridgeHost: session.bridgeHost,
+        bridgePort: session.bridgePort,
+        daemonHostId: session.daemonHostId,
+        sessionName: session.sessionName,
+        authToken: session.authToken,
+        autoCommand: session.autoCommand,
+        customName: session.customName,
+        createdAt: session.createdAt,
+      })),
+    [sessionStructureSignature],
+  );
+  const runtimeTuiActiveSessionId = useMemo(
+    () => (
+      runtimeActiveSessionId
+      && sessions.some(
+        (session) => session.id === runtimeActiveSessionId && session.sessionName !== '__zterm_stream_control__',
+      )
+        ? runtimeActiveSessionId
+        : null
+    ),
+    [runtimeActiveSessionId, sessionStructureSignature],
+  );
 
   useOpenTabRestoreRuntimeSync({
     bridgeSettings,
     hosts,
     hostsLoaded,
     restoreSwitchReason,
-    runtimeActiveSessionId,
+    runtimeActiveSessionId: runtimeTuiActiveSessionId,
     runtimeSessionStructure,
     openTabStateRef,
     restoredTabsHandledRef,

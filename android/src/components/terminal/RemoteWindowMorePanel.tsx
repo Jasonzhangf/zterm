@@ -13,20 +13,63 @@ import {
 import {
   readAutoRemoteAudioEnabled,
   readAutoVirtualMicEnabled,
+  readRemoteWindowGameMode,
+  readRemoteWindowKeyboardMode,
+  readSharedVirtualControlsState,
   readSelectedStageFontTier,
   readStageFontTierConfig,
+  remoteAutoAudioSignalChannel,
+  remoteGameModeSignalChannel,
+  remoteVirtualControlsCommandChannel,
+  remoteVirtualControlsEditingSignalChannel,
+  remoteVirtualControlsSignalChannel,
   REMOTE_WINDOW_STAGE_FONT_TIERS,
   writeAutoRemoteAudioEnabled,
   writeAutoVirtualMicEnabled,
+  writeRemoteWindowGameMode,
+  writeRemoteWindowKeyboardMode,
   writeSelectedStageFontTier,
   writeStageFontTierConfig,
+  type RemoteWindowKeyboardMode,
   type RemoteWindowStageFontTierConfig,
   type RemoteWindowStageFontTierId,
 } from '@zterm/shared';
+import type { ConnectedGamepadSummary } from './useRemoteWindowGamepad';
 import { styles } from './remote-window-overlay-styles';
 import { RemoteWindowIcon } from './remote-window-icons';
 import { AmbientButton, AmbientInput, AmbientSelect } from '../ambient';
 import type { RemoteWindowOrientationPolicy, RemoteWindowResizePolicy } from './remote-window-overlay-helpers';
+
+export interface RemoteWindowNetworkRouteControls {
+  resolvedPath?: string | null;
+  onUseAuto?: () => void;
+  onForceRelay?: () => void;
+  onUseWebSocket?: () => void;
+}
+
+type SettingsCategory = 'all' | 'performance' | 'network' | 'input' | 'display' | 'system';
+
+const SETTINGS_CATEGORIES: ReadonlyArray<{ id: SettingsCategory; label: string }> = [
+  { id: 'all', label: '全部' },
+  { id: 'performance', label: '性能画质' },
+  { id: 'network', label: '网络' },
+  { id: 'input', label: '输入' },
+  { id: 'display', label: '显示声音' },
+  { id: 'system', label: '系统' },
+];
+
+function formatResolvedRouteBadge(resolvedPath?: string | null): string {
+  switch (resolvedPath) {
+    case 'lan': return '直连 (LAN)';
+    case 'ipv4': return 'IPv4 直连';
+    case 'ipv6': return 'IPv6 直连';
+    case 'tailscale': return 'Tailscale';
+    case 'rtc-direct': return 'WebRTC P2P';
+    case 'rtc-relay': return 'WebRTC 中继';
+    case 'ws': return 'WebSocket';
+    default: return '自动探测';
+  }
+}
 
 export interface RemoteWindowMorePanelProps {
   quickTools?: ReactNode;
@@ -65,6 +108,10 @@ export interface RemoteWindowMorePanelProps {
   onVideoCodecChange?: (codec: RemoteWindowVideoCodecPreference) => void;
   onStageRelayout?: () => void;
   onStageFontScaleChange?: (tier: RemoteWindowStageFontTierId, tiers: RemoteWindowStageFontTierConfig) => void;
+  connectedGamepads?: ConnectedGamepadSummary[];
+  onGameModeChange?: (enabled: boolean) => void;
+  networkRouteControls?: RemoteWindowNetworkRouteControls;
+  workspaceMenuActions?: ReactNode;
 }
 
 export function RemoteWindowMorePanel({
@@ -104,12 +151,56 @@ export function RemoteWindowMorePanel({
   onVideoCodecChange,
   onStageRelayout,
   onStageFontScaleChange,
+  connectedGamepads = [],
+  onGameModeChange,
+  networkRouteControls,
+  workspaceMenuActions,
 }: RemoteWindowMorePanelProps) {
+  const [activeCategory, setActiveCategory] = useState<SettingsCategory>('all');
+  const [virtualControlsState, setVirtualControlsState] = useState(() => readSharedVirtualControlsState());
+  const [virtualControlsEditing, setVirtualControlsEditing] = useState(false);
+  useEffect(() => {
+    const unsubState = remoteVirtualControlsSignalChannel.subscribe(setVirtualControlsState);
+    const unsubEdit = remoteVirtualControlsEditingSignalChannel.subscribe(setVirtualControlsEditing);
+    return () => {
+      unsubState();
+      unsubEdit();
+    };
+  }, []);
+  const showSection = (category: Exclude<SettingsCategory, 'all'>) => (
+    activeCategory === 'all' || activeCategory === category
+  );
+  const sectionBoxStyle = {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: 8,
+    paddingTop: 10,
+    marginTop: 4,
+    borderTop: '1px solid var(--zterm-panel-border)',
+  };
+  const sectionTitleStyle = {
+    fontSize: 11,
+    fontWeight: 800,
+    letterSpacing: '0.03em',
+    color: 'var(--zterm-panel-muted)',
+    textTransform: 'uppercase' as const,
+  };
+  const hasNetworkRouteActions = Boolean(
+    networkRouteControls?.onUseAuto
+    || networkRouteControls?.onForceRelay
+    || networkRouteControls?.onUseWebSocket,
+  );
   const [stageTier, setStageTier] = useState<RemoteWindowStageFontTierId>(() => readSelectedStageFontTier());
   const [stageTiers, setStageTiers] = useState<RemoteWindowStageFontTierConfig>(() => readStageFontTierConfig());
   const [draftPreference, setDraftPreference] = useState<RemoteWindowVideoPreference>(qualitySettings.preference);
   const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(() => readAutoVirtualMicEnabled());
   const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
+  useEffect(() => remoteAutoAudioSignalChannel.subscribe(setAutoRemoteAudio), []);
+  const [keyboardMode, setKeyboardMode] = useState<RemoteWindowKeyboardMode>(() =>
+    readRemoteWindowKeyboardMode(),
+  );
+  const [gameMode, setGameMode] = useState<boolean>(() => readRemoteWindowGameMode());
+  useEffect(() => remoteGameModeSignalChannel.subscribe(setGameMode), []);
   const [draftMaxBitrateCapMbps, setDraftMaxBitrateCapMbps] = useState<string | null>(
     qualitySettings.maxBitrateCapMbps === null ? null : String(qualitySettings.maxBitrateCapMbps),
   );
@@ -171,411 +262,640 @@ export function RemoteWindowMorePanel({
           收起
         </AmbientButton>
       </div>
+      <div
+        role="tablist"
+        aria-label="设置分类"
+        data-testid="remote-window-settings-category-bar"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          overflowX: 'auto',
+          scrollbarWidth: 'none',
+          paddingBottom: 4,
+        }}
+      >
+        {SETTINGS_CATEGORIES.map((category) => {
+          const selected = activeCategory === category.id;
+          return (
+            <AmbientButton
+              key={category.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              data-testid={`remote-window-settings-tab-${category.id}`}
+              onClick={() => setActiveCategory(category.id)}
+              style={selected ? styles.headerModeButtonActive : styles.headerModeButton}
+            >
+              {category.label}
+            </AmbientButton>
+          );
+        })}
+      </div>
       {quickTools && (
         <div role="group" aria-label="串流快捷操作" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingBlock: 6 }}>
           {quickTools}
         </div>
       )}
-      {fullscreen ? (
-        <AmbientButton
-          type="button"
-          data-testid="remote-window-fullscreen-display-toggle"
-          onClick={onToggleFullscreenDisplayMode}
-          style={styles.headerButton}
-        >
-          重新匹配远端比例
-        </AmbientButton>
+      {showSection('performance') ? (
+        <section data-testid="remote-window-section-performance" style={sectionBoxStyle}>
+          <div style={sectionTitleStyle}>性能与画质</div>
+          <div style={styles.moreField}>
+            <span>游戏模式（自适应 ≤144Hz）</span>
+            <AmbientButton
+              type="button"
+              data-testid="remote-window-game-mode-toggle"
+              onClick={() => {
+                const next = !gameMode;
+                setGameMode(next);
+                writeRemoteWindowGameMode(next);
+                const nextFps: RemoteWindowQualityMaxFrameRate = next ? 144 : 30;
+                setDraftMaxFrameRateFps(nextFps);
+                onQualityApply({
+                  preference: draftPreference,
+                  maxBitrateCapMbps: draftCapMbps,
+                  maxFrameRateFps: nextFps,
+                });
+                onGameModeChange?.(next);
+              }}
+              style={gameMode ? styles.headerButtonActive : styles.headerButton}
+            >
+              {gameMode ? '已开启（自适应 ≤144Hz）' : '已关闭'}
+            </AmbientButton>
+          </div>
+          <label style={styles.moreField}>
+            <span>串流偏好</span>
+            <AmbientSelect
+              aria-label="远程窗口串流偏好"
+              data-testid="remote-window-video-preference-select"
+              value={draftPreference}
+              onChange={(event) => {
+                const nextPref = event.currentTarget.value as RemoteWindowVideoPreference;
+                setDraftPreference(nextPref);
+                if (capInRange) {
+                  onQualityApply({ preference: nextPref, maxBitrateCapMbps: draftCapMbps, maxFrameRateFps: draftMaxFrameRateFps });
+                }
+              }}
+              style={styles.bitrateSelect}
+            >
+              <option value="quality" style={{ background: '#182230', color: '#f3f6fb' }}>清晰优先</option>
+              <option value="smooth" style={{ background: '#182230', color: '#f3f6fb' }}>流畅优先</option>
+            </AmbientSelect>
+          </label>
+          <label style={styles.moreField}>
+            <span>画质档位</span>
+            <AmbientSelect
+              aria-label="远程窗口画质档位"
+              data-testid="remote-window-bitrate-tier-select"
+              value={bitrateTier}
+              onChange={(event) => {
+                onBitrateTierChange?.(event.currentTarget.value as RemoteWindowBitrateTier);
+              }}
+              style={styles.bitrateSelect}
+            >
+              <option value="ultra-good" style={{ background: '#182230', color: '#f3f6fb' }}>最高质量（4K30=22M）</option>
+              <option value="good" style={{ background: '#182230', color: '#f3f6fb' }}>均衡/自适应（4K30=10M）</option>
+              <option value="ok" style={{ background: '#182230', color: '#f3f6fb' }}>均衡（4K30=10M）</option>
+              <option value="smooth" style={{ background: '#182230', color: '#f3f6fb' }}>流畅/低延迟（4K30=4M）</option>
+            </AmbientSelect>
+          </label>
+          <label style={styles.moreField}>
+            <span>帧率上限</span>
+            <AmbientSelect
+              aria-label="远程窗口帧率上限"
+              data-testid="remote-window-max-frame-rate-select"
+              value={draftMaxFrameRateFps}
+              onChange={(event) => {
+                const nextFps = Number(event.currentTarget.value) as RemoteWindowQualityMaxFrameRate;
+                setDraftMaxFrameRateFps(nextFps);
+                if (capInRange) {
+                  onQualityApply({ preference: draftPreference, maxBitrateCapMbps: draftCapMbps, maxFrameRateFps: nextFps });
+                }
+              }}
+              style={{ ...styles.bitrateSelect, color: '#f3f6fb', background: '#182230' }}
+            >
+              {REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS.map((frameRate) => (
+                <option key={frameRate} value={frameRate} style={{ background: '#182230', color: '#f3f6fb' }}>{`${frameRate} FPS`}</option>
+              ))}
+            </AmbientSelect>
+          </label>
+          <label style={styles.moreField}>
+            <span>总码率上限</span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <AmbientInput
+                aria-label="远程窗口总码率上限 Mbps"
+                data-testid="remote-window-bitrate-cap-input"
+                type="number"
+                min={REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS}
+                max={REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS}
+                step={0.5}
+                value={draftMaxBitrateCapMbps ?? ''}
+                placeholder={draftPreference === 'smooth' ? '1.5 (默认)' : '8 (默认)'}
+                onChange={(event) => {
+                  const raw = event.currentTarget.value;
+                  setDraftMaxBitrateCapMbps(raw);
+                  const trimmed = raw.trim();
+                  if (!trimmed) {
+                    onQualityApply({ preference: draftPreference, maxBitrateCapMbps: null, maxFrameRateFps: draftMaxFrameRateFps });
+                    return;
+                  }
+                  const parsed = Number(trimmed);
+                  if (Number.isFinite(parsed) && parsed >= REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS && parsed <= REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS) {
+                    onQualityApply({ preference: draftPreference, maxBitrateCapMbps: parsed, maxFrameRateFps: draftMaxFrameRateFps });
+                  }
+                }}
+                style={{ width: 96, color: '#f3f6fb', background: '#182230' }}
+              />
+              <span>Mbps</span>
+            </span>
+          </label>
+          {!capInRange ? (
+            <div style={styles.moreDangerHint}>{`请输入 ${REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS}-${REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS} Mbps`}</div>
+          ) : null}
+          <label style={styles.moreField}>
+            <span>视频编码</span>
+            <AmbientSelect
+              aria-label="远程窗口视频编码"
+              data-testid="remote-window-video-codec-select"
+              value={videoCodec}
+              onChange={(event) => {
+                onVideoCodecChange?.(event.currentTarget.value as RemoteWindowVideoCodecPreference);
+              }}
+              style={styles.bitrateSelect}
+            >
+              <option value="auto" style={{ background: '#182230', color: '#f3f6fb' }}>自动（优先 H265/硬件）</option>
+              <option value="h265" style={{ background: '#182230', color: '#f3f6fb' }}>H265 (HEVC)</option>
+              <option value="h264" style={{ background: '#182230', color: '#f3f6fb' }}>H264</option>
+              <option value="vp8" style={{ background: '#182230', color: '#f3f6fb' }}>VP8</option>
+              <option value="av1" style={{ background: '#182230', color: '#f3f6fb' }}>AV1</option>
+              <option value="vp9" style={{ background: '#182230', color: '#f3f6fb' }}>VP9</option>
+            </AmbientSelect>
+          </label>
+          {computedCaptureSummary ? (
+            <div data-testid="remote-window-computed-capture-summary" style={{ fontSize: 11, opacity: 0.78, paddingLeft: 2 }}>
+              {computedCaptureSummary}
+            </div>
+          ) : null}
+          <div style={styles.moreField}>
+            <AmbientButton
+              type="button"
+              data-testid="remote-window-quality-apply"
+              disabled={!dirty || !capInRange}
+              onClick={handleApply}
+              style={styles.headerButton}
+            >
+              应用
+            </AmbientButton>
+            <AmbientButton
+              type="button"
+              data-testid="remote-window-quality-cancel"
+              onClick={handleCancel}
+              style={styles.headerButton}
+            >
+              取消
+            </AmbientButton>
+          </div>
+        </section>
       ) : null}
-      <label style={styles.moreField}>
-        <span>串流偏好</span>
-        <AmbientSelect
-          aria-label="远程窗口串流偏好"
-          data-testid="remote-window-video-preference-select"
-          value={draftPreference}
-          onChange={(event) => {
-            const nextPref = event.currentTarget.value as RemoteWindowVideoPreference;
-            setDraftPreference(nextPref);
-            if (capInRange) {
-              onQualityApply({ preference: nextPref, maxBitrateCapMbps: draftCapMbps, maxFrameRateFps: draftMaxFrameRateFps });
-            }
-          }}
-          style={styles.bitrateSelect}
-        >
-          <option value="quality" style={{ background: '#182230', color: '#f3f6fb' }}>清晰优先</option>
-          <option value="smooth" style={{ background: '#182230', color: '#f3f6fb' }}>流畅优先</option>
-        </AmbientSelect>
-      </label>
-      <label style={styles.moreField}>
-        <span>默认开启虚拟麦克风</span>
-        <AmbientButton
-          type="button"
-          data-testid="android-auto-virtual-mic-toggle"
-          onClick={() => {
-            const next = !autoVirtualMic;
-            setAutoVirtualMic(next);
-            writeAutoVirtualMicEnabled(next);
-          }}
-        >
-          {autoVirtualMic ? '已开启' : '已关闭'}
-        </AmbientButton>
-      </label>
-      <label style={styles.moreField}>
-        <span>默认播放远端声音</span>
-        <AmbientButton
-          type="button"
-          data-testid="android-auto-remote-audio-toggle"
-          onClick={() => {
-            const next = !autoRemoteAudio;
-            setAutoRemoteAudio(next);
-            writeAutoRemoteAudioEnabled(next);
-          }}
-        >
-          {autoRemoteAudio ? '已开启' : '已关闭'}
-        </AmbientButton>
-      </label>
-      <label style={styles.moreField}>
-        <span>显示方向</span>
-        <AmbientSelect
-          aria-label="远程窗口显示方向"
-          data-testid="remote-window-display-orientation-select"
-          value={displayOrientation}
-          onChange={(event) => {
-            onDisplayOrientationChange?.(event.currentTarget.value as RemoteWindowOrientationPolicy);
-            onDismiss();
-          }}
-          style={styles.bitrateSelect}
-        >
-          <option value="portrait" style={{ background: '#182230', color: '#f3f6fb' }}>竖屏</option>
-          <option value="landscape" style={{ background: '#182230', color: '#f3f6fb' }}>横屏</option>
-          <option value="follow-device" style={{ background: '#182230', color: '#f3f6fb' }}>跟随设备</option>
-        </AmbientSelect>
-      </label>
-      <label style={styles.moreField}>
-        <span>显示比例</span>
-        <AmbientSelect
-          aria-label="远程窗口显示比例"
-          data-testid="remote-window-display-mode-select"
-          value={fullscreenDisplayMode}
-          onChange={(event) => {
-            onFullscreenDisplayModeChange?.(event.currentTarget.value as 'fit' | 'fill');
-            onDismiss();
-          }}
-          style={styles.bitrateSelect}
-        >
-          <option value="fit" style={{ background: '#182230', color: '#f3f6fb' }}>适应（完整显示）</option>
-          <option value="fill" style={{ background: '#182230', color: '#f3f6fb' }}>充满（按本地容器）</option>
-        </AmbientSelect>
-      </label>
-      <label style={styles.moreField}>
-        <span>分辨率模式</span>
-        <AmbientSelect
-          aria-label="远程窗口分辨率模式"
-          data-testid="remote-window-resolution-scale-select"
-          value={resolutionScale}
-          onChange={(event) => {
-            onResolutionScaleChange?.(event.currentTarget.value as RemoteWindowResolutionScale);
-          }}
-          style={styles.bitrateSelect}
-        >
-          <option value="native" style={{ background: '#182230', color: '#f3f6fb' }}>原始分辨率（锁定原生像素）</option>
-          <option value="2160p" style={{ background: '#182230', color: '#f3f6fb' }}>4K (2160P)</option>
-          <option value="1080p" style={{ background: '#182230', color: '#f3f6fb' }}>1080P</option>
-          <option value="720p" style={{ background: '#182230', color: '#f3f6fb' }}>720P</option>
-          <option value="half" style={{ background: '#182230', color: '#f3f6fb' }}>1/2 分辨率（宽高减半）</option>
-        </AmbientSelect>
-      </label>
-      <label style={styles.moreField}>
-        <span>画质档位</span>
-        <AmbientSelect
-          aria-label="远程窗口画质档位"
-          data-testid="remote-window-bitrate-tier-select"
-          value={bitrateTier}
-          onChange={(event) => {
-            onBitrateTierChange?.(event.currentTarget.value as RemoteWindowBitrateTier);
-          }}
-          style={styles.bitrateSelect}
-        >
-          <option value="ultra-good" style={{ background: '#182230', color: '#f3f6fb' }}>最高质量（4K30=22M）</option>
-          <option value="good" style={{ background: '#182230', color: '#f3f6fb' }}>均衡/自适应（4K30=10M）</option>
-          <option value="ok" style={{ background: '#182230', color: '#f3f6fb' }}>均衡（4K30=10M）</option>
-          <option value="smooth" style={{ background: '#182230', color: '#f3f6fb' }}>流畅/低延迟（4K30=4M）</option>
-        </AmbientSelect>
-      </label>
-      {computedCaptureSummary ? (
-        <div data-testid="remote-window-computed-capture-summary" style={{ fontSize: 11, opacity: 0.78, paddingLeft: 2 }}>
-          {computedCaptureSummary}
-        </div>
+      {showSection('network') ? (
+        <section data-testid="remote-window-section-network" style={sectionBoxStyle}>
+          <div style={sectionTitleStyle}>网络与连接</div>
+          {hasNetworkRouteActions ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                <span>传输链路</span>
+                <span data-testid="remote-window-network-route-current" style={{ opacity: 0.85 }}>
+                  {`当前链路：${formatResolvedRouteBadge(networkRouteControls?.resolvedPath)}`}
+                </span>
+              </div>
+              <div
+                data-testid="remote-window-network-route-group"
+                style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}
+              >
+                {networkRouteControls?.onUseAuto ? (
+                  <AmbientButton
+                    type="button"
+                    data-testid="remote-window-route-auto"
+                    onClick={() => networkRouteControls.onUseAuto?.()}
+                    style={networkRouteControls.resolvedPath !== 'rtc-relay' && networkRouteControls.resolvedPath !== 'ws' ? styles.headerButtonActive : styles.headerButton}
+                  >
+                    自动选路
+                  </AmbientButton>
+                ) : null}
+                {networkRouteControls?.onForceRelay ? (
+                  <AmbientButton
+                    type="button"
+                    data-testid="remote-window-route-relay"
+                    onClick={() => networkRouteControls.onForceRelay?.()}
+                    style={networkRouteControls.resolvedPath === 'rtc-relay' ? styles.headerButtonActive : styles.headerButton}
+                  >
+                    强制中继
+                  </AmbientButton>
+                ) : null}
+                {networkRouteControls?.onUseWebSocket ? (
+                  <AmbientButton
+                    type="button"
+                    data-testid="remote-window-route-ws"
+                    onClick={() => networkRouteControls.onUseWebSocket?.()}
+                    style={networkRouteControls.resolvedPath === 'ws' ? styles.headerButtonActive : styles.headerButton}
+                  >
+                    WebSocket
+                  </AmbientButton>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+          <label style={styles.moreField}>
+            <span>网络状态浮窗</span>
+            <AmbientSelect
+              aria-label="网络状态浮窗"
+              data-testid="remote-window-network-hud-select"
+              value={networkHudOpen ? 'on' : 'off'}
+              onChange={(event) => {
+                onNetworkHudOpenChange?.(event.currentTarget.value === 'on');
+              }}
+              style={styles.bitrateSelect}
+            >
+              <option value="off" style={{ background: '#182230', color: '#f3f6fb' }}>关闭</option>
+              <option value="on" style={{ background: '#182230', color: '#f3f6fb' }}>开启</option>
+            </AmbientSelect>
+          </label>
+          <div data-testid="remote-window-user-stream-status">{streamStatusText}</div>
+          <div data-testid="remote-window-user-network-status">{networkStatusText}</div>
+        </section>
       ) : null}
-      <label style={styles.moreField}>
-        <span>图片粘贴快捷键</span>
-        <AmbientSelect
-          aria-label="图片粘贴快捷键"
-          data-testid="remote-window-paste-shortcut-select"
-          value={pasteShortcut}
-          onChange={(event) => {
-            onPasteShortcutChange?.(event.currentTarget.value as 'cmd+v' | 'ctrl+v');
-          }}
-          style={styles.bitrateSelect}
-        >
-          <option value="cmd+v" style={{ background: '#182230', color: '#f3f6fb' }}>Cmd+V（默认）</option>
-          <option value="ctrl+v" style={{ background: '#182230', color: '#f3f6fb' }}>Ctrl+V</option>
-        </AmbientSelect>
-      </label>
-      <label style={styles.moreField}>
-        <span>窗口缩放</span>
-        <AmbientSelect
-          aria-label="远程窗口缩放策略"
-          data-testid="remote-window-resize-policy-select"
-          value={resizePolicy}
-          onChange={(event) => {
-            onResizePolicyChange?.(event.currentTarget.value as RemoteWindowResizePolicy);
-            onDismiss();
-          }}
-          style={styles.bitrateSelect}
-        >
-          <option value="resize-remote" style={{ background: '#182230', color: '#f3f6fb' }}>按比例原大小（放大点对点）</option>
-          <option value="resize-remote-ppi" style={{ background: '#182230', color: '#f3f6fb' }}>自适应 PPI（按显示字号）</option>
-          <option value="preserve-remote" style={{ background: '#182230', color: '#f3f6fb' }}>保持原窗口尺寸</option>
-        </AmbientSelect>
-      </label>
-      <label style={styles.moreField}>
-        <span>串流声音</span>
-        <AmbientSelect
-          aria-label="远程窗口串流声音"
-          data-testid="remote-window-audio-enabled-select"
-          value={audioEnabled ? 'on' : 'off'}
-          onChange={(event) => {
-            onAudioEnabledChange?.(event.currentTarget.value === 'on');
-          }}
-          style={styles.bitrateSelect}
-        >
-          <option value="off" style={{ background: '#182230', color: '#f3f6fb' }}>关闭</option>
-          <option value="on" style={{ background: '#182230', color: '#f3f6fb' }}>开启</option>
-        </AmbientSelect>
-      </label>
-      {onStageRelayout || onStageFontScaleChange ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px 0', borderTop: '1px solid rgba(148,163,184,0.16)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', fontWeight: 700 }}>
-            <span>全局 APP 排布（10:12 · 服务器同步）</span>
-            {onStageRelayout ? (
+      {showSection('input') ? (
+        <section data-testid="remote-window-section-input" style={sectionBoxStyle}>
+          <div style={sectionTitleStyle}>输入与外设</div>
+          <div style={styles.moreField} data-testid="remote-window-virtual-controls-menu-row">
+            <span>虚拟键鼠与编辑</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
               <AmbientButton
                 type="button"
-                data-testid="android-stage-relayout-btn"
+                data-testid="remote-window-virtual-controls-visible-toggle"
                 onClick={() => {
-                  onStageRelayout();
+                  const willShow = !virtualControlsState.visible;
+                  remoteVirtualControlsCommandChannel.publish('toggle-visible');
+                  if (willShow) onDismiss();
+                }}
+                style={virtualControlsState.visible ? styles.headerButtonActive : styles.headerButton}
+              >
+                {virtualControlsState.visible ? '隐藏键鼠' : '显示键鼠'}
+              </AmbientButton>
+              <AmbientButton
+                type="button"
+                data-testid="remote-window-virtual-controls-edit-toggle"
+                onClick={() => {
+                  remoteVirtualControlsCommandChannel.publish('toggle-edit');
                   onDismiss();
                 }}
+                style={virtualControlsEditing ? styles.headerButtonActive : styles.headerButton}
               >
-                一键重排
+                {virtualControlsEditing ? '关闭编辑' : '键位编辑'}
               </AmbientButton>
-            ) : null}
+              <AmbientButton
+                type="button"
+                data-testid="remote-window-virtual-controls-picker-button"
+                onClick={() => {
+                  remoteVirtualControlsCommandChannel.publish('open-picker');
+                  onDismiss();
+                }}
+                style={styles.headerButton}
+              >
+                + 键位
+              </AmbientButton>
+              <AmbientButton
+                type="button"
+                data-testid="remote-window-virtual-controls-opacity-toggle"
+                onClick={() => {
+                  remoteVirtualControlsCommandChannel.publish('toggle-opacity');
+                }}
+                style={styles.headerButton}
+              >
+                {virtualControlsState.opacityMode === 'standard' ? '半透' : '清晰'}
+              </AmbientButton>
+            </div>
           </div>
-          {onStageFontScaleChange ? (
-            <>
-              <div style={{ display: 'flex', gap: '6px' }}>
-                {REMOTE_WINDOW_STAGE_FONT_TIERS.map((meta) => (
-                  <AmbientButton
-                    key={meta.id}
-                    type="button"
-                    data-testid={`android-stage-tier-${meta.id}`}
-                    selected={stageTier === meta.id}
-                    onClick={() => {
-                      setStageTier(meta.id);
-                      writeSelectedStageFontTier(meta.id);
-                      onStageFontScaleChange(meta.id, stageTiers);
-                    }}
-                    style={{ flex: 1 }}
-                  >
-                    {meta.label} {meta.ratioLabel}
-                  </AmbientButton>
-                ))}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
-                <span>像素</span>
-                <AmbientInput
-                  type="number"
-                  value={String(stageTiers[stageTier].width)}
-                  onChange={(e) => {
-                    const width = Number(e.currentTarget.value) || stageTiers[stageTier].width;
-                    setStageTiers((prev) => ({ ...prev, [stageTier]: { ...prev[stageTier], width } }));
-                  }}
-                  style={{ width: '72px' }}
-                />
-                <span>×</span>
-                <AmbientInput
-                  type="number"
-                  value={String(stageTiers[stageTier].height)}
-                  onChange={(e) => {
-                    const height = Number(e.currentTarget.value) || stageTiers[stageTier].height;
-                    setStageTiers((prev) => ({ ...prev, [stageTier]: { ...prev[stageTier], height } }));
-                  }}
-                  style={{ width: '72px' }}
-                />
-                <AmbientButton
-                  type="button"
-                  data-testid="android-stage-tier-apply"
-                  onClick={() => {
-                    const saved = writeStageFontTierConfig(stageTiers);
-                    setStageTiers(saved);
-                    onStageFontScaleChange(stageTier, saved);
-                  }}
-                >
-                  同步
-                </AmbientButton>
-              </div>
-            </>
+          <div style={styles.moreField}>
+            <span>键盘键码透传</span>
+            <AmbientButton
+              type="button"
+              data-testid="remote-window-keyboard-mode-toggle"
+              onClick={() => {
+                const next: RemoteWindowKeyboardMode = keyboardMode === 'hardware' ? 'auto' : 'hardware';
+                setKeyboardMode(next);
+                writeRemoteWindowKeyboardMode(next);
+              }}
+              style={keyboardMode === 'hardware' ? styles.headerButtonActive : styles.headerButton}
+            >
+              {keyboardMode === 'hardware' ? '硬件直通（虚拟机）' : '自动（含虚拟机识别）'}
+            </AmbientButton>
+          </div>
+          <div style={styles.moreField} data-testid="remote-window-gamepad-status">
+            <span>蓝牙手柄</span>
+            <span style={{ fontSize: 12, opacity: 0.85 }}>
+              {connectedGamepads.length > 0
+                ? connectedGamepads.map((g) => `#${g.index + 1} ${g.id}`).join(' · ')
+                : '已就绪（连接手柄自动映射 Xbox 360）'}
+            </span>
+          </div>
+          <label style={styles.moreField}>
+            <span>图片粘贴快捷键</span>
+            <AmbientSelect
+              aria-label="图片粘贴快捷键"
+              data-testid="remote-window-paste-shortcut-select"
+              value={pasteShortcut}
+              onChange={(event) => {
+                onPasteShortcutChange?.(event.currentTarget.value as 'cmd+v' | 'ctrl+v');
+              }}
+              style={styles.bitrateSelect}
+            >
+              <option value="cmd+v" style={{ background: '#182230', color: '#f3f6fb' }}>Cmd+V（默认）</option>
+              <option value="ctrl+v" style={{ background: '#182230', color: '#f3f6fb' }}>Ctrl+V</option>
+            </AmbientSelect>
+          </label>
+          <label style={styles.moreField}>
+            <span>默认开启虚拟麦克风</span>
+            <AmbientButton
+              type="button"
+              data-testid="android-auto-virtual-mic-toggle"
+              onClick={() => {
+                const next = !autoVirtualMic;
+                setAutoVirtualMic(next);
+                writeAutoVirtualMicEnabled(next);
+              }}
+            >
+              {autoVirtualMic ? '已开启' : '已关闭'}
+            </AmbientButton>
+          </label>
+          <div
+            data-testid="remote-window-touch-gesture-guide"
+            style={{
+              fontSize: 11,
+              lineHeight: 1.5,
+              padding: '8px 10px',
+              borderRadius: 8,
+              background: 'color-mix(in srgb, var(--zterm-panel-text) 6%, transparent)',
+              color: 'var(--zterm-panel-text)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 2,
+            }}
+          >
+            <div style={{ fontWeight: 700, marginBottom: 2 }}>触控手势说明</div>
+            <div>单击：远端鼠标左键单击</div>
+            <div>双击：远端鼠标左键双击（全屏不误放大）</div>
+            <div>长按：远端鼠标右键</div>
+            <div>按住拖动：左键拖拽 / 框选</div>
+            <div>单指快速滑动：远端滚轮滚动</div>
+            <div>双指捏合：局部放大 / 缩小画面</div>
+            <div>放大后：单指平移视角、点按精确左键/双击、双指滚动，点顶部「倍数 · 复位」回 1×</div>
+          </div>
+        </section>
+      ) : null}
+      {showSection('display') ? (
+        <section data-testid="remote-window-section-display" style={sectionBoxStyle}>
+          <div style={sectionTitleStyle}>显示与声音</div>
+          <label style={styles.moreField}>
+            <span>显示方向</span>
+            <AmbientSelect
+              aria-label="远程窗口显示方向"
+              data-testid="remote-window-display-orientation-select"
+              value={displayOrientation}
+              onChange={(event) => {
+                onDisplayOrientationChange?.(event.currentTarget.value as RemoteWindowOrientationPolicy);
+                onDismiss();
+              }}
+              style={styles.bitrateSelect}
+            >
+              <option value="portrait" style={{ background: '#182230', color: '#f3f6fb' }}>竖屏</option>
+              <option value="landscape" style={{ background: '#182230', color: '#f3f6fb' }}>横屏</option>
+              <option value="follow-device" style={{ background: '#182230', color: '#f3f6fb' }}>跟随设备</option>
+            </AmbientSelect>
+          </label>
+          <label style={styles.moreField}>
+            <span>显示比例</span>
+            <AmbientSelect
+              aria-label="远程窗口显示比例"
+              data-testid="remote-window-display-mode-select"
+              value={fullscreenDisplayMode}
+              onChange={(event) => {
+                onFullscreenDisplayModeChange?.(event.currentTarget.value as 'fit' | 'fill');
+                onDismiss();
+              }}
+              style={styles.bitrateSelect}
+            >
+              <option value="fit" style={{ background: '#182230', color: '#f3f6fb' }}>适应（完整显示）</option>
+              <option value="fill" style={{ background: '#182230', color: '#f3f6fb' }}>充满（按本地容器）</option>
+            </AmbientSelect>
+          </label>
+          {fullscreen ? (
+            <AmbientButton
+              type="button"
+              data-testid="remote-window-fullscreen-display-toggle"
+              onClick={onToggleFullscreenDisplayMode}
+              style={styles.headerButton}
+            >
+              重新匹配远端比例
+            </AmbientButton>
           ) : null}
-        </div>
+          <label style={styles.moreField}>
+            <span>分辨率模式</span>
+            <AmbientSelect
+              aria-label="远程窗口分辨率模式"
+              data-testid="remote-window-resolution-scale-select"
+              value={resolutionScale}
+              onChange={(event) => {
+                onResolutionScaleChange?.(event.currentTarget.value as RemoteWindowResolutionScale);
+              }}
+              style={styles.bitrateSelect}
+            >
+              <option value="native" style={{ background: '#182230', color: '#f3f6fb' }}>原始分辨率（锁定原生像素）</option>
+              <option value="2160p" style={{ background: '#182230', color: '#f3f6fb' }}>4K (2160P)</option>
+              <option value="1080p" style={{ background: '#182230', color: '#f3f6fb' }}>1080P</option>
+              <option value="720p" style={{ background: '#182230', color: '#f3f6fb' }}>720P</option>
+              <option value="half" style={{ background: '#182230', color: '#f3f6fb' }}>1/2 分辨率（宽高减半）</option>
+            </AmbientSelect>
+          </label>
+          <label style={styles.moreField}>
+            <span>窗口缩放</span>
+            <AmbientSelect
+              aria-label="远程窗口缩放策略"
+              data-testid="remote-window-resize-policy-select"
+              value={resizePolicy}
+              onChange={(event) => {
+                onResizePolicyChange?.(event.currentTarget.value as RemoteWindowResizePolicy);
+                onDismiss();
+              }}
+              style={styles.bitrateSelect}
+            >
+              <option value="resize-remote" style={{ background: '#182230', color: '#f3f6fb' }}>按比例原大小（放大点对点）</option>
+              <option value="resize-remote-ppi" style={{ background: '#182230', color: '#f3f6fb' }}>自适应 PPI（按显示字号）</option>
+              <option value="preserve-remote" style={{ background: '#182230', color: '#f3f6fb' }}>保持原窗口尺寸</option>
+            </AmbientSelect>
+          </label>
+          <label style={styles.moreField}>
+            <span>串流声音</span>
+            <AmbientSelect
+              aria-label="远程窗口串流声音"
+              data-testid="remote-window-audio-enabled-select"
+              value={audioEnabled ? 'on' : 'off'}
+              onChange={(event) => {
+                onAudioEnabledChange?.(event.currentTarget.value === 'on');
+              }}
+              style={styles.bitrateSelect}
+            >
+              <option value="off" style={{ background: '#182230', color: '#f3f6fb' }}>关闭</option>
+              <option value="on" style={{ background: '#182230', color: '#f3f6fb' }}>开启</option>
+            </AmbientSelect>
+          </label>
+          <label style={styles.moreField}>
+            <span>默认播放远端声音</span>
+            <AmbientButton
+              type="button"
+              data-testid="android-auto-remote-audio-toggle"
+              onClick={() => {
+                const next = !autoRemoteAudio;
+                setAutoRemoteAudio(next);
+                writeAutoRemoteAudioEnabled(next);
+              }}
+            >
+              {autoRemoteAudio ? '已开启' : '已关闭'}
+            </AmbientButton>
+          </label>
+          {browserMode && onBrowserUserAgentChange ? (
+            <label style={styles.moreField}>
+              <span>浏览器排版</span>
+              <AmbientSelect
+                aria-label="浏览器移动 UA"
+                data-testid="remote-window-browser-user-agent-select"
+                value={browserUserAgent}
+                disabled={browserUserAgentStatus === 'pending'}
+                onChange={(event) => {
+                  onBrowserUserAgentChange(event.currentTarget.value as RemoteWindowBrowserUserAgent);
+                  onDismiss();
+                }}
+                style={styles.bitrateSelect}
+              >
+                <option value="desktop">桌面版</option>
+                <option value="mobile">移动版</option>
+              </AmbientSelect>
+              <span data-testid="remote-window-browser-user-agent-status">
+                {browserUserAgentStatus === 'pending' ? '正在切换…' : browserUserAgentStatus === 'rejected' ? `失败：${browserUserAgentError || 'CDP 未接受'}` : browserUserAgentStatus === 'applied' ? '已应用' : ''}
+              </span>
+            </label>
+          ) : null}
+          {onStageRelayout || onStageFontScaleChange ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px 0', borderTop: '1px solid rgba(148,163,184,0.16)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', fontWeight: 700 }}>
+                <span>全局 APP 排布（10:12 · 服务器同步）</span>
+                {onStageRelayout ? (
+                  <AmbientButton
+                    type="button"
+                    data-testid="android-stage-relayout-btn"
+                    onClick={() => {
+                      onStageRelayout();
+                      onDismiss();
+                    }}
+                  >
+                    一键重排
+                  </AmbientButton>
+                ) : null}
+              </div>
+              {onStageFontScaleChange ? (
+                <>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    {REMOTE_WINDOW_STAGE_FONT_TIERS.map((meta) => (
+                      <AmbientButton
+                        key={meta.id}
+                        type="button"
+                        data-testid={`android-stage-tier-${meta.id}`}
+                        selected={stageTier === meta.id}
+                        onClick={() => {
+                          setStageTier(meta.id);
+                          writeSelectedStageFontTier(meta.id);
+                          onStageFontScaleChange(meta.id, stageTiers);
+                        }}
+                        style={{ flex: 1 }}
+                      >
+                        {meta.label} {meta.ratioLabel}
+                      </AmbientButton>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
+                    <span>像素</span>
+                    <AmbientInput
+                      type="number"
+                      value={String(stageTiers[stageTier].width)}
+                      onChange={(e) => {
+                        const width = Number(e.currentTarget.value) || stageTiers[stageTier].width;
+                        setStageTiers((prev) => ({ ...prev, [stageTier]: { ...prev[stageTier], width } }));
+                      }}
+                      style={{ width: '72px' }}
+                    />
+                    <span>×</span>
+                    <AmbientInput
+                      type="number"
+                      value={String(stageTiers[stageTier].height)}
+                      onChange={(e) => {
+                        const height = Number(e.currentTarget.value) || stageTiers[stageTier].height;
+                        setStageTiers((prev) => ({ ...prev, [stageTier]: { ...prev[stageTier], height } }));
+                      }}
+                      style={{ width: '72px' }}
+                    />
+                    <AmbientButton
+                      type="button"
+                      data-testid="android-stage-tier-apply"
+                      onClick={() => {
+                        const saved = writeStageFontTierConfig(stageTiers);
+                        setStageTiers(saved);
+                        onStageFontScaleChange(stageTier, saved);
+                      }}
+                    >
+                      同步
+                    </AmbientButton>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
       ) : null}
-      <label style={styles.moreField}>
-        <span>网络状态浮窗</span>
-        <AmbientSelect
-          aria-label="网络状态浮窗"
-          data-testid="remote-window-network-hud-select"
-          value={networkHudOpen ? 'on' : 'off'}
-          onChange={(event) => {
-            onNetworkHudOpenChange?.(event.currentTarget.value === 'on');
-          }}
-          style={styles.bitrateSelect}
-        >
-          <option value="off" style={{ background: '#182230', color: '#f3f6fb' }}>关闭</option>
-          <option value="on" style={{ background: '#182230', color: '#f3f6fb' }}>开启</option>
-        </AmbientSelect>
-      </label>
-      <label style={styles.moreField}>
-        <span>视频编码</span>
-        <AmbientSelect
-          aria-label="远程窗口视频编码"
-          data-testid="remote-window-video-codec-select"
-          value={videoCodec}
-          onChange={(event) => {
-            onVideoCodecChange?.(event.currentTarget.value as RemoteWindowVideoCodecPreference);
-          }}
-          style={styles.bitrateSelect}
-        >
-          <option value="auto" style={{ background: '#182230', color: '#f3f6fb' }}>自动（优先 H265/硬件）</option>
-          <option value="h265" style={{ background: '#182230', color: '#f3f6fb' }}>H265 (HEVC)</option>
-          <option value="h264" style={{ background: '#182230', color: '#f3f6fb' }}>H264</option>
-          <option value="vp8" style={{ background: '#182230', color: '#f3f6fb' }}>VP8</option>
-          <option value="av1" style={{ background: '#182230', color: '#f3f6fb' }}>AV1</option>
-          <option value="vp9" style={{ background: '#182230', color: '#f3f6fb' }}>VP9</option>
-        </AmbientSelect>
-      </label>
-      <label style={styles.moreField}>
-        <span>总码率上限</span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <AmbientInput
-            aria-label="远程窗口总码率上限 Mbps"
-            data-testid="remote-window-bitrate-cap-input"
-            type="number"
-            min={REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS}
-            max={REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS}
-            step={0.5}
-            value={draftMaxBitrateCapMbps ?? ''}
-            placeholder={draftPreference === 'smooth' ? '1.5 (默认)' : '8 (默认)'}
-            onChange={(event) => {
-              const raw = event.currentTarget.value;
-              setDraftMaxBitrateCapMbps(raw);
-              const trimmed = raw.trim();
-              if (!trimmed) {
-                onQualityApply({ preference: draftPreference, maxBitrateCapMbps: null, maxFrameRateFps: draftMaxFrameRateFps });
-                return;
-              }
-              const parsed = Number(trimmed);
-              if (Number.isFinite(parsed) && parsed >= REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS && parsed <= REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS) {
-                onQualityApply({ preference: draftPreference, maxBitrateCapMbps: parsed, maxFrameRateFps: draftMaxFrameRateFps });
-              }
-            }}
-            style={{ width: 96, color: '#f3f6fb', background: '#182230' }}
-          />
-          <span>Mbps</span>
-        </span>
-      </label>
-      <label style={styles.moreField}>
-        <span>帧率上限</span>
-        <AmbientSelect
-          aria-label="远程窗口帧率上限"
-          data-testid="remote-window-max-frame-rate-select"
-          value={draftMaxFrameRateFps}
-          onChange={(event) => {
-            const nextFps = Number(event.currentTarget.value) as RemoteWindowQualityMaxFrameRate;
-            setDraftMaxFrameRateFps(nextFps);
-            if (capInRange) {
-              onQualityApply({ preference: draftPreference, maxBitrateCapMbps: draftCapMbps, maxFrameRateFps: nextFps });
-            }
-          }}
-          style={{ ...styles.bitrateSelect, color: '#f3f6fb', background: '#182230' }}
-        >
-          {REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS.map((frameRate) => (
-            <option key={frameRate} value={frameRate} style={{ background: '#182230', color: '#f3f6fb' }}>{`${frameRate} FPS`}</option>
-          ))}
-        </AmbientSelect>
-      </label>
-      {!capInRange ? (
-        <div style={styles.moreDangerHint}>{`请输入 ${REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS}-${REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS} Mbps`}</div>
+      {showSection('system') ? (
+        <section data-testid="remote-window-section-system" style={sectionBoxStyle}>
+          <div style={sectionTitleStyle}>系统与会话</div>
+          {workspaceMenuActions ? (
+            <div
+              data-testid="remote-window-workspace-system-actions"
+              onClick={(event) => {
+                if ((event.target as Element).closest('button')) onDismiss();
+              }}
+              style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
+            >
+              {workspaceMenuActions}
+            </div>
+          ) : null}
+          {onRemoteClose ? (
+            <div style={styles.moreDangerRow}>
+              <div style={styles.moreDangerCopy}>
+                <span>关闭远端窗口</span>
+                <span style={styles.moreDangerHint}>此操作会关闭所选远端窗口</span>
+              </div>
+              <AmbientButton
+                type="button"
+                data-testid="remote-window-remote-close"
+                aria-label="远程关闭当前窗口"
+                title="远程关闭当前窗口"
+                onClick={onRemoteClose}
+                style={styles.headerIconButtonDanger}
+              >
+                <RemoteWindowIcon name="close-window" />
+              </AmbientButton>
+            </div>
+          ) : null}
+          {developerDiagnostics}
+        </section>
       ) : null}
-      <div style={styles.moreField}>
-        <AmbientButton
-          type="button"
-          data-testid="remote-window-quality-apply"
-          disabled={!dirty || !capInRange}
-          onClick={handleApply}
-          style={styles.headerButton}
-        >
-          应用
-        </AmbientButton>
-        <AmbientButton
-          type="button"
-          data-testid="remote-window-quality-cancel"
-          onClick={handleCancel}
-          style={styles.headerButton}
-        >
-          取消
-        </AmbientButton>
-      </div>
-      {browserMode && onBrowserUserAgentChange ? (
-        <label style={styles.moreField}>
-          <span>浏览器排版</span>
-          <AmbientSelect
-            aria-label="浏览器移动 UA"
-            data-testid="remote-window-browser-user-agent-select"
-            value={browserUserAgent}
-            disabled={browserUserAgentStatus === 'pending'}
-            onChange={(event) => {
-              onBrowserUserAgentChange(event.currentTarget.value as RemoteWindowBrowserUserAgent);
-              onDismiss();
-            }}
-            style={styles.bitrateSelect}
-          >
-            <option value="desktop">桌面版</option>
-            <option value="mobile">移动版</option>
-          </AmbientSelect>
-          <span data-testid="remote-window-browser-user-agent-status">
-            {browserUserAgentStatus === 'pending' ? '正在切换…' : browserUserAgentStatus === 'rejected' ? `失败：${browserUserAgentError || 'CDP 未接受'}` : browserUserAgentStatus === 'applied' ? '已应用' : ''}
-          </span>
-        </label>
-      ) : null}
-      <div data-testid="remote-window-user-stream-status">{streamStatusText}</div>
-      <div data-testid="remote-window-user-network-status">{networkStatusText}</div>
-      {onRemoteClose ? (
-        <div style={styles.moreDangerRow}>
-          <div style={styles.moreDangerCopy}>
-            <span>关闭远端窗口</span>
-            <span style={styles.moreDangerHint}>此操作会关闭所选远端窗口</span>
-          </div>
-          <AmbientButton
-            type="button"
-            data-testid="remote-window-remote-close"
-            aria-label="远程关闭当前窗口"
-            title="远程关闭当前窗口"
-            onClick={onRemoteClose}
-            style={styles.headerIconButtonDanger}
-          >
-            <RemoteWindowIcon name="close-window" />
-          </AmbientButton>
-        </div>
-      ) : null}
-      {developerDiagnostics}
     </div>
   );
 }

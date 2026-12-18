@@ -3,11 +3,18 @@ import {
   remoteWindowFavoritesSignalChannel,
   remoteWindowInputAckSignalChannel,
 } from '@zterm/shared';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
+import { RemoteDisplayAppMover } from './RemoteDisplayAppMover';
+import { RemoteTransferHubPanel, type StagedTransferHubItem } from './RemoteTransferHubPanel';
 import { RemoteWindowIcon } from './remote-window-icons';
+import {
+  openFileHubSignalChannel,
+  registerActiveRemoteWindowDropTarget,
+  remoteWindowDirectDropChannel,
+} from '../../lib/harmony-drop-bridge';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { SharedDragHandlers } from './draggable-bubble-shared';
 import { useStreamCornerDrag } from './useStreamCornerDrag';
@@ -23,6 +30,7 @@ import {
   resolveRemoteWindowFavoriteQuickSlots,
   toggleRemoteWindowFavoriteApp,
   type RemoteWindowFavoriteAppEntry,
+  type RemoteWindowOrientationPolicy,
   type RemoteWindowPasteShortcut,
 } from './remote-window-overlay-helpers';
 import {
@@ -38,28 +46,61 @@ import {
   type PcKeyboardModifiers,
   type PcKeyboardView,
 } from './remote-window-bottom-docks-policy';
+
 function keyboardBridge() {
-  return (window as Window & { ZTermHarmonyKeyboard?: { show(): void; hide?(): void } }).ZTermHarmonyKeyboard;
+  return (window as Window & { ZTermHarmonyKeyboard?: { show(): void; hide?(): void; showRemoteIme?(): void } }).ZTermHarmonyKeyboard;
 }
+
+type HarmonyImeWindow = Window & {
+  ZTermHarmonyIme?: {
+    onText(text: string): void;
+    onDelete(length: number): void;
+    onEnter(): void;
+  };
+};
+
+function showKeyboard() {
+  const bridge = keyboardBridge();
+  if (bridge?.show) bridge.show();
+  else void Keyboard.show().catch(() => undefined);
+}
+
 function hideKeyboard() {
   const bridge = keyboardBridge();
   if (bridge?.hide) bridge.hide();
   else void Keyboard.hide().catch(() => undefined);
 }
-function focusComposer(editor: HTMLTextAreaElement) {
+
+function focusComposer(editor: HTMLTextAreaElement, options?: { remoteTriggered?: boolean }) {
   const bridge = keyboardBridge();
   const action = decideRemoteWindowComposerIme({
     readOnly: editor.readOnly,
     hasHarmonyShowBridge: typeof bridge?.show === 'function',
   });
   if (action === 'none') return;
+  if (options?.remoteTriggered) {
+    void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
+  }
   editor.focus({ preventScroll: true });
   if (document.activeElement !== editor) return;
-  if (action === 'arkweb') bridge!.show();
-  else void Keyboard.show().catch(() => undefined);
+  if (action === 'arkweb') {
+    if (options?.remoteTriggered && bridge?.showRemoteIme) bridge.showRemoteIme();
+    else bridge!.show();
+    return;
+  }
+  void Keyboard.show().catch(() => undefined);
+  if (options?.remoteTriggered && typeof window !== 'undefined') {
+    window.setTimeout(() => {
+      if (document.activeElement === editor) {
+        void Keyboard.show().catch(() => undefined);
+      }
+    }, 60);
+  }
 }
+
 export interface RemoteWindowBottomDocksProps {
   workspace?: boolean;
+  inputBlocked?: boolean;
   openCorner?: RemoteWindowCorner | null;
   onToggleCorner?: (corner: RemoteWindowCorner) => void;
   onInputExpandedChange?: (expanded: boolean) => void;
@@ -67,6 +108,8 @@ export interface RemoteWindowBottomDocksProps {
   screenshotBusy?: boolean;
   onToggleMore?: () => void;
   moreOpen?: boolean;
+  displayOrientation?: RemoteWindowOrientationPolicy;
+  onToggleOrientation?: () => void;
   landscapeFloating?: boolean;
   activeSessionId?: string | null;
   streamId?: string | null;
@@ -86,6 +129,9 @@ export interface RemoteWindowBottomDocksProps {
   onRequestKeyboard: (owner?: 'composer') => void;
   remoteTextInputFocusNonce?: number;
   remoteTextInputBlurNonce?: number;
+  onStageRelayout?: () => void;
+  onMoveAppToDisplay?: (target: RemoteWindowStreamTargetManifest, fullscreen: boolean) => boolean | void;
+  onRefreshTargets?: () => void;
   onSelectTarget: (target: RemoteWindowStreamTargetManifest) => void;
   onBottomOcclusionChange?: (heightPx: number) => void;
   streamDebugInfo?: {
@@ -123,10 +169,12 @@ export interface RemoteWindowBottomDocksProps {
     onToggleKeyboard: () => void;
     pcKeyboardOpen?: boolean;
     onTogglePcKeyboard?: () => void;
+    onStageRelayout?: () => void;
     onImagePaste: (sessionId: string, file: File, options?: { clipboardOnly?: boolean }) => Promise<void> | void;
     onFileAttach: (sessionId: string, file: File, options?: { pasteTarget?: { kind: 'downloads-reveal' } }) => Promise<void> | void;
   }) => ReactNode;
 }
+
 const pillBaseStyle = {
   position: 'absolute' as const,
   zIndex: 112,
@@ -139,8 +187,10 @@ const pillBaseStyle = {
   fontSize: 13,
   fontWeight: 600,
 };
+
 export function RemoteWindowBottomDocks({
   workspace = false,
+  inputBlocked = false,
   openCorner,
   onToggleCorner,
   onInputExpandedChange,
@@ -148,6 +198,8 @@ export function RemoteWindowBottomDocks({
   screenshotBusy = false,
   onToggleMore,
   moreOpen = false,
+  displayOrientation = 'follow-device',
+  onToggleOrientation,
   landscapeFloating = false,
   activeSessionId,
   streamId,
@@ -167,6 +219,9 @@ export function RemoteWindowBottomDocks({
   onRequestKeyboard,
   remoteTextInputFocusNonce = 0,
   remoteTextInputBlurNonce = 0,
+  onStageRelayout,
+  onMoveAppToDisplay,
+  onRefreshTargets,
   onSelectTarget,
   onBottomOcclusionChange,
   sendInput,
@@ -174,7 +229,11 @@ export function RemoteWindowBottomDocks({
   onFileAttach,
   renderStreamQuickBar,
 }: RemoteWindowBottomDocksProps) {
+  const orientationLandscape = displayOrientation === 'landscape'
+    || (displayOrientation !== 'portrait' && typeof window !== 'undefined' && window.innerWidth > window.innerHeight);
   const [localInputExpanded, setLocalInputExpanded] = useState(false);
+  const [transferHubOpen, setTransferHubOpen] = useState(false);
+  const [stagedHubItems, setStagedHubItems] = useState<StagedTransferHubItem[]>([]);
   const inputDockExpanded = onInputExpandedChange ? openCorner === 'input' : localInputExpanded;
   const setInputDockExpanded = onInputExpandedChange ?? setLocalInputExpanded;
   const showInputCard = inputDockExpanded && !!onInputExpandedChange;
@@ -192,6 +251,7 @@ export function RemoteWindowBottomDocks({
   }, [workspace, draftKey, streamId, remoteTextInputFocusNonce, remoteTextInputBlurNonce]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const focusComposerOnOpen = useRef(false);
+  const focusComposerRemoteTriggeredRef = useRef(false);
   const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.read(),
   );
@@ -208,10 +268,13 @@ export function RemoteWindowBottomDocks({
       if (next) {
         setInputDockExpanded(false);
       } else {
+        // Leaving direct-IME mode: release native ImeAnchor focus lock so WebView
+        // floating composer textarea can focus and receive typing without focus-stealing loops.
         void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
       }
     });
   }, [setInputDockExpanded]);
+
   useLayoutEffect(() => {
     if (!inputDockExpanded) {
       return undefined;
@@ -221,6 +284,7 @@ export function RemoteWindowBottomDocks({
       void ImeAnchor?.setEditorActive?.({ active: false })?.catch?.(() => undefined);
     };
   }, [inputDockExpanded]);
+
   useLayoutEffect(() => {
     if (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) {
       return undefined;
@@ -230,32 +294,58 @@ export function RemoteWindowBottomDocks({
       setInputDockExpanded(false);
       setPcKeyboardOpen(false);
       onRequestKeyboard();
-      void Keyboard.show().catch(() => undefined);
+      const bridge = keyboardBridge();
+      if (bridge?.showRemoteIme) bridge.showRemoteIme();
+      else showKeyboard();
       return undefined;
     }
     focusComposerOnOpen.current = true;
+    focusComposerRemoteTriggeredRef.current = true;
+    setPcKeyboardOpen(false);
     setInputDockExpanded(true);
-  }, [onRequestKeyboard, remoteTextInputFocusNonce]);
+    if (composerRef.current) {
+      focusComposerOnOpen.current = false;
+      focusComposerRemoteTriggeredRef.current = false;
+      focusComposer(composerRef.current, { remoteTriggered: true });
+    }
+  }, [onRequestKeyboard, remoteTextInputFocusNonce, setInputDockExpanded]);
+
+  // ArkWeb needs the actual editor focused at commit. Upload previews also
+  // expand this dock, but must not summon the keyboard.
   useLayoutEffect(() => {
     if (!focusComposerOnOpen.current || !composerRef.current) return;
+    const remoteTriggered = focusComposerRemoteTriggeredRef.current;
     focusComposerOnOpen.current = false;
-    focusComposer(composerRef.current);
-  }, [inputDockExpanded, remoteTextInputFocusNonce]);
+    focusComposerRemoteTriggeredRef.current = false;
+    focusComposer(composerRef.current, { remoteTriggered });
+  }, [inputDockExpanded, openCorner, remoteTextInputFocusNonce]);
+
   useLayoutEffect(() => {
     if (remoteTextInputBlurNonce <= 0 || remoteTextInputBlurNonce === lastRemoteTextInputBlurNonceRef.current) {
       return undefined;
     }
     lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
     focusComposerOnOpen.current = false;
+    focusComposerRemoteTriggeredRef.current = false;
+    // ArkWeb must still have an attached editor when hideTextInput is issued.
     hideKeyboard();
     setInputDockExpanded(false);
-    const el = composerRef.current;
-    if (el && document.activeElement === el) {
-      el.blur();
+    setPcKeyboardOpen(false);
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+      active.blur();
+    } else {
+      const el = composerRef.current;
+      if (el && active === el) {
+        el.blur();
+      }
     }
     void ImeAnchor?.setEditorActive?.({ active: false })?.catch?.(() => undefined);
+    if (directImeInputRef.current) {
+      void ImeAnchor?.hide?.()?.catch?.(() => undefined);
+    }
     return undefined;
-  }, [remoteTextInputBlurNonce]);
+  }, [remoteTextInputBlurNonce, setInputDockExpanded]);
   const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
   const [pcKeyboardView, setPcKeyboardView] = useState<PcKeyboardView>('main');
   const [pcComboMode, setPcComboMode] = useState(false);
@@ -266,20 +356,30 @@ export function RemoteWindowBottomDocks({
     meta: false,
   });
   const [measuredInputDockHeightPx, setMeasuredInputDockHeightPx] = useState(0);
-  const [drafts, setDrafts] = useState(() => new Map<string, string>());
+  const [drafts, setDrafts] = useState(() =>
+    new Map<string, string>(Object.entries(REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.workspaceDrafts.read())),
+  );
   const [standaloneDraft, setStandaloneDraft] = useState<string>(() =>
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.read(),
   );
   const inputDockDraft = draftKey ? drafts.get(draftKey) ?? '' : standaloneDraft;
-  const setInputDockDraft = (text: string) => {
-    if (!draftKey) return setStandaloneDraft(text);
+  const setInputDockDraft = useCallback((text: string) => {
+    if (!draftKey) {
+      setStandaloneDraft(text);
+      return;
+    }
     setDrafts(previous => {
       const next = new Map(previous);
-      if (text) next.set(draftKey, text);
-      else next.delete(draftKey);
+      if (text) {
+        next.delete(draftKey);
+        next.set(draftKey, text);
+      } else {
+        next.delete(draftKey);
+      }
+      REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.workspaceDrafts.write(Object.fromEntries(next));
       return next;
     });
-  };
+  }, [draftKey]);
   const inputDockDraftRef = useRef(inputDockDraft);
   inputDockDraftRef.current = inputDockDraft;
   useEffect(() => {
@@ -291,6 +391,12 @@ export function RemoteWindowBottomDocks({
     targetId: string;
     attempts: number;
     retryTimerId: number | null;
+  } | null>(null);
+  const queuedOfflineSendRef = useRef<{
+    draftKey: string | null;
+    text: string;
+    sequence: string;
+    targetId: string;
   } | null>(null);
   const [dialogUploadPreviews, setDialogUploadPreviews] = useState<Array<{
     id: string;
@@ -318,6 +424,7 @@ export function RemoteWindowBottomDocks({
   const pcSwipeRef = useRef<{ startX: number; startY: number; handled: boolean } | null>(null);
   const pcSwipeConsumedAtRef = useRef(0);
   const pendingEnterTimerRef = useRef<number | null>(null);
+
   useLayoutEffect(() => () => {
     if (pendingEnterTimerRef.current !== null) {
       window.clearTimeout(pendingEnterTimerRef.current);
@@ -328,7 +435,121 @@ export function RemoteWindowBottomDocks({
       pendingDraftSendRef.current.retryTimerId = null;
     }
     pendingDraftSendRef.current = null;
-  }, [draftKey, streamId, Boolean(sendInput)]);
+  }, [draftKey]);
+
+  useLayoutEffect(() => {
+    const pending = pendingDraftSendRef.current;
+    if (!pending) return;
+    if (inputBlocked) {
+      if (pending.retryTimerId != null) {
+        window.clearTimeout(pending.retryTimerId);
+        pending.retryTimerId = null;
+      }
+      pendingDraftSendRef.current = null;
+      queuedOfflineSendRef.current = null;
+      return;
+    }
+    if (!streamId || !sendInput) {
+      if (pending.retryTimerId != null) {
+        window.clearTimeout(pending.retryTimerId);
+        pending.retryTimerId = null;
+      }
+      queuedOfflineSendRef.current = {
+        draftKey,
+        text: pending.text,
+        sequence: pending.sequence,
+        targetId: pending.targetId,
+      };
+      pendingDraftSendRef.current = null;
+      setDialogTransferStatus('连接恢复后自动发送（草稿已保存）');
+    }
+  }, [draftKey, inputBlocked, streamId, Boolean(sendInput)]);
+
+  const inputDockDraftRefForIme = inputDockDraftRef;
+  useEffect(() => {
+    if (typeof window === 'undefined' || !keyboardBridge()) {
+      return undefined;
+    }
+    const targetId = activeTarget.streamTargetId;
+    const isFocusedComposer = (): HTMLTextAreaElement | null => {
+      const el = composerRef.current;
+      return !directImeInputRef.current && inputDockExpanded && el && document.activeElement === el ? el : null;
+    };
+    const handler = {
+      onText(text: string) {
+        if (!text || inputBlocked) return;
+        const editor = isFocusedComposer();
+        if (editor) {
+          const cur = inputDockDraftRefForIme.current;
+          const start = editor.selectionStart ?? cur.length;
+          const end = editor.selectionEnd ?? start;
+          const next = `${cur.slice(0, start)}${text}${cur.slice(end)}`;
+          setInputDockDraft(next);
+          return;
+        }
+        if (!activeSessionId || !streamId || !sendInput) return;
+        dispatchRemoteWindowStandaloneText({
+          activeSessionId,
+          streamId,
+          targetId,
+          text,
+          sendInput,
+        });
+      },
+      onDelete(length: number) {
+        if (inputBlocked) return;
+        const count = Math.max(1, Math.min(32, Math.trunc(length) || 1));
+        const editor = isFocusedComposer();
+        if (editor) {
+          const cur = inputDockDraftRefForIme.current;
+          const start = editor.selectionStart ?? cur.length;
+          const end = editor.selectionEnd ?? start;
+          const next = start !== end
+            ? `${cur.slice(0, start)}${cur.slice(end)}`
+            : `${cur.slice(0, Math.max(0, start - count))}${cur.slice(end)}`;
+          setInputDockDraft(next);
+          return;
+        }
+        if (!activeSessionId || !streamId || !sendInput) return;
+        for (let i = 0; i < count; i += 1) {
+          sendInput(activeSessionId, {
+            streamId,
+            targetId,
+            event: { kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' },
+          });
+          sendInput(activeSessionId, {
+            streamId,
+            targetId,
+            event: { kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' },
+          });
+        }
+      },
+      onEnter() {
+        if (inputBlocked) return;
+        const editor = isFocusedComposer();
+        if (editor) {
+          const cur = inputDockDraftRefForIme.current.trimEnd();
+          if (cur) {
+            submitStandaloneTextRef.current();
+          } else if (activeSessionId && streamId && sendInput) {
+            dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+          }
+          return;
+        }
+        if (!activeSessionId || !streamId || !sendInput) return;
+        dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+      },
+    };
+    const imeWin = window as HarmonyImeWindow;
+    imeWin.ZTermHarmonyIme = handler;
+    return () => {
+      if (imeWin.ZTermHarmonyIme === handler) {
+        delete imeWin.ZTermHarmonyIme;
+      }
+    };
+  }, [activeSessionId, activeTarget.streamTargetId, inputBlocked, inputDockExpanded, sendInput, setInputDockDraft, streamId]);
+
+  // Only clear persisted draft once daemon confirms receipt via remote-window-input-ack.
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const onInputAck = (detail: { sequence?: string; streamId?: string; targetId?: string }) => {
@@ -366,10 +587,12 @@ export function RemoteWindowBottomDocks({
       }
     };
     return remoteWindowInputAckSignalChannel.subscribe(onInputAck);
-  }, [activeSessionId, sendInput, streamId, draftKey, workspace]);
+  }, [activeSessionId, sendInput, streamId, draftKey]);
+
   useEffect(() => {
     return remoteWindowFavoritesSignalChannel.subscribe(() => setFavoriteApps(readRemoteWindowFavoriteApps()));
   }, []);
+
   useLayoutEffect(() => {
     const reportInputHeight = () => {
       const inputH = inputDockExpanded ? (inputDockRef.current?.getBoundingClientRect().height ?? 0) : 0;
@@ -382,8 +605,10 @@ export function RemoteWindowBottomDocks({
     observer.observe(inputDockRef.current);
     return () => observer.disconnect();
   }, [inputDockExpanded]);
+
   useLayoutEffect(() => {
     const report = () => {
+      
       const quickH = showQuickBar ? (quickBarDockRef.current?.getBoundingClientRect().height ?? 0) : 0;
       const pcH = pcKeyboardOpen ? (pcKeyboardPanelRef.current?.getBoundingClientRect().height ?? 0) : 0;
       const baseOcclusion = resolveRemoteWindowBottomOcclusionPx({
@@ -407,6 +632,7 @@ export function RemoteWindowBottomDocks({
     if (pcKeyboardPanelRef.current) observer.observe(pcKeyboardPanelRef.current);
     return () => observer.disconnect();
   }, [landscapeFloating, onBottomOcclusionChange, pcKeyboardOpen, pcKeyboardView, quickBarDockRef, showQuickBar, openCorner, inputDockExpanded, measuredInputDockHeightPx]);
+
   const layout = resolveRemoteWindowBottomDockLayout({
     imeOpen,
     bottomInsetPx,
@@ -416,33 +642,23 @@ export function RemoteWindowBottomDocks({
     inputDockMeasuredHeightPx: measuredInputDockHeightPx,
   });
   const { quickSlots, currentAppGroup } = resolveRemoteWindowFavoriteQuickSlots(targets, activeTarget, favoriteApps);
-  const submitStandaloneText = () => {
-    if (workspace && !sendInput) return;
-    const text = inputDockDraft;
-    if (!text.trim()) return;
-    setLastSentDraft(text);
-    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.lastSentDraft.write(text);
-    if (!workspace) REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.write(text);
-    const prevPending = pendingDraftSendRef.current;
-    if (prevPending?.retryTimerId != null) {
-      window.clearTimeout(prevPending.retryTimerId);
-    }
-    const idempotencyKey = prevPending && prevPending.text === text
-      ? prevPending.sequence
-      : `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const targetId = activeTarget.streamTargetId;
+
+  const dispatchTextWithRetry = useCallback((text: string, targetId: string, sequenceKey: string) => {
     const dispatchedSeq = dispatchRemoteWindowStandaloneText({
       activeSessionId,
       streamId,
       targetId,
       text,
-      idempotencyKey,
+      idempotencyKey: sequenceKey,
       sendInput,
     });
     if (!dispatchedSeq) {
-      setDialogTransferStatus('连接未就绪，内容已保存在本地');
-      return;
+      queuedOfflineSendRef.current = { draftKey, text, sequence: sequenceKey, targetId };
+      setDialogTransferStatus('连接恢复后自动发送（草稿已保存）');
+      return false;
     }
+
+    queuedOfflineSendRef.current = null;
     const MAX_IDEMPOTENT_ATTEMPTS = 6;
     const RETRY_INTERVAL_MS = 2500;
     const record = {
@@ -453,6 +669,7 @@ export function RemoteWindowBottomDocks({
       retryTimerId: null as number | null,
     };
     pendingDraftSendRef.current = record;
+
     const scheduleRetry = () => {
       record.retryTimerId = window.setTimeout(() => {
         if (pendingDraftSendRef.current !== record) return;
@@ -473,11 +690,37 @@ export function RemoteWindowBottomDocks({
             sendInput,
           });
         } catch {
+          // Keep retrying with the same idempotencyKey until budget expires.
         }
         scheduleRetry();
       }, RETRY_INTERVAL_MS);
     };
     scheduleRetry();
+    return true;
+  }, [activeSessionId, draftKey, sendInput, streamId]);
+
+  const submitStandaloneText = () => {
+    if (inputBlocked) return;
+    const text = inputDockDraft;
+    if (!text.trim()) return;
+    setLastSentDraft(text);
+    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.lastSentDraft.write(text);
+    if (!workspace) REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.write(text);
+
+    const prevPending = pendingDraftSendRef.current;
+    if (prevPending?.retryTimerId != null) {
+      window.clearTimeout(prevPending.retryTimerId);
+    }
+    const prevQueued = queuedOfflineSendRef.current;
+    const targetId = activeTarget.streamTargetId;
+    const idempotencyKey = prevPending && prevPending.text === text
+      ? prevPending.sequence
+      : prevQueued && prevQueued.draftKey === draftKey && prevQueued.targetId === targetId && prevQueued.text === text
+        ? prevQueued.sequence
+        : `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    dispatchTextWithRetry(text, targetId, idempotencyKey);
+
     if (autoCollapseAfterSend) {
       hideKeyboard();
       const standaloneTextarea = composerRef.current;
@@ -489,6 +732,26 @@ export function RemoteWindowBottomDocks({
       setInputDockExpanded(false);
     }
   };
+  const submitStandaloneTextRef = useRef(submitStandaloneText);
+  submitStandaloneTextRef.current = submitStandaloneText;
+
+  useEffect(() => {
+    const queued = queuedOfflineSendRef.current;
+    if (
+      !queued
+      || inputBlocked
+      || !activeSessionId
+      || !streamId
+      || !sendInput
+      || queued.draftKey !== draftKey
+      || queued.targetId !== activeTarget.streamTargetId
+      || inputDockDraftRef.current !== queued.text
+    ) {
+      return;
+    }
+    dispatchTextWithRetry(queued.text, queued.targetId, queued.sequence);
+  }, [activeSessionId, activeTarget.streamTargetId, dispatchTextWithRetry, draftKey, inputBlocked, sendInput, streamId]);
+
   const handleTrackedImagePaste = async (
     sid: string,
     file: File,
@@ -522,6 +785,7 @@ export function RemoteWindowBottomDocks({
       throw error;
     }
   };
+
   const handleTrackedFileSend = async (sid: string, file: File) => {
     setInputDockExpanded(true);
     const id = `dlg-file-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -543,6 +807,7 @@ export function RemoteWindowBottomDocks({
       throw error;
     }
   };
+
   const runSequentialPickedTransfers = async (files: File[], transferOne: (sid: string, file: File) => Promise<void>) => {
     const targetSessionId = activeSessionId?.trim();
     if (!targetSessionId || files.length === 0) return;
@@ -550,12 +815,73 @@ export function RemoteWindowBottomDocks({
       try {
         await transferOne(targetSessionId, files[i]!);
       } catch {
+        // Error state already surfaced inside dialog preview strip.
       }
       if (i + 1 < files.length) {
         await new Promise((resolve) => window.setTimeout(resolve, 260));
       }
     }
   };
+
+  const dispatchHubItem = async (item: StagedTransferHubItem) => {
+    const sid = activeSessionId?.trim();
+    if (!sid || inputBlocked) return;
+    setStagedHubItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, status: 'sending', error: undefined } : it)));
+    try {
+      if (item.kind === 'text' && item.text) {
+        dispatchTextWithRetry(item.text, activeTarget.streamTargetId, `hub-text-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+      } else if (item.kind === 'image' && item.file) {
+        await handleTrackedImagePaste(sid, item.file);
+      } else if (item.kind === 'file' && item.file) {
+        await handleTrackedFileSend(sid, item.file);
+      }
+      setStagedHubItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, status: 'done' } : it)));
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : '发送失败';
+      setStagedHubItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, status: 'error', error: msg } : it)));
+    }
+  };
+  const dispatchHubItemRef = useRef(dispatchHubItem);
+  dispatchHubItemRef.current = dispatchHubItem;
+
+  useEffect(() => {
+    if (!activeSessionId || inputBlocked) {
+      return undefined;
+    }
+    return registerActiveRemoteWindowDropTarget();
+  }, [activeSessionId, inputBlocked]);
+
+  useEffect(() => {
+    return remoteWindowDirectDropChannel.subscribe((dropped) => {
+      if (!activeSessionId || inputBlocked || dropped.length === 0) {
+        return;
+      }
+      void (async () => {
+        for (const entry of dropped) {
+          const id = `hub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const staged: StagedTransferHubItem = entry.kind === 'text'
+            ? {
+                id,
+                kind: 'text',
+                label: entry.label || entry.text || '',
+                text: entry.text,
+                status: 'staged',
+              }
+            : {
+                id,
+                kind: entry.kind,
+                label: entry.file?.name || entry.label,
+                file: entry.file,
+                previewUrl: entry.previewUrl,
+                status: 'staged',
+              };
+          setStagedHubItems((prev) => [staged, ...prev.slice(0, 19)]);
+          await dispatchHubItemRef.current(staged);
+        }
+      })();
+    });
+  }, [activeSessionId, inputBlocked]);
+
   const toggleInputDock = () => {
     if (!landscapeFloating) setPcKeyboardOpen(false);
     if (directImeInputRef.current) {
@@ -563,13 +889,16 @@ export function RemoteWindowBottomDocks({
       setPcKeyboardOpen(false);
       onRequestKeyboard();
     } else {
+      focusComposerRemoteTriggeredRef.current = false;
       focusComposerOnOpen.current = !inputDockExpanded;
       setInputDockExpanded(!inputDockExpanded);
     }
   };
+
   useEffect(() => {
     if (openCorner) setPcKeyboardOpen(false);
   }, [openCorner]);
+
   const windowButtons = quickSlots.map((slot) => {
     const target = slot.targets[0];
     if (!target) return null;
@@ -583,8 +912,19 @@ export function RemoteWindowBottomDocks({
       </button>
     );
   });
+
   return (
     <>
+      {!inputDockExpanded ? (
+        <RemoteDisplayAppMover
+          activeTarget={activeTarget}
+          targets={targets}
+          streamId={streamId}
+          bottomOffsetPx={(openCorner !== undefined ? layout.inputPillBottom : layout.inputDockBottom) + layout.imeLift + 52}
+          onMoveAppToDisplay={onMoveAppToDisplay}
+          onRefreshTargets={onRefreshTargets}
+        />
+      ) : null}
       <style>{`
         .rw-tool-card [data-testid="remote-window-quickbar-window-strip"],
         .rw-tool-card [data-testid="remote-window-quickbar-row-1"],
@@ -674,11 +1014,15 @@ export function RemoteWindowBottomDocks({
         {...inputDrag.handlers}
         onClick={() => {
           if (onToggleCorner) {
+            focusComposerRemoteTriggeredRef.current = false;
             focusComposerOnOpen.current = true;
+            // Commit before the trusted tap returns. onRequestKeyboard targets
+            // the terminal's direct IME anchor and would steal composer focus.
             flushSync(() => {
               onToggleCorner('input');
               setPcKeyboardOpen(false);
             });
+            // Standalone hosts also use this notification to publish the input context.
             if (!workspace && composerRef.current === document.activeElement) onRequestKeyboard('composer');
             return;
           }
@@ -696,7 +1040,6 @@ export function RemoteWindowBottomDocks({
           borderRadius: 10,
           border: '1px solid var(--zterm-panel-border)',
           background: 'var(--zterm-panel-surface)',
-          backdropFilter: 'blur(16px)',
           color: 'var(--zterm-panel-text)',
           display: 'inline-flex',
           alignItems: 'center',
@@ -767,10 +1110,68 @@ export function RemoteWindowBottomDocks({
                 style={{ ...pillBaseStyle, position: 'static', minHeight: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: screenshotBusy ? 'wait' : 'pointer' }}>
                 <RemoteWindowIcon name="screenshot" size={16} /> 截图
               </button>
+              {onToggleOrientation ? (
+                <button
+                  type="button"
+                  data-testid="remote-window-tools-orientation-toggle"
+                  data-no-drag="true"
+                  aria-label={orientationLandscape ? '切回竖屏' : '横屏旋转90度'}
+                  aria-pressed={orientationLandscape}
+                  title={orientationLandscape ? '切回竖屏' : '横屏旋转90度'}
+                  onClick={onToggleOrientation}
+                  style={{
+                    ...pillBaseStyle,
+                    position: 'static',
+                    minHeight: 36,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    cursor: 'pointer',
+                    ...(orientationLandscape ? {
+                      background: 'var(--zterm-settings-accent)',
+                      color: 'var(--zterm-settings-accent-text)',
+                      borderColor: 'transparent',
+                    } : {}),
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="2.5" y="4" width="7" height="9.5" rx="1.2" />
+                    <path d="M12.5 9V5.5A3 3 0 0 0 9.5 2.5H9" />
+                    <path d="M10.5 7.5 12.5 9.5 14.5 7.5" />
+                  </svg>
+                  {orientationLandscape ? '竖屏' : '旋转'}
+                </button>
+              ) : null}
               <button type="button" aria-label="更多远程窗口控制" data-testid="remote-window-more-toggle" data-no-drag="true"
                 aria-expanded={moreOpen} onClick={onToggleMore}
                 style={{ ...pillBaseStyle, position: 'static', minHeight: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: 'pointer' }}>
                 <RemoteWindowIcon name="more" size={16} /> 更多
+              </button>
+              <button
+                type="button"
+                aria-label="打开中转站"
+                data-testid="remote-window-tools-hub-toggle"
+                data-no-drag="true"
+                aria-expanded={transferHubOpen}
+                onClick={() => setTransferHubOpen((prev) => !prev)}
+                style={{
+                  ...pillBaseStyle,
+                  position: 'static',
+                  minHeight: 36,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  cursor: 'pointer',
+                  ...(transferHubOpen ? {
+                    background: 'var(--zterm-settings-accent)',
+                    color: 'var(--zterm-settings-accent-text)',
+                    borderColor: 'transparent',
+                  } : {}),
+                }}
+              >
+                中转站{stagedHubItems.length > 0 ? `(${stagedHubItems.length})` : ''}
               </button>
               {!inputDockExpanded && quickSlots.length >= 2 ? (
                 <div data-testid="remote-window-quickbar-window-strip" style={{ display: 'contents' }}>
@@ -790,14 +1191,72 @@ export function RemoteWindowBottomDocks({
                   scrollbarWidth: 'none',
                   padding: '4px 8px',
                   borderRadius: 12,
-                  background: 'color-mix(in srgb, var(--zterm-panel-bg) 90%, transparent)',
+                  background: 'var(--zterm-panel-bg)',
                   border: '1px solid var(--zterm-panel-border)',
-                  backdropFilter: 'blur(16px)',
                 }}
               >
                 <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', flexShrink: 0 }}>窗口</span>
                 {windowButtons}
               </div>
+            ) : null}
+            {openCorner === 'tools' && transferHubOpen ? (
+              <RemoteTransferHubPanel
+                items={stagedHubItems}
+                onPickImage={onImagePaste ? () => {
+                  suppressBackgroundCloseUntilRef.current = Date.now() + 120_000;
+                  dialogImageInputRef.current?.click();
+                } : undefined}
+                onPickFile={onFileAttach ? () => {
+                  suppressBackgroundCloseUntilRef.current = Date.now() + 120_000;
+                  dialogFileInputRef.current?.click();
+                } : undefined}
+                onOpenFileHub={() => openFileHubSignalChannel.publish(undefined)}
+                onPushItemToFileHub={(item) => {
+                  openFileHubSignalChannel.publish({
+                    stagedItems: [{
+                      id: item.id,
+                      kind: item.kind,
+                      label: item.label,
+                      text: item.text,
+                      file: item.file,
+                      previewUrl: item.previewUrl,
+                      mimeType: item.file?.type || (item.kind === 'image' ? 'image/png' : 'text/plain;charset=utf-8'),
+                      size: item.file?.size ?? (item.text?.length ?? 0),
+                    }],
+                  });
+                }}
+                onAddTextItem={(text) => {
+                  const staged: StagedTransferHubItem = {
+                    id: `hub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    kind: 'text',
+                    label: text,
+                    text,
+                    status: 'staged',
+                  };
+                  setStagedHubItems((prev) => [staged, ...prev.slice(0, 19)]);
+                }}
+                onSendItem={(id) => {
+                  const found = stagedHubItems.find((it) => it.id === id);
+                  if (found) void dispatchHubItem(found);
+                }}
+                onRemoveItem={(id) => {
+                  setStagedHubItems((prev) => {
+                    prev.filter((it) => it.id === id && it.previewUrl).forEach((it) => {
+                      try { URL.revokeObjectURL(it.previewUrl!); } catch { /* ignore */ }
+                    });
+                    return prev.filter((it) => it.id !== id);
+                  });
+                }}
+                onClearItems={() => {
+                  stagedHubItems.forEach((it) => {
+                    if (it.previewUrl) {
+                      try { URL.revokeObjectURL(it.previewUrl); } catch { /* ignore */ }
+                    }
+                  });
+                  setStagedHubItems([]);
+                }}
+                onClose={() => setTransferHubOpen(false)}
+              />
             ) : null}
             {renderStreamQuickBar({
               activeSessionId,
@@ -806,6 +1265,7 @@ export function RemoteWindowBottomDocks({
               onToggleKeyboard: onRequestKeyboard,
               pcKeyboardOpen,
               onTogglePcKeyboard: () => setPcKeyboardOpen((v) => !v),
+              onStageRelayout,
               onImagePaste: (sid, file, opts) => handleTrackedImagePaste(sid, file, opts),
               onFileAttach: (sid, file, opts) => onFileAttach?.(sid, file, opts?.pasteTarget
                 ? { pasteTarget: opts.pasteTarget }
@@ -844,7 +1304,6 @@ export function RemoteWindowBottomDocks({
             color: 'var(--zterm-panel-text)',
             border: '1px solid var(--zterm-panel-border)',
             boxShadow: 'var(--zterm-settings-shadow)',
-            backdropFilter: 'blur(20px)',
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
@@ -973,7 +1432,7 @@ export function RemoteWindowBottomDocks({
               rows={2}
               className="stream-compose-input"
               data-testid="remote-window-standalone-input"
-              readOnly={workspace && !sendInput}
+              readOnly={Boolean(inputBlocked)}
               value={inputDockDraft}
               onClick={event => focusComposer(event.currentTarget)}
               onFocus={() => {
@@ -1080,7 +1539,7 @@ export function RemoteWindowBottomDocks({
               <button
                 type="button"
                 data-testid="remote-window-standalone-send"
-                disabled={workspace && !sendInput}
+                disabled={Boolean(inputBlocked) || !inputDockDraft.trim()}
                 onClick={() => {
                   submitStandaloneText();
                   const el = inputDockRef.current?.querySelector('textarea');
@@ -1109,16 +1568,16 @@ export function RemoteWindowBottomDocks({
         const shortcutCards = buildPcShortcutCards(isMacHost);
         const { symbolRow, digitRow, qRow, aRow, zRow, fnRows } = PC_KEYBOARD_LAYOUT_TABLE;
         const keyBtnStyle = {
-          flex: '1 1 0',
-          minWidth: 0,
-          height: 40,
+          minHeight: 34,
           borderRadius: 7,
-          fontSize: 13,
+          border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.12))',
+          background: 'var(--zterm-surface-elevated, rgba(255,255,255,0.06))',
+          color: 'var(--zterm-panel-text, #f3f4f6)',
+          fontSize: 12,
           fontWeight: 600,
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '0 4px',
+          cursor: 'pointer',
+          userSelect: 'none',
+          touchAction: 'manipulation',
         } as const;
         const safeDispatchPcKey = (
           key: string,

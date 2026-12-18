@@ -23,6 +23,7 @@ import {
   hasTerminalViewportLayoutChanged,
   detectDoubleWidthChar,
   hasDiscontinuousNeighbor,
+  measureTerminalViewport,
   buildTerminalVisibleRowViewModel,
   renderGapMarker,
   renderRowCells,
@@ -495,6 +496,37 @@ describe('shared terminal renderer pure helpers', () => {
         cols: null,
       },
     })).toBeNull();
+
+    expect(resolveTerminalWidthModeSignal({
+      refreshActive: true,
+      sessionId: 's1',
+      hasWidthModeHandler: true,
+      widthMode: 'adaptive-phone',
+      nextViewport: {
+        cols: 12,
+        rows: 24,
+        resolvedRowHeight: '17px',
+        resolvedCellWidthPx: 8,
+      },
+      previousWidthSignal: null,
+    })).toBeNull();
+
+    expect(resolveTerminalWidthModeSignal({
+      refreshActive: true,
+      sessionId: 's1',
+      hasWidthModeHandler: true,
+      widthMode: 'adaptive-phone',
+      nextViewport: {
+        cols: 20,
+        rows: 24,
+        resolvedRowHeight: '17px',
+        resolvedCellWidthPx: 8,
+      },
+      previousWidthSignal: null,
+    })).toEqual({
+      mode: 'adaptive-phone',
+      cols: 40,
+    });
   });
 
   it('builds resize commit plan without hiding width-mode rules in TerminalView', () => {
@@ -654,5 +686,47 @@ describe('shared terminal renderer pure helpers', () => {
     expect(hasDiscontinuousNeighbor(rows, 0)).toBe(true);
     expect(hasDiscontinuousNeighbor(rows, 1)).toBe(true);
     expect(hasDiscontinuousNeighbor(rows, 2)).toBe(false);
+  });
+
+  it('normalizes measureTerminalViewport against CSS transform scale on host', () => {
+    const scale = 0.2;
+    const fakeProbes: Array<{
+      textContent: string;
+      style: Record<string, string>;
+      getBoundingClientRect: () => DOMRect;
+      remove: () => void;
+    }> = [];
+    const fakeHost = {
+      clientWidth: 680,
+      clientHeight: 960,
+      closest: (selector: string) => (selector === '[data-preview-scale]'
+        ? { getAttribute: (attr: string) => (attr === 'data-preview-scale' ? String(scale) : null) }
+        : null),
+      appendChild(node: { textContent: string; style: Record<string, string> }) {
+        const isCjk = node.textContent === '你';
+        fakeProbes.push(Object.assign(node, {
+          getBoundingClientRect: () => ({
+            width: (isCjk ? 12.4 : 6.2) * scale,
+            height: 15 * scale,
+          } as DOMRect),
+          remove: () => {},
+        }));
+      },
+    } as unknown as HTMLDivElement;
+
+    const origDoc = globalThis.document;
+    globalThis.document = {
+      createElement: () => ({ textContent: '', style: {} }),
+    } as unknown as Document;
+    try {
+      const result = measureTerminalViewport(fakeHost, 10, '15px');
+      expect(fakeProbes).toHaveLength(2);
+      expect(result.resolvedCellWidthPx).toBeCloseTo(6.2, 4);
+      expect(result.resolvedRowHeight).toBe('15px');
+      expect(result.cols).toBe(109);
+      expect(result.rows).toBe(64);
+    } finally {
+      globalThis.document = origDoc;
+    }
   });
 });

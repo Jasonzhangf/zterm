@@ -38,10 +38,13 @@ class MockRTCPeerConnection {
 
   localDescription: RTCSessionDescriptionInit | null = null;
   remoteDescription: RTCSessionDescriptionInit | null = null;
+  connectionState: RTCPeerConnectionState = 'connected';
+  iceConnectionState: RTCIceConnectionState = 'connected';
   onicecandidate: ((event: RTCPeerConnectionIceEvent) => void) | null = null;
   ontrack: ((event: RTCTrackEvent) => void) | null = null;
   ondatachannel: ((event: RTCDataChannelEvent) => void) | null = null;
   onconnectionstatechange: (() => void) | null = null;
+  oniceconnectionstatechange: ((event: Event) => void) | null = null;
   transceivers: Array<{ mid: string | null }> = [];
   addTransceiver = vi.fn(() => {
     const transceiver = { mid: null as string | null };
@@ -1273,10 +1276,20 @@ describe('remote window receiver runtime', () => {
       bytesReceived: 200,
       framesDecoded: 10,
       framesSent: 12,
+      peerProbeReplies: 1,
     });
     expect(channel.send).toHaveBeenCalledWith('zterm-media-v1:sample');
     channel.onmessage?.(new MessageEvent('message', { data: 'zterm-media-v1:invalid' }));
     expect((await result.readMediaActivity?.())?.framesSent).toBe(12);
+    expect((await result.readMediaActivity?.())?.peerProbeReplies).toBe(1);
+    channel.readyState = 'closed';
+    peer.connectionState = 'disconnected';
+    await expect(result.readMediaActivity?.()).resolves.toMatchObject({
+      peerChannelClosed: true,
+      peerDisconnected: true,
+    });
+    channel.readyState = 'open';
+    peer.connectionState = 'connected';
     peer.getStats.mockResolvedValue(inbound(10));
     await runtime.getStatsSample(offer.streamId, 'focus');
     now = 3_000;
@@ -1312,8 +1325,13 @@ describe('remote window receiver runtime', () => {
     now = 13_000;
     peer.getStats.mockResolvedValue(inbound(170, 109));
     await runtime.getStatsSample(offer.streamId, 'focus');
+    expect(onConnectionLost).not.toHaveBeenCalled();
     now = 15_000;
     peer.getStats.mockResolvedValue(inbound(200, 109));
+    await runtime.getStatsSample(offer.streamId, 'focus');
+    expect(onConnectionLost).not.toHaveBeenCalled();
+    now = 17_000;
+    peer.getStats.mockResolvedValue(inbound(230, 109));
     await runtime.getStatsSample(offer.streamId, 'focus');
     expect(onConnectionLost).toHaveBeenCalledTimes(1);
     expect(onConnectionLost).toHaveBeenCalledWith({
@@ -2009,5 +2027,112 @@ describe('remote window receiver runtime', () => {
       sendIceCandidate: vi.fn(),
       startRemote: vi.fn(),
     })).rejects.toThrow('Remote window receiver requires RTCPeerConnection');
+  });
+
+  it('aborts pending setup streams immediately without disturbing attached streams and evicts disconnected peers on probe', async () => {
+    const onConnectionLost = vi.fn();
+    const timeoutEntries: Array<{ handler: () => void; delay: number }> = [];
+    MockRTCPeerConnection.reset();
+    let timerSeq = 0;
+    const runtime = createRemoteWindowReceiverRuntime({
+      peerConnectionFactory: (configuration) => new MockRTCPeerConnection(configuration) as unknown as RTCPeerConnection,
+      mediaStreamFactory: () => new MockMediaStream() as unknown as MediaStream,
+      trackTimeoutMs: 50,
+      onConnectionLost,
+      setTimeoutFn: vi.fn((handler, delay) => {
+        timeoutEntries.push({ handler: handler as () => void, delay: Number(delay ?? 0) });
+        return ++timerSeq;
+      }) as any,
+      clearTimeoutFn: vi.fn() as any,
+    });
+
+    // 1. Healthy attached stream on session-1
+    const attachedPromise = runtime.startStream({
+      streamId: 'attached-stream',
+      sessionId: 'session-1',
+      target: makeTarget(),
+      sendIceCandidate: vi.fn(),
+      startRemote: vi.fn(async () => ({
+        requestId: 'rw-attached',
+        streamId: 'attached-stream',
+        targetId: 'pane-1',
+        mediaPlan: 'single-focus' as const,
+        mediaPlanVersion: 1 as const,
+        answer: { type: 'answer' as const, sdp: 'remote-answer-sdp' },
+        capture: {
+          source: 'ScreenCaptureKit' as const,
+          frameWidth: 640,
+          frameHeight: 360,
+          frameRate: 30,
+          targetKind: 'iterm2-pane' as const,
+        },
+        transport: { kind: 'webrtc-video' as const },
+      })),
+    });
+    await flushMicrotasks(10);
+    const attachedPeer = MockRTCPeerConnection.instances[0]!;
+    attachedPeer.emitVideoTrack();
+    await attachedPromise;
+
+    // 2. Pending unattached setup stream on session-1
+    const pendingPromise = runtime.startStream({
+      streamId: 'pending-stream',
+      sessionId: 'session-1',
+      target: makeTarget(),
+      sendIceCandidate: vi.fn(),
+      startRemote: vi.fn(async () => new Promise(() => undefined)),
+    });
+    await flushMicrotasks(5);
+
+    expect(runtime.abortPendingSetups('Network switched', 'session-1')).toBe(1);
+    await expect(pendingPromise).rejects.toThrow('Network switched');
+    expect(runtime.getActiveStreamIds()).toEqual(['attached-stream']);
+
+    // 3. ICE disconnected starts 4000ms grace timer and triggers onConnectionLost when elapsed
+    attachedPeer.iceConnectionState = 'disconnected';
+    attachedPeer.oniceconnectionstatechange?.(new Event('iceconnectionstatechange'));
+    const grace = timeoutEntries.find((entry) => entry.delay === 4_000);
+    expect(grace).toBeDefined();
+    grace!.handler();
+    expect(onConnectionLost).toHaveBeenCalledWith({
+      streamId: 'attached-stream',
+      reason: 'WebRTC connection disconnected',
+    });
+    expect(runtime.getActiveStreamIds()).toEqual([]);
+
+    // 4. probeAndEvictDisconnected evicts attached peers whose state is already disconnected
+    onConnectionLost.mockClear();
+    const attached2Promise = runtime.startStream({
+      streamId: 'attached-stream-2',
+      sessionId: 'session-1',
+      target: makeTarget(),
+      sendIceCandidate: vi.fn(),
+      startRemote: vi.fn(async () => ({
+        requestId: 'rw-attached-2',
+        streamId: 'attached-stream-2',
+        targetId: 'pane-1',
+        mediaPlan: 'single-focus' as const,
+        mediaPlanVersion: 1 as const,
+        answer: { type: 'answer' as const, sdp: 'remote-answer-sdp' },
+        capture: {
+          source: 'ScreenCaptureKit' as const,
+          frameWidth: 640,
+          frameHeight: 360,
+          frameRate: 30,
+          targetKind: 'iterm2-pane' as const,
+        },
+        transport: { kind: 'webrtc-video' as const },
+      })),
+    });
+    await flushMicrotasks(10);
+    const attachedPeer2 = MockRTCPeerConnection.instances[2]!;
+    attachedPeer2.emitVideoTrack();
+    await attached2Promise;
+    attachedPeer2.iceConnectionState = 'disconnected';
+    expect(runtime.probeAndEvictDisconnected('Client network changed with disconnected WebRTC peer')).toBe(1);
+    expect(onConnectionLost).toHaveBeenCalledWith({
+      streamId: 'attached-stream-2',
+      reason: 'Client network changed with disconnected WebRTC peer',
+    });
   });
 });

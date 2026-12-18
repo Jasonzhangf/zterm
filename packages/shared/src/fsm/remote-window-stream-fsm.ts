@@ -143,7 +143,7 @@ export const REMOTE_WINDOW_STREAM_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
   },
   {
     op: 'retry',
-    allowedStates: ['ERROR'],
+    allowedStates: ['CONNECTING', 'AWAITING_FIRST_FRAME', 'SWITCHING_TARGET', 'STOPPING', 'CLEANUP_PENDING', 'ERROR'],
     guard: (m, ctx) => ctx.hasTarget && !m.occupiedByOther,
     disabledReason: (m) => (m.occupiedByOther
       ? 'stream occupied by another device; requires explicit takeover'
@@ -211,6 +211,11 @@ export const REMOTE_WINDOW_STREAM_TRANSITION_SPEC = [
   { from: 'CLEANUP_PENDING', op: 'CLEANUP_CONFIRMED', guard: '-', to: 'IDLE', emit: 'cleanup_resources' },
   { from: 'STOPPING', op: 'CLEANUP_TIMEOUT', guard: '-', to: 'IDLE', emit: 'cleanup_resources' },
   { from: 'CLEANUP_PENDING', op: 'CLEANUP_TIMEOUT', guard: '-', to: 'IDLE', emit: 'cleanup_resources' },
+  { from: 'CONNECTING', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'CONNECTING', emit: 'retry_offer' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'CONNECTING', emit: 'retry_offer' },
+  { from: 'SWITCHING_TARGET', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'CONNECTING', emit: 'retry_offer' },
+  { from: 'STOPPING', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'CONNECTING', emit: 'retry_offer' },
+  { from: 'CLEANUP_PENDING', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'CONNECTING', emit: 'retry_offer' },
   { from: 'ERROR', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'CONNECTING', emit: 'retry_offer' },
 ] as const;
 

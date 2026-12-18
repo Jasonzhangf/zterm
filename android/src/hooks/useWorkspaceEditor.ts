@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { decideRow, generateWorkspaceId } from '@zterm/shared';
-import type { AndroidWorkspaceState, WorkspaceBookPage, WorkspaceContent } from '../lib/types';
-import { reconcileWorkspaceSplitTree, setQuadLayout } from '../lib/workspace-split-tree';
+import type { AndroidWorkspaceState, Host, WorkspaceBookPage, WorkspaceContent } from '../lib/types';
+import { MAX_QUAD_PANES, reconcileWorkspaceSplitTree, setQuadLayout } from '../lib/workspace-split-tree';
 import { workspaceComposition } from '../lib/workspace-composition';
 import { releaseRecycledWindow, sameApplication } from '../pages/workspace-stream-target';
 
@@ -106,11 +106,11 @@ function boundPane(layout: AndroidWorkspaceState, selected: WorkspaceContent, av
 
 // @table:decisions object=WorkspaceMutation module=workspace_editor
 const MUTATIONS = [
-  { changed: null, lostPrimary: true, count: [1], op: 'confirm-only' },
-  { changed: null, lostPrimary: true, count: [2, 3], op: 'choose-focus' },
-  { changed: null, lostPrimary: true, count: [0], op: 'project' },
-  { changed: false, lostPrimary: false, count: null, op: 'project' },
-  { changed: true, lostPrimary: false, count: null, op: 'apply' },
+  { changed: null, lostPrimary: true, minCount: 1, maxCount: 1, op: 'confirm-only' },
+  { changed: null, lostPrimary: true, minCount: 2, maxCount: MAX_QUAD_PANES, op: 'choose-focus' },
+  { changed: null, lostPrimary: true, minCount: 0, maxCount: 0, op: 'project' },
+  { changed: false, lostPrimary: false, minCount: null, maxCount: null, op: 'project' },
+  { changed: true, lostPrimary: false, minCount: null, maxCount: null, op: 'apply' },
 ] as const;
 
 function draftLayout(layout: AndroidWorkspaceState) {
@@ -126,7 +126,11 @@ function appliedLayout(layout: AndroidWorkspaceState) {
     ? { activePaneId: main.id, panes: [{ ...main, size: 1 }] } : layout);
 }
 
-export function useWorkspaceEditor(page: WorkspaceBookPage, commit: (layout: AndroidWorkspaceState, newTab?: string) => void) {
+export function useWorkspaceEditor(
+  page: WorkspaceBookPage,
+  commit: (layout: AndroidWorkspaceState, newTab?: string) => void,
+  hosts?: readonly Host[],
+) {
   const [editor, setEditor] = useState<Editor>();
   const [liveKey, setLiveKey] = useState('initial');
   const current = useRef<Editor | undefined>(undefined);
@@ -165,7 +169,7 @@ export function useWorkspaceEditor(page: WorkspaceBookPage, commit: (layout: And
     switch (plan.op) {
       case 'copy':
       case 'copy-select': {
-        update({ page: page.id, newTab: data.page?.id, pane: data.pane,
+        update({ page: page.id, newTab: data.page && data.page.id !== page.id ? data.page.id : undefined, pane: data.pane,
           layout: draftLayout(origin.layout) });
         break;
       }
@@ -215,8 +219,9 @@ export function useWorkspaceEditor(page: WorkspaceBookPage, commit: (layout: And
         const tab = { id, sessionId: content.kind === 'tui' ? content.sessionId : id, content };
         const panes = layout.panes.map(p => p.id === pane ? { ...p, activeTabId: id, tabs: [tab] } : p);
         const occupied = panes.filter(p => p.tabs.length);
-        const binding = decideRow(BIND, row => row.count.some(n => n === occupied.length) &&
-          (row.mode === '*' || row.mode === layout.quadLayout));
+        const binding = decideRow(BIND, row => occupied.length >= row.minCount
+          && occupied.length <= row.maxCount
+          && (row.mode === '*' || row.mode === layout.quadLayout));
         update({ page: prev!.page, newTab: prev!.newTab, layout: { ...layout, panes,
           activePaneId: binding.focus === 'selected' ? pane! : layout.activePaneId,
           quadLayout: binding.orientation === 'expand' ? 'bottom' : layout.quadLayout } });
@@ -229,8 +234,8 @@ export function useWorkspaceEditor(page: WorkspaceBookPage, commit: (layout: And
           break;
         }
         const layout = appliedLayout(prev!.layout);
-        const next = workspaceComposition(layout);
-        const old = workspaceComposition(page.layout);
+        const next = workspaceComposition(layout, hosts);
+        const old = workspaceComposition(page.layout, hosts);
         const plan = decideRow(COMMIT, row => row.error === Boolean(next.error)
           && (row.groups === null || (row.groups === 'some' ? next.groups.length > 0 : next.groups.length === row.groups))
           && (row.changed === null || row.changed === (Boolean(prev!.newTab) || old.signature !== next.signature)));
@@ -274,14 +279,15 @@ export function useWorkspaceEditor(page: WorkspaceBookPage, commit: (layout: And
   }
   function changeLayout(layout: AndroidWorkspaceState) {
     if (current.current) return;
-    const old = workspaceComposition(page.layout);
-    const next = workspaceComposition(layout);
+    const old = workspaceComposition(page.layout, hosts);
+    const next = workspaceComposition(layout, hosts);
     const remaining = layout.panes.filter(pane => pane.tabs.length);
     const focused = page.layout.activePaneId;
     const lostPrimary = page.layout.panes.some(p => p.id === focused && p.tabs.length)
       && !remaining.some(pane => pane.id === focused);
     const plan = decideRow(MUTATIONS, row => (row.changed === null || row.changed === (old.signature !== next.signature))
-      && row.lostPrimary === lostPrimary && (row.count === null || row.count.some(n => n === remaining.length)));
+      && row.lostPrimary === lostPrimary
+      && (row.minCount === null || (remaining.length >= row.minCount && remaining.length <= row.maxCount!)));
     switch (plan.op) {
       case 'project': commit(layout); break;
       case 'confirm-only':
@@ -303,8 +309,8 @@ export function useWorkspaceEditor(page: WorkspaceBookPage, commit: (layout: And
 
 // @table:decisions object=WorkspaceBinding module=workspace_editor
 const BIND = [
-  { count: [1], mode: '*', focus: 'selected', orientation: 'retain' },
-  { count: [2, 3, 4], mode: undefined, focus: 'retain', orientation: 'expand' },
-  { count: [2, 3, 4], mode: 'left', focus: 'retain', orientation: 'retain' },
-  { count: [2, 3, 4], mode: 'bottom', focus: 'retain', orientation: 'retain' },
+  { minCount: 1, maxCount: 1, mode: '*', focus: 'selected', orientation: 'retain' },
+  { minCount: 2, maxCount: MAX_QUAD_PANES, mode: undefined, focus: 'retain', orientation: 'expand' },
+  { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'left', focus: 'retain', orientation: 'retain' },
+  { minCount: 2, maxCount: MAX_QUAD_PANES, mode: 'bottom', focus: 'retain', orientation: 'retain' },
 ] as const;

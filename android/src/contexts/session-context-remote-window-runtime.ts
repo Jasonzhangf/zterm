@@ -15,6 +15,8 @@ import type {
   RemoteWindowBrowserUserAgent,
   RemoteWindowBrowserUserAgentResultPayload,
   RemoteWindowCloseResultPayload,
+  RemoteWindowUnlockRequestPayload,
+  RemoteWindowUnlockResponsePayload,
   RemoteWindowStopOutcome,
 } from '../lib/types';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
@@ -133,6 +135,7 @@ interface RemoteWindowStreamMessageRuntimeLike extends RemoteWindowCatalogMessag
 interface RemoteWindowReceiverRuntimeLike {
   startStream: (options: {
     streamId: string;
+    sessionId?: string;
     purpose?: RemoteWindowStreamPurpose;
     target: RemoteWindowStreamTargetManifest;
     iceServers?: RTCIceServer[];
@@ -544,6 +547,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
   };
   return options.remoteWindowReceiverRuntime.startStream({
     streamId,
+    sessionId: targetSessionId,
     purpose: options.purpose,
     target: options.target,
     iceServers,
@@ -575,7 +579,14 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
       mediaPlan,
       mediaPlanVersion: 2,
       target: options.target,
-      ...(options.selectedTargets ? { selectedTargets: options.selectedTargets, workspaceAtlas: true, workspaceAtlasSlots: options.workspaceAtlasSlots } : {}),
+      ...(options.selectedTargets
+        ? {
+            selectedTargets: options.selectedTargets,
+            ...(options.workspaceAtlasSlots?.length
+              ? { workspaceAtlas: true, workspaceAtlasSlots: options.workspaceAtlasSlots }
+              : {}),
+          }
+        : {}),
       ...(options.workspacePreparation ? { workspacePreparation: options.workspacePreparation, workspaceSocket: readLiveWs } : {}),
       iceServers: iceServers?.map((server) => ({ ...server })) as Array<Record<string, unknown>> | undefined,
       iceTransportPolicy,
@@ -708,6 +719,30 @@ export function closeRemoteWindowStreamRuntime(options: {
     ws,
     streamId,
     targetId,
+    sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
+  });
+}
+
+export async function requestRemoteWindowHostUnlockRuntime(options: {
+  sessionId: string;
+  request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>;
+  sessions: Session[];
+  daemonConnection: ClientDaemonConnection;
+  remoteWindowMessageRuntime: Pick<import('../lib/remote-window-message-runtime').RemoteWindowMessageRuntime, 'requestHostUnlock'>;
+  sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
+}): Promise<RemoteWindowUnlockResponsePayload> {
+  const targetSessionId = options.sessionId.trim();
+  if (!targetSessionId) {
+    throw new Error('Remote window host unlock requires sessionId');
+  }
+  const ws = await awaitRemoteWindowCatalogTransport({
+    sessionId: targetSessionId,
+    sessions: options.sessions,
+    daemonConnection: options.daemonConnection,
+  });
+  return options.remoteWindowMessageRuntime.requestHostUnlock(targetSessionId, {
+    ws,
+    request: options.request,
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
 }

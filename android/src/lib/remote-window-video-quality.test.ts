@@ -106,9 +106,9 @@ function networkSample(
 
 describe('remote-window-video-quality', () => {
   it.each([
-    [{ downlinkMbps: 3 }, 30, 24],
-    [{ downlinkMbps: 4.99 }, 60, 24],
-    [{ effectiveType: '3g' }, 60, 24],
+    [{ downlinkMbps: 3 }, 30, 30],
+    [{ downlinkMbps: 4.99 }, 60, 30],
+    [{ effectiveType: '3g' }, 60, 30],
     [{ downlinkMbps: 3 }, 15, 15],
     [{ downlinkMbps: 1 }, 60, 15],
     [{ downlinkMbps: 5 }, 60, 60],
@@ -121,7 +121,9 @@ describe('remote-window-video-quality', () => {
       target: targets[0], targets, policy: 'auto', bitrateTier: 'smooth', preference: 'smooth', network, maxFrameRateFps,
     });
     expect(profile).toMatchObject({ maxFrameRateFps: expected, maxCaptureWidth: 1920, maxCaptureHeight: 1080 });
-    if (expected === 24) expect(profile.maxBitrateBps).toBe(2_500_000);
+    if (expected === 30 && (('downlinkMbps' in network && network.downlinkMbps >= 2 && network.downlinkMbps < 5) || ('effectiveType' in network && network.effectiveType === '3g'))) {
+      expect(profile.maxBitrateBps).toBe(2_500_000);
+    }
   });
 
   it.each(['smooth', 'quality'] as const)('uses the effective smooth workspace tier after receive loss with saved %s preference', preference => {
@@ -131,7 +133,7 @@ describe('remote-window-video-quality', () => {
     const first = resolveRemoteWindowVideoAdaptiveDecision(options);
     const second = resolveRemoteWindowVideoAdaptiveDecision({ ...options, previous: first.state, sample: lossSample(2000) });
     expect(second.reason).toBe('downgrade');
-    expect(second.profile).toMatchObject({ maxBitrateBps: 2_500_000, maxFrameRateFps: 24, maxCaptureWidth: 1920, maxCaptureHeight: 1080 });
+    expect(second.profile).toMatchObject({ maxBitrateBps: 2_500_000, maxFrameRateFps: 30, maxCaptureWidth: 1920, maxCaptureHeight: 1080 });
     const restored = resolveRemoteWindowVideoAdaptiveDecision({
       ...options, previous: { ...second.state, stableSinceMs: 3000 }, sample: lossSample(15000, { receivedPacketLossRatio: 0 }),
     });
@@ -139,7 +141,7 @@ describe('remote-window-video-quality', () => {
     expect(resolveInitialRemoteWindowVideoProfile('smooth', { downlinkMbps: 3 }).maxFrameRateFps).toBe(30);
   });
 
-  it('restores the complete acknowledged workspace budget and keeps its native dimensions under pressure', () => {
+  it('restores the complete acknowledged workspace budget and scales sampling at level 4 while holding 10fps floor', () => {
     const target = makeTarget(1920, 1080);
     const workspaceProfile = { ...buildRemoteWindowVideoProfile('smooth', { target, resolutionScale: 'native' }), maxBitrateBps: 14_000_000 };
     const options = {
@@ -151,7 +153,7 @@ describe('remote-window-video-quality', () => {
       ...options, previous: { ...initial, level: 3, pressureCause: 'network' },
       sample: { sampledAtMs: 10, receivedPacketLossRatio: 0.12, framesDropped: 25 },
     });
-    expect(severe.profile).toMatchObject({ maxCaptureWidth: 1920, maxCaptureHeight: 1080, maxBitrateBps: 250_000 });
+    expect(severe.profile).toMatchObject({ maxCaptureWidth: 960, maxCaptureHeight: 540, maxBitrateBps: 600_000, maxFrameRateFps: 10 });
     const restored = resolveRemoteWindowVideoAdaptiveDecision({
       ...options, previous: { ...initial, level: 1, pressureCause: 'network', stableSinceMs: 10 },
       sample: { sampledAtMs: 12010, receivedPacketLossRatio: 0, receivedBitrateBps: 200_000 },
@@ -178,12 +180,12 @@ describe('remote-window-video-quality', () => {
 
   it('caps the total bitrate at the explicit user Mbps cap without raising the default', () => {
     expect(REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS).toBe(0.5);
-    expect(REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS).toBe(30);
+    expect(REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS).toBe(45);
     expect(resolveRemoteWindowVideoCapBps(null)).toBeNull();
     expect(resolveRemoteWindowVideoCapBps(0.5)).toBe(500_000);
-    expect(resolveRemoteWindowVideoCapBps(30)).toBe(30_000_000);
+    expect(resolveRemoteWindowVideoCapBps(45)).toBe(45_000_000);
     expect(resolveRemoteWindowVideoCapBps(0.4)).toBeNull();
-    expect(resolveRemoteWindowVideoCapBps(30.1)).toBeNull();
+    expect(resolveRemoteWindowVideoCapBps(45.1)).toBeNull();
 
     expect(buildRemoteWindowVideoProfile('smooth', {
       maxBitrateCapBps: resolveRemoteWindowVideoCapBps(3),
@@ -258,7 +260,7 @@ describe('remote-window-video-quality', () => {
     expect(readRemoteWindowVideoQualitySettings(target, storage)).toMatchObject({
       preference: 'quality',
       maxBitrateCapMbps: null,
-      maxFrameRateFps: 30,
+      maxFrameRateFps: 60,
     });
     expect(storage.getItem(REMOTE_WINDOW_VIDEO_CAP_STORAGE_KEY)).toBeNull();
   });
@@ -276,7 +278,7 @@ describe('remote-window-video-quality', () => {
     expect(buildRemoteWindowVideoProfile('smooth')).toEqual({
       preference: 'smooth',
       maxBitrateBps: 3_000_000,
-      maxFrameRateFps: 30,
+      maxFrameRateFps: 60,
       maxCaptureWidth: 720,
       maxCaptureHeight: 720,
       maxFrameAgeMs: 100,
@@ -286,7 +288,7 @@ describe('remote-window-video-quality', () => {
     });
     expect(buildRemoteWindowVideoProfile('quality')).toMatchObject({
       maxBitrateBps: 8_000_000,
-      maxFrameRateFps: 30,
+      maxFrameRateFps: 60,
       maxCaptureWidth: 1920,
       maxCaptureHeight: 1920,
       maxFrameAgeMs: 150,
@@ -342,35 +344,33 @@ describe('remote-window-video-quality', () => {
     expect(raw.byResolution[resolveRemoteWindowVideoResolutionKey(first)]).toBe('quality');
   });
 
-  it('keeps smooth interaction at 30fps and uses a half-resolution capture', () => {
+  it('keeps smooth interaction at 60fps default and uses a 720p capture', () => {
     expect(buildRemoteWindowVideoProfile('smooth', { interactionActive: true })).toMatchObject({
       maxBitrateBps: 3_000_000,
-      maxFrameRateFps: 30,
+      maxFrameRateFps: 60,
       maxCaptureWidth: 720,
       maxFrameAgeMs: 80,
       overviewMaxFrameRateFps: 1,
     });
     expect(buildRemoteWindowVideoProfile('quality', { interactionActive: true })).toMatchObject({
       maxBitrateBps: 10_000_000,
-      maxFrameRateFps: 30,
+      maxFrameRateFps: 60,
       maxCaptureWidth: 1920,
       maxFrameAgeMs: 120,
     });
   });
 
-  it('degrades smooth mode with a bounded 3M -> 2.5M -> 1M bitrate ladder before cutting fps', () => {
+  it('degrades smooth mode by dropping fps toward 15fps first while retaining capture resolution through level 2', () => {
     const first = buildRemoteWindowVideoProfile('smooth', { cause: 'network', level: 1 });
     const second = buildRemoteWindowVideoProfile('smooth', { cause: 'network', level: 2 });
-    expect(first).toMatchObject({ maxBitrateBps: 2_500_000, maxFrameRateFps: 30 });
-    expect(second).toMatchObject({ maxBitrateBps: 1_000_000, maxFrameRateFps: 15 });
-    expect(buildRemoteWindowVideoProfile('smooth', { cause: 'network', level: 2 }).maxFrameRateFps)
-      .toBe(15);
+    expect(first).toMatchObject({ maxBitrateBps: 2_500_000, maxFrameRateFps: 30, maxCaptureWidth: 720 });
+    expect(second).toMatchObject({ maxBitrateBps: 1_500_000, maxFrameRateFps: 15, maxCaptureWidth: 720 });
   });
 
-  it('steps quality mode by reducing frame rate while retaining full capture resolution', () => {
+  it('steps quality mode by reducing frame rate down to 15fps before sampling/quality reductions', () => {
     const first = buildRemoteWindowVideoProfile('quality', { cause: 'network', level: 1 });
     const second = buildRemoteWindowVideoProfile('quality', { cause: 'network', level: 2 });
-    expect(first).toMatchObject({ maxBitrateBps: 6_000_000, maxFrameRateFps: 24, maxCaptureWidth: 1920 });
+    expect(first).toMatchObject({ maxBitrateBps: 6_000_000, maxFrameRateFps: 30, maxCaptureWidth: 1920 });
     expect(second).toMatchObject({ maxBitrateBps: 4_000_000, maxFrameRateFps: 15, maxCaptureWidth: 1920 });
   });
 
@@ -383,7 +383,7 @@ describe('remote-window-video-quality', () => {
     expect(latency).toMatchObject({
       maxBitrateBps: 8_000_000,
       maxCaptureWidth: 1920,
-      maxFrameAgeMs: 120,
+      maxFrameAgeMs: 140,
     });
     // No producer reports a sender-side host limitation any more, so a clean
     // interval cannot be attributed to host pressure.
@@ -770,25 +770,23 @@ describe('remote-window-video-quality', () => {
     }
   });
 
-  it('strictly locks user-selected resolution in quality mode and only allows smooth mode to downscale at level 4', () => {
+  it('follows the fixed FPS >= 10 -> sampling -> quality degradation ladder across quality and smooth modes', () => {
     const target4k = makeTarget(3840, 2160, { windowId: 'win-4k', title: '4K Window' });
     const l0 = buildRemoteWindowVideoProfile('quality', { target: target4k, resolutionScale: '2160p', level: 0 });
     const l1 = buildRemoteWindowVideoProfile('quality', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 1 });
     const l2 = buildRemoteWindowVideoProfile('quality', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 2 });
     const l3 = buildRemoteWindowVideoProfile('quality', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 3 });
     const l4 = buildRemoteWindowVideoProfile('quality', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 4 });
+    const smoothL3 = buildRemoteWindowVideoProfile('smooth', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 3 });
     const smoothL4 = buildRemoteWindowVideoProfile('smooth', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 4 });
 
-    expect({ w: l0.maxCaptureWidth, h: l0.maxCaptureHeight }).toEqual({ w: 3840, h: 2160 });
-    expect({ w: l1.maxCaptureWidth, h: l1.maxCaptureHeight }).toEqual({ w: 3840, h: 2160 });
-    expect({ w: l2.maxCaptureWidth, h: l2.maxCaptureHeight }).toEqual({ w: 3840, h: 2160 });
-    expect({ w: l3.maxCaptureWidth, h: l3.maxCaptureHeight }).toEqual({ w: 3840, h: 2160 });
-    expect({ w: l4.maxCaptureWidth, h: l4.maxCaptureHeight }).toEqual({ w: 3840, h: 2160 });
-    expect(l1.maxFrameRateFps).toBeLessThan(l0.maxFrameRateFps);
-    expect(l2.maxFrameRateFps).toBeLessThan(l1.maxFrameRateFps);
-    expect(l3.maxFrameRateFps).toBeLessThan(l2.maxFrameRateFps);
-    expect(l4.maxFrameRateFps).toBeLessThan(l3.maxFrameRateFps);
-    expect(smoothL4.maxCaptureWidth).toBeLessThan(3840);
-    expect(smoothL4.maxCaptureHeight).toBeLessThan(2160);
+    expect({ w: l0.maxCaptureWidth, h: l0.maxCaptureHeight, fps: l0.maxFrameRateFps }).toEqual({ w: 3840, h: 2160, fps: 60 });
+    expect({ w: l1.maxCaptureWidth, h: l1.maxCaptureHeight, fps: l1.maxFrameRateFps }).toEqual({ w: 3840, h: 2160, fps: 30 });
+    expect({ w: l2.maxCaptureWidth, h: l2.maxCaptureHeight, fps: l2.maxFrameRateFps }).toEqual({ w: 3840, h: 2160, fps: 15 });
+    expect({ w: l3.maxCaptureWidth, h: l3.maxCaptureHeight, fps: l3.maxFrameRateFps }).toEqual({ w: 2880, h: 1620, fps: 15 });
+    expect({ w: l4.maxCaptureWidth, h: l4.maxCaptureHeight, fps: l4.maxFrameRateFps }).toEqual({ w: 1920, h: 1080, fps: 10 });
+    expect(l4.maxBitrateBps).toBeLessThan(l3.maxBitrateBps);
+    expect(smoothL3).toMatchObject({ maxCaptureWidth: 2880, maxCaptureHeight: 1620, maxFrameRateFps: 15 });
+    expect(smoothL4).toMatchObject({ maxCaptureWidth: 1920, maxCaptureHeight: 1080, maxFrameRateFps: 10 });
   });
 });

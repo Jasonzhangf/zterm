@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BridgeServerMessage, RemoteWindowStreamTargetManifest } from '@zterm/shared';
+import { writeMacNetworkPolicy } from '../server-directory/MacServerDirectory';
 import { MacRemoteWindowClient } from './MacRemoteWindowClient';
 
 function makeTarget(id: string, kind: 'desktop' | 'app-window'): RemoteWindowStreamTargetManifest {
@@ -556,5 +557,334 @@ describe('MacRemoteWindowClient', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('allows explicit retry to escape cleanup-pending back to connecting while keeping plain startStream guarded', () => {
+    vi.useFakeTimers();
+    const sent: Array<Record<string, unknown>> = [];
+    const client = new MacRemoteWindowClient({
+      sendRawJson: (msg) => {
+        sent.push(msg);
+        return true;
+      },
+      onServerMessage: () => () => {},
+    });
+    try {
+      const appTarget = makeTarget('11', 'app-window');
+      client.startStream(appTarget, { width: 1280, height: 800 });
+      client.stopStream();
+      vi.advanceTimersByTime(12000);
+      expect(client.getSnapshot().phase).toBe('cleanup-pending');
+      expect(client.getSnapshot().streamState).toBe('CLEANUP_PENDING');
+
+      client.startStream(appTarget, { width: 1280, height: 800 });
+      expect(sent.filter((m) => m.type === 'remote-window-stream-start-v2-request')).toHaveLength(1);
+
+      client.startStream(appTarget, { width: 1280, height: 800 }, { retry: true });
+      expect(sent.filter((m) => m.type === 'remote-window-stream-start-v2-request')).toHaveLength(2);
+      expect(client.getSnapshot().phase).toBe('connecting');
+      expect(client.getSnapshot().streamState).toBe('CONNECTING');
+    } finally {
+      client.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('prompts Windows unlock when interactive display is unavailable and reconnects once unlocked', () => {
+    const sent: Array<Record<string, unknown>> = [];
+    let onMsg: ((msg: unknown) => void) | null = null;
+    const client = new MacRemoteWindowClient({
+      sendRawJson: (msg) => {
+        sent.push(msg as Record<string, unknown>);
+        return true;
+      },
+      onServerMessage: (handler) => {
+        onMsg = handler as (msg: unknown) => void;
+        return () => { onMsg = null; };
+      },
+    });
+    try {
+      onMsg?.({
+        type: 'remote-window-error',
+        payload: {
+          requestId: 'rw-1',
+          code: 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE',
+          message: 'Windows 当前已锁屏或未登录交互桌面',
+          unlockSupported: true,
+          hasSavedCredential: false,
+          autoUnlockEnabled: false,
+          username: 'huawei',
+        },
+      });
+      const snapLocked = client.getSnapshot();
+      expect(snapLocked.phase).toBe('error');
+      expect(snapLocked.hostUnlock).toEqual({
+        required: true,
+        supported: true,
+        hasSavedCredential: false,
+        autoUnlockEnabled: false,
+        username: 'huawei',
+        pending: false,
+        feedback: '',
+      });
+
+      client.submitRemoteUnlock({ password: 'secret', remember: true, autoUnlock: true });
+      const req = sent.find((m) => m.type === 'remote-window-unlock-request') as {
+        payload: { requestId: string; password?: string; remember?: boolean; autoUnlock?: boolean };
+      };
+      expect(req).toBeTruthy();
+      expect(req.payload.password).toBe('secret');
+      expect(req.payload.remember).toBe(true);
+      expect(req.payload.autoUnlock).toBe(true);
+      expect(client.getSnapshot().hostUnlock?.pending).toBe(true);
+
+      onMsg?.({
+        type: 'remote-window-unlock-response',
+        payload: {
+          requestId: req.payload.requestId,
+          ok: true,
+          unlocked: true,
+          hasSavedCredential: true,
+          autoUnlockEnabled: true,
+          username: 'huawei',
+          message: 'Windows 已解锁并已启用自动解锁',
+        },
+      });
+      expect(client.getSnapshot().hostUnlock).toBeNull();
+      expect(sent.some((m) => m.type === 'remote-window-targets-request')).toBe(true);
+    } finally {
+      client.dispose();
+    }
+  });
+
+  it('staggers non-same-subnet ICE candidates and switches receiver buffer to 10ms on LAN', async () => {
+    vi.useFakeTimers();
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    let receive: ((msg: BridgeServerMessage) => void) | null = null;
+    const videoReceiver = {
+      track: { kind: 'video' },
+      playoutDelayHint: null as number | null,
+      jitterBufferTarget: null as number | null,
+    };
+    const fakeStats = new Map<string, Record<string, unknown>>([
+      ['transport-1', { id: 'transport-1', type: 'transport', selectedCandidatePairId: 'pair-lan' }],
+      ['pair-lan', { id: 'pair-lan', type: 'candidate-pair', state: 'succeeded', nominated: true, localCandidateId: 'lc-lan', remoteCandidateId: 'rc-lan', currentRoundTripTime: 0.002 }],
+      ['lc-lan', { id: 'lc-lan', type: 'local-candidate', address: '192.168.99.214', candidateType: 'host' }],
+      ['rc-lan', { id: 'rc-lan', type: 'remote-candidate', address: '192.168.99.120', candidateType: 'host' }],
+    ]);
+    let emitIceCandidate: ((ev: { candidate: { candidate: string; toJSON: () => unknown } | null }) => void) | undefined;
+    let onTrack: ((ev: unknown) => void) | undefined;
+    const peer = {
+      connectionState: 'connected',
+      iceConnectionState: 'checking',
+      close: vi.fn(),
+      getTransceivers: () => [],
+      getReceivers: () => [videoReceiver],
+      getStats: async () => fakeStats,
+      setRemoteDescription: async () => {},
+      createAnswer: async () => ({ type: 'answer', sdp: 'v=0\r\n' }),
+      setLocalDescription: async () => {},
+      set onicecandidate(fn: typeof emitIceCandidate) { emitIceCandidate = fn; },
+      set ontrack(fn: typeof onTrack) { onTrack = fn; },
+    };
+    vi.stubGlobal('RTCPeerConnection', class { constructor() { return peer; } });
+    vi.stubGlobal('MediaStream', class { constructor(tracks: unknown[]) { return { getTracks: () => tracks }; } });
+
+    const client = new MacRemoteWindowClient({
+      sendRawJson: (msg) => {
+        sent.push(msg as { type: string; payload?: Record<string, unknown> });
+        return true;
+      },
+      onServerMessage: (fn) => { receive = fn; return () => { receive = null; }; },
+      getConnectedHostIp: () => '192.168.99.120',
+    });
+
+    try {
+      const target = makeTarget('display:1', 'desktop');
+      client.startStream(target, { width: 1920, height: 1080 });
+      const streamId = client.getSnapshot().streamId!;
+      await receive?.({
+        type: 'remote-window-stream-offer-v2',
+        payload: { requestId: 'r1', streamId, mediaPlanVersion: 2, offer: { type: 'offer', sdp: 'v=0\r\n' } },
+      } as unknown as BridgeServerMessage);
+
+      emitIceCandidate?.({
+        candidate: {
+          candidate: 'candidate:1 1 udp 2122260223 192.168.99.214 53624 typ host',
+          toJSON: () => ({ candidate: 'candidate:1 1 udp 2122260223 192.168.99.214 53624 typ host' }),
+        },
+      });
+      emitIceCandidate?.({
+        candidate: {
+          candidate: 'candidate:2 1 udp 41885439 159.75.134.56 3478 typ relay',
+          toJSON: () => ({ candidate: 'candidate:2 1 udp 41885439 159.75.134.56 3478 typ relay' }),
+        },
+      });
+
+      const iceMsgsImmediate = sent.filter((m) => m.type === 'remote-window-stream-ice-candidate');
+      expect(iceMsgsImmediate).toHaveLength(1);
+      expect(JSON.stringify(iceMsgsImmediate[0]?.payload)).toContain('192.168.99.214');
+
+      onTrack?.({ receiver: videoReceiver, streams: [{ getTracks: () => [] }], track: { kind: 'video' } });
+      await client.getNetworkStats();
+      expect(videoReceiver.playoutDelayHint).toBe(0.01);
+      expect(videoReceiver.jitterBufferTarget).toBe(10);
+
+      // Connected/ontrack cancelled the delayed relay candidate timer.
+      await vi.advanceTimersByTimeAsync(600);
+      expect(sent.filter((m) => m.type === 'remote-window-stream-ice-candidate')).toHaveLength(1);
+    } finally {
+      client.dispose();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('restarts stream on resolutionMode/preset shape changes and prevents weak-net policy from overriding explicit 4K or sharp', () => {
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    const client = new MacRemoteWindowClient({
+      sendRawJson: (msg) => {
+        sent.push(msg as { type: string; payload?: Record<string, unknown> });
+        return true;
+      },
+    });
+    const display4k: RemoteWindowStreamTargetManifest = {
+      ...makeTarget('display:8', 'desktop'),
+      videoTarget: {
+        kind: 'desktop',
+        pid: 0,
+        windowId: 'display:8',
+        ownerName: 'Display',
+        title: '主显示器 (3840×2160)',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 3840, height: 2160 },
+      },
+    };
+
+    try {
+      // Start in smooth + 1080p lock -> later switch to explicit 2160p then sharp
+      client.updateVideoOptions({ qualityPreset: 'smooth', resolutionMode: '1080p' }, { width: 1280, height: 800 });
+      client.startStream(display4k, { width: 1280, height: 800 });
+      const startReqs = () => sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(startReqs()).toHaveLength(1);
+      expect((startReqs()[0]?.payload as { videoProfile?: Record<string, unknown> })?.videoProfile).toMatchObject({
+        maxCaptureWidth: 1920,
+        maxCaptureHeight: 1080,
+        preference: 'smooth',
+      });
+
+      // Explicit 4K lock overrides smooth preset and restarts stream at 3840x2160
+      client.updateVideoOptions({ resolutionMode: '2160p' }, { width: 1280, height: 800 });
+      expect(startReqs()).toHaveLength(2);
+      expect((startReqs()[1]?.payload as { videoProfile?: Record<string, unknown> })?.videoProfile).toMatchObject({
+        maxCaptureWidth: 3840,
+        maxCaptureHeight: 2160,
+        preference: 'smooth',
+      });
+
+      // Switching from smooth -> sharp restarts stream with quality preference & sharp 4K@60 bitrate (30 Mbps)
+      client.updateVideoOptions({ qualityPreset: 'sharp' }, { width: 1280, height: 800 });
+      expect(startReqs()).toHaveLength(3);
+      expect((startReqs()[2]?.payload as { videoProfile?: Record<string, unknown> })?.videoProfile).toMatchObject({
+        maxCaptureWidth: 3840,
+        maxCaptureHeight: 2160,
+        preference: 'quality',
+        maxBitrateBps: 30_000_000,
+      });
+
+      // weak-net-stable must NOT downgrade explicit sharp or explicit 2160p
+      writeMacNetworkPolicy('weak-net-stable');
+      client.startStream(display4k, { width: 1280, height: 800 });
+      expect((startReqs()[3]?.payload as { videoProfile?: Record<string, unknown> })?.videoProfile).toMatchObject({
+        maxCaptureWidth: 3840,
+        maxCaptureHeight: 2160,
+        preference: 'quality',
+        maxBitrateBps: 30_000_000,
+      });
+
+      client.updateVideoOptions({ qualityPreset: 'balanced', resolutionMode: '2160p' }, { width: 1280, height: 800 });
+      const latestProfile = (startReqs()[startReqs().length - 1]?.payload as { videoProfile?: Record<string, unknown> })?.videoProfile;
+      expect(latestProfile).toMatchObject({
+        maxCaptureWidth: 3840,
+        maxCaptureHeight: 2160,
+        preference: 'quality',
+      });
+      expect(Number(latestProfile?.maxBitrateBps)).toBeGreaterThan(2_500_000);
+    } finally {
+      writeMacNetworkPolicy('auto');
+      client.dispose();
+    }
+  });
+
+  it('opts 4-app groups into workspaceAtlas with preserve geometry, allocates combined pixel budget, updates focus target, and stops cleanly when subsumed', () => {
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    let onServerMessage: ((msg: { type: string; payload?: Record<string, unknown> }) => void) | null = null;
+    const client = new MacRemoteWindowClient({
+      sendRawJson: (msg) => {
+        sent.push(msg as { type: string; payload?: Record<string, unknown> });
+        return true;
+      },
+      onServerMessage: (h) => {
+        onServerMessage = h as (msg: { type: string; payload?: Record<string, unknown> }) => void;
+        return () => {
+          onServerMessage = null;
+        };
+      },
+      getState: () => ({ connection: { status: 'connected' } }),
+      subscribe: () => () => {},
+    });
+
+    const mkApp = (pid: number, wid: number): RemoteWindowStreamTargetManifest => ({
+      streamTargetId: `app-window:${pid}:${wid}`,
+      capture: { displayId: 0 },
+      geometryPolicy: 'adapt',
+      workspaceAtlas: true,
+      workspaceAtlasSlots: true,
+      sourcePixelWidth: 1800,
+      sourcePixelHeight: 1000,
+      videoTarget: {
+        kind: 'app-window',
+        pid,
+        windowId: String(wid),
+        ownerName: `App${pid}`,
+        title: `Window${wid}`,
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 900, height: 500 },
+      },
+      inputTarget: { kind: 'app-window' },
+    });
+
+    const apps = [mkApp(11, 101), mkApp(12, 102), mkApp(13, 103), mkApp(14, 104)];
+    client.selectStreamTargets(apps, { width: 900, height: 600 });
+
+    const req = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request').at(-1);
+    expect(req?.payload?.workspaceAtlas).toBe(true);
+    expect(req?.payload?.workspaceAtlasSlots).toEqual([1, 2, 3, 4]);
+    expect((req?.payload?.target as RemoteWindowStreamTargetManifest)?.geometryPolicy).toBe('preserve');
+    const profile = req?.payload?.videoProfile as Record<string, unknown>;
+    expect(profile.maxCaptureWidth).toBe(3840);
+    expect(profile.maxCaptureHeight).toBe(2160);
+    // Combined 3600x2000 canvas receives full multi-app bitrate (~14+ Mbps), not 1-window ~3.7 Mbps
+    expect(Number(profile.maxBitrateBps)).toBeGreaterThanOrEqual(10_000_000);
+
+    // Switching focus to a follower pane updates activeTarget without dropping selectedTargets
+    client.focusStreamTarget(apps[2]!.streamTargetId, 13, 103);
+    expect(client.getSnapshot().activeTarget?.streamTargetId).toBe(apps[2]!.streamTargetId);
+    expect(client.getSnapshot().selectedTargets).toHaveLength(4);
+    const focusMsg = sent.filter((m) => m.type === 'remote-window-stream-update-focus').at(-1);
+    expect(focusMsg?.payload?.targetId).toBe(apps[2]!.streamTargetId);
+
+    // Subsumption notification stops cleanly with zero silent recovery
+    const activeStreamId = client.getSnapshot().streamId;
+    onServerMessage!({
+      type: 'remote-window-stream-status',
+      payload: {
+        streamId: activeStreamId,
+        phase: 'stopped',
+        reason: 'subsumed_by_group',
+        message: '窗口已并入 App 组合，独立流已自动取消',
+      },
+    });
+    expect(client.getSnapshot().phase).toBe('stopped');
+    expect(client.getSnapshot().streamId).toBeNull();
+    client.dispose();
   });
 });

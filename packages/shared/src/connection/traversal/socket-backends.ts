@@ -18,8 +18,8 @@ import type {
 import {
   OPEN,
   RTC_DIRECT_OPEN_STABILITY_MS,
-  RTC_DISCONNECTED_GRACE_MS,
   normalizeSocketMessageData,
+  resolveRtcDisconnectedGraceMs,
   serializeIceCandidate,
   shouldAcceptIceCandidate,
   shouldSignalIceCandidate,
@@ -454,7 +454,10 @@ export class WebRtcBackend implements Backend {
     if (this.disconnectedTimer !== null) {
       return;
     }
-    this.initiateIceRestart(peerConnection, signalSocket);
+    const signalOpen = signalSocket.readyState === OPEN;
+    if (signalOpen) {
+      this.initiateIceRestart(peerConnection, signalSocket);
+    }
     this.disconnectedTimer = this.platform.timers.setTimeout(() => {
       this.disconnectedTimer = null;
       if (this.peerConnection !== peerConnection || peerConnection.connectionState !== 'disconnected') {
@@ -468,7 +471,7 @@ export class WebRtcBackend implements Backend {
         state: 'disconnected-expired',
       });
       handlers.onclose({ code: 1006, reason: 'rtc peer disconnected' });
-    }, RTC_DISCONNECTED_GRACE_MS);
+    }, resolveRtcDisconnectedGraceMs(signalOpen));
   }
 
   private initiateIceRestart(

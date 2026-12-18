@@ -8,6 +8,7 @@ import {
   type SetStateAction,
   type WheelEvent as ReactWheelEvent,
 } from 'react';
+import { readRemoteWindowGameMode, readRemoteWindowKeyboardMode } from '@zterm/shared';
 import type {
   RemoteWindowInputEventPayload,
 } from '../../lib/types';
@@ -54,6 +55,7 @@ import {
   setPointerCaptureSafely,
   toOverlayTouchGesture,
   toRemoteWindowTouchGestureState,
+  type RemoteWindowVerticalAlign,
   type SurfacePointerGesture,
   type SurfacePointerPosition,
   type SurfaceSize,
@@ -103,6 +105,7 @@ export interface UseRemoteWindowSurfaceInputParams {
   overviewMediaStream: MediaStream | null;
   receiverFrameSize: { width: number; height: number } | null;
   baseSurfaceSize: SurfaceSize | null;
+  verticalAlign?: RemoteWindowVerticalAlign;
   bottomInsetPx: number;
   videoSurfaceRef: MutableRefObject<HTMLDivElement | null>;
   focusDisplayCanvasRef: MutableRefObject<HTMLCanvasElement | null>;
@@ -154,6 +157,7 @@ export function useRemoteWindowSurfaceInput({
   overviewMediaStream,
   receiverFrameSize,
   baseSurfaceSize,
+  verticalAlign = 'center',
   bottomInsetPx,
   videoSurfaceRef,
   focusDisplayCanvasRef,
@@ -216,7 +220,7 @@ export function useRemoteWindowSurfaceInput({
           receiverFrameSize?.height || liveCanvas.height || displaySourceSize.height,
         )
       : null;
-    const content = renderedContent ?? resolveZoomedContentRect(displaySurface, displaySourceSize, viewport, displayMode).content;
+    const content = renderedContent ?? resolveZoomedContentRect(displaySurface, displaySourceSize, viewport, displayMode, verticalAlign).content;
     const projection = decideSurfaceSourceRectProjection({
       target: state.target,
       compositeLayout,
@@ -398,6 +402,7 @@ export function useRemoteWindowSurfaceInput({
                   keyboardPanAllowancePx: splitScrollSurface
                     ? 0
                     : Math.max(0, bottomInsetPx),
+                  verticalAlign,
                 }),
               );
               return;
@@ -431,6 +436,7 @@ export function useRemoteWindowSurfaceInput({
     setFullscreenViewport,
     setPicture,
     touchMode,
+    verticalAlign,
     state,
     surfaceLocalPanStartRef,
     surfacePinchStartRef,
@@ -877,9 +883,15 @@ export function useRemoteWindowSurfaceInput({
         ) {
           lastTapRef.current = null;
           if (doubleTapAction === 'consume-double-tap-fullscreen-zoom') {
-            handleDoubleTapZoom(event.clientX, event.clientY);
+            const doubleClickEvents = result.remoteEvents.map((remoteEvent) => (
+              remoteEvent.kind === 'click' && remoteEvent.button === 'left'
+                ? { ...remoteEvent, clickCount: 2 }
+                : remoteEvent
+            ));
+            applyRemoteWindowTouchPointerResult({ ...result, remoteEvents: doubleClickEvents });
+          } else {
+            applyRemoteWindowTouchPointerResult({ ...result, remoteEvents: [] });
           }
-          applyRemoteWindowTouchPointerResult({ ...result, remoteEvents: [] });
           releasePointerCaptureSafely(event.currentTarget, event.pointerId);
           if (result.consumed) {
             surfacePointersRef.current.delete(event.pointerId);
@@ -1179,6 +1191,9 @@ export function useRemoteWindowSurfaceInput({
       altKey: event.altKey,
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
+      ...(readRemoteWindowKeyboardMode() === 'hardware' || readRemoteWindowGameMode()
+        ? { hardwareKeycode: true }
+        : {}),
     });
     event.preventDefault();
     event.stopPropagation();

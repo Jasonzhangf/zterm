@@ -17,15 +17,35 @@ export const SHELL_PALETTE = {
   },
 } as const;
 
-export function followSystemShellPalette(root: HTMLElement, media: MediaQueryList) {
-  const apply = () => {
-    const skin = media.matches ? 'light' : 'black';
-    root.dataset.shellTheme = skin;
-    root.style.colorScheme = media.matches ? 'light' : 'dark';
-    for (const [role, value] of Object.entries(SHELL_PALETTE[skin])) {
-      root.style.setProperty(`--shell-${role}`, value);
-    }
-  };
+export type ShellThemeMode = 'system' | 'black' | 'light';
+
+export function resolveShellThemeSkin(
+  mode: ShellThemeMode,
+  prefersLight: boolean,
+): keyof typeof SHELL_PALETTE {
+  if (mode === 'light' || mode === 'black') return mode;
+  return prefersLight ? 'light' : 'black';
+}
+
+export function applyShellPalette(
+  root: HTMLElement,
+  mode: ShellThemeMode,
+  prefersLight: boolean,
+) {
+  const skin = resolveShellThemeSkin(mode, prefersLight);
+  root.dataset.shellTheme = skin;
+  root.style.colorScheme = skin === 'light' ? 'light' : 'dark';
+  for (const [role, value] of Object.entries(SHELL_PALETTE[skin])) {
+    root.style.setProperty(`--shell-${role}`, value);
+  }
+}
+
+export function followSystemShellPalette(
+  root: HTMLElement,
+  media: MediaQueryList,
+  getMode: () => ShellThemeMode = () => 'system',
+) {
+  const apply = () => applyShellPalette(root, getMode(), media.matches);
   apply();
   media.addEventListener('change', apply);
   return () => media.removeEventListener('change', apply);

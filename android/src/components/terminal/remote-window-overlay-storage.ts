@@ -2,7 +2,12 @@
  * Remote window overlay 本地持久化 owner（client.remote_window_overlay）。
  * 全部持久化项通过声明式 `OVERLAY_STORAGE_SCHEMA_TABLE` 统一管理。
  */
-import { createStorageSchemaTable, matchSavedStreamSessionTarget } from '@zterm/shared';
+import {
+  createStorageSchemaTable,
+  matchSavedStreamSessionTarget,
+  readSharedNetworkHudOpen,
+  writeSharedNetworkHudOpen,
+} from '@zterm/shared';
 import { REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION } from '../../lib/remote-window-touch-action-runtime';
 import type { RemoteWindowInputMode } from './remote-window-overlay-constants';
 import type { RemoteWindowOrientationPolicy } from './remote-window-overlay-helpers';
@@ -137,8 +142,8 @@ export const readRemoteWindowResizePolicy = () => OVERLAY_STORAGE_SCHEMA_TABLE.r
 export const writeRemoteWindowResizePolicy = (p: 'resize-remote' | 'resize-remote-ppi' | 'preserve-remote') => OVERLAY_STORAGE_SCHEMA_TABLE.resizePolicy.write(p);
 export const readRemoteWindowAudioEnabled = () => OVERLAY_STORAGE_SCHEMA_TABLE.audioEnabled.read();
 export const writeRemoteWindowAudioEnabled = (e: boolean) => OVERLAY_STORAGE_SCHEMA_TABLE.audioEnabled.write(e);
-export const readRemoteWindowNetworkHudOpen = () => OVERLAY_STORAGE_SCHEMA_TABLE.networkHudOpen.read();
-export const writeRemoteWindowNetworkHudOpen = (o: boolean) => OVERLAY_STORAGE_SCHEMA_TABLE.networkHudOpen.write(o);
+export const readRemoteWindowNetworkHudOpen = () => readSharedNetworkHudOpen();
+export const writeRemoteWindowNetworkHudOpen = (o: boolean) => writeSharedNetworkHudOpen(o);
 
 export { readRemoteWindowVideoQualitySettings, writeRemoteWindowVideoQualitySettings } from '../../lib/remote-window-video-quality';
 export type { RemoteWindowVideoQualitySettings } from '../../lib/remote-window-video-quality';

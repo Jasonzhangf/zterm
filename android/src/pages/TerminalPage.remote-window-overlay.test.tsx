@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
+import { useTerminalPipEligibility } from '../hooks/useTerminalPipEligibility';
 import { Keyboard } from '@capacitor/keyboard';
 import { Filesystem } from '@capacitor/filesystem';
 import type { TerminalDebugOverlayProps } from '../lib/plugin-debug-console/debug-console-contract';
@@ -340,7 +341,7 @@ describe('TerminalPage remote window overlay', () => {
         videoProfile: expect.objectContaining({
           preference: 'quality',
           maxBitrateBps: 3_000_000,
-          maxFrameRateFps: 30,
+          maxFrameRateFps: 60,
           maxCaptureWidth: expect.any(Number),
           maxCaptureHeight: expect.any(Number),
           maxFrameAgeMs: 150,
@@ -563,7 +564,12 @@ describe('TerminalPage remote window overlay', () => {
     const setPipEligible = vi.fn(async (_input: { enabled: boolean }) => {});
     vi.stubGlobal('Capacitor', { Plugins: { RemoteWindowPip: { setPipEligible } } });
     const session = makeSession('s1');
-    const mediaStream = { id: 'media-stream-page-back' } as MediaStream;
+    const mockTrack = { id: 'mock-track', kind: 'video', readyState: 'live', enabled: true, muted: false } as unknown as MediaStreamTrack;
+    const mediaStream = {
+      id: 'media-stream-page-back',
+      getVideoTracks: () => [mockTrack],
+      getTracks: () => [mockTrack],
+    } as unknown as MediaStream;
     const onRequestRemoteWindowTargets = vi.fn(async () => ({
       requestId: 'rw-page-back',
       targets: [makeTarget()],
@@ -626,7 +632,8 @@ describe('TerminalPage remote window overlay', () => {
       />,
     );
 
-    expect(setPipEligible.mock.calls.at(-1)?.[0].enabled).toBe(true);
+    // TUI must never enable PiP; only an active playing video stream may enter PiP.
+    expect(setPipEligible.mock.calls.at(-1)?.[0].enabled).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
     expect(setPipEligible.mock.calls.at(-1)?.[0].enabled).toBe(false);
@@ -650,6 +657,27 @@ describe('TerminalPage remote window overlay', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('remote-window-locked-overlay')).toBeNull();
     });
+  });
+
+  it('enables PiP only when an active stream reports a surface aspect and never for TUI', () => {
+    const setPipEligible = vi.fn(async (_input: { enabled: boolean; width?: number; height?: number }) => {});
+    vi.stubGlobal('Capacitor', { Plugins: { RemoteWindowPip: { setPipEligible } } });
+    const session = makeSession('s1');
+
+    const { result, rerender } = renderHook(
+      ({ blocked, tui }: { blocked: boolean; tui: Session | null }) => useTerminalPipEligibility({ blocked, tui }),
+      { initialProps: { blocked: false, tui: session } },
+    );
+
+    expect(setPipEligible.mock.calls.at(-1)?.[0]).toEqual({ enabled: false });
+
+    act(() => {
+      result.current({ width: 900, height: 1200 });
+    });
+    expect(setPipEligible.mock.calls.at(-1)?.[0]).toEqual({ enabled: true, width: 900, height: 1200 });
+
+    rerender({ blocked: true, tui: session });
+    expect(setPipEligible.mock.calls.at(-1)?.[0]).toEqual({ enabled: false });
   });
 
   it('routes phone video-surface tap and touch drag through remote-window input instead of terminal input', async () => {

@@ -76,3 +76,78 @@ it('survives keyboard resize without a modal or losing the name', () => {
   expect(screen.getByDisplayValue('草稿')).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+it('supports local rename/delete and cloud CRUD upload, download, rename, and delete', async () => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch');
+  const cloudRecord = {
+    schemaVersion: 1,
+    id: 'cloud-1',
+    name: 'CloudDesk',
+    primaryItemId: 't',
+    items: [
+      {
+        id: 't',
+        host: { daemonHostId: 'daemon-1', hostname: 'studio.local', displayName: 'Studio' },
+        target: { kind: 'terminal', sessionName: 'terminal', backend: 'tmux' },
+      },
+    ],
+    version: 1,
+    contentHash: 'abc123',
+    updatedAt: 1000,
+  };
+  let remoteList = [cloudRecord];
+  fetchMock.mockImplementation(async (url, init) => {
+    const method = init?.method ?? 'GET';
+    const targetUrl = String(url);
+    if (method === 'GET' && targetUrl.endsWith('/api/layouts')) {
+      return new Response(JSON.stringify({ ok: true, layouts: remoteList }), { status: 200 });
+    }
+    if (method === 'GET' && targetUrl.endsWith('/api/layouts/cloud-1')) {
+      return new Response(JSON.stringify({ ok: true, layout: remoteList[0] }), { status: 200 });
+    }
+    if (method === 'PUT' && targetUrl.endsWith('/api/layouts/cloud-1')) {
+      const body = JSON.parse(String(init?.body)) as { name: string };
+      remoteList = [{ ...remoteList[0]!, name: body.name, version: 2 }];
+      return new Response(JSON.stringify({ ok: true, layout: remoteList[0] }), { status: 200 });
+    }
+    if (method === 'DELETE' && targetUrl.includes('/api/layouts/cloud-1')) {
+      remoteList = [];
+      return new Response(JSON.stringify({ ok: true, deletedId: 'cloud-1' }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ ok: false, error: { code: 'unexpected', message: 'unexpected' } }), { status: 500 });
+  });
+
+  saveWorkspaceLayout('OldName', layout);
+  const onLoad = vi.fn();
+  render(
+    <WorkspaceLayoutLibrary
+      layout={layout}
+      onLoad={onLoad}
+      relayBaseUrl="https://relay.example.com/relay/"
+      relayAccessToken="tok-123"
+    />,
+  );
+  const lib = within(screen.getByRole('group', { name: '保存和加载布局' }));
+
+  // Local rename & delete
+  fireEvent.click(lib.getByRole('button', { name: '重命名 OldName' }));
+  fireEvent.change(lib.getByRole('textbox', { name: '重命名 OldName' }), { target: { value: 'NewName' } });
+  fireEvent.click(lib.getByRole('button', { name: '保存名称' }));
+  expect(lib.getByRole('button', { name: 'NewName' })).toBeTruthy();
+
+  // Wait for cloud layout list
+  expect(await lib.findByText(/CloudDesk/)).toBeTruthy();
+  fireEvent.click(lib.getByRole('button', { name: '下载 CloudDesk' }));
+  await vi.waitFor(() => expect(onLoad).toHaveBeenCalled());
+
+  fireEvent.click(lib.getByRole('button', { name: '云端重命名 CloudDesk' }));
+  fireEvent.change(lib.getByRole('textbox', { name: '云端重命名 CloudDesk' }), { target: { value: 'CloudDeskV2' } });
+  fireEvent.click(lib.getByRole('button', { name: '确定' }));
+  expect(await lib.findByRole('button', { name: '下载 CloudDeskV2' })).toBeTruthy();
+
+  fireEvent.click(lib.getByRole('button', { name: '删除云端 CloudDeskV2' }));
+  await vi.waitFor(() => expect(lib.queryByRole('button', { name: '下载 CloudDeskV2' })).toBeNull());
+
+  fireEvent.click(lib.getByRole('button', { name: '删除本地布局 NewName' }));
+  expect(loadWorkspaceLayout('NewName')).toBeNull();
+});

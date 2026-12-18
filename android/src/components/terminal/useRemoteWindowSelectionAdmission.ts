@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { decideStreamIntentRecovery } from '@zterm/shared';
 import type { RemoteWindowStreamTargetManifest, RemoteWindowStreamTargetsResponsePayload } from '../../lib/types';
 import { applyRemoteWindowTargetCatalog, beginRemoteWindowTargetEnumeration, resolveFreshRemoteWindowTarget, type RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 
@@ -38,7 +39,19 @@ export function useRemoteWindowSelectionAdmission({
   const handleSelectTarget = useCallback((selectedTarget: RemoteWindowStreamTargetManifest, intent?: 'direct-launch') => {
     const selectionEpoch = ++selectionEpochRef.current;
     if (state.phase === 'targetLocked' && state.streamStatus === 'starting'
-      && state.target.streamTargetId === selectedTarget.streamTargetId && !state.streamHandoff) return;
+      && state.target.streamTargetId === selectedTarget.streamTargetId && !state.streamHandoff
+      && intent !== 'direct-launch') {
+      const recovery = decideStreamIntentRecovery({
+        op: 'reselect-same-app',
+        hostReachable: true,
+        layoutPartialMissing: false,
+        connectionState: 'valid',
+        recoveryState: 'in-progress',
+        streamHealth: 'stalled-or-muted',
+        windowMatch: 'exact',
+      });
+      if (recovery.action === 'focus-existing') return;
+    }
     const streamRequestEpoch = streamRequestEpochRef.current;
     const catalogTargets = 'targets' in state ? state.targets : [];
     const targetSessionId = activeSessionId?.trim() || '';

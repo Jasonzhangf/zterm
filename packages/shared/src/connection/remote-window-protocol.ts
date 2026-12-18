@@ -80,6 +80,8 @@ export interface RemoteWindowStreamTargetManifest {
     windowBoundsTopLeftPx: RemoteWindowStreamRect;
     cropRectTopLeftPx?: RemoteWindowStreamRect;
   }>;
+  /** 可选：将单个主机 APP 窗口自动迁入并全屏适配到该虚拟扩展屏上 */
+  adaptedAppTarget?: RemoteWindowStreamTargetManifest;
   inputTarget: {
     kind: 'app-window' | 'iterm2-pane' | 'tmux-pane';
     itermSessionId?: string;
@@ -106,9 +108,32 @@ export interface RemoteWindowStreamTargetManifest {
   };
 }
 
+export type RemoteWindowActiveEncoderGroupKind = 'display' | 'app-group' | 'standalone-app';
+
+export interface RemoteWindowActiveEncoderGroupMember {
+  targetId: string;
+  pid: number;
+  windowId: string;
+  title: string;
+}
+
+export interface RemoteWindowActiveEncoderGroup {
+  groupId: string;
+  kind: RemoteWindowActiveEncoderGroupKind;
+  title: string;
+  subscriberCount: number;
+  streamIds: string[];
+  width: number;
+  height: number;
+  fps: number;
+  bitrateBps: number;
+  members: RemoteWindowActiveEncoderGroupMember[];
+}
+
 export interface RemoteWindowStreamTargetsResponsePayload {
   requestId: string;
   targets: RemoteWindowStreamTargetManifest[];
+  activeGroups?: RemoteWindowActiveEncoderGroup[];
   errors?: RemoteWindowStreamErrorPayload[];
 }
 
@@ -130,6 +155,42 @@ export interface RemoteWindowStreamErrorPayload {
   failureStage?: RemoteWindowStreamFailureStage;
   maxEncoders?: number;
   activeStreams?: RemoteWindowActiveEncoderStreamSummary[];
+  unlockSupported?: boolean;
+  hasSavedCredential?: boolean;
+  autoUnlockEnabled?: boolean;
+  username?: string;
+}
+
+export interface RemoteWindowUnlockStatusRequestPayload {
+  requestId: string;
+}
+
+export interface RemoteWindowUnlockStatusResponsePayload {
+  requestId: string;
+  supported: boolean;
+  locked: boolean;
+  hasSavedCredential: boolean;
+  autoUnlockEnabled: boolean;
+  username: string;
+}
+
+export interface RemoteWindowUnlockRequestPayload {
+  requestId: string;
+  password?: string;
+  username?: string;
+  remember?: boolean;
+  autoUnlock?: boolean;
+  clearSaved?: boolean;
+}
+
+export interface RemoteWindowUnlockResponsePayload {
+  requestId: string;
+  ok: boolean;
+  unlocked: boolean;
+  hasSavedCredential: boolean;
+  autoUnlockEnabled: boolean;
+  username: string;
+  message: string;
 }
 
 export interface RemoteWindowStreamRtcDescription {
@@ -270,6 +331,10 @@ export interface RemoteWindowVideoProfile {
   preferredCodec?: 'auto' | 'h264' | 'hevc' | 'vp9' | 'vp8' | 'av1';
   keyframeIntervalSec?: number;
   cursorMode?: 'both' | 'local-only' | 'remote-only';
+  /** Pause video frame delivery on host while keeping peer/control transport alive. */
+  videoPaused?: boolean;
+  /** High-FPS ultra-low-latency game streaming mode. */
+  gameMode?: boolean;
 }
 
 export interface RemoteWindowStreamGroupBudget {
@@ -595,6 +660,7 @@ export interface RemoteWindowStreamStatusPayload {
   frameHeight?: number;
   latency?: RemoteWindowStreamLatencyTelemetry;
   message?: string;
+  reason?: string;
   canvasLayout?: RemoteWindowCanvasLayoutV1;
   /** Typed cleanup result attached to the terminal remote-window stop status. */
   cleanup?: RemoteWindowStreamCleanupResult;
@@ -808,13 +874,28 @@ export interface RemoteWindowInputEventPayload {
         key: string;
         code: string;
         text?: string;
+        hardwareKeycode?: boolean;
         repeat?: boolean;
         shiftKey?: boolean;
         altKey?: boolean;
         ctrlKey?: boolean;
         metaKey?: boolean;
+      }
+    | {
+        kind: 'gamepad';
+        padIndex: number;
+        connected: boolean;
+        buttons: number;
+        leftTrigger: number;
+        rightTrigger: number;
+        thumbLx: number;
+        thumbLy: number;
+        thumbRx: number;
+        thumbRy: number;
       };
 }
+
+export type RemoteWindowKeyboardMode = 'auto' | 'hardware';
 
 export type RemoteWindowTimedGestureActionPayload = Omit<
   RemoteWindowInputEventPayload,

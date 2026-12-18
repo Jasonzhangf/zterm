@@ -73,7 +73,7 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
     })).toEqual({
       phase: 'idle',
       delayMs: null,
-      fallbackToSmooth: true,
+      fallbackToSmooth: false,
       resetAttempt: true,
       retryNow: true,
     });
@@ -89,7 +89,7 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
     })).toEqual({
       phase: 'idle',
       delayMs: null,
-      fallbackToSmooth: true,
+      fallbackToSmooth: false,
       resetAttempt: true,
       retryNow: true,
     });
@@ -122,7 +122,7 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
       streamStatus: 'error',
       hasSession: true,
       online: true,
-      attempt: 5,
+      attempt: 8,
     })).toMatchObject({
       phase: 'exhausted',
       delayMs: null,

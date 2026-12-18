@@ -16,6 +16,13 @@ import {
   SlotConfigPersistenceError,
   SlotConfigUnavailableError,
 } from './slot-config-store';
+import {
+  LayoutSyncValidationError,
+} from '@zterm/shared/workspace/synced-layout';
+import {
+  SyncedLayoutConflictError,
+  SyncedLayoutNotFoundError,
+} from './layout-sync-store';
 import { asString, serveJson } from './server-helpers';
 
 export function resolvePort() {
@@ -204,6 +211,28 @@ export function handleApiRouteError(response: ServerResponse, error: unknown): v
       ok: false,
       error: { code: 'persistence_failed', message: 'slot config persistence failed' },
     }, 503);
+    return;
+  }
+  if (error instanceof LayoutSyncValidationError) {
+    serveJson(response, {
+      ok: false,
+      error: { code: 'invalid_layout_sync', message: error.message },
+    }, 400);
+    return;
+  }
+  if (error instanceof SyncedLayoutNotFoundError) {
+    serveJson(response, {
+      ok: false,
+      error: { code: error.code, message: error.message },
+    }, 404);
+    return;
+  }
+  if (error instanceof SyncedLayoutConflictError) {
+    serveJson(response, {
+      ok: false,
+      error: { code: error.code, message: error.message },
+      current: error.current,
+    }, 409);
     return;
   }
   if (error instanceof DeviceCleanupRejectedError) {

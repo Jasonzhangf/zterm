@@ -911,6 +911,59 @@ describe('bound-initial attempt executor', () => {
     socket.close();
   });
 
+  it('expires disconnected RTC in 1500ms without ICE restart when signaling socket is closed', async () => {
+    clearTraversalPlanCache();
+    ControlledWebSocket.reset();
+    const timers = new ManualTimers();
+    const { events, port } = createPort();
+    const socket = new TraversalSocket({
+      bridgeHost: '',
+      bridgePort: 3333,
+      signalUrl: 'ws://signal.example.test?deviceId=rtc-test-client',
+      relayHostId: 'daemon-a',
+      transportMode: 'webrtc',
+    }, {
+      signalUrl: 'ws://signal.example.test?deviceId=rtc-test-client',
+      transportMode: 'webrtc',
+    }, {
+      platform: createPlatform(timers),
+      candidateScope: 'bound-initial',
+      initialAttemptPort: port,
+      routeHealthCache: new TraversalRouteHealthCache(),
+      autoReconnect: false,
+      requireOpenConfirmation: true,
+    });
+    await flushMicrotasks();
+
+    const signaling = ControlledWebSocket.instances[0];
+    signaling.triggerOpen();
+    await flushMicrotasks();
+    const peerConnection = ControlledPeerConnection.instances[0]!;
+    const peerChannel = peerConnection.channel;
+    peerChannel.readyState = 'open';
+    peerChannel.onopen?.();
+    timers.runDelay(1000);
+    await flushMicrotasks();
+
+    signaling.readyState = CLOSED;
+    peerConnection.triggerConnectionState('disconnected');
+    expect(timers.pendingDelays()).toContain(1500);
+    expect(timers.pendingDelays()).not.toContain(10000);
+    timers.runDelay(1500);
+    await flushMicrotasks();
+
+    expect(events.filter((event) => event.type === 'terminal')).toEqual([{
+      type: 'terminal',
+      attemptId: 1,
+      failure: {
+        stage: 'rtc',
+        kind: 'rtc-state',
+        state: 'disconnected-expired',
+      },
+    }]);
+    socket.close();
+  });
+
   it('does not promote after cancellation from the invalidated callback', async () => {
     clearTraversalPlanCache();
     ControlledWebSocket.reset();

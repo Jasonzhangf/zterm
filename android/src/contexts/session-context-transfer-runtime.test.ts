@@ -471,4 +471,125 @@ describe('session-context-transfer-runtime', () => {
 
     expect(sendSocketPayload).toHaveBeenCalled();
   });
+
+  it('uploads >512KiB images via 512KiB resumable HTTP chunks without falling back to WebSocket', async () => {
+    const ws = { readyState: WebSocket.OPEN, bufferedAmount: 0 } as any;
+    const sendSocketPayload = vi.fn();
+    const totalBytes = 1_200_000;
+    const seenUrls: URL[] = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      seenUrls.push(url);
+      const uploadId = url.searchParams.get('uploadId')!;
+      const isFinal = url.searchParams.get('final') === '1';
+      if (!isFinal) {
+        return Response.json({ ok: true, uploadId, complete: false });
+      }
+      return Response.json({
+        ok: true,
+        complete: true,
+        uploadId,
+        bytes: totalBytes,
+        filePath: '/staged/chunked.png',
+      });
+    });
+
+    try {
+      await sendImagePasteRuntime({
+        sessionId: 'session-1',
+        file: makeFile('chunked.png', totalBytes),
+        sessions: [{ id: 'session-1', bridgeHost: '192.168.0.3', bridgePort: 3333, sessionName: 'main', resolvedPath: 'lan' } as any],
+        imagePasteWaiterRuntime: createImagePasteWaiterRuntime(),
+        ensureSessionReadyForPaste: vi.fn(async () => ws),
+        subscribeFileTransferMessages: () => () => {},
+        sendSocketPayload,
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    expect(sendSocketPayload).not.toHaveBeenCalled();
+    expect(seenUrls.map((u) => [u.searchParams.get('offset'), u.searchParams.get('final')])).toEqual([
+      ['0', '0'],
+      ['524288', '0'],
+      ['1048576', '1'],
+    ]);
+  });
+
+  it('resumes HTTP upload from persisted partial bytes when first request aborts after partial write', async () => {
+    const ws = { readyState: WebSocket.OPEN, bufferedAmount: 0 } as any;
+    const sendSocketPayload = vi.fn();
+    const totalBytes = 400_000;
+    const requests: string[] = [];
+    let attempt = 0;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      requests.push(`${url.pathname}?offset=${url.searchParams.get('offset')}&final=${url.searchParams.get('final')}`);
+      if (url.pathname.endsWith('/status')) {
+        return Response.json({ ok: true, receivedBytes: 262_144 });
+      }
+      attempt += 1;
+      if (attempt === 1) {
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      }
+      return Response.json({
+        ok: true,
+        complete: true,
+        uploadId: url.searchParams.get('uploadId'),
+        bytes: totalBytes,
+        filePath: '/staged/resumed.png',
+      });
+    });
+
+    try {
+      await sendImagePasteRuntime({
+        sessionId: 'session-1',
+        file: makeFile('resumed.png', totalBytes),
+        sessions: [{ id: 'session-1', bridgeHost: '192.168.0.3', bridgePort: 3333, sessionName: 'main', resolvedPath: 'lan' } as any],
+        imagePasteWaiterRuntime: createImagePasteWaiterRuntime(),
+        ensureSessionReadyForPaste: vi.fn(async () => ws),
+        subscribeFileTransferMessages: () => () => {},
+        sendSocketPayload,
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    expect(sendSocketPayload).not.toHaveBeenCalled();
+    expect(requests).toEqual([
+      '/api/v1/remote-transfer?offset=null&final=null',
+      '/api/v1/remote-transfer/status?offset=null&final=null',
+      '/api/v1/remote-transfer?offset=262144&final=1',
+    ]);
+  });
+
+  it('falls back to WebSocket immediately when first HTTP request fails and status probe fails', async () => {
+    const ws = { readyState: WebSocket.OPEN, bufferedAmount: 0 } as any;
+    const uploadAcks = createUploadAckRuntime();
+    const sendSocketPayload = vi.fn((_sid, _ws, data) => uploadAcks.captureSentPayload(data));
+    const imagePasteWaiterRuntime = {
+      wait: vi.fn(async () => undefined),
+      resolve: vi.fn(),
+      reject: vi.fn(),
+      dispose: vi.fn(),
+    } as any;
+    finishUploadSoon(uploadAcks, 1);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network unreachable'));
+    try {
+      await sendImagePasteRuntime({
+        sessionId: 'session-1',
+        file: makeFile('unreachable.png', 32),
+        sessions: [{ id: 'session-1', bridgeHost: '192.168.0.3', bridgePort: 3333, sessionName: 'main', resolvedPath: 'lan' } as any],
+        imagePasteWaiterRuntime,
+        ensureSessionReadyForPaste: vi.fn(async () => ws),
+        subscribeFileTransferMessages: uploadAcks.subscribe,
+        sendSocketPayload,
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    expect(sendSocketPayload).toHaveBeenCalled();
+  });
 });

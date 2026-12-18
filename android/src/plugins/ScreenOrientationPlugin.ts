@@ -5,8 +5,60 @@ interface ScreenOrientationPluginApi {
   setOrientation(options: { orientation: 'portrait' | 'landscape' }): Promise<{ orientation: 'portrait' | 'landscape' }>;
 }
 
+interface HarmonyOrientationBridge {
+  setOrientation(mode: 'portrait' | 'landscape' | 'follow-device'): void | Promise<void>;
+}
+
 export const ScreenOrientationPlugin = registerPlugin<ScreenOrientationPluginApi>('ScreenOrientation');
+
+function readHarmonyOrientationBridge(): HarmonyOrientationBridge | undefined {
+  return (globalThis as typeof globalThis & { ZTermHarmonyOrientation?: HarmonyOrientationBridge })
+    .ZTermHarmonyOrientation;
+}
 
 export function isScreenOrientationSupported() {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+}
+
+export function isDisplayOrientationControlSupported() {
+  return isScreenOrientationSupported() || Boolean(readHarmonyOrientationBridge());
+}
+
+export async function applyDisplayOrientation(
+  orientation: 'portrait' | 'landscape' | 'follow-device',
+): Promise<boolean> {
+  const harmony = readHarmonyOrientationBridge();
+  if (harmony && typeof harmony.setOrientation === 'function') {
+    await harmony.setOrientation(orientation);
+    return true;
+  }
+  if (isScreenOrientationSupported()) {
+    if (orientation === 'portrait' || orientation === 'landscape') {
+      await ScreenOrientationPlugin.setOrientation({ orientation });
+      return true;
+    }
+    try {
+      (window.screen?.orientation as { unlock?: () => void } | undefined)?.unlock?.();
+    } catch {
+      // Best-effort unlock fallback after explicit orientation change.
+    }
+    return true;
+  }
+  const lockApi = window.screen?.orientation as
+    | { lock?: (mode: string) => Promise<void>; unlock?: () => void }
+    | undefined;
+  if (orientation === 'landscape' || orientation === 'portrait') {
+    try {
+      await lockApi?.lock?.(orientation);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  try {
+    lockApi?.unlock?.();
+    return true;
+  } catch {
+    return false;
+  }
 }

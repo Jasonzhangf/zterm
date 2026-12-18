@@ -12,8 +12,23 @@ export interface FrozenFrameEntry {
   readonly canvas: HTMLCanvasElement | null;
 }
 
+const DEFAULT_MAX_FROZEN_FRAME_ENTRIES = 4;
+
+function releaseFrozenFrameEntry(entry: FrozenFrameEntry | undefined): void {
+  if (!entry?.canvas) {
+    return;
+  }
+  entry.canvas.width = 0;
+  entry.canvas.height = 0;
+}
+
 export class RemoteWindowFrozenFrameBuffer {
   private entries = new Map<string, FrozenFrameEntry>();
+  private readonly maxEntries: number;
+
+  constructor(maxEntries = DEFAULT_MAX_FROZEN_FRAME_ENTRIES) {
+    this.maxEntries = Math.max(1, maxEntries);
+  }
 
   captureFromCanvas(
     targetKey: string,
@@ -26,6 +41,15 @@ export class RemoteWindowFrozenFrameBuffer {
       return false;
     }
     const existing = this.entries.get(targetKey);
+    if (existing) {
+      this.entries.delete(targetKey);
+    } else if (this.entries.size >= this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey !== undefined) {
+        releaseFrozenFrameEntry(this.entries.get(oldestKey));
+        this.entries.delete(oldestKey);
+      }
+    }
     const backingCanvas = existing?.canvas
       ?? (typeof document !== 'undefined' ? document.createElement('canvas') : null);
     if (backingCanvas) {
@@ -83,10 +107,15 @@ export class RemoteWindowFrozenFrameBuffer {
   }
 
   clear(targetKey: string): void {
+    const existing = this.entries.get(targetKey);
+    releaseFrozenFrameEntry(existing);
     this.entries.delete(targetKey);
   }
 
   clearAll(): void {
+    for (const entry of this.entries.values()) {
+      releaseFrozenFrameEntry(entry);
+    }
     this.entries.clear();
   }
 }

@@ -14,6 +14,12 @@ import {
   type FileHubRoutePreference,
 } from '@zterm/shared';
 import { FILE_TRANSFER_WIRE_CHUNK_BYTES } from '@zterm/shared/protocol';
+import {
+  dropItemToUploadFile,
+  hasActiveRemoteWindowDropTarget,
+  remoteWindowDirectDropChannel,
+  type ResolvedSuperHubDropItem,
+} from '../lib/harmony-drop-bridge';
 import type { Host } from '../lib/types';
 import {
   isAndroidShareIntentSupported,
@@ -23,11 +29,80 @@ import {
 } from '../plugins/ShareIntentPlugin';
 import { StoragePermissionPlugin } from '../plugins/StoragePermissionPlugin';
 
+export interface FileHubTransportPort {
+  prepareHostSession: (host: Host) => Promise<string>;
+  sendMessage: (sessionId: string, msg: Record<string, unknown>) => boolean;
+  subscribeFileTransferMessages: (handler: (msg: Record<string, unknown>) => void) => () => void;
+}
+
+export interface CreateFileHubTransportPortDeps {
+  findConnectedSessionId: (host: Host) => string | null;
+  prepareHost: (host: Host) => string | null;
+  getSessionState: (sessionId: string) => { state?: string; lastError?: string } | null | undefined;
+  subscribeSessionStatus: (handler: (payload: { sessionId: string }) => void) => () => void;
+  sendMessage: (sessionId: string, msg: Record<string, unknown>) => boolean | void | undefined;
+  subscribeFileTransferMessages: (handler: (msg: Record<string, unknown>) => void) => () => void;
+}
+
+export function createFileHubTransportPort(deps: CreateFileHubTransportPortDeps): FileHubTransportPort {
+  return {
+    prepareHostSession: async (host: Host): Promise<string> => {
+      const existingId = deps.findConnectedSessionId(host);
+      if (existingId) {
+        return existingId;
+      }
+      const sid = deps.prepareHost(host);
+      if (!sid) {
+        throw new Error(`无法创建 ${host.name} 会话`);
+      }
+      if (deps.getSessionState(sid)?.state === 'connected') {
+        return sid;
+      }
+      return new Promise<string>((resolvePromise, rejectPromise) => {
+        let settled = false;
+        const done = (ok: boolean, msg?: string) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          clearInterval(poller);
+          unsub();
+          if (ok) resolvePromise(sid);
+          else rejectPromise(new Error(msg || `连接 ${host.name} 超时`));
+        };
+        const check = () => {
+          const s = deps.getSessionState(sid);
+          if (s?.state === 'connected') done(true);
+          else if (s?.state === 'error' || s?.state === 'closed') {
+            done(false, s.lastError || `连接 ${host.name} 失败`);
+          }
+        };
+        const unsub = deps.subscribeSessionStatus((payload) => {
+          if (payload.sessionId === sid) check();
+        });
+        const poller = setInterval(check, 150);
+        const timer = setTimeout(() => done(false, `连接 ${host.name} 超时`), 12_000);
+        check();
+      });
+    },
+    sendMessage: (sessionId, msg) => {
+      try {
+        return deps.sendMessage(sessionId, msg) !== false;
+      } catch {
+        return false;
+      }
+    },
+    subscribeFileTransferMessages: deps.subscribeFileTransferMessages,
+  };
+}
+
 export interface FileHubDrawerProps {
   open: boolean;
   hosts: readonly Host[];
+  transport?: FileHubTransportPort;
   initialSharedPayload?: SharedIntentPayload | null;
   onConsumeInitialShared?: () => void;
+  initialDroppedItems?: readonly ResolvedSuperHubDropItem[] | null;
+  onConsumeInitialDropped?: () => void;
   onClose: () => void;
 }
 
@@ -48,7 +123,9 @@ function formatBytes(bytes: number): string {
 }
 
 function isT2sHost(host: Host): boolean {
-  return host.name.toLowerCase().includes('t2s') || host.id.toLowerCase() === 't2s';
+  return [host.name, host.id, host.daemonHostId, host.relayDeviceId, host.bridgeHost]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .some((v) => v.toLowerCase().includes('t2s') || v.trim() === '100.77.11.8');
 }
 
 function resolveHubRootForHost(host: Host): string {
@@ -56,94 +133,20 @@ function resolveHubRootForHost(host: Host): string {
   return '~/Mounts/t2s-nvme11/zterm-hub';
 }
 
-function resolveHostWsUrl(host: Host): string {
-  return `ws://${host.bridgeHost}:${host.bridgePort}`;
-}
-
-async function withDaemonWs<T>(
-  host: Host,
-  fn: (ws: WebSocket, sendAndWait: <R = Record<string, unknown>>(payload: Record<string, unknown>, expectType: string | string[]) => Promise<R>) => Promise<T>,
-): Promise<T> {
-  return new Promise<T>((resolvePromise, rejectPromise) => {
-    const ws = new WebSocket(resolveHostWsUrl(host));
-    let settled = false;
-    const listeners = new Set<(msg: Record<string, unknown>) => void>();
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        ws.close();
-        rejectPromise(new Error(`连接 ${host.name} 超时`));
-      }
-    }, 30_000);
-
-    const sendAndWait = <R = Record<string, unknown>>(
-      payload: Record<string, unknown>,
-      expectType: string | string[],
-    ): Promise<R> => {
-      const expected = Array.isArray(expectType) ? expectType : [expectType];
-      return new Promise<R>((res, rej) => {
-        const msgTimer = setTimeout(() => {
-          listeners.delete(onMsg);
-          rej(new Error(`等待 ${expected.join('/')} 响应超时`));
-        }, 30_000);
-        const onMsg = (msg: Record<string, unknown>) => {
-          const msgType = typeof msg.type === 'string' ? msg.type : '';
-          if (msgType === 'error' || msgType === 'file-transfer-error') {
-            clearTimeout(msgTimer);
-            listeners.delete(onMsg);
-            rej(new Error(String(msg.message ?? msg.error ?? '远端返回错误')));
-            return;
-          }
-          if (expected.includes(msgType)) {
-            clearTimeout(msgTimer);
-            listeners.delete(onMsg);
-            res(msg as R);
-          }
-        };
-        listeners.add(onMsg);
-        ws.send(JSON.stringify(payload));
-      });
-    };
-
-    ws.onopen = async () => {
-      try {
-        await sendAndWait({ type: 'auth', token: host.authToken }, ['auth-ok', 'authenticated']);
-        const out = await fn(ws, sendAndWait);
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          ws.close();
-          resolvePromise(out);
-        }
-      } catch (err) {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          ws.close();
-          rejectPromise(err instanceof Error ? err : new Error(String(err)));
-        }
-      }
-    };
-
-    ws.onmessage = (ev) => {
-      try {
-        const parsed = JSON.parse(String(ev.data)) as Record<string, unknown>;
-        for (const l of [...listeners]) {
-          l(parsed);
-        }
-      } catch {
-        // ignore non-JSON
-      }
-    };
-
-    ws.onerror = () => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        rejectPromise(new Error(`无法连接到 ${host.name} (${resolveHostWsUrl(host)})`));
-      }
-    };
-  });
+function detectSourceDeviceLabel(): string {
+  if (typeof window !== 'undefined') {
+    const win = window as Window & { ZTermHarmonyDropBridge?: unknown };
+    if (win.ZTermHarmonyDropBridge) {
+      return 'HarmonyOS';
+    }
+  }
+  if (typeof navigator !== 'undefined' && /OpenHarmony|HarmonyOS/i.test(navigator.userAgent)) {
+    return 'HarmonyOS';
+  }
+  if (isAndroidShareIntentSupported()) {
+    return 'Android';
+  }
+  return 'Web';
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -164,101 +167,193 @@ function base64ToUint8(base64: string): Uint8Array {
   return bytes;
 }
 
-async function downloadRemoteBytes(
-  sendAndWait: <R = Record<string, unknown>>(payload: Record<string, unknown>, expectType: string | string[]) => Promise<R>,
+async function downloadRemoteBytesViaTransport(
+  transport: FileHubTransportPort,
+  sessionId: string,
   remotePath: string,
+  fileName: string,
 ): Promise<Uint8Array> {
-  const transferId = `hub-dl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const chunks: Uint8Array[] = [];
-  let offset = 0;
-  while (true) {
-    const resp = await sendAndWait<{
-      type: string;
-      data?: string;
-      eof?: boolean;
-      size?: number;
-    }>(
-      {
-        type: 'file-download-request',
-        transferId,
+  const requestId = `hub-dl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return new Promise<Uint8Array>((resolvePromise, rejectPromise) => {
+    const chunks = new Map<number, Uint8Array>();
+    let unsub: (() => void) | null = null;
+    const timer = setTimeout(() => {
+      unsub?.();
+      rejectPromise(new Error(`拉取文件超时 (${fileName})`));
+    }, 45_000);
+
+    const finishOk = (bytes: Uint8Array) => {
+      clearTimeout(timer);
+      unsub?.();
+      resolvePromise(bytes);
+    };
+    const finishErr = (message: string) => {
+      clearTimeout(timer);
+      unsub?.();
+      rejectPromise(new Error(message));
+    };
+
+    unsub = transport.subscribeFileTransferMessages((msg) => {
+      const msgType = typeof msg.type === 'string' ? msg.type : '';
+      const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
+      if (payload.requestId !== requestId) return;
+
+      if (msgType === 'file-download-chunk') {
+        const chunkIndex = typeof payload.chunkIndex === 'number' ? payload.chunkIndex : chunks.size;
+        const dataBase64 = typeof payload.dataBase64 === 'string' ? payload.dataBase64 : '';
+        chunks.set(chunkIndex, dataBase64 ? base64ToUint8(dataBase64) : new Uint8Array(0));
+        return;
+      }
+      if (msgType === 'file-download-complete') {
+        const orderedKeys = [...chunks.keys()].sort((a, b) => a - b);
+        const total = orderedKeys.reduce((sum, idx) => sum + (chunks.get(idx)?.length ?? 0), 0);
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const idx of orderedKeys) {
+          const part = chunks.get(idx)!;
+          merged.set(part, offset);
+          offset += part.length;
+        }
+        finishOk(merged);
+        return;
+      }
+      if (msgType === 'file-download-error') {
+        finishErr(String(payload.error ?? payload.message ?? '拉取文件失败'));
+      }
+    });
+
+    const sent = transport.sendMessage(sessionId, {
+      type: 'file-download-request',
+      payload: {
+        requestId,
         remotePath,
-        offset,
-        length: 256 * 1024,
+        fileName,
+        totalBytes: 0,
       },
-      ['file-download-chunk', 'file-download-data'],
-    );
-    if (resp.data) {
-      const part = base64ToUint8(resp.data);
-      chunks.push(part);
-      offset += part.length;
+    });
+    if (!sent) {
+      finishErr('文件传输连接未就绪');
     }
-    if (resp.eof || !resp.data) break;
-  }
-  const total = chunks.reduce((acc, c) => acc + c.length, 0);
-  const merged = new Uint8Array(total);
-  let pos = 0;
-  for (const c of chunks) {
-    merged.set(c, pos);
-    pos += c.length;
-  }
-  return merged;
+  });
 }
 
-async function uploadRemoteChunks(
-  sendAndWait: <R = Record<string, unknown>>(payload: Record<string, unknown>, expectType: string | string[]) => Promise<R>,
+async function uploadRemoteChunksViaTransport(
+  transport: FileHubTransportPort,
+  sessionId: string,
   remoteDir: string,
   fileName: string,
   totalBytes: number,
   readSlice: (offset: number, length: number) => Promise<string>,
 ): Promise<string> {
-  const transferId = `hub-ul-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  await sendAndWait(
-    {
-      type: 'file-upload-init',
-      transferId,
-      remoteDir,
-      fileName,
-      totalBytes,
-      overwrite: true,
-    },
-    ['file-upload-ready', 'file-upload-ack'],
-  );
+  const requestId = `hub-ul-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const chunkCount = Math.max(1, Math.ceil(totalBytes / FILE_TRANSFER_WIRE_CHUNK_BYTES));
 
-  let offset = 0;
-  let chunkIndex = 0;
-  while (offset < totalBytes || (totalBytes === 0 && chunkIndex === 0)) {
-    const length = Math.min(FILE_TRANSFER_WIRE_CHUNK_BYTES, Math.max(0, totalBytes - offset));
-    const dataBase64 = totalBytes === 0 ? '' : await readSlice(offset, length);
-    await sendAndWait(
-      {
-        type: 'file-upload-chunk',
-        transferId,
-        chunkIndex,
-        offset,
-        data: dataBase64,
-      },
-      ['file-upload-progress', 'file-upload-ack'],
-    );
-    if (totalBytes === 0) break;
-    offset += length;
-    chunkIndex += 1;
-  }
+  return new Promise<string>((resolvePromise, rejectPromise) => {
+    let settled = false;
+    let unsub: (() => void) | null = null;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      unsub?.();
+      rejectPromise(new Error(`上传文件超时 (${fileName})`));
+    }, 60_000);
 
-  const done = await sendAndWait<{ remotePath?: string }>(
-    {
-      type: 'file-upload-complete',
-      transferId,
-    },
-    'file-upload-complete',
-  );
-  return done.remotePath ?? `${remoteDir}/${fileName}`;
+    const finishOk = (remotePath: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      unsub?.();
+      resolvePromise(remotePath);
+    };
+    const finishErr = (message: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      unsub?.();
+      rejectPromise(new Error(message));
+    };
+
+    unsub = transport.subscribeFileTransferMessages((msg) => {
+      const msgType = typeof msg.type === 'string' ? msg.type : '';
+      const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
+      if (payload.requestId !== requestId) return;
+
+      if (msgType === 'file-upload-complete') {
+        finishOk(
+          typeof payload.filePath === 'string' && payload.filePath.trim()
+            ? payload.filePath
+            : `${remoteDir}/${fileName}`,
+        );
+        return;
+      }
+      if (msgType === 'file-upload-error') {
+        finishErr(String(payload.error ?? payload.message ?? '上传文件失败'));
+      }
+    });
+
+    void (async () => {
+      try {
+        const started = transport.sendMessage(sessionId, {
+          type: 'file-upload-start',
+          payload: {
+            requestId,
+            targetDir: remoteDir,
+            fileName,
+            fileSize: totalBytes,
+            chunkCount,
+            resume: false,
+          },
+        });
+        if (!started) {
+          finishErr('文件传输连接未就绪');
+          return;
+        }
+
+        for (let chunkIndex = 0; chunkIndex < chunkCount && !settled; chunkIndex += 1) {
+          const offset = chunkIndex * FILE_TRANSFER_WIRE_CHUNK_BYTES;
+          const length = Math.min(FILE_TRANSFER_WIRE_CHUNK_BYTES, Math.max(0, totalBytes - offset));
+          const dataBase64 = totalBytes === 0 ? '' : await readSlice(offset, length);
+          const sentChunk = transport.sendMessage(sessionId, {
+            type: 'file-upload-chunk',
+            payload: {
+              requestId,
+              chunkIndex,
+              dataBase64,
+            },
+          });
+          if (!sentChunk) {
+            finishErr('传输分片失败：连接已断开');
+            return;
+          }
+          if ((chunkIndex + 1) % 8 === 0) {
+            await new Promise<void>((r) => setTimeout(r, 0));
+          }
+        }
+
+        if (!settled) {
+          const ended = transport.sendMessage(sessionId, {
+            type: 'file-upload-end',
+            payload: { requestId },
+          });
+          if (!ended) {
+            finishErr('结束上传失败：连接已断开');
+          }
+        }
+      } catch (err) {
+        finishErr(err instanceof Error ? err.message : String(err));
+      }
+    })();
+  });
 }
 
 export function FileHubDrawer({
   open,
   hosts,
+  transport,
   initialSharedPayload,
   onConsumeInitialShared,
+  initialDroppedItems,
+  onConsumeInitialDropped,
   onClose,
 }: FileHubDrawerProps) {
   const defaultHost = useMemo(() => hosts.find(isT2sHost) ?? hosts[0] ?? null, [hosts]);
@@ -280,6 +375,7 @@ export function FileHubDrawer({
   const [errorText, setErrorText] = useState<string | null>(null);
   const webFileInputRef = useRef<HTMLInputElement | null>(null);
   const lastConsumedShareRef = useRef<SharedIntentPayload | null>(null);
+  const lastConsumedDroppedRef = useRef<readonly ResolvedSuperHubDropItem[] | null>(null);
 
   useEffect(() => {
     if (!selectedHostId && defaultHost) {
@@ -297,6 +393,18 @@ export function FileHubDrawer({
       bytes: item.bytes,
       cachePath: item.cachePath,
     }));
+    if (incoming.length === 0 && initialSharedPayload.text) {
+      const textFile = new File([initialSharedPayload.text], `share-${Date.now()}.txt`, {
+        type: 'text/plain;charset=utf-8',
+      });
+      incoming.push({
+        id: `share-txt-${Date.now()}`,
+        fileName: textFile.name,
+        mimeType: textFile.type,
+        bytes: textFile.size,
+        browserFile: textFile,
+      });
+    }
     if (incoming.length > 0) {
       setStagedFiles((prev) => {
         const existingPaths = new Set(prev.map((p) => p.cachePath).filter(Boolean));
@@ -310,37 +418,67 @@ export function FileHubDrawer({
     onConsumeInitialShared?.();
   }, [initialSharedPayload, onConsumeInitialShared]);
 
+  useEffect(() => {
+    if (!initialDroppedItems || initialDroppedItems.length === 0) return;
+    if (lastConsumedDroppedRef.current === initialDroppedItems) return;
+    lastConsumedDroppedRef.current = initialDroppedItems;
+    const incoming: StagedHubFile[] = initialDroppedItems.map((entry, idx) => {
+      const file = dropItemToUploadFile(entry);
+      return {
+        id: `drop-${Date.now()}-${idx}`,
+        fileName: file.name,
+        mimeType: file.type || entry.mimeType,
+        bytes: file.size,
+        browserFile: file,
+      };
+    });
+    setStagedFiles((prev) => [...incoming, ...prev]);
+    const textHint = initialDroppedItems.find((item) => item.kind === 'text')?.text;
+    if (textHint) {
+      setMessageText((prev) => prev || textHint.slice(0, 200));
+    }
+    onConsumeInitialDropped?.();
+  }, [initialDroppedItems, onConsumeInitialDropped]);
+
   const refreshList = useCallback(async () => {
     if (!activeHost) {
       setErrorText('请先在连接列表添加至少一台主机（推荐 T2S）。');
+      return;
+    }
+    if (!transport) {
+      setErrorText('文件传输通道尚未就绪。');
       return;
     }
     setLoading(true);
     setErrorText(null);
     try {
       const hubRoot = resolveHubRootForHost(activeHost);
-      const manifest = await withDaemonWs<FileHubManifest | null>(activeHost, async (_ws, sendAndWait) => {
-        try {
-          const bytes = await downloadRemoteBytes(sendAndWait, `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`);
-          const parsed = JSON.parse(new TextDecoder().decode(bytes)) as FileHubManifest;
-          return pruneExpiredFileHubManifest(parsed);
-        } catch {
-          return null;
-        }
-      });
-      setItems([...(manifest?.items ?? [])]);
+      const sessionId = await transport.prepareHostSession(activeHost);
+      try {
+        const bytes = await downloadRemoteBytesViaTransport(
+          transport,
+          sessionId,
+          `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`,
+          FILE_HUB_MANIFEST_NAME,
+        );
+        const parsed = JSON.parse(new TextDecoder().decode(bytes)) as FileHubManifest;
+        const manifest = pruneExpiredFileHubManifest(parsed);
+        setItems([...manifest.items]);
+      } catch {
+        setItems([]);
+      }
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
-  }, [activeHost]);
+  }, [activeHost, transport]);
 
   useEffect(() => {
-    if (open && activeHost) {
+    if (open && activeHost && transport) {
       void refreshList();
     }
-  }, [open, activeHost, refreshList]);
+  }, [open, activeHost, transport, refreshList]);
 
   const handlePickFiles = async () => {
     if (isAndroidShareIntentSupported()) {
@@ -366,14 +504,19 @@ export function FileHubDrawer({
 
   const handleSendStaged = async () => {
     if (!activeHost || stagedFiles.length === 0) return;
+    if (!transport) {
+      setErrorText('文件传输通道尚未就绪。');
+      return;
+    }
     setUploading(true);
     setErrorText(null);
     setStatusText(null);
-    const targets = targetsText
+    const rawTargets = targetsText
       .split(',')
       .map((s) => s.trim())
-      .filter(Boolean);
-    const normalizedTargets = targets.length > 0 ? targets : ['*'];
+      .filter(Boolean)
+      .map((s) => (s.toLowerCase() === 'all' || s === '*' ? '*' : s));
+    const normalizedTargets = rawTargets.length === 0 || rawTargets.includes('*') ? ['*'] : rawTargets;
     const singleOnline = normalizedTargets.length === 1 && normalizedTargets[0] !== '*';
 
     const routePlan = FILE_HUB_BEST_ROUTE_CHIP.run(FILE_HUB_BEST_ROUTE_TABLE, {
@@ -385,84 +528,91 @@ export function FileHubDrawer({
 
     try {
       const hubRoot = resolveHubRootForHost(activeHost);
-      await withDaemonWs(activeHost, async (_ws, sendAndWait) => {
-        let manifest: FileHubManifest | null = null;
-        if (routePlan.usesT2sHub) {
-          try {
-            const bytes = await downloadRemoteBytes(sendAndWait, `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`);
-            manifest = JSON.parse(new TextDecoder().decode(bytes)) as FileHubManifest;
-          } catch {
-            manifest = null;
-          }
-        }
-
-        for (const staged of stagedFiles) {
-          const nowMs = Date.now();
-          const itemId = `hub-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-          const remoteDir = routePlan.usesT2sHub ? `${hubRoot}/items/${itemId}` : '~/Downloads/zterm';
-
-          const readSlice = async (offset: number, length: number): Promise<string> => {
-            if (staged.cachePath) {
-              const chunk = await ShareIntent.readSharedFileChunk({
-                cachePath: staged.cachePath,
-                offset,
-                length,
-              });
-              return chunk.dataBase64;
-            }
-            if (staged.browserFile) {
-              const buf = await staged.browserFile.slice(offset, offset + length).arrayBuffer();
-              return uint8ToBase64(new Uint8Array(buf));
-            }
-            return '';
-          };
-
-          const uploadedPath = await uploadRemoteChunks(
-            sendAndWait,
-            remoteDir,
-            staged.fileName,
-            staged.bytes,
-            readSlice,
-          );
-
-          if (routePlan.usesT2sHub) {
-            const newItem: FileHubItem = {
-              itemId,
-              fileName: staged.fileName,
-              bytes: staged.bytes,
-              sha256: '',
-              sourceDevice: 'Android',
-              targetDevices: normalizedTargets,
-              route: routePlan.route,
-              storageKind: 't2s-hub',
-              hubRelPath: `items/${itemId}/${staged.fileName}`,
-              ...(messageText.trim() ? { message: messageText.trim() } : {}),
-              createdAt: new Date(nowMs).toISOString(),
-              expiresAt: new Date(nowMs + DEFAULT_FILE_HUB_TTL_MS).toISOString(),
-            };
-            manifest = upsertFileHubManifestItem(manifest, newItem, nowMs);
-          } else {
-            setStatusText(`已通过 ${routePlan.label} 直传至 ${activeHost.name}:${uploadedPath}`);
-          }
-
-          if (staged.cachePath) {
-            await ShareIntent.clearSharedFile({ cachePath: staged.cachePath }).catch(() => undefined);
-          }
-        }
-
-        if (routePlan.usesT2sHub && manifest) {
-          const encoded = new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`);
-          await uploadRemoteChunks(
-            sendAndWait,
-            hubRoot,
+      const sessionId = await transport.prepareHostSession(activeHost);
+      let manifest: FileHubManifest | null = null;
+      if (routePlan.usesT2sHub) {
+        try {
+          const bytes = await downloadRemoteBytesViaTransport(
+            transport,
+            sessionId,
+            `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`,
             FILE_HUB_MANIFEST_NAME,
-            encoded.length,
-            async (offset, length) => uint8ToBase64(encoded.subarray(offset, offset + length)),
           );
-          setItems([...manifest.items]);
-          setStatusText(`已通过 ${routePlan.label} 投放 ${stagedFiles.length} 个文件至中转站`);
+          manifest = JSON.parse(new TextDecoder().decode(bytes)) as FileHubManifest;
+        } catch {
+          manifest = null;
         }
-      });
+      }
+
+      const sourceDevice = detectSourceDeviceLabel();
+      for (const staged of stagedFiles) {
+        const nowMs = Date.now();
+        const itemId = `hub-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+        const remoteDir = routePlan.usesT2sHub ? `${hubRoot}/items/${itemId}` : '~/Downloads/zterm';
+
+        const readSlice = async (offset: number, length: number): Promise<string> => {
+          if (staged.cachePath) {
+            const chunk = await ShareIntent.readSharedFileChunk({
+              cachePath: staged.cachePath,
+              offset,
+              length,
+            });
+            return chunk.dataBase64;
+          }
+          if (staged.browserFile) {
+            const buf = await staged.browserFile.slice(offset, offset + length).arrayBuffer();
+            return uint8ToBase64(new Uint8Array(buf));
+          }
+          return '';
+        };
+
+        const uploadedPath = await uploadRemoteChunksViaTransport(
+          transport,
+          sessionId,
+          remoteDir,
+          staged.fileName,
+          staged.bytes,
+          readSlice,
+        );
+
+        if (routePlan.usesT2sHub) {
+          const newItem: FileHubItem = {
+            itemId,
+            fileName: staged.fileName,
+            bytes: staged.bytes,
+            sha256: '',
+            sourceDevice,
+            targetDevices: normalizedTargets,
+            route: routePlan.route,
+            storageKind: 't2s-hub',
+            hubRelPath: `items/${itemId}/${staged.fileName}`,
+            ...(messageText.trim() ? { message: messageText.trim() } : {}),
+            createdAt: new Date(nowMs).toISOString(),
+            expiresAt: new Date(nowMs + DEFAULT_FILE_HUB_TTL_MS).toISOString(),
+          };
+          manifest = upsertFileHubManifestItem(manifest, newItem, nowMs);
+        } else {
+          setStatusText(`已通过 ${routePlan.label} 直传至 ${activeHost.name}:${uploadedPath}`);
+        }
+
+        if (staged.cachePath) {
+          await ShareIntent.clearSharedFile({ cachePath: staged.cachePath }).catch(() => undefined);
+        }
+      }
+
+      if (routePlan.usesT2sHub && manifest) {
+        const encoded = new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`);
+        await uploadRemoteChunksViaTransport(
+          transport,
+          sessionId,
+          hubRoot,
+          FILE_HUB_MANIFEST_NAME,
+          encoded.length,
+          async (offset, length) => uint8ToBase64(encoded.subarray(offset, offset + length)),
+        );
+        setItems([...manifest.items]);
+        setStatusText(`已通过 ${routePlan.label} 投放 ${stagedFiles.length} 个文件至中转站`);
+      }
 
       setStagedFiles([]);
     } catch (err) {
@@ -472,15 +622,27 @@ export function FileHubDrawer({
     }
   };
 
+  const resolveItemRemotePath = (host: Host, item: FileHubItem): string | null => {
+    const hubRoot = resolveHubRootForHost(host);
+    if (item.hubRelPath) return `${hubRoot}/${item.hubRelPath}`;
+    if (item.remotePath) return item.remotePath;
+    return null;
+  };
+
   const handlePullItem = async (item: FileHubItem) => {
-    if (!activeHost || !item.hubRelPath) return;
+    if (!activeHost || !transport) return;
+    const remotePath = resolveItemRemotePath(activeHost, item);
+    if (!remotePath) return;
     setBusyId(item.itemId);
     setErrorText(null);
     setStatusText(null);
     try {
-      const hubRoot = resolveHubRootForHost(activeHost);
-      const bytes = await withDaemonWs(activeHost, (_ws, sendAndWait) =>
-        downloadRemoteBytes(sendAndWait, `${hubRoot}/${item.hubRelPath}`),
+      const sessionId = await transport.prepareHostSession(activeHost);
+      const bytes = await downloadRemoteBytesViaTransport(
+        transport,
+        sessionId,
+        remotePath,
+        item.fileName,
       );
       if (isAndroidShareIntentSupported()) {
         const saved = await StoragePermissionPlugin.saveToDownloads({
@@ -505,26 +667,70 @@ export function FileHubDrawer({
     }
   };
 
+  const handlePushItemToRemote = async (item: FileHubItem) => {
+    if (!activeHost || !transport) return;
+    const remotePath = resolveItemRemotePath(activeHost, item);
+    if (!remotePath) return;
+    setBusyId(item.itemId);
+    setErrorText(null);
+    setStatusText(null);
+    try {
+      const sessionId = await transport.prepareHostSession(activeHost);
+      const bytes = await downloadRemoteBytesViaTransport(
+        transport,
+        sessionId,
+        remotePath,
+        item.fileName,
+      );
+      const lower = item.fileName.toLowerCase();
+      const isImage = /\.(png|jpe?g|gif|webp|bmp|heic|svg)$/.test(lower);
+      const mimeType = isImage ? 'image/png' : 'application/octet-stream';
+      const file = new File([bytes.buffer as ArrayBuffer], item.fileName, { type: mimeType });
+      const previewUrl = isImage && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(file)
+        : undefined;
+      remoteWindowDirectDropChannel.publish([{
+        id: `hub-pull-${item.itemId}`,
+        kind: isImage ? 'image' : 'file',
+        label: item.fileName,
+        file,
+        previewUrl,
+        mimeType,
+        size: file.size,
+      }]);
+      onClose();
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleRemoveItem = async (item: FileHubItem) => {
-    if (!activeHost) return;
+    if (!activeHost || !transport) return;
     setBusyId(item.itemId);
     setErrorText(null);
     try {
       const hubRoot = resolveHubRootForHost(activeHost);
-      await withDaemonWs(activeHost, async (_ws, sendAndWait) => {
-        const bytes = await downloadRemoteBytes(sendAndWait, `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`);
-        const manifest = JSON.parse(new TextDecoder().decode(bytes)) as FileHubManifest;
-        const updated = removeFileHubManifestItem(manifest, item.itemId);
-        const encoded = new TextEncoder().encode(`${JSON.stringify(updated, null, 2)}\n`);
-        await uploadRemoteChunks(
-          sendAndWait,
-          hubRoot,
-          FILE_HUB_MANIFEST_NAME,
-          encoded.length,
-          async (offset, length) => uint8ToBase64(encoded.subarray(offset, offset + length)),
-        );
-        setItems([...updated.items]);
-      });
+      const sessionId = await transport.prepareHostSession(activeHost);
+      const bytes = await downloadRemoteBytesViaTransport(
+        transport,
+        sessionId,
+        `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`,
+        FILE_HUB_MANIFEST_NAME,
+      );
+      const manifest = JSON.parse(new TextDecoder().decode(bytes)) as FileHubManifest;
+      const updated = removeFileHubManifestItem(manifest, item.itemId);
+      const encoded = new TextEncoder().encode(`${JSON.stringify(updated, null, 2)}\n`);
+      await uploadRemoteChunksViaTransport(
+        transport,
+        sessionId,
+        hubRoot,
+        FILE_HUB_MANIFEST_NAME,
+        encoded.length,
+        async (offset, length) => uint8ToBase64(encoded.subarray(offset, offset + length)),
+      );
+      setItems([...updated.items]);
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
     } finally {
@@ -533,6 +739,8 @@ export function FileHubDrawer({
   };
 
   if (!open) return null;
+
+  const canSendToActiveRemote = hasActiveRemoteWindowDropTarget();
 
   return (
     <div
@@ -568,7 +776,7 @@ export function FileHubDrawer({
           <div>
             <div style={{ fontSize: 16, fontWeight: 700 }}>跨端文件中转站 (T2S Hub)</div>
             <div style={{ fontSize: 12, opacity: 0.72 }}>
-              支持从其它 App「分享」到 ZTerm 一键投放或接收
+              支持系统分享、超级中转站拖入、以及多机器异步拉取
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -734,7 +942,17 @@ export function FileHubDrawer({
                     {item.message ? ` · "${item.message}"` : ''}
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                  {canSendToActiveRemote ? (
+                    <button
+                      type="button"
+                      onClick={() => void handlePushItemToRemote(item)}
+                      disabled={busyId === item.itemId}
+                      style={{ padding: '6px 10px', borderRadius: 8 }}
+                    >
+                      {busyId === item.itemId ? '...' : '发到当前远端'}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => void handlePullItem(item)}

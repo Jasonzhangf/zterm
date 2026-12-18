@@ -3,15 +3,45 @@ use zterm_protocol::{RemoteWindowTiledLayout, RemoteWindowTiledSlot};
 
 // Isolated from desktop crop keys and legacy multi-window keys (-2 through -10).
 pub(crate) const ATLAS_PID: i32 = -11;
+pub(crate) const HOST_WORKSPACE_ATLAS_AVAILABLE: bool = cfg!(any(target_os = "macos", target_os = "windows"));
 
 use appsdk_table_engine::find_rule;
 
 // (container, column, row). Container identity is independent of the focused
 // window, the user's physical desktop cell and the client's preview direction.
-const CELLS: &[(u8, u32, u32)] = &[(1, 0, 0), (2, 1, 0), (3, 0, 1), (4, 1, 1)];
-const GROUP_SIZES: &[usize] = &[2, 3, 4];
+const CELLS: &[(u8, u32, u32)] = &[
+    (1, 0, 0),
+    (2, 1, 0),
+    (3, 0, 1),
+    (4, 1, 1),
+    (5, 2, 0),
+    (6, 2, 1),
+    (7, 3, 0),
+    (8, 3, 1),
+];
+const GROUP_SIZES: &[usize] = &[2, 3, 4, 5, 6, 7, 8];
+const MAX_ATLAS_AXIS: u32 = 4096;
+const MAX_ATLAS_PIXELS: u64 = 4096 * 2304;
+
+// @table:decisions object=DesktopStage module=workspace_atlas
+const ATLAS_GRID_RULES: &[(u8, u8, u32, u32)] = &[
+    (1, 4, 2, 2),
+    (5, 6, 3, 2),
+    (7, 8, 4, 2),
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AtlasCanvasFitPolicy {
+    NativeExact,
+    DownscaleTo4kEnvelope,
+}
+
+// @table:decisions object=DesktopStage module=workspace_atlas
+const ATLAS_CANVAS_FIT_RULES: &[(bool, AtlasCanvasFitPolicy)] = &[
+    (true, AtlasCanvasFitPolicy::NativeExact),
+    (false, AtlasCanvasFitPolicy::DownscaleTo4kEnvelope),
+];
 const EXCLUDED_BUNDLES: &[&str] = &[
-    "com.googlecode.iterm2",
     "com.zterm.desktop",
     "com.zterm.virtual-display",
 ];
@@ -92,7 +122,7 @@ pub(crate) fn prepare(
         let row = find_rule(rows, |row| row["pid"] == *pid && row["windowId"] == key).ok()??;
         let cell = find_rule(CELLS, |cell| cell.0 == numbers[i]).ok()??;
         let facts = (
-            cfg!(target_os = "macos"),
+            HOST_WORKSPACE_ATLAS_AVAILABLE,
             *id == format!("app-window:{pid}:{wid}"),
             !targets[..i].iter().any(|(_, other, _)| other == wid),
             !numbers[..i].contains(&numbers[i]),
@@ -147,34 +177,73 @@ impl Plan {
             members.push((source, *col, *row_index, width, height));
         }
         // CGWindow frames are in points. Use the native per-display pixel sizes
-        // after placement. Doubling each axis gives an even canvas without
-        // clipping odd source edges. VideoToolbox takes signed 32-bit dimensions.
+        // after placement, clamping total canvas into the 4K hardware encoder
+        // envelope (max axis 4096, max pixels 4096*2304) and keeping both
+        // canvas dimensions even. VideoToolbox takes signed 32-bit dimensions.
+        let max_slot = self.0.iter().map(|(cell, _)| cell.0).max()?;
+        let &(.., cols, rows) = find_rule(ATLAS_GRID_RULES, |r| max_slot >= r.0 && max_slot <= r.1)
+            .ok()??;
         let cell_w = members.iter().map(|m| m.3).max()?;
         let cell_h = members.iter().map(|m| m.4).max()?;
-        let axis = |n: u32| i32::try_from(n.checked_mul(2)?).ok().map(|v| v as u32);
-        let canvas = (axis(cell_w)?, axis(cell_h)?);
+        let base_cell_w = if cols % 2 == 1 && cell_w % 2 == 1 {
+            cell_w.checked_add(1)?
+        } else {
+            cell_w
+        };
+        let base_cell_h = cell_h;
+        let raw_w = i32::try_from(cols.checked_mul(base_cell_w)?).ok()? as u32;
+        let raw_h = i32::try_from(rows.checked_mul(base_cell_h)?).ok()? as u32;
+        let within_envelope = raw_w <= MAX_ATLAS_AXIS
+            && raw_h <= MAX_ATLAS_AXIS
+            && (raw_w as u64).saturating_mul(raw_h as u64) <= MAX_ATLAS_PIXELS;
+        let fit_policy = find_rule(ATLAS_CANVAS_FIT_RULES, |r| r.0 == within_envelope)
+            .ok()??
+            .1;
+        let (scale, eff_cell_w, eff_cell_h) = match fit_policy {
+            AtlasCanvasFitPolicy::NativeExact => (1.0f64, base_cell_w, base_cell_h),
+            AtlasCanvasFitPolicy::DownscaleTo4kEnvelope => {
+                let s = (MAX_ATLAS_AXIS as f64 / raw_w as f64)
+                    .min(MAX_ATLAS_AXIS as f64 / raw_h as f64)
+                    .min((MAX_ATLAS_PIXELS as f64 / (raw_w as f64 * raw_h as f64)).sqrt());
+                let cw = (((base_cell_w as f64 * s).floor() as u32) & !1).max(2);
+                let ch = (((base_cell_h as f64 * s).floor() as u32) & !1).max(2);
+                (s, cw, ch)
+            }
+        };
+        let axis = |grid_n: u32, cell_len: u32| {
+            i32::try_from(grid_n.checked_mul(cell_len)?).ok().map(|v| v as u32)
+        };
+        let canvas = (axis(cols, eff_cell_w)?, axis(rows, eff_cell_h)?);
         let mut slots = Vec::with_capacity(members.len());
         let mut tiles = Vec::with_capacity(members.len());
         for (source, col, row, width, height) in members {
-            let x = col * cell_w + (cell_w - width) / 2;
-            let y = row * cell_h + (cell_h - height) / 2;
-            tiles.push([source.pid as u32, source.window_id, x, y, width, height]);
+            let (tw, th) = if fit_policy == AtlasCanvasFitPolicy::NativeExact {
+                (width, height)
+            } else {
+                (
+                    (((width as f64 * scale).round() as u32).max(2)).min(eff_cell_w),
+                    (((height as f64 * scale).round() as u32).max(2)).min(eff_cell_h),
+                )
+            };
+            let x = col * eff_cell_w + (eff_cell_w - tw) / 2;
+            let y = row * eff_cell_h + (eff_cell_h - th) / 2;
+            tiles.push([source.pid as u32, source.window_id, x, y, tw, th]);
             slots.push(RemoteWindowTiledSlot {
                 pid: source.pid,
                 window_id: source.window_id,
                 target_id: source.target_id.clone(),
                 nx: x as f64 / canvas.0 as f64,
                 ny: y as f64 / canvas.1 as f64,
-                nw: width as f64 / canvas.0 as f64,
-                nh: height as f64 / canvas.1 as f64,
+                nw: tw as f64 / canvas.0 as f64,
+                nh: th as f64 / canvas.1 as f64,
             });
         }
         Some(Atlas {
             canvas,
             tiles,
             layout: RemoteWindowTiledLayout {
-                cols: 2,
-                rows: 2,
+                cols: cols as usize,
+                rows: rows as usize,
                 slots,
                 mask_rects: vec![],
             },
@@ -202,7 +271,7 @@ pub(crate) fn local_point(slot: &RemoteWindowTiledSlot, x: f64, y: f64) -> Optio
     ((0.0..1.0).contains(&x) && (0.0..1.0).contains(&y)).then_some((x, y))
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod tests {
     use super::*;
     fn synthetic_plan(slots: &[ActiveStagedSlot]) -> Option<Plan> {
@@ -285,7 +354,7 @@ mod tests {
             (1, 1, "app-window:1:1".into()),
             (4, 4, "app-window:4:4".into()),
         ];
-        for numbers in [&[1u8, 1][..], &[0, 4], &[1, 5], &[4], &[]] {
+        for numbers in [&[1u8, 1][..], &[0, 4], &[1, 9], &[4], &[]] {
             assert!(prepare(&catalog, &targets[0], &targets, numbers).is_none());
         }
     }
@@ -417,8 +486,8 @@ mod tests {
     fn current_host_catalog_grants_only_exact_windows_before_staging() {
         let catalog = crate::with_virtual_display_target(serde_json::json!({"windows":[
             {"pid":7,"windowId":"11","appBundleId":"test.app"},
-            {"pid":7,"windowId":"12","appBundleId":"test.app"},
-            {"pid":9,"windowId":"13","appBundleId":"com.googlecode.iterm2","workspaceAtlas":true}
+            {"pid":7,"windowId":"12","appBundleId":"com.googlecode.iterm2"},
+            {"pid":9,"windowId":"13","appBundleId":"com.zterm.desktop","workspaceAtlas":true}
         ]}));
         let target = |pid, wid| (pid, wid, format!("app-window:{pid}:{wid}"));
         let a = target(7, 11);
@@ -488,6 +557,46 @@ mod tests {
         sources[3] = source(1);
         assert!(project(&sources).is_none());
         assert!(project(&sources[..1]).is_none());
-        assert!(project(&[source(1), source(2), source(3), source(4), source(5)]).is_none());
+        assert!(project(&[source(1), source(2), source(3), source(4), source(5), source(6), source(7), source(8), source(9)]).is_none());
+    }
+
+    #[test]
+    fn extends_rectangular_atlas_to_5_6_and_8_windows_within_4k_encoder_envelope() {
+        let five = [source(1), source(2), source(3), source(4), source(5)];
+        let five_layout = project(&five).unwrap();
+        assert_eq!((five_layout.cols, five_layout.rows), (3, 2));
+        assert_eq!(five_layout.slots.len(), 5);
+        assert_eq!(five_layout.slots[4].pid, 5);
+        let (fx, fy) = local_point(&five_layout.slots[4], five_layout.slots[4].nx + five_layout.slots[4].nw / 2., five_layout.slots[4].ny + five_layout.slots[4].nh / 2.).unwrap();
+        assert!((fx - 0.5).abs() < 1e-8 && (fy - 0.5).abs() < 1e-8);
+
+        let six = [source(1), source(2), source(3), source(4), source(5), source(6)];
+        let six_layout = project(&six).unwrap();
+        assert_eq!((six_layout.cols, six_layout.rows), (3, 2));
+        assert_eq!(six_layout.slots.len(), 6);
+
+        let eight = [source(1), source(2), source(3), source(4), source(5), source(6), source(7), source(8)];
+        let eight_layout = project(&eight).unwrap();
+        assert_eq!((eight_layout.cols, eight_layout.rows), (4, 2));
+        assert_eq!(eight_layout.slots.len(), 8);
+
+        // Odd pixel width in 3-column layout produces even canvas dimensions.
+        let mut odd_five = five.clone();
+        odd_five[0].w = 601.;
+        let odd_atlas = synthetic_plan(&odd_five).unwrap().confirm(&readback(&odd_five), &odd_five).unwrap();
+        assert_eq!(odd_atlas.canvas.0 % 2, 0);
+        assert_eq!(odd_atlas.canvas.1 % 2, 0);
+
+        // Large Retina windows in 5-slot (3x2) and 8-slot (4x2) clamp safely within 4K encoder envelope.
+        for count in [5, 8] {
+            let retina: Vec<_> = (1..=count).map(|n| ActiveStagedSlot { w: 1800., h: 1500., ..source(n) }).collect();
+            let atlas = synthetic_plan(&retina).unwrap().confirm(&readback(&retina), &retina).unwrap();
+            assert_eq!(atlas.canvas.0 % 2, 0);
+            assert_eq!(atlas.canvas.1 % 2, 0);
+            assert!(atlas.canvas.0 <= MAX_ATLAS_AXIS);
+            assert!(atlas.canvas.1 <= MAX_ATLAS_AXIS);
+            assert!((atlas.canvas.0 as u64) * (atlas.canvas.1 as u64) <= MAX_ATLAS_PIXELS);
+            assert_eq!(atlas.tiles.len(), count as usize);
+        }
     }
 }

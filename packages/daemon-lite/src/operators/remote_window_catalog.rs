@@ -165,11 +165,50 @@ mod tests {
             "Windows 采集进程没有可用的交互桌面"
         );
     }
+
+    #[tokio::test]
+    async fn forwards_active_groups_into_targets_response() {
+        use axum::{routing::get, Json, Router};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let app = Router::new().route(
+            "/api/targets",
+            get(|| async {
+                Json(json!({
+                    "windows": [{
+                        "windowId": "12",
+                        "pid": 7,
+                        "frame": {"x": 0, "y": 0, "width": 300, "height": 200}
+                    }],
+                    "activeGroups": [{
+                        "groupId": "app-group:-11:1:0",
+                        "kind": "app-group",
+                        "title": "App 组合 (2 个窗口)",
+                        "subscriberCount": 1,
+                        "streamIds": ["s1"],
+                        "width": 1800,
+                        "height": 1000,
+                        "fps": 30,
+                        "bitrateBps": 8000000,
+                        "members": []
+                    }]
+                }))
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let catalog = RemoteWindowCatalog::new(port);
+        let reply = catalog.list_targets("r-groups").await;
+        server.abort();
+        assert_eq!(reply["type"], "remote-window-targets-response");
+        assert_eq!(reply["payload"]["activeGroups"][0]["groupId"], "app-group:-11:1:0");
+        assert_eq!(reply["payload"]["activeGroups"][0]["kind"], "app-group");
+    }
 }
 
 pub struct RemoteWindowCatalog {
     media_port: u16,
     http_client: reqwest::Client,
+    unlock: Option<Arc<crate::operators::windows_unlock::WindowsUnlockManager>>,
 }
 
 // One queue per physical connection. Closing the connection drops all HTTP
@@ -250,6 +289,22 @@ impl RemoteWindowCatalog {
         Arc::new(Self {
             media_port,
             http_client,
+            unlock: None,
+        })
+    }
+
+    pub fn with_unlock(
+        media_port: u16,
+        unlock: Arc<crate::operators::windows_unlock::WindowsUnlockManager>,
+    ) -> Arc<Self> {
+        let http_client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(3))
+            .build()
+            .expect("build media catalog HTTP client");
+        Arc::new(Self {
+            media_port,
+            http_client,
+            unlock: Some(unlock),
         })
     }
 
@@ -261,10 +316,50 @@ impl RemoteWindowCatalog {
                 "payload": {"requestId": request_id, "code": code, "message": message}
             })
         };
-        let parsed = match self.read_catalog().await {
+        let locked_desktop_error = |message: &str, st: Option<crate::operators::windows_unlock::UnlockStatus>| {
+            let mut payload = json!({
+                "requestId": request_id,
+                "code": "WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE",
+                "message": message,
+                "unlockSupported": cfg!(windows),
+            });
+            if let Some(st) = st {
+                payload["hasSavedCredential"] = json!(st.has_saved_credential);
+                payload["autoUnlockEnabled"] = json!(st.auto_unlock_enabled);
+                payload["username"] = json!(st.username);
+            }
+            json!({
+                "type": "remote-window-error",
+                "payload": payload,
+            })
+        };
+        let mut parsed_res = self.read_catalog().await;
+        let is_locked_payload = |v: &Value| {
+            v.get("error").and_then(Value::as_str) == Some("WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE")
+        };
+        let needs_unlock = match &parsed_res {
+            Err(_) => cfg!(windows) && !crate::operators::media_bridge::has_interactive_window_station(),
+            Ok(v) => is_locked_payload(v),
+        };
+        if needs_unlock {
+            if let Some(ref unlock) = self.unlock {
+                if unlock.try_auto_unlock_if_enabled().await {
+                    parsed_res = self.read_catalog().await;
+                }
+            }
+        }
+        let parsed = match parsed_res {
             Ok(value) => value,
             Err(e) => {
                 eprintln!("media catalog request failed: {e}");
+                if cfg!(windows) && !crate::operators::media_bridge::has_interactive_window_station() {
+                    let st = if let Some(ref unlock) = self.unlock {
+                        Some(unlock.status().await)
+                    } else {
+                        None
+                    };
+                    return locked_desktop_error("Windows 当前已锁屏或未登录交互桌面", st);
+                }
                 return error(
                     "remote_window_catalog_unavailable",
                     "无法读取主机的串流窗口列表",
@@ -272,13 +367,15 @@ impl RemoteWindowCatalog {
             }
         };
         if let Some(code) = parsed.get("error").and_then(Value::as_str) {
-            return error(
-                code,
-                parsed
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or(code),
-            );
+            let msg = parsed
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or(code);
+            if code == "WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE" && self.unlock.is_some() {
+                let st = self.unlock.as_ref().unwrap().status().await;
+                return locked_desktop_error(msg, Some(st));
+            }
+            return error(code, msg);
         }
         let Some(windows) = parsed.get("windows").and_then(Value::as_array) else {
             return error(
@@ -291,9 +388,13 @@ impl RemoteWindowCatalog {
             .iter()
             .filter_map(|w| build_manifest_from_window(w, &now))
             .collect();
+        let active_groups = parsed
+            .get("activeGroups")
+            .cloned()
+            .unwrap_or_else(|| json!([]));
         json!({
             "type": "remote-window-targets-response",
-            "payload": {"requestId": request_id, "targets": targets}
+            "payload": {"requestId": request_id, "targets": targets, "activeGroups": active_groups}
         })
     }
 

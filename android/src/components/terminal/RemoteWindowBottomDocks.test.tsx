@@ -89,6 +89,7 @@ beforeEach(() => {
   vi.mocked(Keyboard.show).mockReset().mockResolvedValue(undefined);
   vi.mocked(Keyboard.hide).mockReset().mockResolvedValue(undefined);
   vi.mocked(ImeAnchor.setEditorActive).mockReset().mockResolvedValue({});
+  vi.mocked(ImeAnchor.hide).mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -356,6 +357,62 @@ describe('RemoteWindow four-corner dock access', () => {
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('unsent');
     expect(platform === 'harmony' ? show : Keyboard.show).toHaveBeenCalledTimes(2);
   });
+
+  it('switches from another open corner to the HarmonyOS composer and shows keyboard on remote focus', () => {
+    const show = vi.fn(() => document.activeElement);
+    const hide = vi.fn(() => document.activeElement);
+    vi.stubGlobal('ZTermHarmonyKeyboard', { show, hide });
+    function Harness({ focus, blur }: { focus: number; blur: number }) {
+      return <RemoteWindowBottomDocks {...createProps({
+        ...useCornerProps(), workspace: true,
+        remoteTextInputFocusNonce: focus, remoteTextInputBlurNonce: blur,
+      })} />;
+    }
+    const { rerender } = render(<Harness focus={0} blur={0} />);
+    fireEvent.click(screen.getByRole('button', { name: '工具' }));
+    rerender(<Harness focus={1} blur={0} />);
+    const editor = screen.getByRole('textbox');
+    expect(document.activeElement).toBe(editor);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show.mock.results[0]!.value).toBe(editor);
+    rerender(<Harness focus={1} blur={1} />);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(hide).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards HarmonyOS IMF attach text, delete, and enter events to remote window input in direct-IME mode', () => {
+    window.localStorage.setItem('zterm:remote-window-direct-ime:v1', '1');
+    vi.stubGlobal('ZTermHarmonyKeyboard', { show: vi.fn(), hide: vi.fn() });
+    const sendInput = vi.fn();
+    function Harness() {
+      return <RemoteWindowBottomDocks {...createProps({
+        ...useCornerProps(),
+        workspace: true,
+        sendInput,
+      })} />;
+    }
+    render(<Harness />);
+    const ime = (window as Window & { ZTermHarmonyIme?: { onText(t: string): void; onDelete(n: number): void; onEnter(): void } }).ZTermHarmonyIme;
+    expect(ime).toBeTruthy();
+
+    ime!.onText('你好');
+    expect(sendInput).toHaveBeenCalledWith('session-1', expect.objectContaining({
+      event: expect.objectContaining({ kind: 'key', phase: 'down', text: '你好' }),
+    }));
+
+    sendInput.mockClear();
+    ime!.onDelete(1);
+    expect(sendInput.mock.calls.map((c) => c[1].event)).toEqual([
+      expect.objectContaining({ kind: 'key', phase: 'down', key: 'Backspace', code: 'Backspace' }),
+      expect.objectContaining({ kind: 'key', phase: 'up', key: 'Backspace', code: 'Backspace' }),
+    ]);
+
+    sendInput.mockClear();
+    ime!.onEnter();
+    expect(sendInput).toHaveBeenCalledWith('session-1', expect.objectContaining({
+      event: expect.objectContaining({ kind: 'key', key: 'Enter', code: 'Enter' }),
+    }));
+  });
   function useCornerProps() {
     const { openCorner, toggleCorner, setInputExpanded } = useRemoteWindowBackNavigation({
       active: false, fullscreen: true, lockedToolbarRef: createRef<HTMLDivElement>(),
@@ -395,7 +452,7 @@ describe('RemoteWindow four-corner dock access', () => {
   it('does not request a keyboard while the workspace input is read-only', () => {
     function Harness() {
       return <RemoteWindowBottomDocks {...createProps({
-        ...useCornerProps(), workspace: true, sendInput: undefined,
+        ...useCornerProps(), workspace: true, inputBlocked: true, sendInput: undefined,
       })} />;
     }
     render(<Harness />);
@@ -606,6 +663,34 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(Keyboard.hide).not.toHaveBeenCalled();
   });
 
+  it.each(['harmony', 'android'])('opens and closes IME in direct-IME mode on %s', (platform) => {
+    const show = vi.fn();
+    const hide = vi.fn();
+    if (platform === 'harmony') vi.stubGlobal('ZTermHarmonyKeyboard', { show, hide });
+    window.localStorage.setItem('zterm:remote-window-direct-ime:v1', '1');
+    const props = createProps();
+    const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
+
+    rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} remoteTextInputBlurNonce={0} />);
+    expect(props.onRequestKeyboard).toHaveBeenCalledTimes(1);
+    if (platform === 'harmony') {
+      expect(show).toHaveBeenCalledTimes(1);
+      expect(Keyboard.show).not.toHaveBeenCalled();
+    } else {
+      expect(Keyboard.show).toHaveBeenCalledTimes(1);
+    }
+
+    rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} remoteTextInputBlurNonce={1} />);
+    if (platform === 'harmony') {
+      expect(hide).toHaveBeenCalledTimes(1);
+      expect(Keyboard.hide).not.toHaveBeenCalled();
+    } else {
+      expect(Keyboard.hide).toHaveBeenCalledTimes(1);
+      expect(ImeAnchor.hide).toHaveBeenCalledTimes(1);
+    }
+    expect(ImeAnchor.setEditorActive).toHaveBeenCalledWith({ active: false });
+  });
+
   it('hides floating composer and opens IME directly when direct-IME mode is enabled', () => {
     const props = createProps();
     const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
@@ -708,5 +793,76 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       sequence: firstPayload.requestId, streamId: 'stream-1', targetId: 'app-window:101', duplicate: false,
     });
     expect(window.localStorage.getItem('zterm:remote-window-active-draft:v1')).toBeNull();
+  });
+
+  it('prefers showRemoteIme on HarmonyOS when remote input focus nonce fires', () => {
+    const show = vi.fn();
+    const showRemoteIme = vi.fn();
+    const hide = vi.fn();
+    vi.stubGlobal('ZTermHarmonyKeyboard', { show, hide, showRemoteIme });
+    const props = createProps();
+    const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
+    rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} />);
+    expect(showRemoteIme).toHaveBeenCalledTimes(1);
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it('keeps workspace composer editable while disconnected, persists drafts across remounts, and auto-sends with the same idempotency key on reconnect', () => {
+    const props = createProps({ sendInput: undefined, streamId: null });
+    const view = render(
+      <RemoteWindowBottomDocks {...props} workspace openCorner="input" onInputExpandedChange={vi.fn()} />,
+    );
+    const input = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+    expect(input.readOnly).toBe(false);
+
+    fireEvent.change(input, { target: { value: 'offline workspace draft' } });
+    fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
+    expect(input.value).toBe('offline workspace draft');
+    expect(screen.getByText('连接恢复后自动发送（草稿已保存）')).toBeTruthy();
+
+    // Reconnect on the same session/target flushes automatically with the preserved idempotency key.
+    const sendInput = vi.fn().mockReturnValue(true);
+    view.rerender(
+      <RemoteWindowBottomDocks
+        {...props}
+        streamId="stream-reconnected"
+        sendInput={sendInput}
+        workspace
+        openCorner="input"
+        onInputExpandedChange={vi.fn()}
+      />,
+    );
+    expect(sendInput).toHaveBeenCalledTimes(2);
+    const payload = sendInput.mock.calls[0]?.[1] as { streamId?: string; requestId?: string };
+    expect(payload.streamId).toBe('stream-reconnected');
+    expect(payload.requestId).toBeTruthy();
+
+    // Verify workspace drafts persist across unmount/remount until ACK clears them.
+    view.unmount();
+    const view2 = render(
+      <RemoteWindowBottomDocks
+        {...props}
+        streamId="stream-reconnected"
+        sendInput={sendInput}
+        workspace
+        openCorner="input"
+        onInputExpandedChange={vi.fn()}
+      />,
+    );
+    const restored = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+    expect(restored.value).toBe('offline workspace draft');
+    fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
+    const resendPayload = sendInput.mock.calls.at(-2)?.[1] as { requestId?: string };
+
+    act(() => {
+      remoteWindowInputAckSignalChannel.publish({
+        sequence: resendPayload.requestId!,
+        streamId: 'stream-reconnected',
+        targetId: activeTarget.streamTargetId,
+        duplicate: false,
+      });
+    });
+    expect(restored.value).toBe('');
+    view2.unmount();
   });
 });

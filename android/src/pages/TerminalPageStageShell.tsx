@@ -1,5 +1,5 @@
-import { memo as ReactMemo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { PaneStage, TERMINAL_DRAWER_EDGE_SWIPE_START_PX, type PaneSlotDefinition, type SplitTreeNode, type SplitTreeTab, type SplitTreePlacement } from "@zterm/shared";
+import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { PaneStage, TERMINAL_DRAWER_EDGE_SWIPE_START_PX, type PanePlatform, type PaneSlotDefinition, type SplitTreeNode, type SplitTreeTab, type SplitTreePlacement } from "@zterm/shared";
 import { TerminalView } from "../components/TerminalView";
 import { AmbientButton } from "../components/ambient";
 import type { SessionRenderBufferStore } from "../lib/session-render-buffer-store";
@@ -34,6 +34,116 @@ import { terminalPageRenderedSessionUiKey, terminalPageRenderedSessionsUiKey, re
 import type { AndroidWorkspacePane, Session, TerminalResizeHandler, TerminalViewportChangeHandler, TerminalWidthMode } from "../lib/types";
 import type { CopySelectionState } from "./useTerminalPageCopyRuntime";
 
+function ScaledTuiPreviewShell({
+  scaled,
+  sessionId,
+  sessionBufferStore,
+  fontSize,
+  children,
+}: {
+  scaled: boolean;
+  sessionId: string;
+  sessionBufferStore?: SessionRenderBufferStore | null;
+  fontSize: number;
+  children: ReactNode;
+}) {
+  const outerRef = useRef<HTMLDivElement | null>(null);
+  const [thumbSize, setThumbSize] = useState<{ width: number; height: number }>({
+    width: 117,
+    height: 163,
+  });
+  const [bufferCols, setBufferCols] = useState<number>(
+    () => sessionBufferStore?.getSnapshot(sessionId)?.buffer.cols || 80,
+  );
+
+  useLayoutEffect(() => {
+    if (!scaled) return;
+    const node = outerRef.current;
+    if (!node) return;
+    const measure = () => {
+      const rect = node.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const width = Math.round(rect.width);
+      const height = Math.round(rect.height);
+      setThumbSize((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height },
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [scaled]);
+
+  useEffect(() => {
+    if (!scaled || !sessionBufferStore) return;
+    const syncCols = () => {
+      const nextCols = sessionBufferStore.getSnapshot(sessionId)?.buffer.cols || 80;
+      setBufferCols((prev) => (prev === nextCols ? prev : nextCols));
+    };
+    syncCols();
+    return sessionBufferStore.subscribe(sessionId, syncCols);
+  }, [scaled, sessionBufferStore, sessionId]);
+
+  const effectiveCols = Math.max(40, bufferCols || 80);
+  const charWidthPx = Math.max(6, fontSize * 0.62);
+  const virtualW = Math.min(1200, Math.max(360, Math.ceil(effectiveCols * charWidthPx + 16)));
+  const scale = thumbSize.width > 0 ? Math.min(1, thumbSize.width / virtualW) : 1;
+  const virtualH = thumbSize.height > 0 && scale > 0
+    ? Math.ceil(thumbSize.height / scale)
+    : thumbSize.height;
+
+  return (
+    <div
+      ref={outerRef}
+      style={{
+        flex: 1,
+        minHeight: 0,
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        position: "relative",
+        overflow: "hidden",
+        pointerEvents: scaled ? "none" : undefined,
+      }}
+    >
+      <div
+        data-testid={scaled ? "tui-preview-scale-surface" : undefined}
+        data-preview-scale={scaled ? scale.toFixed(4) : undefined}
+        style={
+          scaled
+            ? {
+                position: "absolute",
+                top: 0,
+                left: 0,
+                width: `${virtualW}px`,
+                height: `${virtualH}px`,
+                transform: `scale(${scale})`,
+                transformOrigin: "top left",
+                display: "flex",
+                flexDirection: "column",
+                pointerEvents: "none",
+              }
+            : {
+                flex: 1,
+                minHeight: 0,
+                width: "100%",
+                height: "100%",
+                display: "flex",
+                flexDirection: "column",
+                position: "relative",
+                overflow: "hidden",
+              }
+        }
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 const TerminalStageShell = ReactMemo(
   function TerminalStageShell({
     interactiveSession,
@@ -44,6 +154,7 @@ const TerminalStageShell = ReactMemo(
     visiblePaneEntries,
     splitVisible,
     splitTree,
+    panePlatform,
     quadLayout,
     onSplitResize,
     zoomedPaneId,
@@ -94,6 +205,9 @@ const TerminalStageShell = ReactMemo(
     onCycleSession,
     onPinchVerticalCwdStep,
     onOpenSessionDrawer,
+    onPreviewRailAdd,
+    onPreviewRailReorder,
+    onVisiblePreviewPanesChange,
   }: {
     interactiveSession: Session | null;
     sessionBufferStore?: SessionRenderBufferStore | null;
@@ -110,6 +224,7 @@ const TerminalStageShell = ReactMemo(
     }[];
     splitVisible: boolean;
     splitTree?: SplitTreeNode<SplitTreeTab>;
+    panePlatform?: PanePlatform;
     quadLayout?: 'left' | 'bottom';
     onSplitResize?: (splitNodeId: string, ratio: number) => void;
     zoomedPaneId?: string | null;
@@ -169,6 +284,9 @@ const TerminalStageShell = ReactMemo(
     onCycleSession?: (direction: 'next' | 'previous') => void;
     onPinchVerticalCwdStep?: (direction: 'next' | 'previous') => void;
     onOpenSessionDrawer?: () => void;
+    onPreviewRailAdd?: (edge: 'start' | 'end') => void;
+    onPreviewRailReorder?: (fromPaneId: string, toPaneId: string) => void;
+    onVisiblePreviewPanesChange?: (visiblePaneIds: ReadonlySet<string>) => void;
   }) {
     const previewGestureRef = useRef(createSessionPreviewGestureState());
     const drawerGestureRef = useRef(createTerminalTabSwipeGestureState());
@@ -389,11 +507,13 @@ const TerminalStageShell = ReactMemo(
                 data-testid="terminal-pane-shell"
                 data-pane-id={pane.id}
                 onPointerDown={() => {
+                  if (quadLayout && pane.id !== activePaneId) return;
                   onTerminalFocusOwnerActivate?.();
                   onActivatePane?.(pane.id);
                 }}
                 style={{
-                  flex: `${Math.max(0.01, pane.size ?? 1)} 1 0%`,
+                  flex: "1 1 0%",
+                  width: "100%",
                   minHeight: 0,
                   height: "100%",
                   display: 'flex',
@@ -431,15 +551,20 @@ const TerminalStageShell = ReactMemo(
                     <AmbientButton onClick={() => setSplitMenuPaneId(null)} style={{ minHeight: 44 }}>返回收起</AmbientButton>
                   </div>
                 ) : null}
-                <div style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
+                <ScaledTuiPreviewShell
+                  scaled={Boolean(quadLayout && pane.id !== activePaneId)}
+                  sessionId={session.id}
+                  sessionBufferStore={sessionBufferStore}
+                  fontSize={terminalFontSize}
+                >
                   {renderTerminal(session, sessionIsActive, splitVisible ? `${pane.id}:${session.id}` : session.id)}
-                </div>
+                </ScaledTuiPreviewShell>
               </div>
             );
           },
         };
       });
-    }, [activePaneId, interactiveSession?.id, onActivatePane, onOpenPaneSessionPicker, onTerminalFocusOwnerActivate, paneProfile.stage.paneRadius, renderedPaneSessions, renderTerminal, splitVisible, visiblePaneEntries, onSplitPane, onTogglePaneZoom, zoomedPaneId, splitTree, splitMenuPaneId, canSplitPane]);
+    }, [activePaneId, interactiveSession?.id, onActivatePane, onOpenPaneSessionPicker, onTerminalFocusOwnerActivate, paneProfile.stage.paneRadius, quadLayout, renderedPaneSessions, renderTerminal, sessionBufferStore, splitVisible, terminalFontSize, visiblePaneEntries, onSplitPane, onTogglePaneZoom, zoomedPaneId, splitTree, splitMenuPaneId, canSplitPane]);
 
     const activateSessionGroupSlot = useCallback((session: Session, slot: TerminalSessionGroupSlotName) => {
       if (slot === "center") {
@@ -769,7 +894,7 @@ const TerminalStageShell = ReactMemo(
             </div>
           ) : interactiveSession || stageSlots.length > 0 ? (
             <PaneStage
-              platform="phone"
+              platform={panePlatform ?? "phone"}
               splitVisible={splitVisible}
               slots={stageSlots}
               splitTree={workspaceStage || splitVisible ? splitTree : undefined}
@@ -778,6 +903,9 @@ const TerminalStageShell = ReactMemo(
               zoomedPaneId={zoomedPaneId}
               landscape={landscape}
               onActivatePane={onActivatePane}
+              onPreviewRailAdd={onPreviewRailAdd}
+              onPreviewRailReorder={onPreviewRailReorder}
+              onVisiblePreviewPanesChange={onVisiblePreviewPanesChange}
             />
           ) : (
             <div
@@ -824,6 +952,7 @@ const TerminalStageShell = ReactMemo(
     prev.sessionGroupLayoutAxis === next.sessionGroupLayoutAxis &&
     prev.splitVisible === next.splitVisible &&
     prev.splitTree === next.splitTree &&
+    prev.panePlatform === next.panePlatform &&
     prev.quadLayout === next.quadLayout &&
     prev.onSplitResize === next.onSplitResize &&
     prev.zoomedPaneId === next.zoomedPaneId &&
@@ -892,7 +1021,10 @@ const TerminalStageShell = ReactMemo(
         .map((entry) => `${entry.pane.id}:${entry.session?.id || ""}`)
         .join("||") &&
     prev.onActivatePane === next.onActivatePane &&
-    prev.onOpenPaneSessionPicker === next.onOpenPaneSessionPicker,
+    prev.onOpenPaneSessionPicker === next.onOpenPaneSessionPicker &&
+    prev.onPreviewRailAdd === next.onPreviewRailAdd &&
+    prev.onPreviewRailReorder === next.onPreviewRailReorder &&
+    prev.onVisiblePreviewPanesChange === next.onVisiblePreviewPanesChange,
 );
 
 export type TerminalStageShellProps = ComponentProps<typeof TerminalStageShell>;

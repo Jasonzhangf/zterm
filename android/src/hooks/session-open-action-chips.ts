@@ -132,6 +132,14 @@ export interface SavedConnectionOpenRouteInput {
   readonly terminalBackend?: TerminalBackendKind;
 }
 
+export interface SavedConnectionOpenRouteChipContext {
+  readonly rules: readonly SavedConnectionOpenRouteRow[];
+}
+
+export const SESSION_SAVED_CONNECTION_ROUTE_DEFAULT_CONTEXT: SavedConnectionOpenRouteChipContext = {
+  rules: SAVED_CONNECTION_OPEN_ROUTE_TABLE,
+};
+
 export const SESSION_SAVED_CONNECTION_ROUTE_CHIPS: CompositeChip<
   typeof SAVED_CONNECTION_OPEN_ROUTE_TABLE,
   SavedConnectionOpenRouteInput,
@@ -284,6 +292,14 @@ interface NormalizedRemoteCatalogCandidates {
   readonly generateSessionName: () => string;
 }
 
+export interface RemoteCatalogSessionPickChipContext {
+  readonly rules: readonly RemoteCatalogSessionPickRow[];
+}
+
+export const SESSION_REMOTE_CATALOG_PICK_DEFAULT_CONTEXT: RemoteCatalogSessionPickChipContext = {
+  rules: REMOTE_CATALOG_SESSION_PICK_TABLE,
+};
+
 export const SESSION_REMOTE_CATALOG_PICK_CHIPS: CompositeChip<
   typeof REMOTE_CATALOG_SESSION_PICK_TABLE,
   RemoteCatalogSessionPickInput,
@@ -414,6 +430,14 @@ export interface QuickTabOpenRouteInput {
   readonly requestedBackend?: TerminalBackendKind;
 }
 
+export interface QuickTabOpenRouteChipContext {
+  readonly rules: readonly QuickTabOpenRouteRow[];
+}
+
+export const SESSION_QUICK_TAB_OPEN_ROUTE_DEFAULT_CONTEXT: QuickTabOpenRouteChipContext = {
+  rules: QUICK_TAB_OPEN_ROUTE_TABLE,
+};
+
 export const SESSION_QUICK_TAB_OPEN_ROUTE_CHIPS: CompositeChip<
   typeof QUICK_TAB_OPEN_ROUTE_TABLE,
   QuickTabOpenRouteInput,
@@ -511,6 +535,14 @@ export const STREAM_CONTROL_HOST_PREP_TABLE: readonly StreamControlHostPrepRow[]
 export interface StreamControlHostPrepInput {
   readonly existingState: Session['state'] | null;
 }
+
+export interface StreamControlHostPrepChipContext {
+  readonly rules: readonly StreamControlHostPrepRow[];
+}
+
+export const SESSION_STREAM_CONTROL_PREPARE_DEFAULT_CONTEXT: StreamControlHostPrepChipContext = {
+  rules: STREAM_CONTROL_HOST_PREP_TABLE,
+};
 
 export const SESSION_STREAM_CONTROL_PREPARE_CHIPS: CompositeChip<
   typeof STREAM_CONTROL_HOST_PREP_TABLE,
@@ -836,6 +868,12 @@ export function syncRemoteSessionsCatalogGroups(options: {
   });
 }
 
+// @table:decisions module=session_open_action_chips object=TerminalSessionChannel
+const TMUX_OPEN_TRANSPORT_NULL_FALLBACK_TABLE = [
+  { messageType: 'list-sessions', action: 'fallback-direct' },
+  { messageType: '*', action: 'throw-unavailable' },
+] as const;
+
 export async function dispatchTmuxTargetManagement(options: {
   target: BridgeTarget;
   message: TerminalMuxTargetClientMessage;
@@ -862,15 +900,28 @@ export async function dispatchTmuxTargetManagement(options: {
     options.preferredSessionIds,
     false,
   );
+  const fallbackDecision = decideRow(
+    TMUX_OPEN_TRANSPORT_NULL_FALLBACK_TABLE,
+    (row) => row.messageType === options.message.type || row.messageType === '*',
+    'ordered',
+  );
   if (reusableSession && options.manageTmuxSessionsOnOpenTransport) {
-    const result = await options.manageTmuxSessionsOnOpenTransport(
-      reusableSession.id,
-      options.message,
-    );
-    if (result === null) {
-      throw new Error('Existing terminal transport is unavailable for tmux management');
+    try {
+      const result = await options.manageTmuxSessionsOnOpenTransport(
+        reusableSession.id,
+        options.message,
+      );
+      if (result !== null) {
+        return result;
+      }
+      if (fallbackDecision.action === 'throw-unavailable') {
+        throw new Error('Existing terminal transport is unavailable for tmux management');
+      }
+    } catch (error) {
+      if (fallbackDecision.action === 'throw-unavailable') {
+        throw error;
+      }
     }
-    return result;
   }
 
   const fallbackHandlers: {

@@ -59,6 +59,7 @@ export interface TerminalQuickBarProps {
   cornerDocked?: boolean;
   pcKeyboardOpen?: boolean;
   onTogglePcKeyboard?: () => void;
+  onStageRelayout?: () => void;
   activeSessionId?: string | null;
   quickActions: QuickAction[];
   shortcutActions: TerminalShortcutAction[];
@@ -178,6 +179,7 @@ function TerminalQuickBarComponent({
   cornerDocked = false,
   pcKeyboardOpen = false,
   onTogglePcKeyboard,
+  onStageRelayout,
   activeSessionId,
   quickActions,
   shortcutActions,
@@ -665,6 +667,7 @@ function TerminalQuickBarComponent({
           shortcutsOnly={shortcutsOnly}
           pcKeyboardOpen={pcKeyboardOpen}
           onTogglePcKeyboard={onTogglePcKeyboard}
+          onStageRelayout={onStageRelayout}
           onMeasuredHeightChange={onMeasuredHeightChange}
           onSendSequence={onSendSequence}
           onSendRemoteKeyboardInput={onSendRemoteKeyboardInput}

@@ -3,7 +3,12 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::AtomicBool;
+#[cfg(windows)]
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -24,6 +29,7 @@ const MEDIA_MESSAGE_TYPES: &[&str] = &[
     "remote-window-close-request",
     "remote-window-shortcuts-get-request",
     "remote-window-shortcuts-sync-request",
+    "remote-window-move-app-to-display-request",
     "remote-window-input",
     "remote-clipboard-set",
     "remote-clipboard-get",
@@ -47,6 +53,7 @@ pub fn is_target_lane_media_reply(msg_type: &str) -> bool {
         "remote-clipboard-data"
             | "remote-clipboard-paste-result"
             | "remote-window-shortcuts-state"
+            | "remote-window-move-app-to-display-result"
             | "virtual-mic-state"
             | "remote-audio-state"
             | "remote-audio-data"
@@ -54,6 +61,7 @@ pub fn is_target_lane_media_reply(msg_type: &str) -> bool {
 }
 
 pub struct MediaBridge {
+    zterm_dir: PathBuf,
     bin_path: PathBuf,
     port: u16,
     ipc_token: String,
@@ -63,9 +71,78 @@ pub struct MediaBridge {
     sessions: Mutex<HashMap<String, mpsc::Sender<String>>>,
     http_client: reqwest::Client,
     skip_spawn_for_test: bool,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    session0_notice_logged: AtomicBool,
+    #[cfg(windows)]
+    last_session0_revive_ms: AtomicU64,
     connect_attempts_override: Option<usize>,
     #[cfg(test)]
     test_duplex_connector: Option<TestDuplexConnector>,
+}
+
+pub fn load_or_create_media_ipc_token(zterm_dir: &std::path::Path) -> String {
+    if let Ok(token) = std::env::var("ZTERM_MEDIA_IPC_TOKEN") {
+        let trimmed = token.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    let token_path = zterm_dir.join("media-ipc.token");
+    if let Ok(raw) = std::fs::read_to_string(&token_path) {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    let generated = uuid::Uuid::new_v4().to_string().replace('-', "");
+    let _ = std::fs::create_dir_all(zterm_dir);
+    let _ = std::fs::write(&token_path, format!("{generated}\n"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&token_path, std::fs::Permissions::from_mode(0o600));
+    }
+    generated
+}
+
+#[cfg(windows)]
+pub fn has_interactive_window_station() -> bool {
+    #[repr(C)]
+    #[derive(Default)]
+    struct UserObjectFlags {
+        inherit: i32,
+        reserved: i32,
+        flags: u32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetProcessWindowStation() -> isize;
+        fn GetUserObjectInformationW(
+            object: isize,
+            index: i32,
+            info: *mut UserObjectFlags,
+            size: u32,
+            needed: *mut u32,
+        ) -> i32;
+    }
+    const UOI_FLAGS: i32 = 1;
+    const WSF_VISIBLE: u32 = 1;
+    let mut flags = UserObjectFlags::default();
+    let ok = unsafe {
+        GetUserObjectInformationW(
+            GetProcessWindowStation(),
+            UOI_FLAGS,
+            &mut flags,
+            std::mem::size_of::<UserObjectFlags>() as u32,
+            std::ptr::null_mut(),
+        )
+    };
+    ok != 0 && (flags.flags & WSF_VISIBLE) != 0
+}
+
+#[cfg(not(windows))]
+pub fn has_interactive_window_station() -> bool {
+    true
 }
 
 impl MediaBridge {
@@ -92,10 +169,7 @@ impl MediaBridge {
             .and_then(|s| s.parse::<u16>().ok())
             .unwrap_or(crate::config::DEFAULT_MEDIA_RS_PORT);
 
-        let ipc_token = std::env::var("ZTERM_MEDIA_IPC_TOKEN")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string().replace('-', ""));
+        let ipc_token = load_or_create_media_ipc_token(zterm_dir);
 
         let http_client = reqwest::Client::builder()
             .timeout(Duration::from_millis(800))
@@ -103,6 +177,7 @@ impl MediaBridge {
             .unwrap_or_else(|_| reqwest::Client::new());
 
         let bridge = Arc::new(Self {
+            zterm_dir: zterm_dir.to_path_buf(),
             bin_path,
             port,
             ipc_token,
@@ -110,6 +185,9 @@ impl MediaBridge {
             sessions: Mutex::new(HashMap::new()),
             http_client,
             skip_spawn_for_test: false,
+            session0_notice_logged: AtomicBool::new(false),
+            #[cfg(windows)]
+            last_session0_revive_ms: AtomicU64::new(0),
             connect_attempts_override: None,
             #[cfg(test)]
             test_duplex_connector: None,
@@ -119,6 +197,10 @@ impl MediaBridge {
             bridge.ensure_running();
         }
         bridge
+    }
+
+    pub fn zterm_dir(&self) -> &std::path::Path {
+        &self.zterm_dir
     }
 
     pub fn port(&self) -> u16 {
@@ -135,6 +217,40 @@ impl MediaBridge {
 
     pub fn ensure_running(&self) {
         if self.skip_spawn_for_test || !self.is_available() {
+            return;
+        }
+        #[cfg(windows)]
+        if !has_interactive_window_station() {
+            if !self.session0_notice_logged.swap(true, Ordering::Relaxed) {
+                println!(
+                    "zterm-daemon running in non-interactive Session 0; expecting interactive zterm-media-rs on port {}",
+                    self.port
+                );
+            }
+            let addr = std::net::SocketAddr::from(([127, 0, 0, 1], self.port));
+            if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(150)).is_ok() {
+                return;
+            }
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            let prev_ms = self.last_session0_revive_ms.load(Ordering::Relaxed);
+            if now_ms.saturating_sub(prev_ms) >= 10_000
+                && self
+                    .last_session0_revive_ms
+                    .compare_exchange(prev_ms, now_ms, Ordering::AcqRel, Ordering::Relaxed)
+                    .is_ok()
+            {
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                let _ = Command::new("schtasks")
+                    .args(["/Run", "/TN", "ZTermMediaAgent"])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn();
+            }
             return;
         }
         let mut guard = self.child.lock().unwrap();
@@ -419,6 +535,7 @@ impl MediaBridge {
     #[cfg(test)]
     pub fn new_for_test_duplex(connector: TestDuplexConnector) -> Arc<Self> {
         Arc::new(Self {
+            zterm_dir: PathBuf::new(),
             bin_path: PathBuf::new(),
             port: 3334,
             ipc_token: "test-token".to_string(),
@@ -426,6 +543,9 @@ impl MediaBridge {
             sessions: Mutex::new(HashMap::new()),
             http_client: reqwest::Client::new(),
             skip_spawn_for_test: true,
+            session0_notice_logged: AtomicBool::new(false),
+            #[cfg(windows)]
+            last_session0_revive_ms: AtomicU64::new(0),
             connect_attempts_override: Some(1),
             test_duplex_connector: Some(connector),
         })
@@ -446,6 +566,16 @@ impl Drop for MediaBridge {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+#[test]
+fn load_or_create_media_ipc_token_persists_and_reuses_file() {
+    let dir = std::env::temp_dir().join(format!("zterm-media-token-{}", uuid::Uuid::new_v4()));
+    let first = load_or_create_media_ipc_token(&dir);
+    assert_eq!(first.len(), 32);
+    let second = load_or_create_media_ipc_token(&dir);
+    assert_eq!(first, second);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]

@@ -17,6 +17,7 @@ import {
   resolveRemoteWindowDisplaySourceSize,
   resolveRenderedMediaContentRect,
   type RemoteWindowAppTargetGroup,
+  type RemoteWindowVerticalAlign,
 } from '@zterm/shared';
 export {
   isDesktopDisplayTarget,
@@ -27,6 +28,7 @@ export {
   resolveRemoteWindowDisplaySourceSize,
   resolveRenderedMediaContentRect,
   type RemoteWindowAppTargetGroup,
+  type RemoteWindowVerticalAlign,
 };
 export * from './remote-window-overlay-geometry';
 export * from './remote-window-overlay-projection';

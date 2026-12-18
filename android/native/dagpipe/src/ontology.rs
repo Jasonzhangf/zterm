@@ -45,6 +45,8 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("StreamCatalogPostLoadPolicy", "targetKey", "connections-page-helpers", "ConnectionsPage", "connections_page_helpers", false),
     ObjectRule::new("ControlCommandAdmission", "commandId", "ClientControlCenter", "ControlAuditLedger", "control_center", false),
     ObjectRule::new("RemoteWindowComposer", "targetId", "RemoteWindowBottomDocks", "RemoteWindowBottomDocks", "remote_window_composer", false),
+    ObjectRule::new("WorkspaceBack", "workspaceId", "WorkspaceControls", "WorkspaceControls", "workspace-controls", false),
+    ObjectRule::new("WorkspaceTabLabel", "tabId", "workspace-tab-label", "WorkspaceTabStrip", "workspace_tab_label", false),
     ObjectRule::new("WorkspaceFocus", "paneId", "WorkspaceControls", "WorkspaceControls", "workspace-controls", false),
     ObjectRule::new("WorkspaceFlow", "attemptId", "useWorkspaceEditor", "WorkspaceLayoutEditor", "workspace_editor", true),
     ObjectRule::new("WorkspaceTerminalTarget", "paneId", "useWorkspaceEditor", "TerminalShellView", "workspace_editor", false),
@@ -199,6 +201,8 @@ pub const OBJECTS: &[ObjectRule] = &[
 #[rustfmt::skip]
 // @table:relations module=zterm_dagpipe
 pub const RELATIONS: &[RelationRule] = &[
+    RelationRule { from: "ClientApp", relation: "routes_workspace_back_via", to: "WorkspaceBack", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "WorkspaceStreamSelection", relation: "formats_tab_label_via", to: "WorkspaceTabLabel", cardinality: "0..16", direction: "downward" },
     RelationRule { from: "ClientApp", relation: "owns", to: "RelayAccount", cardinality: "0..1", direction: "downward" },
     RelationRule { from: "ClientApp", relation: "owns", to: "ConnectionTarget", cardinality: "0..16", direction: "downward" },
     RelationRule { from: "ClientApp", relation: "owns", to: "MuxSession", cardinality: "0..16", direction: "downward" },
@@ -1197,8 +1201,8 @@ mod tests {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 15);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 179);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 178);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), OBJECTS.len());
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), RELATIONS.len());
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 20);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 15);
 

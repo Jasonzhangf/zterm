@@ -31,6 +31,8 @@ import type {
   RemoteWindowStreamTargetManifest,
   RemoteWindowBrowserUserAgent,
   RemoteWindowStreamTargetsResponsePayload,
+  RemoteWindowUnlockRequestPayload,
+  RemoteWindowUnlockResponsePayload,
   RemoteWindowVideoProfile,
   Session,
   SessionDebugOverlayMetrics,
@@ -79,6 +81,7 @@ export interface TerminalPageProps {
   workspaceAutoRestore?: boolean;
   onWorkspaceAutoRestore?: (enabled: boolean) => void;
   onWorkspaceClose?: (id: string) => void;
+  onWorkspaceExit?: () => void;
   onWorkspaceStreamPlaying?: (workspaceId: string, paneId: string, tabId: string, targetId: string, title: string,
     appBundleId?: string, ownerName?: string) => void;
   workspaceId?: string;
@@ -87,7 +90,7 @@ export interface TerminalPageProps {
   onWorkspaceLayoutChange?: (layout: AndroidWorkspaceState) => void;
   onWorkspaceSelect?: (id: string) => void;
   onWorkspaceAdd?: () => void;
-  onAddWorkspaceContent?: (paneId: string) => void;
+  onAddWorkspaceContent?: (paneId: string, layoutOverride?: AndroidWorkspaceState) => void;
   appForegroundActive?: boolean;
   sessions: Session[];
   sessionGroups?: SessionGroupHistory[];
@@ -182,6 +185,10 @@ export interface TerminalPageProps {
   ) => void;
   onStopRemoteWindowStream?: (sessionId: string, streamId: string) => unknown;
   onCloseRemoteWindowStream?: (sessionId: string, streamId: string, targetId: string) => unknown;
+  onUnlockRemoteWindowHost?: (
+    sessionId: string,
+    request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>,
+  ) => Promise<RemoteWindowUnlockResponsePayload>;
   onSendRemoteWindowInput?: (
     sessionId: string,
     payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
@@ -192,9 +199,14 @@ export interface TerminalPageProps {
   ) => string;
   onSendRemoteWindowStageControl?: (
     sessionId: string,
-    type: 'remote-window-stage-relayout-request' | 'remote-window-stage-font-scale-request',
+    type:
+      | 'remote-window-stage-relayout-request'
+      | 'remote-window-stage-font-scale-request'
+      | 'remote-window-move-app-to-display-request'
+      | 'remote-audio-start'
+      | 'remote-audio-stop',
     payload: Record<string, unknown>,
-  ) => void;
+  ) => boolean | void;
   onRemoteWindowMessage?: (handler: (msg: RemoteWindowControlMessage) => void) => () => void;
   onRemoteWindowInputOutcome?: (
     handler: (outcome: RemoteWindowInputDeliveryOutcomeV1) => void,
@@ -311,6 +323,7 @@ export function terminalPagePropsEqual(
     && prev.onUpdateRemoteWindowFocus === next.onUpdateRemoteWindowFocus
     && prev.onStopRemoteWindowStream === next.onStopRemoteWindowStream
     && prev.onCloseRemoteWindowStream === next.onCloseRemoteWindowStream
+    && prev.onUnlockRemoteWindowHost === next.onUnlockRemoteWindowHost
     && prev.onSendRemoteWindowInput === next.onSendRemoteWindowInput
     && prev.onResizeRemoteWindowTarget === next.onResizeRemoteWindowTarget
     && prev.onSendRemoteWindowStageControl === next.onSendRemoteWindowStageControl

@@ -1,8 +1,10 @@
-import { useCallback, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
+import { REMOTE_WINDOW_DUAL_STREAM_SWITCH_TIMEOUT_MS } from './remote-window-overlay-constants';
 import {
   beginRemoteWindowDualStreamSwitch,
   failRemoteWindowDualStreamSwitch,
+  resetRemoteWindowDualStreamSwitch,
   showRemoteWindowOverviewCrop,
   type RemoteWindowDualStreamState,
 } from '../../lib/remote-window-dual-stream-runtime';
@@ -31,6 +33,21 @@ export function useRemoteWindowFocusSwitch({
   setFocusedWindowId,
   updateFocus,
 }: UseRemoteWindowFocusSwitchOptions) {
+  useEffect(() => {
+    if (dualStreamState.phase !== 'overview-crop-visible') {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDualStreamState((current) => {
+        if (current.revision !== dualStreamState.revision || current.phase !== dualStreamState.phase) {
+          return current;
+        }
+        return resetRemoteWindowDualStreamSwitch(current);
+      });
+    }, REMOTE_WINDOW_DUAL_STREAM_SWITCH_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [dualStreamState.phase, dualStreamState.revision, setDualStreamState]);
+
   return useCallback((options: {
     target: RemoteWindowStreamTargetManifest | null;
     targetId: string;

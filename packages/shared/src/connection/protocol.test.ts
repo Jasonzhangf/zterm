@@ -344,6 +344,9 @@ describe('terminal mux protocol contract', () => {
   it('classifies target, channel, and legacy messages without hidden fallback', () => {
     expect(classifyTerminalMuxClientMessage({ type: 'list-sessions' })).toBe('target');
     expect(classifyTerminalMuxClientMessage({ type: 'tmux-kill-session' })).toBe('target');
+    expect(classifyTerminalMuxClientMessage({ type: 'remote-window-move-app-to-display-request' })).toBe('target');
+    expect(classifyTerminalMuxClientMessage({ type: 'remote-window-stage-relayout-request' })).toBe('target');
+    expect(classifyTerminalMuxClientMessage({ type: 'remote-audio-start' })).toBe('target');
     expect(classifyTerminalMuxClientMessage({ type: 'input' })).toBe('channel');
     expect(isTerminalMuxDebugClientMessageType('debug-log')).toBe(true);
     expect(isTerminalMuxDebugClientMessageType('debug-snapshot')).toBe(true);
@@ -724,6 +727,10 @@ describe('terminal mux protocol contract', () => {
     expect(isTerminalMuxServerFrame(buildTerminalMuxServerTargetMessage({
       type: 'sessions',
       payload: { sessions: ['a', 'b'] },
+    }))).toBe(true);
+    expect(isTerminalMuxServerFrame(buildTerminalMuxServerTargetMessage({
+      type: 'remote-window-move-app-to-display-result',
+      payload: { requestId: 'move-1', ok: true, fullscreen: true },
     }))).toBe(true);
   });
 });

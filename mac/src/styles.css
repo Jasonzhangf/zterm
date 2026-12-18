@@ -2714,10 +2714,107 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 }
 
 /* Remote stream controls use the shared shell palette and expand one corner at a time. */
+.mac-remote-stage,
+.mac-remote-stage-surface {
+  background: var(--shell-panelBg);
+  color: var(--shell-panelText);
+}
+
+.mac-remote-stage .mac-secondary-button {
+  background: var(--shell-panelBg);
+  color: var(--shell-panelText);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 38%, transparent);
+}
+
+.mac-remote-stage .mac-secondary-button:hover:not(:disabled) {
+  background: var(--shell-panelActive);
+  color: var(--shell-panelActiveText);
+  border-color: color-mix(in srgb, var(--shell-panelText) 45%, transparent);
+}
+
+.mac-remote-stage .mac-secondary-button:disabled {
+  color: var(--shell-panelMuted);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mac-remote-stage .mac-secondary-button[data-repeating="true"] {
+  background: var(--shell-panelText);
+  color: var(--shell-panelBg);
+  border-color: var(--shell-panelText);
+}
+
+.mac-remote-stage .mac-primary-button {
+  background: var(--shell-panelText);
+  color: var(--shell-panelBg);
+  border: 1px solid var(--shell-panelText);
+}
+
+.mac-remote-stage .mac-primary-button:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
 .mac-remote-stage-body[data-layout-contract="four-corners-by-container-width"] {
-  container-type: inline-size;
+  container-type: size;
   container-name: mac-remote-stage;
   position: relative;
+}
+
+.mac-floating-quickbar .mac-secondary-button {
+  background: var(--shell-panelBg);
+  color: var(--shell-panelText);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 34%, transparent);
+}
+
+.mac-floating-quickbar .mac-secondary-button:hover:not(:disabled) {
+  background: var(--shell-panelActive);
+  color: var(--shell-panelActiveText);
+  border-color: color-mix(in srgb, var(--shell-panelText) 45%, transparent);
+}
+
+.mac-floating-quickbar .mac-secondary-button:disabled {
+  color: var(--shell-panelMuted);
+  opacity: 0.55;
+}
+
+.mac-floating-quickbar .mac-secondary-button[data-repeating="true"] {
+  background: var(--shell-panelText);
+  color: var(--shell-panelBg);
+  border-color: var(--shell-panelText);
+}
+
+.mac-remote-right-rail .mac-secondary-button {
+  background: var(--shell-panelBg);
+  color: var(--shell-panelText);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 30%, transparent);
+}
+
+.mac-remote-right-rail .mac-secondary-button:hover:not(:disabled) {
+  background: var(--shell-panelActive);
+  color: var(--shell-panelActiveText);
+  border-color: currentColor;
+}
+
+.mac-stream-stop-status {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  background: color-mix(in srgb, var(--shell-panelBg) 90%, transparent);
+  color: var(--shell-panelText);
+  backdrop-filter: blur(8px);
+}
+
+.mac-stream-stop-status__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
 
 .mac-remote-stage-corner {
@@ -2773,10 +2870,6 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
   display: none;
 }
 
-.mac-remote-stage-menu--tools {
-  align-items: flex-start;
-}
-
 .mac-remote-stage-menu :is(button, input, textarea, select) {
   color: var(--shell-panelText);
   border-color: color-mix(in srgb, var(--shell-panelMuted) 42%, transparent);
@@ -2797,20 +2890,6 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
   color: var(--shell-panelMuted);
 }
 
-[data-testid="mac-stream-menu-input"] > [data-testid="mac-floating-quickbar"] {
-  width: 100%;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-
-[data-testid="mac-stream-menu-input"] [data-testid="mac-quickbar-row-1"],
-[data-testid="mac-stream-menu-input"] [data-testid="mac-quickbar-row-2"] {
-  min-width: 0;
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
 .mac-remote-stage-corner--top-left {
   top: 8px;
   left: 8px;
@@ -2819,61 +2898,6 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 .mac-remote-stage-corner--top-left .mac-remote-stage-menu {
   top: calc(100% + 6px);
   left: 0;
-}
-
-.mac-remote-stage-corner--top-right {
-  top: 8px;
-  right: 8px;
-}
-
-.mac-remote-stage-corner--top-right .mac-remote-stage-menu {
-  top: calc(100% + 6px);
-  right: 0;
-}
-
-.mac-remote-stage-corner--bottom-left {
-  bottom: 8px;
-  left: 8px;
-}
-
-.mac-remote-stage-corner--bottom-left .mac-remote-stage-menu {
-  bottom: calc(100% + 6px);
-  left: 0;
-}
-
-.mac-remote-stage-corner--bottom-right {
-  right: 8px;
-  bottom: 8px;
-}
-
-.mac-remote-stage-corner--bottom-right .mac-remote-stage-menu {
-  right: 0;
-  bottom: calc(100% + 6px);
-}
-
-.mac-remote-stage-menu [data-testid="mac-remote-right-utility-rail"] {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  flex: 1 1 100%;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--shell-panelText);
-  overflow: visible;
-}
-
-.mac-remote-stage-menu [data-testid="mac-remote-right-utility-rail"] > button {
-  flex: 0 1 auto;
-}
-
-.mac-remote-stage-menu [data-testid="mac-remote-right-utility-rail"] > div[style*="height: 1px"] {
-  display: none;
 }
 
 @container (max-width: 640px) {

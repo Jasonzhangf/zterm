@@ -157,7 +157,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
       navigate: draftOptions?.navigate !== false,
     });
 
-    const shouldDeferConnectUntilActivated = shouldActivate && (
+    const shouldDeferConnectUntilActivated = shouldActivate && draftOptions?.navigate !== false && (
       !draftOptions?.sessionId
       || !sessionsRef.current.some(
         (session) => session.id === draftOptions.sessionId && (session.state === 'connected' || session.state === 'connecting'),
@@ -622,7 +622,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
           await manageTmuxSessionsForTarget(target, { type: 'tmux-create-session', payload: { sessionName: name } });
           if (!destination.current()) return;
         }
-        destination.opened(handleOpenGroupSession(target, name));
+        destination.opened(handleOpenGroupSession(target, name, { activate: true, navigate: false }));
       })().catch((error) => {
         if (destination.current()) onError?.(error instanceof Error ? error.message : String(error));
       });

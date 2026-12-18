@@ -1,0 +1,252 @@
+import { createStorageSchemaTable, createTypedSignalChannel } from '../fsm/storage-schema-table';
+import { decideRow } from '../fsm/table-engine';
+import type { RemoteWindowInputEventPayload } from '../connection/protocol';
+
+export type RemoteWindowPlayoutPath = 'lan' | 'tailscale' | 'p2p' | 'relay' | 'unknown';
+
+export const GAME_MODE_MAX_FPS_CAP = 144;
+
+export interface GameModePolicyDecision {
+  readonly playoutDelaySec: number;
+  readonly jitterBufferTargetMs: number;
+  readonly defaultFps: number;
+  readonly maxFpsCap: number;
+  readonly maxBitrateCapBps: number;
+  readonly keyframeIntervalSec: number;
+  readonly maxFrameAgeMs: number;
+  readonly forceHardwareKeyboard: boolean;
+}
+
+// @table:decisions object=GameModeProfilePolicy module=game-mode-policy
+const GAME_MODE_PROFILE_RULES = Object.freeze([
+  {
+    gameMode: true,
+    pathKind: 'lan' as const,
+    decision: {
+      playoutDelaySec: 0,
+      jitterBufferTargetMs: 0,
+      defaultFps: 60,
+      maxFpsCap: GAME_MODE_MAX_FPS_CAP,
+      maxBitrateCapBps: 45_000_000,
+      keyframeIntervalSec: 12,
+      maxFrameAgeMs: 24,
+      forceHardwareKeyboard: true,
+    } satisfies GameModePolicyDecision,
+  },
+  {
+    gameMode: true,
+    pathKind: 'tailscale' as const,
+    decision: {
+      playoutDelaySec: 0.008,
+      jitterBufferTargetMs: 8,
+      defaultFps: 60,
+      maxFpsCap: GAME_MODE_MAX_FPS_CAP,
+      maxBitrateCapBps: 35_000_000,
+      keyframeIntervalSec: 12,
+      maxFrameAgeMs: 28,
+      forceHardwareKeyboard: true,
+    } satisfies GameModePolicyDecision,
+  },
+  {
+    gameMode: true,
+    pathKind: 'p2p' as const,
+    decision: {
+      playoutDelaySec: 0.008,
+      jitterBufferTargetMs: 8,
+      defaultFps: 60,
+      maxFpsCap: GAME_MODE_MAX_FPS_CAP,
+      maxBitrateCapBps: 35_000_000,
+      keyframeIntervalSec: 12,
+      maxFrameAgeMs: 28,
+      forceHardwareKeyboard: true,
+    } satisfies GameModePolicyDecision,
+  },
+  {
+    gameMode: true,
+    pathKind: 'relay' as const,
+    decision: {
+      playoutDelaySec: 0.016,
+      jitterBufferTargetMs: 16,
+      defaultFps: 30,
+      maxFpsCap: GAME_MODE_MAX_FPS_CAP,
+      maxBitrateCapBps: 20_000_000,
+      keyframeIntervalSec: 12,
+      maxFrameAgeMs: 36,
+      forceHardwareKeyboard: true,
+    } satisfies GameModePolicyDecision,
+  },
+  {
+    gameMode: true,
+    pathKind: 'unknown' as const,
+    decision: {
+      playoutDelaySec: 0.016,
+      jitterBufferTargetMs: 16,
+      defaultFps: 30,
+      maxFpsCap: GAME_MODE_MAX_FPS_CAP,
+      maxBitrateCapBps: 20_000_000,
+      keyframeIntervalSec: 12,
+      maxFrameAgeMs: 36,
+      forceHardwareKeyboard: true,
+    } satisfies GameModePolicyDecision,
+  },
+  {
+    gameMode: false,
+    pathKind: null,
+    decision: {
+      playoutDelaySec: 0.03,
+      jitterBufferTargetMs: 30,
+      defaultFps: 30,
+      maxFpsCap: 60,
+      maxBitrateCapBps: 30_000_000,
+      keyframeIntervalSec: 12,
+      maxFrameAgeMs: 120,
+      forceHardwareKeyboard: false,
+    } satisfies GameModePolicyDecision,
+  },
+]);
+
+export function resolveGameModePolicy(
+  gameMode: boolean,
+  pathKind: RemoteWindowPlayoutPath = 'unknown',
+): GameModePolicyDecision {
+  return decideRow(
+    GAME_MODE_PROFILE_RULES,
+    (row) => row.gameMode === gameMode && (row.pathKind === null || row.pathKind === pathKind),
+  ).decision;
+}
+
+export const REMOTE_WINDOW_GAME_MODE_STORAGE_KEY = 'zterm:remote-window-game-mode:v1';
+
+export const remoteGameModeSignalChannel = createTypedSignalChannel<boolean>();
+
+const GAME_MODE_STORAGE_TABLE = createStorageSchemaTable({
+  enabled: {
+    kind: 'boolean',
+    key: REMOTE_WINDOW_GAME_MODE_STORAGE_KEY,
+    fallback: false,
+  },
+});
+
+export function readRemoteWindowGameMode(): boolean {
+  return GAME_MODE_STORAGE_TABLE.enabled.read();
+}
+
+export function writeRemoteWindowGameMode(enabled: boolean): void {
+  GAME_MODE_STORAGE_TABLE.enabled.write(enabled);
+  remoteGameModeSignalChannel.publish(enabled);
+}
+
+// @table:decisions object=GamepadInputProjection module=game-mode-policy
+export const STANDARD_GAMEPAD_TO_XUSB_BUTTON_MAP = Object.freeze([
+  { index: 0, mask: 0x1000 },  // A
+  { index: 1, mask: 0x2000 },  // B
+  { index: 2, mask: 0x4000 },  // X
+  { index: 3, mask: 0x8000 },  // Y
+  { index: 4, mask: 0x0100 },  // LB
+  { index: 5, mask: 0x0200 },  // RB
+  { index: 8, mask: 0x0020 },  // Back
+  { index: 9, mask: 0x0010 },  // Start
+  { index: 10, mask: 0x0040 }, // LThumb
+  { index: 11, mask: 0x0080 }, // RThumb
+  { index: 12, mask: 0x0001 }, // DPad Up
+  { index: 13, mask: 0x0002 }, // DPad Down
+  { index: 14, mask: 0x0004 }, // DPad Left
+  { index: 15, mask: 0x0008 }, // DPad Right
+  { index: 16, mask: 0x0400 }, // Guide
+] as const);
+
+export interface WebGamepadButtonLike {
+  readonly pressed: boolean;
+  readonly value?: number;
+}
+
+export interface WebGamepadLike {
+  readonly index: number;
+  readonly id?: string;
+  readonly connected?: boolean;
+  readonly buttons: ReadonlyArray<WebGamepadButtonLike | undefined>;
+  readonly axes: ReadonlyArray<number | undefined>;
+}
+
+export type RemoteGamepadInputEvent = Extract<RemoteWindowInputEventPayload['event'], { kind: 'gamepad' }>;
+
+export function normalizeGamepadAxis(value: number | undefined, invertY: boolean, deadzone = 0.08): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return 0;
+  }
+  const clamped = Math.max(-1, Math.min(1, value));
+  if (Math.abs(clamped) < deadzone) {
+    return 0;
+  }
+  const rescaled = ((Math.abs(clamped) - deadzone) / (1 - deadzone)) * Math.sign(clamped);
+  const oriented = invertY ? -rescaled : rescaled;
+  if (oriented >= 0) {
+    return Math.min(32767, Math.round(oriented * 32767));
+  }
+  return Math.max(-32768, Math.round(oriented * 32768));
+}
+
+function normalizeTriggerValue(button: WebGamepadButtonLike | undefined): number {
+  if (!button) return 0;
+  const raw = typeof button.value === 'number' && Number.isFinite(button.value)
+    ? button.value
+    : button.pressed ? 1 : 0;
+  return Math.max(0, Math.min(255, Math.round(Math.max(0, Math.min(1, raw)) * 255)));
+}
+
+export function projectWebGamepadToInputEvent(
+  gamepad: WebGamepadLike,
+  padIndexOverride?: number,
+): RemoteGamepadInputEvent {
+  let buttons = 0;
+  for (const mapping of STANDARD_GAMEPAD_TO_XUSB_BUTTON_MAP) {
+    const btn = gamepad.buttons[mapping.index];
+    if (btn && (btn.pressed || (typeof btn.value === 'number' && btn.value > 0.5))) {
+      buttons |= mapping.mask;
+    }
+  }
+  const padIndex = Math.max(0, Math.min(3, Math.trunc(padIndexOverride ?? gamepad.index ?? 0)));
+  return {
+    kind: 'gamepad',
+    padIndex,
+    connected: gamepad.connected !== false,
+    buttons,
+    leftTrigger: normalizeTriggerValue(gamepad.buttons[6]),
+    rightTrigger: normalizeTriggerValue(gamepad.buttons[7]),
+    thumbLx: normalizeGamepadAxis(gamepad.axes[0], false),
+    thumbLy: normalizeGamepadAxis(gamepad.axes[1], true),
+    thumbRx: normalizeGamepadAxis(gamepad.axes[2], false),
+    thumbRy: normalizeGamepadAxis(gamepad.axes[3], true),
+  };
+}
+
+export function buildGamepadDisconnectEvent(padIndex: number): RemoteGamepadInputEvent {
+  return {
+    kind: 'gamepad',
+    padIndex: Math.max(0, Math.min(3, Math.trunc(padIndex))),
+    connected: false,
+    buttons: 0,
+    leftTrigger: 0,
+    rightTrigger: 0,
+    thumbLx: 0,
+    thumbLy: 0,
+    thumbRx: 0,
+    thumbRy: 0,
+  };
+}
+
+export function areGamepadEventsEqual(
+  a: RemoteGamepadInputEvent | null | undefined,
+  b: RemoteGamepadInputEvent | null | undefined,
+): boolean {
+  if (!a || !b) return false;
+  return a.padIndex === b.padIndex
+    && a.connected === b.connected
+    && a.buttons === b.buttons
+    && a.leftTrigger === b.leftTrigger
+    && a.rightTrigger === b.rightTrigger
+    && a.thumbLx === b.thumbLx
+    && a.thumbLy === b.thumbLy
+    && a.thumbRx === b.thumbRx
+    && a.thumbRy === b.thumbRy;
+}

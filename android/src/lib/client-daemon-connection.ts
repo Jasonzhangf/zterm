@@ -1,7 +1,11 @@
 import type { BridgeSettings } from './bridge-settings';
 import { setConnectionTaskRequired } from './connection-task';
 import type { ClientMessage, Host } from './types';
-import type { TerminalMuxTargetClientMessage, TerminalSessionCatalog } from '@zterm/shared/protocol';
+import {
+  classifyTerminalMuxClientMessage,
+  type TerminalMuxTargetClientMessage,
+  type TerminalSessionCatalog,
+} from '@zterm/shared/protocol';
 import type { SessionTransportResource } from './session-transport-runtime';
 import { TraversalSocket } from './traversal/socket';
 import type { BridgeTransportSocket, TraversalTargetSource } from './traversal/types';
@@ -130,7 +134,20 @@ export function createClientDaemonConnection(options: {
   };
 
   const sendSessionRaw = (sessionId: string, message: unknown) => {
-    const ws = readSessionSocket(sessionId);
+    const resource = readSessionResource(sessionId);
+    const msgType = typeof message === 'object' && message !== null && 'type' in message
+      ? (message as { type?: unknown }).type
+      : undefined;
+    const isTargetLane = typeof msgType === 'string'
+      && classifyTerminalMuxClientMessage({ type: msgType as ClientMessage['type'] }) === 'target';
+    const targetCandidate = isTargetLane
+      ? (
+        (resource.terminalSocket && resource.terminalSocket.readyState === WebSocket.OPEN ? resource.terminalSocket : null)
+        || (resource.targetKey ? options.readTargetTerminalSocket?.(resource.targetKey) || null : null)
+      )
+      : null;
+    const ws = (targetCandidate && targetCandidate.readyState === WebSocket.OPEN ? targetCandidate : null)
+      || readSessionSocket(sessionId);
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       return false;
     }

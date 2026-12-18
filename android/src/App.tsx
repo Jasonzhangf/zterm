@@ -2,12 +2,28 @@ import {
   canSessionSendConnectedControl,
   generateWorkspaceId,
   isSessionOpenRuntimeEntry,
+  sessionSemanticOwnersMatch,
 } from '@zterm/shared';
 import {
   APP_DEEP_LINK_SESSION_ROUTE_CHIPS,
   APP_DEEP_LINK_SESSION_ROUTE_TABLE,
 } from './live-tui-runtime-chips';
 import { rememberPlayingStream } from './pages/connections-page-helpers';
+import { createFileHubTransportPort, FileHubDrawer } from './pages/FileHubDrawer';
+import {
+  isAndroidShareIntentSupported,
+  ShareIntent,
+  type SharedIntentPayload,
+} from './plugins/ShareIntentPlugin';
+import {
+  decideSuperHubDropRoute,
+  harmonyDropSignalChannel,
+  hasActiveRemoteWindowDropTarget,
+  openFileHubSignalChannel,
+  remoteWindowDirectDropChannel,
+  resolveHarmonyDropItems,
+  type ResolvedSuperHubDropItem,
+} from './lib/harmony-drop-bridge';
 /**
  * App - 主应用入口
  * 只负责页面级切换与跨页 orchestration。
@@ -25,7 +41,7 @@ import { buildAppRootContainerStyle, useAppThemeCssVars } from './pages/useAppTh
 import { useAppDebugSnapshot } from './pages/useAppDebugSnapshot';
 import { useAppUrlAndNotificationListeners } from './pages/useAppUrlAndNotificationListeners';
 import { AppOverlaysAndPickers } from './pages/AppOverlaysAndPickers';
-import { SessionProvider, useSession } from './contexts/SessionContext';
+import { SessionProvider, subscribeSessionStatusSignal, useSession } from './contexts/SessionContext';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { useScreenOrientationLock } from './hooks/useScreenOrientationLock';
 import { useConfigExport } from './hooks/useConfigExport';
@@ -60,24 +76,33 @@ import { useFileBrowserSessionPortOwner } from './lib/plugin-file-browser/file-b
 import { buildAppUpdateManifestCandidates } from './lib/app-update-relay-manifest';
 import type { AppUpdateManifestCandidate, AppUpdateRouteSnapshot } from './lib/app-update';
 import { openConnectionsPage, openTerminalPage } from './lib/page-state';
-import { WorkspaceTabStrip } from './pages/WorkspaceTabStrip';
+import {
+  buildHarmonyContinuationSnapshot,
+  consumeHarmonyContinuationSnapshot,
+  publishHarmonyContinuationSnapshot,
+} from './lib/harmony-continuation';
+import { subscribeNativeForegroundResume } from './lib/native-lifecycle-channel';
+import { formatCompactWorkspaceTabLabel } from './pages/workspace-tab-label';
+import {
+  captureActiveWorkspaceTabThumbnail,
+  readWorkspaceTabThumbnails,
+  removeWorkspaceTabThumbnail,
+  startWorkspaceTabThumbnailAutoRefresh,
+  subscribeWorkspaceTabThumbnails,
+  triggerWorkspaceTabThumbnailCapture,
+} from './lib/workspace-tab-thumbnails';
 import { ConnectionsPage } from './pages/ConnectionsPage';
 import { ClipboardHubDrawer } from './pages/ClipboardHubDrawer';
-import { FileHubDrawer } from './pages/FileHubDrawer';
-import {
-  isAndroidShareIntentSupported,
-  ShareIntent,
-  type SharedIntentPayload,
-} from './plugins/ShareIntentPlugin';
 import { ConnectionPropertiesPage } from './pages/ConnectionPropertiesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TerminalPage } from './pages/TerminalPage';
 import { useWorkspaceBook, type WorkspaceStreamSelection } from './hooks/useWorkspaceBook';
-import { workspaceStreamHost, workspaceStreamSelection } from './lib/workspace-persistence';
+import { resolveWorkspaceHostByConnectionRef, workspaceStreamHost, workspaceStreamSelection } from './lib/workspace-persistence';
+import { resolveCanonicalMachineGroupKey } from './lib/workspace-composition';
 import { useWorkspaceEditor } from './hooks/useWorkspaceEditor';
-import { useWorkspaceEditorBack } from './hooks/useWorkspaceEditorBack';
+import { dispatchWorkspaceEditorBack, useWorkspaceEditorBack } from './hooks/useWorkspaceEditorBack';
 import { WorkspaceLayoutEditor } from './pages/WorkspaceLayoutEditor';
-import { WorkspaceControlsProvider, WorkspaceControls } from './components/terminal/WorkspaceControls';
+import { WorkspaceControlsProvider, WorkspaceControls, decideWorkspaceBack, useWorkspaceNavigation } from './components/terminal/WorkspaceControls';
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
 import type { Host, TerminalWidthMode } from './lib/types';
 import { useBackgroundLiveSessionHandoff } from './hooks/useOpenTabLifecycleEffects';
@@ -155,6 +180,27 @@ interface AppContentProps {
 }
 
 
+function WorkspaceBackController({ picking, onEditorBack, onExit }: {
+  picking: boolean; onEditorBack: () => void; onExit: () => void;
+}) {
+  const navigation = useWorkspaceNavigation();
+  // Keep one Android/WebView Back owner as the editor opens and closes.
+  useWorkspaceEditorBack(
+    Boolean(onExit),
+    picking,
+    () => {
+      const corner = navigation?.corner[0];
+      switch (decideWorkspaceBack(Boolean(navigation?.blocked), Boolean(corner))) {
+        case 'editor': return onEditorBack();
+        case 'dismiss': return navigation?.corner[1](null);
+        case 'exit': return onExit();
+      }
+    },
+    Boolean(navigation?.blocked || navigation?.corner[0]),
+  );
+  return null;
+}
+
 export function AppContent({
   initialStream,
   bridgeSettings,
@@ -178,6 +224,8 @@ export function AppContent({
   const [fileHubOpen, setFileHubOpen] = useState(false);
   const [clipboardHubOpen, setClipboardHubOpen] = useState(false);
   const [pendingSharedPayload, setPendingSharedPayload] = useState<SharedIntentPayload | null>(null);
+  const [pendingDroppedHubItems, setPendingDroppedHubItems] = useState<ResolvedSuperHubDropItem[] | null>(null);
+  const [pendingSuperHubDrop, setPendingSuperHubDrop] = useState<ResolvedSuperHubDropItem[] | null>(null);
   useEffect(() => {
     if (!isAndroidShareIntentSupported()) return;
     let disposed = false;
@@ -193,10 +241,33 @@ export function AppContent({
       if (disposed) return;
       setPendingSharedPayload(payload);
       setFileHubOpen(true);
-    }).catch(() => ({ remove: async () => undefined }));
+    }).catch(() => null);
     return () => {
       disposed = true;
-      void handlePromise.then((h) => h.remove()).catch(() => undefined);
+      void handlePromise.then((h) => h?.remove()).catch(() => undefined);
+    };
+  }, []);
+  useEffect(() => {
+    let disposed = false;
+    const unsubDrop = harmonyDropSignalChannel.subscribe((rawItems) => {
+      if (rawItems.length === 0) return;
+      void resolveHarmonyDropItems(rawItems)
+        .then((resolved) => {
+          if (disposed || resolved.length === 0) return;
+          setPendingSuperHubDrop(resolved);
+        })
+        .catch(() => undefined);
+    });
+    const unsubOpenHub = openFileHubSignalChannel.subscribe((payload) => {
+      if (payload?.stagedItems && payload.stagedItems.length > 0) {
+        setPendingDroppedHubItems(payload.stagedItems);
+      }
+      setFileHubOpen(true);
+    });
+    return () => {
+      disposed = true;
+      unsubDrop();
+      unsubOpenHub();
     };
   }, []);
   const appUpdateRouteRef = useRef<AppUpdateRouteSnapshot | undefined>(undefined);
@@ -353,12 +424,14 @@ export function AppContent({
     updateRemoteWindowFocus,
     stopRemoteWindowStream,
     closeRemoteWindowStream,
+    unlockRemoteWindowHost,
     sendRemoteWindowInput,
     resizeRemoteWindowTarget,
     sendMessageRaw,
     manageTmuxSessionsOnOpenTransport,
     queryTerminalSessionCatalogOnOpenTransport,
     onFileTransferMessage,
+    getSession,
     onRemoteWindowMessage,
     onRemoteWindowInputOutcome,
     updateSessionViewport,
@@ -420,14 +493,64 @@ export function AppContent({
   const sessions = state.sessions;
   const workspaceBook = useWorkspaceBook(sessions.filter(s => s.sessionName !== '__zterm_stream_control__').map(s => s.id), state.activeSessionId, initialStream);
   const { book, activePage } = workspaceBook;
-  const hasWorkspace = book.pages.length > 1 || book.pages.some(page =>
+  const [exitedWorkspace, setExitedWorkspace] = useState(false);
+  const [workspaceTabThumbnails, setWorkspaceTabThumbnails] = useState(() => readWorkspaceTabThumbnails());
+  const thumbnailCaptureCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const unsubscribe = subscribeWorkspaceTabThumbnails(setWorkspaceTabThumbnails);
+    return () => {
+      unsubscribe();
+      thumbnailCaptureCleanupRef.current?.();
+      thumbnailCaptureCleanupRef.current = null;
+    };
+  }, []);
+  const hasWorkspace = exitedWorkspace || book.pages.length > 1 || book.pages.some(page =>
     page.layout.panes.length > 1 || page.layout.panes.some(pane => pane.tabs.length > 0));
   const workspaceTabs = useMemo(() => book.pages.map(page => {
     const pane = page.layout.panes.find(item => item.id === page.layout.activePaneId);
     const content = pane?.tabs.find(tab => tab.id === pane.activeTabId)?.content;
-    const title = content && content.kind !== 'tui' ? content.title : undefined;
-    return { id: page.id, title: title || page.title, active: page.id === activePage.id };
+    return {
+      id: page.id,
+      title: formatCompactWorkspaceTabLabel(content, page.title),
+      active: page.id === activePage.id,
+    };
   }), [book.pages, activePage.id]);
+  const homeWorkspaceCards = useMemo(() => book.pages.map((page) => {
+    const pane = page.layout.panes.find((item) => item.id === page.layout.activePaneId);
+    const content = pane?.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
+    const title = formatCompactWorkspaceTabLabel(content, page.title);
+    const boundContents = page.layout.panes
+      .map((item) => item.tabs.find((tab) => tab.id === item.activeTabId)?.content)
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+    const connectionRefs = [...new Set(
+      boundContents
+        .map((item) => item.connectionRef)
+        .filter((ref): ref is string => Boolean(ref)),
+    )];
+    const hostLabels = connectionRefs.map((ref) => (
+      resolveWorkspaceHostByConnectionRef(homeSavedConnections, ref)?.name || ref
+    ));
+    let subtitle = '空白标签';
+    if (boundContents.length > 0) {
+      const hostLabel = hostLabels.join(' / ');
+      if (hostLabel && boundContents.length > 1) {
+        subtitle = `${hostLabel} · ${boundContents.length} 个窗口`;
+      } else if (hostLabel) {
+        subtitle = hostLabel;
+      } else if (boundContents.length > 1) {
+        subtitle = `${boundContents.length} 个窗口`;
+      } else {
+        subtitle = boundContents[0]?.kind === 'tui' ? '终端会话' : '远程窗口';
+      }
+    }
+    return {
+      id: page.id,
+      title,
+      active: page.id === activePage.id,
+      subtitle,
+      thumbnailUrl: workspaceTabThumbnails[page.id]?.dataUrl ?? null,
+    };
+  }), [activePage.id, book.pages, homeSavedConnections, workspaceTabThumbnails]);
   const fileBrowserSessionPortOwner = useFileBrowserSessionPortOwner({
     send: sendMessageRaw,
     subscribe: onFileTransferMessage,
@@ -737,6 +860,17 @@ export function AppContent({
     setPageState,
     auditOpenTabsAgainstRemoteSessions,
   });
+  const fileHubTransport = useMemo(() => createFileHubTransportPort({
+    findConnectedSessionId: (host) =>
+      runtimeRefs.sessionsRef.current.find(
+        (s) => s.state === 'connected' && sessionSemanticOwnersMatch(host, s),
+      )?.id ?? null,
+    prepareHost: handlePrepareStreamHost,
+    getSessionState: (sid) => getSession(sid),
+    subscribeSessionStatus: subscribeSessionStatusSignal,
+    sendMessage: (sessionId, msg) => sendMessageRaw(sessionId, msg),
+    subscribeFileTransferMessages: onFileTransferMessage,
+  }), [getSession, handlePrepareStreamHost, onFileTransferMessage, runtimeRefs.sessionsRef, sendMessageRaw]);
   const { openVerificationSession } = useVerificationSessionOpen();
   openVerificationSessionRef.current = openVerificationSession;
   handleOpenSingleTmuxSessionRef.current = handleOpenSingleTmuxSession;
@@ -832,7 +966,41 @@ export function AppContent({
     const pane = layout.panes.find(item => item.id === layout.activePaneId);
     const target = pane?.tabs.find(tab => tab.id === pane.activeTabId)?.content;
     if (target?.kind === 'tui' && target.sessionId !== terminalActiveSession?.id) handleResumeHomeSession(target.sessionId);
-  });
+    for (const entryPane of layout.panes) {
+      const entryContent = entryPane.tabs.find(tab => tab.id === entryPane.activeTabId)?.content;
+      if (entryContent?.kind !== 'tui') continue;
+      const tuiSession = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === entryContent.sessionId);
+      if (tuiSession && (tuiSession.state === 'closed' || tuiSession.state === 'disconnected' || tuiSession.state === 'error')) {
+        reconnectSession(tuiSession.id);
+      }
+    }
+  }, homeSavedConnections);
+  const workspaceTuiAutoConnectedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!activePage?.layout) {
+      workspaceTuiAutoConnectedRef.current.clear();
+      return;
+    }
+    const activeKeys = new Set<string>();
+    for (const entryPane of activePage.layout.panes) {
+      const entryContent = entryPane.tabs.find(tab => tab.id === entryPane.activeTabId)?.content;
+      if (entryContent?.kind !== 'tui') continue;
+      const key = `${activePage.id}:${entryContent.sessionId}`;
+      activeKeys.add(key);
+      if (workspaceTuiAutoConnectedRef.current.has(key)) continue;
+      const tuiSession = state.sessions.find(candidate => candidate.id === entryContent.sessionId);
+      if (!tuiSession) continue;
+      workspaceTuiAutoConnectedRef.current.add(key);
+      if (tuiSession.state === 'closed' || tuiSession.state === 'disconnected' || tuiSession.state === 'error') {
+        reconnectSession(tuiSession.id);
+      }
+    }
+    for (const key of workspaceTuiAutoConnectedRef.current) {
+      if (!activeKeys.has(key)) {
+        workspaceTuiAutoConnectedRef.current.delete(key);
+      }
+    }
+  }, [activePage?.id, activePage?.layout, reconnectSession, state.sessions]);
   const workspacePickerOpen = Boolean(editor?.pane);
   const sendFocusedTerminalInput = useCallback((sessionId: string, text: string) => {
     const target = terminalTarget(sessionId);
@@ -842,32 +1010,115 @@ export function AppContent({
     const target = terminalTarget(sessionId);
     if (target) handleQuickActionInput(sequence, target);
   }, [handleQuickActionInput, terminalTarget]);
+  const workspaceExistingHostApps = useMemo(() => {
+    const layout = editor?.layout;
+    const editingPaneId = editor?.pane;
+    const otherPanes = (layout?.panes ?? []).filter((pane) => pane.id !== editingPaneId);
+    const hostContents = (host: Host) => {
+      const targetHostKey = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
+      return otherPanes.flatMap((pane) => {
+        const content = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.content;
+        if (!content || content.kind === 'tui') return [];
+        if (resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey) return [];
+        return [content];
+      });
+    };
+    return {
+      hostAppCount: (host: Host) =>
+        hostContents(host).filter((content) => {
+          if (/^(?:app-window:0:display:(?!virtual:)|display:(?!virtual:))/.test(content.targetRef)) return false;
+          if (/^(?:app-window:0:display:virtual:|display:virtual:)/.test(content.targetRef) && !content.adaptedAppRef) {
+            return false;
+          }
+          return true;
+        }).length,
+      hostVirtualDisplayInUse: (host: Host) =>
+        hostContents(host).some((content) => /^(?:app-window:0:display:virtual:|display:virtual:)/.test(content.targetRef)),
+    };
+  }, [editor?.layout, editor?.pane, homeSavedConnections]);
+
   const handleConnectStreamTarget = (
     sessionId: string,
     target: import('./lib/types').RemoteWindowStreamTargetManifest,
     kind: 'stream' | 'host-browser' = 'stream',
     catalog?: import('./lib/types').RemoteWindowStreamTargetManifest[],
+    options?: { routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app' },
   ) => {
     const origin = workspacePickerOriginRef.current;
     if (!origin || origin.workspaceId !== activePage.id || editor?.pane !== origin.paneId) return;
     const session = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === sessionId);
     const host = session && workspaceStreamHost(homeSavedConnections, session);
     if (!host) throw new Error(`Workspace stream session ${sessionId} is no longer available`);
-    edit('bind', { content: workspaceStreamSelection(host.id, target, kind),
-      catalog: catalog?.map(item => workspaceStreamSelection(host.id, item, kind)) });
+    if (options?.routingMode === 'merge-multi-app' && editor?.layout) {
+      const targetHostKey = resolveCanonicalMachineGroupKey(host.id, homeSavedConnections);
+      let unwrappedAny = false;
+      const nextPanes = editor.layout.panes.map((pane) => {
+        if (pane.id === editor.pane) return pane;
+        const nextTabs = pane.tabs.map((tab) => {
+          const content = tab.content;
+          if (!content || content.kind === 'tui' || !content.adaptedAppRef) return tab;
+          if (resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections) !== targetHostKey) return tab;
+          unwrappedAny = true;
+          return {
+            ...tab,
+            content: {
+              kind: content.kind,
+              connectionRef: content.connectionRef,
+              targetRef: content.adaptedAppRef,
+              ...(content.adaptedAppBundleId ? { appBundleId: content.adaptedAppBundleId } : {}),
+              ...(content.adaptedAppOwnerName ? { ownerName: content.adaptedAppOwnerName } : {}),
+              ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}),
+            },
+          };
+        });
+        return { ...pane, tabs: nextTabs };
+      });
+      if (unwrappedAny) {
+        edit('change', { layout: { ...editor.layout, panes: nextPanes } });
+      }
+    }
+    const selection = workspaceStreamSelection(host.id, target, kind, {
+      streamIsolation: options?.routingMode === 'direct-solo-app' ? 'solo' : undefined,
+    });
+    edit('bind', {
+      content: selection,
+      catalog: catalog?.map(item => workspaceStreamSelection(host.id, item, kind)),
+    });
     workspacePickerOriginRef.current = null;
   };
 
   const dismissWorkspacePicker = () => {
     workspacePickerOriginRef.current = null;
     edit('back');
-    if (pageState.kind === 'connection-properties') ensureTerminalPageVisible();
+    if (pageState.kind !== 'terminal' && pageState.kind !== 'stream') ensureTerminalPageVisible();
   };
-  useWorkspaceEditorBack(Boolean(editor), workspacePickerOpen && pageState.kind !== 'connection-properties',
-    pageState.kind === 'connection-properties' ? handleCancelHostForm : dismissWorkspacePicker);
-  const openWorkspacePicker = (paneId: string) => {
+  const exitWorkspace = useCallback(() => {
+    // Capture current frame before unmounting receivers, keeping tabs intact.
+    captureActiveWorkspaceTabThumbnail(activePage.id);
+    setExitedWorkspace(true);
+    handleOpenConnectionsPage();
+  }, [activePage.id, handleOpenConnectionsPage]);
+  const handleCloseWorkspace = useCallback((id: string) => {
+    removeWorkspaceTabThumbnail(id);
+    const closingLast = book.pages.length <= 1 && book.pages[0]?.id === id;
+    workspaceBook.closeWorkspace(id);
+    if (closingLast) {
+      setExitedWorkspace(false);
+      handleOpenConnectionsPage();
+    }
+  }, [book.pages, handleOpenConnectionsPage, workspaceBook.closeWorkspace]);
+  const exitWorkspaceEditor = () => {
+    workspacePickerOriginRef.current = null;
+    discard();
+    exitWorkspace();
+  };
+  const openWorkspacePicker = (paneId: string, layoutOverride?: import('./lib/types').AndroidWorkspaceState) => {
     workspacePickerOriginRef.current = { workspaceId: activePage.id, paneId };
-    edit('choose', { pane: paneId });
+    if (layoutOverride) {
+      edit('choose', { page: { ...activePage, layout: layoutOverride }, pane: paneId });
+    } else {
+      edit('choose', { pane: paneId });
+    }
     ensureTerminalPageVisible();
   };
   useEffect(() => {
@@ -877,17 +1128,37 @@ export function AppContent({
     }
   }, [activePage.id, editor, discard]);
   const selectWorkspace = (id: string) => {
+    if (pageState.kind !== 'connections' && activePage.id !== id) {
+      captureActiveWorkspaceTabThumbnail(activePage.id);
+    }
     workspacePickerOriginRef.current = null;
     discard();
     workspaceBook.selectWorkspace(id);
     ensureTerminalPageVisible();
   };
   const addWorkspace = () => {
+    if (pageState.kind !== 'connections') {
+      captureActiveWorkspaceTabThumbnail(activePage.id);
+    }
     const id = generateWorkspaceId('workspace');
     const pane = `pane-${id}`;
     edit('edit', { page: { id, title: '', layout: {
       activePaneId: pane, panes: [{ id: pane, size: 1, activeTabId: '', tabs: [] }],
     } } });
+    ensureTerminalPageVisible();
+  };
+  const chooseHostFromHome = () => {
+    const id = generateWorkspaceId('workspace');
+    const pane = `pane-${id}`;
+    workspacePickerOriginRef.current = { workspaceId: activePage.id, paneId: pane };
+    edit('choose', {
+      page: {
+        id,
+        title: '',
+        layout: { activePaneId: pane, panes: [{ id: pane, size: 1, activeTabId: '', tabs: [] }] },
+      },
+      pane,
+    });
     ensureTerminalPageVisible();
   };
   const attachTui = (sessionId: string) => {
@@ -902,7 +1173,39 @@ export function AppContent({
     const session = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === sessionId);
     const host = session && workspaceStreamHost(homeSavedConnections, session);
     if (host) rememberPlayingStream(host, target);
-  }, [runtimeRefs.sessionsRef, homeSavedConnections]);
+    thumbnailCaptureCleanupRef.current?.();
+    thumbnailCaptureCleanupRef.current = triggerWorkspaceTabThumbnailCapture(activePage.id);
+  }, [activePage.id, runtimeRefs.sessionsRef, homeSavedConnections]);
+
+  useEffect(() => {
+    if (pageState.kind !== 'terminal' && pageState.kind !== 'stream') {
+      return;
+    }
+    return startWorkspaceTabThumbnailAutoRefresh(activePage.id);
+  }, [activePage.id, pageState.kind]);
+
+  useEffect(() => {
+    publishHarmonyContinuationSnapshot(buildHarmonyContinuationSnapshot({
+      route: pageState.kind,
+      workspaceId: activePage.id,
+      workspace: activePage.layout,
+    }));
+  }, [pageState.kind, activePage.id, activePage.layout]);
+
+  const applyPendingHarmonyContinuation = useCallback(() => {
+    const snapshot = consumeHarmonyContinuationSnapshot();
+    if (!snapshot) return;
+    workspaceBook.restoreWorkspace(snapshot.workspaceId, snapshot.workspace);
+    setExitedWorkspace(false);
+    if (snapshot.route === 'terminal' || snapshot.route === 'stream') {
+      ensureTerminalPageVisible();
+    }
+  }, [ensureTerminalPageVisible, workspaceBook.restoreWorkspace]);
+
+  useEffect(() => {
+    applyPendingHarmonyContinuation();
+    return subscribeNativeForegroundResume(applyPendingHarmonyContinuation);
+  }, [applyPendingHarmonyContinuation]);
 
   const appTheme = useAppThemeCssVars(bridgeSettings.terminalShellSkin, bridgeSettings.raisedControls);
   const appRootStyle = useMemo(() => buildAppRootContainerStyle(appTheme), [appTheme]);
@@ -928,11 +1231,69 @@ export function AppContent({
           <main className="workspace-empty" data-testid="workspace-home">
             <h1>ZTerm</h1>
             {hasWorkspace && <button type="button" className="workspace-primary" onClick={ensureTerminalPageVisible}>恢复上次布局</button>}
-            <button type="button" className={hasWorkspace ? undefined : 'workspace-primary'}
+            <button
+              type="button"
+              data-testid="workspace-home-choose-host"
+              className="workspace-primary"
+              onClick={chooseHostFromHome}
+            >
+              选择主机 / 切换机器
+            </button>
+            <button type="button"
               onClick={() => { if (hasWorkspace) addWorkspace(); else { edit('edit'); ensureTerminalPageVisible(); } }}>＋ 新建标签</button>
-            {hasWorkspace && <WorkspaceTabStrip tabs={workspaceTabs} onSelect={selectWorkspace} onAdd={addWorkspace} />}
+            {hasWorkspace && (
+              <section className="workspace-home-tabs" data-testid="workspace-home-tabs" aria-label="已有标签页">
+                <div className="workspace-home-tabs-heading">{`已有标签页 (${homeWorkspaceCards.length})`}</div>
+                <div className="workspace-home-tab-grid">
+                  {homeWorkspaceCards.map((card) => (
+                    <div
+                      key={card.id}
+                      className="workspace-home-tab-card"
+                      data-testid={`workspace-home-tab-card-${card.id}`}
+                      data-active={card.active ? 'true' : 'false'}
+                    >
+                      <button
+                        type="button"
+                        className="workspace-home-tab-open"
+                        data-testid={`workspace-home-tab-open-${card.id}`}
+                        onClick={() => selectWorkspace(card.id)}
+                      >
+                        <div className="workspace-home-tab-thumb">
+                          {card.thumbnailUrl ? (
+                            <img src={card.thumbnailUrl} alt={`${card.title} 缩略图`} />
+                          ) : (
+                            <span className="workspace-home-tab-placeholder">{card.title}</span>
+                          )}
+                        </div>
+                        <div className="workspace-home-tab-meta">
+                          <div className="workspace-home-tab-title-row">
+                            <span className="workspace-home-tab-title">{card.title}</span>
+                            {card.active ? <span className="workspace-home-tab-badge">当前</span> : null}
+                          </div>
+                          <span className="workspace-home-tab-subtitle">{card.subtitle}</span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        className="workspace-home-tab-close"
+                        data-testid={`workspace-home-tab-close-${card.id}`}
+                        aria-label={`关闭标签 ${card.title}`}
+                        title={`关闭标签 ${card.title}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleCloseWorkspace(card.id);
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
             <label><input type="checkbox" checked={book.autoRestore}
               onChange={event => workspaceBook.setAutoRestore(event.currentTarget.checked)} /> 启动时恢复上次布局</label>
+            <button type="button" data-testid="workspace-home-file-hub" onClick={() => setFileHubOpen(true)}>文件中转站 (T2S Hub)</button>
             <button type="button" aria-label="设置和升级" ref={button => {
               if (button && focusHomeSettings.current) {
                 focusHomeSettings.current = false;
@@ -1061,13 +1422,20 @@ export function AppContent({
 
         {(pageState.kind === 'terminal' || pageState.kind === 'stream' || (workspacePickerOpen && pageState.kind !== 'settings')) && (
           <WorkspaceControlsProvider blocked={Boolean(editor)} onLayout={() => edit('edit')}>
+          <WorkspaceBackController onExit={exitWorkspace}
+            picking={workspacePickerOpen && pageState.kind !== 'connection-properties'}
+            onEditorBack={pageState.kind === 'connection-properties' ? handleCancelHostForm : dismissWorkspacePicker} />
           <WorkspaceControls />
           {editor && <WorkspaceLayoutEditor layout={editor.layout} editingPaneId={editor.pane}
             onLoad={layout => edit('load', { layout })}
             onChange={layout => edit('change', { layout })} onChoose={openWorkspacePicker}
+            onBack={dispatchWorkspaceEditorBack} onExit={exitWorkspaceEditor}
             onCancel={dismissWorkspacePicker} onApply={() => edit('apply')}
             phase={editor.attempt?.phase} notice={editor.notice} error={editor.error}
-            hostName={id => homeSavedConnections.find(host => host.id === id)?.name}
+            hostName={id => resolveWorkspaceHostByConnectionRef(homeSavedConnections, id)?.name}
+            hosts={homeSavedConnections}
+            relayBaseUrl={bridgeSettings.traversalRelay?.relayBaseUrl}
+            relayAccessToken={bridgeSettings.traversalRelay?.accessToken}
             picker={workspacePickerOpen ? <>
               {hostEditor}
               <div hidden={Boolean(hostEditor)} style={{ height: '100%' }}>
@@ -1102,7 +1470,9 @@ export function AppContent({
               }}
               onPrepareStreamHost={handlePrepareStreamHost}
               onRequestStreamTargets={requestRemoteWindowTargets}
+              onCloseStreamTarget={(sessionId, target) => closeRemoteWindowStream(sessionId, 'catalog-close', target.streamTargetId)}
               onConnectStreamTarget={handleConnectStreamTarget}
+              workspaceExistingHostApps={workspaceExistingHostApps}
               onOpenSettings={handleOpenSettingsPage}
               onOpenFileHub={() => setFileHubOpen(true)}
               onOpenClipboardHub={() => setClipboardHubOpen(true)}
@@ -1114,7 +1484,7 @@ export function AppContent({
             </> : null} />}
           {[undefined, ...(editor?.attempt ? [editor.attempt] : [])].map(candidate => (
           <div key={(candidate ? editor?.newTab ?? activePage.id : activePage.id) + '/' + (candidate?.id ?? liveKey)}
-            style={candidate ? { position: 'absolute', inset: 0, opacity: 0, pointerEvents: 'none' } : { height: '100%' }}
+            style={candidate ? { position: 'absolute', inset: 0, opacity: 0.01, zIndex: 0, pointerEvents: 'none' } : { height: '100%' }}
             aria-hidden={Boolean(editor)} inert={Boolean(editor)}>
           <TerminalPage
             workspaceEditing={Boolean(editor)}
@@ -1128,7 +1498,8 @@ export function AppContent({
             onPrepareStreamHost={handlePrepareStreamHost}
             workspaceAutoRestore={book.autoRestore}
             onWorkspaceAutoRestore={workspaceBook.setAutoRestore}
-            onWorkspaceClose={workspaceBook.closeWorkspace}
+            onWorkspaceClose={handleCloseWorkspace}
+            onWorkspaceExit={editor ? undefined : exitWorkspace}
             onWorkspaceStreamPlaying={candidate ? undefined : workspaceBook.confirmTarget}
             workspaceId={candidate ? editor?.newTab ?? activePage.id : activePage.id}
             workspaceLayout={candidate?.layout ?? workspaceBook.activePage.layout}
@@ -1203,10 +1574,15 @@ export function AppContent({
             onUpdateRemoteWindowFocus={updateRemoteWindowFocus}
             onStopRemoteWindowStream={stopRemoteWindowStream}
             onCloseRemoteWindowStream={closeRemoteWindowStream}
+            onUnlockRemoteWindowHost={unlockRemoteWindowHost}
             onSendRemoteWindowInput={sendRemoteWindowInput}
             onResizeRemoteWindowTarget={resizeRemoteWindowTarget}
             onSendRemoteWindowStageControl={(sessionId, type, payload) => {
-              sendMessageRaw(sessionId, { type, payload });
+              try {
+                return sendMessageRaw(sessionId, { type, payload }) !== false;
+              } catch {
+                return false;
+              }
             }}
             quickActions={quickActions}
             shortcutActions={shortcutActions}
@@ -1317,11 +1693,116 @@ export function AppContent({
         onDismissAppDialog={() => setAppDialog(null)}
         permissionChecklist={permissionChecklist}
       />
+      {pendingSuperHubDrop ? (
+        <div
+          data-testid="superhub-drop-choice-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="选择中转站发送去向"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 960,
+            background: 'rgba(6, 10, 18, 0.72)',
+            display: 'grid',
+            placeItems: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            style={{
+              width: 'min(100%, 360px)',
+              borderRadius: 16,
+              border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.16))',
+              background: 'var(--zterm-panel-surface, #111827)',
+              color: 'var(--zterm-panel-text, #f8fafc)',
+              padding: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div style={{ fontSize: 15, fontWeight: 700 }}>
+              {`中转站内容已拖入（共 ${pendingSuperHubDrop.length} 项）`}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 160, overflowY: 'auto' }}>
+              {pendingSuperHubDrop.map((item) => (
+                <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+                  {item.previewUrl ? (
+                    <img src={item.previewUrl} alt={item.label} style={{ width: 28, height: 28, borderRadius: 6, objectFit: 'cover' }} />
+                  ) : (
+                    <span>{item.kind === 'text' ? '📝' : '📄'}</span>
+                  )}
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {hasActiveRemoteWindowDropTarget() ? (
+                <button
+                  type="button"
+                  data-testid="superhub-drop-direct-remote"
+                  onClick={() => {
+                    const items = pendingSuperHubDrop;
+                    const outcome = decideSuperHubDropRoute(hasActiveRemoteWindowDropTarget(), 'direct-remote');
+                    setPendingSuperHubDrop(null);
+                    if (outcome === 'dispatch-remote-paste') {
+                      remoteWindowDirectDropChannel.publish(items);
+                    } else {
+                      setPendingDroppedHubItems(items);
+                      setFileHubOpen(true);
+                    }
+                  }}
+                  style={{ padding: '10px 12px', borderRadius: 10, fontWeight: 700, background: '#2563eb', color: '#fff', border: 'none' }}
+                >
+                  直接发送到当前远端（粘贴 / 直传）
+                </button>
+              ) : null}
+              <button
+                type="button"
+                data-testid="superhub-drop-to-file-hub"
+                onClick={() => {
+                  const items = pendingSuperHubDrop;
+                  const outcome = decideSuperHubDropRoute(hasActiveRemoteWindowDropTarget(), 'file-hub');
+                  setPendingSuperHubDrop(null);
+                  if (outcome === 'stage-file-hub') {
+                    setPendingDroppedHubItems(items);
+                    setFileHubOpen(true);
+                  }
+                }}
+                style={{ padding: '10px 12px', borderRadius: 10, fontWeight: 600 }}
+              >
+                投放到 File Hub（其他机器可拉取）
+              </button>
+              <button
+                type="button"
+                data-testid="superhub-drop-cancel"
+                onClick={() => {
+                  const items = pendingSuperHubDrop;
+                  decideSuperHubDropRoute(hasActiveRemoteWindowDropTarget(), 'cancel');
+                  items.forEach((item) => {
+                    if (item.previewUrl) {
+                      try { URL.revokeObjectURL(item.previewUrl); } catch { /* ignore */ }
+                    }
+                  });
+                  setPendingSuperHubDrop(null);
+                }}
+                style={{ padding: '8px 12px', borderRadius: 10 }}
+              >
+                取消
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       <FileHubDrawer
         open={fileHubOpen}
-        hosts={hosts}
+        hosts={homeSavedConnections}
+        transport={fileHubTransport}
         initialSharedPayload={pendingSharedPayload}
         onConsumeInitialShared={() => setPendingSharedPayload(null)}
+        initialDroppedItems={pendingDroppedHubItems}
+        onConsumeInitialDropped={() => setPendingDroppedHubItems(null)}
         onClose={() => setFileHubOpen(false)}
       />
       <ClipboardHubDrawer

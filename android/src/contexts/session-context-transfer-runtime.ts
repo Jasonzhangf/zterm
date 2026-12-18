@@ -1,3 +1,4 @@
+import { decideRow } from '@zterm/shared';
 import {
   DIRECT_HTTP_TRANSFER_ELIGIBILITY_TABLE,
   DIRECT_HTTP_TRANSFER_RESPONSE_TABLE,
@@ -205,14 +206,11 @@ export function createImagePasteWaiterRuntime(): ImagePasteWaiterRuntime {
       if (targetPending.has(ws)) throw new Error('An image paste is already in progress on this target');
       let failure: Error | undefined;
       let settled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
       let resolve!: () => void;
       let reject!: (error: Error) => void;
       const result = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
       result.catch(() => {});
-      const timer = setTimeout(() => {
-        uncertainTargets.add(ws);
-        pending.settle(new Error(`image paste result timeout after ${timeoutMs}ms`));
-      }, timeoutMs);
       const pending = {
         requestId,
         pasteSent: false,
@@ -220,7 +218,10 @@ export function createImagePasteWaiterRuntime(): ImagePasteWaiterRuntime {
           if (settled) return;
           settled = true;
           failure = error;
-          clearTimeout(timer);
+          if (timer) {
+            clearTimeout(timer);
+            timer = null;
+          }
           if (error) reject(error);
           else resolve();
         },
@@ -232,7 +233,16 @@ export function createImagePasteWaiterRuntime(): ImagePasteWaiterRuntime {
           if (failure) throw failure;
           if (ws.readyState !== WebSocket.OPEN) throw new Error('Image paste target connection closed');
         },
-        markPasteSent() { pending.pasteSent = true; },
+        markPasteSent() {
+          if (settled || pending.pasteSent) return;
+          pending.pasteSent = true;
+          // Start the paste-result timeout only after upload completes and the paste command is sent,
+          // so large photos over high-RTT or slow mobile links do not trip paste timeouts mid-upload.
+          timer = setTimeout(() => {
+            uncertainTargets.add(ws);
+            pending.settle(new Error(`image paste result timeout after ${timeoutMs}ms`));
+          }, timeoutMs);
+        },
         dispose() {
           if (!settled && pending.pasteSent) uncertainTargets.add(ws);
           pending.settle(new Error('image paste disposed'));
@@ -475,8 +485,67 @@ export async function ensureSessionReadyForPasteRuntime(options: {
   throw new Error('Transfer transport did not recover before timeout');
 }
 
-const HTTP_RESUMABLE_CHUNK_BYTES = 2 * 1024 * 1024;
+const HTTP_RESUMABLE_CHUNK_BYTES = 512 * 1024;
 const HTTP_RESUMABLE_MAX_RETRIES = 6;
+const HTTP_STATUS_QUERY_TIMEOUT_MS = 3_000;
+
+// @table:decisions object=FileTransferSession module=android-session-transfer
+const HTTP_TRANSFER_TIMEOUT_POLICY = [
+  {
+    state: 'final-chunk',
+    when: (facts: { isInitialAttempt: boolean; isFinal: boolean }) => facts.isFinal,
+    timeoutMs: 25_000,
+  },
+  {
+    state: 'initial-chunk',
+    when: (facts: { isInitialAttempt: boolean; isFinal: boolean }) => facts.isInitialAttempt,
+    timeoutMs: 10_000,
+  },
+  {
+    state: 'resume-chunk',
+    when: () => true,
+    timeoutMs: 20_000,
+  },
+] as const;
+
+function resolveHttpTransferTimeoutMs(facts: { isInitialAttempt: boolean; isFinal: boolean }): number {
+  return decideRow(HTTP_TRANSFER_TIMEOUT_POLICY, (row) => row.when(facts), 'ordered').timeoutMs;
+}
+
+function isDirectTcpTransferPath(resolvedPath: Session['resolvedPath'] | undefined): boolean {
+  if (!resolvedPath) return true;
+  return resolvedPath === 'lan' || resolvedPath === 'ipv4' || resolvedPath === 'ipv6' || resolvedPath === 'tailscale';
+}
+
+function resolveDirectHttpTransferOrigin(session: Session | null | undefined): string | null {
+  if (!session || typeof fetch !== 'function' || !isDirectTcpTransferPath(session.resolvedPath)) {
+    return null;
+  }
+  const endpoint = session.resolvedEndpoint?.trim();
+  if (endpoint && /^(\[[^\]]+\]|[^:\s]+):\d{1,5}$/.test(endpoint)) {
+    return `http://${endpoint}`;
+  }
+  if (!session.bridgeHost || !Number.isFinite(session.bridgePort) || session.bridgePort <= 0) {
+    return null;
+  }
+  const host = session.bridgeHost.includes(':') && !session.bridgeHost.startsWith('[')
+    ? `[${session.bridgeHost}]`
+    : session.bridgeHost;
+  return `http://${host}:${session.bridgePort}`;
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  if (typeof AbortController !== 'function') {
+    return fetch(url, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function queryHttpUploadReceivedBytes(
   baseOrigin: string,
@@ -489,7 +558,7 @@ async function queryHttpUploadReceivedBytes(
     if (authToken) {
       statusUrl.searchParams.set('token', authToken);
     }
-    const resp = await fetch(statusUrl.toString(), { method: 'GET' });
+    const resp = await fetchWithTimeout(statusUrl.toString(), { method: 'GET' }, HTTP_STATUS_QUERY_TIMEOUT_MS);
     if (!resp.ok) return null;
     const body = await resp.json() as { receivedBytes?: number };
     return typeof body.receivedBytes === 'number' && Number.isFinite(body.receivedBytes) && body.receivedBytes >= 0
@@ -521,10 +590,11 @@ async function tryDirectHttpRemoteTransfer(options: {
       chunkThresholdBytes: HTTP_RESUMABLE_CHUNK_BYTES,
     },
   );
-  if (!eligibility.allowed || !session) {
+  const directOrigin = resolveDirectHttpTransferOrigin(session);
+  const baseOrigin = directOrigin ?? (eligibility.allowed ? `http://${eligibility.formattedHostPort}` : null);
+  if (!baseOrigin || !session) {
     return false;
   }
-  const baseOrigin = `http://${eligibility.formattedHostPort}`;
   const uploadId = `http-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
   const buildUrl = (offset?: number, isFinal?: boolean) => {
@@ -569,24 +639,28 @@ async function tryDirectHttpRemoteTransfer(options: {
     const isFinal = chunkEnd >= totalBytes;
     const body = useChunked ? file.slice(offset, chunkEnd) : file;
     const url = useChunked ? buildUrl(offset, isFinal) : buildUrl();
+    const requestTimeoutMs = resolveHttpTransferTimeoutMs({
+      isInitialAttempt: offset === 0 && retries === 0,
+      isFinal,
+    });
 
     let response: Response;
     try {
-      response = await fetch(url, {
+      response = await fetchWithTimeout(url, {
         method: 'POST',
         body,
-      });
+      }, requestTimeoutMs);
     } catch {
-      // If the very first HTTP request fails before any bytes are persisted on the daemon,
-      // fall back to WebSocket/WebRTC immediately instead of stalling on unreachable LAN/NAT IPs.
-      if (offset === 0 && !useChunked) {
+      // Probe daemon-persisted partial bytes before falling back: large chunks over 5G/VPN
+      // often persist partial bytes before aborting, so resuming from persisted offset avoids slow WS fallback.
+      const persisted = await queryHttpUploadReceivedBytes(baseOrigin, uploadId, session.authToken);
+      if (offset === 0 && retries === 0 && (persisted === null || persisted === 0)) {
         return false;
       }
       retries += 1;
       if (retries > HTTP_RESUMABLE_MAX_RETRIES) {
         return false;
       }
-      const persisted = await queryHttpUploadReceivedBytes(baseOrigin, uploadId, session.authToken);
       if (persisted === null && offset === 0) {
         return false;
       }
@@ -779,22 +853,50 @@ export async function sendImagePasteRuntime(options: {
       sendChunk: async (chunkIndex, dataBase64) => {
         ws = await readSocket();
         let backpressureWaitMs = 0;
-        while (typeof ws.bufferedAmount === 'number' && ws.bufferedAmount > 192 * 1024 && backpressureWaitMs < 400) {
-          await new Promise((resolve) => window.setTimeout(resolve, 20));
-          backpressureWaitMs += 20;
+        while (typeof ws.bufferedAmount === 'number' && ws.bufferedAmount > 256 * 1024 && backpressureWaitMs < 10_000) {
+          await new Promise((resolve) => window.setTimeout(resolve, 25));
+          backpressureWaitMs += 25;
+          ws = await readSocket();
         }
-        ws = await readSocket();
         send(ws, {
           type: 'file-upload-chunk',
           payload: { requestId, chunkIndex, dataBase64 },
         });
       },
       waitForProgress: (minimum) => targetPaste
-        ? Promise.race([uploadAcks.waitForProgress(minimum, 20_000), targetPaste.result])
-        : uploadAcks.waitForProgress(minimum, 20_000),
-      resume: targetLane ? undefined : {
+        ? Promise.race([uploadAcks.waitForProgress(minimum, 45_000), targetPaste.result])
+        : uploadAcks.waitForProgress(minimum, 45_000),
+      resume: targetLane ? {
+        maxAttempts: 6,
+        delayMs: 2_000,
+        shouldResume: () => uploadAcks.getError() === null
+          && Boolean(targetSocket && targetSocket.readyState === WebSocket.OPEN && options.readTargetSocket?.(targetSessionId) === targetSocket),
+        getResumeChunkIndex: () => {
+          if (uploadAcks.getError() !== null) return null;
+          if (!targetSocket || targetSocket.readyState !== WebSocket.OPEN || options.readTargetSocket?.(targetSessionId) !== targetSocket) {
+            return null;
+          }
+          return uploadAcks.getAcknowledgedChunks();
+        },
+        onResume: async () => {
+          ws = await readSocket();
+          send(ws, {
+            type: 'file-upload-start',
+            payload: {
+              requestId,
+              targetDir: 'zterm-paste-staging',
+              fileName: `${requestId}.bin`,
+              fileSize: options.file.size,
+              chunkCount: totalChunks,
+              resume: true,
+              pasteImage: metadata,
+            },
+          });
+        },
+      } : {
         maxAttempts: 8,
         delayMs: 3_000,
+        shouldResume: () => uploadAcks.getError() === null,
         getResumeChunkIndex: () => uploadAcks.getAcknowledgedChunks(),
         onResume: async () => {
           ws = await options.ensureSessionReadyForPaste(targetSessionId);
@@ -819,7 +921,7 @@ export async function sendImagePasteRuntime(options: {
       type: 'file-upload-end',
       payload: { requestId },
     });
-    if (targetPaste) await Promise.race([uploadAcks.waitForComplete(20_000), targetPaste.result]);
+    if (targetPaste) await Promise.race([uploadAcks.waitForComplete(45_000), targetPaste.result]);
     ws = await readSocket();
     // Register before sending: the daemon may answer synchronously.
     const pasteResult = targetPaste?.result ?? options.imagePasteWaiterRuntime.wait(

@@ -32,11 +32,11 @@ export const REMOTE_WINDOW_VIDEO_QUALITY_TIERS = Object.freeze({
 export const REMOTE_WINDOW_VIDEO_BUDGET_MULTIPLIERS = [1, 2, 4] as const;
 export type RemoteWindowVideoBudgetMultiplier =
   (typeof REMOTE_WINDOW_VIDEO_BUDGET_MULTIPLIERS)[number];
-export const REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS = [15, 30, 60] as const;
+export const REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS = [15, 30, 60, 90, 120, 144] as const;
 export type RemoteWindowQualityMaxFrameRate =
   (typeof REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS)[number];
 export const REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS = 0.5;
-export const REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS = 30;
+export const REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS = 45;
 
 export const REMOTE_WINDOW_ZOOM_CAPTURE_ENGAGE_SCALE = 2;
 export const REMOTE_WINDOW_ZOOM_CAPTURE_RELEASE_SCALE = 1.6;
@@ -136,7 +136,7 @@ export interface VideoDegradationRow {
   ) => number;
   readonly fps: number;
   readonly workspaceNetworkFps?: number;
-  readonly useEmergencyResolution?: boolean;
+  readonly resolutionScale: 1 | 0.75 | 0.5;
   readonly resolveFrameAgeMs: (
     cause: RemoteWindowVideoPressureCause,
     pref: RemoteWindowVideoPreference,
@@ -147,101 +147,16 @@ export interface VideoDegradationRow {
 }
 
 export const VIDEO_PRESSURE_DEGRADATION_TABLE: readonly VideoDegradationRow[] = [
-  {
-    level: 4,
-    latencyOnly: true,
-    resolveBitrateBps: () => 250_000,
-    fps: 3,
-    useEmergencyResolution: true,
-    resolveFrameAgeMs: () => 250,
-    overviewCapBps: 80_000,
-    clampOverviewToBase: true,
-    overviewFps: 1,
-  },
-  {
-    level: 3,
-    latencyOnly: true,
-    resolveBitrateBps: () => 600_000,
-    fps: 8,
-    resolveFrameAgeMs: () => 200,
-    overviewCapBps: 100_000,
-    clampOverviewToBase: true,
-    overviewFps: 1,
-  },
-  {
-    level: 2,
-    latencyOnly: true,
-    resolveBitrateBps: (_b, _c, p) => (p === 'smooth' ? 1_000_000 : 3_000_000),
-    fps: 15,
-    resolveFrameAgeMs: (_c, p) => (p === 'smooth' ? 100 : 140),
-    overviewCapBps: 120_000,
-    clampOverviewToBase: true,
-    overviewFps: 1,
-  },
-  {
-    level: 1,
-    latencyOnly: true,
-    resolveBitrateBps: (b) => b,
-    fps: 30,
-    resolveFrameAgeMs: (_c, p) => (p === 'smooth' ? 80 : 120),
-    overviewCapBps: 150_000,
-    clampOverviewToBase: true,
-    overviewFps: 1,
-  },
-  {
-    level: 4,
-    resolveBitrateBps: () => 250_000,
-    fps: 3,
-    useEmergencyResolution: true,
-    resolveFrameAgeMs: () => 250,
-    overviewCapBps: 80_000,
-    overviewFps: 1,
-  },
-  {
-    level: 3,
-    resolveBitrateBps: () => 600_000,
-    fps: 8,
-    resolveFrameAgeMs: () => 200,
-    overviewCapBps: 100_000,
-    overviewFps: 1,
-  },
-  {
-    level: 2,
-    preference: 'smooth',
-    resolveBitrateBps: (_b, c) => (c === 'network' ? 1_000_000 : 1_500_000),
-    fps: 15,
-    resolveFrameAgeMs: (c) => (c === 'network' ? 120 : 100),
-    overviewCapBps: 100_000,
-    overviewFps: 1,
-  },
-  {
-    level: 1,
-    preference: 'smooth',
-    resolveBitrateBps: () => 2_500_000,
-    fps: 30,
-    workspaceNetworkFps: 24,
-    resolveFrameAgeMs: (c) => (c === 'network' ? 100 : 90),
-    overviewCapBps: 150_000,
-    overviewFps: 1,
-  },
-  {
-    level: 2,
-    preference: 'quality',
-    resolveBitrateBps: (_b, c) => (c === 'network' ? 4_000_000 : 5_000_000),
-    fps: 15,
-    resolveFrameAgeMs: () => 180,
-    overviewCapBps: 150_000,
-    overviewFps: 1,
-  },
-  {
-    level: 1,
-    preference: 'quality',
-    resolveBitrateBps: (_b, c) => (c === 'network' ? 6_000_000 : 7_000_000),
-    fps: 24,
-    resolveFrameAgeMs: () => 150,
-    overviewCapBps: 200_000,
-    overviewFps: 2,
-  },
+  { level: 4, latencyOnly: true, resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.5, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 3, latencyOnly: true, resolveBitrateBps: () => 1_500_000, fps: 15, workspaceNetworkFps: 15, resolutionScale: 0.75, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 2, latencyOnly: true, resolveBitrateBps: (_b, _c, p) => (p === 'smooth' ? 1_500_000 : 4_000_000), fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: (_c, p) => (p === 'smooth' ? 120 : 160), overviewCapBps: 120_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 1, latencyOnly: true, resolveBitrateBps: (b) => b, fps: 30, workspaceNetworkFps: 30, resolutionScale: 1, resolveFrameAgeMs: (_c, p) => (p === 'smooth' ? 90 : 140), overviewCapBps: 150_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 4, resolveBitrateBps: () => 600_000, fps: 10, workspaceNetworkFps: 10, resolutionScale: 0.5, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
+  { level: 3, resolveBitrateBps: (_b, _c, p) => (p === 'smooth' ? 1_000_000 : 2_200_000), fps: 15, workspaceNetworkFps: 15, resolutionScale: 0.75, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, overviewFps: 1 },
+  { level: 2, preference: 'smooth', resolveBitrateBps: () => 1_500_000, fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: () => 160, overviewCapBps: 120_000, overviewFps: 1 },
+  { level: 1, preference: 'smooth', resolveBitrateBps: () => 2_500_000, fps: 30, workspaceNetworkFps: 30, resolutionScale: 1, resolveFrameAgeMs: (c) => (c === 'network' ? 100 : 90), overviewCapBps: 150_000, overviewFps: 1 },
+  { level: 2, preference: 'quality', resolveBitrateBps: (_b, c) => (c === 'network' ? 4_000_000 : 5_000_000), fps: 15, workspaceNetworkFps: 15, resolutionScale: 1, resolveFrameAgeMs: () => 160, overviewCapBps: 150_000, overviewFps: 1 },
+  { level: 1, preference: 'quality', resolveBitrateBps: (_b, c) => (c === 'network' ? 6_000_000 : 7_000_000), fps: 30, workspaceNetworkFps: 30, resolutionScale: 1, resolveFrameAgeMs: () => 140, overviewCapBps: 200_000, overviewFps: 2 },
 ];
 
 export function finiteNumber(value: number | null | undefined): number | null {

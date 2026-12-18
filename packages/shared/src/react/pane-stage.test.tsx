@@ -81,6 +81,83 @@ describe('PaneStage public consumer', () => {
     expect(frame('a')).toBe(original);
     expect(frame('a').style.width).toBe('800px');
   });
+  it('renders a horizontally scrollable 3-visible thumbnail rail above the primary pane when >4 slots are provided', () => {
+    width = 390; height = 780;
+    const ten = Array.from({ length: 10 }, (_, idx) => ({
+      ...slots[0]!,
+      id: `p${idx + 1}`,
+      title: `Pane ${idx + 1}`,
+      isActive: idx === 0,
+      render: () => <span>{`Pane ${idx + 1}`}</span>,
+    }));
+    const view = render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={ten} />);
+    const originalP1 = frame('p1');
+    const originalP8 = frame('p8');
+    const rail = screen.getByTestId('pane-stage-preview-rail');
+    const track = screen.getByTestId('pane-stage-preview-track');
+    expect(rail.style.overflowX).toBe('auto');
+    expect(parseFloat(rail.style.width)).toBe(390);
+    // 9 previews at 3-per-viewport size -> track width ~3x viewport width
+    expect(parseFloat(track.style.width)).toBeGreaterThan(390 * 2.5);
+    const thumbWidth = parseFloat(frame('p2').style.width);
+    expect(thumbWidth).toBeCloseTo((390 + 4) / 3 - 4, 1);
+    expect(parseFloat(frame('p1').style.width)).toBe(390);
+
+    view.rerender(
+      <PaneStage
+        platform="phone"
+        splitVisible
+        quadLayout="bottom"
+        slots={ten.map(slot => ({ ...slot, isActive: slot.id === 'p8' }))}
+      />,
+    );
+    expect(frame('p8')).toBe(originalP8);
+    expect(frame('p1')).toBe(originalP1);
+    expect(parseFloat(frame('p8').style.width)).toBe(390);
+    expect(parseFloat(frame('p1').style.width)).toBeCloseTo(thumbWidth, 1);
+  });
+  it('keeps stateful remote preview panes mounted across repeated promotions and supports pointer rail scroll', () => {
+    width = 390; height = 780;
+    const mounts = vi.fn();
+    const unmounts = vi.fn();
+    function StatefulPane({ id }: { id: string }) {
+      useEffect(() => {
+        mounts(id);
+        return () => unmounts(id);
+      }, [id]);
+      return <span data-testid={`live-${id}`}>{id}</span>;
+    }
+    const makeSlots = (activeId: string) => Array.from({ length: 5 }, (_, idx) => {
+      const id = `p${idx + 1}`;
+      return {
+        ...slots[0]!,
+        id,
+        mountKey: id === 'p5' ? 'host:remote-b' : id,
+        isActive: id === activeId,
+        render: () => <StatefulPane id={id} />,
+      };
+    });
+    const view = render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={makeSlots('p1')} />);
+    expect(mounts).toHaveBeenCalledTimes(5);
+    expect(unmounts).not.toHaveBeenCalled();
+
+    // Pointer-drag scrollable preview rail shifts offscreen tile p5 into view and clips scrolled-out tiles.
+    const rail = screen.getByTestId('pane-stage-preview-rail');
+    const p2 = frame('p2');
+    expect(frame('p5').style.visibility).toBe('hidden');
+    pointer(p2, 'pointerdown', 60, 40, 41);
+    pointer(window as unknown as Element, 'pointermove', -90, 40, 41);
+    pointer(window as unknown as Element, 'pointerup', -90, 40, 41);
+    expect(rail.scrollLeft).toBeGreaterThan(0);
+    expect(frame('p5').style.visibility).not.toBe('hidden');
+    expect(frame('p2').style.clipPath).toContain('inset(');
+
+    for (const activeId of ['p5', 'p2', 'p5', 'p1']) {
+      view.rerender(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={makeSlots(activeId)} />);
+    }
+    expect(mounts).toHaveBeenCalledTimes(5);
+    expect(unmounts).not.toHaveBeenCalled();
+  });
   it.each([[800, 600], [320, 240], [740, 360]])('uses the same reserved touch-safe divider and geometry across profiles at %s × %s', (w, h) => {
     width = w; height = h;
     const view = render(<PaneStage platform="phone" splitVisible slots={slots} splitTree={tree} />);
@@ -296,5 +373,82 @@ describe('PaneStage public consumer', () => {
     view.unmount();
     expect(release).toHaveBeenCalledWith(1);
     expect(change).toHaveBeenLastCalledWith('root', .4);
+  });
+  it('supports leftmost and rightmost overscroll pull gestures on preview thumbnails to add windows', () => {
+    width = 390; height = 780;
+    const four = ['a', 'b', 'c', 'd'].map(id => ({ ...slots[0]!, id, isActive: id === 'a', render: () => <span>{id}</span> }));
+    const onAdd = vi.fn();
+    render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four} onPreviewRailAdd={onAdd} />);
+    const thumbB = frame('b');
+    pointer(thumbB, 'pointerdown', 60, 40, 11);
+    pointer(window as unknown as Element, 'pointermove', 190, 40, 11);
+    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.edge).toBe('start');
+    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.armed).toBe('true');
+    pointer(window as unknown as Element, 'pointerup', 190, 40, 11);
+    expect(onAdd).toHaveBeenCalledWith('start');
+
+    const thumbD = frame('d');
+    pointer(thumbD, 'pointerdown', 320, 40, 12);
+    pointer(window as unknown as Element, 'pointermove', 190, 40, 12);
+    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.edge).toBe('end');
+    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.armed).toBe('true');
+    pointer(window as unknown as Element, 'pointerup', 190, 40, 12);
+    expect(onAdd).toHaveBeenCalledWith('end');
+  });
+  it('supports vertical top and bottom overscroll pull gestures on quadLayout="left" preview thumbnails and sets pan-x touchAction', () => {
+    width = 390; height = 780;
+    const four = ['a', 'b', 'c', 'd'].map(id => ({ ...slots[0]!, id, isActive: id === 'a', render: () => <span>{id}</span> }));
+    const onAdd = vi.fn();
+    render(<PaneStage platform="phone" splitVisible quadLayout="left" slots={four} onPreviewRailAdd={onAdd} />);
+    const thumbB = frame('b');
+    expect(thumbB.style.touchAction).toBe('pan-x');
+    pointer(thumbB, 'pointerdown', 340, 40, 31);
+    pointer(window as unknown as Element, 'pointermove', 340, 120, 31);
+    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.edge).toBe('start');
+    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.armed).toBe('true');
+    pointer(window as unknown as Element, 'pointerup', 340, 120, 31);
+    expect(onAdd).toHaveBeenCalledWith('start');
+
+    const thumbD = frame('d');
+    pointer(thumbD, 'pointerdown', 340, 620, 32);
+    pointer(window as unknown as Element, 'pointermove', 340, 540, 32);
+    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.edge).toBe('end');
+    expect(screen.getByTestId('preview-rail-overscroll-indicator').dataset.armed).toBe('true');
+    pointer(window as unknown as Element, 'pointerup', 340, 540, 32);
+    expect(onAdd).toHaveBeenCalledWith('end');
+  });
+  it('supports long-press drag reordering of top preview thumbnails without promoting the tile', () => {
+    vi.useFakeTimers();
+    width = 390; height = 780;
+    const four = ['a', 'b', 'c', 'd'].map(id => ({ ...slots[0]!, id, isActive: id === 'a', render: () => <span>{id}</span> }));
+    const onReorder = vi.fn();
+    const onAdd = vi.fn();
+    render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four} onPreviewRailAdd={onAdd} onPreviewRailReorder={onReorder} />);
+    const thumbB = frame('b');
+    pointer(thumbB, 'pointerdown', 60, 40, 21);
+    act(() => { vi.advanceTimersByTime(420); });
+    pointer(window as unknown as Element, 'pointermove', 320, 40, 21);
+    pointer(window as unknown as Element, 'pointerup', 320, 40, 21);
+    expect(onReorder).toHaveBeenCalledWith('b', 'd');
+    expect(onAdd).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+  it('reports only visible preview pane IDs for scrollable strips so off-screen streams can throttle', () => {
+    width = 390; height = 780;
+    const six = Array.from({ length: 6 }, (_, idx) => ({
+      ...slots[0]!,
+      id: `p${idx + 1}`,
+      isActive: idx === 0,
+      render: () => <span>{`p${idx + 1}`}</span>,
+    }));
+    const onVisible = vi.fn();
+    render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={six} onVisiblePreviewPanesChange={onVisible} />);
+    const latest = onVisible.mock.calls.at(-1)?.[0] as ReadonlySet<string>;
+    expect(latest.has('p1')).toBe(true);
+    expect(latest.has('p2')).toBe(true);
+    expect(latest.has('p3')).toBe(true);
+    expect(latest.has('p4')).toBe(true);
+    expect(latest.has('p5')).toBe(false);
+    expect(latest.has('p6')).toBe(false);
   });
 });

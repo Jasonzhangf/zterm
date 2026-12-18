@@ -55,6 +55,25 @@ describe('client.daemon_connection interface', () => {
     );
   });
 
+  it('routes target-lane raw messages over terminalSocket even when TUI channel socket is null', () => {
+    const terminalSocket = { readyState: WebSocket.OPEN };
+    const sendSocketPayload = vi.fn();
+    const connection = createClientDaemonConnection({
+      readSessionTransportResource: () => createResource(null, {
+        terminalSocket,
+        channel: { channelId: 'channel:stream-control', state: 'open' },
+      }),
+      sendSocketPayload,
+    });
+
+    const msg = {
+      type: 'remote-window-move-app-to-display-request',
+      payload: { requestId: 'move-1', streamId: 's1', targetPid: 123, targetWindowId: 456, fullscreen: true },
+    };
+    expect(connection.sendSessionRaw('session-1', msg)).toBe(true);
+    expect(sendSocketPayload).toHaveBeenCalledWith('session-1', terminalSocket, JSON.stringify(msg));
+  });
+
   it('reuses an open target socket while the mux channel is opening', () => {
     const targetSocket = { readyState: WebSocket.OPEN };
     const connection = createClientDaemonConnection({

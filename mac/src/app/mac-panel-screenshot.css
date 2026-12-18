@@ -12,6 +12,10 @@
   gap: 4px;
 }
 
+.mac-terminal-surface:has(.mac-remote-stage) > .mac-shot-menu {
+  right: 74px;
+}
+
 .mac-shot-card {
   display: flex;
   flex-wrap: wrap;
@@ -19,11 +23,11 @@
   gap: 6px;
   padding: 7px;
   max-width: min(520px, 95%);
-  border: 1px solid rgb(56 189 248 / 45%);
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 36%, transparent);
   border-radius: 8px;
-  background: #0f172a;
-  color: #e0f2fe;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+  background: var(--shell-panelSurface);
+  color: var(--shell-panelText);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--shell-panelText) 20%, transparent);
   font-size: 12px;
   overflow-wrap: anywhere;
 }

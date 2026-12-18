@@ -10,6 +10,7 @@ export const FILE_TRANSFER_UPLOAD_RESUME_RETRY_DELAY_MS = 3000;
 export interface UploadResumePolicy {
   maxAttempts: number;
   delayMs: number;
+  shouldResume?: (error: unknown) => boolean;
   getResumeChunkIndex: () => number | null;
   onResume?: (resumeChunkIndex: number) => void | Promise<void>;
 }
@@ -56,7 +57,7 @@ export async function sendBoundedFileUploadChunks<TChunk>(
       return;
     } catch (error) {
       const resume = options.resume;
-      if (!resume) {
+      if (!resume || resume.shouldResume?.(error) === false) {
         throw error;
       }
       resumeAttempts += 1;

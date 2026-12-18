@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const MAX_BUFFER_SYNC_BYTES: usize = 128_000;
+const MAX_BUFFER_SYNC_BYTES: usize = 48_000;
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -301,7 +301,12 @@ impl MuxConnectionState {
             .get("existingOnly")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        let cols = payload.get("cols").and_then(|v| v.as_u64()).unwrap_or(80) as u16;
+        let explicit_cols = payload
+            .get("cols")
+            .and_then(|v| v.as_u64())
+            .filter(|&c| c >= 20)
+            .map(|c| c as u16);
+        let cols = explicit_cols.unwrap_or(80);
         let rows = payload.get("rows").and_then(|v| v.as_u64()).unwrap_or(24) as u16;
         let width_mode = payload
             .get("widthMode")
@@ -337,9 +342,11 @@ impl MuxConnectionState {
             requested_name
         };
 
-        if width_mode == "adaptive-phone" {
-            let holder = format!("{}:{}", self.transport_id, channel_id);
-            self.pty.acquire_adaptive_width(&target_session, &holder, cols, rows);
+        if width_mode == "adaptive-phone" && body_subscribed {
+            if let Some(adaptive_cols) = explicit_cols {
+                let holder = format!("{}:{}", self.transport_id, channel_id);
+                self.pty.acquire_adaptive_width(&target_session, &holder, adaptive_cols, rows);
+            }
         }
         self.pty.watch_session(&target_session);
 
@@ -477,14 +484,23 @@ impl MuxConnectionState {
                 }]
             }
             "resize" => {
-                let cols = inner_payload.get("cols").and_then(|v| v.as_u64()).unwrap_or(80) as u16;
+                let explicit_cols = inner_payload
+                    .get("cols")
+                    .and_then(|v| v.as_u64())
+                    .filter(|&c| c >= 20)
+                    .map(|c| c as u16);
                 let rows = inner_payload.get("rows").and_then(|v| v.as_u64()).unwrap_or(24) as u16;
                 let width_mode = inner_payload
                     .get("widthMode")
                     .and_then(|v| v.as_str())
                     .unwrap_or("adaptive-phone");
+                let holder = format!("{}:{}", self.transport_id, channel_id);
                 if width_mode == "adaptive-phone" {
-                    let _ = self.pty.resize(&session_name, cols, rows);
+                    if let Some(cols) = explicit_cols {
+                        self.pty.acquire_adaptive_width(&session_name, &holder, cols, rows);
+                    }
+                } else {
+                    self.pty.release_adaptive_width(&session_name, &holder);
                 }
                 vec![]
             }
@@ -496,37 +512,22 @@ impl MuxConnectionState {
                 if let Some(att) = self.channels.get_mut(&channel_id) {
                     att.body_subscribed = subscribed;
                 }
+                if !subscribed {
+                    let holder = format!("{}:{}", self.transport_id, channel_id);
+                    self.pty.release_adaptive_width(&session_name, &holder);
+                }
                 if subscribed {
                     if let Some((_, snap)) = self.pty.snapshot(&session_name, None) {
-                        return self.build_buffer_sync_frames(&channel_id, &snap);
+                        let mut frames = vec![self.build_buffer_head_frame(&channel_id, &session_name, &snap)];
+                        frames.extend(self.build_buffer_sync_frames(&channel_id, &snap));
+                        return frames;
                     }
                 }
                 vec![]
             }
             "buffer-head-request" => {
                 if let Some((_, snap)) = self.pty.snapshot(&session_name, None) {
-                    return vec![OutboundFrame {
-                        bulk: false,
-                        text: json!({
-                            "type": "mux-channel-message",
-                            "payload": {
-                                "channelId": channel_id,
-                                "message": {
-                                    "type": "buffer-head",
-                                    "payload": {
-                                        "sessionId": session_name,
-                                        "revision": snap.revision,
-                                        "latestEndIndex": snap.end_index,
-                                        "availableStartIndex": snap.available_start_index,
-                                        "availableEndIndex": snap.available_end_index,
-                                        "cursorKeysApp": snap.cursor_keys_app,
-                                        "cursor": snap.cursor,
-                                    }
-                                }
-                            }
-                        })
-                        .to_string(),
-                    }];
+                    return vec![self.build_buffer_head_frame(&channel_id, &session_name, &snap)];
                 }
                 vec![]
             }
@@ -558,6 +559,36 @@ impl MuxConnectionState {
         out
     }
 
+    fn build_buffer_head_frame(
+        &self,
+        channel_id: &str,
+        session_name: &str,
+        snap: &crate::operators::pty::BufferSnapshot,
+    ) -> OutboundFrame {
+        OutboundFrame {
+            bulk: false,
+            text: json!({
+                "type": "mux-channel-message",
+                "payload": {
+                    "channelId": channel_id,
+                    "message": {
+                        "type": "buffer-head",
+                        "payload": {
+                            "sessionId": session_name,
+                            "revision": snap.revision,
+                            "latestEndIndex": snap.end_index,
+                            "availableStartIndex": snap.available_start_index,
+                            "availableEndIndex": snap.available_end_index,
+                            "cursorKeysApp": snap.cursor_keys_app,
+                            "cursor": snap.cursor,
+                        }
+                    }
+                }
+            })
+            .to_string(),
+        }
+    }
+
     fn build_buffer_sync_frames(
         &self,
         channel_id: &str,
@@ -566,7 +597,7 @@ impl MuxConnectionState {
         let now = now_ms();
         let frame_start = snap.start_index;
         let frame_end = snap.end_index;
-        let payload = json!({
+        let single_payload = json!({
             "type": "buffer-sync",
             "payload": {
                 "revision": snap.revision,
@@ -587,23 +618,41 @@ impl MuxConnectionState {
                 "lines": snap.lines,
             }
         });
-        let text = json!({
+        let single_text = json!({
             "type": "mux-channel-message",
-            "payload": { "channelId": channel_id, "message": payload }
+            "payload": { "channelId": channel_id, "message": single_payload }
         })
         .to_string();
-        if text.len() <= MAX_BUFFER_SYNC_BYTES || snap.lines.len() <= 1 {
-            return vec![OutboundFrame { bulk: true, text }];
+        if single_text.len() <= MAX_BUFFER_SYNC_BYTES || snap.lines.len() <= 1 {
+            return vec![OutboundFrame { bulk: true, text: single_text }];
         }
 
-        // Split lines into 2+ chunks if a single buffer-sync exceeds 128 KB
-        let mid = snap.lines.len() / 2;
-        let chunks = [&snap.lines[..mid], &snap.lines[mid..]];
-        let count = chunks.len();
-        chunks
-            .iter()
+        // Partition contiguous lines into N chunks each staying <= MAX_BUFFER_SYNC_BYTES.
+        let envelope_budget = 512usize;
+        let max_lines_bytes = MAX_BUFFER_SYNC_BYTES.saturating_sub(envelope_budget).max(1024);
+        let mut ranges: Vec<(usize, usize)> = Vec::new();
+        let mut start = 0usize;
+        let mut acc_bytes = 0usize;
+        for (idx, line) in snap.lines.iter().enumerate() {
+            let line_bytes = serde_json::to_string(line).map(|s| s.len() + 1).unwrap_or(128);
+            if idx > start && acc_bytes + line_bytes > max_lines_bytes {
+                ranges.push((start, idx));
+                start = idx;
+                acc_bytes = line_bytes;
+            } else {
+                acc_bytes += line_bytes;
+            }
+        }
+        if start < snap.lines.len() {
+            ranges.push((start, snap.lines.len()));
+        }
+
+        let count = ranges.len();
+        ranges
+            .into_iter()
             .enumerate()
-            .map(|(idx, slice)| {
+            .map(|(chunk_idx, (lo, hi))| {
+                let slice = &snap.lines[lo..hi];
                 let s = slice.first().map(|l| l.i).unwrap_or(frame_start);
                 let e = slice.last().map(|l| l.i + 1).unwrap_or(frame_end);
                 let msg = json!({
@@ -614,7 +663,7 @@ impl MuxConnectionState {
                         "endIndex": e,
                         "frameStartIndex": frame_start,
                         "frameEndIndex": frame_end,
-                        "frameChunkIndex": idx,
+                        "frameChunkIndex": chunk_idx,
                         "frameChunkCount": count,
                         "generatedAt": now,
                         "requestSentAt": now,
@@ -670,5 +719,57 @@ mod tests {
         let sessions = mux.handle_text(r#"{"type":"mux-target-message","payload":{"requestId":"r1","message":{"type":"list-sessions"}}}"#);
         assert_eq!(sessions.len(), 2);
         assert!(sessions[0].text.contains("main"));
+
+        let opened = mux.handle_text(r#"{"type":"mux-channel-open","payload":{"channelId":"c1","sessionName":"main","cols":52,"rows":24,"widthMode":"adaptive-phone","bodySubscribed":true}}"#);
+        assert!(opened.iter().any(|f| f.text.contains("mux-channel-opened")));
+        let resized = mux.handle_text(r#"{"type":"mux-channel-message","payload":{"channelId":"c1","message":{"type":"resize","payload":{"cols":60,"rows":30,"widthMode":"adaptive-phone"}}}}"#);
+        assert!(resized.is_empty());
+        let released = mux.handle_text(r#"{"type":"mux-channel-message","payload":{"channelId":"c1","message":{"type":"resize","payload":{"widthMode":"mirror-fixed"}}}}"#);
+        assert!(released.is_empty());
+        let paused = mux.handle_text(r#"{"type":"mux-channel-message","payload":{"channelId":"c1","message":{"type":"body-subscription","payload":{"subscribed":false}}}}"#);
+        assert!(paused.is_empty());
+    }
+
+    #[test]
+    fn splits_oversized_buffer_sync_into_contiguous_48k_chunks() {
+        let pty = Arc::new(PtyManager::new().expect("pty"));
+        let mux = MuxConnectionState::new("test-host".to_string(), pty);
+        let lines = (0..180usize)
+            .map(|idx| crate::operators::pty::CompactIndexedLine {
+                i: idx,
+                t: "中".repeat(250),
+                w: vec![2; 250],
+                s: vec![(0, 500, crate::operators::ansi::encode_truecolor(120, 180, 240), 256, 1)],
+            })
+            .collect();
+        let snap = crate::operators::pty::BufferSnapshot {
+            revision: 7,
+            start_index: 0,
+            end_index: 180,
+            available_start_index: 0,
+            available_end_index: 180,
+            cols: 500,
+            rows: 40,
+            cursor_keys_app: false,
+            cursor: crate::operators::pty::CursorState {
+                row_index: 39,
+                col: 0,
+                visible: true,
+            },
+            lines,
+        };
+        let frames = mux.build_buffer_sync_frames("c1", &snap);
+        assert!(frames.len() > 2, "expected > 2 chunks, got {}", frames.len());
+        let mut covered_start = 0usize;
+        for (idx, frame) in frames.iter().enumerate() {
+            assert!(frame.text.len() <= MAX_BUFFER_SYNC_BYTES + 1024);
+            let parsed: Value = serde_json::from_str(&frame.text).unwrap();
+            let payload = &parsed["payload"]["message"]["payload"];
+            assert_eq!(payload["frameChunkIndex"].as_u64(), Some(idx as u64));
+            assert_eq!(payload["frameChunkCount"].as_u64(), Some(frames.len() as u64));
+            assert_eq!(payload["startIndex"].as_u64(), Some(covered_start as u64));
+            covered_start = payload["endIndex"].as_u64().unwrap() as usize;
+        }
+        assert_eq!(covered_start, 180);
     }
 }

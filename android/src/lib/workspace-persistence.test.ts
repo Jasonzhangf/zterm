@@ -224,4 +224,125 @@ describe('workspace-persistence', () => {
 
     expect(readPersistedWorkspaceBook()).toMatchObject(book);
   });
+
+  it('persists up to 16 quad panes and supports rename, delete, and sync bindings', async () => {
+    const {
+      deleteWorkspaceLayout,
+      readWorkspaceLayoutSyncBindings,
+      renameWorkspaceLayout,
+      upsertWorkspaceLayoutSyncBinding,
+    } = await import('./workspace-persistence');
+    const tenLayout = {
+      activePaneId: 'pane-1',
+      quadLayout: 'bottom' as const,
+      panes: Array.from({ length: 10 }, (_, idx) => ({
+        id: `pane-${idx + 1}`,
+        size: 0.1,
+        activeTabId: `tab-${idx + 1}`,
+        tabs: [
+          {
+            id: `tab-${idx + 1}`,
+            sessionId: `tab-${idx + 1}`,
+            content: {
+              kind: 'stream' as const,
+              connectionRef: 'host-1',
+              targetRef: `app-${idx + 1}`,
+              title: `App ${idx + 1}`,
+            },
+          },
+        ],
+      })),
+    };
+    saveWorkspaceLayout('Ten Windows', tenLayout);
+    upsertWorkspaceLayoutSyncBinding('Ten Windows', {
+      cloudId: 'cloud-10',
+      lastSyncedVersion: 1,
+      lastSyncedHash: 'hash-1',
+      syncedAt: 1000,
+    });
+    expect(loadWorkspaceLayout('Ten Windows')?.panes).toHaveLength(10);
+
+    renameWorkspaceLayout('Ten Windows', 'Ten Windows v2');
+    expect(loadWorkspaceLayout('Ten Windows')).toBeNull();
+    expect(loadWorkspaceLayout('Ten Windows v2')?.panes).toHaveLength(10);
+    expect(readWorkspaceLayoutSyncBindings()['Ten Windows v2']?.cloudId).toBe('cloud-10');
+
+    expect(deleteWorkspaceLayout('Ten Windows v2')).toBe(true);
+    expect(listWorkspaceLayouts()).toEqual([]);
+    expect(readWorkspaceLayoutSyncBindings()['Ten Windows v2']).toBeUndefined();
+  });
+
+  it('resolves legacy IP and canonical daemon refs across table tiers without ambiguous fallback', async () => {
+    const { resolveWorkspaceHostByConnectionRef } = await import('./workspace-persistence');
+    const hosts = [
+      {
+        id: 'relay-device:mac-studio:mac-studio',
+        createdAt: 1,
+        name: 'Mac Studio',
+        bridgeHost: '192.168.0.3',
+        bridgePort: 3333,
+        daemonHostId: 'mac-studio',
+        relayDeviceId: 'mac-studio-dev',
+        tailscaleHost: '100.66.1.82',
+        sessionName: 'main',
+        authType: 'password' as const,
+        tags: [],
+        pinned: false,
+      },
+      {
+        id: 'dup-1',
+        createdAt: 2,
+        name: 'Dup 1',
+        bridgeHost: '10.0.0.5',
+        bridgePort: 3333,
+        sessionName: 's1',
+        authType: 'password' as const,
+        tags: [],
+        pinned: false,
+      },
+      {
+        id: 'dup-2',
+        createdAt: 3,
+        name: 'Dup 2',
+        bridgeHost: '10.0.0.5',
+        bridgePort: 3333,
+        sessionName: 's2',
+        authType: 'password' as const,
+        tags: [],
+        pinned: false,
+      },
+    ];
+    expect(resolveWorkspaceHostByConnectionRef(hosts, 'relay-device:mac-studio:mac-studio')?.id).toBe('relay-device:mac-studio:mac-studio');
+    expect(resolveWorkspaceHostByConnectionRef(hosts, 'mac-studio')?.id).toBe('relay-device:mac-studio:mac-studio');
+    expect(resolveWorkspaceHostByConnectionRef(hosts, 'mac-studio-dev')?.id).toBe('relay-device:mac-studio:mac-studio');
+    expect(resolveWorkspaceHostByConnectionRef(hosts, '100.66.1.82')?.id).toBe('relay-device:mac-studio:mac-studio');
+    expect(resolveWorkspaceHostByConnectionRef(hosts, '192.168.0.3:3333')?.id).toBe('relay-device:mac-studio:mac-studio');
+    expect(resolveWorkspaceHostByConnectionRef(hosts, '10.0.0.5')).toBeUndefined();
+    expect(resolveWorkspaceHostByConnectionRef(hosts, 'dup-2')?.id).toBe('dup-2');
+    expect(resolveWorkspaceHostByConnectionRef([{
+      id: 'bridge-preset:local-mac',
+      createdAt: 4,
+      name: 'Mac Studio',
+      bridgeHost: '192.168.0.3',
+      bridgePort: 3333,
+      daemonHostId: 'mac-studio',
+      sessionName: '',
+      authType: 'password' as const,
+      tags: [],
+      pinned: false,
+    }], 'relay-device:mac-studio:mac-studio')?.id).toBe('bridge-preset:local-mac');
+    expect(resolveWorkspaceHostByConnectionRef([{
+      id: 'relay-device:dev-1:mac-studio',
+      createdAt: 5,
+      name: 'Mac Studio',
+      bridgeHost: '',
+      bridgePort: 3333,
+      daemonHostId: 'mac-studio',
+      tailscaleHost: '100.66.1.82',
+      sessionName: '',
+      authType: 'password' as const,
+      tags: [],
+      pinned: false,
+    }], 'bridge-preset:100.66.1.82:3333')?.id).toBe('relay-device:dev-1:mac-studio');
+  });
 });

@@ -19,6 +19,7 @@ export interface TerminalCornerActionsProps {
   hasZoomedPane: boolean;
   onOpenSessionDrawer: () => void;
   landscape: boolean;
+  hideTopCorners?: boolean;
   onOpenTargetPicker: () => void;
   onOpenTabManager: () => void;
   onOpenConnections: () => void;
@@ -40,6 +41,7 @@ export function TerminalCornerActions({
   hasZoomedPane,
   onOpenSessionDrawer,
   landscape,
+  hideTopCorners = false,
   onOpenTargetPicker,
   onOpenTabManager,
   onOpenConnections,
@@ -121,7 +123,9 @@ export function TerminalCornerActions({
       data-testid="terminal-corner-actions"
       style={{ position: 'absolute', inset: 0, bottom: bottomOffsetPx, zIndex: 30, pointerEvents: 'none' }}
     >
-      {(Object.keys(CORNER_POSITION) as Corner[]).map((corner) => (
+      {(Object.keys(CORNER_POSITION) as Corner[])
+        .filter((corner) => !hideTopCorners || (corner !== 'top-left' && corner !== 'top-right'))
+        .map((corner) => (
         <div
           key={corner}
           data-terminal-corner-control="true"

@@ -1,7 +1,9 @@
 use crate::encoder_pool::{
-    classify_encoding_tier, host_max_encoders, reconcile_shared_encoder,
-    release_stream_owner, schedule_desktop_stage_release_if_unused, ActiveStreamOwner, AppState,
-    EncoderKey, EncodingDemand, ReservationError, MIN_ENCODER_BITRATE_BPS, STAGE_ATLAS_PID,
+    classify_encoder_quality_lane, classify_encoding_tier, host_max_encoders,
+    publish_audio_pcm_to_subscribers, reconcile_shared_encoder, release_stream_owner,
+    schedule_desktop_stage_release_if_unused, ActiveStreamOwner, AppState, AudioSubscriberEntry,
+    AudioSubscriptionGuard, EncoderKey, EncoderQualityLane, EncodingDemand, ReservationError,
+    MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS, STAGE_ATLAS_PID,
 };
 use crate::input_dispatch::handle_remote_input_envelope;
 use crate::virtual_stage::DesktopStageManager;
@@ -19,20 +21,30 @@ use zterm_protocol::{
     RemoteWindowStreamOfferPayload, RemoteWindowStreamRtcDescription,
     RemoteWindowStreamStartRequestV2Payload, RemoteWindowStreamTransportInfo, RemoteWindowVideoTarget,
 };
-use zterm_webrtc::{has_udp_media_turn, RTCPeerConnectionState, WebRtcEvent, WebRtcStreamSession};
+use zterm_webrtc::{
+    has_udp_media_turn, RTCPeerConnectionState, VideoQualityPreference, WebRtcEvent,
+    WebRtcStreamSession,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CaptureSource {
     Desktop,
     Display(u32),
     VirtualDisplay(u32, u32),
+    AutoLaunchBrowser,
     Window { pid: i32, id: u32 },
 }
+
+// The catalog publishes display:<id>, browser:auto, or an app's numeric window ID.
 fn capture_source(target: &RemoteWindowVideoTarget) -> Option<CaptureSource> {
     if target.window_id.starts_with("display:virtual:") {
         if target.pid != 0 || target.app_bundle_id.as_deref() != Some("com.zterm.virtual-display") {
             return None;
         }
         return parse_virtual_display_id(&target.window_id).map(|(w, h)| CaptureSource::VirtualDisplay(w, h));
+    }
+    if target.window_id == crate::browser_launch::AUTO_LAUNCH_BROWSER_WINDOW_ID {
+        return (target.pid == 0).then_some(CaptureSource::AutoLaunchBrowser);
     }
     if let Some(id) = target.window_id.strip_prefix("display:") {
         return match (target.pid, id.parse::<u32>()) {
@@ -47,32 +59,109 @@ fn capture_source(target: &RemoteWindowVideoTarget) -> Option<CaptureSource> {
         _ => None,
     }
 }
-use crate::virtual_display::{create as create_virtual_display, parse_virtual_display_id};
-fn virtual_stream_admission(source: Option<CaptureSource>, selected_target_count: usize) -> Result<(), &'static str> {
-    use crate::media_chips::{
-        capture_source_admission_chips, CaptureSourceAdmissionHotInput, CaptureSourceKind,
-        DEFAULT_CAPTURE_SOURCE_ADMISSION_COLD_POLICY,
-    };
-    use pipeline_runtime::ontology::CompositeChip as _;
-    let kind = match source {
-        None => CaptureSourceKind::Invalid,
-        Some(CaptureSource::VirtualDisplay(_, _)) => CaptureSourceKind::VirtualDisplay,
-        Some(_) => CaptureSourceKind::PhysicalOrWindow,
-    };
-    match capture_source_admission_chips()
-        .run(
-            &DEFAULT_CAPTURE_SOURCE_ADMISSION_COLD_POLICY,
-            CaptureSourceAdmissionHotInput {
-                kind,
-                selected_target_count,
-            },
-        )
-        .expect("complete capture source admission table")
-    {
-        Some(reason) => Err(reason),
-        None => Ok(()),
+
+use crate::virtual_display::{
+    create as create_virtual_display, parse_virtual_display_id, place_app_on_virtual_display,
+    restore_pinned_apps_to_virtual_display,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VirtualAdaptedTarget {
+    Window { pid: i32, id: u32 },
+    AutoLaunchBrowser,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VirtualAdmissionPlan {
+    AllowPureVirtualDisplay,
+    AllowAdaptedSingleApp,
+    RejectVirtualComposite,
+}
+
+#[derive(Clone, Copy)]
+struct StreamStartFocusRule {
+    candidate: bool,
+    overview: bool,
+    has_other_focused_slot: bool,
+    claim_focus: bool,
+}
+
+// @table:decisions object=StreamSubscription module=stream_start
+const STREAM_START_FOCUS_RULES: &[StreamStartFocusRule] = &[
+    StreamStartFocusRule { candidate: false, overview: false, has_other_focused_slot: false, claim_focus: true },
+    StreamStartFocusRule { candidate: false, overview: false, has_other_focused_slot: true, claim_focus: false },
+    StreamStartFocusRule { candidate: false, overview: true, has_other_focused_slot: false, claim_focus: false },
+    StreamStartFocusRule { candidate: false, overview: true, has_other_focused_slot: true, claim_focus: false },
+    StreamStartFocusRule { candidate: true, overview: false, has_other_focused_slot: false, claim_focus: false },
+    StreamStartFocusRule { candidate: true, overview: false, has_other_focused_slot: true, claim_focus: false },
+    StreamStartFocusRule { candidate: true, overview: true, has_other_focused_slot: false, claim_focus: false },
+    StreamStartFocusRule { candidate: true, overview: true, has_other_focused_slot: true, claim_focus: false },
+];
+
+fn should_claim_focus_on_stream_start(
+    candidate: bool,
+    overview: bool,
+    has_other_focused_slot: bool,
+) -> bool {
+    appsdk_table_engine::find_rule(STREAM_START_FOCUS_RULES, |row| {
+        row.candidate == candidate
+            && row.overview == overview
+            && row.has_other_focused_slot == has_other_focused_slot
+    })
+    .ok()
+    .flatten()
+    .map(|row| row.claim_focus)
+    .unwrap_or(false)
+}
+
+// (selected_count, single_selected_is_app_window, plan)
+// @table:decisions object=VirtualDisplay module=stream_start
+const VIRTUAL_DISPLAY_ADMISSION_RULES: &[(usize, bool, VirtualAdmissionPlan)] = &[
+    (0, false, VirtualAdmissionPlan::AllowPureVirtualDisplay),
+    (1, true, VirtualAdmissionPlan::AllowAdaptedSingleApp),
+];
+
+fn virtual_stream_admission(
+    source: Option<CaptureSource>,
+    selected_targets: &[zterm_protocol::RemoteWindowStreamTargetManifest],
+) -> Result<Option<VirtualAdaptedTarget>, &'static str> {
+    match source {
+        None => Err("来源 ID 无效。请刷新来源列表。"),
+        Some(CaptureSource::VirtualDisplay(_, _)) => {
+            let single_app = if selected_targets.len() == 1 {
+                match capture_source(&selected_targets[0].video_target) {
+                    Some(CaptureSource::Window { pid, id }) => {
+                        Some(VirtualAdaptedTarget::Window { pid, id })
+                    }
+                    Some(CaptureSource::AutoLaunchBrowser) => {
+                        Some(VirtualAdaptedTarget::AutoLaunchBrowser)
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            let plan = appsdk_table_engine::find_rule(VIRTUAL_DISPLAY_ADMISSION_RULES, |r| {
+                r.0 == selected_targets.len() && r.1 == single_app.is_some()
+            })
+            .ok()
+            .flatten()
+            .map(|r| r.2)
+            .unwrap_or(VirtualAdmissionPlan::RejectVirtualComposite);
+            match plan {
+                VirtualAdmissionPlan::AllowPureVirtualDisplay => Ok(None),
+                VirtualAdmissionPlan::AllowAdaptedSingleApp => Ok(single_app),
+                VirtualAdmissionPlan::RejectVirtualComposite => {
+                    Err("虚拟适配屏仅支持独立桌面或单应用手机适配，多窗组合请使用 1+3 模式。")
+                }
+            }
+        }
+        _ => Ok(None),
     }
 }
+
+// Workspace tiles always represent exact windows, even when their desktop
+// registration is shared. Only a legacy single-app page follows popup membership.
 fn stage_page_key(targets: &[(i32,u32,String)], plan: Option<&crate::workspace_atlas::Plan>) -> (i32,u32) {
     if let Some(plan) = plan { return plan.key(); }
     if let Some((pid, _, _)) = targets.first() {
@@ -90,6 +179,8 @@ fn stage_page_key(targets: &[(i32,u32,String)], plan: Option<&crate::workspace_a
     }
     (STAGE_ATLAS_PID, h | 0x8000_0000)
 }
+
+// Atlas budgets already account for every member and the link cap.
 // @table:decisions object=InitialEncoderBudget module=stream_start
 const INITIAL_ENCODER_BUDGET_FLOORS: &[(bool, std::ops::RangeInclusive<u64>, u32)] = &[
     (true, 0..=u64::MAX, MIN_ENCODER_BITRATE_BPS),
@@ -97,6 +188,102 @@ const INITIAL_ENCODER_BUDGET_FLOORS: &[(bool, std::ops::RangeInclusive<u64>, u32
     (false, 1_000_000..=1_999_999, 1_500_000),
     (false, 2_000_000..=u64::MAX, 2_500_000),
 ];
+
+#[derive(Clone, Copy)]
+struct StreamBitrateCapRule {
+    relay_only: Option<bool>,
+    is_smooth: Option<bool>,
+    high_fps_or_game: Option<bool>,
+    max_bps: u32,
+}
+
+// @table:decisions object=InitialEncoderBudget module=stream_start
+const STREAM_MAX_BITRATE_CAP_RULES: &[StreamBitrateCapRule] = &[
+    StreamBitrateCapRule { relay_only: Some(true), is_smooth: Some(true), high_fps_or_game: None, max_bps: 4_000_000 },
+    StreamBitrateCapRule { relay_only: Some(true), is_smooth: Some(false), high_fps_or_game: None, max_bps: RELAY_MAX_BITRATE_BPS },
+    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(true), high_fps_or_game: Some(true), max_bps: 8_000_000 },
+    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(true), high_fps_or_game: Some(false), max_bps: 6_000_000 },
+    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(false), high_fps_or_game: Some(true), max_bps: 45_000_000 },
+    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(false), high_fps_or_game: Some(false), max_bps: 30_000_000 },
+];
+
+pub(crate) fn resolve_stream_max_bitrate_cap(relay_only: bool, is_smooth: bool, high_fps_or_game: bool) -> u32 {
+    appsdk_table_engine::find_rule(STREAM_MAX_BITRATE_CAP_RULES, |r| {
+        r.relay_only.is_none_or(|v| v == relay_only)
+            && r.is_smooth.is_none_or(|v| v == is_smooth)
+            && r.high_fps_or_game.is_none_or(|v| v == high_fps_or_game)
+    })
+    .ok()
+    .flatten()
+    .map(|r| r.max_bps)
+    .unwrap_or(30_000_000)
+}
+
+#[derive(Clone, Copy)]
+struct StreamCaptureBoxCapRule {
+    is_linux: bool,
+    wan_or_smooth: Option<bool>,
+    explicit_high_res: Option<bool>,
+    is_portrait: Option<bool>,
+    cap_box: Option<(u32, u32)>,
+}
+
+// Explicit >1080p client requests on macOS/Windows are never silently capped; Linux Xvfb/x264 uses bounded caps.
+// @table:decisions object=InitialEncoderBudget module=stream_start
+const STREAM_CAPTURE_BOX_CAP_RULES: &[StreamCaptureBoxCapRule] = &[
+    StreamCaptureBoxCapRule { is_linux: true, wan_or_smooth: Some(true), explicit_high_res: None, is_portrait: Some(true), cap_box: Some((720, 1280)) },
+    StreamCaptureBoxCapRule { is_linux: true, wan_or_smooth: Some(true), explicit_high_res: None, is_portrait: Some(false), cap_box: Some((1280, 720)) },
+    StreamCaptureBoxCapRule { is_linux: true, wan_or_smooth: Some(false), explicit_high_res: None, is_portrait: Some(true), cap_box: Some((800, 1440)) },
+    StreamCaptureBoxCapRule { is_linux: true, wan_or_smooth: Some(false), explicit_high_res: None, is_portrait: Some(false), cap_box: Some((1440, 900)) },
+    StreamCaptureBoxCapRule { is_linux: false, wan_or_smooth: Some(true), explicit_high_res: Some(false), is_portrait: Some(true), cap_box: Some((1080, 1920)) },
+    StreamCaptureBoxCapRule { is_linux: false, wan_or_smooth: Some(true), explicit_high_res: Some(false), is_portrait: Some(false), cap_box: Some((1920, 1080)) },
+    StreamCaptureBoxCapRule { is_linux: false, wan_or_smooth: Some(true), explicit_high_res: Some(true), is_portrait: None, cap_box: None },
+    StreamCaptureBoxCapRule { is_linux: false, wan_or_smooth: Some(false), explicit_high_res: None, is_portrait: None, cap_box: None },
+];
+
+pub(crate) fn fit_capture_resolution_for_host(
+    raw_w: u32,
+    raw_h: u32,
+    display_bounds: Option<(f64, f64, f64, f64)>,
+    is_smooth: bool,
+    relay_only: bool,
+) -> (u32, u32) {
+    let clamped_w = raw_w.clamp(320, 3840) & !1;
+    let clamped_h = raw_h.clamp(240, 2160) & !1;
+    let is_portrait = display_bounds
+        .map(|(_, _, dw, dh)| dh > dw)
+        .unwrap_or(clamped_h > clamped_w);
+    let (eff_w, eff_h) = match display_bounds {
+        Some((_, _, dw, dh)) if (dh > dw) != (clamped_h > clamped_w) => (
+            (dw.round() as u32).clamp(320, 3840) & !1,
+            (dh.round() as u32).clamp(240, 2160) & !1,
+        ),
+        _ => (clamped_w, clamped_h),
+    };
+    let is_linux = cfg!(target_os = "linux");
+    let wan_or_smooth = if is_linux { is_smooth || relay_only } else { is_smooth };
+    let explicit_high_res = clamped_w > 1920 || clamped_h > 1080;
+    let cap_box = appsdk_table_engine::find_rule(STREAM_CAPTURE_BOX_CAP_RULES, |r| {
+        r.is_linux == is_linux
+            && r.wan_or_smooth.is_none_or(|v| v == wan_or_smooth)
+            && r.explicit_high_res.is_none_or(|v| v == explicit_high_res)
+            && r.is_portrait.is_none_or(|v| v == is_portrait)
+    })
+    .ok()
+    .flatten()
+    .and_then(|r| r.cap_box);
+    match cap_box {
+        Some((cap_w, cap_h)) if eff_w > cap_w || eff_h > cap_h => {
+            let scale = (cap_w as f64 / eff_w as f64).min(cap_h as f64 / eff_h as f64);
+            (
+                (((eff_w as f64 * scale).round() as u32).clamp(320, cap_w)) & !1,
+                (((eff_h as f64 * scale).round() as u32).clamp(240, cap_h)) & !1,
+            )
+        }
+        _ => (eff_w, eff_h),
+    }
+}
+
 fn initial_bitrate(workspace: bool, pixels: u64, requested: u32, limit: u32) -> u32 {
     use crate::media_chips::{initial_budget_chips, InitialBudgetColdPolicy, InitialBudgetHotInput};
     use pipeline_runtime::ontology::CompositeChip as _;
@@ -114,6 +301,213 @@ fn initial_bitrate(workspace: bool, pixels: u64, requested: u32, limit: u32) -> 
         )
         .expect("complete initial budget floors")
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum StageFallbackCaptureMode {
+    WorkspaceAtlas,
+    DirectWindow,
+    DesktopCropOnly,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum StageFallbackAction {
+    UseStaged,
+    CaptureAtlasLiveBounds,
+    CaptureDirectWindowLiveBounds,
+    RejectUnavailable,
+}
+
+// @table:decisions object=DesktopStage module=stream_start
+const STAGE_PLACEMENT_FALLBACK_RULES: &[(bool, Option<bool>, Option<StageFallbackCaptureMode>, StageFallbackAction)] = &[
+    (true, None, None, StageFallbackAction::UseStaged),
+    (false, Some(true), Some(StageFallbackCaptureMode::WorkspaceAtlas), StageFallbackAction::CaptureAtlasLiveBounds),
+    (false, Some(true), Some(StageFallbackCaptureMode::DirectWindow), StageFallbackAction::CaptureDirectWindowLiveBounds),
+    (false, Some(true), Some(StageFallbackCaptureMode::DesktopCropOnly), StageFallbackAction::RejectUnavailable),
+    (false, Some(false), None, StageFallbackAction::RejectUnavailable),
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum AtlasStagePlacementPolicy {
+    PreserveNativeLiveBounds,
+    StageOnDesktop,
+}
+
+// (workspace, adapt_geometry) -> placement policy
+// @table:decisions object=DesktopStage module=stream_start
+const ATLAS_STAGE_PLACEMENT_POLICY_RULES: &[(bool, bool, AtlasStagePlacementPolicy)] = &[
+    (true, false, AtlasStagePlacementPolicy::PreserveNativeLiveBounds),
+    (true, true, AtlasStagePlacementPolicy::StageOnDesktop),
+    (false, false, AtlasStagePlacementPolicy::StageOnDesktop),
+    (false, true, AtlasStagePlacementPolicy::StageOnDesktop),
+];
+
+fn resolve_atlas_stage_placement_policy(
+    workspace: bool,
+    adapt_geometry: bool,
+) -> AtlasStagePlacementPolicy {
+    appsdk_table_engine::find_rule(ATLAS_STAGE_PLACEMENT_POLICY_RULES, |r| {
+        r.0 == workspace && r.1 == adapt_geometry
+    })
+    .ok()
+    .flatten()
+    .map(|r| r.2)
+    .unwrap_or(AtlasStagePlacementPolicy::StageOnDesktop)
+}
+
+// (is_group_start, same_conn, diff_slot, target_is_standalone_window, member_overlap) -> subsume
+// @table:decisions object=StreamSubscription module=stream_start
+const STANDALONE_SUBSUMPTION_RULES: &[(
+    Option<bool>,
+    Option<bool>,
+    Option<bool>,
+    Option<bool>,
+    Option<bool>,
+    bool,
+)] = &[
+    (Some(true), Some(true), Some(true), Some(true), Some(true), true),
+    (Some(false), None, None, None, None, false),
+    (Some(true), Some(false), None, None, None, false),
+    (Some(true), Some(true), Some(false), None, None, false),
+    (Some(true), Some(true), Some(true), Some(false), None, false),
+    (Some(true), Some(true), Some(true), Some(true), Some(false), false),
+];
+
+fn should_subsume_standalone_stream(
+    is_group_start: bool,
+    same_conn: bool,
+    diff_slot: bool,
+    target_is_standalone_window: bool,
+    member_overlap: bool,
+) -> bool {
+    appsdk_table_engine::find_rule(STANDALONE_SUBSUMPTION_RULES, |r| {
+        r.0.is_none_or(|v| v == is_group_start)
+            && r.1.is_none_or(|v| v == same_conn)
+            && r.2.is_none_or(|v| v == diff_slot)
+            && r.3.is_none_or(|v| v == target_is_standalone_window)
+            && r.4.is_none_or(|v| v == member_overlap)
+    })
+    .ok()
+    .flatten()
+    .is_some_and(|r| r.5)
+}
+
+fn resolve_stage_placement_fallback(
+    stage_ok: bool,
+    has_live_bounds: bool,
+    mode: StageFallbackCaptureMode,
+) -> StageFallbackAction {
+    appsdk_table_engine::find_rule(STAGE_PLACEMENT_FALLBACK_RULES, |r| {
+        r.0 == stage_ok
+            && r.1.is_none_or(|b| b == has_live_bounds)
+            && r.2.is_none_or(|m| m == mode)
+    })
+    .ok()
+    .flatten()
+    .map(|r| r.3)
+    .unwrap_or(StageFallbackAction::RejectUnavailable)
+}
+
+fn collect_live_window_slots(
+    requested: &[(i32, u32, String)],
+) -> Option<Vec<crate::encoder_pool::ActiveStagedSlot>> {
+    if requested.is_empty() {
+        return None;
+    }
+    let mut slots = Vec::with_capacity(requested.len());
+    for (pid, wid, tid) in requested {
+        if *pid <= 0 || *wid == 0 {
+            return None;
+        }
+        let mut bounds = zterm_input::get_window_bounds(*wid);
+        if bounds.is_none() && zterm_input::set_window_minimized(*pid, *wid, false) {
+            for _ in 0..15 {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                bounds = zterm_input::get_window_bounds(*wid);
+                if bounds.is_some() {
+                    break;
+                }
+            }
+        }
+        let (x, y, w, h) = bounds?;
+        if w < 32.0 || h < 32.0 {
+            return None;
+        }
+        slots.push(crate::encoder_pool::ActiveStagedSlot {
+            anchor: true,
+            pid: *pid,
+            window_id: *wid,
+            target_id: tid.clone(),
+            x,
+            y,
+            w,
+            h,
+        });
+    }
+    Some(slots)
+}
+
+fn slot_base_key(slot_key: &str) -> &str {
+    slot_key.split("/candidate/").next().unwrap_or(slot_key)
+}
+
+fn pending_collides_with_request(
+    active_stream_id: &str,
+    active: &ActiveStreamOwner,
+    conn_id: u64,
+    slot_key: &str,
+    stream_id: &str,
+    candidate: bool,
+    incoming_windows: &[(i32, u32)],
+) -> bool {
+    if active.owner_conn_id != conn_id
+        || !active.workspace_attempt.as_ref().is_some_and(|a| a.pending())
+    {
+        return false;
+    }
+    if !candidate {
+        return true;
+    }
+    slot_base_key(&active.slot_key) == slot_base_key(slot_key)
+        || active_stream_id == stream_id
+        || active
+            .requested_windows
+            .iter()
+            .any(|&(p, w, _)| incoming_windows.contains(&(p, w)))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum StageTransitionPendingDecision {
+    Allow,
+    Reject,
+}
+
+// @table:decisions object=DesktopStage module=stream_start
+const STAGE_TRANSITION_PENDING_RULES: &[(bool, bool, bool, StageTransitionPendingDecision)] = &[
+    // (has_pending, same_conn_owner, candidate, decision)
+    (false, false, false, StageTransitionPendingDecision::Allow),
+    (false, false, true, StageTransitionPendingDecision::Allow),
+    (false, true, false, StageTransitionPendingDecision::Allow),
+    (false, true, true, StageTransitionPendingDecision::Allow),
+    (true, true, true, StageTransitionPendingDecision::Allow),
+    (true, true, false, StageTransitionPendingDecision::Reject),
+    (true, false, true, StageTransitionPendingDecision::Reject),
+    (true, false, false, StageTransitionPendingDecision::Reject),
+];
+
+fn decide_stage_transition_pending(
+    has_pending: bool,
+    same_conn_owner: bool,
+    candidate: bool,
+) -> StageTransitionPendingDecision {
+    appsdk_table_engine::find_rule(STAGE_TRANSITION_PENDING_RULES, |r| {
+        r.0 == has_pending && r.1 == same_conn_owner && r.2 == candidate
+    })
+    .ok()
+    .flatten()
+    .map(|r| r.3)
+    .unwrap_or(StageTransitionPendingDecision::Reject)
+}
+
 #[cfg(test)]
 mod source_tests {
     use super::*;
@@ -127,7 +521,39 @@ mod source_tests {
     }
 
     #[test]
-    #[cfg(target_os = "macos")]
+    fn stream_start_focus_table_preserves_other_focused_slot() {
+        assert!(should_claim_focus_on_stream_start(false, false, false));
+        assert!(!should_claim_focus_on_stream_start(false, false, true));
+        assert!(!should_claim_focus_on_stream_start(false, true, false));
+        assert!(!should_claim_focus_on_stream_start(true, false, false));
+    }
+
+    #[test]
+    fn stage_placement_fallback_never_blocks_live_windows_on_grid_fit() {
+        assert_eq!(
+            resolve_stage_placement_fallback(true, false, StageFallbackCaptureMode::DesktopCropOnly),
+            StageFallbackAction::UseStaged
+        );
+        assert_eq!(
+            resolve_stage_placement_fallback(false, true, StageFallbackCaptureMode::WorkspaceAtlas),
+            StageFallbackAction::CaptureAtlasLiveBounds
+        );
+        assert_eq!(
+            resolve_stage_placement_fallback(false, true, StageFallbackCaptureMode::DirectWindow),
+            StageFallbackAction::CaptureDirectWindowLiveBounds
+        );
+        assert_eq!(
+            resolve_stage_placement_fallback(false, true, StageFallbackCaptureMode::DesktopCropOnly),
+            StageFallbackAction::RejectUnavailable
+        );
+        assert_eq!(
+            resolve_stage_placement_fallback(false, false, StageFallbackCaptureMode::WorkspaceAtlas),
+            StageFallbackAction::RejectUnavailable
+        );
+    }
+
+    #[test]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     fn same_pid_workspace_does_not_open_a_popup_page_or_change_key_on_focus() {
         let window = |w| (7, w, format!("app-window:7:{w}"));
         let catalog = crate::with_virtual_display_target(json!({"windows":
@@ -156,10 +582,12 @@ mod source_tests {
             (0, "display:2", Some(CaptureSource::Display(2))),
             (0, "display:3", Some(CaptureSource::Display(3))),
             (0, "display:virtual:1280x800", Some(CaptureSource::VirtualDisplay(1280, 800))),
+            (0, "browser:auto", Some(CaptureSource::AutoLaunchBrowser)),
             (81, "2", Some(CaptureSource::Window { pid: 81, id: 2 })),
             (0, "display:0", None),
             (0, "display:expired", None),
             (81, "display:2", None),
+            (81, "browser:auto", None),
             (0, "display:virtual:321x800", None),
             (0, "display:virtual:4096x2050", None),
             (81, "", None),
@@ -178,35 +606,217 @@ mod source_tests {
     }
 
     #[test]
-    fn virtual_display_admission_is_one_interactive_target_only() {
-        let source = Some(CaptureSource::VirtualDisplay(1280, 800));
-        assert_eq!(virtual_stream_admission(source, 0), Ok(()));
-        assert!(virtual_stream_admission(source, 1).is_err());
-        assert!(virtual_stream_admission(source, 2).is_err());
-        assert_eq!(virtual_stream_admission(Some(CaptureSource::Display(2)), 2), Ok(()));
+    fn virtual_display_admission_allows_pure_and_single_adapted_app_only() {
+        use zterm_protocol::RemoteWindowStreamTargetManifest;
+        let v_src = Some(CaptureSource::VirtualDisplay(900, 1950));
+        let app_manifest = RemoteWindowStreamTargetManifest {
+            stream_target_id: "app-window:21652:2753030".into(),
+            video_target: RemoteWindowVideoTarget {
+                pid: 21652,
+                window_id: "2753030".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let disp_manifest = RemoteWindowStreamTargetManifest {
+            stream_target_id: "app-window:0:display:1".into(),
+            video_target: RemoteWindowVideoTarget {
+                pid: 0,
+                window_id: "display:1".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let auto_browser_manifest = RemoteWindowStreamTargetManifest {
+            stream_target_id: "app-window:0:browser:auto".into(),
+            video_target: RemoteWindowVideoTarget {
+                pid: 0,
+                window_id: "browser:auto".into(),
+                app_bundle_id: Some("com.citrolabs.ego.lite".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert_eq!(virtual_stream_admission(v_src, &[]), Ok(None));
+        assert_eq!(
+            virtual_stream_admission(v_src, std::slice::from_ref(&app_manifest)),
+            Ok(Some(VirtualAdaptedTarget::Window { pid: 21652, id: 2753030 }))
+        );
+        assert_eq!(
+            virtual_stream_admission(v_src, std::slice::from_ref(&auto_browser_manifest)),
+            Ok(Some(VirtualAdaptedTarget::AutoLaunchBrowser))
+        );
+        assert!(virtual_stream_admission(v_src, std::slice::from_ref(&disp_manifest)).is_err());
+        assert!(virtual_stream_admission(v_src, &[app_manifest.clone(), app_manifest]).is_err());
+        assert_eq!(virtual_stream_admission(Some(CaptureSource::Display(2)), &[disp_manifest.clone(), disp_manifest]), Ok(None));
         assert!(valid_virtual_display_size(1280, 800));
     }
+
+    #[test]
+    fn project_existing_atlas_layout_uses_encoder_dimensions_and_preserves_target_ids() {
+        let existing_tiles = [[10, 100, 0, 0, 1045, 1002], [20, 200, 1045, 0, 900, 800]];
+        let requested_layout = zterm_protocol::RemoteWindowTiledLayout {
+            cols: 2,
+            rows: 2,
+            slots: vec![
+                zterm_protocol::RemoteWindowTiledSlot {
+                    target_id: "custom-target-a".to_string(),
+                    pid: 10,
+                    window_id: 100,
+                    nx: 0.0,
+                    ny: 0.0,
+                    nw: 0.5,
+                    nh: 0.5,
+                },
+                zterm_protocol::RemoteWindowTiledSlot {
+                    target_id: "custom-target-b".to_string(),
+                    pid: 20,
+                    window_id: 200,
+                    nx: 0.5,
+                    ny: 0.0,
+                    nw: 0.5,
+                    nh: 0.5,
+                },
+            ],
+            mask_rects: vec![],
+        };
+        let projected = project_existing_atlas_layout(
+            (2090, 2004),
+            &existing_tiles,
+            Some(&requested_layout),
+        )
+        .expect("layout");
+        assert_eq!(projected.slots.len(), 2);
+        assert_eq!(projected.slots[0].target_id, "custom-target-a");
+        assert!((projected.slots[0].nx - 0.0).abs() < 1e-9);
+        assert!((projected.slots[0].nw - 0.5).abs() < 1e-9);
+        assert!((projected.slots[0].nh - 0.5).abs() < 1e-9);
+        assert_eq!(projected.slots[1].target_id, "custom-target-b");
+        assert!((projected.slots[1].nx - 0.5).abs() < 1e-9);
+        assert!((projected.slots[1].nw - (900.0 / 2090.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn concurrent_same_conn_candidate_collision_and_stage_transition_rules() {
+        assert_eq!(slot_base_key("6:book/atlas/candidate/3m1itr"), "6:book/atlas");
+        assert_eq!(slot_base_key("6:book/pane-5/candidate/iflh7p"), "6:book/pane-5");
+        assert_eq!(
+            decide_stage_transition_pending(false, false, true),
+            StageTransitionPendingDecision::Allow
+        );
+        assert_eq!(
+            decide_stage_transition_pending(true, true, true),
+            StageTransitionPendingDecision::Allow
+        );
+        assert_eq!(
+            decide_stage_transition_pending(true, true, false),
+            StageTransitionPendingDecision::Reject
+        );
+        assert_eq!(
+            decide_stage_transition_pending(true, false, true),
+            StageTransitionPendingDecision::Reject
+        );
+    }
+
+    #[test]
+    fn atlas_placement_and_standalone_subsumption_tables_cover_all_cases() {
+        assert_eq!(
+            resolve_atlas_stage_placement_policy(true, false),
+            AtlasStagePlacementPolicy::PreserveNativeLiveBounds
+        );
+        assert_eq!(
+            resolve_atlas_stage_placement_policy(true, true),
+            AtlasStagePlacementPolicy::StageOnDesktop
+        );
+        assert_eq!(
+            resolve_atlas_stage_placement_policy(false, false),
+            AtlasStagePlacementPolicy::StageOnDesktop
+        );
+        assert_eq!(
+            resolve_atlas_stage_placement_policy(false, true),
+            AtlasStagePlacementPolicy::StageOnDesktop
+        );
+
+        assert!(should_subsume_standalone_stream(true, true, true, true, true));
+        assert!(!should_subsume_standalone_stream(false, true, true, true, true));
+        assert!(!should_subsume_standalone_stream(true, false, true, true, true));
+        assert!(!should_subsume_standalone_stream(true, true, false, true, true));
+        assert!(!should_subsume_standalone_stream(true, true, true, false, true));
+        assert!(!should_subsume_standalone_stream(true, true, true, true, false));
+    }
 }
-fn send_stream_error(
+
+fn reject_unavailable_source(
     request: &RemoteWindowStreamStartRequestV2Payload,
     outbox: &mpsc::UnboundedSender<Value>,
-    code: &str,
-    message: impl AsRef<str>,
+    message: &str,
 ) {
+    tracing::warn!(
+        request_id = %request.request_id,
+        stream_id = %request.stream_id,
+        message,
+        "rejecting remote window stream start"
+    );
     let _ = outbox.send(json!({
         "type": "remote-window-error",
-        "payload": { "requestId": request.request_id, "streamId": request.stream_id, "code": code, "message": message.as_ref() }
+        "payload": {
+            "requestId": request.request_id,
+            "streamId": request.stream_id,
+            "code": "remote_window_source_unavailable",
+            "message": message,
+        }
     }));
 }
-fn reject_unavailable_source(request: &RemoteWindowStreamStartRequestV2Payload, outbox: &mpsc::UnboundedSender<Value>, message: &str) {
-    send_stream_error(request, outbox, "remote_window_source_unavailable", message);
+
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+fn project_existing_atlas_layout(
+    dimensions: (u32, u32),
+    existing_tiles: &[[u32; 6]],
+    requested_layout: Option<&zterm_protocol::RemoteWindowTiledLayout>,
+) -> Option<zterm_protocol::RemoteWindowTiledLayout> {
+    let (canvas_w, canvas_h) = dimensions;
+    if canvas_w == 0 || canvas_h == 0 || existing_tiles.is_empty() {
+        return None;
+    }
+    let slots = existing_tiles
+        .iter()
+        .map(|&[pid_u32, wid, x, y, w, h]| {
+            let pid = pid_u32 as i32;
+            let target_id = requested_layout
+                .and_then(|layout| {
+                    layout
+                        .slots
+                        .iter()
+                        .find(|s| s.pid == pid && s.window_id == wid)
+                        .map(|s| s.target_id.clone())
+                })
+                .unwrap_or_else(|| format!("app-window:{pid}:{wid}"));
+            zterm_protocol::RemoteWindowTiledSlot {
+                target_id,
+                pid,
+                window_id: wid,
+                nx: x as f64 / canvas_w as f64,
+                ny: y as f64 / canvas_h as f64,
+                nw: w as f64 / canvas_w as f64,
+                nh: h as f64 / canvas_h as f64,
+            }
+        })
+        .collect();
+    Some(zterm_protocol::RemoteWindowTiledLayout {
+        cols: requested_layout.map(|l| l.cols).unwrap_or(2),
+        rows: requested_layout.map(|l| l.rows).unwrap_or(2),
+        slots,
+        mask_rects: vec![],
+    })
 }
+
 async fn current_catalog() -> Option<Value> {
     tokio::task::spawn_blocking(|| {
         let raw = zterm_capture_vt::list_window_targets_json();
         serde_json::from_str(&raw).map(crate::with_virtual_display_target)
     }).await.ok()?.ok()
 }
+
 pub(crate) async fn handle_start_v2(
     conn_id: u64,
     req: RemoteWindowStreamStartRequestV2Payload,
@@ -218,19 +828,25 @@ pub(crate) async fn handle_start_v2(
 ) {
     let source = capture_source(&req.target.video_target);
     use crate::workspace_access::{Action, Resource, Session};
+    let overview = req.purpose.as_deref() == Some("overview");
+    let session = Session { conn: conn_id, owner: conn_id, overview, pending: false };
+    // An overview captures the exact source directly. It must not raise or
+    // rearrange windows, or displace the interactive stream's focus.
+    // On Windows, single-window streams capture the exact HWND via PrintWindow directly;
+    // only Windows multi-window atlas mode uses DesktopStageManager.
     use crate::media_chips::{
         candidate_preflight_chips, CandidatePreflightHotInput, CandidatePreflightVerdict,
         DEFAULT_CANDIDATE_PREFLIGHT_COLD_POLICY,
     };
     use pipeline_runtime::ontology::CompositeChip as _;
-    let overview = req.purpose.as_deref() == Some("overview");
-    let session = Session { conn: conn_id, owner: conn_id, overview, pending: false };
+    let stage_eligible_for_platform = DesktopStageManager::is_enabled()
+        && (!cfg!(target_os = "windows") || atlas_request.as_ref().is_ok_and(|o| o.is_some()));
     let (use_stage, candidate) = match candidate_preflight_chips()
         .run(
             &DEFAULT_CANDIDATE_PREFLIGHT_COLD_POLICY,
             CandidatePreflightHotInput {
                 is_overview: overview,
-                desktop_stage_enabled: DesktopStageManager::is_enabled(),
+                desktop_stage_enabled: stage_eligible_for_platform,
                 has_attempt: attempt.is_some(),
                 attempt_matches_stream_id: attempt
                     .as_ref()
@@ -271,6 +887,8 @@ pub(crate) async fn handle_start_v2(
             reject_unavailable_source(&req, out_tx, "组合串流需要选择主窗口。");
             return;
         };
+        // Do not release the previous stream, wake the display or change placement until
+        // every exact member has permission in a fresh, uncached host catalog.
         let primary = (pid, id, req.target.stream_target_id.clone());
         let Some(catalog) = current_catalog().await else {
             reject_unavailable_source(&req, out_tx, "无法读取主机当前窗口目录。");
@@ -281,9 +899,10 @@ pub(crate) async fn handle_start_v2(
             return;
         }
         let Some(plan) = crate::workspace_atlas::prepare(&catalog,&primary,&effective_multi_targets,&numbers) else {
-            reject_unavailable_source(&req, out_tx, "组合串流需要主机当前允许的 2 至 4 个不同窗口，且包含主窗口。");
+            reject_unavailable_source(&req, out_tx, "组合串流需要主机当前允许的 2 至 8 个不同窗口，且包含主窗口。");
             return;
         };
+        // The stage raises its first requested window, independent of canonical tile order.
         effective_multi_targets.sort_by_key(|target| target != &primary);
         Some(plan)
     } else { None };
@@ -320,6 +939,8 @@ pub(crate) async fn handle_start_v2(
         reject_unavailable_source(&req, out_tx, reason);
         return;
     }
+    // Isolate per client instance / panel slot so multiple panels on the same
+    // transport can stream concurrently without kicking each other out.
     let slot_suffix = req
         .client_instance_id
         .as_deref()
@@ -336,16 +957,20 @@ pub(crate) async fn handle_start_v2(
         remaining + 1
     };
     let relay_only = req.ice_transport_policy.as_deref() == Some("relay");
+    let virtual_admission = virtual_stream_admission(source, &req.selected_targets);
+    let virtual_adapted_app = virtual_admission.ok().flatten();
     let admission = crate::ontology::admit_stream_start(&crate::ontology::StreamAdmissionInput {
         has_composite_virtual_display: req
             .selected_targets
             .iter()
             .any(|target| target.video_target.window_id.starts_with("display:virtual:")),
-        virtual_admission_error: virtual_stream_admission(source, req.selected_targets.len()).err(),
+        virtual_admission_error: virtual_admission.err(),
         requires_window_capture: matches!(source, Some(CaptureSource::Window { .. }))
-            || req.selected_targets.iter().any(|target| {
-                matches!(capture_source(&target.video_target), Some(CaptureSource::Window { .. }))
-            }),
+            || (APP_WINDOW_CAPTURE_AVAILABLE && matches!(source, Some(CaptureSource::AutoLaunchBrowser)))
+            || (virtual_adapted_app.is_none()
+                && req.selected_targets.iter().any(|target| {
+                    matches!(capture_source(&target.video_target), Some(CaptureSource::Window { .. }))
+                })),
         window_capture_available: APP_WINDOW_CAPTURE_AVAILABLE,
         relay_only,
         has_udp_turn: !relay_only || has_udp_media_turn(&req.ice_servers),
@@ -353,35 +978,171 @@ pub(crate) async fn handle_start_v2(
     });
     if let Err(err) = admission {
         if let Some(msg) = err.strip_prefix("TURN:") {
-            send_stream_error(&req, out_tx, "remote_window_turn_unavailable", msg);
+            let _ = out_tx.send(json!({
+                "type": "remote-window-error",
+                "payload": {
+                    "requestId": req.request_id,
+                    "streamId": req.stream_id,
+                    "code": "remote_window_turn_unavailable",
+                    "message": msg,
+                }
+            }));
         } else if let Some(msg) = err.strip_prefix("CAPACITY:") {
-            send_stream_error(&req, out_tx, "remote_window_subscription_budget_exceeded", msg);
+            let _ = out_tx.send(json!({
+                "type": "remote-window-error",
+                "payload": {
+                    "requestId": req.request_id,
+                    "streamId": req.stream_id,
+                    "code": "remote_window_subscription_budget_exceeded",
+                    "message": msg,
+                }
+            }));
         } else {
             let msg = err.strip_prefix("SOURCE:").unwrap_or(&err);
             reject_unavailable_source(&req, out_tx, msg);
         }
         return;
     }
+    let incoming_windows: Vec<(i32, u32)> = if !effective_multi_targets.is_empty() {
+        effective_multi_targets.iter().map(|&(p, w, _)| (p, w)).collect()
+    } else if let Some(CaptureSource::Window { pid, id }) = source {
+        vec![(pid, id)]
+    } else {
+        Vec::new()
+    };
     let prev_owned: Vec<ActiveStreamOwner> = {
         let mut guard = state.active_streams.lock().await;
-        if guard.get(&req.stream_id).is_some_and(|active| active.owner_conn_id != conn_id) {
-            reject_unavailable_source(&req, out_tx, "串流标识已由其他连接使用。");
-            return;
-        }
-        let ids: Vec<String> = guard
+        let foreign_stream_id_conflict = guard
+            .get(&req.stream_id)
+            .is_some_and(|active| active.owner_conn_id != conn_id);
+        let same_conn_stale_pending_workspace = guard.iter().any(|(active_id, active)| {
+            pending_collides_with_request(
+                active_id,
+                active,
+                conn_id,
+                &slot_key,
+                &req.stream_id,
+                candidate,
+                &incoming_windows,
+            )
+        });
+        let foreign_pending_workspace = guard.values().any(|active| {
+            active.owner_conn_id != conn_id
+                && active.workspace_attempt.as_ref().is_some_and(|a| a.pending())
+        });
+        let slot_ids: Vec<String> = guard
             .iter()
             .filter(|(k, v)| v.slot_key == slot_key || k.as_str() == req.stream_id.as_str())
             .map(|(k, _)| k.clone())
             .collect();
-        if (!ids.is_empty() && candidate) || ids.iter().any(|id| guard.get(id)
-            .and_then(|s| s.workspace_attempt.as_ref()).is_some_and(|a| a.pending())) {
-            reject_unavailable_source(&req, out_tx, "候选布局不能复用活动串流或面板标识。");
-            return;
+        let same_slot_active_non_pending = slot_ids.iter().any(|id| {
+            guard.get(id).is_some_and(|s| {
+                s.owner_conn_id == conn_id
+                    && !s.workspace_attempt.as_ref().is_some_and(|a| a.pending())
+            })
+        });
+        match crate::ontology::decide_server_stream_reentry(
+            crate::ontology::ServerStreamReentryFacts {
+                foreign_stream_id_conflict,
+                foreign_pending_workspace,
+                touches_workspace_stage: workspace || (candidate && use_stage),
+                same_conn_stale_pending_workspace,
+                same_slot_active_non_pending,
+                candidate_request: candidate,
+            },
+        ) {
+            crate::ontology::ServerReentryDecision::RejectForeignStreamId => {
+                reject_unavailable_source(&req, out_tx, "串流标识已由其他连接使用。");
+                return;
+            }
+            crate::ontology::ServerReentryDecision::RejectCandidateSlotCollision => {
+                reject_unavailable_source(&req, out_tx, "候选布局不能复用活动串流或面板标识。");
+                return;
+            }
+            crate::ontology::ServerReentryDecision::RejectForeignPendingWorkspace => {
+                reject_unavailable_source(&req, out_tx, "主机正在等待其他设备的布局确认。");
+                return;
+            }
+            crate::ontology::ServerReentryDecision::ReleaseSameConnAndRestart => {
+                let ids: Vec<String> = guard
+                    .iter()
+                    .filter(|(k, v)| {
+                        (v.owner_conn_id == conn_id
+                            && (v.slot_key == slot_key || k.as_str() == req.stream_id.as_str()))
+                            || pending_collides_with_request(
+                                k,
+                                v,
+                                conn_id,
+                                &slot_key,
+                                &req.stream_id,
+                                candidate,
+                                &incoming_windows,
+                            )
+                    })
+                    .map(|(k, _)| k.clone())
+                    .collect();
+                ids.into_iter().filter_map(|id| guard.remove(&id)).collect()
+            }
+            crate::ontology::ServerReentryDecision::Proceed => {
+                slot_ids.into_iter().filter_map(|id| guard.remove(&id)).collect()
+            }
         }
-        ids.into_iter().filter_map(|id| guard.remove(&id)).collect()
     };
     for old in prev_owned {
         release_stream_owner(old, state).await;
+    }
+    if !candidate && !overview && incoming_windows.len() >= 2 {
+        let subsumed_owners: Vec<(String, ActiveStreamOwner)> = {
+            let mut guard = state.active_streams.lock().await;
+            let subsumed_ids: Vec<String> = guard
+                .iter()
+                .filter(|(sid, active)| {
+                    let same_conn = active.owner_conn_id == conn_id;
+                    let diff_slot = active.slot_key != slot_key && sid.as_str() != req.stream_id.as_str();
+                    let target_is_standalone_window = !active.overview
+                        && active.workspace_atlas.is_none()
+                        && active.encoder_key.target_display_id == 0
+                        && active.requested_windows.len() == 1
+                        && active.focused_window_id > 0;
+                    let member_overlap = incoming_windows
+                        .iter()
+                        .any(|&(p, w)| p == active.focused_pid && w == active.focused_window_id);
+                    should_subsume_standalone_stream(
+                        true,
+                        same_conn,
+                        diff_slot,
+                        target_is_standalone_window,
+                        member_overlap,
+                    )
+                })
+                .map(|(sid, _)| sid.clone())
+                .collect();
+            subsumed_ids
+                .into_iter()
+                .filter_map(|sid| guard.remove(&sid).map(|owner| (sid, owner)))
+                .collect()
+        };
+        for (sub_sid, old) in subsumed_owners {
+            let notify_tx = old.out_tx.clone();
+            let sub_target_id = old.target_id.clone();
+            tracing::info!(
+                subsumed_stream_id = %sub_sid,
+                target_id = %sub_target_id,
+                "canceling standalone window stream subsumed into multi-app group"
+            );
+            release_stream_owner(old, state).await;
+            let _ = notify_tx.send(json!({
+                "type": "remote-window-stream-status",
+                "payload": {
+                    "streamId": sub_sid,
+                    "targetId": sub_target_id,
+                    "phase": "stopped",
+                    "reason": "subsumed_by_group",
+                    "message": "窗口已并入 App 组合，独立流已自动取消",
+                    "cleanup": { "status": "released" },
+                }
+            }));
+        }
     }
     if !matches!(source, Some(CaptureSource::Display(_))) && zterm_capture_vt::is_display_asleep(0) {
         for _ in 0..8 {
@@ -393,6 +1154,8 @@ pub(crate) async fn handle_start_v2(
         }
     }
     let mut virtual_display = None;
+    let mut virtual_app_placements: Vec<crate::virtual_display::VirtualDisplayAppPlacementGuard> = Vec::new();
+    let mut focused_app_override: Option<(i32, u32)> = None;
     let (target_pid, target_window_id, target_display_id, display_bounds) = match source {
         Some(CaptureSource::Display(id)) => {
             if zterm_capture_vt::is_display_asleep(id) { zterm_capture_vt::wake_display_now(); }
@@ -430,14 +1193,153 @@ pub(crate) async fn handle_start_v2(
                     return;
                 }
             };
+            let mut linux_virtual_browser_launched = false;
+            if let Some(adapted_target) = virtual_adapted_app {
+                #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+                if let VirtualAdaptedTarget::AutoLaunchBrowser = adapted_target {
+                    let preferred_bundle = req
+                        .selected_targets
+                        .first()
+                        .and_then(|t| t.video_target.app_bundle_id.clone());
+                    let disp_id = owned.0.display_id;
+                    let launched = tokio::task::spawn_blocking(move || {
+                        crate::browser_launch::launch_browser_on_linux_virtual_display(
+                            preferred_bundle.as_deref(),
+                            disp_id,
+                            width,
+                            height,
+                        )
+                    })
+                    .await;
+                    match launched {
+                        Ok(Ok(())) => {
+                            linux_virtual_browser_launched = true;
+                        }
+                        Ok(Err(message)) => {
+                            drop(owned);
+                            reject_unavailable_source(&req, out_tx, message);
+                            return;
+                        }
+                        Err(error) => {
+                            drop(owned);
+                            tracing::error!(%error, "linux virtual display browser launch failed");
+                            reject_unavailable_source(&req, out_tx, "虚拟适配屏浏览器启动任务中断。");
+                            return;
+                        }
+                    }
+                }
+                if !linux_virtual_browser_launched {
+                let (app_pid, app_wid) = match adapted_target {
+                    VirtualAdaptedTarget::Window { pid, id } => (pid, id),
+                    VirtualAdaptedTarget::AutoLaunchBrowser => {
+                        let preferred_bundle = req
+                            .selected_targets
+                            .first()
+                            .and_then(|t| t.video_target.app_bundle_id.clone());
+                        let launched = tokio::task::spawn_blocking(move || {
+                            crate::browser_launch::ensure_and_discover_browser_window(
+                                preferred_bundle.as_deref(),
+                            )
+                        })
+                        .await;
+                        if let Ok(mut guard) = state.targets_cache.lock() {
+                            *guard = None;
+                        }
+                        match launched {
+                            Ok(Ok(Some((pid, wid)))) => (pid, wid),
+                            Ok(Ok(None)) => {
+                                drop(owned);
+                                reject_unavailable_source(&req, out_tx, "主机不支持单窗口适配串流。");
+                                return;
+                            }
+                            Ok(Err(message)) => {
+                                drop(owned);
+                                reject_unavailable_source(&req, out_tx, message);
+                                return;
+                            }
+                            Err(error) => {
+                                drop(owned);
+                                tracing::error!(%error, "virtual display browser auto-launch task failed");
+                                reject_unavailable_source(&req, out_tx, "浏览器自动启动任务中断。");
+                                return;
+                            }
+                        }
+                    }
+                };
+                let vbounds = owned.0.bounds;
+                let placed = tokio::task::spawn_blocking(move || {
+                    place_app_on_virtual_display(app_pid, app_wid, vbounds)
+                })
+                .await;
+                match placed {
+                    Ok(Ok(guard)) => {
+                        virtual_app_placements.push(guard);
+                        focused_app_override = Some((app_pid, app_wid));
+                    }
+                    Ok(Err(message)) => {
+                        drop(owned);
+                        reject_unavailable_source(&req, out_tx, message);
+                        return;
+                    }
+                    Err(error) => {
+                        drop(owned);
+                        tracing::error!(%error, "virtual display app placement task failed");
+                        reject_unavailable_source(&req, out_tx, "虚拟适配屏窗口放置任务中断。");
+                        return;
+                    }
+                }
+                }
+            } else {
+                let vbounds = owned.0.bounds;
+                if let Ok(guards) = tokio::task::spawn_blocking(move || {
+                    restore_pinned_apps_to_virtual_display(vbounds)
+                })
+                .await
+                {
+                    if focused_app_override.is_none() {
+                        if let Some(last) = guards.last() {
+                            focused_app_override = Some((last.pid(), last.window_id()));
+                        }
+                    }
+                    virtual_app_placements.extend(guards);
+                }
+            }
             let resolved = (0, 0, owned.0.display_id, Some(owned.0.bounds));
             virtual_display = Some(owned);
             resolved
+        }
+        Some(CaptureSource::AutoLaunchBrowser) => {
+            let preferred_bundle = req.target.video_target.app_bundle_id.clone();
+            let launched = tokio::task::spawn_blocking(move || {
+                crate::browser_launch::ensure_and_discover_browser_window(preferred_bundle.as_deref())
+            })
+            .await;
+            if let Ok(mut guard) = state.targets_cache.lock() {
+                *guard = None;
+            }
+            match launched {
+                Ok(Ok(Some((pid, wid)))) => {
+                    focused_app_override = Some((pid, wid));
+                    (pid, wid, 0, None)
+                }
+                Ok(Ok(None)) => (0, 0, 0, capture_display_bounds(0)),
+                Ok(Err(message)) => {
+                    reject_unavailable_source(&req, out_tx, message);
+                    return;
+                }
+                Err(error) => {
+                    tracing::error!(%error, "browser auto-launch task failed");
+                    reject_unavailable_source(&req, out_tx, "浏览器自动启动任务中断。");
+                    return;
+                }
+            }
         }
         Some(CaptureSource::Window { pid, id }) => (pid, id, 0, None),
         Some(CaptureSource::Desktop) => (0, 0, 0, None),
         None => { reject_unavailable_source(&req, out_tx, "来源 ID 无效。请刷新来源列表。"); return; }
     };
+    // Explicit user-confirmed eviction: release the chosen active stream before
+    // checking encoder budget so the freed encoder slot can be reused immediately.
     if let Some(evict_id) = req
         .evict_stream_id
         .as_deref()
@@ -457,27 +1359,30 @@ pub(crate) async fn handle_start_v2(
             release_stream_owner(owner, state).await;
         }
     }
+
     let codec = match req.video_profile.preferred_codec.as_deref() {
         Some("hevc") | Some("h265") => VideoCodec::Hevc,
         _ => VideoCodec::H264,
     };
-    let profile_plan = crate::media_chips::stream_capture_profile_chips()
-        .run(
-            &crate::media_chips::DEFAULT_STREAM_CAPTURE_PROFILE_COLD_POLICY,
-            crate::media_chips::StreamCaptureProfileHotInput {
-                raw_width: req.video_profile.max_capture_width,
-                raw_height: req.video_profile.max_capture_height,
-                requested_fps: req.video_profile.max_frame_rate_fps,
-                requested_gop: req.video_profile.keyframe_interval_sec.unwrap_or(6),
-                relay_only,
-                is_smooth: req.video_profile.preference.eq_ignore_ascii_case("smooth"),
-                cursor_visible: matches!(req.video_profile.cursor_mode.as_deref(), Some("both") | Some("remote-only")),
-            },
-        )
-        .expect("complete stream_capture_profile table");
-    let (capture_width, capture_height, max_allowed_bps) = (profile_plan.capture_width, profile_plan.capture_height, profile_plan.max_allowed_bps);
+    let game_mode = req.video_profile.game_mode.unwrap_or(false);
+    let is_smooth = req.video_profile.preference.eq_ignore_ascii_case("smooth");
+    let high_fps_or_game = game_mode || req.video_profile.max_frame_rate_fps > 60;
+    let max_allowed_bps = resolve_stream_max_bitrate_cap(relay_only, is_smooth, high_fps_or_game);
+    let (capture_width, capture_height) = fit_capture_resolution_for_host(
+        req.video_profile.max_capture_width,
+        req.video_profile.max_capture_height,
+        display_bounds,
+        is_smooth,
+        relay_only,
+    );
     let pixels = (capture_width as u64) * (capture_height as u64);
     let effective_bitrate_bps = initial_bitrate(workspace, pixels, req.video_profile.max_bitrate_bps, max_allowed_bps);
+    let lane = classify_encoder_quality_lane(relay_only, is_smooth, effective_bitrate_bps);
+    let quality_preference = match lane {
+        EncoderQualityLane::Sharp => VideoQualityPreference::Quality,
+        EncoderQualityLane::Balanced => VideoQualityPreference::Balanced,
+        EncoderQualityLane::Smooth => VideoQualityPreference::Smooth,
+    };
     let tier = classify_encoding_tier(effective_bitrate_bps, relay_only);
     let effective_stage_targets: Vec<(i32, u32, String)> = if target_display_id == 0 && !effective_multi_targets.is_empty() {
         effective_multi_targets.clone()
@@ -486,6 +1391,9 @@ pub(crate) async fn handle_start_v2(
     } else {
         Vec::new()
     };
+
+    // A pending single window must not expand a live single-app capture, even
+    // when both windows belong to the same PID. Its source is the exact SCWindow.
     let independent_candidate = candidate && !workspace && target_window_id > 0
         && effective_stage_targets.len() == 1 && use_stage && cfg!(target_os = "macos");
     let (enc_pid, enc_wid) = if independent_candidate {
@@ -507,8 +1415,16 @@ pub(crate) async fn handle_start_v2(
         target_window_id: enc_wid,
         target_display_id,
         codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
+        relay_only,
+        lane,
     };
+
+    // Host encoder budget gate: counts ONLY distinct hardware encoders (target_pid + window_id + codec).
+    // Sharing an existing encoder across unlimited clients (Mac/Phone/Relay/Direct) is ALWAYS free.
+    // Also prune any 0-subscriber stale encoders and exclude an encoder exclusively owned by the
+    // slot_key being replaced right now so target switching never hits false budget exhaustion.
     let max_encoders = host_max_encoders();
+    let mut stale_captures = Vec::new();
     let reservation = {
         let mut encoders = state.shared_encoders.lock().await;
         let stale_keys: Vec<EncoderKey> = encoders
@@ -517,7 +1433,9 @@ pub(crate) async fn handle_start_v2(
             .map(|(k, _)| *k)
             .collect();
         for k in &stale_keys {
-            encoders.remove(k);
+            if let Some(old_cap) = encoders.remove(k) {
+                stale_captures.push(old_cap);
+            }
         }
         if !stale_keys.is_empty() {
             let mut applied = state.shared_encoder_applied.lock().await;
@@ -544,6 +1462,7 @@ pub(crate) async fn handle_start_v2(
             max_encoders,
         )
     };
+    crate::encoder_pool::drop_captures_blocking(stale_captures).await;
     let opening = match reservation {
         Ok(opening) => opening,
         Err(ReservationError::Policy(reason)) => {
@@ -602,20 +1521,33 @@ pub(crate) async fn handle_start_v2(
             return;
         }
     };
+    // Only same-key requests wait here. Other streams can open, update or close.
     let _opening = opening.lock().await;
+
+    // Desktop viewers never participate in app placement.
     let transition = if enc_pid == STAGE_ATLAS_PID || workspace || independent_candidate {
         Some(state.stage_transition.lock().await)
     } else { None };
-    if transition.is_some() && state.desktop_stage.lock().map_or(true, |m| m.has_pending_workspace()) {
-        reject_unavailable_source(&req, out_tx, "主机正在等待上一份布局确认。");
-        return;
+    if transition.is_some() {
+        let decision = match state.desktop_stage.lock() {
+            Ok(m) => decide_stage_transition_pending(
+                m.has_pending_workspace(),
+                m.is_pending_workspace_owned_by(conn_id),
+                candidate,
+            ),
+            Err(_) => StageTransitionPendingDecision::Reject,
+        };
+        if decision == StageTransitionPendingDecision::Reject {
+            reject_unavailable_source(&req, out_tx, "主机正在等待上一份布局确认。");
+            return;
+        }
     }
     if let Err(reason) = authorize_capture() {
         reject_unavailable_source(&req, out_tx, reason);
         return;
     }
     let mut placement = if transition.is_some() && candidate {
-        let Some(attempt) = crate::virtual_stage::WorkspacePlacement::begin(&state.desktop_stage) else {
+        let Some(attempt) = crate::virtual_stage::WorkspacePlacement::begin_for_conn(&state.desktop_stage, conn_id) else {
             reject_unavailable_source(&req, out_tx, "主机桌面状态不可用。");
             return;
         };
@@ -626,10 +1558,15 @@ pub(crate) async fn handle_start_v2(
     let mut staged_slots: Vec<crate::encoder_pool::ActiveStagedSlot> = Vec::new();
     let mut tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout> = None;
     let mut atlas_capture = None;
+    let mut direct_window_capture = independent_candidate;
     let crop_rect: Option<(f64, f64, f64, f64)> = if target_display_id == 0 && use_stage {
         if effective_stage_targets.is_empty() {
             None
         } else {
+            // Transmission-page scoped Stage Atlas target merge:
+            // 1) Only single-app pages have a popup membership monitor.
+            // 2) Only merge `staged_slots` from subscribers sharing the EXACT same `(enc_pid, enc_wid)`
+            //    so windows from other apps/streams never leak onto this transmission page.
             let mut atlas_targets: Vec<(i32, u32, String)> = Vec::new();
             let mut shared_anchors = Vec::new();
             let single_app_page = !independent_candidate && enc_wid & 0x8000_0000 == 0;
@@ -638,7 +1575,13 @@ pub(crate) async fn handle_start_v2(
                 reject_unavailable_source(&req, &out_tx, "无法读取主机窗口列表。");
                 return;
             };
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(target_os = "windows")]
+            let visible_siblings: Vec<(i32, u32)> = tokio::task::spawn_blocking(crate::virtual_stage::visible_windows)
+                .await
+                .ok()
+                .and_then(|r| r.ok())
+                .unwrap_or_default();
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
             let visible_siblings: Vec<(i32, u32)> = Vec::new();
             for &(pid, wid, ref tid) in &effective_stage_targets {
                 if !atlas_targets.iter().any(|(p, w, _)| *p == pid && *w == wid) {
@@ -676,20 +1619,38 @@ pub(crate) async fn handle_start_v2(
                     }
                 }
             }
-            let ds = Arc::clone(&state.desktop_stage);
-            let targets_for_stage = atlas_targets;
-            let requested = effective_stage_targets.clone();
-            let protected = keep_visible_windows.iter().copied().collect();
-            let multi_opt = tokio::task::spawn_blocking(move || {
-                let mut guard = ds.lock().ok()?;
-                guard.ensure_stage()?;
-                guard.select_on_desktop(&targets_for_stage, &requested, &shared_anchors, &visible_siblings, protected)
-            })
-            .await
-            .ok()
-            .flatten();
+            let atlas_placement_policy = resolve_atlas_stage_placement_policy(workspace, adapt_geometry);
+            let multi_opt = if atlas_placement_policy == AtlasStagePlacementPolicy::PreserveNativeLiveBounds {
+                None
+            } else {
+                let ds = Arc::clone(&state.desktop_stage);
+                let targets_for_stage = atlas_targets;
+                let requested = effective_stage_targets.clone();
+                let protected = keep_visible_windows.iter().copied().collect();
+                tokio::task::spawn_blocking(move || {
+                    let mut guard = ds.lock().ok()?;
+                    guard.ensure_stage()?;
+                    guard.select_on_desktop(&targets_for_stage, &requested, &shared_anchors, &visible_siblings, protected)
+                })
+                .await
+                .ok()
+                .flatten()
+            };
             if let Some(multi) = multi_opt {
-                staged_slots = multi.to_active_slots();
+                staged_slots = multi
+                    .slots
+                    .iter()
+                    .map(|s| crate::encoder_pool::ActiveStagedSlot {
+                        anchor: s.anchor,
+                        pid: s.pid,
+                        window_id: s.window_id,
+                        target_id: s.target_id.clone(),
+                        x: s.slot.x,
+                        y: s.slot.y,
+                        w: s.slot.w,
+                        h: s.slot.h,
+                    })
+                    .collect();
                 if independent_candidate {
                     if staged_slots.len() != 1 || staged_slots[0].pid != target_pid
                         || staged_slots[0].window_id != target_window_id || !staged_slots[0].anchor {
@@ -700,6 +1661,8 @@ pub(crate) async fn handle_start_v2(
                 } else if let Some(plan) = &atlas_plan {
                     let confirmed = current_catalog().await.and_then(|catalog|
                         plan.confirm(&catalog, &staged_slots));
+                    // Stacked windows share a physical cell only. Each SCWindow has a
+                    // dedicated source, so the desktop crop fallback does not apply here.
                     let Some(atlas) = confirmed else {
                         schedule_desktop_stage_release_if_unused(state).await;
                         reject_unavailable_source(&req, out_tx, "无法确认窗口权限、位置或原始像素尺寸，未开始组合串流。");
@@ -709,18 +1672,152 @@ pub(crate) async fn handle_start_v2(
                     atlas_capture = Some((atlas.canvas, atlas.tiles));
                     None
                 } else {
-                tiled_layout = multi.to_tiled_layout();
+                tiled_layout = if multi.is_whole_frame_fallback {
+                    None
+                } else {
+                    Some(zterm_protocol::RemoteWindowTiledLayout {
+                        cols: multi.cols,
+                        rows: multi.rows,
+                        slots: multi
+                            .slots
+                            .iter()
+                            .map(|s| zterm_protocol::RemoteWindowTiledSlot {
+                                target_id: s.target_id.clone(),
+                                pid: s.pid,
+                                window_id: s.window_id,
+                                nx: s.nx,
+                                ny: s.ny,
+                                nw: s.nw,
+                                nh: s.nh,
+                            })
+                            .collect(),
+                        mask_rects: multi
+                            .mask_rects
+                            .iter()
+                            .map(|(nx, ny, nw, nh)| zterm_protocol::RemoteWindowNormalizedRect {
+                                nx: *nx,
+                                ny: *ny,
+                                nw: *nw,
+                                nh: *nh,
+                            })
+                            .collect(),
+                    })
+                };
                 Some(multi.union_rect)
                 }
             } else {
-                schedule_desktop_stage_release_if_unused(state).await;
-                reject_unavailable_source(&req, out_tx, "无法安全排入固定格位，请检查窗口最小尺寸和可用格位");
-                return;
+                let requested_for_fallback = effective_stage_targets.clone();
+                let live_slots = tokio::task::spawn_blocking(move || collect_live_window_slots(&requested_for_fallback))
+                    .await
+                    .ok()
+                    .flatten();
+                let fallback_mode = if atlas_plan.is_some() {
+                    StageFallbackCaptureMode::WorkspaceAtlas
+                } else if target_pid > 0 && target_window_id > 0 && APP_WINDOW_CAPTURE_AVAILABLE {
+                    StageFallbackCaptureMode::DirectWindow
+                } else {
+                    StageFallbackCaptureMode::DesktopCropOnly
+                };
+                match resolve_stage_placement_fallback(false, live_slots.is_some(), fallback_mode) {
+                    StageFallbackAction::CaptureAtlasLiveBounds => {
+                        staged_slots = live_slots.expect("has_live_bounds checked by table");
+                        let has_other_focused_slot = {
+                            let guard = state.active_streams.lock().await;
+                            guard.values().any(|a| {
+                                a.owner_conn_id == conn_id && a.is_focused && a.slot_key != slot_key
+                            })
+                        };
+                        if should_claim_focus_on_stream_start(candidate, overview, has_other_focused_slot)
+                            && target_pid > 0
+                            && target_window_id > 0
+                        {
+                            let _ = tokio::task::spawn_blocking(move || {
+                                zterm_input::focus_specific_window(target_pid, target_window_id)
+                            })
+                            .await;
+                        }
+                        let plan = atlas_plan.as_ref().expect("atlas_plan present for WorkspaceAtlas mode");
+                        let catalog = current_catalog().await;
+                        let confirmed = catalog.as_ref().and_then(|cat| plan.confirm(cat, &staged_slots));
+                        let Some(atlas) = confirmed else {
+                            let catalog_rows = catalog
+                                .as_ref()
+                                .and_then(|c| c.get("windows"))
+                                .and_then(Value::as_array);
+                            let mismatches: Vec<Value> = staged_slots
+                                .iter()
+                                .map(|s| {
+                                    let wid_str = s.window_id.to_string();
+                                    let cat_row = catalog_rows.and_then(|rows| {
+                                        rows.iter().find(|r| {
+                                            r.get("pid").and_then(Value::as_i64) == Some(s.pid as i64)
+                                                && r.get("windowId").and_then(Value::as_str) == Some(wid_str.as_str())
+                                        })
+                                    });
+                                    json!({
+                                        "pid": s.pid,
+                                        "windowId": s.window_id,
+                                        "live": { "x": s.x, "y": s.y, "w": s.w, "h": s.h },
+                                        "catalogFrame": cat_row.and_then(|r| r.get("frame")).cloned(),
+                                        "catalogSourcePx": cat_row.map(|r| json!({
+                                            "w": r.get("sourcePixelWidth"),
+                                            "h": r.get("sourcePixelHeight"),
+                                            "atlas": r.get("workspaceAtlas"),
+                                        })),
+                                    })
+                                })
+                                .collect();
+                            tracing::warn!(
+                                stream_id = %req.stream_id,
+                                ?mismatches,
+                                "workspace_atlas plan.confirm rejected native live bounds"
+                            );
+                            schedule_desktop_stage_release_if_unused(state).await;
+                            reject_unavailable_source(&req, out_tx, "窗口状态已变化，请刷新窗口列表后重试");
+                            return;
+                        };
+                        tiled_layout = Some(atlas.layout);
+                        atlas_capture = Some((atlas.canvas, atlas.tiles));
+                        None
+                    }
+                    StageFallbackAction::CaptureDirectWindowLiveBounds => {
+                        staged_slots = live_slots.expect("has_live_bounds checked by table");
+                        let has_other_focused_slot = {
+                            let guard = state.active_streams.lock().await;
+                            guard.values().any(|a| {
+                                a.owner_conn_id == conn_id && a.is_focused && a.slot_key != slot_key
+                            })
+                        };
+                        if should_claim_focus_on_stream_start(candidate, overview, has_other_focused_slot)
+                            && target_pid > 0
+                            && target_window_id > 0
+                        {
+                            let _ = tokio::task::spawn_blocking(move || {
+                                zterm_input::focus_specific_window(target_pid, target_window_id)
+                            })
+                            .await;
+                        }
+                        direct_window_capture = true;
+                        tiled_layout = None;
+                        None
+                    }
+                    StageFallbackAction::RejectUnavailable | StageFallbackAction::UseStaged => {
+                        schedule_desktop_stage_release_if_unused(state).await;
+                        reject_unavailable_source(&req, out_tx, "所选窗口已关闭或无法唤起，请刷新窗口列表后重试");
+                        return;
+                    }
+                }
             }
         }
     } else {
         None
     };
+
+    // 3-Phase Smooth Atlas Expansion Handoff (Table 2B):
+    // When a newly added APP/window expands the shared StageAtlas bounding rectangle:
+    //   Phase 1: Broadcast `remote-window-atlas-expanding` so clients enter ReauthorizingPrimary
+    //   Phase 2: Update `sourceRect` + force immediate IDR on the shared encoder (zero reconnect)
+    //   Phase 3: Broadcast authoritative `remote-window-atlas-layout` with monotonic `layoutRev`
     if let Some((rx, ry, rw, rh)) = crop_rect {
         let next_layout_rev = state.atlas_layout_rev.fetch_add(1, Ordering::Relaxed) + 1;
         let (existing_subscribers, bbox_changed): (Vec<tokio::sync::mpsc::UnboundedSender<Value>>, bool) = {
@@ -796,7 +1893,10 @@ pub(crate) async fn handle_start_v2(
             }
         }
     }
-    let (final_width, final_height) = if independent_candidate {
+
+    // Match capture canvas aspect ratio to the uniform tiled slot (or multi-app union rect)
+    // so SCStream renders 1:1 pixels with zero letterboxing or cropping.
+    let (final_width, final_height) = if direct_window_capture {
         let Some(slot) = staged_slots.first() else {
             reject_unavailable_source(&req, out_tx, "候选窗口缺少已确认的尺寸。");
             return;
@@ -812,7 +1912,8 @@ pub(crate) async fn handle_start_v2(
     } else {
         (capture_width, capture_height)
     };
-    let initial_fps = profile_plan.initial_fps;
+    let initial_fps = req.video_profile.max_frame_rate_fps.clamp(10, 144);
+    let audio_default = req.audio_enabled.unwrap_or(false);
     if let Err(reason) = authorize_capture() {
         reject_unavailable_source(&req, out_tx, reason);
         return;
@@ -823,7 +1924,7 @@ pub(crate) async fn handle_start_v2(
         height: final_height,
         fps: initial_fps,
         bitrate_bps: effective_bitrate_bps,
-        keyframe_interval_sec: profile_plan.clamped_gop,
+        keyframe_interval_sec: req.video_profile.keyframe_interval_sec.unwrap_or(20).clamp(1, 30),
         target_pid,
         target_window_id,
         target_display_id,
@@ -831,89 +1932,168 @@ pub(crate) async fn handle_start_v2(
         crop_y: crop_rect.map(|r| r.1).unwrap_or(0.0),
         crop_w: crop_rect.map(|r| r.2).unwrap_or(0.0),
         crop_h: crop_rect.map(|r| r.3).unwrap_or(0.0),
-        shows_cursor: profile_plan.shows_cursor,
-        on_audio: None,
+        shows_cursor: matches!(
+            req.video_profile.cursor_mode.as_deref(),
+            Some("both") | Some("remote-only")
+        ),
+        game_mode,
+        audio_enabled: audio_default,
+        on_audio: Some(Arc::new({
+            let audio_registry = Arc::clone(&state.audio_subscribers);
+            move |pcm: &[i16], sample_rate: u32| {
+                publish_audio_pcm_to_subscribers(&audio_registry, pcm, sample_rate);
+            }
+        })),
     };
     let initial_demand = EncodingDemand {
         bitrate_bps: capture_cfg.bitrate_bps,
         fps: capture_cfg.fps,
         gop: capture_cfg.keyframe_interval_sec,
         shows_cursor: capture_cfg.shows_cursor,
+        game_mode: capture_cfg.game_mode,
     };
     let existing_capture = state.shared_encoders.lock().await.get(&encoder_key).cloned();
     let publish_workspace = (workspace || candidate) && existing_capture.is_none();
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     let (capture_budget, tiles) = atlas_capture.unwrap_or(((capture_width, capture_height), Vec::new()));
-    let shared_capture = if let Some(existing) = existing_capture {
-        #[cfg(target_os = "macos")]
-        if workspace && (existing.dimensions() != capture_budget || !existing.matches_tiles(&tiles)) {
+    let existing_subscriber_zero = existing_capture
+        .as_ref()
+        .is_some_and(|c| c.subscriber_count() == 0);
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let existing_workspace_matches = existing_capture
+        .as_ref()
+        .is_some_and(|c| !workspace || c.covers_same_windows(&tiles));
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let existing_workspace_matches = existing_capture.is_some();
+    let reuse_decision = crate::ontology::decide_server_encoder_reuse(
+        crate::ontology::ServerEncoderReuseFacts {
+            has_existing_encoder: existing_capture.is_some(),
+            subscriber_count_zero: existing_subscriber_zero,
+            workspace_matches: existing_workspace_matches,
+        },
+    );
+    let publish_workspace = publish_workspace
+        || ((workspace || candidate)
+            && reuse_decision == crate::ontology::ServerEncoderReuseDecision::EvictStaleAndCreateFresh);
+    let shared_capture = match reuse_decision {
+        crate::ontology::ServerEncoderReuseDecision::ReuseExisting => {
+            let existing = existing_capture.expect("existing encoder present");
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            if workspace && (existing.dimensions() != capture_budget || !existing.matches_tiles(&tiles)) {
+                tiled_layout = project_existing_atlas_layout(
+                    existing.dimensions(),
+                    existing.tiles(),
+                    tiled_layout.as_ref(),
+                )
+                .or(tiled_layout);
+                tracing::info!(
+                    ?encoder_key,
+                    existing_dims = ?existing.dimensions(),
+                    requested_dims = ?capture_budget,
+                    "reusing active workspace atlas encoder with existing pixel layout"
+                );
+            }
+            tracing::info!(
+                ?encoder_key,
+                subs = existing.subscriber_count(),
+                "reusing shared hardware encoder for multi-client fan-out"
+            );
+            if audio_default {
+                existing.set_audio_capture_enabled(true);
+            }
+            existing
+        }
+        crate::ontology::ServerEncoderReuseDecision::RejectIncompatibleActiveSubscribers => {
             schedule_desktop_stage_release_if_unused(state).await;
             reject_unavailable_source(&req, out_tx, "已有组合画面与请求窗口或分辨率不匹配。");
             return;
         }
-        tracing::info!(
-            ?encoder_key,
-            subs = existing.subscriber_count(),
-            "reusing shared hardware encoder for multi-client fan-out"
-        );
-        existing
-    } else {
-        #[cfg(target_os = "macos")]
-        let capture = CaptureVtSession::start_with_tiles(capture_cfg.clone(), capture_budget, &tiles);
-        #[cfg(not(target_os = "macos"))]
-        let capture = CaptureVtSession::start(capture_cfg.clone());
-        let (cap, _default_slot) = match capture {
-            Ok(res) => res,
-            Err(err) => {
-                if workspace || crop_rect.is_some() {
-                    schedule_desktop_stage_release_if_unused(state).await;
+        crate::ontology::ServerEncoderReuseDecision::EvictStaleAndCreateFresh
+        | crate::ontology::ServerEncoderReuseDecision::CreateFresh => {
+            if reuse_decision == crate::ontology::ServerEncoderReuseDecision::EvictStaleAndCreateFresh {
+                let mut evicted = Vec::new();
+                if let Some(old_cap) = state.shared_encoders.lock().await.remove(&encoder_key) {
+                    evicted.push(old_cap);
                 }
-                let _ = out_tx.send(json!({
-                    "type": "remote-window-error",
-                    "payload": {
-                        "requestId": req.request_id,
-                        "streamId": req.stream_id,
-                        "code": "remote_window_start_failed",
-                        "message": err.to_string(),
+                state.shared_encoder_applied.lock().await.remove(&encoder_key);
+                if let Some(existing_cap) = existing_capture {
+                    evicted.push(existing_cap);
+                }
+                crate::encoder_pool::drop_captures_blocking(evicted).await;
+            }
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            let capture = CaptureVtSession::start_with_tiles(capture_cfg.clone(), capture_budget, &tiles);
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            let capture = CaptureVtSession::start(capture_cfg.clone());
+            let (cap, _default_slot) = match capture {
+                Ok(res) => res,
+                Err(err) => {
+                    if workspace || crop_rect.is_some() {
+                        schedule_desktop_stage_release_if_unused(state).await;
                     }
-                }));
-                return;
-            }
-        };
-        let arc_cap = Arc::new(cap);
-        #[cfg(target_os = "macos")]
-        {
-            let opening_capture = Arc::clone(&arc_cap);
-            let startup = tokio::task::spawn_blocking(move || opening_capture.wait_for_startup(5000))
-                .await
-                .map_err(anyhow::Error::from)
-                .and_then(|result| result);
-            if let Err(error) = startup {
-                if workspace || crop_rect.is_some() {
-                    schedule_desktop_stage_release_if_unused(state).await;
+                    tracing::warn!(
+                        request_id = %req.request_id,
+                        stream_id = %req.stream_id,
+                        error = %err,
+                        "capture start failed"
+                    );
+                    let _ = out_tx.send(json!({
+                        "type": "remote-window-error",
+                        "payload": {
+                            "requestId": req.request_id,
+                            "streamId": req.stream_id,
+                            "code": "remote_window_start_failed",
+                            "message": err.to_string(),
+                        }
+                    }));
+                    return;
                 }
-                tracing::warn!(%error, "could not open selected capture source");
-                reject_unavailable_source(&req, out_tx, "无法打开所选来源。请刷新来源列表。");
-                return;
-            }
-        }
-        if publish_workspace {
-            arc_cap
-        } else {
-            let mut encoders = state.shared_encoders.lock().await;
-            if let Some(existing) = encoders.get(&encoder_key) {
-                Arc::clone(existing)
-            } else {
-                encoders.insert(encoder_key, Arc::clone(&arc_cap));
-                state
-                    .shared_encoder_applied
-                    .lock()
+            };
+            let arc_cap = Arc::new(cap);
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            {
+                let opening_capture = Arc::clone(&arc_cap);
+                let startup = tokio::task::spawn_blocking(move || opening_capture.wait_for_startup(5000))
                     .await
-                    .insert(encoder_key, initial_demand);
-                Arc::clone(&arc_cap)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|result| result);
+                if let Err(error) = startup {
+                    crate::encoder_pool::drop_captures_blocking(vec![arc_cap]).await;
+                    if workspace || crop_rect.is_some() {
+                        schedule_desktop_stage_release_if_unused(state).await;
+                    }
+                    tracing::warn!(%error, "could not open selected capture source");
+                    reject_unavailable_source(&req, out_tx, "无法打开所选来源。请刷新来源列表。");
+                    return;
+                }
+            }
+            // Workspace opens are serialized by _opening and stage_transition.
+            // Until the transport is ready an abort must drop the unpublished VT session.
+            if publish_workspace {
+                arc_cap
+            } else {
+                let mut discarded = Vec::new();
+                let selected = {
+                    let mut encoders = state.shared_encoders.lock().await;
+                    if let Some(existing) = encoders.get(&encoder_key) {
+                        discarded.push(arc_cap);
+                        Arc::clone(existing)
+                    } else {
+                        encoders.insert(encoder_key, Arc::clone(&arc_cap));
+                        state
+                            .shared_encoder_applied
+                            .lock()
+                            .await
+                            .insert(encoder_key, initial_demand);
+                        Arc::clone(&arc_cap)
+                    }
+                };
+                crate::encoder_pool::drop_captures_blocking(discarded).await;
+                selected
             }
         }
     };
+
     let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<WebRtcEvent>();
     tracing::info!(
         conn_id,
@@ -929,11 +2109,12 @@ pub(crate) async fn handle_start_v2(
         relay_only,
         "starting shared WebRtcStreamSession"
     );
-    let (webrtc, offer_sdp) = match WebRtcStreamSession::start_shared(
+    let (webrtc, offer_sdp) = match WebRtcStreamSession::start_shared_with_preference(
         Arc::clone(&shared_capture),
         codec,
         req.ice_servers.clone(),
         relay_only,
+        quality_preference,
         ev_tx,
     )
     .await
@@ -943,6 +2124,12 @@ pub(crate) async fn handle_start_v2(
             if workspace || crop_rect.is_some() {
                 schedule_desktop_stage_release_if_unused(state).await;
             }
+            tracing::warn!(
+                request_id = %req.request_id,
+                stream_id = %req.stream_id,
+                error = %err,
+                "webrtc start_shared failed"
+            );
             let _ = out_tx.send(json!({
                 "type": "remote-window-error",
                 "payload": {
@@ -955,11 +2142,18 @@ pub(crate) async fn handle_start_v2(
             return;
         }
     };
+
     if publish_workspace {
-        let mut encoders = state.shared_encoders.lock().await;
-        let mut applied = state.shared_encoder_applied.lock().await;
-        encoders.insert(encoder_key, Arc::clone(&shared_capture));
-        applied.insert(encoder_key, initial_demand);
+        let replaced = {
+            let mut encoders = state.shared_encoders.lock().await;
+            let mut applied = state.shared_encoder_applied.lock().await;
+            let prev = encoders.insert(encoder_key, Arc::clone(&shared_capture));
+            applied.insert(encoder_key, initial_demand);
+            prev
+        };
+        if let Some(old_cap) = replaced {
+            crate::encoder_pool::drop_captures_blocking(vec![old_cap]).await;
+        }
     }
     let target_id = if req.target.stream_target_id.trim().is_empty() {
         req.stream_id.clone()
@@ -983,15 +2177,46 @@ pub(crate) async fn handle_start_v2(
     let canvas_w = if actual_canvas_w > 0 { actual_canvas_w } else { capture_cfg.width & !1 };
     let canvas_h = if actual_canvas_h > 0 { actual_canvas_h } else { capture_cfg.height & !1 };
     let epoch = state.next_epoch.fetch_add(1, Ordering::Relaxed);
-    let remote_audio_enabled = Arc::new(AtomicBool::new(false));
-    let input_bounds = if independent_candidate {
+    let remote_audio_enabled = Arc::new(AtomicBool::new(audio_default));
+    {
+        if let Ok(mut subs) = state.audio_subscribers.lock() {
+            subs.insert(
+                req.stream_id.clone(),
+                AudioSubscriberEntry {
+                    epoch,
+                    enabled: Arc::clone(&remote_audio_enabled),
+                    out_tx: out_tx.clone(),
+                },
+            );
+        }
+    }
+    let audio_subscription = AudioSubscriptionGuard {
+        stream_id: req.stream_id.clone(),
+        epoch,
+        registry: Arc::clone(&state.audio_subscribers),
+    };
+    if audio_default {
+        let _ = out_tx.send(json!({
+            "type": "remote-audio-state",
+            "payload": { "active": true, "sampleRate": 24000 },
+        }));
+    }
+    // The independent SCWindow has no sourceRect. Retain host coordinates for
+    // input and transfer, without ever applying a desktop crop to that filter.
+    let input_bounds = if direct_window_capture {
         staged_slots.first().map(|slot| (slot.x,slot.y,slot.w,slot.h))
     } else { crop_rect };
     {
         let mut guard = state.active_streams.lock().await;
-        for active in guard.values_mut() {
-            if !candidate && !overview && active.owner_conn_id == conn_id {
-                active.is_focused = false;
+        let has_other_focused_slot = guard
+            .values()
+            .any(|a| a.owner_conn_id == conn_id && a.is_focused && a.slot_key != slot_key);
+        let claim = should_claim_focus_on_stream_start(candidate, overview, has_other_focused_slot);
+        if claim {
+            for active in guard.values_mut() {
+                if active.owner_conn_id == conn_id {
+                    active.is_focused = false;
+                }
             }
         }
         guard.insert(
@@ -1013,18 +2238,21 @@ pub(crate) async fn handle_start_v2(
                 display_bounds,
                 staged_slots,
                 requested_windows: effective_stage_targets,
-                focused_pid: target_pid,
-                focused_window_id: target_window_id,
+                focused_pid: focused_app_override.map(|(p, _)| p).unwrap_or(target_pid),
+                focused_window_id: focused_app_override.map(|(_, w)| w).unwrap_or(target_window_id),
                 target_id: target_id.clone(),
                 target_title,
                 relay_only,
                 canvas_width: canvas_w,
                 canvas_height: canvas_h,
-                is_focused: !candidate && !overview,
+                is_focused: claim,
+                video_paused: req.video_profile.video_paused.unwrap_or(false),
                 demand: initial_demand,
                 webrtc: Arc::clone(&webrtc),
                 out_tx: out_tx.clone(),
                 remote_audio_enabled: Arc::clone(&remote_audio_enabled),
+                _audio_subscription: audio_subscription,
+                _virtual_app_placements: virtual_app_placements,
                 _virtual_display: virtual_display,
             },
         );
@@ -1076,6 +2304,7 @@ pub(crate) async fn handle_start_v2(
         offer["payload"]["workspaceEpoch"] = json!(epoch.to_string());
     }
     let _ = out_tx.send(offer);
+
     let state_clone = Arc::clone(state);
     let out_clone = out_tx.clone();
     let stream_id = req.stream_id.clone();
@@ -1090,6 +2319,7 @@ pub(crate) async fn handle_start_v2(
             }
         });
     }
+    let disconnect_seq = Arc::new(std::sync::atomic::AtomicU64::new(0));
     tokio::spawn(async move {
         while let Some(ev) = ev_rx.recv().await {
             match ev {
@@ -1156,11 +2386,13 @@ pub(crate) async fn handle_start_v2(
                         "webrtc state changed"
                     );
                     if s == RTCPeerConnectionState::Connected {
-                        webrtc.replay_keyframe_and_force().await;
+                        disconnect_seq.fetch_add(1, Ordering::Relaxed);
                         let webrtc_delayed = Arc::clone(&webrtc);
                         tokio::spawn(async move {
                             tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-                            webrtc_delayed.force_keyframe().await;
+                            if webrtc_delayed.sent_frames() == 0 {
+                                webrtc_delayed.force_keyframe().await;
+                            }
                         });
                         let _ = out_clone.send(json!({
                             "type": "remote-window-stream-status",
@@ -1169,10 +2401,45 @@ pub(crate) async fn handle_start_v2(
                                 "phase": "streaming",
                             }
                         }));
+                    } else if s == RTCPeerConnectionState::Disconnected {
+                        let seq = disconnect_seq.fetch_add(1, Ordering::Relaxed) + 1;
+                        let seq_ref = Arc::clone(&disconnect_seq);
+                        let watch_state = Arc::clone(&state_clone);
+                        let watch_stream_id = stream_id.clone();
+                        tokio::spawn(async move {
+                            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                            if seq_ref.load(Ordering::Relaxed) != seq {
+                                return;
+                            }
+                            let removed = {
+                                let mut guard = watch_state.active_streams.lock().await;
+                                if guard.get(&watch_stream_id).is_some_and(|a| a.epoch == epoch) {
+                                    guard.remove(&watch_stream_id)
+                                } else {
+                                    None
+                                }
+                            };
+                            if let Some(removed) = removed {
+                                tracing::warn!(
+                                    stream_id = %watch_stream_id,
+                                    "releasing stale disconnected stream after watchdog timeout"
+                                );
+                                let _ = removed.out_tx.send(json!({
+                                    "type": "remote-window-stream-status",
+                                    "payload": {
+                                        "streamId": watch_stream_id,
+                                        "phase": "stopped",
+                                        "message": "stream_disconnected",
+                                    }
+                                }));
+                                release_stream_owner(removed, &watch_state).await;
+                            }
+                        });
                     } else if matches!(
                         s,
                         RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed
                     ) {
+                        disconnect_seq.fetch_add(1, Ordering::Relaxed);
                         let removed = {
                             let mut guard = state_clone.active_streams.lock().await;
                             if guard.get(&stream_id).is_some_and(|a| a.epoch == epoch) {
@@ -1182,6 +2449,14 @@ pub(crate) async fn handle_start_v2(
                             }
                         };
                         if let Some(removed) = removed {
+                            let _ = removed.out_tx.send(json!({
+                                "type": "remote-window-stream-status",
+                                "payload": {
+                                    "streamId": stream_id,
+                                    "phase": "stopped",
+                                    "message": "stream_disconnected",
+                                }
+                            }));
                             release_stream_owner(removed, &state_clone).await;
                         }
                         break;

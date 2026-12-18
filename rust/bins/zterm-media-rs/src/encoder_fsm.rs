@@ -27,6 +27,7 @@ pub enum EncoderEvent {
     SubscriberAttached {
         is_focused: bool,
         connection_streams: usize,
+        network_constrained: bool,
     },
     SubscriberDetached,
     #[cfg_attr(not(test), allow(dead_code))]
@@ -121,7 +122,8 @@ fn attach_background(m: &EncoderMemory, ev: &EncoderEvent, _: &()) -> bool {
         ev,
         EncoderEvent::SubscriberAttached {
             is_focused: false,
-            connection_streams: 2..
+            connection_streams: 2..,
+            network_constrained: true,
         }
     ) && (m.subscriber_count == 0 || !m.is_focused)
 }
@@ -370,15 +372,49 @@ mod tests {
         let event = EncoderEvent::SubscriberAttached {
             is_focused: false,
             connection_streams: 2,
+            network_constrained: true,
         };
         let plan = apply_encoder_event(m, event).unwrap();
         assert_eq!(plan.next_memory.subscriber_count, 2);
         assert_eq!(plan.next_memory.state, EncoderLifecycleState::ActiveFocused);
     }
 
+    #[test]
+    fn unconstrained_network_keeps_full_bitrate_and_fps_for_unfocused_streams() {
+        let m = EncoderMemory::initial(16_000_000, 30, 12);
+        let healthy = apply_encoder_event(
+            m,
+            EncoderEvent::SubscriberAttached {
+                is_focused: false,
+                connection_streams: 3,
+                network_constrained: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(healthy.next_memory.state, EncoderLifecycleState::ActiveFocused);
+        assert_eq!(healthy.effective_bitrate_bps, 16_000_000);
+        assert_eq!(healthy.effective_fps, 30);
+
+        let constrained = apply_encoder_event(
+            m,
+            EncoderEvent::SubscriberAttached {
+                is_focused: false,
+                connection_streams: 3,
+                network_constrained: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            constrained.next_memory.state,
+            EncoderLifecycleState::ActiveBackgroundRoi
+        );
+        assert_eq!(constrained.effective_bitrate_bps, 5_600_000);
+        assert_eq!(constrained.effective_fps, 8);
+    }
+
     #[tokio::test]
     async fn pool_applies_only_unambiguous_roi_plans() {
-        use crate::encoder_pool::{plan_demands, publish_demands, EncoderKey, EncodingDemand};
+        use crate::encoder_pool::{plan_demands, publish_demands, EncoderKey, EncoderQualityLane, EncodingDemand};
         use std::collections::HashMap;
         use tokio::sync::Mutex;
         let key = |id| EncoderKey {
@@ -386,12 +422,15 @@ mod tests {
             target_window_id: 0,
             target_display_id: id,
             codec_id: 0,
+            relay_only: false,
+            lane: EncoderQualityLane::Balanced,
         };
         let full = EncodingDemand {
             bitrate_bps: 10_000_000,
             fps: 30,
             gop: 6,
             shows_cursor: true,
+            game_mode: false,
         };
         let background = EncodingDemand {
             bitrate_bps: 3_500_000,
@@ -407,7 +446,12 @@ mod tests {
         let caps = Mutex::new(HashMap::from([(key(1), 1), (key(2), 2), (key(3), 3)]));
         let applied = Mutex::new(HashMap::new());
         let mut writes = HashMap::new();
-        let run = |rules: &[EncoderTransitionRule]| plan_demands(rules, streams.into_iter());
+        // Healthy LAN (100 Mbps >= 30 Mbps): unfocused stream stays at full bitrate & FPS.
+        let healthy = plan_demands(ENCODER_TRANSITIONS, streams.into_iter(), 100_000_000).unwrap();
+        assert_eq!(healthy[&key(2)], full);
+
+        // Constrained uplink (25 Mbps < 30 Mbps): background ROI activates for unfocused stream on conn 1.
+        let run = |rules: &[EncoderTransitionRule]| plan_demands(rules, streams.into_iter(), 25_000_000);
         publish_demands(
             run(ENCODER_TRANSITIONS),
             100_000_000,
@@ -427,6 +471,7 @@ mod tests {
         let event = EncoderEvent::SubscriberAttached {
             is_focused: false,
             connection_streams: 2,
+            network_constrained: true,
         };
         let m = EncoderMemory::initial(10_000_000, 30, 6);
         let row = rules
@@ -463,6 +508,7 @@ mod tests {
             EncoderEvent::SubscriberAttached {
                 is_focused: true,
                 connection_streams: 1,
+                network_constrained: false,
             },
         )
         .unwrap();
@@ -497,7 +543,8 @@ mod tests {
             p3.next_memory,
             EncoderEvent::SubscriberAttached {
                 is_focused: true,
-                connection_streams: 1
+                connection_streams: 1,
+                network_constrained: false,
             }
         )
         .is_err());
@@ -512,6 +559,7 @@ mod tests {
         let event = EncoderEvent::SubscriberAttached {
             is_focused: true,
             connection_streams: 1,
+            network_constrained: false,
         };
         let mut rules = ENCODER_TRANSITIONS.to_vec();
         let attach = rules
@@ -533,6 +581,7 @@ mod tests {
         let event = EncoderEvent::SubscriberAttached {
             is_focused: true,
             connection_streams: 1,
+            network_constrained: false,
         };
         let rule = test_rule();
 

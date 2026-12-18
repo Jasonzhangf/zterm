@@ -14,23 +14,72 @@ class FakeWindow implements MacManagedWindow {
   readonly listeners = new Map<string, Array<() => void>>();
   readonly webContents = {
     on: vi.fn(),
+    send: vi.fn(),
   };
   loadURL = vi.fn();
   loadFile = vi.fn();
   maximize = vi.fn();
+  unmaximize = vi.fn();
+  bounds: Rectangle = { x: 10, y: 20, width: 1440, height: 900 };
+  alwaysOnTop = false;
+  resizable = true;
+  minimumSize: [number, number] = [640, 420];
+  fullScreen = false;
+  minimized = false;
+  setBounds = vi.fn((next: Rectangle) => {
+    this.bounds = { ...next };
+  });
+  setAlwaysOnTop = vi.fn((flag: boolean) => {
+    this.alwaysOnTop = flag;
+  });
+  setResizable = vi.fn((flag: boolean) => {
+    this.resizable = flag;
+  });
+  setMinimumSize = vi.fn((width: number, height: number) => {
+    this.minimumSize = [width, height];
+  });
+  setFullScreen = vi.fn((flag: boolean) => {
+    this.fullScreen = flag;
+  });
+  isFullScreen = vi.fn(() => this.fullScreen);
+  isMinimized = vi.fn(() => this.minimized);
+  restore = vi.fn(() => {
+    this.minimized = false;
+  });
+  setVisibleOnAllWorkspaces = vi.fn();
+  close = vi.fn(() => {
+    this.destroyed = true;
+    this.emit('closed');
+  });
   show = vi.fn();
   focus = vi.fn();
   destroyed = false;
 
   constructor(options: BrowserWindowConstructorOptions) {
     this.options = options;
+    if (
+      typeof options.x === 'number'
+      && typeof options.y === 'number'
+      && typeof options.width === 'number'
+      && typeof options.height === 'number'
+    ) {
+      this.bounds = {
+        x: options.x,
+        y: options.y,
+        width: options.width,
+        height: options.height,
+      };
+    }
   }
 
   once(event: 'ready-to-show' | 'closed', listener: () => void): this {
     return this.on(event, listener);
   }
 
-  on(event: 'focus' | 'closed' | 'ready-to-show', listener: () => void): this {
+  on(
+    event: 'focus' | 'closed' | 'ready-to-show' | 'minimize' | 'restore' | 'enter-full-screen' | 'leave-full-screen',
+    listener: () => void,
+  ): this {
     const listeners = this.listeners.get(event) ?? [];
     listeners.push(listener);
     this.listeners.set(event, listeners);
@@ -46,7 +95,7 @@ class FakeWindow implements MacManagedWindow {
   }
 
   getBounds(): Rectangle {
-    return { x: 10, y: 20, width: 1440, height: 900 };
+    return { ...this.bounds };
   }
 }
 
@@ -191,7 +240,7 @@ describe('MacWindowManager', () => {
     expect(restoredWindows[1].loadFile).toHaveBeenCalledWith('/tmp/index.html', { query: { windowId: 'window-2' } });
   });
 
-  it('exposes a New Window menu action bound to the window owner', () => {
+  it('exposes a New Window menu action bound to the window owner and silent Edit shortcut dispatch', () => {
     const newWindow = vi.fn();
     const template = createMacWindowMenuTemplate({ newWindow });
     const fileMenu = template.find((item) => item.label === 'File');
@@ -201,5 +250,158 @@ describe('MacWindowManager', () => {
     newWindowItem?.click?.();
 
     expect(newWindow).toHaveBeenCalledTimes(1);
+
+    const onShortcut = vi.fn();
+    const customTemplate = createMacWindowMenuTemplate({ newWindow, onShortcut });
+    const editMenu = customTemplate.find((item) => item.label === 'Edit');
+    const editSubmenu = editMenu?.submenu as Array<{ label?: string; accelerator?: string; click?: () => void }>;
+    const copyItem = editSubmenu.find((item) => item.label === 'Copy');
+    const findItem = editSubmenu.find((item) => item.label === 'Find');
+    expect(copyItem?.accelerator).toBe('CmdOrCtrl+C');
+    expect(findItem?.accelerator).toBe('Cmd+F');
+    copyItem?.click?.();
+    findItem?.click?.();
+    expect(onShortcut).toHaveBeenNthCalledWith(1, expect.objectContaining({ code: 'KeyC', metaKey: true, localAction: 'copy' }));
+    expect(onShortcut).toHaveBeenNthCalledWith(2, expect.objectContaining({ code: 'KeyF', metaKey: true }));
+  });
+
+  it('projects independent decoupled windows across 3 Mac displays with per-screen bounds and reuses existing projected windows', () => {
+    const windows: FakeWindow[] = [];
+    const manager = createMacWindowManager({
+      createBrowserWindow: (options) => {
+        const win = new FakeWindow(options);
+        windows.push(win);
+        return win;
+      },
+      preloadPath: '/tmp/preload.cjs',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: createMemoryMacWindowRecordStore(),
+      logger: { error: vi.fn() },
+    });
+
+    const firstPass = manager.projectDisplays([
+      { displayId: 10, bounds: { x: 0, y: 25, width: 1470, height: 870 }, title: 'ZTerm · 内建显示器', layoutPreset: 'single' },
+      { displayId: 20, bounds: { x: 1470, y: 25, width: 3008, height: 1667 }, title: 'ZTerm · 外接显示器 1', layoutPreset: 'split-horizontal' },
+      { displayId: 30, bounds: { x: -1080, y: 25, width: 1080, height: 1895 }, title: 'ZTerm · 外接显示器 2', layoutPreset: 'split-vertical' },
+    ]);
+    expect(firstPass).toHaveLength(3);
+    expect(firstPass.every((entry) => entry.reused === false)).toBe(true);
+    expect(windows).toHaveLength(3);
+    expect(windows[1].loadFile).toHaveBeenCalledWith('/tmp/index.html', {
+      query: { windowId: 'display-proj-20', displayId: '20', layout: 'split-horizontal' },
+    });
+    expect(windows[2].getBounds()).toEqual({ x: -1080, y: 25, width: 1080, height: 1895 });
+
+    const secondPass = manager.projectDisplays([
+      { displayId: 20, bounds: { x: 1470, y: 25, width: 2560, height: 1415 }, layoutPreset: 'grid-2x2' },
+    ]);
+    expect(secondPass).toEqual([{ windowId: 'display-proj-20', displayId: 20, reused: true }]);
+    expect(windows).toHaveLength(3);
+    expect(windows[1].setBounds).toHaveBeenCalledWith({ x: 1470, y: 25, width: 2560, height: 1415 });
+    expect(manager.closeProjectedDisplay(30)).toBe(true);
+    expect(manager.getProjectedDisplayWindowMap()).toEqual({
+      10: 'display-proj-10',
+      20: 'display-proj-20',
+    });
+  });
+
+  it('collapses to floating pill on that display, restores workArea on expand/fit-display, toggles fullscreen, and handles native minimize pill cleanup', () => {
+    const windows: FakeWindow[] = [];
+    const createdPills: Array<{
+      windowId: string;
+      displayLabel: string;
+      bounds: Rectangle;
+      onRestore: () => void;
+      closed: boolean;
+    }> = [];
+    const displayCtx = {
+      displayId: 20,
+      displayLabel: '外接显示器 1',
+      workArea: { x: 1470, y: 25, width: 2560, height: 1415 },
+    };
+
+    const manager = createMacWindowManager({
+      createBrowserWindow: (options) => {
+        const win = new FakeWindow(options);
+        windows.push(win);
+        return win;
+      },
+      preloadPath: '/tmp/preload.cjs',
+      rendererIndexPath: '/tmp/index.html',
+      getDevServerUrl: () => null,
+      recordStore: createMemoryMacWindowRecordStore(),
+      logger: { error: vi.fn() },
+      resolveDisplayContextForWindow: () => displayCtx,
+      createRestorePillWindow: (opts) => {
+        const entry = { ...opts, closed: false };
+        createdPills.push(entry);
+        return {
+          close: () => {
+            entry.closed = true;
+          },
+          isDestroyed: () => entry.closed,
+        };
+      },
+    });
+
+    const [{ windowId }] = manager.projectDisplays([
+      { displayId: 20, bounds: displayCtx.workArea, title: 'ZTerm · 外接显示器 1', layoutPreset: 'split-horizontal' },
+    ]);
+    const win = windows[0]!;
+    expect(manager.getWindowIdForWebContents(win.webContents)).toBe(windowId);
+
+    const collapsed = manager.applyWindowDisplayAction(windowId, 'toggle-collapse', displayCtx);
+    expect(collapsed).toEqual({
+      windowId,
+      displayId: 20,
+      displayLabel: '外接显示器 1',
+      collapsed: true,
+      fullScreen: false,
+    });
+    expect(win.alwaysOnTop).toBe(true);
+    expect(win.resizable).toBe(false);
+    expect(win.getBounds()).toEqual({ x: 3802, y: 37, width: 212, height: 44 });
+
+    const expanded = manager.applyWindowDisplayAction(windowId, 'toggle-collapse', displayCtx);
+    expect(expanded).toEqual({
+      windowId,
+      displayId: 20,
+      displayLabel: '外接显示器 1',
+      collapsed: false,
+      fullScreen: false,
+    });
+    expect(win.alwaysOnTop).toBe(false);
+    expect(win.resizable).toBe(true);
+    expect(win.getBounds()).toEqual(displayCtx.workArea);
+
+    win.setBounds({ x: 1500, y: 80, width: 900, height: 600 });
+    manager.applyWindowDisplayAction(windowId, 'fit-display', displayCtx);
+    expect(win.getBounds()).toEqual(displayCtx.workArea);
+
+    const fsState = manager.applyWindowDisplayAction(windowId, 'toggle-fullscreen', displayCtx);
+    expect(fsState?.fullScreen).toBe(true);
+    expect(win.fullScreen).toBe(true);
+    const fsExit = manager.applyWindowDisplayAction(windowId, 'toggle-fullscreen', displayCtx);
+    expect(fsExit?.fullScreen).toBe(false);
+    expect(win.fullScreen).toBe(false);
+
+    win.minimized = true;
+    win.emit('minimize');
+    expect(createdPills).toHaveLength(1);
+    expect(createdPills[0]!.bounds).toEqual({ x: 3802, y: 37, width: 212, height: 44 });
+
+    win.setBounds({ x: 1600, y: 100, width: 800, height: 500 });
+    createdPills[0]!.onRestore();
+    expect(createdPills[0]!.closed).toBe(true);
+    expect(win.minimized).toBe(false);
+    expect(win.getBounds()).toEqual(displayCtx.workArea);
+
+    win.minimized = true;
+    win.emit('minimize');
+    expect(createdPills).toHaveLength(2);
+    expect(createdPills[1]!.closed).toBe(false);
+    manager.prepareForQuit();
+    expect(createdPills[1]!.closed).toBe(true);
   });
 });

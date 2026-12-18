@@ -67,6 +67,12 @@ export interface MacTabRecord extends WorkspaceTab {
   sessionName?: string;
   localSessionName?: string;
   webUrl?: string;
+  preferredTargetKind?: 'browser' | 'any';
+  remoteStreamSourceKey?: string;
+  remoteStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
+  remoteStreamTargetId?: string;
+  remoteStreamIsolation?: 'merged' | 'standalone';
+  remoteStreamSelectedTargetIds?: string[];
 }
 
 export type MacPaneRecord = WorkspacePane<MacTabRecord>;
@@ -223,6 +229,12 @@ export function createRemoteMacTab(options: {
   title?: string;
   serverId: string;
   sessionName: string;
+  preferredTargetKind?: 'browser' | 'any';
+  remoteStreamSourceKey?: string;
+  remoteStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
+  remoteStreamTargetId?: string;
+  remoteStreamIsolation?: 'merged' | 'standalone';
+  remoteStreamSelectedTargetIds?: string[];
 }): MacTabRecord {
   const sessionName = options.sessionName.trim();
   const serverId = options.serverId.trim();
@@ -252,6 +264,14 @@ export function createRemoteMacTab(options: {
     serverId,
     sessionName,
     runtimeKey: buildRemoteMacRuntimeKey(serverId, sessionName),
+    ...(options.preferredTargetKind ? { preferredTargetKind: options.preferredTargetKind } : {}),
+    ...(options.remoteStreamSourceKey ? { remoteStreamSourceKey: options.remoteStreamSourceKey } : {}),
+    ...(options.remoteStreamMode ? { remoteStreamMode: options.remoteStreamMode } : {}),
+    ...(options.remoteStreamTargetId ? { remoteStreamTargetId: options.remoteStreamTargetId } : {}),
+    ...(options.remoteStreamIsolation ? { remoteStreamIsolation: options.remoteStreamIsolation } : {}),
+    ...(options.remoteStreamSelectedTargetIds && options.remoteStreamSelectedTargetIds.length > 0
+      ? { remoteStreamSelectedTargetIds: [...options.remoteStreamSelectedTargetIds] }
+      : {}),
   };
 }
 
@@ -602,7 +622,9 @@ export function splitMacWorkspacePane(
   if (!tree) {
     return record;
   }
-  const nextWorkspace = addPaneToWorkspace(setActivePane(workspace, sourcePane.id), newPane);
+  const nextWorkspace = addPaneToWorkspace(setActivePane(workspace, sourcePane.id), newPane, {
+    maxPanes: Number.POSITIVE_INFINITY,
+  });
   const breadcrumb: MacPaneTreeRecord = {
     kind: 'row',
     paneIds: nextWorkspacePanes.map((pane) => pane.id),

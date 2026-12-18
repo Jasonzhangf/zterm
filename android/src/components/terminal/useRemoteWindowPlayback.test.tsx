@@ -112,7 +112,7 @@ describe('useRemoteWindowPlayback owner', () => {
         streamId: receiver.id, videoElementRef, overviewVideoElementRef,
         onProjectionError, readMediaActivityRef,
       }));
-      for (tick = 1; tick <= 25; tick++) {
+      for (tick = 1; tick <= 27; tick++) {
         await act(async () => {
           if (scenario === 'returned' && tick === 16) {
             result.current.invalidatePlayback();
@@ -336,20 +336,20 @@ describe('useRemoteWindowPlayback owner', () => {
       );
     }
     act(() => window.dispatchEvent(new PageTransitionEvent('pageshow')));
-    for (let index = 0; index < 9; index += 1) {
+    for (let index = 0; index < 10; index += 1) {
       await act(async () => {
         vi.advanceTimersByTime(1_000);
         await Promise.resolve();
         await Promise.resolve();
       });
     }
-    expect(readMediaActivityRef.current).toHaveBeenCalledTimes(burst ? 7 : 6);
+    expect(readMediaActivityRef.current).toHaveBeenCalledTimes(burst ? 8 : 7);
     expect(onProjectionError).toHaveBeenCalledTimes(1);
     expect(onProjectionError).toHaveBeenCalledWith('remote window video receive stopped after foreground resume');
     expect(video.srcObject).toBe(receiver);
   });
 
-  it('reports a receiver track that remains muted during bounded foreground health observation', async () => {
+  it('probes keyframe and rearms playback instead of failing when a track is muted before media advances', async () => {
     vi.useFakeTimers();
     const video = document.createElement('video') as HTMLVideoElement & {
       requestVideoFrameCallback: (callback: () => void) => number;
@@ -361,6 +361,19 @@ describe('useRemoteWindowPlayback owner', () => {
     const track = receiver.getVideoTracks()[0] as MediaStreamTrack & { muted: boolean };
     track.muted = true;
     const onProjectionError = vi.fn();
+    const requestKeyframe = vi.fn(() => true);
+    const readMediaActivityRef = {
+      current: vi.fn(async () => ({
+        streamId: receiver.id,
+        lane: 'focus' as const,
+        mediaEpoch: 0,
+        trackId: 'resume-muted-track',
+        bytesReceived: null,
+        framesSent: 0,
+        requestKeyframe,
+        sampledAtMs: Date.now(),
+      })),
+    };
     const videoElementRef = { current: video };
     const overviewVideoElementRef = { current: null };
     renderHook(() => useRemoteWindowPlayback({
@@ -371,12 +384,261 @@ describe('useRemoteWindowPlayback owner', () => {
       videoElementRef,
       overviewVideoElementRef,
       onProjectionError,
+      readMediaActivityRef,
     }));
 
     act(() => window.dispatchEvent(new PageTransitionEvent('pageshow')));
-    act(() => { vi.advanceTimersByTime(3_000); });
-    expect(onProjectionError).toHaveBeenCalledTimes(1);
+    for (let index = 0; index < 4; index += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(requestKeyframe).toHaveBeenCalledTimes(1);
+    expect(video.play).toHaveBeenCalled();
+    expect(onProjectionError).not.toHaveBeenCalled();
+  });
+
+  it('restarts resumed stream after 4 samples when track stays muted with stalled bytes after resume', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('resumed-muted-stalled');
+    const track = receiver.getVideoTracks()[0] as MediaStreamTrack & { muted: boolean };
+    track.muted = true;
+    const onProjectionError = vi.fn();
+    const requestKeyframe = vi.fn(() => true);
+    const readMediaActivityRef = {
+      current: vi.fn(async () => ({
+        streamId: receiver.id,
+        lane: 'focus' as const,
+        mediaEpoch: 0,
+        trackId: 'resumed-muted-stalled-track',
+        bytesReceived: 1024,
+        requestKeyframe,
+        sampledAtMs: Date.now(),
+      })),
+    };
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+      readMediaActivityRef,
+    }));
+
+    act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
+    for (let index = 0; index < 5; index += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(requestKeyframe).toHaveBeenCalledTimes(1);
     expect(onProjectionError).toHaveBeenCalledWith('remote window video track remained muted after foreground resume');
+  });
+
+  it.each([
+    { flag: { peerDisconnected: true }, label: 'peerDisconnected' },
+    { flag: { peerChannelClosed: true }, label: 'peerChannelClosed' },
+  ])('restarts after sustained $label after foreground resume', async ({ flag }) => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('resume-dead-peer');
+    const onProjectionError = vi.fn();
+    const readMediaActivityRef = {
+      current: vi.fn(async () => ({
+        streamId: receiver.id,
+        lane: 'focus' as const,
+        mediaEpoch: 0,
+        trackId: 'resume-dead-peer-track',
+        bytesReceived: 100,
+        sampledAtMs: Date.now(),
+        ...flag,
+      })),
+    };
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+      readMediaActivityRef,
+    }));
+
+    act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
+    for (let index = 0; index < 4; index += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(onProjectionError).toHaveBeenCalledTimes(1);
+    expect(onProjectionError).toHaveBeenCalledWith('remote window video peer disconnected after foreground resume');
+  });
+
+  it('restarts unresponsive peer on foreground resume when probe replies stop while live quiet desktop stays open', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('resume-unresponsive');
+    const onProjectionError = vi.fn();
+    const requestKeyframe = vi.fn(() => true);
+    let replies = 1;
+    let alive = false;
+    const readMediaActivityRef = {
+      current: vi.fn(async () => ({
+        streamId: receiver.id,
+        lane: 'focus' as const,
+        mediaEpoch: 0,
+        trackId: 'resume-unresponsive-track',
+        bytesReceived: 100,
+        framesSent: 50,
+        peerProbeReplies: alive ? ++replies : replies,
+        requestKeyframe,
+        sampledAtMs: Date.now(),
+      })),
+    };
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    const view = renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+      readMediaActivityRef,
+    }));
+
+    // Live quiet desktop where peer replies advance stays open.
+    alive = true;
+    act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
+    for (let index = 0; index < 4; index += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(onProjectionError).not.toHaveBeenCalled();
+
+    // Dead peer where probe replies stall triggers keyframe at tick 3 (2 stalled intervals) and restart at tick 7 (6 stalled intervals).
+    alive = false;
+    act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
+    for (let index = 0; index < 2; index += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(requestKeyframe).not.toHaveBeenCalled();
+    expect(onProjectionError).not.toHaveBeenCalled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(requestKeyframe).toHaveBeenCalledTimes(1);
+    expect(onProjectionError).not.toHaveBeenCalled();
+
+    for (let index = 0; index < 4; index += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(onProjectionError).toHaveBeenCalledTimes(1);
+    expect(onProjectionError).toHaveBeenCalledWith('remote window video peer unresponsive after foreground resume');
+    view.unmount();
+  });
+
+  it('restarts on foreground network stall or peer disconnect without waiting for a hidden/visible resume', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('foreground-stall');
+    const onProjectionError = vi.fn();
+    let replies = 1;
+    let alive = true;
+    let disconnected = false;
+    const readMediaActivityRef = {
+      current: vi.fn(async () => ({
+        streamId: receiver.id,
+        lane: 'focus' as const,
+        mediaEpoch: 0,
+        trackId: 'foreground-stall-track',
+        bytesReceived: 100,
+        framesSent: 50,
+        peerProbeReplies: alive ? ++replies : replies,
+        ...(disconnected ? { peerDisconnected: true } : {}),
+        requestKeyframe: vi.fn(() => true),
+        sampledAtMs: Date.now(),
+      })),
+    };
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: document.createElement('video') };
+    const view = renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+      readMediaActivityRef,
+    }));
+
+    // Advancing probe replies keep a quiet foreground stream alive.
+    for (let index = 0; index < 3; index += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(onProjectionError).not.toHaveBeenCalled();
+
+    // Foreground network blackhole (stalled peerProbeReplies) restarts after 6 stalled intervals.
+    alive = false;
+    for (let index = 0; index < 7; index += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(onProjectionError).toHaveBeenCalledWith('remote window video peer unresponsive');
+
+    onProjectionError.mockClear();
+    disconnected = true;
+    act(() => window.ZTermNativeLifecycle?.notifyNetworkChange?.());
+    for (let index = 0; index < 4; index += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(onProjectionError).toHaveBeenCalledWith('remote window video peer disconnected after foreground resume');
+    view.unmount();
   });
 
   it('reports an explicitly ended media track without waiting for frame inactivity', async () => {
@@ -872,5 +1134,95 @@ describe('useRemoteWindowPlayback owner', () => {
       result.current.updateVisibility(false);
     });
     expect(result.current.videoHasPlayed).toBe(false);
+  });
+
+  it('clears video srcObject when stream detaches or hook unmounts', () => {
+    const video = document.createElement('video');
+    const overviewVideo = document.createElement('video');
+    video.play = vi.fn(async () => {});
+    overviewVideo.play = vi.fn(async () => {});
+    video.requestVideoFrameCallback = vi.fn(() => 1);
+    video.cancelVideoFrameCallback = vi.fn();
+    overviewVideo.requestVideoFrameCallback = vi.fn(() => 2);
+    overviewVideo.cancelVideoFrameCallback = vi.fn();
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: overviewVideo };
+    const receiver = stream('release-focus');
+    const overview = stream('release-overview');
+
+    const initialProps: { main: MediaStream | null; ov: MediaStream | null } = {
+      main: receiver,
+      ov: overview,
+    };
+    const { rerender, unmount } = renderHook(
+      ({ main, ov }: { main: MediaStream | null; ov: MediaStream | null }) => useRemoteWindowPlayback({
+        receiverMediaStream: main,
+        overviewMediaStream: ov,
+        streamStatus: 'streaming',
+        streamId: 'release-stream',
+        videoElementRef,
+        overviewVideoElementRef,
+      }),
+      { initialProps },
+    );
+
+    expect(video.srcObject).toBe(receiver);
+    expect(overviewVideo.srcObject).toBe(overview);
+
+    rerender({ main: null, ov: null });
+    expect(video.srcObject).toBeNull();
+    expect(overviewVideo.srcObject).toBeNull();
+
+    rerender({ main: receiver, ov: overview });
+    expect(video.srcObject).toBe(receiver);
+    expect(overviewVideo.srcObject).toBe(overview);
+
+    unmount();
+    expect(video.srcObject).toBeNull();
+    expect(overviewVideo.srcObject).toBeNull();
+  });
+
+  it('does not raise stall or muted errors while videoPaused is true for off-screen streams', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('paused-offscreen');
+    const track = receiver.getTracks()[0] as MediaStreamTrack & { muted: boolean };
+    track.muted = true;
+    const onProjectionError = vi.fn();
+    const readActivity = vi.fn(async () => ({
+      streamId: receiver.id,
+      lane: 'focus' as const,
+      mediaEpoch: 1,
+      trackId: track.id,
+      sampledAtMs: 0,
+      bytesReceived: 0,
+      framesDecoded: 0,
+      framesSent: 0,
+      peerDisconnected: false,
+      peerChannelClosed: false,
+    }));
+    const readMediaActivityRef = { current: readActivity };
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    const view = renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoPaused: true,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+      readMediaActivityRef,
+    }));
+    await act(async () => {
+      vi.advanceTimersByTime(6_000);
+      await Promise.resolve();
+    });
+    expect(onProjectionError).not.toHaveBeenCalled();
+    expect(readActivity).not.toHaveBeenCalled();
+    view.unmount();
+    vi.useRealTimers();
   });
 });

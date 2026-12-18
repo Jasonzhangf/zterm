@@ -349,4 +349,40 @@ describe('useRemoteWindowViewport geometry owner', () => {
     act(() => frameCallback?.(0));
     expect(result.current.fullscreenViewport).toMatchObject({ scale: 2, panX: 30 });
   });
+
+  it('top-aligns quad primary video in portrait to remove gap below previews while centering landscape quad', async () => {
+    vi.stubGlobal('innerWidth', 412);
+    vi.stubGlobal('innerHeight', 915);
+    const surface = document.createElement('div');
+    surface.getBoundingClientRect = () => new DOMRect(0, 0, 412, 620);
+    const source = { width: 900, height: 900 };
+    const options = {
+      state: lockedState(true),
+      receiverFrameSize: source,
+      workspaceSplit: true,
+      workspaceQuad: true,
+      focusedWindowSlotRef: { current: null },
+      videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null },
+      bottomChromeInsetPx: 0,
+      bottomInsetPx: 0,
+      onResetGestures: vi.fn(),
+    };
+    const { result } = renderHook(() => useRemoteWindowViewport(options));
+    expect(result.current.verticalAlign).toBe('top');
+    const portraitRect = resolveZoomedContentRect(
+      result.current.baseSurfaceSize!,
+      source,
+      result.current.fullscreenViewport,
+      result.current.fullscreenDisplayMode,
+      result.current.verticalAlign,
+    ).content;
+    expect(portraitRect).toEqual({ left: 0, top: 0, width: 412, height: 412 });
+
+    vi.stubGlobal('innerWidth', 915);
+    vi.stubGlobal('innerHeight', 412);
+    surface.getBoundingClientRect = () => new DOMRect(0, 0, 620, 412);
+    act(() => window.dispatchEvent(new Event('resize')));
+    await waitFor(() => expect(result.current.verticalAlign).toBe('center'));
+  });
 });

@@ -33,6 +33,13 @@ export const STREAM_SIGNALING_MESSAGE_TYPES: ReadonlySet<string> = new Set([
 export const OPERATION_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   'remote-window-input',
   'remote-window-close-request',
+  'remote-window-move-app-to-display-request',
+  'remote-window-stage-relayout-request',
+  'remote-window-stage-font-scale-request',
+  'remote-window-shortcuts-get-request',
+  'remote-window-shortcuts-sync-request',
+  'remote-window-unlock-status-request',
+  'remote-window-unlock-request',
   'remote-window-browser-user-agent-request',
   'remote-clipboard-set',
   'remote-clipboard-get',

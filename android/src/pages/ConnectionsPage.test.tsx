@@ -748,6 +748,41 @@ describe('ConnectionsPage workspace picker', () => {
       videoTarget: expect.objectContaining({ windowId: 'display:virtual:1440x2560',
         windowBoundsTopLeftPx: expect.objectContaining({ width: 1440, height: 2560 }) }),
     }), 'stream');
+
+    fireEvent.click(screen.getByRole('button', { name: '4K 桌面 3840×2160' }));
+    expect((screen.getByLabelText('宽度') as HTMLInputElement).value).toBe('3840');
+    expect((screen.getByLabelText('高度') as HTMLInputElement).value).toBe('2160');
+  });
+
+  it('lists live iTerm2 terminal windows alongside tmux sessions in TUI picker and binds as stream', async () => {
+    const connect = vi.fn();
+    const baseIterm = target('app-window:466:71', 'com.googlecode.iterm2', '71');
+    const itermTarget = {
+      ...baseIterm,
+      videoTarget: {
+        ...baseIterm.videoTarget,
+        pid: 466,
+        title: 'Default (pi) — ~/code/humanagent',
+        ownerName: 'iTerm',
+      },
+    };
+    const chromeTarget = target('app-window:99:12', 'com.google.Chrome', '12');
+    render(<ConnectionsPage workspacePicker onDismissPicker={vi.fn()} savedConnections={[host]}
+      streamControlSessions={[session]} onPrepareStreamHost={vi.fn(() => session.id)}
+      onListWorkspaceSessions={async () => ['main']}
+      onRequestStreamTargets={async () => ({ requestId: 'tui-win', targets: [itermTarget, chromeTarget] })}
+      onConnectStreamTarget={connect} onOpenSettings={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Picker Mac/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'TUI' }));
+    expect(await screen.findByRole('button', { name: 'main' })).toBeTruthy();
+    const itermBtn = await screen.findByTestId('workspace-picker-tui-window-target');
+    expect(itermBtn.textContent).toContain('iTerm');
+    expect(itermBtn.textContent).toContain('Default (pi)');
+    expect(screen.getAllByTestId('workspace-picker-tui-window-target')).toHaveLength(1);
+
+    fireEvent.click(itermBtn);
+    expect(connect).toHaveBeenCalledWith(session.id, itermTarget, 'stream', [itermTarget, chromeTarget]);
   });
 });
 
@@ -1058,5 +1093,114 @@ describe('ConnectionsPage successful host app recovery', () => {
     const { connect } = mount();
     await screen.findAllByTestId('stream-entry-target-row');
     expect(connect.mock.calls).toEqual([[session.id, success]]);
+  });
+});
+
+describe('ConnectionsPage workspace app & browser routing policy', () => {
+  afterEach(() => { cleanup(); localStorage.clear(); });
+
+  it('defaults browser and sole app to phone-adapted virtual display and prompts when host already has active apps', async () => {
+    const host = makeSavedHost();
+    const session = makeActiveSession();
+    const browserTarget: RemoteWindowStreamTargetManifest = {
+      streamTargetId: 'app-window:11:201',
+      streamMode: 'interactive',
+      inputRoute: 'os-event',
+      focusPolicy: 'bring-to-focus',
+      videoTarget: {
+        kind: 'app-window',
+        windowId: '201',
+        pid: 11,
+        appBundleId: 'com.google.Chrome',
+        title: 'Chrome',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1200, height: 800 },
+      },
+      inputTarget: { kind: 'app-window' },
+      capture: {
+        source: 'ScreenCaptureKit',
+        coordinateSpace: 'macos-top-left-px',
+        scale: 1,
+        createdAt: '2026-12-12T00:00:00Z',
+        displayId: '1',
+        displayBoundsTopLeftPx: { x: 0, y: 0, width: 1920, height: 1080 },
+      },
+    };
+    const appTarget: RemoteWindowStreamTargetManifest = {
+      ...browserTarget,
+      streamTargetId: 'app-window:12:202',
+      videoTarget: { ...browserTarget.videoTarget, windowId: '202', pid: 12, appBundleId: 'com.example.App', title: 'App' },
+    };
+    const virtualTemplate: RemoteWindowStreamTargetManifest = {
+      streamTargetId: 'app-window:0:display:virtual:1280x800',
+      streamMode: 'interactive',
+      inputRoute: 'os-event',
+      focusPolicy: 'bring-to-focus',
+      videoTarget: {
+        kind: 'app-window',
+        windowId: 'display:virtual:1280x800',
+        pid: 0,
+        appBundleId: 'com.zterm.virtual-display',
+        title: '触控扩展屏',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 },
+      },
+      inputTarget: { kind: 'app-window' },
+      capture: {
+        source: 'ScreenCaptureKit',
+        coordinateSpace: 'macos-top-left-px',
+        scale: 1,
+        createdAt: '2026-12-12T00:00:00Z',
+        displayBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 },
+      },
+    };
+
+    // 1. Existing host app count = 0 -> sole app routes directly (no forced virtual display)
+    const onConnect = vi.fn();
+    let appCount = 0;
+    const { rerender } = render(
+      <ConnectionsPage
+        workspacePicker
+        savedConnections={[host]}
+        streamControlSessions={[session]}
+        onRequestStreamTargets={async () => ({ requestId: 'r1', targets: [appTarget, browserTarget, virtualTemplate] })}
+        onConnectStreamTarget={onConnect}
+        workspaceExistingHostApps={{
+          hostAppCount: () => appCount,
+          hostVirtualDisplayInUse: () => false,
+        }}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByText(host.name));
+    fireEvent.click(screen.getByRole('button', { name: '串流' }));
+    const targets = await screen.findAllByTestId('workspace-picker-target');
+    fireEvent.click(targets[0]!);
+    expect(onConnect).toHaveBeenCalledTimes(1);
+    expect(onConnect.mock.calls[0]![1]).toEqual(appTarget);
+    expect(onConnect.mock.calls[0]![4]).toEqual({ routingMode: 'direct-solo-app' });
+
+    // 2. Existing host app count = 1 -> binds directly without popping post-click modal;
+    //    merge vs standalone choice happens pre-stream in WorkspaceLayoutEditor.
+    onConnect.mockClear();
+    appCount = 1;
+    rerender(
+      <ConnectionsPage
+        workspacePicker
+        savedConnections={[host]}
+        streamControlSessions={[session]}
+        onRequestStreamTargets={async () => ({ requestId: 'r1', targets: [appTarget, browserTarget, virtualTemplate] })}
+        onConnectStreamTarget={onConnect}
+        workspaceExistingHostApps={{
+          hostAppCount: () => appCount,
+          hostVirtualDisplayInUse: () => false,
+        }}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    const updatedTargets = await screen.findAllByTestId('workspace-picker-target');
+    fireEvent.click(updatedTargets[0]!);
+    expect(screen.queryByTestId('workspace-app-stream-mode-prompt')).toBeNull();
+    expect(onConnect).toHaveBeenCalledTimes(1);
+    expect(onConnect.mock.calls[0]![1]).toEqual(appTarget);
+    expect(onConnect.mock.calls[0]![4]).toEqual({ routingMode: 'direct-solo-app' });
   });
 });

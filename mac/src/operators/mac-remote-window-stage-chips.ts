@@ -119,7 +119,8 @@ export const MAC_STAGE_VIEWPORT_GEOMETRY_CHIPS: CompositeChip<MacStageViewportCo
           const crop = input.viewerCropRect;
           const origW = (input.videoWidth > 0 ? Math.round((input.videoWidth * crop.nw) / dpr) : 0) || input.activeSlotOrigWidth || cold.defaultCropWidth;
           const origH = (input.videoHeight > 0 ? Math.round((input.videoHeight * crop.nh) / dpr) : 0) || input.activeSlotOrigHeight || cold.defaultCropHeight;
-          scale = Math.min((input.surfaceWidth > 0 ? input.surfaceWidth : origW) / origW, (input.surfaceHeight > 0 ? input.surfaceHeight : origH) / origH);
+          const rawCropScale = Math.min((input.surfaceWidth > 0 ? input.surfaceWidth : origW) / origW, (input.surfaceHeight > 0 ? input.surfaceHeight : origH) / origH);
+          scale = input.isActual1to1 ? Math.min(1, rawCropScale) : rawCropScale;
           boxW = Math.max(1, Math.round(origW * scale));
           boxH = Math.max(1, Math.round(origH * scale));
         }

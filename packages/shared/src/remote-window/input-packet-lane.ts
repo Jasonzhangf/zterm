@@ -37,6 +37,7 @@ export class RemoteInputPacketLane {
   private readonly dispatchFn: (packet: RemoteInputPacketDispatch) => void;
   private pendingMove: RemoteWindowInputEvent | null = null;
   private pendingScroll: Extract<RemoteWindowInputEvent, { kind: 'scroll' }> | null = null;
+  private pendingGamepads = new Map<number, Extract<RemoteWindowInputEvent, { kind: 'gamepad' }>>();
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   private transportPlane: NetworkTransportPlaneMemory = createInitialNetworkTransportPlaneMemory();
@@ -83,6 +84,18 @@ export class RemoteInputPacketLane {
         this.scheduleFlush();
         return;
       }
+      if (event.kind === 'gamepad' && event.connected) {
+        this.pendingGamepads.set(event.padIndex, event);
+        this.scheduleFlush();
+        return;
+      }
+    }
+
+    if (event.kind === 'gamepad' && !event.connected) {
+      this.pendingGamepads.delete(event.padIndex);
+      this.flush();
+      this.dispatchFn({ event, lane: 'reliable' });
+      return;
     }
 
     // Discrete reliable actions always flush pending continuous samples first
@@ -98,13 +111,18 @@ export class RemoteInputPacketLane {
     }
     const move = this.pendingMove;
     const scroll = this.pendingScroll;
+    const gamepads = this.pendingGamepads.size > 0 ? Array.from(this.pendingGamepads.values()) : [];
     this.pendingMove = null;
     this.pendingScroll = null;
+    this.pendingGamepads.clear();
     if (move) {
       this.dispatchFn({ event: move, lane: 'continuous' });
     }
     if (scroll) {
       this.dispatchFn({ event: scroll, lane: 'continuous' });
+    }
+    for (const pad of gamepads) {
+      this.dispatchFn({ event: pad, lane: 'continuous' });
     }
   }
 
@@ -115,6 +133,7 @@ export class RemoteInputPacketLane {
     }
     this.pendingMove = null;
     this.pendingScroll = null;
+    this.pendingGamepads.clear();
   }
 
   dispose(): void {

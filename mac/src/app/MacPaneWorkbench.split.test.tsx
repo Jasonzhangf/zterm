@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MacPaneWorkbench } from './MacPaneWorkbench';
+import { resolveMacPaneInnerTabBarVisible } from './MacTerminalPane';
 import {
   createInitialWorkbenchState,
   openConnectionInWorkbench,
@@ -177,13 +178,30 @@ describe('MacPaneWorkbench split behavior (red baseline)', () => {
     expect(inactiveFrames.length).toBe(1);
   });
 
-  it('caps pane count at 4 (MAX_WORKSPACE_PANES)', () => {
+  it('allows splitting past 4 panes and hides inner pane tab bars in split cells', () => {
     let workbench: MacWorkbenchState = createInitialWorkbenchState();
     workbench = openConnectionInWorkbench(workbench, makeTarget('a'));
     for (let i = 0; i < 5; i++) {
       workbench = splitActivePaneRight(workbench);
     }
-    expect(workbench.workspace.panes.length).toBe(4);
+    expect(workbench.workspace.panes.length).toBe(6);
+
+    const { container } = render(
+      <MacPaneWorkbench
+        workbench={workbench}
+        setWorkbench={vi.fn()}
+        hosts={[]}
+        platform="desktop"
+        splitVisible
+        runtimeRegistry={makeRuntimeRegistryStub()}
+        bridgeSettings={makeBridgeSettings()}
+      />,
+    );
+    expect(container.querySelectorAll('[data-testid^="pane-tabs-"]').length).toBe(0);
+    expect(container.querySelectorAll('[data-testid^="mac-pane-rex-header-"]').length).toBe(6);
+    expect(resolveMacPaneInnerTabBarVisible(true, false)).toBe(false);
+    expect(resolveMacPaneInnerTabBarVisible(false, false)).toBe(true);
+    expect(resolveMacPaneInnerTabBarVisible(false, true)).toBe(false);
   });
 
   it('forwards setWorkbench when onPaneRatioChange fires (drag-resize)', () => {
