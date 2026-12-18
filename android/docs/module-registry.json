@@ -884,6 +884,7 @@
         "src/hooks/useWorkspaceEditorBack.ts",
         "src/lib/bridge-server-presets-view.ts",
         "src/lib/client-control-directory-runtime.ts",
+        "src/lib/file-hub-config-client.ts",
         "src/lib/home-connection-projection.ts",
         "src/lib/relay-account-directory.ts",
         "src/lib/relay-device-stream-runtime.ts",
