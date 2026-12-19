@@ -70,6 +70,7 @@ export const COMPILE_TIME_CHIP_JS_FILES = [
   "packages/shared/src/fsm/chips.ts",
   "packages/shared/src/operators/recovery-gate-chips.ts",
   "packages/shared/src/connection/traversal/traversal-socket-chips.ts",
+  "packages/shared/src/remote-window/receiver-engine-chips.ts",
   "android/src/live-tui-runtime-chips.ts",
   "android/src/pages/terminal-page-policy.ts",
   "android/src/components/terminal/remote-window-overlay-projection-policy.ts",

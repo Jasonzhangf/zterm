@@ -657,7 +657,7 @@ describe('MacRemoteWindowClient', () => {
     }
   });
 
-  it('staggers non-same-subnet ICE candidates and switches receiver buffer to 10ms on LAN', async () => {
+  it('staggers non-same-subnet ICE candidates and switches receiver buffer to the shared LAN playout target', async () => {
     vi.useFakeTimers();
     const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
     let receive: ((msg: BridgeServerMessage) => void) | null = null;
@@ -727,8 +727,9 @@ describe('MacRemoteWindowClient', () => {
 
       onTrack?.({ receiver: videoReceiver, streams: [{ getTracks: () => [] }], track: { kind: 'video' } });
       await client.getNetworkStats();
-      expect(videoReceiver.playoutDelayHint).toBe(0.01);
-      expect(videoReceiver.jitterBufferTarget).toBe(10);
+      // Shared REMOTE_WINDOW_PLAYOUT_DELAY_TABLE lan/balanced row (applied via receiver-engine playout controller).
+      expect(videoReceiver.playoutDelayHint).toBe(0.004);
+      expect(videoReceiver.jitterBufferTarget).toBe(4);
 
       // Connected/ontrack cancelled the delayed relay candidate timer.
       await vi.advanceTimersByTimeAsync(600);

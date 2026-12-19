@@ -1,8 +1,10 @@
 import {
   createStorageSchemaTable,
   runFourLayerNetworkDiagnostics,
+  runWebRtcSelfTestProbes,
   uploadFourLayerDiagnosticsReport,
   type BridgeSettings,
+  type DiagnosticCheckItem,
   type DiagnosticsUploadResult,
   type FourLayerDiagnosticsReport,
 } from '@zterm/shared';
@@ -10,8 +12,6 @@ import { readMacRelayAccount } from '../server-directory/MacRelayAccount';
 import { buildIceServersFromBridgeSettings } from './mac-remote-window-stage-helpers';
 import type { MacRemoteWindowRoutePolicy } from './MacRemoteWindowClient';
 import {
-  MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS,
-  MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
   MAC_DIAG_STORE_FLUSH_AND_CACHE_CHIPS,
   MAC_DIAG_STORE_FLUSH_AND_CACHE_TABLE,
   MAC_DIAG_TARGET_IDENTITY_CHIPS,
@@ -105,260 +105,35 @@ const MAC_NETWORK_DIAGNOSTICS_STORAGE_TABLE = createStorageSchemaTable({
   },
 });
 
-async function gatherCandidatesWithTimeout(
-  iceServers: RTCIceServer[],
-  iceTransportPolicy: RTCIceTransportPolicy,
-  timeoutMs = 3500,
-): Promise<{ candidates: string[]; firstCandidateMs: number | null; error: string | null }> {
-  if (typeof RTCPeerConnection === 'undefined') {
-    return { candidates: [], firstCandidateMs: null, error: 'RTCPeerConnection unavailable' };
-  }
-  const pc = new RTCPeerConnection({ iceServers, iceTransportPolicy });
-  const startedAt = Date.now();
-  const candidates: string[] = [];
-  let firstCandidateMs: number | null = null;
-  try {
-    pc.createDataChannel('zterm-diag');
-    const done = new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, timeoutMs);
-      pc.onicecandidate = (ev) => {
-        if (ev.candidate?.candidate) {
-          if (firstCandidateMs === null) {
-            firstCandidateMs = Date.now() - startedAt;
-          }
-          candidates.push(ev.candidate.candidate);
-          if (
-            iceTransportPolicy === 'relay'
-            && ev.candidate.candidate.includes(' typ relay')
-          ) {
-            clearTimeout(timer);
-            resolve();
-          }
-        } else if (ev.candidate === null) {
-          clearTimeout(timer);
-          resolve();
-        }
-      };
-      pc.onicegatheringstatechange = () => {
-        if (pc.iceGatheringState === 'complete') {
-          clearTimeout(timer);
-          resolve();
-        }
-      };
-    });
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    await done;
-    return { candidates, firstCandidateMs, error: null };
-  } catch (err) {
-    return {
-      candidates,
-      firstCandidateMs,
-      error: err instanceof Error ? err.message : String(err),
-    };
-  } finally {
-    try { pc.close(); } catch { /* ignore */ }
-  }
-}
-
-function extractCandidateIp(cand: string): string {
-  const parts = cand.trim().split(/\s+/);
-  return parts[4] || '';
-}
-
-export async function runMacNetworkSelfTest(
-  bridgeSettings?: BridgeSettings,
-): Promise<MacDiagnosticProbeResult[]> {
-  const now = Date.now();
+function resolveMacRelayBaseUrl(bridgeSettings?: BridgeSettings): string {
   const relayAccount = readMacRelayAccount();
-  const relayBaseUrl = (
+  return (
     bridgeSettings?.traversalRelay?.relayBaseUrl?.trim()
     || relayAccount?.relayBaseUrl?.trim()
     || ''
   ).replace(/\/+$/, '');
+}
 
-  // 1. Relay HTTPS reachability
-  const relayProbe: MacDiagnosticProbeResult = await (async () => {
-    const preflight = MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS.run(
-      MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
-      {
-        probeKind: 'relay-https',
-        hasPrerequisiteConfig: Boolean(relayBaseUrl),
-        hasRuntimeError: false,
-        targetConfirmed: false,
-      },
-    );
-    if (preflight.detailMode === 'relay-missing-base-endpoint') {
-      return {
-        id: 'relay-https',
-        label: 'Relay HTTPS 信令',
-        ok: preflight.ok,
-        rttMs: null,
-        detail: '未配置 Relay 地址',
-        testedAt: now,
-      };
-    }
-    const t0 = Date.now();
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 4000);
-      const resp = await fetch(`${relayBaseUrl}/updates/latest.json`, {
-        method: 'GET',
-        cache: 'no-store',
-        signal: ctrl.signal,
-      });
-      clearTimeout(timer);
-      const rttMs = Date.now() - t0;
-      const verdict = MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS.run(
-        MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
-        {
-          probeKind: 'relay-https',
-          hasPrerequisiteConfig: true,
-          hasRuntimeError: false,
-          targetConfirmed: resp.ok,
-        },
-      );
-      return {
-        id: 'relay-https',
-        label: 'Relay HTTPS 信令',
-        ok: verdict.ok,
-        rttMs: verdict.includeRtt ? rttMs : null,
-        detail:
-          verdict.detailMode === 'relay-http-ok'
-            ? `HTTP ${resp.status} (${rttMs}ms)`
-            : `HTTP ${resp.status}`,
-        testedAt: Date.now(),
-      };
-    } catch (err) {
-      const verdict = MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS.run(
-        MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
-        {
-          probeKind: 'relay-https',
-          hasPrerequisiteConfig: true,
-          hasRuntimeError: true,
-          targetConfirmed: false,
-        },
-      );
-      return {
-        id: 'relay-https',
-        label: 'Relay HTTPS 信令',
-        ok: verdict.ok,
-        rttMs: verdict.includeRtt ? Date.now() - t0 : null,
-        detail: err instanceof Error ? err.message : String(err),
-        testedAt: Date.now(),
-      };
-    }
-  })();
+const MAC_LEGACY_PROBE_IDS: ReadonlySet<string> = new Set<MacDiagnosticProbeResult['id']>([
+  'relay-https', 'webrtc-stun-ipv4', 'webrtc-stun-ipv6', 'webrtc-turn-relay',
+]);
 
-  // 2 & 3. WebRTC UDP STUN (IPv4 & IPv6)
-  const stunServers = buildIceServersFromBridgeSettings(bridgeSettings, 'webrtc-udp-ipv4');
-  const stunGather = await gatherCandidatesWithTimeout(stunServers, 'all', 3500);
-  const ipv4Srflx = stunGather.candidates.filter((c) => {
-    const ip = extractCandidateIp(c);
-    return !ip.includes(':') && c.includes(' typ srflx');
+function toMacProbeResults(checks: readonly DiagnosticCheckItem[]): MacDiagnosticProbeResult[] {
+  return checks
+    .filter((c): c is DiagnosticCheckItem & { id: MacDiagnosticProbeResult['id'] } => MAC_LEGACY_PROBE_IDS.has(c.id))
+    .map((c) => ({ id: c.id, label: c.label, ok: c.ok, rttMs: c.rttMs, detail: c.detail, testedAt: c.testedAt }));
+}
+
+/** Mac self-test is a thin shell over the shared Relay + WebRTC channel probe. */
+export async function runMacNetworkSelfTest(
+  bridgeSettings?: BridgeSettings,
+): Promise<MacDiagnosticProbeResult[]> {
+  const checks = await runWebRtcSelfTestProbes({
+    relayBaseUrl: resolveMacRelayBaseUrl(bridgeSettings),
+    stunIceServers: buildIceServersFromBridgeSettings(bridgeSettings, 'webrtc-udp-ipv4'),
+    relayIceServers: buildIceServersFromBridgeSettings(bridgeSettings, 'relay-only'),
   });
-  const ipv4Host = stunGather.candidates.filter((c) => {
-    const ip = extractCandidateIp(c);
-    return !ip.includes(':') && c.includes(' typ host');
-  });
-  const ipv6Udp = stunGather.candidates.filter((c) => {
-    const ip = extractCandidateIp(c);
-    return ip.includes(':') && /\budp\b/i.test(c);
-  });
-
-  const stunV4Verdict = MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS.run(
-    MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
-    {
-      probeKind: 'webrtc-stun-ipv4',
-      hasPrerequisiteConfig: true,
-      hasRuntimeError: Boolean(stunGather.error),
-      targetConfirmed: ipv4Srflx.length > 0,
-    },
-  );
-  const stunIpv4Probe: MacDiagnosticProbeResult = {
-    id: 'webrtc-stun-ipv4',
-    label: 'WebRTC IPv4 UDP 打洞 (STUN)',
-    ok: stunV4Verdict.ok,
-    rttMs: stunV4Verdict.includeRtt ? stunGather.firstCandidateMs : null,
-    detail:
-      stunV4Verdict.detailMode === 'stun-v4-gather-error'
-        ? `错误: ${stunGather.error}`
-        : stunV4Verdict.detailMode === 'stun-v4-srflx-ok'
-          ? `srflx=${ipv4Srflx.map(extractCandidateIp).slice(0, 2).join(', ')} (host=${ipv4Host.length})`
-          : `未获取到公网 IPv4 srflx (host=${ipv4Host.length})`,
-    testedAt: Date.now(),
-  };
-
-  const stunV6Verdict = MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS.run(
-    MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
-    {
-      probeKind: 'webrtc-stun-ipv6',
-      hasPrerequisiteConfig: true,
-      hasRuntimeError: false,
-      targetConfirmed: ipv6Udp.length > 0,
-    },
-  );
-  const stunIpv6Probe: MacDiagnosticProbeResult = {
-    id: 'webrtc-stun-ipv6',
-    label: 'WebRTC IPv6 UDP',
-    ok: stunV6Verdict.ok,
-    rttMs: stunV6Verdict.includeRtt ? stunGather.firstCandidateMs : null,
-    detail:
-      stunV6Verdict.detailMode === 'stun-v6-udp-ok'
-        ? `IPv6 UDP 候选 ${ipv6Udp.length} 个 (${extractCandidateIp(ipv6Udp[0]!)})`
-        : '当前网络无可用 IPv6 UDP 候选',
-    testedAt: Date.now(),
-  };
-
-  // 4. WebRTC Relay TURN Allocation
-  const relayServers = buildIceServersFromBridgeSettings(bridgeSettings, 'relay-only');
-  const turnProbe: MacDiagnosticProbeResult = await (async () => {
-    const preflight = MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS.run(
-      MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
-      {
-        probeKind: 'webrtc-turn-relay',
-        hasPrerequisiteConfig: relayServers.length > 0,
-        hasRuntimeError: false,
-        targetConfirmed: false,
-      },
-    );
-    if (preflight.detailMode === 'turn-missing-ice-servers') {
-      return {
-        id: 'webrtc-turn-relay',
-        label: 'Relay TURN 中继分配',
-        ok: preflight.ok,
-        rttMs: null,
-        detail: '未获取到 TURN 服务器凭据 (iceServers=0)',
-        testedAt: now,
-      };
-    }
-    const turnGather = await gatherCandidatesWithTimeout(relayServers, 'relay', 4000);
-    const relayCands = turnGather.candidates.filter((c) => c.includes(' typ relay'));
-    const verdict = MAC_DIAG_SELF_TEST_PROBE_VERDICT_CHIPS.run(
-      MAC_DIAG_SELF_TEST_PROBE_VERDICT_TABLE,
-      {
-        probeKind: 'webrtc-turn-relay',
-        hasPrerequisiteConfig: true,
-        hasRuntimeError: Boolean(turnGather.error),
-        targetConfirmed: relayCands.length > 0,
-      },
-    );
-    return {
-      id: 'webrtc-turn-relay',
-      label: 'Relay TURN 中继分配',
-      ok: verdict.ok,
-      rttMs: verdict.includeRtt ? turnGather.firstCandidateMs : null,
-      detail:
-        verdict.detailMode === 'turn-gather-error'
-          ? `错误: ${turnGather.error}`
-          : verdict.detailMode === 'turn-relay-allocated'
-            ? `中继已分配 ${extractCandidateIp(relayCands[0]!)} (${turnGather.firstCandidateMs ?? '--'}ms)`
-            : 'TURN 分配超时（未返回 typ relay 候选）',
-      testedAt: Date.now(),
-    };
-  })();
-
-  const results = [relayProbe, stunIpv4Probe, stunIpv6Probe, turnProbe];
+  const results = toMacProbeResults(checks);
   macDiagnosticsStore.setProbes(results, bridgeSettings);
   return results;
 }
@@ -413,11 +188,7 @@ export async function runMacFourLayerDiagnostics(
 ): Promise<FourLayerDiagnosticsReport> {
   const effectiveSettings = bridgeSettings ?? macDiagnosticsStore.getBridgeSettings();
   const relayAccount = readMacRelayAccount();
-  const relayBaseUrl = (
-    effectiveSettings?.traversalRelay?.relayBaseUrl?.trim()
-    || relayAccount?.relayBaseUrl?.trim()
-    || ''
-  ).replace(/\/+$/, '');
+  const relayBaseUrl = resolveMacRelayBaseUrl(effectiveSettings);
   const current = macDiagnosticsStore.getReport();
   const daemonCandidates = resolveMacDaemonCandidates(
     effectiveSettings,
@@ -506,20 +277,7 @@ export async function runMacFourLayerDiagnostics(
         }
       : null,
   });
-  const legacyProbes: MacDiagnosticProbeResult[] = report.checks
-    .filter((c): c is typeof c & { id: MacDiagnosticProbeResult['id'] } =>
-      c.id === 'relay-https'
-      || c.id === 'webrtc-stun-ipv4'
-      || c.id === 'webrtc-stun-ipv6'
-      || c.id === 'webrtc-turn-relay')
-    .map((c) => ({
-      id: c.id,
-      label: c.label,
-      ok: c.ok,
-      rttMs: c.rttMs,
-      detail: c.detail,
-      testedAt: c.testedAt,
-    }));
+  const legacyProbes = toMacProbeResults(report.checks);
   if (legacyProbes.length > 0) {
     macDiagnosticsStore.setProbes(legacyProbes, effectiveSettings);
   }
@@ -539,11 +297,7 @@ export async function sendMacDiagnosticsToServer(
     current.latestStats?.remoteIp,
     current.latestStats?.pathLabel,
   );
-  const relayBaseUrl = (
-    effectiveSettings?.traversalRelay?.relayBaseUrl?.trim()
-    || relayAccount?.relayBaseUrl?.trim()
-    || ''
-  ).replace(/\/+$/, '');
+  const relayBaseUrl = resolveMacRelayBaseUrl(effectiveSettings);
   const provenUploadEndpoint = report.serverUploadUrl || '';
   const firstDaemonEndpoint = daemonCandidates[0]?.url || '';
   const candidateEndpoint =

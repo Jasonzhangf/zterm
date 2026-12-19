@@ -124,12 +124,20 @@ export interface FourLayerDiagnosticsInput {
   } | null;
   dnsLookup?: (hostname: string) => Promise<{ ok: boolean; addresses?: string[]; rttMs?: number | null; error?: string }>;
   fetchImpl?: typeof fetch;
-  gatherIceCandidates?: (
-    iceServers: RTCIceServer[],
-    iceTransportPolicy: RTCIceTransportPolicy,
-    timeoutMs: number,
-  ) => Promise<{ candidates: string[]; firstCandidateMs: number | null; error: string | null }>;
+  gatherIceCandidates?: WebRtcIceGatherFn;
 }
+
+export interface WebRtcIceGatherResult {
+  candidates: string[];
+  firstCandidateMs: number | null;
+  error: string | null;
+}
+
+export type WebRtcIceGatherFn = (
+  iceServers: RTCIceServer[],
+  iceTransportPolicy: RTCIceTransportPolicy,
+  timeoutMs: number,
+) => Promise<WebRtcIceGatherResult>;
 
 export interface DiagnosticsUploadResult {
   ok: boolean;
@@ -140,11 +148,12 @@ export interface DiagnosticsUploadResult {
   error?: string;
 }
 
-async function defaultGatherIceCandidates(
+/** Single WebRTC ICE gathering probe shared by every client diagnostics surface. */
+export async function gatherWebRtcIceCandidates(
   iceServers: RTCIceServer[],
   iceTransportPolicy: RTCIceTransportPolicy,
   timeoutMs = 3500,
-): Promise<{ candidates: string[]; firstCandidateMs: number | null; error: string | null }> {
+): Promise<WebRtcIceGatherResult> {
   if (typeof RTCPeerConnection === 'undefined') {
     return { candidates: [], firstCandidateMs: null, error: 'RTCPeerConnection 不可用' };
   }
@@ -416,11 +425,100 @@ async function queryRelayDaemonObservation(options: {
   }
 }
 
+export interface WebRtcChannelProbeInput {
+  stunIceServers?: RTCIceServer[];
+  relayIceServers?: RTCIceServer[];
+  gatherIceCandidates?: WebRtcIceGatherFn;
+}
+
+export interface WebRtcChannelProbeResult {
+  checks: DiagnosticCheckItem[];
+  publicIpv4: string | null;
+}
+
+/**
+ * WebRTC channel layer probe (IPv4 STUN srflx, IPv6 UDP, TURN relay allocation).
+ * Shared by the four-layer report and every platform self-test; platforms must not
+ * gather or classify ICE candidates themselves.
+ */
+export async function runWebRtcChannelProbes(input: WebRtcChannelProbeInput): Promise<WebRtcChannelProbeResult> {
+  const gatherFn = input.gatherIceCandidates ?? gatherWebRtcIceCandidates;
+  const checks: DiagnosticCheckItem[] = [];
+  const stunServers = input.stunIceServers && input.stunIceServers.length > 0
+    ? input.stunIceServers
+    : [{ urls: 'stun:stun.cloudflare.com:3478' }];
+  const stunGather = await gatherFn(stunServers, 'all', 3500);
+  const ipv4Host = stunGather.candidates.filter((c) => !extractDiagnosticCandidateIp(c).includes(':') && c.includes(' typ host'));
+  const ipv4Srflx = stunGather.candidates.filter((c) => !extractDiagnosticCandidateIp(c).includes(':') && c.includes(' typ srflx'));
+  const ipv6Udp = stunGather.candidates.filter((c) => extractDiagnosticCandidateIp(c).includes(':') && /\budp\b/i.test(c));
+
+  checks.push(makeDiagnosticCheck(
+    'webrtc-stun-ipv4', 'channel', 'WebRTC IPv4 UDP 打洞 (STUN)',
+    ipv4Srflx.length > 0 ? 'pass' : ipv4Host.length > 0 ? 'warn' : 'fail', ipv4Srflx.length > 0,
+    stunGather.error
+      ? `错误: ${stunGather.error}`
+      : ipv4Srflx.length > 0
+        ? `srflx=${ipv4Srflx.map(extractDiagnosticCandidateIp).slice(0, 2).join(', ')} (host=${ipv4Host.length})`
+        : `未获取到公网 IPv4 srflx (host=${ipv4Host.length})`,
+    stunGather.firstCandidateMs,
+  ));
+
+  checks.push(makeDiagnosticCheck(
+    'webrtc-stun-ipv6', 'channel', 'WebRTC IPv6 UDP', ipv6Udp.length > 0 ? 'pass' : 'warn', ipv6Udp.length > 0,
+    ipv6Udp.length > 0 ? `IPv6 UDP 候选 ${ipv6Udp.length} 个 (${extractDiagnosticCandidateIp(ipv6Udp[0])})` : '当前网络无可用 IPv6 UDP 候选',
+    ipv6Udp.length > 0 ? stunGather.firstCandidateMs : null,
+  ));
+
+  const relayServers = input.relayIceServers ?? [];
+  if (relayServers.length === 0) {
+    checks.push(makeDiagnosticCheck('webrtc-turn-relay', 'channel', 'Relay TURN 中继分配', 'warn', false, '未获取到 TURN 服务器凭据 (iceServers=0)'));
+  } else {
+    const turnGather = await gatherFn(relayServers, 'relay', 4000);
+    const relayCands = turnGather.candidates.filter((c) => c.includes(' typ relay'));
+    checks.push(makeDiagnosticCheck(
+      'webrtc-turn-relay', 'channel', 'Relay TURN 中继分配', relayCands.length > 0 ? 'pass' : 'fail', relayCands.length > 0,
+      turnGather.error
+        ? `错误: ${turnGather.error}`
+        : relayCands.length > 0
+          ? `中继已分配 ${extractDiagnosticCandidateIp(relayCands[0])} (${turnGather.firstCandidateMs ?? '--'}ms)`
+          : 'TURN 分配超时（未返回 typ relay 候选）',
+      turnGather.firstCandidateMs,
+    ));
+  }
+  return {
+    checks,
+    publicIpv4: ipv4Srflx.length > 0 ? extractDiagnosticCandidateIp(ipv4Srflx[0]) : null,
+  };
+}
+
+export interface WebRtcSelfTestInput extends WebRtcChannelProbeInput {
+  relayBaseUrl?: string | null;
+  fetchImpl?: typeof fetch;
+}
+
+/** Lightweight self-test: Relay HTTPS signalling + the shared WebRTC channel probe. */
+export async function runWebRtcSelfTestProbes(input: WebRtcSelfTestInput): Promise<DiagnosticCheckItem[]> {
+  const relayBaseUrl = normalizeDiagnosticBaseUrl(input.relayBaseUrl);
+  let relayCheck: DiagnosticCheckItem;
+  if (relayBaseUrl) {
+    const fetchFn = input.fetchImpl ?? globalThis.fetch.bind(globalThis);
+    const relayProbe = await probeHttpUrl(`${relayBaseUrl}/updates/latest.json`, fetchFn, 4000);
+    relayCheck = makeDiagnosticCheck(
+      'relay-https', 'server', 'Relay HTTPS 信令', relayProbe.ok ? 'pass' : 'fail', relayProbe.ok,
+      relayProbe.ok ? `HTTP ${relayProbe.status} (${relayProbe.rttMs}ms)` : relayProbe.error || '连接失败',
+      relayProbe.rttMs,
+    );
+  } else {
+    relayCheck = makeDiagnosticCheck('relay-https', 'server', 'Relay HTTPS 信令', 'warn', false, '未配置 Relay 地址');
+  }
+  const channelProbe = await runWebRtcChannelProbes(input);
+  return [relayCheck, ...channelProbe.checks];
+}
+
 export async function runFourLayerNetworkDiagnostics(
   input: FourLayerDiagnosticsInput,
 ): Promise<FourLayerDiagnosticsReport> {
   const fetchFn = input.fetchImpl ?? globalThis.fetch.bind(globalThis);
-  const gatherFn = input.gatherIceCandidates ?? defaultGatherIceCandidates;
   const relayBaseUrl = normalizeDiagnosticBaseUrl(input.relayBaseUrl);
   const daemonBaseUrl = normalizeDiagnosticBaseUrl(input.daemonBaseUrl);
   const daemonCandidates: DiagnosticDaemonCandidate[] = (() => {
@@ -555,47 +653,9 @@ export async function runFourLayerNetworkDiagnostics(
   }
 
   // Layer 3: Network Channels (WebRTC LAN/Host, IPv4 STUN, IPv6 UDP, TURN Relay)
-  const stunServers = input.stunIceServers && input.stunIceServers.length > 0
-    ? input.stunIceServers
-    : [{ urls: 'stun:stun.cloudflare.com:3478' }];
-  const stunGather = await gatherFn(stunServers, 'all', 3500);
-  const ipv4Host = stunGather.candidates.filter((c) => !extractDiagnosticCandidateIp(c).includes(':') && c.includes(' typ host'));
-  const ipv4Srflx = stunGather.candidates.filter((c) => !extractDiagnosticCandidateIp(c).includes(':') && c.includes(' typ srflx'));
-  const ipv6Udp = stunGather.candidates.filter((c) => extractDiagnosticCandidateIp(c).includes(':') && /\budp\b/i.test(c));
-
-  checks.push(makeDiagnosticCheck(
-    'webrtc-stun-ipv4', 'channel', 'WebRTC IPv4 UDP 打洞 (STUN)',
-    ipv4Srflx.length > 0 ? 'pass' : ipv4Host.length > 0 ? 'warn' : 'fail', ipv4Srflx.length > 0,
-    stunGather.error
-      ? `错误: ${stunGather.error}`
-      : ipv4Srflx.length > 0
-        ? `srflx=${ipv4Srflx.map(extractDiagnosticCandidateIp).slice(0, 2).join(', ')} (host=${ipv4Host.length})`
-        : `未获取到公网 IPv4 srflx (host=${ipv4Host.length})`,
-    stunGather.firstCandidateMs,
-  ));
-
-  checks.push(makeDiagnosticCheck(
-    'webrtc-stun-ipv6', 'channel', 'WebRTC IPv6 UDP', ipv6Udp.length > 0 ? 'pass' : 'warn', ipv6Udp.length > 0,
-    ipv6Udp.length > 0 ? `IPv6 UDP 候选 ${ipv6Udp.length} 个 (${extractDiagnosticCandidateIp(ipv6Udp[0])})` : '当前网络无可用 IPv6 UDP 候选',
-    ipv6Udp.length > 0 ? stunGather.firstCandidateMs : null,
-  ));
-
-  const relayServers = input.relayIceServers ?? [];
-  if (relayServers.length === 0) {
-    checks.push(makeDiagnosticCheck('webrtc-turn-relay', 'channel', 'Relay TURN 中继分配', 'warn', false, '未获取到 TURN 服务器凭据 (iceServers=0)'));
-  } else {
-    const turnGather = await gatherFn(relayServers, 'relay', 4000);
-    const relayCands = turnGather.candidates.filter((c) => c.includes(' typ relay'));
-    checks.push(makeDiagnosticCheck(
-      'webrtc-turn-relay', 'channel', 'Relay TURN 中继分配', relayCands.length > 0 ? 'pass' : 'fail', relayCands.length > 0,
-      turnGather.error
-        ? `错误: ${turnGather.error}`
-        : relayCands.length > 0
-          ? `中继已分配 ${extractDiagnosticCandidateIp(relayCands[0])} (${turnGather.firstCandidateMs ?? '--'}ms)`
-          : 'TURN 分配超时（未返回 typ relay 候选）',
-      turnGather.firstCandidateMs,
-    ));
-  }
+  const channelProbe = await runWebRtcChannelProbes(input);
+  checks.push(...channelProbe.checks);
+  const { publicIpv4 } = channelProbe;
 
   // Layer 4: Upper-layer application logic
   const hasAuth = Boolean(input.hasRelayAccount || input.authToken);
@@ -628,7 +688,6 @@ export async function runFourLayerNetworkDiagnostics(
   const stunIpv4Check = checks.find((c) => c.id === 'webrtc-stun-ipv4');
   const stunIpv6Check = checks.find((c) => c.id === 'webrtc-stun-ipv6');
   const turnCheck = checks.find((c) => c.id === 'webrtc-turn-relay');
-  const publicIpv4 = ipv4Srflx.length > 0 ? extractDiagnosticCandidateIp(ipv4Srflx[0]) : null;
   const turnRelayMatch = turnCheck?.detail.match(/(\d{1,3}(?:\.\d{1,3}){3})/);
   const turnRelayIp = turnRelayMatch ? turnRelayMatch[1] : null;
   const activePathLower = (stats?.pathLabel ?? '').toLowerCase();
