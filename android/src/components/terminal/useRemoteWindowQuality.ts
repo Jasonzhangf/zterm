@@ -5,6 +5,7 @@ import {
   remoteGameModeSignalChannel,
   resolveGameModeCaptureBounds,
   resolveGameModeCapturePolicy,
+  resolveGameModePolicy,
   type StreamVisibilityPolicyDecision,
 } from '@zterm/shared';
 import type {
@@ -261,6 +262,9 @@ export function useRemoteWindowQuality({
             gameMode: true,
             maxCaptureWidth: capped.width,
             maxCaptureHeight: capped.height,
+            maxBitrateBps: maxBitrateCapBps == null
+              ? Math.max(zoomAdjusted.maxBitrateBps, resolveGameModePolicy(true, 'lan').minLanBitrateBps)
+              : zoomAdjusted.maxBitrateBps,
             maxFrameRateFps: Math.max(zoomAdjusted.maxFrameRateFps, 60),
             maxFrameAgeMs: Math.min(zoomAdjusted.maxFrameAgeMs, 24),
             keyframeIntervalSec: Math.max(zoomAdjusted.keyframeIntervalSec ?? 12, 12),

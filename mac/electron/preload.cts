@@ -100,6 +100,9 @@ contextBridge.exposeInMainWorld('ztermMac', {
     getInfo: () => ipcRenderer.invoke('zterm:app-update:get-info'),
     checkForUpdates: (options?: { manifestUrl?: string }) => ipcRenderer.invoke('zterm:app-update:check', options),
     installUpdate: (packageUrl: string) => ipcRenderer.invoke('zterm:app-update:install', { packageUrl }),
+    getStagedUpdate: () => ipcRenderer.invoke('zterm:app-update:get-staged'),
+    stageSilentUpdate: (manifest: { versionName: string; versionCode: number; resolvedPackageUrl: string; releaseNotes?: string }) =>
+      ipcRenderer.invoke('zterm:app-update:stage-silent', manifest),
     onProgress: (listener: (progress: { phase: 'downloading' | 'extracting' | 'installing'; receivedBytes?: number; totalBytes?: number; percent?: number }) => void) => {
       const handler = (_event: unknown, progress: { phase: 'downloading' | 'extracting' | 'installing'; receivedBytes?: number; totalBytes?: number; percent?: number }) => {
         listener(progress);

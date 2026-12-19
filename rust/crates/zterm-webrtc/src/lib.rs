@@ -301,6 +301,7 @@ impl WebRtcStreamSession {
                     false,
                     preference,
                 );
+                qos.enable_adaptive_ceiling_probe(true);
                 pacer_for_rtcp.store(compute_stream_pacer_bps(qos.current_bitrate_bps(), relay_only, false), Ordering::Relaxed);
 
                 while let Ok((packets, _)) = rtp_sender.read_rtcp().await {
@@ -395,7 +396,6 @@ impl WebRtcStreamSession {
                                 "VideoQoS adjusted VBR bitrate, FPS, and sampling scale"
                             );
                         } else if loss_pct_now < 3
-                            && cap_for_rtcp.supports_live_bitrate_reconfigure()
                             && resolve_subscriber_qos_apply_mode(
                                 shared_subs <= 1,
                                 lan_direct_now,
@@ -404,7 +404,7 @@ impl WebRtcStreamSession {
                             ) == SubscriberQosApplyMode::AdjustEncoderAndPacer
                         {
                             let (applied_bps, applied_fps, applied_scale) = cap_for_rtcp.applied_encoding();
-                            let target_bps = qos.current_bitrate_bps().min(ceiling_bps);
+                            let target_bps = qos.current_bitrate_bps();
                             let target_fps = qos.current_fps().min(ceiling_fps);
                             let target_scale = qos.current_sampling_scale_pct();
                             if applied_scale < target_scale
@@ -474,35 +474,47 @@ impl WebRtcStreamSession {
                                 cap_for_rtcp.force_keyframe();
                             }
                             PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct } => {
-                                let base_bps = qos.current_bitrate_bps().max(VideoQosController::FLOOR_BPS);
-                                let recovery_bps = ((base_bps as u64 * bitrate_pct as u64) / 100)
-                                    .clamp(VideoQosController::FLOOR_BPS as u64, 3_500_000) as u32;
-                                let shared_subs = cap_for_rtcp.subscriber_count();
-                                let has_lan_subscriber = cap_for_rtcp.lan_subscriber_count() > 0;
-                                if resolve_subscriber_qos_apply_mode(
-                                    shared_subs <= 1,
-                                    lan_direct_now,
-                                    has_lan_subscriber,
-                                    true,
-                                ) == SubscriberQosApplyMode::AdjustEncoderAndPacer
-                                {
-                                    qos.apply_wan_initial_cap_with_scale(
-                                        recovery_bps,
-                                        qos.current_fps(),
-                                        qos.current_sampling_scale_pct(),
+                                if let Some(cap_bps) = resolve_pli_recovery_cap_bps(lan_direct_now, effective_relay) {
+                                    let base_bps = qos.current_bitrate_bps().max(VideoQosController::FLOOR_BPS);
+                                    let recovery_bps = ((base_bps as u64 * bitrate_pct as u64) / 100)
+                                        .clamp(VideoQosController::FLOOR_BPS as u64, cap_bps as u64) as u32;
+                                    let shared_subs = cap_for_rtcp.subscriber_count();
+                                    let has_lan_subscriber = cap_for_rtcp.lan_subscriber_count() > 0;
+                                    if resolve_subscriber_qos_apply_mode(
+                                        shared_subs <= 1,
+                                        lan_direct_now,
+                                        has_lan_subscriber,
+                                        true,
+                                    ) == SubscriberQosApplyMode::AdjustEncoderAndPacer
+                                    {
+                                        qos.apply_wan_initial_cap_with_scale(
+                                            recovery_bps,
+                                            qos.current_fps(),
+                                            qos.current_sampling_scale_pct(),
+                                        );
+                                        pacer_for_rtcp.store(
+                                            compute_stream_pacer_bps(recovery_bps, effective_relay, lan_direct_now),
+                                            Ordering::Relaxed,
+                                        );
+                                    }
+                                    tracing::info!(
+                                        consecutive_plis,
+                                        cooldown_ms = plan.cooldown_ms,
+                                        recovery_kbps = recovery_bps / 1000,
+                                        lan_direct = lan_direct_now,
+                                        relay_pair = effective_relay,
+                                        "received repeated RTCP PLI/FIR, forcing compact reflow recovery IDR"
                                     );
-                                    pacer_for_rtcp.store(
-                                        compute_stream_pacer_bps(recovery_bps, effective_relay, lan_direct_now),
-                                        Ordering::Relaxed,
+                                    cap_for_rtcp.force_recovery_keyframe(recovery_bps);
+                                } else {
+                                    tracing::info!(
+                                        consecutive_plis,
+                                        cooldown_ms = plan.cooldown_ms,
+                                        lan_direct = lan_direct_now,
+                                        "received repeated RTCP PLI/FIR on LAN direct, forcing keyframe without bitrate crush"
                                     );
+                                    cap_for_rtcp.force_keyframe();
                                 }
-                                tracing::info!(
-                                    consecutive_plis,
-                                    cooldown_ms = plan.cooldown_ms,
-                                    recovery_kbps = recovery_bps / 1000,
-                                    "received repeated RTCP PLI/FIR, forcing compact reflow recovery IDR"
-                                );
-                                cap_for_rtcp.force_recovery_keyframe(recovery_bps);
                             }
                         }
                     }
@@ -524,14 +536,22 @@ impl WebRtcStreamSession {
         let weak_dc = Arc::downgrade(&dc);
         let progress = Arc::clone(&sent);
         let source = shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::downgrade);
+        let lan_direct_for_dc = Arc::clone(&is_lan_direct);
+        let relay_pair_for_dc = Arc::clone(&is_relay_pair);
         let dc_tx = event_tx.clone();
         dc.on_message(Box::new(move |msg: DataChannelMessage| {
             let tx = dc_tx.clone();
             if let Some(keyframe) = media_request(&msg.data) {
                 if keyframe {
                     if let Some(capture) = source.as_ref().and_then(|weak| weak.upgrade()) {
-                        let compact_bps = capture.applied_encoding().0.min(3_500_000).max(VideoQosController::FLOOR_BPS);
-                        capture.force_recovery_keyframe(compact_bps);
+                        let lan_direct_now = lan_direct_for_dc.load(Ordering::Acquire);
+                        let effective_relay = relay_only || relay_pair_for_dc.load(Ordering::Acquire);
+                        if let Some(cap_bps) = resolve_pli_recovery_cap_bps(lan_direct_now, effective_relay) {
+                            let compact_bps = capture.applied_encoding().0.min(cap_bps).max(VideoQosController::FLOOR_BPS);
+                            capture.force_recovery_keyframe(compact_bps);
+                        } else {
+                            capture.force_keyframe();
+                        }
                     }
                 }
                 let channel = weak_dc.upgrade();
@@ -673,7 +693,7 @@ impl WebRtcStreamSession {
                         let ceiling_bps = cap.max_bitrate_bps().max(VideoQosController::FLOOR_BPS);
                         let ceiling_fps = cap.max_fps().clamp(5, 144);
                         if lan_direct {
-                            let target_fps = if ceiling_fps > 60 { 60 } else { ceiling_fps };
+                            let target_fps = if high_res_4k { ceiling_fps.min(60) } else { ceiling_fps.min(120) };
                             let (applied_bps, applied_fps, applied_scale) = cap.applied_encoding();
                             if applied_scale < 100
                                 || applied_bps < ceiling_bps.saturating_mul(85) / 100
@@ -1068,7 +1088,7 @@ impl WebRtcStreamSession {
 /// Same-LAN direct streams bypass pacing sleep completely for zero-queue LAN delivery.
 const PACER_MAX_BURST_BYTES: f64 = 16_000.0;
 const WAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 32_000.0;
-const LAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 64_000.0;
+const LAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 96_000.0;
 const DEFAULT_PACER_MAX_MBPS: f64 = 40.0;
 const RELAY_PACER_MAX_BPS: u64 = 6_000_000;
 const WAN_DIRECT_PACER_MAX_BPS: u64 = 25_000_000;
@@ -1077,7 +1097,7 @@ const WAN_DIRECT_PACER_FLOOR_BPS: u64 = 1_000_000;
 const PACER_FLOOR_BPS: u64 = RELAY_PACER_FLOOR_BPS;
 const LAN_DIRECT_PACER_FLOOR_BPS: u64 = 16_000_000;
 const PACER_MAX_SLEEP_MS: u64 = 15;
-const LAN_DIRECT_PACER_MAX_SLEEP_MS: u64 = 4;
+const LAN_DIRECT_PACER_MAX_SLEEP_MS: u64 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NetworkPathClass {
@@ -1150,7 +1170,7 @@ const PACER_POLICY_RULES: &[PacerPolicyRule] = &[
             burst_bytes: LAN_DIRECT_PACER_MAX_BURST_BYTES,
             multiplier: 2.0,
             floor_bps: LAN_DIRECT_PACER_FLOOR_BPS,
-            cap_bps: 80_000_000,
+            cap_bps: 140_000_000,
             max_sleep_ms: LAN_DIRECT_PACER_MAX_SLEEP_MS,
         },
     },
@@ -1399,6 +1419,138 @@ fn resolve_pli_recovery_plan(consecutive_plis: u32) -> PliRecoveryPlan {
         },
     )
     .expect("complete PLI recovery escalation rules")[0]
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PliRecoveryBitrateCapRule {
+    lan_direct: Option<bool>,
+    relay_only: Option<bool>,
+    cap_bps: Option<u32>,
+}
+
+// (lan_direct, relay_only) -> max bitrate cap for compact PLI recovery IDR (None = keyframe only, never crush LAN bitrate)
+// @table:decisions object=VideoQos module=zterm_webrtc
+const PLI_RECOVERY_BITRATE_CAP_RULES: &[PliRecoveryBitrateCapRule] = &[
+    PliRecoveryBitrateCapRule {
+        lan_direct: Some(true),
+        relay_only: None,
+        cap_bps: None,
+    },
+    PliRecoveryBitrateCapRule {
+        lan_direct: Some(false),
+        relay_only: Some(true),
+        cap_bps: Some(2_500_000),
+    },
+    PliRecoveryBitrateCapRule {
+        lan_direct: Some(false),
+        relay_only: Some(false),
+        cap_bps: Some(3_500_000),
+    },
+];
+
+fn resolve_pli_recovery_cap_bps(lan_direct: bool, relay_only: bool) -> Option<u32> {
+    appsdk_table_engine::decide(
+        PLI_RECOVERY_BITRATE_CAP_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| {
+            row.lan_direct.is_none_or(|v| v == lan_direct)
+                && row.relay_only.is_none_or(|v| v == relay_only)
+        },
+        |row| Ok(row.cap_bps),
+    )
+    .expect("complete PLI recovery bitrate cap rules")[0]
+}
+
+#[derive(Debug, Clone, Copy)]
+struct QosAdaptiveCeilingProbePolicy {
+    max_probe_bps: u32,
+    clean_ticks_required: u8,
+    step_num: u64,
+    step_add_bps: u64,
+    lan_game_floor_bps: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct QosAdaptiveCeilingProbeRule {
+    path_class: NetworkPathClass,
+    high_fps_or_game: Option<bool>,
+    policy: QosAdaptiveCeilingProbePolicy,
+}
+
+// (path_class, high_fps_or_game) -> adaptive upward bandwidth ceiling probing policy ("拓上限")
+// @table:decisions object=VideoQos module=zterm_webrtc
+const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
+    QosAdaptiveCeilingProbeRule {
+        path_class: NetworkPathClass::LanDirect,
+        high_fps_or_game: Some(true),
+        policy: QosAdaptiveCeilingProbePolicy {
+            max_probe_bps: 80_000_000,
+            clean_ticks_required: 2,
+            step_num: 135,
+            step_add_bps: 4_000_000,
+            lan_game_floor_bps: 12_000_000,
+        },
+    },
+    QosAdaptiveCeilingProbeRule {
+        path_class: NetworkPathClass::LanDirect,
+        high_fps_or_game: Some(false),
+        policy: QosAdaptiveCeilingProbePolicy {
+            max_probe_bps: 45_000_000,
+            clean_ticks_required: 2,
+            step_num: 130,
+            step_add_bps: 2_500_000,
+            lan_game_floor_bps: 4_000_000,
+        },
+    },
+    QosAdaptiveCeilingProbeRule {
+        path_class: NetworkPathClass::WanDirect,
+        high_fps_or_game: Some(true),
+        policy: QosAdaptiveCeilingProbePolicy {
+            max_probe_bps: 35_000_000,
+            clean_ticks_required: 3,
+            step_num: 120,
+            step_add_bps: 1_500_000,
+            lan_game_floor_bps: 2_000_000,
+        },
+    },
+    QosAdaptiveCeilingProbeRule {
+        path_class: NetworkPathClass::WanDirect,
+        high_fps_or_game: Some(false),
+        policy: QosAdaptiveCeilingProbePolicy {
+            max_probe_bps: 25_000_000,
+            clean_ticks_required: 4,
+            step_num: 115,
+            step_add_bps: 1_000_000,
+            lan_game_floor_bps: 1_200_000,
+        },
+    },
+    QosAdaptiveCeilingProbeRule {
+        path_class: NetworkPathClass::Relay,
+        high_fps_or_game: None,
+        policy: QosAdaptiveCeilingProbePolicy {
+            max_probe_bps: 8_000_000,
+            clean_ticks_required: 4,
+            step_num: 110,
+            step_add_bps: 500_000,
+            lan_game_floor_bps: 1_000_000,
+        },
+    },
+];
+
+fn resolve_qos_adaptive_ceiling_probe_policy(
+    path_class: NetworkPathClass,
+    high_fps_or_game: bool,
+) -> QosAdaptiveCeilingProbePolicy {
+    appsdk_table_engine::decide(
+        QOS_ADAPTIVE_CEILING_PROBE_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| {
+            row.path_class == path_class
+                && row.high_fps_or_game.is_none_or(|v| v == high_fps_or_game)
+        },
+        |row| Ok(row.policy),
+    )
+    .expect("complete QOS adaptive ceiling probe rules")[0]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1867,6 +2019,9 @@ struct VideoQosController {
     path_class: NetworkPathClass,
     preference: VideoQualityPreference,
     post_cut_clean_streak: u8,
+    adaptive_ceiling_probe_enabled: bool,
+    probed_ceiling_bps: u32,
+    clean_at_ceiling_streak: u8,
 }
 
 impl VideoQosController {
@@ -1921,7 +2076,14 @@ impl VideoQosController {
             path_class,
             preference,
             post_cut_clean_streak: 0,
+            adaptive_ceiling_probe_enabled: false,
+            probed_ceiling_bps: 0,
+            clean_at_ceiling_streak: 0,
         }
+    }
+
+    fn enable_adaptive_ceiling_probe(&mut self, enabled: bool) {
+        self.adaptive_ceiling_probe_enabled = enabled;
     }
 
     fn set_path_class(&mut self, path_class: NetworkPathClass) {
@@ -2158,17 +2320,44 @@ impl VideoQosController {
     ) -> Result<Option<(u32, u32, &'static str)>, &'static str> {
         let route_policy = resolve_qos_route_preference_policy(self.path_class, self.preference);
         let ceiling = ceiling_bps.max(Self::FLOOR_BPS);
-        let floor = if route_policy.min_bitrate_pct_of_ceiling > 0 {
-            let min_lan_quality = if ceiling >= 12_000_000 { 6_000_000 } else { 2_000_000 };
-            ((ceiling as u64 * route_policy.min_bitrate_pct_of_ceiling) / 100)
-                .max(min_lan_quality)
-                .min(ceiling as u64) as u32
-        } else {
-            (route_policy.min_bitrate_bps as u64).min(ceiling as u64) as u32
-        };
         let fps_cap = ceiling_fps.clamp(Self::FPS_LADDER[0], 144);
         let fps_floor = fps_cap.min(Self::CONGESTION_FPS_FLOOR);
         let loss_pct = ((fraction_lost as u32 * 100) / 255) as u8;
+        let probe_policy = resolve_qos_adaptive_ceiling_probe_policy(self.path_class, fps_cap > 60);
+        let mut base_ceiling = ceiling.max(self.probed_ceiling_bps);
+        if loss_pct > 0 || queue_overflow_recent {
+            self.clean_at_ceiling_streak = 0;
+        } else if self.adaptive_ceiling_probe_enabled
+            && loss_pct == 0
+            && jitter_ms <= 20
+            && !queue_overflow_recent
+            && self.learned_ceiling_bps.is_none()
+            && self.current_bitrate_bps >= base_ceiling
+            && base_ceiling < probe_policy.max_probe_bps
+        {
+            self.clean_at_ceiling_streak = self.clean_at_ceiling_streak.saturating_add(1);
+            if self.clean_at_ceiling_streak >= probe_policy.clean_ticks_required {
+                self.clean_at_ceiling_streak = 0;
+                let probed_next = ((base_ceiling as u64 * probe_policy.step_num) / 100)
+                    .max((base_ceiling as u64).saturating_add(probe_policy.step_add_bps))
+                    .min(probe_policy.max_probe_bps as u64) as u32;
+                if probed_next > base_ceiling {
+                    self.probed_ceiling_bps = probed_next;
+                    base_ceiling = probed_next;
+                }
+            }
+        }
+        let mut floor = if route_policy.min_bitrate_pct_of_ceiling > 0 {
+            let min_lan_quality = if base_ceiling >= 12_000_000 { 6_000_000 } else { 2_000_000 };
+            ((base_ceiling as u64 * route_policy.min_bitrate_pct_of_ceiling) / 100)
+                .max(min_lan_quality)
+                .min(base_ceiling as u64) as u32
+        } else {
+            (route_policy.min_bitrate_bps as u64).min(base_ceiling as u64) as u32
+        };
+        if self.is_lan_direct() && fps_cap > 60 {
+            floor = floor.max(probe_policy.lan_game_floor_bps.min(base_ceiling));
+        }
         let relaxed_window = match (self.learned_ceiling_bps, self.last_severe_cut_at) {
             (Some(learned), Some(ts))
                 if loss_pct == 0
@@ -2176,7 +2365,7 @@ impl VideoQosController {
                         >= Duration::from_secs(route_policy.learned_ceiling_hold_secs) =>
             {
                 let relaxed = (((learned as u64) * 115) / 100).max(floor as u64) as u32;
-                if relaxed >= ceiling {
+                if relaxed >= base_ceiling {
                     Some(None)
                 } else {
                     Some(Some(relaxed))
@@ -2185,11 +2374,11 @@ impl VideoQosController {
             _ => None,
         };
         let effective_ceiling = match relaxed_window {
-            Some(None) => ceiling,
-            Some(Some(relaxed)) => ceiling.min(relaxed),
+            Some(None) => base_ceiling,
+            Some(Some(relaxed)) => base_ceiling.min(relaxed),
             None => self
                 .learned_ceiling_bps
-                .map_or(ceiling, |learned| ceiling.min(learned.max(floor))),
+                .map_or(base_ceiling, |learned| base_ceiling.min(learned.max(floor))),
         };
         let below_ceiling = self.current_bitrate_bps < effective_ceiling
             || self.current_fps < fps_cap
@@ -2201,8 +2390,8 @@ impl VideoQosController {
             below_ceiling,
             queue_overflow_recent,
         })?;
-        if self.current_bitrate_bps > ceiling {
-            self.current_bitrate_bps = ceiling;
+        if self.current_bitrate_bps > base_ceiling {
+            self.current_bitrate_bps = base_ceiling;
         }
         if self.current_fps > fps_cap {
             self.current_fps = fps_cap;
@@ -2221,12 +2410,16 @@ impl VideoQosController {
         let (next_bps, next_fps, next_scale_pct) = match action {
             qos_fsm::VideoQosOp::CutSevere => {
                 self.post_cut_clean_streak = 0;
+                self.clean_at_ceiling_streak = 0;
                 let stage = resolve_qos_degradation_stage(
                     self.current_fps > Self::QUALITY_CUT_FPS_THRESHOLD,
                     self.current_fps > fps_floor,
                     self.sampling_scale_pct > route_policy.sampling_floor,
                 );
                 let pre_cut_bps = self.current_bitrate_bps;
+                if self.probed_ceiling_bps > 0 {
+                    self.probed_ceiling_bps = self.probed_ceiling_bps.min(pre_cut_bps);
+                }
                 let cap = ((pre_cut_bps as u64 * 80) / 100).max(floor as u64) as u32;
                 self.learned_ceiling_bps = Some(self.learned_ceiling_bps.map_or(cap, |prev| prev.min(cap)));
                 self.last_severe_cut_at = Some(now);
@@ -2444,6 +2637,39 @@ mod qos_tests {
     }
 
     #[test]
+    fn lan_adaptive_ceiling_probe_expands_from_low_start_up_to_80mbps_and_holds_below_loss_limit() {
+        let initial_bps = 6_000_000;
+        let mut qos = VideoQosController::with_route_and_preference(
+            initial_bps,
+            120,
+            true,
+            VideoQualityPreference::Balanced,
+        );
+        qos.enable_adaptive_ceiling_probe(true);
+        let mut now = Instant::now();
+        for _ in 0..40 {
+            let _ = qos.on_rtcp_sample(0, 2, initial_bps, 120, now);
+            now += Duration::from_secs(4);
+        }
+        assert_eq!(qos.current_bitrate_bps(), 80_000_000);
+        assert_eq!(qos.probed_ceiling_bps, 80_000_000);
+        assert_eq!(qos.current_sampling_scale_pct(), 100);
+
+        let cut = qos.on_rtcp_sample(30, 5, initial_bps, 120, now);
+        assert!(cut.is_some());
+        assert!(qos.probed_ceiling_bps <= 80_000_000);
+        assert!(qos.current_bitrate_bps() >= 12_000_000);
+    }
+
+    #[test]
+    fn pli_recovery_never_crushes_lan_bitrate_but_caps_wan_and_relay() {
+        assert_eq!(resolve_pli_recovery_cap_bps(true, false), None);
+        assert_eq!(resolve_pli_recovery_cap_bps(true, true), None);
+        assert_eq!(resolve_pli_recovery_cap_bps(false, false), Some(3_500_000));
+        assert_eq!(resolve_pli_recovery_cap_bps(false, true), Some(2_500_000));
+    }
+
+    #[test]
     fn ranks_same_subnet_lan_first_and_detects_lan_direct_pair() {
         let mut prefixes = HashSet::new();
         prefixes.insert([192, 168, 99]);
@@ -2512,8 +2738,9 @@ mod qos_tests {
 
         let lan_policy = resolve_pacer_policy(false, true);
         assert!(!lan_policy.bypass);
-        assert_eq!(lan_policy.burst_bytes, 64_000.0);
-        assert_eq!(lan_policy.max_sleep_ms, 4);
+        assert_eq!(lan_policy.burst_bytes, 96_000.0);
+        assert_eq!(lan_policy.cap_bps, 140_000_000);
+        assert_eq!(lan_policy.max_sleep_ms, 3);
 
         let relay_policy = resolve_pacer_policy(true, true);
         assert!(!relay_policy.bypass);

@@ -18,24 +18,28 @@ describe('game-mode-policy', () => {
     const lan = resolveGameModePolicy(true, 'lan');
     expect(lan.playoutDelaySec).toBe(0);
     expect(lan.jitterBufferTargetMs).toBe(0);
-    expect(lan.defaultFps).toBe(60);
+    expect(lan.defaultFps).toBe(120);
     expect(lan.maxFpsCap).toBe(144);
     expect(lan.keyframeIntervalSec).toBe(12);
-    expect(lan.maxBitrateCapBps).toBe(45_000_000);
+    expect(lan.maxBitrateCapBps).toBe(80_000_000);
+    expect(lan.minLanBitrateBps).toBe(25_000_000);
     expect(lan.forceHardwareKeyboard).toBe(true);
 
     const p2p = resolveGameModePolicy(true, 'p2p');
     expect(p2p.defaultFps).toBe(60);
     expect(p2p.maxFpsCap).toBe(144);
     expect(p2p.jitterBufferTargetMs).toBe(8);
+    expect(p2p.minLanBitrateBps).toBe(12_000_000);
 
     const relay = resolveGameModePolicy(true, 'relay');
     expect(relay.defaultFps).toBe(30);
     expect(relay.maxFpsCap).toBe(144);
     expect(relay.jitterBufferTargetMs).toBe(16);
+    expect(relay.minLanBitrateBps).toBe(6_000_000);
 
     const off = resolveGameModePolicy(false, 'lan');
     expect(off.maxFpsCap).toBe(60);
+    expect(off.minLanBitrateBps).toBe(0);
     expect(off.forceHardwareKeyboard).toBe(false);
   });
 
@@ -87,13 +91,13 @@ describe('game-mode-policy', () => {
     const defaultGame = resolveRemoteWindowVideoProfile('sharp', { width: 1920, height: 1080 }, {
       gameMode: true,
     });
-    expect(defaultGame.maxFrameRateFps).toBe(60);
+    expect(defaultGame.maxFrameRateFps).toBe(120);
 
     const profile4k = resolveRemoteWindowVideoProfile('sharp', { width: 3840, height: 2160 }, {
       gameMode: true,
       maxFrameRateFps: 144,
     });
-    expect(profile4k.maxBitrateBps).toBe(45_000_000);
+    expect(profile4k.maxBitrateBps).toBe(80_000_000);
 
     const receiver = { playoutDelayHint: null as number | null, jitterBufferTarget: null as number | null };
     const delay = applyVideoReceiverPlayoutBuffer(receiver, 'sharp', 'lan', true);

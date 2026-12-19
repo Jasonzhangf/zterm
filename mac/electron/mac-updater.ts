@@ -5,7 +5,7 @@ import {
 } from '@zterm/shared/fsm/app-update-ota-fsm';
 import { app, BrowserWindow } from 'electron';
 import { execFile, spawn } from 'node:child_process';
-import { accessSync, constants, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { accessSync, constants, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -338,6 +338,120 @@ async function downloadFileWithProgress(
   }
 }
 
+export interface StagedMacUpdateInfo {
+  versionName: string;
+  versionCode: number;
+  packageUrl: string;
+  archivePath: string;
+  releaseNotes?: string;
+  stagedAt: number;
+}
+
+let silentStagingPromise: Promise<StagedMacUpdateInfo | null> | null = null;
+
+function resolveMacStagingPaths() {
+  const dir = join(app.getPath('userData'), 'staged-update');
+  return {
+    dir,
+    metaPath: join(dir, 'staged-meta.json'),
+    archivePath: join(dir, 'update.tar.gz'),
+    partPath: join(dir, 'update.tar.gz.part'),
+  };
+}
+
+function clearMacStagedUpdate(): void {
+  try {
+    const { dir } = resolveMacStagingPaths();
+    if (existsSync(dir)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+export function getStagedMacUpdate(): StagedMacUpdateInfo | null {
+  try {
+    const { metaPath } = resolveMacStagingPaths();
+    if (!existsSync(metaPath)) {
+      return null;
+    }
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as Partial<StagedMacUpdateInfo>;
+    const current = getMacAppVersionInfo();
+    if (
+      typeof meta.versionName !== 'string'
+      || typeof meta.versionCode !== 'number'
+      || typeof meta.packageUrl !== 'string'
+      || typeof meta.archivePath !== 'string'
+      || !existsSync(meta.archivePath)
+      || meta.versionCode <= current.versionCode
+    ) {
+      clearMacStagedUpdate();
+      return null;
+    }
+    return {
+      versionName: meta.versionName,
+      versionCode: meta.versionCode,
+      packageUrl: meta.packageUrl,
+      archivePath: meta.archivePath,
+      releaseNotes: meta.releaseNotes,
+      stagedAt: typeof meta.stagedAt === 'number' ? meta.stagedAt : Date.now(),
+    };
+  } catch {
+    clearMacStagedUpdate();
+    return null;
+  }
+}
+
+export async function stageMacUpdateSilently(manifest: {
+  versionName: string;
+  versionCode: number;
+  resolvedPackageUrl: string;
+  releaseNotes?: string;
+}): Promise<StagedMacUpdateInfo | null> {
+  const existing = getStagedMacUpdate();
+  if (existing && existing.versionCode === manifest.versionCode) {
+    return existing;
+  }
+  if (silentStagingPromise) {
+    return silentStagingPromise;
+  }
+  const current = getMacAppVersionInfo();
+  if (manifest.versionCode <= current.versionCode || !manifest.resolvedPackageUrl) {
+    return null;
+  }
+  silentStagingPromise = (async () => {
+    const { dir, metaPath, archivePath, partPath } = resolveMacStagingPaths();
+    try {
+      mkdirSync(dir, { recursive: true });
+      await downloadFileWithProgress(manifest.resolvedPackageUrl, partPath);
+      renameSync(partPath, archivePath);
+      const staged: StagedMacUpdateInfo = {
+        versionName: manifest.versionName,
+        versionCode: manifest.versionCode,
+        packageUrl: manifest.resolvedPackageUrl,
+        archivePath,
+        releaseNotes: manifest.releaseNotes,
+        stagedAt: Date.now(),
+      };
+      writeFileSync(metaPath, JSON.stringify(staged), 'utf8');
+      return staged;
+    } catch {
+      try {
+        if (existsSync(partPath)) {
+          rmSync(partPath, { force: true });
+        }
+      } catch {
+        // ignore partial cleanup error
+      }
+      return null;
+    } finally {
+      silentStagingPromise = null;
+    }
+  })();
+  return silentStagingPromise;
+}
+
 export async function installMacUpdate(
   packageUrl: string,
   onProgress?: (progress: MacUpdateProgress) => void,
@@ -364,17 +478,25 @@ export async function installMacUpdate(
 
   const tempRoot = mkdtempSync(join(app.getPath('temp'), 'zterm-mac-update-'));
   try {
-    const archivePath = join(tempRoot, 'update.tar.gz');
-    await downloadFileWithProgress(packageUrl, archivePath, (p) => {
-      if (typeof p.percent === 'number' && macOtaMemory) {
-        macOtaMemory = applyAppUpdateOtaEvent(
-          macOtaMemory,
-          { type: 'DOWNLOAD_PROGRESS', percent: p.percent },
-          { nowMs: Date.now() },
-        ).memory;
-      }
-      onProgress?.(p);
-    });
+    const staged = getStagedMacUpdate();
+    const archivePath =
+      staged && staged.packageUrl === packageUrl && existsSync(staged.archivePath)
+        ? staged.archivePath
+        : join(tempRoot, 'update.tar.gz');
+    if (staged && archivePath === staged.archivePath) {
+      onProgress?.({ phase: 'downloading', percent: 100 });
+    } else {
+      await downloadFileWithProgress(packageUrl, archivePath, (p) => {
+        if (typeof p.percent === 'number' && macOtaMemory) {
+          macOtaMemory = applyAppUpdateOtaEvent(
+            macOtaMemory,
+            { type: 'DOWNLOAD_PROGRESS', percent: p.percent },
+            { nowMs: Date.now() },
+          ).memory;
+        }
+        onProgress?.(p);
+      });
+    }
 
     macOtaMemory = applyAppUpdateOtaEvent(macOtaMemory, { type: 'DOWNLOAD_COMPLETE' }, { nowMs: Date.now() }).memory;
     onProgress?.({ phase: 'extracting' });
@@ -417,6 +539,7 @@ export async function installMacUpdate(
 
     const installed = applyAppUpdateOtaEvent(macOtaMemory, { type: 'INSTALL_COMPLETE' }, { nowMs: Date.now() });
     macOtaMemory = installed.memory;
+    clearMacStagedUpdate();
     onProgress?.({ phase: 'restarting' });
 
     // Spawn a detached relauncher that waits for the current PID to fully exit,

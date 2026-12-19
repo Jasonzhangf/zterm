@@ -12,6 +12,7 @@ export interface GameModePolicyDecision {
   readonly defaultFps: number;
   readonly maxFpsCap: number;
   readonly maxBitrateCapBps: number;
+  readonly minLanBitrateBps: number;
   readonly keyframeIntervalSec: number;
   readonly maxFrameAgeMs: number;
   readonly forceHardwareKeyboard: boolean;
@@ -25,9 +26,10 @@ const GAME_MODE_PROFILE_RULES = Object.freeze([
     decision: {
       playoutDelaySec: 0,
       jitterBufferTargetMs: 0,
-      defaultFps: 60,
+      defaultFps: 120,
       maxFpsCap: GAME_MODE_MAX_FPS_CAP,
-      maxBitrateCapBps: 45_000_000,
+      maxBitrateCapBps: 80_000_000,
+      minLanBitrateBps: 25_000_000,
       keyframeIntervalSec: 12,
       maxFrameAgeMs: 24,
       forceHardwareKeyboard: true,
@@ -42,6 +44,7 @@ const GAME_MODE_PROFILE_RULES = Object.freeze([
       defaultFps: 60,
       maxFpsCap: GAME_MODE_MAX_FPS_CAP,
       maxBitrateCapBps: 35_000_000,
+      minLanBitrateBps: 12_000_000,
       keyframeIntervalSec: 12,
       maxFrameAgeMs: 28,
       forceHardwareKeyboard: true,
@@ -56,6 +59,7 @@ const GAME_MODE_PROFILE_RULES = Object.freeze([
       defaultFps: 60,
       maxFpsCap: GAME_MODE_MAX_FPS_CAP,
       maxBitrateCapBps: 35_000_000,
+      minLanBitrateBps: 12_000_000,
       keyframeIntervalSec: 12,
       maxFrameAgeMs: 28,
       forceHardwareKeyboard: true,
@@ -70,6 +74,7 @@ const GAME_MODE_PROFILE_RULES = Object.freeze([
       defaultFps: 30,
       maxFpsCap: GAME_MODE_MAX_FPS_CAP,
       maxBitrateCapBps: 20_000_000,
+      minLanBitrateBps: 6_000_000,
       keyframeIntervalSec: 12,
       maxFrameAgeMs: 36,
       forceHardwareKeyboard: true,
@@ -84,6 +89,7 @@ const GAME_MODE_PROFILE_RULES = Object.freeze([
       defaultFps: 30,
       maxFpsCap: GAME_MODE_MAX_FPS_CAP,
       maxBitrateCapBps: 20_000_000,
+      minLanBitrateBps: 6_000_000,
       keyframeIntervalSec: 12,
       maxFrameAgeMs: 36,
       forceHardwareKeyboard: true,
@@ -98,6 +104,7 @@ const GAME_MODE_PROFILE_RULES = Object.freeze([
       defaultFps: 30,
       maxFpsCap: 60,
       maxBitrateCapBps: 30_000_000,
+      minLanBitrateBps: 0,
       keyframeIntervalSec: 12,
       maxFrameAgeMs: 120,
       forceHardwareKeyboard: false,

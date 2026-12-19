@@ -22,7 +22,9 @@ import {
 import {
   checkForMacUpdates,
   getMacAppVersionInfo,
+  getStagedMacUpdate,
   installMacUpdate,
+  stageMacUpdateSilently,
 } from './mac-updater.js';
 import {
   createMacLocalFileSystemService,
@@ -1018,6 +1020,15 @@ const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
   {
     channel: 'zterm:app-update:check',
     handler: (_event, payload?: { manifestUrl?: string }) => checkForMacUpdates(payload),
+  },
+  {
+    channel: 'zterm:app-update:get-staged',
+    handler: () => getStagedMacUpdate(),
+  },
+  {
+    channel: 'zterm:app-update:stage-silent',
+    handler: (_event, payload: { versionName: string; versionCode: number; resolvedPackageUrl: string; releaseNotes?: string }) =>
+      stageMacUpdateSilently(payload),
   },
   {
     channel: 'zterm:app-update:install',

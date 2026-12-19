@@ -189,6 +189,7 @@ export type AppUpdatePreferencesWriteResult =
 
 export interface AppUpdateCheckOptions {
   manual?: boolean;
+  silentBackground?: boolean;
   manifestUrlOverride?: string;
   activeSessionRoute?: AppUpdateRouteSnapshot;
   manifestCandidates?: AppUpdateManifestCandidate[];
@@ -495,11 +496,13 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
           activeManifestUrl: manifestUrl,
           latestManifest: resolvedManifest,
           availableManifest:
-            projection.availableDisposition === 'expose-resolved-manifest'
-              ? resolvedManifest
-              : projection.availableDisposition === 'clear-available-manifest'
-                ? null
-                : current.availableManifest,
+            options?.silentBackground
+              ? current.availableManifest
+              : projection.availableDisposition === 'expose-resolved-manifest'
+                ? resolvedManifest
+                : projection.availableDisposition === 'clear-available-manifest'
+                  ? null
+                  : current.availableManifest,
           rollbackToPreviousEntry: rollbackEntry,
           checking: false,
           updateStage: 'idle',

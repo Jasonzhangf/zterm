@@ -182,9 +182,9 @@ export function AppUpdateModals({
             }}
           >
             <div>
-              <div style={{ fontSize: '20px', fontWeight: 800 }}>新版本已下载完成</div>
+              <div style={{ fontSize: '20px', fontWeight: 800 }}>新版本已下载就绪</div>
               <div style={{ marginTop: '6px', fontSize: '14px', lineHeight: 1.6, color: 'var(--zterm-settings-muted)' }}>
-                ZTerm {backgroundDownload.versionName || ''} 已通过 SHA-256 校验，可立即安装升级。
+                ZTerm {backgroundDownload.versionName || ''} 已在后台静默下载并完成 SHA-256 校验，是否现在升级？
               </div>
             </div>
             <div style={{ display: 'grid', gap: '10px' }}>
@@ -199,7 +199,7 @@ export function AppUpdateModals({
                   fontWeight: 800,
                 }}
               >
-                立即安装
+                立即升级
               </AmbientButton>
               <AmbientButton
                 onClick={onDismissReadyUpdate}
@@ -212,7 +212,7 @@ export function AppUpdateModals({
                   fontWeight: 700,
                 }}
               >
-                稍后安装
+                稍后升级
               </AmbientButton>
             </div>
           </div>

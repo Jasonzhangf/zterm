@@ -4,6 +4,7 @@ import {
   readRemoteWindowGameMode,
   resolveGameModeCaptureBounds,
   resolveGameModeCapturePolicy,
+  resolveGameModePolicy,
 } from '@zterm/shared';
 import { acceptWorkspaceStreamFocus, type RemoteWindowDualStreamState } from '../../lib/remote-window-dual-stream-runtime';
 import { useCallback, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
@@ -407,6 +408,9 @@ export function useRemoteWindowStreamStarter({
             gameMode: true,
             maxCaptureWidth: capped.width,
             maxCaptureHeight: capped.height,
+            maxBitrateBps: selectedSettings.maxBitrateCapMbps === null
+              ? Math.max(rawVideoProfile.maxBitrateBps, resolveGameModePolicy(true, 'lan').minLanBitrateBps)
+              : rawVideoProfile.maxBitrateBps,
             maxFrameRateFps: Math.max(rawVideoProfile.maxFrameRateFps, 60),
             maxFrameAgeMs: Math.min(rawVideoProfile.maxFrameAgeMs, 24),
             keyframeIntervalSec: Math.max(rawVideoProfile.keyframeIntervalSec ?? 12, 12),

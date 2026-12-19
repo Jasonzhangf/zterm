@@ -128,27 +128,32 @@ export function AppUpdateSection({
         ) : null}
       </div>
 
-      <label
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '12px',
-          fontSize: '15px',
-          fontWeight: 600,
-        }}
-      >
-        <AmbientInput
-          type="checkbox"
-          checked={updateDraft.autoCheckOnLaunch}
-          onChange={(event) =>
-            onUpdateDraftChange((current) => ({
-              ...current,
-              autoCheckOnLaunch: event.target.checked,
-            }))
-          }
-        />
-        启动时自动检查更新
-      </label>
+      <div style={{ display: 'grid', gap: '4px' }}>
+        <label
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            fontSize: '15px',
+            fontWeight: 600,
+          }}
+        >
+          <AmbientInput
+            type="checkbox"
+            checked={updateDraft.autoCheckOnLaunch}
+            onChange={(event) =>
+              onUpdateDraftChange((current) => ({
+                ...current,
+                autoCheckOnLaunch: event.target.checked,
+              }))
+            }
+          />
+          启动时自动检查更新
+        </label>
+        <div style={{ fontSize: '12px', color: 'var(--zterm-settings-muted)', paddingLeft: '28px' }}>
+          默认每 30 分钟后台检查并静默下载，下次启动时提示选择是否升级
+        </div>
+      </div>
 
       <div
         data-testid="settings-update-version-info"

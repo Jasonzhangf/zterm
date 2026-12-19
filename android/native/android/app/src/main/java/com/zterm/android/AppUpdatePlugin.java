@@ -29,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONObject;
 
 @CapacitorPlugin(name = "AppUpdate")
 public class AppUpdatePlugin extends Plugin {
@@ -334,7 +335,112 @@ public class AppUpdatePlugin extends Plugin {
 
     @PluginMethod
     public void getBackgroundDownloadState(PluginCall call) {
-        call.resolve(latestBackgroundState);
+        JSObject current = latestBackgroundState;
+        if ("idle".equals(current.getString("status", "idle"))) {
+            JSObject persisted = readPersistedStagedReadyState();
+            if (persisted != null) {
+                latestBackgroundState = persisted;
+                current = persisted;
+            }
+        }
+        call.resolve(current);
+    }
+
+    private File getStagedReadyMetaFile() {
+        File updatesDir = new File(getContext().getCacheDir(), "updates");
+        return new File(updatesDir, "staged-ready.json");
+    }
+
+    private void writePersistedStagedReadyState(
+        long versionCode,
+        String versionName,
+        String filePath,
+        String sha256,
+        long downloadedBytes,
+        long totalBytes
+    ) {
+        try {
+            File metaFile = getStagedReadyMetaFile();
+            File parent = metaFile.getParentFile();
+            if (parent != null && !parent.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                parent.mkdirs();
+            }
+            JSONObject obj = new JSONObject();
+            obj.put("versionCode", versionCode);
+            obj.put("versionName", versionName);
+            obj.put("filePath", filePath);
+            obj.put("sha256", sha256);
+            obj.put("downloadedBytes", downloadedBytes);
+            obj.put("totalBytes", totalBytes);
+            obj.put("stagedAt", System.currentTimeMillis());
+            try (FileOutputStream fos = new FileOutputStream(metaFile)) {
+                fos.write(obj.toString().getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "writePersistedStagedReadyState failed", error);
+        }
+    }
+
+    private void clearPersistedStagedReadyState() {
+        try {
+            File metaFile = getStagedReadyMetaFile();
+            if (metaFile.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                metaFile.delete();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private JSObject readPersistedStagedReadyState() {
+        File metaFile = getStagedReadyMetaFile();
+        if (!metaFile.exists() || !metaFile.isFile()) {
+            return null;
+        }
+        try (FileInputStream fis = new FileInputStream(metaFile)) {
+            byte[] buf = new byte[(int) Math.min(metaFile.length(), 64 * 1024)];
+            int read = fis.read(buf);
+            if (read <= 0) {
+                clearPersistedStagedReadyState();
+                return null;
+            }
+            JSONObject obj = new JSONObject(new String(buf, 0, read, StandardCharsets.UTF_8));
+            long versionCode = obj.optLong("versionCode", -1L);
+            String versionName = obj.optString("versionName", "");
+            String filePath = obj.optString("filePath", "");
+            String sha256 = obj.optString("sha256", "");
+            long downloadedBytes = obj.optLong("downloadedBytes", 0L);
+            long totalBytes = obj.optLong("totalBytes", downloadedBytes);
+            File apkFile = new File(filePath);
+            if (
+                versionCode <= 0
+                || filePath.isEmpty()
+                || !apkFile.exists()
+                || !apkFile.isFile()
+                || apkFile.length() <= 0
+                || versionCode <= getInstalledVersionCode()
+            ) {
+                clearPersistedStagedReadyState();
+                return null;
+            }
+            JSObject state = new JSObject();
+            state.put("status", "ready");
+            state.put("versionCode", versionCode);
+            state.put("versionName", versionName);
+            state.put("downloadedBytes", downloadedBytes > 0 ? downloadedBytes : apkFile.length());
+            state.put("totalBytes", totalBytes > 0 ? totalBytes : apkFile.length());
+            state.put("percent", 100);
+            state.put("resumed", true);
+            state.put("silent", false);
+            state.put("stagedFromDisk", true);
+            state.put("filePath", apkFile.getAbsolutePath());
+            state.put("sha256", sha256);
+            return state;
+        } catch (Throwable error) {
+            Log.w(TAG, "readPersistedStagedReadyState failed", error);
+            clearPersistedStagedReadyState();
+            return null;
+        }
     }
 
     @PluginMethod
@@ -344,6 +450,7 @@ public class AppUpdatePlugin extends Plugin {
         String expectedPackageName = call.getString("expectedPackageName", "").trim();
         long expectedVersionCode = call.getLong("expectedVersionCode", -1L);
         String expectedVersionName = call.getString("expectedVersionName", "").trim();
+        boolean silent = Boolean.TRUE.equals(call.getBoolean("silent", false));
 
         if (url.isEmpty()) {
             call.reject("升级包 URL 不能为空");
@@ -373,17 +480,20 @@ public class AppUpdatePlugin extends Plugin {
                     0L,
                     0,
                     false,
+                    silent,
                     null,
                     null,
                     null
                 );
-                updateDownloadNotification(
-                    "正在后台下载 ZTerm " + expectedVersionName,
-                    "准备断点续传下载…",
-                    0,
-                    true,
-                    false
-                );
+                if (!silent) {
+                    updateDownloadNotification(
+                        "正在后台下载 ZTerm " + expectedVersionName,
+                        "准备断点续传下载…",
+                        0,
+                        true,
+                        false
+                    );
+                }
 
                 File targetFile = downloadApkResumable(url, sha256, (downloaded, total, percent, resumed) -> {
                     emitBackgroundDownloadState(
@@ -394,24 +504,27 @@ public class AppUpdatePlugin extends Plugin {
                         total,
                         percent,
                         resumed,
+                        silent,
                         null,
                         null,
                         null
                     );
-                    String detail = total > 0
-                        ? String.format(Locale.US, "%d%% (%.1f / %.1f MB)%s",
+                    if (!silent) {
+                        String detail = total > 0
+                            ? String.format(Locale.US, "%d%% (%.1f / %.1f MB)%s",
+                                percent,
+                                downloaded / (1024.0 * 1024.0),
+                                total / (1024.0 * 1024.0),
+                                resumed ? " · 已续传" : "")
+                            : String.format(Locale.US, "已下载 %.1f MB", downloaded / (1024.0 * 1024.0));
+                        updateDownloadNotification(
+                            "正在后台下载 ZTerm " + expectedVersionName,
+                            detail,
                             percent,
-                            downloaded / (1024.0 * 1024.0),
-                            total / (1024.0 * 1024.0),
-                            resumed ? " · 已续传" : "")
-                        : String.format(Locale.US, "已下载 %.1f MB", downloaded / (1024.0 * 1024.0));
-                    updateDownloadNotification(
-                        "正在后台下载 ZTerm " + expectedVersionName,
-                        detail,
-                        percent,
-                        true,
-                        false
-                    );
+                            true,
+                            false
+                        );
+                    }
                 });
 
                 emitBackgroundDownloadState(
@@ -422,6 +535,7 @@ public class AppUpdatePlugin extends Plugin {
                     targetFile.length(),
                     100,
                     false,
+                    silent,
                     null,
                     null,
                     null
@@ -459,6 +573,14 @@ public class AppUpdatePlugin extends Plugin {
                 }
 
                 String verifiedSha256 = computeSha256(targetFile);
+                writePersistedStagedReadyState(
+                    resolvedVersionCode,
+                    resolvedVersionName,
+                    targetFile.getAbsolutePath(),
+                    verifiedSha256,
+                    targetFile.length(),
+                    targetFile.length()
+                );
                 emitBackgroundDownloadState(
                     "ready",
                     resolvedVersionCode,
@@ -467,17 +589,20 @@ public class AppUpdatePlugin extends Plugin {
                     targetFile.length(),
                     100,
                     false,
+                    silent,
                     targetFile.getAbsolutePath(),
                     verifiedSha256,
                     null
                 );
-                updateDownloadNotification(
-                    "ZTerm " + resolvedVersionName + " 已下载完成",
-                    "点击打开 ZTerm 立即安装升级",
-                    100,
-                    false,
-                    true
-                );
+                if (!silent) {
+                    updateDownloadNotification(
+                        "ZTerm " + resolvedVersionName + " 已下载完成",
+                        "点击打开 ZTerm 立即安装升级",
+                        100,
+                        false,
+                        true
+                    );
+                }
             } catch (Exception error) {
                 Log.e(TAG, "startBackgroundDownload failed", error);
                 String msg = error.getMessage() != null ? error.getMessage() : "后台下载升级包失败";
@@ -489,17 +614,20 @@ public class AppUpdatePlugin extends Plugin {
                     0L,
                     0,
                     false,
+                    silent,
                     null,
                     null,
                     msg
                 );
-                updateDownloadNotification(
-                    "ZTerm 升级包下载中断",
-                    "下次点击将从断点继续下载",
-                    0,
-                    false,
-                    false
-                );
+                if (!silent) {
+                    updateDownloadNotification(
+                        "ZTerm 升级包下载中断",
+                        "下次点击将从断点继续下载",
+                        0,
+                        false,
+                        false
+                    );
+                }
             } finally {
                 backgroundDownloading.set(false);
             }
@@ -548,6 +676,8 @@ public class AppUpdatePlugin extends Plugin {
                 getActivity().runOnUiThread(() -> {
                     try {
                         clearDownloadNotification();
+                        clearPersistedStagedReadyState();
+                        latestBackgroundState = buildIdleDownloadState();
                         installApk(apkFile);
                         call.resolve();
                     } catch (Exception error) {
@@ -569,6 +699,7 @@ public class AppUpdatePlugin extends Plugin {
         long totalBytes,
         int percent,
         boolean resumed,
+        boolean silent,
         String filePath,
         String sha256,
         String error
@@ -581,6 +712,7 @@ public class AppUpdatePlugin extends Plugin {
         payload.put("totalBytes", totalBytes);
         payload.put("percent", percent);
         payload.put("resumed", resumed);
+        payload.put("silent", silent);
         if (filePath != null) payload.put("filePath", filePath);
         if (sha256 != null) payload.put("sha256", sha256);
         if (error != null) payload.put("error", error);

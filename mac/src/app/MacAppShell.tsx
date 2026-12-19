@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { macDiagnosticsStore } from './remote-window/MacNetworkDiagnostics';
 import {
+  APP_UPDATE_PERIODIC_CHECK_INTERVAL_MS,
   applyAppUpdateOtaEvent,
   buildBridgeServerPresetIdentityId,
   createInitialAppUpdateOtaMemory,
   createStorageSchemaTable,
+  decideAppUpdateDeliveryAction,
   formatBridgeEndpoint,
   formatBridgeSessionTarget,
   projectOtaButtonView,
@@ -651,6 +653,13 @@ export function MacAppShell(props: MacAppShellProps) {
   const [tabBarDragOver, setTabBarDragOver] = useState(false);
   const [layoutSavedToast, setLayoutSavedToast] = useState(false);
   const [macOtaMemory, setMacOtaMemory] = useState<AppUpdateOtaMemory>(() => createInitialAppUpdateOtaMemory(''));
+  const [stagedStartupUpdate, setStagedStartupUpdate] = useState<{
+    versionName: string;
+    versionCode: number;
+    packageUrl: string;
+    releaseNotes?: string;
+  } | null>(null);
+  const stagedVersionCodeRef = useRef(0);
   const [macOtaProgressLabel, setMacOtaProgressLabel] = useState<string>('');
   const [serverLiveSessions, setServerLiveSessions] = useState<Record<string, MacServerDirectoryLiveSessionSnapshot>>({});
   const [serverRefreshStates, setServerRefreshStates] = useState<Record<string, MacServerDirectoryRefreshState>>({});
@@ -953,9 +962,15 @@ export function MacAppShell(props: MacAppShellProps) {
         checkForUpdates: () => Promise<{
           status: 'up-to-date' | 'update-available' | 'error';
           currentVersionName: string;
-          latest?: { versionName: string; resolvedPackageUrl: string };
+          latest?: { versionName: string; versionCode: number; resolvedPackageUrl: string; releaseNotes?: string };
           error?: string;
         }>;
+        stageSilentUpdate?: (manifest: {
+          versionName: string;
+          versionCode: number;
+          resolvedPackageUrl: string;
+          releaseNotes?: string;
+        }) => Promise<{ versionCode: number } | null>;
       };
     } | undefined)?.appUpdate;
     if (!updater) return;
@@ -965,6 +980,23 @@ export function MacAppShell(props: MacAppShellProps) {
     try {
       const res = await updater.checkForUpdates();
       const nowMs = Date.now();
+      if (!manual && res.status === 'update-available' && res.latest) {
+        const latest = res.latest;
+        const deliveryAction = decideAppUpdateDeliveryAction({
+          trigger: 'periodic-background',
+          suppressed: false,
+          hasStagedReadyPackage: stagedVersionCodeRef.current >= latest.versionCode,
+          updateAvailable: true,
+          alreadyDownloading: false,
+        });
+        if (deliveryAction === 'silent-background-download') {
+          void updater.stageSilentUpdate?.(latest).then((staged) => {
+            if (staged && staged.versionCode > stagedVersionCodeRef.current) {
+              stagedVersionCodeRef.current = staged.versionCode;
+            }
+          });
+        }
+      }
       setMacOtaMemory((prev) => {
         const base = res.currentVersionName ? { ...prev, currentVersion: res.currentVersionName } : prev;
         const checking = base.state === 'CHECKING'
@@ -983,7 +1015,7 @@ export function MacAppShell(props: MacAppShellProps) {
             {
               type: 'CHECK_AVAILABLE',
               versionName: res.latest.versionName,
-              versionCode: 0,
+              versionCode: res.latest.versionCode,
               packageUrl: res.latest.resolvedPackageUrl,
             },
             { nowMs },
@@ -1005,10 +1037,36 @@ export function MacAppShell(props: MacAppShellProps) {
     }
   }, []);
   useEffect(() => {
+    const updater = (window.ztermMac as {
+      appUpdate?: {
+        getStagedUpdate?: () => Promise<{
+          versionName: string;
+          versionCode: number;
+          packageUrl: string;
+          releaseNotes?: string;
+        } | null>;
+      };
+    } | undefined)?.appUpdate;
+    if (updater?.getStagedUpdate) {
+      void updater.getStagedUpdate().then((staged) => {
+        if (!staged) return;
+        stagedVersionCodeRef.current = staged.versionCode;
+        const action = decideAppUpdateDeliveryAction({
+          trigger: 'startup',
+          suppressed: false,
+          hasStagedReadyPackage: true,
+          updateAvailable: true,
+          alreadyDownloading: false,
+        });
+        if (action === 'prompt-staged-upgrade') {
+          setStagedStartupUpdate(staged);
+        }
+      }).catch(() => undefined);
+    }
     void runMacUpdateCheck(false);
     const timer = window.setInterval(() => {
       void runMacUpdateCheck(false);
-    }, 30 * 60 * 1000);
+    }, APP_UPDATE_PERIODIC_CHECK_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [runMacUpdateCheck]);
   const handleSaveLayoutProfile = (name: string) => {
@@ -2357,6 +2415,75 @@ export function MacAppShell(props: MacAppShellProps) {
           >
             关闭标签页
           </button>
+        </div>
+      ) : null}
+      {stagedStartupUpdate ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="发现已下载的新版本"
+          data-testid="mac-startup-update-modal"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 900,
+            background: 'rgba(8, 12, 18, 0.52)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+          }}
+        >
+          <div
+            style={{
+              width: 'min(420px, calc(100vw - 32px))',
+              borderRadius: 16,
+              background: '#161b22',
+              color: '#f0f6fc',
+              border: '1px solid rgba(255,255,255,0.12)',
+              padding: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div style={{ fontSize: 18, fontWeight: 700 }}>新版本已就绪</div>
+            <div style={{ fontSize: 13, color: '#9ca3af', lineHeight: 1.5 }}>
+              ZTerm {stagedStartupUpdate.versionName} 已在后台静默下载完成，是否现在升级并重启？
+            </div>
+            {stagedStartupUpdate.releaseNotes ? (
+              <div style={{ fontSize: 12, color: '#d1d5db', whiteSpace: 'pre-wrap' }}>
+                {stagedStartupUpdate.releaseNotes}
+              </div>
+            ) : null}
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 6 }}>
+              <button
+                type="button"
+                onClick={() => setStagedStartupUpdate(null)}
+                style={{ padding: '8px 14px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.16)', background: 'transparent', color: '#e5e7eb', cursor: 'pointer' }}
+              >
+                稍后升级
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const pkgUrl = stagedStartupUpdate.packageUrl;
+                  setStagedStartupUpdate(null);
+                  const updater = (window.ztermMac as {
+                    appUpdate?: {
+                      installUpdate: (url: string) => Promise<{ ok: boolean; error?: string }>;
+                    };
+                  } | undefined)?.appUpdate;
+                  if (updater) {
+                    void updater.installUpdate(pkgUrl);
+                  }
+                }}
+                style={{ padding: '8px 16px', borderRadius: 10, border: 'none', background: '#2563eb', color: '#ffffff', fontWeight: 600, cursor: 'pointer' }}
+              >
+                立即升级并重启
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
     </div>

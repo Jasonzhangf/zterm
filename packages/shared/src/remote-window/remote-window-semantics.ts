@@ -97,7 +97,7 @@ interface PixelBudgetPresetSpec {
 }
 
 const PIXEL_BUDGET_PRESET_TABLE: Readonly<Record<RemoteWindowQualityPreset, PixelBudgetPresetSpec>> = {
-  sharp: { ratio: 1.0, floorBps: 4_000_000, maxBps30: 30_000_000, maxBpsHighFps: 45_000_000 },
+  sharp: { ratio: 1.0, floorBps: 4_000_000, maxBps30: 30_000_000, maxBpsHighFps: 80_000_000 },
   balanced: { ratio: 0.75, floorBps: 3_000_000, maxBps30: 20_000_000, maxBpsHighFps: 35_000_000 },
   smooth: { ratio: 0.22, floorBps: 1_200_000, maxBps30: 4_000_000, maxBpsHighFps: 6_000_000 },
 };
@@ -711,10 +711,11 @@ export function resolveRemoteWindowVideoProfile(
   });
   const width = resolvedSize.width;
   const height = resolvedSize.height;
-  const maxFpsCap = gameMode ? 144 : 60;
+  const gamePolicy = gameMode ? resolveGameModePolicy(true, 'lan') : null;
+  const maxFpsCap = gamePolicy ? gamePolicy.maxFpsCap : 60;
   const maxFrameRateFps = Number.isFinite(options?.maxFrameRateFps) && (options?.maxFrameRateFps ?? 0) >= 1
     ? Math.min(maxFpsCap, Math.round(options!.maxFrameRateFps!))
-    : (gameMode ? 60 : cfg.targetFps);
+    : (gamePolicy ? gamePolicy.defaultFps : cfg.targetFps);
   const bitrateRefW = resolutionMode !== 'native'
     ? width
     : hasCapRes
@@ -729,13 +730,13 @@ export function resolveRemoteWindowVideoProfile(
       : surfaceSize.height > 0
         ? Math.min(2160, Math.round(surfaceSize.height * dpr))
         : height;
-  const maxBpsCap = gameMode || maxFrameRateFps > 60 ? 45_000_000 : 30_000_000;
+  const maxBpsCap = gamePolicy ? gamePolicy.maxBitrateCapBps : (maxFrameRateFps > 60 ? 80_000_000 : 30_000_000);
   const maxBitrateBps = Number.isFinite(options?.maxBitrateBps) && (options?.maxBitrateBps ?? 0) >= 500_000
     ? Math.min(maxBpsCap, Math.round(options!.maxBitrateBps!))
     : computeResolutionScaledBitrateBps(preset, bitrateRefW, bitrateRefH, maxFrameRateFps);
   const keyframeIntervalSec = Number.isFinite(options?.keyframeIntervalSec) && (options?.keyframeIntervalSec ?? 0) >= 1
     ? Math.min(30, Math.round(options!.keyframeIntervalSec!))
-    : (gameMode ? 12 : cfg.keyframeIntervalSec);
+    : (gamePolicy ? gamePolicy.keyframeIntervalSec : cfg.keyframeIntervalSec);
   const preferredCodec = options?.preferredCodec ?? cfg.preferredCodec;
   return {
     preference: preset === 'smooth' ? 'smooth' : 'quality',
@@ -743,7 +744,7 @@ export function resolveRemoteWindowVideoProfile(
     maxFrameRateFps,
     maxCaptureWidth: width,
     maxCaptureHeight: height,
-    maxFrameAgeMs: gameMode ? 24 : 120,
+    maxFrameAgeMs: gamePolicy ? gamePolicy.maxFrameAgeMs : 120,
     interactionActive: true,
     overviewMaxBitrateBps: Math.min(1_500_000, Math.round(maxBitrateBps * 0.25)),
     overviewMaxFrameRateFps: Math.min(6, maxFrameRateFps),

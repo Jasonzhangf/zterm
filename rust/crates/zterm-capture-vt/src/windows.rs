@@ -859,15 +859,15 @@ fn build_ffmpeg_args_with_input(
     let fps = resolve_windows_capture_fps(backend, cfg.fps, final_w, final_h);
     let gop_sec = resolve_windows_gop_seconds(cfg.keyframe_interval_sec, cfg.bitrate_bps, cfg.game_mode);
     let gop = (fps * gop_sec).max(fps * 2);
-    let kbps = (cfg.bitrate_bps / 1000).clamp(400, 45_000);
+    let kbps = (cfg.bitrate_bps / 1000).clamp(400, 80_000);
     let fps_str = fps.to_string();
     let gop_str = gop.to_string();
     let rate_str = format!("{kbps}k");
-    // Tighten VBV window in game mode to ~2 frames (clamped 600–2400 kbit) so
-    // rapid scene changes cannot produce 300KB+ bursts that stall Wi-Fi/decoders.
+    // Tighten VBV window in game mode to ~2 frames (clamped 800–4000 kbit) so
+    // rapid scene changes avoid bursts while keeping crisp motion quality at high bitrate.
     let frame_kbit = (kbps / fps.max(30)).max(1);
     let buf_kbps = if cfg.game_mode {
-        (frame_kbit * 2).clamp(600, 2400)
+        (frame_kbit * 2).clamp(800, 4000)
     } else {
         (kbps / 4).max(800)
     };
@@ -2436,20 +2436,20 @@ impl CaptureVtSession {
         let prev_scale = self.inner.sampling_scale_pct.load(Ordering::Acquire);
         let scale_changed = next_scale != prev_scale;
         let (ceiling_bps, ceiling_fps) = *self.inner.ceiling.lock().unwrap();
-        let (cur_bps, cur_fps, kf, shows_cursor, game_mode) = self
+        let (cur_bps, cur_fps, kf, shows_cursor, _game_mode) = self
             .inner
             .cfg
             .lock()
             .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor, c.game_mode))
             .unwrap_or((8_000_000, 30, 4, true, false));
-        let cooldown = Duration::from_secs(if game_mode { 20 } else { 15 });
+        let cooldown = Duration::from_secs(8);
         let cooldown_elapsed = self.inner.last_restart_at.lock().unwrap().elapsed() >= cooldown;
-        let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(400_000));
+        let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(target_bitrate_bps).min(80_000_000));
         let clamped_fps = target_fps.clamp(10, ceiling_fps.clamp(10, 144));
         let severe_drop = (clamped_bps < cur_bps && (cur_bps - clamped_bps) * 100 >= cur_bps.max(1) * 45)
             || (clamped_fps < cur_fps && (cur_fps - clamped_fps) * 100 >= cur_fps.max(1) * 45);
-        let large_recovery = (clamped_bps > cur_bps && (clamped_bps - cur_bps) * 100 >= cur_bps.max(1) * 65)
-            || (clamped_fps > cur_fps && (clamped_fps - cur_fps) * 100 >= cur_fps.max(1) * 60);
+        let large_recovery = (clamped_bps > cur_bps && (clamped_bps - cur_bps) * 100 >= cur_bps.max(1) * 35)
+            || (clamped_fps > cur_fps && (clamped_fps - cur_fps) * 100 >= cur_fps.max(1) * 30);
         let decision = crate::windows_capture_policy::decide_windows_ffmpeg_reconfigure(
             crate::windows_capture_policy::WindowsFfmpegReconfigureFacts {
                 cooldown_elapsed,
@@ -2728,7 +2728,7 @@ mod tests {
         assert!(args.windows(2).any(|w| w[0] == "-max_frame_size_i"));
         assert!(args.windows(2).any(|w| w == ["-b:v", "36000k"]));
         assert!(args.windows(2).any(|w| w == ["-maxrate", "36000k"]));
-        assert!(args.windows(2).any(|w| w == ["-bufsize", "600k"]));
+        assert!(args.windows(2).any(|w| w == ["-bufsize", "800k"]));
         assert!(args.windows(2).any(|w| w == ["-g", "288"]));
         assert!(args.windows(2).any(|w| w == ["-f", "flv"]));
 
@@ -2763,7 +2763,7 @@ mod tests {
         assert!(!nvenc.iter().any(|w| w == "-cbr"));
         assert!(nvenc.windows(2).any(|w| w == ["-no-scenecut", "1"]));
         assert!(nvenc.windows(2).any(|w| w == ["-maxrate", "36000k"]));
-        assert!(nvenc.windows(2).any(|w| w == ["-bufsize", "600k"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-bufsize", "800k"]));
         assert!(nvenc.windows(2).any(|w| w == ["-flvflags", "no_duration_filesize"]));
 
         // 4K caps QSV/x264 hwdownload FPS to avoid memory-bandwidth stalls while keeping NVENC uncapped.

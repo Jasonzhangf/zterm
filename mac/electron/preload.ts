@@ -216,6 +216,27 @@ contextBridge.exposeInMainWorld('ztermMac', {
       error?: string;
     }>,
     installUpdate: (packageUrl: string) => ipcRenderer.invoke('zterm:app-update:install', { packageUrl }) as Promise<{ ok: boolean; error?: string }>,
+    getStagedUpdate: () => ipcRenderer.invoke('zterm:app-update:get-staged') as Promise<{
+      versionName: string;
+      versionCode: number;
+      packageUrl: string;
+      archivePath: string;
+      releaseNotes?: string;
+      stagedAt: number;
+    } | null>,
+    stageSilentUpdate: (manifest: {
+      versionName: string;
+      versionCode: number;
+      resolvedPackageUrl: string;
+      releaseNotes?: string;
+    }) => ipcRenderer.invoke('zterm:app-update:stage-silent', manifest) as Promise<{
+      versionName: string;
+      versionCode: number;
+      packageUrl: string;
+      archivePath: string;
+      releaseNotes?: string;
+      stagedAt: number;
+    } | null>,
     onProgress: (listener: (progress: { phase: 'downloading' | 'extracting' | 'installing'; receivedBytes?: number; totalBytes?: number; percent?: number }) => void) => {
       const handler = (_event: unknown, progress: { phase: 'downloading' | 'extracting' | 'installing'; receivedBytes?: number; totalBytes?: number; percent?: number }) => {
         listener(progress);

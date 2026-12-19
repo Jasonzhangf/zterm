@@ -201,9 +201,9 @@ struct StreamBitrateCapRule {
 const STREAM_MAX_BITRATE_CAP_RULES: &[StreamBitrateCapRule] = &[
     StreamBitrateCapRule { relay_only: Some(true), is_smooth: Some(true), high_fps_or_game: None, max_bps: 4_000_000 },
     StreamBitrateCapRule { relay_only: Some(true), is_smooth: Some(false), high_fps_or_game: None, max_bps: RELAY_MAX_BITRATE_BPS },
-    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(true), high_fps_or_game: Some(true), max_bps: 8_000_000 },
+    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(true), high_fps_or_game: Some(true), max_bps: 45_000_000 },
     StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(true), high_fps_or_game: Some(false), max_bps: 6_000_000 },
-    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(false), high_fps_or_game: Some(true), max_bps: 45_000_000 },
+    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(false), high_fps_or_game: Some(true), max_bps: 80_000_000 },
     StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(false), high_fps_or_game: Some(false), max_bps: 30_000_000 },
 ];
 

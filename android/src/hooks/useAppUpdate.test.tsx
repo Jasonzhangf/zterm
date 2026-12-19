@@ -9,6 +9,14 @@ vi.mock('../plugins/AppUpdatePlugin', () => ({
     canRequestPackageInstalls: vi.fn(),
     openInstallPermissionSettings: vi.fn(),
     downloadAndInstall: vi.fn(),
+    startBackgroundDownload: vi.fn(),
+    getBackgroundDownloadState: vi.fn(async () => ({
+      status: 'idle',
+      downloadedBytes: 0,
+      totalBytes: 0,
+      percent: 0,
+    })),
+    addListener: vi.fn(async () => ({ remove: async () => undefined })),
     backupCurrentApk: vi.fn(),
     rollbackToBackup: vi.fn(),
     getRollbackBackupInfo: vi.fn(),
@@ -274,6 +282,113 @@ describe('useAppUpdate', () => {
 
     expect(saveResult).toMatchObject({ ok: false });
     expect(result.current.preferences.manifestUrl).toBe('');
+  });
+
+  it('restores a staged ready package on startup to prompt the user for upgrade choice', async () => {
+    const { AppUpdatePlugin } = await import('../plugins/AppUpdatePlugin');
+    vi.mocked(AppUpdatePlugin.getBackgroundDownloadState).mockResolvedValueOnce({
+      status: 'ready',
+      versionCode: 1011600,
+      versionName: '0.1.1.1600',
+      downloadedBytes: 1000,
+      totalBytes: 1000,
+      percent: 100,
+      stagedFromDisk: true,
+      filePath: '/cache/updates/apk-abc.apk',
+      sha256: 'abc123',
+    });
+
+    const { useAppUpdate } = await import('./useAppUpdate');
+    const { result } = renderHook(() => useAppUpdate());
+    await waitFor(() => expect(result.current.readyUpdatePromptVisible).toBe(true));
+    expect(result.current.backgroundDownload.versionCode).toBe(1011600);
+  });
+
+  it('checks periodically every 30 min, downloads silently without modal, and prompts only for manual ready completion', async () => {
+    vi.useFakeTimers();
+    try {
+      globalThis.localStorage.setItem('zterm:app-update-settings', JSON.stringify({
+        manifestUrl: 'https://example.com/updates/latest.json',
+        autoCheckOnLaunch: true,
+        ignoreUntilManualCheck: false,
+      }));
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          versionName: '0.1.1.1601',
+          versionCode: 1011601,
+          buildNumber: 1601,
+          apkUrl: 'zterm-0.1.1.1601.apk',
+          sha256: 'def456',
+          notes: [],
+        }),
+      }) as typeof fetch);
+
+      const { AppUpdatePlugin } = await import('../plugins/AppUpdatePlugin');
+      let progressListener: ((event: any) => void) | null = null;
+      vi.mocked(AppUpdatePlugin.addListener!).mockImplementation(async (_name, fn) => {
+        progressListener = fn;
+        return { remove: async () => undefined };
+      });
+      vi.mocked(AppUpdatePlugin.startBackgroundDownload).mockResolvedValue({ started: true });
+
+      const { useAppUpdate } = await import('./useAppUpdate');
+      const { result } = renderHook(() => useAppUpdate());
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(AppUpdatePlugin.startBackgroundDownload).toHaveBeenCalledWith(expect.objectContaining({
+        expectedVersionCode: 1011601,
+        silent: true,
+      }));
+      expect(result.current.availableManifest).toBeNull();
+
+      // Silent completion stages for next startup without interrupting the active session.
+      act(() => {
+        progressListener?.({
+          status: 'ready',
+          versionCode: 1011601,
+          versionName: '0.1.1.1601',
+          downloadedBytes: 500,
+          totalBytes: 500,
+          percent: 100,
+          silent: true,
+          filePath: '/cache/updates/apk-def.apk',
+          sha256: 'def456',
+        });
+      });
+      expect(result.current.readyUpdatePromptVisible).toBe(false);
+
+      // Advance 30 minutes to confirm periodic background check runs cleanly (no re-download since staged).
+      await act(async () => {
+        vi.advanceTimersByTime(30 * 60 * 1000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(vi.mocked(globalThis.fetch).mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(AppUpdatePlugin.startBackgroundDownload).toHaveBeenCalledTimes(1);
+
+      // Manual download completion prompts immediately.
+      act(() => {
+        progressListener?.({
+          status: 'ready',
+          versionCode: 1011601,
+          versionName: '0.1.1.1601',
+          downloadedBytes: 500,
+          totalBytes: 500,
+          percent: 100,
+          silent: false,
+          filePath: '/cache/updates/apk-def.apk',
+          sha256: 'def456',
+        });
+      });
+      expect(result.current.readyUpdatePromptVisible).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
 });

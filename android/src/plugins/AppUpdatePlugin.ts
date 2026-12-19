@@ -6,6 +6,7 @@ export interface DownloadAndInstallOptions {
   expectedPackageName?: string;
   expectedVersionCode?: number;
   expectedVersionName?: string;
+  silent?: boolean;
 }
 
 export interface RollbackBackupInfo {
@@ -24,6 +25,8 @@ export interface UpdateDownloadProgressEvent {
   totalBytes: number;
   percent: number;
   resumed?: boolean;
+  silent?: boolean;
+  stagedFromDisk?: boolean;
   filePath?: string;
   sha256?: string;
   error?: string;
