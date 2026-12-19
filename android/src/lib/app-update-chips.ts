@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type AppUpdateOtaState,
   type CompositeChip,
 } from '@zterm/shared';
@@ -113,20 +113,11 @@ export const APP_UPDATE_OTA_STATE_RESOLVE_CHIPS: CompositeChip<
       'app_update_ota_state_projection',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.installing === facts.installing
-            && (
-              candidate.checking === undefined
-              || candidate.checking === facts.checking
-            )
-            && (
-              candidate.isIdleStageWithAvailableManifest === undefined
-              || candidate.isIdleStageWithAvailableManifest
-                === facts.isIdleStageWithAvailableManifest
-            ),
-        );
+        const row = l0TableDecide(table, {
+          installing: facts.installing,
+          checking: facts.checking,
+          isIdleStageWithAvailableManifest: facts.isIdleStageWithAvailableManifest,
+        });
         return {
           source: row.source,
           otaState: row.forcedState ?? facts.stageOtaState,
@@ -288,23 +279,12 @@ export const APP_UPDATE_CANDIDATE_PRIORITY_CHIPS: CompositeChip<
       'manifest_candidate_priority',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.urlValid === facts.urlValid
-            && (
-              candidate.isTailscaleNetwork === undefined
-              || candidate.isTailscaleNetwork === facts.isTailscaleNetwork
-            )
-            && (
-              candidate.isPrivateLanOrLoopback === undefined
-              || candidate.isPrivateLanOrLoopback === facts.isPrivateLanOrLoopback
-            )
-            && (
-              candidate.isRelayInjected === undefined
-              || candidate.isRelayInjected === facts.isRelayInjected
-            ),
-        );
+        const row = l0TableDecide(table, {
+          urlValid: facts.urlValid,
+          isTailscaleNetwork: facts.isTailscaleNetwork,
+          isPrivateLanOrLoopback: facts.isPrivateLanOrLoopback,
+          isRelayInjected: facts.isRelayInjected,
+        });
         return {
           networkClass: row.networkClass,
           rank: row.rank,
@@ -496,36 +476,15 @@ export const APP_UPDATE_ROUTE_MANIFEST_CHIPS: CompositeChip<
       'route_manifest_resolution_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasPinnedUserUrl === facts.hasPinnedUserUrl
-            && (
-              candidate.hasActiveRoute === undefined
-              || candidate.hasActiveRoute === facts.input.hasActiveRoute
-            )
-            && (
-              candidate.isServerConnectedWithTailscale === undefined
-              || candidate.isServerConnectedWithTailscale
-                === facts.isServerConnectedWithTailscale
-            )
-            && (
-              candidate.hasCandidates === undefined
-              || candidate.hasCandidates === facts.input.hasCandidates
-            )
-            && (
-              candidate.isRtcRelayRoute === undefined
-              || candidate.isRtcRelayRoute === facts.isRtcRelayRoute
-            )
-            && (
-              candidate.hasExactEndpointMatch === undefined
-              || candidate.hasExactEndpointMatch === facts.hasExactEndpointMatch
-            )
-            && (
-              candidate.isTailscaleRoute === undefined
-              || candidate.isTailscaleRoute === facts.isTailscaleRoute
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasPinnedUserUrl: facts.hasPinnedUserUrl,
+          hasActiveRoute: facts.input.hasActiveRoute,
+          isServerConnectedWithTailscale: facts.isServerConnectedWithTailscale,
+          hasCandidates: facts.input.hasCandidates,
+          isRtcRelayRoute: facts.isRtcRelayRoute,
+          hasExactEndpointMatch: facts.hasExactEndpointMatch,
+          isTailscaleRoute: facts.isTailscaleRoute,
+        });
         const urlBySource: Record<AppUpdateRouteManifestSource, string> = {
           'persisted-pinned-url': facts.input.persistedUrl,
           'server-connected-tailscale-url': facts.input.tailscaleCandidateUrl,
@@ -649,19 +608,11 @@ export const APP_UPDATE_CHECK_PROJECTION_CHIPS: CompositeChip<
       'manifest_check_projection_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.updateAvailable === facts.updateAvailable
-            && (
-              candidate.isUnsuppressed === undefined
-              || candidate.isUnsuppressed === facts.isUnsuppressed
-            )
-            && (
-              candidate.manualCheck === undefined
-              || candidate.manualCheck === facts.manualCheck
-            ),
-        );
+        const row = l0TableDecide(table, {
+          updateAvailable: facts.updateAvailable,
+          isUnsuppressed: facts.isUnsuppressed,
+          manualCheck: facts.manualCheck,
+        });
         return {
           updateAvailable: facts.updateAvailable,
           availableDisposition: row.availableDisposition,

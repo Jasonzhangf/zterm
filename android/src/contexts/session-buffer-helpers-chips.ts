@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 
@@ -127,21 +127,11 @@ export const BUFFER_FRAME_REPAIR_PREFLIGHT_CHIPS: CompositeChip<
       'buffer_frame_repair_preflight_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasPendingRepairRange === facts.hasPendingRepairRange
-            && (
-              candidate.hasResolvedRepairRevision === undefined
-              || candidate.hasResolvedRepairRevision
-                === facts.hasResolvedRepairRevision
-            )
-            && (
-              candidate.alreadyDispatchedForRevision === undefined
-              || candidate.alreadyDispatchedForRevision
-                === facts.alreadyDispatchedForRevision
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasPendingRepairRange: facts.hasPendingRepairRange,
+          hasResolvedRepairRevision: facts.hasResolvedRepairRevision,
+          alreadyDispatchedForRevision: facts.alreadyDispatchedForRevision,
+        });
         return {
           action: row.action,
           repairRevision: facts.repairRevision,
@@ -287,23 +277,12 @@ export const BUFFER_FRAME_REJECTION_DISPOSITION_CHIPS: CompositeChip<
       'buffer_frame_rejection_disposition',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.isStaleIncomingRejection === facts.isStaleIncomingRejection
-            && (
-              candidate.repairAlreadyDispatched === undefined
-              || candidate.repairAlreadyDispatched === facts.repairAlreadyDispatched
-            )
-            && (
-              candidate.isStaleFrameError === undefined
-              || candidate.isStaleFrameError === facts.isStaleFrameError
-            )
-            && (
-              candidate.canSchedulePendingRepair === undefined
-              || candidate.canSchedulePendingRepair === facts.canSchedulePendingRepair
-            ),
-        );
+        const row = l0TableDecide(table, {
+          isStaleIncomingRejection: facts.isStaleIncomingRejection,
+          repairAlreadyDispatched: facts.repairAlreadyDispatched,
+          isStaleFrameError: facts.isStaleFrameError,
+          canSchedulePendingRepair: facts.canSchedulePendingRepair,
+        });
         return {
           status: row.status,
           retainedRevision: facts.retainedRevision,
@@ -410,16 +389,10 @@ export const BUFFER_POST_APPLY_VISIBLE_RANGE_CHIPS: CompositeChip<
       'buffer_post_apply_visible_range_action',
       'Pure',
       (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.hasCurrentVisibleRange === facts.hasCurrentVisibleRange
-            && (
-              candidate.wasFollowingAndTailChanged === undefined
-              || candidate.wasFollowingAndTailChanged
-                === facts.wasFollowingAndTailChanged
-            ),
-        ).action,
+        l0TableDecide(table, {
+          hasCurrentVisibleRange: facts.hasCurrentVisibleRange,
+          wasFollowingAndTailChanged: facts.wasFollowingAndTailChanged,
+        }).action,
     ),
   ],
 );
@@ -604,26 +577,12 @@ export const BUFFER_FULL_TAIL_AUTHORITY_CHIPS: CompositeChip<
       'buffer_is_authoritative_full_tail',
       'Pure',
       (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.hasValidOlderRevisionAndLines
-              === facts.hasValidOlderRevisionAndLines
-            && (
-              candidate.hasValidPayloadWindow === undefined
-              || candidate.hasValidPayloadWindow === facts.hasValidPayloadWindow
-            )
-            && (
-              candidate.frameShapeAndAvailableBoundsValid === undefined
-              || candidate.frameShapeAndAvailableBoundsValid
-                === facts.frameShapeAndAvailableBoundsValid
-            )
-            && (
-              candidate.linesAreContiguousOverPayloadWindow === undefined
-              || candidate.linesAreContiguousOverPayloadWindow
-                === facts.linesAreContiguousOverPayloadWindow
-            ),
-        ).authoritative,
+        l0TableDecide(table, {
+          hasValidOlderRevisionAndLines: facts.hasValidOlderRevisionAndLines,
+          hasValidPayloadWindow: facts.hasValidPayloadWindow,
+          frameShapeAndAvailableBoundsValid: facts.frameShapeAndAvailableBoundsValid,
+          linesAreContiguousOverPayloadWindow: facts.linesAreContiguousOverPayloadWindow,
+        }).authoritative,
     ),
   ],
 );

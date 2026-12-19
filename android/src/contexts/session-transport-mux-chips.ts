@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 import type { TerminalBackendKind } from '@zterm/shared/protocol';
@@ -149,21 +149,12 @@ export const SESSION_MUX_OPEN_INTENT_CHIPS: CompositeChip<
       'mux_open_intent_admission',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table, (candidate) => (
-          candidate.isRexBackend === facts.isRexBackend
-          && (
-            candidate.hasIdentityDefined === undefined
-            || candidate.hasIdentityDefined === facts.hasIdentityDefined
-          )
-          && (
-            candidate.isIdentityNonBlank === undefined
-            || candidate.isIdentityNonBlank === facts.isIdentityNonBlank
-          )
-          && (
-            candidate.hasBackendDefined === undefined
-            || candidate.hasBackendDefined === facts.hasBackendDefined
-          )
-        ));
+        const row = l0TableDecide(table, {
+          isRexBackend: facts.isRexBackend,
+          hasIdentityDefined: facts.hasIdentityDefined,
+          isIdentityNonBlank: facts.isIdentityNonBlank,
+          hasBackendDefined: facts.hasBackendDefined,
+        });
         const failureReason: SessionMuxOpenIntentFailureReason | null =
           row.outcome === 'reject-rex-missing-identity'
             ? 'missing-identity'
@@ -305,21 +296,12 @@ export const SESSION_MUX_CHANNEL_OPENED_CHIPS: CompositeChip<
       'normalized_opened_channel_facts',
       'mux_channel_opened_admission',
       'Pure',
-      (table, facts) => decideRow(table, (row) => (
-        row.hasResolvedSession === facts.hasResolvedSession
-        && (
-          row.requiresExactIdentity === undefined
-          || row.requiresExactIdentity === facts.requiresExactIdentity
-        )
-        && (
-          row.hasActiveExactAttempt === undefined
-          || row.hasActiveExactAttempt === facts.hasActiveExactAttempt
-        )
-        && (
-          row.exactIdentityMatches === undefined
-          || row.exactIdentityMatches === facts.exactIdentityMatches
-        )
-      )).action,
+      (table, facts) => l0TableDecide(table, {
+        hasResolvedSession: facts.hasResolvedSession,
+        requiresExactIdentity: facts.requiresExactIdentity,
+        hasActiveExactAttempt: facts.hasActiveExactAttempt,
+        exactIdentityMatches: facts.exactIdentityMatches,
+      }).action,
     ),
   ],
 );
@@ -424,13 +406,10 @@ export const SESSION_MUX_READY_DISPATCH_CHIPS: CompositeChip<
       'mux_ready_dispatch_decision',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table, (candidate) => (
-          candidate.hasPrioritySessionId === facts.hasPrioritySessionId
-          && (
-            candidate.hasOpeningChannels === undefined
-            || candidate.hasOpeningChannels === facts.hasOpeningChannels
-          )
-        ));
+        const row = l0TableDecide(table, {
+          hasPrioritySessionId: facts.hasPrioritySessionId,
+          hasOpeningChannels: facts.hasOpeningChannels,
+        });
         return {
           action: row.action,
           resolvedPrioritySessionId: facts.matchedPriorityId || facts.firstOpeningId,

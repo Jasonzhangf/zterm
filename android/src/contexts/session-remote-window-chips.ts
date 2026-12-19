@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 
@@ -125,19 +125,11 @@ export const REMOTE_WINDOW_TRANSPORT_POLL_CHIPS: CompositeChip<
       'remote_window_transport_poll_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasOpenSocket === facts.hasOpenSocket
-            && (
-              candidate.isResourceAwaitable === undefined
-              || candidate.isResourceAwaitable === facts.isResourceAwaitable
-            )
-            && (
-              candidate.deadlineExpired === undefined
-              || candidate.deadlineExpired === facts.deadlineExpired
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasOpenSocket: facts.hasOpenSocket,
+          isResourceAwaitable: facts.isResourceAwaitable,
+          deadlineExpired: facts.deadlineExpired,
+        });
         return {
           action: row.action,
           sleepMs: row.action === 'sleep-and-retry' ? facts.sleepMs : 0,
@@ -253,23 +245,12 @@ export const REMOTE_WINDOW_MEDIA_ICE_ROUTE_CHIPS: CompositeChip<
       'remote_window_media_ice_route_key',
       'Pure',
       (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.isExplicitRelayPolicy === facts.isExplicitRelayPolicy
-            && (
-              candidate.isRtcDirectPath === undefined
-              || candidate.isRtcDirectPath === facts.isRtcDirectPath
-            )
-            && (
-              candidate.isExplicitAllPolicy === undefined
-              || candidate.isExplicitAllPolicy === facts.isExplicitAllPolicy
-            )
-            && (
-              candidate.isRtcRelayPath === undefined
-              || candidate.isRtcRelayPath === facts.isRtcRelayPath
-            ),
-        ).routeKey,
+        l0TableDecide(table, {
+          isExplicitRelayPolicy: facts.isExplicitRelayPolicy,
+          isRtcDirectPath: facts.isRtcDirectPath,
+          isExplicitAllPolicy: facts.isExplicitAllPolicy,
+          isRtcRelayPath: facts.isRtcRelayPath,
+        }).routeKey,
     ),
   ],
 );
@@ -395,19 +376,11 @@ export const REMOTE_WINDOW_STREAM_START_PREFLIGHT_CHIPS: CompositeChip<
       'remote_window_stream_start_preflight_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasRequiredIds === facts.hasRequiredIds
-            && (
-              candidate.missingRequiredTurnServer === undefined
-              || candidate.missingRequiredTurnServer === facts.missingRequiredTurnServer
-            )
-            && (
-              candidate.hasCompositeWindows === undefined
-              || candidate.hasCompositeWindows === facts.hasCompositeWindows
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasRequiredIds: facts.hasRequiredIds,
+          missingRequiredTurnServer: facts.missingRequiredTurnServer,
+          hasCompositeWindows: facts.hasCompositeWindows,
+        });
         return {
           action: row.action,
           targetSessionId: facts.targetSessionId,
@@ -515,19 +488,11 @@ export const REMOTE_WINDOW_PAYLOAD_ENVELOPE_CHIPS: CompositeChip<
       'remote_window_payload_envelope_action',
       'Pure',
       (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.isStringPayload === facts.isStringPayload
-            && (
-              candidate.hasNonEmptyType === undefined
-              || candidate.hasNonEmptyType === facts.hasNonEmptyType
-            )
-            && (
-              candidate.isMuxPrefixedType === undefined
-              || candidate.isMuxPrefixedType === facts.isMuxPrefixedType
-            ),
-        ).action,
+        l0TableDecide(table, {
+          isStringPayload: facts.isStringPayload,
+          hasNonEmptyType: facts.hasNonEmptyType,
+          isMuxPrefixedType: facts.isMuxPrefixedType,
+        }).action,
     ),
   ],
 );

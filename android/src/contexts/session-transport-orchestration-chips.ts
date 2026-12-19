@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 
@@ -103,14 +103,10 @@ export const TARGET_NETWORK_SIGNAL_SWEEP_CHIPS: CompositeChip<
       'target_network_signal_sweep_plan',
       'Pure',
       (table, facts) => ({
-        mode: decideRow(table,
-          (row) =>
-            row.foreground === facts.foreground
-            && (
-              row.fingerprintChanged === undefined
-              || row.fingerprintChanged === facts.fingerprintChanged
-            ),
-        ).mode,
+        mode: l0TableDecide(table, {
+          foreground: facts.foreground,
+          fingerprintChanged: facts.fingerprintChanged,
+        }).mode,
         foreground: facts.foreground,
         shouldWakeReconnects: facts.shouldWakeReconnects,
         generationFailureMessage: facts.generationFailureMessage,
@@ -231,16 +227,12 @@ export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: CompositeChip<
       'target_probe_admission_action',
       'Pure',
       (table, facts) =>
-        decideRow(table,
-          (row) =>
-            row.eligibleClientSocket === facts.eligibleClientSocket
-            && (row.foreground === undefined || row.foreground === facts.foreground)
-            && (
-              row.isConnecting === undefined
-              || row.isConnecting === facts.isConnecting
-            )
-            && (row.isSocketOpen === undefined || row.isSocketOpen === facts.isSocketOpen),
-        ).action,
+        l0TableDecide(table, {
+          eligibleClientSocket: facts.eligibleClientSocket,
+          foreground: facts.foreground,
+          isConnecting: facts.isConnecting,
+          isSocketOpen: facts.isSocketOpen,
+        }).action,
     ),
   ],
 );
@@ -324,14 +316,10 @@ export const TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS: CompositeChip<
       'target_probe_failure_route_action',
       'Pure',
       (table, facts) =>
-        decideRow(table,
-          (row) =>
-            row.isInconclusiveBackgroundTimeout === facts.isInconclusiveBackgroundTimeout
-            && (
-              row.isNativeSnapshotError === undefined
-              || row.isNativeSnapshotError === facts.isNativeSnapshotError
-            ),
-        ).action,
+        l0TableDecide(table, {
+          isInconclusiveBackgroundTimeout: facts.isInconclusiveBackgroundTimeout,
+          isNativeSnapshotError: facts.isNativeSnapshotError,
+        }).action,
     ),
   ],
 );
@@ -426,18 +414,11 @@ export const SESSION_LIVE_BUFFER_ADMISSION_CHIPS: CompositeChip<
       'session_live_buffer_admission',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table,
-          (candidate) =>
-            candidate.isActiveOrLive === facts.isActiveOrLive
-            && (
-              candidate.sessionExists === undefined
-              || candidate.sessionExists === facts.sessionExists
-            )
-            && (
-              candidate.hasLocalWindow === undefined
-              || candidate.hasLocalWindow === facts.hasLocalWindow
-            ),
-        );
+        const row = l0TableDecide(table, {
+          isActiveOrLive: facts.isActiveOrLive,
+          sessionExists: facts.sessionExists,
+          hasLocalWindow: facts.hasLocalWindow,
+        });
         return {
           action: row.action,
           accepted: row.accepted,

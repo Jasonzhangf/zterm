@@ -1,8 +1,8 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
   isBaselineRelativeRttSpike,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 import type {
@@ -302,17 +302,11 @@ export const REMOTE_WINDOW_ZOOM_CAPTURE_FACTOR_CHIPS: CompositeChip<
       'zoom_capture_factor_decision',
       'Pure',
       (ctx, facts) => {
-        const row = decideRow(ctx.table, (candidate) => (
-          candidate.crossesEngageThreshold === facts.crossesEngageThreshold
-          && (
-            candidate.belowReleaseThreshold === undefined
-            || candidate.belowReleaseThreshold === facts.belowReleaseThreshold
-          )
-          && (
-            candidate.hasStickyPrevious === undefined
-            || candidate.hasStickyPrevious === facts.hasStickyPrevious
-          )
-        ));
+        const row = l0TableDecide(ctx.table, {
+          crossesEngageThreshold: facts.crossesEngageThreshold,
+          belowReleaseThreshold: facts.belowReleaseThreshold,
+          hasStickyPrevious: facts.hasStickyPrevious,
+        });
         const factor =
           row.mode === 'engage-zoom-factor'
             ? Math.min(ctx.maxFactor, Math.max(1, Math.floor(facts.scale)))
@@ -445,17 +439,11 @@ export const REMOTE_WINDOW_VIDEO_PRESSURE_CLASSIFY_CHIPS: CompositeChip<
       'classified_video_pressure',
       'Pure',
       (ctx, signals) => {
-        const row = decideRow(ctx.table, (candidate) => (
-          candidate.hasPacketLossPressure === signals.hasPacketLossPressure
-          && (
-            candidate.hasRenderPressure === undefined
-            || candidate.hasRenderPressure === signals.hasRenderPressure
-          )
-          && (
-            candidate.hasLatencyPressure === undefined
-            || candidate.hasLatencyPressure === signals.hasLatencyPressure
-          )
-        ));
+        const row = l0TableDecide(ctx.table, {
+          hasPacketLossPressure: signals.hasPacketLossPressure,
+          hasRenderPressure: signals.hasRenderPressure,
+          hasLatencyPressure: signals.hasLatencyPressure,
+        });
         return {
           cause: row.cause,
           severe: row.forwardSevereRender ? signals.hasSevereRender : false,
@@ -647,21 +635,15 @@ export const REMOTE_WINDOW_VIDEO_ADAPTIVE_STEP_CHIPS: CompositeChip<
       'normalized_adaptive_predicates',
       'adaptive_step_outcome',
       'Pure',
-      (table, facts) => decideRow(table, (row) => (
-        row.hasKnownCaps === facts.hasKnownCaps
-        && (row.hasSample === undefined || row.hasSample === facts.hasSample)
-        && (row.hasPressure === undefined || row.hasPressure === facts.hasPressure)
-        && (row.shouldDowngrade === undefined || row.shouldDowngrade === facts.shouldDowngrade)
-        && (row.aboveBaselineLevel === undefined || row.aboveBaselineLevel === facts.aboveBaselineLevel)
-        && (
-          row.hasEstablishedMetrics === undefined
-          || row.hasEstablishedMetrics === facts.hasEstablishedMetrics
-        )
-        && (
-          row.restoreWindowElapsed === undefined
-          || row.restoreWindowElapsed === facts.restoreWindowElapsed
-        )
-      )).outcome,
+      (table, facts) => l0TableDecide(table, {
+        hasKnownCaps: facts.hasKnownCaps,
+        hasSample: facts.hasSample,
+        hasPressure: facts.hasPressure,
+        shouldDowngrade: facts.shouldDowngrade,
+        aboveBaselineLevel: facts.aboveBaselineLevel,
+        hasEstablishedMetrics: facts.hasEstablishedMetrics,
+        restoreWindowElapsed: facts.restoreWindowElapsed,
+      }).outcome,
     ),
   ],
 );
@@ -790,21 +772,12 @@ export const REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS: CompositeChip<
       'initial_network_tier',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table, (candidate) => (
-          candidate.hasNetwork === facts.hasNetwork
-          && (
-            candidate.isSevereConstrained === undefined
-            || candidate.isSevereConstrained === facts.isSevereConstrained
-          )
-          && (
-            candidate.isModerateConstrained === undefined
-            || candidate.isModerateConstrained === facts.isModerateConstrained
-          )
-          && (
-            candidate.isHighLatency === undefined
-            || candidate.isHighLatency === facts.isHighLatency
-          )
-        ));
+        const row = l0TableDecide(table, {
+          hasNetwork: facts.hasNetwork,
+          isSevereConstrained: facts.isSevereConstrained,
+          isModerateConstrained: facts.isModerateConstrained,
+          isHighLatency: facts.isHighLatency,
+        });
         return { cause: row.cause, level: row.level };
       },
     ),
