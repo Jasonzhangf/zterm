@@ -1,12 +1,16 @@
-import { decideRow } from '@zterm/shared';
+import { l0TableDecide } from '@zterm/shared';
 import type { WorkspaceContent } from '../lib/types';
 
 // @table:decisions object=WorkspaceTabLabel module=workspace_tab_label
-const WORKSPACE_TAB_LABEL_RULES = [
+const WORKSPACE_TAB_LABEL_RULES: readonly {
+  readonly kind: 'non-tui' | 'tui';
+  readonly hasOwner: boolean;
+  readonly source: 'owner' | 'content-title' | 'page-title';
+}[] = [
   { kind: 'non-tui', hasOwner: true, source: 'owner' },
   { kind: 'non-tui', hasOwner: false, source: 'content-title' },
   { kind: 'tui', hasOwner: false, source: 'page-title' },
-] as const;
+];
 
 const VIRTUAL_DISPLAY_PREFIXES = [
   '触控扩展屏 · ',
@@ -38,10 +42,10 @@ export function formatCompactWorkspaceTabLabel(
 ): string {
   const isNonTui = Boolean(content && content.kind !== 'tui');
   const owner = isNonTui && content && 'ownerName' in content ? (content.ownerName?.trim() ?? '') : '';
-  const { source } = decideRow(
-    WORKSPACE_TAB_LABEL_RULES,
-    (row) => row.kind === (isNonTui ? 'non-tui' : 'tui') && row.hasOwner === Boolean(isNonTui && owner),
-  );
+  const { source } = l0TableDecide(WORKSPACE_TAB_LABEL_RULES, {
+    kind: isNonTui ? 'non-tui' : 'tui',
+    hasOwner: Boolean(isNonTui && owner),
+  });
   if (source === 'owner') {
     return stripToAppName(owner) || owner;
   }

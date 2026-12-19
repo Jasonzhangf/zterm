@@ -1,4 +1,4 @@
-import { bindTypedChips, chip, decideRow, type CompositeChip } from '@zterm/shared';
+import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
 
 // 1. Live TUI Tool Action Route Policy
 export type LiveTuiKnownToolKey =
@@ -52,7 +52,7 @@ export const LIVE_TUI_TOOL_ACTION_ROUTE_CHIPS: CompositeChip<
   chip<readonly LiveTuiToolActionRouteRow[], { readonly toolKey: LiveTuiKnownToolKey }, LiveTuiToolActionRouteOutput>(
     'decide_live_tui_tool_action_plan', 'normalized_live_tui_tool_key', 'live_tui_tool_action_plan', 'Pure',
     (table, facts) => {
-      const row = decideRow(table, (c) => c.toolKey === facts.toolKey);
+      const row = l0TableDecide(table, { toolKey: facts.toolKey });
       return { route: row.route, ansiSequence: row.ansiSequence };
     },
   ),
@@ -93,7 +93,10 @@ export const LIVE_TUI_HOST_SOURCE_PROJECTION_CHIPS: CompositeChip<
   ),
   chip<readonly LiveTuiHostSourceProjectionRow[], { readonly hasRelayBinding: boolean; readonly hasBridgeServerTag: boolean }, LiveTuiHostSourceKind>(
     'decide_live_tui_host_source_kind', 'classified_live_tui_host_source_facts', 'live_tui_host_source_kind', 'Pure',
-    (table, facts) => decideRow(table, (c) => c.hasRelayBinding === facts.hasRelayBinding && (c.hasBridgeServerTag === undefined || c.hasBridgeServerTag === facts.hasBridgeServerTag)).source,
+    (table, facts) => l0TableDecide(table, {
+      hasRelayBinding: facts.hasRelayBinding,
+      hasBridgeServerTag: facts.hasBridgeServerTag,
+    }).source,
   ),
 ]);
 
@@ -128,7 +131,10 @@ export const LIVE_TUI_PROFILE_SAVE_TAB_CHIPS: CompositeChip<
   ),
   chip<readonly LiveTuiProfileSaveTabRow[], { readonly isRexBackend: boolean; readonly hostFound: boolean }, LiveTuiProfileSaveTabAction>(
     'decide_live_tui_profile_save_tab_action', 'classified_live_tui_profile_save_tab_facts', 'live_tui_profile_save_tab_action', 'Pure',
-    (table, facts) => decideRow(table, (c) => c.isRexBackend === facts.isRexBackend && (c.hostFound === undefined || c.hostFound === facts.hostFound)).action,
+    (table, facts) => l0TableDecide(table, {
+      isRexBackend: facts.isRexBackend,
+      hostFound: facts.hostFound,
+    }).action,
   ),
 ]);
 
@@ -173,7 +179,11 @@ export const LIVE_TUI_PROFILE_RESTORE_TAB_CHIPS: CompositeChip<
   ),
   chip<readonly LiveTuiProfileRestoreTabRow[], { readonly isRemoteTuiTarget: boolean; readonly hostFound: boolean; readonly missingRexExplicitBackend: boolean }, LiveTuiProfileRestoreTabAction>(
     'decide_live_tui_profile_restore_tab_action', 'classified_live_tui_profile_restore_tab_facts', 'live_tui_profile_restore_tab_action', 'Pure',
-    (table, facts) => decideRow(table, (c) => c.isRemoteTuiTarget === facts.isRemoteTuiTarget && (c.hostFound === undefined || c.hostFound === facts.hostFound) && (c.missingRexExplicitBackend === undefined || c.missingRexExplicitBackend === facts.missingRexExplicitBackend)).action,
+    (table, facts) => l0TableDecide(table, {
+      isRemoteTuiTarget: facts.isRemoteTuiTarget,
+      hostFound: facts.hostFound,
+      missingRexExplicitBackend: facts.missingRexExplicitBackend,
+    }).action,
   ),
 ]);
 
@@ -254,14 +264,12 @@ export const APP_DEEP_LINK_SESSION_ROUTE_CHIPS: CompositeChip<
   chip<readonly AppDeepLinkSessionRouteRow[], NormalizedAppDeepLinkFacts, AppDeepLinkSessionRouteOutput>(
     'decide_app_deep_link_route', 'normalized_app_deep_link_facts', 'app_deep_link_plan', 'Pure',
     (table, facts) => {
-      const row = decideRow(
-        table,
-        (c) =>
-          c.hasTargetAndSession === facts.hasTargetAndSession
-          && (c.hasMatchingSession === undefined || c.hasMatchingSession === facts.hasMatchingSession)
-          && (c.hasMatchingHost === undefined || c.hasMatchingHost === facts.hasMatchingHost)
-          && (c.hasChannelId === undefined || c.hasChannelId === facts.hasChannelId),
-      );
+      const row = l0TableDecide(table, {
+        hasTargetAndSession: facts.hasTargetAndSession,
+        hasMatchingSession: facts.hasMatchingSession,
+        hasMatchingHost: facts.hasMatchingHost,
+        hasChannelId: facts.hasChannelId,
+      });
       const warningMessage =
         row.action === 'warn-missing-channel-session'
           ? `未找到目标 ${facts.targetKey} 的会话 ${facts.sessionName}。`

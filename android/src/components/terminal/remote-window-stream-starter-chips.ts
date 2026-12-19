@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 
@@ -151,16 +151,11 @@ export const STREAM_START_ADMISSION_INTENT_CHIPS: CompositeChip<
       'stream_start_admission_intent',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.useSwitchTargetEvent === facts.useSwitchTargetEvent
-            && candidate.previousHadStream === facts.previousHadStream
-            && (
-              candidate.sameTargetRetry === undefined
-              || candidate.sameTargetRetry === facts.sameTargetRetry
-            ),
-        );
+        const row = l0TableDecide(table, {
+          useSwitchTargetEvent: facts.useSwitchTargetEvent,
+          previousHadStream: facts.previousHadStream,
+          sameTargetRetry: facts.sameTargetRetry,
+        });
         return {
           admissionEventKind: row.admissionEventKind,
           previousHadStream: facts.previousHadStream,
@@ -296,20 +291,11 @@ export const STREAM_START_VIDEO_PROFILE_MODE_CHIPS: CompositeChip<
       'stream_start_video_profile_mode',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasWorkspaceAtlasTargets === facts.hasWorkspaceAtlasTargets
-            && (
-              candidate.resolutionScaleIsNative === undefined
-              || candidate.resolutionScaleIsNative
-                === facts.resolutionScaleIsNative
-            )
-            && (
-              candidate.hasMaxBitrateCap === undefined
-              || candidate.hasMaxBitrateCap === facts.hasMaxBitrateCap
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasWorkspaceAtlasTargets: facts.hasWorkspaceAtlasTargets,
+          resolutionScaleIsNative: facts.resolutionScaleIsNative,
+          hasMaxBitrateCap: facts.hasMaxBitrateCap,
+        });
         return {
           resolverKind: row.resolverKind,
           computeAreaScaledProfile: row.computeAreaScaledProfile,
@@ -422,19 +408,11 @@ export const STREAM_START_LAUNCH_DISPATCH_CHIPS: CompositeChip<
       'stream_start_launch_action',
       'Pure',
       (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.hasStartStreamCallback === facts.hasStartStreamCallback
-            && (
-              candidate.hasTargetSessionId === undefined
-              || candidate.hasTargetSessionId === facts.hasTargetSessionId
-            )
-            && (
-              candidate.hasPreviousStreamId === undefined
-              || candidate.hasPreviousStreamId === facts.hasPreviousStreamId
-            ),
-        ).dispatchAction,
+        l0TableDecide(table, {
+          hasStartStreamCallback: facts.hasStartStreamCallback,
+          hasTargetSessionId: facts.hasTargetSessionId,
+          hasPreviousStreamId: facts.hasPreviousStreamId,
+        }).dispatchAction,
     ),
   ],
 );
@@ -597,25 +575,13 @@ export const STREAM_START_SETTLEMENT_POLICY_CHIPS: CompositeChip<
       'stream_start_settlement_action',
       'Pure',
       (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.outcomeKind === facts.outcomeKind
-            && candidate.requestStillOwned === facts.requestStillOwned
-            && (
-              candidate.hasHandoff === undefined
-              || candidate.hasHandoff === facts.hasHandoff
-            )
-            && (
-              candidate.activeHandoffMatches === undefined
-              || candidate.activeHandoffMatches === facts.activeHandoffMatches
-            )
-            && (
-              candidate.downgradeHandoffFailureToDirect === undefined
-              || candidate.downgradeHandoffFailureToDirect
-                === facts.downgradeHandoffFailureToDirect
-            ),
-        ).settlementAction,
+        l0TableDecide(table, {
+          outcomeKind: facts.outcomeKind,
+          requestStillOwned: facts.requestStillOwned,
+          hasHandoff: facts.hasHandoff,
+          activeHandoffMatches: facts.activeHandoffMatches,
+          downgradeHandoffFailureToDirect: facts.downgradeHandoffFailureToDirect,
+        }).settlementAction,
     ),
   ],
 );

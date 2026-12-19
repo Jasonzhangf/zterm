@@ -1,4 +1,4 @@
-import { bindTypedChips, chip, decideRow, type CompositeChip } from '@zterm/shared';
+import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
 import { closeQuadPane, reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
 import type { AndroidWorkspacePane, AndroidWorkspaceState, Session } from '../lib/types';
 
@@ -69,12 +69,12 @@ export const TERMINAL_PANE_ATTACH_CHIPS: CompositeChip<
   chip<readonly TerminalPaneAttachAdmissionRow[], EvaluatedPaneAttachFacts, TerminalPaneAttachChipOutput>(
     'decide_pane_attach_plan', 'pane_attach_facts', 'pane_attach_plan', 'Pure',
     (table, facts) => {
-      const row = decideRow(table, (c) =>
-        c.alreadyApplied === facts.alreadyApplied
-        && (c.validPayload === undefined || c.validPayload === facts.validPayload)
-        && (c.paneExists === undefined || c.paneExists === facts.paneExists)
-        && (c.allSessionsPresent === undefined || c.allSessionsPresent === facts.allSessionsPresent),
-      );
+      const row = l0TableDecide(table, {
+        alreadyApplied: facts.alreadyApplied,
+        validPayload: facts.validPayload,
+        paneExists: facts.paneExists,
+        allSessionsPresent: facts.allSessionsPresent,
+      });
       return {
         disposition: row.disposition,
         normalizedSessionIds: facts.normalizedSessionIds,
@@ -151,10 +151,10 @@ export const TERMINAL_TAB_SWIPE_CHIPS: CompositeChip<
   chip<readonly TerminalTabSwipePolicyRow[], { readonly openDrawerOnPrevious: boolean; readonly targetSessionId: string | null }, TerminalTabSwipeChipOutput>(
     'decide_tab_swipe_action', 'tab_swipe_facts', 'tab_swipe_plan', 'Pure',
     (table, facts) => {
-      const row = decideRow(table, (c) =>
-        c.openDrawerOnPrevious === facts.openDrawerOnPrevious
-        && (c.hasTargetSession === undefined || c.hasTargetSession === Boolean(facts.targetSessionId)),
-      );
+      const row = l0TableDecide(table, {
+        openDrawerOnPrevious: facts.openDrawerOnPrevious,
+        hasTargetSession: Boolean(facts.targetSessionId),
+      });
       return { action: row.action, targetSessionId: row.action === 'switch-pane-tab' ? facts.targetSessionId : null };
     },
   ),
@@ -202,10 +202,10 @@ export const TERMINAL_WORKSPACE_PANE_CLOSE_CHIPS: CompositeChip<
     'classify_pane_close_strategy', 'pane_close_input', 'pane_close_strategy_facts', 'Pure',
     (table, input) => ({
       input,
-      strategy: decideRow(table, (c) =>
-        c.isQuadLayout === Boolean(input.workspace.quadLayout)
-        && (c.singlePaneRemaining === undefined || c.singlePaneRemaining === (input.workspace.panes.length === 1)),
-      ).strategy,
+      strategy: l0TableDecide(table, {
+        isQuadLayout: Boolean(input.workspace.quadLayout),
+        singlePaneRemaining: input.workspace.panes.length === 1,
+      }).strategy,
     }),
   ),
   chip<readonly TerminalWorkspacePaneCloseRow[], { readonly input: TerminalWorkspacePaneCloseInput; readonly strategy: TerminalWorkspacePaneCloseStrategy }, TerminalWorkspacePaneCloseOutput>(
@@ -319,12 +319,12 @@ export const TERMINAL_WORKSPACE_RESTORE_CHIPS: CompositeChip<
   }, TerminalWorkspaceRestoreOutput>(
     'decide_workspace_restore_plan', 'workspace_restore_facts', 'workspace_restore_plan', 'Pure',
     (table, facts) => {
-      const row = decideRow(table, (c) =>
-        c.eligibleWorkspace === facts.eligibleWorkspace
-        && (c.alreadyRestored === undefined || c.alreadyRestored === facts.alreadyRestored)
-        && (c.waitingInteractive === undefined || c.waitingInteractive === facts.waitingInteractive)
-        && (c.needsActiveSwitch === undefined || c.needsActiveSwitch === facts.needsActiveSwitch),
-      );
+      const row = l0TableDecide(table, {
+        eligibleWorkspace: facts.eligibleWorkspace,
+        alreadyRestored: facts.alreadyRestored,
+        waitingInteractive: facts.waitingInteractive,
+        needsActiveSwitch: facts.needsActiveSwitch,
+      });
       return {
         action: row.action,
         nextSnapshot: row.commitSnapshot ? { workspaceId: facts.workspaceId, sessionId: facts.activePaneSessionId } : null,
@@ -353,5 +353,5 @@ export function resolveTerminalSessionGroupSlot(
   sessionId: string,
 ): 'top' | 'center' | 'bottom' | null {
   const matchKey = slots.top === sessionId ? 'top' : slots.center === sessionId ? 'center' : slots.bottom === sessionId ? 'bottom' : 'none';
-  return decideRow(TERMINAL_SESSION_GROUP_SLOT_TABLE, (r) => r.matchKey === matchKey).slot;
+  return l0TableDecide(TERMINAL_SESSION_GROUP_SLOT_TABLE, { matchKey }).slot;
 }

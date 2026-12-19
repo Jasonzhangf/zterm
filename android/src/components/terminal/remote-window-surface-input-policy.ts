@@ -1,4 +1,4 @@
-import { bindTypedChips, chip, decideRow, type CompositeChip } from '@zterm/shared';
+import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { getRemoteWindowSourceRect } from '../../lib/remote-window-video-quality';
 import type { SurfaceTouchMode } from './useRemoteWindowTouchMode';
@@ -59,10 +59,11 @@ export const SURFACE_SOURCE_RECT_CHIPS: CompositeChip<readonly SurfaceSourceRect
       }),
     chip('project_surface_source_rect', 'classified_surface_source', 'surface_source_projection', 'Pure',
       (table: readonly SurfaceSourceRectRow[], f: { base: { x: number; y: number; width: number; height: number }; compositeLayout: CompositeCanvasLayout | null; focusedWindowSlot: CompositeWindowSlot | null; hasOverviewMediaStream: boolean; dualStreamWindowRect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null; displaySourceSize: { readonly width: number; readonly height: number } }): SurfaceSourceRectOutput => {
-        const row = decideRow(table, (c) =>
-          c.hasCompositeLayout === Boolean(f.compositeLayout)
-          && (c.hasFocusedSlot === undefined || c.hasFocusedSlot === Boolean(f.focusedWindowSlot))
-          && (c.hasDualStreamWindowRect === undefined || c.hasDualStreamWindowRect === Boolean(f.dualStreamWindowRect)));
+        const row = l0TableDecide(table, {
+          hasCompositeLayout: Boolean(f.compositeLayout),
+          hasFocusedSlot: Boolean(f.focusedWindowSlot),
+          hasDualStreamWindowRect: Boolean(f.dualStreamWindowRect),
+        });
         const slot = f.focusedWindowSlot;
         const sourceRect = row.mode === 'dual-stream-focus-window-bounds' && f.dualStreamWindowRect ? f.dualStreamWindowRect
           : row.mode === 'single-stream-atlas-focus-slot' && slot ? { x: f.base.x + slot.offsetX, y: f.base.y + slot.offsetY, width: slot.width, height: slot.height }
@@ -121,9 +122,10 @@ export const SURFACE_PINCH_DISPOSITION_CHIPS: CompositeChip<readonly SurfacePinc
       })),
     chip('decide_surface_pinch', 'classified_surface_pinch', 'pinch_disposition', 'Pure',
       (table: readonly SurfacePinchMoveRow[], f: { hasTwoPointers: boolean; canAnchorViewport: boolean }): SurfacePinchMoveDisposition =>
-        decideRow(table, (r) =>
-          r.hasTwoPointers === f.hasTwoPointers
-          && (r.canAnchorViewport === undefined || r.canAnchorViewport === f.canAnchorViewport)).disposition),
+        l0TableDecide(table, {
+          hasTwoPointers: f.hasTwoPointers,
+          canAnchorViewport: f.canAnchorViewport,
+        }).disposition),
   ]);
 
 export const decideSurfacePinchDisposition = (
@@ -184,10 +186,11 @@ export const SURFACE_CLASSIC_DOUBLE_TAP_CHIPS: CompositeChip<ClassicDoubleTapCol
       }),
     chip('decide_double_tap', 'classified_double_tap', 'double_tap_action', 'Pure',
       (cold: ClassicDoubleTapColdPolicy, f: { eligibleClassicTouchClick: boolean; withinDoubleTapWindow: boolean; isFullscreenMode: boolean }): ClassicDoubleTapAction =>
-        decideRow(cold.rules, (r) =>
-          r.eligibleClassicTouchClick === f.eligibleClassicTouchClick
-          && (r.withinDoubleTapWindow === undefined || r.withinDoubleTapWindow === f.withinDoubleTapWindow)
-          && (r.isFullscreenMode === undefined || r.isFullscreenMode === f.isFullscreenMode)).action),
+        l0TableDecide(cold.rules, {
+          eligibleClassicTouchClick: f.eligibleClassicTouchClick,
+          withinDoubleTapWindow: f.withinDoubleTapWindow,
+          isFullscreenMode: f.isFullscreenMode,
+        }).action),
   ]);
 
 export const decideSurfaceClassicDoubleTap = (
@@ -242,10 +245,11 @@ export const SURFACE_WHEEL_ROUTE_CHIPS: CompositeChip<SurfaceWheelRouteColdPolic
       }),
     chip('decide_surface_wheel', 'classified_surface_wheel', 'wheel_route', 'Pure',
       (cold: SurfaceWheelRouteColdPolicy, f: { activeForWheel: boolean; isCtrlPinchWheel: boolean; shouldPanSplitSurface: boolean; splitPanDeltaY: number }): SurfaceWheelRouteOutput => ({
-        action: decideRow(cold.rules, (r) =>
-          r.activeForWheel === f.activeForWheel
-          && (r.isCtrlPinchWheel === undefined || r.isCtrlPinchWheel === f.isCtrlPinchWheel)
-          && (r.shouldPanSplitSurface === undefined || r.shouldPanSplitSurface === f.shouldPanSplitSurface)).action,
+        action: l0TableDecide(cold.rules, {
+          activeForWheel: f.activeForWheel,
+          isCtrlPinchWheel: f.isCtrlPinchWheel,
+          shouldPanSplitSurface: f.shouldPanSplitSurface,
+        }).action,
         splitPanDeltaY: f.splitPanDeltaY,
       })),
   ]);
@@ -351,16 +355,14 @@ export const WORKSPACE_PINCH_STAGE_TRANSITION_CHIPS: CompositeChip<
           crossedThreshold: boolean;
         },
       ): WorkspacePinchStageAction =>
-        decideRow(
-          table,
-          (r) =>
-            r.eligible === f.eligible
-            && (r.stageTransitionHandled === undefined || r.stageTransitionHandled === f.stageTransitionHandled)
-            && (r.workspacePaneZoomed === undefined || r.workspacePaneZoomed === f.workspacePaneZoomed)
-            && (r.atBaseScale === undefined || r.atBaseScale === f.atBaseScale)
-            && (r.direction === undefined || r.direction === f.direction)
-            && (r.crossedThreshold === undefined || r.crossedThreshold === f.crossedThreshold),
-        ).action,
+        l0TableDecide(table, {
+          eligible: f.eligible,
+          stageTransitionHandled: f.stageTransitionHandled,
+          workspacePaneZoomed: f.workspacePaneZoomed,
+          atBaseScale: f.atBaseScale,
+          direction: f.direction,
+          crossedThreshold: f.crossedThreshold,
+        }).action,
     ),
   ],
 );
@@ -482,18 +484,16 @@ export const PINCH_FULLSCREEN_MODE_TRANSITION_CHIPS: CompositeChip<
           crossedThreshold: boolean;
         },
       ): PinchFullscreenModeAction =>
-        decideRow(
-          table,
-          (r) =>
-            (r.gameMode === undefined || r.gameMode === f.gameMode)
-            && (r.eligible === undefined || r.eligible === f.eligible)
-            && (r.stageTransitionHandled === undefined || r.stageTransitionHandled === f.stageTransitionHandled)
-            && (r.isFloating === undefined || r.isFloating === f.isFloating)
-            && (r.atBaseScale === undefined || r.atBaseScale === f.atBaseScale)
-            && (r.immersiveFullscreen === undefined || r.immersiveFullscreen === f.immersiveFullscreen)
-            && (r.direction === undefined || r.direction === f.direction)
-            && (r.crossedThreshold === undefined || r.crossedThreshold === f.crossedThreshold),
-        ).action,
+        l0TableDecide(table, {
+          gameMode: f.gameMode,
+          eligible: f.eligible,
+          stageTransitionHandled: f.stageTransitionHandled,
+          isFloating: f.isFloating,
+          atBaseScale: f.atBaseScale,
+          immersiveFullscreen: f.immersiveFullscreen,
+          direction: f.direction,
+          crossedThreshold: f.crossedThreshold,
+        }).action,
     ),
   ],
 );
@@ -579,15 +579,13 @@ export const SURFACE_LONG_PRESS_ACTION_CHIPS: CompositeChip<
           eligibleVirtualMouse: boolean;
         },
       ): SurfaceLongPressAction =>
-        decideRow(
-          table,
-          (r) =>
-            r.blocked === f.blocked
-            && (r.inputMode === undefined || r.inputMode === f.inputMode)
-            && (r.eligibleTouchPending === undefined || r.eligibleTouchPending === f.eligibleTouchPending)
-            && (r.eligibleTouchPan === undefined || r.eligibleTouchPan === f.eligibleTouchPan)
-            && (r.eligibleVirtualMouse === undefined || r.eligibleVirtualMouse === f.eligibleVirtualMouse),
-        ).action,
+        l0TableDecide(table, {
+          blocked: f.blocked,
+          inputMode: f.inputMode,
+          eligibleTouchPending: f.eligibleTouchPending,
+          eligibleTouchPan: f.eligibleTouchPan,
+          eligibleVirtualMouse: f.eligibleVirtualMouse,
+        }).action,
     ),
   ],
 );

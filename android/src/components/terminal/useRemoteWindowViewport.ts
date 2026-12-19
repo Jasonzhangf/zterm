@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { decideRow, resolveGameModeCapturePolicy } from '@zterm/shared';
+import { l0TableDecide, resolveGameModeCapturePolicy } from '@zterm/shared';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import { REMOTE_WINDOW_FULLSCREEN_MAX_SCALE } from './remote-window-overlay-constants';
 import {
@@ -62,7 +62,7 @@ function resolveOrientationProjectionPolicy(workspaceQuad: boolean) {
   const projection = workspaceQuad ? (`quad-${orientation}` as const) : orientation;
   return {
     projection,
-    policy: decideRow(ORIENTATION_DISPLAY_POLICY, (row) => row.fact === projection),
+    policy: l0TableDecide(ORIENTATION_DISPLAY_POLICY, { fact: projection }),
   };
 }
 

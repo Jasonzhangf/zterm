@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { HOST_MAX_ATLAS_SLOTS, decideRow, isDesktopDisplayTarget, sessionSemanticOwnersMatch } from '@zterm/shared';
+import { HOST_MAX_ATLAS_SLOTS, decideRow, isDesktopDisplayTarget, l0TableDecide, sessionSemanticOwnersMatch } from '@zterm/shared';
 import type { RemoteWindowOverlayProps } from '../lib/plugin-remote-window/remote-window-contract';
 import type { WorkspacePreparation } from '../lib/remote-window-message-runtime';
 import type { RemoteWindowStreamTargetManifest, WorkspaceContent } from '../lib/types';
@@ -110,7 +110,7 @@ function resolveGroup(targets: RemoteWindowStreamTargetManifest[], ids: string[]
   const windows: RemoteWindowStreamTargetManifest[] = [];
   const hostHasMultiWindow = targets.some(item => item.workspaceAtlas === true);
   const hostHasPositions = targets.some(item => item.workspaceAtlasSlots === true);
-  const display = decideRow(HOST_DISPLAY, row => row.multi === hostHasMultiWindow && row.positions === hostHasPositions);
+  const display = l0TableDecide(HOST_DISPLAY, { multi: hostHasMultiWindow, positions: hostHasPositions });
   if (display.mode === 'reject') throw new Error(display.issue);
   for (const [index, id] of ids.entries()) {
     const kind = kinds[index];

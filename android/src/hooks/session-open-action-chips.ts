@@ -2,6 +2,7 @@ import {
   bindTypedChips,
   chip,
   decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 import type {
@@ -187,22 +188,13 @@ export const SESSION_SAVED_CONNECTION_ROUTE_CHIPS: CompositeChip<
       'normalized_saved_connection_facts',
       'saved_connection_open_route',
       'Pure',
-      (table, facts) => decideRow(table, (row) => (
-        row.hasExplicitSelection === facts.hasExplicitSelection
-        && (
-          row.hasReusablePreferredSession === undefined
-          || row.hasReusablePreferredSession === facts.hasReusablePreferredSession
-        )
-        && (
-          row.hasExistingHostSessionName === undefined
-          || row.hasExistingHostSessionName === facts.hasExistingHostSessionName
-        )
-        && (
-          row.hasMatchingOpenTab === undefined
-          || row.hasMatchingOpenTab === facts.hasMatchingOpenTab
-        )
-        && (row.isRexBackend === undefined || row.isRexBackend === facts.isRexBackend)
-      )).action,
+      (table, facts) => l0TableDecide(table, {
+        hasExplicitSelection: facts.hasExplicitSelection,
+        hasReusablePreferredSession: facts.hasReusablePreferredSession,
+        hasExistingHostSessionName: facts.hasExistingHostSessionName,
+        hasMatchingOpenTab: facts.hasMatchingOpenTab,
+        isRexBackend: facts.isRexBackend,
+      }).action,
     ),
   ],
 );
@@ -352,15 +344,12 @@ export const SESSION_REMOTE_CATALOG_PICK_CHIPS: CompositeChip<
       'remote_catalog_session_pick',
       'Pure',
       (table, candidates) => {
-        const row = decideRow(table, (candidate) => (
-          candidate.hasHistoryMatch === Boolean(candidates.historyMatch)
-          && (candidate.hasCeoMatch === undefined || candidate.hasCeoMatch === Boolean(candidates.ceoMatch))
-          && (candidate.hasJennyMatch === undefined || candidate.hasJennyMatch === Boolean(candidates.jennyMatch))
-          && (
-            candidate.hasFirstRemoteSession === undefined
-            || candidate.hasFirstRemoteSession === Boolean(candidates.firstRemote)
-          )
-        ));
+        const row = l0TableDecide(table, {
+          hasHistoryMatch: Boolean(candidates.historyMatch),
+          hasCeoMatch: Boolean(candidates.ceoMatch),
+          hasJennyMatch: Boolean(candidates.jennyMatch),
+          hasFirstRemoteSession: Boolean(candidates.firstRemote),
+        });
         const sessionName =
           row.source === 'reuse-history'
             ? candidates.historyMatch
@@ -479,11 +468,11 @@ export const SESSION_QUICK_TAB_OPEN_ROUTE_CHIPS: CompositeChip<
       'normalized_quick_tab_facts',
       'quick_tab_route_action',
       'Pure',
-      (table, facts) => decideRow(table, (row) => (
-        row.hasResolvedTarget === facts.hasResolvedTarget
-        && (row.isRexTarget === undefined || row.isRexTarget === facts.isRexTarget)
-        && (row.isHerdrRequest === undefined || row.isHerdrRequest === facts.isHerdrRequest)
-      )).action,
+      (table, facts) => l0TableDecide(table, {
+        hasResolvedTarget: facts.hasResolvedTarget,
+        isRexTarget: facts.isRexTarget,
+        isHerdrRequest: facts.isHerdrRequest,
+      }).action,
     ),
   ],
 );
@@ -588,11 +577,11 @@ export const SESSION_STREAM_CONTROL_PREPARE_CHIPS: CompositeChip<
       'classified_stream_control_state',
       'stream_control_prep_action',
       'Pure',
-      (table, facts) => decideRow(table, (row) => (
-        row.hasExisting === facts.hasExisting
-        && (row.isErrorState === undefined || row.isErrorState === facts.isErrorState)
-        && (row.needsReconnect === undefined || row.needsReconnect === facts.needsReconnect)
-      )).action,
+      (table, facts) => l0TableDecide(table, {
+        hasExisting: facts.hasExisting,
+        isErrorState: facts.isErrorState,
+        needsReconnect: facts.needsReconnect,
+      }).action,
     ),
   ],
 );

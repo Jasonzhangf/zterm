@@ -1,4 +1,4 @@
-import { decideRow } from '@zterm/shared';
+import { decideRow, l0TableDecide } from '@zterm/shared';
 
 export type RemoteWindowRecoveryPhase =
   | 'idle'
@@ -53,10 +53,7 @@ export const REMOTE_WINDOW_LIVENESS_PROBE_DELAY_TABLE: readonly RemoteWindowLive
 export function resolveRemoteWindowLivenessProbeDelayMs(
   trigger: RemoteWindowLivenessProbeTrigger,
 ): number {
-  return decideRow(
-    REMOTE_WINDOW_LIVENESS_PROBE_DELAY_TABLE,
-    (row) => row.trigger === trigger,
-  ).delayMs;
+  return l0TableDecide(REMOTE_WINDOW_LIVENESS_PROBE_DELAY_TABLE, { trigger }).delayMs;
 }
 
 interface RemoteWindowRecoveryDecisionRule {

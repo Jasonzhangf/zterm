@@ -1,4 +1,4 @@
-import { bindTypedChips, chip, decideRow, type CompositeChip } from '@zterm/shared';
+import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
 
 export type TerminalKeyboardShellHeightSource = 'stable-pre-ime' | 'current-layout';
 export interface TerminalKeyboardShellHeightRow {
@@ -51,11 +51,12 @@ export const TERMINAL_KEYBOARD_SHELL_HEIGHT_CHIPS: CompositeChip<readonly Termin
       })),
     chip('decide_shell_height', 'classified_shell_height', 'shell_height_plan', 'Pure',
       (table: readonly TerminalKeyboardShellHeightRow[], f: { isAndroid: boolean; hasImeActivity: boolean; keyboardViewportAlreadyResized: boolean; hasPositiveRawHeight: boolean; rawShellHeight: number; stableLayoutViewportHeight: number; currentLayoutViewportHeight: number }): TerminalKeyboardShellHeightOutput => {
-        const row = decideRow(table, (c) =>
-          c.isAndroid === f.isAndroid
-          && (c.hasImeActivity === undefined || c.hasImeActivity === f.hasImeActivity)
-          && (c.keyboardViewportAlreadyResized === undefined || c.keyboardViewportAlreadyResized === f.keyboardViewportAlreadyResized)
-          && (c.hasPositiveRawHeight === undefined || c.hasPositiveRawHeight === f.hasPositiveRawHeight));
+        const row = l0TableDecide(table, {
+          isAndroid: f.isAndroid,
+          hasImeActivity: f.hasImeActivity,
+          keyboardViewportAlreadyResized: f.keyboardViewportAlreadyResized,
+          hasPositiveRawHeight: f.hasPositiveRawHeight,
+        });
         return {
           keepPreImeHeight: row.keepPreImeHeight,
           heightSource: row.heightSource,
@@ -113,10 +114,11 @@ export const TERMINAL_KEYBOARD_TOGGLE_CHIPS: CompositeChip<readonly TerminalKeyb
       })),
     chip('decide_keyboard_toggle', 'classified_keyboard_toggle', 'keyboard_toggle_plan', 'Pure',
       (table: readonly TerminalKeyboardToggleRow[], f: { isAndroid: boolean; androidKeyboardVisible: boolean; nonAndroidKeyboardActive: boolean; quickBarEditorFocused: boolean }): TerminalKeyboardToggleOutput => {
-        const row = decideRow(table, (c) =>
-          c.isAndroid === f.isAndroid
-          && (c.androidKeyboardVisible === undefined || c.androidKeyboardVisible === f.androidKeyboardVisible)
-          && (c.nonAndroidKeyboardActive === undefined || c.nonAndroidKeyboardActive === f.nonAndroidKeyboardActive));
+        const row = l0TableDecide(table, {
+          isAndroid: f.isAndroid,
+          androidKeyboardVisible: f.androidKeyboardVisible,
+          nonAndroidKeyboardActive: f.nonAndroidKeyboardActive,
+        });
         return {
           action: row.action,
           nextRequested: row.nextRequested,
@@ -166,10 +168,11 @@ export const TERMINAL_IME_SESSION_EMIT_CHIPS: CompositeChip<readonly TerminalIme
       })),
     chip('decide_ime_emit', 'classified_ime_emit', 'ime_emit_gate', 'Pure',
       (table: readonly TerminalImeSessionEmitRow[], f: { hasActiveSession: boolean; hasNonEmptyData: boolean; quickBarEditorFocused: boolean }): TerminalImeSessionEmitOutput => {
-        const row = decideRow(table, (c) =>
-          c.hasActiveSession === f.hasActiveSession
-          && (c.hasNonEmptyData === undefined || c.hasNonEmptyData === f.hasNonEmptyData)
-          && (c.quickBarEditorFocused === undefined || c.quickBarEditorFocused === f.quickBarEditorFocused));
+        const row = l0TableDecide(table, {
+          hasActiveSession: f.hasActiveSession,
+          hasNonEmptyData: f.hasNonEmptyData,
+          quickBarEditorFocused: f.quickBarEditorFocused,
+        });
         return { shouldEmit: row.shouldEmit, dropReason: row.dropReason };
       }),
   ]);
@@ -221,12 +224,13 @@ export const TERMINAL_IME_KEY_ROUTE_CHIPS: CompositeChip<readonly TerminalImeKey
       })),
     chip('decide_ime_key_route', 'classified_ime_key', 'ime_key_action', 'Pure',
       (table: readonly TerminalImeKeyRouteRow[], f: { sessionEligible: boolean; hasRemoteWindowInputContext: boolean; metaKey: boolean; hasCtrlChord: boolean; hasTerminalKeySequence: boolean }): TerminalImeKeyRouteAction =>
-        decideRow(table, (c) =>
-          c.sessionEligible === f.sessionEligible
-          && (c.hasRemoteWindowInputContext === undefined || c.hasRemoteWindowInputContext === f.hasRemoteWindowInputContext)
-          && (c.metaKey === undefined || c.metaKey === f.metaKey)
-          && (c.hasCtrlChord === undefined || c.hasCtrlChord === f.hasCtrlChord)
-          && (c.hasTerminalKeySequence === undefined || c.hasTerminalKeySequence === f.hasTerminalKeySequence)).action),
+        l0TableDecide(table, {
+          sessionEligible: f.sessionEligible,
+          hasRemoteWindowInputContext: f.hasRemoteWindowInputContext,
+          metaKey: f.metaKey,
+          hasCtrlChord: f.hasCtrlChord,
+          hasTerminalKeySequence: f.hasTerminalKeySequence,
+        }).action),
   ]);
 
 export const decideTerminalImeKeyRoute = (
@@ -265,7 +269,8 @@ export const decideRemoteWindowKeyboardRequest = (
   input: RemoteWindowKeyboardRequestInput,
   table: readonly RemoteWindowKeyboardRequestRow[] = REMOTE_WINDOW_KEYBOARD_REQUEST_TABLE,
 ): RemoteWindowKeyboardRequestAction =>
-  decideRow(table, (c) =>
-    c.isComposerOwner === input.isComposerOwner
-    && (c.isAndroid === undefined || c.isAndroid === input.isAndroid)
-    && (c.hasHarmonyRemoteIme === undefined || c.hasHarmonyRemoteIme === input.hasHarmonyRemoteIme)).action;
+  l0TableDecide(table, {
+    isComposerOwner: input.isComposerOwner,
+    isAndroid: input.isAndroid,
+    hasHarmonyRemoteIme: input.hasHarmonyRemoteIme,
+  }).action;

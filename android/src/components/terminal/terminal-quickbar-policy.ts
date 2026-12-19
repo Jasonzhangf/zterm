@@ -1,4 +1,4 @@
-import { bindTypedChips, chip, decideRow, type CompositeChip } from '@zterm/shared';
+import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
 
 export const REMOTE_SCREENSHOT_STATUS_LABEL_TABLE: Readonly<Record<string, string>> = Object.freeze({
   capturing: '截图中',
@@ -79,11 +79,12 @@ export const QUICKBAR_SHELL_SURFACE_CHIPS: CompositeChip<
     })),
   chip('decide_quickbar_surface_mode', 'classified_quickbar_surface', 'quickbar_surface_state', 'Pure',
     (table: readonly QuickBarShellSurfaceRow[], facts: ClassifiedQuickBarShellSurfaceFacts): QuickBarShellSurfaceOutput => {
-      const row = decideRow(table, (c) =>
-        c.remoteWindowMode === facts.remoteWindowMode
-        && (c.isInlineMode === undefined || c.isInlineMode === facts.isInlineMode)
-        && (c.shellCollapsed === undefined || c.shellCollapsed === facts.shellCollapsed)
-        && (c.floatingMenuOpen === undefined || c.floatingMenuOpen === facts.floatingMenuOpen));
+      const row = l0TableDecide(table, {
+        remoteWindowMode: facts.remoteWindowMode,
+        isInlineMode: facts.isInlineMode,
+        shellCollapsed: facts.shellCollapsed,
+        floatingMenuOpen: facts.floatingMenuOpen,
+      });
       return {
         mode: row.mode,
         shellCollapsed: facts.shellCollapsed,
@@ -151,10 +152,11 @@ export const QUICKBAR_DRAFT_SYNC_CHIPS: CompositeChip<
     }),
   chip('decide_quickbar_draft_action', 'classified_quickbar_draft', 'quickbar_draft_action', 'Pure',
     (table: readonly QuickBarDraftSyncRow[], facts: ClassifiedQuickBarDraftSyncFacts): QuickBarDraftSyncAction =>
-      decideRow(table, (row) =>
-        row.sessionChanged === facts.sessionChanged
-        && (row.preserveDirtyFocusedDraft === undefined || row.preserveDirtyFocusedDraft === facts.preserveDirtyFocusedDraft)
-        && (row.persistedEqualsCurrentRef === undefined || row.persistedEqualsCurrentRef === facts.persistedEqualsCurrentRef)).action),
+      l0TableDecide(table, {
+        sessionChanged: facts.sessionChanged,
+        preserveDirtyFocusedDraft: facts.preserveDirtyFocusedDraft,
+        persistedEqualsCurrentRef: facts.persistedEqualsCurrentRef,
+      }).action),
 ]);
 
 export const decideQuickbarDraftSyncPolicy = (
@@ -221,10 +223,11 @@ export const QUICKBAR_SPLIT_TOOL_CHIPS: CompositeChip<
   chip('project_quickbar_split_actions', 'normalized_quickbar_split', 'quickbar_split_plan', 'Pure',
     (table: readonly QuickBarSplitToolRow[], facts: ClassifiedQuickBarSplitToolFacts): QuickBarSplitToolOutput => {
       const hasCountOptions = facts.normalizedCounts.length > 0;
-      const row = decideRow(table, (c) =>
-        c.cornerDocked === facts.cornerDocked
-        && (c.splitAvailable === undefined || c.splitAvailable === facts.splitAvailable)
-        && (c.hasCountOptions === undefined || c.hasCountOptions === hasCountOptions));
+      const row = l0TableDecide(table, {
+        cornerDocked: facts.cornerDocked,
+        splitAvailable: facts.splitAvailable,
+        hasCountOptions,
+      });
       const actions = row.mode === 'multi-count-pills'
         ? facts.normalizedCounts.map((n) => ({
             id: `split-count-${n}`,
@@ -289,10 +292,11 @@ export const QUICKBAR_FILE_ATTACH_CHIPS: CompositeChip<
     })),
   chip('decide_quickbar_attach_action', 'classified_quickbar_attach', 'quickbar_attach_action', 'Pure',
     (table: readonly QuickBarFileAttachRow[], facts: ClassifiedQuickBarFileAttachFacts): QuickBarFileAttachAction =>
-      decideRow(table, (row) =>
-        row.hasFile === facts.hasFile
-        && (row.hasTargetSession === undefined || row.hasTargetSession === facts.hasTargetSession)
-        && (row.isDownloadsReveal === undefined || row.isDownloadsReveal === facts.isDownloadsReveal)).action),
+      l0TableDecide(table, {
+        hasFile: facts.hasFile,
+        hasTargetSession: facts.hasTargetSession,
+        isDownloadsReveal: facts.isDownloadsReveal,
+      }).action),
 ]);
 
 export const decideQuickbarFileAttachRoute = (
@@ -351,7 +355,10 @@ export const QUICKBAR_ROW_LAYOUT_CHIPS: CompositeChip<
     })),
   chip('decide_quickbar_row_layout', 'classified_quickbar_orientation', 'quickbar_row_layout_plan', 'Pure',
     (table: readonly QuickBarRowLayoutRow[], facts: QuickBarRowLayoutInput): QuickBarRowLayoutPlan => {
-      const row = decideRow(table, (r) => r.landscape === facts.landscape && r.cornerDocked === facts.cornerDocked);
+      const row = l0TableDecide(table, {
+        landscape: facts.landscape,
+        cornerDocked: facts.cornerDocked,
+      });
       return {
         mode: row.mode,
         useMergedTopScroll: row.useMergedTopScroll,

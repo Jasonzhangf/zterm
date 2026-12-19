@@ -6,7 +6,6 @@ import {
   FILE_HUB_MANIFEST_NAME,
   FILE_HUB_ROUTE_LABELS,
   FILE_HUB_SHARE_DIR_NAME,
-  FILE_HUB_T2S_PHYSICAL_ROOT,
   buildFileHubShareRelPath,
   mergeFileHubManifestWithShareEntries,
   mergeFileHubStorageDeviceOptions,
@@ -21,6 +20,11 @@ import {
   type FileHubRoutePreference,
   type FileHubStorageDeviceOption,
 } from '@zterm/shared';
+import {
+  decideFileHubPreferredHost,
+  decideFileHubRootPath,
+  decideFileHubSourceDeviceLabel,
+} from './file-hub-drawer-policy';
 import { FILE_TRANSFER_WIRE_CHUNK_BYTES } from '@zterm/shared/protocol';
 import { AmbientButton, AmbientInput, AmbientSelect } from '../components/ambient';
 import {
@@ -158,13 +162,7 @@ function resolveHubRootForHost(
   storageOption?: FileHubStorageDeviceOption | null,
   config?: AccountFileHubConfig | null,
 ): string {
-  if (storageOption?.defaultRootPath?.trim()) {
-    return storageOption.defaultRootPath.trim().replace(/\/+$/, '');
-  }
-  if (host.storageProfile?.defaultRootPath?.trim()) {
-    return host.storageProfile.defaultRootPath.trim().replace(/\/+$/, '');
-  }
-  if (
+  const configMatchesHost = Boolean(
     config?.defaultStorageRoot?.trim()
     && (!config.defaultStorageDeviceId || matchesHostToStorageDevice(host, {
       deviceId: config.defaultStorageDeviceId,
@@ -173,28 +171,27 @@ function resolveHubRootForHost(
       defaultRootPath: config.defaultStorageRoot,
       shareDirName: config.shareDirName || FILE_HUB_SHARE_DIR_NAME,
       source: 'account-configured',
-    }))
-  ) {
-    return config.defaultStorageRoot.trim().replace(/\/+$/, '');
-  }
-  if (isT2sHost(host)) return FILE_HUB_T2S_PHYSICAL_ROOT;
-  return '~/zterm-hub';
+    })),
+  );
+  return decideFileHubRootPath({
+    storageOptionRoot: storageOption?.defaultRootPath,
+    hostProfileRoot: host.storageProfile?.defaultRootPath,
+    matchingConfigRoot: configMatchesHost ? config?.defaultStorageRoot : null,
+    isT2s: isT2sHost(host),
+  });
 }
 
 function detectSourceDeviceLabel(): string {
-  if (typeof window !== 'undefined') {
-    const win = window as Window & { ZTermHarmonyDropBridge?: unknown };
-    if (win.ZTermHarmonyDropBridge) {
-      return 'HarmonyOS';
-    }
-  }
-  if (typeof navigator !== 'undefined' && /OpenHarmony|HarmonyOS/i.test(navigator.userAgent)) {
-    return 'HarmonyOS';
-  }
-  if (isAndroidShareIntentSupported()) {
-    return 'Android';
-  }
-  return 'Web';
+  const hasHarmonyBridge =
+    typeof window !== 'undefined'
+    && Boolean((window as Window & { ZTermHarmonyDropBridge?: unknown }).ZTermHarmonyDropBridge);
+  const hasHarmonyUserAgent =
+    typeof navigator !== 'undefined' && /OpenHarmony|HarmonyOS/i.test(navigator.userAgent);
+  return decideFileHubSourceDeviceLabel({
+    hasHarmonyBridge,
+    hasHarmonyUserAgent,
+    androidShareSupported: isAndroidShareIntentSupported(),
+  });
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -487,18 +484,23 @@ export function FileHubDrawer({
     [hosts, storageOptions],
   );
   const preferredConfiguredHost = useMemo(() => {
-    if (hubConfig.defaultStorageDeviceId) {
-      const configuredOption = storageOptions.find((d) => d.deviceId === hubConfig.defaultStorageDeviceId);
-      if (configuredOption) {
-        const matched = storageHosts.find((h) => matchesHostToStorageDevice(h, configuredOption));
-        if (matched) return matched;
-      }
-    }
-    for (const option of storageOptions) {
-      const matched = storageHosts.find((h) => matchesHostToStorageDevice(h, option));
-      if (matched) return matched;
-    }
-    return storageHosts.find((h) => h.isStorageDevice) ?? storageHosts.find(isT2sHost) ?? storageHosts[0] ?? null;
+    const configuredOption = hubConfig.defaultStorageDeviceId
+      ? storageOptions.find((d) => d.deviceId === hubConfig.defaultStorageDeviceId)
+      : undefined;
+    const configuredMatch = configuredOption
+      ? (storageHosts.find((h) => matchesHostToStorageDevice(h, configuredOption)) ?? null)
+      : null;
+    const optionMatch =
+      storageOptions
+        .map((option) => storageHosts.find((h) => matchesHostToStorageDevice(h, option)) ?? null)
+        .find((host): host is Host => host !== null) ?? null;
+    return decideFileHubPreferredHost({
+      configuredMatch,
+      optionMatch,
+      storageFlagged: storageHosts.find((h) => h.isStorageDevice) ?? null,
+      t2s: storageHosts.find(isT2sHost) ?? null,
+      firstHost: storageHosts[0] ?? null,
+    });
   }, [storageHosts, storageOptions, hubConfig.defaultStorageDeviceId]);
 
   const [selectedHostId, setSelectedHostId] = useState<string>(() => preferredConfiguredHost?.id ?? '');

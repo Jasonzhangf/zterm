@@ -1,4 +1,4 @@
-import { bindTypedChips, chip, decideRow, type CompositeChip } from '@zterm/shared';
+import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
 
 export const PC_VIEWS = ['shortcuts', 'main', 'fn'] as const;
 export type PcKeyboardView = (typeof PC_VIEWS)[number];
@@ -76,7 +76,7 @@ export const COMPOSER_IME_BRIDGE_CHIPS: CompositeChip<readonly ComposerImeRow[],
       (_t: readonly ComposerImeRow[], input: ComposerImeChipInput) => ({ editable: !input.readOnly, harmony: input.hasHarmonyShowBridge })),
     chip('decide_composer_ime', 'classified_composer_ime', 'composer_ime_action', 'Pure',
       (table: readonly ComposerImeRow[], f: { readonly editable: boolean; readonly harmony: boolean }): ComposerImeBridgeAction =>
-        decideRow(table, (r) => r.editable === f.editable && (r.harmony === undefined || r.harmony === f.harmony)).action),
+        l0TableDecide(table, { editable: f.editable, harmony: f.harmony }).action),
   ]);
 
 export const decideRemoteWindowComposerIme = (
@@ -133,11 +133,12 @@ export const decideHarmonyImeRoute = (
   input: HarmonyImeRouteInput,
   table: readonly HarmonyImeRouteRow[] = HARMONY_IME_ROUTE_TABLE,
 ): HarmonyImeRouteAction =>
-  decideRow(table, (c) =>
-    c.inputBlocked === input.inputBlocked
-    && (c.inputDockExpanded === undefined || c.inputDockExpanded === input.inputDockExpanded)
-    && (c.hasComposer === undefined || c.hasComposer === input.hasComposer)
-    && (c.textKind === undefined || c.textKind === input.textKind)).action;
+  l0TableDecide(table, {
+    inputBlocked: input.inputBlocked,
+    inputDockExpanded: input.inputDockExpanded,
+    hasComposer: input.hasComposer,
+    textKind: input.textKind,
+  }).action;
 
 export type RemoteWindowDraftAckAction =
   | 'ignore-unmatched-ack'
@@ -195,10 +196,11 @@ export const REMOTE_WINDOW_DRAFT_ACK_CHIPS: CompositeChip<readonly RemoteWindowD
       }),
     chip('decide_draft_ack', 'classified_draft_ack', 'draft_ack_settlement', 'Pure',
       (table: readonly RemoteWindowDraftAckRow[], f: { matchesPendingAck: boolean; currentDraftMatchesPending: boolean; needsTrailingAutoEnter: boolean }): RemoteWindowDraftAckOutput => {
-        const row = decideRow(table, (c) =>
-          c.matchesPendingAck === f.matchesPendingAck
-          && (c.currentDraftMatchesPending === undefined || c.currentDraftMatchesPending === f.currentDraftMatchesPending)
-          && (c.needsTrailingAutoEnter === undefined || c.needsTrailingAutoEnter === f.needsTrailingAutoEnter));
+        const row = l0TableDecide(table, {
+          matchesPendingAck: f.matchesPendingAck,
+          currentDraftMatchesPending: f.currentDraftMatchesPending,
+          needsTrailingAutoEnter: f.needsTrailingAutoEnter,
+        });
         return { action: row.action, shouldClearDraft: row.shouldClearDraft, shouldScheduleAutoEnter: row.shouldScheduleAutoEnter };
       }),
   ]);
@@ -255,10 +257,11 @@ export const REMOTE_WINDOW_DOCK_OCCLUSION_CHIPS: CompositeChip<RemoteWindowDockO
       })),
     chip('decide_dock_occlusion', 'classified_dock_occlusion', 'dock_occlusion_plan', 'Pure',
       (cold: RemoteWindowDockOcclusionColdPolicy, f: { landscapeFloating: boolean; pcKeyboardOpen: boolean; hasMeasuredPcHeight: boolean; baseOcclusionPx: number; ceilPcHeightPx: number }): RemoteWindowDockOcclusionOutput => {
-        const row = decideRow(cold.rules, (c) =>
-          c.landscapeFloating === f.landscapeFloating
-          && (c.pcKeyboardOpen === undefined || c.pcKeyboardOpen === f.pcKeyboardOpen)
-          && (c.hasMeasuredPcHeight === undefined || c.hasMeasuredPcHeight === f.hasMeasuredPcHeight));
+        const row = l0TableDecide(cold.rules, {
+          landscapeFloating: f.landscapeFloating,
+          pcKeyboardOpen: f.pcKeyboardOpen,
+          hasMeasuredPcHeight: f.hasMeasuredPcHeight,
+        });
         const occlusionPx = row.mode === 'zero-landscape-floating' ? 0
           : row.mode === 'pc-keyboard-measured-dominant' ? Math.max(f.baseOcclusionPx, f.ceilPcHeightPx)
           : row.mode === 'pc-keyboard-fallback-dominant' ? Math.max(f.baseOcclusionPx, cold.fallbackPcHeightPx)
@@ -334,10 +337,11 @@ export const REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS: CompositeChip<RemoteWindowPcKe
       }),
     chip('decide_pc_key_dispatch', 'classified_pc_key', 'pc_key_plan', 'Pure',
       (cold: RemoteWindowPcKeyDispatchColdPolicy, f: { suppressedBySwipe: boolean; canSendInput: boolean; shouldClearStickyMods: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }): RemoteWindowPcKeyDispatchOutput => {
-        const row = decideRow(cold.rules, (c) =>
-          c.suppressedBySwipe === f.suppressedBySwipe
-          && (c.canSendInput === undefined || c.canSendInput === f.canSendInput)
-          && (c.shouldClearStickyMods === undefined || c.shouldClearStickyMods === f.shouldClearStickyMods));
+        const row = l0TableDecide(cold.rules, {
+          suppressedBySwipe: f.suppressedBySwipe,
+          canSendInput: f.canSendInput,
+          shouldClearStickyMods: f.shouldClearStickyMods,
+        });
         return {
           action: row.action,
           ctrlKey: f.ctrlKey, shiftKey: f.shiftKey, altKey: f.altKey, metaKey: f.metaKey,

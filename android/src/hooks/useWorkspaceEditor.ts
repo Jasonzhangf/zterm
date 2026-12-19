@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { decideRow, generateWorkspaceId } from '@zterm/shared';
+import { decideRow, generateWorkspaceId, l0TableDecide } from '@zterm/shared';
 import type { AndroidWorkspaceState, Host, WorkspaceBookPage, WorkspaceContent } from '../lib/types';
 import { MAX_QUAD_PANES, reconcileWorkspaceSplitTree, setQuadLayout } from '../lib/workspace-split-tree';
 import { workspaceComposition } from '../lib/workspace-composition';
@@ -51,16 +51,16 @@ const FLOW = [
 ] as const;
 
 export function workspaceBackAction(phase: Attempt['phase']) {
-  const action = decideRow(FLOW, row => row.from === phase && row.event === 'back');
+  const action = l0TableDecide(FLOW, { from: phase, event: 'back' });
   if (!('message' in action)) throw new Error('布局阶段缺少返回提示');
   return action;
 }
 
-const PRIMARY = [
+const PRIMARY: readonly { readonly occupied: boolean; readonly focused: boolean; readonly allow: boolean }[] = [
   { occupied: false, focused: false, allow: true },
   { occupied: true, focused: false, allow: false },
   { occupied: true, focused: true, allow: true },
-] as const;
+];
 
 // @table:decisions object=WorkspaceTerminalTarget module=workspace_editor
 const TERMINAL_TARGET = [
@@ -73,7 +73,7 @@ const TERMINAL_TARGET = [
 export function workspacePrimaryAllowed(layout: AndroidWorkspaceState) {
   const occupied = layout.panes.filter(p => p.tabs.length);
   const focused = occupied.some(p => p.id === layout.activePaneId);
-  return decideRow(PRIMARY, row => row.occupied === Boolean(occupied.length) && row.focused === focused).allow;
+  return l0TableDecide(PRIMARY, { occupied: Boolean(occupied.length), focused }).allow;
 }
 
 // @table:decisions object=WorkspaceCommit module=workspace_editor

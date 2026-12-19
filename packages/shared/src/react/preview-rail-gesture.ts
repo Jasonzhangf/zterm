@@ -8,14 +8,23 @@ export const PREVIEW_RAIL_OVERSCROLL_MAX_PULL_PX = 96;
 
 export type PreviewRailOverscrollEdge = 'start' | 'end' | null;
 
+interface OverscrollRuleRow {
+  readonly startedAtEdge: boolean;
+  readonly dominantPrimary?: boolean;
+  readonly atStart?: boolean;
+  readonly atEnd?: boolean;
+  readonly pullingPositive?: boolean;
+  readonly edge: PreviewRailOverscrollEdge;
+}
+
 // @table:decisions object=PreviewRailGesture module=zterm_shared
-const OVERSCROLL_RULES = Object.freeze([
-  { startedAtEdge: false, dominantPrimary: undefined, atStart: undefined, atEnd: undefined, pullingPositive: undefined, edge: null as PreviewRailOverscrollEdge },
-  { startedAtEdge: true, dominantPrimary: false, atStart: undefined, atEnd: undefined, pullingPositive: undefined, edge: null as PreviewRailOverscrollEdge },
-  { startedAtEdge: true, dominantPrimary: true, atStart: true, atEnd: undefined, pullingPositive: true, edge: 'start' as PreviewRailOverscrollEdge },
-  { startedAtEdge: true, dominantPrimary: true, atStart: undefined, atEnd: true, pullingPositive: false, edge: 'end' as PreviewRailOverscrollEdge },
-  { startedAtEdge: true, dominantPrimary: true, atStart: false, atEnd: undefined, pullingPositive: true, edge: null as PreviewRailOverscrollEdge },
-  { startedAtEdge: true, dominantPrimary: true, atStart: undefined, atEnd: false, pullingPositive: false, edge: null as PreviewRailOverscrollEdge },
+const OVERSCROLL_RULES: readonly OverscrollRuleRow[] = Object.freeze([
+  { startedAtEdge: false, dominantPrimary: undefined, atStart: undefined, atEnd: undefined, pullingPositive: undefined, edge: null },
+  { startedAtEdge: true, dominantPrimary: false, atStart: undefined, atEnd: undefined, pullingPositive: undefined, edge: null },
+  { startedAtEdge: true, dominantPrimary: true, atStart: true, atEnd: undefined, pullingPositive: true, edge: 'start' },
+  { startedAtEdge: true, dominantPrimary: true, atStart: undefined, atEnd: true, pullingPositive: false, edge: 'end' },
+  { startedAtEdge: true, dominantPrimary: true, atStart: false, atEnd: undefined, pullingPositive: true, edge: null },
+  { startedAtEdge: true, dominantPrimary: true, atStart: undefined, atEnd: false, pullingPositive: false, edge: null },
 ]);
 
 export function resolvePreviewRailOverscroll(facts: {

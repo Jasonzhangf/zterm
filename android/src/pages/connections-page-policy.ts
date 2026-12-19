@@ -1,6 +1,7 @@
 import {
   decideRow,
   isDesktopDisplayTarget,
+  l0TableDecide,
   projectHostStreamCatalog,
   readRememberedStreamTarget,
   resolveStreamTargetSelectionDecision,
@@ -429,14 +430,14 @@ export function decideConnectionsStreamCatalogPostLoad(
             consumeAutoEnter: true,
           };
         }
-        const row = decideRow(STREAM_CATALOG_LAUNCH_RESOLUTION_TABLE, (candidate) => (
-          candidate.mode === gated.launchMode
-          && (candidate.ownerMatches === undefined || candidate.ownerMatches === ownerMatches)
-          && (candidate.hasMatchedTarget === undefined || candidate.hasMatchedTarget === Boolean(matchedTarget))
-          && (candidate.hasTargetId === undefined || candidate.hasTargetId === hasTargetId)
-          && (candidate.hasSuccessfulApp === undefined || candidate.hasSuccessfulApp === Boolean(gated.input.successfulApp))
-          && (candidate.isDesktopTarget === undefined || candidate.isDesktopTarget === isDesktopTarget)
-        ));
+        const row = l0TableDecide(STREAM_CATALOG_LAUNCH_RESOLUTION_TABLE, {
+          mode: gated.launchMode,
+          ownerMatches,
+          hasMatchedTarget: Boolean(matchedTarget),
+          hasTargetId,
+          hasSuccessfulApp: Boolean(gated.input.successfulApp),
+          isDesktopTarget,
+        });
         return {
           catalogBlocked: false,
           launchMode: gated.launchMode,
@@ -466,10 +467,10 @@ export function decideConnectionsWorkspacePickerBack(
         hasSource: Boolean(input.hasSource),
         hasVirtualCandidate: Boolean(input.hasVirtualCandidate),
       }))(input);
-  return ((cursor: WorkspacePickerBackInput): WorkspacePickerBackDestination => decideRow(WORKSPACE_PICKER_BACK_TABLE, (row) => (
-        row.source === cursor.hasSource
-        && (row.size === undefined || row.size === cursor.hasVirtualCandidate)
-      )).to)(stage0);
+  return ((cursor: WorkspacePickerBackInput): WorkspacePickerBackDestination => l0TableDecide(WORKSPACE_PICKER_BACK_TABLE, {
+        source: cursor.hasSource,
+        size: cursor.hasVirtualCandidate,
+      }).to)(stage0);
 }
 
 export interface WorkspacePickerContentInput {
@@ -533,15 +534,12 @@ export function decideConnectionsWorkspaceTargetAdmission(
         return { input, virtualSizeError: null, resolvedTarget };
       })(input);
   return ((stage: WorkspaceTargetValidationStage): WorkspaceTargetAdmissionOutput => {
-        const row = decideRow(WORKSPACE_VIRTUAL_DISPLAY_ADMISSION_TABLE, (candidate) => (
-          candidate.hasSession === Boolean(stage.input.sessionId)
-          && (candidate.hasVirtualSizeError === undefined || candidate.hasVirtualSizeError === Boolean(stage.virtualSizeError))
-          && (candidate.hasResolvedTarget === undefined || candidate.hasResolvedTarget === Boolean(stage.resolvedTarget))
-          && (
-            candidate.resolvedIsVirtual === undefined
-            || candidate.resolvedIsVirtual === Boolean(stage.resolvedTarget && isWorkspaceVirtualDisplayTarget(stage.resolvedTarget))
-          )
-        ));
+        const row = l0TableDecide(WORKSPACE_VIRTUAL_DISPLAY_ADMISSION_TABLE, {
+          hasSession: Boolean(stage.input.sessionId),
+          hasVirtualSizeError: Boolean(stage.virtualSizeError),
+          hasResolvedTarget: Boolean(stage.resolvedTarget),
+          resolvedIsVirtual: Boolean(stage.resolvedTarget && isWorkspaceVirtualDisplayTarget(stage.resolvedTarget)),
+        });
         if (row.action === 'reject-no-session') {
           return {
             action: row.action,

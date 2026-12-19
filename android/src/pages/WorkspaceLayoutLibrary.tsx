@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { decideRow } from '@zterm/shared';
+import { l0TableDecide } from '@zterm/shared';
 import {
   RelayLayoutSyncClient,
   SYNCED_LAYOUT_DELETE_CLOUD_CHIP,
@@ -329,7 +329,7 @@ export function WorkspaceLayoutLibrary({
         run(() => {
           const key = name.trim();
           const exists = listWorkspaceLayouts().includes(key);
-          const plan = decideRow(SAVE_ROWS, row => row.exists === exists);
+          const plan = l0TableDecide(SAVE_ROWS, { exists });
           if (plan.action === 'confirm') setPending(key);
           else save(key);
         });
