@@ -29,19 +29,19 @@ describe('remote-window-abr shared operators', () => {
     });
     expect(resolveAdaptiveAbrCeilingPolicy('lan', true, true)).toEqual({
       maxCeilingBitrateBps: 80_000_000,
-      maxCeilingFps: 60,
+      maxCeilingFps: 90,
     });
     expect(resolveAdaptiveAbrCeilingPolicy('p2p', false, true)).toEqual({
       maxCeilingBitrateBps: 35_000_000,
-      maxCeilingFps: 60,
+      maxCeilingFps: 90,
     });
     expect(resolveAdaptiveAbrCeilingPolicy('unknown', false, false)).toEqual({
       maxCeilingBitrateBps: 35_000_000,
-      maxCeilingFps: 60,
+      maxCeilingFps: 90,
     });
     expect(resolveAdaptiveAbrCeilingPolicy('relay', false, true)).toEqual({
-      maxCeilingBitrateBps: 8_000_000,
-      maxCeilingFps: 30,
+      maxCeilingBitrateBps: 12_000_000,
+      maxCeilingFps: 60,
     });
   });
 
@@ -311,7 +311,26 @@ describe('remote-window-abr shared operators', () => {
     expect(rampRes.action).toBe('recover-or-gop');
     expect(rampRes.nextBitrateBps).toBeGreaterThan(4_000_000);
     expect(rampRes.nextBitrateBps).toBeLessThan(6_000_000); // smooth small step, no abrupt jump
-    expect(rampRes.nextFps).toBe(60);
+    expect(rampRes.nextFps).toBe(45);
+  });
+
+  it('probes non-game ceilings past 30fps on relay and past 60fps on p2p and 4k lan', () => {
+    expect(resolveAdaptiveAbrCeilingPolicy('lan', true, false)).toEqual({
+      maxCeilingBitrateBps: 80_000_000,
+      maxCeilingFps: 90,
+    });
+    expect(resolveAdaptiveAbrCeilingPolicy('lan', false, false)).toEqual({
+      maxCeilingBitrateBps: 80_000_000,
+      maxCeilingFps: 120,
+    });
+    expect(resolveAdaptiveAbrCeilingPolicy('p2p', false, false)).toEqual({
+      maxCeilingBitrateBps: 35_000_000,
+      maxCeilingFps: 90,
+    });
+    expect(resolveAdaptiveAbrCeilingPolicy('relay', false, false)).toEqual({
+      maxCeilingBitrateBps: 12_000_000,
+      maxCeilingFps: 60,
+    });
   });
 
   it('ramps cleanly to 144fps in gameMode and trims fps before crushing bitrate on congestion', () => {

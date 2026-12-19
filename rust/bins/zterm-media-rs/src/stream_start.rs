@@ -202,7 +202,7 @@ const STREAM_MAX_BITRATE_CAP_RULES: &[StreamBitrateCapRule] = &[
     StreamBitrateCapRule { relay_only: Some(true), is_smooth: Some(true), high_fps_or_game: None, max_bps: 4_000_000 },
     StreamBitrateCapRule { relay_only: Some(true), is_smooth: Some(false), high_fps_or_game: None, max_bps: RELAY_MAX_BITRATE_BPS },
     StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(true), high_fps_or_game: Some(true), max_bps: 45_000_000 },
-    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(true), high_fps_or_game: Some(false), max_bps: 6_000_000 },
+    StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(true), high_fps_or_game: Some(false), max_bps: 12_000_000 },
     StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(false), high_fps_or_game: Some(true), max_bps: 80_000_000 },
     StreamBitrateCapRule { relay_only: Some(false), is_smooth: Some(false), high_fps_or_game: Some(false), max_bps: 30_000_000 },
 ];
@@ -1407,7 +1407,7 @@ pub(crate) async fn handle_start_v2(
     };
     let game_mode = req.video_profile.game_mode.unwrap_or(false);
     let is_smooth = req.video_profile.preference.eq_ignore_ascii_case("smooth");
-    let high_fps_or_game = game_mode || req.video_profile.max_frame_rate_fps > 60;
+    let high_fps_or_game = game_mode || req.video_profile.max_frame_rate_fps >= 60;
     let max_allowed_bps = resolve_stream_max_bitrate_cap(relay_only, is_smooth, high_fps_or_game);
     let (capture_width, capture_height) = fit_capture_resolution_for_host(
         req.video_profile.max_capture_width,

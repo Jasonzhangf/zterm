@@ -92,7 +92,7 @@ describe('useRemoteWindowDisplayQualityControls', () => {
     expect(result.current.qualitySettings).toEqual({
       preference: 'quality',
       maxBitrateCapMbps: null,
-      maxFrameRateFps: 30,
+      maxFrameRateFps: 60,
     });
   });
 });

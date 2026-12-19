@@ -262,7 +262,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let cfg = SCStreamConfiguration()
         cfg.width = Int(tile.rect.width)
         cfg.height = Int(tile.rect.height)
-        cfg.queueDepth = 2
+        cfg.queueDepth = gameMode ? 1 : 2
         cfg.pixelFormat = kCVPixelFormatType_32BGRA
         cfg.showsCursor = showsCursor
         if let binding, binding.mode == ZtermDisplayIncludingWindow {

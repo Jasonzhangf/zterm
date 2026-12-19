@@ -781,14 +781,14 @@ describe('MacRemoteWindowClient', () => {
         preference: 'smooth',
       });
 
-      // Switching from smooth -> sharp restarts stream with quality preference & sharp 4K@60 bitrate (30 Mbps)
+      // Switching from smooth -> sharp restarts stream with quality preference & sharp 4K@60 bitrate (44 Mbps)
       client.updateVideoOptions({ qualityPreset: 'sharp' }, { width: 1280, height: 800 });
       expect(startReqs()).toHaveLength(3);
       expect((startReqs()[2]?.payload as { videoProfile?: Record<string, unknown> })?.videoProfile).toMatchObject({
         maxCaptureWidth: 3840,
         maxCaptureHeight: 2160,
         preference: 'quality',
-        maxBitrateBps: 30_000_000,
+        maxBitrateBps: 44_000_000,
       });
 
       // weak-net-stable must NOT downgrade explicit sharp or explicit 2160p
@@ -798,7 +798,7 @@ describe('MacRemoteWindowClient', () => {
         maxCaptureWidth: 3840,
         maxCaptureHeight: 2160,
         preference: 'quality',
-        maxBitrateBps: 30_000_000,
+        maxBitrateBps: 44_000_000,
       });
 
       client.updateVideoOptions({ qualityPreset: 'balanced', resolutionMode: '2160p' }, { width: 1280, height: 800 });

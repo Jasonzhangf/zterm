@@ -38,7 +38,9 @@ describe('game-mode-policy', () => {
     expect(relay.minLanBitrateBps).toBe(6_000_000);
 
     const off = resolveGameModePolicy(false, 'lan');
-    expect(off.maxFpsCap).toBe(60);
+    expect(off.defaultFps).toBe(60);
+    expect(off.maxFpsCap).toBe(144);
+    expect(off.maxBitrateCapBps).toBe(80_000_000);
     expect(off.minLanBitrateBps).toBe(0);
     expect(off.forceHardwareKeyboard).toBe(false);
   });

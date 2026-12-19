@@ -447,7 +447,7 @@ it.each([false, true])('switches app to browser and back through the real overla
   await waitFor(() => expect(start).toHaveBeenCalledTimes(atlas ? 1 : 3));
   if (atlas) {
     expect(start.mock.calls[0][3].selectedTargets).toEqual(targets);
-    expect(start.mock.calls[0][3].videoProfile.maxBitrateBps).toBe(Math.round(16_500_000 * 4 * 800 * 600 / (3840 * 2160)));
+    expect(start.mock.calls[0][3].videoProfile.maxBitrateBps).toBe(Math.round(33_000_000 * 4 * 800 * 600 / (3840 * 2160)));
     expect(singleWindow).not.toHaveBeenCalledWith(true);
     return;
   }

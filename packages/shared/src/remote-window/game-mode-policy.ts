@@ -101,9 +101,9 @@ const GAME_MODE_PROFILE_RULES = Object.freeze([
     decision: {
       playoutDelaySec: 0.03,
       jitterBufferTargetMs: 30,
-      defaultFps: 30,
-      maxFpsCap: 60,
-      maxBitrateCapBps: 30_000_000,
+      defaultFps: 60,
+      maxFpsCap: GAME_MODE_MAX_FPS_CAP,
+      maxBitrateCapBps: 80_000_000,
       minLanBitrateBps: 0,
       keyframeIntervalSec: 12,
       maxFrameAgeMs: 120,
