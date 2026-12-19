@@ -2782,9 +2782,11 @@ name = "zterm-webrtc"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "appsdk-chip-compiler",
  "appsdk-table-engine",
  "async-trait",
  "bytes",
+ "pipeline_runtime",
  "thiserror",
  "tokio",
  "tracing",
