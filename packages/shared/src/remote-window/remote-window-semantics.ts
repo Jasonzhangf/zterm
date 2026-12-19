@@ -193,25 +193,25 @@ const ICE_DIRECT_TIER_DELAY_TABLE: ReadonlyArray<{
   {
     match: ({ candidateType, ip, isPrivateLan, preferredIsPrivateLan }) =>
       candidateType === 'host' && isPrivateLan
-        ? { tier: 'other-lan', delayMs: preferredIsPrivateLan ? 120 : 0, ip }
+        ? { tier: 'other-lan', delayMs: preferredIsPrivateLan ? 60 : 0, ip }
         : null,
   },
   {
     match: ({ candidateType, ip }) =>
       candidateType === 'srflx' || candidateType === 'prflx'
-        ? { tier: 'srflx', delayMs: 140, ip: ip || null }
+        ? { tier: 'srflx', delayMs: 80, ip: ip || null }
         : null,
   },
   {
     match: ({ candidateType, ip, isTailscale, preferredIsPrivateLan }) =>
       candidateType === 'host' && isTailscale
-        ? { tier: 'tailscale', delayMs: preferredIsPrivateLan ? 100 : 0, ip }
+        ? { tier: 'tailscale', delayMs: preferredIsPrivateLan ? 50 : 0, ip }
         : null,
   },
   {
     match: ({ candidateType, ip }) =>
       candidateType === 'relay'
-        ? { tier: 'relay', delayMs: 1200, ip: ip || null }
+        ? { tier: 'relay', delayMs: 900, ip: ip || null }
         : null,
   },
 ];

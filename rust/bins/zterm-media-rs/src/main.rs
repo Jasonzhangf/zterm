@@ -22,7 +22,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use encoder_pool::{
     reconcile_shared_encoder, schedule_desktop_stage_release_if_unused, release_stream_owner,
-    ActiveStreamOwner, AppState, EncodingDemand,
+    ActiveStreamOwner, AppState, EncodingDemand, OutboundMessage, OutboundWsTx,
 };
 use futures_util::{SinkExt, StreamExt};
 use input_dispatch::{handle_remote_input_envelope, make_ptt_key_event, map_ptt_key};
@@ -214,7 +214,7 @@ async fn main() -> anyhow::Result<()> {
                 .await
                 .unwrap_or_else(|_| r#"{"windows":[]}"#.to_string());
             let parsed: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!({ "windows": [] }));
-            let parsed = browser_launch::with_auto_launch_browser_target(with_virtual_display_target(parsed));
+            let parsed = Arc::new(browser_launch::with_auto_launch_browser_target(with_virtual_display_target(parsed)));
             if let Ok(mut guard) = warm_state.targets_cache.lock() {
                 *guard = Some((std::time::Instant::now(), parsed));
             }
@@ -323,10 +323,10 @@ async fn health() -> impl IntoResponse {
 
 async fn targets(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     const TARGETS_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(2);
-    let mut parsed = {
+    let cached_val: Arc<Value> = {
         let cached = state.targets_cache.lock().ok().and_then(|guard| {
             guard.as_ref().and_then(|(captured_at, val)| {
-                (captured_at.elapsed() < TARGETS_CACHE_TTL).then(|| val.clone())
+                (captured_at.elapsed() < TARGETS_CACHE_TTL).then(|| Arc::clone(val))
             })
         });
         if let Some(val) = cached {
@@ -336,22 +336,31 @@ async fn targets(State(state): State<Arc<AppState>>) -> impl IntoResponse {
                 .await
                 .unwrap_or_else(|_| r#"{"windows":[]}"#.to_string());
             let decoded: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!({ "windows": [] }));
-            let enriched = browser_launch::with_auto_launch_browser_target(with_virtual_display_target(decoded));
+            let enriched = Arc::new(browser_launch::with_auto_launch_browser_target(with_virtual_display_target(decoded)));
             if let Ok(mut guard) = state.targets_cache.lock() {
-                *guard = Some((std::time::Instant::now(), enriched.clone()));
+                *guard = Some((std::time::Instant::now(), Arc::clone(&enriched)));
             }
             enriched
         }
     };
     let active_groups = collect_active_encoder_groups(
         &state,
-        parsed.get("windows").and_then(Value::as_array).map(Vec::as_slice),
+        cached_val.get("windows").and_then(Value::as_array).map(Vec::as_slice),
     )
     .await;
-    if let Some(obj) = parsed.as_object_mut() {
-        obj.insert("activeGroups".to_string(), json!(active_groups));
+    let mut out = serde_json::Map::with_capacity(
+        cached_val.as_object().map_or(1, |m| m.len() + 1),
+    );
+    if let Some(obj) = cached_val.as_object() {
+        for (k, v) in obj {
+            if k == "activeGroups" {
+                continue;
+            }
+            out.insert(k.clone(), v.clone());
+        }
     }
-    Json(parsed)
+    out.insert("activeGroups".to_string(), json!(active_groups));
+    Json(Value::Object(out))
 }
 
 fn with_virtual_display_target(mut catalog: Value) -> Value {
@@ -643,7 +652,7 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         .targets_cache
         .lock()
         .ok()
-        .and_then(|guard| guard.as_ref().map(|(_, val)| val.clone()));
+        .and_then(|guard| guard.as_ref().map(|(_, val)| Arc::clone(val)));
     let active_groups = collect_active_encoder_groups(
         &state,
         cached_catalog
@@ -715,12 +724,17 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
     let conn_owner_key = format!("ws-{conn_id}");
     let mut held_ptt_key: Option<(String, String)> = None;
     let (mut ws_sink, mut ws_stream) = socket.split();
-    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Value>();
+    let (out_tx_raw, mut out_rx) = mpsc::unbounded_channel::<OutboundMessage>();
+    let out_tx = OutboundWsTx::new(out_tx_raw);
 
     let writer = tokio::spawn(async move {
-        while let Some(val) = out_rx.recv().await {
-            let Ok(text) = serde_json::to_string(&val) else {
-                continue;
+        while let Some(msg) = out_rx.recv().await {
+            let text = match msg {
+                OutboundMessage::Json(val) => match serde_json::to_string(&val) {
+                    Ok(s) => s,
+                    Err(_) => continue,
+                },
+                OutboundMessage::PreSerialized(raw) => raw.as_ref().to_string(),
             };
             if ws_sink.send(Message::Text(text.into())).await.is_err() {
                 break;
@@ -2246,7 +2260,7 @@ async fn sync_stage_bounds_to_active_streams(
         let mut encoder_updates: Vec<(
             crate::encoder_pool::EncoderKey,
             (f64, f64, f64, f64),
-            Option<(tokio::sync::mpsc::UnboundedSender<Value>, zterm_protocol::RemoteWindowTiledLayout)>,
+            Option<(OutboundWsTx, zterm_protocol::RemoteWindowTiledLayout)>,
         )> = Vec::new();
         {
             let mut guard = state.active_streams.lock().await;
@@ -2598,15 +2612,17 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         };
 
         if bbox_changed && !subscribers.is_empty() {
-            let expanding_msg = json!({
+            if let Ok(encoded) = serde_json::to_string(&json!({
                 "type": "remote-window-atlas-expanding",
                 "payload": {
                     "nextLayoutRev": next_layout_rev,
                     "nextAtlasBounds": { "x": rx, "y": ry, "w": rw, "h": rh },
                 }
-            });
-            for tx in &subscribers {
-                let _ = tx.send(expanding_msg.clone());
+            })) {
+                let raw: Arc<str> = Arc::from(encoded);
+                for tx in &subscribers {
+                    let _ = tx.send_pre_serialized(Arc::clone(&raw));
+                }
             }
         }
         if let Some(cap) = state.shared_encoders.lock().await.get(&enc_key).cloned() {
@@ -2614,16 +2630,18 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
             cap.force_keyframe();
         }
         if !subscribers.is_empty() {
-            let layout_msg = json!({
+            if let Ok(encoded) = serde_json::to_string(&json!({
                 "type": "remote-window-atlas-layout",
                 "payload": {
                     "layoutRev": next_layout_rev,
                     "atlasBounds": { "x": rx, "y": ry, "w": rw, "h": rh },
                     "tiledLayout": tl,
                 }
-            });
-            for tx in &subscribers {
-                let _ = tx.send(layout_msg.clone());
+            })) {
+                let raw: Arc<str> = Arc::from(encoded);
+                for tx in &subscribers {
+                    let _ = tx.send_pre_serialized(Arc::clone(&raw));
+                }
             }
         }
     }
@@ -2665,7 +2683,7 @@ fn record_clipboard_write(state: &AppState, sig: String) {
     *state.last_written_clipboard_change_count.lock().unwrap() = Some(cc);
 }
 fn send_clipboard_data(
-    tx: &mpsc::UnboundedSender<Value>,
+    tx: &OutboundWsTx,
     request_id: String,
     signature: String,
     text: Option<String>,
@@ -2803,7 +2821,7 @@ fn resolve_media_paste_target(
 }
 
 fn emit_remote_clipboard_paste_result(
-    out_tx: &mpsc::UnboundedSender<Value>,
+    out_tx: &OutboundWsTx,
     request_id: Option<&str>,
     ok: bool,
     message: Option<String>,

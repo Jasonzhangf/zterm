@@ -312,10 +312,39 @@ pub(crate) struct ActiveStagedSlot {
     pub h: f64,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) enum OutboundMessage {
+    Json(serde_json::Value),
+    PreSerialized(Arc<str>),
+}
+
+#[derive(Clone)]
+pub(crate) struct OutboundWsTx(tokio::sync::mpsc::UnboundedSender<OutboundMessage>);
+
+impl OutboundWsTx {
+    pub(crate) fn new(tx: tokio::sync::mpsc::UnboundedSender<OutboundMessage>) -> Self {
+        Self(tx)
+    }
+
+    pub(crate) fn send(
+        &self,
+        val: serde_json::Value,
+    ) -> Result<(), tokio::sync::mpsc::error::SendError<OutboundMessage>> {
+        self.0.send(OutboundMessage::Json(val))
+    }
+
+    pub(crate) fn send_pre_serialized(
+        &self,
+        raw: Arc<str>,
+    ) -> Result<(), tokio::sync::mpsc::error::SendError<OutboundMessage>> {
+        self.0.send(OutboundMessage::PreSerialized(raw))
+    }
+}
+
 pub(crate) struct AudioSubscriberEntry {
     pub epoch: u64,
     pub enabled: Arc<AtomicBool>,
-    pub out_tx: tokio::sync::mpsc::UnboundedSender<serde_json::Value>,
+    pub out_tx: OutboundWsTx,
 }
 
 pub(crate) type AudioSubscriberRegistry = Arc<std::sync::Mutex<HashMap<String, AudioSubscriberEntry>>>;
@@ -344,7 +373,7 @@ pub(crate) fn publish_audio_pcm_to_subscribers(
     if pcm.is_empty() {
         return;
     }
-    let targets: Vec<tokio::sync::mpsc::UnboundedSender<serde_json::Value>> = {
+    let targets: Vec<OutboundWsTx> = {
         let Ok(guard) = registry.lock() else { return; };
         guard
             .values()
@@ -356,21 +385,28 @@ pub(crate) fn publish_audio_pcm_to_subscribers(
         return;
     }
     use base64::Engine;
-    let mut le_bytes = Vec::with_capacity(pcm.len() * 2);
-    for &sample in pcm {
-        le_bytes.extend_from_slice(&sample.to_le_bytes());
-    }
-    let b64 = base64::engine::general_purpose::STANDARD.encode(&le_bytes);
-    let msg = serde_json::json!({
-        "type": "remote-audio-data",
-        "payload": {
-            "sampleRate": sample_rate.max(8000),
-            "channels": 1,
-            "dataBase64": b64,
+    #[cfg(target_endian = "little")]
+    let b64 = {
+        let bytes = unsafe {
+            std::slice::from_raw_parts(pcm.as_ptr().cast::<u8>(), std::mem::size_of_val(pcm))
+        };
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    };
+    #[cfg(not(target_endian = "little"))]
+    let b64 = {
+        let mut le_bytes = Vec::with_capacity(pcm.len() * 2);
+        for &sample in pcm {
+            le_bytes.extend_from_slice(&sample.to_le_bytes());
         }
-    });
+        base64::engine::general_purpose::STANDARD.encode(&le_bytes)
+    };
+    let encoded: Arc<str> = Arc::from(format!(
+        r#"{{"type":"remote-audio-data","payload":{{"sampleRate":{},"channels":1,"dataBase64":"{}"}}}}"#,
+        sample_rate.max(8000),
+        b64
+    ));
     for tx in targets {
-        let _ = tx.send(msg.clone());
+        let _ = tx.send_pre_serialized(Arc::clone(&encoded));
     }
 }
 
@@ -407,7 +443,7 @@ pub(crate) struct ActiveStreamOwner {
     pub video_paused: bool,
     pub demand: EncodingDemand,
     pub webrtc: Arc<WebRtcStreamSession>,
-    pub out_tx: tokio::sync::mpsc::UnboundedSender<serde_json::Value>,
+    pub out_tx: OutboundWsTx,
     pub remote_audio_enabled: Arc<AtomicBool>,
     pub _audio_subscription: AudioSubscriptionGuard,
     // Drop order is declaration order: per-stream app placements restore if any, then shared virtual display drops.
@@ -440,7 +476,7 @@ pub(crate) struct AppState {
     pub stage_release_gen: AtomicU64,
     pub last_written_clipboard_sig: std::sync::Mutex<Option<String>>,
     pub last_written_clipboard_change_count: std::sync::Mutex<Option<i64>>,
-    pub targets_cache: std::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>,
+    pub targets_cache: std::sync::Mutex<Option<(std::time::Instant, Arc<serde_json::Value>)>>,
     pub virtual_display_manager: crate::virtual_display::SharedVirtualDisplayManager,
     pub virtual_display_resize_gate: Mutex<()>,
     pub input: InputExecutor,
@@ -756,17 +792,33 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
         );
         return;
     }
-    let captures = state.shared_encoders.lock().await.clone();
-    for (key, cap) in &captures {
-        if let Some(&(lan_count, _)) = lan_meta_by_key.get(key) {
-            cap.set_lan_subscribers(lan_count);
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let atlas_captures: Vec<(EncoderKey, Arc<CaptureVtSession>)> = {
+        let captures = state.shared_encoders.lock().await;
+        let mut atlas = Vec::new();
+        for (key, cap) in captures.iter() {
+            if let Some(&(lan_count, _)) = lan_meta_by_key.get(key) {
+                cap.set_lan_subscribers(lan_count);
+            }
+            if key.target_pid == crate::workspace_atlas::ATLAS_PID {
+                atlas.push((*key, Arc::clone(cap)));
+            }
+        }
+        atlas
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let captures = state.shared_encoders.lock().await;
+        for (key, cap) in captures.iter() {
+            if let Some(&(lan_count, _)) = lan_meta_by_key.get(key) {
+                cap.set_lan_subscribers(lan_count);
+            }
         }
     }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    {
+    if !atlas_captures.is_empty() {
         let owners = state.active_streams.lock().await;
-        for (key, cap) in captures {
-            if key.target_pid != crate::workspace_atlas::ATLAS_PID { continue; }
+        for (key, cap) in atlas_captures {
             let mut windows = owners.values()
                 .filter(|s| s.encoder_key == key && !s.video_paused)
                 .map(|s| s.focused_window_id);
@@ -1139,8 +1191,12 @@ mod tests {
     #[test]
     fn audio_subscribers_receive_pcm_only_when_enabled_and_cleanup_by_epoch() {
         let registry: AudioSubscriberRegistry = Arc::new(std::sync::Mutex::new(HashMap::new()));
-        let (tx_on, mut rx_on) = tokio::sync::mpsc::unbounded_channel();
-        let (tx_off, mut rx_off) = tokio::sync::mpsc::unbounded_channel();
+        let (tx_on_raw, mut rx_on) = tokio::sync::mpsc::unbounded_channel();
+        let (tx_on2_raw, mut rx_on2) = tokio::sync::mpsc::unbounded_channel();
+        let (tx_off_raw, mut rx_off) = tokio::sync::mpsc::unbounded_channel();
+        let tx_on = OutboundWsTx::new(tx_on_raw);
+        let tx_on2 = OutboundWsTx::new(tx_on2_raw);
+        let tx_off = OutboundWsTx::new(tx_off_raw);
         let enabled_on = Arc::new(AtomicBool::new(true));
         let enabled_off = Arc::new(AtomicBool::new(false));
         {
@@ -1149,6 +1205,11 @@ mod tests {
                 epoch: 1,
                 enabled: Arc::clone(&enabled_on),
                 out_tx: tx_on,
+            });
+            guard.insert("s-on2".to_string(), AudioSubscriberEntry {
+                epoch: 1,
+                enabled: Arc::clone(&enabled_on),
+                out_tx: tx_on2,
             });
             guard.insert("s-off".to_string(), AudioSubscriberEntry {
                 epoch: 2,
@@ -1162,18 +1223,27 @@ mod tests {
             registry: Arc::clone(&registry),
         };
         publish_audio_pcm_to_subscribers(&registry, &[1000, -1000], 24_000);
-        let msg = rx_on.try_recv().expect("enabled subscriber receives audio");
+        let (raw1, raw2) = match (
+            rx_on.try_recv().expect("enabled subscriber 1 receives audio"),
+            rx_on2.try_recv().expect("enabled subscriber 2 receives audio"),
+        ) {
+            (OutboundMessage::PreSerialized(a), OutboundMessage::PreSerialized(b)) => (a, b),
+            _ => panic!("expected PreSerialized audio broadcast"),
+        };
+        assert!(Arc::ptr_eq(&raw1, &raw2), "audio fan-out must share identical Arc<str>");
+        let msg: serde_json::Value = serde_json::from_str(&raw1).expect("valid audio json");
         assert_eq!(msg["type"], "remote-audio-data");
         assert_eq!(msg["payload"]["sampleRate"], 24_000);
+        assert_eq!(msg["payload"]["channels"], 1);
         assert!(rx_off.try_recv().is_err());
 
         // Replace s-on with epoch 3: dropping old guard(epoch=1) must keep epoch=3 intact.
         {
-            let (tx_new, _) = tokio::sync::mpsc::unbounded_channel();
+            let (tx_new_raw, _) = tokio::sync::mpsc::unbounded_channel();
             registry.lock().unwrap().insert("s-on".to_string(), AudioSubscriberEntry {
                 epoch: 3,
                 enabled: Arc::new(AtomicBool::new(true)),
-                out_tx: tx_new,
+                out_tx: OutboundWsTx::new(tx_new_raw),
             });
         }
         drop(guard_on);

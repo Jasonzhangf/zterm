@@ -107,6 +107,7 @@ struct PtySessionState {
     parser: vt100::Parser,
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
+    cached_snapshot: Option<(u64, Arc<BufferSnapshot>)>,
 }
 
 pub struct PtyManager {
@@ -458,6 +459,7 @@ impl PtyManager {
             parser: vt100::Parser::new(rows.max(4), cols.max(20), 1000),
             master: pair.master,
             writer,
+            cached_snapshot: None,
         };
         guard.insert(name.to_string(), state);
         drop(guard);
@@ -540,14 +542,23 @@ impl PtyManager {
             .map(|s| s.name.clone())
     }
 
-    pub fn snapshot(&self, name: &str, max_lines: Option<usize>) -> Option<(String, BufferSnapshot)> {
+    pub fn snapshot(&self, name: &str, max_lines: Option<usize>) -> Option<(String, Arc<BufferSnapshot>)> {
         if let Some(ref tmux) = self.tmux {
-            return tmux.snapshot(name, max_lines);
+            return tmux.snapshot(name, max_lines).map(|(sid, snap)| (sid, Arc::new(snap)));
         }
-        let guard = self.sessions.lock().unwrap();
-        guard
-            .get(name)
-            .map(|s| (s.stable_id.clone(), screen_to_snapshot(s, max_lines)))
+        let mut guard = self.sessions.lock().unwrap();
+        let s = guard.get_mut(name)?;
+        if max_lines.is_none() {
+            if let Some((rev, ref cached)) = s.cached_snapshot {
+                if rev == s.revision {
+                    return Some((s.stable_id.clone(), Arc::clone(cached)));
+                }
+            }
+            let snap = Arc::new(screen_to_snapshot(s, None));
+            s.cached_snapshot = Some((s.revision, Arc::clone(&snap)));
+            return Some((s.stable_id.clone(), snap));
+        }
+        Some((s.stable_id.clone(), Arc::new(screen_to_snapshot(s, max_lines))))
     }
 
     pub fn write_input(&self, name: &str, data: &[u8]) -> Result<()> {
@@ -663,5 +674,35 @@ mod tests {
         );
         let expired = collect_expired_sessions(&leases, 1_500);
         assert_eq!(expired, vec!["expired".to_string()]);
+    }
+
+    #[test]
+    fn snapshot_cache_reuses_arc_when_revision_is_unchanged() {
+        let pty = PtyManager::new().expect("pty");
+        if pty.tmux.is_some() {
+            return;
+        }
+        let pair = native_pty_system()
+            .openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })
+            .expect("openpty");
+        let writer = pair.master.take_writer().expect("writer");
+        let state = PtySessionState {
+            name: "cache-test".to_string(),
+            stable_id: make_stable_id("cache-test"),
+            cols: 80,
+            rows: 24,
+            revision: 7,
+            parser: vt100::Parser::new(24, 80, 100),
+            master: pair.master,
+            writer,
+            cached_snapshot: None,
+        };
+        pty.sessions.lock().unwrap().insert("cache-test".to_string(), state);
+        let (_, snap1) = pty.snapshot("cache-test", None).expect("snap1");
+        let (_, snap2) = pty.snapshot("cache-test", None).expect("snap2");
+        assert!(Arc::ptr_eq(&snap1, &snap2), "same revision must reuse Arc<BufferSnapshot>");
+        pty.sessions.lock().unwrap().get_mut("cache-test").unwrap().revision = 8;
+        let (_, snap3) = pty.snapshot("cache-test", None).expect("snap3");
+        assert!(!Arc::ptr_eq(&snap1, &snap3), "bumped revision must refresh snapshot");
     }
 }

@@ -9,7 +9,7 @@ pub mod windows_capture_policy;
 mod atlas_budget;
 pub use virtual_display::{VirtualDisplay, VirtualDisplayBounds};
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use std::collections::VecDeque;
 #[cfg(target_os = "macos")]
 use std::ffi::{c_void, CStr};
@@ -802,6 +802,131 @@ extern "C" fn on_audio_trampoline(ctx: *mut c_void, ptr: *const i16, len: usize,
     }
 }
 
+fn publish_encoded_frame(state: &CallbackState, frame: EncodedFrame) {
+    let is_keyframe = frame.is_keyframe;
+    let mut cached = state.last_keyframe.lock().unwrap();
+    if state.slot.while_open(|| ()).is_none() {
+        return;
+    }
+    state.last_encoded_frame_ms.store(unix_now_ms(), Ordering::Release);
+    state.pending_keyframe_since_ms.store(0, Ordering::Release);
+    if is_keyframe {
+        *cached = Some(frame.clone());
+    }
+    let subs = state.subscribers.lock().unwrap();
+    if subs.is_empty() {
+        state.slot.push(frame);
+    } else {
+        for sub in subs.iter() {
+            sub.push(frame.clone());
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn zterm_vt_frame_buf_alloc(capacity: usize, out_ptr: *mut *mut u8) -> *mut c_void {
+    if capacity == 0 || out_ptr.is_null() {
+        return std::ptr::null_mut();
+    }
+    let mut buf = Box::new(BytesMut::with_capacity(capacity));
+    let ptr = buf.as_mut_ptr();
+    unsafe {
+        *out_ptr = ptr;
+    }
+    Box::into_raw(buf).cast::<c_void>()
+}
+
+#[no_mangle]
+pub extern "C" fn zterm_vt_frame_buf_abort(buf_handle: *mut c_void) {
+    if buf_handle.is_null() {
+        return;
+    }
+    unsafe {
+        drop(Box::from_raw(buf_handle.cast::<BytesMut>()));
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn zterm_vt_frame_buf_commit(
+    ctx: *mut c_void,
+    buf_handle: *mut c_void,
+    len: usize,
+    pts_us: i64,
+    is_keyframe: bool,
+    width: u32,
+    height: u32,
+) {
+    if buf_handle.is_null() {
+        return;
+    }
+    let mut buf = unsafe { Box::from_raw(buf_handle.cast::<BytesMut>()) };
+    if ctx.is_null() || len == 0 || len > buf.capacity() {
+        return;
+    }
+    unsafe {
+        buf.set_len(len);
+    }
+    let frame = EncodedFrame {
+        data: buf.freeze(),
+        pts_us,
+        is_keyframe,
+        width,
+        height,
+    };
+    let state = unsafe { &*(ctx as *const CallbackState) };
+    publish_encoded_frame(state, frame);
+}
+
+#[cfg(test)]
+mod frame_buf_ffi_tests {
+    use super::*;
+
+    #[test]
+    fn frame_buf_ffi_transfers_ownership_without_copy_and_shares_on_clone() {
+        let slot1 = LatestFrameSlot::new();
+        let slot2 = LatestFrameSlot::new();
+        let state = CallbackState {
+            slot: Arc::clone(&slot1),
+            subscribers: Arc::new(Mutex::new(vec![Arc::clone(&slot1), Arc::clone(&slot2)])),
+            last_keyframe: Mutex::new(None),
+            last_error: Mutex::new(None),
+            on_audio: None,
+            last_encoded_frame_ms: AtomicU64::new(0),
+            pending_keyframe_since_ms: AtomicU64::new(0),
+        };
+        let payload = b"\x00\x00\x00\x01\x65hello-zero-copy";
+        let mut write_ptr: *mut u8 = std::ptr::null_mut();
+        let handle = zterm_vt_frame_buf_alloc(payload.len() + 8, &mut write_ptr);
+        assert!(!handle.is_null());
+        assert!(!write_ptr.is_null());
+        let expected_ptr = write_ptr as usize;
+        unsafe {
+            std::ptr::copy_nonoverlapping(payload.as_ptr(), write_ptr, payload.len());
+        }
+        zterm_vt_frame_buf_commit(
+            (&state as *const CallbackState).cast_mut().cast::<c_void>(),
+            handle,
+            payload.len(),
+            123_456,
+            true,
+            1920,
+            1080,
+        );
+        let f1 = slot1.take_blocking(|| panic!("expected frame")).unwrap();
+        let f2 = slot2.take_blocking(|| panic!("expected frame")).unwrap();
+        assert_eq!(f1.data.as_ptr() as usize, expected_ptr);
+        assert_eq!(f2.data.as_ptr() as usize, expected_ptr);
+        assert_eq!(&f1.data[..], payload);
+        assert_eq!(state.last_keyframe.lock().unwrap().as_ref().unwrap().data.as_ptr() as usize, expected_ptr);
+
+        // Abort path safely drops without publishing.
+        let abort_handle = zterm_vt_frame_buf_alloc(16, &mut write_ptr);
+        assert!(!abort_handle.is_null());
+        zterm_vt_frame_buf_abort(abort_handle);
+        assert!(zterm_vt_frame_buf_alloc(0, &mut write_ptr).is_null());
+    }
+}
+
 extern "C" fn on_nalu_trampoline(
     ctx: *mut c_void,
     ptr: *const u8,
@@ -823,21 +948,7 @@ extern "C" fn on_nalu_trampoline(
         width,
         height,
     };
-    let mut cached = state.last_keyframe.lock().unwrap();
-    if state.slot.while_open(|| ()).is_none() { return; }
-    state.last_encoded_frame_ms.store(unix_now_ms(), Ordering::Release);
-    state.pending_keyframe_since_ms.store(0, Ordering::Release);
-    if is_keyframe {
-        *cached = Some(frame.clone());
-    }
-    let subs = state.subscribers.lock().unwrap();
-    if subs.is_empty() {
-        state.slot.push(frame);
-    } else {
-        for sub in subs.iter() {
-            sub.push(frame.clone());
-        }
-    }
+    publish_encoded_frame(state, frame);
 }
 
 extern "C" fn on_error_trampoline(ctx: *mut c_void, err: *const c_char, source_stopped: bool) {

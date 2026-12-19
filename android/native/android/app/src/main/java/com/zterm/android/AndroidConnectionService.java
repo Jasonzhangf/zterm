@@ -91,8 +91,8 @@ public class AndroidConnectionService extends Service {
     private static final long HEARTBEAT_INTERVAL_MS = 10_000L;
     private static final long HEARTBEAT_BACKGROUND_INTERVAL_MS = 25_000L;
     private static final long HEARTBEAT_WAKELOCK_LEASE_MS = 3_500L;
-    private static final long FOREGROUND_RESUME_SILENCE_MS = 5_000L;
-    private static final long FOREGROUND_RESUME_PROBE_TIMEOUT_MS = 1_500L;
+    private static final long FOREGROUND_RESUME_SILENCE_MS = 2_000L;
+    private static final long FOREGROUND_RESUME_PROBE_TIMEOUT_MS = 1_000L;
     private static final long ROUTE_PROBE_FOREGROUND_INTERVAL_MS = 45_000L;
     private static final long ROUTE_PROBE_BACKGROUND_INTERVAL_MS = 120_000L;
     private static final long STANDBY_REPLY_TIMEOUT_MS = 3_000L;

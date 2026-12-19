@@ -17,6 +17,68 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
+#[derive(Debug, Clone)]
+pub(crate) enum RelaySignalPayload {
+    Value(Value),
+    RawJson(Arc<str>),
+}
+
+impl From<Value> for RelaySignalPayload {
+    fn from(v: Value) -> Self {
+        Self::Value(v)
+    }
+}
+
+fn format_relay_signal_envelope(peer_id: &str, msg: RelaySignalPayload) -> String {
+    let peer_json = serde_json::to_string(peer_id).unwrap_or_else(|_| "\"\"".to_string());
+    match msg {
+        RelaySignalPayload::RawJson(raw) => {
+            let mut out = String::with_capacity(peer_json.len() + raw.len() + 48);
+            out.push_str(r#"{"type":"relay-signal","peerId":"#);
+            out.push_str(&peer_json);
+            out.push_str(r#","message":"#);
+            out.push_str(&raw);
+            out.push('}');
+            out
+        }
+        RelaySignalPayload::Value(val) => {
+            json!({
+                "type": "relay-signal",
+                "peerId": peer_id,
+                "message": val,
+            })
+            .to_string()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct RelayReconnectBackoffRule {
+    min_attempt: u32,
+    max_attempt_excl: u32,
+    delay_ms: u64,
+}
+
+// consecutive disconnect attempts -> reconnect delay (ms)
+// @table:decisions object=RelayBinding module=daemon_lite
+const RELAY_RECONNECT_BACKOFF_RULES: &[RelayReconnectBackoffRule] = &[
+    RelayReconnectBackoffRule { min_attempt: 0, max_attempt_excl: 1, delay_ms: 500 },
+    RelayReconnectBackoffRule { min_attempt: 1, max_attempt_excl: 2, delay_ms: 1_000 },
+    RelayReconnectBackoffRule { min_attempt: 2, max_attempt_excl: 3, delay_ms: 2_000 },
+    RelayReconnectBackoffRule { min_attempt: 3, max_attempt_excl: u32::MAX, delay_ms: 3_000 },
+];
+
+fn resolve_relay_reconnect_delay_ms(attempt: u32) -> u64 {
+    table_engine::decide(
+        RELAY_RECONNECT_BACKOFF_RULES,
+        table_engine::Mode::Unique,
+        |row| attempt >= row.min_attempt && attempt < row.max_attempt_excl,
+        |row| Ok(row.delay_ms),
+    )
+    .map(|plan| plan[0])
+    .unwrap_or(3_000)
+}
+
 fn normalize_relay_base(raw: &str) -> String {
     let trimmed = raw.trim().trim_end_matches('/');
     format!("{trimmed}/")
@@ -238,13 +300,16 @@ pub async fn run_relay_loop(
     let base = normalize_relay_base(&relay.relay_url);
     println!("traversal relay: {base} (host={})", relay.host_id);
 
+    let mut reconnect_attempt: u32 = 0;
     loop {
         let tokens = match login_relay(&base, &relay.username, &relay.password).await {
             Ok(t) => t,
             Err(err) => {
                 eprintln!("relay login error: {err}");
                 public_v1.set_relay_connected(false);
-                tokio::time::sleep(Duration::from_secs(3)).await;
+                let delay = resolve_relay_reconnect_delay_ms(reconnect_attempt);
+                reconnect_attempt = reconnect_attempt.saturating_add(1);
+                tokio::time::sleep(Duration::from_millis(delay)).await;
                 continue;
             }
         };
@@ -285,7 +350,7 @@ pub async fn run_relay_loop(
         };
 
         let (mut write, mut read) = ws_stream.split();
-        let (signal_out_tx, mut signal_out_rx) = mpsc::channel::<(String, Value)>(256);
+        let (signal_out_tx, mut signal_out_rx) = mpsc::channel::<(String, RelaySignalPayload)>(256);
         let relay_stun_host = url::Url::parse(&base)
             .ok()
             .and_then(|u| u.host_str().map(|h| format!("{h}:3479")));
@@ -300,22 +365,25 @@ pub async fn run_relay_loop(
             signal_out_tx.clone(),
         );
         let mut ws_relay_peers: HashMap<String, mpsc::Sender<Value>> = HashMap::new();
+        let mut ping_tick = tokio::time::interval(Duration::from_secs(15));
         let mut publish_tick = tokio::time::interval(Duration::from_secs(30));
         let mut last_rx = tokio::time::Instant::now();
-        const RELAY_RX_TIMEOUT: Duration = Duration::from_secs(75);
+        const RELAY_RX_TIMEOUT: Duration = Duration::from_secs(35);
 
         loop {
             tokio::select! {
-                _ = publish_tick.tick() => {
+                _ = ping_tick.tick() => {
                     if last_rx.elapsed() > RELAY_RX_TIMEOUT {
-                        eprintln!("relay ws heartbeat timeout (>75s without pong/rx), reconnecting...");
-                        break;
-                    }
-                    let update = build_directory_update(&cfg, &pty, &public_v1, &media).await;
-                    if write.send(Message::Text(update.to_string())).await.is_err() {
+                        eprintln!("relay ws heartbeat timeout (>35s without pong/rx), reconnecting...");
                         break;
                     }
                     if write.send(Message::Ping(vec![])).await.is_err() {
+                        break;
+                    }
+                }
+                _ = publish_tick.tick() => {
+                    let update = build_directory_update(&cfg, &pty, &public_v1, &media).await;
+                    if write.send(Message::Text(update.to_string())).await.is_err() {
                         break;
                     }
                 }
@@ -326,12 +394,8 @@ pub async fn run_relay_loop(
                     }
                 }
                 Some((peer_id, msg)) = signal_out_rx.recv() => {
-                    let env = json!({
-                        "type": "relay-signal",
-                        "peerId": peer_id,
-                        "message": msg,
-                    });
-                    if write.send(Message::Text(env.to_string())).await.is_err() {
+                    let env = format_relay_signal_envelope(&peer_id, msg);
+                    if write.send(Message::Text(env)).await.is_err() {
                         break;
                     }
                 }
@@ -342,6 +406,7 @@ pub async fn run_relay_loop(
                             if let Ok(parsed) = serde_json::from_str::<Value>(&text) {
                                 match parsed.get("type").and_then(|v| v.as_str()).unwrap_or("") {
                                     "relay-ready" => {
+                                        reconnect_attempt = 0;
                                         println!("traversal relay host online: {}", relay.host_id);
                                         public_v1.set_relay_connected(true);
                                         let update = build_directory_update(&cfg, &pty, &public_v1, &media).await;
@@ -405,8 +470,10 @@ pub async fn run_relay_loop(
         }
 
         public_v1.set_relay_connected(false);
-        eprintln!("relay ws disconnected, reconnecting in 2s...");
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        let delay = resolve_relay_reconnect_delay_ms(reconnect_attempt);
+        reconnect_attempt = reconnect_attempt.saturating_add(1);
+        eprintln!("relay ws disconnected, reconnecting in {delay}ms...");
+        tokio::time::sleep(Duration::from_millis(delay)).await;
     }
 }
 
@@ -444,5 +511,24 @@ mod tests {
         assert_eq!(serialized["metadata"]["storageKind"], "nas");
         assert_eq!(serialized["metadata"]["defaultStorageRoot"], "/tmp/zfsv3/nvme11/data/zterm-hub");
         assert_eq!(serialized["metadata"]["shareSubdir"], "share");
+    }
+
+    #[test]
+    fn relay_raw_json_envelope_matches_value_envelope_and_backoff_table_steps() {
+        let raw_msg: Arc<str> = Arc::from(r#"{"type":"mux-pong","payload":{"sentAt":42}}"#);
+        let env_raw = format_relay_signal_envelope("peer-\"1\"", RelaySignalPayload::RawJson(raw_msg));
+        let parsed_raw: Value = serde_json::from_str(&env_raw).expect("valid raw envelope json");
+        let env_val = format_relay_signal_envelope(
+            "peer-\"1\"",
+            RelaySignalPayload::Value(json!({"type":"mux-pong","payload":{"sentAt":42}})),
+        );
+        let parsed_val: Value = serde_json::from_str(&env_val).expect("valid value envelope json");
+        assert_eq!(parsed_raw, parsed_val);
+
+        assert_eq!(resolve_relay_reconnect_delay_ms(0), 500);
+        assert_eq!(resolve_relay_reconnect_delay_ms(1), 1_000);
+        assert_eq!(resolve_relay_reconnect_delay_ms(2), 2_000);
+        assert_eq!(resolve_relay_reconnect_delay_ms(3), 3_000);
+        assert_eq!(resolve_relay_reconnect_delay_ms(10), 3_000);
     }
 }

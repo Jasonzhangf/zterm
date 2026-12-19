@@ -12,6 +12,7 @@ import { subscribeNativeForegroundResume, subscribeNativeNetworkChange } from '.
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
   reduceRemoteWindowRecoveryDecision,
+  resolveRemoteWindowLivenessProbeDelayMs,
 } from './remote-window-recovery-state';
 
 export interface UseRemoteWindowAutoReconnectOptions {
@@ -179,7 +180,7 @@ export function useRemoteWindowAutoReconnect({
       if (isErrorOrWaiting) {
         resumeFailedTarget('foreground-resume');
       } else {
-        scheduleActiveStreamLivenessCheck(800);
+        scheduleActiveStreamLivenessCheck(resolveRemoteWindowLivenessProbeDelayMs('foreground-resume'));
       }
     };
     if (returning) handleForegroundResume();
@@ -302,8 +303,25 @@ export function useRemoteWindowAutoReconnect({
 
   useEffect(() => {
     const handleNetworkChange = () => {
+      const folded = applyNetworkRouteEvent(
+        routeMemoryRef.current,
+        { type: 'NETWORK_CHANGED', reason: 'network-change' },
+        { nowMs: Date.now() },
+      );
+      if (folded.plan) {
+        routeMemoryRef.current = folded.memory;
+      }
+      if (
+        folded.plan?.restartStream
+        && state.phase === 'targetLocked'
+        && state.streamStatus === 'streaming'
+        && !autoReconnectSuppressed
+      ) {
+        handleRetryFailedStream(false, deriveIceTransportPolicy(routeMemoryRef.current));
+        return;
+      }
       resumeFailedTarget('online');
-      scheduleActiveStreamLivenessCheck(1_500);
+      scheduleActiveStreamLivenessCheck(resolveRemoteWindowLivenessProbeDelayMs('network-change'));
     };
     window.addEventListener('online', handleNetworkChange);
     const unsubscribeNativeNetwork = subscribeNativeNetworkChange(handleNetworkChange);
@@ -312,7 +330,7 @@ export function useRemoteWindowAutoReconnect({
       unsubscribeNativeNetwork();
       clearLivenessProbeTimer();
     };
-  }, [clearLivenessProbeTimer, resumeFailedTarget, scheduleActiveStreamLivenessCheck]);
+  }, [autoReconnectSuppressed, clearLivenessProbeTimer, handleRetryFailedStream, resumeFailedTarget, scheduleActiveStreamLivenessCheck, state]);
 
   // Reveal the manual action once automatic attempts are exhausted.
   const silentRetryActive = isErrorOrWaiting && !retryExhausted;

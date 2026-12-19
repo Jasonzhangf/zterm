@@ -196,14 +196,14 @@ describe('remote-window-semantics', () => {
         'candidate:2 1 udp 2122194687 192.168.100.86 50101 typ host',
         '192.168.99.120',
       ),
-    ).toEqual({ tier: 'other-lan', delayMs: 120, ip: '192.168.100.86' });
+    ).toEqual({ tier: 'other-lan', delayMs: 60, ip: '192.168.100.86' });
 
     expect(
       classifyIceCandidateDirectTier(
         'candidate:3 1 udp 1900000000 100.86.84.63 52272 typ host',
         '192.168.99.120',
       ),
-    ).toEqual({ tier: 'tailscale', delayMs: 100, ip: '100.86.84.63' });
+    ).toEqual({ tier: 'tailscale', delayMs: 50, ip: '100.86.84.63' });
 
     expect(
       classifyIceCandidateDirectTier(
@@ -217,13 +217,13 @@ describe('remote-window-semantics', () => {
         'candidate:4 1 udp 1686052607 183.23.150.225 52615 typ srflx raddr 0.0.0.0 rport 52615',
         '192.168.99.120',
       ),
-    ).toEqual({ tier: 'srflx', delayMs: 140, ip: '183.23.150.225' });
+    ).toEqual({ tier: 'srflx', delayMs: 80, ip: '183.23.150.225' });
 
     expect(
       classifyIceCandidateDirectTier(
         'candidate:5 1 udp 41885439 159.75.134.56 54321 typ relay',
         '192.168.99.120',
       ),
-    ).toEqual({ tier: 'relay', delayMs: 1200, ip: '159.75.134.56' });
+    ).toEqual({ tier: 'relay', delayMs: 900, ip: '159.75.134.56' });
   });
 });

@@ -1709,40 +1709,99 @@ private let vtOutputCallback: VTCompressionOutputCallback = { refcon, _, status,
     guard let dataBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
 
     let isKeyframe = isSampleBufferKeyframe(sampleBuffer)
-    var annexB = Data()
+    var totalLen = 0
+    var dataPtr: UnsafeMutablePointer<CChar>?
+    guard CMBlockBufferGetDataPointer(dataBuffer, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &totalLen, dataPointerOut: &dataPtr) == kCMBlockBufferNoErr,
+          let rawPtr = dataPtr else { return }
 
-    if isKeyframe, let fmt = CMSampleBufferGetFormatDescription(sampleBuffer) {
+    // Pass 1 (zero heap allocation): compute exact Annex-B byte length.
+    var paramSetCount = 0
+    var totalAnnexBBytes = 0
+    let fmt = isKeyframe ? CMSampleBufferGetFormatDescription(sampleBuffer) : nil
+    if let fmt = fmt {
         if ctx.useHevc {
-            var count = 0
-            CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(fmt, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil, parameterSetCountOut: &count, nalUnitHeaderLengthOut: nil)
-            for idx in 0..<count {
-                var ptr: UnsafePointer<UInt8>?
+            CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(fmt, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil, parameterSetCountOut: &paramSetCount, nalUnitHeaderLengthOut: nil)
+            for idx in 0..<paramSetCount {
                 var size = 0
-                if CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(fmt, parameterSetIndex: idx, parameterSetPointerOut: &ptr, parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
-                   let ptr = ptr, size > 0 {
-                    annexB.append(contentsOf: annexBStartCode)
-                    annexB.append(ptr, count: size)
+                if CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(fmt, parameterSetIndex: idx, parameterSetPointerOut: nil, parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
+                   size > 0 {
+                    totalAnnexBBytes += annexBStartCode.count + size
                 }
             }
         } else {
-            var count = 0
-            CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fmt, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil, parameterSetCountOut: &count, nalUnitHeaderLengthOut: nil)
-            for idx in 0..<count {
-                var ptr: UnsafePointer<UInt8>?
+            CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fmt, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil, parameterSetCountOut: &paramSetCount, nalUnitHeaderLengthOut: nil)
+            for idx in 0..<paramSetCount {
                 var size = 0
-                if CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fmt, parameterSetIndex: idx, parameterSetPointerOut: &ptr, parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
-                   let ptr = ptr, size > 0 {
-                    annexB.append(contentsOf: annexBStartCode)
-                    annexB.append(ptr, count: size)
+                if CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fmt, parameterSetIndex: idx, parameterSetPointerOut: nil, parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
+                   size > 0 {
+                    totalAnnexBBytes += annexBStartCode.count + size
                 }
             }
         }
     }
 
-    var totalLen = 0
-    var dataPtr: UnsafeMutablePointer<CChar>?
-    guard CMBlockBufferGetDataPointer(dataBuffer, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &totalLen, dataPointerOut: &dataPtr) == kCMBlockBufferNoErr,
-          let rawPtr = dataPtr else { return }
+    var scanOffset = 0
+    while scanOffset + 4 <= totalLen {
+        var naluLen: UInt32 = 0
+        memcpy(&naluLen, rawPtr.advanced(by: scanOffset), 4)
+        naluLen = CFSwapInt32BigToHost(naluLen)
+        scanOffset += 4
+        if Int(naluLen) <= 0 || scanOffset + Int(naluLen) > totalLen {
+            break
+        }
+        totalAnnexBBytes += annexBStartCode.count + Int(naluLen)
+        scanOffset += Int(naluLen)
+    }
+
+    guard totalAnnexBBytes > 0 else { return }
+
+    // Allocate Rust-owned BytesMut once and write Annex-B directly into it (zero extra Swift Data or Rust copy).
+    var writePtr: UnsafeMutablePointer<UInt8>? = nil
+    guard let bufHandle = zterm_vt_frame_buf_alloc(totalAnnexBBytes, &writePtr),
+          let dst = writePtr else {
+        return
+    }
+
+    var writeOffset = 0
+    @inline(__always) func appendBytes(_ src: UnsafeRawPointer, _ count: Int) {
+        if count > 0 && writeOffset + count <= totalAnnexBBytes {
+            memcpy(dst.advanced(by: writeOffset), src, count)
+            writeOffset += count
+        }
+    }
+    @inline(__always) func appendStartCode() {
+        if writeOffset + 4 <= totalAnnexBBytes {
+            dst[writeOffset] = 0
+            dst[writeOffset + 1] = 0
+            dst[writeOffset + 2] = 0
+            dst[writeOffset + 3] = 1
+            writeOffset += 4
+        }
+    }
+
+    if let fmt = fmt {
+        if ctx.useHevc {
+            for idx in 0..<paramSetCount {
+                var ptr: UnsafePointer<UInt8>?
+                var size = 0
+                if CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(fmt, parameterSetIndex: idx, parameterSetPointerOut: &ptr, parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
+                   let ptr = ptr, size > 0 {
+                    appendStartCode()
+                    appendBytes(ptr, size)
+                }
+            }
+        } else {
+            for idx in 0..<paramSetCount {
+                var ptr: UnsafePointer<UInt8>?
+                var size = 0
+                if CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fmt, parameterSetIndex: idx, parameterSetPointerOut: &ptr, parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
+                   let ptr = ptr, size > 0 {
+                    appendStartCode()
+                    appendBytes(ptr, size)
+                }
+            }
+        }
+    }
 
     var offset = 0
     while offset + 4 <= totalLen {
@@ -1753,9 +1812,14 @@ private let vtOutputCallback: VTCompressionOutputCallback = { refcon, _, status,
         if Int(naluLen) <= 0 || offset + Int(naluLen) > totalLen {
             break
         }
-        annexB.append(contentsOf: annexBStartCode)
-        annexB.append(UnsafeRawPointer(rawPtr.advanced(by: offset)).assumingMemoryBound(to: UInt8.self), count: Int(naluLen))
+        appendStartCode()
+        appendBytes(rawPtr.advanced(by: offset), Int(naluLen))
         offset += Int(naluLen)
+    }
+
+    guard writeOffset > 0 else {
+        zterm_vt_frame_buf_abort(bufHandle)
+        return
     }
 
     let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
@@ -1763,12 +1827,8 @@ private let vtOutputCallback: VTCompressionOutputCallback = { refcon, _, status,
     let w = ctx.width
     let h = ctx.height
 
-    annexB.withUnsafeBytes { buf in
-        if let base = buf.bindMemory(to: UInt8.self).baseAddress, buf.count > 0 {
-            ctx.onNalu(ctx.ctx, base, buf.count, ptsUs, isKeyframe, w, h)
-            if !ctx.tiles.isEmpty && isKeyframe { ctx.finishAtlasStartup() }
-        }
-    }
+    zterm_vt_frame_buf_commit(ctx.ctx, bufHandle, writeOffset, ptsUs, isKeyframe, w, h)
+    if !ctx.tiles.isEmpty && isKeyframe { ctx.finishAtlasStartup() }
 }
 
 @_cdecl("zterm_vt_start")

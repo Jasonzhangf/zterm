@@ -48,7 +48,7 @@ impl TransferManager {
                 })
                 .to_string()
             };
-            OutboundFrame { bulk: false, text }
+            OutboundFrame::new(false, text)
         };
         let build_pasted_msg = |req_id: Option<&str>, fp: String, b: u64| -> Value {
             let mut payload = json!({ "filePath": fp, "bytes": b });
@@ -103,23 +103,23 @@ impl TransferManager {
                         }
                     };
                     let frame = if let Some(ref cid) = cid_owned {
-                        OutboundFrame {
-                            bulk: false,
-                            text: json!({
+                        OutboundFrame::new(
+                            false,
+                            json!({
                                 "type": "mux-channel-message",
                                 "payload": { "channelId": cid, "message": reply }
                             })
                             .to_string(),
-                        }
+                        )
                     } else {
-                        OutboundFrame {
-                            bulk: false,
-                            text: json!({
+                        OutboundFrame::new(
+                            false,
+                            json!({
                                 "type": "mux-target-message",
                                 "payload": { "message": reply }
                             })
                             .to_string(),
-                        }
+                        )
                     };
                     let _ = out_tx.send(frame).await;
                 });
@@ -162,7 +162,7 @@ impl TransferManager {
                 })
                 .to_string()
             };
-            OutboundFrame { bulk, text }
+            OutboundFrame::new(bulk, text)
         };
 
         match inner_type {
@@ -761,7 +761,7 @@ impl TransferManager {
                             })
                             .to_string()
                         };
-                        OutboundFrame { bulk, text }
+                        OutboundFrame::new(bulk, text)
                     };
 
                     let transfer = async {
@@ -959,7 +959,7 @@ impl TransferManager {
             })
             .to_string()
         };
-        vec![OutboundFrame { bulk: false, text }]
+        vec![OutboundFrame::new(false, text)]
     }
 }
 

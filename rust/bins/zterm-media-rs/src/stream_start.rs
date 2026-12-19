@@ -746,9 +746,55 @@ mod source_tests {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct DisconnectedWatchdogRule {
+    tier: crate::encoder_pool::SubscriberNetworkTier,
+    timeout_ms: u64,
+}
+
+// @table:decisions object=StreamSubscription module=zterm_media_rs
+const DISCONNECTED_WATCHDOG_RULES: &[DisconnectedWatchdogRule] = &[
+    DisconnectedWatchdogRule {
+        tier: crate::encoder_pool::SubscriberNetworkTier::LanDirect,
+        timeout_ms: 3_000,
+    },
+    DisconnectedWatchdogRule {
+        tier: crate::encoder_pool::SubscriberNetworkTier::WanDirect,
+        timeout_ms: 5_000,
+    },
+    DisconnectedWatchdogRule {
+        tier: crate::encoder_pool::SubscriberNetworkTier::Relay,
+        timeout_ms: 6_000,
+    },
+];
+
+fn resolve_disconnected_watchdog_ms(tier: crate::encoder_pool::SubscriberNetworkTier) -> u64 {
+    appsdk_table_engine::decide(
+        DISCONNECTED_WATCHDOG_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| row.tier == tier,
+        |row| Ok(row.timeout_ms),
+    )
+    .map(|plan| plan[0])
+    .unwrap_or(6_000)
+}
+
+#[cfg(test)]
+mod watchdog_tests {
+    use super::*;
+    use crate::encoder_pool::SubscriberNetworkTier;
+
+    #[test]
+    fn disconnected_watchdog_matches_network_tier() {
+        assert_eq!(resolve_disconnected_watchdog_ms(SubscriberNetworkTier::LanDirect), 3_000);
+        assert_eq!(resolve_disconnected_watchdog_ms(SubscriberNetworkTier::WanDirect), 5_000);
+        assert_eq!(resolve_disconnected_watchdog_ms(SubscriberNetworkTier::Relay), 6_000);
+    }
+}
+
 fn reject_unavailable_source(
     request: &RemoteWindowStreamStartRequestV2Payload,
-    outbox: &mpsc::UnboundedSender<Value>,
+    outbox: &crate::encoder_pool::OutboundWsTx,
     message: &str,
 ) {
     tracing::warn!(
@@ -824,7 +870,7 @@ pub(crate) async fn handle_start_v2(
     atlas_request: Result<Option<Vec<u8>>, &'static str>,
     attempt: Option<Value>,
     state: &Arc<AppState>,
-    out_tx: &mpsc::UnboundedSender<Value>,
+    out_tx: &crate::encoder_pool::OutboundWsTx,
 ) {
     let source = capture_source(&req.target.video_target);
     use crate::workspace_access::{Action, Resource, Session};
@@ -1822,7 +1868,7 @@ pub(crate) async fn handle_start_v2(
     //   Phase 3: Broadcast authoritative `remote-window-atlas-layout` with monotonic `layoutRev`
     if let Some((rx, ry, rw, rh)) = crop_rect {
         let next_layout_rev = state.atlas_layout_rev.fetch_add(1, Ordering::Relaxed) + 1;
-        let (existing_subscribers, bbox_changed): (Vec<tokio::sync::mpsc::UnboundedSender<Value>>, bool) = {
+        let (existing_subscribers, bbox_changed): (Vec<crate::encoder_pool::OutboundWsTx>, bool) = {
             let mut guard = state.active_streams.lock().await;
             let mut subs = Vec::new();
             let mut changed = false;
@@ -1850,15 +1896,17 @@ pub(crate) async fn handle_start_v2(
             (subs, changed)
         };
         if bbox_changed && !existing_subscribers.is_empty() {
-            let expanding_msg = json!({
+            if let Ok(encoded) = serde_json::to_string(&json!({
                 "type": "remote-window-atlas-expanding",
                 "payload": {
                     "nextLayoutRev": next_layout_rev,
                     "nextAtlasBounds": { "x": rx, "y": ry, "w": rw, "h": rh },
                 }
-            });
-            for tx in &existing_subscribers {
-                let _ = tx.send(expanding_msg.clone());
+            })) {
+                let raw: Arc<str> = Arc::from(encoded);
+                for tx in &existing_subscribers {
+                    let _ = tx.send_pre_serialized(Arc::clone(&raw));
+                }
             }
         }
         let matching_caps: Vec<_> = {
@@ -1881,16 +1929,18 @@ pub(crate) async fn handle_start_v2(
         }
         if !existing_subscribers.is_empty() {
             if let Some(ref tl) = tiled_layout {
-                let layout_msg = json!({
+                if let Ok(encoded) = serde_json::to_string(&json!({
                     "type": "remote-window-atlas-layout",
                     "payload": {
                         "layoutRev": next_layout_rev,
                         "atlasBounds": { "x": rx, "y": ry, "w": rw, "h": rh },
                         "tiledLayout": tl,
                     }
-                });
-                for tx in &existing_subscribers {
-                    let _ = tx.send(layout_msg.clone());
+                })) {
+                    let raw: Arc<str> = Arc::from(encoded);
+                    for tx in &existing_subscribers {
+                        let _ = tx.send_pre_serialized(Arc::clone(&raw));
+                    }
                 }
             }
         }
@@ -2431,7 +2481,7 @@ pub(crate) async fn handle_start_v2(
                         reconcile_shared_encoder(encoder_key, &state_clone).await;
                         let webrtc_delayed = Arc::clone(&webrtc);
                         tokio::spawn(async move {
-                            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                             if webrtc_delayed.sent_frames() == 0 {
                                 webrtc_delayed.force_keyframe().await;
                             }
@@ -2448,8 +2498,16 @@ pub(crate) async fn handle_start_v2(
                         let seq_ref = Arc::clone(&disconnect_seq);
                         let watch_state = Arc::clone(&state_clone);
                         let watch_stream_id = stream_id.clone();
+                        let tier = if webrtc.is_lan_direct() {
+                            crate::encoder_pool::SubscriberNetworkTier::LanDirect
+                        } else if webrtc.is_relay_pair() || relay_only {
+                            crate::encoder_pool::SubscriberNetworkTier::Relay
+                        } else {
+                            crate::encoder_pool::SubscriberNetworkTier::WanDirect
+                        };
+                        let watchdog_ms = resolve_disconnected_watchdog_ms(tier);
                         tokio::spawn(async move {
-                            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                            tokio::time::sleep(std::time::Duration::from_millis(watchdog_ms)).await;
                             if seq_ref.load(Ordering::Relaxed) != seq {
                                 return;
                             }

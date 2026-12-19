@@ -3,7 +3,7 @@ pub mod qos_fsm;
 use bytes::Bytes;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, Mutex};
 use webrtc::api::interceptor_registry::register_default_interceptors;
@@ -183,7 +183,7 @@ impl WebRtcStreamSession {
             .or(owned_capture.as_ref())
             .map(|c| c.max_bitrate_bps())
             .unwrap_or(4_000_000);
-        let pacer_bps = Arc::new(AtomicU64::new(compute_stream_pacer_bps(initial_pacer_bps, relay_only)));
+        let pacer_bps = Arc::new(AtomicU64::new(compute_stream_pacer_bps(initial_pacer_bps, relay_only, false)));
         let is_connected = Arc::new(AtomicBool::new(false));
         let is_closed = Arc::new(AtomicBool::new(false));
         let video_paused = Arc::new(AtomicBool::new(false));
@@ -301,7 +301,7 @@ impl WebRtcStreamSession {
                     false,
                     preference,
                 );
-                pacer_for_rtcp.store(compute_stream_pacer_bps(qos.current_bitrate_bps(), relay_only), Ordering::Relaxed);
+                pacer_for_rtcp.store(compute_stream_pacer_bps(qos.current_bitrate_bps(), relay_only, false), Ordering::Relaxed);
 
                 while let Ok((packets, _)) = rtp_sender.read_rtcp().await {
                     let Some(cap_for_rtcp) = cap_weak_rtcp.upgrade() else {
@@ -309,14 +309,15 @@ impl WebRtcStreamSession {
                     };
                     let lan_direct_now = lan_direct_for_rtcp.load(Ordering::Acquire);
                     let effective_relay = relay_only || relay_pair_for_rtcp.load(Ordering::Acquire);
-                    qos.set_lan_direct(lan_direct_now);
+                    let path_class = NetworkPathClass::from_flags(lan_direct_now, effective_relay);
+                    qos.set_path_class(path_class);
                     if let Some((start_bps, start_fps, start_scale)) = wan_init_for_rtcp
                         .lock()
                         .ok()
                         .and_then(|mut g| g.take())
                     {
                         qos.apply_wan_initial_cap_with_scale(start_bps, start_fps, start_scale);
-                        pacer_for_rtcp.store(compute_stream_pacer_bps(qos.current_bitrate_bps(), effective_relay), Ordering::Relaxed);
+                        pacer_for_rtcp.store(compute_stream_pacer_bps(qos.current_bitrate_bps(), effective_relay, lan_direct_now), Ordering::Relaxed);
                     }
                     // 1. Single-owner VideoQoS controller (RustDesk video_qos.rs model):
                     //    packet-loss congestion detection + sustained confirmation + AIMD + restore guard.
@@ -379,7 +380,7 @@ impl WebRtcStreamSession {
                                     ceiling_bps.max(next_bps)
                                 }
                             };
-                            pacer_for_rtcp.store(compute_stream_pacer_bps(pacer_target_bps, effective_relay), Ordering::Relaxed);
+                            pacer_for_rtcp.store(compute_stream_pacer_bps(pacer_target_bps, effective_relay, lan_direct_now), Ordering::Relaxed);
                             tracing::info!(
                                 loss_pct = ((frac as f64 / 255.0) * 100.0) as u32,
                                 jitter_ms,
@@ -415,7 +416,7 @@ impl WebRtcStreamSession {
                                     target_scale,
                                 );
                                 pacer_for_rtcp.store(
-                                    compute_stream_pacer_bps(target_bps, effective_relay),
+                                    compute_stream_pacer_bps(target_bps, effective_relay, lan_direct_now),
                                     Ordering::Relaxed,
                                 );
                                 tracing::info!(
@@ -490,7 +491,7 @@ impl WebRtcStreamSession {
                                         qos.current_sampling_scale_pct(),
                                     );
                                     pacer_for_rtcp.store(
-                                        compute_stream_pacer_bps(recovery_bps, effective_relay),
+                                        compute_stream_pacer_bps(recovery_bps, effective_relay, lan_direct_now),
                                         Ordering::Relaxed,
                                     );
                                 }
@@ -686,7 +687,7 @@ impl WebRtcStreamSession {
                                     "webrtc connected: restored shared encoder full LAN quality"
                                 );
                             }
-                            pacer_flag.store(compute_stream_pacer_bps(ceiling_bps, effective_relay), Ordering::Relaxed);
+                            pacer_flag.store(compute_stream_pacer_bps(ceiling_bps, effective_relay, true), Ordering::Relaxed);
                         } else if let Some((cap_bps, cap_fps, cap_scale)) =
                             resolve_wan_initial_encode_cap(effective_relay, lan_direct, high_res_4k, preference)
                         {
@@ -702,7 +703,7 @@ impl WebRtcStreamSession {
                                     let start_bps = cap.max_bitrate_bps().min(cap_bps).max(VideoQosController::FLOOR_BPS);
                                     let start_fps = cap.max_fps().clamp(5, 144).min(cap_fps);
                                     cap.apply_congestion_encoding_with_scale(start_bps, start_fps, cap_scale);
-                                    pacer_flag.store(compute_stream_pacer_bps(start_bps, effective_relay), Ordering::Relaxed);
+                                    pacer_flag.store(compute_stream_pacer_bps(start_bps, effective_relay, lan_direct), Ordering::Relaxed);
                                     if let Ok(mut guard) = wan_init_flag.lock() {
                                         *guard = Some((start_bps, start_fps, cap_scale));
                                     }
@@ -719,7 +720,7 @@ impl WebRtcStreamSession {
                                 }
                                 SubscriberQosApplyMode::MatchSharedEncoderPacerOnly => {
                                     let shared_bps = cap.max_bitrate_bps().max(VideoQosController::FLOOR_BPS);
-                                    pacer_flag.store(compute_stream_pacer_bps(shared_bps, effective_relay), Ordering::Relaxed);
+                                    pacer_flag.store(compute_stream_pacer_bps(shared_bps, effective_relay, lan_direct), Ordering::Relaxed);
                                     tracing::info!(
                                         shared_subs,
                                         has_lan_subscriber,
@@ -975,7 +976,8 @@ impl WebRtcStreamSession {
 
     pub async fn update_encoding(&self, bitrate_bps: u32, fps: u32, keyframe_interval_sec: u32, shows_cursor: bool) {
         let effective_relay = self.relay_only || self.is_relay_pair.load(Ordering::Acquire);
-        self.pacer_bps.store(compute_stream_pacer_bps(bitrate_bps, effective_relay), Ordering::Relaxed);
+        let lan_direct = !effective_relay && self.is_lan_direct.load(Ordering::Acquire);
+        self.pacer_bps.store(compute_stream_pacer_bps(bitrate_bps, effective_relay, lan_direct), Ordering::Relaxed);
         if let Some(cap) = self.capture.lock().await.as_ref() {
             cap.update_encoding(bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
         }
@@ -990,7 +992,8 @@ impl WebRtcStreamSession {
         game_mode: bool,
     ) {
         let effective_relay = self.relay_only || self.is_relay_pair.load(Ordering::Acquire);
-        self.pacer_bps.store(compute_stream_pacer_bps(bitrate_bps, effective_relay), Ordering::Relaxed);
+        let lan_direct = !effective_relay && self.is_lan_direct.load(Ordering::Acquire);
+        self.pacer_bps.store(compute_stream_pacer_bps(bitrate_bps, effective_relay, lan_direct), Ordering::Relaxed);
         if let Some(cap) = self.capture.lock().await.as_ref() {
             cap.update_encoding_profile(bitrate_bps, fps, keyframe_interval_sec, shows_cursor, game_mode);
         }
@@ -1060,12 +1063,31 @@ const WAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 32_000.0;
 const LAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 256_000.0;
 const DEFAULT_PACER_MAX_MBPS: f64 = 40.0;
 const RELAY_PACER_MAX_BPS: u64 = 6_000_000;
-const WAN_DIRECT_PACER_MAX_BPS: u64 = 20_000_000;
+const WAN_DIRECT_PACER_MAX_BPS: u64 = 25_000_000;
 const RELAY_PACER_FLOOR_BPS: u64 = 650_000;
 const WAN_DIRECT_PACER_FLOOR_BPS: u64 = 1_000_000;
 const PACER_FLOOR_BPS: u64 = RELAY_PACER_FLOOR_BPS;
 const LAN_DIRECT_PACER_FLOOR_BPS: u64 = 8_000_000;
 const PACER_MAX_SLEEP_MS: u64 = 15;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NetworkPathClass {
+    LanDirect,
+    WanDirect,
+    Relay,
+}
+
+impl NetworkPathClass {
+    fn from_flags(lan_direct: bool, effective_relay: bool) -> Self {
+        if effective_relay {
+            Self::Relay
+        } else if lan_direct {
+            Self::LanDirect
+        } else {
+            Self::WanDirect
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct PacerPolicy {
@@ -1103,7 +1125,7 @@ const PACER_POLICY_RULES: &[PacerPolicyRule] = &[
         policy: PacerPolicy {
             bypass: false,
             burst_bytes: WAN_DIRECT_PACER_MAX_BURST_BYTES,
-            multiplier: 1.45,
+            multiplier: 1.50,
             floor_bps: WAN_DIRECT_PACER_FLOOR_BPS,
             cap_bps: WAN_DIRECT_PACER_MAX_BPS,
         },
@@ -1135,8 +1157,8 @@ fn resolve_pacer_policy(relay_only: bool, lan_direct: bool) -> PacerPolicy {
     .unwrap_or(PACER_POLICY_RULES[0].policy)
 }
 
-fn compute_stream_pacer_bps(encoder_bitrate_bps: u32, relay_only: bool) -> u64 {
-    let policy = resolve_pacer_policy(relay_only, false);
+fn compute_stream_pacer_bps(encoder_bitrate_bps: u32, relay_only: bool, lan_direct: bool) -> u64 {
+    let policy = resolve_pacer_policy(relay_only, lan_direct);
     (((encoder_bitrate_bps as f64) * policy.multiplier) as u64)
         .max(policy.floor_bps)
         .min(policy.cap_bps)
@@ -1194,42 +1216,42 @@ const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
         lan_direct: Some(false),
         high_res_4k: Some(true),
         preference: Some(VideoQualityPreference::Smooth),
-        cap: Some((1_800_000, 24, 75)),
+        cap: Some((2_000_000, 30, 75)),
     },
     WanInitialEncodeCapRule {
         relay_only: false,
         lan_direct: Some(false),
         high_res_4k: Some(false),
         preference: Some(VideoQualityPreference::Smooth),
-        cap: Some((1_500_000, 24, 75)),
+        cap: Some((1_600_000, 30, 75)),
     },
     WanInitialEncodeCapRule {
         relay_only: false,
         lan_direct: Some(false),
         high_res_4k: Some(true),
         preference: Some(VideoQualityPreference::Balanced),
-        cap: Some((4_500_000, 30, 100)),
+        cap: Some((5_500_000, 30, 100)),
     },
     WanInitialEncodeCapRule {
         relay_only: false,
         lan_direct: Some(false),
         high_res_4k: Some(false),
         preference: Some(VideoQualityPreference::Balanced),
-        cap: Some((3_500_000, 30, 100)),
+        cap: Some((4_000_000, 30, 100)),
     },
     WanInitialEncodeCapRule {
         relay_only: false,
         lan_direct: Some(false),
         high_res_4k: Some(true),
         preference: Some(VideoQualityPreference::Quality),
-        cap: Some((6_500_000, 30, 100)),
+        cap: Some((8_000_000, 30, 100)),
     },
     WanInitialEncodeCapRule {
         relay_only: false,
         lan_direct: Some(false),
         high_res_4k: Some(false),
         preference: Some(VideoQualityPreference::Quality),
-        cap: Some((4_500_000, 30, 100)),
+        cap: Some((5_500_000, 30, 100)),
     },
     WanInitialEncodeCapRule {
         relay_only: false,
@@ -1628,22 +1650,22 @@ struct QosRoutePreferencePolicy {
 
 #[derive(Debug, Clone, Copy)]
 struct QosRoutePreferenceRule {
-    lan_direct: bool,
+    path_class: NetworkPathClass,
     preference: VideoQualityPreference,
     policy: QosRoutePreferencePolicy,
 }
 
-// (lan_direct, preference) -> sampling floor, bitrate floor, recovery rate, and hold policy
+// (path_class, preference) -> sampling floor, bitrate floor, recovery rate, and hold policy
 // @table:decisions object=VideoQos module=zterm_webrtc
 const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
     QosRoutePreferenceRule {
-        lan_direct: true,
+        path_class: NetworkPathClass::LanDirect,
         preference: VideoQualityPreference::Quality,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 100,
-            learned_ceiling_hold_secs: 6,
-            ramp_num: 135,
-            ramp_add_bps: 1_000_000,
+            learned_ceiling_hold_secs: 4,
+            ramp_num: 145,
+            ramp_add_bps: 1_500_000,
             post_cut_clean_required: 1,
             ramp_clean_interval: 1,
             min_bitrate_pct_of_ceiling: 40,
@@ -1651,55 +1673,55 @@ const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
         },
     },
     QosRoutePreferenceRule {
-        lan_direct: true,
+        path_class: NetworkPathClass::LanDirect,
         preference: VideoQualityPreference::Balanced,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 100,
-            learned_ceiling_hold_secs: 6,
-            ramp_num: 135,
-            ramp_add_bps: 1_000_000,
+            learned_ceiling_hold_secs: 4,
+            ramp_num: 140,
+            ramp_add_bps: 1_200_000,
             post_cut_clean_required: 1,
             ramp_clean_interval: 1,
             min_bitrate_pct_of_ceiling: 0,
-            min_bitrate_bps: 1_500_000,
+            min_bitrate_bps: 2_000_000,
         },
     },
     QosRoutePreferenceRule {
-        lan_direct: true,
+        path_class: NetworkPathClass::LanDirect,
         preference: VideoQualityPreference::Smooth,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 100,
-            learned_ceiling_hold_secs: 10,
-            ramp_num: 120,
-            ramp_add_bps: 300_000,
+            learned_ceiling_hold_secs: 6,
+            ramp_num: 130,
+            ramp_add_bps: 500_000,
             post_cut_clean_required: 1,
             ramp_clean_interval: 1,
             min_bitrate_pct_of_ceiling: 0,
-            min_bitrate_bps: 1_000_000,
+            min_bitrate_bps: 1_200_000,
         },
     },
     QosRoutePreferenceRule {
-        lan_direct: false,
+        path_class: NetworkPathClass::WanDirect,
         preference: VideoQualityPreference::Quality,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 100,
-            learned_ceiling_hold_secs: 12,
-            ramp_num: 122,
-            ramp_add_bps: 260_000,
-            post_cut_clean_required: 2,
+            learned_ceiling_hold_secs: 8,
+            ramp_num: 130,
+            ramp_add_bps: 450_000,
+            post_cut_clean_required: 1,
             ramp_clean_interval: 1,
             min_bitrate_pct_of_ceiling: 0,
-            min_bitrate_bps: 1_000_000,
+            min_bitrate_bps: 1_200_000,
         },
     },
     QosRoutePreferenceRule {
-        lan_direct: false,
+        path_class: NetworkPathClass::WanDirect,
         preference: VideoQualityPreference::Balanced,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 50,
-            learned_ceiling_hold_secs: 12,
-            ramp_num: 122,
-            ramp_add_bps: 260_000,
+            learned_ceiling_hold_secs: 8,
+            ramp_num: 130,
+            ramp_add_bps: 450_000,
             post_cut_clean_required: 2,
             ramp_clean_interval: 1,
             min_bitrate_pct_of_ceiling: 0,
@@ -1707,13 +1729,55 @@ const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
         },
     },
     QosRoutePreferenceRule {
-        lan_direct: false,
+        path_class: NetworkPathClass::WanDirect,
         preference: VideoQualityPreference::Smooth,
         policy: QosRoutePreferencePolicy {
             sampling_floor: 50,
-            learned_ceiling_hold_secs: 12,
-            ramp_num: 120,
+            learned_ceiling_hold_secs: 10,
+            ramp_num: 125,
+            ramp_add_bps: 300_000,
+            post_cut_clean_required: 2,
+            ramp_clean_interval: 1,
+            min_bitrate_pct_of_ceiling: 0,
+            min_bitrate_bps: 500_000,
+        },
+    },
+    QosRoutePreferenceRule {
+        path_class: NetworkPathClass::Relay,
+        preference: VideoQualityPreference::Quality,
+        policy: QosRoutePreferencePolicy {
+            sampling_floor: 100,
+            learned_ceiling_hold_secs: 14,
+            ramp_num: 118,
             ramp_add_bps: 200_000,
+            post_cut_clean_required: 2,
+            ramp_clean_interval: 1,
+            min_bitrate_pct_of_ceiling: 0,
+            min_bitrate_bps: 1_000_000,
+        },
+    },
+    QosRoutePreferenceRule {
+        path_class: NetworkPathClass::Relay,
+        preference: VideoQualityPreference::Balanced,
+        policy: QosRoutePreferencePolicy {
+            sampling_floor: 50,
+            learned_ceiling_hold_secs: 14,
+            ramp_num: 118,
+            ramp_add_bps: 200_000,
+            post_cut_clean_required: 2,
+            ramp_clean_interval: 1,
+            min_bitrate_pct_of_ceiling: 0,
+            min_bitrate_bps: 800_000,
+        },
+    },
+    QosRoutePreferenceRule {
+        path_class: NetworkPathClass::Relay,
+        preference: VideoQualityPreference::Smooth,
+        policy: QosRoutePreferencePolicy {
+            sampling_floor: 50,
+            learned_ceiling_hold_secs: 14,
+            ramp_num: 115,
+            ramp_add_bps: 150_000,
             post_cut_clean_required: 2,
             ramp_clean_interval: 1,
             min_bitrate_pct_of_ceiling: 0,
@@ -1723,13 +1787,13 @@ const QOS_ROUTE_PREFERENCE_RULES: &[QosRoutePreferenceRule] = &[
 ];
 
 fn resolve_qos_route_preference_policy(
-    lan_direct: bool,
+    path_class: NetworkPathClass,
     preference: VideoQualityPreference,
 ) -> QosRoutePreferencePolicy {
     appsdk_table_engine::decide(
         QOS_ROUTE_PREFERENCE_RULES,
         appsdk_table_engine::Mode::Unique,
-        |row| row.lan_direct == lan_direct && row.preference == preference,
+        |row| row.path_class == path_class && row.preference == preference,
         |row| Ok(row.policy),
     )
     .map(|plan| plan[0])
@@ -1748,7 +1812,7 @@ struct VideoQosController {
     fsm_memory: qos_fsm::VideoQosMemory,
     learned_ceiling_bps: Option<u32>,
     last_severe_cut_at: Option<Instant>,
-    lan_direct: bool,
+    path_class: NetworkPathClass,
     preference: VideoQualityPreference,
     post_cut_clean_streak: u8,
 }
@@ -1776,6 +1840,24 @@ impl VideoQosController {
         lan_direct: bool,
         preference: VideoQualityPreference,
     ) -> Self {
+        Self::with_path_class_and_preference(
+            initial_bitrate_bps,
+            initial_fps,
+            if lan_direct {
+                NetworkPathClass::LanDirect
+            } else {
+                NetworkPathClass::WanDirect
+            },
+            preference,
+        )
+    }
+
+    fn with_path_class_and_preference(
+        initial_bitrate_bps: u32,
+        initial_fps: u32,
+        path_class: NetworkPathClass,
+        preference: VideoQualityPreference,
+    ) -> Self {
         Self {
             current_bitrate_bps: initial_bitrate_bps.max(Self::FLOOR_BPS),
             current_fps: initial_fps.clamp(Self::FPS_LADDER[0], 144),
@@ -1784,14 +1866,18 @@ impl VideoQosController {
             fsm_memory: qos_fsm::VideoQosMemory::initial(0),
             learned_ceiling_bps: None,
             last_severe_cut_at: None,
-            lan_direct,
+            path_class,
             preference,
             post_cut_clean_streak: 0,
         }
     }
 
-    fn set_lan_direct(&mut self, lan_direct: bool) {
-        self.lan_direct = lan_direct;
+    fn set_path_class(&mut self, path_class: NetworkPathClass) {
+        self.path_class = path_class;
+    }
+
+    fn is_lan_direct(&self) -> bool {
+        self.path_class == NetworkPathClass::LanDirect
     }
 
     fn apply_wan_initial_cap_with_scale(&mut self, cap_bps: u32, cap_fps: u32, scale_pct: u32) {
@@ -1998,8 +2084,9 @@ impl VideoQosController {
 
         let cur = self.sampling_scale_pct;
         let cur_fps = self.current_fps;
+        let lan_direct = self.is_lan_direct();
         appsdk_table_engine::find_rule(SAMPLING_SCALE_DECISION_RULES, |row| {
-            row.lan_direct.is_none_or(|v| v == self.lan_direct)
+            row.lan_direct.is_none_or(|v| v == lan_direct)
                 && row.preference.is_none_or(|v| v == self.preference)
                 && (row.when)(cur, next_fps, next_bps, loss_pct, is_severe, cur_fps)
         })
@@ -2017,7 +2104,7 @@ impl VideoQosController {
         now: Instant,
         queue_overflow_recent: bool,
     ) -> Result<Option<(u32, u32, &'static str)>, &'static str> {
-        let route_policy = resolve_qos_route_preference_policy(self.lan_direct, self.preference);
+        let route_policy = resolve_qos_route_preference_policy(self.path_class, self.preference);
         let ceiling = ceiling_bps.max(Self::FLOOR_BPS);
         let floor = if route_policy.min_bitrate_pct_of_ceiling > 0 {
             let min_lan_quality = if ceiling >= 12_000_000 { 6_000_000 } else { 2_000_000 };
@@ -2140,7 +2227,7 @@ impl VideoQosController {
                 if self.post_cut_clean_streak < required_clean {
                     return Ok(None);
                 }
-                if !self.lan_direct {
+                if !self.is_lan_direct() {
                     self.post_cut_clean_streak = 0;
                 }
                 let quality_gate = effective_ceiling.min(Self::QUALITY_RECOVERY_GATE_BPS);
@@ -2151,7 +2238,7 @@ impl VideoQosController {
                 let ramped_bps = (((self.current_bitrate_bps as u64 * route_policy.ramp_num) / 100)
                     + route_policy.ramp_add_bps)
                     .min(effective_ceiling as u64) as u32;
-                if self.lan_direct {
+                if self.is_lan_direct() {
                     let next_scale = 100;
                     let next_fps = if self.current_fps < fps_cap {
                         Self::step_up_fps(self.current_fps, fps_cap)
@@ -2322,7 +2409,7 @@ mod qos_tests {
             &prefixes,
             false,
         );
-        assert_eq!(other_lan.1, 80);
+        assert_eq!(other_lan.1, 50);
         assert!(other_lan.0.contains(" 2050000000 192.168.100.86 "));
 
         let srflx = prioritize_and_classify_ice_candidate(
@@ -2330,7 +2417,7 @@ mod qos_tests {
             &prefixes,
             false,
         );
-        assert_eq!(srflx.1, 80);
+        assert_eq!(srflx.1, 50);
         assert!(srflx.0.contains(" 1960000000 120.229.5.169 "));
 
         let ts = prioritize_and_classify_ice_candidate(
@@ -2354,8 +2441,8 @@ mod qos_tests {
             &prefixes,
             false,
         );
-        assert_eq!(relay.1, 1800);
-        assert!(ts.1 + 1000 < relay.1);
+        assert_eq!(relay.1, 900);
+        assert!(ts.1 + 500 < relay.1);
 
         assert!(is_lan_direct_pair_str("(local) udp host 192.168.99.120:62129 <-> (remote) udp host 192.168.99.214:53624"));
         assert!(!is_lan_direct_pair_str("(local) udp host 100.75.122.121:62127 <-> (remote) udp host 100.86.84.63:52272"));
@@ -2381,9 +2468,10 @@ mod qos_tests {
         assert_eq!(relay_policy.cap_bps, RELAY_PACER_MAX_BPS);
 
         // When QoS drops bitrate to 787 kbps on Relay or 1.2 Mbps on Tailscale/5G, pacer MUST drop with it.
-        assert!(compute_stream_pacer_bps(1_200_000, false) <= 2_000_000);
-        assert_eq!(compute_stream_pacer_bps(1_200_000, true), 1_620_000);
-        assert_eq!(compute_stream_pacer_bps(500_000, true), 675_000);
+        assert!(compute_stream_pacer_bps(1_200_000, false, false) <= 2_000_000);
+        assert_eq!(compute_stream_pacer_bps(1_200_000, true, false), 1_620_000);
+        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 675_000);
+        assert!(compute_stream_pacer_bps(20_000_000, false, true) >= 36_000_000);
     }
 
     #[test]
@@ -2402,15 +2490,27 @@ mod qos_tests {
         );
         assert_eq!(
             resolve_wan_initial_encode_cap(false, false, false, VideoQualityPreference::Balanced),
-            Some((3_500_000, 30, 100))
+            Some((4_000_000, 30, 100))
         );
         assert_eq!(
             resolve_wan_initial_encode_cap(false, false, true, VideoQualityPreference::Balanced),
-            Some((4_500_000, 30, 100))
+            Some((5_500_000, 30, 100))
         );
         assert_eq!(
             resolve_wan_initial_encode_cap(false, false, true, VideoQualityPreference::Quality),
-            Some((6_500_000, 30, 100))
+            Some((8_000_000, 30, 100))
+        );
+        assert_eq!(
+            resolve_wan_initial_encode_cap(false, false, false, VideoQualityPreference::Quality),
+            Some((5_500_000, 30, 100))
+        );
+        assert_eq!(
+            resolve_wan_initial_encode_cap(false, false, true, VideoQualityPreference::Smooth),
+            Some((2_000_000, 30, 75))
+        );
+        assert_eq!(
+            resolve_wan_initial_encode_cap(false, false, false, VideoQualityPreference::Smooth),
+            Some((1_600_000, 30, 75))
         );
         assert_eq!(
             resolve_wan_initial_encode_cap(false, true, true, VideoQualityPreference::Quality),
@@ -2523,25 +2623,34 @@ mod qos_tests {
         assert_eq!(cut, Some((5_000_000, 20, "severe-loss-cut")));
         assert_eq!(qos.learned_ceiling_bps, Some(8_000_000));
 
-        // During the 12s hold window, ramping is capped at the 80% learned ceiling (8.0 Mbps).
-        let mut now = t0 + Duration::from_secs(4);
-        for _ in 0..2 {
-            let _ = qos.on_rtcp_sample(0, 10, 10_000_000, 30, now);
-            now += Duration::from_secs(3);
-        }
+        // During the 8s WanDirect hold window, ramping is capped at the 80% learned ceiling (8.0 Mbps).
+        let now = t0 + Duration::from_secs(4);
+        assert_eq!(qos.on_rtcp_sample(0, 10, 10_000_000, 30, now), None);
         assert!(qos.current_bitrate_bps() <= 8_000_000);
 
-        // Once 12s clean elapses, the learned ceiling relaxes by +15% so bitrate probes > 8.0 Mbps.
+        // Once 8s clean elapses on WanDirect, the learned ceiling relaxes by +15% (8.0 -> 9.2 Mbps).
         let mut relaxed = None;
-        for sec in [13_u64, 17, 21, 25, 29, 33] {
+        for sec in [9_u64, 13, 17, 21] {
             if let Some(ev) = qos.on_rtcp_sample(0, 10, 10_000_000, 30, t0 + Duration::from_secs(sec)) {
+                if sec == 9 {
+                    assert!(qos.learned_ceiling_bps.is_none_or(|c| c <= 9_200_000));
+                }
                 if ev.0 > 8_000_000 {
                     relaxed = Some(ev);
                     break;
                 }
             }
         }
-        assert!(matches!(relaxed, Some((bps, fps, "clean-link-ramp")) if bps > 8_000_000 && bps <= 9_200_000 && fps >= 24));
+        assert!(matches!(relaxed, Some((bps, fps, "clean-link-ramp")) if bps > 8_000_000 && bps <= 10_000_000 && fps >= 24));
+
+        // Relay stays more conservative: holds for 14s and ramps slower than WanDirect.
+        let lan_p = resolve_qos_route_preference_policy(NetworkPathClass::LanDirect, VideoQualityPreference::Balanced);
+        let wan_p = resolve_qos_route_preference_policy(NetworkPathClass::WanDirect, VideoQualityPreference::Balanced);
+        let relay_p = resolve_qos_route_preference_policy(NetworkPathClass::Relay, VideoQualityPreference::Balanced);
+        assert!(lan_p.learned_ceiling_hold_secs < wan_p.learned_ceiling_hold_secs);
+        assert!(wan_p.learned_ceiling_hold_secs < relay_p.learned_ceiling_hold_secs);
+        assert!(lan_p.ramp_add_bps > wan_p.ramp_add_bps);
+        assert!(wan_p.ramp_add_bps > relay_p.ramp_add_bps);
     }
 
     #[test]
@@ -2713,12 +2822,22 @@ mod qos_tests {
     }
 }
 
+fn cached_pacer_max_mbps() -> f64 {
+    static CACHED: OnceLock<f64> = OnceLock::new();
+    *CACHED.get_or_init(|| {
+        std::env::var("ZTERM_PACER_MAX_MBPS")
+            .ok()
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .map(|v| v.clamp(8.0, 200.0))
+            .unwrap_or(DEFAULT_PACER_MAX_MBPS)
+    })
+}
+
 fn pacer_rate_bytes_per_sec(stream_pacer_bps: &AtomicU64, floor_bps: u64) -> f64 {
-    let max_mbps = std::env::var("ZTERM_PACER_MAX_MBPS")
-        .ok()
-        .and_then(|v| v.trim().parse::<f64>().ok())
-        .map(|v| v.clamp(8.0, 200.0))
-        .unwrap_or(DEFAULT_PACER_MAX_MBPS);
+    pacer_rate_bytes_per_sec_with_max(stream_pacer_bps, floor_bps, cached_pacer_max_mbps())
+}
+
+fn pacer_rate_bytes_per_sec_with_max(stream_pacer_bps: &AtomicU64, floor_bps: u64, max_mbps: f64) -> f64 {
     let max_bps = max_mbps * 1_000_000.0;
     let floor = (floor_bps as f64).min(max_bps);
     let dyn_bps = stream_pacer_bps.load(Ordering::Relaxed) as f64;
@@ -2971,7 +3090,7 @@ const ICE_CANDIDATE_SCHEDULE_RULES: &[IceCandidateScheduleRule] = &[
         relay_only: None,
         has_local_lan: Some(true),
         override_priority: Some(OTHER_LAN_PRIORITY),
-        delay_ms: 80,
+        delay_ms: 50,
     },
     IceCandidateScheduleRule {
         kind: IceCandidateKind::OtherLanHost,
@@ -2992,7 +3111,7 @@ const ICE_CANDIDATE_SCHEDULE_RULES: &[IceCandidateScheduleRule] = &[
         relay_only: Some(false),
         has_local_lan: None,
         override_priority: Some(PUBLIC_P2P_PRIORITY),
-        delay_ms: 80,
+        delay_ms: 50,
     },
     IceCandidateScheduleRule {
         kind: IceCandidateKind::TailscaleHost,
@@ -3013,7 +3132,7 @@ const ICE_CANDIDATE_SCHEDULE_RULES: &[IceCandidateScheduleRule] = &[
         relay_only: Some(false),
         has_local_lan: None,
         override_priority: None,
-        delay_ms: 1800,
+        delay_ms: 900,
     },
     IceCandidateScheduleRule {
         kind: IceCandidateKind::Other,

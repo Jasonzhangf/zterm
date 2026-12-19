@@ -260,4 +260,37 @@ describe('network-route-fsm operator', () => {
     expect(triggered.plan?.nextState).toBe('FALLBACK_RELAY');
     expect(triggered.plan?.restartStream).toBe(true);
   });
+
+  it('NETWORK_CHANGED immediately re-upgrades FALLBACK_RELAY to RECOVERY_PROBING and resets FAILED_EXHAUSTED', () => {
+    const idle = createInitialNetworkRouteMemory('auto', 1_000);
+    expect(applyNetworkRouteEvent(idle, { type: 'NETWORK_CHANGED', reason: 'wifi' }, { nowMs: 1_100 }).refusedReason).toBeTruthy();
+
+    let mem = applyNetworkRouteEvent(idle, { type: 'USER_START' }, { nowMs: 1_000 }).memory;
+    mem = applyNetworkRouteEvent(
+      mem,
+      { type: 'ICE_CONNECTED', path: { kind: 'relay', label: 'Relay (TURN)', rttMs: 90 } },
+      { nowMs: 2_000 },
+    ).memory;
+    expect(mem.state).toBe('FALLBACK_RELAY');
+
+    const upgraded = applyNetworkRouteEvent(mem, { type: 'NETWORK_CHANGED', reason: 'wifi-joined' }, { nowMs: 3_000 });
+    expect(upgraded.plan?.nextState).toBe('RECOVERY_PROBING');
+    expect(upgraded.plan?.iceTransportPolicy).toBe('all');
+    expect(upgraded.plan?.restartStream).toBe(true);
+    expect(upgraded.plan?.retryDelayMs).toBe(100);
+    expect(upgraded.memory.relayRecoveryCooldownUntilMs).toBe(0);
+
+    const exhausted = {
+      ...mem,
+      state: 'FAILED_EXHAUSTED' as const,
+      attemptInPhase: 3,
+      relayRecoveryCooldownUntilMs: 99_999,
+    };
+    const reset = applyNetworkRouteEvent(exhausted, { type: 'NETWORK_CHANGED', reason: 'online' }, { nowMs: 4_000 });
+    expect(reset.plan?.nextState).toBe('PROBING_DIRECT_FIRST');
+    expect(reset.plan?.reconnectControlTransport).toBe(true);
+    expect(reset.plan?.restartStream).toBe(true);
+    expect(reset.memory.attemptInPhase).toBe(0);
+    expect(reset.memory.relayRecoveryCooldownUntilMs).toBe(0);
+  });
 });

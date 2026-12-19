@@ -7,6 +7,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -363,9 +364,9 @@ impl DeliveryManager {
         if pending.is_empty() {
             return None;
         }
-        Some(OutboundFrame {
-            bulk: false,
-            text: json!({
+        Some(OutboundFrame::new(
+            false,
+            json!({
                 "type": "mux-target-message",
                 "payload": {
                     "message": {
@@ -378,7 +379,7 @@ impl DeliveryManager {
                 }
             })
             .to_string(),
-        })
+        ))
     }
 
     pub fn handle_ws_delivery_message(
@@ -388,14 +389,14 @@ impl DeliveryManager {
         registered_device_id: &mut Option<String>,
     ) -> Vec<OutboundFrame> {
         self.prune_expired();
-        let wrap = |bulk: bool, msg: Value| OutboundFrame {
+        let wrap = |bulk: bool, msg: Value| OutboundFrame::new(
             bulk,
-            text: json!({
+            json!({
                 "type": "mux-target-message",
                 "payload": { "message": msg }
             })
             .to_string(),
-        };
+        );
 
         match inner_type {
             "pending-attachments-query" => {
@@ -750,14 +751,21 @@ fn chip_write_delivery_blobs(
     let orig_path = mgr.blobs_dir.join(format!("{attachment_id}.orig"));
     fs::write(&orig_path, &bytes).map_err(|e| format!("failed to store delivery blob: {e}"))?;
 
-    let preview_bytes: Vec<u8> = if bytes.len() <= MAX_INLINE_PREVIEW_BYTES || mime_type.starts_with("image/") {
-        bytes.clone()
+    let orig_sha = sha256_hex(&bytes);
+    let preview_is_orig = bytes.len() <= MAX_INLINE_PREVIEW_BYTES || mime_type.starts_with("image/");
+    let preview_bytes: Cow<'_, [u8]> = if preview_is_orig {
+        Cow::Borrowed(&bytes)
     } else {
-        format!("zterm-file-preview:{}:{}:{}", file_name, mime_type, bytes.len()).into_bytes()
+        Cow::Owned(format!("zterm-file-preview:{}:{}:{}", file_name, mime_type, bytes.len()).into_bytes())
     };
     let preview_path = mgr.blobs_dir.join(format!("{attachment_id}.preview"));
-    fs::write(&preview_path, &preview_bytes)
+    fs::write(&preview_path, preview_bytes.as_ref())
         .map_err(|e| format!("failed to store delivery preview: {e}"))?;
+    let preview_sha = if preview_is_orig {
+        orig_sha.clone()
+    } else {
+        sha256_hex(preview_bytes.as_ref())
+    };
 
     let now = chrono::Utc::now();
     let expires = now + chrono::Duration::seconds(DELIVERY_TTL_SECONDS);
@@ -796,8 +804,8 @@ fn chip_write_delivery_blobs(
         target_device_ids: effective_targets.clone(),
         original_size: bytes.len() as u64,
         preview_size: preview_bytes.len() as u64,
-        original_sha256: sha256_hex(&bytes),
-        preview_sha256: sha256_hex(&preview_bytes),
+        original_sha256: orig_sha,
+        preview_sha256: preview_sha,
         created_at: now.to_rfc3339(),
         expires_at: expires.to_rfc3339(),
         expires_at_unix: expires.timestamp(),

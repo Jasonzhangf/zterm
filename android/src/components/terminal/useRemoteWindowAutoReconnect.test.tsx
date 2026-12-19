@@ -226,10 +226,10 @@ it('keeps the retry budget across an asynchronous starting to error cycle', () =
     videoHasPlayed: false, onRetryTarget: retry,
   }), { initialProps: { streamStatus: 'error' } });
 
-  act(() => vi.advanceTimersByTime(100));
+  act(() => vi.advanceTimersByTime(80));
   rerender({ streamStatus: 'starting' });
   rerender({ streamStatus: 'error' });
-  act(() => vi.advanceTimersByTime(499));
+  act(() => vi.advanceTimersByTime(249));
   expect(retry).toHaveBeenCalledTimes(1);
   act(() => vi.advanceTimersByTime(1));
   expect(retry).toHaveBeenCalledTimes(2);
@@ -298,7 +298,7 @@ it('keeps the scheduled error retry when the parent supplies a new inline retry 
   expect(retry).toHaveBeenCalledTimes(1);
 });
 
-it('probes active stream liveness 1.5s after network change and rebuilds if stalled', async () => {
+it('probes active stream liveness 350ms after network change and rebuilds if stalled', async () => {
   vi.useFakeTimers();
   const retry = vi.fn();
   const probeLiveness = vi.fn(async () => false);
@@ -318,7 +318,7 @@ it('probes active stream liveness 1.5s after network change and rebuilds if stal
   });
   expect(probeLiveness).not.toHaveBeenCalled();
   await act(async () => {
-    vi.advanceTimersByTime(1500);
+    vi.advanceTimersByTime(350);
     await Promise.resolve();
   });
   expect(probeLiveness).toHaveBeenCalledTimes(1);
@@ -364,7 +364,7 @@ it('recovers a previously played failed stream immediately on foreground resume'
   expect(retry).toHaveBeenCalledTimes(1);
 });
 
-it('probes active stream liveness 800ms after foreground resume and recovers stalled streams', async () => {
+it('probes active stream liveness 150ms after foreground resume and recovers stalled streams', async () => {
   vi.useFakeTimers();
   const retry = vi.fn();
   const probeLiveness = vi.fn(async () => false);
@@ -380,7 +380,7 @@ it('probes active stream liveness 800ms after foreground resume and recovers sta
   rerender(true);
   expect(probeLiveness).not.toHaveBeenCalled();
   await act(async () => {
-    vi.advanceTimersByTime(799);
+    vi.advanceTimersByTime(149);
     await Promise.resolve();
   });
   expect(probeLiveness).not.toHaveBeenCalled();

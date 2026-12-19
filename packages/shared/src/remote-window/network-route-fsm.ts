@@ -122,6 +122,7 @@ export type NetworkRouteEvent =
   | { type: 'CONTROL_DROP'; reason?: string }
   | { type: 'OFFER_TIMEOUT'; reason?: string }
   | { type: 'ICE_FAILED'; reason?: string }
+  | { type: 'NETWORK_CHANGED'; reason?: string }
   | {
       type: 'TELEMETRY_SAMPLE';
       rttMs: number | null;
@@ -162,7 +163,7 @@ export const NETWORK_ROUTE_CONSTANTS = {
   RELAY_MAX_ATTEMPTS_BEFORE_EXHAUSTED: 2,
   DEGRADED_STREAK_CONFIRM_THRESHOLD: 8,
   DEGRADED_RTT_FLOOR_MS: 350,
-  RELAY_RECOVERY_INTERVAL_MS: 30_000,
+  RELAY_RECOVERY_INTERVAL_MS: 20_000,
   RELAY_RECOVERY_FAIL_COOLDOWN_MS: 60_000,
   POST_SWITCH_ROLLBACK_COOLDOWN_MS: 180_000,
   /** Continuous stall/disconnect duration before showing recovery popup UI (10s). */
@@ -603,7 +604,7 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
     actions: (next) => [{
       reconnectControlTransport: true,
       restartStream: true,
-      retryDelayMs: 300,
+      retryDelayMs: 150,
       reason: `控制面中断/daemon 重启（第 ${next.attemptInPhase} 次），重建传输并保持局域网/直连优先`,
     }],
   },
@@ -631,7 +632,7 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
     }),
     actions: [{
       restartStream: true,
-      retryDelayMs: 250,
+      retryDelayMs: 120,
       reason: '直连回切试探失败，退回 Relay 并冷却 60s',
     }],
   },
@@ -670,7 +671,7 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
     actions: (next) => [{
       reconnectControlTransport: next.attemptInPhase >= 1,
       restartStream: true,
-      retryDelayMs: 250,
+      retryDelayMs: 120,
       reason: `手动模式 ${next.userPolicy} 重试 #${next.attemptInPhase}`,
     }],
   },
@@ -709,7 +710,7 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
     actions: (next) => [{
       reconnectControlTransport: true,
       restartStream: true,
-      retryDelayMs: 400,
+      retryDelayMs: 200,
       reason: `Relay 中继重连 #${next.attemptInPhase}`,
     }],
   },
@@ -731,8 +732,8 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
     }),
     actions: [{
       restartStream: true,
-      retryDelayMs: 250,
-      reason: 'Tailscale 媒体链路中断，立即切换 Relay 中继（30s 后自动试探回切）',
+      retryDelayMs: 120,
+      reason: 'Tailscale 媒体链路中断，立即切换 Relay 中继（20s 后自动试探回切）',
     }],
   },
   // ICE_FAILED: auto direct reached fallback threshold -> FALLBACK_RELAY
@@ -756,8 +757,8 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
     }),
     actions: (_next, _e, _ctx) => [{
       restartStream: true,
-      retryDelayMs: 250,
-      reason: `直连路径连续 ${NETWORK_ROUTE_CONSTANTS.DIRECT_MAX_ATTEMPTS_BEFORE_RELAY} 次失败，降级为兜底 Relay（30s 后自动试探回切）`,
+      retryDelayMs: 120,
+      reason: `直连路径连续 ${NETWORK_ROUTE_CONSTANTS.DIRECT_MAX_ATTEMPTS_BEFORE_RELAY} 次失败，降级为兜底 Relay（20s 后自动试探回切）`,
     }],
   },
   // ICE_FAILED: auto direct retry (keep direct-first)
@@ -778,10 +779,68 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
     actions: (next) => [{
       reconnectControlTransport: next.attemptInPhase === 1,
       restartStream: true,
-      retryDelayMs: 250,
-      watchdogTimeoutMs: next.attemptInPhase >= 2 ? 8_000 : 6_000,
+      retryDelayMs: 120,
+      watchdogTimeoutMs: next.attemptInPhase >= 2 ? 6_500 : 4_500,
       reason: `直连/自动路径第 ${next.attemptInPhase} 次重试（继续保留局域网与直连候选）`,
     }],
+  },
+
+  // NETWORK_CHANGED: ignore in IDLE
+  {
+    from: 'IDLE',
+    on: 'NETWORK_CHANGED',
+    refuse: 'ignore network change in IDLE',
+  },
+  // NETWORK_CHANGED: immediate direct re-upgrade from FALLBACK_RELAY (auto policy)
+  {
+    from: 'FALLBACK_RELAY',
+    on: 'NETWORK_CHANGED',
+    guard: (m) => m.userPolicy === 'auto',
+    to: 'RECOVERY_PROBING',
+    reduce: (m, _e, ctx) => ({
+      ...m,
+      state: 'RECOVERY_PROBING',
+      enteredStateAtMs: ctx.nowMs,
+      attemptInPhase: 0,
+      degradedStreak: 0,
+      relayRecoveryCooldownUntilMs: 0,
+    }),
+    actions: [{
+      restartStream: true,
+      retryDelayMs: 100,
+      reason: '网络切换，立即试探直连/局域网回切',
+    }],
+  },
+  // NETWORK_CHANGED: immediate reset & reconnect from FAILED_EXHAUSTED
+  {
+    from: 'FAILED_EXHAUSTED',
+    on: 'NETWORK_CHANGED',
+    to: (m) => (m.userPolicy === 'auto' ? 'PROBING_DIRECT_FIRST' : 'MANUAL_LOCKED'),
+    reduce: (m, _e, ctx, nextState) => ({
+      ...m,
+      state: nextState,
+      activePath: null,
+      enteredStateAtMs: ctx.nowMs,
+      attemptInPhase: 0,
+      degradedStreak: 0,
+      relayRecoveryCooldownUntilMs: 0,
+    }),
+    actions: [{
+      reconnectControlTransport: true,
+      restartStream: true,
+      retryDelayMs: 100,
+      reason: '网络切换，立即重置并重连',
+    }],
+  },
+  // NETWORK_CHANGED: clear recovery cooldown in other active states
+  {
+    from: '*',
+    on: 'NETWORK_CHANGED',
+    reduce: (m) => ({
+      ...m,
+      relayRecoveryCooldownUntilMs: 0,
+    }),
+    actions: [{ reason: '网络变化已记录，清除回切冷却' }],
   },
 
   // TELEMETRY_SAMPLE: POST_SWITCH_VERIFY confirmed -> CONNECTED_DIRECT

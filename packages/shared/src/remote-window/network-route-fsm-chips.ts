@@ -284,15 +284,15 @@ export const NETWORK_ROUTE_TRANSITION_PLAN_TABLE: readonly NetworkRouteTransitio
     accepted: true,
     isRelayTransport: true,
     mode: 'relay-transport-plan',
-    defaultOfferTimeoutMs: 5_000,
-    defaultWatchdogTimeoutMs: 8_000,
+    defaultOfferTimeoutMs: 4_000,
+    defaultWatchdogTimeoutMs: 6_500,
   },
   {
     accepted: true,
     isRelayTransport: false,
     mode: 'direct-first-transport-plan',
-    defaultOfferTimeoutMs: 4_000,
-    defaultWatchdogTimeoutMs: 6_000,
+    defaultOfferTimeoutMs: 3_000,
+    defaultWatchdogTimeoutMs: 4_500,
   },]);
 
 export interface NetworkRouteTransitionPlanChipInput {

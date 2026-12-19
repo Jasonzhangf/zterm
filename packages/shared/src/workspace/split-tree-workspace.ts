@@ -59,8 +59,19 @@ export function createSplitTreeLeaf<TTab extends SplitTreeTab>(
   };
 }
 
-function cloneNode<TTab extends SplitTreeTab>(node: SplitTreeNode<TTab>): SplitTreeNode<TTab> {
-  return JSON.parse(JSON.stringify(node)) as SplitTreeNode<TTab>;
+function updateLeafPane<TTab extends SplitTreeTab>(
+  node: SplitTreeNode<TTab>,
+  paneId: string,
+  updater: (pane: SplitTreePane<TTab>) => SplitTreePane<TTab>,
+): SplitTreeNode<TTab> {
+  if (node.type === 'leaf') {
+    if (node.pane.id !== paneId) return node;
+    const nextPane = updater(node.pane);
+    return nextPane === node.pane ? node : { ...node, pane: nextPane };
+  }
+  const first = updateLeafPane(node.first, paneId, updater);
+  const second = updateLeafPane(node.second, paneId, updater);
+  return first === node.first && second === node.second ? node : { ...node, first, second };
 }
 
 function clampRatio(ratio: number) {
@@ -196,25 +207,30 @@ export function moveTabBetweenTreePanes<TTab extends SplitTreeTab>(
   const targetLeaf = findSplitTreeLeaf(current.tree, targetPaneId);
   const tab = sourceLeaf?.pane.tabs.find((candidate) => candidate.id === tabId);
   if (!sourceLeaf || !targetLeaf || !tab) return current;
-  const tree = cloneNode(current.tree);
-  const sourceClone = findSplitTreeLeaf(tree, sourcePaneId);
-  const targetClone = findSplitTreeLeaf(tree, targetPaneId);
-  if (!sourceClone || !targetClone) return current;
-  const sourceAfter = sourceClone.pane.tabs.filter((candidate) => candidate.id !== tabId);
+  const sourceAfter = sourceLeaf.pane.tabs.filter((candidate) => candidate.id !== tabId);
   const nextTabs = sourceAfter.length === 0
     ? [{ id: emptyTabIdFactory() } as TTab]
     : sourceAfter;
-  sourceClone.pane = {
-    ...sourceClone.pane,
+  const nextSourcePane: SplitTreePane<TTab> = {
+    ...sourceLeaf.pane,
     tabs: nextTabs,
-    activeTabId: sourceClone.pane.activeTabId === tabId
-      ? (nextTabs[0]?.id ?? sourceClone.pane.activeTabId)
-      : sourceClone.pane.activeTabId,
+    activeTabId: sourceLeaf.pane.activeTabId === tabId
+      ? (nextTabs[0]?.id ?? sourceLeaf.pane.activeTabId)
+      : sourceLeaf.pane.activeTabId,
   };
-  const targetTabs = targetClone.pane.tabs.length === 1 && targetClone.pane.tabs[0].id === (nextTabs[0]?.id ?? null)
+  const targetTabs = targetLeaf.pane.tabs.length === 1 && targetLeaf.pane.tabs[0].id === (nextTabs[0]?.id ?? null)
     ? [tab as TTab]
-    : [...targetClone.pane.tabs, tab as TTab];
-  targetClone.pane = { ...targetClone.pane, tabs: targetTabs, activeTabId: tab.id };
+    : [...targetLeaf.pane.tabs, tab as TTab];
+  const nextTargetPane: SplitTreePane<TTab> = {
+    ...targetLeaf.pane,
+    tabs: targetTabs,
+    activeTabId: tab.id,
+  };
+  const tree = updateLeafPane(
+    updateLeafPane(current.tree, sourcePaneId, () => nextSourcePane),
+    targetPaneId,
+    () => nextTargetPane,
+  );
   return { tree, activePaneId: targetPaneId };
 }
 

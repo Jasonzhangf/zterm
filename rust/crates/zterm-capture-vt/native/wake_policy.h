@@ -1,4 +1,5 @@
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 enum ZtermWakeAction : uint32_t {
@@ -20,3 +21,8 @@ enum ZtermWakeAction zterm_capture_wake_plan(bool explicit_display, bool crop,
 
 enum ZtermWindowFilterMode zterm_window_capture_filter_mode(bool window_on_screen,
     bool display_available, bool window_within_display, bool display_awake);
+
+void *zterm_vt_frame_buf_alloc(size_t capacity, uint8_t **out_ptr);
+void zterm_vt_frame_buf_abort(void *buf_handle);
+void zterm_vt_frame_buf_commit(void *ctx, void *buf_handle, size_t len,
+    int64_t pts_us, bool is_keyframe, uint32_t width, uint32_t height);

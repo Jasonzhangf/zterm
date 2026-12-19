@@ -46,7 +46,7 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
     })).toMatchObject({ phase: 'idle', resetAttempt: false });
     expect(reduceRemoteWindowRecoveryDecision({
       type: 'sync', locked: true, streamStatus: 'error', hasSession: true, online: true, attempt: 3,
-    })).toMatchObject({ phase: 'backoff-scheduled', delayMs: 3000, resetAttempt: false });
+    })).toMatchObject({ phase: 'backoff-scheduled', delayMs: 1200, resetAttempt: false });
     expect(reduceRemoteWindowRecoveryDecision({
       type: 'sync', locked: true, streamStatus: 'streaming', hasSession: true, online: true, attempt: 3,
     })).toMatchObject({ phase: 'idle', resetAttempt: true });
@@ -112,7 +112,7 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
       attempt: 0,
     })).toMatchObject({
       phase: 'backoff-scheduled',
-      delayMs: 100,
+      delayMs: 80,
       fallbackToSmooth: false,
     });
 

@@ -16,7 +16,16 @@ fn now_ms() -> u64 {
 #[derive(Debug, Clone)]
 pub struct OutboundFrame {
     pub bulk: bool,
-    pub text: String,
+    pub text: Arc<str>,
+}
+
+impl OutboundFrame {
+    pub fn new(bulk: bool, text: impl Into<Arc<str>>) -> Self {
+        Self {
+            bulk,
+            text: text.into(),
+        }
+    }
 }
 
 pub struct ChannelAttachment {
@@ -49,15 +58,19 @@ impl MuxConnectionState {
             Ok(v) => v,
             Err(_) => return vec![],
         };
+        self.handle_value(&parsed)
+    }
+
+    pub fn handle_value(&mut self, parsed: &Value) -> Vec<OutboundFrame> {
         let msg_type = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("");
-        let payload = parsed.get("payload").cloned().unwrap_or(Value::Null);
+        let payload = parsed.get("payload").unwrap_or(&Value::Null);
 
         match msg_type {
             "mux-hello" => {
                 self.hello_seen = true;
-                vec![OutboundFrame {
-                    bulk: false,
-                    text: json!({
+                vec![OutboundFrame::new(
+                    false,
+                    json!({
                         "type": "mux-ready",
                         "payload": {
                             "version": 1,
@@ -73,22 +86,22 @@ impl MuxConnectionState {
                         }
                     })
                     .to_string(),
-                }]
+                )]
             }
             "mux-ping" => {
                 let sent_at = payload.get("sentAt").and_then(|v| v.as_u64()).unwrap_or(0);
-                vec![OutboundFrame {
-                    bulk: false,
-                    text: json!({
+                vec![OutboundFrame::new(
+                    false,
+                    json!({
                         "type": "mux-pong",
                         "payload": { "sentAt": sent_at, "receivedAt": now_ms() }
                     })
                     .to_string(),
-                }]
+                )]
             }
-            "mux-target-message" => self.handle_target_message(&payload),
-            "mux-channel-open" => self.handle_channel_open(&payload),
-            "mux-channel-message" => self.handle_channel_message(&payload),
+            "mux-target-message" => self.handle_target_message(payload),
+            "mux-channel-open" => self.handle_channel_open(payload),
+            "mux-channel-message" => self.handle_channel_message(payload),
             "mux-channel-close" => {
                 if let Some(cid) = payload.get("channelId").and_then(|v| v.as_str()) {
                     if let Some(att) = self.channels.remove(cid) {
@@ -109,7 +122,7 @@ impl MuxConnectionState {
             None => return vec![],
         };
         let inner_type = message.get("type").and_then(|v| v.as_str()).unwrap_or("");
-        let inner_payload = message.get("payload").cloned().unwrap_or(Value::Null);
+        let inner_payload = message.get("payload").unwrap_or(&Value::Null);
         let session_name = |field| {
             inner_payload
                 .get(field)
@@ -141,13 +154,13 @@ impl MuxConnectionState {
                     resp_payload["requestId"] = req_id;
                 }
                 vec![
-                    OutboundFrame {
-                        bulk: false,
-                        text: json!({ "type": "mux-target-message", "payload": resp_payload }).to_string(),
-                    },
-                    OutboundFrame {
-                        bulk: false,
-                        text: json!({
+                    OutboundFrame::new(
+                        false,
+                        json!({ "type": "mux-target-message", "payload": resp_payload }).to_string(),
+                    ),
+                    OutboundFrame::new(
+                        false,
+                        json!({
                             "type": "mux-target-message",
                             "payload": {
                                 "message": {
@@ -157,7 +170,7 @@ impl MuxConnectionState {
                             }
                         })
                         .to_string(),
-                    },
+                    ),
                 ]
             }
             "terminal-snapshot-request" => {
@@ -219,10 +232,10 @@ impl MuxConnectionState {
                 if let Some(req_id) = request_id {
                     resp_payload["requestId"] = req_id;
                 }
-                vec![OutboundFrame {
-                    bulk: true,
-                    text: json!({ "type": "mux-target-message", "payload": resp_payload }).to_string(),
-                }]
+                vec![OutboundFrame::new(
+                    true,
+                    json!({ "type": "mux-target-message", "payload": resp_payload }).to_string(),
+                )]
             }
             "tmux-create-session" => {
                 let cwd = inner_payload.get("cwd").and_then(|v| v.as_str());
@@ -278,10 +291,10 @@ impl MuxConnectionState {
         if let Some(req_id) = request_id {
             resp_payload["requestId"] = req_id;
         }
-        vec![OutboundFrame {
-            bulk: false,
-            text: json!({ "type": "mux-target-message", "payload": resp_payload }).to_string(),
-        }]
+        vec![OutboundFrame::new(
+            false,
+            json!({ "type": "mux-target-message", "payload": resp_payload }).to_string(),
+        )]
     }
 
     fn handle_channel_open(&mut self, payload: &Value) -> Vec<OutboundFrame> {
@@ -321,9 +334,9 @@ impl MuxConnectionState {
             match self.pty.find_by_stable_id(exp) {
                 Some(found) => found,
                 None => {
-                    return vec![OutboundFrame {
-                        bulk: false,
-                        text: json!({
+                    return vec![OutboundFrame::new(
+                        false,
+                        json!({
                             "type": "mux-channel-closed",
                             "payload": {
                                 "channelId": channel_id,
@@ -332,7 +345,7 @@ impl MuxConnectionState {
                             }
                         })
                         .to_string(),
-                    }];
+                    )];
                 }
             }
         } else {
@@ -353,9 +366,9 @@ impl MuxConnectionState {
         let (stable_id, snap) = match self.pty.snapshot(&target_session, None) {
             Some(pair) => pair,
             None => {
-                return vec![OutboundFrame {
-                    bulk: false,
-                    text: json!({
+                return vec![OutboundFrame::new(
+                    false,
+                    json!({
                         "type": "mux-channel-closed",
                         "payload": {
                             "channelId": channel_id,
@@ -364,7 +377,7 @@ impl MuxConnectionState {
                         }
                     })
                     .to_string(),
-                }];
+                )];
             }
         };
 
@@ -378,9 +391,9 @@ impl MuxConnectionState {
         );
 
         let mut out = vec![
-            OutboundFrame {
-                bulk: false,
-                text: json!({
+            OutboundFrame::new(
+                false,
+                json!({
                     "type": "mux-channel-opened",
                     "payload": {
                         "channelId": channel_id,
@@ -390,10 +403,10 @@ impl MuxConnectionState {
                     }
                 })
                 .to_string(),
-            },
-            OutboundFrame {
-                bulk: false,
-                text: json!({
+            ),
+            OutboundFrame::new(
+                false,
+                json!({
                     "type": "mux-channel-message",
                     "payload": {
                         "channelId": channel_id,
@@ -401,10 +414,10 @@ impl MuxConnectionState {
                     }
                 })
                 .to_string(),
-            },
-            OutboundFrame {
-                bulk: false,
-                text: json!({
+            ),
+            OutboundFrame::new(
+                false,
+                json!({
                     "type": "mux-channel-message",
                     "payload": {
                         "channelId": channel_id,
@@ -419,7 +432,7 @@ impl MuxConnectionState {
                     }
                 })
                 .to_string(),
-            },
+            ),
         ];
 
         if body_subscribed {
@@ -442,7 +455,7 @@ impl MuxConnectionState {
             None => return vec![],
         };
         let inner_type = message.get("type").and_then(|v| v.as_str()).unwrap_or("");
-        let inner_payload = message.get("payload").cloned().unwrap_or(Value::Null);
+        let inner_payload = message.get("payload").unwrap_or(&Value::Null);
 
         match inner_type {
             "input" => {
@@ -474,14 +487,14 @@ impl MuxConnectionState {
                         "payload": { "version": 1, "seq": seq, "accepted": false, "bytes": 0, "error": err.to_string() }
                     }),
                 };
-                vec![OutboundFrame {
-                    bulk: false,
-                    text: json!({
+                vec![OutboundFrame::new(
+                    false,
+                    json!({
                         "type": "mux-channel-message",
                         "payload": { "channelId": channel_id, "message": ack }
                     })
                     .to_string(),
-                }]
+                )]
             }
             "resize" => {
                 let explicit_cols = inner_payload
@@ -565,9 +578,9 @@ impl MuxConnectionState {
         session_name: &str,
         snap: &crate::operators::pty::BufferSnapshot,
     ) -> OutboundFrame {
-        OutboundFrame {
-            bulk: false,
-            text: json!({
+        OutboundFrame::new(
+            false,
+            json!({
                 "type": "mux-channel-message",
                 "payload": {
                     "channelId": channel_id,
@@ -586,7 +599,7 @@ impl MuxConnectionState {
                 }
             })
             .to_string(),
-        }
+        )
     }
 
     fn build_buffer_sync_frames(
@@ -597,44 +610,53 @@ impl MuxConnectionState {
         let now = now_ms();
         let frame_start = snap.start_index;
         let frame_end = snap.end_index;
-        let single_payload = json!({
-            "type": "buffer-sync",
-            "payload": {
-                "revision": snap.revision,
-                "startIndex": frame_start,
-                "endIndex": frame_end,
-                "frameStartIndex": frame_start,
-                "frameEndIndex": frame_end,
-                "frameChunkIndex": 0,
-                "frameChunkCount": 1,
-                "generatedAt": now,
-                "requestSentAt": now,
-                "availableStartIndex": snap.available_start_index,
-                "availableEndIndex": snap.available_end_index,
-                "cols": snap.cols,
-                "rows": snap.rows,
-                "cursorKeysApp": snap.cursor_keys_app,
-                "cursor": snap.cursor,
-                "lines": snap.lines,
+        let cid_json = serde_json::to_string(channel_id).unwrap_or_else(|_| "\"\"".to_string());
+        let cursor_json = serde_json::to_string(&snap.cursor).unwrap_or_else(|_| "{}".to_string());
+
+        // Pre-serialize each line ONCE so single-frame and multi-chunk paths never re-serialize lines.
+        let line_strs: Vec<String> = snap
+            .lines
+            .iter()
+            .map(|line| serde_json::to_string(line).unwrap_or_else(|_| "{}".to_string()))
+            .collect();
+        let total_lines_bytes: usize = line_strs.iter().map(|s| s.len() + 1).sum();
+        let format_chunk = |s: usize, e: usize, chunk_idx: usize, chunk_count: usize, slice: &[String]| -> OutboundFrame {
+            let mut buf = String::with_capacity(
+                320 + slice.iter().map(|l| l.len() + 1).sum::<usize>(),
+            );
+            use std::fmt::Write as _;
+            let _ = write!(
+                buf,
+                r#"{{"type":"mux-channel-message","payload":{{"channelId":{cid_json},"message":{{"type":"buffer-sync","payload":{{"revision":{},"startIndex":{s},"endIndex":{e},"frameStartIndex":{frame_start},"frameEndIndex":{frame_end},"frameChunkIndex":{chunk_idx},"frameChunkCount":{chunk_count},"generatedAt":{now},"requestSentAt":{now},"availableStartIndex":{},"availableEndIndex":{},"cols":{},"rows":{},"cursorKeysApp":{},"cursor":{cursor_json},"lines":["#,
+                snap.revision,
+                snap.available_start_index,
+                snap.available_end_index,
+                snap.cols,
+                snap.rows,
+                snap.cursor_keys_app,
+            );
+            for (idx, line_json) in slice.iter().enumerate() {
+                if idx > 0 {
+                    buf.push(',');
+                }
+                buf.push_str(line_json);
             }
-        });
-        let single_text = json!({
-            "type": "mux-channel-message",
-            "payload": { "channelId": channel_id, "message": single_payload }
-        })
-        .to_string();
-        if single_text.len() <= MAX_BUFFER_SYNC_BYTES || snap.lines.len() <= 1 {
-            return vec![OutboundFrame { bulk: true, text: single_text }];
+            buf.push_str("]}}}}");
+            OutboundFrame::new(true, buf)
+        };
+
+        let envelope_budget = 512usize;
+        if total_lines_bytes + envelope_budget <= MAX_BUFFER_SYNC_BYTES || snap.lines.len() <= 1 {
+            return vec![format_chunk(frame_start, frame_end, 0, 1, &line_strs)];
         }
 
         // Partition contiguous lines into N chunks each staying <= MAX_BUFFER_SYNC_BYTES.
-        let envelope_budget = 512usize;
         let max_lines_bytes = MAX_BUFFER_SYNC_BYTES.saturating_sub(envelope_budget).max(1024);
         let mut ranges: Vec<(usize, usize)> = Vec::new();
         let mut start = 0usize;
         let mut acc_bytes = 0usize;
-        for (idx, line) in snap.lines.iter().enumerate() {
-            let line_bytes = serde_json::to_string(line).map(|s| s.len() + 1).unwrap_or(128);
+        for (idx, line_json) in line_strs.iter().enumerate() {
+            let line_bytes = line_json.len() + 1;
             if idx > start && acc_bytes + line_bytes > max_lines_bytes {
                 ranges.push((start, idx));
                 start = idx;
@@ -643,8 +665,8 @@ impl MuxConnectionState {
                 acc_bytes += line_bytes;
             }
         }
-        if start < snap.lines.len() {
-            ranges.push((start, snap.lines.len()));
+        if start < line_strs.len() {
+            ranges.push((start, line_strs.len()));
         }
 
         let count = ranges.len();
@@ -652,38 +674,9 @@ impl MuxConnectionState {
             .into_iter()
             .enumerate()
             .map(|(chunk_idx, (lo, hi))| {
-                let slice = &snap.lines[lo..hi];
-                let s = slice.first().map(|l| l.i).unwrap_or(frame_start);
-                let e = slice.last().map(|l| l.i + 1).unwrap_or(frame_end);
-                let msg = json!({
-                    "type": "buffer-sync",
-                    "payload": {
-                        "revision": snap.revision,
-                        "startIndex": s,
-                        "endIndex": e,
-                        "frameStartIndex": frame_start,
-                        "frameEndIndex": frame_end,
-                        "frameChunkIndex": chunk_idx,
-                        "frameChunkCount": count,
-                        "generatedAt": now,
-                        "requestSentAt": now,
-                        "availableStartIndex": snap.available_start_index,
-                        "availableEndIndex": snap.available_end_index,
-                        "cols": snap.cols,
-                        "rows": snap.rows,
-                        "cursorKeysApp": snap.cursor_keys_app,
-                        "cursor": snap.cursor,
-                        "lines": slice,
-                    }
-                });
-                OutboundFrame {
-                    bulk: true,
-                    text: json!({
-                        "type": "mux-channel-message",
-                        "payload": { "channelId": channel_id, "message": msg }
-                    })
-                    .to_string(),
-                }
+                let s = snap.lines[lo].i;
+                let e = snap.lines[hi - 1].i + 1;
+                format_chunk(s, e, chunk_idx, count, &line_strs[lo..hi])
             })
             .collect()
     }
@@ -771,5 +764,22 @@ mod tests {
             covered_start = payload["endIndex"].as_u64().unwrap() as usize;
         }
         assert_eq!(covered_start, 180);
+    }
+
+    #[test]
+    fn outbound_frame_clone_shares_arc_and_handle_value_matches_handle_text() {
+        let f1 = OutboundFrame::new(false, r#"{"type":"mux-pong"}"#);
+        let f2 = f1.clone();
+        assert!(Arc::ptr_eq(&f1.text, &f2.text));
+
+        let pty = Arc::new(PtyManager::new().expect("pty"));
+        let mut mux_text = MuxConnectionState::new("host-a".to_string(), Arc::clone(&pty));
+        let mut mux_val = MuxConnectionState::new("host-a".to_string(), pty);
+        let raw = r#"{"type":"mux-hello","payload":{"version":1,"clientInstanceId":"c1"}}"#;
+        let parsed: Value = serde_json::from_str(raw).unwrap();
+        let r1 = mux_text.handle_text(raw);
+        let r2 = mux_val.handle_value(&parsed);
+        assert_eq!(r1.len(), r2.len());
+        assert_eq!(r1[0].text.as_ref(), r2[0].text.as_ref());
     }
 }

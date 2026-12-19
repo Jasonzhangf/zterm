@@ -273,7 +273,7 @@ pub(crate) async fn handle_remote_input_envelope(
     conn_id: u64,
     source_epoch: Option<u64>,
     state: &Arc<AppState>,
-    out_tx: &mpsc::UnboundedSender<Value>,
+    out_tx: &crate::encoder_pool::OutboundWsTx,
     input_payload: RemoteWindowInputEventPayload,
     ack_sequence: Option<String>,
 ) {
@@ -292,7 +292,7 @@ pub(crate) async fn handle_remote_input_envelope(
 async fn dispatch_with_receipt(
     conn_id: u64,
     epoch: Option<u64>,
-    out_tx: &mpsc::UnboundedSender<Value>,
+    out_tx: &crate::encoder_pool::OutboundWsTx,
     input_payload: &RemoteWindowInputEventPayload,
     ack_sequence: Option<String>,
     dispatch: impl std::future::Future<Output = bool>,
@@ -331,7 +331,7 @@ struct ImeProbe<'a> {
 }
 
 impl ImeProbe<'_> {
-    fn publish(self, current: Self, tx: &mpsc::UnboundedSender<Value>, stream_id: &str, hit: bool) {
+    fn publish(self, current: Self, tx: &crate::encoder_pool::OutboundWsTx, stream_id: &str, hit: bool) {
         if self != current { return; }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64).unwrap_or(0);
@@ -350,7 +350,7 @@ async fn dispatch_input(
     conn_id: u64,
     epoch: Option<u64>,
     state: &Arc<AppState>,
-    out_tx: &mpsc::UnboundedSender<Value>,
+    out_tx: &crate::encoder_pool::OutboundWsTx,
     input_payload: &RemoteWindowInputEventPayload,
 ) -> bool {
     let mut accepted = true;
@@ -854,7 +854,8 @@ mod tests {
 
     #[test]
     fn ime_feedback_follows_last_click_on_same_stream_instance_including_desktop() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx_raw, mut rx) = mpsc::unbounded_channel();
+        let tx = crate::encoder_pool::OutboundWsTx::new(tx_raw);
         let target = "display:1";
         let probe = ImeProbe { conn: 1, epoch: 3, revision: 4, target };
         for stale in [
@@ -868,7 +869,10 @@ mod tests {
         assert!(rx.try_recv().is_err());
         for hit in [true, false] {
             probe.publish(probe, &tx, "stream", hit);
-            let msg = rx.try_recv().unwrap();
+            let msg = match rx.try_recv().unwrap() {
+                crate::encoder_pool::OutboundMessage::Json(val) => val,
+                crate::encoder_pool::OutboundMessage::PreSerialized(raw) => serde_json::from_str(&raw).unwrap(),
+            };
             assert_eq!(msg["type"], "remote-window-input-ack");
             assert_eq!(msg["payload"]["textInputFocused"], hit);
             assert_eq!(msg["payload"]["targetId"], target);
@@ -929,7 +933,8 @@ mod tests {
 
     #[tokio::test]
     async fn rejected_retry_emits_negative_ack_and_samples_emit_none() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx_raw, mut rx) = mpsc::unbounded_channel();
+        let tx = crate::encoder_pool::OutboundWsTx::new(tx_raw);
         let mut payload = RemoteWindowInputEventPayload {
             stream_id: "ack-stream".into(), target_id: "A".into(),
             delivery_kind: None, sampled_at_ms: None, deadline_ms: None,
@@ -940,7 +945,10 @@ mod tests {
                 assert!(!duplicate);
                 false
             }).await;
-            let ack = rx.try_recv().unwrap();
+            let ack = match rx.try_recv().unwrap() {
+                crate::encoder_pool::OutboundMessage::Json(val) => val,
+                crate::encoder_pool::OutboundMessage::PreSerialized(raw) => serde_json::from_str(&raw).unwrap(),
+            };
             assert_eq!(ack["type"], "remote-window-input-ack");
             assert_eq!(ack["control"]["sequence"], "one");
             assert_eq!(ack["control"]["accepted"], false);
