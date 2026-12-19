@@ -2,10 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   BRIDGE_FILE_TRANSFER_MESSAGE_TYPE_TABLE,
   BRIDGE_SIBLING_SERVER_MATCH_TABLE,
+  MAC_BRIDGE_ERROR_RECOVERY_TABLE,
+  MAC_BRIDGE_HEARTBEAT_ACTION_TABLE,
+  MAC_BRIDGE_INPUT_RECOVERY_TABLE,
   MAC_BRIDGE_SERVER_MESSAGE_DISPATCH_TABLE,
   dispatchMacBridgeServerMessage,
   findMatchingSiblingBridgeServer,
   isBridgeFileTransferMessageType,
+  resolveMacBridgeErrorRecoveryAction,
+  resolveMacBridgeHeartbeatAction,
+  resolveMacBridgeInputAction,
   type PendingRemoteScreenshotRecord,
 } from './bridge-transport-table';
 
@@ -91,5 +97,123 @@ describe('bridge-transport-table', () => {
       dataBase64Parts: ['AAAA'],
     });
     expect(pending.has('req-1')).toBe(false);
+  });
+
+  it('classifies error recovery actions declaratively via MAC_BRIDGE_ERROR_RECOVERY_TABLE', () => {
+    expect(MAC_BRIDGE_ERROR_RECOVERY_TABLE.map((row) => row.id)).toEqual([
+      'auth-failure',
+      'session-missing-or-mismatch',
+      'business-error',
+      'default-recoverable',
+    ]);
+    expect(resolveMacBridgeErrorRecoveryAction({ message: 'Unauthorized', code: 'unauthorized' })).toEqual({
+      disposition: 'fatal-error',
+      closeSocket: true,
+      scheduleReconnect: false,
+      preserveConnectedStatus: false,
+    });
+    expect(resolveMacBridgeErrorRecoveryAction({ message: 'missing', code: 'tmux_session_unavailable' })).toEqual({
+      disposition: 'fatal-error',
+      closeSocket: true,
+      scheduleReconnect: false,
+      preserveConnectedStatus: false,
+    });
+    expect(resolveMacBridgeErrorRecoveryAction({ message: 'paste failed', code: 'paste_image_failed' })).toEqual({
+      disposition: 'business-error',
+      closeSocket: false,
+      scheduleReconnect: false,
+      preserveConnectedStatus: true,
+    });
+    expect(resolveMacBridgeErrorRecoveryAction({ message: 'channel closed', code: 'channel_closed' })).toEqual({
+      disposition: 'recoverable-error',
+      closeSocket: true,
+      scheduleReconnect: true,
+      preserveConnectedStatus: false,
+    });
+  });
+
+  it('evaluates heartbeat action via MAC_BRIDGE_HEARTBEAT_ACTION_TABLE', () => {
+    expect(MAC_BRIDGE_HEARTBEAT_ACTION_TABLE.map((row) => row.id)).toEqual([
+      'socket-closed',
+      'pong-timeout',
+      'send-ping',
+    ]);
+    expect(
+      resolveMacBridgeHeartbeatAction({
+        socketOpen: false,
+        nowMs: 50_000,
+        lastPongAtMs: 1_000,
+        pongTimeoutMs: 25_000,
+      }),
+    ).toBe('noop');
+    expect(
+      resolveMacBridgeHeartbeatAction({
+        socketOpen: true,
+        nowMs: 30_000,
+        lastPongAtMs: 1_000,
+        pongTimeoutMs: 25_000,
+      }),
+    ).toBe('timeout-reconnect');
+    expect(
+      resolveMacBridgeHeartbeatAction({
+        socketOpen: true,
+        nowMs: 20_000,
+        lastPongAtMs: 1_000,
+        pongTimeoutMs: 25_000,
+      }),
+    ).toBe('send-ping');
+  });
+
+  it('evaluates input recovery action via MAC_BRIDGE_INPUT_RECOVERY_TABLE', () => {
+    expect(MAC_BRIDGE_INPUT_RECOVERY_TABLE.map((row) => row.id)).toEqual([
+      'send-live',
+      'reconnect-on-error-or-closed',
+      'drop',
+    ]);
+    expect(
+      resolveMacBridgeInputAction({
+        status: 'connected',
+        socketOpen: true,
+        hasLastConnectArgs: true,
+        isNonRetryableError: false,
+        reconnectPending: false,
+      }),
+    ).toBe('send');
+    expect(
+      resolveMacBridgeInputAction({
+        status: 'error',
+        socketOpen: false,
+        hasLastConnectArgs: true,
+        isNonRetryableError: false,
+        reconnectPending: false,
+      }),
+    ).toBe('reconnect-now');
+    expect(
+      resolveMacBridgeInputAction({
+        status: 'connecting',
+        socketOpen: false,
+        hasLastConnectArgs: true,
+        isNonRetryableError: false,
+        reconnectPending: false,
+      }),
+    ).toBe('drop');
+    expect(
+      resolveMacBridgeInputAction({
+        status: 'error',
+        socketOpen: false,
+        hasLastConnectArgs: true,
+        isNonRetryableError: true,
+        reconnectPending: false,
+      }),
+    ).toBe('drop');
+    expect(
+      resolveMacBridgeInputAction({
+        status: 'error',
+        socketOpen: false,
+        hasLastConnectArgs: true,
+        isNonRetryableError: false,
+        reconnectPending: true,
+      }),
+    ).toBe('drop');
   });
 });

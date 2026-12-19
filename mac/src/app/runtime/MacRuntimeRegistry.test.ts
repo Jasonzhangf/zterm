@@ -267,10 +267,13 @@ describe('MacRuntimeRegistry', () => {
     expect(registry.reconnectRuntime('local-tmux:zterm_mac_goal_b')).toBe(true);
     expect(runtimes[0].connectLocalTmux).toHaveBeenCalledTimes(1);
     expect(runtimes[1].connectLocalTmux).toHaveBeenCalledTimes(2);
-    expect(runtimes[1].connectLocalTmux).toHaveBeenLastCalledWith({
-      sessionName: 'zterm_mac_goal_b',
-      title: 'zterm_mac_goal_b',
-    });
+    expect(runtimes[1].connectLocalTmux).toHaveBeenLastCalledWith(
+      {
+        sessionName: 'zterm_mac_goal_b',
+        title: 'zterm_mac_goal_b',
+      },
+      { force: true },
+    );
   });
 
   it('does not reconnect when no prepared target exists for the runtime key', () => {

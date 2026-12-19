@@ -95,6 +95,8 @@ export function createLocalTmuxTransportController(): LocalTmuxTransportControll
   let activityMode: LocalTmuxActivityMode = 'active';
   let unsubscribe: (() => void) | null = null;
   let serverMessageHandler: ((message: BridgeServerMessage) => void) | undefined;
+  let lastTarget: { sessionName: string; title?: string } | null = null;
+  let lastHandlers: { onServerMessage?: (message: BridgeServerMessage) => void } | undefined;
 
   const recordAlphaP0LocalTmuxClient = (sessionName: string) => {
     const smoke = (globalThis as { __ztermAlphaSmoke?: { localTmuxClients?: unknown[] } }).__ztermAlphaSmoke;
@@ -129,6 +131,8 @@ export function createLocalTmuxTransportController(): LocalTmuxTransportControll
   };
 
   const disconnect = () => {
+    lastTarget = null;
+    lastHandlers = undefined;
     close();
     void window.ztermMac.localTmux.disconnect(clientId);
     setState({ ...EMPTY_STATE });
@@ -146,46 +150,53 @@ export function createLocalTmuxTransportController(): LocalTmuxTransportControll
       .catch(setErrorFromUnknown);
   };
 
+  const connectInternal = (
+    target: { sessionName: string; title?: string },
+    handlers?: { onServerMessage?: (message: BridgeServerMessage) => void },
+  ) => {
+    close();
+    lastTarget = target;
+    lastHandlers = handlers;
+    serverMessageHandler = handlers?.onServerMessage;
+    recordAlphaP0LocalTmuxClient(target.sessionName);
+    setState({
+      status: 'connecting',
+      error: '',
+      connectedSessionId: '',
+      title: target.title || target.sessionName,
+      activeTarget: target,
+    });
+
+    unsubscribe = window.ztermMac.localTmux.subscribe((payload) => {
+      if (payload.clientId !== clientId) return;
+      const message = payload.message as BridgeServerMessage;
+      if (Object.prototype.hasOwnProperty.call(LOCAL_TMUX_SERVER_MESSAGE_REDUCER_TABLE, message.type)) {
+        const reduce = LOCAL_TMUX_SERVER_MESSAGE_REDUCER_TABLE[message.type as HandledLocalTmuxServerMessageType] as (
+          s: LocalTmuxConnectionState,
+          m: BridgeServerMessage,
+        ) => LocalTmuxConnectionState;
+        setState((current) => reduce(current, message));
+      }
+      serverMessageHandler?.(message);
+    });
+
+    void window.ztermMac.localTmux.connect({
+      clientId,
+      sessionName: target.sessionName,
+      cols: viewport.cols,
+      rows: viewport.rows,
+      mode: activityMode,
+    }).catch(setErrorFromUnknown);
+    void window.ztermMac.localTmux.setActivityMode(clientId, activityMode);
+  };
+
   return {
     getState: () => state,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    connect: (target, handlers) => {
-      close();
-      serverMessageHandler = handlers?.onServerMessage;
-      recordAlphaP0LocalTmuxClient(target.sessionName);
-      setState({
-        status: 'connecting',
-        error: '',
-        connectedSessionId: '',
-        title: target.title || target.sessionName,
-        activeTarget: target,
-      });
-
-      unsubscribe = window.ztermMac.localTmux.subscribe((payload) => {
-        if (payload.clientId !== clientId) return;
-        const message = payload.message as BridgeServerMessage;
-        serverMessageHandler?.(message);
-        if (Object.prototype.hasOwnProperty.call(LOCAL_TMUX_SERVER_MESSAGE_REDUCER_TABLE, message.type)) {
-          const reduce = LOCAL_TMUX_SERVER_MESSAGE_REDUCER_TABLE[message.type as HandledLocalTmuxServerMessageType] as (
-            s: LocalTmuxConnectionState,
-            m: BridgeServerMessage,
-          ) => LocalTmuxConnectionState;
-          setState((current) => reduce(current, message));
-        }
-      });
-
-      void window.ztermMac.localTmux.connect({
-        clientId,
-        sessionName: target.sessionName,
-        cols: viewport.cols,
-        rows: viewport.rows,
-        mode: activityMode,
-      }).catch(setErrorFromUnknown);
-      void window.ztermMac.localTmux.setActivityMode(clientId, activityMode);
-    },
+    connect: connectInternal,
     disconnect,
     setActivityMode,
     requestBufferHead,
@@ -199,6 +210,10 @@ export function createLocalTmuxTransportController(): LocalTmuxTransportControll
         .catch(setErrorFromUnknown);
     },
     sendInput: (data) => {
+      if (state.status === 'error' && lastTarget) {
+        connectInternal(lastTarget, lastHandlers);
+        return;
+      }
       void window.ztermMac.localTmux.sendInput(clientId, data);
     },
     pasteImage: () => false,

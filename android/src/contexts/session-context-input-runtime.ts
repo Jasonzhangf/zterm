@@ -80,7 +80,7 @@ export function sendInputThroughSessionTransport(options: SendInputTransportOpti
     ) {
       options.scheduleReconnect?.(targetSessionId, 'input transport unavailable', true, {
         immediate: true,
-        resetAttempt: false,
+        resetAttempt: true,
         force: true,
       });
     }
@@ -192,7 +192,7 @@ export function sendInputThroughSessionTransport(options: SendInputTransportOpti
   if (isActiveTarget && !reconnectInFlight) {
     options.scheduleReconnect?.(targetSessionId, 'input transport unavailable', true, {
       immediate: true,
-      resetAttempt: false,
+      resetAttempt: true,
       force: true,
     });
   }

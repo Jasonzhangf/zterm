@@ -1,4 +1,4 @@
-import type { BridgeServerMessage, SessionScheduleState } from '@zterm/shared';
+import { isBridgeAuthFailure, type BridgeServerMessage, type SessionScheduleState } from '@zterm/shared';
 
 export interface PendingRemoteScreenshotRecord {
   fileName: string;
@@ -222,4 +222,177 @@ export function dispatchMacBridgeServerMessage(
   ) => void;
   handler(message, ctx);
   return true;
+}
+
+export type MacBridgeErrorDisposition = 'fatal-error' | 'business-error' | 'recoverable-error';
+
+export interface MacBridgeErrorRecoveryDecision {
+  readonly disposition: MacBridgeErrorDisposition;
+  readonly closeSocket: boolean;
+  readonly scheduleReconnect: boolean;
+  readonly preserveConnectedStatus: boolean;
+}
+
+const FATAL_AUTH_ERROR_CODES: ReadonlySet<string> = new Set([
+  'unauthorized',
+  'forbidden',
+  'auth_failed',
+]);
+
+const FATAL_SESSION_ERROR_CODES: ReadonlySet<string> = new Set([
+  'session_identity_mismatch',
+  'tmux_session_unavailable',
+  'session_not_found',
+]);
+
+const BUSINESS_NON_TRANSPORT_ERROR_CODES: ReadonlySet<string> = new Set([
+  'paste_image_failed',
+  'herdr_file_transfer_unsupported',
+  'paste_image_no_pending',
+  'attachment_read_failed',
+  'attach_file_failed',
+  'attach_file_size_mismatch',
+]);
+
+export interface MacBridgeErrorRecoveryRuleRow {
+  readonly id: 'auth-failure' | 'session-missing-or-mismatch' | 'business-error' | 'default-recoverable';
+  readonly matches: (input: { message: string; code?: string }) => boolean;
+  readonly decision: MacBridgeErrorRecoveryDecision;
+}
+
+// @table:decisions module=bridge-transport-table object=MacBridgeTransport
+export const MAC_BRIDGE_ERROR_RECOVERY_TABLE: readonly MacBridgeErrorRecoveryRuleRow[] = Object.freeze([
+  {
+    id: 'auth-failure',
+    matches: (input) =>
+      Boolean((input.code && FATAL_AUTH_ERROR_CODES.has(input.code)) || isBridgeAuthFailure(input.message, input.code)),
+    decision: Object.freeze({
+      disposition: 'fatal-error',
+      closeSocket: true,
+      scheduleReconnect: false,
+      preserveConnectedStatus: false,
+    }),
+  },
+  {
+    id: 'session-missing-or-mismatch',
+    matches: (input) => Boolean(input.code && FATAL_SESSION_ERROR_CODES.has(input.code)),
+    decision: Object.freeze({
+      disposition: 'fatal-error',
+      closeSocket: true,
+      scheduleReconnect: false,
+      preserveConnectedStatus: false,
+    }),
+  },
+  {
+    id: 'business-error',
+    matches: (input) => Boolean(input.code && BUSINESS_NON_TRANSPORT_ERROR_CODES.has(input.code)),
+    decision: Object.freeze({
+      disposition: 'business-error',
+      closeSocket: false,
+      scheduleReconnect: false,
+      preserveConnectedStatus: true,
+    }),
+  },
+  {
+    id: 'default-recoverable',
+    matches: () => true,
+    decision: Object.freeze({
+      disposition: 'recoverable-error',
+      closeSocket: true,
+      scheduleReconnect: true,
+      preserveConnectedStatus: false,
+    }),
+  },
+]);
+
+export function resolveMacBridgeErrorRecoveryAction(input: {
+  message: string;
+  code?: string;
+}): MacBridgeErrorRecoveryDecision {
+  const matched = MAC_BRIDGE_ERROR_RECOVERY_TABLE.find((row) => row.matches(input));
+  return matched ? matched.decision : MAC_BRIDGE_ERROR_RECOVERY_TABLE[3]!.decision;
+}
+
+export type MacBridgeHeartbeatAction = 'noop' | 'timeout-reconnect' | 'send-ping';
+
+export interface MacBridgeHeartbeatInput {
+  readonly socketOpen: boolean;
+  readonly nowMs: number;
+  readonly lastPongAtMs: number;
+  readonly pongTimeoutMs: number;
+}
+
+export interface MacBridgeHeartbeatRuleRow {
+  readonly id: 'socket-closed' | 'pong-timeout' | 'send-ping';
+  readonly matches: (input: MacBridgeHeartbeatInput) => boolean;
+  readonly action: MacBridgeHeartbeatAction;
+}
+
+// @table:decisions module=bridge-transport-table object=MacBridgeTransport
+export const MAC_BRIDGE_HEARTBEAT_ACTION_TABLE: readonly MacBridgeHeartbeatRuleRow[] = Object.freeze([
+  {
+    id: 'socket-closed',
+    matches: (input) => !input.socketOpen,
+    action: 'noop',
+  },
+  {
+    id: 'pong-timeout',
+    matches: (input) => input.lastPongAtMs > 0 && input.nowMs - input.lastPongAtMs > input.pongTimeoutMs,
+    action: 'timeout-reconnect',
+  },
+  {
+    id: 'send-ping',
+    matches: () => true,
+    action: 'send-ping',
+  },
+]);
+
+export function resolveMacBridgeHeartbeatAction(input: MacBridgeHeartbeatInput): MacBridgeHeartbeatAction {
+  const matched = MAC_BRIDGE_HEARTBEAT_ACTION_TABLE.find((row) => row.matches(input));
+  return matched ? matched.action : 'send-ping';
+}
+
+export type MacBridgeInputAction = 'send' | 'reconnect-now' | 'drop';
+
+export interface MacBridgeInputRecoveryInput {
+  readonly status: 'idle' | 'connecting' | 'connected' | 'error';
+  readonly socketOpen: boolean;
+  readonly hasLastConnectArgs: boolean;
+  readonly isNonRetryableError: boolean;
+  readonly reconnectPending: boolean;
+}
+
+export interface MacBridgeInputRecoveryRuleRow {
+  readonly id: 'send-live' | 'reconnect-on-error-or-closed' | 'drop';
+  readonly matches: (input: MacBridgeInputRecoveryInput) => boolean;
+  readonly action: MacBridgeInputAction;
+}
+
+// @table:decisions module=bridge-transport-table object=MacBridgeTransport
+export const MAC_BRIDGE_INPUT_RECOVERY_TABLE: readonly MacBridgeInputRecoveryRuleRow[] = Object.freeze([
+  {
+    id: 'send-live',
+    matches: (input) => input.status === 'connected' && input.socketOpen,
+    action: 'send',
+  },
+  {
+    id: 'reconnect-on-error-or-closed',
+    matches: (input) =>
+      input.hasLastConnectArgs
+      && !input.isNonRetryableError
+      && !input.reconnectPending
+      && input.status !== 'connecting'
+      && (input.status === 'error' || input.status === 'idle' || !input.socketOpen),
+    action: 'reconnect-now',
+  },
+  {
+    id: 'drop',
+    matches: () => true,
+    action: 'drop',
+  },
+]);
+
+export function resolveMacBridgeInputAction(input: MacBridgeInputRecoveryInput): MacBridgeInputAction {
+  const matched = MAC_BRIDGE_INPUT_RECOVERY_TABLE.find((row) => row.matches(input));
+  return matched ? matched.action : 'drop';
 }

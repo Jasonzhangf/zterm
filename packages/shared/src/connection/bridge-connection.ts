@@ -192,10 +192,10 @@ export function openBridgeConnection(
   }) as BridgeTransportSocket['send'];
 
   const dispatchInner = (message: BridgeServerMessage) => {
-    handlers.onMessage?.(message);
     if (Object.prototype.hasOwnProperty.call(BRIDGE_INNER_MESSAGE_CALLBACK_TABLE, message.type)) {
       BRIDGE_INNER_MESSAGE_CALLBACK_TABLE[message.type]?.(message, handlers, traversalSocket);
     }
+    handlers.onMessage?.(message);
   };
 
   const muxFrameTable: {
