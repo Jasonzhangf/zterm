@@ -331,11 +331,8 @@ fn chip_enforce_subscription_population(
     })
 }
 #[compile_chips(typed)]
-fn stream_admit_pipeline() -> impl CompositeChip<
-    StreamAdmissionColdPolicy,
-    StreamAdmissionInput,
-    AdmittedStreamReceipt,
-> {
+fn stream_admit_pipeline(
+) -> impl CompositeChip<StreamAdmissionColdPolicy, StreamAdmissionInput, AdmittedStreamReceipt> {
     StaticChain::bind_chips(
         "media.stream.admit",
         "request",
@@ -786,3 +783,141 @@ mod tests {
         );
     }
 }
+
+/// One authoritative `@table:chips` row per compiled circuit in this crate.
+#[allow(dead_code)]
+pub struct ChipRegistryRow {
+    pub chip_id: &'static str,
+    pub tier: &'static str,
+    pub cold_policy: &'static str,
+    pub in_port: &'static str,
+    pub out_port: &'static str,
+    pub effect: &'static str,
+    pub owner: &'static str,
+    pub sealed_ref: &'static str,
+}
+
+// @table:chips module=chip_registry
+#[allow(dead_code)]
+pub const CHIP_REGISTRY: &[ChipRegistryRow] = &[
+    ChipRegistryRow {
+        chip_id: "media.stream_start.candidate_preflight",
+        tier: "L2",
+        cold_policy: "Stateless",
+        in_port: "preflight_input",
+        out_port: "preflight_verdict",
+        effect: "Pure",
+        owner: "rust/bins/zterm-media-rs/src/media_chips.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "media.stream_start.capture_source_admit",
+        tier: "L2",
+        cold_policy: "Stateless",
+        in_port: "capture_source_input",
+        out_port: "capture_source_rejection",
+        effect: "Pure",
+        owner: "rust/bins/zterm-media-rs/src/media_chips.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "media.stream_start.initial_budget",
+        tier: "L2",
+        cold_policy: "InitialBudgetColdPolicy",
+        in_port: "budget_request",
+        out_port: "initial_bitrate_bps",
+        effect: "Pure",
+        owner: "rust/bins/zterm-media-rs/src/media_chips.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "media.encoder_pool.uplink_scale",
+        tier: "L2",
+        cold_policy: "EncoderUplinkColdPolicy",
+        in_port: "uplink_demand",
+        out_port: "allocated_bitrate_bps",
+        effect: "Pure",
+        owner: "rust/bins/zterm-media-rs/src/media_chips.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "media.virtual_stage.near_square_grid",
+        tier: "L2",
+        cold_policy: "NearSquareGridColdPolicy",
+        in_port: "grid_query",
+        out_port: "grid_dimensions",
+        effect: "Pure",
+        owner: "rust/bins/zterm-media-rs/src/media_chips.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "media.virtual_stage.bounds_confirm",
+        tier: "L2",
+        cold_policy: "Stateless",
+        in_port: "bounds_observation",
+        out_port: "bounds_disposition",
+        effect: "Pure",
+        owner: "rust/bins/zterm-media-rs/src/media_chips.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "media.virtual_stage.grid_geometry",
+        tier: "L2",
+        cold_policy: "Stateless",
+        in_port: "stage_bounds",
+        out_port: "stage_grid_metrics",
+        effect: "Pure",
+        owner: "rust/bins/zterm-media-rs/src/media_chips.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "media.switch_target.arbitrate",
+        tier: "L2",
+        cold_policy: "SwitchTargetColdPolicy",
+        in_port: "switch_request",
+        out_port: "switch_plan",
+        effect: "Pure",
+        owner: "rust/bins/zterm-media-rs/src/media_chips.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "media.clipboard.paste_route",
+        tier: "L2",
+        cold_policy: "Stateless",
+        in_port: "paste_query",
+        out_port: "paste_outcome",
+        effect: "Pure",
+        owner: "rust/bins/zterm-media-rs/src/media_chips.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "media.stream_start.capture_profile",
+        tier: "L2",
+        cold_policy: "StreamCaptureProfileColdPolicy",
+        in_port: "profile_request",
+        out_port: "profile_plan",
+        effect: "Pure",
+        owner: "rust/bins/zterm-media-rs/src/media_chips.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "media.clipboard.read_echo",
+        tier: "L2",
+        cold_policy: "ClipboardReadEchoColdPolicy",
+        in_port: "clipboard_read_facts",
+        out_port: "clipboard_read_disposition",
+        effect: "Pure",
+        owner: "rust/bins/zterm-media-rs/src/media_chips.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "media.stream.admit",
+        tier: "L2",
+        cold_policy: "StreamAdmissionColdPolicy",
+        in_port: "request",
+        out_port: "admitted",
+        effect: "Read",
+        owner: "rust/bins/zterm-media-rs/src/ontology.rs",
+        sealed_ref: "",
+    },
+];

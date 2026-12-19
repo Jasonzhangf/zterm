@@ -15,6 +15,37 @@ pub(crate) const DEFAULT_LEASE_TTL_MS: u64 = 60_000;
 pub(crate) const MIN_LEASE_TTL_MS: u64 = 1_000;
 pub(crate) const MAX_LEASE_TTL_MS: u64 = 600_000;
 
+use pipeline_runtime::ontology::CompositeChip;
+
+/// Typed cold policy table for the app lease circuit. Lease TTL bounds and
+/// registration defaults come from this table, not from chip-body literals.
+pub(crate) struct AppLeasePolicyTable {
+    pub min_ttl_ms: u64,
+    pub max_ttl_ms: u64,
+    pub default_ttl_ms: u64,
+    pub default_version: &'static str,
+    pub default_protocol_version: u32,
+    pub online_status: &'static str,
+    pub offline_status: &'static str,
+}
+
+pub(crate) const APP_LEASE_POLICY_TABLE: AppLeasePolicyTable = AppLeasePolicyTable {
+    min_ttl_ms: MIN_LEASE_TTL_MS,
+    max_ttl_ms: MAX_LEASE_TTL_MS,
+    default_ttl_ms: DEFAULT_LEASE_TTL_MS,
+    default_version: "0.1.0",
+    default_protocol_version: 1,
+    online_status: "online",
+    offline_status: "offline",
+};
+
+/// Cold slot of the app lease circuit: the policy table plus the runtime handle
+/// that owns the lease directory.
+pub(crate) struct AppLeaseColdCtx<'a> {
+    pub rt: &'a PublicV1Runtime,
+    pub policy: &'a AppLeasePolicyTable,
+}
+
 pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -481,9 +512,11 @@ impl PublicV1Runtime {
         metadata: Option<Value>,
         lease_ttl_ms: Option<u64>,
     ) -> Result<(RegisteredApp, u64), String> {
-        use pipeline_runtime::ontology::CompositeChip;
         app_lease_pipeline().run(
-            self,
+            &AppLeaseColdCtx {
+                rt: self,
+                policy: &APP_LEASE_POLICY_TABLE,
+            },
             AppLeaseRequest {
                 op,
                 app_id,
@@ -915,15 +948,16 @@ struct AdmittedAppLease {
 }
 
 fn chip_parse_app_lease(
-    _rt: &PublicV1Runtime,
+    cold: &AppLeaseColdCtx<'_>,
     req: AppLeaseRequest,
 ) -> Result<ParsedAppLease, String> {
+    let policy = cold.policy;
     let app_id = req.app_id.trim().to_string();
     let instance_id = req.instance_id.trim().to_string();
     let key = format!("{app_id}:{instance_id}");
     let clamped_ttl = req
         .lease_ttl_ms
-        .map(|t| t.clamp(MIN_LEASE_TTL_MS, MAX_LEASE_TTL_MS));
+        .map(|t| t.clamp(policy.min_ttl_ms, policy.max_ttl_ms));
     let facts = crate::config::ontology::AppLeaseFacts {
         has_valid_identity: !app_id.is_empty() && !instance_id.is_empty(),
         ttl_within_bounds: true,
@@ -944,15 +978,17 @@ fn chip_parse_app_lease(
 }
 
 fn chip_admit_app_lease(
-    rt: &PublicV1Runtime,
+    cold: &AppLeaseColdCtx<'_>,
     parsed: ParsedAppLease,
 ) -> Result<AdmittedAppLease, String> {
+    let rt = cold.rt;
+    let policy = cold.policy;
     let chip = crate::config::ontology::app_lease_chip().map_err(str::to_string)?;
     let (current, next_count) = {
         let guard = rt.inner.lock().unwrap();
         let cur = match guard.apps.get(&parsed.key) {
             None => crate::config::ontology::AppLeaseState::Unregistered,
-            Some(entry) if entry.app.status == "offline" => {
+            Some(entry) if entry.app.status == policy.offline_status => {
                 crate::config::ontology::AppLeaseState::Offline
             }
             Some(_) => crate::config::ontology::AppLeaseState::Active,
@@ -991,9 +1027,11 @@ fn chip_admit_app_lease(
 }
 
 fn chip_commit_app_lease(
-    rt: &PublicV1Runtime,
+    cold: &AppLeaseColdCtx<'_>,
     admitted: AdmittedAppLease,
 ) -> Result<(RegisteredApp, u64), String> {
+    let rt = cold.rt;
+    let policy = cold.policy;
     let chip = crate::config::ontology::app_lease_chip().map_err(str::to_string)?;
     let (result_app, effective_ttl) = {
         let mut guard = rt.inner.lock().unwrap();
@@ -1003,13 +1041,19 @@ fn chip_commit_app_lease(
             .map_err(str::to_string)?;
         match admitted.op {
             crate::config::ontology::AppLeaseOp::Register => {
-                let ttl = admitted.clamped_ttl.unwrap_or(DEFAULT_LEASE_TTL_MS);
+                let ttl = admitted.clamped_ttl.unwrap_or(policy.default_ttl_ms);
                 let app = RegisteredApp {
                     app_id: admitted.app_id.clone(),
                     instance_id: admitted.instance_id,
-                    version: admitted.version.unwrap_or_else(|| "0.1.0".to_string()),
-                    protocol_version: admitted.protocol_version.unwrap_or(1),
-                    status: admitted.status.unwrap_or_else(|| "online".to_string()),
+                    version: admitted
+                        .version
+                        .unwrap_or_else(|| policy.default_version.to_string()),
+                    protocol_version: admitted
+                        .protocol_version
+                        .unwrap_or(policy.default_protocol_version),
+                    status: admitted
+                        .status
+                        .unwrap_or_else(|| policy.online_status.to_string()),
                     capabilities: admitted.capabilities.unwrap_or_default(),
                     metadata: admitted.metadata,
                     updated_at: now_iso(),
@@ -1030,8 +1074,8 @@ fn chip_commit_app_lease(
                 };
                 if let Some(st) = admitted.status {
                     entry.app.status = st;
-                } else if entry.app.status == "offline" {
-                    entry.app.status = "online".to_string();
+                } else if entry.app.status == policy.offline_status {
+                    entry.app.status = policy.online_status.to_string();
                 }
                 if let Some(meta) = admitted.metadata {
                     entry.app.metadata = Some(meta);
@@ -1047,19 +1091,15 @@ fn chip_commit_app_lease(
         }
     };
     rt.directory_changed.notify_one();
-    if result_app.status != "offline" {
+    if result_app.status != policy.offline_status {
         rt.flush_queued_inbound_for_app(&result_app.app_id);
     }
     Ok((result_app, effective_ttl))
 }
 
 #[appsdk_chip_compiler::compile_chips(typed)]
-fn app_lease_pipeline(
-) -> impl pipeline_runtime::ontology::CompositeChip<
-    PublicV1Runtime,
-    AppLeaseRequest,
-    (RegisteredApp, u64),
-> {
+fn app_lease_pipeline<'a>(
+) -> impl CompositeChip<AppLeaseColdCtx<'a>, AppLeaseRequest, (RegisteredApp, u64)> {
     use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
     StaticChain::bind_chips(
         "daemon.public_v1.app_lease",
@@ -1092,7 +1132,6 @@ fn app_lease_pipeline(
 }
 
 pub(crate) fn app_lease_inspection() -> pipeline_runtime::ontology::Inspection {
-    use pipeline_runtime::ontology::CompositeChip;
     app_lease_pipeline().inspect()
 }
 

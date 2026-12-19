@@ -635,3 +635,91 @@ pub fn authorize_channel(channel: &str, target: &str, token_matches: bool) -> Re
 pub fn resolve_ws_route(wire_type: &str) -> Result<Option<&'static WsProtocolRoute>, &'static str> {
     table_engine::find_rule(WS_PROTOCOL_ROUTES, |r| r.wire == wire_type)
 }
+
+/// One authoritative `@table:chips` row per compiled circuit in this crate.
+#[allow(dead_code)]
+pub struct ChipRegistryRow {
+    pub chip_id: &'static str,
+    pub tier: &'static str,
+    pub cold_policy: &'static str,
+    pub in_port: &'static str,
+    pub out_port: &'static str,
+    pub effect: &'static str,
+    pub owner: &'static str,
+    pub sealed_ref: &'static str,
+}
+
+// @table:chips module=chip_registry
+#[allow(dead_code)]
+pub const CHIP_REGISTRY: &[ChipRegistryRow] = &[
+    ChipRegistryRow {
+        chip_id: "daemon.delivery.enqueue",
+        tier: "L2",
+        cold_policy: "DeliveryColdCtx",
+        in_port: "request",
+        out_port: "queued_delivery",
+        effect: "Write",
+        owner: "packages/daemon-lite/src/operators/delivery.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "daemon.delivery.receipt",
+        tier: "L2",
+        cold_policy: "DeliveryColdCtx",
+        in_port: "request",
+        out_port: "committed",
+        effect: "Write",
+        owner: "packages/daemon-lite/src/operators/delivery.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "daemon.public_v1.file_hub_publish",
+        tier: "L2",
+        cold_policy: "FileHubPublishPolicy",
+        in_port: "publish_request",
+        out_port: "manifest_plan",
+        effect: "Read",
+        owner: "packages/daemon-lite/src/operators/file_hub.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "daemon.public_v1.app_lease",
+        tier: "L2",
+        cold_policy: "AppLeaseColdCtx",
+        in_port: "request",
+        out_port: "lease_granted",
+        effect: "Write",
+        owner: "packages/daemon-lite/src/operators/public_v1.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "daemon.transfer.paste_image",
+        tier: "L2",
+        cold_policy: "PastePipelineColdCtx",
+        in_port: "request",
+        out_port: "prepared_action",
+        effect: "Read",
+        owner: "packages/daemon-lite/src/operators/transfer/mod.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "daemon.transfer.commit_upload",
+        tier: "L2",
+        cold_policy: "UploadCommitColdCtx",
+        in_port: "candidate",
+        out_port: "committed",
+        effect: "Write",
+        owner: "packages/daemon-lite/src/operators/transfer/mod.rs",
+        sealed_ref: "",
+    },
+    ChipRegistryRow {
+        chip_id: "daemon.cli.dispatch",
+        tier: "L2",
+        cold_policy: "DaemonCliColdPolicy",
+        in_port: "argv",
+        out_port: "outcome",
+        effect: "External",
+        owner: "packages/daemon-lite/src/skeleton/mod.rs",
+        sealed_ref: "",
+    },
+];

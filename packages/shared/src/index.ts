@@ -91,3 +91,5 @@ export * from './connection/terminal-buffer-window-table';
 export * from './workspace/synced-layout';
 export * from './operators/file-hub-chips';
 export * from './operators/clipboard-hub-chips';
+export * from './operators/l0-primitives';
+export * from './operators/recovery-gate-chips';
