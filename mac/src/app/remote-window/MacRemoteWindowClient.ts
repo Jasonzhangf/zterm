@@ -23,13 +23,15 @@ import {
 import {
   applyNetworkRouteEvent,
   applyRemoteWindowStreamEvent,
-  applyVideoReceiverPlayoutBuffer,
   areGamepadEventsEqual,
   buildGamepadDisconnectEvent,
-  classifyIceCandidateDirectTier,
   classifyPathKindFromLabel,
   createInitialNetworkRouteMemory,
   createInitialRemoteWindowStreamMemory,
+  createLocalIceTrickleGate,
+  createReceiverPeerLifecycleMonitor,
+  createReceiverPlayoutController,
+  createReceiverStatsTracker,
   createRemoteWindowAbrState,
   createRpcTransactionTable,
   createStorageSchemaTable,
@@ -40,11 +42,11 @@ import {
   enabledNetworkRouteOperations,
   enabledRemoteWindowStreamOperations,
   evaluateFrameDispatchTable,
-  evaluateMediaStallRecovery,
   extractWebRtcStatsSnapshot,
   resolveActiveWebRtcCandidatePair,
   resolveWebRtcDataChannelRole,
-  resolveWebRtcPeerConnectionStateAction,
+  sendReceiverMediaControl,
+  sumReceiverInboundCounters,
   projectNetworkRouteView,
   selectBestRouteCandidate,
   isDesktopDisplayTarget,
@@ -62,6 +64,10 @@ import {
   readStageFontTierConfig,
   RemoteInputPacketLane,
   type RemoteGamepadInputEvent,
+  type LocalIceTrickleGate,
+  type ReceiverDecodeRecoveryAction,
+  type ReceiverPeerLifecycleMonitor,
+  type ReceiverPeerLostEvent,
   writeRemoteWindowGameMode,
   type EnabledNetworkRouteOp,
   type EnabledRemoteWindowStreamOp,
@@ -212,6 +218,13 @@ const RECOVERY_CAUSE_EVENT_TYPE_TABLE = {
   'control-drop': 'CONTROL_DROP',
   'ice-failed': 'ICE_FAILED',
 } as const;
+/** Platform copy for shared receiver peer-loss events (decision owned by receiver-engine). */
+type MacPeerLostKey = 'peer-dead:ice' | 'peer-dead:connection' | 'grace-expired:timer';
+const MAC_PEER_LOST_COPY_TABLE: Readonly<Record<MacPeerLostKey, { history: string; reason: string }>> = {
+  'peer-dead:ice': { history: 'WebRTC ICE 建连失败，立即切换下一路径', reason: 'WebRTC ICE 建连失败' },
+  'peer-dead:connection': { history: 'WebRTC 视频连接失败，自动重连', reason: 'WebRTC 视频连接断开' },
+  'grace-expired:timer': { history: 'WebRTC 连接中断超过宽限期，自动重连', reason: 'WebRTC 连接中断' },
+};
 function shouldAllowIceCandidateForRoutePolicy(
   candidateStr: string,
   policy: MacRemoteWindowRoutePolicy,
@@ -414,15 +427,16 @@ export class MacRemoteWindowClient {
   });
   private retryTimer: number | null = null;
   private lastSurfaceSize: { width: number; height: number } = { width: 1920, height: 1080 };
-  private prevStatsAtMs = 0;
-  private prevBytesRecv = 0;
-  private prevBytesSent = 0;
-  private prevPacketsLost = 0;
-  private prevPacketsRecv = 0;
-  private prevFreezeCount = 0;
-  private prevPliCount = 0;
-  private prevFramesDecoded = 0;
-  private decoderStallTicks = 0;
+  /** Shared receiver engine: stats folding + decode-stall recovery decisions. */
+  private readonly statsTracker = createReceiverStatsTracker();
+  /** Shared receiver engine: single caller of applyVideoReceiverPlayoutBuffer. */
+  private readonly playout = createReceiverPlayoutController({
+    getReceivers: () => this.pc?.getReceivers?.() ?? [],
+    readPreset: () => this.snapshot.qualityPreset,
+    readGameMode: () => this.snapshot.gameMode,
+  });
+  private iceTrickle: LocalIceTrickleGate | null = null;
+  private peerLifecycle: ReceiverPeerLifecycleMonitor | null = null;
   private abrState: RemoteWindowAbrState = createRemoteWindowAbrState();
   /** Single immutable FSM memory owner for all connection/route decisions. */
   private routeMemory: NetworkRouteMemory = createInitialNetworkRouteMemory('auto');
@@ -439,8 +453,6 @@ export class MacRemoteWindowClient {
     { focus: void }, { requestId: string }
   >([{ kind: 'focus', defaultTimeoutMs: 5000, timeoutMessage: '主机未确认窗口焦点，请重新选择窗口' }]);
   private pendingFocusId: string | null = null;
-  private pendingLocalCandidateTimers = new Set<ReturnType<typeof setTimeout>>();
-  private disconnectGraceTimer: number | null = null;
   private offerWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
   private connectingWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
   private userStopped = false;
@@ -541,39 +553,9 @@ export class MacRemoteWindowClient {
   private clearRecoveryTimers() {
     this.clearWatchdogTimers();
     if (this.retryTimer !== null) { clearTimeout(this.retryTimer); this.retryTimer = null; }
-    if (this.disconnectGraceTimer !== null) { clearTimeout(this.disconnectGraceTimer); this.disconnectGraceTimer = null; }
-  }
-  private resetStatsCounters() {
-    this.prevStatsAtMs = 0;
-    this.prevBytesRecv = 0;
-    this.prevBytesSent = 0;
-    this.prevPacketsLost = 0;
-    this.prevPacketsRecv = 0;
-    this.prevFreezeCount = 0;
-    this.prevPliCount = 0;
-    this.prevFramesDecoded = 0;
-    this.decoderStallTicks = 0;
   }
   private resetPendingStreamSnapshot(phase: MacRemoteWindowSessionSnapshot['phase']) {
     this.setSnapshot({ phase, streamId: null, mediaStream: null, occupied: false, error: '', encoderConflict: null });
-  }
-
-  private clearPendingLocalCandidateTimers() {
-    for (const timer of this.pendingLocalCandidateTimers) {
-      clearTimeout(timer);
-    }
-    this.pendingLocalCandidateTimers.clear();
-  }
-
-  private applyDetectedPlayoutBuffer(receivers?: readonly RTCRtpReceiver[]) {
-    const rawPathKind = this.lastPathLabel ? classifyPathKindFromLabel(this.lastPathLabel) : 'unknown';
-    const pathKind = rawPathKind === 'lan' || rawPathKind === 'relay' || rawPathKind === 'unknown' ? rawPathKind : 'p2p';
-    const list = receivers ?? this.pc?.getReceivers?.() ?? [];
-    for (const receiver of list) {
-      if (receiver?.track?.kind === 'video') {
-        applyVideoReceiverPlayoutBuffer(receiver, this.snapshot.qualityPreset, pathKind, this.snapshot.gameMode);
-      }
-    }
   }
 
   private startGamepadPolling() {
@@ -638,7 +620,10 @@ export class MacRemoteWindowClient {
   }
 
   private closePeerTransport() {
-    this.clearPendingLocalCandidateTimers();
+    this.iceTrickle?.clear();
+    this.iceTrickle = null;
+    this.peerLifecycle?.dispose();
+    this.peerLifecycle = null;
     this.pendingFocusId = null;
     this.focusRpc.rejectAll('串流已关闭');
     this.pendingRemoteIceCandidates = [];
@@ -1199,7 +1184,7 @@ export class MacRemoteWindowClient {
       writeRemoteWindowGameMode(Boolean(patch.gameMode));
     }
     if (('qualityPreset' in patch || 'gameMode' in patch) && this.pc) {
-      this.applyDetectedPlayoutBuffer();
+      this.playout.reapply();
     }
     if (patch.routePolicy && patch.routePolicy !== prevRoutePolicy) {
       this.dispatchRouteEvent({
@@ -1253,52 +1238,24 @@ export class MacRemoteWindowClient {
     if (!pc || typeof pc.getStats !== 'function') return null;
     try {
       const stats = await pc.getStats();
-      const nowMs = Date.now();
       const extracted = extractWebRtcStatsSnapshot(
         stats as unknown as { forEach: (cb: (report: Record<string, unknown>) => void) => void },
       );
-      const {
-        bytesRecv,
-        packetsLost,
-        packetsRecv,
-        freezeCount,
-        pliCount,
-        framesDecoded,
-        fps,
-        candidates,
-      } = extracted;
-      let bytesSent = extracted.bytesSent;
-      const width = extracted.width || null;
-      const height = extracted.height || null;
       const activePair = resolveActiveWebRtcCandidatePair(extracted);
+      const tick = this.statsTracker.sample({
+        counters: sumReceiverInboundCounters(extracted.inboundVideoReports, extracted.bytesSent || activePair?.bytesSent || 0),
+        nowMs: Date.now(),
+        armed: this.snapshot.phase === 'streaming',
+      });
+      const { deltas } = tick;
+      const downlinkBps = Math.round(deltas.receivedBitrateBps ?? 0);
+      const uplinkBps = Math.round(deltas.sentBitrateBps ?? 0);
+      const packetLossPct = deltas.packetLossRatio === null ? 0 : Number((deltas.packetLossRatio * 100).toFixed(2));
       const rttMs = typeof activePair?.currentRoundTripTime === 'number'
         ? Math.round(activePair.currentRoundTripTime * 1000)
         : null;
-      if (activePair?.bytesSent && bytesSent === 0) {
-        bytesSent = activePair.bytesSent;
-      }
-      const localCandidateId = activePair?.localCandidateId ?? null;
-      const remoteCandidateId = activePair?.remoteCandidateId ?? null;
-      const dtSec = this.prevStatsAtMs > 0 ? Math.max(0.2, (nowMs - this.prevStatsAtMs) / 1000) : 1;
-      const downlinkBps = this.prevStatsAtMs > 0 ? Math.max(0, Math.round(((bytesRecv - this.prevBytesRecv) * 8) / dtSec)) : 0;
-      const uplinkBps = this.prevStatsAtMs > 0 ? Math.max(0, Math.round(((bytesSent - this.prevBytesSent) * 8) / dtSec)) : 0;
-      const deltaLost = this.prevStatsAtMs > 0 ? Math.max(0, packetsLost - this.prevPacketsLost) : 0;
-      const deltaRecv = this.prevStatsAtMs > 0 ? Math.max(0, packetsRecv - this.prevPacketsRecv) : 0;
-      const freezeDelta = this.prevStatsAtMs > 0 ? Math.max(0, freezeCount - this.prevFreezeCount) : 0;
-      const pliDelta = this.prevStatsAtMs > 0 ? Math.max(0, pliCount - this.prevPliCount) : 0;
-      const framesDecodedDelta = this.prevStatsAtMs > 0 ? Math.max(0, framesDecoded - this.prevFramesDecoded) : 0;
-      const packetLossPct = deltaLost + deltaRecv > 0 ? Number(((deltaLost * 100) / (deltaLost + deltaRecv)).toFixed(2)) : 0;
-      const hasPrevStats = this.prevStatsAtMs > 0;
-      this.prevStatsAtMs = nowMs;
-      this.prevBytesRecv = bytesRecv;
-      this.prevBytesSent = bytesSent;
-      this.prevPacketsLost = packetsLost;
-      this.prevPacketsRecv = packetsRecv;
-      this.prevFreezeCount = freezeCount;
-      this.prevPliCount = pliCount;
-      this.prevFramesDecoded = framesDecoded;
-      const localCand = localCandidateId ? candidates.get(localCandidateId) : undefined;
-      const remoteCand = remoteCandidateId ? candidates.get(remoteCandidateId) : undefined;
+      const localCand = activePair?.localCandidateId ? extracted.candidates.get(activePair.localCandidateId) : undefined;
+      const remoteCand = activePair?.remoteCandidateId ? extracted.candidates.get(activePair.remoteCandidateId) : undefined;
       const localIp = localCand?.address ?? localCand?.ip ?? null;
       const remoteIp = remoteCand?.address ?? remoteCand?.ip ?? null;
       const candidateType = localCand?.candidateType ?? null;
@@ -1308,53 +1265,25 @@ export class MacRemoteWindowClient {
         this.lastLoggedPathKey = pathKey;
         this.recordHistory('connected', `通道确认: ${pathLabel ?? 'Direct'} (${localIp ?? '?'} → ${remoteIp ?? '?'})`);
       }
-
-      const prevPathLabel = this.lastPathLabel;
       this.lastPathLabel = pathLabel;
-      if (pathLabel && pathLabel !== prevPathLabel) {
-        this.applyDetectedPlayoutBuffer();
-      }
-      const stallDecision = hasPrevStats && this.snapshot.phase === 'streaming'
-        ? evaluateMediaStallRecovery({
-            framesDecodedDelta,
-            pliDelta,
-            freezeDelta,
-            stalledTicks: this.decoderStallTicks,
-          })
-        : { action: 'Observe' as const, nextStalledTicks: 0, mediaStalled: false };
-      this.decoderStallTicks = stallDecision.nextStalledTicks;
-      if (stallDecision.action === 'RequestLowBitrateKeyframe') {
-        try {
-          if (this.inputChannel?.readyState === 'open') {
-            this.inputChannel.send('zterm-media-v1:keyframe');
-          }
-        } catch {
-          // ignore transient datachannel send error while requesting recovery IDR
-        }
-      } else if (stallDecision.action === 'ReconnectTakeover' && this.snapshot.activeTarget) {
-        this.decoderStallTicks = 0;
-        this.recordHistory('mode', '画面解码停滞，自动无感重建连接');
-        this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
-          takeover: true,
-          preserveAutoRouteOverride: true,
-        });
-      }
+      this.playout.observePathKind(pathLabel ? classifyPathKindFromLabel(pathLabel) : 'unknown');
+      this.statsRecoveryExecutors[tick.action]();
       this.maybeAdaptBitrateForNetwork(
         packetLossPct,
         rttMs,
-        freezeDelta,
-        pliDelta,
+        deltas.freezeDelta ?? 0,
+        deltas.pliDelta ?? 0,
         downlinkBps,
-        stallDecision.mediaStalled,
+        tick.mediaStalled,
       );
       const snapshotStats = {
         downlinkBps,
         uplinkBps,
         packetLossPct,
         rttMs,
-        fps,
-        width,
-        height,
+        fps: extracted.fps,
+        width: extracted.width || null,
+        height: extracted.height || null,
         localIp,
         remoteIp,
         candidateType,
@@ -1378,6 +1307,20 @@ export class MacRemoteWindowClient {
       return null;
     }
   }
+  /** Executes the shared decode-stall recovery action key (decision owned by receiver-engine). */
+  private readonly statsRecoveryExecutors: Readonly<Record<ReceiverDecodeRecoveryAction, () => void>> = {
+    reset: () => {},
+    observe: () => {},
+    'request-keyframe': () => { sendReceiverMediaControl(this.inputChannel, 'keyframe'); },
+    escalate: () => {
+      if (!this.snapshot.activeTarget) return;
+      this.recordHistory('mode', '画面解码停滞，自动无感重建连接');
+      this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
+        takeover: true,
+        preserveAutoRouteOverride: true,
+      });
+    },
+  };
   private maybeAdaptBitrateForNetwork(
     packetLossPct: number,
     rttMs: number | null,
@@ -1619,7 +1562,7 @@ export class MacRemoteWindowClient {
       this.stopRequest = null;
     }
     this.clearRecoveryTimers();
-    this.resetStatsCounters();
+    this.statsTracker.reset();
     this.abrState = createRemoteWindowAbrState();
     this.lastLoggedPathKey = null;
     const { streamId, activeTarget } = this.snapshot;
@@ -1819,6 +1762,19 @@ export class MacRemoteWindowClient {
           };
           const pc = new RTCPeerConnection(Object.keys(rtcConfig).length > 0 ? rtcConfig : undefined);
           this.pc = pc;
+          const iceTrickle = createLocalIceTrickleGate({ readIceConnectionState: () => pc.iceConnectionState });
+          this.iceTrickle = iceTrickle;
+          const peerLifecycle = createReceiverPeerLifecycleMonitor({
+            peer: pc,
+            graceMs: DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.disconnectGraceMs,
+            onLost: (event) => {
+              if (this.pc !== pc) return;
+              const copy = MAC_PEER_LOST_COPY_TABLE[`${event.cause}:${event.source}` as MacPeerLostKey];
+              this.recordHistory('disconnected', copy.history);
+              this.scheduleSilentRecovery(copy.reason);
+            },
+          });
+          this.peerLifecycle = peerLifecycle;
           pc.ondatachannel = (ev) => {
             const role = resolveWebRtcDataChannelRole(ev.channel.label);
             if (!role) return;
@@ -1836,32 +1792,18 @@ export class MacRemoteWindowClient {
             const prefIp = this.snapshot.preferredLocalIp;
             if (prefIp && candidateStr.includes(' typ host ') && !candidateStr.includes(` ${prefIp} `)) return;
             const json = ev.candidate.toJSON();
-            const sendCand = () => {
+            iceTrickle.submit(candidateStr, () => {
               if (this.pc !== pc || this.snapshot.streamId !== streamId) return;
               this.transport.sendRawJson({
                 type: 'remote-window-stream-ice-candidate',
                 payload: { streamId, purpose: 'focus', candidate: json },
               });
-            };
-            if (policy === 'auto') {
-              const tier = classifyIceCandidateDirectTier(candidateStr, this.resolveConnectedHostIp());
-              if (tier.delayMs > 0) {
-                const timer = setTimeout(() => {
-                  this.pendingLocalCandidateTimers.delete(timer);
-                  if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') return;
-                  sendCand();
-                }, tier.delayMs);
-                this.pendingLocalCandidateTimers.add(timer);
-                return;
-              }
-            }
-            sendCand();
+            }, { staggered: policy === 'auto', preferredHostIp: this.resolveConnectedHostIp() });
           };
           pc.ontrack = (ev) => {
             if (this.pc !== pc || this.snapshot.streamId !== streamId) return;
-            this.clearPendingLocalCandidateTimers();
-            const trackPathKind = this.lastPathLabel ? classifyPathKindFromLabel(this.lastPathLabel) : 'unknown';
-            applyVideoReceiverPlayoutBuffer(ev.receiver, this.snapshot.qualityPreset, trackPathKind, this.snapshot.gameMode);
+            iceTrickle.clear();
+            this.playout.applyToReceiver(ev.receiver);
             const stream = ev.streams[0] ?? new MediaStream([ev.track]);
             const pathLabel = this.lastPathLabel || (deriveIceTransportPolicy(this.routeMemory) === 'relay' ? 'Relay TURN' : 'WebRTC Direct');
             this.dispatchRouteEvent({ type: 'ICE_CONNECTED', path: { kind: classifyPathKindFromLabel(pathLabel), label: pathLabel } });
@@ -1871,44 +1813,10 @@ export class MacRemoteWindowClient {
             this.startGamepadPolling();
           };
           pc.oniceconnectionstatechange = () => {
-            if (this.pc !== pc) return;
-            if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-              this.clearPendingLocalCandidateTimers();
-            }
-            if (pc.iceConnectionState !== 'failed') return;
-            if (this.disconnectGraceTimer !== null) { clearTimeout(this.disconnectGraceTimer); this.disconnectGraceTimer = null; }
-            this.recordHistory('disconnected', 'WebRTC ICE 建连失败，立即切换下一路径');
-            this.scheduleSilentRecovery('WebRTC ICE 建连失败');
+            if (this.pc === pc) peerLifecycle.observe('ice');
           };
           pc.onconnectionstatechange = () => {
-            if (this.pc !== pc) return;
-            const action = resolveWebRtcPeerConnectionStateAction(pc.connectionState);
-            const clearGrace = () => {
-              if (this.disconnectGraceTimer !== null) {
-                clearTimeout(this.disconnectGraceTimer);
-                this.disconnectGraceTimer = null;
-              }
-            };
-            const stateActions: Record<string, () => void> = {
-              'clear-grace': clearGrace,
-              'start-grace': () => {
-                if (this.disconnectGraceTimer !== null) return;
-                this.disconnectGraceTimer = setTimeout(() => {
-                  this.disconnectGraceTimer = null;
-                  if (this.pc === pc && pc.connectionState === 'disconnected') {
-                    this.recordHistory('disconnected', 'WebRTC 连接中断超过 5s，自动重连');
-                    this.scheduleSilentRecovery('WebRTC 连接中断');
-                  }
-                }, DEFAULT_MAC_RW_SILENT_RECOVERY_POLICY.disconnectGraceMs) as unknown as number;
-              },
-              'fail-immediately': () => {
-                if (pc.connectionState !== 'failed') return;
-                clearGrace();
-                this.recordHistory('disconnected', 'WebRTC 视频连接失败，自动重连');
-                this.scheduleSilentRecovery('WebRTC 视频连接断开');
-              },
-            };
-            stateActions[action]?.();
+            if (this.pc === pc) peerLifecycle.observe('connection');
           };
           const answer = await negotiateRemoteWindowReceiverOffer(pc, offer, {
             preferredCodec: this.snapshot.preferredCodec ?? 'auto',

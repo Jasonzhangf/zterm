@@ -82,6 +82,8 @@ export * from './remote-window/atlas-view-switch-fsm';
 export * from './remote-window/network-route-fsm-chips';
 export * from './remote-window/last-stream-target';
 export * from './remote-window/webrtc-diagnostics-table';
+export * from './remote-window/receiver-engine-chips';
+export * from './remote-window/receiver-engine';
 export * from './remote-window/keyboard-mode';
 export * from './remote-window/game-mode-policy';
 export * from './remote-window/virtual-controls';
