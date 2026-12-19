@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 import { createReadStream, existsSync, statSync } from 'fs';
@@ -125,15 +125,12 @@ export const RELAY_HTTP_AUTH_GATE_CHIPS: CompositeChip<
       'normalized_http_auth_context',
       'http_auth_gate_action',
       'Pure',
-      (table, facts) => decideRow(table, (row) => (
-        row.isOptionsPreflight === facts.isOptionsPreflight
-        && (row.hasMatchedRoute === undefined || row.hasMatchedRoute === facts.hasMatchedRoute)
-        && (row.authMode === undefined || row.authMode === facts.authMode)
-        && (
-          row.requiresBodySchema === undefined
-          || row.requiresBodySchema === facts.requiresBodySchema
-        )
-      )).action,
+      (table, facts) => l0TableDecide(table, {
+        isOptionsPreflight: facts.isOptionsPreflight,
+        hasMatchedRoute: facts.hasMatchedRoute,
+        authMode: facts.authMode,
+        requiresBodySchema: facts.requiresBodySchema,
+      }).action,
     ),
   ],
 );
@@ -213,10 +210,10 @@ export const RELAY_HOST_REGISTRATION_ADMIT_CHIPS: CompositeChip<
       'validated_host_registration',
       'host_ws_registration_action',
       'Pure',
-      (table, facts) => decideRow(table, (row) => (
-        row.validRegistration === facts.validRegistration
-        && (row.hasExistingHost === undefined || row.hasExistingHost === facts.hasExistingHost)
-      )).action,
+      (table, facts) => l0TableDecide(table, {
+        validRegistration: facts.validRegistration,
+        hasExistingHost: facts.hasExistingHost,
+      }).action,
     ),
   ],
 );
@@ -391,23 +388,14 @@ export const RELAY_CLIENT_PEER_ADMIT_CHIPS: CompositeChip<
       'client_peer_lease_decision',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table, (candidate) => (
-          candidate.isAuthenticated === facts.isAuthenticated
-          && (candidate.hasHostId === undefined || candidate.hasHostId === facts.hasHostId)
-          && (candidate.hasDeviceId === undefined || candidate.hasDeviceId === facts.hasDeviceId)
-          && (
-            candidate.isTargetHostOnline === undefined
-            || candidate.isTargetHostOnline === facts.isTargetHostOnline
-          )
-          && (
-            candidate.hasActiveLeasePeer === undefined
-            || candidate.hasActiveLeasePeer === facts.hasActiveLeasePeer
-          )
-          && (
-            candidate.hasResumableIdlePeer === undefined
-            || candidate.hasResumableIdlePeer === facts.hasResumableIdlePeer
-          )
-        ));
+        const row = l0TableDecide(table, {
+          isAuthenticated: facts.isAuthenticated,
+          hasHostId: facts.hasHostId,
+          hasDeviceId: facts.hasDeviceId,
+          isTargetHostOnline: facts.isTargetHostOnline,
+          hasActiveLeasePeer: facts.hasActiveLeasePeer,
+          hasResumableIdlePeer: facts.hasResumableIdlePeer,
+        });
         const rejectErrorMessage =
           row.action === 'reject-unauthorized-client'
             ? 'unauthorized relay client'
@@ -562,19 +550,367 @@ export const RELAY_HOST_ENVELOPE_ROUTE_CHIPS: CompositeChip<
       'classified_host_envelope',
       'host_envelope_route_action',
       'Pure',
-      (table, facts) => decideRow(table, (row) => (
-        row.isCurrentHostSocket === facts.isCurrentHostSocket
-        && (row.isDirectoryUpdate === undefined || row.isDirectoryUpdate === facts.isDirectoryUpdate)
-        && (
-          row.hasTargetPeerClient === undefined
-          || row.hasTargetPeerClient === facts.hasTargetPeerClient
-        )
-        && (row.isPeerClose === undefined || row.isPeerClose === facts.isPeerClose)
-        && (
-          row.isForwardableOpenSignal === undefined
-          || row.isForwardableOpenSignal === facts.isForwardableOpenSignal
-        )
-      )).action,
+      (table, facts) => l0TableDecide(table, {
+        isCurrentHostSocket: facts.isCurrentHostSocket,
+        isDirectoryUpdate: facts.isDirectoryUpdate,
+        hasTargetPeerClient: facts.hasTargetPeerClient,
+        isPeerClose: facts.isPeerClose,
+        isForwardableOpenSignal: facts.isForwardableOpenSignal,
+      }).action,
+    ),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Wave 3 Ontology declarations (new server policy objects only)
+// ---------------------------------------------------------------------------
+
+// @table:objects module=relay_server_chips
+export const RELAY_SERVER_WAVE3_OBJECTS = Object.freeze([
+  { object: 'RelayUpdateStaticServePolicy', idField: 'requestId', authorityStore: 'relay-server-chips', derivedViews: 'TraversalRelayServer', owner: 'relay_server_chips', stateful: false },
+  { object: 'RelayDeviceStreamFramePolicy', idField: 'connectionId', authorityStore: 'relay-server-chips', derivedViews: 'TraversalRelayServer', owner: 'relay_server_chips', stateful: false },
+  { object: 'RelayClientSignalForwardPolicy', idField: 'peerId', authorityStore: 'relay-server-chips', derivedViews: 'TraversalRelayServer', owner: 'relay_server_chips', stateful: false },
+]);
+
+// @table:relations module=relay_server_chips
+export const RELAY_SERVER_WAVE3_RELATIONS = Object.freeze([
+  { from: 'RelayAccount', relation: 'serves_update_static_via', to: 'RelayUpdateStaticServePolicy', cardinality: '0..32', direction: 'downward' },
+  { from: 'RelayAccount', relation: 'governs_device_stream_frame_via', to: 'RelayDeviceStreamFramePolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'RelayAccount', relation: 'forwards_client_signal_via', to: 'RelayClientSignalForwardPolicy', cardinality: '0..64', direction: 'downward' },
+]);
+
+// ---------------------------------------------------------------------------
+// 5. Update Static Asset Serve Policy (@table:decisions + CompositeChip)
+// ---------------------------------------------------------------------------
+
+export type RelayUpdateStaticServeAction =
+  | 'respond-not-found-404'
+  | 'respond-range-not-satisfiable-416'
+  | 'serve-partial-206'
+  | 'serve-full-200';
+
+export type RelayUpdateStaticServeRow = {
+  readonly fileExists: boolean;
+  readonly hasApplicableRange: boolean | undefined;
+  readonly rangeValid: boolean | undefined;
+  readonly action: RelayUpdateStaticServeAction;
+  readonly statusCode: 404 | 416 | 206 | 200;
+};
+
+// @table:decisions module=relay_server_chips object=RelayUpdateStaticServePolicy
+export const RELAY_UPDATE_STATIC_SERVE_TABLE: readonly RelayUpdateStaticServeRow[] = Object.freeze([
+  { fileExists: false, hasApplicableRange: undefined, rangeValid: undefined, action: 'respond-not-found-404', statusCode: 404 },
+  { fileExists: true, hasApplicableRange: true, rangeValid: false, action: 'respond-range-not-satisfiable-416', statusCode: 416 },
+  { fileExists: true, hasApplicableRange: true, rangeValid: true, action: 'serve-partial-206', statusCode: 206 },
+  { fileExists: true, hasApplicableRange: false, rangeValid: undefined, action: 'serve-full-200', statusCode: 200 },
+]);
+
+export interface RelayUpdateStaticServeInput {
+  readonly method: string | undefined;
+  readonly fileExists: boolean;
+  readonly totalSize: number;
+  readonly rangeHeader: string;
+}
+
+export interface RelayUpdateStaticServeOutput {
+  readonly action: RelayUpdateStaticServeAction;
+  readonly statusCode: 404 | 416 | 206 | 200;
+  readonly omitBody: boolean;
+  readonly rangeStart: number;
+  readonly rangeEnd: number;
+}
+
+interface NormalizedUpdateStaticFacts {
+  readonly fileExists: boolean;
+  readonly hasApplicableRange: boolean;
+  readonly rangeValid: boolean;
+  readonly omitBody: boolean;
+  readonly rangeStart: number;
+  readonly rangeEnd: number;
+}
+
+export const RELAY_UPDATE_STATIC_SERVE_CHIPS: CompositeChip<
+  typeof RELAY_UPDATE_STATIC_SERVE_TABLE,
+  RelayUpdateStaticServeInput,
+  RelayUpdateStaticServeOutput
+> = bindTypedChips(
+  'relay.update_static_serve.chips',
+  'update_static_request',
+  'update_static_serve_plan',
+  [
+    chip<
+      typeof RELAY_UPDATE_STATIC_SERVE_TABLE,
+      RelayUpdateStaticServeInput,
+      NormalizedUpdateStaticFacts
+    >(
+      'parse_update_static_range_request',
+      'update_static_request',
+      'normalized_update_static_facts',
+      'Pure',
+      (_ctx, input) => {
+        const trimmedRange = input.rangeHeader.trim();
+        const match = trimmedRange ? /^bytes=(\d+)-(\d*)$/.exec(trimmedRange) : null;
+        const hasApplicableRange = Boolean(input.fileExists && match && input.totalSize > 0);
+        if (!hasApplicableRange || !match) {
+          return {
+            fileExists: input.fileExists,
+            hasApplicableRange: false,
+            rangeValid: false,
+            omitBody: input.method === 'HEAD',
+            rangeStart: 0,
+            rangeEnd: Math.max(0, input.totalSize - 1),
+          };
+        }
+        const start = Number(match[1]);
+        const end = Math.min(match[2] ? Number(match[2]) : input.totalSize - 1, input.totalSize - 1);
+        const rangeValid = Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && start < input.totalSize;
+        return {
+          fileExists: input.fileExists,
+          hasApplicableRange: true,
+          rangeValid,
+          omitBody: input.method === 'HEAD',
+          rangeStart: start,
+          rangeEnd: end,
+        };
+      },
+    ),
+    chip<
+      typeof RELAY_UPDATE_STATIC_SERVE_TABLE,
+      NormalizedUpdateStaticFacts,
+      RelayUpdateStaticServeOutput
+    >(
+      'decide_update_static_serve_plan',
+      'normalized_update_static_facts',
+      'update_static_serve_plan',
+      'Pure',
+      (table, facts) => {
+        const row = l0TableDecide(table, {
+          fileExists: facts.fileExists,
+          hasApplicableRange: facts.hasApplicableRange,
+          rangeValid: facts.rangeValid,
+        });
+        return {
+          action: row.action,
+          statusCode: row.statusCode,
+          omitBody: facts.omitBody,
+          rangeStart: facts.rangeStart,
+          rangeEnd: facts.rangeEnd,
+        };
+      },
+    ),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// 6. Device Stream Frame Policy (@table:decisions + CompositeChip)
+// ---------------------------------------------------------------------------
+
+export type RelayDeviceStreamFrameType =
+  | 'devices-request'
+  | 'device-meta'
+  | 'control-ping'
+  | 'client-debug-log'
+  | 'client-debug-snapshot';
+
+export type RelayDeviceStreamFrameAction =
+  | 'update-presence-and-broadcast'
+  | 'send-snapshots-only'
+  | 'reject-missing-device-id'
+  | 'accept-device-meta'
+  | 'reply-control-pong'
+  | 'reject-device-mismatch'
+  | 'append-debug-logs'
+  | 'set-debug-snapshot';
+
+export type RelayDeviceStreamFrameErrorKind =
+  | 'missing-device-id'
+  | 'device-id-mismatch'
+  | null;
+
+export type RelayDeviceStreamFramePolicyRow = {
+  readonly frameType: RelayDeviceStreamFrameType;
+  readonly hasEffectiveDeviceId: boolean | undefined;
+  readonly payloadMatchesConnection: boolean | undefined;
+  readonly action: RelayDeviceStreamFrameAction;
+  readonly errorKind: RelayDeviceStreamFrameErrorKind;
+};
+
+// @table:decisions module=relay_server_chips object=RelayDeviceStreamFramePolicy
+export const RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE: readonly RelayDeviceStreamFramePolicyRow[] = Object.freeze([
+  { frameType: 'devices-request', hasEffectiveDeviceId: true, payloadMatchesConnection: undefined, action: 'update-presence-and-broadcast', errorKind: null },
+  { frameType: 'devices-request', hasEffectiveDeviceId: false, payloadMatchesConnection: undefined, action: 'send-snapshots-only', errorKind: null },
+  { frameType: 'device-meta', hasEffectiveDeviceId: false, payloadMatchesConnection: undefined, action: 'reject-missing-device-id', errorKind: 'missing-device-id' },
+  { frameType: 'device-meta', hasEffectiveDeviceId: true, payloadMatchesConnection: undefined, action: 'accept-device-meta', errorKind: null },
+  { frameType: 'control-ping', hasEffectiveDeviceId: undefined, payloadMatchesConnection: undefined, action: 'reply-control-pong', errorKind: null },
+  { frameType: 'client-debug-log', hasEffectiveDeviceId: false, payloadMatchesConnection: undefined, action: 'reject-missing-device-id', errorKind: 'missing-device-id' },
+  { frameType: 'client-debug-log', hasEffectiveDeviceId: true, payloadMatchesConnection: false, action: 'reject-device-mismatch', errorKind: 'device-id-mismatch' },
+  { frameType: 'client-debug-log', hasEffectiveDeviceId: true, payloadMatchesConnection: true, action: 'append-debug-logs', errorKind: null },
+  { frameType: 'client-debug-snapshot', hasEffectiveDeviceId: false, payloadMatchesConnection: undefined, action: 'reject-missing-device-id', errorKind: 'missing-device-id' },
+  { frameType: 'client-debug-snapshot', hasEffectiveDeviceId: true, payloadMatchesConnection: false, action: 'reject-device-mismatch', errorKind: 'device-id-mismatch' },
+  { frameType: 'client-debug-snapshot', hasEffectiveDeviceId: true, payloadMatchesConnection: true, action: 'set-debug-snapshot', errorKind: null },
+]);
+
+export interface RelayDeviceStreamFrameInput {
+  readonly frameType: RelayDeviceStreamFrameType;
+  readonly connectionDeviceId: string;
+  readonly payloadDeviceId: string;
+}
+
+export interface RelayDeviceStreamFrameOutput {
+  readonly action: RelayDeviceStreamFrameAction;
+  readonly errorKind: RelayDeviceStreamFrameErrorKind;
+  readonly effectiveDeviceId: string;
+  readonly shouldBindConnectionDeviceId: boolean;
+}
+
+interface NormalizedDeviceStreamFrameFacts {
+  readonly frameType: RelayDeviceStreamFrameType;
+  readonly hasEffectiveDeviceId: boolean;
+  readonly payloadMatchesConnection: boolean;
+  readonly effectiveDeviceId: string;
+  readonly shouldBindConnectionDeviceId: boolean;
+}
+
+export const RELAY_DEVICE_STREAM_FRAME_POLICY_CHIPS: CompositeChip<
+  typeof RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE,
+  RelayDeviceStreamFrameInput,
+  RelayDeviceStreamFrameOutput
+> = bindTypedChips(
+  'relay.device_stream_frame_policy.chips',
+  'device_stream_frame_request',
+  'device_stream_frame_decision',
+  [
+    chip<
+      typeof RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE,
+      RelayDeviceStreamFrameInput,
+      NormalizedDeviceStreamFrameFacts
+    >(
+      'inspect_device_stream_frame_identity',
+      'device_stream_frame_request',
+      'normalized_device_stream_frame_facts',
+      'Pure',
+      (_ctx, input) => {
+        const connectionDeviceId = input.connectionDeviceId.trim();
+        const payloadDeviceId = input.payloadDeviceId.trim();
+        const effectiveDeviceId = input.frameType === 'device-meta'
+          ? (payloadDeviceId || connectionDeviceId)
+          : connectionDeviceId;
+        const payloadMatchesConnection = !payloadDeviceId || payloadDeviceId === connectionDeviceId;
+        return {
+          frameType: input.frameType,
+          hasEffectiveDeviceId: effectiveDeviceId.length > 0,
+          payloadMatchesConnection,
+          effectiveDeviceId,
+          shouldBindConnectionDeviceId: input.frameType === 'device-meta' && connectionDeviceId.length === 0 && effectiveDeviceId.length > 0,
+        };
+      },
+    ),
+    chip<
+      typeof RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE,
+      NormalizedDeviceStreamFrameFacts,
+      RelayDeviceStreamFrameOutput
+    >(
+      'decide_device_stream_frame_action',
+      'normalized_device_stream_frame_facts',
+      'device_stream_frame_decision',
+      'Pure',
+      (table, facts) => {
+        const row = l0TableDecide(table, {
+          frameType: facts.frameType,
+          hasEffectiveDeviceId: facts.hasEffectiveDeviceId,
+          payloadMatchesConnection: facts.payloadMatchesConnection,
+        });
+        return {
+          action: row.action,
+          errorKind: row.errorKind,
+          effectiveDeviceId: facts.effectiveDeviceId,
+          shouldBindConnectionDeviceId: facts.shouldBindConnectionDeviceId,
+        };
+      },
+    ),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// 7. Client Peer Signal Forward Policy (@table:decisions + CompositeChip)
+// ---------------------------------------------------------------------------
+
+export type RelayClientSignalForwardAction =
+  | 'forward-and-close-peer'
+  | 'forward-only'
+  | 'close-peer-without-forward'
+  | 'drop-host-not-open';
+
+export type RelayClientSignalForwardRow = {
+  readonly isCloseSignal: boolean;
+  readonly isHostSocketOpen: boolean;
+  readonly action: RelayClientSignalForwardAction;
+  readonly forwardToHost: boolean;
+  readonly closePeerAfterForward: boolean;
+};
+
+// @table:decisions module=relay_server_chips object=RelayClientSignalForwardPolicy
+export const RELAY_CLIENT_SIGNAL_FORWARD_TABLE: readonly RelayClientSignalForwardRow[] = Object.freeze([
+  { isCloseSignal: true, isHostSocketOpen: true, action: 'forward-and-close-peer', forwardToHost: true, closePeerAfterForward: true },
+  { isCloseSignal: true, isHostSocketOpen: false, action: 'close-peer-without-forward', forwardToHost: false, closePeerAfterForward: true },
+  { isCloseSignal: false, isHostSocketOpen: true, action: 'forward-only', forwardToHost: true, closePeerAfterForward: false },
+  { isCloseSignal: false, isHostSocketOpen: false, action: 'drop-host-not-open', forwardToHost: false, closePeerAfterForward: false },
+]);
+
+export interface RelayClientSignalForwardInput {
+  readonly messageType: string;
+  readonly isHostSocketOpen: boolean;
+}
+
+export interface RelayClientSignalForwardOutput {
+  readonly action: RelayClientSignalForwardAction;
+  readonly forwardToHost: boolean;
+  readonly closePeerAfterForward: boolean;
+}
+
+export const RELAY_CLIENT_SIGNAL_FORWARD_CHIPS: CompositeChip<
+  typeof RELAY_CLIENT_SIGNAL_FORWARD_TABLE,
+  RelayClientSignalForwardInput,
+  RelayClientSignalForwardOutput
+> = bindTypedChips(
+  'relay.client_signal_forward.chips',
+  'client_signal_forward_request',
+  'client_signal_forward_plan',
+  [
+    chip<
+      typeof RELAY_CLIENT_SIGNAL_FORWARD_TABLE,
+      RelayClientSignalForwardInput,
+      { readonly isCloseSignal: boolean; readonly isHostSocketOpen: boolean }
+    >(
+      'classify_client_signal_forward',
+      'client_signal_forward_request',
+      'classified_client_signal_forward',
+      'Pure',
+      (_ctx, input) => ({
+        isCloseSignal: input.messageType === 'rtc-close',
+        isHostSocketOpen: input.isHostSocketOpen,
+      }),
+    ),
+    chip<
+      typeof RELAY_CLIENT_SIGNAL_FORWARD_TABLE,
+      { readonly isCloseSignal: boolean; readonly isHostSocketOpen: boolean },
+      RelayClientSignalForwardOutput
+    >(
+      'decide_client_signal_forward_plan',
+      'classified_client_signal_forward',
+      'client_signal_forward_plan',
+      'Pure',
+      (table, facts) => {
+        const row = l0TableDecide(table, {
+          isCloseSignal: facts.isCloseSignal,
+          isHostSocketOpen: facts.isHostSocketOpen,
+        });
+        return {
+          action: row.action,
+          forwardToHost: row.forwardToHost,
+          closePeerAfterForward: row.closePeerAfterForward,
+        };
+      },
     ),
   ],
 );
@@ -589,42 +925,51 @@ export function serveRelayUpdateStaticFile(options: {
   filePath: string | null;
 }): void {
   const { request, response, filePath } = options;
-  if (!filePath || !existsSync(filePath)) {
+  const fileExists = Boolean(filePath && existsSync(filePath));
+  const totalSize = fileExists && filePath ? statSync(filePath).size : 0;
+  const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range : '';
+  const plan = RELAY_UPDATE_STATIC_SERVE_CHIPS.run(RELAY_UPDATE_STATIC_SERVE_TABLE, {
+    method: request.method,
+    fileExists,
+    totalSize,
+    rangeHeader,
+  });
+
+  if (plan.action === 'respond-not-found-404' || !filePath) {
     serveJson(response, { ok: false, message: 'update file not found' }, 404, {
-      omitBody: request.method === 'HEAD',
+      omitBody: plan.omitBody,
     });
     return;
   }
-  const totalSize = statSync(filePath).size;
+
   response.setHeader(
     'Content-Type',
     filePath.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/octet-stream',
   );
   response.setHeader('Accept-Ranges', 'bytes');
-  const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range.trim() : '';
-  const rangeMatch = rangeHeader ? /^bytes=(\d+)-(\d*)$/.exec(rangeHeader) : null;
-  if (rangeMatch && totalSize > 0) {
-    const start = Number(rangeMatch[1]);
-    const end = Math.min(rangeMatch[2] ? Number(rangeMatch[2]) : totalSize - 1, totalSize - 1);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= totalSize) {
-      response.statusCode = 416;
-      response.setHeader('Content-Range', `bytes */${totalSize}`);
-      response.end();
-      return;
-    }
-    response.statusCode = 206;
-    response.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
-    response.setHeader('Content-Length', end - start + 1);
-    if (request.method === 'HEAD') {
-      response.end();
-      return;
-    }
-    createReadStream(filePath, { start, end }).pipe(response);
+
+  if (plan.action === 'respond-range-not-satisfiable-416') {
+    response.statusCode = plan.statusCode;
+    response.setHeader('Content-Range', `bytes */${totalSize}`);
+    response.end();
     return;
   }
-  response.statusCode = 200;
+
+  if (plan.action === 'serve-partial-206') {
+    response.statusCode = plan.statusCode;
+    response.setHeader('Content-Range', `bytes ${plan.rangeStart}-${plan.rangeEnd}/${totalSize}`);
+    response.setHeader('Content-Length', plan.rangeEnd - plan.rangeStart + 1);
+    if (plan.omitBody) {
+      response.end();
+      return;
+    }
+    createReadStream(filePath, { start: plan.rangeStart, end: plan.rangeEnd }).pipe(response);
+    return;
+  }
+
+  response.statusCode = plan.statusCode;
   response.setHeader('Content-Length', totalSize);
-  if (request.method === 'HEAD') {
+  if (plan.omitBody) {
     response.end();
     return;
   }

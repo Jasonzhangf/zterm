@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 
@@ -131,18 +131,11 @@ export const RELAY_CHALLENGE_CONSUME_CHIPS: CompositeChip<
       'relay_machine_challenge_disposition',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table,
-          (candidate) =>
-            candidate.challengeExists === facts.challengeExists
-            && (
-              candidate.isExpired === undefined
-              || candidate.isExpired === facts.isExpired
-            )
-            && (
-              candidate.proofMatches === undefined
-              || candidate.proofMatches === facts.proofMatches
-            ),
-        );
+        const row = l0TableDecide(table, {
+          challengeExists: facts.challengeExists,
+          isExpired: facts.isExpired,
+          proofMatches: facts.proofMatches,
+        });
         return {
           disposition: row.disposition,
           deleteStoredChallenge: row.deleteStoredChallenge,
@@ -319,26 +312,13 @@ export const RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS: CompositeChip<
       'relay_device_cleanup_disposition',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table,
-          (candidate) =>
-            candidate.hasOwnedRows === facts.hasOwnedRows
-            && (
-              candidate.ownedByForeignAccount === undefined
-              || candidate.ownedByForeignAccount === facts.ownedByForeignAccount
-            )
-            && (
-              candidate.hasStoredConnectionFlag === undefined
-              || candidate.hasStoredConnectionFlag === facts.hasStoredConnectionFlag
-            )
-            && (
-              candidate.allRowsHaveDaemonHostId === undefined
-              || candidate.allRowsHaveDaemonHostId === facts.allRowsHaveDaemonHostId
-            )
-            && (
-              candidate.hasPhysicalSocketConnection === undefined
-              || candidate.hasPhysicalSocketConnection === facts.hasPhysicalSocketConnection
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasOwnedRows: facts.hasOwnedRows,
+          ownedByForeignAccount: facts.ownedByForeignAccount,
+          hasStoredConnectionFlag: facts.hasStoredConnectionFlag,
+          allRowsHaveDaemonHostId: facts.allRowsHaveDaemonHostId,
+          hasPhysicalSocketConnection: facts.hasPhysicalSocketConnection,
+        });
         return {
           disposition: row.disposition,
           rejectReason: row.rejectReason,
@@ -518,26 +498,13 @@ export const RELAY_MACHINE_ENROLL_DECISION_CHIPS: CompositeChip<
       'relay_machine_enroll_disposition',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table,
-          (candidate) =>
-            candidate.hasExistingProofMatch === facts.hasExistingProofMatch
-            && (
-              candidate.proofOwnedByCaller === undefined
-              || candidate.proofOwnedByCaller === facts.proofOwnedByCaller
-            )
-            && (
-              candidate.proofMachineActive === undefined
-              || candidate.proofMachineActive === facts.proofMachineActive
-            )
-            && (
-              candidate.proofBoundToSameDevice === undefined
-              || candidate.proofBoundToSameDevice === facts.proofBoundToSameDevice
-            )
-            && (
-              candidate.callerAlreadyHasDeviceEnrolled === undefined
-              || candidate.callerAlreadyHasDeviceEnrolled === facts.callerAlreadyHasDeviceEnrolled
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasExistingProofMatch: facts.hasExistingProofMatch,
+          proofOwnedByCaller: facts.proofOwnedByCaller,
+          proofMachineActive: facts.proofMachineActive,
+          proofBoundToSameDevice: facts.proofBoundToSameDevice,
+          callerAlreadyHasDeviceEnrolled: facts.callerAlreadyHasDeviceEnrolled,
+        });
         return {
           disposition: row.disposition,
           errorStatus: row.errorStatus,
@@ -764,31 +731,445 @@ export const RELAY_MACHINE_ACCESS_GATE_CHIPS: CompositeChip<
       'relay_machine_access_disposition',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table,
-          (candidate) =>
-            candidate.machineExists === facts.machineExists
-            && (
-              candidate.ownedByCaller === undefined
-              || candidate.ownedByCaller === facts.ownedByCaller
-            )
-            && (
-              candidate.operation === undefined
-              || candidate.operation === facts.operation
-            )
-            && (
-              candidate.isActive === undefined
-              || candidate.isActive === facts.isActive
-            )
-            && (
-              candidate.tokenHashMatches === undefined
-              || candidate.tokenHashMatches === facts.tokenHashMatches
-            ),
-        );
+        const row = l0TableDecide(table, {
+          machineExists: facts.machineExists,
+          ownedByCaller: facts.ownedByCaller,
+          operation: facts.operation,
+          isActive: facts.isActive,
+          tokenHashMatches: facts.tokenHashMatches,
+        });
         return {
           disposition: row.disposition,
           errorStatus: row.errorStatus,
           errorCode: row.errorCode,
           errorMessage: row.errorMessage,
+        };
+      },
+    ),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Wave 3 Ontology declarations (new store policy objects only)
+// ---------------------------------------------------------------------------
+
+// @table:objects module=relay_store_chips
+export const RELAY_STORE_WAVE3_OBJECTS = Object.freeze([
+  { object: 'RelayAccountAuthAdmission', idField: 'username', authorityStore: 'relay-store-chips', derivedViews: 'TraversalRelayStore', owner: 'relay_store_chips', stateful: false },
+  { object: 'RelayTokenLifecyclePolicy', idField: 'token', authorityStore: 'relay-store-chips', derivedViews: 'TraversalRelayStore', owner: 'relay_store_chips', stateful: false },
+  { object: 'RelayTokenRetentionPolicy', idField: 'userId', authorityStore: 'relay-store-chips', derivedViews: 'TraversalRelayStore', owner: 'relay_store_chips', stateful: false },
+  { object: 'RelayDaemonDirectoryProjectionPolicy', idField: 'deviceId', authorityStore: 'relay-store-chips', derivedViews: 'TraversalRelayStore', owner: 'relay_store_chips', stateful: false },
+]);
+
+// @table:relations module=relay_store_chips
+export const RELAY_STORE_WAVE3_RELATIONS = Object.freeze([
+  { from: 'RelayAccount', relation: 'admits_account_auth_via', to: 'RelayAccountAuthAdmission', cardinality: '0..1', direction: 'downward' },
+  { from: 'RelayAccount', relation: 'governs_token_lifecycle_via', to: 'RelayTokenLifecyclePolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'RelayAccount', relation: 'retains_tokens_via', to: 'RelayTokenRetentionPolicy', cardinality: '0..1', direction: 'downward' },
+  { from: 'RelayAccount', relation: 'projects_daemon_directory_via', to: 'RelayDaemonDirectoryProjectionPolicy', cardinality: '0..64', direction: 'downward' },
+]);
+
+// ---------------------------------------------------------------------------
+// 5. Account Auth Admission (@table:decisions + CompositeChip)
+// ---------------------------------------------------------------------------
+
+export type RelayAccountAuthOperation = 'register' | 'login';
+
+export type RelayAccountAuthDisposition =
+  | 'reject-username-required'
+  | 'reject-password-required'
+  | 'reject-username-exists'
+  | 'accept-register'
+  | 'reject-invalid-credentials'
+  | 'accept-login';
+
+export type RelayAccountAuthRow = {
+  readonly operation: RelayAccountAuthOperation;
+  readonly hasUsername: boolean | undefined;
+  readonly hasPassword: boolean | undefined;
+  readonly usernameExists: boolean | undefined;
+  readonly passwordMatches: boolean | undefined;
+  readonly disposition: RelayAccountAuthDisposition;
+  readonly errorMessage: string | null;
+};
+
+// @table:decisions module=relay_store_chips object=RelayAccountAuthAdmission
+export const RELAY_ACCOUNT_AUTH_TABLE: readonly RelayAccountAuthRow[] = Object.freeze([
+  { operation: 'register', hasUsername: false, hasPassword: undefined, usernameExists: undefined, passwordMatches: undefined, disposition: 'reject-username-required', errorMessage: 'username is required' },
+  { operation: 'register', hasUsername: true, hasPassword: false, usernameExists: undefined, passwordMatches: undefined, disposition: 'reject-password-required', errorMessage: 'password is required' },
+  { operation: 'register', hasUsername: true, hasPassword: true, usernameExists: true, passwordMatches: undefined, disposition: 'reject-username-exists', errorMessage: 'username already exists' },
+  { operation: 'register', hasUsername: true, hasPassword: true, usernameExists: false, passwordMatches: undefined, disposition: 'accept-register', errorMessage: null },
+  { operation: 'login', hasUsername: undefined, hasPassword: undefined, usernameExists: false, passwordMatches: undefined, disposition: 'reject-invalid-credentials', errorMessage: 'invalid username or password' },
+  { operation: 'login', hasUsername: undefined, hasPassword: undefined, usernameExists: true, passwordMatches: false, disposition: 'reject-invalid-credentials', errorMessage: 'invalid username or password' },
+  { operation: 'login', hasUsername: undefined, hasPassword: undefined, usernameExists: true, passwordMatches: true, disposition: 'accept-login', errorMessage: null },
+]);
+
+export interface RelayAccountAuthInput {
+  readonly operation: RelayAccountAuthOperation;
+  readonly username: string;
+  readonly password: string;
+  readonly usernameExists: boolean;
+  readonly passwordMatches: boolean;
+}
+
+export interface RelayAccountAuthOutput {
+  readonly disposition: RelayAccountAuthDisposition;
+  readonly errorMessage: string | null;
+}
+
+interface NormalizedAccountAuthFacts {
+  readonly operation: RelayAccountAuthOperation;
+  readonly hasUsername: boolean;
+  readonly hasPassword: boolean;
+  readonly usernameExists: boolean;
+  readonly passwordMatches: boolean;
+}
+
+export const RELAY_ACCOUNT_AUTH_CHIPS: CompositeChip<
+  typeof RELAY_ACCOUNT_AUTH_TABLE,
+  RelayAccountAuthInput,
+  RelayAccountAuthOutput
+> = bindTypedChips(
+  'relay_store.account_auth.chips',
+  'relay_account_auth_request',
+  'relay_account_auth_disposition',
+  [
+    chip<
+      typeof RELAY_ACCOUNT_AUTH_TABLE,
+      RelayAccountAuthInput,
+      NormalizedAccountAuthFacts
+    >(
+      'inspect_relay_account_auth_credentials',
+      'relay_account_auth_request',
+      'normalized_relay_account_auth_facts',
+      'Pure',
+      (_ctx, input) => ({
+        operation: input.operation,
+        hasUsername: input.username.trim().length > 0,
+        hasPassword: input.password.trim().length > 0,
+        usernameExists: input.usernameExists,
+        passwordMatches: input.passwordMatches,
+      }),
+    ),
+    chip<
+      typeof RELAY_ACCOUNT_AUTH_TABLE,
+      NormalizedAccountAuthFacts,
+      RelayAccountAuthOutput
+    >(
+      'decide_relay_account_auth_disposition',
+      'normalized_relay_account_auth_facts',
+      'relay_account_auth_disposition',
+      'Pure',
+      (table, facts) => {
+        const row = l0TableDecide(table, {
+          operation: facts.operation,
+          hasUsername: facts.hasUsername,
+          hasPassword: facts.hasPassword,
+          usernameExists: facts.usernameExists,
+          passwordMatches: facts.passwordMatches,
+        });
+        return {
+          disposition: row.disposition,
+          errorMessage: row.errorMessage,
+        };
+      },
+    ),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// 6. Token Lifecycle Admission (@table:decisions + CompositeChip)
+// ---------------------------------------------------------------------------
+
+export type RelayTokenLifecycleOperation = 'authenticate' | 'refresh' | 'revoke';
+
+export type RelayTokenLifecycleDisposition =
+  | 'reject-token-missing'
+  | 'reject-token-revoked'
+  | 'reject-user-missing'
+  | 'accept-authenticate'
+  | 'reject-refresh-required'
+  | 'reject-refresh-invalid'
+  | 'accept-refresh'
+  | 'noop-revoke-empty'
+  | 'noop-revoke-missing'
+  | 'noop-revoke-already-revoked'
+  | 'accept-revoke';
+
+export type RelayTokenLifecycleRow = {
+  readonly operation: RelayTokenLifecycleOperation;
+  readonly hasToken: boolean;
+  readonly tokenExists: boolean | undefined;
+  readonly isRevoked: boolean | undefined;
+  readonly userExists: boolean | undefined;
+  readonly disposition: RelayTokenLifecycleDisposition;
+  readonly commitMutation: boolean;
+  readonly errorMessage: string | null;
+};
+
+// @table:decisions module=relay_store_chips object=RelayTokenLifecyclePolicy
+export const RELAY_TOKEN_LIFECYCLE_TABLE: readonly RelayTokenLifecycleRow[] = Object.freeze([
+  { operation: 'authenticate', hasToken: false, tokenExists: undefined, isRevoked: undefined, userExists: undefined, disposition: 'reject-token-missing', commitMutation: false, errorMessage: null },
+  { operation: 'authenticate', hasToken: true, tokenExists: false, isRevoked: undefined, userExists: undefined, disposition: 'reject-token-missing', commitMutation: false, errorMessage: null },
+  { operation: 'authenticate', hasToken: true, tokenExists: true, isRevoked: true, userExists: undefined, disposition: 'reject-token-revoked', commitMutation: false, errorMessage: null },
+  { operation: 'authenticate', hasToken: true, tokenExists: true, isRevoked: false, userExists: false, disposition: 'reject-user-missing', commitMutation: false, errorMessage: null },
+  { operation: 'authenticate', hasToken: true, tokenExists: true, isRevoked: false, userExists: true, disposition: 'accept-authenticate', commitMutation: true, errorMessage: null },
+  { operation: 'refresh', hasToken: false, tokenExists: undefined, isRevoked: undefined, userExists: undefined, disposition: 'reject-refresh-required', commitMutation: false, errorMessage: 'refreshToken is required' },
+  { operation: 'refresh', hasToken: true, tokenExists: false, isRevoked: undefined, userExists: undefined, disposition: 'reject-refresh-invalid', commitMutation: false, errorMessage: 'invalid refresh token' },
+  { operation: 'refresh', hasToken: true, tokenExists: true, isRevoked: true, userExists: undefined, disposition: 'reject-refresh-invalid', commitMutation: false, errorMessage: 'invalid refresh token' },
+  { operation: 'refresh', hasToken: true, tokenExists: true, isRevoked: false, userExists: false, disposition: 'reject-refresh-invalid', commitMutation: false, errorMessage: 'invalid refresh token' },
+  { operation: 'refresh', hasToken: true, tokenExists: true, isRevoked: false, userExists: true, disposition: 'accept-refresh', commitMutation: true, errorMessage: null },
+  { operation: 'revoke', hasToken: false, tokenExists: undefined, isRevoked: undefined, userExists: undefined, disposition: 'noop-revoke-empty', commitMutation: false, errorMessage: null },
+  { operation: 'revoke', hasToken: true, tokenExists: false, isRevoked: undefined, userExists: undefined, disposition: 'noop-revoke-missing', commitMutation: false, errorMessage: null },
+  { operation: 'revoke', hasToken: true, tokenExists: true, isRevoked: true, userExists: undefined, disposition: 'noop-revoke-already-revoked', commitMutation: false, errorMessage: null },
+  { operation: 'revoke', hasToken: true, tokenExists: true, isRevoked: false, userExists: undefined, disposition: 'accept-revoke', commitMutation: true, errorMessage: null },
+]);
+
+export interface RelayTokenLifecycleInput {
+  readonly operation: RelayTokenLifecycleOperation;
+  readonly rawToken: string;
+  readonly tokenExists: boolean;
+  readonly isRevoked: boolean;
+  readonly userExists: boolean;
+}
+
+export interface RelayTokenLifecycleOutput {
+  readonly disposition: RelayTokenLifecycleDisposition;
+  readonly commitMutation: boolean;
+  readonly errorMessage: string | null;
+}
+
+interface NormalizedTokenLifecycleFacts {
+  readonly operation: RelayTokenLifecycleOperation;
+  readonly hasToken: boolean;
+  readonly tokenExists: boolean;
+  readonly isRevoked: boolean;
+  readonly userExists: boolean;
+}
+
+export const RELAY_TOKEN_LIFECYCLE_CHIPS: CompositeChip<
+  typeof RELAY_TOKEN_LIFECYCLE_TABLE,
+  RelayTokenLifecycleInput,
+  RelayTokenLifecycleOutput
+> = bindTypedChips(
+  'relay_store.token_lifecycle.chips',
+  'relay_token_lifecycle_request',
+  'relay_token_lifecycle_disposition',
+  [
+    chip<
+      typeof RELAY_TOKEN_LIFECYCLE_TABLE,
+      RelayTokenLifecycleInput,
+      NormalizedTokenLifecycleFacts
+    >(
+      'inspect_relay_token_lifecycle_facts',
+      'relay_token_lifecycle_request',
+      'normalized_relay_token_lifecycle_facts',
+      'Pure',
+      (_ctx, input) => ({
+        operation: input.operation,
+        hasToken: input.rawToken.trim().length > 0,
+        tokenExists: input.tokenExists,
+        isRevoked: input.isRevoked,
+        userExists: input.userExists,
+      }),
+    ),
+    chip<
+      typeof RELAY_TOKEN_LIFECYCLE_TABLE,
+      NormalizedTokenLifecycleFacts,
+      RelayTokenLifecycleOutput
+    >(
+      'decide_relay_token_lifecycle_disposition',
+      'normalized_relay_token_lifecycle_facts',
+      'relay_token_lifecycle_disposition',
+      'Pure',
+      (table, facts) => {
+        const row = l0TableDecide(table, {
+          operation: facts.operation,
+          hasToken: facts.hasToken,
+          tokenExists: facts.tokenExists,
+          isRevoked: facts.isRevoked,
+          userExists: facts.userExists,
+        });
+        return {
+          disposition: row.disposition,
+          commitMutation: row.commitMutation,
+          errorMessage: row.errorMessage,
+        };
+      },
+    ),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// 7. Token Retention Policy (@table:decisions + CompositeChip)
+// ---------------------------------------------------------------------------
+
+export type RelayTokenRetentionAction =
+  | 'drop-invalid-bucket'
+  | 'keep-all-tokens'
+  | 'prune-oldest-to-quota';
+
+export type RelayTokenRetentionRow = {
+  readonly quotaPositive: boolean;
+  readonly exceedsQuota: boolean | undefined;
+  readonly action: RelayTokenRetentionAction;
+};
+
+// @table:decisions module=relay_store_chips object=RelayTokenRetentionPolicy
+export const RELAY_TOKEN_RETENTION_TABLE: readonly RelayTokenRetentionRow[] = Object.freeze([
+  { quotaPositive: false, exceedsQuota: undefined, action: 'drop-invalid-bucket' },
+  { quotaPositive: true, exceedsQuota: false, action: 'keep-all-tokens' },
+  { quotaPositive: true, exceedsQuota: true, action: 'prune-oldest-to-quota' },
+]);
+
+export interface RelayTokenRetentionInput {
+  readonly bucketLength: number;
+  readonly maxPerUser: number;
+}
+
+export interface RelayTokenRetentionOutput {
+  readonly action: RelayTokenRetentionAction;
+  readonly retainCount: number;
+}
+
+export const RELAY_TOKEN_RETENTION_CHIPS: CompositeChip<
+  typeof RELAY_TOKEN_RETENTION_TABLE,
+  RelayTokenRetentionInput,
+  RelayTokenRetentionOutput
+> = bindTypedChips(
+  'relay_store.token_retention.chips',
+  'relay_token_retention_bucket',
+  'relay_token_retention_plan',
+  [
+    chip<
+      typeof RELAY_TOKEN_RETENTION_TABLE,
+      RelayTokenRetentionInput,
+      { readonly quotaPositive: boolean; readonly exceedsQuota: boolean; readonly bucketLength: number; readonly maxPerUser: number }
+    >(
+      'inspect_relay_token_retention_bucket',
+      'relay_token_retention_bucket',
+      'normalized_relay_token_retention_facts',
+      'Pure',
+      (_ctx, input) => ({
+        quotaPositive: input.maxPerUser > 0,
+        exceedsQuota: input.bucketLength > input.maxPerUser,
+        bucketLength: input.bucketLength,
+        maxPerUser: input.maxPerUser,
+      }),
+    ),
+    chip<
+      typeof RELAY_TOKEN_RETENTION_TABLE,
+      { readonly quotaPositive: boolean; readonly exceedsQuota: boolean; readonly bucketLength: number; readonly maxPerUser: number },
+      RelayTokenRetentionOutput
+    >(
+      'decide_relay_token_retention_plan',
+      'normalized_relay_token_retention_facts',
+      'relay_token_retention_plan',
+      'Pure',
+      (table, facts) => {
+        const row = l0TableDecide(table, {
+          quotaPositive: facts.quotaPositive,
+          exceedsQuota: facts.exceedsQuota,
+        });
+        const retainCount = row.action === 'drop-invalid-bucket'
+          ? 0
+          : row.action === 'prune-oldest-to-quota'
+            ? facts.maxPerUser
+            : facts.bucketLength;
+        return {
+          action: row.action,
+          retainCount,
+        };
+      },
+    ),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// 8. Daemon Directory Projection Policy (@table:decisions + CompositeChip)
+// ---------------------------------------------------------------------------
+
+export type RelayDaemonDirectoryProjectionMode =
+  | 'no-daemon'
+  | 'offline-metadata-only'
+  | 'online-without-apps'
+  | 'online-with-apps';
+
+export type RelayDaemonDirectoryProjectionRow = {
+  readonly hasDaemonHostId: boolean;
+  readonly daemonConnected: boolean | undefined;
+  readonly hasApps: boolean | undefined;
+  readonly mode: RelayDaemonDirectoryProjectionMode;
+  readonly includeEndpoints: boolean;
+  readonly includeSessions: boolean;
+  readonly includeApps: boolean;
+};
+
+// @table:decisions module=relay_store_chips object=RelayDaemonDirectoryProjectionPolicy
+export const RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE: readonly RelayDaemonDirectoryProjectionRow[] = Object.freeze([
+  { hasDaemonHostId: false, daemonConnected: undefined, hasApps: undefined, mode: 'no-daemon', includeEndpoints: false, includeSessions: false, includeApps: false },
+  { hasDaemonHostId: true, daemonConnected: false, hasApps: undefined, mode: 'offline-metadata-only', includeEndpoints: false, includeSessions: false, includeApps: false },
+  { hasDaemonHostId: true, daemonConnected: true, hasApps: false, mode: 'online-without-apps', includeEndpoints: true, includeSessions: true, includeApps: false },
+  { hasDaemonHostId: true, daemonConnected: true, hasApps: true, mode: 'online-with-apps', includeEndpoints: true, includeSessions: true, includeApps: true },
+]);
+
+export interface RelayDaemonDirectoryProjectionInput {
+  readonly daemonHostId: string;
+  readonly daemonConnected: boolean;
+  readonly appCount: number;
+}
+
+export interface RelayDaemonDirectoryProjectionOutput {
+  readonly mode: RelayDaemonDirectoryProjectionMode;
+  readonly includeEndpoints: boolean;
+  readonly includeSessions: boolean;
+  readonly includeApps: boolean;
+}
+
+export const RELAY_DAEMON_DIRECTORY_PROJECTION_CHIPS: CompositeChip<
+  typeof RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE,
+  RelayDaemonDirectoryProjectionInput,
+  RelayDaemonDirectoryProjectionOutput
+> = bindTypedChips(
+  'relay_store.daemon_directory_projection.chips',
+  'relay_daemon_directory_state',
+  'relay_daemon_directory_projection',
+  [
+    chip<
+      typeof RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE,
+      RelayDaemonDirectoryProjectionInput,
+      { readonly hasDaemonHostId: boolean; readonly daemonConnected: boolean; readonly hasApps: boolean }
+    >(
+      'inspect_relay_daemon_directory_state',
+      'relay_daemon_directory_state',
+      'normalized_relay_daemon_directory_facts',
+      'Pure',
+      (_ctx, input) => ({
+        hasDaemonHostId: input.daemonHostId.trim().length > 0,
+        daemonConnected: input.daemonConnected,
+        hasApps: input.appCount > 0,
+      }),
+    ),
+    chip<
+      typeof RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE,
+      { readonly hasDaemonHostId: boolean; readonly daemonConnected: boolean; readonly hasApps: boolean },
+      RelayDaemonDirectoryProjectionOutput
+    >(
+      'decide_relay_daemon_directory_projection',
+      'normalized_relay_daemon_directory_facts',
+      'relay_daemon_directory_projection',
+      'Pure',
+      (table, facts) => {
+        const row = l0TableDecide(table, {
+          hasDaemonHostId: facts.hasDaemonHostId,
+          daemonConnected: facts.daemonConnected,
+          hasApps: facts.hasApps,
+        });
+        return {
+          mode: row.mode,
+          includeEndpoints: row.includeEndpoints,
+          includeSessions: row.includeSessions,
+          includeApps: row.includeApps,
         };
       },
     ),
