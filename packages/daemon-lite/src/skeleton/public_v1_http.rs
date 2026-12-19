@@ -326,7 +326,7 @@ struct AuthQuery {
     app_id: Option<String>,
 }
 
-fn unauthorized() -> Response {
+pub(crate) fn unauthorized() -> Response {
     (
         StatusCode::UNAUTHORIZED,
         Json(json!({ "ok": false, "code": "auth_invalid", "message": "unauthorized local token" })),
@@ -1043,6 +1043,7 @@ pub fn v1_router(rt: Arc<PublicV1Runtime>) -> Router {
             get(handle_file_hub_item_content_get).head(handle_file_hub_item_content_head),
         )
         .route("/v1/file-hub/items/:item_id/pull", post(handle_file_hub_item_pull))
+        .merge(crate::skeleton::public_v1_infra_http::v1_infra_router(Arc::clone(&rt)))
         .with_state(rt)
 }
 
