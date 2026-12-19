@@ -200,13 +200,20 @@ export function resolveGameModeCaptureBounds(options: {
 }
 
 export const REMOTE_WINDOW_GAME_MODE_STORAGE_KEY = 'zterm:remote-window-game-mode:v1';
+export const REMOTE_WINDOW_PINCH_TO_FULLSCREEN_STORAGE_KEY = 'zterm:remote-window-pinch-to-fullscreen:v1';
 
 export const remoteGameModeSignalChannel = createTypedSignalChannel<boolean>();
+export const remotePinchToFullscreenSignalChannel = createTypedSignalChannel<boolean>();
 
 const GAME_MODE_STORAGE_TABLE = createStorageSchemaTable({
   enabled: {
     kind: 'boolean',
     key: REMOTE_WINDOW_GAME_MODE_STORAGE_KEY,
+    fallback: false,
+  },
+  pinchToFullscreen: {
+    kind: 'boolean',
+    key: REMOTE_WINDOW_PINCH_TO_FULLSCREEN_STORAGE_KEY,
     fallback: false,
   },
 });
@@ -218,6 +225,15 @@ export function readRemoteWindowGameMode(): boolean {
 export function writeRemoteWindowGameMode(enabled: boolean): void {
   GAME_MODE_STORAGE_TABLE.enabled.write(enabled);
   remoteGameModeSignalChannel.publish(enabled);
+}
+
+export function readRemoteWindowPinchToFullscreenMode(): boolean {
+  return GAME_MODE_STORAGE_TABLE.pinchToFullscreen.read();
+}
+
+export function writeRemoteWindowPinchToFullscreenMode(enabled: boolean): void {
+  GAME_MODE_STORAGE_TABLE.pinchToFullscreen.write(enabled);
+  remotePinchToFullscreenSignalChannel.publish(enabled);
 }
 
 // @table:decisions object=GamepadInputProjection module=game-mode-policy

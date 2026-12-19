@@ -15,11 +15,13 @@ import {
   readAutoVirtualMicEnabled,
   readRemoteWindowGameMode,
   readRemoteWindowKeyboardMode,
+  readRemoteWindowPinchToFullscreenMode,
   readSharedVirtualControlsState,
   readSelectedStageFontTier,
   readStageFontTierConfig,
   remoteAutoAudioSignalChannel,
   remoteGameModeSignalChannel,
+  remotePinchToFullscreenSignalChannel,
   remoteVirtualControlsCommandChannel,
   remoteVirtualControlsEditingSignalChannel,
   remoteVirtualControlsSignalChannel,
@@ -28,6 +30,7 @@ import {
   writeAutoVirtualMicEnabled,
   writeRemoteWindowGameMode,
   writeRemoteWindowKeyboardMode,
+  writeRemoteWindowPinchToFullscreenMode,
   writeSelectedStageFontTier,
   writeStageFontTierConfig,
   type RemoteWindowKeyboardMode,
@@ -201,6 +204,10 @@ export function RemoteWindowMorePanel({
   );
   const [gameMode, setGameMode] = useState<boolean>(() => readRemoteWindowGameMode());
   useEffect(() => remoteGameModeSignalChannel.subscribe(setGameMode), []);
+  const [pinchToFullscreenMode, setPinchToFullscreenMode] = useState<boolean>(
+    () => readRemoteWindowPinchToFullscreenMode(),
+  );
+  useEffect(() => remotePinchToFullscreenSignalChannel.subscribe(setPinchToFullscreenMode), []);
   const [draftMaxBitrateCapMbps, setDraftMaxBitrateCapMbps] = useState<string | null>(
     qualitySettings.maxBitrateCapMbps === null ? null : String(qualitySettings.maxBitrateCapMbps),
   );
@@ -649,6 +656,7 @@ export function RemoteWindowMorePanel({
             <div>按住拖动：左键拖拽 / 框选</div>
             <div>单指快速滑动：远端滚轮滚动</div>
             <div>双指捏合：局部放大 / 缩小画面</div>
+            <div>双指捏合全屏模式：张开铺满全屏 / 捏合退回适应显示</div>
             <div>放大后：单指平移视角、点按精确左键/双击、双指滚动，点顶部「倍数 · 复位」回 1×</div>
           </div>
         </section>
@@ -689,6 +697,26 @@ export function RemoteWindowMorePanel({
               <option value="fill" style={{ background: '#182230', color: '#f3f6fb' }}>充满（按本地容器）</option>
             </AmbientSelect>
           </label>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <label style={styles.moreField}>
+              <span>双指捏合全屏模式</span>
+              <AmbientButton
+                type="button"
+                data-testid="remote-window-pinch-to-fullscreen-toggle"
+                selected={pinchToFullscreenMode || gameMode}
+                onClick={() => {
+                  const next = !pinchToFullscreenMode;
+                  setPinchToFullscreenMode(next);
+                  writeRemoteWindowPinchToFullscreenMode(next);
+                }}
+              >
+                {pinchToFullscreenMode || gameMode ? '已开启' : '已关闭'}
+              </AmbientButton>
+            </label>
+            <span style={{ fontSize: 11, color: 'var(--zterm-panel-muted)' }}>
+              双指张开切铺满全屏，捏合退回适应显示（游戏模式自动启用）
+            </span>
+          </div>
           {fullscreen ? (
             <AmbientButton
               type="button"

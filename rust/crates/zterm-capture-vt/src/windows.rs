@@ -748,7 +748,7 @@ const WINDOWS_ENCODER_PROBE_TABLE: &[WindowsEncoderProbeSpec] = &[
     WindowsEncoderProbeSpec {
         backend: WindowsEncoderBackend::MediaFoundation,
         codec_name: "h264_mf",
-        probe_args: &["-vf", "format=nv12", "-c:v", "h264_mf"],
+        probe_args: &["-vf", "format=nv12", "-c:v", "h264_mf", "-hw_encoding", "1"],
     },
     WindowsEncoderProbeSpec {
         backend: WindowsEncoderBackend::Libx264,
@@ -813,6 +813,7 @@ enum FfmpegInputSpec {
         display_w: u32,
         display_h: u32,
         shows_cursor: bool,
+        gpu_zerocopy: bool,
     },
     RawPipeBgra {
         cap_w: u32,
@@ -862,10 +863,11 @@ fn build_ffmpeg_args_with_input(
     let fps_str = fps.to_string();
     let gop_str = gop.to_string();
     let rate_str = format!("{kbps}k");
-    // Tighten VBV window to 166ms (game mode) / 250ms (standard) with fast bilinear scaling
-    // to minimize LAN end-to-end queuing delay while keeping sufficient IDR bit budget.
+    // Tighten VBV window in game mode to ~2 frames (clamped 600–2400 kbit) so
+    // rapid scene changes cannot produce 300KB+ bursts that stall Wi-Fi/decoders.
+    let frame_kbit = (kbps / fps.max(30)).max(1);
     let buf_kbps = if cfg.game_mode {
-        (kbps / 6).max(600)
+        (frame_kbit * 2).clamp(600, 2400)
     } else {
         (kbps / 4).max(800)
     };
@@ -876,6 +878,7 @@ fn build_ffmpeg_args_with_input(
         | FfmpegInputSpec::DdaGrab { cap_w, cap_h, .. }
         | FfmpegInputSpec::RawPipeBgra { cap_w, cap_h } => (cap_w, cap_h),
     };
+    let is_dda_gpu_zerocopy = matches!(input, FfmpegInputSpec::DdaGrab { gpu_zerocopy: true, .. });
 
     let mut args: Vec<String> = vec![
         "-loglevel".into(), "error".into(),
@@ -922,22 +925,27 @@ fn build_ffmpeg_args_with_input(
             display_w,
             display_h,
             shows_cursor,
+            gpu_zerocopy,
         } => {
             let mut chain = format!(
                 "ddagrab=output_idx={output_idx}:framerate={fps_str}:draw_mouse={}:allow_fallback=1",
                 if shows_cursor { 1 } else { 0 }
             );
-            chain.push_str(",hwdownload,format=bgra");
-            if cap_w < display_w || cap_h < display_h || crop_rel_x != 0 || crop_rel_y != 0 {
-                let cx = crop_rel_x.max(0);
-                let cy = crop_rel_y.max(0);
-                chain.push_str(&format!(",crop={cap_w}:{cap_h}:{cx}:{cy}"));
-            }
-            if needs_scale {
-                chain.push_str(&format!(",scale={final_w}:{final_h}"));
-            }
-            if needs_nv12 {
-                chain.push_str(",format=nv12");
+            if gpu_zerocopy {
+                chain.push_str(&format!(",scale_d3d11=width={final_w}:height={final_h}:format=nv12"));
+            } else {
+                chain.push_str(",hwdownload,format=bgra");
+                if cap_w < display_w || cap_h < display_h || crop_rel_x != 0 || crop_rel_y != 0 {
+                    let cx = crop_rel_x.max(0);
+                    let cy = crop_rel_y.max(0);
+                    chain.push_str(&format!(",crop={cap_w}:{cap_h}:{cx}:{cy}"));
+                }
+                if needs_scale {
+                    chain.push_str(&format!(",scale={final_w}:{final_h}"));
+                }
+                if needs_nv12 {
+                    chain.push_str(",format=nv12");
+                }
             }
             args.extend(["-filter_complex".into(), chain]);
         }
@@ -965,19 +973,29 @@ fn build_ffmpeg_args_with_input(
 
     match backend {
         WindowsEncoderBackend::Nvenc => {
+            let preset = crate::windows_capture_policy::decide_windows_nvenc_preset(cfg.game_mode, fps);
             args.extend([
                 "-c:v".into(), "h264_nvenc".into(),
-                "-preset".into(), "p1".into(),
+                "-preset".into(), preset.into(),
                 "-tune".into(), "ull".into(),
+                "-profile:v".into(), "high".into(),
                 "-rc".into(), "cbr".into(),
+                "-multipass".into(), "qres".into(),
+                "-strict_gop".into(), "1".into(),
+                "-ldkfs".into(), "1".into(),
                 "-zerolatency".into(), "1".into(),
                 "-bf".into(), "0".into(),
                 "-no-scenecut".into(), "1".into(),
                 "-rc-lookahead".into(), "0".into(),
-                "-spatial_aq".into(), "0".into(),
-                "-temporal_aq".into(), "0".into(),
+                "-spatial-aq".into(), "1".into(),
+                "-aq-strength".into(), "8".into(),
+                "-temporal-aq".into(), "0".into(),
                 "-forced-idr".into(), "1".into(),
-                "-pix_fmt".into(), "yuv420p".into(),
+            ]);
+            if !is_dda_gpu_zerocopy {
+                args.extend(["-pix_fmt".into(), "yuv420p".into()]);
+            }
+            args.extend([
                 "-g".into(), gop_str,
                 "-b:v".into(), rate_str.clone(),
                 "-maxrate".into(), rate_str,
@@ -993,10 +1011,22 @@ fn build_ffmpeg_args_with_input(
                 "-extbrc".into(), "0".into(),
                 "-bf".into(), "0".into(),
                 "-look_ahead".into(), "0".into(),
-                "-profile:v".into(), "baseline".into(),
+                "-profile:v".into(), if cfg.game_mode { "high" } else { "baseline" }.into(),
                 "-forced_idr".into(), "1".into(),
                 "-idr_interval".into(), "0".into(),
                 "-aud".into(), "1".into(),
+            ]);
+            if cfg.game_mode {
+                let fps_u64 = u64::from(fps.max(30));
+                let max_p_bytes = ((u64::from(cfg.bitrate_bps) / (8 * fps_u64)) * 2).clamp(24_000, 140_000);
+                let max_i_bytes = ((u64::from(cfg.bitrate_bps) / (8 * fps_u64)) * 3).clamp(48_000, 200_000);
+                args.extend([
+                    "-mbbrc".into(), "1".into(),
+                    "-max_frame_size_p".into(), max_p_bytes.to_string(),
+                    "-max_frame_size_i".into(), max_i_bytes.to_string(),
+                ]);
+            }
+            args.extend([
                 "-g".into(), gop_str,
                 "-b:v".into(), rate_str.clone(),
                 "-maxrate".into(), rate_str,
@@ -1008,6 +1038,8 @@ fn build_ffmpeg_args_with_input(
                 "-c:v".into(), "h264_amf".into(),
                 "-usage".into(), "ultralowlatency".into(),
                 "-quality".into(), "speed".into(),
+                "-profile:v".into(), "high".into(),
+                "-vbaq".into(), "1".into(),
                 "-rc".into(), "cbr".into(),
                 "-enforce_hrd".into(), "1".into(),
                 "-filler_data".into(), "0".into(),
@@ -1022,22 +1054,26 @@ fn build_ffmpeg_args_with_input(
         WindowsEncoderBackend::MediaFoundation => {
             args.extend([
                 "-c:v".into(), "h264_mf".into(),
+                "-hw_encoding".into(), "1".into(),
                 "-rate_control".into(), "cbr".into(),
                 "-scenario".into(), "display_remoting".into(),
-                "-quality".into(), "0".into(),
+                "-quality".into(), "70".into(),
                 "-g".into(), gop_str,
-                "-b:v".into(), rate_str,
+                "-b:v".into(), rate_str.clone(),
+                "-maxrate".into(), rate_str,
+                "-bufsize".into(), buf_str,
             ]);
         }
         WindowsEncoderBackend::Libx264 => {
+            let extra_game = if cfg.game_mode { ":aq-mode=2:aq-strength=1.0:ratetol=0.1" } else { "" };
             let cbr_params = format!(
-                "sliced-threads=0:slices=1:repeat-headers=1:rc-lookahead=0:sync-lookahead=0:bframes=0:scenecut=0:vbv-maxrate={kbps}:vbv-bufsize={buf_kbps}",
+                "sliced-threads=0:slices=1:repeat-headers=1:rc-lookahead=0:sync-lookahead=0:bframes=0:scenecut=0:vbv-maxrate={kbps}:vbv-bufsize={buf_kbps}{extra_game}",
             );
             args.extend([
                 "-c:v".into(), "libx264".into(),
-                "-preset".into(), "ultrafast".into(),
+                "-preset".into(), if cfg.game_mode { "superfast" } else { "ultrafast" }.into(),
                 "-tune".into(), "zerolatency".into(),
-                "-profile:v".into(), "baseline".into(),
+                "-profile:v".into(), if cfg.game_mode { "high" } else { "baseline" }.into(),
                 "-threads".into(), "4".into(),
                 "-pix_fmt".into(), "yuv420p".into(),
                 "-x264-params".into(), cbr_params,
@@ -1054,7 +1090,8 @@ fn build_ffmpeg_args_with_input(
         "-avioflags".into(), "direct".into(),
         "-flush_packets".into(), "1".into(),
         "-max_delay".into(), "0".into(),
-        "-f".into(), "h264".into(),
+        "-flvflags".into(), "no_duration_filesize".into(),
+        "-f".into(), "flv".into(),
         "pipe:1".into(),
     ]);
     args
@@ -1088,6 +1125,8 @@ fn build_ffmpeg_args(
 
 fn resolve_ddagrab_input(
     cfg: &CaptureConfig,
+    backend: WindowsEncoderBackend,
+    force_cpu_download: bool,
     cap_w: u32,
     cap_h: u32,
     x: i32,
@@ -1107,15 +1146,26 @@ fn resolve_ddagrab_input(
     let disp_h = (disp.height.max(2) as u32) & !1;
     let rel_x = (x - disp.x).clamp(0, disp.width.saturating_sub(2));
     let rel_y = (y - disp.y).clamp(0, disp.height.saturating_sub(2));
+    let bounded_w = cap_w.min(disp_w);
+    let bounded_h = cap_h.min(disp_h);
+    let needs_crop = bounded_w < disp_w || bounded_h < disp_h || rel_x != 0 || rel_y != 0;
+    let gpu_zerocopy = crate::windows_capture_policy::decide_windows_dda_pipeline(
+        crate::windows_capture_policy::WindowsDdaPipelineFacts {
+            is_nvenc: matches!(backend, WindowsEncoderBackend::Nvenc),
+            needs_crop,
+            dda_gpu_zerocopy_failed: force_cpu_download,
+        },
+    ) == crate::windows_capture_policy::WindowsDdaPipelineMode::GpuZeroCopyD3d11;
     Some(FfmpegInputSpec::DdaGrab {
         output_idx: idx as u32,
-        cap_w: cap_w.min(disp_w),
-        cap_h: cap_h.min(disp_h),
+        cap_w: bounded_w,
+        cap_h: bounded_h,
         crop_rel_x: rel_x,
         crop_rel_y: rel_y,
         display_w: disp_w,
         display_h: disp_h,
         shows_cursor: cfg.shows_cursor,
+        gpu_zerocopy,
     })
 }
 
@@ -1138,7 +1188,8 @@ fn spawn_ffmpeg(
     scale_pct: u32,
     force_software: bool,
     force_gdi: bool,
-) -> std::io::Result<(Child, u32, u32, WindowsEncoderBackend, (u32, u32), Vec<[u32; 6]>, bool)> {
+    force_cpu_download: bool,
+) -> std::io::Result<(Child, u32, u32, WindowsEncoderBackend, (u32, u32), Vec<[u32; 6]>, bool, bool)> {
     let ffmpeg = resolve_ffmpeg_binary();
     let backend = if force_software {
         WindowsEncoderBackend::Libx264
@@ -1174,7 +1225,7 @@ fn spawn_ffmpeg(
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        return Ok((child, final_w, final_h, backend, (cap_w, cap_h), tiles.to_vec(), false));
+        return Ok((child, final_w, final_h, backend, (cap_w, cap_h), tiles.to_vec(), false, false));
     }
     if cfg.target_window_id > 0 {
         let Some((cap_w, cap_h, _, _, base_w, base_h)) = resolve_capture_region(cfg) else {
@@ -1201,7 +1252,7 @@ fn spawn_ffmpeg(
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        return Ok((child, final_w, final_h, backend, (cap_w, cap_h), single_tile, false));
+        return Ok((child, final_w, final_h, backend, (cap_w, cap_h), single_tile, false, false));
     }
     let Some((cap_w, cap_h, x, y, out_w, out_h)) = resolve_capture_region(cfg) else {
         return Err(std::io::Error::new(
@@ -1212,11 +1263,12 @@ fn spawn_ffmpeg(
     let (base_w, base_h) = fit_capture_size(cap_w, cap_h, out_w, out_h);
     let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
     let dda_input = if input_kind == crate::windows_capture_policy::WindowsCaptureInputKind::DdaGrab {
-        resolve_ddagrab_input(cfg, cap_w, cap_h, x, y)
+        resolve_ddagrab_input(cfg, backend, force_cpu_download, cap_w, cap_h, x, y)
     } else {
         None
     };
     let used_dda = dda_input.is_some();
+    let used_dda_gpu_zerocopy = matches!(dda_input, Some(FfmpegInputSpec::DdaGrab { gpu_zerocopy: true, .. }));
     let input_spec = dda_input.unwrap_or(FfmpegInputSpec::GdiGrab {
         cap_w,
         cap_h,
@@ -1233,7 +1285,7 @@ fn spawn_ffmpeg(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    Ok((child, final_w, final_h, backend, (cap_w, cap_h), Vec::new(), used_dda))
+    Ok((child, final_w, final_h, backend, (cap_w, cap_h), Vec::new(), used_dda, used_dda_gpu_zerocopy))
 }
 
 fn fit_capture_size(cap_w: u32, cap_h: u32, out_w: u32, out_h: u32) -> (u32, u32) {
@@ -1276,6 +1328,207 @@ fn push_frame(inner: &WindowsCaptureInner, frame: EncodedFrame) {
         for sub in subs.iter() {
             sub.push(frame.clone());
         }
+    }
+}
+
+/// Zero-wait exact-length FLV/AVC pipe reader that converts length-prefixed
+/// H.264 tags directly into Annex-B access units the instant each tag completes.
+struct FlvAnnexBFrameReader {
+    buf: Vec<u8>,
+    header_parsed: bool,
+    nal_len_size: usize,
+    cached_sps_pps: Vec<u8>,
+}
+
+impl FlvAnnexBFrameReader {
+    fn new() -> Self {
+        Self {
+            buf: Vec::with_capacity(256 * 1024),
+            header_parsed: false,
+            nal_len_size: 4,
+            cached_sps_pps: Vec::new(),
+        }
+    }
+
+    fn push_bytes(&mut self, data: &[u8], mut on_frame: impl FnMut(Bytes, bool)) {
+        self.buf.extend_from_slice(data);
+        loop {
+            if !self.header_parsed {
+                // 9-byte FLV header + 4-byte PreviousTagSize0.
+                if self.buf.len() < 13 {
+                    return;
+                }
+                if &self.buf[..3] != b"FLV" {
+                    // Resync defensively if garbage precedes the FLV header.
+                    if let Some(pos) = self.buf.windows(3).position(|w| w == b"FLV") {
+                        self.buf.drain(..pos);
+                        continue;
+                    }
+                    self.buf.clear();
+                    return;
+                }
+                let data_offset = u32::from_be_bytes([
+                    self.buf[5],
+                    self.buf[6],
+                    self.buf[7],
+                    self.buf[8],
+                ]) as usize;
+                let skip = data_offset.saturating_add(4);
+                if self.buf.len() < skip {
+                    return;
+                }
+                self.buf.drain(..skip);
+                self.header_parsed = true;
+            }
+            // 11-byte tag header + payload + 4-byte PreviousTagSize.
+            if self.buf.len() < 11 {
+                return;
+            }
+            let tag_type = self.buf[0];
+            let data_size = ((self.buf[1] as usize) << 16)
+                | ((self.buf[2] as usize) << 8)
+                | (self.buf[3] as usize);
+            let total_len = 11usize.saturating_add(data_size).saturating_add(4);
+            if self.buf.len() < total_len {
+                return;
+            }
+            if tag_type == 9 && data_size >= 5 {
+                let payload = &self.buf[11..11 + data_size];
+                let frame_type = (payload[0] >> 4) & 0x0f;
+                let codec_id = payload[0] & 0x0f;
+                let avc_packet_type = payload[1];
+                if codec_id == 7 {
+                    if avc_packet_type == 0 {
+                        Self::parse_avc_decoder_config(
+                            &mut self.nal_len_size,
+                            &mut self.cached_sps_pps,
+                            &payload[5..],
+                        );
+                    } else if avc_packet_type == 1 {
+                        if let Some((annexb, is_kf)) = Self::parse_avc_nalus(
+                            self.nal_len_size,
+                            &mut self.cached_sps_pps,
+                            &payload[5..],
+                            frame_type == 1,
+                        ) {
+                            on_frame(Bytes::from(annexb), is_kf);
+                        }
+                    }
+                }
+            }
+            self.buf.drain(..total_len);
+        }
+    }
+
+    fn parse_avc_decoder_config(nal_len_size: &mut usize, cached_sps_pps: &mut Vec<u8>, record: &[u8]) {
+        // AVCDecoderConfigurationRecord: min 7 bytes.
+        if record.len() < 7 {
+            return;
+        }
+        *nal_len_size = ((record[4] & 0x03) as usize) + 1;
+        let num_sps = (record[5] & 0x1f) as usize;
+        let mut pos = 6usize;
+        let mut out = Vec::new();
+        for _ in 0..num_sps {
+            if pos + 2 > record.len() {
+                return;
+            }
+            let len = u16::from_be_bytes([record[pos], record[pos + 1]]) as usize;
+            pos += 2;
+            if pos + len > record.len() {
+                return;
+            }
+            if len > 0 {
+                out.extend_from_slice(&[0, 0, 0, 1]);
+                out.extend_from_slice(&record[pos..pos + len]);
+            }
+            pos += len;
+        }
+        if pos >= record.len() {
+            return;
+        }
+        let num_pps = record[pos] as usize;
+        pos += 1;
+        for _ in 0..num_pps {
+            if pos + 2 > record.len() {
+                return;
+            }
+            let len = u16::from_be_bytes([record[pos], record[pos + 1]]) as usize;
+            pos += 2;
+            if pos + len > record.len() {
+                return;
+            }
+            if len > 0 {
+                out.extend_from_slice(&[0, 0, 0, 1]);
+                out.extend_from_slice(&record[pos..pos + len]);
+            }
+            pos += len;
+        }
+        if !out.is_empty() {
+            *cached_sps_pps = out;
+        }
+    }
+
+    fn parse_avc_nalus(
+        nal_len_size: usize,
+        cached_sps_pps: &mut Vec<u8>,
+        data: &[u8],
+        tag_is_keyframe: bool,
+    ) -> Option<(Vec<u8>, bool)> {
+        let len_size = nal_len_size.clamp(1, 4);
+        let mut pos = 0usize;
+        let mut out = Vec::with_capacity(data.len() + cached_sps_pps.len() + 16);
+        let mut has_idr = false;
+        let mut has_sps = false;
+        let mut has_vcl = false;
+        let mut seen_sps_pps = Vec::new();
+        while pos + len_size <= data.len() {
+            let mut nal_len = 0usize;
+            for b in &data[pos..pos + len_size] {
+                nal_len = (nal_len << 8) | (*b as usize);
+            }
+            pos += len_size;
+            if nal_len == 0 || pos + nal_len > data.len() {
+                break;
+            }
+            let nal = &data[pos..pos + nal_len];
+            pos += nal_len;
+            let nal_type = nal[0] & 0x1f;
+            // Strip H.264 Filler Data (NAL type 12).
+            if nal_type == 12 {
+                continue;
+            }
+            if nal_type == 7 {
+                has_sps = true;
+                seen_sps_pps.clear();
+                seen_sps_pps.extend_from_slice(&[0, 0, 0, 1]);
+                seen_sps_pps.extend_from_slice(nal);
+            } else if nal_type == 8 && !seen_sps_pps.is_empty() {
+                seen_sps_pps.extend_from_slice(&[0, 0, 0, 1]);
+                seen_sps_pps.extend_from_slice(nal);
+            } else if nal_type == 5 {
+                has_idr = true;
+                has_vcl = true;
+            } else if nal_type == 1 {
+                has_vcl = true;
+            }
+            out.extend_from_slice(&[0, 0, 0, 1]);
+            out.extend_from_slice(nal);
+        }
+        if !seen_sps_pps.is_empty() {
+            *cached_sps_pps = seen_sps_pps;
+        }
+        if !has_vcl || out.is_empty() {
+            return None;
+        }
+        let is_keyframe = tag_is_keyframe || has_idr;
+        if is_keyframe && !has_sps && !cached_sps_pps.is_empty() {
+            let mut combined = Vec::with_capacity(cached_sps_pps.len() + out.len());
+            combined.extend_from_slice(cached_sps_pps);
+            combined.extend_from_slice(&out);
+            out = combined;
+        }
+        Some((out, is_keyframe))
     }
 }
 
@@ -1425,13 +1678,22 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
     let started_at = Instant::now();
     let mut force_software_fallback = false;
     let mut force_gdi_fallback = false;
+    let mut force_cpu_download_fallback = false;
     let budget = inner.canvas_budget;
     let tiles = inner.tiles.clone();
     while !inner.stop_flag.load(Ordering::Relaxed) {
         let cfg = inner.cfg.lock().unwrap().clone();
         let scale_pct = inner.sampling_scale_pct.load(Ordering::Relaxed);
-        let spawned = spawn_ffmpeg(&cfg, budget, &tiles, scale_pct, force_software_fallback, force_gdi_fallback);
-        let (mut child, w, h, backend, feed_canvas, feed_tiles, used_dda) = match spawned {
+        let spawned = spawn_ffmpeg(
+            &cfg,
+            budget,
+            &tiles,
+            scale_pct,
+            force_software_fallback,
+            force_gdi_fallback,
+            force_cpu_download_fallback,
+        );
+        let (mut child, w, h, backend, feed_canvas, feed_tiles, used_dda, used_dda_gpu_zerocopy) = match spawned {
             Ok(ok) => ok,
             Err(err) => {
                 *inner.last_error.lock().unwrap() = Some(format!("ffmpeg capture spawn failed: {err}"));
@@ -1513,104 +1775,30 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
                 .ok()
         }).flatten();
 
-        let mut buf: Vec<u8> = Vec::with_capacity(256 * 1024);
-        let mut read_tmp = [0u8; 8 * 1024];
-        let mut pending_au: Vec<u8> = Vec::with_capacity(128 * 1024);
-        let mut pending_is_kf = false;
-        let mut pending_has_vcl = false;
-        let mut cached_sps_pps: Vec<u8> = Vec::new();
+        let mut read_tmp = [0u8; 64 * 1024];
+        let mut flv_reader = FlvAnnexBFrameReader::new();
         let mut emitted_frames = 0u64;
 
         while !inner.stop_flag.load(Ordering::Relaxed) {
             match stdout.read(&mut read_tmp) {
                 Ok(0) => break,
                 Ok(n) => {
-                    buf.extend_from_slice(&read_tmp[..n]);
-                    loop {
-                        let Some((sc_pos, sc_len)) = find_next_start_code(&buf, 0) else {
-                            break;
-                        };
-                        if sc_pos > 0 {
-                            buf.drain(..sc_pos);
-                            continue;
+                    flv_reader.push_bytes(&read_tmp[..n], |payload, is_keyframe| {
+                        push_frame(
+                            &inner,
+                            EncodedFrame {
+                                data: payload,
+                                pts_us: started_at.elapsed().as_micros() as i64,
+                                is_keyframe,
+                                width: w,
+                                height: h,
+                            },
+                        );
+                        emitted_frames += 1;
+                        if emitted_frames == 1 {
+                            child_emitted.store(true, Ordering::Release);
                         }
-                        let Some((next_pos, _)) = find_next_start_code(&buf, sc_len) else {
-                            break;
-                        };
-                        let nal_unit = &buf[..next_pos];
-                        let nal_type = nal_unit.get(sc_len).map(|b| b & 0x1f).unwrap_or(0);
-                        // Strip H.264 Filler Data (NAL type 12) so trailing CBR filler never
-                        // bleeds into the next access unit or stalls mobile decoders.
-                        if nal_type == 12 {
-                            buf.drain(..next_pos);
-                            continue;
-                        }
-                        if nal_type == 7 {
-                            cached_sps_pps.clear();
-                            cached_sps_pps.extend_from_slice(nal_unit);
-                        } else if nal_type == 8 && !cached_sps_pps.is_empty() {
-                            cached_sps_pps.extend_from_slice(nal_unit);
-                        }
-                        let is_vcl = nal_type == 1 || nal_type == 5;
-                        if pending_has_vcl && (nal_type == 7 || nal_type == 9 || is_vcl) && !pending_au.is_empty() {
-                            let mut payload = std::mem::take(&mut pending_au);
-                            if pending_is_kf && !cached_sps_pps.is_empty() && !contains_annexb_nal(&payload, 7) {
-                                let mut combined = Vec::with_capacity(cached_sps_pps.len() + payload.len());
-                                combined.extend_from_slice(&cached_sps_pps);
-                                combined.extend_from_slice(&payload);
-                                payload = combined;
-                            }
-                            push_frame(
-                                &inner,
-                                EncodedFrame {
-                                    data: Bytes::from(payload),
-                                    pts_us: started_at.elapsed().as_micros() as i64,
-                                    is_keyframe: pending_is_kf,
-                                    width: w,
-                                    height: h,
-                                },
-                            );
-                            emitted_frames += 1;
-                            if emitted_frames == 1 {
-                                child_emitted.store(true, Ordering::Release);
-                            }
-                            pending_is_kf = false;
-                            pending_has_vcl = false;
-                        }
-                        if nal_type == 5 {
-                            pending_is_kf = true;
-                        }
-                        if is_vcl {
-                            pending_has_vcl = true;
-                        }
-                        pending_au.extend_from_slice(nal_unit);
-                        buf.drain(..next_pos);
-                        if is_vcl {
-                            let mut payload = std::mem::take(&mut pending_au);
-                            if pending_is_kf && !cached_sps_pps.is_empty() && !contains_annexb_nal(&payload, 7) {
-                                let mut combined = Vec::with_capacity(cached_sps_pps.len() + payload.len());
-                                combined.extend_from_slice(&cached_sps_pps);
-                                combined.extend_from_slice(&payload);
-                                payload = combined;
-                            }
-                            push_frame(
-                                &inner,
-                                EncodedFrame {
-                                    data: Bytes::from(payload),
-                                    pts_us: started_at.elapsed().as_micros() as i64,
-                                    is_keyframe: pending_is_kf,
-                                    width: w,
-                                    height: h,
-                                },
-                            );
-                            emitted_frames += 1;
-                            if emitted_frames == 1 {
-                                child_emitted.store(true, Ordering::Release);
-                            }
-                            pending_is_kf = false;
-                            pending_has_vcl = false;
-                        }
-                    }
+                    });
                 }
                 Err(_) => break,
             }
@@ -1636,10 +1824,16 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
                     intentional_restart: was_intentional,
                     emitted_any_frame: emitted_frames > 0,
                     used_dda,
+                    used_dda_gpu_zerocopy,
+                    already_forced_cpu_download: force_cpu_download_fallback,
                     already_forced_gdi: force_gdi_fallback,
                     is_software_encoder: matches!(backend, WindowsEncoderBackend::Libx264),
                 },
             ) {
+                crate::windows_capture_policy::WindowsCaptureFailureDecision::FallbackToCpuDownload => {
+                    tracing::warn!(?backend, "ddagrab zero-copy scale_d3d11 exited without emitting frames; falling back to hwdownload");
+                    force_cpu_download_fallback = true;
+                }
                 crate::windows_capture_policy::WindowsCaptureFailureDecision::FallbackToGdiGrab => {
                     tracing::warn!(?backend, "ddagrab exited without emitting frames; falling back to gdigrab");
                     force_gdi_fallback = true;
@@ -1974,10 +2168,12 @@ impl CaptureVtSession {
         let ceiling_bps = cfg.bitrate_bps.max(400_000);
         let ceiling_fps = cfg.fps.clamp(5, 144);
         let mut initial_cfg = cfg;
-        if initial_cfg.game_mode && ceiling_fps > 60 {
-            // Start smooth at 60 FPS and let RTCP VideoQoS climb up to 144 FPS when healthy.
-            initial_cfg.fps = 60;
-        }
+        let is_4k_or_larger = u64::from(initial_cfg.width) * u64::from(initial_cfg.height) >= 3840 * 2160;
+        initial_cfg.fps = crate::windows_capture_policy::decide_windows_initial_fps(
+            initial_cfg.game_mode,
+            is_4k_or_larger,
+            ceiling_fps,
+        );
         let initial_bitrate_bps = initial_cfg.bitrate_bps;
         let initial_fps = initial_cfg.fps;
         let slot = LatestFrameSlot::new();
@@ -2073,7 +2269,13 @@ impl CaptureVtSession {
         let ceiling_bps = bitrate_bps.max(400_000);
         let ceiling_fps = fps.clamp(5, 144);
         *self.inner.ceiling.lock().unwrap() = (ceiling_bps, ceiling_fps);
-        let initial_fps = if game_mode && ceiling_fps > 60 { 60 } else { ceiling_fps };
+        let is_4k_or_larger =
+            u64::from(self.inner.canvas_budget.0) * u64::from(self.inner.canvas_budget.1) >= 3840 * 2160;
+        let initial_fps = crate::windows_capture_policy::decide_windows_initial_fps(
+            game_mode,
+            is_4k_or_larger,
+            ceiling_fps,
+        );
         let needs_restart = {
             let cfg = self.inner.cfg.lock().unwrap();
             cfg.game_mode != game_mode
@@ -2513,16 +2715,22 @@ mod tests {
                 display_w: 1920,
                 display_h: 1080,
                 shows_cursor: true,
+                gpu_zerocopy: false,
             },
             1920,
             1080,
         );
         assert!(args.windows(2).any(|w| w[0] == "-filter_complex" && w[1].contains("ddagrab=output_idx=0:framerate=144") && w[1].contains("allow_fallback=1")));
         assert!(args.windows(2).any(|w| w == ["-preset", "veryfast"]));
+        assert!(args.windows(2).any(|w| w == ["-profile:v", "high"]));
+        assert!(args.windows(2).any(|w| w == ["-mbbrc", "1"]));
+        assert!(args.windows(2).any(|w| w[0] == "-max_frame_size_p"));
+        assert!(args.windows(2).any(|w| w[0] == "-max_frame_size_i"));
         assert!(args.windows(2).any(|w| w == ["-b:v", "36000k"]));
         assert!(args.windows(2).any(|w| w == ["-maxrate", "36000k"]));
-        assert!(args.windows(2).any(|w| w == ["-bufsize", "6000k"]));
+        assert!(args.windows(2).any(|w| w == ["-bufsize", "600k"]));
         assert!(args.windows(2).any(|w| w == ["-g", "288"]));
+        assert!(args.windows(2).any(|w| w == ["-f", "flv"]));
 
         let nvenc = build_ffmpeg_args_with_input(
             WindowsEncoderBackend::Nvenc,
@@ -2536,16 +2744,27 @@ mod tests {
                 display_w: 1920,
                 display_h: 1080,
                 shows_cursor: true,
+                gpu_zerocopy: true,
             },
             1920,
             1080,
         );
+        assert!(nvenc.windows(2).any(|w| w[0] == "-filter_complex" && w[1].contains("scale_d3d11=width=1920:height=1080:format=nv12")));
+        assert!(!nvenc.iter().any(|w| w == "-pix_fmt"));
         assert!(nvenc.windows(2).any(|w| w == ["-c:v", "h264_nvenc"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-preset", "p3"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-profile:v", "high"]));
         assert!(nvenc.windows(2).any(|w| w == ["-rc", "cbr"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-multipass", "qres"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-strict_gop", "1"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-ldkfs", "1"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-spatial-aq", "1"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-aq-strength", "8"]));
         assert!(!nvenc.iter().any(|w| w == "-cbr"));
         assert!(nvenc.windows(2).any(|w| w == ["-no-scenecut", "1"]));
         assert!(nvenc.windows(2).any(|w| w == ["-maxrate", "36000k"]));
-        assert!(nvenc.windows(2).any(|w| w == ["-bufsize", "6000k"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-bufsize", "600k"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-flvflags", "no_duration_filesize"]));
 
         // 4K caps QSV/x264 hwdownload FPS to avoid memory-bandwidth stalls while keeping NVENC uncapped.
         let qsv_4k = build_ffmpeg_args_with_input(
@@ -2560,6 +2779,7 @@ mod tests {
                 display_w: 3840,
                 display_h: 2160,
                 shows_cursor: true,
+                gpu_zerocopy: false,
             },
             3840,
             2160,
@@ -2580,7 +2800,90 @@ mod tests {
             2160,
         );
         assert!(x264_4k.windows(2).any(|w| w == ["-framerate", "30"]));
-        assert!(x264_4k.windows(2).any(|w| w[0] == "-x264-params" && !w[1].contains("intra-refresh=1")));
+        assert!(x264_4k.windows(2).any(|w| w == ["-preset", "superfast"]));
+        assert!(x264_4k.windows(2).any(|w| w == ["-profile:v", "high"]));
+        assert!(x264_4k.windows(2).any(|w| w[0] == "-x264-params" && w[1].contains("aq-mode=2") && !w[1].contains("intra-refresh=1")));
+
+        // h264_mf must require hardware encoding so CPU software MFT is never selected silently.
+        let mf_probe = WINDOWS_ENCODER_PROBE_TABLE
+            .iter()
+            .find(|s| s.backend == WindowsEncoderBackend::MediaFoundation)
+            .expect("mf probe present");
+        assert!(mf_probe.probe_args.windows(2).any(|w| w == ["-hw_encoding", "1"]));
+        let mf_args = build_ffmpeg_args_with_input(
+            WindowsEncoderBackend::MediaFoundation,
+            &cfg,
+            FfmpegInputSpec::GdiGrab {
+                cap_w: 1920,
+                cap_h: 1080,
+                x: 0,
+                y: 0,
+                shows_cursor: true,
+            },
+            1920,
+            1080,
+        );
+        assert!(mf_args.windows(2).any(|w| w == ["-hw_encoding", "1"]));
+        assert!(mf_args.windows(2).any(|w| w == ["-quality", "70"]));
+        assert!(mf_args.windows(2).any(|w| w == ["-maxrate", "36000k"]));
+    }
+
+    #[test]
+    fn flv_annexb_reader_emits_frames_immediately_with_sps_pps_and_strips_filler() {
+        fn make_flv_tag(tag_type: u8, payload: &[u8]) -> Vec<u8> {
+            let len = payload.len();
+            let mut out = Vec::with_capacity(11 + len + 4);
+            out.push(tag_type);
+            out.push(((len >> 16) & 0xff) as u8);
+            out.push(((len >> 8) & 0xff) as u8);
+            out.push((len & 0xff) as u8);
+            out.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0]);
+            out.extend_from_slice(payload);
+            let prev = (11 + len) as u32;
+            out.extend_from_slice(&prev.to_be_bytes());
+            out
+        }
+
+        let mut stream = Vec::new();
+        stream.extend_from_slice(b"FLV\x01\x01\x00\x00\x00\x09\x00\x00\x00\x00");
+        // AVC sequence header with 1 SPS (67 42 00 1f) and 1 PPS (68 ce 38 80).
+        let mut seq_payload = vec![0x17, 0x00, 0x00, 0x00, 0x00];
+        seq_payload.extend_from_slice(&[0x01, 0x42, 0x00, 0x1f, 0xff, 0xe1]);
+        seq_payload.extend_from_slice(&4u16.to_be_bytes());
+        seq_payload.extend_from_slice(&[0x67, 0x42, 0x00, 0x1f]);
+        seq_payload.push(0x01);
+        seq_payload.extend_from_slice(&4u16.to_be_bytes());
+        seq_payload.extend_from_slice(&[0x68, 0xce, 0x38, 0x80]);
+        stream.extend_from_slice(&make_flv_tag(9, &seq_payload));
+
+        // Keyframe with filler (0x0c) + IDR (0x65 0xaa 0xbb).
+        let mut kf_payload = vec![0x17, 0x01, 0x00, 0x00, 0x00];
+        kf_payload.extend_from_slice(&2u32.to_be_bytes());
+        kf_payload.extend_from_slice(&[0x0c, 0xff]);
+        kf_payload.extend_from_slice(&3u32.to_be_bytes());
+        kf_payload.extend_from_slice(&[0x65, 0xaa, 0xbb]);
+        stream.extend_from_slice(&make_flv_tag(9, &kf_payload));
+
+        // P-frame (0x41 0x11 0x22).
+        let mut pf_payload = vec![0x27, 0x01, 0x00, 0x00, 0x00];
+        pf_payload.extend_from_slice(&3u32.to_be_bytes());
+        pf_payload.extend_from_slice(&[0x41, 0x11, 0x22]);
+        stream.extend_from_slice(&make_flv_tag(9, &pf_payload));
+
+        let mut reader = FlvAnnexBFrameReader::new();
+        let mut frames = Vec::new();
+        // Feed 3 bytes at a time to prove incremental parsing and immediate emission.
+        for chunk in stream.chunks(3) {
+            reader.push_bytes(chunk, |data, is_kf| frames.push((data, is_kf)));
+        }
+        assert_eq!(frames.len(), 2);
+        assert!(frames[0].1);
+        assert!(contains_annexb_nal(&frames[0].0, 7));
+        assert!(contains_annexb_nal(&frames[0].0, 8));
+        assert!(contains_annexb_nal(&frames[0].0, 5));
+        assert!(!contains_annexb_nal(&frames[0].0, 12));
+        assert!(!frames[1].1);
+        assert_eq!(&frames[1].0[..], &[0, 0, 0, 1, 0x41, 0x11, 0x22]);
     }
 
     #[test]

@@ -3,14 +3,7 @@ import {
   REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS,
   REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE,
 } from './remote-window-overlay-projection-policy';
-import {
-  isRemoteWindowBrowserTarget,
-  readRemoteWindowGameMode,
-  remoteGameModeSignalChannel,
-  resolveStreamVisibilityPolicy,
-  resolveVirtualControlLayerActive,
-  type RemoteWindowQualityPreset,
-} from '@zterm/shared';
+import { isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveGameModeCapturePolicy, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type RemoteWindowQualityPreset } from '@zterm/shared';
 import { useRemoteWindowHostAudio } from './useRemoteWindowHostAudio';
 import { useRemoteWindowGamepad } from './useRemoteWindowGamepad';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -251,7 +244,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const [videoCodec, setVideoCodec] = useState<RemoteWindowVideoCodecPreference>(() => readRemoteWindowVideoCodec());
   const [networkHudOpen, setNetworkHudOpen] = useRemoteWindowNetworkHud();
   const [gameMode, setGameMode] = useState<boolean>(() => readRemoteWindowGameMode());
-  useEffect(() => remoteGameModeSignalChannel.subscribe(setGameMode), []);
+  const [pinchToFullscreenMode, setPinchToFullscreenMode] = useState<boolean>(() => readRemoteWindowPinchToFullscreenMode());
+  useEffect(() => { const a = remoteGameModeSignalChannel.subscribe(setGameMode); const b = remotePinchToFullscreenSignalChannel.subscribe(setPinchToFullscreenMode); return () => { a(); b(); }; }, []);
   const virtualControlsCursorActive = useVirtualControlsNeedsCursor();
   const [remoteTextInputFocusNonce, setRemoteTextInputFocusNonce] = useState(0);
   const [remoteTextInputBlurNonce, setRemoteTextInputBlurNonce] = useState(0);
@@ -1134,6 +1128,10 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     handleDoubleTapZoom,
     workspacePaneZoomed,
     onSetWorkspacePaneZoomed,
+    pinchToFullscreenEnabled: pinchToFullscreenMode || gameMode,
+    lockFullscreenViewport: resolveGameModeCapturePolicy(gameMode).lockFullscreenViewport,
+    onEnterFullscreen: handleFullscreen,
+    onSetFullscreenDisplayMode: handleDisplayModeChange,
   });
 
   const lockedBaseSurface = baseSurfaceSize ?? surfaceSize;

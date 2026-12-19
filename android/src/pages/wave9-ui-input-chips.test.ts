@@ -18,6 +18,8 @@ import {
   decideSurfaceWheelRoute,
   decideWorkspacePinchStageTransition,
   WORKSPACE_PINCH_STAGE_TRANSITION_TABLE,
+  decidePinchFullscreenModeTransition,
+  PINCH_FULLSCREEN_MODE_TRANSITION_TABLE,
 } from '../components/terminal/remote-window-surface-input-policy';
 
 describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circuits', () => {
@@ -315,6 +317,135 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
           scaleRatio: 1.3,
         },
         replacedTable,
+      ),
+    ).toBe('hold-until-threshold');
+  });
+
+  it('governs pinch-to-fullscreen transitions for floating, fit/fill fullscreen, game-mode cap, and cold-table replacement', () => {
+    expect(
+      decidePinchFullscreenModeTransition({
+        eligible: false,
+        stageTransitionHandled: false,
+        isFloating: true,
+        fullscreenDisplayMode: 'fit',
+        lockFullscreenViewport: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.3,
+      }),
+    ).toBe('pass-through');
+
+    expect(
+      decidePinchFullscreenModeTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        isFloating: true,
+        fullscreenDisplayMode: 'fit',
+        lockFullscreenViewport: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.2,
+      }),
+    ).toBe('enter-fullscreen');
+
+    expect(
+      decidePinchFullscreenModeTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        isFloating: true,
+        fullscreenDisplayMode: 'fit',
+        lockFullscreenViewport: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.05,
+      }),
+    ).toBe('hold-until-threshold');
+
+    expect(
+      decidePinchFullscreenModeTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        isFloating: false,
+        fullscreenDisplayMode: 'fit',
+        lockFullscreenViewport: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.2,
+      }),
+    ).toBe('enter-fill-fullscreen');
+
+    expect(
+      decidePinchFullscreenModeTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        isFloating: false,
+        fullscreenDisplayMode: 'fill',
+        lockFullscreenViewport: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 0.82,
+      }),
+    ).toBe('exit-fill-fullscreen');
+
+    // In game mode, pinching out while already full-bleed fullscreen holds at fullscreen instead of zooming past 1x.
+    expect(
+      decidePinchFullscreenModeTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        isFloating: false,
+        fullscreenDisplayMode: 'fill',
+        lockFullscreenViewport: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.35,
+      }),
+    ).toBe('hold-at-fullscreen');
+
+    // Outside game mode, pinching out past full-bleed fullscreen passes through to video zoom.
+    expect(
+      decidePinchFullscreenModeTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        isFloating: false,
+        fullscreenDisplayMode: 'fill',
+        lockFullscreenViewport: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.35,
+      }),
+    ).toBe('pass-through');
+
+    expect(
+      decidePinchFullscreenModeTransition({
+        eligible: true,
+        stageTransitionHandled: true,
+        isFloating: false,
+        fullscreenDisplayMode: 'fit',
+        lockFullscreenViewport: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.35,
+      }),
+    ).toBe('ignore-latched');
+
+    const replaced = PINCH_FULLSCREEN_MODE_TRANSITION_TABLE.map((row) =>
+      row.action === 'enter-fill-fullscreen'
+        ? { ...row, action: 'hold-until-threshold' as const }
+        : row,
+    );
+    expect(
+      decidePinchFullscreenModeTransition(
+        {
+          eligible: true,
+          stageTransitionHandled: false,
+          isFloating: false,
+          fullscreenDisplayMode: 'fit',
+          lockFullscreenViewport: true,
+          startScale: 1,
+          currentScale: 1,
+          scaleRatio: 1.25,
+        },
+        replaced,
       ),
     ).toBe('hold-until-threshold');
   });

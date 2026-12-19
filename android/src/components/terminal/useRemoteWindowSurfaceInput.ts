@@ -75,6 +75,7 @@ import {
   decideSurfaceSourceRectProjection,
   decideSurfaceWheelRoute,
   decideWorkspacePinchStageTransition,
+  decidePinchFullscreenModeTransition,
   type CompositeCanvasLayout,
   type CompositeWindowSlot,
 } from './remote-window-surface-input-policy';
@@ -145,6 +146,10 @@ export interface UseRemoteWindowSurfaceInputParams {
   handleDoubleTapZoom: (clientX: number, clientY: number) => void;
   workspacePaneZoomed?: boolean;
   onSetWorkspacePaneZoomed?: (zoomed: boolean) => void;
+  pinchToFullscreenEnabled?: boolean;
+  lockFullscreenViewport?: boolean;
+  onEnterFullscreen?: () => void;
+  onSetFullscreenDisplayMode?: (mode: 'fit' | 'fill') => void;
 }
 
 export function useRemoteWindowSurfaceInput({
@@ -191,6 +196,10 @@ export function useRemoteWindowSurfaceInput({
   handleDoubleTapZoom,
   workspacePaneZoomed = false,
   onSetWorkspacePaneZoomed,
+  pinchToFullscreenEnabled = false,
+  lockFullscreenViewport = false,
+  onEnterFullscreen,
+  onSetFullscreenDisplayMode,
 }: UseRemoteWindowSurfaceInputParams) {
   const adjusting = touchMode === 'adjust';
   const splitScrollSurface = baseSurfaceSize?.clipHeight !== undefined ? baseSurfaceSize : null;
@@ -364,6 +373,55 @@ export function useRemoteWindowSurfaceInput({
           onSetWorkspacePaneZoomed?.(stageTransition === 'maximize-workspace-pane');
           return;
         }
+        const pinchFullscreenAction = decidePinchFullscreenModeTransition({
+          eligible: Boolean(
+            pinchToFullscreenEnabled
+            && !adjusting
+            && remoteWindowInteractionEnabled
+            && state.phase === 'targetLocked',
+          ),
+          stageTransitionHandled: Boolean(pinchStart.stageTransitionHandled),
+          isFloating: state.phase === 'targetLocked' && state.mode === 'floating',
+          fullscreenDisplayMode: fullscreenDisplayModeRef.current,
+          lockFullscreenViewport: Boolean(lockFullscreenViewport),
+          startScale: pinchStart.startScale,
+          currentScale,
+          scaleRatio: eff.scaleRatio,
+        });
+        if (
+          pinchFullscreenAction === 'ignore-latched'
+          || pinchFullscreenAction === 'hold-until-threshold'
+          || pinchFullscreenAction === 'hold-at-fullscreen'
+        ) {
+          return;
+        }
+        if (pinchFullscreenAction === 'enter-fullscreen') {
+          surfacePinchStartRef.current = {
+            pointerId: eff.pointerId,
+            startScale: 1,
+            stageTransitionHandled: true,
+          };
+          setFullscreenViewport({ scale: 1, panX: 0, panY: 0 });
+          commitFullscreenViewport();
+          onEnterFullscreen?.();
+          return;
+        }
+        if (
+          pinchFullscreenAction === 'enter-fill-fullscreen'
+          || pinchFullscreenAction === 'exit-fill-fullscreen'
+        ) {
+          surfacePinchStartRef.current = {
+            pointerId: eff.pointerId,
+            startScale: 1,
+            stageTransitionHandled: true,
+          };
+          setFullscreenViewport({ scale: 1, panX: 0, panY: 0 });
+          commitFullscreenViewport();
+          onSetFullscreenDisplayMode?.(
+            pinchFullscreenAction === 'enter-fill-fullscreen' ? 'fill' : 'fit',
+          );
+          return;
+        }
         const surfaceRect = videoSurfaceRef.current?.getBoundingClientRect();
         const disposition = decideSurfacePinchDisposition({
           adjusting,
@@ -481,6 +539,10 @@ export function useRemoteWindowSurfaceInput({
     videoSurfaceRef,
     workspacePaneZoomed,
     onSetWorkspacePaneZoomed,
+    pinchToFullscreenEnabled,
+    lockFullscreenViewport,
+    onEnterFullscreen,
+    onSetFullscreenDisplayMode,
   ]);
 
   const applyRemoteWindowTouchPointerResult = useCallback((

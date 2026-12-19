@@ -394,3 +394,128 @@ export const decideWorkspacePinchStageTransition = (
   input: WorkspacePinchStageTransitionInput,
   table: readonly WorkspacePinchStageTransitionRow[] = WORKSPACE_PINCH_STAGE_TRANSITION_TABLE,
 ): WorkspacePinchStageAction => WORKSPACE_PINCH_STAGE_TRANSITION_CHIPS.run(table, input);
+
+export type PinchFullscreenModeAction =
+  | 'pass-through'
+  | 'ignore-latched'
+  | 'hold-until-threshold'
+  | 'enter-fullscreen'
+  | 'enter-fill-fullscreen'
+  | 'exit-fill-fullscreen'
+  | 'hold-at-fullscreen';
+
+export interface PinchFullscreenModeTransitionRow {
+  readonly eligible: boolean;
+  readonly stageTransitionHandled: boolean | undefined;
+  readonly isFloating: boolean | undefined;
+  readonly atBaseScale: boolean | undefined;
+  readonly fullscreenDisplayMode: 'fit' | 'fill' | undefined;
+  readonly lockFullscreenViewport: boolean | undefined;
+  readonly direction: WorkspacePinchDirection | undefined;
+  readonly crossedThreshold: boolean | undefined;
+  readonly action: PinchFullscreenModeAction;
+}
+
+// @table:decisions module=remote_window_surface_input_policy object=RemoteWindowWorkspacePinchStageTransition
+export const PINCH_FULLSCREEN_MODE_TRANSITION_TABLE: readonly PinchFullscreenModeTransitionRow[] = Object.freeze([
+  { eligible: false, stageTransitionHandled: undefined, isFloating: undefined, atBaseScale: undefined, fullscreenDisplayMode: undefined, lockFullscreenViewport: undefined, direction: undefined, crossedThreshold: undefined, action: 'pass-through' },
+  { eligible: true, stageTransitionHandled: true, isFloating: undefined, atBaseScale: undefined, fullscreenDisplayMode: undefined, lockFullscreenViewport: undefined, direction: undefined, crossedThreshold: undefined, action: 'ignore-latched' },
+  { eligible: true, stageTransitionHandled: false, isFloating: true, atBaseScale: undefined, fullscreenDisplayMode: undefined, lockFullscreenViewport: undefined, direction: 'expand', crossedThreshold: true, action: 'enter-fullscreen' },
+  { eligible: true, stageTransitionHandled: false, isFloating: true, atBaseScale: undefined, fullscreenDisplayMode: undefined, lockFullscreenViewport: undefined, direction: 'expand', crossedThreshold: false, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, isFloating: true, atBaseScale: undefined, fullscreenDisplayMode: undefined, lockFullscreenViewport: undefined, direction: 'shrink', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, isFloating: true, atBaseScale: undefined, fullscreenDisplayMode: undefined, lockFullscreenViewport: undefined, direction: 'neutral', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: false, fullscreenDisplayMode: undefined, lockFullscreenViewport: undefined, direction: undefined, crossedThreshold: undefined, action: 'pass-through' },
+  { eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, fullscreenDisplayMode: 'fit', lockFullscreenViewport: undefined, direction: 'expand', crossedThreshold: true, action: 'enter-fill-fullscreen' },
+  { eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, fullscreenDisplayMode: 'fit', lockFullscreenViewport: undefined, direction: 'expand', crossedThreshold: false, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, fullscreenDisplayMode: 'fit', lockFullscreenViewport: undefined, direction: 'shrink', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, fullscreenDisplayMode: 'fit', lockFullscreenViewport: undefined, direction: 'neutral', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, fullscreenDisplayMode: 'fill', lockFullscreenViewport: undefined, direction: 'shrink', crossedThreshold: true, action: 'exit-fill-fullscreen' },
+  { eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, fullscreenDisplayMode: 'fill', lockFullscreenViewport: undefined, direction: 'shrink', crossedThreshold: false, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, fullscreenDisplayMode: 'fill', lockFullscreenViewport: undefined, direction: 'neutral', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, fullscreenDisplayMode: 'fill', lockFullscreenViewport: true, direction: 'expand', crossedThreshold: undefined, action: 'hold-at-fullscreen' },
+  { eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, fullscreenDisplayMode: 'fill', lockFullscreenViewport: false, direction: 'expand', crossedThreshold: undefined, action: 'pass-through' },
+]);
+
+export interface PinchFullscreenModeTransitionInput {
+  readonly eligible: boolean;
+  readonly stageTransitionHandled: boolean;
+  readonly isFloating: boolean;
+  readonly fullscreenDisplayMode: 'fit' | 'fill';
+  readonly lockFullscreenViewport: boolean;
+  readonly startScale: number;
+  readonly currentScale: number;
+  readonly scaleRatio: number;
+}
+
+export const PINCH_FULLSCREEN_MODE_TRANSITION_CHIPS: CompositeChip<
+  readonly PinchFullscreenModeTransitionRow[],
+  PinchFullscreenModeTransitionInput,
+  PinchFullscreenModeAction
+> = bindTypedChips(
+  'remote_window_surface.pinch_fullscreen_mode.chips',
+  'pinch_fullscreen_facts',
+  'pinch_fullscreen_action',
+  [
+    chip(
+      'classify_pinch_fullscreen_mode',
+      'pinch_fullscreen_facts',
+      'classified_pinch_fullscreen_mode',
+      'Pure',
+      (_table: readonly PinchFullscreenModeTransitionRow[], input: PinchFullscreenModeTransitionInput) => {
+        const direction: WorkspacePinchDirection =
+          input.scaleRatio > 1 ? 'expand' : input.scaleRatio < 1 ? 'shrink' : 'neutral';
+        const crossedThreshold =
+          (direction === 'expand' && input.scaleRatio >= WORKSPACE_PINCH_EXPAND_RATIO)
+          || (direction === 'shrink' && input.scaleRatio <= WORKSPACE_PINCH_RESTORE_RATIO);
+        return {
+          eligible: input.eligible,
+          stageTransitionHandled: input.stageTransitionHandled,
+          isFloating: input.isFloating,
+          atBaseScale:
+            input.startScale <= WORKSPACE_PINCH_BASE_SCALE_EPSILON
+            && input.currentScale <= WORKSPACE_PINCH_BASE_SCALE_EPSILON,
+          fullscreenDisplayMode: input.fullscreenDisplayMode,
+          lockFullscreenViewport: input.lockFullscreenViewport,
+          direction,
+          crossedThreshold,
+        };
+      },
+    ),
+    chip(
+      'decide_pinch_fullscreen_mode',
+      'classified_pinch_fullscreen_mode',
+      'pinch_fullscreen_action',
+      'Pure',
+      (
+        table: readonly PinchFullscreenModeTransitionRow[],
+        f: {
+          eligible: boolean;
+          stageTransitionHandled: boolean;
+          isFloating: boolean;
+          atBaseScale: boolean;
+          fullscreenDisplayMode: 'fit' | 'fill';
+          lockFullscreenViewport: boolean;
+          direction: WorkspacePinchDirection;
+          crossedThreshold: boolean;
+        },
+      ): PinchFullscreenModeAction =>
+        decideRow(
+          table,
+          (r) =>
+            r.eligible === f.eligible
+            && (r.stageTransitionHandled === undefined || r.stageTransitionHandled === f.stageTransitionHandled)
+            && (r.isFloating === undefined || r.isFloating === f.isFloating)
+            && (r.atBaseScale === undefined || r.atBaseScale === f.atBaseScale)
+            && (r.fullscreenDisplayMode === undefined || r.fullscreenDisplayMode === f.fullscreenDisplayMode)
+            && (r.lockFullscreenViewport === undefined || r.lockFullscreenViewport === f.lockFullscreenViewport)
+            && (r.direction === undefined || r.direction === f.direction)
+            && (r.crossedThreshold === undefined || r.crossedThreshold === f.crossedThreshold),
+        ).action,
+    ),
+  ],
+);
+
+export const decidePinchFullscreenModeTransition = (
+  input: PinchFullscreenModeTransitionInput,
+  table: readonly PinchFullscreenModeTransitionRow[] = PINCH_FULLSCREEN_MODE_TRANSITION_TABLE,
+): PinchFullscreenModeAction => PINCH_FULLSCREEN_MODE_TRANSITION_CHIPS.run(table, input);

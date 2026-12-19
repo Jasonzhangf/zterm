@@ -1068,15 +1068,16 @@ impl WebRtcStreamSession {
 /// Same-LAN direct streams bypass pacing sleep completely for zero-queue LAN delivery.
 const PACER_MAX_BURST_BYTES: f64 = 16_000.0;
 const WAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 32_000.0;
-const LAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 256_000.0;
+const LAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 64_000.0;
 const DEFAULT_PACER_MAX_MBPS: f64 = 40.0;
 const RELAY_PACER_MAX_BPS: u64 = 6_000_000;
 const WAN_DIRECT_PACER_MAX_BPS: u64 = 25_000_000;
 const RELAY_PACER_FLOOR_BPS: u64 = 650_000;
 const WAN_DIRECT_PACER_FLOOR_BPS: u64 = 1_000_000;
 const PACER_FLOOR_BPS: u64 = RELAY_PACER_FLOOR_BPS;
-const LAN_DIRECT_PACER_FLOOR_BPS: u64 = 8_000_000;
+const LAN_DIRECT_PACER_FLOOR_BPS: u64 = 16_000_000;
 const PACER_MAX_SLEEP_MS: u64 = 15;
+const LAN_DIRECT_PACER_MAX_SLEEP_MS: u64 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NetworkPathClass {
@@ -1104,6 +1105,7 @@ struct PacerPolicy {
     multiplier: f64,
     floor_bps: u64,
     cap_bps: u64,
+    max_sleep_ms: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1125,6 +1127,7 @@ const PACER_POLICY_RULES: &[PacerPolicyRule] = &[
             multiplier: 1.35,
             floor_bps: RELAY_PACER_FLOOR_BPS,
             cap_bps: RELAY_PACER_MAX_BPS,
+            max_sleep_ms: PACER_MAX_SLEEP_MS,
         },
     },
     PacerPolicyRule {
@@ -1136,17 +1139,19 @@ const PACER_POLICY_RULES: &[PacerPolicyRule] = &[
             multiplier: 1.50,
             floor_bps: WAN_DIRECT_PACER_FLOOR_BPS,
             cap_bps: WAN_DIRECT_PACER_MAX_BPS,
+            max_sleep_ms: PACER_MAX_SLEEP_MS,
         },
     },
     PacerPolicyRule {
         relay_only: Some(false),
         lan_direct: Some(true),
         policy: PacerPolicy {
-            bypass: true,
+            bypass: false,
             burst_bytes: LAN_DIRECT_PACER_MAX_BURST_BYTES,
-            multiplier: 1.8,
+            multiplier: 2.0,
             floor_bps: LAN_DIRECT_PACER_FLOOR_BPS,
-            cap_bps: 55_000_000,
+            cap_bps: 80_000_000,
+            max_sleep_ms: LAN_DIRECT_PACER_MAX_SLEEP_MS,
         },
     },
 ];
@@ -2506,7 +2511,9 @@ mod qos_tests {
         assert_eq!(wan_policy.floor_bps, WAN_DIRECT_PACER_FLOOR_BPS);
 
         let lan_policy = resolve_pacer_policy(false, true);
-        assert!(lan_policy.bypass);
+        assert!(!lan_policy.bypass);
+        assert_eq!(lan_policy.burst_bytes, 64_000.0);
+        assert_eq!(lan_policy.max_sleep_ms, 4);
 
         let relay_policy = resolve_pacer_policy(true, true);
         assert!(!relay_policy.bypass);
@@ -3033,7 +3040,7 @@ impl RTPWriter for PacedRtpWriter {
             bucket.tokens_bytes = (bucket.tokens_bytes - pkt_bytes).max(-policy.burst_bytes);
             if bucket.tokens_bytes < 0.0 {
                 let deficit_sec = (-bucket.tokens_bytes) / rate;
-                Duration::from_secs_f64(deficit_sec).min(Duration::from_millis(PACER_MAX_SLEEP_MS))
+                Duration::from_secs_f64(deficit_sec).min(Duration::from_millis(policy.max_sleep_ms))
             } else {
                 Duration::ZERO
             }
