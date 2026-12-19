@@ -1,11 +1,15 @@
-pub const UIA_COMBO_BOX_CONTROL_TYPE_ID: i32 = 50003;
-pub const UIA_EDIT_CONTROL_TYPE_ID: i32 = 50004;
-pub const UIA_TEXT_CONTROL_TYPE_ID: i32 = 50020;
-pub const UIA_CUSTOM_CONTROL_TYPE_ID: i32 = 50025;
-pub const UIA_GROUP_CONTROL_TYPE_ID: i32 = 50026;
-pub const UIA_DOCUMENT_CONTROL_TYPE_ID: i32 = 50030;
-pub const UIA_WINDOW_CONTROL_TYPE_ID: i32 = 50032;
-pub const UIA_PANE_CONTROL_TYPE_ID: i32 = 50033;
+#[cfg(test)]
+pub use crate::input_policy_chips::{
+    UIA_COMBO_BOX_CONTROL_TYPE_ID, UIA_CUSTOM_CONTROL_TYPE_ID, UIA_DOCUMENT_CONTROL_TYPE_ID,
+    UIA_EDIT_CONTROL_TYPE_ID, UIA_GROUP_CONTROL_TYPE_ID, UIA_PANE_CONTROL_TYPE_ID,
+};
+use crate::input_policy_chips::{
+    pack_fixed_str, win32_editable_class_chips, windows_focused_fallback_chips,
+    windows_uia_editable_chips, Win32EditableHotInput, WindowsFocusedFallbackInput,
+    WindowsUiaEditorChipInput, DEFAULT_WIN32_EDITABLE_COLD_POLICY,
+    DEFAULT_WINDOWS_FOCUSED_FALLBACK_COLD_POLICY, DEFAULT_WINDOWS_UIA_EDITABLE_COLD_POLICY,
+};
+use pipeline_runtime::ontology::CompositeChip;
 
 #[derive(Clone, Copy)]
 pub struct WindowsUiaEditorFacts {
@@ -17,87 +21,46 @@ pub struct WindowsUiaEditorFacts {
     pub has_caret: bool,
 }
 
-#[derive(Clone, Copy)]
-enum UiaRequirement {
-    EnabledAndWritable,
-    FocusableCombo,
-    DocumentCaretOrValue,
-}
-
-// @table:decisions object=WindowsEditableHit module=windows_accessibility
-const WINDOWS_UIA_EDITOR_RULES: &[(i32, UiaRequirement)] = &[
-    (UIA_EDIT_CONTROL_TYPE_ID, UiaRequirement::EnabledAndWritable),
-    (UIA_COMBO_BOX_CONTROL_TYPE_ID, UiaRequirement::FocusableCombo),
-    (UIA_DOCUMENT_CONTROL_TYPE_ID, UiaRequirement::DocumentCaretOrValue),
-];
-
 pub fn is_windows_uia_editable(facts: WindowsUiaEditorFacts) -> bool {
-    appsdk_table_engine::authorize(
-        WINDOWS_UIA_EDITOR_RULES,
-        |row| row.0 == facts.control_type_id,
-        |row| {
-            if !facts.enabled || facts.read_only {
-                return false;
-            }
-            match row.1 {
-                UiaRequirement::EnabledAndWritable => true,
-                UiaRequirement::FocusableCombo => facts.keyboard_focusable,
-                UiaRequirement::DocumentCaretOrValue => facts.has_caret || facts.value_writable,
-            }
-        },
-        "windows_uia_not_editable",
-        |_| Ok(()),
-    )
-    .is_ok()
+    windows_uia_editable_chips()
+        .run(
+            &DEFAULT_WINDOWS_UIA_EDITABLE_COLD_POLICY,
+            WindowsUiaEditorChipInput {
+                control_type_id: facts.control_type_id,
+                enabled: facts.enabled,
+                read_only: facts.read_only,
+                keyboard_focusable: facts.keyboard_focusable,
+                value_writable: facts.value_writable,
+                has_caret: facts.has_caret,
+            },
+        )
+        .unwrap_or(false)
 }
-
-// Container/wrapper control types where ElementFromPoint can land on an
-// ancestor or leaf label while keyboard focus sits on the underlying editor.
-// Explicit interactive non-text controls (Button, MenuItem, Hyperlink, etc.) are
-// excluded so clicking them never leaves IME open.
-// @table:decisions object=WindowsFocusedFallbackType module=windows_accessibility
-const WINDOWS_FOCUSED_FALLBACK_TYPES: &[(i32, bool)] = &[
-    (UIA_TEXT_CONTROL_TYPE_ID, true),
-    (UIA_CUSTOM_CONTROL_TYPE_ID, true),
-    (UIA_GROUP_CONTROL_TYPE_ID, true),
-    (UIA_DOCUMENT_CONTROL_TYPE_ID, true),
-    (UIA_WINDOW_CONTROL_TYPE_ID, true),
-    (UIA_PANE_CONTROL_TYPE_ID, true),
-];
 
 pub fn allows_windows_focused_fallback(hit_control_type_id: Option<i32>) -> bool {
-    match hit_control_type_id {
-        None => true,
-        Some(id) => matches!(
-            appsdk_table_engine::find_rule(WINDOWS_FOCUSED_FALLBACK_TYPES, |r| r.0 == id && r.1),
-            Ok(Some(_))
-        ),
-    }
+    windows_focused_fallback_chips()
+        .run(
+            &DEFAULT_WINDOWS_FOCUSED_FALLBACK_COLD_POLICY,
+            WindowsFocusedFallbackInput {
+                hit_control_type_id,
+            },
+        )
+        .unwrap_or(false)
 }
 
-// Native Win32 editable window class names used when UIA returns no direct hit.
-// @table:decisions object=WindowsWin32EditableClass module=windows_accessibility
-const WIN32_EDITABLE_CLASS_PREFIXES: &[(&str, bool)] = &[
-    ("Edit", true),
-    ("RichEdit", true),
-    ("RICHEDIT", true),
-    ("Scintilla", true),
-    ("DirectUIHWND", true),
-];
-
 pub fn is_win32_editable_surface(class_name: &str, has_active_caret: bool, same_pid: bool) -> bool {
-    if !same_pid {
-        return false;
-    }
-    if has_active_caret {
-        return true;
-    }
-    matches!(
-        appsdk_table_engine::find_rule(WIN32_EDITABLE_CLASS_PREFIXES, |row| {
-            row.1 && class_name.starts_with(row.0)
-        }),
-        Ok(Some(_))
-    )
+    let (class_buf, class_len) = pack_fixed_str(class_name);
+    win32_editable_class_chips()
+        .run(
+            &DEFAULT_WIN32_EDITABLE_COLD_POLICY,
+            Win32EditableHotInput {
+                class_buf,
+                class_len,
+                has_active_caret,
+                same_pid,
+            },
+        )
+        .unwrap_or(false)
 }
 
 pub fn point_in_rect(px: f64, py: f64, rect: (f64, f64, f64, f64)) -> bool {

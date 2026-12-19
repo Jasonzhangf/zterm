@@ -65,6 +65,8 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "rust/crates/zterm-webrtc/src/qos_chips.rs",
   "rust/crates/zterm-webrtc/src/ice.rs",
   "rust/crates/zterm-webrtc/src/pacer.rs",
+  "rust/crates/zterm-capture-vt/src/capture_policy_chips.rs",
+  "rust/crates/zterm-input/src/input_policy_chips.rs",
   "android/native/dagpipe/src/ontology.rs",
   "android/native/dagpipe/src/phase2_core.rs",
   "android/native/dagpipe/src/phase3_core.rs",

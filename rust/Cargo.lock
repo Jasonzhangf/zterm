@@ -2728,7 +2728,9 @@ name = "zterm-input"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "appsdk-chip-compiler",
  "appsdk-table-engine",
+ "pipeline_runtime",
  "thiserror",
  "tracing",
  "zterm-clipboard",

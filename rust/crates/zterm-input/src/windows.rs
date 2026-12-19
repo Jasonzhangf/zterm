@@ -744,45 +744,51 @@ fn inject_event(
 ) {
     match event {
         RemoteWindowInputEvent::Pointer { phase, x, y, button, .. } => {
+            use pipeline_runtime::ontology::CompositeChip;
             let (ax, ay) = to_abs_virtual(x, y);
             let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-            let btn = button.as_str();
-            match phase.as_str() {
-                "move" => send_inputs(&[mouse_input(ax, ay, 0, move_flags)]),
-                "down" => {
-                    let df = match btn {
-                        "right" => MOUSEEVENTF_RIGHTDOWN,
-                        "middle" => MOUSEEVENTF_MIDDLEDOWN,
-                        _ => MOUSEEVENTF_LEFTDOWN,
-                    };
-                    send_inputs(&[mouse_input(ax, ay, 0, move_flags | df)]);
+            if let Ok(plan) = crate::input_policy_chips::windows_pointer_dispatch_chips().run(
+                &crate::input_policy_chips::DEFAULT_WINDOWS_POINTER_DISPATCH_COLD_POLICY,
+                crate::input_policy_chips::WindowsPointerDispatchInput {
+                    phase: crate::input_policy_chips::PointerPhaseKind::from_str(&phase),
+                    button: crate::input_policy_chips::PointerButtonKind::from_str(&button),
+                    click_count: 1,
+                },
+            ) {
+                match plan {
+                    crate::input_policy_chips::WindowsPointerDispatchPlan::MoveOnly => {
+                        send_inputs(&[mouse_input(ax, ay, 0, move_flags)]);
+                    }
+                    crate::input_policy_chips::WindowsPointerDispatchPlan::SingleFlag(flag) => {
+                        send_inputs(&[mouse_input(ax, ay, 0, move_flags | flag)]);
+                    }
+                    _ => {}
                 }
-                "up" => {
-                    let uf = match btn {
-                        "right" => MOUSEEVENTF_RIGHTUP,
-                        "middle" => MOUSEEVENTF_MIDDLEUP,
-                        _ => MOUSEEVENTF_LEFTUP,
-                    };
-                    send_inputs(&[mouse_input(ax, ay, 0, move_flags | uf)]);
-                }
-                _ => {}
             }
         }
         RemoteWindowInputEvent::Click { x, y, button, click_count, .. } => {
+            use pipeline_runtime::ontology::CompositeChip;
             let (ax, ay) = to_abs_virtual(x, y);
             let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-            let (df, uf) = match button.as_str() {
-                "right" => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
-                "middle" => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
-                _ => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
-            };
-            let count = click_count.unwrap_or(1).clamp(1, 3);
-            let mut batch = Vec::with_capacity((count as usize) * 2);
-            for _ in 0..count {
-                batch.push(mouse_input(ax, ay, 0, move_flags | df));
-                batch.push(mouse_input(ax, ay, 0, move_flags | uf));
+            if let Ok(crate::input_policy_chips::WindowsPointerDispatchPlan::ClickSequence {
+                down_flag,
+                up_flag,
+                count,
+            }) = crate::input_policy_chips::windows_pointer_dispatch_chips().run(
+                &crate::input_policy_chips::DEFAULT_WINDOWS_POINTER_DISPATCH_COLD_POLICY,
+                crate::input_policy_chips::WindowsPointerDispatchInput {
+                    phase: crate::input_policy_chips::PointerPhaseKind::Click,
+                    button: crate::input_policy_chips::PointerButtonKind::from_str(&button),
+                    click_count: click_count.unwrap_or(1),
+                },
+            ) {
+                let mut batch = Vec::with_capacity((count as usize) * 2);
+                for _ in 0..count {
+                    batch.push(mouse_input(ax, ay, 0, move_flags | down_flag));
+                    batch.push(mouse_input(ax, ay, 0, move_flags | up_flag));
+                }
+                send_inputs(&batch);
             }
-            send_inputs(&batch);
         }
         RemoteWindowInputEvent::Scroll { x, y, delta_x, delta_y, .. } => {
             let (ax, ay) = to_abs_virtual(x, y);
