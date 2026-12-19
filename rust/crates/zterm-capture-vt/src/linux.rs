@@ -5,6 +5,7 @@ use crate::linux_capture_plan::{
 };
 use crate::{CaptureConfig, EncodedFrame, LatestFrameSlot, APP_WINDOW_CAPTURE_AVAILABLE};
 use bytes::Bytes;
+use pipeline_runtime::ontology::CompositeChip;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -364,15 +365,27 @@ fn spawn_ffmpeg(cfg: &CaptureConfig, inner: &Arc<LinuxCaptureInner>) -> std::io:
     let region = resolve_capture_region(cfg).ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::NotFound, "X11 capture display geometry is unavailable")
     })?;
-    let fps = cfg.fps.clamp(5, 60);
-    let gop = (fps * cfg.keyframe_interval_sec.clamp(1, 2)).max(30);
-    let kbps = (cfg.bitrate_bps / 1000).clamp(400, 20_000);
+    let plan = crate::capture_policy_chips::linux_encoder_plan_chips()
+        .run(
+            &crate::capture_policy_chips::DEFAULT_LINUX_ENCODER_PLAN_COLD_POLICY,
+            crate::capture_policy_chips::LinuxEncoderPlanHotInput {
+                cap_w: region.cap_w,
+                cap_h: region.cap_h,
+                final_w: region.final_w,
+                final_h: region.final_h,
+                fps: cfg.fps,
+                bitrate_bps: cfg.bitrate_bps,
+                keyframe_interval_sec: cfg.keyframe_interval_sec,
+                shows_cursor: cfg.shows_cursor,
+            },
+        )
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidInput, err))?;
     let input_spec = format!("{display}+{},{}", region.x, region.y);
     let size_spec = format!("{}x{}", region.cap_w, region.cap_h);
-    let fps_str = fps.to_string();
-    let gop_str = gop.to_string();
-    let rate_str = format!("{kbps}k");
-    let buf_str = format!("{}k", (kbps / 6).max(120));
+    let fps_str = plan.fps.to_string();
+    let gop_str = plan.gop.to_string();
+    let rate_str = format!("{}k", plan.kbps);
+    let buf_str = format!("{}k", plan.buf_kbps);
 
     let mut args: Vec<String> = vec![
         "-loglevel".into(), "error".into(),
@@ -384,10 +397,10 @@ fn spawn_ffmpeg(cfg: &CaptureConfig, inner: &Arc<LinuxCaptureInner>) -> std::io:
         "-f".into(), "x11grab".into(),
         "-framerate".into(), fps_str,
         "-video_size".into(), size_spec,
-        "-draw_mouse".into(), if cfg.shows_cursor { "1" } else { "0" }.into(),
+        "-draw_mouse".into(), if plan.draw_mouse { "1" } else { "0" }.into(),
         "-i".into(), input_spec,
     ];
-    if (region.final_w, region.final_h) != (region.cap_w, region.cap_h) {
+    if plan.needs_scale {
         args.push("-vf".into());
         args.push(format!("scale={}:{}", region.final_w, region.final_h));
     }

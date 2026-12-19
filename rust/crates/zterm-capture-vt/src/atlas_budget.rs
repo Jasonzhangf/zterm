@@ -1,16 +1,14 @@
-// Only an exclusive subscriber can decide which region may lose detail.
-// @table:decisions object=AtlasBudget module=zterm-capture-vt
-const ROI: &[(bool, bool, bool)] = &[
-    (false, false, false),
-    (false, true, false),
-    (true, false, false),
-    (true, true, true),
-];
+use crate::capture_policy_chips::{
+    atlas_budget_roi_chips, AtlasBudgetHotInput, DEFAULT_ATLAS_BUDGET_COLD_POLICY,
+};
+use pipeline_runtime::ontology::CompositeChip;
 
 pub(crate) struct AtlasBudget {
     primary: Option<u32>,
     exclusive: bool,
-    constrained: bool,
+    effective_bps: u32,
+    ceiling_bps: u32,
+    fps: u32,
     path_constrained: bool,
     applied: Option<(u32, bool)>,
 }
@@ -20,7 +18,9 @@ impl AtlasBudget {
         Self {
             primary: None,
             exclusive: false,
-            constrained: Self::pressure(bps, bps, fps),
+            effective_bps: bps,
+            ceiling_bps: bps,
+            fps,
             path_constrained: false,
             applied: None,
         }
@@ -33,26 +33,29 @@ impl AtlasBudget {
         self.change()
     }
 
-    fn pressure(effective: u32, ceiling: u32, fps: u32) -> bool {
-        // A small smooth canvas can also use 2.5 Mbps at full cadence.
-        // The client's below-5-Mbps network tier caps motion at 24 fps.
-        (effective < 5_000_000 && fps <= 24)
-            || u64::from(effective) * 4 <= u64::from(ceiling) * 3
-    }
-
     pub fn rate(&mut self, effective: u32, ceiling: u32, fps: u32) -> Option<(u32, bool)> {
-        self.constrained = Self::pressure(effective, ceiling, fps);
+        self.effective_bps = effective;
+        self.ceiling_bps = ceiling;
+        self.fps = fps;
         self.change()
     }
 
     fn change(&mut self) -> Option<(u32, bool)> {
         let window = self.primary?;
-        let row = appsdk_table_engine::find_rule(ROI, |r| {
-            (r.0, r.1) == (self.exclusive, self.constrained || self.path_constrained)
-        })
-        .expect("unique atlas bandwidth rule")
-        .expect("complete atlas bandwidth rules");
-        let next = (window, row.2);
+        let decision = atlas_budget_roi_chips()
+            .run(
+                &DEFAULT_ATLAS_BUDGET_COLD_POLICY,
+                AtlasBudgetHotInput {
+                    window,
+                    exclusive: self.exclusive,
+                    effective_bps: self.effective_bps,
+                    ceiling_bps: self.ceiling_bps,
+                    fps: self.fps,
+                    path_constrained: self.path_constrained,
+                },
+            )
+            .expect("complete unique atlas bandwidth rules");
+        let next = (decision.window, decision.roi_enabled);
         (self.applied.replace(next) != Some(next)).then_some(next)
     }
 

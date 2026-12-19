@@ -174,14 +174,7 @@ pub fn ffmpeg_devices_supports_x11grab(output: &str) -> bool {
     })
 }
 
-// (cooldown_ready, significant_fps_delta, significant_bitrate_delta) -> respawn ffmpeg
-// @table:decisions object=HardwareEncoder module=linux_capture_plan
-const LINUX_FFMPEG_ABR_RESPAWN_RULES: &[(bool, Option<bool>, Option<bool>, bool)] = &[
-    (false, None, None, false),
-    (true, Some(true), None, true),
-    (true, Some(false), Some(true), true),
-    (true, Some(false), Some(false), false),
-];
+use pipeline_runtime::ontology::CompositeChip;
 
 pub fn should_respawn_ffmpeg_for_abr(
     cur_bps: u32,
@@ -190,19 +183,19 @@ pub fn should_respawn_ffmpeg_for_abr(
     next_fps: u32,
     elapsed_ms: u128,
 ) -> bool {
-    let cooldown_ready = elapsed_ms >= 15_000;
-    let significant_fps_delta = next_fps.abs_diff(cur_fps) >= 5;
-    let significant_bitrate_delta =
-        cur_bps > 0 && next_bps.abs_diff(cur_bps) * 100 >= cur_bps * 45;
-    appsdk_table_engine::find_rule(LINUX_FFMPEG_ABR_RESPAWN_RULES, |row| {
-        row.0 == cooldown_ready
-            && row.1.is_none_or(|v| v == significant_fps_delta)
-            && row.2.is_none_or(|v| v == significant_bitrate_delta)
-    })
-    .ok()
-    .flatten()
-    .map(|row| row.3)
-    .unwrap_or(false)
+    crate::capture_policy_chips::linux_abr_respawn_chips()
+        .run(
+            &crate::capture_policy_chips::DEFAULT_LINUX_ABR_RESPAWN_COLD_POLICY,
+            crate::capture_policy_chips::LinuxAbrRespawnHotInput {
+                cur_bps,
+                next_bps,
+                cur_fps,
+                next_fps,
+                elapsed_ms,
+            },
+        )
+        .map(|d| d.should_respawn)
+        .unwrap_or(false)
 }
 
 #[cfg(test)]

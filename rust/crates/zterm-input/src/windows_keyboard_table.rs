@@ -16,7 +16,7 @@ pub struct WindowsKeyInjectionFacts {
     pub has_scancode: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct WindowsKeyInjectionRule {
     pub hardware_keycode: Option<bool>,
     pub has_modifier: Option<bool>,
@@ -72,19 +72,13 @@ pub const WINDOWS_KEY_INJECTION_RULES: &[WindowsKeyInjectionRule] = &[
 ];
 
 pub fn decide_windows_key_injection(facts: WindowsKeyInjectionFacts) -> WindowsKeyInjectionMode {
-    appsdk_table_engine::decide(
-        WINDOWS_KEY_INJECTION_RULES,
-        appsdk_table_engine::Mode::Unique,
-        |row| {
-            row.hardware_keycode.is_none_or(|v| v == facts.hardware_keycode)
-                && row.has_modifier.is_none_or(|v| v == facts.has_modifier)
-                && row.has_text.is_none_or(|v| v == facts.has_text)
-                && row.has_scancode.is_none_or(|v| v == facts.has_scancode)
-        },
-        |row| Ok(row.mode),
-    )
-    .map(|plan| plan[0])
-    .unwrap_or(WindowsKeyInjectionMode::VirtualKeyWithScancode)
+    use pipeline_runtime::ontology::CompositeChip;
+    crate::input_policy_chips::windows_key_injection_chips()
+        .run(
+            &crate::input_policy_chips::DEFAULT_WINDOWS_KEY_INJECTION_COLD_POLICY,
+            facts,
+        )
+        .unwrap_or(WindowsKeyInjectionMode::VirtualKeyWithScancode)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

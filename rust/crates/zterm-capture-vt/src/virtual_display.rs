@@ -158,7 +158,7 @@ pub struct WindowsDisplayTopologyRule {
 
 // (primary_is_4k, primary_is_vdd, primary_supports_4k, vdd_available) -> display topology action
 // @table:decisions object=VirtualDisplay module=virtual_display
-const WINDOWS_DISPLAY_TOPOLOGY_RULES: &[WindowsDisplayTopologyRule] = &[
+pub(crate) const WINDOWS_DISPLAY_TOPOLOGY_RULES: &[WindowsDisplayTopologyRule] = &[
     WindowsDisplayTopologyRule {
         primary_is_4k: true,
         primary_is_vdd: None,
@@ -209,21 +209,18 @@ pub fn decide_windows_display_topology(
     primary_supports_4k: bool,
     vdd_available: bool,
 ) -> WindowsDisplayTopologyAction {
-    appsdk_table_engine::decide(
-        WINDOWS_DISPLAY_TOPOLOGY_RULES,
-        appsdk_table_engine::Mode::Unique,
-        |row| {
-            row.primary_is_4k == primary_is_4k
-                && row.primary_is_vdd.is_none_or(|v| v == primary_is_vdd)
-                && row
-                    .primary_supports_4k
-                    .is_none_or(|v| v == primary_supports_4k)
-                && row.vdd_available.is_none_or(|v| v == vdd_available)
-        },
-        |row| Ok(row.action),
-    )
-    .map(|plan| plan[0])
-    .unwrap_or(WindowsDisplayTopologyAction::KeepAsIs)
+    use pipeline_runtime::ontology::CompositeChip;
+    crate::capture_policy_chips::virtual_display_topology_chips()
+        .run(
+            &crate::capture_policy_chips::DEFAULT_VIRTUAL_DISPLAY_TOPOLOGY_COLD_POLICY,
+            crate::capture_policy_chips::VirtualDisplayTopologyHotInput {
+                primary_is_4k,
+                primary_is_vdd,
+                primary_supports_4k,
+                vdd_available,
+            },
+        )
+        .unwrap_or(WindowsDisplayTopologyAction::KeepAsIs)
 }
 
 pub fn detach_idle_virtual_displays_if_physical_exists() -> bool {

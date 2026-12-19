@@ -9,9 +9,11 @@ pub mod windows_capture_policy;
 mod windows_capture_chips;
 #[cfg(target_os = "macos")]
 mod atlas_budget;
+pub mod capture_policy_chips;
 pub use virtual_display::{VirtualDisplay, VirtualDisplayBounds};
 
 use bytes::{Bytes, BytesMut};
+use pipeline_runtime::ontology::CompositeChip;
 use std::collections::VecDeque;
 #[cfg(target_os = "macos")]
 use std::ffi::{c_void, CStr};
@@ -191,31 +193,17 @@ pub const VT_RATE_CONTROL_RULES: &[VtRateControlRuleRow] = &[
 ];
 
 pub fn resolve_vt_rate_control_plan(bitrate_bps: u32, is_atlas: bool, game_mode: bool) -> (u32, u32) {
-    let row = appsdk_table_engine::decide(
-        VT_RATE_CONTROL_RULES,
-        appsdk_table_engine::Mode::Unique,
-        |r| {
-            bitrate_bps >= r.min_bitrate_bps
-                && r.max_bitrate_bps.map_or(true, |max_bps| bitrate_bps < max_bps)
-                && r.game_mode.map_or(true, |gm| gm == game_mode)
-        },
-        |r| Ok(*r),
-    )
-    .expect("VT_RATE_CONTROL_RULES must cover all bitrate_bps and game_mode combinations")[0];
-
-    let min_floor: u64 = if is_atlas { 96_000 } else { 64_000 };
-    let cap_bytes: u64 = if is_atlas {
-        ((row.max_burst_bytes as u64) * 120 / 100).min(4_500_000)
-    } else {
-        row.max_burst_bytes as u64
-    };
-    let mut raw_window_bytes =
-        (bitrate_bps as u64) * (row.burst_multiplier_pct as u64) / 100 / 8 / 4;
-    if is_atlas {
-        raw_window_bytes = raw_window_bytes * 120 / 100;
-    }
-    let burst_bytes = raw_window_bytes.clamp(min_floor, cap_bytes) as u32;
-    (burst_bytes, row.max_qp)
+    let plan = capture_policy_chips::vt_rate_control_chips()
+        .run(
+            &capture_policy_chips::DEFAULT_VT_RATE_CONTROL_COLD_POLICY,
+            capture_policy_chips::VtRateControlHotInput {
+                bitrate_bps,
+                is_atlas,
+                game_mode,
+            },
+        )
+        .expect("VT_RATE_CONTROL_RULES must cover all bitrate_bps and game_mode combinations");
+    (plan.burst_bytes, plan.max_qp)
 }
 
 #[no_mangle]
@@ -308,20 +296,23 @@ pub extern "C" fn zterm_capture_wake_plan(
 pub fn resolve_mac_display_wake_decision(
     facts: MacDisplayWakeDecisionFacts,
 ) -> MacDisplayWakeApprovedAction {
-    resolve_wake_with(MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC, facts)
+    capture_policy_chips::mac_display_wake_chips()
+        .run(&capture_policy_chips::DEFAULT_MAC_DISPLAY_WAKE_COLD_POLICY, facts)
         .expect("wake policy ends with an unconditional rejection")
 }
 
+#[cfg(test)]
 fn resolve_wake_with(
-    rules: &[MacDisplayWakeDecisionSpecRow],
+    rules: &'static [MacDisplayWakeDecisionSpecRow],
     facts: MacDisplayWakeDecisionFacts,
-) -> Result<MacDisplayWakeApprovedAction, &'static str> {
-    appsdk_table_engine::decide(
-        rules,
-        appsdk_table_engine::Mode::Ordered,
-        |row| (row.when)(&facts),
-        |row| Ok(row.op),
-    ).map(|plan| plan[0])
+) -> Result<MacDisplayWakeApprovedAction, String> {
+    capture_policy_chips::mac_display_wake_chips().run(
+        &capture_policy_chips::MacDisplayWakeColdPolicy {
+            rules,
+            default_max_wake_attempts: 12,
+        },
+        facts,
+    )
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -382,21 +373,9 @@ pub extern "C" fn zterm_window_capture_filter_mode(
 pub fn resolve_mac_window_capture_filter(
     facts: MacWindowCaptureFilterFacts,
 ) -> MacWindowCaptureFilterMode {
-    resolve_window_filter_with(MAC_WINDOW_CAPTURE_FILTER_DECISION_SPEC, facts)
+    capture_policy_chips::mac_window_filter_chips()
+        .run(&capture_policy_chips::DEFAULT_MAC_WINDOW_FILTER_COLD_POLICY, facts)
         .expect("window filter policy ends with an unconditional fallback")
-}
-
-fn resolve_window_filter_with(
-    rules: &[MacWindowCaptureFilterDecisionSpecRow],
-    facts: MacWindowCaptureFilterFacts,
-) -> Result<MacWindowCaptureFilterMode, &'static str> {
-    appsdk_table_engine::decide(
-        rules,
-        appsdk_table_engine::Mode::Ordered,
-        |row| (row.when)(&facts),
-        |row| Ok(row.op),
-    )
-    .map(|plan| plan[0])
 }
 
 pub const REMOTE_ACTIVITY_WAKE_COOLDOWN_MS: u64 = 2000;
@@ -830,25 +809,31 @@ pub fn fit_canvas(budget: (u32, u32), w: f64, h: f64) -> (u32, u32) {
 mod macos {
 use super::*;
 
-// Weak path, focused member -> [capture FPS ceiling, preview divisor].
-type AtlasRule = (bool, bool, [u32; 2]);
-// @table:decisions object=AtlasQuality module=zterm-capture-vt
-const ATLAS_QUALITY: &[AtlasRule] = &[
-    (false, false, [u32::MAX, 1]),
-    (false, true, [u32::MAX, 1]),
-    (true, false, [3, 1]),
-    (true, true, [u32::MAX, 1]),
-];
+use capture_policy_chips::{AtlasQualityColdPolicy, AtlasQualityHotInput, AtlasQualityRule, ATLAS_QUALITY_RULES as ATLAS_QUALITY};
 
-fn atlas_quality(rules: &[AtlasRule], tiles: &[[u32; 6]], window: u32, weak: bool)
-    -> Result<Vec<[u32; 2]>, &'static str>
+fn atlas_quality(rules: &'static [AtlasQualityRule], tiles: &[[u32; 6]], window: u32, weak: bool)
+    -> Result<Vec<[u32; 2]>, String>
 {
-    appsdk_table_engine::find_rule(tiles, |tile| tile[1] == window)?
-        .ok_or("atlas_focus_not_found")?;
-    tiles.iter().map(|tile| {
-        appsdk_table_engine::find_rule(rules, |row| (row.0, row.1) == (weak, tile[1] == window))?
-            .map(|row| row.2).ok_or("atlas_quality_missing")
-    }).collect()
+    appsdk_table_engine::find_rule(tiles, |tile| tile[1] == window)
+        .map_err(str::to_string)?
+        .ok_or_else(|| "atlas_focus_not_found".to_string())?;
+    let cold = AtlasQualityColdPolicy { rules };
+    let circuit = capture_policy_chips::atlas_quality_chips();
+    tiles
+        .iter()
+        .map(|tile| {
+            circuit
+                .run(
+                    &cold,
+                    AtlasQualityHotInput {
+                        tile_window_id: tile[1],
+                        focus_window_id: window,
+                        weak_network: weak,
+                    },
+                )
+                .map(|plan| [plan.fps_ceiling, plan.preview_divisor])
+        })
+        .collect()
 }
 
 #[test]
@@ -862,9 +847,11 @@ fn atlas_quality_preserves_source_geometry_and_follows_focus() {
     assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 12, false).unwrap(), vec![full, full]);
     assert!(atlas_quality(ATLAS_QUALITY, &tiles, 99, true).is_err());
     assert!(atlas_quality(ATLAS_QUALITY, &[], 11, false).is_err());
-    let mut rules = ATLAS_QUALITY.to_vec();
-    rules.push(rules[0]);
-    assert_eq!(atlas_quality(&rules, &tiles, 11, false), Err("TABLE_RULE_AMBIGUOUS"));
+    const DUP_RULES: &[AtlasQualityRule] = &[
+        (false, true, [u32::MAX, 1]),
+        (false, true, [u32::MAX, 1]),
+    ];
+    assert_eq!(atlas_quality(DUP_RULES, &tiles, 11, false).unwrap_err(), "TABLE_RULE_AMBIGUOUS");
 }
 
 extern "C" {
@@ -1667,11 +1654,16 @@ mod tests {
         };
         assert_eq!(resolve_mac_display_wake_decision(facts),
             MacDisplayWakeApprovedAction::WakeAndRetryShareableContent);
-        let mut rows = MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC.to_vec();
-        rows.swap(2, 3);
-        assert_eq!(resolve_wake_with(&rows, facts),
+        const SWAPPED_WAKE_RULES: &[MacDisplayWakeDecisionSpecRow] = &[
+            MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC[0],
+            MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC[1],
+            MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC[3],
+            MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC[2],
+            MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC[4],
+        ];
+        assert_eq!(resolve_wake_with(SWAPPED_WAKE_RULES, facts),
             Ok(MacDisplayWakeApprovedAction::OpenHeadlessWindowFilter));
-        assert_eq!(resolve_wake_with(&[], facts), Err("TABLE_NO_MATCH"));
+        assert_eq!(resolve_wake_with(&[], facts), Err("TABLE_NO_MATCH".to_string()));
     }
 
     #[test]

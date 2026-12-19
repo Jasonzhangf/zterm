@@ -367,33 +367,39 @@ fn release_held(
     }
 }
 
+use crate::input_policy_chips::{
+    mac_pointer_event_chips, mac_text_dispatch_chips, MacPointerEventInput, MacTextDispatchInput,
+    MacTextInjectionMode, PointerButtonKind, PointerPhaseKind,
+    DEFAULT_MAC_POINTER_EVENT_COLD_POLICY, DEFAULT_MAC_TEXT_DISPATCH_COLD_POLICY,
+};
+use pipeline_runtime::ontology::CompositeChip;
+
 fn mouse_button(button: &str) -> (CGMouseButton, u8) {
-    match button {
-        "right" => (K_CG_MOUSE_BUTTON_RIGHT, 1),
-        "middle" => (K_CG_MOUSE_BUTTON_CENTER, 2),
-        _ => (K_CG_MOUSE_BUTTON_LEFT, 0),
-    }
+    let plan = mac_pointer_event_chips()
+        .run(
+            &DEFAULT_MAC_POINTER_EVENT_COLD_POLICY,
+            MacPointerEventInput {
+                phase: PointerPhaseKind::Other,
+                button: PointerButtonKind::from_str(button),
+                buttons: 0,
+            },
+        )
+        .expect("MAC_POINTER_EVENT_RULES must cover all buttons");
+    (plan.cg_button, plan.btn_id)
 }
 
 fn mouse_event_type(phase: &str, button: &str, buttons: i32) -> CGEventType {
-    match (phase, button) {
-        ("down", "right") => K_CG_EVENT_RIGHT_MOUSE_DOWN,
-        ("down", "middle") => K_CG_EVENT_OTHER_MOUSE_DOWN,
-        ("down", _) => K_CG_EVENT_LEFT_MOUSE_DOWN,
-        ("up", "right") => K_CG_EVENT_RIGHT_MOUSE_UP,
-        ("up", "middle") => K_CG_EVENT_OTHER_MOUSE_UP,
-        ("up", _) => K_CG_EVENT_LEFT_MOUSE_UP,
-        ("move", _) if buttons > 0 => {
-            if (buttons & 2) != 0 || button == "right" {
-                K_CG_EVENT_RIGHT_MOUSE_DRAGGED
-            } else if (buttons & 4) != 0 || button == "middle" {
-                K_CG_EVENT_OTHER_MOUSE_DRAGGED
-            } else {
-                K_CG_EVENT_LEFT_MOUSE_DRAGGED
-            }
-        }
-        _ => K_CG_EVENT_MOUSE_MOVED,
-    }
+    mac_pointer_event_chips()
+        .run(
+            &DEFAULT_MAC_POINTER_EVENT_COLD_POLICY,
+            MacPointerEventInput {
+                phase: PointerPhaseKind::from_str(phase),
+                button: PointerButtonKind::from_str(button),
+                buttons,
+            },
+        )
+        .expect("MAC_POINTER_EVENT_RULES must cover all phases and buttons")
+        .cg_event_type
 }
 
 fn execute_event(
@@ -643,20 +649,33 @@ fn execute_event(
             // VM / explicit hardware-keycode client mode (`VZUSBKeyboardConfiguration`, e.g.
             // `TerminalMac`), inject ASCII characters directly as hardware-equivalent
             // `K_CG_HID_EVENT_TAP` virtual keystrokes instead of vk=0 Unicode or host Cmd+V.
-            if unicode_str.is_ascii()
-                && (is_macos_screen_locked()
-                    || hardware_keycode.unwrap_or(false)
-                    || is_frontmost_hardware_keycode_vm())
+            let is_ascii = unicode_str.is_ascii();
+            let utf16: Vec<u16> = unicode_str.encode_utf16().collect();
+            let hw_keycode = hardware_keycode.unwrap_or(false);
+            let mode = mac_text_dispatch_chips()
+                .run(
+                    &DEFAULT_MAC_TEXT_DISPATCH_COLD_POLICY,
+                    MacTextDispatchInput {
+                        is_ascii,
+                        screen_locked: is_ascii && is_macos_screen_locked(),
+                        hardware_keycode: hw_keycode,
+                        frontmost_vm: is_ascii && !hw_keycode && is_frontmost_hardware_keycode_vm(),
+                        utf16_len: utf16.len(),
+                    },
+                )
+                .unwrap_or(MacTextInjectionMode::PasteboardCmdV);
+            if mode == MacTextInjectionMode::HidKeycodes
                 && inject_ascii_via_hid_keycodes(source, unicode_str, flags | flags_from_held_keys(held_keys))
             {
                 return;
             }
-            let utf16: Vec<u16> = unicode_str.encode_utf16().collect();
-            let has_non_ascii = !unicode_str.is_ascii();
             // For long text (>12 UTF-16 code units) OR any non-ASCII text (Chinese/CJK/emoji/full-width punctuation),
             // CGEventKeyboardSetUnicodeString with vk=0 is dropped or reordered by Chromium/Electron TSM and macOS IMEs.
             // Use atomic NSPasteboard + Cmd+V and restore the previous clipboard contents.
-            if utf16.len() > 12 || has_non_ascii {
+            let use_pasteboard = mode == MacTextInjectionMode::PasteboardCmdV
+                || (mode == MacTextInjectionMode::HidKeycodes
+                    && utf16.len() > DEFAULT_MAC_TEXT_DISPATCH_COLD_POLICY.max_direct_utf16_len);
+            if use_pasteboard {
                 clear_held_modifiers(source, held_keys, auto_mods);
                 let already_transient = zterm_clipboard::is_transient_paste_active();
                 // Never call read_png_base64() synchronously on the hot typing path;

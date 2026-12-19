@@ -5,6 +5,8 @@ edition.workspace = true
 
 [dependencies]
 appsdk-table-engine.workspace = true
+appsdk-chip-compiler.workspace = true
+pipeline_runtime.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

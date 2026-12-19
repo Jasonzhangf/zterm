@@ -636,7 +636,7 @@ fn editor_hit_excludes_adjacent_controls() {
 
 #[test]
 fn editable_hit_requires_explicit_write_support_and_rejects_read_only_elements() {
-    let editable_hit = |roles: &[(&str, bool)], role: &str, enabled, read_only, editable, value, selected| {
+    let editable_hit = |roles: &'static [(&'static str, bool)], role: &str, enabled, read_only, editable, value, selected| {
         authorize_editor(roles, role, || (enabled, read_only, editable, value, selected))
     };
     let role = "AXGroup";
@@ -650,40 +650,52 @@ fn editable_hit_requires_explicit_write_support_and_rejects_read_only_elements()
     assert!(!editable_hit(EDITOR_ROLES, role, Some(false), None, None, true, true));
     assert!(!editable_hit(EDITOR_ROLES, role, None, Some(true), None, true, true));
     assert!(!editable_hit(EDITOR_ROLES, role, None, None, Some(false), true, true));
-    assert!(!editable_hit(&[(role, true), (role, true)], role, None, None, Some(true), true, true));
+    const DUP_ROLES: &[(&str, bool)] = &[("AXGroup", true), ("AXGroup", true)];
+    assert!(!editable_hit(DUP_ROLES, role, None, None, Some(true), true, true));
 }
 
-// @table:decisions object=RemoteEditableHit module=macos_accessibility
-const EDITOR_ROLES: &[(&str, bool)] = &[
-    ("AXTextArea", true),
-    ("AXTextField", true),
-    ("AXSearchField", true),
-    ("AXComboBox", true),
-    ("AXGroup", true),
-];
+use crate::input_policy_chips::{
+    can_mac_inherit_editor, is_mac_editor_role, mac_editable_hit_chips,
+    mac_focused_fallback_chips, mac_window_focus_chips, pack_fixed_str,
+    MacEditableHitColdPolicy, MacEditableHitInput, MacFocusedFallbackInput, MacWindowFocusInput,
+    DEFAULT_MAC_EDITABLE_HIT_COLD_POLICY, DEFAULT_MAC_FOCUSED_FALLBACK_COLD_POLICY,
+    DEFAULT_MAC_WINDOW_FOCUS_COLD_POLICY, MAC_EDITOR_DESCENDANTS,
+    MAC_EDITOR_ROLES as EDITOR_ROLES,
+};
+use pipeline_runtime::ontology::CompositeChip;
 
 fn authorize_editor(
-    roles: &[(&str, bool)], role: &str,
+    roles: &'static [(&'static str, bool)], role: &str,
     attributes: impl Fn() -> (Option<bool>, Option<bool>, Option<bool>, bool, bool),
 ) -> bool {
-    appsdk_table_engine::authorize(
-        roles, |row| row.0 == role,
-        |row| {
-            // Only query the remote AX process for a recognized editor role.
-            let (enabled, read_only, editable, value_writable, selected_text_writable) = attributes();
-            row.1 && enabled != Some(false) && read_only != Some(true) && editable != Some(false)
-                && (editable == Some(true) || value_writable || selected_text_writable)
-        },
-        "not_an_editable_input", |_| Ok(()),
-    ).is_ok()
+    let cold = MacEditableHitColdPolicy {
+        editor_roles: roles,
+        descendant_roles: MAC_EDITOR_DESCENDANTS,
+    };
+    // Only query the remote AX process for a recognized editor role.
+    if !is_mac_editor_role(&cold, role) {
+        return false;
+    }
+    let (enabled, read_only, editable, value_writable, selected_text_writable) = attributes();
+    let (role_buf, role_len) = pack_fixed_str(role);
+    mac_editable_hit_chips()
+        .run(
+            &cold,
+            MacEditableHitInput {
+                role_buf,
+                role_len,
+                enabled,
+                read_only,
+                editable,
+                value_writable,
+                selected_text_writable,
+            },
+        )
+        .unwrap_or(false)
 }
 
-// Only structural descendants of a Chromium composer inherit its editability.
-// A button inside an editor still owns its click.
-const EDITOR_DESCENDANTS: &[&str] = &["AXStaticText", "AXGroup"];
-
 fn can_inherit_editor(role: &str) -> bool {
-    matches!(appsdk_table_engine::find_rule(EDITOR_DESCENDANTS, |r| *r == role), Ok(Some(_)))
+    can_mac_inherit_editor(&DEFAULT_MAC_EDITABLE_HIT_COLD_POLICY, role)
 }
 
 unsafe fn ax_is_editable_input(el: *mut c_void, role: &str) -> bool {
@@ -828,26 +840,24 @@ unsafe fn post_click_at(x: f64, y: f64) {
     }
 }
 
-// Container roles where CopyElementAtPosition can return an opaque wrapper
-// (e.g. Electron / Chromium / Qt) even though the click actually landed inside
-// the active AXFocusedUIElement editor bounding box.
-// @table:decisions object=MacFocusedFallbackRole module=macos_accessibility
-const FOCUSED_FALLBACK_CONTAINER_ROLES: &[(&str, bool)] = &[
-    ("AXWindow", true),
-    ("AXWebArea", true),
-    ("AXScrollArea", true),
-    ("AXGroup", true),
-    ("AXUnknown", true),
-];
-
 fn allows_focused_editor_fallback(hit_role: Option<&str>) -> bool {
-    match hit_role {
-        None => true,
-        Some(role) => matches!(
-            appsdk_table_engine::find_rule(FOCUSED_FALLBACK_CONTAINER_ROLES, |r| r.0 == role && r.1),
-            Ok(Some(_))
-        ),
-    }
+    let (has_role, role_buf, role_len) = match hit_role {
+        Some(role) => {
+            let (buf, len) = pack_fixed_str(role);
+            (true, buf, len)
+        }
+        None => (false, [0u8; 32], 0),
+    };
+    mac_focused_fallback_chips()
+        .run(
+            &DEFAULT_MAC_FOCUSED_FALLBACK_COLD_POLICY,
+            MacFocusedFallbackInput {
+                has_role,
+                role_buf,
+                role_len,
+            },
+        )
+        .unwrap_or(false)
 }
 
 #[test]
@@ -1104,13 +1114,20 @@ pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
     }
 }
 
-// @table:decisions object=WindowFocus module=macos_accessibility
-const FOCUSED_TARGETS: &[(bool, Option<bool>)] = &[(true, None), (true, Some(true))];
-
 fn already_focused(pid: i32, window_id: u32, front: Option<i32>, read_window: impl FnOnce() -> Option<u32>) -> bool {
     let same_app = front == Some(pid);
-    let exact = (same_app && window_id != 0).then(|| read_window() == Some(window_id));
-    matches!(appsdk_table_engine::find_rule(FOCUSED_TARGETS, |row| *row == (same_app, exact)), Ok(Some(_)))
+    let has_window_id = window_id != 0;
+    let window_matches = same_app && has_window_id && read_window() == Some(window_id);
+    mac_window_focus_chips()
+        .run(
+            &DEFAULT_MAC_WINDOW_FOCUS_COLD_POLICY,
+            MacWindowFocusInput {
+                same_app,
+                has_window_id,
+                window_matches,
+            },
+        )
+        .unwrap_or(false)
 }
 
 #[test]
