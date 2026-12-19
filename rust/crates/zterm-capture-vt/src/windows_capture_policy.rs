@@ -147,9 +147,168 @@ pub fn decide_windows_ffmpeg_reconfigure(
     .unwrap_or(WindowsFfmpegReconfigureDecision::KeepRunning)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowsCaptureFailureDecision {
+    NoFallback,
+    FallbackToGdiGrab,
+    FallbackToSoftwareEncoder,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct WindowsCaptureFailureFacts {
+    pub intentional_restart: bool,
+    pub emitted_any_frame: bool,
+    pub used_dda: bool,
+    pub already_forced_gdi: bool,
+    pub is_software_encoder: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct WindowsCaptureFailureRule {
+    pub intentional_restart: Option<bool>,
+    pub emitted_any_frame: Option<bool>,
+    pub used_dda: Option<bool>,
+    pub already_forced_gdi: Option<bool>,
+    pub is_software_encoder: Option<bool>,
+    pub decision: WindowsCaptureFailureDecision,
+}
+
+// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+pub const WINDOWS_CAPTURE_FAILURE_RECOVERY_RULES: &[WindowsCaptureFailureRule] = &[
+    WindowsCaptureFailureRule {
+        intentional_restart: Some(true),
+        emitted_any_frame: None,
+        used_dda: None,
+        already_forced_gdi: None,
+        is_software_encoder: None,
+        decision: WindowsCaptureFailureDecision::NoFallback,
+    },
+    WindowsCaptureFailureRule {
+        intentional_restart: Some(false),
+        emitted_any_frame: Some(true),
+        used_dda: None,
+        already_forced_gdi: None,
+        is_software_encoder: None,
+        decision: WindowsCaptureFailureDecision::NoFallback,
+    },
+    WindowsCaptureFailureRule {
+        intentional_restart: Some(false),
+        emitted_any_frame: Some(false),
+        used_dda: Some(true),
+        already_forced_gdi: Some(false),
+        is_software_encoder: None,
+        decision: WindowsCaptureFailureDecision::FallbackToGdiGrab,
+    },
+    WindowsCaptureFailureRule {
+        intentional_restart: Some(false),
+        emitted_any_frame: Some(false),
+        used_dda: Some(true),
+        already_forced_gdi: Some(true),
+        is_software_encoder: Some(false),
+        decision: WindowsCaptureFailureDecision::FallbackToSoftwareEncoder,
+    },
+    WindowsCaptureFailureRule {
+        intentional_restart: Some(false),
+        emitted_any_frame: Some(false),
+        used_dda: Some(false),
+        already_forced_gdi: None,
+        is_software_encoder: Some(false),
+        decision: WindowsCaptureFailureDecision::FallbackToSoftwareEncoder,
+    },
+    WindowsCaptureFailureRule {
+        intentional_restart: Some(false),
+        emitted_any_frame: Some(false),
+        used_dda: Some(true),
+        already_forced_gdi: Some(true),
+        is_software_encoder: Some(true),
+        decision: WindowsCaptureFailureDecision::NoFallback,
+    },
+    WindowsCaptureFailureRule {
+        intentional_restart: Some(false),
+        emitted_any_frame: Some(false),
+        used_dda: Some(false),
+        already_forced_gdi: None,
+        is_software_encoder: Some(true),
+        decision: WindowsCaptureFailureDecision::NoFallback,
+    },
+];
+
+pub fn decide_windows_capture_failure(
+    facts: WindowsCaptureFailureFacts,
+) -> WindowsCaptureFailureDecision {
+    appsdk_table_engine::decide(
+        WINDOWS_CAPTURE_FAILURE_RECOVERY_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| {
+            row.intentional_restart.is_none_or(|v| v == facts.intentional_restart)
+                && row.emitted_any_frame.is_none_or(|v| v == facts.emitted_any_frame)
+                && row.used_dda.is_none_or(|v| v == facts.used_dda)
+                && row.already_forced_gdi.is_none_or(|v| v == facts.already_forced_gdi)
+                && row.is_software_encoder.is_none_or(|v| v == facts.is_software_encoder)
+        },
+        |row| Ok(row.decision),
+    )
+    .map(|plan| plan[0])
+    .unwrap_or(WindowsCaptureFailureDecision::NoFallback)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_capture_failure_recovery_routes_ddagrab_to_gdigrab_then_software() {
+        assert_eq!(
+            decide_windows_capture_failure(WindowsCaptureFailureFacts {
+                intentional_restart: true,
+                emitted_any_frame: false,
+                used_dda: true,
+                already_forced_gdi: false,
+                is_software_encoder: false,
+            }),
+            WindowsCaptureFailureDecision::NoFallback
+        );
+        assert_eq!(
+            decide_windows_capture_failure(WindowsCaptureFailureFacts {
+                intentional_restart: false,
+                emitted_any_frame: true,
+                used_dda: true,
+                already_forced_gdi: false,
+                is_software_encoder: false,
+            }),
+            WindowsCaptureFailureDecision::NoFallback
+        );
+        assert_eq!(
+            decide_windows_capture_failure(WindowsCaptureFailureFacts {
+                intentional_restart: false,
+                emitted_any_frame: false,
+                used_dda: true,
+                already_forced_gdi: false,
+                is_software_encoder: false,
+            }),
+            WindowsCaptureFailureDecision::FallbackToGdiGrab
+        );
+        assert_eq!(
+            decide_windows_capture_failure(WindowsCaptureFailureFacts {
+                intentional_restart: false,
+                emitted_any_frame: false,
+                used_dda: false,
+                already_forced_gdi: true,
+                is_software_encoder: false,
+            }),
+            WindowsCaptureFailureDecision::FallbackToSoftwareEncoder
+        );
+        assert_eq!(
+            decide_windows_capture_failure(WindowsCaptureFailureFacts {
+                intentional_restart: false,
+                emitted_any_frame: false,
+                used_dda: false,
+                already_forced_gdi: true,
+                is_software_encoder: true,
+            }),
+            WindowsCaptureFailureDecision::NoFallback
+        );
+    }
 
     #[test]
     fn windows_ffmpeg_reconfigure_policy_suppresses_cooldown_and_minor_steps() {

@@ -618,6 +618,8 @@ struct WindowsCaptureInner {
     applied_bitrate_bps: AtomicU32,
     applied_fps: AtomicU32,
     last_restart_at: Mutex<Instant>,
+    created_at: Instant,
+    last_frame_at: Mutex<Option<Instant>>,
     first_frame_ready: AtomicBool,
     last_error: Mutex<Option<String>>,
     stop_flag: AtomicBool,
@@ -722,7 +724,7 @@ const WINDOWS_ENCODER_PROBE_TABLE: &[WindowsEncoderProbeSpec] = &[
     WindowsEncoderProbeSpec {
         backend: WindowsEncoderBackend::Nvenc,
         codec_name: "h264_nvenc",
-        probe_args: &["-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ull"],
+        probe_args: &["-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ull", "-rc", "cbr", "-zerolatency", "1"],
     },
     WindowsEncoderProbeSpec {
         backend: WindowsEncoderBackend::Qsv,
@@ -922,7 +924,7 @@ fn build_ffmpeg_args_with_input(
             shows_cursor,
         } => {
             let mut chain = format!(
-                "ddagrab=output_idx={output_idx}:framerate={fps_str}:draw_mouse={}",
+                "ddagrab=output_idx={output_idx}:framerate={fps_str}:draw_mouse={}:allow_fallback=1",
                 if shows_cursor { 1 } else { 0 }
             );
             chain.push_str(",hwdownload,format=bgra");
@@ -968,7 +970,6 @@ fn build_ffmpeg_args_with_input(
                 "-preset".into(), "p1".into(),
                 "-tune".into(), "ull".into(),
                 "-rc".into(), "cbr".into(),
-                "-cbr".into(), "1".into(),
                 "-zerolatency".into(), "1".into(),
                 "-bf".into(), "0".into(),
                 "-no-scenecut".into(), "1".into(),
@@ -1171,7 +1172,7 @@ fn spawn_ffmpeg(
             .args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+            .stderr(Stdio::piped())
             .spawn()?;
         return Ok((child, final_w, final_h, backend, (cap_w, cap_h), tiles.to_vec(), false));
     }
@@ -1198,7 +1199,7 @@ fn spawn_ffmpeg(
             .args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+            .stderr(Stdio::piped())
             .spawn()?;
         return Ok((child, final_w, final_h, backend, (cap_w, cap_h), single_tile, false));
     }
@@ -1230,7 +1231,7 @@ fn spawn_ffmpeg(
     let child = cmd
         .args(&args)
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+        .stderr(Stdio::piped())
         .spawn()?;
     Ok((child, final_w, final_h, backend, (cap_w, cap_h), Vec::new(), used_dda))
 }
@@ -1261,6 +1262,9 @@ fn find_next_start_code(buf: &[u8], from: usize) -> Option<(usize, usize)> {
 
 fn push_frame(inner: &WindowsCaptureInner, frame: EncodedFrame) {
     inner.first_frame_ready.store(true, Ordering::Release);
+    if let Ok(mut ts) = inner.last_frame_at.lock() {
+        *ts = Some(Instant::now());
+    }
     if frame.is_keyframe {
         *inner.last_keyframe.lock().unwrap() = Some(frame.clone());
         *inner.last_keyframe_at.lock().unwrap() = Some(Instant::now());
@@ -1439,8 +1443,66 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
             }
         };
         let mut stdout = child.stdout.take().expect("ffmpeg stdout piped");
+        let stderr_opt = child.stderr.take();
         let stdin_opt = child.stdin.take();
+        let child_emitted = Arc::new(AtomicBool::new(false));
+        let child_exited = Arc::new(AtomicBool::new(false));
         *inner.child.lock().unwrap() = Some(child);
+
+        let stderr_handle = stderr_opt.map(|stderr| {
+            std::thread::Builder::new()
+                .name("zterm-ffmpeg-stderr-win".to_string())
+                .spawn(move || {
+                    use std::io::BufRead;
+                    let reader = std::io::BufReader::new(stderr);
+                    let mut logged_bytes = 0usize;
+                    for line in reader.lines().map_while(Result::ok) {
+                        let trimmed = line.trim();
+                        if trimmed.is_empty() || logged_bytes >= 4096 {
+                            continue;
+                        }
+                        logged_bytes = logged_bytes.saturating_add(trimmed.len());
+                        tracing::warn!(?backend, ffmpeg_stderr = %trimmed, "Windows ffmpeg stderr");
+                    }
+                })
+                .ok()
+        }).flatten();
+
+        let dda_watchdog_handle = if used_dda && !force_gdi_fallback {
+            let wd_inner = Arc::clone(&inner);
+            let wd_emitted = Arc::clone(&child_emitted);
+            let wd_exited = Arc::clone(&child_exited);
+            std::thread::Builder::new()
+                .name("zterm-dda-watchdog-win".to_string())
+                .spawn(move || {
+                    for _ in 0..25 {
+                        if wd_emitted.load(Ordering::Acquire)
+                            || wd_exited.load(Ordering::Acquire)
+                            || wd_inner.stop_flag.load(Ordering::Acquire)
+                            || wd_inner.intentional_restart.load(Ordering::Acquire)
+                        {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    if !wd_emitted.load(Ordering::Acquire)
+                        && !wd_exited.load(Ordering::Acquire)
+                        && !wd_inner.stop_flag.load(Ordering::Acquire)
+                        && !wd_inner.intentional_restart.load(Ordering::Acquire)
+                    {
+                        tracing::warn!(
+                            ?backend,
+                            "ddagrab produced 0 frames within 2500ms; killing ffmpeg to fall back to gdigrab"
+                        );
+                        if let Some(c) = wd_inner.child.lock().unwrap().as_mut() {
+                            let _ = c.kill();
+                        }
+                    }
+                })
+                .ok()
+        } else {
+            None
+        };
 
         let feeder_handle = stdin_opt.map(|stdin| {
             let feeder_inner = Arc::clone(&inner);
@@ -1509,6 +1571,9 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
                                 },
                             );
                             emitted_frames += 1;
+                            if emitted_frames == 1 {
+                                child_emitted.store(true, Ordering::Release);
+                            }
                             pending_is_kf = false;
                             pending_has_vcl = false;
                         }
@@ -1539,6 +1604,9 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
                                 },
                             );
                             emitted_frames += 1;
+                            if emitted_frames == 1 {
+                                child_emitted.store(true, Ordering::Release);
+                            }
                             pending_is_kf = false;
                             pending_has_vcl = false;
                         }
@@ -1547,6 +1615,7 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
                 Err(_) => break,
             }
         }
+        child_exited.store(true, Ordering::Release);
         if let Some(mut c) = inner.child.lock().unwrap().take() {
             let _ = c.kill();
             let _ = c.wait();
@@ -1554,14 +1623,32 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
         if let Some(h) = feeder_handle {
             let _ = h.join();
         }
+        if let Some(h) = dda_watchdog_handle {
+            let _ = h.join();
+        }
+        if let Some(h) = stderr_handle {
+            let _ = h.join();
+        }
         let was_intentional = inner.intentional_restart.swap(false, Ordering::AcqRel);
-        if !was_intentional && emitted_frames == 0 && !inner.stop_flag.load(Ordering::Relaxed) {
-            if used_dda && !force_gdi_fallback {
-                tracing::warn!(?backend, "ddagrab exited without emitting frames; falling back to gdigrab");
-                force_gdi_fallback = true;
-            } else if !matches!(backend, WindowsEncoderBackend::Libx264) {
-                tracing::warn!(?backend, "hardware encoder exited without emitting frames; falling back to libx264");
-                force_software_fallback = true;
+        if !inner.stop_flag.load(Ordering::Relaxed) {
+            match crate::windows_capture_policy::decide_windows_capture_failure(
+                crate::windows_capture_policy::WindowsCaptureFailureFacts {
+                    intentional_restart: was_intentional,
+                    emitted_any_frame: emitted_frames > 0,
+                    used_dda,
+                    already_forced_gdi: force_gdi_fallback,
+                    is_software_encoder: matches!(backend, WindowsEncoderBackend::Libx264),
+                },
+            ) {
+                crate::windows_capture_policy::WindowsCaptureFailureDecision::FallbackToGdiGrab => {
+                    tracing::warn!(?backend, "ddagrab exited without emitting frames; falling back to gdigrab");
+                    force_gdi_fallback = true;
+                }
+                crate::windows_capture_policy::WindowsCaptureFailureDecision::FallbackToSoftwareEncoder => {
+                    tracing::warn!(?backend, "hardware encoder exited without emitting frames; falling back to libx264");
+                    force_software_fallback = true;
+                }
+                crate::windows_capture_policy::WindowsCaptureFailureDecision::NoFallback => {}
             }
         }
     }
@@ -1909,6 +1996,8 @@ impl CaptureVtSession {
             applied_bitrate_bps: AtomicU32::new(initial_bitrate_bps),
             applied_fps: AtomicU32::new(initial_fps),
             last_restart_at: Mutex::new(Instant::now()),
+            created_at: Instant::now(),
+            last_frame_at: Mutex::new(None),
             first_frame_ready: AtomicBool::new(false),
             last_error: Mutex::new(None),
             stop_flag: AtomicBool::new(false),
@@ -2179,6 +2268,19 @@ impl CaptureVtSession {
     }
 
     pub fn is_encoder_wedged(&self) -> bool {
+        if self.inner.stop_flag.load(Ordering::Acquire) {
+            return true;
+        }
+        if !self.inner.first_frame_ready.load(Ordering::Acquire) {
+            return self.inner.created_at.elapsed() >= Duration::from_secs(6);
+        }
+        if self.subscriber_count() > 0 {
+            if let Ok(ts) = self.inner.last_frame_at.lock() {
+                if let Some(at) = *ts {
+                    return at.elapsed() >= Duration::from_secs(8);
+                }
+            }
+        }
         false
     }
 
@@ -2415,7 +2517,7 @@ mod tests {
             1920,
             1080,
         );
-        assert!(args.windows(2).any(|w| w[0] == "-filter_complex" && w[1].contains("ddagrab=output_idx=0:framerate=144")));
+        assert!(args.windows(2).any(|w| w[0] == "-filter_complex" && w[1].contains("ddagrab=output_idx=0:framerate=144") && w[1].contains("allow_fallback=1")));
         assert!(args.windows(2).any(|w| w == ["-preset", "veryfast"]));
         assert!(args.windows(2).any(|w| w == ["-b:v", "36000k"]));
         assert!(args.windows(2).any(|w| w == ["-maxrate", "36000k"]));
@@ -2439,7 +2541,8 @@ mod tests {
             1080,
         );
         assert!(nvenc.windows(2).any(|w| w == ["-c:v", "h264_nvenc"]));
-        assert!(nvenc.windows(2).any(|w| w == ["-cbr", "1"]));
+        assert!(nvenc.windows(2).any(|w| w == ["-rc", "cbr"]));
+        assert!(!nvenc.iter().any(|w| w == "-cbr"));
         assert!(nvenc.windows(2).any(|w| w == ["-no-scenecut", "1"]));
         assert!(nvenc.windows(2).any(|w| w == ["-maxrate", "36000k"]));
         assert!(nvenc.windows(2).any(|w| w == ["-bufsize", "6000k"]));
@@ -2506,6 +2609,8 @@ mod tests {
             applied_bitrate_bps: AtomicU32::new(12_000_000),
             applied_fps: AtomicU32::new(60),
             last_restart_at: Mutex::new(Instant::now()),
+            created_at: Instant::now(),
+            last_frame_at: Mutex::new(None),
             first_frame_ready: AtomicBool::new(false),
             last_error: Mutex::new(None),
             stop_flag: AtomicBool::new(false),
