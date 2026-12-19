@@ -763,10 +763,10 @@ export const RELAY_STORE_WAVE3_OBJECTS = Object.freeze([
 
 // @table:relations module=relay_store_chips
 export const RELAY_STORE_WAVE3_RELATIONS = Object.freeze([
-  { from: 'RelayAccount', relation: 'admits_account_auth_via', to: 'RelayAccountAuthAdmission', cardinality: '0..1', direction: 'downward' },
-  { from: 'RelayAccount', relation: 'governs_token_lifecycle_via', to: 'RelayTokenLifecyclePolicy', cardinality: '0..64', direction: 'downward' },
-  { from: 'RelayAccount', relation: 'retains_tokens_via', to: 'RelayTokenRetentionPolicy', cardinality: '0..1', direction: 'downward' },
-  { from: 'RelayAccount', relation: 'projects_daemon_directory_via', to: 'RelayDaemonDirectoryProjectionPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'TraversalRelayService', relation: 'admits_account_auth_via', to: 'RelayAccountAuthAdmission', cardinality: '0..1', direction: 'downward' },
+  { from: 'TraversalRelayService', relation: 'governs_token_lifecycle_via', to: 'RelayTokenLifecyclePolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'TraversalRelayService', relation: 'retains_tokens_via', to: 'RelayTokenRetentionPolicy', cardinality: '0..1', direction: 'downward' },
+  { from: 'TraversalRelayService', relation: 'projects_daemon_directory_via', to: 'RelayDaemonDirectoryProjectionPolicy', cardinality: '0..64', direction: 'downward' },
 ]);
 
 // ---------------------------------------------------------------------------
