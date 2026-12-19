@@ -16,12 +16,18 @@ export interface VirtualDisplayDimensions {
   height: number;
 }
 
+interface VirtualDisplaySizeRuleRow {
+  readonly evenInRange: boolean;
+  readonly withinArea?: boolean;
+  readonly error: string | null;
+}
+
 // @table:decisions object=VirtualDisplaySizeValidation module=virtual-display-size
-const VIRTUAL_DISPLAY_SIZE_RULES = [
+const VIRTUAL_DISPLAY_SIZE_RULES: readonly VirtualDisplaySizeRuleRow[] = Object.freeze([
   { evenInRange: false, withinArea: undefined, error: '虚拟扩展屏宽高必须为偶数且范围为 320–4096' },
   { evenInRange: true, withinArea: false, error: '虚拟扩展屏面积不能超过 8388608 像素' },
   { evenInRange: true, withinArea: true, error: null },
-] as const;
+]);
 
 export function validateVirtualDisplayDimensions(width: number, height: number): string | null {
   const isEvenInRange =
