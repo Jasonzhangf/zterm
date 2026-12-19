@@ -2251,4 +2251,75 @@ describe('remote window input delivery outcomes', () => {
     runtime.teardownTransport('session-2', 'cleanup');
     await targetsS2;
   });
+
+  it('pipelines consecutive key events on the same scope while keeping barriers serialized', () => {
+    const sendSocketPayload = vi.fn();
+    const runtime = createRemoteWindowMessageRuntime({ now: () => 500 });
+    const shared = { ws: makeSocket(), sendSocketPayload };
+
+    const seq1 = runtime.sendInputEvent('session-1', {
+      ...shared,
+      payload: {
+        streamId: 'stream-key',
+        targetId: 'target-key',
+        event: { kind: 'key', phase: 'down', key: 'a', code: 'KeyA' },
+      },
+    });
+    const seq2 = runtime.sendInputEvent('session-1', {
+      ...shared,
+      payload: {
+        streamId: 'stream-key',
+        targetId: 'target-key',
+        event: { kind: 'key', phase: 'up', key: 'a', code: 'KeyA' },
+      },
+    });
+    const seq3 = runtime.sendInputEvent('session-1', {
+      ...shared,
+      payload: {
+        streamId: 'stream-key',
+        targetId: 'target-key',
+        event: { kind: 'key', phase: 'down', key: 'b', code: 'KeyB' },
+      },
+    });
+    // All 3 key events dispatch immediately without waiting for each ACK.
+    expect(sendSocketPayload).toHaveBeenCalledTimes(3);
+
+    // Barrier event (pointer down) must wait until in-flight key events drain.
+    runtime.sendInputEvent('session-1', {
+      ...shared,
+      payload: {
+        streamId: 'stream-key',
+        targetId: 'target-key',
+        event: {
+          kind: 'pointer',
+          phase: 'down',
+          pointerId: 1,
+          button: 'left',
+          buttons: 1,
+          x: 10,
+          y: 20,
+          normalizedX: 0.1,
+          normalizedY: 0.2,
+        },
+      },
+    });
+    expect(sendSocketPayload).toHaveBeenCalledTimes(3);
+
+    for (const seq of [seq1, seq2, seq3]) {
+      runtime.dispatch({
+        type: 'remote-window-input-ack',
+        control: {
+          version: 1,
+          sequence: seq,
+          accepted: true,
+          retryable: false,
+          duplicate: false,
+          receivedAtMs: 501,
+        },
+        payload: { streamId: 'stream-key', targetId: 'target-key' },
+      } as any);
+    }
+    expect(sendSocketPayload).toHaveBeenCalledTimes(4);
+    expect(JSON.parse(sendSocketPayload.mock.calls[3]![2] as string).payload.event.kind).toBe('pointer');
+  });
 });

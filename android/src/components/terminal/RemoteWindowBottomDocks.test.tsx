@@ -501,7 +501,7 @@ describe('RemoteWindow four-corner dock access', () => {
     fireEvent.change(within(card).getByRole('textbox'), { target: { value: 'test' } });
     fireEvent.click(within(card).getByRole('button', { name: '发送' }));
     expect(sendInput.mock.calls.map(([, input]) => [input.event.phase, input.event.text]))
-      .toEqual([['down', 'test'], ['up', 'test']]);
+      .toEqual([['down', 'test']]);
     sendInput.mockClear();
     expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
     fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
@@ -568,8 +568,9 @@ describe('RemoteWindow four-corner dock access', () => {
     expect(rows.contains(quickBar)).toBe(true);
     expect(getComputedStyle(quickBar).flexDirection).toBe('column');
     expect(getComputedStyle(quickBar).overflowX).not.toBe('auto');
-    expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-row-1')).flexDirection).toBe('column');
-    expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-fixed-row-1')).flexWrap).toBe('wrap');
+    expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-row-1')).flexDirection).toBe('row');
+    expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-row-1')).flexWrap).toBe('wrap');
+    expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-fixed-row-1')).display).toBe('contents');
     fireEvent.click(within(toolsPanel).getByRole('button', { name: '工具' }));
     expect(screen.queryByTestId('remote-window-corner-panel-tools')).toBeNull();
     fireEvent.click(screen.getByTestId('remote-window-quickbar-toggle-pill'));
@@ -753,15 +754,15 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(screen.getByTestId('remote-window-standalone-input')).toBeTruthy();
     expect(screen.getByTestId('remote-window-direct-ime-toggle')).toBeTruthy();
 
-    // Workspace tools panel omits duplicate Settings ('更多') and orientation ('旋转') buttons.
+    // Workspace tools panel keeps Settings ('设置') entry and omits duplicate orientation ('旋转') button.
     rerender(<RemoteWindowBottomDocks {...props} openCorner="tools" onToggleOrientation={vi.fn()} />);
-    expect(screen.queryByTestId('remote-window-more-toggle')).toBeNull();
+    expect(screen.getByTestId('remote-window-more-toggle').textContent).toContain('设置');
     expect(screen.queryByTestId('remote-window-tools-orientation-toggle')).toBeNull();
     expect(screen.getByTestId('remote-window-tools-collapse-bar')).toBeTruthy();
 
-    // Standalone (non-workspace) tools panel keeps '更多' as its unique settings entry.
+    // Standalone (non-workspace) tools panel also keeps '设置'.
     rerender(<RemoteWindowBottomDocks {...props} workspace={false} openCorner="tools" onToggleOrientation={vi.fn()} />);
-    expect(screen.getByTestId('remote-window-more-toggle')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-more-toggle').textContent).toContain('设置');
   });
 
   it('keeps workspace drafts scoped and cancels a retry or delayed Enter across focus changes', () => {
@@ -778,10 +779,10 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     rerender(view(other));
     expect(input.value).toBe('');
     act(() => vi.advanceTimersByTime(3000));
-    expect(sendInput.mock.calls.map(([, payload]) => payload.event.phase)).toEqual(['down', 'up']);
+    expect(sendInput.mock.calls.map(([, payload]) => payload.event.phase)).toEqual(['down']);
     fireEvent.change(input, { target: { value: 'draft B' } });
     fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
-    const second = sendInput.mock.calls[2][1];
+    const second = sendInput.mock.calls[1][1];
     const ack = (sequence: string, targetId: string) => act(() => remoteWindowInputAckSignalChannel.publish({
       sequence, streamId: 'stream-1', targetId, duplicate: false,
     }));
@@ -793,8 +794,8 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     rerender(view(activeTarget));
     act(() => vi.advanceTimersByTime(3000));
     expect(sendInput.mock.calls.map(([, payload]) => [payload.targetId, payload.event.phase])).toEqual([
-      [activeTarget.streamTargetId, 'down'], [activeTarget.streamTargetId, 'up'],
-      [other.streamTargetId, 'down'], [other.streamTargetId, 'up'],
+      [activeTarget.streamTargetId, 'down'],
+      [other.streamTargetId, 'down'],
     ]);
     expect(input.value).toBe('draft A');
   });
@@ -826,7 +827,7 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
 
     vi.advanceTimersByTime(2600);
     // Retry #2 uses the EXACT same idempotency key
-    const retryPayload = vi.mocked(props2.sendInput).mock.calls[2]?.[1] as { requestId?: string };
+    const retryPayload = vi.mocked(props2.sendInput).mock.calls[1]?.[1] as { requestId?: string };
     expect(retryPayload.requestId).toBe(firstPayload.requestId);
     expect(window.localStorage.getItem('zterm:remote-window-active-draft:v1')).toBe('important unsent message');
 
@@ -874,7 +875,7 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
         onInputExpandedChange={vi.fn()}
       />,
     );
-    expect(sendInput).toHaveBeenCalledTimes(2);
+    expect(sendInput).toHaveBeenCalledTimes(1);
     const payload = sendInput.mock.calls[0]?.[1] as { streamId?: string; requestId?: string };
     expect(payload.streamId).toBe('stream-reconnected');
     expect(payload.requestId).toBeTruthy();
@@ -894,7 +895,7 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     const restored = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
     expect(restored.value).toBe('offline workspace draft');
     fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
-    const resendPayload = sendInput.mock.calls.at(-2)?.[1] as { requestId?: string };
+    const resendPayload = sendInput.mock.calls.at(-1)?.[1] as { requestId?: string };
 
     act(() => {
       remoteWindowInputAckSignalChannel.publish({

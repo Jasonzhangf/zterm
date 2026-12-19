@@ -12,7 +12,7 @@ use keymap::{flags_from_held_keys, is_modifier_keycode, post_modifier_flags_chan
 pub use ax_window::{
     close_app_window, ensure_text_input_focused, focus_app_window, focus_specific_window,
     frontmost_app_pid, frontmost_process_path, get_window_bounds, get_window_owner_name,
-    list_visible_app_windows, main_display_bounds, process_path_for_pid,
+    is_window_already_focused, list_visible_app_windows, main_display_bounds, process_path_for_pid,
     remember_clicked_input_box, resize_app_window, set_window_bounds,
     set_window_bounds_for_window, set_window_minimized, window_at_point,
 };
@@ -659,20 +659,17 @@ fn execute_event(
             if utf16.len() > 12 || has_non_ascii {
                 clear_held_modifiers(source, held_keys, auto_mods);
                 let already_transient = zterm_clipboard::is_transient_paste_active();
-                let prev_png = if already_transient {
+                // Never call read_png_base64() synchronously on the hot typing path;
+                // large image clipboard reads can stall typing for seconds.
+                let prev_text = if already_transient {
                     None
                 } else {
-                    zterm_clipboard::read_png_base64()
+                    zterm_clipboard::read_text().filter(|s| s.len() <= 64 * 1024)
                 };
-                let prev_text = if already_transient || prev_png.is_some() {
-                    None
-                } else {
-                    zterm_clipboard::read_text()
-                };
-                zterm_clipboard::begin_transient_paste_window(500);
+                zterm_clipboard::begin_transient_paste_window(400);
                 zterm_clipboard::write_text(unicode_str);
                 let injected_cc = zterm_clipboard::change_count();
-                std::thread::sleep(std::time::Duration::from_millis(20));
+                std::thread::sleep(std::time::Duration::from_millis(6));
                 post_modifier_flags_changed(source, 55, true, K_CG_EVENT_FLAG_MASK_COMMAND);
                 unsafe {
                     let ev_down = CGEventCreateKeyboardEvent(source, 9, true); // kVK_ANSI_V = 9
@@ -690,18 +687,14 @@ fn execute_event(
                     }
                 }
                 post_modifier_flags_changed(source, 55, false, 0);
-                std::thread::sleep(std::time::Duration::from_millis(25));
-                if prev_png.is_some() || prev_text.is_some() {
+                std::thread::sleep(std::time::Duration::from_millis(12));
+                if let Some(prev) = prev_text {
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_millis(350));
                         if zterm_clipboard::change_count() != injected_cc {
                             return;
                         }
-                        if let Some(png) = prev_png {
-                            let _ = zterm_clipboard::write_png_base64(&png);
-                        } else if let Some(prev) = prev_text {
-                            zterm_clipboard::write_text(&prev);
-                        }
+                        zterm_clipboard::write_text(&prev);
                     });
                 }
                 return;

@@ -1,17 +1,64 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RemoteWindowNetworkHud } from './RemoteWindowNetworkHud';
 
-afterEach(cleanup);
-it('labels received throughput separately from profile ceiling and shows actual decoded dimensions', () => {
-  const props = { transportLabel: 'Tailscale', streamStatusText: '已连接', targetBitrateBps: 12000000, onClose: vi.fn() };
-  const { rerender } = render(<RemoteWindowNetworkHud {...props} frameSize={{ width: 1920, height: 1080 }}
-    sample={{ sampledAtMs: 1000, receivedBitrateBps: 3250000 }} />);
-  expect(screen.getByText('接收：3.25 Mbps')).toBeTruthy();
-  expect(screen.getByText('上限：12.0 Mbps')).toBeTruthy();
-  expect(screen.getByText('解码：1920 × 1080')).toBeTruthy();
-  rerender(<RemoteWindowNetworkHud {...props} sample={null} frameSize={null} />);
-  expect(screen.getByText('接收：--')).toBeTruthy();
-  expect(screen.queryByText(/1920/)).toBeNull();
+describe('RemoteWindowNetworkHud quick controls', () => {
+  afterEach(() => cleanup());
+
+  it('switches quality tier, preference, transport route, and opens full settings', () => {
+    const onBitrateTierChange = vi.fn();
+    const onPreferenceChange = vi.fn();
+    const onUseAuto = vi.fn();
+    const onForceRelay = vi.fn();
+    const onUseWebSocket = vi.fn();
+    const onOpenSettings = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <RemoteWindowNetworkHud
+        transportLabel="直连 (LAN)"
+        streamStatusText="已连接"
+        sample={{ sampledAtMs: 1_000, receivedBitrateBps: 8_000_000, receivedPacketLossRatio: 0, framesPerSecond: 60, rttMs: 3 }}
+        frameSize={{ width: 1920, height: 1080 }}
+        targetBitrateBps={16_000_000}
+        preference="quality"
+        onPreferenceChange={onPreferenceChange}
+        bitrateTier="ok"
+        onBitrateTierChange={onBitrateTierChange}
+        networkRouteControls={{
+          resolvedPath: 'lan',
+          onUseAuto,
+          onForceRelay,
+          onUseWebSocket,
+        }}
+        onOpenSettings={onOpenSettings}
+        onClose={onClose}
+      />,
+    );
+
+    const hud = screen.getByTestId('remote-window-network-hud');
+    expect(hud.style.zIndex).toBe('142');
+    expect(screen.getByTestId('remote-window-network-hud-tier-good').getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(screen.getByTestId('remote-window-network-hud-tier-ultra-good'));
+    expect(onBitrateTierChange).toHaveBeenCalledWith('ultra-good');
+
+    fireEvent.click(screen.getByTestId('remote-window-network-hud-pref-smooth'));
+    expect(onPreferenceChange).toHaveBeenCalledWith('smooth');
+
+    fireEvent.click(screen.getByTestId('remote-window-network-hud-route-relay'));
+    expect(onForceRelay).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('remote-window-network-hud-route-ws'));
+    expect(onUseWebSocket).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('remote-window-network-hud-route-auto'));
+    expect(onUseAuto).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('remote-window-network-hud-open-settings'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
 });

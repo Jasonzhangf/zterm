@@ -101,7 +101,7 @@ fn should_refresh_window_focus(pid: i32, wid: u32) -> bool {
     });
     if let Ok(mut guard) = lock.lock() {
         let now = Instant::now();
-        if guard.0 == pid && guard.1 == wid && now.duration_since(guard.2) < Duration::from_millis(2000) {
+        if guard.0 == pid && guard.1 == wid && now.duration_since(guard.2) < Duration::from_millis(5000) {
             return false;
         }
         *guard = (pid, wid, now);
@@ -556,10 +556,15 @@ async fn dispatch_input(
                         let bypass_ax_probe = hardware_keycode.unwrap_or(false)
                             || zterm_input::is_pid_hardware_keycode_vm(target_pid);
                         if !bypass_ax_probe && text.as_ref().is_some_and(|t| !t.is_empty()) {
-                            let _ = tokio::task::spawn_blocking(move || {
-                                zterm_input::ensure_text_input_focused(target_pid, target_window_id);
-                            }).await;
-                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                            let refocused = tokio::task::spawn_blocking(move || {
+                                if zterm_input::is_window_already_focused(target_pid, target_window_id) {
+                                    return false;
+                                }
+                                zterm_input::ensure_text_input_focused(target_pid, target_window_id)
+                            }).await.unwrap_or(false);
+                            if refocused {
+                                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                            }
                         } else {
                             let _ = tokio::task::spawn_blocking(move || {
                                 zterm_input::focus_specific_window(target_pid, target_window_id);
@@ -753,9 +758,13 @@ async fn dispatch_input(
             }
         }
         #[cfg(any(target_os = "macos", target_os = "windows"))]
-        if atlas.is_some() || should_probe_ime_box {
-            // Wait until the pointer event finishes posting before starting the
-            // host IME focus probe window.
+        let needs_ordered_sync = should_probe_ime_box
+            || (atlas.is_some() && !matches!(event, zterm_protocol::RemoteWindowInputEvent::Key { .. }));
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        if needs_ordered_sync {
+            // Wait until pointer/focus events finish posting before starting the
+            // host IME focus probe window; ordinary key/text events enqueue straight
+            // into the FIFO input worker so they ACK without blocking behind clipboard sleeps.
             let (done, applied) = tokio::sync::oneshot::channel();
             state.input.inject_ordered(event, move || { let _ = done.send(()); });
             if applied.await.is_err() { return false; }

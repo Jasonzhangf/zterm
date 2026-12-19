@@ -409,8 +409,8 @@ describe('RemoteWindowOverlay', () => {
         if (keyboard === 'composer') expect(window.localStorage.getItem('zterm:remote-window-active-draft:v1')).toBe('zterm synthetic 482');
         return;
       }
-      // The reliable lane writes one event and waits for its ACK before key-up.
-      expect(wire).toHaveLength(1);
+      // Key events pipeline down+up immediately; standalone text sends a single down event.
+      expect(wire).toHaveLength(keyboard === 'composer' ? 1 : 2);
       const messages = wire.map((frame) => {
         expect(frame.type).toBe('mux-target-message');
         expect(frame.payload.message.type).toBe('remote-window-input');
@@ -420,15 +420,23 @@ describe('RemoteWindowOverlay', () => {
       expect(messages[0].payload.event).toMatchObject(keyboard === 'composer'
         ? { kind: 'key', text: 'zterm synthetic 482' }
         : { kind: 'key', key: 'q', phase: 'down' });
+      if (keyboard !== 'composer') {
+        expect(messages[1].payload.event).toMatchObject({ kind: 'key', key: 'q', phase: 'up' });
+      }
       if (failure === 'accepted') {
         act(() => runtime.dispatch({
           type: 'remote-window-input-ack',
           control: { version: 1, sequence: messages[0].control.sequence, accepted: true, retryable: false, duplicate: false, receivedAtMs: 1 },
           payload: { streamId: messages[0].payload.streamId, targetId: 'display:1' },
         }));
+        if (keyboard !== 'composer') {
+          act(() => runtime.dispatch({
+            type: 'remote-window-input-ack',
+            control: { version: 1, sequence: messages[1].control.sequence, accepted: true, retryable: false, duplicate: false, receivedAtMs: 2 },
+            payload: { streamId: messages[1].payload.streamId, targetId: 'display:1' },
+          }));
+        }
         expect(screen.queryByRole('alert')).toBeNull();
-        expect(wire).toHaveLength(2);
-        expect(wire[1].payload.message.payload).toMatchObject({ streamId: messages[0].payload.streamId, targetId: 'display:1' });
         if (keyboard === 'composer') expect(window.localStorage.getItem('zterm:remote-window-active-draft:v1')).toBeNull();
         return;
       }
@@ -6429,7 +6437,7 @@ describe('RemoteWindowOverlay', () => {
       const input = screen.getByTestId('remote-window-standalone-input');
       fireEvent.change(input, { target: { value: 'hold' } });
       fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
-      expect(sendInput.mock.calls.map(([, payload]) => payload.event.phase)).toEqual(['down', 'up']);
+      expect(sendInput.mock.calls.map(([, payload]) => payload.event.phase)).toEqual(['down']);
       sendInput.mockClear();
       rerender(view(true));
       fireEvent.keyDown(screen.getByTestId('remote-window-video-surface'), { key: 'x', code: 'KeyX' });

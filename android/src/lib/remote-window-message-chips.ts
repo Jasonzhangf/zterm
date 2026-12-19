@@ -39,10 +39,27 @@ export const REMOTE_WINDOW_STREAM_CLOSE_REQUEST_TIMEOUT_MS = 30_000;
 export const REMOTE_WINDOW_STREAM_QUALITY_REQUEST_TIMEOUT_MS = 45_000;
 
 export const REMOTE_WINDOW_INPUT_RELIABLE_MAX_ATTEMPTS = 2;
-export const REMOTE_WINDOW_INPUT_RELIABLE_ACK_TIMEOUT_MS = 8_000;
+export const REMOTE_WINDOW_INPUT_RELIABLE_ACK_TIMEOUT_MS = 2_000;
+export const REMOTE_WINDOW_INPUT_MAX_PIPELINED_KEYS = 16;
 export const REMOTE_WINDOW_INPUT_ACTION_DEADLINE_MS =
   REMOTE_WINDOW_INPUT_RELIABLE_ACK_TIMEOUT_MS * REMOTE_WINDOW_INPUT_RELIABLE_MAX_ATTEMPTS;
 export const REMOTE_WINDOW_INPUT_SMOOTH_FLUSH_INTERVAL_MS = Math.ceil(1_000 / 45);
+
+export function canPipelineReliableInput(options: {
+  readonly inFlightKinds: readonly string[];
+  readonly nextKind: string;
+  readonly sameScope: boolean;
+  readonly maxPipelinedKeys?: number;
+}): boolean {
+  const limit = options.maxPipelinedKeys ?? REMOTE_WINDOW_INPUT_MAX_PIPELINED_KEYS;
+  return (
+    options.inFlightKinds.length > 0
+    && options.inFlightKinds.length < limit
+    && options.sameScope
+    && options.nextKind === 'key'
+    && options.inFlightKinds.every((kind) => kind === 'key')
+  );
+}
 
 export type RemoteWindowRpcKind =
   | 'targets'

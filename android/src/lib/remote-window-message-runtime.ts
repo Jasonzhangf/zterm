@@ -35,6 +35,7 @@ import {
   REMOTE_WINDOW_INPUT_ACTION_DEADLINE_MS,
   REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS,
   REMOTE_WINDOW_INPUT_ENQUEUE_COLD_SLOT,
+  REMOTE_WINDOW_INPUT_MAX_PIPELINED_KEYS,
   REMOTE_WINDOW_INPUT_PERMISSION_DENIED,
   REMOTE_WINDOW_INPUT_RELIABLE_ACK_TIMEOUT_MS,
   REMOTE_WINDOW_INPUT_RELIABLE_MAX_ATTEMPTS,
@@ -50,6 +51,7 @@ import {
   REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS,
   REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE,
   buildRemoteWindowError,
+  canPipelineReliableInput,
   isRemoteWindowStreamCleanupReleased,
   projectRemoteWindowCleanupResult,
   verifyWorkspacePreparationDecisionAck,
@@ -217,8 +219,8 @@ export function createRemoteWindowMessageRuntime(input?: {
 
   const pendingContinuousInput = new Map<string, PendingRemoteWindowContinuousInput>();
   const reliableInputQueue: PendingRemoteWindowReliableInput[] = [];
-  let reliableInputInFlight: PendingRemoteWindowReliableInput | null = null;
-  let reliableInputAckTimer: number | null = null;
+  const reliableInputInFlightList: PendingRemoteWindowReliableInput[] = [];
+  const reliableInputAckTimers = new Map<string, number>();
   let continuousFlushTimer: number | null = null;
   let nextInputSequence = 1;
   const subscribers = new Set<RemoteWindowMessageSubscriber>();
@@ -277,11 +279,19 @@ export function createRemoteWindowMessageRuntime(input?: {
     sendClientMessage(pending.sessionId, pending.ws, pending.sendSocketPayload, message);
   };
 
-  const clearReliableInputAckTimer = () => {
-    if (reliableInputAckTimer !== null) {
-      clearTimeoutFn(reliableInputAckTimer);
-      reliableInputAckTimer = null;
+  const clearReliableInputAckTimer = (sequence: string) => {
+    const timer = reliableInputAckTimers.get(sequence);
+    if (timer !== undefined) {
+      clearTimeoutFn(timer);
+      reliableInputAckTimers.delete(sequence);
     }
+  };
+
+  const clearAllReliableInputAckTimers = () => {
+    for (const timer of reliableInputAckTimers.values()) {
+      clearTimeoutFn(timer);
+    }
+    reliableInputAckTimers.clear();
   };
 
   const settleReliableInput = (
@@ -294,14 +304,14 @@ export function createRemoteWindowMessageRuntime(input?: {
     },
   ) => {
     const queuedIndex = reliableInputQueue.indexOf(pending);
-    const wasInFlight = reliableInputInFlight === pending;
-    if (queuedIndex === -1 && !wasInFlight) return false;
+    const inFlightIndex = reliableInputInFlightList.indexOf(pending);
+    if (queuedIndex === -1 && inFlightIndex === -1) return false;
     if (queuedIndex !== -1) {
       reliableInputQueue.splice(queuedIndex, 1);
     }
-    if (wasInFlight) {
-      clearReliableInputAckTimer();
-      reliableInputInFlight = null;
+    if (inFlightIndex !== -1) {
+      clearReliableInputAckTimer(pending.control.sequence);
+      reliableInputInFlightList.splice(inFlightIndex, 1);
     }
     notifyInputOutcomeSubscribers({
       sequence: pending.control.sequence,
@@ -343,16 +353,17 @@ export function createRemoteWindowMessageRuntime(input?: {
       pumpReliableInput();
       return;
     }
-    if (reliableInputInFlight === pending) {
+    if (reliableInputInFlightList.includes(pending)) {
       armReliableInputAckTimeout(pending);
     }
   };
 
   const armReliableInputAckTimeout = (pending: PendingRemoteWindowReliableInput) => {
-    clearReliableInputAckTimer();
-    reliableInputAckTimer = setTimeoutFn(() => {
-      reliableInputAckTimer = null;
-      if (reliableInputInFlight !== pending) return;
+    const seq = pending.control.sequence;
+    clearReliableInputAckTimer(seq);
+    const timer = setTimeoutFn(() => {
+      reliableInputAckTimers.delete(seq);
+      if (!reliableInputInFlightList.includes(pending)) return;
       if (pending.control.attempt < REMOTE_WINDOW_INPUT_RELIABLE_MAX_ATTEMPTS) {
         retryReliableInput(pending);
         return;
@@ -368,6 +379,7 @@ export function createRemoteWindowMessageRuntime(input?: {
       });
       pumpReliableInput();
     }, REMOTE_WINDOW_INPUT_RELIABLE_ACK_TIMEOUT_MS) as unknown as number;
+    reliableInputAckTimers.set(seq, timer);
   };
 
   const clearContinuousFlushTimer = () => {
@@ -394,16 +406,33 @@ export function createRemoteWindowMessageRuntime(input?: {
   };
 
   const pumpReliableInput = (immediateSequence?: string) => {
-    if (reliableInputInFlight) return;
-    const next = reliableInputQueue.shift();
-    if (!next) {
-      flushContinuousInput();
+    if (reliableInputQueue.length === 0) {
+      if (reliableInputInFlightList.length === 0) {
+        flushContinuousInput();
+      }
       return;
     }
-    reliableInputInFlight = next;
-    flushContinuousInput(true);
-    if (reliableInputInFlight === next) {
-      sendReliableInput(next, immediateSequence);
+    while (reliableInputQueue.length > 0) {
+      const head = reliableInputQueue[0]!;
+      const canDispatch = reliableInputInFlightList.length === 0
+        || canPipelineReliableInput({
+          inFlightKinds: reliableInputInFlightList.map((item) => item.payload.event.kind),
+          nextKind: head.payload.event.kind,
+          sameScope: reliableInputInFlightList.every(
+            (item) =>
+              item.sessionId === head.sessionId
+              && item.payload.streamId === head.payload.streamId
+              && item.payload.targetId === head.payload.targetId,
+          ),
+          maxPipelinedKeys: REMOTE_WINDOW_INPUT_MAX_PIPELINED_KEYS,
+        });
+      if (!canDispatch) return;
+      const next = reliableInputQueue.shift()!;
+      reliableInputInFlightList.push(next);
+      flushContinuousInput(true);
+      if (reliableInputInFlightList.includes(next)) {
+        sendReliableInput(next, immediateSequence);
+      }
     }
   };
 
@@ -456,7 +485,9 @@ export function createRemoteWindowMessageRuntime(input?: {
     message: Extract<RemoteWindowControlMessage, { type: 'remote-window-input-ack' }>,
   ) => {
     const control = message.control;
-    const inFlight = reliableInputInFlight;
+    const inFlight = reliableInputInFlightList.find((item) => item.control.sequence === control.sequence)
+      ?? reliableInputInFlightList[0]
+      ?? null;
     const ackAction = REMOTE_WINDOW_INPUT_ACK_CHIPS.run(REMOTE_WINDOW_INPUT_ACK_COLD_SLOT, {
       inFlight: inFlight
         ? {
@@ -483,7 +514,7 @@ export function createRemoteWindowMessageRuntime(input?: {
     if (ackAction === 'reject-mismatched-payload' || !inFlight) {
       return false;
     }
-    clearReliableInputAckTimer();
+    clearReliableInputAckTimer(inFlight.control.sequence);
     if (ackAction === 'retry-reliable-input') {
       retryReliableInput(inFlight);
       return true;
@@ -518,9 +549,7 @@ export function createRemoteWindowMessageRuntime(input?: {
     matches: (pending: PendingRemoteWindowReliableInput) => boolean,
   ) => {
     [...reliableInputQueue].filter(matches).forEach((pending) => settleReliableInputAsCancelled(pending));
-    if (reliableInputInFlight && matches(reliableInputInFlight)) {
-      settleReliableInputAsCancelled(reliableInputInFlight);
-    }
+    [...reliableInputInFlightList].filter(matches).forEach((pending) => settleReliableInputAsCancelled(pending));
     for (const [key, pending] of pendingContinuousInput) {
       if (matches(pending)) {
         pendingContinuousInput.delete(key);
@@ -1334,14 +1363,12 @@ export function createRemoteWindowMessageRuntime(input?: {
     dispose(reason = 'Session provider disposed before remote window request completed') {
       rpcTable.rejectAll(reason);
       [...reliableInputQueue].forEach((pending) => settleReliableInputAsCancelled(pending));
-      if (reliableInputInFlight) {
-        settleReliableInputAsCancelled(reliableInputInFlight);
-      }
+      [...reliableInputInFlightList].forEach((pending) => settleReliableInputAsCancelled(pending));
       clearContinuousFlushTimer();
       pendingContinuousInput.clear();
-      clearReliableInputAckTimer();
+      clearAllReliableInputAckTimers();
       reliableInputQueue.splice(0);
-      reliableInputInFlight = null;
+      reliableInputInFlightList.splice(0);
       subscribers.clear();
       inputOutcomeSubscribers.clear();
     },

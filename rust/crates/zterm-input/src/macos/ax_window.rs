@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
 use super::ffi::*;
@@ -828,65 +828,6 @@ unsafe fn post_click_at(x: f64, y: f64) {
     }
 }
 
-unsafe fn find_primary_input_box_center(app: *mut c_void) -> Option<(f64, f64)> {
-    let attr_focused_win = cf_str(b"AXFocusedWindow\0");
-    let mut win_val: *const c_void = std::ptr::null();
-    let got_win = !attr_focused_win.is_null()
-        && AXUIElementCopyAttributeValue(app, attr_focused_win, &mut win_val) == 0
-        && !win_val.is_null();
-    if !attr_focused_win.is_null() {
-        CFRelease(attr_focused_win);
-    }
-    if !got_win {
-        return None;
-    }
-    let attr_children = cf_str(b"AXChildren\0");
-    let mut queue: VecDeque<(*mut c_void, u8)> = VecDeque::new();
-    queue.push_back((win_val as *mut c_void, 0));
-    let mut visited = 0usize;
-    let mut best: Option<(f64, f64, f64)> = None; // (score, cx, cy)
-    while let Some((node, depth)) = queue.pop_front() {
-        visited += 1;
-        if visited <= 260 {
-            if let Some(role) = ax_copy_string_attr(node, b"AXRole\0") {
-                if matches!(role.as_str(), "AXTextArea" | "AXTextField" | "AXComboBox") {
-                    if let Some((x, y, w, h)) = ax_element_rect(node) {
-                        if w >= 120.0 && h >= 18.0 {
-                            // Prefer AXTextArea and lower-in-window composers (chat/prompt inputs).
-                            let role_bonus = if role == "AXTextArea" { 2000.0 } else { 500.0 };
-                            let score = role_bonus + y + (w * 0.25);
-                            if best.map_or(true, |(bs, _, _)| score > bs) {
-                                best = Some((score, x + w * 0.5, y + h * 0.5));
-                            }
-                        }
-                    }
-                }
-            }
-            if depth < 12 && !attr_children.is_null() {
-                let mut children_val: *const c_void = std::ptr::null();
-                if AXUIElementCopyAttributeValue(node, attr_children, &mut children_val) == 0
-                    && !children_val.is_null()
-                {
-                    let count = CFArrayGetCount(children_val).min(48);
-                    for i in 0..count {
-                        let child = CFArrayGetValueAtIndex(children_val, i);
-                        if !child.is_null() {
-                            CFRetain(child);
-                            queue.push_back((child as *mut c_void, depth + 1));
-                        }
-                    }
-                    CFRelease(children_val);
-                }
-            }
-        }
-        CFRelease(node as *const c_void);
-    }
-    if !attr_children.is_null() {
-        CFRelease(attr_children);
-    }
-    best.map(|(_, cx, cy)| (cx, cy))
-}
-
 // Container roles where CopyElementAtPosition can return an opaque wrapper
 // (e.g. Electron / Chromium / Qt) even though the click actually landed inside
 // the active AXFocusedUIElement editor bounding box.
@@ -1038,9 +979,52 @@ pub fn frontmost_process_path() -> Option<String> {
     process_path_for_pid(pid)
 }
 
+pub fn is_window_already_focused(pid: i32, window_id: u32) -> bool {
+    if pid <= 0 {
+        return false;
+    }
+    unsafe {
+        let front = frontmost_focused_pid();
+        if front != Some(pid) {
+            return false;
+        }
+        if window_id == 0 {
+            return true;
+        }
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return false;
+        }
+        let _ = AXUIElementSetMessagingTimeout(app, 0.05);
+        let attr_focused_win = cf_str(b"AXFocusedWindow\0");
+        let focused = already_focused(pid, window_id, front, || {
+            let mut win = std::ptr::null();
+            if attr_focused_win.is_null()
+                || AXUIElementCopyAttributeValue(app, attr_focused_win, &mut win) != 0
+                || win.is_null()
+            {
+                return None;
+            }
+            let id = ax_element_window_id(win);
+            CFRelease(win);
+            id
+        });
+        if !attr_focused_win.is_null() {
+            CFRelease(attr_focused_win);
+        }
+        CFRelease(app as *const c_void);
+        focused
+    }
+}
+
 pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
     if pid <= 0 {
         return false;
+    }
+    // Fast-path: when the target window is already frontmost, skip extra AX focus IPC
+    // so live typing never stalls waiting on Accessibility queries.
+    if is_window_already_focused(pid, window_id) {
+        return true;
     }
     let _ = focus_specific_window(pid, window_id);
     unsafe {
@@ -1048,7 +1032,7 @@ pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
         if app.is_null() {
             return false;
         }
-        let _ = AXUIElementSetMessagingTimeout(app, 0.25);
+        let _ = AXUIElementSetMessagingTimeout(app, 0.05);
         let attr_focused = cf_str(b"AXFocusedUIElement\0");
         let mut focused_el: *const c_void = std::ptr::null();
         let already_in_input = !attr_focused.is_null()
@@ -1069,13 +1053,14 @@ pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
         if !attr_focused.is_null() {
             CFRelease(attr_focused);
         }
+        CFRelease(app as *const c_void);
         if already_in_input {
-            CFRelease(app as *const c_void);
             return true;
         }
 
-        // Not currently in an input box: try remembered input box first, then primary AXTextArea.
-        let remembered_pt = if window_id > 0 {
+        // Only retry the remembered input box coordinate; never run a 260-node AX-tree BFS
+        // walk on the live typing path because Electron/Chromium apps can stall it for seconds.
+        let target_pt = if window_id > 0 {
             remembered_input_map()
                 .lock()
                 .ok()
@@ -1086,18 +1071,10 @@ pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
         } else {
             None
         };
-        let target_pt = remembered_pt.or_else(|| {
-            let found = find_primary_input_box_center(app);
-            if let Some((cx, cy)) = found {
-                store_remembered_input_from_screen_pt(pid, window_id, cx, cy);
-            }
-            found
-        });
-        CFRelease(app as *const c_void);
 
         if let Some((cx, cy)) = target_pt {
             post_click_at(cx, cy);
-            std::thread::sleep(std::time::Duration::from_millis(35));
+            std::thread::sleep(std::time::Duration::from_millis(20));
             return true;
         }
         false

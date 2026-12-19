@@ -5,7 +5,9 @@ import {
   writeSharedNetworkHudOpen,
 } from '@zterm/shared';
 import { AmbientButton } from '../ambient';
-import type { RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
+import type { RemoteWindowVideoPreference } from '../../lib/types';
+import type { RemoteWindowBitrateTier, RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
+import type { RemoteWindowNetworkRouteControls } from './RemoteWindowMorePanel';
 
 export function useRemoteWindowNetworkHud(): [boolean, (open: boolean) => void] {
   const [open, setOpenState] = useState<boolean>(() => readSharedNetworkHudOpen());
@@ -23,8 +25,40 @@ export interface RemoteWindowNetworkHudProps {
   sample: RemoteWindowVideoStatsSample | null;
   frameSize?: { width: number; height: number } | null;
   targetBitrateBps: number | null;
+  preference?: RemoteWindowVideoPreference;
+  onPreferenceChange?: (next: RemoteWindowVideoPreference) => void;
+  bitrateTier?: RemoteWindowBitrateTier;
+  onBitrateTierChange?: (next: RemoteWindowBitrateTier) => void;
+  networkRouteControls?: RemoteWindowNetworkRouteControls;
+  onOpenSettings?: () => void;
   onClose: () => void;
 }
+
+const HUD_TIER_OPTIONS: readonly { readonly id: RemoteWindowBitrateTier; readonly label: string }[] = [
+  { id: 'ultra-good', label: '高清' },
+  { id: 'good', label: '均衡' },
+  { id: 'smooth', label: '流畅' },
+];
+
+const HUD_PREF_OPTIONS: readonly { readonly id: RemoteWindowVideoPreference; readonly label: string }[] = [
+  { id: 'quality', label: '清晰优先' },
+  { id: 'smooth', label: '流畅优先' },
+];
+
+const hudPillStyle = (active: boolean) => ({
+  flex: '1 1 0',
+  minWidth: 0,
+  minHeight: 30,
+  height: 30,
+  padding: '0 8px',
+  borderRadius: 8,
+  fontSize: 11,
+  fontWeight: 650,
+  whiteSpace: 'nowrap' as const,
+  border: active ? '1px solid transparent' : '1px solid var(--zterm-panel-border)',
+  background: active ? 'var(--zterm-settings-accent)' : 'var(--zterm-panel-surface)',
+  color: active ? 'var(--zterm-settings-accent-text)' : 'var(--zterm-panel-text)',
+});
 
 export function RemoteWindowNetworkHud({
   transportLabel,
@@ -32,6 +66,12 @@ export function RemoteWindowNetworkHud({
   sample,
   frameSize,
   targetBitrateBps,
+  preference,
+  onPreferenceChange,
+  bitrateTier,
+  onBitrateTierChange,
+  networkRouteControls,
+  onOpenSettings,
   onClose,
 }: RemoteWindowNetworkHudProps) {
   const downlinkMbps = typeof sample?.receivedBitrateBps === 'number' && Number.isFinite(sample.receivedBitrateBps)
@@ -49,6 +89,8 @@ export function RemoteWindowNetworkHud({
   const rtt = typeof sample?.rttMs === 'number' && Number.isFinite(sample.rttMs)
     ? `${Math.round(sample.rttMs)} ms`
     : '--';
+  const hasQuickControls = Boolean(onBitrateTierChange || onPreferenceChange || networkRouteControls || onOpenSettings);
+  const resolvedPath = networkRouteControls?.resolvedPath ?? '';
 
   return (
     <div
@@ -59,30 +101,30 @@ export function RemoteWindowNetworkHud({
         position: 'absolute',
         top: 62,
         right: 12,
-        zIndex: 135,
+        zIndex: 142,
         boxSizing: 'border-box',
-        width: 'min(236px, calc(100% - 24px))',
+        width: 'min(272px, calc(100% - 24px))',
         maxHeight: 'calc(100% - 68px)',
         overflow: 'auto',
         overflowWrap: 'anywhere',
-        padding: '8px 10px',
-        borderRadius: 10,
+        padding: '10px 12px',
+        borderRadius: 12,
         border: '1px solid var(--zterm-panel-border)',
         background: 'var(--zterm-panel-bg)',
         color: 'var(--zterm-panel-text)',
         fontSize: 12,
         lineHeight: 1.5,
-        boxShadow: '0 6px 18px rgba(0, 0, 0, 0.4)',
+        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
-        <span style={{ fontWeight: 600, color: 'var(--zterm-settings-accent)' }}>{transportLabel || '连接监控'}</span>
+        <span style={{ fontWeight: 700, color: 'var(--zterm-settings-accent)' }}>{transportLabel || '连接监控'}</span>
         <AmbientButton
           type="button"
           data-testid="remote-window-network-hud-close"
           aria-label="关闭网络状态浮窗"
           onClick={onClose}
-          style={{ minWidth: 36, height: 36, padding: '0 4px', fontSize: 18 }}
+          style={{ minWidth: 32, height: 32, padding: '0 4px', fontSize: 18, borderRadius: 8 }}
         >
           ×
         </AmbientButton>
@@ -92,6 +134,126 @@ export function RemoteWindowNetworkHud({
       <div>上限：{targetMbps}</div>
       {frameSize && <div>解码：{frameSize.width} × {frameSize.height}</div>}
       <div>丢包：{lossPct} · {fps} · RTT {rtt}</div>
+      {hasQuickControls ? (
+        <div
+          data-testid="remote-window-network-hud-quick-controls"
+          style={{
+            marginTop: 8,
+            paddingTop: 8,
+            borderTop: '1px solid color-mix(in srgb, var(--zterm-panel-border) 75%, transparent)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          {onBitrateTierChange ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11, fontWeight: 650, color: 'var(--zterm-panel-muted)' }}>画质倾向</span>
+              <div style={{ display: 'flex', gap: 4 }}>
+                {HUD_TIER_OPTIONS.map((opt) => {
+                  const active = opt.id === 'good'
+                    ? (bitrateTier === 'good' || bitrateTier === 'ok')
+                    : bitrateTier === opt.id;
+                  return (
+                    <AmbientButton
+                      key={opt.id}
+                      type="button"
+                      data-testid={`remote-window-network-hud-tier-${opt.id}`}
+                      aria-pressed={active}
+                      onClick={() => onBitrateTierChange(opt.id)}
+                      style={hudPillStyle(active)}
+                    >
+                      {opt.label}
+                    </AmbientButton>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+          {onPreferenceChange ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11, fontWeight: 650, color: 'var(--zterm-panel-muted)' }}>串流偏好</span>
+              <div style={{ display: 'flex', gap: 4 }}>
+                {HUD_PREF_OPTIONS.map((opt) => {
+                  const active = preference === opt.id;
+                  return (
+                    <AmbientButton
+                      key={opt.id}
+                      type="button"
+                      data-testid={`remote-window-network-hud-pref-${opt.id}`}
+                      aria-pressed={active}
+                      onClick={() => onPreferenceChange(opt.id)}
+                      style={hudPillStyle(active)}
+                    >
+                      {opt.label}
+                    </AmbientButton>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+          {networkRouteControls && (networkRouteControls.onUseAuto || networkRouteControls.onForceRelay || networkRouteControls.onUseWebSocket) ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11, fontWeight: 650, color: 'var(--zterm-panel-muted)' }}>传输链路</span>
+              <div style={{ display: 'flex', gap: 4 }}>
+                {networkRouteControls.onUseAuto ? (
+                  <AmbientButton
+                    type="button"
+                    data-testid="remote-window-network-hud-route-auto"
+                    aria-pressed={resolvedPath === 'auto' || resolvedPath === 'lan' || resolvedPath === 'direct' || resolvedPath === ''}
+                    onClick={networkRouteControls.onUseAuto}
+                    style={hudPillStyle(resolvedPath === 'auto' || resolvedPath === 'lan' || resolvedPath === 'direct' || resolvedPath === '')}
+                  >
+                    自动
+                  </AmbientButton>
+                ) : null}
+                {networkRouteControls.onForceRelay ? (
+                  <AmbientButton
+                    type="button"
+                    data-testid="remote-window-network-hud-route-relay"
+                    aria-pressed={resolvedPath === 'relay'}
+                    onClick={networkRouteControls.onForceRelay}
+                    style={hudPillStyle(resolvedPath === 'relay')}
+                  >
+                    中继
+                  </AmbientButton>
+                ) : null}
+                {networkRouteControls.onUseWebSocket ? (
+                  <AmbientButton
+                    type="button"
+                    data-testid="remote-window-network-hud-route-ws"
+                    aria-pressed={resolvedPath === 'ws' || resolvedPath === 'websocket'}
+                    onClick={networkRouteControls.onUseWebSocket}
+                    style={hudPillStyle(resolvedPath === 'ws' || resolvedPath === 'websocket')}
+                  >
+                    WS
+                  </AmbientButton>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+          {onOpenSettings ? (
+            <AmbientButton
+              type="button"
+              data-testid="remote-window-network-hud-open-settings"
+              onClick={() => {
+                onClose();
+                onOpenSettings();
+              }}
+              style={{
+                width: '100%',
+                minHeight: 32,
+                height: 32,
+                borderRadius: 8,
+                fontSize: 12,
+                fontWeight: 650,
+              }}
+            >
+              更多网络与画质设置
+            </AmbientButton>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
