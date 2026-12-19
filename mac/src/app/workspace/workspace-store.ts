@@ -10,11 +10,9 @@ import {
   resizeSplitTreeNode,
   splitTreePane,
   type SplitTreeDirection,
-  type SplitTreeLeafNode,
   type SplitTreePane,
   type SplitTreeNode,
   type SplitTreePlacement,
-  type SplitTreeSplitNode,
   moveTabBetweenPanes,
   normalizePaneSizes,
   removePaneFromWorkspace,
@@ -827,55 +825,15 @@ export function createMemoryMacWorkspaceStorage(initial?: Record<string, string>
 }
 
 /**
- * Reconstruct a SplitTreeWorkspace view by hydrating every leaf with the
- * matching MacPaneRecord payload (tabs + activeTabId). The pane tree keeps
- * structure while tabs live in the leaf payload.
+ * Reconstruct a hydrated pane tree by resolving every leaf from the
+ * authoritative `panes[]` payload (tabs + activeTabId).
  */
-function hydrateWorkspaceFromTree(
-  tree: MacPaneTreeNode,
-  panes: MacPaneRecord[],
-): SplitTreeNode<MacTabRecord> {
-  const paneById = new Map(panes.map((pane) => [pane.id, pane]));
-  function walk(node: MacPaneTreeNode): SplitTreeNode<MacTabRecord> {
-    if (node.type === 'leaf') {
-      const payload = paneById.get(node.pane.id);
-      if (!payload) {
-        throw new MacWorkspaceStoreInvalidRecordError(
-          `Mac workspace record: tree leaf pane ${node.pane.id} is missing from panes`,
-        );
-      }
-      return {
-        id: node.id,
-        type: 'leaf',
-        pane: {
-          id: payload.id,
-          tabs: payload.tabs,
-          activeTabId: payload.activeTabId,
-        },
-      } as SplitTreeLeafNode<MacTabRecord>;
-    }
-    return {
-      id: node.id,
-      type: 'split',
-      direction: node.direction,
-      ratio: node.ratio,
-      first: walk(node.first),
-      second: walk(node.second),
-    } as SplitTreeSplitNode<MacTabRecord>;
-  }
-  return walk(tree);
-}
-
-/**
- * Strip leaf tab payloads and keep only pane ids. The split tree is then
- * paired with the next panes[] payload as authoritative tab source.
- */
-function materializeTree(
-  tree: SplitTreeNode<MacTabRecord>,
+function resolveHydratedPaneTree(
+  tree: MacPaneTreeNode | SplitTreeNode<MacTabRecord>,
   panes: MacPaneRecord[],
 ): MacPaneTreeNode {
   const paneById = new Map(panes.map((pane) => [pane.id, pane]));
-  function walk(node: SplitTreeNode<MacTabRecord>): MacPaneTreeNode {
+  function walk(node: MacPaneTreeNode | SplitTreeNode<MacTabRecord>): MacPaneTreeNode {
     if (node.type === 'leaf') {
       const payload = paneById.get(node.pane.id);
       if (!payload) {
@@ -903,4 +861,21 @@ function materializeTree(
     };
   }
   return walk(tree);
+}
+
+function hydrateWorkspaceFromTree(
+  tree: MacPaneTreeNode,
+  panes: MacPaneRecord[],
+): SplitTreeNode<MacTabRecord> {
+  return resolveHydratedPaneTree(tree, panes) as SplitTreeNode<MacTabRecord>;
+}
+
+/**
+ * Strip leaf tab payloads and pair split structure with the authoritative panes[] payload.
+ */
+function materializeTree(
+  tree: SplitTreeNode<MacTabRecord>,
+  panes: MacPaneRecord[],
+): MacPaneTreeNode {
+  return resolveHydratedPaneTree(tree, panes);
 }

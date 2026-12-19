@@ -16,7 +16,6 @@ import {
 } from '@zterm/shared';
 import type {
   DesktopPresentationArrangement,
-  SyncedLayoutSyncStatus,
   SyncedWindowGroup,
 } from '@zterm/shared/workspace/synced-layout';
 import { MinimalIcon } from '../../components/MinimalIcon';
@@ -30,6 +29,15 @@ import type {
   MacStartupRestoreMode,
 } from './layout-profile-operator';
 import { getMacProfileSyncStatus } from './layout-sync-operator';
+import {
+  MAC_SETTINGS_FILE_HUB_VIEW_CHIPS,
+  MAC_SETTINGS_FILE_HUB_VIEW_TABLE,
+  MAC_SETTINGS_PROFILE_SYNC_VIEW_CHIPS,
+  MAC_SETTINGS_PROFILE_SYNC_VIEW_TABLE,
+  MAC_SETTINGS_RESTORE_MODE_OPTIONS,
+  MAC_SETTINGS_THEME_OPTIONS,
+  resolveSyncStatusLabel,
+} from '../../operators/mac-settings-menu-chips';
 
 export interface MacLayoutSyncConflictPrompt {
   readonly kind: 'upload' | 'download';
@@ -40,14 +48,77 @@ export interface MacLayoutSyncConflictPrompt {
   readonly onCancel: () => void;
 }
 
-const SYNC_STATUS_LABELS: Record<SyncedLayoutSyncStatus, string> = {
-  'local-only': '仅本地',
-  synced: '已同步',
-  'ahead-local': '本地较新',
-  'behind-cloud': '云端较新',
-  diverged: '冲突',
-  'cloud-deleted': '云端已删',
+const SECTION_STYLE = {
+  display: 'flex' as const,
+  flexDirection: 'column' as const,
+  gap: 8,
+  paddingTop: 8,
+  borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)',
 };
+
+const RENAME_INPUT_STYLE = {
+  flex: 1,
+  minWidth: 0,
+  background: 'var(--shell-panelBg)',
+  color: 'var(--shell-panelText)',
+  border: '1px solid var(--shell-panelMuted)',
+  borderRadius: 6,
+  padding: '2px 6px',
+  fontSize: 11,
+};
+
+interface InlineRenameEditorProps {
+  inputTestId: string;
+  saveTestId: string;
+  value: string;
+  onChange: (next: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}
+
+function InlineRenameEditor({
+  inputTestId,
+  saveTestId,
+  value,
+  onChange,
+  onCommit,
+  onCancel,
+}: InlineRenameEditorProps) {
+  return (
+    <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+      <input
+        type="text"
+        data-testid={inputTestId}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && value.trim()) onCommit();
+        }}
+        style={RENAME_INPUT_STYLE}
+      />
+      <button
+        type="button"
+        className="mac-primary-button"
+        data-testid={saveTestId}
+        onClick={() => {
+          if (!value.trim()) return;
+          onCommit();
+        }}
+        style={{ minHeight: 24, padding: '0 6px', fontSize: 11 }}
+      >
+        确定
+      </button>
+      <button
+        type="button"
+        className="mac-secondary-button"
+        onClick={onCancel}
+        style={{ minHeight: 24, padding: '0 6px', fontSize: 11 }}
+      >
+        取消
+      </button>
+    </div>
+  );
+}
 
 interface MacSettingsMenuProps {
   open: boolean;
@@ -213,6 +284,11 @@ export function MacSettingsMenu({
 
   if (!open) return null;
 
+  const syncView = MAC_SETTINGS_PROFILE_SYNC_VIEW_CHIPS.run(MAC_SETTINGS_PROFILE_SYNC_VIEW_TABLE, {
+    relayUsername,
+    cloudLayoutCount: cloudLayouts.length,
+  });
+
   const handleSave = () => {
     const name = profileNameDraft.trim() || `布局 ${profiles.length + 1}`;
     onSaveProfile(name);
@@ -269,14 +345,10 @@ export function MacSettingsMenu({
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{children}</div>
 
         {/* Section 0a: Appearance Theme */}
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)' }}>
+        <section style={SECTION_STYLE}>
           <span style={{ fontWeight: 600 }}>外观主题</span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {([
-              ['system', '跟随系统'],
-              ['black', '深色'],
-              ['light', '浅色'],
-            ] as const).map(([mode, label]) => {
+            {MAC_SETTINGS_THEME_OPTIONS.map(([mode, label]) => {
               const active = preferences.themeMode === mode;
               return (
                 <button
@@ -307,22 +379,22 @@ export function MacSettingsMenu({
           <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2, overflowWrap: 'anywhere' }}>
             <span style={{ fontWeight: 600 }}>ZTerm 账号同步</span>
             <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
-              {relayUsername ? `已登录：${relayUsername}` : '未登录，登录后自动同步全部设备'}
+              {syncView.accountSubtitle}
             </span>
           </div>
           <button
             type="button"
-            className={relayUsername ? 'mac-secondary-button' : 'mac-primary-button'}
+            className={syncView.accountButtonClass}
             data-testid="mac-settings-relay-account-btn"
             onClick={() => { onClose(); onOpenRelayLogin(); }}
             style={{ minHeight: 28, padding: '0 10px', fontSize: 12, whiteSpace: 'nowrap' }}
           >
-            {relayUsername ? '管理账号' : '登录账号'}
+            {syncView.accountButtonLabel}
           </button>
         </section>
 
         {/* Section 1: Layout Profiles */}
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)' }}>
+        <section style={SECTION_STYLE}>
           <span style={{ fontWeight: 600 }}>布局 Profile（多版本保存与恢复）</span>
           {onSharedWorkspace && (
             <div>
@@ -386,58 +458,24 @@ export function MacSettingsMenu({
                   >
                     <div style={{ flex: '1 1 110px', minWidth: 0 }}>
                       {isRenaming ? (
-                        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                          <input
-                            type="text"
-                            data-testid={`mac-profile-rename-input-${profile.id}`}
-                            value={renamingProfileDraft}
-                            onChange={(e) => setRenamingProfileDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && renamingProfileDraft.trim()) {
-                                onRenameProfile?.(profile.id, renamingProfileDraft);
-                                setRenamingProfileId(null);
-                              }
-                            }}
-                            style={{
-                              flex: 1,
-                              minWidth: 0,
-                              background: 'var(--shell-panelBg)',
-                              color: 'var(--shell-panelText)',
-                              border: '1px solid var(--shell-panelMuted)',
-                              borderRadius: 6,
-                              padding: '2px 6px',
-                              fontSize: 11,
-                            }}
-                          />
-                          <button
-                            type="button"
-                            className="mac-primary-button"
-                            data-testid={`mac-profile-rename-save-${profile.id}`}
-                            onClick={() => {
-                              if (!renamingProfileDraft.trim()) return;
-                              onRenameProfile?.(profile.id, renamingProfileDraft);
-                              setRenamingProfileId(null);
-                            }}
-                            style={{ minHeight: 24, padding: '0 6px', fontSize: 11 }}
-                          >
-                            确定
-                          </button>
-                          <button
-                            type="button"
-                            className="mac-secondary-button"
-                            onClick={() => setRenamingProfileId(null)}
-                            style={{ minHeight: 24, padding: '0 6px', fontSize: 11 }}
-                          >
-                            取消
-                          </button>
-                        </div>
+                        <InlineRenameEditor
+                          inputTestId={`mac-profile-rename-input-${profile.id}`}
+                          saveTestId={`mac-profile-rename-save-${profile.id}`}
+                          value={renamingProfileDraft}
+                          onChange={setRenamingProfileDraft}
+                          onCommit={() => {
+                            onRenameProfile?.(profile.id, renamingProfileDraft);
+                            setRenamingProfileId(null);
+                          }}
+                          onCancel={() => setRenamingProfileId(null)}
+                        />
                       ) : (
                         <>
                           <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {profile.name} {profile.isDefault ? '★' : ''}
                           </div>
                           <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
-                            {profile.appTabs.length} 个标签页 · {SYNC_STATUS_LABELS[syncMeta.status]}
+                            {profile.appTabs.length} 个标签页 · {resolveSyncStatusLabel(syncMeta.status)}
                           </div>
                         </>
                       )}
@@ -601,10 +639,8 @@ export function MacSettingsMenu({
                   </button>
                 )}
               </div>
-              {!relayUsername ? (
-                <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>登录 ZTerm 账号后可上传/下载云端布局。</div>
-              ) : cloudLayouts.length === 0 ? (
-                <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>云端暂无同步布局</div>
+              {syncView.cloudListState !== 'populated' ? (
+                <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>{syncView.cloudEmptyMessage}</div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                   {cloudLayouts.map((cloud) => {
@@ -625,51 +661,17 @@ export function MacSettingsMenu({
                       >
                         <div style={{ flex: '1 1 110px', minWidth: 0 }}>
                           {isCloudRenaming ? (
-                            <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                              <input
-                                type="text"
-                                data-testid={`mac-cloud-rename-input-${cloud.id}`}
-                                value={renamingCloudDraft}
-                                onChange={(e) => setRenamingCloudDraft(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' && renamingCloudDraft.trim()) {
-                                    onRenameCloudLayout?.(cloud.id, renamingCloudDraft);
-                                    setRenamingCloudId(null);
-                                  }
-                                }}
-                                style={{
-                                  flex: 1,
-                                  minWidth: 0,
-                                  background: 'var(--shell-panelBg)',
-                                  color: 'var(--shell-panelText)',
-                                  border: '1px solid var(--shell-panelMuted)',
-                                  borderRadius: 6,
-                                  padding: '2px 6px',
-                                  fontSize: 11,
-                                }}
-                              />
-                              <button
-                                type="button"
-                                className="mac-primary-button"
-                                data-testid={`mac-cloud-rename-save-${cloud.id}`}
-                                onClick={() => {
-                                  if (!renamingCloudDraft.trim()) return;
-                                  onRenameCloudLayout?.(cloud.id, renamingCloudDraft);
-                                  setRenamingCloudId(null);
-                                }}
-                                style={{ minHeight: 24, padding: '0 6px', fontSize: 11 }}
-                              >
-                                确定
-                              </button>
-                              <button
-                                type="button"
-                                className="mac-secondary-button"
-                                onClick={() => setRenamingCloudId(null)}
-                                style={{ minHeight: 24, padding: '0 6px', fontSize: 11 }}
-                              >
-                                取消
-                              </button>
-                            </div>
+                            <InlineRenameEditor
+                              inputTestId={`mac-cloud-rename-input-${cloud.id}`}
+                              saveTestId={`mac-cloud-rename-save-${cloud.id}`}
+                              value={renamingCloudDraft}
+                              onChange={setRenamingCloudDraft}
+                              onCommit={() => {
+                                onRenameCloudLayout?.(cloud.id, renamingCloudDraft);
+                                setRenamingCloudId(null);
+                              }}
+                              onCancel={() => setRenamingCloudId(null)}
+                            />
                           ) : (
                             <>
                               <div style={{ fontWeight: 600, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -730,14 +732,10 @@ export function MacSettingsMenu({
         </section>
 
         {/* Section 2: Startup Restore Preferences */}
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)' }}>
+        <section style={SECTION_STYLE}>
           <span style={{ fontWeight: 600 }}>启动恢复策略</span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {([
-              ['prompt', '弹窗确认'],
-              ['auto', '自动恢复'],
-              ['manual', '仅恢复布局'],
-            ] as const).map(([mode, label]) => (
+            {MAC_SETTINGS_RESTORE_MODE_OPTIONS.map(([mode, label]) => (
               <button
                 key={mode}
                 type="button"
@@ -785,7 +783,7 @@ export function MacSettingsMenu({
         </section>
 
         {/* Section 3: Standard Quick Defaults */}
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)' }}>
+        <section style={SECTION_STYLE}>
           <span style={{ fontWeight: 600 }}>默认快捷配置</span>
           <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span>串流后自动同步剪贴板</span>
@@ -828,13 +826,18 @@ export function MacSettingsMenu({
         {/* Section 3b: File Hub Standard Storage Settings */}
         <section
           data-testid="mac-settings-file-hub-section"
-          style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 26%, transparent)' }}
+          style={SECTION_STYLE}
         >
           {(() => {
             const registeredIds = new Set(hubStorageDevices.map((d) => d.deviceId));
             const registerableHosts = hosts.filter(
               (h) => !registeredIds.has(h.relayDeviceId ?? h.id) && !registeredIds.has(h.id),
             );
+            const fileHubView = MAC_SETTINGS_FILE_HUB_VIEW_CHIPS.run(MAC_SETTINGS_FILE_HUB_VIEW_TABLE, {
+              storageDeviceCount: hubStorageDevices.length,
+              registerableHostCount: registerableHosts.length,
+              registerOpen: hubRegisterOpen,
+            });
             const activeStorage =
               hubStorageDevices.find((d) => d.deviceId === hubSelectedDeviceId)
               ?? hubStorageDevices[0]
@@ -926,7 +929,7 @@ export function MacSettingsMenu({
               <>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <span style={{ fontWeight: 600 }}>跨端文件中转站 (File Hub)</span>
-                  {registerableHosts.length > 0 ? (
+                  {fileHubView.showRegisterToggle ? (
                     <button
                       type="button"
                       className="mac-secondary-button"
@@ -939,21 +942,21 @@ export function MacSettingsMenu({
                       }}
                       style={{ minHeight: 24, fontSize: 11, padding: '0 8px' }}
                     >
-                      {hubRegisterOpen ? '收起标注' : '+ 标注存储设备'}
+                      {fileHubView.registerToggleLabel}
                     </button>
                   ) : null}
                 </div>
                 <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
                   仅列出已标注为存储类的设备；只有 1 台时自动作为默认，上传文件统一写入共享目录 (share/)。
                 </span>
-                {hubStorageDevices.length === 0 ? (
+                {fileHubView.mode === 'empty' ? (
                   <div
                     data-testid="mac-settings-file-hub-empty"
                     style={{ fontSize: 11, padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(148,163,184,0.22)' }}
                   >
                     暂未发现存储类设备，请先在 T2S 等 NAS 上标注存储角色或点击右上角“+ 标注存储设备”。
                   </div>
-                ) : hubStorageDevices.length === 1 ? (
+                ) : fileHubView.mode === 'single-default' ? (
                   <div
                     data-testid="mac-settings-file-hub-single-default"
                     style={{
@@ -1023,7 +1026,7 @@ export function MacSettingsMenu({
                   placeholder="~/Mounts/t2s-nvme11/zterm-hub"
                   style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid rgba(148,163,184,0.25)', background: 'transparent', color: 'inherit', fontSize: 11 }}
                 />
-                {hubRegisterOpen && registerableHosts.length > 0 ? (
+                {fileHubView.showRegisterForm ? (
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                     <select
                       value={hubRegisterHostId || registerableHosts[0]?.id || ''}
