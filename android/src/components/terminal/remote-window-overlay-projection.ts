@@ -411,6 +411,7 @@ export function dispatchRemoteWindowStandaloneText(options: {
     ...(idempotencyKey ? { requestId: idempotencyKey } : {}),
     event: { kind: 'key', phase: 'down', key: text, code: '', text, ...hwFlag },
   });
+  if (seq === false) return null;
   return typeof seq === 'string' && seq.trim() ? seq.trim() : (idempotencyKey || 'sent');
 }
 
@@ -775,4 +776,28 @@ export function projectRemoteWindowLockedSlice(
     activeStreamReady: plan.activeStreamReady,
     overviewCropVisible: plan.overviewCropVisible,
   };
+}
+
+export function isRemoteWindowVideoStatsSampleAlive(
+  sample: {
+    receivedBitrateBps?: number | null;
+    framesPerSecond?: number | null;
+    peerConnectionState?: string | null;
+    iceConnectionState?: string | null;
+  } | null | undefined,
+): boolean {
+  if (!sample) {
+    return true;
+  }
+  const dead = (s?: string | null) => s === 'disconnected' || s === 'failed' || s === 'closed';
+  if (dead(sample.peerConnectionState) || dead(sample.iceConnectionState)) {
+    return false;
+  }
+  const bps = typeof sample.receivedBitrateBps === 'number' && Number.isFinite(sample.receivedBitrateBps)
+    ? sample.receivedBitrateBps
+    : null;
+  const fps = typeof sample.framesPerSecond === 'number' && Number.isFinite(sample.framesPerSecond)
+    ? sample.framesPerSecond
+    : null;
+  return !(bps !== null && bps <= 0 && (fps === null || fps <= 0));
 }

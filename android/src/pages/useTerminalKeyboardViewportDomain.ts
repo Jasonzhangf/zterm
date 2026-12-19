@@ -33,6 +33,7 @@ import {
   TERMINAL_KEYBOARD_SHELL_HEIGHT_TABLE,
   decideTerminalKeyboardToggle,
   TERMINAL_KEYBOARD_TOGGLE_TABLE,
+  decideRemoteWindowKeyboardRequest,
 } from './terminal-keyboard-viewport-policy';
 import type { RemoteWindowInputDebugSource } from './terminal-page-debug-helpers';
 
@@ -451,7 +452,14 @@ export function useTerminalKeyboardViewportDomain({
   ]);
 
   const handleRemoteWindowRequestKeyboard = useCallback((owner?: 'composer') => {
-    if (owner === 'composer') return;
+    const hasHarmonyRemoteIme = typeof window !== 'undefined'
+      && typeof (window as Window & { ZTermHarmonyKeyboard?: { showRemoteIme?: unknown } }).ZTermHarmonyKeyboard?.showRemoteIme === 'function';
+    const action = decideRemoteWindowKeyboardRequest({
+      isComposerOwner: owner === 'composer',
+      isAndroid,
+      hasHarmonyRemoteIme,
+    });
+    if (action === 'noop') return;
     if (quickBarEditorFocusedRef.current && typeof document !== 'undefined') {
       const activeElement = document.activeElement;
       if (activeElement instanceof HTMLElement) {
@@ -465,8 +473,18 @@ export function useTerminalKeyboardViewportDomain({
     }
 
     updateTerminalKeyboardRequested(true);
-    if (isAndroid) {
+    if (action === 'android-ime-anchor') {
       requestAndroidImeFocus({ force: true, delayMs: 48 });
+      return;
+    }
+    if (action === 'harmony-native-remote-ime') {
+      // Never focus the hidden terminal textarea or schedule 32ms/120ms retries on HarmonyOS:
+      // ArkWeb would steal/detach IMF from KeyboardBridge.showRemoteIme() and swallow direct-IME input.
+      clearTerminalFocusRetries();
+      const input = querySessionInput(bridgeRef.current.terminalActionSessionId);
+      if (input && typeof document !== 'undefined' && document.activeElement === input) {
+        input.blur();
+      }
       return;
     }
 
@@ -478,6 +496,8 @@ export function useTerminalKeyboardViewportDomain({
     }
     scheduleTerminalFocusRetries({ delaysMs: [32, 120], includeKeyboardShow: true });
   }, [
+    bridgeRef,
+    clearTerminalFocusRetries,
     focusTerminalInput,
     isAndroid,
     requestAndroidImeFocus,

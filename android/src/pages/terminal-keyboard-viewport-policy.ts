@@ -233,3 +233,39 @@ export const decideTerminalImeKeyRoute = (
   table: readonly TerminalImeKeyRouteRow[],
   input: TerminalImeKeyRouteHotInput,
 ): TerminalImeKeyRouteAction => TERMINAL_IME_KEY_ROUTE_CHIPS.run(table, input);
+
+export type RemoteWindowKeyboardRequestAction =
+  | 'noop'
+  | 'android-ime-anchor'
+  | 'harmony-native-remote-ime'
+  | 'web-terminal-focus';
+
+export interface RemoteWindowKeyboardRequestRow {
+  readonly isComposerOwner: boolean;
+  readonly isAndroid: boolean | undefined;
+  readonly hasHarmonyRemoteIme: boolean | undefined;
+  readonly action: RemoteWindowKeyboardRequestAction;
+}
+
+// @table:decisions module=terminal_keyboard_viewport_policy object=RemoteWindowKeyboardRequestPolicy
+export const REMOTE_WINDOW_KEYBOARD_REQUEST_TABLE: readonly RemoteWindowKeyboardRequestRow[] = Object.freeze([
+  { isComposerOwner: true, isAndroid: undefined, hasHarmonyRemoteIme: undefined, action: 'noop' },
+  { isComposerOwner: false, isAndroid: true, hasHarmonyRemoteIme: undefined, action: 'android-ime-anchor' },
+  { isComposerOwner: false, isAndroid: false, hasHarmonyRemoteIme: true, action: 'harmony-native-remote-ime' },
+  { isComposerOwner: false, isAndroid: false, hasHarmonyRemoteIme: false, action: 'web-terminal-focus' },
+]);
+
+export interface RemoteWindowKeyboardRequestInput {
+  readonly isComposerOwner: boolean;
+  readonly isAndroid: boolean;
+  readonly hasHarmonyRemoteIme: boolean;
+}
+
+export const decideRemoteWindowKeyboardRequest = (
+  input: RemoteWindowKeyboardRequestInput,
+  table: readonly RemoteWindowKeyboardRequestRow[] = REMOTE_WINDOW_KEYBOARD_REQUEST_TABLE,
+): RemoteWindowKeyboardRequestAction =>
+  decideRow(table, (c) =>
+    c.isComposerOwner === input.isComposerOwner
+    && (c.isAndroid === undefined || c.isAndroid === input.isAndroid)
+    && (c.hasHarmonyRemoteIme === undefined || c.hasHarmonyRemoteIme === input.hasHarmonyRemoteIme)).action;

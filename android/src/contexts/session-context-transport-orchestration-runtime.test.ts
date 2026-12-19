@@ -208,12 +208,16 @@ describe('notifyTargetNetworkSignalRuntime', () => {
       'daemon-a',
       targetA,
       'client network generation changed to 2',
+      true,
+      { immediate: true, resetAttempt: true },
     );
     expect(submitTargetSocketFailure).toHaveBeenNthCalledWith(
       2,
       'daemon-b',
       targetB,
       'client network generation changed to 2',
+      true,
+      { immediate: true, resetAttempt: true },
     );
     targetNetworkProbeRuntime.dispose();
   });
@@ -369,7 +373,13 @@ describe('notifyTargetNetworkSignalRuntime', () => {
       expect(submitTargetSocketFailure).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(submitTargetSocketFailure).toHaveBeenCalledTimes(1);
-      expect(submitTargetSocketFailure).toHaveBeenCalledWith('host', socket, expect.stringContaining('timeout'));
+      expect(submitTargetSocketFailure).toHaveBeenCalledWith(
+        'host',
+        socket,
+        expect.stringContaining('timeout'),
+        true,
+        { immediate: true, resetAttempt: true },
+      );
     } finally { runtime.dispose(); vi.useRealTimers(); }
   });
 
@@ -428,6 +438,8 @@ describe('notifyTargetNetworkSignalRuntime', () => {
       'daemon-a',
       socket,
       'network generation target probe send failed',
+      true,
+      undefined,
     );
     targetNetworkProbeRuntime.dispose();
   });
@@ -547,6 +559,13 @@ describe('notifyTargetNetworkSignalRuntime', () => {
       expect(submitTargetSocketFailure).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(submitTargetSocketFailure).toHaveBeenCalledTimes(1);
+      expect(submitTargetSocketFailure).toHaveBeenCalledWith(
+        'daemon-a',
+        socket,
+        'network generation target probe timeout',
+        true,
+        { immediate: true, resetAttempt: true },
+      );
     } finally {
       targetNetworkProbeRuntime.dispose();
       vi.useRealTimers();
@@ -576,6 +595,8 @@ describe('notifyTargetNetworkSignalRuntime', () => {
       'daemon-a',
       socket,
       'client network generation changed to 99',
+      true,
+      { immediate: true, resetAttempt: true },
     );
     targetNetworkProbeRuntime.dispose();
   });

@@ -84,6 +84,61 @@ export const decideRemoteWindowComposerIme = (
   table: readonly ComposerImeRow[] = COMPOSER_IME_DECISION_TABLE,
 ): ComposerImeBridgeAction => COMPOSER_IME_BRIDGE_CHIPS.run(table, input);
 
+export type HarmonyImeTextKind = 'empty' | 'enter-only' | 'text-with-trailing-enter' | 'plain-text';
+export type HarmonyImeRouteAction =
+  | 'ignore'
+  | 'composer'
+  | 'direct-enter'
+  | 'direct-text-then-enter'
+  | 'direct-text';
+
+export interface HarmonyImeRouteRow {
+  readonly inputBlocked: boolean;
+  readonly inputDockExpanded: boolean | undefined;
+  readonly hasComposer: boolean | undefined;
+  readonly textKind: HarmonyImeTextKind | undefined;
+  readonly action: HarmonyImeRouteAction;
+}
+
+// @table:decisions module=remote_window_bottom_docks_policy object=HarmonyImeRoutePolicy
+export const HARMONY_IME_ROUTE_TABLE: readonly HarmonyImeRouteRow[] = Object.freeze([
+  { inputBlocked: true, inputDockExpanded: undefined, hasComposer: undefined, textKind: undefined, action: 'ignore' },
+  { inputBlocked: false, inputDockExpanded: undefined, hasComposer: undefined, textKind: 'empty', action: 'ignore' },
+  { inputBlocked: false, inputDockExpanded: true, hasComposer: true, textKind: 'enter-only', action: 'composer' },
+  { inputBlocked: false, inputDockExpanded: true, hasComposer: true, textKind: 'text-with-trailing-enter', action: 'composer' },
+  { inputBlocked: false, inputDockExpanded: true, hasComposer: true, textKind: 'plain-text', action: 'composer' },
+  { inputBlocked: false, inputDockExpanded: true, hasComposer: false, textKind: 'enter-only', action: 'direct-enter' },
+  { inputBlocked: false, inputDockExpanded: true, hasComposer: false, textKind: 'text-with-trailing-enter', action: 'direct-text-then-enter' },
+  { inputBlocked: false, inputDockExpanded: true, hasComposer: false, textKind: 'plain-text', action: 'direct-text' },
+  { inputBlocked: false, inputDockExpanded: false, hasComposer: undefined, textKind: 'enter-only', action: 'direct-enter' },
+  { inputBlocked: false, inputDockExpanded: false, hasComposer: undefined, textKind: 'text-with-trailing-enter', action: 'direct-text-then-enter' },
+  { inputBlocked: false, inputDockExpanded: false, hasComposer: undefined, textKind: 'plain-text', action: 'direct-text' },
+]);
+
+export interface HarmonyImeRouteInput {
+  readonly inputBlocked: boolean;
+  readonly inputDockExpanded: boolean;
+  readonly hasComposer: boolean;
+  readonly textKind: HarmonyImeTextKind;
+}
+
+export function classifyHarmonyImeText(text: string): HarmonyImeTextKind {
+  if (!text) return 'empty';
+  if (/^[\r\n]+$/.test(text)) return 'enter-only';
+  if (/[\r\n]+$/.test(text)) return 'text-with-trailing-enter';
+  return 'plain-text';
+}
+
+export const decideHarmonyImeRoute = (
+  input: HarmonyImeRouteInput,
+  table: readonly HarmonyImeRouteRow[] = HARMONY_IME_ROUTE_TABLE,
+): HarmonyImeRouteAction =>
+  decideRow(table, (c) =>
+    c.inputBlocked === input.inputBlocked
+    && (c.inputDockExpanded === undefined || c.inputDockExpanded === input.inputDockExpanded)
+    && (c.hasComposer === undefined || c.hasComposer === input.hasComposer)
+    && (c.textKind === undefined || c.textKind === input.textKind)).action;
+
 export type RemoteWindowDraftAckAction =
   | 'ignore-unmatched-ack'
   | 'clear-draft-and-schedule-auto-enter'

@@ -61,4 +61,44 @@ describe('RemoteWindowNetworkHud quick controls', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
+
+  it('displays control and video ICE paths accurately, highlights rtc-relay, and switches video route mode', () => {
+    const onVideoRouteModeChange = vi.fn();
+
+    render(
+      <RemoteWindowNetworkHud
+        transportLabel="WebRTC"
+        streamStatusText="已连接"
+        sample={{
+          sampledAtMs: 2_000,
+          receivedBitrateBps: 5_000_000,
+          receivedPacketLossRatio: 0,
+          framesPerSecond: 60,
+          rttMs: 28,
+          icePathKind: 'relay',
+          localCandidateType: 'relay',
+          remoteCandidateType: 'srflx',
+        }}
+        targetBitrateBps={10_000_000}
+        networkRouteControls={{
+          resolvedPath: 'rtc-relay',
+          onUseAuto: vi.fn(),
+          onForceRelay: vi.fn(),
+          onUseWebSocket: vi.fn(),
+        }}
+        videoRouteMode="relay"
+        onVideoRouteModeChange={onVideoRouteModeChange}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('remote-window-network-hud-control-path').textContent).toContain('WebRTC 中继');
+    expect(screen.getByTestId('remote-window-network-hud-video-path').textContent).toContain('TURN 中继 (relay → srflx)');
+    expect(screen.getByTestId('remote-window-network-hud-route-relay').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('remote-window-network-hud-route-auto').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId('remote-window-network-hud-video-route-relay').getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(screen.getByTestId('remote-window-network-hud-video-route-auto'));
+    expect(onVideoRouteModeChange).toHaveBeenCalledWith('auto');
+  });
 });

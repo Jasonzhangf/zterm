@@ -8,7 +8,8 @@ import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
 import { useRemoteWindowBackNavigation } from './useRemoteWindowBackNavigation';
 import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
-import { resolveRemoteWindowRenderProjection } from './remote-window-overlay-projection';
+import { resolveRemoteWindowRenderProjection, dispatchRemoteWindowStandaloneText } from './remote-window-overlay-projection';
+import { HARMONY_IME_ROUTE_TABLE, decideHarmonyImeRoute } from './remote-window-bottom-docks-policy';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
 vi.mock('@capacitor/keyboard', () => ({
@@ -927,5 +928,108 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     );
     expect(hide).toHaveBeenCalledTimes(1);
     unmount();
+  });
+
+  it('dispatches Enter key events for HarmonyOS direct-IME newlines and routes open composer even when blurred', () => {
+    const show = vi.fn();
+    const showRemoteIme = vi.fn();
+    const hide = vi.fn();
+    vi.stubGlobal('ZTermHarmonyKeyboard', { show, hide, showRemoteIme });
+    const sendInput = vi.fn().mockReturnValue(true);
+    const props = createProps({ sendInput, streamId: 'stream-h1' });
+    const view = render(<RemoteWindowBottomDocks {...props} />);
+    const ime = (window as Window & { ZTermHarmonyIme?: { onText(t: string): void; onDelete(n: number): void; onEnter(): void } }).ZTermHarmonyIme;
+    expect(ime).toBeTruthy();
+
+    // Direct-IME: newline-only commits real Enter down/up instead of vk=0 '\n' text.
+    ime!.onText('\n');
+    expect(sendInput.mock.calls.map((c) => c[1].event)).toEqual([
+      { kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' },
+      { kind: 'key', phase: 'up', key: 'Enter', code: 'Enter' },
+    ]);
+
+    // Direct-IME: text with trailing newline sends body text then real Enter down/up.
+    sendInput.mockClear();
+    ime!.onText('你好鸿蒙\n');
+    expect(sendInput.mock.calls.map((c) => c[1].event)).toEqual([
+      { kind: 'key', phase: 'down', key: '你好鸿蒙', code: '', text: '你好鸿蒙' },
+      { kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' },
+      { kind: 'key', phase: 'up', key: 'Enter', code: 'Enter' },
+    ]);
+
+    // Open composer with blurred textarea (ArkWeb native IMF fallback) still receives text and submits on Enter.
+    sendInput.mockClear();
+    view.rerender(
+      <RemoteWindowBottomDocks {...props} workspace openCorner="input" onInputExpandedChange={vi.fn()} />,
+    );
+    const input = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+    input.blur();
+    expect(document.activeElement).not.toBe(input);
+    const imeOpen = (window as Window & { ZTermHarmonyIme?: { onText(t: string): void; onDelete(n: number): void; onEnter(): void } }).ZTermHarmonyIme;
+    act(() => {
+      imeOpen!.onText('鸿蒙不丢字');
+    });
+    expect(input.value).toBe('鸿蒙不丢字');
+    act(() => {
+      imeOpen!.onEnter();
+    });
+    expect(sendInput).toHaveBeenCalledTimes(1);
+    expect(sendInput.mock.calls[0]?.[1].event).toEqual({
+      kind: 'key',
+      phase: 'down',
+      key: '鸿蒙不丢字',
+      code: '',
+      text: '鸿蒙不丢字',
+    });
+
+    // Cold-table override changes Harmony IME routing observably.
+    const overrideTable = Object.freeze(
+      HARMONY_IME_ROUTE_TABLE.map((row) =>
+        row.inputDockExpanded === true && row.hasComposer === true
+          ? { ...row, action: 'direct-text' as const }
+          : row,
+      ),
+    );
+    expect(decideHarmonyImeRoute({
+      inputBlocked: false,
+      inputDockExpanded: true,
+      hasComposer: true,
+      textKind: 'plain-text',
+    })).toBe('composer');
+    expect(decideHarmonyImeRoute({
+      inputBlocked: false,
+      inputDockExpanded: true,
+      hasComposer: true,
+      textKind: 'plain-text',
+    }, overrideTable)).toBe('direct-text');
+
+    view.unmount();
+  });
+
+  it('does not fake success or auto-collapse when sendInput returns false', () => {
+    const failingSend = vi.fn().mockReturnValue(false);
+    expect(dispatchRemoteWindowStandaloneText({
+      activeSessionId: 'session-1',
+      streamId: 'stream-1',
+      targetId: activeTarget.streamTargetId,
+      text: 'test',
+      idempotencyKey: 'seq-fail',
+      sendInput: failingSend,
+    })).toBeNull();
+
+    const onInputExpandedChange = vi.fn();
+    window.localStorage.setItem('zterm:remote-window-auto-collapse:v1', 'true');
+    const props = createProps({ sendInput: failingSend, streamId: 'stream-1' });
+    const view = render(
+      <RemoteWindowBottomDocks {...props} workspace openCorner="input" onInputExpandedChange={onInputExpandedChange} />,
+    );
+    const input = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'must not disappear' } });
+    fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
+
+    expect(onInputExpandedChange).not.toHaveBeenCalledWith(false);
+    expect(screen.getByText('连接恢复后自动发送（草稿已保存）')).toBeTruthy();
+    expect(input.value).toBe('must not disappear');
+    view.unmount();
   });
 });

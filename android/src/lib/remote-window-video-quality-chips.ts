@@ -80,6 +80,13 @@ export interface RemoteWindowVideoStatsSample {
   freezeCount?: number | null;
   jitterBufferDelayMs?: number | null;
   receivedPacketLossRatio?: number | null;
+  icePathKind?: 'lan' | 'tailscale' | 'p2p' | 'relay' | 'unknown' | null;
+  localCandidateType?: string | null;
+  remoteCandidateType?: string | null;
+  localCandidateIp?: string | null;
+  remoteCandidateIp?: string | null;
+  peerConnectionState?: string | null;
+  iceConnectionState?: string | null;
 }
 
 export type RemoteWindowVideoPressureCause =

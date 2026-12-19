@@ -1710,6 +1710,7 @@
         "src/components/terminal/RemoteWindowAppSwitch.test.tsx",
         "src/components/terminal/RemoteWindowMorePanel.tsx",
         "src/components/terminal/RemoteWindowNetworkHud.tsx",
+        "src/components/terminal/remote-window-network-route-policy.ts",
         "src/components/terminal/RemoteWindowDeck.tsx",
         "src/components/terminal/RemoteWindowBottomDocks.test.tsx",
         "src/components/terminal/RemoteDisplayAppMover.test.tsx",

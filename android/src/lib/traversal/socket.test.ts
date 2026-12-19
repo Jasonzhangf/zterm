@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TraversalSocket } from './socket';
 import { buildTerminalMuxReady } from '@zterm/shared/protocol';
+import {
+  RTC_DIRECT_CANDIDATE_TIMEOUT_MS,
+  RTC_DIRECT_OPEN_STABILITY_MS,
+  RTC_DISCONNECTED_GRACE_MS,
+} from '../../../../packages/shared/src/connection/traversal/socket-helpers';
 import { buildTraversalPlan, clearTraversalPlanCache } from './config';
 import type { TraversalPath } from '../bridge-settings';
 import { defaultTraversalRouteHealthCache, TraversalRouteHealthCache } from './route-health-cache';
@@ -868,7 +873,7 @@ describe('TraversalSocket reconnect', () => {
     await flushMicrotasks();
 
     expect(onopen).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(999);
+    await vi.advanceTimersByTimeAsync(RTC_DIRECT_OPEN_STABILITY_MS - 1);
     MockRTCPeerConnection.instances[0].channel.close();
     await flushMicrotasks();
     await flushMicrotasks();
@@ -911,7 +916,7 @@ describe('TraversalSocket reconnect', () => {
     await flushMicrotasks();
 
     expect(MockRTCPeerConnection.instances).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(5999);
+    await vi.advanceTimersByTimeAsync(RTC_DIRECT_CANDIDATE_TIMEOUT_MS - 1);
     expect(MockWebSocket.instances).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     await flushMicrotasks();
@@ -1081,7 +1086,7 @@ describe('TraversalSocket reconnect', () => {
     await flushMicrotasks();
     expect(socket.readyState).toBe(WebSocket.CONNECTING);
 
-    await vi.advanceTimersByTimeAsync(999);
+    await vi.advanceTimersByTimeAsync(RTC_DIRECT_OPEN_STABILITY_MS - 1);
     expect(onopen).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     await flushMicrotasks();
@@ -1272,13 +1277,13 @@ describe('TraversalSocket reconnect', () => {
     await flushMicrotasks();
     MockRTCPeerConnection.instances[0].channel.triggerOpen();
     await flushMicrotasks();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(RTC_DIRECT_OPEN_STABILITY_MS);
     await flushMicrotasks();
 
     MockRTCPeerConnection.instances[0].connectionState = 'disconnected';
     MockRTCPeerConnection.instances[0].onconnectionstatechange?.();
 
-    await vi.advanceTimersByTimeAsync(9_999);
+    await vi.advanceTimersByTimeAsync(RTC_DISCONNECTED_GRACE_MS - 1);
     expect(onclose).not.toHaveBeenCalled();
     expect(socket.getDiagnostics()).toMatchObject({
       stage: 'open',
@@ -1697,6 +1702,25 @@ describe('open confirmation policy', () => {
       tail.onmessage?.({ data: JSON.stringify(buildTerminalMuxReady({ daemonHostId: 'host-race' })) } as MessageEvent);
       expect(ready).toHaveBeenCalledOnce();
       expect(socket.getDiagnostics().resolvedPath).toBe('tailscale');
+    } finally { socket.close(); }
+  });
+
+  it('immediately sends mux-hello to already-opened fallback candidates when raceMuxHello starts', async () => {
+    const socket = new TraversalSocket({
+      bridgeHost: '203.0.113.10', bridgePort: 3333, tailscaleHost: '100.66.1.82',
+      ipv4Host: '203.0.113.10', transportMode: 'websocket', daemonHostId: 'host-race',
+    }, settings, { requireOpenConfirmation: true, monitorStandby: true, routeHealthCache: new TraversalRouteHealthCache() });
+    socket.onmessage = () => socket.confirmTransportReady();
+    try {
+      await flushMicrotasks();
+      expect(MockWebSocket.instances).toHaveLength(2);
+      const [first, second] = MockWebSocket.instances;
+      first.triggerOpen();
+      second.triggerOpen();
+      expect(second.sent).toHaveLength(0);
+      expect(socket.raceMuxHello('session-concurrent')).toBe(true);
+      expect(JSON.parse(String(first.sent[0])).type).toBe('mux-hello');
+      expect(JSON.parse(String(second.sent[0])).type).toBe('mux-hello');
     } finally { socket.close(); }
   });
 

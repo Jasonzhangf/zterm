@@ -689,6 +689,7 @@ export interface HandleTargetMuxTransportFailureOptions {
   anchorSessionId: string;
   message: string;
   retryable?: boolean;
+  reconnectOptions?: { immediate?: boolean; resetAttempt?: boolean };
   failedSocket: BridgeTransportSocket;
   readSessionTargetRuntime: (sessionId: string) => { key?: string; sessionIds: string[] } | null;
   readSessionTerminalChannel: (sessionId: string) => {
@@ -778,8 +779,8 @@ export function executeHandleTargetMuxTransportFailure(
       ? options.anchorSessionId
       : replaySessionIds[0]!;
     options.scheduleReconnect(replayAnchorSessionId, options.message, true, {
-      immediate: false,
-      resetAttempt: false,
+      immediate: options.reconnectOptions?.immediate === true,
+      resetAttempt: options.reconnectOptions?.resetAttempt === true,
       force: true,
     });
   }

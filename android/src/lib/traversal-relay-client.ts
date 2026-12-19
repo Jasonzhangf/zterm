@@ -499,13 +499,33 @@ export async function traversalRelayLogin(options: {
   return nextState;
 }
 
-export async function traversalRelayRefreshMe(state: TraversalRelayAccountState) {
+export async function traversalRelayRefreshMe(
+  state: TraversalRelayAccountState,
+  options?: { timeoutMs?: number },
+) {
   const normalizedState = normalizeStoredState(state) || state;
-  const response = await fetch(buildHttpUrl(normalizedState.relayBaseUrl, '/api/auth/me'), {
-    headers: {
-      authorization: `Bearer ${normalizedState.accessToken}`,
-    },
-  });
+  const timeoutMs = Math.max(500, Math.floor(options?.timeoutMs ?? 4_000));
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => {
+    controller.abort();
+  }, timeoutMs);
+  let response: Response;
+  try {
+    response = await fetch(buildHttpUrl(normalizedState.relayBaseUrl, '/api/auth/me'), {
+      headers: {
+        authorization: `Bearer ${normalizedState.accessToken}`,
+      },
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new Error(`relay refresh timed out after ${timeoutMs}ms`);
+    }
+    throw error;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
   if (!response.ok && (response.status === 401 || response.status === 403)) {
     const payload = await readTraversalRelayAuthPayload(response, true);
     throw new TraversalRelayAuthenticationError(payload.message || 'Relay 登录已失效', response.status);

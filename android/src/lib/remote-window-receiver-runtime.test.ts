@@ -8,6 +8,7 @@ import type {
   RemoteWindowStreamStartedOfferV2Payload,
   RemoteWindowStreamTargetManifest,
 } from './types';
+import { WEBRTC_DISCONNECTED_GRACE_MS } from '@zterm/shared';
 import type { RemoteWindowStreamMediaBinding } from '@zterm/shared/protocol';
 
 class MockMediaTrack {
@@ -1100,6 +1101,8 @@ describe('remote window receiver runtime', () => {
       rttMs: 70,
     });
     expect(focusSample?.receivedBitrateBps).toBeCloseTo(5_333.333333333333);
+    expect(focusSample?.peerConnectionState).toBeDefined();
+    expect(focusSample?.iceConnectionState).toBeDefined();
     expect(result.collectStats).toBeDefined();
   });
 
@@ -2088,10 +2091,10 @@ describe('remote window receiver runtime', () => {
     await expect(pendingPromise).rejects.toThrow('Network switched');
     expect(runtime.getActiveStreamIds()).toEqual(['attached-stream']);
 
-    // 3. ICE disconnected starts 4000ms grace timer and triggers onConnectionLost when elapsed
+    // 3. ICE disconnected starts grace timer and triggers onConnectionLost when elapsed
     attachedPeer.iceConnectionState = 'disconnected';
     attachedPeer.oniceconnectionstatechange?.(new Event('iceconnectionstatechange'));
-    const grace = timeoutEntries.find((entry) => entry.delay === 4_000);
+    const grace = timeoutEntries.find((entry) => entry.delay === WEBRTC_DISCONNECTED_GRACE_MS);
     expect(grace).toBeDefined();
     grace!.handler();
     expect(onConnectionLost).toHaveBeenCalledWith({

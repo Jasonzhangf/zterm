@@ -81,7 +81,7 @@ function transpileKeyboardBridge(bridge) {
     .replace(/runJs: \(script: string\) => void/g, 'runJs')
     .replace(/<void>/g, '')
     .replace(/\(([\w]+): (?:string|number|boolean|Error)\)/g, '($1)')
-    .replace(/: (?:Promise<void>|Promise|inputMethod\.InputMethodController|inputMethod\.TextConfig|boolean|void|Error)/g, '')
+    .replace(/: (?:Promise<void>|Promise|inputMethod\.InputMethodController|inputMethod\.TextConfig|boolean|number|void|Error)/g, '')
     .replace(/ as Error/g, '');
 }
 
@@ -232,6 +232,54 @@ test('KeyboardBridge showRemoteIme re-attaches IMF on every trigger, preferring 
   keyboard.hide();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls, []);
+});
+
+test('KeyboardBridge generation guard cancels stale show() and hide() before they detach a newer showRemoteIme() session', async () => {
+  const bridge = source.match(/class KeyboardBridge \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(bridge);
+  const js = transpileKeyboardBridge(bridge);
+  const calls = [];
+  let resolveSlowAttach;
+  let attachCalls = 0;
+  const controller = {
+    async showTextInput() { calls.push('showTextInput'); },
+    async attach(showKeyboard) {
+      attachCalls += 1;
+      calls.push(['attach', attachCalls, showKeyboard]);
+      if (attachCalls === 1) {
+        await new Promise((resolve) => { resolveSlowAttach = resolve; });
+      }
+    },
+    async hideTextInput() { calls.push('hideTextInput'); },
+    async stopInputSession() { calls.push('stopInputSession'); },
+    on() {},
+    off() {},
+  };
+  const keyboard = vm.runInNewContext('new (' + js + ')()', {
+    inputMethod: {
+      RequestKeyboardReason: { TOUCH: 2 },
+      TextInputType: { TEXT: 0 },
+      EnterKeyType: { SEND: 4 },
+      getController() { return controller; },
+    },
+    hilog: {
+      info() {},
+      warn() {},
+      error(domain, tag, fmt, msg) { throw new Error(`unexpected hilog ${fmt}: ${msg}`); },
+    },
+  });
+  keyboard.bind(() => {});
+
+  // Start a slow showRemoteIme(), then hide() before it finishes: stale attach must clean up without staying active.
+  keyboard.showRemoteIme();
+  await new Promise(resolve => setImmediate(resolve));
+  keyboard.hide();
+  resolveSlowAttach();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [['attach', 1, true], 'hideTextInput', 'stopInputSession']);
+
+  // Verify the HarmonyOS JS dispatch wrapper warns instead of silently swallowing errors.
+  assert.match(source, /Harmony IME JS dispatch failed:/);
 });
 
 test('native page show explicitly notifies the Web foreground recovery owner', () => {

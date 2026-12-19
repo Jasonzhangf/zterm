@@ -1245,6 +1245,8 @@ export function createRemoteWindowReceiverRuntime(input?: {
         ? transport.selectedCandidatePairId
         : null;
       sample.selectedCandidatePairId = selectedCandidatePairId;
+      sample.peerConnectionState = entry.peerConnection.connectionState ?? null;
+      sample.iceConnectionState = entry.peerConnection.iceConnectionState ?? null;
       const selectedPair = selectedCandidatePairId === null
         ? undefined
         : resolveActiveWebRtcCandidatePair({ selectedCandidatePairId, candidatePairs: extracted.candidatePairs }, selectedCandidatePairId);
@@ -1256,6 +1258,11 @@ export function createRemoteWindowReceiverRuntime(input?: {
             ? 'relay'
             : classifyPathKindFromLabel(`${lCand?.ip ?? ''} ${rCand?.ip ?? ''}`)
         );
+        sample.icePathKind = nextKind;
+        sample.localCandidateType = lCand?.candidateType ?? null;
+        sample.remoteCandidateType = rCand?.candidateType ?? null;
+        sample.localCandidateIp = lCand?.ip ?? null;
+        sample.remoteCandidateIp = rCand?.ip ?? null;
         if (nextKind !== entry.pathKind) {
           entry.pathKind = nextKind;
           const preset = mapRemoteWindowBitrateTierToQualityPreset(readRemoteWindowBitrateTier());
@@ -1266,6 +1273,8 @@ export function createRemoteWindowReceiverRuntime(input?: {
             }
           }
         }
+      } else {
+        sample.icePathKind = entry.pathKind ?? null;
       }
       sample.rttMs = typeof selectedPair?.currentRoundTripTime === 'number'
         ? selectedPair.currentRoundTripTime * 1000
