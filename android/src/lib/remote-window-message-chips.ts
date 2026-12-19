@@ -1,7 +1,6 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
   encoderBudgetConflictSignalChannel,
   l0TableDecide,
   resolveWorkspaceAtlasGrid,
@@ -390,13 +389,10 @@ export const REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS: CompositeChip<
       'remote_window_input_enqueue_plan',
       'Pure',
       (ctx, classified) => {
-        const row = decideRow(ctx.table, (candidate) => (
-          candidate.isContinuous === classified.isContinuous
-          && (
-            candidate.canCoalesceScroll === undefined
-            || candidate.canCoalesceScroll === classified.canCoalesceScroll
-          )
-        ));
+        const row = l0TableDecide(ctx.table, {
+          isContinuous: classified.isContinuous,
+          canCoalesceScroll: classified.canCoalesceScroll,
+        });
         let normalizedPayload = classified.basePayload;
         if (
           row.action === 'coalesce-continuous-scroll'
@@ -597,13 +593,13 @@ export const REMOTE_WINDOW_INPUT_ACK_CHIPS: CompositeChip<
       'verified_input_ack_facts',
       'remote_window_input_ack_action',
       'Pure',
-      (ctx, facts) => decideRow(ctx.table, (row) => (
-        row.sequenceMatchesInFlight === facts.sequenceMatchesInFlight
-        && (row.payloadValid === undefined || row.payloadValid === facts.payloadValid)
-        && (row.accepted === undefined || row.accepted === facts.accepted)
-        && (row.canRetry === undefined || row.canRetry === facts.canRetry)
-        && (row.notDispatchedNack === undefined || row.notDispatchedNack === facts.notDispatchedNack)
-      )).action,
+      (ctx, facts) => l0TableDecide(ctx.table, {
+        sequenceMatchesInFlight: facts.sequenceMatchesInFlight,
+        payloadValid: facts.payloadValid,
+        accepted: facts.accepted,
+        canRetry: facts.canRetry,
+        notDispatchedNack: facts.notDispatchedNack,
+      }).action,
     ),
   ],
 );
@@ -811,19 +807,13 @@ export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS: CompositeChip<
       'workspace_atlas_verification',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table, (candidate) => (
-          candidate.hasWorkspacePreparation === facts.hasWorkspacePreparation
-          && (candidate.isCancelled === undefined || candidate.isCancelled === facts.isCancelled)
-          && (candidate.hasValidEpoch === undefined || candidate.hasValidEpoch === facts.hasValidEpoch)
-          && (
-            candidate.requiresAtlasVerify === undefined
-            || candidate.requiresAtlasVerify === facts.requiresAtlasVerify
-          )
-          && (
-            candidate.atlasTopologyMatches === undefined
-            || candidate.atlasTopologyMatches === facts.atlasTopologyMatches
-          )
-        ));
+        const row = l0TableDecide(table, {
+          hasWorkspacePreparation: facts.hasWorkspacePreparation,
+          isCancelled: facts.isCancelled,
+          hasValidEpoch: facts.hasValidEpoch,
+          requiresAtlasVerify: facts.requiresAtlasVerify,
+          atlasTopologyMatches: facts.atlasTopologyMatches,
+        });
         const errorMessage =
           row.outcome === 'reject-preparation-cancelled'
             ? '候选分区已取消'

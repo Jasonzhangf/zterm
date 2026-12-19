@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 import type { TransferProgress } from './types';
@@ -195,12 +195,12 @@ export const FILE_DOWNLOAD_START_ADMISSION_CHIPS: CompositeChip<
       'normalized_download_start_guards',
       'download_start_admission',
       'Pure',
-      (table, facts) => decideRow(table, (row) => (
-        row.disposed === facts.disposed
-        && (row.generationMismatch === undefined || row.generationMismatch === facts.generationMismatch)
-        && (row.scopeMismatch === undefined || row.scopeMismatch === facts.scopeMismatch)
-        && (row.canUseBinaryFastPath === undefined || row.canUseBinaryFastPath === facts.canUseBinaryFastPath)
-      )).action,
+      (table, facts) => l0TableDecide(table, {
+        disposed: facts.disposed,
+        generationMismatch: facts.generationMismatch,
+        scopeMismatch: facts.scopeMismatch,
+        canUseBinaryFastPath: facts.canUseBinaryFastPath,
+      }).action,
     ),
   ],
 );
@@ -367,12 +367,12 @@ export const FILE_PREVIEW_CHUNK_ADMISSION_CHIPS: CompositeChip<
       'preview_chunk_admission',
       'Pure',
       (ctx, facts) => {
-        const row = decideRow(ctx.table, (candidate) => (
-          candidate.boundsValid === facts.boundsValid
-          && (candidate.countConsistent === undefined || candidate.countConsistent === facts.countConsistent)
-          && (candidate.decodeValid === undefined || candidate.decodeValid === facts.decodeValid)
-          && (candidate.withinByteBudget === undefined || candidate.withinByteBudget === facts.withinByteBudget)
-        ));
+        const row = l0TableDecide(ctx.table, {
+          boundsValid: facts.boundsValid,
+          countConsistent: facts.countConsistent,
+          decodeValid: facts.decodeValid,
+          withinByteBudget: facts.withinByteBudget,
+        });
         const errorMessage =
           row.action === 'fail-invalid-bounds'
             ? `invalid text preview chunk ${facts.chunkIndex}`
@@ -598,14 +598,14 @@ export const FILE_DOWNLOAD_CHUNK_ADMISSION_CHIPS: CompositeChip<
       'download_chunk_admission',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table, (candidate) => (
-          candidate.hasActiveAssembly === facts.hasActiveAssembly
-          && (candidate.boundsValid === undefined || candidate.boundsValid === facts.boundsValid)
-          && (candidate.countConsistent === undefined || candidate.countConsistent === facts.countConsistent)
-          && (candidate.isDuplicateChunk === undefined || candidate.isDuplicateChunk === facts.isDuplicateChunk)
-          && (candidate.duplicateMatches === undefined || candidate.duplicateMatches === facts.duplicateMatches)
-          && (candidate.decodeValid === undefined || candidate.decodeValid === facts.decodeValid)
-        ));
+        const row = l0TableDecide(table, {
+          hasActiveAssembly: facts.hasActiveAssembly,
+          boundsValid: facts.boundsValid,
+          countConsistent: facts.countConsistent,
+          isDuplicateChunk: facts.isDuplicateChunk,
+          duplicateMatches: facts.duplicateMatches,
+          decodeValid: facts.decodeValid,
+        });
         return {
           action: row.action,
           chunkByteLength: facts.chunkByteLength,
@@ -723,14 +723,11 @@ export const FILE_DOWNLOAD_COMPLETION_INTEGRITY_CHIPS: CompositeChip<
       'download_completion_integrity',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table, (candidate) => (
-          candidate.missingChunks === facts.missingChunks
-          && (candidate.sourceSizeChanged === undefined || candidate.sourceSizeChanged === facts.sourceSizeChanged)
-          && (
-            candidate.payloadSizeMismatch === undefined
-            || candidate.payloadSizeMismatch === facts.payloadSizeMismatch
-          )
-        ));
+        const row = l0TableDecide(table, {
+          missingChunks: facts.missingChunks,
+          sourceSizeChanged: facts.sourceSizeChanged,
+          payloadSizeMismatch: facts.payloadSizeMismatch,
+        });
         const errorMessage =
           row.outcome === 'fail-missing-chunks'
             ? 'download completed before every chunk was received'

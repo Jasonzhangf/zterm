@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 import type { TerminalMuxClientFrame } from '@zterm/shared/protocol';
@@ -156,12 +156,12 @@ export const MUX_CHANNEL_CLOSE_CHIPS: CompositeChip<
       'mux_channel_close_disposition',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table, (candidate) => (
-          candidate.channelCurrent === facts.channelCurrent
-          && (candidate.isNoBodyDemand === undefined || candidate.isNoBodyDemand === facts.isNoBodyDemand)
-          && (candidate.hasExpectedIdentity === undefined || candidate.hasExpectedIdentity === facts.hasExpectedIdentity)
-          && (candidate.shouldReconnectNow === undefined || candidate.shouldReconnectNow === facts.shouldReconnectNow)
-        ));
+        const row = l0TableDecide(table, {
+          channelCurrent: facts.channelCurrent,
+          isNoBodyDemand: facts.isNoBodyDemand,
+          hasExpectedIdentity: facts.hasExpectedIdentity,
+          shouldReconnectNow: facts.shouldReconnectNow,
+        });
         return {
           action: row.action,
           trimmedExpectedIdentity: facts.trimmedExpectedIdentity,
@@ -291,12 +291,12 @@ export const MUX_CHANNEL_CONTROL_STATUS_CHIPS: CompositeChip<
       'classified_control_status',
       'control_status_outcome',
       'Pure',
-      (table, facts) => decideRow(table, (row) => (
-        row.channelCurrent === facts.channelCurrent
-        && (row.queryUnavailable === undefined || row.queryUnavailable === facts.queryUnavailable)
-        && (row.sessionMissing === undefined || row.sessionMissing === facts.sessionMissing)
-        && (row.shouldReconnectNow === undefined || row.shouldReconnectNow === facts.shouldReconnectNow)
-      )).outcome,
+      (table, facts) => l0TableDecide(table, {
+        channelCurrent: facts.channelCurrent,
+        queryUnavailable: facts.queryUnavailable,
+        sessionMissing: facts.sessionMissing,
+        shouldReconnectNow: facts.shouldReconnectNow,
+      }).outcome,
     ),
   ],
 );
@@ -367,13 +367,10 @@ export const TARGET_SOCKET_FAILURE_ROUTE_CHIPS: CompositeChip<
       'target_failure_route',
       'Pure',
       (table, verified) => {
-        const row = decideRow(table, (candidate) => (
-          candidate.exactSocketMatch === verified.exactSocketMatch
-          && (
-            candidate.hasAnchorSession === undefined
-            || candidate.hasAnchorSession === Boolean(verified.anchorSessionId)
-          )
-        ));
+        const row = l0TableDecide(table, {
+          exactSocketMatch: verified.exactSocketMatch,
+          hasAnchorSession: Boolean(verified.anchorSessionId),
+        });
         return {
           route: row.route,
           anchorSessionId: row.route === 'anchored' ? verified.anchorSessionId : null,
@@ -437,10 +434,10 @@ export const TARGET_MUX_CHANNEL_FAILURE_CHIPS: CompositeChip<
       'normalized_channel_failure',
       'channel_replay_plan',
       'Pure',
-      (table, facts) => decideRow(table, (row) => (
-        row.channelActive === facts.channelActive
-        && (row.retryable === undefined || row.retryable === facts.retryable)
-      )).plan,
+      (table, facts) => l0TableDecide(table, {
+        channelActive: facts.channelActive,
+        retryable: facts.retryable,
+      }).plan,
     ),
   ],
 );

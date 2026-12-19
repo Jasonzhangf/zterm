@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 
@@ -148,27 +148,13 @@ export const REMOTE_WINDOW_VIDEO_PRIMARY_MODE_CHIPS: CompositeChip<
       'video_render_mode_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.isDetachedIdle === facts.isDetachedIdle
-            && (
-              candidate.isUnbufferedError === undefined
-              || candidate.isUnbufferedError === facts.isUnbufferedError
-            )
-            && (
-              candidate.overviewCropVisible === undefined
-              || candidate.overviewCropVisible === facts.overviewCropVisible
-            )
-            && (
-              candidate.hasDecodedFrame === undefined
-              || candidate.hasDecodedFrame === facts.hasDecodedFrame
-            )
-            && (
-              candidate.frozenFrameAvailable === undefined
-              || candidate.frozenFrameAvailable === facts.frozenFrameAvailable
-            ),
-        );
+        const row = l0TableDecide(table, {
+          isDetachedIdle: facts.isDetachedIdle,
+          isUnbufferedError: facts.isUnbufferedError,
+          overviewCropVisible: facts.overviewCropVisible,
+          hasDecodedFrame: facts.hasDecodedFrame,
+          frozenFrameAvailable: facts.frozenFrameAvailable,
+        });
         return {
           primaryMode: row.primaryMode,
           activeStep: row.activeStep,
@@ -300,19 +286,11 @@ export const REMOTE_WINDOW_TARGET_SELECT_CHIPS: CompositeChip<
       'overlay_target_select_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.isSelectablePhase === facts.isSelectablePhase
-            && (
-              candidate.targetFound === undefined
-              || candidate.targetFound === facts.targetFound
-            )
-            && (
-              candidate.isLockedPhase === undefined
-              || candidate.isLockedPhase === facts.isLockedPhase
-            ),
-        );
+        const row = l0TableDecide(table, {
+          isSelectablePhase: facts.isSelectablePhase,
+          targetFound: facts.targetFound,
+          isLockedPhase: facts.isLockedPhase,
+        });
         return {
           disposition: row.disposition,
           shouldAutoComposite: facts.shouldAutoComposite,
@@ -436,23 +414,12 @@ export const REMOTE_WINDOW_FRESH_TARGET_MATCH_CHIPS: CompositeChip<
       'fresh_target_match_source',
       'Pure',
       (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.hasExactTargetIdMatch === facts.hasExactTargetIdMatch
-            && (
-              candidate.hasUniqueWindowMatch === undefined
-              || candidate.hasUniqueWindowMatch === facts.hasUniqueWindowMatch
-            )
-            && (
-              candidate.eligibleForAppPidFallback === undefined
-              || candidate.eligibleForAppPidFallback === facts.eligibleForAppPidFallback
-            )
-            && (
-              candidate.hasUniqueAppPidMatch === undefined
-              || candidate.hasUniqueAppPidMatch === facts.hasUniqueAppPidMatch
-            ),
-        ).matchSource,
+        l0TableDecide(table, {
+          hasExactTargetIdMatch: facts.hasExactTargetIdMatch,
+          hasUniqueWindowMatch: facts.hasUniqueWindowMatch,
+          eligibleForAppPidFallback: facts.eligibleForAppPidFallback,
+          hasUniqueAppPidMatch: facts.hasUniqueAppPidMatch,
+        }).matchSource,
     ),
   ],
 );
@@ -570,19 +537,11 @@ export const REMOTE_WINDOW_STREAM_SETUP_ADMIT_CHIPS: CompositeChip<
       'stream_setup_admission_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.isTargetLocked === facts.isTargetLocked
-            && (
-              candidate.hasStreamId === undefined
-              || candidate.hasStreamId === facts.hasStreamId
-            )
-            && (
-              candidate.isDuplicateActiveStream === undefined
-              || candidate.isDuplicateActiveStream === facts.isDuplicateActiveStream
-            ),
-        );
+        const row = l0TableDecide(table, {
+          isTargetLocked: facts.isTargetLocked,
+          hasStreamId: facts.hasStreamId,
+          isDuplicateActiveStream: facts.isDuplicateActiveStream,
+        });
         return {
           action: row.action,
           normalizedStreamId: facts.normalizedStreamId,

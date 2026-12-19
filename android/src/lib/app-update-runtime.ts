@@ -319,6 +319,52 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
     return snapshot;
   };
 
+  const buildInstallContext = (
+    target: Pick<AppUpdateManifest, 'apkUrl' | 'versionCode' | 'versionName' | 'sha256'>,
+    manifestUrl: string,
+    reason?: string,
+  ): AppUpdateInstallContext => ({
+    manifestUrl,
+    apkUrl: target.apkUrl,
+    versionCode: target.versionCode,
+    versionName: target.versionName,
+    sha256Expected: target.sha256,
+    capturedAt: deps.now(),
+    ...(reason !== undefined ? { reason } : {}),
+  });
+
+  const persistPreferencesOrFail = (
+    nextPreferences: AppUpdatePreferences,
+    onSuccess: (current: AppUpdateRuntimeSnapshot) => AppUpdateRuntimeSnapshot,
+  ) => {
+    const result = persistPreferences(deps.storage, nextPreferences, deps.onError);
+    if (!result.ok) {
+      return setSnapshot((current) => ({
+        ...current,
+        lastError: result.error instanceof Error ? result.error.message : '保存升级偏好失败',
+        updateStage: 'failed',
+      }));
+    }
+    return setSnapshot(onSuccess);
+  };
+
+  const parseNormalizedManifestResponse = async (
+    response: Response,
+    baseManifestUrl: string,
+  ): Promise<AppUpdateManifest> => {
+    if (!response.ok) {
+      throw new Error(`升级清单请求失败：HTTP ${response.status}`);
+    }
+    const payload = normalizeAppUpdateManifest(await response.json());
+    if (!payload) {
+      throw new Error('升级清单格式无效');
+    }
+    return {
+      ...payload,
+      apkUrl: new URL(payload.apkUrl, baseManifestUrl).toString(),
+    };
+  };
+
   const setPreferences = (
     next: AppUpdatePreferences | ((current: AppUpdatePreferences) => AppUpdatePreferences),
   ): AppUpdatePreferencesWriteResult => {
@@ -351,10 +397,11 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
         if (!raw) {
           return snapshot;
         }
+        const parsedPreferences = normalizeAppUpdatePreferences(JSON.parse(raw));
         return setSnapshot((current) => ({
           ...current,
-          preferences: normalizeAppUpdatePreferences(JSON.parse(raw)),
-          rollbackBackup: normalizeAppUpdatePreferences(JSON.parse(raw)).rollbackBackup || null,
+          preferences: parsedPreferences,
+          rollbackBackup: parsedPreferences.rollbackBackup || null,
         }));
       } catch (error) {
         deps.onError?.('restore-preferences', error);
@@ -372,20 +419,10 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
       ) {
         return snapshot;
       }
-      const result = persistPreferences(deps.storage, nextPreferences, deps.onError);
-      if (!result.ok) {
-        setSnapshot((current) => ({
-          ...current,
-          lastError: result.error instanceof Error ? result.error.message : '保存升级偏好失败',
-          updateStage: 'failed',
-        }));
-        return snapshot;
-      }
-      setSnapshot((current) => ({
+      return persistPreferencesOrFail(nextPreferences, (current) => ({
         ...current,
         preferences: nextPreferences,
       }));
-      return snapshot;
     },
 
     async checkForUpdates(options?: AppUpdateCheckOptions): Promise<AppUpdateCheckResult> {
@@ -445,19 +482,7 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
             headers: { Accept: 'application/json' },
           });
         }
-        if (!response.ok) {
-          throw new Error(`升级清单请求失败：HTTP ${response.status}`);
-        }
-
-        const payload = normalizeAppUpdateManifest(await response.json());
-        if (!payload) {
-          throw new Error('升级清单格式无效');
-        }
-
-        const resolvedManifest: AppUpdateManifest = {
-          ...payload,
-          apkUrl: new URL(payload.apkUrl, manifestUrl).toString(),
-        };
+        const resolvedManifest = await parseNormalizedManifestResponse(response, manifestUrl);
         const rawUpdateAvailable = resolvedManifest.versionCode > snapshot.runtimeVersionCode;
         const suppressedReason = rawUpdateAvailable
           ? shouldSuppressUpdatePrompt(resolvedManifest, snapshot.preferences, options)
@@ -496,13 +521,11 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
           activeManifestUrl: manifestUrl,
           latestManifest: resolvedManifest,
           availableManifest:
-            options?.silentBackground
+            options?.silentBackground || projection.availableDisposition === 'retain-previous-available-manifest'
               ? current.availableManifest
               : projection.availableDisposition === 'expose-resolved-manifest'
                 ? resolvedManifest
-                : projection.availableDisposition === 'clear-available-manifest'
-                  ? null
-                  : current.availableManifest,
+                : null,
           rollbackToPreviousEntry: rollbackEntry,
           checking: false,
           updateStage: 'idle',
@@ -542,15 +565,7 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
         skippedVersionCode: manifest.versionCode,
         ignoreUntilManualCheck: false,
       });
-      const result = persistPreferences(deps.storage, nextPreferences, deps.onError);
-      if (!result.ok) {
-        return setSnapshot((current) => ({
-          ...current,
-          lastError: result.error instanceof Error ? result.error.message : '保存升级偏好失败',
-          updateStage: 'failed',
-        }));
-      }
-      return setSnapshot((current) => ({
+      return persistPreferencesOrFail(nextPreferences, (current) => ({
         ...current,
         preferences: nextPreferences,
         availableManifest: null,
@@ -562,15 +577,7 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
         ...snapshot.preferences,
         ignoreUntilManualCheck: true,
       });
-      const result = persistPreferences(deps.storage, nextPreferences, deps.onError);
-      if (!result.ok) {
-        return setSnapshot((current) => ({
-          ...current,
-          lastError: result.error instanceof Error ? result.error.message : '保存升级偏好失败',
-          updateStage: 'failed',
-        }));
-      }
-      return setSnapshot((current) => ({
+      return persistPreferencesOrFail(nextPreferences, (current) => ({
         ...current,
         preferences: nextPreferences,
         availableManifest: null,
@@ -583,15 +590,7 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
         skippedVersionCode: undefined,
         ignoreUntilManualCheck: false,
       });
-      const result = persistPreferences(deps.storage, nextPreferences, deps.onError);
-      if (!result.ok) {
-        return setSnapshot((current) => ({
-          ...current,
-          lastError: result.error instanceof Error ? result.error.message : '保存升级偏好失败',
-          updateStage: 'failed',
-        }));
-      }
-      return setSnapshot((current) => ({
+      return persistPreferencesOrFail(nextPreferences, (current) => ({
         ...current,
         preferences: nextPreferences,
       }));
@@ -634,20 +633,17 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
         }));
         return Boolean(result);
       } catch (error) {
+        const reason = error instanceof Error ? error.message : '回退到上一版本失败';
         setSnapshot((current) => ({
           ...current,
           isRollingBack: false,
-          lastError: error instanceof Error ? error.message : '回退到上一版本失败',
+          lastError: reason,
           updateStage: 'failed',
-          lastInstallContext: {
-          manifestUrl: snapshot.activeManifestUrl || snapshot.preferences.manifestUrl,
-            apkUrl: entry.apkUrl,
-            versionCode: entry.versionCode,
-            versionName: entry.versionName,
-            sha256Expected: entry.sha256,
-            capturedAt: deps.now(),
-            reason: error instanceof Error ? error.message : '回退到上一版本失败',
-          },
+          lastInstallContext: buildInstallContext(
+            entry,
+            snapshot.activeManifestUrl || snapshot.preferences.manifestUrl,
+            reason,
+          ),
         }));
         return false;
       }
@@ -739,14 +735,10 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
           ...current,
           latestManifest: installTarget,
           availableManifest: installTarget,
-          lastInstallContext: {
-            manifestUrl: snapshot.activeManifestUrl || snapshot.preferences.manifestUrl,
-            apkUrl: installTarget.apkUrl,
-            versionCode: installTarget.versionCode,
-            versionName: installTarget.versionName,
-            sha256Expected: installTarget.sha256,
-            capturedAt: deps.now(),
-          },
+          lastInstallContext: buildInstallContext(
+            installTarget,
+            snapshot.activeManifestUrl || snapshot.preferences.manifestUrl,
+          ),
         }));
       } else {
         if (!activeManifestUrl.trim()) {
@@ -769,19 +761,7 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
             cache: 'no-store',
             headers: { Accept: 'application/json' },
           });
-          if (!response.ok) {
-            throw new Error(`升级清单请求失败：HTTP ${response.status}`);
-          }
-
-          const payload = normalizeAppUpdateManifest(await response.json());
-          if (!payload) {
-            throw new Error('升级清单格式无效');
-          }
-
-          installTarget = {
-            ...payload,
-            apkUrl: new URL(payload.apkUrl, activeManifestUrl).toString(),
-          };
+          installTarget = await parseNormalizedManifestResponse(response, activeManifestUrl);
           if (
             installTarget.versionCode !== target.versionCode
             || installTarget.sha256 !== target.sha256.toLowerCase()
@@ -793,29 +773,19 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
             ...current,
             latestManifest: installTarget,
             availableManifest: installTarget,
-            lastInstallContext: {
-              manifestUrl: activeManifestUrl,
-              apkUrl: installTarget.apkUrl,
-              versionCode: installTarget.versionCode,
-              versionName: installTarget.versionName,
-              sha256Expected: installTarget.sha256,
-              capturedAt: deps.now(),
-            },
+            lastInstallContext: buildInstallContext(installTarget, activeManifestUrl),
           }));
         } catch (error) {
+          const reason = error instanceof Error ? error.message : '升级清单复核失败';
           setSnapshot((current) => ({
             ...current,
-            lastError: error instanceof Error ? error.message : '升级清单复核失败',
+            lastError: reason,
             updateStage: 'failed',
-            lastInstallContext: {
-            manifestUrl: snapshot.activeManifestUrl || snapshot.preferences.manifestUrl,
-              apkUrl: target.apkUrl,
-              versionCode: target.versionCode,
-              versionName: target.versionName,
-              sha256Expected: target.sha256,
-              capturedAt: deps.now(),
-              reason: error instanceof Error ? error.message : '升级清单复核失败',
-            },
+            lastInstallContext: buildInstallContext(
+              target,
+              snapshot.activeManifestUrl || snapshot.preferences.manifestUrl,
+              reason,
+            ),
           }));
           return false;
         }
@@ -826,19 +796,12 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
         updateStage: 'validating-native-support',
       }));
       if (!deps.isNativeSupported()) {
+        const reason = '当前环境不支持应用内安装';
         setSnapshot((current) => ({
           ...current,
-          lastError: '当前环境不支持应用内安装',
+          lastError: reason,
           updateStage: 'failed',
-          lastInstallContext: {
-            manifestUrl: activeManifestUrl,
-            apkUrl: target.apkUrl,
-            versionCode: target.versionCode,
-            versionName: target.versionName,
-            sha256Expected: target.sha256,
-            capturedAt: deps.now(),
-            reason: '当前环境不支持应用内安装',
-          },
+          lastInstallContext: buildInstallContext(target, activeManifestUrl, reason),
         }));
         return false;
       }
@@ -860,32 +823,17 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
             ...current,
             lastError: updateGate.error,
             updateStage: 'failed',
-            lastInstallContext: {
-              manifestUrl: activeManifestUrl,
-              apkUrl: installTarget.apkUrl,
-              versionCode: installTarget.versionCode,
-              versionName: installTarget.versionName,
-              sha256Expected: installTarget.sha256,
-              capturedAt: deps.now(),
-              reason: updateGate.error,
-            },
+            lastInstallContext: buildInstallContext(installTarget, activeManifestUrl, updateGate.error),
           }));
           return false;
         }
       } catch (error) {
+        const reason = error instanceof Error ? error.message : 'DAGpipe 更新 gate 失败';
         setSnapshot((current) => ({
           ...current,
-          lastError: error instanceof Error ? error.message : 'DAGpipe 更新 gate 失败',
+          lastError: reason,
           updateStage: 'failed',
-          lastInstallContext: {
-            manifestUrl: activeManifestUrl,
-            apkUrl: installTarget.apkUrl,
-            versionCode: installTarget.versionCode,
-            versionName: installTarget.versionName,
-            sha256Expected: installTarget.sha256,
-            capturedAt: deps.now(),
-            reason: error instanceof Error ? error.message : 'DAGpipe 更新 gate 失败',
-          },
+          lastInstallContext: buildInstallContext(installTarget, activeManifestUrl, reason),
         }));
         return false;
       }
@@ -960,21 +908,23 @@ export function createAppUpdateRuntime(deps: AppUpdateRuntimeDeps) {
         }));
         return true;
       } catch (error) {
+        const reason = error instanceof Error ? error.message : '下载或安装升级包失败';
         setSnapshot((current) => ({
           ...current,
           installing: false,
           isBackingUp: false,
-          lastError: error instanceof Error ? error.message : '下载或安装升级包失败',
+          lastError: reason,
           updateStage: 'failed',
-          lastInstallContext: {
-            manifestUrl: activeManifestUrl,
-            apkUrl: installTarget?.apkUrl || target.apkUrl,
-            versionCode: installTarget?.versionCode || target.versionCode,
-            versionName: installTarget?.versionName || target.versionName,
-            sha256Expected: installTarget?.sha256 || target.sha256,
-            capturedAt: deps.now(),
-            reason: error instanceof Error ? error.message : '下载或安装升级包失败',
-          },
+          lastInstallContext: buildInstallContext(
+            {
+              apkUrl: installTarget?.apkUrl || target.apkUrl,
+              versionCode: installTarget?.versionCode || target.versionCode,
+              versionName: installTarget?.versionName || target.versionName,
+              sha256: installTarget?.sha256 || target.sha256,
+            },
+            activeManifestUrl,
+            reason,
+          ),
         }));
         return false;
       }

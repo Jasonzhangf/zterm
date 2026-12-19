@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 
@@ -143,23 +143,12 @@ export const SESSION_IMAGE_PASTE_LANE_CHIPS: CompositeChip<
       'image_paste_lane_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasTargetSession === facts.hasTargetSession
-            && (
-              candidate.hasNonEmptyFile === undefined
-              || candidate.hasNonEmptyFile === facts.hasNonEmptyFile
-            )
-            && (
-              candidate.isNonTerminalLane === undefined
-              || candidate.isNonTerminalLane === facts.isNonTerminalLane
-            )
-            && (
-              candidate.hasReadTargetSocket === undefined
-              || candidate.hasReadTargetSocket === facts.hasReadTargetSocket
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasTargetSession: facts.hasTargetSession,
+          hasNonEmptyFile: facts.hasNonEmptyFile,
+          isNonTerminalLane: facts.isNonTerminalLane,
+          hasReadTargetSocket: facts.hasReadTargetSocket,
+        });
         return {
           action: row.action,
           targetSessionId: facts.targetSessionId,
@@ -297,19 +286,11 @@ export const SESSION_TARGET_PASTE_RECEIPT_CHIPS: CompositeChip<
       'target_paste_receipt_disposition',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.pasteSent === facts.pasteSent
-            && (
-              candidate.isMatchingImagePasted === undefined
-              || candidate.isMatchingImagePasted === facts.isMatchingImagePasted
-            )
-            && (
-              candidate.isMatchingPasteError === undefined
-              || candidate.isMatchingPasteError === facts.isMatchingPasteError
-            ),
-        );
+        const row = l0TableDecide(table, {
+          pasteSent: facts.pasteSent,
+          isMatchingImagePasted: facts.isMatchingImagePasted,
+          isMatchingPasteError: facts.isMatchingPasteError,
+        });
         return {
           action: row.action,
           handled: row.handled,
@@ -425,20 +406,11 @@ export const SESSION_PASTE_TRANSPORT_RECOVERY_CHIPS: CompositeChip<
       'paste_transport_recovery_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.sessionExists === facts.sessionExists
-            && (
-              candidate.canReopenOverOpenPhysicalSocket === undefined
-              || candidate.canReopenOverOpenPhysicalSocket
-                === facts.canReopenOverOpenPhysicalSocket
-            )
-            && (
-              candidate.hasRequestReconnect === undefined
-              || candidate.hasRequestReconnect === facts.hasRequestReconnect
-            ),
-        );
+        const row = l0TableDecide(table, {
+          sessionExists: facts.sessionExists,
+          canReopenOverOpenPhysicalSocket: facts.canReopenOverOpenPhysicalSocket,
+          hasRequestReconnect: facts.hasRequestReconnect,
+        });
         return {
           action: row.action,
           reasonMessage: row.reasonMessage,
@@ -569,16 +541,10 @@ export const SESSION_HTTP_TRANSFER_ELIGIBILITY_CHIPS: CompositeChip<
       'direct_http_transfer_eligibility_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.endpointReachableDirect === facts.endpointReachableDirect
-            && (
-              candidate.exceedsSingleShotThreshold === undefined
-              || candidate.exceedsSingleShotThreshold
-                === facts.exceedsSingleShotThreshold
-            ),
-        );
+        const row = l0TableDecide(table, {
+          endpointReachableDirect: facts.endpointReachableDirect,
+          exceedsSingleShotThreshold: facts.exceedsSingleShotThreshold,
+        });
         return {
           mode: row.mode,
           allowed: row.allowed,
@@ -704,25 +670,12 @@ export const SESSION_HTTP_TRANSFER_RESPONSE_CHIPS: CompositeChip<
       'direct_http_response_action',
       'Pure',
       (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.responseOk === facts.responseOk
-            && (
-              candidate.isFinalChunk === undefined
-              || candidate.isFinalChunk === facts.isFinalChunk
-            )
-            && (
-              candidate.isUnsupportedEndpointStatus === undefined
-              || candidate.isUnsupportedEndpointStatus
-                === facts.isUnsupportedEndpointStatus
-            )
-            && (
-              candidate.isRetryableOffsetConflict === undefined
-              || candidate.isRetryableOffsetConflict
-                === facts.isRetryableOffsetConflict
-            ),
-        ).action,
+        l0TableDecide(table, {
+          responseOk: facts.responseOk,
+          isFinalChunk: facts.isFinalChunk,
+          isUnsupportedEndpointStatus: facts.isUnsupportedEndpointStatus,
+          isRetryableOffsetConflict: facts.isRetryableOffsetConflict,
+        }).action,
     ),
   ],
 );

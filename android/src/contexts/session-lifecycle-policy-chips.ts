@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 import type { ReconnectHostCandidate } from '../lib/reconnect-host-fallback';
@@ -101,9 +101,10 @@ export const SESSION_CONNECT_REUSE_DISPOSITION_CHIPS: CompositeChip<
       'connect_reuse_disposition',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table, (candidate) => (
-          candidate.source === facts.source && candidate.reuseAction === facts.reuseAction
-        ));
+        const row = l0TableDecide(table, {
+          source: facts.source,
+          reuseAction: facts.reuseAction,
+        });
         return {
           disposition: row.disposition,
           waitMessage:
@@ -258,14 +259,11 @@ export const SESSION_CLOSE_DISPOSITION_CHIPS: CompositeChip<
       'session_close_disposition',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table, (candidate) => (
-          candidate.preserveTargetTransport === facts.preserveTargetTransport
-          && candidate.canSendStopFrame === facts.canSendStopFrame
-          && (
-            candidate.isLastTargetSession === undefined
-            || candidate.isLastTargetSession === facts.isLastTargetSession
-          )
-        ));
+        const row = l0TableDecide(table, {
+          preserveTargetTransport: facts.preserveTargetTransport,
+          canSendStopFrame: facts.canSendStopFrame,
+          isLastTargetSession: facts.isLastTargetSession,
+        });
         const stopFramePayload =
           row.stopFrameKind === 'unsubscribe-body'
             ? JSON.stringify({
@@ -423,18 +421,12 @@ export const SESSION_SCHEDULE_RECONNECT_GATE_CHIPS: CompositeChip<
       'schedule_reconnect_decision',
       'Pure',
       (ctx, facts) => {
-        const row = decideRow(ctx.table, (candidate) => (
-          candidate.blockedByManualOrHost === facts.blockedByManualOrHost
-          && (candidate.retryable === undefined || candidate.retryable === facts.retryable)
-          && (
-            candidate.autoReconnectAllowed === undefined
-            || candidate.autoReconnectAllowed === facts.autoReconnectAllowed
-          )
-          && (
-            candidate.exceededMaxAttempts === undefined
-            || candidate.exceededMaxAttempts === facts.exceededMaxAttempts
-          )
-        ));
+        const row = l0TableDecide(ctx.table, {
+          blockedByManualOrHost: facts.blockedByManualOrHost,
+          retryable: facts.retryable,
+          autoReconnectAllowed: facts.autoReconnectAllowed,
+          exceededMaxAttempts: facts.exceededMaxAttempts,
+        });
         return {
           action: row.action,
           nextAttempt: facts.nextAttempt,

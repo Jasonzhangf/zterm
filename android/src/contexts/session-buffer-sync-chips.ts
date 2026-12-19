@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 import type {
@@ -241,29 +241,14 @@ export const BUFFER_HEAD_PULL_PLAN_CHIPS: CompositeChip<
       'buffer_head_pull_plan',
       'Pure',
       (table, stage) => {
-        const row = decideRow(table, (candidate) => (
-          candidate.hasVisibleRange === stage.hasVisibleRange
-          && (
-            candidate.eligibleBootstrap === undefined
-            || candidate.eligibleBootstrap === stage.eligibleBootstrap
-          )
-          && (
-            candidate.isPassiveLiveSession === undefined
-            || candidate.isPassiveLiveSession === stage.isPassiveLiveSession
-          )
-          && (
-            candidate.passiveHeadUnchanged === undefined
-            || candidate.passiveHeadUnchanged === stage.passiveHeadUnchanged
-          )
-          && (
-            candidate.needsTailRefresh === undefined
-            || candidate.needsTailRefresh === stage.needsTailRefresh
-          )
-          && (
-            candidate.needsReadingRepair === undefined
-            || candidate.needsReadingRepair === stage.needsReadingRepair
-          )
-        ));
+        const row = l0TableDecide(table, {
+          hasVisibleRange: stage.hasVisibleRange,
+          eligibleBootstrap: stage.eligibleBootstrap,
+          isPassiveLiveSession: stage.isPassiveLiveSession,
+          passiveHeadUnchanged: stage.passiveHeadUnchanged,
+          needsTailRefresh: stage.needsTailRefresh,
+          needsReadingRepair: stage.needsReadingRepair,
+        });
         const tailRefreshReason = stage.input.revisionResetDetected
           ? 'buffer-head-revision-reset'
           : stage.input.localWindowInvalid
@@ -586,19 +571,13 @@ export const BUFFER_PULL_SUPPRESSION_GATE_CHIPS: CompositeChip<
       'pull_suppression_outcome',
       'Pure',
       (table, stage) => {
-        const row = decideRow(table, (candidate) => (
-          candidate.hasInFlightPull === stage.hasInFlightPull
-          && (candidate.pullExpired === undefined || candidate.pullExpired === stage.pullExpired)
-          && (
-            candidate.staleSettledByCoverage === undefined
-            || candidate.staleSettledByCoverage === stage.staleSettledByCoverage
-          )
-          && (
-            candidate.inFlightDuplicate === undefined
-            || candidate.inFlightDuplicate === stage.inFlightDuplicate
-          )
-          && candidate.suppressAfterInFlight === stage.suppressAfterInFlight
-        ));
+        const row = l0TableDecide(table, {
+          hasInFlightPull: stage.hasInFlightPull,
+          pullExpired: stage.pullExpired,
+          staleSettledByCoverage: stage.staleSettledByCoverage,
+          inFlightDuplicate: stage.inFlightDuplicate,
+          suppressAfterInFlight: stage.suppressAfterInFlight,
+        });
         return {
           decision: row.decision,
           pullAgeMs: stage.pullAgeMs,
@@ -782,22 +761,13 @@ export const BUFFER_SYNC_EPOCH_GATE_CHIPS: CompositeChip<
       'classified_epoch_flags',
       'sync_epoch_gate_decision',
       'Pure',
-      (table, flags) => decideRow(table, (row) => (
-        row.waitResetNonEmpty === flags.waitResetNonEmpty
-        && (row.staleLowerRevision === undefined || row.staleLowerRevision === flags.staleLowerRevision)
-        && (
-          row.unrequestedSameRevisionConflict === undefined
-          || row.unrequestedSameRevisionConflict === flags.unrequestedSameRevisionConflict
-        )
-        && (
-          row.revisionGapSparseWindow === undefined
-          || row.revisionGapSparseWindow === flags.revisionGapSparseWindow
-        )
-        && (
-          row.requestedSameRevisionOverwrite === undefined
-          || row.requestedSameRevisionOverwrite === flags.requestedSameRevisionOverwrite
-        )
-      )).gate,
+      (table, flags) => l0TableDecide(table, {
+        waitResetNonEmpty: flags.waitResetNonEmpty,
+        staleLowerRevision: flags.staleLowerRevision,
+        unrequestedSameRevisionConflict: flags.unrequestedSameRevisionConflict,
+        revisionGapSparseWindow: flags.revisionGapSparseWindow,
+        requestedSameRevisionOverwrite: flags.requestedSameRevisionOverwrite,
+      }).gate,
     ),
   ],
 );
@@ -875,17 +845,11 @@ export const BUFFER_POST_APPLY_FOLLOWUP_CHIPS: CompositeChip<
       'normalized_post_apply_facts',
       'post_apply_followup_action',
       'Pure',
-      (table, facts) => decideRow(table, (row) => (
-        row.needsFollowTailCatchup === facts.needsFollowTailCatchup
-        && (
-          row.dispatchedVisibleNonGapRepair === undefined
-          || row.dispatchedVisibleNonGapRepair === facts.dispatchedVisibleNonGapRepair
-        )
-        && (
-          row.needsVisibleRangeRepair === undefined
-          || row.needsVisibleRangeRepair === facts.needsVisibleRangeRepair
-        )
-      )).followup,
+      (table, facts) => l0TableDecide(table, {
+        needsFollowTailCatchup: facts.needsFollowTailCatchup,
+        dispatchedVisibleNonGapRepair: facts.dispatchedVisibleNonGapRepair,
+        needsVisibleRangeRepair: facts.needsVisibleRangeRepair,
+      }).followup,
     ),
   ],
 );
