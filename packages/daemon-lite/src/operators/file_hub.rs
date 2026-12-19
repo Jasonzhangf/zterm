@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use base64::Engine as _;
 use futures_util::future::join_all;
+use pipeline_runtime::ontology::CompositeChip;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -556,11 +557,7 @@ fn chip_plan_manifest_upsert(
 
 #[appsdk_chip_compiler::compile_chips(typed)]
 fn file_hub_publish_pipeline(
-) -> impl pipeline_runtime::ontology::CompositeChip<
-    FileHubPublishPolicy,
-    FileHubPublishRequest,
-    FileHubPublishPlan,
-> {
+) -> impl CompositeChip<FileHubPublishPolicy, FileHubPublishRequest, FileHubPublishPlan> {
     use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
     StaticChain::bind_chips(
         "daemon.public_v1.file_hub_publish",
@@ -593,7 +590,6 @@ fn file_hub_publish_pipeline(
 }
 
 pub(crate) fn file_hub_publish_inspection() -> pipeline_runtime::ontology::Inspection {
-    use pipeline_runtime::ontology::CompositeChip;
     file_hub_publish_pipeline().inspect()
 }
 
@@ -1940,7 +1936,6 @@ async fn finalize_local_upload(
     let _guard = rt.file_hub_manifest_lock.lock().await;
     let existing = read_manifest_local(&root_dir);
     let plan = {
-        use pipeline_runtime::ontology::CompositeChip;
         file_hub_publish_pipeline().run(
             &DEFAULT_FILE_HUB_PUBLISH_POLICY,
             FileHubPublishRequest {

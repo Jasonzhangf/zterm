@@ -10,6 +10,7 @@ pub use helpers::{
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use helpers::*;
+use pipeline_runtime::ontology::CompositeChip;
 use crate::operators::media_bridge::MediaBridge;
 use crate::operators::pty::PtyManager;
 use serde_json::{json, Value};
@@ -337,11 +338,8 @@ fn chip_prepare_paste<'a>(
 }
 
 #[appsdk_chip_compiler::compile_chips(typed)]
-fn paste_image_pipeline<'a>() -> impl pipeline_runtime::ontology::CompositeChip<
-    PastePipelineColdCtx<'a>,
-    PasteImageHotRequest<'a>,
-    PreparedPasteImageAction,
-> {
+fn paste_image_pipeline<'a>(
+) -> impl CompositeChip<PastePipelineColdCtx<'a>, PasteImageHotRequest<'a>, PreparedPasteImageAction> {
     use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
     StaticChain::bind_chips(
         "daemon.transfer.paste_image",
@@ -374,7 +372,6 @@ fn paste_image_pipeline<'a>() -> impl pipeline_runtime::ontology::CompositeChip<
 }
 
 pub(crate) fn paste_image_inspection() -> pipeline_runtime::ontology::Inspection {
-    use pipeline_runtime::ontology::CompositeChip;
     paste_image_pipeline::<'static>().inspect()
 }
 
@@ -389,16 +386,33 @@ pub(crate) struct CommittedUploadReceipt {
     pub retained_count: usize,
 }
 
+/// Typed cold policy table for the upload commit circuit.
+pub(crate) struct UploadCommitPolicyTable {
+    pub max_completed_cache: usize,
+}
+
+pub(crate) const UPLOAD_COMMIT_POLICY_TABLE: UploadCommitPolicyTable = UploadCommitPolicyTable {
+    max_completed_cache: MAX_COMPLETED_UPLOAD_CACHE,
+};
+
+/// Cold slot of the upload commit circuit: the policy table plus the manager
+/// handle that owns the completed-upload cache.
+pub(crate) struct UploadCommitColdCtx<'a> {
+    pub mgr: &'a TransferManager,
+    pub policy: &'a UploadCommitPolicyTable,
+}
+
 fn chip_enforce_upload_population(
-    mgr: &TransferManager,
+    cold: &UploadCommitColdCtx<'_>,
     candidate: (String, CompletedUpload),
 ) -> Result<AdmittedUploadCommit, String> {
+    let mgr = cold.mgr;
     let (request_id, completed) = candidate;
     let chip = crate::config::ontology::transfer_chip().map_err(str::to_string)?;
     let mut map = mgr.completed_uploads.lock().unwrap();
     let mut order = mgr.completed_order.lock().unwrap();
     let already_present = map.contains_key(&request_id);
-    while order.len() + usize::from(!already_present) > MAX_COMPLETED_UPLOAD_CACHE {
+    while order.len() + usize::from(!already_present) > cold.policy.max_completed_cache {
         if let Some(old_id) = order.pop_front() {
             map.remove(&old_id);
         } else {
@@ -416,9 +430,10 @@ fn chip_enforce_upload_population(
 }
 
 fn chip_store_completed_upload(
-    mgr: &TransferManager,
+    cold: &UploadCommitColdCtx<'_>,
     admitted: AdmittedUploadCommit,
 ) -> Result<CommittedUploadReceipt, String> {
+    let mgr = cold.mgr;
     let AdmittedUploadCommit {
         request_id,
         completed,
@@ -436,11 +451,8 @@ fn chip_store_completed_upload(
 }
 
 #[appsdk_chip_compiler::compile_chips(typed)]
-fn commit_upload_pipeline() -> impl pipeline_runtime::ontology::CompositeChip<
-    TransferManager,
-    (String, CompletedUpload),
-    CommittedUploadReceipt,
-> {
+fn commit_upload_pipeline<'a>(
+) -> impl CompositeChip<UploadCommitColdCtx<'a>, (String, CompletedUpload), CommittedUploadReceipt> {
     use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
     StaticChain::bind_chips(
         "daemon.transfer.commit_upload",
@@ -466,7 +478,6 @@ fn commit_upload_pipeline() -> impl pipeline_runtime::ontology::CompositeChip<
 }
 
 pub(crate) fn commit_upload_inspection() -> pipeline_runtime::ontology::Inspection {
-    use pipeline_runtime::ontology::CompositeChip;
     commit_upload_pipeline().inspect()
 }
 
@@ -494,8 +505,13 @@ impl TransferManager {
     }
 
     fn record_completed_upload(&self, request_id: String, completed: CompletedUpload) {
-        use pipeline_runtime::ontology::CompositeChip;
-        let _ = commit_upload_pipeline().run(self, (request_id, completed));
+        let _ = commit_upload_pipeline().run(
+            &UploadCommitColdCtx {
+                mgr: self,
+                policy: &UPLOAD_COMMIT_POLICY_TABLE,
+            },
+            (request_id, completed),
+        );
     }
 
     fn resolve_final_destination(&self, target_dir: &str, file_name: &str, mode: &str) -> PathBuf {
@@ -544,7 +560,6 @@ impl TransferManager {
             paste_target,
             session_name,
         };
-        use pipeline_runtime::ontology::CompositeChip;
         paste_image_pipeline().run(&cold, hot)
     }
 

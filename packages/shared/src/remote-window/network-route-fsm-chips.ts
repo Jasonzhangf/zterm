@@ -1,5 +1,6 @@
 import { bindTypedChips, chip, type CompositeChip } from '../fsm/chips';
 import { decideRow } from '../fsm/table-engine';
+import { l0TableDecide } from '../operators/l0-primitives';
 import type {
   NetworkRouteEvent,
   NetworkRouteMemory,
@@ -449,6 +450,15 @@ export interface NetworkRouteCandidateSelectionInput {
   readonly candidates: readonly RouteCandidateInput[];
 }
 
+export interface NetworkRouteAvailableCandidates {
+  readonly available: RouteCandidateInput[];
+  readonly pathScores: Partial<Record<NetworkRoutePathKind, NetworkRoutePathScore>>;
+}
+
+export interface NetworkRouteCandidateSelectionPlan extends NetworkRouteAvailableCandidates {
+  readonly mode: NetworkRouteCandidateSelectionMode;
+}
+
 export const NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT = Object.freeze({
   table: NETWORK_ROUTE_CANDIDATE_SELECTION_TABLE,
   pathPriority: PATH_PRIORITY,
@@ -471,10 +481,7 @@ export const NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS: CompositeChip<
     chip<
       typeof NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT,
       NetworkRouteCandidateSelectionInput,
-      {
-        readonly available: RouteCandidateInput[];
-        readonly pathScores: Partial<Record<NetworkRoutePathKind, NetworkRoutePathScore>>;
-      }
+      NetworkRouteAvailableCandidates
     >(
       'filter_available_route_candidates',
       'route_candidate_pool_context',
@@ -487,32 +494,35 @@ export const NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS: CompositeChip<
     ),
     chip<
       typeof NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT,
-      {
-        readonly available: RouteCandidateInput[];
-        readonly pathScores: Partial<Record<NetworkRoutePathKind, NetworkRoutePathScore>>;
-      },
+      NetworkRouteAvailableCandidates,
+      NetworkRouteCandidateSelectionPlan
+    >(
+      'l0.table_decide',
+      'available_route_candidates',
+      'route_candidate_selection_plan',
+      'Pure',
+      (ctx, facts) => ({
+        ...facts,
+        mode: l0TableDecide(ctx.table, {
+          hasAvailable: facts.available.length > 0,
+          hasMultipleAvailable: facts.available.length > 1,
+        }).mode,
+      }),
+    ),
+    chip<
+      typeof NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT,
+      NetworkRouteCandidateSelectionPlan,
       RouteCandidateInput | null
     >(
-      'decide_best_scored_route_candidate',
-      'available_route_candidates',
+      'select_best_scored_route_candidate',
+      'route_candidate_selection_plan',
       'selected_best_route_candidate',
       'Pure',
       (ctx, facts) => {
-        const hasAvailable = facts.available.length > 0;
-        const hasMultipleAvailable = facts.available.length > 1;
-        const row = decideRow(
-          ctx.table,
-          (candidate) =>
-            candidate.hasAvailable === hasAvailable
-            && (
-              candidate.hasMultipleAvailable === undefined
-              || candidate.hasMultipleAvailable === hasMultipleAvailable
-            ),
-        );
-        if (row.mode === 'no-available-candidates') {
+        if (facts.mode === 'no-available-candidates') {
           return null;
         }
-        if (row.mode === 'single-available-candidate') {
+        if (facts.mode === 'single-available-candidate') {
           return facts.available[0]!;
         }
         let best = facts.available[0]!;

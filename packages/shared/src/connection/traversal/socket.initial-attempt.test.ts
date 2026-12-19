@@ -2,6 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { TraversalSocket, classifyInitialFailure } from './socket';
 import { buildTraversalPlanCached, clearTraversalPlanCache } from './config';
 import { TraversalRouteHealthCache } from './route-health-cache';
+import {
+  OPEN_CONFIRMATION_TIMEOUT_MS,
+  RTC_DIRECT_OPEN_STABILITY_MS,
+  RTC_DISCONNECTED_GRACE_MS,
+} from './socket-helpers';
 import type {
   AttemptFailure,
   InitialAttemptEvent,
@@ -553,7 +558,7 @@ describe('bound-initial attempt executor', () => {
     peerConnection.setSelectedIcePair('host', 'host', 0.012);
     peerConnection.channel.readyState = 'open';
     peerConnection.channel.onopen?.();
-    timers.runDelay(1000);
+    timers.runDelay(RTC_DIRECT_OPEN_STABILITY_MS);
     await flushMicrotasks();
 
     const currentId = beginIds(events)[0];
@@ -633,7 +638,7 @@ describe('bound-initial attempt executor', () => {
     await flushMicrotasks();
     const firstId = beginIds(events)[0];
     expect(firstId).toBeTypeOf('number');
-    expect(timers.pendingDelays()).toContain(5000);
+    expect(timers.pendingDelays()).toContain(OPEN_CONFIRMATION_TIMEOUT_MS);
 
     second.triggerOpen();
     await flushMicrotasks();
@@ -743,7 +748,7 @@ describe('bound-initial attempt executor', () => {
     await flushMicrotasks();
     const [firstId] = beginIds(events);
 
-    timers.runDelay(5000);
+    timers.runDelay(OPEN_CONFIRMATION_TIMEOUT_MS);
     await flushMicrotasks();
 
     const secondId = beginIds(events)[1];
@@ -890,12 +895,12 @@ describe('bound-initial attempt executor', () => {
     const peerChannel = peerConnection.channel;
     peerChannel.readyState = 'open';
     peerChannel.onopen?.();
-    timers.runDelay(1000);
+    timers.runDelay(RTC_DIRECT_OPEN_STABILITY_MS);
     await flushMicrotasks();
 
     expect(beginIds(events)).toEqual([1]);
     peerConnection.triggerConnectionState('disconnected');
-    timers.runDelay(10000);
+    timers.runDelay(RTC_DISCONNECTED_GRACE_MS);
     await flushMicrotasks();
 
     expect(events.filter((event) => event.type === 'terminal')).toEqual([{

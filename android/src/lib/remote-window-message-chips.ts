@@ -3,6 +3,7 @@ import {
   chip,
   decideRow,
   encoderBudgetConflictSignalChannel,
+  l0TableDecide,
   resolveWorkspaceAtlasGrid,
   type CompositeChip,
   type RpcTransactionSpec,
@@ -878,13 +879,20 @@ export interface RemoteWindowQualitySettleChipContext {
   readonly settleTable: readonly RemoteWindowQualitySettleRow[];
 }
 
+export type RemoteWindowQualitySettleInput = Pick<RemoteWindowStreamQualityResultPayload, 'status'>;
+
+export interface RemoteWindowQualitySettleFacts {
+  readonly isApplied: boolean;
+  readonly isDegradedUnknownBitrate: boolean;
+}
+
 export const REMOTE_WINDOW_QUALITY_SETTLE_DEFAULT_CONTEXT: RemoteWindowQualitySettleChipContext = {
   settleTable: REMOTE_WINDOW_QUALITY_SETTLE_TABLE,
 };
 
 export const REMOTE_WINDOW_QUALITY_SETTLE_CHIPS: CompositeChip<
   typeof REMOTE_WINDOW_QUALITY_SETTLE_TABLE,
-  Pick<RemoteWindowStreamQualityResultPayload, 'status'>,
+  RemoteWindowQualitySettleInput,
   RemoteWindowQualitySettleOutcome
 > = bindTypedChips(
   'remote_window.quality_settle_outcome.chips',
@@ -893,8 +901,8 @@ export const REMOTE_WINDOW_QUALITY_SETTLE_CHIPS: CompositeChip<
   [
     chip<
       typeof REMOTE_WINDOW_QUALITY_SETTLE_TABLE,
-      Pick<RemoteWindowStreamQualityResultPayload, 'status'>,
-      { readonly isApplied: boolean; readonly isDegradedUnknownBitrate: boolean }
+      RemoteWindowQualitySettleInput,
+      RemoteWindowQualitySettleFacts
     >(
       'classify_quality_result_status',
       'stream_quality_result_status',
@@ -907,20 +915,14 @@ export const REMOTE_WINDOW_QUALITY_SETTLE_CHIPS: CompositeChip<
     ),
     chip<
       typeof REMOTE_WINDOW_QUALITY_SETTLE_TABLE,
-      { readonly isApplied: boolean; readonly isDegradedUnknownBitrate: boolean },
+      RemoteWindowQualitySettleFacts,
       RemoteWindowQualitySettleOutcome
     >(
-      'decide_quality_settle_outcome',
+      'l0.table_decide',
       'classified_quality_status',
       'stream_quality_settle_outcome',
       'Pure',
-      (table, facts) => decideRow(table, (row) => (
-        row.isApplied === facts.isApplied
-        && (
-          row.isDegradedUnknownBitrate === undefined
-          || row.isDegradedUnknownBitrate === facts.isDegradedUnknownBitrate
-        )
-      )).outcome,
+      (table, facts) => l0TableDecide(table, facts).outcome,
     ),
   ],
 );

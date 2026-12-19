@@ -176,46 +176,53 @@ export function asyncChip<C, I, O>(
   return Object.freeze({ name, input, output, effect, step });
 }
 
-export function bindTypedChips<C, I, M1, O>(
-  id: string,
-  inputPort: string,
-  outputPort: string,
-  chips: readonly [ChipNode<C, I, M1>, ChipNode<C, M1, O>],
-): CompositeChip<C, I, O>;
-export function bindTypedChips<C, I, M1, M2, O>(
-  id: string,
-  inputPort: string,
-  outputPort: string,
-  chips: readonly [
-    ChipNode<C, I, M1>,
-    ChipNode<C, M1, M2>,
-    ChipNode<C, M2, O>,
-  ],
-): CompositeChip<C, I, O>;
-export function bindTypedChips<C, I, M1, M2, M3, O>(
-  id: string,
-  inputPort: string,
-  outputPort: string,
-  chips: readonly [
-    ChipNode<C, I, M1>,
-    ChipNode<C, M1, M2>,
-    ChipNode<C, M2, M3>,
-    ChipNode<C, M3, O>,
-  ],
-): CompositeChip<C, I, O>;
-export function bindTypedChips<C, I, M1, M2, M3, M4, O>(
-  id: string,
-  inputPort: string,
-  outputPort: string,
-  chips: readonly [
-    ChipNode<C, I, M1>,
-    ChipNode<C, M1, M2>,
-    ChipNode<C, M2, M3>,
-    ChipNode<C, M3, M4>,
-    ChipNode<C, M4, O>,
-  ],
-): CompositeChip<C, I, O>;
-export function bindTypedChips<C, I, O>(
+/**
+ * Public call signatures of {@link bindTypedChips}: one overload per fixed chain
+ * length, so adjacent chip ports are type-checked at compile time.
+ */
+export interface BindTypedChips {
+  <C, I, M1, O>(
+    id: string,
+    inputPort: string,
+    outputPort: string,
+    chips: readonly [ChipNode<C, I, M1>, ChipNode<C, M1, O>],
+  ): CompositeChip<C, I, O>;
+  <C, I, M1, M2, O>(
+    id: string,
+    inputPort: string,
+    outputPort: string,
+    chips: readonly [
+      ChipNode<C, I, M1>,
+      ChipNode<C, M1, M2>,
+      ChipNode<C, M2, O>,
+    ],
+  ): CompositeChip<C, I, O>;
+  <C, I, M1, M2, M3, O>(
+    id: string,
+    inputPort: string,
+    outputPort: string,
+    chips: readonly [
+      ChipNode<C, I, M1>,
+      ChipNode<C, M1, M2>,
+      ChipNode<C, M2, M3>,
+      ChipNode<C, M3, O>,
+    ],
+  ): CompositeChip<C, I, O>;
+  <C, I, M1, M2, M3, M4, O>(
+    id: string,
+    inputPort: string,
+    outputPort: string,
+    chips: readonly [
+      ChipNode<C, I, M1>,
+      ChipNode<C, M1, M2>,
+      ChipNode<C, M2, M3>,
+      ChipNode<C, M3, M4>,
+      ChipNode<C, M4, O>,
+    ],
+  ): CompositeChip<C, I, O>;
+}
+
+function compileSyncTypedChips<C, I, O>(
   id: string,
   inputPort: string,
   outputPort: string,
@@ -236,6 +243,8 @@ export function bindTypedChips<C, I, O>(
     },
   });
 }
+
+export const bindTypedChips: BindTypedChips = compileSyncTypedChips;
 
 export function bindAsyncTypedChips<C, I, M1, O>(
   id: string,

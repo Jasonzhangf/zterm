@@ -14,8 +14,35 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
 
-const DELIVERY_TTL_SECONDS: i64 = 48 * 3600;
-const MAX_INLINE_PREVIEW_BYTES: usize = 512 * 1024;
+use pipeline_runtime::ontology::CompositeChip;
+
+/// Typed cold policy table for the delivery enqueue and receipt circuits.
+/// Every discrete limit or default the delivery chips read comes from this
+/// table instead of a hot-path literal.
+pub(crate) struct DeliveryPolicyTable {
+    pub ttl_seconds: i64,
+    pub max_inline_preview_bytes: usize,
+    pub default_sender_agent_id: &'static str,
+    pub default_sender_name: &'static str,
+    pub broadcast_target: &'static str,
+    pub receipt_non_empty_payload: bool,
+}
+
+pub(crate) const DELIVERY_POLICY_TABLE: DeliveryPolicyTable = DeliveryPolicyTable {
+    ttl_seconds: 48 * 3600,
+    max_inline_preview_bytes: 512 * 1024,
+    default_sender_agent_id: "zterm-cli",
+    default_sender_name: "zterm CLI",
+    broadcast_target: "*",
+    receipt_non_empty_payload: true,
+};
+
+/// Cold slot of the delivery circuits: the policy table plus the manager handle
+/// that owns the queue and blob store.
+pub(crate) struct DeliveryColdCtx<'a> {
+    pub mgr: &'a DeliveryManager,
+    pub policy: &'a DeliveryPolicyTable,
+}
 
 fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
@@ -328,8 +355,13 @@ impl DeliveryManager {
     }
 
     pub fn enqueue(&self, req: EnqueueDeliveryRequest) -> Result<(DeliveryRecord, usize), String> {
-        use pipeline_runtime::ontology::CompositeChip as _;
-        enqueue_pipeline().run(self, req)
+        enqueue_pipeline().run(
+            &DeliveryColdCtx {
+                mgr: self,
+                policy: &DELIVERY_POLICY_TABLE,
+            },
+            req,
+        )
     }
 
     pub(crate) fn apply_receipt_transition(
@@ -339,10 +371,12 @@ impl DeliveryManager {
         op: crate::config::ontology::DeliveryOp,
         asset: &str,
     ) -> Result<(), String> {
-        use pipeline_runtime::ontology::CompositeChip as _;
         receipt_pipeline()
             .run(
-                self,
+                &DeliveryColdCtx {
+                    mgr: self,
+                    policy: &DELIVERY_POLICY_TABLE,
+                },
                 DeliveryReceiptRequest {
                     attachment_id: attachment_id.to_string(),
                     device_id: device_id.to_string(),
@@ -621,9 +655,10 @@ enum WrittenOrCachedDelivery {
 }
 
 fn chip_load_delivery_request(
-    mgr: &DeliveryManager,
+    cold: &DeliveryColdCtx<'_>,
     req: EnqueueDeliveryRequest,
 ) -> Result<LoadedOrCachedDelivery, String> {
+    let mgr = cold.mgr;
     mgr.prune_expired();
 
     if let Some(ref req_id) = req.client_request_id {
@@ -668,9 +703,10 @@ fn chip_load_delivery_request(
 }
 
 fn chip_admit_delivery(
-    mgr: &DeliveryManager,
+    cold: &DeliveryColdCtx<'_>,
     loaded: LoadedOrCachedDelivery,
 ) -> Result<AdmittedOrCachedDelivery, String> {
+    let mgr = cold.mgr;
     let LoadedOrCachedDelivery::Fresh {
         req,
         bytes,
@@ -711,9 +747,11 @@ fn chip_admit_delivery(
 }
 
 fn chip_write_delivery_blobs(
-    mgr: &DeliveryManager,
+    cold: &DeliveryColdCtx<'_>,
     admitted: AdmittedOrCachedDelivery,
 ) -> Result<WrittenOrCachedDelivery, String> {
+    let mgr = cold.mgr;
+    let policy = cold.policy;
     let AdmittedOrCachedDelivery::Admitted {
         req,
         bytes,
@@ -752,7 +790,8 @@ fn chip_write_delivery_blobs(
     fs::write(&orig_path, &bytes).map_err(|e| format!("failed to store delivery blob: {e}"))?;
 
     let orig_sha = sha256_hex(&bytes);
-    let preview_is_orig = bytes.len() <= MAX_INLINE_PREVIEW_BYTES || mime_type.starts_with("image/");
+    let preview_is_orig =
+        bytes.len() <= policy.max_inline_preview_bytes || mime_type.starts_with("image/");
     let preview_bytes: Cow<'_, [u8]> = if preview_is_orig {
         Cow::Borrowed(&bytes)
     } else {
@@ -768,7 +807,7 @@ fn chip_write_delivery_blobs(
     };
 
     let now = chrono::Utc::now();
-    let expires = now + chrono::Duration::seconds(DELIVERY_TTL_SECONDS);
+    let expires = now + chrono::Duration::seconds(policy.ttl_seconds);
     let target_device_ids: Vec<String> = req
         .target_device_ids
         .unwrap_or_default()
@@ -777,7 +816,7 @@ fn chip_write_delivery_blobs(
         .filter(|s| !s.is_empty())
         .collect();
     let effective_targets = if target_device_ids.is_empty() {
-        vec!["*".to_string()]
+        vec![policy.broadcast_target.to_string()]
     } else {
         target_device_ids
     };
@@ -794,11 +833,11 @@ fn chip_write_delivery_blobs(
         sender_agent_id: req
             .sender_agent_id
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "zterm-cli".to_string()),
+            .unwrap_or_else(|| policy.default_sender_agent_id.to_string()),
         sender_name: req
             .sender_name
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "zterm CLI".to_string()),
+            .unwrap_or_else(|| policy.default_sender_name.to_string()),
         source_session: req.source_session.filter(|s| !s.trim().is_empty()),
         message: req.message.filter(|s| !s.trim().is_empty()),
         target_device_ids: effective_targets.clone(),
@@ -819,9 +858,10 @@ fn chip_write_delivery_blobs(
 }
 
 fn chip_commit_delivery_queue(
-    mgr: &DeliveryManager,
+    cold: &DeliveryColdCtx<'_>,
     written: WrittenOrCachedDelivery,
 ) -> Result<(DeliveryRecord, usize), String> {
+    let mgr = cold.mgr;
     let WrittenOrCachedDelivery::BlobsWritten {
         record,
         effective_targets,
@@ -851,11 +891,8 @@ fn chip_commit_delivery_queue(
 }
 
 #[appsdk_chip_compiler::compile_chips(typed)]
-fn enqueue_pipeline() -> impl pipeline_runtime::ontology::CompositeChip<
-    DeliveryManager,
-    EnqueueDeliveryRequest,
-    (DeliveryRecord, usize),
-> {
+fn enqueue_pipeline<'a>(
+) -> impl CompositeChip<DeliveryColdCtx<'a>, EnqueueDeliveryRequest, (DeliveryRecord, usize)> {
     use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
     StaticChain::bind_chips(
         "daemon.delivery.enqueue",
@@ -895,7 +932,6 @@ fn enqueue_pipeline() -> impl pipeline_runtime::ontology::CompositeChip<
 }
 
 pub(crate) fn enqueue_inspection() -> pipeline_runtime::ontology::Inspection {
-    use pipeline_runtime::ontology::CompositeChip as _;
     enqueue_pipeline().inspect()
 }
 
@@ -926,9 +962,10 @@ pub(crate) enum DeliveryReceiptOutcome {
 }
 
 fn chip_load_receipt_state(
-    mgr: &DeliveryManager,
+    cold: &DeliveryColdCtx<'_>,
     req: DeliveryReceiptRequest,
 ) -> Result<LoadedReceiptTarget, String> {
+    let mgr = cold.mgr;
     let guard = mgr.records.lock().unwrap();
     let Some(entry) = guard.iter().find(|r| r.attachment_id == req.attachment_id) else {
         return Ok(LoadedReceiptTarget::Missing);
@@ -945,7 +982,7 @@ fn chip_load_receipt_state(
 }
 
 fn chip_decide_receipt_transition(
-    _mgr: &DeliveryManager,
+    cold: &DeliveryColdCtx<'_>,
     loaded: LoadedReceiptTarget,
 ) -> Result<ApprovedReceiptTarget, String> {
     let LoadedReceiptTarget::Found { req, current } = loaded else {
@@ -958,7 +995,7 @@ fn chip_decide_receipt_transition(
             current,
             req.op,
             &crate::config::ontology::DeliveryTransitionFacts {
-                non_empty_payload: true,
+                non_empty_payload: cold.policy.receipt_non_empty_payload,
             },
         )
         .map_err(str::to_string)?;
@@ -966,9 +1003,10 @@ fn chip_decide_receipt_transition(
 }
 
 fn chip_commit_receipt(
-    mgr: &DeliveryManager,
+    cold: &DeliveryColdCtx<'_>,
     approved: ApprovedReceiptTarget,
 ) -> Result<DeliveryReceiptOutcome, String> {
+    let mgr = cold.mgr;
     let ApprovedReceiptTarget::Approved(req) = approved else {
         return Ok(DeliveryReceiptOutcome::MissingAttachment);
     };
@@ -1000,11 +1038,8 @@ fn chip_commit_receipt(
 }
 
 #[appsdk_chip_compiler::compile_chips(typed)]
-fn receipt_pipeline() -> impl pipeline_runtime::ontology::CompositeChip<
-    DeliveryManager,
-    DeliveryReceiptRequest,
-    DeliveryReceiptOutcome,
-> {
+fn receipt_pipeline<'a>(
+) -> impl CompositeChip<DeliveryColdCtx<'a>, DeliveryReceiptRequest, DeliveryReceiptOutcome> {
     use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
     StaticChain::bind_chips(
         "daemon.delivery.receipt",
@@ -1037,7 +1072,6 @@ fn receipt_pipeline() -> impl pipeline_runtime::ontology::CompositeChip<
 }
 
 pub(crate) fn receipt_inspection() -> pipeline_runtime::ontology::Inspection {
-    use pipeline_runtime::ontology::CompositeChip as _;
     receipt_pipeline().inspect()
 }
 
