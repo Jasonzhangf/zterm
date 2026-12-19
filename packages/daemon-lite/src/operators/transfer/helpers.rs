@@ -97,6 +97,17 @@ pub(super) fn sanitize_single_name(raw: &str, fallback: &str) -> String {
     }
 }
 
+pub fn is_safe_path_segment(name: &str, reject_substring_dotdot: bool) -> bool {
+    if name.is_empty() || name.contains('/') || name.contains('\\') {
+        return false;
+    }
+    if reject_substring_dotdot {
+        !name.contains("..")
+    } else {
+        name != ".."
+    }
+}
+
 pub(super) fn sanitize_id(raw: &str) -> String {
     let cleaned: String = raw
         .chars()

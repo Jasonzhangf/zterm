@@ -3,9 +3,11 @@ mod http;
 mod ws;
 
 pub use helpers::{
-    async_stream_reader, expand_user_path, options_cors_response, parse_byte_range,
-    FileDownloadQuery, RemoteTransferQuery, RemoteTransferStatusQuery, WS_TRANSFER_CHUNK_BYTES,
+    async_stream_reader, expand_user_path, is_safe_path_segment, options_cors_response,
+    parse_byte_range, FileDownloadQuery, RemoteTransferQuery, RemoteTransferStatusQuery,
+    WS_TRANSFER_CHUNK_BYTES,
 };
+pub(crate) use ws::{download_admission_inspection, ws_dispatch_inspection};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;

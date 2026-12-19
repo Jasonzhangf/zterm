@@ -1,10 +1,486 @@
 use crate::operators::pty::PtyManager;
+use pipeline_runtime::ontology::CompositeChip;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_BUFFER_SYNC_BYTES: usize = 48_000;
+const MIN_ADAPTIVE_COLS: u64 = 20;
+
+/// Single authoritative reply lane for mux control/channel envelopes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MuxReplyLane {
+    Target,
+    Channel(String),
+}
+
+impl MuxReplyLane {
+    pub fn channel_id(&self) -> Option<&str> {
+        match self {
+            Self::Target => None,
+            Self::Channel(id) => Some(id.as_str()),
+        }
+    }
+
+    pub fn into_channel_id(self) -> Option<String> {
+        match self {
+            Self::Target => None,
+            Self::Channel(id) => Some(id),
+        }
+    }
+}
+
+/// Single authoritative mux envelope unwrapper shared by WS and Relay transports.
+pub fn unwrap_mux_envelope(parsed: &Value) -> (MuxReplyLane, Option<&Value>) {
+    let outer_type = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    let payload = parsed.get("payload");
+    match outer_type {
+        "mux-channel-message" => {
+            let cid = payload
+                .and_then(|p| p.get("channelId"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            (
+                MuxReplyLane::Channel(cid),
+                payload.and_then(|p| p.get("message")),
+            )
+        }
+        "mux-target-message" => (
+            MuxReplyLane::Target,
+            payload.and_then(|p| p.get("message")),
+        ),
+        _ => (MuxReplyLane::Target, None),
+    }
+}
+
+/// Single authoritative mux envelope wrapper shared by protocol, WS, transfer, and unlock.
+pub fn wrap_mux_envelope(channel_id: Option<&str>, message: Value) -> Value {
+    match channel_id {
+        Some(cid) => json!({
+            "type": "mux-channel-message",
+            "payload": { "channelId": cid, "message": message }
+        }),
+        None => json!({
+            "type": "mux-target-message",
+            "payload": { "message": message }
+        }),
+    }
+}
+
+/// Wrap an envelope directly into an `OutboundFrame`.
+pub fn wrap_mux_frame(channel_id: Option<&str>, bulk: bool, message: Value) -> OutboundFrame {
+    OutboundFrame::new(bulk, wrap_mux_envelope(channel_id, message).to_string())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MuxOuterFrameKind {
+    Hello,
+    Ping,
+    TargetMessage,
+    ChannelOpen,
+    ChannelMessage,
+    ChannelClose,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MuxOuterFrameRule {
+    pub wire_type: &'static str,
+    pub kind: MuxOuterFrameKind,
+}
+
+// @table:decisions object=MuxProtocolFrame module=daemon_lite
+pub const MUX_OUTER_FRAME_RULES: &[MuxOuterFrameRule] = &[
+    MuxOuterFrameRule { wire_type: "mux-hello", kind: MuxOuterFrameKind::Hello },
+    MuxOuterFrameRule { wire_type: "mux-ping", kind: MuxOuterFrameKind::Ping },
+    MuxOuterFrameRule { wire_type: "mux-target-message", kind: MuxOuterFrameKind::TargetMessage },
+    MuxOuterFrameRule { wire_type: "mux-channel-open", kind: MuxOuterFrameKind::ChannelOpen },
+    MuxOuterFrameRule { wire_type: "mux-channel-message", kind: MuxOuterFrameKind::ChannelMessage },
+    MuxOuterFrameRule { wire_type: "mux-channel-close", kind: MuxOuterFrameKind::ChannelClose },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MuxTargetMessageKind {
+    ListSessions,
+    TerminalSnapshotRequest,
+    TmuxCreateSession,
+    TmuxUpdateSessionTtl,
+    TmuxRenameSession,
+    TmuxKillSession,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MuxTargetMessageRule {
+    pub inner_type: &'static str,
+    pub kind: MuxTargetMessageKind,
+    pub error_code: &'static str,
+    pub bulk: bool,
+}
+
+// @table:decisions object=MuxProtocolFrame module=daemon_lite
+pub const MUX_TARGET_MESSAGE_RULES: &[MuxTargetMessageRule] = &[
+    MuxTargetMessageRule {
+        inner_type: "list-sessions",
+        kind: MuxTargetMessageKind::ListSessions,
+        error_code: "",
+        bulk: false,
+    },
+    MuxTargetMessageRule {
+        inner_type: "terminal-snapshot-request",
+        kind: MuxTargetMessageKind::TerminalSnapshotRequest,
+        error_code: "session_not_found",
+        bulk: true,
+    },
+    MuxTargetMessageRule {
+        inner_type: "tmux-create-session",
+        kind: MuxTargetMessageKind::TmuxCreateSession,
+        error_code: "tmux_create_failed",
+        bulk: false,
+    },
+    MuxTargetMessageRule {
+        inner_type: "tmux-update-session-ttl",
+        kind: MuxTargetMessageKind::TmuxUpdateSessionTtl,
+        error_code: "tmux_ttl_failed",
+        bulk: false,
+    },
+    MuxTargetMessageRule {
+        inner_type: "tmux-rename-session",
+        kind: MuxTargetMessageKind::TmuxRenameSession,
+        error_code: "tmux_rename_failed",
+        bulk: false,
+    },
+    MuxTargetMessageRule {
+        inner_type: "tmux-kill-session",
+        kind: MuxTargetMessageKind::TmuxKillSession,
+        error_code: "tmux_kill_failed",
+        bulk: false,
+    },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MuxChannelMessageKind {
+    Input,
+    Resize,
+    BodySubscription,
+    BufferHeadRequest,
+    BufferSyncRequest,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MuxChannelMessageRule {
+    pub inner_type: &'static str,
+    pub kind: MuxChannelMessageKind,
+}
+
+// @table:decisions object=MuxProtocolFrame module=daemon_lite
+pub const MUX_CHANNEL_MESSAGE_RULES: &[MuxChannelMessageRule] = &[
+    MuxChannelMessageRule { inner_type: "input", kind: MuxChannelMessageKind::Input },
+    MuxChannelMessageRule { inner_type: "resize", kind: MuxChannelMessageKind::Resize },
+    MuxChannelMessageRule { inner_type: "body-subscription", kind: MuxChannelMessageKind::BodySubscription },
+    MuxChannelMessageRule { inner_type: "buffer-head-request", kind: MuxChannelMessageKind::BufferHeadRequest },
+    MuxChannelMessageRule { inner_type: "buffer-sync-request", kind: MuxChannelMessageKind::BufferSyncRequest },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdaptiveWidthAction {
+    Acquire,
+    Release,
+    Noop,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MuxAdaptiveWidthRule {
+    pub is_adaptive_mode: Option<bool>,
+    pub body_subscribed: Option<bool>,
+    pub has_explicit_cols: Option<bool>,
+    pub action: AdaptiveWidthAction,
+}
+
+// @table:decisions object=MuxProtocolFrame module=daemon_lite
+pub const MUX_ADAPTIVE_WIDTH_RULES: &[MuxAdaptiveWidthRule] = &[
+    MuxAdaptiveWidthRule {
+        is_adaptive_mode: Some(true),
+        body_subscribed: Some(true),
+        has_explicit_cols: Some(true),
+        action: AdaptiveWidthAction::Acquire,
+    },
+    MuxAdaptiveWidthRule {
+        is_adaptive_mode: Some(true),
+        body_subscribed: Some(true),
+        has_explicit_cols: Some(false),
+        action: AdaptiveWidthAction::Noop,
+    },
+    MuxAdaptiveWidthRule {
+        is_adaptive_mode: Some(false),
+        body_subscribed: None,
+        has_explicit_cols: None,
+        action: AdaptiveWidthAction::Release,
+    },
+    MuxAdaptiveWidthRule {
+        is_adaptive_mode: Some(true),
+        body_subscribed: Some(false),
+        has_explicit_cols: None,
+        action: AdaptiveWidthAction::Release,
+    },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelOpenOutcome {
+    RejectIdentityMismatch,
+    RejectSessionNotFound,
+    OpenSession,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MuxChannelOpenRule {
+    pub has_expected_id: Option<bool>,
+    pub expected_found: Option<bool>,
+    pub snapshot_found: Option<bool>,
+    pub outcome: ChannelOpenOutcome,
+}
+
+// @table:decisions object=MuxProtocolFrame module=daemon_lite
+pub const MUX_CHANNEL_OPEN_PLAN_RULES: &[MuxChannelOpenRule] = &[
+    MuxChannelOpenRule {
+        has_expected_id: Some(true),
+        expected_found: Some(false),
+        snapshot_found: None,
+        outcome: ChannelOpenOutcome::RejectIdentityMismatch,
+    },
+    MuxChannelOpenRule {
+        has_expected_id: None,
+        expected_found: None,
+        snapshot_found: Some(false),
+        outcome: ChannelOpenOutcome::RejectSessionNotFound,
+    },
+    MuxChannelOpenRule {
+        has_expected_id: None,
+        expected_found: None,
+        snapshot_found: Some(true),
+        outcome: ChannelOpenOutcome::OpenSession,
+    },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct MuxProtocolPolicyTable {
+    pub min_adaptive_cols: u64,
+    pub adaptive_width_mode: &'static str,
+    pub outer_rules: &'static [MuxOuterFrameRule],
+    pub target_rules: &'static [MuxTargetMessageRule],
+    pub channel_rules: &'static [MuxChannelMessageRule],
+    pub adaptive_width_rules: &'static [MuxAdaptiveWidthRule],
+}
+
+pub const DEFAULT_MUX_PROTOCOL_POLICY: MuxProtocolPolicyTable = MuxProtocolPolicyTable {
+    min_adaptive_cols: MIN_ADAPTIVE_COLS,
+    adaptive_width_mode: "adaptive-phone",
+    outer_rules: MUX_OUTER_FRAME_RULES,
+    target_rules: MUX_TARGET_MESSAGE_RULES,
+    channel_rules: MUX_CHANNEL_MESSAGE_RULES,
+    adaptive_width_rules: MUX_ADAPTIVE_WIDTH_RULES,
+};
+
+#[derive(Debug, Clone, Copy)]
+pub struct MuxRouteInput<'a> {
+    pub outer_type: &'a str,
+    pub inner_type: &'a str,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MuxOuterClassified<'a> {
+    pub outer_kind: MuxOuterFrameKind,
+    pub inner_type: &'a str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MuxResolvedRoute {
+    Outer(MuxOuterFrameKind),
+    Target { kind: MuxTargetMessageKind, error_code: &'static str, bulk: bool },
+    Channel(MuxChannelMessageKind),
+    Ignore,
+}
+
+fn chip_classify_outer_frame<'a>(
+    cold: &MuxProtocolPolicyTable,
+    raw: MuxRouteInput<'a>,
+) -> Result<MuxOuterClassified<'a>, String> {
+    let outer_kind = table_engine::find_rule(cold.outer_rules, |r| r.wire_type == raw.outer_type)
+        .map_err(str::to_string)?
+        .map_or(MuxOuterFrameKind::Unknown, |r| r.kind);
+    Ok(MuxOuterClassified {
+        outer_kind,
+        inner_type: raw.inner_type,
+    })
+}
+
+fn chip_resolve_inner_route(
+    cold: &MuxProtocolPolicyTable,
+    classified: MuxOuterClassified<'_>,
+) -> Result<MuxResolvedRoute, String> {
+    match classified.outer_kind {
+        MuxOuterFrameKind::TargetMessage => {
+            let route = table_engine::find_rule(cold.target_rules, |r| {
+                r.inner_type == classified.inner_type
+            })
+            .map_err(str::to_string)?
+            .map_or(MuxResolvedRoute::Ignore, |r| MuxResolvedRoute::Target {
+                kind: r.kind,
+                error_code: r.error_code,
+                bulk: r.bulk,
+            });
+            Ok(route)
+        }
+        MuxOuterFrameKind::ChannelMessage => {
+            let route = table_engine::find_rule(cold.channel_rules, |r| {
+                r.inner_type == classified.inner_type
+            })
+            .map_err(str::to_string)?
+            .map_or(MuxResolvedRoute::Ignore, |r| MuxResolvedRoute::Channel(r.kind));
+            Ok(route)
+        }
+        MuxOuterFrameKind::Unknown => Ok(MuxResolvedRoute::Ignore),
+        other => Ok(MuxResolvedRoute::Outer(other)),
+    }
+}
+
+#[appsdk_chip_compiler::compile_chips(typed)]
+pub fn route_mux_frame_pipeline<'a>(
+) -> impl CompositeChip<MuxProtocolPolicyTable, MuxRouteInput<'a>, MuxResolvedRoute> {
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    StaticChain::bind_chips(
+        "daemon.protocol.route_frame",
+        "raw_frame",
+        "frame_route",
+        [
+            Chip::new(
+                "classify_outer_frame",
+                "raw_frame",
+                "outer_classified",
+                Effect::Pure,
+                chip_classify_outer_frame,
+            ),
+            Chip::new(
+                "resolve_inner_route",
+                "outer_classified",
+                "frame_route",
+                Effect::Pure,
+                chip_resolve_inner_route,
+            ),
+        ],
+    )
+}
+
+pub(crate) fn route_frame_inspection() -> pipeline_runtime::ontology::Inspection {
+    route_mux_frame_pipeline().inspect()
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct AdaptiveWidthInput<'a> {
+    pub width_mode: &'a str,
+    pub body_subscribed: bool,
+    pub cols: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct NormalizedAdaptiveWidthFacts {
+    pub is_adaptive_mode: bool,
+    pub body_subscribed: bool,
+    pub explicit_cols: Option<u16>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AdaptiveWidthPlan {
+    pub action: AdaptiveWidthAction,
+    pub cols: Option<u16>,
+}
+
+fn chip_normalize_width_facts(
+    cold: &MuxProtocolPolicyTable,
+    input: AdaptiveWidthInput<'_>,
+) -> Result<NormalizedAdaptiveWidthFacts, String> {
+    Ok(NormalizedAdaptiveWidthFacts {
+        is_adaptive_mode: input.width_mode == cold.adaptive_width_mode,
+        body_subscribed: input.body_subscribed,
+        explicit_cols: input
+            .cols
+            .filter(|&c| c >= cold.min_adaptive_cols)
+            .map(|c| c as u16),
+    })
+}
+
+fn chip_decide_adaptive_width(
+    cold: &MuxProtocolPolicyTable,
+    facts: NormalizedAdaptiveWidthFacts,
+) -> Result<AdaptiveWidthPlan, String> {
+    let has_cols = facts.explicit_cols.is_some();
+    let plan = table_engine::decide(
+        cold.adaptive_width_rules,
+        table_engine::Mode::Ordered,
+        |r| {
+            r.is_adaptive_mode.is_none_or(|v| v == facts.is_adaptive_mode)
+                && r.body_subscribed.is_none_or(|v| v == facts.body_subscribed)
+                && r.has_explicit_cols.is_none_or(|v| v == has_cols)
+        },
+        |r| Ok(r.action),
+    )
+    .map_err(str::to_string)?;
+    Ok(AdaptiveWidthPlan {
+        action: plan[0],
+        cols: facts.explicit_cols,
+    })
+}
+
+#[appsdk_chip_compiler::compile_chips(typed)]
+pub fn adaptive_width_pipeline<'a>(
+) -> impl CompositeChip<MuxProtocolPolicyTable, AdaptiveWidthInput<'a>, AdaptiveWidthPlan> {
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    StaticChain::bind_chips(
+        "daemon.protocol.adaptive_width_plan",
+        "width_facts",
+        "width_action",
+        [
+            Chip::new(
+                "normalize_width_facts",
+                "width_facts",
+                "normalized_width",
+                Effect::Pure,
+                chip_normalize_width_facts,
+            ),
+            Chip::new(
+                "decide_adaptive_width",
+                "normalized_width",
+                "width_action",
+                Effect::Pure,
+                chip_decide_adaptive_width,
+            ),
+        ],
+    )
+}
+
+pub(crate) fn adaptive_width_inspection() -> pipeline_runtime::ontology::Inspection {
+    adaptive_width_pipeline().inspect()
+}
+
+pub fn decide_channel_open_outcome(
+    has_expected_id: bool,
+    expected_found: bool,
+    snapshot_found: bool,
+) -> ChannelOpenOutcome {
+    table_engine::decide(
+        MUX_CHANNEL_OPEN_PLAN_RULES,
+        table_engine::Mode::Ordered,
+        |r| {
+            r.has_expected_id.is_none_or(|v| v == has_expected_id)
+                && r.expected_found.is_none_or(|v| v == expected_found)
+                && r.snapshot_found.is_none_or(|v| v == snapshot_found)
+        },
+        |r| Ok(r.outcome),
+    )
+    .map(|plan| plan[0])
+    .unwrap_or(ChannelOpenOutcome::RejectSessionNotFound)
+}
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -64,9 +540,18 @@ impl MuxConnectionState {
     pub fn handle_value(&mut self, parsed: &Value) -> Vec<OutboundFrame> {
         let msg_type = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("");
         let payload = parsed.get("payload").unwrap_or(&Value::Null);
+        let route = route_mux_frame_pipeline()
+            .run(
+                &DEFAULT_MUX_PROTOCOL_POLICY,
+                MuxRouteInput {
+                    outer_type: msg_type,
+                    inner_type: "",
+                },
+            )
+            .unwrap_or(MuxResolvedRoute::Ignore);
 
-        match msg_type {
-            "mux-hello" => {
+        match route {
+            MuxResolvedRoute::Outer(MuxOuterFrameKind::Hello) => {
                 self.hello_seen = true;
                 vec![OutboundFrame::new(
                     false,
@@ -88,7 +573,7 @@ impl MuxConnectionState {
                     .to_string(),
                 )]
             }
-            "mux-ping" => {
+            MuxResolvedRoute::Outer(MuxOuterFrameKind::Ping) => {
                 let sent_at = payload.get("sentAt").and_then(|v| v.as_u64()).unwrap_or(0);
                 vec![OutboundFrame::new(
                     false,
@@ -99,10 +584,10 @@ impl MuxConnectionState {
                     .to_string(),
                 )]
             }
-            "mux-target-message" => self.handle_target_message(payload),
-            "mux-channel-open" => self.handle_channel_open(payload),
-            "mux-channel-message" => self.handle_channel_message(payload),
-            "mux-channel-close" => {
+            MuxResolvedRoute::Outer(MuxOuterFrameKind::ChannelOpen) => {
+                self.handle_channel_open(payload)
+            }
+            MuxResolvedRoute::Outer(MuxOuterFrameKind::ChannelClose) => {
                 if let Some(cid) = payload.get("channelId").and_then(|v| v.as_str()) {
                     if let Some(att) = self.channels.remove(cid) {
                         let holder = format!("{}:{}", self.transport_id, cid);
@@ -111,7 +596,11 @@ impl MuxConnectionState {
                 }
                 vec![]
             }
-            _ => vec![],
+            _ => match msg_type {
+                "mux-target-message" => self.handle_target_message(payload),
+                "mux-channel-message" => self.handle_channel_message(payload),
+                _ => vec![],
+            },
         }
     }
 
@@ -131,8 +620,22 @@ impl MuxConnectionState {
                 .ok_or_else(|| anyhow::anyhow!("Missing {field}"))
         };
 
-        match inner_type {
-            "list-sessions" => {
+        let route = route_mux_frame_pipeline()
+            .run(
+                &DEFAULT_MUX_PROTOCOL_POLICY,
+                MuxRouteInput {
+                    outer_type: "mux-target-message",
+                    inner_type,
+                },
+            )
+            .unwrap_or(MuxResolvedRoute::Ignore);
+
+        let MuxResolvedRoute::Target { kind, error_code, bulk } = route else {
+            return vec![];
+        };
+
+        match kind {
+            MuxTargetMessageKind::ListSessions => {
                 let catalog = self.pty.list_sessions();
                 let names: Vec<String> = catalog.iter().map(|c| c.name.clone()).collect();
                 let ts = now_ms();
@@ -155,25 +658,20 @@ impl MuxConnectionState {
                 }
                 vec![
                     OutboundFrame::new(
-                        false,
+                        bulk,
                         json!({ "type": "mux-target-message", "payload": resp_payload }).to_string(),
                     ),
-                    OutboundFrame::new(
-                        false,
+                    wrap_mux_frame(
+                        None,
+                        bulk,
                         json!({
-                            "type": "mux-target-message",
-                            "payload": {
-                                "message": {
-                                    "type": "session-activity",
-                                    "payload": { "activities": activities }
-                                }
-                            }
-                        })
-                        .to_string(),
+                            "type": "session-activity",
+                            "payload": { "activities": activities }
+                        }),
                     ),
                 ]
             }
-            "terminal-snapshot-request" => {
+            MuxTargetMessageKind::TerminalSnapshotRequest => {
                 let stable_id = inner_payload
                     .get("stableId")
                     .and_then(|v| v.as_str())
@@ -224,7 +722,7 @@ impl MuxConnectionState {
                 } else {
                     json!({
                         "type": "terminal-snapshot-result",
-                        "payload": { "status": "failed", "code": "session_not_found" }
+                        "payload": { "status": "failed", "code": error_code }
                     })
                 };
 
@@ -233,34 +731,33 @@ impl MuxConnectionState {
                     resp_payload["requestId"] = req_id;
                 }
                 vec![OutboundFrame::new(
-                    true,
+                    bulk,
                     json!({ "type": "mux-target-message", "payload": resp_payload }).to_string(),
                 )]
             }
-            "tmux-create-session" => {
+            MuxTargetMessageKind::TmuxCreateSession => {
                 let cwd = inner_payload.get("cwd").and_then(|v| v.as_str());
                 let ttl_ms = inner_payload.get("ttlMs").and_then(|v| v.as_u64());
                 let result = session_name("sessionName")
                     .and_then(|name| self.pty.create_session_with_options(name, 80, 24, cwd, ttl_ms));
-                self.build_session_mutation_reply(request_id, "tmux_create_failed", result)
+                self.build_session_mutation_reply(request_id, error_code, result)
             }
-            "tmux-update-session-ttl" => {
+            MuxTargetMessageKind::TmuxUpdateSessionTtl => {
                 let ttl_ms = inner_payload.get("ttlMs").and_then(|v| v.as_u64());
                 let result = session_name("sessionName")
                     .and_then(|name| self.pty.update_session_ttl(name, ttl_ms));
-                self.build_session_mutation_reply(request_id, "tmux_ttl_failed", result)
+                self.build_session_mutation_reply(request_id, error_code, result)
             }
-            "tmux-rename-session" => {
+            MuxTargetMessageKind::TmuxRenameSession => {
                 let result = session_name("sessionName").and_then(|name| {
                     self.pty.rename_session(name, session_name("nextSessionName")?)
                 });
-                self.build_session_mutation_reply(request_id, "tmux_rename_failed", result)
+                self.build_session_mutation_reply(request_id, error_code, result)
             }
-            "tmux-kill-session" => {
+            MuxTargetMessageKind::TmuxKillSession => {
                 let result = session_name("sessionName").and_then(|name| self.pty.kill_session(name));
-                self.build_session_mutation_reply(request_id, "tmux_kill_failed", result)
+                self.build_session_mutation_reply(request_id, error_code, result)
             }
-            _ => vec![],
         }
     }
 
@@ -314,12 +811,7 @@ impl MuxConnectionState {
             .get("existingOnly")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        let explicit_cols = payload
-            .get("cols")
-            .and_then(|v| v.as_u64())
-            .filter(|&c| c >= 20)
-            .map(|c| c as u16);
-        let cols = explicit_cols.unwrap_or(80);
+        let raw_cols = payload.get("cols").and_then(|v| v.as_u64());
         let rows = payload.get("rows").and_then(|v| v.as_u64()).unwrap_or(24) as u16;
         let width_mode = payload
             .get("widthMode")
@@ -329,57 +821,79 @@ impl MuxConnectionState {
             .get("bodySubscribed")
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
+        let width_plan = adaptive_width_pipeline()
+            .run(
+                &DEFAULT_MUX_PROTOCOL_POLICY,
+                AdaptiveWidthInput {
+                    width_mode,
+                    body_subscribed,
+                    cols: raw_cols,
+                },
+            )
+            .unwrap_or(AdaptiveWidthPlan {
+                action: AdaptiveWidthAction::Noop,
+                cols: None,
+            });
+        let cols = width_plan.cols.unwrap_or(80);
 
-        let target_session = if let Some(exp) = expected_id {
-            match self.pty.find_by_stable_id(exp) {
-                Some(found) => found,
-                None => {
-                    return vec![OutboundFrame::new(
-                        false,
-                        json!({
-                            "type": "mux-channel-closed",
-                            "payload": {
-                                "channelId": channel_id,
-                                "reason": "expectedSessionIdentity not found",
-                                "code": "session_identity_mismatch"
-                            }
-                        })
-                        .to_string(),
-                    )];
+        let expected_found = expected_id.and_then(|exp| self.pty.find_by_stable_id(exp));
+        if expected_id.is_some() && expected_found.is_none() {
+            debug_assert_eq!(
+                decide_channel_open_outcome(true, false, false),
+                ChannelOpenOutcome::RejectIdentityMismatch
+            );
+            return vec![OutboundFrame::new(
+                false,
+                json!({
+                    "type": "mux-channel-closed",
+                    "payload": {
+                        "channelId": channel_id,
+                        "reason": "expectedSessionIdentity not found",
+                        "code": "session_identity_mismatch"
+                    }
+                })
+                .to_string(),
+            )];
+        }
+        let target_session = match expected_found {
+            Some(found) => found,
+            None => {
+                if !existing_only {
+                    let _ = self.pty.create_session(&requested_name, cols, rows);
                 }
+                requested_name
             }
-        } else {
-            if !existing_only {
-                let _ = self.pty.create_session(&requested_name, cols, rows);
-            }
-            requested_name
         };
 
-        if width_mode == "adaptive-phone" && body_subscribed {
-            if let Some(adaptive_cols) = explicit_cols {
+        if let AdaptiveWidthAction::Acquire = width_plan.action {
+            if let Some(adaptive_cols) = width_plan.cols {
                 let holder = format!("{}:{}", self.transport_id, channel_id);
                 self.pty.acquire_adaptive_width(&target_session, &holder, adaptive_cols, rows);
             }
         }
         self.pty.watch_session(&target_session);
 
-        let (stable_id, snap) = match self.pty.snapshot(&target_session, None) {
-            Some(pair) => pair,
-            None => {
-                return vec![OutboundFrame::new(
-                    false,
-                    json!({
-                        "type": "mux-channel-closed",
-                        "payload": {
-                            "channelId": channel_id,
-                            "reason": "session not found",
-                            "code": "mux_channel_open_failed"
-                        }
-                    })
-                    .to_string(),
-                )];
-            }
-        };
+        let snapshot_pair = self.pty.snapshot(&target_session, None);
+        if decide_channel_open_outcome(
+            expected_id.is_some(),
+            expected_id.is_some(),
+            snapshot_pair.is_some(),
+        ) != ChannelOpenOutcome::OpenSession
+        {
+            return vec![OutboundFrame::new(
+                false,
+                json!({
+                    "type": "mux-channel-closed",
+                    "payload": {
+                        "channelId": channel_id,
+                        "reason": "session not found",
+                        "code": "mux_channel_open_failed"
+                    }
+                })
+                .to_string(),
+            )];
+        }
+        let (stable_id, snap) = snapshot_pair.unwrap();
 
         self.channels.insert(
             channel_id.clone(),
@@ -457,8 +971,21 @@ impl MuxConnectionState {
         let inner_type = message.get("type").and_then(|v| v.as_str()).unwrap_or("");
         let inner_payload = message.get("payload").unwrap_or(&Value::Null);
 
-        match inner_type {
-            "input" => {
+        let route = route_mux_frame_pipeline()
+            .run(
+                &DEFAULT_MUX_PROTOCOL_POLICY,
+                MuxRouteInput {
+                    outer_type: "mux-channel-message",
+                    inner_type,
+                },
+            )
+            .unwrap_or(MuxResolvedRoute::Ignore);
+        let MuxResolvedRoute::Channel(kind) = route else {
+            return vec![];
+        };
+
+        match kind {
+            MuxChannelMessageKind::Input => {
                 if let Some(raw) = inner_payload.as_str() {
                     let _ = self.pty.write_input(&session_name, raw.as_bytes());
                     return vec![];
@@ -487,37 +1014,43 @@ impl MuxConnectionState {
                         "payload": { "version": 1, "seq": seq, "accepted": false, "bytes": 0, "error": err.to_string() }
                     }),
                 };
-                vec![OutboundFrame::new(
-                    false,
-                    json!({
-                        "type": "mux-channel-message",
-                        "payload": { "channelId": channel_id, "message": ack }
-                    })
-                    .to_string(),
-                )]
+                vec![wrap_mux_frame(Some(&channel_id), false, ack)]
             }
-            "resize" => {
-                let explicit_cols = inner_payload
-                    .get("cols")
-                    .and_then(|v| v.as_u64())
-                    .filter(|&c| c >= 20)
-                    .map(|c| c as u16);
+            MuxChannelMessageKind::Resize => {
+                let raw_cols = inner_payload.get("cols").and_then(|v| v.as_u64());
                 let rows = inner_payload.get("rows").and_then(|v| v.as_u64()).unwrap_or(24) as u16;
                 let width_mode = inner_payload
                     .get("widthMode")
                     .and_then(|v| v.as_str())
                     .unwrap_or("adaptive-phone");
                 let holder = format!("{}:{}", self.transport_id, channel_id);
-                if width_mode == "adaptive-phone" {
-                    if let Some(cols) = explicit_cols {
-                        self.pty.acquire_adaptive_width(&session_name, &holder, cols, rows);
+                let plan = adaptive_width_pipeline()
+                    .run(
+                        &DEFAULT_MUX_PROTOCOL_POLICY,
+                        AdaptiveWidthInput {
+                            width_mode,
+                            body_subscribed: true,
+                            cols: raw_cols,
+                        },
+                    )
+                    .unwrap_or(AdaptiveWidthPlan {
+                        action: AdaptiveWidthAction::Noop,
+                        cols: None,
+                    });
+                match plan.action {
+                    AdaptiveWidthAction::Acquire => {
+                        if let Some(cols) = plan.cols {
+                            self.pty.acquire_adaptive_width(&session_name, &holder, cols, rows);
+                        }
                     }
-                } else {
-                    self.pty.release_adaptive_width(&session_name, &holder);
+                    AdaptiveWidthAction::Release => {
+                        self.pty.release_adaptive_width(&session_name, &holder);
+                    }
+                    AdaptiveWidthAction::Noop => {}
                 }
                 vec![]
             }
-            "body-subscription" => {
+            MuxChannelMessageKind::BodySubscription => {
                 let subscribed = inner_payload
                     .get("subscribed")
                     .and_then(|v| v.as_bool())
@@ -538,19 +1071,18 @@ impl MuxConnectionState {
                 }
                 vec![]
             }
-            "buffer-head-request" => {
+            MuxChannelMessageKind::BufferHeadRequest => {
                 if let Some((_, snap)) = self.pty.snapshot(&session_name, None) {
                     return vec![self.build_buffer_head_frame(&channel_id, &session_name, &snap)];
                 }
                 vec![]
             }
-            "buffer-sync-request" => {
+            MuxChannelMessageKind::BufferSyncRequest => {
                 if let Some((_, snap)) = self.pty.snapshot(&session_name, None) {
                     return self.build_buffer_sync_frames(&channel_id, &snap);
                 }
                 vec![]
             }
-            _ => vec![],
         }
     }
 
@@ -781,5 +1313,129 @@ mod tests {
         let r2 = mux_val.handle_value(&parsed);
         assert_eq!(r1.len(), r2.len());
         assert_eq!(r1[0].text.as_ref(), r2[0].text.as_ref());
+    }
+
+    #[test]
+    fn protocol_decision_tables_and_circuits_cover_every_row() {
+        let route_insp = route_frame_inspection();
+        assert_eq!(route_insp.graph.id, "daemon.protocol.route_frame");
+        let width_insp = adaptive_width_inspection();
+        assert_eq!(width_insp.graph.id, "daemon.protocol.adaptive_width_plan");
+
+        for row in MUX_OUTER_FRAME_RULES {
+            let resolved = route_mux_frame_pipeline()
+                .run(
+                    &DEFAULT_MUX_PROTOCOL_POLICY,
+                    MuxRouteInput {
+                        outer_type: row.wire_type,
+                        inner_type: "",
+                    },
+                )
+                .unwrap();
+            match row.kind {
+                MuxOuterFrameKind::TargetMessage | MuxOuterFrameKind::ChannelMessage => {
+                    assert_eq!(resolved, MuxResolvedRoute::Ignore);
+                }
+                other => assert_eq!(resolved, MuxResolvedRoute::Outer(other)),
+            }
+        }
+        for row in MUX_TARGET_MESSAGE_RULES {
+            let resolved = route_mux_frame_pipeline()
+                .run(
+                    &DEFAULT_MUX_PROTOCOL_POLICY,
+                    MuxRouteInput {
+                        outer_type: "mux-target-message",
+                        inner_type: row.inner_type,
+                    },
+                )
+                .unwrap();
+            assert_eq!(
+                resolved,
+                MuxResolvedRoute::Target {
+                    kind: row.kind,
+                    error_code: row.error_code,
+                    bulk: row.bulk,
+                }
+            );
+        }
+        for row in MUX_CHANNEL_MESSAGE_RULES {
+            let resolved = route_mux_frame_pipeline()
+                .run(
+                    &DEFAULT_MUX_PROTOCOL_POLICY,
+                    MuxRouteInput {
+                        outer_type: "mux-channel-message",
+                        inner_type: row.inner_type,
+                    },
+                )
+                .unwrap();
+            assert_eq!(resolved, MuxResolvedRoute::Channel(row.kind));
+        }
+        assert_eq!(
+            adaptive_width_pipeline()
+                .run(
+                    &DEFAULT_MUX_PROTOCOL_POLICY,
+                    AdaptiveWidthInput {
+                        width_mode: "adaptive-phone",
+                        body_subscribed: true,
+                        cols: Some(80),
+                    }
+                )
+                .unwrap(),
+            AdaptiveWidthPlan { action: AdaptiveWidthAction::Acquire, cols: Some(80) }
+        );
+        assert_eq!(
+            adaptive_width_pipeline()
+                .run(
+                    &DEFAULT_MUX_PROTOCOL_POLICY,
+                    AdaptiveWidthInput {
+                        width_mode: "adaptive-phone",
+                        body_subscribed: true,
+                        cols: Some(12),
+                    }
+                )
+                .unwrap(),
+            AdaptiveWidthPlan { action: AdaptiveWidthAction::Noop, cols: None }
+        );
+        assert_eq!(
+            adaptive_width_pipeline()
+                .run(
+                    &DEFAULT_MUX_PROTOCOL_POLICY,
+                    AdaptiveWidthInput {
+                        width_mode: "mirror-fixed",
+                        body_subscribed: true,
+                        cols: Some(80),
+                    }
+                )
+                .unwrap()
+                .action,
+            AdaptiveWidthAction::Release
+        );
+        assert_eq!(
+            adaptive_width_pipeline()
+                .run(
+                    &DEFAULT_MUX_PROTOCOL_POLICY,
+                    AdaptiveWidthInput {
+                        width_mode: "adaptive-phone",
+                        body_subscribed: false,
+                        cols: Some(80),
+                    }
+                )
+                .unwrap()
+                .action,
+            AdaptiveWidthAction::Release
+        );
+
+        assert_eq!(decide_channel_open_outcome(true, false, true), ChannelOpenOutcome::RejectIdentityMismatch);
+        assert_eq!(decide_channel_open_outcome(false, false, false), ChannelOpenOutcome::RejectSessionNotFound);
+        assert_eq!(decide_channel_open_outcome(false, false, true), ChannelOpenOutcome::OpenSession);
+
+        let wrapped_ch = wrap_mux_envelope(Some("ch-1"), json!({ "type": "ping" }));
+        let (lane, inner) = unwrap_mux_envelope(&wrapped_ch);
+        assert_eq!(lane, MuxReplyLane::Channel("ch-1".into()));
+        assert_eq!(inner.unwrap()["type"], "ping");
+        let wrapped_tg = wrap_mux_envelope(None, json!({ "type": "pong" }));
+        let (lane, inner) = unwrap_mux_envelope(&wrapped_tg);
+        assert_eq!(lane, MuxReplyLane::Target);
+        assert_eq!(inner.unwrap()["type"], "pong");
     }
 }
