@@ -97,7 +97,6 @@ export const COMPILE_TIME_CHIP_JS_FILES = [
   "android/src/components/terminal/remote-window-overlay-projection-policy.ts",
   "android/src/components/terminal/terminal-quickbar-policy.ts",
   "android/src/components/terminal/remote-window-bottom-docks-policy.ts",
-  "android/src/components/terminal/terminal-session-drawer-policy.ts",
   "android/src/components/terminal/remote-window-surface-input-policy.ts",
   "android/src/pages/terminal-keyboard-viewport-policy.ts",
   "android/src/components/terminal-view-policy.ts",

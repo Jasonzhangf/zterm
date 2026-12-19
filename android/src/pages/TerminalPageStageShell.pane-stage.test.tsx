@@ -90,7 +90,6 @@ describe('TerminalStageShell shared PaneStage integration (red baseline)', () =>
     input.focus();
     try {
       render(<TerminalStageShell interactiveSession={session} renderedPaneSessions={[session]}
-        sessionGroupViewport={{ slots: { top: null, center: session, bottom: null }, visible: { top: false, bottom: false } }}
         visiblePaneEntries={[{ pane, paneIndex: 0, session }]} splitVisible={false}
         splitTree={{ type: 'leaf', id: 'leaf-real', pane }}
         activePaneId="real-pane" terminalChromeBottomPx={0} terminalKeyboardRequested isAndroid
@@ -98,7 +97,6 @@ describe('TerminalStageShell shared PaneStage integration (red baseline)', () =>
         handleTerminalViewportChange={vi.fn()} handleSwipeTab={vi.fn()} handleActiveTerminalActivateInput={vi.fn()}
         focusNonce={0} terminalFontSize={14} terminalWidthMode="adaptive-phone" absoluteLineNumbersVisible={false}
         copySelection={{ active: false, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }} onLongPressRow={vi.fn()} />);
-      expect(screen.getByTestId('terminal-session-group-center')).toBeTruthy();
       const terminal = screen.getByTestId('terminal-view-s1');
       const split = screen.getByRole('button', { name: '拆分窗格' });
       fireEvent.pointerDown(split);
@@ -367,9 +365,10 @@ describe('TerminalStageShell shared PaneStage integration (red baseline)', () =>
     expect(screen.getByTestId('terminal-stage-shell').style.top).toBe('8px');
   });
 
-  it('passes left-edge-only drawer swipe ownership when mirror-fixed crop pan is active', async () => {
+  it('does not open legacy drawer or preview grid on left-edge or right-edge swipes', async () => {
     const { TerminalStageShell } = await import('./TerminalPageStageShell');
     const session = { id: 's1', state: 'connected', sessionName: 'main' } as any;
+    const handleSwipeTab = vi.fn();
 
     render(
       <TerminalStageShell
@@ -382,26 +381,31 @@ describe('TerminalStageShell shared PaneStage integration (red baseline)', () =>
         terminalKeyboardRequested={false}
         isAndroid
         handleTerminalViewportChange={vi.fn()}
-        handleSwipeTab={vi.fn()}
+        handleSwipeTab={handleSwipeTab}
         handleActiveTerminalActivateInput={vi.fn()}
         onActivatePane={vi.fn()}
         focusNonce={0}
         terminalFontSize={14}
         terminalThemeId="default"
         terminalWidthMode="mirror-fixed"
-        allowSessionDrawerSwipe
         absoluteLineNumbersVisible={false}
         copySelection={{ active: false, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }}
         onLongPressRow={vi.fn()}
       />,
     );
 
-    const props = terminalSwipeSurfaceSpy.mock.calls.find((call) => call[0]?.sessionId === 's1')?.[0];
-    expect(props).toMatchObject({
-      enabled: true,
-      allowedStartEdge: 'left',
-      allowedDirections: 'previous',
-    });
+    const stage = screen.getByTestId('terminal-stage-shell');
+    fireEvent.touchStart(stage, { touches: [{ clientX: 8, clientY: 200 }] });
+    fireEvent.touchMove(stage, { touches: [{ clientX: 160, clientY: 204 }] });
+    fireEvent.touchEnd(stage, { changedTouches: [{ clientX: 160, clientY: 204 }] });
+    fireEvent.touchStart(stage, { touches: [{ clientX: 382, clientY: 200 }] });
+    fireEvent.touchMove(stage, { touches: [{ clientX: 220, clientY: 204 }] });
+    fireEvent.touchEnd(stage, { changedTouches: [{ clientX: 220, clientY: 204 }] });
+
+    expect(screen.queryByTestId('terminal-session-drawer')).toBeNull();
+    expect(screen.queryByTestId('terminal-preview-grid')).toBeNull();
+    expect(screen.queryByTestId('terminal-session-group-stage')).toBeNull();
+    expect(handleSwipeTab).not.toHaveBeenCalled();
   });
 
   it('forwards copy props into TerminalView for active session', async () => {
@@ -452,287 +456,12 @@ describe('TerminalStageShell shared PaneStage integration (red baseline)', () =>
     expect(props.splitVisible).toBe(false);
   });
 
-  it('renders fixed phone portrait session group slots with preview peeks and one live terminal', async () => {
-    vi.useFakeTimers();
-    const { TerminalStageShell } = await import('./TerminalPageStageShell');
-    const onActivateSession = vi.fn();
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
-    Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 390 });
-    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 844 });
-    const s1 = {
-      id: 's1',
-      state: 'connected',
-      sessionName: 'alpha',
-      bridgeHost: 'host-a',
-      bridgePort: 3333,
-    } as any;
-    const s2 = {
-      id: 's2',
-      state: 'connected',
-      sessionName: 'beta',
-      bridgeHost: 'host-b',
-      bridgePort: 3333,
-    } as any;
-    const s3 = {
-      id: 's3',
-      state: 'connected',
-      sessionName: 'gamma',
-      bridgeHost: 'host-c',
-      bridgePort: 3333,
-    } as any;
-
-    const { getByTestId, queryAllByTestId } = render(
-      <TerminalStageShell
-        interactiveSession={s2}
-        renderedPaneSessions={[s2]}
-        sessionGroupViewport={{
-          slots: { top: s1, center: s2, bottom: s3 },
-          visible: { top: true, bottom: true },
-        }}
-        visiblePaneEntries={[
-          {
-            pane: { id: 'p1', size: 1, tabs: [], activeTabId: 's2' } as any,
-            paneIndex: 0,
-            session: s2,
-          },
-        ]}
-        splitVisible={false}
-        activePaneId="p1"
-        terminalChromeBottomPx={0}
-        terminalKeyboardRequested={false}
-        isAndroid
-        handleTerminalViewportChange={vi.fn()}
-        handleSwipeTab={vi.fn()}
-        handleActiveTerminalActivateInput={vi.fn()}
-        onActivatePane={vi.fn()}
-        onActivateSession={onActivateSession}
-        focusNonce={0}
-        terminalFontSize={14}
-        terminalThemeId="default"
-        terminalWidthMode="adaptive-phone"
-        absoluteLineNumbersVisible={false}
-        copySelection={{ active: false, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }}
-        onLongPressRow={vi.fn()}
-      />,
-    );
-
-    expect(getByTestId('terminal-session-group-stage').getAttribute('data-layout-mode')).toBe('phone-portrait-vertical-group');
-    expect(getByTestId('terminal-session-group-peek-top').textContent).toContain('alpha');
-    expect(getByTestId('terminal-session-group-peek-bottom').textContent).toContain('gamma');
-    expect(getByTestId('terminal-session-group-peek-top').firstElementChild?.textContent).toContain('上方alpha');
-    expect(getByTestId('terminal-session-group-peek-bottom').firstElementChild?.textContent).toContain('下方gamma');
-    expect(queryAllByTestId(/^terminal-view-/).length).toBe(1);
-    expect(terminalViewSpy).toHaveBeenCalledTimes(1);
-    expect(terminalViewSpy.mock.calls[0]?.[0].sessionId).toBe('s2');
-
-    fireEvent.click(getByTestId('terminal-session-group-peek-top'));
-    expect(getByTestId('terminal-session-group-stage').getAttribute('style')).toContain('translateY(calc(100% - 76px))');
-    vi.advanceTimersByTime(180);
-    expect(onActivateSession).toHaveBeenCalledWith('s1', 'top');
-
-    fireEvent.click(getByTestId('terminal-session-group-peek-bottom'));
-    expect(getByTestId('terminal-session-group-stage').getAttribute('style')).toContain('translateY(calc(-100% + 76px))');
-    vi.advanceTimersByTime(180);
-    expect(onActivateSession).toHaveBeenCalledWith('s3', 'bottom');
-    vi.useRealTimers();
-  });
-
-  it('does not render the bottom peek when the viewport projection says the bottom edge is hidden', async () => {
-    const { TerminalStageShell } = await import('./TerminalPageStageShell');
-    const s2 = {
-      id: 's2',
-      state: 'connected',
-      sessionName: 'beta',
-      bridgeHost: 'host-b',
-      bridgePort: 3333,
-    } as any;
-    const s3 = {
-      id: 's3',
-      state: 'connected',
-      sessionName: 'gamma',
-      bridgeHost: 'host-c',
-      bridgePort: 3333,
-    } as any;
-
-    render(
-      <TerminalStageShell
-        interactiveSession={s3}
-        renderedPaneSessions={[s3]}
-        sessionGroupViewport={{
-          slots: { top: s2, center: s3, bottom: null },
-          visible: { top: true, bottom: false },
-        }}
-        visiblePaneEntries={[
-          {
-            pane: { id: 'p1', size: 1, tabs: [], activeTabId: 's3' } as any,
-            paneIndex: 0,
-            session: s3,
-          },
-        ]}
-        splitVisible={false}
-        activePaneId="p1"
-        terminalChromeBottomPx={0}
-        terminalKeyboardRequested={false}
-        isAndroid
-        handleTerminalViewportChange={vi.fn()}
-        handleSwipeTab={vi.fn()}
-        handleActiveTerminalActivateInput={vi.fn()}
-        onActivatePane={vi.fn()}
-        focusNonce={0}
-        terminalFontSize={14}
-        terminalThemeId="default"
-        terminalWidthMode="adaptive-phone"
-        absoluteLineNumbersVisible={false}
-        copySelection={{ active: false, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }}
-        onLongPressRow={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByTestId('terminal-session-group-peek-top')).toBeTruthy();
-    expect(screen.queryByTestId('terminal-session-group-peek-bottom')).toBeNull();
-  });
-
-  it('renders the same fixed slots as left and right peeks when the session group axis is horizontal', async () => {
-    const { TerminalStageShell } = await import('./TerminalPageStageShell');
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 760 });
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1024 });
-    Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 760 });
-    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 1024 });
-    const s1 = {
-      id: 's1',
-      state: 'connected',
-      sessionName: 'alpha',
-      bridgeHost: 'host-a',
-      bridgePort: 3333,
-    } as any;
-    const s2 = {
-      id: 's2',
-      state: 'connected',
-      sessionName: 'beta',
-      bridgeHost: 'host-b',
-      bridgePort: 3333,
-    } as any;
-    const s3 = {
-      id: 's3',
-      state: 'connected',
-      sessionName: 'gamma',
-      bridgeHost: 'host-c',
-      bridgePort: 3333,
-    } as any;
-
-    render(
-      <TerminalStageShell
-        interactiveSession={s2}
-        renderedPaneSessions={[s2]}
-        sessionGroupViewport={{
-          slots: { top: s1, center: s2, bottom: s3 },
-          visible: { top: true, bottom: true },
-        }}
-        sessionGroupLayoutAxis="horizontal"
-        visiblePaneEntries={[
-          {
-            pane: { id: 'p1', size: 1, tabs: [], activeTabId: 's2' } as any,
-            paneIndex: 0,
-            session: s2,
-          },
-        ]}
-        splitVisible={false}
-        activePaneId="p1"
-        terminalChromeBottomPx={0}
-        terminalKeyboardRequested={false}
-        isAndroid
-        handleTerminalViewportChange={vi.fn()}
-        handleSwipeTab={vi.fn()}
-        handleActiveTerminalActivateInput={vi.fn()}
-        onActivatePane={vi.fn()}
-        focusNonce={0}
-        terminalFontSize={14}
-        terminalThemeId="default"
-        terminalWidthMode="adaptive-phone"
-        absoluteLineNumbersVisible={false}
-        copySelection={{ active: false, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }}
-        onLongPressRow={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByTestId('terminal-session-group-stage').getAttribute('data-layout-mode')).toBe('tablet-portrait-horizontal-group');
-    expect(screen.getByTestId('terminal-session-group-stage').getAttribute('style')).toContain('flex-direction: row');
-    expect(screen.getByTestId('terminal-session-group-peek-top').textContent).toContain('左侧');
-    expect(screen.getByTestId('terminal-session-group-peek-bottom').textContent).toContain('右侧');
-    expect(screen.getByTestId('terminal-session-group-peek-top').textContent).toContain('alpha');
-    expect(screen.getByTestId('terminal-session-group-peek-top').textContent).toContain('host-a');
-    expect(screen.getByTestId('terminal-session-group-peek-top').textContent).not.toContain('host-a:3333');
-    expect(screen.getByTestId('terminal-session-group-peek-top').getAttribute('style')).toContain('padding: 68px 10px 26px');
-    expect(screen.getByTestId('terminal-session-group-peek-top').getAttribute('data-server-key')).toBe('host-a:3333');
-  });
-
-  it('does not render a horizontal side peek when that slot has no assigned session', async () => {
-    const { TerminalStageShell } = await import('./TerminalPageStageShell');
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 760 });
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1024 });
-    Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 760 });
-    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 1024 });
-    const s2 = {
-      id: 's2',
-      state: 'connected',
-      sessionName: 'beta',
-      bridgeHost: 'host-b',
-      bridgePort: 3333,
-    } as any;
-    const s3 = {
-      id: 's3',
-      state: 'connected',
-      sessionName: 'gamma',
-      bridgeHost: 'host-c',
-      bridgePort: 3333,
-    } as any;
-
-    render(
-      <TerminalStageShell
-        interactiveSession={s2}
-        renderedPaneSessions={[s2]}
-        sessionGroupViewport={{
-          slots: { top: null, center: s2, bottom: s3 },
-          visible: { top: true, bottom: true },
-        }}
-        sessionGroupLayoutAxis="horizontal"
-        visiblePaneEntries={[
-          {
-            pane: { id: 'p1', size: 1, tabs: [], activeTabId: 's2' } as any,
-            paneIndex: 0,
-            session: s2,
-          },
-        ]}
-        splitVisible={false}
-        activePaneId="p1"
-        terminalChromeBottomPx={0}
-        terminalKeyboardRequested={false}
-        isAndroid
-        handleTerminalViewportChange={vi.fn()}
-        handleSwipeTab={vi.fn()}
-        handleActiveTerminalActivateInput={vi.fn()}
-        onActivatePane={vi.fn()}
-        focusNonce={0}
-        terminalFontSize={14}
-        terminalThemeId="default"
-        terminalWidthMode="adaptive-phone"
-        absoluteLineNumbersVisible={false}
-        copySelection={{ active: false, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }}
-        onLongPressRow={vi.fn()}
-      />,
-    );
-
-    expect(screen.queryByTestId('terminal-session-group-peek-top')).toBeNull();
-    expect(screen.getByTestId('terminal-session-group-peek-bottom')).toBeTruthy();
-  });
-
   it('does not draw bright chrome borders around the terminal viewport', async () => {
     const { TerminalStageShell } = await import('./TerminalPageStageShell');
     const s1 = { id: 's1', state: 'connected', sessionName: 'main' } as any;
     const s2 = { id: 's2', state: 'connected', sessionName: 'logs' } as any;
 
-    const { unmount } = render(
+    render(
       <TerminalStageShell
         interactiveSession={s1}
         renderedPaneSessions={[s1, s2]}
@@ -777,46 +506,6 @@ describe('TerminalStageShell shared PaneStage integration (red baseline)', () =>
       { borderWidth: '0px', borderStyle: 'none' },
       { borderWidth: '0px', borderStyle: 'none' },
     ]);
-
-    unmount();
-
-    render(
-      <TerminalStageShell
-        interactiveSession={s1}
-        renderedPaneSessions={[s1]}
-        sessionGroupViewport={{
-          slots: { top: s2, center: s1, bottom: null },
-          visible: { top: true, bottom: false },
-        }}
-        sessionGroupLayoutAxis="horizontal"
-        visiblePaneEntries={[
-          {
-            pane: { id: 'p1', size: 1, tabs: [], activeTabId: 's1' } as any,
-            paneIndex: 0,
-            session: s1,
-          },
-        ]}
-        splitVisible={false}
-        activePaneId="p1"
-        terminalChromeBottomPx={0}
-        terminalKeyboardRequested={false}
-        isAndroid
-        handleTerminalViewportChange={vi.fn()}
-        handleSwipeTab={vi.fn()}
-        handleActiveTerminalActivateInput={vi.fn()}
-        onActivatePane={vi.fn()}
-        focusNonce={0}
-        terminalFontSize={14}
-        terminalThemeId="default"
-        terminalWidthMode="adaptive-phone"
-        absoluteLineNumbersVisible={false}
-        copySelection={{ active: false, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }}
-        onLongPressRow={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByTestId('terminal-session-group-center').style.borderWidth).toBe('0px');
-    expect(screen.getByTestId('terminal-session-group-center').style.borderStyle).toBe('none');
   });
 
   it('fills 100% height inside quad panes and only promotes unfocused TUI on click, never pointerdown', async () => {

@@ -2,18 +2,12 @@ import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, us
 import { Capacitor } from '@capacitor/core';
 import { useTerminalPipEligibility } from '../hooks/useTerminalPipEligibility';
 import { createSessionViewportModeStore } from '../lib/session-viewport-mode-store';
-import { TerminalHeader } from '../components/terminal/TerminalHeader';
 import {
   RemoteWindowInputNoticeBanner,
 } from './TerminalPageChromePrimitives';
 import { TerminalCornerActions } from '../components/terminal/TerminalCornerActions';
 import { TerminalPageOverlays } from './TerminalPageOverlays';
 import {
-  resolveTerminalSessionGroupActiveSessionProjection,
-  resolveTerminalSessionGroupSlotIds,
-  terminalPageHeaderSessionUiKey,
-  terminalPageHeaderSessionsUiKey,
-  terminalSessionGroupSlotIdsEqual,
   toTerminalTabChromeItem,
 } from './terminal-page-helpers';
 import {
@@ -37,12 +31,10 @@ import type {
 import { useSessionViewportModeSnapshot } from '../lib/session-viewport-mode-store';
 import { useTerminalPageCopyRuntime } from './useTerminalPageCopyRuntime';
 import { useTerminalRemoteWindowDebug } from './useTerminalRemoteWindowDebug';
-import { useTerminalDrawerProjection } from './useTerminalDrawerProjection';
 import { useTerminalPageDebugSnapshot } from './useTerminalPageDebugSnapshot';
 import { useTerminalPagePaneAndDrawerActions } from './useTerminalPagePaneAndDrawerActions';
 import { useTerminalPageQuickBarNode } from './useTerminalPageQuickBarNode';
 import { useTerminalRemoteScreenshotDomain } from './useTerminalRemoteScreenshotDomain';
-import { useTerminalSessionPreviewDomain } from './useTerminalSessionPreviewDomain';
 import {
   useTerminalKeyboardViewportDomain,
   type TerminalKeyboardViewportBridge,
@@ -59,10 +51,8 @@ import {
 import { useTerminalFileAndResourceDomain } from './useTerminalFileAndResourceDomain';
 import { emitTerminalUiIntent } from './terminal-ui-intent-channel';
 import { useTerminalRemoteWindowInputBridge } from './useTerminalRemoteWindowInputBridge';
-import { useTerminalDrawerSessionList } from './useTerminalDrawerSessionList';
 import {
   terminalPagePropsEqual,
-  type DrawerRemoteSessionTarget,
   type ScheduleComposerTarget,
   type TerminalPageProps,
 } from './terminal-page-types';
@@ -76,7 +66,6 @@ import { runtimeDebug } from '../lib/runtime-debug';
 import { useTerminalWorkspace } from '../hooks/useTerminalWorkspace';
 import {
   resolveTerminalLayoutProfile,
-  resolveTerminalSessionGroupLayoutAxis,
 } from '../lib/terminal-layout-profile';
 import { resolveTerminalOrientation } from '../lib/terminal-viewport-metrics';
 import {
@@ -85,23 +74,12 @@ import {
   resolveLayoutViewportHeight,
   resolveTerminalHeaderTopInsetPx,
 } from './terminal-keyboard-lift';
-import {
-  resolveTerminalSessionGroupViewportProjection,
-  type TerminalSessionGroupSlotIds,
-  type TerminalSessionGroupSlotName,
-} from '../lib/session-group-viewport';
-export {
-  resolveTerminalSessionGroupSlotReplacement,
-  resolveTerminalSessionGroupViewportSlots,
-  resolveTerminalSessionGroupViewportProjection,
-} from '../lib/session-group-viewport';
 import type {
   Session,
 } from '../lib/types';
 import {
   decideTerminalPaneAttach,
   decideTerminalTabSwipe,
-  resolveTerminalSessionGroupSlot,
   TERMINAL_WORKSPACE_RESTORE_CHIPS,
   TERMINAL_WORKSPACE_RESTORE_TABLE,
 } from './terminal-page-policy';
@@ -135,7 +113,6 @@ void (undefined as unknown as _TerminalPluginContractsCheck);
 function TerminalPageComponent({
   appForegroundActive = true,
   sessions,
-  sessionGroups = [],
   activeSession,
   streamSession = null,
   getSessionDebugMetrics,
@@ -144,15 +121,11 @@ function TerminalPageComponent({
   inputResetEpochBySession,
   followResetEpoch = 0,
   onSwitchSession,
-  onMoveSession,
-  onRenameSession,
   onRenameRemoteSession,
-  onCloseSession,
   onForceRelaySession,
   onUseAutoSession,
   onUseWebSocketSession,
   renderDebugConsole,
-  renderSessionDrawer,
   renderFileBrowser,
   renderRemoteWindow,
   workspaceEditing,
@@ -179,10 +152,6 @@ function TerminalPageComponent({
   onOpenClipboardHub,
   pipBlocked = false,
   onOpenQuickTabPicker,
-  onOpenDrawerRemoteSession,
-  onCloseDrawerRemoteSession,
-  relayDevices = [],
-  serverIdentityAliasInputs = [],
   sessionPickerDebugMode = null,
   pendingPaneAttachIntent = null,
   onPaneAttachIntentApplied,
@@ -241,15 +210,11 @@ function TerminalPageComponent({
   terminalShellSkin = 'auto',
   terminalFontSize: terminalFontSizeSetting = 'minimum',
   terminalWidthMode = 'adaptive-phone',
-  terminalSessionGroupLayoutMode = 'auto',
   onTerminalWidthModeChange,
   resolveFileBrowserSessionPort,
-  onAuditRemoteSessions,
   shortcutSmartSort,
   shortcutFrequencyMap,
   onShortcutUse,
-  sessionDrawerFilterConfig,
-  onSessionDrawerFilterConfigChange,
   workspaceId,
   workspaceLayout,
   workspaceTabs,
@@ -282,7 +247,6 @@ function TerminalPageComponent({
     focusNonce,
     inputIntentFollowResetEpoch,
     terminalKeyboardRequested,
-    terminalKeyboardRequestedRef,
     androidImeVisible,
     keyboardInset,
     quickBarEditorFocused,
@@ -304,56 +268,20 @@ function TerminalPageComponent({
     isAndroid,
     bridgeRef: keyboardViewportBridgeRef,
   });
-  const [sessionDrawerOpen, setSessionDrawerOpen] = useState(false);
-  const previousSessionDrawerOpenRef = useRef(false);
-  useEffect(() => {
-    const wasOpen = previousSessionDrawerOpenRef.current;
-    previousSessionDrawerOpenRef.current = sessionDrawerOpen;
-    if (!wasOpen && sessionDrawerOpen) {
-      void Promise.resolve(onAuditRemoteSessions?.('drawer-open')).catch((error) => {
-        console.error('[TerminalPage] Failed to audit remote session truth on drawer open:', error);
-      });
-    }
-  }, [onAuditRemoteSessions, sessionDrawerOpen]);
-  const [drawerCloseDialog, setDrawerCloseDialog] = useState<{
-    sessionId: string;
-    sessionName: string;
-    title: string;
-    target: DrawerRemoteSessionTarget;
-    busy: boolean;
-  } | null>(null);
-  const drawerCloseDialogBackendLabel = drawerCloseDialog?.target.terminalBackend === 'herdr'
-    ? 'Herdr'
-    : 'tmux';
   const [terminalDialog, setTerminalDialog] = useState<{
     tone: 'info' | 'success' | 'warning' | 'error';
     title: string;
     message: string;
     detail?: string;
   } | null>(null);
-  const [sessionDrawerDebug, setSessionDrawerDebug] = useState({
-    lastEvent: '-',
-    eventSeq: 0,
-    callbackSeq: 0,
-    pageCallbackSeq: 0,
-  });
-  const [tabManagerOpen, setTabManagerOpen] = useState(false);
-  const [tabManagerScopePaneId, setTabManagerScopePaneId] = useState<string | null>(null);
   const [scheduleComposerTarget, setScheduleComposerTarget] = useState<ScheduleComposerTarget | null>(null);
   const [debugOverlayVisible, setDebugOverlayVisible] = useState(false);
   const [absoluteLineNumbersVisible, setAbsoluteLineNumbersVisible] = useState(false);
-  const [sessionGroupSlotIds, setSessionGroupSlotIds] = useState<TerminalSessionGroupSlotIds>(() => ({
-    top: null,
-    center: activeSession?.id || null,
-    bottom: null,
-  }));
-  const [sessionGroupFocusSlot, setSessionGroupFocusSlot] = useState<TerminalSessionGroupSlotName>('center');
   const landscape = typeof window !== 'undefined'
     ? (viewportWidth > 0 && currentLayoutViewportHeight > 0
       ? viewportWidth > currentLayoutViewportHeight
       : resolveTerminalOrientation() === 'landscape')
     : false;
-  const portraitSessionDrawerEnabled = !landscape;
   const sessionViewportModeStoreRef = useRef(createSessionViewportModeStore());
   const [debugOverlayPos, setDebugOverlayPos] = useState({ x: -1, y: -1 });
   const debugOverlayDragRef = useRef<{ startX: number; startY: number; startPosX: number; startPosY: number; dragging: boolean }>({ startX: 0, startY: 0, startPosX: 0, startPosY: 0, dragging: false });
@@ -374,13 +302,6 @@ function TerminalPageComponent({
     remoteWindowInputContextRef,
     onRemoteWindowMessage,
     onRemoteWindowInputOutcome,
-  });
-
-  const sessionGroupLayoutAxis = resolveTerminalSessionGroupLayoutAxis({
-    viewportWidth,
-    viewportHeight: shellHeight,
-    landscape,
-    mode: terminalSessionGroupLayoutMode,
   });
 
   const controlledWorkspace = useMemo(() => workspaceLayout && reconcileWorkspaceSplitTree(workspaceLayout), [workspaceLayout]);
@@ -488,30 +409,6 @@ function TerminalPageComponent({
     sessionViewportModeStoreRef.current,
     uiSessionId,
   );
-  const effectiveSessionGroupSlotIds = useMemo(() => resolveTerminalSessionGroupSlotIds({
-    slots: sessionGroupSlotIds,
-    sessions,
-    centerSessionId: uiSessionId,
-  }), [sessionGroupSlotIds, sessions, uiSessionId]);
-  const sessionGroupViewportProjection = useMemo(() => resolveTerminalSessionGroupViewportProjection(
-    effectiveSessionGroupSlotIds,
-    sessionGroupFocusSlot,
-  ), [effectiveSessionGroupSlotIds, sessionGroupFocusSlot]);
-  const resolveSessionGroupSlot = useCallback(
-    (sessionId: string): TerminalSessionGroupSlotName | null => resolveTerminalSessionGroupSlot(effectiveSessionGroupSlotIds, sessionId),
-    [effectiveSessionGroupSlotIds],
-  );
-  const sessionGroupViewportSlotSessions = useMemo(() => {
-    const findById = (id: string | null) => (id ? sessions.find((s) => s.id === id) || null : null);
-    return {
-      slots: {
-        top: findById(sessionGroupViewportProjection.slots.top),
-        center: findById(sessionGroupViewportProjection.slots.center),
-        bottom: findById(sessionGroupViewportProjection.slots.bottom),
-      },
-      visible: sessionGroupViewportProjection.visible,
-    };
-  }, [sessionGroupViewportProjection, sessions]);
   const renderedPaneSessions = useMemo(() => (
     (splitVisible || Boolean(workspaceLayout))
       ? visiblePaneEntries
@@ -519,97 +416,14 @@ function TerminalPageComponent({
           .filter((session): session is Session => Boolean(session))
       : (interactiveSession ? [interactiveSession] : [])
   ), [interactiveSession, splitVisible, visiblePaneEntries, workspaceLayout]);
-  const headerSessionsUiKey = useMemo(() => terminalPageHeaderSessionsUiKey(sessions), [sessions]);
-  const activeHeaderSessionUiKey = useMemo(() => terminalPageHeaderSessionUiKey(interactiveSession), [interactiveSession]);
-  const chromeSessions = useMemo(() => {
-    const ids = workspaceLayout && new Set(workspaceLayout.panes.flatMap((pane) => pane.tabs.map((tab) => tab.sessionId)));
-    return sessions.filter((session) => !ids || ids.has(session.id)).map(toTerminalTabChromeItem);
-  }, [headerSessionsUiKey, workspaceLayout]);
-  const activeChromeSession = useMemo(() => (
-    interactiveSession ? toTerminalTabChromeItem(interactiveSession) : null
-  ), [activeHeaderSessionUiKey, interactiveSession]);
-  const {
-    resolvedSessionDrawerFilterConfig,
-    drawerRemoteSessions,
-    drawerHosts,
-    drawerHostSummaries,
-  } = useTerminalDrawerProjection({
-    relayDevices,
-    serverIdentityAliasInputs,
-    sessionDrawerFilterConfig,
-    sessions,
-    activeSession,
-    renderedPaneSessions,
-    sessionGroups,
-    resolveSessionGroupSlot,
-  });
-  const drawerRemoteSessionsRef = useRef(drawerRemoteSessions);
-  drawerRemoteSessionsRef.current = drawerRemoteSessions;
-  const switchSessionFromChromeBridge = useCallback((sessionId: string) => {
-    handleSwitchSessionFromChromeRef.current(sessionId);
-  }, []);
-  const {
-    sessionPreviewOpen,
-    sessionPreviewLattice,
-    sessionPreviewFocus,
-    sessionPreviewSideEdge,
-    sessionPreviewFocusSession,
-    sessionPreviewCandidates,
-    livePaneSessionIds,
-    handleOpenSessionPreview,
-    handleCancelSessionPreview,
-    handleSetSessionPreviewCell,
-    handleAssignFocusCellFromDrawer,
-    handleClearSessionPreviewCell,
-    handlePreviewFocusChange,
-    handleCyclePreviewSession,
-    handlePinchVerticalCwdStep,
-  } = useTerminalSessionPreviewDomain({
-    sessions,
-    activeSession,
-    uiSessionId,
-    renderedPaneSessions,
-    viewportWidth,
-    currentLayoutViewportHeight,
-    terminalFontSize,
-    keyboardInset,
-    terminalKeyboardRequestedRef,
-    effectiveSessionGroupSlotIds,
-    sessionGroupFocusSlot,
-    setSessionGroupSlotIds,
-    setSessionGroupFocusSlot,
-    drawerRemoteSessionsRef,
-    drawerRemoteSessionsItems: drawerRemoteSessions.items,
-    onOpenDrawerRemoteSession,
-    onSwitchSessionFromChrome: switchSessionFromChromeBridge,
-    showDialog: setTerminalDialog,
-  });
-  const sessionDrawerGestureEnabled = !workspaceEditing && (portraitSessionDrawerEnabled || sessionPreviewOpen);
-  useLayoutEffect(() => {
-    if (sessionPreviewOpen) {
-      return;
-    }
-    const projection = resolveTerminalSessionGroupActiveSessionProjection({
-      slots: sessionGroupSlotIds,
-      sessions,
-      activeSessionId: uiSessionId,
-    });
-    if (!projection) {
-      return;
-    }
-    if (!terminalSessionGroupSlotIdsEqual(sessionGroupSlotIds, projection.slots)) {
-      setSessionGroupSlotIds(projection.slots);
-    }
-    if (sessionGroupFocusSlot !== projection.focusSlot) {
-      setSessionGroupFocusSlot(projection.focusSlot);
-    }
-  }, [sessionGroupFocusSlot, sessionGroupSlotIds, sessionPreviewOpen, sessions, uiSessionId]);
-  const terminalActionSessionId = sessionPreviewOpen && sessionPreviewFocusSession
-    ? sessionPreviewFocusSession.id
-    : uiSessionId;
+  const terminalActionSessionId = uiSessionId;
   const terminalActionSession = terminalActionSessionId
     ? sessions.find((session) => session.id === terminalActionSessionId) || null
     : null;
+  const livePaneSessionIds = useMemo(
+    () => renderedPaneSessions.map((session) => session.id),
+    [renderedPaneSessions],
+  );
   const livePaneSessionIdsKey = useMemo(
     () => livePaneSessionIds.join('||'),
     [livePaneSessionIds],
@@ -625,21 +439,6 @@ function TerminalPageComponent({
     terminalActionSessionId,
     onRequestRemoteScreenshot,
     showDialog: setTerminalDialog,
-  });
-  const {
-    drawerNonHiddenSessions,
-    drawerSessions,
-    drawerUnfilteredSessionCount,
-    drawerEffectiveHostSummaries,
-  } = useTerminalDrawerSessionList({
-    sessions,
-    activeSession,
-    renderedPaneSessions,
-    drawerRemoteSessions,
-    drawerHosts,
-    drawerHostSummaries,
-    resolvedSessionDrawerFilterConfig,
-    resolveSessionGroupSlot,
   });
   const activeDraft = terminalActionSessionId
     ? (sessionDrafts?.[terminalActionSessionId]
@@ -662,10 +461,8 @@ function TerminalPageComponent({
   activePaneIdRef.current = workspace.activePaneId;
 
   useEffect(() => {
-    activeSessionIdRef.current = sessionPreviewOpen
-      ? terminalActionSessionId
-      : (interactiveSession?.id || null);
-  }, [interactiveSession?.id, sessionPreviewOpen, terminalActionSessionId]);
+    activeSessionIdRef.current = interactiveSession?.id || null;
+  }, [interactiveSession?.id]);
   const {
     attachmentDrawerOpen,
     setAttachmentDrawerOpen,
@@ -678,7 +475,6 @@ function TerminalPageComponent({
     resourceWebUrl,
     setResourceWebUrl,
     fileBrowserSessionPort,
-    getPendingAttachmentCount,
     getPendingAttachments,
     queryAttachmentHistory,
     fetchAttachmentAsset,
@@ -693,16 +489,6 @@ function TerminalPageComponent({
     onImagePaste,
     onFileAttach,
   });
-
-  useEffect(() => {
-    if (!sessionDrawerGestureEnabled && sessionDrawerOpen) {
-      setSessionDrawerOpen(false);
-    }
-  }, [sessionDrawerGestureEnabled, sessionDrawerOpen]);
-
-  useEffect(() => {
-    setSessionDrawerOpen(false);
-  }, [interactiveSession?.id]);
 
   useEffect(() => {
     if (!pendingPaneAttachIntent) {
@@ -828,20 +614,11 @@ function TerminalPageComponent({
     const route = decideTerminalTabSwipe({
       sessionId,
       direction,
-      sessionDrawerGestureEnabled,
+      sessionDrawerGestureEnabled: false,
       splitActive,
       allSessions: sessionsRef.current,
       activePaneSessionIds: splitActive ? getPaneSessionIds(activePaneIdRef.current) : [],
     });
-    if (route.action === 'open-drawer') {
-      setSessionDrawerDebug((current) => ({
-        ...current,
-        lastEvent: 'page:drawer-open',
-        eventSeq: current.eventSeq + 1,
-      }));
-      setSessionDrawerOpen(true);
-      return;
-    }
     if (route.action === 'switch-pane-tab' && route.targetSessionId) {
       const targetPane = splitActive ? findPaneForSession(route.targetSessionId) : null;
       if (splitActive && targetPane) {
@@ -849,7 +626,7 @@ function TerminalPageComponent({
       }
       onSwitchSession(route.targetSessionId);
     }
-  }, [findPaneForSession, getPaneSessionIds, onSwitchSession, sessionDrawerGestureEnabled, switchTabInPane, workspaceLayout]);
+  }, [findPaneForSession, getPaneSessionIds, onSwitchSession, switchTabInPane, workspaceLayout]);
 
   const onOpenConnections = useCallback(() => openConnections(), [openConnections]);
   const handleStreamExit = useCallback(() => openConnections('stream'), [openConnections]);
@@ -895,7 +672,7 @@ function TerminalPageComponent({
 
   keyboardViewportBridgeRef.current = {
     terminalActionSessionId,
-    activeSessionId: sessionPreviewOpen ? terminalActionSessionId : (interactiveSession?.id || null),
+    activeSessionId: interactiveSession?.id || null,
     splitVisible,
     activePaneId: workspace.activePaneId,
     remoteWindowInputContext,
@@ -941,7 +718,7 @@ function TerminalPageComponent({
       + terminalBottomChromeLiftPx,
   );
   const terminalStageBottomPx = terminalChromeBottomPx + terminalImeLiftPx;
-  const terminalStageTopPx = portraitSessionDrawerEnabled
+  const terminalStageTopPx = !workspaceLayout && !landscape
     ? Math.max(0, headerTopInsetPx + TERMINAL_PORTRAIT_STAGE_TOP_OFFSET_PX)
     : 0;
   const visualViewportDebugWidth = typeof window !== 'undefined'
@@ -958,29 +735,8 @@ function TerminalPageComponent({
     handleSetSplitCount,
     toggleSplitLayout,
     cycleSecondaryPane,
-    moveSessionToOtherPane,
     activatePaneAndSession,
-    handleSwitchSessionFromChrome,
-    handleOpenSessionDrawer,
-    handleSelectSessionFromDrawer,
-    handleAssignSessionGroupSlot,
-    drawerSelectedHostKey,
-    handleSelectDrawerHost,
-    handleHideSessionFromDrawer,
-    handleRestoreAllHiddenSessions,
-    handleRestoreHiddenSessionFromDrawer,
-    handleHideHostFromDrawer,
-    handleRestoreHiddenHostFromDrawer,
-    handleRestoreAllHiddenHosts,
-    handleSessionDrawerFilterModeChange,
-    handleCloseSessionFromDrawer,
-    handleConfirmDrawerClose,
-    handleActivateSessionGroupSlot,
     handleOpenQuickTabPickerForPane,
-    handleOpenQuickTabPickerFromDrawer,
-    handleSessionDrawerDebugAddEvent,
-    handleCloseSessionDrawer,
-    handleOpenTabManager,
     handleTerminalViewportChange,
   } = useTerminalPagePaneAndDrawerActions({
     splitVisible,
@@ -995,29 +751,7 @@ function TerminalPageComponent({
     activeSessionRef,
     onSwitchSession,
     handleSwitchSessionFromChromeRef,
-    sessionGroupFocusSlot,
-    setSessionGroupSlotIds,
-    setSessionGroupFocusSlot,
-    resolveSessionGroupSlot,
-    sessionPreviewOpen,
-    handleAssignFocusCellFromDrawer,
-    setSessionDrawerOpen,
-    drawerRemoteSessions,
-    drawerRemoteSessionsRef,
-    drawerNonHiddenSessions,
-    resolvedSessionDrawerFilterConfig,
-    onSessionDrawerFilterConfigChange,
-    drawerCloseDialog,
-    setDrawerCloseDialog,
-    setTerminalDialog,
-    onCloseSession,
-    onOpenDrawerRemoteSession,
-    onCloseDrawerRemoteSession,
     onOpenQuickTabPicker,
-    debugOverlayVisible,
-    setSessionDrawerDebug,
-    setTabManagerScopePaneId,
-    setTabManagerOpen,
     sessionViewportModeStoreRef,
     onTerminalViewportChange,
   });
@@ -1132,8 +866,6 @@ function TerminalPageComponent({
     isAndroid,
     terminalWidthMode,
     copySelection,
-    sessionDrawerOpen,
-    sessionDrawerDebug,
     sessionPickerDebugMode,
     getRemoteWindowInputDebug,
   });
@@ -1141,9 +873,9 @@ function TerminalPageComponent({
   const effectiveStreamSession = streamSession ?? activeSession;
   const effectiveStreamSessionId = effectiveStreamSession?.id ?? uiSessionId;
   const reportStreamSurface = useTerminalPipEligibility({
-    blocked: Boolean(pipBlocked || !renderTerminalShell || sessionPickerDebugMode || sessionDrawerOpen
-      || sessionPreviewOpen || tabManagerOpen || attachmentDrawerOpen || scheduleOpen || terminalDialog
-      || drawerCloseDialog || remoteScreenshotPreview || debugOverlayVisible),
+    blocked: Boolean(pipBlocked || !renderTerminalShell || sessionPickerDebugMode
+      || attachmentDrawerOpen || scheduleOpen || terminalDialog
+      || remoteScreenshotPreview || debugOverlayVisible),
     tui: !fileTransferOpen && !streamSession && !pendingStreamLaunchIntent ? uiSession : null,
   });
   const sharedRemoteWindowSlotProps = {
@@ -1299,31 +1031,6 @@ function TerminalPageComponent({
           hasRemoteWindowInputContext={Boolean(remoteWindowInputContext)}
         />
       ) : null}
-      {!portraitSessionDrawerEnabled && (!workspaceLayout || (!quad && uiSession)) ? (
-        <div>
-          <TerminalHeader
-            sessions={chromeSessions}
-            activeSession={activeChromeSession}
-            topInsetPx={headerTopInsetPx}
-            showBackButton
-            onBack={onOpenConnections}
-            onOpenQuickTabPicker={handleOpenQuickTabPickerForPane}
-            onOpenTabManager={handleOpenTabManager}
-            onSwitchSession={handleSwitchSessionFromChrome}
-            onRenameSession={onRenameSession}
-            onCloseSession={onCloseSession}
-            onForceRelaySession={onForceRelaySession}
-            onUseAutoSession={onUseAutoSession}
-            splitVisible={splitVisible}
-            paneGroups={paneGroups}
-            onAssignSessionToPane={assignSessionToPane}
-            onMoveSessionToOtherPane={moveSessionToOtherPane}
-            onActivatePane={activatePaneAndSession}
-            attachmentBadge={getPendingAttachmentCount() > 0 ? String(getPendingAttachmentCount()) : undefined}
-            onAttachmentBadgeClick={() => setAttachmentDrawerOpen(true)}
-          />
-        </div>
-      ) : null}
       {renderTerminalShell ? renderTerminalShell({
         networkBanner: {
           connectionIssueVisible,
@@ -1338,7 +1045,7 @@ function TerminalPageComponent({
           onOpenConnections,
         },
         topProjection: {
-          statusStrip: !Boolean(workspaceLayout && quad) && portraitSessionDrawerEnabled && !sessionDrawerOpen && (!workspaceLayout || uiSession)
+          statusStrip: !workspaceLayout && !landscape && uiSession
             ? {
                 session: uiSession,
                 getSessionDebugMetrics,
@@ -1351,20 +1058,9 @@ function TerminalPageComponent({
             : null,
           controls: (
             <>
-              {!sessionDrawerOpen && (!workspaceLayout || (uiSession && !workspaceEditing)) ? (
+              {!workspaceLayout || (uiSession && !workspaceEditing) ? (
                 <TerminalCornerActions
                   bottomOffsetPx={terminalStageBottomPx}
-                  splitCountOptions={splitCountOptions}
-                  onSetSplitCount={handleSetSplitCount}
-                  hasZoomedPane={Boolean(zoomedPaneId)}
-                  onRestoreLayout={zoomedPaneId ? () => togglePaneZoom(zoomedPaneId) : undefined}
-                  onOpenSessionDrawer={handleOpenSessionDrawer}
-                  landscape={landscape}
-                  hideTopCorners={Boolean(workspaceLayout && quad)}
-                  onOpenTargetPicker={() => handleOpenQuickTabPickerForPane(workspace.activePaneId)}
-                  onOpenTabManager={handleOpenTabManager}
-                  onOpenConnections={() => onOpenConnections?.()}
-                  onOpenSettings={onOpenSettings}
                   onOpenFileHub={onOpenFileHub}
                   onOpenClipboardHub={onOpenClipboardHub}
                   onOpenTools={() => setAttachmentDrawerOpen(true)}
@@ -1374,37 +1070,6 @@ function TerminalPageComponent({
                   onToggleKeyboard={handleToggleKeyboard}
                 />
               ) : null}
-              {sessionDrawerGestureEnabled && renderSessionDrawer ? renderSessionDrawer({
-                open: sessionDrawerOpen,
-                topInsetPx: headerTopInsetPx,
-                bottomInsetPx: keyboardInset,
-                sessions: drawerSessions,
-                unfilteredSessions: drawerNonHiddenSessions,
-                hosts: drawerHosts,
-                onClose: handleCloseSessionDrawer,
-                onSelectSession: handleSelectSessionFromDrawer,
-                onCloseSession: handleCloseSessionFromDrawer,
-                onAssignSessionGroupSlot: handleAssignSessionGroupSlot,
-                onHideSession: handleHideSessionFromDrawer,
-                onRestoreAllHiddenSessions: handleRestoreAllHiddenSessions,
-                hiddenSessionCount: resolvedSessionDrawerFilterConfig.hiddenSessionNames.length,
-                hiddenSessionNames: resolvedSessionDrawerFilterConfig.hiddenSessionNames,
-                onRestoreHiddenSession: handleRestoreHiddenSessionFromDrawer,
-                selectedHostKey: drawerSelectedHostKey,
-                onSelectHost: handleSelectDrawerHost,
-                hiddenHostKeys: resolvedSessionDrawerFilterConfig.hiddenHostKeys ?? [],
-                onHideHost: handleHideHostFromDrawer,
-                onRestoreHiddenHost: handleRestoreHiddenHostFromDrawer,
-                onRestoreAllHiddenHosts: handleRestoreAllHiddenHosts,
-                unfilteredSessionCount: drawerUnfilteredSessionCount,
-                hostSummaries: drawerEffectiveHostSummaries,
-                filterMode: resolvedSessionDrawerFilterConfig.mode,
-                onFilterModeChange: handleSessionDrawerFilterModeChange,
-                sessionGroupLayoutAxis,
-                onOpenQuickTabPicker: handleOpenQuickTabPickerFromDrawer,
-                onDebugAddEvent: handleSessionDrawerDebugAddEvent,
-                terminalShellSkin: effectiveTerminalShellSkin,
-              }) : null}
             </>
           ),
         },
@@ -1412,8 +1077,6 @@ function TerminalPageComponent({
           interactiveSession,
           sessionBufferStore,
           renderedPaneSessions,
-          sessionGroupViewport: workspaceLayout && !interactiveSession ? undefined : sessionGroupViewportSlotSessions,
-          sessionGroupLayoutAxis,
           visiblePaneEntries: stageEntries,
           splitVisible,
           splitTree: adaptiveSplitTree,
@@ -1440,39 +1103,21 @@ function TerminalPageComponent({
           handleActiveTerminalActivateInput,
           onActivatePane: activatePaneAndSession,
           onOpenPaneSessionPicker: handleOpenQuickTabPickerForPane,
-          onActivateSession: handleActivateSessionGroupSlot,
           onTerminalFocusOwnerActivate: handleTerminalFocusOwnerActivate,
           focusNonce,
           terminalFontSize,
           terminalThemeId: effectiveTerminalThemeId,
           terminalShellSkin: effectiveTerminalShellSkin,
           terminalWidthMode,
-          allowSessionDrawerSwipe: !workspaceEditing && portraitSessionDrawerEnabled && (!workspaceLayout || Boolean(uiSession)),
           absoluteLineNumbersVisible,
           copySelection,
           onLongPressRow: handleLongPressCopyRow,
           onCopySelectionDismiss: handleCloseCopyMenu,
-          sessionPreviewOpen,
-          sessionPreviewLattice,
-          sessionPreviewFocus,
-          sessionPreviewCandidates,
-          sessionPreviewSlotMenuCandidates: drawerSessions,
-          sessionPreviewSideEdge,
-          sessionPreviewViewportWidth: viewportWidth,
-          sessionPreviewViewportHeight: currentLayoutViewportHeight,
-          onOpenSessionPreview: handleOpenSessionPreview,
-          onCloseSessionPreview: handleCancelSessionPreview,
-          onPreviewFocusChange: handlePreviewFocusChange,
-          onSetPreviewCell: handleSetSessionPreviewCell,
-          onClearPreviewCell: handleClearSessionPreviewCell,
-          onCycleSession: handleCyclePreviewSession,
-          onPinchVerticalCwdStep: handlePinchVerticalCwdStep,
-          onOpenSessionDrawer: sessionDrawerGestureEnabled ? handleOpenSessionDrawer : undefined,
           onPreviewRailAdd,
           onPreviewRailReorder,
           onVisiblePreviewPanesChange: setVisiblePreviewPaneIds,
         },
-        copyMenu: copySelection.menu && !sessionDrawerOpen
+        copyMenu: copySelection.menu
           ? {
               menu: copySelection.menu,
               viewportWidth,
@@ -1493,7 +1138,7 @@ function TerminalPageComponent({
                 onStreamExit={handleStreamExit}
               />
             ) : null}
-            {!sessionDrawerOpen && renderDebugConsole ? renderDebugConsole(debugOverlayProps) : null}
+            {renderDebugConsole ? renderDebugConsole(debugOverlayProps) : null}
             {!workspaceLayout && !fileTransferOpen && renderRemoteWindow ? renderRemoteWindow({
               ...sharedRemoteWindowSlotProps,
               sessionTransportReady: effectiveStreamSession?.state === 'connected',
@@ -1519,30 +1164,6 @@ function TerminalPageComponent({
         },
       }) : null}
       <TerminalPageOverlays
-        tabManagerOpen={tabManagerOpen}
-        tabManagerSessions={
-          tabManagerScopePaneId
-            ? chromeSessions.filter((session) => {
-                const pane = findPaneForSession(session.id);
-                return pane?.id === tabManagerScopePaneId;
-              })
-            : chromeSessions
-        }
-        activeSessionId={interactiveSession?.id}
-        onCloseTabManager={() => {
-          setTabManagerOpen(false);
-          setTabManagerScopePaneId(null);
-        }}
-        onSwitchSession={handleSwitchSessionFromChrome}
-        onRenameSession={onRenameSession}
-        onCloseSession={onCloseSession}
-        onMoveSession={onMoveSession}
-        onOpenQuickTabPickerFromTabManager={() => {
-          setTabManagerOpen(false);
-          const targetPaneId = tabManagerScopePaneId || undefined;
-          setTabManagerScopePaneId(null);
-          handleOpenQuickTabPickerForPane(targetPaneId);
-        }}
         scheduleComposerTarget={scheduleComposerTarget}
         scheduleOpen={scheduleOpen}
         frozenScheduleState={frozenScheduleState}
@@ -1594,10 +1215,6 @@ function TerminalPageComponent({
           void handleSaveRemoteScreenshot();
         }}
         onDiscardRemoteScreenshot={closeRemoteScreenshotPreview}
-        drawerCloseDialog={drawerCloseDialog}
-        drawerCloseDialogBackendLabel={drawerCloseDialogBackendLabel}
-        onCancelDrawerClose={() => setDrawerCloseDialog(null)}
-        onConfirmDrawerClose={handleConfirmDrawerClose}
         terminalDialog={terminalDialog}
         onCloseTerminalDialog={() => setTerminalDialog(null)}
       />

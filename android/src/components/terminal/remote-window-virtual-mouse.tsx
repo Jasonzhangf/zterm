@@ -12,8 +12,15 @@ export interface VirtualMouseTouchGesture {
   startClientY: number;
   lastClientX: number;
   lastClientY: number;
+  startAtMs: number;
   moved: boolean;
+  draggingSelection: boolean;
 }
+
+export const VIRTUAL_MOUSE_EXPANDED_WIDTH_PX = 126;
+export const VIRTUAL_MOUSE_EXPANDED_HEIGHT_PX = 176;
+export const VIRTUAL_MOUSE_TIP_OFFSET_X_PX = -VIRTUAL_MOUSE_EXPANDED_WIDTH_PX / 2;
+export const VIRTUAL_MOUSE_TIP_OFFSET_Y_PX = -VIRTUAL_MOUSE_EXPANDED_HEIGHT_PX / 2;
 
 const VIRTUAL_MOUSE_SENSITIVITY = 1.15;
 
@@ -42,39 +49,47 @@ export function stepVirtualMousePosition(
   geometry: RemoteWindowTouchSurfaceGeometry,
   sensitivity = VIRTUAL_MOUSE_SENSITIVITY,
 ): VirtualMousePosition {
-  const width = Math.max(1, geometry.surfaceRect.width);
-  const height = Math.max(1, geometry.surfaceRect.height);
+  const width = Math.max(1, geometry.contentRect.width > 0 ? geometry.contentRect.width : geometry.surfaceRect.width);
+  const height = Math.max(1, geometry.contentRect.height > 0 ? geometry.contentRect.height : geometry.surfaceRect.height);
   return {
     normX: clampUnit(pos.normX + (deltaClientX * sensitivity) / width),
     normY: clampUnit(pos.normY + (deltaClientY * sensitivity) / height),
   };
 }
 
-/** Places the remote cursor just outside the top-left corner of the expanded virtual mouse. */
+/** Pins the remote cursor tip strictly to the fixed top-left corner of the expanded virtual mouse. */
 export function alignVirtualCursorNearMouse(
   mouseCenterClientX: number,
   mouseCenterClientY: number,
   geometry: RemoteWindowTouchSurfaceGeometry,
 ): VirtualMousePosition {
-  const width = Math.max(1, geometry.surfaceRect.width);
-  const height = Math.max(1, geometry.surfaceRect.height);
+  const contentLeft = geometry.surfaceRect.left + geometry.contentRect.left;
+  const contentTop = geometry.surfaceRect.top + geometry.contentRect.top;
+  const contentWidth = Math.max(1, geometry.contentRect.width > 0 ? geometry.contentRect.width : geometry.surfaceRect.width);
+  const contentHeight = Math.max(1, geometry.contentRect.height > 0 ? geometry.contentRect.height : geometry.surfaceRect.height);
+  const tipClientX = mouseCenterClientX + VIRTUAL_MOUSE_TIP_OFFSET_X_PX;
+  const tipClientY = mouseCenterClientY + VIRTUAL_MOUSE_TIP_OFFSET_Y_PX;
   return {
-    normX: clampUnit((mouseCenterClientX - 74 - geometry.surfaceRect.left) / width),
-    normY: clampUnit((mouseCenterClientY - 70 - geometry.surfaceRect.top) / height),
+    normX: clampUnit((tipClientX - contentLeft) / contentWidth),
+    normY: clampUnit((tipClientY - contentTop) / contentHeight),
   };
 }
 
 export function buildVirtualMouseMoveEvent(
   pos: VirtualMousePosition,
   geometry: RemoteWindowTouchSurfaceGeometry,
+  buttons = 0,
 ): RemoteWindowInputEventPayload['event'] {
   const coords = resolveVirtualMouseAbsoluteCoords(pos, geometry);
+  const button = buttons > 0
+    ? ((buttons & 2) ? 'right' : (buttons & 4) ? 'middle' : 'left')
+    : 'none';
   return {
     kind: 'pointer',
     phase: 'move',
     pointerId: 1,
-    button: 'none',
-    buttons: 0,
+    button,
+    buttons,
     x: coords.x,
     y: coords.y,
     normalizedX: coords.normalizedX,
@@ -153,7 +168,7 @@ export function VirtualMouseCursor({ pos }: { pos: VirtualMousePosition }) {
         top: `${clampUnit(pos.normY) * 100}%`,
         width: 20,
         height: 20,
-        transform: 'translate(-2px, -2px)',
+        transform: 'translate(-1.25px, -1.25px)',
         pointerEvents: 'none',
         zIndex: 25,
         filter: 'drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7))',
@@ -161,7 +176,7 @@ export function VirtualMouseCursor({ pos }: { pos: VirtualMousePosition }) {
     >
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
         <path
-          d="M4 2L20 12.5L12.5 14L9 21L4 2Z"
+          d="M1.5 1.5L17.5 12L10 13.5L6.5 20.5L1.5 1.5Z"
           fill="#ffffff"
           stroke="#0f172a"
           strokeWidth="1.8"

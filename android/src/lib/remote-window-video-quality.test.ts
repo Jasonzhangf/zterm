@@ -111,6 +111,7 @@ describe('remote-window-video-quality', () => {
     [{ effectiveType: '3g' }, 60, 30],
     [{ downlinkMbps: 3 }, 15, 15],
     [{ downlinkMbps: 1 }, 60, 15],
+    [{ downlinkMbps: 0, effectiveType: '4g' }, 60, 60],
     [{ downlinkMbps: 5 }, 60, 60],
     [{ downlinkMbps: 30 }, 30, 30],
   ] as const)('signals smooth workspace pressure on %j with a %i fps user ceiling', (network, maxFrameRateFps, expected) => {

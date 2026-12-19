@@ -3,23 +3,12 @@ import { AttachmentDrawer } from '../components/terminal/AttachmentDrawer';
 import { RemoteScreenshotSheet } from '../components/terminal/RemoteScreenshotSheet';
 import { ResourceBottomSheet } from '../components/terminal/ResourceBottomSheet';
 import { SessionScheduleSheet } from '../components/terminal/SessionScheduleSheet';
-import { TabManagerSheet } from '../components/terminal/TabManagerSheet';
 import { ZtermDialog } from '../components/terminal/ZtermDialog';
 import type { AttachmentEntry } from '../lib/session-attachment-store';
 import type { ScheduleJobDraft, SessionScheduleState } from '../lib/types';
 import type { ScheduleComposerTarget } from './terminal-page-types';
 
 export interface TerminalPageOverlaysProps {
-  tabManagerOpen: boolean;
-  tabManagerSessions: ComponentProps<typeof TabManagerSheet>['sessions'];
-  activeSessionId?: string;
-  onCloseTabManager: () => void;
-  onSwitchSession: (sessionId: string) => void;
-  onRenameSession: (id: string, name: string) => void;
-  onCloseSession: (id: string, source?: string) => void;
-  onMoveSession: (id: string, toIndex: number) => void;
-  onOpenQuickTabPickerFromTabManager: () => void;
-
   scheduleComposerTarget: ScheduleComposerTarget | null;
   scheduleOpen: boolean;
   frozenScheduleState: SessionScheduleState | null;
@@ -53,15 +42,6 @@ export interface TerminalPageOverlaysProps {
   onSaveRemoteScreenshot: () => void;
   onDiscardRemoteScreenshot: () => void;
 
-  drawerCloseDialog: {
-    title: string;
-    sessionName: string;
-    busy: boolean;
-  } | null;
-  drawerCloseDialogBackendLabel: string;
-  onCancelDrawerClose: () => void;
-  onConfirmDrawerClose: () => void;
-
   terminalDialog: {
     tone?: ComponentProps<typeof ZtermDialog>['tone'];
     title: string;
@@ -72,15 +52,6 @@ export interface TerminalPageOverlaysProps {
 }
 
 export function TerminalPageOverlays({
-  tabManagerOpen,
-  tabManagerSessions,
-  activeSessionId,
-  onCloseTabManager,
-  onSwitchSession,
-  onRenameSession,
-  onCloseSession,
-  onMoveSession,
-  onOpenQuickTabPickerFromTabManager,
   scheduleComposerTarget,
   scheduleOpen,
   frozenScheduleState,
@@ -110,26 +81,11 @@ export function TerminalPageOverlays({
   remoteScreenshotPreview,
   onSaveRemoteScreenshot,
   onDiscardRemoteScreenshot,
-  drawerCloseDialog,
-  drawerCloseDialogBackendLabel,
-  onCancelDrawerClose,
-  onConfirmDrawerClose,
   terminalDialog,
   onCloseTerminalDialog,
 }: TerminalPageOverlaysProps) {
   return (
     <>
-      <TabManagerSheet
-        open={tabManagerOpen}
-        sessions={tabManagerSessions}
-        activeSessionId={activeSessionId}
-        onClose={onCloseTabManager}
-        onSwitchSession={onSwitchSession}
-        onRenameSession={onRenameSession}
-        onCloseSession={onCloseSession}
-        onMoveSession={onMoveSession}
-        onOpenQuickTabPicker={onOpenQuickTabPickerFromTabManager}
-      />
       {scheduleComposerTarget ? (
         <SessionScheduleSheet
           open={scheduleOpen}
@@ -172,20 +128,6 @@ export function TerminalPageOverlays({
         state={remoteScreenshotPreview}
         onSave={onSaveRemoteScreenshot}
         onDiscard={onDiscardRemoteScreenshot}
-      />
-      <ZtermDialog
-        open={Boolean(drawerCloseDialog)}
-        tone="info"
-        title={drawerCloseDialog ? `关闭 ${drawerCloseDialog.title}` : '关闭 session'}
-        message={drawerCloseDialog
-          ? `将先断开当前连接，再终止 ${drawerCloseDialogBackendLabel} session "${drawerCloseDialog.sessionName}"。`
-          : ''}
-        showCancel
-        busy={Boolean(drawerCloseDialog?.busy)}
-        confirmLabel="断开并关闭"
-        cancelLabel="取消"
-        onCancel={onCancelDrawerClose}
-        onConfirm={onConfirmDrawerClose}
       />
       <ZtermDialog
         open={Boolean(terminalDialog)}

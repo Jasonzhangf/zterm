@@ -521,7 +521,6 @@ describe('TerminalPage render isolation', () => {
 
     const terminalRenderCountBefore = readRenderCount('terminal-view-s1');
     const quickBarRenderCountBefore = readRenderCount('terminal-quickbar');
-    const headerRenderCountBefore = readRenderCount('terminal-header');
 
     const nextInactiveSession = {
       ...session2,
@@ -539,7 +538,6 @@ describe('TerminalPage render isolation', () => {
 
     expect(readRenderCount('terminal-view-s1')).toBe(terminalRenderCountBefore);
     expect(readRenderCount('terminal-quickbar')).toBe(quickBarRenderCountBefore);
-    expect(readRenderCount('terminal-header')).toBe(headerRenderCountBefore);
   });
 
   it('does not rerender terminal shell when only an inactive tab non-chrome metadata changes', () => {
@@ -570,7 +568,6 @@ describe('TerminalPage render isolation', () => {
 
     const terminalRenderCountBefore = readRenderCount('terminal-view-s1');
     const quickBarRenderCountBefore = readRenderCount('terminal-quickbar');
-    const headerRenderCountBefore = readRenderCount('terminal-header');
 
     const nextInactiveSession = {
       ...session2,
@@ -591,7 +588,6 @@ describe('TerminalPage render isolation', () => {
 
     expect(readRenderCount('terminal-view-s1')).toBe(terminalRenderCountBefore);
     expect(readRenderCount('terminal-quickbar')).toBe(quickBarRenderCountBefore);
-    expect(readRenderCount('terminal-header')).toBe(headerRenderCountBefore);
   });
 
   it('does not rerender terminal shell when only the active tab runtime status changes', () => {
@@ -673,7 +669,6 @@ describe('TerminalPage render isolation', () => {
 
     const terminalRenderCountBefore = readRenderCount('terminal-view-s1');
     const quickBarRenderCountBefore = readRenderCount('terminal-quickbar');
-    const headerRenderCountBefore = readRenderCount('terminal-header');
 
     view.rerender(
       <TerminalPage
@@ -685,7 +680,6 @@ describe('TerminalPage render isolation', () => {
 
     expect(readRenderCount('terminal-view-s1')).toBe(terminalRenderCountBefore);
     expect(readRenderCount('terminal-quickbar')).toBe(quickBarRenderCountBefore);
-    expect(readRenderCount('terminal-header')).toBe(headerRenderCountBefore);
   });
 
   it('does not rerender TerminalView or QuickBar when debug overlay polling ticks', () => {

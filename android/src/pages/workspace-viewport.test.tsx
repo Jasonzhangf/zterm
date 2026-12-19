@@ -304,3 +304,10 @@ it('keeps useWorkspaceStreamSettingsBridge stable when WorkspaceToolbarBinding r
   fireEvent.click(menuBtn);
   expect(menuBtn.getAttribute('aria-expanded')).toBe('true');
 });
+
+it('keeps preview app labels visible even when preview canvases are ready and uses fixed rail order', () => {
+  const workspaceCss = readFileSync('src/pages/workspace.css', 'utf8');
+  expect(workspaceCss).not.toMatch(/\.workspace-preview\s+canvas\[data-preview-ready\]\s*\+\s*span\s*\{\s*display:\s*none/);
+  expect(workspaceCss).toMatch(/\.workspace-preview-label/);
+  expect(workspaceCss).toMatch(/\.workspace-promote-label/);
+});

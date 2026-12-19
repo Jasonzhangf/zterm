@@ -455,10 +455,12 @@ export function resolveRemoteWindowTouchLongPressRuntime(options: {
   state: RemoteWindowTouchPointerState;
   geometry: RemoteWindowTouchSurfaceGeometry;
 }): RemoteWindowTouchPointerRuntimeResult {
-  if (options.state.mode !== 'localPan' || options.state.moved) {
-    return emptyResult(options.state, true);
+  const { state } = options;
+  const eligiblePending = state.mode === 'actionPending' && !state.suppressTap;
+  const eligiblePan = state.mode === 'localPan' && !state.moved;
+  if (!eligiblePending && !eligiblePan) {
+    return emptyResult(state, true);
   }
-  const state = options.state;
   const downEvent = buildRemoteWindowPointerInputEventRuntime({
     pointer: {
       pointerId: state.pointerId,

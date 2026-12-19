@@ -6,7 +6,6 @@ import type { ComponentProps } from 'react';
 import { STORAGE_KEYS, type Session, TerminalResizeHandler, TerminalViewportChangeHandler } from '../lib/types';
 import type { TerminalQuickBarProps } from '../components/terminal/TerminalQuickBar';
 import { TerminalPage as TerminalPageBase } from './TerminalPage';
-import { TerminalSessionDrawer } from '../components/terminal/TerminalSessionDrawer';
 import { renderTerminalShellUi } from '../lib/plugin-host/terminal-shell-ui-plugin';
 
 // TerminalPage reads attachment counts from SessionContext (badge/drawer).
@@ -148,7 +147,6 @@ function TerminalPage(props: ComponentProps<typeof TerminalPageBase>) {
       {...props}
       renderQuickBar={renderQuickBar}
       renderTerminalShell={renderTerminalShellUi}
-      renderSessionDrawer={(drawerProps) => <TerminalSessionDrawer {...drawerProps} />}
     />
   );
 }
@@ -625,55 +623,6 @@ describe('TerminalPage tab isolation', () => {
     expect(pane2?.querySelector('[data-testid="terminal-view-s3"]')).toBeTruthy();
   });
 
-  it('passes per-pane session groups to the header when split is visible', () => {
-    const sessions = [makeSession('s1'), makeSession('s2'), makeSession('s3')];
-    localStorage.setItem(STORAGE_KEYS.TERMINAL_LAYOUT, JSON.stringify({
-      panes: [
-        {
-          id: 'pane-1',
-          size: 0.5,
-          activeTabId: 'tab-s1',
-          tabs: [{ id: 'tab-s1', sessionId: 's1' }, { id: 'tab-s3', sessionId: 's3' }],
-        },
-        {
-          id: 'pane-2',
-          size: 0.5,
-          activeTabId: 'tab-s2',
-          tabs: [{ id: 'tab-s2', sessionId: 's2' }],
-        },
-      ],
-      activePaneId: 'pane-1',
-    }));
-
-    render(
-      <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
-    );
-
-    const pane1 = screen.getByTestId('terminal-header-pane-group-pane-1');
-    const pane2 = screen.getByTestId('terminal-header-pane-group-pane-2');
-    expect(within(pane1).getByTestId('terminal-header-tab-s1')).toBeTruthy();
-    expect(within(pane1).getByTestId('terminal-header-tab-s3')).toBeTruthy();
-    expect(within(pane1).queryByTestId('terminal-header-tab-s2')).toBeNull();
-    expect(within(pane2).getByTestId('terminal-header-tab-s2')).toBeTruthy();
-    expect(within(pane2).queryByTestId('terminal-header-tab-s1')).toBeNull();
-    expect(within(pane2).queryByTestId('terminal-header-tab-s3')).toBeNull();
-  });
-
   it('uses the active pane session as the single UI owner in split mode even before runtime active catches up', () => {
     const sessions = [makeSession('s1'), makeSession('s2')];
     const onQuickActionInput = vi.fn();
@@ -889,54 +838,6 @@ describe('TerminalPage tab isolation', () => {
     fireEvent.touchEnd(surface, { changedTouches: [{ clientX: 880, clientY: 166 }] });
 
     expect(onSwitchSession).not.toHaveBeenCalled();
-  });
-
-  it('opens the drawer from a left-edge swipe in mirror-fixed mode', () => {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
-    Object.defineProperty(window, 'visualViewport', {
-      configurable: true,
-      value: {
-        width: 390,
-        height: 844,
-        offsetTop: 0,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      },
-    });
-    const sessions = [makeSession('s1'), makeSession('s2')];
-    const onSwitchSession = vi.fn();
-
-    render(
-      <TerminalPage
-        sessions={sessions}
-        activeSession={sessions[0]}
-        onSwitchSession={onSwitchSession}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-        terminalWidthMode="mirror-fixed"
-      />,
-    );
-
-    const surface = screen.getByTestId('terminal-swipe-surface-s1');
-    fireEvent.touchStart(surface, { touches: [{ clientX: 56, clientY: 160 }] });
-    fireEvent.touchMove(surface, {
-      touches: [{ clientX: 236, clientY: 166 }],
-      cancelable: true,
-    });
-    fireEvent.touchEnd(surface, { changedTouches: [{ clientX: 236, clientY: 166 }] });
-
-    expect(onSwitchSession).not.toHaveBeenCalled();
-    expect(screen.getByTestId('terminal-session-drawer').getAttribute('aria-hidden')).toBe('false');
   });
 
   it('preserves manual split when width shrinks back from wide profile to a narrow phone', async () => {

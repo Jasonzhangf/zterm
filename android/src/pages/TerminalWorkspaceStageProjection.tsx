@@ -34,9 +34,35 @@ export interface VisibleWorkspacePaneEntry {
   readonly pane: AndroidWorkspacePane;
   readonly paneIndex: number;
   readonly session: Session | null;
+  readonly title?: string;
   readonly actions?: ReactNode;
   readonly mountKey?: string;
   readonly content?: ReactNode;
+}
+
+type StreamBinding = Exclude<Extract<AndroidWorkspacePane['tabs'][number]['content'], { kind: string }>, { kind: 'tui' }>;
+
+function resolveStreamBaseAppName(stream: StreamBinding): string {
+  const owner = stream.ownerName?.trim();
+  if (owner) return owner;
+  const title = stream.title?.trim() ?? '';
+  const firstSegment = title.split(' · ')[0]?.trim();
+  if (firstSegment) return firstSegment;
+  return title || stream.targetRef;
+}
+
+function resolvePreviewAppLabel(
+  stream: StreamBinding,
+  siblingBaseCounts: ReadonlyMap<string, number>,
+): string {
+  const base = resolveStreamBaseAppName(stream);
+  const title = stream.title?.trim() ?? '';
+  const separatorIdx = title.indexOf(' · ');
+  const suffix = separatorIdx >= 0 ? title.slice(separatorIdx + 3).trim() : '';
+  if ((siblingBaseCounts.get(base) ?? 0) > 1 && suffix && suffix !== base) {
+    return `${base} · ${suffix}`;
+  }
+  return base;
 }
 
 type SharedRemoteWindowSlotProps = Omit<
@@ -216,6 +242,11 @@ export function useTerminalWorkspaceStageProjection({
           关闭当前标签
         </button>
       )}
+      {onWorkspaceExit && (
+        <button type="button" onClick={onWorkspaceExit}>
+          返回首页
+        </button>
+      )}
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
         <input
           type="checkbox"
@@ -254,6 +285,19 @@ export function useTerminalWorkspaceStageProjection({
         }
       />
     ) : null;
+
+  const siblingBaseCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of visiblePaneEntries) {
+      if (entry.session) continue;
+      const tab = entry.pane.tabs.find((item) => item.id === entry.pane.activeTabId);
+      const binding = tab?.content;
+      if (!binding || binding.kind === 'tui') continue;
+      const base = resolveStreamBaseAppName(binding);
+      counts.set(base, (counts.get(base) ?? 0) + 1);
+    }
+    return counts;
+  }, [visiblePaneEntries]);
 
   const stageEntries: VisibleWorkspacePaneEntry[] = !workspaceLayout
     ? [...visiblePaneEntries]
@@ -327,10 +371,12 @@ export function useTerminalWorkspaceStageProjection({
           ) : null;
           return {
             ...entry,
+            title: label,
             actions: promote ? <>{actions}{promote}</> : actions,
           };
         }
         const stream = binding && binding.kind !== 'tui' ? binding : null;
+        const appLabel = stream ? resolvePreviewAppLabel(stream, siblingBaseCounts) : '空位';
         const streamHostKey = stream ? resolveCanonicalMachineGroupKey(stream.connectionRef, workspaceHosts) : '';
         const group = composition.groups.find((item) =>
           item.members.some((member) => member.paneId === pane.id),
@@ -348,6 +394,7 @@ export function useTerminalWorkspaceStageProjection({
             : (group?.id ?? pane.id);
         return {
           ...entry,
+          title: appLabel,
           actions,
           mountKey,
           content: (
@@ -388,7 +435,7 @@ export function useTerminalWorkspaceStageProjection({
                       }}
                     />
                   )}
-                  <span>{stream.title || stream.targetRef}</span>
+                  <span>{appLabel}</span>
                 </button>
               ) : overflowStandby && stream ? (
                 <button
@@ -396,9 +443,9 @@ export function useTerminalWorkspaceStageProjection({
                   className="workspace-preview"
                   data-overflow-standby="true"
                   onClick={() => setActivePane(pane.id)}
-                  aria-label={`切换到${stream.title || stream.targetRef}`}
+                  aria-label={`切换到${appLabel}`}
                 >
-                  <span>{stream.title || stream.targetRef}</span>
+                  <span className="workspace-preview-label">{appLabel}</span>
                   <small>点击切换</small>
                 </button>
               ) : stream && workspaceCandidate && workspaceCandidateGroupIds && group && !workspaceCandidateGroupIds.has(group.id) ? (
@@ -533,12 +580,14 @@ export function useTerminalWorkspaceStageProjection({
                 <button
                   type="button"
                   className="workspace-promote"
-                  aria-label={`切换到${stream.title || stream.targetRef}`}
+                  aria-label={`切换到${appLabel}`}
                   onClick={(event) => {
                     event.stopPropagation();
                     setActivePane(pane.id);
                   }}
-                />
+                >
+                  <span className="workspace-promote-label">{appLabel}</span>
+                </button>
               )}
             </div>
           ),
@@ -548,8 +597,9 @@ export function useTerminalWorkspaceStageProjection({
   const onPreviewRailAdd = onWorkspaceLayoutChange
     ? (edge: 'start' | 'end') => {
         if (workspace.panes.length >= 16) return;
-        const previewPanes = workspace.panes.filter((pane) => pane.id !== workspace.activePaneId);
-        const edgePane = edge === 'start' ? previewPanes[0] : previewPanes[previewPanes.length - 1];
+        const edgePane = edge === 'start'
+          ? workspace.panes[0]
+          : workspace.panes[workspace.panes.length - 1];
         if (edgePane && edgePane.tabs.length === 0) return;
         const newPaneId = generateWorkspaceId('pane');
         const emptyPane: AndroidWorkspacePane = { id: newPaneId, size: 1, activeTabId: '', tabs: [] };

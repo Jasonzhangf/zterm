@@ -1,29 +1,16 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { AmbientButton } from '../ambient';
 
-type Corner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+type Corner = 'bottom-left' | 'bottom-right';
 type MenuAction = { id: string; label: string; run: () => void };
 
 const CORNER_POSITION: Record<Corner, CSSProperties> = {
-  'top-left': { top: 6, left: 6, alignItems: 'flex-start' },
-  'top-right': { top: 6, right: 6, alignItems: 'flex-end' },
   'bottom-left': { bottom: 6, left: 6, alignItems: 'flex-start' },
   'bottom-right': { bottom: 6, right: 6, alignItems: 'flex-end' },
 };
 
 export interface TerminalCornerActionsProps {
   bottomOffsetPx?: number;
-  splitCountOptions: readonly number[];
-  onSetSplitCount: (count: number) => void;
-  onRestoreLayout?: () => void;
-  hasZoomedPane: boolean;
-  onOpenSessionDrawer: () => void;
-  landscape: boolean;
-  hideTopCorners?: boolean;
-  onOpenTargetPicker: () => void;
-  onOpenTabManager: () => void;
-  onOpenConnections: () => void;
-  onOpenSettings?: () => void;
   onOpenTools: () => void;
   onOpenFileBrowser: () => void;
   onOpenFileHub?: () => void;
@@ -35,17 +22,6 @@ export interface TerminalCornerActionsProps {
 
 export function TerminalCornerActions({
   bottomOffsetPx = 0,
-  splitCountOptions,
-  onSetSplitCount,
-  onRestoreLayout,
-  hasZoomedPane,
-  onOpenSessionDrawer,
-  landscape,
-  hideTopCorners = false,
-  onOpenTargetPicker,
-  onOpenTabManager,
-  onOpenConnections,
-  onOpenSettings,
   onOpenTools,
   onOpenFileBrowser,
   onOpenFileHub,
@@ -82,23 +58,6 @@ export function TerminalCornerActions({
   }, [openCorner]);
 
   const actions: Record<Corner, MenuAction[]> = {
-    'top-left': [
-      ...splitCountOptions.map((count) => ({
-        id: `split-${count}`,
-        label: `${count} 窗格`,
-        run: () => onSetSplitCount(count),
-      })),
-      ...(hasZoomedPane && onRestoreLayout
-        ? [{ id: 'restore-layout', label: '恢复布局', run: onRestoreLayout }]
-        : []),
-    ],
-    'top-right': [
-      ...(!landscape ? [{ id: 'session-drawer', label: '会话与窗口', run: onOpenSessionDrawer }] : []),
-      { id: 'target-picker', label: '选择目标', run: onOpenTargetPicker },
-      { id: 'tab-manager', label: '标签管理', run: onOpenTabManager },
-      { id: 'connections', label: '返回连接列表', run: onOpenConnections },
-      ...(onOpenSettings ? [{ id: 'settings', label: '设置', run: onOpenSettings }] : []),
-    ],
     'bottom-left': [
       ...(onOpenFileHub ? [{ id: 'file-hub', label: '文件中转站', run: onOpenFileHub }] : []),
       ...(onOpenClipboardHub ? [{ id: 'clipboard-hub', label: '剪贴板与短语', run: onOpenClipboardHub }] : []),
@@ -112,8 +71,6 @@ export function TerminalCornerActions({
   };
 
   const labels: Record<Corner, string> = {
-    'top-left': '布局与恢复',
-    'top-right': '窗口与目标',
     'bottom-left': '工具',
     'bottom-right': '输入',
   };
@@ -123,9 +80,7 @@ export function TerminalCornerActions({
       data-testid="terminal-corner-actions"
       style={{ position: 'absolute', inset: 0, bottom: bottomOffsetPx, zIndex: 30, pointerEvents: 'none' }}
     >
-      {(Object.keys(CORNER_POSITION) as Corner[])
-        .filter((corner) => !hideTopCorners || (corner !== 'top-left' && corner !== 'top-right'))
-        .map((corner) => (
+      {(Object.keys(CORNER_POSITION) as Corner[]).map((corner) => (
         <div
           key={corner}
           data-terminal-corner-control="true"
@@ -208,7 +163,7 @@ export function TerminalCornerActions({
             }}
             style={{ minWidth: 44, minHeight: 44, padding: '0 11px', borderRadius: 14, fontSize: 12, fontWeight: 850 }}
           >
-            {corner === 'top-left' ? '布局' : corner === 'top-right' ? '目标' : corner === 'bottom-left' ? '工具' : '输入'}
+            {corner === 'bottom-left' ? '工具' : '输入'}
           </AmbientButton>
         </div>
       ))}

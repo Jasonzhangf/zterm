@@ -8,14 +8,9 @@ import type {
 } from '@zterm/shared/terminal/plugin-contract';
 import { PluginCapabilityRegistry } from '@zterm/shared/terminal/plugin-capability-registry';
 import { FileTransferSheet } from '../../components/terminal/FileTransferSheet';
-import { TerminalSessionDrawer } from '../../components/terminal/TerminalSessionDrawer';
 import { AppUpdateSection } from '../../components/settings/AppUpdateSection';
 import { RemoteWindowOverlay } from '../../components/terminal/RemoteWindowOverlay';
 import { TerminalQuickBar } from '../../components/terminal/TerminalQuickBar';
-import {
-  SESSION_DRAWER_UI_SLOT_ID,
-  type SessionDrawerUiProps,
-} from '../plugin-session-drawer/session-drawer-contract';
 import {
   FILE_BROWSER_UI_SLOT_ID,
   type FileBrowserUiProps,
@@ -37,7 +32,6 @@ import {
   type TerminalShellUiProps,
 } from '../plugin-terminal-shell/terminal-shell-contract';
 import { createPluginHost } from './plugin-host-runtime';
-import { SessionDrawerUiPlugin } from './session-drawer-ui-plugin';
 import { createFileTransferSessionRuntime } from '../file-transfer-session-runtime';
 import { FileBrowserUiPlugin } from './file-browser-ui-plugin';
 import { SettingsUpdateUiPlugin } from './settings-update-ui-plugin';
@@ -244,37 +238,6 @@ describe('plugin host runtime', () => {
 
     await expect(host.start('bad-slot')).rejects.toThrow(/undeclared provided ui slot/);
     expect(host.hasUiSlot('terminal.debug-console')).toBe(false);
-  });
-
-  it('registers and removes the terminal.session-drawer slot through SessionDrawerUiPlugin', async () => {
-    const host = createPluginHost();
-    host.install(
-      {
-        pluginId: 'session-drawer',
-        version: '1.0.0',
-        requires: [],
-        provides: [],
-        providesUiSlots: [SESSION_DRAWER_UI_SLOT_ID],
-      },
-      { create: () => new SessionDrawerUiPlugin() },
-    );
-
-    await host.start('session-drawer');
-    expect(host.hasUiSlot(SESSION_DRAWER_UI_SLOT_ID)).toBe(true);
-    const slot = host.readUiSlot<SessionDrawerUiProps>(SESSION_DRAWER_UI_SLOT_ID);
-    const element = slot.render({
-      open: false,
-      sessions: [],
-      onClose: () => undefined,
-      onSelectSession: () => undefined,
-      onCloseSession: () => undefined,
-      onOpenQuickTabPicker: () => undefined,
-    });
-    expect(isValidElement(element)).toBe(true);
-    expect((element as ReactElement).type).toBe(TerminalSessionDrawer);
-
-    await host.stop('session-drawer', 'test');
-    expect(host.hasUiSlot(SESSION_DRAWER_UI_SLOT_ID)).toBe(false);
   });
 
   it('registers and removes the terminal.file-browser slot through FileBrowserUiPlugin', async () => {

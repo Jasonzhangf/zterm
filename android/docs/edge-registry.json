@@ -563,10 +563,8 @@
       "relation_status": "direct",
       "owner_feature": "terminal.session_preview",
       "allowed_callers": [
-        "src/components/terminal/TerminalSessionDrawer.tsx",
-        "src/components/terminal/TerminalPreviewGrid.tsx",
-        "src/lib/junction-preview-lattice.ts",
-        "src/lib/junction-preview-layout.ts"
+        "src/components/terminal/TerminalTabSwipeSurface.tsx",
+        "src/lib/terminal-tab-swipe-gesture.ts"
       ],
       "forbidden_callers": [
         "src/lib/traversal/socket.ts",
@@ -589,7 +587,7 @@
       ],
       "required_gates": [
         "src/lib/edge-registry-truth.test.ts",
-        "src/lib/junction-preview-lattice.test.ts"
+        "src/pages/TerminalPageStageShell.pane-stage.test.tsx"
       ],
       "status": "active"
     },
@@ -1674,7 +1672,7 @@
       "relation_status": "direct",
       "owner_feature": "client.session_drawer_ui",
       "allowed_callers": [
-        "src/lib/plugin-host/session-drawer-ui-plugin.tsx"
+        "src/lib/plugin-session-drawer/session-drawer-visibility.ts"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -1703,8 +1701,6 @@
       "required_gates": [
         "src/lib/edge-registry-truth.test.ts",
         "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/pages/TerminalPage.session-drawer.test.tsx",
-        "src/pages/TerminalPage.session-preview.test.tsx",
         "src/pages/TerminalPage.tab-isolation.test.tsx"
       ],
       "status": "active"
@@ -1747,8 +1743,6 @@
       "required_gates": [
         "src/lib/edge-registry-truth.test.ts",
         "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/pages/TerminalPage.session-drawer.test.tsx",
-        "src/pages/TerminalPage.session-preview.test.tsx",
         "src/pages/TerminalPage.tab-isolation.test.tsx",
         "src/App.dynamic-refresh.test.tsx"
       ],
@@ -2661,11 +2655,6 @@
     },
     {
       "from_module": "client.app_shell",
-      "to_module": "client.session_drawer_preview",
-      "status": "active"
-    },
-    {
-      "from_module": "client.app_shell",
       "to_module": "client.session_runtime",
       "status": "active"
     },
@@ -2895,11 +2884,6 @@
       "status": "active"
     },
     {
-      "from_module": "client.session_drawer_preview",
-      "to_module": "client.dom_renderer",
-      "status": "active"
-    },
-    {
       "from_module": "client.terminal_shell",
       "to_module": "client.input_runtime",
       "status": "active"
@@ -2917,11 +2901,6 @@
     {
       "from_module": "client.terminal_shell",
       "to_module": "client.session_drawer_preview",
-      "status": "active"
-    },
-    {
-      "from_module": "client.terminal_shell",
-      "to_module": "client.session_drawer_ui",
       "status": "active"
     },
     {
@@ -2951,36 +2930,6 @@
     },
     {
       "from_module": "client.runtime",
-      "to_module": "shared.terminal_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.session_drawer_preview",
-      "to_module": "client.renderer_window",
-      "status": "active"
-    },
-    {
-      "from_module": "client.session_drawer_preview",
-      "to_module": "client.session_drawer_ui",
-      "status": "active"
-    },
-    {
-      "from_module": "client.session_drawer_preview",
-      "to_module": "client.runtime",
-      "status": "active"
-    },
-    {
-      "from_module": "client.session_drawer_preview",
-      "to_module": "shared.connection_types",
-      "status": "active"
-    },
-    {
-      "from_module": "client.session_drawer_preview",
-      "to_module": "shared.pane_layout",
-      "status": "active"
-    },
-    {
-      "from_module": "client.session_drawer_preview",
       "to_module": "shared.terminal_types",
       "status": "active"
     },
@@ -3181,11 +3130,6 @@
     },
     {
       "from_module": "client.plugin_host",
-      "to_module": "client.session_drawer_ui",
-      "status": "active"
-    },
-    {
-      "from_module": "client.plugin_host",
       "to_module": "client.file_browser",
       "status": "active"
     },
@@ -3242,11 +3186,6 @@
     {
       "from_module": "client.plugin_host",
       "to_module": "client.remote_window_overlay",
-      "status": "active"
-    },
-    {
-      "from_module": "client.plugin_host",
-      "to_module": "client.session_drawer_preview",
       "status": "active"
     },
     {

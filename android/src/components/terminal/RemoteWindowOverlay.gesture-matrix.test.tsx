@@ -1199,4 +1199,75 @@ describe('RemoteWindowOverlay gesture matrix', () => {
       expect(stylePx(content.style.width)).toBe(initialWidth);
     });
   });
+
+  it('starts left-button drag selection on unzoomed touch long-press without emitting right-click', async () => {
+    const { sendInput, surface } = await openRemoteWindow(true);
+    vi.useFakeTimers();
+    try {
+      const pointerId = nextPointerId();
+      fireEvent.pointerDown(surface, touchOptions(pointerId, 120, 90, 9000));
+      await act(async () => { vi.advanceTimersByTime(360); });
+      fireEvent.pointerMove(surface, touchOptions(pointerId, 190, 120, 9400));
+      fireEvent.pointerUp(surface, touchUpOptions(pointerId, 190, 120));
+      await act(async () => {});
+      const events = remotePayloads(sendInput).map(({ event }) => event);
+      expect(events.some((ev) => ev.kind === 'click' && ev.button === 'right')).toBe(false);
+      expect(events).toEqual([
+        expect.objectContaining({ kind: 'pointer', phase: 'down', button: 'left', buttons: 1 }),
+        expect.objectContaining({ kind: 'pointer', phase: 'move', buttons: 1 }),
+        expect.objectContaining({ kind: 'pointer', phase: 'up', button: 'left', buttons: 0 }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts left-button drag selection on mouse-mode touch long-press and settles cleanly on blur', async () => {
+    window.localStorage.setItem(REMOTE_WINDOW_INPUT_MODE_STORAGE_KEY, 'mouse');
+    const { sendInput, surface } = await openRemoteWindow(true);
+    vi.useFakeTimers();
+    try {
+      const pointerId = nextPointerId();
+      fireEvent.pointerDown(surface, touchOptions(pointerId, 120, 90, 10000));
+      await act(async () => { vi.advanceTimersByTime(360); });
+      fireEvent.pointerMove(surface, touchOptions(pointerId, 160, 110, 10400));
+      await act(async () => {});
+      let events = remotePayloads(sendInput).map(({ event }) => event);
+      expect(events).toEqual([
+        expect.objectContaining({ kind: 'pointer', phase: 'down', button: 'left', buttons: 1 }),
+        expect.objectContaining({ kind: 'pointer', phase: 'move', button: 'left', buttons: 1 }),
+      ]);
+      window.dispatchEvent(new Event('blur'));
+      await act(async () => {});
+      events = remotePayloads(sendInput).map(({ event }) => event);
+      expect(events.filter((ev) => ev.kind === 'pointer' && ev.phase === 'up')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+      window.localStorage.removeItem(REMOTE_WINDOW_INPUT_MODE_STORAGE_KEY);
+    }
+  });
+
+  it('classifies surface long-press actions declaratively via decision table', async () => {
+    const { decideSurfaceLongPressAction } = await import('./remote-window-surface-input-policy');
+    expect(decideSurfaceLongPressAction({
+      adjusting: false, activePointerCount: 1, inputMode: 'touch', gestureMode: 'actionPending',
+      suppressTap: false, panMoved: false, hasVirtualMouseGesture: false, virtualMouseMoved: false, virtualMouseDraggingSelection: false,
+    })).toBe('start-touch-drag-select');
+    expect(decideSurfaceLongPressAction({
+      adjusting: false, activePointerCount: 1, inputMode: 'touch', gestureMode: 'pan',
+      suppressTap: false, panMoved: false, hasVirtualMouseGesture: false, virtualMouseMoved: false, virtualMouseDraggingSelection: false,
+    })).toBe('start-touch-drag-select');
+    expect(decideSurfaceLongPressAction({
+      adjusting: false, activePointerCount: 1, inputMode: 'mouse', gestureMode: null,
+      suppressTap: false, panMoved: false, hasVirtualMouseGesture: true, virtualMouseMoved: false, virtualMouseDraggingSelection: false,
+    })).toBe('start-virtual-mouse-drag-select');
+    expect(decideSurfaceLongPressAction({
+      adjusting: true, activePointerCount: 1, inputMode: 'touch', gestureMode: 'actionPending',
+      suppressTap: false, panMoved: false, hasVirtualMouseGesture: false, virtualMouseMoved: false, virtualMouseDraggingSelection: false,
+    })).toBe('ignore');
+    expect(decideSurfaceLongPressAction({
+      adjusting: false, activePointerCount: 2, inputMode: 'mouse', gestureMode: null,
+      suppressTap: false, panMoved: false, hasVirtualMouseGesture: true, virtualMouseMoved: false, virtualMouseDraggingSelection: false,
+    })).toBe('ignore');
+  });
 });
