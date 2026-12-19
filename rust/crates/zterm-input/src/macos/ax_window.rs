@@ -974,6 +974,29 @@ pub fn frontmost_app_pid() -> Option<i32> {
     unsafe { frontmost_focused_pid() }
 }
 
+pub fn frontmost_focused_window() -> Option<(i32, u32)> {
+    unsafe {
+        let pid = frontmost_focused_pid()?;
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return Some((pid, 0));
+        }
+        let _ = AXUIElementSetMessagingTimeout(app, 0.05);
+        let attr_focused_win = cf_str(b"AXFocusedWindow\0");
+        let mut wid = 0u32;
+        if !attr_focused_win.is_null() {
+            let mut win = std::ptr::null();
+            if AXUIElementCopyAttributeValue(app, attr_focused_win, &mut win) == 0 && !win.is_null() {
+                wid = ax_element_window_id(win).unwrap_or(0);
+                CFRelease(win);
+            }
+            CFRelease(attr_focused_win);
+        }
+        CFRelease(app as *const c_void);
+        Some((pid, wid))
+    }
+}
+
 pub fn frontmost_process_path() -> Option<String> {
     let pid = unsafe { frontmost_focused_pid()? };
     process_path_for_pid(pid)

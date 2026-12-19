@@ -12,7 +12,8 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{
     close_app_window, dom_code_to_macos_keycode, ensure_text_input_focused, focus_app_window,
-    focus_specific_window, frontmost_app_pid, get_window_bounds, get_window_owner_name,
+    focus_specific_window, frontmost_app_pid, frontmost_focused_window, get_window_bounds,
+    get_window_owner_name,
     is_hardware_keycode_vm_process_path, is_pid_hardware_keycode_vm, is_window_already_focused,
     list_visible_app_windows,
     main_display_bounds, remember_clicked_input_box, resize_app_window, set_window_bounds,
@@ -22,6 +23,11 @@ pub use macos::{
 
 #[cfg(not(target_os = "macos"))]
 pub fn frontmost_app_pid() -> Option<i32> {
+    None
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn frontmost_focused_window() -> Option<(i32, u32)> {
     None
 }
 
@@ -55,7 +61,8 @@ mod windows;
 #[cfg(target_os = "windows")]
 pub use windows::{
     close_app_window, ensure_text_input_focused, focus_app_window, focus_specific_window,
-    get_window_bounds, is_window_minimized, list_visible_app_windows, main_display_bounds,
+    frontmost_focused_window, get_window_bounds, is_window_minimized, list_visible_app_windows,
+    main_display_bounds,
     remember_clicked_input_box, resize_app_window, set_window_bounds, set_window_bounds_for_window,
     set_window_minimized, InputCommand, InputExecutor,
 };

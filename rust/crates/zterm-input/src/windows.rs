@@ -601,6 +601,21 @@ pub fn remember_clicked_input_box(pid: i32, _window_id: u32, screen_x: f64, scre
     }
 }
 
+pub fn frontmost_focused_window() -> Option<(i32, u32)> {
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd == 0 {
+            return None;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 {
+            return None;
+        }
+        Some((pid as i32, hwnd as u32))
+    }
+}
+
 pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
     focus_specific_window(pid, window_id)
 }
