@@ -239,6 +239,7 @@ pub struct PublicV1Runtime {
     pub runtime_file_path: PathBuf,
     state_file_path: PathBuf,
     pub(crate) file_hub_manifest_lock: tokio::sync::Mutex<()>,
+    pub(crate) pty: Mutex<Option<Arc<crate::operators::pty::PtyManager>>>,
     pub(crate) http_client: reqwest::Client,
     pub(crate) inner: Mutex<InnerState>,
     pub(crate) sse_tx: broadcast::Sender<SseBroadcastItem>,
@@ -305,6 +306,7 @@ impl PublicV1Runtime {
             runtime_file_path,
             state_file_path,
             file_hub_manifest_lock: tokio::sync::Mutex::new(()),
+            pty: Mutex::new(None),
             http_client,
             inner: Mutex::new(InnerState {
                 auth: AuthState {
@@ -326,6 +328,16 @@ impl PublicV1Runtime {
         let _ = rt.write_runtime_discovery_file();
         rt.spawn_background_sweeper();
         rt
+    }
+
+    pub fn attach_pty(&self, pty: Arc<crate::operators::pty::PtyManager>) {
+        if let Ok(mut guard) = self.pty.lock() {
+            *guard = Some(pty);
+        }
+    }
+
+    pub(crate) fn pty_manager(&self) -> Option<Arc<crate::operators::pty::PtyManager>> {
+        self.pty.lock().ok().and_then(|g| g.clone())
     }
 
     pub fn write_runtime_discovery_file(&self) -> std::io::Result<()> {

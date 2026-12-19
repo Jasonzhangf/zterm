@@ -1,5 +1,6 @@
 pub mod protocol;
 pub mod public_v1_http;
+pub mod public_v1_infra_http;
 pub mod relay;
 pub mod webrtc;
 pub mod ws;
@@ -425,6 +426,7 @@ async fn run_daemon_async() -> anyhow::Result<()> {
 
     let pty = Arc::new(pty::PtyManager::new()?);
     let public_v1 = public_v1::PublicV1Runtime::new(&cfg, cfg.port);
+    public_v1.attach_pty(Arc::clone(&pty));
     let media = media_bridge::MediaBridge::new(&cfg.zterm_dir);
     let unlock = crate::operators::windows_unlock::WindowsUnlockManager::new(&cfg.zterm_dir, media.port());
     let catalog = remote_window_catalog::RemoteWindowCatalog::with_unlock(media.port(), unlock);
