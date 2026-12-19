@@ -51,6 +51,17 @@ All `/v1/*` requests require `Authorization: Bearer <localToken>` (or `?token=<l
 | `/v1/messages/{messageId}/ack` | `POST` | Acknowledge receipt of an inbound message. |
 | `/v1/messages/{messageId}/consume` | `POST` | Mark an inbound message consumed (prevents replay on reconnect). |
 | `/v1/messages/{messageId}/status` | `GET` | Inspect exact delivery state of an outbound or inbound message. |
+| `/v1/capabilities` | `GET` | Machine-readable catalog of all daemon infrastructure capabilities and endpoints. |
+| `/v1/terminal/sessions` | `GET` / `POST` | List or create local tmux/PTY terminal sessions (`sessionName`, `cwd`, `ttlMs`). |
+| `/v1/terminal/sessions/{name}` | `DELETE` | Close/delete a terminal session. |
+| `/v1/terminal/sessions/{name}/input` | `POST` | Send text/input (`{ "data": "..." }`) into a terminal session. |
+| `/v1/terminal/exec` | `POST` | Execute a non-interactive shell command (`command`, `cwd`, `timeoutMs`) and return `{ ok, exitCode, stdout, stderr, timedOut }`. |
+| `/v1/hub/items` | `GET` / `POST` | List or publish files in T2S shared File Hub (`zterm-hub/hub-manifest.json`). |
+| `/v1/hub/items/{itemId}` | `DELETE` | Remove an item from File Hub and its manifest. |
+| `/v1/clipboard` | `GET` | Query `scope=local|shared` clipboard history with `filter=mixed-chronological|text-only|images-only`. |
+| `/v1/clipboard/share` | `POST` | Publish a text or PNG image entry to shared clipboard (`shared-clipboard.json`). |
+| `/v1/phrases` | `GET` / `POST` | List or upsert reusable quick phrases (`quick-phrases.json`). |
+| `/v1/phrases/{phraseId}` | `DELETE` | Remove a quick phrase. |
 
 ## 4. Delivery & Offline Semantics
 
@@ -111,5 +122,13 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: applicatio
 # 8. Ack, consume, and query status
 curl -fsS -X POST -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/ack"
 curl -fsS -X POST -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/consume"
-curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/status"
+curl -fsS -X GET -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/status"
+
+# 9. Discover capabilities, execute command, publish to File Hub, and query clipboard/phrases
+curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/capabilities"
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"command":"uname -a","timeoutMs":5000}' "$BASE_URL/v1/terminal/exec"
+curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/hub/items"
+curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/clipboard?scope=local&filter=text-only"
+curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/phrases"
 ```
