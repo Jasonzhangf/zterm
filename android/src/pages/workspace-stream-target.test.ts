@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RemoteWindowStreamTargetManifest } from '../lib/types';
 import {
+  computePhoneVirtualDisplaySize,
   resolveWorkspaceStreamTarget,
   resolveWorkspaceVirtualDisplaySize,
   validateWorkspaceVirtualDisplaySize,
@@ -54,6 +55,35 @@ describe('workspace stream target resolution', () => {
     expect(resolveWorkspaceStreamTarget([virtual], id + '1', 'stream')).toBeNull();
     expect(resolveWorkspaceStreamTarget([virtual], virtual.streamTargetId, 'host-browser')).toBeNull();
     expect(resolveWorkspaceVirtualDisplaySize(makeTarget('physical', 'display:1', 'com.apple.finder'), { width: 1280, height: 800 })).toBeNull();
+
+    const phoneSize = computePhoneVirtualDisplaySize(412, 915);
+    expect(phoneSize.width % 2).toBe(0);
+    expect(phoneSize.height % 2).toBe(0);
+    expect(phoneSize.height).toBeGreaterThan(phoneSize.width);
+
+    const appTarget = makeTarget('app-window:21652:2753030', '2753030', 'win32:weixin.exe', 21652);
+    const adapted = resolveWorkspaceVirtualDisplaySize(virtual, { width: 900, height: 1950 }, appTarget);
+    expect(adapted?.streamTargetId).toBe('app-window:0:display:virtual:900x1950');
+    expect(adapted?.adaptedAppTarget).toEqual(appTarget);
+
+    const browserTarget = makeTarget('app-window:500:700', '700', 'com.google.Chrome', 500);
+    const resolvedBrowserVirtual = resolveWorkspaceStreamTarget(
+      [virtual, browserTarget],
+      'app-window:0:display:virtual:900x1950',
+      'host-browser',
+      {
+        adaptedAppRef: browserTarget.streamTargetId,
+        adaptedAppBundleId: browserTarget.videoTarget.appBundleId,
+      },
+    );
+    expect(resolvedBrowserVirtual?.streamTargetId).toBe('app-window:0:display:virtual:900x1950');
+    expect(resolvedBrowserVirtual?.adaptedAppTarget).toEqual(browserTarget);
+    expect(resolveWorkspaceStreamTarget(
+      [virtual],
+      'app-window:0:display:virtual:900x1950',
+      'host-browser',
+      { adaptedAppRef: browserTarget.streamTargetId, adaptedAppBundleId: browserTarget.videoTarget.appBundleId },
+    )).toBeNull();
   });
 });
 
@@ -72,4 +102,75 @@ it('resolves by application after restart and never follows an ID recycled by an
   expect(resolveWorkspaceStreamTarget([live, another], another.streamTargetId, 'stream', saved)).toBe(another);
   expect(resolveWorkspaceStreamTarget([live, another], old, 'stream', saved)).toBe(live);
   expect(resolveWorkspaceStreamTarget([live], old, 'host-browser', saved)).toBeNull();
+});
+
+it('keeps and rebinds saved slots whose legacy title lacks a middot separator', () => {
+  const deepseekLive = makeTarget('app-window:12194:1040', '1040', 'com.deepseek.dsh', 12194);
+  deepseekLive.videoTarget.ownerName = 'DeepSeek Harness';
+  const deepseekRestarted = makeTarget('app-window:19999:2040', '2040', 'com.deepseek.dsh', 19999);
+  deepseekRestarted.videoTarget.ownerName = 'DeepSeek Harness';
+  const legacySaved = {
+    title: '移植浏览器并编译鸿蒙版 当前环境没有给我任何工具（无网 — DeepSeek Harness',
+  };
+  expect(resolveWorkspaceStreamTarget([deepseekLive], 'app-window:12194:1040', 'stream', legacySaved))
+    .toBe(deepseekLive);
+  expect(resolveWorkspaceStreamTarget([deepseekRestarted], 'app-window:12194:1040', 'stream', legacySaved))
+    .toBe(deepseekRestarted);
+
+  const chromeLive = makeTarget('app-window:1640:18842', '18842', 'com.google.Chrome', 1640);
+  chromeLive.videoTarget.ownerName = 'Google Chrome';
+  const unrelated = makeTarget('app-window:999:1', '1', 'com.example.Other', 999);
+  unrelated.videoTarget.ownerName = 'Other';
+  const plainSaved = { title: 'HumanAgent' };
+  expect(resolveWorkspaceStreamTarget([chromeLive], 'app-window:1640:18842', 'stream', plainSaved))
+    .toBe(chromeLive);
+  expect(resolveWorkspaceStreamTarget([unrelated], 'app-window:1640:18842', 'stream', plainSaved))
+    .toBeNull();
+});
+
+it('accepts auto-launch browser targets with pid 0 and Ego Lite bundle ID', () => {
+  const egoAuto = makeTarget('app-window:0:browser:auto', 'browser:auto', 'com.citrolabs.ego.lite', 0);
+  egoAuto.videoTarget.ownerName = 'Ego Lite';
+  const chromeAuto = makeTarget('app-window:0:browser:auto', 'browser:auto', 'com.google.Chrome', 0);
+  chromeAuto.videoTarget.ownerName = 'Google Chrome';
+  const virtual = makeTarget('app-window:0:display:virtual:1280x800', 'display:virtual:1280x800', 'com.zterm.virtual-display', 0);
+
+  expect(resolveWorkspaceStreamTarget([egoAuto], 'app-window:0:browser:auto', 'host-browser')).toBe(egoAuto);
+  expect(resolveWorkspaceStreamTarget([chromeAuto], 'app-window:0:browser:auto', 'host-browser')).toBe(chromeAuto);
+
+  const adapted = resolveWorkspaceVirtualDisplaySize(virtual, { width: 900, height: 1950 }, egoAuto);
+  expect(adapted?.streamTargetId).toBe('app-window:0:display:virtual:900x1950');
+  expect(adapted?.adaptedAppTarget).toEqual(egoAuto);
+});
+
+it('rebinds multi-PID and cross-machine apps by canonical app name without bundle restriction', () => {
+  const antiGravityPidA = makeTarget('app-window:5100:11', 'Antigravity', '', 5100);
+  antiGravityPidA.videoTarget.ownerName = 'Anti Gravity';
+  antiGravityPidA.videoTarget.title = 'zterm workspace';
+  const antiGravityPidB = makeTarget('app-window:5200:22', 'Antigravity', '', 5200);
+  antiGravityPidB.videoTarget.ownerName = 'Antigravity';
+  antiGravityPidB.videoTarget.title = 'other repo';
+
+  const geminiLinux = makeTarget('app-window:6100:33', 'Gemini', 'unknown-app', 6100);
+  geminiLinux.videoTarget.ownerName = 'Gemini';
+  geminiLinux.videoTarget.title = 'Gemini Chat';
+
+  // Even without matching bundleId and across multiple PIDs, canonical app identity + title hint binds reliably.
+  expect(
+    resolveWorkspaceStreamTarget(
+      [antiGravityPidB, antiGravityPidA],
+      'app-window:100:2',
+      'stream',
+      { ownerName: 'Antigravity', title: 'zterm workspace' },
+    ),
+  ).toBe(antiGravityPidA);
+
+  expect(
+    resolveWorkspaceStreamTarget(
+      [antiGravityPidA, geminiLinux],
+      'app-window:777:888',
+      'stream',
+      { ownerName: 'Gemini Desktop', appBundleId: 'com.google.gemini', title: 'Gemini Chat' },
+    ),
+  ).toBe(geminiLinux);
 });

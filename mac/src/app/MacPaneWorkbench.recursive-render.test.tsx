@@ -180,7 +180,7 @@ describe('MacPaneWorkbench recursive paneTree rendering (red baseline)', () => {
     // Find the active tab of that pane
     const pane = nextWorkbench.workspace.panes.find(p => p.id === paneId);
     expect(pane).toBeTruthy();
-    fireEvent.click(container.querySelector(`[data-testid="pane-tab-close-${pane!.activeTabId}"]`)!);
+    fireEvent.click(container.querySelector(`[data-testid="mac-pane-close-${pane!.id}"]`)!);
     // After close: should have 2 pane frames remaining
     rerender(<MacPaneWorkbench workbench={nextWorkbench} setWorkbench={setWorkbench as any} hosts={[]} platform="desktop" splitVisible runtimeRegistry={makeRuntimeRegistryStub()} bridgeSettings={makeBridgeSettings()} />);
     expect(container.querySelectorAll('[data-testid="pane-stage-frame"]').length).toBe(2);
@@ -245,8 +245,8 @@ describe('MacPaneWorkbench recursive paneTree rendering (red baseline)', () => {
       <MacPaneWorkbench workbench={workbench} setWorkbench={setWorkbench as any} hosts={[]} platform="desktop" splitVisible runtimeRegistry={makeRuntimeRegistryStub()} bridgeSettings={makeBridgeSettings()} />,
     );
 
-    // Open context menu on second tab of pane 0
-    fireEvent.contextMenu(container.querySelector(`[data-tab-id="${pane0.tabs[1].id}"]`)!, { clientX: 100, clientY: 200 });
+    // Open context menu via split pane header for pane 0 active tab
+    fireEvent.contextMenu(container.querySelector(`[data-testid="mac-pane-rex-header-${pane0.id}"]`)!, { clientX: 100, clientY: 200 });
     const menuButtons = Array.from(container.querySelectorAll('[data-testid="mac-pane-context-menu"] button'));
     const moveButtons = menuButtons.filter(b => b.textContent?.includes('Move to P'));
     expect(moveButtons.length).toBeGreaterThanOrEqual(1);

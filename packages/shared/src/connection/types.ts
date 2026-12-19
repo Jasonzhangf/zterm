@@ -37,6 +37,14 @@ export interface Host {
   autoCommand?: string;
   hostPlatform?: string;
   hostAppVersion?: string;
+  isStorageDevice?: boolean;
+  storageProfile?: {
+    storageKind: 'nas' | 'server' | 'custom';
+    defaultRootPath: string;
+    shareDirName: string;
+    localMountPath?: string;
+    label?: string;
+  };
 }
 
 export function supportsRemoteWindowHost(

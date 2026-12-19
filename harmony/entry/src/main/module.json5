@@ -3,12 +3,16 @@
     "name": "entry",
     "type": "entry",
     "mainElement": "EntryAbility",
-    "deviceTypes": ["phone", "tablet", "2in1"],
+    "deviceTypes": ["phone", "tablet", "2in1", "car"],
     "deliveryWithInstall": true,
     "installationFree": false,
     "pages": "$profile:main_pages",
     "abilities": [{
       "name": "EntryAbility",
+      "continuable": true,
+      "orientation": "follow_desktop",
+      "supportWindowMode": ["fullscreen", "split", "floating"],
+      "preferMultiWindowOrientation": "landscape_auto",
       "backgroundModes": ["multiDeviceConnection"],
       "srcEntry": "./ets/entryability/EntryAbility.ets",
       "icon": "$media:app_icon",
@@ -20,6 +24,7 @@
     }],
     "requestPermissions": [
       { "name": "ohos.permission.INTERNET" },
+      { "name": "ohos.permission.GET_NETWORK_INFO" },
       { "name": "ohos.permission.KEEP_BACKGROUND_RUNNING" }
     ]
   }

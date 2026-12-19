@@ -26,7 +26,7 @@ pub(crate) fn now_iso() -> String {
     chrono::Utc::now().to_rfc3339()
 }
 
-fn atomic_write_file(path: &Path, content: &str, mode_0600: bool) -> std::io::Result<()> {
+pub(crate) fn atomic_write_file(path: &Path, content: &str, mode_0600: bool) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -203,8 +203,11 @@ pub struct PublicV1Runtime {
     pub local_token: String,
     pub base_url: String,
     pub ws_url: String,
+    pub zterm_dir: PathBuf,
+    pub local_storage: Option<crate::config::StorageConfig>,
     pub runtime_file_path: PathBuf,
     state_file_path: PathBuf,
+    pub(crate) file_hub_manifest_lock: tokio::sync::Mutex<()>,
     pub(crate) http_client: reqwest::Client,
     pub(crate) inner: Mutex<InnerState>,
     pub(crate) sse_tx: broadcast::Sender<SseBroadcastItem>,
@@ -266,8 +269,11 @@ impl PublicV1Runtime {
             local_token,
             base_url,
             ws_url,
+            zterm_dir: cfg.zterm_dir.clone(),
+            local_storage: cfg.storage.clone(),
             runtime_file_path,
             state_file_path,
+            file_hub_manifest_lock: tokio::sync::Mutex::new(()),
             http_client,
             inner: Mutex::new(InnerState {
                 auth: AuthState {
@@ -299,6 +305,8 @@ impl PublicV1Runtime {
             "deviceId": self.device_id,
             "daemonHostId": self.daemon_host_id,
             "protocolVersion": 1,
+            "pid": std::process::id(),
+            "capabilities": ["auth.v1", "apps.v1", "directory.v1", "messages.v1", "file-hub.v1"],
             "updatedAt": now_iso(),
         });
         let text = serde_json::to_string_pretty(&payload).unwrap_or_default() + "\n";
@@ -565,7 +573,12 @@ impl PublicV1Runtime {
         false
     }
 
-    pub(crate) async fn fetch_directory_from_relay(&self, app_id: Option<&str>) -> Result<Value, (StatusCode, Value)> {
+    pub(crate) async fn relay_request_json(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, (StatusCode, Value)> {
         let (relay_base, token) = {
             let guard = self.inner.lock().unwrap();
             (
@@ -586,25 +599,27 @@ impl PublicV1Runtime {
             ));
         };
 
-        let mut url = format!("{}/api/directory", base.trim_end_matches('/'));
-        if let Some(aid) = app_id.filter(|s| !s.trim().is_empty()) {
-            let encoded: String = url::form_urlencoded::byte_serialize(aid.as_bytes()).collect();
-            url.push_str(&format!("?appId={encoded}"));
-        }
+        let normalized_path = if path.starts_with('/') {
+            path.to_string()
+        } else {
+            format!("/{path}")
+        };
+        let url = format!("{}{}", base.trim_end_matches('/'), normalized_path);
 
         for attempt in 0..2 {
-            let resp = self
+            let mut req = self
                 .http_client
-                .get(&url)
-                .bearer_auth(&access_token)
-                .send()
-                .await
-                .map_err(|e| {
-                    (
-                        StatusCode::BAD_GATEWAY,
-                        json!({ "ok": false, "code": "peer_unreachable", "message": e.to_string() }),
-                    )
-                })?;
+                .request(method.clone(), &url)
+                .bearer_auth(&access_token);
+            if let Some(ref payload) = body {
+                req = req.json(payload);
+            }
+            let resp = req.send().await.map_err(|e| {
+                (
+                    StatusCode::BAD_GATEWAY,
+                    json!({ "ok": false, "code": "peer_unreachable", "message": e.to_string() }),
+                )
+            })?;
 
             if resp.status() == reqwest::StatusCode::UNAUTHORIZED && attempt == 0 {
                 if self.try_refresh_relay_token().await {
@@ -622,11 +637,11 @@ impl PublicV1Runtime {
 
             let status = StatusCode::from_u16(resp.status().as_u16())
                 .unwrap_or(StatusCode::BAD_GATEWAY);
-            let body = resp.json::<Value>().await.unwrap_or_else(|_| json!({}));
+            let parsed = resp.json::<Value>().await.unwrap_or_else(|_| json!({}));
             if !status.is_success() {
-                return Err((status, body));
+                return Err((status, parsed));
             }
-            return Ok(body);
+            return Ok(parsed);
         }
 
         Err((
@@ -635,12 +650,21 @@ impl PublicV1Runtime {
         ))
     }
 
-    async fn resolve_peer_endpoints(
+    pub(crate) async fn fetch_directory_from_relay(&self, app_id: Option<&str>) -> Result<Value, (StatusCode, Value)> {
+        let mut path = "/api/directory".to_string();
+        if let Some(aid) = app_id.filter(|s| !s.trim().is_empty()) {
+            let encoded: String = url::form_urlencoded::byte_serialize(aid.as_bytes()).collect();
+            path.push_str(&format!("?appId={encoded}"));
+        }
+        self.relay_request_json(reqwest::Method::GET, &path, None).await
+    }
+
+    pub(crate) async fn resolve_peer_endpoints_with_auth(
         &self,
         target_device_id: &str,
         target_daemon_host_id: Option<&str>,
-    ) -> Vec<(String, String)> {
-        let mut candidates: Vec<(String, String)> = Vec::new();
+    ) -> Vec<(String, String, Option<String>)> {
+        let mut candidates: Vec<(String, String, Option<String>)> = Vec::new();
         let Ok(dir) = self.fetch_directory_from_relay(None).await else {
             return candidates;
         };
@@ -658,6 +682,7 @@ impl PublicV1Runtime {
             let host_id = d
                 .get("daemon")
                 .and_then(|dm| dm.get("daemonHostId"))
+                .or_else(|| d.get("daemon").and_then(|dm| dm.get("hostId")))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
             dev_id == target_device_id
@@ -679,21 +704,38 @@ impl PublicV1Runtime {
                     if kind != kind_pref {
                         continue;
                     }
+                    let auth_token = ep
+                        .get("authToken")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
                     if let (Some(host), Some(port)) = (
                         ep.get("host").and_then(|v| v.as_str()),
                         ep.get("port").and_then(|v| v.as_u64()),
                     ) {
-                        candidates.push((kind.to_string(), format!("http://{host}:{port}")));
+                        candidates.push((kind.to_string(), format!("http://{host}:{port}"), auth_token));
                     } else if let Some(ws_url) = ep.get("wsUrl").and_then(|v| v.as_str()) {
                         let http_url = ws_url
                             .replacen("wss://", "https://", 1)
                             .replacen("ws://", "http://", 1);
-                        candidates.push((kind.to_string(), http_url));
+                        candidates.push((kind.to_string(), http_url, auth_token));
                     }
                 }
             }
         }
         candidates
+    }
+
+    async fn resolve_peer_endpoints(
+        &self,
+        target_device_id: &str,
+        target_daemon_host_id: Option<&str>,
+    ) -> Vec<(String, String)> {
+        self.resolve_peer_endpoints_with_auth(target_device_id, target_daemon_host_id)
+            .await
+            .into_iter()
+            .map(|(kind, url, _)| (kind, url))
+            .collect()
     }
 
     pub(crate) async fn deliver_to_peer(
@@ -1070,6 +1112,7 @@ mod tests {
             daemon_host_id: id.to_string(),
             device_id: id.to_string(),
             relay: None,
+            storage: None,
         }
     }
 

@@ -20,6 +20,10 @@ import {
   moveTabToPane,
   beginPendingSessionReplacement,
   syncRemoteTiledPanels,
+  updateRemoteStreamTabTarget,
+  openStandaloneAppPanels,
+  createWorkspaceRecordFromWorkbenchState,
+  createWorkbenchStateFromWorkspaceRecord,
   type MacWorkbenchState,
 } from './workbench';
 import type { EditableHost } from '@zterm/shared';
@@ -83,14 +87,15 @@ describe('Mac workbench pane state', () => {
     expect(state.workspace.panes[1].tabs[0].kind).toBe('empty');
   });
 
-  it('splitActivePaneRight caps at 4 panes (MAX_WORKSPACE_PANES)', () => {
+  it('splitActivePaneRight allows splitting beyond 4 panes without artificial ceiling', () => {
     let state: MacWorkbenchState = createInitialWorkbenchState();
     state = openConnectionInWorkbench(state, makeTarget('a'));
     state = splitActivePaneRight(state);
     state = splitActivePaneRight(state);
     state = splitActivePaneRight(state);
     state = splitActivePaneRight(state);
-    expect(state.workspace.panes.length).toBe(4);
+    state = splitActivePaneRight(state);
+    expect(state.workspace.panes.length).toBe(6);
   });
 
   it('closeTab on last tab keeps the pane alive (>=1 pane rule)', () => {
@@ -271,5 +276,184 @@ describe('Mac workbench pane state', () => {
     state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, []);
     expect(state.workspace.panes).toHaveLength(1);
     expect(state.workspace.panes[0]!.tabs[0]!.remoteStreamSlot).toBeUndefined();
+  });
+
+  it('updateRemoteStreamTabTarget and openStandaloneAppPanels persist per-pane targets through workspace records', () => {
+    let state: MacWorkbenchState = createInitialWorkbenchState();
+    state = openConnectionInWorkbench(state, makeTarget('studio'), { kind: 'remote-stream' });
+    const sourcePane = state.workspace.panes[0]!;
+    const sourceTab = sourcePane.tabs[0]!;
+
+    state = updateRemoteStreamTabTarget(state, sourcePane.id, sourceTab.id, {
+      targetId: 'win-1',
+      isolation: 'merged',
+      selectedTargetIds: ['win-1', 'win-2'],
+      title: 'studio · One',
+    });
+    state = openStandaloneAppPanels(state, sourcePane.id, sourceTab.id, [
+      { targetId: 'win-1', title: 'AppOne' },
+      { targetId: 'win-2', title: 'AppTwo' },
+      { targetId: 'win-3', title: 'AppThree' },
+    ]);
+    expect(state.workspace.panes).toHaveLength(3);
+    expect(state.workspace.panes.map((p) => p.tabs[0]!.remoteStreamTargetId)).toEqual(['win-1', 'win-2', 'win-3']);
+    expect(state.workspace.panes.every((p) => p.tabs[0]!.remoteStreamIsolation === 'standalone')).toBe(true);
+
+    const record = createWorkspaceRecordFromWorkbenchState(state, { windowId: 'win-test', hosts: [] });
+    const restored = createWorkbenchStateFromWorkspaceRecord(record, []);
+    expect(restored.workspace.panes).toHaveLength(3);
+    expect(restored.workspace.panes.map((p) => p.tabs[0]!.remoteStreamTargetId)).toEqual(['win-1', 'win-2', 'win-3']);
+    expect(restored.workspace.panes.map((p) => p.tabs[0]!.remoteStreamSelectedTargetIds)).toEqual([['win-1'], ['win-2'], ['win-3']]);
+    expect(restored.workspace.panes.every((p) => p.tabs[0]!.remoteStreamIsolation === 'standalone')).toBe(true);
+  });
+
+  it('syncRemoteTiledPanels consolidates redundant standalone panes on the same host when merged into a group', () => {
+    let state: MacWorkbenchState = createInitialWorkbenchState();
+    state = openConnectionInWorkbench(state, makeTarget('studio'), { kind: 'remote-stream' });
+    const sourcePane = state.workspace.panes[0]!;
+    const sourceTab = sourcePane.tabs[0]!;
+
+    state = updateRemoteStreamTabTarget(state, sourcePane.id, sourceTab.id, {
+      targetId: 'win-1',
+      isolation: 'standalone',
+      selectedTargetIds: ['win-1'],
+      title: 'studio · One',
+    });
+    state = openStandaloneAppPanels(state, sourcePane.id, sourceTab.id, [
+      { targetId: 'win-1', title: 'AppOne' },
+      { targetId: 'win-2', title: 'AppTwo' },
+    ]);
+    expect(state.workspace.panes).toHaveLength(2);
+
+    // Merging win-1 + win-2 on sourcePane removes the separate standalone win-2 pane
+    state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, [
+      { targetId: 'win-1', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 1, origWidth: 1600, origHeight: 1000, title: 'AppOne' },
+      { targetId: 'win-2', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 1, origWidth: 1600, origHeight: 1000, title: 'AppTwo' },
+    ]);
+    expect(state.workspace.panes).toHaveLength(2);
+    expect(state.workspace.panes.filter((p) => p.tabs[0]!.remoteStreamSlot?.targetId === 'win-2')).toHaveLength(1);
+    const followerTab = state.workspace.panes.find((p) => p.id !== sourcePane.id)!.tabs[0]!;
+    expect(followerTab.remoteStreamSourceKey).toBe(sourceTab.id);
+  });
+
+  it('syncRemoteTiledPanels rebinds restored 4-window followers in place without recursive pane splitting even when canonical slot order shifts', () => {
+    let state: MacWorkbenchState = createInitialWorkbenchState();
+    state = openConnectionInWorkbench(state, makeTarget('studio'), { kind: 'remote-stream' });
+    const sourcePane = state.workspace.panes[0]!;
+    const sourceTab = sourcePane.tabs[0]!;
+
+    const slots4 = [
+      { targetId: 'win-1', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'One' },
+      { targetId: 'win-2', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Two' },
+      { targetId: 'win-3', pid: 3, windowId: 30, nx: 0, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Three' },
+      { targetId: 'win-4', pid: 4, windowId: 40, nx: 0.5, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Four' },
+    ];
+    state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, slots4);
+    expect(state.workspace.panes).toHaveLength(4);
+    const originalPaneIds = state.workspace.panes.map((p) => p.id);
+
+    // Simulate restart sanitization: clear runtime remoteStreamSlot on all panes while preserving remoteStreamSourceKey & remoteStreamTargetId.
+    const restored: MacWorkbenchState = {
+      ...state,
+      workspace: {
+        ...state.workspace,
+        panes: state.workspace.panes.map((p) => ({
+          ...p,
+          tabs: p.tabs.map((t) => ({ ...t, remoteStreamSlot: undefined })),
+        })),
+      },
+    };
+
+    // Daemon sends slots in a shifted canonical order (win-2 first, win-1 second).
+    const shiftedSlots = [slots4[1]!, slots4[0]!, slots4[2]!, slots4[3]!];
+    const rebound = syncRemoteTiledPanels(restored, sourcePane.id, sourceTab.id, shiftedSlots);
+    expect(rebound.workspace.panes).toHaveLength(4);
+    expect(rebound.workspace.panes.map((p) => p.id)).toEqual(originalPaneIds);
+    expect(rebound.workspace.panes[0]!.tabs[0]!.remoteStreamSlot?.targetId).toBe('win-1');
+    expect(rebound.workspace.panes.map((p) => p.tabs[0]!.remoteStreamSlot?.targetId)).toEqual([
+      'win-1',
+      'win-2',
+      'win-3',
+      'win-4',
+    ]);
+  });
+
+  it('syncRemoteTiledPanels heals already-duplicated recursive followers back to 4 panes', () => {
+    let state: MacWorkbenchState = createInitialWorkbenchState();
+    state = openConnectionInWorkbench(state, makeTarget('studio'), { kind: 'remote-stream' });
+    const sourcePane = state.workspace.panes[0]!;
+    const sourceTab = sourcePane.tabs[0]!;
+
+    const slots4 = [
+      { targetId: 'win-1', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'One' },
+      { targetId: 'win-2', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Two' },
+      { targetId: 'win-3', pid: 3, windowId: 30, nx: 0, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Three' },
+      { targetId: 'win-4', pid: 4, windowId: 40, nx: 0.5, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 1600, origHeight: 1000, title: 'Four' },
+    ];
+    state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, slots4);
+
+    // Inject duplicated unslotted followers mimicking prior recursive split bug
+    const dupState: MacWorkbenchState = {
+      ...state,
+      workspace: {
+        ...state.workspace,
+        panes: [
+          ...state.workspace.panes.map((p) => ({
+            ...p,
+            tabs: p.tabs.map((t) => ({ ...t, remoteStreamSlot: undefined })),
+          })),
+          {
+            id: 'dup-pane-1',
+            size: 1,
+            tabs: [{
+              id: 'dup-tab-1',
+              kind: 'remote-stream',
+              title: 'studio · Two (dup)',
+              remoteStreamSourceKey: sourceTab.id,
+              remoteStreamTargetId: 'win-2',
+            }],
+            activeTabId: 'dup-tab-1',
+          },
+        ],
+      },
+    };
+    const healed = syncRemoteTiledPanels(dupState, sourcePane.id, sourceTab.id, slots4);
+    expect(healed.workspace.panes).toHaveLength(4);
+    expect(healed.workspace.panes.some((p) => p.id === 'dup-pane-1')).toBe(false);
+    expect(healed.workspace.panes.map((p) => p.tabs[0]!.remoteStreamSlot?.targetId)).toEqual([
+      'win-1',
+      'win-2',
+      'win-3',
+      'win-4',
+    ]);
+  });
+
+  it('persists canonical remoteStreamAppName, bundleId, and selectedApps across workspace serialization', () => {
+    let state: MacWorkbenchState = createInitialWorkbenchState();
+    state = openConnectionInWorkbench(state, makeTarget('studio'), { kind: 'remote-stream' });
+    const pane = state.workspace.panes[0]!;
+    const tab = pane.tabs[0]!;
+
+    state = updateRemoteStreamTabTarget(state, pane.id, tab.id, {
+      targetId: 'app-window:443:51',
+      appName: 'Antigravity',
+      appBundleId: 'com.google.antigravity',
+      isolation: 'merged',
+      selectedTargetIds: ['app-window:443:51', 'app-window:882:19'],
+      selectedApps: [
+        { targetId: 'app-window:443:51', appName: 'Antigravity', appBundleId: 'com.google.antigravity', title: 'zterm' },
+        { targetId: 'app-window:882:19', appName: 'Gemini Desktop', appBundleId: 'com.gemini.desktop', title: 'Gemini' },
+      ],
+    });
+
+    const record = createWorkspaceRecordFromWorkbenchState(state, { windowId: 'win-test', hosts: [makeTarget('studio')] });
+    const rehydrated = createWorkbenchStateFromWorkspaceRecord(record, [makeTarget('studio')]);
+    const restoredTab = rehydrated.workspace.panes[0]!.tabs[0]!;
+    expect(restoredTab.remoteStreamAppName).toBe('Antigravity');
+    expect(restoredTab.remoteStreamAppBundleId).toBe('com.google.antigravity');
+    expect(restoredTab.remoteStreamSelectedApps).toEqual([
+      { targetId: 'app-window:443:51', appName: 'Antigravity', appBundleId: 'com.google.antigravity', title: 'zterm' },
+      { targetId: 'app-window:882:19', appName: 'Gemini Desktop', appBundleId: 'com.gemini.desktop', title: 'Gemini' },
+    ]);
   });
 });

@@ -79,6 +79,14 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("DaemonPasteImagePolicy", "policyId", "operators::transfer::PASTE_IMAGE_DECISION_SPEC", "/api/transfers/paste-image", "daemon-transfer", false),
     ObjectRule::new("CatalogRead", "requestId", "operators::remote_window_catalog::CATALOG_READ", "remote-window-targets-response", "remote_window_catalog", false),
     ObjectRule::new(
+        "FileHubItem",
+        "itemId",
+        "~/.zterm/file-hub-config.json",
+        "/v1/file-hub/items",
+        "file_hub",
+        true,
+    ),
+    ObjectRule::new(
         "Graph",
         "id",
         "DAGPipe",
@@ -151,6 +159,13 @@ pub const RELATIONS: &[RelationRule] = &[
         relation: "authorizes_catalog_via",
         to: "CatalogRead",
         cardinality: "0..8",
+        direction: "downward",
+    },
+    RelationRule {
+        from: "DaemonHost",
+        relation: "owns",
+        to: "FileHubItem",
+        cardinality: "0..4096",
         direction: "downward",
     },
     RelationRule {
@@ -520,6 +535,81 @@ pub fn app_lease_chip() -> Result<&'static AppLeaseOntologyChip, &'static str> {
             population: rel.bind("downward")?,
             ownership: Ownership::bind(rel.from, rel.rule, rel.to)?,
             transitions: m.transitions("RegisteredAppLease", APP_LEASE_TRANSITIONS)?,
+        })
+    })
+    .as_ref()
+    .map_err(|e| *e)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FileHubState {
+    Missing,
+    Active,
+    Deleted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FileHubOp {
+    Publish,
+    Delete,
+}
+
+pub struct FileHubTransitionFacts {
+    pub has_file_name: bool,
+    pub has_storage_backend: bool,
+}
+
+fn require_valid_file_hub_publish(facts: &FileHubTransitionFacts) -> Result<(), &'static str> {
+    if !facts.has_file_name {
+        return Err("FILE_HUB_FILENAME_REQUIRED");
+    }
+    if !facts.has_storage_backend {
+        return Err("FILE_HUB_STORAGE_UNCONFIGURED");
+    }
+    Ok(())
+}
+
+fn allow_file_hub_step(_facts: &FileHubTransitionFacts) -> Result<(), &'static str> {
+    Ok(())
+}
+
+// @table:transitions object=FileHubItem module=daemon_lite initial=Missing
+pub const FILE_HUB_TRANSITIONS: &[TransitionRule<FileHubState, FileHubOp, FileHubTransitionFacts>] = &[
+    TransitionRule {
+        from: FileHubState::Missing,
+        op: FileHubOp::Publish,
+        to: FileHubState::Active,
+        guard: require_valid_file_hub_publish,
+    },
+    TransitionRule {
+        from: FileHubState::Active,
+        op: FileHubOp::Publish,
+        to: FileHubState::Active,
+        guard: require_valid_file_hub_publish,
+    },
+    TransitionRule {
+        from: FileHubState::Active,
+        op: FileHubOp::Delete,
+        to: FileHubState::Deleted,
+        guard: allow_file_hub_step,
+    },
+];
+
+pub struct FileHubOntologyChip {
+    pub population: BoundRelation<'static>,
+    pub ownership: Ownership<'static>,
+    pub transitions: Transitions<'static, FileHubState, FileHubOp, FileHubTransitionFacts>,
+}
+
+pub fn file_hub_chip() -> Result<&'static FileHubOntologyChip, &'static str> {
+    static CHIP: OnceLock<Result<FileHubOntologyChip, &'static str>> = OnceLock::new();
+    CHIP.get_or_init(|| {
+        let m = model()?;
+        let rel = m.relation("DaemonHost", "owns", "FileHubItem")?;
+        Ok(FileHubOntologyChip {
+            population: rel.bind("downward")?,
+            ownership: Ownership::bind(rel.from, rel.rule, rel.to)?,
+            transitions: m.transitions("FileHubItem", FILE_HUB_TRANSITIONS)?,
         })
     })
     .as_ref()

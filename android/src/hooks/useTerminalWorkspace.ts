@@ -301,6 +301,7 @@ export interface UseTerminalWorkspaceResult {
   resizeSplit: (splitNodeId: string, ratio: number) => void;
   zoomedPaneId: string | null;
   togglePaneZoom: (paneId: string) => void;
+  setPaneZoomed: (paneId: string, zoomed: boolean) => void;
 }
 
 const MOBILE_SPLIT_TARGET_PHONE_WIDTH_HEIGHT_RATIO = 0.42;
@@ -383,7 +384,7 @@ export function useTerminalWorkspace({
   }, [maxSplitCount, viewportHeight, viewportWidth, workspace.panes.length]);
 
   useEffect(() => {
-    if (zoomedPaneId && (workspace.activePaneId !== zoomedPaneId || !workspace.panes.some((pane) => pane.id === zoomedPaneId))) setZoomedPaneId(null);
+    if (zoomedPaneId && (workspace.panes.length < 2 || workspace.activePaneId !== zoomedPaneId || !workspace.panes.some((pane) => pane.id === zoomedPaneId))) setZoomedPaneId(null);
   }, [workspace.activePaneId, workspace.panes, zoomedPaneId]);
 
   const splitAvailable = Boolean(controlledWorkspace) || sessions.length > 0;
@@ -702,12 +703,22 @@ export function useTerminalWorkspace({
   const togglePaneZoom = useCallback((paneId: string) => {
     if (workspace.panes.some((pane) => pane.id === paneId)) setZoomedPaneId((current) => current === paneId ? null : paneId);
   }, [workspace.panes]);
+  const setPaneZoomed = useCallback((paneId: string, zoomed: boolean) => {
+    if (!zoomed) {
+      setZoomedPaneId((current) => (current === paneId ? null : current));
+      return;
+    }
+    if (workspace.panes.length >= 2 && workspace.panes.some((pane) => pane.id === paneId)) {
+      setZoomedPaneId((current) => (current === paneId ? current : paneId));
+    }
+  }, [workspace.panes]);
 
   return {
     splitPane,
     resizeSplit,
     zoomedPaneId,
     togglePaneZoom,
+    setPaneZoomed,
     workspace,
     splitVisible,
     splitAvailable,

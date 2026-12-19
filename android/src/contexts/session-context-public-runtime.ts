@@ -40,8 +40,8 @@ export function sendMessageRawRuntime(options: {
   sessionId: string;
   msg: unknown;
   daemonConnection: ClientDaemonConnection;
-}) {
-  options.daemonConnection.sendSessionRaw(options.sessionId, options.msg);
+}): boolean {
+  return options.daemonConnection.sendSessionRaw(options.sessionId, options.msg);
 }
 
 export function requestScheduleListRuntime(options: {

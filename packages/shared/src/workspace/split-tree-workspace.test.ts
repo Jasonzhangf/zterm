@@ -4,6 +4,7 @@ import {
   createSplitTreeWorkspace,
   closeSplitTreePane,
   listSplitTreePaneIds,
+  moveTabBetweenTreePanes,
   resizeSplitTreeNode,
   splitTreePane,
   type SplitTreeLeafNode,
@@ -130,5 +131,24 @@ describe('split-tree workspace iTerm2 semantics', () => {
     const panes = listSplitTreePaneIds(next.tree);
     expect(findLeaf(next.tree, panes[0])?.pane.tabs[0]?.id).toBe('tab-a');
     expect(findLeaf(next.tree, panes[1])?.pane.tabs[0]?.id).toBe('tab-b');
+  });
+
+  it('moveTabBetweenTreePanes shares untouched branches and tab references without JSON cloning', () => {
+    const tabA = { ...leafTab('a'), meta: new Map([['k', 'v']]) };
+    const tabB = leafTab('b');
+    const tabC = leafTab('c');
+    let state = createSplitTreeWorkspace<{ id: string; meta?: Map<string, string> }>(tabA);
+    state = splitTreePane(state, state.activePaneId, 'right', tabB, 'pane-b');
+    state = splitTreePane(state, 'pane-b', 'down', tabC, 'pane-c');
+    const origLeft = state.tree.type === 'split' ? state.tree.first : null;
+    const origTabA = origLeft?.type === 'leaf' ? origLeft.pane.tabs[0] : null;
+    const moved = moveTabBetweenTreePanes(state, 'pane-b', tabB.id, 'pane-c', () => 'empty-1');
+    expect(moved.tree.type).toBe('split');
+    if (moved.tree.type !== 'split') return;
+    expect(moved.tree.first).toBe(origLeft);
+    expect(origTabA).toBe(tabA);
+    expect(findLeaf(moved.tree, 'pane-c')?.pane.tabs.map((t) => t.id)).toEqual(['tab-c', 'tab-b']);
+    expect(findLeaf(moved.tree, 'pane-b')?.pane.tabs.map((t) => t.id)).toEqual(['empty-1']);
+    expect(tabA.meta.get('k')).toBe('v');
   });
 });

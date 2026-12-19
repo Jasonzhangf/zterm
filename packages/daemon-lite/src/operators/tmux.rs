@@ -1,4 +1,5 @@
-use crate::operators::pty::{BufferSnapshot, CompactIndexedLine, CursorState, SessionCatalogEntry};
+use crate::operators::ansi::{parse_ansi_line_to_compact, AnsiStyleState};
+use crate::operators::pty::{BufferSnapshot, CursorState, SessionCatalogEntry};
 use anyhow::{anyhow, Context, Result};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -6,6 +7,9 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+const MIN_ADAPTIVE_COLS: u16 = 40;
+const ADAPTIVE_WIDTH_LEASE_TTL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone)]
 struct WidthLeaseHolder {
@@ -19,6 +23,7 @@ pub struct TmuxBackend {
     revisions: Mutex<HashMap<String, (u64, [u8; 32])>>,
     mirrors: Mutex<HashMap<String, (String, BufferSnapshot)>>,
     width_leases: Mutex<HashMap<String, HashMap<String, WidthLeaseHolder>>>,
+    original_sizes: Mutex<HashMap<String, (u16, u16)>>,
 }
 
 impl TmuxBackend {
@@ -81,6 +86,7 @@ impl TmuxBackend {
                 revisions: Mutex::new(HashMap::new()),
                 mirrors: Mutex::new(HashMap::new()),
                 width_leases: Mutex::new(HashMap::new()),
+                original_sizes: Mutex::new(HashMap::new()),
             })
         }
     }
@@ -252,24 +258,113 @@ impl TmuxBackend {
         Ok(())
     }
 
+    fn query_window_size(&self, session: &str) -> Option<(u16, u16)> {
+        let out = self
+            .cmd()
+            .args(["display-message", "-p", "-t", session, "#{window_width} #{window_height}"])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut parts = text.split_whitespace();
+        let w = parts.next()?.parse::<u16>().ok().filter(|&v| v > 0)?;
+        let h = parts.next()?.parse::<u16>().ok().filter(|&v| v > 0)?;
+        Some((w, h))
+    }
+
+    fn restore_window_geometry(&self, session: &str) {
+        let saved = self.original_sizes.lock().unwrap().remove(session);
+        if let Some((orig_w, orig_h)) = saved {
+            let _ = self
+                .cmd()
+                .args([
+                    "resize-window",
+                    "-t",
+                    session,
+                    "-x",
+                    &orig_w.to_string(),
+                    "-y",
+                    &orig_h.to_string(),
+                ])
+                .output();
+        }
+        let _ = self
+            .cmd()
+            .args(["set-window-option", "-t", session, "-u", "window-size"])
+            .output();
+    }
+
+    fn compute_adaptive_lease_state(
+        &self,
+        session: &str,
+        holder_id: &str,
+        cols: u16,
+        now: Instant,
+    ) -> Option<(bool, u16)> {
+        if cols < 20 {
+            return None;
+        }
+        let mut guard = self.width_leases.lock().unwrap();
+        let map = guard.entry(session.to_string()).or_default();
+        map.retain(|_, v| now.duration_since(v.heartbeat_at) < ADAPTIVE_WIDTH_LEASE_TTL);
+        let needs_baseline = map.is_empty();
+        map.insert(
+            holder_id.to_string(),
+            WidthLeaseHolder {
+                cols: cols.max(MIN_ADAPTIVE_COLS),
+                heartbeat_at: now,
+            },
+        );
+        let min_cols = map.values().map(|v| v.cols).min()?;
+        Some((needs_baseline, min_cols))
+    }
+
+    fn sweep_expired_width_leases(&self) {
+        let now = Instant::now();
+        let mut expired_sessions = Vec::new();
+        {
+            let mut guard = self.width_leases.lock().unwrap();
+            if guard.is_empty() {
+                return;
+            }
+            guard.retain(|session, map| {
+                map.retain(|_, v| now.duration_since(v.heartbeat_at) < ADAPTIVE_WIDTH_LEASE_TTL);
+                if map.is_empty() {
+                    expired_sessions.push(session.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        for session in expired_sessions {
+            self.restore_window_geometry(&session);
+        }
+    }
+
     /// Adaptive-phone width lease owner: tracks holders, computes narrowest active cols,
     /// and executes `resize-window -x <cols>` only inside this owner.
     pub fn acquire_adaptive_width_lease(&self, session: &str, holder_id: &str, cols: u16) {
+        if cols < 20 {
+            return;
+        }
         let now = Instant::now();
-        let min_cols = {
-            let mut guard = self.width_leases.lock().unwrap();
-            let map = guard.entry(session.to_string()).or_default();
-            map.retain(|_, v| now.duration_since(v.heartbeat_at) < Duration::from_secs(60));
-            map.insert(
-                holder_id.to_string(),
-                WidthLeaseHolder {
-                    cols: cols.max(20),
-                    heartbeat_at: now,
-                },
-            );
-            map.values().map(|v| v.cols).min()
+        let should_capture_baseline = {
+            let guard = self.width_leases.lock().unwrap();
+            !guard.contains_key(session) && !self.original_sizes.lock().unwrap().contains_key(session)
         };
-        if let Some(target_cols) = min_cols {
+        if should_capture_baseline {
+            if let Some(size) = self.query_window_size(session) {
+                self.original_sizes
+                    .lock()
+                    .unwrap()
+                    .entry(session.to_string())
+                    .or_insert(size);
+            }
+        }
+        if let Some((_, target_cols)) = self.compute_adaptive_lease_state(session, holder_id, cols, now) {
             let _ = self
                 .cmd()
                 .args(["resize-window", "-t", session, "-x", &target_cols.to_string()])
@@ -285,7 +380,7 @@ impl TmuxBackend {
                 return;
             };
             map.remove(holder_id);
-            map.retain(|_, v| now.duration_since(v.heartbeat_at) < Duration::from_secs(60));
+            map.retain(|_, v| now.duration_since(v.heartbeat_at) < ADAPTIVE_WIDTH_LEASE_TTL);
             let min = map.values().map(|v| v.cols).min();
             if map.is_empty() {
                 guard.remove(session);
@@ -298,10 +393,7 @@ impl TmuxBackend {
                 .args(["resize-window", "-t", session, "-x", &target_cols.to_string()])
                 .output();
         } else {
-            let _ = self
-                .cmd()
-                .args(["set-window-option", "-t", session, "-u", "window-size"])
-                .output();
+            self.restore_window_geometry(session);
         }
     }
 
@@ -337,7 +429,7 @@ impl TmuxBackend {
                 "-p",
                 "-t",
                 name,
-                "#{pid}|ZTERM|#{session_id}|ZTERM|#{session_created}|ZTERM|#{pane_width}|ZTERM|#{pane_height}|ZTERM|#{cursor_x}|ZTERM|#{cursor_y}|ZTERM|#{cursor_flag}|ZTERM|#{history_size}",
+                "#{pid}|ZTERM|#{session_id}|ZTERM|#{session_created}|ZTERM|#{pane_width}|ZTERM|#{pane_height}|ZTERM|#{cursor_x}|ZTERM|#{cursor_y}|ZTERM|#{cursor_flag}|ZTERM|#{history_size}|ZTERM|#{alternate_on}",
             ])
             .output()
             .ok()?;
@@ -346,7 +438,7 @@ impl TmuxBackend {
         }
         let meta_str = String::from_utf8_lossy(&meta_out.stdout);
         let parts: Vec<&str> = meta_str.trim().split("|ZTERM|").collect();
-        if parts.len() < 9 || parts[1].trim().is_empty() {
+        if parts.len() < 10 || parts[1].trim().is_empty() {
             return None;
         }
         let server_pid = parts[0].trim();
@@ -359,12 +451,17 @@ impl TmuxBackend {
         let cur_row = parts[6].parse::<u16>().unwrap_or(0);
         let cursor_visible = parts[7].trim() != "0";
         let history_size = parts[8].parse::<usize>().unwrap_or(0);
+        let alternate_on = parts[9].trim() == "1";
 
         let scrollback_want = max_lines.min(1000);
-        let start_arg = format!("-{scrollback_want}");
+        let start_arg = if alternate_on {
+            "0".to_string()
+        } else {
+            format!("-{scrollback_want}")
+        };
         let cap_out = self
             .cmd()
-            .args(["capture-pane", "-p", "-J", "-t", name, "-S", &start_arg])
+            .args(["capture-pane", "-e", "-p", "-N", "-t", name, "-S", &start_arg])
             .output()
             .ok()?;
         if !cap_out.status.success() {
@@ -395,17 +492,22 @@ impl TmuxBackend {
 
         let raw_text = String::from_utf8_lossy(&cap_out.stdout);
         let all_lines: Vec<&str> = raw_text.lines().collect();
-        let total_captured = all_lines.len().max(rows as usize);
-        let total_available = history_size + rows as usize;
-        let base_index = total_available.saturating_sub(total_captured);
+        let (base_index, _total_available) = if alternate_on {
+            (0usize, all_lines.len().max(rows as usize))
+        } else {
+            let total_captured = all_lines.len().max(rows as usize);
+            let total_avail = history_size + rows as usize;
+            (total_avail.saturating_sub(total_captured), total_avail)
+        };
 
+        let mut style = AnsiStyleState::default();
         let mut lines = Vec::with_capacity(all_lines.len());
         for (idx, line) in all_lines.iter().enumerate() {
-            lines.push(CompactIndexedLine {
-                i: base_index + idx,
-                t: line.trim_end().to_string(),
-                s: vec![],
-            });
+            lines.push(parse_ansi_line_to_compact(
+                line.trim_end_matches('\r'),
+                base_index + idx,
+                &mut style,
+            ));
         }
         let end_index = base_index + lines.len();
 
@@ -429,6 +531,7 @@ impl TmuxBackend {
     }
 
     pub fn poll_changed_session(&self, name: &str) -> Option<u64> {
+        self.sweep_expired_width_leases();
         let prev = self.revisions.lock().unwrap().get(name).map(|(r, _)| *r);
         let Some((stable_id, snap)) = self.capture_from_tmux(name, 200, true) else {
             self.mirrors.lock().unwrap().remove(name);
@@ -444,5 +547,35 @@ impl TmuxBackend {
         } else {
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_backend() -> TmuxBackend {
+        TmuxBackend {
+            tmux_bin: "/usr/bin/true".to_string(),
+            tmux_tmpdir: None,
+            revisions: Mutex::new(HashMap::new()),
+            mirrors: Mutex::new(HashMap::new()),
+            width_leases: Mutex::new(HashMap::new()),
+            original_sizes: Mutex::new(HashMap::new()),
+        }
+    }
+
+    #[test]
+    fn adaptive_lease_ignores_tiny_cols_and_clamps_to_min_40() {
+        let backend = test_backend();
+        let now = Instant::now();
+        assert_eq!(backend.compute_adaptive_lease_state("s1", "h1", 12, now), None);
+        assert_eq!(backend.compute_adaptive_lease_state("s1", "h1", 20, now), Some((true, 40)));
+        assert_eq!(backend.compute_adaptive_lease_state("s1", "h2", 64, now), Some((false, 40)));
+        backend.original_sizes.lock().unwrap().insert("s1".to_string(), (109, 50));
+        backend.release_adaptive_width_lease("s1", "h1");
+        assert!(backend.original_sizes.lock().unwrap().contains_key("s1"));
+        backend.release_adaptive_width_lease("s1", "h2");
+        assert!(!backend.original_sizes.lock().unwrap().contains_key("s1"));
     }
 }

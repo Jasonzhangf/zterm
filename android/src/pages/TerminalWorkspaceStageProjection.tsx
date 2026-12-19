@@ -1,10 +1,21 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { formatRemoteWindowAppName } from '@zterm/shared';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  formatRemoteWindowAppName,
+  generateWorkspaceId,
+  readSharedNetworkHudOpen,
+  remoteNetworkHudSignalChannel,
+  reorderArrayItemById,
+  resolveAdaptiveStagePresentation,
+  sessionSemanticOwnersMatch,
+  writeSharedNetworkHudOpen,
+} from '@zterm/shared';
+import { reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
 import type {
   RemoteWindowInputContext,
   TerminalRemoteWindowSlot,
 } from '../lib/plugin-remote-window/remote-window-contract';
-import { workspaceComposition } from '../lib/workspace-composition';
+import { resolveCanonicalMachineGroupKey, workspaceComposition } from '../lib/workspace-composition';
+import { resolveWorkspaceHostByConnectionRef } from '../lib/workspace-persistence';
 import type {
   AndroidWorkspacePane,
   AndroidWorkspaceState,
@@ -16,6 +27,7 @@ import type { WorkspaceControl } from '../hooks/useWorkspaceEditor';
 import type { TerminalPageProps } from './terminal-page-types';
 import { WorkspaceTabStrip } from './WorkspaceTabStrip';
 import { WorkspaceStreamPane } from './WorkspaceStreamPane';
+import { useWorkspaceStreamSettingsBridge } from '../components/terminal/WorkspaceControls';
 import { decideTerminalPaneClose } from './terminal-page-policy';
 
 export interface VisibleWorkspacePaneEntry {
@@ -44,11 +56,15 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly workspaceTabs?: Array<{ id: string; title: string; active: boolean }>;
   readonly workspaceAutoRestore?: boolean;
   readonly workspaceCandidate?: boolean;
+  readonly workspaceCandidateGroupIds?: ReadonlySet<string>;
+  readonly workspaceGroupRevisions?: Readonly<Record<string, string>>;
   readonly workspaceHosts?: Host[];
   readonly workspaceControls?: Session[];
   readonly visiblePaneEntries: readonly VisibleWorkspacePaneEntry[];
+  readonly visiblePreviewPaneIds?: ReadonlySet<string>;
   readonly splitVisible: boolean;
   readonly viewportWidth: number;
+  readonly viewportHeight: number;
   readonly currentMaxSplitCount: number;
   readonly sessions: readonly Session[];
   readonly activeSessionId: string | null;
@@ -64,9 +80,10 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly onWorkspaceLayoutChange?: (layout: AndroidWorkspaceState) => void;
   readonly onWorkspaceSelect?: (id: string) => void;
   readonly onWorkspaceAdd?: () => void;
-  readonly onAddWorkspaceContent?: (paneId: string) => void;
+  readonly onAddWorkspaceContent?: (paneId: string, layoutOverride?: AndroidWorkspaceState) => void;
   readonly onEditWorkspace?: () => void;
   readonly onWorkspaceClose?: (id: string) => void;
+  readonly onWorkspaceExit?: () => void;
   readonly onWorkspaceAutoRestore?: (enabled: boolean) => void;
   readonly onOpenSettings?: () => void;
   readonly onWorkspacePrepared?: (group: string, control: WorkspaceControl) => void;
@@ -84,8 +101,13 @@ export interface UseTerminalWorkspaceStageProjectionOptions {
   readonly onStreamPlaying?: (sessionId: string, target: RemoteWindowStreamTargetManifest) => void;
   readonly onStreamLaunchIntentConsumed?: (nonce: number) => void;
   readonly onSwitchSession: (sessionId: string) => void;
+  readonly onForceRelaySession?: (sessionId: string) => void;
+  readonly onUseAutoSession?: (sessionId: string) => void;
+  readonly onUseWebSocketSession?: (sessionId: string) => void;
   readonly splitPane: (paneId: string, direction: 'right' | 'down') => void;
   readonly setActivePane: (paneId: string) => void;
+  readonly zoomedPaneId?: string | null;
+  readonly setPaneZoomed?: (paneId: string, zoomed: boolean) => void;
   readonly handleRemoteWindowInputContextChange: (context: RemoteWindowInputContext | null) => void;
   readonly handleRemoteWindowOverlayOpenStateChange: (open: boolean) => void;
   readonly handleRemoteWindowBodySubscriptionSuppressedChange: (suppressed: boolean) => void;
@@ -99,11 +121,15 @@ export function useTerminalWorkspaceStageProjection({
   workspaceTabs,
   workspaceAutoRestore,
   workspaceCandidate,
+  workspaceCandidateGroupIds,
+  workspaceGroupRevisions,
   workspaceHosts,
   workspaceControls,
   visiblePaneEntries,
+  visiblePreviewPaneIds,
   splitVisible,
   viewportWidth,
+  viewportHeight,
   currentMaxSplitCount,
   sessions,
   activeSessionId,
@@ -118,6 +144,7 @@ export function useTerminalWorkspaceStageProjection({
   onAddWorkspaceContent,
   onEditWorkspace,
   onWorkspaceClose,
+  onWorkspaceExit,
   onWorkspaceAutoRestore,
   onOpenSettings,
   onWorkspacePrepared,
@@ -127,22 +154,38 @@ export function useTerminalWorkspaceStageProjection({
   onStreamPlaying,
   onStreamLaunchIntentConsumed,
   onSwitchSession,
+  onForceRelaySession,
+  onUseAutoSession,
+  onUseWebSocketSession,
   splitPane,
   setActivePane,
+  zoomedPaneId = null,
+  setPaneZoomed,
   handleRemoteWindowInputContextChange,
   handleRemoteWindowOverlayOpenStateChange,
   handleRemoteWindowBodySubscriptionSuppressedChange,
   reportStreamSurface,
 }: UseTerminalWorkspaceStageProjectionOptions) {
   const [singleHosts, setSingleHosts] = useState<ReadonlySet<string>>(() => new Set());
-  const composition = workspaceComposition(workspace);
+  const [networkHudOpen, setNetworkHudOpen] = useState<boolean>(() => readSharedNetworkHudOpen());
+  useEffect(() => remoteNetworkHudSignalChannel.subscribe(setNetworkHudOpen), []);
+  const streamSettingsBridge = useWorkspaceStreamSettingsBridge();
+  const composition = workspaceComposition(workspace, workspaceHosts);
   const canvases = useMemo(
     () => new Map(composition.groups.map((group) => [group.id, new Map<string, HTMLCanvasElement>()])),
     [workspaceId, composition.signature],
   );
-  const quad = workspace.quadLayout;
+  const adaptive = useMemo(() => resolveAdaptiveStagePresentation({
+    viewportWidth,
+    viewportHeight,
+    panes: visiblePaneEntries.map((entry) => entry.pane),
+    savedQuadLayout: workspace.quadLayout,
+    savedSplitTree: workspace.splitTree,
+  }), [viewportWidth, viewportHeight, visiblePaneEntries, workspace.quadLayout, workspace.splitTree]);
+  const quad = adaptive.quadLayout;
+  const hasQuadOrTiled = Boolean(quad || adaptive.tiledFromQuad);
   const usePresets = Boolean(
-    quad
+    hasQuadOrTiled
       || composition.groups.length
       || viewportWidth < 1024
       || workspace.panes.every((pane) => !pane.tabs.length),
@@ -161,37 +204,51 @@ export function useTerminalWorkspaceStageProjection({
     }
   };
 
+  const workspaceSettingsItems = (
+    <>
+      {splitVisible && (
+        <button type="button" onClick={() => closePane(workspace.activePaneId)}>
+          关闭当前面板
+        </button>
+      )}
+      {workspaceId && onWorkspaceClose && (
+        <button type="button" onClick={() => onWorkspaceClose(workspaceId)}>
+          关闭当前标签
+        </button>
+      )}
+      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <input
+          type="checkbox"
+          checked={Boolean(workspaceAutoRestore)}
+          onChange={(event) => onWorkspaceAutoRestore?.(event.currentTarget.checked)}
+        />{' '}
+        启动时恢复上次布局
+      </label>
+      <button type="button" onClick={onOpenSettings}>
+        设置和升级
+      </button>
+    </>
+  );
+
   const tabs =
     workspaceTabs && onWorkspaceSelect && onWorkspaceAdd && workspaceId && onAddWorkspaceContent ? (
       <WorkspaceTabStrip
         tabs={workspaceTabs}
         onSelect={onWorkspaceSelect}
         onAdd={onWorkspaceAdd}
+        onClose={onWorkspaceClose}
+        onOpenMore={streamSettingsBridge.hasStreamToolbar ? streamSettingsBridge.onToggleMore : undefined}
+        moreOpen={streamSettingsBridge.moreOpen}
+        networkHudOpen={networkHudOpen}
+        onToggleNetworkHud={() => writeSharedNetworkHudOpen(!networkHudOpen)}
         actions={
           <>
             <button type="button" onClick={onEditWorkspace}>
               分区布局
             </button>
-            {splitVisible && (
-              <button type="button" onClick={() => closePane(workspace.activePaneId)}>
-                关闭当前面板
-              </button>
-            )}
-            {workspaceTabs.length > 1 && (
-              <button type="button" onClick={() => onWorkspaceClose?.(workspaceId)}>
-                关闭当前标签
-              </button>
-            )}
-            <label>
-              <input
-                type="checkbox"
-                checked={Boolean(workspaceAutoRestore)}
-                onChange={(event) => onWorkspaceAutoRestore?.(event.currentTarget.checked)}
-              />{' '}
-              启动时恢复上次布局
-            </label>
-            <button type="button" onClick={onOpenSettings}>
-              设置和升级
+            {workspaceSettingsItems}
+            <button type="button" onClick={() => writeSharedNetworkHudOpen(!networkHudOpen)}>
+              {networkHudOpen ? '隐藏网络浮窗' : '显示网络浮窗'}
             </button>
           </>
         }
@@ -251,17 +308,44 @@ export function useTerminalWorkspaceStageProjection({
             )}
           </div>
         );
-        if (session) return { ...entry, actions };
+        if (session) {
+          const label = session.customName || session.sessionName || session.connectionName || '终端';
+          const promote = hasQuadOrTiled && !focused ? (
+            <button
+              type="button"
+              className="workspace-promote"
+              aria-label={`切换到${label}`}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                setActivePane(pane.id);
+                onSwitchSession(session.id);
+              }}
+            >
+              <span className="workspace-promote-label">{label}</span>
+            </button>
+          ) : null;
+          return {
+            ...entry,
+            actions: promote ? <>{actions}{promote}</> : actions,
+          };
+        }
         const stream = binding && binding.kind !== 'tui' ? binding : null;
+        const streamHostKey = stream ? resolveCanonicalMachineGroupKey(stream.connectionRef, workspaceHosts) : '';
         const group = composition.groups.find((item) =>
           item.members.some((member) => member.paneId === pane.id),
         );
         const previews = group && canvases.get(group.id);
         const grouped = group && group.members.length > 1 && group.primary === pane.id;
         const preview = group && group.primary !== pane.id;
-        const single = stream && singleHosts.has(stream.connectionRef);
+        const overflowStandby = Boolean(hasQuadOrTiled && stream && !group);
+        const single = stream && singleHosts.has(streamHostKey);
         const slot = `${workspaceId}/${group?.id ?? pane.id}`;
-        const mountKey = preview ? `preview-${pane.id}` : (group?.id ?? pane.id);
+        const mountKey = overflowStandby
+          ? `standby-${pane.id}`
+          : preview
+            ? `preview-${pane.id}`
+            : (group?.id ?? pane.id);
         return {
           ...entry,
           actions,
@@ -272,10 +356,14 @@ export function useTerminalWorkspaceStageProjection({
               data-workspace-pane={pane.id}
               data-preview={(quad && !focused) || undefined}
               onPointerDown={(event) => {
-                if (quad && !focused) event.stopPropagation();
+                if ((quad && !focused) || (event.target instanceof Element && event.target.closest('button'))) {
+                  event.stopPropagation();
+                }
               }}
-              onPointerDownCapture={() => {
-                if (!quad && !focused) setActivePane(pane.id);
+              onPointerDownCapture={(event) => {
+                if (!quad && !focused && !(event.target instanceof Element && event.target.closest('button'))) {
+                  setActivePane(pane.id);
+                }
               }}
             >
               {composition.error ? (
@@ -292,7 +380,7 @@ export function useTerminalWorkspaceStageProjection({
                     <small>更新主机可实时预览</small>
                   ) : (
                     <canvas
-                      key={JSON.stringify([stream.connectionRef, stream.targetRef])}
+                      key={JSON.stringify([streamHostKey, stream.targetRef])}
                       ref={(canvas) => {
                         if (!previews) return;
                         if (canvas) previews.set(stream.targetRef, canvas);
@@ -302,6 +390,19 @@ export function useTerminalWorkspaceStageProjection({
                   )}
                   <span>{stream.title || stream.targetRef}</span>
                 </button>
+              ) : overflowStandby && stream ? (
+                <button
+                  type="button"
+                  className="workspace-preview"
+                  data-overflow-standby="true"
+                  onClick={() => setActivePane(pane.id)}
+                  aria-label={`切换到${stream.title || stream.targetRef}`}
+                >
+                  <span>{stream.title || stream.targetRef}</span>
+                  <small>点击切换</small>
+                </button>
+              ) : stream && workspaceCandidate && workspaceCandidateGroupIds && group && !workspaceCandidateGroupIds.has(group.id) ? (
+                <div data-candidate-reused={group.id} />
               ) : stream ? (
                 <WorkspaceStreamPane
                   key={JSON.stringify([
@@ -311,15 +412,16 @@ export function useTerminalWorkspaceStageProjection({
                           (item) => workspace.panes.find((p) => p.id === item.paneId)?.activeTabId,
                         )
                       : pane.activeTabId,
+                    workspaceGroupRevisions?.[group?.id ?? pane.id] ?? '',
                   ])}
                   onSingleWindowMode={
                     grouped
                       ? (active) =>
                           setSingleHosts((previous) => {
-                            if (previous.has(stream.connectionRef) === active) return previous;
+                            if (previous.has(streamHostKey) === active) return previous;
                             const next = new Set(previous);
-                            if (active) next.add(stream.connectionRef);
-                            else next.delete(stream.connectionRef);
+                            if (active) next.add(streamHostKey);
+                            else next.delete(streamHostKey);
                             return next;
                           })
                       : undefined
@@ -358,9 +460,29 @@ export function useTerminalWorkspaceStageProjection({
                   select={select}
                   overlay={{
                     ...sharedRemoteWindowSlotProps,
+                    onChangeHostOrTarget: onAddWorkspaceContent ? select : undefined,
+                    workspaceMenuActions: workspaceSettingsItems,
+                    networkRouteControls: (() => {
+                      const host = resolveWorkspaceHostByConnectionRef(workspaceHosts ?? [], stream.connectionRef);
+                      const ctrl = (host && workspaceControls?.find((item) => sessionSemanticOwnersMatch(host, item)))
+                        || workspaceControls?.find((item) => item.id === stream.connectionRef)
+                        || undefined;
+                      if (!ctrl) return sharedRemoteWindowSlotProps.networkRouteControls;
+                      return {
+                        resolvedPath: ctrl.resolvedPath,
+                        onUseAuto: onUseAutoSession ? () => onUseAutoSession(ctrl.id) : undefined,
+                        onForceRelay: onForceRelaySession ? () => onForceRelaySession(ctrl.id) : undefined,
+                        onUseWebSocket: onUseWebSocketSession ? () => onUseWebSocketSession(ctrl.id) : undefined,
+                      };
+                    })(),
                     workspaceFocused: focused,
+                    workspacePreviewVisible: focused || !quad || (visiblePreviewPaneIds ? visiblePreviewPaneIds.has(pane.id) : true),
                     workspaceSplit: splitVisible,
                     workspaceQuad: Boolean(quad && splitVisible),
+                    workspacePaneZoomed: Boolean(zoomedPaneId && zoomedPaneId === pane.id),
+                    onSetWorkspacePaneZoomed: splitVisible && focused && setPaneZoomed
+                      ? (zoomed: boolean) => setPaneZoomed(pane.id, zoomed)
+                      : undefined,
                     workspaceAtlasPreviews: grouped ? previews : undefined,
                     workspaceAtlasSelect: grouped
                       ? (id: string) => {
@@ -385,7 +507,7 @@ export function useTerminalWorkspaceStageProjection({
                       }
                       onStreamPlaying?.(sessionId, target);
                     },
-                    onExplicitClose: () => closePane(pane.id),
+                    onExplicitClose: onWorkspaceExit,
                     onInputContextChange: focused ? handleRemoteWindowInputContextChange : undefined,
                     onPipSurfaceChange: focused ? reportStreamSurface : undefined,
                     onOpenStateChange: focused ? handleRemoteWindowOverlayOpenStateChange : undefined,
@@ -407,7 +529,7 @@ export function useTerminalWorkspaceStageProjection({
                   </button>
                 </div>
               )}
-              {quad && stream && !focused && !preview && !composition.error && (
+              {hasQuadOrTiled && stream && !focused && !preview && !composition.error && (
                 <button
                   type="button"
                   className="workspace-promote"
@@ -423,10 +545,35 @@ export function useTerminalWorkspaceStageProjection({
         };
       });
 
+  const onPreviewRailAdd = onWorkspaceLayoutChange
+    ? (edge: 'start' | 'end') => {
+        if (workspace.panes.length >= 16) return;
+        const previewPanes = workspace.panes.filter((pane) => pane.id !== workspace.activePaneId);
+        const edgePane = edge === 'start' ? previewPanes[0] : previewPanes[previewPanes.length - 1];
+        if (edgePane && edgePane.tabs.length === 0) return;
+        const newPaneId = generateWorkspaceId('pane');
+        const emptyPane: AndroidWorkspacePane = { id: newPaneId, size: 1, activeTabId: '', tabs: [] };
+        const panes = edge === 'start' ? [emptyPane, ...workspace.panes] : [...workspace.panes, emptyPane];
+        const nextLayout = reconcileWorkspaceSplitTree({ ...workspace, panes });
+        onWorkspaceLayoutChange(nextLayout);
+      }
+    : undefined;
+
+  const onPreviewRailReorder = onWorkspaceLayoutChange
+    ? (fromPaneId: string, toPaneId: string) => {
+        const panes = reorderArrayItemById(workspace.panes, fromPaneId, toPaneId);
+        onWorkspaceLayoutChange(reconcileWorkspaceSplitTree({ ...workspace, panes }));
+      }
+    : undefined;
+
   return {
     quad,
+    splitTree: adaptive.splitTree,
+    panePlatform: adaptive.platform,
     tabs,
     stageEntries,
+    onPreviewRailAdd,
+    onPreviewRailReorder,
   };
 }
 

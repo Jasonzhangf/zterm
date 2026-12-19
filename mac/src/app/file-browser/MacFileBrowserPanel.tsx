@@ -142,7 +142,7 @@ export function MacFileBrowserPanel({
       return;
     }
     if (fsApi?.getDownloadDir) {
-      void fsApi.getDownloadDir().then((dir) => {
+      void Promise.resolve(fsApi.getDownloadDir()).then((dir) => {
         if (dir) void openDirectory(dir);
       }).catch(() => {});
       return;

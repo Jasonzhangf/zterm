@@ -44,10 +44,14 @@ it('edits fixed slots without switching the active window or applying prematurel
   expect(handlers.onCancel).toHaveBeenCalledOnce();
 });
 
-it('makes the single slot retained on apply explicit when multiple entries are assigned', () => {
+it('shows only a single slot card in single-screen mode and retains single-slot apply note when multiple entries are assigned', () => {
   const handlers = props();
   const single = { ...draft, quadLayout: undefined, activePaneId: 'four' };
   render(<WorkspaceLayoutEditor {...handlers} layout={single} />);
+  expect(screen.getAllByRole('article')).toHaveLength(1);
+  expect(screen.getByRole('article', { name: '第 4 格' })).toBeTruthy();
+  expect(screen.queryByRole('article', { name: '第 1 格' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /设为主位/ })).toBeNull();
   expect(screen.getByRole('status').textContent).toMatch(/已选择 2 项.*左大右三.*上三下大/);
   fireEvent.click(button('上三下大'));
   expect(handlers.onChange).toHaveBeenCalledWith({ ...single, quadLayout: 'bottom' });
@@ -98,4 +102,52 @@ it('applies the original saved layout by name in one tap and blocks re-entry dur
   view.rerender(<WorkspaceLayoutEditor {...handlers} phase="pending" />);
   fireEvent.click(button('单窗'));
   expect(handlers.onLoad).toHaveBeenCalledOnce();
+});
+
+it('exposes Back, Choose Host, and Exit actions in the layout header without altering saved slots', () => {
+  const handlers = { ...props(), onBack: vi.fn(), onExit: vi.fn() };
+  render(<WorkspaceLayoutEditor {...handlers} />);
+  fireEvent.click(screen.getByTestId('workspace-layout-choose-host'));
+  expect(handlers.onChoose).toHaveBeenCalledWith(draft.activePaneId);
+  fireEvent.click(button('返回上一级'));
+  expect(handlers.onBack).toHaveBeenCalledOnce();
+  fireEvent.click(button('退出布局'));
+  expect(handlers.onExit).toHaveBeenCalledOnce();
+});
+
+it('shows pre-stream merge checkboxes only when multiple eligible app slots share a host and toggles solo isolation before apply', () => {
+  const handlers = props();
+  // Single app slot + TUI slot -> no merge checkbox shown
+  const { rerender } = render(<WorkspaceLayoutEditor {...handlers} />);
+  expect(screen.queryByTestId('workspace-slot-merge-toggle-1')).toBeNull();
+  expect(screen.queryByTestId('workspace-slot-merge-toggle-4')).toBeNull();
+
+  // Two apps on same host + display + TUI -> merge checkbox appears ONLY on the 2 app slots
+  const twoAppsLayout = {
+    activePaneId: 'a',
+    quadLayout: 'bottom' as const,
+    panes: [
+      { id: 'a', size: 0.25, activeTabId: 't1', tabs: [{ id: 't1', sessionId: 's1', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app-window:1:10', title: 'Editor', streamIsolation: 'solo' as const } }] },
+      { id: 'b', size: 0.25, activeTabId: 't2', tabs: [{ id: 't2', sessionId: 's2', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app-window:2:20', title: 'Browser' } }] },
+      { id: 'c', size: 0.25, activeTabId: 't3', tabs: [{ id: 't3', sessionId: 's3', content: { kind: 'stream' as const, connectionRef: 'Mac', targetRef: 'app-window:0:display:1', title: 'Display' } }] },
+      fourth,
+    ],
+  };
+  rerender(<WorkspaceLayoutEditor {...handlers} layout={twoAppsLayout} />);
+
+  const slot1Toggle = screen.getByRole('checkbox', { name: '第 1 格合并一起串流' }) as HTMLInputElement;
+  const slot2Toggle = screen.getByRole('checkbox', { name: '第 2 格合并一起串流' }) as HTMLInputElement;
+  expect(slot1Toggle.checked).toBe(false);
+  expect(slot2Toggle.checked).toBe(true);
+  expect(screen.queryByTestId('workspace-slot-merge-toggle-3')).toBeNull();
+  expect(screen.queryByTestId('workspace-slot-merge-toggle-4')).toBeNull();
+
+  fireEvent.click(slot1Toggle);
+  expect(handlers.onApply).not.toHaveBeenCalled();
+  const checkedLayout = handlers.onChange.mock.calls.at(-1)![0];
+  expect(checkedLayout.panes[0]!.tabs[0]!.content).not.toHaveProperty('streamIsolation');
+
+  fireEvent.click(slot2Toggle);
+  const uncheckedLayout = handlers.onChange.mock.calls.at(-1)![0];
+  expect(uncheckedLayout.panes[1]!.tabs[0]!.content.streamIsolation).toBe('solo');
 });

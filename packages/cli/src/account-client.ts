@@ -17,6 +17,10 @@ import {
   type SyncedSlotBinding,
 } from '../../shared/src/connection/cli-slot-config.js';
 import {
+  parseAccountFileHubConfig,
+  type AccountFileHubConfig,
+} from '../../shared/src/operators/file-hub-chips.js';
+import {
   CLI_ACCOUNT_HTTP_RESPONSE_GATE_CHIPS,
   CLI_ACCOUNT_HTTP_RESPONSE_GATE_TABLE,
   CLI_ACCOUNT_RELAY_URL_VALIDATE_CHIPS,
@@ -838,5 +842,65 @@ function validateTurn(value: unknown, stage: AccountClientStage): RelayTurnConfi
 function requireSameAccountUser(directoryUserId: string, authenticatedUserId: string, stage: AccountClientStage) {
   if (directoryUserId !== authenticatedUserId) {
     throw responseInvalidError(stage, '目录账号与认证账号不一致。');
+  }
+}
+
+export async function readRemoteFileHubConfig(
+  auth: AuthSession,
+  signal: AbortSignal,
+  fetchImpl: AccountClientFetch = globalThis.fetch,
+): Promise<AccountFileHubConfig | null> {
+  if (typeof fetchImpl !== 'function') return null;
+  const base = auth.relayBaseUrl.trim().replace(/\/+$/, '');
+  const token = auth.accessToken.trim();
+  if (!base || !token) return null;
+  try {
+    const response = await fetchImpl(`${base}/api/file-hub/config`, {
+      method: 'GET',
+      headers: {
+        accept: 'application/json',
+        authorization: `Bearer ${token}`,
+      },
+      signal,
+    });
+    if (!response.ok) return null;
+    const payload = (await response.json()) as { ok?: unknown; config?: unknown };
+    if (payload?.ok !== true || !payload.config) return null;
+    return parseAccountFileHubConfig(payload.config);
+  } catch {
+    return null;
+  }
+}
+
+export async function writeRemoteFileHubConfig(
+  auth: AuthSession,
+  config: AccountFileHubConfig,
+  signal: AbortSignal,
+  fetchImpl: AccountClientFetch = globalThis.fetch,
+): Promise<{ synced: boolean; config: AccountFileHubConfig }> {
+  const normalized = parseAccountFileHubConfig(config);
+  if (typeof fetchImpl !== 'function') return { synced: false, config: normalized };
+  const base = auth.relayBaseUrl.trim().replace(/\/+$/, '');
+  const token = auth.accessToken.trim();
+  if (!base || !token) return { synced: false, config: normalized };
+  try {
+    const response = await fetchImpl(`${base}/api/file-hub/config`, {
+      method: 'PUT',
+      headers: {
+        accept: 'application/json',
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(normalized),
+      signal,
+    });
+    if (!response.ok) return { synced: false, config: normalized };
+    const payload = (await response.json()) as { ok?: unknown; config?: unknown };
+    if (payload?.ok === true && payload.config) {
+      return { synced: true, config: parseAccountFileHubConfig(payload.config) };
+    }
+    return { synced: true, config: normalized };
+  } catch {
+    return { synced: false, config: normalized };
   }
 }

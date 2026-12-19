@@ -3,12 +3,15 @@ import {
   chip,
   decideRow,
   encoderBudgetConflictSignalChannel,
+  resolveWorkspaceAtlasGrid,
   type CompositeChip,
   type RpcTransactionSpec,
 } from '@zterm/shared';
 import type {
   RemoteWindowBrowserUserAgentResultPayload,
   RemoteWindowCloseResultPayload,
+  RemoteWindowUnlockResponsePayload,
+  RemoteWindowUnlockStatusResponsePayload,
   RemoteWindowInputDeliveryControl,
   RemoteWindowInputEventPayload,
   RemoteWindowStreamCleanupResult,
@@ -49,7 +52,9 @@ export type RemoteWindowRpcKind =
   | 'stream-close'
   | 'stream-quality'
   | 'workspace-focus'
-  | 'browser-user-agent';
+  | 'browser-user-agent'
+  | 'unlock-status'
+  | 'unlock-host';
 
 export interface RemoteWindowRpcMetaMap {
   'clipboard-text': { sessionId: string; ws: BridgeTransportSocket };
@@ -72,6 +77,8 @@ export interface RemoteWindowRpcMetaMap {
     revision: number;
   };
   'browser-user-agent': { sessionId: string };
+  'unlock-status': { sessionId: string; ws: BridgeTransportSocket };
+  'unlock-host': { sessionId: string; ws: BridgeTransportSocket };
 }
 
 export interface RemoteWindowRpcResultMap {
@@ -83,7 +90,11 @@ export interface RemoteWindowRpcResultMap {
   'stream-close': RemoteWindowCloseResultPayload;
   'stream-quality': RemoteWindowStreamQualityResultPayload;
   'browser-user-agent': RemoteWindowBrowserUserAgentResultPayload;
+  'unlock-status': RemoteWindowUnlockStatusResponsePayload;
+  'unlock-host': RemoteWindowUnlockResponsePayload;
 }
+
+export const REMOTE_WINDOW_WORKSPACE_FOCUS_TIMEOUT_MESSAGE = '主机未确认窗口焦点，请重新选择窗口';
 
 export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
   [K in RemoteWindowRpcKind]: RpcTransactionSpec<
@@ -105,7 +116,7 @@ export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
   {
     kind: 'workspace-focus',
     defaultTimeoutMs: 5000,
-    timeoutMessage: '主机未确认窗口焦点，请重新选择窗口',
+    timeoutMessage: REMOTE_WINDOW_WORKSPACE_FOCUS_TIMEOUT_MESSAGE,
     matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
   },
   {
@@ -147,6 +158,16 @@ export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
     defaultTimeoutMs: REMOTE_WINDOW_STREAM_QUALITY_REQUEST_TIMEOUT_MS,
     timeoutMessage: 'Browser user-agent request timed out',
   },
+  {
+    kind: 'unlock-status',
+    defaultTimeoutMs: 10_000,
+    timeoutMessage: '读取 Windows 锁屏状态超时',
+  },
+  {
+    kind: 'unlock-host',
+    defaultTimeoutMs: 25_000,
+    timeoutMessage: 'Windows 远程解锁超时',
+  },
 ];
 
 export function projectRemoteWindowCleanupResult(
@@ -180,10 +201,26 @@ export function buildRemoteWindowError(payload: RemoteWindowStreamErrorPayload) 
   const message = payload.message || payload.code || 'remote window request failed';
   const error = new Error(message) as Error & {
     failureStage?: RemoteWindowStreamErrorPayload['failureStage'];
+    unlockSupported?: boolean;
+    hasSavedCredential?: boolean;
+    autoUnlockEnabled?: boolean;
+    username?: string;
   };
   error.name = payload.code || 'remote_window_error';
   if (payload.failureStage) {
     error.failureStage = payload.failureStage;
+  }
+  if (typeof payload.unlockSupported === 'boolean') {
+    error.unlockSupported = payload.unlockSupported;
+  }
+  if (typeof payload.hasSavedCredential === 'boolean') {
+    error.hasSavedCredential = payload.hasSavedCredential;
+  }
+  if (typeof payload.autoUnlockEnabled === 'boolean') {
+    error.autoUnlockEnabled = payload.autoUnlockEnabled;
+  }
+  if (typeof payload.username === 'string') {
+    error.username = payload.username;
   }
   return error;
 }
@@ -269,7 +306,9 @@ export const REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS: CompositeChip<
       (ctx, input) => {
         const event = input.payload.event;
         const isContinuous =
-          event.kind === 'scroll' || (event.kind === 'pointer' && event.phase === 'move');
+          event.kind === 'scroll'
+          || (event.kind === 'pointer' && event.phase === 'move')
+          || (event.kind === 'gamepad' && event.connected);
         const sampledAtMs = input.payload.sampledAtMs ?? input.nowMs;
         const basePayload: RemoteWindowInputEventPayload = {
           ...input.payload,
@@ -299,6 +338,7 @@ export const REMOTE_WINDOW_INPUT_ENQUEUE_CHIPS: CompositeChip<
           input.payload.targetId,
           input.payload.layoutGeneration ?? '',
           event.kind,
+          ...(event.kind === 'gamepad' ? [String(event.padIndex)] : []),
         ].join('|');
         const canCoalesceScroll = Boolean(
           isContinuous
@@ -653,6 +693,14 @@ export interface WorkspaceAtlasVerifyChipOutput {
   readonly errorMessage: string | null;
 }
 
+export interface RemoteWindowWorkspaceAtlasVerifyChipContext {
+  readonly verifyTable: readonly WorkspaceAtlasVerificationRow[];
+}
+
+export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_DEFAULT_CONTEXT: RemoteWindowWorkspaceAtlasVerifyChipContext = {
+  verifyTable: REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE,
+};
+
 export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS: CompositeChip<
   typeof REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE,
   WorkspaceAtlasVerifyChipInput,
@@ -691,15 +739,19 @@ export const REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS: CompositeChip<
         const positions = input.workspaceAtlasSlots;
         const layout = 'tiledLayout' in reply ? reply.tiledLayout : undefined;
         const confirmed = 'workspaceAtlasSlots' in reply ? reply.workspaceAtlasSlots : undefined;
+        const expectedGrid = positions && positions.length > 0
+          ? resolveWorkspaceAtlasGrid(Math.max(...positions))
+          : null;
         const atlasTopologyMatches =
           !input.workspaceAtlas
           || Boolean(
             requested
             && positions
             && layout
+            && expectedGrid
             && Array.isArray(confirmed)
-            && layout.cols === 2
-            && layout.rows === 2
+            && layout.cols === expectedGrid.cols
+            && layout.rows === expectedGrid.rows
             && Array.isArray(layout.slots)
             && layout.slots.length === requested.length
             && confirmed.length === requested.length
@@ -804,6 +856,14 @@ export const REMOTE_WINDOW_QUALITY_SETTLE_TABLE: readonly RemoteWindowQualitySet
     isDegradedUnknownBitrate: false,
     outcome: 'reject-quality-error',
   },]);
+
+export interface RemoteWindowQualitySettleChipContext {
+  readonly settleTable: readonly RemoteWindowQualitySettleRow[];
+}
+
+export const REMOTE_WINDOW_QUALITY_SETTLE_DEFAULT_CONTEXT: RemoteWindowQualitySettleChipContext = {
+  settleTable: REMOTE_WINDOW_QUALITY_SETTLE_TABLE,
+};
 
 export const REMOTE_WINDOW_QUALITY_SETTLE_CHIPS: CompositeChip<
   typeof REMOTE_WINDOW_QUALITY_SETTLE_TABLE,

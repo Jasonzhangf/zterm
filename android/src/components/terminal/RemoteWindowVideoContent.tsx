@@ -2,9 +2,13 @@ import { useRef, type CSSProperties, type RefObject, type SyntheticEvent } from 
 import type { VideoRenderPipelineMemory } from '@zterm/shared';
 import ztermRemoteWindowLogoUrl from '../../../../assets/logo_engraved.png';
 import { foldRemoteWindowVideoRenderSnapshot } from '../../lib/remote-window-overlay-runtime';
-import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
+import type { RemoteWindowStreamTargetManifest, RemoteWindowUnlockRequestPayload } from '../../lib/types';
 import { formatRemoteWindowStageLabel, formatTargetSubtitle } from './remote-window-overlay-helpers';
 import { styles } from './remote-window-overlay-styles';
+import {
+  RemoteWindowHostUnlockCard,
+  type RemoteWindowHostUnlockState,
+} from './RemoteWindowHostUnlockCard';
 
 // Keep local recovery actions out of the remote video surface's input handlers.
 const stopSurfaceInput = (event: SyntheticEvent) => event.stopPropagation();
@@ -19,6 +23,9 @@ export interface RemoteWindowVideoContentProps {
   streamStatus: string;
   streamErrorMessage?: string | null;
   reconnectStatusText?: string | null;
+  hostUnlockPrompt?: RemoteWindowHostUnlockState | null;
+  onSubmitHostUnlock?: (request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>) => void;
+  onClearSavedHostUnlock?: () => void;
   frozenFrameAvailable?: boolean;
   silentRetryActive?: boolean;
   onRetryStream?: () => void;
@@ -43,6 +50,9 @@ export function RemoteWindowVideoContent({
   streamStatus,
   streamErrorMessage,
   reconnectStatusText,
+  hostUnlockPrompt,
+  onSubmitHostUnlock,
+  onClearSavedHostUnlock,
   frozenFrameAvailable = false,
   silentRetryActive = false,
   onRetryStream,
@@ -187,10 +197,12 @@ export function RemoteWindowVideoContent({
             objectFit: 'contain',
             objectPosition: '50% 50%',
             // A WebView can decode both layers but only composite one of them.
-            // Never expose an uncropped atlas underneath the selected window.
+            // Never expose an uncropped atlas underneath the selected window,
+            // and hide the underlying decoder surface from Android's compositor
+            // while composite canvases render the active frame.
             opacity: renderVisibility.showLiveVideo && !compositeSource ? 1 : 0,
             transition: 'none',
-            visibility: 'visible',
+            visibility: compositeSource && renderVisibility.showLiveVideo ? 'hidden' : 'visible',
           }}
         />
         <video
@@ -224,6 +236,13 @@ export function RemoteWindowVideoContent({
         {wallpaper}
         <div style={styles.videoStatus}>{reconnectStatusText || formatRemoteWindowStageLabel(streamStatus)}</div>
         <div style={styles.videoMeta}>{streamErrorMessage || 'remote window stream failed'}</div>
+        {hostUnlockPrompt && onSubmitHostUnlock ? (
+          <RemoteWindowHostUnlockCard
+            prompt={hostUnlockPrompt}
+            onSubmit={onSubmitHostUnlock}
+            onClearSaved={onClearSavedHostUnlock}
+          />
+        ) : null}
         {onTakeoverStream ? <button type="button" className="stream-action" data-testid="remote-window-takeover-stream" onClick={onTakeoverStream} style={{ position: 'relative', zIndex: 3 }}>接管一次</button> : null}
         {onRetryStream && !silentRetryActive ? (
           <button

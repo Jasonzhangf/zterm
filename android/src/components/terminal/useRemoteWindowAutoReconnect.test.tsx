@@ -155,11 +155,11 @@ it('stops automatic retry after the configured bounded attempts', () => {
     receiverAttached: false, videoHasPlayed: false, onRetryTarget: retry,
   }));
 
-  for (const delay of [100, 500, 1500, 3000, 5000, 120_000]) {
+  for (const delay of [100, 500, 1500, 3000, 5000, 8000, 10_000, 10_000, 120_000]) {
     act(() => vi.advanceTimersByTime(delay));
   }
 
-  expect(retry).toHaveBeenCalledTimes(5);
+  expect(retry).toHaveBeenCalledTimes(8);
 });
 
 it('projects exhausted automatic retries as a manual recovery state', () => {
@@ -174,11 +174,11 @@ it('projects exhausted automatic retries as a manual recovery state', () => {
     receiverAttached: false, videoHasPlayed: false, onRetryTarget: retry,
   }));
 
-  for (const delay of [100, 500, 1500, 3000, 5000]) {
+  for (const delay of [100, 500, 1500, 3000, 5000, 8000, 10_000, 10_000]) {
     act(() => vi.advanceTimersByTime(delay));
   }
 
-  expect(retry).toHaveBeenCalledTimes(5);
+  expect(retry).toHaveBeenCalledTimes(8);
   expect(result.current.silentRetryActive).toBe(false);
   expect(result.current.reconnectStatusText).toBe('自动重连已停止，可手动重试');
 });
@@ -226,10 +226,10 @@ it('keeps the retry budget across an asynchronous starting to error cycle', () =
     videoHasPlayed: false, onRetryTarget: retry,
   }), { initialProps: { streamStatus: 'error' } });
 
-  act(() => vi.advanceTimersByTime(100));
+  act(() => vi.advanceTimersByTime(80));
   rerender({ streamStatus: 'starting' });
   rerender({ streamStatus: 'error' });
-  act(() => vi.advanceTimersByTime(499));
+  act(() => vi.advanceTimersByTime(249));
   expect(retry).toHaveBeenCalledTimes(1);
   act(() => vi.advanceTimersByTime(1));
   expect(retry).toHaveBeenCalledTimes(2);
@@ -296,4 +296,126 @@ it('keeps the scheduled error retry when the parent supplies a new inline retry 
   act(() => vi.advanceTimersByTime(50));
 
   expect(retry).toHaveBeenCalledTimes(1);
+});
+
+it('probes active stream liveness 350ms after network change and rebuilds if stalled', async () => {
+  vi.useFakeTimers();
+  const retry = vi.fn();
+  const probeLiveness = vi.fn(async () => false);
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'streaming', streamId: 'live-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  renderHook(() => useRemoteWindowAutoReconnect({
+    state,
+    activeSessionId: 'session',
+    onProbeActiveStreamLiveness: probeLiveness,
+    onRetryTarget: retry,
+  }));
+
+  act(() => {
+    window.dispatchEvent(new Event('online'));
+  });
+  expect(probeLiveness).not.toHaveBeenCalled();
+  await act(async () => {
+    vi.advanceTimersByTime(350);
+    await Promise.resolve();
+  });
+  expect(probeLiveness).toHaveBeenCalledTimes(1);
+  expect(retry).toHaveBeenCalledWith(
+    { streamTargetId: 'editor' },
+    [],
+    expect.objectContaining({ iceTransportPolicy: 'all', ephemeralSmoothFallback: false }),
+  );
+});
+
+it('keeps streaming in FALLBACK_RELAY across 30s when media is not stalled', () => {
+  vi.useFakeTimers();
+  const retry = vi.fn();
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'streaming', streamId: 'relay-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  renderHook(() => useRemoteWindowAutoReconnect({
+    state,
+    activeSessionId: 'session',
+    activeRoutePathLabel: 'Relay (TURN)',
+    onRetryTarget: retry,
+  }));
+
+  act(() => {
+    vi.advanceTimersByTime(30_000);
+  });
+  expect(retry).not.toHaveBeenCalled();
+});
+
+it('recovers a previously played failed stream immediately on foreground resume', () => {
+  const retry = vi.fn();
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'error', streamId: 'failed-after-play', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  const { rerender } = renderHook((appForegroundActive: boolean) => useRemoteWindowAutoReconnect({
+    state, activeSessionId: 'session', appForegroundActive, sessionTransportReady: true,
+    receiverAttached: true, videoHasPlayed: true, onRetryTarget: retry,
+  }), { initialProps: false });
+
+  rerender(true);
+  expect(retry).toHaveBeenCalledTimes(1);
+});
+
+it('probes active stream liveness 150ms after foreground resume and recovers stalled streams', async () => {
+  vi.useFakeTimers();
+  const retry = vi.fn();
+  const probeLiveness = vi.fn(async () => false);
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'streaming', streamId: 'live-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  const { rerender } = renderHook((appForegroundActive: boolean) => useRemoteWindowAutoReconnect({
+    state, activeSessionId: 'session', appForegroundActive,
+    onProbeActiveStreamLiveness: probeLiveness, onRetryTarget: retry,
+  }), { initialProps: false });
+
+  rerender(true);
+  expect(probeLiveness).not.toHaveBeenCalled();
+  await act(async () => {
+    vi.advanceTimersByTime(149);
+    await Promise.resolve();
+  });
+  expect(probeLiveness).not.toHaveBeenCalled();
+  await act(async () => {
+    vi.advanceTimersByTime(1);
+    await Promise.resolve();
+  });
+  expect(probeLiveness).toHaveBeenCalledTimes(1);
+  expect(retry).toHaveBeenCalledWith(
+    { streamTargetId: 'editor' },
+    [],
+    expect.objectContaining({ iceTransportPolicy: 'all', ephemeralSmoothFallback: false }),
+  );
+});
+
+it('does not restart a live stream when 800ms foreground resume liveness probe passes', async () => {
+  vi.useFakeTimers();
+  const retry = vi.fn();
+  const probeLiveness = vi.fn(async () => true);
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'streaming', streamId: 'live-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  renderHook(() => useRemoteWindowAutoReconnect({
+    state, activeSessionId: 'session',
+    onProbeActiveStreamLiveness: probeLiveness, onRetryTarget: retry,
+  }));
+
+  act(() => {
+    window.ZTermNativeLifecycle?.notifyForegroundResume();
+  });
+  await act(async () => {
+    vi.advanceTimersByTime(800);
+    await Promise.resolve();
+  });
+  expect(probeLiveness).toHaveBeenCalledTimes(1);
+  expect(retry).not.toHaveBeenCalled();
 });

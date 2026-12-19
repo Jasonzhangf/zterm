@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { decideRow } from '@zterm/shared';
-import type { AndroidWorkspacePane, AndroidWorkspaceState } from '../lib/types';
+import type { AndroidWorkspacePane, AndroidWorkspaceState, Host } from '../lib/types';
+import { resolveCanonicalMachineGroupKey } from '../lib/workspace-composition';
 import { closeQuadPane } from '../lib/workspace-split-tree';
 import { workspaceBackAction, workspacePrimaryAllowed } from '../hooks/useWorkspaceEditor';
 import { WorkspaceLayoutLibrary } from './WorkspaceLayoutLibrary';
@@ -11,6 +12,8 @@ interface Props {
   onChange: (layout: AndroidWorkspaceState) => void;
   onChoose: (paneId: string) => void;
   onCancel: () => void;
+  onBack?: () => void;
+  onExit?: () => void;
   onApply: () => void;
   onLoad: (layout: AndroidWorkspaceState) => void;
   picker?: ReactNode;
@@ -19,6 +22,9 @@ interface Props {
   notice?: string;
   error?: string;
   hostName?: (connectionRef: string) => string | undefined;
+  hosts?: readonly Host[];
+  relayBaseUrl?: string;
+  relayAccessToken?: string;
 }
 
 // @table:ui object=WorkspaceLayoutEditor kind=display_options module=WorkspaceLayoutEditor
@@ -42,6 +48,50 @@ const APPLY_ROWS = [
   { quad: false, multiple: true, note: '已选择 {count} 项。要同时显示，请选择“左大右三”或“上三下大”。', label: '仅应用第 {slot} 格' },
 ] as const;
 
+// @table:decisions object=SyncedWindowGroupSync module=workspace_layout_editor
+const SLOT_MERGE_TOGGLE_ROWS = [
+  { eligible: false, sameHostMultiple: null, showToggle: false },
+  { eligible: true, sameHostMultiple: false, showToggle: false },
+  { eligible: true, sameHostMultiple: true, showToggle: true },
+] as const;
+
+// @table:decisions object=SyncedWindowGroupSync module=workspace_layout_editor
+const VISIBLE_SLOTS_POLICY = [
+  { quad: true, mode: 'all' as const },
+  { quad: false, mode: 'single' as const },
+] as const;
+
+function getMergeEligibleStreamContent(pane: AndroidWorkspacePane) {
+  const content = pane.tabs.find(item => item.id === pane.activeTabId)?.content;
+  if (!content || (content.kind !== 'stream' && content.kind !== 'host-browser')) return null;
+  if (/^(?:app-window:0:display:|display:)/.test(content.targetRef)) return null;
+  return content;
+}
+
+function toggleSlotMergeIsolation(
+  layout: AndroidWorkspaceState,
+  paneId: string,
+  merged: boolean,
+): AndroidWorkspaceState {
+  return {
+    ...layout,
+    panes: layout.panes.map((pane) => {
+      if (pane.id !== paneId) return pane;
+      const nextTabs = pane.tabs.map((tab) => {
+        if (tab.id !== pane.activeTabId || !tab.content || tab.content.kind === 'tui') return tab;
+        const nextContent = { ...tab.content };
+        if (merged) {
+          delete nextContent.streamIsolation;
+        } else {
+          nextContent.streamIsolation = 'solo';
+        }
+        return { ...tab, content: nextContent };
+      });
+      return { ...pane, tabs: nextTabs };
+    }),
+  };
+}
+
 function describePane(pane: AndroidWorkspacePane, hostName: Props['hostName']) {
   const tab = pane.tabs.find(item => item.id === pane.activeTabId);
   if (!tab) return null;
@@ -54,36 +104,63 @@ function describePane(pane: AndroidWorkspacePane, hostName: Props['hostName']) {
   return { title, subtitle: [host, type].filter(Boolean).join(' · ') };
 }
 
-export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, onApply, onLoad, picker,
-  editingPaneId, phase, notice, error, hostName }: Props) {
+export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, onBack, onExit, onApply, onLoad, picker,
+  editingPaneId, phase, notice, error, hostName, hosts, relayBaseUrl, relayAccessToken }: Props) {
   const back = phase && workspaceBackAction(phase);
   const busy = Boolean(phase);
   const allowed = workspacePrimaryAllowed(layout);
-  const slots = layout.panes.map((pane, index) => ({
-    pane, number: index + 1, details: describePane(pane, hostName), main: pane.id === layout.activePaneId,
-  }));
+  const slots = layout.panes.map((pane, index) => {
+    const mergeContent = getMergeEligibleStreamContent(pane);
+    const machineKey = mergeContent ? resolveCanonicalMachineGroupKey(mergeContent.connectionRef, hosts) : null;
+    return {
+      pane,
+      number: index + 1,
+      details: describePane(pane, hostName),
+      main: pane.id === layout.activePaneId,
+      mergeContent,
+      machineKey,
+    };
+  });
+  const machineEligibleCounts = new Map<string, number>();
+  for (const slot of slots) {
+    if (!slot.machineKey) continue;
+    machineEligibleCounts.set(slot.machineKey, (machineEligibleCounts.get(slot.machineKey) ?? 0) + 1);
+  }
   const editing = slots.find(slot => slot.pane.id === editingPaneId);
   const primary = slots.find(slot => slot.main);
   const count = slots.filter(slot => slot.details).length;
-  const apply = decideRow(APPLY_ROWS, row => row.quad === (layout.quadLayout !== undefined)
+  const isQuad = layout.quadLayout !== undefined;
+  const slotVisibility = decideRow(VISIBLE_SLOTS_POLICY, row => row.quad === isQuad);
+  const visibleSlots = slotVisibility.mode === 'single' ? [primary ?? slots[0]].filter(Boolean) : slots;
+  const isSingle = slotVisibility.mode === 'single';
+  const apply = decideRow(APPLY_ROWS, row => row.quad === isQuad
     && (row.multiple === null || row.multiple === (count > 1)));
   const format = (text: string) => text.replace('{slot}', String(primary?.number)).replace('{count}', String(count));
   return <section className="workspace-layout-editor" data-testid="workspace-layout-editor"
     role="dialog" aria-modal="true" aria-label="分区布局" aria-busy={busy}>
+    <header className="wle-heading">
+      {onBack && <button type="button" className="wle-nav" aria-label="返回上一级"
+        disabled={back?.op === 'inform'} onClick={onBack}>← 返回</button>}
+      <h1>{picker != null ? `第 ${editing?.number} 格` : '分区布局'}</h1>
+      {picker != null && editing?.details && <span title={editing.details.title}>将替换 · {editing.details.title}</span>}
+      {picker == null && <button type="button" className="wle-nav" data-testid="workspace-layout-choose-host" disabled={busy}
+        onClick={() => onChoose(layout.activePaneId)}>选择主机</button>}
+      {onExit && <button type="button" className="wle-nav wle-exit" disabled={busy} onClick={onExit}>退出布局</button>}
+    </header>
     {picker != null ? <>
-      <header className="wle-heading">
-        <h1>第 {editing?.number} 格</h1>
-        {editing?.details && <span title={editing.details.title}>将替换 · {editing.details.title}</span>}
-      </header>
       {error && <p className="wle-error" role="alert">{error}</p>}
       <div className="wle-picker">{picker}</div>
     </> : <>
-      <header className="wle-heading">
-        <h1>分区布局</h1>
-      </header>
       <div className="wle-scroll">
         <div className="wle-content">
-          <WorkspaceLayoutLibrary layout={layout} onLoad={onLoad} disabled={busy} />
+          <WorkspaceLayoutLibrary
+            layout={layout}
+            onLoad={onLoad}
+            disabled={busy}
+            hosts={hosts}
+            relayBaseUrl={relayBaseUrl}
+            relayAccessToken={relayAccessToken}
+          />
           <div className="wle-modes" role="group" aria-label="展示方式">
             {DISPLAY_OPTIONS.map(option => <button key={option.label} type="button" disabled={busy}
               aria-pressed={layout.quadLayout === option.mode}
@@ -96,9 +173,12 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
           </div>
           <p className="wle-note" role="status">{allowed ? format(apply.note) : '请选择新的主位'}</p>
           <div className="wle-slots">
-            {slots.map(({ pane, number, details, main }) => {
+            {visibleSlots.map(({ pane, number, details, main, mergeContent, machineKey }) => {
               const row = decideRow(SLOT_ROWS, rule => rule.content === (details ? 'assigned' : 'empty')
                 && (rule.main === null || rule.main === main));
+              const sameHostMultiple = Boolean(machineKey && (machineEligibleCounts.get(machineKey) ?? 0) >= 2);
+              const { showToggle } = decideRow(SLOT_MERGE_TOGGLE_ROWS, rule => rule.eligible === Boolean(mergeContent)
+                && (rule.sameHostMultiple === null || rule.sameHostMultiple === sameHostMultiple));
               return <article key={pane.id} aria-label={`第 ${number} 格`} data-main={main}>
                 <div className="wle-summary">
                   <span className="wle-number">{number}</span>
@@ -111,7 +191,17 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
                     onClick={() => onChoose(pane.id)}>＋ {row.label}</button>}
                 </div>
                 {details && <div className="wle-actions">
-                  {row.promote && <button type="button" disabled={busy} aria-label={`将第 ${number} 格设为主位`}
+                  {showToggle && mergeContent && <label className="wle-merge-toggle" data-testid={`workspace-slot-merge-toggle-${number}`}>
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      checked={mergeContent.streamIsolation !== 'solo'}
+                      aria-label={`第 ${number} 格合并一起串流`}
+                      onChange={(event) => onChange(toggleSlotMergeIsolation(layout, pane.id, event.currentTarget.checked))}
+                    />
+                    <span>合并一起串流</span>
+                  </label>}
+                  {!isSingle && row.promote && <button type="button" disabled={busy} aria-label={`将第 ${number} 格设为主位`}
                     onClick={() => onChange({ ...layout, activePaneId: pane.id })}>设为主位</button>}
                   <button type="button" disabled={busy} aria-label={`替换第 ${number} 格`} onClick={() => onChoose(pane.id)}>{row.label}</button>
                   {row.remove && <button type="button" disabled={busy} aria-label={`移除第 ${number} 格`}

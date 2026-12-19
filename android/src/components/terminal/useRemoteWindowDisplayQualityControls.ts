@@ -20,7 +20,7 @@ import type { RemoteWindowOrientationPolicy, RemoteWindowResizePolicy } from './
 const DEFAULT_QUALITY_SETTINGS: RemoteWindowVideoQualitySettings = {
   preference: 'quality',
   maxBitrateCapMbps: null,
-  maxFrameRateFps: 30,
+  maxFrameRateFps: 60,
 };
 
 export interface RemoteWindowDisplayQualityControls {

@@ -12,6 +12,7 @@
     "./react/shell-palette": "./src/react/shell-palette.ts",
     "./workspace/workspace-focus": "./src/workspace/workspace-focus.ts",
     "./workspace/workspace-profile": "./src/workspace/workspace-profile.ts",
+    "./workspace/synced-layout": "./src/workspace/synced-layout.ts",
     "./workspace/terminal-tab-wizard": "./src/workspace/terminal-tab-wizard.tsx",
     "./connection/traversal": "./src/connection/traversal/index.ts",
     "./connection/traversal/*": "./src/connection/traversal/*.ts",
@@ -81,6 +82,11 @@
       "types": "./dist/config/ontology.d.ts",
       "import": "./dist/config/ontology.js",
       "default": "./dist/config/ontology.js"
+    },
+    "./operators/clipboard-hub-chips": {
+      "types": "./dist/operators/clipboard-hub-chips.d.ts",
+      "import": "./dist/operators/clipboard-hub-chips.js",
+      "default": "./dist/operators/clipboard-hub-chips.js"
     }
   },
   "peerDependencies": {

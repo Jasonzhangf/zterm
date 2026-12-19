@@ -61,6 +61,7 @@ interface TraversalSocketCommonOptions {
   requireOpenConfirmation?: boolean;
   monitorStandby?: boolean;
   onConnectionLifetime?: (owner: object, required: boolean) => void;
+  networkKind?: 'wifi' | 'ethernet' | 'cellular' | 'unknown';
 }
 export type TraversalSocketOptions =
   | (TraversalSocketCommonOptions & {
@@ -93,6 +94,9 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
   private readonly platform: TraversalPlatform;
   private readonly routeHealthCache: Pick<TraversalRouteHealthCache, 'get' | 'recordSuccess' | 'recordFailure'>;
   private readonly routeHealthScope: TraversalRouteHealthScope;
+
+  private readonly networkKind?: 'wifi' | 'ethernet' | 'cellular' | 'unknown';
+
   private readonly autoReconnect: boolean;
   private readonly requireOpenConfirmation: boolean;
   private readonly boundInitial: boolean;
@@ -140,6 +144,10 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       accountId: settings.traversalRelay?.userId,
       daemonHostId: target.relayHostId || target.daemonHostId,
     };
+    const detectedConnType = typeof navigator !== 'undefined'
+      ? (navigator as { connection?: { type?: string } }).connection?.type
+      : undefined;
+    this.networkKind = options.networkKind ?? (detectedConnType === 'cellular' ? 'cellular' : undefined);
     this.autoReconnect = !this.boundInitial && options.autoReconnect === true;
     this.requireOpenConfirmation = options.requireOpenConfirmation === true;
     this.diagnostics = {
@@ -264,6 +272,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       healthCache: this.routeHealthCache,
       scope: this.routeHealthScope,
       traversalPathPriority: this.traversalPathPriority,
+      networkKind: this.networkKind,
     });
     const batchPlan = TRAVERSAL_CANDIDATE_BATCH_PLAN_CHIPS.run(TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE, {
       selected: selection.selected,

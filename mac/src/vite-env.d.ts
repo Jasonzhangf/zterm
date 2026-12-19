@@ -2,6 +2,35 @@
 
 import type { DesktopGatewayPreloadApi } from '@zterm/desktop-gateway';
 import type { PanelScreenshotApi } from './app/MacPanelScreenshot';
+import type {
+  MacDisplayPaneLayoutPreset,
+  MacLocalDisplayInfo,
+  MacWindowDisplayState,
+} from './app/window/display-projection-operator';
+
+export interface MacWindowPaneSummaryInfo {
+  paneId: string;
+  tabId: string;
+  kind: 'tui' | 'remote-stream' | 'web' | 'empty';
+  title: string;
+  hostName?: string;
+  hostEndpoint?: string;
+  targetLabel?: string;
+  streamActive?: boolean;
+}
+
+export interface MacWindowInstanceSummaryInfo {
+  windowId: string;
+  title: string;
+  displayId: number | null;
+  displayLabel: string;
+  layoutPreset?: string;
+  collapsed: boolean;
+  fullScreen: boolean;
+  focused: boolean;
+  lastFocusedAt: number;
+  panes: MacWindowPaneSummaryInfo[];
+}
 
 declare global {
   interface Window {
@@ -10,6 +39,42 @@ declare global {
       panelScreenshot?: PanelScreenshotApi;
       windowManager?: {
         createWindow: () => Promise<{ ok: boolean; windowId?: string; error?: string }>;
+        createWindowOnDisplay?: (
+          displayId: number,
+          layoutPreset?: MacDisplayPaneLayoutPreset,
+        ) => Promise<{ ok: boolean; windowId?: string; displays?: MacLocalDisplayInfo[]; error?: string }>;
+        listDisplays?: () => Promise<{ ok: boolean; displays?: MacLocalDisplayInfo[]; error?: string }>;
+        projectDisplays?: (
+          targets: Array<{ displayId: number; layoutPreset?: MacDisplayPaneLayoutPreset }>,
+        ) => Promise<{ ok: boolean; projected?: Array<{ windowId: string; displayId: number; reused: boolean }>; displays?: MacLocalDisplayInfo[]; error?: string }>;
+        closeProjectedDisplay?: (
+          displayId: number,
+        ) => Promise<{ ok: boolean; closed?: boolean; displays?: MacLocalDisplayInfo[]; error?: string }>;
+        onDisplaysChanged?: (listener: (displays: MacLocalDisplayInfo[]) => void) => () => void;
+        listInstances?: () => Promise<{
+          ok: boolean;
+          instances?: MacWindowInstanceSummaryInfo[];
+          displays?: MacLocalDisplayInfo[];
+          error?: string;
+        }>;
+        reportSummary?: (summary: {
+          windowId: string;
+          panes: MacWindowPaneSummaryInfo[];
+          layoutPreset?: string;
+          activeAppTabTitle?: string;
+        }) => Promise<{ ok: boolean; instances?: MacWindowInstanceSummaryInfo[] }>;
+        highlightWindow?: (windowId: string) => Promise<{ ok: boolean; instances?: MacWindowInstanceSummaryInfo[]; error?: string }>;
+        applyLayoutPreset?: (windowId: string, layoutPreset: MacDisplayPaneLayoutPreset) => Promise<{ ok: boolean; instances?: MacWindowInstanceSummaryInfo[]; error?: string }>;
+        onInstancesChanged?: (listener: (instances: MacWindowInstanceSummaryInfo[]) => void) => () => void;
+        onHighlightFlash?: (listener: (payload: { windowId: string; at: number }) => void) => () => void;
+        onApplyLayoutPreset?: (listener: (payload: { windowId: string; layoutPreset: MacDisplayPaneLayoutPreset }) => void) => () => void;
+        getDisplayState?: () => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
+        toggleCollapse?: () => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
+        fitToDisplay?: () => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
+        toggleFullScreen?: (
+          fullScreen?: boolean,
+        ) => Promise<{ ok: boolean; state?: MacWindowDisplayState; error?: string }>;
+        onDisplayStateChanged?: (listener: (state: MacWindowDisplayState) => void) => () => void;
       };
       fileSystem?: {
         readdir: (dirPath: string) => Promise<{ ok: boolean; path: string; entries: Array<{ name: string; type: 'file' | 'directory'; size: number; modified: number; modifiedMs?: number; path?: string }>; error?: string }>;
@@ -67,7 +132,8 @@ declare global {
         put: (payload: {
           filePath: string;
           targets?: string[];
-          route?: 'auto' | 'direct' | 't2s';
+          route?: 'auto' | 'direct' | 'hub' | 't2s';
+          device?: string;
           message?: string;
           agent?: string;
         }) => Promise<{
@@ -78,6 +144,130 @@ declare global {
         }>;
         get: (payload: { itemId: string; outDir?: string }) => Promise<{ ok: boolean; localPath?: string; error?: string }>;
         rm: (payload: { itemId: string }) => Promise<{ ok: boolean; removedId?: string; error?: string }>;
+        storageList?: () => Promise<{
+          ok: boolean;
+          defaultStorageDeviceId?: string | null;
+          defaultStorageRoot?: string | null;
+          shareDirName?: string;
+          devices?: Array<{
+            deviceId: string;
+            daemonHostId?: string;
+            displayName: string;
+            storageKind: 'nas' | 'server' | 'custom';
+            defaultRootPath: string;
+            shareDirName: string;
+            localMountPath?: string;
+            connected?: boolean;
+            source: 'daemon-registered' | 'account-configured';
+          }>;
+          error?: string;
+        }>;
+        storageRegister?: (payload: {
+          device: string;
+          rootPath: string;
+          storageKind?: 'nas' | 'server' | 'custom';
+          shareDirName?: string;
+          localMountPath?: string;
+          label?: string;
+          setDefault?: boolean;
+        }) => Promise<{
+          ok: boolean;
+          syncedToRelay?: boolean;
+          device?: {
+            deviceId: string;
+            daemonHostId?: string;
+            displayName: string;
+            storageKind: 'nas' | 'server' | 'custom';
+            defaultRootPath: string;
+            shareDirName: string;
+            localMountPath?: string;
+            connected?: boolean;
+            source: 'daemon-registered' | 'account-configured';
+          };
+          config?: {
+            schemaVersion: 1;
+            defaultStorageDeviceId?: string;
+            defaultStorageRoot?: string;
+            shareDirName: string;
+            localMountRoot?: string;
+            registeredStorageDevices: Array<{
+              deviceId: string;
+              daemonHostId?: string;
+              displayName: string;
+              storageKind: 'nas' | 'server' | 'custom';
+              defaultRootPath: string;
+              shareDirName: string;
+              localMountPath?: string;
+              connected?: boolean;
+              source: 'daemon-registered' | 'account-configured';
+            }>;
+            updatedAt: string;
+          };
+          error?: string;
+        }>;
+        configGet?: () => Promise<{
+          ok: boolean;
+          config?: {
+            schemaVersion: 1;
+            defaultStorageDeviceId?: string;
+            defaultStorageRoot?: string;
+            shareDirName: string;
+            localMountRoot?: string;
+            registeredStorageDevices: Array<{
+              deviceId: string;
+              daemonHostId?: string;
+              displayName: string;
+              storageKind: 'nas' | 'server' | 'custom';
+              defaultRootPath: string;
+              shareDirName: string;
+              localMountPath?: string;
+              connected?: boolean;
+              source: 'daemon-registered' | 'account-configured';
+            }>;
+            updatedAt: string;
+          };
+          storageDevices?: Array<{
+            deviceId: string;
+            daemonHostId?: string;
+            displayName: string;
+            storageKind: 'nas' | 'server' | 'custom';
+            defaultRootPath: string;
+            shareDirName: string;
+            localMountPath?: string;
+            connected?: boolean;
+            source: 'daemon-registered' | 'account-configured';
+          }>;
+          error?: string;
+        }>;
+        configSet?: (payload: {
+          deviceId?: string;
+          rootPath?: string;
+          shareDirName?: string;
+          localMountRoot?: string;
+        }) => Promise<{
+          ok: boolean;
+          syncedToRelay?: boolean;
+          config?: {
+            schemaVersion: 1;
+            defaultStorageDeviceId?: string;
+            defaultStorageRoot?: string;
+            shareDirName: string;
+            localMountRoot?: string;
+            registeredStorageDevices: Array<{
+              deviceId: string;
+              daemonHostId?: string;
+              displayName: string;
+              storageKind: 'nas' | 'server' | 'custom';
+              defaultRootPath: string;
+              shareDirName: string;
+              localMountPath?: string;
+              connected?: boolean;
+              source: 'daemon-registered' | 'account-configured';
+            }>;
+            updatedAt: string;
+          };
+          error?: string;
+        }>;
       };
       clipboardHub?: {
         list: () => Promise<{

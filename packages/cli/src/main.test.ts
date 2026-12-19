@@ -1627,8 +1627,20 @@ describe('zterm public main contract', () => {
       signal: new AbortController().signal,
     })).resolves.toBe(0);
     expect(installOut.read()).toContain('已安装 zterm-cli skill');
+    expect(installOut.read()).toContain('已安装 zterm-file-hub skill');
     const installed = readFileSync(`${homeDir}/.agents/skills/zterm-cli/SKILL.md`, 'utf8');
     expect(installed).toContain('zterm session rename');
+    const installedHubSkill = readFileSync(`${homeDir}/.agents/skills/zterm-file-hub/SKILL.md`, 'utf8');
+    expect(installedHubSkill).toContain('zterm hub put');
+
+    const showHubOut = outputCapture();
+    await expect(runMain(['skill', 'show', 'zterm-file-hub'], {
+      store,
+      stdout: showHubOut.stream,
+      stderr: outputCapture().stream,
+      signal: new AbortController().signal,
+    })).resolves.toBe(0);
+    expect(showHubOut.read()).toContain('name: zterm-file-hub');
   });
 
   it('rejects prototype-named unknown commands with usage exit code 2', async () => {

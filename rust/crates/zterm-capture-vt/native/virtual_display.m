@@ -75,6 +75,9 @@ void *zterm_vdisp_create(
         // WindowServer can retain a previous mode for a reused display identity.
         desc.serialNum = arc4random_uniform(UINT32_MAX - 1) + 1;
 
+        CGDirectDisplayID prevMain = CGMainDisplayID();
+        CGRect prevMainBounds = prevMain != 0 ? CGDisplayBounds(prevMain) : CGRectZero;
+
         CGVirtualDisplay *display = [[dispCls alloc] initWithDescriptor:desc];
         if (!display || display.displayID == 0) {
             return NULL;
@@ -91,20 +94,66 @@ void *zterm_vdisp_create(
         }
 
         // A descriptor can report the requested bounds before WindowServer has
-        // attached the display. Do not use that provisional origin for input.
+        // attached the display. Un-mirror and place off main display so it never stays
+        // in a mirror set or displaces prevMain.
         CGDirectDisplayID did = display.displayID;
-        const NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 3.0;
+        int configAttempts = 0;
+        NSTimeInterval lastConfigAt = 0;
+        const NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 4.0;
         do {
-            CGDirectDisplayID main = CGMainDisplayID();
-            CGRect frame = CGDisplayBounds(did);
-            if (did != main && CGDisplayIsOnline(did) == 1 && CGDisplayIsActive(did) == 1
-                && CGDisplayIsInMirrorSet(did) == 0
-                && frame.size.width == logicalW && frame.size.height == logicalH
-                && !CGRectIntersectsRect(frame, CGDisplayBounds(main))) {
-                return (void *)CFBridgingRetain(display);
+            if (CGDisplayIsOnline(did) == 1) {
+                NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+                BOOL needsConfig = (CGDisplayIsInMirrorSet(did) != 0)
+                    || (prevMain != 0 && prevMain != did && CGMainDisplayID() == did)
+                    || (prevMain != 0 && prevMain != did && CGRectIntersectsRect(CGDisplayBounds(did), CGDisplayBounds(prevMain)));
+                if (needsConfig && configAttempts < 3 && (configAttempts == 0 || (now - lastConfigAt) >= 0.4)) {
+                    CGDisplayConfigRef cfg = NULL;
+                    if (CGBeginDisplayConfiguration(&cfg) == kCGErrorSuccess && cfg != NULL) {
+                        CGConfigureDisplayMirrorOfDisplay(cfg, did, kCGNullDirectDisplay);
+                        CGDirectDisplayID online[16];
+                        uint32_t onlineCount = 0;
+                        double maxRightX = prevMain != 0 ? CGRectGetMaxX(prevMainBounds) : 0.0;
+                        if (CGGetOnlineDisplayList(16, online, &onlineCount) == kCGErrorSuccess) {
+                            for (uint32_t i = 0; i < onlineCount; i++) {
+                                if (online[i] != did) {
+                                    if (CGDisplayIsInMirrorSet(online[i]) != 0
+                                        && (online[i] == prevMain || CGDisplayMirrorsDisplay(online[i]) == did)) {
+                                        CGConfigureDisplayMirrorOfDisplay(cfg, online[i], kCGNullDirectDisplay);
+                                    }
+                                    double rightX = CGRectGetMaxX(CGDisplayBounds(online[i]));
+                                    if (rightX > maxRightX) {
+                                        maxRightX = rightX;
+                                    }
+                                }
+                            }
+                        }
+                        if (prevMain != 0 && prevMain != did) {
+                            CGConfigureDisplayOrigin(cfg, prevMain, 0, 0);
+                        }
+                        CGConfigureDisplayOrigin(cfg, did, (int32_t)ceil(maxRightX), 0);
+                        CGCompleteDisplayConfiguration(cfg, kCGConfigureForSession);
+                        configAttempts++;
+                        lastConfigAt = now;
+                    }
+                }
+                CGDirectDisplayID main = CGMainDisplayID();
+                CGRect frame = CGDisplayBounds(did);
+                if ((prevMain == 0 || did != main)
+                    && CGDisplayIsOnline(did) == 1
+                    && CGDisplayIsActive(did) == 1
+                    && CGDisplayIsInMirrorSet(did) == 0
+                    && fabs(frame.size.width - (double)logicalW) <= 2.0
+                    && fabs(frame.size.height - (double)logicalH) <= 2.0
+                    && (prevMain == 0 || !CGRectIntersectsRect(frame, CGDisplayBounds(main)))) {
+                    return (void *)CFBridgingRetain(display);
+                }
             }
             [NSThread sleepForTimeInterval:0.04];
         } while (NSProcessInfo.processInfo.systemUptime < deadline);
+        CGRect lastFrame = CGDisplayBounds(did);
+        NSLog(@"[zterm-vdisp] timeout did=%u main=%u prevMain=%u attempts=%d online=%d active=%d mirror=%d frame=(%.1f,%.1f,%.1f,%.1f) logical=%ux%u",
+              did, CGMainDisplayID(), prevMain, configAttempts, CGDisplayIsOnline(did), CGDisplayIsActive(did), CGDisplayIsInMirrorSet(did),
+              lastFrame.origin.x, lastFrame.origin.y, lastFrame.size.width, lastFrame.size.height, logicalW, logicalH);
         return NULL;
     }
 }

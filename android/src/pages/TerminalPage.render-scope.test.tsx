@@ -374,13 +374,16 @@ describe('TerminalPage renderer scope', () => {
 
     renderTerminalPage([session1, session2, session3], session1);
 
-    const panes = screen.getAllByTestId('terminal-pane-shell');
-    expect(panes).toHaveLength(3);
-    expect(panes.map((pane) => pane.style.flex)).toEqual([
+    const frames = screen.getAllByTestId('pane-stage-frame');
+    expect(frames).toHaveLength(3);
+    expect(frames.map((frame) => frame.style.flex)).toEqual([
       '0.3333333333333333 1 0%',
       '0.3333333333333333 1 0%',
       '0.3333333333333333 1 0%',
     ]);
+    const panes = screen.getAllByTestId('terminal-pane-shell');
+    expect(panes).toHaveLength(3);
+    expect(panes.map((pane) => pane.style.flex)).toEqual(['1 1 0%', '1 1 0%', '1 1 0%']);
     expect(panes.map((pane) => pane.style.height)).toEqual(['100%', '100%', '100%']);
   });
 

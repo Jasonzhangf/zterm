@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeSyncedLayoutContentHash,
+  type SyncedWindowGroup,
+} from '@zterm/shared/workspace/synced-layout';
+import {
+  createInitialWorkbenchState,
+  openConnectionInWorkbench,
+  splitActivePaneRight,
+} from '../workbench';
+import {
+  applyMacLayoutProfileToWorkbench,
+  renameMacLayoutProfile,
+  updateMacLayoutProfilePresentation,
+  upsertMacLayoutProfile,
+} from './layout-profile-operator';
+import {
+  getMacProfileSyncStatus,
+  macLayoutProfileToSyncedDraft,
+  syncedGroupToMacLayoutProfile,
+} from './layout-sync-operator';
+import { openRemoteStreamAsAppTab } from './pane-dock-operator';
+
+const STUDIO_HOST = {
+  id: 'local-studio-uuid',
+  daemonHostId: 'daemon-studio-1',
+  relayDeviceId: 'dev-studio-1',
+  name: 'Studio',
+  bridgeHost: '100.77.0.10',
+  bridgePort: 3333,
+  sessionName: 'main',
+  authToken: 'tok',
+  authType: 'password' as const,
+  tags: [],
+  pinned: false,
+};
+
+describe('Mac layout sync & presentation operators', () => {
+  it('converts Mac profiles cleanly to portable drafts without local UUIDs or geometry', () => {
+    let wb = createInitialWorkbenchState();
+    wb = openConnectionInWorkbench(wb, STUDIO_HOST, { persistedHostId: STUDIO_HOST.id });
+    wb = splitActivePaneRight(wb);
+    const wbWithStream = openRemoteStreamAsAppTab(wb, STUDIO_HOST, [STUDIO_HOST], STUDIO_HOST.id);
+    const { saved } = upsertMacLayoutProfile([], 'Dev + Stream', wbWithStream);
+
+    const draft = macLayoutProfileToSyncedDraft(saved, [STUDIO_HOST]);
+    expect(draft.name).toBe('Dev + Stream');
+    expect(draft.items.length).toBeGreaterThanOrEqual(1);
+    const serialized = JSON.stringify(draft);
+    expect(serialized).not.toContain('local-studio-uuid');
+    expect(serialized).toContain('daemon-studio-1');
+  });
+
+  it('interprets a 4-window synced group locally under grid, columns, and tabs presentations', () => {
+    const items = Array.from({ length: 4 }, (_, idx) => ({
+      id: `item-${idx + 1}`,
+      host: { daemonHostId: 'daemon-studio-1', deviceId: 'dev-studio-1', hostname: '100.77.0.10', displayName: 'Studio' },
+      target: { kind: 'window' as const, appName: `App ${idx + 1}` },
+    }));
+    const cloudGroup: SyncedWindowGroup = {
+      schemaVersion: 1,
+      id: 'cloud-quad-1',
+      name: 'Quad Apps',
+      primaryItemId: 'item-1',
+      items,
+      version: 3,
+      contentHash: computeSyncedLayoutContentHash({
+        name: 'Quad Apps',
+        primaryItemId: 'item-1',
+        items,
+      }),
+      updatedAt: 5000,
+    };
+
+    const profile = syncedGroupToMacLayoutProfile(cloudGroup, [STUDIO_HOST]);
+    expect(profile.syncBinding?.cloudId).toBe('cloud-quad-1');
+    expect(profile.appTabs[0]!.workspace.panes).toHaveLength(4);
+    expect(profile.appTabs[0]!.paneTreeRoot?.type).toBe('split');
+    expect((profile.appTabs[0]!.paneTreeRoot as { direction: string }).direction).toBe('column');
+
+    const columnsProfile = updateMacLayoutProfilePresentation([profile], profile.id, 'columns')[0]!;
+    const wbColumns = applyMacLayoutProfileToWorkbench(createInitialWorkbenchState(), columnsProfile);
+    expect(wbColumns.paneTreeRoot?.type).toBe('split');
+    expect((wbColumns.paneTreeRoot as { direction: string }).direction).toBe('row');
+    expect(wbColumns.workspace.panes).toHaveLength(4);
+
+    const tabsProfile = updateMacLayoutProfilePresentation([columnsProfile], profile.id, 'tabs')[0]!;
+    const wbTabs = applyMacLayoutProfileToWorkbench(createInitialWorkbenchState(), tabsProfile);
+    expect(wbTabs.paneTreeRoot).toBeUndefined();
+    expect(wbTabs.workspace.panes).toHaveLength(1);
+    expect(wbTabs.workspace.panes[0]!.tabs).toHaveLength(4);
+
+    expect(getMacProfileSyncStatus(profile, [STUDIO_HOST], [cloudGroup]).status).toBe('synced');
+  });
+
+  it('renames local profiles while rejecting blank or duplicate names', () => {
+    let wb = createInitialWorkbenchState();
+    wb = openConnectionInWorkbench(wb, STUDIO_HOST, { persistedHostId: STUDIO_HOST.id });
+    const first = upsertMacLayoutProfile([], 'Alpha', wb);
+    const second = upsertMacLayoutProfile(first.profiles, 'Beta', wb);
+
+    const { profiles, renamed } = renameMacLayoutProfile(second.profiles, first.saved.id, '  Gamma  ');
+    expect(renamed.name).toBe('Gamma');
+    expect(profiles[0]!.name).toBe('Gamma');
+
+    expect(() => renameMacLayoutProfile(profiles, first.saved.id, 'beta')).toThrow();
+    expect(() => renameMacLayoutProfile(profiles, first.saved.id, '   ')).toThrow();
+  });
+});

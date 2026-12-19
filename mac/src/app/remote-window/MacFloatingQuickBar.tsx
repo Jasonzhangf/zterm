@@ -33,8 +33,9 @@ export interface MacQuickBarShortcut {
 }
 
 interface MacFloatingQuickBarProps {
-  micActive: boolean;
-  micPending: boolean;
+  micActive?: boolean;
+  micPending?: boolean;
+  keysEnabled?: boolean;
   clipboardHistory: ClipboardHistoryItem[];
   onSendKey: (
     key: string,
@@ -43,41 +44,64 @@ interface MacFloatingQuickBarProps {
   onSendText?: (sequence: string) => void;
   syncedShortcuts?: SyncedRemoteWindowShortcutItem[];
   onSyncShortcuts?: (items: SyncedRemoteWindowShortcutItem[]) => void;
-  onToggleMic: () => void;
+  onToggleMic?: () => void;
   onCopyToLocal: (item: ClipboardHistoryItem) => void;
   onPasteToRemote: (item: ClipboardHistoryItem) => void;
   onSyncNow: () => void;
   fileTransferOpen?: boolean;
   onOpenWindowPicker?: () => void;
+  onStageRelayout?: () => void;
   onToggleFileTransfer?: () => void;
   onPasteLocalClipboard?: () => void;
   onUploadImage?: (file: File) => void;
   onSendFileReveal?: (file: File) => void;
-  cornerInputOnly?: boolean;
 }
 
 const MAC_QUICKBAR_CONFIG = {
   customShortcutsKey: 'zterm:mac-rw-custom-shortcuts:v1',
   positionKey: 'zterm:mac-rw-quickbar-pos:v1',
+  collapsedKey: 'zterm:mac-rw-quickbar-collapsed:v1',
   dragThresholdPx: 6,
   singleShortcuts: [
     { id: 'esc', label: 'Esc', key: 'Escape', code: 'Escape' },
     { id: 'tab', label: 'Tab', key: 'Tab', code: 'Tab' },
+    { id: 'shift-tab', label: '⇧Tab', key: 'Tab', code: 'Tab', shiftKey: true },
     { id: 'enter', label: 'Enter', key: 'Enter', code: 'Enter' },
+    { id: 'space', label: 'Space', key: ' ', code: 'Space' },
     { id: 'arrow-up', label: '↑', key: 'ArrowUp', code: 'ArrowUp' },
     { id: 'arrow-down', label: '↓', key: 'ArrowDown', code: 'ArrowDown' },
     { id: 'arrow-left', label: '←', key: 'ArrowLeft', code: 'ArrowLeft' },
     { id: 'arrow-right', label: '→', key: 'ArrowRight', code: 'ArrowRight' },
+    { id: 'home', label: 'Home', key: 'Home', code: 'Home' },
+    { id: 'end', label: 'End', key: 'End', code: 'End' },
+    { id: 'page-up', label: 'PgUp', key: 'PageUp', code: 'PageUp' },
+    { id: 'page-down', label: 'PgDn', key: 'PageDown', code: 'PageDown' },
     { id: 'bksp', label: 'Bksp', key: 'Backspace', code: 'Backspace' },
+    { id: 'del', label: 'Del', key: 'Delete', code: 'Delete' },
   ] as MacQuickBarShortcut[],
   comboShortcuts: [
     { id: 'ctrl-c', label: '^C', key: 'c', code: 'KeyC', ctrlKey: true },
     { id: 'ctrl-d', label: '^D', key: 'd', code: 'KeyD', ctrlKey: true },
     { id: 'ctrl-z', label: '^Z', key: 'z', code: 'KeyZ', ctrlKey: true },
+    { id: 'ctrl-l', label: '^L', key: 'l', code: 'KeyL', ctrlKey: true },
+    { id: 'ctrl-a', label: '^A', key: 'a', code: 'KeyA', ctrlKey: true },
+    { id: 'ctrl-e', label: '^E', key: 'e', code: 'KeyE', ctrlKey: true },
+    { id: 'ctrl-r', label: '^R', key: 'r', code: 'KeyR', ctrlKey: true },
     { id: 'cmd-c', label: '⌘C', key: 'c', code: 'KeyC', metaKey: true },
     { id: 'cmd-v', label: '⌘V', key: 'v', code: 'KeyV', metaKey: true },
+    { id: 'cmd-x', label: '⌘X', key: 'x', code: 'KeyX', metaKey: true },
     { id: 'cmd-a', label: '⌘A', key: 'a', code: 'KeyA', metaKey: true },
+    { id: 'cmd-z', label: '⌘Z', key: 'z', code: 'KeyZ', metaKey: true },
+    { id: 'shift-cmd-z', label: '⇧⌘Z', key: 'z', code: 'KeyZ', metaKey: true, shiftKey: true },
+    { id: 'cmd-s', label: '⌘S', key: 's', code: 'KeyS', metaKey: true },
+    { id: 'cmd-f', label: '⌘F', key: 'f', code: 'KeyF', metaKey: true },
+    { id: 'cmd-w', label: '⌘W', key: 'w', code: 'KeyW', metaKey: true },
+    { id: 'cmd-t', label: '⌘T', key: 't', code: 'KeyT', metaKey: true },
+    { id: 'cmd-r', label: '⌘R', key: 'r', code: 'KeyR', metaKey: true },
+    { id: 'cmd-tab', label: '⌘Tab', key: 'Tab', code: 'Tab', metaKey: true },
+    { id: 'cmd-space', label: '⌘Space', key: ' ', code: 'Space', metaKey: true },
     { id: 'ctrl-cmd-a', label: '⌃⌘A 截屏', key: 'a', code: 'KeyA', ctrlKey: true, metaKey: true },
+    { id: 'shift-cmd-4', label: '⇧⌘4 截屏', key: '4', code: 'Digit4', metaKey: true, shiftKey: true },
   ] as MacQuickBarShortcut[],
   phraseShortcuts: DEFAULT_REMOTE_WINDOW_PHRASE_SHORTCUTS.map((item) => ({
     id: item.id,
@@ -126,6 +150,11 @@ export const MAC_FLOATING_QUICKBAR_STORAGE_TABLE = createStorageSchemaTable({
     },
     serialize: (offset) => JSON.stringify(offset),
   },
+  collapsed: {
+    kind: 'boolean',
+    key: MAC_QUICKBAR_CONFIG.collapsedKey,
+    fallback: true,
+  },
 });
 
 const readCustomShortcuts = () => MAC_FLOATING_QUICKBAR_STORAGE_TABLE.customShortcuts.read();
@@ -136,10 +165,14 @@ const readQuickBarOffset = () => MAC_FLOATING_QUICKBAR_STORAGE_TABLE.offset.read
 const writeQuickBarOffset = (offset: { x: number; y: number }) => {
   MAC_FLOATING_QUICKBAR_STORAGE_TABLE.offset.write(offset);
 };
+const readQuickBarCollapsed = () => MAC_FLOATING_QUICKBAR_STORAGE_TABLE.collapsed.read();
+const writeQuickBarCollapsed = (collapsed: boolean) => {
+  MAC_FLOATING_QUICKBAR_STORAGE_TABLE.collapsed.write(collapsed);
+};
 
 const btnStyle = {
   fontSize: 11,
-  padding: '3px 8px',
+  padding: '3px var(--mac-shortcut-inset, 8px)',
   borderRadius: 7,
   minWidth: 28,
   height: 26,
@@ -148,8 +181,9 @@ const btnStyle = {
 };
 
 export function MacFloatingQuickBar({
-  micActive,
-  micPending,
+  micActive = false,
+  micPending = false,
+  keysEnabled = true,
   clipboardHistory,
   onSendKey,
   onSendText,
@@ -161,13 +195,14 @@ export function MacFloatingQuickBar({
   onSyncNow,
   fileTransferOpen = false,
   onOpenWindowPicker,
+  onStageRelayout,
   onToggleFileTransfer,
   onPasteLocalClipboard,
   onUploadImage,
   onSendFileReveal,
-  cornerInputOnly = false,
 }: MacFloatingQuickBarProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => readQuickBarCollapsed());
+  const [relayoutFeedback, setRelayoutFeedback] = useState(false);
   const [clipboardDialogOpen, setClipboardDialogOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [customShortcuts, setCustomShortcuts] = useState<MacQuickBarShortcut[]>(() => readCustomShortcuts());
@@ -210,6 +245,13 @@ export function MacFloatingQuickBar({
       longPressTimerRef.current = null;
     }
   }, []);
+
+  useEffect(() => {
+    if (!keysEnabled) {
+      clearLongPressTimer();
+      stopRepeating();
+    }
+  }, [keysEnabled, clearLongPressTimer, stopRepeating]);
 
   useEffect(() => () => {
     clearLongPressTimer();
@@ -373,18 +415,11 @@ export function MacFloatingQuickBar({
         type="button"
         className="mac-secondary-button"
         title={isRepeating ? '持续输出中，短按取消' : '短按发送，长按开启持续输出'}
-        style={{
-          ...btnStyle,
-          ...(isRepeating
-            ? {
-              background: 'rgba(245, 158, 11, 0.22)',
-              color: '#fde68a',
-              borderColor: 'rgba(245, 158, 11, 0.72)',
-            }
-            : {}),
-        }}
+        data-repeating={isRepeating ? 'true' : undefined}
+        disabled={!keysEnabled}
+        style={btnStyle}
         onPointerDown={(e) => {
-          if (e.button !== 0) return;
+          if (!keysEnabled || e.button !== 0) return;
           longPressTriggeredRef.current = false;
           clearLongPressTimer();
           longPressTimerRef.current = window.setTimeout(() => {
@@ -421,7 +456,12 @@ export function MacFloatingQuickBar({
     );
   };
 
-  return (
+  const setCollapsedState = useCallback((nextCollapsed: boolean) => {
+    setCollapsed(nextCollapsed);
+    writeQuickBarCollapsed(nextCollapsed);
+  }, []);
+
+  const quickBarBody = (
     <>
       {onUploadImage ? (
         <input
@@ -511,9 +551,9 @@ export function MacFloatingQuickBar({
                 style={{
                   fontSize: 11,
                   padding: '2px 8px',
-                  background: m.active ? 'rgba(226, 232, 240, 0.1)' : undefined,
-                  color: m.active ? '#f1f5f9' : undefined,
-                  borderColor: m.active ? 'rgba(226, 232, 240, 0.34)' : undefined,
+                  background: m.active ? 'var(--shell-panelActive)' : undefined,
+                  color: m.active ? 'var(--shell-panelActiveText)' : undefined,
+                  borderColor: m.active ? 'currentColor' : undefined,
                 }}
               >
                 {m.label}
@@ -634,19 +674,24 @@ export function MacFloatingQuickBar({
       ) : null}
 
       <div
+        className="mac-floating-quickbar"
         data-testid="mac-floating-quickbar"
+        data-collapsed={collapsed ? 'true' : 'false'}
         role="toolbar"
         aria-label="Remote input shortcuts"
         onPointerDown={(e) => e.stopPropagation()}
+        onWheelCapture={(e) => e.stopPropagation()}
+        onKeyDownCapture={(e) => e.stopPropagation()}
+        onKeyUpCapture={(e) => e.stopPropagation()}
         style={{
-          position: cornerInputOnly ? 'relative' : 'absolute',
-          bottom: cornerInputOnly ? 'auto' : 10,
-          left: cornerInputOnly ? 'auto' : '50%',
-          transform: cornerInputOnly ? 'none' : `translate3d(calc(-50% + ${offset.x}px), ${offset.y}px, 0)`,
+          position: 'absolute',
+          bottom: 10,
+          left: '50%',
+          transform: `translate3d(calc(-50% + ${offset.x}px), ${offset.y}px, 0)`,
           display: 'flex',
           flexDirection: 'column',
           gap: 5,
-          padding: collapsed ? '4px 8px' : '6px 8px',
+          padding: collapsed ? '4px 10px' : '6px 8px',
           background: 'var(--shell-panelSurface)',
           color: 'var(--shell-panelText)',
           backdropFilter: 'blur(12px)',
@@ -654,28 +699,41 @@ export function MacFloatingQuickBar({
           borderRadius: collapsed ? 999 : 14,
           zIndex: 1250,
           boxShadow: '0 8px 28px color-mix(in srgb, var(--shell-panelText) 20%, transparent)',
-          maxWidth: cornerInputOnly ? '100%' : 'calc(100% - 24px)',
-          width: cornerInputOnly ? '100%' : undefined,
+          maxWidth: 'calc(100% - 24px)',
           userSelect: 'none',
         }}
       >
-        {collapsed && !cornerInputOnly ? (
-          <div
-            data-testid="mac-quickbar-drag-handle"
+        {collapsed ? (
+          <button
+            type="button"
+            data-testid="mac-quickbar-toggle"
+            aria-label="展开快捷键"
+            aria-expanded="false"
             onPointerDown={handleDragPointerDown}
             onPointerMove={handleDragPointerMove}
             onPointerUp={handleDragPointerUp}
             onClick={() => {
-              if (!suppressClickRef.current) setCollapsed(false);
+              if (!suppressClickRef.current) setCollapsedState(false);
             }}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'grab', fontSize: 11, color: '#f8fafc', padding: '1px 4px' }}
-            title="拖拽移动位置，点击展开快捷栏"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              cursor: 'grab',
+              fontSize: 11,
+              fontWeight: 600,
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--shell-panelText)',
+              padding: '2px 4px',
+              whiteSpace: 'nowrap',
+            }}
+            title="拖拽移动位置，点击展开快捷键"
           >
-            <span style={{ opacity: 0.6 }}>⠿</span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <MinimalIcon name="keyboard" size={13} /> 快捷栏
-            </span>
-          </div>
+            <span data-testid="mac-quickbar-drag-handle" style={{ opacity: 0.65 }}>⠿</span>
+            <MinimalIcon name="keyboard" size={13} />
+            <span>快捷键</span>
+          </button>
         ) : (
           <>
             {/* Row 1: Fixed left actions + scrollable single-key shortcuts */}
@@ -687,10 +745,10 @@ export function MacFloatingQuickBar({
                   alignItems: 'center',
                   gap: 4,
                   paddingRight: 6,
-                  borderRight: '1px solid rgba(255,255,255,0.14)',
+                  borderRight: '1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent)',
                 }}
               >
-                {!cornerInputOnly ? <span
+                <span
                   data-testid="mac-quickbar-drag-handle"
                   onPointerDown={handleDragPointerDown}
                   onPointerMove={handleDragPointerMove}
@@ -699,16 +757,19 @@ export function MacFloatingQuickBar({
                   style={{ cursor: 'grab', padding: '2px 4px', opacity: 0.7, fontSize: 12 }}
                 >
                   ⠿
-                </span> : null}
-                {!cornerInputOnly ? <button
+                </span>
+                <button
                   type="button"
                   className="mac-secondary-button"
+                  data-testid="mac-quickbar-collapse"
+                  aria-label="收起快捷键"
+                  aria-expanded="true"
                   style={btnStyle}
                   title="收起快捷栏"
-                  onClick={() => setCollapsed(true)}
+                  onClick={() => setCollapsedState(true)}
                 >
-                  −
-                </button> : null}
+                  − 收起
+                </button>
                 {onPasteLocalClipboard ? (
                   <button
                     type="button"
@@ -720,7 +781,7 @@ export function MacFloatingQuickBar({
                     贴入
                   </button>
                 ) : null}
-                {!cornerInputOnly ? <button
+                {onToggleMic ? <button
                   type="button"
                   className="mac-secondary-button"
                   style={{
@@ -728,9 +789,9 @@ export function MacFloatingQuickBar({
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 4,
-                    background: micActive ? 'rgba(244, 63, 94, 0.09)' : undefined,
-                    color: micActive ? '#fda4af' : undefined,
-                    borderColor: micActive ? 'rgba(244, 63, 94, 0.42)' : undefined,
+                    background: micActive ? 'var(--shell-panelActive)' : undefined,
+                    color: micActive ? 'var(--shell-panelActiveText)' : undefined,
+                    borderColor: micActive ? 'currentColor' : undefined,
                   }}
                   title="语音虚拟麦克风"
                   onClick={onToggleMic}
@@ -763,19 +824,43 @@ export function MacFloatingQuickBar({
                   alignItems: 'center',
                   gap: 4,
                   paddingRight: 6,
-                  borderRight: '1px solid rgba(255,255,255,0.14)',
+                  borderRight: '1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent)',
                 }}
               >
-                {!cornerInputOnly && onOpenWindowPicker ? (
+                {onOpenWindowPicker ? (
                   <button
                     type="button"
                     className="mac-secondary-button"
                     data-testid="mac-quickbar-window-picker"
-                    style={{ ...btnStyle, display: 'inline-flex', alignItems: 'center', gap: 4, color: '#7dd3fc', borderColor: 'rgba(125, 211, 252, 0.36)' }}
+                    style={{ ...btnStyle, display: 'inline-flex', alignItems: 'center', gap: 4 }}
                     title="快速选择或打开新的串流窗口"
                     onClick={onOpenWindowPicker}
                   >
                     + 选窗口
+                  </button>
+                ) : null}
+                {onStageRelayout ? (
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid="mac-quickbar-stage-relayout"
+                    style={{
+                      ...btnStyle,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      background: relayoutFeedback ? 'var(--shell-panelActive)' : undefined,
+                      color: relayoutFeedback ? 'var(--shell-panelActiveText)' : undefined,
+                      borderColor: relayoutFeedback ? 'currentColor' : undefined,
+                    }}
+                    title="一键排版远端桌面窗口（按比例对齐位置与尺寸）"
+                    onClick={() => {
+                      onStageRelayout();
+                      setRelayoutFeedback(true);
+                      window.setTimeout(() => setRelayoutFeedback(false), 1500);
+                    }}
+                  >
+                    ⊞ {relayoutFeedback ? '已排版' : '一键排版'}
                   </button>
                 ) : null}
                 {onUploadImage ? (
@@ -801,7 +886,7 @@ export function MacFloatingQuickBar({
                     发文件
                   </button>
                 ) : null}
-                {!cornerInputOnly && onToggleFileTransfer ? (
+                {onToggleFileTransfer ? (
                   <button
                     type="button"
                     className="mac-secondary-button"
@@ -811,9 +896,9 @@ export function MacFloatingQuickBar({
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 4,
-                      background: fileTransferOpen ? 'rgba(226, 232, 240, 0.09)' : undefined,
-                      color: fileTransferOpen ? '#f1f5f9' : undefined,
-                      borderColor: fileTransferOpen ? 'rgba(226, 232, 240, 0.34)' : undefined,
+                      background: fileTransferOpen ? 'var(--shell-panelActive)' : undefined,
+                      color: fileTransferOpen ? 'var(--shell-panelActiveText)' : undefined,
+                      borderColor: fileTransferOpen ? 'color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)' : undefined,
                     }}
                     title="打开右侧双向文件浏览与传输 (FTP)"
                     onClick={onToggleFileTransfer}
@@ -830,9 +915,9 @@ export function MacFloatingQuickBar({
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 4,
-                    background: clipboardDialogOpen ? 'rgba(226, 232, 240, 0.09)' : undefined,
-                    color: clipboardDialogOpen ? '#f1f5f9' : undefined,
-                    borderColor: clipboardDialogOpen ? 'rgba(226, 232, 240, 0.34)' : undefined,
+                    background: clipboardDialogOpen ? 'var(--shell-panelActive)' : undefined,
+                    color: clipboardDialogOpen ? 'var(--shell-panelActiveText)' : undefined,
+                    borderColor: clipboardDialogOpen ? 'color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)' : undefined,
                   }}
                   onClick={() => setClipboardDialogOpen((v) => !v)}
                 >
@@ -855,7 +940,7 @@ export function MacFloatingQuickBar({
                   type="button"
                   className="mac-secondary-button"
                   data-testid="mac-quickbar-add-shortcut"
-                  style={{ ...btnStyle, color: '#cbd5e1', borderColor: 'rgba(226, 232, 240, 0.24)' }}
+                  style={btnStyle}
                   onClick={() => setEditorOpen((v) => !v)}
                 >
                   + 快捷键
@@ -867,4 +952,6 @@ export function MacFloatingQuickBar({
       </div>
     </>
   );
+
+  return quickBarBody;
 }

@@ -38,6 +38,11 @@ export const MAC_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'MacRemoteWindowStopSettlementPolicy', idField: 'connectionId', authorityStore: 'operators/mac-remote-window-client-chips.ts', derivedViews: 'MacRemoteWindowClient', owner: 'mac_remote_window_client_chips', stateful: false },
   { object: 'MacWorkbenchPaneSplitPolicy', idField: 'paneId', authorityStore: 'operators/mac-workbench-model-chips.ts', derivedViews: 'MacWorkbench', owner: 'mac_workbench_model_chips', stateful: false },
   { object: 'MacWorkbenchTabMovePolicy', idField: 'tabId', authorityStore: 'operators/mac-workbench-model-chips.ts', derivedViews: 'MacWorkbench', owner: 'mac_workbench_model_chips', stateful: false },
+  { object: 'MacDisplayProjection', idField: 'displayId', authorityStore: 'window-manager.ts', derivedViews: 'MacDisplayProjectionPopover', owner: 'display_projection', stateful: true },
+  { object: 'MacPaneMicroHeaderProjection', idField: 'paneId', authorityStore: 'operators/mac-ui-hierarchy-chips.ts', derivedViews: 'MacTerminalPane', owner: 'mac_ui_hierarchy_chips', stateful: false },
+  { object: 'MacDualColumnSwitcherRoutePolicy', idField: 'paneId', authorityStore: 'operators/mac-ui-hierarchy-chips.ts', derivedViews: 'MacTerminalPane', owner: 'mac_ui_hierarchy_chips', stateful: false },
+  { object: 'MacStageFourCornerCapsulePolicy', idField: 'stageId', authorityStore: 'operators/mac-ui-hierarchy-chips.ts', derivedViews: 'MacRemoteWindowStage', owner: 'mac_ui_hierarchy_chips', stateful: false },
+  { object: 'MacStageInputCornerTabPolicy', idField: 'stageId', authorityStore: 'operators/mac-ui-hierarchy-chips.ts', derivedViews: 'MacRemoteWindowStage', owner: 'mac_ui_hierarchy_chips', stateful: false },
 ]);
 
 // @table:relations module=zterm_mac
@@ -79,4 +84,9 @@ export const MAC_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'MacRemoteWindowStage', relation: 'settles_stop_status_via', to: 'MacRemoteWindowStopSettlementPolicy', cardinality: '0..8', direction: 'downward' },
   { from: 'MacWorkbench', relation: 'splits_workspace_pane_via', to: 'MacWorkbenchPaneSplitPolicy', cardinality: '0..16', direction: 'downward' },
   { from: 'MacWorkbench', relation: 'moves_tab_between_panes_via', to: 'MacWorkbenchTabMovePolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'MacWorkbench', relation: 'projects_to', to: 'MacDisplayProjection', cardinality: '1..8', direction: 'downward' },
+  { from: 'MacWorkbench', relation: 'projects_pane_micro_header_via', to: 'MacPaneMicroHeaderProjection', cardinality: '0..16', direction: 'downward' },
+  { from: 'MacWorkbench', relation: 'routes_dual_column_switcher_via', to: 'MacDualColumnSwitcherRoutePolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'MacRemoteWindowStage', relation: 'anchors_four_corner_capsules_via', to: 'MacStageFourCornerCapsulePolicy', cardinality: '0..4', direction: 'downward' },
+  { from: 'MacRemoteWindowStage', relation: 'governs_input_corner_tabs_via', to: 'MacStageInputCornerTabPolicy', cardinality: '0..3', direction: 'downward' },
 ]);

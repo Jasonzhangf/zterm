@@ -91,55 +91,65 @@ const reconnect: VideoRow['reduce'] = (m, _e, nowMs, state) => ({ ...m, state, e
 const invalidFrame = (e: VideoRenderPipelineEvent) => e.type === 'LIVE_FRAME_DECODED' && (e.width <= 0 || e.height <= 0);
 const detach: VideoRow['reduce'] = (_m, _e, nowMs, state) => ({ ...createInitialVideoRenderPipelineMemory(nowMs), state });
 
+const decodeOkReduce: VideoRow['reduce'] = (m, e, nowMs, state) => {
+  if (e.type !== 'LIVE_FRAME_DECODED') return m;
+  return {
+    ...m, state, decodedWidth: e.width, decodedHeight: e.height,
+    presentedFrames: e.presentedFrames, hasFrozenFrame: true,
+    enteredStateAtMs: m.state === state ? m.enteredStateAtMs : nowMs, lastError: null,
+  };
+};
+const overviewReduce: VideoRow['reduce'] = (m, _e, nowMs, state) => ({ ...m, state, enteredStateAtMs: nowMs, lastError: null });
+const failReduce: VideoRow['reduce'] = (m, e, nowMs, state) => ({ ...m, state, enteredStateAtMs: nowMs, lastError: e.type === 'RENDER_FAILED' ? e.message : m.lastError });
+
 // @table:transitions object=VideoRenderPipeline module=video-render-pipeline-fsm initial=IDLE
 const videoRows: readonly VideoRule[] = [
-  {
-    from: '*', op: 'ATTACH_STREAM', to: 'RENDERING_FROZEN_PLACEHOLDER',
-    guard: (_m, e) => e.type === 'ATTACH_STREAM' && e.hasFrozenFrame, reduce: attach,
-  },
-  {
-    from: '*', op: 'ATTACH_STREAM', to: 'AWAITING_FIRST_FRAME',
-    guard: (_m, e) => e.type === 'ATTACH_STREAM' && !e.hasFrozenFrame, reduce: attach,
-  },
+  { from: 'IDLE', op: 'ATTACH_STREAM', to: 'RENDERING_FROZEN_PLACEHOLDER', guard: (_m, e) => e.type === 'ATTACH_STREAM' && e.hasFrozenFrame, reduce: attach },
+  { from: 'AWAITING_FIRST_FRAME', op: 'ATTACH_STREAM', to: 'RENDERING_FROZEN_PLACEHOLDER', guard: (_m, e) => e.type === 'ATTACH_STREAM' && e.hasFrozenFrame, reduce: attach },
+  { from: 'RENDERING_LIVE_FOCUS', op: 'ATTACH_STREAM', to: 'RENDERING_FROZEN_PLACEHOLDER', guard: (_m, e) => e.type === 'ATTACH_STREAM' && e.hasFrozenFrame, reduce: attach },
+  { from: 'RENDERING_OVERVIEW_CROP', op: 'ATTACH_STREAM', to: 'RENDERING_FROZEN_PLACEHOLDER', guard: (_m, e) => e.type === 'ATTACH_STREAM' && e.hasFrozenFrame, reduce: attach },
+  { from: 'RENDERING_FROZEN_PLACEHOLDER', op: 'ATTACH_STREAM', to: 'RENDERING_FROZEN_PLACEHOLDER', guard: (_m, e) => e.type === 'ATTACH_STREAM' && e.hasFrozenFrame, reduce: attach },
+  { from: 'RENDER_ERROR', op: 'ATTACH_STREAM', to: 'RENDERING_FROZEN_PLACEHOLDER', guard: (_m, e) => e.type === 'ATTACH_STREAM' && e.hasFrozenFrame, reduce: attach },
+  { from: 'IDLE', op: 'ATTACH_STREAM', to: 'AWAITING_FIRST_FRAME', guard: (_m, e) => e.type === 'ATTACH_STREAM' && !e.hasFrozenFrame, reduce: attach },
+  { from: 'AWAITING_FIRST_FRAME', op: 'ATTACH_STREAM', to: 'AWAITING_FIRST_FRAME', guard: (_m, e) => e.type === 'ATTACH_STREAM' && !e.hasFrozenFrame, reduce: attach },
+  { from: 'RENDERING_LIVE_FOCUS', op: 'ATTACH_STREAM', to: 'AWAITING_FIRST_FRAME', guard: (_m, e) => e.type === 'ATTACH_STREAM' && !e.hasFrozenFrame, reduce: attach },
+  { from: 'RENDERING_OVERVIEW_CROP', op: 'ATTACH_STREAM', to: 'AWAITING_FIRST_FRAME', guard: (_m, e) => e.type === 'ATTACH_STREAM' && !e.hasFrozenFrame, reduce: attach },
+  { from: 'RENDERING_FROZEN_PLACEHOLDER', op: 'ATTACH_STREAM', to: 'AWAITING_FIRST_FRAME', guard: (_m, e) => e.type === 'ATTACH_STREAM' && !e.hasFrozenFrame, reduce: attach },
+  { from: 'RENDER_ERROR', op: 'ATTACH_STREAM', to: 'AWAITING_FIRST_FRAME', guard: (_m, e) => e.type === 'ATTACH_STREAM' && !e.hasFrozenFrame, reduce: attach },
   { from: 'IDLE', op: 'ENTER_OVERVIEW_CROP', to: 'IDLE', refuse: 'cannot enter overview crop in IDLE' },
-  {
-    from: '*', op: 'ENTER_OVERVIEW_CROP', to: 'RENDERING_OVERVIEW_CROP',
-    guard: m => m.state !== 'IDLE',
-    reduce: (m, _e, nowMs, state) => ({ ...m, state, enteredStateAtMs: nowMs, lastError: null }),
-  },
+  { from: 'AWAITING_FIRST_FRAME', op: 'ENTER_OVERVIEW_CROP', to: 'RENDERING_OVERVIEW_CROP', reduce: overviewReduce },
+  { from: 'RENDERING_LIVE_FOCUS', op: 'ENTER_OVERVIEW_CROP', to: 'RENDERING_OVERVIEW_CROP', reduce: overviewReduce },
+  { from: 'RENDERING_OVERVIEW_CROP', op: 'ENTER_OVERVIEW_CROP', to: 'RENDERING_OVERVIEW_CROP', reduce: overviewReduce },
+  { from: 'RENDERING_FROZEN_PLACEHOLDER', op: 'ENTER_OVERVIEW_CROP', to: 'RENDERING_OVERVIEW_CROP', reduce: overviewReduce },
+  { from: 'RENDER_ERROR', op: 'ENTER_OVERVIEW_CROP', to: 'RENDERING_OVERVIEW_CROP', reduce: overviewReduce },
   { from: 'IDLE', op: 'LIVE_FRAME_DECODED', to: 'IDLE', refuse: 'ignore decoded frame in IDLE' },
-  {
-    from: '*', op: 'LIVE_FRAME_DECODED',
-    guard: (m, e) => m.state !== 'IDLE' && invalidFrame(e),
-    refuse: 'invalid decoded frame dimensions',
-  },
-  {
-    from: '*', op: 'LIVE_FRAME_DECODED', to: 'RENDERING_LIVE_FOCUS',
-    guard: (m, e) => m.state !== 'IDLE' && !invalidFrame(e),
-    reduce: (m, e, nowMs, state) => {
-      if (e.type !== 'LIVE_FRAME_DECODED') return m;
-      return {
-        ...m, state, decodedWidth: e.width, decodedHeight: e.height,
-        presentedFrames: e.presentedFrames, hasFrozenFrame: true,
-        enteredStateAtMs: m.state === state ? m.enteredStateAtMs : nowMs, lastError: null,
-      };
-    },
-  },
+  { from: 'AWAITING_FIRST_FRAME', op: 'LIVE_FRAME_DECODED', guard: (_m, e) => invalidFrame(e), refuse: 'invalid decoded frame dimensions' },
+  { from: 'RENDERING_LIVE_FOCUS', op: 'LIVE_FRAME_DECODED', guard: (_m, e) => invalidFrame(e), refuse: 'invalid decoded frame dimensions' },
+  { from: 'RENDERING_OVERVIEW_CROP', op: 'LIVE_FRAME_DECODED', guard: (_m, e) => invalidFrame(e), refuse: 'invalid decoded frame dimensions' },
+  { from: 'RENDERING_FROZEN_PLACEHOLDER', op: 'LIVE_FRAME_DECODED', guard: (_m, e) => invalidFrame(e), refuse: 'invalid decoded frame dimensions' },
+  { from: 'RENDER_ERROR', op: 'LIVE_FRAME_DECODED', guard: (_m, e) => invalidFrame(e), refuse: 'invalid decoded frame dimensions' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'LIVE_FRAME_DECODED', to: 'RENDERING_LIVE_FOCUS', guard: (_m, e) => !invalidFrame(e), reduce: decodeOkReduce },
+  { from: 'RENDERING_LIVE_FOCUS', op: 'LIVE_FRAME_DECODED', to: 'RENDERING_LIVE_FOCUS', guard: (_m, e) => !invalidFrame(e), reduce: decodeOkReduce },
+  { from: 'RENDERING_OVERVIEW_CROP', op: 'LIVE_FRAME_DECODED', to: 'RENDERING_LIVE_FOCUS', guard: (_m, e) => !invalidFrame(e), reduce: decodeOkReduce },
+  { from: 'RENDERING_FROZEN_PLACEHOLDER', op: 'LIVE_FRAME_DECODED', to: 'RENDERING_LIVE_FOCUS', guard: (_m, e) => !invalidFrame(e), reduce: decodeOkReduce },
+  { from: 'RENDER_ERROR', op: 'LIVE_FRAME_DECODED', to: 'RENDERING_LIVE_FOCUS', guard: (_m, e) => !invalidFrame(e), reduce: decodeOkReduce },
   { from: 'IDLE', op: 'STREAM_RECONNECTING', to: 'IDLE', refuse: 'already IDLE' },
-  {
-    from: '*', op: 'STREAM_RECONNECTING', to: 'RENDERING_FROZEN_PLACEHOLDER',
-    guard: m => m.state !== 'IDLE' && m.hasFrozenFrame, reduce: reconnect,
-  },
-  {
-    from: '*', op: 'STREAM_RECONNECTING', to: 'AWAITING_FIRST_FRAME',
-    guard: m => m.state !== 'IDLE' && !m.hasFrozenFrame, reduce: reconnect,
-  },
-  {
-    from: '*', op: 'RENDER_FAILED', to: 'RENDER_ERROR',
-    reduce: (m, e, nowMs, state) => ({
-      ...m, state, enteredStateAtMs: nowMs, lastError: e.type === 'RENDER_FAILED' ? e.message : m.lastError,
-    }),
-  },
+  { from: 'AWAITING_FIRST_FRAME', op: 'STREAM_RECONNECTING', to: 'RENDERING_FROZEN_PLACEHOLDER', guard: m => m.hasFrozenFrame, reduce: reconnect },
+  { from: 'RENDERING_LIVE_FOCUS', op: 'STREAM_RECONNECTING', to: 'RENDERING_FROZEN_PLACEHOLDER', guard: m => m.hasFrozenFrame, reduce: reconnect },
+  { from: 'RENDERING_OVERVIEW_CROP', op: 'STREAM_RECONNECTING', to: 'RENDERING_FROZEN_PLACEHOLDER', guard: m => m.hasFrozenFrame, reduce: reconnect },
+  { from: 'RENDERING_FROZEN_PLACEHOLDER', op: 'STREAM_RECONNECTING', to: 'RENDERING_FROZEN_PLACEHOLDER', guard: m => m.hasFrozenFrame, reduce: reconnect },
+  { from: 'RENDER_ERROR', op: 'STREAM_RECONNECTING', to: 'RENDERING_FROZEN_PLACEHOLDER', guard: m => m.hasFrozenFrame, reduce: reconnect },
+  { from: 'AWAITING_FIRST_FRAME', op: 'STREAM_RECONNECTING', to: 'AWAITING_FIRST_FRAME', guard: m => !m.hasFrozenFrame, reduce: reconnect },
+  { from: 'RENDERING_LIVE_FOCUS', op: 'STREAM_RECONNECTING', to: 'AWAITING_FIRST_FRAME', guard: m => !m.hasFrozenFrame, reduce: reconnect },
+  { from: 'RENDERING_OVERVIEW_CROP', op: 'STREAM_RECONNECTING', to: 'AWAITING_FIRST_FRAME', guard: m => !m.hasFrozenFrame, reduce: reconnect },
+  { from: 'RENDERING_FROZEN_PLACEHOLDER', op: 'STREAM_RECONNECTING', to: 'AWAITING_FIRST_FRAME', guard: m => !m.hasFrozenFrame, reduce: reconnect },
+  { from: 'RENDER_ERROR', op: 'STREAM_RECONNECTING', to: 'AWAITING_FIRST_FRAME', guard: m => !m.hasFrozenFrame, reduce: reconnect },
+  { from: 'IDLE', op: 'RENDER_FAILED', to: 'RENDER_ERROR', reduce: failReduce },
+  { from: 'AWAITING_FIRST_FRAME', op: 'RENDER_FAILED', to: 'RENDER_ERROR', reduce: failReduce },
+  { from: 'RENDERING_LIVE_FOCUS', op: 'RENDER_FAILED', to: 'RENDER_ERROR', reduce: failReduce },
+  { from: 'RENDERING_OVERVIEW_CROP', op: 'RENDER_FAILED', to: 'RENDER_ERROR', reduce: failReduce },
+  { from: 'RENDERING_FROZEN_PLACEHOLDER', op: 'RENDER_FAILED', to: 'RENDER_ERROR', reduce: failReduce },
+  { from: 'RENDER_ERROR', op: 'RENDER_FAILED', to: 'RENDER_ERROR', reduce: failReduce },
   { from: 'IDLE', op: 'DETACH_STREAM', to: 'IDLE', reduce: detach },
   { from: 'AWAITING_FIRST_FRAME', op: 'DETACH_STREAM', to: 'IDLE', reduce: detach },
   { from: 'RENDERING_LIVE_FOCUS', op: 'DETACH_STREAM', to: 'IDLE', reduce: detach },

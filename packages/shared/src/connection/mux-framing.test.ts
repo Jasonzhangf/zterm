@@ -16,6 +16,7 @@ describe('five-layer mux framing separation', () => {
     expect(classifyOutboundMessageLayer('remote-window-stream-answer-v2')).toBe('stream');
     expect(classifyOutboundMessageLayer('remote-window-stream-ice-candidate')).toBe('stream');
     expect(classifyOutboundMessageLayer('remote-window-input')).toBe('operation');
+    expect(classifyOutboundMessageLayer('remote-window-move-app-to-display-request')).toBe('operation');
     expect(classifyOutboundMessageLayer('remote-clipboard-set')).toBe('operation');
     expect(classifyOutboundMessageLayer('remote-audio-start')).toBe('operation');
     expect(classifyOutboundMessageLayer('virtual-mic-start')).toBe('operation');
@@ -32,6 +33,7 @@ describe('five-layer mux framing separation', () => {
       { type: 'remote-window-stream-answer-v2', payload: { streamId: 's1' } },
       { type: 'remote-window-stream-ice-candidate', payload: { streamId: 's1' } },
       { type: 'remote-window-input', payload: { streamId: 's1' } },
+      { type: 'remote-window-move-app-to-display-request', payload: { requestId: 'm1', streamId: 's1', targetPid: 12, targetWindowId: 34, fullscreen: true } },
       { type: 'remote-clipboard-set', payload: { text: 'hello' } },
       { type: 'remote-audio-start' },
     ];

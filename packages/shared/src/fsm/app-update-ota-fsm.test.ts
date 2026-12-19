@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   APP_UPDATE_OTA_TRANSITION_TABLE,
+  APP_UPDATE_PERIODIC_CHECK_INTERVAL_MS,
+  APP_UPDATE_GLOBAL_DELIVERY_POLICY_TABLE,
+  APP_UPDATE_DOWNLOAD_COMPLETION_POLICY_TABLE,
   applyAppUpdateOtaEvent,
   createInitialAppUpdateOtaMemory,
+  decideAppUpdateDeliveryAction,
+  decideAppUpdateDownloadCompletionAction,
   enabledAppUpdateOtaOperations,
 } from './app-update-ota-fsm';
 
@@ -52,5 +57,61 @@ describe('app-update-ota-fsm', () => {
     expect(installed.memory.state).toBe('RESTARTING');
     expect(installed.plan?.shouldForceRelaunch).toBe(true);
     expect(installed.plan?.shouldReleaseLock).toBe(true);
+  });
+
+  it('governs global 30-min periodic check, silent background download, and startup upgrade prompt', () => {
+    expect(APP_UPDATE_PERIODIC_CHECK_INTERVAL_MS).toBe(1_800_000);
+
+    // Startup with staged package prompts the user to choose whether to upgrade.
+    expect(decideAppUpdateDeliveryAction({
+      trigger: 'startup', suppressed: false, hasStagedReadyPackage: true, updateAvailable: true, alreadyDownloading: false,
+    })).toBe('prompt-staged-upgrade');
+    // Startup suppressed stays silent.
+    expect(decideAppUpdateDeliveryAction({
+      trigger: 'startup', suppressed: true, hasStagedReadyPackage: true, updateAvailable: true, alreadyDownloading: false,
+    })).toBe('none');
+    // Startup without staged package but with update starts silent download.
+    expect(decideAppUpdateDeliveryAction({
+      trigger: 'startup', suppressed: false, hasStagedReadyPackage: false, updateAvailable: true, alreadyDownloading: false,
+    })).toBe('silent-background-download');
+    // Periodic check never interrupts when package is already staged or downloading.
+    expect(decideAppUpdateDeliveryAction({
+      trigger: 'periodic-background', suppressed: false, hasStagedReadyPackage: true, updateAvailable: true, alreadyDownloading: false,
+    })).toBe('none');
+    expect(decideAppUpdateDeliveryAction({
+      trigger: 'periodic-background', suppressed: false, hasStagedReadyPackage: false, updateAvailable: true, alreadyDownloading: true,
+    })).toBe('none');
+    // Periodic check downloads silently when an update is found.
+    expect(decideAppUpdateDeliveryAction({
+      trigger: 'periodic-background', suppressed: false, hasStagedReadyPackage: false, updateAvailable: true, alreadyDownloading: false,
+    })).toBe('silent-background-download');
+    // Manual checks prompt immediately.
+    expect(decideAppUpdateDeliveryAction({
+      trigger: 'manual', suppressed: true, hasStagedReadyPackage: true, updateAvailable: true, alreadyDownloading: false,
+    })).toBe('prompt-staged-upgrade');
+    expect(decideAppUpdateDeliveryAction({
+      trigger: 'manual', suppressed: true, hasStagedReadyPackage: false, updateAvailable: true, alreadyDownloading: false,
+    })).toBe('prompt-manual-update');
+    expect(decideAppUpdateDeliveryAction({
+      trigger: 'manual', suppressed: false, hasStagedReadyPackage: false, updateAvailable: false, alreadyDownloading: false,
+    })).toBe('none');
+
+    // Silent downloads stage for next startup; manual downloads prompt immediately.
+    expect(decideAppUpdateDownloadCompletionAction(true)).toBe('stage-for-next-startup');
+    expect(decideAppUpdateDownloadCompletionAction(false)).toBe('prompt-install-immediately');
+
+    // Cold table replacement proof.
+    const replaced = APP_UPDATE_GLOBAL_DELIVERY_POLICY_TABLE.map((row) =>
+      row.trigger === 'periodic-background' && row.action === 'silent-background-download'
+        ? { ...row, action: 'none' as const }
+        : row,
+    );
+    expect(decideAppUpdateDeliveryAction({
+      trigger: 'periodic-background', suppressed: false, hasStagedReadyPackage: false, updateAvailable: true, alreadyDownloading: false,
+    }, replaced)).toBe('none');
+    expect(decideAppUpdateDownloadCompletionAction(
+      true,
+      APP_UPDATE_DOWNLOAD_COMPLETION_POLICY_TABLE.map((row) => ({ ...row, action: 'prompt-install-immediately' as const })),
+    )).toBe('prompt-install-immediately');
   });
 });

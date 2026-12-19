@@ -5,7 +5,7 @@ import { shouldResumeForeground } from '@zterm/shared/terminal/foreground-resume
 import { subscribeSessionStatusSignal } from '../contexts/SessionContext';
 import { createForegroundRefreshRuntime, markForegroundRuntimeHidden } from '../lib/app-foreground-refresh';
 import { runtimeDebug } from '../lib/runtime-debug';
-import { subscribeNativeForegroundResume } from '../lib/native-lifecycle-channel';
+import { subscribeNativeForegroundResume, subscribeNativeNetworkChange } from '../lib/native-lifecycle-channel';
 import type { Session } from '../lib/types';
 import { projectNetworkIdentitySnapshotError, type NetworkIdentityRuntime } from '../lib/network-identity';
 import type {
@@ -123,6 +123,8 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
     foregroundResamplesNetworkIdentity,
   };
   const foregroundProjectionActiveRef = useRef(true);
+  const nativeNetworkGenerationRef = useRef(0);
+  const dispatchingNativeNetworkChangeRef = useRef(false);
   const projectForegroundActive = useCallback((active: boolean) => {
     if (foregroundProjectionActiveRef.current === active) return;
     foregroundProjectionActiveRef.current = active;
@@ -237,6 +239,34 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
   }, [onNativeForegroundResume]);
 
   useEffect(() => {
+    return subscribeNativeNetworkChange(() => {
+      if (dispatchingNativeNetworkChangeRef.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const runtime = callbacksRef.current.networkIdentity;
+      if (runtime) {
+        const sample = runtime.ingestNetworkStatus({ connected: true, connectionType: 'unknown' });
+        callbacksRef.current.notifyTargetNetworkSignal({
+          source: 'window-online',
+          connected: true,
+          connectionType: 'unknown',
+          networkGeneration: sample.generation,
+          fingerprintChanged: true,
+        });
+      } else {
+        callbacksRef.current.notifyTargetNetworkSignal({
+          source: 'window-online',
+          connected: true,
+          connectionType: 'unknown',
+          networkGeneration: ++nativeNetworkGenerationRef.current,
+          fingerprintChanged: true,
+        });
+      }
+      runtimeDebug('app.native.network-change', {});
+      void callbacksRef.current.auditOpenTabsAgainstRemoteSessions('network-status-change').catch(() => undefined);
+    });
+  }, []);
+
+  useEffect(() => {
     const markHidden = () => {
       markForegroundRuntimeHidden(foregroundRefreshRuntimeRef.current, document.visibilityState);
       projectForegroundActive(false);
@@ -304,6 +334,14 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
         source: 'capacitor',
         ...(sample ? { networkGeneration: sample.generation, fingerprintChanged: sample.fingerprintChanged } : {}),
       });
+      if (status.connected && sample?.fingerprintChanged) {
+        try {
+          dispatchingNativeNetworkChangeRef.current = true;
+          window.ZTermNativeLifecycle?.notifyNetworkChange?.();
+        } finally {
+          dispatchingNativeNetworkChangeRef.current = false;
+        }
+      }
     });
 
     const appStateListenerHandle = CapacitorApp.addListener('appStateChange', ({ isActive }) => {

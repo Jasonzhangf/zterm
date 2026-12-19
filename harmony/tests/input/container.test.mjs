@@ -51,7 +51,7 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /\.keyboardAvoidMode\(WebKeyboardAvoidMode\.RESIZE_CONTENT\)/);
   assert.doesNotMatch(source, /requestFocus|loadUrl|loadData|expandSafeArea|keyboardHeight|translate\(/);
   assert.match(source, /registerJavaScriptProxy\(this.connectionTask, 'ZTermConnectionTask', \['setRequired'\], \[\], LOCAL_APP_PERMISSION\)/);
-  assert.match(source, /registerJavaScriptProxy\(this.keyboard, 'ZTermHarmonyKeyboard', \['show', 'hide'\], \[\], LOCAL_APP_PERMISSION\)/);
+  assert.match(source, /registerJavaScriptProxy\(this\.keyboard, 'ZTermHarmonyKeyboard', \['show', 'hide', 'showRemoteIme'\], \[\], LOCAL_APP_PERMISSION\)/);
   assert.match(source, /inputMethod\.getController\(\)\.hideTextInput\(\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyKeyboard'\)/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermConnectionTask'\)/);
@@ -70,6 +70,21 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /\.mixedMode\(MixedMode\.None\)/);
 });
 
+function transpileKeyboardBridge(bridge) {
+  return bridge
+    .replace(/private readonly /g, '')
+    .replace(/private async /g, 'async ')
+    .replace(/private /g, '')
+    .replace(/uiContext\?: UIContext/g, 'uiContext')
+    .replace(/uiContext: UIContext \| null = null/g, 'uiContext = null')
+    .replace(/runJs: \(\(script: string\) => void\) \| null/g, 'runJs')
+    .replace(/runJs: \(script: string\) => void/g, 'runJs')
+    .replace(/<void>/g, '')
+    .replace(/\(([\w]+): (?:string|number|boolean|Error)\)/g, '($1)')
+    .replace(/: (?:Promise<void>|Promise|inputMethod\.InputMethodController|inputMethod\.TextConfig|boolean|void|Error)/g, '')
+    .replace(/ as Error/g, '');
+}
+
 test('user taps ask the system to show the keyboard for the existing ArkWeb editor on every request', async () => {
   const bridge = source.match(/class KeyboardBridge \{[\s\S]*?\n\}/)?.[0];
   assert.ok(bridge, 'the local document needs a native IME request bridge');
@@ -81,7 +96,7 @@ test('user taps ask the system to show the keyboard for the existing ArkWeb edit
       return { async showTextInput(reason) { calls.push(reason); } };
     },
   };
-  const js = bridge.replace(/private async/g, 'async').replace(/: (?:Promise<void>|void|Error)/g, '');
+  const js = transpileKeyboardBridge(bridge);
   const keyboard = vm.runInNewContext('new (' + js + ')()', {
     inputMethod,
     hilog: { error(...args) { errors.push(args.at(-1)); } },
@@ -98,6 +113,125 @@ test('user taps ask the system to show the keyboard for the existing ArkWeb edit
   keyboard.show();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(errors.sort(), ['detached', 'unavailable']);
+});
+
+test('KeyboardBridge attaches native IMF session when ArkWeb is unbound and forwards text, delete, enter, and hide', async () => {
+  const bridge = source.match(/class KeyboardBridge \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(bridge);
+  const js = transpileKeyboardBridge(bridge);
+  const scripts = [];
+  const events = new Map();
+  const calls = [];
+  const controller = {
+    async showTextInput() {
+      if (!calls.includes('attached')) throw new Error('not bound');
+      calls.push('showTextInput');
+    },
+    async attach(showKeyboard, config, reason) {
+      calls.push(['attach', showKeyboard, config.inputAttribute.textInputType, config.inputAttribute.enterKeyType, reason]);
+      calls.push('attached');
+    },
+    async hideTextInput() { calls.push('hideTextInput'); },
+    async stopInputSession() { calls.push('stopInputSession'); },
+    on(name, cb) { events.set(name, cb); },
+    off(name, cb) { if (events.get(name) === cb) events.delete(name); },
+  };
+  const keyboard = vm.runInNewContext('new (' + js + ')()', {
+    inputMethod: {
+      RequestKeyboardReason: { TOUCH: 2 },
+      TextInputType: { TEXT: 0 },
+      EnterKeyType: { SEND: 4 },
+      getController() { return controller; },
+    },
+    hilog: { error(domain, tag, fmt, msg) { throw new Error(`unexpected hilog ${fmt}: ${msg}`); } },
+  });
+  keyboard.bind((script) => scripts.push(script));
+  keyboard.show();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [['attach', true, 0, 4, 2], 'attached']);
+  events.get('insertText')('hello 鸿蒙');
+  events.get('deleteLeft')(2);
+  events.get('sendFunctionKey')();
+  assert.deepEqual(scripts, [
+    'window.ZTermHarmonyIme && window.ZTermHarmonyIme.onText("hello 鸿蒙")',
+    'window.ZTermHarmonyIme && window.ZTermHarmonyIme.onDelete(2)',
+    'window.ZTermHarmonyIme && window.ZTermHarmonyIme.onEnter()',
+  ]);
+  keyboard.hide();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(calls.includes('hideTextInput'));
+  assert.ok(calls.includes('stopInputSession'));
+  assert.equal(events.size, 0);
+});
+
+test('KeyboardBridge showRemoteIme re-attaches IMF on every trigger, preferring attachWithUIContext and falling back to attach', async () => {
+  const bridge = source.match(/class KeyboardBridge \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(bridge);
+  const js = transpileKeyboardBridge(bridge);
+  const calls = [];
+  const infos = [];
+  const controller = {
+    async showTextInput() { calls.push('showTextInput'); },
+    async attach(showKeyboard, _config, reason) { calls.push(['attach', showKeyboard, reason]); },
+    async attachWithUIContext(uiContext, config, options) {
+      calls.push(['attachWithUIContext', uiContext.id, config.inputAttribute.textInputType, options.showKeyboard, options.requestKeyboardReason]);
+    },
+    async hideTextInput() { calls.push('hideTextInput'); },
+    async stopInputSession() { calls.push('stopInputSession'); },
+    on() {},
+    off() {},
+  };
+  const keyboard = vm.runInNewContext('new (' + js + ')()', {
+    inputMethod: {
+      RequestKeyboardReason: { TOUCH: 2 },
+      TextInputType: { TEXT: 0 },
+      EnterKeyType: { SEND: 4 },
+      getController() { return controller; },
+    },
+    hilog: {
+      info(_domain, _tag, fmt, arg) { infos.push([fmt, arg]); },
+      error(domain, tag, fmt, msg) { throw new Error(`unexpected hilog ${fmt}: ${msg}`); },
+    },
+  });
+  keyboard.bind(() => {}, { id: 'ctx-1' });
+  keyboard.showRemoteIme();
+  await new Promise(resolve => setImmediate(resolve));
+  keyboard.showRemoteIme();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [
+    ['attachWithUIContext', 'ctx-1', 0, true, 2],
+    ['attachWithUIContext', 'ctx-1', 0, true, 2],
+  ]);
+  assert.deepEqual(infos, [
+    ['Remote IME attach succeeded (uiContext=%{public}s)', 'true'],
+    ['Remote IME attach succeeded (uiContext=%{public}s)', 'true'],
+  ]);
+
+  calls.length = 0;
+  keyboard.bind(() => {});
+  keyboard.showRemoteIme();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [['attach', true, 2]]);
+
+  // When attachWithUIContext throws, attachRemoteImeSession falls back to attach().
+  calls.length = 0;
+  controller.attachWithUIContext = async () => { throw new Error('uiContext unavailable'); };
+  keyboard.bind(() => {}, { id: 'ctx-fail' });
+  keyboard.showRemoteIme();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [['attach', true, 2]]);
+
+  // Stale nativeAttached session is detached before show() triggers ArkWeb IMF, and benign detached hide errors are suppressed.
+  calls.length = 0;
+  keyboard.show();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ['stopInputSession', 'showTextInput']);
+
+  controller.hideTextInput = async () => { throw new Error('input method client detached. need to be attached first!'); };
+  calls.length = 0;
+  keyboard.hide();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, []);
 });
 
 test('native page show explicitly notifies the Web foreground recovery owner', () => {
@@ -127,4 +261,31 @@ test('native page show explicitly notifies the Web foreground recovery owner', (
 test('native window preserves SDK non-immersive layout without duplicate insets', () => {
   assert.match(ability, /loadContent\('pages\/Index'/);
   assert.doesNotMatch(ability, /setWindowLayoutFullScreen\(true\)|setWindowSystemBarEnable|setWindowAvoidArea|runJavaScript/);
+});
+
+test('Harmony entry supports App Continuation, desktop orientation, and forwards window resize to ArkWeb', async () => {
+  const moduleJson5 = await readFile(new URL('../../entry/src/main/module.json5', import.meta.url), 'utf8');
+  const parsedModule = JSON.parse(moduleJson5);
+  assert.equal(parsedModule.module.abilities[0].continuable, true);
+  assert.equal(parsedModule.module.abilities[0].orientation, 'follow_desktop');
+  assert.deepEqual(parsedModule.module.abilities[0].supportWindowMode, ['fullscreen', 'split', 'floating']);
+  assert.equal(parsedModule.module.abilities[0].preferMultiWindowOrientation, 'landscape_auto');
+
+  assert.match(ability, /setMissionContinueState\(AbilityConstant\.ContinueState\.ACTIVE\)/);
+  assert.match(ability, /onContinue\(wantParam: Record<string, Object>\): AbilityConstant\.OnContinueResult/);
+  assert.match(ability, /restoreWindowStage\(new LocalStorage\(\)\)/);
+  assert.match(ability, /onWindowStageRestore\(windowStage: window\.WindowStage\)/);
+  assert.match(ability, /setPreferredOrientation\(window\.Orientation\.FOLLOW_DESKTOP\)/);
+  assert.match(ability, /enableLandscapeMultiWindow\(\)/);
+
+  assert.match(source, /registerJavaScriptProxy\(this\.continuation, 'ZTermHarmonyContinuation', \['publishSnapshot', 'consumePending'\], \[\], LOCAL_APP_PERMISSION\)/);
+  assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyContinuation'\)/);
+  assert.match(source, /registerJavaScriptProxy\(this\.orientation, 'ZTermHarmonyOrientation', \['setOrientation'\], \[\], LOCAL_APP_PERMISSION\)/);
+  assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonyOrientation'\)/);
+  assert.match(source, /window\.Orientation\.LANDSCAPE[\s\S]*window\.Orientation\.PORTRAIT[\s\S]*window\.Orientation\.FOLLOW_DESKTOP/);
+  assert.match(source, /win\.on\('windowSizeChange', this\.onWindowSizeChange\)/);
+  assert.match(source, /win\.on\('windowStatusChange', this\.onWindowSizeChange\)/);
+  assert.match(source, /\.onPageEnd\(\(\) => \{/);
+  assert.match(source, /this\.appWindow\?\.off\('windowSizeChange', this\.onWindowSizeChange\)/);
+  assert.match(source, /window\.dispatchEvent\(new Event\('resize'\)\)/);
 });

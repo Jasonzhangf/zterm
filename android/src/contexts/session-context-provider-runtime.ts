@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SessionScheduleState } from '../lib/types';
 import { createFileTransferMessageRuntime } from '../lib/file-transfer-message-runtime';
+import { subscribeNativeNetworkChange } from '../lib/native-lifecycle-channel';
 import { createRemoteScreenshotRuntime } from '../lib/remote-screenshot-runtime';
 import { createRemoteWindowMessageRuntime } from '../lib/remote-window-message-runtime';
 import { createRemoteWindowReceiverRuntime } from '../lib/remote-window-receiver-runtime';
@@ -63,7 +64,7 @@ export function useSessionProviderRuntime(options: {
   const sessionHeartbeatStoreRef = useRef(createSessionHeartbeatStore());
   const sessionReconnectStoreRef = useRef(createSessionReconnectStore());
   const targetNetworkProbeRuntimeRef = useRef(createSessionTargetNetworkProbeRuntime({
-    probeTimeoutMs: 2_500,
+    probeTimeoutMs: 1_500,
     now: Date.now,
   }));
   const handshakeTimeoutsRef = useRef<Map<string, number>>(new Map());
@@ -90,9 +91,9 @@ export function useSessionProviderRuntime(options: {
         payload: {
           streamId,
           phase: 'stopped',
-          error: `WebRTC connection lost (${reason})`,
+          message: `WebRTC connection lost (${reason})`,
         },
-      } as any);
+      });
     },
   }));
   const remoteWindowMessageRuntimeRef = useRef(createRemoteWindowMessageRuntime({
@@ -139,9 +140,20 @@ export function useSessionProviderRuntime(options: {
   const virtualMicControllerRef = useRef<VirtualMicClientController>(createVirtualMicClientController());
   const handleSocketServerMessageRef = useRef<HandleSocketServerMessageFn | null>(null);
 
-  useEffect(() => () => {
-    targetNetworkProbeRuntimeRef.current.dispose();
-    imagePasteWaiterRuntimeRef.current.dispose();
+  useEffect(() => {
+    const unsubscribeNetwork = subscribeNativeNetworkChange(() => {
+      remoteWindowReceiverRuntimeRef.current.abortPendingSetups(
+        'Client network changed during WebRTC setup',
+      );
+      remoteWindowReceiverRuntimeRef.current.probeAndEvictDisconnected(
+        'Client network changed with disconnected WebRTC peer',
+      );
+    });
+    return () => {
+      unsubscribeNetwork();
+      targetNetworkProbeRuntimeRef.current.dispose();
+      imagePasteWaiterRuntimeRef.current.dispose();
+    };
   }, []);
 
   return {

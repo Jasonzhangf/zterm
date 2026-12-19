@@ -14,6 +14,92 @@ contextBridge.exposeInMainWorld('ztermMac', {
   windowManager: {
     createWindow: () =>
       ipcRenderer.invoke('zterm:window:create') as Promise<{ ok: boolean; windowId?: string; error?: string }>,
+    createWindowOnDisplay: (displayId: number, layoutPreset?: string) =>
+      ipcRenderer.invoke('zterm:window:create-on-display', { displayId, layoutPreset }) as Promise<{
+        ok: boolean;
+        windowId?: string;
+        displays?: unknown[];
+        error?: string;
+      }>,
+    listDisplays: () =>
+      ipcRenderer.invoke('zterm:displays:list') as Promise<{ ok: boolean; displays?: unknown[]; error?: string }>,
+    projectDisplays: (targets: Array<{ displayId: number; layoutPreset?: string }>) =>
+      ipcRenderer.invoke('zterm:displays:project', { targets }) as Promise<{ ok: boolean; projected?: unknown[]; displays?: unknown[]; error?: string }>,
+    closeProjectedDisplay: (displayId: number) =>
+      ipcRenderer.invoke('zterm:displays:close', { displayId }) as Promise<{ ok: boolean; closed?: boolean; displays?: unknown[]; error?: string }>,
+    onDisplaysChanged: (listener: (displays: unknown[]) => void) => {
+      const handler = (_event: unknown, displays: unknown[]) => {
+        listener(displays);
+      };
+      ipcRenderer.on('zterm:displays:changed', handler);
+      return () => {
+        ipcRenderer.removeListener('zterm:displays:changed', handler);
+      };
+    },
+    listInstances: () =>
+      ipcRenderer.invoke('zterm:window:list-instances') as Promise<{
+        ok: boolean;
+        instances?: unknown[];
+        displays?: unknown[];
+        error?: string;
+      }>,
+    reportSummary: (summary: {
+      windowId: string;
+      panes: unknown[];
+      layoutPreset?: string;
+      activeAppTabTitle?: string;
+    }) => ipcRenderer.invoke('zterm:window:report-summary', summary) as Promise<{ ok: boolean; instances?: unknown[] }>,
+    highlightWindow: (windowId: string) =>
+      ipcRenderer.invoke('zterm:window:highlight', { windowId }) as Promise<{ ok: boolean; instances?: unknown[]; error?: string }>,
+    applyLayoutPreset: (windowId: string, layoutPreset: string) =>
+      ipcRenderer.invoke('zterm:window:apply-layout-preset', { windowId, layoutPreset }) as Promise<{ ok: boolean; instances?: unknown[]; error?: string }>,
+    onInstancesChanged: (listener: (instances: unknown[]) => void) => {
+      const handler = (_event: unknown, instances: unknown[]) => {
+        listener(instances);
+      };
+      ipcRenderer.on('zterm:window:instances-changed', handler);
+      return () => {
+        ipcRenderer.removeListener('zterm:window:instances-changed', handler);
+      };
+    },
+    onHighlightFlash: (listener: (payload: { windowId: string; at: number }) => void) => {
+      const handler = (_event: unknown, payload: { windowId: string; at: number }) => {
+        listener(payload);
+      };
+      ipcRenderer.on('zterm:window:highlight-flash', handler);
+      return () => {
+        ipcRenderer.removeListener('zterm:window:highlight-flash', handler);
+      };
+    },
+    onApplyLayoutPreset: (listener: (payload: { windowId: string; layoutPreset: string }) => void) => {
+      const handler = (_event: unknown, payload: { windowId: string; layoutPreset: string }) => {
+        listener(payload);
+      };
+      ipcRenderer.on('zterm:window:apply-layout-preset', handler);
+      return () => {
+        ipcRenderer.removeListener('zterm:window:apply-layout-preset', handler);
+      };
+    },
+    getDisplayState: () =>
+      ipcRenderer.invoke('zterm:window:get-display-state') as Promise<{ ok: boolean; state?: unknown; error?: string }>,
+    toggleCollapse: () =>
+      ipcRenderer.invoke('zterm:window:toggle-collapse') as Promise<{ ok: boolean; state?: unknown; error?: string }>,
+    fitToDisplay: () =>
+      ipcRenderer.invoke('zterm:window:fit-display') as Promise<{ ok: boolean; state?: unknown; error?: string }>,
+    toggleFullScreen: (fullScreen?: boolean) =>
+      ipcRenderer.invoke(
+        'zterm:window:toggle-fullscreen',
+        typeof fullScreen === 'boolean' ? { fullScreen } : undefined,
+      ) as Promise<{ ok: boolean; state?: unknown; error?: string }>,
+    onDisplayStateChanged: (listener: (state: unknown) => void) => {
+      const handler = (_event: unknown, state: unknown) => {
+        listener(state);
+      };
+      ipcRenderer.on('zterm:window:display-state', handler);
+      return () => {
+        ipcRenderer.removeListener('zterm:window:display-state', handler);
+      };
+    },
   },
   panelScreenshot: {
     captureRect: (rect: { x: number; y: number; width: number; height: number }) =>
@@ -130,6 +216,27 @@ contextBridge.exposeInMainWorld('ztermMac', {
       error?: string;
     }>,
     installUpdate: (packageUrl: string) => ipcRenderer.invoke('zterm:app-update:install', { packageUrl }) as Promise<{ ok: boolean; error?: string }>,
+    getStagedUpdate: () => ipcRenderer.invoke('zterm:app-update:get-staged') as Promise<{
+      versionName: string;
+      versionCode: number;
+      packageUrl: string;
+      archivePath: string;
+      releaseNotes?: string;
+      stagedAt: number;
+    } | null>,
+    stageSilentUpdate: (manifest: {
+      versionName: string;
+      versionCode: number;
+      resolvedPackageUrl: string;
+      releaseNotes?: string;
+    }) => ipcRenderer.invoke('zterm:app-update:stage-silent', manifest) as Promise<{
+      versionName: string;
+      versionCode: number;
+      packageUrl: string;
+      archivePath: string;
+      releaseNotes?: string;
+      stagedAt: number;
+    } | null>,
     onProgress: (listener: (progress: { phase: 'downloading' | 'extracting' | 'installing'; receivedBytes?: number; totalBytes?: number; percent?: number }) => void) => {
       const handler = (_event: unknown, progress: { phase: 'downloading' | 'extracting' | 'installing'; receivedBytes?: number; totalBytes?: number; percent?: number }) => {
         listener(progress);
@@ -184,12 +291,101 @@ contextBridge.exposeInMainWorld('ztermMac', {
         };
         error?: string;
       }>,
-    put: (payload: { filePath: string; targets?: string[]; route?: 'auto' | 'direct' | 't2s'; message?: string; agent?: string }) =>
+    put: (payload: {
+      filePath: string;
+      targets?: string[];
+      route?: 'auto' | 'direct' | 'hub' | 't2s';
+      device?: string;
+      message?: string;
+      agent?: string;
+    }) =>
       ipcRenderer.invoke('zterm:file-hub:put', payload) as Promise<{ ok: boolean; routePlan?: { route: string; label: string; usesT2sHub: boolean }; item?: unknown; error?: string }>,
     get: (payload: { itemId: string; outDir?: string }) =>
       ipcRenderer.invoke('zterm:file-hub:get', payload) as Promise<{ ok: boolean; localPath?: string; error?: string }>,
     rm: (payload: { itemId: string }) =>
       ipcRenderer.invoke('zterm:file-hub:rm', payload) as Promise<{ ok: boolean; removedId?: string; error?: string }>,
+    storageList: () =>
+      ipcRenderer.invoke('zterm:file-hub:storage-list') as Promise<{
+        ok: boolean;
+        defaultStorageDeviceId?: string | null;
+        defaultStorageRoot?: string | null;
+        shareDirName?: string;
+        devices?: Array<{
+          deviceId: string;
+          daemonHostId?: string;
+          displayName: string;
+          storageKind: 'nas' | 'server' | 'custom';
+          defaultRootPath: string;
+          shareDirName: string;
+          localMountPath?: string;
+          connected?: boolean;
+          source: 'daemon-registered' | 'account-configured';
+        }>;
+        error?: string;
+      }>,
+    storageRegister: (payload: {
+      device: string;
+      rootPath: string;
+      storageKind?: 'nas' | 'server' | 'custom';
+      shareDirName?: string;
+      localMountPath?: string;
+      label?: string;
+      setDefault?: boolean;
+    }) =>
+      ipcRenderer.invoke('zterm:file-hub:storage-register', payload) as Promise<{
+        ok: boolean;
+        syncedToRelay?: boolean;
+        device?: unknown;
+        config?: unknown;
+        error?: string;
+      }>,
+    configGet: () =>
+      ipcRenderer.invoke('zterm:file-hub:config-get') as Promise<{
+        ok: boolean;
+        config?: {
+          schemaVersion: 1;
+          defaultStorageDeviceId?: string;
+          defaultStorageRoot?: string;
+          shareDirName: string;
+          localMountRoot?: string;
+          registeredStorageDevices: Array<{
+            deviceId: string;
+            daemonHostId?: string;
+            displayName: string;
+            storageKind: 'nas' | 'server' | 'custom';
+            defaultRootPath: string;
+            shareDirName: string;
+            localMountPath?: string;
+            connected?: boolean;
+            source: 'daemon-registered' | 'account-configured';
+          }>;
+          updatedAt: string;
+        };
+        storageDevices?: Array<{
+          deviceId: string;
+          daemonHostId?: string;
+          displayName: string;
+          storageKind: 'nas' | 'server' | 'custom';
+          defaultRootPath: string;
+          shareDirName: string;
+          localMountPath?: string;
+          connected?: boolean;
+          source: 'daemon-registered' | 'account-configured';
+        }>;
+        error?: string;
+      }>,
+    configSet: (payload: {
+      deviceId?: string;
+      rootPath?: string;
+      shareDirName?: string;
+      localMountRoot?: string;
+    }) =>
+      ipcRenderer.invoke('zterm:file-hub:config-set', payload) as Promise<{
+        ok: boolean;
+        syncedToRelay?: boolean;
+        config?: unknown;
+        error?: string;
+      }>,
   },
   clipboardHub: {
     list: () =>

@@ -12,6 +12,60 @@ use tokio::io::AsyncReadExt;
 pub const WS_TRANSFER_CHUNK_BYTES: usize = 16 * 1024;
 pub(super) const HTTP_STREAM_READ_BYTES: usize = 64 * 1024;
 pub(super) const MAX_COMPLETED_UPLOAD_CACHE: usize = 64;
+pub(super) const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+pub(super) fn read_image_as_png_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    let bytes = fs::read(path).map_err(|e| {
+        format!("failed to read paste image '{}': {e}", path.display())
+    })?;
+    if bytes.starts_with(&PNG_MAGIC) {
+        return Ok(bytes);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let converted_path = std::env::temp_dir()
+            .join(format!("zterm-paste-{}.png", uuid::Uuid::new_v4()));
+        let output = Command::new("/usr/bin/sips")
+            .args(["-s", "format", "png"])
+            .arg(path)
+            .arg("--out")
+            .arg(&converted_path)
+            .output();
+        let result = match output {
+            Err(e) => Err(format!(
+                "failed to convert paste image '{}' to PNG via sips: {e}",
+                path.display()
+            )),
+            Ok(out) if !out.status.success() => Err(format!(
+                "sips PNG conversion failed for '{}': {}",
+                path.display(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            )),
+            Ok(_) => fs::read(&converted_path).map_err(|e| {
+                format!(
+                    "failed to read converted PNG '{}': {e}",
+                    converted_path.display()
+                )
+            }),
+        };
+        let _ = fs::remove_file(&converted_path);
+        let converted = result?;
+        if !converted.starts_with(&PNG_MAGIC) {
+            return Err(format!(
+                "converted image '{}' did not produce valid PNG bytes",
+                path.display()
+            ));
+        }
+        Ok(converted)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(format!(
+            "remote-window paste requires PNG bytes, and '{}' is not PNG",
+            path.display()
+        ))
+    }
+}
 
 pub(super) fn now_ms() -> u64 {
     SystemTime::now()
@@ -111,52 +165,26 @@ pub fn options_cors_response() -> Response {
 pub(super) fn write_image_to_clipboard(path: &Path, mime_type: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        let lower_mime = mime_type.to_ascii_lowercase();
-        let lower_ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-
-        let (target_path, temp_png, apple_class) =
-            if lower_mime.contains("png") || lower_ext == "png" {
-                (path.to_path_buf(), None, "«class PNGf»")
-            } else if lower_mime.contains("jpeg")
-                || lower_mime.contains("jpg")
-                || lower_ext == "jpg"
-                || lower_ext == "jpeg"
-            {
-                (path.to_path_buf(), None, "JPEG picture")
-            } else {
-                let converted = path.with_extension("zterm-clip.png");
-                let status = Command::new("/usr/bin/sips")
-                    .args(["-s", "format", "png"])
-                    .arg(path)
-                    .arg("--out")
-                    .arg(&converted)
-                    .output()
-                    .map_err(|e| format!("sips failed: {e}"))?;
-                if !status.status.success() {
-                    return Err(format!(
-                        "sips convert failed: {}",
-                        String::from_utf8_lossy(&status.stderr)
-                    ));
-                }
-                (converted.clone(), Some(converted), "«class PNGf»")
-            };
-
-        let escaped = target_path
+        let _ = mime_type;
+        let png_bytes = read_image_as_png_bytes(path)?;
+        let temp_png = std::env::temp_dir()
+            .join(format!("zterm-clipboard-{}.png", uuid::Uuid::new_v4()));
+        fs::write(&temp_png, &png_bytes).map_err(|e| {
+            format!(
+                "failed to write normalized PNG clipboard file '{}': {e}",
+                temp_png.display()
+            )
+        })?;
+        let escaped = temp_png
             .to_string_lossy()
             .replace('\\', "\\\\")
             .replace('"', "\\\"");
-        let script = format!("set the clipboard to (read (POSIX file \"{escaped}\") as {apple_class})");
+        let script = format!("set the clipboard to (read (POSIX file \"{escaped}\") as «class PNGf»)");
         let out = Command::new("/usr/bin/osascript")
             .args(["-e", &script])
-            .output()
-            .map_err(|e| format!("osascript failed: {e}"))?;
-        if let Some(tmp) = temp_png {
-            let _ = fs::remove_file(tmp);
-        }
+            .output();
+        let _ = fs::remove_file(&temp_png);
+        let out = out.map_err(|e| format!("osascript failed: {e}"))?;
         if !out.status.success() {
             return Err(format!(
                 "osascript clipboard failed: {}",
@@ -318,7 +346,7 @@ pub struct FileDownloadQuery {
 }
 
 
-pub(super) fn async_stream_reader<R>(
+pub fn async_stream_reader<R>(
     reader: R,
 ) -> impl futures_util::Stream<Item = Result<axum::body::Bytes, std::io::Error>> + Send + 'static
 where

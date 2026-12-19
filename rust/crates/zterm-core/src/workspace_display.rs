@@ -60,4 +60,17 @@ mod tests {
         assert_eq!(result, Err("TABLE_RULE_AMBIGUOUS"));
         assert!(writes.is_empty());
     }
+
+    #[test]
+    fn allows_4k_and_portrait_phone_resolutions() {
+        for (w, h) in [
+            (3840., 2160.),
+            (900., 1950.),
+            (1080., 2340.),
+            (1170., 2532.),
+            (1440., 2560.),
+        ] {
+            assert_eq!(display_size(w, h), Ok(SizePlan::Allow), "{w}x{h}");
+        }
+    }
 }

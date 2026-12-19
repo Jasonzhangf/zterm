@@ -1,6 +1,11 @@
 import type { MutableRefObject, PointerEventHandler, RefObject, TouchEventHandler } from 'react';
 import { AmbientButton } from '../ambient';
 import { styles } from './remote-window-overlay-styles';
+import type { RemoteWindowUnlockRequestPayload } from '../../lib/types';
+import {
+  RemoteWindowHostUnlockCard,
+  type RemoteWindowHostUnlockState,
+} from './RemoteWindowHostUnlockCard';
 
 interface DragHandlersLike {
   onPointerDown: PointerEventHandler<HTMLElement>;
@@ -130,6 +135,9 @@ export function RemoteWindowFloatingEntryButtons({
 export interface RemoteWindowConnectingOverlayProps {
   phase: 'targetEnumerating' | 'pickerOpen';
   errorMessage?: string | null;
+  hostUnlockPrompt?: RemoteWindowHostUnlockState | null;
+  onSubmitHostUnlock?: (request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>) => void;
+  onClearSavedHostUnlock?: () => void;
   onRetry: () => void;
   onClose: () => void;
 }
@@ -137,6 +145,9 @@ export interface RemoteWindowConnectingOverlayProps {
 export function RemoteWindowConnectingOverlay({
   phase,
   errorMessage,
+  hostUnlockPrompt,
+  onSubmitHostUnlock,
+  onClearSavedHostUnlock,
   onRetry,
   onClose,
 }: RemoteWindowConnectingOverlayProps) {
@@ -146,6 +157,13 @@ export function RemoteWindowConnectingOverlay({
         <div data-testid={phase === 'targetEnumerating' ? 'remote-window-picker-loading' : 'remote-window-picker-error'} style={{ fontSize: 15, fontWeight: 700 }}>
           {phase === 'targetEnumerating' ? '正在连接桌面串流…' : errorMessage || '暂无可用桌面目标'}
         </div>
+        {phase === 'pickerOpen' && hostUnlockPrompt && onSubmitHostUnlock ? (
+          <RemoteWindowHostUnlockCard
+            prompt={hostUnlockPrompt}
+            onSubmit={onSubmitHostUnlock}
+            onClearSaved={onClearSavedHostUnlock}
+          />
+        ) : null}
         <div style={{ display: 'flex', gap: 10 }}>
           {phase === 'pickerOpen' ? <AmbientButton type="button" onClick={onRetry} style={styles.headerButton}>重试</AmbientButton> : null}
           <AmbientButton type="button" aria-label="关闭远程窗口选择" onClick={onClose} style={styles.headerButton}>关闭</AmbientButton>

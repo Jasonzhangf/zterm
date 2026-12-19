@@ -347,6 +347,19 @@ describe('remote-window-overlay-helpers', () => {
     expect(fullscreen.top).toBeCloseTo(0.3501, 4);
   });
 
+  it('keeps top-aligned quad content flush at top=0 at scale 1 and clamps pan/IME lift cleanly', () => {
+    const surface = { width: 412, height: 600 };
+    const source = { width: 900, height: 900 };
+    const rest = resolveZoomedContentRect(surface, source, { scale: 1, panX: 0, panY: 0 }, 'fit', 'top').content;
+    expect(rest).toEqual({ left: 0, top: 0, width: 412, height: 412 });
+
+    const lifted = clampFullscreenViewport({ scale: 1, panX: 0, panY: -92 }, surface, source, 'fit', 120, 'top');
+    expect(lifted.panY).toBe(-92);
+    const zoomed = clampFullscreenViewport({ scale: 2, panX: 0, panY: 999 }, surface, source, 'fit', 0, 'top');
+    const zoomedRect = resolveZoomedContentRect(surface, source, zoomed, 'fit', 'top').content;
+    expect(zoomedRect.top).toBeCloseTo(0, 4);
+  });
+
   it('formats target kinds and groups app targets by bundle', () => {
     expect(formatTargetKind({ videoTarget: { kind: 'app-window' } } as never)).toBeTruthy();
     expect(safeRemoteWindowGroupId('a/b:c')).toBe('a-b-c');

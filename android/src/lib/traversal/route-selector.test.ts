@@ -306,4 +306,16 @@ describe('selectBestTraversalRoute', () => {
     expect(diagnostics['direct:tailscale:fast']?.healthCost).toBe(-985);
     expect(diagnostics['direct:tailscale:slow']?.healthCost).toBe(-975);
   });
+
+  it('skips private LAN candidates on cellular when non-LAN routes exist', () => {
+    const cellularCandidates = candidates.filter((c) => c.path !== 'ipv4');
+    const cache = new TraversalRouteHealthCache({ now: () => 1000 });
+    const selection = selectBestTraversalRoute({
+      candidates: cellularCandidates,
+      healthCache: cache,
+      scope: { accountId: 'u1', daemonHostId: 'daemon-cellular' },
+      networkKind: 'cellular',
+    });
+    expect(selection.selected?.path).toBe('rtc-direct');
+  });
 });

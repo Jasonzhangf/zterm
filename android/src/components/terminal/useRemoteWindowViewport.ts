@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { decideRow } from '@zterm/shared';
+import { decideRow, resolveGameModeCapturePolicy } from '@zterm/shared';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import { REMOTE_WINDOW_FULLSCREEN_MAX_SCALE } from './remote-window-overlay-constants';
 import {
@@ -11,6 +11,7 @@ import {
   resolveSplitProjectionSurface,
   type FullscreenDisplayMode,
   type FullscreenViewportState,
+  type RemoteWindowVerticalAlign,
   type SurfaceSize,
 } from './remote-window-overlay-helpers';
 import type { RemoteWindowCompositeCanvasSlot } from './useRemoteWindowCompositeCanvas';
@@ -41,16 +42,29 @@ export interface UseRemoteWindowViewportOptions {
   pipActive?: boolean;
   workspaceSplit?: boolean;
   workspaceQuad?: boolean;
+  workspacePaneZoomed?: boolean;
+  gameMode?: boolean;
   onResetGestures: () => void;
 }
 
 // @table:decisions object=RemoteWindowOrientationProjection module=android-remote-window-viewport
 const ORIENTATION_DISPLAY_POLICY = [
-  { state: 'fullscreen', fact: 'portrait', op: 'restore_preference', mode: 'saved', edgeToEdge: false },
-  { state: 'fullscreen', fact: 'landscape', op: 'adapt_source', mode: 'fill', edgeToEdge: true },
-  { state: 'fullscreen', fact: 'quad-portrait', op: 'fit_primary', mode: 'fit', edgeToEdge: false },
-  { state: 'fullscreen', fact: 'quad-landscape', op: 'fit_primary', mode: 'fit', edgeToEdge: true },
+  { state: 'fullscreen', fact: 'portrait', op: 'restore_preference', mode: 'saved', edgeToEdge: false, verticalAlign: 'center' },
+  { state: 'fullscreen', fact: 'landscape', op: 'adapt_source', mode: 'fill', edgeToEdge: true, verticalAlign: 'center' },
+  { state: 'fullscreen', fact: 'quad-portrait', op: 'fit_primary', mode: 'fit', edgeToEdge: false, verticalAlign: 'top' },
+  { state: 'fullscreen', fact: 'quad-landscape', op: 'fit_primary', mode: 'fit', edgeToEdge: true, verticalAlign: 'center' },
 ] as const;
+
+function resolveOrientationProjectionPolicy(workspaceQuad: boolean) {
+  const orientation = typeof window !== 'undefined' && window.innerWidth > window.innerHeight
+    ? 'landscape'
+    : 'portrait';
+  const projection = workspaceQuad ? (`quad-${orientation}` as const) : orientation;
+  return {
+    projection,
+    policy: decideRow(ORIENTATION_DISPLAY_POLICY, (row) => row.fact === projection),
+  };
+}
 
 export function useRemoteWindowViewport({
   state,
@@ -65,11 +79,22 @@ export function useRemoteWindowViewport({
   pipActive = false,
   workspaceSplit = false,
   workspaceQuad = false,
+  workspacePaneZoomed = false,
+  gameMode = false,
   onResetGestures,
 }: UseRemoteWindowViewportOptions) {
+  const lockFullscreenViewport = resolveGameModeCapturePolicy(gameMode).lockFullscreenViewport;
+  const lockFullscreenViewportRef = useRef(lockFullscreenViewport);
+  lockFullscreenViewportRef.current = lockFullscreenViewport;
+  const effectiveWorkspaceQuad = workspaceQuad && !workspacePaneZoomed;
   const [surfaceSize, setSurfaceSize] = useState<SurfaceSize | null>(null);
   const [quickBarHeightPx, setQuickBarHeightPx] = useState(0);
   const [landscapeFullscreen, setLandscapeFullscreen] = useState(false);
+  const [verticalAlign, setVerticalAlign] = useState<RemoteWindowVerticalAlign>(
+    () => resolveOrientationProjectionPolicy(effectiveWorkspaceQuad).policy.verticalAlign,
+  );
+  const verticalAlignRef = useRef<RemoteWindowVerticalAlign>(verticalAlign);
+  verticalAlignRef.current = verticalAlign;
   const lockedBaseSurfaceSizeRef = useRef<SurfaceSize | null>(null);
   const pipActiveRef = useRef(pipActive);
   pipActiveRef.current = pipActive;
@@ -86,7 +111,7 @@ export function useRemoteWindowViewport({
     : surfaceSize;
   // Only free splits extend the surface for vertical scrolling. Quad panes
   // use the actual measured bounds for drawing, zoom and pointer mapping.
-  const widthFit = workspaceSplit && !workspaceQuad && !pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen';
+  const widthFit = workspaceSplit && !workspaceQuad && !workspacePaneZoomed && !pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen';
   const splitSource = widthFit
     ? resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current)
     : null;
@@ -136,13 +161,16 @@ export function useRemoteWindowViewport({
     const displayMode = state.phase === 'targetLocked' && state.mode === 'fullscreen'
       ? fullscreenDisplayModeRef.current
       : initialFullscreenDisplayMode;
-    const clamped = clampFullscreenViewport(
-      raw,
-      widthFit ? resolveSplitProjectionSurface(measuredSurfaceSize, displaySourceSize) : measuredSurfaceSize,
-      displaySourceSize,
-      displayMode,
-      widthFit ? 0 : bottomInsetPx,
-    );
+    const clamped = lockFullscreenViewportRef.current
+      ? initialFullscreenViewport
+      : clampFullscreenViewport(
+          raw,
+          widthFit ? resolveSplitProjectionSurface(measuredSurfaceSize, displaySourceSize) : measuredSurfaceSize,
+          displaySourceSize,
+          displayMode,
+          widthFit ? 0 : bottomInsetPx,
+          verticalAlignRef.current,
+        );
     fullscreenViewportRef.current = clamped;
     pendingViewportRef.current = clamped;
     if (pendingViewportFrameRef.current === null) {
@@ -181,8 +209,19 @@ export function useRemoteWindowViewport({
     onResetGestures();
   }, [onResetGestures]);
 
+  useEffect(() => {
+    if (!lockFullscreenViewport) {
+      return;
+    }
+    resetFullscreenViewport();
+  }, [lockFullscreenViewport, resetFullscreenViewport]);
+
   const handleDoubleTapZoom = useCallback((clientX: number, clientY: number) => {
     if (!readSurfaceSize()) {
+      return;
+    }
+    if (lockFullscreenViewportRef.current) {
+      resetFullscreenViewport();
       return;
     }
     setFullscreenViewport((current) => {
@@ -198,7 +237,7 @@ export function useRemoteWindowViewport({
       };
     });
     commitFullscreenViewport();
-  }, [commitFullscreenViewport, readSurfaceSize, setFullscreenViewport]);
+  }, [commitFullscreenViewport, readSurfaceSize, resetFullscreenViewport, setFullscreenViewport]);
 
   const setFullscreenDisplayMode = useCallback((next: FullscreenDisplayMode) => {
     fullscreenDisplayModeRef.current = next;
@@ -276,13 +315,13 @@ export function useRemoteWindowViewport({
         // The window is the orientation fact; a short surface caused by docks
         // or the keyboard is not a device rotation. ResizeObserver still owns
         // the actual surface dimensions used by the shared aspect operator.
-        const orientation = window.innerWidth > window.innerHeight ? 'landscape' : 'portrait';
-        const projection = workspaceQuad ? `quad-${orientation}` : orientation;
+        const { projection, policy } = resolveOrientationProjectionPolicy(effectiveWorkspaceQuad);
         if (currentState.mode === 'fullscreen' && measuredOrientationRef.current !== projection) {
-          const policy = decideRow(ORIENTATION_DISPLAY_POLICY, row => row.fact === projection);
           measuredOrientationRef.current = projection;
           const mode = policy.mode === 'saved' ? portraitDisplayModeRef.current : policy.mode;
           setLandscapeFullscreen(policy.edgeToEdge);
+          verticalAlignRef.current = policy.verticalAlign;
+          setVerticalAlign(policy.verticalAlign);
           fullscreenDisplayModeRef.current = mode;
           setFullscreenDisplayModeState(mode);
           if (pendingViewportFrameRef.current !== null) {
@@ -310,6 +349,7 @@ export function useRemoteWindowViewport({
         displaySourceSize,
         displayMode,
         widthFit ? 0 : bottomInsetPxRef.current,
+        verticalAlignRef.current,
       );
       fullscreenViewportRef.current = clamped;
       setFullscreenViewportState((prev) => (
@@ -333,8 +373,12 @@ export function useRemoteWindowViewport({
     observer?.observe(surface);
     const handleResize = () => scheduleStableUpdate('resize');
     const handleOrientationChange = () => scheduleStableUpdate('orientationchange');
+    const handleVisibilityChange = () => {
+      if (!document.hidden) scheduleStableUpdate('visibilitychange');
+    };
     window.addEventListener('resize', handleResize);
     window.addEventListener('orientationchange', handleOrientationChange);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     viewport?.addEventListener('resize', handleResize);
     viewport?.addEventListener('scroll', handleResize);
     // After exiting PiP, Android's PiP-to-fullscreen expansion animation settles over ~250-450ms;
@@ -348,10 +392,11 @@ export function useRemoteWindowViewport({
       observer?.disconnect();
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('orientationchange', handleOrientationChange);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       viewport?.removeEventListener('resize', handleResize);
       viewport?.removeEventListener('scroll', handleResize);
     };
-  }, [floatingOverlayRef, focusedWindowSlotRef, fullscreenDisplayMode, imeLiftActive, lockedMode, lockedPhase, lockedTargetId, pipActive, receiverFrameH, receiverFrameW, videoSurfaceRef, widthFit, workspaceQuad, sourceWidth, sourceHeight]);
+  }, [effectiveWorkspaceQuad, floatingOverlayRef, focusedWindowSlotRef, fullscreenDisplayMode, imeLiftActive, lockedMode, lockedPhase, lockedTargetId, pipActive, receiverFrameH, receiverFrameW, videoSurfaceRef, widthFit, workspacePaneZoomed, sourceWidth, sourceHeight]);
 
   useEffect(() => () => {
     if (pendingViewportFrameRef.current !== null) {
@@ -443,6 +488,7 @@ export function useRemoteWindowViewport({
         displaySourceSize,
         fullscreenDisplayMode,
         0,
+        verticalAlign,
       );
       if (
         restored.panX !== fullscreenViewportRef.current.panX
@@ -470,7 +516,7 @@ export function useRemoteWindowViewport({
       safeChromeInsetPx,
       safeQuickBarHeightPx,
     ].join('|');
-    const baseRect = resolveAspectRect(effectiveSurfaceSize, displaySourceSize, fullscreenDisplayMode);
+    const baseRect = resolveAspectRect(effectiveSurfaceSize, displaySourceSize, fullscreenDisplayMode, verticalAlign);
     const visibleBottomPx = effectiveSurfaceSize.height - totalLiftPx;
     const overlapPx = Math.max(0, Math.round(baseRect.top + baseRect.height - visibleBottomPx));
     const effectiveLiftAllowancePx = keyboardLiftPx > 0 ? totalLiftPx : Math.min(totalLiftPx, Math.max(0, baseRect.top));
@@ -489,11 +535,12 @@ export function useRemoteWindowViewport({
       displaySourceSize,
       fullscreenDisplayMode,
       effectiveLiftAllowancePx,
+      verticalAlign,
     );
-    lastAutoImePanRef.current = { key: autoKey, panY: clamped.panY };
+    lastAutoImePanRef.current = { key: `${autoKey}|${verticalAlign}`, panY: clamped.panY };
     fullscreenViewportRef.current = clamped;
     setFullscreenViewportState(clamped);
-  }, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, landscapeFullscreen, quickBarHeightPx, receiverFrameSize, state, surfaceSize, widthFit]);
+  }, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, landscapeFullscreen, quickBarHeightPx, receiverFrameSize, state, surfaceSize, verticalAlign, widthFit]);
 
   return {
     commitFullscreenViewport,
@@ -507,6 +554,7 @@ export function useRemoteWindowViewport({
     setFullscreenViewport,
     baseSurfaceSize: projectionSurface,
     landscapeFullscreen,
+    verticalAlign,
     surfaceSize,
     viewportDebugSnapshot,
   };

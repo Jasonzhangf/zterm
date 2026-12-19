@@ -364,6 +364,36 @@ describe('remote window message runtime', () => {
     else await expect(request).rejects.toThrow('分区');
   });
 
+  it('accepts 5-window rectangular atlas replies with cols=3, rows=2', async () => {
+    const sendSocketPayload = vi.fn();
+    const runtime = createRemoteWindowMessageRuntime();
+    const selectedTargets = [101, 102, 103, 104, 105].map(pid => ({
+      ...makeTarget(String(pid)), workspaceAtlas: true, workspaceAtlasSlots: true,
+      videoTarget: { ...makeTarget().videoTarget, kind: 'app-window' as const, pid, windowId: String(pid + 10) },
+    }));
+    const request = runtime.requestStreamStart('ctl', {
+      ws: makeSocket(), streamId: 'group-5', mediaPlan: 'single-focus', mediaPlanVersion: 2,
+      target: selectedTargets[0], workspaceAtlas: true, selectedTargets, workspaceAtlasSlots: [1, 2, 3, 4, 5],
+      videoProfile: qualityVideoProfile, sendSocketPayload,
+    });
+    const { requestId } = JSON.parse(sendSocketPayload.mock.calls[0][2]).payload;
+    const offer = {
+      requestId, streamId: 'group-5', targetId: '101',
+      workspaceAtlasSlots: [1, 2, 3, 4, 5],
+      tiledLayout: {
+        cols: 3,
+        rows: 2,
+        slots: selectedTargets.map(item => ({
+          targetId: item.streamTargetId,
+          pid: item.videoTarget.pid,
+          windowId: Number(item.videoTarget.windowId),
+        })),
+      },
+    } as Parameters<typeof runtime.handleStreamOfferV2>[0];
+    expect(runtime.handleStreamOfferV2(offer)).toBe(true);
+    await expect(request).resolves.toBe(offer);
+  });
+
   it.each(['commit', 'cancel', 'stale', 'refused'])('waits for the host workspace %s reply to the original start', async mode => {
     const sendSocketPayload = vi.fn();
     const runtime = createRemoteWindowMessageRuntime();

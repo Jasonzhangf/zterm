@@ -16,7 +16,9 @@ import {
   type WorkspaceState,
   type WorkspaceTab,
 } from '@zterm/shared';
-import { DEFAULT_BRIDGE_PORT, MAX_WORKSPACE_PANES } from '@zterm/shared';
+import { DEFAULT_BRIDGE_PORT, extractCanonicalAppName } from '@zterm/shared';
+
+export const MAC_MAX_WORKSPACE_PANES = Number.POSITIVE_INFINITY;
 import type { EditableHost, Host } from '@zterm/shared';
 import { selectWorkspaceFocus } from '@zterm/shared/workspace/workspace-focus';
 import {
@@ -29,10 +31,12 @@ import {
   parseMacWorkspaceRecord,
   type MacPaneTreeNode,
   type MacPaneRecord,
+  type MacRemoteStreamAppDescriptor,
   type MacRuntimeKey,
   type MacTabRecord,
   type MacWorkspaceRecord,
 } from './workspace-store';
+export type { MacRemoteStreamAppDescriptor };
 import {
   MAC_WORKBENCH_APP_TAB_LIFECYCLE_CHIPS,
   MAC_WORKBENCH_APP_TAB_LIFECYCLE_TABLE,
@@ -78,6 +82,11 @@ export interface MacWorkbenchTab extends WorkspaceTab {
   remoteStreamSlot?: MacRemoteStreamSlotMeta;
   remoteStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
   remoteStreamTargetId?: string;
+  remoteStreamAppName?: string;
+  remoteStreamAppBundleId?: string;
+  remoteStreamIsolation?: 'merged' | 'standalone';
+  remoteStreamSelectedTargetIds?: string[];
+  remoteStreamSelectedApps?: MacRemoteStreamAppDescriptor[];
 }
 export type MacPaneSplitDirection = 'up' | 'down' | 'left' | 'right';
 export interface MacAppTabContainer {
@@ -594,7 +603,7 @@ export function splitPaneInDirection(
   options?: { allowExceedMaxPanes?: boolean },
 ): MacWorkbenchState {
   const splitPlan = MAC_WORKBENCH_PANE_SPLIT_CHIPS.run(
-    { ...DEFAULT_MAC_WORKBENCH_PANE_SPLIT_POLICY, maxWorkspacePanes: MAX_WORKSPACE_PANES },
+    { ...DEFAULT_MAC_WORKBENCH_PANE_SPLIT_POLICY, maxWorkspacePanes: MAC_MAX_WORKSPACE_PANES },
     {
       targetFound: state.workspace.panes.some((p) => p.id === targetPaneId),
       paneCount: state.workspace.panes.length,
@@ -619,7 +628,7 @@ export function splitPaneInDirection(
     tabs: [newTab],
     activeTabId: newTab.id,
   };
-  const workspace = addPaneToWorkspace(state.workspace, newPane);
+  const workspace = addPaneToWorkspace(state.workspace, newPane, { maxPanes: MAC_MAX_WORKSPACE_PANES });
   return withWorkspaceProjection(
     { ...state, paneTreeRoot: finalTree },
     setActivePane(workspace, ws.activePaneId),
@@ -685,26 +694,35 @@ export function syncRemoteTiledPanels(
 ): MacWorkbenchState {
   const sourcePane = state.workspace.panes.find((p) => p.id === sourcePaneId);
   const sourceTab = sourcePane?.tabs.find((t) => t.id === sourceTabId);
+  const primaryTargetId = sourceTab?.remoteStreamSlot?.targetId || sourceTab?.remoteStreamTargetId;
+  const matchedPrimarySlot = primaryTargetId ? slots.find((s) => s.targetId === primaryTargetId) : undefined;
+  const orderedSlots = matchedPrimarySlot
+    ? [matchedPrimarySlot, ...slots.filter((s) => s.targetId !== matchedPrimarySlot.targetId)]
+    : slots;
   const existingFollowers = new Map<string, { paneId: string; tabId: string }>();
   const followerIds: Array<{ paneId: string; tabId: string }> = [];
   for (const p of state.workspace.panes) {
     for (const t of p.tabs) {
-      if (t.remoteStreamSourceKey === sourceTabId && t.remoteStreamSlot) {
+      const assignedTargetId = t.remoteStreamSlot?.targetId || t.remoteStreamTargetId;
+      if (t.remoteStreamSourceKey === sourceTabId && assignedTargetId) {
         followerIds.push({ paneId: p.id, tabId: t.id });
-        existingFollowers.set(t.remoteStreamSlot.targetId, { paneId: p.id, tabId: t.id });
+        if (!existingFollowers.has(assignedTargetId)) {
+          existingFollowers.set(assignedTargetId, { paneId: p.id, tabId: t.id });
+        }
       }
     }
   }
-  const followerSlots = slots.length >= 2 ? slots.slice(1) : [];
+  const followerSlots = orderedSlots.length >= 2 ? orderedSlots.slice(1) : [];
   const allFollowerIdsMatch =
-    slots.length >= 2
+    orderedSlots.length >= 2
+    && followerIds.length === followerSlots.length
     && existingFollowers.size === followerSlots.length
     && followerSlots.every((slot) => existingFollowers.has(slot.targetId));
   const syncAction = MAC_WORKBENCH_TILED_SYNC_CHIPS.run(
     MAC_WORKBENCH_TILED_SYNC_TABLE,
     {
       hasSourcePaneAndTab: Boolean(sourcePane && sourceTab),
-      slotCount: slots.length,
+      slotCount: orderedSlots.length,
       sourceHasSlot: Boolean(sourceTab?.remoteStreamSlot),
       existingFollowerCount: followerIds.length,
       allFollowerIdsMatch,
@@ -731,19 +749,56 @@ export function syncRemoteTiledPanels(
     }
     return next;
   }
-  const firstSlot = slots[0]!;
+  const firstSlot = orderedSlots[0]!;
   const updatedPrimaryWs = updateWorkspacePane(next.workspace, sourcePaneId, (p) => ({
     ...p,
-    tabs: p.tabs.map((t) => (t.id === sourceTabId ? { ...t, remoteStreamSlot: firstSlot } : t)),
+    tabs: p.tabs.map((t) => (t.id === sourceTabId
+      ? { ...t, remoteStreamSlot: firstSlot, remoteStreamTargetId: firstSlot.targetId }
+      : t)),
   }));
   next = withWorkspaceProjection(next, updatedPrimaryWs);
+
+  // Consolidate any standalone remote-stream panes on the same host whose windows
+  // were merged into this multi-app group.
+  const mergedTargetIds = new Set(orderedSlots.map((s) => s.targetId));
+  const redundantStandaloneTabs: string[] = [];
+  for (const p of next.workspace.panes) {
+    for (const t of p.tabs) {
+      if (
+        t.id !== sourceTabId
+        && t.remoteStreamSourceKey !== sourceTabId
+        && t.kind === 'remote-stream'
+        && ((t.runtimeKey && sourceTab.runtimeKey && t.runtimeKey === sourceTab.runtimeKey)
+          || (Boolean(sourceTab.persistedHostId) && t.persistedHostId === sourceTab.persistedHostId))
+        && t.remoteStreamTargetId
+        && mergedTargetIds.has(t.remoteStreamTargetId)
+      ) {
+        redundantStandaloneTabs.push(t.id);
+      }
+    }
+  }
+  for (const tabId of redundantStandaloneTabs) {
+    next = closeTab(next, tabId);
+  }
+
   if (syncAction === 'update-followers-in-place') {
     for (const slot of followerSlots) {
       const hit = existingFollowers.get(slot.targetId)!;
       const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
+      const descriptor = sourceTab.remoteStreamSelectedApps?.find((app) => app.targetId === slot.targetId);
+      const followerAppName = descriptor?.appName || extractCanonicalAppName(slot.title) || undefined;
       const ws = updateWorkspacePane(next.workspace, hit.paneId, (p) => ({
         ...p,
-        tabs: p.tabs.map((t) => (t.id === hit.tabId ? { ...t, title: label, remoteStreamSlot: slot } : t)),
+        tabs: p.tabs.map((t) => (t.id === hit.tabId
+          ? {
+              ...t,
+              title: label,
+              remoteStreamSlot: slot,
+              remoteStreamTargetId: slot.targetId,
+              ...(followerAppName ? { remoteStreamAppName: followerAppName } : {}),
+              ...(descriptor?.appBundleId ? { remoteStreamAppBundleId: descriptor.appBundleId } : {}),
+            }
+          : t)),
       }));
       next = withWorkspaceProjection(next, ws);
     }
@@ -752,7 +807,8 @@ export function syncRemoteTiledPanels(
   const oldFollowerTabs: string[] = [];
   for (const p of next.workspace.panes) {
     for (const t of p.tabs) {
-      if (t.remoteStreamSourceKey === sourceTabId && t.remoteStreamSlot) {
+      const assignedTargetId = t.remoteStreamSlot?.targetId || t.remoteStreamTargetId;
+      if (t.remoteStreamSourceKey === sourceTabId && assignedTargetId) {
         oldFollowerTabs.push(t.id);
       }
     }
@@ -784,6 +840,8 @@ export function syncRemoteTiledPanels(
   let workspace = next.workspace;
   for (const slot of followerSlots) {
     const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
+    const descriptor = sourceTab.remoteStreamSelectedApps?.find((app) => app.targetId === slot.targetId);
+    const followerAppName = descriptor?.appName || extractCanonicalAppName(slot.title) || undefined;
     const followerTab: MacWorkbenchTab = {
       id: createId('tab'),
       kind: 'remote-stream',
@@ -794,6 +852,9 @@ export function syncRemoteTiledPanels(
       preferredTargetKind: sourceTab.preferredTargetKind,
       remoteStreamSourceKey: sourceTabId,
       remoteStreamSlot: slot,
+      remoteStreamTargetId: slot.targetId,
+      ...(followerAppName ? { remoteStreamAppName: followerAppName } : {}),
+      ...(descriptor?.appBundleId ? { remoteStreamAppBundleId: descriptor.appBundleId } : {}),
     };
     const followerPaneId = createId('pane');
     const followerPane: WorkspacePane<MacWorkbenchTab> = {
@@ -802,7 +863,7 @@ export function syncRemoteTiledPanels(
       tabs: [followerTab],
       activeTabId: followerTab.id,
     };
-    workspace = addPaneToWorkspace(workspace, followerPane);
+    workspace = addPaneToWorkspace(workspace, followerPane, { maxPanes: MAC_MAX_WORKSPACE_PANES });
     gridLeaves.push({
       id: createId('leaf'),
       type: 'leaf',
@@ -1087,6 +1148,19 @@ function hydrateRemoteTabFromRecord(
     runtimeKey: tab.runtimeKey,
     persistedHostId: tab.serverId,
     sessionName: tab.sessionName,
+    ...(tab.preferredTargetKind ? { preferredTargetKind: tab.preferredTargetKind } : {}),
+    ...(tab.remoteStreamSourceKey ? { remoteStreamSourceKey: tab.remoteStreamSourceKey } : {}),
+    ...(tab.remoteStreamMode ? { remoteStreamMode: tab.remoteStreamMode } : {}),
+    ...(tab.remoteStreamTargetId ? { remoteStreamTargetId: tab.remoteStreamTargetId } : {}),
+    ...(tab.remoteStreamAppName ? { remoteStreamAppName: tab.remoteStreamAppName } : {}),
+    ...(tab.remoteStreamAppBundleId ? { remoteStreamAppBundleId: tab.remoteStreamAppBundleId } : {}),
+    ...(tab.remoteStreamIsolation ? { remoteStreamIsolation: tab.remoteStreamIsolation } : {}),
+    ...(tab.remoteStreamSelectedTargetIds && tab.remoteStreamSelectedTargetIds.length > 0
+      ? { remoteStreamSelectedTargetIds: [...tab.remoteStreamSelectedTargetIds] }
+      : {}),
+    ...(tab.remoteStreamSelectedApps && tab.remoteStreamSelectedApps.length > 0
+      ? { remoteStreamSelectedApps: tab.remoteStreamSelectedApps.map((app) => ({ ...app })) }
+      : {}),
     draftTarget: persistedHost ? {
       name: persistedHost.name,
       bridgeHost: persistedHost.bridgeHost,
@@ -1111,7 +1185,182 @@ function serializeRemoteTabToRecord(
   const target = resolveTabTarget(tab, hosts);
   const serverId = tab.persistedHostId || (target ? endpointServerId(target) : tab.runtimeKey || tab.id);
   const sessionName = target?.sessionName || tab.title;
-  return createRemoteMacTab({ id: tab.id, kind: recordKind, title: tab.title, serverId, sessionName });
+  return createRemoteMacTab({
+    id: tab.id,
+    kind: recordKind,
+    title: tab.title,
+    serverId,
+    sessionName,
+    preferredTargetKind: tab.preferredTargetKind,
+    remoteStreamSourceKey: tab.remoteStreamSourceKey,
+    remoteStreamMode: tab.remoteStreamMode,
+    remoteStreamTargetId: tab.remoteStreamTargetId,
+    remoteStreamAppName: tab.remoteStreamAppName,
+    remoteStreamAppBundleId: tab.remoteStreamAppBundleId,
+    remoteStreamIsolation: tab.remoteStreamIsolation,
+    remoteStreamSelectedTargetIds: tab.remoteStreamSelectedTargetIds,
+    remoteStreamSelectedApps: tab.remoteStreamSelectedApps,
+  });
+}
+
+function sameRemoteStreamSelectedApps(
+  a?: readonly MacRemoteStreamAppDescriptor[],
+  b?: readonly MacRemoteStreamAppDescriptor[],
+): boolean {
+  if ((a?.length ?? 0) !== (b?.length ?? 0)) return false;
+  return (a ?? []).every((item, idx) => {
+    const other = b?.[idx];
+    return Boolean(other)
+      && item.targetId === other?.targetId
+      && item.appName === other?.appName
+      && item.appBundleId === other?.appBundleId
+      && item.title === other?.title;
+  });
+}
+
+export function updateRemoteStreamTabTarget(
+  state: MacWorkbenchState,
+  paneId: string,
+  tabId: string,
+  patch: {
+    targetId?: string;
+    appName?: string;
+    appBundleId?: string;
+    isolation?: 'merged' | 'standalone';
+    selectedTargetIds?: string[];
+    selectedApps?: MacRemoteStreamAppDescriptor[];
+    title?: string;
+    detachSource?: boolean;
+  },
+): MacWorkbenchState {
+  let changed = false;
+  const nextWs = updateWorkspacePane(state.workspace, paneId, (pane) => ({
+    ...pane,
+    tabs: pane.tabs.map((tab) => {
+      if (tab.id !== tabId) return tab;
+      const nextTargetId = patch.targetId !== undefined ? patch.targetId : tab.remoteStreamTargetId;
+      const nextAppName = patch.appName !== undefined ? patch.appName : tab.remoteStreamAppName;
+      const nextAppBundleId = patch.appBundleId !== undefined ? patch.appBundleId : tab.remoteStreamAppBundleId;
+      const nextIsolation = patch.isolation !== undefined ? patch.isolation : tab.remoteStreamIsolation;
+      const nextSelectedIds = patch.selectedTargetIds !== undefined
+        ? patch.selectedTargetIds
+        : tab.remoteStreamSelectedTargetIds;
+      const nextSelectedApps = patch.selectedApps !== undefined
+        ? patch.selectedApps
+        : tab.remoteStreamSelectedApps;
+      const nextTitle = patch.title && patch.title.trim() ? patch.title.trim() : tab.title;
+      const nextSourceKey = patch.detachSource ? undefined : tab.remoteStreamSourceKey;
+      const nextSlot = patch.detachSource ? undefined : tab.remoteStreamSlot;
+      const sameSelected = (nextSelectedIds?.length ?? 0) === (tab.remoteStreamSelectedTargetIds?.length ?? 0)
+        && (nextSelectedIds ?? []).every((id, i) => id === tab.remoteStreamSelectedTargetIds?.[i]);
+      if (
+        nextTargetId === tab.remoteStreamTargetId
+        && nextAppName === tab.remoteStreamAppName
+        && nextAppBundleId === tab.remoteStreamAppBundleId
+        && nextIsolation === tab.remoteStreamIsolation
+        && sameSelected
+        && sameRemoteStreamSelectedApps(nextSelectedApps, tab.remoteStreamSelectedApps)
+        && nextTitle === tab.title
+        && nextSourceKey === tab.remoteStreamSourceKey
+        && nextSlot === tab.remoteStreamSlot
+      ) {
+        return tab;
+      }
+      changed = true;
+      return {
+        ...tab,
+        title: nextTitle,
+        remoteStreamTargetId: nextTargetId,
+        remoteStreamAppName: nextAppName,
+        remoteStreamAppBundleId: nextAppBundleId,
+        remoteStreamIsolation: nextIsolation,
+        remoteStreamSelectedTargetIds: nextSelectedIds,
+        remoteStreamSelectedApps: nextSelectedApps,
+        remoteStreamSourceKey: nextSourceKey,
+        remoteStreamSlot: nextSlot,
+      };
+    }),
+  }));
+  return changed ? withWorkspaceProjection(state, nextWs) : state;
+}
+
+export function openStandaloneAppPanels(
+  state: MacWorkbenchState,
+  sourcePaneId: string,
+  sourceTabId: string,
+  apps: ReadonlyArray<{ targetId: string; title: string; appName?: string; appBundleId?: string }>,
+): MacWorkbenchState {
+  if (apps.length === 0) return state;
+  const sourcePane = state.workspace.panes.find((p) => p.id === sourcePaneId);
+  const sourceTab = sourcePane?.tabs.find((t) => t.id === sourceTabId);
+  if (!sourcePane || !sourceTab || sourceTab.kind !== 'remote-stream') return state;
+
+  const hostPrefix = sourceTab.draftTarget?.name?.trim() || sourceTab.draftTarget?.bridgeHost?.trim() || '';
+  const formatTitle = (appTitle: string) => (hostPrefix ? `${hostPrefix} · ${appTitle}` : appTitle);
+
+  const firstApp = apps[0]!;
+  const firstCanonicalName = firstApp.appName || extractCanonicalAppName(firstApp.title, firstApp.appBundleId) || undefined;
+  let next = updateRemoteStreamTabTarget(state, sourcePaneId, sourceTabId, {
+    targetId: firstApp.targetId,
+    ...(firstCanonicalName ? { appName: firstCanonicalName } : {}),
+    ...(firstApp.appBundleId ? { appBundleId: firstApp.appBundleId } : {}),
+    isolation: 'standalone',
+    selectedTargetIds: [firstApp.targetId],
+    selectedApps: [{
+      targetId: firstApp.targetId,
+      ...(firstCanonicalName ? { appName: firstCanonicalName } : {}),
+      ...(firstApp.appBundleId ? { appBundleId: firstApp.appBundleId } : {}),
+      title: firstApp.title,
+    }],
+    title: formatTitle(firstApp.title),
+    detachSource: true,
+  });
+
+  // Remove any stale tiled followers that previously attached to sourceTabId
+  const followerIds: string[] = [];
+  for (const p of next.workspace.panes) {
+    for (const t of p.tabs) {
+      if (t.remoteStreamSourceKey === sourceTabId) {
+        followerIds.push(t.id);
+      }
+    }
+  }
+  for (const id of followerIds) {
+    next = closeTab(next, id);
+  }
+
+  let insertTargetPaneId = sourcePaneId;
+  for (let i = 1; i < apps.length; i += 1) {
+    const app = apps[i]!;
+    const canonicalAppName = app.appName || extractCanonicalAppName(app.title, app.appBundleId) || undefined;
+    const newTab: MacWorkbenchTab = {
+      id: createId('tab'),
+      kind: 'remote-stream',
+      title: formatTitle(app.title),
+      runtimeKey: sourceTab.runtimeKey,
+      persistedHostId: sourceTab.persistedHostId,
+      draftTarget: sourceTab.draftTarget,
+      preferredTargetKind: sourceTab.preferredTargetKind,
+      remoteStreamTargetId: app.targetId,
+      ...(canonicalAppName ? { remoteStreamAppName: canonicalAppName } : {}),
+      ...(app.appBundleId ? { remoteStreamAppBundleId: app.appBundleId } : {}),
+      remoteStreamIsolation: 'standalone',
+      remoteStreamSelectedTargetIds: [app.targetId],
+      remoteStreamSelectedApps: [{
+        targetId: app.targetId,
+        ...(canonicalAppName ? { appName: canonicalAppName } : {}),
+        ...(app.appBundleId ? { appBundleId: app.appBundleId } : {}),
+        title: app.title,
+      }],
+    };
+    const direction: MacPaneSplitDirection = i % 2 === 1 ? 'right' : 'down';
+    const prevActive = next.workspace.activePaneId;
+    next = splitPaneInDirection(next, insertTargetPaneId, direction, newTab, { allowExceedMaxPanes: true });
+    if (next.workspace.activePaneId !== prevActive) {
+      insertTargetPaneId = next.workspace.activePaneId;
+    }
+  }
+  return withWorkspaceProjection(next, setActivePane(next.workspace, sourcePaneId));
 }
 export const WORKBENCH_TAB_KIND_CODEC_TABLE: Readonly<Record<MacWorkbenchTab['kind'], WorkbenchTabKindCodecRow>> = {
   empty: {

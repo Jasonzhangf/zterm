@@ -132,9 +132,9 @@ describe('notifyTargetNetworkSignalRuntime', () => {
     targetNetworkProbeRuntime.dispose();
   });
 
-  it('does not wake scheduled reconnects from a UI foreground-resume projection', () => {
+  it('wakes scheduled reconnects immediately from a UI foreground-resume projection', () => {
     const wakeScheduledReconnects = vi.fn();
-    const targetNetworkProbeRuntime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 2_500, now: Date.now });
+    const targetNetworkProbeRuntime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 1_500, now: Date.now });
 
     expect(notifyTargetNetworkSignalRuntime({
       signal: { source: 'foreground-resume' },
@@ -147,7 +147,7 @@ describe('notifyTargetNetworkSignalRuntime', () => {
       runtimeDebug: vi.fn(),
     })).toEqual([]);
 
-    expect(wakeScheduledReconnects).not.toHaveBeenCalled();
+    expect(wakeScheduledReconnects).toHaveBeenCalledTimes(1);
     targetNetworkProbeRuntime.dispose();
   });
 
@@ -373,28 +373,35 @@ describe('notifyTargetNetworkSignalRuntime', () => {
     } finally { runtime.dispose(); vi.useRealTimers(); }
   });
 
-  it('leaves transports without managed path probes alone on foreground resume', () => {
+  it('probes open client-owned transports on foreground resume even without standby path probes', async () => {
+    vi.useFakeTimers();
     const socket = Object.assign(makeFailedSocket(WebSocket.OPEN), {
       transportOwnership: 'client' as const,
     });
     const targetNetworkProbeRuntime = createSessionTargetNetworkProbeRuntime({
-      probeTimeoutMs: 2_500,
-      now: () => 1_000,
+      probeTimeoutMs: 1_500,
+      now: Date.now,
     });
     const sendTargetProbe = vi.fn();
+    const submitTargetSocketFailure = vi.fn();
 
-    expect(notifyTargetNetworkSignalRuntime({
-      signal: { source: 'foreground-resume' },
-      targetRuntimes: [{ key: 'daemon-client', sessionIds: ['session-a1'], terminalTransport: socket }],
-      targetNetworkProbeRuntime,
-      sendTargetProbe,
-      submitTargetSocketFailure: vi.fn(),
-      submitTargetNetworkProbeError: vi.fn(),
-      runtimeDebug: vi.fn(),
-    })).toEqual([]);
-    expect(sendTargetProbe).not.toHaveBeenCalled();
-    expect(socket.reportFailure).not.toHaveBeenCalled();
-    targetNetworkProbeRuntime.dispose();
+    try {
+      expect(notifyTargetNetworkSignalRuntime({
+        signal: { source: 'foreground-resume' },
+        targetRuntimes: [{ key: 'daemon-client', sessionIds: ['session-a1'], terminalTransport: socket }],
+        targetNetworkProbeRuntime,
+        sendTargetProbe,
+        submitTargetSocketFailure,
+        submitTargetNetworkProbeError: vi.fn(),
+        runtimeDebug: vi.fn(),
+      })).toEqual([{ targetKey: 'daemon-client', result: 'started' }]);
+      expect(sendTargetProbe).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(submitTargetSocketFailure).toHaveBeenCalledTimes(1);
+    } finally {
+      targetNetworkProbeRuntime.dispose();
+      vi.useRealTimers();
+    }
   });
 
   it('projects probe send failure explicitly into the one target failure owner', () => {
@@ -442,9 +449,36 @@ describe('notifyTargetNetworkSignalRuntime', () => {
     runtime.dispose();
   });
 
-  it('skips a foreground-resume closed target without managed mux ownership', () => {
+  it('still probes an open managed mux on foreground resume when no standby path is active', async () => {
+    vi.useFakeTimers();
+    const socket = Object.assign(makeFailedSocket(WebSocket.OPEN), { probeStandbyPaths: vi.fn(() => false) });
+    const runtime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 2_500, now: Date.now });
+    const sendTargetProbe = vi.fn();
+    const submitTargetSocketFailure = vi.fn();
+    try {
+      const outcome = notifyTargetNetworkSignalRuntime({
+        signal: { source: 'foreground-resume' },
+        targetRuntimes: [{ key: 'host', sessionIds: ['one'], terminalTransport: socket }],
+        targetNetworkProbeRuntime: runtime,
+        sendTargetProbe,
+        submitTargetSocketFailure,
+        submitTargetNetworkProbeError: vi.fn(),
+        runtimeDebug: vi.fn(),
+      });
+      expect(outcome).toEqual([{ targetKey: 'host', result: 'started' }]);
+      expect(socket.probeStandbyPaths).toHaveBeenCalledOnce();
+      expect(sendTargetProbe).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(2_500);
+      expect(submitTargetSocketFailure).toHaveBeenCalledTimes(1);
+    } finally {
+      runtime.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('immediately reports a foreground-resume closed target without managed mux ownership', () => {
     const socket = makeFailedSocket(WebSocket.CLOSED);
-    const targetNetworkProbeRuntime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 2_500, now: Date.now });
+    const targetNetworkProbeRuntime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 1_500, now: Date.now });
     const sendTargetProbe = vi.fn();
     const submitTargetSocketFailure = vi.fn();
 
@@ -458,15 +492,15 @@ describe('notifyTargetNetworkSignalRuntime', () => {
       submitTargetSocketFailure,
       submitTargetNetworkProbeError: vi.fn(),
       runtimeDebug: vi.fn(),
-    })).toEqual([]);
+    })).toEqual([{ targetKey: 'daemon-a', result: 'terminal-socket' }]);
     expect(sendTargetProbe).not.toHaveBeenCalled();
-    expect(submitTargetSocketFailure).not.toHaveBeenCalled();
+    expect(submitTargetSocketFailure).toHaveBeenCalledTimes(1);
     targetNetworkProbeRuntime.dispose();
   });
 
   it('skips a foreground-resume target that is still connecting', () => {
     const socket = makeFailedSocket(WebSocket.CONNECTING);
-    const targetNetworkProbeRuntime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 2_500, now: Date.now });
+    const targetNetworkProbeRuntime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 1_500, now: Date.now });
     const sendTargetProbe = vi.fn();
     const submitTargetSocketFailure = vi.fn();
 
@@ -486,35 +520,43 @@ describe('notifyTargetNetworkSignalRuntime', () => {
     targetNetworkProbeRuntime.dispose();
   });
 
-  it('never probes an OPEN target on foreground-resume', () => {
+  it('probes an OPEN client target on foreground-resume and retires it after fast timeout', async () => {
+    vi.useFakeTimers();
     const socket = makeFailedSocket(WebSocket.OPEN);
     const targetNetworkProbeRuntime = createSessionTargetNetworkProbeRuntime({
-      probeTimeoutMs: 2_500,
-      now: () => 1_000,
+      probeTimeoutMs: 1_500,
+      now: Date.now,
     });
     const submitTargetSocketFailure = vi.fn();
     const sendTargetProbe = vi.fn();
 
-    expect(notifyTargetNetworkSignalRuntime({
-      signal: { source: 'foreground-resume' },
-      targetRuntimes: [
-        { key: 'daemon-a', sessionIds: ['session-a1'], terminalTransport: socket },
-      ],
-      targetNetworkProbeRuntime,
-      sendTargetProbe,
-      submitTargetSocketFailure,
-      submitTargetNetworkProbeError: vi.fn(),
-      runtimeDebug: vi.fn(),
-    })).toEqual([]);
-    expect(sendTargetProbe).not.toHaveBeenCalled();
-    expect(submitTargetSocketFailure).not.toHaveBeenCalled();
-    targetNetworkProbeRuntime.dispose();
+    try {
+      expect(notifyTargetNetworkSignalRuntime({
+        signal: { source: 'foreground-resume' },
+        targetRuntimes: [
+          { key: 'daemon-a', sessionIds: ['session-a1'], terminalTransport: socket },
+        ],
+        targetNetworkProbeRuntime,
+        sendTargetProbe,
+        submitTargetSocketFailure,
+        submitTargetNetworkProbeError: vi.fn(),
+        runtimeDebug: vi.fn(),
+      })).toEqual([{ targetKey: 'daemon-a', result: 'started' }]);
+      expect(sendTargetProbe).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1_499);
+      expect(submitTargetSocketFailure).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(submitTargetSocketFailure).toHaveBeenCalledTimes(1);
+    } finally {
+      targetNetworkProbeRuntime.dispose();
+      vi.useRealTimers();
+    }
   });
 
-  it('does not retire a physical transport when foreground-resume carries fingerprintChanged', () => {
+  it('retires a physical client transport immediately when foreground-resume carries fingerprintChanged', () => {
     const socket = makeFailedSocket(WebSocket.OPEN);
     const targetNetworkProbeRuntime = createSessionTargetNetworkProbeRuntime({
-      probeTimeoutMs: 2_500,
+      probeTimeoutMs: 1_500,
       now: Date.now,
     });
     const submitTargetSocketFailure = vi.fn();
@@ -529,9 +571,12 @@ describe('notifyTargetNetworkSignalRuntime', () => {
       submitTargetSocketFailure,
       submitTargetNetworkProbeError: vi.fn(),
       runtimeDebug: vi.fn(),
-    })).toEqual([]);
-    expect(submitTargetSocketFailure).not.toHaveBeenCalled();
-    expect(socket.close).not.toHaveBeenCalled();
+    })).toEqual([{ targetKey: 'daemon-a', result: 'generation-changed' }]);
+    expect(submitTargetSocketFailure).toHaveBeenCalledWith(
+      'daemon-a',
+      socket,
+      'client network generation changed to 99',
+    );
     targetNetworkProbeRuntime.dispose();
   });
 });

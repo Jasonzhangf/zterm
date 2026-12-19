@@ -8,6 +8,7 @@ export type RemoteWindowPipSurface = 'closed' | 'blocked' | { width: number; hei
 
 import type {
   RelayEndpointCandidate,
+  RelayRegisteredApp,
   RelayTmuxSessionSnapshot,
 } from '@zterm/shared/relay-directory';
 import type {
@@ -125,6 +126,10 @@ export type {
   RemoteWindowStreamStopRequestPayload,
   RemoteWindowCloseRequestPayload,
   RemoteWindowCloseResultPayload,
+  RemoteWindowUnlockStatusRequestPayload,
+  RemoteWindowUnlockStatusResponsePayload,
+  RemoteWindowUnlockRequestPayload,
+  RemoteWindowUnlockResponsePayload,
   RemoteWindowStreamTargetManifest,
   RemoteWindowStreamTargetsResponsePayload,
   RemoteWindowBrowserUserAgent,
@@ -176,7 +181,9 @@ export type TerminalSplitPaneId = 'primary' | 'secondary';
 export type WorkspaceContent =
   | { kind: 'tui'; sessionId: string; connectionRef?: string }
   | { kind: 'stream' | 'host-browser'; connectionRef: string; targetRef: string;
-      title?: string; appBundleId?: string; ownerName?: string };
+      title?: string; appBundleId?: string; ownerName?: string;
+      adaptedAppRef?: string; adaptedAppBundleId?: string; adaptedAppOwnerName?: string; adaptedAppTitle?: string;
+      streamIsolation?: 'solo' };
 
 export interface AndroidWorkspaceTab extends WorkspaceTab {
   sessionId: string;
@@ -379,6 +386,7 @@ export interface TraversalRelayDeviceSnapshot {
     version: string;
     endpoints?: RelayEndpointCandidate[];
     sessions?: RelayTmuxSessionSnapshot[];
+    apps?: RelayRegisteredApp[];
   };
 }
 

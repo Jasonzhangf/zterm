@@ -1086,4 +1086,86 @@ describe('session-context-lifecycle', () => {
     });
     expect(ensureActiveSessionFresh).not.toHaveBeenCalled();
   });
+
+  it('refreshes both activeSessionId and liveSessionIds with foreground-resume on foreground resume edge', async () => {
+    vi.useFakeTimers();
+    const ensureActiveSessionFresh = vi.fn(() => true);
+
+    function Harness({ appForegroundActive }: { appForegroundActive: boolean }) {
+      useSessionContextLifecycle({
+        appForegroundActive,
+        state: {
+          sessions: [
+            { id: 's-ctrl', state: 'connected' } as any,
+            { id: 's-tui', state: 'connected' } as any,
+          ],
+          activeSessionId: 's-ctrl',
+          liveSessionIds: ['s-tui', 's-ctrl'],
+        } as any,
+        scheduleStates: {},
+        refs: {
+          foregroundActiveRef: { current: appForegroundActive },
+          stateRef: {
+            current: {
+              sessions: [
+                { id: 's-ctrl', state: 'connected' } as any,
+                { id: 's-tui', state: 'connected' } as any,
+              ],
+              activeSessionId: 's-ctrl',
+              liveSessionIds: ['s-tui', 's-ctrl'],
+            } as any,
+          },
+          scheduleStatesRef: { current: {} },
+          sessionDebugMetricsStoreRef: { current: { refresh: () => ({}) } },
+          transportRuntimeStoreRef: {
+            current: {
+              targets: new Map(),
+              sessions: new Map(),
+              terminalChannels: createTerminalChannelMuxStore(),
+            },
+          },
+          sessionPullStateRef: { current: new Map() },
+          lastActivatedSessionIdRef: { current: 's-ctrl' },
+          lastActiveReentryAtRef: { current: new Map() },
+          lastConnectedBaselineAtRef: { current: new Map() },
+          heartbeatStore: createSessionHeartbeatStore(),
+          remoteScreenshotRuntimeRef: { current: { dispose: () => undefined } },
+          remoteWindowMessageRuntimeRef: { current: { dispose: () => undefined } },
+          handshakeTimeoutsRef: { current: new Map() },
+          reconnectStore: createSessionReconnectStore(),
+        },
+        flushRuntimeDebugLogs: () => undefined,
+        clientRuntimeDebugFlushIntervalMs: 10_000,
+        ensureActiveSessionFresh,
+        renewForegroundSessionAttachLease: () => undefined,
+        resolveActiveHeadRefreshTickMs: () => 10_000,
+        resolveHeadStalePingMs: () => 10_000,
+        clearSessionHandshakeTimeout: () => undefined,
+        cleanupSocket: () => undefined,
+        cleanupControlSocket: () => undefined,
+      });
+      return null;
+    }
+
+    const view = render(<Harness appForegroundActive={false} />);
+    ensureActiveSessionFresh.mockClear();
+    view.rerender(<Harness appForegroundActive />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(ensureActiveSessionFresh).toHaveBeenCalledTimes(2);
+    expect(ensureActiveSessionFresh).toHaveBeenCalledWith({
+      sessionId: 's-ctrl',
+      source: 'foreground-resume',
+      forceHead: true,
+      markResumeTail: true,
+    });
+    expect(ensureActiveSessionFresh).toHaveBeenCalledWith({
+      sessionId: 's-tui',
+      source: 'foreground-resume',
+      forceHead: true,
+      markResumeTail: true,
+    });
+  });
 });

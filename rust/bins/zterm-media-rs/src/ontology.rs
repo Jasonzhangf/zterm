@@ -23,7 +23,11 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("EncoderLifecycle", "encoderKey", "encoder_fsm::EncoderLifecycle", "/api/status#activeEncoders", "encoder_fsm", true),
     ObjectRule::new("StageCapacity", "stageId", "stage_fsm::StageCapacity", "/api/status#desktopStage", "stage_fsm", true),
     ObjectRule::new("MacDisplayCaptureWakePolicy", "displayId", "zterm_capture_vt::WakePolicy", "/api/targets", "zterm-capture-vt", false),
+    ObjectRule::new("MacWindowCaptureFilterPolicy", "windowId", "zterm_capture_vt::MAC_WINDOW_CAPTURE_FILTER_DECISION_SPEC", "/api/targets", "zterm-capture-vt", false),
+    ObjectRule::new("VideoToolboxRateControlPolicy", "encoderKey", "zterm_capture_vt::VT_RATE_CONTROL_RULES", "/api/status#activeEncoders", "zterm-capture-vt", false),
     ObjectRule::new("VideoQos", "streamId", "zterm_webrtc::qos_fsm", "/api/status#activeStreams", "qos_fsm", true),
+    ObjectRule::new("PliRecoveryPolicy", "streamId", "zterm_webrtc::PLI_RECOVERY_ESCALATION_RULES", "/api/status#activeStreams", "zterm_webrtc", false),
+    ObjectRule::new("VideoQosPreferencePolicy", "streamId", "zterm_webrtc::QOS_PREFERENCE_PRIORITY_RULES", "/api/status#activeStreams", "zterm_webrtc", false),
     ObjectRule::new("StageTransfer", "streamId", "input_dispatch::TRANSFER_GRANTS", "/api/status#desktopStage", "remote_window_input", false),
     ObjectRule::new("RemoteInput", "streamId", "input_dispatch::INPUT_GRANTS", "/api/status#activeStreams", "remote_window_input", false),
     ObjectRule::new("InitialEncoderBudget", "encoderKey", "stream_start::INITIAL_ENCODER_BUDGET_FLOORS", "/api/status#activeEncoders", "stream_start", false),
@@ -31,6 +35,11 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("AtlasBudget", "encoderKey", "zterm_capture_vt::atlas_budget::ROI", "/api/status#activeEncoders", "zterm-capture-vt", true),
     ObjectRule::new("AtlasQuality", "encoderKey", "zterm_capture_vt::ATLAS_QUALITY", "/api/status#activeEncoders", "zterm-capture-vt", false),
     ObjectRule::new("RemoteEditableHit", "windowId", "zterm_input::macos::EDITOR_ROLES", "/api/status#activeStreams", "macos_accessibility", false),
+    ObjectRule::new("MacFocusedFallbackRole", "windowId", "zterm_input::macos::FOCUSED_FALLBACK_CONTAINER_ROLES", "/api/status#activeStreams", "macos_accessibility", false),
+    ObjectRule::new("WindowsEditableHit", "windowId", "zterm_input::windows_ime_table::WINDOWS_UIA_EDITOR_RULES", "/api/status#activeStreams", "windows_accessibility", false),
+    ObjectRule::new("WindowsFocusedFallbackType", "windowId", "zterm_input::windows_ime_table::WINDOWS_FOCUSED_FALLBACK_TYPES", "/api/status#activeStreams", "windows_accessibility", false),
+    ObjectRule::new("WindowsWin32EditableClass", "windowId", "zterm_input::windows_ime_table::WIN32_EDITABLE_CLASS_PREFIXES", "/api/status#activeStreams", "windows_accessibility", false),
+    ObjectRule::new("VirtualDisplayRestore", "windowId", "virtual_display::VIRTUAL_DISPLAY_RESTORE_RULES", "/api/status#desktopStage", "virtual_display", false),
     ObjectRule::new("WindowFocus", "windowId", "zterm_input::macos::FOCUSED_TARGETS", "/api/status#activeStreams", "macos_accessibility", false),
     ObjectRule::new("StreamStartAdmissionPolicy", "streamId", "ontology::STREAM_START_ADMISSION_RULES", "/api/status#activeStreams", "zterm_media_rs", false),
     ObjectRule::new("StreamCandidatePreflightPolicy", "streamId", "media_chips::STREAM_CANDIDATE_PREFLIGHT_TABLE", "/api/status#activeStreams", "media_chips", false),
@@ -43,6 +52,10 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("ClipboardPasteTargetPolicy", "streamId", "media_chips::CLIPBOARD_PASTE_TARGET_TABLE", "/api/status#activeStreams", "media_chips", false),
     ObjectRule::new("StreamCaptureProfilePolicy", "streamId", "media_chips::STREAM_CAPTURE_PROFILE_TABLE", "/api/status#activeStreams", "media_chips", false),
     ObjectRule::new("ClipboardReadEchoPolicy", "streamId", "media_chips::CLIPBOARD_READ_ECHO_TABLE", "/api/status#activeStreams", "media_chips", false),
+    ObjectRule::new("ServerStreamReentry", "streamId", "ontology::SERVER_STREAM_REENTRY_RULES", "/api/status#activeStreams", "stream_start", false),
+    ObjectRule::new("ServerEncoderReuse", "encoderKey", "ontology::SERVER_ENCODER_REUSE_RULES", "/api/status#activeEncoders", "stream_start", false),
+    ObjectRule::new("WindowsKeyInjection", "windowId", "zterm_input::windows_keyboard_table::WINDOWS_KEY_INJECTION_RULES", "/api/status#activeStreams", "zterm_input", false),
+    ObjectRule::new("WindowsCaptureInputPolicy", "encoderKey", "zterm_capture_vt::windows_capture_policy::WINDOWS_CAPTURE_INPUT_RULES", "/api/status#activeEncoders", "zterm-capture-vt", false),
     ObjectRule::new("Graph", "id", "DAGPipe", "/api/dagpipe", "dagpipe", false),
 ];
 // @table:relations module=zterm_media_rs
@@ -60,13 +73,22 @@ pub const RELATIONS: &[RelationRule] = &[
     RelationRule { from: "HardwareEncoder", relation: "tracks", to: "EncoderLifecycle", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "VirtualDisplay", relation: "wakes_via", to: "MacDisplayCaptureWakePolicy", cardinality: "0..1", direction: "downward" },
     RelationRule { from: "StreamSubscription", relation: "regulates", to: "VideoQos", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "VideoQos", relation: "escalates_pli_via", to: "PliRecoveryPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "VideoQos", relation: "orders_preference_via", to: "VideoQosPreferencePolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "HardwareEncoder", relation: "configures_vt_rate_via", to: "VideoToolboxRateControlPolicy", cardinality: "0..1", direction: "downward" },
     RelationRule { from: "DesktopStage", relation: "authorizes_transfer_via", to: "StageTransfer", cardinality: "0..16", direction: "downward" },
     RelationRule { from: "StreamSubscription", relation: "authorizes_input_via", to: "RemoteInput", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "HardwareEncoder", relation: "budgets_initial_via", to: "InitialEncoderBudget", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "StreamSubscription", relation: "authorizes_workspace_via", to: "WorkspaceAction", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "HardwareEncoder", relation: "allocates_roi_via", to: "AtlasBudget", cardinality: "0..1", direction: "downward" },
     RelationRule { from: "HardwareEncoder", relation: "adapts_tiles_via", to: "AtlasQuality", cardinality: "0..4", direction: "downward" },
+    RelationRule { from: "HardwareEncoder", relation: "filters_window_via", to: "MacWindowCaptureFilterPolicy", cardinality: "0..8", direction: "downward" },
     RelationRule { from: "RemoteInput", relation: "probes_editor_via", to: "RemoteEditableHit", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "RemoteInput", relation: "probes_mac_fallback_via", to: "MacFocusedFallbackRole", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "RemoteInput", relation: "probes_windows_editor_via", to: "WindowsEditableHit", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "RemoteInput", relation: "probes_windows_fallback_via", to: "WindowsFocusedFallbackType", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "RemoteInput", relation: "probes_win32_class_via", to: "WindowsWin32EditableClass", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "VirtualDisplay", relation: "restores_app_via", to: "VirtualDisplayRestore", cardinality: "0..1", direction: "downward" },
     RelationRule { from: "RemoteInput", relation: "focuses_window_via", to: "WindowFocus", cardinality: "0..1", direction: "downward" },
     RelationRule { from: "StreamSubscription", relation: "admits_start_via", to: "StreamStartAdmissionPolicy", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "StreamSubscription", relation: "preflights_candidate_via", to: "StreamCandidatePreflightPolicy", cardinality: "1..1", direction: "downward" },
@@ -79,6 +101,10 @@ pub const RELATIONS: &[RelationRule] = &[
     RelationRule { from: "RemoteInput", relation: "routes_paste_via", to: "ClipboardPasteTargetPolicy", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "StreamSubscription", relation: "locks_capture_profile_via", to: "StreamCaptureProfilePolicy", cardinality: "1..1", direction: "downward" },
     RelationRule { from: "RemoteInput", relation: "gates_clipboard_read_echo_via", to: "ClipboardReadEchoPolicy", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "StreamSubscription", relation: "reenters_via", to: "ServerStreamReentry", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "HardwareEncoder", relation: "reuses_via", to: "ServerEncoderReuse", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "RemoteInput", relation: "injects_windows_key_via", to: "WindowsKeyInjection", cardinality: "1..1", direction: "downward" },
+    RelationRule { from: "HardwareEncoder", relation: "selects_windows_capture_via", to: "WindowsCaptureInputPolicy", cardinality: "0..1", direction: "downward" },
     RelationRule { from: "MediaHost", relation: "exposes", to: "Graph", cardinality: "1..*", direction: "forward" },
 ];
 pub struct WsPermissionRule {
@@ -391,15 +417,289 @@ pub fn inspect_media_dagpipe() -> Result<Value, String> {
         "graphs": graphs,
     }))
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerReentryDecision {
+    RejectForeignStreamId,
+    RejectCandidateSlotCollision,
+    ReleaseSameConnAndRestart,
+    RejectForeignPendingWorkspace,
+    Proceed,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ServerStreamReentryFacts {
+    pub foreign_stream_id_conflict: bool,
+    pub foreign_pending_workspace: bool,
+    pub touches_workspace_stage: bool,
+    pub same_conn_stale_pending_workspace: bool,
+    pub same_slot_active_non_pending: bool,
+    pub candidate_request: bool,
+}
+
+pub struct ServerStreamReentryRule {
+    pub when: fn(&ServerStreamReentryFacts) -> bool,
+    pub op: ServerReentryDecision,
+}
+
+// @table:decisions object=ServerStreamReentry module=ontology
+pub const SERVER_STREAM_REENTRY_RULES: &[ServerStreamReentryRule] = &[
+    ServerStreamReentryRule {
+        when: |f| f.foreign_stream_id_conflict,
+        op: ServerReentryDecision::RejectForeignStreamId,
+    },
+    ServerStreamReentryRule {
+        when: |f| !f.foreign_stream_id_conflict && f.same_slot_active_non_pending && f.candidate_request,
+        op: ServerReentryDecision::RejectCandidateSlotCollision,
+    },
+    ServerStreamReentryRule {
+        when: |f| {
+            !f.foreign_stream_id_conflict
+                && !(f.same_slot_active_non_pending && f.candidate_request)
+                && f.same_conn_stale_pending_workspace
+        },
+        op: ServerReentryDecision::ReleaseSameConnAndRestart,
+    },
+    ServerStreamReentryRule {
+        when: |f| {
+            !f.foreign_stream_id_conflict
+                && !(f.same_slot_active_non_pending && f.candidate_request)
+                && !f.same_conn_stale_pending_workspace
+                && f.foreign_pending_workspace
+                && f.touches_workspace_stage
+        },
+        op: ServerReentryDecision::RejectForeignPendingWorkspace,
+    },
+    ServerStreamReentryRule {
+        when: |f| {
+            !f.foreign_stream_id_conflict
+                && !(f.same_slot_active_non_pending && f.candidate_request)
+                && !f.same_conn_stale_pending_workspace
+                && !(f.foreign_pending_workspace && f.touches_workspace_stage)
+        },
+        op: ServerReentryDecision::Proceed,
+    },
+];
+
+pub fn decide_server_stream_reentry(facts: ServerStreamReentryFacts) -> ServerReentryDecision {
+    table_engine::decide(
+        SERVER_STREAM_REENTRY_RULES,
+        table_engine::Mode::Unique,
+        |row| (row.when)(&facts),
+        |row| Ok(row.op),
+    )
+    .expect("complete disjoint ServerStreamReentry rules")[0]
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerEncoderReuseDecision {
+    CreateFresh,
+    EvictStaleAndCreateFresh,
+    ReuseExisting,
+    RejectIncompatibleActiveSubscribers,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ServerEncoderReuseFacts {
+    pub has_existing_encoder: bool,
+    pub subscriber_count_zero: bool,
+    pub encoder_wedged: bool,
+    pub workspace_matches: bool,
+}
+
+pub struct ServerEncoderReuseRule {
+    pub when: fn(&ServerEncoderReuseFacts) -> bool,
+    pub op: ServerEncoderReuseDecision,
+}
+
+// @table:decisions object=ServerEncoderReuse module=ontology
+pub const SERVER_ENCODER_REUSE_RULES: &[ServerEncoderReuseRule] = &[
+    ServerEncoderReuseRule {
+        when: |f| !f.has_existing_encoder,
+        op: ServerEncoderReuseDecision::CreateFresh,
+    },
+    ServerEncoderReuseRule {
+        when: |f| f.has_existing_encoder && (f.subscriber_count_zero || f.encoder_wedged),
+        op: ServerEncoderReuseDecision::EvictStaleAndCreateFresh,
+    },
+    ServerEncoderReuseRule {
+        when: |f| {
+            f.has_existing_encoder
+                && !f.subscriber_count_zero
+                && !f.encoder_wedged
+                && f.workspace_matches
+        },
+        op: ServerEncoderReuseDecision::ReuseExisting,
+    },
+    ServerEncoderReuseRule {
+        when: |f| {
+            f.has_existing_encoder
+                && !f.subscriber_count_zero
+                && !f.encoder_wedged
+                && !f.workspace_matches
+        },
+        op: ServerEncoderReuseDecision::RejectIncompatibleActiveSubscribers,
+    },
+];
+
+pub fn decide_server_encoder_reuse(facts: ServerEncoderReuseFacts) -> ServerEncoderReuseDecision {
+    table_engine::decide(
+        SERVER_ENCODER_REUSE_RULES,
+        table_engine::Mode::Unique,
+        |row| (row.when)(&facts),
+        |row| Ok(row.op),
+    )
+    .expect("complete disjoint ServerEncoderReuse rules")[0]
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostOsFocusTrigger {
+    StreamStart,
+    StagePlacement,
+    WorkspaceCommit,
+    StreamViewFocusUpdate,
+    StreamHotSwitch,
+    VirtualDisplayPlacement,
+    PassiveScroll,
+    UserClickOrPointerDown,
+    UserKeyDown,
+    UserGamepadButton,
+    UserExplicitPaste,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostOsFocusDecision {
+    PreserveCurrentOsFocus,
+    FocusInteractedWindow,
+}
+
+pub struct HostOsFocusRule {
+    pub trigger: HostOsFocusTrigger,
+    pub decision: HostOsFocusDecision,
+}
+
+// @table:decisions object=WindowFocus module=ontology
+pub const HOST_OS_FOCUS_RULES: &[HostOsFocusRule] = &[
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::StreamStart,
+        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::StagePlacement,
+        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::WorkspaceCommit,
+        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::StreamViewFocusUpdate,
+        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::StreamHotSwitch,
+        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::VirtualDisplayPlacement,
+        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::PassiveScroll,
+        decision: HostOsFocusDecision::PreserveCurrentOsFocus,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::UserClickOrPointerDown,
+        decision: HostOsFocusDecision::FocusInteractedWindow,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::UserKeyDown,
+        decision: HostOsFocusDecision::FocusInteractedWindow,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::UserGamepadButton,
+        decision: HostOsFocusDecision::FocusInteractedWindow,
+    },
+    HostOsFocusRule {
+        trigger: HostOsFocusTrigger::UserExplicitPaste,
+        decision: HostOsFocusDecision::FocusInteractedWindow,
+    },
+];
+
+pub fn decide_host_os_focus(trigger: HostOsFocusTrigger) -> HostOsFocusDecision {
+    table_engine::decide(
+        HOST_OS_FOCUS_RULES,
+        table_engine::Mode::Unique,
+        |row| row.trigger == trigger,
+        |row| Ok(row.decision),
+    )
+    .expect("complete disjoint WindowFocus host OS focus rules")[0]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
+    fn server_encoder_reuse_evicts_wedged_encoder_and_is_exhaustive() {
+        let mut seen = 0;
+        for has_existing_encoder in [false, true] {
+            for subscriber_count_zero in [false, true] {
+                for encoder_wedged in [false, true] {
+                    for workspace_matches in [false, true] {
+                        let decision = decide_server_encoder_reuse(ServerEncoderReuseFacts {
+                            has_existing_encoder,
+                            subscriber_count_zero,
+                            encoder_wedged,
+                            workspace_matches,
+                        });
+                        seen += 1;
+                        if has_existing_encoder && !subscriber_count_zero && encoder_wedged {
+                            assert_eq!(
+                                decision,
+                                ServerEncoderReuseDecision::EvictStaleAndCreateFresh
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(seen, 16);
+    }
+
+    #[test]
+    fn host_os_focus_table_only_allows_explicit_user_input_triggers() {
+        for trigger in [
+            HostOsFocusTrigger::StreamStart,
+            HostOsFocusTrigger::StagePlacement,
+            HostOsFocusTrigger::WorkspaceCommit,
+            HostOsFocusTrigger::StreamViewFocusUpdate,
+            HostOsFocusTrigger::StreamHotSwitch,
+            HostOsFocusTrigger::VirtualDisplayPlacement,
+            HostOsFocusTrigger::PassiveScroll,
+        ] {
+            assert_eq!(
+                decide_host_os_focus(trigger),
+                HostOsFocusDecision::PreserveCurrentOsFocus
+            );
+        }
+        for trigger in [
+            HostOsFocusTrigger::UserClickOrPointerDown,
+            HostOsFocusTrigger::UserKeyDown,
+            HostOsFocusTrigger::UserGamepadButton,
+            HostOsFocusTrigger::UserExplicitPaste,
+        ] {
+            assert_eq!(
+                decide_host_os_focus(trigger),
+                HostOsFocusDecision::FocusInteractedWindow
+            );
+        }
+    }
+
+    #[test]
     fn media_ontology_and_10_compiled_chips_enforce_bounds_permissions_and_cold_swap() {
         let inspected = inspect_media_dagpipe().expect("inspect media dagpipe");
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 34);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 33);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), OBJECTS.len());
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), RELATIONS.len());
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 12);
         assert_eq!(
             inspected["execution"]["media.stream.admit"]

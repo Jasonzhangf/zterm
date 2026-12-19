@@ -138,7 +138,7 @@ const closeTransport = {
   }],
 } satisfies Pick<MuxRow, 'guard' | 'reduce' | 'actions'>;
 
-// @table:transitions object=ClientTransportMux module=client-transport-mux-fsm initial=DISCONNECTED
+// @table:transitions object=ClientTransportMux module=client-transport-mux-fsm initial=DISCONNECTED,CLOSING
 const muxRows: readonly MuxRule[] = [
   {
     from: '*',

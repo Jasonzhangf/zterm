@@ -1,0 +1,431 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  DESKTOP_ARRANGEMENT_ROWS,
+  HOST_MAX_ATLAS_SLOTS,
+  HOST_RESOLUTION_PRIORITY_ROWS,
+  LayoutSyncValidationError,
+  RelayLayoutSyncClient,
+  RelayLayoutSyncError,
+  SYNCED_LAYOUT_DELETE_CLOUD_CHIP,
+  SYNCED_LAYOUT_DOWNLOAD_CHIP,
+  SYNCED_LAYOUT_DOWNLOAD_ROWS,
+  SYNCED_LAYOUT_RENAME_CLOUD_CHIP,
+  SYNCED_LAYOUT_STATUS_ROWS,
+  SYNCED_LAYOUT_UPLOAD_CHIP,
+  SYNCED_LAYOUT_UPLOAD_ROWS,
+  WORKSPACE_ATLAS_GRID_RULES,
+  computeSyncedLayoutContentHash,
+  computeSyncedLayoutSyncStatus,
+  decideSyncedLayoutDownloadAction,
+  decideSyncedLayoutUploadAction,
+  parseSyncedWindowGroup,
+  parseSyncedWindowGroupDraft,
+  planDesktopGroupArrangement,
+  resolveAdaptiveStagePresentation,
+  resolveHostForSyncedRef,
+  resolveWorkspaceAtlasGrid,
+  selectActivePhoneWindowPool,
+  type SyncedWindowGroup,
+  type SyncedWindowGroupDraft,
+} from './synced-layout';
+import { listSplitTreePaneIds } from './split-tree-workspace';
+
+function makeDraft(count = 4, name = 'Team Dev'): SyncedWindowGroupDraft {
+  const items = Array.from({ length: count }, (_, idx) => ({
+    id: `w${idx + 1}`,
+    host: {
+      daemonHostId: 'daemon-studio-1',
+      deviceId: 'dev-studio-1',
+      hostname: 'MacStudio.local',
+      displayName: 'Studio',
+    },
+    target: {
+      kind: 'window' as const,
+      appBundleId: 'com.apple.Terminal',
+      appName: 'Terminal',
+      windowTitle: `Shell ${idx + 1}`,
+    },
+  }));
+  return {
+    name,
+    primaryItemId: items[0]?.id ?? 'w1',
+    items,
+  };
+}
+
+describe('synced-layout shared contract and operators', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('validates 1..16 items, trims names, and rejects invalid drafts', () => {
+    const valid = parseSyncedWindowGroupDraft(makeDraft(16, '  Studio 16  '));
+    expect(valid.name).toBe('Studio 16');
+    expect(valid.items).toHaveLength(16);
+
+    expect(() => parseSyncedWindowGroupDraft(makeDraft(0))).toThrow(LayoutSyncValidationError);
+    expect(() => parseSyncedWindowGroupDraft(makeDraft(17))).toThrow(LayoutSyncValidationError);
+    expect(() =>
+      parseSyncedWindowGroupDraft({
+        ...makeDraft(2),
+        primaryItemId: 'missing',
+      }),
+    ).toThrow(LayoutSyncValidationError);
+    expect(() =>
+      parseSyncedWindowGroupDraft({
+        name: 'Bad Host',
+        primaryItemId: 'w1',
+        items: [{ id: 'w1', host: { displayName: 'Only display' }, target: { kind: 'terminal' } }],
+      }),
+    ).toThrow(LayoutSyncValidationError);
+  });
+
+  it('computes deterministic SHA-256 content hashes independent of host display noise when identical', () => {
+    const draftA = makeDraft(3, 'Research');
+    const draftB = makeDraft(3, 'Research');
+    expect(computeSyncedLayoutContentHash(draftA)).toBe(computeSyncedLayoutContentHash(draftB));
+    expect(computeSyncedLayoutContentHash(draftA)).toHaveLength(64);
+
+    const changed = makeDraft(3, 'Research 2');
+    expect(computeSyncedLayoutContentHash(changed)).not.toBe(computeSyncedLayoutContentHash(draftA));
+  });
+
+  it('plans desktop arrangement and caps phone active stream pool at 4 while centering focused window', () => {
+    expect(planDesktopGroupArrangement(1, 'auto')).toEqual({ arrangement: 'grid', rows: 1, cols: 1 });
+    expect(planDesktopGroupArrangement(3, 'auto')).toEqual({ arrangement: 'columns', rows: 1, cols: 3 });
+    expect(planDesktopGroupArrangement(4, 'auto')).toEqual({ arrangement: 'grid', rows: 2, cols: 2 });
+    expect(planDesktopGroupArrangement(6, 'auto')).toEqual({ arrangement: 'grid', rows: 2, cols: 3 });
+    expect(planDesktopGroupArrangement(10, 'columns')).toEqual({ arrangement: 'columns', rows: 1, cols: 10 });
+    expect(planDesktopGroupArrangement(10, 'tabs')).toEqual({ arrangement: 'tabs', rows: 1, cols: 1 });
+
+    const tenItems = makeDraft(10).items;
+    const poolStart = selectActivePhoneWindowPool(tenItems, 'w1', 4);
+    expect(poolStart.map(item => item.id)).toEqual(['w1', 'w2', 'w3', 'w4']);
+
+    const poolMid = selectActivePhoneWindowPool(tenItems, 'w7', 4);
+    expect(poolMid.map(item => item.id)).toEqual(['w6', 'w7', 'w8', 'w9']);
+
+    const poolEnd = selectActivePhoneWindowPool(tenItems, 'w10', 4);
+    expect(poolEnd.map(item => item.id)).toEqual(['w7', 'w8', 'w9', 'w10']);
+
+    expect(HOST_MAX_ATLAS_SLOTS).toBe(8);
+    expect(WORKSPACE_ATLAS_GRID_RULES).toHaveLength(3);
+    expect(resolveWorkspaceAtlasGrid(1)).toEqual({ cols: 2, rows: 2 });
+    expect(resolveWorkspaceAtlasGrid(4)).toEqual({ cols: 2, rows: 2 });
+    expect(resolveWorkspaceAtlasGrid(5)).toEqual({ cols: 3, rows: 2 });
+    expect(resolveWorkspaceAtlasGrid(6)).toEqual({ cols: 3, rows: 2 });
+    expect(resolveWorkspaceAtlasGrid(7)).toEqual({ cols: 4, rows: 2 });
+    expect(resolveWorkspaceAtlasGrid(8)).toEqual({ cols: 4, rows: 2 });
+    expect(resolveWorkspaceAtlasGrid(0)).toBeNull();
+    expect(resolveWorkspaceAtlasGrid(9)).toBeNull();
+  });
+
+  it('resolves local host by daemonHostId, deviceId, then case-insensitive hostname', () => {
+    const hosts = [
+      { id: 'local-1', daemonHostId: 'dh-1', deviceId: 'dev-1', hostname: 'Alpha.local' },
+      { id: 'local-2', daemonHostId: 'dh-2', deviceId: 'dev-2', hostname: 'Beta.local' },
+    ];
+    expect(resolveHostForSyncedRef({ daemonHostId: 'dh-2', hostname: 'Alpha.local' }, hosts)?.id).toBe('local-2');
+    expect(resolveHostForSyncedRef({ deviceId: 'dev-1' }, hosts)?.id).toBe('local-1');
+    expect(resolveHostForSyncedRef({ hostname: 'alpha.local' }, hosts)?.id).toBe('local-1');
+    expect(resolveHostForSyncedRef({ daemonHostId: 'missing', hostname: 'unknown' }, hosts)).toBeNull();
+  });
+
+  it('exposes inspect() topology and executes upload/download/rename/delete via AsyncCompositeChip', async () => {
+    expect(SYNCED_LAYOUT_UPLOAD_CHIP.inspect().execution.map(s => [s.chip, s.effect])).toEqual([
+      ['validate_upload_draft', 'Pure'],
+      ['inspect_cloud_and_decide_upload', 'Read'],
+      ['commit_cloud_upload', 'External'],
+    ]);
+    expect(SYNCED_LAYOUT_DOWNLOAD_CHIP.inspect().graph.nodes).toEqual([
+      'fetch_cloud_layout',
+      'evaluate_download_policy',
+    ]);
+    expect(DESKTOP_ARRANGEMENT_ROWS.length).toBeGreaterThanOrEqual(5);
+    expect(HOST_RESOLUTION_PRIORITY_ROWS.map(r => r.field)).toEqual([
+      'daemonHostId',
+      'deviceId',
+      'hostname',
+    ]);
+
+    const draft = makeDraft(2, 'ChipSync');
+    const created: SyncedWindowGroup = {
+      schemaVersion: 1,
+      id: 'chip-cloud-1',
+      ...draft,
+      version: 1,
+      contentHash: computeSyncedLayoutContentHash(draft),
+      updatedAt: 1000,
+    };
+    const renamed: SyncedWindowGroup = { ...created, name: 'ChipSync2', version: 2 };
+    let storeList: SyncedWindowGroup[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const method = init?.method ?? 'GET';
+      const target = String(url);
+      if (method === 'GET' && target.endsWith('/api/layouts')) {
+        return new Response(JSON.stringify({ ok: true, layouts: storeList }), { status: 200 });
+      }
+      if (method === 'POST' && target.endsWith('/api/layouts')) {
+        storeList = [created];
+        return new Response(JSON.stringify({ ok: true, layout: created }), { status: 201 });
+      }
+      if (method === 'GET' && target.endsWith(`/api/layouts/${created.id}`)) {
+        return new Response(JSON.stringify({ ok: true, layout: storeList[0] }), { status: 200 });
+      }
+      if (method === 'PUT' && target.endsWith(`/api/layouts/${created.id}`)) {
+        storeList = [renamed];
+        return new Response(JSON.stringify({ ok: true, layout: renamed }), { status: 200 });
+      }
+      if (method === 'DELETE' && target.includes(`/api/layouts/${created.id}`)) {
+        storeList = [];
+        return new Response(JSON.stringify({ ok: true, deletedId: created.id }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const client = new RelayLayoutSyncClient({
+      relayBaseUrl: 'https://relay.example.com/relay/',
+      accessToken: 'tok-chip',
+    });
+    const up = await SYNCED_LAYOUT_UPLOAD_CHIP.run(
+      { client, statusRows: SYNCED_LAYOUT_STATUS_ROWS, uploadRows: SYNCED_LAYOUT_UPLOAD_ROWS, deviceId: 'mac-1' },
+      { draft, forceOverwrite: false },
+    );
+    expect(up.kind).toBe('uploaded');
+    if (up.kind !== 'uploaded') throw new Error('expected upload');
+    expect(up.cloud.id).toBe(created.id);
+
+    const conflictDown = await SYNCED_LAYOUT_DOWNLOAD_CHIP.run(
+      { client, downloadRows: SYNCED_LAYOUT_DOWNLOAD_ROWS },
+      {
+        cloudId: created.id,
+        forceOverwrite: false,
+        matchLocal: () => ({ existingName: 'ChipSync', localHash: 'dirty-local', binding: up.binding }),
+      },
+    );
+    expect(conflictDown.kind).toBe('conflict');
+
+    const readyDown = await SYNCED_LAYOUT_DOWNLOAD_CHIP.run(
+      { client, downloadRows: SYNCED_LAYOUT_DOWNLOAD_ROWS },
+      {
+        cloudId: created.id,
+        forceOverwrite: true,
+        matchLocal: () => ({ existingName: 'ChipSync', localHash: 'dirty-local', binding: up.binding }),
+      },
+    );
+    expect(readyDown.kind).toBe('ready');
+
+    const outRenamed = await SYNCED_LAYOUT_RENAME_CLOUD_CHIP.run(
+      { client, deviceId: 'mac-1' },
+      { cloud: created, nextName: 'ChipSync2' },
+    );
+    expect(outRenamed.name).toBe('ChipSync2');
+
+    const outDeleted = await SYNCED_LAYOUT_DELETE_CLOUD_CHIP.run(
+      { client },
+      { cloudId: created.id, expectedVersion: outRenamed.version },
+    );
+    expect(outDeleted.deletedId).toBe(created.id);
+  });
+
+  it('evaluates sync status, upload decisions, and download decisions cleanly via decision tables', () => {
+    const baseDraft = makeDraft(2, 'Sync');
+    const baseHash = computeSyncedLayoutContentHash(baseDraft);
+    const cloud: SyncedWindowGroup = {
+      schemaVersion: 1,
+      id: 'cloud-1',
+      ...baseDraft,
+      version: 2,
+      contentHash: baseHash,
+      updatedAt: 1000,
+    };
+
+    expect(computeSyncedLayoutSyncStatus({ localHash: baseHash })).toBe('local-only');
+    expect(
+      computeSyncedLayoutSyncStatus({
+        localHash: baseHash,
+        binding: { cloudId: 'cloud-1', lastSyncedVersion: 2, lastSyncedHash: baseHash, syncedAt: 900 },
+      }),
+    ).toBe('cloud-deleted');
+    expect(
+      computeSyncedLayoutSyncStatus({
+        localHash: baseHash,
+        binding: { cloudId: 'cloud-1', lastSyncedVersion: 2, lastSyncedHash: baseHash, syncedAt: 900 },
+        cloud,
+      }),
+    ).toBe('synced');
+    expect(
+      computeSyncedLayoutSyncStatus({
+        localHash: 'changed-local',
+        binding: { cloudId: 'cloud-1', lastSyncedVersion: 2, lastSyncedHash: baseHash, syncedAt: 900 },
+        cloud,
+      }),
+    ).toBe('ahead-local');
+    expect(
+      computeSyncedLayoutSyncStatus({
+        localHash: 'older',
+        binding: { cloudId: 'cloud-1', lastSyncedVersion: 1, lastSyncedHash: 'older', syncedAt: 900 },
+        cloud,
+      }),
+    ).toBe('behind-cloud');
+    expect(
+      computeSyncedLayoutSyncStatus({
+        localHash: 'changed-local',
+        binding: { cloudId: 'cloud-1', lastSyncedVersion: 1, lastSyncedHash: 'older', syncedAt: 900 },
+        cloud,
+      }),
+    ).toBe('diverged');
+
+    expect(
+      decideSyncedLayoutUploadAction({
+        hasBinding: false,
+        cloudExistsById: false,
+        cloudExistsByName: false,
+        status: 'local-only',
+        forceOverwrite: false,
+      }),
+    ).toBe('create-cloud');
+    expect(
+      decideSyncedLayoutUploadAction({
+        hasBinding: true,
+        cloudExistsById: true,
+        cloudExistsByName: true,
+        status: 'diverged',
+        forceOverwrite: false,
+      }),
+    ).toBe('confirm-overwrite-cloud');
+    expect(
+      decideSyncedLayoutUploadAction({
+        hasBinding: false,
+        cloudExistsById: false,
+        cloudExistsByName: true,
+        status: 'diverged',
+        forceOverwrite: false,
+      }),
+    ).toBe('confirm-replace-same-name');
+    expect(
+      decideSyncedLayoutUploadAction({
+        hasBinding: true,
+        cloudExistsById: false,
+        cloudExistsByName: false,
+        status: 'cloud-deleted',
+        forceOverwrite: false,
+      }),
+    ).toBe('confirm-recreate-deleted-cloud');
+
+    expect(
+      decideSyncedLayoutDownloadAction({ hasLocalMatch: false, localDirty: false, forceOverwrite: false }),
+    ).toBe('create-local');
+    expect(
+      decideSyncedLayoutDownloadAction({ hasLocalMatch: true, localDirty: true, forceOverwrite: false }),
+    ).toBe('confirm-overwrite-local');
+    expect(
+      decideSyncedLayoutDownloadAction({ hasLocalMatch: true, localDirty: true, forceOverwrite: true }),
+    ).toBe('overwrite-local');
+  });
+
+  it('surfaces Relay 409 conflict with parsed current cloud snapshot in RelayLayoutSyncClient', async () => {
+    const cloud = parseSyncedWindowGroup({
+      schemaVersion: 1,
+      id: 'lay-1',
+      ...makeDraft(1, 'Ops'),
+      version: 5,
+      contentHash: computeSyncedLayoutContentHash(makeDraft(1, 'Ops')),
+      updatedAt: 2000,
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          ok: false,
+          error: { code: 'version_conflict', message: 'Layout changed on cloud' },
+          current: cloud,
+        }),
+        { status: 409, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    const client = new RelayLayoutSyncClient({
+      relayBaseUrl: 'https://relay.example.com/relay/',
+      accessToken: 'tok-123',
+    });
+    await expect(
+      client.updateLayout('lay-1', { draft: makeDraft(1, 'Ops'), expectedVersion: 4 }),
+    ).rejects.toMatchObject({
+      name: 'RelayLayoutSyncError',
+      statusCode: 409,
+      code: 'version_conflict',
+      currentCloud: cloud,
+    } satisfies Partial<RelayLayoutSyncError>);
+  });
+
+  it('re-layouts saved phone quad workspace across phone, tablet, and desktop window sizes', () => {
+    const panes = ['p1', 'p2', 'p3', 'p4'].map(id => ({ id, tabs: [{ id: `t-${id}` }], activeTabId: `t-${id}` }));
+    const phonePortrait = resolveAdaptiveStagePresentation({
+      viewportWidth: 390,
+      viewportHeight: 844,
+      panes,
+      savedQuadLayout: 'bottom',
+    });
+    expect(phonePortrait.platform).toBe('phone');
+    expect(phonePortrait.quadLayout).toBe('bottom');
+    expect(phonePortrait.tiledFromQuad).toBe(false);
+    expect(phonePortrait.splitTree).toBeUndefined();
+
+    const phoneLandscape = resolveAdaptiveStagePresentation({
+      viewportWidth: 740,
+      viewportHeight: 360,
+      panes,
+      savedQuadLayout: 'bottom',
+    });
+    expect(phoneLandscape.platform).toBe('phone');
+    expect(phoneLandscape.quadLayout).toBe('left');
+    expect(phoneLandscape.tiledFromQuad).toBe(false);
+
+    const tablet = resolveAdaptiveStagePresentation({
+      viewportWidth: 800,
+      viewportHeight: 1280,
+      panes,
+      savedQuadLayout: 'bottom',
+    });
+    expect(tablet.platform).toBe('tablet');
+    expect(tablet.quadLayout).toBeUndefined();
+    expect(tablet.tiledFromQuad).toBe(true);
+    expect(tablet.splitTree?.type).toBe('split');
+    expect(listSplitTreePaneIds(tablet.splitTree!)).toEqual(['p1', 'p2', 'p3', 'p4']);
+
+    const desktop = resolveAdaptiveStagePresentation({
+      viewportWidth: 1280,
+      viewportHeight: 800,
+      panes,
+      savedQuadLayout: 'bottom',
+    });
+    expect(desktop.platform).toBe('desktop');
+    expect(desktop.quadLayout).toBeUndefined();
+    expect(desktop.tiledFromQuad).toBe(true);
+    expect(desktop.splitTree?.type).toBe('split');
+    if (desktop.splitTree?.type === 'split') {
+      expect(desktop.splitTree.direction).toBe('column');
+      expect(desktop.splitTree.ratio).toBe(0.5);
+    }
+    expect(listSplitTreePaneIds(desktop.splitTree!)).toEqual(['p1', 'p2', 'p3', 'p4']);
+
+    const backToPhone = resolveAdaptiveStagePresentation({
+      viewportWidth: 390,
+      viewportHeight: 844,
+      panes,
+      savedQuadLayout: 'bottom',
+    });
+    expect(backToPhone).toEqual(phonePortrait);
+
+    const carSuperDesktop = resolveAdaptiveStagePresentation({
+      viewportWidth: 720,
+      viewportHeight: 480,
+      panes,
+      savedQuadLayout: 'bottom',
+    });
+    expect(carSuperDesktop.platform).toBe('tablet');
+    expect(carSuperDesktop.quadLayout).toBeUndefined();
+    expect(carSuperDesktop.tiledFromQuad).toBe(true);
+    expect(carSuperDesktop.splitTree?.type).toBe('split');
+    expect(listSplitTreePaneIds(carSuperDesktop.splitTree!)).toEqual(['p1', 'p2', 'p3', 'p4']);
+  });
+});

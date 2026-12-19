@@ -16,6 +16,10 @@ import {
   decideSurfacePinchDisposition,
   decideSurfaceSourceRectProjection,
   decideSurfaceWheelRoute,
+  decideWorkspacePinchStageTransition,
+  WORKSPACE_PINCH_STAGE_TRANSITION_TABLE,
+  decidePinchFullscreenModeTransition,
+  PINCH_FULLSCREEN_MODE_TRANSITION_TABLE,
 } from '../components/terminal/remote-window-surface-input-policy';
 
 describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circuits', () => {
@@ -180,7 +184,22 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
         isTargetLocked: true,
         hasPositiveSurfaceRect: true,
       }),
-    ).toBe('dispatch-browser-page-zoom-in');
+    ).toBe('apply-anchored-viewport-scale');
+
+    expect(
+      decideSurfacePinchDisposition({
+        adjusting: false,
+        browserPageZoomEnabled: false,
+        webpageZoomUnavailable: false,
+        commit: true,
+        remoteWindowInteractionEnabled: true,
+        scaleRatio: 1.25,
+        touchMode: 'direct',
+        activePointerCount: 2,
+        isTargetLocked: true,
+        hasPositiveSurfaceRect: true,
+      }),
+    ).toBe('apply-anchored-viewport-scale');
 
     expect(
       decideSurfaceClassicDoubleTap({
@@ -206,5 +225,254 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
         ctrlKey: false,
       }),
     ).toEqual({ action: 'pan-split-scroll-surface', splitPanDeltaY: 32 });
+
+    expect(
+      decideSurfaceWheelRoute({
+        remoteWindowInteractionEnabled: true,
+        adjusting: false,
+        splitClipHeight: 400,
+        deltaY: -10,
+        deltaMode: 0,
+        ctrlKey: true,
+      }),
+    ).toEqual({ action: 'handle-ctrl-wheel-pinch', splitPanDeltaY: -10 });
+  });
+
+  it('governs multi-pane pinch maximize, fullscreen restore, latched overshoot prevention, and real video zoom', () => {
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: false,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.4,
+      }),
+    ).toBe('pass-through-video-zoom');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.08,
+      }),
+    ).toBe('hold-until-threshold');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.15,
+      }),
+    ).toBe('maximize-workspace-pane');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: true,
+        workspacePaneZoomed: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.5,
+      }),
+    ).toBe('ignore-latched-stage-transition');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.3,
+      }),
+    ).toBe('pass-through-video-zoom');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: true,
+        startScale: 2,
+        currentScale: 1,
+        scaleRatio: 0.48,
+      }),
+    ).toBe('pass-through-video-zoom');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 0.9,
+      }),
+    ).toBe('hold-until-threshold');
+
+    expect(
+      decideWorkspacePinchStageTransition({
+        eligible: true,
+        stageTransitionHandled: false,
+        workspacePaneZoomed: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 0.85,
+      }),
+    ).toBe('restore-workspace-multi-pane');
+
+    const replacedTable = WORKSPACE_PINCH_STAGE_TRANSITION_TABLE.map((row) =>
+      row.action === 'maximize-workspace-pane'
+        ? { ...row, action: 'hold-until-threshold' as const }
+        : row,
+    );
+    expect(
+      decideWorkspacePinchStageTransition(
+        {
+          eligible: true,
+          stageTransitionHandled: false,
+          workspacePaneZoomed: false,
+          startScale: 1,
+          currentScale: 1,
+          scaleRatio: 1.3,
+        },
+        replacedTable,
+      ),
+    ).toBe('hold-until-threshold');
+  });
+
+  it('governs pinch-to-immersive-fullscreen for game mode (zoom locked) and non-game mode (local zoom allowed)', () => {
+    expect(
+      decidePinchFullscreenModeTransition({
+        gameMode: false,
+        eligible: false,
+        stageTransitionHandled: false,
+        isFloating: true,
+        immersiveFullscreen: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.3,
+      }),
+    ).toBe('pass-through-local-zoom');
+
+    expect(
+      decidePinchFullscreenModeTransition({
+        gameMode: false,
+        eligible: true,
+        stageTransitionHandled: false,
+        isFloating: true,
+        immersiveFullscreen: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.2,
+      }),
+    ).toBe('enter-immersive-fullscreen');
+
+    expect(
+      decidePinchFullscreenModeTransition({
+        gameMode: false,
+        eligible: true,
+        stageTransitionHandled: false,
+        isFloating: true,
+        immersiveFullscreen: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.05,
+      }),
+    ).toBe('hold-until-threshold');
+
+    expect(
+      decidePinchFullscreenModeTransition({
+        gameMode: true,
+        eligible: true,
+        stageTransitionHandled: false,
+        isFloating: false,
+        immersiveFullscreen: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.2,
+      }),
+    ).toBe('enter-immersive-fullscreen');
+
+    expect(
+      decidePinchFullscreenModeTransition({
+        gameMode: true,
+        eligible: true,
+        stageTransitionHandled: false,
+        isFloating: false,
+        immersiveFullscreen: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 0.82,
+      }),
+    ).toBe('exit-immersive-fullscreen');
+
+    // In game mode, pinching out while already immersive fullscreen holds at fullscreen (no zoom past 1x).
+    expect(
+      decidePinchFullscreenModeTransition({
+        gameMode: true,
+        eligible: true,
+        stageTransitionHandled: false,
+        isFloating: false,
+        immersiveFullscreen: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.35,
+      }),
+    ).toBe('hold-at-fullscreen');
+
+    // Outside game mode, pinching out past immersive fullscreen passes through to local desktop zoom.
+    expect(
+      decidePinchFullscreenModeTransition({
+        gameMode: false,
+        eligible: true,
+        stageTransitionHandled: false,
+        isFloating: false,
+        immersiveFullscreen: true,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.35,
+      }),
+    ).toBe('pass-through-local-zoom');
+
+    expect(
+      decidePinchFullscreenModeTransition({
+        gameMode: true,
+        eligible: true,
+        stageTransitionHandled: true,
+        isFloating: false,
+        immersiveFullscreen: false,
+        startScale: 1,
+        currentScale: 1,
+        scaleRatio: 1.35,
+      }),
+    ).toBe('ignore-latched');
+
+    const replaced = PINCH_FULLSCREEN_MODE_TRANSITION_TABLE.map((row) =>
+      row.action === 'enter-immersive-fullscreen'
+        ? { ...row, action: 'hold-until-threshold' as const }
+        : row,
+    );
+    expect(
+      decidePinchFullscreenModeTransition(
+        {
+          gameMode: true,
+          eligible: true,
+          stageTransitionHandled: false,
+          isFloating: false,
+          immersiveFullscreen: false,
+          startScale: 1,
+          currentScale: 1,
+          scaleRatio: 1.25,
+        },
+        replaced,
+      ),
+    ).toBe('hold-until-threshold');
   });
 });

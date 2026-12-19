@@ -1,9 +1,11 @@
+use std::path::PathBuf;
 use std::process::Command;
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex, OnceLock};
 use zterm_protocol::RemoteWindowInputEvent;
 
 pub enum InputCommand {
     Inject { event: RemoteWindowInputEvent },
+    InjectOrdered { event: RemoteWindowInputEvent, done: Box<dyn FnOnce() + Send> },
     ReleaseAll,
     Shutdown,
 }
@@ -27,6 +29,10 @@ impl InputExecutor {
         let _ = self.tx.send(InputCommand::Inject { event });
     }
 
+    pub fn inject_ordered(&self, event: RemoteWindowInputEvent, done: impl FnOnce() + Send + 'static) {
+        let _ = self.tx.send(InputCommand::InjectOrdered { event, done: Box::new(done) });
+    }
+
     pub fn release_all(&self) {
         let _ = self.tx.send(InputCommand::ReleaseAll);
     }
@@ -38,19 +44,85 @@ impl Drop for InputExecutor {
     }
 }
 
-fn display_env() -> String {
-    std::env::var("DISPLAY")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| ":99".to_string())
+static ACTIVE_X11_DISPLAY_OVERRIDE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+
+pub fn set_active_x11_display(display: Option<String>) {
+    let lock = ACTIVE_X11_DISPLAY_OVERRIDE.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = lock.lock() {
+        *guard = display.map(|d| d.trim().to_string()).filter(|d| !d.is_empty());
+    }
+}
+
+fn discover_live_x11_display() -> String {
+    if let Some(lock) = ACTIVE_X11_DISPLAY_OVERRIDE.get() {
+        if let Ok(guard) = lock.lock() {
+            if let Some(ref disp) = *guard {
+                if let Some(num) = disp.strip_prefix(':').and_then(|s| s.split('.').next()) {
+                    if std::path::Path::new(&format!("/tmp/.X11-unix/X{num}")).exists() {
+                        return disp.clone();
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(disp) = std::env::var("DISPLAY") {
+        let trimmed = disp.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    let mut nums: Vec<u32> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir("/tmp/.X11-unix") {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let s = name.to_string_lossy();
+            if let Some(rest) = s.strip_prefix('X') {
+                if let Ok(n) = rest.parse::<u32>() {
+                    nums.push(n);
+                }
+            }
+        }
+    }
+    nums.sort_unstable();
+    if let Some(n) = nums.first() {
+        return format!(":{n}");
+    }
+    ":99".to_string()
+}
+
+fn discover_xauthority() -> Option<String> {
+    if let Ok(val) = std::env::var("XAUTHORITY") {
+        let trimmed = val.trim();
+        if !trimmed.is_empty() && std::path::Path::new(trimmed).exists() {
+            return Some(trimmed.to_string());
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let candidate = PathBuf::from(home).join(".Xauthority");
+        if candidate.exists() {
+            return Some(candidate.to_string_lossy().into_owned());
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir("/run/user") {
+        for entry in entries.flatten() {
+            for rel in ["gdm/Xauthority", ".Xauthority"] {
+                let candidate = entry.path().join(rel);
+                if candidate.exists() {
+                    return Some(candidate.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    None
 }
 
 fn xdotool(args: &[&str]) -> Option<String> {
-    let out = Command::new("xdotool")
-        .env("DISPLAY", display_env())
-        .args(args)
-        .output()
-        .ok()?;
+    let mut cmd = Command::new("xdotool");
+    cmd.env("DISPLAY", discover_live_x11_display());
+    if let Some(auth) = discover_xauthority() {
+        cmd.env("XAUTHORITY", auth);
+    }
+    let out = cmd.args(args).output().ok()?;
     if out.status.success() {
         Some(String::from_utf8_lossy(&out.stdout).to_string())
     } else {
@@ -108,6 +180,48 @@ pub fn focus_app_window(pid: i32) -> bool {
     xdotool(&["search", "--pid", &pid_str, "windowactivate"]).is_some()
 }
 
+pub fn set_window_bounds_for_window(
+    pid: i32,
+    window_id: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> bool {
+    if !x.is_finite() || !y.is_finite() || !width.is_finite() || !height.is_finite() {
+        return false;
+    }
+    if window_id == 0 {
+        return set_window_bounds(pid, x, y, width, height);
+    }
+    let wid = window_id.to_string();
+    let xi = (x.round() as i32).max(0).to_string();
+    let yi = (y.round() as i32).max(0).to_string();
+    let w = (width.round() as i32).max(120).to_string();
+    let h = (height.round() as i32).max(120).to_string();
+    xdotool(&["windowmove", &wid, &xi, &yi, "windowsize", &wid, &w, &h, "windowfocus", &wid]).is_some()
+}
+
+pub fn set_window_minimized(pid: i32, window_id: u32, minimized: bool) -> bool {
+    let target_wid = if window_id > 0 {
+        Some(window_id.to_string())
+    } else if pid > 0 {
+        let pid_str = pid.to_string();
+        xdotool(&["search", "--pid", &pid_str])
+            .and_then(|out| out.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string))
+    } else {
+        None
+    };
+    let Some(wid) = target_wid else {
+        return false;
+    };
+    if minimized {
+        xdotool(&["windowminimize", &wid]).is_some()
+    } else {
+        xdotool(&["windowmap", &wid, "windowactivate", &wid]).is_some()
+    }
+}
+
 pub fn set_window_bounds(pid: i32, x: f64, y: f64, width: f64, height: f64) -> bool {
     if pid <= 0 || !x.is_finite() || !y.is_finite() || !width.is_finite() || !height.is_finite() {
         return false;
@@ -152,21 +266,59 @@ fn button_num(button: &str) -> &'static str {
     }
 }
 
+const LINUX_KEY_NAME_TABLE: &[(&str, &str)] = &[
+    ("Enter", "Return"),
+    ("Backspace", "BackSpace"),
+    ("Escape", "Escape"),
+    ("Tab", "Tab"),
+    ("Delete", "Delete"),
+    ("Home", "Home"),
+    ("End", "End"),
+    ("PageUp", "Page_Up"),
+    ("PageDown", "Page_Down"),
+    ("Insert", "Insert"),
+    ("ArrowUp", "Up"),
+    ("ArrowDown", "Down"),
+    ("ArrowLeft", "Left"),
+    ("ArrowRight", "Right"),
+    (" ", "space"),
+    ("Control", "Control_L"),
+    ("Alt", "Alt_L"),
+    ("Shift", "Shift_L"),
+    ("Meta", "Super_L"),
+    ("CapsLock", "Caps_Lock"),
+    ("F1", "F1"),
+    ("F2", "F2"),
+    ("F3", "F3"),
+    ("F4", "F4"),
+    ("F5", "F5"),
+    ("F6", "F6"),
+    ("F7", "F7"),
+    ("F8", "F8"),
+    ("F9", "F9"),
+    ("F10", "F10"),
+    ("F11", "F11"),
+    ("F12", "F12"),
+];
+
 fn xdotool_key_name(key: &str, code: &str) -> String {
-    match key {
-        "Enter" => "Return".to_string(),
-        "Backspace" => "BackSpace".to_string(),
-        "Escape" => "Escape".to_string(),
-        "Tab" => "Tab".to_string(),
-        "ArrowUp" => "Up".to_string(),
-        "ArrowDown" => "Down".to_string(),
-        "ArrowLeft" => "Left".to_string(),
-        "ArrowRight" => "Right".to_string(),
-        " " => "space".to_string(),
-        _ if !key.is_empty() && key.chars().count() == 1 => key.to_string(),
-        _ if code.starts_with("Key") && code.len() == 4 => code[3..4].to_lowercase(),
-        _ => key.to_string(),
+    if let Some((_, xname)) = LINUX_KEY_NAME_TABLE.iter().find(|(dom, _)| *dom == key) {
+        return (*xname).to_string();
     }
+    if !key.is_empty() && key.chars().count() == 1 {
+        return key.to_string();
+    }
+    if let Some(ch) = code.strip_prefix("Key") {
+        if ch.len() == 1 {
+            return ch.to_lowercase();
+        }
+    }
+    if let Some(digit) = code.strip_prefix("Digit") {
+        if digit.len() == 1 {
+            return digit.to_string();
+        }
+    }
+    key.to_string()
 }
 
 fn run_input_loop(rx: mpsc::Receiver<InputCommand>) {
@@ -205,60 +357,69 @@ fn run_input_loop(rx: mpsc::Receiver<InputCommand>) {
             InputCommand::ReleaseAll => {
                 let _ = xdotool(&["keyup", "Shift_L", "Control_L", "Alt_L", "Super_L"]);
             }
-            InputCommand::Inject { event } => match event {
-                RemoteWindowInputEvent::Focus => {}
-                RemoteWindowInputEvent::Pointer { phase, button, x, y, .. } => {
-                    let xs = format!("{}", x.round() as i32);
-                    let ys = format!("{}", y.round() as i32);
-                    let btn = button_num(&button);
-                    if phase == "down" {
-                        let _ = xdotool(&["mousemove", &xs, &ys, "mousedown", btn]);
-                    } else if phase == "up" {
-                        let _ = xdotool(&["mousemove", &xs, &ys, "mouseup", btn]);
-                    } else {
-                        let _ = xdotool(&["mousemove", &xs, &ys]);
-                    }
-                }
-                RemoteWindowInputEvent::Click { button, x, y, click_count, .. } => {
-                    let xs = format!("{}", x.round() as i32);
-                    let ys = format!("{}", y.round() as i32);
-                    let btn = button_num(&button);
-                    let count = click_count.unwrap_or(1).max(1).to_string();
-                    let _ = xdotool(&["mousemove", &xs, &ys, "click", "--repeat", &count, btn]);
-                }
-                RemoteWindowInputEvent::Scroll { delta_x, delta_y, x, y, .. } => {
-                    let xs = format!("{}", x.round() as i32);
-                    let ys = format!("{}", y.round() as i32);
-                    if delta_y.abs() > 0.1 {
-                        let btn = if delta_y > 0.0 { "5" } else { "4" };
-                        let steps = ((delta_y.abs() / 40.0).ceil() as usize).clamp(1, 6).to_string();
-                        let _ = xdotool(&["mousemove", &xs, &ys, "click", "--repeat", &steps, btn]);
-                    }
-                    if delta_x.abs() > 0.1 {
-                        let btn = if delta_x > 0.0 { "7" } else { "6" };
-                        let steps = ((delta_x.abs() / 40.0).ceil() as usize).clamp(1, 6).to_string();
-                        let _ = xdotool(&["mousemove", &xs, &ys, "click", "--repeat", &steps, btn]);
-                    }
-                }
-                RemoteWindowInputEvent::Key { phase, key, code, text, shift_key, alt_key, ctrl_key, meta_key, .. } => {
-                    if phase == "down" {
-                        if let Some(txt) = text.filter(|t| !t.is_empty() && !ctrl_key.unwrap_or(false) && !meta_key.unwrap_or(false) && !alt_key.unwrap_or(false)) {
-                            let _ = xdotool(&["type", "--clearmodifiers", "--delay", "0", &txt]);
-                        } else {
-                            let mut combo: Vec<String> = Vec::new();
-                            if ctrl_key.unwrap_or(false) { combo.push("ctrl".to_string()); }
-                            if alt_key.unwrap_or(false) { combo.push("alt".to_string()); }
-                            if shift_key.unwrap_or(false) { combo.push("shift".to_string()); }
-                            if meta_key.unwrap_or(false) { combo.push("super".to_string()); }
-                            combo.push(xdotool_key_name(&key, &code));
-                            let joined = combo.join("+");
-                            let _ = xdotool(&["key", "--clearmodifiers", &joined]);
-                        }
-                    }
-                }
-                RemoteWindowInputEvent::WindowResize { .. } => {}
-            },
+            InputCommand::InjectOrdered { event, done } => {
+                inject_linux_event(event);
+                done();
+            }
+            InputCommand::Inject { event } => inject_linux_event(event),
         }
+    }
+}
+
+fn inject_linux_event(event: RemoteWindowInputEvent) {
+    match event {
+        RemoteWindowInputEvent::Focus => {}
+        RemoteWindowInputEvent::Pointer { phase, button, x, y, .. } => {
+            let xs = format!("{}", x.round() as i32);
+            let ys = format!("{}", y.round() as i32);
+            let btn = button_num(&button);
+            if phase == "down" {
+                let _ = xdotool(&["mousemove", &xs, &ys, "mousedown", btn]);
+            } else if phase == "up" {
+                let _ = xdotool(&["mousemove", &xs, &ys, "mouseup", btn]);
+            } else {
+                let _ = xdotool(&["mousemove", &xs, &ys]);
+            }
+        }
+        RemoteWindowInputEvent::Click { button, x, y, click_count, .. } => {
+            let xs = format!("{}", x.round() as i32);
+            let ys = format!("{}", y.round() as i32);
+            let btn = button_num(&button);
+            let count = click_count.unwrap_or(1).max(1).to_string();
+            let _ = xdotool(&["mousemove", &xs, &ys, "click", "--repeat", &count, btn]);
+        }
+        RemoteWindowInputEvent::Scroll { delta_x, delta_y, x, y, .. } => {
+            let xs = format!("{}", x.round() as i32);
+            let ys = format!("{}", y.round() as i32);
+            if delta_y.abs() > 0.1 {
+                let btn = if delta_y > 0.0 { "5" } else { "4" };
+                let steps = ((delta_y.abs() / 40.0).ceil() as usize).clamp(1, 6).to_string();
+                let _ = xdotool(&["mousemove", &xs, &ys, "click", "--repeat", &steps, btn]);
+            }
+            if delta_x.abs() > 0.1 {
+                let btn = if delta_x > 0.0 { "7" } else { "6" };
+                let steps = ((delta_x.abs() / 40.0).ceil() as usize).clamp(1, 6).to_string();
+                let _ = xdotool(&["mousemove", &xs, &ys, "click", "--repeat", &steps, btn]);
+            }
+        }
+        RemoteWindowInputEvent::Key { phase, key, code, text, shift_key, alt_key, ctrl_key, meta_key, .. } => {
+            if phase == "down" {
+                if let Some(txt) = text.filter(|t| !t.is_empty() && !ctrl_key.unwrap_or(false) && !meta_key.unwrap_or(false) && !alt_key.unwrap_or(false)) {
+                    let _ = xdotool(&["type", "--clearmodifiers", "--delay", "0", &txt]);
+                } else {
+                    let mut combo: Vec<String> = Vec::new();
+                    if ctrl_key.unwrap_or(false) { combo.push("ctrl".to_string()); }
+                    if alt_key.unwrap_or(false) { combo.push("alt".to_string()); }
+                    if shift_key.unwrap_or(false) { combo.push("shift".to_string()); }
+                    if meta_key.unwrap_or(false) { combo.push("super".to_string()); }
+                    combo.push(xdotool_key_name(&key, &code));
+                    let joined = combo.join("+");
+                    let _ = xdotool(&["key", "--clearmodifiers", &joined]);
+                }
+            }
+        }
+        RemoteWindowInputEvent::WindowResize { .. }
+        | RemoteWindowInputEvent::Gamepad { .. } => {}
     }
 }
 

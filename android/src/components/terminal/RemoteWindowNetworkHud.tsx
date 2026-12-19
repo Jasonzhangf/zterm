@@ -1,5 +1,21 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  readSharedNetworkHudOpen,
+  remoteNetworkHudSignalChannel,
+  writeSharedNetworkHudOpen,
+} from '@zterm/shared';
 import { AmbientButton } from '../ambient';
 import type { RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
+
+export function useRemoteWindowNetworkHud(): [boolean, (open: boolean) => void] {
+  const [open, setOpenState] = useState<boolean>(() => readSharedNetworkHudOpen());
+  useEffect(() => remoteNetworkHudSignalChannel.subscribe(setOpenState), []);
+  const setOpen = useCallback((next: boolean) => {
+    setOpenState(next);
+    writeSharedNetworkHudOpen(next);
+  }, []);
+  return [open, setOpen];
+}
 
 export interface RemoteWindowNetworkHudProps {
   transportLabel: string;
@@ -53,7 +69,6 @@ export function RemoteWindowNetworkHud({
         borderRadius: 10,
         border: '1px solid var(--zterm-panel-border)',
         background: 'var(--zterm-panel-bg)',
-        backdropFilter: 'blur(10px)',
         color: 'var(--zterm-panel-text)',
         fontSize: 12,
         lineHeight: 1.5,

@@ -58,6 +58,7 @@ const GRANTS: &[Grant] = &[
     (Commit, Kind::Window, false, true),
     (Commit, Kind::Display, false, true),
     (Focus, Kind::Window, false, false),
+    (Focus, Kind::Display, false, false),
     (Input, Kind::Window, false, false),
     (Input, Kind::Display, false, false),
 ];
@@ -156,6 +157,8 @@ mod tests {
         }
         assert!(session.check(CaptureWindow, Resource::Display).is_err());
         assert!(session.check(CaptureDisplay, window).is_err());
+        assert!(session.check(Focus, Resource::Display).is_ok());
+        assert!(viewer.check(Focus, Resource::Display).is_err());
         assert!(session.check(Place, Resource::Window(1, 0)).is_err());
         let single = (CaptureWindow, Kind::Window, false, false);
         assert!(session.check_with(&[single], CaptureWindow, window).is_ok());

@@ -16,11 +16,16 @@ import {
 } from '@zterm/shared/protocol';
 import {
   applyVideoReceiverPlayoutBuffer,
+  classifyIceCandidateDirectTier,
+  classifyPathKindFromLabel,
   extractWebRtcStatsSnapshot,
   negotiateRemoteWindowReceiverOffer,
+  readRemoteWindowGameMode,
   resolveActiveWebRtcCandidatePair,
   resolveWebRtcDataChannelRole,
   resolveWebRtcPeerConnectionStateAction,
+  WEBRTC_DISCONNECTED_GRACE_MS,
+  type RemoteWindowPlayoutPathKind,
   type RemoteWindowQualityPreset,
 } from '@zterm/shared';
 import {
@@ -55,11 +60,14 @@ export interface RemoteWindowMediaActivitySample {
   lane: 'focus';
   mediaEpoch: number;
   trackId: string;
-  bytesReceived: number;
+  bytesReceived: number | null;
   framesDecoded?: number;
   framesSent?: number;
   packetsSent?: number;
-  requestKeyframe?: () => void;
+  peerProbeReplies?: number;
+  peerChannelClosed?: boolean;
+  peerDisconnected?: boolean;
+  requestKeyframe?: () => boolean | void;
   sampledAtMs: number;
 }
 
@@ -100,6 +108,7 @@ interface RemoteWindowVideoStatsBaseline {
   framesReceived: number | null;
   framesDecoded: number | null;
   decodeStallIntervals: number;
+  decodeStallStartedAtMs: number | null;
   mediaStallReported: boolean;
   packetsReceived: number | null;
   packetsLost: number | null;
@@ -120,15 +129,19 @@ const DATA_CHANNEL_BUFFERED_LIMIT_BYTES = 64 * 1024;
 
 interface ActiveRemoteWindowReceiverStream {
   streamId: string;
+  sessionId?: string;
   purpose?: RemoteWindowStreamPurpose;
   peerConnection: RTCPeerConnection;
   inputChannel: RTCDataChannel | null;
   framesSent?: number;
+  mediaProbeReplies: number;
+  mediaProbeSupported: boolean;
   fastInputChannel: RTCDataChannel | null;
   mediaStream: MediaStream;
   overviewMediaStream: MediaStream | null;
   cleanupDone: boolean;
   needsOverview: boolean;
+  pathKind?: RemoteWindowPlayoutPathKind;
   trackAttached: boolean;
   overviewTrackAttached: boolean;
   requiredLaneRoles: readonly ('focus' | 'overview')[];
@@ -149,8 +162,11 @@ interface ActiveRemoteWindowReceiverStream {
   focusTrackAttachedAt: number | null;
   overviewTrackAttachedAt: number | null;
   trackTimeoutIds: Map<'focus' | 'overview', ReturnType<typeof setTimeout>>;
+  pendingLocalIceTimers: Set<ReturnType<typeof setTimeout>>;
+  relayOnly: boolean;
   disconnectTimerId: ReturnType<typeof setTimeout> | null;
   cancelNegotiation?: (reason: Error) => void;
+  cancelSetup?: (reason: Error) => void;
   stopPendingRemote?: (streamId: string) => Promise<void>;
   trackWaitStartedAt: number | null;
   resolveTrack: ((result: { mediaStream: MediaStream; overviewMediaStream: MediaStream | null }) => void) | null;
@@ -359,6 +375,8 @@ export function createRemoteWindowReceiverRuntime(input?: {
     }
     entry.cleanupDone = true;
     entry.cancelNegotiation?.(new Error(reason));
+    entry.cancelSetup?.(new Error(reason));
+    entry.cancelSetup = undefined;
     if (entry.stopPendingRemote) {
       void entry.stopPendingRemote(entry.streamId).catch(cleanupError => {
         console.warn('Remote window failed startup cleanup', entry.streamId, cleanupError);
@@ -371,6 +389,10 @@ export function createRemoteWindowReceiverRuntime(input?: {
       clearTimeoutFn(timeoutId);
     }
     entry.trackTimeoutIds.clear();
+    for (const timerId of entry.pendingLocalIceTimers) {
+      clearTimeoutFn(timerId);
+    }
+    entry.pendingLocalIceTimers.clear();
     if (entry.disconnectTimerId !== null) {
       clearTimeoutFn(entry.disconnectTimerId);
       entry.disconnectTimerId = null;
@@ -385,6 +407,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
     entry.peerConnection.ontrack = null;
     entry.peerConnection.ondatachannel = null;
     entry.peerConnection.onconnectionstatechange = null;
+    entry.peerConnection.oniceconnectionstatechange = null;
     if (entry.inputChannel) {
       try {
         entry.inputChannel.close();
@@ -486,6 +509,8 @@ export function createRemoteWindowReceiverRuntime(input?: {
     applyVideoReceiverPlayoutBuffer(
       event.receiver,
       mapRemoteWindowBitrateTierToQualityPreset(readRemoteWindowBitrateTier()),
+      entry.pathKind ?? 'unknown',
+      readRemoteWindowGameMode(),
     );
     const eventStream = Array.isArray(event.streams) ? event.streams[0] : undefined;
     // Sender and receiver are separate WebRTC endpoints, so track/stream IDs
@@ -623,17 +648,20 @@ export function createRemoteWindowReceiverRuntime(input?: {
   // senders must never receive a media request as a keyboard event.
   function requestMediaActivity(entry: ActiveRemoteWindowReceiverStream, operation: 'sample' | 'keyframe') {
     const channel = entry.inputChannel;
-    if (entry.framesSent === undefined || channel?.readyState !== 'open' || channel.bufferedAmount > 0) return;
+    if (entry.framesSent === undefined || channel?.readyState !== 'open' || channel.bufferedAmount > 0) return false;
     try {
       channel.send(`zterm-media-v1:${operation}`);
+      return true;
     } catch (error) {
       console.warn('Remote window media request failed', entry.streamId, error);
+      return false;
     }
   }
 
   const runtime = {
     async startStream(options: {
       streamId: string;
+      sessionId?: string;
       purpose?: RemoteWindowStreamPurpose;
       target: RemoteWindowStreamTargetManifest;
       iceServers?: RTCIceServer[];
@@ -665,9 +693,12 @@ export function createRemoteWindowReceiverRuntime(input?: {
       const needsOverview = mediaPlanContract.lanes.some((lane) => lane.role === 'overview');
       const entry: ActiveRemoteWindowReceiverStream = {
         streamId,
+        sessionId: options.sessionId?.trim() || undefined,
         purpose: options.purpose,
         peerConnection,
         inputChannel: null,
+        mediaProbeReplies: 0,
+        mediaProbeSupported: false,
         fastInputChannel: null,
         mediaStream,
         overviewMediaStream: null,
@@ -693,6 +724,8 @@ export function createRemoteWindowReceiverRuntime(input?: {
         focusTrackAttachedAt: null,
         overviewTrackAttachedAt: null,
         trackTimeoutIds: new Map(),
+        pendingLocalIceTimers: new Set(),
+        relayOnly: options.iceTransportPolicy === 'relay',
         disconnectTimerId: null,
         trackWaitStartedAt: null,
         resolveTrack: null,
@@ -702,7 +735,15 @@ export function createRemoteWindowReceiverRuntime(input?: {
       activeStreams.set(streamId, entry);
       setConnectionTaskRequired(entry, true);
 
-      try {
+      return new Promise<RemoteWindowReceiverStartResult>((resolveSetup, rejectSetup) => {
+        entry.cancelSetup = (reason: Error) => {
+          if (entry.cancelSetup) {
+            entry.cancelSetup = undefined;
+          }
+          rejectSetup(reason);
+        };
+        const runSetup = async (): Promise<RemoteWindowReceiverStartResult> => {
+          try {
         // 双流：组合 target 协商两个 video transceiver（focus + overview）
         for (const lane of mediaPlanContract.lanes) {
           const transceiver = peerConnection.addTransceiver('video', { direction: 'recvonly' });
@@ -716,15 +757,38 @@ export function createRemoteWindowReceiverRuntime(input?: {
             return;
           }
           const candidate = normalizeLocalCandidate(event.candidate);
-          if (!entry.remoteStartDispatched || !entry.remoteRequestId) {
-            entry.pendingLocalIceCandidates.push(candidate);
+          const emitLocalCandidate = () => {
+            if (!isCurrent(entry)) {
+              return;
+            }
+            if (!entry.remoteStartDispatched || !entry.remoteRequestId) {
+              entry.pendingLocalIceCandidates.push(candidate);
+              return;
+            }
+            try {
+              options.sendIceCandidate(candidate, entry.remoteRequestId);
+            } catch {
+              // Transport may close while trickling ICE; stream lifecycle handles teardown.
+            }
+          };
+          const rawCandidate = typeof event.candidate.candidate === 'string' ? event.candidate.candidate : '';
+          const tier = !entry.relayOnly && rawCandidate
+            ? classifyIceCandidateDirectTier(rawCandidate)
+            : null;
+          if (tier && tier.delayMs > 0) {
+            const timerId = setTimeoutFn(() => {
+              entry.pendingLocalIceTimers.delete(timerId);
+              if (!isCurrent(entry)) return;
+              const iceState = peerConnection.iceConnectionState;
+              if (iceState === 'connected' || iceState === 'completed') {
+                return;
+              }
+              emitLocalCandidate();
+            }, tier.delayMs);
+            entry.pendingLocalIceTimers.add(timerId);
             return;
           }
-          try {
-            options.sendIceCandidate(candidate, entry.remoteRequestId);
-          } catch {
-            // Transport may close while trickling ICE; stream lifecycle handles teardown.
-          }
+          emitLocalCandidate();
         };
         peerConnection.ontrack = (event) => attachTrack(entry, event);
         peerConnection.ondatachannel = (event) => {
@@ -737,56 +801,65 @@ export function createRemoteWindowReceiverRuntime(input?: {
             channel.onmessage = ({ data }) => {
               if (!isCurrent(entry) || channel !== entry.inputChannel || typeof data !== 'string') return;
               const match = /^zterm-media-v1:(\d+)$/.exec(data);
-              if (match && Number.isSafeInteger(Number(match[1]))) entry.framesSent = Number(match[1]);
+              if (match && Number.isSafeInteger(Number(match[1]))) {
+                entry.framesSent = Number(match[1]);
+                entry.mediaProbeSupported = true;
+                entry.mediaProbeReplies += 1;
+              }
             };
           }
           if (role?.slot === 'fastInput') entry.fastInputChannel = event.channel;
         };
-        peerConnection.oniceconnectionstatechange = () => {
-          if (!isCurrent(entry)) {
-            return;
-          }
-          if (peerConnection.iceConnectionState === 'failed') {
-            if (entry.disconnectTimerId !== null) {
-              clearTimeoutFn(entry.disconnectTimerId);
-              entry.disconnectTimerId = null;
-            }
-            cleanupEntry(entry, 'WebRTC ICE connection failed');
-            input?.onConnectionLost?.({
-              streamId,
-              reason: 'WebRTC ICE connection failed',
-            });
+        const isPeerDisconnectedOrDead = (peerState: string | null | undefined) => (
+          peerState === 'disconnected' || peerState === 'failed' || peerState === 'closed'
+        );
+        const clearGraceIfBothHealthy = () => {
+          if (
+            !isPeerDisconnectedOrDead(peerConnection.connectionState)
+            && !isPeerDisconnectedOrDead(peerConnection.iceConnectionState)
+            && entry.disconnectTimerId !== null
+          ) {
+            clearTimeoutFn(entry.disconnectTimerId);
+            entry.disconnectTimerId = null;
           }
         };
-        peerConnection.onconnectionstatechange = () => {
+        const handleTransportStateTransition = (connState: string | null | undefined, isIce: boolean) => {
           if (!isCurrent(entry)) return;
-          const connState = peerConnection.connectionState;
           const action = resolveWebRtcPeerConnectionStateAction(connState);
-          const clearGrace = () => {
-            if (entry.disconnectTimerId !== null) {
-              clearTimeoutFn(entry.disconnectTimerId);
-              entry.disconnectTimerId = null;
-            }
-          };
+          const clearGrace = clearGraceIfBothHealthy;
           const stateActions: Record<string, () => void> = {
             'clear-grace': clearGrace,
             'fail-immediately': () => {
-              clearGrace();
-              cleanupEntry(entry, `WebRTC connection ${connState}`);
-              input?.onConnectionLost?.({ streamId, reason: `WebRTC connection ${connState}` });
+              if (entry.disconnectTimerId !== null) {
+                clearTimeoutFn(entry.disconnectTimerId);
+                entry.disconnectTimerId = null;
+              }
+              const reason = isIce ? `WebRTC ICE connection ${connState}` : `WebRTC connection ${connState}`;
+              cleanupEntry(entry, reason);
+              input?.onConnectionLost?.({ streamId, reason });
             },
             'start-grace': () => {
               if (entry.disconnectTimerId !== null) return;
               entry.disconnectTimerId = setTimeoutFn(() => {
                 entry.disconnectTimerId = null;
                 if (!isCurrent(entry)) return;
-                if (peerConnection.connectionState === 'disconnected' || peerConnection.connectionState === 'failed') {
+                if (
+                  isPeerDisconnectedOrDead(peerConnection.connectionState)
+                  || isPeerDisconnectedOrDead(peerConnection.iceConnectionState)
+                ) {
+                  cleanupEntry(entry, 'WebRTC connection disconnected');
                   input?.onConnectionLost?.({ streamId, reason: 'WebRTC connection disconnected' });
                 }
-              }, 3_000);
+              }, WEBRTC_DISCONNECTED_GRACE_MS);
             },
           };
           stateActions[action]?.();
+        };
+        peerConnection.oniceconnectionstatechange = () => {
+          handleTransportStateTransition(peerConnection.iceConnectionState, true);
+        };
+        peerConnection.onconnectionstatechange = () => {
+          handleTransportStateTransition(peerConnection.connectionState, false);
         };
         const trackPromise = waitForRequiredTracks(entry);
         trackPromise.catch(() => undefined);
@@ -988,6 +1061,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
         };
         // The returned receiver now owns normal shutdown.
         entry.stopPendingRemote = undefined;
+        entry.cancelSetup = undefined;
         return {
           streamId,
           ...(options.purpose ? { purpose: options.purpose } : {}),
@@ -1014,17 +1088,31 @@ export function createRemoteWindowReceiverRuntime(input?: {
           ),
           setPlayoutPreset: (preset: RemoteWindowQualityPreset) => {
             if (!isCurrent(entry)) return;
+            const gameMode = readRemoteWindowGameMode();
             for (const receiver of entry.peerConnection.getReceivers?.() ?? []) {
               if (receiver.track?.kind === 'video') {
-                applyVideoReceiverPlayoutBuffer(receiver, preset);
+                applyVideoReceiverPlayoutBuffer(receiver, preset, entry.pathKind ?? 'unknown', gameMode);
               }
             }
           },
+          };
+          } catch (error) {
+            entry.cancelSetup = undefined;
+            cleanupEntry(entry, error instanceof Error ? error.message : String(error));
+            throw error instanceof Error ? error : new Error(String(error));
+          }
         };
-      } catch (error) {
-        cleanupEntry(entry, error instanceof Error ? error.message : String(error));
-        throw error instanceof Error ? error : new Error(String(error));
-      }
+        void runSetup().then(
+          (result) => {
+            entry.cancelSetup = undefined;
+            resolveSetup(result);
+          },
+          (error) => {
+            entry.cancelSetup = undefined;
+            rejectSetup(error instanceof Error ? error : new Error(String(error)));
+          },
+        );
+      });
     },
 
     async addIceCandidate(payload: RemoteWindowStreamIceCandidatePayload) {
@@ -1058,6 +1146,50 @@ export function createRemoteWindowReceiverRuntime(input?: {
       // Explicit stops are already sent or confirmed by the session owner.
       entry.stopPendingRemote = undefined;
       return cleanupEntry(entry, 'Remote window stream stopped');
+    },
+
+    abortPendingSetups(reason = 'Remote window setup aborted by network/transport change', sessionId?: string) {
+      const normalizedSessionId = sessionId?.trim() || undefined;
+      let aborted = 0;
+      for (const entry of Array.from(activeStreams.values())) {
+        const tracksReady = entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached);
+        if (tracksReady) {
+          continue;
+        }
+        if (normalizedSessionId && entry.sessionId && entry.sessionId !== normalizedSessionId) {
+          continue;
+        }
+        if (cleanupEntry(entry, reason)) {
+          aborted += 1;
+        }
+      }
+      return aborted;
+    },
+
+    probeAndEvictDisconnected(reason = 'Client network changed with disconnected WebRTC peer') {
+      let evicted = 0;
+      for (const entry of Array.from(activeStreams.values())) {
+        const tracksReady = entry.trackAttached && (!entry.needsOverview || entry.overviewTrackAttached);
+        if (!tracksReady) {
+          continue;
+        }
+        const connState = entry.peerConnection.connectionState;
+        const iceState = entry.peerConnection.iceConnectionState;
+        const deadPeer = (
+          connState === 'disconnected' || connState === 'failed' || connState === 'closed'
+          || iceState === 'disconnected' || iceState === 'failed' || iceState === 'closed'
+        );
+        const deadChannel = entry.mediaProbeSupported && entry.inputChannel?.readyState !== 'open';
+        if (!deadPeer && !deadChannel) {
+          continue;
+        }
+        const detail = deadPeer ? reason : 'Client network changed with closed data channel';
+        if (cleanupEntry(entry, detail)) {
+          evicted += 1;
+          input?.onConnectionLost?.({ streamId: entry.streamId, reason: detail });
+        }
+      }
+      return evicted;
     },
 
     async getStatsSample(
@@ -1116,6 +1248,25 @@ export function createRemoteWindowReceiverRuntime(input?: {
       const selectedPair = selectedCandidatePairId === null
         ? undefined
         : resolveActiveWebRtcCandidatePair({ selectedCandidatePairId, candidatePairs: extracted.candidatePairs }, selectedCandidatePairId);
+      if (selectedPair) {
+        const lCand = selectedPair.localCandidateId ? extracted.candidates.get(selectedPair.localCandidateId) : undefined;
+        const rCand = selectedPair.remoteCandidateId ? extracted.candidates.get(selectedPair.remoteCandidateId) : undefined;
+        const nextKind: RemoteWindowPlayoutPathKind = (
+          lCand?.candidateType === 'relay' || rCand?.candidateType === 'relay'
+            ? 'relay'
+            : classifyPathKindFromLabel(`${lCand?.ip ?? ''} ${rCand?.ip ?? ''}`)
+        );
+        if (nextKind !== entry.pathKind) {
+          entry.pathKind = nextKind;
+          const preset = mapRemoteWindowBitrateTierToQualityPreset(readRemoteWindowBitrateTier());
+          const gameMode = readRemoteWindowGameMode();
+          for (const receiver of entry.peerConnection.getReceivers?.() ?? []) {
+            if (receiver.track?.kind === 'video') {
+              applyVideoReceiverPlayoutBuffer(receiver, preset, nextKind, gameMode);
+            }
+          }
+        }
+      }
       sample.rttMs = typeof selectedPair?.currentRoundTripTime === 'number'
         ? selectedPair.currentRoundTripTime * 1000
         : null;
@@ -1156,6 +1307,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
         ? inbound.framesDecoded
         : null;
       let decodeStallIntervals = 0;
+      let decodeStallStartedAtMs: number | null = null;
       let mediaStallReported = false;
       sample.receivedBitrateBps = null;
       sample.receivedPacketLossRatio = null;
@@ -1169,11 +1321,19 @@ export function createRemoteWindowReceiverRuntime(input?: {
           && rawFramesReceived > previous.framesReceived
           && entry.mediaTracks.get(lane)?.readyState !== 'ended';
         const decodeStopped = framesDecoded !== null && framesDecoded === previous.framesDecoded;
-        decodeStallIntervals = receiveProgressed && decodeStopped && elapsedMs > 0
-          ? previous.decodeStallIntervals + 1
-          : 0;
-        if (decodeStallIntervals === 1) requestMediaActivity(entry, 'keyframe');
-        mediaStallReported = decodeStallIntervals >= 2;
+        if (receiveProgressed && decodeStopped && elapsedMs > 0) {
+          decodeStallIntervals = previous.decodeStallIntervals + 1;
+          decodeStallStartedAtMs = previous.decodeStallStartedAtMs ?? previous.sampledAtMs;
+        } else {
+          decodeStallIntervals = 0;
+          decodeStallStartedAtMs = null;
+        }
+        if (decodeStallIntervals === 1 || decodeStallIntervals === 3) {
+          requestMediaActivity(entry, 'keyframe');
+        }
+        mediaStallReported = decodeStallIntervals >= 4
+          && decodeStallStartedAtMs !== null
+          && (sample.sampledAtMs - decodeStallStartedAtMs) >= 6_000;
         if (rawBytesReceived !== null && previous.bytesReceived !== null && elapsedMs > 0) {
           sample.receivedBitrateBps = Math.max(
             0,
@@ -1222,6 +1382,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
         framesReceived: rawFramesReceived,
         framesDecoded,
         decodeStallIntervals,
+        decodeStallStartedAtMs,
         mediaStallReported,
         packetsReceived: rawPacketsReceived,
         packetsLost: rawPacketsLost,
@@ -1255,7 +1416,16 @@ export function createRemoteWindowReceiverRuntime(input?: {
       const bytesReceived = typeof inbound?.bytesReceived === 'number' && Number.isFinite(inbound.bytesReceived)
         ? inbound.bytesReceived
         : null;
-      if (bytesReceived === null) return null;
+      const peerDisconnected = entry.peerConnection.connectionState === 'disconnected'
+        || entry.peerConnection.connectionState === 'failed'
+        || entry.peerConnection.connectionState === 'closed'
+        || entry.peerConnection.iceConnectionState === 'disconnected'
+        || entry.peerConnection.iceConnectionState === 'failed'
+        || entry.peerConnection.iceConnectionState === 'closed';
+      const peerChannelClosed = entry.mediaProbeSupported && entry.inputChannel?.readyState !== 'open';
+      // The control channel may be ready before the first inbound RTP report.
+      // Preserve the keyframe request port without inventing a byte counter.
+      if (bytesReceived === null && entry.framesSent === undefined && !peerDisconnected && !peerChannelClosed) return null;
       // Legacy senders expose progress via RTCP sender reports. Only the
       // outbound report paired with this inbound video SSRC is evidence.
       let packetsSent: number | undefined;
@@ -1280,9 +1450,12 @@ export function createRemoteWindowReceiverRuntime(input?: {
           ? inbound.framesDecoded : undefined,
         framesSent: entry.framesSent,
         packetsSent,
-        requestKeyframe: () => {
-          if (isCurrent(entry) && binding === entry.playbackBindings.get('focus')) requestMediaActivity(entry, 'keyframe');
-        },
+        ...(entry.mediaProbeSupported ? { peerProbeReplies: entry.mediaProbeReplies } : {}),
+        ...(peerChannelClosed ? { peerChannelClosed: true } : {}),
+        ...(peerDisconnected ? { peerDisconnected: true } : {}),
+        requestKeyframe: () => isCurrent(entry)
+          && binding === entry.playbackBindings.get('focus')
+          && requestMediaActivity(entry, 'keyframe'),
         sampledAtMs: nowMs(),
       };
     },

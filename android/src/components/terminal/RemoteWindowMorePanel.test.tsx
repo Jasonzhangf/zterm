@@ -65,12 +65,23 @@ describe('RemoteWindowMorePanel live quality apply', () => {
 
   it('disables Apply and surfaces a range hint for an out-of-range Mbps cap', () => {
     const { onQualityApply } = renderPanel();
-    fireEvent.change(screen.getByTestId('remote-window-bitrate-cap-input'), { target: { value: '31' } });
+    fireEvent.change(screen.getByTestId('remote-window-bitrate-cap-input'), { target: { value: '46' } });
     expect((screen.getByTestId('remote-window-quality-apply') as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('请输入 0.5-30 Mbps')).toBeTruthy();
+    expect(screen.getByText('请输入 0.5-45 Mbps')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('remote-window-quality-apply'));
     expect(onQualityApply).not.toHaveBeenCalled();
+  });
+
+  it('toggles game mode with 144 FPS adaptive ceiling preset and renders gamepad status', () => {
+    const { onQualityApply } = renderPanel();
+    expect(screen.getByTestId('remote-window-gamepad-status')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('remote-window-game-mode-toggle'));
+    expect(onQualityApply).toHaveBeenLastCalledWith({
+      preference: 'smooth',
+      maxBitrateCapMbps: null,
+      maxFrameRateFps: 144,
+    });
   });
 
   it('keeps Apply disabled until a draft actually differs from committed settings', () => {
@@ -143,5 +154,53 @@ describe('RemoteWindowMorePanel live quality apply', () => {
       onQualityApply={vi.fn()}
     />);
     expect(screen.queryByTestId('remote-window-browser-user-agent-select')).toBeNull();
+  });
+
+  it('filters categorized settings sections and triggers network route and workspace actions', () => {
+    const onUseAuto = vi.fn();
+    const onForceRelay = vi.fn();
+    const onUseWebSocket = vi.fn();
+    const onWorkspaceAction = vi.fn();
+
+    renderPanel({
+      networkRouteControls: {
+        resolvedPath: 'lan',
+        onUseAuto,
+        onForceRelay,
+        onUseWebSocket,
+      },
+      workspaceMenuActions: (
+        <button type="button" onClick={onWorkspaceAction}>
+          关闭当前面板
+        </button>
+      ),
+    });
+
+    expect(screen.getByTestId('remote-window-section-performance')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-section-network')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-section-input')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-section-display')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-section-system')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('remote-window-settings-tab-network'));
+    expect(screen.queryByTestId('remote-window-section-performance')).toBeNull();
+    expect(screen.getByTestId('remote-window-network-route-current').textContent).toContain('直连 (LAN)');
+    fireEvent.click(screen.getByTestId('remote-window-route-relay'));
+    fireEvent.click(screen.getByTestId('remote-window-route-auto'));
+    fireEvent.click(screen.getByTestId('remote-window-route-ws'));
+    expect(onForceRelay).toHaveBeenCalledTimes(1);
+    expect(onUseAuto).toHaveBeenCalledTimes(1);
+    expect(onUseWebSocket).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('remote-window-settings-tab-input'));
+    expect(screen.getByTestId('remote-window-keyboard-mode-toggle')).toBeTruthy();
+    expect(screen.queryByTestId('remote-window-section-network')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('remote-window-settings-tab-system'));
+    fireEvent.click(screen.getByText('关闭当前面板'));
+    expect(onWorkspaceAction).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('remote-window-settings-tab-all'));
+    expect(screen.getByTestId('remote-window-section-performance')).toBeTruthy();
   });
 });

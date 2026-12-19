@@ -1,3 +1,6 @@
+use crate::operators::ansi::{
+    encode_truecolor, DEFAULT_TERMINAL_COLOR, FLAG_BOLD, FLAG_ITALIC, FLAG_REVERSE, FLAG_UNDERLINE,
+};
 use crate::operators::tmux::TmuxBackend;
 use anyhow::{Context, Result};
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
@@ -20,7 +23,9 @@ pub struct CompactIndexedLine {
     pub i: usize,
     pub t: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub s: Vec<(u16, u16, u16, u16, u16)>,
+    pub w: Vec<u8>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub s: Vec<(u16, u16, u32, u32, u16)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -102,6 +107,7 @@ struct PtySessionState {
     parser: vt100::Parser,
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
+    cached_snapshot: Option<(u64, Arc<BufferSnapshot>)>,
 }
 
 pub struct PtyManager {
@@ -134,15 +140,11 @@ fn make_stable_id(name: &str) -> String {
     format!("tmux:v1:{escaped}")
 }
 
-fn color_to_code(color: vt100::Color) -> u16 {
+fn color_to_code(color: vt100::Color) -> u32 {
     match color {
-        vt100::Color::Default => 256,
-        vt100::Color::Idx(idx) => idx as u16,
-        vt100::Color::Rgb(r, g, b) => {
-            // Map to nearest 256-color or default if needed; keep simple 16/256 compat
-            let _ = (r, g, b);
-            256
-        }
+        vt100::Color::Default => DEFAULT_TERMINAL_COLOR,
+        vt100::Color::Idx(idx) => idx as u32,
+        vt100::Color::Rgb(r, g, b) => encode_truecolor(r, g, b),
     }
 }
 
@@ -156,49 +158,69 @@ fn screen_to_snapshot(state: &PtySessionState, max_lines: Option<usize>) -> Buff
 
     for row in start_index..total_rows {
         let mut text = String::new();
-        let mut spans: Vec<(u16, u16, u16, u16, u16)> = Vec::new();
-        let mut last_non_space_len = 0usize;
+        let mut widths: Vec<u8> = Vec::new();
+        let mut has_wide = false;
+        let mut spans: Vec<(u16, u16, u32, u32, u16)> = Vec::new();
+        let mut last_kept_codepoints = 0usize;
+        let mut last_kept_bytes = 0usize;
 
         for col in 0..cols {
             if let Some(cell) = screen.cell(row as u16, col) {
+                if cell.is_wide_continuation() {
+                    continue;
+                }
                 let ch = cell.contents();
                 let fg = color_to_code(cell.fgcolor());
                 let bg = color_to_code(cell.bgcolor());
                 let mut flags = 0u16;
-                if cell.bold() { flags |= 1; }
-                if cell.italic() { flags |= 2; }
-                if cell.underline() { flags |= 4; }
-                if cell.inverse() { flags |= 8; }
+                if cell.bold() { flags |= FLAG_BOLD; }
+                if cell.italic() { flags |= FLAG_ITALIC; }
+                if cell.underline() { flags |= FLAG_UNDERLINE; }
+                if cell.inverse() { flags |= FLAG_REVERSE; }
+                let width: u8 = if cell.is_wide() { 2 } else { 1 };
+                if width == 2 {
+                    has_wide = true;
+                }
 
                 if ch.is_empty() {
                     text.push(' ');
                 } else {
                     text.push_str(&ch);
-                    if ch != " " {
-                        last_non_space_len = text.len();
-                    }
                 }
-                if fg != 256 || bg != 256 || flags != 0 {
+                widths.push(width);
+
+                let styled_bg_or_line = bg != DEFAULT_TERMINAL_COLOR
+                    || (flags & (FLAG_REVERSE | FLAG_UNDERLINE)) != 0;
+                if (!ch.is_empty() && ch != " ") || styled_bg_or_line {
+                    last_kept_codepoints = widths.len();
+                    last_kept_bytes = text.len();
+                }
+
+                if fg != DEFAULT_TERMINAL_COLOR || bg != DEFAULT_TERMINAL_COLOR || flags != 0 {
+                    let end_col = col.saturating_add(width as u16);
                     if let Some(last) = spans.last_mut() {
                         if last.1 == col && last.2 == fg && last.3 == bg && last.4 == flags {
-                            last.1 = col + 1;
+                            last.1 = end_col;
                             continue;
                         }
                     }
-                    spans.push((col, col + 1, fg, bg, flags));
+                    spans.push((col, end_col, fg, bg, flags));
                 }
             } else {
                 text.push(' ');
+                widths.push(1);
             }
         }
-        if spans.is_empty() {
-            text.truncate(last_non_space_len);
+        text.truncate(last_kept_bytes);
+        if has_wide {
+            widths.truncate(last_kept_codepoints);
         } else {
-            text = text.trim_end().to_string();
+            widths.clear();
         }
         lines.push(CompactIndexedLine {
             i: row,
             t: text,
+            w: widths,
             s: spans,
         });
     }
@@ -437,6 +459,7 @@ impl PtyManager {
             parser: vt100::Parser::new(rows.max(4), cols.max(20), 1000),
             master: pair.master,
             writer,
+            cached_snapshot: None,
         };
         guard.insert(name.to_string(), state);
         drop(guard);
@@ -519,14 +542,23 @@ impl PtyManager {
             .map(|s| s.name.clone())
     }
 
-    pub fn snapshot(&self, name: &str, max_lines: Option<usize>) -> Option<(String, BufferSnapshot)> {
+    pub fn snapshot(&self, name: &str, max_lines: Option<usize>) -> Option<(String, Arc<BufferSnapshot>)> {
         if let Some(ref tmux) = self.tmux {
-            return tmux.snapshot(name, max_lines);
+            return tmux.snapshot(name, max_lines).map(|(sid, snap)| (sid, Arc::new(snap)));
         }
-        let guard = self.sessions.lock().unwrap();
-        guard
-            .get(name)
-            .map(|s| (s.stable_id.clone(), screen_to_snapshot(s, max_lines)))
+        let mut guard = self.sessions.lock().unwrap();
+        let s = guard.get_mut(name)?;
+        if max_lines.is_none() {
+            if let Some((rev, ref cached)) = s.cached_snapshot {
+                if rev == s.revision {
+                    return Some((s.stable_id.clone(), Arc::clone(cached)));
+                }
+            }
+            let snap = Arc::new(screen_to_snapshot(s, None));
+            s.cached_snapshot = Some((s.revision, Arc::clone(&snap)));
+            return Some((s.stable_id.clone(), snap));
+        }
+        Some((s.stable_id.clone(), Arc::new(screen_to_snapshot(s, max_lines))))
     }
 
     pub fn write_input(&self, name: &str, data: &[u8]) -> Result<()> {
@@ -642,5 +674,35 @@ mod tests {
         );
         let expired = collect_expired_sessions(&leases, 1_500);
         assert_eq!(expired, vec!["expired".to_string()]);
+    }
+
+    #[test]
+    fn snapshot_cache_reuses_arc_when_revision_is_unchanged() {
+        let pty = PtyManager::new().expect("pty");
+        if pty.tmux.is_some() {
+            return;
+        }
+        let pair = native_pty_system()
+            .openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })
+            .expect("openpty");
+        let writer = pair.master.take_writer().expect("writer");
+        let state = PtySessionState {
+            name: "cache-test".to_string(),
+            stable_id: make_stable_id("cache-test"),
+            cols: 80,
+            rows: 24,
+            revision: 7,
+            parser: vt100::Parser::new(24, 80, 100),
+            master: pair.master,
+            writer,
+            cached_snapshot: None,
+        };
+        pty.sessions.lock().unwrap().insert("cache-test".to_string(), state);
+        let (_, snap1) = pty.snapshot("cache-test", None).expect("snap1");
+        let (_, snap2) = pty.snapshot("cache-test", None).expect("snap2");
+        assert!(Arc::ptr_eq(&snap1, &snap2), "same revision must reuse Arc<BufferSnapshot>");
+        pty.sessions.lock().unwrap().get_mut("cache-test").unwrap().revision = 8;
+        let (_, snap3) = pty.snapshot("cache-test", None).expect("snap3");
+        assert!(!Arc::ptr_eq(&snap1, &snap3), "bumped revision must refresh snapshot");
     }
 }

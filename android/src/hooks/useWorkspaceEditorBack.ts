@@ -1,8 +1,15 @@
 import { useLayoutEffect, useRef } from 'react';
 
-export const WORKSPACE_PICKER_BACK = 'zterm:workspace-picker-back';
 let editorBack: (() => void) | undefined;
+let pickerBackHandlers: Array<() => boolean> = [];
 let releasingHistory = false;
+
+export function registerWorkspacePickerBackHandler(handler: () => boolean): () => void {
+  pickerBackHandlers.push(handler);
+  return () => {
+    pickerBackHandlers = pickerBackHandlers.filter((entry) => entry !== handler);
+  };
+}
 
 export function dispatchWorkspaceEditorBack(): boolean {
   if (!editorBack) return false;
@@ -28,13 +35,17 @@ function releaseHistory() {
   history.back();
 }
 
-export function useWorkspaceEditorBack(open: boolean, picking: boolean, onBack: () => void) {
-  const latest = useRef({ picking, onBack });
-  useLayoutEffect(() => { latest.current = { picking, onBack }; });
+export function useWorkspaceEditorBack(open: boolean, picking: boolean, onBack: () => void, allowEscape = true) {
+  const latest = useRef({ picking, onBack, allowEscape });
+  useLayoutEffect(() => { latest.current = { picking, onBack, allowEscape }; });
   useLayoutEffect(() => {
     if (!open) return;
     editorBack = () => {
-      if (latest.current.picking && !window.dispatchEvent(new Event(WORKSPACE_PICKER_BACK, { cancelable: true }))) return;
+      if (latest.current.picking) {
+        for (let index = pickerBackHandlers.length - 1; index >= 0; index -= 1) {
+          if (pickerBackHandlers[index]!()) return;
+        }
+      }
       latest.current.onBack();
     };
     armHistory();
@@ -44,7 +55,7 @@ export function useWorkspaceEditorBack(open: boolean, picking: boolean, onBack: 
       queueMicrotask(armHistory);
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return;
+      if (!latest.current.allowEscape || event.key !== 'Escape' || event.isComposing) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!event.repeat) dispatchWorkspaceEditorBack();

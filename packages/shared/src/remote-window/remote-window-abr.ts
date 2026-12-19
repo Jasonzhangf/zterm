@@ -6,6 +6,7 @@
  * (Windows, Web, iPad) so congestion control and codec ranking never diverge.
  */
 
+import { decideRow } from '../fsm/table-engine';
 import {
   ABR_AUTO_ROUTE_SWITCH_CHIPS,
   ABR_AUTO_ROUTE_SWITCH_COLD_SLOT,
@@ -18,7 +19,8 @@ import {
   type AbrLossDiagnosisTemplate,
 } from './remote-window-abr-chips';
 
-export const REMOTE_WINDOW_ABR_FPS_LADDER = [5, 8, 10, 15, 18, 24, 30, 60] as const;
+export const REMOTE_WINDOW_ABR_FPS_LADDER = [10, 15, 18, 24, 30, 60] as const;
+export const GAME_MODE_ABR_FPS_LADDER = [10, 15, 18, 24, 30, 45, 60, 75, 90, 120, 144] as const;
 export const REMOTE_WINDOW_ABR_GOP_LADDER = [6, 10, 15, 20] as const;
 export const REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS = 3_000_000;
 export type RemoteWindowAbrPreference = 'smooth' | 'balanced' | 'quality';
@@ -31,21 +33,12 @@ export const RESOLUTION_MODE_SHORT_EDGE_TABLE = Object.freeze({
   '720p': 720,
 } as const);
 
-export function resolveRemoteWindowResolutionDimensions(
-  source: { width: number; height: number },
-  mode: RemoteWindowResolutionMode,
+function scaleToShortEdge(
+  nativeW: number,
+  nativeH: number,
+  targetShortEdge: number,
+  alignEven: (v: number) => number,
 ): { width: number; height: number } {
-  const nativeW = Math.max(2, Math.floor(source.width));
-  const nativeH = Math.max(2, Math.floor(source.height));
-  const alignEven = (v: number) => Math.max(2, Math.floor(v / 2) * 2);
-
-  if (mode === 'native') {
-    return { width: alignEven(nativeW), height: alignEven(nativeH) };
-  }
-  if (mode === 'half') {
-    return { width: alignEven(Math.round(nativeW / 2)), height: alignEven(Math.round(nativeH / 2)) };
-  }
-  const targetShortEdge = RESOLUTION_MODE_SHORT_EDGE_TABLE[mode];
   const shortEdge = Math.min(nativeW, nativeH);
   if (shortEdge <= targetShortEdge) {
     return { width: alignEven(nativeW), height: alignEven(nativeH) };
@@ -55,6 +48,151 @@ export function resolveRemoteWindowResolutionDimensions(
     width: alignEven(Math.floor(nativeW * scale)),
     height: alignEven(Math.floor(nativeH * scale)),
   };
+}
+
+type ResolutionModeRule = {
+  readonly mode: RemoteWindowResolutionMode;
+  readonly resolve: (
+    nativeW: number,
+    nativeH: number,
+    alignEven: (v: number) => number,
+  ) => { width: number; height: number };
+};
+
+// @table:decisions object=RemoteWindowStream module=remote_window_abr
+export const RESOLUTION_MODE_RULES: readonly ResolutionModeRule[] = Object.freeze([
+  {
+    mode: 'native',
+    resolve: (nativeW, nativeH, alignEven) => ({ width: alignEven(nativeW), height: alignEven(nativeH) }),
+  },
+  {
+    mode: 'half',
+    resolve: (nativeW, nativeH, alignEven) => ({
+      width: alignEven(Math.round(nativeW / 2)),
+      height: alignEven(Math.round(nativeH / 2)),
+    }),
+  },
+  {
+    mode: '2160p',
+    resolve: (nativeW, nativeH, alignEven) => scaleToShortEdge(nativeW, nativeH, RESOLUTION_MODE_SHORT_EDGE_TABLE['2160p'], alignEven),
+  },
+  {
+    mode: '1080p',
+    resolve: (nativeW, nativeH, alignEven) => scaleToShortEdge(nativeW, nativeH, RESOLUTION_MODE_SHORT_EDGE_TABLE['1080p'], alignEven),
+  },
+  {
+    mode: '720p',
+    resolve: (nativeW, nativeH, alignEven) => scaleToShortEdge(nativeW, nativeH, RESOLUTION_MODE_SHORT_EDGE_TABLE['720p'], alignEven),
+  },
+]);
+
+export function resolveRemoteWindowResolutionDimensions(
+  source: { width: number; height: number },
+  mode: RemoteWindowResolutionMode,
+): { width: number; height: number } {
+  const nativeW = Math.max(2, Math.floor(source.width));
+  const nativeH = Math.max(2, Math.floor(source.height));
+  const alignEven = (v: number) => Math.max(2, Math.floor(v / 2) * 2);
+  return decideRow(RESOLUTION_MODE_RULES, (row) => row.mode === mode).resolve(nativeW, nativeH, alignEven);
+}
+
+export type RemoteWindowResolutionPreset = 'balanced' | 'sharp' | 'smooth';
+
+type StreamResolutionPriorityRow = {
+  readonly resolutionLocked: boolean;
+  readonly qualityPreset: RemoteWindowResolutionPreset | '*';
+  readonly resolve: (
+    source: { width: number; height: number },
+    mode: RemoteWindowResolutionMode,
+  ) => { width: number; height: number };
+};
+
+// Priority table: explicit resolution lock ALWAYS takes precedence over quality preset.
+// @table:decisions object=RemoteWindowStream module=remote_window_abr
+export const REMOTE_WINDOW_STREAM_RESOLUTION_PRIORITY_RULES: readonly StreamResolutionPriorityRow[] = Object.freeze([
+  {
+    resolutionLocked: true,
+    qualityPreset: '*',
+    resolve: (source, mode) => resolveRemoteWindowResolutionDimensions(source, mode),
+  },
+  {
+    resolutionLocked: false,
+    qualityPreset: 'smooth',
+    resolve: (source) => {
+      const w = Math.max(2, Math.floor(source.width));
+      const h = Math.max(2, Math.floor(source.height));
+      const alignEven = (v: number) => Math.max(2, Math.floor(v / 2) * 2);
+      if (w <= 1920 && h <= 1080) {
+        return { width: alignEven(w), height: alignEven(h) };
+      }
+      const down = Math.min(1920 / w, 1080 / h);
+      return {
+        width: Math.max(320, alignEven(Math.round(w * down))),
+        height: Math.max(240, alignEven(Math.round(h * down))),
+      };
+    },
+  },
+  {
+    resolutionLocked: false,
+    qualityPreset: 'sharp',
+    resolve: (source) => resolveRemoteWindowResolutionDimensions(source, 'native'),
+  },
+  {
+    resolutionLocked: false,
+    qualityPreset: 'balanced',
+    resolve: (source) => resolveRemoteWindowResolutionDimensions(source, 'native'),
+  },
+]);
+
+export function resolveRemoteWindowStreamResolution(params: {
+  sourceSize: { width: number; height: number };
+  qualityPreset: RemoteWindowResolutionPreset;
+  resolutionMode: RemoteWindowResolutionMode;
+}): { width: number; height: number } {
+  const locked = params.resolutionMode !== 'native';
+  const row = decideRow(REMOTE_WINDOW_STREAM_RESOLUTION_PRIORITY_RULES, (rule) => (
+    rule.resolutionLocked === locked
+    && (rule.qualityPreset === '*' || rule.qualityPreset === params.qualityPreset)
+  ));
+  return row.resolve(params.sourceSize, params.resolutionMode);
+}
+
+export type RemoteWindowProfileApplyAction = 'restart-stream' | 'update-quality-in-place';
+
+type ProfileApplyRule = {
+  readonly streamShapeChanged: boolean;
+  readonly action: RemoteWindowProfileApplyAction;
+};
+
+// @table:decisions object=RemoteWindowProfileApplyPolicy module=remote_window_abr
+export const REMOTE_WINDOW_PROFILE_APPLY_RULES: readonly ProfileApplyRule[] = Object.freeze([
+  { streamShapeChanged: true, action: 'restart-stream' },
+  { streamShapeChanged: false, action: 'update-quality-in-place' },
+]);
+
+export function decideRemoteWindowProfileApplyAction(
+  prev: {
+    preferredCodec?: string | null;
+    maxCaptureWidth: number;
+    maxCaptureHeight: number;
+    preference?: string | null;
+  },
+  next: {
+    preferredCodec?: string | null;
+    maxCaptureWidth: number;
+    maxCaptureHeight: number;
+    preference?: string | null;
+  },
+): RemoteWindowProfileApplyAction {
+  const streamShapeChanged =
+    prev.preferredCodec !== next.preferredCodec
+    || prev.maxCaptureWidth !== next.maxCaptureWidth
+    || prev.maxCaptureHeight !== next.maxCaptureHeight
+    || prev.preference !== next.preference;
+  return decideRow(
+    REMOTE_WINDOW_PROFILE_APPLY_RULES,
+    (rule) => rule.streamShapeChanged === streamShapeChanged,
+  ).action;
 }
 
 /**
@@ -343,6 +481,7 @@ export interface RemoteWindowAbrStepInput {
   baseGopSec: number;
   userLockedGop: boolean;
   preference?: RemoteWindowAbrPreference;
+  gameMode?: boolean;
   maxCeilingBitrateBps?: number;
   maxCeilingFps?: number;
   receivedBitrateBps?: number | null;
@@ -466,6 +605,7 @@ export function stepRemoteWindowAbr(
     baseGopSec,
     userLockedGop,
     preference = 'balanced',
+    gameMode = false,
     maxCeilingBitrateBps,
     maxCeilingFps,
     receivedBitrateBps = null,
@@ -538,20 +678,23 @@ export function stepRemoteWindowAbr(
   const nextLossStreak = congested ? prev.lossStreak + 1 : 0;
   const prefSpec = ABR_PREFERENCE_CONGESTION_SPEC_TABLE[preference] ?? ABR_PREFERENCE_CONGESTION_SPEC_TABLE.balanced;
   const bitrateFloor = Math.max(400_000, Math.min(1_200_000, Math.round(targetBitrateBps * 0.2)));
-  const droppedBitrate = Math.max(bitrateFloor, Math.round(currentBitrate * prefSpec.bitrateDropFactor));
-  const fpsFloorForPref =
-    preference === 'balanced' && currentBitrate > Math.round(bitrateFloor * 1.25)
-      ? 15
-      : REMOTE_WINDOW_ABR_FPS_LADDER[0];
+  const fpsLadder: readonly number[] = gameMode ? GAME_MODE_ABR_FPS_LADDER : REMOTE_WINDOW_ABR_FPS_LADDER;
+  const fpsFloorForPref = Math.max(10, fpsLadder[0]!);
   const shouldTrimFps =
-    preference === 'smooth'
+    !gameMode && preference === 'smooth'
       ? currentBitrate <= Math.round(bitrateFloor * 1.15) || ewmaLossPct >= 7.0
       : currentFps > fpsFloorForPref;
-  const fpsDropSteps = severeCongestion ? prefSpec.severeFpsDropSteps : 1;
+  const dropFactor = gameMode
+    ? Math.max(prefSpec.bitrateDropFactor, 0.90)
+    : shouldTrimFps
+      ? Math.max(prefSpec.bitrateDropFactor, 0.88)
+      : prefSpec.bitrateDropFactor;
+  const droppedBitrate = Math.max(bitrateFloor, Math.round(currentBitrate * dropFactor));
+  const fpsDropSteps = severeCongestion ? prefSpec.severeFpsDropSteps : (gameMode && currentFps > 60 ? 2 : 1);
   let lowerFps = currentFps;
   if (shouldTrimFps) {
     for (let i = 0; i < fpsDropSteps; i++) {
-      const candidate = [...REMOTE_WINDOW_ABR_FPS_LADDER].reverse().find((f) => f < lowerFps && f >= fpsFloorForPref);
+      const candidate = [...fpsLadder].reverse().find((f) => f < lowerFps && f >= fpsFloorForPref);
       if (candidate === undefined) break;
       lowerFps = candidate;
     }
@@ -589,8 +732,18 @@ export function stepRemoteWindowAbr(
   const gopChanged = nextGop !== currentGop;
   const nextCleanStreak = needsRecovery ? prev.cleanStreak + 1 : prev.cleanStreak;
 
+  const stepPhaseColdSlot = gameMode
+    ? {
+        ...ABR_STEP_PHASE_ACTION_COLD_SLOT,
+        thresholds: {
+          ...ABR_STEP_PHASE_ACTION_COLD_SLOT.thresholds,
+          severeCongestionConfirmStreak: 1,
+          mildCongestionConfirmStreak: 2,
+        },
+      }
+    : ABR_STEP_PHASE_ACTION_COLD_SLOT;
   const phaseAction = ABR_STEP_PHASE_ACTION_CHIPS.run(
-    ABR_STEP_PHASE_ACTION_COLD_SLOT,
+    stepPhaseColdSlot,
     {
       congested,
       severeCongestion,
@@ -658,12 +811,9 @@ export function stepRemoteWindowAbr(
       const raisedBitrate = needsBitrateRamp
         ? Math.min(effectiveRecoveryCap, currentBitrate + bitrateStep)
         : currentBitrate;
+      const recoveryFpsLadder: readonly number[] = gameMode ? GAME_MODE_ABR_FPS_LADDER : REMOTE_WINDOW_ABR_FPS_LADDER;
       const raisedFps = needsFpsRamp
-        ? Math.min(
-            effectiveCeilingFps,
-            REMOTE_WINDOW_ABR_FPS_LADDER.find((f) => f > currentFps)
-              ?? effectiveCeilingFps,
-          )
+        ? Math.min(effectiveCeilingFps, recoveryFpsLadder.find((f) => f > currentFps) ?? effectiveCeilingFps)
         : currentFps;
       if (estimatedCeilingBps !== null && raisedBitrate > estimatedCeilingBps) {
         estimatedCeilingBps = raisedBitrate;
@@ -711,4 +861,43 @@ export function stepRemoteWindowAbr(
         nextGop,
       );
   }
+}
+
+export type RemoteWindowAbrPathKind = 'lan' | 'p2p' | 'relay' | 'unknown';
+
+export interface AbrAdaptiveCeilingPolicyRow {
+  readonly pathKind: RemoteWindowAbrPathKind;
+  readonly highRes4k: boolean | null;
+  readonly gameMode: boolean | null;
+  readonly maxCeilingBitrateBps: number;
+  readonly maxCeilingFps: number;
+  readonly op: string;
+}
+
+// @table:decisions object=RemoteWindowAbrAdaptiveCeilingPolicy module=remote_window_abr
+export const ABR_ADAPTIVE_CEILING_POLICY_RULES: readonly AbrAdaptiveCeilingPolicyRow[] = Object.freeze([
+  { pathKind: 'lan', highRes4k: true, gameMode: null, maxCeilingBitrateBps: 80_000_000, maxCeilingFps: 60, op: 'lan_4k_ceiling' },
+  { pathKind: 'lan', highRes4k: false, gameMode: true, maxCeilingBitrateBps: 80_000_000, maxCeilingFps: 144, op: 'lan_game_ceiling' },
+  { pathKind: 'lan', highRes4k: false, gameMode: false, maxCeilingBitrateBps: 80_000_000, maxCeilingFps: 120, op: 'lan_standard_ceiling' },
+  { pathKind: 'p2p', highRes4k: null, gameMode: null, maxCeilingBitrateBps: 35_000_000, maxCeilingFps: 60, op: 'p2p_ceiling' },
+  { pathKind: 'unknown', highRes4k: null, gameMode: null, maxCeilingBitrateBps: 35_000_000, maxCeilingFps: 60, op: 'unknown_ceiling' },
+  { pathKind: 'relay', highRes4k: null, gameMode: null, maxCeilingBitrateBps: 8_000_000, maxCeilingFps: 30, op: 'relay_ceiling' },
+]);
+
+export function resolveAdaptiveAbrCeilingPolicy(
+  pathKind: RemoteWindowAbrPathKind,
+  highRes4k: boolean,
+  gameMode: boolean,
+): { maxCeilingBitrateBps: number; maxCeilingFps: number } {
+  const row = decideRow(
+    ABR_ADAPTIVE_CEILING_POLICY_RULES,
+    (candidate) =>
+      candidate.pathKind === pathKind
+      && (candidate.highRes4k === null || candidate.highRes4k === highRes4k)
+      && (candidate.gameMode === null || candidate.gameMode === gameMode),
+  );
+  return {
+    maxCeilingBitrateBps: row.maxCeilingBitrateBps,
+    maxCeilingFps: row.maxCeilingFps,
+  };
 }

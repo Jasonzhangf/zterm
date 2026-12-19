@@ -70,20 +70,29 @@ export interface ConnectionsWorkspacePickerSectionProps {
   readonly workspacePickerLoading: boolean;
   readonly pickerError: string | null;
   readonly workspacePickerTargets: readonly RemoteWindowStreamTargetManifest[] | undefined;
+  readonly workspacePickerTuiWindowTargets?: readonly RemoteWindowStreamTargetManifest[] | undefined;
+  readonly workspacePickerTuiWindowsLoading?: boolean;
   readonly selectedStreamHost: Host | null;
   readonly pendingStreamSessionState: ConnectionsHomeActiveSession['state'] | undefined;
   readonly workspaceVirtualCandidate: RemoteWindowStreamTargetManifest | null;
   readonly workspaceVirtualWidth: string;
   readonly workspaceVirtualHeight: string;
+  readonly workspaceVirtualAdaptedAppId: string;
   readonly workspaceVirtualError: string | null;
   readonly onSetSourceId: (hostId: string) => void;
   readonly onBackWorkspacePicker: () => void;
   readonly onCancelWorkspacePicker: () => void;
   readonly onClearWorkspaceContent: () => void;
   readonly onChooseWorkspacePickerKind: (host: Host, kind: 'tui' | WorkspaceStreamTargetKind) => void;
-  readonly onConnectWorkspacePickerTarget: (target: RemoteWindowStreamTargetManifest) => void;
+  readonly onConnectWorkspacePickerTarget: (
+    target: RemoteWindowStreamTargetManifest,
+    explicitKind?: WorkspaceStreamTargetKind,
+  ) => void;
+  readonly onCloseWorkspacePickerTarget?: (target: RemoteWindowStreamTargetManifest) => void;
+  readonly closingTargetId?: string | null;
   readonly onConfirmWorkspaceVirtualDisplay: () => void;
-  readonly onSetWorkspaceVirtualPreset: (preset: 'landscape' | 'portrait') => void;
+  readonly onSetWorkspaceVirtualPreset: (preset: 'landscape' | 'portrait' | '4k' | 'phone') => void;
+  readonly onSetWorkspaceVirtualAdaptedAppId: (targetId: string) => void;
   readonly onSetWorkspaceVirtualWidth: (width: string) => void;
   readonly onSetWorkspaceVirtualHeight: (height: string) => void;
   readonly onResumeSession?: (sessionId: string) => void;
@@ -109,11 +118,14 @@ export function ConnectionsWorkspacePickerSection({
   workspacePickerLoading,
   pickerError,
   workspacePickerTargets,
+  workspacePickerTuiWindowTargets,
+  workspacePickerTuiWindowsLoading,
   selectedStreamHost,
   pendingStreamSessionState,
   workspaceVirtualCandidate,
   workspaceVirtualWidth,
   workspaceVirtualHeight,
+  workspaceVirtualAdaptedAppId,
   workspaceVirtualError,
   onSetSourceId,
   onBackWorkspacePicker,
@@ -121,8 +133,11 @@ export function ConnectionsWorkspacePickerSection({
   onClearWorkspaceContent,
   onChooseWorkspacePickerKind,
   onConnectWorkspacePickerTarget,
+  onCloseWorkspacePickerTarget,
+  closingTargetId = null,
   onConfirmWorkspaceVirtualDisplay,
   onSetWorkspaceVirtualPreset,
+  onSetWorkspaceVirtualAdaptedAppId,
   onSetWorkspaceVirtualWidth,
   onSetWorkspaceVirtualHeight,
   onResumeSession,
@@ -273,6 +288,36 @@ export function ConnectionsWorkspacePickerSection({
                   新建终端会话
                 </AmbientButton>
               )}
+              {(workspacePickerTuiWindowsLoading || (workspacePickerTuiWindowTargets && workspacePickerTuiWindowTargets.length > 0)) && (
+                <div data-testid="workspace-picker-tui-window-list" style={{ display: 'grid', gap: 8, marginTop: 4 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: mobileTheme.colors.lightMuted }}>
+                    终端窗口（iTerm2 等）
+                  </div>
+                  {workspacePickerTuiWindowsLoading && !workspacePickerTuiWindowTargets?.length ? (
+                    <div role="status">正在读取终端窗口…</div>
+                  ) : null}
+                  {workspacePickerTuiWindowTargets?.map((target) => (
+                    <AmbientButton
+                      key={target.streamTargetId}
+                      type="button"
+                      data-testid="workspace-picker-tui-window-target"
+                      onClick={() => onConnectWorkspacePickerTarget(target, 'stream')}
+                      style={{
+                        ...homeAction,
+                        minWidth: 0,
+                        textAlign: 'left',
+                        display: 'grid',
+                        justifyContent: 'start',
+                      }}
+                    >
+                      <span style={homeTitle}>{formatRemoteWindowAppName(target)}</span>
+                      <span style={homeEndpoint}>
+                        {target.videoTarget.title || target.videoTarget.windowId}
+                      </span>
+                    </AmbientButton>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             source &&
@@ -326,71 +371,123 @@ export function ConnectionsWorkspacePickerSection({
                         gap: 8,
                       }}
                     >
-                      {workspacePickerTargets?.map((target) => (
-                        <AmbientButton
-                          key={target.streamTargetId}
-                          type="button"
-                          data-testid="workspace-picker-target"
-                          onClick={() => onConnectWorkspacePickerTarget(target)}
-                          style={{
-                            ...homeAction,
-                            display: 'grid',
-                            gridTemplateColumns: 'minmax(0, 1fr)',
-                            minWidth: 0,
-                            padding: 8,
-                            textAlign: 'left',
-                          }}
-                        >
-                          <span
-                            data-testid="workspace-picker-preview"
-                            style={{
-                              display: 'grid',
-                              placeItems: 'center',
-                              width: '100%',
-                              aspectRatio: '16 / 9',
-                              background: 'var(--zterm-panel-surface)',
-                              color: 'var(--zterm-panel-text)',
-                              borderRadius: 8,
-                            }}
+                      {workspacePickerTargets?.map((target) => {
+                        const canCloseTarget = Boolean(
+                          onCloseWorkspacePickerTarget
+                          && target.videoTarget.kind === 'app-window'
+                          && target.videoTarget.pid > 0
+                          && !isWorkspaceVirtualDisplayTarget(target),
+                        );
+                        const cardTitle = isWorkspaceVirtualDisplayTarget(target)
+                          ? VIRTUAL_DISPLAY_TARGET_TITLE
+                          : (target.videoTarget.title || target.videoTarget.windowId);
+                        return (
+                          <div
+                            key={target.streamTargetId}
+                            style={{ position: 'relative', minWidth: 0 }}
                           >
-                            <svg
-                              aria-hidden="true"
-                              width="32"
-                              height="32"
-                              viewBox="0 0 32 32"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                            >
-                              <rect x="3" y="5" width="26" height="22" rx="4" />
-                              <path d="M3 12h26M7 9h2m2 0h2" />
-                            </svg>
-                          </span>
-                          <span style={{ display: 'grid', gridTemplateRows: '20px 18px', minWidth: 0 }}>
-                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {isWorkspaceVirtualDisplayTarget(target)
-                                ? VIRTUAL_DISPLAY_TARGET_TITLE
-                                : formatRemoteWindowAppName(target)}
-                            </span>
-                            <span
+                            <AmbientButton
+                              type="button"
+                              data-testid="workspace-picker-target"
+                              onClick={() => onConnectWorkspacePickerTarget(target)}
                               style={{
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                                fontSize: 12,
+                                ...homeAction,
+                                display: 'grid',
+                                gridTemplateColumns: 'minmax(0, 1fr)',
+                                width: '100%',
+                                minWidth: 0,
+                                padding: 8,
+                                textAlign: 'left',
                               }}
                             >
-                              {target.videoTarget.title || target.videoTarget.windowId}
-                            </span>
-                          </span>
-                        </AmbientButton>
-                      ))}
+                              <span
+                                data-testid="workspace-picker-preview"
+                                style={{
+                                  display: 'grid',
+                                  placeItems: 'center',
+                                  width: '100%',
+                                  aspectRatio: '16 / 9',
+                                  background: 'var(--zterm-panel-surface)',
+                                  color: 'var(--zterm-panel-text)',
+                                  borderRadius: 8,
+                                }}
+                              >
+                                <svg
+                                  aria-hidden="true"
+                                  width="32"
+                                  height="32"
+                                  viewBox="0 0 32 32"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                >
+                                  <rect x="3" y="5" width="26" height="22" rx="4" />
+                                  <path d="M3 12h26M7 9h2m2 0h2" />
+                                </svg>
+                              </span>
+                              <span style={{ display: 'grid', gridTemplateRows: '20px 18px', minWidth: 0 }}>
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {isWorkspaceVirtualDisplayTarget(target)
+                                    ? VIRTUAL_DISPLAY_TARGET_TITLE
+                                    : formatRemoteWindowAppName(target)}
+                                </span>
+                                <span
+                                  style={{
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                    fontSize: 12,
+                                  }}
+                                >
+                                  {target.videoTarget.title || target.videoTarget.windowId}
+                                </span>
+                              </span>
+                            </AmbientButton>
+                            {canCloseTarget ? (
+                              <AmbientButton
+                                type="button"
+                                data-testid={`workspace-picker-close-${target.streamTargetId}`}
+                                aria-label={`关闭窗口 ${cardTitle}`}
+                                title="关闭远端窗口"
+                                disabled={closingTargetId === target.streamTargetId}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  onCloseWorkspacePickerTarget?.(target);
+                                }}
+                                style={{
+                                  position: 'absolute',
+                                  top: 4,
+                                  right: 4,
+                                  zIndex: 2,
+                                  width: 24,
+                                  height: 24,
+                                  minWidth: 24,
+                                  minHeight: 24,
+                                  borderRadius: '50%',
+                                  border: '1px solid var(--zterm-panel-border)',
+                                  background: 'color-mix(in srgb, var(--zterm-panel-surface) 92%, black)',
+                                  color: 'var(--zterm-panel-text)',
+                                  display: 'grid',
+                                  placeItems: 'center',
+                                  fontSize: 14,
+                                  lineHeight: 1,
+                                  padding: 0,
+                                  cursor: 'pointer',
+                                  opacity: closingTargetId === target.streamTargetId ? 0.5 : 0.9,
+                                }}
+                              >
+                                ×
+                              </AmbientButton>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                     </div>
                     {!workspacePickerLoading &&
                     workspacePickerKind === 'stream' &&
                     workspacePickerTargets &&
                     !workspacePickerTargets.some(isWorkspaceVirtualDisplayTarget) ? (
-                      <div role="note">触控扩展屏需要新版 Mac 主机支持；此主机不会回落到物理主屏。</div>
+                      <div role="note">触控扩展屏需要新版 Mac 主机支持（或已装驱动的 Windows 主机）；此主机不会回落到物理主屏。</div>
                     ) : null}
                     {!workspacePickerLoading && workspacePickerTargets?.length === 0 ? (
                       <div role="status">
@@ -417,6 +514,20 @@ export function ConnectionsWorkspacePickerSection({
                     <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       <AmbientButton
                         type="button"
+                        onClick={() => onSetWorkspaceVirtualPreset('phone')}
+                        style={homeAction}
+                      >
+                        手机适配（当前屏）
+                      </AmbientButton>
+                      <AmbientButton
+                        type="button"
+                        onClick={() => onSetWorkspaceVirtualPreset('4k')}
+                        style={homeAction}
+                      >
+                        4K 桌面 3840×2160
+                      </AmbientButton>
+                      <AmbientButton
+                        type="button"
                         onClick={() => onSetWorkspaceVirtualPreset('landscape')}
                         style={homeAction}
                       >
@@ -430,6 +541,40 @@ export function ConnectionsWorkspacePickerSection({
                         竖屏 800×1280
                       </AmbientButton>
                     </div>
+                    {(() => {
+                      const adaptApps = (workspacePickerTargets ?? []).filter(
+                        (item) => item.videoTarget.kind === 'app-window' && item.videoTarget.pid > 0,
+                      );
+                      if (adaptApps.length === 0) return null;
+                      return (
+                        <label style={{ gridColumn: '1 / -1', display: 'grid', gap: 4 }}>
+                          单 APP 适配（可选，放到此虚拟屏并撑满）
+                          <select
+                            aria-label="单 APP 适配"
+                            value={workspaceVirtualAdaptedAppId}
+                            onChange={(event) => onSetWorkspaceVirtualAdaptedAppId(event.currentTarget.value)}
+                            style={{
+                              minHeight: 36,
+                              borderRadius: 8,
+                              padding: '0 8px',
+                              background: 'var(--zterm-panel-surface)',
+                              color: 'var(--zterm-panel-text)',
+                              border: '1px solid var(--zterm-panel-border)',
+                            }}
+                          >
+                            <option value="">独立虚拟桌面（不迁移应用窗口）</option>
+                            {adaptApps.map((item) => (
+                              <option key={item.streamTargetId} value={item.streamTargetId}>
+                                {formatRemoteWindowAppName(item)}
+                                {item.videoTarget.title && item.videoTarget.title !== item.videoTarget.ownerName
+                                  ? ` · ${item.videoTarget.title}`
+                                  : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      );
+                    })()}
                     <label style={{ display: 'grid', gap: 4 }}>
                       宽度
                       <input

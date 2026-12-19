@@ -76,17 +76,100 @@ fn swallowed_set() -> &'static Mutex<HashSet<i64>> {
     SWALLOWED_DOWN.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-fn map_system_hotkey(vk: i64) -> Option<(&'static str, &'static str, bool)> {
-    // Returns (key, code, requires_shift)
-    match vk {
-        20 => Some(("3", "Digit3", true)),
-        21 => Some(("4", "Digit4", true)),
-        23 => Some(("5", "Digit5", true)),
-        22 => Some(("6", "Digit6", true)),
-        49 => Some((" ", "Space", false)),
-        48 => Some(("Tab", "Tab", false)),
-        _ => None,
+fn map_macos_keycode(vk: i64) -> Option<(&'static str, &'static str)> {
+    Some(match vk {
+        0 => ("a", "KeyA"),
+        1 => ("s", "KeyS"),
+        2 => ("d", "KeyD"),
+        3 => ("f", "KeyF"),
+        4 => ("h", "KeyH"),
+        5 => ("g", "KeyG"),
+        6 => ("z", "KeyZ"),
+        7 => ("x", "KeyX"),
+        8 => ("c", "KeyC"),
+        9 => ("v", "KeyV"),
+        11 => ("b", "KeyB"),
+        12 => ("q", "KeyQ"),
+        13 => ("w", "KeyW"),
+        14 => ("e", "KeyE"),
+        15 => ("r", "KeyR"),
+        16 => ("y", "KeyY"),
+        17 => ("t", "KeyT"),
+        18 => ("1", "Digit1"),
+        19 => ("2", "Digit2"),
+        20 => ("3", "Digit3"),
+        21 => ("4", "Digit4"),
+        22 => ("6", "Digit6"),
+        23 => ("5", "Digit5"),
+        24 => ("=", "Equal"),
+        25 => ("9", "Digit9"),
+        26 => ("7", "Digit7"),
+        27 => ("-", "Minus"),
+        28 => ("8", "Digit8"),
+        29 => ("0", "Digit0"),
+        30 => ("]", "BracketRight"),
+        31 => ("o", "KeyO"),
+        32 => ("u", "KeyU"),
+        33 => ("[", "BracketLeft"),
+        34 => ("i", "KeyI"),
+        35 => ("p", "KeyP"),
+        36 => ("Enter", "Enter"),
+        37 => ("l", "KeyL"),
+        38 => ("j", "KeyJ"),
+        39 => ("'", "Quote"),
+        40 => ("k", "KeyK"),
+        41 => (";", "Semicolon"),
+        42 => ("\\", "Backslash"),
+        43 => (",", "Comma"),
+        44 => ("/", "Slash"),
+        45 => ("n", "KeyN"),
+        46 => ("m", "KeyM"),
+        47 => (".", "Period"),
+        48 => ("Tab", "Tab"),
+        49 => (" ", "Space"),
+        50 => ("`", "Backquote"),
+        51 => ("Backspace", "Backspace"),
+        53 => ("Escape", "Escape"),
+        96 => ("F5", "F5"),
+        97 => ("F6", "F6"),
+        98 => ("F7", "F7"),
+        99 => ("F3", "F3"),
+        100 => ("F8", "F8"),
+        101 => ("F9", "F9"),
+        103 => ("F11", "F11"),
+        109 => ("F10", "F10"),
+        111 => ("F12", "F12"),
+        115 => ("Home", "Home"),
+        116 => ("PageUp", "PageUp"),
+        117 => ("Delete", "Delete"),
+        118 => ("F4", "F4"),
+        119 => ("End", "End"),
+        120 => ("F2", "F2"),
+        121 => ("PageDown", "PageDown"),
+        122 => ("F1", "F1"),
+        123 => ("ArrowLeft", "ArrowLeft"),
+        124 => ("ArrowRight", "ArrowRight"),
+        125 => ("ArrowDown", "ArrowDown"),
+        126 => ("ArrowUp", "ArrowUp"),
+        _ => return None,
+    })
+}
+
+fn should_swallow_modifier_keydown(vk: i64, meta: bool, ctrl: bool, alt: bool, shift: bool) -> bool {
+    if !meta && !ctrl {
+        return false;
     }
+    // Preserve local macOS Cmd+Q (Quit), Cmd+Opt+Esc (Force Quit), and Ctrl+Space (input source switch).
+    if meta && !ctrl && !alt && !shift && vk == 12 {
+        return false;
+    }
+    if meta && alt && vk == 53 {
+        return false;
+    }
+    if !meta && ctrl && !alt && !shift && vk == 49 {
+        return false;
+    }
+    true
 }
 
 unsafe extern "C" fn tap_callback(
@@ -115,7 +198,7 @@ unsafe extern "C" fn tap_callback(
     }
 
     let vk = CGEventGetIntegerValueField(event, K_CG_KEYBOARD_EVENT_KEYCODE);
-    let Some((key, code, requires_shift)) = map_system_hotkey(vk) else {
+    let Some((key, code)) = map_macos_keycode(vk) else {
         return event;
     };
 
@@ -127,7 +210,7 @@ unsafe extern "C" fn tap_callback(
 
     let is_down = event_type == K_CG_EVENT_KEY_DOWN;
     let should_swallow = if is_down {
-        meta_key && (!requires_shift || shift_key)
+        should_swallow_modifier_keydown(vk, meta_key, ctrl_key, alt_key, shift_key)
     } else if let Ok(mut set) = swallowed_set().lock() {
         set.remove(&vk)
     } else {
@@ -231,5 +314,31 @@ fn main() {
             *guard = 0;
         }
         CFRelease(tap);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{map_macos_keycode, should_swallow_modifier_keydown};
+
+    #[test]
+    fn swallows_remote_shortcuts_before_appkit_beep_while_preserving_local_exit_and_ime() {
+        // Cmd+C, Cmd+V, Cmd+Space, Cmd+Tab, Ctrl+C, Ctrl+A are swallowed at CGEventTap.
+        assert!(should_swallow_modifier_keydown(8, true, false, false, false));
+        assert!(should_swallow_modifier_keydown(9, true, false, false, false));
+        assert!(should_swallow_modifier_keydown(49, true, false, false, false));
+        assert!(should_swallow_modifier_keydown(48, true, false, false, false));
+        assert!(should_swallow_modifier_keydown(8, false, true, false, false));
+        assert!(should_swallow_modifier_keydown(0, false, true, false, false));
+
+        // Local Cmd+Q, Cmd+Opt+Esc, Ctrl+Space, plain keys, and Shift-only keys pass through.
+        assert!(!should_swallow_modifier_keydown(12, true, false, false, false));
+        assert!(!should_swallow_modifier_keydown(53, true, false, true, false));
+        assert!(!should_swallow_modifier_keydown(49, false, true, false, false));
+        assert!(!should_swallow_modifier_keydown(0, false, false, false, false));
+        assert!(!should_swallow_modifier_keydown(0, false, false, false, true));
+
+        assert_eq!(map_macos_keycode(9), Some(("v", "KeyV")));
+        assert_eq!(map_macos_keycode(125), Some(("ArrowDown", "ArrowDown")));
     }
 }

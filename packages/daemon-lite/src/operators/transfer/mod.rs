@@ -3,8 +3,8 @@ mod http;
 mod ws;
 
 pub use helpers::{
-    expand_user_path, options_cors_response, parse_byte_range, FileDownloadQuery,
-    RemoteTransferQuery, RemoteTransferStatusQuery, WS_TRANSFER_CHUNK_BYTES,
+    async_stream_reader, expand_user_path, options_cors_response, parse_byte_range,
+    FileDownloadQuery, RemoteTransferQuery, RemoteTransferStatusQuery, WS_TRANSFER_CHUNK_BYTES,
 };
 
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -81,7 +81,7 @@ pub const PASTE_IMAGE_DECISION_SPEC: &[PasteDecisionSpecRow] = &[
 ];
 
 pub(crate) const REMOTE_PASTE_RECEIPT_TIMEOUT: std::time::Duration =
-    std::time::Duration::from_secs(5);
+    std::time::Duration::from_secs(12);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PasteImageDecisionFacts {
@@ -210,6 +210,7 @@ fn paste_rule_holds(fact: &str, facts: PasteImageDecisionFacts) -> bool {
     }
 }
 
+#[derive(Debug)]
 pub(crate) enum PreparedPasteImageAction {
     CopyClipboardOnly,
     PasteToRemoteWindow {
@@ -299,12 +300,7 @@ fn chip_prepare_paste<'a>(
     let prepared = match state.action {
         PasteImageApprovedAction::CopyClipboardOnly => PreparedPasteImageAction::CopyClipboardOnly,
         PasteImageApprovedAction::PasteToRemoteWindow => {
-            let bytes = fs::read(state.req.file_path).map_err(|e| {
-                format!(
-                    "failed to read paste image '{}': {e}",
-                    state.req.file_path.display()
-                )
-            })?;
+            let bytes = read_image_as_png_bytes(state.req.file_path)?;
             let paste_shortcut = state
                 .classified
                 .paste_shortcut
@@ -1078,6 +1074,81 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
     }
 
+    const TEST_PNG_1X1: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00,
+        0x0C, 0x49, 0x44, 0x41, 0x54, 0x08, 0xD7, 0x63, 0xF8, 0xCF, 0xC0, 0x00,
+        0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D, 0xB0, 0x00, 0x00, 0x00,
+        0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn remote_window_paste_converts_jpeg_to_png_passes_png_through_and_rejects_invalid() {
+        let tmp = std::env::temp_dir().join(format!("zterm-paste-png-conv-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let tm = TransferManager::new(&tmp);
+        let pty = Arc::new(PtyManager::new().expect("pty"));
+        let media = MediaBridge::new_for_test_duplex(Arc::new(|| Err("unused".to_string())));
+
+        let png_path = tmp.join("native.png");
+        fs::write(&png_path, TEST_PNG_1X1).unwrap();
+        let jpg_path = tmp.join("photo.jpg");
+        let status = std::process::Command::new("/usr/bin/sips")
+            .args(["-s", "format", "jpeg"])
+            .arg(&png_path)
+            .arg("--out")
+            .arg(&jpg_path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        let valid_target = json!({
+            "kind": "remote-window",
+            "streamId": "rw-1",
+            "targetId": "app-window:42:100",
+            "pasteShortcut": "cmd+v",
+        });
+
+        let prepared_png = tm
+            .prepare_paste_image_action(&png_path, false, None, Some(&valid_target), None, &pty, &media)
+            .expect("valid PNG must pass through");
+        match prepared_png {
+            PreparedPasteImageAction::PasteToRemoteWindow { msg, .. } => {
+                let decoded = BASE64
+                    .decode(msg["payload"]["imagePngBase64"].as_str().unwrap())
+                    .unwrap();
+                assert_eq!(decoded, TEST_PNG_1X1);
+            }
+            other => panic!("unexpected prepared action: {other:?}"),
+        }
+
+        let prepared_jpg = tm
+            .prepare_paste_image_action(&jpg_path, false, None, Some(&valid_target), None, &pty, &media)
+            .expect("JPEG must convert to valid PNG");
+        match prepared_jpg {
+            PreparedPasteImageAction::PasteToRemoteWindow { msg, .. } => {
+                let decoded = BASE64
+                    .decode(msg["payload"]["imagePngBase64"].as_str().unwrap())
+                    .unwrap();
+                assert!(decoded.starts_with(&PNG_MAGIC), "decoded bytes must have PNG signature");
+            }
+            other => panic!("unexpected prepared action: {other:?}"),
+        }
+
+        let invalid_path = tmp.join("corrupt.jpg");
+        fs::write(&invalid_path, b"not-a-real-image").unwrap();
+        let err = tm
+            .prepare_paste_image_action(&invalid_path, false, None, Some(&valid_target), None, &pty, &media)
+            .expect_err("invalid bytes must fail explicitly");
+        assert!(
+            err.contains("PNG") || err.contains("sips"),
+            "unexpected invalid image error: {err}"
+        );
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
     #[tokio::test]
     async fn ws_and_http_remote_window_paste_require_real_media_completion_receipt() {
         use futures_util::{SinkExt, StreamExt};
@@ -1088,7 +1159,7 @@ mod tests {
         let tm = TransferManager::new(&tmp);
         let pty = Arc::new(PtyManager::new().expect("pty"));
         let img = tmp.join("sample.png");
-        fs::write(&img, b"fakepng").unwrap();
+        fs::write(&img, TEST_PNG_1X1).unwrap();
         let valid_target = json!({
             "kind": "remote-window",
             "streamId": "rw-1",
@@ -1109,7 +1180,7 @@ mod tests {
             &json!({
                 "name": "sample.png",
                 "mimeType": "image/png",
-                "dataBase64": BASE64.encode(b"fakepng"),
+                "dataBase64": BASE64.encode(TEST_PNG_1X1),
                 "pasteTarget": valid_target,
             }),
             &pty,
@@ -1176,7 +1247,7 @@ mod tests {
             &json!({
                 "name": "sample.png",
                 "mimeType": "image/png",
-                "dataBase64": BASE64.encode(b"fakepng"),
+                "dataBase64": BASE64.encode(TEST_PNG_1X1),
                 "pasteTarget": valid_target,
             }),
             &pty,
@@ -1189,6 +1260,30 @@ mod tests {
             .unwrap();
         let ok_json: Value = serde_json::from_str(&ok_frame.text).unwrap();
         assert_eq!(ok_json["payload"]["message"]["type"], "image-pasted");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn normalizes_jpeg_stored_as_bin_ignoring_png_mime_hint() {
+        let tmp = std::env::temp_dir().join(format!("zterm-bin-jpg-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let src_png = tmp.join("src.png");
+        let bin_jpg = tmp.join("paste-image-123.bin");
+        fs::write(&src_png, TEST_PNG_1X1).unwrap();
+        let sips = std::process::Command::new("/usr/bin/sips")
+            .args(["-s", "format", "jpeg"])
+            .arg(&src_png)
+            .arg("--out")
+            .arg(&bin_jpg)
+            .status()
+            .unwrap();
+        assert!(sips.success());
+        let raw_bin = fs::read(&bin_jpg).unwrap();
+        assert!(raw_bin.starts_with(&[0xFF, 0xD8, 0xFF]));
+
+        let normalized = read_image_as_png_bytes(&bin_jpg).unwrap();
+        assert!(normalized.starts_with(&PNG_MAGIC));
         let _ = fs::remove_dir_all(&tmp);
     }
 }

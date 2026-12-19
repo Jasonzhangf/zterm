@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   applyBitrateToResolution,
   applyRemoteWindowSenderDegradationPreference,
+  decideRemoteWindowProfileApplyAction,
   resolveRemoteWindowResolutionDimensions,
+  resolveRemoteWindowStreamResolution,
   classifyLossAttribution,
   createRemoteWindowAbrState,
   isBaselineRelativeRttSpike,
   REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS,
+  resolveAdaptiveAbrCeilingPolicy,
   resolveAutoRouteRecommendation,
   resolvePreferredVideoCodecOrder,
   resolveSlowStartBitrateBps,
@@ -15,6 +18,33 @@ import {
 } from './remote-window-abr';
 
 describe('remote-window-abr shared operators', () => {
+  it('resolves adaptive ABR ceiling policy for LAN, P2P, unknown, and Relay paths', () => {
+    expect(resolveAdaptiveAbrCeilingPolicy('lan', false, true)).toEqual({
+      maxCeilingBitrateBps: 80_000_000,
+      maxCeilingFps: 144,
+    });
+    expect(resolveAdaptiveAbrCeilingPolicy('lan', false, false)).toEqual({
+      maxCeilingBitrateBps: 80_000_000,
+      maxCeilingFps: 120,
+    });
+    expect(resolveAdaptiveAbrCeilingPolicy('lan', true, true)).toEqual({
+      maxCeilingBitrateBps: 80_000_000,
+      maxCeilingFps: 60,
+    });
+    expect(resolveAdaptiveAbrCeilingPolicy('p2p', false, true)).toEqual({
+      maxCeilingBitrateBps: 35_000_000,
+      maxCeilingFps: 60,
+    });
+    expect(resolveAdaptiveAbrCeilingPolicy('unknown', false, false)).toEqual({
+      maxCeilingBitrateBps: 35_000_000,
+      maxCeilingFps: 60,
+    });
+    expect(resolveAdaptiveAbrCeilingPolicy('relay', false, true)).toEqual({
+      maxCeilingBitrateBps: 8_000_000,
+      maxCeilingFps: 30,
+    });
+  });
+
   it('tracks baseline RTT and avoids false congestion on steady cross-ocean links', () => {
     let baseline = updateBaselineRttMs(null, 290);
     expect(baseline).toBe(290);
@@ -242,28 +272,27 @@ describe('remote-window-abr shared operators', () => {
     expect((applied as { degradationPreference?: string })?.degradationPreference).toBe('maintain-resolution');
   });
 
-  it('treats smooth/quality as congestion trade-off bias and smoothly ramps up toward high quality + high FPS on healthy links', () => {
-    // Under moderate congestion: quality trims FPS first while keeping higher bitrate;
-    // smooth preserves FPS while trimming bitrate first.
+  it('follows FPS-first congestion trim down to the 10fps floor and ramps smoothly on healthy links', () => {
     let qualityState = createRemoteWindowAbrState(8_000_000);
     let smoothState = createRemoteWindowAbrState(8_000_000);
     let qRes = stepRemoteWindowAbr(qualityState, {
-      packetLossPct: 6, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'quality',
+      packetLossPct: 7.5, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'quality',
     });
     let sRes = stepRemoteWindowAbr(smoothState, {
-      packetLossPct: 6, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'smooth',
+      packetLossPct: 7.5, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'smooth',
     });
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 16; i++) {
       qRes = stepRemoteWindowAbr(qRes.state, {
-        packetLossPct: 6, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'quality',
+        packetLossPct: 7.5, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'quality',
       });
       sRes = stepRemoteWindowAbr(sRes.state, {
-        packetLossPct: 6, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'smooth',
+        packetLossPct: 7.5, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'smooth',
       });
     }
-    expect(qRes.nextFps).toBeLessThan(30);
+    expect(qRes.nextFps).toBeGreaterThanOrEqual(10);
+    expect(sRes.nextFps).toBeGreaterThanOrEqual(10);
+    expect(sRes.nextFps).toBeLessThan(30);
     expect(qRes.nextBitrateBps).toBeGreaterThan(sRes.nextBitrateBps);
-    expect(sRes.nextFps).toBe(30);
 
     // On a healthy link, even smooth preference smoothly ramps up toward high bitrate + 60fps.
     let rampState = createRemoteWindowAbrState(4_000_000);
@@ -283,5 +312,91 @@ describe('remote-window-abr shared operators', () => {
     expect(rampRes.nextBitrateBps).toBeGreaterThan(4_000_000);
     expect(rampRes.nextBitrateBps).toBeLessThan(6_000_000); // smooth small step, no abrupt jump
     expect(rampRes.nextFps).toBe(60);
+  });
+
+  it('ramps cleanly to 144fps in gameMode and trims fps before crushing bitrate on congestion', () => {
+    let rampRes = stepRemoteWindowAbr(createRemoteWindowAbrState(8_000_000, 35_000_000), {
+      packetLossPct: 0,
+      rttMs: 12,
+      targetBitrateBps: 20_000_000,
+      targetFps: 60,
+      baseGopSec: 12,
+      userLockedGop: false,
+      gameMode: true,
+      maxCeilingBitrateBps: 35_000_000,
+      maxCeilingFps: 144,
+    });
+    expect(rampRes.nextFps).toBeLessThanOrEqual(144);
+    for (let i = 0; i < 40; i += 1) {
+      rampRes = stepRemoteWindowAbr(rampRes.state, {
+        packetLossPct: 0,
+        rttMs: 12,
+        targetBitrateBps: 20_000_000,
+        targetFps: 60,
+        baseGopSec: 12,
+        userLockedGop: false,
+        gameMode: true,
+        maxCeilingBitrateBps: 35_000_000,
+        maxCeilingFps: 144,
+      });
+    }
+    expect(rampRes.nextFps).toBe(144);
+    // Congestion in gameMode steps FPS down quickly while preserving image bitrate quality
+    const cong1 = stepRemoteWindowAbr(rampRes.state, {
+      packetLossPct: 5.5,
+      rttMs: 90,
+      targetBitrateBps: 20_000_000,
+      targetFps: 144,
+      baseGopSec: 12,
+      userLockedGop: false,
+      gameMode: true,
+      maxCeilingBitrateBps: 35_000_000,
+      maxCeilingFps: 144,
+    });
+    const cong2 = stepRemoteWindowAbr(cong1.state, {
+      packetLossPct: 5.5,
+      rttMs: 90,
+      targetBitrateBps: 20_000_000,
+      targetFps: 144,
+      baseGopSec: 12,
+      userLockedGop: false,
+      gameMode: true,
+      maxCeilingBitrateBps: 35_000_000,
+      maxCeilingFps: 144,
+    });
+    expect(cong2.action).toBe('congestion');
+    expect(cong2.nextFps).toBeLessThan(120);
+  });
+
+  it('gives explicit resolution lock priority over smooth preset and restarts on shape change', () => {
+    expect(
+      resolveRemoteWindowStreamResolution({
+        sourceSize: { width: 3840, height: 2160 },
+        qualityPreset: 'smooth',
+        resolutionMode: '2160p',
+      }),
+    ).toEqual({ width: 3840, height: 2160 });
+
+    expect(
+      resolveRemoteWindowStreamResolution({
+        sourceSize: { width: 3840, height: 2160 },
+        qualityPreset: 'smooth',
+        resolutionMode: 'native',
+      }),
+    ).toEqual({ width: 1920, height: 1080 });
+
+    expect(
+      decideRemoteWindowProfileApplyAction(
+        { preferredCodec: 'h264', maxCaptureWidth: 1920, maxCaptureHeight: 1080, preference: 'quality' },
+        { preferredCodec: 'h264', maxCaptureWidth: 3840, maxCaptureHeight: 2160, preference: 'quality' },
+      ),
+    ).toBe('restart-stream');
+
+    expect(
+      decideRemoteWindowProfileApplyAction(
+        { preferredCodec: 'h264', maxCaptureWidth: 3840, maxCaptureHeight: 2160, preference: 'quality' },
+        { preferredCodec: 'h264', maxCaptureWidth: 3840, maxCaptureHeight: 2160, preference: 'quality' },
+      ),
+    ).toBe('update-quality-in-place');
   });
 });

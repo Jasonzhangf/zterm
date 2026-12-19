@@ -915,8 +915,14 @@ label:focus {
   outline-offset: 2px;
 }
 
-/* PiP mode: immediately hide QuickBar and input chrome to prevent reflow during native transition */
+/* PiP mode: immediately hide QuickBar, workspace chrome, and corner controls so only stream video shows */
 html[data-zterm-pip="1"] [data-testid="terminal-quickbar-shell"],
-html[data-zterm-pip="1"] [data-testid="terminal-network-banner"] {
+html[data-zterm-pip="1"] [data-testid="terminal-network-banner"],
+html[data-zterm-pip="1"] .workspace-header,
+html[data-zterm-pip="1"] .workspace-pane-actions,
+html[data-zterm-pip="1"] .workspace-promote,
+html[data-zterm-pip="1"] [data-workspace-controls],
+html[data-zterm-pip="1"] [data-testid="terminal-corner-actions"],
+html[data-zterm-pip="1"] [data-testid="terminal-status-strip"] {
   display: none !important;
 }

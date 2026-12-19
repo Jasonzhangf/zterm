@@ -1,0 +1,253 @@
+import type { Host, WorkspacePane } from '@zterm/shared';
+import {
+  computeSyncedLayoutContentHash,
+  computeSyncedLayoutSyncStatus,
+  resolveHostForSyncedRef,
+  toSyncedHostRef,
+  type LocalSyncedLayoutBinding,
+  type SyncedHostRef,
+  type SyncedLayoutSyncStatus,
+  type SyncedWindowGroup,
+  type SyncedWindowGroupDraft,
+  type SyncedWindowItem,
+  type SyncedWindowTarget,
+} from '@zterm/shared/workspace/synced-layout';
+import {
+  createConnectionTab,
+  resolveTabTarget,
+  type MacWorkbenchTab,
+} from '../workbench';
+import {
+  arrangeMacAppTabForPresentation,
+  type MacAppTab,
+  type MacLayoutProfile,
+} from './layout-profile-operator';
+
+function hostToSyncedRef(host: Host): SyncedHostRef {
+  return toSyncedHostRef({
+    daemonHostId: host.daemonHostId,
+    deviceId: host.relayDeviceId,
+    hostname: host.bridgeHost,
+    displayName: host.name,
+  });
+}
+
+function tabToSyncedTarget(tab: MacWorkbenchTab, host: Host | null): SyncedWindowTarget | null {
+  if (tab.kind === 'empty') return null;
+  if (tab.kind === 'remote-stream') {
+    const rawTitle = (tab.remoteStreamSlot?.title || tab.title || '').trim();
+    if (rawTitle.startsWith('显示器')) {
+      return { kind: 'display', displayName: rawTitle };
+    }
+    const splitParts = rawTitle.split(' · ');
+    const appName = (splitParts[0] || tab.draftTarget?.name || 'Remote Window').trim();
+    const windowTitle = splitParts.length > 1 ? splitParts.slice(1).join(' · ').trim() : undefined;
+    return {
+      kind: 'window',
+      appName,
+      ...(windowTitle ? { windowTitle } : {}),
+    };
+  }
+  const sessionName = (tab.sessionName || tab.localSessionName || host?.sessionName || '').trim();
+  return {
+    kind: 'terminal',
+    ...(sessionName ? { sessionName } : {}),
+    backend: host?.terminalBackend === 'herdr' ? 'herdr' : 'tmux',
+  };
+}
+
+export function macLayoutProfileToSyncedDraft(
+  profile: MacLayoutProfile,
+  hosts: readonly Host[],
+): SyncedWindowGroupDraft {
+  const activeAppTab =
+    profile.appTabs.find((tab) => tab.id === profile.activeAppTabId) ?? profile.appTabs[0];
+  if (!activeAppTab) {
+    throw new Error('当前布局为空，无法上传同步');
+  }
+
+  const items: SyncedWindowItem[] = [];
+  let primaryItemId = '';
+
+  const panes = activeAppTab.workspace.panes;
+  for (const pane of panes) {
+    const candidateTabs = pane.tabs.filter((t) => t.kind !== 'empty');
+    if (panes.length === 1 && candidateTabs.length > 1) {
+      for (const tab of candidateTabs) {
+        if (items.length >= 16) break;
+        const resolved = resolveTabTarget(tab, hosts as Host[]);
+        const hostEntity = hosts.find((h) => h.id === tab.persistedHostId) ?? null;
+        const target = tabToSyncedTarget(tab, hostEntity);
+        if (!target) continue;
+        const hostRef = hostEntity
+          ? hostToSyncedRef(hostEntity)
+          : toSyncedHostRef({
+              daemonHostId: tab.kind === 'local-tmux' ? 'local-mac' : undefined,
+              hostname: resolved?.bridgeHost || (tab.kind === 'local-tmux' ? 'localhost' : 'unknown'),
+              displayName: resolved?.name || (tab.kind === 'local-tmux' ? 'Local Mac' : tab.title),
+            });
+        const id = tab.id || `item-${items.length + 1}`;
+        items.push({ id, host: hostRef, target });
+        if (pane.id === activeAppTab.workspace.activePaneId && tab.id === pane.activeTabId) {
+          primaryItemId = id;
+        }
+      }
+      continue;
+    }
+
+    if (items.length >= 16) break;
+    const activeTab =
+      pane.tabs.find((tab) => tab.id === pane.activeTabId)
+      ?? pane.tabs[0];
+    if (!activeTab) continue;
+    const hostEntity = hosts.find((h) => h.id === activeTab.persistedHostId) ?? null;
+    const resolved = resolveTabTarget(activeTab, hosts as Host[]);
+    const target = tabToSyncedTarget(activeTab, hostEntity);
+    if (!target) continue;
+    const hostRef = hostEntity
+      ? hostToSyncedRef(hostEntity)
+      : toSyncedHostRef({
+          daemonHostId: activeTab.kind === 'local-tmux' ? 'local-mac' : undefined,
+          hostname: resolved?.bridgeHost || (activeTab.kind === 'local-tmux' ? 'localhost' : 'unknown'),
+          displayName: resolved?.name || (activeTab.kind === 'local-tmux' ? 'Local Mac' : activeTab.title),
+        });
+    const id = activeTab.id || pane.id || `item-${items.length + 1}`;
+    items.push({ id, host: hostRef, target });
+    if (pane.id === activeAppTab.workspace.activePaneId) {
+      primaryItemId = id;
+    }
+  }
+
+  if (items.length === 0) {
+    throw new Error('当前布局没有可同步的连接或窗口');
+  }
+
+  return {
+    name: profile.name.trim(),
+    primaryItemId: primaryItemId || items[0]!.id,
+    items,
+  };
+}
+
+export function syncedGroupToMacLayoutProfile(
+  group: SyncedWindowGroup,
+  hosts: readonly Host[],
+  existingProfile?: MacLayoutProfile,
+): MacLayoutProfile {
+  const hostCandidates = hosts.map((host) => ({
+    host,
+    ...hostToSyncedRef(host),
+  }));
+
+  const panes: WorkspacePane<MacWorkbenchTab>[] = group.items.map((item, idx) => {
+    const matched = resolveHostForSyncedRef(item.host, hostCandidates)?.host;
+    const fallbackHost = {
+      name: item.host.displayName || item.host.hostname || '远程主机',
+      bridgeHost: item.host.hostname || '',
+      bridgePort: 3333,
+      sessionName: item.target.kind === 'terminal' ? item.target.sessionName || 'main' : 'main',
+      authType: 'password' as const,
+      tags: [] as string[],
+      pinned: false,
+      ...(item.host.daemonHostId ? { daemonHostId: item.host.daemonHostId } : {}),
+    };
+    const targetKind = item.target.kind === 'terminal' ? 'connection' : 'remote-stream';
+    const sessionName = item.target.kind === 'terminal'
+      ? item.target.sessionName || matched?.sessionName || 'main'
+      : matched?.sessionName || 'main';
+    const title = item.target.kind === 'window'
+      ? item.target.windowTitle && item.target.windowTitle !== item.target.appName
+        ? `${item.target.appName} · ${item.target.windowTitle}`
+        : item.target.appName
+      : item.target.kind === 'display'
+        ? item.target.displayName
+        : `${matched?.name || item.host.displayName || item.host.hostname || 'Terminal'}${sessionName ? ` · ${sessionName}` : ''}`;
+
+    const createdTab = createConnectionTab(
+      {
+        ...(matched ?? fallbackHost),
+        sessionName,
+      },
+      matched?.id,
+      targetKind,
+    );
+    const tab: MacWorkbenchTab = {
+      ...createdTab,
+      id: item.id,
+      title,
+    };
+    const paneId = `pane-${idx + 1}-${item.id}`;
+    return {
+      id: paneId,
+      size: 1 / group.items.length,
+      tabs: [tab],
+      activeTabId: tab.id,
+    };
+  });
+
+  const primaryPane =
+    panes.find((pane) => pane.activeTabId === group.primaryItemId)
+    ?? panes[0]!;
+  const presentation = existingProfile?.presentation ?? 'auto';
+  const appTabId = existingProfile?.activeAppTabId || existingProfile?.appTabs[0]?.id || `apptab-${group.id}`;
+  const rawAppTab: MacAppTab = {
+    id: appTabId,
+    title: group.name,
+    customTitle: true,
+    workspace: {
+      panes,
+      activePaneId: primaryPane.id,
+    },
+  };
+  const arranged = arrangeMacAppTabForPresentation(rawAppTab, presentation);
+  const binding: LocalSyncedLayoutBinding = {
+    cloudId: group.id,
+    lastSyncedVersion: group.version,
+    lastSyncedHash: group.contentHash,
+    syncedAt: Date.now(),
+  };
+
+  return {
+    id: existingProfile?.id || `profile-cloud-${group.id}`,
+    name: group.name,
+    updatedAt: Date.now(),
+    isDefault: existingProfile?.isDefault ?? false,
+    appTabs: [arranged],
+    activeAppTabId: arranged.id,
+    presentation,
+    syncBinding: binding,
+  };
+}
+
+export function getMacProfileSyncStatus(
+  profile: MacLayoutProfile,
+  hosts: readonly Host[],
+  cloudLayouts: readonly SyncedWindowGroup[],
+): { status: SyncedLayoutSyncStatus; cloud?: SyncedWindowGroup; error?: string } {
+  const cloud =
+    (profile.syncBinding?.cloudId
+      ? cloudLayouts.find((item) => item.id === profile.syncBinding!.cloudId)
+      : undefined)
+    ?? cloudLayouts.find(
+      (item) => item.name.trim().toLowerCase() === profile.name.trim().toLowerCase(),
+    );
+
+  try {
+    const draft = macLayoutProfileToSyncedDraft(profile, hosts);
+    const localHash = computeSyncedLayoutContentHash(draft);
+    return {
+      status: computeSyncedLayoutSyncStatus({
+        localHash,
+        binding: profile.syncBinding,
+        cloud,
+      }),
+      cloud,
+    };
+  } catch (error) {
+    return {
+      status: cloud ? 'diverged' : 'local-only',
+      cloud,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}

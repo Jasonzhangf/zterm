@@ -8,6 +8,73 @@ contextBridge.exposeInMainWorld('ztermMac', {
   platform: 'mac',
   windowManager: {
     createWindow: () => ipcRenderer.invoke('zterm:window:create'),
+    createWindowOnDisplay: (displayId: number, layoutPreset?: string) =>
+      ipcRenderer.invoke('zterm:window:create-on-display', { displayId, layoutPreset }),
+    listDisplays: () => ipcRenderer.invoke('zterm:displays:list'),
+    projectDisplays: (targets: Array<{ displayId: number; layoutPreset?: string }>) =>
+      ipcRenderer.invoke('zterm:displays:project', { targets }),
+    closeProjectedDisplay: (displayId: number) =>
+      ipcRenderer.invoke('zterm:displays:close', { displayId }),
+    onDisplaysChanged: (listener: (displays: unknown[]) => void) => {
+      const handler = (_event: unknown, displays: unknown[]) => {
+        listener(displays);
+      };
+      ipcRenderer.on('zterm:displays:changed', handler);
+      return () => {
+        ipcRenderer.removeListener('zterm:displays:changed', handler);
+      };
+    },
+    listInstances: () => ipcRenderer.invoke('zterm:window:list-instances'),
+    reportSummary: (summary: {
+      windowId: string;
+      panes: unknown[];
+      layoutPreset?: string;
+      activeAppTabTitle?: string;
+    }) => ipcRenderer.invoke('zterm:window:report-summary', summary),
+    highlightWindow: (windowId: string) => ipcRenderer.invoke('zterm:window:highlight', { windowId }),
+    applyLayoutPreset: (windowId: string, layoutPreset: string) =>
+      ipcRenderer.invoke('zterm:window:apply-layout-preset', { windowId, layoutPreset }),
+    onInstancesChanged: (listener: (instances: unknown[]) => void) => {
+      const handler = (_event: unknown, instances: unknown[]) => {
+        listener(instances);
+      };
+      ipcRenderer.on('zterm:window:instances-changed', handler);
+      return () => {
+        ipcRenderer.removeListener('zterm:window:instances-changed', handler);
+      };
+    },
+    onHighlightFlash: (listener: (payload: { windowId: string; at: number }) => void) => {
+      const handler = (_event: unknown, payload: { windowId: string; at: number }) => {
+        listener(payload);
+      };
+      ipcRenderer.on('zterm:window:highlight-flash', handler);
+      return () => {
+        ipcRenderer.removeListener('zterm:window:highlight-flash', handler);
+      };
+    },
+    onApplyLayoutPreset: (listener: (payload: { windowId: string; layoutPreset: string }) => void) => {
+      const handler = (_event: unknown, payload: { windowId: string; layoutPreset: string }) => {
+        listener(payload);
+      };
+      ipcRenderer.on('zterm:window:apply-layout-preset', handler);
+      return () => {
+        ipcRenderer.removeListener('zterm:window:apply-layout-preset', handler);
+      };
+    },
+    getDisplayState: () => ipcRenderer.invoke('zterm:window:get-display-state'),
+    toggleCollapse: () => ipcRenderer.invoke('zterm:window:toggle-collapse'),
+    fitToDisplay: () => ipcRenderer.invoke('zterm:window:fit-display'),
+    toggleFullScreen: (fullScreen?: boolean) =>
+      ipcRenderer.invoke('zterm:window:toggle-fullscreen', typeof fullScreen === 'boolean' ? { fullScreen } : undefined),
+    onDisplayStateChanged: (listener: (state: unknown) => void) => {
+      const handler = (_event: unknown, state: unknown) => {
+        listener(state);
+      };
+      ipcRenderer.on('zterm:window:display-state', handler);
+      return () => {
+        ipcRenderer.removeListener('zterm:window:display-state', handler);
+      };
+    },
   },
   panelScreenshot: {
     captureRect: (rect: { x: number; y: number; width: number; height: number }) =>
@@ -33,6 +100,9 @@ contextBridge.exposeInMainWorld('ztermMac', {
     getInfo: () => ipcRenderer.invoke('zterm:app-update:get-info'),
     checkForUpdates: (options?: { manifestUrl?: string }) => ipcRenderer.invoke('zterm:app-update:check', options),
     installUpdate: (packageUrl: string) => ipcRenderer.invoke('zterm:app-update:install', { packageUrl }),
+    getStagedUpdate: () => ipcRenderer.invoke('zterm:app-update:get-staged'),
+    stageSilentUpdate: (manifest: { versionName: string; versionCode: number; resolvedPackageUrl: string; releaseNotes?: string }) =>
+      ipcRenderer.invoke('zterm:app-update:stage-silent', manifest),
     onProgress: (listener: (progress: { phase: 'downloading' | 'extracting' | 'installing'; receivedBytes?: number; totalBytes?: number; percent?: number }) => void) => {
       const handler = (_event: unknown, progress: { phase: 'downloading' | 'extracting' | 'installing'; receivedBytes?: number; totalBytes?: number; percent?: number }) => {
         listener(progress);
@@ -90,11 +160,24 @@ contextBridge.exposeInMainWorld('ztermMac', {
   fileHub: {
     selectFiles: () => ipcRenderer.invoke('zterm:file-hub:select-files'),
     list: () => ipcRenderer.invoke('zterm:file-hub:list'),
-    put: (payload: { filePath: string; targets?: string[]; route?: 'auto' | 'direct' | 't2s'; message?: string; agent?: string }) =>
+    put: (payload: { filePath: string; targets?: string[]; route?: 'auto' | 'direct' | 'hub' | 't2s'; device?: string; message?: string; agent?: string }) =>
       ipcRenderer.invoke('zterm:file-hub:put', payload),
     get: (payload: { itemId: string; outDir?: string }) =>
       ipcRenderer.invoke('zterm:file-hub:get', payload),
     rm: (payload: { itemId: string }) => ipcRenderer.invoke('zterm:file-hub:rm', payload),
+    storageList: () => ipcRenderer.invoke('zterm:file-hub:storage-list'),
+    storageRegister: (payload: {
+      device: string;
+      rootPath: string;
+      storageKind?: 'nas' | 'server' | 'custom';
+      shareDirName?: string;
+      localMountPath?: string;
+      label?: string;
+      setDefault?: boolean;
+    }) => ipcRenderer.invoke('zterm:file-hub:storage-register', payload),
+    configGet: () => ipcRenderer.invoke('zterm:file-hub:config-get'),
+    configSet: (payload: { deviceId?: string; rootPath?: string; shareDirName?: string; localMountRoot?: string }) =>
+      ipcRenderer.invoke('zterm:file-hub:config-set', payload),
   },
   clipboardHub: {
     list: () => ipcRenderer.invoke('zterm:clipboard-hub:list'),

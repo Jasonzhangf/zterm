@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
 import {
   applyWorkspaceUiShellEvent,
@@ -7,6 +7,7 @@ import {
   REMOTE_WINDOW_QUALITY_PRESETS,
   type DiagnosticsUploadResult,
   type FourLayerDiagnosticsReport,
+  type RemoteWindowKeyboardMode,
   type RemoteWindowQualityPreset,
   type RemoteWindowResolutionMode,
   type WorkspaceUiShellMemory,
@@ -22,6 +23,7 @@ import {
   sendMacDiagnosticsToServer,
 } from './MacNetworkDiagnostics';
 import { MinimalIcon } from '../../components/MinimalIcon';
+import { computeRightRailPopoverFrame } from './mac-remote-window-stage-helpers';
 
 export interface MacRailAnchorRect {
   top: number;
@@ -31,7 +33,12 @@ export interface MacRailAnchorRect {
 
 export interface MacRemoteRightUtilityRailProps {
   cornerLayout?: boolean;
+  activeSourceLabel?: string;
+  topLeftExtra?: ReactNode;
+  bottomRightExtra?: ReactNode;
   micActive: boolean;
+  keyboardMode?: RemoteWindowKeyboardMode;
+  onToggleKeyboardMode?: () => void;
   appsMenuOpen?: boolean;
   selectedAppCount?: number;
   netStatsOpen: boolean;
@@ -40,6 +47,7 @@ export interface MacRemoteRightUtilityRailProps {
   resolutionMode?: RemoteWindowResolutionMode;
   maxBitrateBps: number | null;
   maxFrameRateFps: number;
+  gameMode?: boolean;
   routePolicy: MacRemoteWindowRoutePolicy;
   railAnchorRect: MacRailAnchorRect | null;
   onRailAnchorRectChange: (rect: MacRailAnchorRect | null) => void;
@@ -57,6 +65,7 @@ export interface MacRemoteRightUtilityRailProps {
     keyframeIntervalSec?: number | null;
     preferredCodec?: MacRemoteWindowCodecOption | null;
     maxFrameRateFps?: MacRemoteWindowFpsOption;
+    gameMode?: boolean;
     routePolicy?: MacRemoteWindowRoutePolicy;
   }) => void;
   onSelectRoutePolicy: (policy: MacRemoteWindowRoutePolicy) => void;
@@ -64,7 +73,12 @@ export interface MacRemoteRightUtilityRailProps {
 
 export function MacRemoteRightUtilityRail({
   cornerLayout = false,
+  activeSourceLabel,
+  topLeftExtra,
+  bottomRightExtra,
   micActive,
+  keyboardMode = 'auto',
+  onToggleKeyboardMode,
   appsMenuOpen = false,
   selectedAppCount = 0,
   netStatsOpen,
@@ -73,6 +87,7 @@ export function MacRemoteRightUtilityRail({
   resolutionMode = 'native',
   maxBitrateBps,
   maxFrameRateFps,
+  gameMode = false,
   routePolicy,
   railAnchorRect,
   onRailAnchorRectChange,
@@ -143,20 +158,711 @@ export function MacRemoteRightUtilityRail({
       }
       closeRailPanel();
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        closeRailPanel();
+      }
+    };
     window.addEventListener('pointerdown', onPointerDownOutside, true);
-    return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDownOutside, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
   }, [railPanelMemory.activePanel]);
+
+  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
+  const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const qualityMenuFrame = qualityMenuOpen && railAnchorRect
+    ? computeRightRailPopoverFrame({
+        anchorRect: railAnchorRect,
+        preferredWidth: 248,
+        estimatedHeight: 270,
+        viewportWidth,
+        viewportHeight,
+      })
+    : null;
+  const routeMenuFrame = routeMenuOpen && railAnchorRect
+    ? computeRightRailPopoverFrame({
+        anchorRect: railAnchorRect,
+        preferredWidth: 204,
+        estimatedHeight: 150,
+        viewportWidth,
+        viewportHeight,
+      })
+    : null;
+  const linkTestFrame = linkTestOpen && railAnchorRect
+    ? computeRightRailPopoverFrame({
+        anchorRect: railAnchorRect,
+        preferredWidth: 380,
+        estimatedHeight: 540,
+        viewportWidth,
+        viewportHeight,
+      })
+    : null;
+
+  if (cornerLayout) {
+    const sourceText =
+      activeSourceLabel?.trim()
+      || (selectedAppCount >= 2 ? `拼图·${selectedAppCount}` : selectedAppCount === 1 ? '单应用' : '目标');
+    return (
+      <aside
+        className="mac-remote-right-rail"
+        data-testid="mac-remote-right-utility-rail"
+        onPointerDown={(e) => e.stopPropagation()}
+        onWheelCapture={(e) => e.stopPropagation()}
+        style={{
+          position: 'static',
+          width: 0,
+          height: 0,
+          padding: 0,
+          border: 0,
+          overflow: 'visible',
+          background: 'var(--shell-panelSurface)',
+          color: 'var(--shell-panelText)',
+          userSelect: 'none',
+        }}
+      >
+        {/* Top-Left Corner: Source Switcher (源切 / 目标) + inline multi-window chips */}
+        <div
+          className="mac-remote-stage-corner mac-remote-stage-corner--top-left"
+          data-testid="mac-stream-corner-top-left"
+          data-expand-direction="down"
+          role="group"
+          aria-label="源切"
+        >
+          {onToggleAppsMenu ? (
+            <button
+              type="button"
+              className="mac-secondary-button mac-remote-stage-corner-entry"
+              data-testid="mac-rail-apps-mode"
+              aria-label="目标"
+              aria-expanded={appsMenuOpen}
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
+                closeRailPanel();
+                onToggleAppsMenu();
+              }}
+              title="快速切换远端服务器、显示器或应用窗口"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                maxWidth: 210,
+                background: appsMenuOpen ? 'var(--shell-panelActive)' : undefined,
+                color: appsMenuOpen ? 'var(--shell-panelActiveText)' : undefined,
+              }}
+            >
+              <MinimalIcon name="display" size={13} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {sourceText}
+              </span>
+              <span aria-hidden="true" style={{ fontSize: 9, opacity: 0.75 }}>▾</span>
+            </button>
+          ) : null}
+          {topLeftExtra}
+        </div>
+
+        {/* Bottom-Left Corner: Link, Quality, Route & 4-Layer Diagnostics (链路) */}
+        <div
+          className="mac-remote-stage-corner mac-remote-stage-corner--bottom-left"
+          data-testid="mac-stream-corner-bottom-left"
+          data-expand-direction="up"
+          role="group"
+          aria-label="链路"
+        >
+          <div className="mac-corner-micro-capsule">
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-rail-net-stats"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
+                closeRailPanel();
+                onToggleNetStats();
+              }}
+              title="实时网络状态与网卡切换"
+              style={{
+                background: netStatsOpen ? 'var(--shell-panelActive)' : undefined,
+                color: netStatsOpen ? 'var(--shell-panelActiveText)' : undefined,
+              }}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: 999,
+                  background:
+                    netStatsRttMs == null
+                      ? '#64748b'
+                      : netStatsRttMs <= 45
+                        ? '#22c55e'
+                        : netStatsRttMs <= 120
+                          ? '#f59e0b'
+                          : '#ef4444',
+                }}
+              />
+              <span>{netStatsRttMs != null ? `${netStatsRttMs}ms` : '网络'}</span>
+            </button>
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-rail-quality-preset"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
+                onDismissOuterMenus();
+                toggleRailPanel('QUALITY_MENU');
+              }}
+              title="画质模式与帧率调节"
+              style={{
+                background: qualityMenuOpen ? 'var(--shell-panelActive)' : undefined,
+                color: qualityMenuOpen ? 'var(--shell-panelActiveText)' : undefined,
+              }}
+            >
+              <span>{REMOTE_WINDOW_QUALITY_PRESETS[qualityPreset].label.slice(0, 4)}</span>
+            </button>
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-rail-route-policy"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
+                onDismissOuterMenus();
+                toggleRailPanel('ROUTE_MENU');
+              }}
+              title="网络路由策略（自动 / 仅直连 / 仅中继）"
+              style={{
+                background: routeMenuOpen ? 'var(--shell-panelActive)' : undefined,
+                color: routeMenuOpen ? 'var(--shell-panelActiveText)' : undefined,
+              }}
+            >
+              <span>
+                {routePolicy === 'direct-only' ? '仅直连' : routePolicy === 'relay-only' ? '仅中继' : '自动'}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-rail-link-test"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
+                onDismissOuterMenus();
+                toggleRailPanel('DIAGNOSTICS');
+              }}
+              title="分层次四层链路诊断"
+              style={{
+                background: linkTestOpen ? 'var(--shell-panelActive)' : undefined,
+                color: linkTestOpen ? 'var(--shell-panelActiveText)' : undefined,
+              }}
+            >
+              <span>诊断</span>
+            </button>
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-rail-control-center"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
+                closeRailPanel();
+                onToggleControlCenter();
+              }}
+              title="画质、音频与高级控制中心"
+            >
+              <MinimalIcon name="settings" size={12} />
+            </button>
+          </div>
+        </div>
+
+        {/* Bottom-Right Corner: Input Mode, Voice Mic, Fast File Transfer & Relayout (输入与快传) */}
+        <div
+          className="mac-remote-stage-corner mac-remote-stage-corner--bottom-right"
+          data-testid="mac-stream-corner-bottom-right"
+          data-expand-direction="up"
+          role="group"
+          aria-label="输入与快传"
+        >
+          <div className="mac-corner-micro-capsule">
+            {onToggleKeyboardMode ? (
+              <button
+                type="button"
+                className="mac-secondary-button"
+                data-testid="mac-keyboard-mode-toggle"
+                onClick={onToggleKeyboardMode}
+                title={keyboardMode === 'hardware' ? '当前：硬件键码直通（适配虚拟机）' : '当前：自动识别（普通应用支持输入法）'}
+                style={{
+                  background: keyboardMode === 'hardware' ? 'var(--shell-panelActive)' : undefined,
+                  color: keyboardMode === 'hardware' ? 'var(--shell-panelActiveText)' : undefined,
+                }}
+              >
+                <span>{keyboardMode === 'hardware' ? '键码:直通' : '键码:自动'}</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="mac-secondary-button"
+              aria-label="语音虚拟麦克风"
+              aria-pressed={micActive}
+              onClick={onToggleMic}
+              title="语音虚拟麦克风"
+              style={{
+                background: micActive ? 'var(--shell-panelActive)' : undefined,
+                color: micActive ? 'var(--shell-panelActiveText)' : undefined,
+              }}
+            >
+              <MinimalIcon name="mic" size={12} />
+              {micActive ? <span>开</span> : null}
+            </button>
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-rail-file-transfer"
+              onClick={onOpenFileTransfer}
+              title="统一双向文件快传与浏览"
+            >
+              <MinimalIcon name="file-transfer" size={12} />
+              <span>快传</span>
+            </button>
+            {onStageRelayout ? (
+              <button
+                type="button"
+                className="mac-secondary-button"
+                data-testid="mac-rail-stage-relayout"
+                onClick={() => {
+                  onStageRelayout();
+                  setRelayoutFeedback(true);
+                  window.setTimeout(() => setRelayoutFeedback(false), 1500);
+                }}
+                title="一键按优先级与 10:12 比例重排远端桌面所有应用窗口"
+                style={{
+                  background: relayoutFeedback ? 'var(--shell-panelActive)' : undefined,
+                  color: relayoutFeedback ? 'var(--shell-panelActiveText)' : undefined,
+                }}
+              >
+                <span>{relayoutFeedback ? '✓' : '⊞'}</span>
+              </button>
+            ) : null}
+            {bottomRightExtra}
+          </div>
+        </div>
+
+      {qualityMenuFrame ? (
+        <div
+          data-testid="mac-rail-quality-menu"
+          style={{
+            position: 'fixed',
+            left: qualityMenuFrame.left,
+            top: qualityMenuFrame.top,
+            width: qualityMenuFrame.width,
+            maxHeight: qualityMenuFrame.maxHeight,
+            overflowY: 'auto',
+            background: 'var(--shell-panelSurface)',
+            color: 'var(--shell-panelText)',
+            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
+            borderRadius: 10,
+            padding: 10,
+            zIndex: 1380,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            boxShadow: '0 14px 36px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
+          }}
+        >
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', fontWeight: 600 }}>画质模式</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {(Object.keys(REMOTE_WINDOW_QUALITY_PRESETS) as RemoteWindowQualityPreset[]).map((presetKey) => {
+              const active = qualityPreset === presetKey;
+              return (
+                <button
+                  key={presetKey}
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid={`mac-rail-quality-option-${presetKey}`}
+                  onClick={() => {
+                    onUpdateVideoOptions({
+                      qualityPreset: presetKey,
+                      maxBitrateBps: null,
+                      keyframeIntervalSec: null,
+                      preferredCodec: null,
+                      maxFrameRateFps: REMOTE_WINDOW_QUALITY_PRESETS[presetKey].targetFps as MacRemoteWindowFpsOption,
+                    });
+                  }}
+                  style={{
+                    fontSize: 11,
+                    padding: '4px 8px',
+                    borderRadius: 6,
+                    background: active ? 'var(--shell-panelActive)' : undefined,
+                    color: active ? 'var(--shell-panelActiveText)' : undefined,
+                    borderColor: active ? 'currentColor' : undefined,
+                  }}
+                >
+                  {REMOTE_WINDOW_QUALITY_PRESETS[presetKey].label}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', fontWeight: 600, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 6 }}>分辨率锁定</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {([
+              ['native', '原生'],
+              ['2160p', '4K'],
+              ['1080p', '1080P'],
+              ['720p', '720P'],
+              ['half', '1/2'],
+            ] as const).map(([mode, label]) => {
+              const active = resolutionMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid={`mac-rail-resolution-option-${mode}`}
+                  onClick={() => onUpdateVideoOptions({ resolutionMode: mode })}
+                  style={{
+                    fontSize: 11,
+                    padding: '3px 7px',
+                    borderRadius: 6,
+                    background: active ? 'var(--shell-panelActive)' : undefined,
+                    color: active ? 'var(--shell-panelActiveText)' : undefined,
+                    borderColor: active ? 'currentColor' : undefined,
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', fontWeight: 600, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 6 }}>码率上限</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {([
+              [0, '预设'],
+              [4_000_000, '4M'],
+              [6_000_000, '6M'],
+              [10_000_000, '10M'],
+              [16_000_000, '16M'],
+              [22_000_000, '22M'],
+              [30_000_000, '30M'],
+              [45_000_000, '45M'],
+            ] as const).map(([bps, label]) => {
+              const active = (maxBitrateBps ?? 0) === bps;
+              return (
+                <button
+                  key={bps}
+                  type="button"
+                  className="mac-secondary-button"
+                  onClick={() => onUpdateVideoOptions({ maxBitrateBps: bps > 0 ? bps : null })}
+                  style={{
+                    fontSize: 11,
+                    padding: '3px 7px',
+                    borderRadius: 6,
+                    background: active ? 'var(--shell-panelActive)' : undefined,
+                    color: active ? 'var(--shell-panelActiveText)' : undefined,
+                    borderColor: active ? 'currentColor' : undefined,
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', fontWeight: 600, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 6 }}>帧率 (FPS)</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {([15, 24, 30, 60, 90, 120] as const).map((fps) => {
+              const active = maxFrameRateFps === fps;
+              return (
+                <button
+                  key={fps}
+                  type="button"
+                  className="mac-secondary-button"
+                  onClick={() => onUpdateVideoOptions({ maxFrameRateFps: fps })}
+                  style={{
+                    fontSize: 11,
+                    padding: '3px 8px',
+                    borderRadius: 6,
+                    background: active ? 'var(--shell-panelActive)' : undefined,
+                    color: active ? 'var(--shell-panelActiveText)' : undefined,
+                    borderColor: active ? 'currentColor' : undefined,
+                  }}
+                >
+                  {fps} fps
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', fontWeight: 600, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 6 }}>游戏模式（高帧低延迟 + 蓝牙手柄）</div>
+          <button
+            type="button"
+            className="mac-secondary-button"
+            data-testid="mac-rail-game-mode-toggle"
+            onClick={() => {
+              const next = !gameMode;
+              onUpdateVideoOptions({
+                gameMode: next,
+                maxFrameRateFps: next ? 144 : 30,
+              });
+            }}
+            style={{
+              fontSize: 11,
+              padding: '4px 8px',
+              borderRadius: 6,
+              background: gameMode ? 'var(--shell-panelActive)' : undefined,
+              color: gameMode ? 'var(--shell-panelActiveText)' : undefined,
+              borderColor: gameMode ? 'currentColor' : undefined,
+            }}
+          >
+            {gameMode ? '已开启（自适应 ≤144Hz + 硬件键码 + 手柄）' : '开启游戏模式'}
+          </button>
+        </div>
+      ) : null}
+
+      {routeMenuFrame ? (
+        <div
+          data-testid="mac-rail-route-menu"
+          style={{
+            position: 'fixed',
+            left: routeMenuFrame.left,
+            top: routeMenuFrame.top,
+            width: routeMenuFrame.width,
+            maxHeight: routeMenuFrame.maxHeight,
+            overflowY: 'auto',
+            background: 'var(--shell-panelSurface)',
+            color: 'var(--shell-panelText)',
+            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
+            borderRadius: 10,
+            padding: 8,
+            zIndex: 1380,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+            boxShadow: '0 14px 36px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
+          }}
+        >
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', padding: '2px 4px', fontWeight: 600 }}>网络模式切换</div>
+          {([
+            ['auto', 'globe', '自动（直连优先）'],
+            ['direct-only', 'bolt', '仅直连（LAN/Tailscale）'],
+            ['relay-only', 'relay', '仅 Relay 中继'],
+          ] as const).map(([policy, iconName, label]) => (
+            <button
+              key={policy}
+              type="button"
+              className="mac-secondary-button"
+              data-testid={`mac-rail-route-option-${policy}`}
+              onClick={() => {
+                closeRailPanel();
+                onSelectRoutePolicy(policy);
+              }}
+              style={{
+                textAlign: 'left',
+                fontSize: 11,
+                padding: '6px 8px',
+                borderRadius: 6,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                background: routePolicy === policy ? 'var(--shell-panelActive)' : undefined,
+                color: routePolicy === policy ? 'var(--shell-panelActiveText)' : undefined,
+                borderColor: routePolicy === policy ? 'currentColor' : undefined,
+              }}
+            >
+              <MinimalIcon name={iconName} size={13} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {linkTestFrame ? (
+        <div
+          data-testid="mac-rail-link-test-panel"
+          style={{
+            position: 'fixed',
+            left: linkTestFrame.left,
+            top: linkTestFrame.top,
+            width: linkTestFrame.width,
+            maxHeight: linkTestFrame.maxHeight,
+            overflowY: 'auto',
+            background: 'var(--shell-panelSurface)',
+            color: 'var(--shell-panelText)',
+            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
+            borderRadius: 12,
+            padding: 12,
+            zIndex: 1390,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            boxShadow: '0 16px 40px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <strong style={{ fontSize: 12, color: 'var(--shell-panelText)' }}>分层次链路测试</strong>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                data-testid="mac-rail-link-test-run"
+                className="mac-secondary-button"
+                disabled={linkTestRunning}
+                onClick={() => void handleRunLinkTest()}
+                style={{ fontSize: 11, padding: '3px 8px' }}
+              >
+                {linkTestRunning ? '测试中...' : '运行 4 层测试'}
+              </button>
+              <button
+                type="button"
+                data-testid="mac-rail-link-test-upload"
+                className="mac-secondary-button"
+                disabled={!linkTestReport || linkTestUploading}
+                onClick={() => void handleUploadLinkTest()}
+                style={{ fontSize: 11, padding: '3px 8px' }}
+              >
+                {linkTestUploading ? '发送中...' : '发送到服务器'}
+              </button>
+            </div>
+          </div>
+          <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)' }}>
+            1. DNS 解析 → 2. 服务器连接 → 3. 网络通道 → 4. 上层逻辑
+          </div>
+          {linkTestUploadResult ? (
+            <div
+              data-testid="mac-rail-link-test-upload-status"
+              style={{
+                fontSize: 11,
+                color: linkTestUploadResult.ok ? '#86efac' : '#fca5a5',
+              }}
+            >
+              {linkTestUploadResult.ok
+                ? `已发送到服务器（${linkTestUploadResult.id ?? 'ok'}）`
+                : `发送失败：${linkTestUploadResult.error ?? '未知错误'}`}
+            </div>
+          ) : null}
+          {linkTestReport ? (
+            <div data-testid="mac-rail-link-test-layers" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {linkTestReport.topology ? (
+                <div
+                  data-testid="mac-rail-link-test-topology"
+                  style={{
+                    padding: '8px 9px',
+                    borderRadius: 8,
+                    background: 'var(--shell-panelBg)',
+                    border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, fontWeight: 600, color: 'var(--shell-panelText)' }}>
+                    <span>三方拓扑与多路状态</span>
+                    <span style={{ fontSize: 10, color: 'var(--shell-panelMuted)' }}>
+                      {linkTestReport.topology.clientNode.publicIpv4 ? `出口 ${linkTestReport.topology.clientNode.publicIpv4}` : ''}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, fontSize: 10 }}>
+                    <span style={{ padding: '2px 6px', borderRadius: 6, background: 'var(--shell-panelActive)', color: 'var(--shell-panelActiveText)', fontWeight: 600 }}>
+                      {linkTestReport.topology.clientNode.label}
+                    </span>
+                    <span style={{ color: linkTestReport.topology.relayNode.reachable ? '#16a34a' : '#dc2626', fontWeight: 600 }}>
+                      ─{linkTestReport.topology.relayNode.reachable ? `${linkTestReport.topology.relayNode.rttMs ?? '--'}ms` : '不通'}→
+                    </span>
+                    <span style={{ padding: '2px 6px', borderRadius: 6, background: linkTestReport.topology.relayNode.reachable ? 'color-mix(in srgb, #16a34a 16%, transparent)' : 'color-mix(in srgb, #dc2626 16%, transparent)', color: linkTestReport.topology.relayNode.reachable ? '#15803d' : '#b91c1c', fontWeight: 600 }}>
+                      Relay
+                    </span>
+                    <span style={{ color: linkTestReport.topology.daemonNode.relayOnline === true ? '#16a34a' : linkTestReport.topology.daemonNode.relayOnline === false ? '#dc2626' : 'var(--shell-panelMuted)', fontWeight: 600 }}>
+                      ─{linkTestReport.topology.daemonNode.relayOnline === true ? '在线' : linkTestReport.topology.daemonNode.relayOnline === false ? '离线' : '未知'}→
+                    </span>
+                    <span style={{ padding: '2px 6px', borderRadius: 6, background: 'color-mix(in srgb, var(--shell-panelMuted) 18%, transparent)', color: 'var(--shell-panelText)', fontWeight: 600, maxWidth: 100, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {linkTestReport.topology.daemonNode.label}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', lineHeight: 1.45 }}>
+                    {linkTestReport.topology.relationshipSummary}
+                  </div>
+                  {([
+                    { seg: 'client-to-daemon', title: '本机 ↔ 目标 Daemon 通道' },
+                    { seg: 'relay-to-daemon', title: 'Relay ↔ 目标 Daemon 状态' },
+                    { seg: 'client-to-relay', title: '本机 ↔ Relay 服务器通道' },
+                  ] as const).map(({ seg, title }) => {
+                    const segLinks = linkTestReport.topology!.links.filter((l) => l.segment === seg);
+                    if (segLinks.length === 0) return null;
+                    return (
+                      <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: 2, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 4 }}>
+                        <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>{title}</div>
+                        {segLinks.map((lnk) => (
+                          <div key={lnk.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 10 }}>
+                            <span style={{ color: lnk.reachable ? '#16a34a' : '#dc2626', flexShrink: 0, fontWeight: 600 }}>
+                              {lnk.reachable ? '通' : '不通'} · {lnk.label}
+                              {lnk.active ? ' [当前]' : ''}
+                            </span>
+                            <span style={{ color: 'var(--shell-panelText)', textAlign: 'right', opacity: 0.85 }}>
+                              {lnk.endpoint}{lnk.rttMs !== null ? ` · ${lnk.rttMs}ms` : ''}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {linkTestReport.layers.map((layer) => (
+                <div
+                  key={layer.layer}
+                  style={{
+                    padding: '6px 8px',
+                    borderRadius: 8,
+                    background: 'var(--shell-panelBg)',
+                    border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 3,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 600 }}>
+                    <span>{layer.title}</span>
+                    <span style={{ color: layer.status === 'pass' ? '#86efac' : layer.status === 'fail' ? '#fca5a5' : '#fbbf24' }}>
+                      {layer.passedCount}/{layer.totalCount}
+                    </span>
+                  </div>
+                  {layer.checks.map((check) => (
+                    <div key={check.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 10 }}>
+                      <span style={{ color: check.ok ? '#86efac' : check.status === 'fail' ? '#fca5a5' : '#fbbf24', flexShrink: 0 }}>
+                        {check.ok ? '✓' : check.status === 'fail' ? '✗' : '!'} {check.label}
+                      </span>
+                      <span style={{ opacity: 0.85, textAlign: 'right', wordBreak: 'break-word' }}>
+                        {check.detail}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', padding: '6px 0' }}>
+              点击「运行 4 层测试」开始逐层排查当前链路。
+            </div>
+          )}
+        </div>
+      ) : null}
+      </aside>
+    );
+  }
 
   return (
     <aside
+      className="mac-remote-right-rail"
       data-testid="mac-remote-right-utility-rail"
       onPointerDown={(e) => e.stopPropagation()}
+      onWheelCapture={(e) => e.stopPropagation()}
       style={{
         width: cornerLayout ? '100%' : 68,
         flexShrink: cornerLayout ? 1 : 0,
-        borderLeft: cornerLayout ? 0 : '1px solid rgba(255,255,255,0.1)',
-        background: cornerLayout ? 'transparent' : 'rgba(11, 15, 25, 0.92)',
-        color: cornerLayout ? 'var(--shell-panelText)' : undefined,
+        borderLeft: cornerLayout ? 0 : '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
+        background: cornerLayout ? 'transparent' : 'var(--shell-panelSurface)',
+        color: 'var(--shell-panelText)',
         display: 'flex',
         flexDirection: cornerLayout ? 'row' : 'column',
         alignItems: cornerLayout ? 'flex-start' : 'center',
@@ -167,26 +873,32 @@ export function MacRemoteRightUtilityRail({
         userSelect: 'none',
       }}
     >
-      {!cornerLayout ? <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>文件</div> : null}
-      {!cornerLayout ? <button
-        type="button"
-        className="mac-secondary-button"
-        data-testid="mac-rail-file-transfer"
-        onClick={onOpenFileTransfer}
-        title="统一文件传输窗口（上方远端 / 下方本地 / 双向断点续传）"
-        style={{ width: 58, padding: '8px 2px', fontSize: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, borderRadius: 8 }}
-      >
-        <MinimalIcon name="file-transfer" size={16} />
-        <span>文件传输</span>
-      </button> : null}
+      {!cornerLayout ? (
+        <>
+          <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', fontWeight: 700, letterSpacing: 0.5 }}>文件</div>
+          <button
+            type="button"
+            className="mac-secondary-button"
+            data-testid="mac-rail-file-transfer"
+            onClick={onOpenFileTransfer}
+            title="统一文件传输窗口（上方远端 / 下方本地 / 双向断点续传）"
+            style={{ width: 58, padding: '8px 2px', fontSize: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, borderRadius: 8 }}
+          >
+            <MinimalIcon name="file-transfer" size={16} />
+            <span>文件传输</span>
+          </button>
 
-      <div style={{ width: '80%', height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 0' }} />
-      <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>视图</div>
+          <div style={{ width: '80%', height: 1, background: 'color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', margin: '2px 0' }} />
+          <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', fontWeight: 700, letterSpacing: 0.5 }}>视图</div>
+        </>
+      ) : null}
       {!cornerLayout && onToggleAppsMenu ? (
         <button
           type="button"
           className="mac-secondary-button"
           data-testid="mac-rail-apps-mode"
+          aria-label="目标"
+          aria-expanded={appsMenuOpen}
           onClick={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
             onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
@@ -203,9 +915,9 @@ export function MacRemoteRightUtilityRail({
             alignItems: 'center',
             gap: 3,
             borderRadius: 8,
-            background: appsMenuOpen || selectedAppCount > 0 ? 'rgba(56, 189, 248, 0.14)' : undefined,
-            color: appsMenuOpen || selectedAppCount > 0 ? '#7dd3fc' : undefined,
-            borderColor: appsMenuOpen || selectedAppCount > 0 ? 'rgba(56, 189, 248, 0.45)' : undefined,
+            background: appsMenuOpen || selectedAppCount > 0 ? 'var(--shell-panelActive)' : undefined,
+            color: appsMenuOpen || selectedAppCount > 0 ? 'var(--shell-panelActiveText)' : undefined,
+            borderColor: appsMenuOpen || selectedAppCount > 0 ? 'currentColor' : undefined,
           }}
         >
           <MinimalIcon name="display" size={15} />
@@ -232,9 +944,9 @@ export function MacRemoteRightUtilityRail({
             alignItems: 'center',
             gap: 3,
             borderRadius: 8,
-            background: relayoutFeedback ? 'rgba(34, 197, 94, 0.16)' : undefined,
-            color: relayoutFeedback ? '#86efac' : undefined,
-            borderColor: relayoutFeedback ? 'rgba(34, 197, 94, 0.45)' : undefined,
+            background: relayoutFeedback ? 'var(--shell-panelActive)' : undefined,
+            color: relayoutFeedback ? 'var(--shell-panelActiveText)' : undefined,
+            borderColor: relayoutFeedback ? 'currentColor' : undefined,
           }}
         >
           <span style={{ fontSize: 14, lineHeight: 1 }}>⊞</span>
@@ -242,11 +954,17 @@ export function MacRemoteRightUtilityRail({
         </button>
       ) : null}
 
-      <div style={{ width: '80%', height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 0' }} />
-      <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>快捷区</div>
+      {!cornerLayout ? (
+        <>
+          <div style={{ width: '80%', height: 1, background: 'color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', margin: '2px 0' }} />
+          <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', fontWeight: 700, letterSpacing: 0.5 }}>快捷区</div>
+        </>
+      ) : null}
       {!cornerLayout ? <button
         type="button"
         className="mac-secondary-button"
+        aria-label="语音虚拟麦克风"
+        aria-pressed={micActive}
         onClick={onToggleMic}
         title="语音虚拟麦克风"
         style={{
@@ -258,9 +976,9 @@ export function MacRemoteRightUtilityRail({
           alignItems: 'center',
           gap: 3,
           borderRadius: 8,
-          background: micActive ? 'rgba(244, 63, 94, 0.08)' : undefined,
-          color: micActive ? '#fda4af' : undefined,
-          borderColor: micActive ? 'rgba(244, 63, 94, 0.42)' : undefined,
+          background: micActive ? 'var(--shell-panelActive)' : undefined,
+          color: micActive ? 'var(--shell-panelActiveText)' : undefined,
+          borderColor: micActive ? 'currentColor' : undefined,
         }}
       >
         <MinimalIcon name="mic" size={15} />
@@ -286,9 +1004,9 @@ export function MacRemoteRightUtilityRail({
           alignItems: 'center',
           gap: 3,
           borderRadius: 8,
-          background: netStatsOpen ? 'rgba(226, 232, 240, 0.09)' : undefined,
-          color: netStatsOpen ? '#f1f5f9' : undefined,
-          borderColor: netStatsOpen ? 'rgba(226, 232, 240, 0.34)' : undefined,
+          background: netStatsOpen ? 'var(--shell-panelActive)' : undefined,
+          color: netStatsOpen ? 'var(--shell-panelActiveText)' : undefined,
+          borderColor: netStatsOpen ? 'currentColor' : undefined,
         }}
       >
         <MinimalIcon name="network" size={15} />
@@ -314,34 +1032,37 @@ export function MacRemoteRightUtilityRail({
           alignItems: 'center',
           gap: 3,
           borderRadius: 8,
-          background: qualityMenuOpen ? 'rgba(226, 232, 240, 0.09)' : undefined,
-          color: qualityMenuOpen ? '#f1f5f9' : undefined,
-          borderColor: qualityMenuOpen ? 'rgba(226, 232, 240, 0.34)' : undefined,
+          background: qualityMenuOpen ? 'var(--shell-panelActive)' : undefined,
+          color: qualityMenuOpen ? 'var(--shell-panelActiveText)' : undefined,
+          borderColor: qualityMenuOpen ? 'currentColor' : undefined,
         }}
       >
-        <MinimalIcon name="display" size={15} />
+        <MinimalIcon name="bolt" size={15} />
         <span>{REMOTE_WINDOW_QUALITY_PRESETS[qualityPreset].label.slice(0, 4)}</span>
       </button>
-      {qualityMenuOpen && railAnchorRect ? (
+      {qualityMenuFrame ? (
         <div
           data-testid="mac-rail-quality-menu"
           style={{
             position: 'fixed',
-            right: Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8),
-            top: Math.max(12, Math.min(railAnchorRect.top - 40, (typeof window !== 'undefined' ? window.innerHeight : 800) - 270)),
-            width: 240,
-            background: 'rgba(15, 23, 36, 0.98)',
-            border: '1px solid rgba(255,255,255,0.16)',
+            left: qualityMenuFrame.left,
+            top: qualityMenuFrame.top,
+            width: qualityMenuFrame.width,
+            maxHeight: qualityMenuFrame.maxHeight,
+            overflowY: 'auto',
+            background: 'var(--shell-panelSurface)',
+            color: 'var(--shell-panelText)',
+            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
             borderRadius: 10,
             padding: 10,
             zIndex: 1380,
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
-            boxShadow: '0 14px 36px rgba(0,0,0,0.55)',
+            boxShadow: '0 14px 36px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
           }}
         >
-          <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600 }}>画质模式</div>
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', fontWeight: 600 }}>画质模式</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
             {(Object.keys(REMOTE_WINDOW_QUALITY_PRESETS) as RemoteWindowQualityPreset[]).map((presetKey) => {
               const active = qualityPreset === presetKey;
@@ -364,9 +1085,9 @@ export function MacRemoteRightUtilityRail({
                     fontSize: 11,
                     padding: '4px 8px',
                     borderRadius: 6,
-                    background: active ? 'rgba(226, 232, 240, 0.09)' : undefined,
-                    color: active ? '#f1f5f9' : undefined,
-                    borderColor: active ? 'rgba(226, 232, 240, 0.34)' : undefined,
+                    background: active ? 'var(--shell-panelActive)' : undefined,
+                    color: active ? 'var(--shell-panelActiveText)' : undefined,
+                    borderColor: active ? 'currentColor' : undefined,
                   }}
                 >
                   {REMOTE_WINDOW_QUALITY_PRESETS[presetKey].label}
@@ -374,7 +1095,7 @@ export function MacRemoteRightUtilityRail({
               );
             })}
           </div>
-          <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 6 }}>分辨率锁定</div>
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', fontWeight: 600, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 6 }}>分辨率锁定</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
             {([
               ['native', '原生'],
@@ -395,9 +1116,9 @@ export function MacRemoteRightUtilityRail({
                     fontSize: 11,
                     padding: '3px 7px',
                     borderRadius: 6,
-                    background: active ? 'rgba(226, 232, 240, 0.09)' : undefined,
-                    color: active ? '#f1f5f9' : undefined,
-                    borderColor: active ? 'rgba(226, 232, 240, 0.34)' : undefined,
+                    background: active ? 'var(--shell-panelActive)' : undefined,
+                    color: active ? 'var(--shell-panelActiveText)' : undefined,
+                    borderColor: active ? 'currentColor' : undefined,
                   }}
                 >
                   {label}
@@ -405,7 +1126,7 @@ export function MacRemoteRightUtilityRail({
               );
             })}
           </div>
-          <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 6 }}>码率上限</div>
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', fontWeight: 600, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 6 }}>码率上限</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
             {([
               [0, '预设'],
@@ -415,6 +1136,7 @@ export function MacRemoteRightUtilityRail({
               [16_000_000, '16M'],
               [22_000_000, '22M'],
               [30_000_000, '30M'],
+              [45_000_000, '45M'],
             ] as const).map(([bps, label]) => {
               const active = (maxBitrateBps ?? 0) === bps;
               return (
@@ -427,9 +1149,9 @@ export function MacRemoteRightUtilityRail({
                     fontSize: 11,
                     padding: '3px 7px',
                     borderRadius: 6,
-                    background: active ? 'rgba(226, 232, 240, 0.09)' : undefined,
-                    color: active ? '#f1f5f9' : undefined,
-                    borderColor: active ? 'rgba(226, 232, 240, 0.34)' : undefined,
+                    background: active ? 'var(--shell-panelActive)' : undefined,
+                    color: active ? 'var(--shell-panelActiveText)' : undefined,
+                    borderColor: active ? 'currentColor' : undefined,
                   }}
                 >
                   {label}
@@ -437,9 +1159,9 @@ export function MacRemoteRightUtilityRail({
               );
             })}
           </div>
-          <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 6 }}>帧率 (FPS)</div>
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', fontWeight: 600, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 6 }}>帧率 (FPS)</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-            {([15, 24, 30, 60] as const).map((fps) => {
+            {([15, 24, 30, 60, 90, 120] as const).map((fps) => {
               const active = maxFrameRateFps === fps;
               return (
                 <button
@@ -451,9 +1173,9 @@ export function MacRemoteRightUtilityRail({
                     fontSize: 11,
                     padding: '3px 8px',
                     borderRadius: 6,
-                    background: active ? 'rgba(226, 232, 240, 0.09)' : undefined,
-                    color: active ? '#f1f5f9' : undefined,
-                    borderColor: active ? 'rgba(226, 232, 240, 0.34)' : undefined,
+                    background: active ? 'var(--shell-panelActive)' : undefined,
+                    color: active ? 'var(--shell-panelActiveText)' : undefined,
+                    borderColor: active ? 'currentColor' : undefined,
                   }}
                 >
                   {fps} fps
@@ -461,6 +1183,29 @@ export function MacRemoteRightUtilityRail({
               );
             })}
           </div>
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', fontWeight: 600, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 6 }}>游戏模式（高帧低延迟 + 蓝牙手柄）</div>
+          <button
+            type="button"
+            className="mac-secondary-button"
+            data-testid="mac-rail-game-mode-toggle"
+            onClick={() => {
+              const next = !gameMode;
+              onUpdateVideoOptions({
+                gameMode: next,
+                maxFrameRateFps: next ? 144 : 30,
+              });
+            }}
+            style={{
+              fontSize: 11,
+              padding: '4px 8px',
+              borderRadius: 6,
+              background: gameMode ? 'var(--shell-panelActive)' : undefined,
+              color: gameMode ? 'var(--shell-panelActiveText)' : undefined,
+              borderColor: gameMode ? 'currentColor' : undefined,
+            }}
+          >
+            {gameMode ? '已开启（自适应 ≤144Hz + 硬件键码 + 手柄）' : '开启游戏模式'}
+          </button>
         </div>
       ) : null}
       <button
@@ -483,9 +1228,9 @@ export function MacRemoteRightUtilityRail({
           alignItems: 'center',
           gap: 3,
           borderRadius: 8,
-          background: routeMenuOpen || routePolicy !== 'auto' ? 'rgba(226, 232, 240, 0.09)' : undefined,
-          color: routeMenuOpen || routePolicy !== 'auto' ? '#f1f5f9' : undefined,
-          borderColor: routeMenuOpen || routePolicy !== 'auto' ? 'rgba(226, 232, 240, 0.34)' : undefined,
+          background: routeMenuOpen || routePolicy !== 'auto' ? 'var(--shell-panelActive)' : undefined,
+          color: routeMenuOpen || routePolicy !== 'auto' ? 'var(--shell-panelActiveText)' : undefined,
+          borderColor: routeMenuOpen || routePolicy !== 'auto' ? 'currentColor' : undefined,
         }}
       >
         <MinimalIcon
@@ -496,26 +1241,29 @@ export function MacRemoteRightUtilityRail({
           {routePolicy === 'direct-only' ? '仅直连' : routePolicy === 'relay-only' ? '仅中继' : '自动'}
         </span>
       </button>
-      {routeMenuOpen && railAnchorRect ? (
+      {routeMenuFrame ? (
         <div
           data-testid="mac-rail-route-menu"
           style={{
             position: 'fixed',
-            right: Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8),
-            top: Math.max(12, Math.min(railAnchorRect.top, (typeof window !== 'undefined' ? window.innerHeight : 800) - 150)),
-            width: 192,
-            background: 'rgba(15, 23, 36, 0.98)',
-            border: '1px solid rgba(255,255,255,0.16)',
+            left: routeMenuFrame.left,
+            top: routeMenuFrame.top,
+            width: routeMenuFrame.width,
+            maxHeight: routeMenuFrame.maxHeight,
+            overflowY: 'auto',
+            background: 'var(--shell-panelSurface)',
+            color: 'var(--shell-panelText)',
+            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
             borderRadius: 10,
             padding: 8,
             zIndex: 1380,
             display: 'flex',
             flexDirection: 'column',
             gap: 4,
-            boxShadow: '0 14px 36px rgba(0,0,0,0.55)',
+            boxShadow: '0 14px 36px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
           }}
         >
-          <div style={{ fontSize: 11, color: '#94a3b8', padding: '2px 4px', fontWeight: 600 }}>网络模式切换</div>
+          <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', padding: '2px 4px', fontWeight: 600 }}>网络模式切换</div>
           {([
             ['auto', 'globe', '自动（直连优先）'],
             ['direct-only', 'bolt', '仅直连（LAN/Tailscale）'],
@@ -538,9 +1286,9 @@ export function MacRemoteRightUtilityRail({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
-                background: routePolicy === policy ? 'rgba(226, 232, 240, 0.09)' : undefined,
-                color: routePolicy === policy ? '#f1f5f9' : undefined,
-                borderColor: routePolicy === policy ? 'rgba(226, 232, 240, 0.34)' : undefined,
+                background: routePolicy === policy ? 'var(--shell-panelActive)' : undefined,
+                color: routePolicy === policy ? 'var(--shell-panelActiveText)' : undefined,
+                borderColor: routePolicy === policy ? 'currentColor' : undefined,
               }}
             >
               <MinimalIcon name={iconName} size={13} />
@@ -548,6 +1296,31 @@ export function MacRemoteRightUtilityRail({
             </button>
           ))}
         </div>
+      ) : null}
+      {onToggleKeyboardMode ? (
+        <button
+          type="button"
+          className="mac-secondary-button"
+          data-testid="mac-keyboard-mode-toggle"
+          onClick={onToggleKeyboardMode}
+          title={keyboardMode === 'hardware' ? '当前：硬件键码直通（适配虚拟机）' : '当前：自动识别（虚拟机自动直通，普通应用支持输入法）'}
+          style={{
+            width: 58,
+            padding: '6px 2px',
+            fontSize: 10,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 3,
+            borderRadius: 8,
+            background: keyboardMode === 'hardware' ? 'var(--shell-panelActive)' : undefined,
+            color: keyboardMode === 'hardware' ? 'var(--shell-panelActiveText)' : undefined,
+            borderColor: keyboardMode === 'hardware' ? 'currentColor' : undefined,
+          }}
+        >
+          <MinimalIcon name="keyboard" size={15} />
+          <span>{keyboardMode === 'hardware' ? '键码:直通' : '键码:自动'}</span>
+        </button>
       ) : null}
       <button
         type="button"
@@ -566,8 +1339,12 @@ export function MacRemoteRightUtilityRail({
         <span>控制中心</span>
       </button>
 
-      <div style={{ width: '80%', height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 0' }} />
-      <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>测试</div>
+      {!cornerLayout ? (
+        <>
+          <div style={{ width: '80%', height: 1, background: 'color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', margin: '2px 0' }} />
+          <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', fontWeight: 700, letterSpacing: 0.5 }}>测试</div>
+        </>
+      ) : null}
       <button
         type="button"
         className="mac-secondary-button"
@@ -588,37 +1365,38 @@ export function MacRemoteRightUtilityRail({
           alignItems: 'center',
           gap: 3,
           borderRadius: 8,
-          background: linkTestOpen ? 'rgba(56, 189, 248, 0.14)' : undefined,
-          color: linkTestOpen ? '#7dd3fc' : undefined,
-          borderColor: linkTestOpen ? 'rgba(56, 189, 248, 0.45)' : undefined,
+          background: linkTestOpen ? 'var(--shell-panelActive)' : undefined,
+          color: linkTestOpen ? 'var(--shell-panelActiveText)' : undefined,
+          borderColor: linkTestOpen ? 'currentColor' : undefined,
         }}
       >
         <MinimalIcon name="network" size={15} />
         <span>链路测试</span>
       </button>
-      {linkTestOpen && railAnchorRect ? (
+      {linkTestFrame ? (
         <div
           data-testid="mac-rail-link-test-panel"
           style={{
             position: 'fixed',
-            right: Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8),
-            top: Math.max(12, Math.min(railAnchorRect.top - 260, (typeof window !== 'undefined' ? window.innerHeight : 800) - 560)),
-            width: 380,
-            maxHeight: 540,
+            left: linkTestFrame.left,
+            top: linkTestFrame.top,
+            width: linkTestFrame.width,
+            maxHeight: linkTestFrame.maxHeight,
             overflowY: 'auto',
-            background: 'rgba(15, 23, 36, 0.98)',
-            border: '1px solid rgba(255,255,255,0.16)',
+            background: 'var(--shell-panelSurface)',
+            color: 'var(--shell-panelText)',
+            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
             borderRadius: 12,
             padding: 12,
             zIndex: 1390,
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
-            boxShadow: '0 16px 40px rgba(0,0,0,0.6)',
+            boxShadow: '0 16px 40px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <strong style={{ fontSize: 12, color: '#f1f5f9' }}>分层次链路测试</strong>
+            <strong style={{ fontSize: 12, color: 'var(--shell-panelText)' }}>分层次链路测试</strong>
             <div style={{ display: 'flex', gap: 6 }}>
               <button
                 type="button"
@@ -642,7 +1420,7 @@ export function MacRemoteRightUtilityRail({
               </button>
             </div>
           </div>
-          <div style={{ fontSize: 10, color: '#94a3b8' }}>
+          <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)' }}>
             1. DNS 解析 → 2. 服务器连接 → 3. 网络通道 → 4. 上层逻辑
           </div>
           {linkTestUploadResult ? (
@@ -666,37 +1444,37 @@ export function MacRemoteRightUtilityRail({
                   style={{
                     padding: '8px 9px',
                     borderRadius: 8,
-                    background: 'rgba(14, 30, 52, 0.85)',
-                    border: '1px solid rgba(56, 189, 248, 0.28)',
+                    background: 'var(--shell-panelBg)',
+                    border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 28%, transparent)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 6,
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, fontWeight: 600, color: '#e2e8f0' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, fontWeight: 600, color: 'var(--shell-panelText)' }}>
                     <span>三方拓扑与多路状态</span>
-                    <span style={{ fontSize: 10, color: '#94a3b8' }}>
+                    <span style={{ fontSize: 10, color: 'var(--shell-panelMuted)' }}>
                       {linkTestReport.topology.clientNode.publicIpv4 ? `出口 ${linkTestReport.topology.clientNode.publicIpv4}` : ''}
                     </span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, fontSize: 10 }}>
-                    <span style={{ padding: '2px 6px', borderRadius: 6, background: 'rgba(56,189,248,0.16)', color: '#bae6fd', fontWeight: 600 }}>
+                    <span style={{ padding: '2px 6px', borderRadius: 6, background: 'var(--shell-panelActive)', color: 'var(--shell-panelActiveText)', fontWeight: 600 }}>
                       {linkTestReport.topology.clientNode.label}
                     </span>
-                    <span style={{ color: linkTestReport.topology.relayNode.reachable ? '#86efac' : '#fca5a5' }}>
+                    <span style={{ color: linkTestReport.topology.relayNode.reachable ? '#16a34a' : '#dc2626', fontWeight: 600 }}>
                       ─{linkTestReport.topology.relayNode.reachable ? `${linkTestReport.topology.relayNode.rttMs ?? '--'}ms` : '不通'}→
                     </span>
-                    <span style={{ padding: '2px 6px', borderRadius: 6, background: linkTestReport.topology.relayNode.reachable ? 'rgba(34,197,94,0.16)' : 'rgba(239,68,68,0.16)', color: linkTestReport.topology.relayNode.reachable ? '#bbf7d0' : '#fecaca', fontWeight: 600 }}>
+                    <span style={{ padding: '2px 6px', borderRadius: 6, background: linkTestReport.topology.relayNode.reachable ? 'color-mix(in srgb, #16a34a 16%, transparent)' : 'color-mix(in srgb, #dc2626 16%, transparent)', color: linkTestReport.topology.relayNode.reachable ? '#15803d' : '#b91c1c', fontWeight: 600 }}>
                       Relay
                     </span>
-                    <span style={{ color: linkTestReport.topology.daemonNode.relayOnline === true ? '#86efac' : linkTestReport.topology.daemonNode.relayOnline === false ? '#fca5a5' : '#94a3b8' }}>
+                    <span style={{ color: linkTestReport.topology.daemonNode.relayOnline === true ? '#16a34a' : linkTestReport.topology.daemonNode.relayOnline === false ? '#dc2626' : 'var(--shell-panelMuted)', fontWeight: 600 }}>
                       ─{linkTestReport.topology.daemonNode.relayOnline === true ? '在线' : linkTestReport.topology.daemonNode.relayOnline === false ? '离线' : '未知'}→
                     </span>
-                    <span style={{ padding: '2px 6px', borderRadius: 6, background: 'rgba(148,163,184,0.18)', color: '#f1f5f9', fontWeight: 600, maxWidth: 100, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span style={{ padding: '2px 6px', borderRadius: 6, background: 'color-mix(in srgb, var(--shell-panelMuted) 18%, transparent)', color: 'var(--shell-panelText)', fontWeight: 600, maxWidth: 100, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {linkTestReport.topology.daemonNode.label}
                     </span>
                   </div>
-                  <div style={{ fontSize: 10, color: '#cbd5e1', lineHeight: 1.45 }}>
+                  <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', lineHeight: 1.45 }}>
                     {linkTestReport.topology.relationshipSummary}
                   </div>
                   {([
@@ -707,15 +1485,15 @@ export function MacRemoteRightUtilityRail({
                     const segLinks = linkTestReport.topology!.links.filter((l) => l.segment === seg);
                     if (segLinks.length === 0) return null;
                     return (
-                      <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: 2, borderTop: '1px solid rgba(148,163,184,0.14)', paddingTop: 4 }}>
-                        <div style={{ fontSize: 10, fontWeight: 600, color: '#94a3b8' }}>{title}</div>
+                      <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: 2, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', paddingTop: 4 }}>
+                        <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>{title}</div>
                         {segLinks.map((lnk) => (
                           <div key={lnk.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 10 }}>
-                            <span style={{ color: lnk.reachable ? '#86efac' : '#fca5a5', flexShrink: 0 }}>
+                            <span style={{ color: lnk.reachable ? '#16a34a' : '#dc2626', flexShrink: 0, fontWeight: 600 }}>
                               {lnk.reachable ? '通' : '不通'} · {lnk.label}
                               {lnk.active ? ' [当前]' : ''}
                             </span>
-                            <span style={{ color: '#cbd5e1', textAlign: 'right', opacity: 0.9 }}>
+                            <span style={{ color: 'var(--shell-panelText)', textAlign: 'right', opacity: 0.85 }}>
                               {lnk.endpoint}{lnk.rttMs !== null ? ` · ${lnk.rttMs}ms` : ''}
                             </span>
                           </div>
@@ -731,8 +1509,8 @@ export function MacRemoteRightUtilityRail({
                   style={{
                     padding: '6px 8px',
                     borderRadius: 8,
-                    background: 'rgba(15, 23, 42, 0.72)',
-                    border: '1px solid rgba(148, 163, 184, 0.16)',
+                    background: 'var(--shell-panelBg)',
+                    border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 3,
@@ -758,7 +1536,7 @@ export function MacRemoteRightUtilityRail({
               ))}
             </div>
           ) : (
-            <div style={{ fontSize: 11, color: '#94a3b8', padding: '6px 0' }}>
+            <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)', padding: '6px 0' }}>
               点击「运行 4 层测试」开始逐层排查当前链路。
             </div>
           )}

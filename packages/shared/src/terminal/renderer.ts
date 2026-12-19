@@ -130,6 +130,13 @@ export function measureTerminalViewport(
     };
   }
 
+  const rawPreviewScale = typeof host.closest === 'function'
+    ? Number(host.closest('[data-preview-scale]')?.getAttribute('data-preview-scale'))
+    : NaN;
+  const hostScale = Number.isFinite(rawPreviewScale) && rawPreviewScale > 0.05 && rawPreviewScale < 1
+    ? rawPreviewScale
+    : 1;
+
   const measureProbeRect = (text: string) => {
     const probe = document.createElement('span');
     probe.textContent = text;
@@ -142,7 +149,10 @@ export function measureTerminalViewport(
     host.appendChild(probe);
     const rect = probe.getBoundingClientRect();
     probe.remove();
-    return rect;
+    return {
+      width: rect.width / hostScale,
+      height: rect.height / hostScale,
+    };
   };
 
   const latinRect = measureProbeRect('W');

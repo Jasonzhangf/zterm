@@ -53,9 +53,36 @@
         "version": 1
       },
       "version": 2
+    },
+    {
+      "request": {
+        "authorization": {
+          "original_text": "both",
+          "role": "user",
+          "source": "session:2026-12-15T02:51:59-08:00"
+        },
+        "base_version": 0,
+        "operation": "create",
+        "project_id": "zterm",
+        "request_id": "req-zterm-v1-layout-sync-and-chip-spec",
+        "requirement_id": "v1-layout-sync-and-chip-spec",
+        "text": "Multi-machine synced window groups, desktop/mobile layout projections, and existing TypeScript/Rust chips enforce four-slot CompositeChip contracts, single chip compiler ownership, cold-slot table injection, and AppSDK governance gates."
+      },
+      "result": {
+        "authorization": {
+          "original_text": "both",
+          "role": "user",
+          "source": "session:2026-12-15T02:51:59-08:00"
+        },
+        "requirement_id": "v1-layout-sync-and-chip-spec",
+        "status": "active",
+        "text": "Multi-machine synced window groups, desktop/mobile layout projections, and existing TypeScript/Rust chips enforce four-slot CompositeChip contracts, single chip compiler ownership, cold-slot table injection, and AppSDK governance gates.",
+        "version": 1
+      },
+      "version": 3
     }
   ],
   "project_id": "zterm",
   "schema_version": 1,
-  "version": 2
+  "version": 3
 }

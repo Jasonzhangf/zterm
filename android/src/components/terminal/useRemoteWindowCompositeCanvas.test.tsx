@@ -21,7 +21,7 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     const thumb = document.createElement('canvas');
     Object.defineProperties(thumb, { clientWidth: { value: 160 }, clientHeight: { value: 120 } });
     const main = { drawImage: vi.fn() };
-    const small = { clearRect: vi.fn(), drawImage: vi.fn() };
+    const small = { clearRect: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn() };
     focus.getContext = vi.fn(() => main) as unknown as HTMLCanvasElement['getContext'];
     thumb.getContext = vi.fn(() => small) as unknown as HTMLCanvasElement['getContext'];
     const windows = ['app-window:123:11', 'app-window:123:12'].map((windowId, i) => ({
@@ -39,9 +39,10 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     const { rerender } = renderHook((i) => useRemoteWindowCompositeCanvas({ ...options, focusedWindow: windows[i] }), { initialProps: 0 });
     expect(thumb.hasAttribute('data-preview-ready')).toBe(false);
     act(() => draw({ video, lane: 'focus', presentedFrames: 1 }));
-    expect(small.drawImage).toHaveBeenCalledWith(video, 960, 0, 960, 540, 0, 0, 213, 120);
-    expect(thumb.width).toBe(213);
+    expect(small.drawImage).toHaveBeenCalledWith(video, 960, 0, 960, 540, 0, 15, 160, 90);
+    expect(thumb.width).toBe(160);
     expect(thumb.height).toBe(120);
+    expect(small.fillRect).toHaveBeenCalledWith(0, 0, 160, 120);
     expect(thumb.hasAttribute('data-preview-ready')).toBe(true);
     expect(thumb.dataset.paneSourceAspect).toBe(String(960 / 540));
     expect(focus.dataset.paneSourceAspect).toBe(String(960 / 540));
@@ -54,8 +55,8 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     expect(writes.takeRecords()).toHaveLength(0);
     writes.disconnect();
     expect(main.drawImage).toHaveBeenCalledTimes(30);
-    expect(small.drawImage).toHaveBeenCalledTimes(30);
-    expect(small.clearRect).not.toHaveBeenCalled();
+    expect(small.drawImage).toHaveBeenCalledTimes(1);
+    expect(small.fillRect).toHaveBeenCalledTimes(1);
     rerender(1);
     expect(main.drawImage).toHaveBeenLastCalledWith(video, 960, 0, 960, 540, 0, 0, 960, 540);
     rerender(0);

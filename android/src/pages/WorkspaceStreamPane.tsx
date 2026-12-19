@@ -1,10 +1,46 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { decideRow, isDesktopDisplayTarget, sessionSemanticOwnersMatch } from '@zterm/shared';
+import { HOST_MAX_ATLAS_SLOTS, decideRow, isDesktopDisplayTarget, sessionSemanticOwnersMatch } from '@zterm/shared';
 import type { RemoteWindowOverlayProps } from '../lib/plugin-remote-window/remote-window-contract';
 import type { WorkspacePreparation } from '../lib/remote-window-message-runtime';
 import type { RemoteWindowStreamTargetManifest, WorkspaceContent } from '../lib/types';
+import { resolveWorkspaceHostByConnectionRef } from '../lib/workspace-persistence';
+import { resolveCanonicalMachineGroupKey } from '../lib/workspace-composition';
 import type { TerminalPageProps } from './terminal-page-types';
-import { resolveWorkspaceStreamTarget, type SavedApplication, type WorkspaceStreamTargetKind } from './workspace-stream-target';
+import {
+  computePhoneVirtualDisplaySize,
+  isWorkspaceVirtualDisplayTarget,
+  resolveWorkspaceStreamTarget,
+  resolveWorkspaceVirtualDisplaySize,
+  type SavedApplication,
+  type WorkspaceStreamTargetKind,
+} from './workspace-stream-target';
+
+function adaptPhoneBrowserTargetIfNeeded(
+  targets: readonly RemoteWindowStreamTargetManifest[],
+  resolvedTarget: RemoteWindowStreamTargetManifest | null,
+  kind: WorkspaceStreamTargetKind,
+  grouped: boolean,
+): RemoteWindowStreamTargetManifest | null {
+  if (
+    !resolvedTarget
+    || grouped
+    || kind !== 'host-browser'
+    || resolvedTarget.videoTarget.windowId !== 'browser:auto'
+    || typeof window === 'undefined'
+    || window.innerHeight <= window.innerWidth
+  ) {
+    return resolvedTarget;
+  }
+  const virtualTemplates = targets.filter(isWorkspaceVirtualDisplayTarget);
+  if (virtualTemplates.length !== 1) {
+    return resolvedTarget;
+  }
+  return resolveWorkspaceVirtualDisplaySize(
+    virtualTemplates[0]!,
+    computePhoneVirtualDisplaySize(window.innerWidth, window.innerHeight),
+    resolvedTarget,
+  ) ?? resolvedTarget;
+}
 
 type Launch = NonNullable<TerminalPageProps['pendingStreamLaunchIntent']>;
 type Props = Pick<TerminalPageProps, 'workspaceControls' | 'workspaceHosts' | 'onPrepareStreamHost' |
@@ -32,9 +68,12 @@ type MemberFacts = {
 };
 // @table:decisions object=WorkspaceStreamSelection module=workspace-stream-pane
 const MEMBER_CHECKS = [
-  { issue: '分区仅支持同主机的 2 至 4 个窗口', pass: (f: MemberFacts) => (f.kind === 'stream' || f.kind === 'host-browser') && f.count >= 2 && f.count <= 4 },
+  { issue: '分区仅支持同主机的 2 至 8 个窗口', pass: (f: MemberFacts) => (f.kind === 'stream' || f.kind === 'host-browser') && f.count >= 2 && f.count <= HOST_MAX_ATLAS_SLOTS },
   { issue: '位置无效或重复，请重新选择', pass: (f: MemberFacts) => f.slots.length === f.count
-    && [1, 2, 3, 4].includes(f.slots[f.index]) && f.slots.indexOf(f.slots[f.index]) === f.index },
+    && Number.isInteger(f.slots[f.index])
+    && f.slots[f.index] >= 1
+    && f.slots[f.index] <= HOST_MAX_ATLAS_SLOTS
+    && f.slots.indexOf(f.slots[f.index]) === f.index },
   { issue: '主机返回的窗口像素尺寸不完整', pass: ({ target }: MemberFacts) =>
     (target?.sourcePixelWidth === undefined && target?.sourcePixelHeight === undefined)
     || [target?.sourcePixelWidth, target?.sourcePixelHeight].every(v => typeof v === 'number' && Number.isSafeInteger(v) && v > 0) },
@@ -99,17 +138,21 @@ const PREPARATION = [
 
 export function WorkspaceStreamPane(props: Props) {
   const { content, atlasTargets } = props;
+  const [attempt, setAttempt] = useState(0);
   // Reordering the same pane set or choosing a different primary must not
   // destroy the receiver. Membership changes invalidate all pending reads.
   const ids = atlasTargets ?? [content.targetRef];
   const kinds = props.atlasKinds ?? ids.map(() => content.kind);
-  const key = JSON.stringify([content.connectionRef, kinds.length, ids.map((id, index) => [id, props.atlasSlots?.[index], kinds[index]]).sort()]);
-  return <WorkspaceStreamSelection key={key} {...props} atlasTargets={ids} atlasKinds={kinds} />;
+  const canonicalHostKey = resolveCanonicalMachineGroupKey(content.connectionRef, props.workspaceHosts);
+  const key = JSON.stringify([canonicalHostKey, kinds.length, ids.map((id, index) => [id, props.atlasSlots?.[index], kinds[index]]).sort(), attempt]);
+  return <WorkspaceStreamSelection key={key} {...props} atlasTargets={ids} atlasKinds={kinds} canonicalHostKey={canonicalHostKey}
+    retry={() => setAttempt(value => value + 1)} retrying={attempt > 0} />;
 }
 
 function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasFocus, atlasSlots, atlasKinds, workspaceControls = [], workspaceHosts = [],
   atlasBindings, workspaceCandidate, onWorkspaceFailure, onWorkspaceReady, onWorkspacePrepared, onSingleWindowMode,
-  onPrepareStreamHost, renderRemoteWindow, onRequestRemoteWindowStreamStart, onStreamLaunchIntentConsumed, select }: Props & { atlasTargets: string[]; atlasKinds: WorkspaceStreamTargetKind[] }) {
+  onPrepareStreamHost, renderRemoteWindow, onRequestRemoteWindowStreamStart, onStreamLaunchIntentConsumed, select, canonicalHostKey,
+  retry, retrying }: Props & { atlasTargets: string[]; atlasKinds: WorkspaceStreamTargetKind[]; canonicalHostKey: string; retry: () => void; retrying: boolean }) {
   const members = useRef(atlasTargets).current;
   const kinds = useRef(atlasKinds).current;
   const slots = useRef(atlasSlots ?? []).current;
@@ -117,9 +160,9 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
   const primary = useRef(content.targetRef).current;
   const bindings = useRef<SavedApplication[]>(atlasBindings ?? [content]).current;
   const grouped = members.length !== 1;
-  const host = workspaceHosts.find(item => item.id === content.connectionRef);
+  const host = resolveWorkspaceHostByConnectionRef(workspaceHosts, content.connectionRef);
   const controls = workspaceControls.filter(item => host && sessionSemanticOwnersMatch(host, item));
-  const incoming = overlay.pendingStreamLaunchIntent;
+  const incoming = retrying ? null : overlay.pendingStreamLaunchIntent;
   const [launch, setLaunch] = useState<Launch | null>(() => !grouped && !workspaceCandidate && incoming && incoming.target.streamTargetId === content.targetRef
     && controls.some(item => item.id === incoming.sessionId) ? incoming : null);
   const [group, setGroup] = useState<ReturnType<typeof resolveGroup>>();
@@ -170,8 +213,9 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
     void requestTargets(connectedId).then(({ targets }) => {
       if (!current || !mounted.current) return;
       const selection = grouped ? resolveGroup(targets, members, slots, kinds, bindings) : undefined;
-      const target = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
+      const baseTarget = selection ? selection.windows[selection.refs.indexOf(primary)] ?? selection.windows[0]
         : resolveWorkspaceStreamTarget(targets, primary, kinds[0], bindings[0]);
+      const target = adaptPhoneBrowserTargetIfNeeded(targets, baseTarget, kinds[0], grouped);
       if (!target) throw new Error('当前主机没有可用的应用窗口，请打开应用后重试');
       setGroup(selection);
       setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
@@ -222,6 +266,20 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
     ? '当前版本不支持串流' : pendingError || error || (!members.includes(savedFocus) && '所选窗口不在分区中')
       || (awaitingRegistration && registrationExpired && '连接主机超时');
   const phase = useRef<'waiting' | 'ready' | 'failed' | 'cancelled'>('waiting');
+  // Only a failed receiver consumes a new selection of the same saved slot.
+  // A healthy receiver must survive focus changes and title updates.
+  const failedSelection = useRef<{ nonce: number | null; targetRef: string; canonicalHostKey: string } | null>(null);
+  useEffect(() => {
+    const failed = failedSelection.current;
+    if (!workspaceCandidate && failed && (
+      (overlay.pendingStreamLaunchIntent && overlay.pendingStreamLaunchIntent.nonce !== failed.nonce)
+      || (!grouped && content.targetRef !== failed.targetRef)
+      || canonicalHostKey !== failed.canonicalHostKey
+    )) {
+      failedSelection.current = null;
+      retry();
+    }
+  }, [canonicalHostKey, content.targetRef, grouped, overlay.pendingStreamLaunchIntent, retry, workspaceCandidate]);
   const transaction = useRef<Parameters<WorkspacePreparation>[0] | null>(null);
   const mounted = useRef(true);
   useLayoutEffect(() => {
@@ -241,7 +299,7 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
     return <div className="workspace-empty">
       {overlay.workspaceTabs}
       <span role={message ? 'alert' : 'status'}>{message || '正在恢复串流…'}</span>
-      {error && <button type="button" onClick={() => { phase.current = 'waiting'; setError(''); }}>重试</button>}
+      {message && !workspaceCandidate && <button type="button" onClick={retry}>重试</button>}
       <button type="button" onClick={select}>重新选择</button>
     </div>;
   }
@@ -252,9 +310,20 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
       && !target.compositeWindows?.some(extra => !item.compositeWindows?.some(allowed => allowed.windowId === extra.windowId)));
   return <Fragment key={intent.target.streamTargetId}>{renderRemoteWindow({
     ...overlay, workspacePane: true, activeSessionId: intent.sessionId,
-    workspaceCandidate, workspaceSlotId: slot, onWorkspaceFailure: failure,
+    workspaceCandidate, workspaceSlotId: slot,
+    onWorkspaceFailure: workspaceCandidate
+      ? failure
+      : () => {
+          failedSelection.current = {
+            nonce: incoming?.nonce ?? null,
+            targetRef: content.targetRef,
+            canonicalHostKey,
+          };
+        },
+    onWorkspaceRetry: workspaceCandidate ? undefined : retry,
     onStreamPlaying: (id, target) => {
       if (!matchesReceiver(id, target)) return;
+      failedSelection.current = null;
       if (!workspaceCandidate) return overlay.onStreamPlaying?.(id, target);
       if (phase.current !== 'waiting' || target.streamTargetId !== focus) return;
       phase.current = 'ready';
@@ -265,8 +334,15 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
     workspaceAtlasSelect: shared && overlay.workspaceAtlasSelect
       ? id => { const ref = savedRef(id); if (ref) overlay.workspaceAtlasSelect?.(ref); } : undefined,
     resolveLaunchTarget: (selected, targets) => {
-      const kind = kinds[members.indexOf(savedRef(selected.streamTargetId))];
-      return kind ? resolveWorkspaceStreamTarget(targets, selected.streamTargetId, kind) : null;
+      const memberIndex = members.indexOf(savedRef(selected.streamTargetId));
+      const kind = kinds[memberIndex];
+      const saved = memberIndex >= 0 ? bindings[memberIndex] : undefined;
+      if (!kind) return null;
+      const base = resolveWorkspaceStreamTarget(targets, selected.streamTargetId, kind, saved)
+        ?? (kind === 'host-browser' && selected.adaptedAppTarget
+          ? resolveWorkspaceStreamTarget(targets, selected.adaptedAppTarget.streamTargetId, kind, saved)
+          : null);
+      return adaptPhoneBrowserTargetIfNeeded(targets, base, kind, grouped);
     },
     hostId: host?.daemonHostId || content.connectionRef,
     browserOnly: shared ? kinds.every(kind => kind === 'host-browser') : kinds[members.indexOf(savedRef(focus))] === 'host-browser',
@@ -311,7 +387,11 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
           ...options, workspaceSlotId: streamOwner.current,
           ...(policy.op === 'host' ? { workspacePreparation: register } : {}),
           ...(workspaceCandidate ? { takeover: undefined, evictStreamId: undefined } : {}),
-          ...(shared ? { selectedTargets: shared, workspaceAtlasSlots: group!.activeSlots } : {}),
+          ...(shared
+            ? { selectedTargets: shared, workspaceAtlasSlots: group!.activeSlots }
+            : target.adaptedAppTarget
+              ? { selectedTargets: [target.adaptedAppTarget] }
+              : {}),
         });
       } catch (cause) {
         failure(cause instanceof Error ? cause.message : '无法启动分区串流');

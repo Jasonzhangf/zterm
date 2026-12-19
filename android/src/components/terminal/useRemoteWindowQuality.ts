@@ -1,4 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  readClientTargetDisplayPixels,
+  readRemoteWindowGameMode,
+  remoteGameModeSignalChannel,
+  resolveGameModeCaptureBounds,
+  resolveGameModeCapturePolicy,
+  resolveGameModePolicy,
+  type StreamVisibilityPolicyDecision,
+} from '@zterm/shared';
 import type {
   RemoteWindowStreamQualityRequestPayload,
   RemoteWindowStreamQualityResultPayload,
@@ -59,7 +68,14 @@ export interface UseRemoteWindowQualityOptions {
   resolutionScale?: RemoteWindowResolutionScale;
   maxBitrateCapBps?: number | null;
   maxFrameRateFps?: RemoteWindowQualityMaxFrameRate;
+  /**
+   * True when host Rust VideoQosController owns real-time ABR over RTCP so
+   * client-side polling only projects adaptiveCause telemetry without
+   * issuing competing manual/auto quality writes.
+   */
+  serverManagedAdaptive?: boolean;
   audioEnabled?: boolean;
+  visibilityPolicy?: StreamVisibilityPolicyDecision;
   /**
    * Live projection zoom. >= 2 engages a raised capture ceiling; below the
    * release threshold it returns to the base resolution. The sticky factor
@@ -134,8 +150,10 @@ export function useRemoteWindowQuality({
   bitrateTier,
   resolutionScale = 'native',
   maxBitrateCapBps,
-  maxFrameRateFps = 30,
+  maxFrameRateFps = 60,
+  serverManagedAdaptive = false,
   audioEnabled,
+  visibilityPolicy,
   zoomScale,
   target,
   updateStreamQuality,
@@ -149,6 +167,8 @@ export function useRemoteWindowQuality({
   );
   const [adaptiveCause, setAdaptiveCause] = useState<RemoteWindowVideoPressureCause>('none');
   const [lastStatsSample, setLastStatsSample] = useState<RemoteWindowVideoStatsSample | null>(null);
+  const [gameMode, setGameMode] = useState<boolean>(() => readRemoteWindowGameMode());
+  useEffect(() => remoteGameModeSignalChannel.subscribe(setGameMode), []);
   const qualityApplyStateRef = useRef(qualityApplyState);
   const queuedLatestQualityRef = useRef<RemoteWindowQueuedQuality | null>(null);
   const requestQualityRef = useRef<((options: RemoteWindowQueuedQuality) => void) | null>(null);
@@ -218,11 +238,53 @@ export function useRemoteWindowQuality({
     effectiveZoomScale,
   );
   zoomCaptureFactorRef.current = zoomCaptureFactor;
-  const desiredProfile = useMemo(() => workspaceAtlasTargets ? baseDesiredProfile : applyRemoteWindowZoomCaptureProfile(baseDesiredProfile, {
-    factor: zoomCaptureFactor,
-    source: target ? getRemoteWindowSourceRect(target) : null,
-    maxBitrateCapBps,
-  }), [baseDesiredProfile, maxBitrateCapBps, target, zoomCaptureFactor, workspaceAtlasTargets]);
+  const desiredProfile = useMemo(() => {
+    const gamePolicy = resolveGameModeCapturePolicy(gameMode);
+    const zoomAdjusted = workspaceAtlasTargets || !gamePolicy.allowZoomAmplification
+      ? baseDesiredProfile
+      : applyRemoteWindowZoomCaptureProfile(baseDesiredProfile, {
+          factor: zoomCaptureFactor,
+          source: target ? getRemoteWindowSourceRect(target) : null,
+          maxBitrateCapBps,
+        });
+    const modeAdjusted = gameMode
+      ? (() => {
+          const clientDisplayPx = readClientTargetDisplayPixels();
+          const capped = resolveGameModeCaptureBounds({
+            gameMode: true,
+            requestedWidth: zoomAdjusted.maxCaptureWidth,
+            requestedHeight: zoomAdjusted.maxCaptureHeight,
+            targetDisplayWidthPx: clientDisplayPx?.widthPx ?? null,
+            targetDisplayHeightPx: clientDisplayPx?.heightPx ?? null,
+          });
+          return {
+            ...zoomAdjusted,
+            gameMode: true,
+            maxCaptureWidth: capped.width,
+            maxCaptureHeight: capped.height,
+            maxBitrateBps: maxBitrateCapBps == null
+              ? Math.max(zoomAdjusted.maxBitrateBps, resolveGameModePolicy(true, 'lan').minLanBitrateBps)
+              : zoomAdjusted.maxBitrateBps,
+            maxFrameRateFps: Math.max(zoomAdjusted.maxFrameRateFps, 60),
+            maxFrameAgeMs: Math.min(zoomAdjusted.maxFrameAgeMs, 24),
+            keyframeIntervalSec: Math.max(zoomAdjusted.keyframeIntervalSec ?? 12, 12),
+          };
+        })()
+      : zoomAdjusted;
+    if (!visibilityPolicy || visibilityPolicy.deliveryMode === 'active') {
+      return modeAdjusted.videoPaused ? { ...modeAdjusted, videoPaused: false } : modeAdjusted;
+    }
+    return {
+      ...modeAdjusted,
+      maxFrameRateFps: visibilityPolicy.maxFrameRateCap !== null
+        ? Math.min(modeAdjusted.maxFrameRateFps, visibilityPolicy.maxFrameRateCap)
+        : modeAdjusted.maxFrameRateFps,
+      maxBitrateBps: visibilityPolicy.maxBitrateCapBps !== null
+        ? Math.min(modeAdjusted.maxBitrateBps, visibilityPolicy.maxBitrateCapBps)
+        : modeAdjusted.maxBitrateBps,
+      videoPaused: visibilityPolicy.videoPaused,
+    };
+  }, [baseDesiredProfile, gameMode, maxBitrateCapBps, target, zoomCaptureFactor, workspaceAtlasTargets, visibilityPolicy]);
   const desiredProfileRef = useRef(desiredProfile);
   const maxFrameRateFpsRef = useRef(maxFrameRateFps);
   desiredProfileRef.current = desiredProfile;
@@ -329,6 +391,10 @@ export function useRemoteWindowQuality({
       lastAcknowledgedMaxBitrateBps: qualityApplyStateRef.current.acknowledged?.profile.maxBitrateBps ?? null,
     });
     setAdaptiveCause(decision.cause);
+    if (serverManagedAdaptive) {
+      adaptiveStateRef.current = decision.state;
+      return;
+    }
     // hold/baseline/unknown never change the applied level; commit only those
     // observation fields. A downgrade/restore candidate is deliberately NOT
     // committed here: it rides the request closure and becomes applied state
@@ -389,7 +455,7 @@ export function useRemoteWindowQuality({
       origin: 'adaptive',
       adaptiveState: decision.state,
     });
-  }, [activeSessionId, maxBitrateCapBps, streamId, target, targetId, videoPreference, resolutionScale, workspaceAtlasTargets]);
+  }, [activeSessionId, maxBitrateCapBps, serverManagedAdaptive, streamId, target, targetId, videoPreference, resolutionScale, workspaceAtlasTargets]);
 
   const requestAcknowledgedQuality = useCallback((options: RemoteWindowQueuedQuality) => {
     if (!updateStreamQuality || !mediaPlan) {
@@ -618,7 +684,7 @@ export function useRemoteWindowQuality({
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [activeSessionId, collectStatsRef, observeUnknownAdaptiveSample, qualityStreamActive, runAdaptiveQualityTick, streamId, streamReady, targetId]);
+  }, [activeSessionId, collectStatsRef, observeUnknownAdaptiveSample, qualityStreamActive, runAdaptiveQualityTick, streamId, streamReady, targetId, visibilityPolicy?.videoPaused]);
 
   return {
     activeProfile: qualityApplyState.acknowledged?.profile ?? null,

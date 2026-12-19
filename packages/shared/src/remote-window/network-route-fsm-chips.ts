@@ -213,7 +213,7 @@ export const NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS: CompositeChip<
       (_ctx, label) => {
         const lower = (label || '').toLowerCase();
         return {
-          hasRelayToken: lower.includes('relay') || lower.includes('turn'),
+          hasRelayToken: lower.includes('relay') || lower.includes('turn') || lower.includes('中继'),
           hasTailscaleToken:
             lower.includes('tailscale')
             || /100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(lower),
@@ -284,15 +284,15 @@ export const NETWORK_ROUTE_TRANSITION_PLAN_TABLE: readonly NetworkRouteTransitio
     accepted: true,
     isRelayTransport: true,
     mode: 'relay-transport-plan',
-    defaultOfferTimeoutMs: 5_000,
-    defaultWatchdogTimeoutMs: 8_000,
+    defaultOfferTimeoutMs: 4_000,
+    defaultWatchdogTimeoutMs: 6_500,
   },
   {
     accepted: true,
     isRelayTransport: false,
     mode: 'direct-first-transport-plan',
-    defaultOfferTimeoutMs: 4_000,
-    defaultWatchdogTimeoutMs: 6_000,
+    defaultOfferTimeoutMs: 3_000,
+    defaultWatchdogTimeoutMs: 4_500,
   },]);
 
 export interface NetworkRouteTransitionPlanChipInput {

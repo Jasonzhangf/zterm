@@ -58,6 +58,12 @@ interface PaneStageProps<TTabId extends string> {
    * phone 通过 tab 点击自然激活
    */
   onActivatePane?: (paneId: string) => void;
+  /** Swipe / overscroll past start or end of preview rail adds a window. */
+  onPreviewRailAdd?: (edge: 'start' | 'end') => void;
+  /** Long-press drag on a preview thumbnail reorders panes. */
+  onPreviewRailReorder?: (fromPaneId: string, toPaneId: string) => void;
+  /** Emits the set of currently visible pane IDs (primary + in-viewport previews). */
+  onVisiblePreviewPanesChange?: (visiblePaneIds: ReadonlySet<string>) => void;
 }
 
 const STAGE_BASE_STYLE: CSSProperties = {
@@ -256,6 +262,9 @@ export function PaneStage<TTabId extends string = string>({
   quadLayout,
   onSplitResize,
   zoomedPaneId,
+  onPreviewRailAdd,
+  onPreviewRailReorder,
+  onVisiblePreviewPanesChange,
 }: PaneStageProps<TTabId>) {
   const profile = resolvePaneProfile({ platform, splitVisible, topInsetPx, landscape });
 
@@ -268,8 +277,11 @@ export function PaneStage<TTabId extends string = string>({
         slots={slots}
         onSplitResize={onSplitResize}
         zoomedPaneId={zoomedPaneId}
+        onPreviewRailAdd={onPreviewRailAdd}
+        onPreviewRailReorder={onPreviewRailReorder}
+        onVisiblePreviewPanesChange={onVisiblePreviewPanesChange}
         renderFrame={(slot, style, hidden) => (
-          <PaneFrame slot={slot} profile={profile} style={style} hidden={hidden} onActivate={onActivatePane} />
+          <PaneFrame slot={slot} profile={profile} style={style} hidden={hidden} onActivate={quadLayout && !slot.isActive ? undefined : onActivatePane} />
         )}
       />
     );

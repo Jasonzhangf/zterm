@@ -89,4 +89,40 @@ public final class AndroidRouteDecisionEngineTest {
         assertFalse(AndroidRouteDecisionEngine.shouldProbeUpgrade(
             "lan", 12L, "ipv4", store, "mac-studio", 3L, t0 + 1_000L));
     }
+
+    @Test
+    public void foregroundResumeTableCoversBackoffSilentOpenPendingAndNonOpenStates() {
+        assertEquals(
+            AndroidRouteDecisionEngine.ForegroundResumeAction.WAKE_BACKOFF_RECONNECT,
+            AndroidRouteDecisionEngine.decideForegroundResumeAction(
+                AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT, false, false, false));
+        assertEquals(
+            AndroidRouteDecisionEngine.ForegroundResumeAction.WAKE_BACKOFF_RECONNECT,
+            AndroidRouteDecisionEngine.decideForegroundResumeAction(
+                AndroidConnectionServiceSnapshot.State.CONNECTING, true, false, false));
+        assertEquals(
+            AndroidRouteDecisionEngine.ForegroundResumeAction.SEND_FAST_LIVENESS_PROBE,
+            AndroidRouteDecisionEngine.decideForegroundResumeAction(
+                AndroidConnectionServiceSnapshot.State.MUX_READY, false, true, false));
+        assertEquals(
+            AndroidRouteDecisionEngine.ForegroundResumeAction.SEND_FAST_LIVENESS_PROBE,
+            AndroidRouteDecisionEngine.decideForegroundResumeAction(
+                AndroidConnectionServiceSnapshot.State.HEALTHY, false, true, false));
+        assertEquals(
+            AndroidRouteDecisionEngine.ForegroundResumeAction.KEEP_ACTIVE,
+            AndroidRouteDecisionEngine.decideForegroundResumeAction(
+                AndroidConnectionServiceSnapshot.State.MUX_READY, false, false, false));
+        assertEquals(
+            AndroidRouteDecisionEngine.ForegroundResumeAction.KEEP_ACTIVE,
+            AndroidRouteDecisionEngine.decideForegroundResumeAction(
+                AndroidConnectionServiceSnapshot.State.HEALTHY, false, true, true));
+        assertEquals(
+            AndroidRouteDecisionEngine.ForegroundResumeAction.NOOP,
+            AndroidRouteDecisionEngine.decideForegroundResumeAction(
+                AndroidConnectionServiceSnapshot.State.CONNECTING, false, true, false));
+        assertEquals(
+            AndroidRouteDecisionEngine.ForegroundResumeAction.NOOP,
+            AndroidRouteDecisionEngine.decideForegroundResumeAction(
+                AndroidConnectionServiceSnapshot.State.IDLE, false, true, false));
+    }
 }

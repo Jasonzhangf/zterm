@@ -90,10 +90,11 @@ describe('useRemoteWindowQuality owner', () => {
     const view = renderHook(({ index, cap }: { index: number; cap: number | null }) => useRemoteWindowQuality({
       activeSessionId: 'session', streamId: 'stream', targetId: String(index), mediaPlan: 'single-focus',
       streamReady: true, qualityStreamActive: true, videoPreference: 'quality', bitrateTier: 'good',
+      maxFrameRateFps: 30,
       workspaceAtlasTargets: targets, target: targets[index], maxBitrateCapBps: cap,
       updateStreamQuality: update, collectStatsRef: { current: null },
     }), { initialProps: { index: 0, cap: null as number | null } });
-    const expected = Math.round(18_700_000 * (800 + 3 * 1920) / (3840 * 2));
+    const expected = Math.round(16_500_000 * (800 + 3 * 1920) / (3840 * 2));
     await waitFor(() => expect(view.result.current.lastAck?.profile.maxBitrateBps).toBe(expected));
     view.rerender({ index: 2, cap: null });
     await waitFor(() => expect(update.mock.lastCall?.[1].targetId).toBe('2'));
@@ -780,5 +781,88 @@ describe('useRemoteWindowQuality adaptive wiring', () => {
       pending[1](null);
       await Promise.resolve();
     });
+  });
+
+  it('tracks adaptiveCause and lastStatsSample without issuing client quality writes when serverManagedAdaptive is true', async () => {
+    vi.useFakeTimers();
+    const updateStreamQuality = vi.fn<Parameters<RemoteWindowQualityUpdater>, ReturnType<RemoteWindowQualityUpdater>>(
+      async (_sessionId, payload) => appliedResult(payload),
+    );
+    const sample = { ...credible(1000), receivedPacketLossRatio: 0.12, framesDropped: 25 };
+    const collectStats = vi.fn(async () => sample);
+    const { result } = renderHook(() => useRemoteWindowQuality({
+      activeSessionId: 'session',
+      streamId: 'stream',
+      targetId: 'target-1',
+      mediaPlan: 'single-focus',
+      streamReady: true,
+      qualityStreamActive: true,
+      videoPreference: 'quality',
+      serverManagedAdaptive: true,
+      updateStreamQuality,
+      collectStatsRef: { current: collectStats },
+    }));
+
+    await flush();
+    expect(updateStreamQuality).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(result.current.lastStatsSample).toEqual(sample);
+    expect(updateStreamQuality).toHaveBeenCalledTimes(1);
+  });
+
+  it('caps capture resolution to client display pixels, skips zoom amplification, and keeps >=60fps in game mode', async () => {
+    const { writeRemoteWindowGameMode } = await import('@zterm/shared');
+    const origScreen = window.screen;
+    const origDpr = window.devicePixelRatio;
+    Object.defineProperty(window, 'screen', {
+      configurable: true,
+      value: { width: 1280, height: 800 },
+    });
+    Object.defineProperty(window, 'devicePixelRatio', {
+      configurable: true,
+      value: 2,
+    });
+    const updateStreamQuality = vi.fn<Parameters<RemoteWindowQualityUpdater>, ReturnType<RemoteWindowQualityUpdater>>(
+      async (_sessionId, payload) => appliedResult(payload),
+    );
+    try {
+      act(() => {
+        writeRemoteWindowGameMode(true);
+      });
+      const target = {
+        streamTargetId: 'win-4k',
+        videoTarget: { cropRectTopLeftPx: { x: 0, y: 0, width: 3840, height: 2160 } },
+      } as RemoteWindowStreamTargetManifest;
+      renderHook(() => useRemoteWindowQuality({
+        activeSessionId: 'session',
+        streamId: 'stream',
+        targetId: 'win-4k',
+        mediaPlan: 'single-focus',
+        streamReady: true,
+        qualityStreamActive: true,
+        videoPreference: 'quality',
+        bitrateTier: 'ultra-good',
+        resolutionScale: 'native',
+        maxFrameRateFps: 30,
+        zoomScale: 3,
+        target,
+        updateStreamQuality,
+        collectStatsRef: { current: null },
+      }));
+      await waitFor(() => expect(updateStreamQuality).toHaveBeenCalled());
+      const sentProfile = updateStreamQuality.mock.lastCall![1].videoProfile;
+      expect(sentProfile.gameMode).toBe(true);
+      expect(sentProfile.maxCaptureWidth).toBe(2560);
+      expect(sentProfile.maxCaptureHeight).toBe(1440);
+      expect(sentProfile.maxFrameRateFps).toBe(60);
+    } finally {
+      act(() => {
+        writeRemoteWindowGameMode(false);
+      });
+      Object.defineProperty(window, 'screen', { configurable: true, value: origScreen });
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: origDpr });
+    }
   });
 });

@@ -1,7 +1,12 @@
+use crate::operators::file_hub::{
+    self, FileHubItemQuery, FileHubListQuery, FileHubPullBody, FileHubUploadQuery,
+    FILE_HUB_ITEM_TOPIC,
+};
 use crate::operators::public_v1::{
     now_iso, now_ms, EnvelopeRecord, MessageRecord, PublicV1Runtime, DEFAULT_APP_ID,
 };
-use axum::extract::{Path as AxumPath, Query, State};
+use axum::body::Body;
+use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -109,6 +114,8 @@ async fn handle_health(
         let active = guard.apps.values().filter(|a| a.app.status != "offline").count();
         (active, guard.auth.logged_in)
     };
+    let file_hub_configured = rt.local_storage.is_some()
+        || rt.zterm_dir.join("file-hub-config.json").is_file();
     Json(json!({
         "ok": true,
         "protocolVersion": 1,
@@ -116,6 +123,8 @@ async fn handle_health(
         "daemonHostId": rt.daemon_host_id,
         "appsCount": apps_count,
         "loggedIn": logged_in,
+        "fileHubConfigured": file_hub_configured,
+        "capabilities": ["auth.v1", "apps.v1", "directory.v1", "messages.v1", "file-hub.v1"],
         "updatedAt": now_iso(),
     }))
     .into_response()
@@ -502,10 +511,17 @@ async fn handle_peer_deliver(
 
     if app_online {
         rt.emit_sse(
-            Some(target_app_id),
+            Some(target_app_id.clone()),
             "message",
             serde_json::to_value(&record).unwrap_or_default(),
         );
+        if record.envelope.topic.as_deref() == Some(FILE_HUB_ITEM_TOPIC) {
+            rt.emit_sse(
+                Some(target_app_id),
+                "file_hub_item",
+                record.envelope.body.clone(),
+            );
+        }
     }
 
     Json(json!({
@@ -680,6 +696,119 @@ async fn handle_message_status(
     Json(json!({ "ok": true, "message": msg })).into_response()
 }
 
+#[derive(Deserialize)]
+struct FileHubConfigQuery {
+    token: Option<String>,
+    device: Option<String>,
+}
+
+async fn handle_file_hub_config_get(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<FileHubConfigQuery>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    file_hub::handle_config_get(&rt, q.device.as_deref()).await
+}
+
+async fn handle_file_hub_config_put(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    Json(body): Json<Value>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    file_hub::handle_config_put(&rt, body).await
+}
+
+async fn handle_file_hub_items_list(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<FileHubListQuery>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    file_hub::handle_items_list(&rt, q).await
+}
+
+async fn handle_file_hub_items_upload(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<FileHubUploadQuery>,
+    body: Body,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    file_hub::handle_items_upload(&rt, headers, q, body).await
+}
+
+async fn handle_file_hub_item_get(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<FileHubItemQuery>,
+    AxumPath(item_id): AxumPath<String>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    file_hub::handle_item_get(&rt, &item_id, q).await
+}
+
+async fn handle_file_hub_item_delete(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<FileHubItemQuery>,
+    AxumPath(item_id): AxumPath<String>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    file_hub::handle_item_delete(&rt, &item_id, q).await
+}
+
+async fn handle_file_hub_item_content_get(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<FileHubItemQuery>,
+    AxumPath(item_id): AxumPath<String>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    file_hub::handle_item_content(&rt, headers, &item_id, q, false).await
+}
+
+async fn handle_file_hub_item_content_head(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<FileHubItemQuery>,
+    AxumPath(item_id): AxumPath<String>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    file_hub::handle_item_content(&rt, headers, &item_id, q, true).await
+}
+
+async fn handle_file_hub_item_pull(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    AxumPath(item_id): AxumPath<String>,
+    body: Option<Json<FileHubPullBody>>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    file_hub::handle_item_pull(&rt, &item_id, body.map(|b| b.0).unwrap_or_default()).await
+}
+
 pub fn v1_router(rt: Arc<PublicV1Runtime>) -> Router {
     Router::new()
         .route("/v1/health", get(handle_health))
@@ -696,5 +825,24 @@ pub fn v1_router(rt: Arc<PublicV1Runtime>) -> Router {
         .route("/v1/messages/:message_id/consume", post(handle_message_consume))
         .route("/v1/messages/:message_id/status", get(handle_message_status))
         .route("/v1/peer/deliver", post(handle_peer_deliver))
+        .route(
+            "/v1/file-hub/config",
+            get(handle_file_hub_config_get).put(handle_file_hub_config_put),
+        )
+        .route(
+            "/v1/file-hub/items",
+            get(handle_file_hub_items_list)
+                .post(handle_file_hub_items_upload)
+                .layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/v1/file-hub/items/:item_id",
+            get(handle_file_hub_item_get).delete(handle_file_hub_item_delete),
+        )
+        .route(
+            "/v1/file-hub/items/:item_id/content",
+            get(handle_file_hub_item_content_get).head(handle_file_hub_item_content_head),
+        )
+        .route("/v1/file-hub/items/:item_id/pull", post(handle_file_hub_item_pull))
         .with_state(rt)
 }

@@ -15,6 +15,7 @@ import {
   sendRemoteWindowInputRuntime,
   stopRemoteWindowStreamRuntime,
   closeRemoteWindowStreamRuntime,
+  requestRemoteWindowHostUnlockRuntime,
   updateRemoteWindowFocusRuntime,
   updateRemoteWindowStreamQualityRuntime,
 } from './session-context-remote-window-runtime';
@@ -39,6 +40,8 @@ import type {
   RemoteWindowBrowserUserAgentResultPayload,
   RemoteWindowVideoProfile,
   RemoteWindowCloseResultPayload,
+  RemoteWindowUnlockRequestPayload,
+  RemoteWindowUnlockResponsePayload,
   Session,
 } from '../lib/types';
 import type { RemoteWindowReceiverStartResult } from '../lib/remote-window-receiver-runtime';
@@ -81,12 +84,36 @@ interface RemoteWindowMessageRuntimeLike {
   sendStreamIceCandidate: (...args: any[]) => void;
   stopStream: (...args: any[]) => Promise<RemoteWindowStreamStatusPayload>;
   requestStreamClose: (...args: any[]) => Promise<RemoteWindowCloseResultPayload>;
+  requestHostUnlock: (...args: any[]) => Promise<RemoteWindowUnlockResponsePayload>;
   sendInputEvent: (...args: any[]) => string;
 }
 
 interface RemoteWindowReceiverRuntimeLike {
   startStream: (...args: any[]) => Promise<RemoteWindowReceiverStartResult>;
   stopStream: (streamId: string) => boolean;
+}
+
+export function buildPhase4RemoteWindowCatalogWindows(
+  target: RemoteWindowStreamTargetManifest,
+  selectedTargets?: readonly RemoteWindowStreamTargetManifest[],
+): Array<{ id: string }> {
+  const seen = new Set<string>();
+  const windows: Array<{ id: string }> = [];
+  const pushTarget = (candidate: RemoteWindowStreamTargetManifest) => {
+    const id = candidate.streamTargetId;
+    if (!id || seen.has(id)) {
+      return;
+    }
+    seen.add(id);
+    windows.push({ id });
+  };
+  pushTarget(target);
+  if (selectedTargets) {
+    for (const item of selectedTargets) {
+      pushTarget(item);
+    }
+  }
+  return windows;
 }
 
 export function createSessionInteractionRuntime(options: {
@@ -260,7 +287,7 @@ export function createSessionInteractionRuntime(options: {
           'arc.stream_start_intent': { requestId: streamId, targetId: target.streamTargetId },
           'arc.catalog_request': {
             requestId: streamId,
-            windows: (startOptions.selectedTargets ?? [target]).map(item => ({ id: item.streamTargetId })),
+            windows: buildPhase4RemoteWindowCatalogWindows(target, startOptions.selectedTargets),
           },
           'arc.stream_policy': {
             allowStream: true,
@@ -375,6 +402,20 @@ export function createSessionInteractionRuntime(options: {
     });
   };
 
+  const unlockRemoteWindowHost = (
+    sessionId: string,
+    request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>,
+  ) => {
+    return requestRemoteWindowHostUnlockRuntime({
+      sessionId,
+      request,
+      sessions: options.refs.stateRef.current.sessions,
+      daemonConnection,
+      remoteWindowMessageRuntime: options.refs.remoteWindowMessageRuntimeRef.current,
+      sendSocketPayload: options.sendSocketPayload,
+    });
+  };
+
   const sendRemoteWindowInput = (
     sessionId: string,
     payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
@@ -419,6 +460,7 @@ export function createSessionInteractionRuntime(options: {
     updateRemoteWindowStreamQuality,
     stopRemoteWindowStream,
     closeRemoteWindowStream,
+    unlockRemoteWindowHost,
     sendRemoteWindowInput,
     resizeRemoteWindowTarget,
   };

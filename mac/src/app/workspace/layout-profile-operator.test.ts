@@ -6,8 +6,10 @@ import {
   DEFAULT_MAC_APP_PREFERENCES,
   deleteMacLayoutProfile,
   extractRestorableItems,
+  loadMacAppPreferences,
   resolveDefaultMacLayoutProfile,
   resolvePausedTabIds,
+  saveMacAppPreferences,
   setDefaultMacLayoutProfile,
   shouldPromptStartupRestore,
   upsertMacLayoutProfile,
@@ -78,5 +80,27 @@ describe('layout-profile-operator', () => {
     expect(shouldPromptStartupRestore(items, confirmedPrefs)).toBe(false);
     // If layout changes (e.g. only 1 item now) -> prompts again
     expect(shouldPromptStartupRestore([tui], confirmedPrefs)).toBe(true);
+  });
+
+  it('persists light, black, and system theme modes and falls back safely on invalid stored values', () => {
+    expect(DEFAULT_MAC_APP_PREFERENCES.themeMode).toBe('system');
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+      clear: () => { store.clear(); },
+      key: (i: number) => Array.from(store.keys())[i] ?? null,
+      get length() { return store.size; },
+    } as Storage;
+
+    expect(loadMacAppPreferences(storage).themeMode).toBe('system');
+    saveMacAppPreferences({ ...DEFAULT_MAC_APP_PREFERENCES, themeMode: 'light' }, storage);
+    expect(loadMacAppPreferences(storage).themeMode).toBe('light');
+    saveMacAppPreferences({ ...DEFAULT_MAC_APP_PREFERENCES, themeMode: 'black' }, storage);
+    expect(loadMacAppPreferences(storage).themeMode).toBe('black');
+
+    store.set('zterm:mac-app-preferences:v1', JSON.stringify({ themeMode: 'invalid-skin' }));
+    expect(loadMacAppPreferences(storage).themeMode).toBe('system');
   });
 });

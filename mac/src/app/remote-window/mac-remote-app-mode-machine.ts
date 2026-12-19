@@ -106,7 +106,7 @@ export const MAC_APP_STAGE_MODE_TRANSITION_TABLE: readonly FsmTransitionRow<
         : { mode: a.currentMode, slots: a.currentSlots };
       const draftAppIds = m.mode === 'LayoutPreview' && m.previewTargets.length > 0
         ? m.previewTargets.map((t) => t.streamTargetId)
-        : a.currentSelectedIds.slice(0, 6);
+        : a.currentSelectedIds.slice(0, 8);
       return { ...m, state: 'AppPickerOpen', mode: 'AppPickerOpen', draftAppIds, returnState };
     },
   },
@@ -119,7 +119,7 @@ export const MAC_APP_STAGE_MODE_TRANSITION_TABLE: readonly FsmTransitionRow<
       const exists = m.draftAppIds.includes(a.targetId);
       const nextDraft = exists
         ? m.draftAppIds.filter((id) => id !== a.targetId)
-        : [...m.draftAppIds, a.targetId].slice(0, 6);
+        : [...m.draftAppIds, a.targetId].slice(0, 8);
       return { ...m, draftAppIds: nextDraft };
     },
   },

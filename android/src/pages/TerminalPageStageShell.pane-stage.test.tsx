@@ -818,4 +818,139 @@ describe('TerminalStageShell shared PaneStage integration (red baseline)', () =>
     expect(screen.getByTestId('terminal-session-group-center').style.borderWidth).toBe('0px');
     expect(screen.getByTestId('terminal-session-group-center').style.borderStyle).toBe('none');
   });
+
+  it('fills 100% height inside quad panes and only promotes unfocused TUI on click, never pointerdown', async () => {
+    const { TerminalStageShell } = await import('./TerminalPageStageShell');
+    const tuiPreviewSession = { id: 'tui-preview', state: 'connected', sessionName: 'pi-93' } as any;
+    const tuiMainSession = { id: 'tui-main', state: 'connected', sessionName: 'main' } as any;
+    const onActivatePane = vi.fn();
+    const onPromoteClick = vi.fn();
+
+    render(
+      <TerminalStageShell
+        interactiveSession={tuiMainSession}
+        renderedPaneSessions={[tuiMainSession, tuiPreviewSession]}
+        visiblePaneEntries={[
+          { pane: { id: 'p1', size: 0.25, tabs: [], activeTabId: 'a1' } as any, paneIndex: 0, session: null, content: <div>stream1</div>, actions: <div /> },
+          { pane: { id: 'p2', size: 0.25, tabs: [], activeTabId: 'a2' } as any, paneIndex: 1, session: null, content: <div>stream2</div>, actions: <div /> },
+          { pane: { id: 'p3', size: 0.25, tabs: [], activeTabId: 'a3' } as any, paneIndex: 2, session: tuiMainSession },
+          {
+            pane: { id: 'p4', size: 0.25, tabs: [], activeTabId: 'a4' } as any,
+            paneIndex: 3,
+            session: tuiPreviewSession,
+            actions: (
+              <button
+                type="button"
+                className="workspace-promote"
+                aria-label="切换到pi-93"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPromoteClick();
+                }}
+              >
+                <span className="workspace-promote-label">pi-93</span>
+              </button>
+            ),
+          },
+        ]}
+        splitVisible
+        quadLayout="bottom"
+        activePaneId="p3"
+        terminalChromeBottomPx={0}
+        terminalKeyboardRequested={false}
+        isAndroid
+        handleTerminalViewportChange={vi.fn()}
+        handleSwipeTab={vi.fn()}
+        handleActiveTerminalActivateInput={vi.fn()}
+        onActivatePane={onActivatePane}
+        focusNonce={0}
+        terminalFontSize={14}
+        terminalThemeId="default"
+        terminalWidthMode="adaptive-phone"
+        absoluteLineNumbersVisible={false}
+        copySelection={{ active: false, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }}
+        onLongPressRow={vi.fn()}
+      />,
+    );
+
+    const shells = screen.getAllByTestId('terminal-pane-shell');
+    expect(shells).toHaveLength(2);
+    for (const shell of shells) {
+      expect(shell.style.flex).toBe('1 1 0%');
+      expect(shell.style.width).toBe('100%');
+      expect(shell.style.height).toBe('100%');
+    }
+
+    const unfocusedFrame = screen
+      .getAllByTestId('pane-stage-frame')
+      .find((el) => el.getAttribute('data-pane-id') === 'p4')!;
+    const unfocusedShell = shells.find((el) => el.getAttribute('data-pane-id') === 'p4')!;
+    fireEvent.pointerDown(unfocusedFrame);
+    fireEvent.pointerDown(unfocusedShell);
+    expect(onActivatePane).not.toHaveBeenCalled();
+
+    const promoteButton = screen.getByRole('button', { name: '切换到pi-93' });
+    expect(promoteButton.querySelector('.workspace-promote-label')?.textContent).toBe('pi-93');
+    fireEvent.pointerDown(promoteButton);
+    expect(onActivatePane).not.toHaveBeenCalled();
+    fireEvent.click(promoteButton);
+    expect(onPromoteClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('scales unfocused quad TUI thumbnail render-only without resizing daemon/tmux or scaling active pane', async () => {
+    const { TerminalStageShell } = await import('./TerminalPageStageShell');
+    const tuiPreviewSession = { id: 'tui-preview', state: 'connected', sessionName: 'pi-93' } as any;
+    const tuiMainSession = { id: 'tui-main', state: 'connected', sessionName: 'main' } as any;
+    const onResize = vi.fn();
+    const onTerminalWidthModeChange = vi.fn();
+
+    render(
+      <TerminalStageShell
+        interactiveSession={tuiMainSession}
+        renderedPaneSessions={[tuiMainSession, tuiPreviewSession]}
+        visiblePaneEntries={[
+          { pane: { id: 'p1', size: 0.25, tabs: [], activeTabId: 'a1' } as any, paneIndex: 0, session: null, content: <div>stream1</div>, actions: <div /> },
+          { pane: { id: 'p2', size: 0.25, tabs: [], activeTabId: 'a2' } as any, paneIndex: 1, session: null, content: <div>stream2</div>, actions: <div /> },
+          { pane: { id: 'p3', size: 0.25, tabs: [], activeTabId: 'a3' } as any, paneIndex: 2, session: tuiMainSession },
+          { pane: { id: 'p4', size: 0.25, tabs: [], activeTabId: 'a4' } as any, paneIndex: 3, session: tuiPreviewSession },
+        ]}
+        splitVisible
+        quadLayout="bottom"
+        activePaneId="p3"
+        terminalChromeBottomPx={0}
+        terminalKeyboardRequested={false}
+        isAndroid
+        onResize={onResize}
+        onTerminalWidthModeChange={onTerminalWidthModeChange}
+        handleTerminalViewportChange={vi.fn()}
+        handleSwipeTab={vi.fn()}
+        handleActiveTerminalActivateInput={vi.fn()}
+        onActivatePane={vi.fn()}
+        focusNonce={0}
+        terminalFontSize={12}
+        terminalThemeId="default"
+        terminalWidthMode="adaptive-phone"
+        absoluteLineNumbersVisible={false}
+        copySelection={{ active: false, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }}
+        onLongPressRow={vi.fn()}
+      />,
+    );
+
+    const shells = screen.getAllByTestId('terminal-pane-shell');
+    const focusedShell = shells.find((el) => el.getAttribute('data-pane-id') === 'p3')!;
+    const unfocusedShell = shells.find((el) => el.getAttribute('data-pane-id') === 'p4')!;
+    expect(focusedShell.querySelector('[data-testid="tui-preview-scale-surface"]')).toBeNull();
+    const scaledSurface = unfocusedShell.querySelector('[data-testid="tui-preview-scale-surface"]') as HTMLElement | null;
+    expect(scaledSurface).not.toBeNull();
+    const scaleValue = Number(scaledSurface!.getAttribute('data-preview-scale'));
+    expect(scaleValue).toBeGreaterThan(0);
+    expect(scaleValue).toBeLessThan(1);
+    expect(scaledSurface!.style.transformOrigin).toBe('top left');
+    expect(scaledSurface!.style.transform).toContain('scale(');
+    expect(scaledSurface!.style.pointerEvents).toBe('none');
+    expect(onResize).not.toHaveBeenCalled();
+    const unfocusedWidthModeCalls = onTerminalWidthModeChange.mock.calls.filter(([sid]) => sid === 'tui-preview');
+    expect(unfocusedWidthModeCalls).toHaveLength(0);
+  });
 });

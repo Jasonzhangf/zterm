@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { macDiagnosticsStore } from './remote-window/MacNetworkDiagnostics';
 import {
+  APP_UPDATE_PERIODIC_CHECK_INTERVAL_MS,
   applyAppUpdateOtaEvent,
   buildBridgeServerPresetIdentityId,
   createInitialAppUpdateOtaMemory,
   createStorageSchemaTable,
+  decideAppUpdateDeliveryAction,
   formatBridgeEndpoint,
   formatBridgeSessionTarget,
   projectOtaButtonView,
   resolveDefaultBrowserStorage,
+  resolveHostStreamCapability,
   setDefaultBridgeServer,
   upsertBridgeServer,
   type AppUpdateOtaMemory,
@@ -18,7 +21,6 @@ import {
   type Host,
   type PanePlatform,
   DEFAULT_BRIDGE_PORT,
-  MAX_WORKSPACE_PANES,
 } from '@zterm/shared';
 import { loadWorkspaceProfile, saveWorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
 import { exportMacWorkbenchProfile, restoreMacWorkbenchProfile } from './workspace/workbench-profile';
@@ -61,6 +63,7 @@ import {
   listWorkbenchRuntimeKeys,
   openConnectionInWorkbench,
   renameAppTab,
+  createConnectionTab,
   createRemoteStreamTab,
   createWebTab,
   openLocalTmuxInWorkbench,
@@ -72,6 +75,7 @@ import {
   setPaneContentTab,
   splitActivePaneRight,
   splitActivePaneWithTab,
+  splitPaneInDirection,
   type MacWorkbenchState,
   type MacWorkbenchTab,
   createWorkbenchStateFromWorkspaceRecord,
@@ -94,19 +98,58 @@ import {
   extractRestorableItems,
   loadMacAppPreferences,
   loadMacLayoutProfiles,
+  renameMacLayoutProfile,
   resolveDefaultMacLayoutProfile,
   resolvePausedTabIds,
   saveMacAppPreferences,
   saveMacLayoutProfiles,
   setDefaultMacLayoutProfile,
   shouldPromptStartupRestore,
+  updateMacLayoutProfilePresentation,
+  updateMacLayoutProfileSyncBinding,
   upsertMacLayoutProfile,
   type MacAppPreferences,
   type MacLayoutProfile,
   type MacRestorableItem,
 } from './workspace/layout-profile-operator';
-import { MacSettingsMenu } from './workspace/MacSettingsMenu';
+import {
+  RelayLayoutSyncClient,
+  SYNCED_LAYOUT_DELETE_CLOUD_CHIP,
+  SYNCED_LAYOUT_DOWNLOAD_CHIP,
+  SYNCED_LAYOUT_DOWNLOAD_ROWS,
+  SYNCED_LAYOUT_RENAME_CLOUD_CHIP,
+  SYNCED_LAYOUT_STATUS_ROWS,
+  SYNCED_LAYOUT_UPLOAD_CHIP,
+  SYNCED_LAYOUT_UPLOAD_ROWS,
+  computeSyncedLayoutContentHash,
+  type DesktopPresentationArrangement,
+  type SyncedWindowGroup,
+} from '@zterm/shared/workspace/synced-layout';
+import {
+  macLayoutProfileToSyncedDraft,
+  syncedGroupToMacLayoutProfile,
+} from './workspace/layout-sync-operator';
+import { MacSettingsMenu, type MacLayoutSyncConflictPrompt } from './workspace/MacSettingsMenu';
 import { MacStartupRestoreModal } from './workspace/MacStartupRestoreModal';
+import {
+  applyInitialDisplayPaneLayout,
+  type MacDisplayPaneLayoutPreset,
+  type MacLocalDisplayInfo,
+  type MacWindowDisplayState,
+} from './window/display-projection-operator';
+import { MacDisplayProjectionPopover } from './window/MacDisplayProjectionPopover';
+import { MacLocalConnectionHubPopover } from './window/MacLocalConnectionHubPopover';
+import type { MacWindowInstanceSummaryInfo, MacWindowPaneSummaryInfo } from '../vite-env.d';
+import {
+  collectActiveWindowTargetKeys,
+  collectPausedDuplicateStreamTabIds,
+  hasOtherLiveMacWindows,
+  readOtherActiveWindowTargets,
+  registerActiveWindowTargets,
+  resolveMacWindowInitialRestorePolicy,
+  unregisterActiveWindowTargets,
+} from './workspace/window-instance-guard';
+import { applyMacShellTheme } from '../lib/mac-theme';
 import { MinimalIcon } from '../components/MinimalIcon';
 import {
   decideMacShellDraftSaveRoute,
@@ -124,6 +167,7 @@ import {
 } from '../operators/mac-app-shell-policy';
 interface MacAppShellProps {
   windowId?: string;
+  initialDisplayLayout?: MacDisplayPaneLayoutPreset | null;
   hosts: Host[];
   isLoaded: boolean;
   bridgeSettings: BridgeSettings;
@@ -257,25 +301,65 @@ function createInitialWorkbenchForWindow(
   return createWorkbenchStateFromWorkspaceRecord(store.load(windowId), hosts);
 }
 const MAC_APP_TABS_LAYOUT_PREFIX = 'zterm:mac-app-tabs-layout:v1:';
-function sanitizeRestoredAppTabs(appTabs: NonNullable<MacWorkbenchState['appTabs']>): NonNullable<MacWorkbenchState['appTabs']> {
-  return appTabs.map((appTab) => ({
-    ...appTab,
-    workspace: {
-      ...appTab.workspace,
-      panes: appTab.workspace.panes.map((pane) => ({
-        ...pane,
-        tabs: pane.tabs.map((tab) => (
-          tab.kind === 'remote-stream'
-            ? {
-                ...tab,
-                remoteStreamSlot: undefined,
-                remoteStreamMode: tab.remoteStreamMode === 'fullscreen-app' ? undefined : tab.remoteStreamMode,
-              }
-            : tab
-        )),
-      })),
-    },
-  }));
+
+export function sanitizeRestoredAppTabs(appTabs: NonNullable<MacWorkbenchState['appTabs']>): NonNullable<MacWorkbenchState['appTabs']> {
+  // Strip ephemeral runtime tiled-slot crop rects on restart so Fullscreen Desktop
+  // is never cropped by a stale previous-session slot, and never restore fullscreen-app mode.
+  // Preserve per-pane remoteStreamTargetId / remoteStreamIsolation / remoteStreamSelectedTargetIds
+  // and keep remoteStreamSourceKey only when the referenced primary tab still exists.
+  return appTabs.map((appTab) => {
+    const validPrimaryTabIds = new Set(
+      appTab.workspace.panes.flatMap((pane) =>
+        pane.tabs
+          .filter((tab) => tab.kind === 'remote-stream' && !tab.remoteStreamSourceKey)
+          .map((tab) => tab.id),
+      ),
+    );
+    const sanitizeTab = (tab: MacWorkbenchTab): MacWorkbenchTab => {
+      if (tab.kind !== 'remote-stream') return tab;
+      const keepSourceKey = Boolean(
+        tab.remoteStreamSourceKey
+        && tab.remoteStreamIsolation !== 'standalone'
+        && validPrimaryTabIds.has(tab.remoteStreamSourceKey),
+      );
+      return {
+        ...tab,
+        remoteStreamSlot: undefined,
+        remoteStreamSourceKey: keepSourceKey ? tab.remoteStreamSourceKey : undefined,
+        remoteStreamSelectedTargetIds: keepSourceKey ? undefined : tab.remoteStreamSelectedTargetIds,
+        remoteStreamSelectedApps: keepSourceKey ? undefined : tab.remoteStreamSelectedApps,
+        remoteStreamMode: tab.remoteStreamMode === 'fullscreen-app' ? undefined : tab.remoteStreamMode,
+      };
+    };
+    const sanitizeTree = (node?: MacWorkbenchState['paneTreeRoot']): MacWorkbenchState['paneTreeRoot'] => {
+      if (!node) return node;
+      if (node.type === 'leaf') {
+        return {
+          ...node,
+          pane: {
+            ...node.pane,
+            tabs: node.pane.tabs.map(sanitizeTab),
+          },
+        };
+      }
+      return {
+        ...node,
+        first: sanitizeTree(node.first)!,
+        second: sanitizeTree(node.second)!,
+      };
+    };
+    return {
+      ...appTab,
+      paneTreeRoot: sanitizeTree(appTab.paneTreeRoot),
+      workspace: {
+        ...appTab.workspace,
+        panes: appTab.workspace.panes.map((pane) => ({
+          ...pane,
+          tabs: pane.tabs.map(sanitizeTab),
+        })),
+      },
+    };
+  });
 }
 function createMacAppTabsLayoutCell(windowId: string) {
   return createStorageSchemaTable({
@@ -325,62 +409,232 @@ export function MacAppShell(props: MacAppShellProps) {
   }
   const [layoutProfiles, setLayoutProfiles] = useState<MacLayoutProfile[]>(() => loadMacLayoutProfiles());
   const [appPreferences, setAppPreferences] = useState<MacAppPreferences>(() => loadMacAppPreferences());
+  useEffect(() => {
+    applyMacShellTheme(appPreferences.themeMode);
+  }, [appPreferences.themeMode]);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
-  const [workbench, setWorkbench] = useState<MacWorkbenchState>(() => {
+  const [displayPopoverOpen, setDisplayPopoverOpen] = useState(false);
+  const [connectionHubOpen, setConnectionHubOpen] = useState(false);
+  const [localDisplays, setLocalDisplays] = useState<MacLocalDisplayInfo[]>([]);
+  const [windowInstances, setWindowInstances] = useState<MacWindowInstanceSummaryInfo[]>([]);
+  const [highlightFlashing, setHighlightFlashing] = useState(false);
+  const highlightTimerRef = useRef<number | null>(null);
+  const [windowDisplayState, setWindowDisplayState] = useState<MacWindowDisplayState>({
+    windowId,
+    displayId: null,
+    displayLabel: '当前屏幕',
+    collapsed: false,
+    fullScreen: false,
+  });
+  const refreshLocalDisplays = useCallback(async () => {
+    const [dispRes, instRes] = await Promise.all([
+      window.ztermMac?.windowManager?.listDisplays?.(),
+      window.ztermMac?.windowManager?.listInstances?.(),
+    ]);
+    if (instRes?.ok) {
+      if (Array.isArray(instRes.instances)) setWindowInstances(instRes.instances);
+      if (Array.isArray(instRes.displays)) {
+        setLocalDisplays(instRes.displays);
+        return;
+      }
+    }
+    if (dispRes?.ok && Array.isArray(dispRes.displays)) {
+      setLocalDisplays(dispRes.displays);
+    }
+  }, []);
+  useEffect(() => {
+    void refreshLocalDisplays();
+    const unsubDisplays = window.ztermMac?.windowManager?.onDisplaysChanged?.((displays) => {
+      if (Array.isArray(displays)) {
+        setLocalDisplays(displays);
+      }
+    });
+    const unsubInstances = window.ztermMac?.windowManager?.onInstancesChanged?.((instances) => {
+      if (Array.isArray(instances)) {
+        setWindowInstances(instances);
+      }
+    });
+    const unsubHighlight = window.ztermMac?.windowManager?.onHighlightFlash?.((payload) => {
+      if (payload?.windowId !== windowId) return;
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+      }
+      setHighlightFlashing(true);
+      highlightTimerRef.current = window.setTimeout(() => {
+        highlightTimerRef.current = null;
+        setHighlightFlashing(false);
+      }, 1400);
+    });
+    const unsubApplyLayout = window.ztermMac?.windowManager?.onApplyLayoutPreset?.((payload) => {
+      if (payload?.windowId !== windowId) return;
+      const preset = payload.layoutPreset;
+      setWorkbench((current) => {
+        if (preset === 'single') {
+          const activePane = current.workspace.panes.find((p) => p.id === current.workspace.activePaneId)
+            ?? current.workspace.panes[0];
+          if (!activePane || current.workspace.panes.length <= 1) return current;
+          return {
+            ...current,
+            workspace: {
+              ...current.workspace,
+              activePaneId: activePane.id,
+              panes: [{ ...activePane }],
+              splitTree: { kind: 'pane', paneId: activePane.id },
+            },
+          };
+        }
+        return applyInitialDisplayPaneLayout(current, preset);
+      });
+    });
+    return () => {
+      unsubDisplays?.();
+      unsubInstances?.();
+      unsubHighlight?.();
+      unsubApplyLayout?.();
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
+    };
+  }, [refreshLocalDisplays, windowId]);
+  useEffect(() => {
+    let active = true;
+    void window.ztermMac?.windowManager?.getDisplayState?.().then((res) => {
+      if (active && res?.ok && res.state) {
+        setWindowDisplayState(res.state);
+      }
+    });
+    const unsub = window.ztermMac?.windowManager?.onDisplayStateChanged?.((next) => {
+      if (active && next) {
+        setWindowDisplayState(next);
+      }
+    });
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [windowId]);
+  const handleToggleWindowCollapse = useCallback(() => {
+    void window.ztermMac?.windowManager?.toggleCollapse?.().then((res) => {
+      if (res?.ok && res.state) setWindowDisplayState(res.state);
+    });
+  }, []);
+  const handleFitWindowToDisplay = useCallback(() => {
+    void window.ztermMac?.windowManager?.fitToDisplay?.().then((res) => {
+      if (res?.ok && res.state) setWindowDisplayState(res.state);
+    });
+  }, []);
+  const handleSetWindowFullScreen = useCallback((fullScreen?: boolean) => {
+    void window.ztermMac?.windowManager?.toggleFullScreen?.(fullScreen).then((res) => {
+      if (res?.ok && res.state) setWindowDisplayState(res.state);
+    });
+  }, []);
+  const handleCreateIndependentWindow = useCallback(() => {
+    void window.ztermMac?.windowManager?.createWindow?.();
+  }, []);
+  const handleApplyCurrentDisplayLayout = useCallback(() => {
+    const sensedDisplay = localDisplays.find((d) => d.displayId === windowDisplayState.displayId);
+    const preset = windowDisplayState.recommendedLayout ?? sensedDisplay?.recommendedLayout ?? 'single';
+    void window.ztermMac?.windowManager?.fitToDisplay?.().then((res) => {
+      if (res?.ok && res.state) setWindowDisplayState(res.state);
+    });
+    setWorkbench((current) => {
+      if (current.workspace.panes.length !== 1 || preset === 'single') {
+        return current;
+      }
+      return applyInitialDisplayPaneLayout(current, preset);
+    });
+  }, [localDisplays, windowDisplayState.displayId, windowDisplayState.recommendedLayout]);
+  const initialStartupRef = useRef<{
+    workbench: MacWorkbenchState;
+    pausedTabIds: Set<string>;
+    startupRestoreItems: MacRestorableItem[];
+  } | null>(null);
+  if (!initialStartupRef.current) {
     const initial = createInitialWorkbenchForWindow(windowId, hosts, props.__initialWorkbench);
     const base = { ...initial, ...ensureAppTabs(initial) };
-    if (props.__initialWorkbench) return base;
-    const profiles = loadMacLayoutProfiles();
-    const prefs = loadMacAppPreferences();
-    const defaultProfile = resolveDefaultMacLayoutProfile(profiles, prefs);
-    if (defaultProfile && defaultProfile.appTabs.length > 0) {
-      return applyMacLayoutProfileToWorkbench(base, defaultProfile);
+    if (props.__initialWorkbench) {
+      initialStartupRef.current = {
+        workbench: base,
+        pausedTabIds: new Set(),
+        startupRestoreItems: [],
+      };
+    } else {
+      const savedTabs = loadMacAppTabsLayout(windowId);
+      const hasOwnSavedTabs = Boolean(savedTabs?.appTabs?.length);
+      const policy = resolveMacWindowInitialRestorePolicy({
+        hasOwnSavedTabs,
+        hasInitialDisplayLayout: Boolean(props.initialDisplayLayout),
+        hasOtherLiveWindow: hasOtherLiveMacWindows(windowId),
+      });
+      if (policy === 'fresh-empty-window') {
+        const projected = props.initialDisplayLayout
+          ? applyInitialDisplayPaneLayout(base, props.initialDisplayLayout)
+          : base;
+        initialStartupRef.current = {
+          workbench: { ...projected, ...ensureAppTabs(projected) },
+          pausedTabIds: new Set(),
+          startupRestoreItems: [],
+        };
+      } else {
+        const prefs = loadMacAppPreferences();
+        let resolvedWorkbench: MacWorkbenchState = base;
+        if (policy === 'restore-own-tabs' && savedTabs?.appTabs?.length) {
+          const active = savedTabs.appTabs.find((t) => t.id === savedTabs.activeAppTabId) ?? savedTabs.appTabs[0]!;
+          resolvedWorkbench = {
+            ...base,
+            workspace: active.workspace,
+            paneTreeRoot: active.paneTreeRoot,
+            appTabs: savedTabs.appTabs,
+            activeAppTabId: active.id,
+          };
+        } else if (policy === 'apply-default-profile') {
+          const profiles = loadMacLayoutProfiles();
+          const defaultProfile = resolveDefaultMacLayoutProfile(profiles, prefs);
+          if (defaultProfile && defaultProfile.appTabs.length > 0) {
+            resolvedWorkbench = applyMacLayoutProfileToWorkbench(base, defaultProfile);
+          }
+        }
+        const otherActive = readOtherActiveWindowTargets(windowId);
+        const duplicatePaused = collectPausedDuplicateStreamTabIds(resolvedWorkbench, hosts, otherActive);
+        const items = extractRestorableItems(resolvedWorkbench, hosts, prefs).map((item) => (
+          duplicatePaused.has(item.tabId) ? { ...item, defaultChecked: false } : item
+        ));
+        const nonDuplicateItems = items.filter((item) => !duplicatePaused.has(item.tabId));
+        if (nonDuplicateItems.length === 0) {
+          initialStartupRef.current = {
+            workbench: resolvedWorkbench,
+            pausedTabIds: duplicatePaused,
+            startupRestoreItems: [],
+          };
+        } else if (shouldPromptStartupRestore(items, prefs) || prefs.startupRestoreMode === 'manual') {
+          const paused = new Set(items.map((i) => i.tabId));
+          duplicatePaused.forEach((id) => paused.add(id));
+          initialStartupRef.current = {
+            workbench: resolvedWorkbench,
+            pausedTabIds: paused,
+            startupRestoreItems: shouldPromptStartupRestore(items, prefs) ? items : [],
+          };
+        } else {
+          const selected = new Set(nonDuplicateItems.filter((i) => i.defaultChecked).map((i) => i.tabId));
+          const paused = resolvePausedTabIds(items, selected);
+          duplicatePaused.forEach((id) => paused.add(id));
+          initialStartupRef.current = {
+            workbench: resolvedWorkbench,
+            pausedTabIds: paused,
+            startupRestoreItems: [],
+          };
+        }
+      }
     }
-    const savedTabs = loadMacAppTabsLayout(windowId);
-    if (!savedTabs?.appTabs?.length) return base;
-    const active = savedTabs.appTabs.find((t) => t.id === savedTabs.activeAppTabId) ?? savedTabs.appTabs[0]!;
-    return {
-      ...base,
-      workspace: active.workspace,
-      paneTreeRoot: active.paneTreeRoot,
-      appTabs: savedTabs.appTabs,
-      activeAppTabId: active.id,
-    };
-  });
-  const [pausedTabIds, setPausedTabIds] = useState<Set<string>>(() => {
-    if (props.__initialWorkbench) return new Set();
-    const prefs = loadMacAppPreferences();
-    const profiles = loadMacLayoutProfiles();
-    const base = createInitialWorkbenchForWindow(windowId, hosts);
-    const defaultProfile = resolveDefaultMacLayoutProfile(profiles, prefs);
-    const initialWb = defaultProfile ? applyMacLayoutProfileToWorkbench(base, defaultProfile) : base;
-    const items = extractRestorableItems(initialWb, hosts, prefs);
-    const disposition = decideMacShellRestoreDisposition(MAC_SHELL_RESTORE_DISPOSITION_TABLE,
-      {
-        restorableCount: items.length,
-        shouldPrompt: shouldPromptStartupRestore(items, prefs),
-        startupRestoreMode: prefs.startupRestoreMode,
-      },
-    );
-    if (disposition === 'clear-empty-restore') return new Set();
-    if (disposition === 'pause-all-and-prompt' || disposition === 'pause-all-silent') {
-      return new Set(items.map((i) => i.tabId));
-    }
-    return resolvePausedTabIds(items, new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId)));
-  });
-  const [startupRestoreItems, setStartupRestoreItems] = useState<MacRestorableItem[]>(() => {
-    if (props.__initialWorkbench) return [];
-    const prefs = loadMacAppPreferences();
-    const profiles = loadMacLayoutProfiles();
-    const base = createInitialWorkbenchForWindow(windowId, hosts);
-    const defaultProfile = resolveDefaultMacLayoutProfile(profiles, prefs);
-    const initialWb = defaultProfile ? applyMacLayoutProfileToWorkbench(base, defaultProfile) : base;
-    const items = extractRestorableItems(initialWb, hosts, prefs);
-    return shouldPromptStartupRestore(items, prefs) ? items : [];
-  });
+  }
+  const [workbench, setWorkbench] = useState<MacWorkbenchState>(() => initialStartupRef.current!.workbench);
+  const [pausedTabIds, setPausedTabIds] = useState<Set<string>>(() => initialStartupRef.current!.pausedTabIds);
+  const [startupRestoreItems, setStartupRestoreItems] = useState<MacRestorableItem[]>(() => initialStartupRef.current!.startupRestoreItems);
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
   const [fileHubOpen, setFileHubOpen] = useState(false);
   const [clipboardDrawerOpen, setClipboardDrawerOpen] = useState(false);
+  const [serverDrawerOpen, setServerDrawerOpen] = useState(false);
   const openFiles = () => setFileBrowserOpen(true);
   const openLauncher = () => {
     setFileBrowserOpen(false);
@@ -399,6 +653,13 @@ export function MacAppShell(props: MacAppShellProps) {
   const [tabBarDragOver, setTabBarDragOver] = useState(false);
   const [layoutSavedToast, setLayoutSavedToast] = useState(false);
   const [macOtaMemory, setMacOtaMemory] = useState<AppUpdateOtaMemory>(() => createInitialAppUpdateOtaMemory(''));
+  const [stagedStartupUpdate, setStagedStartupUpdate] = useState<{
+    versionName: string;
+    versionCode: number;
+    packageUrl: string;
+    releaseNotes?: string;
+  } | null>(null);
+  const stagedVersionCodeRef = useRef(0);
   const [macOtaProgressLabel, setMacOtaProgressLabel] = useState<string>('');
   const [serverLiveSessions, setServerLiveSessions] = useState<Record<string, MacServerDirectoryLiveSessionSnapshot>>({});
   const [serverRefreshStates, setServerRefreshStates] = useState<Record<string, MacServerDirectoryRefreshState>>({});
@@ -418,6 +679,45 @@ export function MacAppShell(props: MacAppShellProps) {
   const activeTab = useMemo(() => resolveActiveTab(workbench), [workbench]);
   const appTabView = useMemo(() => ensureAppTabs(workbench), [workbench]);
   const switchWindow = (id: string) => setWorkbench(current => activateAppTab(current, id));
+  useEffect(() => {
+    const report = window.ztermMac?.windowManager?.reportSummary;
+    if (!report) return;
+    const panes: MacWindowPaneSummaryInfo[] = workbench.workspace.panes.map((pane, index) => {
+      const tab = pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0];
+      if (!tab) {
+        return { paneId: pane.id, tabId: '', kind: 'empty', title: `分屏 ${index + 1}` };
+      }
+      const resolvedHost = tab.persistedHostId ? hosts.find((h) => h.id === tab.persistedHostId) : undefined;
+      const hostName = resolvedHost?.name || tab.draftTarget?.name || resolvedHost?.bridgeHost || tab.draftTarget?.bridgeHost;
+      const bridgeHost = resolvedHost?.bridgeHost || tab.draftTarget?.bridgeHost;
+      const bridgePort = resolvedHost?.bridgePort || tab.draftTarget?.bridgePort;
+      const kind: MacWindowPaneSummaryInfo['kind'] =
+        tab.kind === 'remote-stream' || tab.kind === 'web' ? tab.kind : 'tui';
+      return {
+        paneId: pane.id,
+        tabId: tab.id,
+        kind,
+        title: tab.remoteStreamSlot?.title || tab.title || `分屏 ${index + 1}`,
+        ...(hostName ? { hostName } : {}),
+        ...(bridgeHost && bridgePort ? { hostEndpoint: `${bridgeHost}:${bridgePort}` } : {}),
+        ...(tab.remoteStreamTargetId ? { targetLabel: tab.remoteStreamTargetId } : {}),
+        streamActive: tab.kind === 'remote-stream',
+      };
+    });
+    const activeAppTab = appTabView.appTabs.find((t) => t.id === appTabView.activeAppTabId);
+    const layoutPreset =
+      workbench.workspace.panes.length <= 1
+        ? 'single'
+        : workbench.workspace.panes.length === 2
+          ? 'split-horizontal'
+          : 'grid-2x2';
+    void report({
+      windowId,
+      panes,
+      layoutPreset,
+      ...(activeAppTab?.title ? { activeAppTabTitle: activeAppTab.title } : {}),
+    });
+  }, [appTabView.activeAppTabId, appTabView.appTabs, hosts, windowId, workbench]);
   const activeWindow = useRef<HTMLDivElement>(null);
   useEffect(() => {
     activeWindow.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
@@ -469,6 +769,25 @@ export function MacAppShell(props: MacAppShellProps) {
     saveMacAppTabsLayout(windowId, workbench);
   }, [hosts, props.__initialWorkbench, windowId, workbench]);
   useEffect(() => () => runtimeRegistry.dispose(), [runtimeRegistry]);
+
+  useEffect(() => {
+    const syncActiveTargets = () => {
+      registerActiveWindowTargets(
+        windowId,
+        collectActiveWindowTargetKeys(workbenchRef.current, hosts, pausedTabIds),
+      );
+    };
+    syncActiveTargets();
+    const timer = window.setInterval(syncActiveTargets, 10_000);
+    const onUnload = () => unregisterActiveWindowTargets(windowId);
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('beforeunload', onUnload);
+      unregisterActiveWindowTargets(windowId);
+    };
+  }, [hosts, pausedTabIds, windowId, workbench]);
+
   const visibleStreamRuntimeKeys = useMemo(() => {
     const keys = new Set<MacRuntimeKey>();
     workbench.workspace.panes.forEach((pane) => {
@@ -595,15 +914,63 @@ export function MacAppShell(props: MacAppShellProps) {
       return openConnectionInWorkbench(focused, target, { persistedHostId: host.id, append: false });
     });
   };
+  const handleSplitAndBindPaneHost = (paneId: string, host: Host, mode: 'tui' | 'remote-stream') => {
+    const target = toEditableHost(host);
+    const persisted = rememberTarget(target);
+    if (persisted?.ok === false) throw persisted.error;
+    const nextTab = mode === 'remote-stream'
+      ? createRemoteStreamTab(target, host.id)
+      : createConnectionTab(target, host.id);
+    setWorkbench((current) => {
+      const afterSplit = splitPaneInDirection(current, paneId, 'right');
+      return setPaneContentTab(afterSplit, afterSplit.workspace.activePaneId, nextTab);
+    });
+  };
+  const resolveHostForServer = (server: (typeof serverDirectoryProjection.servers)[number]): Host => {
+    const matched = hosts.find(
+      (h) =>
+        h.id === server.primaryHostId
+        || h.id === server.id
+        || (server.targetHost && h.bridgeHost === server.targetHost && h.bridgePort === server.targetPort),
+    );
+    if (matched) return matched;
+    return {
+      id: server.primaryHostId ?? server.id,
+      createdAt: 0,
+      name: server.name || server.endpointLabel || server.id,
+      bridgeHost: server.targetHost || '127.0.0.1',
+      bridgePort: server.targetPort || DEFAULT_BRIDGE_PORT,
+      sessionName: server.sessions[0]?.sessionName || 'main',
+      authToken: server.authToken || '',
+      authType: 'password',
+      tags: [],
+      pinned: server.pinned,
+      relayHostId: server.relayHostId,
+      daemonHostId: server.daemonHostId,
+      relayDeviceId: server.relayDeviceId,
+      relayEndpointCandidates: server.relayEndpointCandidates,
+      tailscaleHost: server.tailscaleHost,
+      ipv6Host: server.ipv6Host,
+      ipv4Host: server.ipv4Host,
+      signalUrl: server.signalUrl,
+      transportMode: server.transportMode,
+    };
+  };
   const runMacUpdateCheck = useCallback(async (manual = false) => {
     const updater = (window.ztermMac as {
       appUpdate?: {
         checkForUpdates: () => Promise<{
           status: 'up-to-date' | 'update-available' | 'error';
           currentVersionName: string;
-          latest?: { versionName: string; resolvedPackageUrl: string };
+          latest?: { versionName: string; versionCode: number; resolvedPackageUrl: string; releaseNotes?: string };
           error?: string;
         }>;
+        stageSilentUpdate?: (manifest: {
+          versionName: string;
+          versionCode: number;
+          resolvedPackageUrl: string;
+          releaseNotes?: string;
+        }) => Promise<{ versionCode: number } | null>;
       };
     } | undefined)?.appUpdate;
     if (!updater) return;
@@ -613,6 +980,23 @@ export function MacAppShell(props: MacAppShellProps) {
     try {
       const res = await updater.checkForUpdates();
       const nowMs = Date.now();
+      if (!manual && res.status === 'update-available' && res.latest) {
+        const latest = res.latest;
+        const deliveryAction = decideAppUpdateDeliveryAction({
+          trigger: 'periodic-background',
+          suppressed: false,
+          hasStagedReadyPackage: stagedVersionCodeRef.current >= latest.versionCode,
+          updateAvailable: true,
+          alreadyDownloading: false,
+        });
+        if (deliveryAction === 'silent-background-download') {
+          void updater.stageSilentUpdate?.(latest).then((staged) => {
+            if (staged && staged.versionCode > stagedVersionCodeRef.current) {
+              stagedVersionCodeRef.current = staged.versionCode;
+            }
+          });
+        }
+      }
       setMacOtaMemory((prev) => {
         const base = res.currentVersionName ? { ...prev, currentVersion: res.currentVersionName } : prev;
         const checking = base.state === 'CHECKING'
@@ -631,7 +1015,7 @@ export function MacAppShell(props: MacAppShellProps) {
             {
               type: 'CHECK_AVAILABLE',
               versionName: res.latest.versionName,
-              versionCode: 0,
+              versionCode: res.latest.versionCode,
               packageUrl: res.latest.resolvedPackageUrl,
             },
             { nowMs },
@@ -653,10 +1037,36 @@ export function MacAppShell(props: MacAppShellProps) {
     }
   }, []);
   useEffect(() => {
+    const updater = (window.ztermMac as {
+      appUpdate?: {
+        getStagedUpdate?: () => Promise<{
+          versionName: string;
+          versionCode: number;
+          packageUrl: string;
+          releaseNotes?: string;
+        } | null>;
+      };
+    } | undefined)?.appUpdate;
+    if (updater?.getStagedUpdate) {
+      void updater.getStagedUpdate().then((staged) => {
+        if (!staged) return;
+        stagedVersionCodeRef.current = staged.versionCode;
+        const action = decideAppUpdateDeliveryAction({
+          trigger: 'startup',
+          suppressed: false,
+          hasStagedReadyPackage: true,
+          updateAvailable: true,
+          alreadyDownloading: false,
+        });
+        if (action === 'prompt-staged-upgrade') {
+          setStagedStartupUpdate(staged);
+        }
+      }).catch(() => undefined);
+    }
     void runMacUpdateCheck(false);
     const timer = window.setInterval(() => {
       void runMacUpdateCheck(false);
-    }, 30 * 60 * 1000);
+    }, APP_UPDATE_PERIODIC_CHECK_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [runMacUpdateCheck]);
   const handleSaveLayoutProfile = (name: string) => {
@@ -667,6 +1077,237 @@ export function MacAppShell(props: MacAppShellProps) {
     setLayoutSavedToast(true);
     window.setTimeout(() => setLayoutSavedToast(false), 2000);
   };
+
+  const [cloudLayouts, setCloudLayouts] = useState<SyncedWindowGroup[]>([]);
+  const [layoutSyncBusy, setLayoutSyncBusy] = useState(false);
+  const [layoutSyncMessage, setLayoutSyncMessage] = useState<string | null>(null);
+  const [pendingLayoutConflict, setPendingLayoutConflict] = useState<MacLayoutSyncConflictPrompt | null>(null);
+
+  const createSyncClient = () => {
+    if (!relayAccount?.relayBaseUrl || !relayAccount?.accessToken) return null;
+    return new RelayLayoutSyncClient({
+      relayBaseUrl: relayAccount.relayBaseUrl,
+      accessToken: relayAccount.accessToken,
+    });
+  };
+
+  const handleRefreshCloudLayouts = async () => {
+    const client = createSyncClient();
+    if (!client) {
+      setLayoutSyncMessage('请先登录 ZTerm 账号。');
+      return;
+    }
+    setLayoutSyncBusy(true);
+    try {
+      const list = await client.listLayouts();
+      setCloudLayouts(list);
+      setLayoutSyncMessage(`已获取 ${list.length} 个云端布局。`);
+    } catch (error) {
+      setLayoutSyncMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setLayoutSyncBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!settingsMenuOpen || !relayAccount?.accessToken || !relayAccount?.relayBaseUrl) return;
+    const client = new RelayLayoutSyncClient({
+      relayBaseUrl: relayAccount.relayBaseUrl,
+      accessToken: relayAccount.accessToken,
+    });
+    let cancelled = false;
+    void client.listLayouts()
+      .then((list) => {
+        if (!cancelled) setCloudLayouts(list);
+      })
+      .catch(() => {
+        /* ignore background refresh failure; user can click manual refresh */
+      });
+    return () => { cancelled = true; };
+  }, [settingsMenuOpen, relayAccount?.accessToken, relayAccount?.relayBaseUrl]);
+
+  const handleRenameLayoutProfile = (profileId: string, nextName: string) => {
+    try {
+      const { profiles: nextProfiles } = renameMacLayoutProfile(layoutProfiles, profileId, nextName);
+      setLayoutProfiles(nextProfiles);
+      saveMacLayoutProfiles(nextProfiles);
+      setLayoutSyncMessage(`已重命名本地布局为「${nextName.trim()}」。`);
+    } catch (error) {
+      setLayoutSyncMessage(error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const handleChangeProfilePresentation = (
+    profileId: string,
+    presentation: DesktopPresentationArrangement,
+  ) => {
+    const nextProfiles = updateMacLayoutProfilePresentation(layoutProfiles, profileId, presentation);
+    setLayoutProfiles(nextProfiles);
+    saveMacLayoutProfiles(nextProfiles);
+    const updated = nextProfiles.find((p) => p.id === profileId);
+    if (updated) {
+      setLayoutSyncMessage(`已将「${updated.name}」桌面排版设为 ${presentation}（恢复时生效）。`);
+    }
+  };
+
+  const handleUploadProfile = async (profileId: string, forceOverwrite = false) => {
+    const client = createSyncClient();
+    if (!client) {
+      setLayoutSyncMessage('请先登录 ZTerm 账号。');
+      return;
+    }
+    const profile = layoutProfiles.find((p) => p.id === profileId);
+    if (!profile) return;
+    setLayoutSyncBusy(true);
+    setPendingLayoutConflict(null);
+    try {
+      const draft = macLayoutProfileToSyncedDraft(profile, hosts);
+      const outcome = await SYNCED_LAYOUT_UPLOAD_CHIP.run(
+        {
+          client,
+          statusRows: SYNCED_LAYOUT_STATUS_ROWS,
+          uploadRows: SYNCED_LAYOUT_UPLOAD_ROWS,
+          deviceId: 'mac-desktop',
+        },
+        { draft, binding: profile.syncBinding, forceOverwrite },
+      );
+      setCloudLayouts(outcome.cloudLayouts);
+      if (outcome.kind === 'conflict') {
+        setPendingLayoutConflict({
+          kind: 'upload',
+          targetName: draft.name,
+          actionLabel: outcome.actionLabel,
+          message: outcome.message,
+          onConfirm: () => { void handleUploadProfile(profileId, true); },
+          onCancel: () => setPendingLayoutConflict(null),
+        });
+        return;
+      }
+      const nextProfiles = updateMacLayoutProfileSyncBinding(layoutProfiles, profileId, outcome.binding);
+      setLayoutProfiles(nextProfiles);
+      saveMacLayoutProfiles(nextProfiles);
+      setLayoutSyncMessage(`已同步上传「${outcome.cloud.name}」（v${outcome.cloud.version}）。`);
+    } catch (error) {
+      setLayoutSyncMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setLayoutSyncBusy(false);
+    }
+  };
+
+  const handleDownloadCloudLayout = async (cloudId: string, forceOverwrite = false) => {
+    const client = createSyncClient();
+    if (!client) return;
+    setLayoutSyncBusy(true);
+    setPendingLayoutConflict(null);
+    try {
+      let existingLocal: MacLayoutProfile | undefined;
+      const outcome = await SYNCED_LAYOUT_DOWNLOAD_CHIP.run(
+        { client, downloadRows: SYNCED_LAYOUT_DOWNLOAD_ROWS },
+        {
+          cloudId,
+          forceOverwrite,
+          matchLocal: (cloud) => {
+            existingLocal =
+              layoutProfiles.find((p) => p.syncBinding?.cloudId === cloud.id)
+              ?? layoutProfiles.find((p) => p.name.trim().toLowerCase() === cloud.name.trim().toLowerCase());
+            if (!existingLocal) return null;
+            let localHash: string | undefined;
+            try {
+              localHash = computeSyncedLayoutContentHash(
+                macLayoutProfileToSyncedDraft(existingLocal, hosts),
+              );
+            } catch {
+              localHash = undefined;
+            }
+            return {
+              existingName: existingLocal.name,
+              localHash,
+              binding: existingLocal.syncBinding,
+            };
+          },
+        },
+      );
+      if (outcome.kind === 'conflict') {
+        setPendingLayoutConflict({
+          kind: 'download',
+          targetName: outcome.cloud.name,
+          actionLabel: outcome.actionLabel,
+          message: outcome.message,
+          onConfirm: () => { void handleDownloadCloudLayout(cloudId, true); },
+          onCancel: () => setPendingLayoutConflict(null),
+        });
+        return;
+      }
+      const nextProfile = syncedGroupToMacLayoutProfile(outcome.cloud, hosts, existingLocal);
+      const nextProfiles = existingLocal
+        ? layoutProfiles.map((p) => (p.id === existingLocal!.id ? nextProfile : p))
+        : [...layoutProfiles, nextProfile];
+      setLayoutProfiles(nextProfiles);
+      saveMacLayoutProfiles(nextProfiles);
+      setLayoutSyncMessage(`已下载「${outcome.cloud.name}」（v${outcome.cloud.version}），可点击「恢复」打开。`);
+    } catch (error) {
+      setLayoutSyncMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setLayoutSyncBusy(false);
+    }
+  };
+
+  const handleRenameCloudLayout = async (cloudId: string, nextName: string) => {
+    const client = createSyncClient();
+    const target = cloudLayouts.find((item) => item.id === cloudId);
+    if (!client || !target) return;
+    setLayoutSyncBusy(true);
+    try {
+      const updated = await SYNCED_LAYOUT_RENAME_CLOUD_CHIP.run(
+        { client, deviceId: 'mac-desktop' },
+        { cloud: target, nextName },
+      );
+      setCloudLayouts((prev) => prev.map((item) => (item.id === cloudId ? updated : item)));
+      const bound = layoutProfiles.find((p) => p.syncBinding?.cloudId === cloudId);
+      if (bound) {
+        const renamed = renameMacLayoutProfile(layoutProfiles, bound.id, updated.name).profiles;
+        const synced = updateMacLayoutProfileSyncBinding(renamed, bound.id, {
+          cloudId: updated.id,
+          lastSyncedVersion: updated.version,
+          lastSyncedHash: updated.contentHash,
+          syncedAt: Date.now(),
+        });
+        setLayoutProfiles(synced);
+        saveMacLayoutProfiles(synced);
+      }
+      setLayoutSyncMessage(`已重命名云端布局为「${updated.name}」。`);
+    } catch (error) {
+      setLayoutSyncMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setLayoutSyncBusy(false);
+    }
+  };
+
+  const handleDeleteCloudLayout = async (cloudId: string) => {
+    const client = createSyncClient();
+    const target = cloudLayouts.find((item) => item.id === cloudId);
+    if (!client || !target) return;
+    setLayoutSyncBusy(true);
+    try {
+      await SYNCED_LAYOUT_DELETE_CLOUD_CHIP.run(
+        { client },
+        { cloudId, expectedVersion: target.version },
+      );
+      setCloudLayouts((prev) => prev.filter((item) => item.id !== cloudId));
+      const bound = layoutProfiles.find((p) => p.syncBinding?.cloudId === cloudId);
+      if (bound) {
+        const nextProfiles = updateMacLayoutProfileSyncBinding(layoutProfiles, bound.id, undefined);
+        setLayoutProfiles(nextProfiles);
+        saveMacLayoutProfiles(nextProfiles);
+      }
+      setLayoutSyncMessage(`已删除云端布局「${target.name}」。`);
+    } catch (error) {
+      setLayoutSyncMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setLayoutSyncBusy(false);
+    }
+  };
+
   const handleSharedWorkspace = async (action: 'save' | 'restore') => {
     try {
       const storage = resolveDefaultBrowserStorage();
@@ -927,201 +1568,480 @@ export function MacAppShell(props: MacAppShellProps) {
     return <div className="mac-shell-loading">Loading workspace…</div>;
   }
   return (
-    <div className="mac-shell-root" data-window-id={windowId}>
-      <header className="mac-shell-header mac-tab-strip" data-split-visible={splitVisible ? 'true' : 'false'}>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-settings-button"
-          title="项目设置、默认配置与布局 Profile"
-          aria-label="布局与设置"
-          aria-expanded={settingsMenuOpen}
-          onClick={() => {
-            setFileBrowserOpen(false);
-            setSettingsMenuOpen(v => !v);
-          }}
-        >
-          <MinimalIcon name="settings" /><span className="mac-action-label">布局与设置</span>
-        </button>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          onClick={() => setWorkbench(current => splitActivePaneRight(current))}
-          disabled={workbench.workspace.panes.length >= MAX_WORKSPACE_PANES}
-          aria-label="向右分屏"
-          title="Split pane right"
-        >
-          <MinimalIcon name="split" /><span className="mac-action-label">Split</span>
-        </button>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-file-hub-button"
-          onClick={() => {
-            setFileBrowserOpen(false);
-            setSettingsMenuOpen(false);
-            setFileHubOpen(true);
-          }}
-          aria-label="文件中转站"
-          title="跨端文件中转站 (T2S Hub)"
-        >
-          <span className="mac-action-label">中转站</span>
-        </button>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-clipboard-hub-button"
-          onClick={() => {
-            setFileBrowserOpen(false);
-            setSettingsMenuOpen(false);
-            setFileHubOpen(false);
-            setClipboardDrawerOpen(true);
-          }}
-          aria-label="剪贴板与快捷短语"
-          title="本机/共享剪贴板与快捷短语"
-        >
-          <span className="mac-action-label">剪贴板</span>
-        </button>
+    <div
+      className="mac-shell-root"
+      data-window-id={windowId}
+      data-display-collapsed={windowDisplayState.collapsed ? 'true' : 'false'}
+      data-highlighted={highlightFlashing ? 'true' : 'false'}
+      style={highlightFlashing ? { outline: '3px solid #6366f1', outlineOffset: -3, boxShadow: 'inset 0 0 0 3px rgba(99, 102, 241, 0.45)' } : undefined}
+    >
+      {windowDisplayState.collapsed ? (
         <div
-          data-testid="mac-app-tab-bar"
-          onDragOver={(e) => {
-            if (e.dataTransfer.types.includes('application/x-zterm-pane-tab')) {
-              e.preventDefault();
-              e.dataTransfer.dropEffect = 'move';
-              if (!tabBarDragOver) setTabBarDragOver(true);
-            }
-          }}
-          onDragLeave={() => setTabBarDragOver(false)}
-          onDrop={(e) => {
-            setTabBarDragOver(false);
-            const raw = e.dataTransfer.getData('application/x-zterm-pane-tab');
-            if (!raw) return;
-            e.preventDefault();
-            try {
-              const payload = JSON.parse(raw) as { sourcePaneId?: string; sourceTabId?: string };
-              if (payload.sourcePaneId && payload.sourceTabId) {
-                setWorkbench((current) => promoteTabToAppTab(current, payload.sourcePaneId!, payload.sourceTabId!));
-              }
-            } catch {
-            }
-          }}
+          data-testid="mac-display-collapsed-pill"
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 4,
-            flex: 1,
-            minWidth: 0,
-            overflowX: 'auto',
-            borderRadius: 8,
-            padding: tabBarDragOver ? '2px 4px' : 0,
-            background: tabBarDragOver ? PANE_DOCK_CONFIG.previewBackground : 'transparent',
-            outline: tabBarDragOver ? PANE_DOCK_CONFIG.previewBorder : 'none',
-            transition: PANE_DOCK_CONFIG.previewTransition,
+            justifyContent: 'space-between',
+            gap: 8,
+            width: '100%',
+            height: '100%',
+            padding: '0 10px',
+            boxSizing: 'border-box',
+            background: 'var(--shell-panelSurface, #0f172a)',
+            color: 'var(--shell-panelText, #f8fafc)',
           }}
         >
-          {appTabView.appTabs.map((appTab) => {
-            const isActive = appTab.id === appTabView.activeAppTabId;
-            return (
-              <div
-                key={appTab.id}
-                ref={isActive ? activeWindow : undefined}
-                className="mac-window-card"
-                data-testid={`mac-app-tab-${appTab.id}`}
-                data-active={isActive ? 'true' : 'false'}
-                onClick={() => switchWindow(appTab.id)}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  setRenamingAppTabId(appTab.id);
-                  setRenamingAppTabTitle(appTab.title);
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setAppTabMenu({ appTabId: appTab.id, left: e.clientX, top: e.clientY });
-                }}
-              >
-                {renamingAppTabId === appTab.id ? (
-                  <input
-                    type="text"
-                    autoFocus
-                    data-testid={`mac-app-tab-rename-input-${appTab.id}`}
-                    value={renamingAppTabTitle}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={(e) => setRenamingAppTabTitle(e.target.value)}
-                    onBlur={() => {
-                      const next = renamingAppTabTitle.trim();
-                      setRenamingAppTabId(null);
-                      if (next) setWorkbench((current) => renameAppTab(current, appTab.id, next));
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === 'Escape') {
-                        e.preventDefault();
-                        const next = e.key === 'Enter' ? renamingAppTabTitle.trim() : '';
+          <button
+            type="button"
+            data-testid="mac-display-collapsed-expand"
+            onClick={handleToggleWindowCollapse}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              border: 'none',
+              background: 'transparent',
+              color: 'inherit',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 6,
+              cursor: 'pointer',
+              fontSize: 12,
+              fontWeight: 600,
+              padding: 0,
+            }}
+          >
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {windowDisplayState.displayLabel || '当前屏幕'}
+            </span>
+            <span style={{ color: '#38bdf8', flexShrink: 0 }}>展开</span>
+          </button>
+          <button
+            type="button"
+            className="mac-secondary-button"
+            data-testid="mac-display-collapsed-fullscreen"
+            onClick={() => handleSetWindowFullScreen(true)}
+            style={{ minHeight: 24, fontSize: 11, padding: '2px 6px', flexShrink: 0 }}
+          >
+            全屏
+          </button>
+        </div>
+      ) : null}
+      <header
+        className="mac-shell-header mac-tab-strip"
+        data-split-visible={splitVisible ? 'true' : 'false'}
+        style={windowDisplayState.collapsed ? { display: 'none' } : undefined}
+      >
+        <div className="mac-topbar-zone mac-topbar-zone--tabs">
+          <div
+            data-testid="mac-app-tab-bar"
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes('application/x-zterm-pane-tab')) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (!tabBarDragOver) setTabBarDragOver(true);
+              }
+            }}
+            onDragLeave={() => setTabBarDragOver(false)}
+            onDrop={(e) => {
+              setTabBarDragOver(false);
+              const raw = e.dataTransfer.getData('application/x-zterm-pane-tab');
+              if (!raw) return;
+              e.preventDefault();
+              try {
+                const payload = JSON.parse(raw) as { sourcePaneId?: string; sourceTabId?: string };
+                if (payload.sourcePaneId && payload.sourceTabId) {
+                  setWorkbench((current) => promoteTabToAppTab(current, payload.sourcePaneId!, payload.sourceTabId!));
+                }
+              } catch {
+              }
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 3,
+              flex: 1,
+              minWidth: 0,
+              overflowX: 'auto',
+              scrollbarWidth: 'none',
+              borderRadius: 6,
+              padding: tabBarDragOver ? '2px 4px' : 0,
+              background: tabBarDragOver ? PANE_DOCK_CONFIG.previewBackground : 'transparent',
+              outline: tabBarDragOver ? PANE_DOCK_CONFIG.previewBorder : 'none',
+              transition: PANE_DOCK_CONFIG.previewTransition,
+            }}
+          >
+            {appTabView.appTabs.map((appTab) => {
+              const isActive = appTab.id === appTabView.activeAppTabId;
+              return (
+                <div
+                  key={appTab.id}
+                  ref={isActive ? activeWindow : undefined}
+                  className="mac-window-card"
+                  data-testid={`mac-app-tab-${appTab.id}`}
+                  data-active={isActive ? 'true' : 'false'}
+                  onClick={() => switchWindow(appTab.id)}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    setRenamingAppTabId(appTab.id);
+                    setRenamingAppTabTitle(appTab.title);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setAppTabMenu({ appTabId: appTab.id, left: e.clientX, top: e.clientY });
+                  }}
+                >
+                  {renamingAppTabId === appTab.id ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      data-testid={`mac-app-tab-rename-input-${appTab.id}`}
+                      value={renamingAppTabTitle}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setRenamingAppTabTitle(e.target.value)}
+                      onBlur={() => {
+                        const next = renamingAppTabTitle.trim();
                         setRenamingAppTabId(null);
                         if (next) setWorkbench((current) => renameAppTab(current, appTab.id, next));
-                      }
-                    }}
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === 'Escape') {
+                          e.preventDefault();
+                          const next = e.key === 'Enter' ? renamingAppTabTitle.trim() : '';
+                          setRenamingAppTabId(null);
+                          if (next) setWorkbench((current) => renameAppTab(current, appTab.id, next));
+                        }
+                      }}
+                      style={{
+                        width: Math.max(72, renamingAppTabTitle.length * 8 + 14),
+                        background: 'var(--shell-panelSurface)',
+                        color: 'var(--shell-panelText)',
+                        border: '1px solid currentColor',
+                        borderRadius: 4,
+                        padding: '1px 5px',
+                        fontSize: 11,
+                        outline: 'none',
+                      }}
+                    />
+                  ) : (
+                    <button type="button" title={appTab.title} aria-pressed={isActive}>{appTab.title}</button>
+                  )}
+                  {appTabView.appTabs.length > 1 ? (
+                    <button
+                      type="button"
+                      aria-label={`Close ${appTab.title}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setWorkbench((current) => closeAppTab(current, appTab.id));
+                      }}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'var(--shell-panelMuted)',
+                        cursor: 'pointer',
+                        padding: '0 2px',
+                        fontSize: 11,
+                        lineHeight: 1,
+                      }}
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-app-tab-add"
+            aria-label="新建标签页"
+            title="新建标签页 (Cmd+T)"
+            onClick={() => setWorkbench((current) => appendEmptyAppTab(current))}
+          >
+            +
+          </button>
+        </div>
+
+        <span className="mac-topbar-divider" aria-hidden="true" />
+
+        <div className="mac-topbar-zone mac-topbar-zone--servers" data-testid="mac-topbar-server-pills">
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-server-drawer-toggle"
+            aria-expanded={serverDrawerOpen}
+            title="展开或收起服务器目录与网络策略抽屉"
+            onClick={() => {
+              setSettingsMenuOpen(false);
+              setDisplayPopoverOpen(false);
+              setServerDrawerOpen((v) => !v);
+            }}
+          >
+            <span className="mac-action-label">主机</span>
+            <span aria-hidden="true" style={{ fontSize: 9, opacity: 0.75 }}>▾</span>
+          </button>
+          {serverDirectoryProjection.servers.slice(0, 6).map((server) => {
+            const supportsStream = server.supportsStream ?? resolveHostStreamCapability({
+              platform: server.platform,
+              daemonVersion: server.daemonVersion,
+            });
+            const activePaneTarget = activeTab ? resolveTabTarget(activeTab, hosts) : undefined;
+            const isCurrentServer = Boolean(
+              (activeTab?.persistedHostId && (activeTab.persistedHostId === server.primaryHostId || activeTab.persistedHostId === server.id))
+              || (activePaneTarget && server.targetHost && activePaneTarget.bridgeHost === server.targetHost),
+            );
+            return (
+              <div
+                key={server.id}
+                className="mac-quick-server-pill"
+                data-testid={`mac-quick-server-pill-${server.id}`}
+                data-active={isCurrentServer ? 'true' : 'false'}
+              >
+                <button
+                  type="button"
+                  title={`${server.name} (${server.endpointLabel}) · 点击在当前分屏快速切换此服务器`}
+                  onClick={() => {
+                    setSelectedServerId(server.id);
+                    const hostObj = resolveHostForServer(server);
+                    const targetPaneId = workbench.workspace.activePaneId;
+                    const preferStream = supportsStream && (activeTab?.kind === 'remote-stream' || !activeTab);
+                    handleBindPaneHost(targetPaneId, hostObj, preferStream ? 'remote-stream' : 'tui');
+                  }}
+                >
+                  <span
+                    aria-hidden="true"
                     style={{
-                      width: Math.max(80, renamingAppTabTitle.length * 8 + 16),
-                      background: 'var(--shell-panelSurface)',
-                      color: 'var(--shell-panelText)',
-                      border: '1px solid currentColor',
-                      borderRadius: 4,
-                      padding: '1px 5px',
-                      fontSize: 12,
-                      outline: 'none',
+                      width: 6,
+                      height: 6,
+                      borderRadius: 999,
+                      background: server.isOnline ? '#22c55e' : '#64748b',
+                      flexShrink: 0,
                     }}
                   />
-                ) : (
-                  <button type="button" title={appTab.title} aria-pressed={isActive}>{appTab.title}</button>
-                )}
-                {appTabView.appTabs.length > 1 ? (
-                  <button
-                    type="button"
-                    aria-label={`Close ${appTab.title}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setWorkbench((current) => closeAppTab(current, appTab.id));
-                    }}
-                    style={{
-                      background: 'transparent',
-                      border: 'none',
-                      color: 'var(--shell-panelMuted)',
-                      cursor: 'pointer',
-                      padding: '0 2px',
-                      fontSize: 12,
-                      lineHeight: 1,
-                    }}
-                  >
-                    ×
-                  </button>
-                ) : null}
+                  <span style={{ maxWidth: 88, overflow: 'hidden', textOverflow: 'ellipsis' }}>{server.name}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid={`mac-quick-server-split-${server.id}`}
+                  title={`在右侧新分屏打开 ${server.name} 的${supportsStream ? '桌面/应用' : '终端'}`}
+                  onClick={() => {
+                    setSelectedServerId(server.id);
+                    const hostObj = resolveHostForServer(server);
+                    handleSplitAndBindPaneHost(
+                      workbench.workspace.activePaneId,
+                      hostObj,
+                      supportsStream ? 'remote-stream' : 'tui',
+                    );
+                  }}
+                  style={{ opacity: 0.72, padding: '2px 4px', fontSize: 10 }}
+                >
+                  ◫
+                </button>
               </div>
             );
           })}
         </div>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-app-tab-add"
-          aria-label="新建标签页"
-          title="新建标签页 (Cmd+T)"
-          onClick={() => setWorkbench((current) => appendEmptyAppTab(current))}
-        >
-          +
-        </button>
-        <select
-          className="mac-window-chooser"
-          aria-label="切换窗口"
-          title="切换窗口"
-          value={appTabView.activeAppTabId}
-          onChange={event => switchWindow(event.currentTarget.value)}
-        >
-          {appTabView.appTabs.map((tab, index) => (
-            <option key={tab.id} value={tab.id}>{index + 1} · {tab.title}</option>
-          ))}
-        </select>
+
+        <span className="mac-topbar-divider" aria-hidden="true" />
+
+        <div className="mac-topbar-zone mac-topbar-zone--layout">
+          <button
+            className="mac-secondary-button"
+            type="button"
+            onClick={() => setWorkbench((current) => splitActivePaneRight(current))}
+            aria-label="向右分屏"
+            title="向右分屏 (Split)"
+          >
+            <MinimalIcon name="split" /><span className="mac-action-label">Split</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-display-projection-button"
+            title="读取 Mac 内建与外接显示器，将独立窗口按分辨率投影到多个屏幕"
+            aria-label="多屏投影"
+            aria-expanded={displayPopoverOpen}
+            onClick={() => {
+              setSettingsMenuOpen(false);
+              setFileBrowserOpen(false);
+              setServerDrawerOpen(false);
+              void refreshLocalDisplays();
+              setDisplayPopoverOpen((v) => !v);
+            }}
+          >
+            <span className="mac-action-label">
+              {localDisplays.length > 1 ? `多屏 ${localDisplays.length}` : '多屏'}
+            </span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-window-apply-display-layout-button"
+            title={
+              windowDisplayState.physicalWidth && windowDisplayState.physicalHeight
+                ? `当前屏幕：${windowDisplayState.displayLabel} (${windowDisplayState.physicalWidth}×${windowDisplayState.physicalHeight}) · 按分辨率自动排版并铺满`
+                : '感知当前屏幕分辨率并铺满排版'
+            }
+            onClick={handleApplyCurrentDisplayLayout}
+          >
+            <span className="mac-action-label">按本屏排版</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-open-connection-hub"
+            aria-label="打开连接"
+            aria-expanded={connectionHubOpen}
+            title="本地屏幕、多窗口实例与云端布局同步"
+            onClick={() => setConnectionHubOpen((prev) => !prev)}
+          >
+            <MinimalIcon name="terminal" />
+            <span className="mac-action-label">
+              {windowInstances.length > 1 ? `连接(${windowInstances.length})` : '连接'}
+            </span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-new-window-button"
+            title="新建一个独立 ZTerm 实例窗口（可自由拖放到任意显示器）"
+            onClick={handleCreateIndependentWindow}
+          >
+            <span className="mac-action-label">+新窗</span>
+            <span className="mac-sr-only">New Window</span>
+          </button>
+        </div>
+
+        <span className="mac-topbar-divider" aria-hidden="true" />
+
+        <div className="mac-topbar-zone mac-topbar-zone--tools">
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-files-button"
+            aria-label="文件浏览"
+            title="本机与远端文件浏览 (Files)"
+            onClick={() => {
+              setSettingsMenuOpen(false);
+              setFileHubOpen(false);
+              openFiles();
+            }}
+          >
+            <MinimalIcon name="folder" /><span className="mac-action-label">文件</span>
+            <span className="mac-sr-only">Files</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-file-hub-button"
+            onClick={() => {
+              setFileBrowserOpen(false);
+              setSettingsMenuOpen(false);
+              setFileHubOpen(true);
+            }}
+            aria-label="文件中转站"
+            title="跨端文件中转站 (T2S Hub)"
+          >
+            <span className="mac-action-label">中转</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-clipboard-hub-button"
+            onClick={() => {
+              setFileBrowserOpen(false);
+              setSettingsMenuOpen(false);
+              setFileHubOpen(false);
+              setClipboardDrawerOpen(true);
+            }}
+            aria-label="剪贴板与快捷短语"
+            title="本机/共享剪贴板与快捷短语"
+          >
+            <span className="mac-action-label">剪贴板</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-window-collapse-button"
+            title="收起成当前屏幕顶部悬浮小按钮，再次点击即可放大还原"
+            onClick={handleToggleWindowCollapse}
+          >
+            <span className="mac-action-label">收起</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-window-fit-display-button"
+            title="按当前所在屏幕工作区尺寸放回铺满"
+            onClick={handleFitWindowToDisplay}
+          >
+            <span className="mac-action-label">铺满</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-window-fullscreen-button"
+            title={windowDisplayState.fullScreen ? '退出全屏并还原到当前屏幕' : '将本窗口在本屏幕进入全屏'}
+            onClick={() => handleSetWindowFullScreen()}
+          >
+            <span className="mac-action-label">{windowDisplayState.fullScreen ? '退全屏' : '全屏'}</span>
+          </button>
+          <button
+            className="mac-secondary-button"
+            type="button"
+            data-testid="mac-settings-button"
+            title="项目设置、默认配置与布局 Profile"
+            aria-label="布局与设置"
+            aria-expanded={settingsMenuOpen}
+            onClick={() => {
+              setFileBrowserOpen(false);
+              setServerDrawerOpen(false);
+              setSettingsMenuOpen((v) => !v);
+            }}
+          >
+            <MinimalIcon name="settings" />
+          </button>
+        </div>
       </header>
-      <main className="mac-workspace-main">
+      <div
+        data-testid="mac-server-drawer-overlay"
+        style={{
+          position: 'fixed',
+          top: 38,
+          left: 8,
+          zIndex: 1320,
+          maxHeight: 'calc(100vh - 48px)',
+          display: serverDrawerOpen && !windowDisplayState.collapsed ? 'flex' : 'none',
+          boxShadow: '0 18px 44px rgba(0, 0, 0, 0.48)',
+          borderRadius: 10,
+        }}
+      >
+        <MacServerDirectoryRail
+          projection={serverDirectoryProjection}
+          onOpenSession={(srvId, sessName, append) => {
+            handleOpenServerDirectorySession(srvId, sessName, append);
+            setServerDrawerOpen(false);
+          }}
+          onRefreshServer={handleRefreshServerDirectoryServer}
+          onOpenConnectionLauncher={() => {
+            setServerDrawerOpen(false);
+            openLauncher();
+          }}
+          onSelectServer={setSelectedServerId}
+          onLaunchTui={(srvId) => {
+            handleLaunchTui(srvId);
+            setServerDrawerOpen(false);
+          }}
+          onLaunchStream={(srvId) => {
+            handleLaunchStream(srvId);
+            setServerDrawerOpen(false);
+          }}
+          onTogglePinServer={handleTogglePinServer}
+          onRenameServer={handleRenameServer}
+        />
+      </div>
+      <main className="mac-workspace-main" style={windowDisplayState.collapsed ? { display: 'none' } : undefined}>
         <section className="mac-terminal-stage">
           <MacPaneWorkbench
             workbench={workbench}
@@ -1142,8 +2062,13 @@ export function MacAppShell(props: MacAppShellProps) {
             pausedTabIds={pausedTabIds}
             onResumePausedTab={handleResumePausedTab}
             onBindPaneHost={handleBindPaneHost}
+            onSplitAndBindPaneHost={handleSplitAndBindPaneHost}
             onOpenFiles={openFiles}
             onOpenConnectionLauncher={openLauncher}
+            onToggleConnectionHub={() => setConnectionHubOpen((prev) => !prev)}
+            connectionHubOpen={connectionHubOpen}
+            windowFullScreen={windowDisplayState.fullScreen}
+            onSetWindowFullScreen={handleSetWindowFullScreen}
           />
         </section>
       </main>
@@ -1151,13 +2076,25 @@ export function MacAppShell(props: MacAppShellProps) {
         open={settingsMenuOpen}
         onClose={() => setSettingsMenuOpen(false)}
         profiles={layoutProfiles}
+        hosts={hosts}
         preferences={appPreferences}
         relayUsername={relayAccount?.username ?? null}
+        cloudLayouts={cloudLayouts}
+        syncBusy={layoutSyncBusy}
+        syncMessage={layoutSyncMessage}
+        pendingSyncConflict={pendingLayoutConflict}
         onSaveProfile={handleSaveLayoutProfile}
+        onRenameProfile={handleRenameLayoutProfile}
+        onChangeProfilePresentation={handleChangeProfilePresentation}
         onSharedWorkspace={handleSharedWorkspace}
         sharedWorkspaceStatus={sharedWorkspaceStatus}
         restoringSharedWorkspace={restoringSharedWorkspace}
         onRestoreProfile={handleRestoreLayoutProfile}
+        onRefreshCloudLayouts={() => { void handleRefreshCloudLayouts(); }}
+        onUploadProfile={(profileId) => { void handleUploadProfile(profileId); }}
+        onDownloadCloudLayout={(cloudId) => { void handleDownloadCloudLayout(cloudId); }}
+        onRenameCloudLayout={(cloudId, nextName) => { void handleRenameCloudLayout(cloudId, nextName); }}
+        onDeleteCloudLayout={(cloudId) => { void handleDeleteCloudLayout(cloudId); }}
         onSetDefaultProfile={(profileId) => {
           const next = setDefaultMacLayoutProfile(layoutProfiles, profileId);
           setLayoutProfiles(next);
@@ -1274,6 +2211,89 @@ export function MacAppShell(props: MacAppShellProps) {
           );
         })()}
       </MacSettingsMenu>
+      <MacDisplayProjectionPopover
+        open={displayPopoverOpen}
+        displays={localDisplays}
+        onClose={() => setDisplayPopoverOpen(false)}
+        onRefresh={() => {
+          void refreshLocalDisplays();
+        }}
+        onProject={(targets) => {
+          void window.ztermMac?.windowManager?.projectDisplays?.(targets).then((res) => {
+            if (res?.ok && Array.isArray(res.displays)) {
+              setLocalDisplays(res.displays);
+            }
+          });
+        }}
+        onCreateWindowOnDisplay={(displayId, layoutPreset) => {
+          void window.ztermMac?.windowManager?.createWindowOnDisplay?.(displayId, layoutPreset).then((res) => {
+            if (res?.ok && Array.isArray(res.displays)) {
+              setLocalDisplays(res.displays);
+            }
+          });
+          setDisplayPopoverOpen(false);
+        }}
+        onCloseProjectedDisplay={(displayId) => {
+          void window.ztermMac?.windowManager?.closeProjectedDisplay?.(displayId).then((res) => {
+            if (res?.ok && Array.isArray(res.displays)) {
+              setLocalDisplays(res.displays);
+            }
+          });
+        }}
+      />
+      <MacLocalConnectionHubPopover
+        open={connectionHubOpen}
+        currentWindowId={windowId}
+        currentDisplayId={windowDisplayState.displayId}
+        displays={localDisplays}
+        instances={windowInstances}
+        profiles={layoutProfiles}
+        hosts={hosts}
+        relayUsername={relayAccount?.username ?? null}
+        cloudLayouts={cloudLayouts}
+        syncBusy={layoutSyncBusy}
+        syncMessage={layoutSyncMessage}
+        pendingSyncConflict={pendingLayoutConflict}
+        onClose={() => setConnectionHubOpen(false)}
+        onRefresh={() => {
+          void refreshLocalDisplays();
+        }}
+        onHighlightWindow={(targetWindowId) => {
+          void window.ztermMac?.windowManager?.highlightWindow?.(targetWindowId).then((res) => {
+            if (res?.ok && Array.isArray(res.instances)) setWindowInstances(res.instances);
+          });
+        }}
+        onApplyWindowLayoutPreset={(targetWindowId, preset) => {
+          void window.ztermMac?.windowManager?.applyLayoutPreset?.(targetWindowId, preset).then((res) => {
+            if (res?.ok && Array.isArray(res.instances)) setWindowInstances(res.instances);
+          });
+        }}
+        onCreateWindowOnDisplay={(displayId, layoutPreset) => {
+          void window.ztermMac?.windowManager?.createWindowOnDisplay?.(displayId, layoutPreset).then((res) => {
+            if (res?.ok && Array.isArray(res.displays)) setLocalDisplays(res.displays);
+            void refreshLocalDisplays();
+          });
+        }}
+        onCloseProjectedDisplay={(displayId) => {
+          void window.ztermMac?.windowManager?.closeProjectedDisplay?.(displayId).then((res) => {
+            if (res?.ok && Array.isArray(res.displays)) setLocalDisplays(res.displays);
+            void refreshLocalDisplays();
+          });
+        }}
+        onOpenConnectionLauncher={openLauncher}
+        onSaveProfile={handleSaveLayoutProfile}
+        onRestoreProfile={handleRestoreLayoutProfile}
+        onDeleteProfile={(profileId) => {
+          const next = deleteMacLayoutProfile(layoutProfiles, profileId);
+          setLayoutProfiles(next);
+          saveMacLayoutProfiles(next);
+        }}
+        onRefreshCloudLayouts={() => { void handleRefreshCloudLayouts(); }}
+        onUploadProfile={(profileId) => { void handleUploadProfile(profileId); }}
+        onDownloadCloudLayout={(cloudId) => { void handleDownloadCloudLayout(cloudId); }}
+        onDeleteCloudLayout={(cloudId) => { void handleDeleteCloudLayout(cloudId); }}
+        onOpenRelayLogin={() => setRelayLoginOpen(true)}
+      />
       <MacStartupRestoreModal
         items={startupRestoreItems}
         onConfirm={handleConfirmStartupRestore}
@@ -1313,6 +2333,11 @@ export function MacAppShell(props: MacAppShellProps) {
       })()}
       <FileHubDrawer
         open={fileHubOpen}
+        hosts={hosts}
+        onOpenSettings={() => {
+          setFileHubOpen(false);
+          setSettingsMenuOpen(true);
+        }}
         onClose={() => setFileHubOpen(false)}
       />
       <ClipboardDrawer
@@ -1390,6 +2415,75 @@ export function MacAppShell(props: MacAppShellProps) {
           >
             关闭标签页
           </button>
+        </div>
+      ) : null}
+      {stagedStartupUpdate ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="发现已下载的新版本"
+          data-testid="mac-startup-update-modal"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 900,
+            background: 'rgba(8, 12, 18, 0.52)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+          }}
+        >
+          <div
+            style={{
+              width: 'min(420px, calc(100vw - 32px))',
+              borderRadius: 16,
+              background: '#161b22',
+              color: '#f0f6fc',
+              border: '1px solid rgba(255,255,255,0.12)',
+              padding: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <div style={{ fontSize: 18, fontWeight: 700 }}>新版本已就绪</div>
+            <div style={{ fontSize: 13, color: '#9ca3af', lineHeight: 1.5 }}>
+              ZTerm {stagedStartupUpdate.versionName} 已在后台静默下载完成，是否现在升级并重启？
+            </div>
+            {stagedStartupUpdate.releaseNotes ? (
+              <div style={{ fontSize: 12, color: '#d1d5db', whiteSpace: 'pre-wrap' }}>
+                {stagedStartupUpdate.releaseNotes}
+              </div>
+            ) : null}
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 6 }}>
+              <button
+                type="button"
+                onClick={() => setStagedStartupUpdate(null)}
+                style={{ padding: '8px 14px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.16)', background: 'transparent', color: '#e5e7eb', cursor: 'pointer' }}
+              >
+                稍后升级
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const pkgUrl = stagedStartupUpdate.packageUrl;
+                  setStagedStartupUpdate(null);
+                  const updater = (window.ztermMac as {
+                    appUpdate?: {
+                      installUpdate: (url: string) => Promise<{ ok: boolean; error?: string }>;
+                    };
+                  } | undefined)?.appUpdate;
+                  if (updater) {
+                    void updater.installUpdate(pkgUrl);
+                  }
+                }}
+                style={{ padding: '8px 16px', borderRadius: 10, border: 'none', background: '#2563eb', color: '#ffffff', fontWeight: 600, cursor: 'pointer' }}
+              >
+                立即升级并重启
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
     </div>

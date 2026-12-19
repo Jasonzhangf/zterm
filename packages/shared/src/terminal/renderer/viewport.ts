@@ -41,6 +41,8 @@ export function hasTerminalViewportLayoutChanged(options: {
     || options.nextClientHeight !== options.viewportClientHeightPx;
 }
 
+export const MIN_ADAPTIVE_PHONE_COLS = 40;
+
 export function resolveTerminalWidthModeSignal(options: {
   refreshActive: boolean;
   sessionId: string | null;
@@ -52,7 +54,14 @@ export function resolveTerminalWidthModeSignal(options: {
   if (!options.refreshActive || !options.sessionId || !options.hasWidthModeHandler) {
     return null;
   }
-  const cols = options.widthMode === 'adaptive-phone' ? options.nextViewport.cols : null;
+  let cols: number | null = null;
+  if (options.widthMode === 'adaptive-phone') {
+    const measuredCols = options.nextViewport.cols;
+    if (!Number.isFinite(measuredCols) || measuredCols < 20) {
+      return null;
+    }
+    cols = Math.max(MIN_ADAPTIVE_PHONE_COLS, Math.floor(measuredCols));
+  }
   if (
     options.previousWidthSignal
     && options.previousWidthSignal.mode === options.widthMode

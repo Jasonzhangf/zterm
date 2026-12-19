@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  decideAppStreamRouting,
   formatRemoteWindowAppName,
+  isDesktopDisplayTarget,
   projectHostStreamCatalog,
   readRemoteStreamHistory,
+  readSavedVirtualDisplayDimensions,
   resolveHostStreamCapability,
   resolveSessionSemanticDaemonId,
   sessionSemanticOwnersMatch,
+  writeSavedVirtualDisplayDimensions,
   type RemoteStreamHistoryEntry,
 } from '@zterm/shared';
-import { WORKSPACE_PICKER_BACK } from '../hooks/useWorkspaceEditorBack';
+import { registerWorkspacePickerBackHandler } from '../hooks/useWorkspaceEditorBack';
 import { AmbientButton } from '../components/ambient';
 import { readRemoteWindowHostApp } from '../components/terminal/remote-window-overlay-storage';
 import { useFrozenEntryOrder } from '../lib/frozen-list-order';
@@ -22,6 +26,9 @@ import {
 } from '../lib/mobile-ui';
 import type { Host, RemoteWindowStreamTargetManifest, TraversalRelayDeviceSnapshot } from '../lib/types';
 import {
+  computePhoneVirtualDisplaySize,
+  isRemoteWindowTerminalAppTarget,
+  isWorkspaceVirtualDisplayTarget,
   resolveWorkspaceStreamTarget,
   resolveWorkspaceVirtualDisplaySize,
   validateWorkspaceVirtualDisplaySize,
@@ -96,7 +103,18 @@ interface ConnectionsPageProps {
   onListWorkspaceSessions?: (host: Host) => Promise<string[]>;
   onCancelWorkspaceSession?: () => void;
   onRequestStreamTargets?: (sessionId: string) => Promise<{ requestId: string; targets: RemoteWindowStreamTargetManifest[] }>;
-  onConnectStreamTarget?: (sessionId: string, target: RemoteWindowStreamTargetManifest, kind?: 'stream' | 'host-browser', catalog?: RemoteWindowStreamTargetManifest[]) => void;
+  onCloseStreamTarget?: (sessionId: string, target: RemoteWindowStreamTargetManifest) => Promise<{ status?: string; error?: string } | void>;
+  onConnectStreamTarget?: (
+    sessionId: string,
+    target: RemoteWindowStreamTargetManifest,
+    kind?: 'stream' | 'host-browser',
+    catalog?: RemoteWindowStreamTargetManifest[],
+    options?: { routingMode?: 'merge-multi-app' | 'standalone-virtual-display' | 'direct-solo-app' },
+  ) => void;
+  workspaceExistingHostApps?: {
+    hostAppCount: (host: Host) => number;
+    hostVirtualDisplayInUse: (host: Host) => boolean;
+  };
   onPrepareStreamHost?: (host: Host) => string | void;
   onOpenSettings: () => void;
   onOpenFileHub?: () => void;
@@ -121,7 +139,9 @@ export function ConnectionsPage({
   onListWorkspaceSessions,
   onCancelWorkspaceSession,
   onRequestStreamTargets,
+  onCloseStreamTarget,
   onConnectStreamTarget,
+  workspaceExistingHostApps,
   onPrepareStreamHost,
   onOpenSettings,
   onOpenFileHub,
@@ -153,11 +173,17 @@ export function ConnectionsPage({
   const [streamConnectError, setStreamConnectError] = useState<string | null>(null);
   const [workspacePickerKind, setWorkspacePickerKind] = useState<'tui' | WorkspaceStreamTargetKind | null>(null);
   const [workspacePickerError, setWorkspacePickerError] = useState<string | null>(null);
+  const [closingTargetId, setClosingTargetId] = useState<string | null>(null);
   const [remoteNames, setRemoteNames] = useState<string[] | null>(null);
   const tuiListEpoch = useRef(0);
   useEffect(() => () => { tuiListEpoch.current++; }, []);
-  const [workspaceVirtualWidth, setWorkspaceVirtualWidth] = useState('1280');
-  const [workspaceVirtualHeight, setWorkspaceVirtualHeight] = useState('800');
+  const [workspaceVirtualWidth, setWorkspaceVirtualWidth] = useState(() =>
+    String(readSavedVirtualDisplayDimensions()?.width ?? 1280),
+  );
+  const [workspaceVirtualHeight, setWorkspaceVirtualHeight] = useState(() =>
+    String(readSavedVirtualDisplayDimensions()?.height ?? 800),
+  );
+  const [workspaceVirtualAdaptedAppId, setWorkspaceVirtualAdaptedAppId] = useState('');
   const [workspaceVirtualError, setWorkspaceVirtualError] = useState<string | null>(null);
   const [workspaceVirtualCandidate, setWorkspaceVirtualCandidate] = useState<RemoteWindowStreamTargetManifest | null>(null);
   const [sourceId, setSourceId] = useState<string | null>(null);
@@ -282,7 +308,9 @@ export function ConnectionsPage({
     machine.key === resolvedStreamMachine.key
     || (resolvedStreamMachine.host && machine.host?.id === resolvedStreamMachine.host.id)
   )));
-  const catalogSessionId = entryMode === 'stream' && (workspacePicker || streamCapabilityAvailable) && onRequestStreamTargets
+  const catalogSessionId = (entryMode === 'stream' || (workspacePicker && workspacePickerKind === 'tui'))
+    && (workspacePicker || streamCapabilityAvailable)
+    && onRequestStreamTargets
     ? resolvedStreamSessionId
     : null;
   const currentStreamTargets = catalogSessionId && streamTargetSnapshot?.sessionId === catalogSessionId
@@ -660,6 +688,17 @@ export function ConnectionsPage({
   const workspacePickerTargets = workspacePickerKind === 'host-browser'
     ? currentStreamTargets?.filter((target) => resolveWorkspaceStreamTarget([target], target.streamTargetId, 'host-browser'))
     : currentStreamTargets;
+  const workspacePickerTuiWindowTargets = workspacePickerKind === 'tui'
+    ? currentStreamTargets?.filter(isRemoteWindowTerminalAppTarget)
+    : undefined;
+  const workspacePickerTuiWindowsLoading = workspacePickerKind === 'tui'
+    && Boolean(
+      onRequestStreamTargets
+      && !streamTargetsError
+      && !streamConnectError
+      && (!catalogSessionId || streamTargetsLoading)
+      && (selectedStreamTarget?.host?.id === source?.id),
+    );
   const pickerError = workspacePickerError || streamConnectError || streamTargetsError;
   const workspacePickerLoading = !pickerError && (!catalogSessionId || streamTargetsLoading);
 
@@ -700,12 +739,10 @@ export function ConnectionsPage({
 
   useLayoutEffect(() => {
     if (!workspacePicker) return;
-    const back = (event: Event) => {
-      event.preventDefault();
+    return registerWorkspacePickerBackHandler(() => {
       backWorkspacePicker();
-    };
-    window.addEventListener(WORKSPACE_PICKER_BACK, back);
-    return () => window.removeEventListener(WORKSPACE_PICKER_BACK, back);
+      return true;
+    });
   });
 
   useLayoutEffect(() => {
@@ -723,7 +760,13 @@ export function ConnectionsPage({
     onCancelWorkspaceSession?.();
     setRemoteNames(null);
     setWorkspacePickerError(null);
-    if (action !== 'catalog') dismissStreamCatalog();
+    const shouldLoadTuiWindowTargets = action === 'list' && Boolean(
+      onRequestStreamTargets && (
+        onPrepareStreamHost
+        || allStreamLookupSessions.some((item) => item.state === 'connected' && sessionSemanticOwnersMatch(host, item))
+      ),
+    );
+    if (action !== 'catalog' && !shouldLoadTuiWindowTargets) dismissStreamCatalog();
     switch (action) {
       case 'list':
         void onListWorkspaceSessions!(host).then((names) => {
@@ -731,6 +774,10 @@ export function ConnectionsPage({
         }, (error) => {
           if (epoch === tuiListEpoch.current) setWorkspacePickerError(error instanceof Error ? error.message : String(error));
         });
+        if (shouldLoadTuiWindowTargets && (selectedStreamTarget?.host?.id !== host.id || !currentStreamTargets)) {
+          handleSelectStreamServer(host);
+          autoEnterStreamRef.current = false;
+        }
         return;
       case 'choose':
         return;
@@ -756,29 +803,118 @@ export function ConnectionsPage({
     autoEnterStreamRef.current = false;
   };
 
-  const connectWorkspacePickerTarget = (target: RemoteWindowStreamTargetManifest) => {
-    const selectedKind = workspacePickerKind;
+  const dispatchResolvedAppRouting = (
+    host: Host,
+    sessionId: string,
+    resolvedTarget: RemoteWindowStreamTargetManifest,
+    selectedKind: WorkspaceStreamTargetKind,
+    userChoice: 'unset' | 'merge-multi-app' | 'standalone',
+  ) => {
+    if (!workspaceExistingHostApps) {
+      onConnectStreamTarget?.(sessionId, resolvedTarget, selectedKind, currentStreamTargets ?? undefined);
+      return;
+    }
+    const targetKind = selectedKind === 'host-browser'
+      ? 'host-browser'
+      : isDesktopDisplayTarget(resolvedTarget)
+        ? 'display'
+        : 'app-window';
+    const hostSupportsVirtualDisplay = Boolean((currentStreamTargets ?? []).some(isWorkspaceVirtualDisplayTarget));
+    const existingHostAppCount = workspaceExistingHostApps.hostAppCount(host);
+    const hostVirtualDisplayInUse = workspaceExistingHostApps.hostVirtualDisplayInUse(host);
+    const action = decideAppStreamRouting({
+      targetKind,
+      existingHostAppCount,
+      hostSupportsVirtualDisplay,
+      hostVirtualDisplayInUse,
+      userChoice,
+    });
+    if (action === 'direct-solo') {
+      onConnectStreamTarget?.(sessionId, resolvedTarget, selectedKind, currentStreamTargets ?? undefined);
+      return;
+    }
+    if (action === 'standalone-virtual-display') {
+      const virtualTemplate = (currentStreamTargets ?? []).find(isWorkspaceVirtualDisplayTarget) ?? null;
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 412;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 915;
+      const phoneSize = computePhoneVirtualDisplaySize(vw, vh);
+      const adapted = virtualTemplate
+        ? resolveWorkspaceVirtualDisplaySize(virtualTemplate, phoneSize, resolvedTarget)
+        : null;
+      onConnectStreamTarget?.(
+        sessionId,
+        adapted ?? resolvedTarget,
+        selectedKind,
+        currentStreamTargets ?? undefined,
+        { routingMode: adapted ? 'standalone-virtual-display' : 'direct-solo-app' },
+      );
+      return;
+    }
+    if (action === 'merge-multi-app') {
+      onConnectStreamTarget?.(sessionId, resolvedTarget, selectedKind, currentStreamTargets ?? undefined, {
+        routingMode: 'merge-multi-app',
+      });
+      return;
+    }
+    onConnectStreamTarget?.(sessionId, resolvedTarget, selectedKind, currentStreamTargets ?? undefined, {
+      routingMode: 'direct-solo-app',
+    });
+  };
+
+  const connectWorkspacePickerTarget = (
+    target: RemoteWindowStreamTargetManifest,
+    explicitKind?: WorkspaceStreamTargetKind,
+  ) => {
+    const selectedKind = explicitKind ?? (workspacePickerKind && workspacePickerKind !== 'tui' ? workspacePickerKind : null);
     const host = source;
-    if (!selectedKind || selectedKind === 'tui' || !host) return;
+    if (!selectedKind || !host) return;
     const admission = decideConnectionsWorkspaceTargetAdmission({
       sessionId: catalogSessionId,
       selectedKind,
       target,
-      availableTargets: workspacePickerTargets ?? [],
+      availableTargets: (explicitKind ? currentStreamTargets : workspacePickerTargets) ?? [],
     });
     if (admission.errorMessage) {
       setWorkspacePickerError(admission.errorMessage);
       return;
     }
     if (admission.action === 'open-virtual-sizer' && admission.resolvedTarget) {
+      const saved = readSavedVirtualDisplayDimensions();
       setWorkspaceVirtualCandidate(admission.resolvedTarget);
-      setWorkspaceVirtualWidth(String(admission.resolvedTarget.videoTarget.windowBoundsTopLeftPx.width));
-      setWorkspaceVirtualHeight(String(admission.resolvedTarget.videoTarget.windowBoundsTopLeftPx.height));
+      setWorkspaceVirtualWidth(String(saved?.width ?? admission.resolvedTarget.videoTarget.windowBoundsTopLeftPx.width));
+      setWorkspaceVirtualHeight(String(saved?.height ?? admission.resolvedTarget.videoTarget.windowBoundsTopLeftPx.height));
+      setWorkspaceVirtualAdaptedAppId('');
       setWorkspaceVirtualError(null);
       return;
     }
     if (admission.action === 'connect-target' && admission.resolvedTarget && catalogSessionId) {
-      onConnectStreamTarget?.(catalogSessionId, admission.resolvedTarget, selectedKind, currentStreamTargets ?? undefined);
+      dispatchResolvedAppRouting(host, catalogSessionId, admission.resolvedTarget, selectedKind, 'unset');
+    }
+  };
+
+  const handleCloseWorkspacePickerTarget = async (target: RemoteWindowStreamTargetManifest) => {
+    if (!onCloseStreamTarget || !catalogSessionId || closingTargetId) return;
+    setClosingTargetId(target.streamTargetId);
+    setWorkspacePickerError(null);
+    try {
+      const result = await onCloseStreamTarget(catalogSessionId, target);
+      if (result && result.status && result.status !== 'closed') {
+        setWorkspacePickerError(result.error || `关闭窗口失败 (${result.status})`);
+        return;
+      }
+      setStreamTargetSnapshot((current) =>
+        current && current.sessionId === catalogSessionId
+          ? {
+              ...current,
+              targets: current.targets.filter((item) => item.streamTargetId !== target.streamTargetId),
+            }
+          : current,
+      );
+      void loadStreamTargets(catalogSessionId);
+    } catch (error) {
+      setWorkspacePickerError(error instanceof Error ? error.message : '关闭窗口失败');
+    } finally {
+      setClosingTargetId((current) => (current === target.streamTargetId ? null : current));
     }
   };
 
@@ -792,11 +928,15 @@ export function ConnectionsPage({
       setWorkspaceVirtualError(error);
       return;
     }
-    const target = resolveWorkspaceVirtualDisplaySize(workspaceVirtualCandidate, size);
+    const adaptedApp = workspaceVirtualAdaptedAppId
+      ? (currentStreamTargets ?? []).find((item) => item.streamTargetId === workspaceVirtualAdaptedAppId) ?? null
+      : null;
+    const target = resolveWorkspaceVirtualDisplaySize(workspaceVirtualCandidate, size, adaptedApp);
     if (!target) {
       setWorkspaceVirtualError('虚拟扩展屏目标无效，请重新读取主机目录。');
       return;
     }
+    writeSavedVirtualDisplayDimensions(size.width, size.height);
     const sessionId = catalogSessionId;
     if (!sessionId) {
       setWorkspaceVirtualError('主机连接已变化，请重新选择主机。');
@@ -805,8 +945,21 @@ export function ConnectionsPage({
     onConnectStreamTarget?.(sessionId, target, selectedKind);
   };
 
-  const setWorkspaceVirtualPreset = (preset: 'landscape' | 'portrait') => {
-    const [width, height] = { landscape: ['1280', '800'], portrait: ['800', '1280'] }[preset];
+  const setWorkspaceVirtualPreset = (preset: 'landscape' | 'portrait' | '4k' | 'phone') => {
+    if (preset === 'phone') {
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 412;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 915;
+      const phoneSize = computePhoneVirtualDisplaySize(vw, vh);
+      setWorkspaceVirtualWidth(String(phoneSize.width));
+      setWorkspaceVirtualHeight(String(phoneSize.height));
+      setWorkspaceVirtualError(null);
+      return;
+    }
+    const [width, height] = {
+      landscape: ['1280', '800'],
+      portrait: ['800', '1280'],
+      '4k': ['3840', '2160'],
+    }[preset];
     setWorkspaceVirtualWidth(width);
     setWorkspaceVirtualHeight(height);
     setWorkspaceVirtualError(null);
@@ -863,11 +1016,14 @@ export function ConnectionsPage({
         workspacePickerLoading={workspacePickerLoading}
         pickerError={pickerError}
         workspacePickerTargets={workspacePickerTargets}
+        workspacePickerTuiWindowTargets={workspacePickerTuiWindowTargets}
+        workspacePickerTuiWindowsLoading={workspacePickerTuiWindowsLoading}
         selectedStreamHost={selectedStreamTarget?.host ?? null}
         pendingStreamSessionState={resolvedStreamPendingSession?.state}
         workspaceVirtualCandidate={workspaceVirtualCandidate}
         workspaceVirtualWidth={workspaceVirtualWidth}
         workspaceVirtualHeight={workspaceVirtualHeight}
+        workspaceVirtualAdaptedAppId={workspaceVirtualAdaptedAppId}
         workspaceVirtualError={workspaceVirtualError}
         onSetSourceId={setSourceId}
         onBackWorkspacePicker={backWorkspacePicker}
@@ -875,8 +1031,11 @@ export function ConnectionsPage({
         onClearWorkspaceContent={clearWorkspaceContent}
         onChooseWorkspacePickerKind={chooseWorkspacePickerKind}
         onConnectWorkspacePickerTarget={connectWorkspacePickerTarget}
+        onCloseWorkspacePickerTarget={onCloseStreamTarget ? handleCloseWorkspacePickerTarget : undefined}
+        closingTargetId={closingTargetId}
         onConfirmWorkspaceVirtualDisplay={confirmWorkspaceVirtualDisplay}
         onSetWorkspaceVirtualPreset={setWorkspaceVirtualPreset}
+        onSetWorkspaceVirtualAdaptedAppId={setWorkspaceVirtualAdaptedAppId}
         onSetWorkspaceVirtualWidth={setWorkspaceVirtualWidth}
         onSetWorkspaceVirtualHeight={setWorkspaceVirtualHeight}
         onResumeSession={onResumeSession}

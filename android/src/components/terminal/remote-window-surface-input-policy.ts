@@ -82,39 +82,21 @@ export const decideSurfaceSourceRectProjection = (
 ): SurfaceSourceRectOutput => SURFACE_SOURCE_RECT_CHIPS.run(table, input);
 
 export type SurfacePinchMoveDisposition =
-  | 'ignore-browser-zoom-no-commit'
-  | 'report-webpage-zoom-unsupported'
-  | 'dispatch-browser-page-zoom-in'
-  | 'dispatch-browser-page-zoom-out'
-  | 'report-direct-touch-unsupported'
-  | 'ignore-direct-touch-uncommitted'
   | 'abort-insufficient-pointers'
   | 'apply-anchored-viewport-scale'
   | 'apply-unanchored-viewport-scale';
 
 export interface SurfacePinchMoveRow {
-  readonly isBrowserZoomMode: boolean;
-  readonly canCommitBrowserZoom: boolean | undefined;
-  readonly webpageZoomUnavailable: boolean | undefined;
-  readonly zoomIn: boolean | undefined;
-  readonly isDirectTouchMode: boolean | undefined;
-  readonly commit: boolean | undefined;
-  readonly hasTwoPointers: boolean | undefined;
+  readonly hasTwoPointers: boolean;
   readonly canAnchorViewport: boolean | undefined;
   readonly disposition: SurfacePinchMoveDisposition;
 }
 
 // @table:decisions module=remote_window_surface_input_policy object=RemoteWindowSurfacePinchDisposition
 export const SURFACE_PINCH_DISPOSITION_TABLE: readonly SurfacePinchMoveRow[] = Object.freeze([
-  { isBrowserZoomMode: true, canCommitBrowserZoom: false, webpageZoomUnavailable: undefined, zoomIn: undefined, isDirectTouchMode: undefined, commit: undefined, hasTwoPointers: undefined, canAnchorViewport: undefined, disposition: 'ignore-browser-zoom-no-commit' },
-  { isBrowserZoomMode: true, canCommitBrowserZoom: true, webpageZoomUnavailable: true, zoomIn: undefined, isDirectTouchMode: undefined, commit: undefined, hasTwoPointers: undefined, canAnchorViewport: undefined, disposition: 'report-webpage-zoom-unsupported' },
-  { isBrowserZoomMode: true, canCommitBrowserZoom: true, webpageZoomUnavailable: false, zoomIn: true, isDirectTouchMode: undefined, commit: undefined, hasTwoPointers: undefined, canAnchorViewport: undefined, disposition: 'dispatch-browser-page-zoom-in' },
-  { isBrowserZoomMode: true, canCommitBrowserZoom: true, webpageZoomUnavailable: false, zoomIn: false, isDirectTouchMode: undefined, commit: undefined, hasTwoPointers: undefined, canAnchorViewport: undefined, disposition: 'dispatch-browser-page-zoom-out' },
-  { isBrowserZoomMode: false, canCommitBrowserZoom: undefined, webpageZoomUnavailable: undefined, zoomIn: undefined, isDirectTouchMode: true, commit: true, hasTwoPointers: undefined, canAnchorViewport: undefined, disposition: 'report-direct-touch-unsupported' },
-  { isBrowserZoomMode: false, canCommitBrowserZoom: undefined, webpageZoomUnavailable: undefined, zoomIn: undefined, isDirectTouchMode: true, commit: false, hasTwoPointers: undefined, canAnchorViewport: undefined, disposition: 'ignore-direct-touch-uncommitted' },
-  { isBrowserZoomMode: false, canCommitBrowserZoom: undefined, webpageZoomUnavailable: undefined, zoomIn: undefined, isDirectTouchMode: false, commit: undefined, hasTwoPointers: false, canAnchorViewport: undefined, disposition: 'abort-insufficient-pointers' },
-  { isBrowserZoomMode: false, canCommitBrowserZoom: undefined, webpageZoomUnavailable: undefined, zoomIn: undefined, isDirectTouchMode: false, commit: undefined, hasTwoPointers: true, canAnchorViewport: true, disposition: 'apply-anchored-viewport-scale' },
-  { isBrowserZoomMode: false, canCommitBrowserZoom: undefined, webpageZoomUnavailable: undefined, zoomIn: undefined, isDirectTouchMode: false, commit: undefined, hasTwoPointers: true, canAnchorViewport: false, disposition: 'apply-unanchored-viewport-scale' },
+  { hasTwoPointers: false, canAnchorViewport: undefined, disposition: 'abort-insufficient-pointers' },
+  { hasTwoPointers: true, canAnchorViewport: true, disposition: 'apply-anchored-viewport-scale' },
+  { hasTwoPointers: true, canAnchorViewport: false, disposition: 'apply-unanchored-viewport-scale' },
 ]);
 
 export interface SurfacePinchDispositionInput {
@@ -134,25 +116,13 @@ export const SURFACE_PINCH_DISPOSITION_CHIPS: CompositeChip<readonly SurfacePinc
   bindTypedChips('remote_window_surface.pinch_disposition.chips', 'pinch_facts', 'pinch_disposition', [
     chip('classify_surface_pinch', 'pinch_facts', 'classified_surface_pinch', 'Pure',
       (_t: readonly SurfacePinchMoveRow[], input: SurfacePinchDispositionInput) => ({
-        isBrowserZoomMode: !input.adjusting && (input.browserPageZoomEnabled || input.webpageZoomUnavailable),
-        canCommitBrowserZoom: input.commit && input.remoteWindowInteractionEnabled && input.scaleRatio !== 1,
-        webpageZoomUnavailable: input.webpageZoomUnavailable,
-        zoomIn: input.scaleRatio > 1,
-        isDirectTouchMode: input.touchMode === 'direct',
-        commit: input.commit,
         hasTwoPointers: input.activePointerCount >= 2,
         canAnchorViewport: input.isTargetLocked && input.remoteWindowInteractionEnabled && input.hasPositiveSurfaceRect,
       })),
     chip('decide_surface_pinch', 'classified_surface_pinch', 'pinch_disposition', 'Pure',
-      (table: readonly SurfacePinchMoveRow[], f: { isBrowserZoomMode: boolean; canCommitBrowserZoom: boolean; webpageZoomUnavailable: boolean; zoomIn: boolean; isDirectTouchMode: boolean; commit: boolean; hasTwoPointers: boolean; canAnchorViewport: boolean }): SurfacePinchMoveDisposition =>
+      (table: readonly SurfacePinchMoveRow[], f: { hasTwoPointers: boolean; canAnchorViewport: boolean }): SurfacePinchMoveDisposition =>
         decideRow(table, (r) =>
-          r.isBrowserZoomMode === f.isBrowserZoomMode
-          && (r.canCommitBrowserZoom === undefined || r.canCommitBrowserZoom === f.canCommitBrowserZoom)
-          && (r.webpageZoomUnavailable === undefined || r.webpageZoomUnavailable === f.webpageZoomUnavailable)
-          && (r.zoomIn === undefined || r.zoomIn === f.zoomIn)
-          && (r.isDirectTouchMode === undefined || r.isDirectTouchMode === f.isDirectTouchMode)
-          && (r.commit === undefined || r.commit === f.commit)
-          && (r.hasTwoPointers === undefined || r.hasTwoPointers === f.hasTwoPointers)
+          r.hasTwoPointers === f.hasTwoPointers
           && (r.canAnchorViewport === undefined || r.canAnchorViewport === f.canAnchorViewport)).disposition),
   ]);
 
@@ -225,14 +195,15 @@ export const decideSurfaceClassicDoubleTap = (
   policy: ClassicDoubleTapColdPolicy = DEFAULT_CLASSIC_DOUBLE_TAP_POLICY,
 ): ClassicDoubleTapAction => SURFACE_CLASSIC_DOUBLE_TAP_CHIPS.run(policy, input);
 
-export type SurfaceWheelRouteAction = 'ignore-disabled-or-adjusting' | 'pan-split-scroll-surface' | 'forward-remote-pixel-scroll';
-export interface SurfaceWheelRouteRow { readonly activeForWheel: boolean; readonly shouldPanSplitSurface: boolean | undefined; readonly action: SurfaceWheelRouteAction; }
+export type SurfaceWheelRouteAction = 'ignore-disabled-or-adjusting' | 'handle-ctrl-wheel-pinch' | 'pan-split-scroll-surface' | 'forward-remote-pixel-scroll';
+export interface SurfaceWheelRouteRow { readonly activeForWheel: boolean; readonly isCtrlPinchWheel: boolean | undefined; readonly shouldPanSplitSurface: boolean | undefined; readonly action: SurfaceWheelRouteAction; }
 
 // @table:decisions module=remote_window_surface_input_policy object=RemoteWindowSurfaceWheelRoute
 export const SURFACE_WHEEL_ROUTE_TABLE: readonly SurfaceWheelRouteRow[] = Object.freeze([
-  { activeForWheel: false, shouldPanSplitSurface: undefined, action: 'ignore-disabled-or-adjusting' },
-  { activeForWheel: true, shouldPanSplitSurface: true, action: 'pan-split-scroll-surface' },
-  { activeForWheel: true, shouldPanSplitSurface: false, action: 'forward-remote-pixel-scroll' },
+  { activeForWheel: false, isCtrlPinchWheel: undefined, shouldPanSplitSurface: undefined, action: 'ignore-disabled-or-adjusting' },
+  { activeForWheel: true, isCtrlPinchWheel: true, shouldPanSplitSurface: undefined, action: 'handle-ctrl-wheel-pinch' },
+  { activeForWheel: true, isCtrlPinchWheel: false, shouldPanSplitSurface: true, action: 'pan-split-scroll-surface' },
+  { activeForWheel: true, isCtrlPinchWheel: false, shouldPanSplitSurface: false, action: 'forward-remote-pixel-scroll' },
 ]);
 
 export interface SurfaceWheelRouteColdPolicy {
@@ -264,13 +235,17 @@ export const SURFACE_WHEEL_ROUTE_CHIPS: CompositeChip<SurfaceWheelRouteColdPolic
         const unit = input.deltaMode === 2 && hasSplitClip ? input.splitClipHeight! : input.deltaMode === 1 ? cold.lineDeltaUnitPx : 1;
         return {
           activeForWheel: input.remoteWindowInteractionEnabled && !input.adjusting,
+          isCtrlPinchWheel: input.ctrlKey,
           shouldPanSplitSurface: hasSplitClip && input.deltaY !== 0 && !input.ctrlKey,
           splitPanDeltaY: input.deltaY * unit,
         };
       }),
     chip('decide_surface_wheel', 'classified_surface_wheel', 'wheel_route', 'Pure',
-      (cold: SurfaceWheelRouteColdPolicy, f: { activeForWheel: boolean; shouldPanSplitSurface: boolean; splitPanDeltaY: number }): SurfaceWheelRouteOutput => ({
-        action: decideRow(cold.rules, (r) => r.activeForWheel === f.activeForWheel && (r.shouldPanSplitSurface === undefined || r.shouldPanSplitSurface === f.shouldPanSplitSurface)).action,
+      (cold: SurfaceWheelRouteColdPolicy, f: { activeForWheel: boolean; isCtrlPinchWheel: boolean; shouldPanSplitSurface: boolean; splitPanDeltaY: number }): SurfaceWheelRouteOutput => ({
+        action: decideRow(cold.rules, (r) =>
+          r.activeForWheel === f.activeForWheel
+          && (r.isCtrlPinchWheel === undefined || r.isCtrlPinchWheel === f.isCtrlPinchWheel)
+          && (r.shouldPanSplitSurface === undefined || r.shouldPanSplitSurface === f.shouldPanSplitSurface)).action,
         splitPanDeltaY: f.splitPanDeltaY,
       })),
   ]);
@@ -279,3 +254,251 @@ export const decideSurfaceWheelRoute = (
   input: SurfaceWheelRouteInput,
   policy: SurfaceWheelRouteColdPolicy = DEFAULT_SURFACE_WHEEL_ROUTE_POLICY,
 ): SurfaceWheelRouteOutput => SURFACE_WHEEL_ROUTE_CHIPS.run(policy, input);
+
+export const WORKSPACE_PINCH_EXPAND_RATIO = 1.15;
+export const WORKSPACE_PINCH_RESTORE_RATIO = 0.85;
+export const WORKSPACE_PINCH_BASE_SCALE_EPSILON = 1.02;
+
+export type WorkspacePinchStageAction =
+  | 'pass-through-video-zoom'
+  | 'ignore-latched-stage-transition'
+  | 'hold-until-threshold'
+  | 'maximize-workspace-pane'
+  | 'restore-workspace-multi-pane';
+
+export type WorkspacePinchDirection = 'expand' | 'shrink' | 'neutral';
+
+export interface WorkspacePinchStageTransitionRow {
+  readonly eligible: boolean;
+  readonly stageTransitionHandled: boolean | undefined;
+  readonly workspacePaneZoomed: boolean | undefined;
+  readonly atBaseScale: boolean | undefined;
+  readonly direction: WorkspacePinchDirection | undefined;
+  readonly crossedThreshold: boolean | undefined;
+  readonly action: WorkspacePinchStageAction;
+}
+
+// @table:decisions module=remote_window_surface_input_policy object=RemoteWindowWorkspacePinchStageTransition
+export const WORKSPACE_PINCH_STAGE_TRANSITION_TABLE: readonly WorkspacePinchStageTransitionRow[] = Object.freeze([
+  { eligible: false, stageTransitionHandled: undefined, workspacePaneZoomed: undefined, atBaseScale: undefined, direction: undefined, crossedThreshold: undefined, action: 'pass-through-video-zoom' },
+  { eligible: true, stageTransitionHandled: true, workspacePaneZoomed: undefined, atBaseScale: undefined, direction: undefined, crossedThreshold: undefined, action: 'ignore-latched-stage-transition' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: false, atBaseScale: true, direction: 'expand', crossedThreshold: true, action: 'maximize-workspace-pane' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: false, atBaseScale: true, direction: 'expand', crossedThreshold: false, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: false, atBaseScale: true, direction: 'shrink', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: false, atBaseScale: true, direction: 'neutral', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: false, atBaseScale: false, direction: undefined, crossedThreshold: undefined, action: 'pass-through-video-zoom' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: true, atBaseScale: true, direction: 'shrink', crossedThreshold: true, action: 'restore-workspace-multi-pane' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: true, atBaseScale: true, direction: 'shrink', crossedThreshold: false, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: true, atBaseScale: true, direction: 'expand', crossedThreshold: undefined, action: 'pass-through-video-zoom' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: true, atBaseScale: true, direction: 'neutral', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { eligible: true, stageTransitionHandled: false, workspacePaneZoomed: true, atBaseScale: false, direction: undefined, crossedThreshold: undefined, action: 'pass-through-video-zoom' },
+]);
+
+export interface WorkspacePinchStageTransitionInput {
+  readonly eligible: boolean;
+  readonly stageTransitionHandled: boolean;
+  readonly workspacePaneZoomed: boolean;
+  readonly startScale: number;
+  readonly currentScale: number;
+  readonly scaleRatio: number;
+}
+
+export const WORKSPACE_PINCH_STAGE_TRANSITION_CHIPS: CompositeChip<
+  readonly WorkspacePinchStageTransitionRow[],
+  WorkspacePinchStageTransitionInput,
+  WorkspacePinchStageAction
+> = bindTypedChips(
+  'remote_window_surface.workspace_pinch_stage.chips',
+  'workspace_pinch_facts',
+  'workspace_pinch_stage_action',
+  [
+    chip(
+      'classify_workspace_pinch_stage',
+      'workspace_pinch_facts',
+      'classified_workspace_pinch_stage',
+      'Pure',
+      (_table: readonly WorkspacePinchStageTransitionRow[], input: WorkspacePinchStageTransitionInput) => {
+        const direction: WorkspacePinchDirection =
+          input.scaleRatio > 1 ? 'expand' : input.scaleRatio < 1 ? 'shrink' : 'neutral';
+        const crossedThreshold =
+          (direction === 'expand' && input.scaleRatio >= WORKSPACE_PINCH_EXPAND_RATIO)
+          || (direction === 'shrink' && input.scaleRatio <= WORKSPACE_PINCH_RESTORE_RATIO);
+        return {
+          eligible: input.eligible,
+          stageTransitionHandled: input.stageTransitionHandled,
+          workspacePaneZoomed: input.workspacePaneZoomed,
+          atBaseScale:
+            input.startScale <= WORKSPACE_PINCH_BASE_SCALE_EPSILON
+            && input.currentScale <= WORKSPACE_PINCH_BASE_SCALE_EPSILON,
+          direction,
+          crossedThreshold,
+        };
+      },
+    ),
+    chip(
+      'decide_workspace_pinch_stage',
+      'classified_workspace_pinch_stage',
+      'workspace_pinch_stage_action',
+      'Pure',
+      (
+        table: readonly WorkspacePinchStageTransitionRow[],
+        f: {
+          eligible: boolean;
+          stageTransitionHandled: boolean;
+          workspacePaneZoomed: boolean;
+          atBaseScale: boolean;
+          direction: WorkspacePinchDirection;
+          crossedThreshold: boolean;
+        },
+      ): WorkspacePinchStageAction =>
+        decideRow(
+          table,
+          (r) =>
+            r.eligible === f.eligible
+            && (r.stageTransitionHandled === undefined || r.stageTransitionHandled === f.stageTransitionHandled)
+            && (r.workspacePaneZoomed === undefined || r.workspacePaneZoomed === f.workspacePaneZoomed)
+            && (r.atBaseScale === undefined || r.atBaseScale === f.atBaseScale)
+            && (r.direction === undefined || r.direction === f.direction)
+            && (r.crossedThreshold === undefined || r.crossedThreshold === f.crossedThreshold),
+        ).action,
+    ),
+  ],
+);
+
+export const decideWorkspacePinchStageTransition = (
+  input: WorkspacePinchStageTransitionInput,
+  table: readonly WorkspacePinchStageTransitionRow[] = WORKSPACE_PINCH_STAGE_TRANSITION_TABLE,
+): WorkspacePinchStageAction => WORKSPACE_PINCH_STAGE_TRANSITION_CHIPS.run(table, input);
+
+export type PinchFullscreenModeAction =
+  | 'pass-through-local-zoom'
+  | 'ignore-latched'
+  | 'hold-until-threshold'
+  | 'enter-immersive-fullscreen'
+  | 'exit-immersive-fullscreen'
+  | 'hold-at-fullscreen';
+
+export interface PinchFullscreenModeTransitionRow {
+  readonly gameMode: boolean | undefined;
+  readonly eligible: boolean | undefined;
+  readonly stageTransitionHandled: boolean | undefined;
+  readonly isFloating: boolean | undefined;
+  readonly atBaseScale: boolean | undefined;
+  readonly immersiveFullscreen: boolean | undefined;
+  readonly direction: WorkspacePinchDirection | undefined;
+  readonly crossedThreshold: boolean | undefined;
+  readonly action: PinchFullscreenModeAction;
+}
+
+// @table:decisions module=remote_window_surface_input_policy object=RemoteWindowWorkspacePinchStageTransition
+export const PINCH_FULLSCREEN_MODE_TRANSITION_TABLE: readonly PinchFullscreenModeTransitionRow[] = Object.freeze([
+  { gameMode: undefined, eligible: undefined, stageTransitionHandled: true, isFloating: undefined, atBaseScale: undefined, immersiveFullscreen: undefined, direction: undefined, crossedThreshold: undefined, action: 'ignore-latched' },
+  // Game mode: pinch ONLY enters/exits immersive fullscreen (desktop zoom past 1x strictly disabled)
+  { gameMode: true, eligible: undefined, stageTransitionHandled: false, isFloating: undefined, atBaseScale: undefined, immersiveFullscreen: false, direction: 'expand', crossedThreshold: true, action: 'enter-immersive-fullscreen' },
+  { gameMode: true, eligible: undefined, stageTransitionHandled: false, isFloating: undefined, atBaseScale: undefined, immersiveFullscreen: false, direction: 'expand', crossedThreshold: false, action: 'hold-until-threshold' },
+  { gameMode: true, eligible: undefined, stageTransitionHandled: false, isFloating: undefined, atBaseScale: undefined, immersiveFullscreen: false, direction: 'shrink', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { gameMode: true, eligible: undefined, stageTransitionHandled: false, isFloating: undefined, atBaseScale: undefined, immersiveFullscreen: false, direction: 'neutral', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { gameMode: true, eligible: undefined, stageTransitionHandled: false, isFloating: undefined, atBaseScale: undefined, immersiveFullscreen: true, direction: 'shrink', crossedThreshold: true, action: 'exit-immersive-fullscreen' },
+  { gameMode: true, eligible: undefined, stageTransitionHandled: false, isFloating: undefined, atBaseScale: undefined, immersiveFullscreen: true, direction: 'shrink', crossedThreshold: false, action: 'hold-until-threshold' },
+  { gameMode: true, eligible: undefined, stageTransitionHandled: false, isFloating: undefined, atBaseScale: undefined, immersiveFullscreen: true, direction: 'neutral', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { gameMode: true, eligible: undefined, stageTransitionHandled: false, isFloating: undefined, atBaseScale: undefined, immersiveFullscreen: true, direction: 'expand', crossedThreshold: undefined, action: 'hold-at-fullscreen' },
+  // Non-game mode: allow local desktop zoom (never pass pinch to remote)
+  { gameMode: false, eligible: false, stageTransitionHandled: false, isFloating: undefined, atBaseScale: undefined, immersiveFullscreen: undefined, direction: undefined, crossedThreshold: undefined, action: 'pass-through-local-zoom' },
+  { gameMode: false, eligible: true, stageTransitionHandled: false, isFloating: true, atBaseScale: undefined, immersiveFullscreen: undefined, direction: 'expand', crossedThreshold: true, action: 'enter-immersive-fullscreen' },
+  { gameMode: false, eligible: true, stageTransitionHandled: false, isFloating: true, atBaseScale: undefined, immersiveFullscreen: undefined, direction: 'expand', crossedThreshold: false, action: 'hold-until-threshold' },
+  { gameMode: false, eligible: true, stageTransitionHandled: false, isFloating: true, atBaseScale: undefined, immersiveFullscreen: undefined, direction: 'shrink', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { gameMode: false, eligible: true, stageTransitionHandled: false, isFloating: true, atBaseScale: undefined, immersiveFullscreen: undefined, direction: 'neutral', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { gameMode: false, eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: false, immersiveFullscreen: undefined, direction: undefined, crossedThreshold: undefined, action: 'pass-through-local-zoom' },
+  { gameMode: false, eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, immersiveFullscreen: false, direction: 'expand', crossedThreshold: true, action: 'enter-immersive-fullscreen' },
+  { gameMode: false, eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, immersiveFullscreen: false, direction: 'expand', crossedThreshold: false, action: 'hold-until-threshold' },
+  { gameMode: false, eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, immersiveFullscreen: false, direction: 'shrink', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { gameMode: false, eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, immersiveFullscreen: false, direction: 'neutral', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { gameMode: false, eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, immersiveFullscreen: true, direction: 'shrink', crossedThreshold: true, action: 'exit-immersive-fullscreen' },
+  { gameMode: false, eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, immersiveFullscreen: true, direction: 'shrink', crossedThreshold: false, action: 'hold-until-threshold' },
+  { gameMode: false, eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, immersiveFullscreen: true, direction: 'neutral', crossedThreshold: undefined, action: 'hold-until-threshold' },
+  { gameMode: false, eligible: true, stageTransitionHandled: false, isFloating: false, atBaseScale: true, immersiveFullscreen: true, direction: 'expand', crossedThreshold: undefined, action: 'pass-through-local-zoom' },
+]);
+
+export interface PinchFullscreenModeTransitionInput {
+  readonly gameMode: boolean;
+  readonly eligible: boolean;
+  readonly stageTransitionHandled: boolean;
+  readonly isFloating: boolean;
+  readonly immersiveFullscreen: boolean;
+  readonly startScale: number;
+  readonly currentScale: number;
+  readonly scaleRatio: number;
+}
+
+export const PINCH_FULLSCREEN_MODE_TRANSITION_CHIPS: CompositeChip<
+  readonly PinchFullscreenModeTransitionRow[],
+  PinchFullscreenModeTransitionInput,
+  PinchFullscreenModeAction
+> = bindTypedChips(
+  'remote_window_surface.pinch_fullscreen_mode.chips',
+  'pinch_fullscreen_facts',
+  'pinch_fullscreen_action',
+  [
+    chip(
+      'classify_pinch_fullscreen_mode',
+      'pinch_fullscreen_facts',
+      'classified_pinch_fullscreen_mode',
+      'Pure',
+      (_table: readonly PinchFullscreenModeTransitionRow[], input: PinchFullscreenModeTransitionInput) => {
+        const direction: WorkspacePinchDirection =
+          input.scaleRatio > 1 ? 'expand' : input.scaleRatio < 1 ? 'shrink' : 'neutral';
+        const crossedThreshold =
+          (direction === 'expand' && input.scaleRatio >= WORKSPACE_PINCH_EXPAND_RATIO)
+          || (direction === 'shrink' && input.scaleRatio <= WORKSPACE_PINCH_RESTORE_RATIO);
+        return {
+          gameMode: input.gameMode,
+          eligible: input.eligible,
+          stageTransitionHandled: input.stageTransitionHandled,
+          isFloating: input.isFloating,
+          atBaseScale:
+            input.startScale <= WORKSPACE_PINCH_BASE_SCALE_EPSILON
+            && input.currentScale <= WORKSPACE_PINCH_BASE_SCALE_EPSILON,
+          immersiveFullscreen: input.immersiveFullscreen,
+          direction,
+          crossedThreshold,
+        };
+      },
+    ),
+    chip(
+      'decide_pinch_fullscreen_mode',
+      'classified_pinch_fullscreen_mode',
+      'pinch_fullscreen_action',
+      'Pure',
+      (
+        table: readonly PinchFullscreenModeTransitionRow[],
+        f: {
+          gameMode: boolean;
+          eligible: boolean;
+          stageTransitionHandled: boolean;
+          isFloating: boolean;
+          atBaseScale: boolean;
+          immersiveFullscreen: boolean;
+          direction: WorkspacePinchDirection;
+          crossedThreshold: boolean;
+        },
+      ): PinchFullscreenModeAction =>
+        decideRow(
+          table,
+          (r) =>
+            (r.gameMode === undefined || r.gameMode === f.gameMode)
+            && (r.eligible === undefined || r.eligible === f.eligible)
+            && (r.stageTransitionHandled === undefined || r.stageTransitionHandled === f.stageTransitionHandled)
+            && (r.isFloating === undefined || r.isFloating === f.isFloating)
+            && (r.atBaseScale === undefined || r.atBaseScale === f.atBaseScale)
+            && (r.immersiveFullscreen === undefined || r.immersiveFullscreen === f.immersiveFullscreen)
+            && (r.direction === undefined || r.direction === f.direction)
+            && (r.crossedThreshold === undefined || r.crossedThreshold === f.crossedThreshold),
+        ).action,
+    ),
+  ],
+);
+
+export const decidePinchFullscreenModeTransition = (
+  input: PinchFullscreenModeTransitionInput,
+  table: readonly PinchFullscreenModeTransitionRow[] = PINCH_FULLSCREEN_MODE_TRANSITION_TABLE,
+): PinchFullscreenModeAction => PINCH_FULLSCREEN_MODE_TRANSITION_CHIPS.run(table, input);

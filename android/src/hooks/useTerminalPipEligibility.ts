@@ -3,8 +3,9 @@ import type { Session, RemoteWindowPipSurface } from '../lib/types';
 
 type Aspect = Exclude<RemoteWindowPipSurface, string>;
 
-// A picker or pending stream covers the TUI even when its session is still connected.
-const PIP_ELIGIBILITY = { blocked: false, tui: true, stream: true } as const;
+// Only active remote-window video streams may enter Android Picture-in-Picture.
+// Never enter PiP for TUI or plain app UI chrome.
+const PIP_ELIGIBILITY = { blocked: false, tui: false, stream: true } as const;
 
 function publishPip(surface: keyof typeof PIP_ELIGIBILITY, aspect?: Aspect) {
   const plugin = (window as Window & {
@@ -22,14 +23,8 @@ export function useTerminalPipEligibility({ blocked, tui }: { blocked: boolean; 
   const surface = blocked || overlay === 'blocked' ? 'blocked'
     : overlay !== 'closed' ? 'stream' : visibleTui ? 'tui' : 'blocked';
   useLayoutEffect(() => {
-    if (surface === 'tui') {
-      const sync = () => publishPip('tui', { width: window.innerWidth, height: window.innerHeight });
-      sync();
-      window.addEventListener('resize', sync);
-      return () => window.removeEventListener('resize', sync);
-    }
-    publishPip(surface, typeof overlay === 'object' && !blocked ? overlay : undefined);
-  }, [blocked, overlay, surface]);
+    publishPip(surface, surface === 'stream' && typeof overlay === 'object' ? overlay : undefined);
+  }, [overlay, surface]);
   useLayoutEffect(() => () => publishPip('blocked'), []);
   return setOverlay;
 }

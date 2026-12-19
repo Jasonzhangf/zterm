@@ -13,6 +13,10 @@ import {
 } from '../../lib/remote-window-overlay-runtime';
 import { cloneRemoteWindowCatalogPayload } from './remote-window-overlay-helpers';
 import {
+  extractRemoteWindowUnlockPromptFromError,
+  type RemoteWindowHostUnlockState,
+} from './RemoteWindowHostUnlockCard';
+import {
   REMOTE_WINDOW_CATALOG_UI_TIMEOUT_MS,
 } from './remote-window-overlay-constants';
 
@@ -37,6 +41,8 @@ export interface UseRemoteWindowCatalogOptions {
   activeStreamReady: boolean;
   suspendActiveRefresh: boolean;
   onOpenPicker: () => void;
+  onUnlockRequired?: (prompt: Omit<RemoteWindowHostUnlockState, 'pending' | 'feedback'>) => void;
+  onCatalogReady?: (payload: RemoteWindowStreamTargetsResponsePayload) => void;
 }
 
 export function useRemoteWindowCatalog({
@@ -47,6 +53,8 @@ export function useRemoteWindowCatalog({
   activeStreamReady,
   suspendActiveRefresh,
   onOpenPicker,
+  onUnlockRequired,
+  onCatalogReady,
 }: UseRemoteWindowCatalogOptions) {
   const [catalogRefreshing, setCatalogRefreshing] = useState(false);
   const [activeCatalogSyncError, setActiveCatalogSyncError] = useState<string | null>(null);
@@ -159,12 +167,23 @@ export function useRemoteWindowCatalog({
       void requestPromise.then((payload) => {
         clearWatchdog(started.requestEpoch);
         setCatalogRefreshing(false);
+        if (payload.targets.length > 0) {
+          onCatalogReady?.(payload);
+        }
         setState((current) => applyRemoteWindowTargetCatalog(
           current,
           started.requestEpoch,
           payload,
         ));
       }).catch((error) => {
+        const unlockPrompt = extractRemoteWindowUnlockPromptFromError(error);
+        if (unlockPrompt) {
+          clearWatchdog(started.requestEpoch);
+          setCatalogRefreshing(false);
+          onUnlockRequired?.(unlockPrompt);
+          setState((current) => failRemoteWindowTargetCatalog(current, started.requestEpoch, error));
+          return;
+        }
         if (attempt === 0 && !canProjectCachedCatalog) {
           console.log(`[remote-window-picker] catalog request attempt 1 failed, retrying: ${error instanceof Error ? error.message : String(error)}`);
           window.setTimeout(() => runAttempt(1), 600);

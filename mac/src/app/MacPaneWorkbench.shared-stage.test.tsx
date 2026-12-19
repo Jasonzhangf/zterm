@@ -24,10 +24,30 @@ function nestedWorkspace() {
   state = splitPaneInDirection(state, state.workspace.activePaneId, 'down', createWebTab('https://c.example', 'C'));
   return state;
 }
-function Harness({ initial }: { initial: MacWorkbenchState }) {
+function Harness({
+  initial,
+  windowFullScreen = false,
+  onSetWindowFullScreen,
+}: {
+  initial: MacWorkbenchState;
+  windowFullScreen?: boolean;
+  onSetWindowFullScreen?: (fullScreen: boolean) => void;
+}) {
   const [state, setState] = useState(initial);
   const [registry] = useState(() => createMacRuntimeRegistry());
-  return <MacPaneWorkbench workbench={state} setWorkbench={setState} hosts={[]} platform="desktop" splitVisible runtimeRegistry={registry} bridgeSettings={{ defaultBridgePort: 3333, relayServerUrl: '', relayToken: '' } as any} />;
+  return (
+    <MacPaneWorkbench
+      workbench={state}
+      setWorkbench={setState}
+      hosts={[]}
+      platform="desktop"
+      splitVisible
+      runtimeRegistry={registry}
+      bridgeSettings={{ defaultBridgePort: 3333, relayServerUrl: '', relayToken: '' } as any}
+      windowFullScreen={windowFullScreen}
+      onSetWindowFullScreen={onSetWindowFullScreen}
+    />
+  );
 }
 function latestProps() { return observedStage.mock.lastCall?.[0]; }
 
@@ -38,30 +58,24 @@ describe('Mac public workbench shared stage consumer', () => {
     const view = render(<Harness initial={initial} />);
     const frames = view.getAllByTestId('pane-stage-frame');
     expect(frames).toHaveLength(initial.workspace.panes.length);
-    fireEvent.click(view.getByTestId(`mac-narrow-pane-${initial.workspace.panes[0].id}`));
+    fireEvent.pointerDown(frames[0]!);
     expect(frames[0]).toHaveAttribute('data-pane-active', 'true');
     vi.stubGlobal('innerWidth', 1280);
     fireEvent.resize(window);
     frames.forEach((frame, i) => expect(view.getAllByTestId('pane-stage-frame')[i]).toBe(frame));
   });
 
-  it('switches a zoomed pane, returns to the previous pane and retains the draft and tree', () => {
+  it('switches a zoomed pane with Escape, restores all panes, and retains the draft and tree', () => {
     const initial = nestedWorkspace();
     const view = render(<Harness initial={initial} />);
-    const [first, second] = initial.workspace.panes;
+    const [first] = initial.workspace.panes;
     const firstFrame = view.getAllByTestId('pane-stage-frame')[0];
     const draft = within(firstFrame).getByRole('textbox');
     fireEvent.change(draft, { target: { value: 'https://draft.example' } });
     fireEvent.click(within(firstFrame).getByRole('button', { name: '放大面板' }));
-    const panes = within(view.getByRole('navigation', { name: 'Workspace panes' }));
-    const a = panes.getByTestId(`mac-narrow-pane-${first.id}`);
-    const b = panes.getByTestId(`mac-narrow-pane-${second.id}`);
-    expect(a).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(b);
-    expect(b).toHaveAttribute('aria-pressed', 'true');
+    expect(latestProps().zoomedPaneId).toBe(first.id);
+    fireEvent.keyDown(window, { key: 'Escape' });
     expect(latestProps().zoomedPaneId).toBeNull();
-    fireEvent.click(b);
-    expect(a).toHaveAttribute('aria-pressed', 'true');
     expect(latestProps().splitTree).toBe(initial.paneTreeRoot);
     expect(within(view.getAllByTestId('pane-stage-frame')[0]).getByRole('textbox')).toBe(draft);
     expect(draft).toHaveValue('https://draft.example');
@@ -108,7 +122,7 @@ describe('Mac public workbench shared stage consumer', () => {
     const view = render(<Harness initial={initial} />);
     const pane = initial.workspace.panes[0];
     fireEvent.click(within(view.getByTestId(`mac-pane-rex-header-${pane.id}`)).getByRole('button', { name: '放大面板' }));
-    fireEvent.click(view.getByTestId(`pane-tab-close-${pane.activeTabId}`));
+    fireEvent.click(view.getByTestId(`mac-pane-close-${pane.id}`));
     expect(latestProps()?.zoomedPaneId).toBeNull();
     expect(latestProps()?.slots).toHaveLength(2);
     expect(latestProps()?.slots.some((slot: { id: string }) => slot.id === pane.id)).toBe(false);
@@ -129,5 +143,31 @@ describe('Mac public workbench shared stage consumer', () => {
     expect(next.ratio).toBeGreaterThan(root.ratio);
     expect(next.second).toBe(root.second);
     expect(latestProps()?.slots.map((slot: { tabIds: string[] }) => slot.tabIds)).toEqual(initial.workspace.panes.map(pane => pane.tabs.map(tab => tab.id)));
+  });
+
+  it('toggles single-pane native fullscreen in split view and restores split on exit or Escape', () => {
+    const initial = nestedWorkspace();
+    const targetPane = initial.workspace.panes[1]!;
+    const setFullScreen = vi.fn();
+    const view = render(<Harness initial={initial} onSetWindowFullScreen={setFullScreen} />);
+    const frames = Array.from(view.container.querySelectorAll('[data-testid="pane-stage-frame"]'));
+
+    fireEvent.click(view.getByTestId(`mac-pane-fullscreen-${targetPane.id}`));
+    expect(setFullScreen).toHaveBeenLastCalledWith(true);
+    expect(latestProps()?.zoomedPaneId).toBe(targetPane.id);
+    expect(frames[1]).toBeVisible();
+    expect(frames[0]).not.toBeVisible();
+    expect(frames[2]).not.toBeVisible();
+
+    fireEvent.click(view.getByTestId(`mac-pane-fullscreen-${targetPane.id}`));
+    expect(setFullScreen).toHaveBeenLastCalledWith(false);
+    expect(latestProps()?.zoomedPaneId).toBeNull();
+    frames.forEach((f) => expect(f).toBeVisible());
+
+    fireEvent.click(view.getByTestId(`mac-pane-fullscreen-${targetPane.id}`));
+    expect(latestProps()?.zoomedPaneId).toBe(targetPane.id);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(setFullScreen).toHaveBeenLastCalledWith(false);
+    expect(latestProps()?.zoomedPaneId).toBeNull();
   });
 });

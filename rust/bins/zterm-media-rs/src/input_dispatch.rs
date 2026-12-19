@@ -58,6 +58,14 @@ async fn ordered_input(stage: &tokio::sync::Mutex<()>, ordered: bool, dispatch: 
     dispatch.await
 }
 
+pub(crate) fn invalidate_window_bounds_cache(window_id: u32) {
+    if let Some(cache) = WINDOW_BOUNDS_CACHE.get() {
+        if let Ok(mut guard) = cache.lock() {
+            guard.remove(&window_id);
+        }
+    }
+}
+
 async fn get_window_bounds_cached(window_id: u32) -> Option<(f64, f64, f64, f64)> {
     let cache = WINDOW_BOUNDS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guard) = cache.lock() {
@@ -77,6 +85,14 @@ async fn get_window_bounds_cached(window_id: u32) -> Option<(f64, f64, f64, f64)
         }
     }
     fresh
+}
+
+pub(crate) fn clear_last_focus_cache() {
+    if let Some(lock) = LAST_FOCUS_CACHE.get() {
+        if let Ok(mut guard) = lock.lock() {
+            *guard = (0, 0, Instant::now() - Duration::from_secs(10));
+        }
+    }
 }
 
 fn should_refresh_window_focus(pid: i32, wid: u32) -> bool {
@@ -103,6 +119,7 @@ pub(crate) fn make_ptt_key_event(
         key,
         code,
         text: None,
+        hardware_keycode: None,
         repeat: None,
         alt_key: Some(false),
         ctrl_key: Some(false),
@@ -141,6 +158,54 @@ fn transfer_requires_authorized_exclusive_target() {
     assert!(!transfer_allowed(true, true, false));
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RegisteredWindowResizeDecision {
+    RefusePreserveStageCell,
+    ApplyResize,
+}
+
+#[derive(Clone, Copy)]
+struct RegisteredWindowResizeRule {
+    is_registered_desktop_stage: bool,
+    decision: RegisteredWindowResizeDecision,
+}
+
+// @table:decisions object=StageTransfer module=remote_window_input
+const REGISTERED_WINDOW_RESIZE_POLICY_RULES: &[RegisteredWindowResizeRule] = &[
+    RegisteredWindowResizeRule {
+        is_registered_desktop_stage: true,
+        decision: RegisteredWindowResizeDecision::RefusePreserveStageCell,
+    },
+    RegisteredWindowResizeRule {
+        is_registered_desktop_stage: false,
+        decision: RegisteredWindowResizeDecision::ApplyResize,
+    },
+];
+
+fn decide_registered_window_resize(
+    is_registered_desktop_stage: bool,
+) -> RegisteredWindowResizeDecision {
+    appsdk_table_engine::decide(
+        REGISTERED_WINDOW_RESIZE_POLICY_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| row.is_registered_desktop_stage == is_registered_desktop_stage,
+        |row| Ok(row.decision),
+    )
+    .expect("complete disjoint StageTransfer resize rules")[0]
+}
+
+#[test]
+fn registered_desktop_stage_refuses_remote_window_resize() {
+    assert_eq!(
+        decide_registered_window_resize(true),
+        RegisteredWindowResizeDecision::RefusePreserveStageCell
+    );
+    assert_eq!(
+        decide_registered_window_resize(false),
+        RegisteredWindowResizeDecision::ApplyResize
+    );
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct InputFacts {
     owner: bool,
@@ -161,11 +226,54 @@ fn authorize_input(grants: &[InputFacts], facts: InputFacts) -> Result<(), &'sta
         "input_target_not_authorized", |_| Ok(())).map(|_| ())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DesktopClickFocusAction {
+    KeepCurrent,
+    ClearCacheAndFocusDesktopOnly,
+    ActivateHitWindow,
+}
+
+#[derive(Clone, Copy)]
+struct DesktopClickFocusRule {
+    is_desktop_stream: bool,
+    is_primary_down_or_click: bool,
+    hit_differs_from_frontmost: bool,
+    action: DesktopClickFocusAction,
+}
+
+// @table:decisions object=RemoteInput module=remote_window_input
+const DESKTOP_CLICK_FOCUS_RULES: &[DesktopClickFocusRule] = &[
+    DesktopClickFocusRule { is_desktop_stream: false, is_primary_down_or_click: false, hit_differs_from_frontmost: false, action: DesktopClickFocusAction::KeepCurrent },
+    DesktopClickFocusRule { is_desktop_stream: false, is_primary_down_or_click: false, hit_differs_from_frontmost: true, action: DesktopClickFocusAction::KeepCurrent },
+    DesktopClickFocusRule { is_desktop_stream: false, is_primary_down_or_click: true, hit_differs_from_frontmost: false, action: DesktopClickFocusAction::KeepCurrent },
+    DesktopClickFocusRule { is_desktop_stream: false, is_primary_down_or_click: true, hit_differs_from_frontmost: true, action: DesktopClickFocusAction::KeepCurrent },
+    DesktopClickFocusRule { is_desktop_stream: true, is_primary_down_or_click: false, hit_differs_from_frontmost: false, action: DesktopClickFocusAction::KeepCurrent },
+    DesktopClickFocusRule { is_desktop_stream: true, is_primary_down_or_click: false, hit_differs_from_frontmost: true, action: DesktopClickFocusAction::KeepCurrent },
+    DesktopClickFocusRule { is_desktop_stream: true, is_primary_down_or_click: true, hit_differs_from_frontmost: false, action: DesktopClickFocusAction::ClearCacheAndFocusDesktopOnly },
+    DesktopClickFocusRule { is_desktop_stream: true, is_primary_down_or_click: true, hit_differs_from_frontmost: true, action: DesktopClickFocusAction::ActivateHitWindow },
+];
+
+fn decide_desktop_click_focus(
+    is_desktop_stream: bool,
+    is_primary_down_or_click: bool,
+    hit_differs_from_frontmost: bool,
+) -> DesktopClickFocusAction {
+    appsdk_table_engine::find_rule(DESKTOP_CLICK_FOCUS_RULES, |row| {
+        row.is_desktop_stream == is_desktop_stream
+            && row.is_primary_down_or_click == is_primary_down_or_click
+            && row.hit_differs_from_frontmost == hit_differs_from_frontmost
+    })
+    .ok()
+    .flatten()
+    .map(|row| row.action)
+    .unwrap_or(DesktopClickFocusAction::KeepCurrent)
+}
+
 pub(crate) async fn handle_remote_input_envelope(
     conn_id: u64,
     source_epoch: Option<u64>,
     state: &Arc<AppState>,
-    out_tx: &mpsc::UnboundedSender<Value>,
+    out_tx: &crate::encoder_pool::OutboundWsTx,
     input_payload: RemoteWindowInputEventPayload,
     ack_sequence: Option<String>,
 ) {
@@ -175,7 +283,8 @@ pub(crate) async fn handle_remote_input_envelope(
         (source_epoch.or_else(|| stream.map(|s| s.epoch)), stream.is_some_and(|s| s.workspace_atlas.is_some()))
     };
     let resize = matches!(input_payload.event, zterm_protocol::RemoteWindowInputEvent::WindowResize { .. });
-    let dispatch = ordered_input(&state.stage_transition, atlas || resize,
+    let is_gamepad = matches!(input_payload.event, zterm_protocol::RemoteWindowInputEvent::Gamepad { .. });
+    let dispatch = ordered_input(&state.stage_transition, !is_gamepad && (atlas || resize),
         dispatch_input(conn_id, epoch, state, out_tx, &input_payload));
     dispatch_with_receipt(conn_id, epoch, out_tx, &input_payload, ack_sequence, dispatch).await;
 }
@@ -183,7 +292,7 @@ pub(crate) async fn handle_remote_input_envelope(
 async fn dispatch_with_receipt(
     conn_id: u64,
     epoch: Option<u64>,
-    out_tx: &mpsc::UnboundedSender<Value>,
+    out_tx: &crate::encoder_pool::OutboundWsTx,
     input_payload: &RemoteWindowInputEventPayload,
     ack_sequence: Option<String>,
     dispatch: impl std::future::Future<Output = bool>,
@@ -222,7 +331,7 @@ struct ImeProbe<'a> {
 }
 
 impl ImeProbe<'_> {
-    fn publish(self, current: Self, tx: &mpsc::UnboundedSender<Value>, stream_id: &str, hit: bool) {
+    fn publish(self, current: Self, tx: &crate::encoder_pool::OutboundWsTx, stream_id: &str, hit: bool) {
         if self != current { return; }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64).unwrap_or(0);
@@ -241,7 +350,7 @@ async fn dispatch_input(
     conn_id: u64,
     epoch: Option<u64>,
     state: &Arc<AppState>,
-    out_tx: &mpsc::UnboundedSender<Value>,
+    out_tx: &crate::encoder_pool::OutboundWsTx,
     input_payload: &RemoteWindowInputEventPayload,
 ) -> bool {
     let mut accepted = true;
@@ -277,32 +386,42 @@ async fn dispatch_input(
         };
         {
             accepted = false;
-            #[cfg(target_os = "macos")]
-            if allowed {
-                let stage = Arc::clone(&state.desktop_stage);
-                let result = tokio::task::spawn_blocking(move || {
-                    // The peer can request adaptation, but only a current host
-                    // catalog entry for the exact registered window may grant it.
-                    let raw = zterm_capture_vt::list_window_targets_json();
-                    let catalog = crate::with_virtual_display_target(serde_json::from_str(&raw).ok()?);
-                    catalog["windows"].as_array()?.iter().find(|row| {
-                        row["pid"] == pid && row["windowId"].as_str().and_then(|value| value.parse().ok()) == Some(wid)
-                            && row["geometryPolicy"] == "adapt"
-                    })?;
-                    stage.lock().ok()?.resize_registered((pid, wid), width, height)
-                }).await;
-                if let Ok(Some((x, y, w, h))) = result {
-                    if let Some(cache) = WINDOW_BOUNDS_CACHE.get() {
-                        if let Ok(mut entries) = cache.lock() {
-                            entries.remove(&wid);
+            if decide_registered_window_resize(true)
+                == RegisteredWindowResizeDecision::RefusePreserveStageCell
+            {
+                tracing::info!(
+                    pid,
+                    wid,
+                    width,
+                    height,
+                    "refused remote window-resize to preserve desktop stage cell geometry"
+                );
+            } else {
+                #[cfg(target_os = "macos")]
+                if allowed {
+                    let stage = Arc::clone(&state.desktop_stage);
+                    let result = tokio::task::spawn_blocking(move || {
+                        let raw = zterm_capture_vt::list_window_targets_json();
+                        let catalog = crate::with_virtual_display_target(serde_json::from_str(&raw).ok()?);
+                        catalog["windows"].as_array()?.iter().find(|row| {
+                            row["pid"] == pid && row["windowId"].as_str().and_then(|value| value.parse().ok()) == Some(wid)
+                                && row["geometryPolicy"] == "adapt"
+                        })?;
+                        stage.lock().ok()?.resize_registered((pid, wid), width, height)
+                    }).await;
+                    if let Ok(Some((x, y, w, h))) = result {
+                        if let Some(cache) = WINDOW_BOUNDS_CACHE.get() {
+                            if let Ok(mut entries) = cache.lock() {
+                                entries.remove(&wid);
+                            }
                         }
+                        crate::sync_stage_bounds_to_active_streams(state, &[(pid, wid, x, y, w, h)]).await;
+                        accepted = true;
                     }
-                    crate::sync_stage_bounds_to_active_streams(state, &[(pid, wid, x, y, w, h)]).await;
-                    accepted = true;
                 }
-            }
-            if !accepted {
-                tracing::warn!(pid, wid, allowed, width, height, "registered window resize refused");
+                if !accepted {
+                    tracing::warn!(pid, wid, allowed, width, height, "registered window resize refused");
+                }
             }
         }
     } else {
@@ -320,7 +439,15 @@ async fn dispatch_input(
                 Resource::Window(s.focused_pid, s.focused_window_id)
             };
             if let Err(reason) = Session::active(conn_id, s).check(Action::Input, resource) {
-                tracing::warn!(reason, "session input refused");
+                tracing::warn!(
+                    reason,
+                    conn_id,
+                    owner_conn_id = s.owner_conn_id,
+                    pending = s.workspace_attempt.as_ref().is_some_and(|a| a.pending()),
+                    overview = s.overview,
+                    stream_id = %input_payload.stream_id,
+                    "session input refused"
+                );
                 return false;
             }
             let slot = s.workspace_atlas.as_ref().and_then(|layout| layout.slots.iter().find(|slot|
@@ -346,6 +473,13 @@ async fn dispatch_input(
                 | Pointer { x, y, normalized_x, normalized_y, .. }
                 | Scroll { x, y, normalized_x, normalized_y, .. } => {
                     let Some((nx,ny)) = crate::workspace_atlas::local_point(slot, *normalized_x, *normalized_y) else {
+                        tracing::debug!(
+                            stream_id = %input_payload.stream_id,
+                            target_id = %input_payload.target_id,
+                            normalized_x = *normalized_x,
+                            normalized_y = *normalized_y,
+                            "atlas input rejected outside focused slot"
+                        );
                         accepted = false;
                         break 'dispatch;
                     };
@@ -360,36 +494,95 @@ async fn dispatch_input(
             }
         }
         zterm_capture_vt::wake_display_for_remote_activity();
-        if target_pid > 0 && should_refresh_window_focus(target_pid, target_window_id) {
-            match &event {
-                zterm_protocol::RemoteWindowInputEvent::Key { phase, text, .. } if phase == "down" => {
-                    if text.as_ref().is_some_and(|t| !t.is_empty()) {
-                        let _ = tokio::task::spawn_blocking(move || {
-                            zterm_input::ensure_text_input_focused(target_pid, target_window_id);
-                        }).await;
-                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                    } else {
+        if let zterm_protocol::RemoteWindowInputEvent::Gamepad { pad_index, connected, buttons, .. } = &event {
+            static LOGGED_FIRST_GAMEPAD: std::sync::atomic::AtomicBool =
+                std::sync::atomic::AtomicBool::new(false);
+            if !LOGGED_FIRST_GAMEPAD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                tracing::info!(
+                    stream_id = %input_payload.stream_id,
+                    pad_index,
+                    connected,
+                    buttons,
+                    "received first remote gamepad input event"
+                );
+            } else {
+                tracing::debug!(
+                    stream_id = %input_payload.stream_id,
+                    pad_index,
+                    connected,
+                    buttons,
+                    "received remote gamepad input event"
+                );
+            }
+            if target_pid > 0
+                && (*connected && *buttons != 0)
+                && crate::ontology::decide_host_os_focus(
+                    crate::ontology::HostOsFocusTrigger::UserGamepadButton,
+                ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+                && should_refresh_window_focus(target_pid, target_window_id)
+            {
+                let _ = tokio::task::spawn_blocking(move || {
+                    zterm_input::focus_specific_window(target_pid, target_window_id);
+                }).await;
+            }
+            state.input.inject(event);
+            return accepted;
+        }
+        if target_pid > 0 {
+            let focus_trigger = match &event {
+                zterm_protocol::RemoteWindowInputEvent::Key { phase, .. } if phase == "down" => {
+                    Some(crate::ontology::HostOsFocusTrigger::UserKeyDown)
+                }
+                zterm_protocol::RemoteWindowInputEvent::Click { .. } => {
+                    Some(crate::ontology::HostOsFocusTrigger::UserClickOrPointerDown)
+                }
+                zterm_protocol::RemoteWindowInputEvent::Pointer { phase, .. } if phase == "down" => {
+                    Some(crate::ontology::HostOsFocusTrigger::UserClickOrPointerDown)
+                }
+                zterm_protocol::RemoteWindowInputEvent::Scroll { phase, move_cursor, .. }
+                    if phase.as_deref() == Some("start") || *move_cursor == Some(true) =>
+                {
+                    Some(crate::ontology::HostOsFocusTrigger::PassiveScroll)
+                }
+                _ => None,
+            };
+            if focus_trigger.is_some_and(|trigger| {
+                crate::ontology::decide_host_os_focus(trigger)
+                    == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+            }) && should_refresh_window_focus(target_pid, target_window_id)
+            {
+                match &event {
+                    zterm_protocol::RemoteWindowInputEvent::Key { phase, text, hardware_keycode, .. } if phase == "down" => {
+                        let bypass_ax_probe = hardware_keycode.unwrap_or(false)
+                            || zterm_input::is_pid_hardware_keycode_vm(target_pid);
+                        if !bypass_ax_probe && text.as_ref().is_some_and(|t| !t.is_empty()) {
+                            let _ = tokio::task::spawn_blocking(move || {
+                                zterm_input::ensure_text_input_focused(target_pid, target_window_id);
+                            }).await;
+                            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                        } else {
+                            let _ = tokio::task::spawn_blocking(move || {
+                                zterm_input::focus_specific_window(target_pid, target_window_id);
+                            }).await;
+                        }
+                    }
+                    zterm_protocol::RemoteWindowInputEvent::Click { .. } => {
                         let _ = tokio::task::spawn_blocking(move || {
                             zterm_input::focus_specific_window(target_pid, target_window_id);
                         }).await;
                     }
+                    zterm_protocol::RemoteWindowInputEvent::Pointer { phase, .. } if phase == "down" => {
+                        let _ = tokio::task::spawn_blocking(move || {
+                            zterm_input::focus_specific_window(target_pid, target_window_id);
+                        }).await;
+                    }
+                    zterm_protocol::RemoteWindowInputEvent::Scroll { .. } => {
+                        let _ = tokio::task::spawn_blocking(move || {
+                            zterm_input::focus_specific_window(target_pid, target_window_id);
+                        }).await;
+                    }
+                    _ => {}
                 }
-                zterm_protocol::RemoteWindowInputEvent::Click { .. } => {
-                    let _ = tokio::task::spawn_blocking(move || {
-                        zterm_input::focus_specific_window(target_pid, target_window_id);
-                    }).await;
-                }
-                zterm_protocol::RemoteWindowInputEvent::Pointer { phase, .. } if phase == "down" => {
-                    let _ = tokio::task::spawn_blocking(move || {
-                        zterm_input::focus_specific_window(target_pid, target_window_id);
-                    }).await;
-                }
-                zterm_protocol::RemoteWindowInputEvent::Scroll { phase, .. } if phase.as_deref() == Some("start") => {
-                    let _ = tokio::task::spawn_blocking(move || {
-                        zterm_input::focus_specific_window(target_pid, target_window_id);
-                    }).await;
-                }
-                _ => {}
             }
         }
         let mut clicked_screen_pt: Option<(f64, f64)> = None;
@@ -470,6 +663,60 @@ async fn dispatch_input(
         // In Multi-App Tiled mode, clicking/pressing inside another tiled app's slot
         // automatically switches keyboard/IME focus to that app before injecting input.
         if let Some((cx, cy)) = clicked_screen_pt {
+            let is_primary_down_or_click = matches!(
+                &event,
+                zterm_protocol::RemoteWindowInputEvent::Click { .. }
+            ) || matches!(
+                &event,
+                zterm_protocol::RemoteWindowInputEvent::Pointer { phase, .. } if phase == "down"
+            );
+            if target_pid == 0 && is_primary_down_or_click {
+                let (hit, frontmost) = tokio::task::spawn_blocking(move || {
+                    (
+                        zterm_input::window_at_point(cx, cy),
+                        zterm_input::frontmost_app_pid(),
+                    )
+                })
+                .await
+                .unwrap_or((None, None));
+                let hit_differs = hit.is_some_and(|(hp, _)| Some(hp) != frontmost);
+                match decide_desktop_click_focus(true, true, hit_differs) {
+                    DesktopClickFocusAction::KeepCurrent => {}
+                    DesktopClickFocusAction::ClearCacheAndFocusDesktopOnly
+                    | DesktopClickFocusAction::ActivateHitWindow => {
+                        clear_last_focus_cache();
+                        let mut focused_key = None;
+                        let now_ms = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0);
+                        {
+                            let mut guard = state.active_streams.lock().await;
+                            for (sid, active) in guard.iter_mut() {
+                                if active.owner_conn_id == conn_id {
+                                    let is_target = sid == &input_payload.stream_id;
+                                    active.is_focused = is_target;
+                                    if is_target {
+                                        active.last_active_ms = now_ms;
+                                        focused_key = Some(active.encoder_key);
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(key) = focused_key {
+                            crate::encoder_pool::reconcile_shared_encoder(key, state).await;
+                        }
+                        if hit_differs {
+                            if let Some((hp, hw)) = hit {
+                                let _ = tokio::task::spawn_blocking(move || {
+                                    zterm_input::focus_specific_window(hp, hw);
+                                })
+                                .await;
+                            }
+                        }
+                    }
+                }
+            }
             if atlas.is_none() && staged_slots.len() > 1 {
                 let focused_slot_contains_pt = staged_slots.iter().any(|s| {
                     s.pid == target_pid
@@ -505,22 +752,21 @@ async fn dispatch_input(
                 }
             }
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         if atlas.is_some() || should_probe_ime_box {
-            // The input worker owns CGEventPost. Keep the stage locked through
-            // execution, not just through enqueuing the command.
+            // Wait until the pointer event finishes posting before starting the
+            // host IME focus probe window.
             let (done, applied) = tokio::sync::oneshot::channel();
             state.input.inject_ordered(event, move || { let _ = done.send(()); });
             if applied.await.is_err() { return false; }
         } else {
             state.input.inject(event);
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         state.input.inject(event);
-        // Desktop and physical display streams have pid=0. macOS resolves the
-        // frontmost application after the click posts. Other host adapters do
-        // not yet implement editable hit-testing.
-        if should_probe_ime_box && cfg!(target_os = "macos") {
+        // Desktop and physical display streams have pid=0. Host adapters resolve
+        // the frontmost application after the click posts.
+        if should_probe_ime_box && cfg!(any(target_os = "macos", target_os = "windows")) {
             if let Some((cx, cy)) = clicked_screen_pt {
                 let mut streams = state.active_streams.lock().await;
                 let Some(active) = streams.get_mut(&input_payload.stream_id).filter(|s|
@@ -543,13 +789,34 @@ async fn dispatch_input(
                         .is_some_and(|s| s.epoch == epoch && s.ime_click_revision == revision && s.target_id == target) {
                         return;
                     }
-                    let hit = tokio::task::spawn_blocking(move || {
+                    let Ok(mut hit) = tokio::task::spawn_blocking(move || {
                         zterm_input::remember_clicked_input_box(target_pid, target_window_id, cx, cy)
-                    }).await;
-                    let Ok(hit) = hit else {
+                    }).await else {
                         tracing::warn!("remote editable hit test task failed");
                         return;
                     };
+                    if !hit {
+                        tokio::time::sleep(std::time::Duration::from_millis(110)).await;
+                        if !state.active_streams.lock().await.get(&stream_id_for_ime)
+                            .is_some_and(|s| s.epoch == epoch && s.ime_click_revision == revision && s.target_id == target) {
+                            return;
+                        }
+                        if let Ok(second_hit) = tokio::task::spawn_blocking(move || {
+                            zterm_input::remember_clicked_input_box(target_pid, target_window_id, cx, cy)
+                        }).await {
+                            hit = second_hit;
+                        }
+                    }
+                    tracing::info!(
+                        stream_id = %stream_id_for_ime,
+                        target_id = %target,
+                        pid = target_pid,
+                        wid = target_window_id,
+                        x = cx,
+                        y = cy,
+                        hit,
+                        "remote editable hit probe"
+                    );
                     let streams = state.active_streams.lock().await;
                     if let Some(active) = streams.get(&stream_id_for_ime) {
                         probe.publish(ImeProbe {
@@ -606,7 +873,8 @@ mod tests {
 
     #[test]
     fn ime_feedback_follows_last_click_on_same_stream_instance_including_desktop() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx_raw, mut rx) = mpsc::unbounded_channel();
+        let tx = crate::encoder_pool::OutboundWsTx::new(tx_raw);
         let target = "display:1";
         let probe = ImeProbe { conn: 1, epoch: 3, revision: 4, target };
         for stale in [
@@ -620,12 +888,35 @@ mod tests {
         assert!(rx.try_recv().is_err());
         for hit in [true, false] {
             probe.publish(probe, &tx, "stream", hit);
-            let msg = rx.try_recv().unwrap();
+            let msg = match rx.try_recv().unwrap() {
+                crate::encoder_pool::OutboundMessage::Json(val) => val,
+                crate::encoder_pool::OutboundMessage::PreSerialized(raw) => serde_json::from_str(&raw).unwrap(),
+            };
             assert_eq!(msg["type"], "remote-window-input-ack");
             assert_eq!(msg["payload"]["textInputFocused"], hit);
             assert_eq!(msg["payload"]["targetId"], target);
             assert_eq!(msg["payload"]["streamId"], "stream");
         }
+    }
+
+    #[test]
+    fn desktop_click_focus_table_activates_only_when_hit_differs_from_frontmost() {
+        assert_eq!(
+            decide_desktop_click_focus(false, true, true),
+            DesktopClickFocusAction::KeepCurrent
+        );
+        assert_eq!(
+            decide_desktop_click_focus(true, false, true),
+            DesktopClickFocusAction::KeepCurrent
+        );
+        assert_eq!(
+            decide_desktop_click_focus(true, true, false),
+            DesktopClickFocusAction::ClearCacheAndFocusDesktopOnly
+        );
+        assert_eq!(
+            decide_desktop_click_focus(true, true, true),
+            DesktopClickFocusAction::ActivateHitWindow
+        );
     }
 
     #[test]
@@ -661,7 +952,8 @@ mod tests {
 
     #[tokio::test]
     async fn rejected_retry_emits_negative_ack_and_samples_emit_none() {
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx_raw, mut rx) = mpsc::unbounded_channel();
+        let tx = crate::encoder_pool::OutboundWsTx::new(tx_raw);
         let mut payload = RemoteWindowInputEventPayload {
             stream_id: "ack-stream".into(), target_id: "A".into(),
             delivery_kind: None, sampled_at_ms: None, deadline_ms: None,
@@ -672,7 +964,10 @@ mod tests {
                 assert!(!duplicate);
                 false
             }).await;
-            let ack = rx.try_recv().unwrap();
+            let ack = match rx.try_recv().unwrap() {
+                crate::encoder_pool::OutboundMessage::Json(val) => val,
+                crate::encoder_pool::OutboundMessage::PreSerialized(raw) => serde_json::from_str(&raw).unwrap(),
+            };
             assert_eq!(ack["type"], "remote-window-input-ack");
             assert_eq!(ack["control"]["sequence"], "one");
             assert_eq!(ack["control"]["accepted"], false);

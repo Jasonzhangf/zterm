@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import wrtc from '@roamhq/wrtc';
 import type { AuthenticatedAccount } from './account-client.js';
 import {
   SessionConnection,
@@ -13,6 +12,31 @@ const require = createRequire(import.meta.url);
 const { WebSocket } = require('ws') as {
   WebSocket: new (url: string) => unknown;
 };
+
+interface LazyWrtcModule {
+  RTCPeerConnection: new (config: unknown) => unknown;
+  RTCSessionDescription: new (init: unknown) => unknown;
+  RTCIceCandidate: new (init: unknown) => unknown;
+}
+
+let cachedWrtcModule: LazyWrtcModule | null = null;
+
+function loadWrtcModule(): LazyWrtcModule {
+  if (!cachedWrtcModule) {
+    const loaded = require('@roamhq/wrtc') as LazyWrtcModule | { default?: LazyWrtcModule };
+    cachedWrtcModule = ('default' in loaded && loaded.default) ? loaded.default : (loaded as LazyWrtcModule);
+  }
+  return cachedWrtcModule;
+}
+
+function createLazyWrtcConstructor<K extends keyof LazyWrtcModule>(key: K): new (arg: unknown) => unknown {
+  return new Proxy(function LazyWrtcCtor() {}, {
+    construct(_target, args) {
+      const Ctor = loadWrtcModule()[key];
+      return Reflect.construct(Ctor, args);
+    },
+  }) as unknown as new (arg: unknown) => unknown;
+}
 
 function abortError() {
   return new DOMException('application connection was aborted', 'AbortError');
@@ -31,9 +55,9 @@ export async function createApplicationConnection(
   const clientInstanceId = randomUUID();
   const traversalFactory = createNodeTraversalFactory({
     WebSocket,
-    RTCPeerConnection: wrtc.RTCPeerConnection,
-    RTCSessionDescription: wrtc.RTCSessionDescription,
-    RTCIceCandidate: wrtc.RTCIceCandidate,
+    RTCPeerConnection: createLazyWrtcConstructor('RTCPeerConnection'),
+    RTCSessionDescription: createLazyWrtcConstructor('RTCSessionDescription'),
+    RTCIceCandidate: createLazyWrtcConstructor('RTCIceCandidate'),
   });
   const connection = new SessionConnection({
     account,

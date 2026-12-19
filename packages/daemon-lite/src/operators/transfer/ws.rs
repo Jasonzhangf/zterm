@@ -48,7 +48,7 @@ impl TransferManager {
                 })
                 .to_string()
             };
-            OutboundFrame { bulk: false, text }
+            OutboundFrame::new(false, text)
         };
         let build_pasted_msg = |req_id: Option<&str>, fp: String, b: u64| -> Value {
             let mut payload = json!({ "filePath": fp, "bytes": b });
@@ -56,6 +56,13 @@ impl TransferManager {
                 payload["requestId"] = json!(rid);
             }
             json!({ "type": "image-pasted", "payload": payload })
+        };
+        let build_paste_error_msg = |req_id: Option<&str>, code: &str, err: String| -> Value {
+            let mut payload = json!({ "code": code, "message": err });
+            if let Some(rid) = req_id.filter(|v| !v.is_empty()) {
+                payload["requestId"] = json!(rid);
+            }
+            json!({ "type": "error", "payload": payload })
         };
         let prepared = match self.prepare_paste_image_action(
             file_path,
@@ -70,10 +77,7 @@ impl TransferManager {
             Err(err) => {
                 return vec![wrap_msg(
                     channel_id,
-                    json!({
-                        "type": "error",
-                        "payload": { "code": "paste_image_failed", "message": err }
-                    }),
+                    build_paste_error_msg(upload_request_id, "paste_image_failed", err),
                 )];
             }
         };
@@ -90,29 +94,32 @@ impl TransferManager {
                         .await
                     {
                         Ok(()) => build_pasted_msg(req_owned.as_deref(), fp_owned, bytes_len),
-                        Err(err) => json!({
-                            "type": "error",
-                            "payload": { "code": "paste_image_failed", "message": err }
-                        }),
+                        Err(err) => {
+                            let mut payload = json!({ "code": "paste_image_failed", "message": err });
+                            if let Some(rid) = req_owned.as_deref().filter(|v| !v.is_empty()) {
+                                payload["requestId"] = json!(rid);
+                            }
+                            json!({ "type": "error", "payload": payload })
+                        }
                     };
                     let frame = if let Some(ref cid) = cid_owned {
-                        OutboundFrame {
-                            bulk: false,
-                            text: json!({
+                        OutboundFrame::new(
+                            false,
+                            json!({
                                 "type": "mux-channel-message",
                                 "payload": { "channelId": cid, "message": reply }
                             })
                             .to_string(),
-                        }
+                        )
                     } else {
-                        OutboundFrame {
-                            bulk: false,
-                            text: json!({
+                        OutboundFrame::new(
+                            false,
+                            json!({
                                 "type": "mux-target-message",
                                 "payload": { "message": reply }
                             })
                             .to_string(),
-                        }
+                        )
                     };
                     let _ = out_tx.send(frame).await;
                 });
@@ -125,10 +132,7 @@ impl TransferManager {
                 )],
                 Err(err) => vec![wrap_msg(
                     channel_id,
-                    json!({
-                        "type": "error",
-                        "payload": { "code": "paste_image_failed", "message": err }
-                    }),
+                    build_paste_error_msg(upload_request_id, "paste_image_failed", err),
                 )],
             },
         }
@@ -158,7 +162,7 @@ impl TransferManager {
                 })
                 .to_string()
             };
-            OutboundFrame { bulk, text }
+            OutboundFrame::new(bulk, text)
         };
 
         match inner_type {
@@ -529,14 +533,18 @@ impl TransferManager {
                     .get(request_id)
                     .cloned();
                 let Some(comp) = completed else {
+                    let mut err_payload = json!({
+                        "code": "paste_image_no_pending",
+                        "message": "uploaded image not found for requestId",
+                    });
+                    if !request_id.is_empty() {
+                        err_payload["requestId"] = json!(request_id);
+                    }
                     return vec![wrap(
                         false,
                         json!({
                             "type": "error",
-                            "payload": {
-                                "code": "paste_image_no_pending",
-                                "message": "uploaded image not found for requestId",
-                            }
+                            "payload": err_payload
                         }),
                     )];
                 };
@@ -753,7 +761,7 @@ impl TransferManager {
                             })
                             .to_string()
                         };
-                        OutboundFrame { bulk, text }
+                        OutboundFrame::new(bulk, text)
                     };
 
                     let transfer = async {
@@ -951,7 +959,7 @@ impl TransferManager {
             })
             .to_string()
         };
-        vec![OutboundFrame { bulk: false, text }]
+        vec![OutboundFrame::new(false, text)]
     }
 }
 

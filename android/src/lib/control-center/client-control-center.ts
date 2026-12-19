@@ -45,7 +45,10 @@ type PermissionGuardId =
 export interface ControlPermissionRow {
   readonly actor: 'client_subject';
   readonly channel: 'control_center';
-  readonly target: 'unrestricted_command' | 'capability_gated_command';
+  readonly target:
+    | 'unrestricted_command'
+    | 'capability_gated_command_authorized'
+    | 'capability_gated_command_missing_cap';
   readonly effect: 'allow' | 'deny';
   readonly guard: PermissionGuardId;
 }
@@ -62,14 +65,14 @@ export const CONTROL_PERMISSION_ROWS = Object.freeze([
   {
     actor: 'client_subject',
     channel: 'control_center',
-    target: 'capability_gated_command',
+    target: 'capability_gated_command_authorized',
     effect: 'allow',
     guard: 'subject_holds_required_capability',
   },
   {
     actor: 'client_subject',
     channel: 'control_center',
-    target: 'capability_gated_command',
+    target: 'capability_gated_command_missing_cap',
     effect: 'deny',
     guard: 'subject_missing_required_capability',
   },
@@ -139,7 +142,11 @@ export function authorizeControlCapability(
   capabilities: readonly ControlCapabilityId[],
   permissionRows: readonly ControlPermissionRow[] = CONTROL_PERMISSION_ROWS,
 ): boolean {
-  const target = requiredCapability ? 'capability_gated_command' : 'unrestricted_command';
+  const target = !requiredCapability
+    ? 'unrestricted_command'
+    : capabilities.includes(requiredCapability)
+      ? 'capability_gated_command_authorized'
+      : 'capability_gated_command_missing_cap';
   const matched = decideRow(
     permissionRows,
     (row) =>

@@ -51,6 +51,12 @@ All `/v1/*` requests require `Authorization: Bearer <localToken>` (or `?token=<l
 | `/v1/messages/{messageId}/ack` | `POST` | Acknowledge receipt of an inbound message. |
 | `/v1/messages/{messageId}/consume` | `POST` | Mark an inbound message consumed (prevents replay on reconnect). |
 | `/v1/messages/{messageId}/status` | `GET` | Inspect exact delivery state of an outbound or inbound message. |
+| `/v1/file-hub/config` | `GET` / `PUT` | Read or update shared File Hub storage configuration (synced with account Relay `/api/file-hub/config` when logged in). |
+| `/v1/file-hub/items` | `GET` | List active File Hub items (merges `hub-manifest.json` with untracked files in `share/`; supports `targetAppId`, `sourceAppId`, `device`, `includeExpired`, `localOnly`). |
+| `/v1/file-hub/items` | `POST` | Upload a file via raw binary stream (single or chunked with `uploadId`/`offset`/`totalBytes`/`isFinal`), JSON `{ filePath, ... }`, or JSON `{ contentBase64, fileName, ... }`. Emits SSE `file_hub_item` locally and notifies remote peers via `file_hub.item_available`. |
+| `/v1/file-hub/items/{itemId}` | `GET` / `DELETE` | Inspect item metadata or delete item + stored file (`DELETE` emits SSE `file_hub_item_removed`). |
+| `/v1/file-hub/items/{itemId}/content` | `GET` / `HEAD` | Stream file bytes with HTTP `Range` (`206 Partial Content`), `X-File-Hub-Item-Id`, and `X-File-Hub-Sha256`. |
+| `/v1/file-hub/items/{itemId}/pull` | `POST` | Pull item to local disk (`{ outDir?, outPath?, verifySha256? }`), atomically writing after optional SHA-256 verification. |
 
 ## 4. Delivery & Offline Semantics
 
@@ -112,4 +118,32 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: applicatio
 curl -fsS -X POST -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/ack"
 curl -fsS -X POST -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/consume"
 curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/status"
+
+# 9. File Hub public API (send, list, download with Range, pull, delete)
+curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/file-hub/config"
+
+# Binary stream upload (also supports chunked uploadId/offset/totalBytes/isFinal)
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" \
+  --data-binary @./artifact.tar.gz \
+  "$BASE_URL/v1/file-hub/items?fileName=artifact.tar.gz&sourceAppId=humanagent&targetAppId=humanagent&targetDevices=all&message=release"
+
+# JSON local filePath upload (zero extra memory copy)
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"filePath":"/path/to/report.pdf","sourceAppId":"humanagent","targetDevices":["macbookair"],"message":"review"}' \
+  "$BASE_URL/v1/file-hub/items"
+
+# List, Range download, pull to disk, and delete
+curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/file-hub/items"
+curl -fsS -H "Authorization: Bearer $TOKEN" -H "Range: bytes=0-1023" "$BASE_URL/v1/file-hub/items/<itemId>/content" -o part.bin
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"outDir":"~/Downloads/zterm","verifySha256":true}' \
+  "$BASE_URL/v1/file-hub/items/<itemId>/pull"
+curl -fsS -X DELETE -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/file-hub/items/<itemId>"
 ```
+
+## 6. File Hub SSE Events
+
+Apps subscribed to `GET /v1/messages/stream?appId=<id>` receive:
+
+- `event: file_hub_item`: emitted locally on publish and on remote peers via `file_hub.item_available` (`{ item, downloadPath, pullPath, updatedAt }`).
+- `event: file_hub_item_removed`: emitted on local deletion (`{ removedId, fileName, updatedAt }`).

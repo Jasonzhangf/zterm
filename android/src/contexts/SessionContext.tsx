@@ -140,6 +140,7 @@ export function SessionProvider({
     updateRemoteWindowFocus,
     stopRemoteWindowStream,
     closeRemoteWindowStream,
+    unlockRemoteWindowHost,
     sendRemoteWindowInput,
     resizeRemoteWindowTarget,
     updateSessionViewport,
@@ -240,6 +241,7 @@ export function SessionProvider({
     updateRemoteWindowFocus,
     stopRemoteWindowStream,
     closeRemoteWindowStream,
+    unlockRemoteWindowHost,
     sendRemoteWindowInput,
     resizeRemoteWindowTarget,
     updateSessionViewport,
@@ -343,6 +345,9 @@ export function SessionProvider({
     ),
     closeRemoteWindowStream: (sessionId: string, streamId: string, targetId: string) => (
       contextRuntimeRef.current.closeRemoteWindowStream(sessionId, streamId, targetId)
+    ),
+    unlockRemoteWindowHost: (...args: Parameters<typeof unlockRemoteWindowHost>) => (
+      contextRuntimeRef.current.unlockRemoteWindowHost(...args)
     ),
     sendRemoteWindowInput: (...args: Parameters<typeof sendRemoteWindowInput>): string => (
       contextRuntimeRef.current.sendRemoteWindowInput(...args)

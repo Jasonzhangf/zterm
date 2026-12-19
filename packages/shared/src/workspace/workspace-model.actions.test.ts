@@ -6,6 +6,7 @@ import {
   removePaneFromWorkspace,
   resizePaneRatio,
   setActivePane,
+  updateWorkspacePane,
   type WorkspacePane,
   type WorkspaceState,
   type WorkspaceTab,
@@ -103,5 +104,28 @@ describe('workspace-model pane actions', () => {
     expect(p2.tabs.map((t) => t.id)).toEqual(['t3', 't2']);
     expect(p2.activeTabId).toBe('t2');
     expect(next.activePaneId).toBe('p2');
+  });
+
+  it('uses structural sharing to keep untouched pane references identical', () => {
+    const p1 = buildPane('p1', buildTab('t1', 'A'), buildTab('t2', 'B'));
+    const p2 = buildPane('p2', buildTab('t3', 'C'));
+    const p3 = buildPane('p3', buildTab('t4', 'D'));
+    const state = buildState(p1, p2, p3);
+
+    const focused = setActivePane(state, 'p2');
+    expect(focused.panes).toBe(state.panes);
+    expect(focused.panes[0]).toBe(p1);
+    expect(focused.panes[2]).toBe(p3);
+
+    const updated = updateWorkspacePane(state, 'p1', (pane) => ({ ...pane, size: 2 }));
+    expect(updated.panes[0]).not.toBe(p1);
+    expect(updated.panes[1]).toBe(p2);
+    expect(updated.panes[2]).toBe(p3);
+
+    const moved = moveTabBetweenPanes(state, 'p1', 't2', 'p2');
+    expect(moved.panes[0]).not.toBe(p1);
+    expect(moved.panes[1]).not.toBe(p2);
+    expect(moved.panes[2]).toBe(p3);
+    expect(moved.panes[1]!.tabs[1]).toBe(p1.tabs[1]);
   });
 });

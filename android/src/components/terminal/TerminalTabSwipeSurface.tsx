@@ -88,6 +88,9 @@ export const TerminalTabSwipeSurface = memo(function TerminalTabSwipeSurface({
       }}
       onTouchCancel={resetGesture}
       style={{
+        display: 'flex',
+        flexDirection: 'column',
+        flex: 1,
         width: '100%',
         height: '100%',
         minHeight: 0,

@@ -45,6 +45,8 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("StreamCatalogPostLoadPolicy", "targetKey", "connections-page-helpers", "ConnectionsPage", "connections_page_helpers", false),
     ObjectRule::new("ControlCommandAdmission", "commandId", "ClientControlCenter", "ControlAuditLedger", "control_center", false),
     ObjectRule::new("RemoteWindowComposer", "targetId", "RemoteWindowBottomDocks", "RemoteWindowBottomDocks", "remote_window_composer", false),
+    ObjectRule::new("WorkspaceBack", "workspaceId", "WorkspaceControls", "WorkspaceControls", "workspace-controls", false),
+    ObjectRule::new("WorkspaceTabLabel", "tabId", "workspace-tab-label", "WorkspaceTabStrip", "workspace_tab_label", false),
     ObjectRule::new("WorkspaceFocus", "paneId", "WorkspaceControls", "WorkspaceControls", "workspace-controls", false),
     ObjectRule::new("WorkspaceFlow", "attemptId", "useWorkspaceEditor", "WorkspaceLayoutEditor", "workspace_editor", true),
     ObjectRule::new("WorkspaceTerminalTarget", "paneId", "useWorkspaceEditor", "TerminalShellView", "workspace_editor", false),
@@ -109,6 +111,7 @@ pub const OBJECTS: &[ObjectRule] = &[
     ObjectRule::new("QuickBarFileAttachDisposition", "sessionId", "terminal-quickbar-policy", "TerminalQuickBar", "terminal_quickbar_policy", false),
     ObjectRule::new("RemoteWindowSurfaceSourceProjection", "targetId", "remote-window-surface-input-policy", "useRemoteWindowSurfaceInput", "remote_window_surface_input_policy", false),
     ObjectRule::new("RemoteWindowSurfacePinchDisposition", "pointerId", "remote-window-surface-input-policy", "useRemoteWindowSurfaceInput", "remote_window_surface_input_policy", false),
+    ObjectRule::new("RemoteWindowWorkspacePinchStageTransition", "pointerId", "remote-window-surface-input-policy", "useRemoteWindowSurfaceInput", "remote_window_surface_input_policy", false),
     ObjectRule::new("RemoteWindowClassicDoubleTapPolicy", "pointerId", "remote-window-surface-input-policy", "useRemoteWindowSurfaceInput", "remote_window_surface_input_policy", false),
     ObjectRule::new("RemoteWindowSurfaceWheelRoute", "targetId", "remote-window-surface-input-policy", "useRemoteWindowSurfaceInput", "remote_window_surface_input_policy", false),
     ObjectRule::new("TargetNetworkSignalSweepPlan", "source", "session-transport-orchestration-chips", "SessionTransportOrchestrationRuntime", "session_transport_orchestration_chips", false),
@@ -199,6 +202,8 @@ pub const OBJECTS: &[ObjectRule] = &[
 #[rustfmt::skip]
 // @table:relations module=zterm_dagpipe
 pub const RELATIONS: &[RelationRule] = &[
+    RelationRule { from: "ClientApp", relation: "routes_workspace_back_via", to: "WorkspaceBack", cardinality: "0..1", direction: "downward" },
+    RelationRule { from: "WorkspaceStreamSelection", relation: "formats_tab_label_via", to: "WorkspaceTabLabel", cardinality: "0..16", direction: "downward" },
     RelationRule { from: "ClientApp", relation: "owns", to: "RelayAccount", cardinality: "0..1", direction: "downward" },
     RelationRule { from: "ClientApp", relation: "owns", to: "ConnectionTarget", cardinality: "0..16", direction: "downward" },
     RelationRule { from: "ClientApp", relation: "owns", to: "MuxSession", cardinality: "0..16", direction: "downward" },
@@ -292,6 +297,7 @@ pub const RELATIONS: &[RelationRule] = &[
     RelationRule { from: "InputBatch", relation: "routes_quickbar_file_attach_via", to: "QuickBarFileAttachDisposition", cardinality: "0..16", direction: "downward" },
     RelationRule { from: "RemoteWindowOverlay", relation: "projects_surface_source_rect_via", to: "RemoteWindowSurfaceSourceProjection", cardinality: "0..1", direction: "downward" },
     RelationRule { from: "RemoteWindowOverlay", relation: "disposes_surface_pinch_via", to: "RemoteWindowSurfacePinchDisposition", cardinality: "0..16", direction: "downward" },
+    RelationRule { from: "RemoteWindowOverlay", relation: "transitions_workspace_pinch_stage_via", to: "RemoteWindowWorkspacePinchStageTransition", cardinality: "0..16", direction: "downward" },
     RelationRule { from: "RemoteWindowOverlay", relation: "evaluates_classic_double_tap_via", to: "RemoteWindowClassicDoubleTapPolicy", cardinality: "0..16", direction: "downward" },
     RelationRule { from: "RemoteWindowOverlay", relation: "routes_surface_wheel_via", to: "RemoteWindowSurfaceWheelRoute", cardinality: "0..64", direction: "downward" },
     RelationRule { from: "ConnectionTarget", relation: "plans_signal_sweep_via", to: "TargetNetworkSignalSweepPlan", cardinality: "0..1", direction: "downward" },
@@ -1197,8 +1203,8 @@ mod tests {
         let inspected = inspect_dagpipe_json().expect("inspect_dagpipe_json");
         assert_eq!(inspected["ok"], true);
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 15);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 179);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 178);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), OBJECTS.len());
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), RELATIONS.len());
         assert_eq!(inspected["graphs"].as_array().unwrap().len(), 20);
         assert_eq!(inspected["seseGraphs"].as_array().unwrap().len(), 15);
 

@@ -311,16 +311,18 @@ export function useSessionContextLifecycle(options: {
       return;
     }
     const resumeState = options.refs.stateRef.current;
-    const activeSessionId = resumeState.activeSessionId;
-    if (!activeSessionId) {
-      return;
+    const targets = Array.from(new Set([
+      resumeState.activeSessionId,
+      ...(Array.isArray(resumeState.liveSessionIds) ? resumeState.liveSessionIds : []),
+    ].filter((sessionId): sessionId is string => Boolean(sessionId))));
+    for (const sessionId of targets) {
+      options.ensureActiveSessionFresh({
+        sessionId,
+        source: 'foreground-resume',
+        forceHead: true,
+        markResumeTail: true,
+      });
     }
-    options.ensureActiveSessionFresh({
-      sessionId: activeSessionId,
-      source: 'foreground-resume',
-      forceHead: true,
-      markResumeTail: true,
-    });
   }, [options.appForegroundActive, options.foregroundResumeEpoch]);
 
   useEffect(() => {

@@ -156,6 +156,10 @@ export const REMOTE_WINDOW_INPUT_DEBUG_SPEC_TABLE: {
     formatEvent: () => 'unknown',
     formatPoint: () => '-',
   },
+  gamepad: {
+    formatEvent: (event) => `pad#${event.padIndex}:${event.connected ? `0x${event.buttons.toString(16)}` : 'off'}`,
+    formatPoint: (event) => `${event.thumbLx},${event.thumbLy}|${event.thumbRx},${event.thumbRy}`,
+  },
 });
 
 function formatDebugRate(bytesPerSecond: number): string {

@@ -56,6 +56,7 @@ describe('useShortcutActionStorage', () => {
       { id: 'preset-bottom-scroll-paste', label: 'Paste', row: 'bottom-scroll', order: 1 },
       { id: 'preset-bottom-scroll-shift-tab', label: 'S-Tab', row: 'bottom-scroll', order: 2 },
       { id: 'preset-bottom-scroll-shift-enter', label: 'S-Enter', row: 'bottom-scroll', order: 3 },
+      { id: 'preset-bottom-scroll-agree', label: '同意', row: 'bottom-scroll', order: 4 },
     ]);
   });
 
@@ -74,6 +75,7 @@ describe('useShortcutActionStorage', () => {
       'Paste',
       'S-Tab',
       'S-Enter',
+      '同意',
     ]);
   });
 

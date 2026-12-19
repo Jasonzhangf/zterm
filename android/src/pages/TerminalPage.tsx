@@ -157,6 +157,8 @@ function TerminalPageComponent({
   renderRemoteWindow,
   workspaceEditing,
   workspaceCandidate,
+  workspaceCandidateGroupIds,
+  workspaceGroupRevisions,
   onWorkspaceReady,
   onWorkspacePrepared,
   onWorkspaceFailure,
@@ -167,6 +169,7 @@ function TerminalPageComponent({
   workspaceAutoRestore,
   onWorkspaceAutoRestore,
   onWorkspaceClose,
+  onWorkspaceExit,
   onWorkspaceStreamPlaying,
   openRemoteWindowInResourceDrawer = false,
   renderQuickBar,
@@ -210,6 +213,7 @@ function TerminalPageComponent({
   onUpdateRemoteWindowFocus,
   onStopRemoteWindowStream,
   onCloseRemoteWindowStream,
+  onUnlockRemoteWindowHost,
   onSendRemoteWindowInput,
   onResizeRemoteWindowTarget,
   onSendRemoteWindowStageControl,
@@ -344,7 +348,11 @@ function TerminalPageComponent({
     bottom: null,
   }));
   const [sessionGroupFocusSlot, setSessionGroupFocusSlot] = useState<TerminalSessionGroupSlotName>('center');
-  const landscape = typeof window !== 'undefined' ? resolveTerminalOrientation() === 'landscape' : false;
+  const landscape = typeof window !== 'undefined'
+    ? (viewportWidth > 0 && currentLayoutViewportHeight > 0
+      ? viewportWidth > currentLayoutViewportHeight
+      : resolveTerminalOrientation() === 'landscape')
+    : false;
   const portraitSessionDrawerEnabled = !landscape;
   const sessionViewportModeStoreRef = useRef(createSessionViewportModeStore());
   const [debugOverlayPos, setDebugOverlayPos] = useState({ x: -1, y: -1 });
@@ -389,6 +397,7 @@ function TerminalPageComponent({
     resizeSplit,
     zoomedPaneId,
     togglePaneZoom,
+    setPaneZoomed,
     assignSessionToPane,
     attachSessionsToPane,
     setActivePane,
@@ -504,12 +513,12 @@ function TerminalPageComponent({
     };
   }, [sessionGroupViewportProjection, sessions]);
   const renderedPaneSessions = useMemo(() => (
-    splitVisible
+    (splitVisible || Boolean(workspaceLayout))
       ? visiblePaneEntries
           .map((entry) => entry.session)
           .filter((session): session is Session => Boolean(session))
       : (interactiveSession ? [interactiveSession] : [])
-  ), [interactiveSession, splitVisible, visiblePaneEntries]);
+  ), [interactiveSession, splitVisible, visiblePaneEntries, workspaceLayout]);
   const headerSessionsUiKey = useMemo(() => terminalPageHeaderSessionsUiKey(sessions), [sessions]);
   const activeHeaderSessionUiKey = useMemo(() => terminalPageHeaderSessionUiKey(interactiveSession), [interactiveSession]);
   const chromeSessions = useMemo(() => {
@@ -852,8 +861,9 @@ function TerminalPageComponent({
   }, [hideTerminalInputForRemoteWindow]);
 
   const handleRemoteWindowBodySubscriptionSuppressedChange = useCallback((suppressed: boolean) => {
+    if (workspaceLayout && suppressed) return;
     onActiveBodySubscriptionSuppressedChange?.(suppressed);
-  }, [onActiveBodySubscriptionSuppressedChange]);
+  }, [onActiveBodySubscriptionSuppressedChange, workspaceLayout]);
 
   const handleRemoteWindowInputContextChange = useCallback((context: RemoteWindowInputContext | null) => {
     remoteWindowInputContextRef.current = context;
@@ -1139,6 +1149,13 @@ function TerminalPageComponent({
   const sharedRemoteWindowSlotProps = {
     onPipSurfaceChange: reportStreamSurface,
     onExplicitClose: handleStreamExit,
+    onChangeHostOrTarget: onOpenConnections ? () => onOpenConnections() : undefined,
+    networkRouteControls: effectiveStreamSession ? {
+      resolvedPath: effectiveStreamSession.resolvedPath,
+      onUseAuto: onUseAutoSession ? () => onUseAutoSession(effectiveStreamSession.id) : undefined,
+      onForceRelay: onForceRelaySession ? () => onForceRelaySession(effectiveStreamSession.id) : undefined,
+      onUseWebSocket: onUseWebSocketSession ? () => onUseWebSocketSession(effectiveStreamSession.id) : undefined,
+    } : undefined,
     activeSessionId: effectiveStreamSessionId,
     hostId: effectiveStreamSession?.daemonHostId || effectiveStreamSession?.hostId,
     appForegroundActive,
@@ -1150,6 +1167,7 @@ function TerminalPageComponent({
     updateFocus: onUpdateRemoteWindowFocus,
     stopStream: onStopRemoteWindowStream,
     closeRemoteWindowStream: onCloseRemoteWindowStream,
+    unlockRemoteHost: onUnlockRemoteWindowHost,
     requestScreenshot: handleRequestRemoteWindowScreenshot,
     sendInput: onSendRemoteWindowInput,
     resizeTargetWindow: onResizeRemoteWindowTarget,
@@ -1193,18 +1211,31 @@ function TerminalPageComponent({
     }) : undefined,
   };
 
-  const { quad, tabs, stageEntries } = useTerminalWorkspaceStageProjection({
+  const [visiblePreviewPaneIds, setVisiblePreviewPaneIds] = useState<ReadonlySet<string>>(() => new Set());
+  const {
+    quad,
+    splitTree: adaptiveSplitTree,
+    panePlatform,
+    tabs,
+    stageEntries,
+    onPreviewRailAdd,
+    onPreviewRailReorder,
+  } = useTerminalWorkspaceStageProjection({
     workspace,
     workspaceId,
     workspaceLayout,
     workspaceTabs,
     workspaceAutoRestore,
     workspaceCandidate,
+    workspaceCandidateGroupIds,
+    workspaceGroupRevisions,
     workspaceHosts,
     workspaceControls,
     visiblePaneEntries,
+    visiblePreviewPaneIds,
     splitVisible,
     viewportWidth,
+    viewportHeight: currentLayoutViewportHeight,
     currentMaxSplitCount,
     sessions,
     activeSessionId: activeSession?.id || null,
@@ -1219,6 +1250,7 @@ function TerminalPageComponent({
     onAddWorkspaceContent,
     onEditWorkspace,
     onWorkspaceClose,
+    onWorkspaceExit,
     onWorkspaceAutoRestore,
     onOpenSettings,
     onWorkspacePrepared,
@@ -1228,8 +1260,13 @@ function TerminalPageComponent({
     onStreamPlaying,
     onStreamLaunchIntentConsumed,
     onSwitchSession,
+    onForceRelaySession,
+    onUseAutoSession,
+    onUseWebSocketSession,
     splitPane,
     setActivePane,
+    zoomedPaneId,
+    setPaneZoomed,
     handleRemoteWindowInputContextChange,
     handleRemoteWindowOverlayOpenStateChange,
     handleRemoteWindowBodySubscriptionSuppressedChange,
@@ -1262,7 +1299,7 @@ function TerminalPageComponent({
           hasRemoteWindowInputContext={Boolean(remoteWindowInputContext)}
         />
       ) : null}
-      {!portraitSessionDrawerEnabled && (!workspaceLayout || uiSession) ? (
+      {!portraitSessionDrawerEnabled && (!workspaceLayout || (!quad && uiSession)) ? (
         <div>
           <TerminalHeader
             sessions={chromeSessions}
@@ -1301,7 +1338,7 @@ function TerminalPageComponent({
           onOpenConnections,
         },
         topProjection: {
-          statusStrip: portraitSessionDrawerEnabled && !sessionDrawerOpen && (!workspaceLayout || uiSession)
+          statusStrip: !Boolean(workspaceLayout && quad) && portraitSessionDrawerEnabled && !sessionDrawerOpen && (!workspaceLayout || uiSession)
             ? {
                 session: uiSession,
                 getSessionDebugMetrics,
@@ -1323,6 +1360,7 @@ function TerminalPageComponent({
                   onRestoreLayout={zoomedPaneId ? () => togglePaneZoom(zoomedPaneId) : undefined}
                   onOpenSessionDrawer={handleOpenSessionDrawer}
                   landscape={landscape}
+                  hideTopCorners={Boolean(workspaceLayout && quad)}
                   onOpenTargetPicker={() => handleOpenQuickTabPickerForPane(workspace.activePaneId)}
                   onOpenTabManager={handleOpenTabManager}
                   onOpenConnections={() => onOpenConnections?.()}
@@ -1378,15 +1416,16 @@ function TerminalPageComponent({
           sessionGroupLayoutAxis,
           visiblePaneEntries: stageEntries,
           splitVisible,
-          splitTree: workspace.splitTree,
+          splitTree: adaptiveSplitTree,
+          panePlatform,
           quadLayout: quad,
-          onSplitResize: resizeSplit,
+          onSplitResize: workspace.splitTree ? resizeSplit : undefined,
           zoomedPaneId,
           onSplitPane: splitPane,
           canSplitPane: splitAvailable && workspace.panes.length < currentMaxSplitCount,
           onTogglePaneZoom: togglePaneZoom,
           activePaneId: workspace.activePaneId,
-          terminalChromeTopPx: workspaceLayout && !uiSession ? 0 : terminalStageTopPx,
+          terminalChromeTopPx: workspaceLayout && (!uiSession || quad) ? 0 : terminalStageTopPx,
           terminalChromeBottomPx: workspaceLayout && !uiSession ? 0 : terminalStageBottomPx,
           inputResetEpochBySession,
           followResetEpoch,
@@ -1429,6 +1468,9 @@ function TerminalPageComponent({
           onCycleSession: handleCyclePreviewSession,
           onPinchVerticalCwdStep: handlePinchVerticalCwdStep,
           onOpenSessionDrawer: sessionDrawerGestureEnabled ? handleOpenSessionDrawer : undefined,
+          onPreviewRailAdd,
+          onPreviewRailReorder,
+          onVisiblePreviewPanesChange: setVisiblePreviewPaneIds,
         },
         copyMenu: copySelection.menu && !sessionDrawerOpen
           ? {

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { RemoteWindowStreamTargetManifest } from '../connection/remote-window-protocol';
 import {
   LAST_STREAM_TARGET_STORAGE_KEY,
+  canonicalAppIdentityMatches,
+  extractCanonicalAppName,
   matchRememberedStreamTarget,
+  normalizeCanonicalAppName,
+  resolveCanonicalAppTarget,
   resolveStreamTargetSelectionDecision,
   writeRememberedStreamTarget,
   type RememberedStreamTarget,
@@ -131,5 +135,75 @@ describe('last-stream-target matcher table', () => {
     expect(committedOnHealthy).toBe(true);
     const saved = JSON.parse(backing.get(LAST_STREAM_TARGET_STORAGE_KEY)!);
     expect(Object.keys(saved).sort()).toEqual(['new', 'other']);
+  });
+
+  it('normalizes and matches canonical app names across restarts, aliases, multi-PID, and machines', () => {
+    expect(extractCanonicalAppName('Antigravity · Fixing Multi-Window')).toBe('Antigravity');
+    expect(extractCanonicalAppName('iTerm.app')).toBe('iTerm');
+    expect(normalizeCanonicalAppName('Anti Gravity')).toBe(normalizeCanonicalAppName('Antigravity'));
+    expect(normalizeCanonicalAppName('Gemini Desktop')).toBe(normalizeCanonicalAppName('Gemini'));
+    expect(normalizeCanonicalAppName('Google Chrome', 'com.google.Chrome')).toBe(
+      normalizeCanonicalAppName('Chrome', 'google-chrome'),
+    );
+
+    const antigravityLinux: RemoteWindowStreamTargetManifest = {
+      ...makeTarget('app-window:9001:42', 'Anti Gravity', 'zterm workspace', 9001),
+      videoTarget: {
+        ...makeTarget('app-window:9001:42', 'Anti Gravity', 'zterm workspace', 9001).videoTarget,
+        appBundleId: undefined,
+      },
+    };
+    const antigravitySecondary: RemoteWindowStreamTargetManifest = {
+      ...makeTarget('app-window:9002:43', 'Antigravity', 'old project', 9002),
+      videoTarget: {
+        ...makeTarget('app-window:9002:43', 'Antigravity', 'old project', 9002).videoTarget,
+        appBundleId: undefined,
+      },
+    };
+    const geminiHost: RemoteWindowStreamTargetManifest = makeTarget(
+      'app-window:300:99',
+      'Gemini',
+      'Daily Brief',
+      300,
+    );
+
+    // Restores even though saved had stale runtime pid:wid, different bundleId, and alias spelling.
+    const matchedAntigravity = resolveCanonicalAppTarget({
+      saved: {
+        targetRef: 'app-window:111:222',
+        appBundleId: 'com.google.antigravity',
+        appName: 'Antigravity',
+        title: 'zterm workspace',
+      },
+      targets: [antigravitySecondary, antigravityLinux, geminiHost],
+    });
+    expect(matchedAntigravity?.streamTargetId).toBe('app-window:9001:42');
+
+    // Matches front-to-back canonical app even with alias spelling and no window title.
+    const matchedGemini = resolveCanonicalAppTarget({
+      saved: {
+        targetRef: 'app-window:555:666',
+        appName: 'Gemini Desktop',
+      },
+      targets: [antigravityLinux, geminiHost],
+    });
+    expect(matchedGemini?.streamTargetId).toBe('app-window:300:99');
+
+    // Respects reserved sibling slots.
+    expect(
+      resolveCanonicalAppTarget({
+        saved: { appName: 'Antigravity' },
+        targets: [antigravityLinux, antigravitySecondary],
+        reserved: new Set(['app-window:9001:42']),
+      })?.streamTargetId,
+    ).toBe('app-window:9002:43');
+
+    // Bare ambiguous title without explicit owner/appName returns undefined on unrelated owner.
+    expect(
+      canonicalAppIdentityMatches(
+        { title: 'HumanAgent' },
+        { ownerName: 'Google Chrome', title: 'HumanAgent', targetRef: 'app-window:1640:18842' },
+      ),
+    ).toBeUndefined();
   });
 });

@@ -18,6 +18,8 @@ import type {
   RemoteWindowStreamQualityResultPayload,
   RemoteWindowStreamPurpose,
   RemoteWindowCloseResultPayload,
+  RemoteWindowUnlockRequestPayload,
+  RemoteWindowUnlockResponsePayload,
   RemoteWindowStopOutcome,
   RemoteWindowStreamTargetManifest,
   RemoteWindowStreamTargetsResponsePayload,
@@ -260,6 +262,10 @@ export interface SessionContextValue {
   ) => void;
   stopRemoteWindowStream: (sessionId: string, streamId: string) => Promise<RemoteWindowStopOutcome>;
   closeRemoteWindowStream: (sessionId: string, streamId: string, targetId: string) => Promise<RemoteWindowCloseResultPayload>;
+  unlockRemoteWindowHost: (
+    sessionId: string,
+    request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>,
+  ) => Promise<RemoteWindowUnlockResponsePayload>;
   sendRemoteWindowInput: (
     sessionId: string,
     payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
@@ -293,7 +299,7 @@ export interface SessionContextValue {
   onFileTransferMessage: (handler: (msg: any) => void) => () => void;
   onRemoteWindowMessage: (handler: (msg: RemoteWindowControlMessage) => void) => () => void;
   onRemoteWindowInputOutcome: (handler: (outcome: RemoteWindowInputDeliveryOutcomeV1) => void) => () => void;
-  sendMessageRaw: (sessionId: string, msg: unknown) => void;
+  sendMessageRaw: (sessionId: string, msg: unknown) => boolean | void;
   sendTargetHeartbeat: () => number;
   getPendingAttachmentCount: () => number;
   getPendingAttachments: () => SessionAttachmentStore extends { getAll: () => infer T } ? T : never;

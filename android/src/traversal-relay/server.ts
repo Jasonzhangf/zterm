@@ -27,6 +27,11 @@ import {
   RelaySlotConfigStore,
 } from './slot-config-store';
 import {
+  RelayLayoutSyncStore,
+  SyncedLayoutNotFoundError,
+} from './layout-sync-store';
+import { RelayFileHubConfigStore } from './file-hub-config-store';
+import {
   asString,
   clientPeerLeaseKey,
   deviceKey,
@@ -173,6 +178,12 @@ const store = new TraversalRelayStore(STORE_PATH);
 mkdirSync(UPDATES_DIR, { recursive: true });
 const slotConfigStore = new RelaySlotConfigStore(
   join(dirname(STORE_PATH), 'cli-slot-config.json'),
+);
+const layoutSyncStore = new RelayLayoutSyncStore(
+  join(dirname(STORE_PATH), 'synced-layouts.json'),
+);
+const fileHubConfigStore = new RelayFileHubConfigStore(
+  join(dirname(STORE_PATH), 'file-hub-config.json'),
 );
 const hosts = new Map<string, RelayHostConnection>();
 const clients = new Map<string, RelayClientConnection>();
@@ -532,6 +543,121 @@ const RELAY_HTTP_ROUTE_TABLE: readonly RelayHttpRouteRow[] = [
     },
   },
   {
+    id: 'layouts-list', methods: ['GET'], exactPaths: ['/api/layouts'], auth: 'bearer-strict',
+    handle: ({ response, user }) => {
+      serveJson(response, { ok: true, layouts: layoutSyncStore.listLayouts(user.id) });
+    },
+  },
+  {
+    id: 'layouts-create', methods: ['POST'], exactPaths: ['/api/layouts'], auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['name', 'primaryItemId', 'items', 'updatedByDeviceId'], errorCode: 'invalid_layout_sync' },
+    handle: ({ response, user, body }) => {
+      const updatedByDeviceId = typeof body.updatedByDeviceId === 'string' ? body.updatedByDeviceId : undefined;
+      const layout = layoutSyncStore.createLayout(user.id, {
+        draft: {
+          name: body.name as string,
+          primaryItemId: body.primaryItemId as string,
+          items: body.items as never,
+        },
+        ...(updatedByDeviceId ? { updatedByDeviceId } : {}),
+      });
+      serveJson(response, { ok: true, layout }, 201);
+    },
+  },
+  {
+    id: 'layouts-get-one', methods: ['GET'], prefixPath: '/api/layouts/', auth: 'bearer-strict',
+    handle: ({ response, user, pathTail }) => {
+      if (!pathTail || pathTail.includes('/')) throw new SyncedLayoutNotFoundError(pathTail || '');
+      let layoutId = '';
+      try { layoutId = decodeURIComponent(pathTail); }
+      catch { throw new ApiRouteError(400, 'invalid_layout_sync', 'layout id is invalid'); }
+      serveJson(response, { ok: true, layout: layoutSyncStore.getLayout(user.id, layoutId) });
+    },
+  },
+  {
+    id: 'layouts-update-one', methods: ['PUT'], prefixPath: '/api/layouts/', auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['name', 'primaryItemId', 'items', 'expectedVersion', 'updatedByDeviceId'], errorCode: 'invalid_layout_sync' },
+    handle: ({ response, user, pathTail, body }) => {
+      if (!pathTail || pathTail.includes('/')) throw new SyncedLayoutNotFoundError(pathTail || '');
+      let layoutId = '';
+      try { layoutId = decodeURIComponent(pathTail); }
+      catch { throw new ApiRouteError(400, 'invalid_layout_sync', 'layout id is invalid'); }
+      let expectedVersion: number | undefined;
+      if (body.expectedVersion !== undefined) {
+        if (typeof body.expectedVersion !== 'number' || !Number.isInteger(body.expectedVersion) || body.expectedVersion < 1) {
+          throw new ApiRouteError(400, 'invalid_layout_sync', 'expectedVersion must be a positive integer');
+        }
+        expectedVersion = body.expectedVersion;
+      }
+      const updatedByDeviceId = typeof body.updatedByDeviceId === 'string' ? body.updatedByDeviceId : undefined;
+      const layout = layoutSyncStore.updateLayout(user.id, layoutId, {
+        draft: {
+          name: body.name as string,
+          primaryItemId: body.primaryItemId as string,
+          items: body.items as never,
+        },
+        ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+        ...(updatedByDeviceId ? { updatedByDeviceId } : {}),
+      });
+      serveJson(response, { ok: true, layout });
+    },
+  },
+  {
+    id: 'layouts-delete-one', methods: ['DELETE'], prefixPath: '/api/layouts/', auth: 'bearer-strict',
+    handle: ({ response, user, pathTail, url }) => {
+      if (!pathTail || pathTail.includes('/')) throw new SyncedLayoutNotFoundError(pathTail || '');
+      let layoutId = '';
+      try { layoutId = decodeURIComponent(pathTail); }
+      catch { throw new ApiRouteError(400, 'invalid_layout_sync', 'layout id is invalid'); }
+      const rawExpected = url.searchParams.get('expectedVersion');
+      let expectedVersion: number | undefined;
+      if (rawExpected !== null) {
+        const parsed = Number(rawExpected);
+        if (!Number.isInteger(parsed) || parsed < 1) {
+          throw new ApiRouteError(400, 'invalid_layout_sync', 'expectedVersion query param must be a positive integer');
+        }
+        expectedVersion = parsed;
+      }
+      const deleted = layoutSyncStore.deleteLayout(user.id, layoutId, {
+        ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+      });
+      serveJson(response, { ok: true, ...deleted });
+    },
+  },
+  {
+    id: 'file-hub-config-get', methods: ['GET'], exactPaths: ['/api/file-hub/config'], auth: 'bearer-strict',
+    handle: ({ response, user }) => {
+      serveJson(response, { ok: true, config: fileHubConfigStore.read(user.id) });
+    },
+  },
+  {
+    id: 'file-hub-config-put', methods: ['PUT'], exactPaths: ['/api/file-hub/config'], auth: 'bearer-strict',
+    bodySchema: {
+      allowedKeys: [
+        'schemaVersion',
+        'defaultStorageDeviceId',
+        'defaultStorageRoot',
+        'shareDirName',
+        'localMountRoot',
+        'registeredStorageDevices',
+        'updatedAt',
+      ],
+      errorCode: 'invalid_file_hub_config',
+    },
+    handle: ({ response, user, body }) => {
+      try {
+        const config = fileHubConfigStore.write(user.id, body);
+        serveJson(response, { ok: true, config });
+      } catch (error) {
+        throw new ApiRouteError(
+          400,
+          'invalid_file_hub_config',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    },
+  },
+  {
     id: 'devices-cleanup', methods: ['POST'], exactPaths: ['/api/devices/cleanup'], auth: 'bearer-strict',
     bodySchema: { allowedKeys: ['deviceIds'], errorCode: 'invalid_device_set' },
     handle: ({ response, user, body }) => {
@@ -625,7 +751,7 @@ function matchRelayRouteRow(row: RelayHttpRouteRow, method: string, pathname: st
 
 async function dispatchRelayHttpRouteTable(request: IncomingMessage, response: ServerResponse): Promise<void> {
   writeCorsHeaders(response);
-  response.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,OPTIONS');
+  response.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,DELETE,OPTIONS');
   const method = request.method || 'GET';
   const url = new URL(request.url || '/', resolveRequestOrigin(request));
   const pathname = url.pathname;

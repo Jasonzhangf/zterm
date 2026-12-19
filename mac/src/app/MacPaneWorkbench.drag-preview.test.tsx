@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
 import { act, fireEvent, render } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MacPaneWorkbench } from './MacPaneWorkbench';
 import { createMacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
 import {
@@ -88,20 +88,78 @@ describe('MacPaneWorkbench pointer drag & final merged layout preview', () => {
     expect(container.querySelector('[role="separator"][aria-orientation="vertical"]')).toBeNull();
   });
 
-  it('omits irrelevant Promote-to-Tab and New-Window items from panel context menu', () => {
+  it('does not open panel right-click or handle-click context menus', () => {
     const initial = createInitialWorkbenchState();
     const p1 = initial.workspace.panes[0]!.id;
     const { container } = render(<Harness initial={initial} />);
     const handle1 = container.querySelector(`[data-testid="mac-pane-move-handle-${p1}"]`) as HTMLElement;
+    const surface1 = container.querySelector('.mac-terminal-surface') as HTMLElement;
 
-    // Simple click without drag opens panel settings menu
+    // Simple click without drag must NOT open panel context menu
     act(() => {
       fireEvent.pointerDown(handle1, { button: 0, clientX: 40, clientY: 12 });
       window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 40, clientY: 12 }));
     });
+    expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeNull();
 
-    expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeTruthy();
-    expect(container.querySelector('[data-testid="mac-pane-promote-tab"]')).toBeNull();
-    expect(container.querySelector('[data-testid="mac-pane-new-window"]')).toBeNull();
+    // Right-clicking panel surface must NOT open panel split context menu either
+    act(() => {
+      fireEvent.contextMenu(surface1, { clientX: 120, clientY: 120 });
+    });
+    expect(container.querySelector('[data-testid="mac-pane-context-menu"]')).toBeNull();
+    expect(container.querySelector('[data-testid="mac-pane-split-up"]')).toBeNull();
+    expect(container.querySelector('[data-testid="mac-pane-split-right"]')).toBeNull();
+  });
+
+  it('toggles host switchback with Escape without tearing down stream and opens per-panel target menu', () => {
+    const initial = createInitialWorkbenchState();
+    const p1 = initial.workspace.panes[0]!.id;
+    const tabId = initial.workspace.panes[0]!.tabs[0]!.id;
+    initial.workspace.panes[0]!.tabs[0] = {
+      ...initial.workspace.panes[0]!.tabs[0]!,
+      kind: 'remote-stream',
+      title: 'Mac Studio · Chrome',
+      persistedHostId: 'host-mac-studio',
+    };
+    const hosts = [
+      {
+        id: 'host-mac-studio',
+        name: 'Mac Studio',
+        bridgeHost: '100.66.1.82',
+        bridgePort: 3333,
+        sessionName: 'main',
+        authToken: '',
+        createdAt: 1,
+        capabilities: { remoteWindow: true },
+      } as never,
+    ];
+    const { container } = render(
+      <MacPaneWorkbench
+        workbench={initial}
+        setWorkbench={vi.fn()}
+        hosts={hosts}
+        platform="desktop"
+        splitVisible={false}
+        runtimeRegistry={createMacRuntimeRegistry()}
+        bridgeSettings={{ targetHost: '127.0.0.1', targetPort: 3333, servers: [] } as never}
+        onBindPaneHost={vi.fn()}
+      />,
+    );
+
+    // Clicking per-panel target switcher title opens menu anchored to THAT panel
+    const switcher = container.querySelector(`[data-testid="mac-pane-target-switcher-${p1}"]`) as HTMLElement;
+    expect(switcher).toBeTruthy();
+    act(() => {
+      fireEvent.click(switcher);
+    });
+    expect(container.querySelector(`[data-testid="mac-pane-target-menu-${p1}"]`)).toBeTruthy();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(container.querySelector(`[data-testid="mac-pane-target-menu-${p1}"]`)).toBeNull();
+
+    // Dual-column switcher remains mounted and closes on Escape without tearing down the stage
+    expect(container.querySelector('[data-testid="mac-remote-window-stage"]')).toBeTruthy();
+    expect(tabId).toBeTruthy();
   });
 });

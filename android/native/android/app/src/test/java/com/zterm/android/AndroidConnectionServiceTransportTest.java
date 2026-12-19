@@ -4353,4 +4353,91 @@ public final class AndroidConnectionServiceTransportTest {
             AndroidConnectionService.resetForTests();
         }
     }
+
+    @Test
+    public void foregroundResumeWakesBackoffProbesSilentOpenAndReconnectsOnTimeout() throws Exception {
+        AndroidConnectionService.resetForTests();
+        try {
+            // 1. BACKOFF_RECONNECT wakes immediately with reset backoffIndex and fresh generation.
+            AndroidConnectionService backoffService = new AndroidConnectionService();
+            setField(backoffService, "workerHandler", new Handler(Looper.getMainLooper()));
+            setField(backoffService, "httpClient", newWebSocketFactory(request -> fakeSocket(new ArrayList<>(), true)));
+            Object backoffRuntime = newRuntime(backoffService);
+            AndroidConnectionStateMachine backoffSm = connectingStateMachine(target());
+            backoffSm.dispatch(AndroidConnectionServiceEvent.transportFailure("gen-1", "lost", java.util.Collections.emptyList()), 10L);
+            assertEquals(AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT, backoffSm.readSnapshot().state);
+            setField(backoffRuntime, "stateMachine", backoffSm);
+            setField(backoffRuntime, "backoffIndex", 4);
+            setField(backoffRuntime, "backoffPending", true);
+
+            Method probeResume = backoffRuntime.getClass().getDeclaredMethod("probeOnForegroundResume");
+            probeResume.setAccessible(true);
+            probeResume.invoke(backoffRuntime);
+
+            assertEquals(AndroidConnectionServiceSnapshot.State.CONNECTING, backoffSm.readSnapshot().state);
+            assertEquals(0, ((Integer) field(backoffRuntime, "backoffIndex")).intValue());
+            assertEquals(Boolean.FALSE, field(backoffRuntime, "backoffPending"));
+            assertNotNull(field(backoffRuntime, "generation"));
+
+            // 2. Recent activity (< 5s) keeps OPEN socket active without extra mux-ping.
+            AndroidConnectionService activeService = new AndroidConnectionService();
+            setField(activeService, "workerHandler", new Handler(Looper.getMainLooper()));
+            List<String> activeSent = new ArrayList<>();
+            Object activeRuntime = newRuntime(activeService);
+            setField(activeRuntime, "stateMachine", readyStateMachine());
+            setField(activeRuntime, "generation", "gen-1");
+            setField(activeRuntime, "socket", fakeSocket(activeSent, true));
+            setField(activeRuntime, "lastActivityAt", System.currentTimeMillis());
+            probeResume.invoke(activeRuntime);
+            assertTrue("recently active open socket should not send extra probe", activeSent.isEmpty());
+
+            // 3. Silent OPEN socket (>= 5s) sends fast mux-ping and clears timeout on mux-pong.
+            AndroidConnectionService pongService = new AndroidConnectionService();
+            setField(pongService, "workerHandler", new Handler(Looper.getMainLooper()));
+            List<String> pongSent = new ArrayList<>();
+            WebSocket pongWs = fakeSocket(pongSent, true);
+            Object pongRuntime = newRuntime(pongService);
+            setField(pongRuntime, "stateMachine", readyStateMachine());
+            setField(pongRuntime, "generation", "gen-1");
+            setField(pongRuntime, "socket", pongWs);
+            setField(pongRuntime, "lastActivityAt", System.currentTimeMillis() - 6_000L);
+            probeResume.invoke(pongRuntime);
+            assertEquals(1, pongSent.size());
+            assertEquals("mux-ping", new JSONObject(pongSent.get(0)).getString("type"));
+            Runnable pendingTask = (Runnable) field(pongRuntime, "foregroundResumeProbeTimeoutTask");
+            assertNotNull(pendingTask);
+
+            Method handleMuxPong = pongRuntime.getClass().getDeclaredMethod("handleMuxPong", JSONObject.class);
+            handleMuxPong.setAccessible(true);
+            handleMuxPong.invoke(pongRuntime, new JSONObject().put("sentAt", 123L));
+            assertEquals(null, field(pongRuntime, "foregroundResumeProbeTimeoutTask"));
+            pendingTask.run();
+            assertEquals("gen-1", field(pongRuntime, "generation"));
+
+            // 4. Unanswered fast probe timeout triggers immediate 0ms reconnect (no backoff).
+            AndroidConnectionService timeoutService = new AndroidConnectionService();
+            setField(timeoutService, "workerHandler", new Handler(Looper.getMainLooper()));
+            setField(timeoutService, "httpClient", newWebSocketFactory(request -> fakeSocket(new ArrayList<>(), true)));
+            List<String> timeoutSent = new ArrayList<>();
+            Object timeoutRuntime = newRuntime(timeoutService);
+            AndroidConnectionStateMachine readySm = readyStateMachine();
+            setField(timeoutRuntime, "stateMachine", readySm);
+            setField(timeoutRuntime, "generation", "gen-1");
+            setField(timeoutRuntime, "socket", fakeSocket(timeoutSent, true));
+            setField(timeoutRuntime, "lastActivityAt", System.currentTimeMillis() - 10_000L);
+            probeResume.invoke(timeoutRuntime);
+            assertEquals(1, timeoutSent.size());
+            Runnable timeoutTask = (Runnable) field(timeoutRuntime, "foregroundResumeProbeTimeoutTask");
+            assertNotNull(timeoutTask);
+
+            timeoutTask.run();
+
+            assertEquals(AndroidConnectionServiceSnapshot.State.CONNECTING, readySm.readSnapshot().state);
+            assertFalse("generation must rotate on probe timeout reconnect",
+                "gen-1".equals(field(timeoutRuntime, "generation")));
+            assertEquals(Boolean.FALSE, field(timeoutRuntime, "backoffPending"));
+        } finally {
+            AndroidConnectionService.resetForTests();
+        }
+    }
 }

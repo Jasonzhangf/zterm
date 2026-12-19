@@ -4,12 +4,14 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import type { WorkspaceStreamSelection } from './hooks/useWorkspaceBook';
 import { installInputModalityRuntime } from './components/ambient/input-modality-runtime';
+import { installHarmonyDropBridge } from './lib/harmony-drop-bridge';
 import { writeTextToClipboard } from './pages/terminal-copy-selection';
 import './index.css';
 
 const LazyModularShellHost = lazy(() => import('./ModularShellHost').then((m) => ({ default: m.ModularShellHost })));
 
 installInputModalityRuntime();
+installHarmonyDropBridge();
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   try {

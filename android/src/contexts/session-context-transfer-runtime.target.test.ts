@@ -144,4 +144,31 @@ describe('target image paste lifecycle', () => {
     expect(h.options.sendSocketPayload).not.toHaveBeenCalled();
     expect(h.handlers.size).toBe(0);
   });
+
+  it('does not start the paste timeout before upload completes so slow cellular uploads do not poison the target socket', async () => {
+    const h = harness();
+    h.autoComplete = false;
+    h.options.imagePasteResultTimeoutMs = 30;
+    const result = sendImagePasteRuntime(h.options);
+    const end = await waitForFrame(h, 'file-upload-end');
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(h.frames.some((message) => message.type === 'paste-image-from-upload')).toBe(false);
+    h.emit({ type: 'file-upload-complete', payload: { requestId: end.payload.requestId, filePath: '/staged', bytes: 4 } });
+    await result;
+    expect(h.handlers.size).toBe(0);
+    h.autoComplete = true;
+    await sendImagePasteRuntime(h.options);
+  });
+
+  it('skips direct HTTP upload on rtc-direct/rtc-relay routes and uses WebSocket target upload immediately', async () => {
+    const h = harness();
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    h.options.sessions[0]!.bridgeHost = '192.168.0.3';
+    h.options.sessions[0]!.bridgePort = 3333;
+    h.options.sessions[0]!.resolvedPath = 'rtc-direct';
+    await sendImagePasteRuntime(h.options);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(h.frames.some((message) => message.type === 'paste-image-from-upload')).toBe(true);
+  });
 });

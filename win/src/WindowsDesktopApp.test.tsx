@@ -212,13 +212,51 @@ it('splits the active pane in either axis and restores zoom without closing sess
   fireEvent.click(screen.getByTestId('windows-split-current-tab'));
   expect(container.querySelectorAll('[data-testid="pane-stage-frame"]')).toHaveLength(3);
   fireEvent.click(screen.getByRole('button', { name: 'Maximize active pane' }));
-  expect(screen.getByRole('button', { name: 'Restore pane layout' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Restore pane layout' })).toHaveTextContent('返回布局');
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(screen.getByRole('button', { name: 'Maximize active pane' })).toBeInTheDocument();
   expect(container.querySelectorAll('[data-testid="pane-stage-frame"]')).toHaveLength(3);
   fireEvent.click(screen.getByRole('button', { name: 'Close active pane' }));
   expect(container.querySelectorAll('[data-testid="pane-stage-frame"]')).toHaveLength(2);
   expect(closeMock).not.toHaveBeenCalled();
+});
+
+it('shows widescreen terminal shortcuts when wide, disables while disconnected or creating session, and offers compact layout exit', async () => {
+  const stub = sessionStub('connecting');
+  getMock.mockReturnValue(stub.session);
+  const resize = renderResizableShell();
+  resize(1280, 820);
+
+  const shortcuts = screen.getByTestId('windows-terminal-shortcuts');
+  expect(shortcuts).toBeInTheDocument();
+  expect(within(shortcuts).getByRole('button', { name: 'Esc' })).toBeDisabled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'alpha' }));
+  expect(within(shortcuts).getByRole('button', { name: 'Esc' })).toBeDisabled();
+
+  stub.setStatus('connected');
+  await waitFor(() => expect(within(shortcuts).getByRole('button', { name: 'Esc' })).toBeEnabled());
+  fireEvent.click(within(shortcuts).getByRole('button', { name: 'Tab' }));
+  fireEvent.click(within(shortcuts).getByRole('button', { name: '^C' }));
+  fireEvent.click(within(shortcuts).getByRole('button', { name: '↑' }));
+  expect(stub.session.sendInput).toHaveBeenNthCalledWith(1, '\t');
+  expect(stub.session.sendInput).toHaveBeenNthCalledWith(2, '\x03');
+  expect(stub.session.sendInput).toHaveBeenNthCalledWith(3, '\x1b[A');
+
+  const newSessionInput = screen.getByLabelText('新建 Session');
+  fireEvent.focus(newSessionInput);
+  expect(within(shortcuts).getByRole('button', { name: 'Esc' })).toBeDisabled();
+  fireEvent.blur(newSessionInput);
+  expect(within(shortcuts).getByRole('button', { name: 'Esc' })).toBeEnabled();
+
+  resize(390, 844);
+  expect(screen.queryByTestId('windows-terminal-shortcuts')).toBeNull();
+  const layoutBtn = screen.getByRole('button', { name: '布局' });
+  fireEvent.click(layoutBtn);
+  const exitLayoutBtn = screen.getByRole('button', { name: '退出布局' });
+  expect(exitLayoutBtn).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(exitLayoutBtn);
+  expect(screen.getByRole('button', { name: '布局' })).toHaveAttribute('aria-expanded', 'false');
 });
 
 type WindowsSessionStatus = 'idle' | 'connecting' | 'connected' | 'error';

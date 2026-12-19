@@ -1,15 +1,21 @@
 pub mod virtual_display;
+#[cfg(any(target_os = "windows", test))]
+mod windows_identity;
+#[cfg(any(target_os = "linux", test))]
+mod linux_capture_plan;
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub mod windows_capture_policy;
 #[cfg(target_os = "macos")]
 mod atlas_budget;
 pub use virtual_display::{VirtualDisplay, VirtualDisplayBounds};
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use std::collections::VecDeque;
 #[cfg(target_os = "macos")]
 use std::ffi::{c_void, CStr};
 #[cfg(target_os = "macos")]
 use std::os::raw::c_char;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +42,8 @@ pub struct CaptureConfig {
     pub crop_w: f64,
     pub crop_h: f64,
     pub shows_cursor: bool,
+    pub game_mode: bool,
+    pub audio_enabled: bool,
     pub on_audio: Option<AudioPcmCallback>,
 }
 
@@ -59,7 +67,7 @@ impl Default for CaptureConfig {
             height: 2160,
             fps: 30,
             bitrate_bps: 16_000_000,
-            keyframe_interval_sec: 6,
+            keyframe_interval_sec: 20,
             target_pid: 0,
             target_window_id: 0,
             target_display_id: 0,
@@ -68,8 +76,160 @@ impl Default for CaptureConfig {
             crop_w: 0.0,
             crop_h: 0.0,
             shows_cursor: false,
+            game_mode: false,
+            audio_enabled: false,
             on_audio: None,
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct VtRateControlRuleRow {
+    pub min_bitrate_bps: u32,
+    pub max_bitrate_bps: Option<u32>,
+    pub game_mode: Option<bool>,
+    pub burst_multiplier_pct: u32,
+    pub max_qp: u32,
+    pub max_burst_bytes: u32,
+    pub op: &'static str,
+}
+
+// @table:decisions object=VideoToolboxRateControlPolicy module=zterm-capture-vt
+pub const VT_RATE_CONTROL_RULES: &[VtRateControlRuleRow] = &[
+    VtRateControlRuleRow {
+        min_bitrate_bps: 30_000_000,
+        max_bitrate_bps: None,
+        game_mode: Some(true),
+        burst_multiplier_pct: 160,
+        max_qp: 30,
+        max_burst_bytes: 4_000_000,
+        op: "vt_rate_ultra_game",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 30_000_000,
+        max_bitrate_bps: None,
+        game_mode: Some(false),
+        burst_multiplier_pct: 150,
+        max_qp: 30,
+        max_burst_bytes: 4_000_000,
+        op: "vt_rate_ultra_standard",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 15_000_000,
+        max_bitrate_bps: Some(30_000_000),
+        game_mode: Some(true),
+        burst_multiplier_pct: 150,
+        max_qp: 34,
+        max_burst_bytes: 2_000_000,
+        op: "vt_rate_high_game",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 15_000_000,
+        max_bitrate_bps: Some(30_000_000),
+        game_mode: Some(false),
+        burst_multiplier_pct: 140,
+        max_qp: 34,
+        max_burst_bytes: 2_000_000,
+        op: "vt_rate_high_standard",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 8_000_000,
+        max_bitrate_bps: Some(15_000_000),
+        game_mode: Some(true),
+        burst_multiplier_pct: 145,
+        max_qp: 36,
+        max_burst_bytes: 1_000_000,
+        op: "vt_rate_mid_high_game",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 8_000_000,
+        max_bitrate_bps: Some(15_000_000),
+        game_mode: Some(false),
+        burst_multiplier_pct: 135,
+        max_qp: 36,
+        max_burst_bytes: 1_000_000,
+        op: "vt_rate_mid_high_standard",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 3_500_000,
+        max_bitrate_bps: Some(8_000_000),
+        game_mode: Some(true),
+        burst_multiplier_pct: 135,
+        max_qp: 40,
+        max_burst_bytes: 550_000,
+        op: "vt_rate_mid_game",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 3_500_000,
+        max_bitrate_bps: Some(8_000_000),
+        game_mode: Some(false),
+        burst_multiplier_pct: 125,
+        max_qp: 40,
+        max_burst_bytes: 550_000,
+        op: "vt_rate_mid_standard",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 1_500_000,
+        max_bitrate_bps: Some(3_500_000),
+        game_mode: None,
+        burst_multiplier_pct: 125,
+        max_qp: 42,
+        max_burst_bytes: 350_000,
+        op: "vt_rate_low",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 0,
+        max_bitrate_bps: Some(1_500_000),
+        game_mode: None,
+        burst_multiplier_pct: 125,
+        max_qp: 46,
+        max_burst_bytes: 200_000,
+        op: "vt_rate_floor",
+    },
+];
+
+pub fn resolve_vt_rate_control_plan(bitrate_bps: u32, is_atlas: bool, game_mode: bool) -> (u32, u32) {
+    let row = appsdk_table_engine::decide(
+        VT_RATE_CONTROL_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |r| {
+            bitrate_bps >= r.min_bitrate_bps
+                && r.max_bitrate_bps.map_or(true, |max_bps| bitrate_bps < max_bps)
+                && r.game_mode.map_or(true, |gm| gm == game_mode)
+        },
+        |r| Ok(*r),
+    )
+    .expect("VT_RATE_CONTROL_RULES must cover all bitrate_bps and game_mode combinations")[0];
+
+    let min_floor: u64 = if is_atlas { 96_000 } else { 64_000 };
+    let cap_bytes: u64 = if is_atlas {
+        ((row.max_burst_bytes as u64) * 120 / 100).min(4_500_000)
+    } else {
+        row.max_burst_bytes as u64
+    };
+    let mut raw_window_bytes =
+        (bitrate_bps as u64) * (row.burst_multiplier_pct as u64) / 100 / 8 / 4;
+    if is_atlas {
+        raw_window_bytes = raw_window_bytes * 120 / 100;
+    }
+    let burst_bytes = raw_window_bytes.clamp(min_floor, cap_bytes) as u32;
+    (burst_bytes, row.max_qp)
+}
+
+#[no_mangle]
+pub extern "C" fn zterm_vt_rate_control_plan(
+    bitrate_bps: u32,
+    is_atlas: bool,
+    game_mode: bool,
+    out_burst_bytes: *mut u32,
+    out_max_qp: *mut u32,
+) {
+    let (burst_bytes, max_qp) = resolve_vt_rate_control_plan(bitrate_bps, is_atlas, game_mode);
+    if !out_burst_bytes.is_null() {
+        unsafe { *out_burst_bytes = burst_bytes };
+    }
+    if !out_max_qp.is_null() {
+        unsafe { *out_max_qp = max_qp };
     }
 }
 
@@ -160,6 +320,81 @@ fn resolve_wake_with(
         |row| (row.when)(&facts),
         |row| Ok(row.op),
     ).map(|plan| plan[0])
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MacWindowCaptureFilterDecisionSpecRow {
+    pub when: fn(&MacWindowCaptureFilterFacts) -> bool,
+    pub op: MacWindowCaptureFilterMode,
+}
+
+// @table:decisions object=MacWindowCaptureFilterPolicy module=zterm-capture-vt
+pub const MAC_WINDOW_CAPTURE_FILTER_DECISION_SPEC: &[MacWindowCaptureFilterDecisionSpecRow] = &[
+    MacWindowCaptureFilterDecisionSpecRow {
+        when: |f| {
+            f.window_on_screen
+                && f.display_available
+                && f.window_within_display
+                && f.display_awake
+        },
+        op: MacWindowCaptureFilterMode::DisplayIncludingWindow,
+    },
+    MacWindowCaptureFilterDecisionSpecRow {
+        when: |_| true,
+        op: MacWindowCaptureFilterMode::DesktopIndependentWindow,
+    },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MacWindowCaptureFilterFacts {
+    pub window_on_screen: bool,
+    pub display_available: bool,
+    pub window_within_display: bool,
+    pub display_awake: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub enum MacWindowCaptureFilterMode {
+    DisplayIncludingWindow = 1,
+    DesktopIndependentWindow = 2,
+}
+
+/// Resolves whether macOS window capture uses display-including isolation (avoiding
+/// desktopIndependentWindow vibrancy flicker) or desktopIndependentWindow fallback.
+#[no_mangle]
+pub extern "C" fn zterm_window_capture_filter_mode(
+    window_on_screen: bool,
+    display_available: bool,
+    window_within_display: bool,
+    display_awake: bool,
+) -> MacWindowCaptureFilterMode {
+    resolve_mac_window_capture_filter(MacWindowCaptureFilterFacts {
+        window_on_screen,
+        display_available,
+        window_within_display,
+        display_awake,
+    })
+}
+
+pub fn resolve_mac_window_capture_filter(
+    facts: MacWindowCaptureFilterFacts,
+) -> MacWindowCaptureFilterMode {
+    resolve_window_filter_with(MAC_WINDOW_CAPTURE_FILTER_DECISION_SPEC, facts)
+        .expect("window filter policy ends with an unconditional fallback")
+}
+
+fn resolve_window_filter_with(
+    rules: &[MacWindowCaptureFilterDecisionSpecRow],
+    facts: MacWindowCaptureFilterFacts,
+) -> Result<MacWindowCaptureFilterMode, &'static str> {
+    appsdk_table_engine::decide(
+        rules,
+        appsdk_table_engine::Mode::Ordered,
+        |row| (row.when)(&facts),
+        |row| Ok(row.op),
+    )
+    .map(|plan| plan[0])
 }
 
 pub const REMOTE_ACTIVITY_WAKE_COOLDOWN_MS: u64 = 2000;
@@ -298,6 +533,19 @@ pub fn capture_display_bounds(_display_id: u32) -> Option<(f64, f64, f64, f64)> 
     None
 }
 
+pub fn list_attached_display_bounds() -> Vec<VirtualDisplayBounds> {
+    #[cfg(target_os = "windows")]
+    {
+        windows::list_attached_display_bounds()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        capture_display_bounds(0)
+            .map(|(x, y, width, height)| vec![VirtualDisplayBounds { x, y, width, height }])
+            .unwrap_or_default()
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub fn list_window_targets_json() -> String {
     unsafe {
@@ -356,9 +604,9 @@ pub struct LatestFrameSlot {
 }
 
 impl LatestFrameSlot {
-    // 18-frame (~600ms at 30fps) smoothing buffer so pacing a 4K IDR keyframe
-    // never triggers false queue-overflow -> forced-IDR stutter spirals.
-    const MAX_QUEUED_FRAMES: usize = 18;
+    // 16-frame buffer absorbs paced WAN/Relay IDR bursts (~300-500ms at 24-30fps)
+    // without falsely overflowing into awaiting_keyframe while keeping host latency bounded.
+    const MAX_QUEUED_FRAMES: usize = 16;
 
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
@@ -468,6 +716,13 @@ impl LatestFrameSlot {
 
     pub fn dropped_count(&self) -> u64 {
         self.dropped_frames.load(Ordering::Relaxed)
+    }
+
+    pub fn has_pending_keyframe(&self) -> bool {
+        self.inner
+            .lock()
+            .map(|guard| guard.queue.iter().any(|frame| frame.is_keyframe))
+            .unwrap_or(false)
     }
 }
 
@@ -579,7 +834,7 @@ type AtlasRule = (bool, bool, [u32; 2]);
 const ATLAS_QUALITY: &[AtlasRule] = &[
     (false, false, [u32::MAX, 1]),
     (false, true, [u32::MAX, 1]),
-    (true, false, [3, 2]),
+    (true, false, [3, 1]),
     (true, true, [u32::MAX, 1]),
 ];
 
@@ -598,7 +853,7 @@ fn atlas_quality(rules: &[AtlasRule], tiles: &[[u32; 6]], window: u32, weak: boo
 fn atlas_quality_preserves_source_geometry_and_follows_focus() {
     let tiles = [[9, 11, 0, 0, 801, 1199], [9, 12, 802, 0, 1280, 720]];
     let full = [u32::MAX, 1];
-    let background = [3, 2];
+    let background = [3, 1];
     assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 11, false).unwrap(), vec![full, full]);
     assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 11, true).unwrap(), vec![full, background]);
     assert_eq!(atlas_quality(ATLAS_QUALITY, &tiles, 12, true).unwrap(), vec![background, full]);
@@ -630,6 +885,7 @@ extern "C" {
         crop_h: f64,
         shows_cursor: bool,
         on_audio: Option<AudioCb>,
+        audio_enabled: bool,
         atlas: *const u32,
         tile_count: u32,
     ) -> *mut c_void;
@@ -642,7 +898,13 @@ extern "C" {
         shows_cursor: bool,
     );
 
+    fn zterm_vt_update_sampling_scale(handle: *mut c_void, scale_pct: u32);
+    fn zterm_vt_set_game_mode(handle: *mut c_void, game_mode: bool);
+
+    fn zterm_vt_set_audio_capture_enabled(handle: *mut c_void, enabled: bool);
+
     fn zterm_vt_force_keyframe(handle: *mut c_void);
+    fn zterm_vt_request_recovery_keyframe(handle: *mut c_void, recovery_bitrate_bps: u32);
     fn zterm_vt_set_atlas_focus(
         handle: *mut c_void, window: u32, quality: *const u32, count: u32,
     ) -> bool;
@@ -651,8 +913,23 @@ extern "C" {
     );
     fn zterm_vt_refresh_capture(handle: *mut c_void);
     fn zterm_vt_switch_target(handle: *mut c_void, target_pid: i32, target_window_id: u32);
+    fn zterm_vt_switch_display(handle: *mut c_void, target_display_id: u32, width: u32, height: u32);
     fn zterm_vt_wait_for_startup(handle: *mut c_void, timeout_milliseconds: u32) -> bool;
     fn zterm_vt_stop(handle: *mut c_void);
+}
+
+const ENCODER_WEDGE_TIMEOUT_MS: u64 = 5_000;
+
+fn unix_now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(1)
+        .max(1)
+}
+
+fn is_pending_keyframe_wedged(pending_since_ms: u64, now_ms: u64) -> bool {
+    pending_since_ms > 0 && now_ms.saturating_sub(pending_since_ms) >= ENCODER_WEDGE_TIMEOUT_MS
 }
 
 struct CallbackState {
@@ -661,6 +938,8 @@ struct CallbackState {
     last_keyframe: Mutex<Option<EncodedFrame>>,
     last_error: Mutex<Option<String>>,
     on_audio: Option<AudioPcmCallback>,
+    last_encoded_frame_ms: AtomicU64,
+    pending_keyframe_since_ms: AtomicU64,
 }
 
 extern "C" fn on_audio_trampoline(ctx: *mut c_void, ptr: *const i16, len: usize, sample_rate: u32) {
@@ -671,6 +950,131 @@ extern "C" fn on_audio_trampoline(ctx: *mut c_void, ptr: *const i16, len: usize,
     if let Some(cb) = &state.on_audio {
         let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
         cb(slice, sample_rate);
+    }
+}
+
+fn publish_encoded_frame(state: &CallbackState, frame: EncodedFrame) {
+    let is_keyframe = frame.is_keyframe;
+    let mut cached = state.last_keyframe.lock().unwrap();
+    if state.slot.while_open(|| ()).is_none() {
+        return;
+    }
+    state.last_encoded_frame_ms.store(unix_now_ms(), Ordering::Release);
+    state.pending_keyframe_since_ms.store(0, Ordering::Release);
+    if is_keyframe {
+        *cached = Some(frame.clone());
+    }
+    let subs = state.subscribers.lock().unwrap();
+    if subs.is_empty() {
+        state.slot.push(frame);
+    } else {
+        for sub in subs.iter() {
+            sub.push(frame.clone());
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn zterm_vt_frame_buf_alloc(capacity: usize, out_ptr: *mut *mut u8) -> *mut c_void {
+    if capacity == 0 || out_ptr.is_null() {
+        return std::ptr::null_mut();
+    }
+    let mut buf = Box::new(BytesMut::with_capacity(capacity));
+    let ptr = buf.as_mut_ptr();
+    unsafe {
+        *out_ptr = ptr;
+    }
+    Box::into_raw(buf).cast::<c_void>()
+}
+
+#[no_mangle]
+pub extern "C" fn zterm_vt_frame_buf_abort(buf_handle: *mut c_void) {
+    if buf_handle.is_null() {
+        return;
+    }
+    unsafe {
+        drop(Box::from_raw(buf_handle.cast::<BytesMut>()));
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn zterm_vt_frame_buf_commit(
+    ctx: *mut c_void,
+    buf_handle: *mut c_void,
+    len: usize,
+    pts_us: i64,
+    is_keyframe: bool,
+    width: u32,
+    height: u32,
+) {
+    if buf_handle.is_null() {
+        return;
+    }
+    let mut buf = unsafe { Box::from_raw(buf_handle.cast::<BytesMut>()) };
+    if ctx.is_null() || len == 0 || len > buf.capacity() {
+        return;
+    }
+    unsafe {
+        buf.set_len(len);
+    }
+    let frame = EncodedFrame {
+        data: buf.freeze(),
+        pts_us,
+        is_keyframe,
+        width,
+        height,
+    };
+    let state = unsafe { &*(ctx as *const CallbackState) };
+    publish_encoded_frame(state, frame);
+}
+
+#[cfg(test)]
+mod frame_buf_ffi_tests {
+    use super::*;
+
+    #[test]
+    fn frame_buf_ffi_transfers_ownership_without_copy_and_shares_on_clone() {
+        let slot1 = LatestFrameSlot::new();
+        let slot2 = LatestFrameSlot::new();
+        let state = CallbackState {
+            slot: Arc::clone(&slot1),
+            subscribers: Arc::new(Mutex::new(vec![Arc::clone(&slot1), Arc::clone(&slot2)])),
+            last_keyframe: Mutex::new(None),
+            last_error: Mutex::new(None),
+            on_audio: None,
+            last_encoded_frame_ms: AtomicU64::new(0),
+            pending_keyframe_since_ms: AtomicU64::new(0),
+        };
+        let payload = b"\x00\x00\x00\x01\x65hello-zero-copy";
+        let mut write_ptr: *mut u8 = std::ptr::null_mut();
+        let handle = zterm_vt_frame_buf_alloc(payload.len() + 8, &mut write_ptr);
+        assert!(!handle.is_null());
+        assert!(!write_ptr.is_null());
+        let expected_ptr = write_ptr as usize;
+        unsafe {
+            std::ptr::copy_nonoverlapping(payload.as_ptr(), write_ptr, payload.len());
+        }
+        zterm_vt_frame_buf_commit(
+            (&state as *const CallbackState).cast_mut().cast::<c_void>(),
+            handle,
+            payload.len(),
+            123_456,
+            true,
+            1920,
+            1080,
+        );
+        let f1 = slot1.take_blocking(|| panic!("expected frame")).unwrap();
+        let f2 = slot2.take_blocking(|| panic!("expected frame")).unwrap();
+        assert_eq!(f1.data.as_ptr() as usize, expected_ptr);
+        assert_eq!(f2.data.as_ptr() as usize, expected_ptr);
+        assert_eq!(&f1.data[..], payload);
+        assert_eq!(state.last_keyframe.lock().unwrap().as_ref().unwrap().data.as_ptr() as usize, expected_ptr);
+
+        // Abort path safely drops without publishing.
+        let abort_handle = zterm_vt_frame_buf_alloc(16, &mut write_ptr);
+        assert!(!abort_handle.is_null());
+        zterm_vt_frame_buf_abort(abort_handle);
+        assert!(zterm_vt_frame_buf_alloc(0, &mut write_ptr).is_null());
     }
 }
 
@@ -695,19 +1099,7 @@ extern "C" fn on_nalu_trampoline(
         width,
         height,
     };
-    let mut cached = state.last_keyframe.lock().unwrap();
-    if state.slot.while_open(|| ()).is_none() { return; }
-    if is_keyframe {
-        *cached = Some(frame.clone());
-    }
-    let subs = state.subscribers.lock().unwrap();
-    if subs.is_empty() {
-        state.slot.push(frame);
-    } else {
-        for sub in subs.iter() {
-            sub.push(frame.clone());
-        }
-    }
+    publish_encoded_frame(state, frame);
 }
 
 extern "C" fn on_error_trampoline(ctx: *mut c_void, err: *const c_char, source_stopped: bool) {
@@ -733,9 +1125,14 @@ pub struct CaptureVtSession {
     atlas_budget: Mutex<atlas_budget::AtlasBudget>,
     handle: *mut c_void,
     state: Box<CallbackState>,
-    canvas_budget: (u32, u32),
+    canvas_budget: Mutex<(u32, u32)>,
+    crop_rect: Mutex<(f64, f64, f64, f64)>,
     canvas: Mutex<(u32, u32)>,
     encoding_params: Mutex<(u32, u32, u32, bool)>,
+    lan_subscribers: AtomicUsize,
+    applied_bitrate_bps: AtomicU32,
+    applied_fps: AtomicU32,
+    applied_sampling_scale_pct: AtomicU32,
 }
 
 unsafe impl Send for CaptureVtSession {}
@@ -762,6 +1159,14 @@ impl CaptureVtSession {
         self.tiles == tiles
     }
 
+    pub fn tiles(&self) -> &[[u32; 6]] {
+        &self.tiles
+    }
+
+    pub fn covers_same_windows(&self, tiles: &[[u32; 6]]) -> bool {
+        covers_same_window_set(&self.tiles, tiles)
+    }
+
     pub fn set_atlas_focus(&self, window_id: u32, weak_network: bool) -> bool {
         let Ok(plan) = atlas_quality(ATLAS_QUALITY, &self.tiles, window_id, weak_network) else {
             return false;
@@ -785,6 +1190,8 @@ impl CaptureVtSession {
             last_keyframe: Mutex::new(None),
             last_error: Mutex::new(None),
             on_audio: cfg.on_audio,
+            last_encoded_frame_ms: AtomicU64::new(0),
+            pending_keyframe_since_ms: AtomicU64::new(0),
         });
         let ctx_ptr = (&*state as *const CallbackState) as *mut c_void;
         let handle = unsafe {
@@ -807,6 +1214,7 @@ impl CaptureVtSession {
                 cfg.crop_h,
                 cfg.shows_cursor,
                 if has_audio { Some(on_audio_trampoline) } else { None },
+                cfg.audio_enabled && has_audio,
                 tiles.as_ptr().cast(),
                 tiles.len() as u32,
             )
@@ -814,13 +1222,19 @@ impl CaptureVtSession {
         if handle.is_null() {
             anyhow::bail!("zterm_vt_start returned null handle");
         }
+        if cfg.game_mode {
+            unsafe {
+                zterm_vt_set_game_mode(handle, true);
+            }
+        }
         Ok((
             Self {
                 tiles: tiles.to_vec(),
                 atlas_budget: Mutex::new(atlas_budget::AtlasBudget::new(cfg.bitrate_bps, cfg.fps)),
                 handle,
                 state,
-                canvas_budget: budget,
+                canvas_budget: Mutex::new(budget),
+                crop_rect: Mutex::new((cfg.crop_x, cfg.crop_y, cfg.crop_w, cfg.crop_h)),
                 canvas: Mutex::new((cfg.width & !1, cfg.height & !1)),
                 encoding_params: Mutex::new((
                     cfg.bitrate_bps,
@@ -828,6 +1242,10 @@ impl CaptureVtSession {
                     cfg.keyframe_interval_sec,
                     cfg.shows_cursor,
                 )),
+                lan_subscribers: AtomicUsize::new(0),
+                applied_bitrate_bps: AtomicU32::new(cfg.bitrate_bps),
+                applied_fps: AtomicU32::new(cfg.fps),
+                applied_sampling_scale_pct: AtomicU32::new(100),
             },
             slot,
         ))
@@ -858,18 +1276,76 @@ impl CaptureVtSession {
         }
     }
 
-    pub fn set_atlas_primary(&self, window: u32, exclusive: bool) {
-        self.update_atlas(|state| state.primary(window, exclusive));
+    pub fn set_atlas_primary(&self, window: u32, exclusive: bool, path_constrained: bool) {
+        self.update_atlas(|state| state.primary(window, exclusive, path_constrained));
+    }
+
+    pub fn inc_lan_subscribers(&self) -> usize {
+        self.lan_subscribers.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    pub fn dec_lan_subscribers(&self) -> usize {
+        let mut cur = self.lan_subscribers.load(Ordering::Acquire);
+        loop {
+            if cur == 0 {
+                return 0;
+            }
+            match self.lan_subscribers.compare_exchange_weak(
+                cur,
+                cur - 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return cur - 1,
+                Err(actual) => cur = actual,
+            }
+        }
+    }
+
+    pub fn lan_subscriber_count(&self) -> usize {
+        self.lan_subscribers.load(Ordering::Acquire)
+    }
+
+    pub fn set_lan_subscribers(&self, count: usize) {
+        self.lan_subscribers.store(count, Ordering::Release);
+    }
+
+    pub fn supports_live_bitrate_reconfigure(&self) -> bool {
+        true
+    }
+
+    pub fn applied_encoding(&self) -> (u32, u32, u32) {
+        (
+            self.applied_bitrate_bps.load(Ordering::Acquire),
+            self.applied_fps.load(Ordering::Acquire),
+            self.applied_sampling_scale_pct.load(Ordering::Acquire),
+        )
     }
 
     pub fn update_encoding(&self, bitrate_bps: u32, fps: u32, keyframe_interval_sec: u32, shows_cursor: bool) {
         if let Ok(mut params) = self.encoding_params.lock() {
             *params = (bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
         }
+        self.applied_bitrate_bps.store(bitrate_bps, Ordering::Release);
+        self.applied_fps.store(fps, Ordering::Release);
         unsafe {
             zterm_vt_update(self.handle, bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
         }
         self.update_atlas(|state| state.rate(bitrate_bps, bitrate_bps, fps));
+    }
+
+    pub fn update_encoding_profile(
+        &self,
+        bitrate_bps: u32,
+        fps: u32,
+        keyframe_interval_sec: u32,
+        shows_cursor: bool,
+        game_mode: bool,
+    ) {
+        unsafe {
+            zterm_vt_set_game_mode(self.handle, game_mode);
+        }
+        self.update_encoding(bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
     }
 
     pub fn max_bitrate_bps(&self) -> u32 {
@@ -892,11 +1368,13 @@ impl CaptureVtSession {
             .lock()
             .map(|p| *p)
             .unwrap_or((8_000_000, 30, 6, true));
-        let clamped = target_bitrate_bps.clamp(400_000, max_bps.max(400_000));
+        let clamped = target_bitrate_bps.clamp(400_000, max_bps.max(target_bitrate_bps).min(80_000_000));
+        self.applied_bitrate_bps.store(clamped, Ordering::Release);
+        self.applied_fps.store(fps, Ordering::Release);
         unsafe {
             zterm_vt_update(self.handle, clamped, fps, kf, shows_cursor);
         }
-        self.update_atlas(|state| state.rate(clamped, max_bps, fps));
+        self.update_atlas(|state| state.rate(clamped, max_bps.max(clamped), fps));
     }
 
     pub fn apply_congestion_encoding(&self, target_bitrate_bps: u32, target_fps: u32) {
@@ -905,17 +1383,63 @@ impl CaptureVtSession {
             .lock()
             .map(|p| *p)
             .unwrap_or((8_000_000, 30, 6, true));
-        let clamped_bps = target_bitrate_bps.clamp(400_000, max_bps.max(400_000));
-        let clamped_fps = target_fps.clamp(5, max_fps.max(5));
+        let clamped_bps = target_bitrate_bps.clamp(400_000, max_bps.max(target_bitrate_bps).min(80_000_000));
+        let fps_floor = max_fps.clamp(5, 10);
+        let clamped_fps = target_fps.clamp(fps_floor, max_fps.max(target_fps).min(144));
+        self.applied_bitrate_bps.store(clamped_bps, Ordering::Release);
+        self.applied_fps.store(clamped_fps, Ordering::Release);
         unsafe {
             zterm_vt_update(self.handle, clamped_bps, clamped_fps, kf, shows_cursor);
         }
-        self.update_atlas(|state| state.rate(clamped_bps, max_bps, clamped_fps));
+        self.update_atlas(|state| state.rate(clamped_bps, max_bps.max(clamped_bps), clamped_fps));
+    }
+
+    pub fn apply_congestion_encoding_with_scale(
+        &self,
+        target_bitrate_bps: u32,
+        target_fps: u32,
+        sampling_scale_pct: u32,
+    ) {
+        let next_scale = sampling_scale_pct.clamp(50, 100);
+        self.applied_sampling_scale_pct.store(next_scale, Ordering::Release);
+        unsafe {
+            zterm_vt_update_sampling_scale(self.handle, next_scale);
+        }
+        self.apply_congestion_encoding(target_bitrate_bps, target_fps);
+    }
+
+    fn mark_keyframe_requested(&self) {
+        let _ = self.state.pending_keyframe_since_ms.compare_exchange(
+            0,
+            unix_now_ms(),
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+    }
+
+    /// Returns true when a keyframe request has received zero encoded NALUs for at least 5 seconds.
+    pub fn is_encoder_wedged(&self) -> bool {
+        let pending_since = self.state.pending_keyframe_since_ms.load(Ordering::Acquire);
+        is_pending_keyframe_wedged(pending_since, unix_now_ms())
     }
 
     pub fn force_keyframe(&self) {
+        self.mark_keyframe_requested();
         unsafe {
             zterm_vt_force_keyframe(self.handle);
+        }
+    }
+
+    pub fn force_recovery_keyframe(&self, recovery_bitrate_bps: u32) {
+        self.mark_keyframe_requested();
+        unsafe {
+            zterm_vt_request_recovery_keyframe(self.handle, recovery_bitrate_bps);
+        }
+    }
+
+    pub fn set_audio_capture_enabled(&self, enabled: bool) {
+        unsafe {
+            zterm_vt_set_audio_capture_enabled(self.handle, enabled);
         }
     }
 
@@ -931,12 +1455,47 @@ impl CaptureVtSession {
         }
     }
 
+    pub fn switch_display(&self, display_id: u32, width: u32, height: u32) {
+        let next = ((width & !1).clamp(320, 3840), (height & !1).clamp(240, 2160));
+        *self.canvas_budget.lock().unwrap() = next;
+        *self.canvas.lock().unwrap() = next;
+        *self.crop_rect.lock().unwrap() = (0.0, 0.0, 0.0, 0.0);
+        unsafe {
+            zterm_vt_switch_display(self.handle, display_id, next.0, next.1);
+        }
+    }
+
     pub fn set_source_rect(&self, x: f64, y: f64, w: f64, h: f64) {
+        *self.crop_rect.lock().unwrap() = (x, y, w, h);
+        let budget = *self.canvas_budget.lock().unwrap();
         let mut canvas = self.canvas.lock().unwrap();
-        *canvas = fit_canvas(self.canvas_budget, w, h);
+        *canvas = fit_canvas(budget, w, h);
         unsafe {
             zterm_vt_set_source_rect(self.handle, x, y, w, h, canvas.0, canvas.1);
         }
+    }
+
+    pub fn update_capture_dimensions(&self, width: u32, height: u32) -> bool {
+        if !self.tiles.is_empty() {
+            return false;
+        }
+        let target_budget = ((width & !1).clamp(320, 3840), (height & !1).clamp(240, 2160));
+        *self.canvas_budget.lock().unwrap() = target_budget;
+        let (cx, cy, cw, ch) = *self.crop_rect.lock().unwrap();
+        let next_canvas = if cw > 0.0 && ch > 0.0 {
+            fit_canvas(target_budget, cw, ch)
+        } else {
+            target_budget
+        };
+        let mut canvas = self.canvas.lock().unwrap();
+        if *canvas == next_canvas {
+            return false;
+        }
+        *canvas = next_canvas;
+        unsafe {
+            zterm_vt_set_source_rect(self.handle, cx, cy, cw, ch, next_canvas.0, next_canvas.1);
+        }
+        true
     }
 
     pub fn replay_last_keyframe_to(&self, sub: &Arc<LatestFrameSlot>) {
@@ -944,6 +1503,15 @@ impl CaptureVtSession {
             sub.push(kf);
         }
         self.force_keyframe();
+    }
+
+    pub fn push_cached_keyframe_or_force(&self, sub: &Arc<LatestFrameSlot>) {
+        let cached = self.state.last_keyframe.lock().unwrap().clone();
+        if let Some(kf) = cached {
+            sub.push(kf);
+        } else {
+            self.force_keyframe();
+        }
     }
 
     pub fn subscribe(&self) -> Arc<LatestFrameSlot> {
@@ -995,6 +1563,8 @@ fn stopped_secondary_invalidates_cached_idr_and_late_frames() {
         last_keyframe: Mutex::new(None),
         last_error: Mutex::new(None),
         on_audio: None,
+        last_encoded_frame_ms: AtomicU64::new(0),
+        pending_keyframe_since_ms: AtomicU64::new(0),
     });
     let ctx = (&*state as *const CallbackState) as *mut c_void;
     let frame = [1u8, 2, 3];
@@ -1009,6 +1579,48 @@ fn stopped_secondary_invalidates_cached_idr_and_late_frames() {
     assert!(subscriber.take_blocking(|| unreachable!()).is_none());
     assert!(state.slot.while_open(|| panic!("replayed dead capture")).is_none());
 }
+
+#[test]
+fn nalu_delivery_clears_wedged_pending_keyframe_timestamp() {
+    let subscriber = LatestFrameSlot::new();
+    let now_ms = unix_now_ms();
+    let state = Box::new(CallbackState {
+        slot: LatestFrameSlot::new(),
+        subscribers: Arc::new(Mutex::new(vec![Arc::clone(&subscriber)])),
+        last_keyframe: Mutex::new(None),
+        last_error: Mutex::new(None),
+        on_audio: None,
+        last_encoded_frame_ms: AtomicU64::new(0),
+        pending_keyframe_since_ms: AtomicU64::new(now_ms.saturating_sub(6_000)),
+    });
+    assert!(is_pending_keyframe_wedged(
+        state.pending_keyframe_since_ms.load(Ordering::Acquire),
+        now_ms,
+    ));
+    assert!(!is_pending_keyframe_wedged(now_ms.saturating_sub(1_000), now_ms));
+
+    let ctx = (&*state as *const CallbackState) as *mut c_void;
+    let frame = [1u8, 2, 3];
+    on_nalu_trampoline(ctx, frame.as_ptr(), frame.len(), 200, false, 64, 64);
+
+    assert_eq!(state.pending_keyframe_since_ms.load(Ordering::Acquire), 0);
+    assert!(state.last_encoded_frame_ms.load(Ordering::Acquire) > 0);
+    assert!(!is_pending_keyframe_wedged(
+        state.pending_keyframe_since_ms.load(Ordering::Acquire),
+        unix_now_ms(),
+    ));
+}
+}
+
+pub(crate) fn covers_same_window_set(current: &[[u32; 6]], requested: &[[u32; 6]]) -> bool {
+    if current.len() != requested.len() {
+        return false;
+    }
+    let mut current_keys: Vec<(u32, u32)> = current.iter().map(|t| (t[0], t[1])).collect();
+    let mut requested_keys: Vec<(u32, u32)> = requested.iter().map(|t| (t[0], t[1])).collect();
+    current_keys.sort_unstable();
+    requested_keys.sort_unstable();
+    current_keys == requested_keys
 }
 
 #[cfg(target_os = "macos")]
@@ -1026,6 +1638,17 @@ mod tests {
         assert_eq!(fit_canvas(budget, 1280., 800.), (1728, 1080));
         assert_eq!(fit_canvas(budget, 1920., 1080.), budget);
         assert_eq!(fit_canvas(budget, 0., 0.), budget);
+    }
+
+    #[test]
+    fn covers_same_window_set_matches_regardless_of_geometry_or_order() {
+        let existing = [[10, 100, 0, 0, 600, 800], [20, 200, 600, 0, 600, 800]];
+        let reordered_resized = [[20, 200, 0, 0, 500, 700], [10, 100, 500, 0, 500, 700]];
+        let different_window = [[10, 100, 0, 0, 600, 800], [20, 201, 600, 0, 600, 800]];
+        let subset = [[10, 100, 0, 0, 600, 800]];
+        assert!(covers_same_window_set(&existing, &reordered_resized));
+        assert!(!covers_same_window_set(&existing, &different_window));
+        assert!(!covers_same_window_set(&existing, &subset));
     }
 
     #[test]
@@ -1121,6 +1744,67 @@ mod tests {
     }
 
     #[test]
+    fn mac_window_capture_filter_policy_requires_on_screen_contained_awake_display() {
+        assert_eq!(
+            resolve_mac_window_capture_filter(MacWindowCaptureFilterFacts {
+                window_on_screen: true,
+                display_available: true,
+                window_within_display: true,
+                display_awake: true,
+            }),
+            MacWindowCaptureFilterMode::DisplayIncludingWindow
+        );
+        assert_eq!(
+            zterm_window_capture_filter_mode(true, true, true, true),
+            MacWindowCaptureFilterMode::DisplayIncludingWindow
+        );
+        for (facts, label) in [
+            (
+                MacWindowCaptureFilterFacts {
+                    window_on_screen: false,
+                    display_available: true,
+                    window_within_display: true,
+                    display_awake: true,
+                },
+                "off-screen window",
+            ),
+            (
+                MacWindowCaptureFilterFacts {
+                    window_on_screen: true,
+                    display_available: false,
+                    window_within_display: true,
+                    display_awake: true,
+                },
+                "missing display",
+            ),
+            (
+                MacWindowCaptureFilterFacts {
+                    window_on_screen: true,
+                    display_available: true,
+                    window_within_display: false,
+                    display_awake: true,
+                },
+                "window spans outside display",
+            ),
+            (
+                MacWindowCaptureFilterFacts {
+                    window_on_screen: true,
+                    display_available: true,
+                    window_within_display: true,
+                    display_awake: false,
+                },
+                "asleep display",
+            ),
+        ] {
+            assert_eq!(
+                resolve_mac_window_capture_filter(facts),
+                MacWindowCaptureFilterMode::DesktopIndependentWindow,
+                "expected fallback for {label}"
+            );
+        }
+    }
+
+    #[test]
     fn remote_activity_wake_cooldown_throttles_bursts() {
         let atom = AtomicU64::new(0);
         assert!(should_emit_throttled_wake(&atom, 10_000, 2000));
@@ -1173,6 +1857,8 @@ mod tests {
             crop_w: 0.0,
             crop_h: 0.0,
             shows_cursor: false,
+            game_mode: false,
+            audio_enabled: false,
             on_audio: None,
         })
         .unwrap();
@@ -1292,5 +1978,58 @@ mod tests {
         let sample_body = extract_swift_func_body(swift, "func stream(_ stream: SCStream, didOutputSampleBuffer");
         assert_no_vt_calls_while_holding_lock("didOutputSampleBuffer", sample_body)
             .expect("capture_vt.swift didOutputSampleBuffer must unlock self.lock before VTCompressionSessionEncodeFrame");
+    }
+
+    #[test]
+    fn latest_frame_slot_absorbs_10_frame_burst_without_overflow_and_gates_on_overflow() {
+        let slot = LatestFrameSlot::new();
+        let make = |kf: bool, pts: i64| EncodedFrame {
+            data: Bytes::from_static(b"nal"),
+            pts_us: pts,
+            is_keyframe: kf,
+            width: 1920,
+            height: 1080,
+        };
+        slot.push(make(true, 0));
+        for i in 1..LatestFrameSlot::MAX_QUEUED_FRAMES as i64 {
+            slot.push(make(false, i * 33_000));
+        }
+        assert_eq!(slot.dropped_count(), 0);
+        for i in (LatestFrameSlot::MAX_QUEUED_FRAMES as i64)..20 {
+            slot.push(make(false, i * 33_000));
+        }
+        assert!(slot.dropped_count() > 0);
+        let mut requested = 0usize;
+        let first = slot.take_blocking(|| requested += 1).unwrap();
+        assert!(first.is_keyframe, "queued IDR at front must never be evicted on overflow");
+        slot.push(make(true, 999_000));
+        let fresh = slot.take_blocking(|| requested += 1).unwrap();
+        assert!(fresh.is_keyframe);
+        assert_eq!(fresh.pts_us, 999_000);
+        let _ = requested;
+    }
+
+    #[test]
+    fn vt_rate_control_plan_scales_burst_and_qp_without_14mbps_cap() {
+        let (burst_1m, qp_1m) = resolve_vt_rate_control_plan(1_000_000, false, false);
+        assert_eq!(qp_1m, 46);
+        assert!(burst_1m >= 64_000 && burst_1m <= 200_000);
+
+        let (burst_10m, qp_10m) = resolve_vt_rate_control_plan(10_000_000, false, false);
+        assert_eq!(qp_10m, 36);
+        assert!(burst_10m > 400_000 && burst_10m <= 1_000_000);
+
+        let (burst_40m_std, qp_40m_std) = resolve_vt_rate_control_plan(40_000_000, false, false);
+        let (burst_40m_game, qp_40m_game) = resolve_vt_rate_control_plan(40_000_000, false, true);
+        assert_eq!(qp_40m_std, 30);
+        assert_eq!(qp_40m_game, 30);
+        assert!(burst_40m_std > 1_500_000);
+        assert!(burst_40m_game > burst_40m_std);
+
+        let (burst_80m, qp_80m) = resolve_vt_rate_control_plan(80_000_000, false, true);
+        let (burst_80m_atlas, _) = resolve_vt_rate_control_plan(80_000_000, true, true);
+        assert_eq!(qp_80m, 30);
+        assert_eq!(burst_80m, 4_000_000);
+        assert_eq!(burst_80m_atlas, 4_500_000);
     }
 }

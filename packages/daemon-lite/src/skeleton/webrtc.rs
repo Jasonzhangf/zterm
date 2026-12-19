@@ -1,6 +1,7 @@
 use crate::operators::delivery::DeliveryManager;
 use crate::operators::media_bridge::{is_media_message, is_target_lane_media_reply, MediaBridge};
 use crate::skeleton::protocol::{MuxConnectionState, OutboundFrame};
+use crate::skeleton::relay::RelaySignalPayload;
 use crate::operators::pty::PtyManager;
 use crate::operators::remote_window_catalog::RemoteWindowCatalog;
 use crate::operators::transfer::TransferManager;
@@ -31,7 +32,7 @@ pub struct WebRtcPeerManager {
     catalog: Arc<RemoteWindowCatalog>,
     transfer: Arc<TransferManager>,
     delivery: Arc<DeliveryManager>,
-    signal_out_tx: mpsc::Sender<(String, Value)>,
+    signal_out_tx: mpsc::Sender<(String, RelaySignalPayload)>,
 }
 
 impl WebRtcPeerManager {
@@ -43,7 +44,7 @@ impl WebRtcPeerManager {
         catalog: Arc<RemoteWindowCatalog>,
         transfer: Arc<TransferManager>,
         delivery: Arc<DeliveryManager>,
-        signal_out_tx: mpsc::Sender<(String, Value)>,
+        signal_out_tx: mpsc::Sender<(String, RelaySignalPayload)>,
     ) -> Self {
         Self {
             peers: HashMap::new(),
@@ -118,7 +119,7 @@ impl WebRtcPeerManager {
                 let _ = signal_out_tx
                     .send((
                         peer_id,
-                        json!({ "type": "rtc-error", "payload": { "message": err.to_string() } }),
+                        RelaySignalPayload::Value(json!({ "type": "rtc-error", "payload": { "message": err.to_string() } })),
                     ))
                     .await;
             }
@@ -286,7 +287,7 @@ async fn run_peer_loop(
     transfer: Arc<TransferManager>,
     delivery: Arc<DeliveryManager>,
     mut cmd_rx: mpsc::Receiver<PeerSignalCmd>,
-    signal_out_tx: mpsc::Sender<(String, Value)>,
+    signal_out_tx: mpsc::Sender<(String, RelaySignalPayload)>,
 ) -> Result<()> {
     let local_ips = discover_local_ipv4s();
     let mut sockets = Vec::new();
@@ -392,7 +393,8 @@ async fn run_peer_loop(
                     Event::ChannelData(data) => {
                         if let Ok(text) = std::str::from_utf8(&data.data) {
                             let mut handled_by_media = false;
-                            if let Ok(parsed) = serde_json::from_str::<Value>(text) {
+                            let parsed_opt = serde_json::from_str::<Value>(text).ok();
+                            if let Some(ref parsed) = parsed_opt {
                                 let outer_type = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("");
                                 if outer_type == "mux-channel-message" || outer_type == "mux-target-message" {
                                     let ch_id = parsed
@@ -410,7 +412,7 @@ async fn run_peer_loop(
                                                 .unwrap_or("")
                                                 .to_string();
                                             if let Err(wrapped) = catalogs.submit(&mux, &catalog, &req_id, ch_id.clone()) {
-                                                send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame { bulk: false, text: wrapped.to_string() }]);
+                                                send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame::new(false, wrapped.to_string())]);
                                             }
                                             handled_by_media = true;
                                         } else if DeliveryManager::is_delivery_message(inner_type) {
@@ -451,8 +453,10 @@ async fn run_peer_loop(
                                 }
                             }
                             if !handled_by_media {
-                                let replies = mux.handle_text(text);
-                                send_mux_frames(&mut rtc, control_cid, bulk_cid, replies);
+                                if let Some(ref parsed) = parsed_opt {
+                                    let replies = mux.handle_value(parsed);
+                                    send_mux_frames(&mut rtc, control_cid, bulk_cid, replies);
+                                }
                             }
                         } else if !data.data.is_empty() {
                             let replies = transfer.handle_ws_binary_chunk(
@@ -484,7 +488,7 @@ async fn run_peer_loop(
 
         tokio::select! {
             wrapped = catalogs.reply() => {
-                send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame { bulk: false, text: wrapped.to_string() }]);
+                send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame::new(false, wrapped.to_string())]);
             }
             _ = tokio::time::sleep(sleep_dur) => {
                 let _ = rtc.handle_input(Input::Timeout(Instant::now()));
@@ -519,7 +523,7 @@ async fn run_peer_loop(
                         "payload": { "message": media_reply }
                     })
                 };
-                send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame { bulk: false, text: wrapped.to_string() }]);
+                send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame::new(false, wrapped.to_string())]);
             }
             Some((destination, source, packet)) = pkt_rx.recv() => {
                 if let Ok(contents) = packet.as_slice().try_into() {
@@ -557,26 +561,26 @@ async fn run_peer_loop(
                                             Ok(answer) => {
                                                 let _ = signal_out_tx.send((
                                                     peer_id.clone(),
-                                                    json!({
+                                                    RelaySignalPayload::Value(json!({
                                                         "type": "rtc-answer",
                                                         "payload": {
                                                             "type": "answer",
                                                             "sdp": answer.to_sdp_string()
                                                         }
-                                                    }),
+                                                    })),
                                                 )).await;
                                             }
                                             Err(e) => {
                                                 let _ = signal_out_tx.send((
                                                     peer_id.clone(),
-                                                    json!({ "type": "rtc-error", "payload": { "message": e.to_string() } }),
+                                                    RelaySignalPayload::Value(json!({ "type": "rtc-error", "payload": { "message": e.to_string() } })),
                                                 )).await;
                                             }
                                         },
                                         Err(e) => {
                                             let _ = signal_out_tx.send((
                                                 peer_id.clone(),
-                                                json!({ "type": "rtc-error", "payload": { "message": e.to_string() } }),
+                                                RelaySignalPayload::Value(json!({ "type": "rtc-error", "payload": { "message": e.to_string() } })),
                                             )).await;
                                         }
                                     }

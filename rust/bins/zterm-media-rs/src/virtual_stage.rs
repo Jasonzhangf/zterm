@@ -7,18 +7,32 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-#[cfg(target_os = "macos")]
+
+const TOP_MENU_MARGIN: f64 = if cfg!(target_os = "windows") { 0.0 } else { 38.0 };
+const BOTTOM_MARGIN: f64 = 4.0;
+const TILE_GAP: f64 = 8.0;
+const MIN_WINDOW_SIZE: f64 = 120.;
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn visible_windows() -> Result<Vec<(i32, u32)>, &'static str> {
-    zterm_input::list_visible_app_windows(DEFAULT_STAGE_GEOMETRY_COLD_POLICY.min_window_size)
+    zterm_input::list_visible_app_windows(MIN_WINDOW_SIZE)
         .inspect_err(|reason| tracing::error!(reason, "cannot sample desktop windows"))
 }
+
+/// Canonical APP window aspect ratio: 10:12 (width / height).
+pub(crate) const UNIFIED_CELL_ASPECT: f64 = 10.0 / 12.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum StageFontTier {
+    /// 1:1 (default 400x480, largest text on screen)
     XLarge,
+    /// 1.5:1 (default 600x720)
     Large,
+    /// 2:1 (default 800x960)
     Standard,
 }
+
 impl StageFontTier {
     fn spec(self) -> &'static StageFontTierSpec {
         let idx = match self {
@@ -45,11 +59,13 @@ impl StageFontTier {
         }
     }
 }
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) struct StageTierDimensions {
     pub width: f64,
     pub height: f64,
 }
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct StageFontTierConfig {
     pub active_tier: StageFontTier,
@@ -57,6 +73,7 @@ pub(crate) struct StageFontTierConfig {
     pub large: StageTierDimensions,
     pub standard: StageTierDimensions,
 }
+
 impl Default for StageFontTierConfig {
     fn default() -> Self {
         Self {
@@ -67,6 +84,7 @@ impl Default for StageFontTierConfig {
         }
     }
 }
+
 impl StageFontTierConfig {
     pub(crate) fn active_dimensions(&self) -> StageTierDimensions {
         match self.active_tier {
@@ -75,15 +93,15 @@ impl StageFontTierConfig {
             StageFontTier::Standard => self.standard,
         }
     }
+
     fn clamp_dims(dims: StageTierDimensions, fallback: StageTierDimensions) -> StageTierDimensions {
-        let p = &DEFAULT_STAGE_GEOMETRY_COLD_POLICY;
         let w = if dims.width.is_finite() && dims.width > 0.0 {
-            dims.width.clamp(p.min_slot_w, p.max_slot_w).round()
+            dims.width.clamp(240.0, 2400.0).round()
         } else {
             fallback.width
         };
         let h = if dims.height.is_finite() && dims.height > 0.0 {
-            dims.height.clamp(p.min_slot_h, p.max_slot_h).round()
+            dims.height.clamp(288.0, 2880.0).round()
         } else {
             fallback.height
         };
@@ -92,6 +110,7 @@ impl StageFontTierConfig {
             height: h,
         }
     }
+
     pub(crate) fn normalized(self) -> Self {
         let def = Self::default();
         Self {
@@ -101,6 +120,7 @@ impl StageFontTierConfig {
             standard: Self::clamp_dims(self.standard, def.standard),
         }
     }
+
     fn config_path() -> Option<PathBuf> {
         let home = std::env::var_os("HOME")?;
         Some(
@@ -109,6 +129,7 @@ impl StageFontTierConfig {
                 .join("stage-layout-config.json"),
         )
     }
+
     pub(crate) fn load_persisted() -> Self {
         let Some(path) = Self::config_path() else {
             return Self::default();
@@ -120,6 +141,7 @@ impl StageFontTierConfig {
             Err(_) => Self::default(),
         }
     }
+
     pub(crate) fn save_persisted(&self) {
         let Some(path) = Self::config_path() else {
             return;
@@ -132,6 +154,7 @@ impl StageFontTierConfig {
         }
     }
 }
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct DesktopStageLayout {
     pub main_x: f64,
@@ -143,11 +166,13 @@ pub(crate) struct DesktopStageLayout {
     pub cols_per_row: usize,
     pub rows: usize,
 }
+
 impl DesktopStageLayout {
     pub(crate) fn max_capacity(&self) -> usize {
         self.cols_per_row.max(1) * self.rows.max(1)
     }
 }
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct StageSlotRect {
     pub x: f64,
@@ -157,6 +182,7 @@ pub(crate) struct StageSlotRect {
     pub row: usize,
     pub col: usize,
 }
+
 #[derive(Debug, Clone)]
 pub(crate) struct StagedMultiSlot {
     pub anchor: bool,
@@ -169,6 +195,7 @@ pub(crate) struct StagedMultiSlot {
     pub nw: f64,
     pub nh: f64,
 }
+
 #[derive(Debug, Clone)]
 pub(crate) struct MultiStageResult {
     pub union_rect: (f64, f64, f64, f64),
@@ -180,23 +207,49 @@ pub(crate) struct MultiStageResult {
     /// instructing stream_start to omit `tiled_layout` and transmit the whole frame.
     pub is_whole_frame_fallback: bool,
 }
+
 impl MultiStageResult {
     pub(crate) fn to_active_slots(&self) -> Vec<crate::encoder_pool::ActiveStagedSlot> {
-        self.slots.iter().map(|s| crate::encoder_pool::ActiveStagedSlot {
-            anchor: s.anchor, pid: s.pid, window_id: s.window_id, target_id: s.target_id.clone(),
-            x: s.slot.x, y: s.slot.y, w: s.slot.w, h: s.slot.h,
-        }).collect()
+        self.slots
+            .iter()
+            .map(|s| crate::encoder_pool::ActiveStagedSlot {
+                anchor: s.anchor,
+                pid: s.pid,
+                window_id: s.window_id,
+                target_id: s.target_id.clone(),
+                x: s.slot.x,
+                y: s.slot.y,
+                w: s.slot.w,
+                h: s.slot.h,
+            })
+            .collect()
     }
     pub(crate) fn to_tiled_layout(&self) -> Option<zterm_protocol::RemoteWindowTiledLayout> {
         (!self.is_whole_frame_fallback).then(|| zterm_protocol::RemoteWindowTiledLayout {
-            cols: self.cols, rows: self.rows,
-            slots: self.slots.iter().map(|s| zterm_protocol::RemoteWindowTiledSlot {
-                target_id: s.target_id.clone(), pid: s.pid, window_id: s.window_id, nx: s.nx, ny: s.ny, nw: s.nw, nh: s.nh,
-            }).collect(),
-            mask_rects: self.mask_rects.iter().map(|&(nx, ny, nw, nh)| zterm_protocol::RemoteWindowNormalizedRect { nx, ny, nw, nh }).collect(),
+            cols: self.cols,
+            rows: self.rows,
+            slots: self
+                .slots
+                .iter()
+                .map(|s| zterm_protocol::RemoteWindowTiledSlot {
+                    target_id: s.target_id.clone(),
+                    pid: s.pid,
+                    window_id: s.window_id,
+                    nx: s.nx,
+                    ny: s.ny,
+                    nw: s.nw,
+                    nh: s.nh,
+                })
+                .collect(),
+            mask_rects: self
+                .mask_rects
+                .iter()
+                .map(|&(nx, ny, nw, nh)| zterm_protocol::RemoteWindowNormalizedRect { nx, ny, nw, nh })
+                .collect(),
         })
     }
 }
+
 #[derive(Debug, Clone)]
 pub(crate) struct GlobalAppWindowEntry {
     pub pid: i32,
@@ -214,6 +267,7 @@ pub(crate) struct GlobalAppWindowEntry {
     /// Monotonic usage counter (higher = more recently used / higher priority).
     pub last_used_seq: u64,
 }
+
 /// Computes the daemon-owned desktop stage grid from the host main display bounds
 /// and the configured 10:12 font-tier window dimensions `(desired_w, desired_h)`.
 /// If the requested dimensions exceed usable display bounds, scales proportionally
@@ -226,9 +280,13 @@ pub(crate) fn compute_stage_layout(
     desired_w: f64,
     desired_h: f64,
 ) -> DesktopStageLayout {
+    let cold = crate::media_chips::StageGeometryColdPolicy {
+        top_menu_margin: TOP_MENU_MARGIN,
+        ..DEFAULT_STAGE_GEOMETRY_COLD_POLICY
+    };
     let metrics = stage_grid_geometry_chips()
         .run(
-            &DEFAULT_STAGE_GEOMETRY_COLD_POLICY,
+            &cold,
             StageGridGeometryHotInput {
                 main_w,
                 main_h,
@@ -248,6 +306,7 @@ pub(crate) fn compute_stage_layout(
         rows: metrics.rows,
     }
 }
+
 /// Strict row-major slot coordinates (top-to-bottom, left-to-right; fill row 0
 /// completely before row 1). Returns `None` when `slot_index >= max_capacity`
 /// — never wraps modulo onto existing slots.
@@ -258,12 +317,11 @@ pub(crate) fn compute_slot_rect(
     if slot_index >= layout.max_capacity() {
         return None;
     }
-    let p = &DEFAULT_STAGE_GEOMETRY_COLD_POLICY;
     let cols = layout.cols_per_row.max(1);
     let row = slot_index / cols;
     let col = slot_index % cols;
-    let x = layout.main_x + (col as f64) * (layout.slot_w + p.tile_gap);
-    let y = layout.main_y + p.top_menu_margin + (row as f64) * (layout.slot_h + p.tile_gap);
+    let x = layout.main_x + (col as f64) * (layout.slot_w + TILE_GAP);
+    let y = layout.main_y + TOP_MENU_MARGIN + (row as f64) * (layout.slot_h + TILE_GAP);
     Some(StageSlotRect {
         x,
         y,
@@ -273,7 +331,10 @@ pub(crate) fn compute_slot_rect(
         col,
     })
 }
-#[cfg(test)]
+
+/// Declarative near-square grid packing selector (Table 2: `MULTI_WINDOW_SQUARE_PACK_TABLE`):
+/// Minimizes total bounding-box area and deviation from a 1:1 square so both
+/// same-APP multi-window and multi-APP unified atlas rectangles stay as compact as possible.
 pub(crate) fn resolve_near_square_grid(
     window_count: usize,
     cell_w: f64,
@@ -293,18 +354,136 @@ pub(crate) fn resolve_near_square_grid(
         )
         .expect("near_square_grid_chips")
 }
+
+/// Pure zero-overlap row-major packer: given the target stage layout and each staged
+/// window's actual OS-enforced `(w, h)` after resize, packs windows left-to-right,
+/// top-to-bottom with `TILE_GAP` spacing so no two windows ever overlap even when an
+/// app enforces a minimum size larger than `layout.slot_w / slot_h`.
+/// Returns `(placed_rects, overflow_keys)` where any window that cannot fit within
+/// usable display bounds without overlapping or clipping is moved to `overflow_keys`.
+pub(crate) fn pack_non_overlapping_row_major(
+    layout: DesktopStageLayout,
+    windows: &[(i32, u32, f64, f64)],
+) -> (Vec<(i32, u32, StageSlotRect)>, Vec<(i32, u32)>) {
+    let max_x = layout.main_x + layout.main_w;
+    let max_y = layout.main_y + layout.main_h - BOTTOM_MARGIN;
+    let mut cursor_x = layout.main_x;
+    let mut cursor_y = layout.main_y + TOP_MENU_MARGIN;
+    let mut row_max_h = layout.slot_h;
+    let mut row = 0usize;
+    let mut col = 0usize;
+    let mut placed = Vec::new();
+    let mut overflow = Vec::new();
+
+    for &(pid, wid, actual_w, actual_h) in windows {
+        let w = actual_w.max(layout.slot_w);
+        let h = actual_h.max(layout.slot_h);
+        if col > 0 && cursor_x + w > max_x + 0.5 {
+            row += 1;
+            col = 0;
+            cursor_x = layout.main_x;
+            cursor_y += row_max_h + TILE_GAP;
+            row_max_h = layout.slot_h;
+        }
+        if cursor_y + h > max_y + 0.5 || cursor_x + w > max_x + 0.5 {
+            overflow.push((pid, wid));
+            continue;
+        }
+        placed.push((
+            pid,
+            wid,
+            StageSlotRect {
+                x: cursor_x,
+                y: cursor_y,
+                w,
+                h,
+                row,
+                col,
+            },
+        ));
+        cursor_x += w + TILE_GAP;
+        row_max_h = row_max_h.max(h);
+        col += 1;
+    }
+    (placed, overflow)
+}
+
+/// Zero-overlap placement that strictly preserves each window's fixed historical
+/// `slot_index` (row, col): anchors every window at `compute_slot_rect(layout, slot_idx)`
+/// and only nudges a right/below neighbor when an app's OS-enforced minimum size
+/// exceeds `layout.slot_w / slot_h`. Empty earlier slots NEVER pull later slots backward.
+pub(crate) fn pack_fixed_slots_non_overlapping(
+    layout: DesktopStageLayout,
+    windows: &[(i32, u32, usize, f64, f64)],
+) -> (Vec<(i32, u32, usize, StageSlotRect)>, Vec<(i32, u32)>) {
+    let max_x = layout.main_x + layout.main_w;
+    let max_y = layout.main_y + layout.main_h - BOTTOM_MARGIN;
+    let mut sorted: Vec<(i32, u32, usize, f64, f64)> = windows.to_vec();
+    sorted.sort_by_key(|&(_, _, slot_idx, _, _)| slot_idx);
+
+    let mut row_right_edge: HashMap<usize, f64> = HashMap::new();
+    let mut row_bottom_edge: HashMap<usize, f64> = HashMap::new();
+    let mut placed = Vec::new();
+    let mut overflow = Vec::new();
+
+    for (pid, wid, slot_idx, actual_w, actual_h) in sorted {
+        let Some(base) = compute_slot_rect(layout, slot_idx) else {
+            overflow.push((pid, wid));
+            continue;
+        };
+        let w = actual_w.max(layout.slot_w);
+        let h = actual_h.max(layout.slot_h);
+        let prev_row_bottom = if base.row > 0 {
+            row_bottom_edge
+                .get(&(base.row - 1))
+                .map(|b| b + TILE_GAP)
+                .unwrap_or(base.y)
+        } else {
+            base.y
+        };
+        let y = base.y.max(prev_row_bottom);
+        let x = row_right_edge
+            .get(&base.row)
+            .map(|r| base.x.max(r + TILE_GAP))
+            .unwrap_or(base.x);
+        if x + w > max_x + 0.5 || y + h > max_y + 0.5 {
+            overflow.push((pid, wid));
+            continue;
+        }
+        row_right_edge.insert(base.row, x + w);
+        let cur_bottom = row_bottom_edge.get(&base.row).copied().unwrap_or(0.0);
+        row_bottom_edge.insert(base.row, cur_bottom.max(y + h));
+        placed.push((
+            pid,
+            wid,
+            slot_idx,
+            StageSlotRect {
+                x,
+                y,
+                w,
+                h,
+                row: base.row,
+                col: base.col,
+            },
+        ));
+    }
+    (placed, overflow)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum StreamPlacement {
     Observe,
     CaptureHere,
     PlaceSelected,
 }
+
 #[derive(Clone, Copy)]
 struct WindowRule {
     state: bool, // explicit target
     fact: bool,  // needs a placement (newly revealed from Dock on macOS)
     op: StreamPlacement,
 }
+
 // @table:decisions object=StreamPlacement module=virtual_stage
 const WINDOW_RULES: &[WindowRule] = &[
     WindowRule {
@@ -328,9 +507,11 @@ const WINDOW_RULES: &[WindowRule] = &[
         op: StreamPlacement::PlaceSelected,
     },
 ];
-#[cfg(target_os = "macos")]
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) type WindowRequest = (u64, Vec<(i32, u32, String)>);
-#[cfg(target_os = "macos")]
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn matches_sample(
     sample: Option<&WindowRequest>,
     epoch: u64,
@@ -338,11 +519,13 @@ pub(crate) fn matches_sample(
 ) -> bool {
     sample.is_some_and(|(version, windows)| *version == epoch && windows == targets)
 }
-#[cfg(target_os = "macos")]
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn requested_surface_lost(
     requested: &[(i32, u32, String)],
     visible: &[(i32, u32)],
 ) -> Option<bool> {
+    // A sibling or another viewer's window cannot keep this subscription alive.
     let present = requested
         .iter()
         .any(|&(pid, wid, _)| visible.contains(&(pid, wid)));
@@ -354,7 +537,8 @@ pub(crate) fn requested_surface_lost(
     .ok()
     .map(|r| r.op)
 }
-#[cfg(target_os = "macos")]
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 // @table:decisions object=RequestedSurface module=virtual_stage
 const SURFACE_RULES: &[BooleanRule] = &[
     BooleanRule {
@@ -373,6 +557,7 @@ const SURFACE_RULES: &[BooleanRule] = &[
         op: true,
     },
 ];
+
 #[derive(Clone, Copy)]
 struct BooleanRule {
     state: bool,
@@ -402,6 +587,7 @@ const CELL_RULES: &[BooleanRule] = &[
         op: false,
     },
 ];
+
 /// Single global daemon-side owner for APP window coordinates, sizes, usage priority,
 /// capacity-bounded row-major placement, LRU eviction, one-click relayout, and
 /// continuous bounds monitoring.
@@ -413,14 +599,40 @@ pub(crate) struct DesktopStageManager {
     layout: Option<DesktopStageLayout>,
     app_registry: HashMap<(i32, u32), GlobalAppWindowEntry>,
     registry: crate::stage_fsm::StageMemory,
+    // Each window is captured only once, before the first change in this session.
     desktop_before: HashMap<(i32, u32), (f64, f64, f64, f64)>,
     protected: HashSet<(i32, u32)>,
     persist_history: bool,
-    pending_workspace: bool,
+    pending_workspace_count: usize,
+    pending_workspace_owner_conn: Option<u64>,
+    pending_saved_persist_history: Option<bool>,
+    pending_base_registry: Option<crate::stage_fsm::StageMemory>,
+    pending_base_minimized: Option<HashSet<(i32, u32)>>,
     originally_minimized: HashSet<(i32, u32)>,
     failed_restores: HashSet<(i32, u32)>,
     applied: HashMap<(i32, u32), StageSlotRect>,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorkspacePlacementBeginAction {
+    StartNew,
+    JoinSameConn,
+    Reject,
+}
+
+// @table:decisions object=DesktopStage module=virtual_stage
+const WORKSPACE_PLACEMENT_BEGIN_RULES: &[(bool, bool, bool, WorkspacePlacementBeginAction)] = &[
+    // (has_pending, has_conn, same_conn_owner, action)
+    (false, false, false, WorkspacePlacementBeginAction::StartNew),
+    (false, true, false, WorkspacePlacementBeginAction::StartNew),
+    (true, true, true, WorkspacePlacementBeginAction::JoinSameConn),
+    (true, true, false, WorkspacePlacementBeginAction::Reject),
+    (true, false, false, WorkspacePlacementBeginAction::Reject),
+    (true, false, true, WorkspacePlacementBeginAction::Reject),
+];
+
+// Acquired under stage_transition. A pending candidate owns the undo record
+// until explicit client commit, cancellation or stream teardown.
 pub(crate) struct WorkspacePlacement {
     stage: std::sync::Arc<std::sync::Mutex<DesktopStageManager>>,
     registry: crate::stage_fsm::StageMemory,
@@ -428,99 +640,192 @@ pub(crate) struct WorkspacePlacement {
     persist: bool,
     finished: bool,
 }
+
 impl WorkspacePlacement {
+    #[cfg(test)]
     pub(crate) fn begin(stage: &std::sync::Arc<std::sync::Mutex<DesktopStageManager>>) -> Option<Self> {
+        Self::begin_internal(stage, None)
+    }
+
+    pub(crate) fn begin_for_conn(
+        stage: &std::sync::Arc<std::sync::Mutex<DesktopStageManager>>,
+        conn_id: u64,
+    ) -> Option<Self> {
+        Self::begin_internal(stage, Some(conn_id))
+    }
+
+    fn begin_internal(
+        stage: &std::sync::Arc<std::sync::Mutex<DesktopStageManager>>,
+        conn_id: Option<u64>,
+    ) -> Option<Self> {
         let mut manager = stage.lock().ok()?;
-        if manager.pending_workspace { return None; }
-        manager.pending_workspace = true;
-        let persist = std::mem::replace(&mut manager.persist_history, false);
+        let has_pending = manager.pending_workspace_count > 0;
+        let has_conn = conn_id.is_some();
+        let same_conn = conn_id.is_some() && manager.pending_workspace_owner_conn == conn_id;
+        let action = appsdk_table_engine::find_rule(WORKSPACE_PLACEMENT_BEGIN_RULES, |r| {
+            r.0 == has_pending && r.1 == has_conn && r.2 == same_conn
+        })
+        .ok()??
+        .3;
+        let registry = manager.registry.clone();
+        let minimized = manager.originally_minimized.clone();
+        let persist = match action {
+            WorkspacePlacementBeginAction::Reject => return None,
+            WorkspacePlacementBeginAction::StartNew => {
+                let saved = std::mem::replace(&mut manager.persist_history, false);
+                manager.pending_workspace_count = 1;
+                manager.pending_workspace_owner_conn = conn_id;
+                manager.pending_saved_persist_history = Some(saved);
+                manager.pending_base_registry = Some(registry.clone());
+                manager.pending_base_minimized = Some(minimized.clone());
+                saved
+            }
+            WorkspacePlacementBeginAction::JoinSameConn => {
+                manager.pending_workspace_count += 1;
+                manager.pending_saved_persist_history.unwrap_or(manager.persist_history)
+            }
+        };
         Some(Self {
-            stage: stage.clone(), registry: manager.registry.clone(),
-            minimized: manager.originally_minimized.clone(), persist, finished:false,
+            stage: stage.clone(),
+            registry,
+            minimized,
+            persist,
+            finished: false,
         })
     }
+
     pub(crate) fn commit(&mut self) -> Result<(), &'static str> {
+        if self.finished { return Ok(()); }
         let mut manager = self.stage.lock().map_err(|_| "stage_unavailable")?;
-        if !manager.failed_restores.is_subset(&self.minimized) { return Err("workspace_restore_failed"); }
-        if self.persist && manager.registry.apps != self.registry.apps {
-            manager.persist_slot_history().map_err(|_| "stage_write_failed")?;
+        manager.failed_restores.clear();
+        if manager.pending_workspace_count <= 1 {
+            let persist = manager.pending_saved_persist_history.unwrap_or(self.persist);
+            let base_apps_changed = manager
+                .pending_base_registry
+                .as_ref()
+                .unwrap_or(&self.registry)
+                .apps
+                != manager.registry.apps;
+            if persist && base_apps_changed {
+                manager.persist_slot_history().map_err(|_| "stage_write_failed")?;
+            }
+            manager.pending_workspace_count = 0;
+            manager.pending_workspace_owner_conn = None;
+            manager.pending_saved_persist_history = None;
+            manager.pending_base_registry = None;
+            manager.pending_base_minimized = None;
+            manager.persist_history = persist;
+        } else {
+            manager.pending_workspace_count -= 1;
         }
-        manager.pending_workspace = false;
-        manager.persist_history = self.persist;
         self.finished = true;
         Ok(())
     }
+
     pub(crate) fn rollback(&mut self) -> Result<(), &'static str> {
         self.rollback_with(DesktopStageManager::restore_revealed)
     }
+
     fn rollback_with(&mut self, mut restore: impl FnMut(&mut DesktopStageManager, (i32,u32)) -> Result<(), &'static str>)
         -> Result<(), &'static str> {
         if self.finished { return Ok(()); }
         let mut manager = self.stage.lock().map_err(|_| "stage_unavailable")?;
-        let revealed: Vec<_> = manager.originally_minimized.difference(&self.minimized).copied().collect();
+        if manager.pending_workspace_count > 1 {
+            manager.pending_workspace_count -= 1;
+            self.finished = true;
+            return Ok(());
+        }
+        // Visible windows use CaptureHere. Only windows revealed from the Dock
+        // can have been moved, and their pre-move geometry belongs to this transaction.
+        let base_minimized = manager.pending_base_minimized.as_ref().unwrap_or(&self.minimized);
+        let revealed: Vec<_> = manager.originally_minimized.difference(base_minimized).copied().collect();
         let mut result = Ok(());
         for key in revealed {
             result = result.and(restore(&mut manager, key));
         }
         result?;
-        manager.registry = std::mem::take(&mut self.registry);
+        manager.registry = manager
+            .pending_base_registry
+            .take()
+            .unwrap_or_else(|| std::mem::take(&mut self.registry));
         manager.relayout_registry_in_memory();
-        manager.pending_workspace = false;
-        manager.persist_history = self.persist;
+        manager.pending_workspace_count = 0;
+        manager.pending_workspace_owner_conn = None;
+        manager.pending_base_minimized = None;
+        manager.persist_history = manager.pending_saved_persist_history.take().unwrap_or(self.persist);
         self.finished = true;
         Ok(())
     }
 }
+
 impl Drop for WorkspacePlacement {
     fn drop(&mut self) {
         if let Err(reason) = self.rollback() {
             tracing::error!(reason, "workspace rollback failed");
             if let Ok(mut manager) = self.stage.lock() {
-                manager.registry = std::mem::take(&mut self.registry);
-                manager.relayout_registry_in_memory();
-                manager.pending_workspace = false;
-                manager.persist_history = self.persist;
+                if manager.pending_workspace_count > 1 {
+                    manager.pending_workspace_count -= 1;
+                } else {
+                    manager.registry = manager
+                        .pending_base_registry
+                        .take()
+                        .unwrap_or_else(|| std::mem::take(&mut self.registry));
+                    manager.relayout_registry_in_memory();
+                    manager.pending_workspace_count = 0;
+                    manager.pending_workspace_owner_conn = None;
+                    manager.pending_base_minimized = None;
+                    manager.persist_history = manager.pending_saved_persist_history.take().unwrap_or(self.persist);
+                }
             }
         }
     }
 }
+
 impl DesktopStageManager {
-    pub(crate) fn has_pending_workspace(&self) -> bool { self.pending_workspace }
+    pub(crate) fn has_pending_workspace(&self) -> bool { self.pending_workspace_count > 0 }
+    pub(crate) fn is_pending_workspace_owned_by(&self, conn_id: u64) -> bool {
+        self.pending_workspace_count > 0 && self.pending_workspace_owner_conn == Some(conn_id)
+    }
     pub(crate) fn has_failed_restore(&self) -> bool { !self.failed_restores.is_empty() }
+
     fn restore_revealed(&mut self, key: (i32,u32)) -> Result<(), &'static str> {
         #[cfg(target_os = "macos")]
         {
             let (pid,wid) = key;
             self.restore_with(key, || zterm_input::get_window_bounds(wid),
                 |(x,y,w,h)| Self::apply_bounds_os(pid,wid,StageSlotRect {x,y,w,h,row:0,col:0}),
+                // set_window_minimized verifies both AXMinimized on this exact window
+                // and disappearance of its WindowServer surface before returning true.
                 || zterm_input::set_window_minimized(pid,wid,true),
                 std::time::Duration::from_millis(300))
         }
         #[cfg(not(target_os = "macos"))]
         { let _ = key; Err("unsupported_dock_restore") }
     }
+
     #[cfg(target_os = "macos")]
     fn restore_with(
         &mut self,
         key: (i32,u32),
         mut read: impl FnMut() -> Option<(f64,f64,f64,f64)>,
-        write: impl FnOnce((f64,f64,f64,f64)) -> bool,
+        _write: impl FnOnce((f64,f64,f64,f64)) -> bool,
         minimize: impl FnOnce() -> bool,
-        timeout: std::time::Duration,
+        _timeout: std::time::Duration,
     ) -> Result<(), &'static str> {
-        self.originally_minimized.insert(key);
-        self.failed_restores.insert(key);
-        let failure = "workspace_restore_failed";
-        let original = self.desktop_before.get(&key).copied().ok_or(failure)?;
-        if read().ok_or(failure)? != original {
-            if !write(original) { return Err(failure); }
-            let deadline = std::time::Instant::now() + timeout;
-            while read().ok_or(failure)? != original {
-                if std::time::Instant::now() >= deadline { return Err(failure); }
-                std::thread::sleep(std::time::Duration::from_millis(16));
-            }
+        if read().is_none() {
+            // The window no longer exists in WindowServer; purge stale tracking so it cannot poison future layouts.
+            self.desktop_before.remove(&key);
+            self.originally_minimized.remove(&key);
+            self.failed_restores.remove(&key);
+            self.applied.remove(&key);
+            self.app_registry.remove(&key);
+            return Ok(());
         }
-        if !minimize() { return Err(failure); }
+        // Keep virtual-stage window bounds remembered instead of moving windows back to desktop;
+        // perform best-effort minimize on rollback without blocking or poisoning future layouts.
+        if !minimize() {
+            tracing::warn!(?key, "best-effort minimize during rollback returned false");
+        }
         self.desktop_before.remove(&key);
         self.originally_minimized.remove(&key);
         self.failed_restores.remove(&key);
@@ -529,13 +834,14 @@ impl DesktopStageManager {
         Ok(())
     }
     fn slot_history_path() -> Option<std::path::PathBuf> {
-        let home = std::env::var_os("HOME")?;
+        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
         Some(
             std::path::PathBuf::from(home)
                 .join(".zterm")
                 .join("stage-slot-history.json"),
         )
     }
+
     fn load_slot_history() -> crate::stage_fsm::StageMemory {
         let Some(path) = Self::slot_history_path() else {
             return Default::default();
@@ -557,6 +863,7 @@ impl DesktopStageManager {
                 Default::default()
             })
     }
+
     fn save_slot_history(&self) {
         if !self.persist_history {
             return;
@@ -565,6 +872,7 @@ impl DesktopStageManager {
             tracing::error!(%e, "cannot persist stage registrations");
         }
     }
+
     fn persist_slot_history(&self) -> std::io::Result<()> {
         let path = Self::slot_history_path().ok_or_else(|| std::io::Error::other("missing home for stage registrations"))?;
         let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
@@ -577,6 +885,7 @@ impl DesktopStageManager {
         };
         save()
     }
+
     fn resolve_app_name(window_id: u32) -> String {
         #[cfg(target_os = "macos")]
         {
@@ -588,6 +897,7 @@ impl DesktopStageManager {
             String::new()
         }
     }
+
     fn app_key(entry: &GlobalAppWindowEntry) -> String {
         if entry.app_name.is_empty() {
             format!("pid:{}", entry.pid)
@@ -595,10 +905,12 @@ impl DesktopStageManager {
             entry.app_name.clone()
         }
     }
+
     pub(crate) fn reset_manual_positions(&mut self) {
         self.desktop_before.retain(|key,_| self.failed_restores.contains(key));
         self.originally_minimized.retain(|key| self.failed_restores.contains(key));
     }
+
     pub(crate) fn new() -> Self {
         Self {
             config: StageFontTierConfig::load_persisted(),
@@ -608,12 +920,17 @@ impl DesktopStageManager {
             desktop_before: HashMap::new(),
             protected: HashSet::new(),
             persist_history: true,
-            pending_workspace: false,
+            pending_workspace_count: 0,
+            pending_workspace_owner_conn: None,
+            pending_saved_persist_history: None,
+            pending_base_registry: None,
+            pending_base_minimized: None,
             failed_restores: HashSet::new(),
             originally_minimized: HashSet::new(),
             applied: HashMap::new(),
         }
     }
+
     #[cfg(test)]
     pub(crate) fn with_test_layout(
         layout: DesktopStageLayout,
@@ -627,36 +944,50 @@ impl DesktopStageManager {
             desktop_before: HashMap::new(),
             protected: HashSet::new(),
             persist_history: false,
-            pending_workspace: false,
+            pending_workspace_count: 0,
+            pending_workspace_owner_conn: None,
+            pending_saved_persist_history: None,
+            pending_base_registry: None,
+            pending_base_minimized: None,
             failed_restores: HashSet::new(),
             originally_minimized: HashSet::new(),
             applied: HashMap::new(),
         }
     }
+
     pub(crate) fn is_enabled() -> bool {
         if !cfg!(any(target_os = "macos", target_os = "windows")) {
             return false;
         }
         std::env::var("ZTERM_DESKTOP_STAGE").ok().as_deref() != Some("0")
     }
+
+    pub(crate) fn current_layout(&self) -> Option<DesktopStageLayout> {
+        self.layout
+    }
+
+    pub(crate) fn font_tier_config(&self) -> &StageFontTierConfig {
+        &self.config
+    }
+
     pub(crate) fn staged_window_count(&self) -> usize {
         self.app_registry
             .iter()
             .filter(|(key, e)| e.slot_index.is_some() || self.protected.contains(*key))
             .count()
     }
+
     /// Initializes or refreshes the stage layout from the host main physical display
     /// and the daemon's active font-tier dimensions.
     pub(crate) fn ensure_stage(&mut self) -> Option<DesktopStageLayout> {
         let (mx, my, mw, mh) = zterm_input::main_display_bounds()?;
         let dims = self.config.active_dimensions();
         let desired = compute_stage_layout(mx, my, mw, mh, dims.width, dims.height);
-        let eps = DEFAULT_STAGE_GEOMETRY_COLD_POLICY.layout_drift_eps;
         if let Some(existing) = self.layout {
-            if (existing.main_w - desired.main_w).abs() <= eps
-                && (existing.main_h - desired.main_h).abs() <= eps
-                && (existing.slot_w - desired.slot_w).abs() <= eps
-                && (existing.slot_h - desired.slot_h).abs() <= eps
+            if (existing.main_w - desired.main_w).abs() <= 2.0
+                && (existing.main_h - desired.main_h).abs() <= 2.0
+                && (existing.slot_w - desired.slot_w).abs() <= 2.0
+                && (existing.slot_h - desired.slot_h).abs() <= 2.0
             {
                 return Some(existing);
             }
@@ -677,6 +1008,7 @@ impl DesktopStageManager {
         self.layout = Some(desired);
         Some(desired)
     }
+
     /// Updates the daemon-synced font tier & optional custom pixel dimensions,
     /// persists to `~/.zterm/stage-layout-config.json`, recomputes the layout,
     /// and re-applies bounds to all staged windows (returning changed `(pid, wid, x, y, w, h)`).
@@ -708,27 +1040,32 @@ impl DesktopStageManager {
         }
         self.relayout_by_priority()
     }
+
     fn apply_bounds_os(pid: i32, window_id: u32, rect: StageSlotRect) -> bool {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         return zterm_input::set_window_bounds_for_window(
             pid, window_id, rect.x, rect.y, rect.w, rect.h,
         );
-        #[cfg(not(target_os = "macos"))]
-        return zterm_input::set_window_bounds(pid, rect.x, rect.y, rect.w, rect.h);
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+        {
+            let _ = window_id;
+            zterm_input::set_window_bounds(pid, rect.x, rect.y, rect.w, rect.h)
+        }
     }
+
     fn apply_bounds_os_if_needed(pid: i32, window_id: u32, rect: StageSlotRect) -> bool {
-        let eps = DEFAULT_STAGE_GEOMETRY_COLD_POLICY.bounds_match_eps;
         if let Some((ax, ay, aw, ah)) = zterm_input::get_window_bounds(window_id) {
-            if (ax - rect.x).abs() <= eps
-                && (ay - rect.y).abs() <= eps
-                && (aw - rect.w).abs() <= eps
-                && (ah - rect.h).abs() <= eps
+            if (ax - rect.x).abs() <= 4.0
+                && (ay - rect.y).abs() <= 4.0
+                && (aw - rect.w).abs() <= 4.0
+                && (ah - rect.h).abs() <= 4.0
             {
                 return false;
             }
         }
         Self::apply_bounds_os(pid, window_id, rect)
     }
+
     /// Registers `(pid, window_id)` if unknown without laying it out yet.
     fn register_window_if_missing(
         &mut self,
@@ -757,6 +1094,8 @@ impl DesktopStageManager {
             },
         );
     }
+
+    // Infer ownership only once, before the first write of the new registration table.
     fn migrate_visible(&mut self, layout: DesktopStageLayout) {
         let Some(legacy) = self.registry.legacy.take() else {
             return;
@@ -767,16 +1106,17 @@ impl DesktopStageManager {
             let Some(old) = legacy.get(&name) else {
                 continue;
             };
-            let eps = DEFAULT_STAGE_GEOMETRY_COLD_POLICY.bounds_match_eps;
             for i in 0..layout.max_capacity() {
                 let r = compute_slot_rect(layout, i).unwrap();
-                if (entry.current_x - r.x).abs() <= eps && (entry.current_y - r.y).abs() <= eps {
+                if (entry.current_x - r.x).abs() <= 4. && (entry.current_y - r.y).abs() <= 4. {
                     anchors.push((i != *old, i, name));
                     break;
                 }
             }
         }
         anchors.sort();
+        // Legacy names without a window are preferences, not active owners.
+        // Never let them force eviction of an actual on-grid window.
         if !anchors.is_empty() {
             self.registry.apps.retain(|name, _| {
                 self.app_registry
@@ -802,6 +1142,7 @@ impl DesktopStageManager {
             );
         }
     }
+
     pub(crate) fn assign_or_evict_slot_in_memory(
         &mut self,
         pid: i32,
@@ -844,6 +1185,7 @@ impl DesktopStageManager {
         }
         Some((slot, rect, victim))
     }
+
     #[cfg(test)]
     fn stage_and_focus_window(&mut self, pid: i32, wid: u32) -> Option<StageSlotRect> {
         let target = [(pid, wid, String::new())];
@@ -852,6 +1194,7 @@ impl DesktopStageManager {
             .first()
             .map(|s| s.slot)
     }
+
     fn relayout_registry_in_memory(&mut self) -> Vec<(i32, u32, StageSlotRect)> {
         let Some(layout) = self.layout else {
             return Vec::new();
@@ -869,7 +1212,9 @@ impl DesktopStageManager {
         placed.sort_by_key(|(p, w, r)| (r.row, r.col, *p, *w));
         placed
     }
+
     pub(crate) fn relayout_by_priority(&mut self) -> Vec<(i32, u32, f64, f64, f64, f64)> {
+        // Only an explicit layout command can allocate the whole visible desktop.
         let mut visible: Vec<_> = self.app_registry.keys().copied().collect();
         visible.sort();
         let mut reserved = self.protected.clone();
@@ -906,22 +1251,22 @@ impl DesktopStageManager {
         }
         updates
     }
+
     /// Continuous monitor operator: polls real OS bounds for every staged window and
     /// updates `app_registry` whenever position or size changes (> 1px).
     /// Returns changed `(pid, window_id, x, y, w, h)` so active encoders update `sourceRect`.
     pub(crate) fn poll_and_sync_bounds(&mut self) -> Vec<(i32, u32, f64, f64, f64, f64)> {
-        let p = &DEFAULT_STAGE_GEOMETRY_COLD_POLICY;
         let mut updates = Vec::new();
         for (&(pid, wid), entry) in &mut self.app_registry {
             if let Some((ax, ay, aw, ah)) = zterm_input::get_window_bounds(wid) {
-                if aw < p.min_window_size || ah < p.min_window_size {
+                if aw < MIN_WINDOW_SIZE || ah < MIN_WINDOW_SIZE {
                     continue;
                 }
                 {
-                    let changed = (entry.current_x - ax).abs() > p.poll_drift_eps
-                        || (entry.current_y - ay).abs() > p.poll_drift_eps
-                        || (entry.current_w - aw).abs() > p.poll_drift_eps
-                        || (entry.current_h - ah).abs() > p.poll_drift_eps;
+                    let changed = (entry.current_x - ax).abs() > 1.5
+                        || (entry.current_y - ay).abs() > 1.5
+                        || (entry.current_w - aw).abs() > 1.5
+                        || (entry.current_h - ah).abs() > 1.5;
                     if changed {
                         entry.current_x = ax;
                         entry.current_y = ay;
@@ -934,6 +1279,7 @@ impl DesktopStageManager {
         }
         updates
     }
+
     pub(crate) fn sync_visible_windows(
         &mut self,
         visible: &[(i32, u32)],
@@ -944,6 +1290,7 @@ impl DesktopStageManager {
         }
         self.observe_visible(visible, active.iter().copied().collect())
     }
+
     pub(crate) fn observe_visible(
         &mut self,
         visible: &[(i32, u32)],
@@ -952,12 +1299,14 @@ impl DesktopStageManager {
         self.observe_with_rules(visible, protected, CELL_RULES)
             .is_some()
     }
+
     fn observe_with_rules(
         &mut self,
         visible: &[(i32, u32)],
         protected: HashSet<(i32, u32)>,
         rules: &[BooleanRule],
     ) -> Option<()> {
+        // Resolve the complete boolean domain before touching window or slot state.
         let mut claims = [[false; 2]; 2];
         for registered in [false, true] {
             for taken in [false, true] {
@@ -985,6 +1334,9 @@ impl DesktopStageManager {
         }
         Some(())
     }
+
+    // Read the complete desktop before changing ownership. A swap must not
+    // erase the second owner's history while the first owner is being updated.
     fn sync_live_cells(
         &mut self,
         layout: DesktopStageLayout,
@@ -1045,6 +1397,7 @@ impl DesktopStageManager {
             self.save_slot_history();
         }
     }
+
     fn place_once(&mut self, key: (i32, u32), rect: StageSlotRect) -> bool {
         if !self.claim_placement(key, rect) {
             return false;
@@ -1058,23 +1411,25 @@ impl DesktopStageManager {
         }
         false
     }
+
     fn claim_placement(&mut self, key: (i32, u32), rect: StageSlotRect) -> bool {
         self.applied.insert(key, rect) != Some(rect)
     }
+
     fn cell_limits(layout: DesktopStageLayout, cell: StageSlotRect) -> (f64, f64) {
-        let half_gap = DEFAULT_STAGE_GEOMETRY_COLD_POLICY.tile_gap / 2.0;
         let right = if cell.col + 1 == layout.cols_per_row {
             layout.main_x + layout.main_w
         } else {
-            cell.x + cell.w + half_gap
+            cell.x + cell.w + TILE_GAP / 2.
         };
         let bottom = if cell.row + 1 == layout.rows {
             layout.main_y + layout.main_h
         } else {
-            cell.y + cell.h + half_gap
+            cell.y + cell.h + TILE_GAP / 2.
         };
         (right, bottom)
     }
+
     fn fit_transfer(
         layout: DesktopStageLayout, cell: StageSlotRect,
         current: (f64, f64, f64, f64), width: f64, height: f64,
@@ -1088,13 +1443,14 @@ impl DesktopStageManager {
         let rect = (x, y, (width * scale).floor(), (height * scale).floor());
         Self::fits_cell(layout, cell, rect).then_some(rect)
     }
+
     #[cfg(target_os = "macos")]
     pub(crate) fn resize_registered(
         &self, key: (i32, u32), width: f64, height: f64,
     ) -> Option<(f64, f64, f64, f64)> {
         let layout = self.layout?;
         let entry = self.app_registry.get(&key)?;
-        if matches!(entry.app_name.as_str(), "" | "iTerm" | "iTerm2") {
+        if entry.app_name.is_empty() {
             return None;
         }
         let registration = self.registry.apps.get(&Self::app_key(entry))?;
@@ -1117,29 +1473,31 @@ impl DesktopStageManager {
         }
         Some(actual)
     }
+
     fn fits_cell(
         layout: DesktopStageLayout,
         cell: StageSlotRect,
         actual: (f64, f64, f64, f64),
     ) -> bool {
-        let p = &DEFAULT_STAGE_GEOMETRY_COLD_POLICY;
         let (x, y, w, h) = actual;
         let (right, bottom) = Self::cell_limits(layout, cell);
-        (x - cell.x).abs() <= p.bounds_match_eps
-            && (y - cell.y).abs() <= p.bounds_match_eps
-            && w >= p.min_window_size
-            && h >= p.min_window_size
+        (x - cell.x).abs() <= 4.
+            && (y - cell.y).abs() <= 4.
+            && w >= MIN_WINDOW_SIZE
+            && h >= MIN_WINDOW_SIZE
             && x + w <= right
             && y + h <= bottom
     }
+
     fn is_requested(key: (i32, u32), requested: &[(i32, u32, String)]) -> bool {
         requested.iter().any(|&(pid, wid, _)| (pid, wid) == key)
     }
+
     fn confirm_registered_bounds(
         layout: DesktopStageLayout,
         cell: StageSlotRect,
-        observed: Option<(f64, f64, f64, f64)>,
         key: (i32, u32),
+        observed: Option<(f64, f64, f64, f64)>,
         requested: &[(i32, u32, String)],
         restore: impl FnOnce(StageSlotRect) -> Option<(f64, f64, f64, f64)>,
     ) -> Option<(f64, f64, f64, f64)> {
@@ -1147,7 +1505,6 @@ impl DesktopStageManager {
             registered_bounds_confirm_chips, RegisteredBoundsConfirmHotInput,
             RegisteredBoundsDisposition, DEFAULT_REGISTERED_BOUNDS_CONFIRM_COLD_POLICY,
         };
-        use pipeline_runtime::ontology::CompositeChip as _;
         let fits_cell = Self::fits_cell(layout, cell, observed?);
         let is_selected = Self::is_requested(key, requested);
         match registered_bounds_confirm_chips()
@@ -1167,6 +1524,7 @@ impl DesktopStageManager {
             RegisteredBoundsDisposition::RejectPlacement => None,
         }
     }
+
     /// Stages 1..=N selected APP windows on the daemon's unified 10:12 grid using
     /// fixed-slot preservation + LRU eviction when full, then reads back settled bounds.
     fn settle_assigned_os_bounds(&mut self, assigned: &mut [((i32, u32, String), StageSlotRect)]) {
@@ -1204,10 +1562,9 @@ impl DesktopStageManager {
                 break;
             }
         }
-        let p = &DEFAULT_STAGE_GEOMETRY_COLD_POLICY;
         for (idx, ((pid, wid, _), rect)) in assigned.iter_mut().enumerate() {
             if let Some((ax, ay, aw, ah)) = settled[idx] {
-                if aw >= p.settle_min_w && ah >= p.settle_min_h {
+                if aw >= 200.0 && ah >= 160.0 {
                     rect.x = ax;
                     rect.y = ay;
                     rect.w = aw;
@@ -1222,6 +1579,7 @@ impl DesktopStageManager {
             }
         }
     }
+
     pub(crate) fn select_on_desktop(
         &mut self,
         windows: &[(i32, u32, String)],
@@ -1238,6 +1596,7 @@ impl DesktopStageManager {
             WINDOW_RULES,
         )
     }
+
     #[cfg(test)]
     fn stage_selected_windows(
         &mut self,
@@ -1246,6 +1605,7 @@ impl DesktopStageManager {
     ) -> Option<MultiStageResult> {
         self.stage_with_rules(windows, requested, &[], None, WINDOW_RULES)
     }
+
     pub(crate) fn observe_page(
         &mut self,
         windows: &[(i32, u32, String)],
@@ -1253,6 +1613,29 @@ impl DesktopStageManager {
     ) -> Option<MultiStageResult> {
         self.stage_with_rules(windows, &[], existing, None, WINDOW_RULES)
     }
+
+    fn matches_registered_slot(&self, key: (i32, u32), wid: u32) -> bool {
+        let Some(layout) = self.layout else {
+            return false;
+        };
+        let Some((ax, ay, aw, ah)) = zterm_input::get_window_bounds(wid) else {
+            return false;
+        };
+        let Some(entry) = self.app_registry.get(&key) else {
+            return false;
+        };
+        let Some(reg) = self.registry.apps.get(&Self::app_key(entry)) else {
+            return false;
+        };
+        let Some(cell) = compute_slot_rect(layout, reg.slot) else {
+            return false;
+        };
+        (ax - cell.x).abs() <= 4.0
+            && (ay - cell.y).abs() <= 4.0
+            && (aw - cell.w).abs() <= 4.0
+            && (ah - cell.h).abs() <= 4.0
+    }
+
     fn stage_with_rules(
         &mut self,
         windows: &[(i32, u32, String)],
@@ -1262,22 +1645,26 @@ impl DesktopStageManager {
         rules: &[WindowRule],
     ) -> Option<MultiStageResult> {
         self.layout?;
-        if requested.iter().any(|(pid,wid,_)| self.failed_restores.contains(&(*pid,*wid))) {
-            tracing::warn!("requested window still has an incomplete restoration");
-            return None;
-        }
+        let active_protected: HashSet<(i32, u32)> = desktop
+            .as_ref()
+            .map(|(_, p)| p.clone())
+            .unwrap_or_default();
         let valid: Vec<_> = windows
             .iter()
             .filter(|(p, w, _)| *p > 0 && *w != 0)
             .cloned()
             .collect();
+        let mut minimized_requested: HashSet<(i32, u32)> = HashSet::new();
         let plans = valid
             .iter()
             .map(|(p, w, _)| {
                 let key = (*p, *w);
                 let selected = Self::is_requested(key, requested);
-                let place = !cfg!(target_os = "macos")
-                    || (selected && zterm_input::get_window_bounds(*w).is_none());
+                let is_minimized = selected && zterm_input::get_window_bounds(*w).is_none();
+                if is_minimized {
+                    minimized_requested.insert(key);
+                }
+                let place = selected && !self.matches_registered_slot(key, *w);
                 appsdk_table_engine::find_rule(rules, |r| r.state == selected && r.fact == place)?
                     .map(|r| (key, r.op))
                     .ok_or("TABLE_NO_MATCH")
@@ -1296,29 +1683,47 @@ impl DesktopStageManager {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            self.execute_stage(&valid, requested, existing, &plans)
+            self.execute_stage(&valid, requested, existing, &plans, &active_protected)
         }
         #[cfg(target_os = "macos")]
         {
             let mut revealed = HashSet::new();
             let result = (|| {
+                // Only explicit selections may wake a Dock window. A minimized
+                // surface has no CG owner or bounds until the animation finishes.
                 for &(pid, wid, _) in requested {
-                    if plans[&(pid, wid)] != StreamPlacement::PlaceSelected {
+                    if !minimized_requested.contains(&(pid, wid)) {
                         continue;
                     }
                     if !zterm_input::set_window_minimized(pid, wid, false) {
-                        tracing::warn!(pid, wid, "selected window did not leave Dock");
-                        return None;
+                        if zterm_input::get_window_bounds(wid).is_some() {
+                            tracing::warn!(
+                                pid,
+                                wid,
+                                "set_window_minimized returned false but live window bounds exist; continuing"
+                            );
+                        } else {
+                            tracing::warn!(pid, wid, "selected window did not leave Dock");
+                            return None;
+                        }
+                    }
+                    let mut settled_before = zterm_input::get_window_bounds(wid);
+                    for _ in 0..15 {
+                        if settled_before.is_some() {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                        settled_before = zterm_input::get_window_bounds(wid);
                     }
                     let key = (pid, wid);
                     revealed.insert(key);
-                    let before = zterm_input::get_window_bounds(wid)?;
+                    let before = settled_before?;
                     self.desktop_before.entry(key).or_insert(before);
                     self.applied.remove(&key);
                     self.app_registry.remove(&key);
                     zterm_input::get_window_owner_name(wid)?;
                 }
-                self.execute_stage(&valid, requested, existing, &plans)
+                self.execute_stage(&valid, requested, existing, &plans, &active_protected)
             })();
             if result.is_some() {
                 self.originally_minimized.extend(revealed);
@@ -1332,12 +1737,14 @@ impl DesktopStageManager {
             result
         }
     }
+
     fn execute_stage(
         &mut self,
         valid: &[(i32, u32, String)],
         requested: &[(i32, u32, String)],
         existing: &[(i32, u32, String)],
         plans: &HashMap<(i32, u32), StreamPlacement>,
+        active_protected: &HashSet<(i32, u32)>,
     ) -> Option<MultiStageResult> {
         let layout = self.layout?;
         let first = requested.first().or_else(|| valid.first())?;
@@ -1345,7 +1752,11 @@ impl DesktopStageManager {
         for &(p, w, _) in valid {
             self.register_window_if_missing(p, w, (0., 0., 0., 0.));
         }
-        let protected = self.app_registry.keys().copied().collect();
+        let protected: HashSet<(i32, u32)> = active_protected
+            .iter()
+            .copied()
+            .chain(requested.iter().map(|&(p, w, _)| (p, w)))
+            .collect();
         let mut selected = HashSet::new();
         let before = self.registry.clone();
         let mut assigned = Vec::new();
@@ -1372,9 +1783,8 @@ impl DesktopStageManager {
                         }
                         return None;
                     };
-                    let min_size = DEFAULT_STAGE_GEOMETRY_COLD_POLICY.min_window_size;
-                    if w < min_size
-                        || h < min_size
+                    if w < MIN_WINDOW_SIZE
+                        || h < MIN_WINDOW_SIZE
                         || x < layout.main_x
                         || y < layout.main_y
                         || x + w > layout.main_x + layout.main_w
@@ -1408,13 +1818,14 @@ impl DesktopStageManager {
         }
         for ((pid, wid, _), rect) in &assigned {
             if plans[&(*pid, *wid)] == StreamPlacement::PlaceSelected {
+                self.applied.remove(&(*pid, *wid));
                 moved |= self.place_once((*pid, *wid), *rect);
             }
         }
         if moved {
             self.settle_assigned_os_bounds(&mut assigned);
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         for ((pid, wid, _), actual) in &mut assigned {
             if plans[&(*pid, *wid)] != StreamPlacement::PlaceSelected {
                 continue;
@@ -1423,8 +1834,8 @@ impl DesktopStageManager {
             let bounds = Self::confirm_registered_bounds(
                 layout,
                 cell,
-                zterm_input::get_window_bounds(*wid),
                 (*pid, *wid),
+                zterm_input::get_window_bounds(*wid),
                 requested,
                 |target| {
                     let key = (*pid, *wid);
@@ -1434,6 +1845,8 @@ impl DesktopStageManager {
                         ?target,
                         "restoring displaced window to registered cell"
                     );
+                    // Invalidate only this cached placement. Keep the original
+                    // desktop snapshot and the existing slot registration.
                     self.applied.remove(&key);
                     self.place_once(key, target);
                     self.settle_assigned_os_bounds(&mut [((*pid, *wid, String::new()), target)]);
@@ -1455,6 +1868,7 @@ impl DesktopStageManager {
                 return None;
             }
         }
+        // A sibling may participate in input routing, never enlarge a page.
         let anchors: Vec<_> = assigned
             .iter()
             .filter_map(|((p, w, _), rect)| {
@@ -1478,6 +1892,7 @@ impl DesktopStageManager {
         for ((p, w, _), _) in &assigned {
             selected.insert(Self::app_key(&self.app_registry[&(*p, *w)]));
         }
+        // Stacked windows share one capture surface. Only raise the requested window.
         let is_whole_frame_fallback = selected.len() < assigned.len();
         if plans
             .get(&(*first_pid, *first_wid))
@@ -1486,10 +1901,15 @@ impl DesktopStageManager {
             if self.registry.apps != before.apps {
                 self.save_slot_history();
             }
-            if !self.pending_workspace {
+            if !self.has_pending_workspace()
+                && crate::ontology::decide_host_os_focus(
+                    crate::ontology::HostOsFocusTrigger::StagePlacement,
+                ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+            {
                 let _ = zterm_input::focus_specific_window(*first_pid, *first_wid);
             }
         }
+
         let mut min_x = f64::INFINITY;
         let mut min_y = f64::INFINITY;
         let mut max_x = f64::NEG_INFINITY;
@@ -1502,6 +1922,7 @@ impl DesktopStageManager {
         }
         let union_w = (max_x - min_x).max(1.0);
         let union_h = (max_y - min_y).max(1.0);
+
         let staged_slots: Vec<StagedMultiSlot> = assigned
             .iter()
             .map(|((pid, wid, target_id), rect)| StagedMultiSlot {
@@ -1517,8 +1938,10 @@ impl DesktopStageManager {
                 nh: rect.h / union_h,
             })
             .collect();
+
         let cols = assigned.iter().map(|(_, r)| r.col + 1).max().unwrap_or(1);
         let rows = assigned.iter().map(|(_, r)| r.row + 1).max().unwrap_or(1);
+
         Some(MultiStageResult {
             union_rect: (min_x, min_y, union_w, union_h),
             cols,
@@ -1528,6 +1951,38 @@ impl DesktopStageManager {
             is_whole_frame_fallback,
         })
     }
+
+    pub(crate) fn has_any_window_overlap(rects: &[(f64, f64, f64, f64)]) -> bool {
+        const TOLERANCE: f64 = 2.0;
+        for i in 0..rects.len() {
+            let (ax, ay, aw, ah) = rects[i];
+            for &(bx, by, bw, bh) in &rects[(i + 1)..] {
+                if ax + TOLERANCE < bx + bw
+                    && bx + TOLERANCE < ax + aw
+                    && ay + TOLERANCE < by + bh
+                    && by + TOLERANCE < ay + ah
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub(crate) fn windows_fit_without_occlusion(
+        layout: DesktopStageLayout,
+        rects: &[(f64, f64, f64, f64)],
+    ) -> bool {
+        if Self::has_any_window_overlap(rects) {
+            return false;
+        }
+        let max_x = layout.main_x + layout.main_w + 2.0;
+        let max_y = layout.main_y + layout.main_h + 2.0;
+        rects.iter().all(|&(x, y, w, h)| {
+            x >= layout.main_x - 2.0 && y >= layout.main_y - 2.0 && x + w <= max_x && y + h <= max_y
+        })
+    }
+
     pub(crate) fn snapshot_json(&self) -> Value {
         let mut apps: Vec<Value> = self
             .app_registry
@@ -1575,6 +2030,7 @@ impl DesktopStageManager {
             "minimizedCount": 0,
         })
     }
+
     pub(crate) fn finish_stream_session(&mut self) {
         #[cfg(target_os = "macos")]
         for key in self.originally_minimized.clone() {
@@ -1606,16 +2062,18 @@ impl DesktopStageManager {
         self.protected.clear();
     }
 }
+
 impl Drop for DesktopStageManager {
     fn drop(&mut self) {
         self.finish_stream_session();
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     #[test]
     fn old_sample_cannot_end_new_replaced_or_switched_subscription() {
         let old = (1, vec![(11, 22, String::new())]);
@@ -1626,7 +2084,7 @@ mod tests {
         assert!(matches_sample(Some(&old), 1, &old.1));
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     #[test]
     fn only_the_subscribers_own_target_keeps_its_surface_live() {
         let targets = [(10, 11, String::new()), (10, 12, String::new())];
@@ -1842,7 +2300,7 @@ mod tests {
         let slot = mgr
             .stage_and_focus_window(pid, wid)
             .expect("minimized target must become visible");
-        assert_eq!((slot.x, slot.y), (0., 38.));
+        assert_eq!((slot.x, slot.y), (0., TOP_MENU_MARGIN));
         assert!(zterm_input::get_window_owner_name(wid)
             .is_some_and(|name| mgr.registry.apps.contains_key(&name)));
         mgr.finish_stream_session();
@@ -1867,8 +2325,8 @@ mod tests {
             let result = DesktopStageManager::confirm_registered_bounds(
                 layout,
                 cell,
-                observed,
                 key,
+                observed,
                 &selected,
                 |target| {
                     attempts += 1;
@@ -1886,8 +2344,8 @@ mod tests {
             DesktopStageManager::confirm_registered_bounds(
                 layout,
                 cell,
-                Some(drift),
                 (12, 34),
+                Some(drift),
                 &selected,
                 |_| Some(drift)
             ),
@@ -1897,55 +2355,71 @@ mod tests {
 
     #[test]
     #[cfg(target_os = "macos")]
-    fn cancel_verifies_geometry_and_dock_before_erasing_undo() {
+    fn cancel_minimizes_best_effort_without_moving_bounds_or_poisoning_layouts() {
         let layout = compute_stage_layout(0.,0.,3840.,2160.,900.,1000.);
         let stage = std::sync::Arc::new(std::sync::Mutex::new(
             DesktopStageManager::with_test_layout(layout, Default::default())));
         let before = (10.,20.,600.,800.);
         let moved = (90.,90.,900.,900.);
         let key = (-1,0);
-        for (write, readback, dock, expect_dock) in [
-            (false,Some(before),true,false),
-            (true,Some((11.,20.,600.,800.)),true,false),
-            (true,Some((10.,20.,599.,800.)),true,false),
-            (true,Some((10.,20.,600.,799.)),true,false),
-            (true,None,true,false),
-            (true,Some(before),false,true),
+        for (readback, dock) in [
+            (Some(moved), true),
+            (Some(moved), false),
+            (Some(before), false),
+            (None, false),
         ] {
             let mut pending = WorkspacePlacement::begin(&stage).unwrap();
             {
                 let mut m = stage.lock().unwrap();
                 m.originally_minimized.insert(key);
-                m.desktop_before.insert(key,before);
+                m.desktop_before.insert(key, before);
             }
             let mut dock_called = false;
-            let result = pending.rollback_with(|manager,k| {
-                let mut first=true;
-                manager.restore_with(k,|| if std::mem::take(&mut first) {Some(moved)} else {readback},
-                    |rect| {assert_eq!(rect,before);write},
-                    || {dock_called = true; dock},std::time::Duration::ZERO)
+            let result = pending.rollback_with(|manager, k| {
+                manager.restore_with(
+                    k,
+                    || readback,
+                    |_| panic!("rollback must not write desktop bounds"),
+                    || { dock_called = true; dock },
+                    std::time::Duration::ZERO,
+                )
             });
-            assert_eq!(result,Err("workspace_restore_failed"));
-            let request = json!({"workspaceAction":"cancel","requestId":"cancel-b","streamId":"b"});
-            let ack = crate::workspace_attempt::decision_reply(&request,result.map(|_|"cancelled"));
-            assert_eq!(ack["payload"]["accepted"], false);
-            assert_eq!(ack["payload"]["status"], "rejected");
-            assert_eq!(ack["payload"]["error"]["code"], "workspace_restore_failed");
-            assert_eq!(ack["payload"]["requestId"], "cancel-b");
-            assert_eq!(dock_called,expect_dock);
+            assert_eq!(result, Ok(()));
+            assert_eq!(dock_called, readback.is_some());
             {
-                let m=stage.lock().unwrap();
-                assert_eq!(m.desktop_before.get(&key),Some(&before));
-                assert!(m.originally_minimized.contains(&key));
-                assert!(m.has_failed_restore() && m.has_pending_workspace());
+                let m = stage.lock().unwrap();
+                assert!(m.desktop_before.is_empty() && m.originally_minimized.is_empty());
+                assert!(!m.has_failed_restore() && !m.has_pending_workspace());
             }
-            assert!(pending.commit().is_err());
-            pending.rollback_with(|manager,k| manager.restore_with(k,||Some(before),
-                |_| panic!("already restored"),||true,std::time::Duration::ZERO)).unwrap();
-            let m=stage.lock().unwrap();
-            assert!(m.desktop_before.is_empty() && m.originally_minimized.is_empty());
-            assert!(!m.has_failed_restore() && !m.has_pending_workspace());
+            assert!(pending.commit().is_ok());
         }
+        // Subsequent placement commit succeeds cleanly after a rollback whose minimize returned false.
+        let mut next = WorkspacePlacement::begin(&stage).unwrap();
+        assert_eq!(next.commit(), Ok(()));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn restore_with_vanished_window_cleans_up_without_poisoning_future_commits() {
+        let layout = compute_stage_layout(0.,0.,3840.,2160.,900.,1000.);
+        let stage = std::sync::Arc::new(std::sync::Mutex::new(
+            DesktopStageManager::with_test_layout(layout, Default::default())));
+        let before = (10.,20.,600.,800.);
+        let key = (-1, 0);
+        let mut pending = WorkspacePlacement::begin(&stage).unwrap();
+        {
+            let mut m = stage.lock().unwrap();
+            m.originally_minimized.insert(key);
+            m.desktop_before.insert(key, before);
+            m.failed_restores.insert(key);
+        }
+        let result = pending.rollback_with(|manager, k| {
+            manager.restore_with(k, || None, |_| panic!("vanished window must not write"), || panic!("vanished window must not minimize"), std::time::Duration::ZERO)
+        });
+        assert_eq!(result, Ok(()));
+        let m = stage.lock().unwrap();
+        assert!(m.desktop_before.is_empty() && m.originally_minimized.is_empty());
+        assert!(!m.has_failed_restore() && !m.has_pending_workspace());
     }
 
     #[test]
@@ -1994,7 +2468,7 @@ mod tests {
         assert_eq!(x+w,3840.);
         assert!((h-w*0.75).abs()<=1.);
         assert!(DesktopStageManager::fit_transfer(layout,cell,origin,0.,3.).is_none());
-        assert!(DesktopStageManager::fit_transfer(layout,cell,(0.,38.,400.,500.),4.,3.).is_none());
+        assert!(DesktopStageManager::fit_transfer(layout,cell,(0.,TOP_MENU_MARGIN,400.,500.),4.,3.).is_none());
     }
 
     #[test]
@@ -2004,12 +2478,12 @@ mod tests {
         assert!(DesktopStageManager::fits_cell(
             layout,
             first,
-            (0., 38., 900., 999.)
+            (0., TOP_MENU_MARGIN, 900., 999.)
         ));
         assert!(!DesktopStageManager::fits_cell(
             layout,
             first,
-            (0., 38., 1121., 1000.)
+            (0., TOP_MENU_MARGIN, 1121., 1000.)
         ));
         assert!(!DesktopStageManager::fits_cell(
             layout,
@@ -2181,6 +2655,29 @@ mod tests {
     }
 
     #[test]
+    fn packs_non_overlapping_row_major_even_when_app_enforces_larger_min_size() {
+        let layout = compute_stage_layout(0.0, 0.0, 1700.0, 2100.0, 800.0, 960.0);
+        // App 1 enforces 860x980 min size (> 800x960); App 2 is 800x960; App 3 is 800x960
+        let (placed, overflow) = pack_non_overlapping_row_major(
+            layout,
+            &[
+                (1, 101, 860.0, 980.0),
+                (2, 102, 800.0, 960.0),
+                (3, 103, 800.0, 960.0),
+            ],
+        );
+        assert!(overflow.is_empty());
+        assert_eq!(placed.len(), 3);
+        // App 2 must start strictly after App 1's actual width + TILE_GAP (860 + 8 = 868), zero overlap!
+        assert_eq!(placed[0].2.x, 0.0);
+        assert_eq!(placed[1].2.x, 868.0);
+        assert!(placed[1].2.x >= placed[0].2.x + placed[0].2.w + TILE_GAP - 0.1);
+        // App 3 wraps to row 1 strictly below row 0's max height (38 + 980 + 8 = 1026), zero overlap!
+        assert_eq!(placed[2].2.row, 1);
+        assert_eq!(placed[2].2.y, TOP_MENU_MARGIN + 980.0 + TILE_GAP);
+    }
+
+    #[test]
     fn near_square_grid_table_packs_multi_window_compactly() {
         assert_eq!(resolve_near_square_grid(1, 900.0, 1080.0), (1, 1));
         assert_eq!(resolve_near_square_grid(2, 900.0, 1080.0), (2, 1));
@@ -2209,6 +2706,16 @@ mod tests {
         assert_eq!((placed[0].0, placed[0].1, placed[0].2.col), (20, 200, 1));
         assert_eq!((placed[1].0, placed[1].1, placed[1].2.col), (30, 300, 2));
 
+        let (fixed_packed, overflow) = pack_fixed_slots_non_overlapping(
+            layout,
+            &[(20, 200, 1, 900.0, 1000.0), (30, 300, 2, 900.0, 1000.0)],
+        );
+        assert!(overflow.is_empty());
+        assert_eq!(fixed_packed[0].2, 1);
+        assert_eq!(fixed_packed[0].3.col, 1);
+        assert_eq!(fixed_packed[1].2, 2);
+        assert_eq!(fixed_packed[1].3.col, 2);
+
         // When App B leaves and returns while slot 0 is still empty, it returns to its historical slot 1!
         mgr.app_registry.remove(&(20, 200));
         let (sb_return, _, _) = mgr.assign_or_evict_slot_in_memory(20, 200, &none).unwrap();
@@ -2226,7 +2733,7 @@ mod tests {
             let (slot, rect, victim) = mgr.assign_or_evict_slot_in_memory(10, wid, &none).unwrap();
             assert_eq!(
                 (slot, rect.x, rect.y, victim),
-                (0, 0.0, DEFAULT_STAGE_GEOMETRY_COLD_POLICY.top_menu_margin, None)
+                (0, 0.0, TOP_MENU_MARGIN, None)
             );
         }
         mgr.app_registry.clear();
@@ -2361,4 +2868,99 @@ mod tests {
         assert_eq!(restored_slot, 1);
     }
 
+    #[test]
+    fn detects_self_occlusion_and_rejects_overlapping_or_out_of_bounds_layouts() {
+        let layout = compute_stage_layout(0.0, 25.0, 2560.0, 1415.0, 900.0, 1000.0);
+        // Adjacent non-overlapping windows fit cleanly
+        let clean = vec![
+            (layout.main_x, layout.main_y, 900.0, 1000.0),
+            (layout.main_x + 908.0, layout.main_y, 900.0, 1000.0),
+        ];
+        assert!(!DesktopStageManager::has_any_window_overlap(&clean));
+        assert!(DesktopStageManager::windows_fit_without_occlusion(
+            layout, &clean
+        ));
+
+        // Self-occluding windows (e.g. window 1 forced wider than slot_w and overlapping window 2)
+        let overlapping = vec![
+            (layout.main_x, layout.main_y, 1200.0, 1000.0),
+            (layout.main_x + 908.0, layout.main_y, 900.0, 1000.0),
+        ];
+        assert!(DesktopStageManager::has_any_window_overlap(&overlapping));
+        assert!(!DesktopStageManager::windows_fit_without_occlusion(
+            layout,
+            &overlapping
+        ));
+
+        // Out-of-bounds window fails fit check
+        let oob = vec![
+            (layout.main_x, layout.main_y, 900.0, 1000.0),
+            (
+                layout.main_x + layout.main_w - 400.0,
+                layout.main_y,
+                900.0,
+                1000.0,
+            ),
+        ];
+        assert!(!DesktopStageManager::windows_fit_without_occlusion(
+            layout, &oob
+        ));
+    }
+
+    #[test]
+    fn re_arranges_selected_window_when_size_or_position_drifts_from_registered_slot() {
+        let layout = compute_stage_layout(0.0, 25.0, 2560.0, 1415.0, 900.0, 1000.0);
+        let mgr = DesktopStageManager::with_test_layout(layout, StageFontTierConfig::default());
+        let slot0 = compute_slot_rect(layout, 0).unwrap();
+        let drifted = (slot0.x + 120.0, slot0.y + 40.0, 720.0, 800.0);
+        // Without a registered/aligned slot matching current bounds, selection rules require PlaceSelected.
+        assert!(!mgr.matches_registered_slot((42, 420), 420));
+        let drifted_aligned =
+            (drifted.0 - slot0.x).abs() <= 4.0 && (drifted.2 - slot0.w).abs() <= 4.0;
+        assert!(!drifted_aligned);
+        let rule = appsdk_table_engine::find_rule(WINDOW_RULES, |r| r.state && r.fact)
+            .ok()
+            .flatten()
+            .unwrap();
+        assert_eq!(rule.op, StreamPlacement::PlaceSelected);
+        let capture_rule = appsdk_table_engine::find_rule(WINDOW_RULES, |r| r.state && !r.fact)
+            .ok()
+            .flatten()
+            .unwrap();
+        assert_eq!(capture_rule.op, StreamPlacement::CaptureHere);
+    }
+
+    #[test]
+    fn concurrent_candidates_for_same_conn_share_pending_workspace_transaction() {
+        let layout = compute_stage_layout(0., 0., 3840., 2160., 900., 1000.);
+        let stage = std::sync::Arc::new(std::sync::Mutex::new(
+            DesktopStageManager::with_test_layout(layout, Default::default()),
+        ));
+        stage.lock().unwrap().registry.sequence = 3;
+
+        let mut first = WorkspacePlacement::begin_for_conn(&stage, 6).expect("first conn=6");
+        let mut second = WorkspacePlacement::begin_for_conn(&stage, 6).expect("second conn=6");
+        assert!(WorkspacePlacement::begin_for_conn(&stage, 7).is_none());
+        assert!(WorkspacePlacement::begin(&stage).is_none());
+        assert!(stage.lock().unwrap().has_pending_workspace());
+        assert!(stage.lock().unwrap().is_pending_workspace_owned_by(6));
+
+        stage.lock().unwrap().registry.sequence = 9;
+        first.commit().expect("first commit");
+        assert!(stage.lock().unwrap().has_pending_workspace());
+        second.commit().expect("second commit");
+        assert!(!stage.lock().unwrap().has_pending_workspace());
+        assert_eq!(stage.lock().unwrap().registry.sequence, 9);
+
+        // Rolling back both concurrent candidates restores the base registry only after both exit.
+        let p1 = WorkspacePlacement::begin_for_conn(&stage, 6).expect("reopen first");
+        let p2 = WorkspacePlacement::begin_for_conn(&stage, 6).expect("reopen second");
+        stage.lock().unwrap().registry.sequence = 14;
+        drop(p1);
+        assert!(stage.lock().unwrap().has_pending_workspace());
+        assert_eq!(stage.lock().unwrap().registry.sequence, 14);
+        drop(p2);
+        assert!(!stage.lock().unwrap().has_pending_workspace());
+        assert_eq!(stage.lock().unwrap().registry.sequence, 9);
+    }
 }

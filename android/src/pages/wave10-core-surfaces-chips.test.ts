@@ -51,7 +51,20 @@ describe('Wave 10 Android compile-time CompositeChips (transport orchestration, 
         connectingStateValue: 0,
         openStateValue: 1,
       }),
-    ).toBe('probe-foreground-open-standby-gate');
+    ).toBe('probe-foreground-open');
+
+    expect(
+      TARGET_NETWORK_SIGNAL_SWEEP_CHIPS.run(TARGET_NETWORK_SIGNAL_SWEEP_TABLE, {
+        source: 'foreground-resume',
+        fingerprintChanged: true,
+        networkGeneration: 9,
+      }),
+    ).toEqual({
+      mode: 'generation-changed-fail-sweep',
+      foreground: true,
+      shouldWakeReconnects: true,
+      generationFailureMessage: 'client network generation changed to 9',
+    });
 
     expect(
       TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS.run(TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE, {

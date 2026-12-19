@@ -70,9 +70,9 @@ function locked(state: 'IDLE' | 'CLEANUP_PENDING' | 'OCCUPIED'): RemoteWindowOve
 afterEach(() => { cleanup(); vi.useRealTimers(); localStorage.clear(); });
 describe('remote window start admission', () => {
   it.each([
-    ['auto', null, 18_700_000, 30, 'good'],
+    ['auto', null, 16_500_000, 30, 'good'],
     ['auto', { downlinkMbps: 1 }, 1_000_000, 15, 'good'],
-    ['auto', { downlinkMbps: 3 }, 2_500_000, 24, 'smooth'],
+    ['auto', { downlinkMbps: 3 }, 2_500_000, 30, 'smooth'],
     ['weak-net-stable', { downlinkMbps: 30 }, 2_500_000, 15, 'good'],
   ] as const)('budgets four native windows together under %s, network %j', async (policy, network, bps, fps, tier) => {
     const { result, options, rerender, startStream } = harness(locked('IDLE'), { resolutionScale: 'half' });

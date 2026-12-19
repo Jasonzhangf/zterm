@@ -4,6 +4,7 @@ import {
   isDesktopDisplayTarget,
   resolveAspectRect,
   type EnabledViewportZoomPanOp,
+  type RemoteWindowVerticalAlign,
 } from '@zterm/shared';
 import { foldRemoteWindowViewportSnapshot } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowTouchPointerState } from '../../lib/remote-window-touch-action-runtime';
@@ -230,16 +231,18 @@ export function resolveFullscreenViewportRect(
   surface: SurfaceSize,
   source: { width: number; height: number },
   displayMode: FullscreenDisplayMode,
+  verticalAlign: RemoteWindowVerticalAlign = 'center',
 ): SurfaceRect {
-  return resolveAspectRect(surface, source, displayMode);
+  return resolveAspectRect(surface, source, displayMode, verticalAlign);
 }
 
 function resolveVisibleFullscreenViewportRect(
   surface: SurfaceSize,
   source: { width: number; height: number },
   displayMode: FullscreenDisplayMode,
+  verticalAlign: RemoteWindowVerticalAlign = 'center',
 ): SurfaceRect {
-  return resolveFullscreenViewportRect(surface, source, displayMode);
+  return resolveFullscreenViewportRect(surface, source, displayMode, verticalAlign);
 }
 
 export function clampFullscreenViewport(
@@ -248,6 +251,7 @@ export function clampFullscreenViewport(
   source: { width: number; height: number } | null,
   displayMode: FullscreenDisplayMode = initialFullscreenDisplayMode,
   keyboardPanAllowancePx = 0,
+  verticalAlign: RemoteWindowVerticalAlign = 'center',
 ): FullscreenViewportState {
   const scale = clampNumber(
     Number.isFinite(viewport.scale) ? viewport.scale : 1,
@@ -257,10 +261,10 @@ export function clampFullscreenViewport(
   if (!surface || !source) {
     return { scale, panX: 0, panY: 0 };
   }
-  const base = resolveAspectRect(surface, source, displayMode);
+  const base = resolveAspectRect(surface, source, displayMode, verticalAlign);
   const viewportRect = keyboardPanAllowancePx > 0
     ? { left: 0, top: 0, width: Math.max(1, surface.width), height: Math.max(1, surface.height) }
-    : resolveFullscreenViewportRect(surface, source, displayMode);
+    : resolveFullscreenViewportRect(surface, source, displayMode, verticalAlign);
   const maxPanX = Math.max(0, (base.width * scale - viewportRect.width) / 2);
   const maxPanY = Math.max(0, (base.height * scale - viewportRect.height) / 2)
     + Math.max(0, keyboardPanAllowancePx);
@@ -332,9 +336,10 @@ export function resolveZoomedContentRect(
   source: { width: number; height: number },
   viewport: FullscreenViewportState,
   displayMode: FullscreenDisplayMode = initialFullscreenDisplayMode,
+  verticalAlign: RemoteWindowVerticalAlign = 'center',
 ): { viewport: SurfaceRect; content: SurfaceRect } {
-  const base = resolveAspectRect(surface, source, displayMode);
-  const viewportRect = resolveVisibleFullscreenViewportRect(surface, source, displayMode);
+  const base = resolveAspectRect(surface, source, displayMode, verticalAlign);
+  const viewportRect = resolveVisibleFullscreenViewportRect(surface, source, displayMode, verticalAlign);
   const scale = Math.max(1, viewport.scale);
   const width = base.width * scale;
   const height = base.height * scale;
@@ -389,12 +394,15 @@ export function resolveAnchoredFullscreenViewportScale(options: {
   surfaceTop: number;
   displayMode: FullscreenDisplayMode;
   keyboardPanAllowancePx: number;
+  verticalAlign?: RemoteWindowVerticalAlign;
 }): FullscreenViewportState {
+  const verticalAlign = options.verticalAlign ?? 'center';
   const currentRect = resolveZoomedContentRect(
     options.surface,
     options.source,
     options.current,
     options.displayMode,
+    verticalAlign,
   ).content;
   const anchorX = options.anchorClientX - options.surfaceLeft;
   const anchorY = options.anchorClientY - options.surfaceTop;
@@ -404,7 +412,7 @@ export function resolveAnchoredFullscreenViewportScale(options: {
   const normalizedAnchorY = currentRect.height > 0
     ? clampNumber((anchorY - currentRect.top) / currentRect.height, 0, 1)
     : 0.5;
-  const base = resolveAspectRect(options.surface, options.source, options.displayMode);
+  const base = resolveAspectRect(options.surface, options.source, options.displayMode, verticalAlign);
   const nextWidth = base.width * options.nextScale;
   const nextHeight = base.height * options.nextScale;
   return clampFullscreenViewport(
@@ -417,6 +425,7 @@ export function resolveAnchoredFullscreenViewportScale(options: {
     options.source,
     options.displayMode,
     options.keyboardPanAllowancePx,
+    verticalAlign,
   );
 }
 

@@ -10,6 +10,8 @@ import type {
   RemoteWindowStreamQualityRequestPayload,
   RemoteWindowStreamQualityResultPayload,
   RemoteWindowCloseResultPayload,
+  RemoteWindowUnlockRequestPayload,
+  RemoteWindowUnlockResponsePayload,
   RemoteWindowStopOutcome,
   RemoteWindowStreamPurpose,
   RemoteWindowStreamTargetManifest,
@@ -308,7 +310,7 @@ export function createSessionPublicFacadeRuntime(options: {
   };
 
   const sendMessageRaw = (sessionId: string, msg: unknown) => {
-    sendMessageRawRuntime({
+    return sendMessageRawRuntime({
       sessionId,
       msg,
       daemonConnection,
@@ -429,6 +431,10 @@ export function buildSessionContextValueRuntime(options: {
   ) => void;
   stopRemoteWindowStream: (sessionId: string, streamId: string) => Promise<RemoteWindowStopOutcome>;
   closeRemoteWindowStream: (sessionId: string, streamId: string, targetId: string) => Promise<RemoteWindowCloseResultPayload>;
+  unlockRemoteWindowHost: (
+    sessionId: string,
+    request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>,
+  ) => Promise<RemoteWindowUnlockResponsePayload>;
   sendRemoteWindowInput: (
     sessionId: string,
     payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
@@ -506,6 +512,7 @@ export function buildSessionContextValueRuntime(options: {
     updateRemoteWindowFocus: options.updateRemoteWindowFocus,
     stopRemoteWindowStream: options.stopRemoteWindowStream,
     closeRemoteWindowStream: options.closeRemoteWindowStream,
+    unlockRemoteWindowHost: options.unlockRemoteWindowHost,
     sendRemoteWindowInput: options.sendRemoteWindowInput,
     resizeRemoteWindowTarget: options.resizeRemoteWindowTarget,
     updateSessionViewport: options.updateSessionViewport,

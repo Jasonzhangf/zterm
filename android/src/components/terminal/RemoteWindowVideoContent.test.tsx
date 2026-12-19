@@ -108,8 +108,10 @@ describe('RemoteWindowVideoContent view owner', () => {
     expect(screen.getByTestId('remote-window-stage-status')).toBeTruthy();
     rerender(<RemoteWindowVideoContent {...common} videoHasPlayed hasDecodedFrame />);
     expect(screen.getByTestId('remote-window-video').style.opacity).toBe('1');
-    rerender(<RemoteWindowVideoContent {...common} videoHasPlayed compositeSource />);
+    expect(screen.getByTestId('remote-window-video').style.visibility).toBe('visible');
+    rerender(<RemoteWindowVideoContent {...common} videoHasPlayed hasDecodedFrame compositeSource />);
     expect(screen.getByTestId('remote-window-video').style.opacity).toBe('0');
+    expect(screen.getByTestId('remote-window-video').style.visibility).toBe('hidden');
     expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
   });
 

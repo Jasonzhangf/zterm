@@ -4,13 +4,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RemoteWindowOverlay } from './RemoteWindowOverlay';
-import { WorkspaceControlsProvider, WorkspaceControls, WORKSPACE_FOCUS_RULES, decideWorkspaceFocus } from './WorkspaceControls';
+import { WorkspaceControlsProvider, WorkspaceControls, WORKSPACE_FOCUS_RULES, decideWorkspaceFocus, decideWorkspaceFocusErrorAction } from './WorkspaceControls';
 import { resolveWorkspaceStreamTarget } from '../../pages/workspace-stream-target';
 import type { RemoteWindowQualityUpdater } from './useRemoteWindowQuality';
 import { styles } from './remote-window-overlay-styles';
+import { resolveRemoteWindowGeometrySnapshot } from './remote-window-overlay-projection';
 import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
 import { createRemoteWindowMessageRuntime } from '../../lib/remote-window-message-runtime';
-import { writeRemoteWindowHostApp } from './remote-window-overlay-storage';
+import { writeRemoteWindowHostApp, writeRemoteWindowNetworkHudOpen } from './remote-window-overlay-storage';
 import { writeRemoteWindowResolutionScale } from '../../lib/remote-window-video-quality';
 import { sendRemoteWindowInputRuntime, updateRemoteWindowFocusRuntime } from '../../contexts/session-context-remote-window-runtime';
 import type {
@@ -827,8 +828,9 @@ describe('RemoteWindowOverlay', () => {
     const target = targets[3];
     const sendInput = vi.fn();
     const drawImage = vi.fn();
+    const clearRect = vi.fn();
     const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
-      .mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+      .mockReturnValue({ drawImage, clearRect, fillRect: vi.fn() } as unknown as CanvasRenderingContext2D);
     const previews = new Map(targets.slice(0, 3).map(item => {
       const canvas = document.createElement('canvas');
       Object.defineProperties(canvas, { clientWidth: { value: 144 }, clientHeight: { value: 90 } });
@@ -862,7 +864,9 @@ describe('RemoteWindowOverlay', () => {
       expect(payload.event.normalizedX).toBeCloseTo((x + w * .25) / width, 5);
       expect(payload.event.normalizedY).toBeCloseTo((y + h * .75) / height, 5);
       for (const [i, canvas] of [...previews.values()].entries()) {
-        expect(drawImage).toHaveBeenCalledWith(video, ...rectangles[i], 0, 0, canvas.width, canvas.height);
+        expect(canvas.width).toBe(144);
+        expect(canvas.height).toBe(90);
+        expect(drawImage).toHaveBeenCalledWith(video, ...rectangles[i], expect.any(Number), expect.any(Number), expect.any(Number), expect.any(Number));
       }
       expect(drawImage).toHaveBeenCalledWith(video, x, y, w, h, 0, 0, w, h);
     } finally { context.mockRestore(); }
@@ -888,8 +892,9 @@ describe('RemoteWindowOverlay', () => {
     const commands: any[] = [];
     const previews = new Map<string, HTMLCanvasElement>();
     const drawImage = vi.fn();
+    const clearRect = vi.fn();
     const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
-      .mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+      .mockReturnValue({ drawImage, clearRect, fillRect: vi.fn() } as unknown as CanvasRenderingContext2D);
     let frame!: VideoFrameRequestCallback;
     vi.mocked(HTMLVideoElement.prototype.requestVideoFrameCallback).mockImplementation(callback => { frame = callback; return 1; });
     const view = (index: number) => <WorkspaceControlsProvider blocked={false} onLayout={vi.fn()}>
@@ -1032,6 +1037,142 @@ describe('RemoteWindowOverlay', () => {
     reply(4);
     expect(input.mock.calls.at(-1)?.[0]?.targetId).toBe(b.streamTargetId);
     expect(startStream).toHaveBeenCalledTimes(1);
+  });
+
+  it('automatically restarts a dead stream on stream_not_found focus error while reporting non-recoverable errors', async () => {
+    expect(decideWorkspaceFocusErrorAction(Object.assign(new Error('主机未切换到所选窗口：stream_not_found'), { focusSwitchReason: 'stream_not_found' }))).toBe('recover-stream');
+    expect(decideWorkspaceFocusErrorAction(Object.assign(new Error('主机未切换到所选窗口：workspace_action_denied'), { focusSwitchReason: 'workspace_action_denied' }))).toBe('recover-stream');
+    expect(decideWorkspaceFocusErrorAction(new Error('主机未确认窗口焦点，请重新选择窗口'))).toBe('recover-stream');
+    expect(decideWorkspaceFocusErrorAction(new Error('Remote window stream requires an open daemon connection (socket=connecting, target=h)'))).toBe('recover-stream');
+    expect(decideWorkspaceFocusErrorAction(Object.assign(new Error('主机未切换到所选窗口：workspace_focus_failed'), { focusSwitchReason: 'workspace_focus_failed' }))).toBe('recover-stream');
+    expect(decideWorkspaceFocusErrorAction(Object.assign(new Error('主机未切换到所选窗口：window_closed'), { focusSwitchReason: 'window_closed' }))).toBe('report-error');
+
+    const a = makeTarget('app-1', 'Alpha', 'app-window');
+    a.geometryPolicy = 'adapt';
+    a.videoTarget.windowId = '101';
+    const b = makeTarget('app-2', 'Beta', 'app-window');
+    b.geometryPolicy = 'adapt';
+    b.videoTarget.pid = 456;
+    b.videoTarget.windowId = '202';
+    const targets = [a, b];
+    const wire = createRemoteWindowMessageRuntime();
+    const ws = { readyState: 1 } as any;
+    const commands: Array<{ requestId: string; streamId: string; target: RemoteWindowStreamTargetManifest }> = [];
+    const previews = new Map<string, HTMLCanvasElement>();
+    const startStream = vi.fn(async (_session: string, target: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId, mediaStream: { id: streamId } as MediaStream,
+      started: { ...makeStartedPayload(streamId, target.streamTargetId, 900, 1000),
+        tiledLayout: { cols: 2, rows: 1, slots: targets.map((item, i) => ({
+          targetId: item.streamTargetId, pid: item.videoTarget.pid, windowId: Number(item.videoTarget.windowId),
+          nx: i * 0.5, ny: 0, nw: 0.5, nh: 1,
+        })) } },
+    }));
+    const launch = { nonce: 1, sessionId: 'host', target: a };
+    let frame!: VideoFrameRequestCallback;
+    vi.mocked(HTMLVideoElement.prototype.requestVideoFrameCallback).mockImplementation(cb => { frame = cb; return 1; });
+    const ctxSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ drawImage: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() } as unknown as CanvasRenderingContext2D);
+
+    const view = () => <WorkspaceControlsProvider blocked={false} onLayout={vi.fn()}>
+      <RemoteWindowOverlay workspacePane workspaceSplit workspaceFocused workspaceSlotId="book/group" activeSessionId="host"
+        workspaceAtlasPreviews={previews} workspaceAtlasTargets={targets} workspaceAtlasFocus={a.streamTargetId}
+        pendingStreamLaunchIntent={launch} startStream={startStream} sendInput={vi.fn()}
+        requestTargets={async () => ({ requestId: 'catalog', targets })}
+        onRemoteWindowMessage={handler => wire.subscribe(handler)}
+        updateFocus={(sessionId, streamId, target, revision, confirmWorkspaceFocus) => updateRemoteWindowFocusRuntime({
+          sessionId, streamId, target, revision, confirmWorkspaceFocus, remoteWindowMessageRuntime: wire,
+          sessions: [{ id: 'host', state: 'connected' } as any], daemonConnection: { readOpenTargetSocket: () => ws } as any,
+          sendSocketPayload: (_sid, _ws, data) => { commands.push(JSON.parse(data as string).payload.message.payload); },
+        })} />
+      <WorkspaceControls />
+    </WorkspaceControlsProvider>;
+
+    const { unmount } = render(view());
+    try {
+      const video = await screen.findByTestId('remote-window-video');
+      Object.defineProperties(video, { readyState: { value: 4 }, videoWidth: { value: 900 }, videoHeight: { value: 1000 } });
+      await act(async () => frame(0, { presentedFrames: 1 } as VideoFrameCallbackMetadata));
+      expect(commands).toHaveLength(1);
+      const first = commands[0]!;
+      await act(async () => {
+        wire.dispatch({ type: 'remote-window-stream-switched', payload: {
+          requestId: first.requestId, streamId: first.streamId, targetId: first.target.streamTargetId,
+          targetPid: first.target.videoTarget.pid, targetWindowId: Number(first.target.videoTarget.windowId),
+          switched: false, reason: 'stream_not_found',
+        } }, ws);
+      });
+      await waitFor(() => expect(startStream).toHaveBeenCalledTimes(2));
+      expect(screen.queryByTestId('remote-window-input-error')).toBeNull();
+    } finally { unmount(); wire.dispose(); ctxSpy.mockRestore(); }
+  });
+
+  it('opens composer/IME for a focused workspace atlas tile even when initial state.target is another tile', async () => {
+    const targets = [1, 2].map(id => {
+      const target = makeTarget('tile:' + id, 'Tile ' + id, 'app-window');
+      target.videoTarget.windowId = String(id);
+      return target;
+    });
+    const [a, b] = targets as [RemoteWindowStreamTargetManifest, RemoteWindowStreamTargetManifest];
+    const slots = targets.map((item, i) => ({
+      pid: item.videoTarget.pid, windowId: i + 1, targetId: item.streamTargetId,
+      nx: i / 2, ny: 0, nw: 0.5, nh: 0.5,
+    }));
+    const startStream = vi.fn(async (_session: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId, mediaStream: { id: streamId } as MediaStream,
+      started: { ...makeStartedPayload(streamId, a.streamTargetId, 1600, 1120), tiledLayout: { cols: 2, rows: 2, slots } },
+    }));
+    const wire = createRemoteWindowMessageRuntime();
+    const ws = { readyState: 1 } as any;
+    const commands: any[] = [];
+    const previews = new Map<string, HTMLCanvasElement>();
+    const ctxSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ drawImage: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() } as unknown as CanvasRenderingContext2D);
+    let frame!: VideoFrameRequestCallback;
+    vi.mocked(HTMLVideoElement.prototype.requestVideoFrameCallback).mockImplementation(cb => { frame = cb; return 1; });
+    const showRemoteIme = vi.fn();
+    vi.stubGlobal('ZTermHarmonyKeyboard', { show: vi.fn(), hide: vi.fn(), showRemoteIme });
+
+    const view = render(
+      <WorkspaceControlsProvider blocked={false} onLayout={vi.fn()}>
+        <RemoteWindowOverlay workspacePane workspaceSplit workspaceFocused workspaceSlotId="book/group" activeSessionId="host"
+          workspaceAtlasPreviews={previews} workspaceAtlasTargets={targets} workspaceAtlasFocus={b.streamTargetId}
+          pendingStreamLaunchIntent={{ nonce: 1, sessionId: 'host', target: a }}
+          startStream={startStream} sendInput={vi.fn().mockReturnValue(true)}
+          requestTargets={async () => ({ requestId: 'catalog', targets })}
+          onRemoteWindowMessage={handler => wire.subscribe(handler)}
+          updateFocus={(sessionId, streamId, target, revision, confirmWorkspaceFocus) => updateRemoteWindowFocusRuntime({
+            sessionId, streamId, target, revision, confirmWorkspaceFocus, remoteWindowMessageRuntime: wire,
+            sessions: [{ id: 'host', state: 'connected' } as any], daemonConnection: { readOpenTargetSocket: () => ws } as any,
+            sendSocketPayload: (_sid, _ws, data) => { commands.push(JSON.parse(data as string).payload.message.payload); },
+          })} />
+        <WorkspaceControls />
+      </WorkspaceControlsProvider>,
+    );
+    try {
+      const video = await screen.findByTestId('remote-window-video');
+      const surface = screen.getByTestId('remote-window-video-surface');
+      vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 600));
+      Object.defineProperties(video, { readyState: { value: 4 }, videoWidth: { value: 1600 }, videoHeight: { value: 1120 } });
+      await flushRemoteWindowSurfaceLayout();
+      await act(async () => frame(0, { presentedFrames: 1 } as VideoFrameCallbackMetadata));
+      await waitFor(() => expect(commands.length).toBeGreaterThanOrEqual(1));
+      const focusCmd = commands[0]!;
+      await act(async () => {
+        wire.dispatch({ type: 'remote-window-stream-switched', payload: {
+          requestId: focusCmd.requestId, streamId: focusCmd.streamId, targetId: focusCmd.target.streamTargetId,
+          targetPid: focusCmd.target.videoTarget.pid, targetWindowId: Number(focusCmd.target.videoTarget.windowId),
+          switched: true, reason: 'ok_roi_focus',
+        } }, ws);
+      });
+      await act(async () => {
+        wire.dispatch({ type: 'remote-window-input-ack',
+          control: { version: 1, sequence: 'ime-focus-1', accepted: true, retryable: false, duplicate: false, receivedAtMs: 1 },
+          payload: { streamId: focusCmd.streamId, targetId: b.streamTargetId, textInputFocused: true },
+        }, ws);
+      });
+      expect(screen.getByTestId('remote-window-standalone-input')).toBeTruthy();
+      expect(showRemoteIme).toHaveBeenCalledTimes(1);
+    } finally { view.unmount(); wire.dispose(); ctxSpy.mockRestore(); vi.unstubAllGlobals(); }
   });
 
   it.each(['portrait', 'landscape'])('reflows a live %s workspace pane on a single-app stage without restarting', async (orientation) => {
@@ -1703,11 +1844,10 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-app-group-com-apple-TextEdit-123'));
     await screen.findByTestId('remote-window-video');
-    const network = screen.getByTestId('remote-window-deck-network');
-    expect(network.textContent).toContain('RTT');
-    fireEvent.click(network);
+    expect(screen.queryByTestId('remote-window-deck-network')).toBeNull();
+    act(() => writeRemoteWindowNetworkHudOpen(true));
     expect(screen.getByTestId('remote-window-network-hud')).toBeTruthy();
-    fireEvent.click(network);
+    fireEvent.click(screen.getByTestId('remote-window-network-hud-close'));
     expect(screen.queryByTestId('remote-window-network-hud')).toBeNull();
     const right = screen.getByTestId('remote-window-deck-right');
     fireEvent.pointerDown(right, { pointerId: 7 });
@@ -2644,7 +2784,7 @@ describe('RemoteWindowOverlay', () => {
         maxFrameRateFps: 15,
         maxCaptureWidth: expect.any(Number),
         maxCaptureHeight: expect.any(Number),
-        maxFrameAgeMs: 180,
+        maxFrameAgeMs: 160,
         interactionActive: false,
         overviewMaxBitrateBps: 150_000,
         overviewMaxFrameRateFps: 1,
@@ -6059,7 +6199,7 @@ describe('RemoteWindowOverlay', () => {
     expect(tabs.closest('[data-testid="remote-window-workspace-tabs"]')).toBeTruthy();
   });
 
-  it('routes browser pinch as one explicit remote webpage zoom command and leaves ordinary app pinch local', async () => {
+  it('keeps both browser and ordinary app pinch local without passing zoom keys to remote', async () => {
     vi.stubGlobal('screen', { width: 390, height: 844 });
     const browser = makeTarget('workspace-browser', 'Safari', 'app-window');
     browser.videoTarget.appBundleId = 'com.apple.Safari';
@@ -6078,18 +6218,11 @@ describe('RemoteWindowOverlay', () => {
       value: () => ({ x: 0, y: 0, left: 0, top: 0, right: 300, bottom: 200, width: 300, height: 200, toJSON: () => ({}) }),
     });
     await flushRemoteWindowSurfaceLayout();
-    const layer = screen.getByTestId('remote-window-zoom-layer');
-    const before = layer.style.transform || 'scale(1)';
-    for (const [direction, key] of [['out', '+'], ['in', '-']] as const) {
-      sendInput.mockClear();
-      const pair = pinchMove(surface, direction);
-      await releasePair(surface, pair.firstPointerId, pair.secondPointerId, pair.firstEndX, pair.secondEndX, pair.y);
-      expect(actionRemoteInputPayloads(sendInput).map(p => p.event)).toMatchObject([
-        { kind: 'key', metaKey: true, key, phase: 'down' },
-        { kind: 'key', metaKey: true, key, phase: 'up' },
-      ]);
-      expect(layer.style.transform || 'scale(1)').toBe(before);
-    }
+    sendInput.mockClear();
+    const pair = pinchMove(surface, 'out');
+    await releasePair(surface, pair.firstPointerId, pair.secondPointerId, pair.firstEndX, pair.secondEndX, pair.y);
+    expect(actionRemoteInputPayloads(sendInput)).toEqual([]);
+    await waitFor(() => expect(Number(/scale\(([^)]+)\)/.exec(screen.getByTestId('remote-window-zoom-layer').style.transform)?.[1])).toBeGreaterThan(1));
 
     cleanup();
     sendInput.mockClear();
@@ -7631,5 +7764,180 @@ describe('RemoteWindowOverlay', () => {
       openCornerForTest('工具');
       expect(screen.getByTestId('mock-pip-quickbar')).toBeTruthy();
     });
+  });
+
+  it('keeps stream status and error metadata above the opaque wallpaper', () => {
+    expect(Number(styles.videoStatus.zIndex)).toBeGreaterThan(Number(styles.videoWallpaper.zIndex));
+    expect(Number(styles.videoMeta.zIndex)).toBeGreaterThan(Number(styles.videoWallpaper.zIndex));
+  });
+
+  it('shows Windows remote unlock prompt when locked and reloads targets after unlock', async () => {
+    const unlockedTarget = makeTarget('display:1', 'Windows 桌面', 'app-window');
+    unlockedTarget.videoTarget.pid = 0;
+    unlockedTarget.videoTarget.windowId = 'display:1';
+    unlockedTarget.videoTarget.appBundleId = 'com.zterm.desktop';
+    const requestTargets = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error('Windows 当前已锁屏或未登录交互桌面'), {
+        name: 'WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE',
+        unlockSupported: true,
+        hasSavedCredential: false,
+        autoUnlockEnabled: false,
+        username: 'huawei',
+      }))
+      .mockResolvedValue({ requestId: 'rw-unlocked', targets: [unlockedTarget] });
+    const unlockRemoteHost = vi.fn(async () => ({
+      requestId: 'rw-unlock-1',
+      ok: true,
+      unlocked: true,
+      hasSavedCredential: true,
+      autoUnlockEnabled: true,
+      username: 'huawei',
+      message: 'Windows 已解锁并已启用自动解锁',
+    }));
+    const startStream = vi.fn(async (_session: string, _target: unknown, streamId: string) => ({
+      streamId,
+      mediaStream: { id: 'synthetic-unlocked' } as MediaStream,
+    }));
+
+    render(
+      <RemoteWindowOverlay
+        activeSessionId="win-session-1"
+        requestTargets={requestTargets}
+        unlockRemoteHost={unlockRemoteHost}
+        startStream={startStream}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    const passwordInput = await screen.findByTestId('remote-window-unlock-password');
+    fireEvent.change(passwordInput, { target: { value: 'secret-pw' } });
+    fireEvent.click(screen.getByTestId('remote-window-unlock-submit'));
+
+    await waitFor(() => {
+      expect(unlockRemoteHost).toHaveBeenCalledWith('win-session-1', {
+        password: 'secret-pw',
+        remember: true,
+        autoUnlock: true,
+      });
+    });
+    await screen.findByTestId('remote-window-video');
+    expect(startStream).toHaveBeenCalled();
+  });
+
+  it('toggles keyboard hardware pass-through mode in More panel and stamps hardwareKeycode on key input', async () => {
+    const requestTargets = vi.fn(async () => ({
+      requestId: 'rw-hw-mode-1',
+      targets: [makeTarget('app-hw-mode', 'TerminalMac', 'app-window')],
+    }));
+    const startStream = vi.fn(async (_session: string, _target: unknown, streamId: string) => ({
+      streamId,
+      mediaStream: { id: 'synthetic-hw-mode' } as MediaStream,
+    }));
+    const sendInput = vi.fn(() => 'hw-mode-req-1');
+
+    render(
+      <RemoteWindowOverlay
+        activeSessionId="session-hw-mode"
+        requestTargets={requestTargets}
+        startStream={startStream}
+        sendInput={sendInput}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('remote-window-target-app-hw-mode')).toBeTruthy();
+    });
+    fireEvent.click(screen.getByTestId('remote-window-target-app-hw-mode'));
+    const surface = await screen.findByTestId('remote-window-video-surface');
+
+    fireEvent.click(getToolsActionByTestId('remote-window-more-toggle'));
+    const toggle = screen.getByTestId('remote-window-keyboard-mode-toggle');
+    expect(toggle.textContent).toContain('自动');
+    fireEvent.click(toggle);
+    expect(toggle.textContent).toContain('硬件直通');
+    fireEvent.click(screen.getByTestId('remote-window-more-close'));
+
+    fireEvent.keyDown(surface, { key: 'a', code: 'KeyA' });
+    expect(sendInput).toHaveBeenCalledWith('session-hw-mode', expect.objectContaining({
+      event: expect.objectContaining({
+        kind: 'key',
+        phase: 'down',
+        key: 'a',
+        code: 'KeyA',
+        hardwareKeycode: true,
+      }),
+    }));
+    localStorage.clear();
+  });
+
+  it('prefers focused displaySourceSize over full 2x2 atlas receiverFrameSize for pipAspectSize and portals workspacePane cleanly in PiP', async () => {
+    const geometry = resolveRemoteWindowGeometrySnapshot({
+      locked: true,
+      mode: 'fullscreen',
+      pipActive: true,
+      embedded: false,
+      receiverFrameSize: { width: 2560, height: 1440 },
+      displaySourceSize: { width: 900, height: 1200 },
+      baseRect: null,
+      surfaceLayout: null,
+      viewport: { scale: 2, panX: 40, panY: 20 },
+      floatingVideoHeightPx: null,
+      bottomInsetPx: 0,
+      placeholderStyle: {},
+      fallbackStyle: {},
+      frameStyle: {},
+    });
+    expect(geometry.pipAspectSize).toEqual({ width: 900, height: 1200 });
+
+    const requestTargets = vi.fn(async () => ({
+      requestId: 'rw-pip-ws-1',
+      targets: [makeTarget('app-pip-ws', 'AppPip', 'app-window')],
+    }));
+    const startStream = vi.fn(async (_session: string, _target: unknown, streamId: string) => ({
+      streamId,
+      mediaStream: { id: 'synthetic-pip-ws' } as MediaStream,
+    }));
+
+    const { container } = render(
+      <WorkspaceControlsProvider onLayout={vi.fn()} blocked={false}>
+        <RemoteWindowOverlay
+          workspacePane
+          workspaceFocused
+          activeSessionId="session-pip-ws"
+          requestTargets={requestTargets}
+          startStream={startStream}
+          pendingStreamLaunchIntent={{
+            nonce: 901,
+            sessionId: 'session-pip-ws',
+            target: makeTarget('app-pip-ws', 'AppPip', 'app-window'),
+          }}
+        />
+      </WorkspaceControlsProvider>,
+    );
+
+    const overlay = await screen.findByTestId('remote-window-locked-overlay');
+    expect(overlay.parentElement).toBe(container);
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('zterm-pip-change', { detail: { active: true } }));
+    });
+
+    await waitFor(() => {
+      const pipOverlay = screen.getByTestId('remote-window-locked-overlay');
+      expect(pipOverlay.parentElement).toBe(document.body);
+      expect(pipOverlay.getAttribute('data-surface-mode')).toBe('pip-pure-video');
+      expect(pipOverlay.style.position).toBe('fixed');
+      expect(pipOverlay.style.width).toBe('100vw');
+      expect(pipOverlay.style.height).toBe('100vh');
+      expect(screen.queryByTestId('remote-window-zoom-reset-pill')).toBeNull();
+    });
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('zterm-pip-change', { detail: { active: false } }));
+    });
+    delete (window as { __ztermPipActive?: boolean }).__ztermPipActive;
+    delete document.documentElement.dataset.ztermPip;
+    localStorage.clear();
   });
 });

@@ -56,11 +56,13 @@ describe('file-transfer-throughput-runtime', () => {
     expect(sentIndexes).toEqual([2, 3, 4]);
   });
 
-  it('keeps upload in flight at eight chunks and opens one slot per cumulative ACK', async () => {
+  it('keeps upload in flight at the contract window and opens one slot per cumulative ACK', async () => {
     const progress = createProgressGate();
     const sentIndexes: number[] = [];
+    const windowChunks = FILE_TRANSFER_UPLOAD_WINDOW_CHUNKS;
+    const totalChunks = windowChunks + 2;
     const run = sendBoundedFileUploadChunks({
-      totalChunks: 10,
+      totalChunks,
       readChunk: async (chunkIndex) => `chunk-${chunkIndex}`,
       sendChunk: (chunkIndex) => {
         sentIndexes.push(chunkIndex);
@@ -68,14 +70,18 @@ describe('file-transfer-throughput-runtime', () => {
       waitForProgress: progress.waitForProgress,
     });
 
-    await vi.waitFor(() => expect(sentIndexes).toEqual([0, 1, 2, 3, 4, 5, 6, 7]));
+    await vi.waitFor(() =>
+      expect(sentIndexes).toEqual(Array.from({ length: windowChunks }, (_, i) => i)),
+    );
     await Promise.resolve();
-    expect(sentIndexes).toHaveLength(FILE_TRANSFER_UPLOAD_WINDOW_CHUNKS);
+    expect(sentIndexes).toHaveLength(windowChunks);
 
     progress.acknowledge(1);
-    await vi.waitFor(() => expect(sentIndexes).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]));
+    await vi.waitFor(() =>
+      expect(sentIndexes).toEqual(Array.from({ length: windowChunks + 1 }, (_, i) => i)),
+    );
     progress.acknowledge(2);
-    await vi.waitFor(() => expect(sentIndexes).toHaveLength(10));
+    await vi.waitFor(() => expect(sentIndexes).toHaveLength(totalChunks));
 
     let settled = false;
     void run.then(() => {
@@ -84,7 +90,7 @@ describe('file-transfer-throughput-runtime', () => {
     await Promise.resolve();
     expect(settled).toBe(false);
 
-    progress.acknowledge(10);
+    progress.acknowledge(totalChunks);
     await expect(run).resolves.toBeUndefined();
   });
 

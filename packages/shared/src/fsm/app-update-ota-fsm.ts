@@ -5,11 +5,93 @@
  */
 
 import {
+  decideRow,
   evaluateEnabledOpsTable,
   evaluateFsmTable,
   type FsmEnabledOpRow,
   type FsmTransitionRow,
 } from './table-engine.js';
+
+export const APP_UPDATE_PERIODIC_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+
+export type AppUpdateCheckTrigger = 'startup' | 'periodic-background' | 'manual';
+
+export type AppUpdateDeliveryAction =
+  | 'prompt-staged-upgrade'
+  | 'silent-background-download'
+  | 'prompt-manual-update'
+  | 'none';
+
+export interface AppUpdateDeliveryFacts {
+  readonly trigger: AppUpdateCheckTrigger;
+  readonly suppressed: boolean;
+  readonly hasStagedReadyPackage: boolean;
+  readonly updateAvailable: boolean;
+  readonly alreadyDownloading: boolean;
+}
+
+export interface AppUpdateDeliveryPolicyRow {
+  readonly trigger: AppUpdateCheckTrigger;
+  readonly suppressed: boolean | undefined;
+  readonly hasStagedReadyPackage: boolean | undefined;
+  readonly updateAvailable: boolean | undefined;
+  readonly alreadyDownloading: boolean | undefined;
+  readonly action: AppUpdateDeliveryAction;
+}
+
+// @table:decisions object=AppUpdateDeliveryPolicy module=app-update-ota-fsm
+export const APP_UPDATE_GLOBAL_DELIVERY_POLICY_TABLE: readonly AppUpdateDeliveryPolicyRow[] = Object.freeze([
+  { trigger: 'manual', suppressed: undefined, hasStagedReadyPackage: true, updateAvailable: true, alreadyDownloading: undefined, action: 'prompt-staged-upgrade' },
+  { trigger: 'manual', suppressed: undefined, hasStagedReadyPackage: false, updateAvailable: true, alreadyDownloading: undefined, action: 'prompt-manual-update' },
+  { trigger: 'manual', suppressed: undefined, hasStagedReadyPackage: undefined, updateAvailable: false, alreadyDownloading: undefined, action: 'none' },
+  { trigger: 'startup', suppressed: true, hasStagedReadyPackage: undefined, updateAvailable: undefined, alreadyDownloading: undefined, action: 'none' },
+  { trigger: 'startup', suppressed: false, hasStagedReadyPackage: true, updateAvailable: undefined, alreadyDownloading: undefined, action: 'prompt-staged-upgrade' },
+  { trigger: 'startup', suppressed: false, hasStagedReadyPackage: false, updateAvailable: true, alreadyDownloading: false, action: 'silent-background-download' },
+  { trigger: 'startup', suppressed: false, hasStagedReadyPackage: false, updateAvailable: true, alreadyDownloading: true, action: 'none' },
+  { trigger: 'startup', suppressed: false, hasStagedReadyPackage: false, updateAvailable: false, alreadyDownloading: undefined, action: 'none' },
+  { trigger: 'periodic-background', suppressed: true, hasStagedReadyPackage: undefined, updateAvailable: undefined, alreadyDownloading: undefined, action: 'none' },
+  { trigger: 'periodic-background', suppressed: false, hasStagedReadyPackage: true, updateAvailable: undefined, alreadyDownloading: undefined, action: 'none' },
+  { trigger: 'periodic-background', suppressed: false, hasStagedReadyPackage: false, updateAvailable: true, alreadyDownloading: false, action: 'silent-background-download' },
+  { trigger: 'periodic-background', suppressed: false, hasStagedReadyPackage: false, updateAvailable: true, alreadyDownloading: true, action: 'none' },
+  { trigger: 'periodic-background', suppressed: false, hasStagedReadyPackage: false, updateAvailable: false, alreadyDownloading: undefined, action: 'none' },
+]);
+
+export function decideAppUpdateDeliveryAction(
+  facts: AppUpdateDeliveryFacts,
+  table: readonly AppUpdateDeliveryPolicyRow[] = APP_UPDATE_GLOBAL_DELIVERY_POLICY_TABLE,
+): AppUpdateDeliveryAction {
+  return decideRow(
+    table,
+    (row) =>
+      row.trigger === facts.trigger
+      && (row.suppressed === undefined || row.suppressed === facts.suppressed)
+      && (row.hasStagedReadyPackage === undefined || row.hasStagedReadyPackage === facts.hasStagedReadyPackage)
+      && (row.updateAvailable === undefined || row.updateAvailable === facts.updateAvailable)
+      && (row.alreadyDownloading === undefined || row.alreadyDownloading === facts.alreadyDownloading),
+  ).action;
+}
+
+export type AppUpdateDownloadCompletionAction =
+  | 'stage-for-next-startup'
+  | 'prompt-install-immediately';
+
+export interface AppUpdateDownloadCompletionPolicyRow {
+  readonly initiatedSilently: boolean;
+  readonly action: AppUpdateDownloadCompletionAction;
+}
+
+// @table:decisions object=AppUpdateDeliveryPolicy module=app-update-ota-fsm
+export const APP_UPDATE_DOWNLOAD_COMPLETION_POLICY_TABLE: readonly AppUpdateDownloadCompletionPolicyRow[] = Object.freeze([
+  { initiatedSilently: true, action: 'stage-for-next-startup' },
+  { initiatedSilently: false, action: 'prompt-install-immediately' },
+]);
+
+export function decideAppUpdateDownloadCompletionAction(
+  initiatedSilently: boolean,
+  table: readonly AppUpdateDownloadCompletionPolicyRow[] = APP_UPDATE_DOWNLOAD_COMPLETION_POLICY_TABLE,
+): AppUpdateDownloadCompletionAction {
+  return decideRow(table, (row) => row.initiatedSilently === initiatedSilently).action;
+}
 
 export type AppUpdateOtaState =
   | 'IDLE'

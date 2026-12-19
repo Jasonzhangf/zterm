@@ -16,6 +16,7 @@ interface SelectTraversalRouteOptions {
   healthCache?: Pick<TraversalRouteHealthCache, 'get'>;
   scope?: TraversalRouteHealthScope;
   traversalPathPriority?: TraversalResolvedPath[];
+  networkKind?: 'wifi' | 'ethernet' | 'cellular' | 'unknown';
 }
 
 const ROUTE_TIER_SPAN = 100;
@@ -101,7 +102,11 @@ export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): 
   });
 
   const selectableDiagnostics = diagnostics.filter((d) => d.selectable);
-  const selectionPool = selectableDiagnostics.length > 0 ? selectableDiagnostics : diagnostics;
+  const basePool = selectableDiagnostics.length > 0 ? selectableDiagnostics : diagnostics;
+  const nonLanInPool = options.networkKind === 'cellular'
+    ? basePool.filter((d) => d.path !== 'lan')
+    : [];
+  const selectionPool = nonLanInPool.length > 0 ? nonLanInPool : basePool;
   const selectedDiagnostic = [...selectionPool].sort(
     (l, r) =>
       (l.tierCost ?? l.score) - (r.tierCost ?? r.score)

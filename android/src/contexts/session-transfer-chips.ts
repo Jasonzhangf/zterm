@@ -544,6 +544,7 @@ export const SESSION_HTTP_TRANSFER_ELIGIBILITY_CHIPS: CompositeChip<
           && rawHost.length > 0
           && validPort
           && input.resolvedPath !== 'rtc-relay'
+          && input.resolvedPath !== 'rtc-direct'
           && input.hasFetchFn;
         const bracketedHost =
           rawHost.includes(':') && !rawHost.startsWith('[')

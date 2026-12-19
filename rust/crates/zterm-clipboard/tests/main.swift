@@ -63,6 +63,31 @@ func run() throws {
     print("growthKiB", delta)
     // Allow allocator reuse and initialization, but not a retained 3 MiB bitmap per call.
     guard delta <= 32768 else { throw Failure.retainedImages }
+
+    // Verify 16-bit non-sRGB PNGs and JPEGs normalize to 8-bit sRGB PNG without public.jpeg UTI.
+    guard let hdrImg = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 8, bitsPerSample: 16, samplesPerPixel: 4,
+        hasAlpha: true, isPlanar: false, colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0),
+        let hdrPng = hdrImg.representation(using: .png, properties: [:]) else { throw Failure.bitmap }
+    let hdrOk = hdrPng.withUnsafeBytes {
+        zterm_clipboard_write_png(ptr: $0.bindMemory(to: UInt8.self).baseAddress, len: hdrPng.count)
+    }
+    guard hdrOk,
+          let written16 = readCopy(zterm_clipboard_read_png),
+          let src16 = CGImageSourceCreateWithData(written16 as CFData, nil),
+          let cg16 = CGImageSourceCreateImageAtIndex(src16, 0, nil),
+          cg16.bitsPerComponent == 8,
+          cg16.colorSpace?.name == CGColorSpace.sRGB else { throw Failure.png }
+    if let jpgData = img.representation(using: .jpeg, properties: [:]) {
+        let jpgOk = jpgData.withUnsafeBytes {
+            zterm_clipboard_write_png(ptr: $0.bindMemory(to: UInt8.self).baseAddress, len: jpgData.count)
+        }
+        let noJpegFlavor = autoreleasepool {
+            board.data(forType: AppKit.NSPasteboard.PasteboardType("public.jpeg")) == nil
+                && board.data(forType: .png) != nil
+        }
+        guard jpgOk, noJpegFlavor, readCopy(zterm_clipboard_read_png) != nil else { throw Failure.png }
+    }
 }
 
 do { try run() } catch {

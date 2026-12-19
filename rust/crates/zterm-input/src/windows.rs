@@ -3,6 +3,7 @@ use zterm_protocol::RemoteWindowInputEvent;
 
 pub enum InputCommand {
     Inject { event: RemoteWindowInputEvent },
+    InjectOrdered { event: RemoteWindowInputEvent, done: Box<dyn FnOnce() + Send> },
     ReleaseAll,
     Shutdown,
 }
@@ -24,6 +25,10 @@ impl InputExecutor {
 
     pub fn inject(&self, event: RemoteWindowInputEvent) {
         let _ = self.tx.send(InputCommand::Inject { event });
+    }
+
+    pub fn inject_ordered(&self, event: RemoteWindowInputEvent, done: impl FnOnce() + Send + 'static) {
+        let _ = self.tx.send(InputCommand::InjectOrdered { event, done: Box::new(done) });
     }
 
     pub fn release_all(&self) {
@@ -96,31 +101,148 @@ const MOUSEEVENTF_HWHEEL: u32 = 0x1000;
 const MOUSEEVENTF_VIRTUALDESK: u32 = 0x4000;
 const MOUSEEVENTF_ABSOLUTE: u32 = 0x8000;
 
+const KEYEVENTF_EXTENDEDKEY: u32 = 0x0001;
 const KEYEVENTF_KEYUP: u32 = 0x0002;
 const KEYEVENTF_UNICODE: u32 = 0x0004;
+const KEYEVENTF_SCANCODE: u32 = 0x0008;
 
+const SM_CXSCREEN: i32 = 0;
+const SM_CYSCREEN: i32 = 1;
 const SM_XVIRTUALSCREEN: i32 = 76;
 const SM_YVIRTUALSCREEN: i32 = 77;
 const SM_CXVIRTUALSCREEN: i32 = 78;
 const SM_CYVIRTUALSCREEN: i32 = 79;
+const SPI_GETWORKAREA: u32 = 0x0030;
 
+const GWL_EXSTYLE: i32 = -20;
+const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+const WS_EX_APPWINDOW: u32 = 0x0004_0000;
+const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
+const DWMWA_CLOAKED: u32 = 14;
+const SW_MINIMIZE: i32 = 6;
 const SW_RESTORE: i32 = 9;
 const SWP_NOMOVE: u32 = 0x0002;
 const SWP_NOZORDER: u32 = 0x0004;
+const SWP_SHOWWINDOW: u32 = 0x0040;
+const HWND_TOP: isize = 0;
 const WM_CLOSE: u32 = 0x0010;
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct GuiThreadInfo {
+    cb_size: u32,
+    flags: u32,
+    hwnd_active: isize,
+    hwnd_focus: isize,
+    hwnd_capture: isize,
+    hwnd_menu_owner: isize,
+    hwnd_move_size: isize,
+    hwnd_caret: isize,
+    rc_caret: Rect,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Guid {
+    data1: u32,
+    data2: u16,
+    data3: u16,
+    data4: [u8; 8],
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct Variant {
+    vt: u16,
+    w_reserved1: u16,
+    w_reserved2: u16,
+    w_reserved3: u16,
+    data: [u64; 2],
+}
 
 #[link(name = "user32")]
 extern "system" {
     fn SendInput(c_inputs: u32, p_inputs: *const Input, cb_size: i32) -> u32;
     fn GetSystemMetrics(index: i32) -> i32;
+    fn SystemParametersInfoW(ui_action: u32, ui_param: u32, pv_param: *mut Rect, f_win_ini: u32) -> i32;
     fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
     fn IsWindow(hwnd: isize) -> i32;
     fn IsWindowVisible(hwnd: isize) -> i32;
+    fn IsIconic(hwnd: isize) -> i32;
+    fn IsZoomed(hwnd: isize) -> i32;
+    fn GetWindowLongW(hwnd: isize, index: i32) -> i32;
+    fn GetWindowTextLengthW(hwnd: isize) -> i32;
     fn EnumWindows(cb: extern "system" fn(isize, isize) -> i32, lparam: isize) -> i32;
     fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
+    fn GetForegroundWindow() -> isize;
+    fn GetGUIThreadInfo(id_thread: u32, pgui: *mut GuiThreadInfo) -> i32;
+    fn WindowFromPoint(point: Point) -> isize;
+    fn GetClassNameW(hwnd: isize, lp_class_name: *mut u16, n_max_count: i32) -> i32;
     fn ShowWindow(hwnd: isize, cmd_show: i32) -> i32;
+    fn PostMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> i32;
     fn SetForegroundWindow(hwnd: isize) -> i32;
     fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+}
+
+#[link(name = "ole32")]
+extern "system" {
+    fn CoInitializeEx(pv_reserved: *const core::ffi::c_void, dw_co_init: u32) -> i32;
+    fn CoUninitialize();
+    fn CoCreateInstance(
+        rclsid: *const Guid,
+        p_unk_outer: *const core::ffi::c_void,
+        dw_cls_context: u32,
+        riid: *const Guid,
+        ppv: *mut *mut core::ffi::c_void,
+    ) -> i32;
+}
+
+#[link(name = "oleaut32")]
+extern "system" {
+    fn VariantClear(pvarg: *mut Variant) -> i32;
+    fn SafeArrayGetDim(psa: *const core::ffi::c_void) -> u32;
+    fn SafeArrayGetLBound(psa: *const core::ffi::c_void, n_dim: u32, pl_lbound: *mut i32) -> i32;
+    fn SafeArrayGetUBound(psa: *const core::ffi::c_void, n_dim: u32, pl_ubound: *mut i32) -> i32;
+    fn SafeArrayAccessData(psa: *const core::ffi::c_void, ppv_data: *mut *const core::ffi::c_void) -> i32;
+    fn SafeArrayUnaccessData(psa: *const core::ffi::c_void) -> i32;
+}
+
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmGetWindowAttribute(
+        hwnd: isize,
+        dw_attribute: u32,
+        pv_attribute: *mut core::ffi::c_void,
+        cb_attribute: u32,
+    ) -> i32;
+}
+
+unsafe fn visible_window_rect(hwnd: isize) -> Option<Rect> {
+    if IsWindow(hwnd) == 0 {
+        return None;
+    }
+    let mut ext = Rect::default();
+    if DwmGetWindowAttribute(
+        hwnd,
+        DWMWA_EXTENDED_FRAME_BOUNDS,
+        (&mut ext as *mut Rect).cast(),
+        std::mem::size_of::<Rect>() as u32,
+    ) == 0
+        && ext.right > ext.left
+        && ext.bottom > ext.top
+    {
+        return Some(ext);
+    }
+    let mut rect = Rect::default();
+    (GetWindowRect(hwnd, &mut rect) != 0 && rect.right > rect.left && rect.bottom > rect.top)
+        .then_some(rect)
 }
 
 fn send_inputs(inputs: &[Input]) {
@@ -182,8 +304,10 @@ pub fn get_window_bounds(window_id: u32) -> Option<(f64, f64, f64, f64)> {
         return None;
     }
     let hwnd = window_id as isize;
-    let mut rect = Rect::default();
-    if unsafe { IsWindow(hwnd) != 0 && GetWindowRect(hwnd, &mut rect) != 0 } {
+    if unsafe { IsWindow(hwnd) == 0 || IsIconic(hwnd) != 0 } {
+        return None;
+    }
+    if let Some(rect) = unsafe { visible_window_rect(hwnd) } {
         let w = (rect.right - rect.left) as f64;
         let h = (rect.bottom - rect.top) as f64;
         if w > 1.0 && h > 1.0 {
@@ -226,8 +350,255 @@ fn find_main_window_for_pid(pid: u32) -> Option<isize> {
     (ctx.found_hwnd != 0).then_some(ctx.found_hwnd)
 }
 
-pub fn remember_clicked_input_box(_pid: i32, _window_id: u32, _screen_x: f64, _screen_y: f64) -> bool {
-    false
+const CLSID_CUI_AUTOMATION: Guid = Guid {
+    data1: 0xFF48_DBA4,
+    data2: 0x60EF,
+    data3: 0x4201,
+    data4: [0xAA, 0x87, 0x54, 0x10, 0x3E, 0xEF, 0x59, 0x4E],
+};
+
+const IID_IUI_AUTOMATION: Guid = Guid {
+    data1: 0x30CB_E57D,
+    data2: 0xD9D0,
+    data3: 0x452A,
+    data4: [0xAB, 0x13, 0x7A, 0xC5, 0xAC, 0x48, 0x25, 0xEE],
+};
+
+const UIA_BOUNDING_RECTANGLE_PROPERTY_ID: i32 = 30001;
+const UIA_PROCESS_ID_PROPERTY_ID: i32 = 30002;
+const UIA_CONTROL_TYPE_PROPERTY_ID: i32 = 30003;
+const UIA_IS_KEYBOARD_FOCUSABLE_PROPERTY_ID: i32 = 30009;
+const UIA_IS_ENABLED_PROPERTY_ID: i32 = 30010;
+const UIA_IS_VALUE_PATTERN_AVAILABLE_PROPERTY_ID: i32 = 30043;
+const UIA_VALUE_IS_READ_ONLY_PROPERTY_ID: i32 = 30046;
+
+struct ComPtr(*mut core::ffi::c_void);
+
+impl Drop for ComPtr {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                let vtbl = *(self.0 as *const *const *const core::ffi::c_void);
+                let release: extern "system" fn(*mut core::ffi::c_void) -> u32 =
+                    core::mem::transmute(*vtbl.add(2));
+                release(self.0);
+            }
+        }
+    }
+}
+
+struct ComInitGuard {
+    should_uninit: bool,
+}
+
+impl ComInitGuard {
+    fn init_mta() -> Option<Self> {
+        let hr = unsafe { CoInitializeEx(core::ptr::null(), 0) };
+        if hr >= 0 {
+            Some(Self { should_uninit: true })
+        } else if hr == 0x8001_0106_u32 as i32 {
+            // RPC_E_CHANGED_MODE: COM is already initialized on this thread.
+            Some(Self { should_uninit: false })
+        } else {
+            None
+        }
+    }
+}
+
+impl Drop for ComInitGuard {
+    fn drop(&mut self) {
+        if self.should_uninit {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+struct VariantGuard(Variant);
+
+impl VariantGuard {
+    fn new() -> Self {
+        Self(Variant::default())
+    }
+}
+
+impl Drop for VariantGuard {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = VariantClear(&mut self.0);
+        }
+    }
+}
+
+unsafe fn uia_get_property(el: *mut core::ffi::c_void, property_id: i32) -> Option<VariantGuard> {
+    if el.is_null() {
+        return None;
+    }
+    let vtbl = *(el as *const *const *const core::ffi::c_void);
+    let get_prop: extern "system" fn(*mut core::ffi::c_void, i32, *mut Variant) -> i32 =
+        core::mem::transmute(*vtbl.add(10));
+    let mut out = VariantGuard::new();
+    let hr = get_prop(el, property_id, &mut out.0);
+    (hr >= 0).then_some(out)
+}
+
+unsafe fn uia_prop_i32(el: *mut core::ffi::c_void, property_id: i32) -> Option<i32> {
+    let v = uia_get_property(el, property_id)?;
+    (v.0.vt == 3).then_some(v.0.data[0] as i32)
+}
+
+unsafe fn uia_prop_bool(el: *mut core::ffi::c_void, property_id: i32) -> Option<bool> {
+    let v = uia_get_property(el, property_id)?;
+    (v.0.vt == 11).then_some((v.0.data[0] as i16) != 0)
+}
+
+unsafe fn uia_prop_rect(el: *mut core::ffi::c_void, property_id: i32) -> Option<(f64, f64, f64, f64)> {
+    let v = uia_get_property(el, property_id)?;
+    // VT_ARRAY | VT_R8 = 0x2005
+    if v.0.vt != 0x2005 {
+        return None;
+    }
+    let psa = v.0.data[0] as *const core::ffi::c_void;
+    if psa.is_null() || SafeArrayGetDim(psa) != 1 {
+        return None;
+    }
+    let (mut lb, mut ub) = (0i32, -1i32);
+    if SafeArrayGetLBound(psa, 1, &mut lb) < 0 || SafeArrayGetUBound(psa, 1, &mut ub) < 0 || ub - lb + 1 < 4 {
+        return None;
+    }
+    let mut data_ptr: *const core::ffi::c_void = core::ptr::null();
+    if SafeArrayAccessData(psa, &mut data_ptr) < 0 || data_ptr.is_null() {
+        return None;
+    }
+    let floats = core::slice::from_raw_parts(data_ptr as *const f64, 4);
+    let rect = (floats[0], floats[1], floats[2], floats[3]);
+    let _ = SafeArrayUnaccessData(psa);
+    Some(rect)
+}
+
+unsafe fn uia_element_matches_target(el: *mut core::ffi::c_void, pid: i32, has_active_caret: bool) -> (Option<i32>, bool, Option<(f64, f64, f64, f64)>) {
+    let ctrl_type = uia_prop_i32(el, UIA_CONTROL_TYPE_PROPERTY_ID);
+    let el_pid = uia_prop_i32(el, UIA_PROCESS_ID_PROPERTY_ID);
+    let rect = uia_prop_rect(el, UIA_BOUNDING_RECTANGLE_PROPERTY_ID);
+    if pid > 0 && el_pid.is_some_and(|p| p != pid) {
+        return (ctrl_type, false, rect);
+    }
+    let Some(control_type_id) = ctrl_type else {
+        return (None, false, rect);
+    };
+    let enabled = uia_prop_bool(el, UIA_IS_ENABLED_PROPERTY_ID).unwrap_or(true);
+    let read_only = uia_prop_bool(el, UIA_VALUE_IS_READ_ONLY_PROPERTY_ID).unwrap_or(false);
+    let keyboard_focusable = uia_prop_bool(el, UIA_IS_KEYBOARD_FOCUSABLE_PROPERTY_ID).unwrap_or(false);
+    let value_available = uia_prop_bool(el, UIA_IS_VALUE_PATTERN_AVAILABLE_PROPERTY_ID).unwrap_or(false);
+    let editable = crate::windows_ime_table::is_windows_uia_editable(
+        crate::windows_ime_table::WindowsUiaEditorFacts {
+            control_type_id,
+            enabled,
+            read_only,
+            keyboard_focusable,
+            value_writable: value_available && !read_only,
+            has_caret: has_active_caret,
+        },
+    );
+    (Some(control_type_id), editable, rect)
+}
+
+fn foreground_caret_and_focus(target_pid: i32) -> (i32, bool, String) {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg == 0 {
+            return (0, false, String::new());
+        }
+        let mut fg_pid: u32 = 0;
+        let tid = GetWindowThreadProcessId(fg, &mut fg_pid);
+        let eff_pid = if target_pid > 0 { target_pid } else { fg_pid as i32 };
+        let mut gti = GuiThreadInfo {
+            cb_size: std::mem::size_of::<GuiThreadInfo>() as u32,
+            ..Default::default()
+        };
+        let has_caret = tid != 0
+            && GetGUIThreadInfo(tid, &mut gti) != 0
+            && gti.hwnd_caret != 0
+            && gti.rc_caret.right > gti.rc_caret.left
+            && gti.rc_caret.bottom > gti.rc_caret.top;
+        let focus_hwnd = if gti.hwnd_focus != 0 { gti.hwnd_focus } else { fg };
+        let mut cls_buf = [0u16; 128];
+        let cls_len = GetClassNameW(focus_hwnd, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+        let class_name = if cls_len > 0 {
+            String::from_utf16_lossy(&cls_buf[..cls_len as usize])
+        } else {
+            String::new()
+        };
+        (eff_pid, has_caret, class_name)
+    }
+}
+
+pub fn remember_clicked_input_box(pid: i32, _window_id: u32, screen_x: f64, screen_y: f64) -> bool {
+    let pt = Point {
+        x: screen_x.round() as i32,
+        y: screen_y.round() as i32,
+    };
+    let (eff_pid, has_caret, focus_class) = foreground_caret_and_focus(pid);
+    if let Some(_com) = ComInitGuard::init_mta() {
+        unsafe {
+            let mut uia_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+            let hr = CoCreateInstance(
+                &CLSID_CUI_AUTOMATION,
+                core::ptr::null(),
+                1,
+                &IID_IUI_AUTOMATION,
+                &mut uia_raw,
+            );
+            if hr >= 0 && !uia_raw.is_null() {
+                let uia = ComPtr(uia_raw);
+                let vtbl = *(uia.0 as *const *const *const core::ffi::c_void);
+                let elem_from_pt: extern "system" fn(
+                    *mut core::ffi::c_void,
+                    Point,
+                    *mut *mut core::ffi::c_void,
+                ) -> i32 = core::mem::transmute(*vtbl.add(7));
+                let get_focused: extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                ) -> i32 = core::mem::transmute(*vtbl.add(8));
+
+                let mut hit_type: Option<i32> = None;
+                let mut hit_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+                if elem_from_pt(uia.0, pt, &mut hit_raw) >= 0 && !hit_raw.is_null() {
+                    let hit = ComPtr(hit_raw);
+                    let (ct, editable, rect) = uia_element_matches_target(hit.0, eff_pid, has_caret);
+                    hit_type = ct;
+                    if editable
+                        && rect.is_none_or(|r| crate::windows_ime_table::point_in_rect(screen_x, screen_y, r))
+                    {
+                        return true;
+                    }
+                }
+                if crate::windows_ime_table::allows_windows_focused_fallback(hit_type) {
+                    let mut foc_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+                    if get_focused(uia.0, &mut foc_raw) >= 0 && !foc_raw.is_null() {
+                        let foc = ComPtr(foc_raw);
+                        let (_, editable, rect) = uia_element_matches_target(foc.0, eff_pid, has_caret);
+                        if editable
+                            && rect.is_some_and(|r| crate::windows_ime_table::point_in_rect(screen_x, screen_y, r))
+                        {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+        }
+    }
+    // Fallback only if UIA could not initialize on this thread: check Win32 point ownership and active caret/class.
+    unsafe {
+        let hit_hwnd = WindowFromPoint(pt);
+        let mut hit_pid: u32 = 0;
+        if hit_hwnd != 0 {
+            GetWindowThreadProcessId(hit_hwnd, &mut hit_pid);
+        }
+        let same_pid = eff_pid == 0 || hit_pid as i32 == eff_pid;
+        crate::windows_ime_table::is_win32_editable_surface(&focus_class, has_caret, same_pid)
+    }
 }
 
 pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
@@ -239,7 +610,9 @@ pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
         let hwnd = window_id as isize;
         if unsafe { IsWindow(hwnd) != 0 } {
             unsafe {
-                ShowWindow(hwnd, SW_RESTORE);
+                if IsIconic(hwnd) != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                }
                 SetForegroundWindow(hwnd);
             }
             return true;
@@ -305,71 +678,55 @@ pub fn resize_app_window(pid: i32, width: f64, height: f64) -> bool {
     }
 }
 
-fn dom_code_to_vk(code: &str, key: &str) -> Option<u16> {
-    if code.starts_with("Key") && code.len() == 4 {
-        let c = code.as_bytes()[3];
-        if c.is_ascii_uppercase() {
-            return Some(c as u16);
-        }
-    }
-    if code.starts_with("Digit") && code.len() == 6 {
-        let c = code.as_bytes()[5];
-        if c.is_ascii_digit() {
-            return Some(c as u16);
-        }
-    }
-    match code {
-        "Enter" | "NumpadEnter" => Some(0x0D),
-        "Tab" => Some(0x09),
-        "Space" => Some(0x20),
-        "Backspace" => Some(0x08),
-        "Delete" => Some(0x2E),
-        "Escape" => Some(0x1B),
-        "ArrowLeft" => Some(0x25),
-        "ArrowUp" => Some(0x26),
-        "ArrowRight" => Some(0x27),
-        "ArrowDown" => Some(0x28),
-        "Home" => Some(0x24),
-        "End" => Some(0x23),
-        "PageUp" => Some(0x21),
-        "PageDown" => Some(0x22),
-        "ShiftLeft" | "ShiftRight" => Some(0x10),
-        "ControlLeft" | "ControlRight" => Some(0x11),
-        "AltLeft" | "AltRight" => Some(0x12),
-        "MetaLeft" | "MetaRight" => Some(0x5B),
-        _ => match key {
-            "Enter" => Some(0x0D),
-            "Tab" => Some(0x09),
-            "Backspace" => Some(0x08),
-            "Delete" => Some(0x2E),
-            "Escape" => Some(0x1B),
-            "ArrowLeft" => Some(0x25),
-            "ArrowUp" => Some(0x26),
-            "ArrowRight" => Some(0x27),
-            "ArrowDown" => Some(0x28),
-            _ => None,
-        },
-    }
-}
-
 fn run_input_loop(rx: mpsc::Receiver<InputCommand>) {
+    let mut gamepad = crate::windows_gamepad::VigemGamepadManager::new();
+    let mut held_hardware_keys: std::collections::HashSet<(u16, u16, bool)> = std::collections::HashSet::new();
     while let Ok(cmd) = rx.recv() {
         match cmd {
-            InputCommand::Shutdown => break,
-            InputCommand::ReleaseAll => {
-                send_inputs(&[
-                    key_input(0x10, 0, KEYEVENTF_KEYUP),
-                    key_input(0x11, 0, KEYEVENTF_KEYUP),
-                    key_input(0x12, 0, KEYEVENTF_KEYUP),
-                    key_input(0x5B, 0, KEYEVENTF_KEYUP),
-                ]);
+            InputCommand::Shutdown => {
+                release_all_inputs(&mut gamepad, &mut held_hardware_keys);
+                break;
             }
-            InputCommand::Inject { event } => inject_event(event),
+            InputCommand::ReleaseAll => {
+                release_all_inputs(&mut gamepad, &mut held_hardware_keys);
+            }
+            InputCommand::InjectOrdered { event, done } => {
+                inject_event(event, &mut gamepad, &mut held_hardware_keys);
+                done();
+            }
+            InputCommand::Inject { event } => {
+                inject_event(event, &mut gamepad, &mut held_hardware_keys);
+            }
         }
     }
 }
 
-fn inject_event(event: RemoteWindowInputEvent) {
+fn release_all_inputs(
+    gamepad: &mut crate::windows_gamepad::VigemGamepadManager,
+    held_hardware_keys: &mut std::collections::HashSet<(u16, u16, bool)>,
+) {
+    let mut releases: Vec<Input> = held_hardware_keys
+        .drain()
+        .map(|(_vk, scan, ext)| {
+            let ext_flag = if ext { KEYEVENTF_EXTENDEDKEY } else { 0 };
+            key_input(0, scan, KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP | ext_flag)
+        })
+        .collect();
+    releases.extend([
+        key_input(0x10, 0x2A, KEYEVENTF_KEYUP),
+        key_input(0x11, 0x1D, KEYEVENTF_KEYUP),
+        key_input(0x12, 0x38, KEYEVENTF_KEYUP),
+        key_input(0x5B, 0x5B, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY),
+    ]);
+    send_inputs(&releases);
+    gamepad.release_all();
+}
+
+fn inject_event(
+    event: RemoteWindowInputEvent,
+    gamepad: &mut crate::windows_gamepad::VigemGamepadManager,
+    held_hardware_keys: &mut std::collections::HashSet<(u16, u16, bool)>,
+) {
     match event {
         RemoteWindowInputEvent::Pointer { phase, x, y, button, .. } => {
             let (ax, ay) = to_abs_virtual(x, y);
@@ -426,47 +783,334 @@ fn inject_event(event: RemoteWindowInputEvent) {
             }
             send_inputs(&batch);
         }
-        RemoteWindowInputEvent::Key { phase, key, code, text, shift_key, alt_key, ctrl_key, meta_key, .. } => {
+        RemoteWindowInputEvent::Key {
+            phase,
+            key,
+            code,
+            text,
+            hardware_keycode,
+            shift_key,
+            alt_key,
+            ctrl_key,
+            meta_key,
+            ..
+        } => {
             let is_down = phase != "up";
             let has_mod = ctrl_key.unwrap_or(false) || alt_key.unwrap_or(false) || meta_key.unwrap_or(false);
-            if !has_mod {
-                if let Some(txt) = text.as_deref().filter(|s| !s.is_empty()) {
+            let mapped = crate::windows_keyboard_table::dom_code_to_windows_scancode(&code, &key);
+            let mode = crate::windows_keyboard_table::decide_windows_key_injection(
+                crate::windows_keyboard_table::WindowsKeyInjectionFacts {
+                    hardware_keycode: hardware_keycode.unwrap_or(false),
+                    has_modifier: has_mod,
+                    has_text: text.as_deref().is_some_and(|s| !s.is_empty()),
+                    has_scancode: mapped.is_some(),
+                },
+            );
+            match mode {
+                crate::windows_keyboard_table::WindowsKeyInjectionMode::HardwareScancode => {
+                    if let Some((vk, scan, ext)) = mapped {
+                        let ext_flag = if ext { KEYEVENTF_EXTENDEDKEY } else { 0 };
+                        let flags = if is_down {
+                            if held_hardware_keys.len() < 32 {
+                                held_hardware_keys.insert((vk, scan, ext));
+                            }
+                            KEYEVENTF_SCANCODE | ext_flag
+                        } else {
+                            held_hardware_keys.remove(&(vk, scan, ext));
+                            KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP | ext_flag
+                        };
+                        send_inputs(&[key_input(0, scan, flags)]);
+                    }
+                }
+                crate::windows_keyboard_table::WindowsKeyInjectionMode::UnicodeText => {
                     if is_down {
+                        if let Some(txt) = text.as_deref().filter(|s| !s.is_empty()) {
+                            let mut batch = Vec::new();
+                            for u in txt.encode_utf16() {
+                                batch.push(key_input(0, u, KEYEVENTF_UNICODE));
+                                batch.push(key_input(0, u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+                            }
+                            send_inputs(&batch);
+                        }
+                    }
+                }
+                crate::windows_keyboard_table::WindowsKeyInjectionMode::VirtualKeyWithScancode => {
+                    if let Some((vk, scan, ext)) = mapped {
+                        let ext_flag = if ext { KEYEVENTF_EXTENDEDKEY } else { 0 };
                         let mut batch = Vec::new();
-                        for u in txt.encode_utf16() {
-                            batch.push(key_input(0, u, KEYEVENTF_UNICODE));
-                            batch.push(key_input(0, u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+                        if is_down {
+                            if ctrl_key.unwrap_or(false) { batch.push(key_input(0x11, 0x1D, 0)); }
+                            if alt_key.unwrap_or(false) { batch.push(key_input(0x12, 0x38, 0)); }
+                            if meta_key.unwrap_or(false) { batch.push(key_input(0x5B, 0x5B, KEYEVENTF_EXTENDEDKEY)); }
+                            if shift_key.unwrap_or(false) { batch.push(key_input(0x10, 0x2A, 0)); }
+                            batch.push(key_input(vk, scan, ext_flag));
+                            if has_mod {
+                                batch.push(key_input(vk, scan, KEYEVENTF_KEYUP | ext_flag));
+                                if shift_key.unwrap_or(false) { batch.push(key_input(0x10, 0x2A, KEYEVENTF_KEYUP)); }
+                                if meta_key.unwrap_or(false) { batch.push(key_input(0x5B, 0x5B, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY)); }
+                                if alt_key.unwrap_or(false) { batch.push(key_input(0x12, 0x38, KEYEVENTF_KEYUP)); }
+                                if ctrl_key.unwrap_or(false) { batch.push(key_input(0x11, 0x1D, KEYEVENTF_KEYUP)); }
+                            }
+                        } else if !has_mod {
+                            batch.push(key_input(vk, scan, KEYEVENTF_KEYUP | ext_flag));
                         }
                         send_inputs(&batch);
                     }
-                    return;
                 }
             }
-            if let Some(vk) = dom_code_to_vk(&code, &key) {
-                let mut batch = Vec::new();
-                if is_down {
-                    if ctrl_key.unwrap_or(false) { batch.push(key_input(0x11, 0, 0)); }
-                    if alt_key.unwrap_or(false) { batch.push(key_input(0x12, 0, 0)); }
-                    if meta_key.unwrap_or(false) { batch.push(key_input(0x5B, 0, 0)); }
-                    if shift_key.unwrap_or(false) { batch.push(key_input(0x10, 0, 0)); }
-                    batch.push(key_input(vk, 0, 0));
-                    if has_mod {
-                        batch.push(key_input(vk, 0, KEYEVENTF_KEYUP));
-                        if shift_key.unwrap_or(false) { batch.push(key_input(0x10, 0, KEYEVENTF_KEYUP)); }
-                        if meta_key.unwrap_or(false) { batch.push(key_input(0x5B, 0, KEYEVENTF_KEYUP)); }
-                        if alt_key.unwrap_or(false) { batch.push(key_input(0x12, 0, KEYEVENTF_KEYUP)); }
-                        if ctrl_key.unwrap_or(false) { batch.push(key_input(0x11, 0, KEYEVENTF_KEYUP)); }
-                    }
-                } else if !has_mod {
-                    batch.push(key_input(vk, 0, KEYEVENTF_KEYUP));
-                }
-                send_inputs(&batch);
-            }
+        }
+        RemoteWindowInputEvent::Gamepad {
+            pad_index,
+            connected,
+            buttons,
+            left_trigger,
+            right_trigger,
+            thumb_lx,
+            thumb_ly,
+            thumb_rx,
+            thumb_ry,
+        } => {
+            gamepad.submit_report(
+                pad_index,
+                connected,
+                crate::windows_gamepad::XusbReport {
+                    w_buttons: buttons,
+                    b_left_trigger: left_trigger,
+                    b_right_trigger: right_trigger,
+                    s_thumb_lx: thumb_lx,
+                    s_thumb_ly: thumb_ly,
+                    s_thumb_rx: thumb_rx,
+                    s_thumb_ry: thumb_ry,
+                },
+            );
         }
         RemoteWindowInputEvent::Focus | RemoteWindowInputEvent::WindowResize { .. } => {}
     }
 }
 
+unsafe fn compute_adjusted_window_pos(
+    hwnd: isize,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> (i32, i32, i32, i32) {
+    let mut target_x = x.round() as i32;
+    let mut target_y = y.round() as i32;
+    let mut target_w = width.round() as i32;
+    let mut target_h = height.round() as i32;
+    let mut win_rect = Rect::default();
+    if GetWindowRect(hwnd, &mut win_rect) != 0 {
+        if let Some(ext_rect) = visible_window_rect(hwnd) {
+            let left_inset = ext_rect.left - win_rect.left;
+            let top_inset = ext_rect.top - win_rect.top;
+            let right_inset = win_rect.right - ext_rect.right;
+            let bottom_inset = win_rect.bottom - ext_rect.bottom;
+            if (0..=48).contains(&left_inset)
+                && (0..=48).contains(&top_inset)
+                && (0..=48).contains(&right_inset)
+                && (0..=48).contains(&bottom_inset)
+            {
+                target_x -= left_inset;
+                target_y -= top_inset;
+                target_w += left_inset + right_inset;
+                target_h += top_inset + bottom_inset;
+            }
+        }
+    }
+    (target_x, target_y, target_w, target_h)
+}
+
+pub fn set_window_bounds_for_window(
+    pid: i32,
+    window_id: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> bool {
+    if window_id == 0 || width < 64.0 || height < 64.0 {
+        return set_window_bounds(pid, x, y, width, height);
+    }
+    let hwnd = window_id as isize;
+    if unsafe { IsWindow(hwnd) == 0 } {
+        return false;
+    }
+    if pid > 0 {
+        let mut owner_pid: u32 = 0;
+        unsafe { GetWindowThreadProcessId(hwnd, &mut owner_pid) };
+        if owner_pid != pid as u32 {
+            return false;
+        }
+    }
+    unsafe {
+        if IsIconic(hwnd) != 0 || IsZoomed(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+            for _ in 0..25 {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                if IsIconic(hwnd) == 0 && IsZoomed(hwnd) == 0 {
+                    break;
+                }
+            }
+        }
+        let (target_x, target_y, target_w, target_h) =
+            compute_adjusted_window_pos(hwnd, x, y, width, height);
+        let moved = SetWindowPos(
+            hwnd,
+            HWND_TOP,
+            target_x,
+            target_y,
+            target_w,
+            target_h,
+            SWP_SHOWWINDOW,
+        ) != 0;
+        if !moved {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        if let Some(ext) = visible_window_rect(hwnd) {
+            let want_x = x.round() as i32;
+            let want_y = y.round() as i32;
+            let want_w = width.round() as i32;
+            let want_h = height.round() as i32;
+            let off_by_dpi = (ext.left - want_x).abs() > 8
+                || (ext.top - want_y).abs() > 8
+                || ((ext.right - ext.left) - want_w).abs() > 8
+                || ((ext.bottom - ext.top) - want_h).abs() > 8;
+            if off_by_dpi {
+                let (rx, ry, rw, rh) = compute_adjusted_window_pos(hwnd, x, y, width, height);
+                let _ = SetWindowPos(hwnd, HWND_TOP, rx, ry, rw, rh, SWP_SHOWWINDOW);
+            }
+        }
+        true
+    }
+}
+
+pub fn set_window_minimized(pid: i32, window_id: u32, minimized: bool) -> bool {
+    let hwnd = if window_id > 0 {
+        window_id as isize
+    } else if pid > 0 {
+        match find_main_window_for_pid(pid as u32) {
+            Some(hwnd) => hwnd,
+            None => return false,
+        }
+    } else {
+        return false;
+    };
+    if unsafe { IsWindow(hwnd) == 0 } {
+        return false;
+    }
+    unsafe {
+        ShowWindow(hwnd, if minimized { SW_MINIMIZE } else { SW_RESTORE });
+    }
+    true
+}
+
+pub fn is_window_minimized(window_id: u32) -> bool {
+    if window_id == 0 {
+        return false;
+    }
+    let hwnd = window_id as isize;
+    unsafe { IsWindow(hwnd) != 0 && IsIconic(hwnd) != 0 }
+}
+
+struct VisibleWindowsCtx {
+    self_pid: u32,
+    min_size: i32,
+    windows: Vec<(i32, u32)>,
+}
+
+extern "system" fn enum_visible_windows_cb(hwnd: isize, lparam: isize) -> i32 {
+    unsafe {
+        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+            return 1;
+        }
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if (ex_style & WS_EX_TOOLWINDOW) != 0 && (ex_style & WS_EX_APPWINDOW) == 0 {
+            return 1;
+        }
+        let mut cloaked: u32 = 0;
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            (&mut cloaked as *mut u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        ) == 0
+            && cloaked != 0
+        {
+            return 1;
+        }
+        if GetWindowTextLengthW(hwnd) <= 0 {
+            return 1;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let ctx = &mut *(lparam as *mut VisibleWindowsCtx);
+        if pid == 0 || pid == ctx.self_pid {
+            return 1;
+        }
+        let Some(rect) = visible_window_rect(hwnd) else {
+            return 1;
+        };
+        let w = rect.right - rect.left;
+        let h = rect.bottom - rect.top;
+        if w < ctx.min_size || h < ctx.min_size {
+            return 1;
+        }
+        if let Ok(wid) = u32::try_from(hwnd) {
+            ctx.windows.push((pid as i32, wid));
+        }
+        1
+    }
+}
+
+pub fn list_visible_app_windows(min_size: f64) -> Result<Vec<(i32, u32)>, &'static str> {
+    let mut ctx = VisibleWindowsCtx {
+        self_pid: std::process::id(),
+        min_size: min_size.round().max(64.0) as i32,
+        windows: Vec::new(),
+    };
+    unsafe {
+        EnumWindows(enum_visible_windows_cb, &mut ctx as *mut VisibleWindowsCtx as isize);
+    }
+    Ok(ctx.windows)
+}
+
 pub fn main_display_bounds() -> Option<(f64, f64, f64, f64)> {
-    None
+    let mut work = Rect::default();
+    if unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work, 0) != 0 } {
+        let w = work.right - work.left;
+        let h = work.bottom - work.top;
+        if w >= 320 && h >= 240 {
+            return Some((work.left as f64, work.top as f64, w as f64, h as f64));
+        }
+    }
+    let w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+    (w >= 320 && h >= 240).then_some((0.0, 0.0, w as f64, h as f64))
+}
+
+pub fn close_app_window(pid: i32, window_id: u32) -> Result<Option<bool>, &'static str> {
+    if pid <= 0 || window_id == 0 {
+        return Err("Invalid window identity");
+    }
+    let hwnd = window_id as isize;
+    if unsafe { IsWindow(hwnd) == 0 } {
+        return Ok(Some(true));
+    }
+    let mut owner_pid: u32 = 0;
+    unsafe { GetWindowThreadProcessId(hwnd, &mut owner_pid) };
+    if owner_pid != pid as u32 {
+        return Err("Window process mismatch");
+    }
+    if unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) == 0 } {
+        return Err("Failed to post WM_CLOSE");
+    }
+    for _ in 0..8 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if unsafe { IsWindow(hwnd) == 0 } {
+            return Ok(Some(true));
+        }
+    }
+    Ok(Some(unsafe { IsWindow(hwnd) == 0 }))
 }

@@ -245,6 +245,29 @@ export const REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE = createStorageSchemaTabl
     parse: (raw) => raw || '',
     serialize: (val) => (val ? val : null),
   },
+  workspaceDrafts: {
+    kind: 'custom',
+    key: 'zterm:remote-window-workspace-drafts:v1',
+    fallback: {} as Record<string, string>,
+    parse(raw) {
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return {};
+      }
+      const result: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof v === 'string' && v.length > 0) {
+          result[k] = v;
+        }
+      }
+      return result;
+    },
+    serialize(drafts) {
+      const entries = Object.entries(drafts).filter(([, v]) => typeof v === 'string' && v.length > 0).slice(-32);
+      return entries.length ? JSON.stringify(Object.fromEntries(entries)) : null;
+    },
+  },
   autoCollapseAfterSend: {
     kind: 'boolean',
     key: 'zterm:remote-window-auto-collapse-after-send:v1',

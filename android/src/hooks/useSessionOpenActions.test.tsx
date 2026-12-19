@@ -2206,4 +2206,55 @@ describe('useSessionOpenActions remote tmux rename', () => {
     expect(manageTmuxSessionsOnOpenTransport).not.toHaveBeenCalled();
     expect(harness.spies.renameRemoteSession).not.toHaveBeenCalled();
   });
+
+  it('falls back to fetchTmuxSessions when open transport returns null for list-sessions and connects explicit workspace TUI without deferring', async () => {
+    const manageTmuxSessionsOnOpenTransport = vi.fn(async () => null);
+    fetchTmuxSessionsMock.mockResolvedValueOnce(['main', 'dev']);
+    const harness = createOptions({
+      manageTmuxSessionsOnOpenTransport,
+      sessions: [{
+        id: 'existing-ctrl',
+        bridgeHost: '100.127.23.27',
+        bridgePort: 3333,
+        daemonHostId: 'daemon-a',
+        sessionName: '__zterm_stream_control__',
+        state: 'connected',
+        createdAt: 10,
+      }],
+    });
+    const { result } = renderHook(() => useSessionOpenActions(harness.options as any));
+    const savedHost = {
+      id: 'host-a',
+      createdAt: 1,
+      name: 'Host A',
+      bridgeHost: '100.127.23.27',
+      bridgePort: 3333,
+      daemonHostId: 'daemon-a',
+      relayHostId: 'daemon-a',
+      sessionName: '',
+      authToken: 'token-a',
+      relayEndpointCandidates: [],
+      authType: 'password' as const,
+      tags: [],
+      pinned: false,
+    };
+
+    const listed = await result.current.listWorkspaceSessions(savedHost);
+    expect(listed).toEqual(['dev', 'main']);
+    expect(fetchTmuxSessionsMock).toHaveBeenCalledTimes(1);
+
+    const openedSpy = vi.fn();
+    await act(async () => {
+      result.current.handleOpenSavedConnection(savedHost, {
+        selection: { name: 'main' },
+        current: () => true,
+        opened: openedSpy,
+      });
+      await Promise.resolve();
+    });
+
+    expect(openedSpy).toHaveBeenCalledTimes(1);
+    const createCall = harness.spies.createSession.mock.calls.at(-1);
+    expect(createCall?.[1]).not.toMatchObject({ connect: false });
+  });
 });

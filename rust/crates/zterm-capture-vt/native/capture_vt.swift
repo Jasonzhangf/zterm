@@ -125,18 +125,127 @@ private struct AtlasQuality: Equatable {
     let divisor: UInt32
 }
 
+private struct WindowCaptureBinding {
+    let filter: SCContentFilter
+    let mode: ZtermWindowFilterMode
+    let displayId: CGDirectDisplayID
+    let displayFrame: CGRect
+    let windowFrame: CGRect
+    let sourceRect: CGRect
+
+    static func clampedSourceRect(windowFrame: CGRect, displayFrame: CGRect) -> CGRect? {
+        guard windowFrame.width >= 2.0, windowFrame.height >= 2.0 else { return nil }
+        let relative = CGRect(
+            x: windowFrame.minX - displayFrame.minX,
+            y: windowFrame.minY - displayFrame.minY,
+            width: windowFrame.width,
+            height: windowFrame.height
+        )
+        let localBounds = CGRect(origin: .zero, size: displayFrame.size)
+        let clamped = relative.intersection(localBounds)
+        guard !clamped.isNull, clamped.width >= 2.0, clamped.height >= 2.0 else { return nil }
+        return clamped
+    }
+
+    func updatedForMovedFrame(_ newFrame: CGRect) -> WindowCaptureBinding? {
+        guard mode == ZtermDisplayIncludingWindow,
+              displayFrame.insetBy(dx: -1.0, dy: -1.0).contains(newFrame),
+              let nextSourceRect = Self.clampedSourceRect(windowFrame: newFrame, displayFrame: displayFrame) else {
+            return nil
+        }
+        return WindowCaptureBinding(
+            filter: filter,
+            mode: mode,
+            displayId: displayId,
+            displayFrame: displayFrame,
+            windowFrame: newFrame,
+            sourceRect: nextSourceRect
+        )
+    }
+}
+
+private func frameChangedSignificantly(_ a: CGRect, _ b: CGRect) -> Bool {
+    return abs(a.minX - b.minX) > 0.5
+        || abs(a.minY - b.minY) > 0.5
+        || abs(a.width - b.width) > 0.5
+        || abs(a.height - b.height) > 0.5
+}
+
+private func resolveWindowCaptureBinding(
+    window: SCWindow,
+    displays: [SCDisplay],
+    allowDisplayFilter: Bool = true
+) -> WindowCaptureBinding {
+    let frame = window.frame
+    let containingDisplay: SCDisplay? = (allowDisplayFilter && frame.width >= 2.0 && frame.height >= 2.0)
+        ? displays.first(where: { $0.frame.insetBy(dx: -1.0, dy: -1.0).contains(frame) })
+        : nil
+    let displayAwake = containingDisplay.map { !zterm_power_is_display_asleep($0.displayID) } ?? false
+    let mode = zterm_window_capture_filter_mode(
+        window.isOnScreen,
+        containingDisplay != nil,
+        containingDisplay != nil,
+        displayAwake
+    )
+    if mode == ZtermDisplayIncludingWindow,
+       let disp = containingDisplay,
+       let sourceRect = WindowCaptureBinding.clampedSourceRect(windowFrame: frame, displayFrame: disp.frame) {
+        return WindowCaptureBinding(
+            filter: SCContentFilter(display: disp, including: [window]),
+            mode: ZtermDisplayIncludingWindow,
+            displayId: disp.displayID,
+            displayFrame: disp.frame,
+            windowFrame: frame,
+            sourceRect: sourceRect
+        )
+    }
+    return WindowCaptureBinding(
+        filter: SCContentFilter(desktopIndependentWindow: window),
+        mode: ZtermDesktopIndependentWindow,
+        displayId: 0,
+        displayFrame: .zero,
+        windowFrame: frame,
+        sourceRect: .zero
+    )
+}
+
+private struct SingleStreamConfigKey: Equatable {
+    let width: UInt32
+    let height: UInt32
+    let fps: UInt32
+    let showsCursor: Bool
+    let gameMode: Bool
+    let capturesAudio: Bool
+    let sourceRect: CGRect
+    let bindingMode: UInt32
+    let switchEpoch: UInt64
+}
+
 private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate {
     var tiles = [AtlasTile]()
+    private var tileBindings = [UInt32: WindowCaptureBinding]()
     private var sources = [SCStream]()
     private var atlasFocus: UInt32?
     private var atlasQuality = [UInt32: AtlasQuality]()
     private var pool: CVPixelBufferPool?
-    private lazy var compositor = CIContext(options: [.cacheIntermediates: false])
-    // Only sampleQueue touches the latest frames and the coalescing timer.
+    private lazy var compositor: CIContext = {
+        var opts: [CIContextOption: Any] = [
+            .cacheIntermediates: false,
+            .workingFormat: CIFormat.RGBA8,
+        ]
+        if let srgb = CGColorSpace(name: CGColorSpace.sRGB) {
+            opts[.workingColorSpace] = srgb
+        }
+        return CIContext(options: opts)
+    }()
+    // Only sampleQueue touches the latest frames, render count, and the coalescing timer.
     private var frames = [Int: CVPixelBuffer]()
+    private var frameSeq = [Int: UInt64]()
+    private var lastSingleFrame: CVPixelBuffer?
     // Raw frames remain available for instant promotion, even for a quiet
     // window. Only a new sample invalidates its materialized small preview.
-    private var previews = [Int: (divisor: UInt32, image: CIImage)]()
+    private var previews = [Int: (divisor: UInt32, seq: UInt64, image: CIImage)]()
+    private var atlasRenderCount: UInt64 = 0
     private var pendingFrame = false
     private var waitingForAtlas = false
 
@@ -149,19 +258,36 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         if pending { startup.leave() }
     }
 
-    private func tileConfig(_ tile: AtlasTile) -> SCStreamConfiguration {
+    private func tileConfig(_ tile: AtlasTile, binding: WindowCaptureBinding?, includeAudio: Bool = false) -> SCStreamConfiguration {
         let cfg = SCStreamConfiguration()
         cfg.width = Int(tile.rect.width)
         cfg.height = Int(tile.rect.height)
-        cfg.queueDepth = 3
+        cfg.queueDepth = 2
         cfg.pixelFormat = kCVPixelFormatType_32BGRA
         cfg.showsCursor = showsCursor
-        cfg.scalesToFit = false
+        if let binding, binding.mode == ZtermDisplayIncludingWindow {
+            cfg.sourceRect = binding.sourceRect
+            cfg.scalesToFit = true
+            if #available(macOS 14.0, *) {
+                cfg.ignoreShadowsDisplay = true
+                cfg.captureResolution = .best
+            }
+        } else {
+            cfg.scalesToFit = true
+            if #available(macOS 14.0, *) {
+                cfg.ignoreShadowsSingleWindow = true
+                cfg.captureResolution = .best
+            }
+        }
         let rate = min(fps, atlasQuality[tile.windowID]?.maximumFPS ?? fps)
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(rate, 1)))
-        if #available(macOS 14.0, *) {
-            cfg.ignoreShadowsSingleWindow = true
-            cfg.captureResolution = .best
+        if includeAudio {
+            if #available(macOS 13.0, *) {
+                cfg.capturesAudio = true
+                cfg.sampleRate = 24000
+                cfg.channelCount = 1
+                cfg.excludesCurrentProcessAudio = true
+            }
         }
         return cfg
     }
@@ -201,23 +327,61 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         startup.enter()
         waitingForAtlas = true
         lock.unlock()
-        for tile in tiles {
-            guard let window = content.windows.first(where: {
-                $0.windowID == tile.windowID && $0.owningApplication?.processID == tile.pid
-            }) else { throw NSError(domain: "AtlasWindowUnavailable", code: Int(tile.windowID)) }
-            let filter = SCContentFilter(desktopIndependentWindow: window)
-            let source = SCStream(filter: filter, configuration: tileConfig(tile), delegate: self)
-            try source.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
+        do {
+            for tile in tiles {
+                guard let window = content.windows.first(where: {
+                    $0.windowID == tile.windowID && $0.owningApplication?.processID == tile.pid
+                }) else { throw NSError(domain: "AtlasWindowUnavailable", code: Int(tile.windowID)) }
+                let binding = resolveWindowCaptureBinding(window: window, displays: content.displays)
+                let modeLabel = binding.mode == ZtermDisplayIncludingWindow ? "display-including" : "desktop-independent"
+                fputs("[zterm-capture-vt] atlas tile pid=\(tile.pid) win=\(tile.windowID) filter=\(modeLabel) srcRect=\(binding.sourceRect)\n", stderr)
+                let wantAudio = sources.isEmpty && audioCaptureEnabled && onAudio != nil
+                let source = SCStream(filter: binding.filter, configuration: tileConfig(tile, binding: binding, includeAudio: wantAudio), delegate: self)
+                try source.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
+                if wantAudio {
+                    try? source.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
+                }
+                lock.lock()
+                if stopped { lock.unlock(); return }
+                if wantAudio { audioOutputAttached = true }
+                tileBindings[tile.windowID] = binding
+                sources.append(source)
+                lock.unlock()
+                try await source.startCapture()
+                lock.lock()
+                let cancelled = stopped
+                lock.unlock()
+                if cancelled {
+                    try? await source.stopCapture()
+                    return
+                }
+            }
+        } catch {
             lock.lock()
-            if stopped { lock.unlock(); return }
-            sources.append(source)
+            let started = sources
+            sources.removeAll()
+            tileBindings.removeAll()
+            let stalePool = pool
+            pool = nil
             lock.unlock()
-            try await source.startCapture()
-            lock.lock()
-            let cancelled = stopped
-            lock.unlock()
-            if cancelled { try? await source.stopCapture(); return }
+            if !started.isEmpty {
+                await withTaskGroup(of: Void.self) { group in
+                    for source in started {
+                        group.addTask { try? await source.stopCapture() }
+                    }
+                }
+            }
+            if let stalePool {
+                CVPixelBufferPoolFlush(stalePool, .excessBuffers)
+            }
+            sampleQueue.async { [weak self] in
+                self?.frames.removeAll()
+                self?.frameSeq.removeAll()
+                self?.previews.removeAll()
+            }
+            throw error
         }
+        startGeometrySyncIfNeeded()
     }
 
     private func scheduleAtlas() {
@@ -234,11 +398,13 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     }
 
     private func renderAtlas() {
-        lock.lock()
-        let ready = !stopped && sources.count == tiles.count
-        lock.unlock()
-        guard ready, let output = composeAtlas() else { return }
-        encode(output, pts: CMClockGetTime(CMClockGetHostTimeClock()), dur: .invalid)
+        autoreleasepool {
+            lock.lock()
+            let ready = !stopped && sources.count == tiles.count
+            lock.unlock()
+            guard ready, let output = composeAtlas() else { return }
+            encode(output, pts: CMClockGetTime(CMClockGetHostTimeClock()), dur: .invalid)
+        }
     }
 
     private func composeAtlas() -> CVPixelBuffer? {
@@ -247,25 +413,26 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lock.unlock()
         guard let pool = pool else { return nil }
         var buffer: CVPixelBuffer?
-        let limit = [kCVPixelBufferPoolAllocationThresholdKey: 4] as CFDictionary
+        let limit = [kCVPixelBufferPoolAllocationThresholdKey: 3] as CFDictionary
         guard CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limit, &buffer) == kCVReturnSuccess,
               let output = buffer else { return nil }
         let bounds = CGRect(x: 0, y: 0, width: Int(width), height: Int(height))
         var image = CIImage(color: .black).cropped(to: bounds)
         for (i, tile) in tiles.enumerated() {
             guard let frame = frames[i] else { return nil }
+            let seq = frameSeq[i] ?? 0
             let r = tile.rect
             let source = CIImage(cvPixelBuffer: frame)
             let divisor = quality[tile.windowID]?.divisor ?? 1
             let layer: CIImage
             if divisor > 1 {
-                if previews[i]?.divisor != divisor {
+                if previews[i]?.divisor != divisor || previews[i]?.seq != seq {
                     let small = source.transformed(by: CGAffineTransform(
                         scaleX: 1 / CGFloat(divisor), y: 1 / CGFloat(divisor)))
                     guard let pixels = compositor.createCGImage(small, from: small.extent.integral) else { return nil }
                     let low = CIImage(cgImage: pixels).transformed(by: CGAffineTransform(
                         scaleX: CGFloat(divisor), y: CGFloat(divisor)))
-                    previews[i] = (divisor, low)
+                    previews[i] = (divisor, seq, low)
                 }
                 guard let preview = previews[i] else { return nil }
                 layer = preview.image
@@ -273,10 +440,30 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 previews.removeValue(forKey: i)
                 layer = source
             }
-            image = layer.transformed(by: CGAffineTransform(translationX: r.minX, y: r.minY))
-                .cropped(to: r).composited(over: image)
+            let srcExtent = layer.extent
+            let fitLayer: CIImage
+            if srcExtent.width > 0 && srcExtent.height > 0 &&
+               (abs(srcExtent.width - r.width) > 1 || abs(srcExtent.height - r.height) > 1) {
+                let s = min(r.width / srcExtent.width, r.height / srcExtent.height)
+                let scaledW = srcExtent.width * s
+                let scaledH = srcExtent.height * s
+                let dx = r.minX + (r.width - scaledW) * 0.5 - srcExtent.minX * s
+                let dy = r.minY + (r.height - scaledH) * 0.5 - srcExtent.minY * s
+                fitLayer = layer.transformed(by: CGAffineTransform(scaleX: s, y: s).translatedBy(x: dx / s, y: dy / s))
+            } else {
+                fitLayer = layer.transformed(by: CGAffineTransform(translationX: r.minX - srcExtent.minX, y: r.minY - srcExtent.minY))
+            }
+            let tileBg = CIImage(color: .black).cropped(to: r)
+            image = fitLayer.cropped(to: r).composited(over: tileBg).composited(over: image)
         }
         compositor.render(image, to: output)
+        atlasRenderCount &+= 1
+        if atlasRenderCount.isMultiple(of: 120) {
+            compositor.clearCaches()
+        }
+        CVBufferSetAttachment(output, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(output, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(output, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
         return output
     }
     let ctx: UnsafeMutableRawPointer?
@@ -289,6 +476,8 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     private let errorCallbackLock = NSLock()
     private var errorCallbacksEnabled = true
     private var configurationUpdate: Task<Void, Never>?
+    private var geometrySyncTask: Task<Void, Never>?
+    private var singleWindowBinding: WindowCaptureBinding?
 
     var useHevc: Bool
     var width: UInt32
@@ -304,8 +493,18 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     var cropW: Double = 0
     var cropH: Double = 0
     var showsCursor: Bool = false
+    var gameMode: Bool = false
+    var audioCaptureEnabled: Bool = false
+    private var audioOutputAttached: Bool = false
+    private var lastSingleStreamConfigKey: SingleStreamConfigKey?
+    var samplingScalePct: UInt32 = 100
     var forceNextKeyframe = true
-    var lastFrameWallTime: CFAbsoluteTime = 0
+    private var pendingCompactRecoveryBps: UInt32? = nil
+    private var restoreNormalRateAfterIdr = false
+    private var rateUpdateScheduled = false
+    private var lastAppliedVtBitrate: UInt32 = 0
+    private var lastAppliedVtFps: UInt32 = 0
+    private var lastAppliedVtGop: UInt32 = 0
     var stopped = false
 
     var stream: SCStream?
@@ -352,26 +551,39 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         }
     }
 
+    // Caller must hold self.lock and execute on sampleQueue; returns with self.lock held.
     func ensureCompressionSession(width: UInt32, height: UInt32) -> VTCompressionSession? {
         if let existing = session, self.sessionWidth == width, self.sessionHeight == height {
             return existing
         }
-        if let old = session {
+        let oldSession = session
+        session = nil
+        self.sessionWidth = 0
+        self.sessionHeight = 0
+        self.lastAppliedVtBitrate = 0
+        self.lastAppliedVtFps = 0
+        self.lastAppliedVtGop = 0
+        let b = self.bitrateBps
+        let f = self.fps
+        let g = self.keyframeIntervalSec
+        let codecType: CMVideoCodecType = useHevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
+        lock.unlock()
+
+        if let old = oldSession {
             VTCompressionSessionCompleteFrames(old, untilPresentationTimeStamp: .invalid)
             VTCompressionSessionInvalidate(old)
-            session = nil
-            self.sessionWidth = 0
-            self.sessionHeight = 0
         }
 
-        self.sessionWidth = width
-        self.sessionHeight = height
-        let codecType: CMVideoCodecType = useHevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
-        let encoderSpec: [CFString: Any] = [
+        var encoderSpec: [CFString: Any] = [
             kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: true,
         ]
+        var lowLatencyEnabled = false
+        if #available(macOS 11.3, *) {
+            encoderSpec[kVTVideoEncoderSpecification_EnableLowLatencyRateControl] = true
+            lowLatencyEnabled = true
+        }
         var newSession: VTCompressionSession?
-        let status = VTCompressionSessionCreate(
+        var status = VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault,
             width: Int32(width),
             height: Int32(height),
@@ -383,48 +595,102 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             refcon: Unmanaged.passUnretained(self).toOpaque(),
             compressionSessionOut: &newSession
         )
+        if status != noErr && lowLatencyEnabled {
+            if #available(macOS 11.3, *) {
+                encoderSpec.removeValue(forKey: kVTVideoEncoderSpecification_EnableLowLatencyRateControl)
+            }
+            newSession = nil
+            status = VTCompressionSessionCreate(
+                allocator: kCFAllocatorDefault,
+                width: Int32(width),
+                height: Int32(height),
+                codecType: codecType,
+                encoderSpecification: encoderSpec as CFDictionary,
+                imageBufferAttributes: nil,
+                compressedDataAllocator: nil,
+                outputCallback: vtOutputCallback,
+                refcon: Unmanaged.passUnretained(self).toOpaque(),
+                compressionSessionOut: &newSession
+            )
+        }
         guard status == noErr, let vt = newSession else {
             reportError("VTCompressionSessionCreate failed: \(status)")
+            lock.lock()
             return nil
         }
-        let b = self.bitrateBps
-        let f = self.fps
-        let g = self.keyframeIntervalSec
-        applyEncoderProperties(vt, bitrateBps: b, fps: f, keyframeIntervalSec: g)
+        applyInitialSessionProperties(vt)
+        applyDynamicRateProperties(vt, bitrateBps: b, fps: f, keyframeIntervalSec: g, forceApply: true)
         let prepared = VTCompressionSessionPrepareToEncodeFrames(vt)
         if prepared != noErr {
             VTCompressionSessionInvalidate(vt)
             reportError("VTCompressionSessionPrepareToEncodeFrames failed: \(prepared)")
+            lock.lock()
+            return nil
+        }
+
+        lock.lock()
+        if self.stopped {
+            lock.unlock()
+            VTCompressionSessionInvalidate(vt)
+            lock.lock()
             return nil
         }
         session = vt
+        self.sessionWidth = width
+        self.sessionHeight = height
         forceNextKeyframe = true
         return vt
     }
 
-    func applyEncoderProperties(_ vt: VTCompressionSession, bitrateBps: UInt32, fps: UInt32, keyframeIntervalSec: UInt32) {
+    func applyInitialSessionProperties(_ vt: VTCompressionSession) {
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AllowTemporalCompression, value: kCFBooleanTrue)
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 1))
         VTSessionSetProperty(
             vt,
             key: kVTCompressionPropertyKey_ProfileLevel,
             value: useHevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel
         )
-        // A combined frame shares one 150 ms budget. The single-window
-        // burst ceiling would cap every large atlas at 12.8 Mbps.
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ColorPrimaries, value: kCVImageBufferColorPrimaries_ITU_R_709_2)
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_TransferFunction, value: kCVImageBufferTransferFunction_ITU_R_709_2)
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_YCbCrMatrix, value: kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+        if !useHevc {
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_H264EntropyMode, value: kVTH264EntropyMode_CABAC)
+        }
+    }
+
+    func applyDynamicRateProperties(
+        _ vt: VTCompressionSession,
+        bitrateBps: UInt32,
+        fps: UInt32,
+        keyframeIntervalSec: UInt32,
+        forceApply: Bool = false
+    ) {
+        if !forceApply
+            && bitrateBps == lastAppliedVtBitrate
+            && fps == lastAppliedVtFps
+            && keyframeIntervalSec == lastAppliedVtGop
+        {
+            return
+        }
+        lastAppliedVtBitrate = bitrateBps
+        lastAppliedVtFps = fps
+        lastAppliedVtGop = keyframeIntervalSec
+        // Smooth short burst window (0.25s) keeps IDRs compact for Tailscale/WAN UDP while
+        // allowing subsequent P-frames to reflow crisp UI details cleanly.
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateBps))
-        let rawWindowBytes = Int64(Double(bitrateBps) * 1.25 / 8.0 * 0.15)
-        let burstBytes = max(24_576, rawWindowBytes)
-        let maxBytesPerWindow = NSNumber(value: tiles.isEmpty ? min(240_000, burstBytes) : burstBytes)
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerWindow, NSNumber(value: 0.15)] as CFArray)
+        let windowSec = 0.25
+        var burstBytes: UInt32 = 0
+        var maxQp: UInt32 = 38
+        zterm_vt_rate_control_plan(bitrateBps, !tiles.isEmpty, self.gameMode, &burstBytes, &maxQp)
+        let maxBytesPerWindow = NSNumber(value: burstBytes)
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerWindow, NSNumber(value: windowSec)] as CFArray)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: Double(keyframeIntervalSec)))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: fps * keyframeIntervalSec))
-        if !useHevc {
-            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_H264EntropyMode, value: kVTH264EntropyMode_CABAC)
-            // Split large H.264 frames into smaller 4KB slices for smoother RTP packetization and NACK recovery.
-            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxH264SliceBytes, value: NSNumber(value: 4096))
+        if #available(macOS 12.0, *) {
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: Int(maxQp)))
         }
     }
 
@@ -503,6 +769,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             }
             fputs("[zterm-capture-vt] SCShareableContent displays=\(content.displays.count) windows=\(content.windows.count) wakeAttempts=\(attempt)\n", stderr)
             let filter: SCContentFilter
+            var windowBinding: WindowCaptureBinding? = nil
             var outW = width
             var outH = height
             var effectiveCropW = cropW
@@ -525,7 +792,15 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                     reportError("Capture window unavailable")
                     return
                 }
-                filter = SCContentFilter(desktopIndependentWindow: win)
+                let binding = resolveWindowCaptureBinding(
+                    window: win,
+                    displays: content.displays,
+                    allowDisplayFilter: source.plan == ZtermOpenWindow
+                )
+                let modeLabel = binding.mode == ZtermDisplayIncludingWindow ? "display-including" : "desktop-independent"
+                fputs("[zterm-capture-vt] single win pid=\(targetPid) win=\(targetWindowId) filter=\(modeLabel) srcRect=\(binding.sourceRect)\n", stderr)
+                filter = binding.filter
+                windowBinding = binding
                 effectiveCropW = 0
                 effectiveCropH = 0
                 if outW == 0 || outH == 0 {
@@ -545,23 +820,24 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             outW = outW & ~1
             outH = outH & ~1
 
-            let cfg = SCStreamConfiguration()
-            cfg.width = Int(outW)
-            cfg.height = Int(outH)
-            cfg.scalesToFit = true
-            if effectiveCropW > 0, effectiveCropH > 0 {
-                cfg.sourceRect = CGRect(x: cropX, y: cropY, width: effectiveCropW, height: effectiveCropH)
-            }
-            if #available(macOS 14.0, *) {
-                cfg.ignoreShadowsSingleWindow = true
-            }
-            cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-            cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
-            cfg.queueDepth = 3
-            cfg.showsCursor = showsCursor
+            let cfg = buildSingleStreamConfig(
+                width: outW,
+                height: outH,
+                fps: fps,
+                showsCursor: showsCursor,
+                cropRect: (effectiveCropW > 0 && effectiveCropH > 0)
+                    ? CGRect(x: cropX, y: cropY, width: effectiveCropW, height: effectiveCropH)
+                    : nil,
+                binding: windowBinding
+            )
 
             let scStream = SCStream(filter: filter, configuration: cfg, delegate: self)
             try scStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
+            var didAttachAudio = false
+            if audioCaptureEnabled && onAudio != nil {
+                try? scStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
+                didAttachAudio = true
+            }
             try await scStream.startCapture()
             fputs("[zterm-capture-vt] SCStream started \(outW)x\(outH) pid=\(targetPid) win=\(targetWindowId)\n", stderr)
 
@@ -572,20 +848,47 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 return
             }
             self.activeFilter = filter
+            self.singleWindowBinding = windowBinding
             self.stream = scStream
             self.width = outW
             self.height = outH
+            if didAttachAudio { self.audioOutputAttached = true }
+            let initRect: CGRect = (effectiveCropW > 0 && effectiveCropH > 0)
+                ? CGRect(x: cropX, y: cropY, width: effectiveCropW, height: effectiveCropH)
+                : (windowBinding?.mode == ZtermDisplayIncludingWindow ? windowBinding!.sourceRect : .zero)
+            self.lastSingleStreamConfigKey = SingleStreamConfigKey(
+                width: outW,
+                height: outH,
+                fps: fps,
+                showsCursor: showsCursor,
+                gameMode: self.gameMode,
+                capturesAudio: self.audioCaptureEnabled && self.onAudio != nil,
+                sourceRect: initRect,
+                bindingMode: windowBinding?.mode.rawValue ?? 0,
+                switchEpoch: self.switchEpoch
+            )
             startedStream = true
             lock.unlock()
+            if windowBinding != nil {
+                startGeometrySyncIfNeeded()
+            }
         } catch {
             reportError("ScreenCaptureKit start failed: \(error.localizedDescription)")
             if !tiles.isEmpty { finishAtlasStartup() }
         }
     }
 
+    private static func scaleCaptureDimension(_ base: UInt32, scalePct: UInt32, minDim: UInt32) -> UInt32 {
+        let clampedPct = max(25, min(100, scalePct))
+        if clampedPct >= 100 { return base }
+        let floorDim = min(base, minDim)
+        let scaledEven = ((base * clampedPct / 100) / 2) * 2
+        return min(base, max(floorDim, scaledEven))
+    }
+
     func update(bitrateBps: UInt32, fps: UInt32, keyframeIntervalSec: UInt32, showsCursor: Bool) {
         lock.lock()
-        let nextFps = max(1, min(60, fps))
+        let nextFps = max(1, min(144, fps))
         let nextBitrate = max(500_000, bitrateBps)
         let nextGop = max(1, min(30, keyframeIntervalSec))
         let configChanged = nextFps != self.fps || showsCursor != self.showsCursor
@@ -595,12 +898,55 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         self.showsCursor = showsCursor
         if configChanged { enqueueConfigurationLocked() }
         let isStopped = self.stopped
+        var scheduleRateUpdate = false
+        if !isStopped && !self.rateUpdateScheduled {
+            self.rateUpdateScheduled = true
+            scheduleRateUpdate = true
+        }
         lock.unlock()
 
-        if !isStopped {
-            // Serialize VTSessionSetProperty on sampleQueue (same queue as VTCompressionSessionEncodeFrame)
-            // and never call VideoToolbox while holding self.lock, preventing AB-BA deadlock during
-            // multi-client fan-out reconcile_shared_encoder().
+        if scheduleRateUpdate {
+            // Coalesce rate updates onto sampleQueue and never call VideoToolbox while holding self.lock,
+            // preventing XPC saturation and AB-BA deadlock during multi-client fan-out.
+            sampleQueue.async { [weak self] in
+                guard let self = self else { return }
+                self.lock.lock()
+                self.rateUpdateScheduled = false
+                let vt = self.stopped ? nil : self.session
+                let b = self.bitrateBps
+                let f = self.fps
+                let g = self.keyframeIntervalSec
+                self.lock.unlock()
+                if let vt = vt {
+                    self.applyDynamicRateProperties(vt, bitrateBps: b, fps: f, keyframeIntervalSec: g)
+                }
+            }
+        }
+
+    }
+
+    func updateSamplingScale(scalePct: UInt32) {
+        lock.lock()
+        let nextScale = max(25, min(100, scalePct))
+        let changed = nextScale != self.samplingScalePct
+        self.samplingScalePct = nextScale
+        if changed {
+            self.forceNextKeyframe = true
+            enqueueConfigurationLocked()
+        }
+        lock.unlock()
+    }
+
+    func setGameMode(_ enabled: Bool) {
+        lock.lock()
+        let changed = enabled != self.gameMode
+        self.gameMode = enabled
+        if changed {
+            enqueueConfigurationLocked()
+        }
+        let isStopped = self.stopped
+        lock.unlock()
+        if changed && !isStopped {
             sampleQueue.async { [weak self] in
                 guard let self = self else { return }
                 self.lock.lock()
@@ -610,11 +956,10 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 let g = self.keyframeIntervalSec
                 self.lock.unlock()
                 if let vt = vt {
-                    self.applyEncoderProperties(vt, bitrateBps: b, fps: f, keyframeIntervalSec: g)
+                    self.applyDynamicRateProperties(vt, bitrateBps: b, fps: f, keyframeIntervalSec: g, forceApply: true)
                 }
             }
         }
-
     }
 
     func refreshCapture() {
@@ -640,12 +985,89 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lock.unlock()
     }
 
+    func setAudioCaptureEnabled(_ enabled: Bool) {
+        lock.lock()
+        let nextEnabled = enabled && onAudio != nil
+        if stopped || nextEnabled == audioCaptureEnabled {
+            lock.unlock()
+            return
+        }
+        let needAttach = nextEnabled && !audioOutputAttached
+        let targetStream = tiles.isEmpty ? stream : sources.first
+        audioCaptureEnabled = nextEnabled
+        if !needAttach || targetStream == nil {
+            enqueueConfigurationLocked()
+            lock.unlock()
+            return
+        }
+        lock.unlock()
+        if let targetStream {
+            do {
+                try targetStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
+                lock.lock()
+                audioOutputAttached = true
+                if !stopped {
+                    enqueueConfigurationLocked()
+                }
+                lock.unlock()
+            } catch {
+                fputs("[zterm-capture-vt] addStreamOutput(.audio) failed: \(error.localizedDescription)\n", stderr)
+                lock.lock()
+                audioCaptureEnabled = false
+                lock.unlock()
+            }
+        }
+    }
+
+    private func buildSingleStreamConfig(
+        width outW: UInt32,
+        height outH: UInt32,
+        fps curFps: UInt32,
+        showsCursor curShowsCursor: Bool,
+        cropRect: CGRect?,
+        binding: WindowCaptureBinding?
+    ) -> SCStreamConfiguration {
+        let cfg = SCStreamConfiguration()
+        cfg.width = Int(outW)
+        cfg.height = Int(outH)
+        cfg.scalesToFit = true
+        if let cropRect {
+            cfg.sourceRect = cropRect
+            if #available(macOS 14.0, *) {
+                cfg.ignoreShadowsSingleWindow = true
+            }
+        } else if let binding, binding.mode == ZtermDisplayIncludingWindow {
+            cfg.sourceRect = binding.sourceRect
+            if #available(macOS 14.0, *) {
+                cfg.ignoreShadowsDisplay = true
+                cfg.captureResolution = .best
+            }
+        } else {
+            if #available(macOS 14.0, *) {
+                cfg.ignoreShadowsSingleWindow = true
+            }
+        }
+        cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(curFps, 1)))
+        cfg.queueDepth = gameMode ? 1 : 2
+        cfg.showsCursor = curShowsCursor
+        if audioCaptureEnabled && onAudio != nil {
+            if #available(macOS 13.0, *) {
+                cfg.capturesAudio = true
+                cfg.sampleRate = 24000
+                cfg.channelCount = 1
+                cfg.excludesCurrentProcessAudio = true
+            }
+        }
+        return cfg
+    }
+
     // Serialize quality and crop changes so an earlier app cannot win a rapid A-B-A switch.
     private func enqueueConfigurationLocked() {
         if !stopped && !tiles.isEmpty {
             let updates = zip(sources, tiles).sorted {
                 $0.1.windowID == atlasFocus && $1.1.windowID != atlasFocus
-            }.map { ($0, tileConfig($1)) }
+            }.map { ($0, tileConfig($1, binding: tileBindings[$1.windowID], includeAudio: $1.windowID == tiles.first?.windowID && audioCaptureEnabled && onAudio != nil)) }
             let previous = configurationUpdate
             previous?.cancel()
             configurationUpdate = Task { [weak self] in
@@ -659,29 +1081,45 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         }
         guard !stopped, let scStream = stream else { return }
         let (x, y, w, h) = (cropX, cropY, cropW, cropH)
-        let outW = self.width
-        let outH = self.height
+        let curScale = self.samplingScalePct
+        let outW = Self.scaleCaptureDimension(self.width, scalePct: curScale, minDim: 320)
+        let outH = Self.scaleCaptureDimension(self.height, scalePct: curScale, minDim: 240)
         let curFps = self.fps
         let curShowsCursor = self.showsCursor
-
-        let cfg = SCStreamConfiguration()
-        cfg.width = Int(outW)
-        cfg.height = Int(outH)
-        cfg.scalesToFit = true
-        if w > 0, h > 0 {
-            cfg.sourceRect = CGRect(x: x, y: y, width: w, height: h)
+        let binding = self.singleWindowBinding
+        let cropRect: CGRect? = (w > 0 && h > 0) ? CGRect(x: x, y: y, width: w, height: h) : nil
+        let effectiveRect: CGRect = cropRect ?? (binding?.mode == ZtermDisplayIncludingWindow ? binding!.sourceRect : .zero)
+        let nextKey = SingleStreamConfigKey(
+            width: outW,
+            height: outH,
+            fps: curFps,
+            showsCursor: curShowsCursor,
+            gameMode: gameMode,
+            capturesAudio: audioCaptureEnabled && onAudio != nil,
+            sourceRect: effectiveRect,
+            bindingMode: binding?.mode.rawValue ?? 0,
+            switchEpoch: switchEpoch
+        )
+        if nextKey == lastSingleStreamConfigKey {
+            if forceNextKeyframe {
+                sampleQueue.async { [weak self] in self?.reencodeLastSingleFrameIfNeeded() }
+            }
+            return
         }
-        if #available(macOS 14.0, *) {
-            cfg.ignoreShadowsSingleWindow = true
-        }
-        cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(curFps))
-        cfg.queueDepth = 3
-        cfg.showsCursor = curShowsCursor
+        lastSingleStreamConfigKey = nextKey
+        let cfg = buildSingleStreamConfig(
+            width: outW,
+            height: outH,
+            fps: curFps,
+            showsCursor: curShowsCursor,
+            cropRect: cropRect,
+            binding: binding
+        )
         let previous = configurationUpdate
+        previous?.cancel()
         configurationUpdate = Task { [weak self] in
             await previous?.value
-            guard let self, self.isActive(scStream) else { return }
+            guard !Task.isCancelled, let self, self.isActive(scStream) else { return }
             do {
                 try await scStream.updateConfiguration(cfg)
                 self.requestKeyframe()
@@ -697,6 +1135,247 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         return !stopped && stream === candidate
     }
 
+    private func startGeometrySyncIfNeeded() {
+        lock.lock()
+        guard !stopped, geometrySyncTask == nil else {
+            lock.unlock()
+            return
+        }
+        geometrySyncTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self, !Task.isCancelled else { break }
+                await self.syncWindowBindingsOnce()
+            }
+        }
+        lock.unlock()
+    }
+
+    private func currentWindowGeometry(_ windowID: UInt32) -> (isOnScreen: Bool, frame: CGRect)? {
+        guard windowID > 0,
+              let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(windowID)) as? [[String: Any]],
+              let info = list.first,
+              let bounds = info[kCGWindowBounds as String] as? [String: Any],
+              let x = (bounds["X"] as? NSNumber)?.doubleValue,
+              let y = (bounds["Y"] as? NSNumber)?.doubleValue,
+              let w = (bounds["Width"] as? NSNumber)?.doubleValue,
+              let h = (bounds["Height"] as? NSNumber)?.doubleValue else {
+            return nil
+        }
+        let onScreen = (info[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? false
+        return (onScreen, CGRect(x: x, y: y, width: w, height: h))
+    }
+
+    private func onlineDisplayContaining(_ frame: CGRect) -> Bool {
+        guard frame.width >= 2.0, frame.height >= 2.0 else { return false }
+        for dispId in ztermCatalogOnlineDisplays() {
+            if CGDisplayBounds(dispId).insetBy(dx: -1.0, dy: -1.0).contains(frame),
+               zterm_power_is_display_asleep(dispId) == false {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func syncWindowBindingsOnce() async {
+        lock.lock()
+        if stopped {
+            lock.unlock()
+            return
+        }
+        let isAtlas = !tiles.isEmpty
+        if isAtlas {
+            let entries: [(AtlasTile, SCStream, WindowCaptureBinding)] = zip(tiles, sources).compactMap { tile, stream in
+                guard let binding = tileBindings[tile.windowID] else { return nil }
+                return (tile, stream, binding)
+            }
+            lock.unlock()
+            guard !entries.isEmpty else { return }
+
+            var needsShareable = [(AtlasTile, SCStream, WindowCaptureBinding)]()
+            for (tile, stream, binding) in entries {
+                guard let geom = currentWindowGeometry(tile.windowID) else { continue }
+                if binding.mode == ZtermDisplayIncludingWindow,
+                   geom.isOnScreen,
+                   binding.displayFrame.insetBy(dx: -1.0, dy: -1.0).contains(geom.frame) {
+                    if frameChangedSignificantly(binding.windowFrame, geom.frame),
+                       let moved = binding.updatedForMovedFrame(geom.frame) {
+                        lock.lock()
+                        let stillValid = !stopped && tileBindings[tile.windowID] != nil
+                        if stillValid {
+                            tileBindings[tile.windowID] = moved
+                        }
+                        let cfg = tileConfig(tile, binding: moved)
+                        lock.unlock()
+                        if stillValid {
+                            try? await stream.updateConfiguration(cfg)
+                        }
+                    }
+                } else if binding.mode == ZtermDisplayIncludingWindow {
+                    needsShareable.append((tile, stream, binding))
+                } else if geom.isOnScreen && onlineDisplayContaining(geom.frame) {
+                    needsShareable.append((tile, stream, binding))
+                }
+            }
+            guard !needsShareable.isEmpty,
+                  let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else {
+                return
+            }
+            for (tile, stream, prevBinding) in needsShareable {
+                guard let win = content.windows.first(where: {
+                    $0.windowID == tile.windowID && $0.owningApplication?.processID == tile.pid
+                }) else { continue }
+                let next = resolveWindowCaptureBinding(window: win, displays: content.displays)
+                if next.mode == prevBinding.mode && !frameChangedSignificantly(next.sourceRect, prevBinding.sourceRect) {
+                    continue
+                }
+                lock.lock()
+                let valid = !stopped && sources.contains(where: { $0 === stream })
+                if valid {
+                    tileBindings[tile.windowID] = next
+                }
+                let cfg = tileConfig(tile, binding: next)
+                lock.unlock()
+                if valid {
+                    if next.mode != prevBinding.mode || next.displayId != prevBinding.displayId {
+                        try? await stream.updateContentFilter(next.filter)
+                    }
+                    try? await stream.updateConfiguration(cfg)
+                }
+            }
+            return
+        }
+
+        guard let scStream = stream,
+              let binding = singleWindowBinding,
+              targetPid > 0, targetWindowId > 0, targetDisplayId == 0,
+              cropW <= 0 || cropH <= 0 else {
+            lock.unlock()
+            return
+        }
+        let pid = targetPid
+        let wid = targetWindowId
+        let epoch = switchEpoch
+        lock.unlock()
+
+        guard let geom = currentWindowGeometry(wid) else { return }
+        if binding.mode == ZtermDisplayIncludingWindow,
+           geom.isOnScreen,
+           binding.displayFrame.insetBy(dx: -1.0, dy: -1.0).contains(geom.frame) {
+            guard frameChangedSignificantly(binding.windowFrame, geom.frame),
+                  let moved = binding.updatedForMovedFrame(geom.frame) else { return }
+            lock.lock()
+            let valid = !stopped && stream === scStream && switchEpoch == epoch
+            if valid {
+                singleWindowBinding = moved
+                enqueueConfigurationLocked()
+            }
+            lock.unlock()
+            return
+        }
+        let needsTransition = (binding.mode == ZtermDisplayIncludingWindow)
+            || (geom.isOnScreen && onlineDisplayContaining(geom.frame))
+        guard needsTransition,
+              let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
+              let win = content.windows.first(where: {
+                  $0.windowID == wid && $0.owningApplication?.processID == pid
+              }) else { return }
+        let next = resolveWindowCaptureBinding(window: win, displays: content.displays)
+        if next.mode == binding.mode && !frameChangedSignificantly(next.sourceRect, binding.sourceRect) {
+            return
+        }
+        lock.lock()
+        let preValid = !stopped && stream === scStream && switchEpoch == epoch
+        lock.unlock()
+        guard preValid else { return }
+        if next.mode != binding.mode || next.displayId != binding.displayId {
+            do {
+                try await scStream.updateContentFilter(next.filter)
+            } catch {
+                return
+            }
+        }
+        lock.lock()
+        let postValid = !stopped && stream === scStream && switchEpoch == epoch
+        if postValid {
+            if next.mode != binding.mode || next.displayId != binding.displayId {
+                activeFilter = next.filter
+            }
+            singleWindowBinding = next
+            enqueueConfigurationLocked()
+        }
+        lock.unlock()
+    }
+
+    func switchDisplay(targetDisplayId nextDisplayId: UInt32, width nextW: UInt32, height nextH: UInt32) {
+        let clampedW = max(320, nextW & ~1)
+        let clampedH = max(240, nextH & ~1)
+        lock.lock()
+        guard !stopped, let scStream = stream else {
+            self.targetDisplayId = nextDisplayId
+            self.targetPid = 0
+            self.targetWindowId = 0
+            self.width = clampedW
+            self.height = clampedH
+            self.cropX = 0
+            self.cropY = 0
+            self.cropW = 0
+            self.cropH = 0
+            lock.unlock()
+            return
+        }
+        self.targetDisplayId = nextDisplayId
+        self.targetPid = 0
+        self.targetWindowId = 0
+        self.width = clampedW
+        self.height = clampedH
+        self.cropX = 0
+        self.cropY = 0
+        self.cropW = 0
+        self.cropH = 0
+        self.switchEpoch &+= 1
+        let myEpoch = self.switchEpoch
+        self.forceNextKeyframe = true
+        sampleQueue.async { [weak self] in self?.lastSingleFrame = nil }
+        lock.unlock()
+
+        Task {
+            do {
+                var matchedDisplay: SCDisplay? = nil
+                for _ in 0..<8 {
+                    let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+                    if let disp = content.displays.first(where: { $0.displayID == nextDisplayId }) {
+                        matchedDisplay = disp
+                        break
+                    }
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+                self.lock.lock()
+                let superseded = self.stopped || self.stream !== scStream || self.switchEpoch != myEpoch
+                self.lock.unlock()
+                if superseded { return }
+                guard let disp = matchedDisplay else {
+                    reportError("switchDisplay: display \(nextDisplayId) unavailable")
+                    return
+                }
+                let newFilter = SCContentFilter(display: disp, excludingWindows: [])
+                try await scStream.updateContentFilter(newFilter)
+                self.lock.lock()
+                let stillCurrent = !self.stopped && self.stream === scStream && self.switchEpoch == myEpoch
+                if stillCurrent {
+                    self.activeFilter = newFilter
+                    self.singleWindowBinding = nil
+                    self.forceNextKeyframe = true
+                    self.enqueueConfigurationLocked()
+                }
+                self.lock.unlock()
+                fputs("[zterm-capture-vt] SCStream hot-switched display to did=\(nextDisplayId) \(clampedW)x\(clampedH) epoch=\(myEpoch)\n", stderr)
+            } catch {
+                reportError("ScreenCaptureKit switchDisplay failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
     func switchTarget(targetPid nextPid: Int32, targetWindowId nextWindowId: UInt32) {
         lock.lock()
         guard !stopped, let scStream = stream else {
@@ -710,6 +1389,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         self.switchEpoch &+= 1
         let myEpoch = self.switchEpoch
         self.forceNextKeyframe = true
+        sampleQueue.async { [weak self] in self?.lastSingleFrame = nil }
         if self.targetDisplayId > 0 && nextPid > 0 {
             lock.unlock()
             return
@@ -734,23 +1414,33 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 if superseded { return }
 
                 let newFilter: SCContentFilter
+                let newBinding: WindowCaptureBinding?
                 if nextPid > 0, nextWindowId > 0,
                    let win = content.windows.first(where: { $0.windowID == nextWindowId })
                     ?? content.windows.first(where: { $0.owningApplication?.processID == nextPid && $0.frame.width >= 100 && $0.frame.height >= 100 }) {
-                    newFilter = SCContentFilter(desktopIndependentWindow: win)
+                    let binding = resolveWindowCaptureBinding(window: win, displays: content.displays)
+                    newFilter = binding.filter
+                    newBinding = binding
                 } else if let display = content.displays.first {
                     newFilter = SCContentFilter(display: display, excludingWindows: [])
+                    newBinding = nil
                 } else {
                     reportError("switchTarget: no matching window or display for pid=\(nextPid) win=\(nextWindowId)")
                     return
                 }
                 try await scStream.updateContentFilter(newFilter)
                 self.lock.lock()
-                if !self.stopped && self.stream === scStream && self.switchEpoch == myEpoch {
+                let stillCurrent = !self.stopped && self.stream === scStream && self.switchEpoch == myEpoch
+                if stillCurrent {
                     self.activeFilter = newFilter
+                    self.singleWindowBinding = newBinding
                     self.forceNextKeyframe = true
+                    self.enqueueConfigurationLocked()
                 }
                 self.lock.unlock()
+                if stillCurrent && newBinding != nil {
+                    self.startGeometrySyncIfNeeded()
+                }
                 fputs("[zterm-capture-vt] SCStream hot-switched filter to pid=\(nextPid) win=\(nextWindowId) epoch=\(myEpoch) on locked canvas \(lockedW)x\(lockedH)\n", stderr)
             } catch {
                 reportError("ScreenCaptureKit switchTarget failed: \(error.localizedDescription)")
@@ -762,7 +1452,33 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         lock.lock()
         forceNextKeyframe = true
         lock.unlock()
-        if !tiles.isEmpty { sampleQueue.async { [weak self] in self?.scheduleAtlas() } }
+        if !tiles.isEmpty {
+            sampleQueue.async { [weak self] in self?.scheduleAtlas() }
+        } else {
+            sampleQueue.async { [weak self] in self?.reencodeLastSingleFrameIfNeeded() }
+        }
+    }
+
+    func requestRecoveryKeyframe(bitrateBps recoveryBitrateBps: UInt32) {
+        lock.lock()
+        pendingCompactRecoveryBps = max(400_000, min(recoveryBitrateBps, self.bitrateBps))
+        forceNextKeyframe = true
+        lock.unlock()
+        if !tiles.isEmpty {
+            sampleQueue.async { [weak self] in self?.scheduleAtlas() }
+        } else {
+            sampleQueue.async { [weak self] in self?.reencodeLastSingleFrameIfNeeded() }
+        }
+    }
+
+    private func reencodeLastSingleFrameIfNeeded() {
+        autoreleasepool {
+            lock.lock()
+            let ready = !stopped && tiles.isEmpty && forceNextKeyframe
+            lock.unlock()
+            guard ready, let cachedFrame = lastSingleFrame else { return }
+            encode(cachedFrame, pts: CMClockGetTime(CMClockGetHostTimeClock()), dur: .invalid)
+        }
     }
 
     func stop() {
@@ -771,8 +1487,14 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         errorCallbackLock.unlock()
         lock.lock()
         stopped = true
+        lastSingleStreamConfigKey = nil
+        audioOutputAttached = false
         let atlasSources = sources
         sources.removeAll()
+        tileBindings.removeAll()
+        singleWindowBinding = nil
+        geometrySyncTask?.cancel()
+        geometrySyncTask = nil
         configurationUpdate?.cancel()
         let scStream = stream
         stream = nil
@@ -789,13 +1511,39 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         if !closing.isEmpty {
             let sem = DispatchSemaphore(value: 0)
             Task {
-                for source in closing { try? await source.stopCapture() }
+                await withTaskGroup(of: Void.self) { group in
+                    for source in closing {
+                        group.addTask { try? await source.stopCapture() }
+                    }
+                }
                 sem.signal()
             }
-            _ = sem.wait(timeout: .now() + .seconds(2))
+            _ = sem.wait(timeout: .now() + .seconds(4))
         }
-        if !tiles.isEmpty { sampleQueue.sync { frames.removeAll(); previews.removeAll() } }
+        let clearDone = DispatchSemaphore(value: 0)
+        if !tiles.isEmpty {
+            sampleQueue.async {
+                self.frames.removeAll()
+                self.frameSeq.removeAll()
+                self.previews.removeAll()
+                self.compositor.clearCaches()
+                clearDone.signal()
+            }
+        } else {
+            sampleQueue.async {
+                self.lastSingleFrame = nil
+                clearDone.signal()
+            }
+        }
+        _ = clearDone.wait(timeout: .now() + .milliseconds(500))
         if !tiles.isEmpty { finishAtlasStartup() }
+        lock.lock()
+        let oldPool = pool
+        pool = nil
+        lock.unlock()
+        if let oldPool {
+            CVPixelBufferPoolFlush(oldPool, .excessBuffers)
+        }
         if let vt = vt {
             VTCompressionSessionCompleteFrames(vt, untilPresentationTimeStamp: .invalid)
             VTCompressionSessionInvalidate(vt)
@@ -803,64 +1551,68 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        if type == .audio {
-            guard let onAudio = onAudio, CMSampleBufferDataIsReady(sampleBuffer) else { return }
-            guard let fmtDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
-                  let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(fmtDesc)?.pointee else { return }
-            var blockBuf: CMBlockBuffer?
-            var audioBufList = AudioBufferList(
-                mNumberBuffers: 1,
-                mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: 0, mData: nil)
-            )
-            let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
-                sampleBuffer,
-                bufferListSizeNeededOut: nil,
-                bufferListOut: &audioBufList,
-                bufferListSize: MemoryLayout<AudioBufferList>.size,
-                blockBufferAllocator: nil,
-                blockBufferMemoryAllocator: nil,
-                flags: 0,
-                blockBufferOut: &blockBuf
-            )
-            guard status == noErr, let rawData = audioBufList.mBuffers.mData else { return }
-            let byteCount = Int(audioBufList.mBuffers.mDataByteSize)
-            if (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0 && asbd.mBitsPerChannel == 32 {
-                let floatCount = byteCount / MemoryLayout<Float32>.size
-                guard floatCount > 0 else { return }
-                let floats = rawData.assumingMemoryBound(to: Float32.self)
-                var pcm = [Int16](repeating: 0, count: floatCount)
-                for i in 0..<floatCount {
-                    let clamped = max(-1.0, min(1.0, floats[i]))
-                    pcm[i] = Int16(clamped * 32767.0)
-                }
-                pcm.withUnsafeBufferPointer { buf in
-                    if let base = buf.baseAddress {
-                        onAudio(ctx, base, floatCount, UInt32(asbd.mSampleRate))
+        autoreleasepool {
+            if type == .audio {
+                guard let onAudio = onAudio, CMSampleBufferDataIsReady(sampleBuffer) else { return }
+                guard let fmtDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
+                      let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(fmtDesc)?.pointee else { return }
+                var blockBuf: CMBlockBuffer?
+                var audioBufList = AudioBufferList(
+                    mNumberBuffers: 1,
+                    mBuffers: AudioBuffer(mNumberChannels: 1, mDataByteSize: 0, mData: nil)
+                )
+                let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+                    sampleBuffer,
+                    bufferListSizeNeededOut: nil,
+                    bufferListOut: &audioBufList,
+                    bufferListSize: MemoryLayout<AudioBufferList>.size,
+                    blockBufferAllocator: nil,
+                    blockBufferMemoryAllocator: nil,
+                    flags: 0,
+                    blockBufferOut: &blockBuf
+                )
+                guard status == noErr, let rawData = audioBufList.mBuffers.mData else { return }
+                let byteCount = Int(audioBufList.mBuffers.mDataByteSize)
+                if (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0 && asbd.mBitsPerChannel == 32 {
+                    let floatCount = byteCount / MemoryLayout<Float32>.size
+                    guard floatCount > 0 else { return }
+                    let floats = rawData.assumingMemoryBound(to: Float32.self)
+                    var pcm = [Int16](repeating: 0, count: floatCount)
+                    for i in 0..<floatCount {
+                        let clamped = max(-1.0, min(1.0, floats[i]))
+                        pcm[i] = Int16(clamped * 32767.0)
                     }
+                    pcm.withUnsafeBufferPointer { buf in
+                        if let base = buf.baseAddress {
+                            onAudio(ctx, base, floatCount, UInt32(asbd.mSampleRate))
+                        }
+                    }
+                } else if asbd.mBitsPerChannel == 16 {
+                    let sampleCount = byteCount / MemoryLayout<Int16>.size
+                    guard sampleCount > 0 else { return }
+                    let ptr = rawData.assumingMemoryBound(to: Int16.self)
+                    onAudio(ctx, ptr, sampleCount, UInt32(asbd.mSampleRate))
                 }
-            } else if asbd.mBitsPerChannel == 16 {
-                let sampleCount = byteCount / MemoryLayout<Int16>.size
-                guard sampleCount > 0 else { return }
-                let ptr = rawData.assumingMemoryBound(to: Int16.self)
-                onAudio(ctx, ptr, sampleCount, UInt32(asbd.mSampleRate))
+                return
             }
-            return
+            guard type == .screen else { return }
+            guard CMSampleBufferDataIsReady(sampleBuffer),
+                  let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+            if !tiles.isEmpty {
+                lock.lock()
+                let index = stopped ? nil : sources.firstIndex { $0 === stream }
+                lock.unlock()
+                guard let i = index else { return }
+                previews.removeValue(forKey: i)
+                frameSeq[i] = (frameSeq[i] ?? 0) &+ 1
+                frames[i] = pixelBuffer
+                scheduleAtlas()
+                return
+            }
+            lastSingleFrame = pixelBuffer
+            encode(pixelBuffer, pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer),
+                   dur: CMSampleBufferGetDuration(sampleBuffer))
         }
-        guard type == .screen else { return }
-        guard CMSampleBufferDataIsReady(sampleBuffer),
-              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        if !tiles.isEmpty {
-            lock.lock()
-            let index = stopped ? nil : sources.firstIndex { $0 === stream }
-            lock.unlock()
-            guard let i = index else { return }
-            previews.removeValue(forKey: i)
-            frames[i] = pixelBuffer
-            scheduleAtlas()
-            return
-        }
-        encode(pixelBuffer, pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer),
-               dur: CMSampleBufferGetDuration(sampleBuffer))
     }
 
     private func encode(_ pixelBuffer: CVPixelBuffer, pts: CMTime, dur: CMTime) {
@@ -876,13 +1628,35 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             if !tiles.isEmpty { finishAtlasStartup() }
             return
         }
-        let shouldForce: Bool
-        let nowWall = CFAbsoluteTimeGetCurrent()
-        let resumedFromIdle = lastFrameWallTime > 0 && (nowWall - lastFrameWallTime) >= 1.5
-        lastFrameWallTime = nowWall
-        shouldForce = forceNextKeyframe || resumedFromIdle
+        let shouldForce = forceNextKeyframe
         forceNextKeyframe = false
+        let compactBps = shouldForce ? pendingCompactRecoveryBps : nil
+        if shouldForce {
+            pendingCompactRecoveryBps = nil
+        }
+        let shouldRestoreRate = !shouldForce && restoreNormalRateAfterIdr
+        if shouldRestoreRate {
+            restoreNormalRateAfterIdr = false
+        }
+        let curBitrate = self.bitrateBps
+        let curFps = self.fps
+        let curGop = self.keyframeIntervalSec
+        if compactBps != nil {
+            restoreNormalRateAfterIdr = true
+        }
         lock.unlock()
+
+        if let compactBps {
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: compactBps))
+            let compactWindowSec = 0.20
+            let compactWindowBytes = min(180_000, max(48_000, Int64(Double(compactBps) * 1.15 / 8.0 * compactWindowSec)))
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [NSNumber(value: compactWindowBytes), NSNumber(value: compactWindowSec)] as CFArray)
+            if #available(macOS 12.0, *) {
+                VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: 46))
+            }
+        } else if shouldRestoreRate {
+            applyDynamicRateProperties(vt, bitrateBps: curBitrate, fps: curFps, keyframeIntervalSec: curGop, forceApply: true)
+        }
 
         var frameProps: [CFString: Any]? = nil
         if shouldForce {
@@ -910,14 +1684,21 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             return
         }
         stopped = true
+        lastSingleStreamConfigKey = nil
+        audioOutputAttached = false
         lock.unlock()
         reportError("SCStream stopped: \(error.localizedDescription)", sourceStopped: true)
         if !tiles.isEmpty {
             sampleQueue.async { [weak self] in
                 self?.frames.removeAll()
+                self?.frameSeq.removeAll()
                 self?.previews.removeAll()
             }
             finishAtlasStartup()
+        } else {
+            sampleQueue.async { [weak self] in
+                self?.lastSingleFrame = nil
+            }
         }
     }
 }
@@ -955,40 +1736,99 @@ private let vtOutputCallback: VTCompressionOutputCallback = { refcon, _, status,
     guard let dataBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
 
     let isKeyframe = isSampleBufferKeyframe(sampleBuffer)
-    var annexB = Data()
+    var totalLen = 0
+    var dataPtr: UnsafeMutablePointer<CChar>?
+    guard CMBlockBufferGetDataPointer(dataBuffer, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &totalLen, dataPointerOut: &dataPtr) == kCMBlockBufferNoErr,
+          let rawPtr = dataPtr else { return }
 
-    if isKeyframe, let fmt = CMSampleBufferGetFormatDescription(sampleBuffer) {
+    // Pass 1 (zero heap allocation): compute exact Annex-B byte length.
+    var paramSetCount = 0
+    var totalAnnexBBytes = 0
+    let fmt = isKeyframe ? CMSampleBufferGetFormatDescription(sampleBuffer) : nil
+    if let fmt = fmt {
         if ctx.useHevc {
-            var count = 0
-            CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(fmt, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil, parameterSetCountOut: &count, nalUnitHeaderLengthOut: nil)
-            for idx in 0..<count {
-                var ptr: UnsafePointer<UInt8>?
+            CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(fmt, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil, parameterSetCountOut: &paramSetCount, nalUnitHeaderLengthOut: nil)
+            for idx in 0..<paramSetCount {
                 var size = 0
-                if CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(fmt, parameterSetIndex: idx, parameterSetPointerOut: &ptr, parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
-                   let ptr = ptr, size > 0 {
-                    annexB.append(contentsOf: annexBStartCode)
-                    annexB.append(ptr, count: size)
+                if CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(fmt, parameterSetIndex: idx, parameterSetPointerOut: nil, parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
+                   size > 0 {
+                    totalAnnexBBytes += annexBStartCode.count + size
                 }
             }
         } else {
-            var count = 0
-            CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fmt, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil, parameterSetCountOut: &count, nalUnitHeaderLengthOut: nil)
-            for idx in 0..<count {
-                var ptr: UnsafePointer<UInt8>?
+            CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fmt, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil, parameterSetCountOut: &paramSetCount, nalUnitHeaderLengthOut: nil)
+            for idx in 0..<paramSetCount {
                 var size = 0
-                if CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fmt, parameterSetIndex: idx, parameterSetPointerOut: &ptr, parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
-                   let ptr = ptr, size > 0 {
-                    annexB.append(contentsOf: annexBStartCode)
-                    annexB.append(ptr, count: size)
+                if CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fmt, parameterSetIndex: idx, parameterSetPointerOut: nil, parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
+                   size > 0 {
+                    totalAnnexBBytes += annexBStartCode.count + size
                 }
             }
         }
     }
 
-    var totalLen = 0
-    var dataPtr: UnsafeMutablePointer<CChar>?
-    guard CMBlockBufferGetDataPointer(dataBuffer, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &totalLen, dataPointerOut: &dataPtr) == kCMBlockBufferNoErr,
-          let rawPtr = dataPtr else { return }
+    var scanOffset = 0
+    while scanOffset + 4 <= totalLen {
+        var naluLen: UInt32 = 0
+        memcpy(&naluLen, rawPtr.advanced(by: scanOffset), 4)
+        naluLen = CFSwapInt32BigToHost(naluLen)
+        scanOffset += 4
+        if Int(naluLen) <= 0 || scanOffset + Int(naluLen) > totalLen {
+            break
+        }
+        totalAnnexBBytes += annexBStartCode.count + Int(naluLen)
+        scanOffset += Int(naluLen)
+    }
+
+    guard totalAnnexBBytes > 0 else { return }
+
+    // Allocate Rust-owned BytesMut once and write Annex-B directly into it (zero extra Swift Data or Rust copy).
+    var writePtr: UnsafeMutablePointer<UInt8>? = nil
+    guard let bufHandle = zterm_vt_frame_buf_alloc(totalAnnexBBytes, &writePtr),
+          let dst = writePtr else {
+        return
+    }
+
+    var writeOffset = 0
+    @inline(__always) func appendBytes(_ src: UnsafeRawPointer, _ count: Int) {
+        if count > 0 && writeOffset + count <= totalAnnexBBytes {
+            memcpy(dst.advanced(by: writeOffset), src, count)
+            writeOffset += count
+        }
+    }
+    @inline(__always) func appendStartCode() {
+        if writeOffset + 4 <= totalAnnexBBytes {
+            dst[writeOffset] = 0
+            dst[writeOffset + 1] = 0
+            dst[writeOffset + 2] = 0
+            dst[writeOffset + 3] = 1
+            writeOffset += 4
+        }
+    }
+
+    if let fmt = fmt {
+        if ctx.useHevc {
+            for idx in 0..<paramSetCount {
+                var ptr: UnsafePointer<UInt8>?
+                var size = 0
+                if CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(fmt, parameterSetIndex: idx, parameterSetPointerOut: &ptr, parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
+                   let ptr = ptr, size > 0 {
+                    appendStartCode()
+                    appendBytes(ptr, size)
+                }
+            }
+        } else {
+            for idx in 0..<paramSetCount {
+                var ptr: UnsafePointer<UInt8>?
+                var size = 0
+                if CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fmt, parameterSetIndex: idx, parameterSetPointerOut: &ptr, parameterSetSizeOut: &size, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
+                   let ptr = ptr, size > 0 {
+                    appendStartCode()
+                    appendBytes(ptr, size)
+                }
+            }
+        }
+    }
 
     var offset = 0
     while offset + 4 <= totalLen {
@@ -999,9 +1839,14 @@ private let vtOutputCallback: VTCompressionOutputCallback = { refcon, _, status,
         if Int(naluLen) <= 0 || offset + Int(naluLen) > totalLen {
             break
         }
-        annexB.append(contentsOf: annexBStartCode)
-        annexB.append(UnsafeRawPointer(rawPtr.advanced(by: offset)).assumingMemoryBound(to: UInt8.self), count: Int(naluLen))
+        appendStartCode()
+        appendBytes(rawPtr.advanced(by: offset), Int(naluLen))
         offset += Int(naluLen)
+    }
+
+    guard writeOffset > 0 else {
+        zterm_vt_frame_buf_abort(bufHandle)
+        return
     }
 
     let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
@@ -1009,12 +1854,8 @@ private let vtOutputCallback: VTCompressionOutputCallback = { refcon, _, status,
     let w = ctx.width
     let h = ctx.height
 
-    annexB.withUnsafeBytes { buf in
-        if let base = buf.bindMemory(to: UInt8.self).baseAddress, buf.count > 0 {
-            ctx.onNalu(ctx.ctx, base, buf.count, ptsUs, isKeyframe, w, h)
-            if !ctx.tiles.isEmpty && isKeyframe { ctx.finishAtlasStartup() }
-        }
-    }
+    zterm_vt_frame_buf_commit(ctx.ctx, bufHandle, writeOffset, ptsUs, isKeyframe, w, h)
+    if !ctx.tiles.isEmpty && isKeyframe { ctx.finishAtlasStartup() }
 }
 
 @_cdecl("zterm_vt_start")
@@ -1037,6 +1878,7 @@ public func zterm_vt_start(
     cropH: Double,
     showsCursor: Bool,
     onAudio: ZtermVtAudioCallback?,
+    audioEnabled: Bool,
     atlas: UnsafePointer<UInt32>?,
     tileCount: UInt32
 ) -> UnsafeMutableRawPointer? {
@@ -1060,8 +1902,9 @@ public func zterm_vt_start(
     context.cropH = cropH
     context.showsCursor = showsCursor
     context.onAudio = onAudio
+    context.audioCaptureEnabled = audioEnabled && onAudio != nil
     if tileCount > 0 {
-        guard let atlas = atlas, (2...4).contains(tileCount), width.isMultiple(of: 2),
+        guard let atlas = atlas, (2...8).contains(tileCount), width.isMultiple(of: 2),
               height.isMultiple(of: 2), width <= Int32.max, height <= Int32.max else { return nil }
         for i in 0..<Int(tileCount) {
             let row = atlas.advanced(by: i * 6)
@@ -1113,11 +1956,48 @@ public func zterm_vt_update(
     context.update(bitrateBps: bitrateBps, fps: fps, keyframeIntervalSec: keyframeIntervalSec, showsCursor: showsCursor)
 }
 
+@_cdecl("zterm_vt_update_sampling_scale")
+public func zterm_vt_update_sampling_scale(
+    handle: UnsafeMutableRawPointer?,
+    scalePct: UInt32
+) {
+    guard let handle = handle else { return }
+    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+    context.updateSamplingScale(scalePct: scalePct)
+}
+
+@_cdecl("zterm_vt_set_game_mode")
+public func zterm_vt_set_game_mode(
+    handle: UnsafeMutableRawPointer?,
+    gameMode: Bool
+) {
+    guard let handle = handle else { return }
+    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+    context.setGameMode(gameMode)
+}
+
+@_cdecl("zterm_vt_set_audio_capture_enabled")
+public func zterm_vt_set_audio_capture_enabled(
+    handle: UnsafeMutableRawPointer?,
+    enabled: Bool
+) {
+    guard let handle = handle else { return }
+    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+    context.setAudioCaptureEnabled(enabled)
+}
+
 @_cdecl("zterm_vt_force_keyframe")
 public func zterm_vt_force_keyframe(handle: UnsafeMutableRawPointer?) {
     guard let handle = handle else { return }
     let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
     context.requestKeyframe()
+}
+
+@_cdecl("zterm_vt_request_recovery_keyframe")
+public func zterm_vt_request_recovery_keyframe(handle: UnsafeMutableRawPointer?, recoveryBitrateBps: UInt32) {
+    guard let handle = handle else { return }
+    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+    context.requestRecoveryKeyframe(bitrateBps: recoveryBitrateBps)
 }
 
 @_cdecl("zterm_vt_set_source_rect")
@@ -1151,6 +2031,18 @@ public func zterm_vt_switch_target(
     guard let handle = handle else { return }
     let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
     context.switchTarget(targetPid: targetPid, targetWindowId: targetWindowId)
+}
+
+@_cdecl("zterm_vt_switch_display")
+public func zterm_vt_switch_display(
+    handle: UnsafeMutableRawPointer?,
+    targetDisplayId: UInt32,
+    width: UInt32,
+    height: UInt32
+) {
+    guard let handle = handle else { return }
+    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+    context.switchDisplay(targetDisplayId: targetDisplayId, width: width, height: height)
 }
 
 @_cdecl("zterm_vt_stop")

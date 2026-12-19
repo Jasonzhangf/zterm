@@ -1093,4 +1093,57 @@ describe('TerminalPage tab isolation', () => {
       ],
     });
   });
+
+  it('hides status strip, legacy header, top corners, and top stage chrome offset in workspace layout', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
+    Object.defineProperty(window, 'visualViewport', {
+      configurable: true,
+      value: {
+        width: 390,
+        height: 844,
+        offsetTop: 0,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+    const session = makeSession('s1');
+
+    render(
+      <TerminalPage
+        sessions={[session]}
+        activeSession={session}
+        onSwitchSession={vi.fn()}
+        onMoveSession={vi.fn()}
+        onRenameSession={vi.fn()}
+        onCloseSession={vi.fn()}
+        onOpenConnections={vi.fn()}
+        onOpenQuickTabPicker={vi.fn()}
+        onResize={vi.fn()}
+        onTerminalInput={vi.fn()}
+        onTerminalViewportChange={vi.fn()}
+        quickActions={[]}
+        shortcutActions={[]}
+        sessionDraft=""
+        workspaceId="ws-quad-tui"
+        workspaceLayout={{
+          activePaneId: 'pane-1',
+          quadLayout: 'bottom',
+          panes: [
+            { id: 'pane-1', size: 0.25, activeTabId: 'tab-1', tabs: [{ id: 'tab-1', sessionId: 's1', content: { kind: 'tui', sessionId: 's1', connectionRef: 'h1' } }] },
+            { id: 'pane-2', size: 0.25, activeTabId: 'tab-2', tabs: [{ id: 'tab-2', sessionId: '' }] },
+            { id: 'pane-3', size: 0.25, activeTabId: 'tab-3', tabs: [{ id: 'tab-3', sessionId: '' }] },
+            { id: 'pane-4', size: 0.25, activeTabId: 'tab-4', tabs: [{ id: 'tab-4', sessionId: '' }] },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.queryByTestId('terminal-status-strip')).toBeNull();
+    expect(screen.queryByRole('button', { name: '布局与恢复' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '窗口与目标' })).toBeNull();
+    expect(screen.getByRole('button', { name: '工具' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '输入' })).toBeTruthy();
+    expect(screen.getByTestId('terminal-stage-shell').style.top).toBe('0px');
+  });
 });

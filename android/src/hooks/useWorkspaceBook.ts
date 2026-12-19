@@ -41,6 +41,7 @@ export interface WorkspaceBookController {
   closeWorkspace: (id: string) => void;
   closeTui: (sessionId: string) => void;
   setLayout: (id: string, layout: AndroidWorkspaceState) => void;
+  restoreWorkspace: (id: string, layout: AndroidWorkspaceState) => void;
   setAutoRestore: (enabled: boolean) => void;
   attachContent: (workspaceId: string, paneId: string, sessionId: string, content: WorkspaceContent) => void;
   confirmTarget: (workspaceId: string, paneId: string, tabId: string, targetId: string, title?: string,
@@ -125,7 +126,10 @@ export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: str
   }, []);
   const selectWorkspace = useCallback((id: string) => setBook((current) => current.pages.some((page) => page.id === id) ? { ...current, activeWorkspaceId: id } : current), []);
   const closeWorkspace = useCallback((id: string) => setBook((current) => {
-    if (current.pages.length <= 1 || !current.pages.some((page) => page.id === id)) return current;
+    if (!current.pages.some((page) => page.id === id)) return current;
+    if (current.pages.length <= 1) {
+      return { ...createEmptyWorkspaceBook(), autoRestore: current.autoRestore };
+    }
     const pages = current.pages.filter((page) => page.id !== id);
     return { ...current, pages, activeWorkspaceId: current.activeWorkspaceId === id ? pages[0]!.id : current.activeWorkspaceId };
   }), []);
@@ -143,6 +147,17 @@ export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: str
     }),
   })), []);
   const setLayout = useCallback((id: string, layout: AndroidWorkspaceState) => setBook((current) => ({ ...current, pages: current.pages.map((page) => page.id === id ? { ...page, layout } : page) })), []);
+  const restoreWorkspace = useCallback((id: string, layout: AndroidWorkspaceState) => setBook((current) => {
+    const normalized = reconcileWorkspaceSplitTree(layout);
+    if (current.pages.some((page) => page.id === id)) {
+      return {
+        ...current,
+        activeWorkspaceId: id,
+        pages: current.pages.map((page) => (page.id === id ? { ...page, layout: normalized } : page)),
+      };
+    }
+    return appendWorkspace(current, id, normalized);
+  }), []);
   const setAutoRestore = useCallback((enabled: boolean) => setBook((current) => ({ ...current, autoRestore: enabled })), []);
   const attachContent = useCallback((workspaceId: string, paneId: string, sessionId: string, content: WorkspaceContent) => setBook(current => {
     const page = current.pages.find(item => item.id === workspaceId);
@@ -170,5 +185,5 @@ export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: str
     }, page.layout.activePaneId);
   }), []);
   const activePage = book.pages.find((page) => page.id === book.activeWorkspaceId) ?? book.pages[0]!;
-  return { book, activePage, createWorkspace, selectWorkspace, closeWorkspace, closeTui, setLayout, setAutoRestore, attachContent, confirmTarget };
+  return { book, activePage, createWorkspace, selectWorkspace, closeWorkspace, closeTui, setLayout, restoreWorkspace, setAutoRestore, attachContent, confirmTarget };
 }

@@ -1,9 +1,30 @@
-import { useCallback, useEffect, useState } from 'react';
-import { FILE_HUB_ROUTE_LABELS, type FileHubItem, type FileHubRoutePreference } from '@zterm/shared';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FILE_HUB_ROUTE_LABELS,
+  FILE_HUB_SHARE_DIR_NAME,
+  FILE_HUB_T2S_PHYSICAL_ROOT,
+  createDefaultAccountFileHubConfig,
+  parseAccountFileHubConfig,
+  resolveFileHubShareDir,
+  type AccountFileHubConfig,
+  type FileHubItem,
+  type FileHubRoutePreference,
+  type FileHubStorageDeviceOption,
+  type FileHubStorageKind,
+  type Host,
+} from '@zterm/shared';
 
 export interface FileHubDrawerProps {
   open: boolean;
   onClose: () => void;
+  onOpenSettings?: () => void;
+  hosts?: readonly Host[];
+}
+
+function formatStorageKindBadge(kind: FileHubStorageKind): string {
+  if (kind === 'nas') return 'NAS';
+  if (kind === 'server') return '服务器存储';
+  return '自定义存储';
 }
 
 function formatBytes(bytes: number): string {
@@ -13,9 +34,12 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-export function FileHubDrawer({ open, onClose }: FileHubDrawerProps) {
+export function FileHubDrawer({ open, onClose, onOpenSettings, hosts = [] }: FileHubDrawerProps) {
   const [items, setItems] = useState<FileHubItem[]>([]);
   const [backendLabel, setBackendLabel] = useState<string>('');
+  const [hubConfig, setHubConfig] = useState<AccountFileHubConfig>(() => createDefaultAccountFileHubConfig());
+  const [remoteStorageDevices, setRemoteStorageDevices] = useState<FileHubStorageDeviceOption[]>([]);
+  const [selectedStorageId, setSelectedStorageId] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [routePref, setRoutePref] = useState<FileHubRoutePreference>('auto');
@@ -25,35 +49,128 @@ export function FileHubDrawer({ open, onClose }: FileHubDrawerProps) {
   const [dragOver, setDragOver] = useState(false);
   const [statusText, setStatusText] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
+  const loadedForOpenRef = useRef(false);
 
   const hubApi = typeof window !== 'undefined' ? window.ztermMac?.fileHub : undefined;
 
+  const storageDevices = useMemo(() => {
+    const byId = new Map<string, FileHubStorageDeviceOption>();
+    for (const host of hosts) {
+      if (host.isStorageDevice && host.storageProfile) {
+        const deviceId = host.relayDeviceId ?? host.id;
+        byId.set(deviceId, {
+          deviceId,
+          daemonHostId: host.id,
+          displayName: host.storageProfile.label ?? host.name,
+          storageKind: host.storageProfile.storageKind,
+          defaultRootPath: host.storageProfile.defaultRootPath,
+          shareDirName: host.storageProfile.shareDirName || FILE_HUB_SHARE_DIR_NAME,
+          ...(host.storageProfile.localMountPath ? { localMountPath: host.storageProfile.localMountPath } : {}),
+          source: 'daemon-registered',
+        });
+      }
+    }
+    for (const dev of hubConfig.registeredStorageDevices) {
+      byId.set(dev.deviceId, dev);
+    }
+    for (const dev of remoteStorageDevices) {
+      byId.set(dev.deviceId, dev);
+    }
+    return Array.from(byId.values());
+  }, [hosts, hubConfig.registeredStorageDevices, remoteStorageDevices]);
+
+  const activeStorage = useMemo(
+    () =>
+      storageDevices.find((d) => d.deviceId === selectedStorageId)
+      ?? storageDevices.find((d) => d.deviceId === hubConfig.defaultStorageDeviceId)
+      ?? storageDevices[0]
+      ?? null,
+    [storageDevices, selectedStorageId, hubConfig.defaultStorageDeviceId],
+  );
+
+  const activeShareDir = useMemo(() => {
+    const root = activeStorage?.defaultRootPath ?? hubConfig.defaultStorageRoot ?? FILE_HUB_T2S_PHYSICAL_ROOT;
+    const shareName = hubConfig.shareDirName || activeStorage?.shareDirName || FILE_HUB_SHARE_DIR_NAME;
+    return resolveFileHubShareDir(root, shareName);
+  }, [activeStorage, hubConfig.defaultStorageRoot, hubConfig.shareDirName]);
+
+  const applyLoadedStorageState = useCallback(
+    (nextConfig: AccountFileHubConfig, nextDevices: readonly FileHubStorageDeviceOption[]) => {
+      setHubConfig(nextConfig);
+      setRemoteStorageDevices([...nextDevices]);
+      const preferredId =
+        nextConfig.defaultStorageDeviceId
+        ?? nextDevices[0]?.deviceId
+        ?? '';
+      if (preferredId) {
+        setSelectedStorageId((prev) => prev || preferredId);
+      }
+    },
+    [],
+  );
+
   const refreshList = useCallback(async () => {
+    if (inFlightRef.current) return;
     if (!hubApi) {
       setErrorText('当前环境未启用 Mac 文件中转站桥接。');
       return;
     }
+    inFlightRef.current = true;
     setLoading(true);
     setErrorText(null);
     try {
-      const res = await hubApi.list();
-      if (!res.ok) {
-        setErrorText(res.error ?? '读取中转站列表失败');
+      const [listRes, storageRes, configRes] = await Promise.all([
+        hubApi.list(),
+        hubApi.storageList ? hubApi.storageList().catch(() => null) : Promise.resolve(null),
+        hubApi.configGet ? hubApi.configGet().catch(() => null) : Promise.resolve(null),
+      ]);
+      if (!listRes.ok) {
+        setErrorText(listRes.error ?? '读取中转站列表失败');
         return;
       }
-      setItems((res.manifest?.items ?? []) as FileHubItem[]);
-      setBackendLabel(res.backend === 'local-mount' ? 'T2S 本地挂载 (~/Mounts/t2s-nvme11/zterm-hub)' : 'T2S 远端通道');
+      setItems((listRes.manifest?.items ?? []) as FileHubItem[]);
+      let resolvedRootHint = listRes.rootDir ?? FILE_HUB_T2S_PHYSICAL_ROOT;
+      if (storageRes?.ok || configRes?.ok) {
+        const parsedConfig = configRes?.ok && configRes.config
+          ? parseAccountFileHubConfig(configRes.config)
+          : parseAccountFileHubConfig({
+              defaultStorageDeviceId: storageRes?.defaultStorageDeviceId ?? undefined,
+              defaultStorageRoot: storageRes?.defaultStorageRoot ?? undefined,
+              shareDirName: storageRes?.shareDirName ?? FILE_HUB_SHARE_DIR_NAME,
+              registeredStorageDevices: storageRes?.devices ?? [],
+            });
+        const nextDevices = (storageRes?.ok && Array.isArray(storageRes.devices) && storageRes.devices.length > 0)
+          ? storageRes.devices
+          : (configRes?.ok && Array.isArray(configRes.storageDevices) && configRes.storageDevices.length > 0)
+            ? configRes.storageDevices
+            : parsedConfig.registeredStorageDevices;
+        applyLoadedStorageState(parsedConfig, nextDevices);
+        if (!listRes.rootDir && parsedConfig.defaultStorageRoot) {
+          resolvedRootHint = resolveFileHubShareDir(parsedConfig.defaultStorageRoot, parsedConfig.shareDirName);
+        }
+      }
+      setBackendLabel(
+        listRes.backend === 'local-mount'
+          ? `本地挂载 (${listRes.rootDir ?? '~/Mounts/t2s-nvme11/zterm-hub'})`
+          : `远端存储通道 (${resolvedRootHint})`,
+      );
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
-  }, [hubApi]);
+  }, [hubApi, applyLoadedStorageState]);
 
   useEffect(() => {
-    if (open) {
-      void refreshList();
+    if (!open) {
+      loadedForOpenRef.current = false;
+      return;
     }
+    if (loadedForOpenRef.current) return;
+    loadedForOpenRef.current = true;
+    void refreshList();
   }, [open, refreshList]);
 
   const putPaths = useCallback(
@@ -72,6 +189,7 @@ export function FileHubDrawer({ open, onClose }: FileHubDrawerProps) {
             filePath,
             targets: targets.length > 0 ? targets : ['all'],
             route: routePref,
+            ...(selectedStorageId ? { device: selectedStorageId } : {}),
             message: messageText.trim() || undefined,
             agent: agentText.trim() || undefined,
           });
@@ -88,7 +206,7 @@ export function FileHubDrawer({ open, onClose }: FileHubDrawerProps) {
         setLoading(false);
       }
     },
-    [hubApi, targetsText, routePref, messageText, agentText, refreshList],
+    [hubApi, targetsText, routePref, selectedStorageId, messageText, agentText, refreshList],
   );
 
   const handleSelectAndPut = async () => {
@@ -148,22 +266,96 @@ export function FileHubDrawer({ open, onClose }: FileHubDrawerProps) {
       <div className="mac-modal-panel" style={{ width: 640, maxWidth: '92vw', maxHeight: '84vh', display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: 16 }}>跨端文件中转站 (T2S Hub)</h3>
+            <h3 style={{ margin: 0, fontSize: 16 }}>跨端文件中转站 (File Hub)</h3>
             <div style={{ fontSize: 12, opacity: 0.72, marginTop: 2 }}>
-              {backendLabel || 'T2S 根目录 zterm-hub/ · 自动选择最佳链路'}
+              {activeStorage
+                ? `${activeStorage.displayName} [${formatStorageKindBadge(activeStorage.storageKind)}] · 共享目录 ${activeShareDir}`
+                : (backendLabel || `默认共享目录 ${activeShareDir} · 自动选择最佳链路`)}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="mac-secondary-button" onClick={() => void refreshList()} disabled={loading}>
-              刷新
+          <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+            <button
+              type="button"
+              data-testid="mac-file-hub-open-settings"
+              className="mac-secondary-button"
+              style={{ whiteSpace: 'nowrap' }}
+              onClick={() => {
+                onClose();
+                onOpenSettings?.();
+              }}
+            >
+              设置
             </button>
-            <button type="button" className="mac-secondary-button" onClick={onClose}>
+            <button
+              type="button"
+              data-testid="mac-file-hub-refresh-btn"
+              className="mac-secondary-button"
+              style={{ whiteSpace: 'nowrap' }}
+              onClick={() => void refreshList()}
+              disabled={loading}
+            >
+              刷新共享文件
+            </button>
+            <button type="button" className="mac-secondary-button" style={{ whiteSpace: 'nowrap' }} onClick={onClose}>
               关闭
             </button>
           </div>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <div style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span>共享存储设备</span>
+            {storageDevices.length > 1 ? (
+              <select
+                data-testid="mac-file-hub-storage-select"
+                value={selectedStorageId}
+                onChange={(e) => setSelectedStorageId(e.target.value)}
+                style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.16)', background: 'rgba(0,0,0,0.2)', color: 'inherit' }}
+              >
+                {storageDevices.map((dev) => {
+                  const badge = formatStorageKindBadge(dev.storageKind);
+                  const shareDir = resolveFileHubShareDir(dev.defaultRootPath, dev.shareDirName || FILE_HUB_SHARE_DIR_NAME);
+                  return (
+                    <option key={dev.deviceId} value={dev.deviceId}>
+                      [存储设备 · {badge}] {dev.displayName} ({shareDir})
+                    </option>
+                  );
+                })}
+              </select>
+            ) : (
+              <div
+                data-testid="mac-file-hub-storage-pill"
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  border: '1px solid rgba(255,255,255,0.16)',
+                  background: 'rgba(255,255,255,0.05)',
+                  fontSize: 12,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {activeStorage
+                  ? `[存储 · ${formatStorageKindBadge(activeStorage.storageKind)}] ${activeStorage.displayName}`
+                  : `尚未标注存储设备（默认 ${activeShareDir}）`}
+              </div>
+            )}
+          </div>
+          <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            链路策略
+            <select
+              data-testid="mac-file-hub-route-select"
+              value={routePref}
+              onChange={(e) => setRoutePref(e.target.value as FileHubRoutePreference)}
+              style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.16)', background: 'rgba(0,0,0,0.2)', color: 'inherit' }}
+            >
+              <option value="auto">自动最佳链路（单端直传 / 多端共享存储）</option>
+              <option value="hub">共享存储 (Hub share/)</option>
+              <option value="direct">强制直传远端 (LAN / Tailscale)</option>
+              <option value="t2s">兼容：T2S 中转站</option>
+            </select>
+          </label>
           <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
             目标设备 (逗号分隔或 all)
             <input
@@ -175,36 +367,23 @@ export function FileHubDrawer({ open, onClose }: FileHubDrawerProps) {
             />
           </label>
           <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            链路策略
-            <select
-              value={routePref}
-              onChange={(e) => setRoutePref(e.target.value as FileHubRoutePreference)}
-              style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.16)', background: 'rgba(0,0,0,0.2)', color: 'inherit' }}
-            >
-              <option value="auto">自动最佳链路（单端直传 / 多端 T2S）</option>
-              <option value="direct">强制直传远端 (LAN / Tailscale)</option>
-              <option value="t2s">强制落地 T2S 中转站</option>
-            </select>
-          </label>
-          <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            附言（可选）
-            <input
-              type="text"
-              value={messageText}
-              onChange={(e) => setMessageText(e.target.value)}
-              placeholder="例如：最新构建包 / 设计稿"
-              style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.16)', background: 'rgba(0,0,0,0.2)', color: 'inherit' }}
-            />
-          </label>
-          <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            通知 Agent（可选）
-            <input
-              type="text"
-              value={agentText}
-              onChange={(e) => setAgentText(e.target.value)}
-              placeholder="例如：@claw"
-              style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.16)', background: 'rgba(0,0,0,0.2)', color: 'inherit' }}
-            />
+            附言 / 通知 Agent（可选）
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                type="text"
+                value={messageText}
+                onChange={(e) => setMessageText(e.target.value)}
+                placeholder="附言：最新构建包"
+                style={{ flex: 1, minWidth: 0, padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.16)', background: 'rgba(0,0,0,0.2)', color: 'inherit' }}
+              />
+              <input
+                type="text"
+                value={agentText}
+                onChange={(e) => setAgentText(e.target.value)}
+                placeholder="@claw"
+                style={{ width: 96, padding: '6px 8px', borderRadius: 6, border: '1px solid rgba(255,255,255,0.16)', background: 'rgba(0,0,0,0.2)', color: 'inherit' }}
+              />
+            </div>
           </label>
         </div>
 

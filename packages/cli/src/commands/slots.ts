@@ -7,6 +7,7 @@ import type {
   RelayAccountDirectory,
   RelayDirectoryDaemon,
   RelayEndpointCandidate,
+  RelayRegisteredApp,
 } from '../../../shared/src/connection/relay-directory.js';
 import {
   normalizeSlotAlias,
@@ -59,6 +60,7 @@ export interface SlotServerChoice {
   platform: string;
   presence: RelayDirectoryDaemon['presence'];
   endpoints: readonly RelayEndpointCandidate[];
+  apps?: readonly RelayRegisteredApp[];
 }
 
 export interface SlotConnection {
@@ -308,6 +310,7 @@ export function serverChoices(directory: RelayAccountDirectory): SlotServerChoic
       platform: device.platform,
       presence: device.daemon.presence,
       endpoints: device.daemon.endpoints,
+      ...(device.daemon.apps ? { apps: device.daemon.apps } : {}),
     });
   }
   return choices;

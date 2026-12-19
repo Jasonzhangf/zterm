@@ -134,4 +134,36 @@ describe('remote-window-stream-fsm', () => {
     expect(takeover.memory.state).toBe('CONNECTING');
     expect(takeover.memory.occupiedByOther).toBe(false);
   });
+
+  it('allows explicit RETRY out of stuck CONNECTING, AWAITING_FIRST_FRAME, SWITCHING_TARGET, STOPPING, and CLEANUP_PENDING', () => {
+    const ctx = { nowMs: 500, hasTarget: true };
+    const stuckStates: RemoteWindowStreamState[] = [
+      'CONNECTING',
+      'AWAITING_FIRST_FRAME',
+      'SWITCHING_TARGET',
+      'STOPPING',
+      'CLEANUP_PENDING',
+      'ERROR',
+    ];
+    for (const state of stuckStates) {
+      const mem = {
+        ...createInitialRemoteWindowStreamMemory(100),
+        state,
+        activeTargetId: 'win-1',
+        streamId: 'stale-stream',
+        occupiedByOther: false,
+      };
+      const ops = enabledRemoteWindowStreamOperations(mem, ctx);
+      expect(ops.find((o) => o.op === 'retry')?.enabled).toBe(true);
+      const res = applyRemoteWindowStreamEvent(mem, { type: 'RETRY', targetId: 'win-2', streamId: 'fresh-stream' }, ctx);
+      expect(res.refusedReason).toBeUndefined();
+      expect(res.memory).toMatchObject({
+        state: 'CONNECTING',
+        activeTargetId: 'win-2',
+        streamId: 'fresh-stream',
+        occupiedByOther: false,
+        errorMessage: null,
+      });
+    }
+  });
 });

@@ -994,6 +994,11 @@ describe('App dynamic refresh matrix', () => {
     expect(settings.servers).toEqual([expect.objectContaining({
       name: 'New host', targetHost: '192.0.2.1', targetPort: 3333,
     })]);
+    fireEvent.click(screen.getByRole('button', { name: '返回上一级' }));
+    expect(screen.getByTestId('workspace-layout-editor')).toBeTruthy();
+    expect(screen.getByTestId('terminal-shell-slot')).toBe(mountedWorkspace);
+    fireEvent.click(screen.getByRole('button', { name: '退出布局' }));
+    expect(screen.getByTestId('workspace-home')).toBeTruthy();
   });
 
   it('pins the app surface to the native content bounds during first paint', () => {

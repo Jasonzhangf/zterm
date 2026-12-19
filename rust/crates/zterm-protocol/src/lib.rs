@@ -74,6 +74,10 @@ pub struct RemoteWindowVideoProfile {
     pub keyframe_interval_sec: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cursor_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_paused: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_mode: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -129,6 +133,8 @@ pub struct RemoteWindowStreamStartRequestV2Payload {
     pub ice_transport_policy: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evict_stream_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_enabled: Option<bool>,
     pub video_profile: RemoteWindowVideoProfile,
 }
 
@@ -328,6 +334,8 @@ pub enum RemoteWindowInputEvent {
         code: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hardware_keycode: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
         repeat: Option<bool>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -343,6 +351,18 @@ pub enum RemoteWindowInputEvent {
     WindowResize {
         width: f64,
         height: f64,
+    },
+    #[serde(rename_all = "camelCase")]
+    Gamepad {
+        pad_index: u8,
+        connected: bool,
+        buttons: u16,
+        left_trigger: u8,
+        right_trigger: u8,
+        thumb_lx: i16,
+        thumb_ly: i16,
+        thumb_rx: i16,
+        thumb_ry: i16,
     },
 }
 
@@ -494,6 +514,36 @@ mod tests {
         match input.event {
             RemoteWindowInputEvent::Key { text, .. } => assert_eq!(text.as_deref(), Some("你好世界")),
             _ => panic!("expected key event"),
+        }
+
+        let gamepad_json = r#"{
+          "streamId": "stream-1",
+          "targetId": "desktop-0",
+          "deliveryKind": "sample",
+          "sampledAtMs": 1005,
+          "event": {
+            "kind": "gamepad",
+            "padIndex": 0,
+            "connected": true,
+            "buttons": 4096,
+            "leftTrigger": 0,
+            "rightTrigger": 255,
+            "thumbLx": 12000,
+            "thumbLy": -32768,
+            "thumbRx": 0,
+            "thumbRy": 32767
+          }
+        }"#;
+        let gp: RemoteWindowInputEventPayload = serde_json::from_str(gamepad_json).unwrap();
+        match gp.event {
+            RemoteWindowInputEvent::Gamepad { pad_index, connected, buttons, right_trigger, thumb_ly, .. } => {
+                assert_eq!(pad_index, 0);
+                assert!(connected);
+                assert_eq!(buttons, 0x1000);
+                assert_eq!(right_trigger, 255);
+                assert_eq!(thumb_ly, -32768);
+            }
+            _ => panic!("expected gamepad event"),
         }
     }
 }

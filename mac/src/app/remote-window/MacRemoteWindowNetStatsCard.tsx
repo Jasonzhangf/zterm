@@ -68,15 +68,16 @@ export function MacRemoteWindowNetStatsCard({
       data-testid="mac-remote-window-net-stats-card"
       style={{
         width: 280,
-        background: 'rgba(15, 23, 36, 0.96)',
-        border: '1px solid rgba(255,255,255,0.16)',
+        background: 'var(--shell-panelSurface)',
+        color: 'var(--shell-panelText)',
+        border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
         borderRadius: 12,
         padding: 12,
         display: 'flex',
         flexDirection: 'column',
         gap: 6,
         fontSize: 12,
-        boxShadow: '0 16px 40px rgba(0,0,0,0.55)',
+        boxShadow: '0 16px 40px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
         ...style,
       }}
     >
@@ -122,7 +123,7 @@ export function MacRemoteWindowNetStatsCard({
             style={{
               marginTop: 2,
               paddingTop: 6,
-              borderTop: '1px solid rgba(255,255,255,0.1)',
+              borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
               display: 'flex',
               flexDirection: 'column',
               gap: 3,
@@ -153,7 +154,7 @@ export function MacRemoteWindowNetStatsCard({
           style={{
             marginTop: 4,
             paddingTop: 6,
-            borderTop: '1px solid rgba(255,255,255,0.1)',
+            borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
             display: 'flex',
             flexDirection: 'column',
             gap: 4,
@@ -171,7 +172,7 @@ export function MacRemoteWindowNetStatsCard({
         </div>
       ) : null}
       {history.length > 0 ? (
-        <div style={{ marginTop: 4, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.1)', display: 'flex', flexDirection: 'column', gap: 3 }}>
+        <div style={{ marginTop: 4, paddingTop: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', display: 'flex', flexDirection: 'column', gap: 3 }}>
           <span style={{ opacity: 0.75, fontSize: 11 }}>最近连接历史</span>
           {history.map((item, idx) => (
             <div key={`${item.atMs}-${idx}`} style={{ fontSize: 10, opacity: 0.85, display: 'flex', justifyContent: 'space-between', gap: 6 }}>
@@ -186,13 +187,13 @@ export function MacRemoteWindowNetStatsCard({
         </div>
       ) : null}
       {localInterfaces.length > 0 && onSelectLocalIp ? (
-        <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+        <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4, paddingTop: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)' }}>
           <span style={{ opacity: 0.85 }}>上行通道</span>
           <select
             data-testid="mac-remote-window-interface-select"
             value={preferredLocalIp ?? ''}
             onChange={(e) => onSelectLocalIp(e.target.value || null)}
-            style={{ background: '#1f2937', color: '#f3f4f6', border: '1px solid #374151', borderRadius: 6, padding: '3px 6px', maxWidth: 170 }}
+            style={{ background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 36%, transparent)', borderRadius: 6, padding: '3px 6px', maxWidth: 170 }}
           >
             <option value="">自动选择 (Auto)</option>
             {localInterfaces.map((iface) => (

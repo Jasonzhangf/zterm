@@ -25,6 +25,7 @@ import type {
   SettingsUpdateUiSlot,
 } from '../lib/plugin-settings-update/settings-update-contract';
 import { ConnectionConfigSection } from '../components/settings/ConnectionConfigSection';
+import { FileHubSettingsSection } from '../components/settings/FileHubSettingsSection';
 import type { VirtualMicPttKey } from '@zterm/shared/protocol';
 import {
   VIRTUAL_MIC_PTT_KEY_OPTIONS,
@@ -57,14 +58,17 @@ import {
   writeRemoteWindowTouchScrollFraction,
   writeRemoteWindowTouchScrollInverted,
 } from '../components/terminal/remote-window-overlay-storage';
-import type { RemoteWindowVideoPreference, TraversalRelayDeviceSnapshot } from '../lib/types';
+import type { Host, RemoteWindowVideoPreference, TraversalRelayDeviceSnapshot } from '../lib/types';
 import { buildAppUpdateManifestCandidates, pickPreferredTailscaleManifestCandidate } from '../lib/app-update-relay-manifest';
 import {
   clampConfigFormNumber,
   MIN_TERMINAL_CACHE_LINES,
   evaluateVisibleFormSections,
+  readAutoRemoteAudioEnabled,
+  remoteAutoAudioSignalChannel,
   runFourLayerNetworkDiagnostics,
   uploadFourLayerDiagnosticsReport,
+  writeAutoRemoteAudioEnabled,
   type BridgeSettingsWriteResult,
   type ConfigFormFieldRow,
   type ConfigFormSectionRow,
@@ -84,6 +88,7 @@ import {
 
 interface SettingsPageProps {
   settings: BridgeSettings;
+  savedConnections?: readonly Host[];
   relayDevices?: TraversalRelayDeviceSnapshot[];
   currentVersionName: string;
   currentVersionCode: number;
@@ -151,6 +156,8 @@ interface SettingsFormCtx {
   setRemoteScrollFraction: React.Dispatch<React.SetStateAction<number>>;
   remoteScrollInverted: boolean;
   setRemoteScrollInverted: React.Dispatch<React.SetStateAction<boolean>>;
+  autoRemoteAudio: boolean;
+  setAutoRemoteAudio: React.Dispatch<React.SetStateAction<boolean>>;
   runtimeDebugEnabled: boolean;
   setRuntimeDebugEnabledState: React.Dispatch<React.SetStateAction<boolean>>;
 }
@@ -209,6 +216,10 @@ const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategory
       { kind: 'toggle', id: 'remoteScrollInverted', fieldHeading: '滚动方向', getChecked: (c) => c.remoteScrollInverted,
         formatLabel: (chk) => (chk ? '反向滚动（已开启）' : '正向滚动'),
         onToggle: (next, c) => { c.setRemoteScrollInverted(next); writeRemoteWindowTouchScrollInverted(next); } },
+      { kind: 'toggle', id: 'autoRemoteAudio', fieldHeading: '默认串流宿主端声音', showToggleGlyph: true,
+        getChecked: (c) => c.autoRemoteAudio,
+        formatLabel: (chk) => (chk ? '默认开启远端声音' : '默认关闭远端声音'),
+        onToggle: (next, c) => { c.setAutoRemoteAudio(next); writeAutoRemoteAudioEnabled(next); } },
     ] },
   { id: 'system-runtime-debug', category: 'system', title: '调试日志（daemon）',
     descriptionLines: ['打开后，客户端会临时通过当前已连接的会话 WebSocket 上送 runtime debug 日志到 daemon，默认 10 分钟后自动停止。关闭后立即停止上送。'],
@@ -377,6 +388,7 @@ const EMPTY_RELAY_DEVICES: TraversalRelayDeviceSnapshot[] = [];
 
 export function SettingsPage({
   settings,
+  savedConnections = [],
   relayDevices = EMPTY_RELAY_DEVICES,
   currentVersionName,
   currentVersionCode,
@@ -518,6 +530,8 @@ export function SettingsPage({
   ));
   const [remoteScrollFraction, setRemoteScrollFraction] = useState<number>(() => readRemoteWindowTouchScrollFraction());
   const [remoteScrollInverted, setRemoteScrollInverted] = useState<boolean>(() => readRemoteWindowTouchScrollInverted());
+  const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
+  useEffect(() => remoteAutoAudioSignalChannel.subscribe(setAutoRemoteAudio), []);
   const livePreviewPatchRef = useRef<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin' | 'raisedControls'>> | null>(null);
   const updateDraftEditedRef = useRef(false);
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(() =>
@@ -603,6 +617,7 @@ export function SettingsPage({
     draft, setDraft, livePreviewPatchRef, onTerminalShellSkinChange, onRaisedControlsChange,
     remoteWindowVideoPreference, setRemoteWindowVideoPreference,
     remoteScrollFraction, setRemoteScrollFraction, remoteScrollInverted, setRemoteScrollInverted,
+    autoRemoteAudio, setAutoRemoteAudio,
     runtimeDebugEnabled, setRuntimeDebugEnabledState,
   };
 
@@ -742,6 +757,11 @@ export function SettingsPage({
               setDraft((current) => removeBridgeServer(current, defaultServer?.id || current.defaultServerId || ''))
             }
             onRelaySettingsChange={handleRelaySettingsChange}
+          />
+          <FileHubSettingsSection
+            savedConnections={savedConnections}
+            relayDevices={relayDevices}
+            mutedColor={settingsTheme.muted}
           />
         </SettingsGroup>
         ) : null}

@@ -4,6 +4,8 @@ import {
   getRemoteWindowAppGroupId,
   isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
+  readRemoteWindowGameMode,
+  readRemoteWindowKeyboardMode,
   remoteWindowFavoritesSignalChannel,
   type RemoteWindowAppTargetGroup,
 } from '@zterm/shared';
@@ -398,17 +400,20 @@ export function dispatchRemoteWindowStandaloneText(options: {
 }): string | null {
   const { activeSessionId, streamId, targetId, text, idempotencyKey, sendInput } = options;
   if (!text || !activeSessionId || !sendInput || !streamId) return null;
+  const hwFlag = (readRemoteWindowKeyboardMode() === 'hardware' || readRemoteWindowGameMode())
+    ? { hardwareKeycode: true as const }
+    : {};
   const seq = sendInput(activeSessionId, {
     streamId,
     targetId,
     ...(idempotencyKey ? { requestId: idempotencyKey } : {}),
-    event: { kind: 'key', phase: 'down', key: text, code: '', text },
+    event: { kind: 'key', phase: 'down', key: text, code: '', text, ...hwFlag },
   });
   sendInput(activeSessionId, {
     streamId,
     targetId,
     ...(idempotencyKey ? { requestId: `${idempotencyKey}:up` } : {}),
-    event: { kind: 'key', phase: 'up', key: text, code: '', text },
+    event: { kind: 'key', phase: 'up', key: text, code: '', text, ...hwFlag },
   });
   return typeof seq === 'string' && seq.trim() ? seq.trim() : (idempotencyKey || 'sent');
 }
@@ -529,14 +534,11 @@ export function resolveRemoteWindowGeometrySnapshot(options: {
     frameStyle,
   } = options;
 
-  const pipAspectSize: SurfaceSize = {
-    width: receiverFrameSize?.width && receiverFrameSize.width > 0
-      ? receiverFrameSize.width
-      : Math.max(1, Math.round(displaySourceSize?.width ?? 16)),
-    height: receiverFrameSize?.height && receiverFrameSize.height > 0
-      ? receiverFrameSize.height
-      : Math.max(1, Math.round(displaySourceSize?.height ?? 9)),
-  };
+  const pipAspectSize: SurfaceSize = displaySourceSize && displaySourceSize.width > 0 && displaySourceSize.height > 0
+    ? { width: Math.max(1, Math.round(displaySourceSize.width)), height: Math.max(1, Math.round(displaySourceSize.height)) }
+    : receiverFrameSize && receiverFrameSize.width > 0 && receiverFrameSize.height > 0
+      ? { width: Math.max(1, Math.round(receiverFrameSize.width)), height: Math.max(1, Math.round(receiverFrameSize.height)) }
+      : { width: 16, height: 9 };
 
   if (pipActive) {
     return {

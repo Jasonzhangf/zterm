@@ -266,3 +266,31 @@ export async function uploadFileRevealChunks(
   sendRawJson({ type: 'file-upload-end', payload: { requestId } });
   return fileName;
 }
+export interface RightRailPopoverFrame {
+  left: number;
+  top: number;
+  width: number;
+  maxHeight: number;
+}
+
+export function computeRightRailPopoverFrame(options: {
+  anchorRect: { top: number; bottom: number; left: number };
+  preferredWidth: number;
+  estimatedHeight: number;
+  viewportWidth: number;
+  viewportHeight: number;
+}): RightRailPopoverFrame {
+  const margin = 8;
+  const gap = 8;
+  const vw = Math.max(0, options.viewportWidth);
+  const vh = Math.max(0, options.viewportHeight);
+  const width = Math.max(0, Math.min(options.preferredWidth, vw - margin * 2));
+  const rawLeft = options.anchorRect.left - width - gap;
+  const maxLeft = Math.max(margin, vw - width - margin);
+  const left = Math.max(margin, Math.min(rawLeft, maxLeft));
+  const clampedEstHeight = Math.min(options.estimatedHeight, Math.max(120, vh - margin * 2));
+  const maxTop = Math.max(margin, vh - clampedEstHeight - margin);
+  const top = Math.max(margin, Math.min(options.anchorRect.top, maxTop));
+  const maxHeight = Math.max(120, Math.min(vh * 0.78, vh - margin * 2));
+  return { left, top, width, maxHeight };
+}

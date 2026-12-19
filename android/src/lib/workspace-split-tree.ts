@@ -2,12 +2,15 @@ import { closeSplitTreePane, decideRow, distributeEvenPaneSizes, generateWorkspa
 import type { AndroidWorkspaceState, AndroidWorkspaceTab } from './types';
 
 export const QUAD_PANE_COUNT = 4;
+export const MAX_QUAD_PANES = 16;
 
 export function setQuadLayout(
   layout: AndroidWorkspaceState, mode: NonNullable<AndroidWorkspaceState['quadLayout']>,
 ): AndroidWorkspaceState {
-  if (!layout.panes.length || layout.panes.length > QUAD_PANE_COUNT) throw new Error('四格布局仅支持一至四个面板');
-  if (layout.quadLayout && layout.panes.length === QUAD_PANE_COUNT) {
+  if (!layout.panes.length || layout.panes.length > MAX_QUAD_PANES) {
+    throw new Error(`多格布局仅支持 1 至 ${MAX_QUAD_PANES} 个面板`);
+  }
+  if (layout.quadLayout && layout.panes.length >= QUAD_PANE_COUNT && layout.panes.length <= MAX_QUAD_PANES) {
     return layout.quadLayout === mode ? layout : { ...layout, quadLayout: mode };
   }
   const panes = [...layout.panes];
@@ -19,9 +22,9 @@ export function setQuadLayout(
 
 // @table:decisions object=QuadPane module=workspace_split_tree
 const CLOSE_QUAD_ROWS = [
-  { remaining: [0], op: 'empty' },
-  { remaining: [1], op: 'maximize' },
-  { remaining: [2, 3], op: 'retain-grid' },
+  { minRemaining: 0, maxRemaining: 0, op: 'empty' },
+  { minRemaining: 1, maxRemaining: 1, op: 'maximize' },
+  { minRemaining: 2, maxRemaining: MAX_QUAD_PANES, op: 'retain-grid' },
 ] as const;
 
 export function closeQuadPane(layout: AndroidWorkspaceState, id: string, draft = false): AndroidWorkspaceState {
@@ -30,7 +33,10 @@ export function closeQuadPane(layout: AndroidWorkspaceState, id: string, draft =
   const emptied = { ...closed, tabs: [], activeTabId: '' };
   const panes = layout.panes.map(pane => pane === closed ? emptied : pane);
   const remaining = layout.panes.filter(pane => pane !== closed && pane.tabs.length);
-  const plan = decideRow(CLOSE_QUAD_ROWS, row => row.remaining.some(count => count === remaining.length));
+  const plan = decideRow(
+    CLOSE_QUAD_ROWS,
+    row => remaining.length >= row.minRemaining && remaining.length <= row.maxRemaining,
+  );
   switch (plan.op) {
     case 'empty':
     case 'maximize': {

@@ -30,6 +30,7 @@
 .wle-heading { justify-content: space-between; }
 .wle-heading h1 { flex: none; font-size: 19px; margin: 0; }
 .wle-heading > span, .wle-title > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wle-heading .wle-exit { margin-left: auto; }
 .wle-picker, .wle-scroll { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; }
 .wle-picker { position: relative; }
 .workspace-layout-editor :is(.wle-heading, .wle-footer, .wle-content) button {
@@ -88,6 +89,20 @@
 .wle-badge { font-weight: 600; font-size: 12px; }
 .workspace-layout-editor .wle-content .wle-actions button { padding-inline: 4px; flex: 1; }
 .wle-actions { flex-wrap: wrap; }
+.wle-merge-toggle {
+  flex: 1 1 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--zterm-panel-border);
+  background: var(--zterm-panel-surface);
+  font-size: 13px;
+  cursor: pointer;
+}
+.wle-merge-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--zterm-settings-accent); }
 .wle-footer button { flex: 1; }
 .workspace-layout-editor .wle-error {
   max-height: 20dvh;

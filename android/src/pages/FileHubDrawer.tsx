@@ -5,15 +5,35 @@ import {
   FILE_HUB_BEST_ROUTE_TABLE,
   FILE_HUB_MANIFEST_NAME,
   FILE_HUB_ROUTE_LABELS,
+  FILE_HUB_SHARE_DIR_NAME,
   FILE_HUB_T2S_PHYSICAL_ROOT,
+  buildFileHubShareRelPath,
+  mergeFileHubManifestWithShareEntries,
+  mergeFileHubStorageDeviceOptions,
   pruneExpiredFileHubManifest,
   removeFileHubManifestItem,
+  resolveFileHubShareDir,
   upsertFileHubManifestItem,
+  type AccountFileHubConfig,
+  type FileHubDirectoryEntry,
   type FileHubItem,
   type FileHubManifest,
   type FileHubRoutePreference,
+  type FileHubStorageDeviceOption,
 } from '@zterm/shared';
 import { FILE_TRANSFER_WIRE_CHUNK_BYTES } from '@zterm/shared/protocol';
+import { AmbientButton, AmbientInput, AmbientSelect } from '../components/ambient';
+import {
+  loadAccountFileHubConfig,
+  readLocalFileHubConfig,
+} from '../lib/file-hub-config-client';
+import { readTraversalRelayAccountState } from '../lib/traversal-relay-client';
+import {
+  dropItemToUploadFile,
+  hasActiveRemoteWindowDropTarget,
+  remoteWindowDirectDropChannel,
+  type ResolvedSuperHubDropItem,
+} from '../lib/harmony-drop-bridge';
 import type { Host } from '../lib/types';
 import {
   isAndroidShareIntentSupported,
@@ -23,11 +43,81 @@ import {
 } from '../plugins/ShareIntentPlugin';
 import { StoragePermissionPlugin } from '../plugins/StoragePermissionPlugin';
 
+export interface FileHubTransportPort {
+  prepareHostSession: (host: Host) => Promise<string>;
+  sendMessage: (sessionId: string, msg: Record<string, unknown>) => boolean;
+  subscribeFileTransferMessages: (handler: (msg: Record<string, unknown>) => void) => () => void;
+}
+
+export interface CreateFileHubTransportPortDeps {
+  findConnectedSessionId: (host: Host) => string | null;
+  prepareHost: (host: Host) => string | null;
+  getSessionState: (sessionId: string) => { state?: string; lastError?: string } | null | undefined;
+  subscribeSessionStatus: (handler: (payload: { sessionId: string }) => void) => () => void;
+  sendMessage: (sessionId: string, msg: Record<string, unknown>) => boolean | void | undefined;
+  subscribeFileTransferMessages: (handler: (msg: Record<string, unknown>) => void) => () => void;
+}
+
+export function createFileHubTransportPort(deps: CreateFileHubTransportPortDeps): FileHubTransportPort {
+  return {
+    prepareHostSession: async (host: Host): Promise<string> => {
+      const existingId = deps.findConnectedSessionId(host);
+      if (existingId) {
+        return existingId;
+      }
+      const sid = deps.prepareHost(host);
+      if (!sid) {
+        throw new Error(`无法创建 ${host.name} 会话`);
+      }
+      if (deps.getSessionState(sid)?.state === 'connected') {
+        return sid;
+      }
+      return new Promise<string>((resolvePromise, rejectPromise) => {
+        let settled = false;
+        const done = (ok: boolean, msg?: string) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          clearInterval(poller);
+          unsub();
+          if (ok) resolvePromise(sid);
+          else rejectPromise(new Error(msg || `连接 ${host.name} 超时`));
+        };
+        const check = () => {
+          const s = deps.getSessionState(sid);
+          if (s?.state === 'connected') done(true);
+          else if (s?.state === 'error' || s?.state === 'closed') {
+            done(false, s.lastError || `连接 ${host.name} 失败`);
+          }
+        };
+        const unsub = deps.subscribeSessionStatus((payload) => {
+          if (payload.sessionId === sid) check();
+        });
+        const poller = setInterval(check, 150);
+        const timer = setTimeout(() => done(false, `连接 ${host.name} 超时`), 12_000);
+        check();
+      });
+    },
+    sendMessage: (sessionId, msg) => {
+      try {
+        return deps.sendMessage(sessionId, msg) !== false;
+      } catch {
+        return false;
+      }
+    },
+    subscribeFileTransferMessages: deps.subscribeFileTransferMessages,
+  };
+}
+
 export interface FileHubDrawerProps {
   open: boolean;
   hosts: readonly Host[];
+  transport?: FileHubTransportPort;
   initialSharedPayload?: SharedIntentPayload | null;
   onConsumeInitialShared?: () => void;
+  initialDroppedItems?: readonly ResolvedSuperHubDropItem[] | null;
+  onConsumeInitialDropped?: () => void;
+  onOpenSettings?: () => void;
   onClose: () => void;
 }
 
@@ -48,102 +138,63 @@ function formatBytes(bytes: number): string {
 }
 
 function isT2sHost(host: Host): boolean {
-  return host.name.toLowerCase().includes('t2s') || host.id.toLowerCase() === 't2s';
+  return [host.name, host.id, host.daemonHostId, host.relayDeviceId, host.bridgeHost]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .some((v) => v.toLowerCase().includes('t2s') || v.trim() === '100.77.11.8');
 }
 
-function resolveHubRootForHost(host: Host): string {
-  if (isT2sHost(host)) return FILE_HUB_T2S_PHYSICAL_ROOT;
-  return '~/Mounts/t2s-nvme11/zterm-hub';
+function matchesHostToStorageDevice(host: Host, dev: FileHubStorageDeviceOption): boolean {
+  const candidates = [host.relayDeviceId, host.daemonHostId, host.id, host.name]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map((v) => v.trim().toLowerCase());
+  const keys = [dev.deviceId, dev.daemonHostId, dev.displayName]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map((v) => v.trim().toLowerCase());
+  return candidates.some((c) => keys.includes(c));
 }
 
-function resolveHostWsUrl(host: Host): string {
-  return `ws://${host.bridgeHost}:${host.bridgePort}`;
-}
-
-async function withDaemonWs<T>(
+function resolveHubRootForHost(
   host: Host,
-  fn: (ws: WebSocket, sendAndWait: <R = Record<string, unknown>>(payload: Record<string, unknown>, expectType: string | string[]) => Promise<R>) => Promise<T>,
-): Promise<T> {
-  return new Promise<T>((resolvePromise, rejectPromise) => {
-    const ws = new WebSocket(resolveHostWsUrl(host));
-    let settled = false;
-    const listeners = new Set<(msg: Record<string, unknown>) => void>();
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        ws.close();
-        rejectPromise(new Error(`连接 ${host.name} 超时`));
-      }
-    }, 30_000);
+  storageOption?: FileHubStorageDeviceOption | null,
+  config?: AccountFileHubConfig | null,
+): string {
+  if (storageOption?.defaultRootPath?.trim()) {
+    return storageOption.defaultRootPath.trim().replace(/\/+$/, '');
+  }
+  if (host.storageProfile?.defaultRootPath?.trim()) {
+    return host.storageProfile.defaultRootPath.trim().replace(/\/+$/, '');
+  }
+  if (
+    config?.defaultStorageRoot?.trim()
+    && (!config.defaultStorageDeviceId || matchesHostToStorageDevice(host, {
+      deviceId: config.defaultStorageDeviceId,
+      displayName: config.defaultStorageDeviceId,
+      storageKind: 'nas',
+      defaultRootPath: config.defaultStorageRoot,
+      shareDirName: config.shareDirName || FILE_HUB_SHARE_DIR_NAME,
+      source: 'account-configured',
+    }))
+  ) {
+    return config.defaultStorageRoot.trim().replace(/\/+$/, '');
+  }
+  if (isT2sHost(host)) return FILE_HUB_T2S_PHYSICAL_ROOT;
+  return '~/zterm-hub';
+}
 
-    const sendAndWait = <R = Record<string, unknown>>(
-      payload: Record<string, unknown>,
-      expectType: string | string[],
-    ): Promise<R> => {
-      const expected = Array.isArray(expectType) ? expectType : [expectType];
-      return new Promise<R>((res, rej) => {
-        const msgTimer = setTimeout(() => {
-          listeners.delete(onMsg);
-          rej(new Error(`等待 ${expected.join('/')} 响应超时`));
-        }, 30_000);
-        const onMsg = (msg: Record<string, unknown>) => {
-          const msgType = typeof msg.type === 'string' ? msg.type : '';
-          if (msgType === 'error' || msgType === 'file-transfer-error') {
-            clearTimeout(msgTimer);
-            listeners.delete(onMsg);
-            rej(new Error(String(msg.message ?? msg.error ?? '远端返回错误')));
-            return;
-          }
-          if (expected.includes(msgType)) {
-            clearTimeout(msgTimer);
-            listeners.delete(onMsg);
-            res(msg as R);
-          }
-        };
-        listeners.add(onMsg);
-        ws.send(JSON.stringify(payload));
-      });
-    };
-
-    ws.onopen = async () => {
-      try {
-        await sendAndWait({ type: 'auth', token: host.authToken }, ['auth-ok', 'authenticated']);
-        const out = await fn(ws, sendAndWait);
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          ws.close();
-          resolvePromise(out);
-        }
-      } catch (err) {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          ws.close();
-          rejectPromise(err instanceof Error ? err : new Error(String(err)));
-        }
-      }
-    };
-
-    ws.onmessage = (ev) => {
-      try {
-        const parsed = JSON.parse(String(ev.data)) as Record<string, unknown>;
-        for (const l of [...listeners]) {
-          l(parsed);
-        }
-      } catch {
-        // ignore non-JSON
-      }
-    };
-
-    ws.onerror = () => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        rejectPromise(new Error(`无法连接到 ${host.name} (${resolveHostWsUrl(host)})`));
-      }
-    };
-  });
+function detectSourceDeviceLabel(): string {
+  if (typeof window !== 'undefined') {
+    const win = window as Window & { ZTermHarmonyDropBridge?: unknown };
+    if (win.ZTermHarmonyDropBridge) {
+      return 'HarmonyOS';
+    }
+  }
+  if (typeof navigator !== 'undefined' && /OpenHarmony|HarmonyOS/i.test(navigator.userAgent)) {
+    return 'HarmonyOS';
+  }
+  if (isAndroidShareIntentSupported()) {
+    return 'Android';
+  }
+  return 'Web';
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -164,109 +215,306 @@ function base64ToUint8(base64: string): Uint8Array {
   return bytes;
 }
 
-async function downloadRemoteBytes(
-  sendAndWait: <R = Record<string, unknown>>(payload: Record<string, unknown>, expectType: string | string[]) => Promise<R>,
+async function downloadRemoteBytesViaTransport(
+  transport: FileHubTransportPort,
+  sessionId: string,
   remotePath: string,
+  fileName: string,
 ): Promise<Uint8Array> {
-  const transferId = `hub-dl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const chunks: Uint8Array[] = [];
-  let offset = 0;
-  while (true) {
-    const resp = await sendAndWait<{
-      type: string;
-      data?: string;
-      eof?: boolean;
-      size?: number;
-    }>(
-      {
-        type: 'file-download-request',
-        transferId,
+  const requestId = `hub-dl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return new Promise<Uint8Array>((resolvePromise, rejectPromise) => {
+    const chunks = new Map<number, Uint8Array>();
+    let unsub: (() => void) | null = null;
+    const timer = setTimeout(() => {
+      unsub?.();
+      rejectPromise(new Error(`拉取文件超时 (${fileName})`));
+    }, 45_000);
+
+    const finishOk = (bytes: Uint8Array) => {
+      clearTimeout(timer);
+      unsub?.();
+      resolvePromise(bytes);
+    };
+    const finishErr = (message: string) => {
+      clearTimeout(timer);
+      unsub?.();
+      rejectPromise(new Error(message));
+    };
+
+    unsub = transport.subscribeFileTransferMessages((msg) => {
+      const msgType = typeof msg.type === 'string' ? msg.type : '';
+      const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
+      if (payload.requestId !== requestId) return;
+
+      if (msgType === 'file-download-chunk') {
+        const chunkIndex = typeof payload.chunkIndex === 'number' ? payload.chunkIndex : chunks.size;
+        const dataBase64 = typeof payload.dataBase64 === 'string' ? payload.dataBase64 : '';
+        chunks.set(chunkIndex, dataBase64 ? base64ToUint8(dataBase64) : new Uint8Array(0));
+        return;
+      }
+      if (msgType === 'file-download-complete') {
+        const orderedKeys = [...chunks.keys()].sort((a, b) => a - b);
+        const total = orderedKeys.reduce((sum, idx) => sum + (chunks.get(idx)?.length ?? 0), 0);
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const idx of orderedKeys) {
+          const part = chunks.get(idx)!;
+          merged.set(part, offset);
+          offset += part.length;
+        }
+        finishOk(merged);
+        return;
+      }
+      if (msgType === 'file-download-error') {
+        finishErr(String(payload.error ?? payload.message ?? '拉取文件失败'));
+      }
+    });
+
+    const sent = transport.sendMessage(sessionId, {
+      type: 'file-download-request',
+      payload: {
+        requestId,
         remotePath,
-        offset,
-        length: 256 * 1024,
+        fileName,
+        totalBytes: 0,
       },
-      ['file-download-chunk', 'file-download-data'],
-    );
-    if (resp.data) {
-      const part = base64ToUint8(resp.data);
-      chunks.push(part);
-      offset += part.length;
+    });
+    if (!sent) {
+      finishErr('文件传输连接未就绪');
     }
-    if (resp.eof || !resp.data) break;
-  }
-  const total = chunks.reduce((acc, c) => acc + c.length, 0);
-  const merged = new Uint8Array(total);
-  let pos = 0;
-  for (const c of chunks) {
-    merged.set(c, pos);
-    pos += c.length;
-  }
-  return merged;
+  });
 }
 
-async function uploadRemoteChunks(
-  sendAndWait: <R = Record<string, unknown>>(payload: Record<string, unknown>, expectType: string | string[]) => Promise<R>,
+async function listRemoteDirViaTransport(
+  transport: FileHubTransportPort,
+  sessionId: string,
+  remotePath: string,
+): Promise<FileHubDirectoryEntry[]> {
+  const requestId = `hub-ls-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  return new Promise<FileHubDirectoryEntry[]>((resolvePromise, rejectPromise) => {
+    let unsub: (() => void) | null = null;
+    const timer = setTimeout(() => {
+      unsub?.();
+      rejectPromise(new Error(`读取共享目录超时 (${remotePath})`));
+    }, 15_000);
+
+    const finishOk = (entries: FileHubDirectoryEntry[]) => {
+      clearTimeout(timer);
+      unsub?.();
+      resolvePromise(entries);
+    };
+    const finishErr = (message: string) => {
+      clearTimeout(timer);
+      unsub?.();
+      rejectPromise(new Error(message));
+    };
+
+    unsub = transport.subscribeFileTransferMessages((msg) => {
+      const msgType = typeof msg.type === 'string' ? msg.type : '';
+      const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
+      if (payload.requestId !== requestId) return;
+
+      if (msgType === 'file-list-response') {
+        const rawEntries = Array.isArray(payload.entries) ? payload.entries : [];
+        const entries: FileHubDirectoryEntry[] = rawEntries
+          .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+          .map((entry) => ({
+            name: typeof entry.name === 'string' ? entry.name : '',
+            isDir: entry.type === 'directory',
+            size: Number(entry.size ?? 0),
+            mtimeMs: Number(entry.modified ?? 0),
+          }))
+          .filter((entry) => entry.name.length > 0);
+        finishOk(entries);
+        return;
+      }
+      if (msgType === 'file-download-error' || msgType === 'file-transfer-error') {
+        finishErr(String(payload.error ?? payload.message ?? '读取共享目录失败'));
+      }
+    });
+
+    const sent = transport.sendMessage(sessionId, {
+      type: 'file-list-request',
+      payload: {
+        requestId,
+        path: remotePath,
+      },
+    });
+    if (!sent) {
+      finishErr('文件传输连接未就绪');
+    }
+  });
+}
+
+async function uploadRemoteChunksViaTransport(
+  transport: FileHubTransportPort,
+  sessionId: string,
   remoteDir: string,
   fileName: string,
   totalBytes: number,
   readSlice: (offset: number, length: number) => Promise<string>,
 ): Promise<string> {
-  const transferId = `hub-ul-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  await sendAndWait(
-    {
-      type: 'file-upload-init',
-      transferId,
-      remoteDir,
-      fileName,
-      totalBytes,
-      overwrite: true,
-    },
-    ['file-upload-ready', 'file-upload-ack'],
-  );
+  const requestId = `hub-ul-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const chunkCount = Math.max(1, Math.ceil(totalBytes / FILE_TRANSFER_WIRE_CHUNK_BYTES));
 
-  let offset = 0;
-  let chunkIndex = 0;
-  while (offset < totalBytes || (totalBytes === 0 && chunkIndex === 0)) {
-    const length = Math.min(FILE_TRANSFER_WIRE_CHUNK_BYTES, Math.max(0, totalBytes - offset));
-    const dataBase64 = totalBytes === 0 ? '' : await readSlice(offset, length);
-    await sendAndWait(
-      {
-        type: 'file-upload-chunk',
-        transferId,
-        chunkIndex,
-        offset,
-        data: dataBase64,
-      },
-      ['file-upload-progress', 'file-upload-ack'],
-    );
-    if (totalBytes === 0) break;
-    offset += length;
-    chunkIndex += 1;
-  }
+  return new Promise<string>((resolvePromise, rejectPromise) => {
+    let settled = false;
+    let unsub: (() => void) | null = null;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      unsub?.();
+      rejectPromise(new Error(`上传文件超时 (${fileName})`));
+    }, 60_000);
 
-  const done = await sendAndWait<{ remotePath?: string }>(
-    {
-      type: 'file-upload-complete',
-      transferId,
-    },
-    'file-upload-complete',
-  );
-  return done.remotePath ?? `${remoteDir}/${fileName}`;
+    const finishOk = (remotePath: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      unsub?.();
+      resolvePromise(remotePath);
+    };
+    const finishErr = (message: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      unsub?.();
+      rejectPromise(new Error(message));
+    };
+
+    unsub = transport.subscribeFileTransferMessages((msg) => {
+      const msgType = typeof msg.type === 'string' ? msg.type : '';
+      const payload = (msg.payload && typeof msg.payload === 'object' ? msg.payload : {}) as Record<string, unknown>;
+      if (payload.requestId !== requestId) return;
+
+      if (msgType === 'file-upload-complete') {
+        finishOk(
+          typeof payload.filePath === 'string' && payload.filePath.trim()
+            ? payload.filePath
+            : `${remoteDir}/${fileName}`,
+        );
+        return;
+      }
+      if (msgType === 'file-upload-error') {
+        finishErr(String(payload.error ?? payload.message ?? '上传文件失败'));
+      }
+    });
+
+    void (async () => {
+      try {
+        const started = transport.sendMessage(sessionId, {
+          type: 'file-upload-start',
+          payload: {
+            requestId,
+            targetDir: remoteDir,
+            fileName,
+            fileSize: totalBytes,
+            chunkCount,
+            resume: false,
+          },
+        });
+        if (!started) {
+          finishErr('文件传输连接未就绪');
+          return;
+        }
+
+        for (let chunkIndex = 0; chunkIndex < chunkCount && !settled; chunkIndex += 1) {
+          const offset = chunkIndex * FILE_TRANSFER_WIRE_CHUNK_BYTES;
+          const length = Math.min(FILE_TRANSFER_WIRE_CHUNK_BYTES, Math.max(0, totalBytes - offset));
+          const dataBase64 = totalBytes === 0 ? '' : await readSlice(offset, length);
+          const sentChunk = transport.sendMessage(sessionId, {
+            type: 'file-upload-chunk',
+            payload: {
+              requestId,
+              chunkIndex,
+              dataBase64,
+            },
+          });
+          if (!sentChunk) {
+            finishErr('传输分片失败：连接已断开');
+            return;
+          }
+          if ((chunkIndex + 1) % 8 === 0) {
+            await new Promise<void>((r) => setTimeout(r, 0));
+          }
+        }
+
+        if (!settled) {
+          const ended = transport.sendMessage(sessionId, {
+            type: 'file-upload-end',
+            payload: { requestId },
+          });
+          if (!ended) {
+            finishErr('结束上传失败：连接已断开');
+          }
+        }
+      } catch (err) {
+        finishErr(err instanceof Error ? err.message : String(err));
+      }
+    })();
+  });
 }
 
 export function FileHubDrawer({
   open,
   hosts,
+  transport,
   initialSharedPayload,
   onConsumeInitialShared,
+  initialDroppedItems,
+  onConsumeInitialDropped,
+  onOpenSettings,
   onClose,
 }: FileHubDrawerProps) {
-  const defaultHost = useMemo(() => hosts.find(isT2sHost) ?? hosts[0] ?? null, [hosts]);
-  const [selectedHostId, setSelectedHostId] = useState<string>(() => defaultHost?.id ?? '');
-  const activeHost = useMemo(
-    () => hosts.find((h) => h.id === selectedHostId) ?? defaultHost,
-    [hosts, selectedHostId, defaultHost],
+  const [hubConfig, setHubConfig] = useState<AccountFileHubConfig>(() => readLocalFileHubConfig());
+  const hostsIdentityKey = useMemo(
+    () => hosts.map((h) => `${h.id}:${h.relayDeviceId ?? ''}:${h.isStorageDevice ? '1' : '0'}`).join('|'),
+    [hosts],
   );
+  const directoryDevices = useMemo(
+    () => (open ? (readTraversalRelayAccountState()?.directory?.devices ?? []) : []),
+    [open, hostsIdentityKey],
+  );
+  const storageOptions = useMemo(
+    () => mergeFileHubStorageDeviceOptions(directoryDevices, hubConfig),
+    [directoryDevices, hubConfig],
+  );
+  const storageHosts = useMemo(
+    () =>
+      hosts.filter((h) =>
+        Boolean(h.isStorageDevice || storageOptions.some((d) => matchesHostToStorageDevice(h, d)) || isT2sHost(h)),
+      ),
+    [hosts, storageOptions],
+  );
+  const preferredConfiguredHost = useMemo(() => {
+    if (hubConfig.defaultStorageDeviceId) {
+      const configuredOption = storageOptions.find((d) => d.deviceId === hubConfig.defaultStorageDeviceId);
+      if (configuredOption) {
+        const matched = storageHosts.find((h) => matchesHostToStorageDevice(h, configuredOption));
+        if (matched) return matched;
+      }
+    }
+    for (const option of storageOptions) {
+      const matched = storageHosts.find((h) => matchesHostToStorageDevice(h, option));
+      if (matched) return matched;
+    }
+    return storageHosts.find((h) => h.isStorageDevice) ?? storageHosts.find(isT2sHost) ?? storageHosts[0] ?? null;
+  }, [storageHosts, storageOptions, hubConfig.defaultStorageDeviceId]);
+
+  const [selectedHostId, setSelectedHostId] = useState<string>(() => preferredConfiguredHost?.id ?? '');
+  const activeHost = useMemo(
+    () => storageHosts.find((h) => h.id === selectedHostId) ?? preferredConfiguredHost,
+    [storageHosts, selectedHostId, preferredConfiguredHost],
+  );
+  const activeStorageOption = useMemo(
+    () => (activeHost ? storageOptions.find((d) => matchesHostToStorageDevice(activeHost, d)) ?? null : null),
+    [activeHost, storageOptions],
+  );
+  const activeHubRoot = useMemo(
+    () => (activeHost ? resolveHubRootForHost(activeHost, activeStorageOption, hubConfig) : hubConfig.defaultStorageRoot ?? ''),
+    [activeHost, activeStorageOption, hubConfig],
+  );
+  const activeShareDirName = activeStorageOption?.shareDirName || hubConfig.shareDirName || FILE_HUB_SHARE_DIR_NAME;
 
   const [items, setItems] = useState<FileHubItem[]>([]);
   const [stagedFiles, setStagedFiles] = useState<StagedHubFile[]>([]);
@@ -280,12 +528,29 @@ export function FileHubDrawer({
   const [errorText, setErrorText] = useState<string | null>(null);
   const webFileInputRef = useRef<HTMLInputElement | null>(null);
   const lastConsumedShareRef = useRef<SharedIntentPayload | null>(null);
+  const lastConsumedDroppedRef = useRef<readonly ResolvedSuperHubDropItem[] | null>(null);
+  const inFlightRef = useRef(false);
+  const lastAutoRefreshKeyRef = useRef('');
 
   useEffect(() => {
-    if (!selectedHostId && defaultHost) {
-      setSelectedHostId(defaultHost.id);
+    if (!selectedHostId && preferredConfiguredHost) {
+      setSelectedHostId(preferredConfiguredHost.id);
+    } else if (selectedHostId && !storageHosts.some((h) => h.id === selectedHostId)) {
+      setSelectedHostId(preferredConfiguredHost?.id ?? '');
     }
-  }, [defaultHost, selectedHostId]);
+  }, [preferredConfiguredHost, selectedHostId, storageHosts]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void loadAccountFileHubConfig().then((loaded) => {
+      if (cancelled) return;
+      setHubConfig(loaded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!initialSharedPayload || lastConsumedShareRef.current === initialSharedPayload) return;
@@ -297,6 +562,18 @@ export function FileHubDrawer({
       bytes: item.bytes,
       cachePath: item.cachePath,
     }));
+    if (incoming.length === 0 && initialSharedPayload.text) {
+      const textFile = new File([initialSharedPayload.text], `share-${Date.now()}.txt`, {
+        type: 'text/plain;charset=utf-8',
+      });
+      incoming.push({
+        id: `share-txt-${Date.now()}`,
+        fileName: textFile.name,
+        mimeType: textFile.type,
+        bytes: textFile.size,
+        browserFile: textFile,
+      });
+    }
     if (incoming.length > 0) {
       setStagedFiles((prev) => {
         const existingPaths = new Set(prev.map((p) => p.cachePath).filter(Boolean));
@@ -310,37 +587,116 @@ export function FileHubDrawer({
     onConsumeInitialShared?.();
   }, [initialSharedPayload, onConsumeInitialShared]);
 
+  useEffect(() => {
+    if (!initialDroppedItems || initialDroppedItems.length === 0) return;
+    if (lastConsumedDroppedRef.current === initialDroppedItems) return;
+    lastConsumedDroppedRef.current = initialDroppedItems;
+    const incoming: StagedHubFile[] = initialDroppedItems.map((entry, idx) => {
+      const file = dropItemToUploadFile(entry);
+      return {
+        id: `drop-${Date.now()}-${idx}`,
+        fileName: file.name,
+        mimeType: file.type || entry.mimeType,
+        bytes: file.size,
+        browserFile: file,
+      };
+    });
+    setStagedFiles((prev) => [...incoming, ...prev]);
+    const textHint = initialDroppedItems.find((item) => item.kind === 'text')?.text;
+    if (textHint) {
+      setMessageText((prev) => prev || textHint.slice(0, 200));
+    }
+    onConsumeInitialDropped?.();
+  }, [initialDroppedItems, onConsumeInitialDropped]);
+
+  const latestRefreshDepsRef = useRef({
+    activeHost,
+    activeHubRoot,
+    activeShareDirName,
+    activeStorageOption,
+    hubConfig,
+    transport,
+  });
+  latestRefreshDepsRef.current = {
+    activeHost,
+    activeHubRoot,
+    activeShareDirName,
+    activeStorageOption,
+    hubConfig,
+    transport,
+  };
+
   const refreshList = useCallback(async () => {
-    if (!activeHost) {
-      setErrorText('请先在连接列表添加至少一台主机（推荐 T2S）。');
+    if (inFlightRef.current) return;
+    const {
+      activeHost: host,
+      activeHubRoot: hubRootSnapshot,
+      activeShareDirName: shareDirNameSnapshot,
+      activeStorageOption: storageOption,
+      hubConfig: configSnapshot,
+      transport: currentTransport,
+    } = latestRefreshDepsRef.current;
+    if (!host) {
+      setErrorText('尚未配置存储设备，请点右上角“设置”标注存储设备（如 T2S）。');
       return;
     }
+    if (!currentTransport) {
+      setErrorText('文件传输通道尚未就绪。');
+      return;
+    }
+    inFlightRef.current = true;
     setLoading(true);
     setErrorText(null);
     try {
-      const hubRoot = resolveHubRootForHost(activeHost);
-      const manifest = await withDaemonWs<FileHubManifest | null>(activeHost, async (_ws, sendAndWait) => {
+      const hubRoot = hubRootSnapshot || resolveHubRootForHost(host, storageOption, configSnapshot);
+      const shareDir = resolveFileHubShareDir(hubRoot, shareDirNameSnapshot);
+      const sessionId = await currentTransport.prepareHostSession(host);
+      const [manifestRes, dirRes] = await Promise.allSettled([
+        downloadRemoteBytesViaTransport(
+          currentTransport,
+          sessionId,
+          `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`,
+          FILE_HUB_MANIFEST_NAME,
+        ),
+        listRemoteDirViaTransport(currentTransport, sessionId, shareDir),
+      ]);
+      let manifest: FileHubManifest | null = null;
+      if (manifestRes.status === 'fulfilled') {
         try {
-          const bytes = await downloadRemoteBytes(sendAndWait, `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`);
-          const parsed = JSON.parse(new TextDecoder().decode(bytes)) as FileHubManifest;
-          return pruneExpiredFileHubManifest(parsed);
+          const parsed = JSON.parse(new TextDecoder().decode(manifestRes.value)) as FileHubManifest;
+          manifest = pruneExpiredFileHubManifest(parsed);
         } catch {
-          return null;
+          manifest = null;
         }
+      }
+      const shareEntries = dirRes.status === 'fulfilled' ? dirRes.value : [];
+      const mergedItems = mergeFileHubManifestWithShareEntries(manifest?.items ?? [], shareEntries, {
+        storageDeviceId: storageOption?.deviceId || host.relayDeviceId || host.id,
+        storageRoot: hubRoot,
+        shareDirName: shareDirNameSnapshot,
       });
-      setItems([...(manifest?.items ?? [])]);
+      setItems([...mergedItems]);
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
-  }, [activeHost]);
+  }, []);
+
+  const autoRefreshKey = open && activeHost && transport
+    ? `${activeHost.id}|${activeHubRoot}|${activeShareDirName}`
+    : '';
 
   useEffect(() => {
-    if (open && activeHost) {
-      void refreshList();
+    if (!open) {
+      lastAutoRefreshKeyRef.current = '';
+      return;
     }
-  }, [open, activeHost, refreshList]);
+    if (!autoRefreshKey || autoRefreshKey === lastAutoRefreshKeyRef.current) return;
+    lastAutoRefreshKeyRef.current = autoRefreshKey;
+    void refreshList();
+  }, [open, autoRefreshKey, refreshList]);
 
   const handlePickFiles = async () => {
     if (isAndroidShareIntentSupported()) {
@@ -366,14 +722,19 @@ export function FileHubDrawer({
 
   const handleSendStaged = async () => {
     if (!activeHost || stagedFiles.length === 0) return;
+    if (!transport) {
+      setErrorText('文件传输通道尚未就绪。');
+      return;
+    }
     setUploading(true);
     setErrorText(null);
     setStatusText(null);
-    const targets = targetsText
+    const rawTargets = targetsText
       .split(',')
       .map((s) => s.trim())
-      .filter(Boolean);
-    const normalizedTargets = targets.length > 0 ? targets : ['*'];
+      .filter(Boolean)
+      .map((s) => (s.toLowerCase() === 'all' || s === '*' ? '*' : s));
+    const normalizedTargets = rawTargets.length === 0 || rawTargets.includes('*') ? ['*'] : rawTargets;
     const singleOnline = normalizedTargets.length === 1 && normalizedTargets[0] !== '*';
 
     const routePlan = FILE_HUB_BEST_ROUTE_CHIP.run(FILE_HUB_BEST_ROUTE_TABLE, {
@@ -384,85 +745,108 @@ export function FileHubDrawer({
     });
 
     try {
-      const hubRoot = resolveHubRootForHost(activeHost);
-      await withDaemonWs(activeHost, async (_ws, sendAndWait) => {
-        let manifest: FileHubManifest | null = null;
-        if (routePlan.usesT2sHub) {
-          try {
-            const bytes = await downloadRemoteBytes(sendAndWait, `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`);
-            manifest = JSON.parse(new TextDecoder().decode(bytes)) as FileHubManifest;
-          } catch {
-            manifest = null;
-          }
-        }
-
-        for (const staged of stagedFiles) {
-          const nowMs = Date.now();
-          const itemId = `hub-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-          const remoteDir = routePlan.usesT2sHub ? `${hubRoot}/items/${itemId}` : '~/Downloads/zterm';
-
-          const readSlice = async (offset: number, length: number): Promise<string> => {
-            if (staged.cachePath) {
-              const chunk = await ShareIntent.readSharedFileChunk({
-                cachePath: staged.cachePath,
-                offset,
-                length,
-              });
-              return chunk.dataBase64;
-            }
-            if (staged.browserFile) {
-              const buf = await staged.browserFile.slice(offset, offset + length).arrayBuffer();
-              return uint8ToBase64(new Uint8Array(buf));
-            }
-            return '';
-          };
-
-          const uploadedPath = await uploadRemoteChunks(
-            sendAndWait,
-            remoteDir,
-            staged.fileName,
-            staged.bytes,
-            readSlice,
-          );
-
-          if (routePlan.usesT2sHub) {
-            const newItem: FileHubItem = {
-              itemId,
-              fileName: staged.fileName,
-              bytes: staged.bytes,
-              sha256: '',
-              sourceDevice: 'Android',
-              targetDevices: normalizedTargets,
-              route: routePlan.route,
-              storageKind: 't2s-hub',
-              hubRelPath: `items/${itemId}/${staged.fileName}`,
-              ...(messageText.trim() ? { message: messageText.trim() } : {}),
-              createdAt: new Date(nowMs).toISOString(),
-              expiresAt: new Date(nowMs + DEFAULT_FILE_HUB_TTL_MS).toISOString(),
-            };
-            manifest = upsertFileHubManifestItem(manifest, newItem, nowMs);
-          } else {
-            setStatusText(`已通过 ${routePlan.label} 直传至 ${activeHost.name}:${uploadedPath}`);
-          }
-
-          if (staged.cachePath) {
-            await ShareIntent.clearSharedFile({ cachePath: staged.cachePath }).catch(() => undefined);
-          }
-        }
-
-        if (routePlan.usesT2sHub && manifest) {
-          const encoded = new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`);
-          await uploadRemoteChunks(
-            sendAndWait,
-            hubRoot,
+      const hubRoot = activeHubRoot || resolveHubRootForHost(activeHost, activeStorageOption, hubConfig);
+      const shareDir = resolveFileHubShareDir(hubRoot, activeShareDirName);
+      const sessionId = await transport.prepareHostSession(activeHost);
+      let manifest: FileHubManifest | null = null;
+      if (routePlan.usesT2sHub) {
+        try {
+          const bytes = await downloadRemoteBytesViaTransport(
+            transport,
+            sessionId,
+            `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`,
             FILE_HUB_MANIFEST_NAME,
-            encoded.length,
-            async (offset, length) => uint8ToBase64(encoded.subarray(offset, offset + length)),
           );
-          setItems([...manifest.items]);
-          setStatusText(`已通过 ${routePlan.label} 投放 ${stagedFiles.length} 个文件至中转站`);
+          manifest = JSON.parse(new TextDecoder().decode(bytes)) as FileHubManifest;
+        } catch {
+          manifest = null;
         }
-      });
+      }
+
+      const sourceDevice = detectSourceDeviceLabel();
+      for (const staged of stagedFiles) {
+        const nowMs = Date.now();
+        const itemId = `hub-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+        const activeExisting = manifest ? pruneExpiredFileHubManifest(manifest, nowMs).items : [];
+        const hubRelPath = routePlan.usesT2sHub
+          ? buildFileHubShareRelPath(staged.fileName, activeExisting, itemId, activeShareDirName)
+          : '';
+        const remoteDir = routePlan.usesT2sHub ? shareDir : '~/Downloads/zterm';
+        const uploadFileName = routePlan.usesT2sHub ? (hubRelPath.split('/').pop() || staged.fileName) : staged.fileName;
+
+        const readSlice = async (offset: number, length: number): Promise<string> => {
+          if (staged.cachePath) {
+            const chunk = await ShareIntent.readSharedFileChunk({
+              cachePath: staged.cachePath,
+              offset,
+              length,
+            });
+            return chunk.dataBase64;
+          }
+          if (staged.browserFile) {
+            const buf = await staged.browserFile.slice(offset, offset + length).arrayBuffer();
+            return uint8ToBase64(new Uint8Array(buf));
+          }
+          return '';
+        };
+
+        const uploadedPath = await uploadRemoteChunksViaTransport(
+          transport,
+          sessionId,
+          remoteDir,
+          uploadFileName,
+          staged.bytes,
+          readSlice,
+        );
+
+        if (routePlan.usesT2sHub) {
+          const newItem: FileHubItem = {
+            itemId,
+            fileName: staged.fileName,
+            bytes: staged.bytes,
+            sha256: '',
+            sourceDevice,
+            targetDevices: normalizedTargets,
+            route: routePlan.route,
+            storageKind: 't2s-hub',
+            storageDeviceId: activeStorageOption?.deviceId || activeHost.relayDeviceId || activeHost.id,
+            storageRoot: hubRoot,
+            hubRelPath,
+            ...(messageText.trim() ? { message: messageText.trim() } : {}),
+            createdAt: new Date(nowMs).toISOString(),
+            expiresAt: new Date(nowMs + DEFAULT_FILE_HUB_TTL_MS).toISOString(),
+          };
+          manifest = upsertFileHubManifestItem(manifest, newItem, nowMs);
+        } else {
+          setStatusText(`已通过 ${routePlan.label} 直传至 ${activeHost.name}:${uploadedPath}`);
+        }
+
+        if (staged.cachePath) {
+          await ShareIntent.clearSharedFile({ cachePath: staged.cachePath }).catch(() => undefined);
+        }
+      }
+
+      if (routePlan.usesT2sHub && manifest) {
+        const encoded = new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`);
+        await uploadRemoteChunksViaTransport(
+          transport,
+          sessionId,
+          hubRoot,
+          FILE_HUB_MANIFEST_NAME,
+          encoded.length,
+          async (offset, length) => uint8ToBase64(encoded.subarray(offset, offset + length)),
+        );
+        const uploadedManifest = manifest;
+        setItems((prev) => [
+          ...uploadedManifest.items,
+          ...prev.filter(
+            (item) =>
+              item.itemId.startsWith('share:')
+              && !uploadedManifest.items.some((m) => m.hubRelPath && m.hubRelPath === item.hubRelPath),
+          ),
+        ]);
+        setStatusText(`已通过 ${routePlan.label} 投放 ${stagedFiles.length} 个文件至 ${shareDir}`);
+      }
 
       setStagedFiles([]);
     } catch (err) {
@@ -472,15 +856,27 @@ export function FileHubDrawer({
     }
   };
 
+  const resolveItemRemotePath = (host: Host, item: FileHubItem): string | null => {
+    const hubRoot = item.storageRoot || activeHubRoot || resolveHubRootForHost(host, activeStorageOption, hubConfig);
+    if (item.hubRelPath) return `${hubRoot}/${item.hubRelPath}`;
+    if (item.remotePath) return item.remotePath;
+    return null;
+  };
+
   const handlePullItem = async (item: FileHubItem) => {
-    if (!activeHost || !item.hubRelPath) return;
+    if (!activeHost || !transport) return;
+    const remotePath = resolveItemRemotePath(activeHost, item);
+    if (!remotePath) return;
     setBusyId(item.itemId);
     setErrorText(null);
     setStatusText(null);
     try {
-      const hubRoot = resolveHubRootForHost(activeHost);
-      const bytes = await withDaemonWs(activeHost, (_ws, sendAndWait) =>
-        downloadRemoteBytes(sendAndWait, `${hubRoot}/${item.hubRelPath}`),
+      const sessionId = await transport.prepareHostSession(activeHost);
+      const bytes = await downloadRemoteBytesViaTransport(
+        transport,
+        sessionId,
+        remotePath,
+        item.fileName,
       );
       if (isAndroidShareIntentSupported()) {
         const saved = await StoragePermissionPlugin.saveToDownloads({
@@ -505,26 +901,74 @@ export function FileHubDrawer({
     }
   };
 
+  const handlePushItemToRemote = async (item: FileHubItem) => {
+    if (!activeHost || !transport) return;
+    const remotePath = resolveItemRemotePath(activeHost, item);
+    if (!remotePath) return;
+    setBusyId(item.itemId);
+    setErrorText(null);
+    setStatusText(null);
+    try {
+      const sessionId = await transport.prepareHostSession(activeHost);
+      const bytes = await downloadRemoteBytesViaTransport(
+        transport,
+        sessionId,
+        remotePath,
+        item.fileName,
+      );
+      const lower = item.fileName.toLowerCase();
+      const isImage = /\.(png|jpe?g|gif|webp|bmp|heic|svg)$/.test(lower);
+      const mimeType = isImage ? 'image/png' : 'application/octet-stream';
+      const file = new File([bytes.buffer as ArrayBuffer], item.fileName, { type: mimeType });
+      const previewUrl = isImage && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(file)
+        : undefined;
+      remoteWindowDirectDropChannel.publish([{
+        id: `hub-pull-${item.itemId}`,
+        kind: isImage ? 'image' : 'file',
+        label: item.fileName,
+        file,
+        previewUrl,
+        mimeType,
+        size: file.size,
+      }]);
+      onClose();
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleRemoveItem = async (item: FileHubItem) => {
-    if (!activeHost) return;
+    if (!activeHost || !transport) return;
+    if (item.itemId.startsWith('share:')) {
+      setStatusText('该文件来自共享目录历史文件，请在存储设备 share 目录直接清理。');
+      return;
+    }
     setBusyId(item.itemId);
     setErrorText(null);
     try {
-      const hubRoot = resolveHubRootForHost(activeHost);
-      await withDaemonWs(activeHost, async (_ws, sendAndWait) => {
-        const bytes = await downloadRemoteBytes(sendAndWait, `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`);
-        const manifest = JSON.parse(new TextDecoder().decode(bytes)) as FileHubManifest;
-        const updated = removeFileHubManifestItem(manifest, item.itemId);
-        const encoded = new TextEncoder().encode(`${JSON.stringify(updated, null, 2)}\n`);
-        await uploadRemoteChunks(
-          sendAndWait,
-          hubRoot,
-          FILE_HUB_MANIFEST_NAME,
-          encoded.length,
-          async (offset, length) => uint8ToBase64(encoded.subarray(offset, offset + length)),
-        );
-        setItems([...updated.items]);
-      });
+      const hubRoot = item.storageRoot || activeHubRoot || resolveHubRootForHost(activeHost, activeStorageOption, hubConfig);
+      const sessionId = await transport.prepareHostSession(activeHost);
+      const bytes = await downloadRemoteBytesViaTransport(
+        transport,
+        sessionId,
+        `${hubRoot}/${FILE_HUB_MANIFEST_NAME}`,
+        FILE_HUB_MANIFEST_NAME,
+      );
+      const manifest = JSON.parse(new TextDecoder().decode(bytes)) as FileHubManifest;
+      const updated = removeFileHubManifestItem(manifest, item.itemId);
+      const encoded = new TextEncoder().encode(`${JSON.stringify(updated, null, 2)}\n`);
+      await uploadRemoteChunksViaTransport(
+        transport,
+        sessionId,
+        hubRoot,
+        FILE_HUB_MANIFEST_NAME,
+        encoded.length,
+        async (offset, length) => uint8ToBase64(encoded.subarray(offset, offset + length)),
+      );
+      setItems([...updated.items]);
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : String(err));
     } finally {
@@ -534,29 +978,53 @@ export function FileHubDrawer({
 
   if (!open) return null;
 
+  const canSendToActiveRemote = hasActiveRemoteWindowDropTarget();
+  const fieldStyle = {
+    minHeight: '38px',
+    fontSize: '13px',
+    padding: '0 10px',
+    borderRadius: '10px',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    border: '1px solid rgba(255, 255, 255, 0.14)',
+    color: '#f8fafc',
+  };
+  const headerBtnStyle = {
+    minHeight: '34px',
+    padding: '0 12px',
+    borderRadius: '10px',
+    fontSize: '13px',
+    fontWeight: 600,
+    whiteSpace: 'nowrap' as const,
+    flexShrink: 0,
+  };
+
   return (
     <div
       data-testid="android-file-hub-drawer"
       role="dialog"
       aria-modal="true"
       aria-label="文件中转站"
+      onClick={onClose}
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 950,
-        background: 'rgba(6, 10, 18, 0.78)',
+        zIndex: 1200,
+        background: 'rgba(6, 10, 18, 0.72)',
+        backdropFilter: 'blur(8px)',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'flex-end',
       }}
     >
       <div
+        onClick={(e) => e.stopPropagation()}
         style={{
-          background: 'var(--zterm-panel-surface, #111827)',
+          background: 'rgba(18, 22, 32, 0.96)',
           color: 'var(--zterm-panel-text, #f8fafc)',
-          borderTopLeftRadius: 16,
-          borderTopRightRadius: 16,
-          borderTop: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.14))',
+          borderTopLeftRadius: 18,
+          borderTopRightRadius: 18,
+          borderTop: '1px solid rgba(255, 255, 255, 0.12)',
+          boxShadow: '0 -12px 36px rgba(0, 0, 0, 0.45)',
           padding: 16,
           maxHeight: '86vh',
           display: 'flex',
@@ -564,68 +1032,127 @@ export function FileHubDrawer({
           gap: 12,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <div>
-            <div style={{ fontSize: 16, fontWeight: 700 }}>跨端文件中转站 (T2S Hub)</div>
-            <div style={{ fontSize: 12, opacity: 0.72 }}>
-              支持从其它 App「分享」到 ZTerm 一键投放或接收
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: 16, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              跨端文件中转站 (File Hub)
+            </div>
+            <div style={{ fontSize: 12, opacity: 0.72, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              共享目录：{activeHost ? resolveFileHubShareDir(activeHubRoot, activeShareDirName) : '未选择存储设备'}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" onClick={() => void refreshList()} disabled={loading} style={{ padding: '6px 10px', borderRadius: 8 }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
+            <AmbientButton
+              type="button"
+              variant="option"
+              data-testid="android-file-hub-open-settings"
+              onClick={() => {
+                onClose();
+                onOpenSettings?.();
+              }}
+              style={headerBtnStyle}
+            >
+              设置
+            </AmbientButton>
+            <AmbientButton
+              type="button"
+              variant="option"
+              data-testid="android-file-hub-refresh-btn"
+              onClick={() => void refreshList()}
+              disabled={loading}
+              style={headerBtnStyle}
+            >
               刷新
-            </button>
-            <button type="button" onClick={onClose} style={{ padding: '6px 10px', borderRadius: 8 }}>
+            </AmbientButton>
+            <AmbientButton
+              type="button"
+              variant="option"
+              onClick={onClose}
+              style={headerBtnStyle}
+            >
               关闭
-            </button>
+            </AmbientButton>
           </div>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <div style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ opacity: 0.78 }}>存储设备</span>
+            {storageHosts.length > 1 ? (
+              <AmbientSelect
+                data-testid="android-file-hub-host-select"
+                value={activeHost?.id ?? ''}
+                onChange={(e) => setSelectedHostId(e.target.value)}
+                style={fieldStyle}
+              >
+                {storageHosts.map((h) => {
+                  const storageOpt = storageOptions.find((d) => matchesHostToStorageDevice(h, d));
+                  const badge = storageOpt
+                    ? `[存储 · ${storageOpt.storageKind.toUpperCase()}]`
+                    : '[存储设备]';
+                  return (
+                    <option key={h.id} value={h.id}>
+                      {badge} {h.name} ({h.bridgeHost})
+                    </option>
+                  );
+                })}
+              </AmbientSelect>
+            ) : (
+              <div
+                data-testid="android-file-hub-storage-pill"
+                style={{
+                  minHeight: 38,
+                  padding: '0 10px',
+                  borderRadius: 10,
+                  background: 'rgba(255, 255, 255, 0.06)',
+                  border: '1px solid rgba(255, 255, 255, 0.14)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 6,
+                  fontSize: 13,
+                  overflow: 'hidden',
+                }}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {activeHost
+                    ? `[存储 · ${(activeStorageOption?.storageKind ?? 'nas').toUpperCase()}] ${activeStorageOption?.displayName || activeHost.name}`
+                    : '尚未配置存储设备，请点右上角设置'}
+                </span>
+              </div>
+            )}
+          </div>
           <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            中转网关主机
-            <select
-              value={activeHost?.id ?? ''}
-              onChange={(e) => setSelectedHostId(e.target.value)}
-              style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
-            >
-              {hosts.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name} ({h.bridgeHost})
-                </option>
-              ))}
-            </select>
-          </label>
-          <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            链路策略
-            <select
+            <span style={{ opacity: 0.78 }}>链路策略</span>
+            <AmbientSelect
               value={routePref}
               onChange={(e) => setRoutePref(e.target.value as FileHubRoutePreference)}
-              style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
+              style={fieldStyle}
             >
               <option value="auto">自动最佳链路</option>
+              <option value="hub">共享存储 (Hub share)</option>
               <option value="direct">直传远端</option>
               <option value="t2s">T2S 中转站</option>
-            </select>
+            </AmbientSelect>
           </label>
           <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            目标设备
-            <input
+            <span style={{ opacity: 0.78 }}>目标设备</span>
+            <AmbientInput
               type="text"
               value={targetsText}
               onChange={(e) => setTargetsText(e.target.value)}
               placeholder="all / MacStudio"
-              style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
+              style={fieldStyle}
             />
           </label>
           <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            附言（可选）
-            <input
+            <span style={{ opacity: 0.78 }}>附言（可选）</span>
+            <AmbientInput
               type="text"
               value={messageText}
               onChange={(e) => setMessageText(e.target.value)}
               placeholder="例如：微信分享的文件"
-              style={{ padding: '6px 8px', borderRadius: 8, background: 'rgba(0,0,0,0.25)', color: 'inherit' }}
+              style={fieldStyle}
             />
           </label>
         </div>
@@ -654,23 +1181,25 @@ export function FileHubDrawer({
         />
 
         <div style={{ display: 'flex', gap: 8 }}>
-          <button
+          <AmbientButton
             type="button"
+            variant="option"
             onClick={() => void handlePickFiles()}
             disabled={uploading}
-            style={{ flex: 1, padding: '10px 12px', borderRadius: 10, fontWeight: 600 }}
+            style={{ flex: 1, minHeight: 42, borderRadius: 12, fontSize: 14, fontWeight: 600 }}
           >
             选择本地文件
-          </button>
+          </AmbientButton>
           {stagedFiles.length > 0 && (
-            <button
+            <AmbientButton
               type="button"
+              variant="accent"
               onClick={() => void handleSendStaged()}
               disabled={uploading || !activeHost}
-              style={{ flex: 1, padding: '10px 12px', borderRadius: 10, fontWeight: 700, background: '#2563eb', color: '#fff', border: 'none' }}
+              style={{ flex: 1, minHeight: 42, borderRadius: 12, fontSize: 14, fontWeight: 700 }}
             >
               {uploading ? '投放中...' : `一键投放到中转站 (${stagedFiles.length})`}
-            </button>
+            </AmbientButton>
           )}
         </div>
 
@@ -682,13 +1211,14 @@ export function FileHubDrawer({
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {f.fileName} ({formatBytes(f.bytes)})
                 </span>
-                <button
+                <AmbientButton
                   type="button"
+                  variant="option"
                   onClick={() => setStagedFiles((prev) => prev.filter((x) => x.id !== f.id))}
-                  style={{ fontSize: 11, padding: '2px 6px' }}
+                  style={{ fontSize: 11, padding: '2px 8px', minHeight: 24, borderRadius: 6 }}
                 >
                   移除
-                </button>
+                </AmbientButton>
               </div>
             ))}
           </div>
@@ -708,7 +1238,7 @@ export function FileHubDrawer({
         <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 120 }}>
           {items.length === 0 ? (
             <div style={{ fontSize: 13, opacity: 0.6, textAlign: 'center', padding: 20 }}>
-              {loading ? '正在读取中转站清单...' : '中转站暂无待取文件'}
+              {loading ? '正在读取共享目录...' : '共享目录暂无文件'}
             </div>
           ) : (
             items.map((item) => (
@@ -720,7 +1250,7 @@ export function FileHubDrawer({
                   justifyContent: 'space-between',
                   gap: 10,
                   padding: '10px 12px',
-                  borderRadius: 10,
+                  borderRadius: 12,
                   background: 'rgba(255,255,255,0.04)',
                   border: '1px solid rgba(255,255,255,0.1)',
                 }}
@@ -734,23 +1264,38 @@ export function FileHubDrawer({
                     {item.message ? ` · "${item.message}"` : ''}
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button
+                <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                  {canSendToActiveRemote ? (
+                    <AmbientButton
+                      type="button"
+                      variant="option"
+                      onClick={() => void handlePushItemToRemote(item)}
+                      disabled={busyId === item.itemId}
+                      style={{ padding: '6px 10px', borderRadius: 8, fontSize: 12, whiteSpace: 'nowrap' }}
+                    >
+                      {busyId === item.itemId ? '...' : '发到当前远端'}
+                    </AmbientButton>
+                  ) : null}
+                  <AmbientButton
                     type="button"
+                    variant="accent"
                     onClick={() => void handlePullItem(item)}
                     disabled={busyId === item.itemId}
-                    style={{ padding: '6px 10px', borderRadius: 8 }}
+                    style={{ padding: '6px 10px', borderRadius: 8, fontSize: 12, whiteSpace: 'nowrap' }}
                   >
                     {busyId === item.itemId ? '...' : '接收'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleRemoveItem(item)}
-                    disabled={busyId === item.itemId}
-                    style={{ padding: '6px 8px', borderRadius: 8 }}
-                  >
-                    删
-                  </button>
+                  </AmbientButton>
+                  {!item.itemId.startsWith('share:') ? (
+                    <AmbientButton
+                      type="button"
+                      variant="option"
+                      onClick={() => void handleRemoveItem(item)}
+                      disabled={busyId === item.itemId}
+                      style={{ padding: '6px 8px', borderRadius: 8, fontSize: 12, whiteSpace: 'nowrap' }}
+                    >
+                      删
+                    </AmbientButton>
+                  ) : null}
                 </div>
               </div>
             ))

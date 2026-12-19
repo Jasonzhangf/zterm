@@ -198,7 +198,7 @@ export const REMOTE_WINDOW_MEDIA_ICE_ROUTE_TABLE: readonly RemoteWindowMediaIceR
       isRtcDirectPath: false,
       isExplicitAllPolicy: false,
       isRtcRelayPath: false,
-      routeKey: 'host',
+      routeKey: 'all',
     },
   ]);
 

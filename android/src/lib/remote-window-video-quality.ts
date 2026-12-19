@@ -164,13 +164,13 @@ export function resolveRemoteWindowAreaScaledProfile(options: {
   target: RemoteWindowStreamTargetManifest;
   resolutionScale: RemoteWindowResolutionScale;
   bitrateTier: RemoteWindowBitrateTier;
-  maxFrameRateFps?: 15 | 30 | 60;
+  maxFrameRateFps?: RemoteWindowQualityMaxFrameRate;
 }): {
   maxCaptureWidth: number;
   maxCaptureHeight: number;
   maxBitrateBps: number;
   preference: RemoteWindowVideoPreference;
-  maxFrameRateFps: 15 | 30 | 60;
+  maxFrameRateFps: RemoteWindowQualityMaxFrameRate;
 } {
   const bounds =
     options.target.videoTarget.cropRectTopLeftPx
@@ -183,7 +183,7 @@ export function resolveRemoteWindowAreaScaledProfile(options: {
   );
   const maxCaptureWidth = resolved.width;
   const maxCaptureHeight = resolved.height;
-  const maxFrameRateFps = options.maxFrameRateFps ?? 30;
+  const maxFrameRateFps = options.maxFrameRateFps ?? 60;
   const maxBitrateBps = computeResolutionScaledBitrateBps(
     mapRemoteWindowBitrateTierToQualityPreset(options.bitrateTier),
     maxCaptureWidth,
@@ -247,7 +247,7 @@ export function formatRemoteWindowCaptureSummary(options: {
   resolutionScale: RemoteWindowResolutionScale;
   bitrateTier: RemoteWindowBitrateTier;
   maxBitrateCapMbps: number | null;
-  maxFrameRateFps: 15 | 30 | 60;
+  maxFrameRateFps: RemoteWindowQualityMaxFrameRate;
 }): string {
   if (options.maxBitrateCapMbps !== null) {
     return `当前码率上限：${options.maxBitrateCapMbps} Mbps · 手动上限`;
@@ -296,7 +296,7 @@ export function applyRemoteWindowMaxFrameRate(
 ): RemoteWindowVideoProfile {
   const adaptiveCeiling = profile.maxFrameRateFps;
   const selectedCeiling =
-    adaptiveCeiling >= 30 ? maxFrameRateFps : Math.min(adaptiveCeiling, maxFrameRateFps);
+    adaptiveCeiling >= 60 ? maxFrameRateFps : Math.min(adaptiveCeiling, maxFrameRateFps);
   return {
     ...profile,
     maxFrameRateFps: selectedCeiling,
@@ -408,6 +408,25 @@ export function resolveDefaultRemoteWindowVideoPreference(
   return 'quality';
 }
 
+function findDegradationRow(
+  preference: RemoteWindowVideoPreference,
+  cause: RemoteWindowVideoPressureCause,
+  level: 1 | 2 | 3 | 4,
+) {
+  const normalizedLevel = (level >= 4 ? 4 : level) as 1 | 2 | 3 | 4;
+  const isLatency = cause === 'latency';
+  return VIDEO_PRESSURE_DEGRADATION_TABLE.find(
+    (r) => r.level === normalizedLevel && Boolean(r.latencyOnly) === isLatency && (!r.preference || r.preference === preference),
+  )!;
+}
+
+function scaleCaptureDimension(baseDim: number, scale: 1 | 0.75 | 0.5, minDim: number): number {
+  if (scale >= 1) return baseDim;
+  const floorDim = Math.min(baseDim, minDim);
+  const scaledEven = Math.floor((baseDim * scale) / 2) * 2;
+  return Math.min(baseDim, Math.max(floorDim, scaledEven));
+}
+
 export function buildRemoteWindowVideoProfile(
   preference: RemoteWindowVideoPreference,
   options: {
@@ -452,7 +471,7 @@ export function buildRemoteWindowVideoProfile(
       spec.useMaxBoundsOnInteraction && interactionActive
         ? capBitrate(REMOTE_WINDOW_VIDEO_BITRATE_BOUNDS[preference].maxBps)
         : tierBitrate,
-    maxFrameRateFps: 30,
+    maxFrameRateFps: 60,
     maxCaptureWidth: targetSize?.width ?? spec.fallbackCaptureDim,
     maxCaptureHeight: targetSize?.height ?? spec.fallbackCaptureDim,
     maxFrameAgeMs: interactionActive ? spec.activeFrameAgeMs : spec.idleFrameAgeMs,
@@ -463,36 +482,15 @@ export function buildRemoteWindowVideoProfile(
     overviewMaxFrameRateFps: interactionActive ? 1 : 2,
   };
   if (level === 0 || cause === 'none') return base;
-  const normalizedLevel = (level >= 4 ? 4 : level) as 1 | 2 | 3 | 4;
-  const isLatency = cause === 'latency';
-  const row = VIDEO_PRESSURE_DEGRADATION_TABLE.find(
-    (r) =>
-      r.level === normalizedLevel
-      && Boolean(r.latencyOnly) === isLatency
-      && (!r.preference || r.preference === preference),
-  )!;
-  const emergencyWidth =
-    preference === 'smooth'
-      ? Math.max(
-          360,
-          Math.min(base.maxCaptureWidth, Math.floor(base.maxCaptureWidth / 2 / 2) * 2 || 360),
-        )
-      : base.maxCaptureWidth;
-  const emergencyHeight =
-    preference === 'smooth'
-      ? Math.max(
-          240,
-          Math.min(base.maxCaptureHeight, Math.floor(base.maxCaptureHeight / 2 / 2) * 2 || 240),
-        )
-      : base.maxCaptureHeight;
+  const row = findDegradationRow(preference, cause, level as 1 | 2 | 3 | 4);
   const rawBitrate = row.resolveBitrateBps(base.maxBitrateBps, cause, preference);
   return {
     ...base,
     maxBitrateBps: rawBitrate === base.maxBitrateBps ? base.maxBitrateBps : capBitrate(rawBitrate),
     maxFrameRateFps:
       options.workspace && cause === 'network' ? (row.workspaceNetworkFps ?? row.fps) : row.fps,
-    maxCaptureWidth: row.useEmergencyResolution ? emergencyWidth : base.maxCaptureWidth,
-    maxCaptureHeight: row.useEmergencyResolution ? emergencyHeight : base.maxCaptureHeight,
+    maxCaptureWidth: scaleCaptureDimension(base.maxCaptureWidth, row.resolutionScale, 480),
+    maxCaptureHeight: scaleCaptureDimension(base.maxCaptureHeight, row.resolutionScale, 320),
     maxFrameAgeMs: row.resolveFrameAgeMs(cause, preference),
     overviewMaxBitrateBps: row.clampOverviewToBase
       ? Math.min(base.overviewMaxBitrateBps, row.overviewCapBps)
@@ -566,15 +564,22 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
       budgetMultiplier: options.budgetMultiplier,
       maxBitrateCapBps: capBps,
     });
+    const degradationRow = level === 0 || cause === 'none'
+      ? null
+      : findDegradationRow(workspace?.preference ?? options.preference, cause, level as 1 | 2 | 3 | 4);
     const desired = !workspace
       ? profile
       : level === 0
         ? workspace
         : {
             ...profile,
-            maxCaptureWidth: workspace.maxCaptureWidth,
-            maxCaptureHeight: workspace.maxCaptureHeight,
-            maxFrameRateFps: Math.min(workspace.maxFrameRateFps, profile.maxFrameRateFps),
+            maxCaptureWidth: degradationRow
+              ? scaleCaptureDimension(workspace.maxCaptureWidth, degradationRow.resolutionScale, 480)
+              : workspace.maxCaptureWidth,
+            maxCaptureHeight: degradationRow
+              ? scaleCaptureDimension(workspace.maxCaptureHeight, degradationRow.resolutionScale, 320)
+              : workspace.maxCaptureHeight,
+            maxFrameRateFps: Math.max(10, Math.min(workspace.maxFrameRateFps, profile.maxFrameRateFps)),
           };
     return capBps === null ? desired : applyRemoteWindowVideoTotalCap(desired, capBps);
   };

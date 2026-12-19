@@ -26,9 +26,20 @@ export const RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 5000 + RTC_DIRECT_OPEN_STABILITY_
 export const RTC_DIRECT_FAILURE_RETRY_TIMEOUT_MS = 3000;
 export const RTC_RELAY_CANDIDATE_TIMEOUT_MS = 8000;
 export const RTC_DISCONNECTED_GRACE_MS = 10000;
+export const RTC_DISCONNECTED_NO_SIGNAL_GRACE_MS = 1500;
 export const OPEN_CONFIRMATION_TIMEOUT_MS = 5000;
 export const RECONNECT_BASE_DELAY_MS = 300;
 export const RECONNECT_MAX_DELAY_MS = 5000;
+
+// @table:decisions object=ClientTransportMux module=traversal_socket_helpers
+const RTC_DISCONNECTED_GRACE_ROWS = [
+  { signalOpen: true, graceMs: RTC_DISCONNECTED_GRACE_MS },
+  { signalOpen: false, graceMs: RTC_DISCONNECTED_NO_SIGNAL_GRACE_MS },
+] as const;
+
+export function resolveRtcDisconnectedGraceMs(signalOpen: boolean): number {
+  return RTC_DISCONNECTED_GRACE_ROWS.find((row) => row.signalOpen === signalOpen)!.graceMs;
+}
 
 export function computeTraversalReconnectDelay(attempt: number) {
   return Math.min(RECONNECT_MAX_DELAY_MS, RECONNECT_BASE_DELAY_MS * 2 ** Math.max(0, attempt));

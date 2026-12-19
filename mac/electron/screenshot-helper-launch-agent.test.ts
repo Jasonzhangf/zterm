@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, expect, it } from 'vitest';
 import { buildScreenshotHelperLaunchAgentPlistXml } from './screenshot-helper-launch-agent.js';
 
 describe('buildScreenshotHelperLaunchAgentPlistXml', () => {
@@ -11,10 +10,10 @@ describe('buildScreenshotHelperLaunchAgentPlistXml', () => {
       stderrPath: '/Users/fanzhang/.wterm/logs/screenshot-helper-stderr.log',
     });
 
-    assert.ok(xml.includes('<string>com.zterm.mac.screenshot-helper</string>'));
-    assert.ok(xml.includes('<string>/Users/fanzhang/.wterm/bin/zterm-screenshot-helper-run</string>'));
-    assert.ok(xml.includes('<key>RunAtLoad</key>'));
-    assert.ok(xml.includes('<string>Interactive</string>'));
-    assert.ok(xml.includes('<string>Aqua</string>'));
+    expect(xml).toContain('<string>com.zterm.mac.screenshot-helper</string>');
+    expect(xml).toContain('<string>/Users/fanzhang/.wterm/bin/zterm-screenshot-helper-run</string>');
+    expect(xml).toContain('<key>RunAtLoad</key>');
+    expect(xml).toContain('<string>Interactive</string>');
+    expect(xml).toContain('<string>Aqua</string>');
   });
 });

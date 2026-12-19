@@ -1,7 +1,12 @@
-import { createStorageSchemaTable } from '../fsm/storage-schema-table';
+import { createStorageSchemaTable, createTypedSignalChannel } from '../fsm/storage-schema-table';
+import { decideRow } from '../fsm/table-engine';
 
 export const AUTO_VIRTUAL_MIC_STORAGE_KEY = 'zterm:auto-virtual-mic:v1';
 export const AUTO_REMOTE_AUDIO_STORAGE_KEY = 'zterm:auto-remote-audio:v1';
+export const NETWORK_HUD_OPEN_STORAGE_KEY = 'zterm:remote-window:network-hud-v1';
+
+export const remoteAutoAudioSignalChannel = createTypedSignalChannel<boolean>();
+export const remoteNetworkHudSignalChannel = createTypedSignalChannel<boolean>();
 
 export const REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE = createStorageSchemaTable({
   autoVirtualMic: {
@@ -14,7 +19,38 @@ export const REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE = createStorageSchemaTable({
     key: AUTO_REMOTE_AUDIO_STORAGE_KEY,
     fallback: false,
   },
+  networkHudOpen: {
+    kind: 'boolean',
+    key: NETWORK_HUD_OPEN_STORAGE_KEY,
+    fallback: false,
+  },
 });
+
+// @table:decisions object=RemoteAudioStreamPolicy module=remote-audio-playback
+const REMOTE_AUDIO_COMMAND_RULES = [
+  { streaming: false, desiredEnabled: false, active: false, command: 'none' },
+  { streaming: false, desiredEnabled: false, active: true, command: 'none' },
+  { streaming: false, desiredEnabled: true, active: false, command: 'none' },
+  { streaming: false, desiredEnabled: true, active: true, command: 'none' },
+  { streaming: true, desiredEnabled: true, active: false, command: 'start' },
+  { streaming: true, desiredEnabled: true, active: true, command: 'none' },
+  { streaming: true, desiredEnabled: false, active: true, command: 'stop' },
+  { streaming: true, desiredEnabled: false, active: false, command: 'none' },
+] as const;
+
+export function resolveRemoteAudioCommand(facts: {
+  streaming: boolean;
+  desiredEnabled: boolean;
+  active: boolean;
+}): 'start' | 'stop' | 'none' {
+  return decideRow(
+    REMOTE_AUDIO_COMMAND_RULES,
+    (row) =>
+      row.streaming === facts.streaming
+      && row.desiredEnabled === facts.desiredEnabled
+      && row.active === facts.active,
+  ).command;
+}
 
 export const readAutoVirtualMicEnabled = (): boolean =>
   REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoVirtualMic.read();
@@ -28,11 +64,33 @@ export const readAutoRemoteAudioEnabled = (): boolean =>
 
 export const writeAutoRemoteAudioEnabled = (enabled: boolean): void => {
   REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoRemoteAudio.write(enabled);
+  remoteAutoAudioSignalChannel.publish(enabled);
+};
+
+export const readSharedNetworkHudOpen = (): boolean =>
+  REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.networkHudOpen.read();
+
+export const writeSharedNetworkHudOpen = (open: boolean): void => {
+  REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.networkHudOpen.write(open);
+  remoteNetworkHudSignalChannel.publish(open);
 };
 
 export class RemoteAudioPlaybackController {
   private ctx: AudioContext | null = null;
   private nextPlayTime = 0;
+
+  unlock(sampleRate = 24000): void {
+    if (typeof window === 'undefined') return;
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!this.ctx) {
+      this.ctx = new AudioCtx({ sampleRate });
+      this.nextPlayTime = this.ctx.currentTime;
+    }
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+  }
 
   pushPcm16Base64(dataBase64: string, sampleRate = 24000): void {
     if (!dataBase64 || typeof window === 'undefined') return;

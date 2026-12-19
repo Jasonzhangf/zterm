@@ -6308,4 +6308,50 @@ describe('TerminalView minimal mirror render', () => {
     requestAnimationFrameSpy.mockRestore();
     vi.useRealTimers();
   });
+
+  it('emits adaptive-phone width cols immediately when live pane transitions from inactive to active', () => {
+    const onWidthModeChange = vi.fn();
+    const session = makeSession({ revision: 1, lines: buildRows(24, 'promote'), bufferTailEndIndex: 24 });
+
+    const { rerender } = render(
+      <div style={{ width: '360px', height: '408px' }}>
+        <TerminalView
+          sessionId={session.id}
+          initialBufferLines={session.buffer.lines}
+          bufferStartIndex={session.buffer.startIndex}
+          bufferEndIndex={session.buffer.endIndex}
+          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
+          bufferGapRanges={session.buffer.gapRanges}
+          cursorKeysApp={session.buffer.cursorKeysApp}
+          active={false}
+          live
+          widthMode="adaptive-phone"
+          fontSize={5}
+        />
+      </div>,
+    );
+
+    expect(onWidthModeChange).not.toHaveBeenCalled();
+
+    rerender(
+      <div style={{ width: '360px', height: '408px' }}>
+        <TerminalView
+          sessionId={session.id}
+          initialBufferLines={session.buffer.lines}
+          bufferStartIndex={session.buffer.startIndex}
+          bufferEndIndex={session.buffer.endIndex}
+          bufferTailEndIndex={session.buffer.bufferTailEndIndex}
+          bufferGapRanges={session.buffer.gapRanges}
+          cursorKeysApp={session.buffer.cursorKeysApp}
+          active
+          live
+          widthMode="adaptive-phone"
+          onWidthModeChange={onWidthModeChange}
+          fontSize={5}
+        />
+      </div>,
+    );
+
+    expect(onWidthModeChange).toHaveBeenCalledWith(session.id, 'adaptive-phone', expect.any(Number));
+  });
 });

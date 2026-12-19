@@ -19,6 +19,8 @@ export interface RemoteWindowAppSwitchProps {
   catalogSyncError: string | null;
   onSelectTarget: (target: RemoteWindowStreamTargetManifest) => void;
   onDismiss: () => void;
+  onChangeHostOrTarget?: () => void;
+  onCloseStream?: () => void;
 }
 
 export interface RemoteWindowLockedAppSwitchProps {
@@ -30,6 +32,8 @@ export interface RemoteWindowLockedAppSwitchProps {
   onSwitchFocus: (target: RemoteWindowStreamTargetManifest) => void;
   onSelectTarget: (target: RemoteWindowStreamTargetManifest) => void;
   onDismiss: () => void;
+  onChangeHostOrTarget?: () => void;
+  onCloseStream?: () => void;
 }
 
 export function RemoteWindowAppSwitchPanel({
@@ -41,6 +45,8 @@ export function RemoteWindowAppSwitchPanel({
   onSwitchFocus,
   onSelectTarget,
   onDismiss,
+  onChangeHostOrTarget,
+  onCloseStream,
 }: RemoteWindowLockedAppSwitchProps) {
   if (!visible) return null;
   if (!currentTarget) throw new Error('Remote window target-locked app switch requires a current target');
@@ -55,6 +61,8 @@ export function RemoteWindowAppSwitchPanel({
         else onSelectTarget(target);
       }}
       onDismiss={onDismiss}
+      onChangeHostOrTarget={onChangeHostOrTarget}
+      onCloseStream={onCloseStream}
     />
   );
 }
@@ -65,6 +73,8 @@ export function RemoteWindowAppSwitch({
   catalogSyncError,
   onSelectTarget,
   onDismiss,
+  onChangeHostOrTarget,
+  onCloseStream,
 }: RemoteWindowAppSwitchProps) {
   const [favorites, setFavorites] = useState<Record<string, RemoteWindowFavoriteAppEntry>>(() => readRemoteWindowFavoriteApps());
   const [menuGroupKey, setMenuGroupKey] = useState<string | null>(null);
@@ -140,6 +150,41 @@ export function RemoteWindowAppSwitch({
 
   return (
     <div data-testid="remote-window-active-app-switch-list" data-no-drag="true" className="rw-corner-target-list" style={styles.appSwitchPopover}>
+      {onChangeHostOrTarget || onCloseStream ? (
+        <div
+          data-testid="remote-window-target-actions"
+          style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingBottom: 6, borderBottom: '1px solid var(--zterm-panel-border)' }}
+        >
+          {onChangeHostOrTarget ? (
+            <AmbientButton
+              type="button"
+              data-no-drag="true"
+              data-testid="remote-window-switch-host-target"
+              onClick={() => {
+                onDismiss();
+                onChangeHostOrTarget();
+              }}
+              style={{ ...styles.headerModeButtonActive, flex: '1 1 auto' }}
+            >
+              换主机 / 重选目标
+            </AmbientButton>
+          ) : null}
+          {onCloseStream ? (
+            <AmbientButton
+              type="button"
+              data-no-drag="true"
+              data-testid="remote-window-target-close-stream"
+              onClick={() => {
+                onDismiss();
+                onCloseStream();
+              }}
+              style={{ ...styles.headerButton, color: 'var(--zterm-panel-danger)', borderColor: 'var(--zterm-panel-danger-border)' }}
+            >
+              退出当前串流
+            </AmbientButton>
+          ) : null}
+        </div>
+      ) : null}
       {catalogSyncError ? (
         <div data-testid="remote-window-active-catalog-sync-error" style={styles.appSwitchError}>
           {catalogSyncError}

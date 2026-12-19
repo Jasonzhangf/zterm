@@ -1,4 +1,11 @@
-import { projectTiledLayoutToCanvasLayout } from '@zterm/shared';
+import {
+  projectTiledLayoutToCanvasLayout,
+  readClientTargetDisplayPixels,
+  readRemoteWindowGameMode,
+  resolveGameModeCaptureBounds,
+  resolveGameModeCapturePolicy,
+  resolveGameModePolicy,
+} from '@zterm/shared';
 import { acceptWorkspaceStreamFocus, type RemoteWindowDualStreamState } from '../../lib/remote-window-dual-stream-runtime';
 import { useCallback, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { RemoteWindowQualityPreset } from '@zterm/shared';
@@ -55,6 +62,10 @@ import {
   resolveStartedCaptureFrameSize,
   type SurfaceSize,
 } from './remote-window-overlay-helpers';
+import {
+  extractRemoteWindowUnlockPromptFromError,
+  type RemoteWindowHostUnlockState,
+} from './RemoteWindowHostUnlockCard';
 import {
   resolveUnifiedStreamCanvasProfile,
   type RemoteWindowFontScalePreset,
@@ -160,6 +171,7 @@ export interface UseRemoteWindowStreamStarterOptions {
   setReceiverStartupTelemetry: Dispatch<SetStateAction<RemoteWindowReceiverStartupTelemetry | null>>;
   setStreamCapability: Dispatch<SetStateAction<RemoteWindowStreamCapabilityTelemetry | null>>;
   setCanvasLayout: Dispatch<SetStateAction<RemoteWindowCanvasLayoutV1 | null>>;
+  onUnlockRequired?: (prompt: Omit<RemoteWindowHostUnlockState, 'pending' | 'feedback'>) => void;
 }
 
 /**
@@ -224,6 +236,7 @@ export function useRemoteWindowStreamStarter({
   setReceiverStartupTelemetry,
   setStreamCapability,
   setCanvasLayout,
+  onUnlockRequired,
 }: UseRemoteWindowStreamStarterOptions) {
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -257,11 +270,20 @@ export function useRemoteWindowStreamStarter({
         embeddedFullscreen,
       },
     );
+    const retryStuckCleanup =
+      directLaunch
+      && !takeover
+      && admissionIntent.admissionEventKind !== 'SWITCH_TARGET'
+      && isTargetLocked
+      && Boolean(state.streamFsm)
+      && (state.streamFsm!.state === 'STOPPING' || state.streamFsm!.state === 'CLEANUP_PENDING');
     const admission = admitRemoteWindowStreamStart(
       state,
       admissionIntent.admissionEventKind === 'SWITCH_TARGET'
         ? { type: 'SWITCH_TARGET', targetId: target.streamTargetId, streamId: focusStreamId }
-        : { type: 'START_STREAM', targetId: target.streamTargetId, streamId: focusStreamId, takeover },
+        : retryStuckCleanup
+          ? { type: 'RETRY', targetId: target.streamTargetId, streamId: focusStreamId }
+          : { type: 'START_STREAM', targetId: target.streamTargetId, streamId: focusStreamId, takeover },
     );
     if (admission.refusedReason) return { refusedReason: admission.refusedReason };
     // Only shared admission transfers ownership of in-flight stream settlement.
@@ -353,7 +375,10 @@ export function useRemoteWindowStreamStarter({
       ),
       selectedSettings.maxFrameRateFps,
     );
-    const videoProfile = profileMode.resolverKind === 'workspace-atlas' && workspaceAtlasTargets
+    const gameMode = readRemoteWindowGameMode();
+    const gamePolicy = resolveGameModeCapturePolicy(gameMode);
+    const clientDisplayPx = gamePolicy.capToTargetDisplay ? readClientTargetDisplayPixels() : null;
+    const rawVideoProfile = profileMode.resolverKind === 'workspace-atlas' && workspaceAtlasTargets
       ? resolveWorkspaceVideoProfile({
           targets: workspaceAtlasTargets, target: effectiveTarget, bitrateTier,
           preference: effectivePreference, network: networkQuality, policy: readStoredNetworkPolicy(),
@@ -369,6 +394,29 @@ export function useRemoteWindowStreamStarter({
             ? (selectedCaptureProfile?.maxCaptureHeight ?? unifiedCanvas.canvasHeight)
             : unifiedCanvas.canvasHeight,
         }, readStoredNetworkPolicy());
+    const videoProfile = gameMode
+      ? (() => {
+          const capped = resolveGameModeCaptureBounds({
+            gameMode: true,
+            requestedWidth: rawVideoProfile.maxCaptureWidth,
+            requestedHeight: rawVideoProfile.maxCaptureHeight,
+            targetDisplayWidthPx: clientDisplayPx?.widthPx ?? null,
+            targetDisplayHeightPx: clientDisplayPx?.heightPx ?? null,
+          });
+          return {
+            ...rawVideoProfile,
+            gameMode: true,
+            maxCaptureWidth: capped.width,
+            maxCaptureHeight: capped.height,
+            maxBitrateBps: selectedSettings.maxBitrateCapMbps === null
+              ? Math.max(rawVideoProfile.maxBitrateBps, resolveGameModePolicy(true, 'lan').minLanBitrateBps)
+              : rawVideoProfile.maxBitrateBps,
+            maxFrameRateFps: Math.max(rawVideoProfile.maxFrameRateFps, 60),
+            maxFrameAgeMs: Math.min(rawVideoProfile.maxFrameAgeMs, 24),
+            keyframeIntervalSec: Math.max(rawVideoProfile.keyframeIntervalSec ?? 12, 12),
+          };
+        })()
+      : rawVideoProfile;
 
     const launchDispatch = STREAM_START_LAUNCH_DISPATCH_CHIPS.run(
       STREAM_START_LAUNCH_DISPATCH_TABLE,
@@ -618,6 +666,10 @@ export function useRemoteWindowStreamStarter({
         );
         if (settlementAction === 'ignore-stale-rejection') {
           return;
+        }
+        const unlockPrompt = extractRemoteWindowUnlockPromptFromError(error);
+        if (unlockPrompt) {
+          onUnlockRequired?.(unlockPrompt);
         }
         if (handoff && (
           settlementAction === 'downgrade-handoff-to-direct-failure'

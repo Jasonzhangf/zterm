@@ -1,6 +1,9 @@
 import { webview } from '@kit.ArkWeb';
 import { inputMethod } from '@kit.IMEKit';
-import { window } from '@kit.ArkUI';
+import { connection } from '@kit.NetworkKit';
+import { unifiedDataChannel, uniformTypeDescriptor } from '@kit.ArkData';
+import { fileIo } from '@kit.CoreFileKit';
+import { UIContext, window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { common, wantAgent } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -28,17 +31,237 @@ if (location.origin === 'http://zterm.localhost' && window === window.top) {
 }
 `;
 const NATIVE_FOREGROUND_RESUME_SCRIPT =
-  'window.ZTermNativeLifecycle.notifyForegroundResume()';
+  'window.ZTermNativeLifecycle && window.ZTermNativeLifecycle.notifyForegroundResume()';
+const NATIVE_NETWORK_CHANGE_SCRIPT =
+  'window.ZTermNativeLifecycle && window.ZTermNativeLifecycle.notifyNetworkChange && window.ZTermNativeLifecycle.notifyNetworkChange()';
 const CONTENT_TYPES: Record<string, string> = {
   'html': 'text/html', 'js': 'text/javascript', 'css': 'text/css', 'png': 'image/png',
-  'svg': 'image/svg+xml', 'wasm': 'application/wasm', 'woff2': 'font/woff2'
+  'svg': 'image/svg+xml', 'wasm': 'application/wasm', 'woff2': 'font/woff2',
+  'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'webp': 'image/webp', 'gif': 'image/gif',
+  'bmp': 'image/bmp', 'pdf': 'application/pdf', 'txt': 'text/plain', 'json': 'application/json'
 };
 
-function localResource(url: string): WebResourceResponse | null {
+interface StoredDropEntry {
+  buffer: ArrayBuffer;
+  mimeType: string;
+  createdAt: number;
+}
+
+interface HarmonyDropPayloadItem {
+  kind: string;
+  text?: string;
+  id?: string;
+  url?: string;
+  name?: string;
+  mimeType?: string;
+  size?: number;
+}
+
+const MAX_SUPERHUB_DROP_BYTES = 32 * 1024 * 1024;
+const DROP_ENTRY_TTL_MS = 120_000;
+
+function inferDropName(uri: string, fallback: string): string {
+  const clean = uri.split(/[?#]/)[0];
+  const slash = clean.lastIndexOf('/');
+  if (slash >= 0 && slash + 1 < clean.length) {
+    try {
+      return decodeURIComponent(clean.slice(slash + 1));
+    } catch {
+      return clean.slice(slash + 1);
+    }
+  }
+  return fallback;
+}
+
+function inferDropMime(name: string, fallbackMime: string): string {
+  const dot = name.lastIndexOf('.');
+  if (dot >= 0 && dot + 1 < name.length) {
+    const ext = name.slice(dot + 1).toLowerCase();
+    const mapped = CONTENT_TYPES[ext];
+    if (mapped) {
+      return mapped;
+    }
+  }
+  return fallbackMime;
+}
+
+function isImageFileName(name: string): boolean {
+  return /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(name);
+}
+
+class SuperHubDropBridge {
+  private entries: Map<string, StoredDropEntry> = new Map();
+  private seq: number = 0;
+  private runJs: ((script: string) => void) | null = null;
+  private pendingPayload: string = '';
+
+  bind(runJs: (script: string) => void): void {
+    this.runJs = runJs;
+  }
+
+  dispose(): void {
+    this.runJs = null;
+    this.entries.clear();
+    this.pendingPayload = '';
+  }
+
+  release(id: string): void {
+    if (typeof id === 'string' && id.length > 0) {
+      this.entries.delete(id);
+    }
+  }
+
+  consumePending(): string {
+    const out = this.pendingPayload;
+    this.pendingPayload = '';
+    return out;
+  }
+
+  private pruneExpired(): void {
+    const cutoff = Date.now() - DROP_ENTRY_TTL_MS;
+    const stale: string[] = [];
+    this.entries.forEach((entry: StoredDropEntry, key: string) => {
+      if (entry.createdAt < cutoff) {
+        stale.push(key);
+      }
+    });
+    for (let i = 0; i < stale.length; i++) {
+      this.entries.delete(stale[i]);
+    }
+  }
+
+  private storeUri(uri: string, preferredKind: 'image' | 'file'): HarmonyDropPayloadItem | null {
+    if (!uri || uri.length === 0) {
+      return null;
+    }
+    let fd: number = -1;
+    try {
+      const opened = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+      fd = opened.fd;
+      const stat = fileIo.statSync(fd);
+      if (stat.size <= 0 || stat.size > MAX_SUPERHUB_DROP_BYTES) {
+        return null;
+      }
+      const buffer = new ArrayBuffer(stat.size);
+      fileIo.readSync(fd, buffer);
+      this.seq += 1;
+      const id = `drop-${this.seq}-${Date.now()}`;
+      const defaultExt = preferredKind === 'image' ? 'image.png' : 'file.bin';
+      const name = inferDropName(uri, `${id}-${defaultExt}`);
+      const detectedImage = preferredKind === 'image' || isImageFileName(name);
+      const kind = detectedImage ? 'image' : 'file';
+      const mimeType = inferDropMime(name, detectedImage ? 'image/png' : 'application/octet-stream');
+      this.pruneExpired();
+      this.entries.set(id, { buffer, mimeType, createdAt: Date.now() });
+      return {
+        kind,
+        id,
+        url: `${APP_ORIGIN}__harmony_drop/${id}`,
+        name,
+        mimeType,
+        size: stat.size,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      hilog.warn(0x0000, 'ZTerm', 'Cannot read SuperHub dropped file: %{public}s', message);
+      return null;
+    } finally {
+      if (fd >= 0) {
+        try {
+          fileIo.closeSync(fd);
+        } catch {
+          // Ignore close errors after read.
+        }
+      }
+    }
+  }
+
+  handleDrop(event: DragEvent): void {
+    try {
+      const unifiedData = event.getData();
+      const records = unifiedData?.getRecords() ?? [];
+      const items: HarmonyDropPayloadItem[] = [];
+      for (let i = 0; i < records.length; i++) {
+        const record = records[i];
+        const primaryType = record.getType();
+        if (primaryType === uniformTypeDescriptor.UniformDataType.PLAIN_TEXT) {
+          const textRecord = record as unifiedDataChannel.PlainText;
+          if (textRecord.textContent && textRecord.textContent.length > 0) {
+            items.push({ kind: 'text', text: textRecord.textContent });
+          }
+          continue;
+        }
+        if (primaryType === uniformTypeDescriptor.UniformDataType.HYPERLINK) {
+          const linkRecord = record as unifiedDataChannel.Hyperlink;
+          if (linkRecord.url && linkRecord.url.length > 0) {
+            items.push({ kind: 'text', text: linkRecord.url });
+          }
+          continue;
+        }
+        if (primaryType === uniformTypeDescriptor.UniformDataType.IMAGE || primaryType.indexOf('image') >= 0) {
+          const imgRecord = record as unifiedDataChannel.Image;
+          const uri = imgRecord.imageUri || imgRecord.uri || '';
+          const stored = this.storeUri(uri, 'image');
+          if (stored) {
+            items.push(stored);
+          }
+          continue;
+        }
+        if (
+          primaryType === uniformTypeDescriptor.UniformDataType.FILE
+          || primaryType === uniformTypeDescriptor.UniformDataType.FILE_URI
+        ) {
+          const fileRecord = record as unifiedDataChannel.File;
+          const stored = this.storeUri(fileRecord.uri || '', 'file');
+          if (stored) {
+            items.push(stored);
+          }
+        }
+      }
+      if (items.length === 0) {
+        return;
+      }
+      event.setResult(DragResult.DRAG_SUCCESSFUL);
+      const serialized = JSON.stringify(items);
+      if (this.runJs) {
+        this.pendingPayload = '';
+        this.runJs(`window.ZTermHarmonyDrop && window.ZTermHarmonyDrop.onDrop(${JSON.stringify(serialized)})`);
+      } else {
+        this.pendingPayload = serialized;
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      hilog.warn(0x0000, 'ZTerm', 'SuperHub drop handling failed: %{public}s', message);
+    }
+  }
+
+  serveDropResource(path: string): WebResourceResponse {
+    this.pruneExpired();
+    const response = new WebResourceResponse();
+    const id = path.slice('__harmony_drop/'.length);
+    const entry = this.entries.get(id);
+    if (!entry) {
+      response.setResponseCode(404);
+      response.setReasonMessage('Not Found');
+      response.setResponseData('');
+      return response;
+    }
+    response.setResponseCode(200);
+    response.setReasonMessage('OK');
+    response.setResponseMimeType(entry.mimeType);
+    response.setResponseData(entry.buffer);
+    return response;
+  }
+}
+
+function localResource(url: string, superHubDrop?: SuperHubDropBridge): WebResourceResponse | null {
   if (!url.startsWith(APP_ORIGIN)) {
     return null;
   }
   const path = url.slice(APP_ORIGIN.length).split(/[?#]/)[0];
+  if (path.startsWith('__harmony_drop/') && superHubDrop) {
+    return superHubDrop.serveDropResource(path);
+  }
   const mime = CONTENT_TYPES[path.slice(path.lastIndexOf('.') + 1)];
   const response = new WebResourceResponse();
   if (!mime || !/^(index\.html|assets\/[\w-]+\.[a-z0-9]+)$/.test(path)) {
@@ -55,12 +278,46 @@ function localResource(url: string): WebResourceResponse | null {
 }
 
 // ArkWeb owns the focused editor, composition and keyboard avoidance. A tap
-// on an already focused editor can arrive without another DOM focus event.
+// on an already focused editor can arrive without another DOM focus event,
+// and direct-IME / cross-thread focus notifications may arrive when ArkWeb
+// has not bound an editable DOM node to IMF yet.
 class KeyboardBridge {
+  private runJs: ((script: string) => void) | null = null;
+  private uiContext: UIContext | null = null;
+  private nativeAttached: boolean = false;
+  private listenersBound: boolean = false;
+  private readonly onInsertText = (text: string): void => {
+    this.runJs?.(`window.ZTermHarmonyIme && window.ZTermHarmonyIme.onText(${JSON.stringify(text)})`);
+  };
+  private readonly onDeleteLeft = (length: number): void => {
+    this.runJs?.(`window.ZTermHarmonyIme && window.ZTermHarmonyIme.onDelete(${Number(length) || 1})`);
+  };
+  private readonly onFunctionKey = (): void => {
+    this.runJs?.('window.ZTermHarmonyIme && window.ZTermHarmonyIme.onEnter()');
+  };
+
+  bind(runJs: (script: string) => void, uiContext?: UIContext): void {
+    this.runJs = runJs;
+    this.uiContext = uiContext ?? null;
+  }
+
   hide(): void {
     inputMethod.getController().hideTextInput().catch((error: Error) => {
-      hilog.error(0x0000, 'ZTerm', 'Cannot hide ArkWeb keyboard: %{public}s', error.message);
+      const msg = error?.message || '';
+      if (msg.indexOf('detached') >= 0 || msg.indexOf('need to be attached') >= 0) {
+        return;
+      }
+      hilog.error(0x0000, 'ZTerm', 'Cannot hide ArkWeb keyboard: %{public}s', msg);
     });
+    this.detachIfNeeded();
+  }
+
+  detachIfNeeded(): void {
+    if (!this.nativeAttached) return;
+    this.nativeAttached = false;
+    const controller = inputMethod.getController();
+    this.detachNativeListeners(controller);
+    controller.stopInputSession().catch((_error: Error) => {});
   }
 
   show(): void {
@@ -69,8 +326,117 @@ class KeyboardBridge {
     });
   }
 
+  showRemoteIme(): void {
+    this.attachRemoteImeSession().catch((error: Error) => {
+      hilog.error(0x0000, 'ZTerm', 'Cannot show remote ArkWeb keyboard: %{public}s', error.message);
+    });
+  }
+
+  private async attachNativeSession(
+    controller: inputMethod.InputMethodController,
+    textConfig: inputMethod.TextConfig,
+  ): Promise<void> {
+    if (this.uiContext !== null && typeof controller.attachWithUIContext === 'function') {
+      try {
+        await controller.attachWithUIContext(this.uiContext, textConfig, {
+          showKeyboard: true,
+          requestKeyboardReason: inputMethod.RequestKeyboardReason.TOUCH,
+        });
+        return;
+      } catch (_uiContextError) {
+        // Fall back to attach() when attachWithUIContext fails for an unfocused UIContext.
+      }
+    }
+    await controller.attach(true, textConfig, inputMethod.RequestKeyboardReason.TOUCH);
+  }
+
+  private async attachRemoteImeSession(): Promise<void> {
+    if (typeof setTimeout === 'function') {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 40);
+      });
+    }
+    const controller = inputMethod.getController();
+    const textConfig: inputMethod.TextConfig = {
+      inputAttribute: {
+        textInputType: inputMethod.TextInputType.TEXT,
+        enterKeyType: inputMethod.EnterKeyType.SEND,
+      },
+    };
+    try {
+      this.bindNativeListeners(controller);
+      await this.attachNativeSession(controller, textConfig);
+      this.nativeAttached = true;
+      hilog.info(0x0000, 'ZTerm', 'Remote IME attach succeeded (uiContext=%{public}s)', String(this.uiContext !== null));
+    } catch (attachError) {
+      this.nativeAttached = false;
+      this.detachNativeListeners(controller);
+      throw attachError as Error;
+    }
+  }
+
+  private detachNativeListeners(controller: inputMethod.InputMethodController): void {
+    if (!this.listenersBound) return;
+    this.listenersBound = false;
+    controller.off('insertText', this.onInsertText);
+    controller.off('deleteLeft', this.onDeleteLeft);
+    controller.off('sendFunctionKey', this.onFunctionKey);
+  }
+
+  private bindNativeListeners(controller: inputMethod.InputMethodController): void {
+    if (this.listenersBound) return;
+    controller.on('insertText', this.onInsertText);
+    controller.on('deleteLeft', this.onDeleteLeft);
+    controller.on('sendFunctionKey', this.onFunctionKey);
+    this.listenersBound = true;
+  }
+
   private async showForEditor(): Promise<void> {
-    await inputMethod.getController().showTextInput(inputMethod.RequestKeyboardReason.TOUCH);
+    const controller = inputMethod.getController();
+    if (this.nativeAttached) {
+      this.detachIfNeeded();
+    }
+    try {
+      await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH);
+      // ArkWeb focus updates from JS can commit one frame after the proxy call.
+      if (typeof setTimeout === 'function') {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 30);
+        });
+        await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH);
+      }
+      return;
+    } catch (showError) {
+      // Allow ArkWeb a brief frame to finish binding IMF after programmatic focus.
+      if (typeof setTimeout === 'function') {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 90);
+        });
+        try {
+          await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH);
+          return;
+        } catch (_retryError) {
+          // Fall through to ArkUI IMF session attach for direct-IME / unbound DOM.
+        }
+      }
+      try {
+        this.bindNativeListeners(controller);
+        await this.attachNativeSession(controller, {
+          inputAttribute: {
+            textInputType: inputMethod.TextInputType.TEXT,
+            enterKeyType: inputMethod.EnterKeyType.SEND,
+          },
+        });
+        this.nativeAttached = true;
+      } catch (attachError) {
+        this.nativeAttached = false;
+        this.detachNativeListeners(controller);
+        if (attachError instanceof TypeError) {
+          throw showError as Error;
+        }
+        throw attachError as Error;
+      }
+    }
   }
 }
 
@@ -134,23 +500,126 @@ class ConnectionTask {
     if (typeof required !== 'boolean') return;
     this.pending = this.pending.then(async () => {
       if (required === this.running) return;
-      if (required) {
-        const agent = await wantAgent.getWantAgent({
-          wants: [{ bundleName: this.context.abilityInfo.bundleName, abilityName: this.context.abilityInfo.name }],
-          operationType: wantAgent.OperationType.START_ABILITY,
-          requestCode: 0,
-          wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
-        });
-        await backgroundTaskManager.startBackgroundRunning(this.context,
-          backgroundTaskManager.BackgroundMode.MULTI_DEVICE_CONNECTION, agent);
-      } else {
-        await backgroundTaskManager.stopBackgroundRunning(this.context);
+      try {
+        if (required) {
+          const agent = await wantAgent.getWantAgent({
+            wants: [{ bundleName: this.context.abilityInfo.bundleName, abilityName: this.context.abilityInfo.name }],
+            operationType: wantAgent.OperationType.START_ABILITY,
+            requestCode: 0,
+            wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+          });
+          await backgroundTaskManager.startBackgroundRunning(this.context,
+            backgroundTaskManager.BackgroundMode.MULTI_DEVICE_CONNECTION, agent);
+        } else {
+          await backgroundTaskManager.stopBackgroundRunning(this.context);
+        }
+        this.running = required;
+        hilog.info(0x0000, 'ZTerm', 'Connection task active=%{public}s', String(required));
+      } catch (error) {
+        if (!required) {
+          this.running = false;
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        hilog.error(0x0000, 'ZTerm', 'Connection task failed: %{public}s', message);
       }
-      this.running = required;
-      hilog.info(0x0000, 'ZTerm', 'Connection task active=%{public}s', String(required));
-    }).catch((error: Error) => {
-      hilog.error(0x0000, 'ZTerm', 'Connection task failed: %{public}s', error.message);
     });
+  }
+}
+
+class OrientationBridge {
+  private onChanged: (() => void) | null = null;
+  private resolveWindow: (() => Promise<window.Window>) | null = null;
+
+  bind(resolveWindow: () => Promise<window.Window>, onChanged: () => void): void {
+    this.resolveWindow = resolveWindow;
+    this.onChanged = onChanged;
+  }
+
+  setOrientation(mode: string): void {
+    const targetMode = mode === 'landscape'
+      ? window.Orientation.LANDSCAPE
+      : mode === 'portrait'
+        ? window.Orientation.PORTRAIT
+        : window.Orientation.FOLLOW_DESKTOP;
+    const winPromise = this.resolveWindow
+      ? this.resolveWindow()
+      : Promise.reject(new Error('Harmony window unavailable'));
+    winPromise.then((win) => win.setPreferredOrientation(targetMode)).then(() => {
+      this.onChanged?.();
+    }).catch((error: Error) => {
+      hilog.error(0x0000, 'ZTerm', 'Cannot set Harmony orientation: %{public}s', error.message);
+    });
+  }
+}
+
+class ContinuationBridge {
+  publishSnapshot(snapshotJson: string): void {
+    if (typeof snapshotJson !== 'string' || snapshotJson.length === 0) return;
+    AppStorage.setOrCreate('ztermContinuationState', snapshotJson);
+  }
+
+  consumePending(): string {
+    const pending = AppStorage.get<string>('ztermPendingContinuation') ?? '';
+    if (pending.length > 0) {
+      AppStorage.setOrCreate('ztermPendingContinuation', '');
+    }
+    return pending;
+  }
+}
+
+class NetworkBridge {
+  private netCon: connection.NetConnection | null = null;
+  private runJs: ((script: string) => void) | null = null;
+  private debounceTimer: number = -1;
+  private startedAt: number = 0;
+
+  start(runJs: (script: string) => void): void {
+    this.runJs = runJs;
+    if (this.netCon !== null) return;
+    try {
+      const con = connection.createNetConnection();
+      this.netCon = con;
+      this.startedAt = Date.now();
+      const onChange = (): void => this.scheduleNotify();
+      con.on('netAvailable', onChange);
+      con.on('netCapabilitiesChange', onChange);
+      con.on('netConnectionPropertiesChange', onChange);
+      con.on('netLost', onChange);
+      con.register((error) => {
+        if (error) {
+          hilog.warn(0x0000, 'ZTerm', 'Cannot register Harmony net listener: %{public}s', error.message ?? String(error.code));
+        }
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      hilog.warn(0x0000, 'ZTerm', 'Cannot create Harmony net connection: %{public}s', message);
+    }
+  }
+
+  private scheduleNotify(): void {
+    if (Date.now() - this.startedAt < 800) {
+      return;
+    }
+    if (this.debounceTimer !== -1) {
+      clearTimeout(this.debounceTimer);
+    }
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = -1;
+      this.runJs?.(NATIVE_NETWORK_CHANGE_SCRIPT);
+    }, 150);
+  }
+
+  dispose(): void {
+    if (this.debounceTimer !== -1) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = -1;
+    }
+    const con = this.netCon;
+    this.netCon = null;
+    this.runJs = null;
+    if (con) {
+      con.unregister((_error) => {});
+    }
   }
 }
 
@@ -163,6 +632,18 @@ struct Index {
   @State private pasteVisible: boolean = false;
   private clipboard: ClipboardBridge = new ClipboardBridge((visible: boolean) => { this.pasteVisible = visible; });
   private connectionTask: ConnectionTask = new ConnectionTask(this.getUIContext().getHostContext() as common.UIAbilityContext);
+  private continuation: ContinuationBridge = new ContinuationBridge();
+  private orientation: OrientationBridge = new OrientationBridge();
+  private network: NetworkBridge = new NetworkBridge();
+  private superHubDrop: SuperHubDropBridge = new SuperHubDropBridge();
+  @State private dropOverlayVisible: boolean = false;
+  private appWindow: window.Window | null = null;
+  private readonly onWindowSizeChange = (): void => {
+    if (!this.controllerAttached) return;
+    this.controller.runJavaScript("window.dispatchEvent(new Event('resize'))").catch((error: Error) => {
+      hilog.error(0x0000, 'ZTerm', 'Cannot notify Web window resize: %{public}s', error.message);
+    });
+  };
   @State private themeBackground: string = 'transparent';
   private systemBars: SystemBarsBridge = new SystemBarsBridge(async (light: boolean, background: string, foreground: string) => {
     const name = this.getUIContext().getWindowName();
@@ -198,17 +679,31 @@ struct Index {
 
   onPageHide(): void {
     this.clipboard.cancel();
+    this.keyboard.detachIfNeeded();
     if (this.controllerAttached) this.controller.onInactive();
   }
 
   aboutToDisappear(): void {
     this.clipboard.cancel();
+    this.keyboard.detachIfNeeded();
+    this.network.dispose();
+    this.superHubDrop.dispose();
+    this.appWindow?.off('windowSizeChange', this.onWindowSizeChange);
+    try {
+      this.appWindow?.off('windowStatusChange', this.onWindowSizeChange);
+    } catch {
+      // Ignore on OS builds without windowStatusChange unregistration.
+    }
+    this.appWindow = null;
     if (this.controllerAttached) {
       this.connectionTask.setRequired(false);
       this.controller.deleteJavaScriptRegister('ZTermConnectionTask');
       this.controller.deleteJavaScriptRegister('ZTermHarmonyKeyboard');
       this.controller.deleteJavaScriptRegister('ZTermHarmonyClipboard');
       this.controller.deleteJavaScriptRegister('ZTermHarmonySystemBars');
+      this.controller.deleteJavaScriptRegister('ZTermHarmonyContinuation');
+      this.controller.deleteJavaScriptRegister('ZTermHarmonyOrientation');
+      this.controller.deleteJavaScriptRegister('ZTermHarmonyDropBridge');
       this.controllerAttached = false;
     }
   }
@@ -228,15 +723,53 @@ struct Index {
   }
 
   build() {
-    Stack() {
+    Stack({ alignContent: Alignment.Top }) {
       Web({ src: APP_ORIGIN + 'index.html', controller: this.controller })
         // The SDK documents null for pass-through but omits it from the callback type.
-        .onInterceptRequest((event) => localResource(event.request.getRequestUrl())!)
+        .onInterceptRequest((event) => localResource(event.request.getRequestUrl(), this.superHubDrop)!)
         .onControllerAttached(() => {
           this.controllerAttached = true;
+          this.keyboard.bind((script: string) => {
+            if (!this.controllerAttached) return;
+            this.controller.runJavaScript(script).catch((_error: Error) => {});
+          }, this.getUIContext());
+          this.network.start((script: string) => {
+            if (!this.controllerAttached) return;
+            this.controller.runJavaScript(script).catch((_error: Error) => {});
+          });
+          this.superHubDrop.bind((script: string) => {
+            if (!this.controllerAttached) return;
+            this.controller.runJavaScript(script).catch((_error: Error) => {});
+          });
           this.controller.registerJavaScriptProxy(this.connectionTask, 'ZTermConnectionTask', ['setRequired'], [], LOCAL_APP_PERMISSION);
-          this.controller.registerJavaScriptProxy(this.keyboard, 'ZTermHarmonyKeyboard', ['show', 'hide'], [], LOCAL_APP_PERMISSION);
+          this.controller.registerJavaScriptProxy(this.keyboard, 'ZTermHarmonyKeyboard', ['show', 'hide', 'showRemoteIme'], [], LOCAL_APP_PERMISSION);
           this.controller.registerJavaScriptProxy(this.clipboard, 'ZTermHarmonyClipboard', ['readText', 'writeText'], [], LOCAL_APP_PERMISSION);
+          this.controller.registerJavaScriptProxy(this.continuation, 'ZTermHarmonyContinuation', ['publishSnapshot', 'consumePending'], [], LOCAL_APP_PERMISSION);
+          this.controller.registerJavaScriptProxy(this.superHubDrop, 'ZTermHarmonyDropBridge', ['release', 'consumePending'], [], LOCAL_APP_PERMISSION);
+          this.orientation.bind(
+            () => this.appWindow
+              ? Promise.resolve(this.appWindow)
+              : window.getLastWindow(this.getUIContext().getHostContext() as common.UIAbilityContext),
+            this.onWindowSizeChange,
+          );
+          this.controller.registerJavaScriptProxy(this.orientation, 'ZTermHarmonyOrientation', ['setOrientation'], [], LOCAL_APP_PERMISSION);
+          window.getLastWindow(this.getUIContext().getHostContext() as common.UIAbilityContext).then((win) => {
+            if (!this.controllerAttached) return;
+            this.appWindow = win;
+            win.on('windowSizeChange', this.onWindowSizeChange);
+            try {
+              win.on('windowStatusChange', this.onWindowSizeChange);
+            } catch (statusErr) {
+              const message = statusErr instanceof Error ? statusErr.message : String(statusErr);
+              hilog.warn(0x0000, 'ZTerm', 'Cannot subscribe windowStatusChange: %{public}s', message);
+            }
+            this.onWindowSizeChange();
+          }).catch((error: Error) => {
+            hilog.error(0x0000, 'ZTerm', 'Cannot subscribe windowSizeChange: %{public}s', error.message);
+          });
+        })
+        .onPageEnd(() => {
+          this.onWindowSizeChange();
         })
         .javaScriptProxy({
           object: this.systemBars,
@@ -257,6 +790,30 @@ struct Index {
         .backgroundColor(this.themeBackground)
         .width('100%')
         .height('100%')
+        .allowDrop([
+          uniformTypeDescriptor.UniformDataType.PLAIN_TEXT,
+          uniformTypeDescriptor.UniformDataType.HYPERLINK,
+          uniformTypeDescriptor.UniformDataType.IMAGE,
+          uniformTypeDescriptor.UniformDataType.FILE,
+          uniformTypeDescriptor.UniformDataType.FILE_URI
+        ])
+        .onDragEnter(() => { this.dropOverlayVisible = true; })
+        .onDragLeave(() => { this.dropOverlayVisible = false; })
+        .onDrop((event: DragEvent) => {
+          this.dropOverlayVisible = false;
+          this.superHubDrop.handleDrop(event);
+        })
+      if (this.dropOverlayVisible) {
+        Text('松手选择发送到远端或 File Hub')
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#ffffff')
+          .backgroundColor('#cc2563eb')
+          .padding({ left: 14, right: 14, top: 8, bottom: 8 })
+          .borderRadius(999)
+          .margin({ top: 16 })
+          .hitTestBehavior(HitTestMode.None)
+      }
       if (this.pasteVisible) {
         Stack() {
           Row({ space: 16 }) {
@@ -272,5 +829,18 @@ struct Index {
     .width('100%')
     .height('100%')
     .backgroundColor(this.themeBackground)
+    .allowDrop([
+      uniformTypeDescriptor.UniformDataType.PLAIN_TEXT,
+      uniformTypeDescriptor.UniformDataType.HYPERLINK,
+      uniformTypeDescriptor.UniformDataType.IMAGE,
+      uniformTypeDescriptor.UniformDataType.FILE,
+      uniformTypeDescriptor.UniformDataType.FILE_URI
+    ])
+    .onDragEnter(() => { this.dropOverlayVisible = true; })
+    .onDragLeave(() => { this.dropOverlayVisible = false; })
+    .onDrop((event: DragEvent) => {
+      this.dropOverlayVisible = false;
+      this.superHubDrop.handleDrop(event);
+    })
   }
 }
