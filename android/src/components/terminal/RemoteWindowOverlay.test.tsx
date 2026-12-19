@@ -1306,21 +1306,20 @@ describe('RemoteWindowOverlay', () => {
       fireEvent.click(screen.getByTestId('remote-window-quickbar-toggle-pill'));
       await waitFor(() => expect(overlay.style.paddingBottom).toBe('0px'));
       expect(Number.parseFloat(content.style.width)).toBeCloseTo(sourceWidth * Math.min(1280 / sourceWidth, 700 / sourceHeight));
-      // jsdom has no layout. Derive the visible canvas DOM rect from the real
+      // jsdom has no layout. Derive the visible video DOM rect from the real
       // projected parent styles, rather than installing the expected fit rect.
-      const canvas = screen.getByTestId('remote-window-focus-display-canvas') as HTMLCanvasElement;
-      canvas.width = sourceWidth;
-      canvas.height = sourceHeight;
-      expect(canvas.style.objectFit).toBe('contain');
-      expect(content.contains(canvas)).toBe(true);
-      Object.defineProperty(canvas, 'getBoundingClientRect', { configurable: true, value: () => {
+      expect(screen.queryByTestId('remote-window-focus-display-canvas')).toBeNull();
+      const video = screen.getByTestId('remote-window-video') as HTMLVideoElement;
+      expect(video.style.objectFit).toBe('contain');
+      expect(content.contains(video)).toBe(true);
+      Object.defineProperty(video, 'getBoundingClientRect', { configurable: true, value: () => {
         const left = Number.parseFloat(content.style.left);
         const top = Number.parseFloat(content.style.top);
         const width = Number.parseFloat(content.style.width);
         const height = Number.parseFloat(content.style.height);
         return { x: left, y: top, left, top, right: left + width, bottom: top + height, width, height, toJSON: () => ({}) };
       } });
-      const mediaRect = canvas.getBoundingClientRect();
+      const mediaRect = video.getBoundingClientRect();
       expect(mediaRect.left).toBeGreaterThanOrEqual(0);
       expect(mediaRect.top).toBeGreaterThanOrEqual(0);
       expect(mediaRect.right).toBeLessThanOrEqual(1280);
@@ -2631,8 +2630,8 @@ describe('RemoteWindowOverlay', () => {
         expect(screen.getByTestId('remote-window-video-wallpaper').style.opacity).toBe('0');
       });
       expect(video.style.opacity).toBe('1');
-      expect(drawImage).toHaveBeenCalledWith(video, 0, 0, 1280, 720);
-      expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
+      // Only the periodic offscreen frozen-frame snapshot may draw; no display canvas copy.
+      expect(screen.queryByTestId('remote-window-focus-display-canvas')).toBeNull();
       expect((video as HTMLVideoElement).style.visibility).toBe('visible');
     } finally {
       getContextSpy.mockRestore();
@@ -5424,7 +5423,7 @@ describe('RemoteWindowOverlay', () => {
       fireEvent.click(await screen.findByTestId('remote-window-target-app-fullscreen-rearm'));
       const surface = await screen.findByTestId('remote-window-video-surface');
       const video = await screen.findByTestId('remote-window-video') as HTMLVideoElement;
-      const canvas = screen.getByTestId('remote-window-focus-display-canvas') as HTMLCanvasElement;
+      expect(screen.queryByTestId('remote-window-focus-display-canvas')).toBeNull();
       Object.defineProperties(video, {
         readyState: { configurable: true, value: 4 },
         videoWidth: { configurable: true, value: 786 },
@@ -5450,9 +5449,10 @@ describe('RemoteWindowOverlay', () => {
       act(() => {
         frameCallbacks.find((frame) => frame.video === video)?.callback(0, { presentedFrames: 1 } as VideoFrameCallbackMetadata);
       });
-      await waitFor(() => expect(drawImage).toHaveBeenCalled());
-      expect(screen.getByTestId('remote-window-video-wallpaper').style.opacity).toBe('0');
+      await waitFor(() => expect(video.style.opacity).toBe('1'));
+      // Clear any initial offscreen frozen-frame snapshot calls before relocation.
       drawImage.mockClear();
+      expect(screen.getByTestId('remote-window-video-wallpaper').style.opacity).toBe('0');
       const callbackCountBeforeFullscreen = frameCallbacks.length;
 
       view.rerender(renderOverlay(true));
@@ -5474,9 +5474,10 @@ describe('RemoteWindowOverlay', () => {
         frameCallbacks[callbackCountBeforeFullscreen]?.callback(0, { presentedFrames: 2 } as VideoFrameCallbackMetadata);
       });
 
-      expect(drawImage).toHaveBeenCalled();
+      expect(drawImage).not.toHaveBeenCalled();
       expect(screen.getByTestId('remote-window-video')).toBe(video);
-      expect(screen.getByTestId('remote-window-focus-display-canvas')).toBe(canvas);
+      expect(video.style.opacity).toBe('1');
+      expect(screen.queryByTestId('remote-window-focus-display-canvas')).toBeNull();
       expect(video.srcObject).toBe(mediaStream);
       expect(startStream).toHaveBeenCalledTimes(1);
       expect(stopStream).not.toHaveBeenCalled();

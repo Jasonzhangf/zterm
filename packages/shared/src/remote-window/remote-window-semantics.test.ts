@@ -180,11 +180,11 @@ describe('remote-window-semantics', () => {
     const relayReceiver = { playoutDelayHint: null as number | null, jitterBufferTarget: null as number | null };
     const defaultReceiver = { playoutDelayHint: null as number | null, jitterBufferTarget: null as number | null };
 
-    expect(applyVideoReceiverPlayoutBuffer(lanReceiver, 'balanced', 'lan')).toBe(0.01);
-    expect(lanReceiver.playoutDelayHint).toBe(0.01);
-    expect(lanReceiver.jitterBufferTarget).toBe(10);
+    expect(applyVideoReceiverPlayoutBuffer(lanReceiver, 'balanced', 'lan')).toBe(0.004);
+    expect(lanReceiver.playoutDelayHint).toBe(0.004);
+    expect(lanReceiver.jitterBufferTarget).toBe(4);
 
-    expect(applyVideoReceiverPlayoutBuffer(lanReceiver, 'sharp', 'lan')).toBe(0.015);
+    expect(applyVideoReceiverPlayoutBuffer(lanReceiver, 'sharp', 'lan')).toBe(0.006);
     expect(applyVideoReceiverPlayoutBuffer(relayReceiver, 'balanced', 'relay')).toBe(0.055);
     expect(relayReceiver.jitterBufferTarget).toBe(55);
 

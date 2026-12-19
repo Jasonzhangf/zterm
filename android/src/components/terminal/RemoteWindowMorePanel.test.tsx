@@ -184,6 +184,7 @@ describe('RemoteWindowMorePanel live quality apply', () => {
 
     fireEvent.click(screen.getByTestId('remote-window-settings-tab-network'));
     expect(screen.queryByTestId('remote-window-section-performance')).toBeNull();
+    expect(screen.queryByTestId('remote-window-network-hud-select')).toBeNull();
     expect(screen.getByTestId('remote-window-network-route-current').textContent).toContain('直连 (LAN)');
     fireEvent.click(screen.getByTestId('remote-window-route-relay'));
     fireEvent.click(screen.getByTestId('remote-window-route-auto'));
@@ -194,7 +195,11 @@ describe('RemoteWindowMorePanel live quality apply', () => {
 
     fireEvent.click(screen.getByTestId('remote-window-settings-tab-input'));
     expect(screen.getByTestId('remote-window-keyboard-mode-toggle')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-touch-gesture-guide').tagName).toBe('DETAILS');
     expect(screen.queryByTestId('remote-window-section-network')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('remote-window-settings-tab-display'));
+    expect(screen.getByTestId('remote-window-audio-enabled-toggle')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('remote-window-settings-tab-system'));
     fireEvent.click(screen.getByText('关闭当前面板'));

@@ -61,7 +61,7 @@ describe('RemoteWindowVideoContent view owner', () => {
     expect(screen.queryByTestId('remote-window-focus-display-canvas')).toBeNull();
   });
 
-  it('renders focus display canvas instead of visible video when no overview crop', () => {
+  it('renders live video directly without focus display canvas for non-composite streams', () => {
     render(<RemoteWindowVideoContent
       streamStarted
       streamStatus="streaming"
@@ -69,21 +69,18 @@ describe('RemoteWindowVideoContent view owner', () => {
       receiverAttached
       overviewCropVisible={false}
       videoHasPlayed={false}
-      
       focusedVideoStyle={null}
       {...refs}
       onVideoLifecycle={vi.fn()}
     />);
-    const canvas = screen.getByTestId('remote-window-focus-display-canvas');
-    expect(canvas).toBeTruthy();
-    expect(canvas.style.objectFit).toBe('contain');
-    expect(canvas.style.objectPosition).toBe('50% 50%');
-    expect(canvas.style.opacity).toBe('0');
+    expect(screen.queryByTestId('remote-window-focus-display-canvas')).toBeNull();
     const video = screen.getByTestId('remote-window-video');
+    expect(video.style.objectFit).toBe('contain');
+    expect(video.style.objectPosition).toBe('50% 50%');
     expect(video.style.opacity).toBe('0');
   });
 
-  it('reveals focus display canvas only after a real or frozen frame is available', () => {
+  it('reveals live video or frozen/composite focus canvas according to render state', () => {
     const common = {
       streamStarted: true,
       streamStatus: 'streaming',
@@ -95,20 +92,22 @@ describe('RemoteWindowVideoContent view owner', () => {
       onVideoLifecycle: vi.fn(),
     };
     const { rerender } = render(<RemoteWindowVideoContent {...common} videoHasPlayed={false} frozenFrameAvailable={false} />);
-    expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('0');
+    expect(screen.queryByTestId('remote-window-focus-display-canvas')).toBeNull();
+    expect(screen.getByTestId('remote-window-video').style.opacity).toBe('0');
     rerender(<RemoteWindowVideoContent {...common} videoHasPlayed={false} frozenFrameAvailable />);
     expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
     expect(screen.getByTestId('remote-window-video').style.opacity).toBe('0');
     rerender(<RemoteWindowVideoContent {...common} videoHasPlayed frozenFrameAvailable={false} />);
-    expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
+    expect(screen.queryByTestId('remote-window-focus-display-canvas')).toBeNull();
     expect(screen.getByTestId('remote-window-video').style.opacity).toBe('1');
     rerender(<RemoteWindowVideoContent {...common} videoHasPlayed={false} hasDecodedFrame={false} />);
     expect(screen.getByTestId('remote-window-video').style.opacity).toBe('0');
-    expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('0');
+    expect(screen.queryByTestId('remote-window-focus-display-canvas')).toBeNull();
     expect(screen.getByTestId('remote-window-stage-status')).toBeTruthy();
     rerender(<RemoteWindowVideoContent {...common} videoHasPlayed hasDecodedFrame />);
     expect(screen.getByTestId('remote-window-video').style.opacity).toBe('1');
     expect(screen.getByTestId('remote-window-video').style.visibility).toBe('visible');
+    expect(screen.queryByTestId('remote-window-focus-display-canvas')).toBeNull();
     rerender(<RemoteWindowVideoContent {...common} videoHasPlayed hasDecodedFrame compositeSource />);
     expect(screen.getByTestId('remote-window-video').style.opacity).toBe('0');
     expect(screen.getByTestId('remote-window-video').style.visibility).toBe('hidden');

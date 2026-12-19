@@ -5,6 +5,7 @@ import CoreGraphics
 import CoreMedia
 import CoreVideo
 import IOKit.pwr_mgt
+import Metal
 import ScreenCaptureKit
 import VideoToolbox
 
@@ -232,9 +233,13 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         var opts: [CIContextOption: Any] = [
             .cacheIntermediates: false,
             .workingFormat: CIFormat.RGBA8,
+            .useSoftwareRenderer: false,
         ]
         if let srgb = CGColorSpace(name: CGColorSpace.sRGB) {
             opts[.workingColorSpace] = srgb
+        }
+        if let device = MTLCreateSystemDefaultDevice() {
+            return CIContext(mtlDevice: device, options: opts)
         }
         return CIContext(options: opts)
     }()
@@ -263,7 +268,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let cfg = SCStreamConfiguration()
         cfg.width = Int(tile.rect.width)
         cfg.height = Int(tile.rect.height)
-        cfg.queueDepth = gameMode ? 1 : 2
+        cfg.queueDepth = 1
         cfg.pixelFormat = kCVPixelFormatType_32BGRA
         cfg.showsCursor = showsCursor
         if let binding, binding.mode == ZtermDisplayIncludingWindow {
@@ -656,7 +661,8 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AllowTemporalCompression, value: kCFBooleanTrue)
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 1))
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 0))
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, value: kCFBooleanTrue)
         VTSessionSetProperty(
             vt,
             key: kVTCompressionPropertyKey_ProfileLevel,
@@ -1059,7 +1065,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         }
         cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(curFps, 1)))
-        cfg.queueDepth = gameMode ? 1 : 2
+        cfg.queueDepth = 1
         cfg.showsCursor = curShowsCursor
         if audioCaptureEnabled && onAudio != nil {
             if #available(macOS 13.0, *) {

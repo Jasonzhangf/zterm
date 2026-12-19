@@ -68,7 +68,7 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     expect(options.subscribeDecodedFrame).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the selected native resolution through the decoded focus canvas', () => {
+  it('skips full-frame canvas copy for non-composite streams when layout is null', () => {
     const receiver = { getTracks: () => [] } as unknown as MediaStream;
     const video = document.createElement('video');
     Object.defineProperties(video, {
@@ -102,13 +102,10 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
 
     act(() => subscriber?.({ video, lane: 'focus', presentedFrames: 1 }));
 
-    expect(focus.width).toBe(3840);
-    expect(focus.height).toBe(2160);
-    expect(focus.dataset.paneSourceAspect).toBe(String(3840 / 2160));
-    expect(context.drawImage).toHaveBeenCalledWith(video, 0, 0, 3840, 2160);
+    expect(context.drawImage).not.toHaveBeenCalled();
   });
 
-  it('draws focus from the playback decoded-frame subscription without owning RVFC', () => {
+  it('skips focus canvas drawImage when layout is null even across video resizes', () => {
     const receiver = { getTracks: () => [] } as unknown as MediaStream;
     const video = document.createElement('video');
     Object.defineProperties(video, {
@@ -140,12 +137,9 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     }));
 
     act(() => subscriber?.({ video, lane: 'focus', presentedFrames: 1 }));
-    expect(context.drawImage).toHaveBeenCalledWith(video, 0, 0, 1280, 720);
     Object.defineProperty(video, 'videoWidth', { configurable: true, value: 786 });
     act(() => subscriber?.({ video, lane: 'focus', presentedFrames: 2 }));
-    expect(focus.width).toBe(786);
-    expect(focus.height).toBe(720);
-    expect(context.drawImage).toHaveBeenLastCalledWith(video, 0, 0, 786, 720);
+    expect(context.drawImage).not.toHaveBeenCalled();
   });
 
   it('crops the visible focus canvas from the daemon canvas layout', () => {
@@ -253,7 +247,7 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     expect(unsubscribe).toBeNull();
   });
 
-  it('draws focus once for each unique decoded frame without a display-rAF loop', () => {
+  it('draws composite focus once for each unique decoded frame without a display-rAF loop', () => {
     const receiver = { getTracks: () => [] } as unknown as MediaStream;
     const video = document.createElement('video');
     Object.defineProperties(video, {
@@ -265,11 +259,12 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     const focus = document.createElement('canvas');
     const context = { drawImage: vi.fn() };
     focus.getContext = vi.fn(() => context) as unknown as HTMLCanvasElement['getContext'];
+    const slot = { windowId: 'focus', offsetX: 0, offsetY: 0, width: 1280, height: 720 };
     let subscriber: ((frame: RemoteWindowDecodedFrame) => void) | null = null;
 
     renderHook(() => useRemoteWindowCompositeCanvas({
-      layout: null,
-      focusedWindow: null,
+      layout: { windows: [slot], canvasWidth: 1280, canvasHeight: 720 },
+      focusedWindow: slot,
       overviewCropVisible: false,
       receiverMediaStream: receiver,
       overviewMediaStream: null,

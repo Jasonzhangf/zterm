@@ -566,9 +566,10 @@ describe('RemoteWindow four-corner dock access', () => {
     expect(rows.contains(screen.getByTestId('remote-window-tools-collapse-bar'))).toBe(false);
     const quickBar = within(toolsPanel).getByTestId('remote-window-quickbar');
     expect(rows.contains(quickBar)).toBe(true);
-    expect(getComputedStyle(quickBar).flexWrap).toBe('wrap');
+    expect(getComputedStyle(quickBar).flexDirection).toBe('column');
     expect(getComputedStyle(quickBar).overflowX).not.toBe('auto');
-    expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-row-1')).display).toBe('contents');
+    expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-row-1')).flexDirection).toBe('column');
+    expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-fixed-row-1')).flexWrap).toBe('wrap');
     fireEvent.click(within(toolsPanel).getByRole('button', { name: '工具' }));
     expect(screen.queryByTestId('remote-window-corner-panel-tools')).toBeNull();
     fireEvent.click(screen.getByTestId('remote-window-quickbar-toggle-pill'));
@@ -722,7 +723,7 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(restoredTextarea.value).toBe('after direct ime');
   });
 
-  it('opens native IME directly without calling onToggleCorner or rendering composer when direct-IME is active in workspace mode', () => {
+  it('suppresses auto-popup on remote focus when direct-IME is active, while explicit input pill always opens composer and avoids duplicate tools entries', () => {
     window.localStorage.setItem('zterm:remote-window-direct-ime:v1', '1');
     remoteWindowDirectImeSignalChannel.publish(true);
     const onToggleCorner = vi.fn();
@@ -735,18 +736,32 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     });
     const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
 
-    fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
-    expect(onToggleCorner).not.toHaveBeenCalled();
+    // Remote input focus under direct-IME opens native IME ONLY without popping up composer.
+    rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} />);
     expect(onInputExpandedChange).toHaveBeenCalledWith(false);
     expect(props.onRequestKeyboard).toHaveBeenCalledTimes(1);
     expect(Keyboard.show).toHaveBeenCalled();
     expect(screen.queryByTestId('remote-window-standalone-input')).toBeNull();
     expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
 
-    // Even if openCorner is externally set to 'input', direct-IME prevents composer popup.
-    rerender(<RemoteWindowBottomDocks {...props} openCorner="input" />);
-    expect(screen.queryByTestId('remote-window-standalone-input')).toBeNull();
-    expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
+    // Explicit bottom-right input icon tap ALWAYS opens composer so user can compose or disable direct-IME.
+    fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
+    expect(onToggleCorner).toHaveBeenCalledWith('input');
+
+    rerender(<RemoteWindowBottomDocks {...props} openCorner="input" remoteTextInputFocusNonce={1} />);
+    expect(screen.getByTestId('remote-window-input-fav-dock')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-standalone-input')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-direct-ime-toggle')).toBeTruthy();
+
+    // Workspace tools panel omits duplicate Settings ('更多') and orientation ('旋转') buttons.
+    rerender(<RemoteWindowBottomDocks {...props} openCorner="tools" onToggleOrientation={vi.fn()} />);
+    expect(screen.queryByTestId('remote-window-more-toggle')).toBeNull();
+    expect(screen.queryByTestId('remote-window-tools-orientation-toggle')).toBeNull();
+    expect(screen.getByTestId('remote-window-tools-collapse-bar')).toBeTruthy();
+
+    // Standalone (non-workspace) tools panel keeps '更多' as its unique settings entry.
+    rerender(<RemoteWindowBottomDocks {...props} workspace={false} openCorner="tools" onToggleOrientation={vi.fn()} />);
+    expect(screen.getByTestId('remote-window-more-toggle')).toBeTruthy();
   });
 
   it('keeps workspace drafts scoped and cancels a retry or delayed Enter across focus changes', () => {

@@ -74,6 +74,54 @@ function formatResolvedRouteBadge(resolvedPath?: string | null): string {
   }
 }
 
+function MenuToggleButton({
+  active,
+  onClick,
+  testId,
+  activeLabel = '已开启',
+  inactiveLabel = '已关闭',
+  ariaLabel,
+}: {
+  active: boolean;
+  onClick: () => void;
+  testId: string;
+  activeLabel?: string;
+  inactiveLabel?: string;
+  ariaLabel?: string;
+}) {
+  return (
+    <AmbientButton
+      type="button"
+      data-testid={testId}
+      aria-label={ariaLabel}
+      aria-pressed={active}
+      onClick={onClick}
+      style={{
+        minHeight: 32,
+        height: 32,
+        padding: '0 12px',
+        borderRadius: 8,
+        fontSize: 12,
+        fontWeight: 600,
+        cursor: 'pointer',
+        ...(active
+          ? {
+              background: 'var(--zterm-settings-accent)',
+              color: 'var(--zterm-settings-accent-text)',
+              borderColor: 'transparent',
+            }
+          : {
+              background: 'var(--zterm-panel-surface)',
+              color: 'var(--zterm-panel-text)',
+              borderColor: 'var(--zterm-panel-border)',
+            }),
+      }}
+    >
+      {active ? activeLabel : inactiveLabel}
+    </AmbientButton>
+  );
+}
+
 export interface RemoteWindowMorePanelProps {
   quickTools?: ReactNode;
   fullscreen: boolean;
@@ -176,17 +224,20 @@ export function RemoteWindowMorePanel({
   const sectionBoxStyle = {
     display: 'flex',
     flexDirection: 'column' as const,
-    gap: 8,
-    paddingTop: 10,
-    marginTop: 4,
-    borderTop: '1px solid var(--zterm-panel-border)',
+    gap: 10,
+    padding: 12,
+    marginTop: 12,
+    borderRadius: 12,
+    border: '1px solid var(--zterm-panel-border)',
+    background: 'color-mix(in srgb, var(--zterm-panel-surface) 88%, transparent)',
   };
   const sectionTitleStyle = {
-    fontSize: 11,
-    fontWeight: 800,
-    letterSpacing: '0.03em',
-    color: 'var(--zterm-panel-muted)',
-    textTransform: 'uppercase' as const,
+    fontSize: 12,
+    fontWeight: 700,
+    letterSpacing: '0.01em',
+    color: 'var(--zterm-panel-text)',
+    paddingBottom: 6,
+    borderBottom: '1px solid color-mix(in srgb, var(--zterm-panel-border) 60%, transparent)',
   };
   const hasNetworkRouteActions = Boolean(
     networkRouteControls?.onUseAuto
@@ -257,14 +308,14 @@ export function RemoteWindowMorePanel({
   return (
     <div data-testid="remote-window-stream-status-panel" data-no-drag="true" style={styles.streamStatusPanel}>
       <div style={styles.morePanelHeader}>
-        <span>串流设置</span>
+        <span style={{ fontSize: 14, fontWeight: 700 }}>{workspaceMenuActions ? '工作区与串流设置' : '串流设置'}</span>
         <AmbientButton
           type="button"
           data-testid="remote-window-more-close"
           aria-label="关闭串流设置"
           title="关闭串流设置"
           onClick={onDismiss}
-          style={styles.morePanelCloseButton}
+          style={{ ...styles.morePanelCloseButton, minHeight: 30, borderRadius: 8, padding: '0 10px', fontSize: 12 }}
         >
           收起
         </AmbientButton>
@@ -276,10 +327,13 @@ export function RemoteWindowMorePanel({
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 6,
+          gap: 4,
           overflowX: 'auto',
           scrollbarWidth: 'none',
-          paddingBottom: 4,
+          padding: 4,
+          borderRadius: 10,
+          background: 'color-mix(in srgb, var(--zterm-panel-text) 6%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent)',
         }}
       >
         {SETTINGS_CATEGORIES.map((category) => {
@@ -292,7 +346,19 @@ export function RemoteWindowMorePanel({
               aria-selected={selected}
               data-testid={`remote-window-settings-tab-${category.id}`}
               onClick={() => setActiveCategory(category.id)}
-              style={selected ? styles.headerModeButtonActive : styles.headerModeButton}
+              style={{
+                ...(selected ? styles.headerModeButtonActive : styles.headerModeButton),
+                flex: '0 0 auto',
+                minHeight: 32,
+                height: 32,
+                borderRadius: 8,
+                padding: '0 10px',
+                fontSize: 12,
+                fontWeight: selected ? 700 : 500,
+                borderColor: selected ? 'transparent' : 'transparent',
+                background: selected ? 'var(--zterm-settings-accent)' : 'transparent',
+                color: selected ? 'var(--zterm-settings-accent-text)' : 'var(--zterm-panel-text)',
+              }}
             >
               {category.label}
             </AmbientButton>
@@ -300,18 +366,22 @@ export function RemoteWindowMorePanel({
         })}
       </div>
       {quickTools && (
-        <div role="group" aria-label="串流快捷操作" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingBlock: 6 }}>
-          {quickTools}
-        </div>
+        <section style={sectionBoxStyle}>
+          <div style={sectionTitleStyle}>画面与操作</div>
+          <div role="group" aria-label="串流快捷操作" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {quickTools}
+          </div>
+        </section>
       )}
       {showSection('performance') ? (
         <section data-testid="remote-window-section-performance" style={sectionBoxStyle}>
           <div style={sectionTitleStyle}>性能与画质</div>
           <div style={styles.moreField}>
             <span>游戏模式（自适应 ≤144Hz）</span>
-            <AmbientButton
-              type="button"
-              data-testid="remote-window-game-mode-toggle"
+            <MenuToggleButton
+              testId="remote-window-game-mode-toggle"
+              active={gameMode}
+              activeLabel="已开启（自适应 ≤144Hz）"
               onClick={() => {
                 const next = !gameMode;
                 setGameMode(next);
@@ -325,10 +395,7 @@ export function RemoteWindowMorePanel({
                 });
                 onGameModeChange?.(next);
               }}
-              style={gameMode ? styles.headerButtonActive : styles.headerButton}
-            >
-              {gameMode ? '已开启（自适应 ≤144Hz）' : '已关闭'}
-            </AmbientButton>
+            />
           </div>
           <label style={styles.moreField}>
             <span>串流偏好</span>
@@ -512,21 +579,23 @@ export function RemoteWindowMorePanel({
               </div>
             </div>
           ) : null}
-          <label style={styles.moreField}>
-            <span>网络状态浮窗</span>
-            <AmbientSelect
-              aria-label="网络状态浮窗"
-              data-testid="remote-window-network-hud-select"
-              value={networkHudOpen ? 'on' : 'off'}
-              onChange={(event) => {
-                onNetworkHudOpenChange?.(event.currentTarget.value === 'on');
-              }}
-              style={styles.bitrateSelect}
-            >
-              <option value="off" style={{ background: '#182230', color: '#f3f6fb' }}>关闭</option>
-              <option value="on" style={{ background: '#182230', color: '#f3f6fb' }}>开启</option>
-            </AmbientSelect>
-          </label>
+          {!workspaceMenuActions ? (
+            <label style={styles.moreField}>
+              <span>网络状态浮窗</span>
+              <AmbientSelect
+                aria-label="网络状态浮窗"
+                data-testid="remote-window-network-hud-select"
+                value={networkHudOpen ? 'on' : 'off'}
+                onChange={(event) => {
+                  onNetworkHudOpenChange?.(event.currentTarget.value === 'on');
+                }}
+                style={styles.bitrateSelect}
+              >
+                <option value="off" style={{ background: '#182230', color: '#f3f6fb' }}>关闭</option>
+                <option value="on" style={{ background: '#182230', color: '#f3f6fb' }}>开启</option>
+              </AmbientSelect>
+            </label>
+          ) : null}
           <div data-testid="remote-window-user-stream-status">{streamStatusText}</div>
           <div data-testid="remote-window-user-network-status">{networkStatusText}</div>
         </section>
@@ -585,18 +654,17 @@ export function RemoteWindowMorePanel({
           </div>
           <div style={styles.moreField}>
             <span>键盘键码透传</span>
-            <AmbientButton
-              type="button"
-              data-testid="remote-window-keyboard-mode-toggle"
+            <MenuToggleButton
+              testId="remote-window-keyboard-mode-toggle"
+              active={keyboardMode === 'hardware'}
+              activeLabel="硬件直通（虚拟机）"
+              inactiveLabel="自动（含虚拟机识别）"
               onClick={() => {
                 const next: RemoteWindowKeyboardMode = keyboardMode === 'hardware' ? 'auto' : 'hardware';
                 setKeyboardMode(next);
                 writeRemoteWindowKeyboardMode(next);
               }}
-              style={keyboardMode === 'hardware' ? styles.headerButtonActive : styles.headerButton}
-            >
-              {keyboardMode === 'hardware' ? '硬件直通（虚拟机）' : '自动（含虚拟机识别）'}
-            </AmbientButton>
+            />
           </div>
           <div style={styles.moreField} data-testid="remote-window-gamepad-status">
             <span>蓝牙手柄</span>
@@ -621,44 +689,41 @@ export function RemoteWindowMorePanel({
               <option value="ctrl+v" style={{ background: '#182230', color: '#f3f6fb' }}>Ctrl+V</option>
             </AmbientSelect>
           </label>
-          <label style={styles.moreField}>
+          <div style={styles.moreField}>
             <span>默认开启虚拟麦克风</span>
-            <AmbientButton
-              type="button"
-              data-testid="android-auto-virtual-mic-toggle"
+            <MenuToggleButton
+              testId="android-auto-virtual-mic-toggle"
+              active={autoVirtualMic}
               onClick={() => {
                 const next = !autoVirtualMic;
                 setAutoVirtualMic(next);
                 writeAutoVirtualMicEnabled(next);
               }}
-            >
-              {autoVirtualMic ? '已开启' : '已关闭'}
-            </AmbientButton>
-          </label>
-          <div
+            />
+          </div>
+          <details
             data-testid="remote-window-touch-gesture-guide"
             style={{
               fontSize: 11,
               lineHeight: 1.5,
               padding: '8px 10px',
               borderRadius: 8,
-              background: 'color-mix(in srgb, var(--zterm-panel-text) 6%, transparent)',
+              background: 'color-mix(in srgb, var(--zterm-panel-text) 5%, transparent)',
+              border: '1px solid color-mix(in srgb, var(--zterm-panel-border) 60%, transparent)',
               color: 'var(--zterm-panel-text)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 2,
             }}
           >
-            <div style={{ fontWeight: 700, marginBottom: 2 }}>触控手势说明</div>
-            <div>单击：远端鼠标左键单击</div>
-            <div>双击：远端鼠标左键双击（全屏不误放大）</div>
-            <div>长按：远端鼠标右键</div>
-            <div>按住拖动：左键拖拽 / 框选</div>
-            <div>单指快速滑动：远端滚轮滚动</div>
-            <div>双指捏合：局部放大 / 缩小画面</div>
-            <div>双指捏合全屏模式：张开铺满全屏 / 捏合退回适应显示</div>
-            <div>放大后：单指平移视角、点按精确左键/双击、双指滚动，点顶部「倍数 · 复位」回 1×</div>
-          </div>
+            <summary style={{ fontWeight: 700, cursor: 'pointer', listStylePosition: 'inside' }}>触控手势说明</summary>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 6, opacity: 0.9 }}>
+              <div>单击：远端鼠标左键单击</div>
+              <div>双击：远端鼠标左键双击（全屏不误放大）</div>
+              <div>长按：远端鼠标右键 / 拖拽框选</div>
+              <div>单指快速滑动：远端滚轮滚动</div>
+              <div>双指捏合：局部放大 / 缩小画面</div>
+              <div>双指捏合全屏模式：张开铺满全屏 / 捏合退回适应显示</div>
+              <div>放大后：单指平移视角、点按精确左键/双击、双指滚动，点顶部「倍数 · 复位」回 1×</div>
+            </div>
+          </details>
         </section>
       ) : null}
       {showSection('display') ? (
@@ -698,21 +763,18 @@ export function RemoteWindowMorePanel({
             </AmbientSelect>
           </label>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <label style={styles.moreField}>
+            <div style={styles.moreField}>
               <span>双指捏合全屏模式</span>
-              <AmbientButton
-                type="button"
-                data-testid="remote-window-pinch-to-fullscreen-toggle"
-                selected={pinchToFullscreenMode || gameMode}
+              <MenuToggleButton
+                testId="remote-window-pinch-to-fullscreen-toggle"
+                active={pinchToFullscreenMode || gameMode}
                 onClick={() => {
                   const next = !pinchToFullscreenMode;
                   setPinchToFullscreenMode(next);
                   writeRemoteWindowPinchToFullscreenMode(next);
                 }}
-              >
-                {pinchToFullscreenMode || gameMode ? '已开启' : '已关闭'}
-              </AmbientButton>
-            </label>
+              />
+            </div>
             <span style={{ fontSize: 11, color: 'var(--zterm-panel-muted)' }}>
               双指张开切铺满全屏，捏合退回适应显示（游戏模式自动启用）
             </span>
@@ -762,35 +824,29 @@ export function RemoteWindowMorePanel({
               <option value="preserve-remote" style={{ background: '#182230', color: '#f3f6fb' }}>保持原窗口尺寸</option>
             </AmbientSelect>
           </label>
-          <label style={styles.moreField}>
+          <div style={styles.moreField}>
             <span>串流声音</span>
-            <AmbientSelect
-              aria-label="远程窗口串流声音"
-              data-testid="remote-window-audio-enabled-select"
-              value={audioEnabled ? 'on' : 'off'}
-              onChange={(event) => {
-                onAudioEnabledChange?.(event.currentTarget.value === 'on');
+            <MenuToggleButton
+              testId="remote-window-audio-enabled-toggle"
+              ariaLabel="远程窗口串流声音"
+              active={audioEnabled}
+              onClick={() => {
+                onAudioEnabledChange?.(!audioEnabled);
               }}
-              style={styles.bitrateSelect}
-            >
-              <option value="off" style={{ background: '#182230', color: '#f3f6fb' }}>关闭</option>
-              <option value="on" style={{ background: '#182230', color: '#f3f6fb' }}>开启</option>
-            </AmbientSelect>
-          </label>
-          <label style={styles.moreField}>
+            />
+          </div>
+          <div style={styles.moreField}>
             <span>默认播放远端声音</span>
-            <AmbientButton
-              type="button"
-              data-testid="android-auto-remote-audio-toggle"
+            <MenuToggleButton
+              testId="android-auto-remote-audio-toggle"
+              active={autoRemoteAudio}
               onClick={() => {
                 const next = !autoRemoteAudio;
                 setAutoRemoteAudio(next);
                 writeAutoRemoteAudioEnabled(next);
               }}
-            >
-              {autoRemoteAudio ? '已开启' : '已关闭'}
-            </AmbientButton>
-          </label>
+            />
+          </div>
           {browserMode && onBrowserUserAgentChange ? (
             <label style={styles.moreField}>
               <span>浏览器排版</span>
@@ -826,7 +882,7 @@ export function RemoteWindowMorePanel({
                       onDismiss();
                     }}
                   >
-                    一键重排
+                    一键排版
                   </AmbientButton>
                 ) : null}
               </div>

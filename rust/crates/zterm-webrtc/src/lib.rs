@@ -1169,7 +1169,7 @@ const PACER_POLICY_RULES: &[PacerPolicyRule] = &[
         relay_only: Some(false),
         lan_direct: Some(true),
         policy: PacerPolicy {
-            bypass: false,
+            bypass: true,
             burst_bytes: LAN_DIRECT_PACER_MAX_BURST_BYTES,
             multiplier: 2.0,
             floor_bps: LAN_DIRECT_PACER_FLOOR_BPS,
@@ -2961,7 +2961,7 @@ mod qos_tests {
         assert_eq!(wan_policy.floor_bps, WAN_DIRECT_PACER_FLOOR_BPS);
 
         let lan_policy = resolve_pacer_policy(false, true);
-        assert!(!lan_policy.bypass);
+        assert!(lan_policy.bypass);
         assert_eq!(lan_policy.burst_bytes, 96_000.0);
         assert_eq!(lan_policy.cap_bps, 140_000_000);
         assert_eq!(lan_policy.max_sleep_ms, 3);
