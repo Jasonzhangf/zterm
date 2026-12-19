@@ -2690,36 +2690,6 @@ describe("TerminalPage Android IME bridge", () => {
     });
   });
 
-  it("keeps a non-zero terminal header top inset on Android even when CSS safe-area env is unavailable", () => {
-    const session = makeSession("s1");
-
-    render(
-      <TerminalPage
-        sessions={[session]}
-        activeSession={session}
-        onSwitchSession={vi.fn()}
-        onMoveSession={vi.fn()}
-        onRenameSession={vi.fn()}
-        onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
-        onOpenQuickTabPicker={vi.fn()}
-        onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
-        onTerminalViewportChange={vi.fn()}
-        quickActions={[]}
-        shortcutActions={[]}
-        sessionDraft=""
-      />,
-    );
-
-    expect(
-      Number(
-        screen.getByTestId("terminal-header").getAttribute("data-top-inset") ||
-          "0",
-      ),
-    ).toBeGreaterThan(0);
-  });
-
   it("does not reattach native IME listeners on buffer rerenders and still routes to latest active session", async () => {
     const session = makeSession("s1");
     const onTerminalInput = vi.fn();

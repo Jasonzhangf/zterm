@@ -655,6 +655,45 @@ describe('remote-window-touch-action-runtime', () => {
       expect(up.remoteEvents).toEqual([expect.objectContaining({ kind: 'click', button: 'left' })]);
     });
 
+    it('transitions unzoomed actionPending touch into left-button drag selection on long-press', async () => {
+      const { resolveRemoteWindowTouchLongPressRuntime } = await import('./remote-window-touch-action-runtime');
+      const down = resolveRemoteWindowTouchPointerDownRuntime({
+        state: createRemoteWindowTouchPointerState(),
+        pointer: pointer({ clientX: 110, clientY: 70 }),
+        geometry,
+        zoomedProjection: false,
+        touchMode: true,
+      });
+      const held = resolveRemoteWindowTouchLongPressRuntime({
+        state: down.nextState,
+        geometry,
+      });
+      expect(held.nextState.mode).toBe('actionDrag');
+      expect(held.remoteEvents).toEqual([
+        expect.objectContaining({ kind: 'pointer', phase: 'down', button: 'left', buttons: 1 }),
+      ]);
+      const dragged = resolveRemoteWindowTouchPointerMoveRuntime({
+        state: held.nextState,
+        pointer: pointer({ clientX: 180, clientY: 95, buttons: 1, timeMs: 1_450 }),
+        geometry,
+        touchMode: true,
+      });
+      expect(dragged.nextState.mode).toBe('actionDrag');
+      expect(dragged.remoteEvents).toEqual([
+        expect.objectContaining({ kind: 'pointer', phase: 'move', buttons: 1 }),
+      ]);
+      const released = resolveRemoteWindowTouchPointerUpRuntime({
+        state: dragged.nextState,
+        pointer: pointer({ clientX: 180, clientY: 95, buttons: 0, timeMs: 1_500 }),
+        geometry,
+        touchMode: true,
+      });
+      expect(released.nextState.mode).toBe('idle');
+      expect(released.remoteEvents).toEqual([
+        expect.objectContaining({ kind: 'pointer', phase: 'up', button: 'left', buttons: 0 }),
+      ]);
+    });
+
     it('does not emit a move action from a suppressed pending touch', () => {
       const move = resolveRemoteWindowTouchPointerMoveRuntime({
         state: {

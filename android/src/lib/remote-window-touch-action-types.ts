@@ -271,7 +271,7 @@ export const REMOTE_WINDOW_TWO_FINGER_PINCH_MIN_SCALE_RATIO = 0.08;
 // 收紧成严格占优会把“反向张指 + 同向下滑”的平局手势退回 remote scroll。
 export const REMOTE_WINDOW_TWO_FINGER_PINCH_MIN_DIFFERENTIAL_TO_COMMON_RATIO = 1;
 export const REMOTE_WINDOW_TWO_FINGER_SCROLL_MIN_MIDPOINT_PX = 8;
-export const REMOTE_WINDOW_LONG_PRESS_MS = 500;
+export const REMOTE_WINDOW_LONG_PRESS_MS = 350;
 
 export interface RemoteWindowTouchGestureTuning {
   fraction?: number;

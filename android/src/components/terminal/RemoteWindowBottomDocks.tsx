@@ -241,7 +241,13 @@ export function RemoteWindowBottomDocks({
   const [localInputExpanded, setLocalInputExpanded] = useState(false);
   const [transferHubOpen, setTransferHubOpen] = useState(false);
   const [stagedHubItems, setStagedHubItems] = useState<StagedTransferHubItem[]>([]);
-  const inputDockExpanded = onInputExpandedChange ? openCorner === 'input' : localInputExpanded;
+  const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
+    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.read(),
+  );
+  const directImeInputRef = useRef(directImeInput);
+  const inputDockExpanded = directImeInput
+    ? false
+    : (onInputExpandedChange ? openCorner === 'input' : localInputExpanded);
   const setInputDockExpanded = onInputExpandedChange ?? setLocalInputExpanded;
   const showInputCard = inputDockExpanded && !!onInputExpandedChange;
   const toolsDrag = useStreamCornerDrag('bottom', openCorner === 'tools' || imeOpen);
@@ -259,10 +265,6 @@ export function RemoteWindowBottomDocks({
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const focusComposerOnOpen = useRef(false);
   const focusComposerRemoteTriggeredRef = useRef(false);
-  const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
-    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.read(),
-  );
-  const directImeInputRef = useRef(directImeInput);
   directImeInputRef.current = directImeInput;
   const setDirectImeInputPersisted = (next: boolean) => {
     if (!REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.write(next)) return;
@@ -1035,6 +1037,15 @@ export function RemoteWindowBottomDocks({
         aria-expanded={openCorner === undefined && inputDockExpanded}
         {...inputDrag.handlers}
         onClick={() => {
+          if (directImeInputRef.current) {
+            setInputDockExpanded(false);
+            setPcKeyboardOpen(false);
+            onRequestKeyboard();
+            const bridge = keyboardBridge();
+            if (bridge?.showRemoteIme) bridge.showRemoteIme();
+            else showKeyboard();
+            return;
+          }
           if (onToggleCorner) {
             focusComposerRemoteTriggeredRef.current = false;
             focusComposerOnOpen.current = true;

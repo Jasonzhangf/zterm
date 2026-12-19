@@ -7,8 +7,6 @@ import {
   terminalPageRelayDevicesUiKey,
   terminalPageServerIdentityAliasInputsUiKey,
 } from './terminal-page-helpers';
-import type { TerminalSessionDrawerSlot } from '../lib/plugin-session-drawer/session-drawer-contract';
-import type { SessionDrawerFilterConfig } from '../lib/plugin-session-drawer/session-drawer-visibility';
 import type { ResolveFileBrowserSessionPort, TerminalFileBrowserSlot } from '../lib/plugin-file-browser/file-browser-contract';
 import type { TerminalRemoteWindowSlot } from '../lib/plugin-remote-window/remote-window-contract';
 import type { TerminalQuickBarSlot } from '../lib/plugin-quickbar/quickbar-contract';
@@ -111,7 +109,6 @@ export interface TerminalPageProps {
   onUseAutoSession?: (id: string) => void;
   onUseWebSocketSession?: (id: string) => void;
   renderDebugConsole?: TerminalDebugOverlaySlot['render'];
-  renderSessionDrawer?: TerminalSessionDrawerSlot['render'];
   renderFileBrowser?: TerminalFileBrowserSlot['render'];
   renderRemoteWindow?: TerminalRemoteWindowSlot['render'];
   openRemoteWindowInResourceDrawer?: boolean;
@@ -241,8 +238,6 @@ export interface TerminalPageProps {
   shortcutSmartSort?: boolean;
   shortcutFrequencyMap?: Record<string, number>;
   onShortcutUse?: (shortcutId: string) => void;
-  sessionDrawerFilterConfig?: SessionDrawerFilterConfig;
-  onSessionDrawerFilterConfigChange?: (config: SessionDrawerFilterConfig) => void;
   onAuditRemoteSessions?: (reason: 'drawer-open') => Promise<void> | void;
 }
 
@@ -356,13 +351,10 @@ export function terminalPagePropsEqual(
     && prev.terminalFontSize === next.terminalFontSize
     && prev.terminalWidthMode === next.terminalWidthMode
     && prev.terminalSessionGroupLayoutMode === next.terminalSessionGroupLayoutMode
-    && prev.sessionDrawerFilterConfig === next.sessionDrawerFilterConfig
-    && prev.onSessionDrawerFilterConfigChange === next.onSessionDrawerFilterConfigChange
     && prev.onAuditRemoteSessions === next.onAuditRemoteSessions
     && prev.onTerminalWidthModeChange === next.onTerminalWidthModeChange
     && prev.resolveFileBrowserSessionPort === next.resolveFileBrowserSessionPort
     && prev.renderDebugConsole === next.renderDebugConsole
-    && prev.renderSessionDrawer === next.renderSessionDrawer
     && prev.renderFileBrowser === next.renderFileBrowser
     && prev.renderRemoteWindow === next.renderRemoteWindow
     && prev.renderQuickBar === next.renderQuickBar

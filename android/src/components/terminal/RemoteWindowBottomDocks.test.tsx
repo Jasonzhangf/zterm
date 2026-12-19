@@ -722,6 +722,33 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(restoredTextarea.value).toBe('after direct ime');
   });
 
+  it('opens native IME directly without calling onToggleCorner or rendering composer when direct-IME is active in workspace mode', () => {
+    window.localStorage.setItem('zterm:remote-window-direct-ime:v1', '1');
+    remoteWindowDirectImeSignalChannel.publish(true);
+    const onToggleCorner = vi.fn();
+    const onInputExpandedChange = vi.fn();
+    const props = createProps({
+      workspace: true,
+      openCorner: null,
+      onToggleCorner,
+      onInputExpandedChange,
+    });
+    const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
+
+    fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
+    expect(onToggleCorner).not.toHaveBeenCalled();
+    expect(onInputExpandedChange).toHaveBeenCalledWith(false);
+    expect(props.onRequestKeyboard).toHaveBeenCalledTimes(1);
+    expect(Keyboard.show).toHaveBeenCalled();
+    expect(screen.queryByTestId('remote-window-standalone-input')).toBeNull();
+    expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
+
+    // Even if openCorner is externally set to 'input', direct-IME prevents composer popup.
+    rerender(<RemoteWindowBottomDocks {...props} openCorner="input" />);
+    expect(screen.queryByTestId('remote-window-standalone-input')).toBeNull();
+    expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
+  });
+
   it('keeps workspace drafts scoped and cancels a retry or delayed Enter across focus changes', () => {
     const sendInput = vi.fn().mockReturnValue(true);
     const props = createProps({ sendInput });

@@ -639,8 +639,6 @@
       ],
       "required_gates": [
         "src/lib/plugin-host/plugin-host-runtime.test.ts",
-        "src/pages/TerminalPage.session-drawer.test.tsx",
-        "src/pages/TerminalPage.session-preview.test.tsx",
         "src/pages/TerminalPage.tab-isolation.test.tsx",
         "src/App.dynamic-refresh.test.tsx",
         "src/lib/resource-registry-truth.test.ts"
@@ -2697,8 +2695,7 @@
         "resource.daemon_runtime_artifact"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/components/terminal/TerminalSessionDrawer.test.tsx"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -3003,8 +3000,7 @@
         "resource.backend_session"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/lib/junction-preview-lattice.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -3045,8 +3041,7 @@
         "resource.backend_session"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/pages/TerminalPage.session-preview.test.tsx"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",

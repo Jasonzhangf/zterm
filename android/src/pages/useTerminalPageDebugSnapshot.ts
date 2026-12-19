@@ -50,13 +50,6 @@ export interface UseTerminalPageDebugSnapshotParams {
   isAndroid: boolean;
   terminalWidthMode: string;
   copySelection: TerminalDebugOverlayProps['copySelection'];
-  sessionDrawerOpen: boolean;
-  sessionDrawerDebug: {
-    lastEvent: string;
-    eventSeq: number;
-    callbackSeq: number;
-    pageCallbackSeq: number;
-  };
   sessionPickerDebugMode: string | null;
   getRemoteWindowInputDebug: TerminalDebugOverlayProps['getRemoteWindowInputDebug'];
 }
@@ -104,8 +97,6 @@ export function useTerminalPageDebugSnapshot(
     isAndroid,
     terminalWidthMode,
     copySelection,
-    sessionDrawerOpen,
-    sessionDrawerDebug,
     sessionPickerDebugMode,
     getRemoteWindowInputDebug,
   } = params;
@@ -189,11 +180,11 @@ export function useTerminalPageDebugSnapshot(
     quickBarCollapsed,
     copySelection,
     sessionDrawerDebug: {
-      open: sessionDrawerOpen,
-      lastEvent: sessionDrawerDebug.lastEvent,
-      eventSeq: sessionDrawerDebug.eventSeq,
-      callbackSeq: sessionDrawerDebug.callbackSeq,
-      pageCallbackSeq: sessionDrawerDebug.pageCallbackSeq,
+      open: false,
+      lastEvent: '-',
+      eventSeq: 0,
+      callbackSeq: 0,
+      pageCallbackSeq: 0,
       pickerMode: sessionPickerDebugMode,
     },
     getRemoteWindowInputDebug,

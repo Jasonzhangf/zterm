@@ -18,14 +18,8 @@ import {
   TERMINAL_FOLLOW_SCROLL_TARGET_TABLE,
   type TerminalFollowScrollTargetRow,
 } from '../components/terminal-view-policy';
-import {
-  decideDrawerEmptyStateProjection,
-  decideDrawerFocusRestorePlan,
-  decideDrawerFolderRowProjection,
-  decideDrawerSwipeCloseGesture,
-} from '../components/terminal/terminal-session-drawer-policy';
 
-describe('Wave 10 Android compile-time CompositeChips (transport orchestration, TerminalView, SessionDrawer)', () => {
+describe('Wave 10 Android compile-time CompositeChips (transport orchestration, TerminalView)', () => {
   it('routes target network signal sweeps, probe admissions, failure routes, and live buffer admission', () => {
     expect(
       TARGET_NETWORK_SIGNAL_SWEEP_CHIPS.run(TARGET_NETWORK_SIGNAL_SWEEP_TABLE, {
@@ -138,56 +132,7 @@ describe('Wave 10 Android compile-time CompositeChips (transport orchestration, 
     });
   });
 
-  it('evaluates SessionDrawer focus restore, swipe-close gestures, folder rows, and empty states', () => {
-    expect(
-      decideDrawerFocusRestorePlan({
-        isActiveInsideDrawer: true,
-        returnTargetConnected: true,
-        returnTargetInsideDrawer: false,
-        returnTargetInertOrHidden: false,
-      }),
-    ).toBe('focus-return-target-with-blur-fallback');
-
-    expect(
-      decideDrawerSwipeCloseGesture({
-        onHostRail: false,
-        start: { x: 200, y: 120 },
-        current: { x: 80, y: 130 },
-        enforceVerticalTolerance: true,
-        swipeCloseThresholdPx: 56,
-        verticalTolerancePx: 48,
-      }),
-    ).toBe('commit-swipe-close');
-
-    expect(
-      decideDrawerFolderRowProjection({
-        activeFilterMode: 'only-master',
-        folderCwd: '~/code/zterm',
-        expandedFolderCwd: null,
-        isCollapsedInMasterSet: false,
-        isOthersExpandedInMasterSet: false,
-        primaryItemCount: 0,
-        otherItemCount: 3,
-        unclassifiedItemCount: 1,
-      }),
-    ).toEqual({
-      isFolderExpanded: true,
-      othersExpanded: false,
-      showExpandOthersButton: true,
-      showNoMasterBanner: true,
-      totalFolderCount: 4,
-      toggleMode: 'toggle-master-collapse-set',
-    });
-
-    expect(
-      decideDrawerEmptyStateProjection({
-        groupCount: 0,
-        activeFilterMode: 'all',
-        hasKnownSessions: false,
-        hostHiddenCount: 2,
-      }),
-    ).toBe('empty-all-sessions-hidden');
-
+  it('evaluates TerminalView follow-scroll target Cold-Table swap', () => {
     const scrollTargetInput = {
       hasHost: true,
       widthMode: 'mirror-fixed',

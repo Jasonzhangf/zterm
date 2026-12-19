@@ -32,6 +32,7 @@ import {
   resolveRemoteWindowTouchPointerUpRuntime,
   resolveRemoteWindowTouchSurfacePointRuntime,
   REMOTE_WINDOW_LONG_PRESS_MS,
+  REMOTE_WINDOW_TOUCH_DRAG_HOLD_MS,
   type RemoteWindowTouchLocalEffect,
   type RemoteWindowTouchPairPointerSample,
   type RemoteWindowTouchPointerState,
@@ -63,6 +64,7 @@ import {
 import {
   buildVirtualMouseClickEvent,
   buildVirtualMouseMoveEvent,
+  buildVirtualMousePointerEvent,
   stepVirtualMousePosition,
   type VirtualMousePosition,
   type VirtualMouseTouchGesture,
@@ -70,6 +72,7 @@ import {
 import {
   BROWSER_PINCH_PAGE_ZOOM_TABLE,
   decideSurfaceClassicDoubleTap,
+  decideSurfaceLongPressAction,
   SURFACE_LONG_PRESS_MODE_TABLE,
   decideSurfacePinchDisposition,
   decideSurfaceSourceRectProjection,
@@ -558,43 +561,43 @@ export function useRemoteWindowSurfaceInput({
   const handleLongPressTimer = useCallback(() => {
     longPressTimerRef.current = null;
     const gesture = surfaceGestureRef.current;
-    if (!gesture || inputModeRef.current !== 'touch' || surfacePointersRef.current.size > 1) {
+    const vm = virtualMouseGestureRef.current;
+    const action = decideSurfaceLongPressAction({
+      adjusting,
+      activePointerCount: surfacePointersRef.current.size,
+      inputMode: inputModeRef.current,
+      gestureMode: gesture?.mode ?? null,
+      suppressTap: Boolean(gesture && gesture.mode === 'actionPending' && gesture.suppressTap),
+      panMoved: Boolean(gesture && gesture.mode === 'pan' && gesture.moved),
+      hasVirtualMouseGesture: Boolean(vm),
+      virtualMouseMoved: Boolean(vm?.moved),
+      virtualMouseDraggingSelection: Boolean(vm?.draggingSelection),
+    });
+    if (action === 'ignore') {
       return;
     }
-    if (gesture.mode === SURFACE_LONG_PRESS_MODE_TABLE.actionPending && !gesture.suppressTap) {
-      const geometry = resolveSurfaceInputGeometry();
-      if (!geometry) return;
-      const rightClick = buildRemoteWindowClickInputEventRuntime({
-        pointerId: gesture.pointerId,
-        clientX: gesture.lastClientX,
-        clientY: gesture.lastClientY,
-        geometry,
-        button: 'right',
-      });
-      if (rightClick) dispatchRemoteWindowInputEvents([rightClick]);
-      surfaceGestureRef.current = {
-        mode: 'actionLongPress',
-        pointerId: gesture.pointerId,
-        startClientX: gesture.startClientX,
-        startClientY: gesture.startClientY,
-        startAtMs: gesture.startAtMs,
-      };
+    const geometry = resolveSurfaceInputGeometry();
+    if (!geometry) return;
+    if (action === 'start-virtual-mouse-drag-select' && vm) {
+      vm.draggingSelection = true;
+      dispatchRemoteWindowInputEvents([
+        buildVirtualMousePointerEvent(virtualMousePosRef.current, geometry, 'down', 'left', 1),
+      ]);
       return;
     }
-    if (gesture.mode === SURFACE_LONG_PRESS_MODE_TABLE.pan) {
-      const runtimeGesture = toRemoteWindowTouchGestureState(gesture);
-      if (runtimeGesture.mode !== 'localPan') return;
-      const geometry = resolveSurfaceInputGeometry();
-      if (!geometry) return;
-      const result = resolveRemoteWindowTouchLongPressRuntime({ state: runtimeGesture, geometry });
+    if (!gesture) return;
+    const runtimeGesture = toRemoteWindowTouchGestureState(gesture);
+    const result = resolveRemoteWindowTouchLongPressRuntime({ state: runtimeGesture, geometry });
+    if (result.remoteEvents.length > 0) {
       surfaceGestureRef.current = toOverlayTouchGesture(
         result.nextState,
         fullscreenViewportRef.current,
         surfaceLocalPanStartRef.current,
       );
-      if (result.remoteEvents.length > 0) dispatchRemoteWindowInputEvents(result.remoteEvents);
+      dispatchRemoteWindowInputEvents(result.remoteEvents);
     }
   }, [
+    adjusting,
     dispatchRemoteWindowInputEvents,
     fullscreenViewportRef,
     inputModeRef,
@@ -603,6 +606,8 @@ export function useRemoteWindowSurfaceInput({
     surfaceGestureRef,
     surfaceLocalPanStartRef,
     surfacePointersRef,
+    virtualMouseGestureRef,
+    virtualMousePosRef,
   ]);
 
   const handleVideoSurfacePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
@@ -693,8 +698,14 @@ export function useRemoteWindowSurfaceInput({
         startClientY: event.clientY,
         lastClientX: event.clientX,
         lastClientY: event.clientY,
+        startAtMs: Date.now(),
         moved: false,
+        draggingSelection: false,
       };
+      clearLongPressTimer();
+      if (!adjusting) {
+        longPressTimerRef.current = window.setTimeout(handleLongPressTimer, REMOTE_WINDOW_LONG_PRESS_MS);
+      }
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -755,13 +766,26 @@ export function useRemoteWindowSurfaceInput({
       const dy = event.clientY - vm.lastClientY;
       vm.lastClientX = event.clientX;
       vm.lastClientY = event.clientY;
-      if (Math.hypot(event.clientX - vm.startClientX, event.clientY - vm.startClientY) >= 4) vm.moved = true;
       const geometry = resolveSurfaceInputGeometry();
-      if (geometry && vm.moved) {
+      const dist = Math.hypot(event.clientX - vm.startClientX, event.clientY - vm.startClientY);
+      if (!vm.moved && !vm.draggingSelection && dist >= 6) {
+        clearLongPressTimer();
+        if (Date.now() - vm.startAtMs >= REMOTE_WINDOW_TOUCH_DRAG_HOLD_MS && geometry) {
+          vm.draggingSelection = true;
+          dispatchRemoteWindowInputEvents([
+            buildVirtualMousePointerEvent(virtualMousePosRef.current, geometry, 'down', 'left', 1),
+          ]);
+        } else {
+          vm.moved = true;
+        }
+      }
+      if (geometry && (vm.moved || vm.draggingSelection)) {
         const nextPos = stepVirtualMousePosition(virtualMousePosRef.current, dx, dy, geometry);
         virtualMousePosRef.current = nextPos;
         setVirtualMousePos(nextPos);
-        dispatchRemoteWindowInputEvents([buildVirtualMouseMoveEvent(nextPos, geometry)]);
+        dispatchRemoteWindowInputEvents([
+          buildVirtualMouseMoveEvent(nextPos, geometry, vm.draggingSelection ? 1 : 0),
+        ]);
       }
       event.preventDefault();
       event.stopPropagation();
@@ -836,7 +860,10 @@ export function useRemoteWindowSurfaceInput({
           scrollFraction: touchScrollFractionRef.current,
           invertGestureDirection: touchScrollInvertedRef.current,
         });
-        if (result.nextState.mode !== 'actionPending' && result.nextState.mode !== 'idle' && result.nextState.mode !== 'localPan') {
+        if (
+          (result.nextState.mode !== 'actionPending' && result.nextState.mode !== 'idle' && result.nextState.mode !== 'localPan')
+          || (result.nextState.mode === 'localPan' && result.nextState.moved)
+        ) {
           clearLongPressTimer();
         }
         applyRemoteWindowTouchPointerResult(result);
@@ -902,7 +929,13 @@ export function useRemoteWindowSurfaceInput({
       virtualMouseGestureRef.current = null;
       surfacePointersRef.current.delete(event.pointerId);
       const geometry = resolveSurfaceInputGeometry();
-      if (geometry && !vm.moved) emitRemoteWindowActionInput(buildVirtualMouseClickEvent(virtualMousePosRef.current, geometry, 'left'));
+      if (geometry) {
+        if (vm.draggingSelection) {
+          emitRemoteWindowActionInput(buildVirtualMousePointerEvent(virtualMousePosRef.current, geometry, 'up', 'left', 0));
+        } else if (!vm.moved) {
+          emitRemoteWindowActionInput(buildVirtualMouseClickEvent(virtualMousePosRef.current, geometry, 'left'));
+        }
+      }
       releasePointerCaptureSafely(event.currentTarget, event.pointerId);
       event.preventDefault();
       event.stopPropagation();
@@ -1121,6 +1154,21 @@ export function useRemoteWindowSurfaceInput({
   const handleVideoSurfacePointerCancel = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (!surfacePointersRef.current.has(event.pointerId)) return;
     clearLongPressTimer();
+    if (virtualMouseGestureRef.current?.pointerId === event.pointerId) {
+      const vm = virtualMouseGestureRef.current;
+      virtualMouseGestureRef.current = null;
+      surfacePointersRef.current.delete(event.pointerId);
+      releasePointerCaptureSafely(event.currentTarget, event.pointerId);
+      if (vm.draggingSelection) {
+        const geometry = resolveSurfaceInputGeometry();
+        if (geometry) {
+          emitRemoteWindowActionInput(buildVirtualMousePointerEvent(virtualMousePosRef.current, geometry, 'up', 'left', 0));
+        }
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const gesture = surfaceGestureRef.current;
     surfacePointersRef.current.delete(event.pointerId);
     releasePointerCaptureSafely(event.currentTarget, event.pointerId);
@@ -1158,16 +1206,26 @@ export function useRemoteWindowSurfaceInput({
   }, [
     applyRemoteWindowTouchPointerResult,
     clearLongPressTimer,
+    emitRemoteWindowActionInput,
     resolveSurfaceInputGeometry,
     surfaceGestureRef,
     surfaceLocalPanStartRef,
     surfacePinchStartRef,
     surfacePointersRef,
+    virtualMouseGestureRef,
+    virtualMousePosRef,
   ]);
 
   settleGestureSequenceRef.current = () => {
     lastTapRef.current = null;
+    const vm = virtualMouseGestureRef.current;
     virtualMouseGestureRef.current = null;
+    if (vm?.draggingSelection) {
+      const geometry = resolveSurfaceInputGeometry();
+      if (geometry) {
+        emitRemoteWindowActionInput(buildVirtualMousePointerEvent(virtualMousePosRef.current, geometry, 'up', 'left', 0));
+      }
+    }
     const gesture = surfaceGestureRef.current;
     if (gesture) {
       const runtimeGesture = toRemoteWindowTouchGestureState(gesture);

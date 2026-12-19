@@ -114,7 +114,6 @@ import { projectNetworkIdentitySnapshotError, type NetworkIdentityRuntime } from
 import { createPluginHost } from './lib/plugin-host/plugin-host-runtime';
 import { NetworkIdentityCapabilityPlugin } from './lib/plugin-host/network-identity-capability-plugin';
 import { DebugConsoleUiPlugin } from './lib/plugin-host/debug-console-ui-plugin';
-import { SessionDrawerUiPlugin } from './lib/plugin-host/session-drawer-ui-plugin';
 import { FileBrowserUiPlugin } from './lib/plugin-host/file-browser-ui-plugin';
 import { SettingsUpdateUiPlugin } from './lib/plugin-host/settings-update-ui-plugin';
 import { RemoteWindowUiPlugin } from './lib/plugin-host/remote-window-ui-plugin';
@@ -130,11 +129,6 @@ import {
   type TerminalDebugOverlayProps,
   type TerminalDebugOverlaySlot,
 } from './lib/plugin-debug-console/debug-console-contract';
-import {
-  SESSION_DRAWER_UI_SLOT_ID,
-  type SessionDrawerUiProps,
-  type TerminalSessionDrawerSlot,
-} from './lib/plugin-session-drawer/session-drawer-contract';
 import {
   FILE_BROWSER_UI_SLOT_ID,
   type FileBrowserUiProps,
@@ -171,7 +165,6 @@ interface AppContentProps {
   latestSessionHostsRef?: MutableRefObject<Host[] | undefined>;
   networkIdentity?: NetworkIdentityRuntime;
   renderDebugConsole?: TerminalDebugOverlaySlot['render'];
-  renderSessionDrawer?: TerminalSessionDrawerSlot['render'];
   renderFileBrowser?: TerminalFileBrowserSlot['render'];
   renderSettingsUpdate?: SettingsUpdateUiSlot['render'];
   renderRemoteWindow?: TerminalRemoteWindowSlot['render'];
@@ -211,7 +204,6 @@ export function AppContent({
   latestSessionHostsRef,
   networkIdentity,
   renderDebugConsole,
-  renderSessionDrawer,
   renderFileBrowser,
   renderSettingsUpdate,
   renderRemoteWindow,
@@ -1608,7 +1600,6 @@ export function AppContent({
               }
             }}
             renderDebugConsole={renderDebugConsole}
-            renderSessionDrawer={renderSessionDrawer}
             renderFileBrowser={renderFileBrowser}
             renderRemoteWindow={renderRemoteWindow}
             renderQuickBar={renderQuickBar}
@@ -1629,13 +1620,6 @@ export function AppContent({
             terminalFontSize={bridgeSettings.terminalFontSize}
             terminalWidthMode={bridgeSettings.terminalWidthMode}
             terminalSessionGroupLayoutMode={bridgeSettings.terminalSessionGroupLayoutMode}
-            sessionDrawerFilterConfig={bridgeSettings.sessionDrawerFilter}
-            onSessionDrawerFilterConfigChange={(sessionDrawerFilter) => {
-              persistBridgeSettings((current) => ({
-                ...current,
-                sessionDrawerFilter,
-              }));
-            }}
             resolveFileBrowserSessionPort={resolveFileBrowserSessionPort}
             onRemoteWindowMessage={onRemoteWindowMessage}
             onRemoteWindowInputOutcome={onRemoteWindowInputOutcome}
@@ -1982,7 +1966,6 @@ export default function App({ initialStream }: Pick<AppContentProps, 'initialStr
   const readReadyUiSlot = <P,>(slotId: string) =>
     pluginRuntimeReady && pluginHost.hasUiSlot(slotId) ? pluginHost.readUiSlot<P>(slotId).render : undefined;
   const debugConsoleRender = readReadyUiSlot<TerminalDebugOverlayProps>(DEBUG_CONSOLE_UI_SLOT_ID);
-  const sessionDrawerRender = readReadyUiSlot<SessionDrawerUiProps>(SESSION_DRAWER_UI_SLOT_ID);
   const fileBrowserRender = readReadyUiSlot<FileBrowserUiProps>(FILE_BROWSER_UI_SLOT_ID);
   const settingsUpdateRender = readReadyUiSlot<SettingsUpdateUiProps>(SETTINGS_UPDATE_UI_SLOT_ID);
   const remoteWindowRender = readReadyUiSlot<RemoteWindowUiProps>(REMOTE_WINDOW_UI_SLOT_ID);
@@ -2045,7 +2028,6 @@ export default function App({ initialStream }: Pick<AppContentProps, 'initialStr
         latestSessionHostsRef={latestSessionHostsRef}
         networkIdentity={networkIdentityRuntime}
         renderDebugConsole={debugConsoleRender}
-        renderSessionDrawer={sessionDrawerRender}
         renderFileBrowser={fileBrowserRender}
         renderSettingsUpdate={settingsUpdateRender}
         renderRemoteWindow={remoteWindowRender}
@@ -2065,7 +2047,6 @@ export function createAppPluginHost(): PluginHost {
   );
   const uiPlugins = [
     ['debug-console', DEBUG_CONSOLE_UI_SLOT_ID, () => new DebugConsoleUiPlugin()],
-    ['session-drawer', SESSION_DRAWER_UI_SLOT_ID, () => new SessionDrawerUiPlugin()],
     ['file-browser', FILE_BROWSER_UI_SLOT_ID, () => new FileBrowserUiPlugin()],
     ['settings-update', SETTINGS_UPDATE_UI_SLOT_ID, () => new SettingsUpdateUiPlugin()],
     ['remote-window', REMOTE_WINDOW_UI_SLOT_ID, () => new RemoteWindowUiPlugin()],

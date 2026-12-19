@@ -17,13 +17,6 @@ const lowRiskPlugins = [
     forbiddenPageImports: ['TerminalDebugOverlay'],
   },
   {
-    id: 'SessionDrawerUiPlugin',
-    slot: 'SESSION_DRAWER_UI_SLOT_ID',
-    pluginPath: 'src/lib/plugin-host/session-drawer-ui-plugin.tsx',
-    contractPath: 'src/lib/plugin-session-drawer/session-drawer-contract.ts',
-    forbiddenPageImports: ['TerminalSessionDrawer'],
-  },
-  {
     id: 'FileBrowserUiPlugin',
     slot: 'FILE_BROWSER_UI_SLOT_ID',
     pluginPath: 'src/lib/plugin-host/file-browser-ui-plugin.tsx',

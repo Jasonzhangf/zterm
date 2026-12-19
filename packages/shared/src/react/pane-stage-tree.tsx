@@ -165,8 +165,10 @@ interface QuadPreviewRailLayout<TTabId extends string = string> {
   trackHeight: number;
   stepPx: number;
   scrollable: boolean;
+  railSlots: PaneSlotDefinition<TTabId>[];
   previewSlots: PaneSlotDefinition<TTabId>[];
-  items: Array<{ slot: PaneSlotDefinition<TTabId>; rect: Rect }>;
+  activeSlot: { slot: PaneSlotDefinition<TTabId>; index: number; rect: Rect };
+  items: Array<{ slot: PaneSlotDefinition<TTabId>; isActiveSlot: boolean; rect: Rect }>;
 }
 
 function projectQuad<TTabId extends string>(
@@ -176,13 +178,15 @@ function projectQuad<TTabId extends string>(
   panes: Map<string, Rect>,
   tallestSource: number,
 ): QuadPreviewRailLayout<TTabId> | null {
-  const main = slots.find(slot => slot.isActive);
+  const mainIndex = slots.findIndex(slot => slot.isActive);
+  const main = mainIndex >= 0 ? slots[mainIndex] : undefined;
   if (!main || slots.length < 4 || slots.length > 16) {
     throw new Error('A multi-pane focus layout requires one active pane and between 4 and 16 slots');
   }
   const { width, height } = size;
   const gap = Math.min(4, width / 8, height / 8);
-  const step = ((mode === 'left' ? height : width) + gap) / 3;
+  const visibleCount = slots.length === 4 ? 4 : 3;
+  const step = ((mode === 'left' ? height : width) + gap) / visibleCount;
   // Reserve room for any source at full width without moving the row on focus.
   const remainingHeight = height - gap - width * tallestSource;
   const rail = mode === 'left' ? Math.min(width * .28, height * .45)
@@ -190,15 +194,22 @@ function projectQuad<TTabId extends string>(
   panes.set(main.id, mode === 'left'
     ? { top: 0, left: 0, width: width - rail - gap, height }
     : { top: rail + gap, left: 0, width, height: height - rail - gap });
+  const railSlots = [...slots];
   const previewSlots = slots.filter(slot => slot !== main);
   const railRect = mode === 'left'
     ? { left: width - rail, top: 0, width: rail, height }
     : { left: 0, top: 0, width, height: rail };
   if (slots.length === 4) {
-    previewSlots.forEach((slot, index) => {
-      panes.set(slot.id, mode === 'left'
+    let activeSlotRect: Rect = { left: railRect.left, top: railRect.top, width: rail, height: step - gap };
+    slots.forEach((slot, index) => {
+      const slotRect = mode === 'left'
         ? { left: width - rail, top: step * index, width: rail, height: step - gap }
-        : { left: step * index, top: 0, width: step - gap, height: rail });
+        : { left: step * index, top: 0, width: step - gap, height: rail };
+      if (slot === main) {
+        activeSlotRect = slotRect;
+      } else {
+        panes.set(slot.id, slotRect);
+      }
     });
     return {
       railRect,
@@ -206,24 +217,30 @@ function projectQuad<TTabId extends string>(
       trackHeight: height,
       stepPx: step,
       scrollable: false,
+      railSlots,
       previewSlots,
+      activeSlot: { slot: main, index: mainIndex, rect: activeSlotRect },
       items: [],
     };
   }
-  const items = previewSlots.map((slot, index) => ({
+  const items = slots.map((slot, index) => ({
     slot,
+    isActiveSlot: slot === main,
     rect: mode === 'left'
       ? { left: 0, top: step * index, width: rail, height: step - gap }
       : { left: step * index, top: 0, width: step - gap, height: rail },
   }));
-  const span = Math.max(0, step * previewSlots.length - gap);
+  const activeItem = items[mainIndex]!;
+  const span = Math.max(0, step * slots.length - gap);
   return {
     railRect,
     trackWidth: mode === 'bottom' ? Math.max(width, span) : rail,
     trackHeight: mode === 'left' ? Math.max(height, span) : rail,
     stepPx: step,
     scrollable: true,
+    railSlots,
     previewSlots,
+    activeSlot: { slot: main, index: mainIndex, rect: activeItem.rect },
     items,
   };
 }
@@ -342,7 +359,7 @@ export function PaneTreeStage<TTabId extends string>({
     } else {
       if (activeId) visible.add(activeId);
       if (!previewRail.scrollable) {
-        for (const slot of previewRail.previewSlots) visible.add(slot.id);
+        for (const slot of previewRail.railSlots) visible.add(slot.id);
       } else {
         const railViewportSize = quadLayout === 'bottom' ? previewRail.railRect.width : previewRail.railRect.height;
         const startOffset = Math.max(0, railScrollOffset);
@@ -436,7 +453,7 @@ export function PaneTreeStage<TTabId extends string>({
       if (!reorderCb) return;
       const startCenter = (g.fromIndex + 0.5) * railInfo.stepPx;
       const targetIndex = resolvePreviewRailReorderTarget({
-        itemCount: railInfo.previewSlots.length,
+        itemCount: railInfo.railSlots.length,
         stepPx: railInfo.stepPx,
         pointerTrackOffsetPx: startCenter + deltaPrimary,
         fromIndex: g.fromIndex,
@@ -461,7 +478,7 @@ export function PaneTreeStage<TTabId extends string>({
       if (g.reordering) {
         suppressClickUntilRef.current = Date.now() + 260;
         if (commit && railInfo && g.targetIndex !== g.fromIndex) {
-          const targetSlot = railInfo.previewSlots[g.targetIndex];
+          const targetSlot = railInfo.railSlots[g.targetIndex];
           if (targetSlot) reorderCb?.(g.fromId, targetSlot.id);
         }
       } else if (commit && g.overscroll?.armed && g.overscroll.edge) {
@@ -542,12 +559,14 @@ export function PaneTreeStage<TTabId extends string>({
     if (!previewRail.scrollable && !onPreviewRailAdd && !onPreviewRailReorder) return;
     const targetEl = event.target instanceof Element ? event.target : null;
     if (!targetEl || targetEl.closest('.workspace-pane-actions, [data-no-drag="true"]')) return;
-    const frameEl = targetEl.closest<HTMLElement>('[data-pane-id]');
-    const paneId = frameEl?.dataset.paneId;
+    const frameEl = targetEl.closest<HTMLElement>('[data-pane-rail-id], [data-pane-id]');
+    const paneId = frameEl?.dataset.paneRailId ?? frameEl?.dataset.paneId;
     if (!paneId) return;
-    const fromIndex = previewRail.previewSlots.findIndex(slot => slot.id === paneId);
+    const fromIndex = previewRail.railSlots.findIndex(slot => slot.id === paneId);
     if (fromIndex < 0) return;
-    const canReorder = Boolean(onPreviewRailReorder && previewRail.previewSlots.length >= 2);
+    // Do not capture gestures on the primary main viewport frame (only rail tiles).
+    if (!frameEl?.dataset.paneRailId && previewRail.activeSlot.slot.id === paneId) return;
+    const canReorder = Boolean(onPreviewRailReorder && previewRail.railSlots.length >= 2);
     const timer = canReorder
       ? window.setTimeout(() => {
           const g = gestureRef.current;
@@ -593,9 +612,9 @@ export function PaneTreeStage<TTabId extends string>({
     };
   };
 
-  const previewTransformStyle = (slotId: string, inScrollableRail: boolean): CSSProperties => {
-    const isPreviewTile = Boolean(previewRail?.previewSlots.some(slot => slot.id === slotId));
-    const touchAction: CSSProperties['touchAction'] | undefined = !isPreviewTile
+  const previewTransformStyle = (slotId: string, inScrollableRail: boolean, inRail = false): CSSProperties => {
+    const isRailTile = inRail || Boolean(previewRail?.previewSlots.some(slot => slot.id === slotId));
+    const touchAction: CSSProperties['touchAction'] | undefined = !isRailTile
       ? undefined
       : reorderState || overscrollState?.edge || inScrollableRail
         ? 'none'
@@ -613,14 +632,14 @@ export function PaneTreeStage<TTabId extends string>({
       };
     }
     if (reorderState && previewRail && reorderState.targetIndex !== reorderState.fromIndex
-      && previewRail.previewSlots[reorderState.targetIndex]?.id === slotId) {
+      && previewRail.railSlots[reorderState.targetIndex]?.id === slotId) {
       return {
         boxShadow: '0 0 0 2px var(--zterm-settings-accent, #3b82f6)',
         opacity: 0.85,
         touchAction,
       };
     }
-    if (!inScrollableRail && overscrollState?.edge && isPreviewTile) {
+    if (!inScrollableRail && overscrollState?.edge && isRailTile) {
       const shift = overscrollState.edge === 'start' ? overscrollState.pullPx : -overscrollState.pullPx;
       return {
         transform: quadLayout === 'bottom' ? `translateX(${shift}px)` : `translateY(${shift}px)`,
@@ -676,7 +695,9 @@ export function PaneTreeStage<TTabId extends string>({
   const scrollablePreviewById = new Map<string, Rect>();
   if (previewRail?.scrollable) {
     for (const item of previewRail.items) {
-      scrollablePreviewById.set(item.slot.id, item.rect);
+      if (!item.isActiveSlot) {
+        scrollablePreviewById.set(item.slot.id, item.rect);
+      }
     }
   }
   const maxRailScroll = previewRail && previewRail.scrollable
@@ -750,9 +771,10 @@ export function PaneTreeStage<TTabId extends string>({
         onWheel={(event) => {
           if (zoom || !previewRail?.scrollable) return;
           const targetEl = event.target instanceof Element ? event.target : null;
-          const frameEl = targetEl?.closest<HTMLElement>('[data-pane-id]');
+          const frameEl = targetEl?.closest<HTMLElement>('[data-pane-rail-id], [data-pane-id]');
+          const railTargetId = frameEl?.dataset.paneRailId ?? frameEl?.dataset.paneId;
           const inPreview = Boolean(
-            (frameEl?.dataset.paneId && scrollablePreviewById.has(frameEl.dataset.paneId))
+            (railTargetId && (scrollablePreviewById.has(railTargetId) || previewRail.activeSlot.slot.id === railTargetId))
             || targetEl?.closest('[data-testid="pane-stage-preview-rail"]'),
           );
           if (!inPreview) return;
@@ -804,6 +826,76 @@ export function PaneTreeStage<TTabId extends string>({
             />
           </div>
         )}
+        {!zoom && previewRail && (() => {
+          const { slot: activeRailSlot, rect: activeRailRect } = previewRail.activeSlot;
+          const laidOut = previewRail.scrollable
+            ? scrollablePreviewLayout(activeRailSlot.id, activeRailRect)
+            : { pos: activeRailRect, clipStyle: {} };
+          const activeSlotStyle: CSSProperties = {
+            position: 'absolute',
+            ...laidOut.pos,
+            ...previewTransformStyle(activeRailSlot.id, previewRail.scrollable, true),
+            ...laidOut.clipStyle,
+            zIndex: laidOut.clipStyle.zIndex ?? 2,
+            boxSizing: 'border-box',
+            borderRadius: profile.stage.paneRadius,
+            background: 'color-mix(in srgb, var(--zterm-panel-surface, #1e2430) 92%, var(--zterm-settings-accent, #3b82f6) 8%)',
+            boxShadow: 'inset 0 0 0 2px var(--zterm-settings-accent, #3b82f6)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+            color: 'var(--zterm-panel-text, #e2e8f0)',
+            userSelect: 'none',
+          };
+          return (
+            <div
+              data-testid="pane-stage-active-rail-slot"
+              data-active-rail-pane-id={activeRailSlot.id}
+              data-pane-rail-id={activeRailSlot.id}
+              style={activeSlotStyle}
+            >
+              <span
+                style={{
+                  fontSize: 9,
+                  fontWeight: 700,
+                  lineHeight: 1.2,
+                  padding: '1px 5px',
+                  borderRadius: 4,
+                  background: 'var(--zterm-settings-accent, #3b82f6)',
+                  color: 'var(--zterm-settings-accent-text, #fff)',
+                }}
+              >
+                当前
+              </span>
+              <span
+                data-testid="pane-stage-active-rail-label"
+                style={{
+                  position: 'absolute',
+                  left: 3,
+                  right: 3,
+                  bottom: 3,
+                  padding: '1px 4px',
+                  borderRadius: 4,
+                  fontSize: 10,
+                  fontWeight: 600,
+                  lineHeight: 1.2,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  textAlign: 'left',
+                  pointerEvents: 'none',
+                  background: 'color-mix(in srgb, var(--zterm-panel-bg, #0f172a) 82%, transparent)',
+                  color: 'var(--zterm-panel-text, #e2e8f0)',
+                  border: '1px solid color-mix(in srgb, var(--zterm-panel-border, rgba(148,163,184,0.35)) 70%, transparent)',
+                }}
+              >
+                {activeRailSlot.title}
+              </span>
+            </div>
+          );
+        })()}
         {slots.filter(slot => panes.has(slot.id) || scrollablePreviewById.has(slot.id)).map(slot => {
           const scrollableRect = scrollablePreviewById.get(slot.id);
           const isZoomedTarget = zoom === slot.id;

@@ -247,6 +247,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     private var previews = [Int: (divisor: UInt32, seq: UInt64, image: CIImage)]()
     private var atlasRenderCount: UInt64 = 0
     private var pendingFrame = false
+    private var lastAtlasRenderTime: CFAbsoluteTime = 0
     private var waitingForAtlas = false
 
     // A successful SCStream start alone does not mean that all tiles produced video.
@@ -378,6 +379,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 self?.frames.removeAll()
                 self?.frameSeq.removeAll()
                 self?.previews.removeAll()
+                self?.lastAtlasRenderTime = 0
             }
             throw error
         }
@@ -387,10 +389,16 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     private func scheduleAtlas() {
         guard !pendingFrame, frames.count == tiles.count else { return }
         lock.lock()
-        let delay = 1.0 / Double(max(fps, 1))
+        let interval = 1.0 / Double(max(fps, 1))
         lock.unlock()
+        let elapsed = CFAbsoluteTimeGetCurrent() - lastAtlasRenderTime
+        let remaining = interval - elapsed
+        if remaining <= 0.001 {
+            renderAtlas()
+            return
+        }
         pendingFrame = true
-        sampleQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
+        sampleQueue.asyncAfter(deadline: .now() + remaining) { [weak self] in
             guard let self = self else { return }
             self.pendingFrame = false
             self.renderAtlas()
@@ -402,7 +410,9 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             lock.lock()
             let ready = !stopped && sources.count == tiles.count
             lock.unlock()
-            guard ready, let output = composeAtlas() else { return }
+            guard ready else { return }
+            lastAtlasRenderTime = CFAbsoluteTimeGetCurrent()
+            guard let output = composeAtlas() else { return }
             encode(output, pts: CMClockGetTime(CMClockGetHostTimeClock()), dur: .invalid)
         }
     }
@@ -534,7 +544,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         self.useHevc = useHevc
         self.width = width
         self.height = height
-        self.fps = max(1, min(60, fps))
+        self.fps = max(1, min(144, fps))
         self.bitrateBps = max(500_000, bitrateBps)
         self.keyframeIntervalSec = max(1, min(30, keyframeIntervalSec))
         self.targetPid = targetPid
@@ -1526,6 +1536,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 self.frames.removeAll()
                 self.frameSeq.removeAll()
                 self.previews.removeAll()
+                self.lastAtlasRenderTime = 0
                 self.compositor.clearCaches()
                 clearDone.signal()
             }
@@ -1693,6 +1704,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 self?.frames.removeAll()
                 self?.frameSeq.removeAll()
                 self?.previews.removeAll()
+                self?.lastAtlasRenderTime = 0
             }
             finishAtlasStartup()
         } else {

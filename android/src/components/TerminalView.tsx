@@ -78,7 +78,6 @@ import type {
   TerminalWidthModeHandler,
   TerminalWidthMode,
 } from "../lib/types";
-import { SESSION_PREVIEW_RIGHT_EDGE_PX } from "../lib/session-preview-gesture";
 
 import { VisibleRow } from "./terminal/VisibleRow";
 import {
@@ -302,7 +301,7 @@ function TerminalViewComponent({
     hostRef: containerRef,
     previewProjection,
     reserveRightEdgeSwipe,
-    rightEdgeReservePx: SESSION_PREVIEW_RIGHT_EDGE_PX,
+    rightEdgeReservePx: 0,
     drawerEdgeSwipeStartPx: TERMINAL_DRAWER_EDGE_SWIPE_START_PX,
     sessionId,
     minScale: mirrorFixedMinScale,

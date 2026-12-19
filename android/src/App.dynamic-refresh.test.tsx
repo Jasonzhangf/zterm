@@ -705,12 +705,10 @@ vi.mock('./pages/TerminalPage', () => ({
     onOpenConnections,
     onTerminalInput,
     onTerminalWidthModeChange,
-    onSessionDrawerFilterConfigChange,
     onSessionDraftSend,
     followResetEpoch,
     sessionBufferStore,
     serverIdentityAliasInputs = [],
-    renderSessionDrawer,
     renderFileBrowser,
     renderRemoteWindow,
     renderQuickBar,
@@ -729,12 +727,10 @@ vi.mock('./pages/TerminalPage', () => ({
     onOpenConnections: (entryMode?: 'stream') => void;
     onTerminalInput?: (sessionId: string, data: string) => void;
     onTerminalWidthModeChange?: (sessionId: string, mode: 'adaptive-phone' | 'mirror-fixed', cols?: number | null) => void;
-    onSessionDrawerFilterConfigChange?: (config: unknown) => void;
     onSessionDraftSend?: (value: string, sessionId?: string) => void;
     followResetEpoch?: number;
     sessionBufferStore?: { getSnapshot: (sessionId: string) => { buffer?: { marker?: string; revision?: number } } };
     serverIdentityAliasInputs?: Array<{ bridgeHost?: string; bridgePort?: number; daemonHostId?: string; name?: string }>;
-    renderSessionDrawer?: () => React.ReactNode;
     renderFileBrowser?: () => React.ReactNode;
     renderRemoteWindow?: () => React.ReactNode;
     renderQuickBar?: () => React.ReactNode;
@@ -762,7 +758,6 @@ vi.mock('./pages/TerminalPage', () => ({
         <div data-testid="terminal-session-ids">{sessions.map((session) => session.id).join(',')}</div>
         <div data-testid="terminal-input-reset-epoch">{activeSession ? (inputResetEpochBySession?.[activeSession.id] || 0) : -1}</div>
         <div data-testid="terminal-follow-reset-epoch">{String(followResetEpoch ?? -1)}</div>
-        <div data-testid="terminal-session-drawer-slot">{renderSessionDrawer ? 'ready' : 'waiting'}</div>
         <div data-testid="terminal-file-browser-slot">{renderFileBrowser ? 'ready' : 'waiting'}</div>
         <div data-testid="terminal-remote-window-slot">{renderRemoteWindow ? 'ready' : 'waiting'}</div>
         <div data-testid="terminal-quickbar-slot">{renderQuickBar ? 'ready' : 'waiting'}</div>
@@ -823,19 +818,6 @@ vi.mock('./pages/TerminalPage', () => ({
           }}
         >
           set-active-adaptive-width
-        </button>
-        <button
-          type="button"
-          data-testid="set-session-drawer-filter"
-          onClick={() => {
-            onSessionDrawerFilterConfigChange?.({
-              version: 2,
-              mode: 'all',
-              hiddenSessionNames: ['zterm-3'],
-            });
-          }}
-        >
-          set-session-drawer-filter
         </button>
         <button
           type="button"
@@ -1012,23 +994,6 @@ describe('App dynamic refresh matrix', () => {
     expect(appSurface.style.height).toBe('');
   });
 
-  it('forwards the plugin-provided session drawer slot render to TerminalPage', async () => {
-    const renderSessionDrawer = vi.fn(() => (
-      <div data-testid="session-drawer-slot-ready" />
-    ));
-
-    render(
-      <AppContent
-        bridgeSettings={{ servers: [] } as any}
-        setBridgeSettings={vi.fn()}
-        renderSessionDrawer={renderSessionDrawer}
-      />,
-    );
-
-    await waitFor(() => expect(screen.getByTestId('terminal-session-drawer-slot').textContent).toBe('ready'));
-    expect(renderSessionDrawer).not.toHaveBeenCalled();
-  });
-
   it('forwards the plugin-provided file browser slot render to TerminalPage', async () => {
     const renderFileBrowser = vi.fn(() => (
       <div data-testid="file-browser-slot-ready" />
@@ -1095,25 +1060,6 @@ describe('App dynamic refresh matrix', () => {
 
     await waitFor(() => expect(screen.getByTestId('terminal-shell-slot').textContent).toBe('ready'));
     expect(renderTerminalShell).not.toHaveBeenCalled();
-  });
-
-  it('persists session drawer visibility changes through BridgeSettings', async () => {
-    const setBridgeSettings = makeBridgeSettingsSetter();
-    render(
-      <AppContent
-        bridgeSettings={{ servers: [] } as any}
-        setBridgeSettings={setBridgeSettings}
-      />,
-    );
-
-    fireEvent.click(screen.getByTestId('set-session-drawer-filter'));
-
-    const updater = readBridgeSettingsUpdater(setBridgeSettings);
-    expect(updater({ servers: [], sessionDrawerFilter: undefined }).sessionDrawerFilter).toEqual({
-      version: 2,
-      mode: 'all',
-      hiddenSessionNames: ['zterm-3'],
-    });
   });
 
   it('forwards the plugin-provided settings update slot render to SettingsPage', async () => {

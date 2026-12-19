@@ -753,7 +753,7 @@ export const REMOTE_WINDOW_INITIAL_NETWORK_PROFILE_CHIPS: CompositeChip<
           };
         }
         const effectiveType = `${network.effectiveType || ''}`.toLowerCase();
-        const downlinkMbps = finiteNumber(network.downlinkMbps);
+        const downlinkMbps = finitePositiveNumber(network.downlinkMbps);
         return {
           hasNetwork: true,
           isSevereConstrained: Boolean(

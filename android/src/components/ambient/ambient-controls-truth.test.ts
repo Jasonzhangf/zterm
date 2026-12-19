@@ -78,23 +78,13 @@ describe('ambient control ownership truth', () => {
     expect(settingsPage).not.toContain('AmbientTextarea');
   });
 
-  it('keeps TerminalHeader consuming shared controls for its local buttons', () => {
-    const header = read('src/components/terminal/TerminalHeader.tsx');
-    expect(header).toContain("import { AmbientButton } from '../ambient';");
-    expect(header).not.toMatch(/<button\b/);
-    expect(header).toContain('variant="terminal-pane-menu"');
-    expect(header).toContain('variant="terminal-route-badge"');
-  });
-
   it('keeps remaining live terminal surfaces consuming shared controls', () => {
     const files = [
       'src/components/terminal/TerminalQuickBar.tsx',
       'src/components/tmux/TmuxSessionPickerSheet.tsx',
       'src/components/terminal/SessionScheduleSheet.tsx',
       'src/components/terminal/FileTransferSheet.tsx',
-      'src/components/terminal/TerminalSessionDrawerContent.tsx',
       'src/components/terminal/AttachmentDrawer.tsx',
-      'src/components/terminal/TerminalPreviewGrid.tsx',
       'src/components/terminal/ResourceBottomSheet.tsx',
       'src/components/terminal/RemoteScreenshotSheet.tsx',
       'src/components/terminal/RemoteWindowMorePanel.tsx',
@@ -102,7 +92,6 @@ describe('ambient control ownership truth', () => {
       'src/components/terminal/RemoteWindowTargetPicker.tsx',
       'src/components/terminal/RemoteWindowLockedToolbar.tsx',
       'src/components/terminal/RemoteWindowAppSwitch.tsx',
-      'src/components/terminal/TabManagerSheet.tsx',
     ];
     for (const file of files) {
       const source = read(file);
@@ -391,11 +380,9 @@ describe('ambient control ownership truth', () => {
       'src/components/terminal/RenameDialog.tsx',
       'src/components/terminal/ResourceBottomSheet.tsx',
       'src/components/terminal/SessionScheduleSheet.tsx',
-      'src/components/terminal/TabManagerSheet.tsx',
       'src/components/terminal/TerminalQuickBar.tsx',
       'src/components/terminal/ZtermDialog.tsx',
       'src/components/terminal/remote-window-overlay-styles.ts',
-      'src/components/terminal/terminal-session-drawer-helpers.ts',
       'src/components/tmux/TmuxSessionPickerSheet.tsx',
       'src/pages/ConnectionsPage.tsx',
     ];

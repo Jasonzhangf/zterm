@@ -238,6 +238,49 @@ describe('RemoteWindowVirtualControlsOverlay', () => {
     expect(coords.y).toBe(810);
   });
 
+  it('anchors the virtual mouse top-left tip against letterboxed contentRect without drift', () => {
+    const letterboxed: RemoteWindowTouchSurfaceGeometry = {
+      surfaceRect: { left: 10, top: 20, width: 400, height: 800 },
+      contentRect: { left: 0, top: 100, width: 400, height: 400 },
+      sourceRect: { x: 0, y: 0, width: 1200, height: 1200 },
+    };
+    const emit = vi.fn();
+    const setPos = vi.fn();
+    const posRef = { current: { normX: 0.5, normY: 0.5 } };
+    window.localStorage.setItem(VIRTUAL_CONTROLS_STORAGE_KEY, JSON.stringify({
+      version: 1,
+      visible: true,
+      profileId: 'minimal-touch',
+      opacityMode: 'standard',
+      widgets: [{ id: 'virtual-mouse', kind: 'virtual-mouse', label: '虚拟鼠标', xPct: 0.5, yPct: 0.5, collapsed: false }],
+    }));
+    const { container } = render(
+      <RemoteWindowVirtualControlsOverlay
+        virtualMousePosRef={posRef}
+        setVirtualMousePos={setPos}
+        resolveSurfaceInputGeometry={() => letterboxed}
+        emitRemoteWindowActionInput={emit}
+        publishRemoteWindowInputContext={vi.fn()}
+      />,
+    );
+    const spaceLayer = screen.getByTestId('remote-window-virtual-space-layer');
+    vi.spyOn(spaceLayer, 'getBoundingClientRect').mockReturnValue({
+      left: 10, top: 20, width: 400, height: 800, right: 410, bottom: 820, x: 10, y: 20, toJSON: () => ({}),
+    } as DOMRect);
+    emit.mockClear();
+    setPos.mockClear();
+    fireEvent.click(screen.getByTestId('virtual-mouse-left-button'));
+    // Center = (210, 420); tip = (147, 332); content origin = (10, 120), size = (400, 400)
+    expect(setPos).toHaveBeenCalledWith({ normX: (147 - 10) / 400, normY: (332 - 120) / 400 });
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'click',
+      button: 'left',
+      normalizedX: (147 - 10) / 400,
+      normalizedY: (332 - 120) / 400,
+    }), 'reliable');
+    void container;
+  });
+
   it('allows short-press dragging shrunk mouse and top drag handle, long-press moving fixed buttons, and open/close edit mode', () => {
     vi.useFakeTimers();
     try {
@@ -274,13 +317,13 @@ describe('RemoteWindowVirtualControlsOverlay', () => {
         collapsed: true,
       });
 
-      // Quick tap expands it back and aligns cursor right outside top-left of the virtual mouse
+      // Quick tap expands it back and pins cursor tip strictly at the top-left corner (center - 63, center - 88)
       setPos.mockClear();
       emit.mockClear();
       fireEvent.pointerDown(ball, { pointerId: 22, clientX: 120, clientY: 320 });
       fireEvent.pointerUp(ball, { pointerId: 22, clientX: 121, clientY: 321 });
       expect(screen.getByTestId('virtual-mouse-expanded')).toBeTruthy();
-      expect(setPos).toHaveBeenCalledWith({ normX: 0.115, normY: 0.3125 });
+      expect(setPos).toHaveBeenCalledWith({ normX: (120 - 63) / 400, normY: (320 - 88) / 800 });
       expect(emit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'pointer', phase: 'move' }), 'continuous');
 
       // Idle auto-shrink resets timer on activity, then collapses when idle
@@ -298,13 +341,15 @@ describe('RemoteWindowVirtualControlsOverlay', () => {
       fireEvent.pointerUp(shrunkAgain, { pointerId: 220, clientX: 120, clientY: 320 });
       expect(screen.getByTestId('virtual-mouse-expanded')).toBeTruthy();
 
-      // 2. Expanded virtual mouse top drag handle moves widget on short-press drag without moving cursor
+      // 2. Expanded virtual mouse top drag handle moves widget AND keeps cursor strictly pinned at its top-left corner
       setPos.mockClear();
+      emit.mockClear();
       const dragHandle = screen.getByTestId('virtual-mouse-drag-handle');
       fireEvent.pointerDown(dragHandle, { pointerId: 23, clientX: 120, clientY: 260 });
       fireEvent.pointerMove(dragHandle, { pointerId: 23, clientX: 280, clientY: 480 });
       fireEvent.pointerUp(dragHandle, { pointerId: 23, clientX: 280, clientY: 480 });
-      expect(setPos).not.toHaveBeenCalled();
+      expect(setPos).toHaveBeenCalledWith({ normX: (280 - 63) / 400, normY: (540 - 88) / 800 });
+      expect(emit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'pointer', phase: 'move', buttons: 0 }), 'continuous');
       persisted = JSON.parse(window.localStorage.getItem(VIRTUAL_CONTROLS_STORAGE_KEY)!);
       expect(persisted.widgets.find((w: { id: string }) => w.id === 'virtual-mouse')).toMatchObject({
         xPct: 0.7,
@@ -319,14 +364,37 @@ describe('RemoteWindowVirtualControlsOverlay', () => {
       fireEvent.pointerMove(bodyLeftBtn, { pointerId: 231, clientX: 210, clientY: 470 });
       fireEvent.pointerUp(bodyLeftBtn, { pointerId: 231, clientX: 210, clientY: 470 });
       fireEvent.click(bodyLeftBtn);
-      expect(setPos).toHaveBeenCalled();
-      expect(emit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'pointer', phase: 'move' }), 'continuous');
+      expect(setPos).toHaveBeenCalledWith({ normX: (240 - 63) / 400, normY: (500 - 88) / 800 });
+      expect(emit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'pointer', phase: 'move', buttons: 0 }), 'continuous');
       expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'click' }), 'reliable');
       persisted = JSON.parse(window.localStorage.getItem(VIRTUAL_CONTROLS_STORAGE_KEY)!);
       expect(persisted.widgets.find((w: { id: string }) => w.id === 'virtual-mouse')).toMatchObject({
         xPct: 0.6,
         yPct: 0.625,
       });
+
+      // 2b-ii. Long-pressing expanded mouse body/left-button engages drag selection (buttons: 1) and releases once on pointerup
+      emit.mockClear();
+      fireEvent.pointerDown(bodyLeftBtn, { pointerId: 2310, clientX: 240, clientY: 500 });
+      act(() => { vi.advanceTimersByTime(360); });
+      fireEvent.pointerMove(bodyLeftBtn, { pointerId: 2310, clientX: 200, clientY: 460 });
+      fireEvent.pointerUp(bodyLeftBtn, { pointerId: 2310, clientX: 200, clientY: 460 });
+      fireEvent.click(bodyLeftBtn);
+      expect(emit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'pointer', phase: 'down', button: 'left', buttons: 1 }), 'reliable');
+      expect(emit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'pointer', phase: 'move', button: 'left', buttons: 1 }), 'continuous');
+      expect(emit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'pointer', phase: 'up', button: 'left', buttons: 0 }), 'reliable');
+      expect(emit).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'click' }), 'reliable');
+
+      // 2b-iii. Drag-lock '=' keeps buttons: 1 during subsequent mouse drag move
+      emit.mockClear();
+      fireEvent.click(screen.getByTestId('virtual-mouse-drag-lock'));
+      expect(emit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'pointer', phase: 'down', button: 'left', buttons: 1 }), 'reliable');
+      fireEvent.pointerDown(dragHandle, { pointerId: 2311, clientX: 200, clientY: 460 });
+      fireEvent.pointerMove(dragHandle, { pointerId: 2311, clientX: 240, clientY: 500 });
+      fireEvent.pointerUp(dragHandle, { pointerId: 2311, clientX: 240, clientY: 500 });
+      expect(emit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'pointer', phase: 'move', button: 'left', buttons: 1 }), 'continuous');
+      fireEvent.click(screen.getByTestId('virtual-mouse-drag-lock'));
+      expect(emit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'pointer', phase: 'up', button: 'left', buttons: 0 }), 'reliable');
 
       // 2c. Dragging wheel strip inside expanded mouse scrolls without moving the virtual mouse widget
       emit.mockClear();

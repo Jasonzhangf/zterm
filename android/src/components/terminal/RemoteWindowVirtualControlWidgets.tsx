@@ -12,6 +12,10 @@ import {
   type VirtualControlModifierKind,
   type VirtualControlWidget,
 } from '@zterm/shared';
+import {
+  VIRTUAL_MOUSE_EXPANDED_HEIGHT_PX,
+  VIRTUAL_MOUSE_EXPANDED_WIDTH_PX,
+} from './remote-window-virtual-mouse';
 
 export type LatchedModifiers = Record<VirtualControlModifierKind, boolean>;
 
@@ -21,6 +25,7 @@ export interface RemoteWindowVirtualControlWidgetItemProps {
   dragging: boolean;
   panelAlpha: number;
   dragLockActive: boolean;
+  longPressDragActive?: boolean;
   latchedModifiers: LatchedModifiers;
   isTapSuppressed: (widgetId: string) => boolean;
   onCancelLongPressDrag: () => void;
@@ -67,6 +72,7 @@ export function RemoteWindowVirtualControlWidgetItem({
   dragging,
   panelAlpha,
   dragLockActive,
+  longPressDragActive = false,
   latchedModifiers,
   isTapSuppressed,
   onCancelLongPressDrag,
@@ -164,8 +170,8 @@ export function RemoteWindowVirtualControlWidgetItem({
       <div
         data-testid="virtual-mouse-expanded"
         style={{
-          width: 126,
-          height: 176,
+          width: VIRTUAL_MOUSE_EXPANDED_WIDTH_PX,
+          height: VIRTUAL_MOUSE_EXPANDED_HEIGHT_PX,
           borderRadius: 36,
           ...shellGlass,
           background: `color-mix(in srgb, rgba(24, 34, 52, ${panelAlpha}) 84%, rgba(226,232,240,0.18))`,
@@ -228,7 +234,7 @@ export function RemoteWindowVirtualControlWidgetItem({
             style={{
               border: 'none',
               borderRight: '1px solid color-mix(in srgb, currentColor 18%, transparent)',
-              background: dragLockActive
+              background: dragLockActive || longPressDragActive
                 ? 'color-mix(in srgb, var(--zterm-settings-accent, #60a5fa) 35%, transparent)'
                 : 'transparent',
               color: 'inherit',
@@ -398,7 +404,7 @@ export function RemoteWindowVirtualControlWidgetItem({
               event.stopPropagation();
             }}
             onClick={() => {
-              if (!editing && !dragging && !isTapSuppressed(widget.id)) {
+              if (!editing && !dragging) {
                 onVirtualMouseActivity?.();
                 onToggleMouseDragLock();
               }

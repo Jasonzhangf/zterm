@@ -474,9 +474,61 @@ describe('PaneStage public consumer', () => {
     expect(latest.has('p1')).toBe(true);
     expect(latest.has('p2')).toBe(true);
     expect(latest.has('p3')).toBe(true);
-    expect(latest.has('p4')).toBe(true);
+    expect(latest.has('p4')).toBe(false);
     expect(latest.has('p5')).toBe(false);
     expect(latest.has('p6')).toBe(false);
+  });
+
+  it('keeps fixed rail order and renders the active placeholder at its canonical position across focus changes', () => {
+    width = 390; height = 780;
+    const four = ['a', 'b', 'c', 'd'].map((id) => ({
+      ...slots[0]!,
+      id,
+      title: `App ${id.toUpperCase()}`,
+      render: () => <span>{id}</span>,
+    }));
+    const railLeft = (id: string) => {
+      const placeholder = screen.getByTestId('pane-stage-active-rail-slot');
+      if (placeholder.dataset.activeRailPaneId === id) {
+        return parseFloat(placeholder.style.left);
+      }
+      return parseFloat(frame(id).style.left);
+    };
+    const { rerender } = render(
+      <PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four.map((s) => ({ ...s, isActive: s.id === 'a' }))} />,
+    );
+    const baseline = Object.fromEntries(['a', 'b', 'c', 'd'].map((id) => [id, railLeft(id)]));
+    expect(baseline.a).toBeLessThan(baseline.b);
+    expect(baseline.b).toBeLessThan(baseline.c);
+    expect(baseline.c).toBeLessThan(baseline.d);
+    expect(screen.getByTestId('pane-stage-active-rail-label').textContent).toBe('App A');
+
+    for (const activeId of ['b', 'c', 'd', 'a']) {
+      rerender(
+        <PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four.map((s) => ({ ...s, isActive: s.id === activeId }))} />,
+      );
+      expect(Object.fromEntries(['a', 'b', 'c', 'd'].map((id) => [id, railLeft(id)]))).toEqual(baseline);
+      expect(screen.getByTestId('pane-stage-active-rail-slot').dataset.activeRailPaneId).toBe(activeId);
+      expect(screen.getByTestId('pane-stage-active-rail-label').textContent).toBe(`App ${activeId.toUpperCase()}`);
+    }
+
+    const six = Array.from({ length: 6 }, (_, idx) => ({
+      ...slots[0]!,
+      id: `p${idx + 1}`,
+      title: `Win ${idx + 1}`,
+      render: () => <span>{`p${idx + 1}`}</span>,
+    }));
+    rerender(
+      <PaneStage platform="phone" splitVisible quadLayout="bottom" slots={six.map((s) => ({ ...s, isActive: s.id === 'p1' }))} />,
+    );
+    const scrollBaseline = Object.fromEntries(six.map((s) => [s.id, railLeft(s.id)]));
+    for (const activeId of ['p4', 'p2', 'p1']) {
+      rerender(
+        <PaneStage platform="phone" splitVisible quadLayout="bottom" slots={six.map((s) => ({ ...s, isActive: s.id === activeId }))} />,
+      );
+      expect(Object.fromEntries(six.map((s) => [s.id, railLeft(s.id)]))).toEqual(scrollBaseline);
+      expect(screen.getByTestId('pane-stage-active-rail-slot').dataset.activeRailPaneId).toBe(activeId);
+    }
   });
 
   it('reports only the zoomed pane as visible when zoomedPaneId is active and restores previews when unzoomed', () => {

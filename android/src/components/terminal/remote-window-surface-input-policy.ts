@@ -502,3 +502,97 @@ export const decidePinchFullscreenModeTransition = (
   input: PinchFullscreenModeTransitionInput,
   table: readonly PinchFullscreenModeTransitionRow[] = PINCH_FULLSCREEN_MODE_TRANSITION_TABLE,
 ): PinchFullscreenModeAction => PINCH_FULLSCREEN_MODE_TRANSITION_CHIPS.run(table, input);
+
+export type SurfaceLongPressAction =
+  | 'ignore'
+  | 'start-touch-drag-select'
+  | 'start-virtual-mouse-drag-select';
+
+export interface SurfaceLongPressActionRow {
+  readonly blocked: boolean;
+  readonly inputMode: 'touch' | 'mouse' | undefined;
+  readonly eligibleTouchPending: boolean | undefined;
+  readonly eligibleTouchPan: boolean | undefined;
+  readonly eligibleVirtualMouse: boolean | undefined;
+  readonly action: SurfaceLongPressAction;
+}
+
+// @table:decisions module=remote_window_surface_input_policy object=RemoteWindowSurfaceLongPressPolicy
+export const SURFACE_LONG_PRESS_ACTION_TABLE: readonly SurfaceLongPressActionRow[] = Object.freeze([
+  { blocked: true, inputMode: undefined, eligibleTouchPending: undefined, eligibleTouchPan: undefined, eligibleVirtualMouse: undefined, action: 'ignore' },
+  { blocked: false, inputMode: 'mouse', eligibleTouchPending: undefined, eligibleTouchPan: undefined, eligibleVirtualMouse: true, action: 'start-virtual-mouse-drag-select' },
+  { blocked: false, inputMode: 'mouse', eligibleTouchPending: undefined, eligibleTouchPan: undefined, eligibleVirtualMouse: false, action: 'ignore' },
+  { blocked: false, inputMode: 'touch', eligibleTouchPending: true, eligibleTouchPan: undefined, eligibleVirtualMouse: undefined, action: 'start-touch-drag-select' },
+  { blocked: false, inputMode: 'touch', eligibleTouchPending: false, eligibleTouchPan: true, eligibleVirtualMouse: undefined, action: 'start-touch-drag-select' },
+  { blocked: false, inputMode: 'touch', eligibleTouchPending: false, eligibleTouchPan: false, eligibleVirtualMouse: undefined, action: 'ignore' },
+]);
+
+export interface SurfaceLongPressActionInput {
+  readonly adjusting: boolean;
+  readonly activePointerCount: number;
+  readonly inputMode: 'touch' | 'mouse';
+  readonly gestureMode: string | null;
+  readonly suppressTap: boolean;
+  readonly panMoved: boolean;
+  readonly hasVirtualMouseGesture: boolean;
+  readonly virtualMouseMoved: boolean;
+  readonly virtualMouseDraggingSelection: boolean;
+}
+
+export const SURFACE_LONG_PRESS_ACTION_CHIPS: CompositeChip<
+  readonly SurfaceLongPressActionRow[],
+  SurfaceLongPressActionInput,
+  SurfaceLongPressAction
+> = bindTypedChips(
+  'remote_window_surface.long_press_action.chips',
+  'surface_long_press_facts',
+  'surface_long_press_action',
+  [
+    chip(
+      'classify_surface_long_press',
+      'surface_long_press_facts',
+      'classified_surface_long_press',
+      'Pure',
+      (_table: readonly SurfaceLongPressActionRow[], input: SurfaceLongPressActionInput) => ({
+        blocked: input.adjusting || input.activePointerCount > 1,
+        inputMode: input.inputMode,
+        eligibleTouchPending: input.gestureMode === 'actionPending' && !input.suppressTap,
+        eligibleTouchPan: input.gestureMode === 'pan' && !input.panMoved,
+        eligibleVirtualMouse:
+          input.hasVirtualMouseGesture
+          && !input.virtualMouseMoved
+          && !input.virtualMouseDraggingSelection,
+      }),
+    ),
+    chip(
+      'decide_surface_long_press',
+      'classified_surface_long_press',
+      'surface_long_press_action',
+      'Pure',
+      (
+        table: readonly SurfaceLongPressActionRow[],
+        f: {
+          blocked: boolean;
+          inputMode: 'touch' | 'mouse';
+          eligibleTouchPending: boolean;
+          eligibleTouchPan: boolean;
+          eligibleVirtualMouse: boolean;
+        },
+      ): SurfaceLongPressAction =>
+        decideRow(
+          table,
+          (r) =>
+            r.blocked === f.blocked
+            && (r.inputMode === undefined || r.inputMode === f.inputMode)
+            && (r.eligibleTouchPending === undefined || r.eligibleTouchPending === f.eligibleTouchPending)
+            && (r.eligibleTouchPan === undefined || r.eligibleTouchPan === f.eligibleTouchPan)
+            && (r.eligibleVirtualMouse === undefined || r.eligibleVirtualMouse === f.eligibleVirtualMouse),
+        ).action,
+    ),
+  ],
+);
+
+export const decideSurfaceLongPressAction = (
+  input: SurfaceLongPressActionInput,
+  table: readonly SurfaceLongPressActionRow[] = SURFACE_LONG_PRESS_ACTION_TABLE,
+): SurfaceLongPressAction => SURFACE_LONG_PRESS_ACTION_CHIPS.run(table, input);

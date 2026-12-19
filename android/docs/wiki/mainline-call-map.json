@@ -3575,11 +3575,7 @@
         "docs/function-map.md"
       ],
       "verification_gates": [
-        "src/lib/junction-preview-lattice.test.ts",
-        "src/lib/junction-preview-layout.test.ts",
-        "src/lib/session-preview-gesture.test.ts",
-        "src/components/terminal/TerminalPreviewGrid.render-truth.test.tsx",
-        "src/pages/TerminalPage.session-preview.test.tsx"
+        "src/pages/TerminalPageStageShell.pane-stage.test.tsx"
       ],
       "nodes": [
         {

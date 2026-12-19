@@ -69,8 +69,6 @@ describe('architecture boundary truth gate', () => {
     const surfaces = [
       'src/App.tsx',
       'src/pages/TerminalPage.tsx',
-      'src/components/terminal/TerminalHeader.tsx',
-      'src/components/terminal/TerminalSessionDrawer.tsx',
     ];
 
     for (const relativePath of surfaces) {
@@ -105,26 +103,12 @@ describe('architecture boundary truth gate', () => {
     expect(debugOverlaySource).toMatch(/\bconst\s+TerminalDebugOverlay\s*=/);
   });
 
-  it('keeps TerminalPage session-drawer visibility on the supplied BridgeSettings config instead of localStorage', () => {
+  it('keeps TerminalPage free of localStorage session-drawer filters', () => {
     const terminalPageSource = stripComments(read('src/pages/TerminalPage.tsx'));
 
-    expect(terminalPageSource).toContain('sessionDrawerFilterConfig');
     expect(terminalPageSource).not.toContain('SESSION_DRAWER_FILTER_STORAGE_KEY');
     expect(terminalPageSource).not.toContain('localStorage.getItem');
     expect(terminalPageSource).not.toContain('localStorage');
-  });
-
-  it('keeps TerminalSessionDrawer from inventing host identity fallbacks', () => {
-    const source = [
-      read('src/components/terminal/TerminalSessionDrawerContent.tsx'),
-      read('src/components/terminal/useTerminalSessionDrawerGroups.ts'),
-    ].join('\n');
-
-    expect(source).not.toContain("fallbackKey = 'default'");
-    expect(source).not.toContain("hostKey: 'default'");
-    expect(source).not.toContain("hostLabel: session.hostLabel || '本机'");
-    expect(source).not.toContain('hostLabel: session.hostLabel || "本机"');
-    expect(source).toContain('UNSCOPED_HOST_GROUP_KEY');
   });
 
   it('keeps daemon width ownership limited to the adaptive subscriber lease owner in Rust daemon', () => {
