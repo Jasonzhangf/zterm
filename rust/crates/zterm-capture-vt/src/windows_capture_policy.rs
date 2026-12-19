@@ -1,23 +1,178 @@
-//! Table-driven Windows capture input & low-latency game-mode policy.
+//! Table-driven Windows capture policy: the single source of truth for every Windows capture
+//! decision table (encoder profile/selection, capture input routing, display input pipeline,
+//! NVENC preset, failure recovery, ffmpeg reconfigure, initial fps).
+//!
+//! The encoder/capture/args/recovery tables are evaluated only by the
+//! `#[compile_chips(typed)]` circuits in `windows_capture_chips`; each circuit receives its
+//! table through a `XxxColdPolicy` cold slot so a single row change alters the public result.
+
+use crate::windows_capture_chips::{
+    emit_amf_args, emit_libx264_args, emit_mf_args, emit_nvenc_args, emit_qsv_args,
+    WindowsEncoderArgContext,
+};
+
+// ---------------------------------------------------------------------------------------------
+// Encoder profiles (probe order, codec identity, input pixel format, 4K fps cap, ffmpeg args).
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowsEncoderBackend {
+    Nvenc,
+    Qsv,
+    Amf,
+    MediaFoundation,
+    Libx264,
+}
+
+/// Appends the encoder-specific ffmpeg arguments for one profile row.
+pub type WindowsEncoderArgEmitter = fn(&WindowsEncoderArgContext, &mut Vec<String>);
+
+#[derive(Debug, Clone, Copy)]
+pub struct WindowsEncoderProfile {
+    pub backend: WindowsEncoderBackend,
+    /// ffmpeg codec name; also the accepted `ZTERM_WIN_ENCODER` override value.
+    pub codec_name: &'static str,
+    /// Arguments used by the one-frame startup probe. Table order is probe order.
+    pub probe_args: &'static [&'static str],
+    /// Encoder needs an explicit `format=nv12` conversion on CPU input paths.
+    pub input_needs_nv12: bool,
+    /// Max fps at 3840x2160 or larger.
+    pub max_fps_at_4k: u32,
+    /// Encoder can consume ddagrab D3D11 frames without hwdownload.
+    pub d3d11_zerocopy: bool,
+    /// Software encoder: no further encoder fallback exists.
+    pub software: bool,
+    pub emit_args: WindowsEncoderArgEmitter,
+}
+
+// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+pub const WINDOWS_ENCODER_PROFILE_TABLE: &[WindowsEncoderProfile] = &[
+    WindowsEncoderProfile {
+        backend: WindowsEncoderBackend::Nvenc,
+        codec_name: "h264_nvenc",
+        probe_args: &["-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ull", "-rc", "cbr", "-zerolatency", "1"],
+        input_needs_nv12: false,
+        max_fps_at_4k: 144,
+        d3d11_zerocopy: true,
+        software: false,
+        emit_args: emit_nvenc_args,
+    },
+    WindowsEncoderProfile {
+        backend: WindowsEncoderBackend::Qsv,
+        codec_name: "h264_qsv",
+        probe_args: &[
+            "-vf", "format=nv12",
+            "-c:v", "h264_qsv",
+            "-preset", "fast",
+            "-async_depth", "1",
+            "-look_ahead", "0",
+            "-profile:v", "baseline",
+            "-forced_idr", "1",
+            "-aud", "1",
+        ],
+        input_needs_nv12: true,
+        max_fps_at_4k: 60,
+        d3d11_zerocopy: false,
+        software: false,
+        emit_args: emit_qsv_args,
+    },
+    WindowsEncoderProfile {
+        backend: WindowsEncoderBackend::Amf,
+        codec_name: "h264_amf",
+        probe_args: &["-c:v", "h264_amf", "-usage", "ultralowlatency"],
+        input_needs_nv12: false,
+        max_fps_at_4k: 60,
+        d3d11_zerocopy: false,
+        software: false,
+        emit_args: emit_amf_args,
+    },
+    WindowsEncoderProfile {
+        backend: WindowsEncoderBackend::MediaFoundation,
+        codec_name: "h264_mf",
+        probe_args: &["-vf", "format=nv12", "-c:v", "h264_mf", "-hw_encoding", "1"],
+        input_needs_nv12: true,
+        max_fps_at_4k: 60,
+        d3d11_zerocopy: false,
+        software: false,
+        emit_args: emit_mf_args,
+    },
+    WindowsEncoderProfile {
+        backend: WindowsEncoderBackend::Libx264,
+        codec_name: "libx264",
+        probe_args: &["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency"],
+        input_needs_nv12: false,
+        max_fps_at_4k: 30,
+        d3d11_zerocopy: false,
+        software: true,
+        emit_args: emit_libx264_args,
+    },
+];
+
+// ---------------------------------------------------------------------------------------------
+// Encoder selection (forced software / env override / probe hit / no probe hit).
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowsEncoderSource {
+    Fixed(WindowsEncoderBackend),
+    EnvOverride,
+    ProbeHit,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct WindowsEncoderSelectRule {
+    pub force_software: Option<bool>,
+    pub has_override: Option<bool>,
+    pub has_probe_hit: Option<bool>,
+    pub source: WindowsEncoderSource,
+}
+
+// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+pub const WINDOWS_ENCODER_SELECT_RULES: &[WindowsEncoderSelectRule] = &[
+    WindowsEncoderSelectRule {
+        force_software: Some(true),
+        has_override: None,
+        has_probe_hit: None,
+        source: WindowsEncoderSource::Fixed(WindowsEncoderBackend::Libx264),
+    },
+    WindowsEncoderSelectRule {
+        force_software: Some(false),
+        has_override: Some(true),
+        has_probe_hit: None,
+        source: WindowsEncoderSource::EnvOverride,
+    },
+    WindowsEncoderSelectRule {
+        force_software: Some(false),
+        has_override: Some(false),
+        has_probe_hit: Some(true),
+        source: WindowsEncoderSource::ProbeHit,
+    },
+    WindowsEncoderSelectRule {
+        force_software: Some(false),
+        has_override: Some(false),
+        has_probe_hit: Some(false),
+        source: WindowsEncoderSource::Fixed(WindowsEncoderBackend::Libx264),
+    },
+];
+
+// ---------------------------------------------------------------------------------------------
+// Capture input routing (atlas pipe / window pipe / ddagrab / gdigrab).
+// ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowsCaptureInputKind {
-    RawPipeBgra,
+    /// Multi-window atlas composed by the feeder and piped as raw BGRA.
+    RawPipeAtlas,
+    /// Single target window captured by the feeder and piped as raw BGRA.
+    RawPipeWindow,
     DdaGrab,
     GdiGrab,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct WindowsCaptureInputFacts {
-    pub has_tiles: bool,
-    pub has_target_window: bool,
-    pub high_fps_or_game: bool,
-    pub dda_failed: bool,
-}
-
-#[derive(Clone, Copy)]
 pub struct WindowsCaptureInputRule {
-    pub has_tiles_or_window: Option<bool>,
+    pub has_tiles: Option<bool>,
+    pub has_target_window: Option<bool>,
     pub high_fps_or_game: Option<bool>,
     pub dda_failed: Option<bool>,
     pub kind: WindowsCaptureInputKind,
@@ -26,274 +181,136 @@ pub struct WindowsCaptureInputRule {
 // @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
 pub const WINDOWS_CAPTURE_INPUT_RULES: &[WindowsCaptureInputRule] = &[
     WindowsCaptureInputRule {
-        has_tiles_or_window: Some(true),
+        has_tiles: Some(true),
+        has_target_window: None,
         high_fps_or_game: None,
         dda_failed: None,
-        kind: WindowsCaptureInputKind::RawPipeBgra,
+        kind: WindowsCaptureInputKind::RawPipeAtlas,
     },
     WindowsCaptureInputRule {
-        has_tiles_or_window: Some(false),
+        has_tiles: Some(false),
+        has_target_window: Some(true),
+        high_fps_or_game: None,
+        dda_failed: None,
+        kind: WindowsCaptureInputKind::RawPipeWindow,
+    },
+    WindowsCaptureInputRule {
+        has_tiles: Some(false),
+        has_target_window: Some(false),
         high_fps_or_game: Some(true),
         dda_failed: Some(false),
         kind: WindowsCaptureInputKind::DdaGrab,
     },
     WindowsCaptureInputRule {
-        has_tiles_or_window: Some(false),
+        has_tiles: Some(false),
+        has_target_window: Some(false),
         high_fps_or_game: Some(true),
         dda_failed: Some(true),
         kind: WindowsCaptureInputKind::GdiGrab,
     },
     WindowsCaptureInputRule {
-        has_tiles_or_window: Some(false),
+        has_tiles: Some(false),
+        has_target_window: Some(false),
         high_fps_or_game: Some(false),
         dda_failed: None,
         kind: WindowsCaptureInputKind::GdiGrab,
     },
 ];
 
-pub fn decide_windows_capture_input(facts: WindowsCaptureInputFacts) -> WindowsCaptureInputKind {
-    let tiles_or_window = facts.has_tiles || facts.has_target_window;
-    appsdk_table_engine::decide(
-        WINDOWS_CAPTURE_INPUT_RULES,
-        appsdk_table_engine::Mode::Unique,
-        |row| {
-            row.has_tiles_or_window.is_none_or(|v| v == tiles_or_window)
-                && row.high_fps_or_game.is_none_or(|v| v == facts.high_fps_or_game)
-                && row.dda_failed.is_none_or(|v| v == facts.dda_failed)
-        },
-        |row| Ok(row.kind),
-    )
-    .map(|plan| plan[0])
-    .unwrap_or(WindowsCaptureInputKind::GdiGrab)
-}
+// ---------------------------------------------------------------------------------------------
+// Display input pipeline (gdigrab / ddagrab D3D11 zero-copy / ddagrab hwdownload).
+// ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WindowsFfmpegReconfigureDecision {
-    RestartFfmpeg,
-    KeepRunning,
+pub enum WindowsDisplayInputMode {
+    GdiGrab,
+    DdaGpuZeroCopyD3d11,
+    DdaCpuHwDownload,
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct WindowsFfmpegReconfigureFacts {
-    pub cooldown_elapsed: bool,
-    pub scale_changed: bool,
-    pub severe_drop: bool,
-    pub large_recovery: bool,
-}
-
-#[derive(Clone, Copy)]
-pub struct WindowsFfmpegReconfigureRule {
-    pub cooldown_elapsed: Option<bool>,
-    pub scale_changed: Option<bool>,
-    pub severe_drop: Option<bool>,
-    pub large_recovery: Option<bool>,
-    pub decision: WindowsFfmpegReconfigureDecision,
-}
-
-// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
-pub const WINDOWS_FFMPEG_RECONFIGURE_RULES: &[WindowsFfmpegReconfigureRule] = &[
-    WindowsFfmpegReconfigureRule {
-        cooldown_elapsed: Some(false),
-        scale_changed: None,
-        severe_drop: None,
-        large_recovery: None,
-        decision: WindowsFfmpegReconfigureDecision::KeepRunning,
-    },
-    WindowsFfmpegReconfigureRule {
-        cooldown_elapsed: Some(true),
-        scale_changed: Some(true),
-        severe_drop: None,
-        large_recovery: None,
-        decision: WindowsFfmpegReconfigureDecision::RestartFfmpeg,
-    },
-    WindowsFfmpegReconfigureRule {
-        cooldown_elapsed: Some(true),
-        scale_changed: Some(false),
-        severe_drop: Some(true),
-        large_recovery: None,
-        decision: WindowsFfmpegReconfigureDecision::RestartFfmpeg,
-    },
-    WindowsFfmpegReconfigureRule {
-        cooldown_elapsed: Some(true),
-        scale_changed: Some(false),
-        severe_drop: Some(false),
-        large_recovery: Some(true),
-        decision: WindowsFfmpegReconfigureDecision::RestartFfmpeg,
-    },
-    WindowsFfmpegReconfigureRule {
-        cooldown_elapsed: Some(true),
-        scale_changed: Some(false),
-        severe_drop: Some(false),
-        large_recovery: Some(false),
-        decision: WindowsFfmpegReconfigureDecision::KeepRunning,
-    },
-];
-
-pub fn decide_windows_ffmpeg_reconfigure(
-    facts: WindowsFfmpegReconfigureFacts,
-) -> WindowsFfmpegReconfigureDecision {
-    appsdk_table_engine::decide(
-        WINDOWS_FFMPEG_RECONFIGURE_RULES,
-        appsdk_table_engine::Mode::Unique,
-        |row| {
-            row.cooldown_elapsed.is_none_or(|v| v == facts.cooldown_elapsed)
-                && row.scale_changed.is_none_or(|v| v == facts.scale_changed)
-                && row.severe_drop.is_none_or(|v| v == facts.severe_drop)
-                && row.large_recovery.is_none_or(|v| v == facts.large_recovery)
-        },
-        |row| Ok(row.decision),
-    )
-    .map(|plan| plan[0])
-    .unwrap_or(WindowsFfmpegReconfigureDecision::KeepRunning)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WindowsDdaPipelineMode {
-    GpuZeroCopyD3d11,
-    CpuHwDownload,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct WindowsDdaPipelineFacts {
-    pub is_nvenc: bool,
-    pub needs_crop: bool,
-    pub dda_gpu_zerocopy_failed: bool,
-}
-
-#[derive(Clone, Copy)]
-pub struct WindowsDdaPipelineRule {
-    pub is_nvenc: Option<bool>,
+pub struct WindowsDisplayInputRule {
+    pub dda_requested: Option<bool>,
+    pub display_found: Option<bool>,
+    pub encoder_d3d11_zerocopy: Option<bool>,
     pub needs_crop: Option<bool>,
-    pub dda_gpu_zerocopy_failed: Option<bool>,
-    pub mode: WindowsDdaPipelineMode,
+    pub gpu_zerocopy_failed: Option<bool>,
+    pub mode: WindowsDisplayInputMode,
 }
 
 // @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
-pub const WINDOWS_DDA_PIPELINE_RULES: &[WindowsDdaPipelineRule] = &[
-    WindowsDdaPipelineRule {
-        is_nvenc: Some(true),
-        needs_crop: Some(false),
-        dda_gpu_zerocopy_failed: Some(false),
-        mode: WindowsDdaPipelineMode::GpuZeroCopyD3d11,
-    },
-    WindowsDdaPipelineRule {
-        is_nvenc: Some(true),
-        needs_crop: Some(false),
-        dda_gpu_zerocopy_failed: Some(true),
-        mode: WindowsDdaPipelineMode::CpuHwDownload,
-    },
-    WindowsDdaPipelineRule {
-        is_nvenc: Some(true),
-        needs_crop: Some(true),
-        dda_gpu_zerocopy_failed: None,
-        mode: WindowsDdaPipelineMode::CpuHwDownload,
-    },
-    WindowsDdaPipelineRule {
-        is_nvenc: Some(false),
+pub const WINDOWS_DISPLAY_INPUT_RULES: &[WindowsDisplayInputRule] = &[
+    WindowsDisplayInputRule {
+        dda_requested: Some(false),
+        display_found: None,
+        encoder_d3d11_zerocopy: None,
         needs_crop: None,
-        dda_gpu_zerocopy_failed: None,
-        mode: WindowsDdaPipelineMode::CpuHwDownload,
+        gpu_zerocopy_failed: None,
+        mode: WindowsDisplayInputMode::GdiGrab,
+    },
+    WindowsDisplayInputRule {
+        dda_requested: Some(true),
+        display_found: Some(false),
+        encoder_d3d11_zerocopy: None,
+        needs_crop: None,
+        gpu_zerocopy_failed: None,
+        mode: WindowsDisplayInputMode::GdiGrab,
+    },
+    WindowsDisplayInputRule {
+        dda_requested: Some(true),
+        display_found: Some(true),
+        encoder_d3d11_zerocopy: Some(true),
+        needs_crop: Some(false),
+        gpu_zerocopy_failed: Some(false),
+        mode: WindowsDisplayInputMode::DdaGpuZeroCopyD3d11,
+    },
+    WindowsDisplayInputRule {
+        dda_requested: Some(true),
+        display_found: Some(true),
+        encoder_d3d11_zerocopy: Some(true),
+        needs_crop: Some(false),
+        gpu_zerocopy_failed: Some(true),
+        mode: WindowsDisplayInputMode::DdaCpuHwDownload,
+    },
+    WindowsDisplayInputRule {
+        dda_requested: Some(true),
+        display_found: Some(true),
+        encoder_d3d11_zerocopy: Some(true),
+        needs_crop: Some(true),
+        gpu_zerocopy_failed: None,
+        mode: WindowsDisplayInputMode::DdaCpuHwDownload,
+    },
+    WindowsDisplayInputRule {
+        dda_requested: Some(true),
+        display_found: Some(true),
+        encoder_d3d11_zerocopy: Some(false),
+        needs_crop: None,
+        gpu_zerocopy_failed: None,
+        mode: WindowsDisplayInputMode::DdaCpuHwDownload,
     },
 ];
 
-pub fn decide_windows_dda_pipeline(facts: WindowsDdaPipelineFacts) -> WindowsDdaPipelineMode {
-    appsdk_table_engine::decide(
-        WINDOWS_DDA_PIPELINE_RULES,
-        appsdk_table_engine::Mode::Unique,
-        |row| {
-            row.is_nvenc.is_none_or(|v| v == facts.is_nvenc)
-                && row.needs_crop.is_none_or(|v| v == facts.needs_crop)
-                && row
-                    .dda_gpu_zerocopy_failed
-                    .is_none_or(|v| v == facts.dda_gpu_zerocopy_failed)
-        },
-        |row| Ok(row.mode),
-    )
-    .map(|plan| plan[0])
-    .unwrap_or(WindowsDdaPipelineMode::CpuHwDownload)
-}
+// ---------------------------------------------------------------------------------------------
+// NVENC preset.
+// ---------------------------------------------------------------------------------------------
 
-#[derive(Clone, Copy)]
-pub struct WindowsGameInitialFpsRule {
-    pub game_mode: Option<bool>,
-    pub is_4k_or_larger: Option<bool>,
-    pub max_initial_fps: u32,
-}
-
-// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
-pub const WINDOWS_GAME_INITIAL_FPS_RULES: &[WindowsGameInitialFpsRule] = &[
-    WindowsGameInitialFpsRule {
-        game_mode: Some(true),
-        is_4k_or_larger: Some(false),
-        max_initial_fps: 120,
-    },
-    WindowsGameInitialFpsRule {
-        game_mode: Some(true),
-        is_4k_or_larger: Some(true),
-        max_initial_fps: 60,
-    },
-    WindowsGameInitialFpsRule {
-        game_mode: Some(false),
-        is_4k_or_larger: None,
-        max_initial_fps: 144,
-    },
-];
-
-pub fn decide_windows_initial_fps(game_mode: bool, is_4k_or_larger: bool, ceiling_fps: u32) -> u32 {
-    let cap = appsdk_table_engine::decide(
-        WINDOWS_GAME_INITIAL_FPS_RULES,
-        appsdk_table_engine::Mode::Unique,
-        |row| {
-            row.game_mode.is_none_or(|v| v == game_mode)
-                && row.is_4k_or_larger.is_none_or(|v| v == is_4k_or_larger)
-        },
-        |row| Ok(row.max_initial_fps),
-    )
-    .map(|plan| plan[0])
-    .unwrap_or(60);
-    ceiling_fps.clamp(5, 144).min(cap)
-}
-
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct WindowsNvencPresetRule {
     pub game_mode: Option<bool>,
-    pub high_fps_over_60: Option<bool>,
+    pub high_fps: Option<bool>,
     pub preset: &'static str,
 }
 
 // @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
 pub const WINDOWS_NVENC_PRESET_RULES: &[WindowsNvencPresetRule] = &[
-    WindowsNvencPresetRule {
-        game_mode: Some(true),
-        high_fps_over_60: Some(true),
-        preset: "p3",
-    },
-    WindowsNvencPresetRule {
-        game_mode: Some(true),
-        high_fps_over_60: Some(false),
-        preset: "p4",
-    },
-    WindowsNvencPresetRule {
-        game_mode: Some(false),
-        high_fps_over_60: None,
-        preset: "p4",
-    },
+    WindowsNvencPresetRule { game_mode: Some(true), high_fps: Some(true), preset: "p3" },
+    WindowsNvencPresetRule { game_mode: Some(true), high_fps: Some(false), preset: "p4" },
+    WindowsNvencPresetRule { game_mode: Some(false), high_fps: None, preset: "p4" },
 ];
 
-pub fn decide_windows_nvenc_preset(game_mode: bool, fps: u32) -> &'static str {
-    let high_fps_over_60 = fps > 60;
-    appsdk_table_engine::decide(
-        WINDOWS_NVENC_PRESET_RULES,
-        appsdk_table_engine::Mode::Unique,
-        |row| {
-            row.game_mode.is_none_or(|v| v == game_mode)
-                && row.high_fps_over_60.is_none_or(|v| v == high_fps_over_60)
-        },
-        |row| Ok(row.preset),
-    )
-    .map(|plan| plan[0])
-    .unwrap_or("p4")
-}
+// ---------------------------------------------------------------------------------------------
+// Capture failure recovery (zero-frame exit -> hwdownload -> gdigrab -> libx264).
+// ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowsCaptureFailureDecision {
@@ -314,7 +331,7 @@ pub struct WindowsCaptureFailureFacts {
     pub is_software_encoder: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct WindowsCaptureFailureRule {
     pub intentional_restart: Option<bool>,
     pub emitted_any_frame: Option<bool>,
@@ -440,29 +457,175 @@ pub const WINDOWS_CAPTURE_FAILURE_RECOVERY_RULES: &[WindowsCaptureFailureRule] =
     },
 ];
 
-pub fn decide_windows_capture_failure(
-    facts: WindowsCaptureFailureFacts,
-) -> WindowsCaptureFailureDecision {
+/// What each recovery decision changes in the capture loop's fallback state.
+#[derive(Debug, Clone, Copy)]
+pub struct WindowsCaptureFallbackAction {
+    pub decision: WindowsCaptureFailureDecision,
+    pub set_force_cpu_download: bool,
+    pub set_force_gdi: bool,
+    pub set_force_software: bool,
+    pub warn: Option<&'static str>,
+}
+
+// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+pub const WINDOWS_CAPTURE_FALLBACK_ACTIONS: &[WindowsCaptureFallbackAction] = &[
+    WindowsCaptureFallbackAction {
+        decision: WindowsCaptureFailureDecision::NoFallback,
+        set_force_cpu_download: false,
+        set_force_gdi: false,
+        set_force_software: false,
+        warn: None,
+    },
+    WindowsCaptureFallbackAction {
+        decision: WindowsCaptureFailureDecision::FallbackToCpuDownload,
+        set_force_cpu_download: true,
+        set_force_gdi: false,
+        set_force_software: false,
+        warn: Some("ddagrab zero-copy scale_d3d11 exited without emitting frames; falling back to hwdownload"),
+    },
+    WindowsCaptureFallbackAction {
+        decision: WindowsCaptureFailureDecision::FallbackToGdiGrab,
+        set_force_cpu_download: false,
+        set_force_gdi: true,
+        set_force_software: false,
+        warn: Some("ddagrab exited without emitting frames; falling back to gdigrab"),
+    },
+    WindowsCaptureFallbackAction {
+        decision: WindowsCaptureFailureDecision::FallbackToSoftwareEncoder,
+        set_force_cpu_download: false,
+        set_force_gdi: false,
+        set_force_software: true,
+        warn: Some("hardware encoder exited without emitting frames; falling back to libx264"),
+    },
+];
+
+// ---------------------------------------------------------------------------------------------
+// ffmpeg reconfigure on congestion (separate decision path: runtime encoding updates).
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowsFfmpegReconfigureDecision {
+    RestartFfmpeg,
+    KeepRunning,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct WindowsFfmpegReconfigureFacts {
+    pub cooldown_elapsed: bool,
+    pub scale_changed: bool,
+    pub severe_drop: bool,
+    pub large_recovery: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct WindowsFfmpegReconfigureRule {
+    pub cooldown_elapsed: Option<bool>,
+    pub scale_changed: Option<bool>,
+    pub severe_drop: Option<bool>,
+    pub large_recovery: Option<bool>,
+    pub decision: WindowsFfmpegReconfigureDecision,
+}
+
+// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+pub const WINDOWS_FFMPEG_RECONFIGURE_RULES: &[WindowsFfmpegReconfigureRule] = &[
+    WindowsFfmpegReconfigureRule {
+        cooldown_elapsed: Some(false),
+        scale_changed: None,
+        severe_drop: None,
+        large_recovery: None,
+        decision: WindowsFfmpegReconfigureDecision::KeepRunning,
+    },
+    WindowsFfmpegReconfigureRule {
+        cooldown_elapsed: Some(true),
+        scale_changed: Some(true),
+        severe_drop: None,
+        large_recovery: None,
+        decision: WindowsFfmpegReconfigureDecision::RestartFfmpeg,
+    },
+    WindowsFfmpegReconfigureRule {
+        cooldown_elapsed: Some(true),
+        scale_changed: Some(false),
+        severe_drop: Some(true),
+        large_recovery: None,
+        decision: WindowsFfmpegReconfigureDecision::RestartFfmpeg,
+    },
+    WindowsFfmpegReconfigureRule {
+        cooldown_elapsed: Some(true),
+        scale_changed: Some(false),
+        severe_drop: Some(false),
+        large_recovery: Some(true),
+        decision: WindowsFfmpegReconfigureDecision::RestartFfmpeg,
+    },
+    WindowsFfmpegReconfigureRule {
+        cooldown_elapsed: Some(true),
+        scale_changed: Some(false),
+        severe_drop: Some(false),
+        large_recovery: Some(false),
+        decision: WindowsFfmpegReconfigureDecision::KeepRunning,
+    },
+];
+
+pub fn decide_windows_ffmpeg_reconfigure(
+    facts: WindowsFfmpegReconfigureFacts,
+) -> WindowsFfmpegReconfigureDecision {
     appsdk_table_engine::decide(
-        WINDOWS_CAPTURE_FAILURE_RECOVERY_RULES,
+        WINDOWS_FFMPEG_RECONFIGURE_RULES,
         appsdk_table_engine::Mode::Unique,
         |row| {
-            row.intentional_restart.is_none_or(|v| v == facts.intentional_restart)
-                && row.emitted_any_frame.is_none_or(|v| v == facts.emitted_any_frame)
-                && row.used_dda.is_none_or(|v| v == facts.used_dda)
-                && row
-                    .used_dda_gpu_zerocopy
-                    .is_none_or(|v| v == facts.used_dda_gpu_zerocopy)
-                && row
-                    .already_forced_cpu_download
-                    .is_none_or(|v| v == facts.already_forced_cpu_download)
-                && row.already_forced_gdi.is_none_or(|v| v == facts.already_forced_gdi)
-                && row.is_software_encoder.is_none_or(|v| v == facts.is_software_encoder)
+            row.cooldown_elapsed.is_none_or(|v| v == facts.cooldown_elapsed)
+                && row.scale_changed.is_none_or(|v| v == facts.scale_changed)
+                && row.severe_drop.is_none_or(|v| v == facts.severe_drop)
+                && row.large_recovery.is_none_or(|v| v == facts.large_recovery)
         },
         |row| Ok(row.decision),
     )
     .map(|plan| plan[0])
-    .unwrap_or(WindowsCaptureFailureDecision::NoFallback)
+    .unwrap_or(WindowsFfmpegReconfigureDecision::KeepRunning)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Initial fps cap (separate decision path: session start / profile update).
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+pub struct WindowsGameInitialFpsRule {
+    pub game_mode: Option<bool>,
+    pub is_4k_or_larger: Option<bool>,
+    pub max_initial_fps: u32,
+}
+
+// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+pub const WINDOWS_GAME_INITIAL_FPS_RULES: &[WindowsGameInitialFpsRule] = &[
+    WindowsGameInitialFpsRule {
+        game_mode: Some(true),
+        is_4k_or_larger: Some(false),
+        max_initial_fps: 120,
+    },
+    WindowsGameInitialFpsRule {
+        game_mode: Some(true),
+        is_4k_or_larger: Some(true),
+        max_initial_fps: 60,
+    },
+    WindowsGameInitialFpsRule {
+        game_mode: Some(false),
+        is_4k_or_larger: None,
+        max_initial_fps: 144,
+    },
+];
+
+pub fn decide_windows_initial_fps(game_mode: bool, is_4k_or_larger: bool, ceiling_fps: u32) -> u32 {
+    let cap = appsdk_table_engine::decide(
+        WINDOWS_GAME_INITIAL_FPS_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| {
+            row.game_mode.is_none_or(|v| v == game_mode)
+                && row.is_4k_or_larger.is_none_or(|v| v == is_4k_or_larger)
+        },
+        |row| Ok(row.max_initial_fps),
+    )
+    .map(|plan| plan[0])
+    .unwrap_or(60);
+    ceiling_fps.clamp(5, 144).min(cap)
 }
 
 #[cfg(test)]
@@ -470,212 +633,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn windows_dda_pipeline_and_game_tuning_tables_route_cleanly() {
-        assert_eq!(
-            decide_windows_dda_pipeline(WindowsDdaPipelineFacts {
-                is_nvenc: true,
-                needs_crop: false,
-                dda_gpu_zerocopy_failed: false,
-            }),
-            WindowsDdaPipelineMode::GpuZeroCopyD3d11
-        );
-        assert_eq!(
-            decide_windows_dda_pipeline(WindowsDdaPipelineFacts {
-                is_nvenc: true,
-                needs_crop: false,
-                dda_gpu_zerocopy_failed: true,
-            }),
-            WindowsDdaPipelineMode::CpuHwDownload
-        );
-        assert_eq!(
-            decide_windows_dda_pipeline(WindowsDdaPipelineFacts {
-                is_nvenc: true,
-                needs_crop: true,
-                dda_gpu_zerocopy_failed: false,
-            }),
-            WindowsDdaPipelineMode::CpuHwDownload
-        );
-        assert_eq!(
-            decide_windows_dda_pipeline(WindowsDdaPipelineFacts {
-                is_nvenc: false,
-                needs_crop: false,
-                dda_gpu_zerocopy_failed: false,
-            }),
-            WindowsDdaPipelineMode::CpuHwDownload
-        );
-
+    fn windows_initial_fps_table_caps_game_mode_by_resolution() {
         assert_eq!(decide_windows_initial_fps(true, false, 144), 120);
         assert_eq!(decide_windows_initial_fps(true, false, 90), 90);
         assert_eq!(decide_windows_initial_fps(true, true, 144), 60);
         assert_eq!(decide_windows_initial_fps(false, true, 144), 144);
-
-        assert_eq!(decide_windows_nvenc_preset(true, 120), "p3");
-        assert_eq!(decide_windows_nvenc_preset(true, 60), "p4");
-        assert_eq!(decide_windows_nvenc_preset(false, 120), "p4");
-    }
-
-    #[test]
-    fn windows_capture_failure_recovery_routes_gpu_zerocopy_to_cpu_then_gdigrab_then_software() {
-        assert_eq!(
-            decide_windows_capture_failure(WindowsCaptureFailureFacts {
-                intentional_restart: true,
-                emitted_any_frame: false,
-                used_dda: true,
-                used_dda_gpu_zerocopy: true,
-                already_forced_cpu_download: false,
-                already_forced_gdi: false,
-                is_software_encoder: false,
-            }),
-            WindowsCaptureFailureDecision::NoFallback
-        );
-        assert_eq!(
-            decide_windows_capture_failure(WindowsCaptureFailureFacts {
-                intentional_restart: false,
-                emitted_any_frame: true,
-                used_dda: true,
-                used_dda_gpu_zerocopy: true,
-                already_forced_cpu_download: false,
-                already_forced_gdi: false,
-                is_software_encoder: false,
-            }),
-            WindowsCaptureFailureDecision::NoFallback
-        );
-        assert_eq!(
-            decide_windows_capture_failure(WindowsCaptureFailureFacts {
-                intentional_restart: false,
-                emitted_any_frame: false,
-                used_dda: true,
-                used_dda_gpu_zerocopy: true,
-                already_forced_cpu_download: false,
-                already_forced_gdi: false,
-                is_software_encoder: false,
-            }),
-            WindowsCaptureFailureDecision::FallbackToCpuDownload
-        );
-        assert_eq!(
-            decide_windows_capture_failure(WindowsCaptureFailureFacts {
-                intentional_restart: false,
-                emitted_any_frame: false,
-                used_dda: true,
-                used_dda_gpu_zerocopy: false,
-                already_forced_cpu_download: true,
-                already_forced_gdi: false,
-                is_software_encoder: false,
-            }),
-            WindowsCaptureFailureDecision::FallbackToGdiGrab
-        );
-        assert_eq!(
-            decide_windows_capture_failure(WindowsCaptureFailureFacts {
-                intentional_restart: false,
-                emitted_any_frame: false,
-                used_dda: false,
-                used_dda_gpu_zerocopy: false,
-                already_forced_cpu_download: true,
-                already_forced_gdi: true,
-                is_software_encoder: false,
-            }),
-            WindowsCaptureFailureDecision::FallbackToSoftwareEncoder
-        );
-        assert_eq!(
-            decide_windows_capture_failure(WindowsCaptureFailureFacts {
-                intentional_restart: false,
-                emitted_any_frame: false,
-                used_dda: false,
-                used_dda_gpu_zerocopy: false,
-                already_forced_cpu_download: true,
-                already_forced_gdi: true,
-                is_software_encoder: true,
-            }),
-            WindowsCaptureFailureDecision::NoFallback
-        );
     }
 
     #[test]
     fn windows_ffmpeg_reconfigure_policy_suppresses_cooldown_and_minor_steps() {
-        assert_eq!(
+        let decide = |cooldown_elapsed, scale_changed, severe_drop, large_recovery| {
             decide_windows_ffmpeg_reconfigure(WindowsFfmpegReconfigureFacts {
-                cooldown_elapsed: false,
-                scale_changed: true,
-                severe_drop: true,
-                large_recovery: true,
-            }),
-            WindowsFfmpegReconfigureDecision::KeepRunning
-        );
-        assert_eq!(
-            decide_windows_ffmpeg_reconfigure(WindowsFfmpegReconfigureFacts {
-                cooldown_elapsed: true,
-                scale_changed: false,
-                severe_drop: false,
-                large_recovery: false,
-            }),
-            WindowsFfmpegReconfigureDecision::KeepRunning
-        );
-        assert_eq!(
-            decide_windows_ffmpeg_reconfigure(WindowsFfmpegReconfigureFacts {
-                cooldown_elapsed: true,
-                scale_changed: true,
-                severe_drop: false,
-                large_recovery: false,
-            }),
-            WindowsFfmpegReconfigureDecision::RestartFfmpeg
-        );
-        assert_eq!(
-            decide_windows_ffmpeg_reconfigure(WindowsFfmpegReconfigureFacts {
-                cooldown_elapsed: true,
-                scale_changed: false,
-                severe_drop: true,
-                large_recovery: false,
-            }),
-            WindowsFfmpegReconfigureDecision::RestartFfmpeg
-        );
-        assert_eq!(
-            decide_windows_ffmpeg_reconfigure(WindowsFfmpegReconfigureFacts {
-                cooldown_elapsed: true,
-                scale_changed: false,
-                severe_drop: false,
-                large_recovery: true,
-            }),
-            WindowsFfmpegReconfigureDecision::RestartFfmpeg
-        );
+                cooldown_elapsed,
+                scale_changed,
+                severe_drop,
+                large_recovery,
+            })
+        };
+        assert_eq!(decide(false, true, true, true), WindowsFfmpegReconfigureDecision::KeepRunning);
+        assert_eq!(decide(true, false, false, false), WindowsFfmpegReconfigureDecision::KeepRunning);
+        assert_eq!(decide(true, true, false, false), WindowsFfmpegReconfigureDecision::RestartFfmpeg);
+        assert_eq!(decide(true, false, true, false), WindowsFfmpegReconfigureDecision::RestartFfmpeg);
+        assert_eq!(decide(true, false, false, true), WindowsFfmpegReconfigureDecision::RestartFfmpeg);
     }
 
     #[test]
-    fn windows_capture_input_policy_routes_game_desktop_to_ddagrab_and_falls_back_cleanly() {
-        assert_eq!(
-            decide_windows_capture_input(WindowsCaptureInputFacts {
-                has_tiles: false,
-                has_target_window: false,
-                high_fps_or_game: true,
-                dda_failed: false,
-            }),
-            WindowsCaptureInputKind::DdaGrab
-        );
-        assert_eq!(
-            decide_windows_capture_input(WindowsCaptureInputFacts {
-                has_tiles: false,
-                has_target_window: false,
-                high_fps_or_game: true,
-                dda_failed: true,
-            }),
-            WindowsCaptureInputKind::GdiGrab
-        );
-        assert_eq!(
-            decide_windows_capture_input(WindowsCaptureInputFacts {
-                has_tiles: true,
-                has_target_window: false,
-                high_fps_or_game: true,
-                dda_failed: false,
-            }),
-            WindowsCaptureInputKind::RawPipeBgra
-        );
-        assert_eq!(
-            decide_windows_capture_input(WindowsCaptureInputFacts {
-                has_tiles: false,
-                has_target_window: false,
-                high_fps_or_game: false,
-                dda_failed: false,
-            }),
-            WindowsCaptureInputKind::GdiGrab
-        );
+    fn windows_encoder_profile_table_has_unique_backends_and_codec_names() {
+        for (i, a) in WINDOWS_ENCODER_PROFILE_TABLE.iter().enumerate() {
+            for b in &WINDOWS_ENCODER_PROFILE_TABLE[i + 1..] {
+                assert_ne!(a.backend, b.backend);
+                assert_ne!(a.codec_name, b.codec_name);
+            }
+            assert!(a.probe_args.windows(2).any(|w| w == ["-c:v", a.codec_name]));
+        }
+        // h264_mf must require hardware encoding so CPU software MFT is never selected silently.
+        let mf = WINDOWS_ENCODER_PROFILE_TABLE
+            .iter()
+            .find(|p| p.backend == WindowsEncoderBackend::MediaFoundation)
+            .expect("mf profile present");
+        assert!(mf.probe_args.windows(2).any(|w| w == ["-hw_encoding", "1"]));
     }
 }

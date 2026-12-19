@@ -5,6 +5,8 @@ mod windows_identity;
 mod linux_capture_plan;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub mod windows_capture_policy;
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+mod windows_capture_chips;
 #[cfg(target_os = "macos")]
 mod atlas_budget;
 pub use virtual_display::{VirtualDisplay, VirtualDisplayBounds};

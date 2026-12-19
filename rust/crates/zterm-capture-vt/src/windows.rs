@@ -1,4 +1,16 @@
+use crate::windows_capture_chips::{
+    parse_windows_encoder_override, windows_capture_input_chips, windows_capture_recovery_chips,
+    windows_display_input_chips, windows_encoder_select_chips, windows_ffmpeg_args_chips,
+    FfmpegInputSpec, WindowsCaptureFallbackState, WindowsCaptureInputHotInput,
+    WindowsCaptureRecoveryHotInput, WindowsDdaDisplay, WindowsDisplayInputHotInput,
+    WindowsEncoderPlan, WindowsEncoderSelectHotInput, WindowsFfmpegArgsHotInput,
+    DEFAULT_WINDOWS_CAPTURE_INPUT_COLD_POLICY, DEFAULT_WINDOWS_CAPTURE_RECOVERY_COLD_POLICY,
+    DEFAULT_WINDOWS_DISPLAY_INPUT_COLD_POLICY, DEFAULT_WINDOWS_ENCODER_SELECT_COLD_POLICY,
+    DEFAULT_WINDOWS_FFMPEG_ARGS_COLD_POLICY,
+};
+use crate::windows_capture_policy::{WindowsCaptureInputKind, WindowsEncoderBackend};
 use crate::{covers_same_window_set, CaptureConfig, EncodedFrame, LatestFrameSlot, VirtualDisplayBounds};
+use pipeline_runtime::ontology::CompositeChip;
 use bytes::Bytes;
 use std::io::{Read, Write};
 #[cfg(windows)]
@@ -705,70 +717,15 @@ fn resolve_capture_region(cfg: &CaptureConfig) -> Option<(u32, u32, i32, i32, u3
     Some((cap_w, cap_h, 0, 0, (scale_w / 2) * 2, (scale_h / 2) * 2))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WindowsEncoderBackend {
-    Nvenc,
-    Qsv,
-    Amf,
-    MediaFoundation,
-    Libx264,
+fn capture_policy_error(stage: &'static str, err: String) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{stage}: {err}"))
 }
 
-struct WindowsEncoderProbeSpec {
-    backend: WindowsEncoderBackend,
-    codec_name: &'static str,
-    probe_args: &'static [&'static str],
-}
-
-const WINDOWS_ENCODER_PROBE_TABLE: &[WindowsEncoderProbeSpec] = &[
-    WindowsEncoderProbeSpec {
-        backend: WindowsEncoderBackend::Nvenc,
-        codec_name: "h264_nvenc",
-        probe_args: &["-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ull", "-rc", "cbr", "-zerolatency", "1"],
-    },
-    WindowsEncoderProbeSpec {
-        backend: WindowsEncoderBackend::Qsv,
-        codec_name: "h264_qsv",
-        probe_args: &[
-            "-vf", "format=nv12",
-            "-c:v", "h264_qsv",
-            "-preset", "fast",
-            "-async_depth", "1",
-            "-look_ahead", "0",
-            "-profile:v", "baseline",
-            "-forced_idr", "1",
-            "-aud", "1",
-        ],
-    },
-    WindowsEncoderProbeSpec {
-        backend: WindowsEncoderBackend::Amf,
-        codec_name: "h264_amf",
-        probe_args: &["-c:v", "h264_amf", "-usage", "ultralowlatency"],
-    },
-    WindowsEncoderProbeSpec {
-        backend: WindowsEncoderBackend::MediaFoundation,
-        codec_name: "h264_mf",
-        probe_args: &["-vf", "format=nv12", "-c:v", "h264_mf", "-hw_encoding", "1"],
-    },
-    WindowsEncoderProbeSpec {
-        backend: WindowsEncoderBackend::Libx264,
-        codec_name: "libx264",
-        probe_args: &["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency"],
-    },
-];
-
-fn detect_windows_encoder_backend(ffmpeg: &PathBuf) -> WindowsEncoderBackend {
-    static DETECTED: OnceLock<WindowsEncoderBackend> = OnceLock::new();
-    if let Ok(override_name) = std::env::var("ZTERM_WIN_ENCODER") {
-        let lower = override_name.trim().to_ascii_lowercase();
-        for spec in WINDOWS_ENCODER_PROBE_TABLE {
-            if spec.codec_name == lower {
-                return spec.backend;
-            }
-        }
-    }
-    *DETECTED.get_or_init(|| {
-        for spec in WINDOWS_ENCODER_PROBE_TABLE {
+/// One-frame startup probe of each encoder profile in table order; cached per process.
+fn probe_windows_encoder(ffmpeg: &PathBuf) -> Option<WindowsEncoderBackend> {
+    static PROBED: OnceLock<Option<WindowsEncoderBackend>> = OnceLock::new();
+    *PROBED.get_or_init(|| {
+        DEFAULT_WINDOWS_ENCODER_SELECT_COLD_POLICY.profiles.iter().find_map(|spec| {
             let mut cmd = Command::new(ffmpeg);
             #[cfg(windows)]
             cmd.creation_flags(CREATE_NO_WINDOW);
@@ -786,387 +743,72 @@ fn detect_windows_encoder_backend(ffmpeg: &PathBuf) -> WindowsEncoderBackend {
             cmd.args(spec.probe_args);
             cmd.args(["-f", "null", "-"]);
             cmd.stdout(Stdio::null()).stderr(Stdio::null());
-            if cmd.status().is_ok_and(|st| st.success()) {
+            cmd.status().is_ok_and(|st| st.success()).then(|| {
                 tracing::info!(encoder = spec.codec_name, "selected Windows low-latency H.264 encoder");
-                return spec.backend;
-            }
-        }
-        WindowsEncoderBackend::Libx264
+                spec.backend
+            })
+        })
     })
 }
 
-#[derive(Clone, Copy)]
-enum FfmpegInputSpec {
-    GdiGrab {
-        cap_w: u32,
-        cap_h: u32,
-        x: i32,
-        y: i32,
-        shows_cursor: bool,
-    },
-    DdaGrab {
-        output_idx: u32,
-        cap_w: u32,
-        cap_h: u32,
-        crop_rel_x: i32,
-        crop_rel_y: i32,
-        display_w: u32,
-        display_h: u32,
-        shows_cursor: bool,
-        gpu_zerocopy: bool,
-    },
-    RawPipeBgra {
-        cap_w: u32,
-        cap_h: u32,
-    },
-}
-
-fn resolve_windows_capture_fps(
-    backend: WindowsEncoderBackend,
-    requested_fps: u32,
-    final_w: u32,
-    final_h: u32,
-) -> u32 {
-    let clamped = requested_fps.clamp(5, 144);
-    let is_4k_or_larger = u64::from(final_w) * u64::from(final_h) >= 3840 * 2160;
-    if !is_4k_or_larger {
-        return clamped;
-    }
-    match backend {
-        WindowsEncoderBackend::Nvenc => clamped,
-        WindowsEncoderBackend::Qsv
-        | WindowsEncoderBackend::Amf
-        | WindowsEncoderBackend::MediaFoundation => clamped.min(60),
-        WindowsEncoderBackend::Libx264 => clamped.min(30),
-    }
-}
-
-fn resolve_windows_gop_seconds(keyframe_interval_sec: u32, bitrate_bps: u32, game_mode: bool) -> u32 {
-    if game_mode || bitrate_bps < 6_000_000 {
-        2
-    } else {
-        keyframe_interval_sec.clamp(2, 4)
-    }
-}
-
-fn build_ffmpeg_args_with_input(
-    backend: WindowsEncoderBackend,
-    cfg: &CaptureConfig,
-    input: FfmpegInputSpec,
-    final_w: u32,
-    final_h: u32,
-) -> Vec<String> {
-    let fps = resolve_windows_capture_fps(backend, cfg.fps, final_w, final_h);
-    let gop_sec = resolve_windows_gop_seconds(cfg.keyframe_interval_sec, cfg.bitrate_bps, cfg.game_mode);
-    let gop = (fps * gop_sec).max(fps * 2);
-    let kbps = (cfg.bitrate_bps / 1000).clamp(400, 80_000);
-    let fps_str = fps.to_string();
-    let gop_str = gop.to_string();
-    let rate_str = format!("{kbps}k");
-    // Tighten VBV window in game mode to ~2 frames (clamped 800–4000 kbit) so
-    // rapid scene changes avoid bursts while keeping crisp motion quality at high bitrate.
-    let frame_kbit = (kbps / fps.max(30)).max(1);
-    let buf_kbps = if cfg.game_mode {
-        (frame_kbit * 2).clamp(800, 4000)
-    } else {
-        (kbps / 4).max(800)
+/// Facts (env override, probe hit, forced software) -> `capture.windows.encoder_select` circuit.
+fn select_windows_encoder(ffmpeg: &PathBuf, force_software: bool) -> std::io::Result<WindowsEncoderPlan> {
+    let cold = &DEFAULT_WINDOWS_ENCODER_SELECT_COLD_POLICY;
+    let override_backend = match std::env::var("ZTERM_WIN_ENCODER") {
+        Ok(name) => parse_windows_encoder_override(cold.profiles, &name)
+            .map_err(|e| capture_policy_error("WINDOWS_ENCODER_OVERRIDE", e))?,
+        Err(_) => None,
     };
-    let buf_str = format!("{buf_kbps}k");
-
-    let (cap_w, cap_h) = match input {
-        FfmpegInputSpec::GdiGrab { cap_w, cap_h, .. }
-        | FfmpegInputSpec::DdaGrab { cap_w, cap_h, .. }
-        | FfmpegInputSpec::RawPipeBgra { cap_w, cap_h } => (cap_w, cap_h),
-    };
-    let is_dda_gpu_zerocopy = matches!(input, FfmpegInputSpec::DdaGrab { gpu_zerocopy: true, .. });
-
-    let mut args: Vec<String> = vec![
-        "-loglevel".into(), "error".into(),
-        "-probesize".into(), "32".into(),
-        "-analyzeduration".into(), "0".into(),
-        "-fflags".into(), "+nobuffer+discardcorrupt".into(),
-        "-flags".into(), "low_delay".into(),
-        "-sws_flags".into(), "fast_bilinear".into(),
-    ];
-
-    let needs_scale = (final_w, final_h) != (cap_w, cap_h);
-    let needs_nv12 = matches!(backend, WindowsEncoderBackend::Qsv | WindowsEncoderBackend::MediaFoundation);
-
-    match input {
-        FfmpegInputSpec::GdiGrab { cap_w, cap_h, x, y, shows_cursor } => {
-            args.extend([
-                "-rtbufsize".into(), if cfg.game_mode { "2M" } else { "4M" }.into(),
-                "-f".into(), "gdigrab".into(),
-                "-framerate".into(), fps_str,
-                "-draw_mouse".into(), if shows_cursor { "1" } else { "0" }.into(),
-                "-offset_x".into(), x.to_string(),
-                "-offset_y".into(), y.to_string(),
-                "-video_size".into(), format!("{cap_w}x{cap_h}"),
-                "-i".into(), "desktop".into(),
-            ]);
-            let mut vf_parts: Vec<String> = Vec::new();
-            if needs_scale {
-                vf_parts.push(format!("scale={final_w}:{final_h}"));
-            }
-            if needs_nv12 {
-                vf_parts.push("format=nv12".to_string());
-            }
-            if !vf_parts.is_empty() {
-                args.push("-vf".into());
-                args.push(vf_parts.join(","));
-            }
-        }
-        FfmpegInputSpec::DdaGrab {
-            output_idx,
-            cap_w,
-            cap_h,
-            crop_rel_x,
-            crop_rel_y,
-            display_w,
-            display_h,
-            shows_cursor,
-            gpu_zerocopy,
-        } => {
-            let mut chain = format!(
-                "ddagrab=output_idx={output_idx}:framerate={fps_str}:draw_mouse={}:allow_fallback=1",
-                if shows_cursor { 1 } else { 0 }
-            );
-            if gpu_zerocopy {
-                chain.push_str(&format!(",scale_d3d11=width={final_w}:height={final_h}:format=nv12"));
-            } else {
-                chain.push_str(",hwdownload,format=bgra");
-                if cap_w < display_w || cap_h < display_h || crop_rel_x != 0 || crop_rel_y != 0 {
-                    let cx = crop_rel_x.max(0);
-                    let cy = crop_rel_y.max(0);
-                    chain.push_str(&format!(",crop={cap_w}:{cap_h}:{cx}:{cy}"));
-                }
-                if needs_scale {
-                    chain.push_str(&format!(",scale={final_w}:{final_h}"));
-                }
-                if needs_nv12 {
-                    chain.push_str(",format=nv12");
-                }
-            }
-            args.extend(["-filter_complex".into(), chain]);
-        }
-        FfmpegInputSpec::RawPipeBgra { cap_w, cap_h } => {
-            args.extend([
-                "-f".into(), "rawvideo".into(),
-                "-pix_fmt".into(), "bgra".into(),
-                "-video_size".into(), format!("{cap_w}x{cap_h}"),
-                "-framerate".into(), fps_str,
-                "-i".into(), "pipe:0".into(),
-            ]);
-            let mut vf_parts: Vec<String> = Vec::new();
-            if needs_scale {
-                vf_parts.push(format!("scale={final_w}:{final_h}"));
-            }
-            if needs_nv12 {
-                vf_parts.push("format=nv12".to_string());
-            }
-            if !vf_parts.is_empty() {
-                args.push("-vf".into());
-                args.push(vf_parts.join(","));
-            }
-        }
-    }
-
-    match backend {
-        WindowsEncoderBackend::Nvenc => {
-            let preset = crate::windows_capture_policy::decide_windows_nvenc_preset(cfg.game_mode, fps);
-            args.extend([
-                "-c:v".into(), "h264_nvenc".into(),
-                "-preset".into(), preset.into(),
-                "-tune".into(), "ull".into(),
-                "-profile:v".into(), "high".into(),
-                "-rc".into(), "cbr".into(),
-                "-multipass".into(), "qres".into(),
-                "-strict_gop".into(), "1".into(),
-                "-ldkfs".into(), "1".into(),
-                "-zerolatency".into(), "1".into(),
-                "-bf".into(), "0".into(),
-                "-no-scenecut".into(), "1".into(),
-                "-rc-lookahead".into(), "0".into(),
-                "-spatial-aq".into(), "1".into(),
-                "-aq-strength".into(), "8".into(),
-                "-temporal-aq".into(), "0".into(),
-                "-forced-idr".into(), "1".into(),
-            ]);
-            if !is_dda_gpu_zerocopy {
-                args.extend(["-pix_fmt".into(), "yuv420p".into()]);
-            }
-            args.extend([
-                "-g".into(), gop_str,
-                "-b:v".into(), rate_str.clone(),
-                "-maxrate".into(), rate_str,
-                "-bufsize".into(), buf_str,
-                "-delay".into(), "0".into(),
-            ]);
-        }
-        WindowsEncoderBackend::Qsv => {
-            args.extend([
-                "-c:v".into(), "h264_qsv".into(),
-                "-preset".into(), "veryfast".into(),
-                "-async_depth".into(), "1".into(),
-                "-extbrc".into(), "0".into(),
-                "-bf".into(), "0".into(),
-                "-look_ahead".into(), "0".into(),
-                "-profile:v".into(), if cfg.game_mode { "high" } else { "baseline" }.into(),
-                "-forced_idr".into(), "1".into(),
-                "-idr_interval".into(), "0".into(),
-                "-aud".into(), "1".into(),
-            ]);
-            if cfg.game_mode {
-                let fps_u64 = u64::from(fps.max(30));
-                let max_p_bytes = ((u64::from(cfg.bitrate_bps) / (8 * fps_u64)) * 2).clamp(24_000, 140_000);
-                let max_i_bytes = ((u64::from(cfg.bitrate_bps) / (8 * fps_u64)) * 3).clamp(48_000, 200_000);
-                args.extend([
-                    "-mbbrc".into(), "1".into(),
-                    "-max_frame_size_p".into(), max_p_bytes.to_string(),
-                    "-max_frame_size_i".into(), max_i_bytes.to_string(),
-                ]);
-            }
-            args.extend([
-                "-g".into(), gop_str,
-                "-b:v".into(), rate_str.clone(),
-                "-maxrate".into(), rate_str,
-                "-bufsize".into(), buf_str,
-            ]);
-        }
-        WindowsEncoderBackend::Amf => {
-            args.extend([
-                "-c:v".into(), "h264_amf".into(),
-                "-usage".into(), "ultralowlatency".into(),
-                "-quality".into(), "speed".into(),
-                "-profile:v".into(), "high".into(),
-                "-vbaq".into(), "1".into(),
-                "-rc".into(), "cbr".into(),
-                "-enforce_hrd".into(), "1".into(),
-                "-filler_data".into(), "0".into(),
-                "-bf".into(), "0".into(),
-                "-pix_fmt".into(), "yuv420p".into(),
-                "-g".into(), gop_str,
-                "-b:v".into(), rate_str.clone(),
-                "-maxrate".into(), rate_str,
-                "-bufsize".into(), buf_str,
-            ]);
-        }
-        WindowsEncoderBackend::MediaFoundation => {
-            args.extend([
-                "-c:v".into(), "h264_mf".into(),
-                "-hw_encoding".into(), "1".into(),
-                "-rate_control".into(), "cbr".into(),
-                "-scenario".into(), "display_remoting".into(),
-                "-quality".into(), "70".into(),
-                "-g".into(), gop_str,
-                "-b:v".into(), rate_str.clone(),
-                "-maxrate".into(), rate_str,
-                "-bufsize".into(), buf_str,
-            ]);
-        }
-        WindowsEncoderBackend::Libx264 => {
-            let extra_game = if cfg.game_mode { ":aq-mode=2:aq-strength=1.0:ratetol=0.1" } else { "" };
-            let cbr_params = format!(
-                "sliced-threads=0:slices=1:repeat-headers=1:rc-lookahead=0:sync-lookahead=0:bframes=0:scenecut=0:vbv-maxrate={kbps}:vbv-bufsize={buf_kbps}{extra_game}",
-            );
-            args.extend([
-                "-c:v".into(), "libx264".into(),
-                "-preset".into(), if cfg.game_mode { "superfast" } else { "ultrafast" }.into(),
-                "-tune".into(), "zerolatency".into(),
-                "-profile:v".into(), if cfg.game_mode { "high" } else { "baseline" }.into(),
-                "-threads".into(), "4".into(),
-                "-pix_fmt".into(), "yuv420p".into(),
-                "-x264-params".into(), cbr_params,
-                "-g".into(), gop_str.clone(),
-                "-keyint_min".into(), gop_str,
-                "-b:v".into(), rate_str.clone(),
-                "-maxrate".into(), rate_str,
-                "-bufsize".into(), buf_str,
-            ]);
-        }
-    }
-
-    args.extend([
-        "-avioflags".into(), "direct".into(),
-        "-flush_packets".into(), "1".into(),
-        "-max_delay".into(), "0".into(),
-        "-flvflags".into(), "no_duration_filesize".into(),
-        "-f".into(), "flv".into(),
-        "pipe:1".into(),
-    ]);
-    args
+    windows_encoder_select_chips()
+        .run(
+            cold,
+            WindowsEncoderSelectHotInput {
+                force_software,
+                override_backend,
+                probe_hit: probe_windows_encoder(ffmpeg),
+            },
+        )
+        .map_err(|e| capture_policy_error("WINDOWS_ENCODER_SELECT", e))
 }
 
-#[cfg(test)]
-fn build_ffmpeg_args(
-    backend: WindowsEncoderBackend,
-    cfg: &CaptureConfig,
-    cap_w: u32,
-    cap_h: u32,
-    x: i32,
-    y: i32,
-    final_w: u32,
-    final_h: u32,
-) -> Vec<String> {
-    build_ffmpeg_args_with_input(
-        backend,
-        cfg,
-        FfmpegInputSpec::GdiGrab {
-            cap_w,
-            cap_h,
-            x,
-            y,
-            shows_cursor: cfg.shows_cursor,
-        },
-        final_w,
-        final_h,
-    )
-}
-
-fn resolve_ddagrab_input(
-    cfg: &CaptureConfig,
-    backend: WindowsEncoderBackend,
-    force_cpu_download: bool,
-    cap_w: u32,
-    cap_h: u32,
-    x: i32,
-    y: i32,
-) -> Option<FfmpegInputSpec> {
+/// ddagrab `output_idx` lookup for the capture origin (explicit display id, else containing
+/// monitor, else primary).
+fn locate_dda_display(target_display_id: u32, x: i32, y: i32) -> Option<WindowsDdaDisplay> {
     let displays = enumerate_windows_displays();
-    let idx = if cfg.target_display_id > 0 {
-        displays.iter().position(|d| d.id == cfg.target_display_id)?
+    let idx = if target_display_id > 0 {
+        displays.iter().position(|d| d.id == target_display_id)?
     } else {
         displays
             .iter()
             .position(|d| x >= d.x && x < d.x + d.width && y >= d.y && y < d.y + d.height)
             .or_else(|| displays.iter().position(|d| d.primary))?
     };
-    let disp = &displays[idx];
-    let disp_w = (disp.width.max(2) as u32) & !1;
-    let disp_h = (disp.height.max(2) as u32) & !1;
-    let rel_x = (x - disp.x).clamp(0, disp.width.saturating_sub(2));
-    let rel_y = (y - disp.y).clamp(0, disp.height.saturating_sub(2));
-    let bounded_w = cap_w.min(disp_w);
-    let bounded_h = cap_h.min(disp_h);
-    let needs_crop = bounded_w < disp_w || bounded_h < disp_h || rel_x != 0 || rel_y != 0;
-    let gpu_zerocopy = crate::windows_capture_policy::decide_windows_dda_pipeline(
-        crate::windows_capture_policy::WindowsDdaPipelineFacts {
-            is_nvenc: matches!(backend, WindowsEncoderBackend::Nvenc),
-            needs_crop,
-            dda_gpu_zerocopy_failed: force_cpu_download,
-        },
-    ) == crate::windows_capture_policy::WindowsDdaPipelineMode::GpuZeroCopyD3d11;
-    Some(FfmpegInputSpec::DdaGrab {
-        output_idx: idx as u32,
-        cap_w: bounded_w,
-        cap_h: bounded_h,
-        crop_rel_x: rel_x,
-        crop_rel_y: rel_y,
-        display_w: disp_w,
-        display_h: disp_h,
-        shows_cursor: cfg.shows_cursor,
-        gpu_zerocopy,
-    })
+    let d = &displays[idx];
+    Some(WindowsDdaDisplay { output_idx: idx as u32, x: d.x, y: d.y, width: d.width, height: d.height })
+}
+
+fn build_ffmpeg_args(
+    cfg: &CaptureConfig,
+    backend: WindowsEncoderBackend,
+    input: FfmpegInputSpec,
+    final_w: u32,
+    final_h: u32,
+) -> std::io::Result<Vec<String>> {
+    windows_ffmpeg_args_chips()
+        .run(
+            &DEFAULT_WINDOWS_FFMPEG_ARGS_COLD_POLICY,
+            WindowsFfmpegArgsHotInput {
+                backend,
+                input,
+                final_w,
+                final_h,
+                fps: cfg.fps,
+                bitrate_bps: cfg.bitrate_bps,
+                keyframe_interval_sec: cfg.keyframe_interval_sec,
+                game_mode: cfg.game_mode,
+            },
+        )
+        .map_err(|e| capture_policy_error("WINDOWS_FFMPEG_ARGS", e))
 }
 
 fn scale_windows_output_size(w: u32, h: u32, scale_pct: u32) -> (u32, u32) {
@@ -1186,106 +828,84 @@ fn spawn_ffmpeg(
     budget: (u32, u32),
     tiles: &[[u32; 6]],
     scale_pct: u32,
-    force_software: bool,
-    force_gdi: bool,
-    force_cpu_download: bool,
+    fallback: WindowsCaptureFallbackState,
 ) -> std::io::Result<(Child, u32, u32, WindowsEncoderBackend, (u32, u32), Vec<[u32; 6]>, bool, bool)> {
     let ffmpeg = resolve_ffmpeg_binary();
-    let backend = if force_software {
-        WindowsEncoderBackend::Libx264
-    } else {
-        detect_windows_encoder_backend(&ffmpeg)
+    let encoder = select_windows_encoder(&ffmpeg, fallback.force_software)?;
+    let backend = encoder.backend;
+    let route = windows_capture_input_chips()
+        .run(
+            &DEFAULT_WINDOWS_CAPTURE_INPUT_COLD_POLICY,
+            WindowsCaptureInputHotInput {
+                has_tiles: !tiles.is_empty(),
+                has_target_window: cfg.target_window_id > 0,
+                game_mode: cfg.game_mode,
+                fps: cfg.fps,
+                dda_failed: fallback.force_gdi,
+            },
+        )
+        .map_err(|e| capture_policy_error("WINDOWS_CAPTURE_INPUT", e))?;
+    let (input, final_w, final_h, feed_canvas, feed_tiles) = match route {
+        WindowsCaptureInputKind::RawPipeAtlas => {
+            let cap_w = (budget.0 & !1).max(2);
+            let cap_h = (budget.1 & !1).max(2);
+            let (base_w, base_h) = fit_capture_size(cap_w, cap_h, cfg.width.max(320), cfg.height.max(240));
+            let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
+            (FfmpegInputSpec::RawPipeBgra { cap_w, cap_h }, final_w, final_h, (cap_w, cap_h), tiles.to_vec())
+        }
+        WindowsCaptureInputKind::RawPipeWindow => {
+            let Some((cap_w, cap_h, _, _, base_w, base_h)) = resolve_capture_region(cfg) else {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "WINDOWS_TARGET_WINDOW_UNAVAILABLE",
+                ));
+            };
+            let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
+            let single_tile = vec![[cfg.target_pid as u32, cfg.target_window_id, 0, 0, cap_w, cap_h]];
+            (FfmpegInputSpec::RawPipeBgra { cap_w, cap_h }, final_w, final_h, (cap_w, cap_h), single_tile)
+        }
+        WindowsCaptureInputKind::DdaGrab | WindowsCaptureInputKind::GdiGrab => {
+            let Some((cap_w, cap_h, x, y, out_w, out_h)) = resolve_capture_region(cfg) else {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "WINDOWS_TARGET_DISPLAY_UNAVAILABLE",
+                ));
+            };
+            let (base_w, base_h) = fit_capture_size(cap_w, cap_h, out_w, out_h);
+            let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
+            let input = windows_display_input_chips()
+                .run(
+                    &DEFAULT_WINDOWS_DISPLAY_INPUT_COLD_POLICY,
+                    WindowsDisplayInputHotInput {
+                        dda_requested: route == WindowsCaptureInputKind::DdaGrab,
+                        encoder_d3d11_zerocopy: encoder.profile.d3d11_zerocopy,
+                        gpu_zerocopy_failed: fallback.force_cpu_download,
+                        shows_cursor: cfg.shows_cursor,
+                        cap_w,
+                        cap_h,
+                        x,
+                        y,
+                        display: locate_dda_display(cfg.target_display_id, x, y),
+                    },
+                )
+                .map_err(|e| capture_policy_error("WINDOWS_DISPLAY_INPUT", e))?;
+            (input, final_w, final_h, (cap_w, cap_h), Vec::new())
+        }
     };
-    let input_kind = crate::windows_capture_policy::decide_windows_capture_input(
-        crate::windows_capture_policy::WindowsCaptureInputFacts {
-            has_tiles: !tiles.is_empty(),
-            has_target_window: cfg.target_window_id > 0,
-            high_fps_or_game: cfg.game_mode || cfg.fps > 60,
-            dda_failed: force_gdi,
-        },
-    );
-    if !tiles.is_empty() {
-        let cap_w = (budget.0 & !1).max(2);
-        let cap_h = (budget.1 & !1).max(2);
-        let (base_w, base_h) = fit_capture_size(cap_w, cap_h, cfg.width.max(320), cfg.height.max(240));
-        let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
-        let args = build_ffmpeg_args_with_input(
-            backend,
-            cfg,
-            FfmpegInputSpec::RawPipeBgra { cap_w, cap_h },
-            final_w,
-            final_h,
-        );
-        let mut cmd = Command::new(&ffmpeg);
-        #[cfg(windows)]
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        let child = cmd
-            .args(&args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        return Ok((child, final_w, final_h, backend, (cap_w, cap_h), tiles.to_vec(), false, false));
-    }
-    if cfg.target_window_id > 0 {
-        let Some((cap_w, cap_h, _, _, base_w, base_h)) = resolve_capture_region(cfg) else {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                "WINDOWS_TARGET_WINDOW_UNAVAILABLE",
-            ));
-        };
-        let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
-        let single_tile = vec![[cfg.target_pid as u32, cfg.target_window_id, 0, 0, cap_w, cap_h]];
-        let args = build_ffmpeg_args_with_input(
-            backend,
-            cfg,
-            FfmpegInputSpec::RawPipeBgra { cap_w, cap_h },
-            final_w,
-            final_h,
-        );
-        let mut cmd = Command::new(&ffmpeg);
-        #[cfg(windows)]
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        let child = cmd
-            .args(&args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        return Ok((child, final_w, final_h, backend, (cap_w, cap_h), single_tile, false, false));
-    }
-    let Some((cap_w, cap_h, x, y, out_w, out_h)) = resolve_capture_region(cfg) else {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "WINDOWS_TARGET_DISPLAY_UNAVAILABLE",
-        ));
-    };
-    let (base_w, base_h) = fit_capture_size(cap_w, cap_h, out_w, out_h);
-    let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
-    let dda_input = if input_kind == crate::windows_capture_policy::WindowsCaptureInputKind::DdaGrab {
-        resolve_ddagrab_input(cfg, backend, force_cpu_download, cap_w, cap_h, x, y)
-    } else {
-        None
-    };
-    let used_dda = dda_input.is_some();
-    let used_dda_gpu_zerocopy = matches!(dda_input, Some(FfmpegInputSpec::DdaGrab { gpu_zerocopy: true, .. }));
-    let input_spec = dda_input.unwrap_or(FfmpegInputSpec::GdiGrab {
-        cap_w,
-        cap_h,
-        x,
-        y,
-        shows_cursor: cfg.shows_cursor,
-    });
-    let args = build_ffmpeg_args_with_input(backend, cfg, input_spec, final_w, final_h);
+    let args = build_ffmpeg_args(cfg, backend, input, final_w, final_h)?;
+    let raw_pipe = matches!(input, FfmpegInputSpec::RawPipeBgra { .. });
     let mut cmd = Command::new(&ffmpeg);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     let child = cmd
         .args(&args)
+        .stdin(if raw_pipe { Stdio::piped() } else { Stdio::inherit() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    Ok((child, final_w, final_h, backend, (cap_w, cap_h), Vec::new(), used_dda, used_dda_gpu_zerocopy))
+    let used_dda = matches!(input, FfmpegInputSpec::DdaGrab { .. });
+    let used_dda_gpu_zerocopy = matches!(input, FfmpegInputSpec::DdaGrab { gpu_zerocopy: true, .. });
+    Ok((child, final_w, final_h, backend, feed_canvas, feed_tiles, used_dda, used_dda_gpu_zerocopy))
 }
 
 fn fit_capture_size(cap_w: u32, cap_h: u32, out_w: u32, out_h: u32) -> (u32, u32) {
@@ -1676,23 +1296,13 @@ fn feed_atlas_frames(
 
 fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
     let started_at = Instant::now();
-    let mut force_software_fallback = false;
-    let mut force_gdi_fallback = false;
-    let mut force_cpu_download_fallback = false;
+    let mut fallback = WindowsCaptureFallbackState::default();
     let budget = inner.canvas_budget;
     let tiles = inner.tiles.clone();
     while !inner.stop_flag.load(Ordering::Relaxed) {
         let cfg = inner.cfg.lock().unwrap().clone();
         let scale_pct = inner.sampling_scale_pct.load(Ordering::Relaxed);
-        let spawned = spawn_ffmpeg(
-            &cfg,
-            budget,
-            &tiles,
-            scale_pct,
-            force_software_fallback,
-            force_gdi_fallback,
-            force_cpu_download_fallback,
-        );
+        let spawned = spawn_ffmpeg(&cfg, budget, &tiles, scale_pct, fallback);
         let (mut child, w, h, backend, feed_canvas, feed_tiles, used_dda, used_dda_gpu_zerocopy) = match spawned {
             Ok(ok) => ok,
             Err(err) => {
@@ -1730,7 +1340,7 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
                 .ok()
         }).flatten();
 
-        let dda_watchdog_handle = if used_dda && !force_gdi_fallback {
+        let dda_watchdog_handle = if used_dda && !fallback.force_gdi {
             let wd_inner = Arc::clone(&inner);
             let wd_emitted = Arc::clone(&child_emitted);
             let wd_exited = Arc::clone(&child_exited);
@@ -1819,30 +1429,26 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
         }
         let was_intentional = inner.intentional_restart.swap(false, Ordering::AcqRel);
         if !inner.stop_flag.load(Ordering::Relaxed) {
-            match crate::windows_capture_policy::decide_windows_capture_failure(
-                crate::windows_capture_policy::WindowsCaptureFailureFacts {
+            match windows_capture_recovery_chips().run(
+                &DEFAULT_WINDOWS_CAPTURE_RECOVERY_COLD_POLICY,
+                WindowsCaptureRecoveryHotInput {
                     intentional_restart: was_intentional,
                     emitted_any_frame: emitted_frames > 0,
                     used_dda,
                     used_dda_gpu_zerocopy,
-                    already_forced_cpu_download: force_cpu_download_fallback,
-                    already_forced_gdi: force_gdi_fallback,
-                    is_software_encoder: matches!(backend, WindowsEncoderBackend::Libx264),
+                    backend,
+                    fallback,
                 },
             ) {
-                crate::windows_capture_policy::WindowsCaptureFailureDecision::FallbackToCpuDownload => {
-                    tracing::warn!(?backend, "ddagrab zero-copy scale_d3d11 exited without emitting frames; falling back to hwdownload");
-                    force_cpu_download_fallback = true;
+                Ok(recovery) => {
+                    if let Some(msg) = recovery.warn {
+                        tracing::warn!(?backend, "{msg}");
+                    }
+                    fallback = recovery.next;
                 }
-                crate::windows_capture_policy::WindowsCaptureFailureDecision::FallbackToGdiGrab => {
-                    tracing::warn!(?backend, "ddagrab exited without emitting frames; falling back to gdigrab");
-                    force_gdi_fallback = true;
+                Err(err) => {
+                    tracing::error!(?backend, %err, "WINDOWS_CAPTURE_RECOVERY_POLICY_ERROR");
                 }
-                crate::windows_capture_policy::WindowsCaptureFailureDecision::FallbackToSoftwareEncoder => {
-                    tracing::warn!(?backend, "hardware encoder exited without emitting frames; falling back to libx264");
-                    force_software_fallback = true;
-                }
-                crate::windows_capture_policy::WindowsCaptureFailureDecision::NoFallback => {}
             }
         }
     }
@@ -2631,204 +2237,6 @@ mod tests {
     }
 
     #[test]
-    fn qsv_args_include_low_latency_flags_and_half_second_vbv() {
-        let cfg = CaptureConfig {
-            width: 1920,
-            height: 1080,
-            fps: 60,
-            bitrate_bps: 12_000_000,
-            keyframe_interval_sec: 4,
-            ..CaptureConfig::default()
-        };
-        let args = build_ffmpeg_args(
-            WindowsEncoderBackend::Qsv,
-            &cfg,
-            1920,
-            1080,
-            1920,
-            0,
-            1920,
-            1080,
-        );
-        assert!(args.windows(2).any(|w| w == ["-c:v", "h264_qsv"]));
-        assert!(args.windows(2).any(|w| w == ["-preset", "veryfast"]));
-        assert!(args.windows(2).any(|w| w == ["-extbrc", "0"]));
-        assert!(args.windows(2).any(|w| w == ["-sws_flags", "fast_bilinear"]));
-        assert!(args.windows(2).any(|w| w == ["-profile:v", "baseline"]));
-        assert!(args.windows(2).any(|w| w == ["-forced_idr", "1"]));
-        assert!(args.windows(2).any(|w| w == ["-aud", "1"]));
-        assert!(args.windows(2).any(|w| w == ["-async_depth", "1"]));
-        assert!(args.windows(2).any(|w| w == ["-offset_x", "1920"]));
-        assert!(args.windows(2).any(|w| w == ["-rtbufsize", "4M"]));
-        assert!(args.windows(2).any(|w| w == ["-maxrate", "12000k"]));
-        assert!(args.windows(2).any(|w| w == ["-bufsize", "3000k"]));
-        assert!(args.windows(2).any(|w| w == ["-g", "240"]));
-    }
-
-    #[test]
-    fn raw_pipe_atlas_args_include_rawvideo_bgra_and_qsv() {
-        let cfg = CaptureConfig {
-            width: 1200,
-            height: 1400,
-            fps: 30,
-            bitrate_bps: 6_000_000,
-            keyframe_interval_sec: 5,
-            ..CaptureConfig::default()
-        };
-        let args = build_ffmpeg_args_with_input(
-            WindowsEncoderBackend::Qsv,
-            &cfg,
-            FfmpegInputSpec::RawPipeBgra {
-                cap_w: 1800,
-                cap_h: 2000,
-            },
-            1200,
-            1334,
-        );
-        assert!(args.windows(2).any(|w| w == ["-f", "rawvideo"]));
-        assert!(args.windows(2).any(|w| w == ["-pix_fmt", "bgra"]));
-        assert!(args.windows(2).any(|w| w == ["-i", "pipe:0"]));
-        assert!(args.windows(2).any(|w| w == ["-c:v", "h264_qsv"]));
-        assert!(args.windows(2).any(|w| w == ["-bufsize", "1500k"]));
-    }
-
-    #[test]
-    fn game_mode_144fps_ddagrab_nvenc_and_qsv_args_use_smooth_cbr_and_bounded_gop() {
-        let cfg = CaptureConfig {
-            width: 1920,
-            height: 1080,
-            fps: 144,
-            bitrate_bps: 36_000_000,
-            keyframe_interval_sec: 12,
-            game_mode: true,
-            ..CaptureConfig::default()
-        };
-        let args = build_ffmpeg_args_with_input(
-            WindowsEncoderBackend::Qsv,
-            &cfg,
-            FfmpegInputSpec::DdaGrab {
-                output_idx: 0,
-                cap_w: 1920,
-                cap_h: 1080,
-                crop_rel_x: 0,
-                crop_rel_y: 0,
-                display_w: 1920,
-                display_h: 1080,
-                shows_cursor: true,
-                gpu_zerocopy: false,
-            },
-            1920,
-            1080,
-        );
-        assert!(args.windows(2).any(|w| w[0] == "-filter_complex" && w[1].contains("ddagrab=output_idx=0:framerate=144") && w[1].contains("allow_fallback=1")));
-        assert!(args.windows(2).any(|w| w == ["-preset", "veryfast"]));
-        assert!(args.windows(2).any(|w| w == ["-profile:v", "high"]));
-        assert!(args.windows(2).any(|w| w == ["-mbbrc", "1"]));
-        assert!(args.windows(2).any(|w| w[0] == "-max_frame_size_p"));
-        assert!(args.windows(2).any(|w| w[0] == "-max_frame_size_i"));
-        assert!(args.windows(2).any(|w| w == ["-b:v", "36000k"]));
-        assert!(args.windows(2).any(|w| w == ["-maxrate", "36000k"]));
-        assert!(args.windows(2).any(|w| w == ["-bufsize", "800k"]));
-        assert!(args.windows(2).any(|w| w == ["-g", "288"]));
-        assert!(args.windows(2).any(|w| w == ["-f", "flv"]));
-
-        let nvenc = build_ffmpeg_args_with_input(
-            WindowsEncoderBackend::Nvenc,
-            &cfg,
-            FfmpegInputSpec::DdaGrab {
-                output_idx: 0,
-                cap_w: 1920,
-                cap_h: 1080,
-                crop_rel_x: 0,
-                crop_rel_y: 0,
-                display_w: 1920,
-                display_h: 1080,
-                shows_cursor: true,
-                gpu_zerocopy: true,
-            },
-            1920,
-            1080,
-        );
-        assert!(nvenc.windows(2).any(|w| w[0] == "-filter_complex" && w[1].contains("scale_d3d11=width=1920:height=1080:format=nv12")));
-        assert!(!nvenc.iter().any(|w| w == "-pix_fmt"));
-        assert!(nvenc.windows(2).any(|w| w == ["-c:v", "h264_nvenc"]));
-        assert!(nvenc.windows(2).any(|w| w == ["-preset", "p3"]));
-        assert!(nvenc.windows(2).any(|w| w == ["-profile:v", "high"]));
-        assert!(nvenc.windows(2).any(|w| w == ["-rc", "cbr"]));
-        assert!(nvenc.windows(2).any(|w| w == ["-multipass", "qres"]));
-        assert!(nvenc.windows(2).any(|w| w == ["-strict_gop", "1"]));
-        assert!(nvenc.windows(2).any(|w| w == ["-ldkfs", "1"]));
-        assert!(nvenc.windows(2).any(|w| w == ["-spatial-aq", "1"]));
-        assert!(nvenc.windows(2).any(|w| w == ["-aq-strength", "8"]));
-        assert!(!nvenc.iter().any(|w| w == "-cbr"));
-        assert!(nvenc.windows(2).any(|w| w == ["-no-scenecut", "1"]));
-        assert!(nvenc.windows(2).any(|w| w == ["-maxrate", "36000k"]));
-        assert!(nvenc.windows(2).any(|w| w == ["-bufsize", "800k"]));
-        assert!(nvenc.windows(2).any(|w| w == ["-flvflags", "no_duration_filesize"]));
-
-        // 4K caps QSV/x264 hwdownload FPS to avoid memory-bandwidth stalls while keeping NVENC uncapped.
-        let qsv_4k = build_ffmpeg_args_with_input(
-            WindowsEncoderBackend::Qsv,
-            &cfg,
-            FfmpegInputSpec::DdaGrab {
-                output_idx: 0,
-                cap_w: 3840,
-                cap_h: 2160,
-                crop_rel_x: 0,
-                crop_rel_y: 0,
-                display_w: 3840,
-                display_h: 2160,
-                shows_cursor: true,
-                gpu_zerocopy: false,
-            },
-            3840,
-            2160,
-        );
-        assert!(qsv_4k.windows(2).any(|w| w[0] == "-filter_complex" && w[1].contains("framerate=60")));
-
-        let x264_4k = build_ffmpeg_args_with_input(
-            WindowsEncoderBackend::Libx264,
-            &cfg,
-            FfmpegInputSpec::GdiGrab {
-                cap_w: 3840,
-                cap_h: 2160,
-                x: 0,
-                y: 0,
-                shows_cursor: true,
-            },
-            3840,
-            2160,
-        );
-        assert!(x264_4k.windows(2).any(|w| w == ["-framerate", "30"]));
-        assert!(x264_4k.windows(2).any(|w| w == ["-preset", "superfast"]));
-        assert!(x264_4k.windows(2).any(|w| w == ["-profile:v", "high"]));
-        assert!(x264_4k.windows(2).any(|w| w[0] == "-x264-params" && w[1].contains("aq-mode=2") && !w[1].contains("intra-refresh=1")));
-
-        // h264_mf must require hardware encoding so CPU software MFT is never selected silently.
-        let mf_probe = WINDOWS_ENCODER_PROBE_TABLE
-            .iter()
-            .find(|s| s.backend == WindowsEncoderBackend::MediaFoundation)
-            .expect("mf probe present");
-        assert!(mf_probe.probe_args.windows(2).any(|w| w == ["-hw_encoding", "1"]));
-        let mf_args = build_ffmpeg_args_with_input(
-            WindowsEncoderBackend::MediaFoundation,
-            &cfg,
-            FfmpegInputSpec::GdiGrab {
-                cap_w: 1920,
-                cap_h: 1080,
-                x: 0,
-                y: 0,
-                shows_cursor: true,
-            },
-            1920,
-            1080,
-        );
-        assert!(mf_args.windows(2).any(|w| w == ["-hw_encoding", "1"]));
-        assert!(mf_args.windows(2).any(|w| w == ["-quality", "70"]));
-        assert!(mf_args.windows(2).any(|w| w == ["-maxrate", "36000k"]));
-    }
-
-    #[test]
     fn flv_annexb_reader_emits_frames_immediately_with_sps_pps_and_strips_filler() {
         fn make_flv_tag(tag_type: u8, payload: &[u8]) -> Vec<u8> {
             let len = payload.len();
@@ -2932,36 +2340,6 @@ mod tests {
         assert_eq!(inner.cfg.lock().unwrap().fps, 30);
         assert_eq!(inner.cfg.lock().unwrap().bitrate_bps, 6_000_000);
         std::mem::forget(session);
-    }
-
-    #[test]
-    fn libx264_args_omit_nal_hrd_cbr_filler_and_keep_repeat_headers() {
-        let cfg = CaptureConfig {
-            width: 1920,
-            height: 1080,
-            fps: 30,
-            bitrate_bps: 4_000_000,
-            keyframe_interval_sec: 2,
-            ..CaptureConfig::default()
-        };
-        let args = build_ffmpeg_args_with_input(
-            WindowsEncoderBackend::Libx264,
-            &cfg,
-            FfmpegInputSpec::RawPipeBgra {
-                cap_w: 1920,
-                cap_h: 1080,
-            },
-            1920,
-            1080,
-        );
-        let x264_params = args
-            .windows(2)
-            .find(|w| w[0] == "-x264-params")
-            .map(|w| w[1].as_str())
-            .expect("x264 params present");
-        assert!(!x264_params.contains("nal-hrd=cbr"));
-        assert!(x264_params.contains("repeat-headers=1"));
-        assert!(x264_params.contains("bframes=0"));
     }
 
     #[test]
