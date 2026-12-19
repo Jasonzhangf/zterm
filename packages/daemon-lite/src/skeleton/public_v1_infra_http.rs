@@ -718,6 +718,7 @@ mod tests {
             zterm_dir: dir.to_path_buf(),
             config_path: dir.join("config.json"),
             relay: None,
+            storage: None,
         }
     }
 
