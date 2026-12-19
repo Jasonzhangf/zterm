@@ -568,9 +568,9 @@ describe('RemoteWindow four-corner dock access', () => {
     expect(rows.contains(quickBar)).toBe(true);
     expect(getComputedStyle(quickBar).flexDirection).toBe('column');
     expect(getComputedStyle(quickBar).overflowX).not.toBe('auto');
-    expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-row-1')).flexDirection).toBe('row');
-    expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-row-1')).flexWrap).toBe('wrap');
-    expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-fixed-row-1')).display).toBe('contents');
+    expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-row-1')).flexDirection).toBe('column');
+    expect(within(toolsPanel).getByTestId('remote-window-tool-primary-grid').style.gridTemplateColumns).toBe('repeat(3, minmax(0, 1fr))');
+    expect(within(quickBar).getByTestId('remote-window-quickbar-transfer-grid').style.gridTemplateColumns).toBe('repeat(4, minmax(0, 1fr))');
     fireEvent.click(within(toolsPanel).getByRole('button', { name: '工具' }));
     expect(screen.queryByTestId('remote-window-corner-panel-tools')).toBeNull();
     fireEvent.click(screen.getByTestId('remote-window-quickbar-toggle-pill'));

@@ -939,13 +939,14 @@ export function RemoteWindowBottomDocks({
       ) : null}
       <style>{`
         .rw-tool-card [data-testid="remote-window-quickbar"] {
-          --rw-key-height: 34px;
-          --rw-key-inset: 9px;
-          --rw-key-min: 34px;
+          --rw-key-height: 36px;
+          --rw-key-inset: 6px;
+          --rw-key-min: 0px;
           --rw-key-font: 12px;
           display: flex !important;
           flex-direction: column !important;
           gap: 10px !important;
+          width: 100%;
           max-width: 100%;
           position: static !important;
           background: transparent !important;
@@ -956,16 +957,15 @@ export function RemoteWindowBottomDocks({
         .rw-tool-card [data-testid="remote-window-quickbar-row-1"],
         .rw-tool-card [data-testid="remote-window-quickbar-row-2"] {
           display: flex !important;
-          flex-direction: row !important;
-          flex-wrap: wrap !important;
-          align-items: center !important;
+          flex-direction: column !important;
+          align-items: stretch !important;
           gap: 6px !important;
+          width: 100%;
           padding-top: 8px;
           border-top: 1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent);
         }
         .rw-tool-card [data-testid="remote-window-quickbar-row-1"]::before,
         .rw-tool-card [data-testid="remote-window-quickbar-row-2"]::before {
-          flex: 0 0 100%;
           font-size: 11px;
           font-weight: 700;
           letter-spacing: 0.02em;
@@ -977,26 +977,35 @@ export function RemoteWindowBottomDocks({
         .rw-tool-card [data-testid="remote-window-quickbar-row-2"]::before {
           content: '组合键与扩展';
         }
-        .rw-tool-card [data-testid="remote-window-quickbar-fixed-row-1"],
-        .rw-tool-card [data-testid="remote-window-quickbar-scroll-row-1"],
-        .rw-tool-card [data-testid="remote-window-quickbar-scroll-row-2"] {
-          display: contents !important;
-          padding-right: 0 !important;
-          border-right: 0 !important;
-        }
         .rw-tool-card [data-testid="remote-window-quickbar"] button {
           border-radius: 9px !important;
-          min-height: 34px !important;
-          height: 34px !important;
+          min-height: 36px !important;
+          height: 36px !important;
+          min-width: 0 !important;
+          width: 100%;
           max-width: 100%;
           overflow: hidden;
           text-overflow: ellipsis;
-        }
-        .rw-tool-card [data-testid="remote-window-tool-action-strip"] > button,
-        .rw-tool-card [data-testid="remote-window-tool-action-strip"] .stream-window {
-          flex: 0 0 auto !important;
-          width: auto !important;
           white-space: nowrap;
+        }
+        .rw-tool-card [data-testid="remote-window-quickbar-window-strip"] .stream-window {
+          flex: 1 1 0 !important;
+          min-width: 0 !important;
+          width: auto !important;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .rw-tool-card [data-testid="remote-window-tool-primary-grid"] > button {
+          width: 100% !important;
+          min-width: 0 !important;
+          height: 36px !important;
+          min-height: 36px !important;
+          border-radius: 10px !important;
+          padding: 0 8px !important;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
       `}</style>
       {openCorner !== 'tools' ? <button
@@ -1162,48 +1171,58 @@ export function RemoteWindowBottomDocks({
             {openCorner === 'tools' ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.02em', color: 'var(--zterm-panel-muted)' }}>快捷操作</span>
-                <div data-testid="remote-window-tool-action-strip" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                  <button type="button" aria-label="截屏远程窗口" aria-busy={screenshotBusy} data-no-drag="true" disabled={screenshotBusy} onClick={onScreenshot}
-                    style={{ ...pillBaseStyle, position: 'static', minHeight: 34, height: 34, borderRadius: 9, padding: '0 10px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: screenshotBusy ? 'wait' : 'pointer' }}>
-                    <RemoteWindowIcon name="screenshot" size={14} /> 截图
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="打开中转站"
-                    data-testid="remote-window-tools-hub-toggle"
-                    data-no-drag="true"
-                    aria-expanded={transferHubOpen}
-                    onClick={() => setTransferHubOpen((prev) => !prev)}
+                <div data-testid="remote-window-tool-action-strip" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0, width: '100%' }}>
+                  <div
+                    data-testid="remote-window-tool-primary-grid"
                     style={{
-                      ...pillBaseStyle,
-                      position: 'static',
-                      minHeight: 34,
-                      height: 34,
-                      borderRadius: 9,
-                      padding: '0 10px',
-                      fontSize: 12,
-                      fontWeight: 600,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 5,
-                      cursor: 'pointer',
-                      ...(transferHubOpen ? {
-                        background: 'var(--zterm-settings-accent)',
-                        color: 'var(--zterm-settings-accent-text)',
-                        borderColor: 'transparent',
-                      } : {}),
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                      gap: 6,
+                      width: '100%',
                     }}
                   >
-                    中转站{stagedHubItems.length > 0 ? `(${stagedHubItems.length})` : ''}
-                  </button>
-                  <button type="button" aria-label="更多远程窗口控制" data-testid="remote-window-more-toggle" data-no-drag="true"
-                    aria-expanded={moreOpen} onClick={onToggleMore}
-                    style={{ ...pillBaseStyle, position: 'static', minHeight: 34, height: 34, borderRadius: 9, padding: '0 10px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: 'pointer' }}>
-                    <RemoteWindowIcon name="more" size={14} /> 设置
-                  </button>
+                    <button type="button" aria-label="截屏远程窗口" aria-busy={screenshotBusy} data-no-drag="true" disabled={screenshotBusy} onClick={onScreenshot}
+                      style={{ ...pillBaseStyle, position: 'static', minHeight: 36, height: 36, borderRadius: 10, padding: '0 8px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: screenshotBusy ? 'wait' : 'pointer' }}>
+                      <RemoteWindowIcon name="screenshot" size={14} /> 截图
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="打开中转站"
+                      data-testid="remote-window-tools-hub-toggle"
+                      data-no-drag="true"
+                      aria-expanded={transferHubOpen}
+                      onClick={() => setTransferHubOpen((prev) => !prev)}
+                      style={{
+                        ...pillBaseStyle,
+                        position: 'static',
+                        minHeight: 36,
+                        height: 36,
+                        borderRadius: 10,
+                        padding: '0 8px',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 5,
+                        cursor: 'pointer',
+                        ...(transferHubOpen ? {
+                          background: 'var(--zterm-settings-accent)',
+                          color: 'var(--zterm-settings-accent-text)',
+                          borderColor: 'transparent',
+                        } : {}),
+                      }}
+                    >
+                      中转站{stagedHubItems.length > 0 ? `(${stagedHubItems.length})` : ''}
+                    </button>
+                    <button type="button" aria-label="更多远程窗口控制" data-testid="remote-window-more-toggle" data-no-drag="true"
+                      aria-expanded={moreOpen} onClick={onToggleMore}
+                      style={{ ...pillBaseStyle, position: 'static', minHeight: 36, height: 36, borderRadius: 10, padding: '0 8px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: 'pointer' }}>
+                      <RemoteWindowIcon name="more" size={14} /> 设置
+                    </button>
+                  </div>
                   {!inputDockExpanded && quickSlots.length >= 2 ? (
-                    <div data-testid="remote-window-quickbar-window-strip" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, width: '100%', paddingTop: 4 }}>
+                    <div data-testid="remote-window-quickbar-window-strip" style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', paddingTop: 2 }}>
                       <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', flexShrink: 0 }}>窗口</span>
                       {windowButtons}
                     </div>
