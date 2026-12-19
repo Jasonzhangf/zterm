@@ -4,6 +4,8 @@ import {
   buildGamepadDisconnectEvent,
   normalizeGamepadAxis,
   projectWebGamepadToInputEvent,
+  resolveGameModeCaptureBounds,
+  resolveGameModeCapturePolicy,
   resolveGameModePolicy,
 } from './game-mode-policy';
 import {
@@ -98,5 +100,54 @@ describe('game-mode-policy', () => {
     expect(delay).toBe(0);
     expect(receiver.playoutDelayHint).toBe(0);
     expect(receiver.jitterBufferTarget).toBe(0);
+  });
+
+  it('caps game mode capture resolution to target display and disables zoom amplification', () => {
+    expect(resolveGameModeCapturePolicy(true)).toEqual({
+      capToTargetDisplay: true,
+      allowZoomAmplification: false,
+      lockFullscreenViewport: true,
+    });
+    expect(resolveGameModeCapturePolicy(false)).toEqual({
+      capToTargetDisplay: false,
+      allowZoomAmplification: true,
+      lockFullscreenViewport: false,
+    });
+
+    // 4K -> tablet 2560x1600 caps preserving 16:9
+    expect(resolveGameModeCaptureBounds({
+      gameMode: true,
+      requestedWidth: 3840,
+      requestedHeight: 2160,
+      targetDisplayWidthPx: 2560,
+      targetDisplayHeightPx: 1600,
+    })).toEqual({ width: 2560, height: 1440 });
+
+    // 4K -> tablet 1920x1200 in portrait orientation still matches long/short edges
+    expect(resolveGameModeCaptureBounds({
+      gameMode: true,
+      requestedWidth: 3840,
+      requestedHeight: 2160,
+      targetDisplayWidthPx: 1200,
+      targetDisplayHeightPx: 1920,
+    })).toEqual({ width: 1920, height: 1080 });
+
+    // Never upscales smaller source in game mode
+    expect(resolveGameModeCaptureBounds({
+      gameMode: true,
+      requestedWidth: 1280,
+      requestedHeight: 720,
+      targetDisplayWidthPx: 2560,
+      targetDisplayHeightPx: 1600,
+    })).toEqual({ width: 1280, height: 720 });
+
+    // Non-game mode leaves 4K untouched
+    expect(resolveGameModeCaptureBounds({
+      gameMode: false,
+      requestedWidth: 3840,
+      requestedHeight: 2160,
+      targetDisplayWidthPx: 1920,
+      targetDisplayHeightPx: 1080,
+    })).toEqual({ width: 3840, height: 2160 });
   });
 });

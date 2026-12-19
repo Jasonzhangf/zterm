@@ -1,4 +1,10 @@
-import { projectTiledLayoutToCanvasLayout } from '@zterm/shared';
+import {
+  projectTiledLayoutToCanvasLayout,
+  readClientTargetDisplayPixels,
+  readRemoteWindowGameMode,
+  resolveGameModeCaptureBounds,
+  resolveGameModeCapturePolicy,
+} from '@zterm/shared';
 import { acceptWorkspaceStreamFocus, type RemoteWindowDualStreamState } from '../../lib/remote-window-dual-stream-runtime';
 import { useCallback, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { RemoteWindowQualityPreset } from '@zterm/shared';
@@ -368,7 +374,10 @@ export function useRemoteWindowStreamStarter({
       ),
       selectedSettings.maxFrameRateFps,
     );
-    const videoProfile = profileMode.resolverKind === 'workspace-atlas' && workspaceAtlasTargets
+    const gameMode = readRemoteWindowGameMode();
+    const gamePolicy = resolveGameModeCapturePolicy(gameMode);
+    const clientDisplayPx = gamePolicy.capToTargetDisplay ? readClientTargetDisplayPixels() : null;
+    const rawVideoProfile = profileMode.resolverKind === 'workspace-atlas' && workspaceAtlasTargets
       ? resolveWorkspaceVideoProfile({
           targets: workspaceAtlasTargets, target: effectiveTarget, bitrateTier,
           preference: effectivePreference, network: networkQuality, policy: readStoredNetworkPolicy(),
@@ -384,6 +393,26 @@ export function useRemoteWindowStreamStarter({
             ? (selectedCaptureProfile?.maxCaptureHeight ?? unifiedCanvas.canvasHeight)
             : unifiedCanvas.canvasHeight,
         }, readStoredNetworkPolicy());
+    const videoProfile = gameMode
+      ? (() => {
+          const capped = resolveGameModeCaptureBounds({
+            gameMode: true,
+            requestedWidth: rawVideoProfile.maxCaptureWidth,
+            requestedHeight: rawVideoProfile.maxCaptureHeight,
+            targetDisplayWidthPx: clientDisplayPx?.widthPx ?? null,
+            targetDisplayHeightPx: clientDisplayPx?.heightPx ?? null,
+          });
+          return {
+            ...rawVideoProfile,
+            gameMode: true,
+            maxCaptureWidth: capped.width,
+            maxCaptureHeight: capped.height,
+            maxFrameRateFps: Math.max(rawVideoProfile.maxFrameRateFps, 60),
+            maxFrameAgeMs: Math.min(rawVideoProfile.maxFrameAgeMs, 24),
+            keyframeIntervalSec: Math.max(rawVideoProfile.keyframeIntervalSec ?? 12, 12),
+          };
+        })()
+      : rawVideoProfile;
 
     const launchDispatch = STREAM_START_LAUNCH_DISPATCH_CHIPS.run(
       STREAM_START_LAUNCH_DISPATCH_TABLE,

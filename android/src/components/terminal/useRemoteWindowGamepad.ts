@@ -23,6 +23,42 @@ declare global {
 
 const hasNativeGamepadBridge = () => typeof window !== 'undefined' && Boolean(window.ZTermGamepad);
 
+type NativeGamepadHandler = (event: RemoteGamepadInputEvent, id?: string) => void;
+const nativeGamepadConsumers = new Map<symbol, NativeGamepadHandler>();
+let nativeGamepadEventSeen = false;
+
+function installNativeGamepadDispatcher(): void {
+  if (typeof window === 'undefined') return;
+  window.__ztermNativeGamepadEvent = (event, id) => {
+    if (!event || event.kind !== 'gamepad') return;
+    nativeGamepadEventSeen = true;
+    const handlers = Array.from(nativeGamepadConsumers.values());
+    const active = handlers[handlers.length - 1];
+    active?.(event, id);
+  };
+}
+
+function registerNativeGamepadConsumer(id: symbol, handler: NativeGamepadHandler): void {
+  const wasEmpty = nativeGamepadConsumers.size === 0;
+  nativeGamepadConsumers.set(id, handler);
+  if (wasEmpty || typeof window.__ztermNativeGamepadEvent !== 'function') {
+    installNativeGamepadDispatcher();
+  }
+  window.ZTermGamepad?.setCaptureActive?.(true);
+}
+
+function unregisterNativeGamepadConsumer(id: symbol): void {
+  const existed = nativeGamepadConsumers.delete(id);
+  if (!existed) return;
+  if (nativeGamepadConsumers.size === 0) {
+    if (typeof window !== 'undefined') {
+      delete window.__ztermNativeGamepadEvent;
+      window.ZTermGamepad?.setCaptureActive?.(false);
+    }
+    nativeGamepadEventSeen = false;
+  }
+}
+
 export function useRemoteWindowGamepad(options: {
   active: boolean;
   appForegroundActive?: boolean;
@@ -66,7 +102,6 @@ export function useRemoteWindowGamepad(options: {
 
   useEffect(() => {
     if (!streamGamepad) {
-      window.ZTermGamepad?.setCaptureActive?.(false);
       if (lastStatesRef.current.size > 0) {
         for (const padIndex of lastStatesRef.current.keys()) {
           dispatchRef.current([buildGamepadDisconnectEvent(padIndex)]);
@@ -76,7 +111,7 @@ export function useRemoteWindowGamepad(options: {
       return undefined;
     }
 
-    window.ZTermGamepad?.setCaptureActive?.(true);
+    const consumerId = Symbol('remote-window-gamepad');
     let rafId = 0;
     let disposed = false;
 
@@ -111,14 +146,17 @@ export function useRemoteWindowGamepad(options: {
       dispatchRef.current([nextEvent]);
     };
 
-    window.__ztermNativeGamepadEvent = (event, id) => {
+    registerNativeGamepadConsumer(consumerId, (event, id) => {
       if (disposed || !event || event.kind !== 'gamepad') return;
       pushState(event, id);
-    };
+    });
 
     const poll = () => {
       rafId = 0;
       if (disposed) return;
+      if (nativeGamepadEventSeen) {
+        return;
+      }
       const activeIndices = new Set<number>();
       if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
         const pads = navigator.getGamepads() ?? [];
@@ -144,7 +182,7 @@ export function useRemoteWindowGamepad(options: {
     };
 
     const ensureWebGamepadPolling = () => {
-      if (disposed || rafId !== 0 || !hasConnectedWebGamepad()) return;
+      if (disposed || rafId !== 0 || nativeGamepadEventSeen || !hasConnectedWebGamepad()) return;
       rafId = window.requestAnimationFrame(poll);
     };
 
@@ -173,8 +211,7 @@ export function useRemoteWindowGamepad(options: {
         window.cancelAnimationFrame(rafId);
         rafId = 0;
       }
-      delete window.__ztermNativeGamepadEvent;
-      window.ZTermGamepad?.setCaptureActive?.(false);
+      unregisterNativeGamepadConsumer(consumerId);
       for (const padIndex of Array.from(lastStatesRef.current.keys())) {
         dispatchRef.current([buildGamepadDisconnectEvent(padIndex)]);
       }

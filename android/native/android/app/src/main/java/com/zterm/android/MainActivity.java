@@ -40,6 +40,8 @@ public class MainActivity extends BridgeActivity {
     private int pipAspectWidth = 16;
     private int pipAspectHeight = 9;
     private volatile boolean gamepadCaptureActive = false;
+    private boolean loggedFirstGamepadKey = false;
+    private boolean loggedFirstGamepadMotion = false;
     private int nativeGamepadButtons = 0;
     private int nativeLeftTrigger = 0;
     private int nativeRightTrigger = 0;
@@ -133,6 +135,7 @@ public class MainActivity extends BridgeActivity {
                 @JavascriptInterface
                 public void setCaptureActive(final boolean active) {
                     gamepadCaptureActive = active;
+                    Log.i(TAG, "ZTermGamepad.setCaptureActive(" + active + ")");
                     if (!active) {
                         nativeGamepadButtons = 0;
                         nativeLeftTrigger = 0;
@@ -141,6 +144,14 @@ public class MainActivity extends BridgeActivity {
                         nativeThumbLy = 0;
                         nativeThumbRx = 0;
                         nativeThumbRy = 0;
+                        loggedFirstGamepadKey = false;
+                        loggedFirstGamepadMotion = false;
+                    } else {
+                        InputDevice connected = findConnectedGamepadDevice();
+                        if (connected != null) {
+                            Log.i(TAG, "ZTermGamepad initial connected device: " + connected.getName());
+                            emitNativeGamepadState(connected);
+                        }
                     }
                 }
             }, "ZTermGamepad");
@@ -443,10 +454,28 @@ public class MainActivity extends BridgeActivity {
         return Math.min(255, Math.max(0, Math.round(clamped * 255.0f)));
     }
 
+    private static boolean isGamepadDevice(InputDevice dev) {
+        if (dev == null) return false;
+        int src = dev.getSources();
+        return (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+            || (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+    }
+
+    private static InputDevice findConnectedGamepadDevice() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice dev = InputDevice.getDevice(id);
+            if (isGamepadDevice(dev)) {
+                return dev;
+            }
+        }
+        return null;
+    }
+
     private void emitNativeGamepadState(InputDevice device) {
         if (getBridge() == null || getBridge().getWebView() == null) return;
         WebView wv = getBridge().getWebView();
-        String name = device != null && device.getName() != null ? device.getName().replace("'", "") : "Bluetooth Controller";
+        String rawName = device != null && device.getName() != null ? device.getName() : "Bluetooth Controller";
+        String name = rawName.replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ").replace("\r", " ");
         String script = "if(window.__ztermNativeGamepadEvent){window.__ztermNativeGamepadEvent({"
             + "kind:'gamepad',padIndex:0,connected:true,"
             + "buttons:" + nativeGamepadButtons
@@ -464,18 +493,41 @@ public class MainActivity extends BridgeActivity {
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (gamepadCaptureActive) {
             int src = event.getSource();
+            InputDevice dev = event.getDevice();
             boolean isGamepad = (src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
-                || (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+                || (src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+                || ((src & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD && isGamepadDevice(dev));
             if (isGamepad) {
-                int mask = androidGamepadKeyMask(event.getKeyCode());
+                int keyCode = event.getKeyCode();
+                if (keyCode == KeyEvent.KEYCODE_BUTTON_L2 || keyCode == KeyEvent.KEYCODE_BUTTON_R2) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN || event.getAction() == KeyEvent.ACTION_UP) {
+                        int val = event.getAction() == KeyEvent.ACTION_DOWN ? 255 : 0;
+                        if (keyCode == KeyEvent.KEYCODE_BUTTON_L2) {
+                            nativeLeftTrigger = val;
+                        } else {
+                            nativeRightTrigger = val;
+                        }
+                        if (!loggedFirstGamepadKey) {
+                            loggedFirstGamepadKey = true;
+                            Log.i(TAG, "ZTermGamepad first key event: code=" + keyCode + " src=0x" + Integer.toHexString(src));
+                        }
+                        emitNativeGamepadState(dev);
+                        return true;
+                    }
+                }
+                int mask = androidGamepadKeyMask(keyCode);
                 if (mask != 0) {
                     if (event.getAction() == KeyEvent.ACTION_DOWN) {
                         nativeGamepadButtons |= mask;
-                        emitNativeGamepadState(event.getDevice());
+                        if (!loggedFirstGamepadKey) {
+                            loggedFirstGamepadKey = true;
+                            Log.i(TAG, "ZTermGamepad first key event: code=" + keyCode + " src=0x" + Integer.toHexString(src));
+                        }
+                        emitNativeGamepadState(dev);
                         return true;
                     } else if (event.getAction() == KeyEvent.ACTION_UP) {
                         nativeGamepadButtons &= ~mask;
-                        emitNativeGamepadState(event.getDevice());
+                        emitNativeGamepadState(dev);
                         return true;
                     }
                 }
@@ -486,8 +538,11 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        if (gamepadCaptureActive && (event.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-                && event.getAction() == MotionEvent.ACTION_MOVE) {
+        InputDevice dev = event.getDevice();
+        if (gamepadCaptureActive
+                && event.getAction() == MotionEvent.ACTION_MOVE
+                && (((event.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK)
+                    || isGamepadDevice(dev))) {
             float hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X);
             float hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
             int dpadCleared = nativeGamepadButtons & ~0x000F;
@@ -498,13 +553,52 @@ public class MainActivity extends BridgeActivity {
             nativeGamepadButtons = dpadCleared;
             nativeThumbLx = scaleSignedAxis(event.getAxisValue(MotionEvent.AXIS_X), false);
             nativeThumbLy = scaleSignedAxis(event.getAxisValue(MotionEvent.AXIS_Y), true);
-            nativeThumbRx = scaleSignedAxis(event.getAxisValue(MotionEvent.AXIS_Z), false);
-            nativeThumbRy = scaleSignedAxis(event.getAxisValue(MotionEvent.AXIS_RZ), true);
+            boolean hasZRz = dev != null
+                && dev.getMotionRange(MotionEvent.AXIS_Z) != null
+                && dev.getMotionRange(MotionEvent.AXIS_RZ) != null;
+            boolean hasDedicatedTriggers = dev != null
+                && (dev.getMotionRange(MotionEvent.AXIS_LTRIGGER) != null
+                    || dev.getMotionRange(MotionEvent.AXIS_RTRIGGER) != null
+                    || dev.getMotionRange(MotionEvent.AXIS_BRAKE) != null
+                    || dev.getMotionRange(MotionEvent.AXIS_GAS) != null);
+            float rawRx;
+            float rawRy;
+            if (hasZRz && hasDedicatedTriggers) {
+                rawRx = event.getAxisValue(MotionEvent.AXIS_Z);
+                rawRy = event.getAxisValue(MotionEvent.AXIS_RZ);
+                if (Math.abs(rawRx) < 0.01f && Math.abs(rawRy) < 0.01f) {
+                    float altRx = event.getAxisValue(MotionEvent.AXIS_RX);
+                    float altRy = event.getAxisValue(MotionEvent.AXIS_RY);
+                    if (Math.abs(altRx) >= 0.01f || Math.abs(altRy) >= 0.01f) {
+                        rawRx = altRx;
+                        rawRy = altRy;
+                    }
+                }
+            } else if (dev != null
+                && dev.getMotionRange(MotionEvent.AXIS_RX) != null
+                && dev.getMotionRange(MotionEvent.AXIS_RY) != null) {
+                rawRx = event.getAxisValue(MotionEvent.AXIS_RX);
+                rawRy = event.getAxisValue(MotionEvent.AXIS_RY);
+            } else {
+                rawRx = event.getAxisValue(MotionEvent.AXIS_Z);
+                rawRy = event.getAxisValue(MotionEvent.AXIS_RZ);
+            }
+            nativeThumbRx = scaleSignedAxis(rawRx, false);
+            nativeThumbRy = scaleSignedAxis(rawRy, true);
             float lt = Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE));
             float rt = Math.max(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS));
-            nativeLeftTrigger = scaleTrigger(lt);
-            nativeRightTrigger = scaleTrigger(rt);
-            emitNativeGamepadState(event.getDevice());
+            if (lt > 0.0f || hasDedicatedTriggers) {
+                nativeLeftTrigger = scaleTrigger(lt);
+            }
+            if (rt > 0.0f || hasDedicatedTriggers) {
+                nativeRightTrigger = scaleTrigger(rt);
+            }
+            if (!loggedFirstGamepadMotion) {
+                loggedFirstGamepadMotion = true;
+                Log.i(TAG, "ZTermGamepad first motion event: src=0x" + Integer.toHexString(event.getSource())
+                    + " hasZRz=" + hasZRz + " hasTriggers=" + hasDedicatedTriggers);
+            }
+            emitNativeGamepadState(dev);
             return true;
         }
         return super.dispatchGenericMotionEvent(event);

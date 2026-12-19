@@ -149,4 +149,54 @@ describe('useRemoteWindowGamepad', () => {
     expect(getGamepadsSpy).toHaveBeenCalled();
     expect(scheduled.length).toBeGreaterThan(0);
   });
+
+  it('keeps native capture active when inactive instances mount/unmount alongside an active consumer', () => {
+    const setCaptureActive = vi.fn();
+    window.ZTermGamepad = { setCaptureActive };
+    const activeDispatch = vi.fn(() => true);
+    const inactiveDispatch = vi.fn(() => true);
+
+    const activeHook = renderHook(() => useRemoteWindowGamepad({
+      active: true,
+      appForegroundActive: true,
+      dispatchEvents: activeDispatch,
+    }));
+    expect(setCaptureActive).toHaveBeenLastCalledWith(true);
+    setCaptureActive.mockClear();
+
+    const inactiveHook = renderHook(() => useRemoteWindowGamepad({
+      active: false,
+      appForegroundActive: true,
+      dispatchEvents: inactiveDispatch,
+    }));
+    expect(setCaptureActive).not.toHaveBeenCalled();
+
+    act(() => {
+      window.__ztermNativeGamepadEvent?.({
+        kind: 'gamepad',
+        padIndex: 0,
+        connected: true,
+        buttons: 0x1000,
+        leftTrigger: 0,
+        rightTrigger: 0,
+        thumbLx: 0,
+        thumbLy: 0,
+        thumbRx: 0,
+        thumbRy: 0,
+      }, 'BT Pad');
+    });
+    expect(activeDispatch).toHaveBeenCalledTimes(1);
+    expect(inactiveDispatch).not.toHaveBeenCalled();
+
+    inactiveHook.unmount();
+    expect(setCaptureActive).not.toHaveBeenCalled();
+    expect(window.__ztermNativeGamepadEvent).toBeTypeOf('function');
+
+    activeHook.unmount();
+    expect(setCaptureActive).toHaveBeenLastCalledWith(false);
+    expect(window.__ztermNativeGamepadEvent).toBeUndefined();
+    expect(activeDispatch).toHaveBeenLastCalledWith([
+      expect.objectContaining({ kind: 'gamepad', padIndex: 0, connected: false }),
+    ]);
+  });
 });

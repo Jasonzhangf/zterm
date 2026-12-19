@@ -1154,6 +1154,10 @@ impl CaptureVtSession {
         self.lan_subscribers.store(count, Ordering::Release);
     }
 
+    pub fn supports_live_bitrate_reconfigure(&self) -> bool {
+        true
+    }
+
     pub fn applied_encoding(&self) -> (u32, u32, u32) {
         (
             self.applied_bitrate_bps.load(Ordering::Acquire),

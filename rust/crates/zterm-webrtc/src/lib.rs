@@ -395,6 +395,7 @@ impl WebRtcStreamSession {
                                 "VideoQoS adjusted VBR bitrate, FPS, and sampling scale"
                             );
                         } else if loss_pct_now < 3
+                            && cap_for_rtcp.supports_live_bitrate_reconfigure()
                             && resolve_subscriber_qos_apply_mode(
                                 shared_subs <= 1,
                                 lan_direct_now,
@@ -689,7 +690,7 @@ impl WebRtcStreamSession {
                             }
                             pacer_flag.store(compute_stream_pacer_bps(ceiling_bps, effective_relay, true), Ordering::Relaxed);
                         } else if let Some((cap_bps, cap_fps, cap_scale)) =
-                            resolve_wan_initial_encode_cap(effective_relay, lan_direct, high_res_4k, preference)
+                            resolve_wan_initial_encode_cap(effective_relay, lan_direct, high_res_4k, ceiling_fps > 60, preference)
                         {
                             let shared_subs = cap.subscriber_count();
                             let has_lan_subscriber = cap.lan_subscriber_count() > 0;
@@ -702,7 +703,13 @@ impl WebRtcStreamSession {
                                 SubscriberQosApplyMode::AdjustEncoderAndPacer => {
                                     let start_bps = cap.max_bitrate_bps().min(cap_bps).max(VideoQosController::FLOOR_BPS);
                                     let start_fps = cap.max_fps().clamp(5, 144).min(cap_fps);
-                                    cap.apply_congestion_encoding_with_scale(start_bps, start_fps, cap_scale);
+                                    let (applied_bps, applied_fps, _applied_scale) = cap.applied_encoding();
+                                    let should_apply_encoder = cap.supports_live_bitrate_reconfigure()
+                                        || applied_bps > start_bps.saturating_mul(130) / 100
+                                        || applied_fps > start_fps.saturating_mul(130) / 100;
+                                    if should_apply_encoder {
+                                        cap.apply_congestion_encoding_with_scale(start_bps, start_fps, cap_scale);
+                                    }
                                     pacer_flag.store(compute_stream_pacer_bps(start_bps, effective_relay, lan_direct), Ordering::Relaxed);
                                     if let Ok(mut guard) = wan_init_flag.lock() {
                                         *guard = Some((start_bps, start_fps, cap_scale));
@@ -715,6 +722,7 @@ impl WebRtcStreamSession {
                                         lan_direct,
                                         relay_only,
                                         relay_pair = effective_relay,
+                                        applied_to_encoder = should_apply_encoder,
                                         "webrtc connected: applied non-LAN initial encode cap"
                                     );
                                 }
@@ -1169,17 +1177,19 @@ struct WanInitialEncodeCapRule {
     relay_only: bool,
     lan_direct: Option<bool>,
     high_res_4k: Option<bool>,
+    high_fps: Option<bool>,
     preference: Option<VideoQualityPreference>,
     cap: Option<(u32, u32, u32)>,
 }
 
-// (relay_only, lan_direct, high_res_4k, preference) -> safe non-LAN initial (bitrate_bps, fps, sampling_scale_pct)
+// (relay_only, lan_direct, high_res_4k, high_fps, preference) -> safe non-LAN initial (bitrate_bps, fps, sampling_scale_pct)
 // @table:decisions object=VideoQos module=zterm_webrtc
 const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
     WanInitialEncodeCapRule {
         relay_only: true,
         lan_direct: None,
         high_res_4k: Some(true),
+        high_fps: None,
         preference: Some(VideoQualityPreference::Smooth),
         cap: Some((1_500_000, 24, 75)),
     },
@@ -1187,6 +1197,7 @@ const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
         relay_only: true,
         lan_direct: None,
         high_res_4k: Some(false),
+        high_fps: None,
         preference: Some(VideoQualityPreference::Smooth),
         cap: Some((1_200_000, 24, 75)),
     },
@@ -1194,6 +1205,7 @@ const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
         relay_only: true,
         lan_direct: None,
         high_res_4k: Some(true),
+        high_fps: None,
         preference: Some(VideoQualityPreference::Balanced),
         cap: Some((2_500_000, 24, 75)),
     },
@@ -1201,6 +1213,7 @@ const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
         relay_only: true,
         lan_direct: None,
         high_res_4k: Some(false),
+        high_fps: None,
         preference: Some(VideoQualityPreference::Balanced),
         cap: Some((2_500_000, 24, 100)),
     },
@@ -1208,13 +1221,39 @@ const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
         relay_only: true,
         lan_direct: None,
         high_res_4k: None,
+        high_fps: None,
         preference: Some(VideoQualityPreference::Quality),
         cap: Some((3_500_000, 24, 100)),
     },
     WanInitialEncodeCapRule {
         relay_only: false,
         lan_direct: Some(false),
+        high_res_4k: None,
+        high_fps: Some(true),
+        preference: Some(VideoQualityPreference::Smooth),
+        cap: Some((4_000_000, 60, 100)),
+    },
+    WanInitialEncodeCapRule {
+        relay_only: false,
+        lan_direct: Some(false),
+        high_res_4k: None,
+        high_fps: Some(true),
+        preference: Some(VideoQualityPreference::Balanced),
+        cap: Some((8_000_000, 60, 100)),
+    },
+    WanInitialEncodeCapRule {
+        relay_only: false,
+        lan_direct: Some(false),
+        high_res_4k: None,
+        high_fps: Some(true),
+        preference: Some(VideoQualityPreference::Quality),
+        cap: Some((12_000_000, 60, 100)),
+    },
+    WanInitialEncodeCapRule {
+        relay_only: false,
+        lan_direct: Some(false),
         high_res_4k: Some(true),
+        high_fps: Some(false),
         preference: Some(VideoQualityPreference::Smooth),
         cap: Some((2_000_000, 30, 75)),
     },
@@ -1222,6 +1261,7 @@ const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
         relay_only: false,
         lan_direct: Some(false),
         high_res_4k: Some(false),
+        high_fps: Some(false),
         preference: Some(VideoQualityPreference::Smooth),
         cap: Some((1_600_000, 30, 75)),
     },
@@ -1229,6 +1269,7 @@ const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
         relay_only: false,
         lan_direct: Some(false),
         high_res_4k: Some(true),
+        high_fps: Some(false),
         preference: Some(VideoQualityPreference::Balanced),
         cap: Some((5_500_000, 30, 100)),
     },
@@ -1236,6 +1277,7 @@ const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
         relay_only: false,
         lan_direct: Some(false),
         high_res_4k: Some(false),
+        high_fps: Some(false),
         preference: Some(VideoQualityPreference::Balanced),
         cap: Some((4_000_000, 30, 100)),
     },
@@ -1243,6 +1285,7 @@ const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
         relay_only: false,
         lan_direct: Some(false),
         high_res_4k: Some(true),
+        high_fps: Some(false),
         preference: Some(VideoQualityPreference::Quality),
         cap: Some((8_000_000, 30, 100)),
     },
@@ -1250,6 +1293,7 @@ const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
         relay_only: false,
         lan_direct: Some(false),
         high_res_4k: Some(false),
+        high_fps: Some(false),
         preference: Some(VideoQualityPreference::Quality),
         cap: Some((5_500_000, 30, 100)),
     },
@@ -1257,6 +1301,7 @@ const WAN_INITIAL_ENCODE_CAP_RULES: &[WanInitialEncodeCapRule] = &[
         relay_only: false,
         lan_direct: Some(true),
         high_res_4k: None,
+        high_fps: None,
         preference: None,
         cap: None,
     },
@@ -1266,6 +1311,7 @@ fn resolve_wan_initial_encode_cap(
     relay_only: bool,
     lan_direct: bool,
     high_res_4k: bool,
+    high_fps: bool,
     preference: VideoQualityPreference,
 ) -> Option<(u32, u32, u32)> {
     appsdk_table_engine::decide(
@@ -1275,6 +1321,7 @@ fn resolve_wan_initial_encode_cap(
             row.relay_only == relay_only
                 && row.lan_direct.is_none_or(|v| v == lan_direct)
                 && row.high_res_4k.is_none_or(|v| v == high_res_4k)
+                && row.high_fps.is_none_or(|v| v == high_fps)
                 && row.preference.is_none_or(|v| v == preference)
         },
         |row| Ok(row.cap),
@@ -2477,43 +2524,59 @@ mod qos_tests {
     #[test]
     fn wan_initial_encode_cap_rules_clamp_non_lan_and_preserve_lan() {
         assert_eq!(
-            resolve_wan_initial_encode_cap(true, false, false, VideoQualityPreference::Smooth),
+            resolve_wan_initial_encode_cap(true, false, false, false, VideoQualityPreference::Smooth),
             Some((1_200_000, 24, 75))
         );
         assert_eq!(
-            resolve_wan_initial_encode_cap(true, false, true, VideoQualityPreference::Balanced),
+            resolve_wan_initial_encode_cap(true, false, true, false, VideoQualityPreference::Balanced),
             Some((2_500_000, 24, 75))
         );
         assert_eq!(
-            resolve_wan_initial_encode_cap(true, false, true, VideoQualityPreference::Quality),
+            resolve_wan_initial_encode_cap(true, false, true, false, VideoQualityPreference::Quality),
             Some((3_500_000, 24, 100))
         );
         assert_eq!(
-            resolve_wan_initial_encode_cap(false, false, false, VideoQualityPreference::Balanced),
+            resolve_wan_initial_encode_cap(false, false, false, false, VideoQualityPreference::Balanced),
             Some((4_000_000, 30, 100))
         );
         assert_eq!(
-            resolve_wan_initial_encode_cap(false, false, true, VideoQualityPreference::Balanced),
+            resolve_wan_initial_encode_cap(false, false, true, false, VideoQualityPreference::Balanced),
             Some((5_500_000, 30, 100))
         );
         assert_eq!(
-            resolve_wan_initial_encode_cap(false, false, true, VideoQualityPreference::Quality),
+            resolve_wan_initial_encode_cap(false, false, true, false, VideoQualityPreference::Quality),
             Some((8_000_000, 30, 100))
         );
         assert_eq!(
-            resolve_wan_initial_encode_cap(false, false, false, VideoQualityPreference::Quality),
+            resolve_wan_initial_encode_cap(false, false, false, false, VideoQualityPreference::Quality),
             Some((5_500_000, 30, 100))
         );
         assert_eq!(
-            resolve_wan_initial_encode_cap(false, false, true, VideoQualityPreference::Smooth),
+            resolve_wan_initial_encode_cap(false, false, true, false, VideoQualityPreference::Smooth),
             Some((2_000_000, 30, 75))
         );
         assert_eq!(
-            resolve_wan_initial_encode_cap(false, false, false, VideoQualityPreference::Smooth),
+            resolve_wan_initial_encode_cap(false, false, false, false, VideoQualityPreference::Smooth),
             Some((1_600_000, 30, 75))
         );
         assert_eq!(
-            resolve_wan_initial_encode_cap(false, true, true, VideoQualityPreference::Quality),
+            resolve_wan_initial_encode_cap(false, false, true, true, VideoQualityPreference::Smooth),
+            Some((4_000_000, 60, 100))
+        );
+        assert_eq!(
+            resolve_wan_initial_encode_cap(false, false, false, true, VideoQualityPreference::Balanced),
+            Some((8_000_000, 60, 100))
+        );
+        assert_eq!(
+            resolve_wan_initial_encode_cap(false, false, true, true, VideoQualityPreference::Quality),
+            Some((12_000_000, 60, 100))
+        );
+        assert_eq!(
+            resolve_wan_initial_encode_cap(false, true, true, false, VideoQualityPreference::Quality),
+            None
+        );
+        assert_eq!(
+            resolve_wan_initial_encode_cap(false, true, true, true, VideoQualityPreference::Quality),
             None
         );
     }

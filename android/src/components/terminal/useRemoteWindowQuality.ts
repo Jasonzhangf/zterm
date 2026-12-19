@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
+  readClientTargetDisplayPixels,
   readRemoteWindowGameMode,
   remoteGameModeSignalChannel,
+  resolveGameModeCaptureBounds,
+  resolveGameModeCapturePolicy,
   type StreamVisibilityPolicyDecision,
 } from '@zterm/shared';
 import type {
@@ -235,18 +238,34 @@ export function useRemoteWindowQuality({
   );
   zoomCaptureFactorRef.current = zoomCaptureFactor;
   const desiredProfile = useMemo(() => {
-    const zoomAdjusted = workspaceAtlasTargets ? baseDesiredProfile : applyRemoteWindowZoomCaptureProfile(baseDesiredProfile, {
-      factor: zoomCaptureFactor,
-      source: target ? getRemoteWindowSourceRect(target) : null,
-      maxBitrateCapBps,
-    });
+    const gamePolicy = resolveGameModeCapturePolicy(gameMode);
+    const zoomAdjusted = workspaceAtlasTargets || !gamePolicy.allowZoomAmplification
+      ? baseDesiredProfile
+      : applyRemoteWindowZoomCaptureProfile(baseDesiredProfile, {
+          factor: zoomCaptureFactor,
+          source: target ? getRemoteWindowSourceRect(target) : null,
+          maxBitrateCapBps,
+        });
     const modeAdjusted = gameMode
-      ? {
-          ...zoomAdjusted,
-          gameMode: true,
-          maxFrameAgeMs: Math.min(zoomAdjusted.maxFrameAgeMs, 24),
-          keyframeIntervalSec: Math.max(zoomAdjusted.keyframeIntervalSec ?? 12, 12),
-        }
+      ? (() => {
+          const clientDisplayPx = readClientTargetDisplayPixels();
+          const capped = resolveGameModeCaptureBounds({
+            gameMode: true,
+            requestedWidth: zoomAdjusted.maxCaptureWidth,
+            requestedHeight: zoomAdjusted.maxCaptureHeight,
+            targetDisplayWidthPx: clientDisplayPx?.widthPx ?? null,
+            targetDisplayHeightPx: clientDisplayPx?.heightPx ?? null,
+          });
+          return {
+            ...zoomAdjusted,
+            gameMode: true,
+            maxCaptureWidth: capped.width,
+            maxCaptureHeight: capped.height,
+            maxFrameRateFps: Math.max(zoomAdjusted.maxFrameRateFps, 60),
+            maxFrameAgeMs: Math.min(zoomAdjusted.maxFrameAgeMs, 24),
+            keyframeIntervalSec: Math.max(zoomAdjusted.keyframeIntervalSec ?? 12, 12),
+          };
+        })()
       : zoomAdjusted;
     if (!visibilityPolicy || visibilityPolicy.deliveryMode === 'active') {
       return modeAdjusted.videoPaused ? { ...modeAdjusted, videoPaused: false } : modeAdjusted;

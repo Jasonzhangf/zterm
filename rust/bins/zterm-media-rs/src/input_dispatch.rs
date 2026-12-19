@@ -494,7 +494,26 @@ async fn dispatch_input(
             }
         }
         zterm_capture_vt::wake_display_for_remote_activity();
-        if let zterm_protocol::RemoteWindowInputEvent::Gamepad { connected, buttons, .. } = &event {
+        if let zterm_protocol::RemoteWindowInputEvent::Gamepad { pad_index, connected, buttons, .. } = &event {
+            static LOGGED_FIRST_GAMEPAD: std::sync::atomic::AtomicBool =
+                std::sync::atomic::AtomicBool::new(false);
+            if !LOGGED_FIRST_GAMEPAD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                tracing::info!(
+                    stream_id = %input_payload.stream_id,
+                    pad_index,
+                    connected,
+                    buttons,
+                    "received first remote gamepad input event"
+                );
+            } else {
+                tracing::debug!(
+                    stream_id = %input_payload.stream_id,
+                    pad_index,
+                    connected,
+                    buttons,
+                    "received remote gamepad input event"
+                );
+            }
             if target_pid > 0
                 && (*connected && *buttons != 0)
                 && crate::ontology::decide_host_os_focus(

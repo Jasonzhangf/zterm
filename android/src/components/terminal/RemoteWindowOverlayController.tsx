@@ -5,6 +5,8 @@ import {
 } from './remote-window-overlay-projection-policy';
 import {
   isRemoteWindowBrowserTarget,
+  readRemoteWindowGameMode,
+  remoteGameModeSignalChannel,
   resolveStreamVisibilityPolicy,
   resolveVirtualControlLayerActive,
   type RemoteWindowQualityPreset,
@@ -248,6 +250,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const fontScalePresetRef = useRef<RemoteWindowFontScalePreset>(fontScalePreset);
   const [videoCodec, setVideoCodec] = useState<RemoteWindowVideoCodecPreference>(() => readRemoteWindowVideoCodec());
   const [networkHudOpen, setNetworkHudOpen] = useRemoteWindowNetworkHud();
+  const [gameMode, setGameMode] = useState<boolean>(() => readRemoteWindowGameMode());
+  useEffect(() => remoteGameModeSignalChannel.subscribe(setGameMode), []);
   const virtualControlsCursorActive = useVirtualControlsNeedsCursor();
   const [remoteTextInputFocusNonce, setRemoteTextInputFocusNonce] = useState(0);
   const [remoteTextInputBlurNonce, setRemoteTextInputBlurNonce] = useState(0);
@@ -553,6 +557,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     viewportDebugSnapshot,
   } = useRemoteWindowViewport({
     workspaceSplit, workspaceQuad, workspacePaneZoomed,
+    gameMode,
     state, receiverFrameSize, focusedWindowSlotRef, videoSurfaceRef, floatingOverlayRef,
     bottomInsetPx, bottomChromeInsetPx, quickBarDockRef,
     extraBottomDockHeightPx: workspacePane ? 0 : bottomDockOcclusionPx,
@@ -577,7 +582,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     maxFrameRateFps: qualitySettings.maxFrameRateFps,
     audioEnabled,
     visibilityPolicy,
-    zoomScale: lockedSlice.isLocked ? fullscreenViewportRef.current.scale : 1,
+    zoomScale: lockedSlice.isLocked && !gameMode ? fullscreenViewportRef.current.scale : 1,
     target: lockedSlice.target,
     updateStreamQuality,
     collectStatsRef: collectStreamStatsRef,

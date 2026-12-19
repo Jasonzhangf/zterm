@@ -67,9 +67,138 @@ pub fn decide_windows_capture_input(facts: WindowsCaptureInputFacts) -> WindowsC
     .unwrap_or(WindowsCaptureInputKind::GdiGrab)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowsFfmpegReconfigureDecision {
+    RestartFfmpeg,
+    KeepRunning,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct WindowsFfmpegReconfigureFacts {
+    pub cooldown_elapsed: bool,
+    pub scale_changed: bool,
+    pub severe_drop: bool,
+    pub large_recovery: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct WindowsFfmpegReconfigureRule {
+    pub cooldown_elapsed: Option<bool>,
+    pub scale_changed: Option<bool>,
+    pub severe_drop: Option<bool>,
+    pub large_recovery: Option<bool>,
+    pub decision: WindowsFfmpegReconfigureDecision,
+}
+
+// @table:decisions object=WindowsCaptureInputPolicy module=zterm_capture_vt
+pub const WINDOWS_FFMPEG_RECONFIGURE_RULES: &[WindowsFfmpegReconfigureRule] = &[
+    WindowsFfmpegReconfigureRule {
+        cooldown_elapsed: Some(false),
+        scale_changed: None,
+        severe_drop: None,
+        large_recovery: None,
+        decision: WindowsFfmpegReconfigureDecision::KeepRunning,
+    },
+    WindowsFfmpegReconfigureRule {
+        cooldown_elapsed: Some(true),
+        scale_changed: Some(true),
+        severe_drop: None,
+        large_recovery: None,
+        decision: WindowsFfmpegReconfigureDecision::RestartFfmpeg,
+    },
+    WindowsFfmpegReconfigureRule {
+        cooldown_elapsed: Some(true),
+        scale_changed: Some(false),
+        severe_drop: Some(true),
+        large_recovery: None,
+        decision: WindowsFfmpegReconfigureDecision::RestartFfmpeg,
+    },
+    WindowsFfmpegReconfigureRule {
+        cooldown_elapsed: Some(true),
+        scale_changed: Some(false),
+        severe_drop: Some(false),
+        large_recovery: Some(true),
+        decision: WindowsFfmpegReconfigureDecision::RestartFfmpeg,
+    },
+    WindowsFfmpegReconfigureRule {
+        cooldown_elapsed: Some(true),
+        scale_changed: Some(false),
+        severe_drop: Some(false),
+        large_recovery: Some(false),
+        decision: WindowsFfmpegReconfigureDecision::KeepRunning,
+    },
+];
+
+pub fn decide_windows_ffmpeg_reconfigure(
+    facts: WindowsFfmpegReconfigureFacts,
+) -> WindowsFfmpegReconfigureDecision {
+    appsdk_table_engine::decide(
+        WINDOWS_FFMPEG_RECONFIGURE_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| {
+            row.cooldown_elapsed.is_none_or(|v| v == facts.cooldown_elapsed)
+                && row.scale_changed.is_none_or(|v| v == facts.scale_changed)
+                && row.severe_drop.is_none_or(|v| v == facts.severe_drop)
+                && row.large_recovery.is_none_or(|v| v == facts.large_recovery)
+        },
+        |row| Ok(row.decision),
+    )
+    .map(|plan| plan[0])
+    .unwrap_or(WindowsFfmpegReconfigureDecision::KeepRunning)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_ffmpeg_reconfigure_policy_suppresses_cooldown_and_minor_steps() {
+        assert_eq!(
+            decide_windows_ffmpeg_reconfigure(WindowsFfmpegReconfigureFacts {
+                cooldown_elapsed: false,
+                scale_changed: true,
+                severe_drop: true,
+                large_recovery: true,
+            }),
+            WindowsFfmpegReconfigureDecision::KeepRunning
+        );
+        assert_eq!(
+            decide_windows_ffmpeg_reconfigure(WindowsFfmpegReconfigureFacts {
+                cooldown_elapsed: true,
+                scale_changed: false,
+                severe_drop: false,
+                large_recovery: false,
+            }),
+            WindowsFfmpegReconfigureDecision::KeepRunning
+        );
+        assert_eq!(
+            decide_windows_ffmpeg_reconfigure(WindowsFfmpegReconfigureFacts {
+                cooldown_elapsed: true,
+                scale_changed: true,
+                severe_drop: false,
+                large_recovery: false,
+            }),
+            WindowsFfmpegReconfigureDecision::RestartFfmpeg
+        );
+        assert_eq!(
+            decide_windows_ffmpeg_reconfigure(WindowsFfmpegReconfigureFacts {
+                cooldown_elapsed: true,
+                scale_changed: false,
+                severe_drop: true,
+                large_recovery: false,
+            }),
+            WindowsFfmpegReconfigureDecision::RestartFfmpeg
+        );
+        assert_eq!(
+            decide_windows_ffmpeg_reconfigure(WindowsFfmpegReconfigureFacts {
+                cooldown_elapsed: true,
+                scale_changed: false,
+                severe_drop: false,
+                large_recovery: true,
+            }),
+            WindowsFfmpegReconfigureDecision::RestartFfmpeg
+        );
+    }
 
     #[test]
     fn windows_capture_input_policy_routes_game_desktop_to_ddagrab_and_falls_back_cleanly() {

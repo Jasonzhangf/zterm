@@ -1990,8 +1990,8 @@ impl CaptureVtSession {
             cfg.game_mode != game_mode
                 || cfg.shows_cursor != shows_cursor
                 || cfg.keyframe_interval_sec != keyframe_interval_sec
-                || cfg.bitrate_bps.abs_diff(ceiling_bps) * 100 >= cfg.bitrate_bps.max(1) * 15
-                || cfg.fps.abs_diff(initial_fps) * 100 >= cfg.fps.max(1) * 15
+                || cfg.bitrate_bps.abs_diff(ceiling_bps) * 100 >= cfg.bitrate_bps.max(1) * 30
+                || cfg.fps.abs_diff(initial_fps) * 100 >= cfg.fps.max(1) * 30
         };
         if needs_restart {
             self.apply_runtime_encoding(ceiling_bps, initial_fps, keyframe_interval_sec, shows_cursor, Some(game_mode));
@@ -2061,6 +2061,10 @@ impl CaptureVtSession {
     }
 
     pub fn switch_display(&self, _display_id: u32, _width: u32, _height: u32) {}
+
+    pub fn supports_live_bitrate_reconfigure(&self) -> bool {
+        false
+    }
 
     pub fn applied_encoding(&self) -> (u32, u32, u32) {
         (
@@ -2137,24 +2141,33 @@ impl CaptureVtSession {
         target_fps: u32,
         sampling_scale_pct: u32,
     ) {
-        if self.inner.last_restart_at.lock().unwrap().elapsed() < Duration::from_secs(4) {
-            return;
-        }
         let next_scale = sampling_scale_pct.clamp(50, 100);
         let prev_scale = self.inner.sampling_scale_pct.load(Ordering::Acquire);
         let scale_changed = next_scale != prev_scale;
         let (ceiling_bps, ceiling_fps) = *self.inner.ceiling.lock().unwrap();
-        let (cur_bps, cur_fps, kf, shows_cursor) = self
+        let (cur_bps, cur_fps, kf, shows_cursor, game_mode) = self
             .inner
             .cfg
             .lock()
-            .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor))
-            .unwrap_or((8_000_000, 30, 4, true));
+            .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor, c.game_mode))
+            .unwrap_or((8_000_000, 30, 4, true, false));
+        let cooldown = Duration::from_secs(if game_mode { 20 } else { 15 });
+        let cooldown_elapsed = self.inner.last_restart_at.lock().unwrap().elapsed() >= cooldown;
         let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(400_000));
         let clamped_fps = target_fps.clamp(10, ceiling_fps.clamp(10, 144));
-        let significant_bps = clamped_bps.abs_diff(cur_bps) * 100 >= cur_bps.max(1) * 25;
-        let significant_fps = clamped_fps.abs_diff(cur_fps) * 100 >= cur_fps.max(1) * 25;
-        if scale_changed || significant_bps || significant_fps {
+        let severe_drop = (clamped_bps < cur_bps && (cur_bps - clamped_bps) * 100 >= cur_bps.max(1) * 45)
+            || (clamped_fps < cur_fps && (cur_fps - clamped_fps) * 100 >= cur_fps.max(1) * 45);
+        let large_recovery = (clamped_bps > cur_bps && (clamped_bps - cur_bps) * 100 >= cur_bps.max(1) * 65)
+            || (clamped_fps > cur_fps && (clamped_fps - cur_fps) * 100 >= cur_fps.max(1) * 60);
+        let decision = crate::windows_capture_policy::decide_windows_ffmpeg_reconfigure(
+            crate::windows_capture_policy::WindowsFfmpegReconfigureFacts {
+                cooldown_elapsed,
+                scale_changed,
+                severe_drop,
+                large_recovery,
+            },
+        );
+        if decision == crate::windows_capture_policy::WindowsFfmpegReconfigureDecision::RestartFfmpeg {
             self.inner.sampling_scale_pct.store(next_scale, Ordering::Release);
             self.apply_runtime_encoding(clamped_bps, clamped_fps, kf, shows_cursor, None);
         }

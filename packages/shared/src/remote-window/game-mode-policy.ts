@@ -115,6 +115,90 @@ export function resolveGameModePolicy(
   ).decision;
 }
 
+export interface GameModeCapturePolicy {
+  readonly capToTargetDisplay: boolean;
+  readonly allowZoomAmplification: boolean;
+  readonly lockFullscreenViewport: boolean;
+}
+
+// @table:decisions object=GameModeProfilePolicy module=game-mode-policy
+const GAME_MODE_CAPTURE_POLICY_RULES = Object.freeze([
+  {
+    gameMode: true,
+    policy: {
+      capToTargetDisplay: true,
+      allowZoomAmplification: false,
+      lockFullscreenViewport: true,
+    } satisfies GameModeCapturePolicy,
+  },
+  {
+    gameMode: false,
+    policy: {
+      capToTargetDisplay: false,
+      allowZoomAmplification: true,
+      lockFullscreenViewport: false,
+    } satisfies GameModeCapturePolicy,
+  },
+]);
+
+export function resolveGameModeCapturePolicy(gameMode: boolean): GameModeCapturePolicy {
+  return decideRow(GAME_MODE_CAPTURE_POLICY_RULES, (row) => row.gameMode === gameMode).policy;
+}
+
+export function readClientTargetDisplayPixels(): { widthPx: number; heightPx: number } | null {
+  if (typeof window === 'undefined' || !window.screen) {
+    return null;
+  }
+  const dpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
+    ? window.devicePixelRatio
+    : 1;
+  const rawW = Number(window.screen.width) * dpr;
+  const rawH = Number(window.screen.height) * dpr;
+  if (!Number.isFinite(rawW) || !Number.isFinite(rawH) || rawW <= 0 || rawH <= 0) {
+    return null;
+  }
+  return {
+    widthPx: Math.round(rawW),
+    heightPx: Math.round(rawH),
+  };
+}
+
+export function resolveGameModeCaptureBounds(options: {
+  gameMode: boolean;
+  requestedWidth: number;
+  requestedHeight: number;
+  targetDisplayWidthPx: number | null;
+  targetDisplayHeightPx: number | null;
+}): { width: number; height: number } {
+  const reqW = Math.max(2, Math.round(options.requestedWidth));
+  const reqH = Math.max(2, Math.round(options.requestedHeight));
+  const policy = resolveGameModeCapturePolicy(options.gameMode);
+  if (!policy.capToTargetDisplay) {
+    return { width: reqW, height: reqH };
+  }
+  const dispW = options.targetDisplayWidthPx;
+  const dispH = options.targetDisplayHeightPx;
+  if (
+    typeof dispW !== 'number'
+    || typeof dispH !== 'number'
+    || !Number.isFinite(dispW)
+    || !Number.isFinite(dispH)
+    || dispW <= 0
+    || dispH <= 0
+  ) {
+    return { width: reqW, height: reqH };
+  }
+  const reqLandscape = reqW >= reqH;
+  const dispLandscape = dispW >= dispH;
+  const boxW = reqLandscape === dispLandscape ? dispW : dispH;
+  const boxH = reqLandscape === dispLandscape ? dispH : dispW;
+  const scale = Math.min(1, boxW / reqW, boxH / reqH);
+  return {
+    width: Math.max(320, Math.round(reqW * scale) & ~1),
+    height: Math.max(240, Math.round(reqH * scale) & ~1),
+  };
+}
+
 export const REMOTE_WINDOW_GAME_MODE_STORAGE_KEY = 'zterm:remote-window-game-mode:v1';
 
 export const remoteGameModeSignalChannel = createTypedSignalChannel<boolean>();

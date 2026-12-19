@@ -294,6 +294,8 @@ mod win_impl {
     pub struct VigemGamepadManager {
         bus_handle: Option<isize>,
         plugged: [bool; MAX_PADS],
+        logged_open_failure: bool,
+        logged_first_report: [bool; MAX_PADS],
     }
 
     impl VigemGamepadManager {
@@ -301,6 +303,8 @@ mod win_impl {
             Self {
                 bus_handle: None,
                 plugged: [false; MAX_PADS],
+                logged_open_failure: false,
+                logged_first_report: [false; MAX_PADS],
             }
         }
 
@@ -308,9 +312,20 @@ mod win_impl {
             if let Some(h) = self.bus_handle {
                 return Some(h);
             }
-            let h = open_bus_handle()?;
-            self.bus_handle = Some(h);
-            Some(h)
+            match open_bus_handle() {
+                Some(h) => {
+                    self.logged_open_failure = false;
+                    self.bus_handle = Some(h);
+                    Some(h)
+                }
+                None => {
+                    if !self.logged_open_failure {
+                        self.logged_open_failure = true;
+                        tracing::warn!("ViGEmBus unavailable: dropping gamepad input (is ViGEmBus driver installed/running?)");
+                    }
+                    None
+                }
+            }
         }
 
         fn plugin_slot(&mut self, slot: usize) -> Option<isize> {
@@ -390,6 +405,10 @@ mod win_impl {
             if let Err(err) = ioctl_in(h, IOCTL_XUSB_SUBMIT_REPORT, &submit) {
                 tracing::warn!(slot, serial_no, err, "ViGEmBus submit report failed; resetting slot");
                 self.plugged[slot] = false;
+                self.logged_first_report[slot] = false;
+            } else if !self.logged_first_report[slot] {
+                self.logged_first_report[slot] = true;
+                tracing::info!(slot, serial_no, "ViGEmBus first gamepad report applied");
             }
         }
 

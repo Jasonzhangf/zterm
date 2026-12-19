@@ -811,4 +811,58 @@ describe('useRemoteWindowQuality adaptive wiring', () => {
     expect(result.current.lastStatsSample).toEqual(sample);
     expect(updateStreamQuality).toHaveBeenCalledTimes(1);
   });
+
+  it('caps capture resolution to client display pixels, skips zoom amplification, and keeps >=60fps in game mode', async () => {
+    const { writeRemoteWindowGameMode } = await import('@zterm/shared');
+    const origScreen = window.screen;
+    const origDpr = window.devicePixelRatio;
+    Object.defineProperty(window, 'screen', {
+      configurable: true,
+      value: { width: 1280, height: 800 },
+    });
+    Object.defineProperty(window, 'devicePixelRatio', {
+      configurable: true,
+      value: 2,
+    });
+    const updateStreamQuality = vi.fn<Parameters<RemoteWindowQualityUpdater>, ReturnType<RemoteWindowQualityUpdater>>(
+      async (_sessionId, payload) => appliedResult(payload),
+    );
+    try {
+      act(() => {
+        writeRemoteWindowGameMode(true);
+      });
+      const target = {
+        streamTargetId: 'win-4k',
+        videoTarget: { cropRectTopLeftPx: { x: 0, y: 0, width: 3840, height: 2160 } },
+      } as RemoteWindowStreamTargetManifest;
+      renderHook(() => useRemoteWindowQuality({
+        activeSessionId: 'session',
+        streamId: 'stream',
+        targetId: 'win-4k',
+        mediaPlan: 'single-focus',
+        streamReady: true,
+        qualityStreamActive: true,
+        videoPreference: 'quality',
+        bitrateTier: 'ultra-good',
+        resolutionScale: 'native',
+        maxFrameRateFps: 30,
+        zoomScale: 3,
+        target,
+        updateStreamQuality,
+        collectStatsRef: { current: null },
+      }));
+      await waitFor(() => expect(updateStreamQuality).toHaveBeenCalled());
+      const sentProfile = updateStreamQuality.mock.lastCall![1].videoProfile;
+      expect(sentProfile.gameMode).toBe(true);
+      expect(sentProfile.maxCaptureWidth).toBe(2560);
+      expect(sentProfile.maxCaptureHeight).toBe(1440);
+      expect(sentProfile.maxFrameRateFps).toBe(60);
+    } finally {
+      act(() => {
+        writeRemoteWindowGameMode(false);
+      });
+      Object.defineProperty(window, 'screen', { configurable: true, value: origScreen });
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: origDpr });
+    }
+  });
 });

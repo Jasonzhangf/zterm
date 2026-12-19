@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { decideRow } from '@zterm/shared';
+import { decideRow, resolveGameModeCapturePolicy } from '@zterm/shared';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import { REMOTE_WINDOW_FULLSCREEN_MAX_SCALE } from './remote-window-overlay-constants';
 import {
@@ -43,6 +43,7 @@ export interface UseRemoteWindowViewportOptions {
   workspaceSplit?: boolean;
   workspaceQuad?: boolean;
   workspacePaneZoomed?: boolean;
+  gameMode?: boolean;
   onResetGestures: () => void;
 }
 
@@ -79,8 +80,12 @@ export function useRemoteWindowViewport({
   workspaceSplit = false,
   workspaceQuad = false,
   workspacePaneZoomed = false,
+  gameMode = false,
   onResetGestures,
 }: UseRemoteWindowViewportOptions) {
+  const lockFullscreenViewport = resolveGameModeCapturePolicy(gameMode).lockFullscreenViewport;
+  const lockFullscreenViewportRef = useRef(lockFullscreenViewport);
+  lockFullscreenViewportRef.current = lockFullscreenViewport;
   const effectiveWorkspaceQuad = workspaceQuad && !workspacePaneZoomed;
   const [surfaceSize, setSurfaceSize] = useState<SurfaceSize | null>(null);
   const [quickBarHeightPx, setQuickBarHeightPx] = useState(0);
@@ -156,14 +161,16 @@ export function useRemoteWindowViewport({
     const displayMode = state.phase === 'targetLocked' && state.mode === 'fullscreen'
       ? fullscreenDisplayModeRef.current
       : initialFullscreenDisplayMode;
-    const clamped = clampFullscreenViewport(
-      raw,
-      widthFit ? resolveSplitProjectionSurface(measuredSurfaceSize, displaySourceSize) : measuredSurfaceSize,
-      displaySourceSize,
-      displayMode,
-      widthFit ? 0 : bottomInsetPx,
-      verticalAlignRef.current,
-    );
+    const clamped = lockFullscreenViewportRef.current
+      ? initialFullscreenViewport
+      : clampFullscreenViewport(
+          raw,
+          widthFit ? resolveSplitProjectionSurface(measuredSurfaceSize, displaySourceSize) : measuredSurfaceSize,
+          displaySourceSize,
+          displayMode,
+          widthFit ? 0 : bottomInsetPx,
+          verticalAlignRef.current,
+        );
     fullscreenViewportRef.current = clamped;
     pendingViewportRef.current = clamped;
     if (pendingViewportFrameRef.current === null) {
@@ -202,8 +209,19 @@ export function useRemoteWindowViewport({
     onResetGestures();
   }, [onResetGestures]);
 
+  useEffect(() => {
+    if (!lockFullscreenViewport) {
+      return;
+    }
+    resetFullscreenViewport();
+  }, [lockFullscreenViewport, resetFullscreenViewport]);
+
   const handleDoubleTapZoom = useCallback((clientX: number, clientY: number) => {
     if (!readSurfaceSize()) {
+      return;
+    }
+    if (lockFullscreenViewportRef.current) {
+      resetFullscreenViewport();
       return;
     }
     setFullscreenViewport((current) => {
@@ -219,7 +237,7 @@ export function useRemoteWindowViewport({
       };
     });
     commitFullscreenViewport();
-  }, [commitFullscreenViewport, readSurfaceSize, setFullscreenViewport]);
+  }, [commitFullscreenViewport, readSurfaceSize, resetFullscreenViewport, setFullscreenViewport]);
 
   const setFullscreenDisplayMode = useCallback((next: FullscreenDisplayMode) => {
     fullscreenDisplayModeRef.current = next;
