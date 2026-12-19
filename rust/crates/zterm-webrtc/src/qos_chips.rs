@@ -218,17 +218,17 @@ pub(crate) struct QosProbeStreakRule {
     pub(crate) link_clean: Option<bool>,
     pub(crate) eligible: Option<bool>,
     pub(crate) streak_reached: Option<bool>,
-    pub(crate) op: QosProbeStreakOp,
+    pub(crate) streak_action: QosProbeStreakOp,
     pub(crate) probe_window: bool,
 }
 
 // (link_clean, eligible, streak_reached) -> clean-at-ceiling streak op & whether a probe window opens
 // @table:decisions object=VideoQos module=zterm_webrtc
 pub(crate) const QOS_PROBE_STREAK_RULES: &[QosProbeStreakRule] = &[
-    QosProbeStreakRule { link_clean: Some(false), eligible: None, streak_reached: None, op: QosProbeStreakOp::Reset, probe_window: false },
-    QosProbeStreakRule { link_clean: Some(true), eligible: Some(false), streak_reached: None, op: QosProbeStreakOp::Hold, probe_window: false },
-    QosProbeStreakRule { link_clean: Some(true), eligible: Some(true), streak_reached: Some(false), op: QosProbeStreakOp::Increment, probe_window: false },
-    QosProbeStreakRule { link_clean: Some(true), eligible: Some(true), streak_reached: Some(true), op: QosProbeStreakOp::ResetAfterProbe, probe_window: true },
+    QosProbeStreakRule { link_clean: Some(false), eligible: None, streak_reached: None, streak_action: QosProbeStreakOp::Reset, probe_window: false },
+    QosProbeStreakRule { link_clean: Some(true), eligible: Some(false), streak_reached: None, streak_action: QosProbeStreakOp::Hold, probe_window: false },
+    QosProbeStreakRule { link_clean: Some(true), eligible: Some(true), streak_reached: Some(false), streak_action: QosProbeStreakOp::Increment, probe_window: false },
+    QosProbeStreakRule { link_clean: Some(true), eligible: Some(true), streak_reached: Some(true), streak_action: QosProbeStreakOp::ResetAfterProbe, probe_window: true },
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -423,7 +423,7 @@ fn chip_decide_probe_streak(cold: &QosProbeColdPolicy, f: QosProbeFacts) -> Resu
     })
     .map_err(str::to_string)?
     .ok_or_else(|| "QOS_PROBE_STREAK_NO_MATCH".to_string())?;
-    let next_streak = match row.op {
+    let next_streak = match row.streak_action {
         QosProbeStreakOp::Reset | QosProbeStreakOp::ResetAfterProbe => 0,
         QosProbeStreakOp::Hold => f.clean_streak,
         QosProbeStreakOp::Increment => f.incremented_streak,
@@ -603,9 +603,9 @@ mod tests {
         let hot = probe_hot(VideoQualityPreference::Quality, 3_000_000, 30, 0);
         // Override: open a probe window on every eligible clean tick (no streak accumulation).
         static PROBE_EVERY_TICK: &[QosProbeStreakRule] = &[
-            QosProbeStreakRule { link_clean: Some(false), eligible: None, streak_reached: None, op: QosProbeStreakOp::Reset, probe_window: false },
-            QosProbeStreakRule { link_clean: Some(true), eligible: Some(false), streak_reached: None, op: QosProbeStreakOp::Hold, probe_window: false },
-            QosProbeStreakRule { link_clean: Some(true), eligible: Some(true), streak_reached: None, op: QosProbeStreakOp::ResetAfterProbe, probe_window: true },
+            QosProbeStreakRule { link_clean: Some(false), eligible: None, streak_reached: None, streak_action: QosProbeStreakOp::Reset, probe_window: false },
+            QosProbeStreakRule { link_clean: Some(true), eligible: Some(false), streak_reached: None, streak_action: QosProbeStreakOp::Hold, probe_window: false },
+            QosProbeStreakRule { link_clean: Some(true), eligible: Some(true), streak_reached: None, streak_action: QosProbeStreakOp::ResetAfterProbe, probe_window: true },
         ];
         let cold = QosProbeColdPolicy { streak_rules: PROBE_EVERY_TICK, ..DEFAULT_QOS_PROBE_COLD_POLICY };
         assert_eq!(

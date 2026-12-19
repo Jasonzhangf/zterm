@@ -567,6 +567,7 @@ export const RELAY_HOST_ENVELOPE_ROUTE_CHIPS: CompositeChip<
 
 // @table:objects module=relay_server_chips
 export const RELAY_SERVER_WAVE3_OBJECTS = Object.freeze([
+  { object: 'TraversalRelayService', idField: 'relayId', authorityStore: 'TraversalRelayServer', derivedViews: 'TraversalRelayStatus', owner: 'traversal_relay', stateful: true },
   { object: 'RelayUpdateStaticServePolicy', idField: 'requestId', authorityStore: 'relay-server-chips', derivedViews: 'TraversalRelayServer', owner: 'relay_server_chips', stateful: false },
   { object: 'RelayDeviceStreamFramePolicy', idField: 'connectionId', authorityStore: 'relay-server-chips', derivedViews: 'TraversalRelayServer', owner: 'relay_server_chips', stateful: false },
   { object: 'RelayClientSignalForwardPolicy', idField: 'peerId', authorityStore: 'relay-server-chips', derivedViews: 'TraversalRelayServer', owner: 'relay_server_chips', stateful: false },
@@ -574,9 +575,9 @@ export const RELAY_SERVER_WAVE3_OBJECTS = Object.freeze([
 
 // @table:relations module=relay_server_chips
 export const RELAY_SERVER_WAVE3_RELATIONS = Object.freeze([
-  { from: 'RelayAccount', relation: 'serves_update_static_via', to: 'RelayUpdateStaticServePolicy', cardinality: '0..32', direction: 'downward' },
-  { from: 'RelayAccount', relation: 'governs_device_stream_frame_via', to: 'RelayDeviceStreamFramePolicy', cardinality: '0..64', direction: 'downward' },
-  { from: 'RelayAccount', relation: 'forwards_client_signal_via', to: 'RelayClientSignalForwardPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'TraversalRelayService', relation: 'serves_update_static_via', to: 'RelayUpdateStaticServePolicy', cardinality: '0..32', direction: 'downward' },
+  { from: 'TraversalRelayService', relation: 'governs_device_stream_frame_via', to: 'RelayDeviceStreamFramePolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'TraversalRelayService', relation: 'forwards_client_signal_via', to: 'RelayClientSignalForwardPolicy', cardinality: '0..64', direction: 'downward' },
 ]);
 
 // ---------------------------------------------------------------------------
