@@ -1,7 +1,0 @@
-{
-  "project_id": "zterm-v2",
-  "skeleton": "modules/daemon/src/skeleton",
-  "operators": "modules/daemon/src/operators",
-  "config": "docs",
-  "blackbox_test_command": "node ../scripts/check-v2-appsdk-governance.mjs"
-}

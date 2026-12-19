@@ -74,7 +74,6 @@ jobs:
       dagpipe: ${{ steps.resolve.outputs.dagpipe }}
       mac: ${{ steps.resolve.outputs.mac }}
       win: ${{ steps.resolve.outputs.win }}
-      v2: ${{ steps.resolve.outputs.v2 }}
     steps:
       - uses: actions/checkout@v4
 
@@ -102,9 +101,6 @@ jobs:
               - 'android/**'
             dagpipe:
               - 'android/native/dagpipe/**'
-              - 'v2/dagpipe-rs/**'
-              - 'v2/docs/dagpipe/**'
-              - 'v2/modules/organization/docs/dagpipe/**'
               - 'android/docs/dagpipe/**'
               - 'android/scripts/build-dagpipe-native.sh'
               - 'android/scripts/run-dagpipe-phase1-tests.sh'
@@ -114,8 +110,6 @@ jobs:
               - 'mac/**'
             win:
               - 'win/**'
-            v2:
-              - 'v2/**'
 
       - name: Resolve module trigger matrix
         id: resolve
@@ -140,7 +134,6 @@ jobs:
           DAGPIPE_CHANGED="${{ steps.filter.outputs.dagpipe || 'false' }}"
           MAC_CHANGED="${{ steps.filter.outputs.mac || 'false' }}"
           WIN_CHANGED="${{ steps.filter.outputs.win || 'false' }}"
-          V2_CHANGED="${{ steps.filter.outputs.v2 || 'false' }}"
 
           emit() {
             echo "$1=$2" >> "$GITHUB_OUTPUT"
@@ -154,7 +147,6 @@ jobs:
             emit dagpipe true
             emit mac true
             emit win true
-            emit v2 true
           else
             emit shared "$SHARED_CHANGED"
             emit rust "$RUST_CHANGED"
@@ -162,7 +154,6 @@ jobs:
             emit dagpipe "$DAGPIPE_CHANGED"
             emit mac "$([[ "$MAC_CHANGED" == "true" || "$DESKTOP_CONTRACTS_CHANGED" == "true" || "$SHARED_CHANGED" == "true" || "$RUST_CHANGED" == "true" ]] && echo true || echo false)"
             emit win "$([[ "$WIN_CHANGED" == "true" || "$DESKTOP_CONTRACTS_CHANGED" == "true" || "$SHARED_CHANGED" == "true" ]] && echo true || echo false)"
-            emit v2 "$V2_CHANGED"
           fi
 
   # Tier 1: Shared module
@@ -233,12 +224,10 @@ jobs:
           cargo install --path "$RUNNER_TEMP/appsdk/dagpipe" --locked
           cargo install --path "$RUNNER_TEMP/appsdk/rust" --locked
 
-      - name: Verify V1 & V2 AppSDK 0.1.0019 contracts, ledgers, and V2 compiled SESE graphs
+      - name: Verify V1 and repo AppSDK 0.1.0019 contracts and ledgers
         run: |
           node ./scripts/check-v1-appsdk-governance.mjs --require-appsdk-cli
-          node ./scripts/check-v2-appsdk-governance.mjs --require-appsdk-cli
           node ./scripts/check-repo-appsdk-governance.mjs --require-appsdk-cli
-          cargo test --locked --manifest-path v2/dagpipe-rs/Cargo.toml
 
       - name: DAGpipe phase1 gates
         run: pnpm --dir android run test:dagpipe-phase1
@@ -357,41 +346,11 @@ jobs:
           pnpm --dir win run type-check
           pnpm --dir win test --reporter dot
 
-  # Tier 1: V2 modules
-  v2:
-    name: V2 modules verification
-    needs: [repo-governance, detect-changes]
-    if: ${{ needs.detect-changes.outputs.v2 == 'true' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - *table-toolchain
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: V2 module governance, type-checks, and tests
-        run: |
-          pnpm --dir packages/shared run build
-          node ./scripts/check-v2-appsdk-governance.mjs
-          node --test v2/modules/daemon/tests/dagpipe-governance.test.mjs
-          pnpm --dir v2/modules/board run type-check
-          pnpm --dir v2/modules/connections run type-check
-          for m in accounts board connections delivery tickets; do
-            echo "=== Running tests for v2/modules/$m ==="
-            pnpm --dir "v2/modules/$m" test
-          done
-
   # Branch protection summary gate
   ci-gate:
     name: CI Gate
     if: always()
-    needs: [repo-governance, shared, rust, android, dagpipe, mac, win, v2]
+    needs: [repo-governance, shared, rust, android, dagpipe, mac, win]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -407,8 +366,7 @@ jobs:
             "${{ needs.android.result }}" \
             "${{ needs.dagpipe.result }}" \
             "${{ needs.mac.result }}" \
-            "${{ needs.win.result }}" \
-            "${{ needs.v2.result }}"; do
+            "${{ needs.win.result }}"; do
             echo "Checking job result=$result"
             jq -nc --arg result "$result" '{
               facts: {result: $result},

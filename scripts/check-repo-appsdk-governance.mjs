@@ -30,24 +30,6 @@ export const ALL_GOVERNED_APPSDK_UNITS = [
   "packages/ios-host",
   "packages/runtime-contracts",
   "packages/shared",
-  "packages/stream-boundary",
-  "v2",
-  "v2/dagpipe-rs",
-  "v2/modules/accounts",
-  "v2/modules/board",
-  "v2/modules/connections",
-  "v2/modules/daemon",
-  "v2/modules/delivery",
-  "v2/modules/errors",
-  "v2/modules/goals",
-  "v2/modules/host-adapters",
-  "v2/modules/members",
-  "v2/modules/organization",
-  "v2/modules/routing",
-  "v2/modules/status",
-  "v2/modules/terminal",
-  "v2/modules/tickets",
-  "v2/modules/webui",
 ];
 
 export const REPO_SOURCE_TREES = [
@@ -62,11 +44,8 @@ export const REPO_SOURCE_TREES = [
   "packages/ios-host/src",
   "packages/runtime-contracts/src",
   "packages/shared/src",
-  "packages/stream-boundary/src",
   "rust/bins",
   "rust/crates",
-  "v2/dagpipe-rs/src",
-  "v2/modules",
 ];
 
 export const COMPILE_TIME_CHIP_RUST_FILES = [
@@ -84,8 +63,6 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "android/native/dagpipe/src/phase5_core.rs",
   "android/native/dagpipe/src/phase6_core.rs",
   "android/native/dagpipe/src/phase7_core.rs",
-  "v2/dagpipe-rs/src/skeleton/mod.rs",
-  "v2/dagpipe-rs/src/operators/mod.rs",
 ];
 
 export const COMPILE_TIME_CHIP_JS_FILES = [
@@ -106,9 +83,6 @@ export const COMPILE_TIME_CHIP_JS_FILES = [
   "mac/src/operators/mac-workbench-model-chips.ts",
   "mac/src/operators/mac-ui-hierarchy-chips.ts",
   "win/src/operators/workspace-target-chips.ts",
-  "v2/modules/accounts/src/operators/authority-chips.ts",
-  "v2/modules/daemon/src/operators/http-chips.mjs",
-  "v2/modules/webui/src/controllers/shell-chips.mjs",
 ];
 
 const IGNORED_WALK_DIRS = new Set([
@@ -334,7 +308,7 @@ export function checkRepoAppsdkGovernance(root, options = {}) {
     );
   }
 
-  for (const docDir of ["android/docs/dagpipe", "v2/docs/dagpipe"]) {
+  for (const docDir of ["android/docs/dagpipe"]) {
     walkTree(
       join(root, docDir),
       () => {},

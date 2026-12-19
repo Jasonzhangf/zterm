@@ -1,7 +1,0 @@
-{
-  "project_id": "zterm-v2-terminal",
-  "skeleton": "src/skeleton",
-  "operators": "src/operators",
-  "config": "src/config",
-  "blackbox_test_command": "node --test tests/terminal-port.test.mjs tests/v1-mux-client.test.mjs"
-}

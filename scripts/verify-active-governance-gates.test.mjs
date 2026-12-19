@@ -17,7 +17,7 @@ const legacyScriptNames = [
   'test:v2-parity-catalog:negative',
 ];
 
-test('legacy Cordis/v2 governance and parity gates stay archive-only', () => {
+test('legacy Cordis/v2 governance and parity gates stay removed', () => {
   for (const name of legacyScriptNames) {
     assert.equal(packageJson.scripts?.[name], undefined, `legacy script remains active: ${name}`);
   }
@@ -27,6 +27,8 @@ test('legacy Cordis/v2 governance and parity gates stay archive-only', () => {
     assert.doesNotMatch(ci, new RegExp(`pnpm run ${name}`), `CI invokes ${name}`);
   }
 
-  assert.equal(packageJson.scripts?.['archive:test:cordis-v2-governance'], 'node ./scripts/verify-cordis-v2-governance.mjs');
-  assert.equal(packageJson.scripts?.['archive:test:v2-parity-catalog'], 'node ./scripts/validate-zterm-v2-parity-catalog.mjs');
+  for (const name of legacyScriptNames) {
+    assert.equal(packageJson.scripts?.[`archive:${name}`], undefined, `archived legacy script remains: archive:${name}`);
+  }
+  assert.doesNotMatch(JSON.stringify(packageJson.scripts), /v2-appsdk-governance/, 'v2 AppSDK governance gate must stay removed');
 });
