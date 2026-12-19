@@ -27,7 +27,7 @@ use zterm_webrtc::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CaptureSource {
+pub(crate) enum CaptureSource {
     Desktop,
     Display(u32),
     VirtualDisplay(u32, u32),
@@ -66,98 +66,69 @@ use crate::virtual_display::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum VirtualAdaptedTarget {
+pub(crate) enum VirtualAdaptedTarget {
     Window { pid: i32, id: u32 },
     AutoLaunchBrowser,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum VirtualAdmissionPlan {
-    AllowPureVirtualDisplay,
-    AllowAdaptedSingleApp,
-    RejectVirtualComposite,
+impl VirtualAdaptedTarget {
+    /// Catalog source -> the single app a virtual display may adapt (type projection only).
+    pub(crate) fn from_source(source: CaptureSource) -> Option<Self> {
+        match source {
+            CaptureSource::Window { pid, id } => Some(Self::Window { pid, id }),
+            CaptureSource::AutoLaunchBrowser => Some(Self::AutoLaunchBrowser),
+            CaptureSource::Desktop | CaptureSource::Display(_) | CaptureSource::VirtualDisplay(..) => None,
+        }
+    }
 }
 
-#[derive(Clone, Copy)]
-struct StreamStartFocusRule {
-    candidate: bool,
-    overview: bool,
-    has_other_focused_slot: bool,
-    claim_focus: bool,
-}
-
-// @table:decisions object=StreamSubscription module=stream_start
-const STREAM_START_FOCUS_RULES: &[StreamStartFocusRule] = &[
-    StreamStartFocusRule { candidate: false, overview: false, has_other_focused_slot: false, claim_focus: true },
-    StreamStartFocusRule { candidate: false, overview: false, has_other_focused_slot: true, claim_focus: false },
-    StreamStartFocusRule { candidate: false, overview: true, has_other_focused_slot: false, claim_focus: false },
-    StreamStartFocusRule { candidate: false, overview: true, has_other_focused_slot: true, claim_focus: false },
-    StreamStartFocusRule { candidate: true, overview: false, has_other_focused_slot: false, claim_focus: false },
-    StreamStartFocusRule { candidate: true, overview: false, has_other_focused_slot: true, claim_focus: false },
-    StreamStartFocusRule { candidate: true, overview: true, has_other_focused_slot: false, claim_focus: false },
-    StreamStartFocusRule { candidate: true, overview: true, has_other_focused_slot: true, claim_focus: false },
-];
-
-fn should_claim_focus_on_stream_start(
-    candidate: bool,
-    overview: bool,
-    has_other_focused_slot: bool,
-) -> bool {
-    appsdk_table_engine::find_rule(STREAM_START_FOCUS_RULES, |row| {
-        row.candidate == candidate
-            && row.overview == overview
-            && row.has_other_focused_slot == has_other_focused_slot
-    })
-    .ok()
-    .flatten()
-    .map(|row| row.claim_focus)
-    .unwrap_or(false)
-}
-
-// (selected_count, single_selected_is_app_window, plan)
-// @table:decisions object=VirtualDisplay module=stream_start
-const VIRTUAL_DISPLAY_ADMISSION_RULES: &[(usize, bool, VirtualAdmissionPlan)] = &[
-    (0, false, VirtualAdmissionPlan::AllowPureVirtualDisplay),
-    (1, true, VirtualAdmissionPlan::AllowAdaptedSingleApp),
-];
-
+/// Parses the selected manifests at the protocol boundary, then lets
+/// `media.stream_start.virtual_admission` decide.
 fn virtual_stream_admission(
     source: Option<CaptureSource>,
     selected_targets: &[zterm_protocol::RemoteWindowStreamTargetManifest],
 ) -> Result<Option<VirtualAdaptedTarget>, &'static str> {
-    match source {
-        None => Err("来源 ID 无效。请刷新来源列表。"),
-        Some(CaptureSource::VirtualDisplay(_, _)) => {
-            let single_app = if selected_targets.len() == 1 {
-                match capture_source(&selected_targets[0].video_target) {
-                    Some(CaptureSource::Window { pid, id }) => {
-                        Some(VirtualAdaptedTarget::Window { pid, id })
-                    }
-                    Some(CaptureSource::AutoLaunchBrowser) => {
-                        Some(VirtualAdaptedTarget::AutoLaunchBrowser)
-                    }
-                    _ => None,
-                }
-            } else {
-                None
-            };
-            let plan = appsdk_table_engine::find_rule(VIRTUAL_DISPLAY_ADMISSION_RULES, |r| {
-                r.0 == selected_targets.len() && r.1 == single_app.is_some()
-            })
-            .ok()
-            .flatten()
-            .map(|r| r.2)
-            .unwrap_or(VirtualAdmissionPlan::RejectVirtualComposite);
-            match plan {
-                VirtualAdmissionPlan::AllowPureVirtualDisplay => Ok(None),
-                VirtualAdmissionPlan::AllowAdaptedSingleApp => Ok(single_app),
-                VirtualAdmissionPlan::RejectVirtualComposite => {
-                    Err("虚拟适配屏仅支持独立桌面或单应用手机适配，多窗组合请使用 1+3 模式。")
-                }
-            }
-        }
-        _ => Ok(None),
-    }
+    use crate::media_chips::{virtual_admission_chips, VirtualAdmissionHotInput, DEFAULT_VIRTUAL_ADMISSION_COLD_POLICY};
+    use pipeline_runtime::ontology::CompositeChip as _;
+    virtual_admission_chips()
+        .run(
+            &DEFAULT_VIRTUAL_ADMISSION_COLD_POLICY,
+            VirtualAdmissionHotInput {
+                source,
+                selected_count: selected_targets.len(),
+                first_selected: selected_targets.first().and_then(|t| capture_source(&t.video_target)),
+            },
+        )
+        .expect("complete virtual display admission policy")
+}
+
+/// `media.stream_start.focus_claim`: whether a new stream takes the connection's subscriber
+/// focus, and whether the host OS window should be focused for it.
+fn plan_stream_start_focus(
+    candidate: bool,
+    overview: bool,
+    has_other_focused_slot: bool,
+    target_pid: i32,
+    target_window_id: u32,
+) -> crate::media_chips::FocusClaimPlan {
+    use crate::media_chips::{focus_claim_chips, FocusClaimHotInput, DEFAULT_FOCUS_CLAIM_COLD_POLICY};
+    use pipeline_runtime::ontology::CompositeChip as _;
+    focus_claim_chips()
+        .run(
+            &DEFAULT_FOCUS_CLAIM_COLD_POLICY,
+            FocusClaimHotInput {
+                candidate,
+                overview,
+                has_other_focused_slot,
+                host_focus_enabled: crate::ontology::decide_host_os_focus(
+                    crate::ontology::HostOsFocusTrigger::StreamStart,
+                ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow,
+                target_pid,
+                target_window_id,
+            },
+        )
+        .expect("complete stream-start focus claim policy")
+        .value
 }
 
 // Workspace tiles always represent exact windows, even when their desktop
@@ -302,29 +273,7 @@ fn initial_bitrate(workspace: bool, pixels: u64, requested: u32, limit: u32) -> 
         .expect("complete initial budget floors")
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum StageFallbackCaptureMode {
-    WorkspaceAtlas,
-    DirectWindow,
-    DesktopCropOnly,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum StageFallbackAction {
-    UseStaged,
-    CaptureAtlasLiveBounds,
-    CaptureDirectWindowLiveBounds,
-    RejectUnavailable,
-}
-
-// @table:decisions object=DesktopStage module=stream_start
-const STAGE_PLACEMENT_FALLBACK_RULES: &[(bool, Option<bool>, Option<StageFallbackCaptureMode>, StageFallbackAction)] = &[
-    (true, None, None, StageFallbackAction::UseStaged),
-    (false, Some(true), Some(StageFallbackCaptureMode::WorkspaceAtlas), StageFallbackAction::CaptureAtlasLiveBounds),
-    (false, Some(true), Some(StageFallbackCaptureMode::DirectWindow), StageFallbackAction::CaptureDirectWindowLiveBounds),
-    (false, Some(true), Some(StageFallbackCaptureMode::DesktopCropOnly), StageFallbackAction::RejectUnavailable),
-    (false, Some(false), None, StageFallbackAction::RejectUnavailable),
-];
+use crate::media_chips::StageFallbackAction;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum AtlasStagePlacementPolicy {
@@ -334,77 +283,43 @@ enum AtlasStagePlacementPolicy {
 
 // (workspace, adapt_geometry) -> placement policy
 // @table:decisions object=DesktopStage module=stream_start
-const ATLAS_STAGE_PLACEMENT_POLICY_RULES: &[(bool, bool, AtlasStagePlacementPolicy)] = &[
-    (true, false, AtlasStagePlacementPolicy::PreserveNativeLiveBounds),
-    (true, true, AtlasStagePlacementPolicy::StageOnDesktop),
-    (false, false, AtlasStagePlacementPolicy::StageOnDesktop),
-    (false, true, AtlasStagePlacementPolicy::StageOnDesktop),
+const ATLAS_STAGE_PLACEMENT_POLICY_TABLE: &[crate::l0_chips::FlagRow<AtlasStagePlacementPolicy, 2>] = &[
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::NOT], out: AtlasStagePlacementPolicy::PreserveNativeLiveBounds },
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS], out: AtlasStagePlacementPolicy::StageOnDesktop },
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::NOT, crate::l0_chips::ANY], out: AtlasStagePlacementPolicy::StageOnDesktop },
 ];
+const ATLAS_STAGE_PLACEMENT_POLICY: crate::l0_chips::FlagRowPolicy<'static, AtlasStagePlacementPolicy, 2> =
+    crate::l0_chips::FlagRowPolicy { rules: ATLAS_STAGE_PLACEMENT_POLICY_TABLE };
 
 fn resolve_atlas_stage_placement_policy(
     workspace: bool,
     adapt_geometry: bool,
 ) -> AtlasStagePlacementPolicy {
-    appsdk_table_engine::find_rule(ATLAS_STAGE_PLACEMENT_POLICY_RULES, |r| {
-        r.0 == workspace && r.1 == adapt_geometry
-    })
-    .ok()
-    .flatten()
-    .map(|r| r.2)
-    .unwrap_or(AtlasStagePlacementPolicy::StageOnDesktop)
+    ATLAS_STAGE_PLACEMENT_POLICY
+        .decide([workspace, adapt_geometry])
+        .unwrap_or(AtlasStagePlacementPolicy::StageOnDesktop)
 }
 
-// (is_group_start, same_conn, diff_slot, target_is_standalone_window, member_overlap) -> subsume
-// @table:decisions object=StreamSubscription module=stream_start
-const STANDALONE_SUBSUMPTION_RULES: &[(
-    Option<bool>,
-    Option<bool>,
-    Option<bool>,
-    Option<bool>,
-    Option<bool>,
-    bool,
-)] = &[
-    (Some(true), Some(true), Some(true), Some(true), Some(true), true),
-    (Some(false), None, None, None, None, false),
-    (Some(true), Some(false), None, None, None, false),
-    (Some(true), Some(true), Some(false), None, None, false),
-    (Some(true), Some(true), Some(true), Some(false), None, false),
-    (Some(true), Some(true), Some(true), Some(true), Some(false), false),
-];
-
 fn should_subsume_standalone_stream(
-    is_group_start: bool,
-    same_conn: bool,
-    diff_slot: bool,
-    target_is_standalone_window: bool,
-    member_overlap: bool,
+    hot: crate::media_chips::StandaloneSubsumeHotInput,
 ) -> bool {
-    appsdk_table_engine::find_rule(STANDALONE_SUBSUMPTION_RULES, |r| {
-        r.0.is_none_or(|v| v == is_group_start)
-            && r.1.is_none_or(|v| v == same_conn)
-            && r.2.is_none_or(|v| v == diff_slot)
-            && r.3.is_none_or(|v| v == target_is_standalone_window)
-            && r.4.is_none_or(|v| v == member_overlap)
-    })
-    .ok()
-    .flatten()
-    .is_some_and(|r| r.5)
+    use crate::media_chips::{standalone_subsume_chips, DEFAULT_STANDALONE_SUBSUME_COLD_POLICY};
+    use pipeline_runtime::ontology::CompositeChip as _;
+    standalone_subsume_chips()
+        .run(&DEFAULT_STANDALONE_SUBSUME_COLD_POLICY, hot)
+        .expect("complete standalone stream subsumption policy")
+        .value
 }
 
 fn resolve_stage_placement_fallback(
-    stage_ok: bool,
-    has_live_bounds: bool,
-    mode: StageFallbackCaptureMode,
+    hot: crate::media_chips::StageFallbackHotInput,
 ) -> StageFallbackAction {
-    appsdk_table_engine::find_rule(STAGE_PLACEMENT_FALLBACK_RULES, |r| {
-        r.0 == stage_ok
-            && r.1.is_none_or(|b| b == has_live_bounds)
-            && r.2.is_none_or(|m| m == mode)
-    })
-    .ok()
-    .flatten()
-    .map(|r| r.3)
-    .unwrap_or(StageFallbackAction::RejectUnavailable)
+    use crate::media_chips::{stage_fallback_chips, DEFAULT_STAGE_FALLBACK_COLD_POLICY};
+    use pipeline_runtime::ontology::CompositeChip as _;
+    stage_fallback_chips()
+        .run(&DEFAULT_STAGE_FALLBACK_COLD_POLICY, hot)
+        .expect("complete stage placement fallback policy")
+        .value
 }
 
 fn collect_live_window_slots(
@@ -481,31 +396,25 @@ enum StageTransitionPendingDecision {
     Reject,
 }
 
+// (has_pending, same_conn_owner, candidate) -> decision
 // @table:decisions object=DesktopStage module=stream_start
-const STAGE_TRANSITION_PENDING_RULES: &[(bool, bool, bool, StageTransitionPendingDecision)] = &[
-    // (has_pending, same_conn_owner, candidate, decision)
-    (false, false, false, StageTransitionPendingDecision::Allow),
-    (false, false, true, StageTransitionPendingDecision::Allow),
-    (false, true, false, StageTransitionPendingDecision::Allow),
-    (false, true, true, StageTransitionPendingDecision::Allow),
-    (true, true, true, StageTransitionPendingDecision::Allow),
-    (true, true, false, StageTransitionPendingDecision::Reject),
-    (true, false, true, StageTransitionPendingDecision::Reject),
-    (true, false, false, StageTransitionPendingDecision::Reject),
+const STAGE_TRANSITION_PENDING_TABLE: &[crate::l0_chips::FlagRow<StageTransitionPendingDecision, 3>] = &[
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::NOT, crate::l0_chips::ANY, crate::l0_chips::ANY], out: StageTransitionPendingDecision::Allow },
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::IS], out: StageTransitionPendingDecision::Allow },
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::IS, crate::l0_chips::NOT], out: StageTransitionPendingDecision::Reject },
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::NOT, crate::l0_chips::ANY], out: StageTransitionPendingDecision::Reject },
 ];
+const STAGE_TRANSITION_PENDING_POLICY: crate::l0_chips::FlagRowPolicy<'static, StageTransitionPendingDecision, 3> =
+    crate::l0_chips::FlagRowPolicy { rules: STAGE_TRANSITION_PENDING_TABLE };
 
 fn decide_stage_transition_pending(
     has_pending: bool,
     same_conn_owner: bool,
     candidate: bool,
 ) -> StageTransitionPendingDecision {
-    appsdk_table_engine::find_rule(STAGE_TRANSITION_PENDING_RULES, |r| {
-        r.0 == has_pending && r.1 == same_conn_owner && r.2 == candidate
-    })
-    .ok()
-    .flatten()
-    .map(|r| r.3)
-    .unwrap_or(StageTransitionPendingDecision::Reject)
+    STAGE_TRANSITION_PENDING_POLICY
+        .decide([has_pending, same_conn_owner, candidate])
+        .unwrap_or(StageTransitionPendingDecision::Reject)
 }
 
 #[cfg(test)]
@@ -522,34 +431,34 @@ mod source_tests {
 
     #[test]
     fn stream_start_focus_table_preserves_other_focused_slot() {
-        assert!(should_claim_focus_on_stream_start(false, false, false));
-        assert!(!should_claim_focus_on_stream_start(false, false, true));
-        assert!(!should_claim_focus_on_stream_start(false, true, false));
-        assert!(!should_claim_focus_on_stream_start(true, false, false));
+        assert!(plan_stream_start_focus(false, false, false, 10, 20).claim_subscriber_focus);
+        // Host OS focus policy is PreserveCurrentOsFocus for StreamStart.
+        assert!(!plan_stream_start_focus(false, false, false, 10, 20).focus_host_window);
+        assert!(!plan_stream_start_focus(false, false, false, 0, 20).focus_host_window);
+        assert!(!plan_stream_start_focus(false, false, true, 10, 20).claim_subscriber_focus);
+        assert!(!plan_stream_start_focus(false, true, false, 10, 20).claim_subscriber_focus);
+        assert!(!plan_stream_start_focus(true, false, false, 10, 20).claim_subscriber_focus);
     }
 
     #[test]
     fn stage_placement_fallback_never_blocks_live_windows_on_grid_fit() {
-        assert_eq!(
-            resolve_stage_placement_fallback(true, false, StageFallbackCaptureMode::DesktopCropOnly),
-            StageFallbackAction::UseStaged
-        );
-        assert_eq!(
-            resolve_stage_placement_fallback(false, true, StageFallbackCaptureMode::WorkspaceAtlas),
-            StageFallbackAction::CaptureAtlasLiveBounds
-        );
-        assert_eq!(
-            resolve_stage_placement_fallback(false, true, StageFallbackCaptureMode::DirectWindow),
-            StageFallbackAction::CaptureDirectWindowLiveBounds
-        );
-        assert_eq!(
-            resolve_stage_placement_fallback(false, true, StageFallbackCaptureMode::DesktopCropOnly),
-            StageFallbackAction::RejectUnavailable
-        );
-        assert_eq!(
-            resolve_stage_placement_fallback(false, false, StageFallbackCaptureMode::WorkspaceAtlas),
-            StageFallbackAction::RejectUnavailable
-        );
+        use crate::media_chips::StageFallbackHotInput;
+        let fallback = |stage_ok, has_live_bounds, has_atlas_plan, target_pid, target_window_id, window_capture_available| {
+            resolve_stage_placement_fallback(StageFallbackHotInput {
+                stage_ok,
+                has_live_bounds,
+                has_atlas_plan,
+                target_pid,
+                target_window_id,
+                window_capture_available,
+            })
+        };
+        assert_eq!(fallback(true, false, false, 0, 0, false), StageFallbackAction::UseStaged);
+        assert_eq!(fallback(false, true, true, 10, 20, false), StageFallbackAction::CaptureAtlasLiveBounds);
+        assert_eq!(fallback(false, true, false, 10, 20, true), StageFallbackAction::CaptureDirectWindowLiveBounds);
+        assert_eq!(fallback(false, true, false, 10, 20, false), StageFallbackAction::RejectUnavailable);
+        assert_eq!(fallback(false, true, false, 0, 0, true), StageFallbackAction::RejectUnavailable);
+        assert_eq!(fallback(false, false, true, 10, 20, true), StageFallbackAction::RejectUnavailable);
     }
 
     #[test]
@@ -737,12 +646,30 @@ mod source_tests {
             AtlasStagePlacementPolicy::StageOnDesktop
         );
 
-        assert!(should_subsume_standalone_stream(true, true, true, true, true));
-        assert!(!should_subsume_standalone_stream(false, true, true, true, true));
-        assert!(!should_subsume_standalone_stream(true, false, true, true, true));
-        assert!(!should_subsume_standalone_stream(true, true, false, true, true));
-        assert!(!should_subsume_standalone_stream(true, true, true, false, true));
-        assert!(!should_subsume_standalone_stream(true, true, true, true, false));
+        use crate::media_chips::StandaloneSubsumeHotInput;
+        let base = StandaloneSubsumeHotInput {
+            is_group_start: true,
+            same_conn: true,
+            slot_differs: true,
+            stream_differs: true,
+            active_overview: false,
+            active_has_atlas: false,
+            active_display_id: 0,
+            active_requested_count: 1,
+            active_focused_window_id: 42,
+            member_overlap: true,
+        };
+        assert!(should_subsume_standalone_stream(base));
+        assert!(!should_subsume_standalone_stream(StandaloneSubsumeHotInput { is_group_start: false, ..base }));
+        assert!(!should_subsume_standalone_stream(StandaloneSubsumeHotInput { same_conn: false, ..base }));
+        assert!(!should_subsume_standalone_stream(StandaloneSubsumeHotInput { slot_differs: false, ..base }));
+        assert!(!should_subsume_standalone_stream(StandaloneSubsumeHotInput { stream_differs: false, ..base }));
+        assert!(!should_subsume_standalone_stream(StandaloneSubsumeHotInput { active_overview: true, ..base }));
+        assert!(!should_subsume_standalone_stream(StandaloneSubsumeHotInput { active_has_atlas: true, ..base }));
+        assert!(!should_subsume_standalone_stream(StandaloneSubsumeHotInput { active_display_id: 2, ..base }));
+        assert!(!should_subsume_standalone_stream(StandaloneSubsumeHotInput { active_requested_count: 2, ..base }));
+        assert!(!should_subsume_standalone_stream(StandaloneSubsumeHotInput { active_focused_window_id: 0, ..base }));
+        assert!(!should_subsume_standalone_stream(StandaloneSubsumeHotInput { member_overlap: false, ..base }));
     }
 }
 
@@ -1143,23 +1070,20 @@ pub(crate) async fn handle_start_v2(
             let subsumed_ids: Vec<String> = guard
                 .iter()
                 .filter(|(sid, active)| {
-                    let same_conn = active.owner_conn_id == conn_id;
-                    let diff_slot = active.slot_key != slot_key && sid.as_str() != req.stream_id.as_str();
-                    let target_is_standalone_window = !active.overview
-                        && active.workspace_atlas.is_none()
-                        && active.encoder_key.target_display_id == 0
-                        && active.requested_windows.len() == 1
-                        && active.focused_window_id > 0;
-                    let member_overlap = incoming_windows
-                        .iter()
-                        .any(|&(p, w)| p == active.focused_pid && w == active.focused_window_id);
-                    should_subsume_standalone_stream(
-                        true,
-                        same_conn,
-                        diff_slot,
-                        target_is_standalone_window,
-                        member_overlap,
-                    )
+                    should_subsume_standalone_stream(crate::media_chips::StandaloneSubsumeHotInput {
+                        is_group_start: true,
+                        same_conn: active.owner_conn_id == conn_id,
+                        slot_differs: active.slot_key != slot_key,
+                        stream_differs: sid.as_str() != req.stream_id.as_str(),
+                        active_overview: active.overview,
+                        active_has_atlas: active.workspace_atlas.is_some(),
+                        active_display_id: active.encoder_key.target_display_id,
+                        active_requested_count: active.requested_windows.len(),
+                        active_focused_window_id: active.focused_window_id,
+                        member_overlap: incoming_windows
+                            .iter()
+                            .any(|&(p, w)| p == active.focused_pid && w == active.focused_window_id),
+                    })
                 })
                 .map(|(sid, _)| sid.clone())
                 .collect();
@@ -1753,14 +1677,14 @@ pub(crate) async fn handle_start_v2(
                     .await
                     .ok()
                     .flatten();
-                let fallback_mode = if atlas_plan.is_some() {
-                    StageFallbackCaptureMode::WorkspaceAtlas
-                } else if target_pid > 0 && target_window_id > 0 && APP_WINDOW_CAPTURE_AVAILABLE {
-                    StageFallbackCaptureMode::DirectWindow
-                } else {
-                    StageFallbackCaptureMode::DesktopCropOnly
-                };
-                match resolve_stage_placement_fallback(false, live_slots.is_some(), fallback_mode) {
+                match resolve_stage_placement_fallback(crate::media_chips::StageFallbackHotInput {
+                    stage_ok: false,
+                    has_live_bounds: live_slots.is_some(),
+                    has_atlas_plan: atlas_plan.is_some(),
+                    target_pid,
+                    target_window_id,
+                    window_capture_available: APP_WINDOW_CAPTURE_AVAILABLE,
+                }) {
                     StageFallbackAction::CaptureAtlasLiveBounds => {
                         staged_slots = live_slots.expect("has_live_bounds checked by table");
                         let has_other_focused_slot = {
@@ -1769,13 +1693,7 @@ pub(crate) async fn handle_start_v2(
                                 a.owner_conn_id == conn_id && a.is_focused && a.slot_key != slot_key
                             })
                         };
-                        if crate::ontology::decide_host_os_focus(
-                            crate::ontology::HostOsFocusTrigger::StreamStart,
-                        ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
-                            && should_claim_focus_on_stream_start(candidate, overview, has_other_focused_slot)
-                            && target_pid > 0
-                            && target_window_id > 0
-                        {
+                        if plan_stream_start_focus(candidate, overview, has_other_focused_slot, target_pid, target_window_id).focus_host_window {
                             let _ = tokio::task::spawn_blocking(move || {
                                 zterm_input::focus_specific_window(target_pid, target_window_id)
                             })
@@ -1833,13 +1751,7 @@ pub(crate) async fn handle_start_v2(
                                 a.owner_conn_id == conn_id && a.is_focused && a.slot_key != slot_key
                             })
                         };
-                        if crate::ontology::decide_host_os_focus(
-                            crate::ontology::HostOsFocusTrigger::StreamStart,
-                        ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
-                            && should_claim_focus_on_stream_start(candidate, overview, has_other_focused_slot)
-                            && target_pid > 0
-                            && target_window_id > 0
-                        {
+                        if plan_stream_start_focus(candidate, overview, has_other_focused_slot, target_pid, target_window_id).focus_host_window {
                             let _ = tokio::task::spawn_blocking(move || {
                                 zterm_input::focus_specific_window(target_pid, target_window_id)
                             })
@@ -2274,7 +2186,7 @@ pub(crate) async fn handle_start_v2(
         let has_other_focused_slot = guard
             .values()
             .any(|a| a.owner_conn_id == conn_id && a.is_focused && a.slot_key != slot_key);
-        let claim = should_claim_focus_on_stream_start(candidate, overview, has_other_focused_slot);
+        let claim = plan_stream_start_focus(candidate, overview, has_other_focused_slot, target_pid, target_window_id).claim_subscriber_focus;
         if claim {
             for active in guard.values_mut() {
                 if active.owner_conn_id == conn_id {

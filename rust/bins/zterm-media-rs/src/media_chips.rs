@@ -979,6 +979,623 @@ pub fn clipboard_read_echo_chips() -> impl CompositeChip<ClipboardReadEchoColdPo
         Chip::new("decide_clipboard_echo", "normalized_clipboard_echo", "clipboard_read_disposition", Effect::Pure, chip_decide_clipboard_echo),
     ])
 }
+// ---------------------------------------------------------------------------------------------
+// Wave 1: encoder-pool demand aggregation + focus/network cohort arbitration, and stream-start
+// mode/stage admission. Every circuit wires the shared L0 chips from `crate::l0_chips`
+// (`decide_flag_row`, `fold_lanes`) between domain classify/project steps.
+// ---------------------------------------------------------------------------------------------
+use crate::encoder_pool::{EncoderQualityLane, EncodingDemand, SubscriberNetworkTier};
+use crate::l0_chips::{
+    decide_flag_row, fold_lanes, FlagRow, FlagRowPolicy, FlagRowTable, LaneFold, LaneFoldRule,
+    LaneFoldTable, Lanes, Tagged, ANY, IS, NOT,
+};
+
+/// Demand lanes: `[bitrate_bps, fps, gop, shows_cursor, game_mode]`.
+impl Lanes<5> for EncodingDemand {
+    fn lanes(&self) -> [u32; 5] {
+        [self.bitrate_bps, self.fps, self.gop, self.shows_cursor as u32, self.game_mode as u32]
+    }
+}
+// Multi-subscriber shared encoder: never downgrade a peer (max quality, shortest GOP, any cursor).
+// @table:decisions object=HardwareEncoder module=media_chips
+pub(crate) const ENCODER_DEMAND_AGGREGATION_TABLE: &[LaneFoldRule] = &[
+    LaneFoldRule { lane: 0, fold: LaneFold::Max },
+    LaneFoldRule { lane: 1, fold: LaneFold::Max },
+    LaneFoldRule { lane: 2, fold: LaneFold::Min },
+    LaneFoldRule { lane: 3, fold: LaneFold::Max },
+    LaneFoldRule { lane: 4, fold: LaneFold::Max },
+];
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DemandAggregateColdPolicy {
+    pub rules: &'static [LaneFoldRule],
+}
+pub(crate) const DEFAULT_DEMAND_AGGREGATE_COLD_POLICY: DemandAggregateColdPolicy =
+    DemandAggregateColdPolicy { rules: ENCODER_DEMAND_AGGREGATION_TABLE };
+impl LaneFoldTable<5> for DemandAggregateColdPolicy {
+    fn lane_fold_rows(&self) -> &[LaneFoldRule] {
+        self.rules
+    }
+}
+fn chip_project_aggregated_demand(
+    _cold: &DemandAggregateColdPolicy,
+    lanes: Option<[u32; 5]>,
+) -> Result<Option<EncodingDemand>, String> {
+    Ok(lanes.map(|l| EncodingDemand {
+        bitrate_bps: l[0],
+        fps: l[1],
+        gop: l[2],
+        shows_cursor: l[3] != 0,
+        game_mode: l[4] != 0,
+    }))
+}
+#[compile_chips(typed)]
+pub(crate) fn demand_aggregate_chips<'a>(
+) -> impl CompositeChip<DemandAggregateColdPolicy, &'a [EncodingDemand], Option<EncodingDemand>> {
+    const { assert!(std::mem::size_of::<&'static [EncodingDemand]>() <= 128) };
+    const { assert!(std::mem::size_of::<Option<[u32; 5]>>() <= 64) };
+    const { assert!(std::mem::size_of::<Option<EncodingDemand>>() <= 128) };
+    StaticChain::bind_chips(
+        "media.encoder_pool.demand_aggregate",
+        "subscriber_demands",
+        "aggregated_demand",
+        [
+            Chip::new("fold_demand_lanes", "subscriber_demands", "demand_lanes", Effect::Pure, fold_lanes::<DemandAggregateColdPolicy, EncodingDemand, 5>),
+            Chip::new("project_aggregated_demand", "demand_lanes", "aggregated_demand", Effect::Pure, chip_project_aggregated_demand),
+        ],
+    )
+}
+
+/// Per-subscriber cohort tally lanes: `[raw_lan, any_lan, active_lan, active_constrained]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CohortTally {
+    pub lanes: [u32; 4],
+}
+impl Lanes<4> for CohortTally {
+    fn lanes(&self) -> [u32; 4] {
+        self.lanes
+    }
+}
+const TALLY_RAW_LAN: usize = 0;
+const TALLY_ANY_LAN: usize = 1;
+const TALLY_ACTIVE_LAN: usize = 2;
+const TALLY_ACTIVE_CONSTRAINED: usize = 3;
+// (video_paused, lan_direct, smooth_lane, focused) -> tally increments
+// @table:decisions object=HardwareEncoder module=media_chips
+pub(crate) const SHARED_ENCODER_COHORT_TALLY_TABLE: &[FlagRow<CohortTally, 4>] = &[
+    FlagRow { when: [IS, ANY, ANY, ANY], out: CohortTally { lanes: [0, 0, 0, 0] } },
+    FlagRow { when: [NOT, IS, NOT, IS], out: CohortTally { lanes: [1, 1, 1, 0] } },
+    FlagRow { when: [NOT, IS, NOT, NOT], out: CohortTally { lanes: [1, 1, 0, 0] } },
+    FlagRow { when: [NOT, IS, IS, IS], out: CohortTally { lanes: [1, 0, 0, 1] } },
+    FlagRow { when: [NOT, IS, IS, NOT], out: CohortTally { lanes: [1, 0, 0, 0] } },
+    FlagRow { when: [NOT, NOT, ANY, IS], out: CohortTally { lanes: [0, 0, 0, 1] } },
+    FlagRow { when: [NOT, NOT, ANY, NOT], out: CohortTally { lanes: [0, 0, 0, 0] } },
+];
+pub(crate) type SubscriberTallyColdPolicy = FlagRowPolicy<'static, CohortTally, 4>;
+pub(crate) const DEFAULT_SUBSCRIBER_TALLY_COLD_POLICY: SubscriberTallyColdPolicy =
+    FlagRowPolicy { rules: SHARED_ENCODER_COHORT_TALLY_TABLE };
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SubscriberTallyHotInput {
+    pub video_paused: bool,
+    pub is_focused: bool,
+    pub network_tier: SubscriberNetworkTier,
+    pub quality_lane: EncoderQualityLane,
+}
+fn chip_classify_subscriber_tally(
+    _cold: &SubscriberTallyColdPolicy,
+    hot: SubscriberTallyHotInput,
+) -> Result<Tagged<[bool; 4], ()>, String> {
+    Ok(Tagged {
+        value: [
+            hot.video_paused,
+            hot.network_tier == SubscriberNetworkTier::LanDirect,
+            hot.quality_lane == EncoderQualityLane::Smooth,
+            hot.is_focused,
+        ],
+        payload: (),
+    })
+}
+#[compile_chips(typed)]
+pub(crate) fn subscriber_tally_chips(
+) -> impl CompositeChip<SubscriberTallyColdPolicy, SubscriberTallyHotInput, Tagged<CohortTally, ()>> {
+    const { assert!(std::mem::size_of::<SubscriberTallyHotInput>() <= 128) };
+    const { assert!(std::mem::size_of::<Tagged<[bool; 4], ()>>() <= 64) };
+    const { assert!(std::mem::size_of::<Tagged<CohortTally, ()>>() <= 64) };
+    StaticChain::bind_chips(
+        "media.encoder_pool.subscriber_tally",
+        "subscriber_profile",
+        "cohort_tally",
+        [
+            Chip::new("classify_subscriber_tally", "subscriber_profile", "tally_facts", Effect::Pure, chip_classify_subscriber_tally),
+            Chip::new("decide_cohort_tally", "tally_facts", "cohort_tally", Effect::Pure, decide_flag_row::<SubscriberTallyColdPolicy, (), 4>),
+        ],
+    )
+}
+
+/// Winning cohort of one shared encoder: which subscribers feed its demand, which tally lane
+/// protects LAN quality, and whether the encoder path is network-constrained.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CohortPlan {
+    pub lan_filter: Option<bool>,
+    pub focus_filter: Option<bool>,
+    pub protect_lane: Option<usize>,
+    pub path_constrained: bool,
+}
+// (has_active_lan, has_active_constrained, has_any_lan) -> winning subscriber cohort
+// @table:decisions object=HardwareEncoder module=media_chips
+pub(crate) const SHARED_ENCODER_FOCUS_COHORT_TABLE: &[FlagRow<CohortPlan, 3>] = &[
+    // active LAN
+    FlagRow { when: [IS, ANY, ANY], out: CohortPlan { lan_filter: IS, focus_filter: IS, protect_lane: Some(TALLY_ACTIVE_LAN), path_constrained: false } },
+    // active constrained
+    FlagRow { when: [NOT, IS, ANY], out: CohortPlan { lan_filter: NOT, focus_filter: IS, protect_lane: None, path_constrained: true } },
+    // background LAN
+    FlagRow { when: [NOT, NOT, IS], out: CohortPlan { lan_filter: IS, focus_filter: ANY, protect_lane: Some(TALLY_ANY_LAN), path_constrained: false } },
+    // background constrained
+    FlagRow { when: [NOT, NOT, NOT], out: CohortPlan { lan_filter: ANY, focus_filter: ANY, protect_lane: None, path_constrained: true } },
+];
+pub(crate) const COHORT_TALLY_FOLD_TABLE: &[LaneFoldRule] = &[
+    LaneFoldRule { lane: 0, fold: LaneFold::Sum },
+    LaneFoldRule { lane: 1, fold: LaneFold::Sum },
+    LaneFoldRule { lane: 2, fold: LaneFold::Sum },
+    LaneFoldRule { lane: 3, fold: LaneFold::Sum },
+];
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FocusCohortColdPolicy {
+    pub tally_folds: &'static [LaneFoldRule],
+    pub rules: &'static [FlagRow<CohortPlan, 3>],
+}
+pub(crate) const DEFAULT_FOCUS_COHORT_COLD_POLICY: FocusCohortColdPolicy = FocusCohortColdPolicy {
+    tally_folds: COHORT_TALLY_FOLD_TABLE,
+    rules: SHARED_ENCODER_FOCUS_COHORT_TABLE,
+};
+impl LaneFoldTable<4> for FocusCohortColdPolicy {
+    fn lane_fold_rows(&self) -> &[LaneFoldRule] {
+        self.tally_folds
+    }
+}
+impl FlagRowTable<3> for FocusCohortColdPolicy {
+    type Out = CohortPlan;
+    fn flag_rows(&self) -> &[FlagRow<CohortPlan, 3>] {
+        self.rules
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CohortVerdict {
+    pub lan_filter: Option<bool>,
+    pub focus_filter: Option<bool>,
+    pub lan_protect_count: usize,
+    pub path_constrained: bool,
+}
+fn chip_classify_cohort_facts(
+    _cold: &FocusCohortColdPolicy,
+    totals: Option<[u32; 4]>,
+) -> Result<Tagged<[bool; 3], [u32; 4]>, String> {
+    let totals = totals.ok_or_else(|| "FOCUS_COHORT_EMPTY_ENCODER".to_string())?;
+    Ok(Tagged {
+        value: [totals[TALLY_ACTIVE_LAN] > 0, totals[TALLY_ACTIVE_CONSTRAINED] > 0, totals[TALLY_ANY_LAN] > 0],
+        payload: totals,
+    })
+}
+fn chip_project_cohort_verdict(
+    _cold: &FocusCohortColdPolicy,
+    decided: Tagged<CohortPlan, [u32; 4]>,
+) -> Result<CohortVerdict, String> {
+    let (plan, totals) = (decided.value, decided.payload);
+    let protected = plan.protect_lane.map_or(0, |lane| totals[lane]);
+    Ok(CohortVerdict {
+        lan_filter: plan.lan_filter,
+        focus_filter: plan.focus_filter,
+        lan_protect_count: protected.max(totals[TALLY_RAW_LAN]) as usize,
+        path_constrained: plan.path_constrained,
+    })
+}
+#[compile_chips(typed)]
+pub(crate) fn focus_cohort_chips<'a>() -> impl CompositeChip<FocusCohortColdPolicy, &'a [CohortTally], CohortVerdict> {
+    const { assert!(std::mem::size_of::<&'static [CohortTally]>() <= 128) };
+    const { assert!(std::mem::size_of::<Option<[u32; 4]>>() <= 64) };
+    const { assert!(std::mem::size_of::<Tagged<[bool; 3], [u32; 4]>>() <= 64) };
+    const { assert!(std::mem::size_of::<Tagged<CohortPlan, [u32; 4]>>() <= 64) };
+    const { assert!(std::mem::size_of::<CohortVerdict>() <= 128) };
+    StaticChain::bind_chips(
+        "media.encoder_pool.focus_cohort",
+        "encoder_tallies",
+        "cohort_verdict",
+        [
+            Chip::new("fold_cohort_tallies", "encoder_tallies", "cohort_totals", Effect::Pure, fold_lanes::<FocusCohortColdPolicy, CohortTally, 4>),
+            Chip::new("classify_cohort_facts", "cohort_totals", "cohort_facts", Effect::Pure, chip_classify_cohort_facts),
+            Chip::new("decide_focus_cohort", "cohort_facts", "cohort_plan", Effect::Pure, decide_flag_row::<FocusCohortColdPolicy, [u32; 4], 3>),
+            Chip::new("project_cohort_verdict", "cohort_plan", "cohort_verdict", Effect::Pure, chip_project_cohort_verdict),
+        ],
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DemandShape {
+    Keep,
+    PausedFloor,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SubscriberDemandPlan {
+    pub include: bool,
+    pub shape: DemandShape,
+}
+// (video_paused, matches_cohort_lan_filter, matches_cohort_focus_filter) -> encoder demand share
+// @table:decisions object=HardwareEncoder module=media_chips
+pub(crate) const SHARED_ENCODER_SUBSCRIBER_DEMAND_TABLE: &[FlagRow<SubscriberDemandPlan, 3>] = &[
+    FlagRow { when: [IS, ANY, ANY], out: SubscriberDemandPlan { include: true, shape: DemandShape::PausedFloor } },
+    FlagRow { when: [NOT, IS, IS], out: SubscriberDemandPlan { include: true, shape: DemandShape::Keep } },
+    FlagRow { when: [NOT, IS, NOT], out: SubscriberDemandPlan { include: false, shape: DemandShape::Keep } },
+    FlagRow { when: [NOT, NOT, ANY], out: SubscriberDemandPlan { include: false, shape: DemandShape::Keep } },
+];
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SubscriberDemandColdPolicy {
+    pub rules: &'static [FlagRow<SubscriberDemandPlan, 3>],
+    pub paused_bitrate_bps: u32,
+    pub paused_fps: u32,
+    pub paused_min_gop_sec: u32,
+}
+pub(crate) const DEFAULT_SUBSCRIBER_DEMAND_COLD_POLICY: SubscriberDemandColdPolicy = SubscriberDemandColdPolicy {
+    rules: SHARED_ENCODER_SUBSCRIBER_DEMAND_TABLE,
+    paused_bitrate_bps: crate::encoder_pool::MIN_ENCODER_BITRATE_BPS,
+    paused_fps: 1,
+    paused_min_gop_sec: 10,
+};
+impl FlagRowTable<3> for SubscriberDemandColdPolicy {
+    type Out = SubscriberDemandPlan;
+    fn flag_rows(&self) -> &[FlagRow<SubscriberDemandPlan, 3>] {
+        self.rules
+    }
+}
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SubscriberDemandHotInput {
+    pub demand: EncodingDemand,
+    pub lan_filter: Option<bool>,
+    pub focus_filter: Option<bool>,
+    pub video_paused: bool,
+    pub is_focused: bool,
+    pub network_tier: SubscriberNetworkTier,
+    pub quality_lane: EncoderQualityLane,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct EffectiveSubscriberDemand {
+    pub demand: EncodingDemand,
+    pub is_focused: bool,
+    pub sub_constrained: bool,
+}
+fn chip_classify_subscriber_demand(
+    _cold: &SubscriberDemandColdPolicy,
+    hot: SubscriberDemandHotInput,
+) -> Result<Tagged<[bool; 3], EffectiveSubscriberDemand>, String> {
+    let smooth = hot.quality_lane == EncoderQualityLane::Smooth;
+    let is_lan = hot.network_tier == SubscriberNetworkTier::LanDirect && !smooth;
+    Ok(Tagged {
+        value: [
+            hot.video_paused,
+            hot.lan_filter.is_none_or(|v| v == is_lan),
+            hot.focus_filter.is_none_or(|v| v == hot.is_focused),
+        ],
+        payload: EffectiveSubscriberDemand {
+            demand: hot.demand,
+            is_focused: hot.is_focused,
+            sub_constrained: hot.network_tier == SubscriberNetworkTier::Relay || smooth,
+        },
+    })
+}
+fn chip_project_subscriber_demand(
+    cold: &SubscriberDemandColdPolicy,
+    decided: Tagged<SubscriberDemandPlan, EffectiveSubscriberDemand>,
+) -> Result<Option<EffectiveSubscriberDemand>, String> {
+    let (plan, carry) = (decided.value, decided.payload);
+    Ok(plan.include.then(|| match plan.shape {
+        DemandShape::Keep => carry,
+        DemandShape::PausedFloor => EffectiveSubscriberDemand {
+            demand: EncodingDemand {
+                bitrate_bps: cold.paused_bitrate_bps,
+                fps: cold.paused_fps,
+                gop: carry.demand.gop.max(cold.paused_min_gop_sec),
+                shows_cursor: false,
+                game_mode: false,
+            },
+            is_focused: false,
+            sub_constrained: carry.sub_constrained,
+        },
+    }))
+}
+#[compile_chips(typed)]
+pub(crate) fn subscriber_demand_chips(
+) -> impl CompositeChip<SubscriberDemandColdPolicy, SubscriberDemandHotInput, Option<EffectiveSubscriberDemand>> {
+    const { assert!(std::mem::size_of::<SubscriberDemandHotInput>() <= 128) };
+    const { assert!(std::mem::size_of::<Tagged<[bool; 3], EffectiveSubscriberDemand>>() <= 64) };
+    const { assert!(std::mem::size_of::<Tagged<SubscriberDemandPlan, EffectiveSubscriberDemand>>() <= 64) };
+    const { assert!(std::mem::size_of::<Option<EffectiveSubscriberDemand>>() <= 128) };
+    StaticChain::bind_chips(
+        "media.encoder_pool.subscriber_demand",
+        "subscriber_request",
+        "effective_demand",
+        [
+            Chip::new("classify_subscriber_demand", "subscriber_request", "demand_facts", Effect::Pure, chip_classify_subscriber_demand),
+            Chip::new("decide_subscriber_demand", "demand_facts", "demand_plan", Effect::Pure, decide_flag_row::<SubscriberDemandColdPolicy, EffectiveSubscriberDemand, 3>),
+            Chip::new("project_subscriber_demand", "demand_plan", "effective_demand", Effect::Pure, chip_project_subscriber_demand),
+        ],
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FocusClaimPlan {
+    pub claim_subscriber_focus: bool,
+    pub focus_host_window: bool,
+}
+// (candidate, overview, has_other_focused_slot, host_focus_enabled, has_window_target) -> focus claim
+// @table:decisions object=StreamSubscription module=media_chips
+pub(crate) const STREAM_START_FOCUS_CLAIM_TABLE: &[FlagRow<FocusClaimPlan, 5>] = &[
+    FlagRow { when: [NOT, NOT, NOT, IS, IS], out: FocusClaimPlan { claim_subscriber_focus: true, focus_host_window: true } },
+    FlagRow { when: [NOT, NOT, NOT, IS, NOT], out: FocusClaimPlan { claim_subscriber_focus: true, focus_host_window: false } },
+    FlagRow { when: [NOT, NOT, NOT, NOT, ANY], out: FocusClaimPlan { claim_subscriber_focus: true, focus_host_window: false } },
+    FlagRow { when: [NOT, NOT, IS, ANY, ANY], out: FocusClaimPlan { claim_subscriber_focus: false, focus_host_window: false } },
+    FlagRow { when: [NOT, IS, ANY, ANY, ANY], out: FocusClaimPlan { claim_subscriber_focus: false, focus_host_window: false } },
+    FlagRow { when: [IS, ANY, ANY, ANY, ANY], out: FocusClaimPlan { claim_subscriber_focus: false, focus_host_window: false } },
+];
+pub(crate) type FocusClaimColdPolicy = FlagRowPolicy<'static, FocusClaimPlan, 5>;
+pub(crate) const DEFAULT_FOCUS_CLAIM_COLD_POLICY: FocusClaimColdPolicy =
+    FlagRowPolicy { rules: STREAM_START_FOCUS_CLAIM_TABLE };
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FocusClaimHotInput {
+    pub candidate: bool,
+    pub overview: bool,
+    pub has_other_focused_slot: bool,
+    pub host_focus_enabled: bool,
+    pub target_pid: i32,
+    pub target_window_id: u32,
+}
+fn chip_classify_focus_claim(
+    _cold: &FocusClaimColdPolicy,
+    hot: FocusClaimHotInput,
+) -> Result<Tagged<[bool; 5], ()>, String> {
+    Ok(Tagged {
+        value: [
+            hot.candidate,
+            hot.overview,
+            hot.has_other_focused_slot,
+            hot.host_focus_enabled,
+            hot.target_pid > 0 && hot.target_window_id > 0,
+        ],
+        payload: (),
+    })
+}
+#[compile_chips(typed)]
+pub(crate) fn focus_claim_chips() -> impl CompositeChip<FocusClaimColdPolicy, FocusClaimHotInput, Tagged<FocusClaimPlan, ()>> {
+    const { assert!(std::mem::size_of::<FocusClaimHotInput>() <= 128) };
+    const { assert!(std::mem::size_of::<Tagged<[bool; 5], ()>>() <= 64) };
+    const { assert!(std::mem::size_of::<Tagged<FocusClaimPlan, ()>>() <= 64) };
+    StaticChain::bind_chips(
+        "media.stream_start.focus_claim",
+        "focus_request",
+        "focus_plan",
+        [
+            Chip::new("classify_focus_claim", "focus_request", "focus_facts", Effect::Pure, chip_classify_focus_claim),
+            Chip::new("decide_focus_claim", "focus_facts", "focus_plan", Effect::Pure, decide_flag_row::<FocusClaimColdPolicy, (), 5>),
+        ],
+    )
+}
+
+use crate::stream_start::{CaptureSource, VirtualAdaptedTarget};
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VirtualAdmissionPlan {
+    AllowNonVirtual,
+    AllowPureVirtualDisplay,
+    AllowAdaptedSingleApp,
+    Reject(&'static str),
+}
+// (source_valid, source_is_virtual_display, no_selected_targets, single_adaptable_app) -> plan
+// @table:decisions object=VirtualDisplay module=media_chips
+pub(crate) const VIRTUAL_DISPLAY_ADMISSION_TABLE: &[FlagRow<VirtualAdmissionPlan, 4>] = &[
+    FlagRow { when: [NOT, ANY, ANY, ANY], out: VirtualAdmissionPlan::Reject("来源 ID 无效。请刷新来源列表。") },
+    FlagRow { when: [IS, NOT, ANY, ANY], out: VirtualAdmissionPlan::AllowNonVirtual },
+    FlagRow { when: [IS, IS, IS, ANY], out: VirtualAdmissionPlan::AllowPureVirtualDisplay },
+    FlagRow { when: [IS, IS, NOT, IS], out: VirtualAdmissionPlan::AllowAdaptedSingleApp },
+    FlagRow { when: [IS, IS, NOT, NOT], out: VirtualAdmissionPlan::Reject("虚拟适配屏仅支持独立桌面或单应用手机适配，多窗组合请使用 1+3 模式。") },
+];
+pub(crate) type VirtualAdmissionColdPolicy = FlagRowPolicy<'static, VirtualAdmissionPlan, 4>;
+pub(crate) const DEFAULT_VIRTUAL_ADMISSION_COLD_POLICY: VirtualAdmissionColdPolicy =
+    FlagRowPolicy { rules: VIRTUAL_DISPLAY_ADMISSION_TABLE };
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct VirtualAdmissionHotInput {
+    pub source: Option<CaptureSource>,
+    pub selected_count: usize,
+    pub first_selected: Option<CaptureSource>,
+}
+pub(crate) type VirtualAdmissionOutcome = Result<Option<VirtualAdaptedTarget>, &'static str>;
+fn chip_classify_virtual_admission(
+    _cold: &VirtualAdmissionColdPolicy,
+    hot: VirtualAdmissionHotInput,
+) -> Result<Tagged<[bool; 4], Option<VirtualAdaptedTarget>>, String> {
+    let single = hot
+        .first_selected
+        .filter(|_| hot.selected_count == 1)
+        .and_then(VirtualAdaptedTarget::from_source);
+    Ok(Tagged {
+        value: [
+            hot.source.is_some(),
+            hot.source.is_some_and(|s| matches!(s, CaptureSource::VirtualDisplay(..))),
+            hot.selected_count == 0,
+            single.is_some(),
+        ],
+        payload: single,
+    })
+}
+fn chip_project_virtual_admission(
+    _cold: &VirtualAdmissionColdPolicy,
+    decided: Tagged<VirtualAdmissionPlan, Option<VirtualAdaptedTarget>>,
+) -> Result<VirtualAdmissionOutcome, String> {
+    Ok(match decided.value {
+        VirtualAdmissionPlan::AllowNonVirtual | VirtualAdmissionPlan::AllowPureVirtualDisplay => Ok(None),
+        VirtualAdmissionPlan::AllowAdaptedSingleApp => Ok(decided.payload),
+        VirtualAdmissionPlan::Reject(message) => Err(message),
+    })
+}
+#[compile_chips(typed)]
+pub(crate) fn virtual_admission_chips(
+) -> impl CompositeChip<VirtualAdmissionColdPolicy, VirtualAdmissionHotInput, VirtualAdmissionOutcome> {
+    const { assert!(std::mem::size_of::<VirtualAdmissionHotInput>() <= 128) };
+    const { assert!(std::mem::size_of::<Tagged<[bool; 4], Option<VirtualAdaptedTarget>>>() <= 64) };
+    const { assert!(std::mem::size_of::<Tagged<VirtualAdmissionPlan, Option<VirtualAdaptedTarget>>>() <= 64) };
+    const { assert!(std::mem::size_of::<VirtualAdmissionOutcome>() <= 128) };
+    StaticChain::bind_chips(
+        "media.stream_start.virtual_admission",
+        "virtual_admission_request",
+        "virtual_admission_outcome",
+        [
+            Chip::new("classify_virtual_admission", "virtual_admission_request", "virtual_admission_facts", Effect::Pure, chip_classify_virtual_admission),
+            Chip::new("decide_virtual_admission", "virtual_admission_facts", "virtual_admission_plan", Effect::Pure, decide_flag_row::<VirtualAdmissionColdPolicy, Option<VirtualAdaptedTarget>, 4>),
+            Chip::new("project_virtual_admission", "virtual_admission_plan", "virtual_admission_outcome", Effect::Pure, chip_project_virtual_admission),
+        ],
+    )
+}
+
+// (group_start, same_conn, slot_differs, stream_differs, active_overview, active_has_atlas,
+//  active_display_capture, active_single_request, active_has_focused_window, member_overlap) -> subsume
+// @table:decisions object=StreamSubscription module=media_chips
+pub(crate) const STANDALONE_STREAM_SUBSUMPTION_TABLE: &[FlagRow<bool, 10>] = &[
+    FlagRow { when: [IS, IS, IS, IS, NOT, NOT, NOT, IS, IS, IS], out: true },
+    FlagRow { when: [NOT, ANY, ANY, ANY, ANY, ANY, ANY, ANY, ANY, ANY], out: false },
+    FlagRow { when: [IS, NOT, ANY, ANY, ANY, ANY, ANY, ANY, ANY, ANY], out: false },
+    FlagRow { when: [IS, IS, NOT, ANY, ANY, ANY, ANY, ANY, ANY, ANY], out: false },
+    FlagRow { when: [IS, IS, IS, NOT, ANY, ANY, ANY, ANY, ANY, ANY], out: false },
+    FlagRow { when: [IS, IS, IS, IS, IS, ANY, ANY, ANY, ANY, ANY], out: false },
+    FlagRow { when: [IS, IS, IS, IS, NOT, IS, ANY, ANY, ANY, ANY], out: false },
+    FlagRow { when: [IS, IS, IS, IS, NOT, NOT, IS, ANY, ANY, ANY], out: false },
+    FlagRow { when: [IS, IS, IS, IS, NOT, NOT, NOT, NOT, ANY, ANY], out: false },
+    FlagRow { when: [IS, IS, IS, IS, NOT, NOT, NOT, IS, NOT, ANY], out: false },
+    FlagRow { when: [IS, IS, IS, IS, NOT, NOT, NOT, IS, IS, NOT], out: false },
+];
+pub(crate) type StandaloneSubsumeColdPolicy = FlagRowPolicy<'static, bool, 10>;
+pub(crate) const DEFAULT_STANDALONE_SUBSUME_COLD_POLICY: StandaloneSubsumeColdPolicy =
+    FlagRowPolicy { rules: STANDALONE_STREAM_SUBSUMPTION_TABLE };
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StandaloneSubsumeHotInput {
+    pub is_group_start: bool,
+    pub same_conn: bool,
+    pub slot_differs: bool,
+    pub stream_differs: bool,
+    pub active_overview: bool,
+    pub active_has_atlas: bool,
+    pub active_display_id: u32,
+    pub active_requested_count: usize,
+    pub active_focused_window_id: u32,
+    pub member_overlap: bool,
+}
+fn chip_classify_standalone_subsume(
+    _cold: &StandaloneSubsumeColdPolicy,
+    hot: StandaloneSubsumeHotInput,
+) -> Result<Tagged<[bool; 10], ()>, String> {
+    Ok(Tagged {
+        value: [
+            hot.is_group_start,
+            hot.same_conn,
+            hot.slot_differs,
+            hot.stream_differs,
+            hot.active_overview,
+            hot.active_has_atlas,
+            hot.active_display_id != 0,
+            hot.active_requested_count == 1,
+            hot.active_focused_window_id > 0,
+            hot.member_overlap,
+        ],
+        payload: (),
+    })
+}
+#[compile_chips(typed)]
+pub(crate) fn standalone_subsume_chips(
+) -> impl CompositeChip<StandaloneSubsumeColdPolicy, StandaloneSubsumeHotInput, Tagged<bool, ()>> {
+    const { assert!(std::mem::size_of::<StandaloneSubsumeHotInput>() <= 128) };
+    const { assert!(std::mem::size_of::<Tagged<[bool; 10], ()>>() <= 64) };
+    const { assert!(std::mem::size_of::<Tagged<bool, ()>>() <= 64) };
+    StaticChain::bind_chips(
+        "media.stream_start.standalone_subsume",
+        "subsume_request",
+        "subsume_verdict",
+        [
+            Chip::new("classify_standalone_subsume", "subsume_request", "subsume_facts", Effect::Pure, chip_classify_standalone_subsume),
+            Chip::new("decide_standalone_subsume", "subsume_facts", "subsume_verdict", Effect::Pure, decide_flag_row::<StandaloneSubsumeColdPolicy, (), 10>),
+        ],
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum StageFallbackAction {
+    UseStaged,
+    CaptureAtlasLiveBounds,
+    CaptureDirectWindowLiveBounds,
+    RejectUnavailable,
+}
+// (stage_ok, has_live_bounds, has_atlas_plan, has_window_target, window_capture_available) -> action
+// @table:decisions object=DesktopStage module=media_chips
+pub(crate) const STAGE_PLACEMENT_FALLBACK_TABLE: &[FlagRow<StageFallbackAction, 5>] = &[
+    FlagRow { when: [IS, ANY, ANY, ANY, ANY], out: StageFallbackAction::UseStaged },
+    FlagRow { when: [NOT, IS, IS, ANY, ANY], out: StageFallbackAction::CaptureAtlasLiveBounds },
+    FlagRow { when: [NOT, IS, NOT, IS, IS], out: StageFallbackAction::CaptureDirectWindowLiveBounds },
+    FlagRow { when: [NOT, IS, NOT, IS, NOT], out: StageFallbackAction::RejectUnavailable },
+    FlagRow { when: [NOT, IS, NOT, NOT, ANY], out: StageFallbackAction::RejectUnavailable },
+    FlagRow { when: [NOT, NOT, ANY, ANY, ANY], out: StageFallbackAction::RejectUnavailable },
+];
+pub(crate) type StageFallbackColdPolicy = FlagRowPolicy<'static, StageFallbackAction, 5>;
+pub(crate) const DEFAULT_STAGE_FALLBACK_COLD_POLICY: StageFallbackColdPolicy =
+    FlagRowPolicy { rules: STAGE_PLACEMENT_FALLBACK_TABLE };
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StageFallbackHotInput {
+    pub stage_ok: bool,
+    pub has_live_bounds: bool,
+    pub has_atlas_plan: bool,
+    pub target_pid: i32,
+    pub target_window_id: u32,
+    pub window_capture_available: bool,
+}
+fn chip_classify_stage_fallback(
+    _cold: &StageFallbackColdPolicy,
+    hot: StageFallbackHotInput,
+) -> Result<Tagged<[bool; 5], ()>, String> {
+    Ok(Tagged {
+        value: [
+            hot.stage_ok,
+            hot.has_live_bounds,
+            hot.has_atlas_plan,
+            hot.target_pid > 0 && hot.target_window_id > 0,
+            hot.window_capture_available,
+        ],
+        payload: (),
+    })
+}
+#[compile_chips(typed)]
+pub(crate) fn stage_fallback_chips(
+) -> impl CompositeChip<StageFallbackColdPolicy, StageFallbackHotInput, Tagged<StageFallbackAction, ()>> {
+    const { assert!(std::mem::size_of::<StageFallbackHotInput>() <= 128) };
+    const { assert!(std::mem::size_of::<Tagged<[bool; 5], ()>>() <= 64) };
+    const { assert!(std::mem::size_of::<Tagged<StageFallbackAction, ()>>() <= 64) };
+    StaticChain::bind_chips(
+        "media.stream_start.stage_fallback",
+        "fallback_request",
+        "fallback_action",
+        [
+            Chip::new("classify_stage_fallback", "fallback_request", "fallback_facts", Effect::Pure, chip_classify_stage_fallback),
+            Chip::new("decide_stage_fallback", "fallback_facts", "fallback_action", Effect::Pure, decide_flag_row::<StageFallbackColdPolicy, (), 5>),
+        ],
+    )
+}
+
+/// Wave 1 circuits, kept apart from `inspect_all_media_chips()` until the ontology graph
+/// count is folded in by the ontology owner.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn inspect_wave1_media_chips() -> [Inspection; 8] {
+    [
+        demand_aggregate_chips::<'static>().inspect(),
+        subscriber_tally_chips().inspect(),
+        focus_cohort_chips::<'static>().inspect(),
+        subscriber_demand_chips().inspect(),
+        focus_claim_chips().inspect(),
+        virtual_admission_chips().inspect(),
+        standalone_subsume_chips().inspect(),
+        stage_fallback_chips().inspect(),
+    ]
+}
 pub fn inspect_all_media_chips() -> [Inspection; 11] {
     [
         candidate_preflight_chips().inspect(),
@@ -1098,6 +1715,161 @@ mod tests {
         assert_eq!(
             clipboard_paste_target_chips().run(&ClipboardPasteColdPolicy { rules: STRICT_ACTIVE_STREAM_ONLY_RULES }, paste_hot).unwrap(),
             PasteRouteOutcome::Rejected(PasteRouteAction::RejectStreamNotActive)
+        );
+    }
+
+    #[test]
+    fn wave1_circuits_expose_eight_multi_step_graphs() {
+        let graphs = inspect_wave1_media_chips();
+        assert_eq!(graphs.len(), 8);
+        for insp in &graphs {
+            assert!(insp.graph.nodes.len() >= 2, "{} must not be a 1-chip shell", insp.graph.id);
+        }
+        let ids: Vec<&str> = graphs.iter().map(|i| i.graph.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "media.encoder_pool.demand_aggregate",
+                "media.encoder_pool.subscriber_tally",
+                "media.encoder_pool.focus_cohort",
+                "media.encoder_pool.subscriber_demand",
+                "media.stream_start.focus_claim",
+                "media.stream_start.virtual_admission",
+                "media.stream_start.standalone_subsume",
+                "media.stream_start.stage_fallback",
+            ]
+        );
+    }
+
+    #[test]
+    fn wave1_cold_table_overrides_change_observable_decisions() {
+        // 1. Demand aggregation: flip GOP fold from Min to Max
+        let d1 = EncodingDemand { bitrate_bps: 10_000_000, fps: 60, gop: 2, shows_cursor: true, game_mode: false };
+        let d2 = EncodingDemand { bitrate_bps: 4_000_000, fps: 30, gop: 8, shows_cursor: false, game_mode: true };
+        let demands = [d1, d2];
+        assert_eq!(demand_aggregate_chips().run(&DEFAULT_DEMAND_AGGREGATE_COLD_POLICY, &demands).unwrap().unwrap().gop, 2);
+        static MAX_GOP_RULES: &[LaneFoldRule] = &[
+            LaneFoldRule { lane: 0, fold: LaneFold::Max },
+            LaneFoldRule { lane: 1, fold: LaneFold::Max },
+            LaneFoldRule { lane: 2, fold: LaneFold::Max },
+            LaneFoldRule { lane: 3, fold: LaneFold::Max },
+            LaneFoldRule { lane: 4, fold: LaneFold::Max },
+        ];
+        assert_eq!(
+            demand_aggregate_chips().run(&DemandAggregateColdPolicy { rules: MAX_GOP_RULES }, &demands).unwrap().unwrap().gop,
+            8
+        );
+
+        // 2. Subscriber tally: flip paused subscriber row to count as active constrained
+        let paused_sub = SubscriberTallyHotInput {
+            video_paused: true,
+            is_focused: true,
+            network_tier: SubscriberNetworkTier::LanDirect,
+            quality_lane: EncoderQualityLane::Sharp,
+        };
+        assert_eq!(subscriber_tally_chips().run(&DEFAULT_SUBSCRIBER_TALLY_COLD_POLICY, paused_sub).unwrap().value.lanes, [0, 0, 0, 0]);
+        static COUNT_PAUSED_CONSTRAINED: &[FlagRow<CohortTally, 4>] = &[
+            FlagRow { when: [IS, ANY, ANY, ANY], out: CohortTally { lanes: [0, 0, 0, 1] } },
+        ];
+        assert_eq!(
+            subscriber_tally_chips().run(&FlagRowPolicy { rules: COUNT_PAUSED_CONSTRAINED }, paused_sub).unwrap().value.lanes,
+            [0, 0, 0, 1]
+        );
+
+        // 3. Focus cohort: flip active-LAN priority to constrained cohort
+        let tallies = [CohortTally { lanes: [1, 1, 1, 0] }, CohortTally { lanes: [0, 0, 0, 1] }];
+        assert!(!focus_cohort_chips().run(&DEFAULT_FOCUS_COHORT_COLD_POLICY, &tallies).unwrap().path_constrained);
+        static CONSTRAINED_WINS_RULES: &[FlagRow<CohortPlan, 3>] = &[
+            FlagRow { when: [IS, IS, ANY], out: CohortPlan { lan_filter: NOT, focus_filter: IS, protect_lane: None, path_constrained: true } },
+        ];
+        let alt_cohort = FocusCohortColdPolicy { rules: CONSTRAINED_WINS_RULES, ..DEFAULT_FOCUS_COHORT_COLD_POLICY };
+        assert!(focus_cohort_chips().run(&alt_cohort, &tallies).unwrap().path_constrained);
+
+        // 4. Subscriber demand: flip paused row from PausedFloor to excluded
+        let demand_hot = SubscriberDemandHotInput {
+            demand: d1,
+            lan_filter: IS,
+            focus_filter: IS,
+            video_paused: true,
+            is_focused: false,
+            network_tier: SubscriberNetworkTier::LanDirect,
+            quality_lane: EncoderQualityLane::Sharp,
+        };
+        assert!(subscriber_demand_chips().run(&DEFAULT_SUBSCRIBER_DEMAND_COLD_POLICY, demand_hot).unwrap().is_some());
+        static DROP_PAUSED_RULES: &[FlagRow<SubscriberDemandPlan, 3>] = &[
+            FlagRow { when: [IS, ANY, ANY], out: SubscriberDemandPlan { include: false, shape: DemandShape::PausedFloor } },
+        ];
+        let alt_demand = SubscriberDemandColdPolicy { rules: DROP_PAUSED_RULES, ..DEFAULT_SUBSCRIBER_DEMAND_COLD_POLICY };
+        assert!(subscriber_demand_chips().run(&alt_demand, demand_hot).unwrap().is_none());
+
+        // 5. Focus claim: flip candidate stream row to claim subscriber focus
+        let focus_hot = FocusClaimHotInput {
+            candidate: true,
+            overview: false,
+            has_other_focused_slot: false,
+            host_focus_enabled: true,
+            target_pid: 10,
+            target_window_id: 20,
+        };
+        assert!(!focus_claim_chips().run(&DEFAULT_FOCUS_CLAIM_COLD_POLICY, focus_hot).unwrap().value.claim_subscriber_focus);
+        static CLAIM_CANDIDATE_RULES: &[FlagRow<FocusClaimPlan, 5>] = &[
+            FlagRow { when: [IS, ANY, ANY, ANY, ANY], out: FocusClaimPlan { claim_subscriber_focus: true, focus_host_window: false } },
+        ];
+        assert!(focus_claim_chips().run(&FlagRowPolicy { rules: CLAIM_CANDIDATE_RULES }, focus_hot).unwrap().value.claim_subscriber_focus);
+
+        // 6. Virtual admission: flip pure virtual display row to rejection
+        let virt_hot = VirtualAdmissionHotInput {
+            source: Some(CaptureSource::VirtualDisplay(1280, 800)),
+            selected_count: 0,
+            first_selected: None,
+        };
+        assert_eq!(virtual_admission_chips().run(&DEFAULT_VIRTUAL_ADMISSION_COLD_POLICY, virt_hot).unwrap(), Ok(None));
+        static REJECT_PURE_VIRTUAL: &[FlagRow<VirtualAdmissionPlan, 4>] = &[
+            FlagRow { when: [IS, IS, IS, ANY], out: VirtualAdmissionPlan::Reject("blocked") },
+        ];
+        assert_eq!(
+            virtual_admission_chips().run(&FlagRowPolicy { rules: REJECT_PURE_VIRTUAL }, virt_hot).unwrap(),
+            Err("blocked")
+        );
+
+        // 7. Standalone subsume: flip matching group start row to false
+        let sub_hot = StandaloneSubsumeHotInput {
+            is_group_start: true,
+            same_conn: true,
+            slot_differs: true,
+            stream_differs: true,
+            active_overview: false,
+            active_has_atlas: false,
+            active_display_id: 0,
+            active_requested_count: 1,
+            active_focused_window_id: 7,
+            member_overlap: true,
+        };
+        assert!(standalone_subsume_chips().run(&DEFAULT_STANDALONE_SUBSUME_COLD_POLICY, sub_hot).unwrap().value);
+        static NEVER_SUBSUME_RULES: &[FlagRow<bool, 10>] = &[
+            FlagRow { when: [IS, IS, IS, IS, NOT, NOT, NOT, IS, IS, IS], out: false },
+        ];
+        assert!(!standalone_subsume_chips().run(&FlagRowPolicy { rules: NEVER_SUBSUME_RULES }, sub_hot).unwrap().value);
+
+        // 8. Stage fallback: flip atlas live-bounds fallback row to RejectUnavailable
+        let fb_hot = StageFallbackHotInput {
+            stage_ok: false,
+            has_live_bounds: true,
+            has_atlas_plan: true,
+            target_pid: 10,
+            target_window_id: 20,
+            window_capture_available: true,
+        };
+        assert_eq!(
+            stage_fallback_chips().run(&DEFAULT_STAGE_FALLBACK_COLD_POLICY, fb_hot).unwrap().value,
+            StageFallbackAction::CaptureAtlasLiveBounds
+        );
+        static NO_ATLAS_FALLBACK_RULES: &[FlagRow<StageFallbackAction, 5>] = &[
+            FlagRow { when: [NOT, IS, IS, ANY, ANY], out: StageFallbackAction::RejectUnavailable },
+        ];
+        assert_eq!(
+            stage_fallback_chips().run(&FlagRowPolicy { rules: NO_ATLAS_FALLBACK_RULES }, fb_hot).unwrap().value,
+            StageFallbackAction::RejectUnavailable
         );
     }
 }
