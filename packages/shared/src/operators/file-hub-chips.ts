@@ -1,5 +1,5 @@
 import { bindTypedChips, chip, type CompositeChip } from '../fsm/chips.js';
-import { decideRow } from '../fsm/table-engine.js';
+import { l0TableDecide } from './l0-primitives.js';
 import type { RelayDirectoryDevice } from '../connection/relay-directory.js';
 
 export const FILE_HUB_T2S_DIR_NAME = 'zterm-hub';
@@ -147,13 +147,14 @@ export const FILE_HUB_BEST_ROUTE_CHIP: CompositeChip<
     'route_decision',
     'Pure',
     (table: readonly FileHubBestRouteRow[], facts: FileHubBestRouteInput): FileHubSelectedRoute =>
-      decideRow(
+      l0TableDecide(
         table,
-        (row) =>
-          (row.preference === undefined || row.preference === facts.preference) &&
-          (row.targetScope === undefined || row.targetScope === facts.targetScope) &&
-          (row.t2sAvailable === undefined || row.t2sAvailable === facts.t2sAvailable) &&
-          (row.directPath === undefined || row.directPath === facts.directPath),
+        {
+          preference: facts.preference,
+          targetScope: facts.targetScope,
+          t2sAvailable: facts.t2sAvailable,
+          directPath: facts.directPath,
+        },
         'ordered',
       ).route,
   ),
@@ -349,13 +350,14 @@ export const FILE_HUB_STORAGE_SELECTION_CHIP: CompositeChip<
     'storage_selection',
     'Pure',
     (table: readonly FileHubStorageSelectionRow[], facts: FileHubStorageSelectionInput): FileHubStorageSelectionKind =>
-      decideRow(
+      l0TableDecide(
         table,
-        (row) =>
-          (row.hasExplicitMountOverride === undefined || row.hasExplicitMountOverride === facts.hasExplicitMountOverride) &&
-          (row.hasAccountDefaultDevice === undefined || row.hasAccountDefaultDevice === facts.hasAccountDefaultDevice) &&
-          (row.hasRegisteredStorageDevice === undefined || row.hasRegisteredStorageDevice === facts.hasRegisteredStorageDevice) &&
-          (row.hasLocalMountHint === undefined || row.hasLocalMountHint === facts.hasLocalMountHint),
+        {
+          hasExplicitMountOverride: facts.hasExplicitMountOverride,
+          hasAccountDefaultDevice: facts.hasAccountDefaultDevice,
+          hasRegisteredStorageDevice: facts.hasRegisteredStorageDevice,
+          hasLocalMountHint: facts.hasLocalMountHint,
+        },
         'ordered',
       ).selection,
   ),

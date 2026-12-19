@@ -5,12 +5,12 @@
  */
 
 import {
-  decideRow,
   evaluateEnabledOpsTable,
   evaluateFsmTable,
   type FsmEnabledOpRow,
   type FsmTransitionRow,
 } from './table-engine.js';
+import { l0TableDecide } from '../operators/l0-primitives.js';
 
 export const APP_UPDATE_PERIODIC_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 
@@ -60,15 +60,13 @@ export function decideAppUpdateDeliveryAction(
   facts: AppUpdateDeliveryFacts,
   table: readonly AppUpdateDeliveryPolicyRow[] = APP_UPDATE_GLOBAL_DELIVERY_POLICY_TABLE,
 ): AppUpdateDeliveryAction {
-  return decideRow(
-    table,
-    (row) =>
-      row.trigger === facts.trigger
-      && (row.suppressed === undefined || row.suppressed === facts.suppressed)
-      && (row.hasStagedReadyPackage === undefined || row.hasStagedReadyPackage === facts.hasStagedReadyPackage)
-      && (row.updateAvailable === undefined || row.updateAvailable === facts.updateAvailable)
-      && (row.alreadyDownloading === undefined || row.alreadyDownloading === facts.alreadyDownloading),
-  ).action;
+  return l0TableDecide(table, {
+    trigger: facts.trigger,
+    suppressed: facts.suppressed,
+    hasStagedReadyPackage: facts.hasStagedReadyPackage,
+    updateAvailable: facts.updateAvailable,
+    alreadyDownloading: facts.alreadyDownloading,
+  }).action;
 }
 
 export type AppUpdateDownloadCompletionAction =
@@ -90,7 +88,7 @@ export function decideAppUpdateDownloadCompletionAction(
   initiatedSilently: boolean,
   table: readonly AppUpdateDownloadCompletionPolicyRow[] = APP_UPDATE_DOWNLOAD_COMPLETION_POLICY_TABLE,
 ): AppUpdateDownloadCompletionAction {
-  return decideRow(table, (row) => row.initiatedSilently === initiatedSilently).action;
+  return l0TableDecide(table, { initiatedSilently }).action;
 }
 
 export type AppUpdateOtaState =

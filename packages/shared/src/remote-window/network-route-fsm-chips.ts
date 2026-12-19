@@ -1,5 +1,4 @@
 import { bindTypedChips, chip, type CompositeChip } from '../fsm/chips';
-import { decideRow } from '../fsm/table-engine';
 import { l0TableDecide } from '../operators/l0-primitives';
 import type {
   NetworkRouteEvent,
@@ -129,18 +128,11 @@ export const NETWORK_ROUTE_ICE_POLICY_CHIPS: CompositeChip<
       'network_route_ice_policy_projection',
       'Pure',
       (table, facts) => {
-        const row = decideRow(table,
-          (candidate) =>
-            candidate.isAutoPolicy === facts.isAutoPolicy
-            && (
-              candidate.isUserRelayOnly === undefined
-              || candidate.isUserRelayOnly === facts.isUserRelayOnly
-            )
-            && (
-              candidate.isFallbackRelayState === undefined
-              || candidate.isFallbackRelayState === facts.isFallbackRelayState
-            ),
-        );
+        const row = l0TableDecide(table, {
+          isAutoPolicy: facts.isAutoPolicy,
+          isUserRelayOnly: facts.isUserRelayOnly,
+          isFallbackRelayState: facts.isFallbackRelayState,
+        });
         return {
           mode: row.mode,
           iceTransportPolicy: row.iceTransportPolicy,
@@ -239,18 +231,11 @@ export const NETWORK_ROUTE_PATH_LABEL_CLASSIFY_CHIPS: CompositeChip<
       'classified_network_path_kind',
       'Pure',
       (table, facts) =>
-        decideRow(table,
-          (row) =>
-            row.hasRelayToken === facts.hasRelayToken
-            && (
-              row.hasTailscaleToken === undefined
-              || row.hasTailscaleToken === facts.hasTailscaleToken
-            )
-            && (
-              row.hasLanToken === undefined
-              || row.hasLanToken === facts.hasLanToken
-            ),
-        ).kind,
+        l0TableDecide(table, {
+          hasRelayToken: facts.hasRelayToken,
+          hasTailscaleToken: facts.hasTailscaleToken,
+          hasLanToken: facts.hasLanToken,
+        }).kind,
     ),
   ],
 );
@@ -368,15 +353,10 @@ export const NETWORK_ROUTE_TRANSITION_PLAN_CHIPS: CompositeChip<
       'network_route_transition_result',
       'Pure',
       (ctx, facts) => {
-        const row = decideRow(
-          ctx.table,
-          (candidate) =>
-            candidate.accepted === facts.accepted
-            && (
-              candidate.isRelayTransport === undefined
-              || candidate.isRelayTransport === (facts.iceTransportPolicy === 'relay')
-            ),
-        );
+        const row = l0TableDecide(ctx.table, {
+          accepted: facts.accepted,
+          isRelayTransport: facts.iceTransportPolicy === 'relay',
+        });
         if (row.mode === 'refused-transition') {
           return {
             ok: false,

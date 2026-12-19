@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { decideRow } from '../fsm/table-engine';
+import { l0TableDecide } from '../operators/l0-primitives';
 import type { SplitTreeDirection, SplitTreeNode } from '../workspace/split-tree-workspace';
 import { PANE_TREE_LAYOUT, type PaneProfile } from './pane-profile';
 import type { PaneSlotDefinition } from './pane-stage';
@@ -15,13 +15,13 @@ type ScrollableTileClipMode = 'reorder' | 'offscreen' | 'partial' | 'visible';
 
 // @table:decisions object=PreviewRailGesture module=zterm_shared
 const SCROLLABLE_TILE_CLIP_RULES: ReadonlyArray<{
-  readonly reordering: boolean | null;
-  readonly fullyOutside: boolean | null;
-  readonly partiallyClipped: boolean | null;
+  readonly reordering: boolean | undefined;
+  readonly fullyOutside: boolean | undefined;
+  readonly partiallyClipped: boolean | undefined;
   readonly mode: ScrollableTileClipMode;
 }> = [
-  { reordering: true, fullyOutside: null, partiallyClipped: null, mode: 'reorder' },
-  { reordering: false, fullyOutside: true, partiallyClipped: null, mode: 'offscreen' },
+  { reordering: true, fullyOutside: undefined, partiallyClipped: undefined, mode: 'reorder' },
+  { reordering: false, fullyOutside: true, partiallyClipped: undefined, mode: 'offscreen' },
   { reordering: false, fullyOutside: false, partiallyClipped: true, mode: 'partial' },
   { reordering: false, fullyOutside: false, partiallyClipped: false, mode: 'visible' },
 ];
@@ -724,12 +724,11 @@ export function PaneTreeStage<TTabId extends string>({
     const isReorderingThis = reorderState?.fromId === slotId;
     const fullyOutside = clipLeft + clipRight >= rect.width || clipTop + clipBottom >= rect.height;
     const partiallyClipped = clipLeft > 0 || clipRight > 0 || clipTop > 0 || clipBottom > 0;
-    const { mode } = decideRow(
-      SCROLLABLE_TILE_CLIP_RULES,
-      (row) => (row.reordering === null || row.reordering === isReorderingThis)
-        && (row.fullyOutside === null || row.fullyOutside === fullyOutside)
-        && (row.partiallyClipped === null || row.partiallyClipped === partiallyClipped),
-    );
+    const { mode } = l0TableDecide(SCROLLABLE_TILE_CLIP_RULES, {
+      reordering: isReorderingThis,
+      fullyOutside,
+      partiallyClipped,
+    });
     if (mode === 'reorder') {
       return { pos, clipStyle: {} };
     }

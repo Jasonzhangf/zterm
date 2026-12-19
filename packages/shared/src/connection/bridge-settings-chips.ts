@@ -1,5 +1,5 @@
 import { bindTypedChips, chip, type CompositeChip } from '../fsm/chips';
-import { decideRow } from '../fsm/table-engine';
+import { l0TableDecide } from '../operators/l0-primitives';
 
 // ---------------------------------------------------------------------------
 // 1. Bridge Server Name Normalization Policy
@@ -144,21 +144,12 @@ export const BRIDGE_SERVER_NAME_NORMALIZE_CHIPS: CompositeChip<
       'bridge_server_name_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasStableDaemonName === facts.hasStableDaemonName
-            && candidate.hasExplicitName === facts.hasExplicitName
-            && (
-              candidate.isExplicitEndpointLike === undefined
-              || candidate.isExplicitEndpointLike
-                === facts.isExplicitEndpointLike
-            )
-            && (
-              candidate.hasTargetHost === undefined
-              || candidate.hasTargetHost === facts.hasTargetHost
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasStableDaemonName: facts.hasStableDaemonName,
+          hasExplicitName: facts.hasExplicitName,
+          isExplicitEndpointLike: facts.isExplicitEndpointLike,
+          hasTargetHost: facts.hasTargetHost,
+        });
         const normalizedName =
           row.source === 'stable-daemon-name'
             ? facts.stableDaemonName
@@ -292,13 +283,11 @@ export const BRIDGE_SERVER_CANONICAL_SCORE_CHIPS: CompositeChip<
       'bridge_server_canonical_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasRelayDeviceId === facts.hasRelayDeviceId
-            && candidate.hostIdMatchesDeviceId === facts.hostIdMatchesDeviceId
-            && candidate.nameMatchesDeviceName === facts.nameMatchesDeviceName,
-        );
+        const row = l0TableDecide(table, {
+          hasRelayDeviceId: facts.hasRelayDeviceId,
+          hostIdMatchesDeviceId: facts.hostIdMatchesDeviceId,
+          nameMatchesDeviceName: facts.nameMatchesDeviceName,
+        });
         return {
           score: row.score,
           shouldStoreCandidate:
@@ -431,15 +420,10 @@ export const BRIDGE_DRAWER_FILTER_MODE_CHIPS: CompositeChip<
       'bridge_drawer_filter_mode_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.isObjectValue === facts.isObjectValue
-            && (
-              candidate.modeToken === undefined
-              || candidate.modeToken === facts.modeToken
-            ),
-        );
+        const row = l0TableDecide(table, {
+          isObjectValue: facts.isObjectValue,
+          modeToken: facts.modeToken,
+        });
         return {
           includeFilter: row.includeFilter,
           resolvedMode: row.resolvedMode,
@@ -612,29 +596,13 @@ export const BRIDGE_DEFAULT_SERVER_RESOLVE_CHIPS: CompositeChip<
       'bridge_default_server_resolve_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasRawDefaultId === facts.hasRawDefaultId
-            && (
-              candidate.hasMatchingAliasId === undefined
-              || candidate.hasMatchingAliasId === facts.hasMatchingAliasId
-            )
-            && (
-              candidate.hasMatchingDirectId === undefined
-              || candidate.hasMatchingDirectId === facts.hasMatchingDirectId
-            )
-            && (
-              candidate.hasUniqueLegacyEndpointMatch === undefined
-              || candidate.hasUniqueLegacyEndpointMatch
-                === facts.hasUniqueLegacyEndpointMatch
-            )
-            && (
-              candidate.hasMatchingActiveEndpointId === undefined
-              || candidate.hasMatchingActiveEndpointId
-                === facts.hasMatchingActiveEndpointId
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasRawDefaultId: facts.hasRawDefaultId,
+          hasMatchingAliasId: facts.hasMatchingAliasId,
+          hasMatchingDirectId: facts.hasMatchingDirectId,
+          hasUniqueLegacyEndpointMatch: facts.hasUniqueLegacyEndpointMatch,
+          hasMatchingActiveEndpointId: facts.hasMatchingActiveEndpointId,
+        });
         const defaultServerId =
           row.source === 'canonical-alias'
             ? facts.aliasServerId || undefined

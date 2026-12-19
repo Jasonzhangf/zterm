@@ -1,4 +1,4 @@
-import { decideRow } from '../fsm/table-engine';
+import { l0TableDecide } from '../operators/l0-primitives';
 
 export const PREVIEW_RAIL_LONG_PRESS_MS = 380;
 export const PREVIEW_RAIL_LONG_PRESS_MOVE_SLOP_PX = 8;
@@ -10,12 +10,12 @@ export type PreviewRailOverscrollEdge = 'start' | 'end' | null;
 
 // @table:decisions object=PreviewRailGesture module=zterm_shared
 const OVERSCROLL_RULES = Object.freeze([
-  { startedAtEdge: false, dominantPrimary: null, atStart: null, atEnd: null, pullingPositive: null, edge: null as PreviewRailOverscrollEdge },
-  { startedAtEdge: true, dominantPrimary: false, atStart: null, atEnd: null, pullingPositive: null, edge: null as PreviewRailOverscrollEdge },
-  { startedAtEdge: true, dominantPrimary: true, atStart: true, atEnd: null, pullingPositive: true, edge: 'start' as PreviewRailOverscrollEdge },
-  { startedAtEdge: true, dominantPrimary: true, atStart: null, atEnd: true, pullingPositive: false, edge: 'end' as PreviewRailOverscrollEdge },
-  { startedAtEdge: true, dominantPrimary: true, atStart: false, atEnd: null, pullingPositive: true, edge: null as PreviewRailOverscrollEdge },
-  { startedAtEdge: true, dominantPrimary: true, atStart: null, atEnd: false, pullingPositive: false, edge: null as PreviewRailOverscrollEdge },
+  { startedAtEdge: false, dominantPrimary: undefined, atStart: undefined, atEnd: undefined, pullingPositive: undefined, edge: null as PreviewRailOverscrollEdge },
+  { startedAtEdge: true, dominantPrimary: false, atStart: undefined, atEnd: undefined, pullingPositive: undefined, edge: null as PreviewRailOverscrollEdge },
+  { startedAtEdge: true, dominantPrimary: true, atStart: true, atEnd: undefined, pullingPositive: true, edge: 'start' as PreviewRailOverscrollEdge },
+  { startedAtEdge: true, dominantPrimary: true, atStart: undefined, atEnd: true, pullingPositive: false, edge: 'end' as PreviewRailOverscrollEdge },
+  { startedAtEdge: true, dominantPrimary: true, atStart: false, atEnd: undefined, pullingPositive: true, edge: null as PreviewRailOverscrollEdge },
+  { startedAtEdge: true, dominantPrimary: true, atStart: undefined, atEnd: false, pullingPositive: false, edge: null as PreviewRailOverscrollEdge },
 ]);
 
 export function resolvePreviewRailOverscroll(facts: {
@@ -34,14 +34,15 @@ export function resolvePreviewRailOverscroll(facts: {
   const absCross = Math.abs(deltaCrossPx);
   const dominantPrimary = absPrimary > PREVIEW_RAIL_OVERSCROLL_DEADZONE_PX && absPrimary >= absCross * 1.6;
   const pullingPositive = deltaPrimaryPx > 0;
-  const { edge } = decideRow(
+  const { edge } = l0TableDecide(
     OVERSCROLL_RULES,
-    (row) =>
-      row.startedAtEdge === startedAtEdge
-      && (row.dominantPrimary === null || row.dominantPrimary === dominantPrimary)
-      && (row.atStart === null || row.atStart === atStart)
-      && (row.atEnd === null || row.atEnd === atEnd)
-      && (row.pullingPositive === null || row.pullingPositive === pullingPositive),
+    {
+      startedAtEdge,
+      dominantPrimary,
+      atStart,
+      atEnd,
+      pullingPositive,
+    },
     'ordered',
   );
   if (!edge) {

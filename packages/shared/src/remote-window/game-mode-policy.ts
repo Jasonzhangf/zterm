@@ -1,5 +1,5 @@
 import { createStorageSchemaTable, createTypedSignalChannel } from '../fsm/storage-schema-table';
-import { decideRow } from '../fsm/table-engine';
+import { l0TableDecide } from '../operators/l0-primitives';
 import type { RemoteWindowInputEventPayload } from '../connection/protocol';
 
 export type RemoteWindowPlayoutPath = 'lan' | 'tailscale' | 'p2p' | 'relay' | 'unknown';
@@ -97,7 +97,7 @@ const GAME_MODE_PROFILE_RULES = Object.freeze([
   },
   {
     gameMode: false,
-    pathKind: null,
+    pathKind: undefined,
     decision: {
       playoutDelaySec: 0.03,
       jitterBufferTargetMs: 30,
@@ -116,10 +116,7 @@ export function resolveGameModePolicy(
   gameMode: boolean,
   pathKind: RemoteWindowPlayoutPath = 'unknown',
 ): GameModePolicyDecision {
-  return decideRow(
-    GAME_MODE_PROFILE_RULES,
-    (row) => row.gameMode === gameMode && (row.pathKind === null || row.pathKind === pathKind),
-  ).decision;
+  return l0TableDecide(GAME_MODE_PROFILE_RULES, { gameMode, pathKind }).decision;
 }
 
 export interface GameModeCapturePolicy {
@@ -149,7 +146,7 @@ const GAME_MODE_CAPTURE_POLICY_RULES = Object.freeze([
 ]);
 
 export function resolveGameModeCapturePolicy(gameMode: boolean): GameModeCapturePolicy {
-  return decideRow(GAME_MODE_CAPTURE_POLICY_RULES, (row) => row.gameMode === gameMode).policy;
+  return l0TableDecide(GAME_MODE_CAPTURE_POLICY_RULES, { gameMode }).policy;
 }
 
 export function readClientTargetDisplayPixels(): { widthPx: number; heightPx: number } | null {

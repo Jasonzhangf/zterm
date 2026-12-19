@@ -1,5 +1,5 @@
 import { bindTypedChips, chip, type CompositeChip } from '../../fsm/chips';
-import { decideRow } from '../../fsm/table-engine';
+import { l0TableDecide } from '../../operators/l0-primitives';
 import type {
   TraversalResolvedPath,
   TraversalResolvedRelayTransport,
@@ -124,28 +124,13 @@ export const RTC_BACKEND_READY_STATE_CHIPS: CompositeChip<
       'webrtc_ready_state_code',
       'Pure',
       (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.isDisposed === facts.isDisposed
-            && (
-              candidate.isPublishedAndChannelOpen === undefined
-              || candidate.isPublishedAndChannelOpen
-                === facts.isPublishedAndChannelOpen
-            )
-            && (
-              candidate.isChannelClosing === undefined
-              || candidate.isChannelClosing === facts.isChannelClosing
-            )
-            && (
-              candidate.isChannelClosed === undefined
-              || candidate.isChannelClosed === facts.isChannelClosed
-            )
-            && (
-              candidate.isSignalClosing === undefined
-              || candidate.isSignalClosing === facts.isSignalClosing
-            ),
-        ).readyState,
+        l0TableDecide(table, {
+          isDisposed: facts.isDisposed,
+          isPublishedAndChannelOpen: facts.isPublishedAndChannelOpen,
+          isChannelClosing: facts.isChannelClosing,
+          isChannelClosed: facts.isChannelClosed,
+          isSignalClosing: facts.isSignalClosing,
+        }).readyState,
     ),
   ],
 );
@@ -297,23 +282,12 @@ export const RTC_BACKEND_ROUTE_DETECT_CHIPS: CompositeChip<
       'webrtc_route_detect_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasPeerConnection === facts.hasPeerConnection
-            && (
-              candidate.hasNominatedPair === undefined
-              || candidate.hasNominatedPair === facts.hasNominatedPair
-            )
-            && (
-              candidate.usesTurnCandidate === undefined
-              || candidate.usesTurnCandidate === facts.usesTurnCandidate
-            )
-            && (
-              candidate.candidatePathIsRelay === undefined
-              || candidate.candidatePathIsRelay === facts.candidatePathIsRelay
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasPeerConnection: facts.hasPeerConnection,
+          hasNominatedPair: facts.hasNominatedPair,
+          usesTurnCandidate: facts.usesTurnCandidate,
+          candidatePathIsRelay: facts.candidatePathIsRelay,
+        });
         return {
           nextPath: row.promoteToRtcRelay
             ? 'rtc-relay'
@@ -436,10 +410,9 @@ export const RTC_BACKEND_CONN_STATE_CHIPS: CompositeChip<
       'webrtc_connection_state_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) => candidate.stateBucket === facts.stateBucket,
-        );
+        const row = l0TableDecide(table, {
+          stateBucket: facts.stateBucket,
+        });
         return {
           action: row.action,
           closeCode: row.closeCode,
@@ -612,28 +585,13 @@ export const RTC_BACKEND_SIGNAL_FRAME_CHIPS: CompositeChip<
       'webrtc_signal_frame_action',
       'Pure',
       (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.frameKind === facts.frameKind
-            && (
-              candidate.hasPeerConnection === undefined
-              || candidate.hasPeerConnection === facts.hasPeerConnection
-            )
-            && (
-              candidate.isEligibleIceCandidate === undefined
-              || candidate.isEligibleIceCandidate
-                === facts.isEligibleIceCandidate
-            )
-            && (
-              candidate.hasRemoteDescription === undefined
-              || candidate.hasRemoteDescription === facts.hasRemoteDescription
-            )
-            && (
-              candidate.pendingQueueIsFull === undefined
-              || candidate.pendingQueueIsFull === facts.pendingQueueIsFull
-            ),
-        ).action,
+        l0TableDecide(table, {
+          frameKind: facts.frameKind,
+          hasPeerConnection: facts.hasPeerConnection,
+          isEligibleIceCandidate: facts.isEligibleIceCandidate,
+          hasRemoteDescription: facts.hasRemoteDescription,
+          pendingQueueIsFull: facts.pendingQueueIsFull,
+        }).action,
     ),
   ],
 );

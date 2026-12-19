@@ -1,5 +1,6 @@
 import { bindTypedChips, chip, type CompositeChip } from '../fsm/chips';
 import { decideRow } from '../fsm/table-engine';
+import { l0TableDecide } from '../operators/l0-primitives';
 
 // ---------------------------------------------------------------------------
 // 1. Remote Window Smooth-Preference Bitrate Resolution Scale Policy
@@ -266,21 +267,11 @@ export const ABR_AUTO_ROUTE_SWITCH_CHIPS: CompositeChip<
       'abr_auto_route_recommendation',
       'Pure',
       (ctx, facts) => {
-        const row = decideRow(
-          ctx.table,
-          (candidate) =>
-            candidate.eligibleForAutoSwitch === facts.eligibleForAutoSwitch
-            && (
-              candidate.routeDegradedAndConfirmed === undefined
-              || candidate.routeDegradedAndConfirmed
-                === facts.routeDegradedAndConfirmed
-            )
-            && (
-              candidate.relayBeatsCurrentRttThreshold === undefined
-              || candidate.relayBeatsCurrentRttThreshold
-                === facts.relayBeatsCurrentRttThreshold
-            ),
-        );
+        const row = l0TableDecide(ctx.table, {
+          eligibleForAutoSwitch: facts.eligibleForAutoSwitch,
+          routeDegradedAndConfirmed: facts.routeDegradedAndConfirmed,
+          relayBeatsCurrentRttThreshold: facts.relayBeatsCurrentRttThreshold,
+        });
         return {
           switchTo: row.switchTo,
           currentObservedRttMs: facts.currentObservedRttMs,
@@ -483,28 +474,13 @@ export const ABR_LOSS_ATTRIBUTION_CHIPS: CompositeChip<
       'abr_loss_attribution_plan',
       'Pure',
       (ctx, facts) => {
-        const row = decideRow(
-          ctx.table,
-          (candidate) =>
-            candidate.congested === facts.congested
-            && (
-              candidate.hasCeilingEstimate === undefined
-              || candidate.hasCeilingEstimate === facts.hasCeilingEstimate
-            )
-            && (
-              candidate.isBitrateOvershoot === undefined
-              || candidate.isBitrateOvershoot === facts.isBitrateOvershoot
-            )
-            && (
-              candidate.isRouteDegraded === undefined
-              || candidate.isRouteDegraded === facts.isRouteDegraded
-            )
-            && (
-              candidate.isTransientPlaybackStall === undefined
-              || candidate.isTransientPlaybackStall
-                === facts.isTransientPlaybackStall
-            ),
-        );
+        const row = l0TableDecide(ctx.table, {
+          congested: facts.congested,
+          hasCeilingEstimate: facts.hasCeilingEstimate,
+          isBitrateOvershoot: facts.isBitrateOvershoot,
+          isRouteDegraded: facts.isRouteDegraded,
+          isTransientPlaybackStall: facts.isTransientPlaybackStall,
+        });
         return {
           attribution: row.attribution,
           diagnosisTemplate: row.diagnosisTemplate,
@@ -674,31 +650,13 @@ export const ABR_STEP_PHASE_ACTION_CHIPS: CompositeChip<
       'abr_step_phase_action',
       'Pure',
       (ctx, facts) =>
-        decideRow(
-          ctx.table,
-          (candidate) =>
-            candidate.congested === facts.congested
-            && (
-              candidate.congestionStreakConfirmed === undefined
-              || candidate.congestionStreakConfirmed
-                === facts.congestionStreakConfirmed
-            )
-            && (
-              candidate.hasCongestionParameterDrop === undefined
-              || candidate.hasCongestionParameterDrop
-                === facts.hasCongestionParameterDrop
-            )
-            && (
-              candidate.recoveryOrGopCandidate === undefined
-              || candidate.recoveryOrGopCandidate
-                === facts.recoveryOrGopCandidate
-            )
-            && (
-              candidate.recoveryConfirmedOrGopChanged === undefined
-              || candidate.recoveryConfirmedOrGopChanged
-                === facts.recoveryConfirmedOrGopChanged
-            ),
-        ).phaseAction,
+        l0TableDecide(ctx.table, {
+          congested: facts.congested,
+          congestionStreakConfirmed: facts.congestionStreakConfirmed,
+          hasCongestionParameterDrop: facts.hasCongestionParameterDrop,
+          recoveryOrGopCandidate: facts.recoveryOrGopCandidate,
+          recoveryConfirmedOrGopChanged: facts.recoveryConfirmedOrGopChanged,
+        }).phaseAction,
     ),
   ],
 );
