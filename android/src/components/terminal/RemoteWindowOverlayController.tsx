@@ -1404,11 +1404,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       }
     },
     virtualMicActive, virtualMicPending, onToggleVirtualMic, zoomScale: fullscreenViewport.scale,
-    onSelectQualityDirection: next => {
-      setBitrateTier(next); writeRemoteWindowBitrateTier(next);
-      setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(next));
-      commitQualitySettings({ preference: next === 'smooth' ? 'smooth' : 'quality', maxBitrateCapMbps: null, maxFrameRateFps: qualitySettings.maxFrameRateFps });
-    },
+    onSelectQualityDirection: next => { setBitrateTier(next); writeRemoteWindowBitrateTier(next); setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(next)); commitQualitySettings({ preference: next === 'smooth' ? 'smooth' : 'quality', maxBitrateCapMbps: null, maxFrameRateFps: qualitySettings.maxFrameRateFps }); },
     onToggleMore: toggleStreamStatus,
     streamDebugInfo: state.mode === 'fullscreen' ? { frameSize: receiverFrameSize, videoSize: liveDiag && liveDiag.videoWidth > 0 && liveDiag.videoHeight > 0 ? { width: liveDiag.videoWidth, height: liveDiag.videoHeight } : null, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, targetBps: lastAck?.profile.maxBitrateBps ?? null, sample: lastStatsSample } : null,
   } : null;
@@ -1443,6 +1439,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
         transportLabel={formatRemoteWindowRouteLatency(routeLatencyFacts) || (networkQuality?.effectiveType ?? '连接监控')}
         streamStatusText={state.streamStatus === 'streaming' ? '已连接' : silentRetryActive ? '正在自动重连…' : formatRemoteWindowStageLabel(state.streamStatus)}
         sample={state.streamStatus === 'error' && !receiverMediaStream ? null : lastStatsSample} frameSize={receiverFrameSize} targetBitrateBps={lastAck?.profile.maxBitrateBps ?? null}
+        preference={qualitySettings.preference} onPreferenceChange={(next) => commitQualitySettings({ preference: next, maxBitrateCapMbps: qualitySettings.maxBitrateCapMbps, maxFrameRateFps: qualitySettings.maxFrameRateFps })}
+        bitrateTier={bitrateTier} onBitrateTierChange={toolbarProps?.onSelectQualityDirection}
+        networkRouteControls={networkRouteControls} onOpenSettings={() => { setNetworkHudOpen(false); if (!streamStatusOpen) toggleStreamStatus(); }}
         onClose={() => setNetworkHudOpen(false)} /> : null}
       {renderProjection.showFloatingResizeHandles ? (
         <>

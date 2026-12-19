@@ -403,17 +403,13 @@ export function dispatchRemoteWindowStandaloneText(options: {
   const hwFlag = (readRemoteWindowKeyboardMode() === 'hardware' || readRemoteWindowGameMode())
     ? { hardwareKeycode: true as const }
     : {};
+  // Matches buildRemoteWindowTextInputEvents: committed text needs only a single `down` event;
+  // the host ignores `up` for text payloads.
   const seq = sendInput(activeSessionId, {
     streamId,
     targetId,
     ...(idempotencyKey ? { requestId: idempotencyKey } : {}),
     event: { kind: 'key', phase: 'down', key: text, code: '', text, ...hwFlag },
-  });
-  sendInput(activeSessionId, {
-    streamId,
-    targetId,
-    ...(idempotencyKey ? { requestId: `${idempotencyKey}:up` } : {}),
-    event: { kind: 'key', phase: 'up', key: text, code: '', text, ...hwFlag },
   });
   return typeof seq === 'string' && seq.trim() ? seq.trim() : (idempotencyKey || 'sent');
 }

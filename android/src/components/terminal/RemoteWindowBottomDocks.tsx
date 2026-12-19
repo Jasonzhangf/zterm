@@ -956,32 +956,31 @@ export function RemoteWindowBottomDocks({
         .rw-tool-card [data-testid="remote-window-quickbar-row-1"],
         .rw-tool-card [data-testid="remote-window-quickbar-row-2"] {
           display: flex !important;
-          flex-direction: column !important;
-          align-items: stretch !important;
+          flex-direction: row !important;
+          flex-wrap: wrap !important;
+          align-items: center !important;
           gap: 6px !important;
           padding-top: 8px;
           border-top: 1px solid color-mix(in srgb, var(--zterm-panel-border) 65%, transparent);
         }
-        .rw-tool-card [data-testid="remote-window-quickbar-row-1"]::before {
-          content: '键盘与传输';
+        .rw-tool-card [data-testid="remote-window-quickbar-row-1"]::before,
+        .rw-tool-card [data-testid="remote-window-quickbar-row-2"]::before {
+          flex: 0 0 100%;
           font-size: 11px;
           font-weight: 700;
           letter-spacing: 0.02em;
           color: var(--zterm-panel-muted);
         }
+        .rw-tool-card [data-testid="remote-window-quickbar-row-1"]::before {
+          content: '键盘与传输';
+        }
         .rw-tool-card [data-testid="remote-window-quickbar-row-2"]::before {
           content: '组合键与扩展';
-          font-size: 11px;
-          font-weight: 700;
-          letter-spacing: 0.02em;
-          color: var(--zterm-panel-muted);
         }
         .rw-tool-card [data-testid="remote-window-quickbar-fixed-row-1"],
         .rw-tool-card [data-testid="remote-window-quickbar-scroll-row-1"],
         .rw-tool-card [data-testid="remote-window-quickbar-scroll-row-2"] {
-          display: flex !important;
-          flex-wrap: wrap !important;
-          gap: 6px !important;
+          display: contents !important;
           padding-right: 0 !important;
           border-right: 0 !important;
         }
@@ -1198,13 +1197,11 @@ export function RemoteWindowBottomDocks({
                   >
                     中转站{stagedHubItems.length > 0 ? `(${stagedHubItems.length})` : ''}
                   </button>
-                  {!workspace ? (
-                    <button type="button" aria-label="更多远程窗口控制" data-testid="remote-window-more-toggle" data-no-drag="true"
-                      aria-expanded={moreOpen} onClick={onToggleMore}
-                      style={{ ...pillBaseStyle, position: 'static', minHeight: 34, height: 34, borderRadius: 9, padding: '0 10px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: 'pointer' }}>
-                      <RemoteWindowIcon name="more" size={14} /> 更多
-                    </button>
-                  ) : null}
+                  <button type="button" aria-label="更多远程窗口控制" data-testid="remote-window-more-toggle" data-no-drag="true"
+                    aria-expanded={moreOpen} onClick={onToggleMore}
+                    style={{ ...pillBaseStyle, position: 'static', minHeight: 34, height: 34, borderRadius: 9, padding: '0 10px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: 'pointer' }}>
+                    <RemoteWindowIcon name="more" size={14} /> 设置
+                  </button>
                   {!inputDockExpanded && quickSlots.length >= 2 ? (
                     <div data-testid="remote-window-quickbar-window-strip" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, width: '100%', paddingTop: 4 }}>
                       <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', flexShrink: 0 }}>窗口</span>

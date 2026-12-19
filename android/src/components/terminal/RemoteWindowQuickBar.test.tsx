@@ -147,20 +147,28 @@ describe('RemoteWindowQuickBar', () => {
     expect(within(row1).getByTestId('remote-window-quickbar-phone-paste')).toBeTruthy();
     expect(within(row1).getByTestId('remote-window-quickbar-image')).toBeTruthy();
     expect(within(row1).getByTestId('remote-window-quickbar-send-file')).toBeTruthy();
-    expect(within(row1).getByRole('button', { name: 'Esc' })).toBeTruthy();
-    expect(within(row1).getByRole('button', { name: 'Bksp' })).toBeTruthy();
-    expect(within(row1).getByRole('button', { name: 'Enter' })).toBeTruthy();
-    expect(within(row1).getByRole('button', { name: 'Tab' })).toBeTruthy();
-    expect(within(row1).getByRole('button', { name: '↑' })).toBeTruthy();
-    expect(within(row1).getByRole('button', { name: '↓' })).toBeTruthy();
-    expect(within(row1).getByRole('button', { name: '←' })).toBeTruthy();
-    expect(within(row1).getByRole('button', { name: '→' })).toBeTruthy();
+    expect(within(row1).getByRole('button', { name: 'Esc' }).textContent).toBe('⎋');
+    expect(within(row1).getByRole('button', { name: 'Bksp' }).textContent).toBe('⌫');
+    expect(within(row1).getByRole('button', { name: 'Enter' }).textContent).toBe('↵');
+    expect(within(row1).getByRole('button', { name: 'Tab' }).textContent).toBe('⇥');
+    expect(within(row1).getByRole('button', { name: 'Space' }).textContent).toBe('␣');
+    const arrowCluster = within(row1).getByTestId('remote-window-arrow-cluster');
+    const arrowUp = within(arrowCluster).getByRole('button', { name: '↑' });
+    const arrowLeft = within(arrowCluster).getByRole('button', { name: '←' });
+    const arrowDown = within(arrowCluster).getByRole('button', { name: '↓' });
+    const arrowRight = within(arrowCluster).getByRole('button', { name: '→' });
+    expect([arrowUp.style.gridColumn, arrowUp.style.gridRow]).toEqual(['2 / 3', '1 / 2']);
+    expect([arrowLeft.style.gridColumn, arrowLeft.style.gridRow]).toEqual(['1 / 2', '2 / 3']);
+    expect([arrowDown.style.gridColumn, arrowDown.style.gridRow]).toEqual(['2 / 3', '2 / 3']);
+    expect([arrowRight.style.gridColumn, arrowRight.style.gridRow]).toEqual(['3 / 4', '2 / 3']);
     expect(within(row2).getByTestId('remote-window-quickbar-file')).toBeTruthy();
     expect(within(row2).getByRole('button', { name: '边栏⌘B' })).toBeTruthy();
     expect(within(row2).getByRole('button', { name: '继续执行' })).toBeTruthy();
     expect(within(row2).getByRole('button', { name: '同意' })).toBeTruthy();
     expect(within(row2).getByRole('button', { name: '批准' })).toBeTruthy();
-    expect(within(row2).getByRole('button', { name: '用中文解释' })).toBeTruthy();
+    const lastPhrase = within(row2).getByRole('button', { name: '用中文解释' });
+    const addShortcutBtn = within(row2).getByTestId('remote-window-quickbar-shortcut-edit');
+    expect(lastPhrase.compareDocumentPosition(addShortcutBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('lifts quickbar bottom dynamically when multi-line input dock grows taller', () => {

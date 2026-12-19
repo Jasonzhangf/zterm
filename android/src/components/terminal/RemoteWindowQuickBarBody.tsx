@@ -40,6 +40,27 @@ export interface RemoteWindowQuickBarBodyProps {
   onStageRelayout?: () => void;
 }
 
+const KEY_SYMBOL_DISPLAY_TABLE: Readonly<Record<string, {
+  readonly display: string;
+  readonly ariaLabel: string;
+  readonly title: string;
+}>> = Object.freeze({
+  'rw-preset-esc': { display: '⎋', ariaLabel: 'Esc', title: 'Esc (⎋)' },
+  'rw-preset-bksp': { display: '⌫', ariaLabel: 'Bksp', title: 'Backspace (⌫)' },
+  'rw-preset-enter': { display: '↵', ariaLabel: 'Enter', title: 'Enter (↵)' },
+  'rw-preset-tab': { display: '⇥', ariaLabel: 'Tab', title: 'Tab (⇥)' },
+  'rw-preset-space': { display: '␣', ariaLabel: 'Space', title: 'Space (␣)' },
+  'rw-preset-cmd-c': { display: '⌘C', ariaLabel: '远端复制', title: '远端复制 (⌘C)' },
+  'rw-preset-cmd-v': { display: '⌘V', ariaLabel: '远端粘贴', title: '远端粘贴 (⌘V)' },
+});
+
+const ARROW_KEY_IDS = new Set([
+  'rw-preset-arrow-up',
+  'rw-preset-arrow-down',
+  'rw-preset-arrow-left',
+  'rw-preset-arrow-right',
+]);
+
 const REMOTE_WINDOW_BUTTON_STYLE = {
   minWidth: 'var(--rw-key-min, 44px)',
   height: 'var(--rw-key-height, 44px)',
@@ -125,19 +146,27 @@ export function RemoteWindowQuickBarBody({
       'rw-preset-bksp',
       'rw-preset-enter',
       'rw-preset-tab',
-      'rw-preset-arrow-up',
-      'rw-preset-arrow-down',
-      'rw-preset-arrow-left',
-      'rw-preset-arrow-right',
       'rw-preset-space',
     ];
-    const items = singleShortcutItems.filter((a) => Boolean(a.builtIn && a.keyInput));
+    const items = singleShortcutItems.filter((a) => Boolean(a.builtIn && a.keyInput && !ARROW_KEY_IDS.has(a.id)));
     return items.slice().sort((left, right) => {
       const li = preferredOrder.indexOf(left.id);
       const ri = preferredOrder.indexOf(right.id);
       return (li === -1 ? 999 : li) - (ri === -1 ? 999 : ri);
     });
   }, [singleShortcutItems]);
+  const streamArrowKeys = useMemo(() => {
+    const map = new Map<string, RemoteWindowShortcutAction>();
+    for (const action of singleShortcutItems) {
+      if (ARROW_KEY_IDS.has(action.id)) map.set(action.id, action);
+    }
+    return map;
+  }, [singleShortcutItems]);
+  const nonArrowSingleShortcutItems = useMemo(
+    () => singleShortcutItems.filter((a) => !ARROW_KEY_IDS.has(a.id)),
+    [singleShortcutItems],
+  );
+  const hasArrowCluster = streamArrowKeys.size > 0;
   const streamPhraseItems = useMemo(
     () => singleShortcutItems.filter((a) => !(a.builtIn && a.keyInput)),
     [singleShortcutItems],
@@ -187,14 +216,18 @@ export function RemoteWindowQuickBarBody({
     onShortcutUse?.(action.id);
   }, [onSendRemoteKeyboardInput, onSendSequence, onShortcutUse]);
 
-  const renderShortcutBtn = (action: RemoteWindowShortcutAction) => {
+  const renderShortcutBtn = (action: RemoteWindowShortcutAction, extraStyle?: Record<string, string | number>) => {
     const isRepeating = repeatingId === action.id;
+    const symbolSpec = KEY_SYMBOL_DISPLAY_TABLE[action.id];
+    const displayLabel = symbolSpec?.display ?? action.label;
+    const ariaLabel = symbolSpec?.ariaLabel ?? (action.label === '远端⌘C' ? '远端复制' : action.label === '远端⌘V' ? '远端粘贴' : action.label);
     return (
       <AmbientButton variant="quickbar"
         key={action.id}
         type="button"
         data-testid={action.builtIn ? undefined : 'remote-window-quickbar-custom-shortcut'}
-        aria-label={action.label === '远端⌘C' ? '远端复制' : action.label === '远端⌘V' ? '远端粘贴' : action.label}
+        aria-label={ariaLabel}
+        title={symbolSpec?.title}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           longPressTriggeredRef.current = false;
@@ -229,6 +262,7 @@ export function RemoteWindowQuickBarBody({
         }}
         style={{
           ...REMOTE_WINDOW_BUTTON_STYLE,
+          ...(extraStyle ?? {}),
           ...(isRepeating
             ? {
               background: 'var(--zterm-settings-warning-soft)',
@@ -238,8 +272,36 @@ export function RemoteWindowQuickBarBody({
             : {}),
         }}
       >
-        {isRepeating ? `⟳ ${action.label}` : action.label}
+        {isRepeating ? `⟳ ${displayLabel}` : displayLabel}
       </AmbientButton>
+    );
+  };
+
+  const renderArrowCluster = () => {
+    if (!hasArrowCluster) return null;
+    const up = streamArrowKeys.get('rw-preset-arrow-up');
+    const left = streamArrowKeys.get('rw-preset-arrow-left');
+    const down = streamArrowKeys.get('rw-preset-arrow-down');
+    const right = streamArrowKeys.get('rw-preset-arrow-right');
+    const cellStyle = { minWidth: 0, width: '100%', padding: 0 };
+    return (
+      <div
+        data-testid="remote-window-arrow-cluster"
+        style={{
+          display: 'inline-grid',
+          gridTemplateColumns: 'repeat(3, 38px)',
+          gridTemplateRows: 'repeat(2, var(--rw-key-height, 34px))',
+          gap: 4,
+          alignItems: 'center',
+          justifyItems: 'stretch',
+          flexShrink: 0,
+        }}
+      >
+        {up ? renderShortcutBtn(up, { ...cellStyle, gridColumn: '2 / 3', gridRow: '1 / 2' }) : null}
+        {left ? renderShortcutBtn(left, { ...cellStyle, gridColumn: '1 / 2', gridRow: '2 / 3' }) : null}
+        {down ? renderShortcutBtn(down, { ...cellStyle, gridColumn: '2 / 3', gridRow: '2 / 3' }) : null}
+        {right ? renderShortcutBtn(right, { ...cellStyle, gridColumn: '3 / 4', gridRow: '2 / 3' }) : null}
+      </div>
     );
   };
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -479,7 +541,7 @@ export function RemoteWindowQuickBarBody({
                     padding: '0 var(--rw-key-inset, 10px)',
                   }}
                 >
-                  键盘
+                  ⌨
                 </AmbientButton>
               ) : null}
             </div>
@@ -487,14 +549,16 @@ export function RemoteWindowQuickBarBody({
               {clipboardButtons}
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-image" aria-label="图片" title="选择图片并粘贴到远程窗口" disabled={!imagePasteSupported} onClick={() => imageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传图</AmbientButton>
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-send-file" aria-label="发文件并定位" title="传输文件到远端下载目录并弹窗定位" disabled={!fileTransferSupported} onClick={() => sendFileRevealInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>发文件(定位)</AmbientButton>
-              {streamSpecialKeyItems.map(renderShortcutBtn)}
+              {streamSpecialKeyItems.map((action) => renderShortcutBtn(action))}
+              {renderArrowCluster()}
             </div>
           </div>
           <div data-testid="remote-window-quickbar-row-2" style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
             <div data-testid="remote-window-quickbar-scroll-row-2" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
-              {streamTopComboItems.map(renderShortcutBtn)}
+              {streamTopComboItems.map((action) => renderShortcutBtn(action))}
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-file" aria-label="文件" title="选择文件传输并粘贴路径" disabled={!fileTransferSupported} onClick={() => fileInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传文件(路径)</AmbientButton>
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-clipboard" aria-label="剪贴板" title="选择图片写入远程剪贴板（不自动粘贴）" disabled={!imagePasteSupported} onClick={() => clipboardImageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>写剪贴板</AmbientButton>
+              {streamPhraseItems.map((action) => renderShortcutBtn(action))}
               <AmbientButton variant="quickbar"
                 type="button"
                 data-testid="remote-window-quickbar-shortcut-edit"
@@ -504,7 +568,6 @@ export function RemoteWindowQuickBarBody({
               >
                 + 快捷键
               </AmbientButton>
-              {streamPhraseItems.map(renderShortcutBtn)}
             </div>
           </div>
         </>
@@ -512,11 +575,12 @@ export function RemoteWindowQuickBarBody({
         <>
           <div data-testid="remote-window-quickbar-row-1" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <div data-testid="remote-window-quickbar-fixed-row-1" style={{ flexShrink: 0, display: 'flex', gap: 5, paddingRight: 6, borderRight: '1px solid var(--zterm-settings-border)' }}>
-              <AmbientButton variant="quickbar" type="button" aria-label={keyboardVisible ? '隐藏键盘' : '显示键盘'} aria-pressed={keyboardVisible} onClick={() => onToggleKeyboard?.()} style={REMOTE_WINDOW_BUTTON_STYLE}>键盘</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" aria-label={keyboardVisible ? '隐藏键盘' : '显示键盘'} aria-pressed={keyboardVisible} onClick={() => onToggleKeyboard?.()} style={REMOTE_WINDOW_BUTTON_STYLE}>⌨</AmbientButton>
               {clipboardButtons}
             </div>
             <div data-testid="remote-window-quickbar-scroll-row-1" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
-              {singleShortcutItems.map(renderShortcutBtn)}
+              {nonArrowSingleShortcutItems.map((action) => renderShortcutBtn(action))}
+              {renderArrowCluster()}
             </div>
             <AmbientButton variant="quickbar" type="button" aria-label="收起串流快捷栏" onClick={() => setCollapsed(true)} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, flexShrink: 0, minWidth: 32, width: 32, padding: 0 }}>−</AmbientButton>
           </div>
@@ -526,7 +590,7 @@ export function RemoteWindowQuickBarBody({
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-file" aria-label="文件" title="选择文件传输并粘贴路径" disabled={!fileTransferSupported} onClick={() => fileInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传文件(路径)</AmbientButton>
             </div>
             <div data-testid="remote-window-quickbar-scroll-row-2" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
-              {comboShortcutItems.map(renderShortcutBtn)}
+              {comboShortcutItems.map((action) => renderShortcutBtn(action))}
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-send-file" aria-label="发文件并定位" title="传输文件到远端下载目录并弹窗定位" disabled={!fileTransferSupported} onClick={() => sendFileRevealInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>发文件</AmbientButton>
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-clipboard" aria-label="剪贴板" title="选择图片写入远程剪贴板（不自动粘贴）" disabled={!imagePasteSupported} onClick={() => clipboardImageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>写剪贴板</AmbientButton>
               <AmbientButton variant="quickbar"

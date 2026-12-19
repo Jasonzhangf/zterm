@@ -13,7 +13,8 @@ mod macos;
 pub use macos::{
     close_app_window, dom_code_to_macos_keycode, ensure_text_input_focused, focus_app_window,
     focus_specific_window, frontmost_app_pid, get_window_bounds, get_window_owner_name,
-    is_hardware_keycode_vm_process_path, is_pid_hardware_keycode_vm, list_visible_app_windows,
+    is_hardware_keycode_vm_process_path, is_pid_hardware_keycode_vm, is_window_already_focused,
+    list_visible_app_windows,
     main_display_bounds, remember_clicked_input_box, resize_app_window, set_window_bounds,
     set_window_bounds_for_window, set_window_minimized, window_at_point, InputCommand,
     InputExecutor,
@@ -31,6 +32,11 @@ pub fn window_at_point(_screen_x: f64, _screen_y: f64) -> Option<(i32, u32)> {
 
 #[cfg(not(target_os = "macos"))]
 pub fn is_pid_hardware_keycode_vm(_pid: i32) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn is_window_already_focused(_pid: i32, _window_id: u32) -> bool {
     false
 }
 

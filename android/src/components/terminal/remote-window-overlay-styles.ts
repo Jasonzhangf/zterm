@@ -213,6 +213,9 @@ export const styles: Record<string, CSSProperties> = {
   bitrateSelect: {
     flex: '0 0 auto',
     minHeight: 36,
+    height: 36,
+    lineHeight: '36px',
+    padding: '0 10px',
     minWidth: 132,
     maxWidth: 196,
     borderRadius: 8,
@@ -708,7 +711,7 @@ export const styles: Record<string, CSSProperties> = {
     top: '100%',
     left: 0,
     right: 0,
-    zIndex: 120,
+    zIndex: 145,
     display: 'grid',
     gap: 3,
     // The portal host caps this to the space below the toolbar so every
@@ -734,7 +737,7 @@ export const styles: Record<string, CSSProperties> = {
     // and transform, while the sheet anchors itself to the toolbar bottom.
     position: 'fixed',
     height: 0,
-    zIndex: 130,
+    zIndex: 145,
   },
   morePanelHeader: {
     display: 'flex',
