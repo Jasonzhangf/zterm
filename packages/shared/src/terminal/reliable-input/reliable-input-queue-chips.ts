@@ -1,5 +1,5 @@
 import { bindTypedChips, chip, type CompositeChip } from '../../fsm/chips';
-import { decideRow } from '../../fsm/table-engine';
+import { l0TableDecide } from '../../operators/l0-primitives';
 
 // ---------------------------------------------------------------------------
 // 1. Reliable Input CLI No-Replay Policy Decision Circuit
@@ -111,15 +111,10 @@ export const RELIABLE_INPUT_CLI_NO_REPLAY_POLICY_CHIPS: CompositeChip<
       'reliable_input_cli_no_replay_decision',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.eventKind === facts.eventKind
-            && (
-              candidate.ackAccepted === undefined
-              || candidate.ackAccepted === facts.ackAccepted
-            ),
-        );
+        const row = l0TableDecide(table, {
+          eventKind: facts.eventKind,
+          ackAccepted: facts.ackAccepted,
+        });
         return {
           decisionKind: row.decisionKind,
           failureStage: row.failureStage,
@@ -239,15 +234,10 @@ export const RELIABLE_INPUT_POLICY_APPLICATION_CHIPS: CompositeChip<
       'reliable_input_policy_application_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.actionKind === facts.actionKind
-            && (
-              candidate.isZeroDelayRetry === undefined
-              || candidate.isZeroDelayRetry === facts.isZeroDelayRetry
-            ),
-        );
+        const row = l0TableDecide(table, {
+          actionKind: facts.actionKind,
+          isZeroDelayRetry: facts.isZeroDelayRetry,
+        });
         return {
           settlementMode: row.settlementMode,
           continuePump: row.continuePump,
@@ -403,29 +393,13 @@ export const RELIABLE_INPUT_PUMP_TRANSPORT_GATE_CHIPS: CompositeChip<
       'reliable_input_pump_transport_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.queueClosed === facts.queueClosed
-            && (
-              candidate.hasActiveItems === undefined
-              || candidate.hasActiveItems === facts.hasActiveItems
-            )
-            && (
-              candidate.transportClosed === undefined
-              || candidate.transportClosed === facts.transportClosed
-            )
-            && (
-              candidate.transportReadyAndAvailable === undefined
-              || candidate.transportReadyAndAvailable
-                === facts.transportReadyAndAvailable
-            )
-            && (
-              candidate.transportBackpressured === undefined
-              || candidate.transportBackpressured
-                === facts.transportBackpressured
-            ),
-        );
+        const row = l0TableDecide(table, {
+          queueClosed: facts.queueClosed,
+          hasActiveItems: facts.hasActiveItems,
+          transportClosed: facts.transportClosed,
+          transportReadyAndAvailable: facts.transportReadyAndAvailable,
+          transportBackpressured: facts.transportBackpressured,
+        });
         return {
           entryAction: row.entryAction,
           postGenAction: row.postGenAction,
@@ -582,27 +556,13 @@ export const RELIABLE_INPUT_ACK_ADMISSION_CHIPS: CompositeChip<
       'reliable_input_ack_admission_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasStringSeq === facts.hasStringSeq
-            && (
-              candidate.sentItemFound === undefined
-              || candidate.sentItemFound === facts.sentItemFound
-            )
-            && (
-              candidate.contextMatched === undefined
-              || candidate.contextMatched === facts.contextMatched
-            )
-            && (
-              candidate.protocolEnvelopeValid === undefined
-              || candidate.protocolEnvelopeValid === facts.protocolEnvelopeValid
-            )
-            && (
-              candidate.acceptedBytesMismatch === undefined
-              || candidate.acceptedBytesMismatch === facts.acceptedBytesMismatch
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasStringSeq: facts.hasStringSeq,
+          sentItemFound: facts.sentItemFound,
+          contextMatched: facts.contextMatched,
+          protocolEnvelopeValid: facts.protocolEnvelopeValid,
+          acceptedBytesMismatch: facts.acceptedBytesMismatch,
+        });
         return {
           ackAction: row.ackAction,
           fixedReason: row.fixedReason,

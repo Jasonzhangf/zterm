@@ -1,4 +1,4 @@
-import { decideRow } from '../fsm/table-engine';
+import { l0TableDecide } from '../operators/l0-primitives';
 
 export type StreamVisibilityDeliveryMode = 'active' | 'preview-visible' | 'background-paused';
 
@@ -13,9 +13,9 @@ export interface StreamVisibilityPolicyDecision {
 const STREAM_VISIBILITY_RULES = Object.freeze([
   {
     appForeground: false,
-    isFocused: null,
-    isVisibleInPreview: null,
-    isAtlas: null,
+    isFocused: undefined,
+    isVisibleInPreview: undefined,
+    isAtlas: undefined,
     decision: {
       deliveryMode: 'background-paused' as const,
       videoPaused: true,
@@ -26,8 +26,8 @@ const STREAM_VISIBILITY_RULES = Object.freeze([
   {
     appForeground: true,
     isFocused: true,
-    isVisibleInPreview: null,
-    isAtlas: null,
+    isVisibleInPreview: undefined,
+    isAtlas: undefined,
     decision: {
       deliveryMode: 'active' as const,
       videoPaused: false,
@@ -38,7 +38,7 @@ const STREAM_VISIBILITY_RULES = Object.freeze([
   {
     appForeground: true,
     isFocused: false,
-    isVisibleInPreview: null,
+    isVisibleInPreview: undefined,
     isAtlas: true,
     decision: {
       deliveryMode: 'active' as const,
@@ -79,12 +79,10 @@ export function resolveStreamVisibilityPolicy(facts: {
   isVisibleInPreview: boolean;
   isAtlas: boolean;
 }): StreamVisibilityPolicyDecision {
-  return decideRow(
-    STREAM_VISIBILITY_RULES,
-    (row) =>
-      row.appForeground === facts.appForeground
-      && (row.isFocused === null || row.isFocused === facts.isFocused)
-      && (row.isVisibleInPreview === null || row.isVisibleInPreview === facts.isVisibleInPreview)
-      && (row.isAtlas === null || row.isAtlas === facts.isAtlas),
-  ).decision;
+  return l0TableDecide(STREAM_VISIBILITY_RULES, {
+    appForeground: facts.appForeground,
+    isFocused: facts.isFocused,
+    isVisibleInPreview: facts.isVisibleInPreview,
+    isAtlas: facts.isAtlas,
+  }).decision;
 }

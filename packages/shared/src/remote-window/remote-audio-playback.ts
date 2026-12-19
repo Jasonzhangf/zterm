@@ -1,5 +1,5 @@
 import { createStorageSchemaTable, createTypedSignalChannel } from '../fsm/storage-schema-table';
-import { decideRow } from '../fsm/table-engine';
+import { l0TableDecide } from '../operators/l0-primitives';
 
 export const AUTO_VIRTUAL_MIC_STORAGE_KEY = 'zterm:auto-virtual-mic:v1';
 export const AUTO_REMOTE_AUDIO_STORAGE_KEY = 'zterm:auto-remote-audio:v1';
@@ -43,13 +43,11 @@ export function resolveRemoteAudioCommand(facts: {
   desiredEnabled: boolean;
   active: boolean;
 }): 'start' | 'stop' | 'none' {
-  return decideRow(
-    REMOTE_AUDIO_COMMAND_RULES,
-    (row) =>
-      row.streaming === facts.streaming
-      && row.desiredEnabled === facts.desiredEnabled
-      && row.active === facts.active,
-  ).command;
+  return l0TableDecide(REMOTE_AUDIO_COMMAND_RULES, {
+    streaming: facts.streaming,
+    desiredEnabled: facts.desiredEnabled,
+    active: facts.active,
+  }).command;
 }
 
 export const readAutoVirtualMicEnabled = (): boolean =>

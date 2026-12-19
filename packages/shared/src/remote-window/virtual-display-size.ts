@@ -1,4 +1,4 @@
-import { decideRow } from '../fsm/table-engine';
+import { l0TableDecide } from '../operators/l0-primitives';
 import { createStorageSchemaTable } from '../fsm/storage-schema-table';
 
 export const VIRTUAL_DISPLAY_SIZE_BOUNDS = {
@@ -18,7 +18,7 @@ export interface VirtualDisplayDimensions {
 
 // @table:decisions object=VirtualDisplaySizeValidation module=virtual-display-size
 const VIRTUAL_DISPLAY_SIZE_RULES = [
-  { evenInRange: false, withinArea: null, error: '虚拟扩展屏宽高必须为偶数且范围为 320–4096' },
+  { evenInRange: false, withinArea: undefined, error: '虚拟扩展屏宽高必须为偶数且范围为 320–4096' },
   { evenInRange: true, withinArea: false, error: '虚拟扩展屏面积不能超过 8388608 像素' },
   { evenInRange: true, withinArea: true, error: null },
 ] as const;
@@ -34,10 +34,10 @@ export function validateVirtualDisplayDimensions(width: number, height: number):
     && width % 2 === 0
     && height % 2 === 0;
   const withinArea = isEvenInRange && width * height <= VIRTUAL_DISPLAY_SIZE_BOUNDS.maxArea;
-  const matched = decideRow(
-    VIRTUAL_DISPLAY_SIZE_RULES,
-    (row) => row.evenInRange === isEvenInRange && (row.withinArea === null || row.withinArea === withinArea),
-  );
+  const matched = l0TableDecide(VIRTUAL_DISPLAY_SIZE_RULES, {
+    evenInRange: isEvenInRange,
+    withinArea,
+  });
   return matched.error;
 }
 

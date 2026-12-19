@@ -343,6 +343,7 @@ describe('terminal mux protocol contract', () => {
 
   it('classifies target, channel, and legacy messages without hidden fallback', () => {
     expect(classifyTerminalMuxClientMessage({ type: 'list-sessions' })).toBe('target');
+    expect(classifyTerminalMuxClientMessage({ type: 'tmux-update-session-ttl' })).toBe('target');
     expect(classifyTerminalMuxClientMessage({ type: 'tmux-kill-session' })).toBe('target');
     expect(classifyTerminalMuxClientMessage({ type: 'remote-window-move-app-to-display-request' })).toBe('target');
     expect(classifyTerminalMuxClientMessage({ type: 'remote-window-stage-relayout-request' })).toBe('target');

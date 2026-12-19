@@ -1,5 +1,5 @@
 import { bindTypedChips, chip, type CompositeChip } from '../fsm/chips.js';
-import { decideRow } from '../fsm/table-engine.js';
+import { l0TableDecide } from './l0-primitives.js';
 
 export type ClipboardEntryKind = 'text' | 'image';
 export type ClipboardFilterMode = 'mixed-chronological' | 'text-only' | 'images-only';
@@ -54,11 +54,12 @@ export const CLIPBOARD_FILTER_CHIP: CompositeChip<
     'clipboard_filter_decision',
     'Pure',
     (table: readonly ClipboardFilterRow[], facts: ClipboardFilterInput): boolean =>
-      decideRow(
+      l0TableDecide(
         table,
-        (row) =>
-          row.filterMode === facts.filterMode &&
-          (row.entryKind === undefined || row.entryKind === facts.entryKind),
+        {
+          filterMode: facts.filterMode,
+          entryKind: facts.entryKind,
+        },
         'ordered',
       ).include,
   ),

@@ -7,6 +7,7 @@
  */
 
 import { decideRow } from '../fsm/table-engine';
+import { l0TableDecide } from '../operators/l0-primitives';
 import {
   ABR_AUTO_ROUTE_SWITCH_CHIPS,
   ABR_AUTO_ROUTE_SWITCH_COLD_SLOT,
@@ -93,7 +94,7 @@ export function resolveRemoteWindowResolutionDimensions(
   const nativeW = Math.max(2, Math.floor(source.width));
   const nativeH = Math.max(2, Math.floor(source.height));
   const alignEven = (v: number) => Math.max(2, Math.floor(v / 2) * 2);
-  return decideRow(RESOLUTION_MODE_RULES, (row) => row.mode === mode).resolve(nativeW, nativeH, alignEven);
+  return l0TableDecide(RESOLUTION_MODE_RULES, { mode }).resolve(nativeW, nativeH, alignEven);
 }
 
 export type RemoteWindowResolutionPreset = 'balanced' | 'sharp' | 'smooth';
@@ -189,10 +190,7 @@ export function decideRemoteWindowProfileApplyAction(
     || prev.maxCaptureWidth !== next.maxCaptureWidth
     || prev.maxCaptureHeight !== next.maxCaptureHeight
     || prev.preference !== next.preference;
-  return decideRow(
-    REMOTE_WINDOW_PROFILE_APPLY_RULES,
-    (rule) => rule.streamShapeChanged === streamShapeChanged,
-  ).action;
+  return l0TableDecide(REMOTE_WINDOW_PROFILE_APPLY_RULES, { streamShapeChanged }).action;
 }
 
 /**

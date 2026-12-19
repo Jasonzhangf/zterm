@@ -1,5 +1,5 @@
 import { bindTypedChips, chip, type CompositeChip } from '../fsm/chips';
-import { decideRow } from '../fsm/table-engine';
+import { l0TableDecide } from '../operators/l0-primitives';
 import type {
   DiagnosticCheckItem,
   DiagnosticCheckStatus,
@@ -168,13 +168,11 @@ export const DIAGNOSTIC_LAYER_STATUS_ROLLUP_CHIPS: CompositeChip<
       'layer_status_summary',
       'Pure',
       (ctx, facts) => {
-        const status = decideRow(
-          ctx.table,
-          (row) =>
-            row.allSkipped === facts.allSkipped
-            && (row.hasFail === undefined || row.hasFail === facts.hasFail)
-            && (row.hasWarn === undefined || row.hasWarn === facts.hasWarn),
-        ).status;
+        const status = l0TableDecide(ctx.table, {
+          allSkipped: facts.allSkipped,
+          hasFail: facts.hasFail,
+          hasWarn: facts.hasWarn,
+        }).status;
         return {
           layer: facts.layer,
           title: ctx.layerTitles[facts.layer],
@@ -290,15 +288,11 @@ export const DIAGNOSTIC_DNS_TARGET_CLASSIFY_CHIPS: CompositeChip<
       'dns_target_execution_plan',
       'Pure',
       (table, facts) => ({
-        mode: decideRow(table,
-          (row) =>
-            row.hasValidHost === facts.hasValidHost
-            && (row.isIpLiteral === undefined || row.isIpLiteral === facts.isIpLiteral)
-            && (
-              row.hasCustomDnsLookup === undefined
-              || row.hasCustomDnsLookup === facts.hasCustomDnsLookup
-            ),
-        ).mode,
+        mode: l0TableDecide(table, {
+          hasValidHost: facts.hasValidHost,
+          isIpLiteral: facts.isIpLiteral,
+          hasCustomDnsLookup: facts.hasCustomDnsLookup,
+        }).mode,
         host: facts.host,
       }),
     ),
@@ -435,22 +429,12 @@ export const DIAGNOSTIC_TOPOLOGY_SUMMARY_CHIPS: CompositeChip<
       'topology_relationship_summary',
       'Pure',
       (table, facts) => {
-        const kind = decideRow(table,
-          (row) =>
-            row.relayAndDirectBothDown === facts.relayAndDirectBothDown
-            && (
-              row.daemonOfflineWithoutDirect === undefined
-              || row.daemonOfflineWithoutDirect === facts.daemonOfflineWithoutDirect
-            )
-            && (
-              row.hasReachableDirect === undefined
-              || row.hasReachableDirect === facts.hasReachableDirect
-            )
-            && (
-              row.hasRtcOrTurnChannel === undefined
-              || row.hasRtcOrTurnChannel === facts.hasRtcOrTurnChannel
-            ),
-        ).kind;
+        const kind = l0TableDecide(table, {
+          relayAndDirectBothDown: facts.relayAndDirectBothDown,
+          daemonOfflineWithoutDirect: facts.daemonOfflineWithoutDirect,
+          hasReachableDirect: facts.hasReachableDirect,
+          hasRtcOrTurnChannel: facts.hasRtcOrTurnChannel,
+        }).kind;
 
         const {
           daemonDisplayName,
@@ -606,18 +590,11 @@ export const DIAGNOSTIC_REPORT_UPLOAD_ROUTE_CHIPS: CompositeChip<
       'diagnostics_upload_strategy',
       'Pure',
       (table, facts) =>
-        decideRow(table,
-          (row) =>
-            row.hasRelayWsCredentials === facts.hasRelayWsCredentials
-            && (
-              row.hasReachableDaemonHttp === undefined
-              || row.hasReachableDaemonHttp === facts.hasReachableDaemonHttp
-            )
-            && (
-              row.hasHttpBaseUrl === undefined
-              || row.hasHttpBaseUrl === facts.hasHttpBaseUrl
-            ),
-        ).strategy,
+        l0TableDecide(table, {
+          hasRelayWsCredentials: facts.hasRelayWsCredentials,
+          hasReachableDaemonHttp: facts.hasReachableDaemonHttp,
+          hasHttpBaseUrl: facts.hasHttpBaseUrl,
+        }).strategy,
     ),
   ],
 );

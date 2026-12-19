@@ -112,6 +112,7 @@ export type BridgeClientMessage =
   | { type: 'schedule-toggle'; payload: { jobId: string; enabled: boolean; idempotencyKey?: string } }
   | { type: 'schedule-run-now'; payload: { jobId: string; idempotencyKey?: string } }
   | { type: 'tmux-create-session'; payload: { sessionName: string; cwd?: string; idempotencyKey?: string } }
+  | { type: 'tmux-update-session-ttl'; payload: { sessionName: string; ttlMs?: number; idempotencyKey?: string } }
   | { type: 'tmux-rename-session'; payload: { sessionName: string; nextSessionName: string; idempotencyKey?: string } }
   | { type: 'tmux-kill-session'; payload: { sessionName: string; idempotencyKey?: string } }
   | { type: 'input'; payload: string | TerminalReliableInputPayload }
@@ -295,6 +296,7 @@ export interface TerminalMuxCapabilities {
 export const TERMINAL_MUX_TARGET_CLIENT_MESSAGE_TYPES = [
   'list-sessions',
   'tmux-create-session',
+  'tmux-update-session-ttl',
   'tmux-rename-session',
   'tmux-kill-session',
   'pending-attachments-query',

@@ -1,4 +1,4 @@
-import { decideRow } from '../fsm/table-engine';
+import { l0TableDecide } from '../operators/l0-primitives';
 
 export interface ThumbnailProjectionFacts {
   readonly hasValidSource: boolean;
@@ -9,11 +9,11 @@ export interface ThumbnailProjectionFacts {
 
 // @table:decisions object=ThumbnailCanvasProjection module=zterm_shared
 const THUMBNAIL_PROJECTION_RULES = Object.freeze([
-  { hasValidSource: false, hasValidContainer: null, slotWithinLayout: null, isAtlas: null, action: 'skip' as const },
-  { hasValidSource: true, hasValidContainer: false, slotWithinLayout: null, isAtlas: null, action: 'skip' as const },
+  { hasValidSource: false, hasValidContainer: undefined, slotWithinLayout: undefined, isAtlas: undefined, action: 'skip' as const },
+  { hasValidSource: true, hasValidContainer: false, slotWithinLayout: undefined, isAtlas: undefined, action: 'skip' as const },
   { hasValidSource: true, hasValidContainer: true, slotWithinLayout: false, isAtlas: true, action: 'skip' as const },
   { hasValidSource: true, hasValidContainer: true, slotWithinLayout: false, isAtlas: false, action: 'draw-contain-cleared' as const },
-  { hasValidSource: true, hasValidContainer: true, slotWithinLayout: true, isAtlas: null, action: 'draw-contain-cleared' as const },
+  { hasValidSource: true, hasValidContainer: true, slotWithinLayout: true, isAtlas: undefined, action: 'draw-contain-cleared' as const },
 ]);
 
 export interface ComputeThumbnailDrawRectParams {
@@ -86,14 +86,12 @@ export function computeThumbnailCanvasDrawRect(
     && slotOffsetX + slotWidth <= layoutWidth + 1
     && slotOffsetY + slotHeight <= layoutHeight + 1;
 
-  const decision = decideRow(
-    THUMBNAIL_PROJECTION_RULES,
-    (row) =>
-      row.hasValidSource === hasValidSource
-      && (row.hasValidContainer === null || row.hasValidContainer === hasValidContainer)
-      && (row.slotWithinLayout === null || row.slotWithinLayout === slotWithinLayout)
-      && (row.isAtlas === null || row.isAtlas === isAtlas),
-  );
+  const decision = l0TableDecide(THUMBNAIL_PROJECTION_RULES, {
+    hasValidSource,
+    hasValidContainer,
+    slotWithinLayout,
+    isAtlas,
+  });
 
   if (decision.action === 'skip') {
     return { action: 'skip' };

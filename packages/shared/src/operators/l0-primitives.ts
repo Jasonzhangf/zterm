@@ -16,7 +16,7 @@ import {
   evaluateFsmTable,
   type FsmTableEvalResult,
   type FsmTransitionRow,
-} from '../fsm/table-engine';
+} from '../fsm/table-engine.js';
 
 // ---------------------------------------------------------------------------
 // l0.table_decide

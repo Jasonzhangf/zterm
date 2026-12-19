@@ -44,12 +44,20 @@ import {
   TRAVERSAL_CANDIDATE_BATCH_PLAN_TABLE,
   TRAVERSAL_INITIAL_CONTROL_GATE_CHIPS,
   TRAVERSAL_INITIAL_CONTROL_GATE_TABLE,
+  TRAVERSAL_INITIAL_EVENT_ROUTE_CHIPS,
+  TRAVERSAL_INITIAL_EVENT_ROUTE_TABLE,
   TRAVERSAL_INITIAL_FAILURE_FALLBACK_CHIPS,
   TRAVERSAL_INITIAL_FAILURE_FALLBACK_TABLE,
+  TRAVERSAL_RACE_FALLBACK_GATE_CHIPS,
+  TRAVERSAL_RACE_FALLBACK_GATE_TABLE,
   TRAVERSAL_STANDARD_CLOSE_ROUTE_CHIPS,
   TRAVERSAL_STANDARD_CLOSE_TABLE,
+  TRAVERSAL_STANDARD_MESSAGE_ROUTE_CHIPS,
+  TRAVERSAL_STANDARD_MESSAGE_ROUTE_TABLE,
   TRAVERSAL_STANDARD_OPEN_ROUTE_CHIPS,
   TRAVERSAL_STANDARD_OPEN_TABLE,
+  TRAVERSAL_STANDBY_CONTROL_GATE_CHIPS,
+  TRAVERSAL_STANDBY_CONTROL_GATE_TABLE,
 } from './traversal-socket-chips';
 export { classifyInitialFailure };
 interface TraversalSocketCommonOptions {
@@ -371,12 +379,30 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     let provisionalAttempt: (typeof attempts)[number] | null = null;
     const openedFallbacks: (typeof attempts)[number][] = [];
     const flushOpenedFallbacks = () => {
-      if (!this.raceHello || winnerSettled || this.closedByClient) {
+      const batchAction = TRAVERSAL_RACE_FALLBACK_GATE_CHIPS.run(TRAVERSAL_RACE_FALLBACK_GATE_TABLE, {
+        phase: 'flush-batch',
+        hasRaceHello: Boolean(this.raceHello),
+        winnerSettled,
+        closedByClient: this.closedByClient,
+        hasAttempt: true,
+        attemptSettled: false,
+        attemptAdvanced: false,
+      });
+      if (batchAction !== 'send-race-hello') {
         return;
       }
       const queued = openedFallbacks.splice(0);
       for (const fallback of queued) {
-        if (fallback.settled || fallback.advanced || this.closedByClient) {
+        const itemAction = TRAVERSAL_RACE_FALLBACK_GATE_CHIPS.run(TRAVERSAL_RACE_FALLBACK_GATE_TABLE, {
+          phase: 'flush-item',
+          hasRaceHello: Boolean(this.raceHello),
+          winnerSettled,
+          closedByClient: this.closedByClient,
+          hasAttempt: true,
+          attemptSettled: fallback.settled,
+          attemptAdvanced: fallback.advanced,
+        });
+        if (itemAction !== 'send-race-hello') {
           continue;
         }
         if (fallback.timer !== null) {
@@ -386,7 +412,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
           failAttempt(fallback, 'mux-ready confirmation timeout', 'error');
         }, OPEN_CONFIRMATION_TIMEOUT_MS);
         try {
-          fallback.backend.send(this.raceHello);
+          fallback.backend.send(this.raceHello!);
         } catch {
           failAttempt(fallback, 'mux-hello send failed', 'error');
         }
@@ -407,12 +433,30 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         const failed = provisionalAttempt;
         this.pendingSettle = null;
         provisionalAttempt = null;
-        if (!failed || failed.settled || failed.advanced || this.closedByClient) {
+        const failAction = TRAVERSAL_RACE_FALLBACK_GATE_CHIPS.run(TRAVERSAL_RACE_FALLBACK_GATE_TABLE, {
+          phase: 'confirm-timeout-fail',
+          hasRaceHello: Boolean(this.raceHello),
+          winnerSettled,
+          closedByClient: this.closedByClient,
+          hasAttempt: Boolean(failed),
+          attemptSettled: Boolean(failed?.settled),
+          attemptAdvanced: Boolean(failed?.advanced),
+        });
+        if (failAction !== 'fail-timed-out-provisional' || !failed) {
           return;
         }
         failAttempt(failed, reason || 'mux-ready confirmation timeout', 'error');
         const next = openedFallbacks.shift();
-        if (next && !next.settled && !next.advanced && !this.closedByClient) {
+        const promoteAction = TRAVERSAL_RACE_FALLBACK_GATE_CHIPS.run(TRAVERSAL_RACE_FALLBACK_GATE_TABLE, {
+          phase: 'confirm-timeout-promote',
+          hasRaceHello: Boolean(this.raceHello),
+          winnerSettled,
+          closedByClient: this.closedByClient,
+          hasAttempt: Boolean(next),
+          attemptSettled: Boolean(next?.settled),
+          attemptAdvanced: Boolean(next?.advanced),
+        });
+        if (promoteAction === 'promote-fallback' && next) {
           promoteOpenedCandidate(next, undefined);
           this.onopen?.();
         }
@@ -542,29 +586,41 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
           }
         },
         onmessage: (event) => {
-          if ((attempt.advanced && !attempt.settled) || this.closedByClient) return;
-          if (this.raceHello && !attempt.settled) {
+          let isValidMuxReadyForStandby = false;
+          if (this.raceHello && !attempt.settled && !(attempt.advanced && !attempt.settled) && !this.closedByClient) {
             let frame: unknown;
             try { frame = typeof event.data === 'string' ? JSON.parse(event.data) : null; }
             catch { frame = null; }
-            if (!isTerminalMuxServerFrame(frame) || frame.type !== 'mux-ready'
-              || frame.payload.daemonHostId !== this.standbyHostId) {
+            isValidMuxReadyForStandby = isTerminalMuxServerFrame(frame)
+              && frame.type === 'mux-ready'
+              && frame.payload.daemonHostId === this.standbyHostId;
+          }
+          const messageAction = TRAVERSAL_STANDARD_MESSAGE_ROUTE_CHIPS.run(TRAVERSAL_STANDARD_MESSAGE_ROUTE_TABLE, {
+            isAdvanced: attempt.advanced,
+            isSettled: attempt.settled,
+            closedByClient: this.closedByClient,
+            hasRaceHello: Boolean(this.raceHello),
+            isValidMuxReadyForStandby,
+            requireOpenConfirmation: this.requireOpenConfirmation,
+            isProvisionalAttempt: attempt === provisionalAttempt,
+          });
+          switch (messageAction) {
+            case 'ignore':
+              return;
+            case 'fail-invalid-race-ready':
               failAttempt(attempt, 'invalid mux-ready or unexpected daemon', 'error');
               return;
-            }
-            this.backend = attempt.backend;
-            this.activeCandidate = attempt.candidate;
-            provisionalAttempt = attempt;
-            this.pendingSettle = () => settleWinner(attempt);
+            case 'promote-race-winner-and-forward':
+              this.backend = attempt.backend;
+              this.activeCandidate = attempt.candidate;
+              provisionalAttempt = attempt;
+              this.pendingSettle = () => settleWinner(attempt);
+              this.onmessage?.(event);
+              return;
+            case 'forward':
+              this.onmessage?.(event);
+              return;
           }
-          if (
-            this.requireOpenConfirmation
-            && !attempt.settled
-            && attempt !== provisionalAttempt
-          ) {
-            return;
-          }
-          this.onmessage?.(event);
         },
         onerror: (reason) => {
           if (attempt.advanced && !attempt.settled) {
@@ -1046,23 +1102,39 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       }, timeoutMs);
       attempt.backend.start({
         onopen: () => {
-          if (transactionState === 'closed' || this.closedByClient) {
+          const action = TRAVERSAL_INITIAL_EVENT_ROUTE_CHIPS.run(TRAVERSAL_INITIAL_EVENT_ROUTE_TABLE, {
+            eventKind: 'onopen',
+            transactionState,
+            closedByClient: this.closedByClient,
+            hasCurrent: current !== null,
+            isCurrent: attempt === current,
+            settled: attempt.settled,
+            advanced: attempt.advanced,
+            invalidated: attempt.invalidated,
+          });
+          if (action === 'ignore') {
             return;
           }
           attempt.opened = true;
           clearAttemptTimer(attempt);
-          if (current) {
+          if (action === 'enqueue-fallback') {
             openedFallbacks.push(attempt);
             return;
           }
           promote(attempt);
         },
         onmessage: (event) => {
-          if (
-            transactionState === 'closed'
-            || attempt !== current
-            || attempt.advanced
-          ) {
+          const action = TRAVERSAL_INITIAL_EVENT_ROUTE_CHIPS.run(TRAVERSAL_INITIAL_EVENT_ROUTE_TABLE, {
+            eventKind: 'onmessage',
+            transactionState,
+            closedByClient: this.closedByClient,
+            hasCurrent: current !== null,
+            isCurrent: attempt === current,
+            settled: attempt.settled,
+            advanced: attempt.advanced,
+            invalidated: attempt.invalidated,
+          });
+          if (action !== 'forward-message') {
             return;
           }
           this.initialAttemptPort?.onEvent({
@@ -1073,47 +1145,63 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
         },
         onerror: () => {},
         onfailure: (failure) => {
-          if (transactionState === 'committed') {
+          const action = TRAVERSAL_INITIAL_EVENT_ROUTE_CHIPS.run(TRAVERSAL_INITIAL_EVENT_ROUTE_TABLE, {
+            eventKind: 'onfailure',
+            transactionState,
+            closedByClient: this.closedByClient,
+            hasCurrent: current !== null,
+            isCurrent: attempt === current,
+            settled: attempt.settled,
+            advanced: attempt.advanced,
+            invalidated: attempt.invalidated,
+          });
+          if (action === 'settle-committed-failure') {
             settleCommittedFailure(attempt, failure);
             return;
           }
           settleFailure(attempt, failure);
         },
         onclose: (event) => {
-          if (transactionState === 'committed') {
-            const reason = typeof event?.reason === 'string' ? event.reason : '';
-            settleCommittedFailure(attempt, {
-              stage: 'connect',
-              kind: 'ws-close',
-              ...(typeof event?.code === 'number' ? { code: event.code } : {}),
-              ...(reason ? { reason } : {}),
-              cause: event,
-            });
-            return;
-          }
-          if (
-            transactionState === 'closed'
-            || attempt.settled
-            || attempt.advanced
-          ) {
+          const action = TRAVERSAL_INITIAL_EVENT_ROUTE_CHIPS.run(TRAVERSAL_INITIAL_EVENT_ROUTE_TABLE, {
+            eventKind: 'onclose',
+            transactionState,
+            closedByClient: this.closedByClient,
+            hasCurrent: current !== null,
+            isCurrent: attempt === current,
+            settled: attempt.settled,
+            advanced: attempt.advanced,
+            invalidated: attempt.invalidated,
+          });
+          if (action === 'ignore') {
             return;
           }
           const reason = typeof event?.reason === 'string' ? event.reason : '';
-          settleFailure(attempt, {
-            stage: attempt.opened ? 'mux' : 'connect',
+          const isCommitted = action === 'settle-committed-failure';
+          const failure: AttemptFailure = {
+            stage: isCommitted || !attempt.opened ? 'connect' : 'mux',
             kind: 'ws-close',
             ...(typeof event?.code === 'number' ? { code: event.code } : {}),
             ...(reason ? { reason } : {}),
             cause: event,
-          });
+          };
+          if (isCommitted) {
+            settleCommittedFailure(attempt, failure);
+            return;
+          }
+          settleFailure(attempt, failure);
         },
         onpath: (path, relayTransport, selectedIcePair) => {
-          if (
-            transactionState === 'closed'
-            || this.closedByClient
-            || attempt.invalidated
-            || attempt.advanced
-          ) {
+          const action = TRAVERSAL_INITIAL_EVENT_ROUTE_CHIPS.run(TRAVERSAL_INITIAL_EVENT_ROUTE_TABLE, {
+            eventKind: 'onpath',
+            transactionState,
+            closedByClient: this.closedByClient,
+            hasCurrent: current !== null,
+            isCurrent: attempt === current,
+            settled: attempt.settled,
+            advanced: attempt.advanced,
+            invalidated: attempt.invalidated,
+          });
+          if (action === 'ignore') {
             return;
           }
           attempt.pathDiagnostic = {
@@ -1121,7 +1209,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
             relayTransport,
             selectedIcePair,
           };
-          if (attempt === current) {
+          if (action === 'record-and-apply-path') {
             applyAttemptPath(attempt);
           }
         },
@@ -1159,14 +1247,30 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     return this.backend.enableBulkChannel();
   }
   public raceMuxHello(sessionId: string, deviceId?: string) {
-    if (!this.standbyHostId || !this.pendingSettle) return false;
+    const allowed = TRAVERSAL_STANDBY_CONTROL_GATE_CHIPS.run(TRAVERSAL_STANDBY_CONTROL_GATE_TABLE, {
+      op: 'race-mux-hello',
+      hasStandbyHostId: Boolean(this.standbyHostId),
+      hasPendingSettle: this.pendingSettle !== null,
+      isStageOpen: this.diagnostics.stage === 'open',
+      closedByClient: this.closedByClient,
+      hasStandbyRoutes: false,
+    });
+    if (!allowed) return false;
     this.raceHello = JSON.stringify(buildTerminalMuxHello(sessionId, deviceId));
     this.send(this.raceHello);
     this.flushOpenedFallbacksForRace?.();
     return true;
   }
   public probeStandbyPaths() {
-    if (!this.standbyHostId || this.diagnostics.stage !== 'open') return false;
+    const allowed = TRAVERSAL_STANDBY_CONTROL_GATE_CHIPS.run(TRAVERSAL_STANDBY_CONTROL_GATE_TABLE, {
+      op: 'probe-standby-paths',
+      hasStandbyHostId: Boolean(this.standbyHostId),
+      hasPendingSettle: this.pendingSettle !== null,
+      isStageOpen: this.diagnostics.stage === 'open',
+      closedByClient: this.closedByClient,
+      hasStandbyRoutes: false,
+    });
+    if (!allowed) return false;
     this.standby?.probeNow();
     return true;
   }
@@ -1182,10 +1286,21 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     this.raceHello = undefined;
     this.pendingSettle = null;
     settle?.();
-    if (settle && this.standbyHostId && !this.closedByClient && this.diagnostics.stage === 'open') {
-      const routes = this.candidates.filter((route) => route.kind === 'ws')
-        .filter((route) => route.endpoint !== this.activeCandidate?.endpoint);
-      if (routes.length) this.standby = monitorStandbyMux(routes, this.platform, this.standbyHostId);
+    const routes = this.standbyHostId
+      ? this.candidates
+        .filter((route) => route.kind === 'ws')
+        .filter((route) => route.endpoint !== this.activeCandidate?.endpoint)
+      : [];
+    const startMonitor = TRAVERSAL_STANDBY_CONTROL_GATE_CHIPS.run(TRAVERSAL_STANDBY_CONTROL_GATE_TABLE, {
+      op: 'start-standby-monitor',
+      hasStandbyHostId: Boolean(this.standbyHostId),
+      hasPendingSettle: Boolean(settle),
+      isStageOpen: this.diagnostics.stage === 'open',
+      closedByClient: this.closedByClient,
+      hasStandbyRoutes: routes.length > 0,
+    });
+    if (startMonitor) {
+      this.standby = monitorStandbyMux(routes, this.platform, this.standbyHostId!);
     }
   }
   private stopStandby() {
