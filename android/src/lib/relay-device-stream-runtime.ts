@@ -8,6 +8,7 @@ export const RELAY_DEVICE_STREAM_RECONNECT_BASE_DELAY_MS = 300;
 export const RELAY_DEVICE_STREAM_RECONNECT_MAX_DELAY_MS = 5000;
 export const RELAY_DEVICE_STREAM_HEARTBEAT_INTERVAL_MS = 30_000;
 export const RELAY_DEVICE_STREAM_HEARTBEAT_MAX_MISSES = 3;
+export const RELAY_DEVICE_STREAM_FOREGROUND_PING_TIMEOUT_MS = 2_000;
 
 const TRAVERSAL_RELAY_SETTING_COMPARE_KEYS = [
   'relayBaseUrl',
@@ -138,6 +139,7 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
   let reconnectAttempt = 0;
   let reconnectTimer: number | null = null;
   let heartbeatTimer: number | null = null;
+  let foregroundPingTimer: number | null = null;
   let socket: WebSocket | null = null;
   let directoryTruthDevices: TraversalRelayDeviceSnapshot[] = [];
   let confirmedRelaySettings: TraversalRelayClientSettings | undefined;
@@ -172,6 +174,14 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
     }
     clearTimeoutFn(heartbeatTimer);
     heartbeatTimer = null;
+  };
+
+  const clearForegroundPingTimer = () => {
+    if (foregroundPingTimer === null) {
+      return;
+    }
+    clearTimeoutFn(foregroundPingTimer);
+    foregroundPingTimer = null;
   };
 
   const replaceDirectoryTruth = (
@@ -264,6 +274,7 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
     }
     heartbeatFailureFinalized = true;
     clearHeartbeatTimer();
+    clearForegroundPingTimer();
     deps.runtimeDebug?.('relay.device-stream.heartbeat.timeout', {
       misses: consecutiveHeartbeatMisses,
       intervalMs: RELAY_DEVICE_STREAM_HEARTBEAT_INTERVAL_MS,
@@ -369,6 +380,7 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
           if (disposed || generation !== openGeneration || socket !== nextSocket) {
             return;
           }
+          clearForegroundPingTimer();
           lastControlPongAt = Date.now();
         },
         onError: (message) => {
@@ -385,6 +397,7 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
             return;
           }
           clearHeartbeatTimer();
+          clearForegroundPingTimer();
           socket = null;
           const reason = event.reason || `relay device stream closed: ${event.code}`;
           if (event.code === 4001) {
@@ -427,6 +440,7 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
       reconnectAttempt = 0;
       clearReconnectTimer();
       clearHeartbeatTimer();
+      clearForegroundPingTimer();
       if (socket) {
         try {
           socket.close(1000, 'relay device stream restart');
@@ -454,6 +468,7 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
       generation += 1;
       clearReconnectTimer();
       clearHeartbeatTimer();
+      clearForegroundPingTimer();
       if (!socket) {
         return;
       }
@@ -480,6 +495,28 @@ export function createRelayDeviceStreamRuntime(deps: RelayDeviceStreamRuntimeDep
       const refreshGeneration = generation;
       deps.runtimeDebug?.('relay.device-stream.control-refresh.requested', { reason });
       deps.publishDirectoryTruth?.(directoryTruthDevices, 'disconnected', confirmedRelaySettings);
+      const liveSocket = socket;
+      if (liveSocket && liveSocket.readyState === WebSocket.OPEN) {
+        clearForegroundPingTimer();
+        try {
+          liveSocket.send(JSON.stringify({
+            type: 'control-ping',
+            payload: { sentAt: Date.now() },
+          }));
+          foregroundPingTimer = setTimeoutFn(() => {
+            foregroundPingTimer = null;
+            if (disposed || generation !== refreshGeneration || socket !== liveSocket) {
+              return;
+            }
+            closeCurrentSocketForHeartbeatFailure(liveSocket, refreshGeneration);
+          }, RELAY_DEVICE_STREAM_FOREGROUND_PING_TIMEOUT_MS);
+        } catch (error) {
+          deps.runtimeDebug?.('relay.device-stream.foreground-ping.send-failed', {
+            message: error instanceof Error ? error.message : String(error),
+          });
+          closeCurrentSocketForHeartbeatFailure(liveSocket, refreshGeneration);
+        }
+      }
       return refreshControlDirectory(refreshGeneration)
         .then((refreshed) => Boolean(refreshed))
         .catch((error) => {

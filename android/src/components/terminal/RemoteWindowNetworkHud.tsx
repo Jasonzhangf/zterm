@@ -8,6 +8,11 @@ import { AmbientButton } from '../ambient';
 import type { RemoteWindowVideoPreference } from '../../lib/types';
 import type { RemoteWindowBitrateTier, RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
 import type { RemoteWindowNetworkRouteControls } from './RemoteWindowMorePanel';
+import {
+  projectControlConnectionRoute,
+  projectVideoConnectionRoute,
+  type RemoteWindowVideoRouteMode,
+} from './remote-window-network-route-policy';
 
 export function useRemoteWindowNetworkHud(): [boolean, (open: boolean) => void] {
   const [open, setOpenState] = useState<boolean>(() => readSharedNetworkHudOpen());
@@ -30,6 +35,8 @@ export interface RemoteWindowNetworkHudProps {
   bitrateTier?: RemoteWindowBitrateTier;
   onBitrateTierChange?: (next: RemoteWindowBitrateTier) => void;
   networkRouteControls?: RemoteWindowNetworkRouteControls;
+  videoRouteMode?: RemoteWindowVideoRouteMode;
+  onVideoRouteModeChange?: (next: RemoteWindowVideoRouteMode) => void;
   onOpenSettings?: () => void;
   onClose: () => void;
 }
@@ -71,6 +78,8 @@ export function RemoteWindowNetworkHud({
   bitrateTier,
   onBitrateTierChange,
   networkRouteControls,
+  videoRouteMode,
+  onVideoRouteModeChange,
   onOpenSettings,
   onClose,
 }: RemoteWindowNetworkHudProps) {
@@ -89,8 +98,10 @@ export function RemoteWindowNetworkHud({
   const rtt = typeof sample?.rttMs === 'number' && Number.isFinite(sample.rttMs)
     ? `${Math.round(sample.rttMs)} ms`
     : '--';
-  const hasQuickControls = Boolean(onBitrateTierChange || onPreferenceChange || networkRouteControls || onOpenSettings);
+  const hasQuickControls = Boolean(onBitrateTierChange || onPreferenceChange || networkRouteControls || onVideoRouteModeChange || onOpenSettings);
   const resolvedPath = networkRouteControls?.resolvedPath ?? '';
+  const controlProjection = projectControlConnectionRoute(resolvedPath);
+  const videoProjection = projectVideoConnectionRoute(sample, videoRouteMode);
 
   return (
     <div
@@ -130,6 +141,8 @@ export function RemoteWindowNetworkHud({
         </AmbientButton>
       </div>
       <div>状态：{streamStatusText}</div>
+      <div data-testid="remote-window-network-hud-control-path">控制连接：{controlProjection.label}</div>
+      <div data-testid="remote-window-network-hud-video-path">视频连接：{videoProjection.label}{videoProjection.detail ? ` (${videoProjection.detail})` : ''}</div>
       <div>接收：{downlinkMbps}</div>
       <div>上限：{targetMbps}</div>
       {frameSize && <div>解码：{frameSize.width} × {frameSize.height}</div>}
@@ -194,15 +207,15 @@ export function RemoteWindowNetworkHud({
           ) : null}
           {networkRouteControls && (networkRouteControls.onUseAuto || networkRouteControls.onForceRelay || networkRouteControls.onUseWebSocket) ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 11, fontWeight: 650, color: 'var(--zterm-panel-muted)' }}>传输链路</span>
+              <span style={{ fontSize: 11, fontWeight: 650, color: 'var(--zterm-panel-muted)' }}>控制链路</span>
               <div style={{ display: 'flex', gap: 4 }}>
                 {networkRouteControls.onUseAuto ? (
                   <AmbientButton
                     type="button"
                     data-testid="remote-window-network-hud-route-auto"
-                    aria-pressed={resolvedPath === 'auto' || resolvedPath === 'lan' || resolvedPath === 'direct' || resolvedPath === ''}
+                    aria-pressed={controlProjection.activeControlMode === 'auto'}
                     onClick={networkRouteControls.onUseAuto}
-                    style={hudPillStyle(resolvedPath === 'auto' || resolvedPath === 'lan' || resolvedPath === 'direct' || resolvedPath === '')}
+                    style={hudPillStyle(controlProjection.activeControlMode === 'auto')}
                   >
                     自动
                   </AmbientButton>
@@ -211,9 +224,9 @@ export function RemoteWindowNetworkHud({
                   <AmbientButton
                     type="button"
                     data-testid="remote-window-network-hud-route-relay"
-                    aria-pressed={resolvedPath === 'relay'}
+                    aria-pressed={controlProjection.activeControlMode === 'relay'}
                     onClick={networkRouteControls.onForceRelay}
-                    style={hudPillStyle(resolvedPath === 'relay')}
+                    style={hudPillStyle(controlProjection.activeControlMode === 'relay')}
                   >
                     中继
                   </AmbientButton>
@@ -222,13 +235,38 @@ export function RemoteWindowNetworkHud({
                   <AmbientButton
                     type="button"
                     data-testid="remote-window-network-hud-route-ws"
-                    aria-pressed={resolvedPath === 'ws' || resolvedPath === 'websocket'}
+                    aria-pressed={controlProjection.activeControlMode === 'ws'}
                     onClick={networkRouteControls.onUseWebSocket}
-                    style={hudPillStyle(resolvedPath === 'ws' || resolvedPath === 'websocket')}
+                    style={hudPillStyle(controlProjection.activeControlMode === 'ws')}
                   >
                     WS
                   </AmbientButton>
                 ) : null}
+              </div>
+            </div>
+          ) : null}
+          {onVideoRouteModeChange ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 11, fontWeight: 650, color: 'var(--zterm-panel-muted)' }}>视频链路</span>
+              <div style={{ display: 'flex', gap: 4 }}>
+                <AmbientButton
+                  type="button"
+                  data-testid="remote-window-network-hud-video-route-auto"
+                  aria-pressed={videoProjection.activeVideoMode === 'auto'}
+                  onClick={() => onVideoRouteModeChange('auto')}
+                  style={hudPillStyle(videoProjection.activeVideoMode === 'auto')}
+                >
+                  自动直连
+                </AmbientButton>
+                <AmbientButton
+                  type="button"
+                  data-testid="remote-window-network-hud-video-route-relay"
+                  aria-pressed={videoProjection.activeVideoMode === 'relay'}
+                  onClick={() => onVideoRouteModeChange('relay')}
+                  style={hudPillStyle(videoProjection.activeVideoMode === 'relay')}
+                >
+                  强制中继
+                </AmbientButton>
               </div>
             </div>
           ) : null}

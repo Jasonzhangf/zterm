@@ -37,6 +37,8 @@ import {
   PC_KEYBOARD_LAYOUT_TABLE,
   PC_VIEWS,
   decideRemoteWindowComposerIme,
+  classifyHarmonyImeText,
+  decideHarmonyImeRoute,
   decideRemoteWindowDockOcclusionPlan,
   decideRemoteWindowDraftAckSettle,
   decideRemoteWindowPcKeyDispatch,
@@ -489,36 +491,91 @@ export function RemoteWindowBottomDocks({
       return undefined;
     }
     const targetId = activeTarget.streamTargetId;
-    const isFocusedComposer = (): HTMLTextAreaElement | null => {
-      const el = composerRef.current;
-      return inputDockExpanded && el && document.activeElement === el ? el : null;
-    };
     const handler = {
       onText(text: string) {
-        if (!text || inputBlocked) return;
-        const editor = isFocusedComposer();
-        if (editor) {
+        const textKind = classifyHarmonyImeText(text);
+        const editor = composerRef.current;
+        const route = decideHarmonyImeRoute({
+          inputBlocked: Boolean(inputBlocked),
+          inputDockExpanded,
+          hasComposer: Boolean(editor),
+          textKind,
+        });
+        if (route === 'ignore') return;
+        if (route === 'composer' && editor) {
           const cur = inputDockDraftRefForIme.current;
           const start = editor.selectionStart ?? cur.length;
           const end = editor.selectionEnd ?? start;
+          if (textKind === 'enter-only') {
+            if (cur.trimEnd()) {
+              submitStandaloneTextRef.current();
+            } else if (activeSessionId && streamId && sendInput) {
+              dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+            }
+            return;
+          }
+          if (textKind === 'text-with-trailing-enter') {
+            const body = text.replace(/[\r\n]+$/, '');
+            const next = `${cur.slice(0, start)}${body}${cur.slice(end)}`;
+            setInputDockDraft(next);
+            inputDockDraftRefForIme.current = next;
+            if (next.trim()) {
+              submitStandaloneTextRef.current();
+            }
+            return;
+          }
           const next = `${cur.slice(0, start)}${text}${cur.slice(end)}`;
           setInputDockDraft(next);
           return;
         }
-        if (!activeSessionId || !streamId || !sendInput) return;
-        dispatchRemoteWindowStandaloneText({
+        if (!activeSessionId || !streamId || !sendInput) {
+          setDialogTransferStatus('输入连接未就绪，消息未发送');
+          return;
+        }
+        if (route === 'direct-enter') {
+          dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+          return;
+        }
+        if (route === 'direct-text-then-enter') {
+          const body = text.replace(/[\r\n]+$/, '');
+          if (body) {
+            const sent = dispatchRemoteWindowStandaloneText({
+              activeSessionId,
+              streamId,
+              targetId,
+              text: body,
+              sendInput,
+            });
+            if (!sent) {
+              setDialogTransferStatus('发送失败，请检查远端连接');
+              return;
+            }
+          }
+          dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
+          return;
+        }
+        const sent = dispatchRemoteWindowStandaloneText({
           activeSessionId,
           streamId,
           targetId,
           text,
           sendInput,
         });
+        if (!sent) {
+          setDialogTransferStatus('发送失败，请检查远端连接');
+        }
       },
       onDelete(length: number) {
-        if (inputBlocked) return;
+        const editor = composerRef.current;
+        const route = decideHarmonyImeRoute({
+          inputBlocked: Boolean(inputBlocked),
+          inputDockExpanded,
+          hasComposer: Boolean(editor),
+          textKind: 'plain-text',
+        });
+        if (route === 'ignore') return;
         const count = Math.max(1, Math.min(32, Math.trunc(length) || 1));
-        const editor = isFocusedComposer();
-        if (editor) {
+        if (route === 'composer' && editor) {
           const cur = inputDockDraftRefForIme.current;
           const start = editor.selectionStart ?? cur.length;
           const end = editor.selectionEnd ?? start;
@@ -543,9 +600,15 @@ export function RemoteWindowBottomDocks({
         }
       },
       onEnter() {
-        if (inputBlocked) return;
-        const editor = isFocusedComposer();
-        if (editor) {
+        const editor = composerRef.current;
+        const route = decideHarmonyImeRoute({
+          inputBlocked: Boolean(inputBlocked),
+          inputDockExpanded,
+          hasComposer: Boolean(editor),
+          textKind: 'enter-only',
+        });
+        if (route === 'ignore') return;
+        if (route === 'composer' && editor) {
           const cur = inputDockDraftRefForIme.current.trimEnd();
           if (cur) {
             submitStandaloneTextRef.current();
@@ -554,7 +617,10 @@ export function RemoteWindowBottomDocks({
           }
           return;
         }
-        if (!activeSessionId || !streamId || !sendInput) return;
+        if (!activeSessionId || !streamId || !sendInput) {
+          setDialogTransferStatus('输入连接未就绪，回车未发送');
+          return;
+        }
         dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
       },
     };
@@ -737,9 +803,9 @@ export function RemoteWindowBottomDocks({
         ? prevQueued.sequence
         : `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-    dispatchTextWithRetry(text, targetId, idempotencyKey);
+    const dispatched = dispatchTextWithRetry(text, targetId, idempotencyKey);
 
-    if (autoCollapseAfterSend) {
+    if (dispatched && autoCollapseAfterSend) {
       hideKeyboardOnInputCollapse();
       const standaloneTextarea = composerRef.current;
       standaloneTextarea?.blur();
@@ -1584,6 +1650,8 @@ export function RemoteWindowBottomDocks({
                     setInputDockExpanded(false);
                     setPcKeyboardOpen(false);
                     onRequestKeyboard();
+                    const bridge = keyboardBridge();
+                    if (bridge?.showRemoteIme) bridge.showRemoteIme();
                   }
                 }}
                 className="stream-action"

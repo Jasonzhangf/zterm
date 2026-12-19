@@ -41,7 +41,7 @@ export class ClientControlPlaneTransport implements BridgeTransportSocket {
     this.unsubscribe = options.directoryRuntime.subscribe(() => this.openWhenConfirmed());
     this.confirmationTimer = setTimeout(
       () => this.failWaitingForControlDirectory(),
-      options.confirmationTimeoutMs ?? 10_000,
+      options.confirmationTimeoutMs ?? 4_500,
     );
     queueMicrotask(() => this.openWhenConfirmed());
   }

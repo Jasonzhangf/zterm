@@ -176,6 +176,8 @@ export function notifyTargetNetworkSignalRuntime(options: {
     targetKey: string,
     socket: BridgeTransportSocket,
     message: string,
+    retryable?: boolean,
+    reconnectOptions?: { immediate?: boolean; resetAttempt?: boolean },
   ) => void;
   submitTargetNetworkProbeError: (failure: SessionTargetNetworkProbeFailure) => void;
   wakeScheduledReconnects?: () => void;
@@ -202,7 +204,10 @@ export function notifyTargetNetworkSignalRuntime(options: {
       if (!socket || socket.transportOwnership === 'service') {
         continue;
       }
-      options.submitTargetSocketFailure(targetRuntime.key, socket, message);
+      options.submitTargetSocketFailure(targetRuntime.key, socket, message, true, {
+        immediate: true,
+        resetAttempt: true,
+      });
       outcomes.push({ targetKey: targetRuntime.key, result: 'generation-changed' });
       options.runtimeDebug('session.mux.target-network-generation-changed', {
         targetKey: targetRuntime.key,
@@ -263,6 +268,8 @@ export function notifyTargetNetworkSignalRuntime(options: {
           failure.targetKey,
           failure.socket,
           projectTargetNetworkProbeFailureMessage(failure),
+          true,
+          foreground ? { immediate: true, resetAttempt: true } : undefined,
         );
       },
     });
@@ -645,6 +652,7 @@ export function createSessionTransportOrchestrationRuntime(options: {
     failedSocket: BridgeTransportSocket,
     message: string,
     retryable?: boolean,
+    reconnectOptions?: { immediate?: boolean; resetAttempt?: boolean },
   ) => {
     routeTargetSocketFailureRuntime({
       targetKey,
@@ -659,6 +667,7 @@ export function createSessionTransportOrchestrationRuntime(options: {
         anchorSessionId,
         message,
         retryable,
+        reconnectOptions,
         failedSocket,
         readSessionTargetRuntime: options.readSessionTargetRuntime,
         readSessionTerminalChannel: options.readSessionTerminalChannel,

@@ -8,6 +8,8 @@ import {
   TERMINAL_KEYBOARD_SHELL_HEIGHT_TABLE,
   decideTerminalKeyboardToggle,
   TERMINAL_KEYBOARD_TOGGLE_TABLE,
+  decideRemoteWindowKeyboardRequest,
+  REMOTE_WINDOW_KEYBOARD_REQUEST_TABLE,
   type TerminalImeKeyRouteRow,
   type TerminalImeSessionEmitRow,
   type TerminalKeyboardShellHeightRow,
@@ -161,5 +163,38 @@ describe('Wave 16 Android Terminal Keyboard Viewport & IME Chip Spec Circuits', 
     expect(
       decideTerminalImeKeyRoute(allowMetaTerminalKeyTable, hotInput),
     ).toBe('emit-terminal-key');
+    expect(decideRemoteWindowKeyboardRequest({
+      isComposerOwner: false,
+      isAndroid: false,
+      hasHarmonyRemoteIme: true,
+    })).toBe('harmony-native-remote-ime');
+    expect(decideRemoteWindowKeyboardRequest({
+      isComposerOwner: false,
+      isAndroid: false,
+      hasHarmonyRemoteIme: false,
+    })).toBe('web-terminal-focus');
+    expect(decideRemoteWindowKeyboardRequest({
+      isComposerOwner: false,
+      isAndroid: true,
+      hasHarmonyRemoteIme: true,
+    })).toBe('android-ime-anchor');
+    expect(decideRemoteWindowKeyboardRequest({
+      isComposerOwner: true,
+      isAndroid: false,
+      hasHarmonyRemoteIme: true,
+    })).toBe('noop');
+
+    const harmonyOverride = Object.freeze(
+      REMOTE_WINDOW_KEYBOARD_REQUEST_TABLE.map((row) =>
+        row.action === 'harmony-native-remote-ime'
+          ? { ...row, action: 'web-terminal-focus' as const }
+          : row,
+      ),
+    );
+    expect(decideRemoteWindowKeyboardRequest({
+      isComposerOwner: false,
+      isAndroid: false,
+      hasHarmonyRemoteIme: true,
+    }, harmonyOverride)).toBe('web-terminal-focus');
   });
 });

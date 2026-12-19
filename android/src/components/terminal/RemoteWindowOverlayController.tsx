@@ -1,4 +1,4 @@
-import { projectRemoteWindowLockedSlice } from './remote-window-overlay-projection';
+import { isRemoteWindowVideoStatsSampleAlive, projectRemoteWindowLockedSlice } from './remote-window-overlay-projection';
 import {
   REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS,
   REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE,
@@ -729,16 +729,11 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const ephemeralRecoverySmoothRef = useRef(false);
   const pendingIceTransportPolicyRef = useRef<'all' | 'relay' | undefined>(undefined);
   const startSelectedTargetRef = useRef<((target: RemoteWindowStreamTargetManifest, catalogTargets: RemoteWindowStreamTargetManifest[], streamRequestEpoch: number, intent?: 'direct-launch' | 'takeover') => void) | null>(null);
+  const [videoRouteMode, setVideoRouteMode] = useState<'auto' | 'relay'>('auto');
   const probeActiveStreamLiveness = useCallback(async (): Promise<boolean> => {
     const collectStats = collectStreamStatsRef.current;
     if (!collectStats) return true;
-    try {
-      const sample = await collectStats();
-      if (!sample) return true;
-      const bps = typeof sample.receivedBitrateBps === 'number' && Number.isFinite(sample.receivedBitrateBps) ? sample.receivedBitrateBps : null;
-      const fps = typeof sample.framesPerSecond === 'number' && Number.isFinite(sample.framesPerSecond) ? sample.framesPerSecond : null;
-      return !(bps !== null && bps <= 0 && (fps === null || fps <= 0));
-    } catch { return true; }
+    try { return isRemoteWindowVideoStatsSampleAlive(await collectStats()); } catch { return true; }
   }, []);
   const { handleRetryFailedStream, reconnectStatusText, silentRetryActive } = useRemoteWindowAutoReconnect({
     state, activeSessionId, appForegroundActive, sessionTransportReady,
@@ -1441,8 +1436,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
         sample={state.streamStatus === 'error' && !receiverMediaStream ? null : lastStatsSample} frameSize={receiverFrameSize} targetBitrateBps={lastAck?.profile.maxBitrateBps ?? null}
         preference={qualitySettings.preference} onPreferenceChange={(next) => commitQualitySettings({ preference: next, maxBitrateCapMbps: qualitySettings.maxBitrateCapMbps, maxFrameRateFps: qualitySettings.maxFrameRateFps })}
         bitrateTier={bitrateTier} onBitrateTierChange={toolbarProps?.onSelectQualityDirection}
-        networkRouteControls={networkRouteControls} onOpenSettings={() => { setNetworkHudOpen(false); if (!streamStatusOpen) toggleStreamStatus(); }}
-        onClose={() => setNetworkHudOpen(false)} /> : null}
+        networkRouteControls={networkRouteControls} videoRouteMode={videoRouteMode}
+        onVideoRouteModeChange={(nextMode) => { setVideoRouteMode(nextMode); pendingIceTransportPolicyRef.current = nextMode === 'relay' ? 'relay' : 'all'; if (state.phase === 'targetLocked') startSelectedTargetRef.current?.(state.target, state.targets, ++streamRequestEpochRef.current); }}
+        onOpenSettings={() => { setNetworkHudOpen(false); if (!streamStatusOpen) toggleStreamStatus(); }} onClose={() => setNetworkHudOpen(false)} /> : null}
       {renderProjection.showFloatingResizeHandles ? (
         <>
           <div data-testid="remote-window-resize-handle" data-no-drag="true" onPointerDown={(e) => handleFloatingResizeStart(e, 'left-bottom')} onPointerMove={handleFloatingResizeMove} onPointerUp={handleFloatingResizeEnd} onPointerCancel={handleFloatingResizeEnd} style={styles.floatingResizeHandleLeft} />

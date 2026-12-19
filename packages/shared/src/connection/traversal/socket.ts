@@ -112,6 +112,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
   private lastInitialFailure: AttemptFailure | null = null;
   private lastInitialAttemptId: number | undefined;
   private cancelActiveBatch: ((code?: number, reason?: string) => void) | null = null;
+  private flushOpenedFallbacksForRace: (() => void) | null = null;
   private pendingConfirmationTimer: TraversalTimerHandle | null = null;
   private pendingSettle: (() => void) | null = null;
   public constructor(
@@ -347,6 +348,9 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       if (this.cancelActiveBatch === cancelBatch) {
         this.cancelActiveBatch = null;
       }
+      if (this.flushOpenedFallbacksForRace === flushOpenedFallbacks) {
+        this.flushOpenedFallbacksForRace = null;
+      }
     };
     const cancelBatch = (code?: number, reason?: string) => {
       releaseActiveBatch();
@@ -366,6 +370,29 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     this.cancelActiveBatch = cancelBatch;
     let provisionalAttempt: (typeof attempts)[number] | null = null;
     const openedFallbacks: (typeof attempts)[number][] = [];
+    const flushOpenedFallbacks = () => {
+      if (!this.raceHello || winnerSettled || this.closedByClient) {
+        return;
+      }
+      const queued = openedFallbacks.splice(0);
+      for (const fallback of queued) {
+        if (fallback.settled || fallback.advanced || this.closedByClient) {
+          continue;
+        }
+        if (fallback.timer !== null) {
+          this.platform.timers.clearTimeout(fallback.timer);
+        }
+        fallback.timer = this.platform.timers.setTimeout(() => {
+          failAttempt(fallback, 'mux-ready confirmation timeout', 'error');
+        }, OPEN_CONFIRMATION_TIMEOUT_MS);
+        try {
+          fallback.backend.send(this.raceHello);
+        } catch {
+          failAttempt(fallback, 'mux-hello send failed', 'error');
+        }
+      }
+    };
+    this.flushOpenedFallbacksForRace = flushOpenedFallbacks;
     const promoteOpenedCandidate = (candidate: (typeof attempts)[number], reason: string | undefined) => {
       provisionalAttempt = candidate;
       if (candidate.timer !== null) {
@@ -1135,6 +1162,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     if (!this.standbyHostId || !this.pendingSettle) return false;
     this.raceHello = JSON.stringify(buildTerminalMuxHello(sessionId, deviceId));
     this.send(this.raceHello);
+    this.flushOpenedFallbacksForRace?.();
     return true;
   }
   public probeStandbyPaths() {
@@ -1174,6 +1202,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       this.pendingConfirmationTimer = null;
     }
     this.pendingSettle = null;
+    this.flushOpenedFallbacksForRace = null;
     this.diagnostics.stage = 'closed';
     this.cancelActiveBatch?.(code, reason);
     this.backend?.close(code, reason);

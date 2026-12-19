@@ -474,6 +474,59 @@ describe('relay device stream runtime', () => {
     runtime.stop();
   });
 
+  it('closes a zombie ws/devices socket if foreground control-ping gets no pong within 2s', async () => {
+    vi.useFakeTimers();
+    try {
+      const sockets: FakeSocket[] = [];
+      const relaySettings = {
+        relayBaseUrl: 'https://relay.example.com/relay/',
+        accessToken: 'token-1',
+        userId: 'u1',
+        username: 'jason',
+        deviceId: 'harmony-1',
+        deviceName: 'ZTerm Harmony',
+        platform: 'web',
+        wsDevicesUrl: 'wss://relay.example.com/relay/ws/devices',
+        wsHostUrl: 'wss://relay.example.com/relay/ws/host',
+        wsClientUrl: 'wss://relay.example.com/relay/ws/client',
+        turnUrl: '',
+        turnUsername: '',
+        turnCredential: '',
+        updatedAt: 1,
+      };
+      const runtime = createRelayDeviceStreamRuntime({
+        readEnabledAccount: () => ({ accessToken: 'token-1', deviceId: 'harmony-1' }),
+        refreshAccount: async (account) => ({ account, relaySettings }),
+        projectDevicesFromAccount: () => [],
+        connectDevicesStream: (options) => {
+          const socket = new FakeSocket();
+          sockets.push(socket);
+          socket.onclose = (event) => options.onClose?.(event as CloseEvent);
+          queueMicrotask(() => options.onOpen?.());
+          return socket as unknown as WebSocket;
+        },
+        projectDirectoryDevices: () => [],
+        setDevices: vi.fn(),
+      });
+
+      runtime.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sockets).toHaveLength(1);
+      const closeSpy = vi.spyOn(sockets[0]!, 'close');
+
+      void runtime.refreshNow('foreground-resume');
+      expect(sockets[0]!.sent.some((raw) => raw.includes('"control-ping"'))).toBe(true);
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(closeSpy).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(closeSpy).toHaveBeenCalledWith(4000, 'relay device stream heartbeat timeout');
+
+      runtime.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not reuse a stale generation refresh after runtime restart', async () => {
     const sockets: FakeSocket[] = [];
     const resolvers: Array<(value: { account: unknown; relaySettings: TraversalRelayClientSettings }) => void> = [];

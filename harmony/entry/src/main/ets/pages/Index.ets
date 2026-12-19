@@ -286,6 +286,7 @@ class KeyboardBridge {
   private uiContext: UIContext | null = null;
   private nativeAttached: boolean = false;
   private listenersBound: boolean = false;
+  private sessionGen: number = 0;
   private readonly onInsertText = (text: string): void => {
     this.runJs?.(`window.ZTermHarmonyIme && window.ZTermHarmonyIme.onText(${JSON.stringify(text)})`);
   };
@@ -302,6 +303,7 @@ class KeyboardBridge {
   }
 
   hide(): void {
+    this.sessionGen += 1;
     inputMethod.getController().hideTextInput().catch((error: Error) => {
       const msg = error?.message || '';
       if (msg.indexOf('detached') >= 0 || msg.indexOf('need to be attached') >= 0) {
@@ -321,13 +323,15 @@ class KeyboardBridge {
   }
 
   show(): void {
-    this.showForEditor().catch((error: Error) => {
+    const gen = ++this.sessionGen;
+    this.showForEditor(gen).catch((error: Error) => {
       hilog.error(0x0000, 'ZTerm', 'Cannot show ArkWeb keyboard: %{public}s', error.message);
     });
   }
 
   showRemoteIme(): void {
-    this.attachRemoteImeSession().catch((error: Error) => {
+    const gen = ++this.sessionGen;
+    this.attachRemoteImeSession(gen).catch((error: Error) => {
       hilog.error(0x0000, 'ZTerm', 'Cannot show remote ArkWeb keyboard: %{public}s', error.message);
     });
   }
@@ -350,12 +354,13 @@ class KeyboardBridge {
     await controller.attach(true, textConfig, inputMethod.RequestKeyboardReason.TOUCH);
   }
 
-  private async attachRemoteImeSession(): Promise<void> {
+  private async attachRemoteImeSession(gen: number): Promise<void> {
     if (typeof setTimeout === 'function') {
       await new Promise<void>((resolve) => {
         setTimeout(resolve, 40);
       });
     }
+    if (gen !== this.sessionGen) return;
     const controller = inputMethod.getController();
     const textConfig: inputMethod.TextConfig = {
       inputAttribute: {
@@ -366,9 +371,15 @@ class KeyboardBridge {
     try {
       this.bindNativeListeners(controller);
       await this.attachNativeSession(controller, textConfig);
+      if (gen !== this.sessionGen) {
+        this.detachNativeListeners(controller);
+        controller.stopInputSession().catch((_error: Error) => {});
+        return;
+      }
       this.nativeAttached = true;
       hilog.info(0x0000, 'ZTerm', 'Remote IME attach succeeded (uiContext=%{public}s)', String(this.uiContext !== null));
     } catch (attachError) {
+      if (gen !== this.sessionGen) return;
       this.nativeAttached = false;
       this.detachNativeListeners(controller);
       throw attachError as Error;
@@ -391,31 +402,36 @@ class KeyboardBridge {
     this.listenersBound = true;
   }
 
-  private async showForEditor(): Promise<void> {
+  private async showForEditor(gen: number): Promise<void> {
     const controller = inputMethod.getController();
     if (this.nativeAttached) {
       this.detachIfNeeded();
     }
     try {
       await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH);
+      if (gen !== this.sessionGen) return;
       // ArkWeb focus updates from JS can commit one frame after the proxy call.
       if (typeof setTimeout === 'function') {
         await new Promise<void>((resolve) => {
           setTimeout(resolve, 30);
         });
+        if (gen !== this.sessionGen) return;
         await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH);
       }
       return;
     } catch (showError) {
+      if (gen !== this.sessionGen) return;
       // Allow ArkWeb a brief frame to finish binding IMF after programmatic focus.
       if (typeof setTimeout === 'function') {
         await new Promise<void>((resolve) => {
           setTimeout(resolve, 90);
         });
+        if (gen !== this.sessionGen) return;
         try {
           await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH);
           return;
         } catch (_retryError) {
+          if (gen !== this.sessionGen) return;
           // Fall through to ArkUI IMF session attach for direct-IME / unbound DOM.
         }
       }
@@ -427,8 +443,14 @@ class KeyboardBridge {
             enterKeyType: inputMethod.EnterKeyType.SEND,
           },
         });
+        if (gen !== this.sessionGen) {
+          this.detachNativeListeners(controller);
+          controller.stopInputSession().catch((_error: Error) => {});
+          return;
+        }
         this.nativeAttached = true;
       } catch (attachError) {
+        if (gen !== this.sessionGen) return;
         this.nativeAttached = false;
         this.detachNativeListeners(controller);
         if (attachError instanceof TypeError) {
@@ -731,7 +753,9 @@ struct Index {
           this.controllerAttached = true;
           this.keyboard.bind((script: string) => {
             if (!this.controllerAttached) return;
-            this.controller.runJavaScript(script).catch((_error: Error) => {});
+            this.controller.runJavaScript(script).catch((error: Error) => {
+              hilog.warn(0x0000, 'ZTerm', 'Harmony IME JS dispatch failed: %{public}s', error?.message || String(error));
+            });
           }, this.getUIContext());
           this.network.start((script: string) => {
             if (!this.controllerAttached) return;

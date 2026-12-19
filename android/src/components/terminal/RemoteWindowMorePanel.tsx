@@ -50,6 +50,8 @@ export interface RemoteWindowNetworkRouteControls {
   onUseWebSocket?: () => void;
 }
 
+import { projectControlConnectionRoute } from './remote-window-network-route-policy';
+
 type SettingsCategory = 'all' | 'performance' | 'network' | 'input' | 'display' | 'system';
 
 const SETTINGS_CATEGORIES: ReadonlyArray<{ id: SettingsCategory; label: string }> = [
@@ -62,16 +64,7 @@ const SETTINGS_CATEGORIES: ReadonlyArray<{ id: SettingsCategory; label: string }
 ];
 
 function formatResolvedRouteBadge(resolvedPath?: string | null): string {
-  switch (resolvedPath) {
-    case 'lan': return '直连 (LAN)';
-    case 'ipv4': return 'IPv4 直连';
-    case 'ipv6': return 'IPv6 直连';
-    case 'tailscale': return 'Tailscale';
-    case 'rtc-direct': return 'WebRTC P2P';
-    case 'rtc-relay': return 'WebRTC 中继';
-    case 'ws': return 'WebSocket';
-    default: return '自动探测';
-  }
+  return projectControlConnectionRoute(resolvedPath).label;
 }
 
 function MenuToggleButton({
