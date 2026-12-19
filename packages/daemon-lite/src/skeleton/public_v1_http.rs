@@ -13,6 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use futures_util::stream::Stream;
+use pipeline_runtime::ontology::CompositeChip;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::convert::Infallible;
@@ -21,6 +22,238 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::sync::broadcast;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeerDeliverOutcome {
+    DeliverNow,
+    QueueOffline,
+    RejectFailFast,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PeerDeliverDecisionRule {
+    pub app_online: bool,
+    pub is_durable_queue: Option<bool>,
+    pub outcome: PeerDeliverOutcome,
+    pub ok: bool,
+    pub status: &'static str,
+    pub stage: &'static str,
+    pub queued: bool,
+    pub persist: bool,
+}
+
+// @table:decisions object=PublicV1HttpPolicy module=daemon_lite
+pub const PEER_DELIVER_DECISION_RULES: &[PeerDeliverDecisionRule] = &[
+    PeerDeliverDecisionRule {
+        app_online: true,
+        is_durable_queue: None,
+        outcome: PeerDeliverOutcome::DeliverNow,
+        ok: true,
+        status: "delivered",
+        stage: "delivered_to_app",
+        queued: false,
+        persist: true,
+    },
+    PeerDeliverDecisionRule {
+        app_online: false,
+        is_durable_queue: Some(true),
+        outcome: PeerDeliverOutcome::QueueOffline,
+        ok: true,
+        status: "target_app_offline",
+        stage: "queued_peer_inbox",
+        queued: true,
+        persist: true,
+    },
+    PeerDeliverDecisionRule {
+        app_online: false,
+        is_durable_queue: Some(false),
+        outcome: PeerDeliverOutcome::RejectFailFast,
+        ok: false,
+        status: "target_app_offline",
+        stage: "rejected_fail_fast",
+        queued: false,
+        persist: false,
+    },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct SseEventDeliveryRule {
+    pub delivered_online: bool,
+    pub is_file_hub_topic: Option<bool>,
+    pub emit_message: bool,
+    pub emit_file_hub_item: bool,
+}
+
+// @table:decisions object=PublicV1HttpPolicy module=daemon_lite
+pub const SSE_EVENT_DELIVERY_RULES: &[SseEventDeliveryRule] = &[
+    SseEventDeliveryRule { delivered_online: false, is_file_hub_topic: None, emit_message: false, emit_file_hub_item: false },
+    SseEventDeliveryRule { delivered_online: true, is_file_hub_topic: Some(false), emit_message: true, emit_file_hub_item: false },
+    SseEventDeliveryRule { delivered_online: true, is_file_hub_topic: Some(true), emit_message: true, emit_file_hub_item: true },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct PublicV1AppErrorRule {
+    pub prefix: Option<&'static str>,
+    pub status_code: u16,
+    pub code: &'static str,
+}
+
+// @table:decisions object=PublicV1HttpPolicy module=daemon_lite
+pub const PUBLIC_V1_APP_ERROR_RULES: &[PublicV1AppErrorRule] = &[
+    PublicV1AppErrorRule { prefix: Some("NOT_FOUND:"), status_code: 404, code: "not_found" },
+    PublicV1AppErrorRule { prefix: Some("INVALID_REQUEST:"), status_code: 400, code: "invalid_request" },
+    PublicV1AppErrorRule { prefix: None, status_code: 400, code: "invalid_request" },
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct PublicV1HttpPolicyTable {
+    pub durable_mode: &'static str,
+    pub file_hub_topic: &'static str,
+    pub deliver_rules: &'static [PeerDeliverDecisionRule],
+    pub sse_rules: &'static [SseEventDeliveryRule],
+}
+
+pub const DEFAULT_PUBLIC_V1_HTTP_POLICY: PublicV1HttpPolicyTable = PublicV1HttpPolicyTable {
+    durable_mode: "durable_queue",
+    file_hub_topic: FILE_HUB_ITEM_TOPIC,
+    deliver_rules: PEER_DELIVER_DECISION_RULES,
+    sse_rules: SSE_EVENT_DELIVERY_RULES,
+};
+
+#[derive(Debug, Clone, Copy)]
+pub struct PeerDeliverInput<'a> {
+    pub app_online: bool,
+    pub delivery_mode: &'a str,
+    pub topic: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ClassifiedPeerDeliverFacts {
+    pub app_online: bool,
+    pub is_durable_queue: bool,
+    pub is_file_hub_topic: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeerDeliverPlan {
+    pub outcome: PeerDeliverOutcome,
+    pub ok: bool,
+    pub status: &'static str,
+    pub stage: &'static str,
+    pub queued: bool,
+    pub persist: bool,
+    pub emit_message_sse: bool,
+    pub emit_file_hub_sse: bool,
+}
+
+fn chip_classify_peer_delivery_facts(
+    cold: &PublicV1HttpPolicyTable,
+    input: PeerDeliverInput<'_>,
+) -> Result<ClassifiedPeerDeliverFacts, String> {
+    Ok(ClassifiedPeerDeliverFacts {
+        app_online: input.app_online,
+        is_durable_queue: input.delivery_mode == cold.durable_mode,
+        is_file_hub_topic: input.topic == Some(cold.file_hub_topic),
+    })
+}
+
+fn chip_decide_peer_delivery_plan(
+    cold: &PublicV1HttpPolicyTable,
+    facts: ClassifiedPeerDeliverFacts,
+) -> Result<PeerDeliverPlan, String> {
+    let rule = table_engine::decide(
+        cold.deliver_rules,
+        table_engine::Mode::Ordered,
+        |r| {
+            r.app_online == facts.app_online
+                && r.is_durable_queue.is_none_or(|v| v == facts.is_durable_queue)
+        },
+        |r| Ok(*r),
+    )
+    .map_err(str::to_string)?[0];
+    let delivered_online = rule.outcome == PeerDeliverOutcome::DeliverNow;
+    let sse = table_engine::decide(
+        cold.sse_rules,
+        table_engine::Mode::Ordered,
+        |r| {
+            r.delivered_online == delivered_online
+                && r.is_file_hub_topic.is_none_or(|v| v == facts.is_file_hub_topic)
+        },
+        |r| Ok(*r),
+    )
+    .map_err(str::to_string)?[0];
+    Ok(PeerDeliverPlan {
+        outcome: rule.outcome,
+        ok: rule.ok,
+        status: rule.status,
+        stage: rule.stage,
+        queued: rule.queued,
+        persist: rule.persist,
+        emit_message_sse: sse.emit_message,
+        emit_file_hub_sse: sse.emit_file_hub_item,
+    })
+}
+
+#[appsdk_chip_compiler::compile_chips(typed)]
+pub fn peer_deliver_pipeline<'a>(
+) -> impl CompositeChip<PublicV1HttpPolicyTable, PeerDeliverInput<'a>, PeerDeliverPlan> {
+    use pipeline_runtime::ontology::{Chip, Effect, StaticChain};
+    StaticChain::bind_chips(
+        "daemon.public_v1.peer_deliver",
+        "peer_deliver_facts",
+        "peer_deliver_plan",
+        [
+            Chip::new(
+                "classify_peer_delivery_facts",
+                "peer_deliver_facts",
+                "classified_deliver",
+                Effect::Pure,
+                chip_classify_peer_delivery_facts,
+            ),
+            Chip::new(
+                "decide_peer_delivery_plan",
+                "classified_deliver",
+                "peer_deliver_plan",
+                Effect::Pure,
+                chip_decide_peer_delivery_plan,
+            ),
+        ],
+    )
+}
+
+pub(crate) fn peer_deliver_inspection() -> pipeline_runtime::ontology::Inspection {
+    peer_deliver_pipeline().inspect()
+}
+
+pub fn map_app_lease_error(err: &str) -> (StatusCode, &'static str, &str) {
+    let rule = table_engine::decide(
+        PUBLIC_V1_APP_ERROR_RULES,
+        table_engine::Mode::Ordered,
+        |r| r.prefix.is_none_or(|p| err.starts_with(p)),
+        |r| Ok(*r),
+    )
+    .map(|p| p[0])
+    .unwrap_or(PUBLIC_V1_APP_ERROR_RULES[PUBLIC_V1_APP_ERROR_RULES.len() - 1]);
+    let status = StatusCode::from_u16(rule.status_code).unwrap_or(StatusCode::BAD_REQUEST);
+    let msg = rule
+        .prefix
+        .and_then(|p| err.strip_prefix(p))
+        .unwrap_or(err);
+    (status, rule.code, msg)
+}
+
+fn app_lease_error_response(err: &str) -> Response {
+    let (status, code, msg) = map_app_lease_error(err);
+    (status, Json(json!({ "ok": false, "code": code, "message": msg }))).into_response()
+}
+
+fn message_not_found_response() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Json(json!({ "ok": false, "code": "not_found", "message": "message not found" })),
+    )
+        .into_response()
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -280,14 +513,7 @@ async fn handle_apps_register(
         body.lease_ttl_ms,
     ) {
         Ok((app, ttl)) => Json(json!({ "ok": true, "app": app, "leaseTtlMs": ttl })).into_response(),
-        Err(err) => {
-            let msg = err.strip_prefix("INVALID_REQUEST:").unwrap_or(&err);
-            (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "ok": false, "code": "invalid_request", "message": msg })),
-            )
-                .into_response()
-        }
+        Err(err) => app_lease_error_response(&err),
     }
 }
 
@@ -312,20 +538,7 @@ async fn handle_apps_heartbeat(
         body.lease_ttl_ms,
     ) {
         Ok((updated_app, _)) => Json(json!({ "ok": true, "app": updated_app })).into_response(),
-        Err(err) if err.starts_with("NOT_FOUND:") => (
-            StatusCode::NOT_FOUND,
-            Json(json!({
-                "ok": false,
-                "code": "not_found",
-                "message": err.trim_start_matches("NOT_FOUND:")
-            })),
-        )
-            .into_response(),
-        Err(err) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "ok": false, "code": "invalid_request", "message": err })),
-        )
-            .into_response(),
+        Err(err) => app_lease_error_response(&err),
     }
 }
 
@@ -460,37 +673,35 @@ async fn handle_peer_deliver(
         })
     };
 
-    let is_durable = body.envelope.delivery_mode == "durable_queue";
-    if !app_online && !is_durable {
+    let plan = peer_deliver_pipeline()
+        .run(
+            &DEFAULT_PUBLIC_V1_HTTP_POLICY,
+            PeerDeliverInput {
+                app_online,
+                delivery_mode: &body.envelope.delivery_mode,
+                topic: body.envelope.topic.as_deref(),
+            },
+        )
+        .expect("peer deliver decision plan");
+
+    if !plan.persist {
         return Json(json!({
-            "ok": false,
+            "ok": plan.ok,
             "messageId": body.message_id,
-            "status": "target_app_offline",
-            "stage": "rejected_fail_fast",
-            "queued": false,
+            "status": plan.status,
+            "stage": plan.stage,
+            "queued": plan.queued,
         }))
         .into_response();
     }
 
-    let status = if app_online {
-        "delivered".to_string()
-    } else {
-        "target_app_offline".to_string()
-    };
-    let stage = if app_online {
-        "delivered_to_app".to_string()
-    } else {
-        "queued_peer_inbox".to_string()
-    };
-    let queued = !app_online;
-
     let record = MessageRecord {
         message_id: body.message_id.clone(),
         direction: "inbound".to_string(),
-        status: status.clone(),
-        stage: stage.clone(),
+        status: plan.status.to_string(),
+        stage: plan.stage.to_string(),
         route_kind: Some("peer-http".to_string()),
-        queued,
+        queued: plan.queued,
         acked: false,
         consumed: false,
         target_device_id: Some(rt.device_id.clone()),
@@ -509,27 +720,27 @@ async fn handle_peer_deliver(
         rt.persist_state_locked(&guard);
     }
 
-    if app_online {
+    if plan.emit_message_sse {
         rt.emit_sse(
             Some(target_app_id.clone()),
             "message",
             serde_json::to_value(&record).unwrap_or_default(),
         );
-        if record.envelope.topic.as_deref() == Some(FILE_HUB_ITEM_TOPIC) {
-            rt.emit_sse(
-                Some(target_app_id),
-                "file_hub_item",
-                record.envelope.body.clone(),
-            );
-        }
+    }
+    if plan.emit_file_hub_sse {
+        rt.emit_sse(
+            Some(target_app_id),
+            "file_hub_item",
+            record.envelope.body.clone(),
+        );
     }
 
     Json(json!({
-        "ok": true,
+        "ok": plan.ok,
         "messageId": body.message_id,
-        "status": status,
-        "stage": stage,
-        "queued": queued,
+        "status": plan.status,
+        "stage": plan.stage,
+        "queued": plan.queued,
     }))
     .into_response()
 }
@@ -638,11 +849,7 @@ async fn handle_message_ack(
     }
     let mut guard = rt.inner.lock().unwrap();
     let Some(msg) = guard.messages.get_mut(&message_id) else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "ok": false, "code": "not_found", "message": "message not found" })),
-        )
-            .into_response();
+        return message_not_found_response();
     };
     msg.acked = true;
     msg.updated_at = now_iso();
@@ -662,11 +869,7 @@ async fn handle_message_consume(
     }
     let mut guard = rt.inner.lock().unwrap();
     let Some(msg) = guard.messages.get_mut(&message_id) else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "ok": false, "code": "not_found", "message": "message not found" })),
-        )
-            .into_response();
+        return message_not_found_response();
     };
     msg.acked = true;
     msg.consumed = true;
@@ -687,11 +890,7 @@ async fn handle_message_status(
     }
     let guard = rt.inner.lock().unwrap();
     let Some(msg) = guard.messages.get(&message_id) else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "ok": false, "code": "not_found", "message": "message not found" })),
-        )
-            .into_response();
+        return message_not_found_response();
     };
     Json(json!({ "ok": true, "message": msg })).into_response()
 }
@@ -845,4 +1044,52 @@ pub fn v1_router(rt: Arc<PublicV1Runtime>) -> Router {
         )
         .route("/v1/file-hub/items/:item_id/pull", post(handle_file_hub_item_pull))
         .with_state(rt)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_v1_http_decision_tables_and_circuit_cover_every_row() {
+        assert_eq!(peer_deliver_inspection().graph.id, "daemon.public_v1.peer_deliver");
+
+        for row in PEER_DELIVER_DECISION_RULES {
+            let plan = peer_deliver_pipeline()
+                .run(
+                    &DEFAULT_PUBLIC_V1_HTTP_POLICY,
+                    PeerDeliverInput {
+                        app_online: row.app_online,
+                        delivery_mode: if row.is_durable_queue == Some(true) { "durable_queue" } else { "best_effort" },
+                        topic: Some(FILE_HUB_ITEM_TOPIC),
+                    },
+                )
+                .unwrap();
+            assert_eq!(plan.outcome, row.outcome);
+            assert_eq!(plan.ok, row.ok);
+            assert_eq!(plan.status, row.status);
+            assert_eq!(plan.stage, row.stage);
+            assert_eq!(plan.queued, row.queued);
+            assert_eq!(plan.persist, row.persist);
+            assert_eq!(plan.emit_message_sse, row.outcome == PeerDeliverOutcome::DeliverNow);
+            assert_eq!(plan.emit_file_hub_sse, row.outcome == PeerDeliverOutcome::DeliverNow);
+        }
+
+        let no_topic = peer_deliver_pipeline()
+            .run(
+                &DEFAULT_PUBLIC_V1_HTTP_POLICY,
+                PeerDeliverInput {
+                    app_online: true,
+                    delivery_mode: "durable_queue",
+                    topic: Some("other"),
+                },
+            )
+            .unwrap();
+        assert!(no_topic.emit_message_sse);
+        assert!(!no_topic.emit_file_hub_sse);
+
+        assert_eq!(map_app_lease_error("NOT_FOUND:missing"), (StatusCode::NOT_FOUND, "not_found", "missing"));
+        assert_eq!(map_app_lease_error("INVALID_REQUEST:bad"), (StatusCode::BAD_REQUEST, "invalid_request", "bad"));
+        assert_eq!(map_app_lease_error("other"), (StatusCode::BAD_REQUEST, "invalid_request", "other"));
+    }
 }
