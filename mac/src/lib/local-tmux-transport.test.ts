@@ -241,4 +241,48 @@ describe('Mac local tmux transport connection', () => {
       error: 'local tmux transport closed',
     });
   });
+
+  it('updates connection state to connected before invoking onServerMessage', () => {
+    const harness = installLocalTmuxApi();
+    const controller = createLocalTmuxTransportController();
+    let statusDuringConnectedCallback = '';
+
+    controller.connect({ sessionName: 'zterm_mirror_lab' }, {
+      onServerMessage: (message) => {
+        if (message.type === 'connected') {
+          statusDuringConnectedCallback = controller.getState().status;
+        }
+      },
+    });
+    const clientId = localTmuxApi.connect.mock.calls[0]![0].clientId;
+    harness.emit({
+      clientId,
+      message: {
+        type: 'connected',
+        payload: { sessionId: 'local:zterm_mirror_lab' },
+      } as BridgeServerMessage,
+    });
+
+    expect(statusDuringConnectedCallback).toBe('connected');
+  });
+
+  it('reconnects when sendInput is invoked while transport status is error', () => {
+    const harness = installLocalTmuxApi();
+    const controller = createLocalTmuxTransportController();
+
+    controller.connect({ sessionName: 'zterm_mirror_lab' });
+    const clientId = localTmuxApi.connect.mock.calls[0]![0].clientId;
+    harness.emit({
+      clientId,
+      message: {
+        type: 'closed',
+        payload: { reason: 'local tmux transport closed' },
+      } as BridgeServerMessage,
+    });
+    expect(controller.getState().status).toBe('error');
+
+    controller.sendInput('ls\r');
+    expect(localTmuxApi.connect).toHaveBeenCalledTimes(2);
+    expect(controller.getState().status).toBe('connecting');
+  });
 });

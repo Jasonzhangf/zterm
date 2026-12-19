@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBridgeTransportController } from './bridge-transport';
 import type { BridgeServerMessage, EditableHost } from '@zterm/shared';
 
-const CLIENT_PING_INTERVAL_MS = 30000;
-const CLIENT_PONG_TIMEOUT_MS = 70000;
+const CLIENT_PING_INTERVAL_MS = 10000;
+const CLIENT_PONG_TIMEOUT_MS = 25000;
 
 class MockWebSocket {
   static CONNECTING = 0;
@@ -248,7 +248,7 @@ describe('Mac bridge transport connection', () => {
     });
   });
 
-  it('does not close an open daemon websocket only because heartbeat pong is overdue', () => {
+  it('closes a stale open websocket and schedules reconnect when heartbeat pong times out', () => {
     const controller = createBridgeTransportController();
     const nowSpy = vi.spyOn(Date, 'now');
     let now = 1_000;
@@ -257,15 +257,10 @@ describe('Mac bridge transport connection', () => {
       controller.connect(makeHost());
       const ws = MockWebSocket.instances[0]!;
       ws.triggerOpen();
-      const sessionOpen = readSent(ws).at(-1);
       ws.triggerMessage({
-        type: 'session-ticket',
-        payload: {
-          openRequestId: sessionOpen.payload.openRequestId,
-          sessionTransportToken: 'ticket-1',
-          sessionName: 'zterm_mirror_lab',
-        },
-      } as BridgeServerMessage);
+        type: 'mux-ready',
+        payload: { version: 1, daemonHostId: 'mac-studio' },
+      } as unknown as BridgeServerMessage);
       ws.triggerMessage({
         type: 'connected',
         payload: { sessionId: 'daemon-session-1' },
@@ -275,16 +270,150 @@ describe('Mac bridge transport connection', () => {
       now += CLIENT_PONG_TIMEOUT_MS + 1;
       vi.advanceTimersByTime(CLIENT_PING_INTERVAL_MS);
 
-      expect(ws.readyState).toBe(MockWebSocket.OPEN);
-      expect(readSent(ws).some((message) => message.type === 'mux-ping')).toBe(true);
+      expect(ws.readyState).toBe(MockWebSocket.CLOSED);
       expect(controller.getState()).toMatchObject({
-        status: 'connected',
+        status: 'error',
         connectedSessionId: 'daemon-session-1',
-        error: '',
+        error: 'Bridge heartbeat timed out',
       });
+
+      vi.advanceTimersByTime(1_000);
+      expect(MockWebSocket.instances).toHaveLength(2);
     } finally {
       nowSpy.mockRestore();
     }
+  });
+
+  it('closes stale socket and auto-reconnects on recoverable mux-channel-closed error', () => {
+    const controller = createBridgeTransportController();
+    controller.connect(makeHost());
+    const firstWs = MockWebSocket.instances[0]!;
+    firstWs.triggerOpen();
+    firstWs.triggerMessage({
+      type: 'mux-ready',
+      payload: { version: 1, daemonHostId: 'mac-studio' },
+    } as unknown as BridgeServerMessage);
+    firstWs.triggerMessage({
+      type: 'connected',
+      payload: { sessionId: 'daemon-session-1' },
+    } as BridgeServerMessage);
+
+    firstWs.triggerMessage({
+      type: 'mux-channel-closed',
+      payload: { channelId: 'ch-1', reason: 'channel died', code: 'channel_closed' },
+    } as unknown as BridgeServerMessage);
+
+    expect(firstWs.readyState).toBe(MockWebSocket.CLOSED);
+    expect(controller.getState().status).toBe('error');
+
+    vi.advanceTimersByTime(1_000);
+    expect(MockWebSocket.instances).toHaveLength(2);
+    const secondWs = MockWebSocket.instances[1]!;
+    secondWs.triggerOpen();
+    secondWs.triggerMessage({
+      type: 'mux-ready',
+      payload: { version: 1, daemonHostId: 'mac-studio' },
+    } as unknown as BridgeServerMessage);
+    secondWs.triggerMessage({
+      type: 'connected',
+      payload: { sessionId: 'daemon-session-2' },
+    } as BridgeServerMessage);
+
+    expect(controller.getState()).toMatchObject({
+      status: 'connected',
+      connectedSessionId: 'daemon-session-2',
+      error: '',
+    });
+    controller.sendInput('ok\r');
+    expect(readSent(secondWs).some((m) => m.type === 'mux-channel-message' && m.payload?.message?.type === 'input')).toBe(true);
+  });
+
+  it('does not auto-reconnect on unauthorized or tmux_session_unavailable errors', () => {
+    for (const [code, reason] of [
+      ['unauthorized', 'Unauthorized'],
+      ['tmux_session_unavailable', 'Session missing'],
+    ] as const) {
+      MockWebSocket.reset();
+      const controller = createBridgeTransportController();
+      controller.connect(makeHost());
+      const ws = MockWebSocket.instances[0]!;
+      ws.triggerOpen();
+      ws.triggerMessage({
+        type: 'mux-ready',
+        payload: { version: 1, daemonHostId: 'mac-studio' },
+      } as unknown as BridgeServerMessage);
+      ws.triggerMessage({
+        type: 'connected',
+        payload: { sessionId: 'daemon-session-1' },
+      } as BridgeServerMessage);
+
+      ws.triggerMessage({
+        type: 'mux-error',
+        payload: { code, message: reason },
+      } as unknown as BridgeServerMessage);
+
+      expect(controller.getState().status).toBe('error');
+      vi.advanceTimersByTime(60_000);
+      controller.sendInput('try\r');
+      expect(MockWebSocket.instances).toHaveLength(1);
+    }
+  });
+
+  it('does not poison transport status on business errors like paste_image_failed', () => {
+    const controller = createBridgeTransportController();
+    controller.connect(makeHost());
+    const ws = MockWebSocket.instances[0]!;
+    ws.triggerOpen();
+    ws.triggerMessage({
+      type: 'mux-ready',
+      payload: { version: 1, daemonHostId: 'mac-studio' },
+    } as unknown as BridgeServerMessage);
+    ws.triggerMessage({
+      type: 'connected',
+      payload: { sessionId: 'daemon-session-1' },
+    } as BridgeServerMessage);
+
+    ws.triggerMessage({
+      type: 'error',
+      payload: { code: 'paste_image_failed', message: 'no image' },
+    } as unknown as BridgeServerMessage);
+
+    expect(ws.readyState).toBe(MockWebSocket.OPEN);
+    expect(controller.getState()).toMatchObject({
+      status: 'connected',
+      connectedSessionId: 'daemon-session-1',
+      error: '',
+    });
+  });
+
+  it('triggers immediate reconnect when user sends input after max reconnect attempts exhausted', () => {
+    const controller = createBridgeTransportController();
+    controller.connect(makeHost());
+    let ws = MockWebSocket.instances[0]!;
+    ws.triggerOpen();
+    ws.triggerMessage({
+      type: 'mux-ready',
+      payload: { version: 1, daemonHostId: 'mac-studio' },
+    } as unknown as BridgeServerMessage);
+    ws.triggerMessage({
+      type: 'connected',
+      payload: { sessionId: 'daemon-session-1' },
+    } as BridgeServerMessage);
+
+    // Exhaust MAX_RECONNECT_ATTEMPTS (6)
+    for (let i = 0; i < 6; i += 1) {
+      ws.close(1006, 'lost');
+      vi.advanceTimersByTime(20_000);
+      ws = MockWebSocket.instances[MockWebSocket.instances.length - 1]!;
+    }
+    ws.close(1006, 'lost-final');
+    const countAfterExhaustion = MockWebSocket.instances.length;
+    vi.advanceTimersByTime(60_000);
+    expect(MockWebSocket.instances).toHaveLength(countAfterExhaustion);
+    expect(controller.getState().status).toBe('error');
+
+    controller.sendInput('wake\r');
+    expect(MockWebSocket.instances).toHaveLength(countAfterExhaustion + 1);
   });
 
   it('keeps manual disconnect as idle instead of reporting a transport error', () => {

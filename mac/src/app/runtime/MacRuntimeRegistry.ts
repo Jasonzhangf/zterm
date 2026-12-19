@@ -207,19 +207,30 @@ export function createMacRuntimeRegistry(factory: MacRuntimeFactory = createTerm
     emitRuntime(runtimeKey);
   };
 
-  const connectEntry = (runtimeKey: MacRuntimeKey, entry: RuntimeEntry, target: MacRuntimeEnsureTarget) => {
+  const connectEntry = (
+    runtimeKey: MacRuntimeKey,
+    entry: RuntimeEntry,
+    target: MacRuntimeEnsureTarget,
+    options?: { force?: boolean },
+  ) => {
     const nextSignature = buildEnsureTargetSignature(target);
-    if (entry.connectedSignature === nextSignature) {
+    if (!options?.force && entry.connectedSignature === nextSignature) {
       return;
     }
     if (target.kind === 'local-tmux') {
-      entry.runtime.connectLocalTmux({
+      const localTarget = {
         sessionName: target.sessionName.trim(),
         title: target.title,
-      });
+      };
+      if (options?.force) {
+        entry.runtime.connectLocalTmux(localTarget, { force: true });
+      } else {
+        entry.runtime.connectLocalTmux(localTarget);
+      }
     } else {
       entry.runtime.connectRemote(target.target, {
         mode: target.connectionPlane ?? 'terminal',
+        ...(options?.force ? { force: true } : {}),
       });
     }
     recordAlphaP0RuntimeRegistryEvent('runtimeConnectCalls', { runtimeKey, target });
@@ -306,7 +317,7 @@ export function createMacRuntimeRegistry(factory: MacRuntimeFactory = createTerm
         return false;
       }
       entry.connectedSignature = '';
-      connectEntry(runtimeKey, entry, entry.target);
+      connectEntry(runtimeKey, entry, entry.target, { force: true });
       entry.runtime.setActivityMode(runtimeKey === activeRuntimeKey ? 'active' : 'idle');
       emitRuntime(runtimeKey);
       return true;

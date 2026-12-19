@@ -768,4 +768,50 @@ describe('session-context-input-runtime', () => {
       );
     });
   });
+
+  it('triggers immediate reconnect with resetAttempt true when user types while transport is unavailable', () => {
+    const scheduleReconnect = vi.fn();
+    sendInput({
+      sessionId: 'session-error',
+      data: 'enter\r',
+      refs: {
+        sessionsRef: { current: [{ id: 'session-error', state: 'error', reliableInputSupported: false } as any] },
+        stateRef: { current: { activeSessionId: 'session-error' } },
+      },
+      daemonConnection: createDaemonConnection(() => createResource('session-error', null)),
+      isReconnectInFlight: () => false,
+      hasPendingSessionTransportOpen: () => false,
+      isPendingSessionTransportOpenStale: () => false,
+      scheduleReconnect,
+    });
+
+    expect(scheduleReconnect).toHaveBeenCalledWith('session-error', 'input transport unavailable', true, {
+      immediate: true,
+      resetAttempt: true,
+      force: true,
+    });
+  });
+
+  it('triggers immediate reconnect with resetAttempt true for reliable input when socket is closed', () => {
+    const scheduleReconnect = vi.fn();
+    sendInput({
+      sessionId: 'session-reliable-error',
+      data: 'ls\r',
+      refs: {
+        sessionsRef: { current: [{ id: 'session-reliable-error', state: 'error', reliableInputSupported: true } as any] },
+        stateRef: { current: { activeSessionId: 'session-reliable-error' } },
+      },
+      daemonConnection: createDaemonConnection(() => createResource('session-reliable-error', null)),
+      isReconnectInFlight: () => false,
+      hasPendingSessionTransportOpen: () => false,
+      isPendingSessionTransportOpenStale: () => false,
+      scheduleReconnect,
+    });
+
+    expect(scheduleReconnect).toHaveBeenCalledWith('session-reliable-error', 'input transport unavailable', true, {
+      immediate: true,
+      resetAttempt: true,
+      force: true,
+    });
+  });
 });

@@ -61,8 +61,8 @@ type RuntimeSyncState = {
 export interface TerminalRuntimeController {
   getState: () => TerminalRuntimeState;
   subscribe: (listener: () => void) => () => void;
-  connectRemote: (host: EditableHost | Host, options?: { mode?: 'terminal' | 'control-only' }) => void;
-  connectLocalTmux: (target: { sessionName: string; title?: string }) => void;
+  connectRemote: (host: EditableHost | Host, options?: { mode?: 'terminal' | 'control-only'; force?: boolean }) => void;
+  connectLocalTmux: (target: { sessionName: string; title?: string }, options?: { force?: boolean }) => void;
   disconnect: () => void;
   setActivityMode: (mode: TerminalRuntimeActivityMode) => void;
   updateViewport: (viewState: TerminalRuntimeViewState) => void;
@@ -155,6 +155,9 @@ function shouldPullFollowBuffer(
   const daemonRevision = Math.max(0, Math.floor(state.daemonHeadRevision || 0));
   const localRevision = Math.max(0, Math.floor(buffer.revision || 0));
 
+  if (daemonRevision > 0 && localRevision > 0 && daemonRevision < localRevision) {
+    return true;
+  }
   if (daemonRevision > localRevision) {
     return true;
   }
@@ -283,6 +286,7 @@ export function createTerminalRuntime(): TerminalRuntimeController {
   let headTickTimer: ReturnType<typeof setInterval> | null = null;
   let lastHeadRequestAt = 0;
   let lastBufferSyncKey = '';
+  let pendingRevisionReset = false;
   let state: TerminalRuntimeState = {
     connection: bridgeTransport.getState(),
     buffer: bufferStore.getState(),
@@ -390,7 +394,12 @@ export function createTerminalRuntime(): TerminalRuntimeController {
 
   const handleServerMessage = (message: BridgeServerMessage) => {
     if (message.type === 'connected') {
+      head = null;
       lastBufferSyncKey = '';
+      lastHeadRequestAt = 0;
+      if (connectionPlaneMode !== 'control-only' && activityMode === 'active') {
+        startHeadTick();
+      }
       requestCurrentHead({ force: true });
       return;
     }
@@ -398,6 +407,15 @@ export function createTerminalRuntime(): TerminalRuntimeController {
     if (message.type === 'buffer-head') {
       const previousHead = head;
       head = normalizeHead(message.payload);
+      const localRevision = Math.max(0, Math.floor(state.buffer.canonicalBuffer.revision || 0));
+      const revisionResetDetected = head.revision > 0 && localRevision > 0 && head.revision < localRevision;
+      if (revisionResetDetected) {
+        pendingRevisionReset = true;
+        lastBufferSyncKey = '';
+        syncState();
+        requestCurrentViewportSync({ force: true });
+        return;
+      }
       if (previousHead && previousHead.revision !== head.revision) {
         lastBufferSyncKey = '';
       }
@@ -406,6 +424,23 @@ export function createTerminalRuntime(): TerminalRuntimeController {
         applyViewportDemand();
       }
       return;
+    }
+
+    if (message.type === 'buffer-sync') {
+      const localRevision = Math.max(0, Math.floor(state.buffer.canonicalBuffer.revision || 0));
+      const incomingRevision = Math.max(0, Math.floor(message.payload.revision || 0));
+      if (incomingRevision > 0 && localRevision > 0 && incomingRevision < localRevision) {
+        const hasPayloadContent =
+          (Array.isArray(message.payload.lines) && message.payload.lines.length > 0)
+          || message.payload.endIndex > message.payload.startIndex
+          || incomingRevision === head?.revision;
+        if (hasPayloadContent) {
+          bufferStore.reset();
+          pendingRevisionReset = false;
+        }
+      } else if (pendingRevisionReset && incomingRevision >= localRevision) {
+        pendingRevisionReset = false;
+      }
     }
 
     const applied = bufferStore.applyServerMessage(message);
@@ -432,16 +467,21 @@ export function createTerminalRuntime(): TerminalRuntimeController {
       const nextSignature = `${nextPlaneMode}:${buildRuntimeRequestSignature(host)}`;
       const currentConnection = bridgeTransport.getState();
       if (
-        nextSignature
+        !options?.force
+        && nextSignature
         && nextSignature === lastRequestedSignature
         && (currentConnection.status === 'connecting' || currentConnection.status === 'connected')
       ) {
         return;
       }
+      if (options?.force) {
+        activeTransport.disconnect();
+      }
       connectionPlaneMode = nextPlaneMode;
       lastRequestedSignature = nextSignature;
       lastBufferSyncKey = '';
       lastHeadRequestAt = 0;
+      pendingRevisionReset = false;
       head = null;
       clearQueuedReadingSync();
       stopHeadTick();
@@ -453,20 +493,25 @@ export function createTerminalRuntime(): TerminalRuntimeController {
       }, { mode: nextPlaneMode });
       startHeadTick();
     },
-    connectLocalTmux: (target) => {
+    connectLocalTmux: (target, options) => {
       const nextSignature = JSON.stringify({ localTmux: target.sessionName });
       const currentConnection = localTransport.getState();
       if (
-        nextSignature
+        !options?.force
+        && nextSignature
         && nextSignature === lastRequestedSignature
         && (currentConnection.status === 'connecting' || currentConnection.status === 'connected')
       ) {
         return;
       }
+      if (options?.force) {
+        activeTransport.disconnect();
+      }
       connectionPlaneMode = 'terminal';
       lastRequestedSignature = nextSignature;
       lastBufferSyncKey = '';
       lastHeadRequestAt = 0;
+      pendingRevisionReset = false;
       head = null;
       clearQueuedReadingSync();
       bridgeTransport.disconnect();
@@ -488,6 +533,7 @@ export function createTerminalRuntime(): TerminalRuntimeController {
       head = null;
       lastHeadRequestAt = 0;
       lastBufferSyncKey = '';
+      pendingRevisionReset = false;
       bridgeTransport.disconnect();
       localTransport.disconnect();
       syncState();

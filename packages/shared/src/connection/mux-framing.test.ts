@@ -106,4 +106,48 @@ describe('five-layer mux framing separation', () => {
       (globalThis as unknown as { WebSocket: unknown }).WebSocket = origWs;
     }
   });
+
+  it('invokes onConnected before onMessage when connected arrives on a mux channel', () => {
+    const order: string[] = [];
+    class FakeWebSocket {
+      static CLOSING = 2;
+      readyState = 1;
+      onopen: (() => void) | null = null;
+      onmessage: ((ev: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onclose: ((ev: { reason?: string; code?: number }) => void) | null = null;
+      send() {}
+      close() {
+        this.readyState = 3;
+      }
+    }
+    const origWs = globalThis.WebSocket;
+    (globalThis as unknown as { WebSocket: unknown }).WebSocket = FakeWebSocket;
+    try {
+      const ws = openBridgeConnection(
+        { bridgeHost: '127.0.0.1', bridgePort: 3333, authToken: 'tok' },
+        { type: 'connect', sessionName: 'main', cols: 80, rows: 24 },
+        {
+          onConnected: () => order.push('onConnected'),
+          onMessage: (message) => order.push(`onMessage:${message.type}`),
+        },
+      ) as unknown as FakeWebSocket;
+      ws.onopen?.();
+      ws.onmessage?.({
+        data: JSON.stringify({
+          type: 'mux-ready',
+          payload: { version: 1, daemonHostId: 'mac-studio' },
+        }),
+      });
+      ws.onmessage?.({
+        data: JSON.stringify({
+          type: 'connected',
+          payload: { sessionId: 'daemon-1' },
+        }),
+      });
+      expect(order).toEqual(['onConnected', 'onMessage:connected']);
+    } finally {
+      (globalThis as unknown as { WebSocket: unknown }).WebSocket = origWs;
+    }
+  });
 });
