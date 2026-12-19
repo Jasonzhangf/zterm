@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   DEFAULT_REMOTE_WINDOW_PHRASE_SHORTCUTS,
-  REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS,
   REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS,
-  REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS,
   createStorageSchemaTable,
   type SyncedRemoteWindowShortcutItem,
 } from '@zterm/shared';
 import { MinimalIcon } from '../../components/MinimalIcon';
+import {
+  DEFAULT_MAC_QUICKBAR_DRAG_POLICY,
+  MAC_QUICKBAR_BUTTON_ACTION_CHIPS,
+  MAC_QUICKBAR_BUTTON_ACTION_TABLE,
+  MAC_QUICKBAR_DRAG_CHIPS,
+  MAC_QUICKBAR_SHORTCUT_ROUTE_CHIPS,
+  MAC_QUICKBAR_SHORTCUT_ROUTE_TABLE,
+  formatShortcutDraftLabel,
+  keyToDomCode,
+  resolveQuickBarMicBadge,
+} from '../../operators/mac-quickbar-chips';
 
 export interface ClipboardHistoryItem {
   id: string;
@@ -61,7 +70,6 @@ const MAC_QUICKBAR_CONFIG = {
   customShortcutsKey: 'zterm:mac-rw-custom-shortcuts:v1',
   positionKey: 'zterm:mac-rw-quickbar-pos:v1',
   collapsedKey: 'zterm:mac-rw-quickbar-collapsed:v1',
-  dragThresholdPx: 6,
   singleShortcuts: [
     { id: 'esc', label: 'Esc', key: 'Escape', code: 'Escape' },
     { id: 'tab', label: 'Tab', key: 'Tab', code: 'Tab' },
@@ -112,16 +120,31 @@ const MAC_QUICKBAR_CONFIG = {
   })) as MacQuickBarShortcut[],
 };
 
-function isComboShortcut(sc: MacQuickBarShortcut): boolean {
-  return Boolean(sc.ctrlKey || sc.metaKey || sc.altKey || sc.shiftKey);
+function activeBtnStyle(active: boolean, subtleBorder = false) {
+  return {
+    ...btnStyle,
+    display: 'inline-flex' as const,
+    alignItems: 'center' as const,
+    gap: 4,
+    background: active ? 'var(--shell-panelActive)' : undefined,
+    color: active ? 'var(--shell-panelActiveText)' : undefined,
+    borderColor: active
+      ? (subtleBorder ? 'color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)' : 'currentColor')
+      : undefined,
+  };
 }
 
-function keyToDomCode(rawKey: string): string {
-  const trimmed = rawKey.trim();
-  if (/^[a-zA-Z]$/.test(trimmed)) return `Key${trimmed.toUpperCase()}`;
-  if (/^[0-9]$/.test(trimmed)) return `Digit${trimmed}`;
-  if (trimmed === ' ') return 'Space';
-  return trimmed;
+function inlineBtnStyle() {
+  return { ...btnStyle, display: 'inline-flex' as const, alignItems: 'center' as const, gap: 4 };
+}
+
+function handleSingleFileInputChange(
+  event: React.ChangeEvent<HTMLInputElement>,
+  onFile: (file: File) => void,
+) {
+  const file = event.currentTarget.files?.[0];
+  event.currentTarget.value = '';
+  if (file) onFile(file);
 }
 
 export const MAC_FLOATING_QUICKBAR_STORAGE_TABLE = createStorageSchemaTable({
@@ -302,7 +325,8 @@ export function MacFloatingQuickBar({
     }));
 
   const fireShortcut = useCallback((sc: MacQuickBarShortcut) => {
-    if (sc.sequence) {
+    const route = MAC_QUICKBAR_SHORTCUT_ROUTE_CHIPS.run(MAC_QUICKBAR_SHORTCUT_ROUTE_TABLE, sc);
+    if (route.dispatchKind === 'send-text' && sc.sequence) {
       onSendText?.(sc.sequence);
       return;
     }
@@ -317,12 +341,12 @@ export function MacFloatingQuickBar({
 
   const singleRowShortcuts = [
     ...MAC_QUICKBAR_CONFIG.singleShortcuts,
-    ...customShortcuts.filter((sc) => !isComboShortcut(sc) && !sc.sequence),
+    ...customShortcuts.filter((sc) => MAC_QUICKBAR_SHORTCUT_ROUTE_CHIPS.run(MAC_QUICKBAR_SHORTCUT_ROUTE_TABLE, sc).rowBucket === 'single-row'),
   ];
   const comboRowShortcuts = [
     ...MAC_QUICKBAR_CONFIG.phraseShortcuts,
     ...MAC_QUICKBAR_CONFIG.comboShortcuts,
-    ...customShortcuts.filter((sc) => isComboShortcut(sc) || Boolean(sc.sequence)),
+    ...customShortcuts.filter((sc) => MAC_QUICKBAR_SHORTCUT_ROUTE_CHIPS.run(MAC_QUICKBAR_SHORTCUT_ROUTE_TABLE, sc).rowBucket === 'combo-row'),
   ];
 
   const handleDragPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
@@ -345,14 +369,20 @@ export function MacFloatingQuickBar({
 
   const handleDragPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
-    if (!drag || drag.pointerId !== e.pointerId) return;
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
-    if (!drag.moved && Math.hypot(dx, dy) >= MAC_QUICKBAR_CONFIG.dragThresholdPx) {
-      drag.moved = true;
-    }
-    if (drag.moved) {
-      setOffset({ x: Math.round(drag.originX + dx), y: Math.round(drag.originY + dy) });
+    if (!drag) return;
+    const plan = MAC_QUICKBAR_DRAG_CHIPS.run(DEFAULT_MAC_QUICKBAR_DRAG_POLICY, {
+      phase: 'move',
+      pointerMatches: drag.pointerId === e.pointerId,
+      alreadyMoved: drag.moved,
+      dx: e.clientX - drag.startX,
+      dy: e.clientY - drag.startY,
+      originX: drag.originX,
+      originY: drag.originY,
+    });
+    if (plan.outcome === 'ignore') return;
+    drag.moved = plan.moved;
+    if (plan.outcome === 'update-offset' && plan.nextOffset) {
+      setOffset(plan.nextOffset);
     }
   };
 
@@ -364,13 +394,18 @@ export function MacFloatingQuickBar({
     } catch {
       // ignore
     }
-    if (drag.moved) {
-      const next = {
-        x: Math.round(drag.originX + (e.clientX - drag.startX)),
-        y: Math.round(drag.originY + (e.clientY - drag.startY)),
-      };
-      setOffset(next);
-      writeQuickBarOffset(next);
+    const plan = MAC_QUICKBAR_DRAG_CHIPS.run(DEFAULT_MAC_QUICKBAR_DRAG_POLICY, {
+      phase: 'up',
+      pointerMatches: true,
+      alreadyMoved: drag.moved,
+      dx: e.clientX - drag.startX,
+      dy: e.clientY - drag.startY,
+      originX: drag.originX,
+      originY: drag.originY,
+    });
+    if (plan.outcome === 'commit-offset-and-suppress-click' && plan.nextOffset) {
+      setOffset(plan.nextOffset);
+      writeQuickBarOffset(plan.nextOffset);
       suppressClickRef.current = true;
       window.setTimeout(() => { suppressClickRef.current = false; }, 180);
     }
@@ -379,8 +414,15 @@ export function MacFloatingQuickBar({
 
   const handleAddShortcut = () => {
     const key = draftKey.trim();
-    const label = draftLabel.trim() || `${draftCtrl ? '⌃' : ''}${draftAlt ? '⌥' : ''}${draftShift ? '⇧' : ''}${draftMeta ? '⌘' : ''}${key.toUpperCase()}`;
     if (!key) return;
+    const label = formatShortcutDraftLabel({
+      draftLabel,
+      key,
+      ctrlKey: draftCtrl,
+      altKey: draftAlt,
+      shiftKey: draftShift,
+      metaKey: draftMeta,
+    });
     const nextItem: MacQuickBarShortcut = {
       id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       label,
@@ -428,27 +470,31 @@ export function MacFloatingQuickBar({
             stopRepeating();
             setRepeatingId(sc.id);
             fireShortcut(sc);
-            const intervalMs = sc.sequence
-              ? REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS
-              : REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS;
+            const { repeatIntervalMs } = MAC_QUICKBAR_SHORTCUT_ROUTE_CHIPS.run(MAC_QUICKBAR_SHORTCUT_ROUTE_TABLE, sc);
             repeatIntervalRef.current = window.setInterval(() => {
               fireShortcut(sc);
-            }, intervalMs);
+            }, repeatIntervalMs);
           }, REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS);
         }}
         onPointerUp={clearLongPressTimer}
         onPointerCancel={clearLongPressTimer}
         onPointerLeave={clearLongPressTimer}
         onClick={() => {
-          if (longPressTriggeredRef.current) {
+          const decision = MAC_QUICKBAR_BUTTON_ACTION_CHIPS.run(MAC_QUICKBAR_BUTTON_ACTION_TABLE, {
+            keysEnabled,
+            longPressTriggered: longPressTriggeredRef.current,
+            isRepeating: repeatingId === sc.id,
+          });
+          if (decision.clearsLongPressFlag) {
             longPressTriggeredRef.current = false;
-            return;
           }
-          if (repeatingId === sc.id) {
+          if (decision.action === 'stop-repeat') {
             stopRepeating();
             return;
           }
-          fireShortcut(sc);
+          if (decision.action === 'fire-shortcut') {
+            fireShortcut(sc);
+          }
         }}
       >
         {isRepeating ? `⟳ ${sc.label}` : sc.label}
@@ -469,11 +515,7 @@ export function MacFloatingQuickBar({
           type="file"
           accept="image/*"
           style={{ display: 'none' }}
-          onChange={(e) => {
-            const file = e.currentTarget.files?.[0];
-            e.currentTarget.value = '';
-            if (file) onUploadImage(file);
-          }}
+          onChange={(e) => handleSingleFileInputChange(e, onUploadImage)}
         />
       ) : null}
       {onSendFileReveal ? (
@@ -482,11 +524,7 @@ export function MacFloatingQuickBar({
           type="file"
           data-testid="mac-quickbar-send-file-reveal-input"
           style={{ display: 'none' }}
-          onChange={(e) => {
-            const file = e.currentTarget.files?.[0];
-            e.currentTarget.value = '';
-            if (file) onSendFileReveal(file);
-          }}
+          onChange={(e) => handleSingleFileInputChange(e, onSendFileReveal)}
         />
       ) : null}
 
@@ -784,20 +822,12 @@ export function MacFloatingQuickBar({
                 {onToggleMic ? <button
                   type="button"
                   className="mac-secondary-button"
-                  style={{
-                    ...btnStyle,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    background: micActive ? 'var(--shell-panelActive)' : undefined,
-                    color: micActive ? 'var(--shell-panelActiveText)' : undefined,
-                    borderColor: micActive ? 'currentColor' : undefined,
-                  }}
+                  style={activeBtnStyle(micActive)}
                   title="语音虚拟麦克风"
                   onClick={onToggleMic}
                 >
                   <MinimalIcon name="mic" size={13} />
-                  {micPending ? '…' : micActive ? '开' : null}
+                  {resolveQuickBarMicBadge(micPending, micActive)}
                 </button> : null}
               </div>
               <div
@@ -832,7 +862,7 @@ export function MacFloatingQuickBar({
                     type="button"
                     className="mac-secondary-button"
                     data-testid="mac-quickbar-window-picker"
-                    style={{ ...btnStyle, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    style={inlineBtnStyle()}
                     title="快速选择或打开新的串流窗口"
                     onClick={onOpenWindowPicker}
                   >
@@ -844,15 +874,7 @@ export function MacFloatingQuickBar({
                     type="button"
                     className="mac-secondary-button"
                     data-testid="mac-quickbar-stage-relayout"
-                    style={{
-                      ...btnStyle,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      background: relayoutFeedback ? 'var(--shell-panelActive)' : undefined,
-                      color: relayoutFeedback ? 'var(--shell-panelActiveText)' : undefined,
-                      borderColor: relayoutFeedback ? 'currentColor' : undefined,
-                    }}
+                    style={activeBtnStyle(relayoutFeedback)}
                     title="一键排版远端桌面窗口（按比例对齐位置与尺寸）"
                     onClick={() => {
                       onStageRelayout();
@@ -867,7 +889,7 @@ export function MacFloatingQuickBar({
                   <button
                     type="button"
                     className="mac-secondary-button"
-                    style={{ ...btnStyle, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    style={inlineBtnStyle()}
                     title="选择图片发送到远端并粘贴"
                     onClick={() => imageInputRef.current?.click()}
                   >
@@ -879,7 +901,7 @@ export function MacFloatingQuickBar({
                     type="button"
                     className="mac-secondary-button"
                     data-testid="mac-quickbar-send-file-reveal"
-                    style={{ ...btnStyle, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    style={inlineBtnStyle()}
                     title="传输文件到远端下载目录并弹窗定位"
                     onClick={() => sendFileRevealInputRef.current?.click()}
                   >
@@ -891,15 +913,7 @@ export function MacFloatingQuickBar({
                     type="button"
                     className="mac-secondary-button"
                     data-testid="mac-quickbar-file-transfer-toggle"
-                    style={{
-                      ...btnStyle,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      background: fileTransferOpen ? 'var(--shell-panelActive)' : undefined,
-                      color: fileTransferOpen ? 'var(--shell-panelActiveText)' : undefined,
-                      borderColor: fileTransferOpen ? 'color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)' : undefined,
-                    }}
+                    style={activeBtnStyle(fileTransferOpen, true)}
                     title="打开右侧双向文件浏览与传输 (FTP)"
                     onClick={onToggleFileTransfer}
                   >
@@ -910,15 +924,7 @@ export function MacFloatingQuickBar({
                   type="button"
                   className="mac-secondary-button"
                   data-testid="mac-quickbar-clipboard-dialog-toggle"
-                  style={{
-                    ...btnStyle,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    background: clipboardDialogOpen ? 'var(--shell-panelActive)' : undefined,
-                    color: clipboardDialogOpen ? 'var(--shell-panelActiveText)' : undefined,
-                    borderColor: clipboardDialogOpen ? 'color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)' : undefined,
-                  }}
+                  style={activeBtnStyle(clipboardDialogOpen, true)}
                   onClick={() => setClipboardDialogOpen((v) => !v)}
                 >
                   <MinimalIcon name="clipboard" size={13} /> {clipboardHistory.length}
