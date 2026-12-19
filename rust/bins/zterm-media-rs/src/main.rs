@@ -1631,8 +1631,10 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 };
                 let state_clone = Arc::clone(&state);
                 let out_clone = out_tx.clone();
+                let rt_handle = tokio::runtime::Handle::current();
                 tokio::task::spawn_blocking(move || {
                     zterm_capture_vt::wake_display_for_remote_activity();
+                    let mut paste_lease_gen: Option<u64> = None;
                     if let ResolvedMediaPasteTarget::AppWindow { pid, window_id, verify_os_window } = resolved_target {
                         if verify_os_window && zterm_input::get_window_bounds(window_id).is_none() {
                             emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some(format!("remote-window target window {window_id} is no longer open")));
@@ -1643,8 +1645,11 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 crate::ontology::HostOsFocusTrigger::UserExplicitPaste,
                             ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
                         {
-                            zterm_input::ensure_text_input_focused(pid, window_id);
-                            std::thread::sleep(std::time::Duration::from_millis(80));
+                            let (lg, refocused) = input_dispatch::acquire_transient_app_focus_blocking(pid, window_id, true);
+                            paste_lease_gen = lg;
+                            if refocused || lg.is_some() {
+                                std::thread::sleep(std::time::Duration::from_millis(80));
+                            }
                         }
                     }
                     if let Some(b64) = image_b64 {
@@ -1652,32 +1657,61 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         match zterm_clipboard::write_png_base64(&b64) {
                             Ok(true) => record_clipboard_write(&state_clone, sig),
                             Ok(false) => {
+                                input_dispatch::schedule_transient_app_focus_release_on(
+                                    &rt_handle,
+                                    paste_lease_gen,
+                                    crate::ontology::TransientFocusReleaseKind::ImmediateErrorCleanup,
+                                );
                                 tracing::warn!(request_id = ?request_id, "zterm_clipboard::write_png_base64 returned false");
                                 emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some("failed to write PNG image into host clipboard".to_string()));
                                 return;
                             }
                             Err(err) => {
+                                input_dispatch::schedule_transient_app_focus_release_on(
+                                    &rt_handle,
+                                    paste_lease_gen,
+                                    crate::ontology::TransientFocusReleaseKind::ImmediateErrorCleanup,
+                                );
                                 tracing::warn!(request_id = ?request_id, error = %err, "zterm_clipboard::write_png_base64 failed");
                                 emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some(format!("failed to write PNG image into host clipboard: {err}")));
                                 return;
                             }
                         }
                     } else if let Some(txt) = text {
-                        state_clone.input.inject(zterm_protocol::RemoteWindowInputEvent::Key {
+                        let release_handle = rt_handle.clone();
+                        state_clone.input.inject_ordered(zterm_protocol::RemoteWindowInputEvent::Key {
                             phase: "down".to_string(), key: txt.clone(), code: String::new(), text: Some(txt),
                             hardware_keycode: None,
                             repeat: None, shift_key: None, alt_key: None, ctrl_key: None, meta_key: None,
+                        }, move || {
+                            input_dispatch::schedule_transient_app_focus_release_on(
+                                &release_handle,
+                                paste_lease_gen,
+                                crate::ontology::TransientFocusReleaseKind::ExplicitPaste,
+                            );
                         });
                         emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), true, None);
                         return;
                     }
                     let use_ctrl = paste_shortcut == "ctrl+v";
                     for (phase, sleep_after) in [("down", true), ("up", false)] {
-                        state_clone.input.inject(zterm_protocol::RemoteWindowInputEvent::Key {
+                        let ev = zterm_protocol::RemoteWindowInputEvent::Key {
                             phase: phase.to_string(), key: "v".to_string(), code: "KeyV".to_string(), text: None,
                             hardware_keycode: None,
                             repeat: None, shift_key: Some(false), alt_key: Some(false), ctrl_key: Some(use_ctrl), meta_key: Some(!use_ctrl),
-                        });
+                        };
+                        if phase == "up" {
+                            let release_handle = rt_handle.clone();
+                            state_clone.input.inject_ordered(ev, move || {
+                                input_dispatch::schedule_transient_app_focus_release_on(
+                                    &release_handle,
+                                    paste_lease_gen,
+                                    crate::ontology::TransientFocusReleaseKind::ExplicitPaste,
+                                );
+                            });
+                        } else {
+                            state_clone.input.inject(ev);
+                        }
                         if sleep_after {
                             std::thread::sleep(std::time::Duration::from_millis(25));
                         }

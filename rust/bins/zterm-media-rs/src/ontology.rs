@@ -632,9 +632,160 @@ pub fn decide_host_os_focus(trigger: HostOsFocusTrigger) -> HostOsFocusDecision 
     .expect("complete disjoint WindowFocus host OS focus rules")[0]
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransientFocusLeaseAcquireAction {
+    NoLeaseDesktopStream,
+    ExtendActiveLease,
+    AcquireAndScheduleRelease,
+    NoLeaseTargetAlreadyFrontmost,
+}
+
+#[derive(Clone, Copy)]
+pub struct TransientFocusLeaseAcquireRule {
+    pub is_app_window: bool,
+    pub has_active_lease_for_target: bool,
+    pub previous_differs_from_target: bool,
+    pub action: TransientFocusLeaseAcquireAction,
+}
+
+// @table:decisions object=WindowFocus module=ontology
+pub const APP_STREAM_FOCUS_LEASE_ACQUIRE_RULES: &[TransientFocusLeaseAcquireRule] = &[
+    TransientFocusLeaseAcquireRule { is_app_window: false, has_active_lease_for_target: false, previous_differs_from_target: false, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
+    TransientFocusLeaseAcquireRule { is_app_window: false, has_active_lease_for_target: false, previous_differs_from_target: true, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
+    TransientFocusLeaseAcquireRule { is_app_window: false, has_active_lease_for_target: true, previous_differs_from_target: false, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
+    TransientFocusLeaseAcquireRule { is_app_window: false, has_active_lease_for_target: true, previous_differs_from_target: true, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
+    TransientFocusLeaseAcquireRule { is_app_window: true, has_active_lease_for_target: true, previous_differs_from_target: false, action: TransientFocusLeaseAcquireAction::ExtendActiveLease },
+    TransientFocusLeaseAcquireRule { is_app_window: true, has_active_lease_for_target: true, previous_differs_from_target: true, action: TransientFocusLeaseAcquireAction::ExtendActiveLease },
+    TransientFocusLeaseAcquireRule { is_app_window: true, has_active_lease_for_target: false, previous_differs_from_target: true, action: TransientFocusLeaseAcquireAction::AcquireAndScheduleRelease },
+    TransientFocusLeaseAcquireRule { is_app_window: true, has_active_lease_for_target: false, previous_differs_from_target: false, action: TransientFocusLeaseAcquireAction::NoLeaseTargetAlreadyFrontmost },
+];
+
+pub fn decide_app_stream_focus_lease_acquire(
+    is_app_window: bool,
+    has_active_lease_for_target: bool,
+    previous_differs_from_target: bool,
+) -> TransientFocusLeaseAcquireAction {
+    table_engine::decide(
+        APP_STREAM_FOCUS_LEASE_ACQUIRE_RULES,
+        table_engine::Mode::Unique,
+        |row| {
+            row.is_app_window == is_app_window
+                && row.has_active_lease_for_target == has_active_lease_for_target
+                && row.previous_differs_from_target == previous_differs_from_target
+        },
+        |row| Ok(row.action),
+    )
+    .expect("complete disjoint WindowFocus transient focus acquire rules")[0]
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransientFocusLeaseReleaseAction {
+    SkipStaleGeneration,
+    RestorePreviousWindow,
+    DropLeaseUserChangedFocus,
+}
+
+#[derive(Clone, Copy)]
+pub struct TransientFocusLeaseReleaseRule {
+    pub generation_matches: bool,
+    pub current_frontmost_matches_leased: bool,
+    pub action: TransientFocusLeaseReleaseAction,
+}
+
+// @table:decisions object=WindowFocus module=ontology
+pub const APP_STREAM_FOCUS_LEASE_RELEASE_RULES: &[TransientFocusLeaseReleaseRule] = &[
+    TransientFocusLeaseReleaseRule { generation_matches: false, current_frontmost_matches_leased: false, action: TransientFocusLeaseReleaseAction::SkipStaleGeneration },
+    TransientFocusLeaseReleaseRule { generation_matches: false, current_frontmost_matches_leased: true, action: TransientFocusLeaseReleaseAction::SkipStaleGeneration },
+    TransientFocusLeaseReleaseRule { generation_matches: true, current_frontmost_matches_leased: true, action: TransientFocusLeaseReleaseAction::RestorePreviousWindow },
+    TransientFocusLeaseReleaseRule { generation_matches: true, current_frontmost_matches_leased: false, action: TransientFocusLeaseReleaseAction::DropLeaseUserChangedFocus },
+];
+
+pub fn decide_app_stream_focus_lease_release(
+    generation_matches: bool,
+    current_frontmost_matches_leased: bool,
+) -> TransientFocusLeaseReleaseAction {
+    table_engine::decide(
+        APP_STREAM_FOCUS_LEASE_RELEASE_RULES,
+        table_engine::Mode::Unique,
+        |row| {
+            row.generation_matches == generation_matches
+                && row.current_frontmost_matches_leased == current_frontmost_matches_leased
+        },
+        |row| Ok(row.action),
+    )
+    .expect("complete disjoint WindowFocus transient focus release rules")[0]
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransientFocusReleaseKind {
+    KeyOrText,
+    ClickOrPointerUp,
+    PointerDownHold,
+    ExplicitPaste,
+    ImmediateErrorCleanup,
+}
+
+#[derive(Clone, Copy)]
+pub struct TransientFocusReleaseDelayRule {
+    pub kind: TransientFocusReleaseKind,
+    pub delay_ms: u64,
+}
+
+// @table:decisions object=WindowFocus module=ontology
+pub const APP_STREAM_FOCUS_RELEASE_DELAY_RULES: &[TransientFocusReleaseDelayRule] = &[
+    TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::KeyOrText, delay_ms: 220 },
+    TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::ClickOrPointerUp, delay_ms: 260 },
+    TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::PointerDownHold, delay_ms: 3000 },
+    TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::ExplicitPaste, delay_ms: 260 },
+    TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::ImmediateErrorCleanup, delay_ms: 0 },
+];
+
+pub fn resolve_transient_focus_release_delay_ms(kind: TransientFocusReleaseKind) -> u64 {
+    table_engine::decide(
+        APP_STREAM_FOCUS_RELEASE_DELAY_RULES,
+        table_engine::Mode::Unique,
+        |row| row.kind == kind,
+        |row| Ok(row.delay_ms),
+    )
+    .expect("complete disjoint WindowFocus transient focus delay rules")[0]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transient_focus_lease_tables_are_exhaustive() {
+        for is_app_window in [false, true] {
+            for has_active_lease in [false, true] {
+                for prev_differs in [false, true] {
+                    let action = decide_app_stream_focus_lease_acquire(
+                        is_app_window,
+                        has_active_lease,
+                        prev_differs,
+                    );
+                    if !is_app_window {
+                        assert_eq!(action, TransientFocusLeaseAcquireAction::NoLeaseDesktopStream);
+                    } else if has_active_lease {
+                        assert_eq!(action, TransientFocusLeaseAcquireAction::ExtendActiveLease);
+                    } else if prev_differs {
+                        assert_eq!(action, TransientFocusLeaseAcquireAction::AcquireAndScheduleRelease);
+                    } else {
+                        assert_eq!(action, TransientFocusLeaseAcquireAction::NoLeaseTargetAlreadyFrontmost);
+                    }
+                }
+            }
+        }
+        assert_eq!(decide_app_stream_focus_lease_release(false, false), TransientFocusLeaseReleaseAction::SkipStaleGeneration);
+        assert_eq!(decide_app_stream_focus_lease_release(false, true), TransientFocusLeaseReleaseAction::SkipStaleGeneration);
+        assert_eq!(decide_app_stream_focus_lease_release(true, true), TransientFocusLeaseReleaseAction::RestorePreviousWindow);
+        assert_eq!(decide_app_stream_focus_lease_release(true, false), TransientFocusLeaseReleaseAction::DropLeaseUserChangedFocus);
+        assert_eq!(resolve_transient_focus_release_delay_ms(TransientFocusReleaseKind::ImmediateErrorCleanup), 0);
+        assert!(resolve_transient_focus_release_delay_ms(TransientFocusReleaseKind::KeyOrText) > 0);
+        assert!(resolve_transient_focus_release_delay_ms(TransientFocusReleaseKind::ClickOrPointerUp) > 0);
+        assert!(resolve_transient_focus_release_delay_ms(TransientFocusReleaseKind::PointerDownHold) >= 1000);
+        assert!(resolve_transient_focus_release_delay_ms(TransientFocusReleaseKind::ExplicitPaste) > 0);
+    }
 
     #[test]
     fn server_encoder_reuse_evicts_wedged_encoder_and_is_exhaustive() {

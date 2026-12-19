@@ -11,10 +11,10 @@ use keymap::{flags_from_held_keys, is_modifier_keycode, post_modifier_flags_chan
 
 pub use ax_window::{
     close_app_window, ensure_text_input_focused, focus_app_window, focus_specific_window,
-    frontmost_app_pid, frontmost_process_path, get_window_bounds, get_window_owner_name,
-    is_window_already_focused, list_visible_app_windows, main_display_bounds, process_path_for_pid,
-    remember_clicked_input_box, resize_app_window, set_window_bounds,
-    set_window_bounds_for_window, set_window_minimized, window_at_point,
+    frontmost_app_pid, frontmost_focused_window, frontmost_process_path, get_window_bounds,
+    get_window_owner_name, is_window_already_focused, list_visible_app_windows,
+    main_display_bounds, process_path_for_pid, remember_clicked_input_box, resize_app_window,
+    set_window_bounds, set_window_bounds_for_window, set_window_minimized, window_at_point,
 };
 pub use keymap::{ascii_char_to_macos_keycode, dom_code_to_macos_keycode};
 
