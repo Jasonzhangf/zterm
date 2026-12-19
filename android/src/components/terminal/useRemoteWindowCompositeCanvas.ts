@@ -112,7 +112,7 @@ export function useRemoteWindowCompositeCanvas({
       const cropLayout = projection.layout;
       const cropWindow = projection.focusedWindow;
       const cropFocus = Boolean(cropLayout && cropWindow && !projection.overviewMediaStream);
-      if (workspaceAtlasPreviews && !cropFocus) return;
+      if (!cropFocus) return;
       const scaleX = video.videoWidth / Math.max(1, cropLayout?.canvasWidth ?? video.videoWidth);
       const scaleY = video.videoHeight / Math.max(1, cropLayout?.canvasHeight ?? video.videoHeight);
       const sourceW = cropFocus && cropWindow ? Math.max(1, Math.round(cropWindow.width * scaleX)) : video.videoWidth;
@@ -128,7 +128,9 @@ export function useRemoteWindowCompositeCanvas({
       if (canvas.height !== targetH) canvas.height = targetH;
       if (cachedCanvas !== canvas) {
         cachedCanvas = canvas;
-        cachedContext = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
+        cachedContext = canvas.getContext('2d', { alpha: false, desynchronized: true })
+          ?? canvas.getContext('2d', { alpha: false })
+          ?? canvas.getContext('2d');
       }
       if (!cachedContext) {
         onProjectionError?.('remote window focus canvas 2D context is unavailable');
@@ -236,9 +238,6 @@ export function useRemoteWindowCompositeCanvas({
             lastThumbnailDrawAt = now;
             lastThumbnailFocusKey = focusKey;
           }
-        } else {
-          cachedContext.drawImage(video, 0, 0, canvas.width, canvas.height);
-          publishSourceAspect(canvas, sourceW, sourceH);
         }
         lastPresentedFrames = presentedFrames;
       } catch (error) {

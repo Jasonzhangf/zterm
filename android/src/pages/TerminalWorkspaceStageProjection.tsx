@@ -230,35 +230,71 @@ export function useTerminalWorkspaceStageProjection({
     }
   };
 
+  const menuActionBtnStyle = {
+    minHeight: 32,
+    padding: '0 12px',
+    borderRadius: 8,
+    fontSize: 12,
+    fontWeight: 600,
+    border: '1px solid var(--zterm-panel-border)',
+    background: 'var(--zterm-panel-surface)',
+    color: 'var(--zterm-panel-text)',
+    cursor: 'pointer',
+  } as const;
+  const menuDangerBtnStyle = {
+    ...menuActionBtnStyle,
+    color: '#fca5a5',
+    borderColor: 'color-mix(in srgb, #ef4444 45%, var(--zterm-panel-border))',
+    background: 'color-mix(in srgb, #ef4444 10%, var(--zterm-panel-surface))',
+  } as const;
   const workspaceSettingsItems = (
-    <>
-      {splitVisible && (
-        <button type="button" onClick={() => closePane(workspace.activePaneId)}>
-          关闭当前面板
-        </button>
-      )}
-      {workspaceId && onWorkspaceClose && (
-        <button type="button" onClick={() => onWorkspaceClose(workspaceId)}>
-          关闭当前标签
-        </button>
-      )}
-      {onWorkspaceExit && (
-        <button type="button" onClick={onWorkspaceExit}>
-          返回首页
-        </button>
-      )}
-      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-        <input
-          type="checkbox"
-          checked={Boolean(workspaceAutoRestore)}
-          onChange={(event) => onWorkspaceAutoRestore?.(event.currentTarget.checked)}
-        />{' '}
-        启动时恢复上次布局
-      </label>
-      <button type="button" onClick={onOpenSettings}>
-        设置和升级
-      </button>
-    </>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)' }}>工作区</span>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {splitVisible && (
+            <button type="button" style={menuDangerBtnStyle} onClick={() => closePane(workspace.activePaneId)}>
+              关闭当前面板
+            </button>
+          )}
+          {workspaceId && onWorkspaceClose && (
+            <button type="button" style={menuDangerBtnStyle} onClick={() => onWorkspaceClose(workspaceId)}>
+              关闭当前标签
+            </button>
+          )}
+          {onWorkspaceExit && (
+            <button type="button" style={menuActionBtnStyle} onClick={onWorkspaceExit}>
+              返回首页
+            </button>
+          )}
+        </div>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 8, borderTop: '1px solid color-mix(in srgb, var(--zterm-panel-border) 60%, transparent)' }}>
+        <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)' }}>应用设置</span>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <button
+            type="button"
+            aria-pressed={Boolean(workspaceAutoRestore)}
+            onClick={() => onWorkspaceAutoRestore?.(!workspaceAutoRestore)}
+            style={{
+              ...menuActionBtnStyle,
+              ...(workspaceAutoRestore
+                ? {
+                    background: 'var(--zterm-settings-accent)',
+                    color: 'var(--zterm-settings-accent-text)',
+                    borderColor: 'transparent',
+                  }
+                : {}),
+            }}
+          >
+            {`启动时恢复上次布局：${workspaceAutoRestore ? '已开启' : '已关闭'}`}
+          </button>
+          <button type="button" style={menuActionBtnStyle} onClick={onOpenSettings}>
+            设置和升级
+          </button>
+        </div>
+      </div>
+    </div>
   );
 
   const tabs =
@@ -274,13 +310,10 @@ export function useTerminalWorkspaceStageProjection({
         onToggleNetworkHud={() => writeSharedNetworkHudOpen(!networkHudOpen)}
         actions={
           <>
-            <button type="button" onClick={onEditWorkspace}>
+            <button type="button" style={menuActionBtnStyle} onClick={onEditWorkspace}>
               分区布局
             </button>
             {workspaceSettingsItems}
-            <button type="button" onClick={() => writeSharedNetworkHudOpen(!networkHudOpen)}>
-              {networkHudOpen ? '隐藏网络浮窗' : '显示网络浮窗'}
-            </button>
           </>
         }
       />

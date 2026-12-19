@@ -2,7 +2,6 @@ import {
   REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS,
   REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS,
   REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS,
-  remoteWindowDirectImeSignalChannel,
 } from '@zterm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MINIMAL_ICON_SPECS } from '@zterm/shared/ui/minimal-icons';
@@ -73,22 +72,8 @@ export function RemoteWindowQuickBarBody({
   shortcutsOnly = false,
   pcKeyboardOpen = false,
   onTogglePcKeyboard,
-  onStageRelayout,
 }: RemoteWindowQuickBarBodyProps) {
   const [collapsed, setCollapsed] = useState(false);
-  const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
-    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.read(),
-  );
-  useEffect(() => remoteWindowDirectImeSignalChannel.subscribe(setDirectImeInput), []);
-  const handleToggleDirectIme = () => {
-    const next = !directImeInput;
-    if (!REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.write(next)) return;
-    setDirectImeInput(next);
-    remoteWindowDirectImeSignalChannel.publish(next);
-    if (next && !keyboardVisible) {
-      onToggleKeyboard?.();
-    }
-  };
   const [inputFocused, setInputFocused] = useState(false);
   const [draft, setDraft] = useState<string>(() =>
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.quickbarDraft.read(),
@@ -499,46 +484,16 @@ export function RemoteWindowQuickBarBody({
               ) : null}
             </div>
             <div data-testid="remote-window-quickbar-scroll-row-1" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-              <AmbientButton variant="quickbar"
-                type="button"
-                data-testid="remote-window-quickbar-direct-ime"
-                aria-label="直输模式"
-                aria-pressed={directImeInput}
-                title="开启后隐藏悬浮输入框，点击直接弹出输入法直输远端"
-                onClick={handleToggleDirectIme}
-                style={{
-                  ...REMOTE_WINDOW_BUTTON_STYLE,
-                  padding: '0 var(--rw-key-inset, 10px)',
-                }}
-              >
-                {directImeInput ? '直输✓' : '直输'}
-              </AmbientButton>
               {clipboardButtons}
-              {onStageRelayout ? (
-                <AmbientButton
-                  variant="quickbar"
-                  type="button"
-                  data-testid="remote-window-quickbar-stage-relayout"
-                  aria-label="一键排版"
-                  title="一键按比例重排并恢复远端窗口布局"
-                  onClick={onStageRelayout}
-                  style={{
-                    ...REMOTE_WINDOW_BUTTON_STYLE,
-                    padding: '0 var(--rw-key-inset, 10px)',
-                  }}
-                >
-                  ⊞ 一键排版
-                </AmbientButton>
-              ) : null}
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-image" aria-label="图片" title="选择图片并粘贴到远程窗口" disabled={!imagePasteSupported} onClick={() => imageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传图</AmbientButton>
-              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-send-file" aria-label="发文件并定位" title="传输文件到远端下载目录并弹窗定位" disabled={!fileTransferSupported} onClick={() => sendFileRevealInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>发文件</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-send-file" aria-label="发文件并定位" title="传输文件到远端下载目录并弹窗定位" disabled={!fileTransferSupported} onClick={() => sendFileRevealInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>发文件(定位)</AmbientButton>
               {streamSpecialKeyItems.map(renderShortcutBtn)}
             </div>
           </div>
           <div data-testid="remote-window-quickbar-row-2" style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
             <div data-testid="remote-window-quickbar-scroll-row-2" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
               {streamTopComboItems.map(renderShortcutBtn)}
-              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-file" aria-label="文件" title="选择文件传输并粘贴路径" disabled={!fileTransferSupported} onClick={() => fileInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传文件</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-file" aria-label="文件" title="选择文件传输并粘贴路径" disabled={!fileTransferSupported} onClick={() => fileInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传文件(路径)</AmbientButton>
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-clipboard" aria-label="剪贴板" title="选择图片写入远程剪贴板（不自动粘贴）" disabled={!imagePasteSupported} onClick={() => clipboardImageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>写剪贴板</AmbientButton>
               <AmbientButton variant="quickbar"
                 type="button"
@@ -568,7 +523,7 @@ export function RemoteWindowQuickBarBody({
           <div data-testid="remote-window-quickbar-row-2" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <div data-testid="remote-window-quickbar-fixed-row-2" style={{ flexShrink: 0, display: 'flex', gap: 5, paddingRight: 6, borderRight: '1px solid var(--zterm-settings-border)' }}>
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-image" aria-label="图片" title="选择图片并粘贴到远程窗口" disabled={!imagePasteSupported} onClick={() => imageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传图</AmbientButton>
-              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-file" aria-label="文件" title="选择文件传输并粘贴路径" disabled={!fileTransferSupported} onClick={() => fileInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传文件</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-file" aria-label="文件" title="选择文件传输并粘贴路径" disabled={!fileTransferSupported} onClick={() => fileInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传文件(路径)</AmbientButton>
             </div>
             <div data-testid="remote-window-quickbar-scroll-row-2" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
               {comboShortcutItems.map(renderShortcutBtn)}

@@ -32,7 +32,7 @@ export class RemoteWindowFrozenFrameBuffer {
 
   captureFromCanvas(
     targetKey: string,
-    source: HTMLCanvasElement,
+    source: HTMLCanvasElement | HTMLVideoElement,
     width: number,
     height: number,
     nowMs = Date.now(),

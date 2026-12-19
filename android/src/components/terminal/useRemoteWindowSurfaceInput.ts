@@ -114,6 +114,7 @@ export interface UseRemoteWindowSurfaceInputParams {
   bottomInsetPx: number;
   videoSurfaceRef: MutableRefObject<HTMLDivElement | null>;
   focusDisplayCanvasRef: MutableRefObject<HTMLCanvasElement | null>;
+  videoElementRef?: MutableRefObject<HTMLVideoElement | null>;
   fullscreenViewportRef: MutableRefObject<FullscreenViewportState>;
   fullscreenDisplayModeRef: MutableRefObject<'fit' | 'fill'>;
   inputModeRef: MutableRefObject<RemoteWindowInputMode>;
@@ -176,6 +177,7 @@ export function useRemoteWindowSurfaceInput({
   bottomInsetPx,
   videoSurfaceRef,
   focusDisplayCanvasRef,
+  videoElementRef,
   fullscreenViewportRef,
   fullscreenDisplayModeRef,
   inputModeRef,
@@ -235,13 +237,19 @@ export function useRemoteWindowSurfaceInput({
     const displaySurface = state.mode === 'fullscreen' && baseSurfaceSize
       ? baseSurfaceSize
       : { width: surfaceRect.width, height: surfaceRect.height };
-    const liveCanvas = !compositeLayout ? focusDisplayCanvasRef.current : null;
-    const renderedContent = liveCanvas
+    const liveMedia = !compositeLayout ? (focusDisplayCanvasRef.current ?? videoElementRef?.current ?? null) : null;
+    const liveMediaWidth = liveMedia
+      ? (liveMedia instanceof HTMLVideoElement ? liveMedia.videoWidth : liveMedia.width)
+      : 0;
+    const liveMediaHeight = liveMedia
+      ? (liveMedia instanceof HTMLVideoElement ? liveMedia.videoHeight : liveMedia.height)
+      : 0;
+    const renderedContent = liveMedia
       ? resolveRenderedMediaContentRect(
           surfaceRect,
-          liveCanvas.getBoundingClientRect(),
-          receiverFrameSize?.width || liveCanvas.width || displaySourceSize.width,
-          receiverFrameSize?.height || liveCanvas.height || displaySourceSize.height,
+          liveMedia.getBoundingClientRect(),
+          receiverFrameSize?.width || liveMediaWidth || displaySourceSize.width,
+          receiverFrameSize?.height || liveMediaHeight || displaySourceSize.height,
         )
       : null;
     const content = renderedContent ?? resolveZoomedContentRect(displaySurface, displaySourceSize, viewport, displayMode, verticalAlign).content;
@@ -267,6 +275,7 @@ export function useRemoteWindowSurfaceInput({
     baseSurfaceSize,
     compositeLayout,
     focusDisplayCanvasRef,
+    videoElementRef,
     focusedWindowSlot,
     fullscreenDisplayModeRef,
     fullscreenViewportRef,

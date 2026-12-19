@@ -140,6 +140,8 @@ describe('RemoteWindowQuickBar', () => {
     expect(screen.getByTestId('remote-window-quickbar')).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: '发送到串流窗口' })).toBeNull();
     expect(screen.queryByRole('button', { name: '收起串流快捷栏' })).toBeNull();
+    expect(screen.queryByTestId('remote-window-quickbar-direct-ime')).toBeNull();
+    expect(screen.queryByTestId('remote-window-quickbar-stage-relayout')).toBeNull();
     const row1 = screen.getByTestId('remote-window-quickbar-row-1');
     const row2 = screen.getByTestId('remote-window-quickbar-row-2');
     expect(within(row1).getByTestId('remote-window-quickbar-phone-paste')).toBeTruthy();

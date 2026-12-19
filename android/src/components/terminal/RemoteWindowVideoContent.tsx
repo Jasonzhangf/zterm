@@ -125,7 +125,7 @@ export function RemoteWindowVideoContent({
               opacity: 1,
             }}
           />
-        ) : focusDisplayCanvasRef ? (
+        ) : (compositeSource || (frozenFrameAvailable && !renderVisibility.showLiveVideo)) && focusDisplayCanvasRef ? (
           <canvas
             ref={focusDisplayCanvasRef}
             data-testid="remote-window-focus-display-canvas"

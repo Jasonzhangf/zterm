@@ -140,7 +140,7 @@ export const REMOTE_WINDOW_PLAYOUT_DELAY_TABLE: Record<
   RemoteWindowPlayoutPathKind,
   Record<RemoteWindowQualityPreset | 'quality', number>
 > = Object.freeze({
-  lan: { smooth: 0.01, balanced: 0.01, sharp: 0.015, quality: 0.015 },
+  lan: { smooth: 0, balanced: 0.004, sharp: 0.006, quality: 0.006 },
   tailscale: { smooth: 0.02, balanced: 0.03, sharp: 0.045, quality: 0.045 },
   p2p: { smooth: 0.02, balanced: 0.03, sharp: 0.045, quality: 0.045 },
   relay: { smooth: 0.035, balanced: 0.055, sharp: 0.075, quality: 0.075 },

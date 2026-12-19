@@ -1107,6 +1107,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     bottomInsetPx,
     videoSurfaceRef,
     focusDisplayCanvasRef,
+    videoElementRef,
     fullscreenViewportRef,
     fullscreenDisplayModeRef,
     inputModeRef,
@@ -1194,7 +1195,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   );
 
   const { buffer: frozenFrameBuffer, available: frozenFrameAvailable } = useRemoteWindowFrozenFrame({
-    canvasRef: focusDisplayCanvasRef, frameSize: receiverFrameSize, decoded: hasDecodedFrame,
+    canvasRef: focusDisplayCanvasRef, videoRef: videoElementRef, frameSize: receiverFrameSize, decoded: hasDecodedFrame,
     targetKey: state.phase === 'targetLocked' && !(workspaceAtlasTargets && focusPending) ? state.target.streamTargetId : '',
     cropped: Boolean(workspaceAtlasTargets), streaming: lockedStreamStatus === 'streaming',
   });
