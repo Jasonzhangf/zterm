@@ -189,60 +189,6 @@ pub(crate) enum SubscriberNetworkTier {
     Relay,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SharedEncoderCohortDecision {
-    SelectActiveLan,
-    SelectActiveConstrained,
-    SelectBackgroundLan,
-    SelectBackgroundConstrained,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct SharedEncoderActiveProfileFacts {
-    pub has_active_lan: bool,
-    pub has_active_constrained: bool,
-    pub has_any_lan: bool,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct SharedEncoderActiveProfileRule {
-    when: fn(&SharedEncoderActiveProfileFacts) -> bool,
-    decision: SharedEncoderCohortDecision,
-}
-
-// (has_active_lan, has_active_constrained, has_any_lan) -> winning subscriber cohort for shared encoder
-// @table:decisions object=HardwareEncoder module=encoder_pool
-const SHARED_ENCODER_ACTIVE_PROFILE_RULES: &[SharedEncoderActiveProfileRule] = &[
-    SharedEncoderActiveProfileRule {
-        when: |f| f.has_active_lan,
-        decision: SharedEncoderCohortDecision::SelectActiveLan,
-    },
-    SharedEncoderActiveProfileRule {
-        when: |f| !f.has_active_lan && f.has_active_constrained,
-        decision: SharedEncoderCohortDecision::SelectActiveConstrained,
-    },
-    SharedEncoderActiveProfileRule {
-        when: |f| !f.has_active_lan && !f.has_active_constrained && f.has_any_lan,
-        decision: SharedEncoderCohortDecision::SelectBackgroundLan,
-    },
-    SharedEncoderActiveProfileRule {
-        when: |_| true,
-        decision: SharedEncoderCohortDecision::SelectBackgroundConstrained,
-    },
-];
-
-pub(crate) fn select_shared_encoder_cohort(
-    facts: SharedEncoderActiveProfileFacts,
-) -> SharedEncoderCohortDecision {
-    appsdk_table_engine::decide(
-        SHARED_ENCODER_ACTIVE_PROFILE_RULES,
-        appsdk_table_engine::Mode::Ordered,
-        |row| (row.when)(&facts),
-        |row| Ok(row.decision),
-    )
-    .expect("complete shared encoder active profile rules")[0]
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct EncoderKey {
     pub target_pid: i32,
@@ -484,23 +430,14 @@ pub(crate) struct AppState {
     pub audio_subscribers: AudioSubscriberRegistry,
 }
 
-pub(crate) fn aggregate_encoding_demands(
-    demands: impl IntoIterator<Item = EncodingDemand>,
-) -> Option<EncodingDemand> {
-    let mut agg: Option<EncodingDemand> = None;
-    for demand in demands {
-        agg = Some(match agg {
-            None => demand,
-            Some(cur) => EncodingDemand {
-                bitrate_bps: cur.bitrate_bps.max(demand.bitrate_bps),
-                fps: cur.fps.max(demand.fps),
-                gop: cur.gop.min(demand.gop),
-                shows_cursor: cur.shows_cursor || demand.shows_cursor,
-                game_mode: cur.game_mode || demand.game_mode,
-            },
-        });
-    }
-    agg
+/// Shared encoder demand = table-declared per-lane fold over every subscriber demand
+/// (`media.encoder_pool.demand_aggregate`); a peer is never downgraded by another subscriber.
+pub(crate) fn aggregate_encoding_demands(demands: &[EncodingDemand]) -> Option<EncodingDemand> {
+    use crate::media_chips::{demand_aggregate_chips, DEFAULT_DEMAND_AGGREGATE_COLD_POLICY};
+    use pipeline_runtime::ontology::CompositeChip as _;
+    demand_aggregate_chips()
+        .run(&DEFAULT_DEMAND_AGGREGATE_COLD_POLICY, demands)
+        .expect("complete encoder demand aggregation policy")
 }
 
 pub(crate) fn allocate_uplink_budget(
@@ -585,75 +522,65 @@ pub(crate) fn plan_demands_with_focus(
         by_key_indices.entry(sub.encoder_key).or_default().push(idx);
     }
 
-    let mut cohort_by_key: HashMap<EncoderKey, SharedEncoderCohortDecision> = HashMap::new();
+    use crate::media_chips::{
+        focus_cohort_chips, subscriber_demand_chips, subscriber_tally_chips, SubscriberDemandHotInput,
+        SubscriberTallyHotInput, DEFAULT_FOCUS_COHORT_COLD_POLICY, DEFAULT_SUBSCRIBER_DEMAND_COLD_POLICY,
+        DEFAULT_SUBSCRIBER_TALLY_COLD_POLICY,
+    };
+    use pipeline_runtime::ontology::CompositeChip as _;
+    let rejected = |stage: &'static str| {
+        move |reason: String| {
+            tracing::error!(%reason, stage, "shared encoder cohort policy rejected");
+            stage
+        }
+    };
+    let (tally_chips, demand_chips) = (subscriber_tally_chips(), subscriber_demand_chips());
     let mut lan_meta_by_key: HashMap<EncoderKey, (usize, bool)> = HashMap::new();
     let mut effective_streams: Vec<(u64, EncoderKey, EncodingDemand, bool, bool)> = Vec::new();
 
     for (key, idxs) in &by_key_indices {
-        let mut active_lan = 0usize;
-        let mut active_constrained = 0usize;
-        let mut any_lan = 0usize;
-        let mut raw_lan_count = 0usize;
-        for &idx in idxs {
-            let s = &all_subs[idx];
-            if s.video_paused {
-                continue;
-            }
-            if s.network_tier == SubscriberNetworkTier::LanDirect {
-                raw_lan_count += 1;
-            }
-            let is_lan = s.network_tier == SubscriberNetworkTier::LanDirect
-                && s.quality_lane != EncoderQualityLane::Smooth;
-            if is_lan {
-                any_lan += 1;
-                if s.is_focused {
-                    active_lan += 1;
-                }
-            } else if s.is_focused {
-                active_constrained += 1;
-            }
-        }
-        let cohort = select_shared_encoder_cohort(SharedEncoderActiveProfileFacts {
-            has_active_lan: active_lan > 0,
-            has_active_constrained: active_constrained > 0,
-            has_any_lan: any_lan > 0,
-        });
-        cohort_by_key.insert(*key, cohort);
-        let (lan_protect_count, path_constrained) = match cohort {
-            SharedEncoderCohortDecision::SelectActiveLan => (active_lan, false),
-            SharedEncoderCohortDecision::SelectBackgroundLan => (any_lan, false),
-            SharedEncoderCohortDecision::SelectActiveConstrained
-            | SharedEncoderCohortDecision::SelectBackgroundConstrained => (0, true),
-        };
-        lan_meta_by_key.insert(*key, (lan_protect_count.max(raw_lan_count), path_constrained));
+        let tallies = idxs
+            .iter()
+            .map(|&idx| {
+                let s = &all_subs[idx];
+                tally_chips
+                    .run(
+                        &DEFAULT_SUBSCRIBER_TALLY_COLD_POLICY,
+                        SubscriberTallyHotInput {
+                            video_paused: s.video_paused,
+                            is_focused: s.is_focused,
+                            network_tier: s.network_tier,
+                            quality_lane: s.quality_lane,
+                        },
+                    )
+                    .map(|tally| tally.value)
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(rejected("SUBSCRIBER_TALLY_POLICY_REJECTED"))?;
+        let verdict = focus_cohort_chips()
+            .run(&DEFAULT_FOCUS_COHORT_COLD_POLICY, &tallies)
+            .map_err(rejected("FOCUS_COHORT_POLICY_REJECTED"))?;
+        lan_meta_by_key.insert(*key, (verdict.lan_protect_count, verdict.path_constrained));
 
         for &idx in idxs {
             let s = &all_subs[idx];
-            let include = if s.video_paused {
-                true
-            } else {
-                let is_lan = s.network_tier == SubscriberNetworkTier::LanDirect
-                    && s.quality_lane != EncoderQualityLane::Smooth;
-                match cohort {
-                    SharedEncoderCohortDecision::SelectActiveLan => is_lan && s.is_focused,
-                    SharedEncoderCohortDecision::SelectActiveConstrained => !is_lan && s.is_focused,
-                    SharedEncoderCohortDecision::SelectBackgroundLan => is_lan,
-                    SharedEncoderCohortDecision::SelectBackgroundConstrained => true,
-                }
-            };
-            if !include {
-                continue;
-            }
-            let (_, k, demand, focused) = effective_subscriber_demand(
-                s.owner_conn_id,
-                s.encoder_key,
-                s.demand,
-                s.is_focused,
-                s.video_paused,
-            );
-            let sub_constrained = s.network_tier == SubscriberNetworkTier::Relay
-                || s.quality_lane == EncoderQualityLane::Smooth;
-            effective_streams.push((s.owner_conn_id, k, demand, focused, sub_constrained));
+            let effective = demand_chips
+                .run(
+                    &DEFAULT_SUBSCRIBER_DEMAND_COLD_POLICY,
+                    SubscriberDemandHotInput {
+                        demand: s.demand,
+                        lan_filter: verdict.lan_filter,
+                        focus_filter: verdict.focus_filter,
+                        video_paused: s.video_paused,
+                        is_focused: s.is_focused,
+                        network_tier: s.network_tier,
+                        quality_lane: s.quality_lane,
+                    },
+                )
+                .map_err(rejected("SUBSCRIBER_DEMAND_POLICY_REJECTED"))?;
+            effective_streams.extend(effective.map(|e| {
+                (s.owner_conn_id, s.encoder_key, e.demand, e.is_focused, e.sub_constrained)
+            }));
         }
     }
 
@@ -696,9 +623,8 @@ pub(crate) fn plan_demands_with_focus(
     }
     let demands = grouped
         .into_iter()
-        .filter_map(|(k, ds)| aggregate_encoding_demands(ds).map(|agg| (k, agg)))
+        .filter_map(|(k, ds)| aggregate_encoding_demands(&ds).map(|agg| (k, agg)))
         .collect();
-    let _ = all_subs.len();
     Ok((demands, lan_meta_by_key))
 }
 
@@ -719,6 +645,8 @@ pub(crate) fn plan_demands(
     plan_demands_with_focus(rules, converted, max_uplink_bps).map(|(demands, _)| demands)
 }
 
+/// Test probe of `media.encoder_pool.subscriber_demand` with an all-accepting cohort filter.
+#[cfg(test)]
 pub(crate) fn effective_subscriber_demand(
     owner_conn_id: u64,
     encoder_key: EncoderKey,
@@ -726,22 +654,24 @@ pub(crate) fn effective_subscriber_demand(
     is_focused: bool,
     video_paused: bool,
 ) -> (u64, EncoderKey, EncodingDemand, bool) {
-    if video_paused {
-        (
-            owner_conn_id,
-            encoder_key,
-            EncodingDemand {
-                bitrate_bps: MIN_ENCODER_BITRATE_BPS,
-                fps: 1,
-                gop: demand.gop.max(10),
-                shows_cursor: false,
-                game_mode: false,
+    use crate::media_chips::{subscriber_demand_chips, SubscriberDemandHotInput, DEFAULT_SUBSCRIBER_DEMAND_COLD_POLICY};
+    use pipeline_runtime::ontology::CompositeChip as _;
+    let effective = subscriber_demand_chips()
+        .run(
+            &DEFAULT_SUBSCRIBER_DEMAND_COLD_POLICY,
+            SubscriberDemandHotInput {
+                demand,
+                lan_filter: None,
+                focus_filter: None,
+                video_paused,
+                is_focused,
+                network_tier: SubscriberNetworkTier::LanDirect,
+                quality_lane: EncoderQualityLane::Balanced,
             },
-            false,
         )
-    } else {
-        (owner_conn_id, encoder_key, demand, is_focused)
-    }
+        .expect("complete subscriber demand policy")
+        .expect("all-accepting cohort filter includes every subscriber");
+    (owner_conn_id, encoder_key, effective.demand, effective.is_focused)
 }
 
 pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
@@ -1042,7 +972,7 @@ mod tests {
             game_mode: false,
         };
         assert_eq!(
-            aggregate_encoding_demands([desktop, phone]),
+            aggregate_encoding_demands(&[desktop, phone]),
             Some(EncodingDemand {
                 bitrate_bps: 10_000_000,
                 fps: 30,
@@ -1051,7 +981,7 @@ mod tests {
                 game_mode: false,
             })
         );
-        assert_eq!(aggregate_encoding_demands([]), None);
+        assert_eq!(aggregate_encoding_demands(&[]), None);
     }
 
     #[test]

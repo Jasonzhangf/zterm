@@ -4,6 +4,7 @@ mod browser_launch;
 mod encoder_fsm;
 mod encoder_pool;
 mod input_dispatch;
+mod l0_chips;
 mod media_chips;
 mod ontology;
 mod stage_fsm;

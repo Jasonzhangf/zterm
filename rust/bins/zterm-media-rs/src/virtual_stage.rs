@@ -470,6 +470,8 @@ pub(crate) fn pack_fixed_slots_non_overlapping(
     (placed, overflow)
 }
 
+use crate::l0_chips::{FlagRow, FlagRowPolicy, ANY, IS, NOT};
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum StreamPlacement {
     Observe,
@@ -477,35 +479,13 @@ enum StreamPlacement {
     PlaceSelected,
 }
 
-#[derive(Clone, Copy)]
-struct WindowRule {
-    state: bool, // explicit target
-    fact: bool,  // needs a placement (newly revealed from Dock on macOS)
-    op: StreamPlacement,
-}
-
+// (explicit_target, needs_placement) -> placement mode
 // @table:decisions object=StreamPlacement module=virtual_stage
-const WINDOW_RULES: &[WindowRule] = &[
-    WindowRule {
-        state: false,
-        fact: false,
-        op: StreamPlacement::Observe,
-    },
-    WindowRule {
-        state: false,
-        fact: true,
-        op: StreamPlacement::Observe,
-    },
-    WindowRule {
-        state: true,
-        fact: false,
-        op: StreamPlacement::CaptureHere,
-    },
-    WindowRule {
-        state: true,
-        fact: true,
-        op: StreamPlacement::PlaceSelected,
-    },
+const WINDOW_RULES: &[FlagRow<StreamPlacement, 2>] = &[
+    FlagRow { when: [NOT, NOT], out: StreamPlacement::Observe },
+    FlagRow { when: [NOT, IS], out: StreamPlacement::Observe },
+    FlagRow { when: [IS, NOT], out: StreamPlacement::CaptureHere },
+    FlagRow { when: [IS, IS], out: StreamPlacement::PlaceSelected },
 ];
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -529,63 +509,28 @@ pub(crate) fn requested_surface_lost(
     let present = requested
         .iter()
         .any(|&(pid, wid, _)| visible.contains(&(pid, wid)));
-    appsdk_table_engine::find_rule(SURFACE_RULES, |r| {
-        r.state == !requested.is_empty() && r.fact == present
-    })
-    .and_then(|row| row.ok_or("TABLE_NO_MATCH"))
-    .map_err(|reason| tracing::error!(reason, "surface availability plan rejected"))
-    .ok()
-    .map(|r| r.op)
+    FlagRowPolicy { rules: SURFACE_RULES }
+        .decide([!requested.is_empty(), present])
+        .map_err(|reason| tracing::error!(%reason, "surface availability plan rejected"))
+        .ok()
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+// (has_requested, any_visible) -> surface lost
 // @table:decisions object=RequestedSurface module=virtual_stage
-const SURFACE_RULES: &[BooleanRule] = &[
-    BooleanRule {
-        state: false,
-        fact: false,
-        op: false,
-    },
-    BooleanRule {
-        state: true,
-        fact: true,
-        op: false,
-    },
-    BooleanRule {
-        state: true,
-        fact: false,
-        op: true,
-    },
+const SURFACE_RULES: &[FlagRow<bool, 2>] = &[
+    FlagRow { when: [NOT, NOT], out: false },
+    FlagRow { when: [IS, IS], out: false },
+    FlagRow { when: [IS, NOT], out: true },
 ];
 
-#[derive(Clone, Copy)]
-struct BooleanRule {
-    state: bool,
-    fact: bool,
-    op: bool,
-}
+// (registered, taken) -> claim live cell
 // @table:decisions object=LiveCell module=virtual_stage
-const CELL_RULES: &[BooleanRule] = &[
-    BooleanRule {
-        state: false,
-        fact: false,
-        op: true,
-    },
-    BooleanRule {
-        state: false,
-        fact: true,
-        op: false,
-    },
-    BooleanRule {
-        state: true,
-        fact: false,
-        op: false,
-    },
-    BooleanRule {
-        state: true,
-        fact: true,
-        op: false,
-    },
+const CELL_RULES: &[FlagRow<bool, 2>] = &[
+    FlagRow { when: [NOT, NOT], out: true },
+    FlagRow { when: [NOT, IS], out: false },
+    FlagRow { when: [IS, NOT], out: false },
+    FlagRow { when: [IS, IS], out: false },
 ];
 
 /// Single global daemon-side owner for APP window coordinates, sizes, usage priority,
@@ -620,15 +565,13 @@ enum WorkspacePlacementBeginAction {
     Reject,
 }
 
+// (has_pending, has_conn, same_conn_owner) -> begin action
 // @table:decisions object=DesktopStage module=virtual_stage
-const WORKSPACE_PLACEMENT_BEGIN_RULES: &[(bool, bool, bool, WorkspacePlacementBeginAction)] = &[
-    // (has_pending, has_conn, same_conn_owner, action)
-    (false, false, false, WorkspacePlacementBeginAction::StartNew),
-    (false, true, false, WorkspacePlacementBeginAction::StartNew),
-    (true, true, true, WorkspacePlacementBeginAction::JoinSameConn),
-    (true, true, false, WorkspacePlacementBeginAction::Reject),
-    (true, false, false, WorkspacePlacementBeginAction::Reject),
-    (true, false, true, WorkspacePlacementBeginAction::Reject),
+const WORKSPACE_PLACEMENT_BEGIN_RULES: &[FlagRow<WorkspacePlacementBeginAction, 3>] = &[
+    FlagRow { when: [NOT, ANY, ANY], out: WorkspacePlacementBeginAction::StartNew },
+    FlagRow { when: [IS, IS, IS], out: WorkspacePlacementBeginAction::JoinSameConn },
+    FlagRow { when: [IS, IS, NOT], out: WorkspacePlacementBeginAction::Reject },
+    FlagRow { when: [IS, NOT, ANY], out: WorkspacePlacementBeginAction::Reject },
 ];
 
 // Acquired under stage_transition. A pending candidate owns the undo record
@@ -662,11 +605,9 @@ impl WorkspacePlacement {
         let has_pending = manager.pending_workspace_count > 0;
         let has_conn = conn_id.is_some();
         let same_conn = conn_id.is_some() && manager.pending_workspace_owner_conn == conn_id;
-        let action = appsdk_table_engine::find_rule(WORKSPACE_PLACEMENT_BEGIN_RULES, |r| {
-            r.0 == has_pending && r.1 == has_conn && r.2 == same_conn
-        })
-        .ok()??
-        .3;
+        let action = FlagRowPolicy { rules: WORKSPACE_PLACEMENT_BEGIN_RULES }
+            .decide([has_pending, has_conn, same_conn])
+            .ok()?;
         let registry = manager.registry.clone();
         let minimized = manager.originally_minimized.clone();
         let persist = match action {
@@ -1304,19 +1245,17 @@ impl DesktopStageManager {
         &mut self,
         visible: &[(i32, u32)],
         protected: HashSet<(i32, u32)>,
-        rules: &[BooleanRule],
+        rules: &[FlagRow<bool, 2>],
     ) -> Option<()> {
         // Resolve the complete boolean domain before touching window or slot state.
+        let policy = FlagRowPolicy { rules };
         let mut claims = [[false; 2]; 2];
         for registered in [false, true] {
             for taken in [false, true] {
-                let rule = appsdk_table_engine::find_rule(rules, |r| {
-                    r.state == registered && r.fact == taken
-                })
-                .and_then(|row| row.ok_or("TABLE_NO_MATCH"))
-                .map_err(|reason| tracing::error!(reason, "live cell plan rejected"))
-                .ok()?;
-                claims[registered as usize][taken as usize] = rule.op;
+                claims[registered as usize][taken as usize] = policy
+                    .decide([registered, taken])
+                    .map_err(|reason| tracing::error!(%reason, "live cell plan rejected"))
+                    .ok()?;
             }
         }
         self.protected = protected;
@@ -1642,7 +1581,7 @@ impl DesktopStageManager {
         requested: &[(i32, u32, String)],
         existing: &[(i32, u32, String)],
         desktop: Option<(&[(i32, u32)], HashSet<(i32, u32)>)>,
-        rules: &[WindowRule],
+        rules: &[FlagRow<StreamPlacement, 2>],
     ) -> Option<MultiStageResult> {
         self.layout?;
         let active_protected: HashSet<(i32, u32)> = desktop
@@ -1665,12 +1604,12 @@ impl DesktopStageManager {
                     minimized_requested.insert(key);
                 }
                 let place = selected && !self.matches_registered_slot(key, *w);
-                appsdk_table_engine::find_rule(rules, |r| r.state == selected && r.fact == place)?
-                    .map(|r| (key, r.op))
-                    .ok_or("TABLE_NO_MATCH")
+                FlagRowPolicy { rules }
+                    .decide([selected, place])
+                    .map(|op| (key, op))
             })
             .collect::<Result<HashMap<_, _>, _>>()
-            .map_err(|reason| tracing::error!(reason, "window plan rejected"))
+            .map_err(|reason| tracing::error!(%reason, "window plan rejected"))
             .ok()?;
         if requested
             .iter()
@@ -2133,7 +2072,7 @@ mod tests {
             .is_none());
         assert!(mgr.app_registry.is_empty());
         let mut changed = WINDOW_RULES.to_vec();
-        changed[2].op = StreamPlacement::Observe;
+        changed[2].out = StreamPlacement::Observe;
         assert!(mgr
             .stage_with_rules(
                 &windows,
@@ -2918,16 +2857,10 @@ mod tests {
         let drifted_aligned =
             (drifted.0 - slot0.x).abs() <= 4.0 && (drifted.2 - slot0.w).abs() <= 4.0;
         assert!(!drifted_aligned);
-        let rule = appsdk_table_engine::find_rule(WINDOW_RULES, |r| r.state && r.fact)
-            .ok()
-            .flatten()
-            .unwrap();
-        assert_eq!(rule.op, StreamPlacement::PlaceSelected);
-        let capture_rule = appsdk_table_engine::find_rule(WINDOW_RULES, |r| r.state && !r.fact)
-            .ok()
-            .flatten()
-            .unwrap();
-        assert_eq!(capture_rule.op, StreamPlacement::CaptureHere);
+        let rule = FlagRowPolicy { rules: WINDOW_RULES }.decide([true, true]).unwrap();
+        assert_eq!(rule, StreamPlacement::PlaceSelected);
+        let capture_rule = FlagRowPolicy { rules: WINDOW_RULES }.decide([true, false]).unwrap();
+        assert_eq!(capture_rule, StreamPlacement::CaptureHere);
     }
 
     #[test]
