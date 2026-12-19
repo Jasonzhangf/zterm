@@ -208,22 +208,58 @@ export function matchServerChoice(
   };
 }
 
+export function isValidPositiveSlot(slot: number): boolean {
+  return Number.isInteger(slot) && slot >= 1;
+}
+
+export function isValidSlotBackend(backend: string): backend is SlotSessionTarget['backend'] {
+  return backend === 'tmux' || backend === 'herdr';
+}
+
+export function isValidSlotWidthMode(widthMode: string): widthMode is SlotWidthMode {
+  return widthMode === 'adaptive-phone' || widthMode === 'mirror-fixed';
+}
+
+export function findMatchingSessionIndices(
+  sessions: readonly SlotSessionTarget[],
+  query: string,
+): number[] {
+  const indices: number[] = [];
+  for (let i = 0; i < sessions.length; i += 1) {
+    const session = sessions[i]!;
+    if (session.name === query || session.stableId === query) {
+      indices.push(i);
+    }
+  }
+  return indices;
+}
+
+export function findDeviceForSlotBinding(
+  entry: SlotListEntry,
+  directory: RelayAccountDirectory,
+) {
+  return directory.devices.find(
+    (device) =>
+      device.deviceId === entry.binding.server.deviceId
+      || (device.daemon !== null
+        && device.daemon.hostId === entry.binding.server.daemonHostId),
+  );
+}
+
 export function matchSessionChoice(
   sessions: readonly SlotSessionTarget[],
   query: string,
 ): { kind: 'ok'; index: number; session: SlotSessionTarget } | { kind: 'error'; code: string; message: string } {
   const trimmed = query.trim();
-  const matches = sessions
-    .map((session, index) => ({ session, index }))
-    .filter(({ session }) => session.name === trimmed || session.stableId === trimmed);
+  const matchIndices = findMatchingSessionIndices(sessions, trimmed);
   const decision = CLI_SLOT_SESSION_MATCH_CHIPS.run(
     CLI_SLOT_SESSION_MATCH_TABLE,
     {
       enforceNonEmptyCatalog: false,
       availableSessionCount: sessions.length,
       hasSessionQuery: true,
-      queryMatchCount: matches.length,
-      firstMatchedIndex: matches[0]?.index ?? -1,
+      queryMatchCount: matchIndices.length,
+      firstMatchedIndex: matchIndices[0] ?? -1,
       hasDeviceFlag: false,
     },
   );
@@ -374,7 +410,7 @@ export async function slotListCommand(
 export async function slotRenameCommand(
   options: SlotRenameCommandOptions,
 ): Promise<SlotRenameCommandResult> {
-  if (!Number.isInteger(options.slot) || options.slot < 1) {
+  if (!isValidPositiveSlot(options.slot)) {
     return invalidSlot(options.slot);
   }
 
@@ -509,7 +545,7 @@ export async function selectSlotCommand(
 export async function resolveSlotCommand(
   options: ResolveSlotCommandOptions,
 ): Promise<ResolveSlotCommandResult> {
-  if (!Number.isInteger(options.slot) || options.slot < 1) {
+  if (!isValidPositiveSlot(options.slot)) {
     return invalidSlot(options.slot);
   }
   try {
@@ -533,7 +569,7 @@ export async function resolveSlotCommand(
 }
 
 export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetResult> {
-  if (!Number.isInteger(options.slot) || options.slot < 1) {
+  if (!isValidPositiveSlot(options.slot)) {
     return invalidSlot(options.slot);
   }
 
@@ -700,15 +736,9 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
         }
         const trimmedSessionQuery =
           options.session !== undefined ? options.session.trim() : '';
-        const sessionMatches =
+        const sessionMatchIndices =
           options.session !== undefined
-            ? sessions
-                .map((session, index) => ({ session, index }))
-                .filter(
-                  ({ session }) =>
-                    session.name === trimmedSessionQuery
-                    || session.stableId === trimmedSessionQuery,
-                )
+            ? findMatchingSessionIndices(sessions, trimmedSessionQuery)
             : [];
         const sessionPlan = CLI_SLOT_SESSION_MATCH_CHIPS.run(
           CLI_SLOT_SESSION_MATCH_TABLE,
@@ -716,8 +746,8 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
             enforceNonEmptyCatalog: true,
             availableSessionCount: sessions.length,
             hasSessionQuery: options.session !== undefined,
-            queryMatchCount: sessionMatches.length,
-            firstMatchedIndex: sessionMatches[0]?.index ?? -1,
+            queryMatchCount: sessionMatchIndices.length,
+            firstMatchedIndex: sessionMatchIndices[0] ?? -1,
             hasDeviceFlag: options.device !== undefined,
           },
         );

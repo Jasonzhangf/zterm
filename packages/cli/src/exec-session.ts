@@ -224,7 +224,7 @@ export async function runExecSession(
           type: 'input',
           payload: {
             version: 1,
-            seq: Date.now(),
+            seq: String(Date.now()),
             data: '\x03',
             sentAt: Date.now(),
             attempt: 1,

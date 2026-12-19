@@ -3,7 +3,7 @@ import {
   chip,
   type CompositeChip,
 } from '../../../shared/src/fsm/chips.js';
-import { decideRow } from '../../../shared/src/fsm/table-engine.js';
+import { l0TableDecide } from '../../../shared/src/operators/l0-primitives.js';
 
 // ---------------------------------------------------------------------------
 // 1. CLI Slot Server Choice Matching Policy
@@ -135,19 +135,11 @@ export const CLI_SLOT_SERVER_MATCH_CHIPS: CompositeChip<
       'slot_server_match_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasExactIdMatch === facts.hasExactIdMatch
-            && (
-              candidate.hasExactNameMatch === undefined
-              || candidate.hasExactNameMatch === facts.hasExactNameMatch
-            )
-            && (
-              candidate.prefixMatchBucket === undefined
-              || candidate.prefixMatchBucket === facts.prefixMatchBucket
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasExactIdMatch: facts.hasExactIdMatch,
+          hasExactNameMatch: facts.hasExactNameMatch,
+          prefixMatchBucket: facts.prefixMatchBucket,
+        });
         const selectedIndex =
           row.action === 'select-exact-id'
             ? facts.exactIdIndex
@@ -314,24 +306,12 @@ export const CLI_SLOT_SESSION_MATCH_CHIPS: CompositeChip<
       'slot_session_match_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.catalogEmptyBlocked === facts.catalogEmptyBlocked
-            && (
-              candidate.hasSessionQuery === undefined
-              || candidate.hasSessionQuery === facts.hasSessionQuery
-            )
-            && (
-              candidate.queryMatchBucket === undefined
-              || candidate.queryMatchBucket === facts.queryMatchBucket
-            )
-            && (
-              candidate.canAutoPickSingleDeviceSession === undefined
-              || candidate.canAutoPickSingleDeviceSession
-                === facts.canAutoPickSingleDeviceSession
-            ),
-        );
+        const row = l0TableDecide(table, {
+          catalogEmptyBlocked: facts.catalogEmptyBlocked,
+          hasSessionQuery: facts.hasSessionQuery,
+          queryMatchBucket: facts.queryMatchBucket,
+          canAutoPickSingleDeviceSession: facts.canAutoPickSingleDeviceSession,
+        });
         const selectedIndex =
           row.action === 'select-query-match'
             ? facts.firstMatchedIndex
@@ -461,21 +441,11 @@ export const CLI_SLOT_PREVIEW_VERIFY_CHIPS: CompositeChip<
       'slot_preview_verify_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.isFailedStatus === facts.isFailedStatus
-            && (
-              candidate.isSessionNotFoundFailure === undefined
-              || candidate.isSessionNotFoundFailure
-                === facts.isSessionNotFoundFailure
-            )
-            && (
-              candidate.snapshotIdentityMatches === undefined
-              || candidate.snapshotIdentityMatches
-                === facts.snapshotIdentityMatches
-            ),
-        );
+        const row = l0TableDecide(table, {
+          isFailedStatus: facts.isFailedStatus,
+          isSessionNotFoundFailure: facts.isSessionNotFoundFailure,
+          snapshotIdentityMatches: facts.snapshotIdentityMatches,
+        });
         return {
           action: row.action,
           errorCode:
@@ -584,10 +554,9 @@ export const CLI_SLOT_MUTATION_OUTCOME_CHIPS: CompositeChip<
       'slot_mutation_outcome_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) => candidate.outcomeKind === facts.outcomeKind,
-        );
+        const row = l0TableDecide(table, {
+          outcomeKind: facts.outcomeKind,
+        });
         return {
           action: row.action,
           stage: row.stage,

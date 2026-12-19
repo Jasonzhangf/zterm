@@ -8,6 +8,9 @@ import {
   type StoredCliAuth,
 } from './auth.js';
 import {
+  findDeviceForSlotBinding,
+  isValidSlotBackend,
+  isValidSlotWidthMode,
   slotDisplayLabel,
   slotListCommand,
   slotRenameCommand,
@@ -165,12 +168,8 @@ function validateBinding(binding: CliSlotBinding) {
         && binding.session.stableId
         && binding.session.name,
       ),
-      backendValid:
-        binding.session.backend === 'tmux'
-        || binding.session.backend === 'herdr',
-      widthModeValid:
-        binding.widthMode === 'adaptive-phone'
-        || binding.widthMode === 'mirror-fixed',
+      backendValid: isValidSlotBackend(binding.session.backend),
+      widthModeValid: isValidSlotWidthMode(binding.widthMode),
       hasStoredAuth: false,
       authMatchesBinding: false,
       matchingDeviceCount: 0,
@@ -434,15 +433,14 @@ async function loadBestEffortDirectory(
   }
 }
 
-function findDeviceForSlot(
+function slotMatchesDevice(
   entry: SlotListEntry,
-  directory: RelayAccountDirectory,
-) {
-  return directory.devices.find(
-    (device) =>
-      device.deviceId === entry.binding.server.deviceId ||
-      (device.daemon !== null &&
-        device.daemon.hostId === entry.binding.server.daemonHostId),
+  device: RelayAccountDirectory['devices'][number],
+): boolean {
+  return (
+    entry.binding.server.deviceId === device.deviceId
+    || (device.daemon !== null
+      && entry.binding.server.daemonHostId === device.daemon.hostId)
   );
 }
 
@@ -478,7 +476,7 @@ function printSlotList(
     writeLine(stdout, '  （无，可运行 zterm slot set <slot> 配置槽位）');
   } else {
     for (const entry of slots) {
-      const device = findDeviceForSlot(entry, directory);
+      const device = findDeviceForSlotBinding(entry, directory);
       const rowPlan = CLI_SLOT_LIST_PROJECTION_CHIPS.run(
         CLI_SLOT_LIST_PROJECTION_TABLE,
         {
@@ -519,12 +517,7 @@ function printSlotList(
       },
     );
     const ips = device.daemon ? formatDeviceEndpoints(device.daemon.endpoints) : '-';
-    const boundSlots = slots.filter(
-      (entry) =>
-        entry.binding.server.deviceId === device.deviceId ||
-        (device.daemon !== null &&
-          entry.binding.server.daemonHostId === device.daemon.hostId),
-    );
+    const boundSlots = slots.filter((entry) => slotMatchesDevice(entry, device));
     const slotSummary = boundSlots.length > 0
       ? boundSlots
           .map((entry) =>
@@ -741,9 +734,7 @@ async function runSlotSet(rest: string[], context: MainContext): Promise<number>
       hasValidSlot: slot !== undefined,
       hasOptionSyntaxError: Boolean(firstOptionSyntaxError),
       widthModeSupported:
-        widthStr === undefined
-        || widthStr === 'adaptive-phone'
-        || widthStr === 'mirror-fixed',
+        widthStr === undefined || isValidSlotWidthMode(widthStr),
       optionArgsLength: optionArgs.length,
       expectedOptionArgsLength: expectedLength,
     },
@@ -764,7 +755,7 @@ async function runSlotSet(rest: string[], context: MainContext): Promise<number>
     );
   }
   const validatedWidthMode =
-    widthStr === 'adaptive-phone' || widthStr === 'mirror-fixed'
+    widthStr !== undefined && isValidSlotWidthMode(widthStr)
       ? widthStr
       : undefined;
 

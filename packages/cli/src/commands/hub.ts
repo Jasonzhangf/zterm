@@ -33,6 +33,17 @@ import {
   type FileHubStorageDeviceOption,
   type FileHubStorageKind,
 } from '../../../shared/src/operators/file-hub-chips.js';
+import {
+  CLI_HUB_BACKEND_ADMISSION_CHIPS,
+  CLI_HUB_BACKEND_ADMISSION_TABLE,
+  CLI_HUB_COMMAND_DISPATCH_CHIPS,
+  CLI_HUB_COMMAND_DISPATCH_TABLE,
+  CLI_HUB_TTL_PARSE_CHIPS,
+  CLI_HUB_TTL_POLICY_TABLE,
+  classifyCliHubDirectPath,
+  isCliHubRoutePreference,
+  isCliHubStorageKind,
+} from '../operators/cli-hub-chips.js';
 import type { TerminalMuxTargetClientMessage } from '../../../shared/src/connection/protocol.js';
 import {
   DEFAULT_REMOTE_INBOX_DIR,
@@ -119,17 +130,13 @@ function parseTargets(values: string[]): string[] {
 }
 
 function parseTtlMs(raw?: string): number | undefined {
-  if (!raw) return DEFAULT_FILE_HUB_TTL_MS;
-  const trimmed = raw.trim().toLowerCase();
-  if (trimmed === '0' || trimmed === 'none' || trimmed === 'never') return undefined;
-  const match = /^(\d+)(s|m|h|d)$/.exec(trimmed);
-  if (!match) {
+  const parsed = CLI_HUB_TTL_PARSE_CHIPS.run(CLI_HUB_TTL_POLICY_TABLE, { raw });
+  if (parsed.mode === 'invalid') {
     throw usageFailure(`无效的 --ttl 值 "${raw}"（示例：48h、7d、30m、0）`);
   }
-  const value = Number(match[1]);
-  const unit = match[2] as 's' | 'm' | 'h' | 'd';
-  const mult = unit === 's' ? 1000 : unit === 'm' ? 60_000 : unit === 'h' ? 3_600_000 : 86_400_000;
-  return value * mult;
+  return parsed.mode === 'default'
+    ? (parsed.ttlMs ?? DEFAULT_FILE_HUB_TTL_MS)
+    : parsed.ttlMs;
 }
 
 async function computeSha256(filePath: string): Promise<string> {
@@ -202,6 +209,50 @@ async function writeLocalFileHubConfig(
   return normalized;
 }
 
+async function refreshHubAccountBestEffort(
+  context: MainContext,
+  existing?: AuthenticatedAccount,
+): Promise<AuthenticatedAccount | undefined> {
+  if (existing) return existing;
+  const stored = await readStoredCliAuth(context.store, context.signal);
+  if (!stored) return undefined;
+  return refreshAuthenticatedAccount(
+    stored,
+    context.accountClient,
+    context.signal,
+    { store: context.store },
+  ).catch(() => undefined);
+}
+
+function isValidFileHubManifest(value: unknown): value is FileHubManifest {
+  return Boolean(
+    value
+    && typeof value === 'object'
+    && (value as FileHubManifest).schemaVersion === 'zterm-file-hub/v1'
+    && Array.isArray((value as FileHubManifest).items),
+  );
+}
+
+async function withRemoteHubConnection<T>(
+  backend: Extract<HubStorageBackend, { kind: 'remote-t2s' }>,
+  context: MainContext,
+  fn: (conn: TransferConnection) => Promise<T>,
+): Promise<T> {
+  const conn = await context.connectionFactory(
+    backend.account,
+    {
+      deviceId: backend.server.deviceId,
+      daemonHostId: backend.server.daemonHostId,
+    },
+    context.signal,
+  );
+  try {
+    return await fn(conn);
+  } finally {
+    await conn.close();
+  }
+}
+
 async function loadHubRuntimeState(context: MainContext): Promise<{
   config: AccountFileHubConfig;
   storageDevices: FileHubStorageDeviceOption[];
@@ -209,15 +260,7 @@ async function loadHubRuntimeState(context: MainContext): Promise<{
   choices: SlotServerChoice[];
 }> {
   let config = await readLocalFileHubConfig(context);
-  const stored = await readStoredCliAuth(context.store, context.signal);
-  const account = stored
-    ? await refreshAuthenticatedAccount(
-      stored,
-      context.accountClient,
-      context.signal,
-      { store: context.store },
-    ).catch(() => undefined)
-    : undefined;
+  const account = await refreshHubAccountBestEffort(context);
 
   if (account) {
     const remoteConfig = await readRemoteFileHubConfig(
@@ -254,18 +297,7 @@ async function persistMergedFileHubConfig(
 ): Promise<{ config: AccountFileHubConfig; syncedToRelay: boolean }> {
   let saved = await writeLocalFileHubConfig(context, nextConfig);
   let syncedToRelay = false;
-  let activeAccount = account;
-  if (!activeAccount) {
-    const stored = await readStoredCliAuth(context.store, context.signal);
-    if (stored) {
-      activeAccount = await refreshAuthenticatedAccount(
-        stored,
-        context.accountClient,
-        context.signal,
-        { store: context.store },
-      ).catch(() => undefined);
-    }
-  }
+  const activeAccount = await refreshHubAccountBestEffort(context, account);
   if (activeAccount) {
     const remoteResult = await writeRemoteFileHubConfig(
       { relayBaseUrl: activeAccount.relayBaseUrl, accessToken: activeAccount.accessToken },
@@ -278,31 +310,20 @@ async function persistMergedFileHubConfig(
   return { config: saved, syncedToRelay };
 }
 
-function matchStorageDevice(
-  query: string,
-  devices: readonly FileHubStorageDeviceOption[],
-): FileHubStorageDeviceOption | undefined {
+function matchHubDeviceByQuery<
+  T extends { readonly deviceId: string; readonly daemonHostId?: string; readonly displayName: string },
+>(query: string, items: readonly T[]): T | undefined {
   const q = query.trim().toLowerCase();
-  return devices.find(
-    (d) =>
-      d.deviceId.toLowerCase() === q
-      || (d.daemonHostId?.toLowerCase() === q)
-      || d.displayName.toLowerCase().includes(q),
+  return items.find(
+    (item) =>
+      item.deviceId.toLowerCase() === q
+      || item.daemonHostId?.toLowerCase() === q
+      || item.displayName.toLowerCase().includes(q),
   );
 }
 
-function matchServerChoice(
-  query: string,
-  choices: readonly SlotServerChoice[],
-): SlotServerChoice | undefined {
-  const q = query.trim().toLowerCase();
-  return choices.find(
-    (s) =>
-      s.deviceId.toLowerCase() === q
-      || s.daemonHostId.toLowerCase() === q
-      || s.displayName.toLowerCase().includes(q),
-  );
-}
+const matchStorageDevice = matchHubDeviceByQuery<FileHubStorageDeviceOption>;
+const matchServerChoice = matchHubDeviceByQuery<SlotServerChoice>;
 
 async function resolveHubStorageBackend(
   context: MainContext,
@@ -348,7 +369,24 @@ async function resolveHubStorageBackend(
     hasLocalMountHint: Boolean(accessibleLocalMount),
   });
 
-  if (selection === 'explicit-mount-override' && explicitOverride) {
+  const targetDeviceId = options.requestedDeviceId ?? candidateDevice?.deviceId ?? state.config.defaultStorageDeviceId;
+  const effectiveRoot = candidateDevice?.defaultRootPath ?? state.config.defaultStorageRoot;
+  const effectiveShareDir = shareDirName || candidateDevice?.shareDirName || FILE_HUB_SHARE_DIR_NAME;
+  const server = targetDeviceId ? matchServerChoice(targetDeviceId, state.choices) : undefined;
+
+  const { decision } = CLI_HUB_BACKEND_ADMISSION_CHIPS.run(CLI_HUB_BACKEND_ADMISSION_TABLE, {
+    selection,
+    hasExplicitOverride: Boolean(explicitOverride),
+    hasAccessibleLocalMount: Boolean(accessibleLocalMount),
+    hasRequestedDeviceId: Boolean(options.requestedDeviceId),
+    candidateHasLocalMountPath: Boolean(candidateDevice?.localMountPath),
+    hasTargetDeviceId: Boolean(targetDeviceId),
+    hasAccount: Boolean(state.account),
+    serverConnected: Boolean(server?.presence.connected),
+    hasEffectiveRoot: Boolean(effectiveRoot),
+  });
+
+  if (decision === 'local-mount-override' && explicitOverride) {
     await mkdir(explicitOverride, { recursive: true });
     return {
       kind: 'local-mount',
@@ -358,8 +396,7 @@ async function resolveHubStorageBackend(
       storageDisplayName: candidateDevice?.displayName ?? '本地挂载共享目录',
     };
   }
-
-  if (accessibleLocalMount && (!options.requestedDeviceId || candidateDevice?.localMountPath)) {
+  if (decision === 'local-mount' && accessibleLocalMount) {
     await mkdir(accessibleLocalMount, { recursive: true });
     return {
       kind: 'local-mount',
@@ -369,36 +406,28 @@ async function resolveHubStorageBackend(
       storageDisplayName: candidateDevice?.displayName ?? '本地挂载存储',
     };
   }
-
-  const targetDeviceId = options.requestedDeviceId ?? candidateDevice?.deviceId ?? state.config.defaultStorageDeviceId;
-  const effectiveRoot = candidateDevice?.defaultRootPath ?? state.config.defaultStorageRoot;
-  const effectiveShareDir = shareDirName || candidateDevice?.shareDirName || FILE_HUB_SHARE_DIR_NAME;
-
-  if (selection === 'unconfigured' && !targetDeviceId) {
+  if (decision === 'reject-unconfigured') {
     writeLine(
       context.stderr,
       '尚未配置共享存储设备，请先运行 `zterm hub storage register <device> --root <path> --default` 或 `zterm hub config set --device <id> --root <path>`。',
     );
     return { errorExitCode: 1 };
   }
-
-  if (!state.account) {
+  if (decision === 'reject-unauthenticated' || !state.account) {
     writeLine(
       context.stderr,
       '本地共享目录未挂载且当前未登录，请先运行 `zterm login` 或挂载存储目录（zterm hub config set --mount <path>）。',
     );
     return { errorExitCode: 1 };
   }
-
-  const server = targetDeviceId ? matchServerChoice(targetDeviceId, state.choices) : undefined;
-  if (!server || !server.presence.connected) {
+  if (decision === 'reject-offline' || !server) {
     writeLine(
       context.stderr,
       `存储设备 ${targetDeviceId ?? '(未指定)'} 当前不在线且本地挂载不可达；请检查存储设备或运行 zterm hub storage list --json。`,
     );
     return { errorExitCode: 1 };
   }
-  if (!effectiveRoot) {
+  if (decision === 'reject-missing-root' || !effectiveRoot) {
     writeLine(
       context.stderr,
       `存储设备 ${server.displayName} 尚未配置默认共享路径，请先运行：zterm hub config set --device ${server.deviceId} --root <共享根路径>`,
@@ -424,47 +453,32 @@ async function readManifestFromBackend(
   if (backend.kind === 'local-mount') {
     const manifestPath = join(backend.rootDir, FILE_HUB_MANIFEST_NAME);
     try {
-      const raw = await readFile(manifestPath, 'utf8');
-      const parsed = JSON.parse(raw) as FileHubManifest;
-      if (parsed && parsed.schemaVersion === 'zterm-file-hub/v1' && Array.isArray(parsed.items)) {
-        return parsed;
-      }
-      return null;
+      const parsed: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
+      return isValidFileHubManifest(parsed) ? parsed : null;
     } catch {
       return null;
     }
   }
 
-  const conn = await context.connectionFactory(
-    backend.account,
-    {
-      deviceId: backend.server.deviceId,
-      daemonHostId: backend.server.daemonHostId,
-    },
-    context.signal,
-  );
   const tmpDir = join(homedir(), '.zterm', 'tmp-hub');
   await mkdir(tmpDir, { recursive: true });
   const tmpManifest = join(tmpDir, `manifest-${randomUUID()}.json`);
   try {
-    await downloadRemoteFile({
-      connection: conn,
-      remotePath: `${backend.rootDir}/${FILE_HUB_MANIFEST_NAME}`,
-      localPath: tmpManifest,
-      resume: false,
-      signal: context.signal,
+    return await withRemoteHubConnection(backend, context, async (conn) => {
+      await downloadRemoteFile({
+        connection: conn,
+        remotePath: `${backend.rootDir}/${FILE_HUB_MANIFEST_NAME}`,
+        localPath: tmpManifest,
+        resume: false,
+        signal: context.signal,
+      });
+      const parsed: unknown = JSON.parse(await readFile(tmpManifest, 'utf8'));
+      return isValidFileHubManifest(parsed) ? parsed : null;
     });
-    const raw = await readFile(tmpManifest, 'utf8');
-    const parsed = JSON.parse(raw) as FileHubManifest;
-    if (parsed && parsed.schemaVersion === 'zterm-file-hub/v1' && Array.isArray(parsed.items)) {
-      return parsed;
-    }
-    return null;
   } catch {
     return null;
   } finally {
     await rm(tmpManifest, { force: true }).catch(() => undefined);
-    await conn.close();
   }
 }
 
@@ -480,39 +494,31 @@ async function writeManifestToBackend(
     return;
   }
 
-  const conn = await context.connectionFactory(
-    backend.account,
-    {
-      deviceId: backend.server.deviceId,
-      daemonHostId: backend.server.daemonHostId,
-    },
-    context.signal,
-  );
   const tmpDir = join(homedir(), '.zterm', 'tmp-hub');
   await mkdir(tmpDir, { recursive: true });
   const tmpManifest = join(tmpDir, `manifest-${randomUUID()}.json`);
   try {
     await writeFile(tmpManifest, payload, 'utf8');
-    await uploadRemoteFile({
-      connection: conn,
-      localPath: tmpManifest,
-      remoteDir: backend.rootDir,
-      fileName: FILE_HUB_MANIFEST_NAME,
-      resume: false,
-      signal: context.signal,
+    await withRemoteHubConnection(backend, context, async (conn) => {
+      await uploadRemoteFile({
+        connection: conn,
+        localPath: tmpManifest,
+        remoteDir: backend.rootDir,
+        fileName: FILE_HUB_MANIFEST_NAME,
+        resume: false,
+        signal: context.signal,
+      });
     });
   } finally {
     await rm(tmpManifest, { force: true }).catch(() => undefined);
-    await conn.close();
   }
 }
 
 function inferDirectPath(server?: SlotServerChoice): FileHubDirectPath {
-  const endpoints = server?.endpoints ?? [];
-  const hosts = endpoints.map((e) => e.host).filter((h): h is string => typeof h === 'string' && h.length > 0);
-  if (hosts.some((h) => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h))) return 'lan';
-  if (hosts.some((h) => /^100\./.test(h))) return 'tailscale';
-  return 'none';
+  const hosts = (server?.endpoints ?? [])
+    .map((e) => e.host)
+    .filter((h): h is string => typeof h === 'string' && h.length > 0);
+  return classifyCliHubDirectPath(hosts);
 }
 
 async function listRemoteShareDir(
@@ -606,19 +612,9 @@ async function listShareDirEntriesFromBackend(
   }
 
   try {
-    const conn = await context.connectionFactory(
-      backend.account,
-      {
-        deviceId: backend.server.deviceId,
-        daemonHostId: backend.server.daemonHostId,
-      },
-      context.signal,
+    return await withRemoteHubConnection(backend, context, (conn) =>
+      listRemoteShareDir(conn, shareDir, context.signal),
     );
-    try {
-      return await listRemoteShareDir(conn, shareDir, context.signal);
-    } finally {
-      await conn.close();
-    }
   } catch {
     return [];
   }
@@ -714,7 +710,7 @@ async function runHubPut(args: string[], context: MainContext): Promise<number> 
       i += 1;
     } else if (arg === '--route') {
       const val = nextFlagValue(args, i, '--route');
-      if (val !== 'auto' && val !== 'direct' && val !== 'hub' && val !== 't2s') {
+      if (!isCliHubRoutePreference(val)) {
         return usage(context.stderr, `--route 仅支持 auto|direct|hub|t2s，收到 "${val}"`);
       }
       routePref = val;
@@ -817,16 +813,8 @@ async function runHubPut(args: string[], context: MainContext): Promise<number> 
       await mkdir(dirname(destFile), { recursive: true });
       await copyFile(localPath, destFile);
     } else {
-      const conn = await context.connectionFactory(
-        backend.account,
-        {
-          deviceId: backend.server.deviceId,
-          daemonHostId: backend.server.daemonHostId,
-        },
-        context.signal,
-      );
-      try {
-        await uploadRemoteFile({
+      await withRemoteHubConnection(backend, context, (conn) =>
+        uploadRemoteFile({
           connection: conn,
           localPath,
           remoteDir: shareTargetDir,
@@ -837,10 +825,8 @@ async function runHubPut(args: string[], context: MainContext): Promise<number> 
             target: backend.server.deviceId,
           },
           signal: context.signal,
-        });
-      } finally {
-        await conn.close();
-      }
+        }),
+      );
     }
 
     const item: FileHubItem = {
@@ -1085,16 +1071,8 @@ async function runHubGet(args: string[], context: MainContext): Promise<number> 
   if (backend.kind === 'local-mount') {
     await copyFile(join(backend.rootDir, item.hubRelPath), localPath);
   } else {
-    const conn = await context.connectionFactory(
-      backend.account,
-      {
-        deviceId: backend.server.deviceId,
-        daemonHostId: backend.server.daemonHostId,
-      },
-      context.signal,
-    );
-    try {
-      await downloadRemoteFile({
+    await withRemoteHubConnection(backend, context, (conn) =>
+      downloadRemoteFile({
         connection: conn,
         remotePath: `${backend.rootDir}/${item.hubRelPath}`,
         localPath,
@@ -1104,10 +1082,8 @@ async function runHubGet(args: string[], context: MainContext): Promise<number> 
           target: backend.server.deviceId,
         },
         signal: context.signal,
-      });
-    } finally {
-      await conn.close();
-    }
+      }),
+    );
   }
 
   const actualSha = await computeSha256(localPath);
@@ -1182,12 +1158,16 @@ async function runHubRm(args: string[], context: MainContext): Promise<number> {
 
 async function runHubStorage(args: string[], context: MainContext): Promise<number> {
   const [sub, ...rest] = args;
-  if (!sub || sub === 'help' || sub === '--help' || sub === '-h') {
+  const { action } = CLI_HUB_COMMAND_DISPATCH_CHIPS.run(CLI_HUB_COMMAND_DISPATCH_TABLE, {
+    scope: 'storage',
+    subcommand: sub,
+  });
+  if (action === 'help') {
     writeLine(context.stdout, HUB_HELP);
     return 0;
   }
 
-  if (sub === 'list' || sub === 'ls') {
+  if (action === 'storage-list') {
     const jsonOutput = rest.includes('--json');
     const state = await loadHubRuntimeState(context);
     if (jsonOutput) {
@@ -1222,7 +1202,7 @@ async function runHubStorage(args: string[], context: MainContext): Promise<numb
     return 0;
   }
 
-  if (sub === 'register') {
+  if (action === 'storage-register') {
     let deviceArg = '';
     let rootPath = '';
     let storageKind: FileHubStorageKind = 'nas';
@@ -1239,7 +1219,7 @@ async function runHubStorage(args: string[], context: MainContext): Promise<numb
       else if (arg === '--root') { rootPath = nextFlagValue(rest, i, '--root'); i += 1; }
       else if (arg === '--kind') {
         const k = nextFlagValue(rest, i, '--kind');
-        if (k !== 'nas' && k !== 'server' && k !== 'custom') {
+        if (!isCliHubStorageKind(k)) {
           return usage(context.stderr, '--kind 仅支持 nas|server|custom');
         }
         storageKind = k;
@@ -1300,7 +1280,7 @@ async function runHubStorage(args: string[], context: MainContext): Promise<numb
     return 0;
   }
 
-  if (sub === 'rm' || sub === 'remove' || sub === 'delete') {
+  if (action === 'storage-rm') {
     const jsonOutput = rest.includes('--json');
     const targetId = rest.find((a) => !a.startsWith('-'));
     if (!targetId) {
@@ -1330,7 +1310,11 @@ async function runHubStorage(args: string[], context: MainContext): Promise<numb
 
 async function runHubConfig(args: string[], context: MainContext): Promise<number> {
   const [sub, ...rest] = args;
-  if (!sub || sub === 'show') {
+  const { action } = CLI_HUB_COMMAND_DISPATCH_CHIPS.run(CLI_HUB_COMMAND_DISPATCH_TABLE, {
+    scope: 'config',
+    subcommand: sub,
+  });
+  if (action === 'config-show') {
     const jsonOutput = args.includes('--json');
     const state = await loadHubRuntimeState(context);
     if (jsonOutput) {
@@ -1345,7 +1329,7 @@ async function runHubConfig(args: string[], context: MainContext): Promise<numbe
     return 0;
   }
 
-  if (sub === 'set') {
+  if (action === 'config-set') {
     let deviceId: string | undefined;
     let rootPath: string | undefined;
     let shareDir: string | undefined;
@@ -1407,31 +1391,29 @@ async function runHubConfig(args: string[], context: MainContext): Promise<numbe
 
 export async function runHubCommand(args: string[], context: MainContext): Promise<number> {
   const [subcommand, ...rest] = args;
-  if (!subcommand || subcommand === '--help' || subcommand === '-h' || subcommand === 'help') {
+  const { action } = CLI_HUB_COMMAND_DISPATCH_CHIPS.run(CLI_HUB_COMMAND_DISPATCH_TABLE, {
+    scope: 'root',
+    subcommand,
+  });
+  if (action === 'help') {
     writeLine(context.stdout, HUB_HELP);
     return 0;
   }
 
   try {
-    switch (subcommand) {
-      case 'put':
-        return await runHubPut(rest, context);
-      case 'list':
-      case 'ls':
-        return await runHubList(rest, context);
-      case 'get':
-      case 'pull':
-        return await runHubGet(rest, context);
-      case 'rm':
-      case 'delete':
-        return await runHubRm(rest, context);
-      case 'storage':
-        return await runHubStorage(rest, context);
-      case 'config':
-        return await runHubConfig(rest, context);
-      default:
-        return usage(context.stderr, `未知 hub 子命令：${subcommand}`);
+    const handlers: Partial<Record<typeof action, () => Promise<number>>> = {
+      put: () => runHubPut(rest, context),
+      list: () => runHubList(rest, context),
+      get: () => runHubGet(rest, context),
+      rm: () => runHubRm(rest, context),
+      storage: () => runHubStorage(rest, context),
+      config: () => runHubConfig(rest, context),
+    };
+    const handler = handlers[action];
+    if (!handler) {
+      return usage(context.stderr, `未知 hub 子命令：${subcommand}`);
     }
+    return await handler();
   } catch (err) {
     if (err instanceof Error && 'usageMessage' in err) {
       return usage(context.stderr, (err as { usageMessage: string }).usageMessage);

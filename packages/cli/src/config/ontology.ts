@@ -40,6 +40,10 @@ export const CLI_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'CliSlotListDeviceProjectionPolicy', idField: 'slotId', authorityStore: 'operators/cli-slot-cli-chips.ts', derivedViews: 'CliSlotList', owner: 'cli_slot_cli_chips', stateful: false },
   { object: 'CliSlotSyncScopeAndMessagePolicy', idField: 'slotId', authorityStore: 'operators/cli-slot-cli-chips.ts', derivedViews: 'CliSlotSync', owner: 'cli_slot_cli_chips', stateful: false },
   { object: 'CliSlotSetValidationAndPreviewPolicy', idField: 'slotId', authorityStore: 'operators/cli-slot-cli-chips.ts', derivedViews: 'CliSlotSet', owner: 'cli_slot_cli_chips', stateful: false },
+  { object: 'CliHubCommandDispatchPolicy', idField: 'scope', authorityStore: 'operators/cli-hub-chips.ts', derivedViews: 'CliHubCommand', owner: 'cli_hub_chips', stateful: false },
+  { object: 'CliHubTtlPolicy', idField: 'tokenKind', authorityStore: 'operators/cli-hub-chips.ts', derivedViews: 'CliHubCommand', owner: 'cli_hub_chips', stateful: false },
+  { object: 'CliHubBackendAdmissionPolicy', idField: 'storageDeviceId', authorityStore: 'operators/cli-hub-chips.ts', derivedViews: 'CliHubStorageBackend', owner: 'cli_hub_chips', stateful: false },
+  { object: 'CliHubDirectPathPolicy', idField: 'domain', authorityStore: 'operators/cli-hub-chips.ts', derivedViews: 'CliHubCommand', owner: 'cli_hub_chips', stateful: false },
 ]);
 
 // @table:relations module=zterm_cli
@@ -83,4 +87,8 @@ export const CLI_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'CliSlotBinding', relation: 'projects_slot_list_presence_via', to: 'CliSlotListDeviceProjectionPolicy', cardinality: '0..64', direction: 'downward' },
   { from: 'CliSlotBinding', relation: 'parses_slot_sync_scope_via', to: 'CliSlotSyncScopeAndMessagePolicy', cardinality: '0..16', direction: 'downward' },
   { from: 'CliSlotBinding', relation: 'validates_slot_set_and_preview_via', to: 'CliSlotSetValidationAndPreviewPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'CliProcess', relation: 'dispatches_hub_command_via', to: 'CliHubCommandDispatchPolicy', cardinality: '0..64', direction: 'downward' },
+  { from: 'CliProcess', relation: 'parses_hub_ttl_via', to: 'CliHubTtlPolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'CliProcess', relation: 'admits_hub_backend_via', to: 'CliHubBackendAdmissionPolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'CliProcess', relation: 'classifies_hub_options_via', to: 'CliHubDirectPathPolicy', cardinality: '0..32', direction: 'downward' },
 ]);

@@ -3,7 +3,7 @@ import {
   chip,
   type CompositeChip,
 } from '../../../shared/src/fsm/chips.js';
-import { decideRow } from '../../../shared/src/fsm/table-engine.js';
+import { l0TableDecide } from '../../../shared/src/operators/l0-primitives.js';
 
 // ---------------------------------------------------------------------------
 // 1. CLI Session Local Command Route Policy
@@ -132,10 +132,9 @@ export const CLI_SESSION_LOCAL_COMMAND_ROUTE_CHIPS: CompositeChip<
       'cli_local_command_route_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) => candidate.commandKey === facts.commandKey,
-        );
+        const row = l0TableDecide(table, {
+          commandKey: facts.commandKey,
+        });
         return {
           action: row.action,
           delta: row.delta,
@@ -327,20 +326,11 @@ export const CLI_SESSION_CONNECTION_EVENT_CHIPS: CompositeChip<
       'cli_connection_event_action',
       'Pure',
       (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.cleanupStarted === facts.cleanupStarted
-            && (
-              candidate.eventKind === undefined
-              || candidate.eventKind === facts.eventKind
-            )
-            && (
-              candidate.eligibleForCurrentSession === undefined
-              || candidate.eligibleForCurrentSession
-                === facts.eligibleForCurrentSession
-            ),
-        ).action,
+        l0TableDecide(table, {
+          cleanupStarted: facts.cleanupStarted,
+          eventKind: facts.eventKind,
+          eligibleForCurrentSession: facts.eligibleForCurrentSession,
+        }).action,
     ),
   ],
 );
@@ -458,15 +448,10 @@ export const CLI_SESSION_TERMINAL_EXIT_CHIPS: CompositeChip<
       'cli_terminal_exit_result',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.inputFailureKind === facts.inputFailureKind
-            && (
-              candidate.cleanupFailed === undefined
-              || candidate.cleanupFailed === facts.cleanupFailed
-            ),
-        );
+        const row = l0TableDecide(table, {
+          inputFailureKind: facts.inputFailureKind,
+          cleanupFailed: facts.cleanupFailed,
+        });
         const exitCode =
           row.forceNonZeroExit && facts.baseExitCode === 0
             ? 1
@@ -651,10 +636,9 @@ export const CLI_SESSION_STAGE_FAILURE_CHIPS: CompositeChip<
       'cli_stage_failure_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) => candidate.stageKey === facts.stageKey,
-        );
+        const row = l0TableDecide(table, {
+          stageKey: facts.stageKey,
+        });
         const message =
           row.messagePrefix === null
             ? undefined
