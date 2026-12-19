@@ -194,9 +194,17 @@ zterm app ack --message-id <id>
 zterm app consume --message-id <id>
 ```
 
-## 8. 公用多应用互联 HTTP + SSE API（免 CLI）
+## 9. 公用基础设施 HTTP + SSE API（免 CLI，供其他 App 直接集成）
 
-外部应用（如 Rust / Go / Python 服务）无需调用 `zterm` 子进程，可直接读取 `~/.zterm/daemon-runtime.json`（权限 `0600`）并通过本地 `/v1/*` HTTP + SSE 接口接入同一套账号、目录与跨机消息通道。运行以下命令查看完整 API 契约与 `curl` 示例：
+外部应用（如 Rust / Go / Python 服务、桌面或移动 App）无需调用 `zterm` 子进程，可直接读取 `~/.zterm/daemon-runtime.json`（权限 `0600`，含 `baseUrl` 与 `localToken`）并通过 `Authorization: Bearer <localToken>` 访问以下本地 `/v1/*` 基础设施接口：
+- **能力自发现**：`GET /v1/capabilities`
+- **认证与目录/消息**：`/v1/health` · `/v1/auth/{status,login,logout}` · `/v1/apps/{register,heartbeat}` · `/v1/directory?appId=<id>` · `/v1/messages/{send,stream,ack,consume,status}` · `/v1/peer/deliver`
+- **终端与命令执行**：`GET/POST /v1/terminal/sessions` · `DELETE /v1/terminal/sessions/:name` · `POST /v1/terminal/sessions/:name/input` · `POST /v1/terminal/exec`
+- **跨端文件中转站（T2S Hub）**：`GET/POST /v1/hub/items` · `DELETE /v1/hub/items/:item_id`
+- **剪贴板与快捷短语**：`GET /v1/clipboard?scope=local|shared&filter=mixed-chronological|text-only|images-only` · `POST /v1/clipboard/share` · `GET/POST/DELETE /v1/phrases`
+- **文件投递队列**：`GET/POST /api/v1/deliveries` · `GET /api/v1/deliveries/:id`
+
+运行以下命令查看完整 API 契约与 `curl` 示例：
 ```sh
 zterm help api
 zterm api --help
