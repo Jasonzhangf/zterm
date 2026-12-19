@@ -15,7 +15,7 @@ describe('remote-window-shortcut-actions', () => {
     expect(labels).toContain('Esc');
     expect(labels).toContain('Bksp');
     expect(labels).toContain('Space');
-    expect(labels).toContain('继续');
+    expect(labels).toContain('继续执行');
     expect(labels).toContain('同意');
   });
 

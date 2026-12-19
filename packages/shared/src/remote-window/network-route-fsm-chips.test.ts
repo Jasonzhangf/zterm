@@ -75,8 +75,8 @@ describe('Wave 10D network-route-fsm compile-time CompositeChips', () => {
     expect(relayPlan.ok).toBe(true);
     if (relayPlan.ok) {
       expect(relayPlan.plan.iceTransportPolicy).toBe('relay');
-      expect(relayPlan.plan.offerTimeoutMs).toBe(5_000);
-      expect(relayPlan.plan.watchdogTimeoutMs).toBe(8_000);
+      expect(relayPlan.plan.offerTimeoutMs).toBe(4_000);
+      expect(relayPlan.plan.watchdogTimeoutMs).toBe(6_500);
     }
 
     const best = NETWORK_ROUTE_CANDIDATE_SELECTION_CHIPS.run(NETWORK_ROUTE_CANDIDATE_SELECTION_COLD_SLOT, {

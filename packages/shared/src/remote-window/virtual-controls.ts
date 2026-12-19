@@ -1,4 +1,4 @@
-import { createTypedSignalChannel } from '../fsm/storage-schema-table';
+import { createStorageSchemaTable, createTypedSignalChannel } from '../fsm/storage-schema-table';
 import { decideRow } from '../fsm/table-engine';
 
 export type VirtualControlDragMode = 'immediate-drag' | 'long-press-drag' | 'widget-local';
@@ -1322,11 +1322,21 @@ export function resolveVirtualControlDragMode(facts: {
   return decideRow(VIRTUAL_CONTROL_DRAG_POLICY_TABLE, (row) => row.when(facts), 'ordered').mode;
 }
 
+const VIRTUAL_CONTROLS_STORAGE_TABLE = createStorageSchemaTable({
+  state: {
+    kind: 'custom',
+    key: VIRTUAL_CONTROLS_STORAGE_KEY,
+    fallback: null as unknown,
+    parse: (raw) => (raw ? JSON.parse(raw) : null),
+    serialize: (val) => (val === null || val === undefined ? null : JSON.stringify(val)),
+  },
+});
+
 export function readSharedVirtualControlsState(): VirtualControlsState {
   try {
-    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(VIRTUAL_CONTROLS_STORAGE_KEY) : null;
+    const raw = VIRTUAL_CONTROLS_STORAGE_TABLE.state.read();
     if (!raw) return createDefaultVirtualControlsState();
-    return normalizeVirtualControlsState(JSON.parse(raw));
+    return normalizeVirtualControlsState(raw);
   } catch {
     return createDefaultVirtualControlsState();
   }
@@ -1335,9 +1345,7 @@ export function readSharedVirtualControlsState(): VirtualControlsState {
 export function writeSharedVirtualControlsState(state: VirtualControlsState): VirtualControlsState {
   const normalized = normalizeVirtualControlsState(state);
   try {
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(VIRTUAL_CONTROLS_STORAGE_KEY, JSON.stringify(normalized));
-    }
+    VIRTUAL_CONTROLS_STORAGE_TABLE.state.write(normalized);
   } catch {
     // Ignore restricted WebView storage errors while updating live channel.
   }

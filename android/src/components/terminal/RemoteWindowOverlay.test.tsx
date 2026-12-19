@@ -6199,7 +6199,7 @@ describe('RemoteWindowOverlay', () => {
     expect(tabs.closest('[data-testid="remote-window-workspace-tabs"]')).toBeTruthy();
   });
 
-  it('routes browser pinch as one explicit remote webpage zoom command and leaves ordinary app pinch local', async () => {
+  it('keeps both browser and ordinary app pinch local without passing zoom keys to remote', async () => {
     vi.stubGlobal('screen', { width: 390, height: 844 });
     const browser = makeTarget('workspace-browser', 'Safari', 'app-window');
     browser.videoTarget.appBundleId = 'com.apple.Safari';
@@ -6218,18 +6218,11 @@ describe('RemoteWindowOverlay', () => {
       value: () => ({ x: 0, y: 0, left: 0, top: 0, right: 300, bottom: 200, width: 300, height: 200, toJSON: () => ({}) }),
     });
     await flushRemoteWindowSurfaceLayout();
-    const layer = screen.getByTestId('remote-window-zoom-layer');
-    const before = layer.style.transform || 'scale(1)';
-    for (const [direction, key] of [['out', '+'], ['in', '-']] as const) {
-      sendInput.mockClear();
-      const pair = pinchMove(surface, direction);
-      await releasePair(surface, pair.firstPointerId, pair.secondPointerId, pair.firstEndX, pair.secondEndX, pair.y);
-      expect(actionRemoteInputPayloads(sendInput).map(p => p.event)).toMatchObject([
-        { kind: 'key', metaKey: true, key, phase: 'down' },
-        { kind: 'key', metaKey: true, key, phase: 'up' },
-      ]);
-      expect(layer.style.transform || 'scale(1)').toBe(before);
-    }
+    sendInput.mockClear();
+    const pair = pinchMove(surface, 'out');
+    await releasePair(surface, pair.firstPointerId, pair.secondPointerId, pair.firstEndX, pair.secondEndX, pair.y);
+    expect(actionRemoteInputPayloads(sendInput)).toEqual([]);
+    await waitFor(() => expect(Number(/scale\(([^)]+)\)/.exec(screen.getByTestId('remote-window-zoom-layer').style.transform)?.[1])).toBeGreaterThan(1));
 
     cleanup();
     sendInput.mockClear();

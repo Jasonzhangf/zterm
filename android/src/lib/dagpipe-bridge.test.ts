@@ -33,7 +33,7 @@ describe('dagpipe native bridge (post-ablation active gates & 4-slot chips)', ()
     expect(inspected.commands).toHaveLength(15);
     expect(inspected.objects?.length ?? 0).toBeGreaterThanOrEqual(169);
     expect(inspected.relations?.length ?? 0).toBeGreaterThanOrEqual(168);
-    expect(inspected.graphs).toHaveLength(16);
+    expect(inspected.graphs).toHaveLength(20);
     expect(inspected.seseGraphs).toHaveLength(15);
     expect(Array.isArray(inspected.execution?.['android.input_dispatch.chips'])).toBe(true);
     expect(Array.isArray(inspected.execution?.['android.control_command.chips'])).toBe(true);

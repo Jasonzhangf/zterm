@@ -214,6 +214,7 @@ private struct SingleStreamConfigKey: Equatable {
     let height: UInt32
     let fps: UInt32
     let showsCursor: Bool
+    let gameMode: Bool
     let capturesAudio: Bool
     let sourceRect: CGRect
     let bindingMode: UInt32
@@ -492,6 +493,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     var cropW: Double = 0
     var cropH: Double = 0
     var showsCursor: Bool = false
+    var gameMode: Bool = false
     var audioCaptureEnabled: Bool = false
     private var audioOutputAttached: Bool = false
     private var lastSingleStreamConfigKey: SingleStreamConfigKey?
@@ -644,6 +646,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AllowTemporalCompression, value: kCFBooleanTrue)
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 1))
         VTSessionSetProperty(
             vt,
             key: kVTCompressionPropertyKey_ProfileLevel,
@@ -678,19 +681,16 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         // allowing subsequent P-frames to reflow crisp UI details cleanly.
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateBps))
         let windowSec = 0.25
-        let rawWindowBytes = Int64(Double(bitrateBps) * 1.25 / 8.0 * windowSec)
-        let burstBytes = tiles.isEmpty
-            ? min(450_000, max(64_000, rawWindowBytes))
-            : min(550_000, max(96_000, rawWindowBytes))
+        var burstBytes: UInt32 = 0
+        var maxQp: UInt32 = 38
+        zterm_vt_rate_control_plan(bitrateBps, !tiles.isEmpty, self.gameMode, &burstBytes, &maxQp)
         let maxBytesPerWindow = NSNumber(value: burstBytes)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerWindow, NSNumber(value: windowSec)] as CFArray)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: Double(keyframeIntervalSec)))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: fps * keyframeIntervalSec))
         if #available(macOS 12.0, *) {
-            // Relaxed QP ceiling avoids forcing 800KB+ IDR spikes on 4K desktops; P-frames reflow sharp details.
-            let maxQp: Int = bitrateBps < 1_500_000 ? 46 : (bitrateBps < 3_500_000 ? 42 : (bitrateBps < 10_000_000 ? 40 : 38))
-            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: maxQp))
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: NSNumber(value: Int(maxQp)))
         }
     }
 
@@ -861,6 +861,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 height: outH,
                 fps: fps,
                 showsCursor: showsCursor,
+                gameMode: self.gameMode,
                 capturesAudio: self.audioCaptureEnabled && self.onAudio != nil,
                 sourceRect: initRect,
                 bindingMode: windowBinding?.mode.rawValue ?? 0,
@@ -934,6 +935,31 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             enqueueConfigurationLocked()
         }
         lock.unlock()
+    }
+
+    func setGameMode(_ enabled: Bool) {
+        lock.lock()
+        let changed = enabled != self.gameMode
+        self.gameMode = enabled
+        if changed {
+            enqueueConfigurationLocked()
+        }
+        let isStopped = self.stopped
+        lock.unlock()
+        if changed && !isStopped {
+            sampleQueue.async { [weak self] in
+                guard let self = self else { return }
+                self.lock.lock()
+                let vt = self.stopped ? nil : self.session
+                let b = self.bitrateBps
+                let f = self.fps
+                let g = self.keyframeIntervalSec
+                self.lock.unlock()
+                if let vt = vt {
+                    self.applyDynamicRateProperties(vt, bitrateBps: b, fps: f, keyframeIntervalSec: g, forceApply: true)
+                }
+            }
+        }
     }
 
     func refreshCapture() {
@@ -1023,7 +1049,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         }
         cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(curFps, 1)))
-        cfg.queueDepth = 3
+        cfg.queueDepth = gameMode ? 1 : 2
         cfg.showsCursor = curShowsCursor
         if audioCaptureEnabled && onAudio != nil {
             if #available(macOS 13.0, *) {
@@ -1068,6 +1094,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             height: outH,
             fps: curFps,
             showsCursor: curShowsCursor,
+            gameMode: gameMode,
             capturesAudio: audioCaptureEnabled && onAudio != nil,
             sourceRect: effectiveRect,
             bindingMode: binding?.mode.rawValue ?? 0,
@@ -1937,6 +1964,16 @@ public func zterm_vt_update_sampling_scale(
     guard let handle = handle else { return }
     let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
     context.updateSamplingScale(scalePct: scalePct)
+}
+
+@_cdecl("zterm_vt_set_game_mode")
+public func zterm_vt_set_game_mode(
+    handle: UnsafeMutableRawPointer?,
+    gameMode: Bool
+) {
+    guard let handle = handle else { return }
+    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+    context.setGameMode(gameMode)
 }
 
 @_cdecl("zterm_vt_set_audio_capture_enabled")

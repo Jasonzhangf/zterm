@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import { TerminalPage as TerminalPageBase } from "./TerminalPage";
@@ -140,15 +140,8 @@ describe("foldable display change - quick bar debounce regression", () => {
     render(<TerminalPage {...makeProps(session)} />);
 
     const quickbar = screen.getByTestId("terminal-quickbar");
-    expect(quickbar.getAttribute("data-collapse-available")).toBe("true");
-
-    fireEvent.click(screen.getByRole("button", { name: "collapse-quickbar" }));
-
-    await waitFor(() => {
-      expect(
-        screen.getByTestId("terminal-quickbar").getAttribute("data-collapsed"),
-      ).toBe("true");
-    });
+    expect(quickbar.getAttribute("data-collapse-available")).toBe("false");
+    expect(quickbar.getAttribute("data-collapsed")).toBe("false");
   });
 
   it("stage shell always reserves space for quick bar (bottom > 0)", async () => {
@@ -174,20 +167,20 @@ describe("foldable display change - quick bar debounce regression", () => {
     const stageBottom = getShellBottom("terminal-stage-shell");
     const px = parseInt(stageBottom.replace("px", ""), 10);
     expect(px).toBeGreaterThanOrEqual(0);
-    // Quick bar shell must exist in DOM
-    expect(screen.getByTestId("terminal-quickbar-shell")).toBeTruthy();
+    // Quick bar must exist in DOM
+    expect(screen.getByTestId("terminal-quickbar")).toBeTruthy();
   });
 
-  it("after keyboard fully closes, quick bar shell returns to its pre-keyboard bottom", async () => {
+  it("after keyboard fully closes, stage shell returns to its pre-keyboard bottom", async () => {
     const session = makeSession("s4");
     render(<TerminalPage {...makeProps(session)} />);
     await waitFor(() => { expect(imeListeners.has("keyboardState")).toBe(true); });
-    const baselineBottom = getShellBottom("terminal-quickbar-shell");
+    const baselineBottom = getShellBottom("terminal-stage-shell");
     keyboardListeners.get("keyboardDidShow")?.({ keyboardHeight: 320 });
     await wait(10);
     keyboardListeners.get("keyboardDidHide")?.();
     await wait(500); // Wait past the 400ms debounce
-    expect(getShellBottom("terminal-quickbar-shell")).toBe(baselineBottom);
+    expect(getShellBottom("terminal-stage-shell")).toBe(baselineBottom);
   });
 
   it("stage shell bottom does not become negative after multiple display changes", async () => {
@@ -204,7 +197,7 @@ describe("foldable display change - quick bar debounce regression", () => {
       await wait(10);
     }
     // Quick bar must still exist and not be collapsed
-    expect(screen.getByTestId("terminal-quickbar-shell")).toBeTruthy();
+    expect(screen.getByTestId("terminal-quickbar")).toBeTruthy();
     expect(screen.getByTestId("terminal-quickbar").getAttribute("data-collapsed")).not.toBe("true");
     // Stage shell bottom must be non-negative
     const stageBottom = getShellBottom("terminal-stage-shell");

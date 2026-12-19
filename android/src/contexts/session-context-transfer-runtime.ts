@@ -590,8 +590,9 @@ async function tryDirectHttpRemoteTransfer(options: {
       chunkThresholdBytes: HTTP_RESUMABLE_CHUNK_BYTES,
     },
   );
-  const directOrigin = resolveDirectHttpTransferOrigin(session);
-  const baseOrigin = directOrigin ?? (eligibility.allowed ? `http://${eligibility.formattedHostPort}` : null);
+  const baseOrigin = eligibility.allowed
+    ? (resolveDirectHttpTransferOrigin(session) ?? `http://${eligibility.formattedHostPort}`)
+    : null;
   if (!baseOrigin || !session) {
     return false;
   }

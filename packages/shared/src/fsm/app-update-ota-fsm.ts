@@ -39,7 +39,7 @@ export interface AppUpdateDeliveryPolicyRow {
   readonly action: AppUpdateDeliveryAction;
 }
 
-// @table:decisions object=AppUpdateOta module=app-update-ota-fsm
+// @table:decisions object=AppUpdateDeliveryPolicy module=app-update-ota-fsm
 export const APP_UPDATE_GLOBAL_DELIVERY_POLICY_TABLE: readonly AppUpdateDeliveryPolicyRow[] = Object.freeze([
   { trigger: 'manual', suppressed: undefined, hasStagedReadyPackage: true, updateAvailable: true, alreadyDownloading: undefined, action: 'prompt-staged-upgrade' },
   { trigger: 'manual', suppressed: undefined, hasStagedReadyPackage: false, updateAvailable: true, alreadyDownloading: undefined, action: 'prompt-manual-update' },
@@ -80,7 +80,7 @@ export interface AppUpdateDownloadCompletionPolicyRow {
   readonly action: AppUpdateDownloadCompletionAction;
 }
 
-// @table:decisions object=AppUpdateOta module=app-update-ota-fsm
+// @table:decisions object=AppUpdateDeliveryPolicy module=app-update-ota-fsm
 export const APP_UPDATE_DOWNLOAD_COMPLETION_POLICY_TABLE: readonly AppUpdateDownloadCompletionPolicyRow[] = Object.freeze([
   { initiatedSilently: true, action: 'stage-for-next-startup' },
   { initiatedSilently: false, action: 'prompt-install-immediately' },

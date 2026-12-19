@@ -708,8 +708,8 @@ impl CaptureVtSession {
             .lock()
             .map(|c| (c.bitrate_bps, c.fps))
             .unwrap_or((8_000_000, 30));
-        let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(400_000));
-        let clamped_fps = target_fps.clamp(10, ceiling_fps.max(10));
+        let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(target_bitrate_bps).min(80_000_000));
+        let clamped_fps = target_fps.clamp(10, ceiling_fps.max(target_fps).min(144));
         let elapsed_ms = self
             .inner
             .last_respawn

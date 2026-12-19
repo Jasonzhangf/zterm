@@ -12,7 +12,7 @@ import {
   writeSavedVirtualDisplayDimensions,
   type RemoteStreamHistoryEntry,
 } from '@zterm/shared';
-import { WORKSPACE_PICKER_BACK } from '../hooks/useWorkspaceEditorBack';
+import { registerWorkspacePickerBackHandler } from '../hooks/useWorkspaceEditorBack';
 import { AmbientButton } from '../components/ambient';
 import { readRemoteWindowHostApp } from '../components/terminal/remote-window-overlay-storage';
 import { useFrozenEntryOrder } from '../lib/frozen-list-order';
@@ -739,12 +739,10 @@ export function ConnectionsPage({
 
   useLayoutEffect(() => {
     if (!workspacePicker) return;
-    const back = (event: Event) => {
-      event.preventDefault();
+    return registerWorkspacePickerBackHandler(() => {
       backWorkspacePicker();
-    };
-    window.addEventListener(WORKSPACE_PICKER_BACK, back);
-    return () => window.removeEventListener(WORKSPACE_PICKER_BACK, back);
+      return true;
+    });
   });
 
   useLayoutEffect(() => {

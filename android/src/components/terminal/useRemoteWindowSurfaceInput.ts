@@ -147,8 +147,11 @@ export interface UseRemoteWindowSurfaceInputParams {
   workspacePaneZoomed?: boolean;
   onSetWorkspacePaneZoomed?: (zoomed: boolean) => void;
   pinchToFullscreenEnabled?: boolean;
-  lockFullscreenViewport?: boolean;
+  gameMode?: boolean;
+  immersiveFullscreen?: boolean;
   onEnterFullscreen?: () => void;
+  onEnterImmersiveFullscreen?: () => void;
+  onExitImmersiveFullscreen?: () => void;
   onSetFullscreenDisplayMode?: (mode: 'fit' | 'fill') => void;
 }
 
@@ -197,8 +200,11 @@ export function useRemoteWindowSurfaceInput({
   workspacePaneZoomed = false,
   onSetWorkspacePaneZoomed,
   pinchToFullscreenEnabled = false,
-  lockFullscreenViewport = false,
+  gameMode = false,
+  immersiveFullscreen = false,
   onEnterFullscreen,
+  onEnterImmersiveFullscreen,
+  onExitImmersiveFullscreen,
   onSetFullscreenDisplayMode,
 }: UseRemoteWindowSurfaceInputParams) {
   const adjusting = touchMode === 'adjust';
@@ -374,16 +380,16 @@ export function useRemoteWindowSurfaceInput({
           return;
         }
         const pinchFullscreenAction = decidePinchFullscreenModeTransition({
+          gameMode: Boolean(gameMode),
           eligible: Boolean(
-            pinchToFullscreenEnabled
+            (pinchToFullscreenEnabled || gameMode)
             && !adjusting
             && remoteWindowInteractionEnabled
             && state.phase === 'targetLocked',
           ),
           stageTransitionHandled: Boolean(pinchStart.stageTransitionHandled),
           isFloating: state.phase === 'targetLocked' && state.mode === 'floating',
-          fullscreenDisplayMode: fullscreenDisplayModeRef.current,
-          lockFullscreenViewport: Boolean(lockFullscreenViewport),
+          immersiveFullscreen: Boolean(immersiveFullscreen),
           startScale: pinchStart.startScale,
           currentScale,
           scaleRatio: eff.scaleRatio,
@@ -395,7 +401,7 @@ export function useRemoteWindowSurfaceInput({
         ) {
           return;
         }
-        if (pinchFullscreenAction === 'enter-fullscreen') {
+        if (pinchFullscreenAction === 'enter-immersive-fullscreen') {
           surfacePinchStartRef.current = {
             pointerId: eff.pointerId,
             startScale: 1,
@@ -403,13 +409,11 @@ export function useRemoteWindowSurfaceInput({
           };
           setFullscreenViewport({ scale: 1, panX: 0, panY: 0 });
           commitFullscreenViewport();
-          onEnterFullscreen?.();
+          if (state.phase === 'targetLocked' && state.mode === 'floating') onEnterFullscreen?.();
+          onEnterImmersiveFullscreen?.();
           return;
         }
-        if (
-          pinchFullscreenAction === 'enter-fill-fullscreen'
-          || pinchFullscreenAction === 'exit-fill-fullscreen'
-        ) {
+        if (pinchFullscreenAction === 'exit-immersive-fullscreen') {
           surfacePinchStartRef.current = {
             pointerId: eff.pointerId,
             startScale: 1,
@@ -417,9 +421,7 @@ export function useRemoteWindowSurfaceInput({
           };
           setFullscreenViewport({ scale: 1, panX: 0, panY: 0 });
           commitFullscreenViewport();
-          onSetFullscreenDisplayMode?.(
-            pinchFullscreenAction === 'enter-fill-fullscreen' ? 'fill' : 'fit',
-          );
+          onExitImmersiveFullscreen?.();
           return;
         }
         const surfaceRect = videoSurfaceRef.current?.getBoundingClientRect();
@@ -439,25 +441,6 @@ export function useRemoteWindowSurfaceInput({
         });
 
         switch (disposition) {
-          case 'ignore-browser-zoom-no-commit':
-          case 'ignore-direct-touch-uncommitted':
-            return;
-          case 'report-webpage-zoom-unsupported':
-          case 'report-direct-touch-unsupported':
-            setPicture('unsupported');
-            return;
-          case 'dispatch-browser-page-zoom-in':
-          case 'dispatch-browser-page-zoom-out': {
-            const command =
-              BROWSER_PINCH_PAGE_ZOOM_TABLE[
-                disposition === 'dispatch-browser-page-zoom-in' ? 'in' : 'out'
-              ];
-            dispatchRemoteWindowInputEvents([
-              { kind: 'key', phase: 'down', ...command, metaKey: true },
-              { kind: 'key', phase: 'up', ...command, metaKey: true },
-            ]);
-            return;
-          }
           case 'abort-insufficient-pointers':
             surfacePinchStartRef.current = null;
             return;
@@ -540,8 +523,11 @@ export function useRemoteWindowSurfaceInput({
     workspacePaneZoomed,
     onSetWorkspacePaneZoomed,
     pinchToFullscreenEnabled,
-    lockFullscreenViewport,
+    gameMode,
+    immersiveFullscreen,
     onEnterFullscreen,
+    onEnterImmersiveFullscreen,
+    onExitImmersiveFullscreen,
     onSetFullscreenDisplayMode,
   ]);
 
@@ -1241,6 +1227,37 @@ export function useRemoteWindowSurfaceInput({
     if (wheelPlan.action === 'ignore-disabled-or-adjusting') {
       return;
     }
+    if (wheelPlan.action === 'handle-ctrl-wheel-pinch') {
+      event.preventDefault();
+      event.stopPropagation();
+      const scaleRatio = event.deltaY < 0 ? 1.2 : event.deltaY > 0 ? 0.8 : 1;
+      if (scaleRatio === 1) return;
+      const action = decidePinchFullscreenModeTransition({
+        gameMode: Boolean(gameMode),
+        eligible: Boolean((pinchToFullscreenEnabled || gameMode) && !adjusting && remoteWindowInteractionEnabled && state.phase === 'targetLocked'),
+        stageTransitionHandled: false,
+        isFloating: state.phase === 'targetLocked' && state.mode === 'floating',
+        immersiveFullscreen: Boolean(immersiveFullscreen),
+        startScale: fullscreenViewportRef.current.scale,
+        currentScale: fullscreenViewportRef.current.scale,
+        scaleRatio,
+      });
+      if (action === 'enter-immersive-fullscreen') {
+        setFullscreenViewport({ scale: 1, panX: 0, panY: 0 });
+        commitFullscreenViewport();
+        if (state.phase === 'targetLocked' && state.mode === 'floating') onEnterFullscreen?.();
+        onEnterImmersiveFullscreen?.();
+      } else if (action === 'exit-immersive-fullscreen') {
+        setFullscreenViewport({ scale: 1, panX: 0, panY: 0 });
+        commitFullscreenViewport();
+        onExitImmersiveFullscreen?.();
+      } else if (action === 'pass-through-local-zoom') {
+        const nextScale = clampNumber(fullscreenViewportRef.current.scale * scaleRatio, REMOTE_WINDOW_FULLSCREEN_MIN_SCALE, REMOTE_WINDOW_FULLSCREEN_MAX_SCALE);
+        setFullscreenViewport((current) => ({ ...current, scale: nextScale }));
+        commitFullscreenViewport();
+      }
+      return;
+    }
     if (wheelPlan.action === 'pan-split-scroll-surface') {
       setFullscreenViewport((current) => ({
         ...current,
@@ -1265,18 +1282,33 @@ export function useRemoteWindowSurfaceInput({
     event.stopPropagation();
   }, [
     adjusting,
+    commitFullscreenViewport,
     emitRemoteWindowActionInput,
+    fullscreenViewportRef,
+    gameMode,
+    immersiveFullscreen,
+    onEnterFullscreen,
+    onEnterImmersiveFullscreen,
+    onExitImmersiveFullscreen,
+    pinchToFullscreenEnabled,
     publishRemoteWindowInputContext,
     remoteWindowInteractionEnabled,
     resolveScrollInputEvent,
     setFullscreenViewport,
     splitScrollSurface,
+    state,
   ]);
 
   const handleVideoSurfaceKey = useCallback((
     event: ReactKeyboardEvent<HTMLDivElement>,
     phase: 'down' | 'up',
   ) => {
+    if (immersiveFullscreen && event.key === 'Escape') {
+      if (phase === 'down') onExitImmersiveFullscreen?.();
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (state.phase !== 'targetLocked' || !state.streamId || !remoteWindowInteractionEnabled) {
       return;
     }
@@ -1300,6 +1332,8 @@ export function useRemoteWindowSurfaceInput({
     event.stopPropagation();
   }, [
     emitRemoteWindowActionInput,
+    immersiveFullscreen,
+    onExitImmersiveFullscreen,
     publishRemoteWindowInputContext,
     remoteWindowInteractionEnabled,
     state,

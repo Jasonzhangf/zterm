@@ -275,6 +275,8 @@ impl WebRtcStreamSession {
         let sent = Arc::new(AtomicU64::new(0));
         if let Some(cap) = shared_capture.as_ref().or(owned_capture.as_ref()) {
             let initial_bps = cap.max_bitrate_bps().max(VideoQosController::FLOOR_BPS);
+            let (cap_w_init, cap_h_init) = cap.dimensions();
+            let high_res_4k_init = (cap_w_init as u64).saturating_mul(cap_h_init as u64) >= 6_000_000;
             let ceiling_fps_init = cap.max_fps().clamp(5, 144);
             let initial_fps = if relay_only {
                 ceiling_fps_init.min(30)
@@ -302,6 +304,7 @@ impl WebRtcStreamSession {
                     preference,
                 );
                 qos.enable_adaptive_ceiling_probe(true);
+                qos.set_high_res_4k(high_res_4k_init);
                 pacer_for_rtcp.store(compute_stream_pacer_bps(qos.current_bitrate_bps(), relay_only, false), Ordering::Relaxed);
 
                 while let Ok((packets, _)) = rtp_sender.read_rtcp().await {
@@ -405,7 +408,7 @@ impl WebRtcStreamSession {
                         {
                             let (applied_bps, applied_fps, applied_scale) = cap_for_rtcp.applied_encoding();
                             let target_bps = qos.current_bitrate_bps();
-                            let target_fps = qos.current_fps().min(ceiling_fps);
+                            let target_fps = qos.current_fps();
                             let target_scale = qos.current_sampling_scale_pct();
                             if applied_scale < target_scale
                                 || applied_bps.saturating_add(500_000) < target_bps
@@ -1381,7 +1384,7 @@ struct PliRecoveryRule {
 }
 
 // consecutive_plis -> cooldown & keyframe recovery action (escalate to compact reflow IDR on repeats)
-// @table:decisions object=VideoQos module=zterm_webrtc
+// @table:decisions object=PliRecoveryPolicy module=zterm_webrtc
 const PLI_RECOVERY_ESCALATION_RULES: &[PliRecoveryRule] = &[
     PliRecoveryRule {
         when: |f| f.consecutive_plis <= 1,
@@ -1464,6 +1467,7 @@ fn resolve_pli_recovery_cap_bps(lan_direct: bool, relay_only: bool) -> Option<u3
 #[derive(Debug, Clone, Copy)]
 struct QosAdaptiveCeilingProbePolicy {
     max_probe_bps: u32,
+    max_probe_fps: u32,
     clean_ticks_required: u8,
     step_num: u64,
     step_add_bps: u64,
@@ -1473,18 +1477,19 @@ struct QosAdaptiveCeilingProbePolicy {
 #[derive(Debug, Clone, Copy)]
 struct QosAdaptiveCeilingProbeRule {
     path_class: NetworkPathClass,
-    high_fps_or_game: Option<bool>,
+    high_res_4k: Option<bool>,
     policy: QosAdaptiveCeilingProbePolicy,
 }
 
-// (path_class, high_fps_or_game) -> adaptive upward bandwidth ceiling probing policy ("拓上限")
+// (path_class, high_res_4k) -> adaptive upward bandwidth & FPS ceiling probing policy ("拓上限")
 // @table:decisions object=VideoQos module=zterm_webrtc
 const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
     QosAdaptiveCeilingProbeRule {
         path_class: NetworkPathClass::LanDirect,
-        high_fps_or_game: Some(true),
+        high_res_4k: Some(false),
         policy: QosAdaptiveCeilingProbePolicy {
             max_probe_bps: 80_000_000,
+            max_probe_fps: 120,
             clean_ticks_required: 2,
             step_num: 135,
             step_add_bps: 4_000_000,
@@ -1493,20 +1498,22 @@ const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
     },
     QosAdaptiveCeilingProbeRule {
         path_class: NetworkPathClass::LanDirect,
-        high_fps_or_game: Some(false),
+        high_res_4k: Some(true),
         policy: QosAdaptiveCeilingProbePolicy {
-            max_probe_bps: 45_000_000,
+            max_probe_bps: 80_000_000,
+            max_probe_fps: 60,
             clean_ticks_required: 2,
-            step_num: 130,
-            step_add_bps: 2_500_000,
-            lan_game_floor_bps: 4_000_000,
+            step_num: 135,
+            step_add_bps: 4_000_000,
+            lan_game_floor_bps: 12_000_000,
         },
     },
     QosAdaptiveCeilingProbeRule {
         path_class: NetworkPathClass::WanDirect,
-        high_fps_or_game: Some(true),
+        high_res_4k: None,
         policy: QosAdaptiveCeilingProbePolicy {
             max_probe_bps: 35_000_000,
+            max_probe_fps: 60,
             clean_ticks_required: 3,
             step_num: 120,
             step_add_bps: 1_500_000,
@@ -1514,21 +1521,11 @@ const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
         },
     },
     QosAdaptiveCeilingProbeRule {
-        path_class: NetworkPathClass::WanDirect,
-        high_fps_or_game: Some(false),
-        policy: QosAdaptiveCeilingProbePolicy {
-            max_probe_bps: 25_000_000,
-            clean_ticks_required: 4,
-            step_num: 115,
-            step_add_bps: 1_000_000,
-            lan_game_floor_bps: 1_200_000,
-        },
-    },
-    QosAdaptiveCeilingProbeRule {
         path_class: NetworkPathClass::Relay,
-        high_fps_or_game: None,
+        high_res_4k: None,
         policy: QosAdaptiveCeilingProbePolicy {
             max_probe_bps: 8_000_000,
+            max_probe_fps: 30,
             clean_ticks_required: 4,
             step_num: 110,
             step_add_bps: 500_000,
@@ -1539,18 +1536,72 @@ const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
 
 fn resolve_qos_adaptive_ceiling_probe_policy(
     path_class: NetworkPathClass,
-    high_fps_or_game: bool,
+    high_res_4k: bool,
 ) -> QosAdaptiveCeilingProbePolicy {
     appsdk_table_engine::decide(
         QOS_ADAPTIVE_CEILING_PROBE_RULES,
         appsdk_table_engine::Mode::Unique,
         |row| {
             row.path_class == path_class
-                && row.high_fps_or_game.is_none_or(|v| v == high_fps_or_game)
+                && row.high_res_4k.is_none_or(|v| v == high_res_4k)
         },
         |row| Ok(row.policy),
     )
     .expect("complete QOS adaptive ceiling probe rules")[0]
+}
+
+#[derive(Debug, Clone, Copy)]
+struct QosPreferencePriorityPolicy {
+    preserve_full_resolution: bool,
+    probe_fps_first: bool,
+    congestion_shed_bitrate_before_fps: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct QosPreferencePriorityRule {
+    preference: VideoQualityPreference,
+    policy: QosPreferencePriorityPolicy,
+}
+
+// preference -> ordering priority across resolution / FPS / bitrate during probing & congestion
+// @table:decisions object=VideoQosPreferencePolicy module=zterm_webrtc
+const QOS_PREFERENCE_PRIORITY_RULES: &[QosPreferencePriorityRule] = &[
+    QosPreferencePriorityRule {
+        preference: VideoQualityPreference::Quality,
+        policy: QosPreferencePriorityPolicy {
+            preserve_full_resolution: true,
+            probe_fps_first: false,
+            congestion_shed_bitrate_before_fps: false,
+        },
+    },
+    QosPreferencePriorityRule {
+        preference: VideoQualityPreference::Balanced,
+        policy: QosPreferencePriorityPolicy {
+            preserve_full_resolution: false,
+            probe_fps_first: false,
+            congestion_shed_bitrate_before_fps: false,
+        },
+    },
+    QosPreferencePriorityRule {
+        preference: VideoQualityPreference::Smooth,
+        policy: QosPreferencePriorityPolicy {
+            preserve_full_resolution: false,
+            probe_fps_first: true,
+            congestion_shed_bitrate_before_fps: true,
+        },
+    },
+];
+
+fn resolve_qos_preference_priority_policy(
+    preference: VideoQualityPreference,
+) -> QosPreferencePriorityPolicy {
+    appsdk_table_engine::decide(
+        QOS_PREFERENCE_PRIORITY_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |row| row.preference == preference,
+        |row| Ok(row.policy),
+    )
+    .expect("complete QOS preference priority rules")[0]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2021,6 +2072,8 @@ struct VideoQosController {
     post_cut_clean_streak: u8,
     adaptive_ceiling_probe_enabled: bool,
     probed_ceiling_bps: u32,
+    probed_ceiling_fps: u32,
+    high_res_4k: bool,
     clean_at_ceiling_streak: u8,
 }
 
@@ -2078,12 +2131,18 @@ impl VideoQosController {
             post_cut_clean_streak: 0,
             adaptive_ceiling_probe_enabled: false,
             probed_ceiling_bps: 0,
+            probed_ceiling_fps: 0,
+            high_res_4k: false,
             clean_at_ceiling_streak: 0,
         }
     }
 
     fn enable_adaptive_ceiling_probe(&mut self, enabled: bool) {
         self.adaptive_ceiling_probe_enabled = enabled;
+    }
+
+    fn set_high_res_4k(&mut self, high_res_4k: bool) {
+        self.high_res_4k = high_res_4k;
     }
 
     fn set_path_class(&mut self, path_class: NetworkPathClass) {
@@ -2319,12 +2378,13 @@ impl VideoQosController {
         queue_overflow_recent: bool,
     ) -> Result<Option<(u32, u32, &'static str)>, &'static str> {
         let route_policy = resolve_qos_route_preference_policy(self.path_class, self.preference);
+        let pref_priority = resolve_qos_preference_priority_policy(self.preference);
         let ceiling = ceiling_bps.max(Self::FLOOR_BPS);
         let fps_cap = ceiling_fps.clamp(Self::FPS_LADDER[0], 144);
-        let fps_floor = fps_cap.min(Self::CONGESTION_FPS_FLOOR);
         let loss_pct = ((fraction_lost as u32 * 100) / 255) as u8;
-        let probe_policy = resolve_qos_adaptive_ceiling_probe_policy(self.path_class, fps_cap > 60);
+        let probe_policy = resolve_qos_adaptive_ceiling_probe_policy(self.path_class, self.high_res_4k);
         let mut base_ceiling = ceiling.max(self.probed_ceiling_bps);
+        let mut base_fps_cap = fps_cap.max(self.probed_ceiling_fps);
         if loss_pct > 0 || queue_overflow_recent {
             self.clean_at_ceiling_streak = 0;
         } else if self.adaptive_ceiling_probe_enabled
@@ -2332,21 +2392,37 @@ impl VideoQosController {
             && jitter_ms <= 20
             && !queue_overflow_recent
             && self.learned_ceiling_bps.is_none()
-            && self.current_bitrate_bps >= base_ceiling
-            && base_ceiling < probe_policy.max_probe_bps
+            && (self.current_bitrate_bps >= base_ceiling || self.current_fps >= base_fps_cap)
+            && (base_ceiling < probe_policy.max_probe_bps || base_fps_cap < probe_policy.max_probe_fps)
         {
             self.clean_at_ceiling_streak = self.clean_at_ceiling_streak.saturating_add(1);
             if self.clean_at_ceiling_streak >= probe_policy.clean_ticks_required {
                 self.clean_at_ceiling_streak = 0;
-                let probed_next = ((base_ceiling as u64 * probe_policy.step_num) / 100)
-                    .max((base_ceiling as u64).saturating_add(probe_policy.step_add_bps))
-                    .min(probe_policy.max_probe_bps as u64) as u32;
-                if probed_next > base_ceiling {
-                    self.probed_ceiling_bps = probed_next;
-                    base_ceiling = probed_next;
+                let can_probe_bps = base_ceiling < probe_policy.max_probe_bps
+                    && (!pref_priority.probe_fps_first || base_fps_cap >= probe_policy.max_probe_fps);
+                let can_probe_fps = base_fps_cap < probe_policy.max_probe_fps
+                    && (pref_priority.probe_fps_first
+                        || base_ceiling >= 12_000_000
+                        || base_ceiling >= probe_policy.max_probe_bps);
+                if can_probe_bps {
+                    let probed_next = ((base_ceiling as u64 * probe_policy.step_num) / 100)
+                        .max((base_ceiling as u64).saturating_add(probe_policy.step_add_bps))
+                        .min(probe_policy.max_probe_bps as u64) as u32;
+                    if probed_next > base_ceiling {
+                        self.probed_ceiling_bps = probed_next;
+                        base_ceiling = probed_next;
+                    }
+                }
+                if can_probe_fps {
+                    let next_fps_cap = Self::step_up_fps(base_fps_cap, probe_policy.max_probe_fps);
+                    if next_fps_cap > base_fps_cap {
+                        self.probed_ceiling_fps = next_fps_cap;
+                        base_fps_cap = next_fps_cap;
+                    }
                 }
             }
         }
+        let fps_floor = base_fps_cap.min(Self::CONGESTION_FPS_FLOOR);
         let mut floor = if route_policy.min_bitrate_pct_of_ceiling > 0 {
             let min_lan_quality = if base_ceiling >= 12_000_000 { 6_000_000 } else { 2_000_000 };
             ((base_ceiling as u64 * route_policy.min_bitrate_pct_of_ceiling) / 100)
@@ -2355,7 +2431,7 @@ impl VideoQosController {
         } else {
             (route_policy.min_bitrate_bps as u64).min(base_ceiling as u64) as u32
         };
-        if self.is_lan_direct() && fps_cap > 60 {
+        if self.is_lan_direct() && base_fps_cap > 60 {
             floor = floor.max(probe_policy.lan_game_floor_bps.min(base_ceiling));
         }
         let relaxed_window = match (self.learned_ceiling_bps, self.last_severe_cut_at) {
@@ -2381,7 +2457,7 @@ impl VideoQosController {
                 .map_or(base_ceiling, |learned| base_ceiling.min(learned.max(floor))),
         };
         let below_ceiling = self.current_bitrate_bps < effective_ceiling
-            || self.current_fps < fps_cap
+            || self.current_fps < base_fps_cap
             || self.sampling_scale_pct < 100;
         let plan = qos_fsm::evaluate_sample(rows, self.fsm_memory, qos_fsm::VideoQosSample {
             loss_pct,
@@ -2393,8 +2469,8 @@ impl VideoQosController {
         if self.current_bitrate_bps > base_ceiling {
             self.current_bitrate_bps = base_ceiling;
         }
-        if self.current_fps > fps_cap {
-            self.current_fps = fps_cap;
+        if self.current_fps > base_fps_cap {
+            self.current_fps = base_fps_cap;
         }
         if let Some(next_cap) = relaxed_window {
             self.learned_ceiling_bps = next_cap;
@@ -2420,6 +2496,9 @@ impl VideoQosController {
                 if self.probed_ceiling_bps > 0 {
                     self.probed_ceiling_bps = self.probed_ceiling_bps.min(pre_cut_bps);
                 }
+                if self.probed_ceiling_fps > 0 {
+                    self.probed_ceiling_fps = self.probed_ceiling_fps.min(self.current_fps);
+                }
                 let cap = ((pre_cut_bps as u64 * 80) / 100).max(floor as u64) as u32;
                 self.learned_ceiling_bps = Some(self.learned_ceiling_bps.map_or(cap, |prev| prev.min(cap)));
                 self.last_severe_cut_at = Some(now);
@@ -2436,31 +2515,46 @@ impl VideoQosController {
                 } else {
                     self.current_fps.max(fps_floor)
                 };
-                let next_scale = self.resolve_target_sampling_scale(next_fps, next_bps, loss_pct, true);
+                let next_scale = if pref_priority.preserve_full_resolution {
+                    100
+                } else {
+                    self.resolve_target_sampling_scale(next_fps, next_bps, loss_pct, true)
+                };
                 (next_bps, next_fps, next_scale)
             }
             qos_fsm::VideoQosOp::TrimModerate => {
                 self.post_cut_clean_streak = 0;
-                let stage = resolve_qos_degradation_stage(
-                    self.current_fps > Self::QUALITY_CUT_FPS_THRESHOLD,
-                    self.current_fps > fps_floor,
-                    self.sampling_scale_pct > route_policy.sampling_floor,
-                );
-                let next_bps = match stage.bitrate_op {
-                    QosDegradeBitrateOp::CutAllToFloor => {
-                        let keep_pct = if self.current_fps > 60 { 94 } else { 85 };
-                        ((self.current_bitrate_bps as u64 * keep_pct) / 100).max(floor as u64) as u32
-                    }
-                    // Above 15fps on moderate loss: shed FPS first while preserving encoding quality.
-                    QosDegradeBitrateOp::HoldOnModerateCutOnSevere => self.current_bitrate_bps,
-                };
-                let next_fps = if stage.step_fps {
-                    Self::step_down_fps(self.current_fps, 1, fps_floor)
+                if pref_priority.congestion_shed_bitrate_before_fps && self.current_bitrate_bps > floor {
+                    let next_bps = ((self.current_bitrate_bps as u64 * 85) / 100)
+                        .max(floor as u64) as u32;
+                    let next_scale = self.resolve_target_sampling_scale(self.current_fps, next_bps, loss_pct, false);
+                    (next_bps, self.current_fps, next_scale)
                 } else {
-                    self.current_fps.max(fps_floor)
-                };
-                let next_scale = self.resolve_target_sampling_scale(next_fps, next_bps, loss_pct, false);
-                (next_bps, next_fps, next_scale)
+                    let stage = resolve_qos_degradation_stage(
+                        self.current_fps > Self::QUALITY_CUT_FPS_THRESHOLD,
+                        self.current_fps > fps_floor,
+                        self.sampling_scale_pct > route_policy.sampling_floor,
+                    );
+                    let next_bps = match stage.bitrate_op {
+                        QosDegradeBitrateOp::CutAllToFloor => {
+                            let keep_pct = if self.current_fps > 60 { 94 } else { 85 };
+                            ((self.current_bitrate_bps as u64 * keep_pct) / 100).max(floor as u64) as u32
+                        }
+                        // Above 15fps on moderate loss: shed FPS first while preserving encoding quality.
+                        QosDegradeBitrateOp::HoldOnModerateCutOnSevere => self.current_bitrate_bps,
+                    };
+                    let next_fps = if stage.step_fps {
+                        Self::step_down_fps(self.current_fps, 1, fps_floor)
+                    } else {
+                        self.current_fps.max(fps_floor)
+                    };
+                    let next_scale = if pref_priority.preserve_full_resolution {
+                        100
+                    } else {
+                        self.resolve_target_sampling_scale(next_fps, next_bps, loss_pct, false)
+                    };
+                    (next_bps, next_fps, next_scale)
+                }
             }
             qos_fsm::VideoQosOp::RampUp => {
                 self.post_cut_clean_streak = self.post_cut_clean_streak.saturating_add(1);
@@ -2485,19 +2579,19 @@ impl VideoQosController {
                     .min(effective_ceiling as u64) as u32;
                 if self.is_lan_direct() {
                     let next_scale = 100;
-                    let next_fps = if self.current_fps < fps_cap {
-                        Self::step_up_fps(self.current_fps, fps_cap)
+                    let next_fps = if self.current_fps < base_fps_cap {
+                        Self::step_up_fps(self.current_fps, base_fps_cap)
                     } else {
-                        fps_cap
+                        base_fps_cap
                     };
                     (ramped_bps, next_fps, next_scale)
                 } else if self.preference == VideoQualityPreference::Smooth
-                    && self.current_fps < 24.min(fps_cap)
+                    && self.current_fps < 24.min(base_fps_cap)
                 {
                     // WAN Smooth prioritizes fluid frame rate up to 24fps while holding sampling stable.
                     (
                         ramped_bps,
-                        Self::step_up_fps(self.current_fps, 24.min(fps_cap)),
+                        Self::step_up_fps(self.current_fps, 24.min(base_fps_cap)),
                         self.sampling_scale_pct,
                     )
                 } else {
@@ -2512,7 +2606,7 @@ impl VideoQosController {
                         ),
                         QosRecoverOp::StepUpFpsAndRampBitrate => (
                             ramped_bps,
-                            Self::step_up_fps(self.current_fps, fps_cap),
+                            Self::step_up_fps(self.current_fps, base_fps_cap),
                             100,
                         ),
                     }
@@ -2659,6 +2753,52 @@ mod qos_tests {
         assert!(cut.is_some());
         assert!(qos.probed_ceiling_bps <= 80_000_000);
         assert!(qos.current_bitrate_bps() >= 12_000_000);
+    }
+
+    #[test]
+    fn all_modes_probe_bitrate_and_fps_upward_on_lan_with_preference_ordering() {
+        let initial_bps = 6_000_000;
+        let initial_fps = 30;
+        for (pref, high_res_4k, expected_fps) in [
+            (VideoQualityPreference::Quality, false, 120),
+            (VideoQualityPreference::Balanced, false, 120),
+            (VideoQualityPreference::Smooth, false, 120),
+            (VideoQualityPreference::Quality, true, 60),
+        ] {
+            let mut qos = VideoQosController::with_route_and_preference(initial_bps, initial_fps, true, pref);
+            qos.enable_adaptive_ceiling_probe(true);
+            qos.set_high_res_4k(high_res_4k);
+            let mut now = Instant::now();
+            for _ in 0..45 {
+                let _ = qos.on_rtcp_sample(0, 2, initial_bps, initial_fps, now);
+                now += Duration::from_secs(4);
+            }
+            assert_eq!(qos.current_bitrate_bps(), 80_000_000, "pref={pref:?}");
+            assert_eq!(qos.current_fps(), expected_fps, "pref={pref:?} 4k={high_res_4k}");
+        }
+
+        // Smooth ramps FPS earlier than Quality on identical clean ticks.
+        let mut smooth = VideoQosController::with_route_and_preference(initial_bps, initial_fps, true, VideoQualityPreference::Smooth);
+        let mut quality = VideoQosController::with_route_and_preference(initial_bps, initial_fps, true, VideoQualityPreference::Quality);
+        smooth.enable_adaptive_ceiling_probe(true);
+        quality.enable_adaptive_ceiling_probe(true);
+        let mut t = Instant::now();
+        for _ in 0..3 {
+            let _ = smooth.on_rtcp_sample(0, 2, initial_bps, initial_fps, t);
+            let _ = quality.on_rtcp_sample(0, 2, initial_bps, initial_fps, t);
+            t += Duration::from_secs(4);
+        }
+        assert!(smooth.current_fps() > quality.current_fps(), "smooth={} quality={}", smooth.current_fps(), quality.current_fps());
+
+        // Under moderate loss, Smooth trims bitrate before dropping FPS.
+        let mut s_mod = VideoQosController::with_route_and_preference(20_000_000, 60, true, VideoQualityPreference::Smooth);
+        let mut t2 = Instant::now();
+        for _ in 0..3 {
+            let _ = s_mod.on_rtcp_sample(13, 5, 20_000_000, 60, t2);
+            t2 += Duration::from_secs(2);
+        }
+        assert_eq!(s_mod.current_fps(), 60);
+        assert!(s_mod.current_bitrate_bps() < 20_000_000);
     }
 
     #[test]

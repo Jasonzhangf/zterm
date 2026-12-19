@@ -42,7 +42,7 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     expect(small.drawImage).toHaveBeenCalledWith(video, 960, 0, 960, 540, 0, 15, 160, 90);
     expect(thumb.width).toBe(160);
     expect(thumb.height).toBe(120);
-    expect(small.clearRect).toHaveBeenCalledWith(0, 0, 160, 120);
+    expect(small.fillRect).toHaveBeenCalledWith(0, 0, 160, 120);
     expect(thumb.hasAttribute('data-preview-ready')).toBe(true);
     expect(thumb.dataset.paneSourceAspect).toBe(String(960 / 540));
     expect(focus.dataset.paneSourceAspect).toBe(String(960 / 540));
@@ -55,8 +55,8 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     expect(writes.takeRecords()).toHaveLength(0);
     writes.disconnect();
     expect(main.drawImage).toHaveBeenCalledTimes(30);
-    expect(small.drawImage).toHaveBeenCalledTimes(30);
-    expect(small.clearRect).toHaveBeenCalledTimes(30);
+    expect(small.drawImage).toHaveBeenCalledTimes(1);
+    expect(small.fillRect).toHaveBeenCalledTimes(1);
     rerender(1);
     expect(main.drawImage).toHaveBeenLastCalledWith(video, 960, 0, 960, 540, 0, 0, 960, 540);
     rerender(0);

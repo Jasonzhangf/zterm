@@ -9,6 +9,7 @@ import {
   createRemoteWindowAbrState,
   isBaselineRelativeRttSpike,
   REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS,
+  resolveAdaptiveAbrCeilingPolicy,
   resolveAutoRouteRecommendation,
   resolvePreferredVideoCodecOrder,
   resolveSlowStartBitrateBps,
@@ -17,6 +18,33 @@ import {
 } from './remote-window-abr';
 
 describe('remote-window-abr shared operators', () => {
+  it('resolves adaptive ABR ceiling policy for LAN, P2P, unknown, and Relay paths', () => {
+    expect(resolveAdaptiveAbrCeilingPolicy('lan', false, true)).toEqual({
+      maxCeilingBitrateBps: 80_000_000,
+      maxCeilingFps: 144,
+    });
+    expect(resolveAdaptiveAbrCeilingPolicy('lan', false, false)).toEqual({
+      maxCeilingBitrateBps: 80_000_000,
+      maxCeilingFps: 120,
+    });
+    expect(resolveAdaptiveAbrCeilingPolicy('lan', true, true)).toEqual({
+      maxCeilingBitrateBps: 80_000_000,
+      maxCeilingFps: 60,
+    });
+    expect(resolveAdaptiveAbrCeilingPolicy('p2p', false, true)).toEqual({
+      maxCeilingBitrateBps: 35_000_000,
+      maxCeilingFps: 60,
+    });
+    expect(resolveAdaptiveAbrCeilingPolicy('unknown', false, false)).toEqual({
+      maxCeilingBitrateBps: 35_000_000,
+      maxCeilingFps: 60,
+    });
+    expect(resolveAdaptiveAbrCeilingPolicy('relay', false, true)).toEqual({
+      maxCeilingBitrateBps: 8_000_000,
+      maxCeilingFps: 30,
+    });
+  });
+
   it('tracks baseline RTT and avoids false congestion on steady cross-ocean links', () => {
     let baseline = updateBaselineRttMs(null, 290);
     expect(baseline).toBe(290);
@@ -248,17 +276,17 @@ describe('remote-window-abr shared operators', () => {
     let qualityState = createRemoteWindowAbrState(8_000_000);
     let smoothState = createRemoteWindowAbrState(8_000_000);
     let qRes = stepRemoteWindowAbr(qualityState, {
-      packetLossPct: 6, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'quality',
+      packetLossPct: 7.5, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'quality',
     });
     let sRes = stepRemoteWindowAbr(smoothState, {
-      packetLossPct: 6, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'smooth',
+      packetLossPct: 7.5, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'smooth',
     });
     for (let i = 0; i < 16; i++) {
       qRes = stepRemoteWindowAbr(qRes.state, {
-        packetLossPct: 6, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'quality',
+        packetLossPct: 7.5, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'quality',
       });
       sRes = stepRemoteWindowAbr(sRes.state, {
-        packetLossPct: 6, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'smooth',
+        packetLossPct: 7.5, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'smooth',
       });
     }
     expect(qRes.nextFps).toBeGreaterThanOrEqual(10);

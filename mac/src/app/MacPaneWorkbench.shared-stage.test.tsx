@@ -58,30 +58,24 @@ describe('Mac public workbench shared stage consumer', () => {
     const view = render(<Harness initial={initial} />);
     const frames = view.getAllByTestId('pane-stage-frame');
     expect(frames).toHaveLength(initial.workspace.panes.length);
-    fireEvent.click(view.getByTestId(`mac-narrow-pane-${initial.workspace.panes[0].id}`));
+    fireEvent.pointerDown(frames[0]!);
     expect(frames[0]).toHaveAttribute('data-pane-active', 'true');
     vi.stubGlobal('innerWidth', 1280);
     fireEvent.resize(window);
     frames.forEach((frame, i) => expect(view.getAllByTestId('pane-stage-frame')[i]).toBe(frame));
   });
 
-  it('switches a zoomed pane, returns to the previous pane and retains the draft and tree', () => {
+  it('switches a zoomed pane with Escape, restores all panes, and retains the draft and tree', () => {
     const initial = nestedWorkspace();
     const view = render(<Harness initial={initial} />);
-    const [first, second] = initial.workspace.panes;
+    const [first] = initial.workspace.panes;
     const firstFrame = view.getAllByTestId('pane-stage-frame')[0];
     const draft = within(firstFrame).getByRole('textbox');
     fireEvent.change(draft, { target: { value: 'https://draft.example' } });
     fireEvent.click(within(firstFrame).getByRole('button', { name: '放大面板' }));
-    const panes = within(view.getByRole('navigation', { name: 'Workspace panes' }));
-    const a = panes.getByTestId(`mac-narrow-pane-${first.id}`);
-    const b = panes.getByTestId(`mac-narrow-pane-${second.id}`);
-    expect(a).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(b);
-    expect(b).toHaveAttribute('aria-pressed', 'true');
+    expect(latestProps().zoomedPaneId).toBe(first.id);
+    fireEvent.keyDown(window, { key: 'Escape' });
     expect(latestProps().zoomedPaneId).toBeNull();
-    fireEvent.click(b);
-    expect(a).toHaveAttribute('aria-pressed', 'true');
     expect(latestProps().splitTree).toBe(initial.paneTreeRoot);
     expect(within(view.getAllByTestId('pane-stage-frame')[0]).getByRole('textbox')).toBe(draft);
     expect(draft).toHaveValue('https://draft.example');

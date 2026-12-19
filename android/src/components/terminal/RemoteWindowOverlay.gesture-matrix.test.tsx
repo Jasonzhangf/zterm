@@ -324,7 +324,7 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     Reflect.deleteProperty(HTMLVideoElement.prototype, 'cancelVideoFrameCallback');
   });
 
-  it('keeps a 576 dp Android tablet in direct control and explains unsupported pinch', async () => {
+  it('keeps a 576 dp Android tablet in direct control with local pinch zoom and two-finger remote scroll', async () => {
     vi.stubGlobal('screen', { width: 576, height: 922 });
     vi.mocked(isScreenOrientationSupported).mockReturnValueOnce(true);
     const { surface, sendInput } = await openRemoteWindow(true);
@@ -332,17 +332,17 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     expect(screen.getByTestId('remote-window-input-mode-toggle').textContent).toBe('输入模式 · 触控');
     fireEvent.click(screen.getByRole('button', { name: '布局' }));
     const content = projectionElement();
-    const before = content.style;
+    const before = { width: content.style.width, height: content.style.height, left: content.style.left, top: content.style.top };
     const pinch = pinchMove(surface, 'out');
     await releasePair(surface, pinch.firstPointerId, pinch.secondPointerId, pinch.firstEndX, pinch.secondEndX, pinch.y);
-    expect(content.style).toEqual(before);
+    const afterPinch = { width: content.style.width, height: content.style.height, left: content.style.left, top: content.style.top };
+    expect(afterPinch).not.toEqual(before);
     expect(remotePayloads(sendInput)).toEqual([]);
-    expect(screen.getByText(/远端暂不支持.*缩放.*调整画面/).closest('[role=status]')).toBeTruthy();
     expect(ScreenOrientationPlugin.getDeviceFormFactor).toHaveBeenCalled();
     const scroll = twoFingerVerticalMove(surface, 'up');
     await releasePair(surface, scroll.firstPointerId, scroll.secondPointerId, scroll.endFirstX, scroll.endSecondX, scroll.endClientY);
     expectOnlyVerticalRemoteScrolls(sendInput);
-    expect(content.style).toEqual(before);
+    expect({ width: content.style.width, height: content.style.height, left: content.style.left, top: content.style.top }).toEqual(afterPinch);
   });
 
   it('adjusts only the local picture, then maps direct input through the zoomed and panned view', async () => {

@@ -11,6 +11,11 @@ import type { AndroidWorkspaceState, RemoteWindowStreamTargetManifest } from '..
 type AppRef = SavedApplication & { targetRef: string };
 
 export function sameApplication(saved: AppRef, current: AppRef): boolean | undefined {
+  const sb = saved.appBundleId?.trim().toLowerCase();
+  const cb = current.appBundleId?.trim().toLowerCase();
+  if (sb && cb && sb !== 'unknown-app' && cb !== 'unknown-app' && sb !== cb) {
+    return false;
+  }
   return canonicalAppIdentityMatches(saved, current);
 }
 

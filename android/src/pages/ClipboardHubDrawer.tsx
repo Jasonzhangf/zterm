@@ -10,6 +10,7 @@ import {
   type ClipboardHistoryItem,
   type QuickPhraseItem,
 } from '@zterm/shared';
+import { getBrowserStorage } from '../lib/browser-storage';
 import { DeviceClipboardPlugin, isNativeClipboardSupported } from '../plugins/DeviceClipboardPlugin';
 
 export interface ClipboardHubDrawerProps {
@@ -32,8 +33,10 @@ const FILTER_MODES: readonly ClipboardFilterMode[] = [
 ];
 
 function readStoredList<T>(key: string): T[] {
+  const storage = getBrowserStorage();
+  if (!storage) return [];
   try {
-    const raw = localStorage.getItem(key);
+    const raw = storage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as T[]) : [];
@@ -43,8 +46,10 @@ function readStoredList<T>(key: string): T[] {
 }
 
 function writeStoredList<T>(key: string, items: readonly T[]): void {
+  const storage = getBrowserStorage();
+  if (!storage) return;
   try {
-    localStorage.setItem(key, JSON.stringify(items));
+    storage.setItem(key, JSON.stringify(items));
   } catch {
     // ignore storage quota errors
   }

@@ -146,8 +146,8 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
     };
     const studio = fixture('Studio screen', -400);
     const air = fixture('Air screen', 600);
-    const studioHost = { ...makeTarget('main'), name: 'Studio', bridgeHost: '192.0.2.1' };
-    const airHost = { ...makeTarget('main'), name: 'Air', bridgeHost: '192.0.2.2' };
+    const studioHost = { ...makeTarget('main'), id: 'studio', name: 'Studio', bridgeHost: '192.0.2.1' };
+    const airHost = { ...makeTarget('main'), id: 'air', name: 'Air', bridgeHost: '192.0.2.2' };
     let state = openRemoteStreamAsAppTab(createInitialWorkbenchState(), studioHost, []);
     const studioKey = state.workspace.panes[0]!.tabs[0]!.runtimeKey;
     const registry = makeRuntimeRegistryStub();
@@ -156,7 +156,7 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
     ));
     const app = () => (
       <MacPaneWorkbench
-        workbench={state} setWorkbench={vi.fn()} hosts={[]} platform="desktop"
+        workbench={state} setWorkbench={vi.fn()} hosts={[studioHost, airHost]} platform="desktop"
         splitVisible={false} runtimeRegistry={registry} bridgeSettings={makeBridgeSettings()}
       />
     );
@@ -164,8 +164,11 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
     const beginStream = async (host: typeof studio) => {
       await act(async () => { await vi.advanceTimersByTimeAsync(200); });
       host.emit({ type: 'remote-window-targets-response', payload: { targets: [host.source] } });
-      fireEvent.click(getByTestId('mac-stream-source-picker'));
-      fireEvent.click(getByRole('button', { name: host.source.videoTarget.title }));
+      if (host.messages('remote-window-stream-start-v2-request').length === 0) {
+        const switcher = container.querySelector('[data-testid^="mac-pane-target-switcher-"]') as HTMLElement | null;
+        if (switcher) fireEvent.click(switcher);
+        fireEvent.click(getByRole('menuitem', { name: new RegExp(host.source.videoTarget.title) }));
+      }
       const { payload } = host.messages('remote-window-stream-start-v2-request').at(-1)!;
       await act(async () => host.emit({
         type: 'remote-window-stream-offer-v2',

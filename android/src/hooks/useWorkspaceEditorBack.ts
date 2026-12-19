@@ -1,8 +1,15 @@
 import { useLayoutEffect, useRef } from 'react';
 
-export const WORKSPACE_PICKER_BACK = 'zterm:workspace-picker-back';
 let editorBack: (() => void) | undefined;
+let pickerBackHandlers: Array<() => boolean> = [];
 let releasingHistory = false;
+
+export function registerWorkspacePickerBackHandler(handler: () => boolean): () => void {
+  pickerBackHandlers.push(handler);
+  return () => {
+    pickerBackHandlers = pickerBackHandlers.filter((entry) => entry !== handler);
+  };
+}
 
 export function dispatchWorkspaceEditorBack(): boolean {
   if (!editorBack) return false;
@@ -34,7 +41,11 @@ export function useWorkspaceEditorBack(open: boolean, picking: boolean, onBack: 
   useLayoutEffect(() => {
     if (!open) return;
     editorBack = () => {
-      if (latest.current.picking && !window.dispatchEvent(new Event(WORKSPACE_PICKER_BACK, { cancelable: true }))) return;
+      if (latest.current.picking) {
+        for (let index = pickerBackHandlers.length - 1; index >= 0; index -= 1) {
+          if (pickerBackHandlers[index]!()) return;
+        }
+      }
       latest.current.onBack();
     };
     armHistory();

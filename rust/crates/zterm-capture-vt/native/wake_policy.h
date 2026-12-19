@@ -26,3 +26,6 @@ void *zterm_vt_frame_buf_alloc(size_t capacity, uint8_t **out_ptr);
 void zterm_vt_frame_buf_abort(void *buf_handle);
 void zterm_vt_frame_buf_commit(void *ctx, void *buf_handle, size_t len,
     int64_t pts_us, bool is_keyframe, uint32_t width, uint32_t height);
+
+void zterm_vt_rate_control_plan(uint32_t bitrate_bps, bool is_atlas,
+    bool game_mode, uint32_t *out_burst_bytes, uint32_t *out_max_qp);

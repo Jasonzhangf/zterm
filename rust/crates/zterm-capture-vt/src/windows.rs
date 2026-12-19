@@ -2445,11 +2445,11 @@ impl CaptureVtSession {
         let cooldown = Duration::from_secs(8);
         let cooldown_elapsed = self.inner.last_restart_at.lock().unwrap().elapsed() >= cooldown;
         let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(target_bitrate_bps).min(80_000_000));
-        let clamped_fps = target_fps.clamp(10, ceiling_fps.clamp(10, 144));
+        let clamped_fps = target_fps.clamp(10, ceiling_fps.max(target_fps).min(144));
         let severe_drop = (clamped_bps < cur_bps && (cur_bps - clamped_bps) * 100 >= cur_bps.max(1) * 45)
             || (clamped_fps < cur_fps && (cur_fps - clamped_fps) * 100 >= cur_fps.max(1) * 45);
         let large_recovery = (clamped_bps > cur_bps && (clamped_bps - cur_bps) * 100 >= cur_bps.max(1) * 35)
-            || (clamped_fps > cur_fps && (clamped_fps - cur_fps) * 100 >= cur_fps.max(1) * 30);
+            || (clamped_fps > cur_fps && (clamped_fps - cur_fps) * 100 >= cur_fps.max(1) * 25);
         let decision = crate::windows_capture_policy::decide_windows_ffmpeg_reconfigure(
             crate::windows_capture_policy::WindowsFfmpegReconfigureFacts {
                 cooldown_elapsed,

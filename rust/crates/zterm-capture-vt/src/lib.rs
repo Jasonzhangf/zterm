@@ -84,6 +84,156 @@ impl Default for CaptureConfig {
 }
 
 #[derive(Debug, Clone, Copy)]
+pub struct VtRateControlRuleRow {
+    pub min_bitrate_bps: u32,
+    pub max_bitrate_bps: Option<u32>,
+    pub game_mode: Option<bool>,
+    pub burst_multiplier_pct: u32,
+    pub max_qp: u32,
+    pub max_burst_bytes: u32,
+    pub op: &'static str,
+}
+
+// @table:decisions object=VideoToolboxRateControlPolicy module=zterm-capture-vt
+pub const VT_RATE_CONTROL_RULES: &[VtRateControlRuleRow] = &[
+    VtRateControlRuleRow {
+        min_bitrate_bps: 30_000_000,
+        max_bitrate_bps: None,
+        game_mode: Some(true),
+        burst_multiplier_pct: 160,
+        max_qp: 30,
+        max_burst_bytes: 4_000_000,
+        op: "vt_rate_ultra_game",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 30_000_000,
+        max_bitrate_bps: None,
+        game_mode: Some(false),
+        burst_multiplier_pct: 150,
+        max_qp: 30,
+        max_burst_bytes: 4_000_000,
+        op: "vt_rate_ultra_standard",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 15_000_000,
+        max_bitrate_bps: Some(30_000_000),
+        game_mode: Some(true),
+        burst_multiplier_pct: 150,
+        max_qp: 34,
+        max_burst_bytes: 2_000_000,
+        op: "vt_rate_high_game",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 15_000_000,
+        max_bitrate_bps: Some(30_000_000),
+        game_mode: Some(false),
+        burst_multiplier_pct: 140,
+        max_qp: 34,
+        max_burst_bytes: 2_000_000,
+        op: "vt_rate_high_standard",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 8_000_000,
+        max_bitrate_bps: Some(15_000_000),
+        game_mode: Some(true),
+        burst_multiplier_pct: 145,
+        max_qp: 36,
+        max_burst_bytes: 1_000_000,
+        op: "vt_rate_mid_high_game",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 8_000_000,
+        max_bitrate_bps: Some(15_000_000),
+        game_mode: Some(false),
+        burst_multiplier_pct: 135,
+        max_qp: 36,
+        max_burst_bytes: 1_000_000,
+        op: "vt_rate_mid_high_standard",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 3_500_000,
+        max_bitrate_bps: Some(8_000_000),
+        game_mode: Some(true),
+        burst_multiplier_pct: 135,
+        max_qp: 40,
+        max_burst_bytes: 550_000,
+        op: "vt_rate_mid_game",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 3_500_000,
+        max_bitrate_bps: Some(8_000_000),
+        game_mode: Some(false),
+        burst_multiplier_pct: 125,
+        max_qp: 40,
+        max_burst_bytes: 550_000,
+        op: "vt_rate_mid_standard",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 1_500_000,
+        max_bitrate_bps: Some(3_500_000),
+        game_mode: None,
+        burst_multiplier_pct: 125,
+        max_qp: 42,
+        max_burst_bytes: 350_000,
+        op: "vt_rate_low",
+    },
+    VtRateControlRuleRow {
+        min_bitrate_bps: 0,
+        max_bitrate_bps: Some(1_500_000),
+        game_mode: None,
+        burst_multiplier_pct: 125,
+        max_qp: 46,
+        max_burst_bytes: 200_000,
+        op: "vt_rate_floor",
+    },
+];
+
+pub fn resolve_vt_rate_control_plan(bitrate_bps: u32, is_atlas: bool, game_mode: bool) -> (u32, u32) {
+    let row = appsdk_table_engine::decide(
+        VT_RATE_CONTROL_RULES,
+        appsdk_table_engine::Mode::Unique,
+        |r| {
+            bitrate_bps >= r.min_bitrate_bps
+                && r.max_bitrate_bps.map_or(true, |max_bps| bitrate_bps < max_bps)
+                && r.game_mode.map_or(true, |gm| gm == game_mode)
+        },
+        |r| Ok(*r),
+    )
+    .expect("VT_RATE_CONTROL_RULES must cover all bitrate_bps and game_mode combinations")[0];
+
+    let min_floor: u64 = if is_atlas { 96_000 } else { 64_000 };
+    let cap_bytes: u64 = if is_atlas {
+        ((row.max_burst_bytes as u64) * 120 / 100).min(4_500_000)
+    } else {
+        row.max_burst_bytes as u64
+    };
+    let mut raw_window_bytes =
+        (bitrate_bps as u64) * (row.burst_multiplier_pct as u64) / 100 / 8 / 4;
+    if is_atlas {
+        raw_window_bytes = raw_window_bytes * 120 / 100;
+    }
+    let burst_bytes = raw_window_bytes.clamp(min_floor, cap_bytes) as u32;
+    (burst_bytes, row.max_qp)
+}
+
+#[no_mangle]
+pub extern "C" fn zterm_vt_rate_control_plan(
+    bitrate_bps: u32,
+    is_atlas: bool,
+    game_mode: bool,
+    out_burst_bytes: *mut u32,
+    out_max_qp: *mut u32,
+) {
+    let (burst_bytes, max_qp) = resolve_vt_rate_control_plan(bitrate_bps, is_atlas, game_mode);
+    if !out_burst_bytes.is_null() {
+        unsafe { *out_burst_bytes = burst_bytes };
+    }
+    if !out_max_qp.is_null() {
+        unsafe { *out_max_qp = max_qp };
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
 pub struct MacDisplayWakeDecisionSpecRow {
     pub when: fn(&MacDisplayWakeDecisionFacts) -> bool,
     pub op: MacDisplayWakeApprovedAction,
@@ -749,6 +899,7 @@ extern "C" {
     );
 
     fn zterm_vt_update_sampling_scale(handle: *mut c_void, scale_pct: u32);
+    fn zterm_vt_set_game_mode(handle: *mut c_void, game_mode: bool);
 
     fn zterm_vt_set_audio_capture_enabled(handle: *mut c_void, enabled: bool);
 
@@ -1071,6 +1222,11 @@ impl CaptureVtSession {
         if handle.is_null() {
             anyhow::bail!("zterm_vt_start returned null handle");
         }
+        if cfg.game_mode {
+            unsafe {
+                zterm_vt_set_game_mode(handle, true);
+            }
+        }
         Ok((
             Self {
                 tiles: tiles.to_vec(),
@@ -1184,8 +1340,11 @@ impl CaptureVtSession {
         fps: u32,
         keyframe_interval_sec: u32,
         shows_cursor: bool,
-        _game_mode: bool,
+        game_mode: bool,
     ) {
+        unsafe {
+            zterm_vt_set_game_mode(self.handle, game_mode);
+        }
         self.update_encoding(bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
     }
 
@@ -1209,13 +1368,13 @@ impl CaptureVtSession {
             .lock()
             .map(|p| *p)
             .unwrap_or((8_000_000, 30, 6, true));
-        let clamped = target_bitrate_bps.clamp(400_000, max_bps.max(400_000));
+        let clamped = target_bitrate_bps.clamp(400_000, max_bps.max(target_bitrate_bps).min(80_000_000));
         self.applied_bitrate_bps.store(clamped, Ordering::Release);
         self.applied_fps.store(fps, Ordering::Release);
         unsafe {
             zterm_vt_update(self.handle, clamped, fps, kf, shows_cursor);
         }
-        self.update_atlas(|state| state.rate(clamped, max_bps, fps));
+        self.update_atlas(|state| state.rate(clamped, max_bps.max(clamped), fps));
     }
 
     pub fn apply_congestion_encoding(&self, target_bitrate_bps: u32, target_fps: u32) {
@@ -1224,15 +1383,15 @@ impl CaptureVtSession {
             .lock()
             .map(|p| *p)
             .unwrap_or((8_000_000, 30, 6, true));
-        let clamped_bps = target_bitrate_bps.clamp(400_000, max_bps.max(400_000));
+        let clamped_bps = target_bitrate_bps.clamp(400_000, max_bps.max(target_bitrate_bps).min(80_000_000));
         let fps_floor = max_fps.clamp(5, 10);
-        let clamped_fps = target_fps.clamp(fps_floor, max_fps.max(fps_floor));
+        let clamped_fps = target_fps.clamp(fps_floor, max_fps.max(target_fps).min(144));
         self.applied_bitrate_bps.store(clamped_bps, Ordering::Release);
         self.applied_fps.store(clamped_fps, Ordering::Release);
         unsafe {
             zterm_vt_update(self.handle, clamped_bps, clamped_fps, kf, shows_cursor);
         }
-        self.update_atlas(|state| state.rate(clamped_bps, max_bps, clamped_fps));
+        self.update_atlas(|state| state.rate(clamped_bps, max_bps.max(clamped_bps), clamped_fps));
     }
 
     pub fn apply_congestion_encoding_with_scale(
@@ -1848,5 +2007,29 @@ mod tests {
         assert!(fresh.is_keyframe);
         assert_eq!(fresh.pts_us, 999_000);
         let _ = requested;
+    }
+
+    #[test]
+    fn vt_rate_control_plan_scales_burst_and_qp_without_14mbps_cap() {
+        let (burst_1m, qp_1m) = resolve_vt_rate_control_plan(1_000_000, false, false);
+        assert_eq!(qp_1m, 46);
+        assert!(burst_1m >= 64_000 && burst_1m <= 200_000);
+
+        let (burst_10m, qp_10m) = resolve_vt_rate_control_plan(10_000_000, false, false);
+        assert_eq!(qp_10m, 36);
+        assert!(burst_10m > 400_000 && burst_10m <= 1_000_000);
+
+        let (burst_40m_std, qp_40m_std) = resolve_vt_rate_control_plan(40_000_000, false, false);
+        let (burst_40m_game, qp_40m_game) = resolve_vt_rate_control_plan(40_000_000, false, true);
+        assert_eq!(qp_40m_std, 30);
+        assert_eq!(qp_40m_game, 30);
+        assert!(burst_40m_std > 1_500_000);
+        assert!(burst_40m_game > burst_40m_std);
+
+        let (burst_80m, qp_80m) = resolve_vt_rate_control_plan(80_000_000, false, true);
+        let (burst_80m_atlas, _) = resolve_vt_rate_control_plan(80_000_000, true, true);
+        assert_eq!(qp_80m, 30);
+        assert_eq!(burst_80m, 4_000_000);
+        assert_eq!(burst_80m_atlas, 4_500_000);
     }
 }

@@ -77,10 +77,10 @@ describe('Mac FileTransferSheet', () => {
     await receive('file-download-chunk', { requestId: resumedId, fileName, chunkIndex: 0, totalChunks: 2, dataBase64: 'QQ==' });
     await receive('file-download-complete', { requestId: resumedId, fileName, totalBytes: 2 });
     await receive('file-download-complete', { requestId: resumedId, fileName, totalBytes: 2 });
+    expect(await row.findByText('完成')).toBeVisible();
     expect(saveFile).toHaveBeenCalledOnce();
     expect(saveFile).toHaveBeenCalledWith(localDir, fileName, 'QUI=');
     expect(await readFile(localFile, 'utf-8')).toBe('AB');
-    expect(await row.findByText('完成')).toBeVisible();
   });
 
   it('resumes a verified prefix and refuses suffix data without its matching proof', async () => {

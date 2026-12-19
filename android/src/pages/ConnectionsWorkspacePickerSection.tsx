@@ -444,7 +444,7 @@ export function ConnectionsWorkspacePickerSection({
                               </span>
                             </AmbientButton>
                             {canCloseTarget ? (
-                              <button
+                              <AmbientButton
                                 type="button"
                                 data-testid={`workspace-picker-close-${target.streamTargetId}`}
                                 aria-label={`关闭窗口 ${cardTitle}`}
@@ -461,6 +461,8 @@ export function ConnectionsWorkspacePickerSection({
                                   zIndex: 2,
                                   width: 24,
                                   height: 24,
+                                  minWidth: 24,
+                                  minHeight: 24,
                                   borderRadius: '50%',
                                   border: '1px solid var(--zterm-panel-border)',
                                   background: 'color-mix(in srgb, var(--zterm-panel-surface) 92%, black)',
@@ -475,7 +477,7 @@ export function ConnectionsWorkspacePickerSection({
                                 }}
                               >
                                 ×
-                              </button>
+                              </AmbientButton>
                             ) : null}
                           </div>
                         );

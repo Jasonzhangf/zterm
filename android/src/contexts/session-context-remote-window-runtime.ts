@@ -335,7 +335,7 @@ function normalizeRemoteWindowIceServers(
 
 const MEDIA_ICE_SOURCES = {
   host: { policy: 'all', sources: [] },
-  direct: { policy: 'all', sources: [buildDirectIceServers] },
+  direct: { policy: 'all', sources: [buildDirectIceServers, buildTurnIceServers] },
   all: { policy: 'all', sources: [buildDirectIceServers, buildTurnIceServers] },
   relay: { policy: 'relay', sources: [buildTurnIceServers] },
 } as const;

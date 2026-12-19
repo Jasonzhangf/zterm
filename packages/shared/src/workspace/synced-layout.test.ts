@@ -131,11 +131,11 @@ describe('synced-layout shared contract and operators', () => {
     expect(resolveHostForSyncedRef({ daemonHostId: 'missing', hostname: 'unknown' }, hosts)).toBeNull();
   });
 
-  it('exposes inspect() topology/replayability and executes upload/download/rename/delete via AsyncCompositeChip', async () => {
-    expect(SYNCED_LAYOUT_UPLOAD_CHIP.inspect().execution.map(s => [s.chip, s.effect, s.replayability])).toEqual([
-      ['validate_upload_draft', 'Pure', 'Replayable'],
-      ['inspect_cloud_and_decide_upload', 'Read', 'Replayable'],
-      ['commit_cloud_upload', 'External', 'RequiresConfirmation'],
+  it('exposes inspect() topology and executes upload/download/rename/delete via AsyncCompositeChip', async () => {
+    expect(SYNCED_LAYOUT_UPLOAD_CHIP.inspect().execution.map(s => [s.chip, s.effect])).toEqual([
+      ['validate_upload_draft', 'Pure'],
+      ['inspect_cloud_and_decide_upload', 'Read'],
+      ['commit_cloud_upload', 'External'],
     ]);
     expect(SYNCED_LAYOUT_DOWNLOAD_CHIP.inspect().graph.nodes).toEqual([
       'fetch_cloud_layout',

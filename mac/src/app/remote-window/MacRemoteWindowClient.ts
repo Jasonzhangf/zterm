@@ -49,6 +49,7 @@ import {
   selectBestRouteCandidate,
   isDesktopDisplayTarget,
   isFsmOpEnabled,
+  resolveAdaptiveAbrCeilingPolicy,
   resolveCanonicalAppTarget,
   resolveStreamTargetSelectionDecision,
   type CanonicalAppQuery,
@@ -565,7 +566,8 @@ export class MacRemoteWindowClient {
   }
 
   private applyDetectedPlayoutBuffer(receivers?: readonly RTCRtpReceiver[]) {
-    const pathKind = this.lastPathLabel ? classifyPathKindFromLabel(this.lastPathLabel) : 'unknown';
+    const rawPathKind = this.lastPathLabel ? classifyPathKindFromLabel(this.lastPathLabel) : 'unknown';
+    const pathKind = rawPathKind === 'lan' || rawPathKind === 'relay' || rawPathKind === 'unknown' ? rawPathKind : 'p2p';
     const list = receivers ?? this.pc?.getReceivers?.() ?? [];
     for (const receiver of list) {
       if (receiver?.track?.kind === 'video') {
@@ -1389,6 +1391,11 @@ export class MacRemoteWindowClient {
       return;
     }
     const baseProfile = this.buildProfile(this.lastSurfaceSize);
+    const rawPathKind = this.lastPathLabel ? classifyPathKindFromLabel(this.lastPathLabel) : 'unknown';
+    const pathKind = rawPathKind === 'lan' || rawPathKind === 'relay' || rawPathKind === 'unknown' ? rawPathKind : 'p2p';
+    const highRes4k = (baseProfile.maxCaptureWidth * baseProfile.maxCaptureHeight) >= 6_000_000;
+    const ceilingPolicy = resolveAdaptiveAbrCeilingPolicy(pathKind, highRes4k, this.snapshot.gameMode);
+    const preference = this.snapshot.qualityPreset === 'sharp' ? 'quality' : this.snapshot.qualityPreset;
     const result = stepRemoteWindowAbr(this.abrState, {
       packetLossPct,
       rttMs,
@@ -1396,8 +1403,10 @@ export class MacRemoteWindowClient {
       targetFps: baseProfile.maxFrameRateFps,
       baseGopSec: baseProfile.keyframeIntervalSec ?? 12,
       userLockedGop: this.snapshot.keyframeIntervalSec !== null,
+      preference,
       gameMode: this.snapshot.gameMode,
-      maxCeilingFps: this.snapshot.gameMode ? Math.max(baseProfile.maxFrameRateFps, 144) : baseProfile.maxFrameRateFps,
+      maxCeilingBitrateBps: ceilingPolicy.maxCeilingBitrateBps,
+      maxCeilingFps: ceilingPolicy.maxCeilingFps,
       receivedBitrateBps,
       freezeDelta,
       pliDelta,

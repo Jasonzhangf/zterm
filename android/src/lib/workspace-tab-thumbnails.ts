@@ -1,3 +1,5 @@
+import { getBrowserStorage } from './browser-storage';
+
 export interface WorkspaceTabThumbnailEntry {
   dataUrl: string;
   updatedAt: number;
@@ -67,13 +69,14 @@ function evictOldestThumbnails(
 
 function persistMap(map: Record<string, WorkspaceTabThumbnailEntry>): Record<string, WorkspaceTabThumbnailEntry> {
   const bounded = evictOldestThumbnails(map, MAX_THUMBNAIL_ENTRIES);
-  if (typeof localStorage !== 'undefined') {
+  const storage = getBrowserStorage();
+  if (storage) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(bounded));
+      storage.setItem(STORAGE_KEY, JSON.stringify(bounded));
     } catch {
       const reduced = evictOldestThumbnails(bounded, Math.max(1, Math.floor(MAX_THUMBNAIL_ENTRIES / 2)));
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(reduced));
+        storage.setItem(STORAGE_KEY, JSON.stringify(reduced));
         notifyListeners(reduced);
         return reduced;
       } catch {
@@ -87,11 +90,12 @@ function persistMap(map: Record<string, WorkspaceTabThumbnailEntry>): Record<str
 
 /** Reads persisted per-workspace thumbnail data URLs keyed by workspace ID. */
 export function readWorkspaceTabThumbnails(): Record<string, WorkspaceTabThumbnailEntry> {
-  if (typeof localStorage === 'undefined') {
+  const storage = getBrowserStorage();
+  if (!storage) {
     return {};
   }
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = storage.getItem(STORAGE_KEY);
     if (!raw) {
       return {};
     }

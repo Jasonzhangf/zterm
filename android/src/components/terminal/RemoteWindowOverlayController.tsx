@@ -3,7 +3,7 @@ import {
   REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS,
   REMOTE_WINDOW_CONTROLLER_DISPOSITION_TABLE,
 } from './remote-window-overlay-projection-policy';
-import { isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveGameModeCapturePolicy, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type RemoteWindowQualityPreset } from '@zterm/shared';
+import { isRemoteWindowBrowserTarget, readRemoteWindowGameMode, readRemoteWindowPinchToFullscreenMode, remoteGameModeSignalChannel, remotePinchToFullscreenSignalChannel, resolveStreamVisibilityPolicy, resolveVirtualControlLayerActive, type RemoteWindowQualityPreset } from '@zterm/shared';
 import { useRemoteWindowHostAudio } from './useRemoteWindowHostAudio';
 import { useRemoteWindowGamepad } from './useRemoteWindowGamepad';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -90,6 +90,7 @@ import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
 import { WorkspaceDockBinding, WorkspaceToolbarBinding, useWorkspaceFocus, useWorkspaceNavigation } from './WorkspaceControls';
 import { RemoteWindowMorePanel, type RemoteWindowNetworkRouteControls } from './RemoteWindowMorePanel'; import { RemoteWindowNetworkHud, useRemoteWindowNetworkHud } from './RemoteWindowNetworkHud';
 import { RemoteWindowVirtualControlsOverlay, RemoteWindowZoomResetPill, useVirtualControlsNeedsCursor } from './RemoteWindowVirtualControlsOverlay';
+import { RemoteWindowImmersiveExitPill, useRemoteWindowImmersiveFullscreen } from './RemoteWindowImmersiveControls';
 import type { VirtualMousePosition, VirtualMouseTouchGesture } from './remote-window-virtual-mouse';
 import { useRemoteWindowQuality, type RemoteWindowQualityUpdater } from './useRemoteWindowQuality';
 import { useRemoteWindowForegroundReentry } from './useRemoteWindowForegroundReentry';
@@ -245,6 +246,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const [networkHudOpen, setNetworkHudOpen] = useRemoteWindowNetworkHud();
   const [gameMode, setGameMode] = useState<boolean>(() => readRemoteWindowGameMode());
   const [pinchToFullscreenMode, setPinchToFullscreenMode] = useState<boolean>(() => readRemoteWindowPinchToFullscreenMode());
+  const [immersiveFullscreen, setImmersiveFullscreen] = useState(false);
+  const exitImmersive = useCallback(() => setImmersiveFullscreen(false), []);
+  useRemoteWindowImmersiveFullscreen(immersiveFullscreen, exitImmersive);
   useEffect(() => { const a = remoteGameModeSignalChannel.subscribe(setGameMode); const b = remotePinchToFullscreenSignalChannel.subscribe(setPinchToFullscreenMode); return () => { a(); b(); }; }, []);
   const virtualControlsCursorActive = useVirtualControlsNeedsCursor();
   const [remoteTextInputFocusNonce, setRemoteTextInputFocusNonce] = useState(0);
@@ -784,6 +788,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       suppressEmbeddedFullscreenPromotionRef.current = true;
     }
     // 缩回浮窗时强制退出双流切流，防止浮窗残留「video 隐藏 + canvas 无内容」的黑屏状态。
+    setImmersiveFullscreen(false);
     setDualStreamSwitch((current) => current.phase === 'focus-updating' ? current : resetRemoteWindowDualStreamSwitch(current));
     setState((current) => shrinkRemoteWindowOverlay(current));
     if (embedded) onExitEmbeddedFullscreen?.();
@@ -1128,10 +1133,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     handleDoubleTapZoom,
     workspacePaneZoomed,
     onSetWorkspacePaneZoomed,
-    pinchToFullscreenEnabled: pinchToFullscreenMode || gameMode,
-    lockFullscreenViewport: resolveGameModeCapturePolicy(gameMode).lockFullscreenViewport,
-    onEnterFullscreen: handleFullscreen,
-    onSetFullscreenDisplayMode: handleDisplayModeChange,
+    pinchToFullscreenEnabled: pinchToFullscreenMode, gameMode, immersiveFullscreen,
+    onEnterFullscreen: handleFullscreen, onEnterImmersiveFullscreen: () => setImmersiveFullscreen(true),
+    onExitImmersiveFullscreen: exitImmersive, onSetFullscreenDisplayMode: handleDisplayModeChange,
   });
 
   const lockedBaseSurface = baseSurfaceSize ?? surfaceSize;
@@ -1416,14 +1420,15 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       data-dual-stream-phase={dualStreamSwitch.phase}
       data-display-mode={state.mode === 'fullscreen' ? fullscreenDisplayMode : initialFullscreenDisplayMode}
       data-surface-mode={renderProjection.surfaceMode}
-      style={pipActive ? renderProjection.overlayContainerStyle : workspacePane ? { ...renderProjection.overlayContainerStyle, position: 'absolute', inset: 0, width: '100%', height: '100%', paddingTop: 0, paddingBottom: 0, borderRadius: 0 } : renderProjection.overlayContainerStyle}
+      style={pipActive ? renderProjection.overlayContainerStyle : immersiveFullscreen ? { ...renderProjection.overlayContainerStyle, position: 'fixed', inset: 0, width: '100vw', height: '100vh', zIndex: 9999, paddingTop: 0, paddingBottom: 0, borderRadius: 0 } : workspacePane ? { ...renderProjection.overlayContainerStyle, position: 'absolute', inset: 0, width: '100%', height: '100%', paddingTop: 0, paddingBottom: 0, borderRadius: 0 } : renderProjection.overlayContainerStyle}
     >
+      {immersiveFullscreen ? <RemoteWindowImmersiveExitPill onExit={exitImmersive} /> : null}
       {inputError ? <div role="alert" data-testid="remote-window-input-error" style={{ position: 'absolute', top: 48, left: 12, right: 12, zIndex: 120, padding: 10, background: 'var(--zterm-panel-bg)', color: 'var(--zterm-panel-text)' }}>输入失败：{inputError}</div> : null}
-      {!pipActive && toolbarProps && (workspacePane
+      {!pipActive && !immersiveFullscreen && toolbarProps && (workspacePane
         ? <WorkspaceToolbarBinding {...toolbarProps} ref={lockedToolbarRef} />
         : <RemoteWindowLockedToolbar {...toolbarProps} ref={lockedToolbarRef} />)}
-      <div className="rw-deck-plane" style={pipActive ? { width: '100%', height: '100%', position: 'relative', flex: '1 1 auto' } : landscapeFullscreen && !workspacePane ? { marginTop: styles.fullscreenOverlay.paddingTop } : undefined}>
-      {renderProjection.showLockedToolbar && remoteWindowInteractionEnabled && <RemoteWindowDeck
+      <div className="rw-deck-plane" style={pipActive ? { width: '100%', height: '100%', position: 'relative', flex: '1 1 auto' } : landscapeFullscreen && !workspacePane && !immersiveFullscreen ? { marginTop: styles.fullscreenOverlay.paddingTop } : undefined}>
+      {!immersiveFullscreen && renderProjection.showLockedToolbar && remoteWindowInteractionEnabled && <RemoteWindowDeck
         active={state.target} atlas={Boolean(workspaceAtlasTargets)} siblings={siblings} select={selectSibling} thumbnails={compositeThumbCanvasRefs}
         pending={focusPending ? state.targets.find(t => t.streamTargetId === dualStreamSwitch.pendingTargetId) ?? null : undefined}
         concealed={Boolean(openCorner || streamStatusOpen)}
@@ -1444,7 +1449,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           <div data-testid="remote-window-resize-handle-right" data-no-drag="true" onPointerDown={(e) => handleFloatingResizeStart(e, 'right-bottom')} onPointerMove={handleFloatingResizeMove} onPointerUp={handleFloatingResizeEnd} onPointerCancel={handleFloatingResizeEnd} style={styles.floatingResizeHandleRight} />
         </>
       ) : null}
-      {renderProjection.showBottomDock && authority.controls ? (
+      {!immersiveFullscreen && renderProjection.showBottomDock && authority.controls ? (
         <Dock
           openCorner={openCorner} onInputExpandedChange={cornerNavigation.setInputExpanded}
           onToggleCorner={toggleCorner}
@@ -1473,7 +1478,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       ) : null}
     </div>
   ) : null;
-  const lockedContentProjection = (embedded || workspacePane) && pipActive && typeof document !== 'undefined' && document.body
+  const lockedContentProjection = (pipActive || immersiveFullscreen) && (embedded || workspacePane || immersiveFullscreen) && typeof document !== 'undefined' && document.body
     ? createPortal(lockedContent, document.body)
     : embedded && embeddedLockedPortalHost
       ? createPortal(lockedContent, embeddedLockedPortalHost)

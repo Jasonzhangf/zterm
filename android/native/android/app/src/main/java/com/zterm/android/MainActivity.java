@@ -130,6 +130,24 @@ public class MainActivity extends BridgeActivity {
                         }
                     });
                 }
+
+                @JavascriptInterface
+                public void setImmersive(final boolean immersive) {
+                    runOnUiThread(() -> {
+                        Window w = getWindow();
+                        if (w == null) return;
+                        WindowCompat.setDecorFitsSystemWindows(w, !immersive);
+                        WindowInsetsControllerCompat c = WindowCompat.getInsetsController(w, w.getDecorView());
+                        if (c != null) {
+                            if (immersive) {
+                                c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                                c.hide(WindowInsetsCompat.Type.systemBars());
+                            } else {
+                                c.show(WindowInsetsCompat.Type.systemBars());
+                            }
+                        }
+                    });
+                }
             }, "ZTermSystemBars");
             wv.addJavascriptInterface(new Object() {
                 @JavascriptInterface

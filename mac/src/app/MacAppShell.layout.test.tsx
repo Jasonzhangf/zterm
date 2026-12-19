@@ -589,9 +589,8 @@ describe('MacAppShell layout (red baseline)', () => {
       />,
     );
 
-    fireEvent.click(Array.from(container.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Open connection'),
-    )!);
+    fireEvent.click(container.querySelector('[data-testid="mac-open-connection-hub"]')!);
+    fireEvent.click(container.querySelector('[data-testid="mac-hub-open-launcher"]')!);
     ensureRuntimeMock.mockClear();
 
     fireEvent.click(Array.from(container.querySelectorAll('button')).find((button) =>

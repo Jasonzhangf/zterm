@@ -164,7 +164,7 @@ type ProfileApplyRule = {
   readonly action: RemoteWindowProfileApplyAction;
 };
 
-// @table:decisions object=RemoteWindowStream module=remote_window_abr
+// @table:decisions object=RemoteWindowProfileApplyPolicy module=remote_window_abr
 export const REMOTE_WINDOW_PROFILE_APPLY_RULES: readonly ProfileApplyRule[] = Object.freeze([
   { streamShapeChanged: true, action: 'restart-stream' },
   { streamShapeChanged: false, action: 'update-quality-in-place' },
@@ -861,4 +861,43 @@ export function stepRemoteWindowAbr(
         nextGop,
       );
   }
+}
+
+export type RemoteWindowAbrPathKind = 'lan' | 'p2p' | 'relay' | 'unknown';
+
+export interface AbrAdaptiveCeilingPolicyRow {
+  readonly pathKind: RemoteWindowAbrPathKind;
+  readonly highRes4k: boolean | null;
+  readonly gameMode: boolean | null;
+  readonly maxCeilingBitrateBps: number;
+  readonly maxCeilingFps: number;
+  readonly op: string;
+}
+
+// @table:decisions object=RemoteWindowAbrAdaptiveCeilingPolicy module=remote_window_abr
+export const ABR_ADAPTIVE_CEILING_POLICY_RULES: readonly AbrAdaptiveCeilingPolicyRow[] = Object.freeze([
+  { pathKind: 'lan', highRes4k: true, gameMode: null, maxCeilingBitrateBps: 80_000_000, maxCeilingFps: 60, op: 'lan_4k_ceiling' },
+  { pathKind: 'lan', highRes4k: false, gameMode: true, maxCeilingBitrateBps: 80_000_000, maxCeilingFps: 144, op: 'lan_game_ceiling' },
+  { pathKind: 'lan', highRes4k: false, gameMode: false, maxCeilingBitrateBps: 80_000_000, maxCeilingFps: 120, op: 'lan_standard_ceiling' },
+  { pathKind: 'p2p', highRes4k: null, gameMode: null, maxCeilingBitrateBps: 35_000_000, maxCeilingFps: 60, op: 'p2p_ceiling' },
+  { pathKind: 'unknown', highRes4k: null, gameMode: null, maxCeilingBitrateBps: 35_000_000, maxCeilingFps: 60, op: 'unknown_ceiling' },
+  { pathKind: 'relay', highRes4k: null, gameMode: null, maxCeilingBitrateBps: 8_000_000, maxCeilingFps: 30, op: 'relay_ceiling' },
+]);
+
+export function resolveAdaptiveAbrCeilingPolicy(
+  pathKind: RemoteWindowAbrPathKind,
+  highRes4k: boolean,
+  gameMode: boolean,
+): { maxCeilingBitrateBps: number; maxCeilingFps: number } {
+  const row = decideRow(
+    ABR_ADAPTIVE_CEILING_POLICY_RULES,
+    (candidate) =>
+      candidate.pathKind === pathKind
+      && (candidate.highRes4k === null || candidate.highRes4k === highRes4k)
+      && (candidate.gameMode === null || candidate.gameMode === gameMode),
+  );
+  return {
+    maxCeilingBitrateBps: row.maxCeilingBitrateBps,
+    maxCeilingFps: row.maxCeilingFps,
+  };
 }

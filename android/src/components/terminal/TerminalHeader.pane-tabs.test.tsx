@@ -125,7 +125,7 @@ describe('TerminalHeader shared PaneTabs integration (red baseline)', () => {
 
     expect(firstPane).toBeTruthy();
     expect(secondPane).toBeTruthy();
-    expect(firstPane?.style.borderRight).toBe('1px solid rgba(255, 255, 255, 0.12)');
+    expect(firstPane?.style.borderRight).toBe('1px solid var(--zterm-settings-border)');
     expect(secondPane?.style.borderRight).toBe('');
   });
 

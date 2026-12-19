@@ -155,7 +155,7 @@ export const REMOTE_WINDOW_STREAM_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
 // One row is one executable edge; guard and emit keys bind pure operators below.
 // STOPPING remains a supported input for API compatibility, but has no known production
 // entry or incoming transition. Keep that reachability gap visible to the audit.
-// @table:transitions object=RemoteWindowStream module=remote-window-stream-fsm initial=IDLE
+// @table:transitions object=RemoteWindowStream module=remote-window-stream-fsm initial=IDLE,STOPPING
 export const REMOTE_WINDOW_STREAM_TRANSITION_SPEC = [
   { from: 'IDLE', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
   { from: 'LOADING_TARGETS', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },

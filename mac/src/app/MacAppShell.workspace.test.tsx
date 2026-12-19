@@ -50,18 +50,14 @@ it('keeps the window chooser and pane actions reachable from the real shell', as
   fireEvent.change(rename, { target: { value: 'Project A' } });
   fireEvent.keyDown(rename, { key: 'Enter' });
   fireEvent.click(header.getByTestId('mac-app-tab-add'));
-  const chooser = header.getByRole('combobox', { name: '切换窗口' }) as HTMLSelectElement;
-  expect(chooser.value).not.toBe(first);
   expect(view.getAllByTestId('pane-stage-frame')).toHaveLength(1);
-  fireEvent.change(chooser, { target: { value: first } });
-  expect(chooser.selectedOptions[0]).toHaveTextContent('Project A');
+  fireEvent.click(header.getByTestId(`mac-app-tab-${first}`));
+  expect(header.getByTestId(`mac-app-tab-${first}`)).toHaveTextContent('Project A');
   expect(view.getAllByTestId('pane-stage-frame')).toHaveLength(2);
-  const footer = within(view.getByLabelText('窗格操作'));
-  expect(footer.getByRole('navigation', { name: 'Workspace panes' })).toBeVisible();
-  fireEvent.click(footer.getByRole('button', { name: '文件浏览' }));
+  fireEvent.click(header.getByRole('button', { name: '文件浏览' }));
   expect(view.getByTestId('mac-file-browser-panel')).toBeVisible();
-  // Clicking bottom-right 连接 toggles Local Connection Hub, then "+ 新建主机连接" opens ConnectionLauncher
-  fireEvent.click(footer.getByTestId('mac-open-connection-hub'));
+  // Clicking 连接 in the header toggles Local Connection Hub, then "+ 新建主机连接" opens ConnectionLauncher
+  fireEvent.click(header.getByTestId('mac-open-connection-hub'));
   const hub = view.getByTestId('mac-local-connection-hub');
   expect(hub).toBeVisible();
   fireEvent.click(within(hub).getByTestId('mac-hub-open-launcher'));

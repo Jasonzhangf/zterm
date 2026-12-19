@@ -260,7 +260,7 @@ describe('remote-window-video-quality', () => {
     expect(readRemoteWindowVideoQualitySettings(target, storage)).toMatchObject({
       preference: 'quality',
       maxBitrateCapMbps: null,
-      maxFrameRateFps: 60,
+      maxFrameRateFps: 30,
     });
     expect(storage.getItem(REMOTE_WINDOW_VIDEO_CAP_STORAGE_KEY)).toBeNull();
   });

@@ -184,7 +184,22 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
         isTargetLocked: true,
         hasPositiveSurfaceRect: true,
       }),
-    ).toBe('dispatch-browser-page-zoom-in');
+    ).toBe('apply-anchored-viewport-scale');
+
+    expect(
+      decideSurfacePinchDisposition({
+        adjusting: false,
+        browserPageZoomEnabled: false,
+        webpageZoomUnavailable: false,
+        commit: true,
+        remoteWindowInteractionEnabled: true,
+        scaleRatio: 1.25,
+        touchMode: 'direct',
+        activePointerCount: 2,
+        isTargetLocked: true,
+        hasPositiveSurfaceRect: true,
+      }),
+    ).toBe('apply-anchored-viewport-scale');
 
     expect(
       decideSurfaceClassicDoubleTap({
@@ -210,6 +225,17 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
         ctrlKey: false,
       }),
     ).toEqual({ action: 'pan-split-scroll-surface', splitPanDeltaY: 32 });
+
+    expect(
+      decideSurfaceWheelRoute({
+        remoteWindowInteractionEnabled: true,
+        adjusting: false,
+        splitClipHeight: 400,
+        deltaY: -10,
+        deltaMode: 0,
+        ctrlKey: true,
+      }),
+    ).toEqual({ action: 'handle-ctrl-wheel-pinch', splitPanDeltaY: -10 });
   });
 
   it('governs multi-pane pinch maximize, fullscreen restore, latched overshoot prevention, and real video zoom', () => {
@@ -321,40 +347,40 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
     ).toBe('hold-until-threshold');
   });
 
-  it('governs pinch-to-fullscreen transitions for floating, fit/fill fullscreen, game-mode cap, and cold-table replacement', () => {
+  it('governs pinch-to-immersive-fullscreen for game mode (zoom locked) and non-game mode (local zoom allowed)', () => {
     expect(
       decidePinchFullscreenModeTransition({
+        gameMode: false,
         eligible: false,
         stageTransitionHandled: false,
         isFloating: true,
-        fullscreenDisplayMode: 'fit',
-        lockFullscreenViewport: true,
+        immersiveFullscreen: false,
         startScale: 1,
         currentScale: 1,
         scaleRatio: 1.3,
       }),
-    ).toBe('pass-through');
+    ).toBe('pass-through-local-zoom');
 
     expect(
       decidePinchFullscreenModeTransition({
+        gameMode: false,
         eligible: true,
         stageTransitionHandled: false,
         isFloating: true,
-        fullscreenDisplayMode: 'fit',
-        lockFullscreenViewport: false,
+        immersiveFullscreen: false,
         startScale: 1,
         currentScale: 1,
         scaleRatio: 1.2,
       }),
-    ).toBe('enter-fullscreen');
+    ).toBe('enter-immersive-fullscreen');
 
     expect(
       decidePinchFullscreenModeTransition({
+        gameMode: false,
         eligible: true,
         stageTransitionHandled: false,
         isFloating: true,
-        fullscreenDisplayMode: 'fit',
-        lockFullscreenViewport: false,
+        immersiveFullscreen: false,
         startScale: 1,
         currentScale: 1,
         scaleRatio: 1.05,
@@ -363,65 +389,65 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
 
     expect(
       decidePinchFullscreenModeTransition({
+        gameMode: true,
         eligible: true,
         stageTransitionHandled: false,
         isFloating: false,
-        fullscreenDisplayMode: 'fit',
-        lockFullscreenViewport: true,
+        immersiveFullscreen: false,
         startScale: 1,
         currentScale: 1,
         scaleRatio: 1.2,
       }),
-    ).toBe('enter-fill-fullscreen');
+    ).toBe('enter-immersive-fullscreen');
 
     expect(
       decidePinchFullscreenModeTransition({
+        gameMode: true,
         eligible: true,
         stageTransitionHandled: false,
         isFloating: false,
-        fullscreenDisplayMode: 'fill',
-        lockFullscreenViewport: true,
+        immersiveFullscreen: true,
         startScale: 1,
         currentScale: 1,
         scaleRatio: 0.82,
       }),
-    ).toBe('exit-fill-fullscreen');
+    ).toBe('exit-immersive-fullscreen');
 
-    // In game mode, pinching out while already full-bleed fullscreen holds at fullscreen instead of zooming past 1x.
+    // In game mode, pinching out while already immersive fullscreen holds at fullscreen (no zoom past 1x).
     expect(
       decidePinchFullscreenModeTransition({
+        gameMode: true,
         eligible: true,
         stageTransitionHandled: false,
         isFloating: false,
-        fullscreenDisplayMode: 'fill',
-        lockFullscreenViewport: true,
+        immersiveFullscreen: true,
         startScale: 1,
         currentScale: 1,
         scaleRatio: 1.35,
       }),
     ).toBe('hold-at-fullscreen');
 
-    // Outside game mode, pinching out past full-bleed fullscreen passes through to video zoom.
+    // Outside game mode, pinching out past immersive fullscreen passes through to local desktop zoom.
     expect(
       decidePinchFullscreenModeTransition({
+        gameMode: false,
         eligible: true,
         stageTransitionHandled: false,
         isFloating: false,
-        fullscreenDisplayMode: 'fill',
-        lockFullscreenViewport: false,
+        immersiveFullscreen: true,
         startScale: 1,
         currentScale: 1,
         scaleRatio: 1.35,
       }),
-    ).toBe('pass-through');
+    ).toBe('pass-through-local-zoom');
 
     expect(
       decidePinchFullscreenModeTransition({
+        gameMode: true,
         eligible: true,
         stageTransitionHandled: true,
         isFloating: false,
-        fullscreenDisplayMode: 'fit',
-        lockFullscreenViewport: true,
+        immersiveFullscreen: false,
         startScale: 1,
         currentScale: 1,
         scaleRatio: 1.35,
@@ -429,18 +455,18 @@ describe('Wave 9A-9C Android UI & surface input compile-time CompositeChip circu
     ).toBe('ignore-latched');
 
     const replaced = PINCH_FULLSCREEN_MODE_TRANSITION_TABLE.map((row) =>
-      row.action === 'enter-fill-fullscreen'
+      row.action === 'enter-immersive-fullscreen'
         ? { ...row, action: 'hold-until-threshold' as const }
         : row,
     );
     expect(
       decidePinchFullscreenModeTransition(
         {
+          gameMode: true,
           eligible: true,
           stageTransitionHandled: false,
           isFloating: false,
-          fullscreenDisplayMode: 'fit',
-          lockFullscreenViewport: true,
+          immersiveFullscreen: false,
           startScale: 1,
           currentScale: 1,
           scaleRatio: 1.25,
