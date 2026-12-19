@@ -44,8 +44,8 @@ const SAMPLE_ACCOUNT: AuthenticatedAccount = {
           version: '0.1.6',
           presence: { connected: true, lastSeenAt: '2026-12-15T00:00:00.000Z' },
           endpoints: [
-            { kind: 'tailscale', host: '100.77.236.86', port: 3333, wsUrl: 'ws://100.77.236.86:3333' },
-            { kind: 'lan', host: '10.0.136.3', port: 3333, wsUrl: 'ws://10.0.136.3:3333' },
+            { id: 'ep-ts', kind: 'tailscale', host: '100.77.236.86', port: 3333, wsUrl: 'ws://100.77.236.86:3333', authRequired: true, lastSeenAt: '2026-12-15T00:00:00.000Z' },
+            { id: 'ep-lan', kind: 'lan', host: '10.0.136.3', port: 3333, wsUrl: 'ws://10.0.136.3:3333', authRequired: true, lastSeenAt: '2026-12-15T00:00:00.000Z' },
           ],
           sessions: [{ name: 'main', updatedAt: '2026-12-15T00:00:00.000Z' }],
           lastPublishedAt: '2026-12-15T00:00:00.000Z',
@@ -73,13 +73,7 @@ describe('CLI offline directory cache', () => {
   it('persists directory without accessToken and skips Relay requests while cache is fresh', async () => {
     const store = tempStore();
     const accountClient = {
-      me: vi.fn(async () => ({
-        relayBaseUrl: SAMPLE_ACCOUNT.relayBaseUrl,
-        accessToken: SAMPLE_ACCOUNT.accessToken,
-        user: SAMPLE_ACCOUNT.user,
-        ws: SAMPLE_ACCOUNT.ws,
-        turn: SAMPLE_ACCOUNT.turn,
-      })),
+      me: vi.fn(async () => SAMPLE_ACCOUNT),
       directory: vi.fn(async () => SAMPLE_ACCOUNT.directory),
     };
     const signal = new AbortController().signal;

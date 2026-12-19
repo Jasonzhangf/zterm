@@ -60,6 +60,7 @@ export type SessionConnectionStage =
   | 'mux-ready'
   | 'list-sessions'
   | 'create-session'
+  | 'update-session-ttl'
   | 'rename-session'
   | 'kill-session'
   | 'snapshot'
@@ -251,8 +252,8 @@ export type SessionConnectionEvent =
   | { type: 'error'; error: SessionConnectionError };
 
 export interface PendingTargetRequest {
-  kind: 'list-sessions' | 'create-session' | 'rename-session' | 'kill-session' | 'snapshot';
-  stage: 'list-sessions' | 'create-session' | 'rename-session' | 'kill-session' | 'snapshot';
+  kind: 'list-sessions' | 'create-session' | 'update-session-ttl' | 'rename-session' | 'kill-session' | 'snapshot';
+  stage: 'list-sessions' | 'create-session' | 'update-session-ttl' | 'rename-session' | 'kill-session' | 'snapshot';
   expectedStableId?: string;
   expectedBackend?: TerminalBackendKind;
   timer: TraversalTimerHandle;

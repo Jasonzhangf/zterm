@@ -211,7 +211,11 @@ describe('exec session readiness', () => {
     expect(res.message).toContain('已发送中断信号');
     const sentInputs = vi.mocked(channel.send).mock.calls
       .filter(([msg]) => msg.type === 'input')
-      .map(([msg]) => (msg.type === 'input' ? msg.payload.data : ''));
+      .map(([msg]) =>
+        msg.type === 'input'
+          ? (typeof msg.payload === 'string' ? msg.payload : msg.payload.data)
+          : '',
+      );
     expect(sentInputs.some((data) => data === '\x03')).toBe(true);
     expect(connection.close).toHaveBeenCalledWith('exec-complete');
 

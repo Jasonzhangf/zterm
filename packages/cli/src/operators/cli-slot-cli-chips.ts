@@ -3,7 +3,7 @@ import {
   chip,
   type CompositeChip,
 } from '../../../shared/src/fsm/chips.js';
-import { decideRow } from '../../../shared/src/fsm/table-engine.js';
+import { l0TableDecide } from '../../../shared/src/operators/l0-primitives.js';
 
 // ---------------------------------------------------------------------------
 // 1. CLI Slot Binding Launch & Server Identity Preflight Policy
@@ -172,27 +172,13 @@ export const CLI_SLOT_BINDING_PREFLIGHT_CHIPS: CompositeChip<
       'cli_slot_binding_preflight_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.stage === facts.stage
-            && (
-              candidate.bindingShapeValid === undefined
-              || candidate.bindingShapeValid === facts.bindingShapeValid
-            )
-            && (
-              candidate.hasStoredAuth === undefined
-              || candidate.hasStoredAuth === facts.hasStoredAuth
-            )
-            && (
-              candidate.authMatchesBinding === undefined
-              || candidate.authMatchesBinding === facts.authMatchesBinding
-            )
-            && (
-              candidate.exactServerMatched === undefined
-              || candidate.exactServerMatched === facts.exactServerMatched
-            ),
-        );
+        const row = l0TableDecide(table, {
+          stage: facts.stage,
+          bindingShapeValid: facts.bindingShapeValid,
+          hasStoredAuth: facts.hasStoredAuth,
+          authMatchesBinding: facts.authMatchesBinding,
+          exactServerMatched: facts.exactServerMatched,
+        });
         return {
           outcome: row.outcome,
           errorCode: row.errorCode,
@@ -323,23 +309,12 @@ export const CLI_SLOT_LIST_PROJECTION_CHIPS: CompositeChip<
       'cli_slot_list_projection_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasDirectory === facts.hasDirectory
-            && (
-              candidate.slotFoundInDirectory === undefined
-              || candidate.slotFoundInDirectory === facts.slotFoundInDirectory
-            )
-            && (
-              candidate.hasDaemon === undefined
-              || candidate.hasDaemon === facts.hasDaemon
-            )
-            && (
-              candidate.daemonConnected === undefined
-              || candidate.daemonConnected === facts.daemonConnected
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasDirectory: facts.hasDirectory,
+          slotFoundInDirectory: facts.slotFoundInDirectory,
+          hasDaemon: facts.hasDaemon,
+          daemonConnected: facts.daemonConnected,
+        });
         return {
           slotRowMode: row.slotRowMode,
           slotStatusLabel: row.slotStatusLabel,
@@ -516,27 +491,13 @@ export const CLI_SLOT_SYNC_SCOPE_CHIPS: CompositeChip<
       'cli_slot_sync_scope_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.isSingleArg === facts.isSingleArg
-            && (
-              candidate.firstArgIsAllFlag === undefined
-              || candidate.firstArgIsAllFlag === facts.firstArgIsAllFlag
-            )
-            && (
-              candidate.hasValidPositiveSlot === undefined
-              || candidate.hasValidPositiveSlot === facts.hasValidPositiveSlot
-            )
-            && (
-              candidate.direction === undefined
-              || candidate.direction === facts.direction
-            )
-            && (
-              candidate.hasZeroSyncedCount === undefined
-              || candidate.hasZeroSyncedCount === facts.hasZeroSyncedCount
-            ),
-        );
+        const row = l0TableDecide(table, {
+          isSingleArg: facts.isSingleArg,
+          firstArgIsAllFlag: facts.firstArgIsAllFlag,
+          hasValidPositiveSlot: facts.hasValidPositiveSlot,
+          direction: facts.direction,
+          hasZeroSyncedCount: facts.hasZeroSyncedCount,
+        });
         return {
           scopeOutcome: row.scopeOutcome,
           messageTemplate: row.messageTemplate,
@@ -707,32 +668,14 @@ export const CLI_SLOT_SET_AND_PREVIEW_CHIPS: CompositeChip<
       'cli_slot_set_and_preview_action',
       'Pure',
       (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.mode === facts.mode
-            && (
-              candidate.hasValidSlot === undefined
-              || candidate.hasValidSlot === facts.hasValidSlot
-            )
-            && (
-              candidate.hasOptionSyntaxError === undefined
-              || candidate.hasOptionSyntaxError === facts.hasOptionSyntaxError
-            )
-            && (
-              candidate.widthModeSupported === undefined
-              || candidate.widthModeSupported === facts.widthModeSupported
-            )
-            && (
-              candidate.optionArgsMatchExpectedLength === undefined
-              || candidate.optionArgsMatchExpectedLength
-                === facts.optionArgsMatchExpectedLength
-            )
-            && (
-              candidate.snapshotStatus === undefined
-              || candidate.snapshotStatus === facts.snapshotStatus
-            ),
-        ).action,
+        l0TableDecide(table, {
+          mode: facts.mode,
+          hasValidSlot: facts.hasValidSlot,
+          hasOptionSyntaxError: facts.hasOptionSyntaxError,
+          widthModeSupported: facts.widthModeSupported,
+          optionArgsMatchExpectedLength: facts.optionArgsMatchExpectedLength,
+          snapshotStatus: facts.snapshotStatus,
+        }).action,
     ),
   ],
 );
