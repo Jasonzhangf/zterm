@@ -346,7 +346,7 @@ pub struct FileDownloadQuery {
 }
 
 
-pub(super) fn async_stream_reader<R>(
+pub fn async_stream_reader<R>(
     reader: R,
 ) -> impl futures_util::Stream<Item = Result<axum::body::Bytes, std::io::Error>> + Send + 'static
 where

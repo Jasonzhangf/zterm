@@ -1,5 +1,6 @@
 pub mod ansi;
 pub mod delivery;
+pub mod file_hub;
 pub mod media_bridge;
 pub mod net_probe;
 pub mod pty;

@@ -72,6 +72,7 @@ export const REPO_SOURCE_TREES = [
 export const COMPILE_TIME_CHIP_RUST_FILES = [
   "packages/daemon-lite/src/skeleton/mod.rs",
   "packages/daemon-lite/src/operators/public_v1.rs",
+  "packages/daemon-lite/src/operators/file_hub.rs",
   "packages/daemon-lite/src/operators/delivery.rs",
   "packages/daemon-lite/src/operators/transfer/mod.rs",
   "rust/bins/zterm-media-rs/src/ontology.rs",

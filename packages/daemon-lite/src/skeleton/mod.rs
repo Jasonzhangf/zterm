@@ -5,7 +5,7 @@ pub mod webrtc;
 pub mod ws;
 
 use crate::config::{self, Args, CLI_USAGE, COMMANDS};
-use crate::operators::{delivery, media_bridge, pty, public_v1, remote_window_catalog, transfer};
+use crate::operators::{delivery, file_hub, media_bridge, pty, public_v1, remote_window_catalog, transfer};
 use clap::Parser;
 use appsdk_chip_compiler::compile_chips;
 use pipeline_runtime::catalog::{BoundOperation, Catalog};
@@ -210,6 +210,7 @@ pub fn dagpipe_inspect_json() -> Result<Value, String> {
     let enqueue_insp = delivery::enqueue_inspection();
     let receipt_insp = delivery::receipt_inspection();
     let lease_insp = public_v1::app_lease_inspection();
+    let file_hub_insp = file_hub::file_hub_publish_inspection();
 
     let inspections = [
         dispatch_insp,
@@ -218,6 +219,7 @@ pub fn dagpipe_inspect_json() -> Result<Value, String> {
         enqueue_insp,
         receipt_insp,
         lease_insp,
+        file_hub_insp,
     ];
 
     let mut execution = serde_json::Map::new();
@@ -483,17 +485,25 @@ mod tests {
     fn ontology_catalog_and_compiled_chip_graphs_bind_and_inspect_cleanly() {
         let inspected = dagpipe_inspect_json().expect("dagpipe inspect");
         assert_eq!(inspected["commands"].as_array().unwrap().len(), 4);
-        assert_eq!(inspected["objects"].as_array().unwrap().len(), 11);
-        assert_eq!(inspected["relations"].as_array().unwrap().len(), 10);
+        assert_eq!(inspected["objects"].as_array().unwrap().len(), 12);
+        assert_eq!(inspected["relations"].as_array().unwrap().len(), 11);
         assert_eq!(inspected["permissions"].as_array().unwrap().len(), 3);
         assert_eq!(inspected["protocols"].as_array().unwrap().len(), 14);
-        assert_eq!(inspected["graphs"].as_array().unwrap().len(), 6);
+        assert_eq!(inspected["graphs"].as_array().unwrap().len(), 7);
         assert!(inspected["execution"]["daemon.cli.dispatch"].is_array());
         assert!(inspected["execution"]["daemon.transfer.paste_image"].is_array());
         assert!(inspected["execution"]["daemon.transfer.commit_upload"].is_array());
         assert!(inspected["execution"]["daemon.delivery.enqueue"].is_array());
         assert!(inspected["execution"]["daemon.delivery.receipt"].is_array());
         assert!(inspected["execution"]["daemon.public_v1.app_lease"].is_array());
+        assert!(inspected["execution"]["daemon.public_v1.file_hub_publish"].is_array());
+
+        let fh = config::ontology::file_hub_chip().expect("file hub chip");
+        assert_eq!(
+            fh.ownership
+                .keys(&json!({ "daemonHostId": "h1", "itemId": "hub-1" })),
+            Ok(("h1", "hub-1"))
+        );
 
         let deliv = config::ontology::delivery_chip().expect("delivery chip");
         assert_eq!(
