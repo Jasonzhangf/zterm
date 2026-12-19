@@ -1,4 +1,4 @@
-import { bindTypedChips, chip, decideRow, type CompositeChip } from '@zterm/shared';
+import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
 
 // 1. Remote Window Close Result & Dialog Projection Policy (4-Slot CompositeChip)
 export type RemoteWindowClosePhaseKind =
@@ -77,7 +77,7 @@ export const REMOTE_WINDOW_CLOSE_DIALOG_CHIPS: CompositeChip<
   chip<readonly RemoteWindowCloseDialogPolicyRow[], { readonly phaseKind: RemoteWindowClosePhaseKind; readonly stateOrPayloadMessage: string | null }, RemoteWindowCloseDialogPolicyOutput>(
     'project_close_dialog_policy', 'normalized_close_dialog_facts', 'close_dialog_projection', 'Pure',
     (table, facts) => {
-      const row = decideRow(table, (c) => c.phaseKind === facts.phaseKind);
+      const row = l0TableDecide(table, { phaseKind: facts.phaseKind });
       return {
         phaseKind: row.phaseKind,
         isClosedOutcome: row.isClosedOutcome,
@@ -160,12 +160,12 @@ export const REMOTE_WINDOW_ASPECT_RESIZE_CHIPS: CompositeChip<
   chip<readonly RemoteWindowAspectResizeRow[], { readonly eligibleToResize: boolean; readonly isPpiMode: boolean; readonly isNarrowSurface: boolean; readonly isBrowserTarget: boolean }, RemoteWindowAspectResizeOutput>(
     'decide_aspect_resize_plan', 'classified_aspect_resize_facts', 'aspect_resize_plan', 'Pure',
     (table, facts) => {
-      const row = decideRow(table, (c) =>
-        c.eligibleToResize === facts.eligibleToResize
-        && (c.isPpiMode === undefined || c.isPpiMode === facts.isPpiMode)
-        && (c.isNarrowSurface === undefined || c.isNarrowSurface === facts.isNarrowSurface)
-        && (c.isBrowserTarget === undefined || c.isBrowserTarget === facts.isBrowserTarget),
-      );
+      const row = l0TableDecide(table, {
+        eligibleToResize: facts.eligibleToResize,
+        isPpiMode: facts.isPpiMode,
+        isNarrowSurface: facts.isNarrowSurface,
+        isBrowserTarget: facts.isBrowserTarget,
+      });
       return { resizeMode: row.resizeMode, ppiScale: row.ppiScale, minWidthPx: row.minWidthPx, maxWidthPx: row.maxWidthPx };
     },
   ),
@@ -236,12 +236,12 @@ export function decideRemoteWindowRenderSurface(
   table: readonly RemoteWindowRenderSurfaceRow[],
   facts: RemoteWindowRenderSurfaceHotInput,
 ): RemoteWindowRenderSurfaceOutput {
-  const row = decideRow(table, (c) =>
-    c.pipActive === facts.pipActive
-    && (c.mode === undefined || c.mode === facts.mode)
-    && (c.embedded === undefined || c.embedded === facts.embedded)
-    && (c.landscapeFullscreen === undefined || c.landscapeFullscreen === facts.landscapeFullscreen),
-  );
+  const row = l0TableDecide(table, {
+    pipActive: facts.pipActive,
+    mode: facts.mode,
+    embedded: facts.embedded,
+    landscapeFullscreen: facts.landscapeFullscreen,
+  });
   if (row.suppressAllChromeForPip) {
     return {
       surfaceMode: row.surfaceMode, containerStyleKind: row.containerStyleKind, quickBarSuppressed: true,
@@ -307,7 +307,7 @@ export function decideRemoteWindowLockedSlicePhase(
   table: readonly RemoteWindowLockedSlicePhaseRow[],
   facts: RemoteWindowLockedSlicePhaseHotInput,
 ): RemoteWindowLockedSlicePhaseOutput {
-  const row = decideRow(table, (c) => c.phase === facts.phase);
+  const row = l0TableDecide(table, { phase: facts.phase });
   const mode = row.useLockedTargetFields ? facts.lockedMode : 'floating';
   return {
     isLocked: row.isLocked,
@@ -390,10 +390,10 @@ export const REMOTE_WINDOW_CONTROLLER_DISPOSITION_CHIPS: CompositeChip<
   }, RemoteWindowControllerDispositionOutput>(
     'decide_controller_disposition_plan', 'classified_controller_disposition_facts', 'controller_disposition_plan', 'Pure',
     (table, facts) => {
-      const row = decideRow(table, (c) =>
-        c.browserRestrictedReject === facts.browserRestrictedReject
-        && (c.hasWorkspaceAtlas === undefined || c.hasWorkspaceAtlas === facts.hasWorkspaceAtlas),
-      );
+      const row = l0TableDecide(table, {
+        browserRestrictedReject: facts.browserRestrictedReject,
+        hasWorkspaceAtlas: facts.hasWorkspaceAtlas,
+      });
       return {
         pickRoute: row.pickRoute,
         suppressEmbeddedReopen: facts.embeddedExplicitClose,

@@ -1,5 +1,5 @@
 import {
-  decideRow,
+  l0TableDecide,
 } from '@zterm/shared';
 
 // ---------------------------------------------------------------------------
@@ -88,19 +88,11 @@ export function decideTmuxPickerRefreshAdmission(
         readonly relayEnabled: boolean;
         readonly hasAuthOrRelay: boolean;
       }): TmuxPickerRefreshAdmissionOutput => {
-        const row = decideRow(
-          TMUX_PICKER_REFRESH_ADMISSION_TABLE,
-          (candidate) =>
-            candidate.hasBridgeHostOrRelay === facts.hasBridgeHostOrRelay
-            && (
-              candidate.relayEnabled === undefined
-              || candidate.relayEnabled === facts.relayEnabled
-            )
-            && (
-              candidate.hasAuthOrRelay === undefined
-              || candidate.hasAuthOrRelay === facts.hasAuthOrRelay
-            ),
-        );
+        const row = l0TableDecide(TMUX_PICKER_REFRESH_ADMISSION_TABLE, {
+          hasBridgeHostOrRelay: facts.hasBridgeHostOrRelay,
+          relayEnabled: facts.relayEnabled,
+          hasAuthOrRelay: facts.hasAuthOrRelay,
+        });
         return {
           action: row.action,
           errorMessage: row.errorMessage,
@@ -201,19 +193,11 @@ export function decideTmuxPickerCreateAdmission(
         readonly hasSessionName: boolean;
         readonly isHerdrBackend: boolean;
       }): TmuxPickerCreateSessionOutput => {
-        const row = decideRow(
-          TMUX_PICKER_CREATE_SESSION_TABLE,
-          (candidate) =>
-            candidate.hasTargetRoute === facts.hasTargetRoute
-            && (
-              candidate.hasSessionName === undefined
-              || candidate.hasSessionName === facts.hasSessionName
-            )
-            && (
-              candidate.isHerdrBackend === undefined
-              || candidate.isHerdrBackend === facts.isHerdrBackend
-            ),
-        );
+        const row = l0TableDecide(TMUX_PICKER_CREATE_SESSION_TABLE, {
+          hasTargetRoute: facts.hasTargetRoute,
+          hasSessionName: facts.hasSessionName,
+          isHerdrBackend: facts.isHerdrBackend,
+        });
         return {
           action: row.action,
           sessionName: facts.sessionName,
@@ -325,19 +309,11 @@ export function decideTmuxPickerRenameRoute(
         readonly isOpenTabKind: boolean;
         readonly nameChanged: boolean;
       }): TmuxPickerRenameSubmitOutput => ({
-        action: decideRow(
-          TMUX_PICKER_RENAME_SUBMIT_TABLE,
-          (row) =>
-            row.hasValidRenameInput === facts.hasValidRenameInput
-            && (
-              row.isOpenTabKind === undefined
-              || row.isOpenTabKind === facts.isOpenTabKind
-            )
-            && (
-              row.nameChanged === undefined
-              || row.nameChanged === facts.nameChanged
-            ),
-        ).action,
+        action: l0TableDecide(TMUX_PICKER_RENAME_SUBMIT_TABLE, {
+          hasValidRenameInput: facts.hasValidRenameInput,
+          isOpenTabKind: facts.isOpenTabKind,
+          nameChanged: facts.nameChanged,
+        }).action,
         normalizedName: facts.normalizedName,
       }))(stage0);
 }
@@ -413,12 +389,10 @@ export interface TmuxPickerRowProjectionOutput {
 export function decideTmuxPickerRowProjection(
   facts: TmuxPickerRowProjectionInput,
 ): TmuxPickerRowProjectionOutput {
-  const row = decideRow(
-          TMUX_PICKER_ROW_VIEW_TABLE,
-          (candidate) =>
-            candidate.remotePresent === facts.remotePresent
-            && candidate.hasOpenTab === facts.hasOpenTab,
-        );
+  const row = l0TableDecide(TMUX_PICKER_ROW_VIEW_TABLE, {
+    remotePresent: facts.remotePresent,
+    hasOpenTab: facts.hasOpenTab,
+  });
         const openStatus = facts.hasOpenTab
           ? facts.remotePresent
             ? `Open tab${facts.isActiveTab ? ' · Active' : ''}`

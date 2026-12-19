@@ -14,6 +14,7 @@ import {
   VIRTUAL_CONTROL_OPACITY_TABLE,
   VIRTUAL_MOUSE_IDLE_SHRINK_MS,
   applyVirtualControlLayoutProfile,
+  l0TableDecide,
   moveVirtualControlWidget,
   readRemoteWindowGameMode,
   readRemoteWindowKeyboardMode,
@@ -33,7 +34,9 @@ import {
   writeSharedVirtualControlsState,
   type VirtualControlKeySpec,
   type VirtualControlModifierKind,
+  type VirtualControlOpacityMode,
   type VirtualControlWidget,
+  type VirtualControlsMenuCommand,
   type VirtualControlsState,
 } from '@zterm/shared';
 import {
@@ -80,6 +83,76 @@ export interface RemoteWindowVirtualControlsOverlayProps {
 const LONG_PRESS_MOVE_MS = 420;
 const SHORT_DRAG_THRESHOLD_PX = 6;
 const LONG_PRESS_CANCEL_PX = 8;
+
+export type VirtualControlsCommandAction =
+  | 'hide-overlay'
+  | 'show-overlay'
+  | 'show-and-enter-edit'
+  | 'toggle-edit'
+  | 'open-picker'
+  | 'toggle-opacity';
+
+interface VirtualControlsCommandRow {
+  readonly command: VirtualControlsMenuCommand;
+  readonly currentlyVisible: boolean | undefined;
+  readonly action: VirtualControlsCommandAction;
+  readonly ensureVisible: boolean;
+  readonly forceEdit: boolean | undefined;
+  readonly forcePicker: boolean | undefined;
+  readonly clearEditingWidgetId: boolean;
+}
+
+// @table:objects module=remote_window_virtual_controls_overlay
+export const VIRTUAL_CONTROLS_COMMAND_OBJECTS = Object.freeze([
+  { object: 'VirtualControlsCommandPolicy', idField: 'command', authorityStore: 'RemoteWindowVirtualControlsOverlay', derivedViews: 'virtualControlsState', owner: 'remote_window_virtual_controls_overlay', stateful: false },
+]);
+
+// @table:decisions module=remote_window_virtual_controls_overlay object=VirtualControlsCommandPolicy
+export const VIRTUAL_CONTROLS_COMMAND_TABLE: readonly VirtualControlsCommandRow[] = Object.freeze([
+  { command: 'toggle-visible', currentlyVisible: true, action: 'hide-overlay', ensureVisible: false, forceEdit: false, forcePicker: false, clearEditingWidgetId: false },
+  { command: 'toggle-visible', currentlyVisible: false, action: 'show-overlay', ensureVisible: true, forceEdit: undefined, forcePicker: undefined, clearEditingWidgetId: false },
+  { command: 'toggle-edit', currentlyVisible: false, action: 'show-and-enter-edit', ensureVisible: true, forceEdit: true, forcePicker: undefined, clearEditingWidgetId: false },
+  { command: 'toggle-edit', currentlyVisible: true, action: 'toggle-edit', ensureVisible: false, forceEdit: undefined, forcePicker: undefined, clearEditingWidgetId: false },
+  { command: 'open-picker', currentlyVisible: false, action: 'open-picker', ensureVisible: true, forceEdit: true, forcePicker: true, clearEditingWidgetId: true },
+  { command: 'open-picker', currentlyVisible: true, action: 'open-picker', ensureVisible: false, forceEdit: true, forcePicker: true, clearEditingWidgetId: true },
+  { command: 'toggle-opacity', currentlyVisible: undefined, action: 'toggle-opacity', ensureVisible: false, forceEdit: undefined, forcePicker: undefined, clearEditingWidgetId: false },
+]);
+
+export function decideVirtualControlsCommand(input: {
+  readonly command: VirtualControlsMenuCommand;
+  readonly currentlyVisible: boolean;
+  readonly opacityMode: VirtualControlOpacityMode;
+}): {
+  readonly action: VirtualControlsCommandAction;
+  readonly ensureVisible: boolean;
+  readonly forceEdit: boolean | undefined;
+  readonly forcePicker: boolean | undefined;
+  readonly clearEditingWidgetId: boolean;
+  readonly nextVisible: boolean | undefined;
+  readonly nextOpacityMode: VirtualControlOpacityMode | undefined;
+} {
+  const row = l0TableDecide(VIRTUAL_CONTROLS_COMMAND_TABLE, {
+    command: input.command,
+    currentlyVisible: input.currentlyVisible,
+  });
+  return {
+    action: row.action,
+    ensureVisible: row.ensureVisible,
+    forceEdit: row.forceEdit,
+    forcePicker: row.forcePicker,
+    clearEditingWidgetId: row.clearEditingWidgetId,
+    nextVisible:
+      row.action === 'hide-overlay'
+        ? false
+        : row.ensureVisible
+          ? true
+          : undefined,
+    nextOpacityMode:
+      row.action === 'toggle-opacity'
+        ? (input.opacityMode === 'standard' ? 'translucent' : 'standard')
+        : undefined,
+  };
+}
 
 function stopBubble(event: ReactPointerEvent<HTMLElement>) {
   event.stopPropagation();
@@ -420,21 +493,17 @@ export function RemoteWindowVirtualControlsOverlay({
     return remoteVirtualControlsCommandChannel.subscribe((command) => {
       suppressedTapUntilRef.current.clear();
       setQuickActionWidgetId(null);
-      if (command === 'toggle-visible') {
-        const nextVisible = !stateRef.current.visible;
-        updateState(setVirtualControlsVisible(stateRef.current, nextVisible));
-        if (!nextVisible) {
-          setEditing(false);
-          setPickerOpen(false);
-        }
-        return;
+      const plan = decideVirtualControlsCommand({
+        command,
+        currentlyVisible: stateRef.current.visible,
+        opacityMode: stateRef.current.opacityMode,
+      });
+      if (plan.nextOpacityMode !== undefined) {
+        updateState(setVirtualControlsOpacityMode(stateRef.current, plan.nextOpacityMode));
+      } else if (plan.nextVisible !== undefined) {
+        updateState(setVirtualControlsVisible(stateRef.current, plan.nextVisible));
       }
-      if (command === 'toggle-edit') {
-        if (!stateRef.current.visible) {
-          updateState(setVirtualControlsVisible(stateRef.current, true));
-          setEditing(true);
-          return;
-        }
+      if (plan.action === 'toggle-edit') {
         setEditing((prev) => {
           const next = !prev;
           if (!next) {
@@ -445,22 +514,14 @@ export function RemoteWindowVirtualControlsOverlay({
         });
         return;
       }
-      if (command === 'open-picker') {
-        if (!stateRef.current.visible) {
-          updateState(setVirtualControlsVisible(stateRef.current, true));
-        }
-        setEditing(true);
-        setEditingWidgetId(null);
-        setPickerOpen(true);
-        return;
+      if (plan.forceEdit !== undefined) {
+        setEditing(plan.forceEdit);
       }
-      if (command === 'toggle-opacity') {
-        updateState(
-          setVirtualControlsOpacityMode(
-            stateRef.current,
-            stateRef.current.opacityMode === 'standard' ? 'translucent' : 'standard',
-          ),
-        );
+      if (plan.clearEditingWidgetId) {
+        setEditingWidgetId(null);
+      }
+      if (plan.forcePicker !== undefined) {
+        setPickerOpen(plan.forcePicker);
       }
     });
   }, [active, updateState]);

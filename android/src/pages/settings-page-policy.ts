@@ -1,5 +1,5 @@
 import {
-  decideRow,
+  l0TableDecide,
 } from '@zterm/shared';
 import type { AppUpdatePreferences } from '../lib/app-update';
 import type { BridgeSettings } from '../lib/bridge-settings';
@@ -106,12 +106,10 @@ export function decideSettingsDiagUploadTarget(
         };
       })(input);
   return ((facts: NormalizedDiagUploadFacts): SettingsDiagUploadTargetOutput => {
-        const row = decideRow(
-          SETTINGS_DIAG_UPLOAD_TARGET_TABLE,
-          (candidate) =>
-            candidate.isRelayTarget === facts.isRelayTarget
-            && candidate.hasRelayWsChannel === facts.hasRelayWsChannel,
-        );
+        const row = l0TableDecide(SETTINGS_DIAG_UPLOAD_TARGET_TABLE, {
+          isRelayTarget: facts.isRelayTarget,
+          hasRelayWsChannel: facts.hasRelayWsChannel,
+        });
         const relay = facts.input.traversalRelay;
         const authToken =
           row.authSource === 'relay-token'
@@ -235,23 +233,12 @@ export function decideSettingsUpdateManifestSync(
         readonly hasTailscaleCandidate: boolean;
         readonly hasRelayCandidate: boolean;
       }): SettingsUpdateManifestSyncOutput => {
-        const row = decideRow(
-          SETTINGS_UPDATE_MANIFEST_SYNC_TABLE,
-          (candidate) =>
-            candidate.userEditedInSession === facts.input.userEditedInSession
-            && (
-              candidate.pinnedByUserOrSelection === undefined
-              || candidate.pinnedByUserOrSelection === facts.pinnedByUserOrSelection
-            )
-            && (
-              candidate.hasTailscaleCandidate === undefined
-              || candidate.hasTailscaleCandidate === facts.hasTailscaleCandidate
-            )
-            && (
-              candidate.hasRelayCandidate === undefined
-              || candidate.hasRelayCandidate === facts.hasRelayCandidate
-            ),
-        );
+        const row = l0TableDecide(SETTINGS_UPDATE_MANIFEST_SYNC_TABLE, {
+          userEditedInSession: facts.input.userEditedInSession,
+          pinnedByUserOrSelection: facts.pinnedByUserOrSelection,
+          hasTailscaleCandidate: facts.hasTailscaleCandidate,
+          hasRelayCandidate: facts.hasRelayCandidate,
+        });
 
         if (row.action === 'preserve-current-draft') {
           return {
@@ -323,10 +310,9 @@ export function decideSettingsLivePreviewReconcile(
   facts: SettingsLivePreviewReconcileInput,
 ): SettingsLivePreviewReconcileOutput {
   return {
-        action: decideRow(
-          SETTINGS_LIVE_PREVIEW_RECONCILE_TABLE,
-          (row) => row.hasLivePreviewPatch === facts.hasLivePreviewPatch,
-        ).action,
+        action: l0TableDecide(SETTINGS_LIVE_PREVIEW_RECONCILE_TABLE, {
+          hasLivePreviewPatch: facts.hasLivePreviewPatch,
+        }).action,
       };
 }
 
@@ -381,15 +367,10 @@ export interface SettingsSaveCommitOutput {
 export function decideSettingsSaveCommitResult(
   facts: SettingsSaveCommitInput,
 ): SettingsSaveCommitOutput {
-  const row = decideRow(
-          SETTINGS_SAVE_COMMIT_TABLE,
-          (candidate) =>
-            candidate.bridgeSaveOk === facts.bridgeSaveOk
-            && (
-              candidate.updateSaveOk === undefined
-              || candidate.updateSaveOk === facts.updateSaveOk
-            ),
-        );
+  const row = l0TableDecide(SETTINGS_SAVE_COMMIT_TABLE, {
+    bridgeSaveOk: facts.bridgeSaveOk,
+    updateSaveOk: facts.updateSaveOk,
+  });
         return {
           outcome: row.outcome,
           nextSaveState: row.nextSaveState,

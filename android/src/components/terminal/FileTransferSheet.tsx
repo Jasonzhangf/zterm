@@ -86,13 +86,23 @@ function FileEntryGlyph({ type }: { type: FileEntry["type"] | LocalFileEntry["ty
 type FileSortField = "name" | "modified";
 type FileSortDirection = "asc" | "desc";
 
+const PRIMARY_TRANSFER_LABEL_VERB: Readonly<Record<"upload" | "download", string>> = Object.freeze({
+  download: "下载",
+  upload: "上传",
+});
+
 function resolvePrimaryTransferLabel(
   direction: "upload" | "download",
   selectedCount: number,
 ) {
-  return direction === "download"
-    ? `下载 ${selectedCount} 项`
-    : `上传 ${selectedCount} 项`;
+  return `${PRIMARY_TRANSFER_LABEL_VERB[direction]} ${selectedCount} 项`;
+}
+
+function toggleSetEntry(prev: Set<string>, name: string): Set<string> {
+  const next = new Set(prev);
+  if (next.has(name)) next.delete(name);
+  else next.add(name);
+  return next;
 }
 
 const headerStyle = {
@@ -508,21 +518,11 @@ export function FileTransferSheet({
 
   // Toggle selection
   const toggleRemote = useCallback((name: string) => {
-    setSelectedRemote((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
+    setSelectedRemote((prev) => toggleSetEntry(prev, name));
   }, []);
 
   const toggleLocal = useCallback((name: string) => {
-    setSelectedLocal((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
+    setSelectedLocal((prev) => toggleSetEntry(prev, name));
   }, []);
 
   const navigateRemotePath = useCallback(

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { decideRow } from '@zterm/shared';
+import { decideRow, l0TableDecide } from '@zterm/shared';
 import type { AndroidWorkspacePane, AndroidWorkspaceState, Host } from '../lib/types';
 import { resolveCanonicalMachineGroupKey } from '../lib/workspace-composition';
 import { closeQuadPane } from '../lib/workspace-split-tree';
@@ -130,7 +130,7 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
   const primary = slots.find(slot => slot.main);
   const count = slots.filter(slot => slot.details).length;
   const isQuad = layout.quadLayout !== undefined;
-  const slotVisibility = decideRow(VISIBLE_SLOTS_POLICY, row => row.quad === isQuad);
+  const slotVisibility = l0TableDecide(VISIBLE_SLOTS_POLICY, { quad: isQuad });
   const visibleSlots = slotVisibility.mode === 'single' ? [primary ?? slots[0]].filter(Boolean) : slots;
   const isSingle = slotVisibility.mode === 'single';
   const apply = decideRow(APPLY_ROWS, row => row.quad === isQuad

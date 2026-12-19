@@ -1,7 +1,7 @@
 import {
   bindTypedChips,
   chip,
-  decideRow,
+  l0TableDecide,
   type CompositeChip,
 } from '@zterm/shared';
 
@@ -103,19 +103,11 @@ export const SESSION_HISTORY_COLLAB_MERGE_CHIPS: CompositeChip<
       'session_history_collab_merge_action',
       'Pure',
       (table, facts) =>
-        decideRow(
-          table,
-          (candidate) =>
-            candidate.isExplicitlyCleared === facts.isExplicitlyCleared
-            && (
-              candidate.hasCanonicalCollabMap === undefined
-              || candidate.hasCanonicalCollabMap === facts.hasCanonicalCollabMap
-            )
-            && (
-              candidate.hasMergedEntries === undefined
-              || candidate.hasMergedEntries === facts.hasMergedEntries
-            ),
-        ).action,
+        l0TableDecide(table, {
+          isExplicitlyCleared: facts.isExplicitlyCleared,
+          hasCanonicalCollabMap: facts.hasCanonicalCollabMap,
+          hasMergedEntries: facts.hasMergedEntries,
+        }).action,
     ),
   ],
 );
@@ -253,24 +245,12 @@ export const SESSION_HISTORY_GROUP_ADMISSION_CHIPS: CompositeChip<
       'session_history_group_admission_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.hasOwnerEndpointOrDaemon === facts.hasOwnerEndpointOrDaemon
-            && (
-              candidate.hasSessions === undefined
-              || candidate.hasSessions === facts.hasSessions
-            )
-            && (
-              candidate.hasCandidateId === undefined
-              || candidate.hasCandidateId === facts.hasCandidateId
-            )
-            && (
-              candidate.daemonHostCanonicalized === undefined
-              || candidate.daemonHostCanonicalized
-                === facts.daemonHostCanonicalized
-            ),
-        );
+        const row = l0TableDecide(table, {
+          hasOwnerEndpointOrDaemon: facts.hasOwnerEndpointOrDaemon,
+          hasSessions: facts.hasSessions,
+          hasCandidateId: facts.hasCandidateId,
+          daemonHostCanonicalized: facts.daemonHostCanonicalized,
+        });
         return {
           admit: row.admit,
           idSource: row.idSource,
@@ -385,15 +365,10 @@ export const SESSION_HISTORY_LAST_OPENED_CHIPS: CompositeChip<
       'session_history_last_opened_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.isPrimaryEligible === facts.isPrimaryEligible
-            && (
-              candidate.isFallbackEligible === undefined
-              || candidate.isFallbackEligible === facts.isFallbackEligible
-            ),
-        );
+        const row = l0TableDecide(table, {
+          isPrimaryEligible: facts.isPrimaryEligible,
+          isFallbackEligible: facts.isFallbackEligible,
+        });
         return {
           pick: row.pick,
           lastOpenedSessionName:
@@ -579,32 +554,14 @@ export const SESSION_HISTORY_REMOTE_PRUNE_CHIPS: CompositeChip<
       'session_history_remote_prune_plan',
       'Pure',
       (table, facts) => {
-        const row = decideRow(
-          table,
-          (candidate) =>
-            candidate.mode === facts.mode
-            && (
-              candidate.ownerMatches === undefined
-              || candidate.ownerMatches === facts.ownerMatches
-            )
-            && (
-              candidate.hasRemoteSessions === undefined
-              || candidate.hasRemoteSessions === facts.hasRemoteSessions
-            )
-            && (
-              candidate.projectionUnchanged === undefined
-              || candidate.projectionUnchanged === facts.projectionUnchanged
-            )
-            && (
-              candidate.matchedAnyGroup === undefined
-              || candidate.matchedAnyGroup === facts.matchedAnyGroup
-            )
-            && (
-              candidate.hasAuthoritativeCatalog === undefined
-              || candidate.hasAuthoritativeCatalog
-                === facts.hasAuthoritativeCatalog
-            ),
-        );
+        const row = l0TableDecide(table, {
+          mode: facts.mode,
+          ownerMatches: facts.ownerMatches,
+          hasRemoteSessions: facts.hasRemoteSessions,
+          projectionUnchanged: facts.projectionUnchanged,
+          matchedAnyGroup: facts.matchedAnyGroup,
+          hasAuthoritativeCatalog: facts.hasAuthoritativeCatalog,
+        });
         return {
           action: row.action,
           marksChanged: row.marksChanged,

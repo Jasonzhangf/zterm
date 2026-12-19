@@ -1,4 +1,4 @@
-import { bindTypedChips, chip, decideRow, type CompositeChip } from '@zterm/shared';
+import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
 
 // 1. Terminal Mirror-Fixed Scale & Offset Bounds (4-Slot CompositeChip)
 export type TerminalMirrorFixedBoundsMode =
@@ -67,11 +67,11 @@ export const TERMINAL_MIRROR_FIXED_BOUNDS_CHIPS: CompositeChip<
     'project_mirror_fixed_bounds', 'mirror_fixed_geometry_facts', 'mirror_fixed_bounds_plan', 'Pure',
     (table, facts) => {
       const ratioLessThanOne = facts.ratio < 1;
-      const row = decideRow(table, (c) =>
-        c.isMirrorFixed === facts.isMirrorFixed
-        && (c.hasPositiveGeometry === undefined || c.hasPositiveGeometry === facts.hasPositiveGeometry)
-        && (c.ratioLessThanOne === undefined || c.ratioLessThanOne === ratioLessThanOne),
-      );
+      const row = l0TableDecide(table, {
+        isMirrorFixed: facts.isMirrorFixed,
+        hasPositiveGeometry: facts.hasPositiveGeometry,
+        ratioLessThanOne,
+      });
       const autoFitScale =
         row.mode === 'non-mirror-fixed-identity' || row.mode === 'unmeasured-surface-identity'
           ? 1
@@ -196,16 +196,16 @@ export const TERMINAL_FOLLOW_SCROLL_GUARD_CHIPS: CompositeChip<
   }, TerminalFollowScrollGuardOutput>(
     'decide_follow_scroll_guard_action', 'follow_scroll_guard_facts', 'follow_scroll_guard_plan', 'Pure',
     (table, facts) => {
-      const row = decideRow(table, (c) =>
-        c.isReadingMode === facts.isReadingMode
-        && (c.hasRecentLayoutChange === undefined || c.hasRecentLayoutChange === facts.hasRecentLayoutChange)
-        && (c.hasPendingDriftWithTarget === undefined || c.hasPendingDriftWithTarget === facts.hasPendingDriftWithTarget)
-        && (c.hasPendingViewportRealign === undefined || c.hasPendingViewportRealign === facts.hasPendingViewportRealign)
-        && (c.hasPendingDriftGuard === undefined || c.hasPendingDriftGuard === facts.hasPendingDriftGuard)
-        && (c.scrollTopUnchanged === undefined || c.scrollTopUnchanged === facts.scrollTopUnchanged)
-        && (c.ignoredProgrammaticScroll === undefined || c.ignoredProgrammaticScroll === facts.ignoredProgrammaticScroll)
-        && (c.shouldRealignOffBottomNonUpward === undefined || c.shouldRealignOffBottomNonUpward === facts.shouldRealignOffBottomNonUpward),
-      );
+      const row = l0TableDecide(table, {
+        isReadingMode: facts.isReadingMode,
+        hasRecentLayoutChange: facts.hasRecentLayoutChange,
+        hasPendingDriftWithTarget: facts.hasPendingDriftWithTarget,
+        hasPendingViewportRealign: facts.hasPendingViewportRealign,
+        hasPendingDriftGuard: facts.hasPendingDriftGuard,
+        scrollTopUnchanged: facts.scrollTopUnchanged,
+        ignoredProgrammaticScroll: facts.ignoredProgrammaticScroll,
+        shouldRealignOffBottomNonUpward: facts.shouldRealignOffBottomNonUpward,
+      });
       return { action: row.action, handled: row.handled, pendingBottomTarget: facts.pendingBottomTarget };
     },
   ),
@@ -243,11 +243,11 @@ export interface TerminalSurfaceClickInput {
 
 export function decideTerminalSurfaceClickDisposition(input: TerminalSurfaceClickInput): TerminalSurfaceClickAction {
   const hasSession = Boolean(input.sessionId);
-  return decideRow(TERMINAL_SURFACE_CLICK_TABLE, (r) =>
-    r.hasSession === hasSession
-    && (r.previewProjection === undefined || r.previewProjection === input.previewProjection)
-    && (r.allowDomFocus === undefined || r.allowDomFocus === input.allowDomFocus),
-  ).action;
+  return l0TableDecide(TERMINAL_SURFACE_CLICK_TABLE, {
+    hasSession,
+    previewProjection: input.previewProjection,
+    allowDomFocus: input.allowDomFocus,
+  }).action;
 }
 
 // 4. Terminal Surface Layer CSS Projection (4-Slot CompositeChip)
@@ -312,7 +312,10 @@ export const TERMINAL_SURFACE_LAYER_STYLE_CHIPS: CompositeChip<
   }, TerminalSurfaceLayerStyleOutput>(
     'project_surface_layer_css', 'surface_layer_facts', 'surface_layer_style_plan', 'Pure',
     (table, facts) => {
-      const row = decideRow(table, (c) => c.isMirrorFixed === facts.isMirrorFixed && c.copyModeActive === facts.copyModeActive);
+      const row = l0TableDecide(table, {
+        isMirrorFixed: facts.isMirrorFixed,
+        copyModeActive: facts.copyModeActive,
+      });
       const scaledZoom = facts.isMirrorFixed && Math.abs(facts.visualScaleValue - 1) > 0.001;
       const shiftedGrid = facts.isMirrorFixed && facts.horizontalShiftPx !== 0;
       return {
@@ -392,10 +395,10 @@ export const TERMINAL_FOLLOW_SCROLL_TARGET_CHIPS: CompositeChip<
   }, TerminalFollowScrollTargetOutput>(
     'decide_follow_scroll_target_plan', 'follow_scroll_target_facts', 'follow_scroll_target_plan', 'Pure',
     (table, facts) => {
-      const row = decideRow(table, (c) =>
-        c.hasHost === facts.hasHost
-        && (c.isMirrorFixedZoomed === undefined || c.isMirrorFixedZoomed === facts.isMirrorFixedZoomed),
-      );
+      const row = l0TableDecide(table, {
+        hasHost: facts.hasHost,
+        isMirrorFixedZoomed: facts.isMirrorFixedZoomed,
+      });
       return {
         targetMode: row.targetMode,
         resolvedScrollTop:

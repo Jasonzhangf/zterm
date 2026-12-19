@@ -1,5 +1,5 @@
 import {
-  decideRow,
+  l0TableDecide,
 } from '@zterm/shared';
 import type { FileEntry } from '../../lib/types';
 
@@ -62,19 +62,11 @@ export function decideFileEntryOpenIntent(
   facts: FileEntryOpenIntentInput,
 ): FileEntryOpenIntentOutput {
   return {
-        intent: decideRow(
-          FILE_BROWSER_ENTRY_OPEN_TABLE,
-          (row) =>
-            row.isDirectory === facts.isDirectory
-            && (
-              row.canPreviewText === undefined
-              || row.canPreviewText === facts.canPreviewText
-            )
-            && (
-              row.browserMode === undefined
-              || row.browserMode === facts.browserMode
-            ),
-        ).intent,
+        intent: l0TableDecide(FILE_BROWSER_ENTRY_OPEN_TABLE, {
+          isDirectory: facts.isDirectory,
+          canPreviewText: facts.canPreviewText,
+          browserMode: facts.browserMode,
+        }).intent,
       };
 }
 
@@ -224,27 +216,13 @@ export function decideFileVerificationFastPath(
         readonly remotePathAligned: boolean;
         readonly hasMatchingRemoteFile: boolean;
       }): FileVerificationFastPathOutput => {
-        const row = decideRow(
-          FILE_VERIFICATION_FAST_PATH_TABLE,
-          (candidate) =>
-            candidate.isActiveWithTarget === facts.isActiveWithTarget
-            && (
-              candidate.hasDaemonScope === undefined
-              || candidate.hasDaemonScope === facts.hasDaemonScope
-            )
-            && (
-              candidate.hasExplicitByteSize === undefined
-              || candidate.hasExplicitByteSize === facts.hasExplicitByteSize
-            )
-            && (
-              candidate.remotePathAligned === undefined
-              || candidate.remotePathAligned === facts.remotePathAligned
-            )
-            && (
-              candidate.hasMatchingRemoteFile === undefined
-              || candidate.hasMatchingRemoteFile === facts.hasMatchingRemoteFile
-            ),
-        );
+        const row = l0TableDecide(FILE_VERIFICATION_FAST_PATH_TABLE, {
+          isActiveWithTarget: facts.isActiveWithTarget,
+          hasDaemonScope: facts.hasDaemonScope,
+          hasExplicitByteSize: facts.hasExplicitByteSize,
+          remotePathAligned: facts.remotePathAligned,
+          hasMatchingRemoteFile: facts.hasMatchingRemoteFile,
+        });
         const target = facts.input.fastPathTarget;
         let downloadSpec: FileVerificationFastPathDownloadSpec | null = null;
         if (
@@ -356,19 +334,11 @@ export function decideFileRemotePanelState(
         readonly hasVisibleEntries: boolean;
         readonly remoteError: string;
       }): FileRemotePanelStateOutput => {
-        const row = decideRow(
-          FILE_REMOTE_PANEL_STATE_TABLE,
-          (candidate) =>
-            candidate.remoteLoading === facts.remoteLoading
-            && (
-              candidate.hasRemoteError === undefined
-              || candidate.hasRemoteError === facts.hasRemoteError
-            )
-            && (
-              candidate.hasVisibleEntries === undefined
-              || candidate.hasVisibleEntries === facts.hasVisibleEntries
-            ),
-        );
+        const row = l0TableDecide(FILE_REMOTE_PANEL_STATE_TABLE, {
+          remoteLoading: facts.remoteLoading,
+          hasRemoteError: facts.hasRemoteError,
+          hasVisibleEntries: facts.hasVisibleEntries,
+        });
         return {
           viewState: row.viewState,
           errorText: facts.remoteError
@@ -474,23 +444,12 @@ export function decideFileLocalPanelState(
         readonly hasLocalListError: boolean;
         readonly hasVisibleEntries: boolean;
       }): FileLocalPanelStateOutput => {
-        const row = decideRow(
-          FILE_LOCAL_PANEL_STATE_TABLE,
-          (candidate) =>
-            candidate.localLoading === facts.input.localLoading
-            && (
-              candidate.permissionExplicitlyDenied === undefined
-              || candidate.permissionExplicitlyDenied === facts.permissionExplicitlyDenied
-            )
-            && (
-              candidate.hasLocalListError === undefined
-              || candidate.hasLocalListError === facts.hasLocalListError
-            )
-            && (
-              candidate.hasVisibleEntries === undefined
-              || candidate.hasVisibleEntries === facts.hasVisibleEntries
-            ),
-        );
+        const row = l0TableDecide(FILE_LOCAL_PANEL_STATE_TABLE, {
+          localLoading: facts.input.localLoading,
+          permissionExplicitlyDenied: facts.permissionExplicitlyDenied,
+          hasLocalListError: facts.hasLocalListError,
+          hasVisibleEntries: facts.hasVisibleEntries,
+        });
         let statusMessage = '';
         if (row.viewState === 'loading') {
           statusMessage = '加载中…';

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { decideRow } from '@zterm/shared';
+import { l0TableDecide } from '@zterm/shared';
 import type {
   DecodedFrameCommit,
   RemoteWindowMediaActivitySample,
@@ -818,7 +818,7 @@ export function useRemoteWindowPlayback({
                 ? 'resumed-muted-without-progress'
               : currentSample && track?.muted && (!sameIdentity || unchanged || sample.bytesReceived === null)
                 ? 'muted-without-progress' : 'unknown-or-quiet';
-            const plan = decideRow(FOREGROUND_MEDIA_HEALTH_ROWS, row => row.fact === input);
+            const plan = l0TableDecide(FOREGROUND_MEDIA_HEALTH_ROWS, { fact: input });
             const action = plan.op;
             health.previousActivity = sample;
             health.readingActivity = 0;
