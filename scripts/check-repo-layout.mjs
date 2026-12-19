@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 
 export const bannedPaths = [
   "apps",
+  "v2",
+  "packages/stream-boundary",
   "examples",
   "e2e",
   "src",

@@ -5,8 +5,3 @@ packages:
   - packages/*
   - packages/desktop-gateway
   - win
-  - v2/modules/accounts
-  - v2/modules/board
-  - v2/modules/connections
-  - v2/modules/delivery
-  - v2/modules/tickets

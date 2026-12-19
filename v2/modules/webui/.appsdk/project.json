@@ -1,7 +1,0 @@
-{
-  "project_id": "zterm-v2-webui",
-  "skeleton": "src/pages",
-  "operators": "src/controllers",
-  "config": "src/state",
-  "blackbox_test_command": "node --test tests/contract/*.test.mjs tests/integration/*.test.mjs"
-}

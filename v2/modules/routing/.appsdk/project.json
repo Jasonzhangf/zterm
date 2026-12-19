@@ -1,7 +1,0 @@
-{
-  "project_id": "zterm-v2-routing",
-  "skeleton": "src/skeleton",
-  "operators": "src/operators",
-  "config": "src/config",
-  "blackbox_test_command": "node --test tests/routing.test.mjs"
-}

@@ -1,7 +1,0 @@
-{
-  "project_id": "zterm-v2-board",
-  "skeleton": "src/skeleton",
-  "operators": "src/operators",
-  "config": "src/config",
-  "blackbox_test_command": "pnpm run type-check && pnpm test"
-}
