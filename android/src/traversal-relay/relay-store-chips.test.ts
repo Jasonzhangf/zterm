@@ -1,22 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import {
+  RELAY_ACCOUNT_AUTH_CHIPS,
+  RELAY_ACCOUNT_AUTH_TABLE,
   RELAY_CHALLENGE_CONSUME_CHIPS,
   RELAY_CHALLENGE_VERIFICATION_TABLE,
+  RELAY_DAEMON_DIRECTORY_PROJECTION_CHIPS,
+  RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE,
   RELAY_MACHINE_ACCESS_GATE_CHIPS,
   RELAY_MACHINE_ACCESS_GATE_TABLE,
   RELAY_MACHINE_ENROLL_DECISION_CHIPS,
   RELAY_MACHINE_ENROLL_TABLE,
   RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS,
   RELAY_OFFLINE_DEVICE_CLEANUP_TABLE,
+  RELAY_TOKEN_LIFECYCLE_CHIPS,
+  RELAY_TOKEN_LIFECYCLE_TABLE,
+  RELAY_TOKEN_RETENTION_CHIPS,
+  RELAY_TOKEN_RETENTION_TABLE,
 } from './relay-store-chips';
 
-describe('Wave 11 TraversalRelayStore compile-time CompositeChip circuits', () => {
-  it('compiles all 4 relay store CompositeChips with deterministic linear SESE topologies', () => {
+describe('TraversalRelayStore compile-time CompositeChip circuits', () => {
+  it('compiles all 8 relay store CompositeChips with deterministic linear SESE topologies', () => {
     const circuits = [
       RELAY_CHALLENGE_CONSUME_CHIPS,
       RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS,
       RELAY_MACHINE_ENROLL_DECISION_CHIPS,
       RELAY_MACHINE_ACCESS_GATE_CHIPS,
+      RELAY_ACCOUNT_AUTH_CHIPS,
+      RELAY_TOKEN_LIFECYCLE_CHIPS,
+      RELAY_TOKEN_RETENTION_CHIPS,
+      RELAY_DAEMON_DIRECTORY_PROJECTION_CHIPS,
     ];
 
     const ids = circuits.map((circuit) => {
@@ -33,6 +45,10 @@ describe('Wave 11 TraversalRelayStore compile-time CompositeChip circuits', () =
       'relay_store.offline_device_cleanup.chips',
       'relay_store.machine_enroll.chips',
       'relay_store.machine_access_gate.chips',
+      'relay_store.account_auth.chips',
+      'relay_store.token_lifecycle.chips',
+      'relay_store.token_retention.chips',
+      'relay_store.daemon_directory_projection.chips',
     ]);
   });
 
@@ -195,6 +211,205 @@ describe('Wave 11 TraversalRelayStore compile-time CompositeChip circuits', () =
         },
       }).disposition,
     ).toBe('noop-already-revoked');
+  });
+
+  it('evaluates account auth admission across register and login rows', () => {
+    expect(
+      RELAY_ACCOUNT_AUTH_CHIPS.run(RELAY_ACCOUNT_AUTH_TABLE, {
+        operation: 'register',
+        username: '   ',
+        password: 'pw',
+        usernameExists: false,
+        passwordMatches: false,
+      }),
+    ).toEqual({ disposition: 'reject-username-required', errorMessage: 'username is required' });
+
+    expect(
+      RELAY_ACCOUNT_AUTH_CHIPS.run(RELAY_ACCOUNT_AUTH_TABLE, {
+        operation: 'register',
+        username: 'alice',
+        password: '  ',
+        usernameExists: false,
+        passwordMatches: false,
+      }),
+    ).toEqual({ disposition: 'reject-password-required', errorMessage: 'password is required' });
+
+    expect(
+      RELAY_ACCOUNT_AUTH_CHIPS.run(RELAY_ACCOUNT_AUTH_TABLE, {
+        operation: 'register',
+        username: 'alice',
+        password: 'pw',
+        usernameExists: true,
+        passwordMatches: false,
+      }),
+    ).toEqual({ disposition: 'reject-username-exists', errorMessage: 'username already exists' });
+
+    expect(
+      RELAY_ACCOUNT_AUTH_CHIPS.run(RELAY_ACCOUNT_AUTH_TABLE, {
+        operation: 'register',
+        username: 'alice',
+        password: 'pw',
+        usernameExists: false,
+        passwordMatches: false,
+      }),
+    ).toEqual({ disposition: 'accept-register', errorMessage: null });
+
+    expect(
+      RELAY_ACCOUNT_AUTH_CHIPS.run(RELAY_ACCOUNT_AUTH_TABLE, {
+        operation: 'login',
+        username: 'alice',
+        password: 'pw',
+        usernameExists: false,
+        passwordMatches: false,
+      }),
+    ).toEqual({ disposition: 'reject-invalid-credentials', errorMessage: 'invalid username or password' });
+
+    expect(
+      RELAY_ACCOUNT_AUTH_CHIPS.run(RELAY_ACCOUNT_AUTH_TABLE, {
+        operation: 'login',
+        username: 'alice',
+        password: 'bad',
+        usernameExists: true,
+        passwordMatches: false,
+      }),
+    ).toEqual({ disposition: 'reject-invalid-credentials', errorMessage: 'invalid username or password' });
+
+    expect(
+      RELAY_ACCOUNT_AUTH_CHIPS.run(RELAY_ACCOUNT_AUTH_TABLE, {
+        operation: 'login',
+        username: 'alice',
+        password: 'ok',
+        usernameExists: true,
+        passwordMatches: true,
+      }),
+    ).toEqual({ disposition: 'accept-login', errorMessage: null });
+  });
+
+  it('evaluates token lifecycle across authenticate, refresh, and revoke rows', () => {
+    expect(
+      RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
+        operation: 'authenticate', rawToken: '', tokenExists: false, isRevoked: false, userExists: false,
+      }),
+    ).toEqual({ disposition: 'reject-token-missing', commitMutation: false, errorMessage: null });
+    expect(
+      RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
+        operation: 'authenticate', rawToken: 'tok', tokenExists: true, isRevoked: true, userExists: true,
+      }),
+    ).toEqual({ disposition: 'reject-token-revoked', commitMutation: false, errorMessage: null });
+    expect(
+      RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
+        operation: 'authenticate', rawToken: 'tok', tokenExists: true, isRevoked: false, userExists: false,
+      }),
+    ).toEqual({ disposition: 'reject-user-missing', commitMutation: false, errorMessage: null });
+    expect(
+      RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
+        operation: 'authenticate', rawToken: 'tok', tokenExists: true, isRevoked: false, userExists: true,
+      }),
+    ).toEqual({ disposition: 'accept-authenticate', commitMutation: true, errorMessage: null });
+
+    expect(
+      RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
+        operation: 'refresh', rawToken: ' ', tokenExists: false, isRevoked: false, userExists: false,
+      }),
+    ).toEqual({ disposition: 'reject-refresh-required', commitMutation: false, errorMessage: 'refreshToken is required' });
+    expect(
+      RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
+        operation: 'refresh', rawToken: 'rt', tokenExists: false, isRevoked: false, userExists: false,
+      }),
+    ).toEqual({ disposition: 'reject-refresh-invalid', commitMutation: false, errorMessage: 'invalid refresh token' });
+    expect(
+      RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
+        operation: 'refresh', rawToken: 'rt', tokenExists: true, isRevoked: false, userExists: true,
+      }),
+    ).toEqual({ disposition: 'accept-refresh', commitMutation: true, errorMessage: null });
+
+    expect(
+      RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
+        operation: 'revoke', rawToken: '', tokenExists: false, isRevoked: false, userExists: false,
+      }),
+    ).toEqual({ disposition: 'noop-revoke-empty', commitMutation: false, errorMessage: null });
+    expect(
+      RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
+        operation: 'revoke', rawToken: 'tok', tokenExists: false, isRevoked: false, userExists: false,
+      }),
+    ).toEqual({ disposition: 'noop-revoke-missing', commitMutation: false, errorMessage: null });
+    expect(
+      RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
+        operation: 'revoke', rawToken: 'tok', tokenExists: true, isRevoked: true, userExists: false,
+      }),
+    ).toEqual({ disposition: 'noop-revoke-already-revoked', commitMutation: false, errorMessage: null });
+    expect(
+      RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
+        operation: 'revoke', rawToken: 'tok', tokenExists: true, isRevoked: false, userExists: false,
+      }),
+    ).toEqual({ disposition: 'accept-revoke', commitMutation: true, errorMessage: null });
+  });
+
+  it('evaluates token retention and daemon directory projection policies', () => {
+    expect(
+      RELAY_TOKEN_RETENTION_CHIPS.run(RELAY_TOKEN_RETENTION_TABLE, {
+        bucketLength: 5,
+        maxPerUser: 0,
+      }),
+    ).toEqual({ action: 'drop-invalid-bucket', retainCount: 0 });
+    expect(
+      RELAY_TOKEN_RETENTION_CHIPS.run(RELAY_TOKEN_RETENTION_TABLE, {
+        bucketLength: 10,
+        maxPerUser: 64,
+      }),
+    ).toEqual({ action: 'keep-all-tokens', retainCount: 10 });
+    expect(
+      RELAY_TOKEN_RETENTION_CHIPS.run(RELAY_TOKEN_RETENTION_TABLE, {
+        bucketLength: 70,
+        maxPerUser: 64,
+      }),
+    ).toEqual({ action: 'prune-oldest-to-quota', retainCount: 64 });
+
+    expect(
+      RELAY_DAEMON_DIRECTORY_PROJECTION_CHIPS.run(RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE, {
+        daemonHostId: '',
+        daemonConnected: true,
+        appCount: 2,
+      }),
+    ).toEqual({ mode: 'no-daemon', includeEndpoints: false, includeSessions: false, includeApps: false });
+    expect(
+      RELAY_DAEMON_DIRECTORY_PROJECTION_CHIPS.run(RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE, {
+        daemonHostId: 'host-1',
+        daemonConnected: false,
+        appCount: 2,
+      }),
+    ).toEqual({ mode: 'offline-metadata-only', includeEndpoints: false, includeSessions: false, includeApps: false });
+    expect(
+      RELAY_DAEMON_DIRECTORY_PROJECTION_CHIPS.run(RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE, {
+        daemonHostId: 'host-1',
+        daemonConnected: true,
+        appCount: 0,
+      }),
+    ).toEqual({ mode: 'online-without-apps', includeEndpoints: true, includeSessions: true, includeApps: false });
+    expect(
+      RELAY_DAEMON_DIRECTORY_PROJECTION_CHIPS.run(RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE, {
+        daemonHostId: 'host-1',
+        daemonConnected: true,
+        appCount: 3,
+      }),
+    ).toEqual({ mode: 'online-with-apps', includeEndpoints: true, includeSessions: true, includeApps: true });
+  });
+
+  it('proves cold-table row overrides propagate through l0TableDecide', () => {
+    const overridden = RELAY_ACCOUNT_AUTH_TABLE.map((row) =>
+      row.operation === 'register' && row.usernameExists === true
+        ? { ...row, disposition: 'accept-register' as const, errorMessage: null }
+        : row,
+    );
+    expect(
+      RELAY_ACCOUNT_AUTH_CHIPS.run(overridden, {
+        operation: 'register',
+        username: 'alice',
+        password: 'pw',
+        usernameExists: true,
+        passwordMatches: false,
+      }),
+    ).toEqual({ disposition: 'accept-register', errorMessage: null });
   });
 });
 

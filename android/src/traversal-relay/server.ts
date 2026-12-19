@@ -66,6 +66,10 @@ import {
 import {
   RELAY_CLIENT_PEER_ADMIT_CHIPS,
   RELAY_CLIENT_PEER_ADMIT_TABLE,
+  RELAY_CLIENT_SIGNAL_FORWARD_CHIPS,
+  RELAY_CLIENT_SIGNAL_FORWARD_TABLE,
+  RELAY_DEVICE_STREAM_FRAME_POLICY_CHIPS,
+  RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE,
   RELAY_HOST_ENVELOPE_ROUTE_CHIPS,
   RELAY_HOST_ENVELOPE_ROUTE_TABLE,
   RELAY_HOST_REGISTRATION_ADMIT_CHIPS,
@@ -324,6 +328,24 @@ function authenticateBearerRequest(request: IncomingMessage): TraversalRelayPubl
   return user;
 }
 
+function decodeLayoutIdFromPathTail(pathTail: string): string {
+  if (!pathTail || pathTail.includes('/')) {
+    throw new SyncedLayoutNotFoundError(pathTail || '');
+  }
+  try {
+    return decodeURIComponent(pathTail);
+  } catch {
+    throw new ApiRouteError(400, 'invalid_layout_sync', 'layout id is invalid');
+  }
+}
+
+function parsePositiveExpectedVersion(value: unknown, errorMessage: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    throw new ApiRouteError(400, 'invalid_layout_sync', errorMessage);
+  }
+  return value;
+}
+
 function isTrackedSocketPresent(socket: WebSocket): boolean {
   return socket.readyState !== WebSocket.CLOSED;
 }
@@ -567,10 +589,7 @@ const RELAY_HTTP_ROUTE_TABLE: readonly RelayHttpRouteRow[] = [
   {
     id: 'layouts-get-one', methods: ['GET'], prefixPath: '/api/layouts/', auth: 'bearer-strict',
     handle: ({ response, user, pathTail }) => {
-      if (!pathTail || pathTail.includes('/')) throw new SyncedLayoutNotFoundError(pathTail || '');
-      let layoutId = '';
-      try { layoutId = decodeURIComponent(pathTail); }
-      catch { throw new ApiRouteError(400, 'invalid_layout_sync', 'layout id is invalid'); }
+      const layoutId = decodeLayoutIdFromPathTail(pathTail);
       serveJson(response, { ok: true, layout: layoutSyncStore.getLayout(user.id, layoutId) });
     },
   },
@@ -578,17 +597,10 @@ const RELAY_HTTP_ROUTE_TABLE: readonly RelayHttpRouteRow[] = [
     id: 'layouts-update-one', methods: ['PUT'], prefixPath: '/api/layouts/', auth: 'bearer-strict',
     bodySchema: { allowedKeys: ['name', 'primaryItemId', 'items', 'expectedVersion', 'updatedByDeviceId'], errorCode: 'invalid_layout_sync' },
     handle: ({ response, user, pathTail, body }) => {
-      if (!pathTail || pathTail.includes('/')) throw new SyncedLayoutNotFoundError(pathTail || '');
-      let layoutId = '';
-      try { layoutId = decodeURIComponent(pathTail); }
-      catch { throw new ApiRouteError(400, 'invalid_layout_sync', 'layout id is invalid'); }
-      let expectedVersion: number | undefined;
-      if (body.expectedVersion !== undefined) {
-        if (typeof body.expectedVersion !== 'number' || !Number.isInteger(body.expectedVersion) || body.expectedVersion < 1) {
-          throw new ApiRouteError(400, 'invalid_layout_sync', 'expectedVersion must be a positive integer');
-        }
-        expectedVersion = body.expectedVersion;
-      }
+      const layoutId = decodeLayoutIdFromPathTail(pathTail);
+      const expectedVersion = body.expectedVersion !== undefined
+        ? parsePositiveExpectedVersion(body.expectedVersion, 'expectedVersion must be a positive integer')
+        : undefined;
       const updatedByDeviceId = typeof body.updatedByDeviceId === 'string' ? body.updatedByDeviceId : undefined;
       const layout = layoutSyncStore.updateLayout(user.id, layoutId, {
         draft: {
@@ -605,19 +617,11 @@ const RELAY_HTTP_ROUTE_TABLE: readonly RelayHttpRouteRow[] = [
   {
     id: 'layouts-delete-one', methods: ['DELETE'], prefixPath: '/api/layouts/', auth: 'bearer-strict',
     handle: ({ response, user, pathTail, url }) => {
-      if (!pathTail || pathTail.includes('/')) throw new SyncedLayoutNotFoundError(pathTail || '');
-      let layoutId = '';
-      try { layoutId = decodeURIComponent(pathTail); }
-      catch { throw new ApiRouteError(400, 'invalid_layout_sync', 'layout id is invalid'); }
+      const layoutId = decodeLayoutIdFromPathTail(pathTail);
       const rawExpected = url.searchParams.get('expectedVersion');
-      let expectedVersion: number | undefined;
-      if (rawExpected !== null) {
-        const parsed = Number(rawExpected);
-        if (!Number.isInteger(parsed) || parsed < 1) {
-          throw new ApiRouteError(400, 'invalid_layout_sync', 'expectedVersion query param must be a positive integer');
-        }
-        expectedVersion = parsed;
-      }
+      const expectedVersion = rawExpected !== null
+        ? parsePositiveExpectedVersion(Number(rawExpected), 'expectedVersion query param must be a positive integer')
+        : undefined;
       const deleted = layoutSyncStore.deleteLayout(user.id, layoutId, {
         ...(expectedVersion !== undefined ? { expectedVersion } : {}),
       });
@@ -1193,6 +1197,17 @@ function registerClient(ws: WebSocket, request: IncomingMessage, url: URL) {
     return;
   }
 
+  const newClientPeer = (): RelayClientConnection => ({
+    socket: ws,
+    userId: user.id,
+    username: user.username,
+    hostId,
+    deviceId,
+    peerId: randomUUID(),
+    idleTimer: null,
+    idleSince: null,
+    lastIdleReason: null,
+  });
   const client: RelayClientConnection =
     admit.action === 'rebind-active-lease' && activeClient
       ? activeClient
@@ -1203,39 +1218,25 @@ function registerClient(ws: WebSocket, request: IncomingMessage, url: URL) {
             hostId,
             deviceId,
             socket: ws,
-          }) ?? {
-            socket: ws,
-            userId: user.id,
-            username: user.username,
-            hostId,
-            deviceId,
-            peerId: randomUUID(),
-            idleTimer: null,
-            idleSince: null,
-            lastIdleReason: null,
-          })
-        : {
-            socket: ws,
-            userId: user.id,
-            username: user.username,
-            hostId,
-            deviceId,
-            peerId: randomUUID(),
-            idleTimer: null,
-            idleSince: null,
-            lastIdleReason: null,
-          };
+          }) ?? newClientPeer())
+        : newClientPeer();
   bindClientPeerSocket(client, ws, user.username);
 
   ws.on('message', (raw) => {
     try {
       const message = JSON.parse(String(raw)) as SignalMessage;
-      sendHostEnvelope(host.socket, {
-        type: 'relay-signal',
-        peerId: client.peerId,
-        message,
+      const forwardPlan = RELAY_CLIENT_SIGNAL_FORWARD_CHIPS.run(RELAY_CLIENT_SIGNAL_FORWARD_TABLE, {
+        messageType: message.type,
+        isHostSocketOpen: host.socket.readyState === WebSocket.OPEN,
       });
-      if (message.type === 'rtc-close') {
+      if (forwardPlan.forwardToHost) {
+        sendHostEnvelope(host.socket, {
+          type: 'relay-signal',
+          peerId: client.peerId,
+          message,
+        });
+      }
+      if (forwardPlan.closePeerAfterForward) {
         closeClientPeer(client.peerId, 'client explicit rtc close');
       }
     } catch (error) {
@@ -1310,14 +1311,29 @@ function registerDeviceStream(ws: WebSocket, request: IncomingMessage, url: URL)
     payload: { directory: store.getAccountDirectory(user.id) },
   });
 
+  const sendDeviceSnapshots = () => {
+    sendDeviceEnvelope(ws, { type: 'devices-snapshot', payload: { devices: store.listDevices(user.id) } });
+    sendDeviceEnvelope(ws, { type: 'directory-snapshot', payload: { directory: store.getAccountDirectory(user.id) } });
+  };
+
+  const evaluateDeviceFrame = (
+    frameType: DevicePresenceInputEnvelope['type'],
+    payloadDeviceId = '',
+  ) => RELAY_DEVICE_STREAM_FRAME_POLICY_CHIPS.run(RELAY_DEVICE_STREAM_FRAME_POLICY_TABLE, {
+    frameType,
+    connectionDeviceId: connection.deviceId,
+    payloadDeviceId,
+  });
+
   const RELAY_DEVICE_WS_FRAME_TABLE: readonly FrameDispatchRow<DevicePresenceInputEnvelope, undefined, void>[] = [
     {
       on: 'devices-request',
       handle: (message) => {
-        if (connection.deviceId) {
+        const decision = evaluateDeviceFrame('devices-request');
+        if (decision.action === 'update-presence-and-broadcast') {
           store.setClientConnected({
             userId: user.id,
-            deviceId: connection.deviceId,
+            deviceId: decision.effectiveDeviceId,
             deviceName: asString(message.payload?.deviceName) || connection.deviceName,
             platform: asString(message.payload?.platform) || connection.platform,
             appVersion: asString(message.payload?.appVersion) || connection.appVersion,
@@ -1326,18 +1342,19 @@ function registerDeviceStream(ws: WebSocket, request: IncomingMessage, url: URL)
           broadcastDevices(user.id);
           return;
         }
-        sendDeviceEnvelope(ws, { type: 'devices-snapshot', payload: { devices: store.listDevices(user.id) } });
-        sendDeviceEnvelope(ws, { type: 'directory-snapshot', payload: { directory: store.getAccountDirectory(user.id) } });
+        sendDeviceSnapshots();
       },
     },
     {
       on: 'device-meta',
       handle: (message) => {
-        const nextDeviceId = asString(message.payload?.deviceId) || connection.deviceId;
-        if (!nextDeviceId) throw new Error('deviceId is required for device-meta');
-        if (!connection.deviceId) {
-          connection.deviceId = nextDeviceId;
-          addLivePresence(liveClientDevices, connection.id, user.id, nextDeviceId);
+        const decision = evaluateDeviceFrame('device-meta', asString(message.payload?.deviceId));
+        if (decision.action === 'reject-missing-device-id') {
+          throw new Error('deviceId is required for device-meta');
+        }
+        if (decision.shouldBindConnectionDeviceId) {
+          connection.deviceId = decision.effectiveDeviceId;
+          addLivePresence(liveClientDevices, connection.id, user.id, decision.effectiveDeviceId);
         }
         connection.deviceName = asString(message.payload?.deviceName) || connection.deviceName;
         connection.platform = asString(message.payload?.platform) || connection.platform;
@@ -1352,6 +1369,7 @@ function registerDeviceStream(ws: WebSocket, request: IncomingMessage, url: URL)
     {
       on: 'control-ping',
       handle: (message) => {
+        evaluateDeviceFrame('control-ping');
         sendDeviceEnvelope(ws, {
           type: 'control-pong',
           payload: {
@@ -1366,8 +1384,9 @@ function registerDeviceStream(ws: WebSocket, request: IncomingMessage, url: URL)
       handle: (message) => {
         const payloadDeviceId = asString(message.payload?.deviceId);
         const relayDeviceId = connection.deviceId;
-        if (!relayDeviceId) throw new Error('deviceId is required for client-debug-log');
-        if (payloadDeviceId && payloadDeviceId !== relayDeviceId) throw new Error('deviceId mismatch for client-debug-log');
+        const decision = evaluateDeviceFrame('client-debug-log', payloadDeviceId);
+        if (decision.errorKind === 'missing-device-id') throw new Error('deviceId is required for client-debug-log');
+        if (decision.errorKind === 'device-id-mismatch') throw new Error('deviceId mismatch for client-debug-log');
         clientDebugStore.appendLogs(user.id, relayDeviceId, Array.isArray(message.payload?.entries) ? message.payload.entries : []);
       },
     },
@@ -1376,8 +1395,9 @@ function registerDeviceStream(ws: WebSocket, request: IncomingMessage, url: URL)
       handle: (message) => {
         const payloadDeviceId = asString(message.payload?.deviceId);
         const relayDeviceId = connection.deviceId;
-        if (!relayDeviceId) throw new Error('deviceId is required for client-debug-snapshot');
-        if (payloadDeviceId && payloadDeviceId !== relayDeviceId) throw new Error('deviceId mismatch for client-debug-snapshot');
+        const decision = evaluateDeviceFrame('client-debug-snapshot', payloadDeviceId);
+        if (decision.errorKind === 'missing-device-id') throw new Error('deviceId is required for client-debug-snapshot');
+        if (decision.errorKind === 'device-id-mismatch') throw new Error('deviceId mismatch for client-debug-snapshot');
         clientDebugStore.setSnapshot(user.id, relayDeviceId, {
           requestId: asString(message.payload?.requestId),
           reason: asString(message.payload?.reason),

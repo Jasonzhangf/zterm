@@ -24,14 +24,22 @@ import {
   type RelayTmuxSessionSnapshot,
 } from '@zterm/shared/relay-directory';
 import {
+  RELAY_ACCOUNT_AUTH_CHIPS,
+  RELAY_ACCOUNT_AUTH_TABLE,
   RELAY_CHALLENGE_CONSUME_CHIPS,
   RELAY_CHALLENGE_VERIFICATION_TABLE,
+  RELAY_DAEMON_DIRECTORY_PROJECTION_CHIPS,
+  RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE,
   RELAY_MACHINE_ACCESS_GATE_CHIPS,
   RELAY_MACHINE_ACCESS_GATE_TABLE,
   RELAY_MACHINE_ENROLL_DECISION_CHIPS,
   RELAY_MACHINE_ENROLL_TABLE,
   RELAY_OFFLINE_DEVICE_CLEANUP_CHIPS,
   RELAY_OFFLINE_DEVICE_CLEANUP_TABLE,
+  RELAY_TOKEN_LIFECYCLE_CHIPS,
+  RELAY_TOKEN_LIFECYCLE_TABLE,
+  RELAY_TOKEN_RETENTION_CHIPS,
+  RELAY_TOKEN_RETENTION_TABLE,
 } from './relay-store-chips';
 
 export interface TraversalRelayUserRecord {
@@ -306,9 +314,27 @@ function toDeviceSnapshot(record: TraversalRelayDeviceRecord): TraversalRelayDev
   };
 }
 
+function assertMachineOutcome(outcome: {
+  readonly errorStatus: number | null;
+  readonly errorCode: string | null;
+  readonly errorMessage: string | null;
+}): void {
+  if (outcome.errorStatus !== null && outcome.errorCode && outcome.errorMessage) {
+    throw new MachineIdentityError(outcome.errorStatus, outcome.errorCode, outcome.errorMessage);
+  }
+}
+
 function toDirectoryDevice(record: TraversalRelayDeviceRecord): RelayDirectoryDevice {
   const daemonConnected = record.daemonConnected;
-  const daemon: RelayDirectoryDaemon | null = record.daemonHostId
+  const projection = RELAY_DAEMON_DIRECTORY_PROJECTION_CHIPS.run(
+    RELAY_DAEMON_DIRECTORY_PROJECTION_TABLE,
+    {
+      daemonHostId: record.daemonHostId,
+      daemonConnected,
+      appCount: record.daemonApps?.length ?? 0,
+    },
+  );
+  const daemon: RelayDirectoryDaemon | null = projection.mode !== 'no-daemon'
     ? {
         hostId: record.daemonHostId,
         version: record.daemonVersion,
@@ -316,9 +342,13 @@ function toDirectoryDevice(record: TraversalRelayDeviceRecord): RelayDirectoryDe
           connected: daemonConnected,
           lastSeenAt: record.daemonLastSeenAt,
         },
-        endpoints: daemonConnected ? record.daemonEndpoints.map((endpoint) => ({ ...endpoint })) : [],
-        sessions: daemonConnected ? record.daemonSessions.map((session) => ({ ...session })) : [],
-        ...(daemonConnected && record.daemonApps && record.daemonApps.length > 0
+        endpoints: projection.includeEndpoints
+          ? record.daemonEndpoints.map((endpoint) => ({ ...endpoint }))
+          : [],
+        sessions: projection.includeSessions
+          ? record.daemonSessions.map((session) => ({ ...session }))
+          : [],
+        ...(projection.includeApps && record.daemonApps
           ? { apps: record.daemonApps.map((app) => ({ ...app, capabilities: [...app.capabilities] })) }
           : {}),
         lastPublishedAt: record.daemonDirectoryPublishedAt || record.daemonLastSeenAt,
@@ -367,7 +397,14 @@ function pruneTokensPerUser(
   }
   const kept = new Set<TraversalRelayTokenRecord>();
   for (const list of byUser.values()) {
-    if (list.length <= maxPerUser) {
+    const retention = RELAY_TOKEN_RETENTION_CHIPS.run(RELAY_TOKEN_RETENTION_TABLE, {
+      bucketLength: list.length,
+      maxPerUser,
+    });
+    if (retention.action === 'drop-invalid-bucket') {
+      continue;
+    }
+    if (retention.action === 'keep-all-tokens') {
       for (const item of list) {
         kept.add(item);
       }
@@ -378,7 +415,7 @@ function pruneTokensPerUser(
       const rightTime = right.lastUsedAt || right.createdAt || '';
       return leftTime.localeCompare(rightTime);
     });
-    for (const item of sorted.slice(-maxPerUser)) {
+    for (const item of sorted.slice(-retention.retainCount)) {
       kept.add(item);
     }
   }
@@ -509,9 +546,7 @@ export class TraversalRelayStore {
     if (outcome.deleteStoredChallenge) {
       challenges.delete(key);
     }
-    if (outcome.errorStatus !== null && outcome.errorCode && outcome.errorMessage) {
-      throw new MachineIdentityError(outcome.errorStatus, outcome.errorCode, outcome.errorMessage);
-    }
+    assertMachineOutcome(outcome);
     return challenge!;
   }
 
@@ -572,14 +607,15 @@ export class TraversalRelayStore {
 
   public register(username: string, password: string) {
     const normalizedUsername = normalizeUsername(username);
-    if (!normalizedUsername) {
-      throw new Error('username is required');
-    }
-    if (!password.trim()) {
-      throw new Error('password is required');
-    }
-    if (this.data.users.some((user) => user.username === normalizedUsername)) {
-      throw new Error('username already exists');
+    const auth = RELAY_ACCOUNT_AUTH_CHIPS.run(RELAY_ACCOUNT_AUTH_TABLE, {
+      operation: 'register',
+      username: normalizedUsername,
+      password,
+      usernameExists: this.data.users.some((user) => user.username === normalizedUsername),
+      passwordMatches: false,
+    });
+    if (auth.errorMessage) {
+      throw new Error(auth.errorMessage);
     }
     const salt = randomHex(16);
     const now = stableNow();
@@ -599,13 +635,22 @@ export class TraversalRelayStore {
   public login(username: string, password: string) {
     const normalizedUsername = normalizeUsername(username);
     const user = this.data.users.find((entry) => entry.username === normalizedUsername);
-    if (!user) {
-      throw new Error('invalid username or password');
-    }
-    const expected = Buffer.from(user.passwordHash, 'hex');
-    const actual = Buffer.from(hashPassword(password, user.passwordSalt), 'hex');
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-      throw new Error('invalid username or password');
+    const passwordMatches = user
+      ? (() => {
+          const expected = Buffer.from(user.passwordHash, 'hex');
+          const actual = Buffer.from(hashPassword(password, user.passwordSalt), 'hex');
+          return expected.length === actual.length && timingSafeEqual(expected, actual);
+        })()
+      : false;
+    const auth = RELAY_ACCOUNT_AUTH_CHIPS.run(RELAY_ACCOUNT_AUTH_TABLE, {
+      operation: 'login',
+      username: normalizedUsername,
+      password,
+      usernameExists: Boolean(user),
+      passwordMatches,
+    });
+    if (auth.errorMessage || !user) {
+      throw new Error(auth.errorMessage ?? 'invalid username or password');
     }
     const now = stableNow();
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
@@ -634,18 +679,23 @@ export class TraversalRelayStore {
 
   public refreshToken(refreshToken: string) {
     const normalized = refreshToken.trim();
-    if (!normalized) {
-      throw new Error('refreshToken is required');
-    }
-    const existing = this.data.tokens.find(
-      (entry) => !entry.revokedAt && (entry.refreshToken === normalized || entry.token === normalized),
-    );
-    if (!existing) {
-      throw new Error('invalid refresh token');
-    }
-    const user = this.data.users.find((entry) => entry.id === existing.userId);
-    if (!user) {
-      throw new Error('invalid refresh token');
+    const existing = normalized
+      ? this.data.tokens.find(
+          (entry) => !entry.revokedAt && (entry.refreshToken === normalized || entry.token === normalized),
+        )
+      : undefined;
+    const user = existing
+      ? this.data.users.find((entry) => entry.id === existing.userId)
+      : undefined;
+    const lifecycle = RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
+      operation: 'refresh',
+      rawToken: normalized,
+      tokenExists: Boolean(existing),
+      isRevoked: Boolean(existing?.revokedAt),
+      userExists: Boolean(user),
+    });
+    if (lifecycle.errorMessage || !existing || !user) {
+      throw new Error(lifecycle.errorMessage ?? 'invalid refresh token');
     }
     const now = stableNow();
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
@@ -671,18 +721,27 @@ export class TraversalRelayStore {
           expiresAt,
           user: toPublicUser(user),
         },
-        commit: true,
+        commit: lifecycle.commitMutation,
       };
     });
   }
 
   public authenticate(token: string) {
-    const record = this.data.tokens.find((entry) => entry.token === token.trim());
-    if (!record || record.revokedAt) {
-      return null;
-    }
-    const user = this.data.users.find((entry) => entry.id === record.userId);
-    if (!user) {
+    const normalized = token.trim();
+    const record = normalized
+      ? this.data.tokens.find((entry) => entry.token === normalized)
+      : undefined;
+    const user = record
+      ? this.data.users.find((entry) => entry.id === record.userId)
+      : undefined;
+    const lifecycle = RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
+      operation: 'authenticate',
+      rawToken: normalized,
+      tokenExists: Boolean(record),
+      isRevoked: Boolean(record?.revokedAt),
+      userExists: Boolean(user),
+    });
+    if (!lifecycle.commitMutation || !record || !user) {
       return null;
     }
     const lastUsedAt = stableNow();
@@ -698,13 +757,19 @@ export class TraversalRelayStore {
 
   public revokeToken(token: string) {
     const normalizedToken = token.trim();
-    if (!normalizedToken) {
-      return false;
-    }
     const now = stableNow();
     return this.commitCandidate((candidate) => {
-      const record = candidate.tokens.find((entry) => entry.token === normalizedToken);
-      if (!record || record.revokedAt) {
+      const record = normalizedToken
+        ? candidate.tokens.find((entry) => entry.token === normalizedToken)
+        : undefined;
+      const lifecycle = RELAY_TOKEN_LIFECYCLE_CHIPS.run(RELAY_TOKEN_LIFECYCLE_TABLE, {
+        operation: 'revoke',
+        rawToken: normalizedToken,
+        tokenExists: Boolean(record),
+        isRevoked: Boolean(record?.revokedAt),
+        userExists: false,
+      });
+      if (!lifecycle.commitMutation || !record) {
         return { result: false, commit: false };
       }
       record.revokedAt = now;
@@ -1007,17 +1072,7 @@ export class TraversalRelayStore {
         existingByProof,
         hasExistingAccountDeviceBinding: Boolean(existingDevice),
       });
-      if (
-        enrollOutcome.errorStatus !== null
-        && enrollOutcome.errorCode
-        && enrollOutcome.errorMessage
-      ) {
-        throw new MachineIdentityError(
-          enrollOutcome.errorStatus,
-          enrollOutcome.errorCode,
-          enrollOutcome.errorMessage,
-        );
-      }
+      assertMachineOutcome(enrollOutcome);
       if (
         enrollOutcome.disposition === 'reuse-existing-machine-idempotent'
         && existingByProof
@@ -1047,17 +1102,7 @@ export class TraversalRelayStore {
       callerUserId: userId,
       machine,
     });
-    if (
-      gateOutcome.errorStatus !== null
-      && gateOutcome.errorCode
-      && gateOutcome.errorMessage
-    ) {
-      throw new MachineIdentityError(
-        gateOutcome.errorStatus,
-        gateOutcome.errorCode,
-        gateOutcome.errorMessage,
-      );
-    }
+    assertMachineOutcome(gateOutcome);
     const verifiedMachine = machine!;
     this.pruneExpiredChallenges(this.possessionChallenges);
     const requestId = randomHex(16);
@@ -1097,17 +1142,7 @@ export class TraversalRelayStore {
       machine,
       providedTokenHash: hashDeviceToken(options.deviceToken),
     });
-    if (
-      gateOutcome.errorStatus !== null
-      && gateOutcome.errorCode
-      && gateOutcome.errorMessage
-    ) {
-      throw new MachineIdentityError(
-        gateOutcome.errorStatus,
-        gateOutcome.errorCode,
-        gateOutcome.errorMessage,
-      );
-    }
+    assertMachineOutcome(gateOutcome);
     return toMachineSnapshot(machine!);
   }
 
@@ -1121,17 +1156,7 @@ export class TraversalRelayStore {
         callerUserId: userId,
         machine,
       });
-      if (
-        gateOutcome.errorStatus !== null
-        && gateOutcome.errorCode
-        && gateOutcome.errorMessage
-      ) {
-        throw new MachineIdentityError(
-          gateOutcome.errorStatus,
-          gateOutcome.errorCode,
-          gateOutcome.errorMessage,
-        );
-      }
+      assertMachineOutcome(gateOutcome);
       const verifiedMachine = machine!;
       if (gateOutcome.disposition === 'noop-already-revoked') {
         return { result: toMachineSnapshot(verifiedMachine), commit: false };
