@@ -70,7 +70,7 @@ function locked(state: 'IDLE' | 'CLEANUP_PENDING' | 'OCCUPIED'): RemoteWindowOve
 afterEach(() => { cleanup(); vi.useRealTimers(); localStorage.clear(); });
 describe('remote window start admission', () => {
   it.each([
-    ['auto', null, 16_500_000, 30, 'good'],
+    ['auto', null, 33_000_000, 60, 'good'],
     ['auto', { downlinkMbps: 1 }, 1_000_000, 15, 'good'],
     ['auto', { downlinkMbps: 3 }, 2_500_000, 30, 'smooth'],
     ['weak-net-stable', { downlinkMbps: 30 }, 2_500_000, 15, 'good'],

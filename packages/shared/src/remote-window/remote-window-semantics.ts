@@ -56,7 +56,7 @@ export const REMOTE_WINDOW_QUALITY_PRESETS: Record<
 > = {
   balanced: {
     label: '均衡',
-    targetFps: 30,
+    targetFps: 60,
     minBitrateBps: 5_000_000,
     maxBitrateBps: 16_000_000,
     maxCaptureWidth: 3840,
@@ -66,7 +66,7 @@ export const REMOTE_WINDOW_QUALITY_PRESETS: Record<
   },
   sharp: {
     label: '原画',
-    targetFps: 30,
+    targetFps: 60,
     minBitrateBps: 8_000_000,
     maxBitrateBps: 22_000_000,
     maxCaptureWidth: 3840,
@@ -76,7 +76,7 @@ export const REMOTE_WINDOW_QUALITY_PRESETS: Record<
   },
   smooth: {
     label: '流畅',
-    targetFps: 30,
+    targetFps: 60,
     minBitrateBps: 1_200_000,
     maxBitrateBps: 4_000_000,
     maxCaptureWidth: 1920,
@@ -99,7 +99,7 @@ interface PixelBudgetPresetSpec {
 const PIXEL_BUDGET_PRESET_TABLE: Readonly<Record<RemoteWindowQualityPreset, PixelBudgetPresetSpec>> = {
   sharp: { ratio: 1.0, floorBps: 4_000_000, maxBps30: 30_000_000, maxBpsHighFps: 80_000_000 },
   balanced: { ratio: 0.75, floorBps: 3_000_000, maxBps30: 20_000_000, maxBpsHighFps: 35_000_000 },
-  smooth: { ratio: 0.22, floorBps: 1_200_000, maxBps30: 4_000_000, maxBpsHighFps: 6_000_000 },
+  smooth: { ratio: 0.22, floorBps: 1_200_000, maxBps30: 4_000_000, maxBpsHighFps: 12_000_000 },
 };
 
 export function workspaceWindowPixelSize(target: RemoteWindowStreamTargetManifest): RemoteWindowSurfaceSize {
@@ -128,7 +128,7 @@ export function computePixelBudgetBitrateBps(
 ): number {
   const safeFps = Math.max(5, Math.min(144, Number.isFinite(fps) ? fps : 30));
   const spec = PIXEL_BUDGET_PRESET_TABLE[preset] ?? PIXEL_BUDGET_PRESET_TABLE.balanced;
-  const maxBps = safeFps > 60 ? spec.maxBpsHighFps : spec.maxBps30;
+  const maxBps = safeFps > 30 ? spec.maxBpsHighFps : spec.maxBps30;
   const pixelRateRatio = (pixels / REMOTE_WINDOW_REF_4K_PIXELS) * (safeFps / 30);
   const scaled = Math.round(REMOTE_WINDOW_REF_4K30_SHARP_BPS * spec.ratio * pixelRateRatio);
   return Math.max(spec.floorBps, Math.min(maxBps, scaled));
@@ -712,7 +712,7 @@ export function resolveRemoteWindowVideoProfile(
   const width = resolvedSize.width;
   const height = resolvedSize.height;
   const gamePolicy = gameMode ? resolveGameModePolicy(true, 'lan') : null;
-  const maxFpsCap = gamePolicy ? gamePolicy.maxFpsCap : 60;
+  const maxFpsCap = gamePolicy ? gamePolicy.maxFpsCap : resolveGameModePolicy(false).maxFpsCap;
   const maxFrameRateFps = Number.isFinite(options?.maxFrameRateFps) && (options?.maxFrameRateFps ?? 0) >= 1
     ? Math.min(maxFpsCap, Math.round(options!.maxFrameRateFps!))
     : (gamePolicy ? gamePolicy.defaultFps : cfg.targetFps);
@@ -730,7 +730,7 @@ export function resolveRemoteWindowVideoProfile(
       : surfaceSize.height > 0
         ? Math.min(2160, Math.round(surfaceSize.height * dpr))
         : height;
-  const maxBpsCap = gamePolicy ? gamePolicy.maxBitrateCapBps : (maxFrameRateFps > 60 ? 80_000_000 : 30_000_000);
+  const maxBpsCap = gamePolicy ? gamePolicy.maxBitrateCapBps : (maxFrameRateFps > 30 ? 80_000_000 : 30_000_000);
   const maxBitrateBps = Number.isFinite(options?.maxBitrateBps) && (options?.maxBitrateBps ?? 0) >= 500_000
     ? Math.min(maxBpsCap, Math.round(options!.maxBitrateBps!))
     : computeResolutionScaledBitrateBps(preset, bitrateRefW, bitrateRefH, maxFrameRateFps);

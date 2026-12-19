@@ -863,12 +863,12 @@ export function readRemoteWindowMaxFrameRateStored(
   storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): RemoteWindowQualityMaxFrameRate {
   if (!storage) {
-    return 30;
+    return 60;
   }
   const parsed = Number(storage.getItem(REMOTE_WINDOW_QUALITY_MAX_FRAME_RATE_STORAGE_KEY));
   return (REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS as readonly number[]).includes(parsed)
     ? (parsed as RemoteWindowQualityMaxFrameRate)
-    : 30;
+    : 60;
 }
 
 function writeRemoteWindowMaxFrameRateStored(

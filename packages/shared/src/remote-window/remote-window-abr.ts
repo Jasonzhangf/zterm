@@ -19,7 +19,7 @@ import {
   type AbrLossDiagnosisTemplate,
 } from './remote-window-abr-chips';
 
-export const REMOTE_WINDOW_ABR_FPS_LADDER = [10, 15, 18, 24, 30, 60] as const;
+export const REMOTE_WINDOW_ABR_FPS_LADDER = [10, 15, 18, 24, 30, 45, 60, 75, 90, 120, 144] as const;
 export const GAME_MODE_ABR_FPS_LADDER = [10, 15, 18, 24, 30, 45, 60, 75, 90, 120, 144] as const;
 export const REMOTE_WINDOW_ABR_GOP_LADDER = [6, 10, 15, 20] as const;
 export const REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS = 3_000_000;
@@ -876,12 +876,12 @@ export interface AbrAdaptiveCeilingPolicyRow {
 
 // @table:decisions object=RemoteWindowAbrAdaptiveCeilingPolicy module=remote_window_abr
 export const ABR_ADAPTIVE_CEILING_POLICY_RULES: readonly AbrAdaptiveCeilingPolicyRow[] = Object.freeze([
-  { pathKind: 'lan', highRes4k: true, gameMode: null, maxCeilingBitrateBps: 80_000_000, maxCeilingFps: 60, op: 'lan_4k_ceiling' },
+  { pathKind: 'lan', highRes4k: true, gameMode: null, maxCeilingBitrateBps: 80_000_000, maxCeilingFps: 90, op: 'lan_4k_ceiling' },
   { pathKind: 'lan', highRes4k: false, gameMode: true, maxCeilingBitrateBps: 80_000_000, maxCeilingFps: 144, op: 'lan_game_ceiling' },
   { pathKind: 'lan', highRes4k: false, gameMode: false, maxCeilingBitrateBps: 80_000_000, maxCeilingFps: 120, op: 'lan_standard_ceiling' },
-  { pathKind: 'p2p', highRes4k: null, gameMode: null, maxCeilingBitrateBps: 35_000_000, maxCeilingFps: 60, op: 'p2p_ceiling' },
-  { pathKind: 'unknown', highRes4k: null, gameMode: null, maxCeilingBitrateBps: 35_000_000, maxCeilingFps: 60, op: 'unknown_ceiling' },
-  { pathKind: 'relay', highRes4k: null, gameMode: null, maxCeilingBitrateBps: 8_000_000, maxCeilingFps: 30, op: 'relay_ceiling' },
+  { pathKind: 'p2p', highRes4k: null, gameMode: null, maxCeilingBitrateBps: 35_000_000, maxCeilingFps: 90, op: 'p2p_ceiling' },
+  { pathKind: 'unknown', highRes4k: null, gameMode: null, maxCeilingBitrateBps: 35_000_000, maxCeilingFps: 90, op: 'unknown_ceiling' },
+  { pathKind: 'relay', highRes4k: null, gameMode: null, maxCeilingBitrateBps: 12_000_000, maxCeilingFps: 60, op: 'relay_ceiling' },
 ]);
 
 export function resolveAdaptiveAbrCeilingPolicy(

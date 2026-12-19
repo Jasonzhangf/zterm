@@ -604,7 +604,9 @@ export function MacRemoteRightUtilityRail({
               const next = !gameMode;
               onUpdateVideoOptions({
                 gameMode: next,
-                maxFrameRateFps: next ? 144 : 30,
+                maxFrameRateFps: next
+                  ? 144
+                  : REMOTE_WINDOW_QUALITY_PRESETS[qualityPreset].targetFps as MacRemoteWindowFpsOption,
               });
             }}
             style={{
@@ -1192,7 +1194,9 @@ export function MacRemoteRightUtilityRail({
               const next = !gameMode;
               onUpdateVideoOptions({
                 gameMode: next,
-                maxFrameRateFps: next ? 144 : 30,
+                maxFrameRateFps: next
+                  ? 144
+                  : REMOTE_WINDOW_QUALITY_PRESETS[qualityPreset].targetFps as MacRemoteWindowFpsOption,
               });
             }}
             style={{

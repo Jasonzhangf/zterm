@@ -2400,7 +2400,7 @@ impl CaptureVtSession {
             .lock()
             .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor))
             .unwrap_or((8_000_000, 30, 4, true));
-        let clamped = target_bitrate_bps.clamp(400_000, ceiling_bps);
+        let clamped = target_bitrate_bps.clamp(400_000, ceiling_bps.max(target_bitrate_bps).min(80_000_000));
         if clamped.abs_diff(cur_bps) * 100 >= cur_bps.max(1) * 35 {
             self.apply_runtime_encoding(clamped, fps, kf, shows_cursor, None);
         }
@@ -2417,8 +2417,8 @@ impl CaptureVtSession {
             .lock()
             .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor))
             .unwrap_or((8_000_000, 30, 4, true));
-        let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(400_000));
-        let clamped_fps = target_fps.clamp(10, ceiling_fps.clamp(10, 144));
+        let clamped_bps = target_bitrate_bps.clamp(400_000, ceiling_bps.max(target_bitrate_bps).min(80_000_000));
+        let clamped_fps = target_fps.clamp(10, ceiling_fps.max(target_fps).min(144));
         let significant_bps = clamped_bps.abs_diff(cur_bps) * 100 >= cur_bps.max(1) * 35;
         let significant_fps = clamped_fps.abs_diff(cur_fps) * 100 >= cur_fps.max(1) * 35;
         if significant_bps || significant_fps {

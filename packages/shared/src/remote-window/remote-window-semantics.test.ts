@@ -111,20 +111,29 @@ describe('remote-window-semantics', () => {
 
   it('resolves video profile from quality preset, DPR, and surface size', () => {
     const balanced = resolveRemoteWindowVideoProfile('balanced', { width: 1440, height: 900 }, { devicePixelRatio: 2 });
-    expect(balanced.maxFrameRateFps).toBe(30);
+    expect(balanced.maxFrameRateFps).toBe(60);
     expect(balanced.maxCaptureWidth).toBe(3840);
     expect(balanced.maxCaptureHeight).toBe(2160);
-    // Balanced uses 75% of the 22 Mbps 4K/30 reference, scaled to 2880×1800.
-    expect(balanced.maxBitrateBps).toBe(10_312_500);
+    // Balanced uses 75% of the 22 Mbps 4K/30 reference, scaled to 2880×1800@60.
+    expect(balanced.maxBitrateBps).toBe(20_625_000);
 
     const sharp = resolveRemoteWindowVideoProfile('sharp', { width: 1920, height: 1080 }, { devicePixelRatio: 2 });
-    expect(sharp.maxBitrateBps).toBe(22_000_000);
+    expect(sharp.maxFrameRateFps).toBe(60);
+    expect(sharp.maxBitrateBps).toBe(44_000_000);
     expect(sharp.preference).toBe('quality');
 
+    // Non-game mode preserves explicit high refresh rates up to 144fps.
+    const nonGame120 = resolveRemoteWindowVideoProfile('balanced', { width: 1920, height: 1080 }, {
+      devicePixelRatio: 1,
+      maxFrameRateFps: 120,
+    });
+    expect(nonGame120.maxFrameRateFps).toBe(120);
+
     const smooth = resolveRemoteWindowVideoProfile('smooth', { width: 1920, height: 1080 }, { devicePixelRatio: 2 });
+    expect(smooth.maxFrameRateFps).toBe(60);
     expect(smooth.maxCaptureWidth).toBeLessThanOrEqual(1920);
     expect(smooth.maxCaptureHeight).toBeLessThanOrEqual(1080);
-    expect(smooth.maxBitrateBps).toBeLessThanOrEqual(4_000_000);
+    expect(smooth.maxBitrateBps).toBeLessThanOrEqual(12_000_000);
     expect(smooth.preference).toBe('smooth');
 
     const explicit4kOnSmooth = resolveRemoteWindowVideoProfile('smooth', { width: 1920, height: 1080 }, {
