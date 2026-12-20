@@ -471,8 +471,9 @@ export function MacSettingsMenu({
                         />
                       ) : (
                         <>
-                          <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {profile.name} {profile.isDefault ? '★' : ''}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <span>{profile.name}</span>
+                            {profile.isDefault ? <MinimalIcon name="star-filled" size={12} style={{ color: '#fbbf24' }} /> : null}
                           </div>
                           <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
                             {profile.appTabs.length} 个标签页 · {resolveSyncStatusLabel(syncMeta.status)}

@@ -1,4 +1,5 @@
 import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
+import type { MinimalIconName } from '@zterm/shared/ui/minimal-icons';
 
 export const PC_VIEWS = ['shortcuts', 'main', 'fn'] as const;
 export type PcKeyboardView = (typeof PC_VIEWS)[number];
@@ -7,51 +8,200 @@ export type PcKeyboardView = (typeof PC_VIEWS)[number];
 export const PC_MODIFIER_LABEL_UI_TABLE = {
   ctrl: { mac: 'Ctrl', win: 'Ctrl' },
   shift: { mac: 'Shift', win: 'Shift' },
-  alt: { mac: 'Alt', win: 'Alt' },
+  alt: { mac: 'Opt', win: 'Alt' },
   meta: { mac: '⌘', win: 'Win' },
 } as const;
 
 export const resolvePcModifierLabel = (mod: keyof typeof PC_MODIFIER_LABEL_UI_TABLE, isMacHost: boolean): string =>
   isMacHost ? PC_MODIFIER_LABEL_UI_TABLE[mod].mac : PC_MODIFIER_LABEL_UI_TABLE[mod].win;
 
+export type PcKeyboardOverlayEvent =
+  | 'open-pc-keyboard'
+  | 'close-pc-keyboard'
+  | 'switch-to-text-input'
+  | 'open-tools-or-other-corner';
+
+export interface PcKeyboardOverlayTransitionRow {
+  readonly event: PcKeyboardOverlayEvent;
+  readonly pcKeyboardOpen: boolean;
+  readonly closeCorner: boolean;
+  readonly openInputCorner: boolean;
+  readonly collapseInputDock: boolean;
+  readonly hideSystemIme: boolean;
+}
+
+// @table:decisions module=RemoteWindowBottomDocks object=PcVirtualKeyboard
+export const PC_KEYBOARD_OVERLAY_MUTUAL_EXCLUSION_TABLE: readonly PcKeyboardOverlayTransitionRow[] = Object.freeze([
+  { event: 'open-pc-keyboard', pcKeyboardOpen: true, closeCorner: true, openInputCorner: false, collapseInputDock: true, hideSystemIme: true },
+  { event: 'close-pc-keyboard', pcKeyboardOpen: false, closeCorner: false, openInputCorner: false, collapseInputDock: false, hideSystemIme: false },
+  { event: 'switch-to-text-input', pcKeyboardOpen: false, closeCorner: false, openInputCorner: true, collapseInputDock: false, hideSystemIme: false },
+  { event: 'open-tools-or-other-corner', pcKeyboardOpen: false, closeCorner: false, openInputCorner: false, collapseInputDock: false, hideSystemIme: false },
+]);
+
+export const decideRemoteWindowPcKeyboardTransition = (
+  event: PcKeyboardOverlayEvent,
+  table: readonly PcKeyboardOverlayTransitionRow[] = PC_KEYBOARD_OVERLAY_MUTUAL_EXCLUSION_TABLE,
+): PcKeyboardOverlayTransitionRow => l0TableDecide(table, { event });
+
+export interface PcKeyboardKeySpec {
+  readonly label: string;
+  readonly shiftLabel?: string;
+  readonly key: string;
+  readonly code: string;
+  readonly weight?: number;
+  readonly iconName?: MinimalIconName;
+  readonly ariaLabel?: string;
+  readonly showLabelWithIcon?: boolean;
+  readonly isLetter?: boolean;
+}
+
 export const PC_KEYBOARD_LAYOUT_TABLE = {
-  symbolRow: [
-    ['-', '-', 'Minus'], ['=', '=', 'Equal'], ['[', '[', 'BracketLeft'], [']', ']', 'BracketRight'], ['\\', '\\', 'Backslash'],
-    [';', ';', 'Semicolon'], ["'", "'", 'Quote'], [',', ',', 'Comma'], ['.', '.', 'Period'], ['/', '/', 'Slash'],
-  ] as ReadonlyArray<readonly [string, string, string]>,
-  digitRow: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'] as const,
-  qRow: ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'] as const,
-  aRow: ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'] as const,
-  zRow: ['Z', 'X', 'C', 'V', 'B', 'N', 'M'] as const,
+  mainTopRow: [
+    { label: '`', shiftLabel: '~', key: '`', code: 'Backquote', weight: 1 },
+    { label: '1', shiftLabel: '!', key: '1', code: 'Digit1', weight: 1 },
+    { label: '2', shiftLabel: '@', key: '2', code: 'Digit2', weight: 1 },
+    { label: '3', shiftLabel: '#', key: '3', code: 'Digit3', weight: 1 },
+    { label: '4', shiftLabel: '$', key: '4', code: 'Digit4', weight: 1 },
+    { label: '5', shiftLabel: '%', key: '5', code: 'Digit5', weight: 1 },
+    { label: '6', shiftLabel: '^', key: '6', code: 'Digit6', weight: 1 },
+    { label: '7', shiftLabel: '&', key: '7', code: 'Digit7', weight: 1 },
+    { label: '8', shiftLabel: '*', key: '8', code: 'Digit8', weight: 1 },
+    { label: '9', shiftLabel: '(', key: '9', code: 'Digit9', weight: 1 },
+    { label: '0', shiftLabel: ')', key: '0', code: 'Digit0', weight: 1 },
+    { label: '-', shiftLabel: '_', key: '-', code: 'Minus', weight: 1 },
+    { label: '=', shiftLabel: '+', key: '=', code: 'Equal', weight: 1 },
+  ] as readonly PcKeyboardKeySpec[],
+  mainQRow: [
+    { label: 'Q', key: 'q', code: 'KeyQ', weight: 1, isLetter: true },
+    { label: 'W', key: 'w', code: 'KeyW', weight: 1, isLetter: true },
+    { label: 'E', key: 'e', code: 'KeyE', weight: 1, isLetter: true },
+    { label: 'R', key: 'r', code: 'KeyR', weight: 1, isLetter: true },
+    { label: 'T', key: 't', code: 'KeyT', weight: 1, isLetter: true },
+    { label: 'Y', key: 'y', code: 'KeyY', weight: 1, isLetter: true },
+    { label: 'U', key: 'u', code: 'KeyU', weight: 1, isLetter: true },
+    { label: 'I', key: 'i', code: 'KeyI', weight: 1, isLetter: true },
+    { label: 'O', key: 'o', code: 'KeyO', weight: 1, isLetter: true },
+    { label: 'P', key: 'p', code: 'KeyP', weight: 1, isLetter: true },
+    { label: '[', shiftLabel: '{', key: '[', code: 'BracketLeft', weight: 1 },
+    { label: ']', shiftLabel: '}', key: ']', code: 'BracketRight', weight: 1 },
+  ] as readonly PcKeyboardKeySpec[],
+  mainARow: [
+    { label: 'A', key: 'a', code: 'KeyA', weight: 1, isLetter: true },
+    { label: 'S', key: 's', code: 'KeyS', weight: 1, isLetter: true },
+    { label: 'D', key: 'd', code: 'KeyD', weight: 1, isLetter: true },
+    { label: 'F', key: 'f', code: 'KeyF', weight: 1, isLetter: true },
+    { label: 'G', key: 'g', code: 'KeyG', weight: 1, isLetter: true },
+    { label: 'H', key: 'h', code: 'KeyH', weight: 1, isLetter: true },
+    { label: 'J', key: 'j', code: 'KeyJ', weight: 1, isLetter: true },
+    { label: 'K', key: 'k', code: 'KeyK', weight: 1, isLetter: true },
+    { label: 'L', key: 'l', code: 'KeyL', weight: 1, isLetter: true },
+    { label: ';', shiftLabel: ':', key: ';', code: 'Semicolon', weight: 1 },
+    { label: "'", shiftLabel: '"', key: "'", code: 'Quote', weight: 1 },
+    { label: '\\', shiftLabel: '|', key: '\\', code: 'Backslash', weight: 1 },
+  ] as readonly PcKeyboardKeySpec[],
+  mainZRow: [
+    { label: 'Caps', key: 'CapsLock', code: 'CapsLock', weight: 1.3, iconName: 'kbd-caps', ariaLabel: 'CapsLock' },
+    { label: 'Z', key: 'z', code: 'KeyZ', weight: 1, isLetter: true },
+    { label: 'X', key: 'x', code: 'KeyX', weight: 1, isLetter: true },
+    { label: 'C', key: 'c', code: 'KeyC', weight: 1, isLetter: true },
+    { label: 'V', key: 'v', code: 'KeyV', weight: 1, isLetter: true },
+    { label: 'B', key: 'b', code: 'KeyB', weight: 1, isLetter: true },
+    { label: 'N', key: 'n', code: 'KeyN', weight: 1, isLetter: true },
+    { label: 'M', key: 'm', code: 'KeyM', weight: 1, isLetter: true },
+    { label: ',', shiftLabel: '<', key: ',', code: 'Comma', weight: 1 },
+    { label: '.', shiftLabel: '>', key: '.', code: 'Period', weight: 1 },
+    { label: '/', shiftLabel: '?', key: '/', code: 'Slash', weight: 1 },
+    { label: 'Backspace', key: 'Backspace', code: 'Backspace', weight: 1.5, iconName: 'kbd-backspace', ariaLabel: 'Backspace' },
+  ] as readonly PcKeyboardKeySpec[],
+  mainBottomRow: [
+    { label: 'Del', key: 'Delete', code: 'Delete', weight: 1.15, iconName: 'kbd-delete', ariaLabel: 'Delete' },
+    { label: '←', key: 'ArrowLeft', code: 'ArrowLeft', weight: 0.95, iconName: 'kbd-arrow-left', ariaLabel: '左' },
+    { label: '↓', key: 'ArrowDown', code: 'ArrowDown', weight: 0.95, iconName: 'kbd-arrow-down', ariaLabel: '下' },
+    { label: '↑', key: 'ArrowUp', code: 'ArrowUp', weight: 0.95, iconName: 'kbd-arrow-up', ariaLabel: '上' },
+    { label: '→', key: 'ArrowRight', code: 'ArrowRight', weight: 0.95, iconName: 'kbd-arrow-right', ariaLabel: '右' },
+    { label: 'Space', key: ' ', code: 'Space', weight: 3.1, iconName: 'kbd-space', ariaLabel: 'Space' },
+    { label: 'Enter', key: 'Enter', code: 'Enter', weight: 1.8, iconName: 'kbd-enter', ariaLabel: 'Enter', showLabelWithIcon: true },
+  ] as readonly PcKeyboardKeySpec[],
   fnRows: [
-    [['Esc', 'Escape', 'Escape'], ['Tab', 'Tab', 'Tab'], ['~ `', '`', 'Backquote'], ['PrtScr', 'PrintScreen', 'PrintScreen'], ['ScrLK', 'ScrollLock', 'ScrollLock'], ['Pause', 'Pause', 'Pause']],
-    [['F1', 'F1', 'F1'], ['F2', 'F2', 'F2'], ['F3', 'F3', 'F3'], ['Ins', 'Insert', 'Insert'], ['Home', 'Home', 'Home'], ['PgUp', 'PageUp', 'PageUp']],
-    [['F4', 'F4', 'F4'], ['F5', 'F5', 'F5'], ['F6', 'F6', 'F6'], ['Del', 'Delete', 'Delete'], ['End', 'End', 'End'], ['PgDn', 'PageDown', 'PageDown']],
-    [['F7', 'F7', 'F7'], ['F8', 'F8', 'F8'], ['F9', 'F9', 'F9'], ['Caps', 'CapsLock', 'CapsLock'], ['▲', 'ArrowUp', 'ArrowUp']],
-    [['F10', 'F10', 'F10'], ['F11', 'F11', 'F11'], ['F12', 'F12', 'F12'], ['◀', 'ArrowLeft', 'ArrowLeft'], ['▼', 'ArrowDown', 'ArrowDown'], ['▶', 'ArrowRight', 'ArrowRight']],
-  ] as ReadonlyArray<ReadonlyArray<readonly [string, string, string]>>,
+    [
+      { label: 'F1', key: 'F1', code: 'F1' },
+      { label: 'F2', key: 'F2', code: 'F2' },
+      { label: 'F3', key: 'F3', code: 'F3' },
+      { label: 'F4', key: 'F4', code: 'F4' },
+      { label: 'F5', key: 'F5', code: 'F5' },
+      { label: 'F6', key: 'F6', code: 'F6' },
+    ],
+    [
+      { label: 'F7', key: 'F7', code: 'F7' },
+      { label: 'F8', key: 'F8', code: 'F8' },
+      { label: 'F9', key: 'F9', code: 'F9' },
+      { label: 'F10', key: 'F10', code: 'F10' },
+      { label: 'F11', key: 'F11', code: 'F11' },
+      { label: 'F12', key: 'F12', code: 'F12' },
+    ],
+    [
+      { label: 'Esc', key: 'Escape', code: 'Escape', iconName: 'kbd-esc', showLabelWithIcon: true, ariaLabel: 'Esc' },
+      { label: 'Ins', key: 'Insert', code: 'Insert' },
+      { label: 'Del', key: 'Delete', code: 'Delete', iconName: 'kbd-delete', showLabelWithIcon: true, ariaLabel: 'Delete' },
+      { label: 'Home', key: 'Home', code: 'Home', iconName: 'kbd-home', showLabelWithIcon: true },
+      { label: 'End', key: 'End', code: 'End', iconName: 'kbd-end', showLabelWithIcon: true },
+      { label: 'PrtScr', key: 'PrintScreen', code: 'PrintScreen' },
+    ],
+    [
+      { label: 'Tab', key: 'Tab', code: 'Tab', iconName: 'kbd-tab', showLabelWithIcon: true, ariaLabel: 'Tab' },
+      { label: 'Caps', key: 'CapsLock', code: 'CapsLock', iconName: 'kbd-caps', showLabelWithIcon: true, ariaLabel: 'CapsLock' },
+      { label: 'PgUp', key: 'PageUp', code: 'PageUp', iconName: 'kbd-page-up', showLabelWithIcon: true },
+      { label: 'PgDn', key: 'PageDown', code: 'PageDown', iconName: 'kbd-page-down', showLabelWithIcon: true },
+      { label: 'ScrLk', key: 'ScrollLock', code: 'ScrollLock' },
+      { label: 'Pause', key: 'Pause', code: 'Pause' },
+    ],
+  ] as ReadonlyArray<ReadonlyArray<PcKeyboardKeySpec>>,
+  fnUtilityQuad: [
+    { label: 'Backspace', key: 'Backspace', code: 'Backspace', iconName: 'kbd-backspace', ariaLabel: 'Backspace' },
+    { label: 'Space', key: ' ', code: 'Space', iconName: 'kbd-space', ariaLabel: 'Space' },
+    { label: 'Menu', key: 'ContextMenu', code: 'ContextMenu', ariaLabel: 'Menu' },
+    { label: 'Enter', key: 'Enter', code: 'Enter', iconName: 'kbd-enter', showLabelWithIcon: true, ariaLabel: 'Enter' },
+  ] as readonly PcKeyboardKeySpec[],
+  fnArrowCluster: [
+    { label: '↑', key: 'ArrowUp', code: 'ArrowUp', iconName: 'kbd-arrow-up', ariaLabel: '上' },
+    { label: '←', key: 'ArrowLeft', code: 'ArrowLeft', iconName: 'kbd-arrow-left', ariaLabel: '左' },
+    { label: '↓', key: 'ArrowDown', code: 'ArrowDown', iconName: 'kbd-arrow-down', ariaLabel: '下' },
+    { label: '→', key: 'ArrowRight', code: 'ArrowRight', iconName: 'kbd-arrow-right', ariaLabel: '右' },
+  ] as readonly PcKeyboardKeySpec[],
 } as const;
 
 export interface PcKeyboardModifiers { readonly ctrl?: boolean; readonly shift?: boolean; readonly alt?: boolean; readonly meta?: boolean; }
-export interface PcShortcutCard { readonly top: string; readonly bottom: string; readonly key: string; readonly code: string; readonly mods: PcKeyboardModifiers; }
+export interface PcShortcutCard {
+  readonly top: string;
+  readonly bottom: string;
+  readonly key: string;
+  readonly code: string;
+  readonly mods: PcKeyboardModifiers;
+  readonly iconName: MinimalIconName;
+}
 
 export function buildPcShortcutCards(isMacHost: boolean): PcShortcutCard[] {
   const modLabel = isMacHost ? '⌘' : 'Ctrl';
   const primaryMod: PcKeyboardModifiers = isMacHost ? { meta: true } : { ctrl: true };
+  const primaryShiftMod: PcKeyboardModifiers = isMacHost ? { meta: true, shift: true } : { ctrl: true, shift: true };
   const altOrMeta: PcKeyboardModifiers = isMacHost ? { meta: true } : { alt: true };
   return [
-    { top: `${modLabel}+C`, bottom: '复制', key: 'c', code: 'KeyC', mods: primaryMod },
-    { top: `${modLabel}+V`, bottom: '粘贴', key: 'v', code: 'KeyV', mods: primaryMod },
-    { top: isMacHost ? '⌘+Tab' : 'Alt+Tab', bottom: '切换应用', key: 'Tab', code: 'Tab', mods: altOrMeta },
-    { top: `${modLabel}+A`, bottom: '全选', key: 'a', code: 'KeyA', mods: primaryMod },
-    { top: `${modLabel}+Z`, bottom: '撤销', key: 'z', code: 'KeyZ', mods: primaryMod },
-    { top: `${modLabel}+X`, bottom: '剪切', key: 'x', code: 'KeyX', mods: primaryMod },
-    { top: `${modLabel}+S`, bottom: '保存', key: 's', code: 'KeyS', mods: primaryMod },
-    { top: isMacHost ? '⌘+W' : 'Alt+F4', bottom: '关闭窗口', key: isMacHost ? 'w' : 'F4', code: isMacHost ? 'KeyW' : 'F4', mods: altOrMeta },
-    { top: isMacHost ? '⌘+H' : 'Win+D', bottom: '桌面/隐藏', key: isMacHost ? 'h' : 'd', code: isMacHost ? 'KeyH' : 'KeyD', mods: { meta: true } },
-    { top: isMacHost ? '⌘+Space' : 'Win', bottom: isMacHost ? '聚焦搜索' : '开始菜单', key: isMacHost ? ' ' : 'Meta', code: isMacHost ? 'Space' : 'MetaLeft', mods: isMacHost ? { meta: true } : {} },
-    { top: 'Esc', bottom: '退出', key: 'Escape', code: 'Escape', mods: {} },
-    { top: 'Tab', bottom: '制表符', key: 'Tab', code: 'Tab', mods: {} },
+    { top: `${modLabel}+C`, bottom: '复制', key: 'c', code: 'KeyC', mods: primaryMod, iconName: 'copy' },
+    { top: `${modLabel}+V`, bottom: '粘贴', key: 'v', code: 'KeyV', mods: primaryMod, iconName: 'paste' },
+    { top: `${modLabel}+X`, bottom: '剪切', key: 'x', code: 'KeyX', mods: primaryMod, iconName: 'edit' },
+    { top: `${modLabel}+A`, bottom: '全选', key: 'a', code: 'KeyA', mods: primaryMod, iconName: 'grid' },
+    { top: `${modLabel}+Z`, bottom: '撤销', key: 'z', code: 'KeyZ', mods: primaryMod, iconName: 'back' },
+    { top: isMacHost ? '⌘+⇧+Z' : 'Ctrl+Shift+Z', bottom: '重做', key: 'z', code: 'KeyZ', mods: primaryShiftMod, iconName: 'refresh' },
+    { top: `${modLabel}+S`, bottom: '保存', key: 's', code: 'KeyS', mods: primaryMod, iconName: 'download' },
+    { top: `${modLabel}+F`, bottom: '查找', key: 'f', code: 'KeyF', mods: primaryMod, iconName: 'search' },
+    { top: isMacHost ? '⌘+Tab' : 'Alt+Tab', bottom: '切应用', key: 'Tab', code: 'Tab', mods: altOrMeta, iconName: 'window' },
+    { top: isMacHost ? '⌘+W' : 'Alt+F4', bottom: '关窗口', key: isMacHost ? 'w' : 'F4', code: isMacHost ? 'KeyW' : 'F4', mods: altOrMeta, iconName: 'close-window' },
+    { top: isMacHost ? '⌘+H' : 'Win+D', bottom: '隐藏/桌面', key: isMacHost ? 'h' : 'd', code: isMacHost ? 'KeyH' : 'KeyD', mods: { meta: true }, iconName: 'display' },
+    { top: isMacHost ? '⌘+Space' : 'Win', bottom: isMacHost ? '搜索' : '开始菜单', key: isMacHost ? ' ' : 'Meta', code: isMacHost ? 'Space' : 'MetaLeft', mods: isMacHost ? { meta: true } : {}, iconName: isMacHost ? 'search' : 'kbd-win' },
+    { top: 'Ctrl+C', bottom: '终端中断', key: 'c', code: 'KeyC', mods: { ctrl: true }, iconName: 'warning' },
+    { top: 'Ctrl+L', bottom: '清屏', key: 'l', code: 'KeyL', mods: { ctrl: true }, iconName: 'terminal' },
+    { top: 'Backspace', bottom: '退格', key: 'Backspace', code: 'Backspace', mods: {}, iconName: 'kbd-backspace' },
+    { top: 'Delete', bottom: '删除', key: 'Delete', code: 'Delete', mods: {}, iconName: 'kbd-delete' },
   ];
 }
 

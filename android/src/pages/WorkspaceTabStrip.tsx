@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { MinimalIcon } from '../components/ambient';
 import './workspace.css';
 
 export interface WorkspaceTabItem { id: string; title: string; active: boolean }
@@ -78,11 +79,11 @@ export function WorkspaceTabStrip({
     ))}</div>
     <div className="workspace-stream-status" />
     <div className="workspace-tab-actions">
-      <button type="button" aria-label="新建工作区" onClick={onAdd}>＋</button>
+      <button type="button" aria-label="新建工作区" onClick={onAdd}>
+        <MinimalIcon name="plus" size={16} />
+      </button>
       {onSplit && <button type="button" aria-label="分屏" aria-expanded={open === 'split'} onClick={() => setOpen('split')}>
-        <svg width="19" height="16" viewBox="0 0 20 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-          <rect x="1" y="1" width="18" height="14" rx="3"/><path d="M1 8h18"/>
-        </svg><span className="workspace-split-label">分屏</span>
+        <MinimalIcon name="split-horizontal" size={16} /><span className="workspace-split-label">分屏</span>
       </button>}
       {onToggleNetworkHud && (
         <button
@@ -106,9 +107,7 @@ export function WorkspaceTabStrip({
           }}
           onClick={onToggleNetworkHud}
         >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M1.5 9.5h2.5l1.6-4.5 2.4 7 2.1-5 1.4 2.5H14.5"/>
-          </svg>
+          <MinimalIcon name="network-wave" size={15} />
           <span>网络</span>
         </button>
       )}

@@ -32,6 +32,7 @@ import {
   type MacRemoteTiledSlotProp,
 } from './remote-window/MacRemoteWindowStage';
 import { MacPanelScreenshot, type PanelScreenshotStream } from './MacPanelScreenshot';
+import { MinimalIcon } from '../components/MinimalIcon';
 import { useMacRuntimeState, type MacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
 import {
   PANE_DOCK_CONFIG,
@@ -865,7 +866,10 @@ export function MacTerminalPane({
                       }}
                       style={{ width: '100%', justifyContent: 'flex-start', fontSize: 11, minHeight: 28, padding: '4px 8px' }}
                     >
-                      ⌨ 本屏打开本机 tmux 终端
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <MinimalIcon name="terminal" size={13} />
+                        <span>本屏打开本机 tmux 终端</span>
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -1090,7 +1094,10 @@ export function MacTerminalPane({
                           onClick={() => dispatchDualSwitcherSelection('inplace', 'server-tui', selectedSwitcherHost)}
                           style={{ flex: 1, fontSize: 10, minHeight: 24 }}
                         >
-                          ⌨ 切到终端
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <MinimalIcon name="terminal" size={12} />
+                            <span>切到终端</span>
+                          </span>
                         </button>
                         <button
                           type="button"
@@ -1098,7 +1105,10 @@ export function MacTerminalPane({
                           onClick={() => dispatchDualSwitcherSelection('split-right', 'server-stream', selectedSwitcherHost)}
                           style={{ flex: 1, fontSize: 10, minHeight: 24 }}
                         >
-                          ◫ 分屏新开应用
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <MinimalIcon name="split" size={12} />
+                            <span>分屏新开应用</span>
+                          </span>
                         </button>
                       </div>
                     ) : null}
@@ -1123,7 +1133,10 @@ export function MacTerminalPane({
                           onClick={() => dispatchDualSwitcherSelection('inplace', 'server-stream', selectedSwitcherHost)}
                           style={{ width: '100%', justifyContent: 'flex-start', fontSize: 11, minHeight: 28, padding: '4px 8px' }}
                         >
-                          🖥 本屏切换到此机显示器 / 应用
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <MinimalIcon name="display" size={13} />
+                            <span>本屏切换到此机显示器 / 应用</span>
+                          </span>
                         </button>
                         <button
                           type="button"
@@ -1133,7 +1146,10 @@ export function MacTerminalPane({
                           onClick={() => dispatchDualSwitcherSelection('split-right', 'server-stream', selectedSwitcherHost)}
                           style={{ width: '100%', justifyContent: 'flex-start', fontSize: 11, minHeight: 28, padding: '4px 8px' }}
                         >
-                          ◫ 右侧分屏打开此机显示器 / 应用
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <MinimalIcon name="split" size={13} />
+                            <span>右侧分屏打开此机显示器 / 应用</span>
+                          </span>
                         </button>
                       </>
                     ) : null}
@@ -1147,7 +1163,10 @@ export function MacTerminalPane({
                           onClick={() => dispatchDualSwitcherSelection('inplace', 'server-tui', selectedSwitcherHost)}
                           style={{ width: '100%', justifyContent: 'flex-start', fontSize: 11, minHeight: 28, padding: '4px 8px' }}
                         >
-                          ⌨ 本屏切换到此机 TUI 终端
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <MinimalIcon name="terminal" size={13} />
+                            <span>本屏切换到此机 TUI 终端</span>
+                          </span>
                         </button>
                         <button
                           type="button"
@@ -1157,7 +1176,10 @@ export function MacTerminalPane({
                           onClick={() => dispatchDualSwitcherSelection('split-right', 'server-tui', selectedSwitcherHost)}
                           style={{ width: '100%', justifyContent: 'flex-start', fontSize: 11, minHeight: 28, padding: '4px 8px' }}
                         >
-                          ◫ 右侧分屏打开此机 TUI 终端
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <MinimalIcon name="split" size={13} />
+                            <span>右侧分屏打开此机 TUI 终端</span>
+                          </span>
                         </button>
                       </>
                     ) : null}

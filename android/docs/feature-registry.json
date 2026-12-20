@@ -318,6 +318,7 @@
         "src/components/terminal/useRemoteWindowFocusSwitch.ts",
         "src/components/terminal/useRemoteWindowFocusSwitch.test.tsx",
         "src/components/terminal/remote-window-icons.tsx",
+        "src/components/terminal/RemoteWindowPcKeyboard.tsx",
         "src/components/terminal/remote-window-overlay-styles.ts",
         "src/components/terminal/WindowGroupLayout.tsx",
         "src/components/terminal/WindowGroupLayout.test.tsx",

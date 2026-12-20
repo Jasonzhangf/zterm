@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { DeviceClipboardPlugin } from '../../plugins/DeviceClipboardPlugin';
+import { RemoteWindowIcon } from './remote-window-icons';
 
 export interface StagedTransferHubItem {
   readonly id: string;
@@ -223,8 +224,8 @@ export function RemoteTransferHubPanel({
                   style={{ width: 24, height: 24, borderRadius: 4, objectFit: 'cover', flexShrink: 0 }}
                 />
               ) : (
-                <span aria-hidden="true" style={{ fontSize: 12, flexShrink: 0 }}>
-                  {item.kind === 'text' ? '📝' : '📄'}
+                <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0, color: 'var(--zterm-panel-muted)' }}>
+                  <RemoteWindowIcon name={item.kind === 'text' ? 'file-text' : 'file'} size={14} />
                 </span>
               )}
               <span

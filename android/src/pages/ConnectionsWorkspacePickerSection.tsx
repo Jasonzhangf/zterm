@@ -13,7 +13,7 @@ import {
   type RemoteAppLaunchShortcut,
 } from '@zterm/shared';
 import { TRAVERSAL_ROUTE_DIAGNOSTIC_LABEL_TABLE } from '@zterm/shared/connection/traversal/route-diagnostics';
-import { AmbientButton } from '../components/ambient';
+import { AmbientButton, MinimalIcon } from '../components/ambient';
 import { mobileTheme } from '../lib/mobile-ui';
 import type {
   Host,
@@ -896,18 +896,7 @@ export function ConnectionsWorkspacePickerSection({
                                   borderRadius: 8,
                                 }}
                               >
-                                <svg
-                                  aria-hidden="true"
-                                  width="32"
-                                  height="32"
-                                  viewBox="0 0 32 32"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="2"
-                                >
-                                  <rect x="3" y="5" width="26" height="22" rx="4" />
-                                  <path d="M3 12h26M7 9h2m2 0h2" />
-                                </svg>
+                                <MinimalIcon name="window" size={28} />
                               </span>
                               <span style={{ display: 'grid', gridTemplateRows: '20px 18px', minWidth: 0 }}>
                                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

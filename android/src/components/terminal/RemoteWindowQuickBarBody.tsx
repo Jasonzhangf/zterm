@@ -4,8 +4,7 @@ import {
   REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS,
 } from '@zterm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MINIMAL_ICON_SPECS } from '@zterm/shared/ui/minimal-icons';
-import { AmbientButton, AmbientInput } from '../ambient';
+import { AmbientButton, AmbientInput, MinimalIcon as RemoteWindowIcon, type MinimalIconName as RemoteWindowIconName } from '../ambient';
 import type { RemoteWindowShortcutAction } from '../../lib/remote-window-shortcut-actions';
 import { REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE } from '../../lib/mobile-ui';
 
@@ -41,15 +40,20 @@ export interface RemoteWindowQuickBarBodyProps {
 }
 
 const KEY_SYMBOL_DISPLAY_TABLE: Readonly<Record<string, {
-  readonly display: string;
+  readonly display?: string;
+  readonly iconName?: RemoteWindowIconName;
   readonly ariaLabel: string;
   readonly title: string;
 }>> = Object.freeze({
-  'rw-preset-esc': { display: '⎋', ariaLabel: 'Esc', title: 'Esc (⎋)' },
-  'rw-preset-bksp': { display: '⌫', ariaLabel: 'Bksp', title: 'Backspace (⌫)' },
-  'rw-preset-enter': { display: '↵', ariaLabel: 'Enter', title: 'Enter (↵)' },
-  'rw-preset-tab': { display: '⇥', ariaLabel: 'Tab', title: 'Tab (⇥)' },
-  'rw-preset-space': { display: '␣', ariaLabel: 'Space', title: 'Space (␣)' },
+  'rw-preset-esc': { iconName: 'kbd-esc', ariaLabel: 'Esc', title: 'Esc' },
+  'rw-preset-bksp': { iconName: 'kbd-backspace', ariaLabel: 'Bksp', title: 'Backspace' },
+  'rw-preset-enter': { iconName: 'kbd-enter', ariaLabel: 'Enter', title: 'Enter' },
+  'rw-preset-tab': { iconName: 'kbd-tab', ariaLabel: 'Tab', title: 'Tab' },
+  'rw-preset-space': { iconName: 'kbd-space', ariaLabel: 'Space', title: 'Space' },
+  'rw-preset-arrow-up': { iconName: 'kbd-arrow-up', ariaLabel: '↑', title: '上' },
+  'rw-preset-arrow-down': { iconName: 'kbd-arrow-down', ariaLabel: '↓', title: '下' },
+  'rw-preset-arrow-left': { iconName: 'kbd-arrow-left', ariaLabel: '←', title: '左' },
+  'rw-preset-arrow-right': { iconName: 'kbd-arrow-right', ariaLabel: '→', title: '右' },
   'rw-preset-cmd-c': { display: '⌘C', ariaLabel: '远端复制', title: '远端复制 (⌘C)' },
   'rw-preset-cmd-v': { display: '⌘V', ariaLabel: '远端粘贴', title: '远端粘贴 (⌘V)' },
 });
@@ -122,8 +126,6 @@ export function RemoteWindowQuickBarBody({
   onOpenShortcutEditor,
   onRemoteClipboard,
   shortcutsOnly = false,
-  pcKeyboardOpen = false,
-  onTogglePcKeyboard,
 }: RemoteWindowQuickBarBodyProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [inputFocused, setInputFocused] = useState(false);
@@ -285,6 +287,10 @@ export function RemoteWindowQuickBarBody({
         }}
         style={{
           ...REMOTE_WINDOW_BUTTON_STYLE,
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 3,
           ...(extraStyle ?? {}),
           ...(isRepeating
             ? {
@@ -295,7 +301,8 @@ export function RemoteWindowQuickBarBody({
             : {}),
         }}
       >
-        {isRepeating ? `⟳ ${displayLabel}` : displayLabel}
+        {isRepeating ? <RemoteWindowIcon name="kbd-repeat" size={13} /> : null}
+        {symbolSpec?.iconName ? <RemoteWindowIcon name={symbolSpec.iconName} size={16} /> : displayLabel}
       </AmbientButton>
     );
   };
@@ -304,7 +311,7 @@ export function RemoteWindowQuickBarBody({
     const tab = streamUtilityKeys.get('rw-preset-tab');
     const space = streamUtilityKeys.get('rw-preset-space');
     const enter = streamUtilityKeys.get('rw-preset-enter');
-    if (!onTogglePcKeyboard && !tab && !space && !enter) return null;
+    if (!tab && !space && !enter) return null;
     return (
       <div
         data-testid="remote-window-utility-keypad"
@@ -315,42 +322,14 @@ export function RemoteWindowQuickBarBody({
           gap: 5,
           padding: 4,
           borderRadius: 12,
-          border: '1px solid color-mix(in srgb, var(--zterm-panel-border) 70%, transparent)',
-          background: 'color-mix(in srgb, var(--zterm-panel-text) 2%, transparent)',
+          border: 'none',
+          background: 'color-mix(in srgb, var(--zterm-panel-text) 4%, transparent)',
           boxSizing: 'border-box',
         }}
       >
-        {onTogglePcKeyboard ? (
-          <>
-            <div data-testid="remote-window-quickbar-fixed-row-1" style={{ display: 'contents' }}>
-              <AmbientButton variant="quickbar"
-                type="button"
-                data-testid="remote-window-pc-keyboard-pill"
-                aria-label="电脑键盘"
-                aria-pressed={pcKeyboardOpen}
-                title="展开或收起电脑键盘与快捷键面板"
-                onClick={() => onTogglePcKeyboard()}
-                style={{
-                  ...REMOTE_WINDOW_BUTTON_STYLE,
-                  ...KEYPAD_KEY_BTN_STYLE,
-                  gridColumn: '1 / 2',
-                  gridRow: '1 / 2',
-                }}
-              >
-                ⌨
-              </AmbientButton>
-            </div>
-            {tab ? renderShortcutBtn(tab, { ...KEYPAD_KEY_BTN_STYLE, gridColumn: '2 / 3', gridRow: '1 / 2' }) : null}
-            {space ? renderShortcutBtn(space, { ...KEYPAD_KEY_BTN_STYLE, gridColumn: '1 / 2', gridRow: '2 / 3' }) : null}
-            {enter ? renderShortcutBtn(enter, { ...KEYPAD_KEY_BTN_STYLE, gridColumn: '2 / 3', gridRow: '2 / 3' }) : null}
-          </>
-        ) : (
-          <>
-            {tab ? renderShortcutBtn(tab, { ...KEYPAD_KEY_BTN_STYLE, gridColumn: '1 / 2', gridRow: '1 / 2' }) : null}
-            {space ? renderShortcutBtn(space, { ...KEYPAD_KEY_BTN_STYLE, gridColumn: '2 / 3', gridRow: '1 / 2' }) : null}
-            {enter ? renderShortcutBtn(enter, { ...KEYPAD_KEY_BTN_STYLE, gridColumn: '1 / 3', gridRow: '2 / 3' }) : null}
-          </>
-        )}
+        {tab ? renderShortcutBtn(tab, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '1 / 2', gridRow: '1 / 2' }) : null}
+        {space ? renderShortcutBtn(space, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '2 / 3', gridRow: '1 / 2' }) : null}
+        {enter ? renderShortcutBtn(enter, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '1 / 3', gridRow: '2 / 3' }) : null}
       </div>
     );
   };
@@ -373,17 +352,17 @@ export function RemoteWindowQuickBarBody({
           gap: 5,
           padding: 4,
           borderRadius: 12,
-          border: '1px solid var(--zterm-panel-border)',
+          border: 'none',
           background: 'color-mix(in srgb, var(--zterm-panel-text) 4%, transparent)',
           boxSizing: 'border-box',
         }}
       >
-        {esc ? renderShortcutBtn(esc, { ...KEYPAD_KEY_BTN_STYLE, gridColumn: '1 / 2', gridRow: '1 / 2' }) : null}
-        {up ? renderShortcutBtn(up, { ...KEYPAD_KEY_BTN_STYLE, gridColumn: '2 / 3', gridRow: '1 / 2' }) : null}
-        {bksp ? renderShortcutBtn(bksp, { ...KEYPAD_KEY_BTN_STYLE, gridColumn: '3 / 4', gridRow: '1 / 2' }) : null}
-        {left ? renderShortcutBtn(left, { ...KEYPAD_KEY_BTN_STYLE, gridColumn: '1 / 2', gridRow: '2 / 3' }) : null}
-        {down ? renderShortcutBtn(down, { ...KEYPAD_KEY_BTN_STYLE, gridColumn: '2 / 3', gridRow: '2 / 3' }) : null}
-        {right ? renderShortcutBtn(right, { ...KEYPAD_KEY_BTN_STYLE, gridColumn: '3 / 4', gridRow: '2 / 3' }) : null}
+        {esc ? renderShortcutBtn(esc, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '1 / 2', gridRow: '1 / 2' }) : null}
+        {up ? renderShortcutBtn(up, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '2 / 3', gridRow: '1 / 2' }) : null}
+        {bksp ? renderShortcutBtn(bksp, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '3 / 4', gridRow: '1 / 2' }) : null}
+        {left ? renderShortcutBtn(left, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '1 / 2', gridRow: '2 / 3' }) : null}
+        {down ? renderShortcutBtn(down, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '2 / 3', gridRow: '2 / 3' }) : null}
+        {right ? renderShortcutBtn(right, { ...KEYPAD_KEY_BTN_STYLE, border: 'none', gridColumn: '3 / 4', gridRow: '2 / 3' }) : null}
       </div>
     );
   };
@@ -512,9 +491,9 @@ export function RemoteWindowQuickBarBody({
         data-testid="remote-window-quickbar-collapsed"
         aria-label="展开串流快捷栏"
         onClick={() => setCollapsed(false)}
-        style={{ ...REMOTE_WINDOW_BUTTON_STYLE, minWidth: 48, borderRadius: 999 }}
+        style={{ ...REMOTE_WINDOW_BUTTON_STYLE, minWidth: 48, borderRadius: 999, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
       >
-        ⌨
+        <RemoteWindowIcon name="keyboard" size={16} />
       </AmbientButton>
     );
   }
@@ -687,14 +666,14 @@ export function RemoteWindowQuickBarBody({
         <>
           <div data-testid="remote-window-quickbar-row-1" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <div data-testid="remote-window-quickbar-fixed-row-1" style={{ flexShrink: 0, display: 'flex', gap: 5, paddingRight: 6, borderRight: '1px solid var(--zterm-settings-border)' }}>
-              <AmbientButton variant="quickbar" type="button" aria-label={keyboardVisible ? '隐藏键盘' : '显示键盘'} aria-pressed={keyboardVisible} onClick={() => onToggleKeyboard?.()} style={REMOTE_WINDOW_BUTTON_STYLE}>⌨</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" aria-label={keyboardVisible ? '隐藏键盘' : '显示键盘'} aria-pressed={keyboardVisible} onClick={() => onToggleKeyboard?.()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><RemoteWindowIcon name="keyboard" size={16} /></AmbientButton>
               {clipboardButtons}
             </div>
             <div data-testid="remote-window-quickbar-scroll-row-1" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
               {nonClusterSingleShortcutItems.map((action) => renderShortcutBtn(action))}
               {renderSixKeyCluster()}
             </div>
-            <AmbientButton variant="quickbar" type="button" aria-label="收起串流快捷栏" onClick={() => setCollapsed(true)} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, flexShrink: 0, minWidth: 32, width: 32, padding: 0 }}>−</AmbientButton>
+            <AmbientButton variant="quickbar" type="button" aria-label="收起串流快捷栏" onClick={() => setCollapsed(true)} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, flexShrink: 0, minWidth: 32, width: 32, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><RemoteWindowIcon name="minus" size={15} /></AmbientButton>
           </div>
           <div data-testid="remote-window-quickbar-row-2" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <div data-testid="remote-window-quickbar-fixed-row-2" style={{ flexShrink: 0, display: 'flex', gap: 5, paddingRight: 6, borderRight: '1px solid var(--zterm-settings-border)' }}>
@@ -776,10 +755,7 @@ export function RemoteWindowQuickBarBody({
         <div style={{ display: 'flex', gap: 6 }}>
           {inputFocused ? (
             <AmbientButton variant="quickbar" type="button" aria-label="展开快捷按键" onPointerDown={(e) => e.preventDefault()} onClick={() => setInputFocused(false)} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, minWidth: 36, padding: '0 8px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ width: 16, height: 16 }}>
-                {MINIMAL_ICON_SPECS.keyboard.rects?.map((r, i) => <rect key={i} x={r.x} y={r.y} width={r.width} height={r.height} rx={r.rx} />)}
-                {MINIMAL_ICON_SPECS.keyboard.paths.map((d, i) => <path key={i} d={d} />)}
-              </svg>
+              <RemoteWindowIcon name="keyboard" size={16} />
             </AmbientButton>
           ) : null}
           <AmbientInput ref={draftInputRef} aria-label="发送到串流窗口" value={draft} onFocus={() => setInputFocused(true)} onBlur={() => setInputFocused(false)} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submitDraft(); } }} placeholder="输入并发送到远程窗口" style={{ flex: 1, minWidth: 0, height: 44, padding: '0 11px', border: '1px solid var(--zterm-settings-border)', borderRadius: 14, background: 'var(--zterm-settings-field)', color: 'var(--zterm-panel-text)', outline: 'none', boxSizing: 'border-box' }} />

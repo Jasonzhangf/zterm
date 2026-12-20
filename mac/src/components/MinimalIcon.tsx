@@ -4,18 +4,22 @@ import { MINIMAL_ICON_SPECS, type MinimalIconName } from '@zterm/shared';
 export function MinimalIcon({
   name,
   size = 14,
-  strokeWidth = 1.5,
+  strokeWidth = 1.6,
+  className,
   style,
 }: {
   name: MinimalIconName;
   size?: number;
   strokeWidth?: number;
+  className?: string;
   style?: CSSProperties;
 }) {
   const spec = MINIMAL_ICON_SPECS[name];
   return (
     <svg
       aria-hidden="true"
+      className={className}
+      data-icon={name}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -44,6 +48,9 @@ export function MinimalIcon({
           fill={c.fill ? 'currentColor' : 'none'}
           stroke={c.fill ? 'none' : 'currentColor'}
         />
+      ))}
+      {spec.filledPaths?.map((d, idx) => (
+        <path key={`fp-${idx}`} d={d} fill="currentColor" stroke="none" />
       ))}
       {spec.paths.map((d, idx) => (
         <path key={`p-${idx}`} d={d} />

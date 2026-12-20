@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { MinimalIcon } from '../components/ambient';
 import {
   formatRemoteWindowAppName,
   readSharedNetworkHudOpen,
@@ -364,18 +365,7 @@ export function useTerminalWorkspaceStageProjection({
                   aria-label={direction === 'right' ? '左右分屏' : '上下分屏'}
                   onClick={() => splitPane(pane.id, direction)}
                 >
-                  <svg
-                    aria-hidden="true"
-                    width="15"
-                    height="15"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                  >
-                    <rect x="1.5" y="2" width="13" height="12" rx="2" />
-                    <path d={direction === 'right' ? 'M8 2v12' : 'M2 8h12'} />
-                  </svg>
+                  <MinimalIcon name={direction === 'right' ? 'split-vertical' : 'split-horizontal'} size={15} />
                 </button>
               ))}
             {splitVisible && !(quad && focused) && (

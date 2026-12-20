@@ -1,7 +1,7 @@
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { PaneStage, type PanePlatform, type PaneSlotDefinition, type SplitTreeNode, type SplitTreeTab, type SplitTreePlacement } from "@zterm/shared";
 import { TerminalView } from "../components/TerminalView";
-import { AmbientButton } from "../components/ambient";
+import { AmbientButton, MinimalIcon } from "../components/ambient";
 import type { SessionRenderBufferStore } from "../lib/session-render-buffer-store";
 import { TerminalTabSwipeSurface } from "../components/terminal/TerminalTabSwipeSurface";
 import { resolveTerminalOrientation } from "../lib/terminal-viewport-metrics";
@@ -453,7 +453,7 @@ const TerminalStageShell = ReactMemo(
                     style={{ display: 'flex', flexWrap: 'nowrap', flexShrink: 0, position: 'relative', zIndex: 1, background: 'var(--zterm-stage-bg)' }}>
                     {onSplitPane ? <AmbientButton aria-label="拆分窗格" aria-expanded={splitMenuPaneId === pane.id}
                       onClick={() => setSplitMenuPaneId((current) => current === pane.id ? null : pane.id)} style={{ width: 44, height: 44 }}>
-                      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M10 3v14"/></svg>
+                      <MinimalIcon name="split" size={18} />
                     </AmbientButton> : null}
                     {onTogglePaneZoom ? <AmbientButton aria-label={zoomedPaneId === pane.id ? '还原窗格' : '放大窗格'}
                       onClick={() => { onTerminalFocusOwnerActivate?.(); onActivatePane?.(pane.id); onTogglePaneZoom(pane.id); }} style={{ minHeight: 44 }}>{zoomedPaneId === pane.id ? '还原' : '放大'}</AmbientButton> : null}

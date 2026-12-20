@@ -148,9 +148,10 @@ describe('RemoteWindowQuickBar', () => {
     expect(within(row1).getByTestId('remote-window-quickbar-image')).toBeTruthy();
     expect(within(row1).getByTestId('remote-window-quickbar-send-file')).toBeTruthy();
     const utilityKeypad = within(row1).getByTestId('remote-window-utility-keypad');
-    expect(within(utilityKeypad).getByRole('button', { name: 'Tab' }).textContent).toBe('⇥');
-    expect(within(utilityKeypad).getByRole('button', { name: 'Space' }).textContent).toBe('␣');
-    expect(within(utilityKeypad).getByRole('button', { name: 'Enter' }).textContent).toBe('↵');
+    expect(within(utilityKeypad).getByRole('button', { name: 'Tab' }).querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-tab');
+    expect(within(utilityKeypad).getByRole('button', { name: 'Space' }).querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-space');
+    expect(within(utilityKeypad).getByRole('button', { name: 'Enter' }).querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-enter');
+    expect(within(utilityKeypad).queryByTestId('remote-window-pc-keyboard-pill')).toBeNull();
     const sixKeyCluster = within(row1).getByTestId('remote-window-arrow-cluster');
     const keyEsc = within(sixKeyCluster).getByRole('button', { name: 'Esc' });
     const arrowUp = within(sixKeyCluster).getByRole('button', { name: '↑' });
@@ -158,8 +159,12 @@ describe('RemoteWindowQuickBar', () => {
     const arrowLeft = within(sixKeyCluster).getByRole('button', { name: '←' });
     const arrowDown = within(sixKeyCluster).getByRole('button', { name: '↓' });
     const arrowRight = within(sixKeyCluster).getByRole('button', { name: '→' });
-    expect(keyEsc.textContent).toBe('⎋');
-    expect(keyBksp.textContent).toBe('⌫');
+    expect(keyEsc.querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-esc');
+    expect(keyBksp.querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-backspace');
+    expect(arrowUp.querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-arrow-up');
+    expect(arrowLeft.querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-arrow-left');
+    expect(arrowDown.querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-arrow-down');
+    expect(arrowRight.querySelector('svg')?.getAttribute('data-icon')).toBe('kbd-arrow-right');
     expect([keyEsc.style.gridColumn, keyEsc.style.gridRow]).toEqual(['1 / 2', '1 / 2']);
     expect([arrowUp.style.gridColumn, arrowUp.style.gridRow]).toEqual(['2 / 3', '1 / 2']);
     expect([keyBksp.style.gridColumn, keyBksp.style.gridRow]).toEqual(['3 / 4', '1 / 2']);

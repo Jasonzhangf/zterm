@@ -12,6 +12,7 @@ import {
 } from './remote-window-overlay-helpers';
 import { styles } from './remote-window-overlay-styles';
 import { AmbientButton, AmbientInput } from '../ambient';
+import { RemoteWindowIcon } from './remote-window-icons';
 
 export interface RemoteWindowAppSwitchProps {
   targets: RemoteWindowStreamTargetManifest[];
@@ -220,7 +221,10 @@ export function RemoteWindowAppSwitch({
                 setRenamingKey(null);
               }}
             >
-              <span>{group.favorite ? `★ ${group.displayTitle}` : group.displayTitle}</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                {group.favorite ? <RemoteWindowIcon name="star-filled" size={12} /> : null}
+                <span>{group.displayTitle}</span>
+              </span>
               <span style={styles.appSwitchGroupCount}>{group.targets.length}</span>
             </div>
             {menuOpen ? (

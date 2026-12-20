@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   projectTransferRowView,
 } from "@zterm/shared";
-import { MINIMAL_ICON_SPECS } from "@zterm/shared/ui/minimal-icons";
+import { MinimalIcon } from "../ambient";
 import type { FileTransferSessionRuntime } from "../../lib/file-transfer-session-runtime";
 
 import {
@@ -70,16 +70,7 @@ interface LocalFileEntry {
 }
 
 function FileEntryGlyph({ type }: { type: FileEntry["type"] | LocalFileEntry["type"] }) {
-  const directory = type === "directory";
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ display: "block", flexShrink: 0 }}>
-      {directory ? (
-        <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v8A1.5 1.5 0 0 1 19.5 18h-15A1.5 1.5 0 0 1 3 16.5z" />
-      ) : (
-        <path d="M6 3.5h8l4 4v13H6zM14 3.5v4h4" />
-      )}
-    </svg>
-  );
+  return <MinimalIcon name={type === "directory" ? "folder" : "file"} size={18} />;
 }
 
 
@@ -852,10 +843,7 @@ export function FileTransferSheet({
         <>
           <div style={sectionLabelStyle}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ width: 14, height: 14, flexShrink: 0 }}>
-                {MINIMAL_ICON_SPECS.display.rects?.map((r, i) => <rect key={i} x={r.x} y={r.y} width={r.width} height={r.height} rx={r.rx} />)}
-                {MINIMAL_ICON_SPECS.display.paths.map((d, i) => <path key={i} d={d} />)}
-              </svg>
+              <MinimalIcon name="display" size={14} />
               远程: {shortenDisplayPath(remotePath)}
             </span>
             {renderSortControls(
