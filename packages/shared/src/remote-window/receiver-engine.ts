@@ -31,7 +31,10 @@ import {
   type RemoteWindowQualityPreset,
 } from './remote-window-semantics';
 import { classifyPathKindFromLabel } from './network-route-fsm';
-import { REMOTE_AUDIO_DATA_CHANNEL_LABEL } from './remote-audio-playback';
+import {
+  REMOTE_AUDIO_DATA_CHANNEL_LABEL,
+  encodeVirtualMicBinaryFrame,
+} from './remote-audio-playback';
 
 type TimerHandle = ReturnType<typeof globalThis.setTimeout>;
 type SetTimeoutFn = (fn: () => void, ms: number) => TimerHandle;
@@ -328,8 +331,35 @@ export function sendReceiverMediaControl(
 
 export interface AudioDataChannelLike {
   readonly label?: string;
+  readonly readyState?: string;
   binaryType?: BinaryType;
   onmessage: ((ev: any) => any) | null;
+  send?: (data: any) => void;
+}
+
+/**
+ * Sends a single `"ZVM1"` binary virtual mic frame over the existing `"zterm-audio"` DataChannel.
+ * Returns `true` only when the channel is `"zterm-audio"`, `"open"`, and `send` succeeds without throwing.
+ */
+export function sendVirtualMicBinaryFrame(
+  channel: AudioDataChannelLike | null | undefined,
+  pcm16: Int16Array | Uint8Array,
+  sampleRate: number,
+): boolean {
+  if (
+    !channel
+    || channel.label !== REMOTE_AUDIO_DATA_CHANNEL_LABEL
+    || channel.readyState !== 'open'
+    || typeof channel.send !== 'function'
+  ) {
+    return false;
+  }
+  try {
+    channel.send(encodeVirtualMicBinaryFrame(pcm16, sampleRate));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

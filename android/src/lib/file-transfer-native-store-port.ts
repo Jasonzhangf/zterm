@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { writeFileTransferChunkBatches } from './file-transfer-throughput-runtime';
 
 export interface FileTransferDownloadDestination {
@@ -31,6 +32,25 @@ export interface FileTransferNativeStorePort {
     expectedBytes: number;
   }): Promise<{ bytesPublished: number }>;
   deleteFile(options: { path: string }): Promise<void>;
+  downloadUrlToFile?(options: {
+    url: string;
+    token?: string;
+    fileName: string;
+    destination: 'downloads' | 'cache' | 'media';
+    mimeType?: string;
+    totalBytes?: number;
+    requestId?: string;
+    targetPath?: string;
+  }): Promise<{ path: string; uri: string; bytes: number; fileName: string }>;
+  addListener?(
+    eventName: 'fileDownloadProgress',
+    listenerFunc: (event: {
+      requestId?: string;
+      fileName: string;
+      receivedBytes: number;
+      totalBytes: number;
+    }) => void,
+  ): Promise<{ remove(): Promise<void> }>;
 }
 
 export interface FileTransferDownloadPersistInput {
@@ -56,6 +76,17 @@ export interface FileTransferDownloadStore {
   abort(input: {
     destination: FileTransferDownloadDestination;
   }): Promise<void>;
+  downloadFromUrl?(options: {
+    requestId?: string;
+    url: string;
+    token?: string;
+    fileName: string;
+    destination: FileTransferDownloadDestination;
+    totalBytes?: number;
+    mimeType?: string;
+    signal?: AbortSignal;
+    onProgress?: (progress: { receivedBytes: number; expectedBytes: number }) => void;
+  }): Promise<{ bytes: number; path?: string; uri?: string }>;
 }
 
 function formatError(error: unknown) {
@@ -169,5 +200,74 @@ export function createFileTransferDownloadStore(
     },
 
     abort,
+    ...(Capacitor.isNativePlatform()
+      && Capacitor.getPlatform() === 'android'
+      && typeof nativeStore.downloadUrlToFile === 'function'
+      ? {
+          async downloadFromUrl(options: {
+            requestId?: string;
+            url: string;
+            token?: string;
+            fileName: string;
+            destination: FileTransferDownloadDestination;
+            totalBytes?: number;
+            mimeType?: string;
+            signal?: AbortSignal;
+            onProgress?: (progress: { receivedBytes: number; expectedBytes: number }) => void;
+          }) {
+            if (options.signal?.aborted) {
+              throw new DOMException('Binary download aborted', 'AbortError');
+            }
+            const progressHandle =
+              options.onProgress && typeof nativeStore.addListener === 'function'
+                ? await nativeStore.addListener('fileDownloadProgress', (event) => {
+                    if (options.requestId && event.requestId && event.requestId !== options.requestId) {
+                      return;
+                    }
+                    if (!options.requestId && event.fileName !== options.fileName) {
+                      return;
+                    }
+                    const expectedBytes =
+                      typeof options.totalBytes === 'number' && options.totalBytes >= 0
+                        ? options.totalBytes
+                        : Math.max(0, event.totalBytes);
+                    options.onProgress?.({
+                      receivedBytes: Math.max(0, event.receivedBytes),
+                      expectedBytes,
+                    });
+                  })
+                : undefined;
+            try {
+              const result = await nativeStore.downloadUrlToFile!({
+                requestId: options.requestId,
+                url: options.url,
+                token: options.token,
+                fileName: options.fileName,
+                destination: 'downloads',
+                targetPath: options.destination.stagingPath,
+                mimeType: options.mimeType,
+                totalBytes: options.totalBytes,
+              });
+              if (options.signal?.aborted) {
+                try {
+                  await abort({ destination: options.destination });
+                } catch {
+                  // Preserve abort error as primary outcome.
+                }
+                throw new DOMException('Binary download aborted', 'AbortError');
+              }
+              return {
+                bytes: result.bytes,
+                path: result.path,
+                uri: result.uri,
+              };
+            } finally {
+              if (progressHandle) {
+                await progressHandle.remove().catch(() => undefined);
+              }
+            }
+          },
+        }
+      : {}),
   };
 }

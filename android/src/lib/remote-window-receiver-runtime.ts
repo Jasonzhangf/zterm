@@ -28,6 +28,7 @@ import {
   resolveReceiverPeerHealth,
   resolveWebRtcDataChannelRole,
   sendReceiverMediaControl,
+  sendVirtualMicBinaryFrame,
   WEBRTC_DISCONNECTED_GRACE_MS,
   type LocalIceTrickleGate,
   type ReceiverPeerLifecycleMonitor,
@@ -139,6 +140,8 @@ const isPeerUnhealthy = (peer: { readonly connectionState?: string | null; reado
 
 const DATA_CHANNEL_BUFFERED_LIMIT_BYTES = 64 * 1024;
 
+type RemoteAudioSendVmicFn = (pcm16: Int16Array | Uint8Array, sampleRate: number) => boolean;
+
 interface ActiveRemoteWindowReceiverStream {
   streamId: string;
   sessionId?: string;
@@ -151,6 +154,7 @@ interface ActiveRemoteWindowReceiverStream {
   fastInputChannel: RTCDataChannel | null;
   audioChannel: RTCDataChannel | null;
   detachAudioChannel: (() => void) | null;
+  sendVmicGlobal: RemoteAudioSendVmicFn | null;
   mediaStream: MediaStream;
   overviewMediaStream: MediaStream | null;
   cleanupDone: boolean;
@@ -438,6 +442,13 @@ export function createRemoteWindowReceiverRuntime(input?: {
       entry.detachAudioChannel();
       entry.detachAudioChannel = null;
     }
+    if (entry.sendVmicGlobal && typeof window !== 'undefined') {
+      const win = window as unknown as { __ztermRemoteAudioSendVmic?: RemoteAudioSendVmicFn };
+      if (win.__ztermRemoteAudioSendVmic === entry.sendVmicGlobal) {
+        win.__ztermRemoteAudioSendVmic = undefined;
+      }
+      entry.sendVmicGlobal = null;
+    }
     if (entry.audioChannel) {
       try {
         entry.audioChannel.close();
@@ -712,6 +723,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
         fastInputChannel: null,
         audioChannel: null,
         detachAudioChannel: null,
+        sendVmicGlobal: null,
         mediaStream,
         overviewMediaStream: null,
         cleanupDone: false,
@@ -827,6 +839,15 @@ export function createRemoteWindowReceiverRuntime(input?: {
             entry.detachAudioChannel?.();
             entry.audioChannel = event.channel;
             entry.detachAudioChannel = detachAudio;
+            if (typeof window !== 'undefined') {
+              const sendVmic: RemoteAudioSendVmicFn = (pcm16, sampleRate) => (
+                isCurrent(entry) && entry.audioChannel === event.channel
+                  ? sendVirtualMicBinaryFrame(entry.audioChannel, pcm16, sampleRate)
+                  : false
+              );
+              entry.sendVmicGlobal = sendVmic;
+              (window as unknown as { __ztermRemoteAudioSendVmic?: RemoteAudioSendVmicFn }).__ztermRemoteAudioSendVmic = sendVmic;
+            }
             return;
           }
           const role = resolveWebRtcDataChannelRole(event.channel?.label);

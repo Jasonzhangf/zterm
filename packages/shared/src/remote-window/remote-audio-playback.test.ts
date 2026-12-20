@@ -4,6 +4,8 @@ import {
   REMOTE_AUDIO_BINARY_MAGIC,
   REMOTE_AUDIO_HEADER_BYTES,
   RemoteAudioPlaybackController,
+  VIRTUAL_MIC_BINARY_MAGIC,
+  encodeVirtualMicBinaryFrame,
   parseRemoteAudioBinaryFrame,
   readAutoRemoteAudioEnabled,
   remoteAutoAudioSignalChannel,
@@ -158,5 +160,28 @@ describe('remote-audio-playback & virtual-display-size', () => {
     expect(received).toHaveLength(1);
     detach?.();
     expect(audioChannel.onmessage).toBeNull();
+  });
+
+  it('encodes ZVM1 binary virtual mic frames with single allocation and zero btoa', () => {
+    const btoaSpy = vi.spyOn(globalThis, 'btoa');
+    try {
+      const samples = new Int16Array([0, 16384, -16384, -32768, 32767]);
+      const frame = encodeVirtualMicBinaryFrame(samples, 16000);
+      expect(btoaSpy).not.toHaveBeenCalled();
+      expect(frame.byteLength).toBe(REMOTE_AUDIO_HEADER_BYTES + samples.byteLength);
+      expect(Array.from(frame.subarray(0, 4))).toEqual(Array.from(VIRTUAL_MIC_BINARY_MAGIC));
+      expect(new DataView(frame.buffer, frame.byteOffset, 8).getUint32(4, true)).toBe(16000);
+      const decoded = new Int16Array(frame.buffer, frame.byteOffset + 8, samples.length);
+      expect(Array.from(decoded)).toEqual(Array.from(samples));
+
+      // Uint8Array input trims trailing odd byte and clamps invalid low sampleRate to 8000.
+      const rawOdd = new Uint8Array([0x01, 0x02, 0x03, 0x04, 0xff]);
+      const frameFromBytes = encodeVirtualMicBinaryFrame(rawOdd, 4000);
+      expect(frameFromBytes.byteLength).toBe(REMOTE_AUDIO_HEADER_BYTES + 4);
+      expect(new DataView(frameFromBytes.buffer, frameFromBytes.byteOffset, 8).getUint32(4, true)).toBe(8000);
+      expect(Array.from(frameFromBytes.subarray(8))).toEqual([0x01, 0x02, 0x03, 0x04]);
+    } finally {
+      btoaSpy.mockRestore();
+    }
   });
 });

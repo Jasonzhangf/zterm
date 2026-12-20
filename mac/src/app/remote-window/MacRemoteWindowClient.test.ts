@@ -1157,4 +1157,119 @@ describe('MacRemoteWindowClient', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('sends ZVM1 binary virtual mic PCM over active zterm-audio channel and clears ref on dispose', async () => {
+    const sentBinary: Array<ArrayBuffer | ArrayBufferView> = [];
+    const audioChannel = {
+      label: 'zterm-audio',
+      readyState: 'open',
+      binaryType: 'blob' as BinaryType,
+      onmessage: null as ((ev: unknown) => void) | null,
+      send: (data: ArrayBuffer | ArrayBufferView) => { sentBinary.push(data); },
+      close: vi.fn(),
+    };
+    const peer = {
+      connectionState: 'connected',
+      close: vi.fn(),
+      getTransceivers: () => [],
+      setRemoteDescription: async () => {},
+      createAnswer: async () => ({ type: 'answer', sdp: 'ok' }),
+      setLocalDescription: async () => {},
+      ondatachannel: undefined as undefined | ((ev: { channel: typeof audioChannel }) => void),
+    };
+    vi.stubGlobal('RTCPeerConnection', class { constructor() { return peer; } });
+    let receive: (msg: BridgeServerMessage) => void = () => {};
+    const client = new MacRemoteWindowClient({
+      sendRawJson: () => true,
+      onServerMessage: (fn) => { receive = fn; return () => {}; },
+    });
+    try {
+      const target = makeTarget('11', 'app-window');
+      const samples = new Int16Array([10, -20, 300]);
+      expect(client.sendVirtualMicPcm(samples, 16000)).toBe(false);
+
+      client.startStream(target, { width: 900, height: 600 });
+      const streamId = client.getSnapshot().streamId;
+      receive({
+        type: 'remote-window-stream-offer-v2',
+        payload: { streamId, offer: { type: 'offer', sdp: 'ok' } },
+      } as unknown as BridgeServerMessage);
+      await vi.waitFor(() => expect(peer.ondatachannel).toBeTypeOf('function'));
+      peer.ondatachannel!({ channel: audioChannel });
+
+      expect(client.sendVirtualMicPcm(samples, 16000)).toBe(true);
+      expect(sentBinary).toHaveLength(1);
+      const frame = sentBinary[0] as Uint8Array;
+      expect(Array.from(frame.subarray(0, 4))).toEqual([0x5a, 0x56, 0x4d, 0x31]);
+      expect(new DataView(frame.buffer, frame.byteOffset, 8).getUint32(4, true)).toBe(16000);
+      expect(Array.from(new Int16Array(frame.buffer, frame.byteOffset + 8, 3))).toEqual([10, -20, 300]);
+
+      client.dispose();
+      expect(client.sendVirtualMicPcm(samples, 16000)).toBe(false);
+    } finally {
+      client.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('prefers binary ZVM1 sender in MacVirtualMicController and falls back to JSON only when false', async () => {
+    const { MacVirtualMicController } = await import('./MacVirtualMicController');
+    const origNav = globalThis.navigator;
+    const origAudioCtx = (globalThis as { AudioContext?: unknown }).AudioContext;
+    const origWindow = (globalThis as { window?: unknown }).window;
+    const btoaSpy = vi.spyOn(globalThis, 'btoa');
+    let onAudio: ((ev: { inputBuffer: { getChannelData: () => Float32Array } }) => void) | null = null;
+    const fakeProcessor = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      set onaudioprocess(fn: typeof onAudio) { onAudio = fn; },
+    };
+    const fakeCtx = {
+      sampleRate: 16000,
+      destination: {},
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+      createScriptProcessor: () => fakeProcessor,
+      close: vi.fn().mockResolvedValue(undefined),
+    };
+    const fakeStream = { getTracks: () => [{ stop: vi.fn() }] };
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { mediaDevices: { getUserMedia: vi.fn().mockResolvedValue(fakeStream) } },
+    });
+    (globalThis as { AudioContext?: unknown }).AudioContext = class { constructor() { return fakeCtx; } };
+    (globalThis as { window?: unknown }).window = { AudioContext: (globalThis as { AudioContext?: unknown }).AudioContext };
+
+    try {
+      const sentJson: Array<{ type: string; payload?: unknown }> = [];
+      let binaryOk = true;
+      const binaryCalls: Array<{ pcm: Int16Array; rate: number }> = [];
+      const controller = new MacVirtualMicController(
+        { sendRawJson: (msg) => { sentJson.push(msg as { type: string; payload?: unknown }); return true; } },
+        (pcm, rate) => {
+          binaryCalls.push({ pcm, rate });
+          return binaryOk;
+        },
+      );
+      await controller.start();
+      expect(onAudio).toBeTypeOf('function');
+
+      onAudio!({ inputBuffer: { getChannelData: () => new Float32Array([0, 0.5, -0.5]) } });
+      expect(binaryCalls).toHaveLength(1);
+      expect(btoaSpy).not.toHaveBeenCalled();
+      expect(sentJson.filter((m) => m.type === 'virtual-mic-audio')).toHaveLength(0);
+
+      binaryOk = false;
+      onAudio!({ inputBuffer: { getChannelData: () => new Float32Array([0, 0.25]) } });
+      expect(binaryCalls).toHaveLength(2);
+      expect(btoaSpy).toHaveBeenCalledTimes(1);
+      expect(sentJson.filter((m) => m.type === 'virtual-mic-audio')).toHaveLength(1);
+
+      controller.dispose();
+    } finally {
+      btoaSpy.mockRestore();
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNav });
+      (globalThis as { AudioContext?: unknown }).AudioContext = origAudioCtx;
+      (globalThis as { window?: unknown }).window = origWindow;
+    }
+  });
 });

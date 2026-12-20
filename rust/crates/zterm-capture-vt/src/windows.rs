@@ -638,6 +638,8 @@ struct WindowsCaptureInner {
     first_frame_ready: AtomicBool,
     last_error: Mutex<Option<String>>,
     stop_flag: AtomicBool,
+    wgc_active: AtomicBool,
+    live_force_keyframe: AtomicBool,
     child: Mutex<Option<Child>>,
 }
 
@@ -826,37 +828,56 @@ fn scale_windows_output_size(w: u32, h: u32, scale_pct: u32) -> (u32, u32) {
     ((out_w & !1).max(2), (out_h & !1).max(2))
 }
 
+fn scale_atlas_tiles(
+    tiles: &[[u32; 6]],
+    canvas_w: u32,
+    canvas_h: u32,
+    out_w: u32,
+    out_h: u32,
+) -> Vec<[u32; 6]> {
+    if canvas_w == 0 || canvas_h == 0 || (canvas_w == out_w && canvas_h == out_h) {
+        return tiles.to_vec();
+    }
+    let sx = f64::from(out_w) / f64::from(canvas_w);
+    let sy = f64::from(out_h) / f64::from(canvas_h);
+    tiles
+        .iter()
+        .map(|&[pid, wid, dx, dy, dw, dh]| {
+            let x = ((f64::from(dx) * sx).round() as u32) & !1;
+            let y = ((f64::from(dy) * sy).round() as u32) & !1;
+            let w = ((f64::from(dw) * sx).round() as u32)
+                .max(2)
+                .min(out_w.saturating_sub(x).max(2))
+                & !1;
+            let h = ((f64::from(dh) * sy).round() as u32)
+                .max(2)
+                .min(out_h.saturating_sub(y).max(2))
+                & !1;
+            [pid, wid, x, y, w.max(2), h.max(2)]
+        })
+        .collect()
+}
+
 fn spawn_ffmpeg(
     cfg: &CaptureConfig,
     budget: (u32, u32),
     tiles: &[[u32; 6]],
     scale_pct: u32,
     fallback: WindowsCaptureFallbackState,
+    route: WindowsCaptureInputKind,
 ) -> std::io::Result<(Child, u32, u32, WindowsEncoderBackend, (u32, u32), Vec<[u32; 6]>, bool, bool)> {
     let ffmpeg = resolve_ffmpeg_binary();
     let encoder = select_windows_encoder(&ffmpeg, fallback.force_software)?;
     let backend = encoder.backend;
-    let route = windows_capture_input_chips()
-        .run(
-            &DEFAULT_WINDOWS_CAPTURE_INPUT_COLD_POLICY,
-            WindowsCaptureInputHotInput {
-                has_tiles: !tiles.is_empty(),
-                has_target_window: cfg.target_window_id > 0,
-                game_mode: cfg.game_mode,
-                fps: cfg.fps,
-                dda_failed: fallback.force_gdi,
-            },
-        )
-        .map_err(|e| capture_policy_error("WINDOWS_CAPTURE_INPUT", e))?;
     let (input, final_w, final_h, feed_canvas, feed_tiles) = match route {
-        WindowsCaptureInputKind::RawPipeAtlas => {
+        WindowsCaptureInputKind::RawPipeAtlas | WindowsCaptureInputKind::WgcD3d11Atlas => {
             let cap_w = (budget.0 & !1).max(2);
             let cap_h = (budget.1 & !1).max(2);
             let (base_w, base_h) = fit_capture_size(cap_w, cap_h, cfg.width.max(320), cfg.height.max(240));
             let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
             (FfmpegInputSpec::RawPipeBgra { cap_w, cap_h }, final_w, final_h, (cap_w, cap_h), tiles.to_vec())
         }
-        WindowsCaptureInputKind::RawPipeWindow => {
+        WindowsCaptureInputKind::RawPipeWindow | WindowsCaptureInputKind::WgcD3d11Window => {
             let Some((cap_w, cap_h, _, _, base_w, base_h)) = resolve_capture_region(cfg) else {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::NotFound,
@@ -1305,7 +1326,90 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
     while !inner.stop_flag.load(Ordering::Relaxed) {
         let cfg = inner.cfg.lock().unwrap().clone();
         let scale_pct = inner.sampling_scale_pct.load(Ordering::Relaxed);
-        let spawned = spawn_ffmpeg(&cfg, budget, &tiles, scale_pct, fallback);
+        let route = match windows_capture_input_chips().run(
+            &DEFAULT_WINDOWS_CAPTURE_INPUT_COLD_POLICY,
+            WindowsCaptureInputHotInput {
+                has_tiles: !tiles.is_empty(),
+                has_target_window: cfg.target_window_id > 0,
+                game_mode: cfg.game_mode,
+                fps: cfg.fps,
+                wgc_failed: fallback.wgc_failed,
+                dda_failed: fallback.force_gdi,
+            },
+        ) {
+            Ok(r) => r,
+            Err(err) => {
+                *inner.last_error.lock().unwrap() = Some(format!("WINDOWS_CAPTURE_INPUT: {err}"));
+                break;
+            }
+        };
+
+        if matches!(
+            route,
+            WindowsCaptureInputKind::WgcD3d11Atlas | WindowsCaptureInputKind::WgcD3d11Window
+        ) {
+            let wgc_layout = if route == WindowsCaptureInputKind::WgcD3d11Atlas {
+                let cap_w = (budget.0 & !1).max(2);
+                let cap_h = (budget.1 & !1).max(2);
+                let (base_w, base_h) =
+                    fit_capture_size(cap_w, cap_h, cfg.width.max(320), cfg.height.max(240));
+                let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
+                let scaled_tiles = scale_atlas_tiles(&tiles, cap_w, cap_h, final_w, final_h);
+                Some((final_w, final_h, scaled_tiles))
+            } else {
+                resolve_capture_region(&cfg).map(|(_, _, _, _, base_w, base_h)| {
+                    let (final_w, final_h) = scale_windows_output_size(base_w, base_h, scale_pct);
+                    let single_tile = vec![[
+                        cfg.target_pid as u32,
+                        cfg.target_window_id,
+                        0,
+                        0,
+                        final_w,
+                        final_h,
+                    ]];
+                    (final_w, final_h, single_tile)
+                })
+            };
+            let Some((final_w, final_h, wgc_tiles)) = wgc_layout else {
+                fallback.wgc_failed = true;
+                tracing::warn!(?route, "WGC target geometry unavailable; falling back to raw pipe");
+                continue;
+            };
+
+            inner.wgc_active.store(true, Ordering::Release);
+            inner.intentional_restart.store(false, Ordering::Release);
+            let outcome = crate::windows_wgc_nv12::run_wgc_d3d11_session(
+                crate::windows_wgc_nv12::WgcSessionParams {
+                    out_w: final_w,
+                    out_h: final_h,
+                    fps: cfg.fps,
+                    bitrate_bps: cfg.bitrate_bps,
+                    keyframe_interval_sec: cfg.keyframe_interval_sec,
+                    shows_cursor: cfg.shows_cursor,
+                    game_mode: cfg.game_mode,
+                    tiles: &wgc_tiles,
+                    stop_flag: &inner.stop_flag,
+                    restart_flag: &inner.intentional_restart,
+                    live_bitrate_bps: &inner.applied_bitrate_bps,
+                    live_force_keyframe: &inner.live_force_keyframe,
+                },
+                |frame| push_frame(&inner, frame),
+            );
+            inner.wgc_active.store(false, Ordering::Release);
+            let _ = inner.intentional_restart.swap(false, Ordering::AcqRel);
+            match outcome {
+                crate::windows_wgc_nv12::WgcSessionOutcome::Completed { emitted_frames } => {
+                    tracing::debug!(?route, emitted_frames, "WGC D3D11 NV12 session completed");
+                }
+                crate::windows_wgc_nv12::WgcSessionOutcome::FallbackRequired { reason } => {
+                    tracing::warn!(?route, %reason, "WGC D3D11 NV12 unavailable; falling back to raw pipe");
+                    fallback.wgc_failed = true;
+                }
+            }
+            continue;
+        }
+
+        let spawned = spawn_ffmpeg(&cfg, budget, &tiles, scale_pct, fallback, route);
         let (mut child, w, h, backend, feed_canvas, feed_tiles, used_dda, used_dda_gpu_zerocopy) = match spawned {
             Ok(ok) => ok,
             Err(err) => {
@@ -1806,6 +1910,8 @@ impl CaptureVtSession {
             first_frame_ready: AtomicBool::new(false),
             last_error: Mutex::new(None),
             stop_flag: AtomicBool::new(false),
+            wgc_active: AtomicBool::new(false),
+            live_force_keyframe: AtomicBool::new(false),
             child: Mutex::new(None),
         });
         let on_audio_cb = inner.cfg.lock().ok().and_then(|c| c.on_audio.clone());
@@ -2127,6 +2233,10 @@ impl CaptureVtSession {
             }
             return;
         }
+        if self.inner.wgc_active.load(Ordering::Acquire) {
+            self.inner.live_force_keyframe.store(true, Ordering::Release);
+            return;
+        }
         let needs_restart = self
             .inner
             .last_keyframe_at
@@ -2387,6 +2497,8 @@ mod tests {
             first_frame_ready: AtomicBool::new(false),
             last_error: Mutex::new(None),
             stop_flag: AtomicBool::new(false),
+            wgc_active: AtomicBool::new(false),
+            live_force_keyframe: AtomicBool::new(false),
             child: Mutex::new(None),
         });
         let session = CaptureVtSession { inner: Arc::clone(&inner), worker: None, audio_worker: None };
