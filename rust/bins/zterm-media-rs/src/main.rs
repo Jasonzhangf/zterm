@@ -233,6 +233,66 @@ async fn main() -> anyhow::Result<()> {
         .route("/", get(ws_handler))
         .with_state(state);
 
+    // Watch local OS clipboard changes and push non-echo updates to local daemon-lite clipboard hub.
+    {
+        let watch_state = Arc::clone(&shutdown_state);
+        tokio::spawn(async move {
+            let mut last_cc = tokio::task::spawn_blocking(zterm_clipboard::change_count)
+                .await
+                .unwrap_or(0);
+            let mut last_pushed_sig: Option<String> = None;
+            let mut tick = tokio::time::interval(std::time::Duration::from_millis(1500));
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                let ws = Arc::clone(&watch_state);
+                let prev_cc = last_cc;
+                let prev_pushed = last_pushed_sig.clone();
+                let res = tokio::task::spawn_blocking(move || {
+                    let cc = zterm_clipboard::change_count();
+                    if cc == prev_cc {
+                        return None;
+                    }
+                    if zterm_clipboard::is_transient_paste_active() {
+                        return Some((cc, None));
+                    }
+                    let same_written_cc = *ws.last_written_clipboard_change_count.lock().unwrap() == Some(cc);
+                    if same_written_cc {
+                        return Some((cc, None));
+                    }
+                    let last_written_sig = ws.last_written_clipboard_sig.lock().unwrap().clone();
+                    let (kind, sig, text, img) = if let Some(b64) = zterm_clipboard::read_png_base64() {
+                        ("image", zterm_clipboard::image_signature(&b64), None, Some(b64))
+                    } else if let Some(t) = zterm_clipboard::read_text() {
+                        let s = zterm_clipboard::text_signature(&t);
+                        ("text", s, Some(t), None)
+                    } else {
+                        return Some((cc, None));
+                    };
+                    if sig.is_empty()
+                        || last_written_sig.as_deref() == Some(sig.as_str())
+                        || prev_pushed.as_deref() == Some(sig.as_str())
+                    {
+                        return Some((cc, None));
+                    }
+                    Some((cc, Some((kind.to_string(), sig, text, img))))
+                })
+                .await
+                .ok()
+                .flatten();
+
+                if let Some((cc, maybe_payload)) = res {
+                    last_cc = cc;
+                    if let Some((kind, sig, text, img)) = maybe_payload {
+                        if post_clipboard_hub_item_local(&kind, &sig, text.as_deref(), img.as_deref()).await {
+                            last_pushed_sig = Some(sig);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     // Monitor geometry and membership on the same tick while a stage is active.
     // Follow manual moves without arranging the desktop.
     {
@@ -2738,6 +2798,65 @@ pub(crate) fn parse_app_window_target_id(tid: &str) -> Option<(i32, u32)> {
     let pid = pid_s.parse::<i32>().ok().filter(|&p| p > 0)?;
     let wid = wid_s.parse::<u32>().ok().filter(|&w| w > 0)?;
     Some((pid, wid))
+}
+
+fn resolve_local_daemon_endpoint() -> (u16, Option<String>) {
+    let runtime_path = std::env::var_os("ZTERM_DAEMON_RUNTIME_PATH")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(|home| std::path::PathBuf::from(home).join(".zterm").join("daemon-runtime.json"))
+        });
+    if let Some(path) = runtime_path {
+        if let Ok(raw) = std::fs::read_to_string(path) {
+            if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+                let port = val.get("port").and_then(|v| v.as_u64()).and_then(|p| u16::try_from(p).ok()).unwrap_or(3333);
+                let token = val.get("authToken").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+                return (port, token);
+            }
+        }
+    }
+    let port = std::env::var("ZTERM_DAEMON_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(3333);
+    (port, None)
+}
+
+async fn post_clipboard_hub_item_local(
+    kind: &str,
+    sig: &str,
+    text: Option<&str>,
+    image_png_base64: Option<&str>,
+) -> bool {
+    use tokio::io::AsyncWriteExt as _;
+    let (port, token) = resolve_local_daemon_endpoint();
+    let body = serde_json::to_string(&json!({
+        "kind": kind,
+        "text": text,
+        "imagePngBase64": image_png_base64,
+        "contentHash": sig,
+    }))
+    .unwrap_or_default();
+    if body.is_empty() {
+        return false;
+    }
+    let mut req = format!(
+        "POST /v1/clipboard-hub/items HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+        body.len()
+    );
+    if let Some(tok) = token {
+        req.push_str(&format!("Authorization: Bearer {tok}\r\n"));
+    }
+    req.push_str("\r\n");
+    req.push_str(&body);
+    let Ok(Ok(mut stream)) = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        tokio::net::TcpStream::connect(("127.0.0.1", port)),
+    )
+    .await
+    else {
+        return false;
+    };
+    stream.write_all(req.as_bytes()).await.is_ok()
 }
 
 fn is_recent_clipboard_echo(state: &AppState, sig: &str, current_cc: i64) -> bool {

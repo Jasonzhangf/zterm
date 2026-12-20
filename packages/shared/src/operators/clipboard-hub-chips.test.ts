@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeClipboardContentHash,
   createQuickPhraseDraftFromClipboard,
+  decideClipboardIdempotentSync,
   filterAndSortClipboardEntries,
   removeQuickPhrase,
   upsertClipboardHistoryEntry,
@@ -55,5 +57,14 @@ describe('clipboard hub and quick phrases chips', () => {
     expect(updated[0]?.title).toBe('Git 状态');
     expect(updated[0]?.content).toBe('git status -sb');
     expect(removeQuickPhrase(updated, updated[0]!.phraseId)).toHaveLength(0);
+  });
+
+  it('enforces idempotent sync by suppressing hub-echo copies and duplicates', () => {
+    const hash = computeClipboardContentHash('text', 'hello hub');
+    expect(hash).toMatch(/^text:9:/);
+    expect(decideClipboardIdempotentSync({ contentHash: '' })).toBe('ignore-empty');
+    expect(decideClipboardIdempotentSync({ contentHash: hash, lastAppliedFromHubHash: hash })).toBe('ignore-hub-echo');
+    expect(decideClipboardIdempotentSync({ contentHash: hash, lastSyncedHash: hash })).toBe('ignore-duplicate');
+    expect(decideClipboardIdempotentSync({ contentHash: hash, lastAppliedFromHubHash: 'other', lastSyncedHash: 'other2' })).toBe('publish-to-hub');
   });
 });

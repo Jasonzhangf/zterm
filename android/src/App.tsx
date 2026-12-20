@@ -94,6 +94,8 @@ import {
 } from './lib/workspace-tab-thumbnails';
 import { ConnectionsPage } from './pages/ConnectionsPage';
 import { ClipboardHubDrawer } from './pages/ClipboardHubDrawer';
+import { HubFloatingOrb } from './components/hub/HubFloatingOrb';
+import { readLocalFileHubConfig } from './lib/file-hub-config-client';
 import { ConnectionPropertiesPage } from './pages/ConnectionPropertiesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TerminalPage } from './pages/TerminalPage';
@@ -1905,6 +1907,23 @@ export function AppContent({
           </div>
         </div>
       ) : null}
+      {!fileHubOpen && !clipboardHubOpen && (
+        <HubFloatingOrb
+          onOpenHub={() => setFileHubOpen(true)}
+          onDropFiles={(files) => {
+            const dropped: ResolvedSuperHubDropItem[] = files.map((file, idx) => ({
+              id: `orb-drop-${Date.now()}-${idx}`,
+              kind: file.type.startsWith('image/') ? 'image' : 'file',
+              label: file.name,
+              file,
+              mimeType: file.type || 'application/octet-stream',
+              size: file.size,
+            }));
+            setPendingDroppedHubItems(dropped);
+            setFileHubOpen(true);
+          }}
+        />
+      )}
       <FileHubDrawer
         open={fileHubOpen}
         hosts={homeSavedConnections}
@@ -1913,6 +1932,10 @@ export function AppContent({
         onConsumeInitialShared={() => setPendingSharedPayload(null)}
         initialDroppedItems={pendingDroppedHubItems}
         onConsumeInitialDropped={() => setPendingDroppedHubItems(null)}
+        onOpenClipboard={() => {
+          setFileHubOpen(false);
+          setClipboardHubOpen(true);
+        }}
         onOpenSettings={() => {
           setFileHubOpen(false);
           handleOpenSettingsPage();
@@ -1922,6 +1945,17 @@ export function AppContent({
       <ClipboardHubDrawer
         open={clipboardHubOpen}
         onClose={() => setClipboardHubOpen(false)}
+        defaultTab="shared"
+        hubHost={(() => {
+          const cfg = readLocalFileHubConfig();
+          return homeSavedConnections.find(
+            (h) => h.daemonHostId === cfg.defaultStorageDeviceId || h.id === cfg.defaultStorageDeviceId,
+          ) ?? homeSavedConnections[0] ?? null;
+        })()}
+        onOpenFiles={() => {
+          setClipboardHubOpen(false);
+          setFileHubOpen(true);
+        }}
         hasActiveRemoteTarget={Boolean(terminalActiveSession)}
         onSendTextToRemote={(text) => {
           if (terminalActiveSession) {

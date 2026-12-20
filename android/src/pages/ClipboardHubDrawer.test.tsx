@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetClipboardHubSyncStateForTests } from '../lib/clipboard-hub-sync-client';
+import type { Host } from '../lib/types';
 import { ClipboardHubDrawer } from './ClipboardHubDrawer';
 
 describe('Android ClipboardHubDrawer', () => {
   beforeEach(() => {
+    cleanup();
     localStorage.clear();
+    resetClipboardHubSyncStateForTests();
     localStorage.setItem(
       'zterm:android:clipboard-history:v1',
       JSON.stringify([
@@ -48,5 +52,70 @@ describe('Android ClipboardHubDrawer', () => {
     fireEvent.click(screen.getByText('保存短语'));
     fireEvent.click(screen.getByText('发送'));
     expect(sendRemoteMock).toHaveBeenCalledWith('pnpm test');
+  });
+
+  it('copies remote hub clipboard item locally without echoing it back to the hub', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    let currentLocalClip = '';
+    const readTextMock = vi.fn(async () => currentLocalClip);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock, readText: readTextMock },
+    });
+
+    const remoteItem = {
+      entryId: 'remote-1',
+      kind: 'text' as const,
+      text: 'from-mac-studio',
+      sourceDevice: 'MacStudio',
+      createdAt: '2026-12-20T00:00:00.000Z',
+      updatedAtMs: 5000,
+      shared: true,
+    };
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return new Response(JSON.stringify({ ok: true, items: [remoteItem] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true, items: [remoteItem] }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const host = {
+      id: 'mac-studio',
+      name: 'MacStudio',
+      tailscaleHost: '100.66.1.50',
+      bridgePort: 3333,
+    } as Host;
+
+    render(
+      <ClipboardHubDrawer
+        open
+        defaultTab="shared"
+        hubHost={host}
+        onClose={vi.fn()}
+        onSendTextToRemote={vi.fn()}
+        hasActiveRemoteTarget
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('android-clipboard-use-latest')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('android-clipboard-use-latest'));
+    await waitFor(() => expect(writeTextMock).toHaveBeenCalledWith('from-mac-studio'));
+
+    // Now simulate local clipboard read returning the exact item just copied from Hub -> must NOT POST back!
+    currentLocalClip = 'from-mac-studio';
+    fireEvent.click(screen.getByText('读取本机'));
+    await new Promise((r) => setTimeout(r, 20));
+    const postCallsAfterEcho = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
+    expect(postCallsAfterEcho).toHaveLength(0);
+
+    // A genuinely new local copy MUST publish to the Hub.
+    currentLocalClip = 'brand-new-phone-copy';
+    fireEvent.click(screen.getByText('读取本机'));
+    await waitFor(() => {
+      const postCalls = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
+      expect(postCalls).toHaveLength(1);
+    });
+    vi.unstubAllGlobals();
   });
 });

@@ -9,6 +9,7 @@ export interface ClipboardHistoryItem {
   readonly kind: ClipboardEntryKind;
   readonly text?: string;
   readonly imagePngBase64?: string;
+  readonly contentHash?: string;
   readonly sourceDevice: string;
   readonly createdAt: string;
   readonly updatedAtMs: number;
@@ -153,4 +154,80 @@ export function removeQuickPhrase(
   phraseId: string,
 ): readonly QuickPhraseItem[] {
   return phrases.filter((p) => p.phraseId !== phraseId);
+}
+
+export function computeClipboardContentHash(
+  kind: ClipboardEntryKind,
+  text?: string,
+  imagePngBase64?: string,
+): string {
+  const raw = kind === 'text' ? (text ?? '') : (imagePngBase64 ?? '');
+  if (!raw) return '';
+  let hash = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
+  for (let i = 0; i < raw.length; i += 1) {
+    hash ^= BigInt(raw.charCodeAt(i));
+    hash = BigInt.asUintN(64, hash * prime);
+  }
+  return `${kind}:${raw.length}:${hash.toString(16)}`;
+}
+
+export type ClipboardSyncLoopAction = 'ignore-empty' | 'ignore-hub-echo' | 'ignore-duplicate' | 'publish-to-hub';
+
+export interface ClipboardIdempotentSyncRow {
+  readonly hasContent: boolean;
+  readonly matchesHubEcho: boolean | undefined;
+  readonly matchesLastSynced: boolean | undefined;
+  readonly action: ClipboardSyncLoopAction;
+}
+
+export interface ClipboardIdempotentSyncInput {
+  readonly contentHash: string;
+  readonly lastAppliedFromHubHash?: string | null;
+  readonly lastSyncedHash?: string | null;
+}
+
+// @table:decisions module=clipboard_hub_chips object=ClipboardIdempotentSyncPolicy
+export const CLIPBOARD_IDEMPOTENT_SYNC_TABLE: readonly ClipboardIdempotentSyncRow[] = Object.freeze([
+  { hasContent: false, matchesHubEcho: undefined, matchesLastSynced: undefined, action: 'ignore-empty' },
+  { hasContent: true, matchesHubEcho: true, matchesLastSynced: undefined, action: 'ignore-hub-echo' },
+  { hasContent: true, matchesHubEcho: false, matchesLastSynced: true, action: 'ignore-duplicate' },
+  { hasContent: true, matchesHubEcho: false, matchesLastSynced: false, action: 'publish-to-hub' },
+]);
+
+export const CLIPBOARD_IDEMPOTENT_SYNC_CHIP: CompositeChip<
+  readonly ClipboardIdempotentSyncRow[],
+  ClipboardIdempotentSyncInput,
+  ClipboardSyncLoopAction
+> = bindTypedChips('shared.clipboard_hub.idempotent_sync', 'clipboard_sync_input', 'clipboard_sync_action', [
+  chip(
+    'classify_clipboard_sync',
+    'clipboard_sync_input',
+    'classified_clipboard_sync',
+    'Pure',
+    (_table: readonly ClipboardIdempotentSyncRow[], input: ClipboardIdempotentSyncInput) => {
+      const hash = input.contentHash.trim();
+      return {
+        hasContent: hash.length > 0,
+        matchesHubEcho: hash.length > 0 && hash === (input.lastAppliedFromHubHash?.trim() || ''),
+        matchesLastSynced: hash.length > 0 && hash === (input.lastSyncedHash?.trim() || ''),
+      };
+    },
+  ),
+  chip(
+    'decide_clipboard_sync',
+    'classified_clipboard_sync',
+    'clipboard_sync_action',
+    'Pure',
+    (
+      table: readonly ClipboardIdempotentSyncRow[],
+      facts: { hasContent: boolean; matchesHubEcho: boolean; matchesLastSynced: boolean },
+    ): ClipboardSyncLoopAction => l0TableDecide(table, facts, 'ordered').action,
+  ),
+]);
+
+export function decideClipboardIdempotentSync(
+  input: ClipboardIdempotentSyncInput,
+): ClipboardSyncLoopAction {
+  return CLIPBOARD_IDEMPOTENT_SYNC_CHIP.run(CLIPBOARD_IDEMPOTENT_SYNC_TABLE, input);
 }

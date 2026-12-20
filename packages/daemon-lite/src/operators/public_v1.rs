@@ -239,6 +239,7 @@ pub struct PublicV1Runtime {
     pub runtime_file_path: PathBuf,
     state_file_path: PathBuf,
     pub(crate) file_hub_manifest_lock: tokio::sync::Mutex<()>,
+    pub(crate) clipboard_hub_items: tokio::sync::RwLock<Vec<crate::operators::clipboard_hub::ClipboardHubItem>>,
     pub(crate) pty: Mutex<Option<Arc<crate::operators::pty::PtyManager>>>,
     pub(crate) http_client: reqwest::Client,
     pub(crate) inner: Mutex<InnerState>,
@@ -306,6 +307,7 @@ impl PublicV1Runtime {
             runtime_file_path,
             state_file_path,
             file_hub_manifest_lock: tokio::sync::Mutex::new(()),
+            clipboard_hub_items: tokio::sync::RwLock::new(Vec::new()),
             pty: Mutex::new(None),
             http_client,
             inner: Mutex::new(InnerState {

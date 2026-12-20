@@ -1,4 +1,5 @@
 pub mod ansi;
+pub mod clipboard_hub;
 pub mod delivery;
 pub mod file_hub;
 pub mod media_bridge;
