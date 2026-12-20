@@ -1,4 +1,4 @@
-import type { CSSProperties, RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { RemoteWindowIcon } from './remote-window-icons';
 import {
   PC_KEYBOARD_LAYOUT_TABLE,
@@ -25,6 +25,13 @@ export interface RemoteWindowPcKeyboardProps {
   onClose: () => void;
   swipeRef: RefObject<{ startX: number; startY: number; handled: boolean } | null>;
   swipeConsumedAtRef: RefObject<number>;
+  wideScreen?: boolean;
+  floating?: boolean;
+  onToggleFloating?: () => void;
+  floatingPosition?: { left: number; top: number };
+  onFloatingPositionChange?: (next: { left: number; top: number }) => void;
+  viewportWidth?: number;
+  viewportHeight?: number;
 }
 
 const VIEW_TABS: readonly [PcKeyboardView, string][] = [
@@ -76,7 +83,76 @@ export function RemoteWindowPcKeyboard({
   onClose,
   swipeRef,
   swipeConsumedAtRef,
+  wideScreen = false,
+  floating = false,
+  onToggleFloating,
+  floatingPosition,
+  onFloatingPositionChange,
+  viewportWidth = 1024,
+  viewportHeight = 768,
 }: RemoteWindowPcKeyboardProps) {
+  const [pressedKeyId, setPressedKeyId] = useState<string | null>(null);
+  const releaseTimerRef = useRef<number | null>(null);
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    originLeft: number;
+    originTop: number;
+    panelWidth: number;
+    panelHeight: number;
+  } | null>(null);
+
+  useEffect(() => () => {
+    if (releaseTimerRef.current !== null) {
+      window.clearTimeout(releaseTimerRef.current);
+      releaseTimerRef.current = null;
+    }
+  }, []);
+
+  const beginKeyPress = (id: string) => {
+    if (releaseTimerRef.current !== null) {
+      window.clearTimeout(releaseTimerRef.current);
+      releaseTimerRef.current = null;
+    }
+    setPressedKeyId(id);
+  };
+
+  const endKeyPress = (id: string, delayMs = 110) => {
+    if (releaseTimerRef.current !== null) {
+      window.clearTimeout(releaseTimerRef.current);
+    }
+    releaseTimerRef.current = window.setTimeout(() => {
+      releaseTimerRef.current = null;
+      setPressedKeyId((cur) => (cur === id ? null : cur));
+    }, delayMs);
+  };
+
+  const keyPressHandlers = (id: string) => ({
+    onPointerDown: () => beginKeyPress(id),
+    onPointerUp: () => endKeyPress(id, 110),
+    onPointerCancel: () => endKeyPress(id, 40),
+    onPointerLeave: () => endKeyPress(id, 40),
+    onTouchStart: () => beginKeyPress(id),
+    onTouchEnd: () => endKeyPress(id, 110),
+    onTouchCancel: () => endKeyPress(id, 40),
+  });
+
+  const isFloating = Boolean(wideScreen && floating);
+  const floatingWidth = Math.min(560, Math.max(320, viewportWidth - 24));
+  const resolvedFloatingPos = (() => {
+    const measuredRect = panelRef.current?.getBoundingClientRect();
+    const w = measuredRect?.width || floatingWidth;
+    const h = measuredRect?.height || 340;
+    const maxLeft = Math.max(8, viewportWidth - w - 8);
+    const maxTop = Math.max(8, viewportHeight - h - 8);
+    const rawLeft = floatingPosition?.left ?? Math.round((viewportWidth - w) / 2);
+    const rawTop = floatingPosition?.top ?? Math.max(8, viewportHeight - h - 20);
+    return {
+      left: Math.min(maxLeft, Math.max(8, Math.round(rawLeft))),
+      top: Math.min(maxTop, Math.max(8, Math.round(rawTop))),
+    };
+  })();
+
   const shortcutCards = buildPcShortcutCards(isMacHost);
   const {
     mainTopRow,
@@ -120,18 +196,31 @@ export function RemoteWindowPcKeyboard({
       : (shifted && spec.shiftLabel ? spec.shiftLabel : spec.key);
     const hasIcon = Boolean(spec.iconName);
     const showText = !hasIcon || Boolean(spec.showLabelWithIcon);
+    const keyId = `${spec.code}-${spec.label}`;
+    const isPressed = pressedKeyId === keyId;
 
     return (
       <button
-        key={`${spec.code}-${spec.label}`}
+        key={keyId}
         type="button"
         aria-label={spec.ariaLabel ?? displayText}
-        onClick={() => onDispatchKey(dispatchKey, spec.code)}
+        data-pressed={isPressed ? 'true' : undefined}
+        {...keyPressHandlers(keyId)}
+        onClick={() => {
+          beginKeyPress(keyId);
+          endKeyPress(keyId, 110);
+          onDispatchKey(dispatchKey, spec.code);
+        }}
         style={{
           ...keyButtonStyle(spec.weight ?? 1),
           ...(extraStyle ?? {}),
         }}
       >
+        {isPressed ? (
+          <span className="stream-key-preview" data-testid="remote-window-pc-key-preview" aria-hidden="true">
+            {spec.iconName ? <RemoteWindowIcon name={spec.iconName} size={18} /> : displayText}
+          </span>
+        ) : null}
         {spec.iconName ? <RemoteWindowIcon name={spec.iconName} size={15} /> : null}
         {showText ? <span style={{ fontSize: displayText.length >= 5 ? 11 : 13 }}>{displayText}</span> : null}
       </button>
@@ -142,7 +231,13 @@ export function RemoteWindowPcKeyboard({
     <div style={ROW_STYLE} data-testid="remote-window-pc-keyboard-modifiers">
       <button
         type="button"
-        onClick={onToggleComboMode}
+        onClick={() => {
+          beginKeyPress('mod-combo');
+          endKeyPress('mod-combo', 110);
+          onToggleComboMode();
+        }}
+        {...keyPressHandlers('mod-combo')}
+        data-pressed={pressedKeyId === 'mod-combo' ? 'true' : undefined}
         aria-pressed={comboMode}
         style={keyButtonStyle(1.6)}
       >
@@ -152,7 +247,13 @@ export function RemoteWindowPcKeyboard({
       <button
         type="button"
         aria-label="Esc"
-        onClick={() => onDispatchKey('Escape', 'Escape')}
+        {...keyPressHandlers('mod-esc')}
+        data-pressed={pressedKeyId === 'mod-esc' ? 'true' : undefined}
+        onClick={() => {
+          beginKeyPress('mod-esc');
+          endKeyPress('mod-esc', 110);
+          onDispatchKey('Escape', 'Escape');
+        }}
         style={keyButtonStyle(1.0)}
       >
         <span style={{ fontSize: 12 }}>Esc</span>
@@ -160,7 +261,13 @@ export function RemoteWindowPcKeyboard({
       <button
         type="button"
         aria-label="Tab"
-        onClick={() => onDispatchKey('Tab', 'Tab')}
+        {...keyPressHandlers('mod-tab')}
+        data-pressed={pressedKeyId === 'mod-tab' ? 'true' : undefined}
+        onClick={() => {
+          beginKeyPress('mod-tab');
+          endKeyPress('mod-tab', 110);
+          onDispatchKey('Tab', 'Tab');
+        }}
         style={keyButtonStyle(1.0)}
       >
         <RemoteWindowIcon name="kbd-tab" size={14} />
@@ -172,12 +279,19 @@ export function RemoteWindowPcKeyboard({
               : mod === 'alt' ? 'kbd-alt'
                 : undefined;
         const label = resolvePcModifierLabel(mod, isMacHost);
+        const modKeyId = `mod-${mod}`;
         return (
           <button
             key={mod}
             type="button"
             aria-label={mod === 'meta' ? (isMacHost ? 'Command' : 'Win') : label}
-            onClick={() => onToggleMod(mod)}
+            {...keyPressHandlers(modKeyId)}
+            data-pressed={pressedKeyId === modKeyId ? 'true' : undefined}
+            onClick={() => {
+              beginKeyPress(modKeyId);
+              endKeyPress(modKeyId, 110);
+              onToggleMod(mod);
+            }}
             aria-pressed={mods[mod]}
             style={keyButtonStyle(mod === 'shift' ? 1.15 : 1.0)}
           >
@@ -189,6 +303,33 @@ export function RemoteWindowPcKeyboard({
     </div>
   );
 
+  const beginDrag = (clientX: number, clientY: number) => {
+    if (!isFloating) return;
+    const rect = panelRef.current?.getBoundingClientRect();
+    dragRef.current = {
+      startX: clientX,
+      startY: clientY,
+      originLeft: resolvedFloatingPos.left,
+      originTop: resolvedFloatingPos.top,
+      panelWidth: rect?.width || floatingWidth,
+      panelHeight: rect?.height || 340,
+    };
+  };
+
+  const moveDrag = (clientX: number, clientY: number) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const maxLeft = Math.max(8, viewportWidth - drag.panelWidth - 8);
+    const maxTop = Math.max(8, viewportHeight - drag.panelHeight - 8);
+    const nextLeft = Math.min(maxLeft, Math.max(8, Math.round(drag.originLeft + (clientX - drag.startX))));
+    const nextTop = Math.min(maxTop, Math.max(8, Math.round(drag.originTop + (clientY - drag.startY))));
+    onFloatingPositionChange?.({ left: nextLeft, top: nextTop });
+  };
+
+  const endDrag = () => {
+    dragRef.current = null;
+  };
+
   return (
     <div
       ref={panelRef}
@@ -196,33 +337,68 @@ export function RemoteWindowPcKeyboard({
       data-no-drag="true"
       data-testid="remote-window-pc-keyboard-panel"
       data-pc-keyboard-view={view}
+      data-pc-keyboard-floating={isFloating ? 'true' : undefined}
       onPointerDown={(e) => {
         e.stopPropagation();
-        beginSwipe(e.clientX, e.clientY);
+        if (!dragRef.current) beginSwipe(e.clientX, e.clientY);
       }}
-      onPointerMove={(e) => moveSwipe(e.clientX, e.clientY)}
-      onPointerUp={clearSwipe}
-      onPointerCancel={clearSwipe}
+      onPointerMove={(e) => {
+        if (dragRef.current) {
+          moveDrag(e.clientX, e.clientY);
+          return;
+        }
+        moveSwipe(e.clientX, e.clientY);
+      }}
+      onPointerUp={() => {
+        endDrag();
+        clearSwipe();
+      }}
+      onPointerCancel={() => {
+        endDrag();
+        clearSwipe();
+      }}
       onTouchStart={(e) => {
         e.stopPropagation();
-        if (e.touches.length === 1) beginSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY);
+        if (!dragRef.current && e.touches.length === 1) beginSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY);
       }}
       onTouchMove={(e) => {
+        if (dragRef.current && e.touches.length === 1) {
+          moveDrag(e.touches[0]!.clientX, e.touches[0]!.clientY);
+          return;
+        }
         if (e.touches.length === 1) moveSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY);
       }}
-      onTouchEnd={clearSwipe}
-      onTouchCancel={clearSwipe}
+      onTouchEnd={() => {
+        endDrag();
+        clearSwipe();
+      }}
+      onTouchCancel={() => {
+        endDrag();
+        clearSwipe();
+      }}
       style={{
         position: 'fixed',
-        left: 0,
-        right: 0,
-        bottom: 0,
-        width: '100%',
+        ...(isFloating
+          ? {
+              left: resolvedFloatingPos.left,
+              top: resolvedFloatingPos.top,
+              width: floatingWidth,
+              borderRadius: 14,
+              border: '1px solid color-mix(in srgb, var(--zterm-panel-border) 70%, transparent)',
+              boxShadow: '0 14px 36px rgba(0, 0, 0, 0.45)',
+              padding: '8px 8px 10px',
+            }
+          : {
+              left: 0,
+              right: 0,
+              bottom: 0,
+              width: '100%',
+              borderTop: '1px solid color-mix(in srgb, var(--zterm-panel-border) 50%, transparent)',
+              padding: '8px 6px calc(8px + env(safe-area-inset-bottom, 0px))',
+            }),
         boxSizing: 'border-box',
         zIndex: 120,
         background: 'var(--zterm-panel-bg)',
-        borderTop: '1px solid color-mix(in srgb, var(--zterm-panel-border) 50%, transparent)',
-        padding: '8px 6px calc(8px + env(safe-area-inset-bottom, 0px))',
         display: 'flex',
         flexDirection: 'column',
         gap: 6,
@@ -231,6 +407,19 @@ export function RemoteWindowPcKeyboard({
       }}
     >
       <div
+        data-testid={isFloating ? 'remote-window-pc-keyboard-drag-handle' : undefined}
+        onPointerDown={(e) => {
+          if (!isFloating) return;
+          if ((e.target as HTMLElement)?.closest('button')) return;
+          e.stopPropagation();
+          beginDrag(e.clientX, e.clientY);
+        }}
+        onTouchStart={(e) => {
+          if (!isFloating || e.touches.length !== 1) return;
+          if ((e.target as HTMLElement)?.closest('button')) return;
+          e.stopPropagation();
+          beginDrag(e.touches[0]!.clientX, e.touches[0]!.clientY);
+        }}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -239,6 +428,8 @@ export function RemoteWindowPcKeyboard({
           width: '100%',
           paddingBottom: 4,
           boxSizing: 'border-box',
+          cursor: isFloating ? 'grab' : undefined,
+          touchAction: isFloating ? 'none' : undefined,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingLeft: 4, minWidth: 0 }}>
@@ -268,6 +459,28 @@ export function RemoteWindowPcKeyboard({
           })}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          {wideScreen && onToggleFloating ? (
+            <button
+              type="button"
+              data-testid="remote-window-pc-keyboard-float-toggle"
+              aria-label={isFloating ? '停靠到底部' : '切换悬浮键盘'}
+              aria-pressed={isFloating}
+              onClick={onToggleFloating}
+              style={{
+                height: 30,
+                padding: '0 8px',
+                borderRadius: 8,
+                border: 'none',
+                fontSize: 12,
+                fontWeight: 500,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+              }}
+            >
+              <span>{isFloating ? '停靠' : '悬浮'}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             data-testid="remote-window-pc-keyboard-to-input"
@@ -312,30 +525,39 @@ export function RemoteWindowPcKeyboard({
           data-testid="remote-window-pc-keyboard-shortcuts"
           style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6, width: '100%' }}
         >
-          {shortcutCards.map((card) => (
-            <button
-              key={`${card.top}-${card.bottom}`}
-              type="button"
-              onClick={() => onDispatchKey(card.key, card.code, card.mods)}
-              style={{
-                height: 52,
-                borderRadius: 8,
-                padding: '4px 4px',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 2,
-                minWidth: 0,
-              }}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600 }}>
-                <RemoteWindowIcon name={card.iconName} size={13} />
-                <span>{card.bottom}</span>
-              </span>
-              <span style={{ fontSize: 10, color: 'var(--zterm-panel-muted)', whiteSpace: 'nowrap' }}>{card.top}</span>
-            </button>
-          ))}
+          {shortcutCards.map((card) => {
+            const cardId = `shortcut-${card.top}-${card.bottom}`;
+            return (
+              <button
+                key={`${card.top}-${card.bottom}`}
+                type="button"
+                {...keyPressHandlers(cardId)}
+                data-pressed={pressedKeyId === cardId ? 'true' : undefined}
+                onClick={() => {
+                  beginKeyPress(cardId);
+                  endKeyPress(cardId, 110);
+                  onDispatchKey(card.key, card.code, card.mods);
+                }}
+                style={{
+                  height: 52,
+                  borderRadius: 8,
+                  padding: '4px 4px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 2,
+                  minWidth: 0,
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600 }}>
+                  <RemoteWindowIcon name={card.iconName} size={13} />
+                  <span>{card.bottom}</span>
+                </span>
+                <span style={{ fontSize: 10, color: 'var(--zterm-panel-muted)', whiteSpace: 'nowrap' }}>{card.top}</span>
+              </button>
+            );
+          })}
         </div>
       ) : view === 'main' ? (
         <>

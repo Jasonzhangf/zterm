@@ -563,7 +563,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     gameMode,
     state, receiverFrameSize, focusedWindowSlotRef, videoSurfaceRef, floatingOverlayRef,
     bottomInsetPx, bottomChromeInsetPx, quickBarDockRef,
-    extraBottomDockHeightPx: workspacePane ? 0 : bottomDockOcclusionPx,
+    extraBottomDockHeightPx: (workspaceSplit && !workspacePaneZoomed) ? 0 : bottomDockOcclusionPx,
     pipActive, onResetGestures: resetSurfaceGestures,
   });
   const {

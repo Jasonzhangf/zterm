@@ -400,18 +400,20 @@ export const decideRemoteWindowDraftAckSettle = (
 
 export type RemoteWindowDockOcclusionMode = 'zero-landscape-floating' | 'pc-keyboard-measured-dominant' | 'pc-keyboard-fallback-dominant' | 'base-dock-occlusion';
 export interface RemoteWindowDockOcclusionRow {
-  readonly landscapeFloating: boolean;
+  readonly landscapeFloating: boolean | undefined;
   readonly pcKeyboardOpen: boolean | undefined;
+  readonly pcKeyboardFloating?: boolean;
   readonly hasMeasuredPcHeight: boolean | undefined;
   readonly mode: RemoteWindowDockOcclusionMode;
 }
 
 // @table:decisions module=remote_window_bottom_docks_policy object=RemoteWindowBottomDockOcclusionPlan
 export const REMOTE_WINDOW_DOCK_OCCLUSION_TABLE: readonly RemoteWindowDockOcclusionRow[] = Object.freeze([
-  { landscapeFloating: true, pcKeyboardOpen: undefined, hasMeasuredPcHeight: undefined, mode: 'zero-landscape-floating' },
-  { landscapeFloating: false, pcKeyboardOpen: true, hasMeasuredPcHeight: true, mode: 'pc-keyboard-measured-dominant' },
-  { landscapeFloating: false, pcKeyboardOpen: true, hasMeasuredPcHeight: false, mode: 'pc-keyboard-fallback-dominant' },
-  { landscapeFloating: false, pcKeyboardOpen: false, hasMeasuredPcHeight: undefined, mode: 'base-dock-occlusion' },
+  { landscapeFloating: undefined, pcKeyboardOpen: true, pcKeyboardFloating: true, hasMeasuredPcHeight: undefined, mode: 'zero-landscape-floating' },
+  { landscapeFloating: undefined, pcKeyboardOpen: true, pcKeyboardFloating: false, hasMeasuredPcHeight: true, mode: 'pc-keyboard-measured-dominant' },
+  { landscapeFloating: undefined, pcKeyboardOpen: true, pcKeyboardFloating: false, hasMeasuredPcHeight: false, mode: 'pc-keyboard-fallback-dominant' },
+  { landscapeFloating: true, pcKeyboardOpen: false, pcKeyboardFloating: undefined, hasMeasuredPcHeight: undefined, mode: 'zero-landscape-floating' },
+  { landscapeFloating: false, pcKeyboardOpen: false, pcKeyboardFloating: undefined, hasMeasuredPcHeight: undefined, mode: 'base-dock-occlusion' },
 ]);
 
 export interface RemoteWindowDockOcclusionColdPolicy {
@@ -428,6 +430,7 @@ export interface RemoteWindowDockOcclusionInput {
   readonly landscapeFloating: boolean;
   readonly baseOcclusionPx: number;
   readonly pcKeyboardOpen: boolean;
+  readonly pcKeyboardFloating?: boolean;
   readonly pcMeasuredHeightPx: number;
 }
 
@@ -439,15 +442,17 @@ export const REMOTE_WINDOW_DOCK_OCCLUSION_CHIPS: CompositeChip<RemoteWindowDockO
       (_c: RemoteWindowDockOcclusionColdPolicy, input: RemoteWindowDockOcclusionInput) => ({
         landscapeFloating: input.landscapeFloating,
         pcKeyboardOpen: input.pcKeyboardOpen,
+        pcKeyboardFloating: Boolean(input.pcKeyboardFloating),
         hasMeasuredPcHeight: input.pcMeasuredHeightPx > 0,
         baseOcclusionPx: Math.max(0, input.baseOcclusionPx),
         ceilPcHeightPx: input.pcMeasuredHeightPx > 0 ? Math.ceil(input.pcMeasuredHeightPx) : 0,
       })),
     chip('decide_dock_occlusion', 'classified_dock_occlusion', 'dock_occlusion_plan', 'Pure',
-      (cold: RemoteWindowDockOcclusionColdPolicy, f: { landscapeFloating: boolean; pcKeyboardOpen: boolean; hasMeasuredPcHeight: boolean; baseOcclusionPx: number; ceilPcHeightPx: number }): RemoteWindowDockOcclusionOutput => {
+      (cold: RemoteWindowDockOcclusionColdPolicy, f: { landscapeFloating: boolean; pcKeyboardOpen: boolean; pcKeyboardFloating: boolean; hasMeasuredPcHeight: boolean; baseOcclusionPx: number; ceilPcHeightPx: number }): RemoteWindowDockOcclusionOutput => {
         const row = l0TableDecide(cold.rules, {
           landscapeFloating: f.landscapeFloating,
           pcKeyboardOpen: f.pcKeyboardOpen,
+          pcKeyboardFloating: f.pcKeyboardFloating,
           hasMeasuredPcHeight: f.hasMeasuredPcHeight,
         });
         const occlusionPx = row.mode === 'zero-landscape-floating' ? 0
