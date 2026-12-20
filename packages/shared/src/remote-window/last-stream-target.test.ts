@@ -206,4 +206,46 @@ describe('last-stream-target matcher table', () => {
       ),
     ).toBeUndefined();
   });
+
+  it('prefers live on-screen window over stale off-screen exact targetRef or earlier off-screen sibling', () => {
+    const offscreenProfiles: RemoteWindowStreamTargetManifest = {
+      ...makeTarget('app-window:443:51', 'iTerm2', 'Profiles', 443),
+      videoTarget: {
+        ...makeTarget('app-window:443:51', 'iTerm2', 'Profiles', 443).videoTarget,
+        appBundleId: 'com.googlecode.iterm2',
+        isOnScreen: false,
+      },
+    };
+    const onscreenMain: RemoteWindowStreamTargetManifest = {
+      ...makeTarget('app-window:443:40', 'iTerm2', 'Default (tmux)', 443),
+      videoTarget: {
+        ...makeTarget('app-window:443:40', 'iTerm2', 'Default (tmux)', 443).videoTarget,
+        appBundleId: 'com.googlecode.iterm2',
+        isOnScreen: true,
+      },
+    };
+
+    expect(
+      resolveCanonicalAppTarget({
+        saved: {
+          targetRef: 'app-window:443:51',
+          appBundleId: 'com.googlecode.iterm2',
+          ownerName: 'iTerm2',
+          title: 'Profiles',
+        },
+        targets: [offscreenProfiles, onscreenMain],
+      })?.streamTargetId,
+    ).toBe('app-window:443:40');
+
+    expect(
+      resolveCanonicalAppTarget({
+        saved: {
+          appBundleId: 'com.googlecode.iterm2',
+          ownerName: 'iTerm2',
+          title: 'Profiles',
+        },
+        targets: [offscreenProfiles, onscreenMain],
+      })?.streamTargetId,
+    ).toBe('app-window:443:40');
+  });
 });

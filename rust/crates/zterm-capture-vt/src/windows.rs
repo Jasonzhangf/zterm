@@ -9,7 +9,10 @@ use crate::windows_capture_chips::{
     DEFAULT_WINDOWS_FFMPEG_ARGS_COLD_POLICY,
 };
 use crate::windows_capture_policy::{WindowsCaptureInputKind, WindowsEncoderBackend};
-use crate::{covers_same_window_set, CaptureConfig, EncodedFrame, LatestFrameSlot, VirtualDisplayBounds};
+use crate::{
+    covers_same_window_set, covers_superset_window_pairs, covers_superset_window_set,
+    CaptureConfig, EncodedFrame, LatestFrameSlot, VirtualDisplayBounds,
+};
 use pipeline_runtime::ontology::CompositeChip;
 use bytes::Bytes;
 use std::io::{Read, Write};
@@ -1834,6 +1837,18 @@ impl CaptureVtSession {
 
     pub fn covers_same_windows(&self, tiles: &[[u32; 6]]) -> bool {
         covers_same_window_set(&self.inner.tiles, tiles)
+    }
+
+    pub fn covers_all_windows(&self, tiles: &[[u32; 6]]) -> bool {
+        covers_superset_window_set(&self.inner.tiles, tiles)
+    }
+
+    pub fn covers_window_pairs(&self, windows: &[(i32, u32)]) -> bool {
+        covers_superset_window_pairs(&self.inner.tiles, windows)
+    }
+
+    pub fn tiles_cover_window_pairs(tiles: &[[u32; 6]], windows: &[(i32, u32)]) -> bool {
+        covers_superset_window_pairs(tiles, windows)
     }
 
     pub fn set_atlas_primary(&self, _window_id: u32, _exclusive: bool, _path_constrained: bool) -> bool {

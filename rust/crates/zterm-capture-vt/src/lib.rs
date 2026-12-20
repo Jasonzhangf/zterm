@@ -1156,6 +1156,18 @@ impl CaptureVtSession {
         covers_same_window_set(&self.tiles, tiles)
     }
 
+    pub fn covers_all_windows(&self, tiles: &[[u32; 6]]) -> bool {
+        covers_superset_window_set(&self.tiles, tiles)
+    }
+
+    pub fn covers_window_pairs(&self, windows: &[(i32, u32)]) -> bool {
+        covers_superset_window_pairs(&self.tiles, windows)
+    }
+
+    pub fn tiles_cover_window_pairs(tiles: &[[u32; 6]], windows: &[(i32, u32)]) -> bool {
+        covers_superset_window_pairs(tiles, windows)
+    }
+
     pub fn set_atlas_focus(&self, window_id: u32, weak_network: bool) -> bool {
         let Ok(plan) = atlas_quality(ATLAS_QUALITY, &self.tiles, window_id, weak_network) else {
             return false;
@@ -1612,6 +1624,28 @@ pub(crate) fn covers_same_window_set(current: &[[u32; 6]], requested: &[[u32; 6]
     current_keys == requested_keys
 }
 
+pub(crate) fn covers_superset_window_set(current: &[[u32; 6]], requested: &[[u32; 6]]) -> bool {
+    if requested.is_empty() || current.len() < requested.len() {
+        return false;
+    }
+    requested
+        .iter()
+        .all(|req| current.iter().any(|cur| cur[0] == req[0] && cur[1] == req[1]))
+}
+
+pub(crate) fn covers_superset_window_pairs(current: &[[u32; 6]], windows: &[(i32, u32)]) -> bool {
+    if windows.is_empty() || current.len() < windows.len() {
+        return false;
+    }
+    windows.iter().all(|&(pid, wid)| {
+        pid > 0
+            && wid > 0
+            && current
+                .iter()
+                .any(|cur| cur[0] == pid as u32 && cur[1] == wid)
+    })
+}
+
 #[cfg(target_os = "macos")]
 pub use macos::CaptureVtSession;
 
@@ -1638,6 +1672,29 @@ mod tests {
         assert!(covers_same_window_set(&existing, &reordered_resized));
         assert!(!covers_same_window_set(&existing, &different_window));
         assert!(!covers_same_window_set(&existing, &subset));
+    }
+
+    #[test]
+    fn covers_superset_window_set_allows_subsets_and_rejects_missing_members() {
+        let existing = [
+            [10, 100, 0, 0, 600, 800],
+            [20, 200, 600, 0, 600, 800],
+            [30, 300, 0, 800, 600, 800],
+            [40, 400, 600, 800, 600, 800],
+        ];
+        assert!(covers_superset_window_set(&existing, &existing));
+        assert!(covers_superset_window_set(
+            &existing,
+            &[[30, 300, 0, 0, 500, 500], [10, 100, 500, 0, 500, 500]]
+        ));
+        assert!(!covers_superset_window_set(
+            &existing,
+            &[[10, 100, 0, 0, 600, 800], [99, 999, 600, 0, 600, 800]]
+        ));
+        assert!(!covers_superset_window_set(&existing, &[]));
+        assert!(covers_superset_window_pairs(&existing, &[(10, 100), (40, 400)]));
+        assert!(!covers_superset_window_pairs(&existing, &[(10, 100), (50, 500)]));
+        assert!(!covers_superset_window_pairs(&existing, &[]));
     }
 
     #[test]

@@ -492,7 +492,7 @@ pub enum ServerEncoderReuseDecision {
     CreateFresh,
     EvictStaleAndCreateFresh,
     ReuseExisting,
-    RejectIncompatibleActiveSubscribers,
+    CreateDistinctEncoder,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -534,7 +534,7 @@ pub const SERVER_ENCODER_REUSE_RULES: &[ServerEncoderReuseRule] = &[
                 && !f.encoder_wedged
                 && !f.workspace_matches
         },
-        op: ServerEncoderReuseDecision::RejectIncompatibleActiveSubscribers,
+        op: ServerEncoderReuseDecision::CreateDistinctEncoder,
     },
 ];
 
@@ -805,6 +805,12 @@ mod tests {
                             assert_eq!(
                                 decision,
                                 ServerEncoderReuseDecision::EvictStaleAndCreateFresh
+                            );
+                        }
+                        if has_existing_encoder && !subscriber_count_zero && !encoder_wedged && !workspace_matches {
+                            assert_eq!(
+                                decision,
+                                ServerEncoderReuseDecision::CreateDistinctEncoder
                             );
                         }
                     }

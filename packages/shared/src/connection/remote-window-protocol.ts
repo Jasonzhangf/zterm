@@ -71,6 +71,7 @@ export interface RemoteWindowStreamTargetManifest {
     paneRectInContentPx?: RemoteWindowStreamRect;
     cropRectTopLeftPx?: RemoteWindowStreamRect;
     contentTopInsetPx?: number;
+    isOnScreen?: boolean;
   };
   // 同 app 多窗口组合推流（background pane）：主窗口之外的窗口平铺在画布中
   compositeWindows?: Array<{
