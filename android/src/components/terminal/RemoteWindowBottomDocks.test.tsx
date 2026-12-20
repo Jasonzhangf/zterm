@@ -9,7 +9,13 @@ import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
 import { useRemoteWindowBackNavigation } from './useRemoteWindowBackNavigation';
 import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
 import { resolveRemoteWindowRenderProjection, dispatchRemoteWindowStandaloneText } from './remote-window-overlay-projection';
-import { HARMONY_IME_ROUTE_TABLE, decideHarmonyImeRoute } from './remote-window-bottom-docks-policy';
+import {
+  HARMONY_IME_ROUTE_TABLE,
+  REMOTE_WINDOW_COMPOSER_ENTER_TABLE,
+  decideHarmonyImeRoute,
+  decideRemoteWindowComposerEnterAction,
+  isMobileImeEnterBeforeInput,
+} from './remote-window-bottom-docks-policy';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
 vi.mock('@capacitor/keyboard', () => ({
@@ -1031,5 +1037,133 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(screen.getByText('连接恢复后自动发送（草稿已保存）')).toBeTruthy();
     expect(input.value).toBe('must not disappear');
     view.unmount();
+  });
+
+  it('handles composer Enter via decision table, mobile IME beforeinput, empty-draft Enter, and composition guard', () => {
+    expect(decideRemoteWindowComposerEnterAction({
+      inputBlocked: true,
+      isComposing: false,
+      hasNonEmptyDraft: true,
+      canSendDirectEnter: true,
+    })).toBe('ignore');
+    expect(decideRemoteWindowComposerEnterAction({
+      inputBlocked: false,
+      isComposing: true,
+      hasNonEmptyDraft: true,
+      canSendDirectEnter: true,
+    })).toBe('ignore');
+    expect(decideRemoteWindowComposerEnterAction({
+      inputBlocked: false,
+      isComposing: false,
+      hasNonEmptyDraft: true,
+      canSendDirectEnter: false,
+    })).toBe('submit-draft');
+    expect(decideRemoteWindowComposerEnterAction({
+      inputBlocked: false,
+      isComposing: false,
+      hasNonEmptyDraft: false,
+      canSendDirectEnter: true,
+    })).toBe('send-remote-enter');
+    expect(decideRemoteWindowComposerEnterAction({
+      inputBlocked: false,
+      isComposing: false,
+      hasNonEmptyDraft: false,
+      canSendDirectEnter: false,
+    })).toBe('ignore');
+
+    const overrideEnterTable = Object.freeze(
+      REMOTE_WINDOW_COMPOSER_ENTER_TABLE.map((row) =>
+        row.action === 'send-remote-enter'
+          ? { ...row, action: 'ignore' as const }
+          : row,
+      ),
+    );
+    expect(decideRemoteWindowComposerEnterAction({
+      inputBlocked: false,
+      isComposing: false,
+      hasNonEmptyDraft: false,
+      canSendDirectEnter: true,
+    }, overrideEnterTable)).toBe('ignore');
+
+    expect(isMobileImeEnterBeforeInput('insertLineBreak', null)).toBe(true);
+    expect(isMobileImeEnterBeforeInput('insertParagraph', null)).toBe(true);
+    expect(isMobileImeEnterBeforeInput('insertText', '\n')).toBe(true);
+    expect(isMobileImeEnterBeforeInput('insertText', '\r\n')).toBe(true);
+    expect(isMobileImeEnterBeforeInput('insertText', 'hello')).toBe(false);
+    expect(isMobileImeEnterBeforeInput('deleteContentBackward', null)).toBe(false);
+
+    vi.useFakeTimers();
+    try {
+      const sendInput = vi.fn().mockReturnValue(true);
+      const props = createProps({ sendInput, streamId: 'stream-enter-1' });
+      const view = render(
+        <RemoteWindowBottomDocks {...props} workspace openCorner="input" onInputExpandedChange={vi.fn()} />,
+      );
+      const input = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+      expect(input.getAttribute('enterkeyhint')).toBe('send');
+
+      // Empty draft + Enter sends remote Enter down/up.
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(sendInput.mock.calls.map((c) => c[1].event)).toEqual([
+        { kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' },
+        { kind: 'key', phase: 'up', key: 'Enter', code: 'Enter' },
+      ]);
+
+      // Empty draft + mobile IME beforeinput insertLineBreak sends remote Enter down/up.
+      vi.advanceTimersByTime(120);
+      sendInput.mockClear();
+      const emptyBreakEvent = new Event('beforeinput', { cancelable: true }) as InputEvent;
+      Object.defineProperty(emptyBreakEvent, 'inputType', { value: 'insertLineBreak' });
+      Object.defineProperty(emptyBreakEvent, 'data', { value: null });
+      Object.defineProperty(emptyBreakEvent, 'isComposing', { value: false });
+      act(() => {
+        input.dispatchEvent(emptyBreakEvent);
+      });
+      expect(emptyBreakEvent.defaultPrevented).toBe(true);
+      expect(sendInput.mock.calls.map((c) => c[1].event)).toEqual([
+        { kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' },
+        { kind: 'key', phase: 'up', key: 'Enter', code: 'Enter' },
+      ]);
+
+      // Active composition blocks beforeinput submit.
+      vi.advanceTimersByTime(120);
+      sendInput.mockClear();
+      fireEvent.compositionStart(input);
+      const composingBreakEvent = new Event('beforeinput', { cancelable: true }) as InputEvent;
+      Object.defineProperty(composingBreakEvent, 'inputType', { value: 'insertLineBreak' });
+      Object.defineProperty(composingBreakEvent, 'data', { value: null });
+      Object.defineProperty(composingBreakEvent, 'isComposing', { value: false });
+      act(() => {
+        input.dispatchEvent(composingBreakEvent);
+      });
+      expect(composingBreakEvent.defaultPrevented).toBe(false);
+      expect(sendInput).not.toHaveBeenCalled();
+      fireEvent.compositionEnd(input);
+
+      // Non-empty draft + mobile IME beforeinput insertText("\n") submits draft text.
+      vi.advanceTimersByTime(120);
+      sendInput.mockClear();
+      fireEvent.change(input, { target: { value: '你好' } });
+      const textNewlineEvent = new Event('beforeinput', { cancelable: true }) as InputEvent;
+      Object.defineProperty(textNewlineEvent, 'inputType', { value: 'insertText' });
+      Object.defineProperty(textNewlineEvent, 'data', { value: '\n' });
+      Object.defineProperty(textNewlineEvent, 'isComposing', { value: false });
+      act(() => {
+        input.dispatchEvent(textNewlineEvent);
+      });
+      expect(textNewlineEvent.defaultPrevented).toBe(true);
+      expect(sendInput).toHaveBeenCalledTimes(1);
+      expect(sendInput.mock.calls[0]?.[1].event).toEqual({
+        kind: 'key',
+        phase: 'down',
+        key: '你好',
+        code: '',
+        text: '你好',
+      });
+
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

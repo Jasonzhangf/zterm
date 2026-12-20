@@ -1,9 +1,12 @@
 package com.zterm.android;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import android.view.KeyEvent;
+import android.view.inputmethod.EditorInfo;
 import org.junit.Test;
 
 public class ImeAnchorHardwareKeyMappingTest {
@@ -114,5 +117,40 @@ public class ImeAnchorHardwareKeyMappingTest {
             false,
             false
         ));
+
+        assertEquals("Enter", ImeAnchorPlugin.mapHardwareKeyToKey(
+            KeyEvent.KEYCODE_ENTER,
+            false,
+            false,
+            false
+        ));
+        assertEquals("Enter", ImeAnchorPlugin.mapHardwareKeyToCode(
+            KeyEvent.KEYCODE_ENTER,
+            false,
+            false
+        ));
+
+        assertEquals("Enter", ImeAnchorPlugin.mapHardwareKeyToKey(
+            KeyEvent.KEYCODE_NUMPAD_ENTER,
+            false,
+            false,
+            false
+        ));
+        assertEquals("NumpadEnter", ImeAnchorPlugin.mapHardwareKeyToCode(
+            KeyEvent.KEYCODE_NUMPAD_ENTER,
+            false,
+            false
+        ));
+    }
+
+    @Test
+    public void enterEditorActionSetIncludesDoneSendGoNextSearchAndUnspecified() {
+        assertTrue(ImeAnchorPlugin.isEnterEditorAction(EditorInfo.IME_ACTION_DONE));
+        assertTrue(ImeAnchorPlugin.isEnterEditorAction(EditorInfo.IME_ACTION_SEND));
+        assertTrue(ImeAnchorPlugin.isEnterEditorAction(EditorInfo.IME_ACTION_GO));
+        assertTrue(ImeAnchorPlugin.isEnterEditorAction(EditorInfo.IME_ACTION_NEXT));
+        assertTrue(ImeAnchorPlugin.isEnterEditorAction(EditorInfo.IME_ACTION_SEARCH));
+        assertTrue(ImeAnchorPlugin.isEnterEditorAction(EditorInfo.IME_ACTION_UNSPECIFIED));
+        assertFalse(ImeAnchorPlugin.isEnterEditorAction(EditorInfo.IME_ACTION_NONE));
     }
 }

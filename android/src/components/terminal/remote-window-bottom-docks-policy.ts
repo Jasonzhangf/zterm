@@ -140,6 +140,44 @@ export const decideHarmonyImeRoute = (
     textKind: input.textKind,
   }).action;
 
+export type RemoteWindowComposerEnterAction = 'ignore' | 'submit-draft' | 'send-remote-enter';
+export interface RemoteWindowComposerEnterRow {
+  readonly inputBlocked: boolean;
+  readonly isComposing: boolean | undefined;
+  readonly hasNonEmptyDraft: boolean | undefined;
+  readonly canSendDirectEnter: boolean | undefined;
+  readonly action: RemoteWindowComposerEnterAction;
+}
+
+// @table:decisions module=remote_window_bottom_docks_policy object=RemoteWindowComposer
+export const REMOTE_WINDOW_COMPOSER_ENTER_TABLE: readonly RemoteWindowComposerEnterRow[] = Object.freeze([
+  { inputBlocked: true, isComposing: undefined, hasNonEmptyDraft: undefined, canSendDirectEnter: undefined, action: 'ignore' },
+  { inputBlocked: false, isComposing: true, hasNonEmptyDraft: undefined, canSendDirectEnter: undefined, action: 'ignore' },
+  { inputBlocked: false, isComposing: false, hasNonEmptyDraft: true, canSendDirectEnter: undefined, action: 'submit-draft' },
+  { inputBlocked: false, isComposing: false, hasNonEmptyDraft: false, canSendDirectEnter: true, action: 'send-remote-enter' },
+  { inputBlocked: false, isComposing: false, hasNonEmptyDraft: false, canSendDirectEnter: false, action: 'ignore' },
+]);
+
+export interface RemoteWindowComposerEnterInput {
+  readonly inputBlocked: boolean;
+  readonly isComposing: boolean;
+  readonly hasNonEmptyDraft: boolean;
+  readonly canSendDirectEnter: boolean;
+}
+
+export const decideRemoteWindowComposerEnterAction = (
+  input: RemoteWindowComposerEnterInput,
+  table: readonly RemoteWindowComposerEnterRow[] = REMOTE_WINDOW_COMPOSER_ENTER_TABLE,
+): RemoteWindowComposerEnterAction =>
+  l0TableDecide(table, {
+    inputBlocked: input.inputBlocked,
+    isComposing: input.isComposing,
+    hasNonEmptyDraft: input.hasNonEmptyDraft,
+    canSendDirectEnter: input.canSendDirectEnter,
+  }).action;
+
+export { isMobileImeEnterBeforeInput } from '@zterm/shared/terminal/renderer';
+
 export type RemoteWindowDraftAckAction =
   | 'ignore-unmatched-ack'
   | 'clear-draft-and-schedule-auto-enter'

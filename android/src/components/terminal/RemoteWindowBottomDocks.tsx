@@ -37,6 +37,8 @@ import {
   PC_KEYBOARD_LAYOUT_TABLE,
   PC_VIEWS,
   decideRemoteWindowComposerIme,
+  decideRemoteWindowComposerEnterAction,
+  isMobileImeEnterBeforeInput,
   classifyHarmonyImeText,
   decideHarmonyImeRoute,
   decideRemoteWindowDockOcclusionPlan,
@@ -259,6 +261,8 @@ export function RemoteWindowBottomDocks({
     lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
   }, [workspace, draftKey, streamId, remoteTextInputFocusNonce, remoteTextInputBlurNonce]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const composerComposingRef = useRef(false);
+  const lastComposerEnterHandledAtRef = useRef(0);
   const focusComposerOnOpen = useRef(false);
   const focusComposerRemoteTriggeredRef = useRef(false);
   directImeInputRef.current = directImeInput;
@@ -818,6 +822,56 @@ export function RemoteWindowBottomDocks({
   };
   const submitStandaloneTextRef = useRef(submitStandaloneText);
   submitStandaloneTextRef.current = submitStandaloneText;
+
+  const handleComposerEnterSubmit = (isComposing = false) => {
+    const action = decideRemoteWindowComposerEnterAction({
+      inputBlocked: Boolean(inputBlocked),
+      isComposing: isComposing || composerComposingRef.current,
+      hasNonEmptyDraft: Boolean(inputDockDraftRef.current.trim()),
+      canSendDirectEnter: Boolean(activeSessionId && streamId && sendInput),
+    });
+    if (action === 'ignore') return;
+    const now = Date.now();
+    if (now - lastComposerEnterHandledAtRef.current < 80) return;
+    lastComposerEnterHandledAtRef.current = now;
+    if (action === 'submit-draft') {
+      submitStandaloneText();
+      if (composerRef.current) {
+        composerRef.current.style.height = '62px';
+      }
+      return;
+    }
+    dispatchRemoteWindowStandaloneEnter({
+      activeSessionId,
+      streamId,
+      targetId: activeTarget.streamTargetId,
+      sendInput,
+    });
+  };
+  const handleComposerEnterSubmitRef = useRef(handleComposerEnterSubmit);
+  handleComposerEnterSubmitRef.current = handleComposerEnterSubmit;
+
+  useEffect(() => {
+    if (!inputDockExpanded) return undefined;
+    const editor = composerRef.current;
+    if (!editor) return undefined;
+    const onBeforeInput = (event: InputEvent) => {
+      if (
+        !event.isComposing
+        && !composerComposingRef.current
+        && isMobileImeEnterBeforeInput(event.inputType, event.data)
+      ) {
+        if (!inputBlocked) {
+          event.preventDefault();
+          handleComposerEnterSubmitRef.current(false);
+        }
+      }
+    };
+    editor.addEventListener('beforeinput', onBeforeInput);
+    return () => {
+      editor.removeEventListener('beforeinput', onBeforeInput);
+    };
+  }, [inputBlocked, inputDockExpanded]);
 
   useEffect(() => {
     const queued = queuedOfflineSendRef.current;
@@ -1566,8 +1620,11 @@ export function RemoteWindowBottomDocks({
               className="stream-compose-input"
               data-testid="remote-window-standalone-input"
               readOnly={Boolean(inputBlocked)}
+              enterKeyHint="send"
               value={inputDockDraft}
               onClick={event => focusComposer(event.currentTarget)}
+              onCompositionStart={() => { composerComposingRef.current = true; }}
+              onCompositionEnd={() => { composerComposingRef.current = false; }}
               onFocus={event => {
                 void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
                 if (!isFocusingComposer && typeof keyboardBridge()?.show === 'function') {
@@ -1581,10 +1638,9 @@ export function RemoteWindowBottomDocks({
                 el.style.height = `${Math.min(168, Math.max(62, el.scrollHeight))}px`;
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !composerComposingRef.current) {
                   e.preventDefault();
-                  submitStandaloneText();
-                  e.currentTarget.style.height = '62px';
+                  handleComposerEnterSubmit(false);
                 }
               }}
               placeholder="输入文本发送到远端（自动换行）..."
