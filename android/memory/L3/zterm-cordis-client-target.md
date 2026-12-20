@@ -1,4 +1,4 @@
-<!-- project-memory:v1 {"category":"plan","created_at":"2026-09-05T12:49:44.948193+00:00","id":"zterm-cordis-client-target","importance":98,"memory_level":3,"review_evidence":[],"review_status":"unreviewed","source_refs":["docs/decisions/2026-09-05-runtime-memory-truth.md","packages/kernel/src/cordis/index.ts","src/App.tsx","src/lib/composition-root/client-composition-root.ts","src/lib/plugin-host/plugin-host-runtime.ts"],"tags":["client","composition","cordis","lifecycle","plugin","target"],"updated_at":"2026-09-05T12:49:44.948193+00:00"} -->
+<!-- project-memory:v1 {"category":"plan","created_at":"2026-09-05T12:49:44.948193+00:00","entry_kind":null,"id":"zterm-cordis-client-target","importance":98,"memory_level":3,"review_evidence":[],"review_status":"unreviewed","rule_control":null,"source_refs":["docs/decisions/2026-09-05-runtime-memory-truth.md","packages/kernel/src/cordis/index.ts","src/App.tsx","src/lib/composition-root/client-composition-root.ts","src/lib/plugin-host/plugin-host-runtime.ts"],"tags":["client","composition","cordis","lifecycle","plugin","target"],"updated_at":"2026-09-05T12:49:44.948193+00:00"} -->
 
 # Cordis client composition target
 

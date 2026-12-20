@@ -1,4 +1,4 @@
-<!-- project-memory:v1 {"category":"knowledge","created_at":"2026-09-05T12:49:44.991452+00:00","id":"zterm-config-and-credential-target","importance":100,"memory_level":3,"review_evidence":[],"review_status":"unreviewed","source_refs":["docs/decisions/2026-09-05-runtime-memory-truth.md","src/lib/traversal-relay-client.ts","src/server/daemon-config.ts","src/traversal-relay/store.ts"],"tags":["config","credential","migration","relay","security","toml"],"updated_at":"2026-09-05T12:49:44.991452+00:00"} -->
+<!-- project-memory:v1 {"category":"knowledge","created_at":"2026-09-05T12:49:44.991452+00:00","entry_kind":null,"id":"zterm-config-and-credential-target","importance":100,"memory_level":3,"review_evidence":[],"review_status":"unreviewed","rule_control":null,"source_refs":["docs/decisions/2026-09-05-runtime-memory-truth.md","src/lib/traversal-relay-client.ts","src/server/daemon-config.ts","src/traversal-relay/store.ts"],"tags":["config","credential","migration","relay","security","toml"],"updated_at":"2026-09-05T12:49:44.991452+00:00"} -->
 
 # TOML configuration and credential boundary
 
