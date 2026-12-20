@@ -36,7 +36,6 @@ source "$SCRIPT_DIR/setup-android-java.sh"
 
 cd "$ROOT_DIR"
 "$SCRIPT_DIR/ensure-pnpm-install.sh"
-pnpm run deps:check-wterm-published
 if [[ -n "$RESUME_BUILD_NUMBER" ]]; then
   node ./scripts/bump-build-version.mjs --resume "$RESUME_BUILD_NUMBER"
 else

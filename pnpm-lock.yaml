@@ -47,15 +47,6 @@ importers:
       '@capacitor/preferences':
         specifier: ^6.0.0
         version: 6.0.4(@capacitor/core@6.2.1)
-      '@jsonstudio/wtermmod-core':
-        specifier: ^0.1.9
-        version: 0.1.9
-      '@jsonstudio/wtermmod-dom':
-        specifier: ^0.1.9
-        version: 0.1.9
-      '@jsonstudio/wtermmod-react':
-        specifier: ^0.1.9
-        version: 0.1.9(@jsonstudio/wtermmod-dom@0.1.9)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@roamhq/wrtc':
         specifier: ^0.10.0
         version: 0.10.0
@@ -157,9 +148,6 @@ importers:
 
   mac:
     dependencies:
-      '@jsonstudio/wtermmod-react':
-        specifier: ^0.1.9
-        version: 0.1.9(@jsonstudio/wtermmod-dom@0.1.9)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@zterm/runtime-contracts':
         specifier: workspace:*
         version: link:../packages/runtime-contracts
@@ -309,9 +297,6 @@ importers:
 
   packages/shared:
     dependencies:
-      '@jsonstudio/wtermmod-react':
-        specifier: ^0.1.9
-        version: 0.1.9(@jsonstudio/wtermmod-dom@0.1.9)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@zterm/runtime-contracts':
         specifier: workspace:*
         version: link:../runtime-contracts
@@ -328,9 +313,6 @@ importers:
 
   win:
     dependencies:
-      '@jsonstudio/wtermmod-react':
-        specifier: ^0.1.9
-        version: 0.1.9(@jsonstudio/wtermmod-dom@0.1.9)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@zterm/desktop-gateway':
         specifier: workspace:^
         version: link:../packages/desktop-gateway
@@ -1010,19 +992,6 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
-
-  '@jsonstudio/wtermmod-core@0.1.9':
-    resolution: {integrity: sha512-DwAFLIP776Z4ua7N6esHz2lWiZOQVHFduZRi3aqyF6ZfnCy6rrzogznXNzQumQt4okQ2AkKSvWYQUJf/1dUsog==}
-
-  '@jsonstudio/wtermmod-dom@0.1.9':
-    resolution: {integrity: sha512-yNA4QTCMrp/j+Ms1vRsnVAruTwg0jUf/pIdF9l/3/gYHa/wt/vyH9zmNMOSUDcV0Zi0/mAUdSe3R5tKwew2WQg==}
-
-  '@jsonstudio/wtermmod-react@0.1.9':
-    resolution: {integrity: sha512-RP11jWAdGRBnQm/WMFRxRLkqARRrlNy2FsatzwXKpO62EPnp8n8mTkCOUbCfqmGeNVwvtHLkPSgH25nZbXJFzw==}
-    peerDependencies:
-      '@jsonstudio/wtermmod-dom': 0.1.9
-      react: ^18.0.0 || ^19.0.0
-      react-dom: ^18.0.0 || ^19.0.0
 
   '@malept/cross-spawn-promise@1.1.1':
     resolution: {integrity: sha512-RTBGWL5FWQcg9orDOCcp4LvItNzUPcyEU9bwaeJX0rJ1IQxzucC48Y0/sQLp/g6t99IQgAlGIaesJS+gTn7tVQ==}
@@ -3665,18 +3634,6 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
-
-  '@jsonstudio/wtermmod-core@0.1.9': {}
-
-  '@jsonstudio/wtermmod-dom@0.1.9':
-    dependencies:
-      '@jsonstudio/wtermmod-core': 0.1.9
-
-  '@jsonstudio/wtermmod-react@0.1.9(@jsonstudio/wtermmod-dom@0.1.9)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)':
-    dependencies:
-      '@jsonstudio/wtermmod-dom': 0.1.9
-      react: 19.2.5
-      react-dom: 19.2.5(react@19.2.5)
 
   '@malept/cross-spawn-promise@1.1.1':
     dependencies:

@@ -6,10 +6,6 @@ import type { TerminalCell, TerminalRenderBufferProjection } from '../connection
 
 const writeMock = vi.fn();
 
-vi.mock('@jsonstudio/wtermmod-react', () => ({
-  Terminal: () => <div data-testid="legacy-wterm-should-not-render" />,
-}));
-
 function cell(char: string, extra: Partial<TerminalCell> = {}): TerminalCell {
   return {
     char: char.codePointAt(0) || 32,
@@ -88,7 +84,6 @@ describe('MacTerminalView render projection bridge', () => {
     expect(terminalRows.at(-1)?.textContent).toContain('line 80');
     const terminal = container.querySelector('[data-mac-terminal-input="visible-dom"]') as HTMLElement;
     expect(terminal).toBeTruthy();
-    expect(container.querySelector('[data-testid="legacy-wterm-should-not-render"]')).toBeNull();
     expect(container.querySelector('[aria-hidden="true"]')).toBeNull();
     expect(onResize).not.toHaveBeenCalled();
     fireEvent.keyDown(terminal, { key: 'a' });

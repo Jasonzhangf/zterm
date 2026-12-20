@@ -7,8 +7,6 @@
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
-import { Terminal } from '@jsonstudio/wtermmod-react';
-import type { TerminalProps as WTermTerminalProps } from '@jsonstudio/wtermmod-react';
 import type { TerminalCell, TerminalRenderBufferProjection } from '../connection/types';
 import { getTerminalThemePreset } from './theme';
 import { DEFAULT_ROWS, measureTerminalViewport, NORMAL_CURSOR_KEYS, TERMINAL_FONT_STACK } from './renderer';
@@ -19,8 +17,6 @@ import {
   hasDiscontinuousNeighbor,
   resolveScrollTopForRenderBottomIndex,
 } from './renderer/row';
-
-export type { WTermTerminalProps as TerminalProps };
 
 export interface MacTerminalViewProps {
   sessionId?: string | null;
@@ -349,8 +345,4 @@ export function MacTerminalView(props: MacTerminalViewProps) {
       </div>
     </div>
   );
-}
-
-export function TerminalView(props: WTermTerminalProps) {
-  return <Terminal {...props} />;
 }
