@@ -403,17 +403,20 @@ export function ConnectionsPage({
     if (entryMode !== 'stream' || !resolvedStreamMachine) {
       return;
     }
-    const pendingError = resolvedStreamPendingSession?.lastError?.trim();
+    const pendingFailureState = resolvedStreamPendingSession?.state === 'error'
+      || resolvedStreamPendingSession?.state === 'disconnected';
+    const pendingError = pendingFailureState ? resolvedStreamPendingSession?.lastError?.trim() : undefined;
     if (pendingError) {
       setStreamConnectError(pendingError);
       return;
     }
+    setStreamConnectError(null);
     const targetLabel = resolvedStreamMachine.label;
     const timer = window.setTimeout(() => {
       setStreamConnectError((current) => current || `连接 ${targetLabel} 超时，请检查网络后重试`);
     }, 12_000);
     return () => window.clearTimeout(timer);
-  }, [entryMode, selectedStreamTarget, resolvedStreamMachine?.key, resolvedStreamMachine?.label, resolvedStreamPendingSession?.lastError, resolvedStreamSessionId]);
+  }, [entryMode, selectedStreamTarget, resolvedStreamMachine?.key, resolvedStreamMachine?.label, resolvedStreamPendingSession?.lastError, resolvedStreamPendingSession?.state, resolvedStreamSessionId]);
 
   const triggerPrepareStreamHost = (machine: { key: string; label: string; host: Host | null }) => {
     if (!machine.host || !onPrepareStreamHost) return;
