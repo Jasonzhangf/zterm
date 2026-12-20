@@ -14,7 +14,7 @@ use crate::{
     CaptureConfig, EncodedFrame, LatestFrameSlot, VirtualDisplayBounds,
 };
 use pipeline_runtime::ontology::CompositeChip;
-use bytes::Bytes;
+use bytes::{Buf, Bytes, BytesMut};
 use std::io::{Read, Write};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -957,7 +957,7 @@ fn push_frame(inner: &WindowsCaptureInner, frame: EncodedFrame) {
 /// Zero-wait exact-length FLV/AVC pipe reader that converts length-prefixed
 /// H.264 tags directly into Annex-B access units the instant each tag completes.
 struct FlvAnnexBFrameReader {
-    buf: Vec<u8>,
+    buf: BytesMut,
     header_parsed: bool,
     nal_len_size: usize,
     cached_sps_pps: Vec<u8>,
@@ -966,7 +966,7 @@ struct FlvAnnexBFrameReader {
 impl FlvAnnexBFrameReader {
     fn new() -> Self {
         Self {
-            buf: Vec::with_capacity(256 * 1024),
+            buf: BytesMut::with_capacity(256 * 1024),
             header_parsed: false,
             nal_len_size: 4,
             cached_sps_pps: Vec::new(),
@@ -984,7 +984,7 @@ impl FlvAnnexBFrameReader {
                 if &self.buf[..3] != b"FLV" {
                     // Resync defensively if garbage precedes the FLV header.
                     if let Some(pos) = self.buf.windows(3).position(|w| w == b"FLV") {
-                        self.buf.drain(..pos);
+                        self.buf.advance(pos);
                         continue;
                     }
                     self.buf.clear();
@@ -1000,7 +1000,7 @@ impl FlvAnnexBFrameReader {
                 if self.buf.len() < skip {
                     return;
                 }
-                self.buf.drain(..skip);
+                self.buf.advance(skip);
                 self.header_parsed = true;
             }
             // 11-byte tag header + payload + 4-byte PreviousTagSize.
@@ -1034,12 +1034,12 @@ impl FlvAnnexBFrameReader {
                             &payload[5..],
                             frame_type == 1,
                         ) {
-                            on_frame(Bytes::from(annexb), is_kf);
+                            on_frame(annexb, is_kf);
                         }
                     }
                 }
             }
-            self.buf.drain(..total_len);
+            self.buf.advance(total_len);
         }
     }
 
@@ -1097,10 +1097,10 @@ impl FlvAnnexBFrameReader {
         cached_sps_pps: &mut Vec<u8>,
         data: &[u8],
         tag_is_keyframe: bool,
-    ) -> Option<(Vec<u8>, bool)> {
+    ) -> Option<(Bytes, bool)> {
         let len_size = nal_len_size.clamp(1, 4);
         let mut pos = 0usize;
-        let mut out = Vec::with_capacity(data.len() + cached_sps_pps.len() + 16);
+        let mut out = BytesMut::with_capacity(data.len() + cached_sps_pps.len() + 16);
         let mut has_idr = false;
         let mut has_sps = false;
         let mut has_vcl = false;
@@ -1146,12 +1146,12 @@ impl FlvAnnexBFrameReader {
         }
         let is_keyframe = tag_is_keyframe || has_idr;
         if is_keyframe && !has_sps && !cached_sps_pps.is_empty() {
-            let mut combined = Vec::with_capacity(cached_sps_pps.len() + out.len());
+            let mut combined = BytesMut::with_capacity(cached_sps_pps.len() + out.len());
             combined.extend_from_slice(cached_sps_pps);
             combined.extend_from_slice(&out);
-            out = combined;
+            return Some((combined.freeze(), is_keyframe));
         }
-        Some((out, is_keyframe))
+        Some((out.freeze(), is_keyframe))
     }
 }
 
@@ -2311,6 +2311,49 @@ mod tests {
         assert!(!contains_annexb_nal(&frames[0].0, 12));
         assert!(!frames[1].1);
         assert_eq!(&frames[1].0[..], &[0, 0, 0, 1, 0x41, 0x11, 0x22]);
+        assert!(reader.buf.is_empty());
+    }
+
+    #[test]
+    fn flv_annexb_reader_resyncs_past_leading_garbage_and_skips_non_video_tags() {
+        fn make_flv_tag(tag_type: u8, payload: &[u8]) -> Vec<u8> {
+            let len = payload.len();
+            let mut out = Vec::with_capacity(11 + len + 4);
+            out.push(tag_type);
+            out.push(((len >> 16) & 0xff) as u8);
+            out.push(((len >> 8) & 0xff) as u8);
+            out.push((len & 0xff) as u8);
+            out.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0]);
+            out.extend_from_slice(payload);
+            let prev = (11 + len) as u32;
+            out.extend_from_slice(&prev.to_be_bytes());
+            out
+        }
+
+        let mut stream = vec![0xde, 0xad, 0xbe, 0xef, 0x00];
+        stream.extend_from_slice(b"FLV\x01\x01\x00\x00\x00\x09\x00\x00\x00\x00");
+        // Audio tag (type 8) should be skipped via BytesMut::advance.
+        stream.extend_from_slice(&make_flv_tag(8, &[0xaf, 0x00, 0x12, 0x10]));
+        // Standalone P-frame tag (type 9, codec 7).
+        let mut pf1 = vec![0x27, 0x01, 0x00, 0x00, 0x00];
+        pf1.extend_from_slice(&3u32.to_be_bytes());
+        pf1.extend_from_slice(&[0x41, 0x22, 0x33]);
+        stream.extend_from_slice(&make_flv_tag(9, &pf1));
+        // Second P-frame tag in the same chunk.
+        let mut pf2 = vec![0x27, 0x01, 0x00, 0x00, 0x00];
+        pf2.extend_from_slice(&2u32.to_be_bytes());
+        pf2.extend_from_slice(&[0x41, 0x44]);
+        stream.extend_from_slice(&make_flv_tag(9, &pf2));
+
+        let mut reader = FlvAnnexBFrameReader::new();
+        let mut frames = Vec::new();
+        reader.push_bytes(&stream, |data, is_kf| frames.push((data, is_kf)));
+        assert_eq!(frames.len(), 2);
+        assert!(!frames[0].1);
+        assert_eq!(&frames[0].0[..], &[0, 0, 0, 1, 0x41, 0x22, 0x33]);
+        assert!(!frames[1].1);
+        assert_eq!(&frames[1].0[..], &[0, 0, 0, 1, 0x41, 0x44]);
+        assert!(reader.buf.is_empty());
     }
 
     #[test]

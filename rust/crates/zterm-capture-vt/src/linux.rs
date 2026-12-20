@@ -4,7 +4,7 @@ use crate::linux_capture_plan::{
     LinuxCaptureRegion, LinuxMonitor,
 };
 use crate::{CaptureConfig, EncodedFrame, LatestFrameSlot, APP_WINDOW_CAPTURE_AVAILABLE};
-use bytes::Bytes;
+use bytes::{Buf, BytesMut};
 use pipeline_runtime::ontology::CompositeChip;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -489,9 +489,9 @@ fn run_capture_loop(inner: Arc<LinuxCaptureInner>) {
         let mut stdout = child.stdout.take().expect("ffmpeg stdout piped");
         *inner.child.lock().unwrap() = Some(child);
 
-        let mut buf: Vec<u8> = Vec::with_capacity(256 * 1024);
+        let mut buf = BytesMut::with_capacity(256 * 1024);
         let mut read_tmp = [0u8; 32 * 1024];
-        let mut pending_au: Vec<u8> = Vec::with_capacity(128 * 1024);
+        let mut pending_au = BytesMut::with_capacity(128 * 1024);
         let mut pending_is_kf = false;
         let mut pending_has_vcl = false;
 
@@ -505,20 +505,20 @@ fn run_capture_loop(inner: Arc<LinuxCaptureInner>) {
                             break;
                         };
                         if sc_pos > 0 {
-                            buf.drain(..sc_pos);
+                            buf.advance(sc_pos);
                             continue;
                         }
                         let Some((next_pos, _)) = find_next_start_code(&buf, sc_len) else {
                             break;
                         };
-                        let nal_unit = &buf[..next_pos];
+                        let nal_unit = buf.split_to(next_pos).freeze();
                         let nal_type = nal_unit.get(sc_len).map(|b| b & 0x1f).unwrap_or(0);
                         let is_vcl = nal_type == 1 || nal_type == 5;
                         if pending_has_vcl && (nal_type == 7 || nal_type == 9 || is_vcl) && !pending_au.is_empty() {
                             push_frame(
                                 &inner,
                                 EncodedFrame {
-                                    data: Bytes::from(std::mem::take(&mut pending_au)),
+                                    data: pending_au.split().freeze(),
                                     pts_us: started_at.elapsed().as_micros() as i64,
                                     is_keyframe: pending_is_kf,
                                     width: w,
@@ -534,13 +534,11 @@ fn run_capture_loop(inner: Arc<LinuxCaptureInner>) {
                         if is_vcl {
                             pending_has_vcl = true;
                         }
-                        pending_au.extend_from_slice(nal_unit);
-                        buf.drain(..next_pos);
-                        if is_vcl {
+                        if is_vcl && pending_au.is_empty() {
                             push_frame(
                                 &inner,
                                 EncodedFrame {
-                                    data: Bytes::from(std::mem::take(&mut pending_au)),
+                                    data: nal_unit,
                                     pts_us: started_at.elapsed().as_micros() as i64,
                                     is_keyframe: pending_is_kf,
                                     width: w,
@@ -549,6 +547,22 @@ fn run_capture_loop(inner: Arc<LinuxCaptureInner>) {
                             );
                             pending_is_kf = false;
                             pending_has_vcl = false;
+                        } else {
+                            pending_au.extend_from_slice(&nal_unit);
+                            if is_vcl {
+                                push_frame(
+                                    &inner,
+                                    EncodedFrame {
+                                        data: pending_au.split().freeze(),
+                                        pts_us: started_at.elapsed().as_micros() as i64,
+                                        is_keyframe: pending_is_kf,
+                                        width: w,
+                                        height: h,
+                                    },
+                                );
+                                pending_is_kf = false;
+                                pending_has_vcl = false;
+                            }
                         }
                     }
                 }

@@ -222,6 +222,509 @@ private struct SingleStreamConfigKey: Equatable {
     let switchEpoch: UInt64
 }
 
+private struct TileBlitParams {
+    var tileX: UInt32
+    var tileY: UInt32
+    var tileW: UInt32
+    var tileH: UInt32
+    var fitX: UInt32
+    var fitY: UInt32
+    var fitW: UInt32
+    var fitH: UInt32
+    var srcW: UInt32
+    var srcH: UInt32
+    var divisor: UInt32
+    var copyMode: UInt32
+}
+
+private final class MetalNv12AtlasCompositor {
+    private struct TileRenderSignature: Equatable {
+        let seq: UInt64
+        let divisor: UInt32
+        let srcWidth: Int
+        let srcHeight: Int
+        let tileX: Int
+        let tileY: Int
+        let tileW: Int
+        let tileH: Int
+    }
+
+    private static let shaderSource = """
+    #include <metal_stdlib>
+    using namespace metal;
+
+    struct TileBlitParams {
+        uint tileX;
+        uint tileY;
+        uint tileW;
+        uint tileH;
+        uint fitX;
+        uint fitY;
+        uint fitW;
+        uint fitH;
+        uint srcW;
+        uint srcH;
+        uint divisor;
+        uint copyMode;
+    };
+
+    constant float kVideoBlackY = 16.0 / 255.0;
+    constant float2 kVideoNeutralUV = float2(128.0 / 255.0, 128.0 / 255.0);
+
+    kernel void nv12_clear_y(
+        texture2d<float, access::write> dstY [[texture(0)]],
+        uint2 gid [[thread_position_in_grid]]
+    ) {
+        if (gid.x >= dstY.get_width() || gid.y >= dstY.get_height()) { return; }
+        dstY.write(float4(kVideoBlackY, 0.0, 0.0, 1.0), gid);
+    }
+
+    kernel void nv12_clear_uv(
+        texture2d<float, access::write> dstUV [[texture(0)]],
+        uint2 gid [[thread_position_in_grid]]
+    ) {
+        if (gid.x >= dstUV.get_width() || gid.y >= dstUV.get_height()) { return; }
+        dstUV.write(float4(kVideoNeutralUV.x, kVideoNeutralUV.y, 0.0, 1.0), gid);
+    }
+
+    kernel void nv12_blit_tile_y(
+        texture2d<float, access::sample> srcY [[texture(0)]],
+        texture2d<float, access::write> dstY [[texture(1)]],
+        constant TileBlitParams &p [[buffer(0)]],
+        uint2 gid [[thread_position_in_grid]]
+    ) {
+        if (gid.x >= p.tileW || gid.y >= p.tileH) { return; }
+        uint dstX = p.tileX + gid.x;
+        uint dstYCoord = p.tileY + gid.y;
+        if (dstX >= dstY.get_width() || dstYCoord >= dstY.get_height()) { return; }
+
+        if (dstX < p.fitX || dstX >= p.fitX + p.fitW || dstYCoord < p.fitY || dstYCoord >= p.fitY + p.fitH) {
+            dstY.write(float4(kVideoBlackY, 0.0, 0.0, 1.0), uint2(dstX, dstYCoord));
+            return;
+        }
+
+        uint localX = dstX - p.fitX;
+        uint localY = dstYCoord - p.fitY;
+        float yVal = kVideoBlackY;
+
+        if (p.copyMode == 1u && p.divisor <= 1u) {
+            uint sx = min(localX, p.srcW > 0u ? p.srcW - 1u : 0u);
+            uint sy = min(localY, p.srcH > 0u ? p.srcH - 1u : 0u);
+            yVal = srcY.read(uint2(sx, sy)).r;
+        } else {
+            constexpr sampler linearSampler(coord::normalized, filter::linear, address::clamp_to_edge);
+            float2 normUV = (float2(localX, localY) + 0.5) / float2(max(1u, p.fitW), max(1u, p.fitH));
+            if (p.divisor > 1u) {
+                float2 lowResSize = max(float2(1.0), floor(float2(max(1u, p.srcW), max(1u, p.srcH)) / float(p.divisor)));
+                float2 cell = floor(normUV * lowResSize);
+                float2 cellMin = cell / lowResSize;
+                float2 cellMax = (cell + 1.0) / lowResSize;
+                float y0 = srcY.sample(linearSampler, float2(mix(cellMin.x, cellMax.x, 0.25), mix(cellMin.y, cellMax.y, 0.25))).r;
+                float y1 = srcY.sample(linearSampler, float2(mix(cellMin.x, cellMax.x, 0.75), mix(cellMin.y, cellMax.y, 0.25))).r;
+                float y2 = srcY.sample(linearSampler, float2(mix(cellMin.x, cellMax.x, 0.25), mix(cellMin.y, cellMax.y, 0.75))).r;
+                float y3 = srcY.sample(linearSampler, float2(mix(cellMin.x, cellMax.x, 0.75), mix(cellMin.y, cellMax.y, 0.75))).r;
+                yVal = (y0 + y1 + y2 + y3) * 0.25;
+            } else {
+                yVal = srcY.sample(linearSampler, normUV).r;
+            }
+        }
+        dstY.write(float4(yVal, 0.0, 0.0, 1.0), uint2(dstX, dstYCoord));
+    }
+
+    kernel void nv12_blit_tile_uv(
+        texture2d<float, access::sample> srcUV [[texture(0)]],
+        texture2d<float, access::write> dstUV [[texture(1)]],
+        constant TileBlitParams &p [[buffer(0)]],
+        uint2 gid [[thread_position_in_grid]]
+    ) {
+        if (gid.x >= p.tileW || gid.y >= p.tileH) { return; }
+        uint dstX = p.tileX + gid.x;
+        uint dstYCoord = p.tileY + gid.y;
+        if (dstX >= dstUV.get_width() || dstYCoord >= dstUV.get_height()) { return; }
+
+        if (dstX < p.fitX || dstX >= p.fitX + p.fitW || dstYCoord < p.fitY || dstYCoord >= p.fitY + p.fitH) {
+            dstUV.write(float4(kVideoNeutralUV.x, kVideoNeutralUV.y, 0.0, 1.0), uint2(dstX, dstYCoord));
+            return;
+        }
+
+        uint localX = dstX - p.fitX;
+        uint localY = dstYCoord - p.fitY;
+        float2 uvVal = kVideoNeutralUV;
+
+        if (p.copyMode == 1u && p.divisor <= 1u) {
+            uint sx = min(localX, p.srcW > 0u ? p.srcW - 1u : 0u);
+            uint sy = min(localY, p.srcH > 0u ? p.srcH - 1u : 0u);
+            uvVal = srcUV.read(uint2(sx, sy)).rg;
+        } else {
+            constexpr sampler linearSampler(coord::normalized, filter::linear, address::clamp_to_edge);
+            float2 normUV = (float2(localX, localY) + 0.5) / float2(max(1u, p.fitW), max(1u, p.fitH));
+            if (p.divisor > 1u) {
+                float2 lowResSize = max(float2(1.0), floor(float2(max(1u, p.srcW), max(1u, p.srcH)) / float(p.divisor)));
+                float2 cell = floor(normUV * lowResSize);
+                float2 cellMin = cell / lowResSize;
+                float2 cellMax = (cell + 1.0) / lowResSize;
+                float2 u0 = srcUV.sample(linearSampler, float2(mix(cellMin.x, cellMax.x, 0.25), mix(cellMin.y, cellMax.y, 0.25))).rg;
+                float2 u1 = srcUV.sample(linearSampler, float2(mix(cellMin.x, cellMax.x, 0.75), mix(cellMin.y, cellMax.y, 0.25))).rg;
+                float2 u2 = srcUV.sample(linearSampler, float2(mix(cellMin.x, cellMax.x, 0.25), mix(cellMin.y, cellMax.y, 0.75))).rg;
+                float2 u3 = srcUV.sample(linearSampler, float2(mix(cellMin.x, cellMax.x, 0.75), mix(cellMin.y, cellMax.y, 0.75))).rg;
+                uvVal = (u0 + u1 + u2 + u3) * 0.25;
+            } else {
+                uvVal = srcUV.sample(linearSampler, normUV).rg;
+            }
+        }
+        dstUV.write(float4(uvVal.x, uvVal.y, 0.0, 1.0), uint2(dstX, dstYCoord));
+    }
+    """
+
+    let device: MTLDevice
+    let width: Int
+    let height: Int
+    private let commandQueue: MTLCommandQueue
+    private let pipelineClearY: MTLComputePipelineState
+    private let pipelineClearUV: MTLComputePipelineState
+    private let pipelineBlitY: MTLComputePipelineState
+    private let pipelineBlitUV: MTLComputePipelineState
+    private var textureCache: CVMetalTextureCache?
+    private var backingY: MTLTexture?
+    private var backingUV: MTLTexture?
+    private var backingInitialized = false
+    private var lastTileCount = 0
+    private var lastTileStates = [Int: TileRenderSignature]()
+    private var renderCount: UInt64 = 0
+
+    init?(device: MTLDevice, width: Int, height: Int) {
+        guard width >= 2, height >= 2, width.isMultiple(of: 2), height.isMultiple(of: 2) else {
+            return nil
+        }
+        guard let queue = device.makeCommandQueue() else {
+            fputs("[zterm-capture-vt] WARN: Metal command queue unavailable, falling back to CIContext\n", stderr)
+            return nil
+        }
+        let library: MTLLibrary
+        do {
+            library = try device.makeLibrary(source: Self.shaderSource, options: nil)
+        } catch {
+            fputs("[zterm-capture-vt] WARN: Metal NV12 shader compile failed: \(error.localizedDescription)\n", stderr)
+            return nil
+        }
+        guard let fnClearY = library.makeFunction(name: "nv12_clear_y"),
+              let fnClearUV = library.makeFunction(name: "nv12_clear_uv"),
+              let fnBlitY = library.makeFunction(name: "nv12_blit_tile_y"),
+              let fnBlitUV = library.makeFunction(name: "nv12_blit_tile_uv") else {
+            fputs("[zterm-capture-vt] WARN: Metal NV12 kernel functions missing\n", stderr)
+            return nil
+        }
+        do {
+            self.pipelineClearY = try device.makeComputePipelineState(function: fnClearY)
+            self.pipelineClearUV = try device.makeComputePipelineState(function: fnClearUV)
+            self.pipelineBlitY = try device.makeComputePipelineState(function: fnBlitY)
+            self.pipelineBlitUV = try device.makeComputePipelineState(function: fnBlitUV)
+        } catch {
+            fputs("[zterm-capture-vt] WARN: Metal NV12 pipeline creation failed: \(error.localizedDescription)\n", stderr)
+            return nil
+        }
+
+        var cache: CVMetalTextureCache?
+        guard CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &cache) == kCVReturnSuccess,
+              let createdCache = cache else {
+            fputs("[zterm-capture-vt] WARN: CVMetalTextureCacheCreate failed\n", stderr)
+            return nil
+        }
+
+        let descY = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r8Unorm,
+            width: width,
+            height: height,
+            mipmapped: false
+        )
+        descY.storageMode = .private
+        descY.usage = [.shaderRead, .shaderWrite]
+
+        let descUV = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rg8Unorm,
+            width: width / 2,
+            height: height / 2,
+            mipmapped: false
+        )
+        descUV.storageMode = .private
+        descUV.usage = [.shaderRead, .shaderWrite]
+
+        guard let texY = device.makeTexture(descriptor: descY),
+              let texUV = device.makeTexture(descriptor: descUV) else {
+            CVMetalTextureCacheFlush(createdCache, 0)
+            fputs("[zterm-capture-vt] WARN: Metal NV12 backing texture allocation failed\n", stderr)
+            return nil
+        }
+
+        self.device = device
+        self.width = width
+        self.height = height
+        self.commandQueue = queue
+        self.textureCache = createdCache
+        self.backingY = texY
+        self.backingUV = texUV
+    }
+
+    private func dispatch2D(
+        encoder: MTLComputeCommandEncoder,
+        pipeline: MTLComputePipelineState,
+        width: Int,
+        height: Int
+    ) {
+        guard width > 0, height > 0 else { return }
+        let tgW = min(16, max(1, pipeline.threadExecutionWidth))
+        let tgH = max(1, min(16, pipeline.maxTotalThreadsPerThreadgroup / tgW))
+        let threadsPerThreadgroup = MTLSize(width: tgW, height: tgH, depth: 1)
+        let threadsPerGrid = MTLSize(width: width, height: height, depth: 1)
+        encoder.dispatchThreads(threadsPerGrid, threadsPerThreadgroup: threadsPerThreadgroup)
+    }
+
+    func compose(
+        tiles: [AtlasTile],
+        frames: [Int: CVPixelBuffer],
+        frameSeq: [Int: UInt64],
+        quality: [UInt32: AtlasQuality],
+        output: CVPixelBuffer
+    ) -> Bool {
+        guard let cache = textureCache,
+              let backingY = backingY,
+              let backingUV = backingUV,
+              CVPixelBufferGetPlaneCount(output) >= 2 else {
+            return false
+        }
+
+        if lastTileCount != tiles.count {
+            backingInitialized = false
+            lastTileStates.removeAll()
+            lastTileCount = tiles.count
+        }
+
+        var retainedCvTextures = [CVMetalTexture]()
+        retainedCvTextures.reserveCapacity(tiles.count * 2 + 2)
+
+        guard let cmdBuf = commandQueue.makeCommandBuffer() else { return false }
+
+        let needClear = !backingInitialized
+        var dirtyUpdates = [(index: Int, sig: TileRenderSignature, srcY: MTLTexture, srcUV: MTLTexture, paramsY: TileBlitParams, paramsUV: TileBlitParams)]()
+
+        for (i, tile) in tiles.enumerated() {
+            guard let frame = frames[i] else { return false }
+            guard CVPixelBufferGetPlaneCount(frame) >= 2 else { return false }
+            let pixFmt = CVPixelBufferGetPixelFormatType(frame)
+            guard pixFmt == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+                || pixFmt == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange else {
+                return false
+            }
+
+            let srcW = CVPixelBufferGetWidthOfPlane(frame, 0)
+            let srcH = CVPixelBufferGetHeightOfPlane(frame, 0)
+            let srcUVW = CVPixelBufferGetWidthOfPlane(frame, 1)
+            let srcUVH = CVPixelBufferGetHeightOfPlane(frame, 1)
+            guard srcW > 0, srcH > 0, srcUVW > 0, srcUVH > 0 else { return false }
+
+            let r = tile.rect
+            let tileX = max(0, min(width, Int(r.minX.rounded()))) & ~1
+            let tileY = max(0, min(height, height - Int(r.maxY.rounded()))) & ~1
+            let tileMaxX = max(tileX, min(width, Int(r.maxX.rounded()))) & ~1
+            let tileMaxY = max(tileY, min(height, height - Int(r.minY.rounded()))) & ~1
+            let tileW = tileMaxX - tileX
+            let tileH = tileMaxY - tileY
+            guard tileW >= 2, tileH >= 2 else { continue }
+
+            let seq = frameSeq[i] ?? 0
+            let divisor = max(1, quality[tile.windowID]?.divisor ?? 1)
+            let sig = TileRenderSignature(
+                seq: seq,
+                divisor: divisor,
+                srcWidth: srcW,
+                srcHeight: srcH,
+                tileX: tileX,
+                tileY: tileY,
+                tileW: tileW,
+                tileH: tileH
+            )
+            if backingInitialized && lastTileStates[i] == sig {
+                continue
+            }
+
+            var cvTexY: CVMetalTexture?
+            var cvTexUV: CVMetalTexture?
+            let rcY = CVMetalTextureCacheCreateTextureFromImage(
+                kCFAllocatorDefault, cache, frame, nil, .r8Unorm, srcW, srcH, 0, &cvTexY
+            )
+            let rcUV = CVMetalTextureCacheCreateTextureFromImage(
+                kCFAllocatorDefault, cache, frame, nil, .rg8Unorm, srcUVW, srcUVH, 1, &cvTexUV
+            )
+            guard rcY == kCVReturnSuccess, rcUV == kCVReturnSuccess,
+                  let texYObj = cvTexY, let texUVObj = cvTexUV,
+                  let srcTexY = CVMetalTextureGetTexture(texYObj),
+                  let srcTexUV = CVMetalTextureGetTexture(texUVObj) else {
+                return false
+            }
+            retainedCvTextures.append(texYObj)
+            retainedCvTextures.append(texUVObj)
+
+            let fitX: Int
+            let fitY: Int
+            let fitW: Int
+            let fitH: Int
+            let copyMode: UInt32
+            if abs(srcW - tileW) <= 1 && abs(srcH - tileH) <= 1 && divisor <= 1 {
+                fitX = tileX
+                fitY = tileY
+                fitW = min(srcW, tileW) & ~1
+                fitH = min(srcH, tileH) & ~1
+                copyMode = 1
+            } else {
+                let s = min(Double(tileW) / Double(srcW), Double(tileH) / Double(srcH))
+                let rawFitW = max(2, min(tileW, Int((Double(srcW) * s).rounded()) & ~1))
+                let rawFitH = max(2, min(tileH, Int((Double(srcH) * s).rounded()) & ~1))
+                fitW = rawFitW
+                fitH = rawFitH
+                fitX = tileX + (((tileW - fitW) / 2) & ~1)
+                fitY = tileY + (((tileH - fitH) / 2) & ~1)
+                copyMode = 0
+            }
+
+            let paramsY = TileBlitParams(
+                tileX: UInt32(tileX),
+                tileY: UInt32(tileY),
+                tileW: UInt32(tileW),
+                tileH: UInt32(tileH),
+                fitX: UInt32(fitX),
+                fitY: UInt32(fitY),
+                fitW: UInt32(fitW),
+                fitH: UInt32(fitH),
+                srcW: UInt32(srcW),
+                srcH: UInt32(srcH),
+                divisor: divisor,
+                copyMode: copyMode
+            )
+            let paramsUV = TileBlitParams(
+                tileX: UInt32(tileX / 2),
+                tileY: UInt32(tileY / 2),
+                tileW: UInt32(tileW / 2),
+                tileH: UInt32(tileH / 2),
+                fitX: UInt32(fitX / 2),
+                fitY: UInt32(fitY / 2),
+                fitW: UInt32(fitW / 2),
+                fitH: UInt32(fitH / 2),
+                srcW: UInt32(srcUVW),
+                srcH: UInt32(srcUVH),
+                divisor: divisor,
+                copyMode: copyMode
+            )
+            dirtyUpdates.append((i, sig, srcTexY, srcTexUV, paramsY, paramsUV))
+        }
+
+        if needClear || !dirtyUpdates.isEmpty {
+            guard let compute = cmdBuf.makeComputeCommandEncoder() else { return false }
+            if needClear {
+                compute.setComputePipelineState(pipelineClearY)
+                compute.setTexture(backingY, index: 0)
+                dispatch2D(encoder: compute, pipeline: pipelineClearY, width: width, height: height)
+
+                compute.setComputePipelineState(pipelineClearUV)
+                compute.setTexture(backingUV, index: 0)
+                dispatch2D(encoder: compute, pipeline: pipelineClearUV, width: width / 2, height: height / 2)
+            }
+            for item in dirtyUpdates {
+                var py = item.paramsY
+                compute.setComputePipelineState(pipelineBlitY)
+                compute.setTexture(item.srcY, index: 0)
+                compute.setTexture(backingY, index: 1)
+                compute.setBytes(&py, length: MemoryLayout<TileBlitParams>.stride, index: 0)
+                dispatch2D(encoder: compute, pipeline: pipelineBlitY, width: Int(py.tileW), height: Int(py.tileH))
+
+                var puv = item.paramsUV
+                compute.setComputePipelineState(pipelineBlitUV)
+                compute.setTexture(item.srcUV, index: 0)
+                compute.setTexture(backingUV, index: 1)
+                compute.setBytes(&puv, length: MemoryLayout<TileBlitParams>.stride, index: 0)
+                dispatch2D(encoder: compute, pipeline: pipelineBlitUV, width: Int(puv.tileW), height: Int(puv.tileH))
+            }
+            compute.endEncoding()
+        }
+
+        var outCvTexY: CVMetalTexture?
+        var outCvTexUV: CVMetalTexture?
+        let outRcY = CVMetalTextureCacheCreateTextureFromImage(
+            kCFAllocatorDefault, cache, output, nil, .r8Unorm, width, height, 0, &outCvTexY
+        )
+        let outRcUV = CVMetalTextureCacheCreateTextureFromImage(
+            kCFAllocatorDefault, cache, output, nil, .rg8Unorm, width / 2, height / 2, 1, &outCvTexUV
+        )
+        guard outRcY == kCVReturnSuccess, outRcUV == kCVReturnSuccess,
+              let outYObj = outCvTexY, let outUVObj = outCvTexUV,
+              let dstTexY = CVMetalTextureGetTexture(outYObj),
+              let dstTexUV = CVMetalTextureGetTexture(outUVObj) else {
+            return false
+        }
+        retainedCvTextures.append(outYObj)
+        retainedCvTextures.append(outUVObj)
+
+        guard let blit = cmdBuf.makeBlitCommandEncoder() else { return false }
+        blit.copy(
+            from: backingY,
+            sourceSlice: 0,
+            sourceLevel: 0,
+            sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+            sourceSize: MTLSize(width: width, height: height, depth: 1),
+            to: dstTexY,
+            destinationSlice: 0,
+            destinationLevel: 0,
+            destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0)
+        )
+        blit.copy(
+            from: backingUV,
+            sourceSlice: 0,
+            sourceLevel: 0,
+            sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+            sourceSize: MTLSize(width: width / 2, height: height / 2, depth: 1),
+            to: dstTexUV,
+            destinationSlice: 0,
+            destinationLevel: 0,
+            destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0)
+        )
+        blit.endEncoding()
+
+        cmdBuf.commit()
+        cmdBuf.waitUntilCompleted()
+        _ = retainedCvTextures.count
+
+        guard cmdBuf.status == .completed else {
+            fputs("[zterm-capture-vt] WARN: Metal NV12 atlas command buffer failed: \(cmdBuf.error?.localizedDescription ?? "unknown")\n", stderr)
+            return false
+        }
+
+        backingInitialized = true
+        for item in dirtyUpdates {
+            lastTileStates[item.index] = item.sig
+        }
+        renderCount &+= 1
+        if renderCount.isMultiple(of: 120) {
+            CVMetalTextureCacheFlush(cache, 0)
+        }
+        return true
+    }
+
+    func releaseResources() {
+        lastTileStates.removeAll()
+        backingInitialized = false
+        lastTileCount = 0
+        backingY = nil
+        backingUV = nil
+        if let cache = textureCache {
+            CVMetalTextureCacheFlush(cache, 0)
+            textureCache = nil
+        }
+    }
+
+    deinit {
+        releaseResources()
+    }
+}
+
 private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate {
     var tiles = [AtlasTile]()
     private var tileBindings = [UInt32: WindowCaptureBinding]()
@@ -229,6 +732,9 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     private var atlasFocus: UInt32?
     private var atlasQuality = [UInt32: AtlasQuality]()
     private var pool: CVPixelBufferPool?
+    private let metalDevice: MTLDevice? = MTLCreateSystemDefaultDevice()
+    private var metalAtlasCompositor: MetalNv12AtlasCompositor?
+    private var atlasUsesNv12 = false
     private lazy var compositor: CIContext = {
         var opts: [CIContextOption: Any] = [
             .cacheIntermediates: false,
@@ -238,15 +744,16 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         if let srgb = CGColorSpace(name: CGColorSpace.sRGB) {
             opts[.workingColorSpace] = srgb
         }
-        if let device = MTLCreateSystemDefaultDevice() {
+        if let device = metalDevice {
             return CIContext(mtlDevice: device, options: opts)
         }
         return CIContext(options: opts)
     }()
-    // Only sampleQueue touches the latest frames, render count, and the coalescing timer.
+    // Only sampleQueue touches the latest frames, render count, audio scratch, and the coalescing timer.
     private var frames = [Int: CVPixelBuffer]()
     private var frameSeq = [Int: UInt64]()
     private var lastSingleFrame: CVPixelBuffer?
+    private var audioPcmScratch = [Int16]()
     // Raw frames remain available for instant promotion, even for a quiet
     // window. Only a new sample invalidates its materialized small preview.
     private var previews = [Int: (divisor: UInt32, seq: UInt64, image: CIImage)]()
@@ -269,7 +776,9 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         cfg.width = Int(tile.rect.width)
         cfg.height = Int(tile.rect.height)
         cfg.queueDepth = 3
-        cfg.pixelFormat = kCVPixelFormatType_32BGRA
+        cfg.pixelFormat = atlasUsesNv12
+            ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            : kCVPixelFormatType_32BGRA
         cfg.showsCursor = showsCursor
         if let binding, binding.mode == ZtermDisplayIncludingWindow {
             cfg.sourceRect = binding.sourceRect
@@ -316,6 +825,34 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     }
 
     private func createAtlasPool() throws {
+        let outW = Int(width)
+        let outH = Int(height)
+        if let device = metalDevice, outW >= 2, outH >= 2, outW.isMultiple(of: 2), outH.isMultiple(of: 2) {
+            if let existing = metalAtlasCompositor, existing.width == outW, existing.height == outH {
+                // Reuse existing GPU compositor for matching dimensions.
+            } else {
+                metalAtlasCompositor?.releaseResources()
+                metalAtlasCompositor = MetalNv12AtlasCompositor(device: device, width: outW, height: outH)
+            }
+            if metalAtlasCompositor != nil {
+                let attrs: [CFString: Any] = [
+                    kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                    kCVPixelBufferWidthKey: outW,
+                    kCVPixelBufferHeightKey: outH,
+                    kCVPixelBufferMetalCompatibilityKey: true,
+                    kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any],
+                ]
+                guard CVPixelBufferPoolCreate(nil, nil, attrs as CFDictionary, &pool) == kCVReturnSuccess else {
+                    metalAtlasCompositor?.releaseResources()
+                    metalAtlasCompositor = nil
+                    atlasUsesNv12 = false
+                    throw NSError(domain: "AtlasPixelBufferPool", code: 1)
+                }
+                atlasUsesNv12 = true
+                return
+            }
+        }
+        atlasUsesNv12 = false
         let attrs: [CFString: Any] = [
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
             kCVPixelBufferWidthKey: width, kCVPixelBufferHeightKey: height,
@@ -385,6 +922,9 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 self?.frameSeq.removeAll()
                 self?.previews.removeAll()
                 self?.lastAtlasRenderTime = 0
+                self?.metalAtlasCompositor?.releaseResources()
+                self?.metalAtlasCompositor = nil
+                self?.atlasUsesNv12 = false
             }
             throw error
         }
@@ -431,6 +971,20 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let limit = [kCVPixelBufferPoolAllocationThresholdKey: 3] as CFDictionary
         guard CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limit, &buffer) == kCVReturnSuccess,
               let output = buffer else { return nil }
+        if atlasUsesNv12, let metalCompositor = metalAtlasCompositor {
+            guard metalCompositor.compose(
+                tiles: tiles,
+                frames: frames,
+                frameSeq: frameSeq,
+                quality: quality,
+                output: output
+            ) else { return nil }
+            atlasRenderCount &+= 1
+            CVBufferSetAttachment(output, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+            CVBufferSetAttachment(output, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+            CVBufferSetAttachment(output, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+            return output
+        }
         let bounds = CGRect(x: 0, y: 0, width: Int(width), height: Int(height))
         var image = CIImage(color: .black).cropped(to: bounds)
         for (i, tile) in tiles.enumerated() {
@@ -1543,12 +2097,17 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 self.frameSeq.removeAll()
                 self.previews.removeAll()
                 self.lastAtlasRenderTime = 0
+                self.audioPcmScratch.removeAll(keepingCapacity: false)
+                self.metalAtlasCompositor?.releaseResources()
+                self.metalAtlasCompositor = nil
+                self.atlasUsesNv12 = false
                 self.compositor.clearCaches()
                 clearDone.signal()
             }
         } else {
             sampleQueue.async {
                 self.lastSingleFrame = nil
+                self.audioPcmScratch.removeAll(keepingCapacity: false)
                 clearDone.signal()
             }
         }
@@ -1594,12 +2153,14 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                     let floatCount = byteCount / MemoryLayout<Float32>.size
                     guard floatCount > 0 else { return }
                     let floats = rawData.assumingMemoryBound(to: Float32.self)
-                    var pcm = [Int16](repeating: 0, count: floatCount)
+                    if audioPcmScratch.count < floatCount {
+                        audioPcmScratch = [Int16](repeating: 0, count: floatCount)
+                    }
                     for i in 0..<floatCount {
                         let clamped = max(-1.0, min(1.0, floats[i]))
-                        pcm[i] = Int16(clamped * 32767.0)
+                        audioPcmScratch[i] = Int16(clamped * 32767.0)
                     }
-                    pcm.withUnsafeBufferPointer { buf in
+                    audioPcmScratch.withUnsafeBufferPointer { buf in
                         if let base = buf.baseAddress {
                             onAudio(ctx, base, floatCount, UInt32(asbd.mSampleRate))
                         }
@@ -1711,6 +2272,9 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 self?.frameSeq.removeAll()
                 self?.previews.removeAll()
                 self?.lastAtlasRenderTime = 0
+                self?.metalAtlasCompositor?.releaseResources()
+                self?.metalAtlasCompositor = nil
+                self?.atlasUsesNv12 = false
             }
             finishAtlasStartup()
         } else {

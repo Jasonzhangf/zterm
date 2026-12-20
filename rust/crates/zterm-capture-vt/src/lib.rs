@@ -1067,6 +1067,9 @@ mod frame_buf_ffi_tests {
     }
 }
 
+// Retained only to preserve the `zterm_vt_start` C ABI callback signature.
+// Swift's `vtOutputCallback` exclusively uses the zero-copy
+// `zterm_vt_frame_buf_alloc` / `zterm_vt_frame_buf_commit` path.
 extern "C" fn on_nalu_trampoline(
     ctx: *mut c_void,
     ptr: *const u8,
@@ -1573,7 +1576,15 @@ fn stopped_secondary_invalidates_cached_idr_and_late_frames() {
     });
     let ctx = (&*state as *const CallbackState) as *mut c_void;
     let frame = [1u8, 2, 3];
-    let deliver = || on_nalu_trampoline(ctx, frame.as_ptr(), frame.len(), 100, true, 64, 64);
+    let deliver = || {
+        let mut write_ptr: *mut u8 = std::ptr::null_mut();
+        let handle = zterm_vt_frame_buf_alloc(frame.len(), &mut write_ptr);
+        assert!(!handle.is_null() && !write_ptr.is_null());
+        unsafe {
+            std::ptr::copy_nonoverlapping(frame.as_ptr(), write_ptr, frame.len());
+        }
+        zterm_vt_frame_buf_commit(ctx, handle, frame.len(), 100, true, 64, 64);
+    };
     deliver();
     assert!(subscriber.take_blocking(|| unreachable!()).unwrap().is_keyframe);
     deliver();
@@ -1606,7 +1617,13 @@ fn nalu_delivery_clears_wedged_pending_keyframe_timestamp() {
 
     let ctx = (&*state as *const CallbackState) as *mut c_void;
     let frame = [1u8, 2, 3];
-    on_nalu_trampoline(ctx, frame.as_ptr(), frame.len(), 200, false, 64, 64);
+    let mut write_ptr: *mut u8 = std::ptr::null_mut();
+    let handle = zterm_vt_frame_buf_alloc(frame.len(), &mut write_ptr);
+    assert!(!handle.is_null() && !write_ptr.is_null());
+    unsafe {
+        std::ptr::copy_nonoverlapping(frame.as_ptr(), write_ptr, frame.len());
+    }
+    zterm_vt_frame_buf_commit(ctx, handle, frame.len(), 200, false, 64, 64);
 
     assert_eq!(state.pending_keyframe_since_ms.load(Ordering::Acquire), 0);
     assert!(state.last_encoded_frame_ms.load(Ordering::Acquire) > 0);
