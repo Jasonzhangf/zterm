@@ -268,6 +268,23 @@ export interface EncoderBudgetConflictSignalPayload {
     title?: string;
     ownerName?: string;
   }>;
+  readonly activeGroups?: ReadonlyArray<{
+    readonly groupId: string;
+    readonly kind: 'display' | 'app-group' | 'standalone-app';
+    readonly title: string;
+    readonly subscriberCount: number;
+    readonly streamIds: ReadonlyArray<string>;
+    readonly width: number;
+    readonly height: number;
+    readonly fps: number;
+    readonly bitrateBps: number;
+    readonly members: ReadonlyArray<{
+      readonly targetId: string;
+      readonly pid: number;
+      readonly windowId: string;
+      readonly title: string;
+    }>;
+  }>;
   readonly message: string;
 }
 

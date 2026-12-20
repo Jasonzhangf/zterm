@@ -143,6 +143,7 @@ export interface UseRemoteWindowStreamStarterOptions {
       iceTransportPolicy?: 'all' | 'relay';
       workspaceSlotId?: string;
       evictStreamId?: string;
+      joinGroupId?: string;
     },
   ) => Promise<RemoteWindowStreamStartResult>;
   stopStream?: (sessionId: string, streamId: string) => unknown;
@@ -248,6 +249,7 @@ export function useRemoteWindowStreamStarter({
     takeover = false,
     directLaunch = false,
     evictStreamId?: string,
+    joinGroupId?: string,
   ) => {
     const state = stateRef.current;
     const focusStreamId = `rw-stream-focus-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -526,6 +528,7 @@ export function useRemoteWindowStreamStarter({
       ...(takeover ? { takeover: true } : {}),
       ...(requestedIceTransportPolicy ? { iceTransportPolicy: requestedIceTransportPolicy } : {}),
       ...(evictStreamId ? { evictStreamId } : {}),
+      ...(joinGroupId ? { joinGroupId } : {}),
     })
       .then((focusResult) => {
         const committedResult = focusResult;

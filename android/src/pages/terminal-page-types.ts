@@ -166,7 +166,7 @@ export interface TerminalPageProps {
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
     streamId: string,
-    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay'; workspaceSlotId?: string; evictStreamId?: string; selectedTargets?: RemoteWindowStreamTargetManifest[]; workspaceAtlasSlots?: number[]; workspacePreparation?: WorkspacePreparation },
+    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay'; workspaceSlotId?: string; evictStreamId?: string; joinGroupId?: string; selectedTargets?: RemoteWindowStreamTargetManifest[]; workspaceAtlasSlots?: number[]; workspacePreparation?: WorkspacePreparation },
   ) => Promise<RemoteWindowReceiverStartResult>;
   onUpdateRemoteWindowStreamQuality?: (
     sessionId: string,

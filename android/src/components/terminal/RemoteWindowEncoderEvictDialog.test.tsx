@@ -67,6 +67,37 @@ describe('RemoteWindowEncoderEvictDialog request binding', () => {
     view.rerender(<Harness retryA={retryA} retryB={retryB} />);
     expect(screen.queryByTestId('remote-window-encoder-evict-dialog')).toBeNull();
   });
+
+  it('offers joining an active big-package encoder group alongside eviction and calls onRetryAfterEvict with joinGroupId', () => {
+    const retry = vi.fn();
+    render(<RemoteWindowEncoderEvictDialog failedStreamId="failed-join" onRetryAfterEvict={retry} />);
+    act(() => encoderBudgetConflictSignalChannel.publish({
+      failedStreamId: 'failed-join',
+      maxEncoders: 2,
+      activeStreams: [],
+      activeGroups: [{
+        groupId: 'app-group:-11:3650797821:0',
+        kind: 'app-group',
+        title: '工作区组合',
+        subscriberCount: 1,
+        streamIds: ['stream-harmony'],
+        width: 2700,
+        height: 2000,
+        fps: 60,
+        bitrateBps: 8_000_000,
+        members: [
+          { targetId: 'app-window:1:10', pid: 1, windowId: '10', title: 'Gemini' },
+          { targetId: 'app-window:2:20', pid: 2, windowId: '20', title: 'Chrome' },
+        ],
+      }],
+      message: '无法打开所选来源。',
+    }));
+    expect(screen.getByText('可加入正在进行的串流大包')).toBeTruthy();
+    expect(screen.getByText('加入此大包')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('join-group-app-group:-11:3650797821:0'));
+    expect(retry).toHaveBeenCalledWith('failed-join', '', 'app-group:-11:3650797821:0');
+    expect(screen.queryByTestId('remote-window-encoder-evict-dialog')).toBeNull();
+  });
 });
 
 function Harness({ retryA, retryB }: { retryA: ReturnType<typeof vi.fn>; retryB: ReturnType<typeof vi.fn> }) {

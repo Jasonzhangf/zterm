@@ -1538,9 +1538,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       <RemoteWindowEncoderEvictDialog
         pendingStreamId={pendingFocusStreamIdRef}
         failedStreamId={workspaceInteractionEnabled && state.phase === 'targetLocked' && state.streamStatus === 'error' ? state.streamId ?? null : null}
-        onRetryAfterEvict={(failedId, evictId) => {
+        onRetryAfterEvict={(failedId, evictId, joinGroupId) => {
           if (state.phase !== 'targetLocked' || state.streamStatus !== 'error' || state.streamId !== failedId) return;
-          const result = startSelectedTarget(state.target, state.targets, ++streamRequestEpochRef.current, false, false, evictId);
+          const result = startSelectedTarget(state.target, state.targets, ++streamRequestEpochRef.current, false, false, evictId || undefined, joinGroupId);
           setStartRefusedReason(result?.refusedReason ?? null);
         }}
       />

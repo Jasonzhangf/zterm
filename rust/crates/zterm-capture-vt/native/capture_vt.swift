@@ -508,7 +508,7 @@ private final class MetalNv12AtlasCompositor {
         var dirtyUpdates = [(index: Int, sig: TileRenderSignature, srcY: MTLTexture, srcUV: MTLTexture, paramsY: TileBlitParams, paramsUV: TileBlitParams)]()
 
         for (i, tile) in tiles.enumerated() {
-            guard let frame = frames[i] else { return false }
+            guard let frame = frames[i] else { continue }
             guard CVPixelBufferGetPlaneCount(frame) >= 2 else { return false }
             let pixFmt = CVPixelBufferGetPixelFormatType(frame)
             guard pixFmt == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -761,6 +761,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     private var pendingFrame = false
     private var lastAtlasRenderTime: CFAbsoluteTime = 0
     private var waitingForAtlas = false
+    private var allowPartialAtlas = false
 
     // A successful SCStream start alone does not mean that all tiles produced video.
     func finishAtlasStartup() {
@@ -871,33 +872,51 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         waitingForAtlas = true
         lock.unlock()
         do {
-            for tile in tiles {
+            var prepared: [(tile: AtlasTile, binding: WindowCaptureBinding, source: SCStream, wantAudio: Bool)] = []
+            prepared.reserveCapacity(tiles.count)
+            for (index, tile) in tiles.enumerated() {
                 guard let window = content.windows.first(where: {
                     $0.windowID == tile.windowID && $0.owningApplication?.processID == tile.pid
                 }) else { throw NSError(domain: "AtlasWindowUnavailable", code: Int(tile.windowID)) }
                 let binding = resolveWindowCaptureBinding(window: window, displays: content.displays)
                 let modeLabel = binding.mode == ZtermDisplayIncludingWindow ? "display-including" : "desktop-independent"
                 fputs("[zterm-capture-vt] atlas tile pid=\(tile.pid) win=\(tile.windowID) filter=\(modeLabel) srcRect=\(binding.sourceRect)\n", stderr)
-                let wantAudio = sources.isEmpty && audioCaptureEnabled && onAudio != nil
+                let wantAudio = index == 0 && audioCaptureEnabled && onAudio != nil
                 let source = SCStream(filter: binding.filter, configuration: tileConfig(tile, binding: binding, includeAudio: wantAudio), delegate: self)
                 try source.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
                 if wantAudio {
                     try? source.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
                 }
-                lock.lock()
-                if stopped { lock.unlock(); return }
-                if wantAudio { audioOutputAttached = true }
-                tileBindings[tile.windowID] = binding
-                sources.append(source)
-                lock.unlock()
-                try await source.startCapture()
-                lock.lock()
-                let cancelled = stopped
-                lock.unlock()
-                if cancelled {
-                    try? await source.stopCapture()
-                    return
+                prepared.append((tile, binding, source, wantAudio))
+            }
+            lock.lock()
+            if stopped { lock.unlock(); return }
+            for item in prepared {
+                if item.wantAudio { audioOutputAttached = true }
+                tileBindings[item.tile.windowID] = item.binding
+                sources.append(item.source)
+            }
+            lock.unlock()
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for item in prepared {
+                    let source = item.source
+                    group.addTask {
+                        try await source.startCapture()
+                    }
                 }
+                try await group.waitForAll()
+            }
+            lock.lock()
+            let cancelled = stopped
+            lock.unlock()
+            if cancelled {
+                await withTaskGroup(of: Void.self) { group in
+                    for item in prepared {
+                        let source = item.source
+                        group.addTask { try? await source.stopCapture() }
+                    }
+                }
+                return
             }
         } catch {
             lock.lock()
@@ -922,17 +941,29 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 self?.frameSeq.removeAll()
                 self?.previews.removeAll()
                 self?.lastAtlasRenderTime = 0
+                self?.allowPartialAtlas = false
                 self?.metalAtlasCompositor?.releaseResources()
                 self?.metalAtlasCompositor = nil
                 self?.atlasUsesNv12 = false
             }
             throw error
         }
+        sampleQueue.asyncAfter(deadline: .now() + .milliseconds(900)) { [weak self] in
+            guard let self = self else { return }
+            self.lock.lock()
+            let stillWaiting = !self.stopped && self.waitingForAtlas
+            self.lock.unlock()
+            guard stillWaiting else { return }
+            self.allowPartialAtlas = true
+            if !self.frames.isEmpty {
+                self.renderAtlas()
+            }
+        }
         startGeometrySyncIfNeeded()
     }
 
     private func scheduleAtlas() {
-        guard !pendingFrame, frames.count == tiles.count else { return }
+        guard !pendingFrame, frames.count == tiles.count || (allowPartialAtlas && !frames.isEmpty) else { return }
         lock.lock()
         let interval = 1.0 / Double(max(fps, 1))
         lock.unlock()
@@ -988,7 +1019,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let bounds = CGRect(x: 0, y: 0, width: Int(width), height: Int(height))
         var image = CIImage(color: .black).cropped(to: bounds)
         for (i, tile) in tiles.enumerated() {
-            guard let frame = frames[i] else { return nil }
+            guard let frame = frames[i] else { continue }
             let seq = frameSeq[i] ?? 0
             let r = tile.rect
             let source = CIImage(cvPixelBuffer: frame)
@@ -2097,6 +2128,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 self.frameSeq.removeAll()
                 self.previews.removeAll()
                 self.lastAtlasRenderTime = 0
+                self.allowPartialAtlas = false
                 self.audioPcmScratch.removeAll(keepingCapacity: false)
                 self.metalAtlasCompositor?.releaseResources()
                 self.metalAtlasCompositor = nil
@@ -2272,6 +2304,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                 self?.frameSeq.removeAll()
                 self?.previews.removeAll()
                 self?.lastAtlasRenderTime = 0
+                self?.allowPartialAtlas = false
                 self?.metalAtlasCompositor?.releaseResources()
                 self?.metalAtlasCompositor = nil
                 self?.atlasUsesNv12 = false
