@@ -494,13 +494,8 @@ extern "C" {
     fn AXValueGetValue(value: *const c_void, the_type: i32, value_ptr: *mut c_void) -> bool;
 }
 
-static REMEMBERED_INPUT_BOX: OnceLock<Mutex<HashMap<(i32, u32), (f64, f64)>>> = OnceLock::new();
 static AX_MANUAL_ACCESSIBILITY_PIDS: OnceLock<Mutex<std::collections::HashSet<i32>>> =
     OnceLock::new();
-
-fn remembered_input_map() -> &'static Mutex<HashMap<(i32, u32), (f64, f64)>> {
-    REMEMBERED_INPUT_BOX.get_or_init(|| Mutex::new(HashMap::new()))
-}
 
 unsafe fn ensure_ax_manual_accessibility(app: *mut c_void, pid: i32) {
     if app.is_null() || pid <= 0 {
@@ -807,18 +802,7 @@ unsafe fn ax_element_rect(el: *mut c_void) -> Option<(f64, f64, f64, f64)> {
 }
 
 fn store_remembered_input_from_screen_pt(pid: i32, window_id: u32, sx: f64, sy: f64) {
-    if pid <= 0 || window_id == 0 {
-        return;
-    }
-    if let Some((wx, wy, ww, wh)) = get_window_bounds(window_id) {
-        if ww > 10.0 && wh > 10.0 {
-            let nx = ((sx - wx) / ww).clamp(0.02, 0.98);
-            let ny = ((sy - wy) / wh).clamp(0.02, 0.98);
-            if let Ok(mut guard) = remembered_input_map().lock() {
-                guard.insert((pid, window_id), (nx, ny));
-            }
-        }
-    }
+    crate::store_remembered_input_point(pid, window_id, sx, sy, get_window_bounds(window_id));
 }
 
 unsafe fn post_click_at(x: f64, y: f64) {
@@ -1093,17 +1077,7 @@ pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
 
         // Only retry the remembered input box coordinate; never run a 260-node AX-tree BFS
         // walk on the live typing path because Electron/Chromium apps can stall it for seconds.
-        let target_pt = if window_id > 0 {
-            remembered_input_map()
-                .lock()
-                .ok()
-                .and_then(|g| g.get(&(pid, window_id)).copied())
-                .and_then(|(nx, ny)| {
-                    get_window_bounds(window_id).map(|(wx, wy, ww, wh)| (wx + nx * ww, wy + ny * wh))
-                })
-        } else {
-            None
-        };
+        let target_pt = crate::resolve_remembered_input_point(pid, window_id, get_window_bounds(window_id));
 
         if let Some((cx, cy)) = target_pt {
             post_click_at(cx, cy);
@@ -1112,6 +1086,56 @@ pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
         }
         false
     }
+}
+
+/// Clicks the remembered editable input box for `(pid, window_id)` before pasting,
+/// falling back to the currently focused AX editable element's center if none was cached yet.
+pub fn focus_remembered_input_box(pid: i32, window_id: u32) -> bool {
+    if pid <= 0 {
+        return false;
+    }
+    let _ = focus_specific_window(pid, window_id);
+    let mut target_pt = crate::resolve_remembered_input_point(pid, window_id, get_window_bounds(window_id));
+    if target_pt.is_none() {
+        unsafe {
+            let app = AXUIElementCreateApplication(pid);
+            if !app.is_null() {
+                let _ = AXUIElementSetMessagingTimeout(app, 0.08);
+                let attr_focused = cf_str(b"AXFocusedUIElement\0");
+                let mut focused_el: *const c_void = std::ptr::null();
+                if !attr_focused.is_null()
+                    && AXUIElementCopyAttributeValue(app, attr_focused, &mut focused_el) == 0
+                    && !focused_el.is_null()
+                {
+                    let el = focused_el as *mut c_void;
+                    let editable = ax_copy_string_attr(el, b"AXRole\0")
+                        .is_some_and(|role| ax_is_editable_input(el, &role));
+                    if editable {
+                        if let Some((x, y, w, h)) = ax_element_rect(el) {
+                            let (cx, cy) = (x + w * 0.5, y + h * 0.5);
+                            if window_id > 0 {
+                                store_remembered_input_from_screen_pt(pid, window_id, cx, cy);
+                            }
+                            target_pt = Some((cx, cy));
+                        }
+                    }
+                    CFRelease(focused_el);
+                }
+                if !attr_focused.is_null() {
+                    CFRelease(attr_focused);
+                }
+                CFRelease(app as *const c_void);
+            }
+        }
+    }
+    if let Some((cx, cy)) = target_pt {
+        unsafe {
+            post_click_at(cx, cy);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        return true;
+    }
+    false
 }
 
 fn already_focused(pid: i32, window_id: u32, front: Option<i32>, read_window: impl FnOnce() -> Option<u32>) -> bool {

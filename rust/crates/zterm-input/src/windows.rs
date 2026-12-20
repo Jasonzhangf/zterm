@@ -633,7 +633,7 @@ fn foreground_caret_and_focus(target_pid: i32) -> (i32, bool, String) {
     }
 }
 
-pub fn remember_clicked_input_box(pid: i32, _window_id: u32, screen_x: f64, screen_y: f64) -> bool {
+pub fn remember_clicked_input_box(pid: i32, window_id: u32, screen_x: f64, screen_y: f64) -> bool {
     let pt = Point {
         x: screen_x.round() as i32,
         y: screen_y.round() as i32,
@@ -690,6 +690,7 @@ pub fn remember_clicked_input_box(pid: i32, _window_id: u32, screen_x: f64, scre
                     );
                     hit_type = ct;
                     if editable {
+                        crate::store_remembered_input_point(pid, window_id, screen_x, screen_y, get_window_bounds(window_id));
                         return true;
                     }
                 }
@@ -710,6 +711,7 @@ pub fn remember_clicked_input_box(pid: i32, _window_id: u32, screen_x: f64, scre
                             2,
                         );
                         if editable {
+                            crate::store_remembered_input_point(pid, window_id, screen_x, screen_y, get_window_bounds(window_id));
                             return true;
                         }
                     }
@@ -726,7 +728,11 @@ pub fn remember_clicked_input_box(pid: i32, _window_id: u32, screen_x: f64, scre
             GetWindowThreadProcessId(hit_hwnd, &mut hit_pid);
         }
         let same_pid = eff_pid == 0 || hit_pid as i32 == eff_pid;
-        crate::windows_ime_table::is_win32_editable_surface(&focus_class, has_caret, same_pid)
+        let ok = crate::windows_ime_table::is_win32_editable_surface(&focus_class, has_caret, same_pid);
+        if ok {
+            crate::store_remembered_input_point(pid, window_id, screen_x, screen_y, get_window_bounds(window_id));
+        }
+        ok
     }
 }
 
@@ -745,8 +751,30 @@ pub fn frontmost_focused_window() -> Option<(i32, u32)> {
     }
 }
 
+fn post_click_at(x: f64, y: f64) {
+    let (ax, ay) = to_abs_virtual(x, y);
+    let abs_move = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+    send_inputs(&[mouse_input(ax, ay, 0, abs_move | MOUSEEVENTF_LEFTDOWN)]);
+    std::thread::sleep(std::time::Duration::from_millis(18));
+    send_inputs(&[mouse_input(ax, ay, 0, abs_move | MOUSEEVENTF_LEFTUP)]);
+}
+
 pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
     focus_specific_window(pid, window_id)
+}
+
+/// Clicks the remembered editable input box for `(pid, window_id)` before pasting.
+pub fn focus_remembered_input_box(pid: i32, window_id: u32) -> bool {
+    if pid <= 0 && window_id == 0 {
+        return false;
+    }
+    let _ = focus_specific_window(pid, window_id);
+    if let Some((cx, cy)) = crate::resolve_remembered_input_point(pid, window_id, get_window_bounds(window_id)) {
+        post_click_at(cx, cy);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        return true;
+    }
+    false
 }
 
 pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {

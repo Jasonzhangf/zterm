@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod windows_ime_table;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
@@ -8,12 +11,71 @@ pub mod input_policy_chips;
 
 pub use windows_gamepad::is_virtual_gamepad_available;
 
+static REMEMBERED_INPUT_BOX: OnceLock<Mutex<HashMap<(i32, u32), (f64, f64)>>> = OnceLock::new();
+
+fn remembered_input_map() -> &'static Mutex<HashMap<(i32, u32), (f64, f64)>> {
+    REMEMBERED_INPUT_BOX.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub(crate) fn store_remembered_input_point(
+    pid: i32,
+    window_id: u32,
+    sx: f64,
+    sy: f64,
+    bounds: Option<(f64, f64, f64, f64)>,
+) {
+    if pid <= 0 || window_id == 0 {
+        return;
+    }
+    if let Some((wx, wy, ww, wh)) = bounds {
+        if ww > 10.0 && wh > 10.0 {
+            let nx = ((sx - wx) / ww).clamp(0.02, 0.98);
+            let ny = ((sy - wy) / wh).clamp(0.02, 0.98);
+            if let Ok(mut guard) = remembered_input_map().lock() {
+                guard.insert((pid, window_id), (nx, ny));
+            }
+        }
+    }
+}
+
+pub(crate) fn resolve_remembered_input_point(
+    pid: i32,
+    window_id: u32,
+    bounds: Option<(f64, f64, f64, f64)>,
+) -> Option<(f64, f64)> {
+    if pid <= 0 || window_id == 0 {
+        return None;
+    }
+    let (nx, ny) = remembered_input_map()
+        .lock()
+        .ok()
+        .and_then(|g| g.get(&(pid, window_id)).copied())?;
+    bounds.and_then(|(wx, wy, ww, wh)| {
+        (ww > 10.0 && wh > 10.0).then_some((wx + nx * ww, wy + ny * wh))
+    })
+}
+
+#[cfg(test)]
+mod remembered_input_tests {
+    use super::*;
+
+    #[test]
+    fn stores_and_resolves_remembered_input_point_across_window_move() {
+        let pid = 999_001;
+        let wid = 888_001;
+        store_remembered_input_point(pid, wid, 350.0, 500.0, Some((100.0, 100.0, 500.0, 500.0)));
+        let resolved = resolve_remembered_input_point(pid, wid, Some((200.0, 300.0, 500.0, 500.0)));
+        assert_eq!(resolved, Some((450.0, 700.0)));
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{
     close_app_window, dom_code_to_macos_keycode, ensure_text_input_focused, focus_app_window,
-    focus_specific_window, frontmost_app_pid, frontmost_focused_window, get_window_bounds,
+    focus_remembered_input_box, focus_specific_window, frontmost_app_pid, frontmost_focused_window,
+    get_window_bounds,
     get_window_owner_name,
     is_hardware_keycode_vm_process_path, is_pid_hardware_keycode_vm, is_window_already_focused,
     list_visible_app_windows,
@@ -51,7 +113,8 @@ pub fn is_window_already_focused(_pid: i32, _window_id: u32) -> bool {
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    ensure_text_input_focused, focus_app_window, focus_specific_window, get_window_bounds,
+    ensure_text_input_focused, focus_app_window, focus_remembered_input_box, focus_specific_window,
+    get_window_bounds,
     main_display_bounds, remember_clicked_input_box, resize_app_window, set_active_x11_display,
     set_window_bounds, set_window_bounds_for_window, set_window_minimized, InputCommand,
     InputExecutor,
@@ -61,7 +124,8 @@ pub use linux::{
 mod windows;
 #[cfg(target_os = "windows")]
 pub use windows::{
-    close_app_window, ensure_text_input_focused, focus_app_window, focus_specific_window,
+    close_app_window, ensure_text_input_focused, focus_app_window, focus_remembered_input_box,
+    focus_specific_window,
     frontmost_focused_window, get_window_bounds, is_window_minimized, list_visible_app_windows,
     main_display_bounds,
     remember_clicked_input_box, resize_app_window, set_window_bounds, set_window_bounds_for_window,
