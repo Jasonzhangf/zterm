@@ -153,14 +153,13 @@ export function ClipboardHubDrawer({
 
   useEffect(() => {
     if (!open) return undefined;
-    void captureLocalClipboard();
     void refreshSharedClipboard();
     if (!hubHost) return undefined;
     const timer = window.setInterval(() => {
       void refreshSharedClipboard();
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [open, hubHost, captureLocalClipboard, refreshSharedClipboard]);
+  }, [open, hubHost, refreshSharedClipboard]);
 
   const visibleEntries = useMemo(() => {
     const source = tab === 'shared' ? sharedItems : localItems;
@@ -294,42 +293,51 @@ export function ClipboardHubDrawer({
           gap: 10,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ fontSize: 16, fontWeight: 700 }}>剪贴板与快捷短语</div>
-          <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ fontSize: 16, fontWeight: 700 }}>{onOpenFiles ? '中转站' : '剪贴板与快捷短语'}</div>
             {onOpenFiles && (
-              <button
-                type="button"
-                data-testid="android-clipboard-open-files"
-                onClick={() => {
-                  onClose();
-                  onOpenFiles();
-                }}
-                style={{ padding: '6px 10px', borderRadius: 8 }}
-              >
-                文件
-              </button>
+              <div style={{ display: 'inline-flex', background: 'rgba(255,255,255,0.06)', borderRadius: 8, padding: 2, gap: 2 }}>
+                <button
+                  type="button"
+                  data-testid="android-clipboard-open-files"
+                  onClick={() => {
+                    onClose();
+                    onOpenFiles();
+                  }}
+                  style={{ padding: '4px 10px', borderRadius: 6, border: 'none', background: 'transparent', color: 'inherit', fontSize: 12 }}
+                >
+                  文件
+                </button>
+                <span style={{ padding: '4px 10px', borderRadius: 6, background: 'rgba(59,130,246,0.28)', fontSize: 12, fontWeight: 600 }}>
+                  剪贴板
+                </span>
+              </div>
             )}
-            <button type="button" onClick={() => void captureLocalClipboard()} style={{ padding: '6px 10px', borderRadius: 8 }}>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button type="button" onClick={() => void captureLocalClipboard()} style={{ padding: '5px 9px', borderRadius: 8, fontSize: 12 }}>
               读取本机
             </button>
-            <button type="button" onClick={onClose} style={{ padding: '6px 10px', borderRadius: 8 }}>
+            <button type="button" onClick={onClose} style={{ padding: '5px 9px', borderRadius: 8, fontSize: 12 }}>
               关闭
             </button>
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button type="button" onClick={() => setTab('local')} style={{ padding: '6px 10px', borderRadius: 8, fontWeight: tab === 'local' ? 700 : 400 }}>
-            本机 ({localItems.length})
-          </button>
-          <button type="button" onClick={() => setTab('shared')} style={{ padding: '6px 10px', borderRadius: 8, fontWeight: tab === 'shared' ? 700 : 400 }}>
-            共享 ({sharedItems.length})
-          </button>
-          <button type="button" onClick={() => setTab('phrases')} style={{ padding: '6px 10px', borderRadius: 8, fontWeight: tab === 'phrases' ? 700 : 400 }}>
-            快捷短语 ({quickPhrases.length})
-          </button>
-        </div>
+        {!onOpenFiles && (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" onClick={() => setTab('local')} style={{ padding: '6px 10px', borderRadius: 8, fontWeight: tab === 'local' ? 700 : 400 }}>
+              本机 ({localItems.length})
+            </button>
+            <button type="button" onClick={() => setTab('shared')} style={{ padding: '6px 10px', borderRadius: 8, fontWeight: tab === 'shared' ? 700 : 400 }}>
+              共享 ({sharedItems.length})
+            </button>
+            <button type="button" onClick={() => setTab('phrases')} style={{ padding: '6px 10px', borderRadius: 8, fontWeight: tab === 'phrases' ? 700 : 400 }}>
+              快捷短语 ({quickPhrases.length})
+            </button>
+          </div>
+        )}
 
         {tab !== 'phrases' && (
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
