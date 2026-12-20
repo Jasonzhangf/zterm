@@ -68,12 +68,13 @@ export function WorkspaceControlsProvider({ children, onLayout, blocked }: {
     [hasOrientationToggle, hasStreamToolbar, moreOpen, onToggleMore, onToggleOrientation, orientationLandscape],
   );
   const navigation = useMemo(() => ({ corner: [corner, setCorner] as [typeof corner, typeof setCorner], blocked, selectedWindow }), [corner, blocked]);
+  const controlsValue = useMemo(() => ({ toolbar, dock, setHost, onLayout }), [toolbar, dock, onLayout]);
   return <Navigation.Provider value={navigation}>
     <ToolbarRegistration.Provider value={setToolbar}>
       <DockRegistration.Provider value={setDock}>
         <WorkspaceDeckHost.Provider value={host}>
           <StreamSettingsBridge.Provider value={streamSettingsBridge}>
-            <Controls.Provider value={{ toolbar, dock, setHost, onLayout }}>{children}</Controls.Provider>
+            <Controls.Provider value={controlsValue}>{children}</Controls.Provider>
           </StreamSettingsBridge.Provider>
         </WorkspaceDeckHost.Provider>
       </DockRegistration.Provider>
@@ -249,13 +250,39 @@ export function useWorkspaceFocus(facts: FocusFacts & {
     input: grant.input && (!requiresFocus || (!!current && !current.error)), error: current?.error };
 }
 
+function shallowEqualProps<T extends object>(a: T | null, b: T | null): boolean {
+  if (Object.is(a, b)) return true;
+  if (!a || !b) return false;
+  const keysA = Object.keys(a) as Array<keyof T>;
+  const keysB = Object.keys(b) as Array<keyof T>;
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(b, key) || !Object.is(a[key], b[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Registrations have no DOM. An old pane's cleanup can only revoke its own snapshot.
-function useRegistration<T>(register: Register<T> | null, props: T) {
+function useRegistration<T extends object>(register: Register<T> | null, props: T) {
+  const registeredRef = useRef<T | null>(null);
   useLayoutEffect(() => {
     if (!register) return;
+    if (shallowEqualProps(registeredRef.current, props)) return;
+    registeredRef.current = props;
     register(props);
-    return () => register(current => current === props ? null : current);
-  }, [register, props]);
+  });
+  useLayoutEffect(() => {
+    if (!register) return;
+    return () => {
+      const owned = registeredRef.current;
+      registeredRef.current = null;
+      if (owned) {
+        register((current) => (current === owned ? null : current));
+      }
+    };
+  }, [register]);
 }
 export function WorkspaceToolbarBinding(props: Toolbar) {
   useRegistration(useContext(ToolbarRegistration), props);
