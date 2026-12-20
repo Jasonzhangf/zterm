@@ -102,9 +102,12 @@ import { resolveCanonicalMachineGroupKey } from './lib/workspace-composition';
 import { useWorkspaceEditor } from './hooks/useWorkspaceEditor';
 import { dispatchWorkspaceEditorBack, useWorkspaceEditorBack } from './hooks/useWorkspaceEditorBack';
 import { WorkspaceLayoutEditor } from './pages/WorkspaceLayoutEditor';
+import { WorkspaceHomeCloudLayouts } from './pages/WorkspaceLayoutLibrary';
+import type { WorkspacePickerBatchItem } from './pages/ConnectionsWorkspacePickerSection';
+import { setQuadLayout } from './lib/workspace-split-tree';
 import { WorkspaceControlsProvider, WorkspaceControls, decideWorkspaceBack, useWorkspaceNavigation } from './components/terminal/WorkspaceControls';
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
-import type { Host, TerminalWidthMode } from './lib/types';
+import type { AndroidWorkspaceState, Host, TerminalWidthMode, WorkspaceContent } from './lib/types';
 import { useBackgroundLiveSessionHandoff } from './hooks/useOpenTabLifecycleEffects';
 import { useAttachmentNotifications } from './hooks/useAttachmentNotifications';
 import { buildTransportTargetKey } from './lib/session-transport-runtime';
@@ -211,7 +214,7 @@ export function AppContent({
   renderTerminalShell,
 }: AppContentProps) {
   const focusHomeSettings = useRef(false);
-  const workspacePickerOriginRef = useRef<{ workspaceId: string; paneId: string; hostId?: string } | null>(null);
+  const workspacePickerOriginRef = useRef<{ workspaceId: string; paneId: string; hostId?: string; multiSelect?: boolean } | null>(null);
   const [pendingPaneAttachIntent, setPendingPaneAttachIntent] = useState<{ sessionIds: string[]; paneId: string; nonce: number } | null>(null);
   const [fileHubOpen, setFileHubOpen] = useState(false);
   const [clipboardHubOpen, setClipboardHubOpen] = useState(false);
@@ -1104,8 +1107,94 @@ export function AppContent({
     discard();
     exitWorkspace();
   };
-  const openWorkspacePicker = (paneId: string, layoutOverride?: import('./lib/types').AndroidWorkspaceState) => {
-    workspacePickerOriginRef.current = { workspaceId: activePage.id, paneId };
+  const handleCommitWorkspaceBatch = async (
+    items: readonly WorkspacePickerBatchItem[],
+    options?: { autoApply?: boolean },
+  ) => {
+    const origin = workspacePickerOriginRef.current;
+    if (!origin || items.length === 0) return;
+    const contents: WorkspaceContent[] = [];
+    const catalogMap = new Map<string, Exclude<WorkspaceContent, { kind: 'tui' }>>();
+    const hostsToUnwrap = new Set<string>();
+
+    for (const item of items) {
+      if (item.kind === 'tui-existing') {
+        contents.push({ kind: 'tui', sessionId: item.sessionId, connectionRef: item.host.id });
+        continue;
+      }
+      if (item.kind === 'tui-remote' || item.kind === 'tui-create') {
+        const openedSessionId = await new Promise<string>((resolve, reject) => {
+          handleOpenSavedConnection(item.host, {
+            selection: item.kind === 'tui-remote' ? { name: item.sessionName } : { create: true },
+            current: () => workspacePickerOriginRef.current === origin,
+            opened: (sessionId) => resolve(sessionId),
+            onFailed: (message) => reject(new Error(message)),
+          });
+        });
+        if (workspacePickerOriginRef.current !== origin) return;
+        contents.push({ kind: 'tui', sessionId: openedSessionId, connectionRef: item.host.id });
+        continue;
+      }
+      const selection = workspaceStreamSelection(item.host.id, item.target, item.kind);
+      contents.push(selection);
+      if (item.catalog) {
+        for (const candidate of item.catalog) {
+          const entry = workspaceStreamSelection(item.host.id, candidate, item.kind);
+          catalogMap.set(`${entry.connectionRef}::${entry.targetRef}`, entry);
+        }
+      }
+      if (!/^(?:app-window:0:display:|display:)/.test(selection.targetRef)) {
+        hostsToUnwrap.add(resolveCanonicalMachineGroupKey(item.host.id, homeSavedConnections));
+      }
+    }
+
+    if (workspacePickerOriginRef.current !== origin) return;
+
+    if (hostsToUnwrap.size > 0 && editor?.layout) {
+      let unwrappedAny = false;
+      const nextPanes = editor.layout.panes.map((pane) => {
+        const nextTabs = pane.tabs.map((tab) => {
+          const content = tab.content;
+          if (!content || content.kind === 'tui' || !content.adaptedAppRef) return tab;
+          if (!hostsToUnwrap.has(resolveCanonicalMachineGroupKey(content.connectionRef, homeSavedConnections))) return tab;
+          unwrappedAny = true;
+          return {
+            ...tab,
+            content: {
+              kind: content.kind,
+              connectionRef: content.connectionRef,
+              targetRef: content.adaptedAppRef,
+              ...(content.adaptedAppBundleId ? { appBundleId: content.adaptedAppBundleId } : {}),
+              ...(content.adaptedAppOwnerName ? { ownerName: content.adaptedAppOwnerName } : {}),
+              ...(content.adaptedAppTitle ? { title: content.adaptedAppTitle } : {}),
+            },
+          };
+        });
+        return { ...pane, tabs: nextTabs };
+      });
+      if (unwrappedAny) {
+        edit('change', { layout: { ...editor.layout, panes: nextPanes } });
+      }
+    }
+
+    edit('bind-batch', {
+      contents,
+      catalog: catalogMap.size > 0 ? Array.from(catalogMap.values()) : undefined,
+      autoApply: options?.autoApply,
+    });
+    workspacePickerOriginRef.current = null;
+  };
+
+  const openWorkspacePicker = (
+    paneId: string,
+    layoutOverride?: AndroidWorkspaceState,
+    options?: { multiSelect?: boolean },
+  ) => {
+    workspacePickerOriginRef.current = {
+      workspaceId: activePage.id,
+      paneId,
+      multiSelect: options?.multiSelect,
+    };
     if (layoutOverride) {
       edit('choose', { page: { ...activePage, layout: layoutOverride }, pane: paneId });
     } else {
@@ -1134,22 +1223,36 @@ export function AppContent({
     }
     const id = generateWorkspaceId('workspace');
     const pane = `pane-${id}`;
-    edit('edit', { page: { id, title: '', layout: {
-      activePaneId: pane, panes: [{ id: pane, size: 1, activeTabId: '', tabs: [] }],
-    } } });
+    const starter = setQuadLayout({
+      activePaneId: pane,
+      panes: [{ id: pane, size: 1, activeTabId: '', tabs: [] }],
+    }, 'bottom');
+    edit('edit', { page: { id, title: '', layout: starter } });
     ensureTerminalPageVisible();
   };
   const chooseHostFromHome = () => {
     const id = generateWorkspaceId('workspace');
     const pane = `pane-${id}`;
-    workspacePickerOriginRef.current = { workspaceId: activePage.id, paneId: pane };
+    const starter = setQuadLayout({
+      activePaneId: pane,
+      panes: [{ id: pane, size: 1, activeTabId: '', tabs: [] }],
+    }, 'bottom');
+    workspacePickerOriginRef.current = { workspaceId: activePage.id, paneId: pane, multiSelect: true };
     edit('choose', {
       page: {
         id,
         title: '',
-        layout: { activePaneId: pane, panes: [{ id: pane, size: 1, activeTabId: '', tabs: [] }] },
+        layout: starter,
       },
       pane,
+    });
+    ensureTerminalPageVisible();
+  };
+  const applySavedLayoutFromHome = (layout: AndroidWorkspaceState, name: string) => {
+    const id = hasWorkspace ? generateWorkspaceId('workspace') : activePage.id;
+    edit('load', {
+      page: { id, title: name, layout },
+      layout,
     });
     ensureTerminalPageVisible();
   };
@@ -1222,6 +1325,13 @@ export function AppContent({
         {pageState.kind === 'connections' && !workspacePickerOpen && (
           <main className="workspace-empty" data-testid="workspace-home">
             <h1>ZTerm</h1>
+            <WorkspaceHomeCloudLayouts
+              hosts={homeSavedConnections}
+              relayBaseUrl={bridgeSettings.traversalRelay?.relayBaseUrl}
+              relayAccessToken={bridgeSettings.traversalRelay?.accessToken}
+              onApplyLayout={applySavedLayoutFromHome}
+              onOpenSettings={handleOpenSettingsPage}
+            />
             {hasWorkspace && <button type="button" className="workspace-primary" onClick={ensureTerminalPageVisible}>恢复上次布局</button>}
             <button
               type="button"
@@ -1321,7 +1431,12 @@ export function AppContent({
                 terminalWidthMode: updateBridgeSettingsTerminalWidthMode(next, next.terminalWidthMode).terminalWidthMode,
               }))}
             onRelaySettingsChange={(relaySettings) => {
+              const wasSignedIn = Boolean(bridgeSettings.traversalRelay?.accessToken?.trim());
+              const nowSignedIn = Boolean(relaySettings?.accessToken?.trim());
               persistBridgeSettings((current) => applyTraversalRelaySettings(current, relaySettings));
+              if (!wasSignedIn && nowSignedIn) {
+                handleSettingsBackToConnections();
+              }
             }}
             onUpdatePreferencesChange={setAppUpdatePreferences}
             onCheckForUpdate={(nextPreferences, manifestCandidates) => {
@@ -1420,8 +1535,10 @@ export function AppContent({
             onEditorBack={pageState.kind === 'connection-properties' ? handleCancelHostForm : dismissWorkspacePicker} />
           <WorkspaceControls />
           {editor && <WorkspaceLayoutEditor layout={editor.layout} editingPaneId={editor.pane}
+            editingMultiSelect={Boolean(workspacePickerOriginRef.current?.multiSelect)}
             onLoad={layout => edit('load', { layout })}
-            onChange={layout => edit('change', { layout })} onChoose={openWorkspacePicker}
+            onChange={layout => edit('change', { layout })}
+            onChoose={(paneId, options) => openWorkspacePicker(paneId, undefined, options)}
             onBack={dispatchWorkspaceEditorBack} onExit={exitWorkspaceEditor}
             onCancel={dismissWorkspacePicker} onApply={() => edit('apply')}
             phase={editor.attempt?.phase} notice={editor.notice} error={editor.error}
@@ -1435,6 +1552,8 @@ export function AppContent({
               <ConnectionsPage
               key={workspacePickerOriginRef.current?.paneId}
               workspacePicker
+              workspacePickerMultiSelect={Boolean(workspacePickerOriginRef.current?.multiSelect)}
+              onCommitWorkspaceBatch={handleCommitWorkspaceBatch}
               savedConnections={homeSavedConnections}
               activeSessions={tuiHomeSessions}
               streamControlSessions={streamControlSessions}

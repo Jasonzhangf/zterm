@@ -10,7 +10,7 @@ import './WorkspaceLayoutEditor.css';
 interface Props {
   layout: AndroidWorkspaceState;
   onChange: (layout: AndroidWorkspaceState) => void;
-  onChoose: (paneId: string) => void;
+  onChoose: (paneId: string, options?: { multiSelect?: boolean }) => void;
   onCancel: () => void;
   onBack?: () => void;
   onExit?: () => void;
@@ -18,6 +18,7 @@ interface Props {
   onLoad: (layout: AndroidWorkspaceState) => void;
   picker?: ReactNode;
   editingPaneId?: string;
+  editingMultiSelect?: boolean;
   phase?: Parameters<typeof workspaceBackAction>[0];
   notice?: string;
   error?: string;
@@ -105,7 +106,7 @@ function describePane(pane: AndroidWorkspacePane, hostName: Props['hostName']) {
 }
 
 export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, onBack, onExit, onApply, onLoad, picker,
-  editingPaneId, phase, notice, error, hostName, hosts, relayBaseUrl, relayAccessToken }: Props) {
+  editingPaneId, editingMultiSelect = false, phase, notice, error, hostName, hosts, relayBaseUrl, relayAccessToken }: Props) {
   const back = phase && workspaceBackAction(phase);
   const busy = Boolean(phase);
   const allowed = workspacePrimaryAllowed(layout);
@@ -127,6 +128,7 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
     machineEligibleCounts.set(slot.machineKey, (machineEligibleCounts.get(slot.machineKey) ?? 0) + 1);
   }
   const editing = slots.find(slot => slot.pane.id === editingPaneId);
+  const firstEmptySlot = slots.find(slot => !slot.details);
   const primary = slots.find(slot => slot.main);
   const count = slots.filter(slot => slot.details).length;
   const isQuad = layout.quadLayout !== undefined;
@@ -141,9 +143,11 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
     <header className="wle-heading">
       {onBack && <button type="button" className="wle-nav" aria-label="返回上一级"
         disabled={back?.op === 'inform'} onClick={onBack}>← 返回</button>}
-      <h1>{picker != null ? `第 ${editing?.number} 格` : '分区布局'}</h1>
-      {picker != null && editing?.details && <span title={editing.details.title}>将替换 · {editing.details.title}</span>}
-      {picker == null && <button type="button" className="wle-nav" data-testid="workspace-layout-choose-host" disabled={busy}
+      <h1>{picker != null ? (editingMultiSelect ? '批量选择内容' : `第 ${editing?.number} 格`) : '分区布局'}</h1>
+      {picker != null && !editingMultiSelect && editing?.details && <span title={editing.details.title}>将替换 · {editing.details.title}</span>}
+      {picker == null && isQuad && <button type="button" className="wle-nav" data-testid="workspace-layout-batch-add" disabled={busy}
+        onClick={() => onChoose(firstEmptySlot?.pane.id ?? layout.activePaneId, { multiSelect: true })}>选择主机 · 批量多选</button>}
+      {picker == null && !isQuad && <button type="button" className="wle-nav" data-testid="workspace-layout-choose-host" disabled={busy}
         onClick={() => onChoose(layout.activePaneId)}>选择主机</button>}
       {onExit && <button type="button" className="wle-nav wle-exit" disabled={busy} onClick={onExit}>退出布局</button>}
     </header>
@@ -188,7 +192,7 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
                   </div>
                   {main && details && <span className="wle-badge">主位</span>}
                   {!details && <button type="button" disabled={busy} aria-label={`添加到第 ${number} 格`}
-                    onClick={() => onChoose(pane.id)}>＋ {row.label}</button>}
+                    onClick={() => onChoose(pane.id, { multiSelect: true })}>＋ {row.label}</button>}
                 </div>
                 {details && <div className="wle-actions">
                   {showToggle && mergeContent && <label className="wle-merge-toggle" data-testid={`workspace-slot-merge-toggle-${number}`}>

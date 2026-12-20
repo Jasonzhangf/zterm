@@ -1262,12 +1262,12 @@ export interface AdaptiveStageLayoutRow {
 
 // @table:decisions object=SyncedWindowGroupSync module=zterm_shared
 export const ADAPTIVE_STAGE_LAYOUT_ROWS: readonly AdaptiveStageLayoutRow[] = [
-  { widthClass: 'desktop', landscape: '*', tiledEligible: true, platform: 'desktop', mode: 'tiled-grid' },
+  { widthClass: 'desktop', landscape: '*', tiledEligible: true, platform: 'desktop', mode: 'preserve' },
   { widthClass: 'desktop', landscape: '*', tiledEligible: false, platform: 'desktop', mode: 'preserve' },
-  { widthClass: 'tablet', landscape: '*', tiledEligible: true, platform: 'tablet', mode: 'tiled-grid' },
+  { widthClass: 'tablet', landscape: '*', tiledEligible: true, platform: 'tablet', mode: 'preserve' },
   { widthClass: 'tablet', landscape: '*', tiledEligible: false, platform: 'tablet', mode: 'preserve' },
-  { widthClass: 'phone', landscape: true, tiledEligible: true, platform: 'phone', mode: 'quad-left' },
-  { widthClass: 'phone', landscape: false, tiledEligible: true, platform: 'phone', mode: 'quad-bottom' },
+  { widthClass: 'phone', landscape: true, tiledEligible: true, platform: 'phone', mode: 'preserve' },
+  { widthClass: 'phone', landscape: false, tiledEligible: true, platform: 'phone', mode: 'preserve' },
   { widthClass: 'phone', landscape: '*', tiledEligible: false, platform: 'phone', mode: 'preserve' },
 ];
 
@@ -1375,7 +1375,7 @@ export function resolveAdaptiveStagePresentation<TTab extends SplitTreeTab = Spl
   return {
     platform: rule.platform,
     quadLayout: params.savedQuadLayout,
-    splitTree: params.savedSplitTree,
+    splitTree: params.savedQuadLayout ? undefined : params.savedSplitTree,
     tiledFromQuad: false,
   };
 }

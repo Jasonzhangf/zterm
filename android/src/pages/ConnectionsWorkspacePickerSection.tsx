@@ -30,6 +30,41 @@ import {
   type WorkspaceStreamTargetKind,
 } from './workspace-stream-target';
 
+export type WorkspacePickerBatchItem =
+  | {
+      readonly key: string;
+      readonly category: 'tui';
+      readonly label: string;
+      readonly kind: 'tui-existing';
+      readonly host: Host;
+      readonly sessionId: string;
+    }
+  | {
+      readonly key: string;
+      readonly category: 'tui';
+      readonly label: string;
+      readonly kind: 'tui-remote';
+      readonly host: Host;
+      readonly sessionName: string;
+    }
+  | {
+      readonly key: string;
+      readonly category: 'tui';
+      readonly label: string;
+      readonly kind: 'tui-create';
+      readonly host: Host;
+    }
+  | {
+      readonly key: string;
+      readonly category: 'stream' | 'host-browser';
+      readonly label: string;
+      readonly kind: 'stream' | 'host-browser';
+      readonly host: Host;
+      readonly sessionId: string;
+      readonly target: RemoteWindowStreamTargetManifest;
+      readonly catalog?: readonly RemoteWindowStreamTargetManifest[];
+    };
+
 const homeAction = {
   height: 'auto',
   minHeight: '44px',
@@ -79,6 +114,12 @@ export interface ConnectionsWorkspacePickerSectionProps {
   readonly workspaceVirtualHeight: string;
   readonly workspaceVirtualAdaptedAppId: string;
   readonly workspaceVirtualError: string | null;
+  readonly multiSelectMode?: boolean;
+  readonly selectedBatchItems?: readonly WorkspacePickerBatchItem[];
+  readonly batchCommitBusy?: boolean;
+  readonly onToggleBatchItem?: (item: WorkspacePickerBatchItem) => void;
+  readonly onRemoveBatchItem?: (key: string) => void;
+  readonly onCommitBatch?: (options: { autoApply: boolean }) => void;
   readonly onSetSourceId: (hostId: string) => void;
   readonly onBackWorkspacePicker: () => void;
   readonly onCancelWorkspacePicker: () => void;
@@ -127,6 +168,12 @@ export function ConnectionsWorkspacePickerSection({
   workspaceVirtualHeight,
   workspaceVirtualAdaptedAppId,
   workspaceVirtualError,
+  multiSelectMode = false,
+  selectedBatchItems = [],
+  batchCommitBusy = false,
+  onToggleBatchItem,
+  onRemoveBatchItem,
+  onCommitBatch,
   onSetSourceId,
   onBackWorkspacePicker,
   onCancelWorkspacePicker,
@@ -178,7 +225,15 @@ export function ConnectionsWorkspacePickerSection({
         <section
           aria-label="添加工作区内容"
           data-testid="workspace-picker"
-          style={{ display: 'grid', gap: 16, padding: 12, minWidth: 0, minHeight: 0, overflow: 'auto' }}
+          style={{
+            display: 'grid',
+            gap: 16,
+            padding: 12,
+            paddingBottom: multiSelectMode ? 112 : 12,
+            minWidth: 0,
+            minHeight: 0,
+            overflow: 'auto',
+          }}
         >
           <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 }}>
             {source && (
@@ -232,62 +287,126 @@ export function ConnectionsWorkspacePickerSection({
                 data-testid="workspace-picker-types"
                 style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 96px), 1fr))', gap: 8 }}
               >
-                {WORKSPACE_PICKER_KIND_OPTIONS.map((option) => (
-                  <AmbientButton
-                    key={option.id}
-                    type="button"
-                    aria-pressed={workspacePickerKind === option.id}
-                    onClick={() => onChooseWorkspacePickerKind(source, option.id)}
-                    style={{
-                      ...homeAction,
-                      minWidth: 0,
-                      outline: workspacePickerKind === option.id ? '2px solid currentColor' : undefined,
-                    }}
-                  >
-                    {option.label}
-                  </AmbientButton>
-                ))}
+                {WORKSPACE_PICKER_KIND_OPTIONS.map((option) => {
+                  const categoryCount = multiSelectMode
+                    ? selectedBatchItems.filter((item) => item.category === option.id).length
+                    : 0;
+                  return (
+                    <AmbientButton
+                      key={option.id}
+                      type="button"
+                      aria-pressed={workspacePickerKind === option.id}
+                      onClick={() => onChooseWorkspacePickerKind(source, option.id)}
+                      style={{
+                        ...homeAction,
+                        minWidth: 0,
+                        outline: workspacePickerKind === option.id ? '2px solid currentColor' : undefined,
+                      }}
+                    >
+                      {option.label}
+                      {categoryCount > 0 ? ` (${categoryCount})` : ''}
+                    </AmbientButton>
+                  );
+                })}
               </div>
             )
           )}
           {tuiHost ? (
             <div style={{ display: 'grid', gap: 8 }}>
-              {sourceSessions.map((item) => (
-                <AmbientButton
-                  type="button"
-                  key={item.id}
-                  style={homeAction}
-                  onClick={() => onResumeSession?.(item.id)}
-                >
-                  {getSessionLabel(item)}
-                </AmbientButton>
-              ))}
-              {remoteNames
-                ?.filter((name) => !sourceSessions.some((item) => item.sessionName === name))
-                .map((name) => (
+              {sourceSessions.map((item) => {
+                const key = `tui-existing:${tuiHost.id}:${item.id}`;
+                const order = multiSelectMode ? selectedBatchItems.findIndex((b) => b.key === key) + 1 : 0;
+                const label = getSessionLabel(item);
+                return (
                   <AmbientButton
                     type="button"
-                    key={name}
-                    style={homeAction}
-                    onClick={() => onOpenSavedConnection?.(tuiHost, { name })}
+                    key={item.id}
+                    aria-pressed={multiSelectMode ? order > 0 : undefined}
+                    style={{
+                      ...homeAction,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
+                    }}
+                    onClick={() => {
+                      if (multiSelectMode && onToggleBatchItem) {
+                        onToggleBatchItem({ key, category: 'tui', label, kind: 'tui-existing', host: tuiHost, sessionId: item.id });
+                      } else {
+                        onResumeSession?.(item.id);
+                      }
+                    }}
                   >
-                    {name}
+                    <span>{label}</span>
+                    {order > 0 ? <span style={{ fontSize: 12, fontWeight: 700 }}>{`✓ ${order}`}</span> : null}
                   </AmbientButton>
-                ))}
+                );
+              })}
+              {remoteNames
+                ?.filter((name) => !sourceSessions.some((item) => item.sessionName === name))
+                .map((name) => {
+                  const key = `tui-remote:${tuiHost.id}:${name}`;
+                  const order = multiSelectMode ? selectedBatchItems.findIndex((b) => b.key === key) + 1 : 0;
+                  return (
+                    <AmbientButton
+                      type="button"
+                      key={name}
+                      aria-pressed={multiSelectMode ? order > 0 : undefined}
+                      style={{
+                        ...homeAction,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
+                      }}
+                      onClick={() => {
+                        if (multiSelectMode && onToggleBatchItem) {
+                          onToggleBatchItem({ key, category: 'tui', label: name, kind: 'tui-remote', host: tuiHost, sessionName: name });
+                        } else {
+                          onOpenSavedConnection?.(tuiHost, { name });
+                        }
+                      }}
+                    >
+                      <span>{name}</span>
+                      {order > 0 ? <span style={{ fontSize: 12, fontWeight: 700 }}>{`✓ ${order}`}</span> : null}
+                    </AmbientButton>
+                  );
+                })}
               {workspacePickerError ? (
                 <div role="alert">{workspacePickerError}</div>
               ) : onListWorkspaceSessions && !remoteNames ? (
                 <div role="status">正在读取终端会话…</div>
               ) : null}
-              {remoteNames && tuiHost.terminalBackend !== 'rex' && (
-                <AmbientButton
-                  type="button"
-                  style={homeAction}
-                  onClick={() => onOpenSavedConnection?.(tuiHost, { create: true })}
-                >
-                  新建终端会话
-                </AmbientButton>
-              )}
+              {remoteNames && tuiHost.terminalBackend !== 'rex' && (() => {
+                const key = `tui-create:${tuiHost.id}`;
+                const order = multiSelectMode ? selectedBatchItems.findIndex((b) => b.key === key) + 1 : 0;
+                return (
+                  <AmbientButton
+                    type="button"
+                    aria-pressed={multiSelectMode ? order > 0 : undefined}
+                    style={{
+                      ...homeAction,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
+                    }}
+                    onClick={() => {
+                      if (multiSelectMode && onToggleBatchItem) {
+                        onToggleBatchItem({ key, category: 'tui', label: '新建终端会话', kind: 'tui-create', host: tuiHost });
+                      } else {
+                        onOpenSavedConnection?.(tuiHost, { create: true });
+                      }
+                    }}
+                  >
+                    <span>新建终端会话</span>
+                    {order > 0 ? <span style={{ fontSize: 12, fontWeight: 700 }}>{`✓ ${order}`}</span> : null}
+                  </AmbientButton>
+                );
+              })()}
               {(workspacePickerTuiWindowsLoading || (workspacePickerTuiWindowTargets && workspacePickerTuiWindowTargets.length > 0)) && (
                 <div data-testid="workspace-picker-tui-window-list" style={{ display: 'grid', gap: 8, marginTop: 4 }}>
                   <div style={{ fontSize: 12, fontWeight: 700, color: mobileTheme.colors.lightMuted }}>
@@ -296,26 +415,35 @@ export function ConnectionsWorkspacePickerSection({
                   {workspacePickerTuiWindowsLoading && !workspacePickerTuiWindowTargets?.length ? (
                     <div role="status">正在读取终端窗口…</div>
                   ) : null}
-                  {workspacePickerTuiWindowTargets?.map((target) => (
-                    <AmbientButton
-                      key={target.streamTargetId}
-                      type="button"
-                      data-testid="workspace-picker-tui-window-target"
-                      onClick={() => onConnectWorkspacePickerTarget(target, 'stream')}
-                      style={{
-                        ...homeAction,
-                        minWidth: 0,
-                        textAlign: 'left',
-                        display: 'grid',
-                        justifyContent: 'start',
-                      }}
-                    >
-                      <span style={homeTitle}>{formatRemoteWindowAppName(target)}</span>
-                      <span style={homeEndpoint}>
-                        {target.videoTarget.title || target.videoTarget.windowId}
-                      </span>
-                    </AmbientButton>
-                  ))}
+                  {workspacePickerTuiWindowTargets?.map((target) => {
+                    const key = `stream:${tuiHost.id}:${target.streamTargetId}`;
+                    const order = multiSelectMode ? selectedBatchItems.findIndex((b) => b.key === key) + 1 : 0;
+                    return (
+                      <AmbientButton
+                        key={target.streamTargetId}
+                        type="button"
+                        data-testid="workspace-picker-tui-window-target"
+                        aria-pressed={multiSelectMode ? order > 0 : undefined}
+                        onClick={() => onConnectWorkspacePickerTarget(target, 'stream')}
+                        style={{
+                          ...homeAction,
+                          minWidth: 0,
+                          textAlign: 'left',
+                          display: 'grid',
+                          justifyContent: 'start',
+                          outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
+                        }}
+                      >
+                        <span style={homeTitle}>
+                          {formatRemoteWindowAppName(target)}
+                          {order > 0 ? ` · ✓ ${order}` : ''}
+                        </span>
+                        <span style={homeEndpoint}>
+                          {target.videoTarget.title || target.videoTarget.windowId}
+                        </span>
+                      </AmbientButton>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -381,6 +509,10 @@ export function ConnectionsWorkspacePickerSection({
                         const cardTitle = isWorkspaceVirtualDisplayTarget(target)
                           ? VIRTUAL_DISPLAY_TARGET_TITLE
                           : (target.videoTarget.title || target.videoTarget.windowId);
+                        const batchKey = `${workspacePickerKind}:${source.id}:${target.streamTargetId}`;
+                        const order = multiSelectMode
+                          ? selectedBatchItems.findIndex((item) => item.key === batchKey) + 1
+                          : 0;
                         return (
                           <div
                             key={target.streamTargetId}
@@ -389,6 +521,7 @@ export function ConnectionsWorkspacePickerSection({
                             <AmbientButton
                               type="button"
                               data-testid="workspace-picker-target"
+                              aria-pressed={multiSelectMode ? order > 0 : undefined}
                               onClick={() => onConnectWorkspacePickerTarget(target)}
                               style={{
                                 ...homeAction,
@@ -398,8 +531,28 @@ export function ConnectionsWorkspacePickerSection({
                                 minWidth: 0,
                                 padding: 8,
                                 textAlign: 'left',
+                                outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
                               }}
                             >
+                              {order > 0 ? (
+                                <span
+                                  data-testid={`workspace-picker-selected-badge-${target.streamTargetId}`}
+                                  style={{
+                                    position: 'absolute',
+                                    top: 6,
+                                    left: 6,
+                                    zIndex: 2,
+                                    padding: '1px 6px',
+                                    borderRadius: 999,
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    background: 'var(--zterm-settings-accent, #3b82f6)',
+                                    color: 'var(--zterm-settings-accent-text, #fff)',
+                                  }}
+                                >
+                                  {`✓ ${order}`}
+                                </span>
+                              ) : null}
                               <span
                                 data-testid="workspace-picker-preview"
                                 style={{
@@ -624,6 +777,82 @@ export function ConnectionsWorkspacePickerSection({
           )}
         </section>
       </div>
+      {multiSelectMode && source && onCommitBatch ? (
+        <div
+          data-testid="workspace-picker-batch-bar"
+          style={{
+            position: 'fixed',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            zIndex: 20,
+            padding: '10px 12px calc(max(var(--zterm-native-safe-bottom, 0px), env(safe-area-inset-bottom, 0px)) + 10px)',
+            background: 'var(--zterm-panel-bg, #151c28)',
+            borderTop: '1px solid var(--zterm-panel-border, rgba(148,163,184,0.28))',
+            display: 'grid',
+            gap: 8,
+          }}
+        >
+          {selectedBatchItems.length > 0 ? (
+            <div style={{ display: 'flex', gap: 6, overflowX: 'auto', scrollbarWidth: 'none' }}>
+              {selectedBatchItems.map((item, idx) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  aria-label={`取消选择 ${item.label}`}
+                  onClick={() => onRemoveBatchItem?.(item.key)}
+                  style={{
+                    flex: 'none',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    minHeight: 28,
+                    padding: '0 8px',
+                    borderRadius: 999,
+                    border: '1px solid var(--zterm-panel-border)',
+                    background: 'var(--zterm-panel-surface)',
+                    color: 'var(--zterm-panel-text)',
+                    fontSize: 12,
+                  }}
+                >
+                  <span>{`${idx + 1}. ${item.label}`}</span>
+                  <span aria-hidden="true">×</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div style={{ fontSize: 12, color: mobileTheme.colors.lightMuted }}>
+              切换「TUI / 串流 / 浏览器」可一次勾选多项内容
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 8 }}>
+            <AmbientButton
+              type="button"
+              data-testid="workspace-picker-batch-add"
+              disabled={batchCommitBusy || selectedBatchItems.length === 0}
+              onClick={() => onCommitBatch({ autoApply: false })}
+              style={{ ...homeAction, flex: 1 }}
+            >
+              加入布局
+            </AmbientButton>
+            <AmbientButton
+              type="button"
+              data-testid="workspace-picker-batch-apply"
+              disabled={batchCommitBusy || selectedBatchItems.length === 0}
+              onClick={() => onCommitBatch({ autoApply: true })}
+              style={{
+                ...homeAction,
+                flex: 1.4,
+                background: 'var(--zterm-settings-accent, #3b82f6)',
+                color: 'var(--zterm-settings-accent-text, #fff)',
+                borderColor: 'transparent',
+              }}
+            >
+              {batchCommitBusy ? '应用中…' : `直接应用（${selectedBatchItems.length} 项）`}
+            </AmbientButton>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }

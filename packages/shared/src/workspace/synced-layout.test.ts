@@ -357,7 +357,7 @@ describe('synced-layout shared contract and operators', () => {
     } satisfies Partial<RelayLayoutSyncError>);
   });
 
-  it('re-layouts saved phone quad workspace across phone, tablet, and desktop window sizes', () => {
+  it('preserves explicit savedQuadLayout across phone, foldable/tablet, and desktop viewports and keeps savedSplitTree otherwise', () => {
     const panes = ['p1', 'p2', 'p3', 'p4'].map(id => ({ id, tabs: [{ id: `t-${id}` }], activeTabId: `t-${id}` }));
     const phonePortrait = resolveAdaptiveStagePresentation({
       viewportWidth: 390,
@@ -377,8 +377,9 @@ describe('synced-layout shared contract and operators', () => {
       savedQuadLayout: 'bottom',
     });
     expect(phoneLandscape.platform).toBe('phone');
-    expect(phoneLandscape.quadLayout).toBe('left');
+    expect(phoneLandscape.quadLayout).toBe('bottom');
     expect(phoneLandscape.tiledFromQuad).toBe(false);
+    expect(phoneLandscape.splitTree).toBeUndefined();
 
     const tablet = resolveAdaptiveStagePresentation({
       viewportWidth: 800,
@@ -387,10 +388,20 @@ describe('synced-layout shared contract and operators', () => {
       savedQuadLayout: 'bottom',
     });
     expect(tablet.platform).toBe('tablet');
-    expect(tablet.quadLayout).toBeUndefined();
-    expect(tablet.tiledFromQuad).toBe(true);
-    expect(tablet.splitTree?.type).toBe('split');
-    expect(listSplitTreePaneIds(tablet.splitTree!)).toEqual(['p1', 'p2', 'p3', 'p4']);
+    expect(tablet.quadLayout).toBe('bottom');
+    expect(tablet.tiledFromQuad).toBe(false);
+    expect(tablet.splitTree).toBeUndefined();
+
+    const foldableWide = resolveAdaptiveStagePresentation({
+      viewportWidth: 720,
+      viewportHeight: 480,
+      panes,
+      savedQuadLayout: 'bottom',
+    });
+    expect(foldableWide.platform).toBe('tablet');
+    expect(foldableWide.quadLayout).toBe('bottom');
+    expect(foldableWide.tiledFromQuad).toBe(false);
+    expect(foldableWide.splitTree).toBeUndefined();
 
     const desktop = resolveAdaptiveStagePresentation({
       viewportWidth: 1280,
@@ -399,33 +410,30 @@ describe('synced-layout shared contract and operators', () => {
       savedQuadLayout: 'bottom',
     });
     expect(desktop.platform).toBe('desktop');
-    expect(desktop.quadLayout).toBeUndefined();
-    expect(desktop.tiledFromQuad).toBe(true);
-    expect(desktop.splitTree?.type).toBe('split');
-    if (desktop.splitTree?.type === 'split') {
-      expect(desktop.splitTree.direction).toBe('column');
-      expect(desktop.splitTree.ratio).toBe(0.5);
-    }
-    expect(listSplitTreePaneIds(desktop.splitTree!)).toEqual(['p1', 'p2', 'p3', 'p4']);
+    expect(desktop.quadLayout).toBe('bottom');
+    expect(desktop.tiledFromQuad).toBe(false);
+    expect(desktop.splitTree).toBeUndefined();
 
-    const backToPhone = resolveAdaptiveStagePresentation({
-      viewportWidth: 390,
-      viewportHeight: 844,
+    const leftMode = resolveAdaptiveStagePresentation({
+      viewportWidth: 1280,
+      viewportHeight: 800,
       panes,
-      savedQuadLayout: 'bottom',
+      savedQuadLayout: 'left',
     });
-    expect(backToPhone).toEqual(phonePortrait);
+    expect(leftMode.platform).toBe('desktop');
+    expect(leftMode.quadLayout).toBe('left');
+    expect(leftMode.tiledFromQuad).toBe(false);
+    expect(leftMode.splitTree).toBeUndefined();
 
-    const carSuperDesktop = resolveAdaptiveStagePresentation({
-      viewportWidth: 720,
-      viewportHeight: 480,
+    const savedTree = { id: 'leaf-p1', type: 'leaf' as const, pane: panes[0]! };
+    const noQuad = resolveAdaptiveStagePresentation({
+      viewportWidth: 1280,
+      viewportHeight: 800,
       panes,
-      savedQuadLayout: 'bottom',
+      savedSplitTree: savedTree,
     });
-    expect(carSuperDesktop.platform).toBe('tablet');
-    expect(carSuperDesktop.quadLayout).toBeUndefined();
-    expect(carSuperDesktop.tiledFromQuad).toBe(true);
-    expect(carSuperDesktop.splitTree?.type).toBe('split');
-    expect(listSplitTreePaneIds(carSuperDesktop.splitTree!)).toEqual(['p1', 'p2', 'p3', 'p4']);
+    expect(noQuad.quadLayout).toBeUndefined();
+    expect(noQuad.splitTree).toEqual(savedTree);
+    expect(noQuad.tiledFromQuad).toBe(false);
   });
 });

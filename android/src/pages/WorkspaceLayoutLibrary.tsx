@@ -522,3 +522,211 @@ export function WorkspaceLayoutLibrary({
     {error && <span role="alert">{error}</span>}
   </div>;
 }
+
+export type WorkspaceHomeCloudLayoutsProps = {
+  hosts?: readonly Host[];
+  relayBaseUrl?: string;
+  relayAccessToken?: string;
+  onApplyLayout: (layout: AndroidWorkspaceState, name: string) => void;
+  onOpenSettings: () => void;
+};
+
+export function WorkspaceHomeCloudLayouts({
+  hosts = [],
+  relayBaseUrl,
+  relayAccessToken,
+  onApplyLayout,
+  onOpenSettings,
+}: WorkspaceHomeCloudLayoutsProps) {
+  const [localNames, setLocalNames] = useState<string[]>(() => {
+    try {
+      return listWorkspaceLayouts();
+    } catch {
+      return [];
+    }
+  });
+  const [cloudLayouts, setCloudLayouts] = useState<SyncedWindowGroup[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [applyingId, setApplyingId] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  const relaySignedIn = Boolean(relayBaseUrl?.trim() && relayAccessToken?.trim());
+  const createClient = useCallback(() => {
+    if (!relayBaseUrl?.trim() || !relayAccessToken?.trim()) return null;
+    return new RelayLayoutSyncClient({
+      relayBaseUrl: relayBaseUrl.trim(),
+      accessToken: relayAccessToken.trim(),
+    });
+  }, [relayBaseUrl, relayAccessToken]);
+
+  const refreshCloud = useCallback(async () => {
+    const client = createClient();
+    if (!client) return;
+    setLoading(true);
+    setError('');
+    try {
+      const list = await client.listLayouts();
+      setCloudLayouts(list);
+      try {
+        setLocalNames(listWorkspaceLayouts());
+      } catch {
+        // Keep existing local list if storage read fails.
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, [createClient]);
+
+  useEffect(() => {
+    if (relaySignedIn) {
+      void refreshCloud();
+    } else {
+      setCloudLayouts([]);
+      setError('');
+      setLoading(false);
+    }
+  }, [relaySignedIn, refreshCloud]);
+
+  const applyCloud = async (cloud: SyncedWindowGroup) => {
+    const client = createClient();
+    if (!client || applyingId) return;
+    setApplyingId(cloud.id);
+    setError('');
+    try {
+      const outcome = await SYNCED_LAYOUT_DOWNLOAD_CHIP.run(
+        { client, downloadRows: SYNCED_LAYOUT_DOWNLOAD_ROWS },
+        {
+          cloudId: cloud.id,
+          forceOverwrite: true,
+          matchLocal: () => null,
+        },
+      );
+      if (outcome.kind !== 'ready') return;
+      const converted = syncedGroupToAndroidLayout(outcome.cloud, hosts);
+      saveWorkspaceLayout(outcome.cloud.name, converted);
+      upsertWorkspaceLayoutSyncBinding(outcome.cloud.name, outcome.binding);
+      setLocalNames(listWorkspaceLayouts());
+      onApplyLayout(converted, outcome.cloud.name);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setApplyingId(null);
+    }
+  };
+
+  const applyLocal = (key: string) => {
+    setError('');
+    try {
+      const next = loadWorkspaceLayout(key);
+      if (!next) {
+        setLocalNames(listWorkspaceLayouts());
+        setError('此布局已不存在');
+        return;
+      }
+      onApplyLayout(next, key);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const cloudNames = new Set(cloudLayouts.map((item) => item.name.trim().toLowerCase()));
+  const localOnlyNames = localNames.filter((key) => !cloudNames.has(key.trim().toLowerCase()));
+
+  return (
+    <section
+      className="workspace-home-cloud"
+      data-testid="workspace-home-cloud-layouts"
+      aria-label="可用布局"
+    >
+      <div className="workspace-home-cloud-head">
+        <span>{relaySignedIn ? `云端可用布局${cloudLayouts.length > 0 ? ` (${cloudLayouts.length})` : ''}` : '常用布局'}</span>
+        {relaySignedIn ? (
+          <button
+            type="button"
+            className="workspace-home-cloud-refresh"
+            disabled={loading || Boolean(applyingId)}
+            onClick={() => { void refreshCloud(); }}
+          >
+            {loading ? '同步中…' : '刷新'}
+          </button>
+        ) : null}
+      </div>
+
+      {!relaySignedIn ? (
+        <div className="workspace-home-cloud-prompt">
+          <span>登录账号即可查看并使用云端布局</span>
+          <button type="button" onClick={onOpenSettings}>去登录</button>
+        </div>
+      ) : null}
+
+      {error ? (
+        <div className="workspace-home-cloud-status" role="alert">{error}</div>
+      ) : null}
+
+      {relaySignedIn && loading && cloudLayouts.length === 0 ? (
+        <div className="workspace-home-cloud-status" role="status">正在加载云端布局…</div>
+      ) : null}
+
+      {relaySignedIn && !loading && !error && cloudLayouts.length === 0 && localOnlyNames.length === 0 ? (
+        <div className="workspace-home-cloud-status" role="status">云端暂无布局，可在分区布局中保存并上传</div>
+      ) : null}
+
+      {(cloudLayouts.length > 0 || localOnlyNames.length > 0) ? (
+        <div className="workspace-home-cloud-grid">
+          {cloudLayouts.map((cloud) => {
+            const preview = cloud.items
+              .slice(0, 2)
+              .map((item) => (
+                item.target.kind === 'terminal'
+                  ? item.target.sessionName || '终端'
+                  : item.target.kind === 'display'
+                    ? item.target.displayName
+                    : item.target.appName
+              ))
+              .join(' · ');
+            return (
+              <button
+                key={cloud.id}
+                type="button"
+                className="workspace-home-cloud-card"
+                data-source="cloud"
+                data-testid={`workspace-home-cloud-card-${cloud.id}`}
+                disabled={Boolean(applyingId)}
+                onClick={() => { void applyCloud(cloud); }}
+              >
+                <span className="workspace-home-cloud-title">
+                  <span>{cloud.name}</span>
+                  <span className="workspace-home-cloud-badge">云端</span>
+                </span>
+                <span className="workspace-home-cloud-meta">
+                  {applyingId === cloud.id
+                    ? '正在加载…'
+                    : `${cloud.items.length} 项 · v${cloud.version}${preview ? ` · ${preview}` : ''}`}
+                </span>
+              </button>
+            );
+          })}
+          {localOnlyNames.map((key) => (
+            <button
+              key={`local-${key}`}
+              type="button"
+              className="workspace-home-cloud-card"
+              data-source="local"
+              data-testid={`workspace-home-local-card-${key}`}
+              disabled={Boolean(applyingId)}
+              onClick={() => applyLocal(key)}
+            >
+              <span className="workspace-home-cloud-title">
+                <span>{key}</span>
+                <span className="workspace-home-cloud-badge">本地</span>
+              </span>
+              <span className="workspace-home-cloud-meta">点击直接使用</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}

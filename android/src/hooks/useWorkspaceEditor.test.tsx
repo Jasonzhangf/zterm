@@ -520,3 +520,55 @@ it('keeps untouched Host B solo virtual display reuse-live even when Host A pane
   expect(result.current.groupRevisions['p1']).toBe(attempt!.id);
   expect(result.current.groupRevisions['p5']).toBeUndefined();
 });
+
+it('fills multiple empty slots in one bind-batch operation and supports direct autoApply', async () => {
+  const commit = vi.fn();
+  const emptyPage: WorkspaceBookPage = {
+    id: 'home-empty',
+    title: '空工作区',
+    layout: setQuadLayout({ activePaneId: 'p1', panes: [{ id: 'p1', size: 1, activeTabId: '', tabs: [] }] }, 'bottom'),
+  };
+  const { result } = renderHook(() => useWorkspaceEditor(emptyPage, commit));
+  const send = (...args: Parameters<typeof result.current.send>) => act(() => result.current.send(...args));
+
+  send('choose', { pane: 'p1' });
+  send('bind-batch', {
+    contents: [
+      { kind: 'tui', sessionId: 's1', connectionRef: 'host-a' },
+      { kind: 'tui', sessionId: 's2', connectionRef: 'host-a' },
+      { kind: 'tui', sessionId: 's3', connectionRef: 'host-a' },
+    ],
+    autoApply: false,
+  });
+  expect(result.current.editor?.pane).toBeUndefined();
+  expect(result.current.editor?.layout.quadLayout).toBe('bottom');
+  expect(result.current.editor?.layout.panes.filter((p) => p.tabs.length > 0)).toHaveLength(3);
+  expect(commit).not.toHaveBeenCalled();
+
+  send('choose', { pane: result.current.editor!.layout.panes[3]!.id });
+  send('bind-batch', {
+    contents: [{ kind: 'tui', sessionId: 's4', connectionRef: 'host-a' }],
+    autoApply: true,
+  });
+  await act(async () => {});
+  expect(commit).toHaveBeenCalledOnce();
+  const committed = commit.mock.calls[0]![0];
+  expect(committed.quadLayout).toBe('bottom');
+  expect(committed.panes.filter((p: { tabs: unknown[] }) => p.tabs.length > 0)).toHaveLength(4);
+});
+
+it('loads and applies a layout directly from live state', () => {
+  const commit = vi.fn();
+  const { result } = renderHook(() => useWorkspaceEditor(page, commit));
+  const tuiQuad = setQuadLayout({
+    activePaneId: 't1',
+    panes: [
+      { id: 't1', size: 0.5, activeTabId: 'tab1', tabs: [{ id: 'tab1', sessionId: 'main', content: { kind: 'tui', sessionId: 'main', connectionRef: 'host-a' } }] },
+      { id: 't2', size: 0.5, activeTabId: 'tab2', tabs: [{ id: 'tab2', sessionId: 'dev', content: { kind: 'tui', sessionId: 'dev', connectionRef: 'host-a' } }] },
+    ],
+  }, 'bottom');
+  act(() => result.current.send('load', { page: { ...page, id: 'cloud-tab', title: 'Cloud' }, layout: tuiQuad }));
+  expect(commit).toHaveBeenCalledOnce();
+  expect(commit.mock.calls[0]![0].quadLayout).toBe('bottom');
+  expect(commit.mock.calls[0]![1]).toBe('cloud-tab');
+});
