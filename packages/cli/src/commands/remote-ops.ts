@@ -113,7 +113,7 @@ export async function resolveRemoteTarget(
   const auth = await readStoredCliAuth(context.store, context.signal);
   if (!auth) {
     writeLine(context.stderr, '尚未登录或本机登录态缺少服务器配置。');
-    writeLine(context.stderr, '请先运行 zterm login。');
+    writeLine(context.stderr, '请先运行 zterm login（若 ~/.zterm/config.json 已配置 loginInput，也可运行 zterm login --from-config）。');
     return { errorExitCode: 1 };
   }
 

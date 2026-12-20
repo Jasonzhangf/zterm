@@ -20,17 +20,23 @@ describe('exec-session helpers', () => {
     expect(detectExecShell('Legacy host')).toBe('posix');
   });
 
-  it('wraps commands without literal marker collision in echoed command text', () => {
-    const posix = wrapExecCommand('uname -a', 'abcd1234', 'posix');
+  it('wraps commands with base64 without literal marker collision or comment truncation', () => {
+    const posixCmd = 'echo hi # trailing comment\necho line2';
+    const posixB64 = Buffer.from(posixCmd, 'utf8').toString('base64');
+    const posix = wrapExecCommand(posixCmd, 'abcd1234', 'posix');
     expect(posix).not.toContain('__ZT_abcd1234_S__');
     expect(posix).not.toContain('__ZT_abcd1234_E:');
-    expect(posix).toContain('uname -a');
+    expect(posix).toContain(posixB64);
+    expect(posix).toContain('base64 -d');
     expect(posix.endsWith('\r')).toBe(true);
 
-    const ps = wrapExecCommand('Get-Date', 'abcd1234', 'powershell');
+    const psCmd = 'Write-Output "hi" # trailing comment\nGet-Date';
+    const psB64 = Buffer.from(psCmd, 'utf8').toString('base64');
+    const ps = wrapExecCommand(psCmd, 'abcd1234', 'powershell');
     expect(ps).not.toContain('__ZT_abcd1234_S__');
     expect(ps).not.toContain('__ZT_abcd1234_E:');
-    expect(ps).toContain('Get-Date');
+    expect(ps).toContain(psB64);
+    expect(ps).toContain('FromBase64String');
     expect(ps.endsWith('\r')).toBe(true);
   });
 
@@ -139,7 +145,11 @@ describe('exec session readiness', () => {
       if (timing === 'after') emitBody(1);
       const inputs = () => vi.mocked(channel.send).mock.calls.filter(([message]) => message.type === 'input');
       await vi.waitFor(() => expect(inputs()).toHaveLength(1), { timeout: 300 });
-      expect(inputs()[0]?.[0]).toMatchObject({ payload: { data: expect.stringContaining('printf exec-ready') } });
+      expect(inputs()[0]?.[0]).toMatchObject({
+        payload: {
+          data: expect.stringContaining(Buffer.from('printf exec-ready', 'utf8').toString('base64')),
+        },
+      });
       emitBody(2);
       expect(inputs()).toHaveLength(1);
     } finally {
