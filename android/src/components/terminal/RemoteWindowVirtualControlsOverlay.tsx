@@ -316,8 +316,11 @@ export function RemoteWindowVirtualControlsOverlay({
     if (!nextPos || !geometry) {
       return null;
     }
-    virtualMousePosRef.current = nextPos;
-    setVirtualMousePos(nextPos);
+    const prev = virtualMousePosRef.current;
+    if (prev.normX !== nextPos.normX || prev.normY !== nextPos.normY) {
+      virtualMousePosRef.current = nextPos;
+      setVirtualMousePos(nextPos);
+    }
     if (emitMove) {
       publishRemoteWindowInputContext();
       emitRemoteWindowActionInput(buildVirtualMouseMoveEvent(nextPos, geometry, buttons), 'continuous');
@@ -402,6 +405,9 @@ export function RemoteWindowVirtualControlsOverlay({
   const expandedVirtualMouseXPct = expandedVirtualMouseWidget?.xPct ?? null;
   const expandedVirtualMouseYPct = expandedVirtualMouseWidget?.yPct ?? null;
 
+  const syncCursorToExpandedMouseRef = useRef(syncCursorToExpandedMouse);
+  syncCursorToExpandedMouseRef.current = syncCursorToExpandedMouse;
+
   useEffect(() => {
     if (!active || !state.visible || editing || !expandedVirtualMouseId) {
       return;
@@ -409,7 +415,7 @@ export function RemoteWindowVirtualControlsOverlay({
     const sync = () => {
       const widget = stateRef.current.widgets.find((w) => w.id === expandedVirtualMouseId && !w.collapsed);
       if (widget) {
-        syncCursorToExpandedMouse(widget, false);
+        syncCursorToExpandedMouseRef.current(widget, false);
       }
     };
     sync();
@@ -423,7 +429,6 @@ export function RemoteWindowVirtualControlsOverlay({
     expandedVirtualMouseXPct,
     expandedVirtualMouseYPct,
     state.visible,
-    syncCursorToExpandedMouse,
     viewportSyncKey,
   ]);
 
@@ -567,8 +572,11 @@ export function RemoteWindowVirtualControlsOverlay({
     const widget = stateRef.current.widgets.find((item) => item.kind === 'virtual-mouse' && !item.collapsed) ?? null;
     const pinned = resolveExpandedVirtualMouseCursorPos(widget, geometry);
     if (pinned) {
-      virtualMousePosRef.current = pinned;
-      setVirtualMousePos(pinned);
+      const prev = virtualMousePosRef.current;
+      if (prev.normX !== pinned.normX || prev.normY !== pinned.normY) {
+        virtualMousePosRef.current = pinned;
+        setVirtualMousePos(pinned);
+      }
       return pinned;
     }
     return virtualMousePosRef.current;
