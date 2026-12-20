@@ -334,7 +334,7 @@ export interface AudioDataChannelLike {
   readonly readyState?: string;
   binaryType?: BinaryType;
   onmessage: ((ev: any) => any) | null;
-  send?: (data: ArrayBuffer | ArrayBufferView) => void;
+  send?: (data: any) => void;
 }
 
 /**
