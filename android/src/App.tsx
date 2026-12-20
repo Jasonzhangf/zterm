@@ -1952,6 +1952,7 @@ export function AppContent({
             (h) => h.daemonHostId === cfg.defaultStorageDeviceId || h.id === cfg.defaultStorageDeviceId,
           ) ?? homeSavedConnections[0] ?? null;
         })()}
+        hubHosts={homeSavedConnections}
         onOpenFiles={() => {
           setClipboardHubOpen(false);
           setFileHubOpen(true);

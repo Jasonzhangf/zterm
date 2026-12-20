@@ -2848,8 +2848,25 @@ fn resolve_local_daemon_endpoint() -> (u16, Option<String>) {
     if let Some(path) = runtime_path {
         if let Ok(raw) = std::fs::read_to_string(path) {
             if let Ok(val) = serde_json::from_str::<Value>(&raw) {
-                let port = val.get("port").and_then(|v| v.as_u64()).and_then(|p| u16::try_from(p).ok()).unwrap_or(3333);
-                let token = val.get("authToken").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+                let port = val
+                    .get("port")
+                    .and_then(|v| v.as_u64())
+                    .and_then(|p| u16::try_from(p).ok())
+                    .or_else(|| {
+                        val.get("baseUrl")
+                            .and_then(|v| v.as_str())
+                            .and_then(|u| u.rsplit(':').next())
+                            .and_then(|p| p.trim_end_matches('/').parse().ok())
+                    })
+                    .unwrap_or(3333);
+                let token = val
+                    .get("localToken")
+                    .or_else(|| val.get("authToken"))
+                    .or_else(|| val.get("token"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
                 return (port, token);
             }
         }
