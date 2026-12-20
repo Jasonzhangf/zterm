@@ -32,6 +32,7 @@ import {
 } from './commands/cli-context.js';
 import { runDaemon, runSkill, runUpgrade } from './commands/system.js';
 import { runExec, runSession } from './commands/remote-ops.js';
+import { runShellCommand } from './commands/shell.js';
 import { launchBinding, runSlot, runSlotList } from './commands/slot-cli.js';
 import { runTerminalSession } from './terminal-session.js';
 import { SharedConfigStore } from '../../shared/src/node/shared-config.js';
@@ -49,8 +50,9 @@ const HELP = `用法：
   zterm <slot>
   zterm
   zterm list
-  zterm exec <slot|--device <nameOrId>> [--session <name>] [--timeout <ms>] [--] <command...>
-  zterm session list <slot|--device <nameOrId>>
+  zterm exec <slot|--device <nameOrId>> [--session <name>] [--cwd <path>] [--ttl <30m|2h|0>] [--timeout <ms>] [--json] [--] <command...>
+  zterm shell init|list|exec|cd|pwd|close [--help]
+  zterm session list <slot|--device <nameOrId>> [--json]
   zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>]
   zterm session rename <slot|--device <nameOrId>> <sessionName> <nextSessionName>
   zterm session delete <slot|--device <nameOrId>> <sessionName>
@@ -149,6 +151,7 @@ type CliSubcommandHandler = (args: string[], context: MainContext) => Promise<nu
 const CLI_COMMAND_SPEC_TABLE: Readonly<Record<string, CliSubcommandHandler>> = {
   list: runSlotList,
   exec: runExec,
+  shell: runShellCommand,
   session: runSession,
   skill: runSkill,
   login: runLogin,

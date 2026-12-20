@@ -50,19 +50,33 @@ description: 使用本地已登录的 zterm CLI 非交互式执行远端命令�
   zterm slot push <slot> | --all
   ```
 
-## 2. 非交互式执行命令（`zterm exec`，推荐给 Agent）
+## 2. Agent 友好有状态远端 Shell（`zterm shell` / `zterm exec`）
 
-不需要本地 `tmux`，直接获取干净输出和退出码（默认超时 `30000` ms，超时退出码 `124`）：
+每个 `--session <name>` 在远端宿主机上对应彼此隔离的独立 shell 会话（未指定且远端无会话时自动建 `main`；指定新会话名时自动创建）。一旦通过 `init --cwd` 或 `cd` 切好目录，在 TTL 到期前（默认 30m，`--ttl 0` 常驻），**后续命令无需重复传路径**，环境变量与工作目录持续生效，用起来与本地 shell 一致：
 
 ```sh
-# 按槽位执行
+# 1. 初始化/复用隔离会话并设置持久 CWD（支持 --json 供 Agent 解析）
+zterm shell init --device coder2 --session agent-a --cwd /opt/app --ttl 2h --json
+
+# 2. 查看当前机器已开启的隔离 shell 列表
+zterm shell list --device coder2 --json
+
+# 3. 持续执行（自动保持在 /opt/app，无需每次 cd）
+zterm shell exec --device coder2 --session agent-a --json -- "git status && pnpm test"
+
+# 4. 切换该会话的持久工作目录 / 查看当前目录 / 用完关闭
+zterm shell cd --device coder2 --session agent-a /var/log --json
+zterm shell pwd --device coder2 --session agent-a --json
+zterm shell close --device coder2 agent-a
+```
+
+也可直接使用增强版 `zterm exec`（同样支持自动建会话、`--cwd`、`--ttl`、`--json`、默认 30000ms 超时退出码 124）：
+
+```sh
+# 按槽位或设备名执行（--cwd 会持久化到该会话，--timeout 支持 ms / 60s / 2m）
 zterm exec 2 -- uname -a
+zterm exec --device coder2 --session agent-a --cwd /opt/app --timeout 2m --json -- "pnpm build"
 
-# 按设备名直连（无需预先绑定槽位），并指定目标 session 与超时
-zterm exec --device coder2 --session main --timeout 15s -- "ls -la /tmp"
-
-# 长耗时命令（构建、包安装、下载、跨区探测等预计 >30s）务必显式加大 --timeout（默认 30000ms，支持 ms 或 60s / 2m）
-zterm exec 3 --timeout 2m -- "apt-get update && systemctl restart xray"
 
 # Windows PowerShell 设备自动适配 PowerShell 退出码包裹
 zterm exec --device jason-hw-desktop -- "Get-Service ZTermDaemon"
@@ -194,9 +208,17 @@ zterm app ack --message-id <id>
 zterm app consume --message-id <id>
 ```
 
-## 8. 公用多应用互联 HTTP + SSE API（免 CLI）
+## 9. 公用基础设施 HTTP + SSE API（免 CLI，供其他 App 直接集成）
 
-外部应用（如 Rust / Go / Python 服务）无需调用 `zterm` 子进程，可直接读取 `~/.zterm/daemon-runtime.json`（权限 `0600`）并通过本地 `/v1/*` HTTP + SSE 接口接入同一套账号、目录与跨机消息通道。运行以下命令查看完整 API 契约与 `curl` 示例：
+外部应用（如 Rust / Go / Python 服务、桌面或移动 App）无需调用 `zterm` 子进程，可直接读取 `~/.zterm/daemon-runtime.json`（权限 `0600`，含 `baseUrl` 与 `localToken`）并通过 `Authorization: Bearer <localToken>` 访问以下本地 `/v1/*` 基础设施接口：
+- **能力自发现**：`GET /v1/capabilities`
+- **认证与目录/消息**：`/v1/health` · `/v1/auth/{status,login,logout}` · `/v1/apps/{register,heartbeat}` · `/v1/directory?appId=<id>` · `/v1/messages/{send,stream,ack,consume,status}` · `/v1/peer/deliver`
+- **终端与命令执行**：`GET/POST /v1/terminal/sessions` · `DELETE /v1/terminal/sessions/:name` · `POST /v1/terminal/sessions/:name/input` · `POST /v1/terminal/exec`
+- **跨端文件中转站（T2S Hub）**：`GET/POST /v1/hub/items` · `DELETE /v1/hub/items/:item_id`
+- **剪贴板与快捷短语**：`GET /v1/clipboard?scope=local|shared&filter=mixed-chronological|text-only|images-only` · `POST /v1/clipboard/share` · `GET/POST/DELETE /v1/phrases`
+- **文件投递队列**：`GET/POST /api/v1/deliveries` · `GET /api/v1/deliveries/:id`
+
+运行以下命令查看完整 API 契约与 `curl` 示例：
 ```sh
 zterm help api
 zterm api --help
