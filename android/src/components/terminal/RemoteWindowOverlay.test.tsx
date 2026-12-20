@@ -1183,6 +1183,124 @@ describe('RemoteWindowOverlay', () => {
     } finally { view.unmount(); wire.dispose(); ctxSpy.mockRestore(); vi.unstubAllGlobals(); }
   });
 
+  it('commits split-workspace atlas focus confirmation even if dualStreamSwitch revision changes in flight', async () => {
+    const a = makeTarget('tile:1', 'Tile 1', 'app-window');
+    const b = makeTarget('tile:2', 'Tile 2', 'app-window');
+    a.videoTarget.windowId = '1';
+    b.videoTarget.windowId = '2';
+    const targets = [a, b];
+    const slots = targets.map((item, i) => ({
+      pid: item.videoTarget.pid, windowId: i + 1, targetId: item.streamTargetId,
+      nx: i / 2, ny: 0, nw: 0.5, nh: 0.5,
+    }));
+    const startStream = vi.fn(async (_session: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId, mediaStream: { id: streamId } as MediaStream,
+      started: { ...makeStartedPayload(streamId, a.streamTargetId, 1600, 1120), tiledLayout: { cols: 2, rows: 2, slots } },
+    }));
+    const deferredFocus = createDeferred<void>();
+    const updateFocus = vi.fn().mockImplementation(() => deferredFocus.promise);
+    const sendInput = vi.fn().mockReturnValue(true);
+    let publish!: (event: any) => void;
+    let frame!: VideoFrameRequestCallback;
+    vi.mocked(HTMLVideoElement.prototype.requestVideoFrameCallback).mockImplementation(cb => { frame = cb; return 1; });
+    const ctxSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ drawImage: vi.fn(), clearRect: vi.fn(), fillRect: vi.fn() } as unknown as CanvasRenderingContext2D);
+    const view = (focusId: string) => (
+      <WorkspaceControlsProvider blocked={false} onLayout={vi.fn()}>
+        <RemoteWindowOverlay workspacePane workspaceSplit workspaceFocused workspaceSlotId="book/race" activeSessionId="host"
+          workspaceAtlasPreviews={new Map()} workspaceAtlasTargets={targets} workspaceAtlasFocus={focusId}
+          pendingStreamLaunchIntent={{ nonce: 1, sessionId: 'host', target: a }}
+          startStream={startStream} sendInput={sendInput}
+          requestTargets={async () => ({ requestId: 'catalog', targets })}
+          onRemoteWindowMessage={handler => { publish = handler; return () => {}; }}
+          updateFocus={updateFocus} />
+        <WorkspaceControls />
+      </WorkspaceControlsProvider>
+    );
+    const { rerender, unmount } = render(view(a.streamTargetId));
+    try {
+      const video = await screen.findByTestId('remote-window-video');
+      Object.defineProperties(video, { readyState: { value: 4 }, videoWidth: { value: 1600 }, videoHeight: { value: 1120 } });
+      await act(async () => frame(0, { presentedFrames: 1 } as VideoFrameCallbackMetadata));
+      await waitFor(() => expect(updateFocus).toHaveBeenCalledTimes(1));
+      const initialStreamId = updateFocus.mock.calls[0]![1];
+      // Switch to B while focus request is pending (updates revision in flight)
+      rerender(view(b.streamTargetId));
+      await waitFor(() => expect(updateFocus).toHaveBeenCalledTimes(2));
+      // Simulate an intervening remote-window-stream-focus-result bumping dualStreamSwitch.revision
+      act(() => publish({
+        type: 'remote-window-stream-focus-result',
+        payload: { streamId: initialStreamId, targetId: a.streamTargetId, revision: 1, phase: 'accepted' },
+      }));
+      // Also bump revision via error on the old pending state or direct resolution of the latest request
+      act(() => publish({
+        type: 'remote-window-stream-focus-result',
+        payload: { streamId: initialStreamId, targetId: b.streamTargetId, revision: 99, phase: 'accepted' },
+      }));
+      // Now resolve the in-flight updateFocus promise for B — must commit and enable sendInput
+      await act(async () => deferredFocus.resolve());
+      const surface = screen.getByTestId('remote-window-video-surface');
+      fireEvent.keyDown(surface, { key: 'x', code: 'KeyX' });
+      expect(sendInput).toHaveBeenCalled();
+      expect(sendInput.mock.calls.at(-1)?.[1]?.targetId).toBe(b.streamTargetId);
+    } finally { unmount(); ctxSpy.mockRestore(); }
+  });
+
+  it('re-requests non-split atlas focus for the same target after a focus switch timeout resets state', async () => {
+    vi.useFakeTimers();
+    const a = makeTarget('alpha:1', 'Alpha', 'app-window');
+    const b = makeTarget('beta:2', 'Beta', 'app-window');
+    b.videoTarget.windowId = '2';
+    const targets = [a, b];
+    const startStream = vi.fn(async (_session: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId, mediaStream: { id: streamId } as MediaStream,
+      started: { ...makeStartedPayload(streamId, a.streamTargetId, 1600, 1120),
+        tiledLayout: { cols: 2, rows: 2, slots: targets.map((item, index) => ({
+          targetId: item.streamTargetId, pid: item.videoTarget.pid, windowId: index + 1,
+          nx: index / 2, ny: 0, nw: 0.5, nh: 0.5,
+        })) } },
+    }));
+    const updateFocus = vi.fn();
+    let publish!: (event: any) => void;
+    const { rerender, unmount } = render(
+      <WorkspaceControlsProvider blocked={false} onLayout={vi.fn()}>
+        <RemoteWindowOverlay workspacePane workspaceSlotId="book/atlas-timeout" activeSessionId="atlas" startStream={startStream}
+          workspaceAtlasTargets={targets} workspaceAtlasFocus={a.streamTargetId}
+          pendingStreamLaunchIntent={{ nonce: 1, sessionId: 'atlas', target: a }}
+          requestTargets={async () => ({ requestId: 'test', targets })}
+          onRemoteWindowMessage={handler => { publish = handler; return () => {}; }}
+          updateFocus={updateFocus} sendInput={vi.fn()} />
+        <WorkspaceControls />
+      </WorkspaceControlsProvider>,
+    );
+    try {
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByTestId('remote-window-video')).toBeTruthy();
+      rerender(
+        <WorkspaceControlsProvider blocked={false} onLayout={vi.fn()}>
+          <RemoteWindowOverlay workspacePane workspaceSlotId="book/atlas-timeout" activeSessionId="atlas" startStream={startStream}
+            workspaceAtlasTargets={targets} workspaceAtlasFocus={b.streamTargetId}
+            pendingStreamLaunchIntent={{ nonce: 1, sessionId: 'atlas', target: a }}
+            requestTargets={async () => ({ requestId: 'test', targets })}
+            onRemoteWindowMessage={handler => { publish = handler; return () => {}; }}
+            updateFocus={updateFocus} sendInput={vi.fn()} />
+          <WorkspaceControls />
+        </WorkspaceControlsProvider>,
+      );
+      expect(updateFocus).toHaveBeenCalledTimes(1);
+      expect(updateFocus.mock.calls[0]?.[2]).toBe(b);
+      // Expire the focus switch timeout without sending a ready reply.
+      await act(async () => { vi.advanceTimersByTime(3_500); });
+      // After reset, lastAtlasFocus must clear and re-request focus for B automatically.
+      expect(updateFocus).toHaveBeenCalledTimes(2);
+      expect(updateFocus.mock.calls[1]?.[2]).toBe(b);
+      const [, streamId, target, revision] = updateFocus.mock.calls[1]!;
+      act(() => publish({ type: 'remote-window-stream-focus-result',
+        payload: { revision, targetId: target.streamTargetId, streamId, phase: 'ready' } }));
+      expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-dual-stream-phase')).toBe('focus-committed');
+    } finally { unmount(); vi.useRealTimers(); }
+  });
+
   it.each(['portrait', 'landscape'])('reflows a live %s workspace pane on a single-app stage without restarting', async (orientation) => {
     const target = makeTarget('workspace-adapt', 'TextEdit', 'app-window');
     target.geometryPolicy = 'adapt';

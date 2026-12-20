@@ -9,6 +9,12 @@ use zterm_protocol::RemoteWindowInputEventPayload;
 
 static LAST_FOCUS_CACHE: OnceLock<Mutex<(i32, u32, Instant)>> = OnceLock::new();
 static WINDOW_BOUNDS_CACHE: OnceLock<Mutex<HashMap<u32, ((f64, f64, f64, f64), Instant)>>> = OnceLock::new();
+static UNOCCLUDED_SCROLL_CACHE: OnceLock<Mutex<HashMap<u32, Instant>>> = OnceLock::new();
+const UNOCCLUDED_SCROLL_TTL: Duration = Duration::from_millis(250);
+
+fn is_scroll_point_occluded_by_foreign_app(target_pid: i32, hit: Option<(i32, u32)>) -> bool {
+    hit.is_some_and(|(hit_pid, _)| hit_pid != target_pid)
+}
 type InputKey = (u64, String, Option<u64>, String); // connection, stream, epoch, sequence
 struct InputReceipt {
     completed: Instant,
@@ -308,6 +314,11 @@ pub(crate) fn clear_last_focus_cache() {
     if let Some(lock) = LAST_FOCUS_CACHE.get() {
         if let Ok(mut guard) = lock.lock() {
             *guard = (0, 0, Instant::now() - Duration::from_secs(10));
+        }
+    }
+    if let Some(cache) = UNOCCLUDED_SCROLL_CACHE.get() {
+        if let Ok(mut guard) = cache.lock() {
+            guard.clear();
         }
     }
 }
@@ -696,6 +707,64 @@ async fn dispatch_input(
                 _ => {}
             }
         }
+        if atlas.is_none() && (source_bounds.is_some() || target_window_id > 0) {
+            match &mut event {
+                zterm_protocol::RemoteWindowInputEvent::Click {
+                    x,
+                    y,
+                    normalized_x,
+                    normalized_y,
+                    ..
+                }
+                | zterm_protocol::RemoteWindowInputEvent::Pointer {
+                    x,
+                    y,
+                    normalized_x,
+                    normalized_y,
+                    ..
+                }
+                | zterm_protocol::RemoteWindowInputEvent::Scroll {
+                    x,
+                    y,
+                    normalized_x,
+                    normalized_y,
+                    ..
+                } if normalized_x.is_finite()
+                    && normalized_y.is_finite()
+                    && *normalized_x >= 0.0
+                    && *normalized_x <= 1.0
+                    && *normalized_y >= 0.0
+                    && *normalized_y <= 1.0 =>
+                {
+                    if let Some((sx, sy, sw, sh)) = source_bounds {
+                        let (eff_nx, eff_ny) = unletterbox_normalized(
+                            *normalized_x,
+                            *normalized_y,
+                            canvas_w as f64,
+                            canvas_h as f64,
+                            sw,
+                            sh,
+                        );
+                        *x = sx + eff_nx * sw;
+                        *y = sy + eff_ny * sh;
+                    } else if let Some((wx, wy, ww, wh)) =
+                        get_window_bounds_cached(target_window_id).await
+                    {
+                        let (eff_nx, eff_ny) = unletterbox_normalized(
+                            *normalized_x,
+                            *normalized_y,
+                            canvas_w as f64,
+                            canvas_h as f64,
+                            ww,
+                            wh,
+                        );
+                        *x = wx + eff_nx * ww;
+                        *y = wy + eff_ny * wh;
+                    }
+                }
+                _ => {}
+            }
+        }
         zterm_capture_vt::wake_display_for_remote_activity();
         if let zterm_protocol::RemoteWindowInputEvent::Gamepad { pad_index, connected, buttons, .. } = &event {
             static LOGGED_FIRST_GAMEPAD: std::sync::atomic::AtomicBool =
@@ -761,8 +830,56 @@ async fn dispatch_input(
                     transient_lease_gen = extend_active_focus_lease(target_pid, target_window_id);
                     transient_release_kind = crate::ontology::TransientFocusReleaseKind::PointerDownHold;
                 }
+                zterm_protocol::RemoteWindowInputEvent::Scroll { .. } => {
+                    transient_lease_gen = extend_active_focus_lease(target_pid, target_window_id);
+                    transient_release_kind = crate::ontology::TransientFocusReleaseKind::ScrollGesture;
+                }
                 _ => {}
             }
+            let scroll_occluded = match &event {
+                zterm_protocol::RemoteWindowInputEvent::Scroll { x, y, phase, .. } => {
+                    if transient_lease_gen.is_some() && phase.as_deref() == Some("move") {
+                        false
+                    } else {
+                        let cached_unoccluded = phase.as_deref() != Some("start")
+                            && UNOCCLUDED_SCROLL_CACHE
+                                .get()
+                                .and_then(|cache| cache.lock().ok())
+                                .and_then(|guard| guard.get(&target_window_id).copied())
+                                .is_some_and(|at| at.elapsed() < UNOCCLUDED_SCROLL_TTL);
+                        if cached_unoccluded {
+                            false
+                        } else if x.is_finite() && y.is_finite() {
+                            #[cfg(target_os = "macos")]
+                            let occluded = {
+                                let (sx, sy) = (*x, *y);
+                                let hit = tokio::task::spawn_blocking(move || {
+                                    zterm_input::window_at_point(sx, sy)
+                                })
+                                .await
+                                .ok()
+                                .flatten();
+                                is_scroll_point_occluded_by_foreign_app(target_pid, hit)
+                            };
+                            #[cfg(not(target_os = "macos"))]
+                            let occluded = false;
+                            let cache = UNOCCLUDED_SCROLL_CACHE
+                                .get_or_init(|| Mutex::new(HashMap::new()));
+                            if let Ok(mut guard) = cache.lock() {
+                                if occluded {
+                                    guard.remove(&target_window_id);
+                                } else {
+                                    guard.insert(target_window_id, Instant::now());
+                                }
+                            }
+                            occluded
+                        } else {
+                            false
+                        }
+                    }
+                }
+                _ => false,
+            };
             let focus_trigger = match &event {
                 zterm_protocol::RemoteWindowInputEvent::Key { phase, .. } if phase == "down" => {
                     Some(crate::ontology::HostOsFocusTrigger::UserKeyDown)
@@ -773,10 +890,8 @@ async fn dispatch_input(
                 zterm_protocol::RemoteWindowInputEvent::Pointer { phase, .. } if phase == "down" => {
                     Some(crate::ontology::HostOsFocusTrigger::UserClickOrPointerDown)
                 }
-                zterm_protocol::RemoteWindowInputEvent::Scroll { phase, move_cursor, .. }
-                    if phase.as_deref() == Some("start") || *move_cursor == Some(true) =>
-                {
-                    Some(crate::ontology::HostOsFocusTrigger::PassiveScroll)
+                zterm_protocol::RemoteWindowInputEvent::Scroll { .. } => {
+                    Some(crate::ontology::decide_scroll_host_os_focus(scroll_occluded))
                 }
                 _ => None,
             };
@@ -812,69 +927,18 @@ async fn dispatch_input(
                         transient_lease_gen = lg;
                         transient_release_kind = crate::ontology::TransientFocusReleaseKind::PointerDownHold;
                     }
+                    zterm_protocol::RemoteWindowInputEvent::Scroll { .. } => {
+                        let (lg, _) = tokio::task::spawn_blocking(move || {
+                            acquire_transient_app_focus_blocking(target_pid, target_window_id, false, true)
+                        }).await.unwrap_or((None, false));
+                        transient_lease_gen = lg;
+                        transient_release_kind = crate::ontology::TransientFocusReleaseKind::ScrollGesture;
+                    }
                     _ => {}
                 }
             }
         }
         let mut clicked_screen_pt: Option<(f64, f64)> = None;
-        if atlas.is_none() && (source_bounds.is_some() || target_window_id > 0) {
-            match &mut event {
-                zterm_protocol::RemoteWindowInputEvent::Click {
-                    x,
-                    y,
-                    normalized_x,
-                    normalized_y,
-                    ..
-                }
-                | zterm_protocol::RemoteWindowInputEvent::Pointer {
-                    x,
-                    y,
-                    normalized_x,
-                    normalized_y,
-                    ..
-                }
-                | zterm_protocol::RemoteWindowInputEvent::Scroll {
-                    x,
-                    y,
-                    normalized_x,
-                    normalized_y,
-                    ..
-                } if normalized_x.is_finite()
-                    && normalized_y.is_finite()
-                    && *normalized_x >= 0.0
-                    && *normalized_x <= 1.0
-                    && *normalized_y >= 0.0
-                    && *normalized_y <= 1.0 =>
-                {
-                    if let Some((sx, sy, sw, sh)) = source_bounds {
-                        let (eff_nx, eff_ny) = unletterbox_normalized(
-                            *normalized_x,
-                            *normalized_y,
-                            canvas_w as f64,
-                            canvas_h as f64,
-                            sw,
-                            sh,
-                        );
-                        *x = sx + eff_nx * sw;
-                        *y = sy + eff_ny * sh;
-                    } else if let Some((wx, wy, ww, wh)) =
-                        get_window_bounds_cached(target_window_id).await
-                    {
-                        let (eff_nx, eff_ny) = unletterbox_normalized(
-                            *normalized_x,
-                            *normalized_y,
-                            canvas_w as f64,
-                            canvas_h as f64,
-                            ww,
-                            wh,
-                        );
-                        *x = wx + eff_nx * ww;
-                        *y = wy + eff_ny * wh;
-                    }
-                }
-                _ => {}
-            }
-        }
         let mut should_probe_ime_box = false;
         match &event {
             zterm_protocol::RemoteWindowInputEvent::Click { x, y, .. } => {
@@ -1336,5 +1400,47 @@ mod tests {
         assert!(!is_competing_user_restore_target(200, Some((100, 0)), Some("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"), true));
         assert!(!is_competing_user_restore_target(200, Some((100, 10)), Some("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"), false));
         assert!(is_competing_user_restore_target(200, Some((100, 10)), Some("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"), true));
+    }
+
+    #[test]
+    fn scroll_point_occlusion_distinguishes_foreign_window_from_same_pid_sibling() {
+        assert!(!is_scroll_point_occluded_by_foreign_app(485, None));
+        assert!(!is_scroll_point_occluded_by_foreign_app(485, Some((485, 86))));
+        assert!(!is_scroll_point_occluded_by_foreign_app(485, Some((485, 24810))));
+        assert!(is_scroll_point_occluded_by_foreign_app(485, Some((55661, 24520))));
+    }
+
+    #[test]
+    fn occluded_scroll_acquires_transient_focus_lease_and_extends_on_follow_up() {
+        let mut lease = TransientFocusLeaseState::default();
+        let trigger = crate::ontology::decide_scroll_host_os_focus(true);
+        assert_eq!(trigger, crate::ontology::HostOsFocusTrigger::OccludedScroll);
+        assert_eq!(
+            crate::ontology::decide_host_os_focus(trigger),
+            crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+        );
+        let (acquire_action, gen1) =
+            fold_acquire_transient_focus(&mut lease, 485, 86, Some((4064, 9617)), true, true);
+        assert_eq!(
+            acquire_action,
+            crate::ontology::TransientFocusLeaseAcquireAction::AcquireAndScheduleRelease
+        );
+        assert_eq!(gen1, Some(1));
+        assert_eq!(lease.restore_target, Some((4064, 9617)));
+
+        let (extend_action, gen2) =
+            fold_acquire_transient_focus(&mut lease, 485, 86, Some((485, 86)), true, false);
+        assert_eq!(
+            extend_action,
+            crate::ontology::TransientFocusLeaseAcquireAction::ExtendActiveLease
+        );
+        assert_eq!(gen2, Some(2));
+        assert_eq!(lease.restore_target, Some((4064, 9617)));
+        assert_eq!(
+            crate::ontology::resolve_transient_focus_release_delay_ms(
+                crate::ontology::TransientFocusReleaseKind::ScrollGesture
+            ),
+            450
+        );
     }
 }
