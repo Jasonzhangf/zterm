@@ -91,6 +91,7 @@ export * from './remote-window/keyboard-mode';
 export * from './remote-window/game-mode-policy';
 export * from './remote-window/virtual-controls';
 export * from './remote-window/app-stream-routing-policy';
+export * from './remote-window/app-launch-shortcuts';
 export * from './connection/bridge-route-auth-table';
 export * from './connection/terminal-buffer-window-table';
 export * from './workspace/synced-layout';
