@@ -619,3 +619,30 @@ export function parseRemoteWindowQuickPhraseSequence(sequence: string): ParsedRe
     text: sequence.replace(/[\r\n]+$/, ''),
   };
 }
+
+export type RemoteWindowPasteShortcutKind = 'cmd+v' | 'ctrl+v';
+
+export interface RemoteWindowEffectivePasteShortcutRow {
+  readonly isNonMacTarget: boolean;
+  readonly preferredShortcut: RemoteWindowPasteShortcutKind | undefined;
+  readonly effectiveShortcut: RemoteWindowPasteShortcutKind;
+}
+
+// @table:decisions module=RemoteWindowBottomDocks object=RemoteWindowStream
+export const REMOTE_WINDOW_EFFECTIVE_PASTE_SHORTCUT_TABLE: readonly RemoteWindowEffectivePasteShortcutRow[] = Object.freeze([
+  { isNonMacTarget: true, preferredShortcut: undefined, effectiveShortcut: 'ctrl+v' },
+  { isNonMacTarget: false, preferredShortcut: 'ctrl+v', effectiveShortcut: 'ctrl+v' },
+  { isNonMacTarget: false, preferredShortcut: 'cmd+v', effectiveShortcut: 'cmd+v' },
+]);
+
+export function resolveRemoteWindowEffectivePasteShortcut(input: {
+  readonly coordinateSpace?: string | null;
+  readonly preferredShortcut: RemoteWindowPasteShortcutKind;
+}): RemoteWindowPasteShortcutKind {
+  const space = (input.coordinateSpace ?? '').trim().toLowerCase();
+  const isNonMacTarget = space === 'windows-top-left-px' || space === 'x11-root-px';
+  return l0TableDecide(REMOTE_WINDOW_EFFECTIVE_PASTE_SHORTCUT_TABLE, {
+    isNonMacTarget,
+    preferredShortcut: input.preferredShortcut,
+  }).effectiveShortcut;
+}

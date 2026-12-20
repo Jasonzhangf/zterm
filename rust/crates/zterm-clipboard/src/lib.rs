@@ -118,6 +118,7 @@ mod platform {
         fn GetClipboardData(u_format: u32) -> *mut c_void;
         fn SetClipboardData(u_format: u32, h_mem: *mut c_void) -> *mut c_void;
         fn IsClipboardFormatAvailable(u_format: u32) -> i32;
+        fn RegisterClipboardFormatW(lpsz_format: *const u16) -> u32;
     }
 
     #[link(name = "kernel32")]
@@ -201,24 +202,37 @@ mod platform {
     }
 
     pub fn read_png_base64() -> Option<String> {
+        let cf_png = unsafe {
+            let name: Vec<u16> = "PNG\0".encode_utf16().collect();
+            RegisterClipboardFormatW(name.as_ptr())
+        };
         let has_img = unsafe {
-            IsClipboardFormatAvailable(CF_DIB) != 0 || IsClipboardFormatAvailable(CF_BITMAP) != 0
+            (cf_png != 0 && IsClipboardFormatAvailable(cf_png) != 0)
+                || IsClipboardFormatAvailable(CF_DIB) != 0
+                || IsClipboardFormatAvailable(CF_BITMAP) != 0
         };
         if !has_img {
             return None;
         }
         let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let temp_path = std::env::temp_dir().join(format!("zterm-clip-read-{}-{seq}.png", std::process::id()));
-        let escaped = temp_path.to_string_lossy().replace('\'', "''");
-        let script = format!(
-            "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \
-             $img = [System.Windows.Forms.Clipboard]::GetImage(); \
-             if ($null -eq $img) {{ exit 2 }}; \
-             $img.Save('{escaped}', [System.Drawing.Imaging.ImageFormat]::Png); \
-             $img.Dispose()"
+        let script = concat!(
+            "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; ",
+            "$out = $env:ZTERM_CLIP_FILE; ",
+            "$data = [System.Windows.Forms.Clipboard]::GetData('PNG'); ",
+            "if ($data -is [System.IO.MemoryStream]) { ",
+            "  [System.IO.File]::WriteAllBytes($out, $data.ToArray()); ",
+            "  $data.Dispose(); ",
+            "  exit 0 ",
+            "}; ",
+            "$img = [System.Windows.Forms.Clipboard]::GetImage(); ",
+            "if ($null -eq $img) { exit 2 }; ",
+            "$img.Save($out, [System.Drawing.Imaging.ImageFormat]::Png); ",
+            "$img.Dispose()"
         );
         let status = Command::new("powershell")
-            .args(["-NoProfile", "-Sta", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+            .args(["-NoProfile", "-Sta", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+            .env("ZTERM_CLIP_FILE", &temp_path)
             .creation_flags(CREATE_NO_WINDOW)
             .status()
             .ok()?;
@@ -239,18 +253,29 @@ mod platform {
         let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let temp_path = std::env::temp_dir().join(format!("zterm-clip-write-{}-{seq}.png", std::process::id()));
         std::fs::write(&temp_path, &bytes)?;
-        let escaped = temp_path.to_string_lossy().replace('\'', "''");
-        let script = format!(
-            "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \
-             $bytes = [System.IO.File]::ReadAllBytes('{escaped}'); \
-             $ms = New-Object System.IO.MemoryStream(,$bytes); \
-             $img = [System.Drawing.Image]::FromStream($ms); \
-             [System.Windows.Forms.Clipboard]::SetImage($img); \
-             $img.Dispose(); \
-             $ms.Dispose()"
+        let script = concat!(
+            "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; ",
+            "$bytes = [System.IO.File]::ReadAllBytes($env:ZTERM_CLIP_FILE); ",
+            "$ms = New-Object System.IO.MemoryStream(,$bytes); ",
+            "$pngMs = $null; $img = $null; ",
+            "try { ",
+            "  $img = [System.Drawing.Image]::FromStream($ms); ",
+            "  $do = New-Object System.Windows.Forms.DataObject; ",
+            "  $do.SetImage($img); ",
+            "  $pngMs = New-Object System.IO.MemoryStream; ",
+            "  $img.Save($pngMs, [System.Drawing.Imaging.ImageFormat]::Png); ",
+            "  $pngMs.Position = 0; ",
+            "  $do.SetData('PNG', $false, $pngMs); ",
+            "  [System.Windows.Forms.Clipboard]::SetDataObject($do, $true); ",
+            "} finally { ",
+            "  if ($null -ne $img) { $img.Dispose() }; ",
+            "  if ($null -ne $pngMs) { $pngMs.Dispose() }; ",
+            "  $ms.Dispose(); ",
+            "}"
         );
         let out = Command::new("powershell")
-            .args(["-NoProfile", "-Sta", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
+            .args(["-NoProfile", "-Sta", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+            .env("ZTERM_CLIP_FILE", &temp_path)
             .creation_flags(CREATE_NO_WINDOW)
             .output();
         let _ = std::fs::remove_file(&temp_path);
@@ -403,5 +428,26 @@ mod tests {
         for handle in handles {
             handle.join().expect("concurrent clipboard worker panicked");
         }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[test]
+    fn roundtrips_png_1x1_on_host_clipboard() {
+        let _guard = TEST_PASTEBOARD_GUARD.lock().unwrap();
+        const PNG_1X1: &[u8] = &[
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+            0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00,
+            0x0C, 0x49, 0x44, 0x41, 0x54, 0x08, 0xD7, 0x63, 0xF8, 0xCF, 0xC0, 0x00,
+            0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D, 0xB0, 0x00, 0x00, 0x00,
+            0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        ];
+        let b64 = base64::engine::general_purpose::STANDARD.encode(PNG_1X1);
+        assert!(write_png_base64(&b64).expect("write_png_base64 must succeed"));
+        let got_b64 = read_png_base64().expect("read_png_base64 must return PNG");
+        let got = base64::engine::general_purpose::STANDARD
+            .decode(got_b64)
+            .expect("valid base64");
+        assert!(got.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
     }
 }

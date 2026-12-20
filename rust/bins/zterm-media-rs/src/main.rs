@@ -1722,7 +1722,16 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 let request_id = payload.get("requestId").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
                 let image_b64 = payload.get("imagePngBase64").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).map(str::to_string);
                 let text = payload.get("text").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string);
-                let paste_shortcut = payload.get("pasteShortcut").and_then(|v| v.as_str()).unwrap_or("cmd+v").to_string();
+                let default_paste_shortcut = if cfg!(target_os = "macos") { "cmd+v" } else { "ctrl+v" };
+                let requested_paste_shortcut = payload
+                    .get("pasteShortcut")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(default_paste_shortcut);
+                let use_ctrl_paste = decide_host_paste_use_ctrl(
+                    cfg!(target_os = "macos"),
+                    requested_paste_shortcut == "ctrl+v",
+                );
+                let paste_shortcut = if use_ctrl_paste { "ctrl+v" } else { "cmd+v" }.to_string();
                 let stream_id = payload.get("streamId").and_then(|v| v.as_str()).map(str::to_string);
                 let target_id = payload.get("targetId").and_then(|v| v.as_str()).map(str::to_string);
                 tracing::info!(
@@ -1814,7 +1823,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), true, None);
                         return;
                     }
-                    let use_ctrl = paste_shortcut == "ctrl+v";
+                    let use_ctrl = use_ctrl_paste;
                     for (phase, sleep_after) in [("down", true), ("up", false)] {
                         let ev = zterm_protocol::RemoteWindowInputEvent::Key {
                             phase: phase.to_string(), key: "v".to_string(), code: "KeyV".to_string(), text: None,
@@ -3131,9 +3140,33 @@ fn decide_desktop_stage_switch_eligible(
     .unwrap_or(false)
 }
 
+// @table:decisions object=HardwareEncoder module=main
+const HOST_PASTE_SHORTCUT_RULES: &[(bool, Option<bool>, bool)] = &[
+    (false, None, true),
+    (true, Some(true), true),
+    (true, Some(false), false),
+];
+
+fn decide_host_paste_use_ctrl(is_macos: bool, requested_ctrl_v: bool) -> bool {
+    appsdk_table_engine::find_rule(HOST_PASTE_SHORTCUT_RULES, |r| {
+        r.0 == is_macos && r.1.is_none_or(|v| v == requested_ctrl_v)
+    })
+    .ok()
+    .flatten()
+    .map(|r| r.2)
+    .unwrap_or(!is_macos)
+}
+
 #[cfg(test)]
 mod paste_target_tests {
     use super::*;
+    #[test]
+    fn host_paste_shortcut_forces_ctrl_v_on_non_macos() {
+        assert!(decide_host_paste_use_ctrl(false, false));
+        assert!(decide_host_paste_use_ctrl(false, true));
+        assert!(decide_host_paste_use_ctrl(true, true));
+        assert!(!decide_host_paste_use_ctrl(true, false));
+    }
     #[test]
     fn direct_capture_and_desktop_stage_switch_tables() {
         // Windows direct single-window stream: staged_slots is empty, encoder_key matches (pid, wid).

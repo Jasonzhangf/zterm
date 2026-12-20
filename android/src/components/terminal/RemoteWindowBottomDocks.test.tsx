@@ -18,6 +18,7 @@ import {
   decideHarmonyImeRoute,
   decideRemoteWindowComposerEnterAction,
   isMobileImeEnterBeforeInput,
+  resolveRemoteWindowEffectivePasteShortcut,
 } from './remote-window-bottom-docks-policy';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
@@ -1490,5 +1491,13 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       remoteWindowDirectImeSignalChannel.publish(false);
     });
     view.unmount();
+  });
+
+  it('auto-selects ctrl+v for Windows and Linux targets and honors preferred shortcut on macOS', () => {
+    expect(resolveRemoteWindowEffectivePasteShortcut({ coordinateSpace: 'windows-top-left-px', preferredShortcut: 'cmd+v' })).toBe('ctrl+v');
+    expect(resolveRemoteWindowEffectivePasteShortcut({ coordinateSpace: 'x11-root-px', preferredShortcut: 'cmd+v' })).toBe('ctrl+v');
+    expect(resolveRemoteWindowEffectivePasteShortcut({ coordinateSpace: 'macos-top-left-px', preferredShortcut: 'cmd+v' })).toBe('cmd+v');
+    expect(resolveRemoteWindowEffectivePasteShortcut({ coordinateSpace: 'macos-top-left-px', preferredShortcut: 'ctrl+v' })).toBe('ctrl+v');
+    expect(resolveRemoteWindowEffectivePasteShortcut({ coordinateSpace: null, preferredShortcut: 'cmd+v' })).toBe('cmd+v');
   });
 });
