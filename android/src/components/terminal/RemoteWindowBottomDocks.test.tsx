@@ -200,7 +200,7 @@ describe('landscape floating docks through the public components', () => {
       expect(action.classList.contains('stream-action')).toBe(true);
       expect(action.style.background || action.style.color).toBe('');
     }
-    expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(292);
+    expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(290);
     fireEvent.click(within(dock).getByTestId('remote-window-quickbar-slot-other'));
     expect(props.onSelectTarget).toHaveBeenCalledWith(other);
     fireEvent.click(open);
@@ -532,7 +532,7 @@ describe('RemoteWindow four-corner dock access', () => {
     fireEvent.click(screen.getByRole('button', { name: '工具' }));
     const dock = screen.getByTestId('remote-window-own-quickbar-dock');
     expect(dock.style.width).toBe('calc(100% - 104px)');
-    expect(dock.style.maxHeight).toContain('180px');
+    expect(dock.style.maxHeight).toContain('174px');
     fireEvent.pointerDown(screen.getByTestId('remote-window-tools-scroll'));
     expect(screen.getByTestId('remote-window-corner-panel-tools')).toBeTruthy();
     fireEvent.pointerDown(document.body);
@@ -588,7 +588,7 @@ describe('RemoteWindow four-corner dock access', () => {
     const inputPanel = screen.getByTestId('remote-window-input-fav-dock');
     expect(screen.queryByTestId('remote-window-input-fav-toggle-pill')).toBeNull();
     expect(within(inputPanel).getByRole('button', { name: '输入' })).toBeTruthy();
-    expect(inputPanel.style.bottom).toBe('10px');
+    expect(inputPanel.style.bottom).toBe('4px');
     expect(screen.queryByTestId('remote-window-corner-panel-tools')).toBeNull();
     expect(screen.queryByTestId('remote-window-pc-keyboard-panel')).toBeNull();
     expect(within(inputPanel).getByRole('button', { name: '输入' }).getAttribute('aria-expanded')).toBe('true');

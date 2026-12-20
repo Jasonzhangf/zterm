@@ -304,10 +304,10 @@ export const REMOTE_WINDOW_FOUR_CORNER_CONFIG = {
     bottomRight: { role: 'input-favorites', collapsedLabel: '✎ 输入 · 收藏', expandedLabel: '收起输入 ▾' },
   },
   bottomDocks: {
-    horizontalInsetPx: 12,
+    horizontalInsetPx: 10,
     dockHorizontalInsetPx: 10,
-    cornerPillBottomPx: 10,
-    dockBaseBottomPx: 52,
+    cornerPillBottomPx: 4,
+    dockBaseBottomPx: 50,
     inputDockHeightPx: 98,
     dockGapPx: 8,
     maxFavoriteSlots: 3,

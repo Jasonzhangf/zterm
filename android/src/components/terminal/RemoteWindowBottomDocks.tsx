@@ -1161,9 +1161,9 @@ export function RemoteWindowBottomDocks({
         }}
         style={{
           ...pillBaseStyle,
-          minWidth: 48,
-          minHeight: 48,
-          height: 48,
+          minWidth: 44,
+          minHeight: 44,
+          height: 44,
           left: layout.horizontalInsetPx,
           padding: '0 12px',
           borderRadius: 10,
@@ -1189,17 +1189,17 @@ export function RemoteWindowBottomDocks({
             position: 'absolute',
             zIndex: 112,
             left: '50%',
-            bottom: layout.shortcutPillBottom,
+            bottom: 'calc(max(var(--zterm-native-safe-bottom, 0px), env(safe-area-inset-bottom, 0px), 10px) + 2px)',
             transform: 'translateX(-50%)',
-            height: 48,
+            height: 38,
             display: 'inline-flex',
             alignItems: 'center',
             gap: 6,
             padding: '0 6px',
-            borderRadius: 12,
+            borderRadius: 10,
             border: '1px solid var(--zterm-panel-border)',
             background: 'var(--zterm-panel-surface)',
-            maxWidth: 'calc(100vw - 188px)',
+            maxWidth: 'calc(100vw - 176px)',
             overflowX: 'auto',
           }}
         >
@@ -1232,7 +1232,7 @@ export function RemoteWindowBottomDocks({
                 }
               }}
               style={{
-                minHeight: 34,
+                minHeight: 30,
                 padding: '0 10px',
                 borderRadius: 8,
                 fontSize: 12,
@@ -1278,9 +1278,9 @@ export function RemoteWindowBottomDocks({
           zIndex: 114,
           right: layout.horizontalInsetPx,
           bottom: layout.inputPillBottom + layout.imeLift,
-          minWidth: 48,
-          height: 48,
-          minHeight: 48,
+          minWidth: 44,
+          height: 44,
+          minHeight: 44,
           padding: '0 12px',
           borderRadius: 10,
           border: '1px solid var(--zterm-panel-border)',
