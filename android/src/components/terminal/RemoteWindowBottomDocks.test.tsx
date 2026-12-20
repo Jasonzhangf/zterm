@@ -1192,4 +1192,27 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(input.value).toBe('');
     view.unmount();
   });
+
+  it('renders quick quality (省流/原画) and network route (自动/中继) pills in the bottom center gap', () => {
+    const onBitrateTierChange = vi.fn();
+    const onVideoRouteModeChange = vi.fn();
+    const props = createProps({
+      bitrateTier: 'good',
+      onBitrateTierChange,
+      videoRouteMode: 'auto',
+      onVideoRouteModeChange,
+    });
+    const view = render(<RemoteWindowBottomDocks {...props} />);
+    expect(screen.getByTestId('remote-window-bottom-quick-modes')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('remote-window-quick-quality-smooth'));
+    expect(onBitrateTierChange).toHaveBeenCalledWith('smooth');
+
+    fireEvent.click(screen.getByTestId('remote-window-quick-quality-ultra'));
+    expect(onBitrateTierChange).toHaveBeenCalledWith('ultra-good');
+
+    fireEvent.click(screen.getByTestId('remote-window-quick-route-toggle'));
+    expect(onVideoRouteModeChange).toHaveBeenCalledWith('relay');
+    view.unmount();
+  });
 });
