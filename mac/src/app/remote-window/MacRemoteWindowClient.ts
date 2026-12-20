@@ -900,6 +900,32 @@ export class MacRemoteWindowClient {
       this.setSnapshot({ phase: 'error', error: '终端连接未就绪，请先连接主机' });
     }
   }
+  launchRemoteApp(options: { kind: 'app' | 'browser'; appName?: string; appBundleId?: string; newWindow?: boolean }): boolean {
+    const requestId = `mac-rw-launch-${Date.now()}`;
+    return this.transport.sendRawJson({
+      type: 'remote-window-launch-request',
+      payload: {
+        requestId,
+        sessionId: this.snapshot.streamId || '',
+        kind: options.kind,
+        ...(options.appName ? { appName: options.appName } : {}),
+        ...(options.appBundleId ? { appBundleId: options.appBundleId } : {}),
+        ...(options.newWindow !== undefined ? { newWindow: options.newWindow } : {}),
+      },
+    });
+  }
+  closeRemoteTarget(targetId: string): boolean {
+    const requestId = `mac-rw-close-${Date.now()}`;
+    return this.transport.sendRawJson({
+      type: 'remote-window-close-request',
+      payload: {
+        requestId,
+        sessionId: this.snapshot.streamId || '',
+        streamId: this.snapshot.streamId || '',
+        targetId,
+      },
+    });
+  }
   startStream(
     target: RemoteWindowStreamTargetManifest,
     surfaceSize: { width: number; height: number },
@@ -1979,6 +2005,22 @@ export class MacRemoteWindowClient {
             feedback: message || '解锁失败，请检查密码',
           },
         });
+      },
+    },
+    {
+      on: 'remote-window-launch-result',
+      handle: (typed) => {
+        if (typed.payload?.status === 'launched') {
+          this.requestTargets();
+        }
+      },
+    },
+    {
+      on: 'remote-window-close-result',
+      handle: (typed) => {
+        if (typed.payload?.status === 'closed') {
+          this.requestTargets();
+        }
       },
     },
     {

@@ -1,8 +1,16 @@
 import { useState } from 'react';
 import {
+  createDefaultRemoteAppLaunchShortcuts,
   formatRemoteWindowAppName,
   l0TableDecide,
+  normalizeRemoteAppLaunchShortcuts,
+  projectTopRemoteAppLaunchShortcuts,
+  recordRemoteAppLaunchUse,
+  REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY,
+  removeRemoteAppLaunchShortcut,
   sessionSemanticOwnersMatch,
+  upsertRemoteAppLaunchShortcut,
+  type RemoteAppLaunchShortcut,
 } from '@zterm/shared';
 import { TRAVERSAL_ROUTE_DIAGNOSTIC_LABEL_TABLE } from '@zterm/shared/connection/traversal/route-diagnostics';
 import { AmbientButton } from '../components/ambient';
@@ -240,6 +248,41 @@ export function ConnectionsWorkspacePickerSection({
   onEditConnection,
 }: ConnectionsWorkspacePickerSectionProps) {
   const [launchAppName, setLaunchAppName] = useState('');
+  const [launchShortcutKey, setLaunchShortcutKey] = useState('');
+  const [showAllLaunchShortcuts, setShowAllLaunchShortcuts] = useState(false);
+  const [appLaunchShortcuts, setAppLaunchShortcuts] = useState<RemoteAppLaunchShortcut[]>(() => {
+    try {
+      const raw = typeof window !== 'undefined'
+        ? window.localStorage?.getItem(REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY)
+        : null;
+      return raw ? normalizeRemoteAppLaunchShortcuts(JSON.parse(raw)) : createDefaultRemoteAppLaunchShortcuts();
+    } catch {
+      return createDefaultRemoteAppLaunchShortcuts();
+    }
+  });
+  const persistAppLaunchShortcuts = (next: RemoteAppLaunchShortcut[]) => {
+    setAppLaunchShortcuts(next);
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage?.setItem(REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY, JSON.stringify(next));
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+  const triggerLaunchApp = (appName: string) => {
+    const trimmed = appName.trim();
+    if (!trimmed || launchingTargetBusy || !onLaunchWorkspacePickerTarget) return;
+    persistAppLaunchShortcuts(recordRemoteAppLaunchUse(appLaunchShortcuts, trimmed));
+    onLaunchWorkspacePickerTarget({ kind: 'app', appName: trimmed });
+  };
+  const { top: topAppLaunchShortcuts, rest: restAppLaunchShortcuts } = projectTopRemoteAppLaunchShortcuts(
+    appLaunchShortcuts,
+    3,
+  );
+  const visibleAppLaunchShortcuts = showAllLaunchShortcuts
+    ? [...topAppLaunchShortcuts, ...restAppLaunchShortcuts]
+    : topAppLaunchShortcuts;
   return (
     <main
       data-testid="connections-home"
@@ -627,45 +670,157 @@ export function ConnectionsWorkspacePickerSection({
                       </AmbientButton>
                     ) : null}
                     {onLaunchWorkspacePickerTarget && workspacePickerKind === 'stream' ? (
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <input
-                          type="text"
-                          value={launchAppName}
-                          data-testid="workspace-picker-launch-app-input"
-                          placeholder="输入应用名称（如 Safari、Antigravity）"
-                          onChange={(event) => setLaunchAppName(event.currentTarget.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter' && launchAppName.trim() && !launchingTargetBusy) {
-                              onLaunchWorkspacePickerTarget({ kind: 'app', appName: launchAppName.trim() });
-                              setLaunchAppName('');
-                            }
-                          }}
-                          style={{
-                            flex: 1,
-                            minWidth: 0,
-                            minHeight: 38,
-                            padding: '0 10px',
-                            borderRadius: 10,
-                            border: '1px solid var(--zterm-panel-border)',
-                            background: 'var(--zterm-panel-surface)',
-                            color: 'var(--zterm-panel-text)',
-                            fontSize: 13,
-                          }}
-                        />
-                        <AmbientButton
-                          type="button"
-                          data-testid="workspace-picker-launch-app"
-                          disabled={launchingTargetBusy || !launchAppName.trim()}
-                          onClick={() => {
-                            const name = launchAppName.trim();
-                            if (!name) return;
-                            onLaunchWorkspacePickerTarget({ kind: 'app', appName: name });
-                            setLaunchAppName('');
-                          }}
-                          style={{ ...homeAction, flexShrink: 0, minHeight: 38 }}
+                      <div data-testid="workspace-picker-launch-section" style={{ display: 'grid', gap: 8 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--zterm-panel-muted)' }}>
+                            新开应用（按频率 Top 3）
+                          </span>
+                          {restAppLaunchShortcuts.length > 0 ? (
+                            <button
+                              type="button"
+                              data-testid="workspace-picker-launch-shortcuts-toggle"
+                              onClick={() => setShowAllLaunchShortcuts((prev) => !prev)}
+                              style={{
+                                border: '1px solid var(--zterm-panel-border)',
+                                borderRadius: 8,
+                                background: 'transparent',
+                                color: 'var(--zterm-panel-text)',
+                                fontSize: 11,
+                                padding: '2px 8px',
+                              }}
+                            >
+                              {showAllLaunchShortcuts ? '收起' : `更多 (${restAppLaunchShortcuts.length})`}
+                            </button>
+                          ) : null}
+                        </div>
+                        <div
+                          data-testid="workspace-picker-launch-shortcuts"
+                          style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}
                         >
-                          {launchingTargetBusy ? '启动中…' : '＋ 打开应用'}
-                        </AmbientButton>
+                          {visibleAppLaunchShortcuts.map((shortcut) => (
+                            <div
+                              key={shortcut.id}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}
+                            >
+                              <AmbientButton
+                                type="button"
+                                data-testid={`workspace-picker-launch-shortcut-${shortcut.id}`}
+                                disabled={launchingTargetBusy}
+                                onClick={() => triggerLaunchApp(shortcut.appName)}
+                                style={{
+                                  ...homeAction,
+                                  minHeight: 32,
+                                  padding: '4px 10px',
+                                  fontSize: 12,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 5,
+                                }}
+                              >
+                                <span>＋ {shortcut.label}</span>
+                                {shortcut.shortcutKey ? (
+                                  <span style={{ fontSize: 10, opacity: 0.75 }}>{shortcut.shortcutKey}</span>
+                                ) : null}
+                              </AmbientButton>
+                              {!shortcut.builtIn ? (
+                                <button
+                                  type="button"
+                                  aria-label={`删除快捷应用 ${shortcut.label}`}
+                                  onClick={() => persistAppLaunchShortcuts(
+                                    removeRemoteAppLaunchShortcut(appLaunchShortcuts, shortcut.id),
+                                  )}
+                                  style={{
+                                    border: 'none',
+                                    background: 'transparent',
+                                    color: 'var(--zterm-panel-muted)',
+                                    fontSize: 12,
+                                    padding: '2px 4px',
+                                  }}
+                                >
+                                  ×
+                                </button>
+                              ) : null}
+                            </div>
+                          ))}
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <input
+                            type="text"
+                            value={launchAppName}
+                            data-testid="workspace-picker-launch-app-input"
+                            placeholder="输入应用名称（如 Safari、Antigravity）"
+                            onChange={(event) => setLaunchAppName(event.currentTarget.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' && launchAppName.trim() && !launchingTargetBusy) {
+                                triggerLaunchApp(launchAppName);
+                                setLaunchAppName('');
+                              }
+                            }}
+                            style={{
+                              flex: '1 1 160px',
+                              minWidth: 0,
+                              minHeight: 38,
+                              padding: '0 10px',
+                              borderRadius: 10,
+                              border: '1px solid var(--zterm-panel-border)',
+                              background: 'var(--zterm-panel-surface)',
+                              color: 'var(--zterm-panel-text)',
+                              fontSize: 13,
+                            }}
+                          />
+                          <input
+                            type="text"
+                            value={launchShortcutKey}
+                            data-testid="workspace-picker-launch-shortcut-key-input"
+                            placeholder="快捷键(可选)"
+                            onChange={(event) => setLaunchShortcutKey(event.currentTarget.value)}
+                            style={{
+                              width: 88,
+                              minHeight: 38,
+                              padding: '0 8px',
+                              borderRadius: 10,
+                              border: '1px solid var(--zterm-panel-border)',
+                              background: 'var(--zterm-panel-surface)',
+                              color: 'var(--zterm-panel-text)',
+                              fontSize: 12,
+                            }}
+                          />
+                          <AmbientButton
+                            type="button"
+                            data-testid="workspace-picker-launch-app"
+                            disabled={launchingTargetBusy || !launchAppName.trim()}
+                            onClick={() => {
+                              const name = launchAppName.trim();
+                              if (!name) return;
+                              triggerLaunchApp(name);
+                              setLaunchAppName('');
+                            }}
+                            style={{ ...homeAction, flexShrink: 0, minHeight: 38 }}
+                          >
+                            {launchingTargetBusy ? '启动中…' : '＋ 打开应用'}
+                          </AmbientButton>
+                          <AmbientButton
+                            type="button"
+                            data-testid="workspace-picker-save-launch-shortcut"
+                            disabled={!launchAppName.trim()}
+                            onClick={() => {
+                              const name = launchAppName.trim();
+                              if (!name) return;
+                              persistAppLaunchShortcuts(
+                                upsertRemoteAppLaunchShortcut(appLaunchShortcuts, {
+                                  appName: name,
+                                  label: name,
+                                  shortcutKey: launchShortcutKey,
+                                }),
+                              );
+                              setLaunchAppName('');
+                              setLaunchShortcutKey('');
+                            }}
+                            style={{ ...homeAction, flexShrink: 0, minHeight: 38 }}
+                          >
+                            + 快捷键
+                          </AmbientButton>
+                        </div>
                       </div>
                     ) : null}
                     <div

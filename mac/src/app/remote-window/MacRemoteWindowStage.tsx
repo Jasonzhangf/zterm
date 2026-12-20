@@ -3,6 +3,7 @@ import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
 import {
   applyWorkspaceUiShellEvent,
   buildRemoteWindowPreviewSlots,
+  createDefaultRemoteAppLaunchShortcuts,
   createStorageSchemaTable,
   decideRow,
   extractCanonicalAppName,
@@ -12,10 +13,16 @@ import {
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
   NETWORK_ROUTE_CONSTANTS,
+  normalizeRemoteAppLaunchShortcuts,
   normalizeSyncedRemoteWindowShortcuts,
+  projectTopRemoteAppLaunchShortcuts,
   readRemoteWindowKeyboardMode,
   readSavedVirtualDisplayDimensions,
+  recordRemoteAppLaunchUse,
+  REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY,
+  removeRemoteAppLaunchShortcut,
   resolveRemoteTiledViewerCropRect,
+  upsertRemoteAppLaunchShortcut,
   validateVirtualDisplayDimensions,
   VIRTUAL_DISPLAY_SIZE_BOUNDS,
   writeAutoRemoteAudioEnabled,
@@ -24,6 +31,7 @@ import {
   writeSavedVirtualDisplayDimensions,
   type BridgeSettings,
   type EditableHost,
+  type RemoteAppLaunchShortcut,
   type RemoteWindowActiveEncoderGroup,
   type RemoteWindowDisplayMode,
   type RemoteWindowKeyboardMode,
@@ -403,6 +411,42 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     };
   }, [open, transport]);
   const [stageFocused, setStageFocused] = useState(false);
+  const [macLaunchAppName, setMacLaunchAppName] = useState('');
+  const [macLaunchShortcutKey, setMacLaunchShortcutKey] = useState('');
+  const [macShowAllLaunchShortcuts, setMacShowAllLaunchShortcuts] = useState(false);
+  const [macAppLaunchShortcuts, setMacAppLaunchShortcuts] = useState<RemoteAppLaunchShortcut[]>(() => {
+    try {
+      const raw = typeof window !== 'undefined'
+        ? window.localStorage?.getItem(REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY)
+        : null;
+      return raw ? normalizeRemoteAppLaunchShortcuts(JSON.parse(raw)) : createDefaultRemoteAppLaunchShortcuts();
+    } catch {
+      return createDefaultRemoteAppLaunchShortcuts();
+    }
+  });
+  const persistMacAppLaunchShortcuts = (next: RemoteAppLaunchShortcut[]) => {
+    setMacAppLaunchShortcuts(next);
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage?.setItem(REMOTE_APP_LAUNCH_SHORTCUTS_STORAGE_KEY, JSON.stringify(next));
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+  const triggerMacLaunchApp = (appName: string) => {
+    const trimmed = appName.trim();
+    if (!trimmed) return;
+    persistMacAppLaunchShortcuts(recordRemoteAppLaunchUse(macAppLaunchShortcuts, trimmed));
+    clientRef.current?.launchRemoteApp({ kind: 'app', appName: trimmed });
+  };
+  const { top: macTopLaunchShortcuts, rest: macRestLaunchShortcuts } = projectTopRemoteAppLaunchShortcuts(
+    macAppLaunchShortcuts,
+    3,
+  );
+  const macVisibleLaunchShortcuts = macShowAllLaunchShortcuts
+    ? [...macTopLaunchShortcuts, ...macRestLaunchShortcuts]
+    : macTopLaunchShortcuts;
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [displayMode, setDisplayMode] = useState<RemoteWindowDisplayMode>('fit');
   const [appScaleMode, setAppScaleMode] = useState<'actual' | 'fit'>(() =>
@@ -2309,9 +2353,177 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                     >
                       全屏 Tab
                     </button>
+                    <button
+                      type="button"
+                      className="mac-secondary-button"
+                      data-testid={`mac-stream-close-app-${t.streamTargetId}`}
+                      aria-label={`关闭 ${label}`}
+                      title="关闭远端应用"
+                      onClick={() => clientRef.current?.closeRemoteTarget(t.streamTargetId)}
+                      style={{
+                        fontSize: 11,
+                        padding: '2px 6px',
+                        borderRadius: 6,
+                        flexShrink: 0,
+                        color: 'var(--shell-panelMuted)',
+                      }}
+                    >
+                      ×
+                    </button>
                   </div>
                 );
               })}
+            <div
+              data-testid="mac-apps-menu-launch-section"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                padding: '6px 8px',
+                borderRadius: 8,
+                background: 'var(--shell-panelBg)',
+                border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--shell-panelMuted)' }}>
+                  新开应用（按频率 Top 3）
+                </span>
+                {macRestLaunchShortcuts.length > 0 ? (
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid="mac-apps-menu-launch-shortcuts-toggle"
+                    onClick={() => setMacShowAllLaunchShortcuts((prev) => !prev)}
+                    style={{ fontSize: 10, padding: '1px 6px', borderRadius: 6 }}
+                  >
+                    {macShowAllLaunchShortcuts ? '收起' : `更多 (${macRestLaunchShortcuts.length})`}
+                  </button>
+                ) : null}
+              </div>
+              <div data-testid="mac-apps-menu-launch-shortcuts" style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                {macVisibleLaunchShortcuts.map((shortcut) => (
+                  <div key={shortcut.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                    <button
+                      type="button"
+                      className="mac-secondary-button"
+                      data-testid={`mac-apps-menu-launch-shortcut-${shortcut.id}`}
+                      onClick={() => triggerMacLaunchApp(shortcut.appName)}
+                      style={{
+                        fontSize: 11,
+                        padding: '3px 8px',
+                        borderRadius: 6,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      <span>＋ {shortcut.label}</span>
+                      {shortcut.shortcutKey ? (
+                        <span style={{ fontSize: 9, opacity: 0.75 }}>{shortcut.shortcutKey}</span>
+                      ) : null}
+                    </button>
+                    {!shortcut.builtIn ? (
+                      <button
+                        type="button"
+                        aria-label={`删除快捷应用 ${shortcut.label}`}
+                        onClick={() => persistMacAppLaunchShortcuts(
+                          removeRemoteAppLaunchShortcut(macAppLaunchShortcuts, shortcut.id),
+                        )}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: 'var(--shell-panelMuted)',
+                          fontSize: 11,
+                          padding: '0 3px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        ×
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+              <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  type="text"
+                  value={macLaunchAppName}
+                  data-testid="mac-apps-menu-launch-input"
+                  placeholder="应用名（如 Safari）"
+                  onChange={(e) => setMacLaunchAppName(e.currentTarget.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && macLaunchAppName.trim()) {
+                      triggerMacLaunchApp(macLaunchAppName);
+                      setMacLaunchAppName('');
+                    }
+                  }}
+                  style={{
+                    flex: '1 1 110px',
+                    minWidth: 0,
+                    fontSize: 11,
+                    padding: '4px 6px',
+                    borderRadius: 6,
+                    background: 'var(--shell-surface)',
+                    color: 'var(--shell-text)',
+                    border: '1px solid var(--shell-border)',
+                  }}
+                />
+                <input
+                  type="text"
+                  value={macLaunchShortcutKey}
+                  data-testid="mac-apps-menu-launch-shortcut-key-input"
+                  placeholder="快捷键"
+                  onChange={(e) => setMacLaunchShortcutKey(e.currentTarget.value)}
+                  style={{
+                    width: 60,
+                    fontSize: 11,
+                    padding: '4px 6px',
+                    borderRadius: 6,
+                    background: 'var(--shell-surface)',
+                    color: 'var(--shell-text)',
+                    border: '1px solid var(--shell-border)',
+                  }}
+                />
+                <button
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid="mac-apps-menu-launch-submit"
+                  disabled={!macLaunchAppName.trim()}
+                  onClick={() => {
+                    const name = macLaunchAppName.trim();
+                    if (!name) return;
+                    triggerMacLaunchApp(name);
+                    setMacLaunchAppName('');
+                  }}
+                  style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6 }}
+                >
+                  ＋ 打开
+                </button>
+                <button
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid="mac-apps-menu-save-shortcut"
+                  disabled={!macLaunchAppName.trim()}
+                  onClick={() => {
+                    const name = macLaunchAppName.trim();
+                    if (!name) return;
+                    persistMacAppLaunchShortcuts(
+                      upsertRemoteAppLaunchShortcut(macAppLaunchShortcuts, {
+                        appName: name,
+                        label: name,
+                        shortcutKey: macLaunchShortcutKey,
+                      }),
+                    );
+                    setMacLaunchAppName('');
+                    setMacLaunchShortcutKey('');
+                  }}
+                  style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6 }}
+                >
+                  + 快捷键
+                </button>
+              </div>
+            </div>
           </div>
           {(() => {
             const activeIds = appModeState.draftAppIds;
