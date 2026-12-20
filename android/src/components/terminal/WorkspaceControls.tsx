@@ -1,5 +1,5 @@
 import {
-  createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState,
+  createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ComponentPropsWithRef, type Dispatch, type ReactNode, type SetStateAction,
 } from 'react';
 import { decideRow } from '@zterm/shared';
@@ -22,7 +22,18 @@ type Register<T> = Dispatch<SetStateAction<T | null>>;
 const ToolbarRegistration = createContext<Register<Toolbar> | null>(null);
 const DockRegistration = createContext<Register<Dock> | null>(null);
 export const WorkspaceDeckHost = createContext<HTMLDivElement | null>(null);
-const Controls = createContext<{ toolbar: Toolbar | null; dock: Dock | null; setHost: Register<HTMLDivElement>; onLayout: () => void } | null>(null);
+type ControlsSnapshot = {
+  toolbar: Toolbar | null;
+  dock: Dock | null;
+  version: number;
+};
+type ControlsStore = {
+  getSnapshot: () => ControlsSnapshot;
+  subscribe: (listener: () => void) => () => void;
+  setHost: Register<HTMLDivElement>;
+  onLayout: () => void;
+};
+const Controls = createContext<ControlsStore | null>(null);
 const StreamSettingsBridge = createContext<{
   hasStreamToolbar: boolean;
   moreOpen: boolean;
@@ -39,18 +50,69 @@ const Navigation = createContext<{
 export function WorkspaceControlsProvider({ children, onLayout, blocked }: {
   children: ReactNode; onLayout: () => void; blocked: boolean;
 }) {
-  const [toolbar, setToolbar] = useState<Toolbar | null>(null);
-  const [dock, setDock] = useState<Dock | null>(null);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [corner, setCorner] = useState<RemoteWindowCorner | null>(null);
   const selectedWindow = useRef<{ session: string; restore: () => void } | null>(null);
   const toolbarRef = useRef<Toolbar | null>(null);
-  toolbarRef.current = toolbar;
-  const hasStreamToolbar = Boolean(toolbar);
-  const moreOpen = Boolean(toolbar?.moreOpen);
-  const orientationLandscape = toolbar?.displayOrientation === 'landscape'
-    || (toolbar?.displayOrientation !== 'portrait' && typeof window !== 'undefined' && window.innerWidth > window.innerHeight);
-  const hasOrientationToggle = Boolean(toolbar?.onToggleOrientation);
+  const dockRef = useRef<Dock | null>(null);
+  const snapshotRef = useRef<ControlsSnapshot>({ toolbar: null, dock: null, version: 0 });
+  const listenersRef = useRef(new Set<() => void>());
+  const [toolbarMeta, setToolbarMeta] = useState<{
+    hasStreamToolbar: boolean;
+    moreOpen: boolean;
+    displayOrientation: Toolbar['displayOrientation'];
+    hasOrientationToggle: boolean;
+  }>({
+    hasStreamToolbar: false,
+    moreOpen: false,
+    displayOrientation: undefined,
+    hasOrientationToggle: false,
+  });
+
+  const emitStoreChange = useCallback(() => {
+    snapshotRef.current = {
+      toolbar: toolbarRef.current,
+      dock: dockRef.current,
+      version: snapshotRef.current.version + 1,
+    };
+    for (const listener of listenersRef.current) {
+      listener();
+    }
+  }, []);
+
+  const setToolbar = useCallback<Register<Toolbar>>((update) => {
+    const next = typeof update === 'function' ? update(toolbarRef.current) : update;
+    if (Object.is(next, toolbarRef.current)) return;
+    toolbarRef.current = next;
+    emitStoreChange();
+    const nextMeta = {
+      hasStreamToolbar: Boolean(next),
+      moreOpen: Boolean(next?.moreOpen),
+      displayOrientation: next?.displayOrientation,
+      hasOrientationToggle: Boolean(next?.onToggleOrientation),
+    };
+    setToolbarMeta((prev) =>
+      prev.hasStreamToolbar === nextMeta.hasStreamToolbar
+      && prev.moreOpen === nextMeta.moreOpen
+      && prev.displayOrientation === nextMeta.displayOrientation
+      && prev.hasOrientationToggle === nextMeta.hasOrientationToggle
+        ? prev
+        : nextMeta,
+    );
+  }, [emitStoreChange]);
+
+  const setDock = useCallback<Register<Dock>>((update) => {
+    const next = typeof update === 'function' ? update(dockRef.current) : update;
+    if (Object.is(next, dockRef.current)) return;
+    dockRef.current = next;
+    emitStoreChange();
+  }, [emitStoreChange]);
+
+  const hasStreamToolbar = toolbarMeta.hasStreamToolbar;
+  const moreOpen = toolbarMeta.moreOpen;
+  const orientationLandscape = toolbarMeta.displayOrientation === 'landscape'
+    || (toolbarMeta.displayOrientation !== 'portrait' && typeof window !== 'undefined' && window.innerWidth > window.innerHeight);
+  const hasOrientationToggle = toolbarMeta.hasOrientationToggle;
   const onToggleMore = useCallback(() => {
     toolbarRef.current?.onToggleMore?.();
   }, []);
@@ -68,13 +130,23 @@ export function WorkspaceControlsProvider({ children, onLayout, blocked }: {
     [hasOrientationToggle, hasStreamToolbar, moreOpen, onToggleMore, onToggleOrientation, orientationLandscape],
   );
   const navigation = useMemo(() => ({ corner: [corner, setCorner] as [typeof corner, typeof setCorner], blocked, selectedWindow }), [corner, blocked]);
-  const controlsValue = useMemo(() => ({ toolbar, dock, setHost, onLayout }), [toolbar, dock, onLayout]);
+  const controlsStore = useMemo<ControlsStore>(() => ({
+    getSnapshot: () => snapshotRef.current,
+    subscribe: (listener: () => void) => {
+      listenersRef.current.add(listener);
+      return () => {
+        listenersRef.current.delete(listener);
+      };
+    },
+    setHost,
+    onLayout,
+  }), [onLayout]);
   return <Navigation.Provider value={navigation}>
     <ToolbarRegistration.Provider value={setToolbar}>
       <DockRegistration.Provider value={setDock}>
         <WorkspaceDeckHost.Provider value={host}>
           <StreamSettingsBridge.Provider value={streamSettingsBridge}>
-            <Controls.Provider value={controlsValue}>{children}</Controls.Provider>
+            <Controls.Provider value={controlsStore}>{children}</Controls.Provider>
           </StreamSettingsBridge.Provider>
         </WorkspaceDeckHost.Provider>
       </DockRegistration.Provider>
@@ -305,13 +377,24 @@ export function decideWorkspaceBack(editing: boolean, corner: boolean) {
     && (row.corner === null || row.corner === corner)).action;
 }
 
+const EMPTY_CONTROLS_SNAPSHOT: ControlsSnapshot = { toolbar: null, dock: null, version: 0 };
+
 export function WorkspaceControls() {
   const controls = useContext(Controls);
+  const subscribe = useCallback(
+    (listener: () => void) => (controls ? controls.subscribe(listener) : () => {}),
+    [controls],
+  );
+  const getSnapshot = useCallback(
+    () => (controls ? controls.getSnapshot() : EMPTY_CONTROLS_SNAPSHOT),
+    [controls],
+  );
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const navigation = useWorkspaceNavigation();
   const blocked = navigation?.blocked;
   const root = useRef<HTMLDivElement>(null);
   const setHost = controls?.setHost;
-  const hasToolbar = Boolean(controls?.toolbar);
+  const hasToolbar = Boolean(snapshot.toolbar);
   const host = useContext(WorkspaceDeckHost);
   useLayoutEffect(() => {
     const layer = root.current;
@@ -336,7 +419,8 @@ export function WorkspaceControls() {
     };
   }, [blocked, controls?.onLayout, setHost, hasToolbar]);
   if (!controls) return null;
-  const { toolbar, dock, onLayout } = controls;
+  const { toolbar, dock } = snapshot;
+  const { onLayout } = controls;
   return <div ref={root} data-workspace-controls="" hidden={blocked} inert={blocked}>
     {toolbar && <RemoteWindowLockedToolbar {...toolbar} inWorkspaceHeader={Boolean(host)}
       onToggleCorner={corner => corner === 'layout' ? onLayout() : toolbar.onToggleCorner?.(corner)} />}
