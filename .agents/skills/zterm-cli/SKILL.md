@@ -35,8 +35,8 @@ description: 使用本地已登录的 zterm CLI 非交互式执行远端命令�
   ```sh
   zterm login
   ```
-  - Relay 地址与账号凭据见 `~/Documents/server/docs/ACCESS_INVENTORY.md`（配置持久化在 `~/.zterm/config.json`）。
-  - 若已有 `~/.zterm/config.json` 中的一次性密码字段，可用 `zterm login --from-config`。
+  - Relay 地址与账号凭据见 `~/Documents/server/docs/ACCESS_INVENTORY.md`（CLI 登录态持久化在 `~/.zterm/config.json` 的 `zterm.cli.auth`，与仅存本机 `/v1/*` 凭据的 `~/.zterm/daemon-runtime.json` 相互独立）。
+  - 若已有 `~/.zterm/config.json` 中的一次性密码字段，可用 `zterm login --from-config` 自动补齐 `zterm.cli.auth`。
 - **查看机器、IP、能力与槽位绑定**：
   ```sh
   zterm list        # 等价于 zterm slot list
@@ -84,7 +84,8 @@ zterm exec --device jason-hw-desktop -- "Get-Service ZTermDaemon"
 - **超时设置与阻塞处理**：
   - `zterm exec` **默认超时为 `30000ms`（30s）**，超时返回退出码 `124` 并自动向远端发送 `Ctrl-C`（`\x03`）中断信号，避免单次超时把共用 `main` 会话锁死。
   - 预计超过 30s 的命令（如安装、构建、下载、重启服务）**必须**主动设置 `--timeout`（支持纯毫秒如 `--timeout 120000`，或带单位如 `--timeout 2m`、`--timeout 90s`）。
-  - 若某台机器的 `main` 已被历史/外部前台进程卡死，或出现 `通道未就绪/无初始快照`、`main` 反复超时：**不要继续对 `main` 重试**，应新建临时会话执行（默认 30m 闲置自动回收，或 `zterm session delete` 立即删除）。
+  - 若某台机器的 `main` 已被历史/外部前台进程卡死，或出现 `通道未就绪/无初始快照`、`main` 反复超时：**不要继续对 `main` 重试**，应传入 `--session <独立会话名>` 执行（默认 30m 闲置自动回收，或 `zterm session delete` 立即删除）。
+  - `zterm exec` 通过终端镜像（`mirror-fixed`）回读输出，超宽单行会被远端 pane 列宽折行；超过 2000 行的超大输出或结构化数据建议先重定向到远端文件再分段读取，或改用 `zterm cp` 拉取。
 - **跨区直连抖动兜底**：若本机直连某节点（如 DERP 抖动）失败，可通过 `coder2` 或 `hk-vps` 的 `zterm exec` 跳板访问。
 - **默认 Ephemeral 生命周期（30 分钟闲置自动关闭，除非显式声明 `--ttl 0` 不关）**：
   1. **默认半小时闲置自动回收**：所有新开出的远端 shell / session（含 `zterm session create` 与 `zterm exec` 自动创建的 `main`）**默认都是 ephemeral（临时会话）**，闲置超过 **30 分钟** 会由 daemon 自动关闭回收资源。

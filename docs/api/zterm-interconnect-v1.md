@@ -128,8 +128,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: applicatio
 # 8. Ack, consume, and query status
 curl -fsS -X POST -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/ack"
 curl -fsS -X POST -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/consume"
-<<<<<<< HEAD
-curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/status"
+curl -fsS -X GET -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/status"
 
 # 9. File Hub public API (send, list, download with Range, pull, delete)
 curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/file-hub/config"
@@ -151,17 +150,14 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: applicatio
   -d '{"outDir":"~/Downloads/zterm","verifySha256":true}' \
   "$BASE_URL/v1/file-hub/items/<itemId>/pull"
 curl -fsS -X DELETE -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/file-hub/items/<itemId>"
-=======
-curl -fsS -X GET -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/status"
 
-# 9. Discover capabilities, execute command, publish to File Hub, and query clipboard/phrases
+# 10. Discover capabilities, execute command, publish to File Hub, and query clipboard/phrases
 curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/capabilities"
 curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"command":"uname -a","timeoutMs":5000}' "$BASE_URL/v1/terminal/exec"
 curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/hub/items"
 curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/clipboard?scope=local&filter=text-only"
 curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/phrases"
->>>>>>> e7c8ad424 (feat(daemon-lite): expose terminal, file-hub, clipboard, phrases, and capabilities as /v1 public APIs)
 ```
 
 ## 6. File Hub SSE Events

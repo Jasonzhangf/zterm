@@ -845,6 +845,58 @@ function unavailableCommandResult(
   };
 }
 
+async function probeLocalDaemonRuntime(
+  ztermHome: string,
+  signal?: AbortSignal,
+): Promise<DaemonCommandResult | undefined> {
+  const runtimePath = join(ztermHome, 'daemon-runtime.json');
+  const runtime = readJson<Record<string, unknown>>(runtimePath);
+  if (!runtime) return undefined;
+  const baseUrl = typeof runtime.baseUrl === 'string' ? runtime.baseUrl.trim() : '';
+  const localToken = typeof runtime.localToken === 'string' ? runtime.localToken.trim() : '';
+  if (!baseUrl || !localToken) return undefined;
+
+  const timeoutSignal = AbortSignal.timeout(1500);
+  const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+  try {
+    const response = await fetch(`${baseUrl.replace(/\/+$/, '')}/v1/capabilities`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${localToken}` },
+      signal: requestSignal,
+    });
+    if (!response.ok) return undefined;
+    const payload = (await response.json().catch(() => undefined)) as
+      | { capabilities?: unknown }
+      | undefined;
+    return {
+      command: runtimePath,
+      args: ['status'],
+      exitCode: 0,
+      signal: null,
+      stdout: `${JSON.stringify(
+        {
+          status: 'running',
+          source: 'daemon-runtime.json',
+          deviceId: runtime.deviceId ?? null,
+          daemonHostId: runtime.daemonHostId ?? null,
+          pid: runtime.pid ?? null,
+          baseUrl,
+          wsUrl: runtime.wsUrl ?? null,
+          protocolVersion: runtime.protocolVersion ?? null,
+          capabilities: payload?.capabilities ?? runtime.capabilities ?? [],
+          updatedAt: runtime.updatedAt ?? null,
+        },
+        null,
+        2,
+      )}\n`,
+      stderr: '',
+      state: 'observed',
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 async function runReadOnlyDaemonCommand(
   subcommand: 'status' | 'config',
   options: DaemonCommandOptions,
@@ -906,6 +958,12 @@ async function runReadOnlyDaemonCommand(
     },
   );
   if (entryPreflight.errorCode === 'daemon_entry_missing') {
+    if (subcommand === 'status') {
+      const runtimeStatus = await probeLocalDaemonRuntime(ztermHome, options.signal);
+      if (runtimeStatus) {
+        return runtimeStatus;
+      }
+    }
     return unavailableCommandResult(
       entryPath,
       [subcommand],

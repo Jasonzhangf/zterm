@@ -51,24 +51,27 @@ export function detectExecShell(displayName: string, platform?: string): ExecShe
   return platform === 'win32' || platform === 'windows' ? 'powershell' : 'posix';
 }
 
+const EXEC_SHELL_WRAP_POLICY_TABLE: Readonly<
+  Record<ExecShellKind, (encodedBase64: string, markerId: string) => string>
+> = {
+  posix: (encodedBase64, markerId) =>
+    `printf '\\n__ZT_%s_S__\\n' '${markerId}'; `
+    + `eval "$(printf '%s' '${encodedBase64}' | base64 -d)"; `
+    + `printf '\\n__ZT_%s_E:%d__\\n' '${markerId}' $?\r`,
+  powershell: (encodedBase64, markerId) =>
+    `Write-Output ("__ZT_" + "${markerId}" + "_S__"); `
+    + `. ([scriptblock]::Create([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedBase64}')))); `
+    + `$ec = if ($?) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }; `
+    + `Write-Output ("__ZT_" + "${markerId}" + "_E:" + $ec + "__")\r`,
+};
+
 export function wrapExecCommand(
   command: string,
   markerId: string,
   shell: ExecShellKind,
 ): string {
-  if (shell === 'powershell') {
-    return (
-      `Write-Output ("__ZT_" + "${markerId}" + "_S__"); `
-      + `${command}; `
-      + `$ec = if ($?) { 0 } elseif ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }; `
-      + `Write-Output ("__ZT_" + "${markerId}" + "_E:" + $ec + "__")\r`
-    );
-  }
-  return (
-    `printf '\\n__ZT_%s_S__\\n' '${markerId}'; `
-    + `${command}; `
-    + `printf '\\n__ZT_%s_E:%d__\\n' '${markerId}' $?\r`
-  );
+  const encodedBase64 = Buffer.from(command, 'utf8').toString('base64');
+  return EXEC_SHELL_WRAP_POLICY_TABLE[shell](encodedBase64, markerId);
 }
 
 export function extractMarkedOutput(
@@ -110,18 +113,24 @@ export function extractMarkedOutput(
   return { matched: true, exitCode, output: text };
 }
 
-function snapshotBodyLines(body: MirrorBodySnapshot): string[] {
-  const result: string[] = [];
+function recordBodyLines(body: MirrorBodySnapshot, capturedLines: Map<number, string>): void {
   for (let index = body.startIndex; index < body.endIndex; index += 1) {
     const cells = body.lines.get(index);
     if (!cells) {
-      result.push('');
+      if (!capturedLines.has(index)) {
+        capturedLines.set(index, '');
+      }
       continue;
     }
     const text = cells.map((cell) => String.fromCodePoint(cell.char || 0x20)).join('').trimEnd();
-    result.push(text);
+    capturedLines.set(index, text);
   }
-  return result;
+}
+
+function orderedCapturedLines(capturedLines: ReadonlyMap<number, string>): string[] {
+  if (capturedLines.size === 0) return [];
+  const indices = [...capturedLines.keys()].sort((a, b) => a - b);
+  return indices.map((index) => capturedLines.get(index) ?? '');
 }
 
 export async function runExecSession(
@@ -135,12 +144,15 @@ export async function runExecSession(
   let openedChannelId: string | null = null;
   let channelClosed = false;
   let commandDispatched = false;
+  let startMarkerSeen = false;
   let finishing = false;
   let settled = false;
   let reliableQueue: ReliableInputQueue | null = null;
   let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let unsubscribe: (() => void) | null = null;
   const openAbort = new AbortController();
+  const capturedLines = new Map<number, string>();
+  const startMarker = `__ZT_${markerId}_S__`;
 
   let resolveDone!: (result: ExecSessionResult) => void;
   const donePromise = new Promise<ExecSessionResult>((resolve) => {
@@ -181,7 +193,11 @@ export async function runExecSession(
         mode: 'follow',
       });
 
-      const textLines = snapshotBodyLines(snap.body);
+      recordBodyLines(snap.body, capturedLines);
+      const textLines = orderedCapturedLines(capturedLines);
+      if (!startMarkerSeen && textLines.some((line) => line.includes(startMarker))) {
+        startMarkerSeen = true;
+      }
       const extracted = extractMarkedOutput(textLines, markerId);
       if (extracted.matched) {
         if (extracted.output) {
@@ -262,16 +278,24 @@ export async function runExecSession(
     if (openedChannelId) {
       const snap = mirror.snapshot(openedChannelId);
       if (snap && snap.body.endIndex > snap.body.startIndex) {
-        const lines = snapshotBodyLines(snap.body);
+        recordBodyLines(snap.body, capturedLines);
+      }
+      if (capturedLines.size > 0) {
+        const lines = orderedCapturedLines(capturedLines);
+        if (!startMarkerSeen && lines.some((line) => line.includes(startMarker))) {
+          startMarkerSeen = true;
+        }
         const partial = extractMarkedOutput(lines, markerId);
         if (!partial.matched && partial.partialOutput) {
           options.stdout.write(`${partial.partialOutput}\n`);
         }
       }
     }
-    const reason = commandDispatched
-      ? `zterm exec 超时（${timeoutMs}ms，已发送中断信号）。`
-      : `zterm exec 超时（${timeoutMs}ms，通道未就绪/无初始快照）。`;
+    const reason = !commandDispatched
+      ? `zterm exec 超时（${timeoutMs}ms，通道未就绪/无初始快照）。`
+      : startMarkerSeen
+        ? `zterm exec 超时（${timeoutMs}ms，已发送中断信号）。`
+        : `zterm exec 超时（${timeoutMs}ms，会话 "${options.binding.session.name}" 未响应命令起始标记，可能被前台进程占用；建议改用 --session <独立会话名> 执行，已发送中断信号）。`;
     void finish({
       exitCode: 124,
       message: reason,

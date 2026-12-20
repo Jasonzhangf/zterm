@@ -128,9 +128,9 @@ describe('zterm shell & enhanced exec blackbox CLI flow', () => {
 
     const baseOpts = {
       store,
-      accountClient: accountClient as unknown as Parameters<typeof runMain>[1]['accountClient'],
-      connectionFactory: (async () => mockConn) as unknown as Parameters<typeof runMain>[1]['connectionFactory'],
-      runExec: runExecMock as unknown as Parameters<typeof runMain>[1]['runExec'],
+      accountClient: accountClient as unknown as NonNullable<Parameters<typeof runMain>[1]>['accountClient'],
+      connectionFactory: (async () => mockConn) as unknown as NonNullable<Parameters<typeof runMain>[1]>['connectionFactory'],
+      runExec: runExecMock as unknown as NonNullable<Parameters<typeof runMain>[1]>['runExec'],
     };
 
     // 1. zterm shell init creates isolated session with cwd & ttl & outputs JSON

@@ -581,4 +581,51 @@ describe('daemon management package adapter', () => {
     expect(runnerSpy).not.toHaveBeenCalled();
     expect(existsSync(daemonGlobalEntryPath(prefix, process.platform))).toBe(false);
   });
+
+  it('reports running daemon status via daemon-runtime.json when global bin is absent', async () => {
+    const { createServer } = await import('node:http');
+    const homeDir = mkdtempSync(join(tmpdir(), 'zterm-daemon-home-'));
+    const prefix = mkdtempSync(join(tmpdir(), 'zterm-daemon-prefix-'));
+    mkdirSync(join(homeDir, '.zterm'), { recursive: true });
+
+    const server = createServer((req, res) => {
+      if (req.url === '/v1/capabilities' && req.headers.authorization === 'Bearer test-local-token') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ capabilities: ['terminal.exec', 'hub.items'] }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') {
+      server.close();
+      throw new Error('failed to bind test server');
+    }
+
+    try {
+      writeFileSync(
+        join(homeDir, '.zterm', 'daemon-runtime.json'),
+        JSON.stringify({
+          baseUrl: `http://127.0.0.1:${address.port}`,
+          localToken: 'test-local-token',
+          deviceId: 'dev-test-1',
+          daemonHostId: 'host-test-1',
+          pid: process.pid,
+          protocolVersion: 1,
+        }),
+      );
+
+      const statusResult = await getDaemonStatus({ homeDir, prefix });
+      expect(statusResult.state).toBe('observed');
+      expect(statusResult.exitCode).toBe(0);
+      expect(statusResult.stdout).toContain('"status": "running"');
+      expect(statusResult.stdout).toContain('"deviceId": "dev-test-1"');
+      expect(statusResult.stdout).toContain('"terminal.exec"');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
