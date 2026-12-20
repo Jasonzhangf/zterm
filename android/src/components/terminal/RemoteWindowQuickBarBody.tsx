@@ -194,10 +194,6 @@ export function RemoteWindowQuickBarBody({
     [singleShortcutItems],
   );
   const hasSixKeyCluster = Array.from(ARROW_KEY_IDS).some((id) => streamSixKeys.has(id));
-  const streamPhraseItems = useMemo(
-    () => singleShortcutItems.filter((a) => !(a.builtIn && a.keyInput)),
-    [singleShortcutItems],
-  );
   const streamTopComboItems = useMemo(() => {
     const sidebarIdx = comboShortcutItems.findIndex((a) => a.id === 'rw-preset-sidebar-toggle' || a.label.includes('边栏'));
     if (sidebarIdx <= 0) return comboShortcutItems;
@@ -671,7 +667,6 @@ export function RemoteWindowQuickBarBody({
               {streamTopComboItems.map((action) => renderShortcutBtn(action, GRID_CELL_BTN_STYLE))}
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-file" aria-label="文件" title="选择文件传输并粘贴路径" disabled={!fileTransferSupported} onClick={() => fileInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...GRID_CELL_BTN_STYLE }}>传文件</AmbientButton>
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-clipboard" aria-label="剪贴板" title="选择图片写入远程剪贴板（不自动粘贴）" disabled={!imagePasteSupported} onClick={() => clipboardImageInputRef.current?.click()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, ...GRID_CELL_BTN_STYLE }}>写剪贴板</AmbientButton>
-              {streamPhraseItems.map((action) => renderShortcutBtn(action, GRID_CELL_BTN_STYLE))}
               <AmbientButton variant="quickbar"
                 type="button"
                 data-testid="remote-window-quickbar-shortcut-edit"

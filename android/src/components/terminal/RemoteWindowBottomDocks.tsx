@@ -15,9 +15,8 @@ import {
   registerActiveRemoteWindowDropTarget,
   remoteWindowDirectDropChannel,
 } from '../../lib/harmony-drop-bridge';
+import { readStoredRemoteWindowShortcutActions } from '../../hooks/useRemoteWindowShortcutStorage';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
-import type { RemoteWindowBitrateTier } from '../../lib/remote-window-video-quality';
-import type { RemoteWindowVideoRouteMode } from './remote-window-network-route-policy';
 import type { SharedDragHandlers } from './draggable-bubble-shared';
 import { useStreamCornerDrag } from './useStreamCornerDrag';
 import type { RemoteWindowCorner } from './remote-window-overlay-constants';
@@ -171,10 +170,6 @@ export interface RemoteWindowBottomDocksProps {
       pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string; pasteShortcut: RemoteWindowPasteShortcut };
     },
   ) => Promise<void> | void;
-  bitrateTier?: RemoteWindowBitrateTier;
-  onBitrateTierChange?: (next: RemoteWindowBitrateTier) => void;
-  videoRouteMode?: RemoteWindowVideoRouteMode;
-  onVideoRouteModeChange?: (next: RemoteWindowVideoRouteMode) => void;
   onFileAttach?: (
     sessionId: string,
     file: File,
@@ -245,11 +240,10 @@ export function RemoteWindowBottomDocks({
   onImagePaste,
   onFileAttach,
   renderStreamQuickBar,
-  bitrateTier,
-  onBitrateTierChange,
-  videoRouteMode,
-  onVideoRouteModeChange,
 }: RemoteWindowBottomDocksProps) {
+  const quickPhraseActions = readStoredRemoteWindowShortcutActions().filter(
+    (action) => Boolean(action.sequence) && !action.keyInput,
+  );
   const [localInputExpanded, setLocalInputExpanded] = useState(false);
   const [transferHubOpen, setTransferHubOpen] = useState(false);
   const [stagedHubItems, setStagedHubItems] = useState<StagedTransferHubItem[]>([]);
@@ -1187,9 +1181,9 @@ export function RemoteWindowBottomDocks({
         <RemoteWindowIcon name="more" size={16} />
         <span>工具</span>
       </button> : null}
-      {!suppressCornerTriggers && !imeOpen && !landscapeFloating && openCorner == null && !showInputCard && (onBitrateTierChange || onVideoRouteModeChange) ? (
+      {!suppressCornerTriggers && !imeOpen && !landscapeFloating && openCorner == null && !showInputCard && quickPhraseActions.length > 0 && sendInput ? (
         <div
-          data-testid="remote-window-bottom-quick-modes"
+          data-testid="remote-window-bottom-quick-phrases"
           data-no-drag="true"
           style={{
             position: 'absolute',
@@ -1209,54 +1203,34 @@ export function RemoteWindowBottomDocks({
             overflowX: 'auto',
           }}
         >
-          {onBitrateTierChange ? (
-            <>
-              <button
-                type="button"
-                data-testid="remote-window-quick-quality-smooth"
-                aria-pressed={bitrateTier === 'smooth'}
-                onClick={() => onBitrateTierChange('smooth')}
-                style={{
-                  minHeight: 34,
-                  padding: '0 10px',
-                  borderRadius: 8,
-                  fontSize: 12,
-                  fontWeight: 650,
-                  whiteSpace: 'nowrap',
-                  border: bitrateTier === 'smooth' ? '1px solid transparent' : '1px solid var(--zterm-panel-border)',
-                  background: bitrateTier === 'smooth' ? 'var(--zterm-settings-accent)' : 'transparent',
-                  color: bitrateTier === 'smooth' ? 'var(--zterm-settings-accent-text)' : 'var(--zterm-panel-text)',
-                }}
-              >
-                省流
-              </button>
-              <button
-                type="button"
-                data-testid="remote-window-quick-quality-ultra"
-                aria-pressed={bitrateTier === 'ultra-good'}
-                onClick={() => onBitrateTierChange('ultra-good')}
-                style={{
-                  minHeight: 34,
-                  padding: '0 10px',
-                  borderRadius: 8,
-                  fontSize: 12,
-                  fontWeight: 650,
-                  whiteSpace: 'nowrap',
-                  border: bitrateTier === 'ultra-good' ? '1px solid transparent' : '1px solid var(--zterm-panel-border)',
-                  background: bitrateTier === 'ultra-good' ? 'var(--zterm-settings-accent)' : 'transparent',
-                  color: bitrateTier === 'ultra-good' ? 'var(--zterm-settings-accent-text)' : 'var(--zterm-panel-text)',
-                }}
-              >
-                原画
-              </button>
-            </>
-          ) : null}
-          {onVideoRouteModeChange ? (
+          {quickPhraseActions.map((action) => (
             <button
+              key={action.id}
               type="button"
-              data-testid="remote-window-quick-route-toggle"
-              aria-pressed={videoRouteMode === 'relay'}
-              onClick={() => onVideoRouteModeChange(videoRouteMode === 'relay' ? 'auto' : 'relay')}
+              data-testid={`remote-window-quick-phrase-${action.id}`}
+              onClick={() => {
+                const sequence = action.sequence ?? '';
+                if (!sequence) return;
+                const hasTrailingEnter = /[\r\n]$/.test(sequence);
+                const text = sequence.replace(/[\r\n]+$/, '');
+                if (text) {
+                  dispatchRemoteWindowStandaloneText({
+                    activeSessionId,
+                    streamId,
+                    targetId: activeTarget.streamTargetId,
+                    text,
+                    sendInput,
+                  });
+                }
+                if (hasTrailingEnter) {
+                  dispatchRemoteWindowStandaloneEnter({
+                    activeSessionId,
+                    streamId,
+                    targetId: activeTarget.streamTargetId,
+                    sendInput,
+                  });
+                }
+              }}
               style={{
                 minHeight: 34,
                 padding: '0 10px',
@@ -1264,14 +1238,15 @@ export function RemoteWindowBottomDocks({
                 fontSize: 12,
                 fontWeight: 650,
                 whiteSpace: 'nowrap',
-                border: videoRouteMode === 'relay' ? '1px solid transparent' : '1px solid var(--zterm-panel-border)',
-                background: videoRouteMode === 'relay' ? 'var(--zterm-settings-accent)' : 'transparent',
-                color: videoRouteMode === 'relay' ? 'var(--zterm-settings-accent-text)' : 'var(--zterm-panel-text)',
+                border: '1px solid var(--zterm-panel-border)',
+                background: 'transparent',
+                color: 'var(--zterm-panel-text)',
+                flexShrink: 0,
               }}
             >
-              {videoRouteMode === 'relay' ? '中继' : '自动'}
+              {action.label}
             </button>
-          ) : null}
+          ))}
         </div>
       ) : null}
       {!suppressCornerTriggers && !showInputCard ? <button

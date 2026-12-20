@@ -1193,26 +1193,20 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     view.unmount();
   });
 
-  it('renders quick quality (省流/原画) and network route (自动/中继) pills in the bottom center gap', () => {
-    const onBitrateTierChange = vi.fn();
-    const onVideoRouteModeChange = vi.fn();
-    const props = createProps({
-      bitrateTier: 'good',
-      onBitrateTierChange,
-      videoRouteMode: 'auto',
-      onVideoRouteModeChange,
-    });
+  it('renders quick phrases (继续执行/同意/批准) in the bottom center gap and dispatches text + enter', () => {
+    const sendInput = vi.fn().mockReturnValue(true);
+    const props = createProps({ sendInput });
     const view = render(<RemoteWindowBottomDocks {...props} />);
-    expect(screen.getByTestId('remote-window-bottom-quick-modes')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-bottom-quick-phrases')).toBeTruthy();
 
-    fireEvent.click(screen.getByTestId('remote-window-quick-quality-smooth'));
-    expect(onBitrateTierChange).toHaveBeenCalledWith('smooth');
+    fireEvent.click(screen.getByTestId('remote-window-quick-phrase-rw-preset-agree'));
+    expect(sendInput.mock.calls.map(([, input]) => [input.event.phase, input.event.text ?? input.event.key]))
+      .toEqual([['down', '同意'], ['down', 'Enter'], ['up', 'Enter']]);
 
-    fireEvent.click(screen.getByTestId('remote-window-quick-quality-ultra'));
-    expect(onBitrateTierChange).toHaveBeenCalledWith('ultra-good');
-
-    fireEvent.click(screen.getByTestId('remote-window-quick-route-toggle'));
-    expect(onVideoRouteModeChange).toHaveBeenCalledWith('relay');
+    sendInput.mockClear();
+    fireEvent.click(screen.getByTestId('remote-window-quick-phrase-rw-preset-approve'));
+    expect(sendInput.mock.calls.map(([, input]) => [input.event.phase, input.event.text ?? input.event.key]))
+      .toEqual([['down', '批准'], ['down', 'Enter'], ['up', 'Enter']]);
     view.unmount();
   });
 });

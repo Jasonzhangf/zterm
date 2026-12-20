@@ -171,12 +171,10 @@ describe('RemoteWindowQuickBar', () => {
     expect(row2Grid.style.gridTemplateColumns).toBe('repeat(4, minmax(0, 1fr))');
     expect(within(row2).getByTestId('remote-window-quickbar-file')).toBeTruthy();
     expect(within(row2).getByRole('button', { name: '边栏⌘B' })).toBeTruthy();
-    expect(within(row2).getByRole('button', { name: '继续执行' })).toBeTruthy();
-    expect(within(row2).getByRole('button', { name: '同意' })).toBeTruthy();
-    expect(within(row2).getByRole('button', { name: '批准' })).toBeTruthy();
-    const lastPhrase = within(row2).getByRole('button', { name: '用中文解释' });
+    expect(within(row2).queryByRole('button', { name: '同意' })).toBeNull();
+    expect(within(row2).queryByRole('button', { name: '批准' })).toBeNull();
     const addShortcutBtn = within(row2).getByTestId('remote-window-quickbar-shortcut-edit');
-    expect(lastPhrase.compareDocumentPosition(addShortcutBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(addShortcutBtn).toBeTruthy();
   });
 
   it('lifts quickbar bottom dynamically when multi-line input dock grows taller', () => {
