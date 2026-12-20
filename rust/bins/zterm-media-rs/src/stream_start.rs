@@ -3117,6 +3117,7 @@ pub(crate) async fn handle_start_v2(
     let state_clone = Arc::clone(state);
     let out_clone = out_tx.clone();
     let stream_id = req.stream_id.clone();
+    let vmic_owner_key = format!("ws-{conn_id}");
     let (dc_input_tx, mut dc_input_rx) =
         mpsc::unbounded_channel::<(RemoteWindowInputEventPayload, Option<String>)>();
     {
@@ -3186,6 +3187,12 @@ pub(crate) async fn handle_start_v2(
                             }
                         }));
                     }
+                }
+                WebRtcEvent::VirtualMicPcm {
+                    sample_rate: _,
+                    pcm_le,
+                } => {
+                    state_clone.vmic.push_audio_pcm16le(&vmic_owner_key, &pcm_le);
                 }
                 WebRtcEvent::StateChanged(s) => {
                     if candidate {

@@ -18,8 +18,10 @@ import {
   createReceiverPlayoutController,
   createReceiverStatsTracker,
   sendReceiverMediaControl,
+  sendVirtualMicBinaryFrame,
   sumReceiverInboundCounters,
 } from './receiver-engine';
+import { VIRTUAL_MIC_BINARY_MAGIC } from './remote-audio-playback';
 import { runWebRtcSelfTestProbes } from '../diagnostics/network-diagnostics';
 
 const counters = (patch: Partial<ReceiverRawCounters>): ReceiverRawCounters => ({
@@ -215,6 +217,31 @@ describe('receiver engine shells', () => {
     expect(send).toHaveBeenCalledWith('zterm-media-v1:keyframe');
     expect(sendReceiverMediaControl({ readyState: 'open', bufferedAmount: 10, send }, 'sample')).toBe(false);
     expect(sendReceiverMediaControl(null, 'sample')).toBe(false);
+  });
+
+  it('sends ZVM1 binary virtual mic frames only on an open zterm-audio channel and handles throws', () => {
+    const sent: Array<ArrayBuffer | ArrayBufferView> = [];
+    const openAudio = {
+      label: 'zterm-audio',
+      readyState: 'open',
+      onmessage: null,
+      send: (data: ArrayBuffer | ArrayBufferView) => { sent.push(data); },
+    };
+    const samples = new Int16Array([100, -200, 32767]);
+    expect(sendVirtualMicBinaryFrame(openAudio, samples, 16000)).toBe(true);
+    expect(sent).toHaveLength(1);
+    const frame = sent[0] as Uint8Array;
+    expect(Array.from(frame.subarray(0, 4))).toEqual(Array.from(VIRTUAL_MIC_BINARY_MAGIC));
+    expect(new DataView(frame.buffer, frame.byteOffset, 8).getUint32(4, true)).toBe(16000);
+    expect(Array.from(new Int16Array(frame.buffer, frame.byteOffset + 8, 3))).toEqual([100, -200, 32767]);
+
+    expect(sendVirtualMicBinaryFrame(null, samples, 16000)).toBe(false);
+    expect(sendVirtualMicBinaryFrame({ ...openAudio, label: 'zterm-input' }, samples, 16000)).toBe(false);
+    expect(sendVirtualMicBinaryFrame({ ...openAudio, readyState: 'connecting' }, samples, 16000)).toBe(false);
+    expect(sendVirtualMicBinaryFrame({
+      ...openAudio,
+      send: () => { throw new Error('channel closing'); },
+    }, samples, 16000)).toBe(false);
   });
 });
 

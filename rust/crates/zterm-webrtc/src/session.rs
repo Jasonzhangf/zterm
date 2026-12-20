@@ -47,10 +47,33 @@ use zterm_protocol::{RemoteWindowIceServer, RemoteWindowStreamIceCandidate};
 pub const AUDIO_DATA_CHANNEL_LABEL: &str = "zterm-audio";
 /// 4-byte ASCII magic header (`"ZAU1"`) prefixing every binary audio frame.
 pub const AUDIO_FRAME_MAGIC: [u8; 4] = [0x5A, 0x41, 0x55, 0x31];
+/// 4-byte ASCII magic header (`"ZVM1"`) prefixing every upstream binary virtual mic frame.
+pub const VIRTUAL_MIC_FRAME_MAGIC: [u8; 4] = [0x5A, 0x56, 0x4D, 0x31];
 /// Fixed byte size of `[magic: 4][sample_rate_le: 4]`.
 pub const AUDIO_FRAME_HEADER_BYTES: usize = 8;
 /// Bounded queue depth for non-blocking binary audio sends (~320-640ms at 10-20ms frames).
 const AUDIO_SEND_QUEUE_CAPACITY: usize = 32;
+
+/// Parses an upstream `"ZVM1"` binary virtual mic frame:
+/// `[0x5A, 0x56, 0x4D, 0x31][sample_rate: u32 LE][pcm16le samples...]`.
+/// Returns `(sample_rate, frame.slice(8..))` with zero payload copy.
+pub fn parse_virtual_mic_pcm_frame(frame: &Bytes) -> Option<(u32, Bytes)> {
+    if frame.len() < AUDIO_FRAME_HEADER_BYTES {
+        return None;
+    }
+    if frame[..4] != VIRTUAL_MIC_FRAME_MAGIC {
+        return None;
+    }
+    let sample_rate = u32::from_le_bytes([frame[4], frame[5], frame[6], frame[7]]);
+    if sample_rate < 8_000 {
+        return None;
+    }
+    let pcm_len = frame.len() - AUDIO_FRAME_HEADER_BYTES;
+    if pcm_len % 2 != 0 {
+        return None;
+    }
+    Some((sample_rate, frame.slice(AUDIO_FRAME_HEADER_BYTES..)))
+}
 
 // A versioned control frame on the per-peer reliable channel. Normal input
 // envelopes are JSON and remain untouched.
@@ -594,6 +617,18 @@ impl WebRtcStreamSession {
                 }),
             )
             .await?;
+        let audio_dc_tx = event_tx.clone();
+        audio_dc.on_message(Box::new(move |msg: DataChannelMessage| {
+            if !msg.is_string {
+                if let Some((sample_rate, pcm_le)) = parse_virtual_mic_pcm_frame(&msg.data) {
+                    let _ = audio_dc_tx.send(WebRtcEvent::VirtualMicPcm {
+                        sample_rate,
+                        pcm_le,
+                    });
+                }
+            }
+            Box::pin(async {})
+        }));
         let (audio_tx, mut audio_rx) = mpsc::channel::<Bytes>(AUDIO_SEND_QUEUE_CAPACITY);
         let audio_dc_for_pump = Arc::clone(&audio_dc);
         let closed_for_audio = Arc::clone(&is_closed);
@@ -1182,9 +1217,47 @@ fn enable_windows_high_res_timer() {
 #[cfg(test)]
 mod pause_tests {
     use super::{
-        AtomicBool, WebRtcStreamSession, AUDIO_FRAME_HEADER_BYTES, AUDIO_FRAME_MAGIC,
+        parse_virtual_mic_pcm_frame, AtomicBool, Bytes, WebRtcStreamSession,
+        AUDIO_FRAME_HEADER_BYTES, AUDIO_FRAME_MAGIC, VIRTUAL_MIC_FRAME_MAGIC,
     };
     use std::sync::atomic::Ordering;
+
+    fn build_vmic_frame(magic: [u8; 4], sample_rate: u32, payload: &[u8]) -> Bytes {
+        let mut buf = Vec::with_capacity(AUDIO_FRAME_HEADER_BYTES + payload.len());
+        buf.extend_from_slice(&magic);
+        buf.extend_from_slice(&sample_rate.to_le_bytes());
+        buf.extend_from_slice(payload);
+        Bytes::from(buf)
+    }
+
+    #[test]
+    fn parse_virtual_mic_pcm_frame_round_trips_zero_copy() {
+        let pcm: [i16; 3] = [0, 1234, -5678];
+        let mut payload = Vec::with_capacity(pcm.len() * 2);
+        for s in pcm {
+            payload.extend_from_slice(&s.to_le_bytes());
+        }
+        let frame = build_vmic_frame(VIRTUAL_MIC_FRAME_MAGIC, 16_000, &payload);
+        let (rate, slice) = parse_virtual_mic_pcm_frame(&frame).expect("valid ZVM1 frame");
+        assert_eq!(rate, 16_000);
+        assert_eq!(slice.as_ref(), payload.as_slice());
+        // Verify O(1) zero-copy Bytes slice shares the exact backing allocation at offset +8.
+        assert_eq!(slice.as_ptr(), unsafe { frame.as_ptr().add(AUDIO_FRAME_HEADER_BYTES) });
+
+        // Header-only (empty PCM payload) is valid per length >= 8 contract.
+        let empty = build_vmic_frame(VIRTUAL_MIC_FRAME_MAGIC, 48_000, &[]);
+        let (empty_rate, empty_slice) = parse_virtual_mic_pcm_frame(&empty).expect("empty ZVM1 frame");
+        assert_eq!(empty_rate, 48_000);
+        assert!(empty_slice.is_empty());
+    }
+
+    #[test]
+    fn parse_virtual_mic_pcm_frame_rejects_invalid_inputs() {
+        assert!(parse_virtual_mic_pcm_frame(&build_vmic_frame(AUDIO_FRAME_MAGIC, 16_000, &[0, 0])).is_none());
+        assert!(parse_virtual_mic_pcm_frame(&Bytes::from_static(b"ZVM1\x80\x3e\x00")).is_none());
+        assert!(parse_virtual_mic_pcm_frame(&build_vmic_frame(VIRTUAL_MIC_FRAME_MAGIC, 16_000, &[1, 2, 3])).is_none());
+        assert!(parse_virtual_mic_pcm_frame(&build_vmic_frame(VIRTUAL_MIC_FRAME_MAGIC, 7_999, &[0, 0])).is_none());
+    }
 
     #[test]
     fn encode_audio_pcm_frame_round_trips_magic_rate_and_samples() {

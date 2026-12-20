@@ -63,7 +63,10 @@ export class MacVirtualMicController {
     error: '',
   };
 
-  constructor(transport: MacRemoteWindowTransportPort) {
+  constructor(
+    transport: MacRemoteWindowTransportPort,
+    private readonly sendVirtualMicPcm?: (pcm16: Int16Array, sampleRate: number) => boolean,
+  ) {
     this.transport = transport;
     this.unsubscribeTransport = transport.onServerMessage?.((msg: BridgeServerMessage) => {
       const typed = msg as { type: string; payload?: VirtualMicStatePayload };
@@ -165,6 +168,13 @@ export class MacVirtualMicController {
         if (!this.mediaStream) return;
         const inputData = ev.inputBuffer.getChannelData(0);
         const pcm = downsampleFloat32ToInt16(inputData, audioCtx.sampleRate, TARGET_SAMPLE_RATE);
+        const binarySent = this.sendVirtualMicPcm?.(pcm, TARGET_SAMPLE_RATE)
+          ?? this.transport.sendVirtualMicPcm?.(pcm, TARGET_SAMPLE_RATE)
+          ?? false;
+        if (binarySent) {
+          this.seq += 1;
+          return;
+        }
         this.transport.sendRawJson({
           type: 'virtual-mic-audio',
           payload: {

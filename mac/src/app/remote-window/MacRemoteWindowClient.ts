@@ -48,6 +48,7 @@ import {
   RemoteAudioPlaybackController,
   resolveWebRtcDataChannelRole,
   sendReceiverMediaControl,
+  sendVirtualMicBinaryFrame,
   sumReceiverInboundCounters,
   projectNetworkRouteView,
   selectBestRouteCandidate,
@@ -310,6 +311,7 @@ export interface MacRemoteWindowSessionSnapshot {
 }
 export interface MacRemoteWindowTransportPort {
   sendRawJson: (message: unknown) => boolean;
+  sendVirtualMicPcm?: (pcm16: Int16Array, sampleRate: number) => boolean;
   onServerMessage?: (handler: (msg: BridgeServerMessage) => void) => () => void;
   getState?: () => {
     connection: {
@@ -631,6 +633,10 @@ export class MacRemoteWindowClient {
       this.audioPlayer.dispose();
       this.audioPlayer = null;
     }
+  }
+
+  public sendVirtualMicPcm(pcm16: Int16Array, sampleRate: number): boolean {
+    return sendVirtualMicBinaryFrame(this.audioChannel, pcm16, sampleRate);
   }
 
   private closePeerTransport() {

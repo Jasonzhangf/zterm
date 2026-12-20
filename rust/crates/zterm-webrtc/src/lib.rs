@@ -23,7 +23,9 @@ use webrtc::ice::url::{ProtoType, SchemeType, Url};
 pub use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
 use zterm_protocol::{RemoteWindowIceServer, RemoteWindowStreamIceCandidate};
 
-pub use session::WebRtcStreamSession;
+pub use session::{
+    parse_virtual_mic_pcm_frame, WebRtcStreamSession, VIRTUAL_MIC_FRAME_MAGIC,
+};
 
 /// Inspection of every `#[compile_chips(typed)]` circuit owned by this crate (for `@table:chips`
 /// registration and ontology inspection in `zterm-media-rs`).
@@ -50,6 +52,7 @@ pub enum WebRtcEvent {
     StateChanged(RTCPeerConnectionState),
     DataChannelInput(Bytes),
     AudioPcm { sample_rate: u32, pcm16le: Vec<u8> },
+    VirtualMicPcm { sample_rate: u32, pcm_le: Bytes },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

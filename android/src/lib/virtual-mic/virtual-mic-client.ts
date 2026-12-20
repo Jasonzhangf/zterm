@@ -31,6 +31,20 @@ export interface VirtualMicClientController {
   stop(sendTargetMessage?: (frame: TerminalMuxClientFrame) => boolean): Promise<void>;
 }
 
+function base64ToUint8Array(dataBase64: string): Uint8Array | null {
+  if (!dataBase64 || typeof atob !== 'function') return null;
+  try {
+    const bin = atob(dataBase64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
 export function createVirtualMicClientController(): VirtualMicClientController {
   let snapshot: VirtualMicClientSnapshot = {
     supported: false,
@@ -165,6 +179,18 @@ export function createVirtualMicClientController(): VirtualMicClientController {
           'audioFrame',
           (event: VirtualMicAudioFrameEvent) => {
             if (!activeMicSender) return;
+            const sendBinary = typeof window !== 'undefined'
+              ? (window as unknown as {
+                __ztermRemoteAudioSendVmic?: (pcm16: Int16Array | Uint8Array, sampleRate: number) => boolean;
+              }).__ztermRemoteAudioSendVmic
+              : undefined;
+            if (sendBinary) {
+              const rawPcm = (event as { pcm16?: Int16Array | Uint8Array }).pcm16
+                ?? base64ToUint8Array(event.dataBase64);
+              if (rawPcm && rawPcm.byteLength >= 2 && sendBinary(rawPcm, sampleRate)) {
+                return;
+              }
+            }
             activeMicSender(
               buildTerminalMuxTargetMessage({
                 type: 'virtual-mic-audio',

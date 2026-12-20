@@ -2138,4 +2138,62 @@ describe('remote window receiver runtime', () => {
       reason: 'Client network changed with disconnected WebRTC peer',
     });
   });
+
+  it('registers window.__ztermRemoteAudioSendVmic for active zterm-audio channel and clears it on cleanup', async () => {
+    const win = globalThis as unknown as {
+      window?: { __ztermRemoteAudioSendVmic?: (pcm: Int16Array | Uint8Array, rate: number) => boolean };
+    };
+    const prevWindow = win.window;
+    const mockWin: { __ztermRemoteAudioSendVmic?: (pcm: Int16Array | Uint8Array, rate: number) => boolean } = {};
+    win.window = mockWin;
+    try {
+      const runtime = createRuntime();
+      const pending = runtime.startStream({
+        streamId: 'vmic-stream-1',
+        target: makeTarget(),
+        sendIceCandidate: vi.fn(),
+        startRemote: vi.fn(async () => ({
+          requestId: 'rw-vmic-1',
+          streamId: 'vmic-stream-1',
+          targetId: 'pane-1',
+          mediaPlan: 'single-focus' as const,
+          mediaPlanVersion: 1 as const,
+          answer: { type: 'answer' as const, sdp: 'remote-answer-sdp' },
+          capture: {
+            source: 'ScreenCaptureKit' as const,
+            frameWidth: 640,
+            frameHeight: 360,
+            frameRate: 30,
+            targetKind: 'iterm2-pane' as const,
+          },
+          transport: { kind: 'webrtc-video' as const },
+        })),
+      });
+      await flushMicrotasks(10);
+      const peer = MockRTCPeerConnection.instances[0]!;
+      const sent: Array<ArrayBuffer | ArrayBufferView> = [];
+      const audioChannel = {
+        label: 'zterm-audio',
+        readyState: 'open',
+        binaryType: 'blob' as BinaryType,
+        onmessage: null as ((ev: unknown) => void) | null,
+        send: (data: ArrayBuffer | ArrayBufferView) => { sent.push(data); },
+        close: vi.fn(),
+      };
+      peer.ondatachannel?.({ channel: audioChannel } as unknown as RTCDataChannelEvent);
+      peer.emitVideoTrack();
+      await pending;
+
+      expect(typeof mockWin.__ztermRemoteAudioSendVmic).toBe('function');
+      expect(mockWin.__ztermRemoteAudioSendVmic!(new Int16Array([100, -100]), 16000)).toBe(true);
+      expect(sent).toHaveLength(1);
+      const frame = sent[0] as Uint8Array;
+      expect(Array.from(frame.subarray(0, 4))).toEqual([0x5a, 0x56, 0x4d, 0x31]);
+
+      runtime.stopStream('vmic-stream-1');
+      expect(mockWin.__ztermRemoteAudioSendVmic).toBeUndefined();
+    } finally {
+      win.window = prevWindow;
+    }
+  });
 });

@@ -134,4 +134,60 @@ describe('virtual-mic-client', () => {
     expect(controller.getSnapshot().active).toBe(false);
     expect(controller.getSnapshot().supported).toBe(false);
   });
+
+  it('prefers window.__ztermRemoteAudioSendVmic binary path and falls back to JSON only when false', async () => {
+    const win = globalThis as unknown as {
+      window?: { __ztermRemoteAudioSendVmic?: (pcm: Int16Array | Uint8Array, rate: number) => boolean };
+    };
+    const prevWindow = win.window;
+    let binaryOk = true;
+    const binarySent: Array<{ pcm: Int16Array | Uint8Array; rate: number }> = [];
+    win.window = {
+      __ztermRemoteAudioSendVmic: (pcm, rate) => {
+        binarySent.push({ pcm, rate });
+        return binaryOk;
+      },
+    };
+    try {
+      const controller = createVirtualMicClientController();
+      controller.setCapabilities({
+        supported: true,
+        backend: 'blackhole',
+        deviceName: 'BlackHole 2ch',
+        sampleRate: 16000,
+        channels: 1,
+      });
+      const sent: TerminalMuxClientFrame[] = [];
+      await controller.toggle((frame) => {
+        sent.push(frame);
+        return true;
+      });
+      sent.length = 0;
+
+      // 'AQIDBA==' decodes to [1, 2, 3, 4]
+      pluginMocks.emitFrame?.({ seq: 10, dataBase64: 'AQIDBA==' });
+      expect(binarySent).toHaveLength(1);
+      expect(binarySent[0]?.rate).toBe(16000);
+      expect(Array.from(binarySent[0]!.pcm as Uint8Array)).toEqual([1, 2, 3, 4]);
+      expect(sent).toHaveLength(0);
+
+      // When binary sender returns false, fall back to legacy JSON virtual-mic-audio.
+      binaryOk = false;
+      pluginMocks.emitFrame?.({ seq: 11, dataBase64: 'AQIDBA==' });
+      expect(binarySent).toHaveLength(2);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toEqual({
+        type: 'mux-target-message',
+        payload: {
+          message: {
+            type: 'virtual-mic-audio',
+            payload: { seq: 11, dataBase64: 'AQIDBA==' },
+          },
+        },
+      });
+      await controller.stop();
+    } finally {
+      win.window = prevWindow;
+    }
+  });
 });

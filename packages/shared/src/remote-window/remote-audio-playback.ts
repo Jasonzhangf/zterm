@@ -7,8 +7,47 @@ export const NETWORK_HUD_OPEN_STORAGE_KEY = 'zterm:remote-window:network-hud-v1'
 export const REMOTE_AUDIO_DATA_CHANNEL_LABEL = 'zterm-audio';
 /** 4-byte ASCII magic header (`"ZAU1"`) prefixing every binary audio frame. */
 export const REMOTE_AUDIO_BINARY_MAGIC = new Uint8Array([0x5a, 0x41, 0x55, 0x31]);
+/** 4-byte ASCII magic header (`"ZVM1"`) prefixing every upstream binary virtual mic frame. */
+export const VIRTUAL_MIC_BINARY_MAGIC = new Uint8Array([0x5a, 0x56, 0x4d, 0x31]);
 /** Fixed byte size of `[magic: 4][sample_rate_le: 4]`. */
 export const REMOTE_AUDIO_HEADER_BYTES = 8;
+
+const IS_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([0x0102]).buffer)[0] === 0x02;
+
+/**
+ * Encodes mono PCM16 samples into an upstream `"ZVM1"` binary frame with a single allocation:
+ * `[0x5A,0x56,0x4D,0x31][sampleRate:u32 LE][i16 LE...]`.
+ * Zero `btoa` or intermediate string allocations.
+ */
+export function encodeVirtualMicBinaryFrame(
+  pcm16: Int16Array | Uint8Array,
+  sampleRate: number,
+): Uint8Array {
+  const rate = Number.isFinite(sampleRate) ? Math.max(8000, Math.trunc(sampleRate)) : 16000;
+  const pcmByteLen = pcm16.byteLength & ~1;
+  const frame = new Uint8Array(REMOTE_AUDIO_HEADER_BYTES + pcmByteLen);
+  frame.set(VIRTUAL_MIC_BINARY_MAGIC, 0);
+  new DataView(frame.buffer, frame.byteOffset, REMOTE_AUDIO_HEADER_BYTES).setUint32(4, rate, true);
+  if (pcm16 instanceof Uint8Array) {
+    frame.set(
+      pcmByteLen === pcm16.byteLength ? pcm16 : pcm16.subarray(0, pcmByteLen),
+      REMOTE_AUDIO_HEADER_BYTES,
+    );
+    return frame;
+  }
+  if (IS_LITTLE_ENDIAN) {
+    frame.set(
+      new Uint8Array(pcm16.buffer, pcm16.byteOffset, pcmByteLen),
+      REMOTE_AUDIO_HEADER_BYTES,
+    );
+    return frame;
+  }
+  const pcmView = new DataView(frame.buffer, frame.byteOffset + REMOTE_AUDIO_HEADER_BYTES, pcmByteLen);
+  for (let i = 0; i < pcm16.length; i += 1) {
+    pcmView.setInt16(i * 2, pcm16[i]!, true);
+  }
+  return frame;
+}
 
 export interface ParsedRemoteAudioBinaryFrame {
   readonly sampleRate: number;
