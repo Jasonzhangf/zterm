@@ -58,7 +58,52 @@ pub(super) fn read_image_as_png_bytes(path: &Path) -> Result<Vec<u8>, String> {
         }
         Ok(converted)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let converted_path = std::env::temp_dir()
+            .join(format!("zterm-paste-{}.png", uuid::Uuid::new_v4()));
+        let script = concat!(
+            "Add-Type -AssemblyName System.Drawing; ",
+            "$img = [System.Drawing.Image]::FromFile($env:ZTERM_SRC); ",
+            "try { $img.Save($env:ZTERM_DST, [System.Drawing.Imaging.ImageFormat]::Png) } ",
+            "finally { $img.Dispose() }"
+        );
+        let output = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+            .env("ZTERM_SRC", path)
+            .env("ZTERM_DST", &converted_path)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        let result = match output {
+            Err(e) => Err(format!(
+                "failed to convert paste image '{}' to PNG via PowerShell: {e}",
+                path.display()
+            )),
+            Ok(out) if !out.status.success() => Err(format!(
+                "PowerShell PNG conversion failed for '{}': {}",
+                path.display(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            )),
+            Ok(_) => fs::read(&converted_path).map_err(|e| {
+                format!(
+                    "failed to read converted PNG '{}': {e}",
+                    converted_path.display()
+                )
+            }),
+        };
+        let _ = fs::remove_file(&converted_path);
+        let converted = result?;
+        if !converted.starts_with(&PNG_MAGIC) {
+            return Err(format!(
+                "converted image '{}' did not produce valid PNG bytes",
+                path.display()
+            ));
+        }
+        Ok(converted)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         Err(format!(
             "remote-window paste requires PNG bytes, and '{}' is not PNG",
@@ -228,7 +273,47 @@ pub(super) fn write_image_to_clipboard(path: &Path, mime_type: &str) -> Result<(
         return Ok(());
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = mime_type;
+        let script = concat!(
+            "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; ",
+            "$bytes = [System.IO.File]::ReadAllBytes($env:ZTERM_IMG); ",
+            "$ms = New-Object System.IO.MemoryStream(,$bytes); ",
+            "$pngMs = $null; $img = $null; ",
+            "try { ",
+            "  $img = [System.Drawing.Image]::FromStream($ms); ",
+            "  $do = New-Object System.Windows.Forms.DataObject; ",
+            "  $do.SetImage($img); ",
+            "  $pngMs = New-Object System.IO.MemoryStream; ",
+            "  $img.Save($pngMs, [System.Drawing.Imaging.ImageFormat]::Png); ",
+            "  $pngMs.Position = 0; ",
+            "  $do.SetData('PNG', $false, $pngMs); ",
+            "  [System.Windows.Forms.Clipboard]::SetDataObject($do, $true); ",
+            "} finally { ",
+            "  if ($null -ne $img) { $img.Dispose() }; ",
+            "  if ($null -ne $pngMs) { $pngMs.Dispose() }; ",
+            "  $ms.Dispose(); ",
+            "}"
+        );
+        let out = Command::new("powershell")
+            .args(["-NoProfile", "-Sta", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+            .env("ZTERM_IMG", path)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("powershell clipboard failed: {e}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "powershell clipboard failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        return Ok(());
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = (path, mime_type);
         Ok(())
@@ -246,7 +331,13 @@ pub(super) fn reveal_file_in_manager(path: &Path) {
             let _ = Command::new("xdg-open").arg(parent).spawn();
         }
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("explorer.exe")
+            .arg(format!("/select,{}", path.display()))
+            .spawn();
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = path;
     }

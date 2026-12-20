@@ -86,7 +86,7 @@ import { RemoteWindowLockedToolbar, type RemoteWindowLockedToolbarProps } from '
 import { RemoteWindowDeck, useDeckWindows } from './RemoteWindowDeck';
 import { RemoteWindowTargetPicker } from './RemoteWindowTargetPicker';
 import { RemoteWindowAppSwitchPanel } from './RemoteWindowAppSwitch';
-import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
+import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks'; import { resolveRemoteWindowEffectivePasteShortcut } from './remote-window-bottom-docks-policy';
 import { RemoteWindowSideGutterRails, useRemoteWindowSideGutterLayout, useSettledDisplaySourceLatch, useSoloRailPreviewMirror } from './RemoteWindowSideGutterRails';
 import { WorkspaceDockBinding, WorkspaceToolbarBinding, useWorkspaceFocus, useWorkspaceNavigation } from './WorkspaceControls';
 import { RemoteWindowMorePanel, type RemoteWindowNetworkRouteControls } from './RemoteWindowMorePanel'; import { RemoteWindowNetworkHud, useRemoteWindowNetworkHud } from './RemoteWindowNetworkHud';
@@ -242,6 +242,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   });
   const suppressBackgroundCloseUntilRef = useRef(0);
   const [pasteShortcut, setPasteShortcut] = useState<RemoteWindowPasteShortcut>(() => readRemoteWindowPasteShortcut());
+  const effectivePasteShortcut = resolveRemoteWindowEffectivePasteShortcut({ coordinateSpace: state.phase === 'targetLocked' ? state.target.capture.coordinateSpace : null, preferredShortcut: pasteShortcut });
   const [resolutionScale, setResolutionScale] = useState<RemoteWindowResolutionScale>(() => readRemoteWindowResolutionScale());
   const [bitrateTier, setBitrateTier] = useState<RemoteWindowBitrateTier>(() => readRemoteWindowBitrateTier());
   const [fontScalePreset, setFontScalePreset] = useState<RemoteWindowFontScalePreset>(() => readRemoteWindowFontScalePreset());
@@ -616,7 +617,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
         inputTargetKind: state.target.inputTarget.kind,
         focusPolicy: state.target.focusPolicy,
         inputRoute: state.target.inputRoute,
-        pasteShortcut,
+        pasteShortcut: effectivePasteShortcut,
       }
     : null;
   const inputContextKey = inputContext
@@ -1319,7 +1320,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       browserMode={state.phase === 'targetLocked' && isRemoteWindowChromeTarget(state.target)}
       browserUserAgent={browserUserAgent} browserUserAgentStatus={browserUserAgentStatus} browserUserAgentError={browserUserAgentError} onBrowserUserAgentChange={handleBrowserUserAgentChange}
       fullscreenDisplayMode={fullscreenDisplayMode} onFullscreenDisplayModeChange={handleDisplayModeChange} onToggleFullscreenDisplayMode={handleToggleFullscreenDisplayMode}
-      pasteShortcut={pasteShortcut} onPasteShortcutChange={(next) => { setPasteShortcut(next); writeRemoteWindowPasteShortcut(next); }}
+      pasteShortcut={effectivePasteShortcut} onPasteShortcutChange={(next) => { setPasteShortcut(next); writeRemoteWindowPasteShortcut(next); }}
       resolutionScale={resolutionScale}
       onResolutionScaleChange={(next) => {
         setResolutionScale(next); writeRemoteWindowResolutionScale(next);
@@ -1462,7 +1463,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           onToggleOrientation={toolbarProps?.onToggleOrientation}
           landscapeFloating={landscapeFullscreen}
           activeSessionId={activeSessionId} streamId={state.streamId} activeTarget={state.target} targets={lockedSwitchTargets}
-          imeOpen={imeOpenForAspectResize} bottomInsetPx={bottomInsetPx} bottomChromeInsetPx={bottomChromeInsetPx} pasteShortcut={pasteShortcut}
+          imeOpen={imeOpenForAspectResize} bottomInsetPx={bottomInsetPx} bottomChromeInsetPx={bottomChromeInsetPx} pasteShortcut={effectivePasteShortcut}
           quickBarExpanded={quickBarExpanded} onToggleQuickBar={() => setQuickBarExpanded((v) => !v)}
           quickBarPillButtonRef={quickBarPill.buttonRef} quickBarPillHandlers={quickBarPill.handlers}
           suppressQuickBarPillClickRef={suppressQuickBarPillClickRef} quickBarDockRef={quickBarDockRef}
