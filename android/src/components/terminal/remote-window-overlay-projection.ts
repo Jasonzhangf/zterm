@@ -306,8 +306,8 @@ export const REMOTE_WINDOW_FOUR_CORNER_CONFIG = {
   bottomDocks: {
     horizontalInsetPx: 10,
     dockHorizontalInsetPx: 10,
-    cornerPillBottomPx: 4,
-    dockBaseBottomPx: 50,
+    cornerPillBottomPx: 2,
+    dockBaseBottomPx: 48,
     inputDockHeightPx: 98,
     dockGapPx: 8,
     maxFavoriteSlots: 3,

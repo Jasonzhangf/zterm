@@ -1189,7 +1189,7 @@ export function RemoteWindowBottomDocks({
             position: 'absolute',
             zIndex: 112,
             left: '50%',
-            bottom: 'calc(max(var(--zterm-native-safe-bottom, 0px), env(safe-area-inset-bottom, 0px), 10px) + 2px)',
+            bottom: layout.shortcutPillBottom + 4,
             transform: 'translateX(-50%)',
             height: 38,
             display: 'inline-flex',
