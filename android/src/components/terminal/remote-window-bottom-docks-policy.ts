@@ -1,4 +1,4 @@
-import { bindTypedChips, chip, l0TableDecide, type CompositeChip } from '@zterm/shared';
+import { bindTypedChips, chip, createTypedSignalChannel, l0TableDecide, type CompositeChip } from '@zterm/shared';
 import type { MinimalIconName } from '@zterm/shared/ui/minimal-icons';
 
 export const PC_VIEWS = ['shortcuts', 'main', 'fn'] as const;
@@ -548,3 +548,74 @@ export const decideRemoteWindowPcKeyDispatch = (
   input: RemoteWindowPcKeyDispatchInput,
   policy: RemoteWindowPcKeyDispatchColdPolicy = DEFAULT_REMOTE_WINDOW_PC_KEY_DISPATCH_POLICY,
 ): RemoteWindowPcKeyDispatchOutput => REMOTE_WINDOW_PC_KEY_DISPATCH_CHIPS.run(policy, input);
+
+export interface RemoteWindowInputTriggerPresentationRow {
+  readonly inputOpen: boolean;
+  readonly directImeInput: boolean | undefined;
+  readonly iconName: MinimalIconName;
+  readonly label: string;
+}
+
+// @table:decisions module=RemoteWindowBottomDocks object=RemoteWindowStream
+export const REMOTE_WINDOW_INPUT_TRIGGER_PRESENTATION_TABLE: readonly RemoteWindowInputTriggerPresentationRow[] = Object.freeze([
+  { inputOpen: true, directImeInput: undefined, iconName: 'close', label: '收起' },
+  { inputOpen: false, directImeInput: true, iconName: 'kbd-ime', label: '输入' },
+  { inputOpen: false, directImeInput: false, iconName: 'input-compose', label: '输入' },
+]);
+
+export const resolveRemoteWindowInputTriggerPresentation = (
+  input: { readonly inputOpen: boolean; readonly directImeInput: boolean },
+  table: readonly RemoteWindowInputTriggerPresentationRow[] = REMOTE_WINDOW_INPUT_TRIGGER_PRESENTATION_TABLE,
+): RemoteWindowInputTriggerPresentationRow => l0TableDecide(table, input);
+
+export type RemoteWindowQuickInputCommandKind = 'toggle-input' | 'toggle-pc-keyboard' | 'pick-image' | 'pick-file';
+
+export interface RemoteWindowQuickInputCommand {
+  readonly kind: RemoteWindowQuickInputCommandKind;
+  readonly sessionId?: string;
+  readonly streamId?: string | null;
+}
+
+export const remoteWindowQuickInputCommandChannel = createTypedSignalChannel<RemoteWindowQuickInputCommand>();
+export const remoteWindowPcKeyboardStateSignalChannel = createTypedSignalChannel<boolean>();
+
+export interface RemoteWindowQuickTransferActionRow {
+  readonly id: 'image' | 'file';
+  readonly label: string;
+  readonly ariaLabel: string;
+  readonly title: string;
+  readonly iconName: MinimalIconName;
+  readonly commandKind: 'pick-image' | 'pick-file';
+}
+
+// @table:ui object=RemoteWindowStream kind=quick_transfer_actions_ui module=RemoteWindowBottomDocks
+export const REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE: readonly RemoteWindowQuickTransferActionRow[] = Object.freeze([
+  {
+    id: 'image',
+    label: '传图',
+    ariaLabel: '选择图片并粘贴',
+    title: '多选图片并粘贴到远端窗口',
+    iconName: 'image',
+    commandKind: 'pick-image',
+  },
+  {
+    id: 'file',
+    label: '传文件',
+    ariaLabel: '发送文件并打开目录',
+    title: '选择本地文件发送到目标主机并打开所在目录聚焦',
+    iconName: 'file',
+    commandKind: 'pick-file',
+  },
+]);
+
+export interface ParsedRemoteWindowQuickPhrase {
+  readonly text: string;
+  readonly hasTrailingEnter: boolean;
+}
+
+export function parseRemoteWindowQuickPhraseSequence(sequence: string): ParsedRemoteWindowQuickPhrase {
+  return {
+    hasTrailingEnter: /[\r\n]$/.test(sequence),
+    text: sequence.replace(/[\r\n]+$/, ''),
+  };
+}

@@ -1,11 +1,19 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
-import { resolveStageSideGutterLayout, type StageSideGutterLayout } from '@zterm/shared';
-import { readStoredRemoteWindowShortcutActions } from '../../hooks/useRemoteWindowShortcutStorage';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { remoteWindowDirectImeSignalChannel, resolveStageSideGutterLayout, type StageSideGutterLayout } from '@zterm/shared';
+import { useStoredRemoteWindowQuickPhrases } from '../../hooks/useRemoteWindowShortcutStorage';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { openFileHubSignalChannel } from '../../lib/harmony-drop-bridge';
+import {
+  REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE,
+  parseRemoteWindowQuickPhraseSequence,
+  remoteWindowPcKeyboardStateSignalChannel,
+  remoteWindowQuickInputCommandChannel,
+  resolveRemoteWindowInputTriggerPresentation,
+} from './remote-window-bottom-docks-policy';
 import { RemoteWindowIcon } from './remote-window-icons';
 import type { RemoteWindowInputMode, RemoteWindowCorner } from './remote-window-overlay-constants';
 import { resolveSettledDisplaySourceSize, type SurfaceSize } from './remote-window-overlay-geometry';
+import { REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE } from './remote-window-overlay-helpers';
 import type { RemoteWindowDecodedFrame } from './useRemoteWindowPlayback';
 
 export function useSoloRailPreviewMirror(options: {
@@ -134,6 +142,10 @@ export interface RemoteWindowSideGutterRailsProps {
   readonly onToggleMore: () => void;
   readonly onRequestKeyboard: (owner?: 'composer') => void;
   readonly onQuickKey?: (events: ReadonlyArray<RemoteWindowInputEventPayload['event']>) => void;
+  readonly sessionId?: string | null;
+  readonly streamId?: string | null;
+  readonly canImagePaste?: boolean;
+  readonly canFileAttach?: boolean;
 }
 
 const RAIL_BASE_STYLE: CSSProperties = {
@@ -159,8 +171,8 @@ const RAIL_GROUP_STYLE: CSSProperties = {
 
 const RAIL_BUTTON_STYLE: CSSProperties = {
   width: '100%',
-  minHeight: 38,
-  padding: '6px 4px',
+  minHeight: 36,
+  padding: '5px 4px',
   borderRadius: 10,
   border: '1px solid var(--zterm-panel-border)',
   background: 'color-mix(in srgb, var(--zterm-panel-surface) 88%, transparent)',
@@ -181,14 +193,14 @@ const RAIL_BUTTON_STYLE: CSSProperties = {
 const ACTIVE_BUTTON_STYLE: CSSProperties = {
   background: 'var(--zterm-settings-accent)',
   color: 'var(--zterm-settings-accent-text)',
-  borderColor: 'transparent',
+  border: '1px solid transparent',
 };
 
 const PHRASE_STACK_STYLE: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: 5,
-  maxHeight: '42vh',
+  maxHeight: '46vh',
   overflowY: 'auto',
 };
 
@@ -218,19 +230,6 @@ function keyTapEvents(key: string, code = key): ReadonlyArray<RemoteWindowInputE
   ];
 }
 
-function phraseSequenceEvents(sequence: string): ReadonlyArray<RemoteWindowInputEventPayload['event']> {
-  const hasTrailingEnter = /[\r\n]$/.test(sequence);
-  const text = sequence.replace(/[\r\n]+$/, '');
-  const events: RemoteWindowInputEventPayload['event'][] = [];
-  if (text) {
-    events.push({ kind: 'key', phase: 'down', key: text, code: '', text });
-  }
-  if (hasTrailingEnter) {
-    events.push(...keyTapEvents('Enter'));
-  }
-  return events;
-}
-
 export function RemoteWindowSideGutterRails({
   layout,
   inputMode,
@@ -246,10 +245,29 @@ export function RemoteWindowSideGutterRails({
   onToggleMore,
   onRequestKeyboard,
   onQuickKey,
+  sessionId,
+  streamId,
+  canImagePaste = false,
+  canFileAttach = false,
 }: RemoteWindowSideGutterRailsProps) {
+  const quickPhraseActions = useStoredRemoteWindowQuickPhrases();
+  const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
+    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.read(),
+  );
+  const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
+
+  useEffect(() => remoteWindowDirectImeSignalChannel.subscribe(setDirectImeInput), []);
+  useEffect(() => remoteWindowPcKeyboardStateSignalChannel.subscribe(setPcKeyboardOpen), []);
+
   if (layout.mode !== 'side-rails') return null;
-  const quickPhraseActions = readStoredRemoteWindowShortcutActions().filter(
-    (action) => Boolean(action.sequence) && !action.keyInput,
+
+  const normalizedSessionId = sessionId ?? undefined;
+  const inputTrigger = resolveRemoteWindowInputTriggerPresentation({
+    inputOpen: openCorner === 'input',
+    directImeInput,
+  });
+  const visibleQuickTransfers = REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE.filter((item) =>
+    item.commandKind === 'pick-image' ? canImagePaste : canFileAttach,
   );
 
   return (
@@ -343,13 +361,61 @@ export function RemoteWindowSideGutterRails({
             style={{ ...RAIL_BUTTON_STYLE, ...(openCorner === 'input' ? ACTIVE_BUTTON_STYLE : {}) }}
             aria-label="输入"
             onClick={() => {
+              if (remoteWindowQuickInputCommandChannel.listenerCount() > 0) {
+                remoteWindowQuickInputCommandChannel.publish({
+                  kind: 'toggle-input',
+                  sessionId: normalizedSessionId,
+                  streamId,
+                });
+                return;
+              }
               onToggleCorner('input');
               onRequestKeyboard('composer');
             }}
           >
-            <RemoteWindowIcon name="input-compose" size={16} />
-            <span>输入</span>
+            <RemoteWindowIcon name={inputTrigger.iconName} size={16} />
+            <span>{inputTrigger.label}</span>
           </button>
+          {inputSupported && onQuickKey ? (
+            <button
+              type="button"
+              data-testid="remote-window-right-gutter-pc-keyboard"
+              aria-pressed={pcKeyboardOpen}
+              style={{ ...RAIL_BUTTON_STYLE, ...(pcKeyboardOpen ? ACTIVE_BUTTON_STYLE : {}) }}
+              aria-label="电脑键盘"
+              title="切换电脑键盘"
+              onClick={() => {
+                remoteWindowQuickInputCommandChannel.publish({
+                  kind: 'toggle-pc-keyboard',
+                  sessionId: normalizedSessionId,
+                  streamId,
+                });
+              }}
+            >
+              <RemoteWindowIcon name="keyboard" size={16} />
+              <span>键盘</span>
+            </button>
+          ) : null}
+          {visibleQuickTransfers.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              data-testid={`remote-window-right-gutter-${item.id}`}
+              style={RAIL_BUTTON_STYLE}
+              aria-label={item.ariaLabel}
+              title={item.title}
+              onClick={() => {
+                remoteWindowQuickInputCommandChannel.publish({
+                  kind: item.commandKind,
+                  sessionId: normalizedSessionId,
+                  streamId,
+                });
+              }}
+            >
+              <RemoteWindowIcon name={item.iconName} size={16} />
+              <span>{item.label}</span>
+            </button>
+          ))}
           {onQuickKey && quickPhraseActions.length > 0 ? (
             <div
               data-testid="remote-window-right-gutter-quick-phrases"
@@ -365,7 +431,14 @@ export function RemoteWindowSideGutterRails({
                   style={PHRASE_BTN_STYLE}
                   title={action.label}
                   onClick={() => {
-                    const events = phraseSequenceEvents(action.sequence ?? '');
+                    const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(action.sequence ?? '');
+                    const events: RemoteWindowInputEventPayload['event'][] = [];
+                    if (text) {
+                      events.push({ kind: 'key', phase: 'down', key: text, code: '', text });
+                    }
+                    if (hasTrailingEnter) {
+                      events.push(...keyTapEvents('Enter'));
+                    }
                     if (events.length > 0) onQuickKey(events);
                   }}
                 >

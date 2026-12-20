@@ -16,7 +16,7 @@ import {
   registerActiveRemoteWindowDropTarget,
   remoteWindowDirectDropChannel,
 } from '../../lib/harmony-drop-bridge';
-import { readStoredRemoteWindowShortcutActions } from '../../hooks/useRemoteWindowShortcutStorage';
+import { useStoredRemoteWindowQuickPhrases } from '../../hooks/useRemoteWindowShortcutStorage';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { SharedDragHandlers } from './draggable-bubble-shared';
 import { useStreamCornerDrag } from './useStreamCornerDrag';
@@ -36,6 +36,7 @@ import {
   type RemoteWindowPasteShortcut,
 } from './remote-window-overlay-helpers';
 import {
+  REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE,
   decideRemoteWindowComposerIme,
   decideRemoteWindowComposerEnterAction,
   isMobileImeEnterBeforeInput,
@@ -45,6 +46,10 @@ import {
   decideRemoteWindowDraftAckSettle,
   decideRemoteWindowPcKeyDispatch,
   decideRemoteWindowPcKeyboardTransition,
+  parseRemoteWindowQuickPhraseSequence,
+  remoteWindowPcKeyboardStateSignalChannel,
+  remoteWindowQuickInputCommandChannel,
+  resolveRemoteWindowInputTriggerPresentation,
   type PcKeyboardModifiers,
   type PcKeyboardOverlayEvent,
   type PcKeyboardView,
@@ -112,6 +117,8 @@ export interface RemoteWindowBottomDocksProps {
   workspace?: boolean;
   inputBlocked?: boolean;
   suppressCornerTriggers?: boolean;
+  leftRailInsetPx?: number;
+  rightRailInsetPx?: number;
   openCorner?: RemoteWindowCorner | null;
   onToggleCorner?: (corner: RemoteWindowCorner) => void;
   onInputExpandedChange?: (expanded: boolean) => void;
@@ -203,6 +210,8 @@ export function RemoteWindowBottomDocks({
   workspace = false,
   inputBlocked = false,
   suppressCornerTriggers = false,
+  leftRailInsetPx = 0,
+  rightRailInsetPx = 0,
   openCorner,
   onToggleCorner,
   onInputExpandedChange,
@@ -239,9 +248,7 @@ export function RemoteWindowBottomDocks({
   onFileAttach,
   renderStreamQuickBar,
 }: RemoteWindowBottomDocksProps) {
-  const quickPhraseActions = readStoredRemoteWindowShortcutActions().filter(
-    (action) => Boolean(action.sequence) && !action.keyInput,
-  );
+  const quickPhraseActions = useStoredRemoteWindowQuickPhrases();
   const [localInputExpanded, setLocalInputExpanded] = useState(false);
   const [transferHubOpen, setTransferHubOpen] = useState(false);
   const [stagedHubItems, setStagedHubItems] = useState<StagedTransferHubItem[]>([]);
@@ -934,9 +941,9 @@ export function RemoteWindowBottomDocks({
   const handleTrackedImagePaste = async (
     sid: string,
     file: File,
-    opts?: { clipboardOnly?: boolean },
+    opts?: { clipboardOnly?: boolean; expandDock?: boolean },
   ) => {
-    setInputDockExpanded(true);
+    if (opts?.expandDock) setInputDockExpanded(true);
     const id = `dlg-img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const url = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : '';
     setDialogUploadPreviews((prev) => [...prev, { id, url, name: file.name || 'image.png', status: 'uploading' }]);
@@ -965,8 +972,12 @@ export function RemoteWindowBottomDocks({
     }
   };
 
-  const handleTrackedFileSend = async (sid: string, file: File) => {
-    setInputDockExpanded(true);
+  const handleTrackedFileSend = async (
+    sid: string,
+    file: File,
+    opts?: { expandDock?: boolean },
+  ) => {
+    if (opts?.expandDock) setInputDockExpanded(true);
     const id = `dlg-file-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const name = file.name || 'attachment';
     setDialogUploadPreviews((prev) => [...prev, { id, url: '', name, kind: 'file', status: 'uploading' }]);
@@ -1103,6 +1114,102 @@ export function RemoteWindowBottomDocks({
     }
   }, [inputDockExpanded, landscapeFloating]);
 
+  useEffect(() => {
+    remoteWindowPcKeyboardStateSignalChannel.publish(pcKeyboardOpen);
+  }, [pcKeyboardOpen]);
+
+  useEffect(() => () => {
+    remoteWindowPcKeyboardStateSignalChannel.publish(false);
+  }, []);
+
+  const triggerImagePicker = () => {
+    suppressBackgroundCloseUntilRef.current = Date.now() + 120_000;
+    dialogImageInputRef.current?.click();
+  };
+
+  const triggerFilePicker = () => {
+    suppressBackgroundCloseUntilRef.current = Date.now() + 120_000;
+    dialogFileInputRef.current?.click();
+  };
+
+  const triggerInputCornerToggle = () => {
+    if (onToggleCorner) {
+      focusComposerRemoteTriggeredRef.current = false;
+      focusComposerOnOpen.current = true;
+      // Commit before the trusted tap returns. onRequestKeyboard targets
+      // the terminal's direct IME anchor and would steal composer focus.
+      flushSync(() => {
+        onToggleCorner('input');
+        setPcKeyboardOpen(false);
+      });
+      // Standalone hosts also use this notification to publish the input context.
+      if (!workspace && composerRef.current === document.activeElement) onRequestKeyboard('composer');
+      return;
+    }
+    toggleInputDock();
+  };
+
+  const triggerPcKeyboardToggle = () => {
+    applyPcKeyboardTransition(pcKeyboardOpen ? 'close-pc-keyboard' : 'open-pc-keyboard');
+  };
+
+  const quickInputHandlersRef = useRef({
+    activeSessionId,
+    streamId,
+    inputBlocked,
+    hasImagePaste: Boolean(onImagePaste),
+    hasFileAttach: Boolean(onFileAttach),
+    triggerInputCornerToggle,
+    triggerPcKeyboardToggle,
+    triggerImagePicker,
+    triggerFilePicker,
+  });
+  quickInputHandlersRef.current = {
+    activeSessionId,
+    streamId,
+    inputBlocked,
+    hasImagePaste: Boolean(onImagePaste),
+    hasFileAttach: Boolean(onFileAttach),
+    triggerInputCornerToggle,
+    triggerPcKeyboardToggle,
+    triggerImagePicker,
+    triggerFilePicker,
+  };
+
+  // Synchronous subscription keeps WebView/ArkWeb file-picker activation inside the click stack.
+  useEffect(() => {
+    return remoteWindowQuickInputCommandChannel.subscribe((cmd) => {
+      const h = quickInputHandlersRef.current;
+      if (cmd.sessionId && h.activeSessionId && cmd.sessionId !== h.activeSessionId) return;
+      if (cmd.streamId && h.streamId && cmd.streamId !== h.streamId) return;
+      if (cmd.kind === 'toggle-input') {
+        h.triggerInputCornerToggle();
+      } else if (cmd.kind === 'toggle-pc-keyboard') {
+        h.triggerPcKeyboardToggle();
+      } else if (cmd.kind === 'pick-image') {
+        if (h.hasImagePaste && !h.inputBlocked) h.triggerImagePicker();
+      } else if (cmd.kind === 'pick-file') {
+        if (h.hasFileAttach && !h.inputBlocked) h.triggerFilePicker();
+      }
+    });
+  }, []);
+
+  const inputTriggerPresentation = resolveRemoteWindowInputTriggerPresentation({
+    inputOpen: inputDockExpanded,
+    directImeInput,
+  });
+  const canQuickImagePaste = Boolean(onImagePaste && !inputBlocked);
+  const canQuickFileAttach = Boolean(onFileAttach && !inputBlocked);
+  const visibleQuickTransfers = REMOTE_WINDOW_QUICK_TRANSFER_ACTIONS_TABLE.filter((item) =>
+    item.commandKind === 'pick-image' ? canQuickImagePaste : canQuickFileAttach,
+  );
+  const showBottomQuickStrip = !suppressCornerTriggers
+    && !imeOpen
+    && !landscapeFloating
+    && openCorner == null
+    && !showInputCard
+    && (visibleQuickTransfers.length > 0 || (quickPhraseActions.length > 0 && Boolean(sendInput)));
+
   const windowButtons = quickSlots.map((slot) => {
     const target = slot.targets[0];
     if (!target) return null;
@@ -1122,6 +1229,111 @@ export function RemoteWindowBottomDocks({
 
   return (
     <>
+      <input
+        ref={dialogImageInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        data-testid="remote-window-dialog-image-input"
+        style={{ display: 'none' }}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = '';
+          if (files.length > 0) {
+            void runSequentialPickedTransfers(files, handleTrackedImagePaste);
+          }
+        }}
+      />
+      <input
+        ref={dialogFileInputRef}
+        type="file"
+        multiple
+        data-testid="remote-window-dialog-file-input"
+        style={{ display: 'none' }}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = '';
+          if (files.length > 0) {
+            void runSequentialPickedTransfers(files, handleTrackedFileSend);
+          }
+        }}
+      />
+      {!inputDockExpanded && (dialogUploadPreviews.length > 0 || dialogTransferStatus) ? (
+        <div
+          data-testid="remote-window-floating-transfer-status"
+          data-no-drag="true"
+          style={{
+            position: 'absolute',
+            zIndex: 113,
+            right: layout.dockHorizontalInsetPx + rightRailInsetPx,
+            bottom: (openCorner !== undefined ? layout.inputPillBottom : layout.inputDockBottom) + layout.imeLift + (suppressCornerTriggers ? 0 : 54),
+            maxWidth: `min(340px, calc(100% - ${layout.dockHorizontalInsetPx * 2 + leftRailInsetPx + rightRailInsetPx}px))`,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+            padding: '6px 10px',
+            borderRadius: 12,
+            background: 'var(--zterm-panel-bg)',
+            color: 'var(--zterm-panel-text)',
+            border: '1px solid var(--zterm-panel-border)',
+            boxShadow: 'var(--zterm-settings-shadow)',
+          }}
+        >
+          {dialogUploadPreviews.length > 0 ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', scrollbarWidth: 'none' }}>
+              {dialogUploadPreviews.map((item) => (
+                <div
+                  key={item.id}
+                  style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 5, padding: '2px 4px 2px 2px', borderRadius: 8 }}
+                  className="stream-upload"
+                  data-status={item.status}
+                >
+                  {item.url ? (
+                    <img src={item.url} alt={item.name} style={{ width: 22, height: 22, borderRadius: 4, objectFit: 'cover', display: 'block' }} />
+                  ) : item.kind === 'file' ? (
+                    <RemoteWindowIcon name="file" size={13} />
+                  ) : null}
+                  <span style={{ fontSize: 11, fontWeight: 650, whiteSpace: 'nowrap', maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {item.kind === 'file'
+                      ? (item.status === 'uploading' ? `${item.name}…` : item.status === 'done' ? `✓ ${item.name}` : `失败 ${item.name}`)
+                      : (item.status === 'uploading' ? '传图中…' : item.status === 'done' ? '✓ 已粘贴' : '失败')}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="关闭传输状态"
+                    onClick={() => {
+                      if (item.url) {
+                        try { URL.revokeObjectURL(item.url); } catch { /* ignore */ }
+                      }
+                      setDialogUploadPreviews((prev) => prev.filter((p) => p.id !== item.id));
+                    }}
+                    style={{ background: 'transparent', border: 'none', color: 'inherit', fontSize: 14, padding: '0 4px', cursor: 'pointer' }}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {dialogTransferStatus ? (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span data-testid="remote-window-dialog-transfer-status" style={{ fontSize: 11, color: 'var(--zterm-settings-accent)' }}>
+                {dialogTransferStatus}
+              </span>
+              {dialogUploadPreviews.length === 0 ? (
+                <button
+                  type="button"
+                  aria-label="关闭状态提示"
+                  onClick={() => setDialogTransferStatus(null)}
+                  style={{ background: 'transparent', border: 'none', color: 'inherit', fontSize: 14, padding: '0 4px', cursor: 'pointer' }}
+                >
+                  ×
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {!inputDockExpanded ? (
         <RemoteDisplayAppMover
           activeTarget={activeTarget}
@@ -1246,7 +1458,7 @@ export function RemoteWindowBottomDocks({
         <RemoteWindowIcon name="sliders" size={15} />
         <span>工具</span>
       </button> : null}
-      {!suppressCornerTriggers && !imeOpen && !landscapeFloating && openCorner == null && !showInputCard && quickPhraseActions.length > 0 && sendInput ? (
+      {showBottomQuickStrip ? (
         <div
           data-testid="remote-window-bottom-quick-phrases"
           data-no-drag="true"
@@ -1268,7 +1480,39 @@ export function RemoteWindowBottomDocks({
             overflowX: 'auto',
           }}
         >
-          {quickPhraseActions.map((action) => (
+          {visibleQuickTransfers.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              data-testid={`remote-window-quick-strip-${item.id}`}
+              aria-label={item.ariaLabel}
+              title={item.title}
+              onClick={() => {
+                if (item.commandKind === 'pick-image') triggerImagePicker();
+                else triggerFilePicker();
+              }}
+              style={{
+                minHeight: 30,
+                padding: '0 8px',
+                borderRadius: 8,
+                fontSize: 12,
+                fontWeight: 650,
+                whiteSpace: 'nowrap',
+                border: '1px solid var(--zterm-panel-border)',
+                background: 'transparent',
+                color: 'var(--zterm-panel-text)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                flexShrink: 0,
+                cursor: 'pointer',
+              }}
+            >
+              <RemoteWindowIcon name={item.iconName} size={13} />
+              <span>{item.label}</span>
+            </button>
+          ))}
+          {sendInput ? quickPhraseActions.map((action) => (
             <button
               key={action.id}
               type="button"
@@ -1276,8 +1520,7 @@ export function RemoteWindowBottomDocks({
               onClick={() => {
                 const sequence = action.sequence ?? '';
                 if (!sequence) return;
-                const hasTrailingEnter = /[\r\n]$/.test(sequence);
-                const text = sequence.replace(/[\r\n]+$/, '');
+                const { text, hasTrailingEnter } = parseRemoteWindowQuickPhraseSequence(sequence);
                 if (text) {
                   dispatchRemoteWindowStandaloneText({
                     activeSessionId,
@@ -1311,7 +1554,7 @@ export function RemoteWindowBottomDocks({
             >
               {action.label}
             </button>
-          ))}
+          )) : null}
         </div>
       ) : null}
       {!suppressCornerTriggers && !showInputCard ? <button
@@ -1322,22 +1565,7 @@ export function RemoteWindowBottomDocks({
         aria-label="输入"
         aria-expanded={openCorner === undefined && inputDockExpanded}
         {...inputDrag.handlers}
-        onClick={() => {
-          if (onToggleCorner) {
-            focusComposerRemoteTriggeredRef.current = false;
-            focusComposerOnOpen.current = true;
-            // Commit before the trusted tap returns. onRequestKeyboard targets
-            // the terminal's direct IME anchor and would steal composer focus.
-            flushSync(() => {
-              onToggleCorner('input');
-              setPcKeyboardOpen(false);
-            });
-            // Standalone hosts also use this notification to publish the input context.
-            if (!workspace && composerRef.current === document.activeElement) onRequestKeyboard('composer');
-            return;
-          }
-          toggleInputDock();
-        }}
+        onClick={triggerInputCornerToggle}
         style={{
           position: 'absolute',
           zIndex: 114,
@@ -1363,8 +1591,8 @@ export function RemoteWindowBottomDocks({
         }}
         title="输入"
       >
-        <RemoteWindowIcon name={inputDockExpanded ? 'close' : (directImeInput ? 'kbd-ime' : 'input-compose')} size={15} />
-        <span>{inputDockExpanded ? '收起' : '输入'}</span>
+        <RemoteWindowIcon name={inputTriggerPresentation.iconName} size={15} />
+        <span>{inputTriggerPresentation.label}</span>
       </button> : null}
       {showQuickBar ? (
         <div
@@ -1379,8 +1607,8 @@ export function RemoteWindowBottomDocks({
           }}
           style={{
             position: 'absolute',
-            left: layout.dockHorizontalInsetPx,
-            right: openCorner === 'tools' ? 'auto' : layout.dockHorizontalInsetPx,
+            left: layout.dockHorizontalInsetPx + leftRailInsetPx,
+            right: openCorner === 'tools' ? 'auto' : layout.dockHorizontalInsetPx + rightRailInsetPx,
             width: openCorner === 'tools' ? 'calc(100% - 104px)' : undefined,
             maxWidth: openCorner === 'tools' ? 440 : undefined,
             display: openCorner === 'tools' ? 'flex' : undefined,
@@ -1585,9 +1813,9 @@ export function RemoteWindowBottomDocks({
           onPointerDown={(e) => e.stopPropagation()}
           style={{
             position: 'absolute',
-            left: showInputCard ? 'auto' : layout.dockHorizontalInsetPx,
-            width: showInputCard ? 'min(calc(100% - 104px), 360px)' : undefined,
-            right: layout.dockHorizontalInsetPx,
+            left: showInputCard ? 'auto' : layout.dockHorizontalInsetPx + leftRailInsetPx,
+            width: showInputCard ? `min(calc(100% - ${104 + leftRailInsetPx + rightRailInsetPx}px), 360px)` : undefined,
+            right: layout.dockHorizontalInsetPx + rightRailInsetPx,
             bottom: (openCorner !== undefined ? layout.inputPillBottom : layout.inputDockBottom) + layout.imeLift,
             maxHeight: `calc(100% - ${(openCorner !== undefined ? layout.inputPillBottom : layout.inputDockBottom) + layout.imeLift + 8}px)`,
             overflowY: 'auto',
@@ -1748,35 +1976,6 @@ export function RemoteWindowBottomDocks({
             </div>
           ) : null}
           <div style={{ display: 'flex', flexDirection: 'column', flex: 'none', gap: 8 }}>
-            <input
-              ref={dialogImageInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              data-testid="remote-window-dialog-image-input"
-              style={{ display: 'none' }}
-              onChange={(event) => {
-                const files = Array.from(event.currentTarget.files ?? []);
-                event.currentTarget.value = '';
-                if (files.length > 0) {
-                  void runSequentialPickedTransfers(files, handleTrackedImagePaste);
-                }
-              }}
-            />
-            <input
-              ref={dialogFileInputRef}
-              type="file"
-              multiple
-              data-testid="remote-window-dialog-file-input"
-              style={{ display: 'none' }}
-              onChange={(event) => {
-                const files = Array.from(event.currentTarget.files ?? []);
-                event.currentTarget.value = '';
-                if (files.length > 0) {
-                  void runSequentialPickedTransfers(files, handleTrackedFileSend);
-                }
-              }}
-            />
             <textarea
               ref={composerRef}
               rows={2}
@@ -1833,10 +2032,7 @@ export function RemoteWindowBottomDocks({
                   data-testid="remote-window-dialog-image-btn"
                   aria-label="选择图片并粘贴"
                   title="多选图片并粘贴到远端窗口"
-                  onClick={() => {
-                    suppressBackgroundCloseUntilRef.current = Date.now() + 120_000;
-                    dialogImageInputRef.current?.click();
-                  }}
+                  onClick={triggerImagePicker}
                   className="stream-action"
                 >
                   传图
@@ -1848,10 +2044,7 @@ export function RemoteWindowBottomDocks({
                   data-testid="remote-window-dialog-file-btn"
                   aria-label="发送文件并打开目录"
                   title="选择本地文件发送到目标主机并打开所在目录聚焦"
-                  onClick={() => {
-                    suppressBackgroundCloseUntilRef.current = Date.now() + 120_000;
-                    dialogFileInputRef.current?.click();
-                  }}
+                  onClick={triggerFilePicker}
                   className="stream-action"
                 >
                   文件

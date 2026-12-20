@@ -1445,11 +1445,13 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
         </>
       ) : null}
       {!immersiveFullscreen && renderProjection.showBottomDock && authority.controls && stageGutterLayout.mode === 'side-rails' && (
-        <RemoteWindowSideGutterRails layout={stageGutterLayout} inputMode={inputMode} inputSupported={isRemoteWindowInputSupported(state.target)} networkHudOpen={networkHudOpen} moreOpen={streamStatusOpen} openCorner={openCorner} screenshotBusy={screenshotBusy} onScreenshot={handleRemoteWindowScreenshot} onToggleInputMode={() => handleSelectInputMode(inputMode === 'touch' ? 'mouse' : 'touch')} onToggleNetworkHud={() => setNetworkHudOpen(!networkHudOpen)} onToggleCorner={toggleCorner} onToggleMore={toggleStreamStatus} onRequestKeyboard={handleRequestKeyboard} onQuickKey={authority.input && activeSessionId && currentLockedStreamId && currentLockedTarget ? (events) => { void dispatchRemoteWindowInputEvents([...events]); } : undefined} />
+        <RemoteWindowSideGutterRails layout={stageGutterLayout} inputMode={inputMode} inputSupported={isRemoteWindowInputSupported(state.target)} networkHudOpen={networkHudOpen} moreOpen={streamStatusOpen} openCorner={openCorner} screenshotBusy={screenshotBusy} onScreenshot={handleRemoteWindowScreenshot} onToggleInputMode={() => handleSelectInputMode(inputMode === 'touch' ? 'mouse' : 'touch')} onToggleNetworkHud={() => setNetworkHudOpen(!networkHudOpen)} onToggleCorner={toggleCorner} onToggleMore={toggleStreamStatus} onRequestKeyboard={handleRequestKeyboard} onQuickKey={authority.input && activeSessionId && currentLockedStreamId && currentLockedTarget ? (events) => { void dispatchRemoteWindowInputEvents([...events]); } : undefined} sessionId={activeSessionId} streamId={state.streamId} canImagePaste={Boolean(authority.input && onImagePaste && !navigation?.blocked)} canFileAttach={Boolean(authority.input && onFileAttach && !navigation?.blocked)} />
       )}
       {!immersiveFullscreen && renderProjection.showBottomDock && authority.controls ? (
         <Dock
           suppressCornerTriggers={stageGutterLayout.mode === 'side-rails'}
+          leftRailInsetPx={stageGutterLayout.mode === 'side-rails' ? stageGutterLayout.leftRailWidth + 12 : 0}
+          rightRailInsetPx={stageGutterLayout.mode === 'side-rails' ? stageGutterLayout.rightRailWidth + 12 : 0}
           openCorner={openCorner} onInputExpandedChange={cornerNavigation.setInputExpanded}
           onToggleCorner={toggleCorner}
           moreOpen={streamStatusOpen}
