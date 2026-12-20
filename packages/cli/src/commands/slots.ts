@@ -44,6 +44,10 @@ import {
   type CommandFailed,
   type StoredCliAuth,
 } from './auth.js';
+import {
+  isAuthInvalidError,
+  tryReauthenticateFromDaemon,
+} from './cli-context.js';
 
 export type SlotWidthMode = CliSlotBinding['widthMode'];
 
@@ -151,7 +155,7 @@ export type ResolveSlotCommandResult =
 
 export interface SlotSetOptions {
   store: SharedConfigStore;
-  account: Pick<AccountClient, 'me' | 'directory'>;
+  account: Pick<AccountClient, 'me' | 'directory'> & Partial<Pick<AccountClient, 'login'>>;
   prompts: PromptPort;
   connectionFactory: SlotConnectionFactory;
   renderPreview: SlotPreviewRenderer;
@@ -602,14 +606,13 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
     };
   }
 
-  let directory: RelayAccountDirectory;
-  try {
+  const loadDirectoryForAuth = async (currentAuth: StoredCliAuth): Promise<RelayAccountDirectory | SlotSetResult> => {
     const accountSession = {
-      relayBaseUrl: auth.relayBaseUrl,
-      accessToken: auth.accessToken,
+      relayBaseUrl: currentAuth.relayBaseUrl,
+      accessToken: currentAuth.accessToken,
     };
     const account = await options.account.me(accountSession, signal);
-    if (account.user.id !== auth.userId) {
+    if (account.user.id !== currentAuth.userId) {
       return {
         kind: 'failed',
         stage: 'account',
@@ -620,8 +623,8 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
         },
       };
     }
-    directory = await options.account.directory(accountSession, signal);
-    if (directory.user.id !== auth.userId) {
+    const fetchedDirectory = await options.account.directory(accountSession, signal);
+    if (fetchedDirectory.user.id !== currentAuth.userId) {
       return {
         kind: 'failed',
         stage: 'account',
@@ -632,9 +635,34 @@ export async function slotSetCommand(options: SlotSetOptions): Promise<SlotSetRe
         },
       };
     }
+    return fetchedDirectory;
+  };
+
+  let directory: RelayAccountDirectory;
+  try {
+    const loaded = await loadDirectoryForAuth(auth);
+    if ('kind' in loaded) return loaded;
+    directory = loaded;
   } catch (error) {
     if (isCancellation(error)) return { kind: 'cancelled', stage: 'account' };
-    return mapFailure('account', error, 'directory_failed', '无法读取账号服务器目录。');
+    if (isAuthInvalidError(error)) {
+      const nextAuth = await tryReauthenticateFromDaemon(options.store, options.account, signal);
+      if (nextAuth) {
+        auth = nextAuth;
+        try {
+          const retried = await loadDirectoryForAuth(auth);
+          if ('kind' in retried) return retried;
+          directory = retried;
+        } catch (retryError) {
+          if (isCancellation(retryError)) return { kind: 'cancelled', stage: 'account' };
+          return mapFailure('account', retryError, 'directory_failed', '无法读取账号服务器目录。');
+        }
+      } else {
+        return mapFailure('account', error, 'directory_failed', '无法读取账号服务器目录。');
+      }
+    } else {
+      return mapFailure('account', error, 'directory_failed', '无法读取账号服务器目录。');
+    }
   }
 
   let servers: SlotServerChoice[];

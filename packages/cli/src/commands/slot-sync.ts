@@ -25,12 +25,17 @@ import {
   type CommandError,
   type StoredCliAuth,
 } from './auth.js';
+import {
+  isAuthInvalidError,
+  tryReauthenticateFromDaemon,
+} from './cli-context.js';
 
 const NEVER_ABORTED = new AbortController().signal;
 
 export interface SlotSyncCommandOptions {
   store: SharedConfigStore;
-  account: Pick<AccountClient, 'readSlotConfig' | 'replaceSlotConfig' | 'replaceSlot'>;
+  account: Pick<AccountClient, 'readSlotConfig' | 'replaceSlotConfig' | 'replaceSlot'>
+    & Partial<Pick<AccountClient, 'login'>>;
   direction: 'pull' | 'push';
   scope: SlotSyncScope;
   signal?: AbortSignal;
@@ -98,16 +103,35 @@ async function pull(
   }
   if (!baseline) return loginRequired('pull');
 
-  const auth = baseline.account.auth;
+  let auth = baseline.account.auth;
   let response: CloudSlotResponse;
+  const signal = options.signal ?? NEVER_ABORTED;
   try {
-    response = await options.account.readSlotConfig(
-      authSession(auth),
-      options.signal ?? NEVER_ABORTED,
-    );
+    response = await options.account.readSlotConfig(authSession(auth), signal);
   } catch (error) {
     if (isCancellationError(error)) return cancelled('read');
-    return mapFailure('read', error, 'slot_pull_failed', '无法读取云端槽位。');
+    if (isAuthInvalidError(error)) {
+      const nextAuth = await tryReauthenticateFromDaemon(options.store, options.account, signal);
+      if (nextAuth) {
+        const refreshedBaseline = await slots.readSyncBaseline(scope, options.signal).catch(() => undefined);
+        if (refreshedBaseline) {
+          baseline = refreshedBaseline;
+          auth = baseline.account.auth;
+          try {
+            response = await options.account.readSlotConfig(authSession(auth), signal);
+          } catch (retryError) {
+            if (isCancellationError(retryError)) return cancelled('read');
+            return mapFailure('read', retryError, 'slot_pull_failed', '无法读取云端槽位。');
+          }
+        } else {
+          return mapFailure('read', error, 'slot_pull_failed', '无法读取云端槽位。');
+        }
+      } else {
+        return mapFailure('read', error, 'slot_pull_failed', '无法读取云端槽位。');
+      }
+    } else {
+      return mapFailure('read', error, 'slot_pull_failed', '无法读取云端槽位。');
+    }
   }
 
   if (response.userId !== auth.userId) {
@@ -195,7 +219,7 @@ async function push(
   }
   if (!baseline) return loginRequired('push');
 
-  const auth = baseline.account.auth;
+  let auth = baseline.account.auth;
   let selected: Array<{ slot: number; binding: CliSlotBinding }>;
   if (scope.kind === 'one') {
     const entry = baseline.entries.find((item) => item.slot === scope.slot);
@@ -254,19 +278,21 @@ async function push(
   }
 
   const signal = options.signal ?? NEVER_ABORTED;
-  try {
-    const response = scope.kind === 'one'
-      ? await options.account.replaceSlot(
-        authSession(auth),
+  const sendPush = async (sessionAuth: StoredCliAuth) =>
+    scope.kind === 'one'
+      ? options.account.replaceSlot(
+        authSession(sessionAuth),
         scope.slot,
         bindingWithoutSlot(projected[0]),
         signal,
       )
-      : await options.account.replaceSlotConfig(
-        authSession(auth),
+      : options.account.replaceSlotConfig(
+        authSession(sessionAuth),
         projected,
         signal,
       );
+  try {
+    const response = await sendPush(auth);
     if (response.userId !== auth.userId) return remoteUnknown();
     return {
       kind: 'ok',
@@ -275,6 +301,28 @@ async function push(
       count: projected.length,
     };
   } catch (error) {
+    if (isAuthInvalidError(error)) {
+      const nextAuth = await tryReauthenticateFromDaemon(options.store, options.account, signal);
+      if (nextAuth) {
+        const refreshedBaseline = await slots.readSyncBaseline(scope, options.signal).catch(() => undefined);
+        if (refreshedBaseline) {
+          baseline = refreshedBaseline;
+          auth = baseline.account.auth;
+          try {
+            const retryResponse = await sendPush(auth);
+            if (retryResponse.userId !== auth.userId) return remoteUnknown();
+            return {
+              kind: 'ok',
+              direction: 'push',
+              scope: baseline.scope,
+              count: projected.length,
+            };
+          } catch (retryError) {
+            return pushWriteFailure(retryError);
+          }
+        }
+      }
+    }
     return pushWriteFailure(error);
   }
 }

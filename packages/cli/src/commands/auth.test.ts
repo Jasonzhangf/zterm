@@ -928,4 +928,57 @@ describe('daemon relay auth bootstrap and recovery', () => {
     const stored = await readStoredCliAuth(store);
     expect(stored?.accessToken).toBe('fresh-token-2');
   });
+
+  it('auto-bootstraps missing cli.auth even when authGeneration > 0 unless loggedOutExplicitly is true', async () => {
+    const { store } = await createStore({
+      zterm: {
+        android: {
+          relay: {
+            relayUrl: SERVER,
+            username: USER.username,
+            password: 'daemon-password-secret',
+          },
+        },
+        cli: {
+          authGeneration: 3,
+          server: { relayBaseUrl: SERVER },
+        },
+      },
+    });
+    const login = vi.fn(async () => ({
+      relayBaseUrl: SERVER,
+      user: USER,
+      accessToken: 'recovered-after-lost-auth',
+      directory: directory(SERVER),
+    }));
+
+    const recovered = await ensureStoredCliAuth({
+      store,
+      accountClient: { login },
+      createLoginId: () => 'login-recovered-3',
+      now: () => '2026-12-20T00:00:00.000Z',
+    });
+    expect(recovered?.accessToken).toBe('recovered-after-lost-auth');
+    expect(login).toHaveBeenCalledTimes(1);
+
+    await logoutCommand({ store });
+    const afterLogoutSnap = await store.read();
+    expect((afterLogoutSnap.config.zterm as any).cli.loggedOutExplicitly).toBe(true);
+
+    const blocked = await ensureStoredCliAuth({
+      store,
+      accountClient: { login },
+    });
+    expect(blocked).toBeUndefined();
+    expect(login).toHaveBeenCalledTimes(1);
+
+    await loginFromDaemonCommand({
+      store,
+      account: { login },
+      createLoginId: () => 'login-after-explicit-logout',
+      now: () => '2026-12-20T00:01:00.000Z',
+    });
+    const afterReloginSnap = await store.read();
+    expect((afterReloginSnap.config.zterm as any).cli.loggedOutExplicitly).toBeUndefined();
+  });
 });

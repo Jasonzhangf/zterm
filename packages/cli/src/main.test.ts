@@ -919,6 +919,57 @@ describe('zterm public main contract', () => {
     expect(stdout.read()).toBe('CLI 已是版本 0.1.0。\n');
   });
 
+  it('restores missing CLI auth from daemon relay credentials after upgrade without losing daemon config', async () => {
+    const { store } = testStore();
+    await store.update((config) => {
+      config.mobile = {
+        relay: {
+          relayUrl: CLOUD_RELAY,
+          username: 'jason',
+          password: 'daemon-password-secret',
+        },
+      };
+      return { value: undefined, changed: true };
+    });
+    const stdout = outputCapture();
+    const upgrade = vi.fn(async () => ({
+      beforeVersion: '0.1.8',
+      requestedVersion: '0.1.9',
+      observedVersion: '0.1.9',
+      installationState: 'updated' as const,
+    }));
+    const accountClient = {
+      login: vi.fn(async () => account('upgraded-token')),
+      me: vi.fn(async () => ({
+        relayBaseUrl: CLOUD_RELAY,
+        user: { id: 'user-1', username: 'jason' },
+        accessToken: 'upgraded-token',
+      })),
+      directory: vi.fn(async () => ({
+        schemaVersion: 1,
+        user: { id: 'user-1', username: 'jason' },
+        devices: [],
+        updatedAt: '2026-12-20T00:00:00.000Z',
+      })),
+    } as unknown as Pick<AccountClient, 'login' | 'me' | 'directory'>;
+
+    const exitCode = await runMain(['upgrade'], {
+      store,
+      upgrade,
+      accountClient,
+      stdout: stdout.stream,
+      stderr: outputCapture().stream,
+      signal: new AbortController().signal,
+    });
+
+    expect(exitCode).toBe(0);
+    expect(stdout.read()).toContain('CLI 已升级：0.1.8 -> 0.1.9');
+    expect(stdout.read()).toContain('已自动补齐并保持本机 CLI 登录态。');
+    const after = await store.read();
+    expect((after.config as any).zterm.cli.auth.accessToken).toBe('upgraded-token');
+    expect((after.config as any).mobile.relay.password).toBe('daemon-password-secret');
+  });
+
   it('serves slot help without any network request or config write', async () => {
     const { homeDir, store } = testStore();
     const fetchImpl = vi.fn(async () => {

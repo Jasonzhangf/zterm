@@ -37,7 +37,7 @@ description: 使用本地已登录的 zterm CLI 非交互式执行远端命令�
   ```
   - Relay 地址与账号凭据见 `~/Documents/server/docs/ACCESS_INVENTORY.md`（CLI 登录态持久化在 `~/.zterm/config.json` 的 `zterm.cli.auth`，与仅存本机 `/v1/*` 凭据的 `~/.zterm/daemon-runtime.json` 相互独立）。
   - 若已有 `~/.zterm/config.json` 中的一次性密码字段，可用 `zterm login --from-config` 自动补齐 `zterm.cli.auth`。
-  - 若本机已配置 daemon Relay 凭据（`zterm.android.relay` 或 `mobile.relay`），CLI 在未显式 `zterm logout`（`authGeneration == 0`）且缺少 `zterm.cli.auth` 或遇到 401/`auth_invalid` 时会自动用 daemon 凭据补齐并恢复登录态；也可显式运行 `zterm login --from-daemon`（不会清除 daemon 凭据）。
+  - 若本机已配置 daemon Relay 凭据（`zterm.android.relay` 或 `mobile.relay`），CLI 在未显式 `zterm logout`（未标记 `loggedOutExplicitly: true`）且缺少 `zterm.cli.auth` 或遇到 401/`auth_invalid` 时（包括 `zterm upgrade`、`zterm list`、`zterm exec`、`zterm slot pull/push/set`、`zterm app`）会自动用 daemon 凭据补齐并恢复登录态；也可显式运行 `zterm login --from-daemon`（不会清除 daemon 凭据）。
 - **查看机器、IP、能力与槽位绑定**：
   ```sh
   zterm list        # 等价于 zterm slot list
