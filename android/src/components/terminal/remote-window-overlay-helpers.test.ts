@@ -571,9 +571,9 @@ describe('remote-window-overlay-helpers', () => {
       inputDockExpanded: true,
     });
     expect(bothExpandedWithIme.imeLift).toBe(260);
-    expect(bothExpandedWithIme.shortcutPillBottom).toBe(4);
-    expect(bothExpandedWithIme.inputPillBottom).toBe(4);
-    expect(bothExpandedWithIme.inputDockBottom).toBe(50);
-    expect(bothExpandedWithIme.quickBarBottom).toBe(50 + 98 + 8);
+    expect(bothExpandedWithIme.shortcutPillBottom).toBe(2);
+    expect(bothExpandedWithIme.inputPillBottom).toBe(2);
+    expect(bothExpandedWithIme.inputDockBottom).toBe(48);
+    expect(bothExpandedWithIme.quickBarBottom).toBe(48 + 98 + 8);
   });
 });
