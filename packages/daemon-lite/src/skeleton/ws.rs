@@ -10,8 +10,8 @@ use crate::operators::public_v1::{v1_router, PublicV1Runtime};
 use crate::operators::remote_window_catalog::{CatalogRequests, RemoteWindowCatalog};
 use crate::operators::windows_unlock::{is_unlock_message, UnlockRequests, WindowsUnlockManager};
 use crate::operators::transfer::{
-    is_safe_path_segment, options_cors_response, FileDownloadQuery, RemoteTransferQuery,
-    RemoteTransferStatusQuery, TransferManager,
+    async_stream_reader, is_safe_path_segment, options_cors_response, parse_byte_range,
+    FileDownloadQuery, RemoteTransferQuery, RemoteTransferStatusQuery, TransferManager,
 };
 use axum::body::Body;
 use axum::extract::ws::{Message as AxumWsMessage, WebSocket, WebSocketUpgrade};
@@ -26,6 +26,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::net::TcpListener;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -872,31 +873,50 @@ async fn handle_updates_file(
     AxumPath(filename): AxumPath<String>,
     headers: HeaderMap,
 ) -> Response {
-    if !is_safe_path_segment(&filename, true) {
+    serve_update_file(&state.updates_dir, &filename, &headers).await
+}
+
+async fn serve_update_file(
+    updates_dir: &std::path::Path,
+    filename: &str,
+    headers: &HeaderMap,
+) -> Response {
+    if !is_safe_path_segment(filename, true) {
         return (StatusCode::BAD_REQUEST, "invalid filename").into_response();
     }
-    let path = state.updates_dir.join(&filename);
-    let content_type = resolve_update_content_type(&filename);
-    let Ok(bytes) = tokio::fs::read(&path).await else {
+    let path = updates_dir.join(filename);
+    let content_type = resolve_update_content_type(filename);
+    let Ok(mut file) = tokio::fs::File::open(&path).await else {
         return (StatusCode::NOT_FOUND, "update file not found").into_response();
     };
-    let total_len = bytes.len() as u64;
+    let Ok(meta) = file.metadata().await else {
+        return (StatusCode::NOT_FOUND, "update file not found").into_response();
+    };
+    if !meta.is_file() {
+        return (StatusCode::NOT_FOUND, "update file not found").into_response();
+    }
+    let total_len = meta.len();
     let range_val = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
-    let parsed_range = range_val.and_then(|rv| crate::operators::transfer::parse_byte_range(rv, total_len));
+    let parsed_range = range_val.and_then(|rv| parse_byte_range(rv, total_len));
     match resolve_http_range_plan(range_val.is_some(), parsed_range.is_some()) {
         UpdateFileRangePlan::Partial206 => {
             let (start, end) = parsed_range.unwrap();
-            let slice = bytes[start as usize..=end as usize].to_vec();
+            if file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+                return (StatusCode::INTERNAL_SERVER_ERROR, "failed to seek update file")
+                    .into_response();
+            }
+            let content_len = end - start + 1;
             let content_range = format!("bytes {start}-{end}/{total_len}");
+            let stream = async_stream_reader(file.take(content_len));
             (
                 StatusCode::PARTIAL_CONTENT,
                 [
                     (header::CONTENT_TYPE, content_type.to_string()),
                     (header::ACCEPT_RANGES, "bytes".to_string()),
                     (header::CONTENT_RANGE, content_range),
-                    (header::CONTENT_LENGTH, slice.len().to_string()),
+                    (header::CONTENT_LENGTH, content_len.to_string()),
                 ],
-                slice,
+                Body::from_stream(stream),
             )
                 .into_response()
         }
@@ -905,14 +925,18 @@ async fn handle_updates_file(
             [(header::CONTENT_RANGE, format!("bytes */{total_len}"))],
         )
             .into_response(),
-        UpdateFileRangePlan::Full200 => (
-            [
-                (header::CONTENT_TYPE, content_type),
-                (header::ACCEPT_RANGES, "bytes"),
-            ],
-            bytes,
-        )
-            .into_response(),
+        UpdateFileRangePlan::Full200 => {
+            let stream = async_stream_reader(file);
+            (
+                [
+                    (header::CONTENT_TYPE, content_type.to_string()),
+                    (header::ACCEPT_RANGES, "bytes".to_string()),
+                    (header::CONTENT_LENGTH, total_len.to_string()),
+                ],
+                Body::from_stream(stream),
+            )
+                .into_response()
+        }
     }
 }
 
@@ -1265,5 +1289,76 @@ mod tests {
         let ch_wrapped = wrap_media_reply(&MuxReplyLane::Channel("c1".into()), json!({ "type": "remote-window-answer" }));
         assert_eq!(ch_wrapped["type"], "mux-channel-message");
         assert_eq!(ch_wrapped["payload"]["channelId"], "c1");
+    }
+
+    #[tokio::test]
+    async fn handle_updates_file_streams_200_206_and_416() {
+        let dir = std::env::temp_dir().join(format!("zterm-ws-updates-{}", uuid::Uuid::new_v4()));
+        tokio::fs::create_dir_all(&dir).await.expect("mkdir");
+        // Larger than HTTP_STREAM_READ_BYTES (64 KiB) to exercise multi-chunk streaming.
+        let mut payload = Vec::with_capacity(150_000);
+        for i in 0..150_000usize {
+            payload.push((i % 251) as u8);
+        }
+        let file_path = dir.join("release.apk");
+        tokio::fs::write(&file_path, &payload).await.expect("write fixture");
+
+        // 200 Full stream
+        let resp_200 = serve_update_file(&dir, "release.apk", &HeaderMap::new()).await;
+        assert_eq!(resp_200.status(), StatusCode::OK);
+        assert_eq!(
+            resp_200.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+            Some("application/vnd.android.package-archive")
+        );
+        assert_eq!(
+            resp_200.headers().get(header::ACCEPT_RANGES).and_then(|v| v.to_str().ok()),
+            Some("bytes")
+        );
+        assert_eq!(
+            resp_200.headers().get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()),
+            Some(payload.len().to_string()).as_deref()
+        );
+        let body_200 = axum::body::to_bytes(resp_200.into_body(), usize::MAX)
+            .await
+            .expect("collect 200 body");
+        assert_eq!(body_200.as_ref(), payload.as_slice());
+
+        // 206 Partial stream across chunk boundary
+        let mut range_headers = HeaderMap::new();
+        range_headers.insert(header::RANGE, "bytes=1000-70000".parse().unwrap());
+        let resp_206 = serve_update_file(&dir, "release.apk", &range_headers).await;
+        assert_eq!(resp_206.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            resp_206.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+            Some("application/vnd.android.package-archive")
+        );
+        assert_eq!(
+            resp_206.headers().get(header::ACCEPT_RANGES).and_then(|v| v.to_str().ok()),
+            Some("bytes")
+        );
+        assert_eq!(
+            resp_206.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok()),
+            Some(format!("bytes 1000-70000/{}", payload.len())).as_deref()
+        );
+        assert_eq!(
+            resp_206.headers().get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()),
+            Some("69001")
+        );
+        let body_206 = axum::body::to_bytes(resp_206.into_body(), usize::MAX)
+            .await
+            .expect("collect 206 body");
+        assert_eq!(body_206.as_ref(), &payload[1000..=70000]);
+
+        // 416 Unsatisfiable range
+        let mut bad_headers = HeaderMap::new();
+        bad_headers.insert(header::RANGE, format!("bytes={}-", payload.len() + 10).parse().unwrap());
+        let resp_416 = serve_update_file(&dir, "release.apk", &bad_headers).await;
+        assert_eq!(resp_416.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(
+            resp_416.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok()),
+            Some(format!("bytes */{}", payload.len())).as_deref()
+        );
+
+        let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 }

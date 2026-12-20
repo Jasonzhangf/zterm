@@ -6,6 +6,7 @@ use crate::operators::pty::PtyManager;
 use crate::operators::remote_window_catalog::RemoteWindowCatalog;
 use crate::operators::transfer::TransferManager;
 use anyhow::Result;
+use bytes::{Bytes, BytesMut};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -338,20 +339,14 @@ async fn run_peer_loop(
         sockets.push((local_addr, Arc::new(sock)));
     }
 
-    let (pkt_tx, mut pkt_rx) = mpsc::channel::<(SocketAddr, SocketAddr, Vec<u8>)>(256);
+    let (pkt_tx, mut pkt_rx) = mpsc::channel::<(SocketAddr, SocketAddr, Bytes)>(256);
     let mut recv_tasks = Vec::with_capacity(sockets.len());
     for (local_addr, sock) in &sockets {
-        let sock = Arc::clone(sock);
-        let local_addr = *local_addr;
-        let pkt_tx = pkt_tx.clone();
-        recv_tasks.push(tokio::spawn(async move {
-            let mut buf = vec![0u8; 65536];
-            while let Ok((n, source)) = sock.recv_from(&mut buf).await {
-                if pkt_tx.send((local_addr, source, buf[..n].to_vec())).await.is_err() {
-                    break;
-                }
-            }
-        }));
+        recv_tasks.push(spawn_udp_recv_task(
+            *local_addr,
+            Arc::clone(sock),
+            pkt_tx.clone(),
+        ));
     }
     let _recv_tasks_guard = AbortTasksOnDrop(recv_tasks);
 
@@ -526,7 +521,7 @@ async fn run_peer_loop(
                 send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame::new(false, wrapped.to_string())]);
             }
             Some((destination, source, packet)) = pkt_rx.recv() => {
-                if let Ok(contents) = packet.as_slice().try_into() {
+                if let Ok(contents) = packet.as_ref().try_into() {
                     let _ = rtc.handle_input(Input::Receive(
                         Instant::now(),
                         Receive {
@@ -614,6 +609,32 @@ async fn run_peer_loop(
     Ok(())
 }
 
+const UDP_RECV_BUF_CAPACITY: usize = 65536;
+
+fn spawn_udp_recv_task(
+    local_addr: SocketAddr,
+    sock: Arc<UdpSocket>,
+    pkt_tx: mpsc::Sender<(SocketAddr, SocketAddr, Bytes)>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut buf = BytesMut::with_capacity(UDP_RECV_BUF_CAPACITY);
+        loop {
+            if buf.capacity() < UDP_RECV_BUF_CAPACITY {
+                buf.reserve(UDP_RECV_BUF_CAPACITY);
+            }
+            match sock.recv_buf_from(&mut buf).await {
+                Ok((_, source)) => {
+                    let pkt = buf.split().freeze();
+                    if pkt_tx.send((local_addr, source, pkt)).await.is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    })
+}
+
 fn send_mux_frames(
     rtc: &mut Rtc,
     control_cid: Option<ChannelId>,
@@ -696,5 +717,37 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         assert_eq!(weak.strong_count(), 0, "UDP recv task must release socket on drop");
+    }
+
+    #[tokio::test]
+    async fn udp_recv_task_forwards_bytes_packets_over_loopback() {
+        let recv_sock = Arc::new(UdpSocket::bind("127.0.0.1:0").await.expect("bind recv"));
+        let local_addr = recv_sock.local_addr().expect("recv local addr");
+        let send_sock = UdpSocket::bind("127.0.0.1:0").await.expect("bind send");
+        let sender_addr = send_sock.local_addr().expect("send local addr");
+
+        let (pkt_tx, mut pkt_rx) = mpsc::channel::<(SocketAddr, SocketAddr, Bytes)>(8);
+        let _guard = AbortTasksOnDrop(vec![spawn_udp_recv_task(local_addr, recv_sock, pkt_tx)]);
+
+        let payload1 = b"stun-probe-bytes";
+        let payload2 = vec![0xABu8; 1400];
+        send_sock.send_to(payload1, local_addr).await.expect("send 1");
+        let (dst1, src1, pkt1) = tokio::time::timeout(Duration::from_secs(2), pkt_rx.recv())
+            .await
+            .expect("recv 1 timeout")
+            .expect("recv 1 closed");
+        assert_eq!(dst1, local_addr);
+        assert_eq!(src1, sender_addr);
+        assert_eq!(pkt1.as_ref(), payload1);
+        drop(pkt1);
+
+        send_sock.send_to(&payload2, local_addr).await.expect("send 2");
+        let (dst2, src2, pkt2) = tokio::time::timeout(Duration::from_secs(2), pkt_rx.recv())
+            .await
+            .expect("recv 2 timeout")
+            .expect("recv 2 closed");
+        assert_eq!(dst2, local_addr);
+        assert_eq!(src2, sender_addr);
+        assert_eq!(pkt2.as_ref(), payload2.as_slice());
     }
 }

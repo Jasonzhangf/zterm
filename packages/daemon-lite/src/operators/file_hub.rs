@@ -1709,11 +1709,11 @@ fn json_error(status: StatusCode, code: &str, message: impl Into<String>) -> Res
 }
 
 struct MpscByteStream {
-    rx: tokio::sync::mpsc::Receiver<Result<Vec<u8>, std::io::Error>>,
+    rx: tokio::sync::mpsc::Receiver<Result<bytes::Bytes, std::io::Error>>,
 }
 
 impl futures_util::Stream for MpscByteStream {
-    type Item = Result<Vec<u8>, std::io::Error>;
+    type Item = Result<bytes::Bytes, std::io::Error>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         self.rx.poll_recv(cx)
@@ -2121,9 +2121,16 @@ async fn proxy_upload_to_remote(
                 }
             };
             let mut offset: u64 = 0;
-            let mut buf = vec![0u8; REMOTE_UPLOAD_CHUNK_BYTES];
+            let mut buf = bytes::BytesMut::with_capacity(REMOTE_UPLOAD_CHUNK_BYTES);
             let chunk_res = loop {
-                let n = match file.read(&mut buf).await {
+                if buf.capacity() < REMOTE_UPLOAD_CHUNK_BYTES {
+                    buf.reserve(REMOTE_UPLOAD_CHUNK_BYTES);
+                }
+                let n = match (&mut file)
+                    .take(REMOTE_UPLOAD_CHUNK_BYTES as u64)
+                    .read_buf(&mut buf)
+                    .await
+                {
                     Ok(n) => n,
                     Err(e) => {
                         let _ = tokio::fs::remove_file(part_path).await;
@@ -2139,11 +2146,12 @@ async fn proxy_upload_to_remote(
                     Ok(u) => u,
                     Err(e) => break Err(e),
                 };
+                let chunk = buf.split().freeze();
                 let req = apply_peer_auth(
                     rt.http_client
                         .post(url)
                         .header(header::CONTENT_TYPE, "application/octet-stream")
-                        .body(buf[..n].to_vec()),
+                        .body(chunk),
                     auth_token.as_deref(),
                 );
                 match req.send().await {
@@ -2825,12 +2833,12 @@ pub async fn handle_item_content(
                     .body(Body::empty())
                     .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
             }
-            let (tx, rx) = tokio::sync::mpsc::channel::<Result<Vec<u8>, std::io::Error>>(16);
+            let (tx, rx) = tokio::sync::mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(16);
             tokio::spawn(async move {
                 loop {
                     match resp.chunk().await {
                         Ok(Some(chunk)) => {
-                            if tx.send(Ok(chunk.to_vec())).await.is_err() {
+                            if tx.send(Ok(chunk)).await.is_err() {
                                 break;
                             }
                         }
@@ -3745,5 +3753,24 @@ mod tests {
         srv_b.abort();
         srv_relay.abort();
         let _ = std::fs::remove_dir_all(&base_dir);
+    }
+
+    #[tokio::test]
+    async fn mpsc_byte_stream_preserves_bytes_pointer_identity() {
+        let original = bytes::Bytes::from_static(b"zero-copy-file-hub-chunk");
+        let expected_ptr = original.as_ptr();
+        let (tx, rx) = tokio::sync::mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(2);
+        tx.send(Ok(original)).await.expect("send chunk");
+        drop(tx);
+
+        let mut stream = MpscByteStream { rx };
+        let received = stream
+            .next()
+            .await
+            .expect("stream item")
+            .expect("stream ok");
+        assert_eq!(received.as_ptr(), expected_ptr);
+        assert_eq!(received.as_ref(), b"zero-copy-file-hub-chunk");
+        assert!(stream.next().await.is_none());
     }
 }
