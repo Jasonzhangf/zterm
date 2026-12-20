@@ -31,7 +31,7 @@ zterm session delete --device coder2 work-v2
 For offline installation from a packed tarball:
 
 ```sh
-npm install -g ./jsonstudio-zterm-cli-0.1.7.tgz
+npm install -g ./jsonstudio-zterm-cli-0.1.8.tgz
 zterm skill install
 ```
 
@@ -67,7 +67,7 @@ mirror delivery.
 registry. CLI `0.1.5` adds the `zterm app` cross-machine message and file
 commands; daemon `0.1.4` adds the `/app` WebSocket gateway they use.
 
-CLI 0.1.7 builds independently of the retired Node server tree. Compatibility
+CLI 0.1.8 builds independently of the retired Node server tree and adds automatic daemon-relay auth bootstrap/recovery (`zterm login --from-daemon`) plus live-session rebind/refresh for `zterm exec <slot>`. Compatibility
 tests use published daemon packages. To run the isolated fixture, set
 `CLI_BLACKBOX_RUNTIME` to the extracted platform package's runtime directory.
 

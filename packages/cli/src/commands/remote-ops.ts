@@ -1,6 +1,10 @@
 import { Writable } from 'node:stream';
 import type { AuthenticatedAccount } from '../account-client.js';
-import { readStoredCliAuth } from './auth.js';
+import { ensureStoredCliAuth } from './auth.js';
+import {
+  CLI_EXEC_SESSION_SELECT_CHIPS,
+  CLI_EXEC_SESSION_SELECT_TABLE,
+} from '../operators/cli-exec-session-chips.js';
 import {
   matchServerChoice,
   matchSessionChoice,
@@ -10,7 +14,7 @@ import {
   type SlotServerChoice,
   type SlotSessionTarget,
 } from './slots.js';
-import type { CliSlotBinding } from '../slot-store.js';
+import { SlotStore, type CliSlotBinding } from '../slot-store.js';
 import { detectExecShell } from '../exec-session.js';
 import {
   commandExitCode,
@@ -91,8 +95,10 @@ export async function resolveRemoteTarget(
   account: AuthenticatedAccount;
   server: SlotServerChoice;
   boundBinding?: CliSlotBinding;
+  boundSlot?: number;
 } | { errorExitCode: number }> {
   let boundBinding: CliSlotBinding | undefined;
+  let boundSlot: number | undefined;
   if (target.slot !== undefined) {
     const resolved = await resolveSlotCommand({
       store: context.store,
@@ -108,12 +114,17 @@ export async function resolveRemoteTarget(
       return { errorExitCode: commandExitCode(resolved) };
     }
     boundBinding = resolved.value.binding;
+    boundSlot = resolved.value.slot;
   }
 
-  const auth = await readStoredCliAuth(context.store, context.signal);
+  const auth = await ensureStoredCliAuth({
+    store: context.store,
+    accountClient: context.accountClient,
+    signal: context.signal,
+  });
   if (!auth) {
     writeLine(context.stderr, '尚未登录或本机登录态缺少服务器配置。');
-    writeLine(context.stderr, '请先运行 zterm login（若 ~/.zterm/config.json 已配置 loginInput，也可运行 zterm login --from-config）。');
+    writeLine(context.stderr, '请先运行 zterm login（若本机已配置 daemon Relay 凭据，也可运行 zterm login --from-daemon；若已配置 loginInput，可运行 zterm login --from-config）。');
     return { errorExitCode: 1 };
   }
 
@@ -141,7 +152,7 @@ export async function resolveRemoteTarget(
       writeLine(context.stderr, '请运行 zterm list 查看可用设备名称或 deviceId。');
       return { errorExitCode: 1 };
     }
-    return { account, server: matched.server, boundBinding };
+    return { account, server: matched.server, boundBinding, boundSlot };
   }
 
   if (boundBinding) {
@@ -155,7 +166,7 @@ export async function resolveRemoteTarget(
       writeLine(context.stderr, '请运行 zterm list 或重新运行 zterm slot set <slot>。');
       return { errorExitCode: 1 };
     }
-    return { account, server: matchedById, boundBinding };
+    return { account, server: matchedById, boundBinding, boundSlot };
   }
 
   writeLine(context.stderr, '请指定 <slot> 或 --device <nameOrId>。');
@@ -586,92 +597,157 @@ export async function runExec(args: string[], context: MainContext): Promise<num
     context.signal,
   );
 
+  let sessions: SlotSessionTarget[];
+  try {
+    sessions = sessionChoices(sessionCatalog(await connection.listSessions({}, context.signal)));
+  } catch (error) {
+    try {
+      await connection.close('exec-list-failed');
+    } catch {}
+    throw error;
+  }
+
+  const boundBinding = resolved.boundBinding;
+  const targetKind = sessionQuery !== undefined
+    ? 'explicit-session'
+    : boundBinding !== undefined
+      ? 'bound-slot'
+      : 'device-default';
+
+  const explicitMatches = sessionQuery !== undefined
+    ? sessions.filter((s) => s.name === sessionQuery || s.stableId === sessionQuery)
+    : [];
+  const boundExactMatch = boundBinding !== undefined
+    ? sessions.find((s) => s.stableId === boundBinding.session.stableId)
+    : undefined;
+  const boundNameMatches = boundBinding !== undefined
+    ? sessions.filter((s) => s.name === boundBinding.session.name)
+    : [];
+  const mainSession = sessions.find((s) => s.name === 'main');
+
+  const selection = CLI_EXEC_SESSION_SELECT_CHIPS.run(
+    CLI_EXEC_SESSION_SELECT_TABLE,
+    {
+      targetKind,
+      explicitMatchCount: explicitMatches.length,
+      hasBoundExactMatch: Boolean(boundExactMatch),
+      boundNameMatchCount: boundNameMatches.length,
+      sessionCount: sessions.length,
+      hasMainSession: Boolean(mainSession),
+    },
+  );
+
   let selectedSession: CliSlotBinding['session'];
   let createdFreshWithCwd = false;
-  if (sessionQuery !== undefined || resolved.boundBinding === undefined) {
-    let sessions: SlotSessionTarget[];
+  let shouldRefreshSlotBinding = false;
+
+  const createAndMatch = async (name: string, closeReason: string): Promise<SlotSessionTarget | undefined> => {
     try {
-      sessions = sessionChoices(sessionCatalog(await connection.listSessions({}, context.signal)));
-    } catch (error) {
-      try {
-        await connection.close('exec-list-failed');
-      } catch {}
-      throw error;
-    }
-    if (sessions.length === 0 && sessionQuery === undefined) {
-      try {
-        const created = await connection.createSession(
-          {
-            sessionName: 'main',
-            ...(cwd ? { cwd } : {}),
-            ...(ttlMs !== undefined ? { ttlMs } : {}),
-          },
-          context.signal,
-        );
-        sessions = sessionChoices(sessionCatalog(created));
-        createdFreshWithCwd = Boolean(cwd);
-      } catch (error) {
-        try {
-          await connection.close('exec-create-main-failed');
-        } catch {}
-        throw error;
-      }
-    }
-    if (sessionQuery !== undefined) {
-      let matched = matchSessionChoice(sessions, sessionQuery);
-      if (matched.kind === 'error') {
-        try {
-          const created = await connection.createSession(
-            {
-              sessionName: sessionQuery,
-              ...(cwd ? { cwd } : {}),
-              ...(ttlMs !== undefined ? { ttlMs } : {}),
-            },
-            context.signal,
-          );
-          sessions = sessionChoices(sessionCatalog(created));
-          matched = matchSessionChoice(sessions, sessionQuery);
-          createdFreshWithCwd = Boolean(cwd);
-        } catch (error) {
-          try {
-            await connection.close('exec-create-session-failed');
-          } catch {}
-          throw error;
-        }
-      }
+      const created = await connection.createSession(
+        {
+          sessionName: name,
+          ...(cwd ? { cwd } : {}),
+          ...(ttlMs !== undefined ? { ttlMs } : {}),
+        },
+        context.signal,
+      );
+      sessions = sessionChoices(sessionCatalog(created));
+      createdFreshWithCwd = Boolean(cwd);
+      const matched = matchSessionChoice(sessions, name);
       if (matched.kind === 'error') {
         try {
           await connection.close('exec-session-not-found');
         } catch {}
         writeLine(context.stderr, matched.message);
-        return 1;
+        return undefined;
       }
-      selectedSession = matched.session;
-    } else if (sessions.length === 0) {
+      return matched.session;
+    } catch (error) {
       try {
-        await connection.close('exec-no-sessions');
+        await connection.close(closeReason);
       } catch {}
-      writeLine(context.stderr, '目标机器没有可用 session，请先用 zterm session create 创建。');
-      return 1;
-    } else if (sessions.length === 1) {
-      selectedSession = sessions[0]!;
-    } else {
-      const mainSession = sessions.find((s) => s.name === 'main');
-      if (mainSession) {
-        selectedSession = mainSession;
-      } else {
-        try {
-          await connection.close('exec-session-ambiguous');
-        } catch {}
-        writeLine(
-          context.stderr,
-          `目标机器存在多个 session（${sessions.map((s) => s.name).join(', ')}），请使用 --session <name> 指定。`,
-        );
-        return 2;
-      }
+      throw error;
     }
-  } else {
-    selectedSession = resolved.boundBinding.session;
+  };
+
+  switch (selection.action) {
+    case 'use-matched-explicit': {
+      selectedSession = explicitMatches[0]!;
+      break;
+    }
+    case 'reject-explicit-ambiguous': {
+      try {
+        await connection.close('exec-session-ambiguous');
+      } catch {}
+      const matched = matchSessionChoice(sessions, sessionQuery!);
+      writeLine(context.stderr, matched.kind === 'error' ? matched.message : '匹配到多个同名 session。');
+      return 1;
+    }
+    case 'create-explicit-session': {
+      const created = await createAndMatch(sessionQuery!, 'exec-create-session-failed');
+      if (!created) return 1;
+      selectedSession = created;
+      break;
+    }
+    case 'use-bound-exact': {
+      selectedSession = boundExactMatch!;
+      break;
+    }
+    case 'rebind-bound-by-name': {
+      selectedSession = boundNameMatches[0]!;
+      shouldRefreshSlotBinding = true;
+      break;
+    }
+    case 'create-bound-session': {
+      const created = await createAndMatch(boundBinding!.session.name, 'exec-create-bound-failed');
+      if (!created) return 1;
+      selectedSession = created;
+      shouldRefreshSlotBinding = true;
+      break;
+    }
+    case 'create-main': {
+      const created = await createAndMatch('main', 'exec-create-main-failed');
+      if (!created) return 1;
+      selectedSession = created;
+      break;
+    }
+    case 'use-single': {
+      selectedSession = sessions[0]!;
+      break;
+    }
+    case 'use-main': {
+      selectedSession = mainSession!;
+      break;
+    }
+    case 'reject-multiple-ambiguous': {
+      try {
+        await connection.close('exec-session-ambiguous');
+      } catch {}
+      writeLine(
+        context.stderr,
+        `目标机器存在多个 session（${sessions.map((s) => s.name).join(', ')}），请使用 --session <name> 指定。`,
+      );
+      return 2;
+    }
+  }
+
+  if (
+    shouldRefreshSlotBinding
+    && resolved.boundSlot !== undefined
+    && boundBinding !== undefined
+    && sessionQuery === undefined
+    && selectedSession.stableId !== boundBinding.session.stableId
+  ) {
+    try {
+      await new SlotStore(context.store).saveIfUnchanged({
+        slot: resolved.boundSlot,
+        expected: boundBinding,
+        binding: { ...boundBinding, session: selectedSession },
+        signal: context.signal,
+      });
+    } catch {
+      // Best-effort local slot refresh must never block remote command execution.
+    }
   }
 
   if (!createdFreshWithCwd && ttlMs !== undefined && typeof connection.updateSessionTtl === 'function') {

@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import { AccountClient } from './account-client.js';
 import { createApplicationConnection } from './application-connection.js';
-import { loginCommand, logoutCommand } from './commands/auth.js';
+import { loginCommand, loginFromDaemonCommand, logoutCommand } from './commands/auth.js';
 import { resolveSlotCommand, selectSlotCommand } from './commands/slots.js';
 import { runCpCommand } from './commands/cp.js';
 import { runDeliverCommand } from './commands/deliver.js';
@@ -58,7 +58,7 @@ const HELP = `用法：
   zterm session delete <slot|--device <nameOrId>> <sessionName>
   zterm skill install [--target all|agents|gemini|codex|project] [--dir <path>]
   zterm skill show
-  zterm login [--from-config]
+  zterm login [--from-config | --from-daemon]
   zterm logout
   zterm slot list
   zterm slot rename <slot> <name>
@@ -92,16 +92,25 @@ const HELP = `用法：
 
 
 async function runLogin(args: string[], context: MainContext): Promise<number> {
-  if (args.length > 1 || (args.length === 1 && args[0] !== '--from-config')) {
-    return usage(context.stderr, 'zterm login [--from-config]');
+  if (
+    args.length > 1
+    || (args.length === 1 && args[0] !== '--from-config' && args[0] !== '--from-daemon')
+  ) {
+    return usage(context.stderr, 'zterm login [--from-config | --from-daemon]');
   }
-  const result = await loginCommand({
-    store: context.store,
-    account: context.accountClient,
-    prompts: context.prompts,
-    fromConfig: args[0] === '--from-config',
-    signal: context.signal,
-  });
+  const result = args[0] === '--from-daemon'
+    ? await loginFromDaemonCommand({
+        store: context.store,
+        account: context.accountClient,
+        signal: context.signal,
+      })
+    : await loginCommand({
+        store: context.store,
+        account: context.accountClient,
+        prompts: context.prompts,
+        fromConfig: args[0] === '--from-config',
+        signal: context.signal,
+      });
   if (result.kind === 'ok') {
     writeLine(
       context.stdout,

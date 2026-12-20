@@ -52,7 +52,7 @@ import {
   type TransferConnection,
 } from '../remote-transfer.js';
 import { appendTransferLog } from '../transfer-log.js';
-import { readStoredCliAuth } from './auth.js';
+import { ensureStoredCliAuth } from './auth.js';
 import {
   commandExitCode,
   hasHelp,
@@ -214,7 +214,11 @@ async function refreshHubAccountBestEffort(
   existing?: AuthenticatedAccount,
 ): Promise<AuthenticatedAccount | undefined> {
   if (existing) return existing;
-  const stored = await readStoredCliAuth(context.store, context.signal);
+  const stored = await ensureStoredCliAuth({
+    store: context.store,
+    accountClient: context.accountClient,
+    signal: context.signal,
+  });
   if (!stored) return undefined;
   return refreshAuthenticatedAccount(
     stored,

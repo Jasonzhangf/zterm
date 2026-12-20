@@ -37,6 +37,7 @@ description: 使用本地已登录的 zterm CLI 非交互式执行远端命令�
   ```
   - Relay 地址与账号凭据见 `~/Documents/server/docs/ACCESS_INVENTORY.md`（CLI 登录态持久化在 `~/.zterm/config.json` 的 `zterm.cli.auth`，与仅存本机 `/v1/*` 凭据的 `~/.zterm/daemon-runtime.json` 相互独立）。
   - 若已有 `~/.zterm/config.json` 中的一次性密码字段，可用 `zterm login --from-config` 自动补齐 `zterm.cli.auth`。
+  - 若本机已配置 daemon Relay 凭据（`zterm.android.relay` 或 `mobile.relay`），CLI 在未显式 `zterm logout`（`authGeneration == 0`）且缺少 `zterm.cli.auth` 或遇到 401/`auth_invalid` 时会自动用 daemon 凭据补齐并恢复登录态；也可显式运行 `zterm login --from-daemon`（不会清除 daemon 凭据）。
 - **查看机器、IP、能力与槽位绑定**：
   ```sh
   zterm list        # 等价于 zterm slot list
@@ -81,6 +82,7 @@ zterm exec --device coder2 --session agent-a --cwd /opt/app --timeout 2m --json 
 # Windows PowerShell 设备自动适配 PowerShell 退出码包裹
 zterm exec --device jason-hw-desktop -- "Get-Service ZTermDaemon"
 ```
+- **槽位自动重绑（`zterm exec <slot>`）**：`zterm exec <slot>` 会在执行前核对远端实时 session 列表；若原 `stableId` 因 daemon 升级或闲置回收而失效，会按同名 session 自动重绑（或重建）并尽力刷新本地槽位绑定。交互式 `zterm <slot>` 仍保持严格 `expectedSessionIdentity` 校验。
 - **超时设置与阻塞处理**：
   - `zterm exec` **默认超时为 `30000ms`（30s）**，超时返回退出码 `124` 并自动向远端发送 `Ctrl-C`（`\x03`）中断信号，避免单次超时把共用 `main` 会话锁死。
   - 预计超过 30s 的命令（如安装、构建、下载、重启服务）**必须**主动设置 `--timeout`（支持纯毫秒如 `--timeout 120000`，或带单位如 `--timeout 2m`、`--timeout 90s`）。

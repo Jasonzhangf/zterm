@@ -4,7 +4,7 @@ import type { AccountClient, AuthenticatedAccount } from '../account-client.js';
 import type { SessionConnection } from '../connection.js';
 import { createAnsiProjection } from '../ansi-projection.js';
 import {
-  readStoredCliAuth,
+  ensureStoredCliAuth,
   type StoredCliAuth,
 } from './auth.js';
 import {
@@ -334,7 +334,11 @@ export async function launchBinding(
   context: MainContext,
 ): Promise<number> {
   validateBinding(binding);
-  const auth = await readStoredCliAuth(context.store, context.signal);
+  const auth = await ensureStoredCliAuth({
+    store: context.store,
+    accountClient: context.accountClient,
+    signal: context.signal,
+  });
   const authGate = CLI_SLOT_BINDING_PREFLIGHT_CHIPS.run(
     CLI_SLOT_BINDING_PREFLIGHT_TABLE,
     {
@@ -421,7 +425,11 @@ async function loadBestEffortDirectory(
   forceRefresh = false,
 ): Promise<RelayAccountDirectory | undefined> {
   try {
-    const auth = await readStoredCliAuth(context.store, context.signal);
+    const auth = await ensureStoredCliAuth({
+      store: context.store,
+      accountClient: context.accountClient,
+      signal: context.signal,
+    });
     if (!auth) return undefined;
     const account = await refreshAuthenticatedAccount(auth, context.accountClient, context.signal, {
       store: context.store,
@@ -622,6 +630,11 @@ async function runSlotSync(
   scope: SlotSyncScope,
   context: MainContext,
 ): Promise<number> {
+  await ensureStoredCliAuth({
+    store: context.store,
+    accountClient: context.accountClient,
+    signal: context.signal,
+  }).catch(() => undefined);
   const result = await slotSyncCommand({
     store: context.store,
     account: cloudSlotAccount(context.accountClient),
@@ -759,6 +772,11 @@ async function runSlotSet(rest: string[], context: MainContext): Promise<number>
       ? widthStr
       : undefined;
 
+  await ensureStoredCliAuth({
+    store: context.store,
+    accountClient: context.accountClient,
+    signal: context.signal,
+  }).catch(() => undefined);
   const result = await slotSetCommand({
     store: context.store,
     account: context.accountClient,
