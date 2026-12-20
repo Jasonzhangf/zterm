@@ -1,0 +1,6 @@
+<!-- project-memory:v1 {"category":"lesson","created_at":"","entry_kind":null,"id":"zterm-atlas-60fps-staggered-thumbnails","importance":0,"memory_level":3,"review_evidence":[],"review_status":"unreviewed","rule_control":null,"source_refs":[],"tags":["atlas","canvas","fps","qos","webrtc"],"updated_at":""} -->
+
+# Multi-window atlas 60fps QoS cap, staggered thumbnails, and rendered FPS HUD
+
+PR #581 (456f840f, 0.1.6.3720) fixed 74 FPS HUD vs stuttered ~3 FPS perceived playback on 6-window 2700x2000 atlas over 60 Hz HarmonyOS ArkWeb. Root causes: (1) VideoQoS ramped non-game multi-window atlas to 120 FPS / 80 Mbps while ArkWeb MediaCodec dropped frames with render=0 and 50-119ms stalls; (2) useRemoteWindowCompositeCanvas.ts read clientWidth/clientHeight and executed 7 synchronous drawImage calls in one frame every 200ms; (3) RemoteWindowNetworkHud.tsx displayed WebRTC decoded framesPerSecond instead of presented FPS. Fix: add is_atlas() in zterm-capture-vt and cap multi-window atlas FPS probing at 60 FPS in QOS_ADAPTIVE_CEILING_PROBE_RULES (preserving 80/35 Mbps bitrate caps and single-window 120/90 FPS), cache thumbnail CSS sizes via ResizeObserver+WeakMap and stagger ready thumbnail redraws to 1 tile per 180ms, and track real renderedFps via requestVideoFrameCallback in useRemoteWindowPlayback.ts for RemoteWindowNetworkHud.tsx.
+<!-- project-memory:end -->

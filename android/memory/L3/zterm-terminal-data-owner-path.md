@@ -1,4 +1,4 @@
-<!-- project-memory:v1 {"category":"path","created_at":"2026-09-05T12:49:44.940817+00:00","id":"zterm-terminal-data-owner-path","importance":99,"memory_level":3,"review_evidence":[],"review_status":"unreviewed","source_refs":["docs/architecture.md","docs/decisions/2026-09-05-runtime-memory-truth.md","docs/function-map.md"],"tags":["flow","frame-assembly","mirror","owner","sparse-buffer","terminal","ui"],"updated_at":"2026-09-05T12:49:44.940817+00:00"} -->
+<!-- project-memory:v1 {"category":"path","created_at":"2026-09-05T12:49:44.940817+00:00","entry_kind":null,"id":"zterm-terminal-data-owner-path","importance":99,"memory_level":3,"review_evidence":[],"review_status":"unreviewed","rule_control":null,"source_refs":["docs/architecture.md","docs/decisions/2026-09-05-runtime-memory-truth.md","docs/function-map.md"],"tags":["flow","frame-assembly","mirror","owner","sparse-buffer","terminal","ui"],"updated_at":"2026-09-05T12:49:44.940817+00:00"} -->
 
 # Terminal data owner path
 

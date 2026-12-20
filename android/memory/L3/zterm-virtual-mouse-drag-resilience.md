@@ -1,0 +1,6 @@
+<!-- project-memory:v1 {"category":"lesson","created_at":"","entry_kind":null,"id":"zterm-virtual-mouse-drag-resilience","importance":0,"memory_level":3,"review_evidence":[],"review_status":"unreviewed","rule_control":null,"source_refs":[],"tags":["arkweb","drag","gesture","virtual-mouse"],"updated_at":""} -->
+
+# Virtual mouse drag survival across re-renders and ArkWeb touch capture
+
+PR #581 (456f840f, 0.1.6.3720) fixed immovable virtual mouse icon in RemoteWindowVirtualControlsOverlay.tsx and RemoteWindowVirtualControlWidgets.tsx. Root causes: (1) clearWidgetGesture was in useEffect cleanup dependencies so parent re-renders with new callback identities aborted active drags mid-gesture; (2) collapsed ball did not capture pointer immediately on pointerdown, letting ArkWeb touch/native drag hijack gestures. Fix: hold clearWidgetGesture in a ref for unmount and !active effects only, sync stateRef.current before updateState, call preventDefault() and setPointerCapture() immediately on pointerdown for edit/collapsed-ball/drag-handle, add non-passive pointermove plus touchmove/touchend/touchcancel fallback listeners, and set draggable={false} with dragstart preventDefault.
+<!-- project-memory:end -->

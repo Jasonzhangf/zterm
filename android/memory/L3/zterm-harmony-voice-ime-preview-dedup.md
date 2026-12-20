@@ -1,0 +1,6 @@
+<!-- project-memory:v1 {"category":"lesson","created_at":"","entry_kind":null,"id":"zterm-harmony-voice-ime-preview-dedup","importance":0,"memory_level":3,"review_evidence":[],"review_status":"unreviewed","rule_control":null,"source_refs":[],"tags":["arkweb","harmony","ime","voice"],"updated_at":""} -->
+
+# HarmonyOS voice IME preview commit and draft cursor sync
+
+PR #581 (456f840f, 0.1.6.3720) fixed HarmonyOS voice IME duplication and out-of-order composer input. Root causes: (1) KeyboardBridge in harmony/entry/src/main/ets/pages/Index.ets only subscribed to insertText/deleteLeft/sendFunctionKey and lacked API 17+ setPreviewText/finishTextPreview and cursor queries, causing streaming voice dictation to stack duplicates; (2) RemoteWindowBottomDocks.tsx read stale editor.selectionStart when consecutive IMF callbacks fired before React committed editor.value, prepending/reversing text. Fix: add 512-char rolling shadowText and previewText buffer in KeyboardBridge, commit once on finishTextPreview (deleting replaced shadow suffix first if needed), dedupe identical insertText within 250ms, consume preview chars first on deleteLeft, and sync inputDockDraftRefForIme plus selectionAligned = (editor.value === cur) and 256-char delete cap in RemoteWindowBottomDocks.tsx.
+<!-- project-memory:end -->
