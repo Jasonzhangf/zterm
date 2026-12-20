@@ -853,6 +853,55 @@ describe('handleTargetMuxTransportFailureRuntime', () => {
     expect(updateSessionSync).toHaveBeenCalledWith('session-1', expect.objectContaining({ state: 'reconnecting' }));
     expect(updateSessionSync).toHaveBeenCalledWith('session-2', expect.objectContaining({ state: 'reconnecting' }));
   });
+
+  it('invokes onSessionTransportTeardown for every affected session including closed control-only sessions to abort in-flight stream-start RPCs', async () => {
+    const failedSocket = makeFailedSocket(WebSocket.OPEN);
+    const runtime = createRemoteWindowMessageRuntime({ timeoutMs: 60_000 });
+    const streamStartPromise = runtime.requestStreamStart('rw-only-session', {
+      ws: failedSocket,
+      streamId: 'rw-stream-focus-hang',
+      target: {
+        streamTargetId: 'pane-1',
+        displayName: 'Test Window',
+        kind: 'app-window',
+        appName: 'TestApp',
+        windowTitle: 'Test Window',
+        videoTarget: { pid: 100, windowId: '1', appName: 'TestApp' },
+      } as any,
+      mediaPlan: 'single-focus',
+      mediaPlanVersion: 2,
+      videoProfile: {} as any,
+      sendSocketPayload: vi.fn(),
+    });
+    const onSessionTransportTeardown = vi.fn((sessionId: string, reason?: string) => {
+      runtime.teardownTransport(sessionId, reason);
+    });
+
+    handleTargetMuxTransportFailureRuntime({
+      anchorSessionId: 'session-1',
+      message: 'network generation target probe timeout',
+      failedSocket,
+      readSessionTargetRuntime: () => ({ key: 'target-a', sessionIds: ['session-1', 'rw-only-session'] }),
+      readSessionTerminalChannel: (sessionId) => ({
+        state: sessionId === 'rw-only-session' ? 'closed' : 'open',
+      }),
+      writeSessionTerminalChannelState: vi.fn(),
+      writeSessionTargetTerminalSocket: vi.fn(),
+      writeSessionTargetTerminalMuxReady: vi.fn(),
+      clearSessionHandshakeTimeout: vi.fn(),
+      pendingSessionTransportOpenIntentsRef: { current: new Map() },
+      updateSessionSync: vi.fn(),
+      scheduleReconnect: vi.fn(),
+      onSessionTransportTeardown,
+      runtimeDebug: vi.fn(),
+    });
+
+    expect(onSessionTransportTeardown.mock.calls).toEqual([
+      ['session-1', 'network generation target probe timeout'],
+      ['rw-only-session', 'network generation target probe timeout'],
+    ]);
+    await expect(streamStartPromise).rejects.toThrow('network generation target probe timeout');
+  });
 });
 
 describe('retireRejectedExactChannelRuntime', () => {

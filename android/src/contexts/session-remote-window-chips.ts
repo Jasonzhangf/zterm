@@ -54,6 +54,7 @@ export const REMOTE_WINDOW_TRANSPORT_POLL_TABLE: readonly RemoteWindowTransportP
 
 export interface RemoteWindowTransportPollHotInput {
   readonly hasOpenSocket: boolean;
+  readonly probePending?: boolean;
   readonly hasResource: boolean;
   readonly hasTerminalSocket: boolean;
   readonly terminalSocketReadyState?: number | null;
@@ -95,14 +96,16 @@ export const REMOTE_WINDOW_TRANSPORT_POLL_CHIPS: CompositeChip<
       'classified_remote_window_transport_poll_facts',
       'Pure',
       (_table, input) => {
-        const isResourceAwaitable = !input.hasResource
-          ? false
-          : input.hasTerminalSocket
-            ? input.terminalSocketReadyState === 0
-            : input.hasTargetSocket && input.targetSocketReadyState === 0;
+        const isResourceAwaitable = input.probePending === true
+          ? true
+          : !input.hasResource
+            ? false
+            : input.hasTerminalSocket
+              ? input.terminalSocketReadyState === 0
+              : input.hasTargetSocket && input.targetSocketReadyState === 0;
         const remainingMs = input.deadlineMs - input.currentMs;
         return {
-          hasOpenSocket: input.hasOpenSocket,
+          hasOpenSocket: input.probePending === true ? false : input.hasOpenSocket,
           isResourceAwaitable,
           deadlineExpired: input.currentMs >= input.deadlineMs,
           sleepMs:

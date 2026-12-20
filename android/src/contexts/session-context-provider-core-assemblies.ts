@@ -173,7 +173,10 @@ export function useSessionProviderCoreAssemblies(
     staleActivityMs: ACTIVE_TRANSPORT_STALE_ACTIVITY_MS,
     runtimeDebug,
     networkIdentity: options.networkIdentity,
-  }), [options.bridgeSettings, options.dispatch, options.scheduleStatesRef, options.setScheduleStates, options.stateRef, options.terminalCacheLines, options.wsUrl, options.networkIdentity]);
+    isTargetTransportProbePending: (targetKey, socket) => (
+      targetNetworkProbeRuntimeRef.current.hasPendingForegroundProbe(targetKey, socket)
+    ),
+  }), [options.bridgeSettings, options.dispatch, options.scheduleStatesRef, options.setScheduleStates, options.stateRef, options.terminalCacheLines, options.wsUrl, options.networkIdentity, targetNetworkProbeRuntimeRef]);
 
   const {
     readTargetTransportRuntimes,

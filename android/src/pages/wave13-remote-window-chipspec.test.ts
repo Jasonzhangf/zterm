@@ -78,6 +78,44 @@ describe('Wave 13 Android Session Remote Window Chip Spec Conformance', () => {
     });
   });
 
+  it('waits in REMOTE_WINDOW_TRANSPORT_POLL_CHIPS while a foreground probe is pending on an open socket', () => {
+    expect(
+      REMOTE_WINDOW_TRANSPORT_POLL_CHIPS.run(REMOTE_WINDOW_TRANSPORT_POLL_TABLE, {
+        hasOpenSocket: true,
+        probePending: true,
+        hasResource: true,
+        hasTerminalSocket: true,
+        terminalSocketReadyState: 1,
+        hasTargetSocket: true,
+        targetSocketReadyState: 1,
+        currentMs: 1_000,
+        deadlineMs: 2_000,
+        pollIntervalMs: 50,
+      }),
+    ).toEqual({
+      action: 'sleep-and-retry',
+      sleepMs: 50,
+    });
+
+    expect(
+      REMOTE_WINDOW_TRANSPORT_POLL_CHIPS.run(REMOTE_WINDOW_TRANSPORT_POLL_TABLE, {
+        hasOpenSocket: true,
+        probePending: true,
+        hasResource: true,
+        hasTerminalSocket: true,
+        terminalSocketReadyState: 1,
+        hasTargetSocket: true,
+        targetSocketReadyState: 1,
+        currentMs: 2_000,
+        deadlineMs: 2_000,
+        pollIntervalMs: 50,
+      }),
+    ).toEqual({
+      action: 'rethrow-deadline-expired',
+      sleepMs: 0,
+    });
+  });
+
   it('evaluates REMOTE_WINDOW_MEDIA_ICE_ROUTE_CHIPS and proves Cold-Table swap control', () => {
     const directInput = {
       requestedIcePolicy: null,

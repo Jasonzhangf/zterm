@@ -260,11 +260,37 @@ async function awaitRemoteWindowTransport(options: {
   const deadline = now() + timeoutMs;
   while (true) {
     try {
-      return options.daemonConnection.readOpenTargetSocket(
+      const candidate = options.daemonConnection.readOpenTargetSocket(
         targetSessionId,
         `Remote window ${options.operationLabel}`,
       );
+      if (!options.daemonConnection.isTargetTransportProbePending?.(targetSessionId, candidate)) {
+        return candidate;
+      }
+      const probePollPlan = REMOTE_WINDOW_TRANSPORT_POLL_CHIPS.run(
+        REMOTE_WINDOW_TRANSPORT_POLL_TABLE,
+        {
+          hasOpenSocket: true,
+          probePending: true,
+          hasResource: true,
+          hasTerminalSocket: true,
+          terminalSocketReadyState: candidate.readyState,
+          hasTargetSocket: true,
+          targetSocketReadyState: candidate.readyState,
+          currentMs: now(),
+          deadlineMs: deadline,
+          pollIntervalMs,
+        },
+      );
+      if (probePollPlan.action !== 'sleep-and-retry') {
+        throw new Error(`Remote window ${options.operationLabel} transport probe timed out`);
+      }
+      await sleep(probePollPlan.sleepMs);
+      continue;
     } catch (error) {
+      if (error instanceof Error && error.message === `Remote window ${options.operationLabel} transport probe timed out`) {
+        throw error;
+      }
       const resource = options.daemonConnection.readSessionResource?.(targetSessionId);
       const pollPlan = REMOTE_WINDOW_TRANSPORT_POLL_CHIPS.run(
         REMOTE_WINDOW_TRANSPORT_POLL_TABLE,

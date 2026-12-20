@@ -59,6 +59,7 @@ export interface ClientDaemonConnection {
   readSessionTargetSocket?: (sessionId: string) => BridgeTransportSocket | null;
   readOpenTargetSocket(sessionId: string, purpose: string): BridgeTransportSocket;
   readOpenSessionSocket(sessionId: string, purpose: string): BridgeTransportSocket;
+  isTargetTransportProbePending?: (sessionId: string, socket?: BridgeTransportSocket | null) => boolean;
   openSessionTargetTransport?: (options: ClientDaemonConnectionOpenTargetTransportOptions) => BridgeTransportSocket;
   sendSessionMessage(sessionId: string, message: ClientMessage): boolean;
   sendSessionRaw(sessionId: string, message: unknown): boolean;
@@ -95,6 +96,7 @@ function isConnectingOrOpenSocket(ws: BridgeTransportSocket | null | undefined):
 export function createClientDaemonConnection(options: {
   readSessionTransportResource: (sessionId: string) => SessionTransportResource;
   readTargetTerminalSocket?: (targetKey: string) => BridgeTransportSocket | null;
+  isTargetTransportProbePending?: (targetKey: string, socket?: BridgeTransportSocket | null) => boolean;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
   openSessionTargetTransport?: (options: ClientDaemonConnectionOpenTargetTransportOptions) => BridgeTransportSocket;
   onTargetNetworkProbeError?: (failure: SessionTargetNetworkProbeFailure) => void;
@@ -161,6 +163,12 @@ export function createClientDaemonConnection(options: {
     readSessionTargetSocket,
     readOpenTargetSocket,
     readOpenSessionSocket,
+    isTargetTransportProbePending: (sessionId, socket) => {
+      const resource = readSessionResource(sessionId);
+      return Boolean(
+        resource.targetKey && options.isTargetTransportProbePending?.(resource.targetKey, socket),
+      );
+    },
     openSessionTargetTransport: (openOptions) => {
       if (!options.openSessionTargetTransport) {
         throw new Error('client.daemon_connection target transport opener is unavailable');

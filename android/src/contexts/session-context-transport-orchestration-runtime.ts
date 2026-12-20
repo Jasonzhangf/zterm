@@ -731,6 +731,7 @@ export function createSessionTransportOrchestrationRuntime(options: {
         pendingSessionTransportOpenIntentsRef: options.refs.pendingSessionTransportOpenIntentsRef,
         updateSessionSync: options.updateSessionSync,
         scheduleReconnect,
+        onSessionTransportTeardown: options.onSessionTransportTeardown,
         runtimeDebug: options.runtimeDebug,
       }),
     });
@@ -840,6 +841,9 @@ export function createSessionTransportOrchestrationRuntime(options: {
   const daemonConnection = createClientDaemonConnection({
     readSessionTransportResource: options.readSessionTransportResource,
     readTargetTerminalSocket: options.readTargetTerminalSocket,
+    isTargetTransportProbePending: (targetKey, socket) => (
+      options.refs.targetNetworkProbeRuntime.hasPendingForegroundProbe(targetKey, socket)
+    ),
     sendSocketPayload: options.sendSocketPayload,
     onTargetNetworkProbeError: (failure) => {
       options.runtimeDebug('session.mux.target-network-probe.error-consumed', {
