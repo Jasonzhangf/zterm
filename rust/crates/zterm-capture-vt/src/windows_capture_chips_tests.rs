@@ -343,27 +343,53 @@ fn nvenc_preset_row_override_changes_emitted_preset() {
 // Capture input routing circuit.
 // ---------------------------------------------------------------------------------------------
 
-fn route(cold: &WindowsCaptureInputColdPolicy, has_tiles: bool, has_target_window: bool, game_mode: bool, fps: u32, dda_failed: bool) -> WindowsCaptureInputKind {
+fn route(
+    cold: &WindowsCaptureInputColdPolicy,
+    has_tiles: bool,
+    has_target_window: bool,
+    game_mode: bool,
+    fps: u32,
+    wgc_failed: bool,
+    dda_failed: bool,
+) -> WindowsCaptureInputKind {
     windows_capture_input_chips()
-        .run(cold, WindowsCaptureInputHotInput { has_tiles, has_target_window, game_mode, fps, dda_failed })
+        .run(
+            cold,
+            WindowsCaptureInputHotInput {
+                has_tiles,
+                has_target_window,
+                game_mode,
+                fps,
+                wgc_failed,
+                dda_failed,
+            },
+        )
         .expect("capture input")
 }
 
 #[test]
-fn capture_input_default_table_routes_game_desktop_to_ddagrab_and_falls_back_cleanly() {
+fn capture_input_default_table_routes_wgc_ddagrab_and_falls_back_cleanly() {
     use WindowsCaptureInputKind::*;
     let cold = &DEFAULT_WINDOWS_CAPTURE_INPUT_COLD_POLICY;
-    assert_eq!(route(cold, false, false, true, 60, false), DdaGrab);
-    assert_eq!(route(cold, false, false, false, 120, false), DdaGrab);
-    assert_eq!(route(cold, false, false, true, 60, true), GdiGrab);
-    assert_eq!(route(cold, false, false, false, 60, false), GdiGrab);
-    assert_eq!(route(cold, true, true, true, 144, false), RawPipeAtlas);
-    assert_eq!(route(cold, false, true, true, 144, false), RawPipeWindow);
+    // Desktop capture at 60 FPS prefers DdaGrab GPU zero-copy over GdiGrab.
+    assert_eq!(route(cold, false, false, false, 60, false, false), DdaGrab);
+    assert_eq!(route(cold, false, false, false, 59, false, false), GdiGrab);
+    assert_eq!(route(cold, false, false, true, 60, false, false), DdaGrab);
+    assert_eq!(route(cold, false, false, false, 120, false, false), DdaGrab);
+    assert_eq!(route(cold, false, false, true, 60, false, true), GdiGrab);
+    assert_eq!(route(cold, false, false, false, 30, false, false), GdiGrab);
+    // Window and Atlas capture prefer in-process WGC D3D11 NV12, falling back on wgc_failed.
+    assert_eq!(route(cold, true, true, true, 144, false, false), WgcD3d11Atlas);
+    assert_eq!(route(cold, true, true, true, 144, true, false), RawPipeAtlas);
+    assert_eq!(route(cold, false, true, true, 144, false, false), WgcD3d11Window);
+    assert_eq!(route(cold, false, true, true, 144, true, false), RawPipeWindow);
     for t in [false, true] {
         for w in [false, true] {
             for g in [false, true] {
-                for d in [false, true] {
-                    route(cold, t, w, g, 30, d);
+                for wgc in [false, true] {
+                    for d in [false, true] {
+                        route(cold, t, w, g, 30, wgc, d);
+                    }
                 }
             }
         }
@@ -375,13 +401,15 @@ fn capture_input_row_override_changes_backend() {
     static GAME_DESKTOP_USES_GDI: &[WindowsCaptureInputRule] = &[
         WINDOWS_CAPTURE_INPUT_RULES[0],
         WINDOWS_CAPTURE_INPUT_RULES[1],
-        WindowsCaptureInputRule { kind: WindowsCaptureInputKind::GdiGrab, ..WINDOWS_CAPTURE_INPUT_RULES[2] },
+        WINDOWS_CAPTURE_INPUT_RULES[2],
         WINDOWS_CAPTURE_INPUT_RULES[3],
-        WINDOWS_CAPTURE_INPUT_RULES[4],
+        WindowsCaptureInputRule { kind: WindowsCaptureInputKind::GdiGrab, ..WINDOWS_CAPTURE_INPUT_RULES[4] },
+        WINDOWS_CAPTURE_INPUT_RULES[5],
+        WINDOWS_CAPTURE_INPUT_RULES[6],
     ];
     let cold = WindowsCaptureInputColdPolicy { rules: GAME_DESKTOP_USES_GDI, ..DEFAULT_WINDOWS_CAPTURE_INPUT_COLD_POLICY };
-    assert_eq!(route(&DEFAULT_WINDOWS_CAPTURE_INPUT_COLD_POLICY, false, false, true, 144, false), WindowsCaptureInputKind::DdaGrab);
-    assert_eq!(route(&cold, false, false, true, 144, false), WindowsCaptureInputKind::GdiGrab);
+    assert_eq!(route(&DEFAULT_WINDOWS_CAPTURE_INPUT_COLD_POLICY, false, false, true, 144, false, false), WindowsCaptureInputKind::DdaGrab);
+    assert_eq!(route(&cold, false, false, true, 144, false, false), WindowsCaptureInputKind::GdiGrab);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -506,7 +534,7 @@ fn capture_recovery_routes_gpu_zerocopy_to_cpu_then_gdigrab_then_software() {
     state = r2.next;
     let r3 = recover(cold, false, false, Nvenc, state);
     assert_eq!(r3.decision, FallbackToSoftwareEncoder);
-    assert_eq!(r3.next, WindowsCaptureFallbackState { force_software: true, force_gdi: true, force_cpu_download: true });
+    assert_eq!(r3.next, WindowsCaptureFallbackState { force_software: true, force_gdi: true, force_cpu_download: true, wgc_failed: false });
     let r4 = recover(cold, false, false, Libx264, r3.next);
     assert_eq!(r4.decision, NoFallback);
     assert_eq!(r4.next, r3.next);
@@ -528,7 +556,7 @@ fn capture_recovery_routes_gpu_zerocopy_to_cpu_then_gdigrab_then_software() {
         for (dda, zc) in [(false, false), (true, false), (true, true)] {
             for cpu in [false, true] {
                 for gdi in [false, true] {
-                    recover(cold, dda, zc, b, WindowsCaptureFallbackState { force_software: false, force_gdi: gdi, force_cpu_download: cpu });
+                    recover(cold, dda, zc, b, WindowsCaptureFallbackState { force_software: false, force_gdi: gdi, force_cpu_download: cpu, wgc_failed: false });
                 }
             }
         }

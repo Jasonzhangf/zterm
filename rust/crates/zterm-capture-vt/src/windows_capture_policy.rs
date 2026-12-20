@@ -156,13 +156,17 @@ pub const WINDOWS_ENCODER_SELECT_RULES: &[WindowsEncoderSelectRule] = &[
 ];
 
 // ---------------------------------------------------------------------------------------------
-// Capture input routing (atlas pipe / window pipe / ddagrab / gdigrab).
+// Capture input routing (WGC D3D11 NV12 / atlas pipe / window pipe / ddagrab / gdigrab).
 // ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowsCaptureInputKind {
+    /// Multi-window atlas captured via WGC + D3D11 NV12 + in-process MF H.264.
+    WgcD3d11Atlas,
     /// Multi-window atlas composed by the feeder and piped as raw BGRA.
     RawPipeAtlas,
+    /// Single target window captured via WGC + D3D11 NV12 + in-process MF H.264.
+    WgcD3d11Window,
     /// Single target window captured by the feeder and piped as raw BGRA.
     RawPipeWindow,
     DdaGrab,
@@ -174,6 +178,7 @@ pub struct WindowsCaptureInputRule {
     pub has_tiles: Option<bool>,
     pub has_target_window: Option<bool>,
     pub high_fps_or_game: Option<bool>,
+    pub wgc_failed: Option<bool>,
     pub dda_failed: Option<bool>,
     pub kind: WindowsCaptureInputKind,
 }
@@ -184,6 +189,15 @@ pub const WINDOWS_CAPTURE_INPUT_RULES: &[WindowsCaptureInputRule] = &[
         has_tiles: Some(true),
         has_target_window: None,
         high_fps_or_game: None,
+        wgc_failed: Some(false),
+        dda_failed: None,
+        kind: WindowsCaptureInputKind::WgcD3d11Atlas,
+    },
+    WindowsCaptureInputRule {
+        has_tiles: Some(true),
+        has_target_window: None,
+        high_fps_or_game: None,
+        wgc_failed: Some(true),
         dda_failed: None,
         kind: WindowsCaptureInputKind::RawPipeAtlas,
     },
@@ -191,6 +205,15 @@ pub const WINDOWS_CAPTURE_INPUT_RULES: &[WindowsCaptureInputRule] = &[
         has_tiles: Some(false),
         has_target_window: Some(true),
         high_fps_or_game: None,
+        wgc_failed: Some(false),
+        dda_failed: None,
+        kind: WindowsCaptureInputKind::WgcD3d11Window,
+    },
+    WindowsCaptureInputRule {
+        has_tiles: Some(false),
+        has_target_window: Some(true),
+        high_fps_or_game: None,
+        wgc_failed: Some(true),
         dda_failed: None,
         kind: WindowsCaptureInputKind::RawPipeWindow,
     },
@@ -198,6 +221,7 @@ pub const WINDOWS_CAPTURE_INPUT_RULES: &[WindowsCaptureInputRule] = &[
         has_tiles: Some(false),
         has_target_window: Some(false),
         high_fps_or_game: Some(true),
+        wgc_failed: None,
         dda_failed: Some(false),
         kind: WindowsCaptureInputKind::DdaGrab,
     },
@@ -205,6 +229,7 @@ pub const WINDOWS_CAPTURE_INPUT_RULES: &[WindowsCaptureInputRule] = &[
         has_tiles: Some(false),
         has_target_window: Some(false),
         high_fps_or_game: Some(true),
+        wgc_failed: None,
         dda_failed: Some(true),
         kind: WindowsCaptureInputKind::GdiGrab,
     },
@@ -212,6 +237,7 @@ pub const WINDOWS_CAPTURE_INPUT_RULES: &[WindowsCaptureInputRule] = &[
         has_tiles: Some(false),
         has_target_window: Some(false),
         high_fps_or_game: Some(false),
+        wgc_failed: None,
         dda_failed: None,
         kind: WindowsCaptureInputKind::GdiGrab,
     },

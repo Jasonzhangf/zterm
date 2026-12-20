@@ -7,6 +7,8 @@ mod linux_capture_plan;
 pub mod windows_capture_policy;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod windows_capture_chips;
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+mod windows_wgc_nv12;
 #[cfg(target_os = "macos")]
 mod atlas_budget;
 pub mod capture_policy_chips;

@@ -150,7 +150,7 @@ pub struct WindowsCaptureInputColdPolicy {
     pub high_fps_threshold: u32,
 }
 pub const DEFAULT_WINDOWS_CAPTURE_INPUT_COLD_POLICY: WindowsCaptureInputColdPolicy =
-    WindowsCaptureInputColdPolicy { rules: WINDOWS_CAPTURE_INPUT_RULES, high_fps_threshold: 60 };
+    WindowsCaptureInputColdPolicy { rules: WINDOWS_CAPTURE_INPUT_RULES, high_fps_threshold: 59 };
 
 #[derive(Debug, Clone, Copy)]
 pub struct WindowsCaptureInputHotInput {
@@ -158,6 +158,7 @@ pub struct WindowsCaptureInputHotInput {
     pub has_target_window: bool,
     pub game_mode: bool,
     pub fps: u32,
+    pub wgc_failed: bool,
     pub dda_failed: bool,
 }
 #[derive(Debug, Clone, Copy)]
@@ -165,6 +166,7 @@ pub struct WindowsCaptureInputFacts {
     pub has_tiles: bool,
     pub has_target_window: bool,
     pub high_fps_or_game: bool,
+    pub wgc_failed: bool,
     pub dda_failed: bool,
 }
 
@@ -176,6 +178,7 @@ fn chip_classify_capture_input(
         has_tiles: hot.has_tiles,
         has_target_window: hot.has_target_window,
         high_fps_or_game: hot.game_mode || hot.fps > cold.high_fps_threshold,
+        wgc_failed: hot.wgc_failed,
         dda_failed: hot.dda_failed,
     })
 }
@@ -187,6 +190,7 @@ fn chip_decide_capture_input(
         r.has_tiles.is_none_or(|v| v == facts.has_tiles)
             && r.has_target_window.is_none_or(|v| v == facts.has_target_window)
             && r.high_fps_or_game.is_none_or(|v| v == facts.high_fps_or_game)
+            && r.wgc_failed.is_none_or(|v| v == facts.wgc_failed)
             && r.dda_failed.is_none_or(|v| v == facts.dda_failed)
     })
     .map_err(str::to_string)?
@@ -792,12 +796,13 @@ pub const DEFAULT_WINDOWS_CAPTURE_RECOVERY_COLD_POLICY: WindowsCaptureRecoveryCo
     profiles: WINDOWS_ENCODER_PROFILE_TABLE,
 };
 
-/// Fallback flags carried across ffmpeg restarts by the capture loop.
+/// Fallback flags carried across capture restarts by the capture loop.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WindowsCaptureFallbackState {
     pub force_software: bool,
     pub force_gdi: bool,
     pub force_cpu_download: bool,
+    pub wgc_failed: bool,
 }
 #[derive(Debug, Clone, Copy)]
 pub struct WindowsCaptureRecoveryHotInput {
@@ -875,6 +880,7 @@ fn chip_apply_capture_fallback(
             force_software: prev.force_software || action.set_force_software,
             force_gdi: prev.force_gdi || action.set_force_gdi,
             force_cpu_download: prev.force_cpu_download || action.set_force_cpu_download,
+            wgc_failed: prev.wgc_failed,
         },
         warn: action.warn,
     })
