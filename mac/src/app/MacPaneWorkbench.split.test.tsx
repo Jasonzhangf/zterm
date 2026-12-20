@@ -275,4 +275,41 @@ describe('MacPaneWorkbench split behavior (red baseline)', () => {
     const activeSurface = activeFrame?.querySelector('.mac-terminal-surface');
     expect(activeSurface).toBeTruthy();
   });
+
+  it('activates an inactive pane when pointerdown lands inside its terminal surface', () => {
+    const first = openConnectionInWorkbench(createInitialWorkbenchState(), makeTarget('pane-a'));
+    const split = splitActivePaneRight(first);
+    const initial = openConnectionInWorkbench(split, makeTarget('pane-b'));
+    const firstPaneId = first.workspace.activePaneId;
+    const secondPaneId = initial.workspace.activePaneId;
+    const registry = makeRuntimeRegistryStub();
+
+    function Workbench() {
+      const [state, setState] = useState(initial);
+      return (
+        <MacPaneWorkbench
+          workbench={state}
+          setWorkbench={setState}
+          hosts={[]}
+          platform="desktop"
+          splitVisible
+          runtimeRegistry={registry}
+          bridgeSettings={makeBridgeSettings()}
+        />
+      );
+    }
+
+    const { container } = render(<Workbench />);
+    const firstFrame = container.querySelector(`[data-testid="pane-stage-frame"][data-pane-id="${firstPaneId}"]`);
+    const secondFrame = container.querySelector(`[data-testid="pane-stage-frame"][data-pane-id="${secondPaneId}"]`);
+    expect(firstFrame?.getAttribute('data-pane-active')).toBe('false');
+    expect(secondFrame?.getAttribute('data-pane-active')).toBe('true');
+
+    const firstSurface = firstFrame?.querySelector('.mac-terminal-surface');
+    expect(firstSurface).toBeTruthy();
+    fireEvent.pointerDown(firstSurface!);
+
+    expect(firstFrame?.getAttribute('data-pane-active')).toBe('true');
+    expect(secondFrame?.getAttribute('data-pane-active')).toBe('false');
+  });
 });
