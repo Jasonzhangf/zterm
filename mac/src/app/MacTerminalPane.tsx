@@ -1366,6 +1366,11 @@ export function MacTerminalPane({
         ref={paneSurfaceRef}
         className="mac-terminal-surface"
         style={{ position: 'relative' }}
+        onPointerDownCapture={() => {
+          if (!isActivePane) {
+            onActivatePane(pane.id);
+          }
+        }}
       >
         <MacPanelScreenshot
           key={activeTab?.id}
