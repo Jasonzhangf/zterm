@@ -57,6 +57,12 @@ export function WorkspaceControlsProvider({ children, onLayout, blocked }: {
   const dockRef = useRef<Dock | null>(null);
   const snapshotRef = useRef<ControlsSnapshot>({ toolbar: null, dock: null, version: 0 });
   const listenersRef = useRef(new Set<() => void>());
+  const notifyScheduledRef = useRef(false);
+  const syncBurstCountRef = useRef(0);
+  const syncBurstResetScheduledRef = useRef(false);
+  const mountedRef = useRef(true);
+  const onLayoutRef = useRef(onLayout);
+  onLayoutRef.current = onLayout;
   const [toolbarMeta, setToolbarMeta] = useState<{
     hasStreamToolbar: boolean;
     moreOpen: boolean;
@@ -69,27 +75,30 @@ export function WorkspaceControlsProvider({ children, onLayout, blocked }: {
     hasOrientationToggle: false,
   });
 
-  const emitStoreChange = useCallback(() => {
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const flushStoreChange = useCallback(() => {
+    notifyScheduledRef.current = false;
+    if (!mountedRef.current) return;
+    const nextToolbar = toolbarRef.current;
     snapshotRef.current = {
-      toolbar: toolbarRef.current,
+      toolbar: nextToolbar,
       dock: dockRef.current,
       version: snapshotRef.current.version + 1,
     };
     for (const listener of listenersRef.current) {
       listener();
     }
-  }, []);
-
-  const setToolbar = useCallback<Register<Toolbar>>((update) => {
-    const next = typeof update === 'function' ? update(toolbarRef.current) : update;
-    if (Object.is(next, toolbarRef.current)) return;
-    toolbarRef.current = next;
-    emitStoreChange();
     const nextMeta = {
-      hasStreamToolbar: Boolean(next),
-      moreOpen: Boolean(next?.moreOpen),
-      displayOrientation: next?.displayOrientation,
-      hasOrientationToggle: Boolean(next?.onToggleOrientation),
+      hasStreamToolbar: Boolean(nextToolbar),
+      moreOpen: Boolean(nextToolbar?.moreOpen),
+      displayOrientation: nextToolbar?.displayOrientation,
+      hasOrientationToggle: Boolean(nextToolbar?.onToggleOrientation),
     };
     setToolbarMeta((prev) =>
       prev.hasStreamToolbar === nextMeta.hasStreamToolbar
@@ -99,13 +108,41 @@ export function WorkspaceControlsProvider({ children, onLayout, blocked }: {
         ? prev
         : nextMeta,
     );
+  }, []);
+
+  const emitStoreChange = useCallback((immediate: boolean) => {
+    if (!syncBurstResetScheduledRef.current) {
+      syncBurstResetScheduledRef.current = true;
+      queueMicrotask(() => {
+        syncBurstCountRef.current = 0;
+        syncBurstResetScheduledRef.current = false;
+      });
+    }
+    if (immediate && syncBurstCountRef.current < 24) {
+      syncBurstCountRef.current += 1;
+      notifyScheduledRef.current = false;
+      flushStoreChange();
+      return;
+    }
+    if (notifyScheduledRef.current) return;
+    notifyScheduledRef.current = true;
+    queueMicrotask(flushStoreChange);
+  }, [flushStoreChange]);
+
+  const setToolbar = useCallback<Register<Toolbar>>((update) => {
+    const prev = toolbarRef.current;
+    const next = typeof update === 'function' ? update(prev) : update;
+    if (Object.is(next, prev)) return;
+    toolbarRef.current = next;
+    emitStoreChange(true);
   }, [emitStoreChange]);
 
   const setDock = useCallback<Register<Dock>>((update) => {
-    const next = typeof update === 'function' ? update(dockRef.current) : update;
-    if (Object.is(next, dockRef.current)) return;
+    const prev = dockRef.current;
+    const next = typeof update === 'function' ? update(prev) : update;
+    if (Object.is(next, prev)) return;
     dockRef.current = next;
-    emitStoreChange();
+    emitStoreChange(true);
   }, [emitStoreChange]);
 
   const hasStreamToolbar = toolbarMeta.hasStreamToolbar;
@@ -130,6 +167,9 @@ export function WorkspaceControlsProvider({ children, onLayout, blocked }: {
     [hasOrientationToggle, hasStreamToolbar, moreOpen, onToggleMore, onToggleOrientation, orientationLandscape],
   );
   const navigation = useMemo(() => ({ corner: [corner, setCorner] as [typeof corner, typeof setCorner], blocked, selectedWindow }), [corner, blocked]);
+  const stableOnLayout = useCallback(() => {
+    onLayoutRef.current();
+  }, []);
   const controlsStore = useMemo<ControlsStore>(() => ({
     getSnapshot: () => snapshotRef.current,
     subscribe: (listener: () => void) => {
@@ -139,8 +179,8 @@ export function WorkspaceControlsProvider({ children, onLayout, blocked }: {
       };
     },
     setHost,
-    onLayout,
-  }), [onLayout]);
+    onLayout: stableOnLayout,
+  }), [stableOnLayout]);
   return <Navigation.Provider value={navigation}>
     <ToolbarRegistration.Provider value={setToolbar}>
       <DockRegistration.Provider value={setDock}>
