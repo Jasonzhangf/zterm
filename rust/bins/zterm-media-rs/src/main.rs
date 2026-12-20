@@ -1777,7 +1777,18 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         {
                             let (lg, refocused) = input_dispatch::acquire_transient_app_focus_blocking(pid, window_id, true, true);
                             paste_lease_gen = lg;
-                            if refocused || lg.is_some() {
+                            let clicked_input_box = zterm_input::focus_remembered_input_box(pid, window_id);
+                            tracing::info!(
+                                request_id = ?request_id,
+                                pid,
+                                window_id,
+                                refocused,
+                                clicked_input_box,
+                                has_image = image_b64.is_some(),
+                                has_text = text.is_some(),
+                                "remote-clipboard-paste focus check"
+                            );
+                            if refocused || clicked_input_box || lg.is_some() {
                                 std::thread::sleep(std::time::Duration::from_millis(80));
                             }
                         }
