@@ -5,6 +5,7 @@ import {
   canonicalAppIdentityMatches,
   extractCanonicalAppName,
   matchRememberedStreamTarget,
+  matchSavedStreamSessionTarget,
   normalizeCanonicalAppName,
   resolveCanonicalAppTarget,
   resolveStreamTargetSelectionDecision,
@@ -247,5 +248,61 @@ describe('last-stream-target matcher table', () => {
         targets: [offscreenProfiles, onscreenMain],
       })?.streamTargetId,
     ).toBe('app-window:443:40');
+  });
+
+  it('prefers live on-screen sibling over off-screen exact-ID ghost in recovery matchers', () => {
+    const offscreenProfiles: RemoteWindowStreamTargetManifest = {
+      ...makeTarget('app-window:443:51', 'iTerm2', 'Profiles', 443),
+      videoTarget: {
+        ...makeTarget('app-window:443:51', 'iTerm2', 'Profiles', 443).videoTarget,
+        appBundleId: 'com.googlecode.iterm2',
+        isOnScreen: false,
+      },
+    };
+    const onscreenMain: RemoteWindowStreamTargetManifest = {
+      ...makeTarget('app-window:443:40', 'iTerm2', 'Default (tmux)', 443),
+      videoTarget: {
+        ...makeTarget('app-window:443:40', 'iTerm2', 'Default (tmux)', 443).videoTarget,
+        appBundleId: 'com.googlecode.iterm2',
+        isOnScreen: true,
+      },
+    };
+    const remembered: RememberedStreamTarget = {
+      streamTargetId: 'app-window:443:51',
+      appBundleId: 'com.googlecode.iterm2',
+      ownerName: 'iTerm2',
+      title: 'Profiles',
+      updatedAtMs: 1,
+    };
+
+    expect(matchRememberedStreamTarget([offscreenProfiles, onscreenMain], remembered)?.streamTargetId)
+      .toBe('app-window:443:40');
+    expect(matchRememberedStreamTarget([offscreenProfiles], remembered)?.streamTargetId)
+      .toBe('app-window:443:51');
+
+    const savedQuery = {
+      streamTargetId: 'app-window:443:51',
+      appBundleId: 'com.googlecode.iterm2',
+      title: 'Profiles',
+    };
+    expect(matchSavedStreamSessionTarget([offscreenProfiles, onscreenMain], savedQuery)?.streamTargetId)
+      .toBe('app-window:443:40');
+    expect(matchSavedStreamSessionTarget([offscreenProfiles], savedQuery)?.streamTargetId)
+      .toBe('app-window:443:51');
+
+    expect(
+      resolveStreamTargetSelectionDecision({
+        targets: [offscreenProfiles, onscreenMain],
+        activeTargetId: 'app-window:443:51',
+        remembered,
+      })?.streamTargetId,
+    ).toBe('app-window:443:40');
+    expect(
+      resolveStreamTargetSelectionDecision({
+        targets: [offscreenProfiles],
+        activeTargetId: 'app-window:443:51',
+        remembered,
+      })?.streamTargetId,
+    ).toBe('app-window:443:51');
   });
 });

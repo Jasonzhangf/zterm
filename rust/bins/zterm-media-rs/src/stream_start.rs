@@ -789,6 +789,74 @@ mod source_tests {
         );
         rebind_request_windows_from_catalog(&catalog, &mut live_req);
         assert_eq!(live_req.target.stream_target_id, "app-window:1234:78");
+
+        // Off-screen wid=51 with missing bundle and alias owner "iTerm" rebinds to live wid=40 and updates bounds.
+        let alias_catalog = json!({
+            "windows": [
+                {
+                    "pid": 443,
+                    "windowId": "51",
+                    "appBundleId": "com.googlecode.iterm2",
+                    "ownerName": "iTerm2",
+                    "title": "Profiles",
+                    "isOnScreen": false,
+                    "frame": { "x": 908, "y": 38, "width": 900, "height": 1000 }
+                },
+                {
+                    "pid": 443,
+                    "windowId": "40",
+                    "appBundleId": "com.googlecode.iterm2",
+                    "ownerName": "iTerm2",
+                    "title": "Default (rccv3) — ~",
+                    "isOnScreen": true,
+                    "frame": { "x": 1816, "y": 38, "width": 900, "height": 1000 }
+                },
+                {
+                    "pid": 5200,
+                    "windowId": "91",
+                    "appBundleId": "com.google.antigravity",
+                    "ownerName": "Antigravity",
+                    "title": "workspace",
+                    "isOnScreen": true,
+                    "frame": { "x": 10, "y": 20, "width": 1200, "height": 800 }
+                },
+                {
+                    "pid": 6200,
+                    "windowId": "92",
+                    "appBundleId": "com.google.gemini",
+                    "ownerName": "Gemini",
+                    "title": "Daily Brief",
+                    "isOnScreen": true,
+                    "frame": { "x": 30, "y": 40, "width": 1000, "height": 900 }
+                }
+            ]
+        });
+        let make_missing_bundle = |pid: i32, wid: &str, owner: &str, title: &str| {
+            let mut m = make_manifest(pid, wid, "", owner, title);
+            m.video_target.app_bundle_id = None;
+            m
+        };
+        let mut iterm_alias_req = make_req(
+            make_missing_bundle(443, "51", "iTerm", "Profiles"),
+            Vec::new(),
+        );
+        rebind_request_windows_from_catalog(&alias_catalog, &mut iterm_alias_req);
+        assert_eq!(iterm_alias_req.target.stream_target_id, "app-window:443:40");
+        assert_eq!(iterm_alias_req.target.video_target.window_bounds_top_left_px.x, 1816.0);
+        assert_eq!(iterm_alias_req.target.video_target.window_bounds_top_left_px.width, 900.0);
+
+        // Cross-PID alias rebind ("Anti Gravity" -> "Antigravity", "Gemini Desktop" -> "Gemini").
+        let mut cross_pid_req = make_req(
+            make_missing_bundle(111, "11", "Anti Gravity", "old"),
+            vec![
+                make_missing_bundle(111, "11", "Anti Gravity", "old"),
+                make_missing_bundle(222, "22", "Gemini Desktop", "old-gemini"),
+            ],
+        );
+        rebind_request_windows_from_catalog(&alias_catalog, &mut cross_pid_req);
+        assert_eq!(cross_pid_req.target.stream_target_id, "app-window:5200:91");
+        assert_eq!(cross_pid_req.selected_targets[0].stream_target_id, "app-window:5200:91");
+        assert_eq!(cross_pid_req.selected_targets[1].stream_target_id, "app-window:6200:92");
     }
 
     #[test]
@@ -975,17 +1043,148 @@ fn is_excluded_rebind_bundle(bundle: &str) -> bool {
     matches!(bundle, "com.zterm.desktop" | "com.zterm.virtual-display")
 }
 
+struct CanonicalAppAliasRule {
+    canonical_key: &'static str,
+    aliases: &'static [&'static str],
+    bundle_ids: &'static [&'static str],
+}
+
+const CANONICAL_APP_ALIAS_RULES: &[CanonicalAppAliasRule] = &[
+    CanonicalAppAliasRule {
+        canonical_key: "antigravity",
+        aliases: &["antigravity", "anti gravity", "anti-gravity", "anti_gravity"],
+        bundle_ids: &["com.google.antigravity", "com.antigravity.app"],
+    },
+    CanonicalAppAliasRule {
+        canonical_key: "gemini-desktop",
+        aliases: &["gemini", "gemini desktop", "gemini-desktop", "google gemini"],
+        bundle_ids: &["com.google.gemini", "com.gemini.desktop"],
+    },
+    CanonicalAppAliasRule {
+        canonical_key: "google-chrome",
+        aliases: &["google chrome", "chrome", "google-chrome", "chromium", "google-chrome-stable"],
+        bundle_ids: &["com.google.chrome", "org.chromium.chromium", "google-chrome", "chromium"],
+    },
+    CanonicalAppAliasRule {
+        canonical_key: "iterm2",
+        aliases: &["iterm", "iterm2", "iterm 2"],
+        bundle_ids: &["com.googlecode.iterm2"],
+    },
+    CanonicalAppAliasRule {
+        canonical_key: "wechat",
+        aliases: &["wechat", "weixin", "微信"],
+        bundle_ids: &["com.tencent.xinwechat"],
+    },
+    CanonicalAppAliasRule {
+        canonical_key: "visual-studio-code",
+        aliases: &["visual studio code", "vscode", "vs code", "code"],
+        bundle_ids: &["com.microsoft.vscode", "code"],
+    },
+    CanonicalAppAliasRule {
+        canonical_key: "zterm",
+        aliases: &["zterm", "zterm mac", "zterm-mac"],
+        bundle_ids: &["com.zterm.mac", "com.jsonstudio.zterm"],
+    },
+    CanonicalAppAliasRule {
+        canonical_key: "cursor",
+        aliases: &["cursor"],
+        bundle_ids: &["com.todesktop.230313mzl4w4u92", "cursor"],
+    },
+    CanonicalAppAliasRule {
+        canonical_key: "finder",
+        aliases: &["finder", "访达"],
+        bundle_ids: &["com.apple.finder"],
+    },
+    CanonicalAppAliasRule {
+        canonical_key: "deepseek-harness",
+        aliases: &["deepseek harness", "deepseek-harness"],
+        bundle_ids: &[],
+    },
+];
+
+fn collapse_app_token(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut prev_space = true;
+    for ch in raw.trim().chars() {
+        if ch.is_whitespace() || ch == '_' || ch == '-' {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+            prev_space = false;
+        }
+    }
+    if out.ends_with(' ') {
+        out.pop();
+    }
+    out
+}
+
+fn clean_app_name_candidate(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let head = trimmed.split(" · ").next().unwrap_or(trimmed).trim();
+    let lower = head.to_lowercase();
+    if lower.ends_with(".app") || lower.ends_with(".exe") {
+        head[..head.len() - 4].trim().to_string()
+    } else {
+        head.to_string()
+    }
+}
+
+fn canonical_app_key(owner_or_title: Option<&str>, bundle: Option<&str>) -> Option<&'static str> {
+    if let Some(b) = bundle.map(str::trim).filter(|s| !s.is_empty()) {
+        let lower_b = b.to_lowercase();
+        if lower_b != "unknown-app" {
+            if let Some(rule) = CANONICAL_APP_ALIAS_RULES
+                .iter()
+                .find(|r| r.bundle_ids.iter().any(|id| *id == lower_b))
+            {
+                return Some(rule.canonical_key);
+            }
+        }
+    }
+    let raw = owner_or_title?;
+    let candidates = [
+        clean_app_name_candidate(raw),
+        raw.rsplit(" — ").next().map(str::trim).unwrap_or("").to_string(),
+    ];
+    for cand in candidates {
+        if cand.is_empty() {
+            continue;
+        }
+        let collapsed = collapse_app_token(&cand);
+        let compact: String = collapsed.chars().filter(|c| *c != ' ').collect();
+        if let Some(rule) = CANONICAL_APP_ALIAS_RULES.iter().find(|r| {
+            r.aliases.iter().any(|alias| {
+                let a = collapse_app_token(alias);
+                let a_compact: String = a.chars().filter(|c| *c != ' ').collect();
+                a == collapsed || a_compact == compact
+            })
+        }) {
+            return Some(rule.canonical_key);
+        }
+    }
+    None
+}
+
 fn find_live_on_screen_replacement<'a>(
     rows: &'a [Value],
     req_pid: i32,
     req_bundle: Option<&str>,
     req_owner: Option<&str>,
+    req_title: Option<&str>,
     claimed: &std::collections::HashSet<(i32, u32)>,
 ) -> Option<&'a Value> {
     let norm_bundle = req_bundle
         .map(str::trim)
         .filter(|b| !b.is_empty() && !is_excluded_rebind_bundle(b));
     let norm_owner = req_owner.map(str::trim).filter(|o| !o.is_empty());
+    let req_canonical = canonical_app_key(norm_owner, norm_bundle)
+        .or_else(|| canonical_app_key(req_title, None));
 
     let eligible = |row: &&Value| -> bool {
         if !row_is_live_on_screen(row) {
@@ -1028,6 +1227,18 @@ fn find_live_on_screen_replacement<'a>(
             return Some(found);
         }
     }
+    if let Some(target_key) = req_canonical {
+        if let Some(found) = rows.iter().filter(eligible).find(|row| {
+            let row_key = canonical_app_key(
+                row.get("ownerName").and_then(Value::as_str),
+                row.get("appBundleId").and_then(Value::as_str),
+            )
+            .or_else(|| canonical_app_key(row.get("title").and_then(Value::as_str), None));
+            row_key == Some(target_key)
+        }) {
+            return Some(found);
+        }
+    }
     None
 }
 
@@ -1049,11 +1260,33 @@ fn rebind_manifest_from_catalog(
     let replacement = if exact_found_on_screen {
         None
     } else {
+        let exact_offscreen_row = rows.iter().find(|row| row_pid_wid(row) == Some((pid, id)));
+        let hint_bundle = manifest
+            .video_target
+            .app_bundle_id
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                exact_offscreen_row
+                    .and_then(|r| r.get("appBundleId").and_then(Value::as_str))
+                    .filter(|s| !s.trim().is_empty())
+            });
+        let hint_owner = manifest
+            .video_target
+            .owner_name
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                exact_offscreen_row
+                    .and_then(|r| r.get("ownerName").and_then(Value::as_str))
+                    .filter(|s| !s.trim().is_empty())
+            });
         find_live_on_screen_replacement(
             rows,
             pid,
-            manifest.video_target.app_bundle_id.as_deref(),
-            manifest.video_target.owner_name.as_deref(),
+            hint_bundle,
+            hint_owner,
+            Some(manifest.video_target.title.as_str()),
             claimed,
         )
     };
@@ -1094,6 +1327,23 @@ fn rebind_manifest_from_catalog(
             }
             if let Some(bundle) = row.get("appBundleId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
                 manifest.video_target.app_bundle_id = Some(bundle.to_string());
+            }
+            if let Some(frame) = row.get("frame") {
+                if let (Some(x), Some(y), Some(w), Some(h)) = (
+                    frame.get("x").and_then(Value::as_f64),
+                    frame.get("y").and_then(Value::as_f64),
+                    frame.get("width").and_then(Value::as_f64),
+                    frame.get("height").and_then(Value::as_f64),
+                ) {
+                    if w > 0.0 && h > 0.0 {
+                        manifest.video_target.window_bounds_top_left_px = zterm_protocol::RemoteWindowStreamRect {
+                            x,
+                            y,
+                            width: w,
+                            height: h,
+                        };
+                    }
+                }
             }
             claimed.insert((new_pid, new_wid));
             true

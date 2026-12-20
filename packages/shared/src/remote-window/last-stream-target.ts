@@ -378,12 +378,49 @@ type MatchRule<TQuery> = {
 
 const REMEMBERED_TARGET_MATCH_TABLE: readonly MatchRule<RememberedStreamTarget>[] = [
   {
-    id: 'exact-id',
-    match: (t, r) => t.streamTargetId === r.streamTargetId,
+    id: 'exact-on-screen-id',
+    match: (t, r) => t.streamTargetId === r.streamTargetId && t.videoTarget?.isOnScreen !== false,
   },
   {
     id: 'desktop-display',
     match: (t, r) => Boolean(r.isDesktop) && isDesktopDisplayTarget(t),
+  },
+  {
+    id: 'owner-and-title-on-screen',
+    match: (t, r) => {
+      if (t.videoTarget?.isOnScreen === false) return false;
+      const rt = normalizeKey(r.title);
+      if (!rt) return false;
+      const sameApp = canonicalAppIdentityMatches(
+        { appBundleId: r.appBundleId, ownerName: r.ownerName },
+        {
+          targetRef: t.streamTargetId,
+          appBundleId: t.videoTarget?.appBundleId,
+          ownerName: t.videoTarget?.ownerName,
+          title: t.videoTarget?.title,
+        },
+      ) === true;
+      return sameApp && normalizeKey(t.videoTarget?.title) === rt;
+    },
+  },
+  {
+    id: 'owner-only-on-screen',
+    match: (t, r) => {
+      if (r.isDesktop || t.videoTarget?.isOnScreen === false) return false;
+      return canonicalAppIdentityMatches(
+        { appBundleId: r.appBundleId, ownerName: r.ownerName, title: r.title },
+        {
+          targetRef: t.streamTargetId,
+          appBundleId: t.videoTarget?.appBundleId,
+          ownerName: t.videoTarget?.ownerName,
+          title: t.videoTarget?.title,
+        },
+      ) === true;
+    },
+  },
+  {
+    id: 'exact-off-screen-id',
+    match: (t, r) => t.streamTargetId === r.streamTargetId,
   },
   {
     id: 'owner-and-title',
@@ -421,7 +458,41 @@ const REMEMBERED_TARGET_MATCH_TABLE: readonly MatchRule<RememberedStreamTarget>[
 
 const SAVED_SESSION_TARGET_MATCH_TABLE: readonly MatchRule<SavedStreamSessionTargetQuery>[] = [
   {
-    id: 'exact-id',
+    id: 'exact-on-screen-id',
+    match: (t, q) => t.streamTargetId === q.streamTargetId && t.videoTarget?.isOnScreen !== false,
+  },
+  {
+    id: 'bundle-and-title-on-screen',
+    match: (t, q) => {
+      if (t.videoTarget?.isOnScreen === false) return false;
+      const qt = normalizeKey(q.title);
+      if (!qt) return false;
+      const sameApp = canonicalAppIdentityMatches(
+        { appBundleId: q.appBundleId, title: q.title },
+        {
+          targetRef: t.streamTargetId,
+          appBundleId: t.videoTarget?.appBundleId,
+          ownerName: t.videoTarget?.ownerName,
+          title: t.videoTarget?.title,
+        },
+      ) === true;
+      return sameApp && normalizeKey(t.videoTarget?.title) === qt;
+    },
+  },
+  {
+    id: 'bundle-only-on-screen',
+    match: (t, q) => t.videoTarget?.isOnScreen !== false && canonicalAppIdentityMatches(
+      { appBundleId: q.appBundleId },
+      {
+        targetRef: t.streamTargetId,
+        appBundleId: t.videoTarget?.appBundleId,
+        ownerName: t.videoTarget?.ownerName,
+        title: t.videoTarget?.title,
+      },
+    ) === true,
+  },
+  {
+    id: 'exact-off-screen-id',
     match: (t, q) => t.streamTargetId === q.streamTargetId,
   },
   {
@@ -520,9 +591,31 @@ export function resolveStreamTargetSelectionDecision(options: {
   readonly pickDefaultTarget?: (targets: readonly RemoteWindowStreamTargetManifest[]) => RemoteWindowStreamTargetManifest | null;
 }): RemoteWindowStreamTargetManifest | null {
   const { targets, activeTargetId, remembered, explicitlyStopped, allowDefaultFallback, pickDefaultTarget } = options;
-  const listedActive = activeTargetId
+  const rawListedActive = activeTargetId
     ? targets.find((t) => t.streamTargetId === activeTargetId) ?? null
     : null;
+  const listedActive = rawListedActive
+    && rawListedActive.videoTarget?.isOnScreen === false
+    && targets.some((candidate) =>
+      candidate.streamTargetId !== rawListedActive.streamTargetId
+      && candidate.videoTarget?.isOnScreen === true
+      && canonicalAppIdentityMatches(
+        {
+          targetRef: rawListedActive.streamTargetId,
+          appBundleId: rawListedActive.videoTarget?.appBundleId,
+          ownerName: rawListedActive.videoTarget?.ownerName,
+          title: rawListedActive.videoTarget?.title,
+        },
+        {
+          targetRef: candidate.streamTargetId,
+          appBundleId: candidate.videoTarget?.appBundleId,
+          ownerName: candidate.videoTarget?.ownerName,
+          title: candidate.videoTarget?.title,
+        },
+      ) === true,
+    )
+    ? null
+    : rawListedActive;
   const rememberedOutcome = resolveRememberedStreamTargetOutcome(targets, remembered);
   const facts = {
     explicitlyStopped: Boolean(explicitlyStopped),

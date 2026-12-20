@@ -102,8 +102,10 @@ const HOST_DISPLAY = [
 
 function resolveGroup(targets: RemoteWindowStreamTargetManifest[], ids: string[], slots: number[],
   kinds: WorkspaceStreamTargetKind[], bindings: SavedApplication[]) {
-  const reserved = new Set(ids.filter((id, i) =>
-    resolveWorkspaceStreamTarget(targets.filter(t => t.streamTargetId === id), id, kinds[i], bindings[i])?.streamTargetId === id));
+  const reserved = new Set(ids.filter((id, i) => {
+    const matched = resolveWorkspaceStreamTarget(targets.filter(t => t.streamTargetId === id), id, kinds[i], bindings[i]);
+    return matched?.streamTargetId === id && matched.videoTarget.isOnScreen !== false;
+  }));
   const refs: string[] = [];
   const activeSlots: number[] = [];
   if (kinds.length !== ids.length) throw new Error('分区窗口类型与位置不匹配，请重新选择');

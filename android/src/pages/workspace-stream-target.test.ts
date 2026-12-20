@@ -174,3 +174,46 @@ it('rebinds multi-PID and cross-machine apps by canonical app name without bundl
     ),
   ).toBe(geminiLinux);
 });
+
+it('rebinds an off-screen exact window match to a live on-screen sibling and keeps it when none is free', () => {
+  const offscreenProfiles = makeTarget('app-window:443:51', '51', 'com.googlecode.iterm2', 443);
+  offscreenProfiles.videoTarget.ownerName = 'iTerm2';
+  offscreenProfiles.videoTarget.title = 'Profiles';
+  offscreenProfiles.videoTarget.isOnScreen = false;
+
+  const onscreenMain = makeTarget('app-window:443:40', '40', 'com.googlecode.iterm2', 443);
+  onscreenMain.videoTarget.ownerName = 'iTerm2';
+  onscreenMain.videoTarget.title = 'Default (rccv3) — ~';
+  onscreenMain.videoTarget.isOnScreen = true;
+
+  // Even without saved appBundleId/ownerName, enrich from the off-screen exact catalog row.
+  expect(
+    resolveWorkspaceStreamTarget(
+      [offscreenProfiles, onscreenMain],
+      'app-window:443:51',
+      'stream',
+      { title: 'Profiles' },
+    ),
+  ).toBe(onscreenMain);
+
+  // When only the off-screen window exists (genuinely minimized single window), keep it.
+  expect(
+    resolveWorkspaceStreamTarget(
+      [offscreenProfiles],
+      'app-window:443:51',
+      'stream',
+      { title: 'Profiles' },
+    ),
+  ).toBe(offscreenProfiles);
+
+  // When the live on-screen sibling is already reserved by another slot, keep the off-screen exact match.
+  expect(
+    resolveWorkspaceStreamTarget(
+      [offscreenProfiles, onscreenMain],
+      'app-window:443:51',
+      'stream',
+      { title: 'Profiles' },
+      new Set(['app-window:443:40']),
+    ),
+  ).toBe(offscreenProfiles);
+});
