@@ -56,12 +56,36 @@ export function createFileTransferBinaryDownload(input: {
       url.searchParams.set('token', input.token);
     }
 
+    if (options.signal?.aborted) {
+      throw new DOMException('Binary download aborted', 'AbortError');
+    }
+
+    // Prefer native zero-copy HTTP-to-disk streaming when available (no JS RAM buffer or Base64).
+    if (typeof input.store.downloadFromUrl === 'function') {
+      const nativeResult = await input.store.downloadFromUrl({
+        requestId: options.requestId,
+        url: url.toString(),
+        token: input.token,
+        fileName: options.fileName,
+        destination: options.destination,
+        totalBytes: expectedBytes,
+        signal: options.signal,
+        onProgress: options.onProgress,
+      });
+      if (options.signal?.aborted) {
+        throw new DOMException('Binary download aborted', 'AbortError');
+      }
+      if (nativeResult.bytes !== expectedBytes) {
+        throw new Error(
+          `binary download size mismatch: received ${nativeResult.bytes}, expected ${expectedBytes}`,
+        );
+      }
+      return { bytes: nativeResult.bytes };
+    }
+
     const effectiveFetch: typeof fetch | undefined = input.fetch ?? (globalThis.fetch as typeof fetch | undefined);
     if (typeof effectiveFetch !== 'function') {
       throw new Error('fetch is unavailable');
-    }
-    if (options.signal?.aborted) {
-      throw new DOMException('Binary download aborted', 'AbortError');
     }
 
     const MAX_RESUME_RETRIES = 6;

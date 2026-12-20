@@ -45,7 +45,10 @@ import {
   type SharedInboxItem,
   type SharedIntentPayload,
 } from '../plugins/ShareIntentPlugin';
-import { StoragePermissionPlugin } from '../plugins/StoragePermissionPlugin';
+import {
+  isAndroidNativeDownloadSupported,
+  StoragePermissionPlugin,
+} from '../plugins/StoragePermissionPlugin';
 
 export interface FileHubTransportPort {
   prepareHostSession: (host: Host) => Promise<string>;
@@ -210,6 +213,43 @@ function base64ToUint8(base64: string): Uint8Array {
     bytes[i] = binary.charCodeAt(i);
   }
   return bytes;
+}
+
+function isDirectDownloadHost(host: string): boolean {
+  const raw = host.trim().replace(/^\[|\]$/g, '');
+  if (!raw) return false;
+  if (raw === 'localhost') return true;
+  const parts = raw.split('.').map((part) => Number(part));
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) {
+    return false;
+  }
+  return (
+    parts[0] === 127
+    || parts[0] === 10
+    || (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127)
+    || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31)
+    || (parts[0] === 192 && parts[1] === 168)
+  );
+}
+
+function resolveDirectHttpDownloadTarget(
+  host: Host,
+  remotePath: string,
+): { url: string; token?: string } | null {
+  const port = Number(host.bridgePort);
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) return null;
+  const candidateHost = [host.bridgeHost, host.tailscaleHost, host.ipv4Host]
+    .find((candidate): candidate is string => typeof candidate === 'string' && isDirectDownloadHost(candidate));
+  if (!candidateHost) return null;
+  const cleanHost = candidateHost.trim();
+  const formattedHost = cleanHost.includes(':') && !cleanHost.startsWith('[') ? `[${cleanHost}]` : cleanHost;
+  const url = new URL('/api/v1/files/download', `http://${formattedHost}:${port}`);
+  url.searchParams.set('path', remotePath);
+  const token = host.authToken?.trim() || undefined;
+  if (token) {
+    url.searchParams.set('token', token);
+  }
+  return { url: url.toString(), token };
 }
 
 async function downloadRemoteBytesViaTransport(
@@ -873,6 +913,28 @@ export function FileHubDrawer({
     setErrorText(null);
     setStatusText(null);
     try {
+      if (
+        isAndroidNativeDownloadSupported()
+        && typeof StoragePermissionPlugin.downloadUrlToFile === 'function'
+      ) {
+        const directTarget = resolveDirectHttpDownloadTarget(activeHost, remotePath);
+        if (directTarget) {
+          try {
+            const saved = await StoragePermissionPlugin.downloadUrlToFile({
+              requestId: `hub-dl-${item.itemId}-${Date.now().toString(36)}`,
+              url: directTarget.url,
+              token: directTarget.token,
+              fileName: item.fileName,
+              destination: 'downloads',
+              totalBytes: Number.isInteger(item.bytes) && item.bytes > 0 ? item.bytes : undefined,
+            });
+            setStatusText(`已接收并保存到：${saved.path}`);
+            return;
+          } catch {
+            // Fall back to WS transport download when direct HTTP endpoint is unreachable.
+          }
+        }
+      }
       const sessionId = await transport.prepareHostSession(activeHost);
       const bytes = await downloadRemoteBytesViaTransport(
         transport,

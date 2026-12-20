@@ -1,4 +1,4 @@
-import { registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
 export interface StoragePermissionStatus {
   granted: boolean;
@@ -13,7 +13,34 @@ export interface StorageFileEntry {
   uri: string;
 }
 
-interface StoragePermissionPluginApi {
+export type StorageDownloadDestination = 'downloads' | 'cache' | 'media';
+
+export interface StorageDownloadUrlOptions {
+  url: string;
+  token?: string;
+  fileName: string;
+  destination: StorageDownloadDestination;
+  mimeType?: string;
+  totalBytes?: number;
+  requestId?: string;
+  targetPath?: string;
+}
+
+export interface StorageDownloadUrlResult {
+  path: string;
+  uri: string;
+  bytes: number;
+  fileName: string;
+}
+
+export interface StorageDownloadProgressEvent {
+  requestId?: string;
+  fileName: string;
+  receivedBytes: number;
+  totalBytes: number;
+}
+
+export interface StoragePermissionPluginInterface {
   check(): Promise<StoragePermissionStatus>;
   request(): Promise<StoragePermissionStatus>;
   readdir(options: { path: string }): Promise<{ files: StorageFileEntry[] }>;
@@ -33,6 +60,15 @@ interface StoragePermissionPluginApi {
   openFile(options: { path: string; mimeType?: string }): Promise<void>;
   mkdir(options: { path: string; recursive?: boolean }): Promise<void>;
   saveToDownloads(options: { dataBase64: string; fileName: string; mimeType?: string }): Promise<{ path: string }>;
+  downloadUrlToFile(options: StorageDownloadUrlOptions): Promise<StorageDownloadUrlResult>;
+  addListener(
+    eventName: 'fileDownloadProgress',
+    listenerFunc: (event: StorageDownloadProgressEvent) => void,
+  ): Promise<PluginListenerHandle>;
 }
 
-export const StoragePermissionPlugin = registerPlugin<StoragePermissionPluginApi>('StoragePermission');
+export const StoragePermissionPlugin = registerPlugin<StoragePermissionPluginInterface>('StoragePermission');
+
+export function isAndroidNativeDownloadSupported(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+}

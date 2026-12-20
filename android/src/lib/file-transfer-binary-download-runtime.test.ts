@@ -189,4 +189,128 @@ describe('file transfer binary download runtime', () => {
     })).rejects.toThrow(/size mismatch: received 3, expected 7/i);
     expect(persist).not.toHaveBeenCalled();
   });
+
+  it('prefers native downloadFromUrl without calling JS fetch, btoa, or store.persist', async () => {
+    const fetch = vi.fn(() => {
+      throw new Error('JS fetch must not be called when native downloadFromUrl is available');
+    });
+    const btoaSpy = vi.spyOn(globalThis, 'btoa');
+    const persist = vi.fn(async () => undefined);
+    const controller = new AbortController();
+    const progress: Array<{ receivedBytes: number; expectedBytes: number }> = [];
+    const destination = {
+      requestId: 'req-native',
+      scopeId: 'session',
+      fileName: 'archive.tar.gz',
+      downloadDir: tmpDir,
+      targetPath: join(tmpDir, 'archive.tar.gz'),
+      stagingPath: join(tmpDir, '.zterm-download-req-native.part'),
+    };
+    const downloadFromUrl = vi.fn(async (opts: any) => {
+      opts.onProgress?.({ receivedBytes: 512, expectedBytes: 1024 });
+      opts.onProgress?.({ receivedBytes: 1024, expectedBytes: 1024 });
+      return {
+        bytes: 1024,
+        path: destination.stagingPath,
+        uri: `file://${destination.stagingPath}`,
+      };
+    });
+    const downloader = createFileTransferBinaryDownload({
+      resolvedPath: 'lan',
+      host: '192.168.1.20',
+      port: 3333,
+      token: 'tok-native',
+      store: {
+        persist,
+        complete: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        createDestination: vi.fn(),
+        downloadFromUrl,
+      } as FileTransferDownloadStore,
+      fetch: fetch as unknown as typeof fetch,
+    });
+
+    const result = await downloader({
+      requestId: 'req-native',
+      remotePath: '/remote/archive.tar.gz',
+      fileName: 'archive.tar.gz',
+      totalBytes: 1024,
+      destination,
+      signal: controller.signal,
+      onProgress: (p) => progress.push(p),
+    });
+
+    expect(result).toEqual({ bytes: 1024 });
+    expect(downloadFromUrl).toHaveBeenCalledTimes(1);
+    const callArgs = downloadFromUrl.mock.calls[0][0];
+    expect(callArgs.requestId).toBe('req-native');
+    expect(callArgs.url).toContain('http://192.168.1.20:3333/api/v1/files/download');
+    expect(callArgs.url).toContain('path=%2Fremote%2Farchive.tar.gz');
+    expect(callArgs.url).toContain('token=tok-native');
+    expect(callArgs.token).toBe('tok-native');
+    expect(callArgs.fileName).toBe('archive.tar.gz');
+    expect(callArgs.destination).toBe(destination);
+    expect(callArgs.totalBytes).toBe(1024);
+    expect(callArgs.signal).toBe(controller.signal);
+    expect(progress).toEqual([
+      { receivedBytes: 512, expectedBytes: 1024 },
+      { receivedBytes: 1024, expectedBytes: 1024 },
+    ]);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(btoaSpy).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
+    btoaSpy.mockRestore();
+  });
+
+  it('rejects when native downloadFromUrl returns a mismatched byte count', async () => {
+    const downloadFromUrl = vi.fn(async () => ({ bytes: 42 }));
+    const downloader = createFileTransferBinaryDownload({
+      resolvedPath: 'tailscale',
+      host: '100.64.0.10',
+      port: 3333,
+      store: {
+        persist: vi.fn(async () => undefined),
+        complete: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        createDestination: vi.fn(),
+        downloadFromUrl,
+      } as FileTransferDownloadStore,
+    });
+
+    await expect(downloader({
+      requestId: 'req-native-mismatch',
+      remotePath: '/remote/archive.tar.gz',
+      fileName: 'archive.tar.gz',
+      totalBytes: 100,
+      destination: { stagingPath: join(tmpDir, 'native-mismatch.part') } as any,
+    })).rejects.toThrow(/size mismatch: received 42, expected 100/i);
+  });
+
+  it('fails closed before calling native downloadFromUrl when signal is already aborted', async () => {
+    const downloadFromUrl = vi.fn(async () => ({ bytes: 5 }));
+    const downloader = createFileTransferBinaryDownload({
+      resolvedPath: 'lan',
+      host: '127.0.0.1',
+      port: 3333,
+      store: {
+        persist: vi.fn(async () => undefined),
+        complete: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        createDestination: vi.fn(),
+        downloadFromUrl,
+      } as FileTransferDownloadStore,
+    });
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(downloader({
+      requestId: 'req-native-abort',
+      remotePath: '/remote/file.bin',
+      fileName: 'file.bin',
+      totalBytes: 5,
+      destination: { stagingPath: join(tmpDir, 'native-abort.part') } as any,
+      signal: controller.signal,
+    })).rejects.toThrow(/aborted/i);
+    expect(downloadFromUrl).not.toHaveBeenCalled();
+  });
 });

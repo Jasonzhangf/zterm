@@ -244,18 +244,67 @@ export function buildMacRemoteClipboardSetPayload(
   return MAC_REMOTE_CLIPBOARD_PAYLOAD_TABLE[kind](item);
 }
 
+export interface UploadFileRevealHttpOptions {
+  readonly httpBaseUrl?: string;
+  readonly httpToken?: string;
+  readonly fetch?: typeof fetch;
+  readonly targetDir?: string;
+  readonly revealInFileManager?: boolean;
+}
+
 export async function uploadFileRevealChunks(
   sendRawJson: (msg: unknown) => boolean,
   file: File,
+  options?: UploadFileRevealHttpOptions,
 ): Promise<string> {
+  const requestId = `mac-reveal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const fileName = file.name || 'attachment';
+  const targetDir = options?.targetDir ?? '';
+  const revealInFileManager = options?.revealInFileManager ?? true;
+  const httpBaseUrl = options?.httpBaseUrl?.trim();
+  const effectiveFetch = options?.fetch ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch : undefined);
+
+  // Prefer raw binary HTTP streaming POST (/api/v1/remote-transfer) to avoid Base64 bloat.
+  if (httpBaseUrl && /^https?:\/\//i.test(httpBaseUrl) && effectiveFetch) {
+    try {
+      const uploadUrl = new URL('/api/v1/remote-transfer', httpBaseUrl);
+      uploadUrl.searchParams.set('mode', 'upload-file');
+      uploadUrl.searchParams.set('name', fileName);
+      uploadUrl.searchParams.set('mimeType', file.type || 'application/octet-stream');
+      uploadUrl.searchParams.set('uploadId', requestId);
+      uploadUrl.searchParams.set('totalBytes', String(file.size));
+      if (targetDir) {
+        uploadUrl.searchParams.set('targetDir', targetDir);
+      }
+      if (revealInFileManager) {
+        uploadUrl.searchParams.set('revealInFileManager', '1');
+      }
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/octet-stream',
+      };
+      const httpToken = options?.httpToken?.trim();
+      if (httpToken) {
+        headers.Authorization = `Bearer ${httpToken}`;
+      }
+      const response = await effectiveFetch(uploadUrl.toString(), {
+        method: 'POST',
+        headers,
+        body: file,
+      });
+      if (response.ok) {
+        return fileName;
+      }
+    } catch {
+      // Fall back cleanly to WS chunked upload when direct HTTP endpoint fails before completion.
+    }
+  }
+
   const bytes = new Uint8Array(await file.arrayBuffer());
   const chunkSize = 16 * 1024;
   const chunkCount = Math.max(1, Math.ceil(bytes.byteLength / chunkSize));
-  const requestId = `mac-reveal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const fileName = file.name || 'attachment';
   sendRawJson({
     type: 'file-upload-start',
-    payload: { requestId, targetDir: '', fileName, fileSize: bytes.byteLength, chunkCount, revealInFileManager: true },
+    payload: { requestId, targetDir, fileName, fileSize: bytes.byteLength, chunkCount, revealInFileManager },
   });
   for (let i = 0; i < chunkCount; i += 1) {
     const slice = bytes.subarray(i * chunkSize, Math.min(bytes.byteLength, (i + 1) * chunkSize));
