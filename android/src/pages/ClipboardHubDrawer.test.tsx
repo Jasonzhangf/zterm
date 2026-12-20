@@ -102,20 +102,60 @@ describe('Android ClipboardHubDrawer', () => {
     fireEvent.click(screen.getByTestId('android-clipboard-use-latest'));
     await waitFor(() => expect(writeTextMock).toHaveBeenCalledWith('from-mac-studio'));
 
-    // Now simulate local clipboard read returning the exact item just copied from Hub -> must NOT POST back!
+    // Now switch to local tab and simulate local clipboard read returning the exact item just copied from Hub -> must NOT POST back!
+    fireEvent.click(screen.getByTestId('android-clipboard-tab-local'));
     currentLocalClip = 'from-mac-studio';
-    fireEvent.click(screen.getByText('读取本机'));
+    fireEvent.click(screen.getByTestId('android-clipboard-capture-local'));
     await new Promise((r) => setTimeout(r, 20));
     const postCallsAfterEcho = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
     expect(postCallsAfterEcho).toHaveLength(0);
 
-    // A genuinely new local copy MUST publish to the Hub.
+    // A genuinely new local copy MUST publish to the Hub and remain in the local stack.
     currentLocalClip = 'brand-new-phone-copy';
-    fireEvent.click(screen.getByText('读取本机'));
+    fireEvent.click(screen.getByTestId('android-clipboard-capture-local'));
     await waitFor(() => {
       const postCalls = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
       expect(postCalls).toHaveLength(1);
     });
+    expect(screen.getByText('brand-new-phone-copy')).toBeTruthy();
+    expect(screen.getByText('pnpm test')).toBeTruthy();
     vi.unstubAllGlobals();
+  });
+
+  it('shows local clipboard stack and all 3 tabs in Hub mode (onOpenFiles)', async () => {
+    let currentLocalClip = 'second-local-entry';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: vi.fn().mockResolvedValue(undefined),
+        readText: vi.fn(async () => currentLocalClip),
+      },
+    });
+
+    render(
+      <ClipboardHubDrawer
+        open
+        defaultTab="shared"
+        onOpenFiles={vi.fn()}
+        onClose={vi.fn()}
+        onSendTextToRemote={vi.fn()}
+        hasActiveRemoteTarget
+      />,
+    );
+
+    expect(screen.getByTestId('android-clipboard-tab-local').textContent).toContain('本机 (2)');
+    expect(screen.getByTestId('android-clipboard-tab-shared').textContent).toContain('远端共享 (0)');
+    expect(screen.getByTestId('android-clipboard-tab-phrases').textContent).toContain('快捷短语 (4)');
+
+    fireEvent.click(screen.getByTestId('android-clipboard-tab-local'));
+    expect(screen.getByText('pnpm test')).toBeTruthy();
+    expect(screen.getByAltText('剪贴板图片')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('android-clipboard-capture-local'));
+    await waitFor(() => {
+      expect(screen.getByText('second-local-entry')).toBeTruthy();
+    });
+    expect(screen.getByText('pnpm test')).toBeTruthy();
+    expect(screen.getByTestId('android-clipboard-tab-local').textContent).toContain('本机 (3)');
   });
 });
