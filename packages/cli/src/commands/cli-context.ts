@@ -1,8 +1,15 @@
 import type { Readable, Writable } from 'node:stream';
-import type { AccountClient, AuthenticatedAccount } from '../account-client.js';
+import { AccountClientError, type AccountClient, type AuthenticatedAccount } from '../account-client.js';
 import type { createApplicationConnection } from '../application-connection.js';
 import type { SessionConnection } from '../connection.js';
-import { toCommandError, type CommandError, type StoredCliAuth } from './auth.js';
+import {
+  loginFromDaemonCommand,
+  readDaemonRelayCredentials,
+  readStoredCliAuth,
+  toCommandError,
+  type CommandError,
+  type StoredCliAuth,
+} from './auth.js';
 import type {
   getDaemonConfig,
   getDaemonStatus,
@@ -172,14 +179,59 @@ export function authSession(auth: StoredCliAuth) {
 }
 
 export interface RefreshAccountOptions {
-  store?: Pick<SharedConfigStore, 'path'>;
+  store?: SharedConfigStore | Pick<SharedConfigStore, 'path'>;
   forceRefresh?: boolean;
   now?: number;
 }
 
-export async function refreshAuthenticatedAccount(
+function isWritableConfigStore(
+  store: RefreshAccountOptions['store'],
+): store is SharedConfigStore {
+  return Boolean(
+    store
+    && typeof (store as SharedConfigStore).read === 'function'
+    && typeof (store as SharedConfigStore).update === 'function',
+  );
+}
+
+function isAuthInvalidError(error: unknown): boolean {
+  return (
+    error instanceof AccountClientError
+    && (error.status === 401 || error.code === 'auth_invalid')
+  );
+}
+
+async function fetchFreshAccount(
   auth: StoredCliAuth,
   accountClient: Pick<AccountClient, 'me' | 'directory'>,
+  signal: AbortSignal,
+): Promise<AuthenticatedAccount> {
+  const session = authSession(auth);
+  const account = await accountClient.me(session, signal);
+  if (
+    account.relayBaseUrl !== auth.relayBaseUrl
+    || account.user.id !== auth.userId
+  ) {
+    throw new MainCommandError(
+      'auth_account_changed',
+      '当前登录账号与本机记录不一致。',
+      '请重新运行 zterm login。',
+    );
+  }
+  const directory = await accountClient.directory(session, signal);
+  if (directory.user.id !== auth.userId) {
+    throw new MainCommandError(
+      'auth_account_changed',
+      '服务器目录不属于当前登录账号。',
+      '请重新运行 zterm login。',
+    );
+  }
+  return { ...account, directory };
+}
+
+export async function refreshAuthenticatedAccount(
+  auth: StoredCliAuth,
+  accountClient: Pick<AccountClient, 'me' | 'directory'> & Partial<Pick<AccountClient, 'login'>>,
   signal: AbortSignal,
   options: RefreshAccountOptions = {},
 ): Promise<AuthenticatedAccount> {
@@ -190,33 +242,35 @@ export async function refreshAuthenticatedAccount(
     return cached.account;
   }
 
-  const session = authSession(auth);
   try {
-    const account = await accountClient.me(session, signal);
-    if (
-      account.relayBaseUrl !== auth.relayBaseUrl
-      || account.user.id !== auth.userId
-    ) {
-      throw new MainCommandError(
-        'auth_account_changed',
-        '当前登录账号与本机记录不一致。',
-        '请重新运行 zterm login。',
-      );
-    }
-    const directory = await accountClient.directory(session, signal);
-    if (directory.user.id !== auth.userId) {
-      throw new MainCommandError(
-        'auth_account_changed',
-        '服务器目录不属于当前登录账号。',
-        '请重新运行 zterm login。',
-      );
-    }
-    const freshAccount: AuthenticatedAccount = { ...account, directory };
+    const freshAccount = await fetchFreshAccount(auth, accountClient, signal);
     if (options.store) {
       writeCachedAccount(options.store, freshAccount, options.now);
     }
     return freshAccount;
   } catch (error) {
+    if (
+      isAuthInvalidError(error)
+      && isWritableConfigStore(options.store)
+      && typeof accountClient.login === 'function'
+    ) {
+      const snapshot = await options.store.read().catch(() => undefined);
+      if (snapshot && readDaemonRelayCredentials(snapshot.config)) {
+        const reauth = await loginFromDaemonCommand({
+          store: options.store,
+          account: { login: accountClient.login.bind(accountClient) },
+          signal,
+        });
+        if (reauth.kind === 'ok') {
+          const nextAuth = await readStoredCliAuth(options.store, signal);
+          if (nextAuth) {
+            const freshAccount = await fetchFreshAccount(nextAuth, accountClient, signal);
+            writeCachedAccount(options.store, freshAccount, options.now);
+            return freshAccount;
+          }
+        }
+      }
+    }
     if (cached && isOfflineFallbackError(error)) {
       return cached.account;
     }

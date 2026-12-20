@@ -12,7 +12,7 @@ import {
   resolveLocalAppDaemonConfig,
   type LocalAppDaemonConfig,
 } from '../app-target-resolution.js';
-import { readStoredCliAuth } from './auth.js';
+import { ensureStoredCliAuth } from './auth.js';
 import {
   evaluateCliSubcommandTable,
   type CliSubcommandRow,
@@ -42,7 +42,7 @@ import {
 
 export interface AppCommandContext {
   store: SharedConfigStore;
-  accountClient: Pick<AccountClient, 'me' | 'directory'>;
+  accountClient: Pick<AccountClient, 'me' | 'directory'> & Partial<Pick<AccountClient, 'login'>>;
   stdin: Readable;
   stdout: Writable;
   stderr: Writable;
@@ -187,7 +187,11 @@ function localConfig(context: AppCommandContext): LocalAppDaemonConfig {
 }
 
 async function authForTarget(context: AppCommandContext) {
-  const auth = await readStoredCliAuth(context.store, context.signal);
+  const auth = await ensureStoredCliAuth({
+    store: context.store,
+    accountClient: context.accountClient,
+    signal: context.signal,
+  });
   if (!auth) throw new AppCliError('auth_missing', 'not logged in; run zterm login before sending', 1);
   return auth;
 }

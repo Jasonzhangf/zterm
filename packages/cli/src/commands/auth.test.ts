@@ -19,12 +19,17 @@ import {
 } from '../prompts.js';
 import {
   CommandContractError,
+  ensureStoredCliAuth,
   loginCommand,
+  loginFromDaemonCommand,
   logoutCommand,
   projectCliAuthBaseline,
+  readDaemonRelayCredentials,
   readStoredCliAuth,
   type LoginCommandOptions,
 } from './auth.js';
+import { refreshAuthenticatedAccount } from './cli-context.js';
+import { AccountClientError } from '../account-client.js';
 
 const USER = { id: 'user-1', username: 'jason' };
 const SERVER = 'https://relay.example.test/zterm/';
@@ -718,5 +723,209 @@ describe('CLI auth baseline projection', () => {
     expect(baseline?.auth).not.toBe(config.zterm.cli.auth);
     baseline!.auth.username = 'changed';
     expect(config.zterm.cli.auth.username).toBe(USER.username);
+  });
+});
+
+describe('daemon relay auth bootstrap and recovery', () => {
+  it('reads daemon relay credentials preferring zterm.android.relay over mobile.relay', () => {
+    expect(
+      readDaemonRelayCredentials({
+        zterm: {
+          android: {
+            relay: {
+              relayUrl: 'https://android.relay.test/relay/',
+              username: 'jason',
+              password: 'android-password',
+            },
+          },
+        },
+        mobile: {
+          relay: {
+            relayUrl: 'https://mobile.relay.test/relay/',
+            username: 'mobile-user',
+            password: 'mobile-password',
+          },
+        },
+      }),
+    ).toEqual({
+      relayBaseUrl: 'https://android.relay.test/relay/',
+      username: 'jason',
+      password: 'android-password',
+    });
+
+    expect(
+      readDaemonRelayCredentials({
+        mobile: {
+          relay: {
+            relayUrl: 'https://mobile.relay.test/relay/',
+            username: 'jason',
+            password: 'mobile-password',
+          },
+        },
+      }),
+    ).toEqual({
+      relayBaseUrl: 'https://mobile.relay.test/relay/',
+      username: 'jason',
+      password: 'mobile-password',
+    });
+
+    expect(
+      readDaemonRelayCredentials({
+        mobile: {
+          relay: {
+            relayUrl: 'https://mobile.relay.test/relay/',
+            username: 'jason',
+          },
+        },
+      }),
+    ).toBeUndefined();
+  });
+
+  it('loginFromDaemonCommand authenticates using daemon relay credentials without modifying them', async () => {
+    const { store } = await createStore({
+      mobile: {
+        relay: {
+          relayUrl: SERVER,
+          username: USER.username,
+          password: 'daemon-password-secret',
+          hostId: 'coder2',
+        },
+      },
+    });
+    const login = vi.fn(async () => ({
+      relayBaseUrl: SERVER,
+      user: USER,
+      accessToken: 'daemon-bootstrapped-token',
+      directory: directory(SERVER),
+    }));
+
+    const result = await loginFromDaemonCommand({
+      store,
+      account: { login },
+      now: () => '2026-12-20T00:00:00.000Z',
+      createLoginId: () => 'login-daemon-1',
+    });
+
+    expect(result).toEqual({
+      kind: 'ok',
+      value: {
+        relayBaseUrl: SERVER,
+        userId: USER.id,
+        username: USER.username,
+        source: 'daemon',
+        generation: 1,
+      },
+    });
+    expect(login).toHaveBeenCalledWith(
+      {
+        relayBaseUrl: SERVER,
+        username: USER.username,
+        password: 'daemon-password-secret',
+      },
+      expect.any(AbortSignal),
+    );
+    const snapshot = await store.read();
+    expect((snapshot.config.mobile as { relay: { password: string } }).relay.password).toBe(
+      'daemon-password-secret',
+    );
+    const stored = await readStoredCliAuth(store);
+    expect(stored).toEqual({
+      relayBaseUrl: SERVER,
+      loginId: 'login-daemon-1',
+      userId: USER.id,
+      username: USER.username,
+      accessToken: 'daemon-bootstrapped-token',
+      authenticatedAt: '2026-12-20T00:00:00.000Z',
+    });
+  });
+
+  it('ensureStoredCliAuth auto-bootstraps when auth is absent and authGeneration is 0, but respects explicit logout', async () => {
+    const { store } = await createStore({
+      zterm: {
+        android: {
+          relay: {
+            relayUrl: SERVER,
+            username: USER.username,
+            password: 'daemon-password-secret',
+          },
+        },
+      },
+    });
+    const login = vi.fn(async () => ({
+      relayBaseUrl: SERVER,
+      user: USER,
+      accessToken: 'auto-token-1',
+      directory: directory(SERVER),
+    }));
+
+    const bootstrapped = await ensureStoredCliAuth({
+      store,
+      accountClient: { login },
+      createLoginId: () => 'login-auto-1',
+      now: () => '2026-12-20T00:00:00.000Z',
+    });
+    expect(bootstrapped?.accessToken).toBe('auto-token-1');
+    expect(login).toHaveBeenCalledTimes(1);
+
+    await logoutCommand({ store });
+    const afterLogout = await ensureStoredCliAuth({
+      store,
+      accountClient: { login },
+    });
+    expect(afterLogout).toBeUndefined();
+    expect(login).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshAuthenticatedAccount re-authenticates once via daemon relay credentials on 401/auth_invalid', async () => {
+    const { store } = await createStore({
+      zterm: {
+        android: {
+          relay: {
+            relayUrl: SERVER,
+            username: USER.username,
+            password: 'daemon-password-secret',
+          },
+        },
+        cli: {
+          authGeneration: 1,
+          server: { relayBaseUrl: SERVER },
+          auth: OLD_AUTH,
+        },
+      },
+    });
+
+    const me = vi
+      .fn()
+      .mockRejectedValueOnce(new AccountClientError('token expired', {
+        stage: 'me',
+        code: 'auth_invalid',
+        status: 401,
+        action: '请重新登录。',
+      }))
+      .mockResolvedValueOnce({
+        relayBaseUrl: SERVER,
+        user: USER,
+        accessToken: 'fresh-token-2',
+      });
+    const dirFn = vi.fn(async () => directory(SERVER));
+    const login = vi.fn(async () => ({
+      relayBaseUrl: SERVER,
+      user: USER,
+      accessToken: 'fresh-token-2',
+      directory: directory(SERVER),
+    }));
+
+    const refreshed = await refreshAuthenticatedAccount(
+      { relayBaseUrl: SERVER, ...OLD_AUTH },
+      { me, directory: dirFn, login },
+      new AbortController().signal,
+      { store, forceRefresh: true },
+    );
+
+    expect(login).toHaveBeenCalledTimes(1);
+    expect(me).toHaveBeenCalledTimes(2);
+    expect(refreshed.accessToken).toBe('fresh-token-2');
+    const stored = await readStoredCliAuth(store);
+    expect(stored?.accessToken).toBe('fresh-token-2');
   });
 });

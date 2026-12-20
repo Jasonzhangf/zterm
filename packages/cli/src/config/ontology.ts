@@ -44,6 +44,8 @@ export const CLI_ONTOLOGY_OBJECTS = Object.freeze([
   { object: 'CliHubTtlPolicy', idField: 'tokenKind', authorityStore: 'operators/cli-hub-chips.ts', derivedViews: 'CliHubCommand', owner: 'cli_hub_chips', stateful: false },
   { object: 'CliHubBackendAdmissionPolicy', idField: 'storageDeviceId', authorityStore: 'operators/cli-hub-chips.ts', derivedViews: 'CliHubStorageBackend', owner: 'cli_hub_chips', stateful: false },
   { object: 'CliHubDirectPathPolicy', idField: 'domain', authorityStore: 'operators/cli-hub-chips.ts', derivedViews: 'CliHubCommand', owner: 'cli_hub_chips', stateful: false },
+  { object: 'CliAuthBootstrapPolicy', idField: 'mode', authorityStore: 'operators/cli-auth-bootstrap-chips.ts', derivedViews: 'CliAccountSession', owner: 'cli_auth_bootstrap_chips', stateful: false },
+  { object: 'CliExecSessionSelectPolicy', idField: 'targetKind', authorityStore: 'operators/cli-exec-session-chips.ts', derivedViews: 'CliViewportSession', owner: 'cli_exec_session_chips', stateful: false },
 ]);
 
 // @table:relations module=zterm_cli
@@ -91,4 +93,6 @@ export const CLI_ONTOLOGY_RELATIONS = Object.freeze([
   { from: 'CliProcess', relation: 'parses_hub_ttl_via', to: 'CliHubTtlPolicy', cardinality: '0..16', direction: 'downward' },
   { from: 'CliProcess', relation: 'admits_hub_backend_via', to: 'CliHubBackendAdmissionPolicy', cardinality: '0..16', direction: 'downward' },
   { from: 'CliProcess', relation: 'classifies_hub_options_via', to: 'CliHubDirectPathPolicy', cardinality: '0..32', direction: 'downward' },
+  { from: 'CliAccountSession', relation: 'decides_auth_bootstrap_via', to: 'CliAuthBootstrapPolicy', cardinality: '0..16', direction: 'downward' },
+  { from: 'CliViewportSession', relation: 'selects_exec_session_via', to: 'CliExecSessionSelectPolicy', cardinality: '0..64', direction: 'downward' },
 ]);

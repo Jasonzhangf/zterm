@@ -8,6 +8,10 @@ import {
   type NewAuthSession,
 } from '../account-state.js';
 import {
+  CLI_AUTH_BOOTSTRAP_CHIPS,
+  CLI_AUTH_BOOTSTRAP_TABLE,
+} from '../operators/cli-auth-bootstrap-chips.js';
+import {
   PromptCancelledError,
   PromptUnsupportedError,
   type PromptPort,
@@ -75,6 +79,28 @@ export interface LoginCommandOptions {
   createLoginId?: () => string;
 }
 
+export interface DaemonRelayCredentials {
+  relayBaseUrl: string;
+  username: string;
+  password: string;
+}
+
+export interface LoginFromDaemonOptions {
+  store: SharedConfigStore;
+  account: Pick<AccountClient, 'login'>;
+  signal?: AbortSignal;
+  now?: () => string;
+  createLoginId?: () => string;
+}
+
+export interface EnsureStoredCliAuthOptions {
+  store: SharedConfigStore;
+  accountClient?: Partial<Pick<AccountClient, 'login'>>;
+  signal?: AbortSignal;
+  now?: () => string;
+  createLoginId?: () => string;
+}
+
 export type LoginCommandResult =
   | {
       kind: 'ok';
@@ -82,7 +108,7 @@ export type LoginCommandResult =
         relayBaseUrl: string;
         userId: string;
         username: string;
-        source: 'interactive' | 'config';
+        source: 'interactive' | 'config' | 'daemon';
         generation: number;
       };
     }
@@ -187,6 +213,216 @@ export async function readStoredCliAuth(
   return parseStoredCliAuth(snapshot.config);
 }
 
+function nonEmptyTrimmed(record: JsonObject, key: string): string | undefined {
+  const value = record[key];
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function readDaemonRelayCredentials(
+  config: JsonObject,
+): DaemonRelayCredentials | undefined {
+  const zterm = isJsonObject(config.zterm) ? config.zterm : undefined;
+  const android = zterm && isJsonObject(zterm.android) ? zterm.android : undefined;
+  const mobile = isJsonObject(config.mobile) ? config.mobile : undefined;
+  const relay =
+    (android && isJsonObject(android.relay) ? android.relay : undefined)
+    ?? (mobile && isJsonObject(mobile.relay) ? mobile.relay : undefined);
+  if (!relay) return undefined;
+
+  const relayBaseUrl =
+    nonEmptyTrimmed(relay, 'relayUrl')
+    ?? nonEmptyTrimmed(relay, 'relayBaseUrl');
+  const username = nonEmptyTrimmed(relay, 'username');
+  const password = nonEmptyTrimmed(relay, 'password');
+  if (!relayBaseUrl || !username || !password) return undefined;
+
+  return { relayBaseUrl, username, password };
+}
+
+export async function loginFromDaemonCommand(
+  options: LoginFromDaemonOptions,
+): Promise<LoginCommandResult> {
+  const accountState = new AccountState({ store: options.store });
+  let creds: DaemonRelayCredentials | undefined;
+  try {
+    options.signal?.throwIfAborted();
+    const snapshot = await options.store.read();
+    creds = readDaemonRelayCredentials(snapshot.config);
+  } catch (error) {
+    if (isCancellation(error)) return { kind: 'cancelled', stage: 'config' };
+    return {
+      kind: 'failed',
+      stage: 'config',
+      error: toCommandError('config', error, 'config_read_failed', '无法读取共享配置。'),
+    };
+  }
+
+  const decision = CLI_AUTH_BOOTSTRAP_CHIPS.run(CLI_AUTH_BOOTSTRAP_TABLE, {
+    mode: 'from-daemon',
+    hasStoredAuth: false,
+    explicitLogoutObserved: false,
+    hasDaemonRelayCredentials: Boolean(creds),
+  });
+  if (decision.action === 'reject-missing-daemon-relay' || !creds) {
+    return {
+      kind: 'failed',
+      stage: 'daemon-relay',
+      error: {
+        code: 'daemon_relay_credentials_missing',
+        message: '本机共享配置缺少可用的 daemon Relay 凭据（zterm.android.relay 或 mobile.relay）。',
+        action: '请先运行 zterm login，或先为本机 daemon 配置 Relay 账号密码。',
+      },
+    };
+  }
+
+  let attempt: LoginAttempt;
+  try {
+    const begin = await accountState.beginLogin(
+      { consumeConfigPassword: false },
+      options.signal,
+    );
+    attempt = begin.attempt;
+  } catch (error) {
+    if (isCancellation(error)) {
+      return { kind: 'cancelled', stage: cancelledStage(error, 'begin-login') };
+    }
+    return {
+      kind: 'failed',
+      stage: 'begin-login',
+      error: toCommandError(
+        'begin-login',
+        error,
+        'login_begin_failed',
+        '无法登记登录事务。',
+      ),
+    };
+  }
+
+  let authenticated;
+  try {
+    authenticated = await options.account.login(
+      {
+        relayBaseUrl: creds.relayBaseUrl,
+        username: creds.username,
+        password: creds.password,
+      },
+      options.signal ?? new AbortController().signal,
+    );
+  } catch (error) {
+    if (isCancellation(error)) {
+      return { kind: 'cancelled', stage: 'authenticate' };
+    }
+    return {
+      kind: 'failed',
+      stage: 'authenticate',
+      error: toCommandError(
+        'authenticate',
+        error,
+        'login_failed',
+        '使用 daemon Relay 凭据登录失败，未保存新的登录态。',
+      ),
+    };
+  }
+
+  try {
+    const committed = await accountState.commitLogin(
+      attempt,
+      { relayBaseUrl: authenticated.relayBaseUrl },
+      authSession(authenticated, options),
+      options.signal,
+    );
+    if (committed.kind === 'login_superseded') {
+      return {
+        kind: 'failed',
+        stage: 'commit',
+        error: {
+          code: 'login_superseded',
+          message: '本次登录已被较新的登录或登出取代。',
+          action: '请重新运行 zterm login --from-daemon。',
+        },
+      };
+    }
+    if (committed.kind === 'login_server_changed') {
+      return {
+        kind: 'failed',
+        stage: 'commit',
+        error: {
+          code: 'login_server_changed',
+          message: '登录期间 relay 服务器配置已改变。',
+          action: '请确认服务器后重新运行 zterm login --from-daemon。',
+        },
+      };
+    }
+    writeCachedAccount(options.store, authenticated);
+    return {
+      kind: 'ok',
+      value: {
+        relayBaseUrl: authenticated.relayBaseUrl,
+        userId: authenticated.user.id,
+        username: authenticated.user.username,
+        source: 'daemon',
+        generation: committed.generation,
+      },
+    };
+  } catch (error) {
+    if (isCancellation(error)) {
+      return { kind: 'cancelled', stage: 'commit' };
+    }
+    return {
+      kind: 'failed',
+      stage: 'commit',
+      error: toCommandError(
+        'commit',
+        error,
+        'login_commit_failed',
+        '认证成功，但无法保存登录态。',
+      ),
+    };
+  }
+}
+
+export async function ensureStoredCliAuth(
+  options: EnsureStoredCliAuthOptions,
+): Promise<StoredCliAuth | undefined> {
+  options.signal?.throwIfAborted();
+  const snapshot = await options.store.read();
+  const stored = parseStoredCliAuth(snapshot.config);
+  const cli = cliSection(snapshot.config);
+  const authGeneration = safeAuthGeneration(cli?.authGeneration);
+  if (authGeneration === undefined) {
+    throw new CommandContractError('invalid_config', 'zterm.cli.authGeneration is invalid');
+  }
+  const daemonRelay = readDaemonRelayCredentials(snapshot.config);
+  const decision = CLI_AUTH_BOOTSTRAP_CHIPS.run(CLI_AUTH_BOOTSTRAP_TABLE, {
+    mode: 'auto',
+    hasStoredAuth: Boolean(stored),
+    explicitLogoutObserved: authGeneration > 0,
+    hasDaemonRelayCredentials: Boolean(daemonRelay),
+  });
+
+  if (decision.action === 'use-stored') {
+    return stored;
+  }
+  if (
+    decision.action === 'bootstrap-from-daemon'
+    && typeof options.accountClient?.login === 'function'
+  ) {
+    const loginResult = await loginFromDaemonCommand({
+      store: options.store,
+      account: { login: options.accountClient.login.bind(options.accountClient) },
+      signal: options.signal,
+      now: options.now,
+      createLoginId: options.createLoginId,
+    });
+    if (loginResult.kind === 'ok') {
+      return readStoredCliAuth(options.store, options.signal);
+    }
+  }
+  return undefined;
+}
+
 export function toCommandError(
   stage: string,
   error: unknown,
@@ -256,7 +492,7 @@ function authSession(
     user: { id: string; username: string };
     accessToken: string;
   },
-  options: LoginCommandOptions,
+  options: Pick<LoginCommandOptions, 'createLoginId' | 'now'>,
 ): NewAuthSession {
   return {
     loginId: (options.createLoginId ?? randomUUID)(),
