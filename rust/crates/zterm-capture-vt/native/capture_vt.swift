@@ -268,7 +268,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let cfg = SCStreamConfiguration()
         cfg.width = Int(tile.rect.width)
         cfg.height = Int(tile.rect.height)
-        cfg.queueDepth = 1
+        cfg.queueDepth = 3
         cfg.pixelFormat = kCVPixelFormatType_32BGRA
         cfg.showsCursor = showsCursor
         if let binding, binding.mode == ZtermDisplayIncludingWindow {
@@ -661,7 +661,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AllowTemporalCompression, value: kCFBooleanTrue)
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 0))
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 1))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, value: kCFBooleanTrue)
         VTSessionSetProperty(
             vt,
@@ -1065,7 +1065,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         }
         cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(curFps, 1)))
-        cfg.queueDepth = 1
+        cfg.queueDepth = 3
         cfg.showsCursor = curShowsCursor
         if audioCaptureEnabled && onAudio != nil {
             if #available(macOS 13.0, *) {

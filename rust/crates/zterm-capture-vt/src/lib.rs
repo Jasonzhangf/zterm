@@ -1698,6 +1698,15 @@ mod tests {
     }
 
     #[test]
+    fn mac_capture_vt_never_sets_queue_depth_one() {
+        let swift = include_str!("../native/capture_vt.swift");
+        assert!(
+            !swift.contains("cfg.queueDepth = 1"),
+            "SCStreamConfiguration.queueDepth = 1 starves the IOSurface pool whenever lastSingleFrame/frames[i] retains a CVPixelBuffer"
+        );
+    }
+
+    #[test]
     fn mac_display_wake_policy_uses_declared_priority() {
         let facts = MacDisplayWakeDecisionFacts {
             needs_explicit_display: false,
