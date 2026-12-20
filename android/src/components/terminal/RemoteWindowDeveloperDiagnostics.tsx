@@ -1,6 +1,7 @@
 import type { RemoteWindowCanvasLayoutV1, RemoteWindowStreamCapabilityTelemetry } from '../../lib/types';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowReceiverStartupTelemetry } from '../../lib/remote-window-receiver-runtime';
+import { formatForegroundResumeDiagnosticsLine, useForegroundResumeSnapshot } from '../../lib/foreground-resume-telemetry';
 import type {
   RemoteWindowLiveDiagnostics,
   RemoteWindowVideoDebugSnapshot,
@@ -39,10 +40,12 @@ export function RemoteWindowDeveloperDiagnostics({
   startupTelemetry,
   streamCapability,
 }: RemoteWindowDeveloperDiagnosticsProps) {
+  const resumeSnapshot = useForegroundResumeSnapshot();
   return (
     <details data-testid="remote-window-developer-diagnostics" style={styles.debugDiagnostics}>
       <summary>开发诊断</summary>
       <div>app: {appForegroundActive ? 'foreground' : 'background'}</div>
+      <div data-testid="remote-window-developer-diagnostics-resume">{formatForegroundResumeDiagnosticsLine(resumeSnapshot)}</div>
       <div>phase: {state.phase} / {state.streamStatus}</div>
       <div>session: {activeSessionId || '-'}</div>
       <div>stream: {state.streamId || '-'}</div>

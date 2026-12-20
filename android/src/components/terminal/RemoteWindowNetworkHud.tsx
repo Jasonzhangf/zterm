@@ -5,6 +5,7 @@ import {
   writeSharedNetworkHudOpen,
 } from '@zterm/shared';
 import { AmbientButton } from '../ambient';
+import { useForegroundResumeSnapshot } from '../../lib/foreground-resume-telemetry';
 import type { RemoteWindowVideoPreference } from '../../lib/types';
 import type { RemoteWindowBitrateTier, RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
 import type { RemoteWindowNetworkRouteControls } from './RemoteWindowMorePanel';
@@ -102,6 +103,9 @@ export function RemoteWindowNetworkHud({
   const resolvedPath = networkRouteControls?.resolvedPath ?? '';
   const controlProjection = projectControlConnectionRoute(resolvedPath);
   const videoProjection = projectVideoConnectionRoute(sample, videoRouteMode);
+  const resumeSnapshot = useForegroundResumeSnapshot();
+  const resumeElapsedMs = resumeSnapshot.durationsMs.totalMs
+    ?? (resumeSnapshot.resumedAt > 0 ? Math.max(0, Math.round(Date.now() - resumeSnapshot.resumedAt)) : 0);
 
   return (
     <div
@@ -147,6 +151,12 @@ export function RemoteWindowNetworkHud({
       <div>上限：{targetMbps}</div>
       {frameSize && <div>解码：{frameSize.width} × {frameSize.height}</div>}
       <div>丢包：{lossPct} · {fps} · RTT {rtt}</div>
+      {resumeSnapshot.epoch > 0 ? (
+        <div data-testid="remote-window-network-hud-resume" style={{ fontSize: 11, opacity: 0.9 }}>
+          恢复：{resumeSnapshot.waitingResource} · {resumeElapsedMs}ms
+          {resumeSnapshot.triggerReason ? ` (${resumeSnapshot.triggerReason})` : ''}
+        </div>
+      ) : null}
       {hasQuickControls ? (
         <div
           data-testid="remote-window-network-hud-quick-controls"

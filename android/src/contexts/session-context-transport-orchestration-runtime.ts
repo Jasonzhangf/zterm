@@ -85,6 +85,11 @@ import {
   type RouteTargetSocketFailureOptions,
 } from './session-transport-failure-chips';
 import {
+  markForegroundResumeStart,
+  markForegroundResumeWsSettled,
+  markForegroundResumeWsState,
+} from '../lib/foreground-resume-telemetry';
+import {
   SESSION_LIVE_BUFFER_ADMISSION_CHIPS,
   SESSION_LIVE_BUFFER_ADMISSION_TABLE,
   TARGET_NETWORK_PROBE_ADMISSION_CHIPS,
@@ -163,6 +168,9 @@ function projectTargetNetworkProbeFailureMessage(failure: SessionTargetNetworkPr
   return projector(failure);
 }
 
+const STALE_FOREGROUND_CONNECTING_MS = 2_500;
+const connectingSinceBySocket = new WeakMap<BridgeTransportSocket, number>();
+
 export function notifyTargetNetworkSignalRuntime(options: {
   signal: SessionTargetNetworkSignal;
   targetRuntimes: NetworkProbeTargetRuntime[];
@@ -193,6 +201,9 @@ export function notifyTargetNetworkSignalRuntime(options: {
     networkGeneration: 'networkGeneration' in options.signal ? options.signal.networkGeneration : undefined,
   });
   const { foreground } = sweepPlan;
+  if (foreground) {
+    markForegroundResumeStart(options.signal.source);
+  }
   if (sweepPlan.shouldWakeReconnects) {
     options.wakeScheduledReconnects?.();
   }
@@ -220,10 +231,23 @@ export function notifyTargetNetworkSignalRuntime(options: {
 
   for (const targetRuntime of options.targetRuntimes) {
     const socket = targetRuntime.terminalTransport;
+    let isStaleConnecting = false;
+    if (socket && socket.readyState === WebSocket.CONNECTING) {
+      const nowMs = Date.now();
+      const firstSeen = connectingSinceBySocket.get(socket);
+      if (firstSeen === undefined) {
+        connectingSinceBySocket.set(socket, nowMs);
+      } else if (nowMs - firstSeen >= STALE_FOREGROUND_CONNECTING_MS) {
+        isStaleConnecting = true;
+      }
+    } else if (socket) {
+      connectingSinceBySocket.delete(socket);
+    }
     const admission = TARGET_NETWORK_PROBE_ADMISSION_CHIPS.run(TARGET_NETWORK_PROBE_ADMISSION_TABLE, {
       hasSocket: Boolean(socket),
       isServiceOwned: socket?.transportOwnership === 'service',
       foreground,
+      isStaleConnecting,
       readyState: socket?.readyState ?? -1,
       connectingStateValue: WebSocket.CONNECTING,
       openStateValue: WebSocket.OPEN,
@@ -233,10 +257,31 @@ export function notifyTargetNetworkSignalRuntime(options: {
       || admission === 'skip-missing-or-service-socket'
       || admission === 'skip-foreground-connecting'
     ) {
+      if (foreground && socket && admission === 'skip-foreground-connecting') {
+        markForegroundResumeWsState(socket.readyState, { reconnecting: true, reason: 'connecting' });
+      }
+      continue;
+    }
+    if (admission === 'retire-stale-foreground-connecting') {
+      connectingSinceBySocket.delete(socket);
+      markForegroundResumeWsSettled({ ok: false, wsReadyState: socket.readyState, reason: 'stale-connecting' });
+      options.submitTargetSocketFailure(
+        targetRuntime.key,
+        socket,
+        'stale connecting transport on foreground resume',
+        true,
+        { immediate: true, resetAttempt: true },
+      );
+      outcomes.push({ targetKey: targetRuntime.key, result: 'terminal-socket' });
+      options.runtimeDebug('session.mux.target-stale-connecting-retired', {
+        targetKey: targetRuntime.key,
+        source: options.signal.source,
+      });
       continue;
     }
     if (admission === 'probe-foreground-open') {
       socket.probeStandbyPaths?.();
+      markForegroundResumeWsState(socket.readyState, { reason: 'probing-open-ws' });
     }
     const result = options.targetNetworkProbeRuntime.probe({
       foreground,
@@ -246,6 +291,13 @@ export function notifyTargetNetworkSignalRuntime(options: {
         options.sendTargetProbe(targetRuntime.key, probeSocket, sentAt);
       },
       onFailure: (failure) => {
+        if (foreground && failure.type !== 'TargetNetworkProbeError04NativeSnapshot') {
+          markForegroundResumeWsSettled({
+            ok: false,
+            wsReadyState: failure.socket.readyState,
+            reason: failure.type,
+          });
+        }
         const failureRoute = TARGET_NETWORK_PROBE_FAILURE_ROUTE_CHIPS.run(TARGET_NETWORK_PROBE_FAILURE_ROUTE_TABLE, {
           foreground,
           failureType: failure.type,

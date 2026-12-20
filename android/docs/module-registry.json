@@ -972,7 +972,9 @@
         "src/lib/client-daemon-connection.test.ts",
         "src/contexts/session-context-target-network-probe-runtime.test.ts",
         "src/contexts/session-context-transport-orchestration-runtime.test.ts",
-        "src/contexts/session-transport-mux-chips.ts"
+        "src/contexts/session-transport-mux-chips.ts",
+        "src/lib/foreground-resume-telemetry.ts",
+        "src/lib/foreground-resume-telemetry.test.ts"
       ]
     },
     {

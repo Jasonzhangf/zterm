@@ -1678,7 +1678,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 crate::ontology::HostOsFocusTrigger::UserExplicitPaste,
                             ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
                         {
-                            let (lg, refocused) = input_dispatch::acquire_transient_app_focus_blocking(pid, window_id, true);
+                            let (lg, refocused) = input_dispatch::acquire_transient_app_focus_blocking(pid, window_id, true, true);
                             paste_lease_gen = lg;
                             if refocused || lg.is_some() {
                                 std::thread::sleep(std::time::Duration::from_millis(80));

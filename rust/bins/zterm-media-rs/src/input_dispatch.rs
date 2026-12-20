@@ -100,24 +100,47 @@ fn transient_focus_lease_lock() -> &'static Mutex<TransientFocusLeaseState> {
     TRANSIENT_FOCUS_LEASE.get_or_init(|| Mutex::new(TransientFocusLeaseState::default()))
 }
 
+fn is_competing_user_restore_target(
+    target_pid: i32,
+    previous: Option<(i32, u32)>,
+    prev_process_path: Option<&str>,
+    prev_has_visible_bounds: bool,
+) -> bool {
+    let Some((prev_pid, prev_wid)) = previous else {
+        return false;
+    };
+    if prev_pid <= 0 || prev_pid == target_pid || prev_wid == 0 || !prev_has_visible_bounds {
+        return false;
+    }
+    !prev_process_path.is_some_and(crate::ontology::is_non_competing_shell_process_path)
+}
+
 fn fold_acquire_transient_focus(
     state: &mut TransientFocusLeaseState,
     target_pid: i32,
     target_window_id: u32,
     previous: Option<(i32, u32)>,
+    allow_transient_release: bool,
+    previous_is_competing: bool,
 ) -> (crate::ontology::TransientFocusLeaseAcquireAction, Option<u64>) {
     let target = (target_pid, target_window_id);
     let is_app_window = target_pid > 0;
     let has_active_lease_for_target = is_app_window && state.leased_target == Some(target);
-    let previous_differs_from_target = previous.is_some_and(|(p, w)| p != target_pid || (target_window_id > 0 && w > 0 && w != target_window_id));
     let action = crate::ontology::decide_app_stream_focus_lease_acquire(
         is_app_window,
+        allow_transient_release,
         has_active_lease_for_target,
-        previous_differs_from_target,
+        previous_is_competing,
     );
     match action {
         crate::ontology::TransientFocusLeaseAcquireAction::NoLeaseDesktopStream
         | crate::ontology::TransientFocusLeaseAcquireAction::NoLeaseTargetAlreadyFrontmost => (action, None),
+        crate::ontology::TransientFocusLeaseAcquireAction::NoLeaseKeepFocus => {
+            state.leased_target = None;
+            state.restore_target = None;
+            state.generation = state.generation.wrapping_add(1).max(1);
+            (action, None)
+        }
         crate::ontology::TransientFocusLeaseAcquireAction::ExtendActiveLease => {
             state.generation = state.generation.wrapping_add(1).max(1);
             (action, Some(state.generation))
@@ -163,16 +186,44 @@ pub(crate) fn acquire_transient_app_focus_blocking(
     target_pid: i32,
     target_window_id: u32,
     prefer_text_input: bool,
+    allow_transient_release: bool,
 ) -> (Option<u64>, bool) {
     if target_pid <= 0 {
         return (None, false);
     }
     let previous = zterm_input::frontmost_focused_window();
+    let previous_is_competing = if allow_transient_release {
+        match previous {
+            Some((prev_pid, prev_wid)) if prev_pid > 0 && prev_pid != target_pid && prev_wid > 0 => {
+                #[cfg(target_os = "macos")]
+                let prev_path = zterm_input::process_path_for_pid(prev_pid);
+                #[cfg(not(target_os = "macos"))]
+                let prev_path: Option<String> = None;
+                let prev_has_visible_bounds = zterm_input::get_window_bounds(prev_wid).is_some();
+                is_competing_user_restore_target(
+                    target_pid,
+                    previous,
+                    prev_path.as_deref(),
+                    prev_has_visible_bounds,
+                )
+            }
+            _ => false,
+        }
+    } else {
+        false
+    };
     let (action, lease_gen) = {
         let Ok(mut state) = transient_focus_lease_lock().lock() else {
             return (None, false);
         };
-        fold_acquire_transient_focus(&mut state, target_pid, target_window_id, previous)
+        fold_acquire_transient_focus(
+            &mut state,
+            target_pid,
+            target_window_id,
+            previous,
+            allow_transient_release,
+            previous_is_competing,
+        )
     };
     let refocused = match action {
         crate::ontology::TransientFocusLeaseAcquireAction::NoLeaseDesktopStream => false,
@@ -183,7 +234,8 @@ pub(crate) fn acquire_transient_app_focus_blocking(
                 zterm_input::focus_specific_window(target_pid, target_window_id)
             }
         }
-        crate::ontology::TransientFocusLeaseAcquireAction::ExtendActiveLease
+        crate::ontology::TransientFocusLeaseAcquireAction::NoLeaseKeepFocus
+        | crate::ontology::TransientFocusLeaseAcquireAction::ExtendActiveLease
         | crate::ontology::TransientFocusLeaseAcquireAction::NoLeaseTargetAlreadyFrontmost => {
             if zterm_input::is_window_already_focused(target_pid, target_window_id) {
                 false
@@ -673,7 +725,7 @@ async fn dispatch_input(
                 ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
             {
                 let (lg, _) = tokio::task::spawn_blocking(move || {
-                    acquire_transient_app_focus_blocking(target_pid, target_window_id, false)
+                    acquire_transient_app_focus_blocking(target_pid, target_window_id, false, false)
                 })
                 .await
                 .unwrap_or((None, false));
@@ -738,7 +790,7 @@ async fn dispatch_input(
                             || zterm_input::is_pid_hardware_keycode_vm(target_pid);
                         let prefer_text = !bypass_ax_probe && text.as_ref().is_some_and(|t| !t.is_empty());
                         let (lg, refocused) = tokio::task::spawn_blocking(move || {
-                            acquire_transient_app_focus_blocking(target_pid, target_window_id, prefer_text)
+                            acquire_transient_app_focus_blocking(target_pid, target_window_id, prefer_text, true)
                         }).await.unwrap_or((None, false));
                         transient_lease_gen = lg;
                         transient_release_kind = crate::ontology::TransientFocusReleaseKind::KeyOrText;
@@ -748,14 +800,14 @@ async fn dispatch_input(
                     }
                     zterm_protocol::RemoteWindowInputEvent::Click { .. } => {
                         let (lg, _) = tokio::task::spawn_blocking(move || {
-                            acquire_transient_app_focus_blocking(target_pid, target_window_id, false)
+                            acquire_transient_app_focus_blocking(target_pid, target_window_id, false, false)
                         }).await.unwrap_or((None, false));
                         transient_lease_gen = lg;
                         transient_release_kind = crate::ontology::TransientFocusReleaseKind::ClickOrPointerUp;
                     }
                     zterm_protocol::RemoteWindowInputEvent::Pointer { phase, .. } if phase == "down" => {
                         let (lg, _) = tokio::task::spawn_blocking(move || {
-                            acquire_transient_app_focus_blocking(target_pid, target_window_id, false)
+                            acquire_transient_app_focus_blocking(target_pid, target_window_id, false, false)
                         }).await.unwrap_or((None, false));
                         transient_lease_gen = lg;
                         transient_release_kind = crate::ontology::TransientFocusReleaseKind::PointerDownHold;
@@ -923,7 +975,7 @@ async fn dispatch_input(
                             let focus_pid = hit.pid;
                             let focus_wid = hit.window_id;
                             let (lg, _) = tokio::task::spawn_blocking(move || {
-                                acquire_transient_app_focus_blocking(focus_pid, focus_wid, false)
+                                acquire_transient_app_focus_blocking(focus_pid, focus_wid, false, false)
                             })
                             .await
                             .unwrap_or((None, false));
@@ -1238,13 +1290,13 @@ mod tests {
     #[test]
     fn transient_focus_lease_preserves_restore_target_and_respects_user_focus_switch() {
         let mut lease = TransientFocusLeaseState::default();
-        let (a1, g1) = fold_acquire_transient_focus(&mut lease, 200, 20, Some((100, 10)));
+        let (a1, g1) = fold_acquire_transient_focus(&mut lease, 200, 20, Some((100, 10)), true, true);
         assert_eq!(a1, crate::ontology::TransientFocusLeaseAcquireAction::AcquireAndScheduleRelease);
         assert_eq!(g1, Some(1));
         assert_eq!(lease.restore_target, Some((100, 10)));
 
         // Extending during a burst keeps original restore target and bumps generation
-        let (a2, g2) = fold_acquire_transient_focus(&mut lease, 200, 20, Some((200, 20)));
+        let (a2, g2) = fold_acquire_transient_focus(&mut lease, 200, 20, Some((200, 20)), true, false);
         assert_eq!(a2, crate::ontology::TransientFocusLeaseAcquireAction::ExtendActiveLease);
         assert_eq!(g2, Some(2));
         assert_eq!(lease.restore_target, Some((100, 10)));
@@ -1261,10 +1313,28 @@ mod tests {
         assert_eq!(lease.leased_target, None);
 
         // If local user switched to a third app, release drops lease without stealing focus back
-        let (_, g3) = fold_acquire_transient_focus(&mut lease, 200, 20, Some((100, 10)));
+        let (_, g3) = fold_acquire_transient_focus(&mut lease, 200, 20, Some((100, 10)), true, true);
         let (r_drop, restore_drop) = fold_release_transient_focus(&mut lease, g3.unwrap(), Some((300, 30)));
         assert_eq!(r_drop, crate::ontology::TransientFocusLeaseReleaseAction::DropLeaseUserChangedFocus);
         assert_eq!(restore_drop, None);
         assert_eq!(lease.leased_target, None);
+
+        // Explicit click cancels any active transient lease and never schedules focus snap-back
+        let (_, g4) = fold_acquire_transient_focus(&mut lease, 200, 20, Some((100, 10)), true, true);
+        let (a_click, g_click) = fold_acquire_transient_focus(&mut lease, 200, 20, Some((100, 10)), false, true);
+        assert_eq!(a_click, crate::ontology::TransientFocusLeaseAcquireAction::NoLeaseKeepFocus);
+        assert_eq!(g_click, None);
+        assert_eq!(lease.leased_target, None);
+        assert_eq!(lease.restore_target, None);
+        let (r_cancelled, restore_cancelled) = fold_release_transient_focus(&mut lease, g4.unwrap(), Some((200, 20)));
+        assert_eq!(r_cancelled, crate::ontology::TransientFocusLeaseReleaseAction::SkipStaleGeneration);
+        assert_eq!(restore_cancelled, None);
+
+        // Shell / ZTerm / invisible / windowless previous targets never trigger competing restore
+        assert!(!is_competing_user_restore_target(200, Some((100, 10)), Some("/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"), true));
+        assert!(!is_competing_user_restore_target(200, Some((100, 10)), Some("/Applications/ZTerm.app/Contents/MacOS/ZTerm"), true));
+        assert!(!is_competing_user_restore_target(200, Some((100, 0)), Some("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"), true));
+        assert!(!is_competing_user_restore_target(200, Some((100, 10)), Some("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"), false));
+        assert!(is_competing_user_restore_target(200, Some((100, 10)), Some("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"), true));
     }
 }

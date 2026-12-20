@@ -532,6 +532,48 @@ describe('notifyTargetNetworkSignalRuntime', () => {
     targetNetworkProbeRuntime.dispose();
   });
 
+  it('retires a stale CONNECTING transport on foreground-resume after 2.5s instead of waiting for handshake timeout', () => {
+    vi.useFakeTimers();
+    const socket = makeFailedSocket(WebSocket.CONNECTING);
+    const targetNetworkProbeRuntime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 1_500, now: Date.now });
+    const sendTargetProbe = vi.fn();
+    const submitTargetSocketFailure = vi.fn();
+
+    try {
+      expect(notifyTargetNetworkSignalRuntime({
+        signal: { source: 'foreground-resume' },
+        targetRuntimes: [{ key: 'daemon-a', sessionIds: ['session-a1'], terminalTransport: socket }],
+        targetNetworkProbeRuntime,
+        sendTargetProbe,
+        submitTargetSocketFailure,
+        submitTargetNetworkProbeError: vi.fn(),
+        runtimeDebug: vi.fn(),
+      })).toEqual([]);
+      expect(submitTargetSocketFailure).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(2_500);
+      expect(notifyTargetNetworkSignalRuntime({
+        signal: { source: 'foreground-resume' },
+        targetRuntimes: [{ key: 'daemon-a', sessionIds: ['session-a1'], terminalTransport: socket }],
+        targetNetworkProbeRuntime,
+        sendTargetProbe,
+        submitTargetSocketFailure,
+        submitTargetNetworkProbeError: vi.fn(),
+        runtimeDebug: vi.fn(),
+      })).toEqual([{ targetKey: 'daemon-a', result: 'terminal-socket' }]);
+      expect(submitTargetSocketFailure).toHaveBeenCalledWith(
+        'daemon-a',
+        socket,
+        'stale connecting transport on foreground resume',
+        true,
+        { immediate: true, resetAttempt: true },
+      );
+    } finally {
+      targetNetworkProbeRuntime.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it('probes an OPEN client target on foreground-resume and retires it after fast timeout', async () => {
     vi.useFakeTimers();
     const socket = makeFailedSocket(WebSocket.OPEN);

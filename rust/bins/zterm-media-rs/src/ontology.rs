@@ -635,6 +635,7 @@ pub fn decide_host_os_focus(trigger: HostOsFocusTrigger) -> HostOsFocusDecision 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransientFocusLeaseAcquireAction {
     NoLeaseDesktopStream,
+    NoLeaseKeepFocus,
     ExtendActiveLease,
     AcquireAndScheduleRelease,
     NoLeaseTargetAlreadyFrontmost,
@@ -643,35 +644,78 @@ pub enum TransientFocusLeaseAcquireAction {
 #[derive(Clone, Copy)]
 pub struct TransientFocusLeaseAcquireRule {
     pub is_app_window: bool,
+    pub allow_transient_release: bool,
     pub has_active_lease_for_target: bool,
-    pub previous_differs_from_target: bool,
+    pub previous_is_competing_user_window: bool,
     pub action: TransientFocusLeaseAcquireAction,
 }
 
 // @table:decisions object=WindowFocus module=ontology
 pub const APP_STREAM_FOCUS_LEASE_ACQUIRE_RULES: &[TransientFocusLeaseAcquireRule] = &[
-    TransientFocusLeaseAcquireRule { is_app_window: false, has_active_lease_for_target: false, previous_differs_from_target: false, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
-    TransientFocusLeaseAcquireRule { is_app_window: false, has_active_lease_for_target: false, previous_differs_from_target: true, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
-    TransientFocusLeaseAcquireRule { is_app_window: false, has_active_lease_for_target: true, previous_differs_from_target: false, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
-    TransientFocusLeaseAcquireRule { is_app_window: false, has_active_lease_for_target: true, previous_differs_from_target: true, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
-    TransientFocusLeaseAcquireRule { is_app_window: true, has_active_lease_for_target: true, previous_differs_from_target: false, action: TransientFocusLeaseAcquireAction::ExtendActiveLease },
-    TransientFocusLeaseAcquireRule { is_app_window: true, has_active_lease_for_target: true, previous_differs_from_target: true, action: TransientFocusLeaseAcquireAction::ExtendActiveLease },
-    TransientFocusLeaseAcquireRule { is_app_window: true, has_active_lease_for_target: false, previous_differs_from_target: true, action: TransientFocusLeaseAcquireAction::AcquireAndScheduleRelease },
-    TransientFocusLeaseAcquireRule { is_app_window: true, has_active_lease_for_target: false, previous_differs_from_target: false, action: TransientFocusLeaseAcquireAction::NoLeaseTargetAlreadyFrontmost },
+    TransientFocusLeaseAcquireRule { is_app_window: false, allow_transient_release: false, has_active_lease_for_target: false, previous_is_competing_user_window: false, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
+    TransientFocusLeaseAcquireRule { is_app_window: false, allow_transient_release: false, has_active_lease_for_target: false, previous_is_competing_user_window: true, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
+    TransientFocusLeaseAcquireRule { is_app_window: false, allow_transient_release: false, has_active_lease_for_target: true, previous_is_competing_user_window: false, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
+    TransientFocusLeaseAcquireRule { is_app_window: false, allow_transient_release: false, has_active_lease_for_target: true, previous_is_competing_user_window: true, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
+    TransientFocusLeaseAcquireRule { is_app_window: false, allow_transient_release: true, has_active_lease_for_target: false, previous_is_competing_user_window: false, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
+    TransientFocusLeaseAcquireRule { is_app_window: false, allow_transient_release: true, has_active_lease_for_target: false, previous_is_competing_user_window: true, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
+    TransientFocusLeaseAcquireRule { is_app_window: false, allow_transient_release: true, has_active_lease_for_target: true, previous_is_competing_user_window: false, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
+    TransientFocusLeaseAcquireRule { is_app_window: false, allow_transient_release: true, has_active_lease_for_target: true, previous_is_competing_user_window: true, action: TransientFocusLeaseAcquireAction::NoLeaseDesktopStream },
+    TransientFocusLeaseAcquireRule { is_app_window: true, allow_transient_release: false, has_active_lease_for_target: false, previous_is_competing_user_window: false, action: TransientFocusLeaseAcquireAction::NoLeaseKeepFocus },
+    TransientFocusLeaseAcquireRule { is_app_window: true, allow_transient_release: false, has_active_lease_for_target: false, previous_is_competing_user_window: true, action: TransientFocusLeaseAcquireAction::NoLeaseKeepFocus },
+    TransientFocusLeaseAcquireRule { is_app_window: true, allow_transient_release: false, has_active_lease_for_target: true, previous_is_competing_user_window: false, action: TransientFocusLeaseAcquireAction::NoLeaseKeepFocus },
+    TransientFocusLeaseAcquireRule { is_app_window: true, allow_transient_release: false, has_active_lease_for_target: true, previous_is_competing_user_window: true, action: TransientFocusLeaseAcquireAction::NoLeaseKeepFocus },
+    TransientFocusLeaseAcquireRule { is_app_window: true, allow_transient_release: true, has_active_lease_for_target: true, previous_is_competing_user_window: false, action: TransientFocusLeaseAcquireAction::ExtendActiveLease },
+    TransientFocusLeaseAcquireRule { is_app_window: true, allow_transient_release: true, has_active_lease_for_target: true, previous_is_competing_user_window: true, action: TransientFocusLeaseAcquireAction::ExtendActiveLease },
+    TransientFocusLeaseAcquireRule { is_app_window: true, allow_transient_release: true, has_active_lease_for_target: false, previous_is_competing_user_window: true, action: TransientFocusLeaseAcquireAction::AcquireAndScheduleRelease },
+    TransientFocusLeaseAcquireRule { is_app_window: true, allow_transient_release: true, has_active_lease_for_target: false, previous_is_competing_user_window: false, action: TransientFocusLeaseAcquireAction::NoLeaseTargetAlreadyFrontmost },
 ];
+
+pub const NON_COMPETING_SHELL_PROCESS_NAMES: &[&str] = &[
+    "finder",
+    "dock",
+    "loginwindow",
+    "windowserver",
+    "controlcenter",
+    "notificationcenter",
+    "spotlight",
+    "systemuiserver",
+    "zterm",
+    "zterm daemon",
+    "zterm-media-rs",
+    "zterm-daemon-lite",
+];
+
+pub fn is_non_competing_shell_process_path(path: &str) -> bool {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lowered = trimmed.to_ascii_lowercase();
+    let basename = lowered.rsplit(['/', '\\']).next().unwrap_or(lowered.as_str());
+    let basename_no_ext = basename.strip_suffix(".exe").unwrap_or(basename);
+    if NON_COMPETING_SHELL_PROCESS_NAMES.contains(&basename_no_ext) {
+        return true;
+    }
+    lowered.split(['/', '\\']).any(|seg| {
+        seg.strip_suffix(".app")
+            .is_some_and(|bundle| NON_COMPETING_SHELL_PROCESS_NAMES.contains(&bundle))
+    })
+}
 
 pub fn decide_app_stream_focus_lease_acquire(
     is_app_window: bool,
+    allow_transient_release: bool,
     has_active_lease_for_target: bool,
-    previous_differs_from_target: bool,
+    previous_is_competing_user_window: bool,
 ) -> TransientFocusLeaseAcquireAction {
     table_engine::decide(
         APP_STREAM_FOCUS_LEASE_ACQUIRE_RULES,
         table_engine::Mode::Unique,
         |row| {
             row.is_app_window == is_app_window
+                && row.allow_transient_release == allow_transient_release
                 && row.has_active_lease_for_target == has_active_lease_for_target
-                && row.previous_differs_from_target == previous_differs_from_target
+                && row.previous_is_competing_user_window == previous_is_competing_user_window
         },
         |row| Ok(row.action),
     )
@@ -757,25 +801,35 @@ mod tests {
     #[test]
     fn transient_focus_lease_tables_are_exhaustive() {
         for is_app_window in [false, true] {
-            for has_active_lease in [false, true] {
-                for prev_differs in [false, true] {
-                    let action = decide_app_stream_focus_lease_acquire(
-                        is_app_window,
-                        has_active_lease,
-                        prev_differs,
-                    );
-                    if !is_app_window {
-                        assert_eq!(action, TransientFocusLeaseAcquireAction::NoLeaseDesktopStream);
-                    } else if has_active_lease {
-                        assert_eq!(action, TransientFocusLeaseAcquireAction::ExtendActiveLease);
-                    } else if prev_differs {
-                        assert_eq!(action, TransientFocusLeaseAcquireAction::AcquireAndScheduleRelease);
-                    } else {
-                        assert_eq!(action, TransientFocusLeaseAcquireAction::NoLeaseTargetAlreadyFrontmost);
+            for allow_transient_release in [false, true] {
+                for has_active_lease in [false, true] {
+                    for prev_competing in [false, true] {
+                        let action = decide_app_stream_focus_lease_acquire(
+                            is_app_window,
+                            allow_transient_release,
+                            has_active_lease,
+                            prev_competing,
+                        );
+                        if !is_app_window {
+                            assert_eq!(action, TransientFocusLeaseAcquireAction::NoLeaseDesktopStream);
+                        } else if !allow_transient_release {
+                            assert_eq!(action, TransientFocusLeaseAcquireAction::NoLeaseKeepFocus);
+                        } else if has_active_lease {
+                            assert_eq!(action, TransientFocusLeaseAcquireAction::ExtendActiveLease);
+                        } else if prev_competing {
+                            assert_eq!(action, TransientFocusLeaseAcquireAction::AcquireAndScheduleRelease);
+                        } else {
+                            assert_eq!(action, TransientFocusLeaseAcquireAction::NoLeaseTargetAlreadyFrontmost);
+                        }
                     }
                 }
             }
         }
+        assert!(is_non_competing_shell_process_path("/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"));
+        assert!(is_non_competing_shell_process_path("/Applications/ZTerm Daemon.app/Contents/MacOS/ZTerm Daemon"));
+        assert!(is_non_competing_shell_process_path("/usr/local/bin/zterm-media-rs"));
+        assert!(!is_non_competing_shell_process_path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"));
+        assert!(!is_non_competing_shell_process_path("/Applications/Antigravity.app/Contents/MacOS/Antigravity"));
         assert_eq!(decide_app_stream_focus_lease_release(false, false), TransientFocusLeaseReleaseAction::SkipStaleGeneration);
         assert_eq!(decide_app_stream_focus_lease_release(false, true), TransientFocusLeaseReleaseAction::SkipStaleGeneration);
         assert_eq!(decide_app_stream_focus_lease_release(true, true), TransientFocusLeaseReleaseAction::RestorePreviousWindow);
