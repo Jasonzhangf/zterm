@@ -1994,6 +1994,10 @@ impl CaptureVtSession {
         self.inner.ceiling.lock().map(|c| c.1).unwrap_or(30)
     }
 
+    pub fn is_atlas(&self) -> bool {
+        self.inner.tiles.len() > 1
+    }
+
     pub fn dimensions(&self) -> (u32, u32) {
         let cfg = self.inner.cfg.lock().unwrap();
         if !self.inner.tiles.is_empty() {

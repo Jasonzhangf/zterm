@@ -427,6 +427,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     invalidatePlayback,
     liveDiagnostics: liveDiag,
     publishDebugSnapshot: publishVideoDebugSnapshot, rearmBoundPlayback: rearmBoundVideoPlayback,
+    renderedFps,
     requestBoundPlayback: requestBoundVideoPlayback,
     restoreRetainedPlayback: restoreRetainedReceiverPlayback,
     subscribeDecodedFrame,
@@ -1428,7 +1429,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       {renderProjection.showNetworkHud ? <RemoteWindowNetworkHud
         transportLabel={formatRemoteWindowRouteLatency(routeLatencyFacts) || (networkQuality?.effectiveType ?? '连接监控')}
         streamStatusText={state.streamStatus === 'streaming' ? '已连接' : silentRetryActive ? '正在自动重连…' : formatRemoteWindowStageLabel(state.streamStatus)}
-        sample={state.streamStatus === 'error' && !receiverMediaStream ? null : lastStatsSample} frameSize={receiverFrameSize} targetBitrateBps={lastAck?.profile.maxBitrateBps ?? null}
+        sample={state.streamStatus === 'error' && !receiverMediaStream ? null : lastStatsSample} renderedFps={renderedFps} frameSize={receiverFrameSize} targetBitrateBps={lastAck?.profile.maxBitrateBps ?? null}
         preference={qualitySettings.preference} onPreferenceChange={(next) => commitQualitySettings({ preference: next, maxBitrateCapMbps: qualitySettings.maxBitrateCapMbps, maxFrameRateFps: qualitySettings.maxFrameRateFps })}
         bitrateTier={bitrateTier} onBitrateTierChange={toolbarProps?.onSelectQualityDirection}
         networkRouteControls={networkRouteControls} videoRouteMode={videoRouteMode}

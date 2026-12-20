@@ -310,6 +310,7 @@ pub(crate) struct QosProbeHotInput {
     pub(crate) path_class: NetworkPathClass,
     pub(crate) preference: VideoQualityPreference,
     pub(crate) high_res_4k: bool,
+    pub(crate) is_atlas: bool,
     pub(crate) probe_enabled: bool,
     pub(crate) has_learned_ceiling: bool,
     pub(crate) queue_overflow_recent: bool,
@@ -375,7 +376,9 @@ pub(crate) fn step_up_fps_on_ladder(ladder: &[u32], current: u32, ceiling_fps: u
 
 fn chip_classify_probe_facts(cold: &QosProbeColdPolicy, hot: QosProbeHotInput) -> Result<QosProbeFacts, String> {
     let probe = table_engine::find_rule(cold.probe_rules, |r| {
-        r.path_class == hot.path_class && r.high_res_4k.is_none_or(|v| v == hot.high_res_4k)
+        r.path_class == hot.path_class
+            && r.is_atlas.is_none_or(|v| v == hot.is_atlas)
+            && r.high_res_4k.is_none_or(|v| v == hot.high_res_4k)
     })
     .map_err(str::to_string)?
     .ok_or_else(|| "QOS_CEILING_PROBE_POLICY_NO_MATCH".to_string())?
@@ -551,6 +554,7 @@ mod tests {
             path_class: NetworkPathClass::LanDirect,
             preference,
             high_res_4k: false,
+            is_atlas: false,
             probe_enabled: true,
             has_learned_ceiling: false,
             queue_overflow_recent: false,
@@ -620,6 +624,7 @@ mod tests {
         let hot = probe_hot(VideoQualityPreference::Quality, 3_000_000, 30, 1);
         static TIGHT_LAN_PROBE: &[QosAdaptiveCeilingProbeRule] = &[QosAdaptiveCeilingProbeRule {
             path_class: NetworkPathClass::LanDirect,
+            is_atlas: None,
             high_res_4k: None,
             policy: crate::qos_policy::QosAdaptiveCeilingProbePolicy {
                 max_probe_bps: 5_000_000,

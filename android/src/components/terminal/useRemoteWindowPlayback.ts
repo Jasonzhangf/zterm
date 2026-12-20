@@ -116,8 +116,14 @@ export function useRemoteWindowPlayback({
   const videoHasPlayedRef = useRef(false);
   const [hasDecodedFrame, setHasDecodedFrame] = useState(false);
   const hasDecodedFrameRef = useRef(false);
+  const [renderedFps, setRenderedFps] = useState<number | null>(null);
   const [liveDiagnostics, setLiveDiagnostics] = useState<RemoteWindowLiveDiagnostics | null>(null);
   const [videoDebugSnapshot, setVideoDebugSnapshot] = useState<RemoteWindowVideoDebugSnapshot | null>(null);
+  const renderedFrameWindowRef = useRef<{ timestamps: number[]; lastPresentedFrames: number | null; lastPublishAt: number }>({
+    timestamps: [],
+    lastPresentedFrames: null,
+    lastPublishAt: 0,
+  });
   const frameCallbackRef = useRef<{ video: HTMLVideoElement; callbackId: number } | null>(null);
   const overviewFrameCallbackRef = useRef<{ video: HTMLVideoElement; callbackId: number } | null>(null);
   const decodedFrameSubscribersRef = useRef(new Set<(frame: RemoteWindowDecodedFrame) => void>());
@@ -323,6 +329,22 @@ export function useRemoteWindowPlayback({
             : undefined;
           decodedFrameSubscribersRef.current.forEach((subscriber) => subscriber({ video, lane: 'focus', presentedFrames }));
           if (!isCurrentPlayback(video, stream, track, epoch)) return;
+          const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          const fpsState = renderedFrameWindowRef.current;
+          if (presentedFrames === undefined || presentedFrames !== fpsState.lastPresentedFrames) {
+            fpsState.lastPresentedFrames = presentedFrames ?? fpsState.lastPresentedFrames;
+            fpsState.timestamps.push(nowMs);
+            const cutoff = nowMs - 1000;
+            while (fpsState.timestamps.length > 0 && fpsState.timestamps[0] < cutoff) {
+              fpsState.timestamps.shift();
+            }
+            if (nowMs - fpsState.lastPublishAt >= 500 && fpsState.timestamps.length >= 2) {
+              const spanMs = Math.max(1, nowMs - fpsState.timestamps[0]);
+              const measuredFps = Math.round(((fpsState.timestamps.length - 1) * 1000) / spanMs);
+              fpsState.lastPublishAt = nowMs;
+              setRenderedFps((prev) => (prev === measuredFps ? prev : measuredFps));
+            }
+          }
           playbackStatsRef.current.framesReceived += 1;
           if (playbackStatsRef.current.decodedFirstFrameAt === null) {
             playbackStatsRef.current.decodedFirstFrameAt = Date.now();
@@ -546,6 +568,8 @@ export function useRemoteWindowPlayback({
     const epoch = ++playbackEpochRef.current;
     cancelPlaybackFrameCallback();
     updateVisibility(false);
+    renderedFrameWindowRef.current = { timestamps: [], lastPresentedFrames: null, lastPublishAt: 0 };
+    setRenderedFps(null);
     playbackStatsRef.current = {
       playAttempts: 0,
       playAccepted: 0,
@@ -918,6 +942,7 @@ export function useRemoteWindowPlayback({
     liveDiagnostics,
     publishDebugSnapshot,
     rearmBoundPlayback,
+    renderedFps,
     requestBoundPlayback,
     restoreRetainedPlayback,
     subscribeDecodedFrame,

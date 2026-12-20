@@ -242,15 +242,31 @@ pub(crate) struct QosAdaptiveCeilingProbePolicy {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct QosAdaptiveCeilingProbeRule {
     pub(crate) path_class: NetworkPathClass,
+    pub(crate) is_atlas: Option<bool>,
     pub(crate) high_res_4k: Option<bool>,
     pub(crate) policy: QosAdaptiveCeilingProbePolicy,
 }
 
-// (path_class, high_res_4k) -> adaptive upward bandwidth & FPS ceiling probing policy ("拓上限")
+// (path_class, is_atlas, high_res_4k) -> adaptive upward bandwidth & FPS ceiling probing policy ("拓上限")
 // @table:decisions object=VideoQos module=zterm_webrtc
 pub(crate) const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule] = &[
     QosAdaptiveCeilingProbeRule {
         path_class: NetworkPathClass::LanDirect,
+        is_atlas: Some(true),
+        high_res_4k: None,
+        policy: QosAdaptiveCeilingProbePolicy {
+            max_probe_bps: 80_000_000,
+            max_probe_fps: 60,
+            max_probe_jitter_ms: 200,
+            clean_ticks_required: 2,
+            step_num: 135,
+            step_add_bps: 4_000_000,
+            lan_game_floor_bps: 12_000_000,
+        },
+    },
+    QosAdaptiveCeilingProbeRule {
+        path_class: NetworkPathClass::LanDirect,
+        is_atlas: Some(false),
         high_res_4k: Some(false),
         policy: QosAdaptiveCeilingProbePolicy {
             max_probe_bps: 80_000_000,
@@ -264,6 +280,7 @@ pub(crate) const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule
     },
     QosAdaptiveCeilingProbeRule {
         path_class: NetworkPathClass::LanDirect,
+        is_atlas: Some(false),
         high_res_4k: Some(true),
         policy: QosAdaptiveCeilingProbePolicy {
             max_probe_bps: 80_000_000,
@@ -277,6 +294,21 @@ pub(crate) const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule
     },
     QosAdaptiveCeilingProbeRule {
         path_class: NetworkPathClass::WanDirect,
+        is_atlas: Some(true),
+        high_res_4k: None,
+        policy: QosAdaptiveCeilingProbePolicy {
+            max_probe_bps: 35_000_000,
+            max_probe_fps: 60,
+            max_probe_jitter_ms: 200,
+            clean_ticks_required: 3,
+            step_num: 120,
+            step_add_bps: 1_500_000,
+            lan_game_floor_bps: 2_000_000,
+        },
+    },
+    QosAdaptiveCeilingProbeRule {
+        path_class: NetworkPathClass::WanDirect,
+        is_atlas: Some(false),
         high_res_4k: None,
         policy: QosAdaptiveCeilingProbePolicy {
             max_probe_bps: 35_000_000,
@@ -290,6 +322,7 @@ pub(crate) const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule
     },
     QosAdaptiveCeilingProbeRule {
         path_class: NetworkPathClass::Relay,
+        is_atlas: None,
         high_res_4k: None,
         policy: QosAdaptiveCeilingProbePolicy {
             max_probe_bps: 12_000_000,
@@ -306,12 +339,14 @@ pub(crate) const QOS_ADAPTIVE_CEILING_PROBE_RULES: &[QosAdaptiveCeilingProbeRule
 pub(crate) fn resolve_qos_adaptive_ceiling_probe_policy(
     path_class: NetworkPathClass,
     high_res_4k: bool,
+    is_atlas: bool,
 ) -> QosAdaptiveCeilingProbePolicy {
     appsdk_table_engine::decide(
         QOS_ADAPTIVE_CEILING_PROBE_RULES,
         appsdk_table_engine::Mode::Unique,
         |row| {
             row.path_class == path_class
+                && row.is_atlas.is_none_or(|v| v == is_atlas)
                 && row.high_res_4k.is_none_or(|v| v == high_res_4k)
         },
         |row| Ok(row.policy),

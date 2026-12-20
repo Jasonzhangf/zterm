@@ -576,4 +576,69 @@ describe('RemoteWindowVirtualControlsOverlay', () => {
       'reliable',
     );
   });
+
+  it('keeps dragging the collapsed virtual mouse ball across parent re-renders with new callback identities', () => {
+    const posRef = { current: { normX: 0.5, normY: 0.5 } };
+    const { rerender } = render(
+      <RemoteWindowVirtualControlsOverlay
+        virtualMousePosRef={posRef}
+        setVirtualMousePos={vi.fn()}
+        resolveSurfaceInputGeometry={() => GEOMETRY}
+        emitRemoteWindowActionInput={vi.fn()}
+        publishRemoteWindowInputContext={vi.fn()}
+      />,
+    );
+
+    const layer = screen.getByTestId('remote-window-virtual-space-layer');
+    vi.spyOn(layer, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 400,
+      height: 800,
+      right: 400,
+      bottom: 800,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    const ball = screen.getByTestId('virtual-mouse-collapsed-ball');
+    const wrapper = screen.getByTestId('virtual-widget-virtual-mouse');
+    const initialLeft = wrapper.style.left;
+    const initialTop = wrapper.style.top;
+    expect(ball.getAttribute('draggable')).toBe('false');
+    expect(wrapper.getAttribute('draggable')).toBe('false');
+
+    fireEvent.pointerDown(ball, { pointerId: 7, clientX: 200, clientY: 400 });
+    // Simulate parent re-render replacing callback props mid-drag.
+    rerender(
+      <RemoteWindowVirtualControlsOverlay
+        virtualMousePosRef={posRef}
+        setVirtualMousePos={vi.fn()}
+        resolveSurfaceInputGeometry={() => GEOMETRY}
+        emitRemoteWindowActionInput={vi.fn()}
+        publishRemoteWindowInputContext={vi.fn()}
+      />,
+    );
+    fireEvent.pointerMove(window, { pointerId: 7, clientX: 100, clientY: 200 });
+    fireEvent.pointerMove(window, { pointerId: 7, clientX: 60, clientY: 160 });
+    fireEvent.pointerUp(window, { pointerId: 7, clientX: 60, clientY: 160 });
+
+    const movedWrapper = screen.getByTestId('virtual-widget-virtual-mouse');
+    expect(movedWrapper.style.left).not.toBe(initialLeft);
+    expect(movedWrapper.style.top).not.toBe(initialTop);
+    // Dragging must not expand the collapsed ball.
+    expect(screen.getByTestId('virtual-mouse-collapsed-ball')).toBeTruthy();
+    const persisted = JSON.parse(window.localStorage.getItem(VIRTUAL_CONTROLS_STORAGE_KEY) || '{}');
+    const savedMouse = (persisted.widgets || []).find((w: { id: string }) => w.id === 'virtual-mouse');
+    expect(savedMouse.collapsed).toBe(true);
+    expect(savedMouse.xPct).toBeLessThan(0.5);
+    expect(savedMouse.yPct).toBeLessThan(0.5);
+
+    // Quick tap (< 6px) still expands the virtual mouse.
+    const ballAfterDrag = screen.getByTestId('virtual-mouse-collapsed-ball');
+    fireEvent.pointerDown(ballAfterDrag, { pointerId: 8, clientX: 60, clientY: 160 });
+    fireEvent.pointerUp(ballAfterDrag, { pointerId: 8, clientX: 61, clientY: 161 });
+    expect(screen.getByTestId('virtual-mouse-expanded')).toBeTruthy();
+  });
 });

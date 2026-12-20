@@ -510,8 +510,9 @@ export function RemoteWindowBottomDocks({
         if (route === 'ignore') return;
         if (route === 'composer' && editor) {
           const cur = inputDockDraftRefForIme.current;
-          const start = editor.selectionStart ?? cur.length;
-          const end = editor.selectionEnd ?? start;
+          const selectionAligned = editor.value === cur;
+          const start = selectionAligned ? (editor.selectionStart ?? cur.length) : cur.length;
+          const end = selectionAligned ? (editor.selectionEnd ?? start) : start;
           if (textKind === 'enter-only') {
             if (cur.trimEnd()) {
               submitStandaloneTextRef.current();
@@ -531,6 +532,7 @@ export function RemoteWindowBottomDocks({
             return;
           }
           const next = `${cur.slice(0, start)}${text}${cur.slice(end)}`;
+          inputDockDraftRefForIme.current = next;
           setInputDockDraft(next);
           return;
         }
@@ -580,14 +582,16 @@ export function RemoteWindowBottomDocks({
           textKind: 'plain-text',
         });
         if (route === 'ignore') return;
-        const count = Math.max(1, Math.min(32, Math.trunc(length) || 1));
+        const count = Math.max(1, Math.min(256, Math.trunc(length) || 1));
         if (route === 'composer' && editor) {
           const cur = inputDockDraftRefForIme.current;
-          const start = editor.selectionStart ?? cur.length;
-          const end = editor.selectionEnd ?? start;
+          const selectionAligned = editor.value === cur;
+          const start = selectionAligned ? (editor.selectionStart ?? cur.length) : cur.length;
+          const end = selectionAligned ? (editor.selectionEnd ?? start) : start;
           const next = start !== end
             ? `${cur.slice(0, start)}${cur.slice(end)}`
             : `${cur.slice(0, Math.max(0, start - count))}${cur.slice(end)}`;
+          inputDockDraftRefForIme.current = next;
           setInputDockDraft(next);
           return;
         }

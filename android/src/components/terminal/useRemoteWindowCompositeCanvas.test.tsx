@@ -353,4 +353,60 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     }));
     expect(requestAnimationFrame).not.toHaveBeenCalled();
   });
+
+  it('staggers ready atlas thumbnail redraws to at most one tile per interval', () => {
+    let clock = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const receiver = {} as MediaStream;
+    const video = document.createElement('video');
+    Object.defineProperties(video, {
+      readyState: { value: 2 }, videoWidth: { value: 2700 }, videoHeight: { value: 2000 },
+    });
+    video.srcObject = receiver;
+    const focus = document.createElement('canvas');
+    focus.getContext = vi.fn(() => ({ drawImage: vi.fn() })) as unknown as HTMLCanvasElement['getContext'];
+    const thumbs = [0, 1, 2].map(() => {
+      const c = document.createElement('canvas');
+      Object.defineProperties(c, { clientWidth: { value: 160 }, clientHeight: { value: 120 } });
+      return c;
+    });
+    const ctxs = thumbs.map((c) => {
+      const ctx = { clearRect: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn() };
+      c.getContext = vi.fn(() => ctx) as unknown as HTMLCanvasElement['getContext'];
+      return ctx;
+    });
+    const windows = thumbs.map((_, i) => ({
+      windowId: `app-window:1:${i + 1}`, offsetX: i * 900, offsetY: 0, width: 900, height: 1000,
+    }));
+    const previewMap = new Map(windows.map((w, i) => [w.windowId, thumbs[i]]));
+    let draw!: (frame: RemoteWindowDecodedFrame) => void;
+    renderHook(() => useRemoteWindowCompositeCanvas({
+      layout: { windows, canvasWidth: 2700, canvasHeight: 2000 },
+      focusedWindow: windows[0],
+      overviewCropVisible: false, receiverMediaStream: receiver, overviewMediaStream: null,
+      videoElementRef: { current: video }, overviewVideoElementRef: { current: null },
+      overviewCanvasRef: { current: null }, focusDisplayCanvasRef: { current: focus },
+      thumbnailCanvasRefs: { current: new Map() }, workspaceAtlasPreviews: previewMap,
+      subscribeDecodedFrame: (callback) => { draw = callback; return () => {}; },
+    }));
+
+    // Frame 1 initializes all unready thumbnails.
+    act(() => draw({ video, lane: 'focus', presentedFrames: 1 }));
+    expect(ctxs.map((c) => c.drawImage.mock.calls.length)).toEqual([1, 1, 1]);
+
+    // After 200ms only tile 0 redraws (not all 3 simultaneously).
+    clock += 200;
+    act(() => draw({ video, lane: 'focus', presentedFrames: 2 }));
+    expect(ctxs.map((c) => c.drawImage.mock.calls.length)).toEqual([2, 1, 1]);
+
+    // After another 200ms only tile 1 redraws.
+    clock += 200;
+    act(() => draw({ video, lane: 'focus', presentedFrames: 3 }));
+    expect(ctxs.map((c) => c.drawImage.mock.calls.length)).toEqual([2, 2, 1]);
+
+    // After another 200ms only tile 2 redraws.
+    clock += 200;
+    act(() => draw({ video, lane: 'focus', presentedFrames: 4 }));
+    expect(ctxs.map((c) => c.drawImage.mock.calls.length)).toEqual([2, 2, 2]);
+  });
 });

@@ -101,4 +101,31 @@ describe('RemoteWindowNetworkHud quick controls', () => {
     fireEvent.click(screen.getByTestId('remote-window-network-hud-video-route-auto'));
     expect(onVideoRouteModeChange).toHaveBeenCalledWith('auto');
   });
+
+  it('reports rendered vs decoded FPS when MediaCodec drops frames', () => {
+    const { rerender } = render(
+      <RemoteWindowNetworkHud
+        transportLabel="WebRTC"
+        streamStatusText="已连接"
+        sample={{ sampledAtMs: 1_000, receivedBitrateBps: 2_210_000, receivedPacketLossRatio: 0, framesPerSecond: 74, rttMs: 4 }}
+        renderedFps={31}
+        targetBitrateBps={null}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/渲染 31 FPS \(解码 74\)/)).toBeTruthy();
+
+    rerender(
+      <RemoteWindowNetworkHud
+        transportLabel="WebRTC"
+        streamStatusText="已连接"
+        sample={{ sampledAtMs: 2_000, receivedBitrateBps: 2_210_000, receivedPacketLossRatio: 0, framesPerSecond: 60, rttMs: 4 }}
+        renderedFps={58}
+        targetBitrateBps={null}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/58 FPS/)).toBeTruthy();
+    expect(screen.queryByText(/解码 60/)).toBeNull();
+  });
 });
