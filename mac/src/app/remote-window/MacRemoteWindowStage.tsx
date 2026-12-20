@@ -568,6 +568,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     open,
     streaming: snapshot.phase === 'streaming',
     transport,
+    clientRef,
     autoVirtualMic,
     micSnapshot,
     micRef,
