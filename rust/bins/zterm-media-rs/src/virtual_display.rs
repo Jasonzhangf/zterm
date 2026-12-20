@@ -307,10 +307,20 @@ struct VirtualDisplayInner {
     pixel_size: (u32, u32),
 }
 
+struct X11DisplayScopeGuard;
+
+#[cfg(target_os = "linux")]
+impl Drop for X11DisplayScopeGuard {
+    fn drop(&mut self) {
+        zterm_input::set_active_x11_display(None);
+    }
+}
+
 pub(crate) struct VirtualDisplayLease {
     // Field order matters: minimize/restore tracked app windows BEFORE dropping VirtualDisplay!
     app_placements: std::sync::Mutex<Vec<VirtualDisplayAppPlacementGuard>>,
     inner: std::sync::Mutex<VirtualDisplayInner>,
+    _x11_guard: X11DisplayScopeGuard,
 }
 
 impl VirtualDisplayLease {
@@ -404,12 +414,7 @@ impl VirtualDisplayLease {
     }
 }
 
-#[cfg(target_os = "linux")]
-impl Drop for VirtualDisplayLease {
-    fn drop(&mut self) {
-        zterm_input::set_active_x11_display(None);
-    }
-}
+
 
 pub(crate) struct VirtualDisplayAppPlacementGuard {
     pid: i32,
@@ -908,6 +913,7 @@ pub(crate) fn create(width: u32, height: u32) -> Result<VirtualDisplayLease, &'s
                 bounds,
                 pixel_size: (width, height),
             }),
+            _x11_guard: X11DisplayScopeGuard,
         })
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -926,6 +932,7 @@ pub(crate) fn create(width: u32, height: u32) -> Result<VirtualDisplayLease, &'s
                 bounds,
                 pixel_size: (width, height),
             }),
+            _x11_guard: X11DisplayScopeGuard,
         })
     }
 }
