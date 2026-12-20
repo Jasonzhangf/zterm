@@ -22,7 +22,7 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     Object.defineProperties(thumb, { clientWidth: { value: 160 }, clientHeight: { value: 120 } });
     const main = { drawImage: vi.fn() };
     const small = { clearRect: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn() };
-    focus.getContext = vi.fn(() => main) as unknown as HTMLCanvasElement['getContext'];
+    focus.getContext = vi.fn((id: string) => (id === '2d' ? main : null)) as unknown as HTMLCanvasElement['getContext'];
     thumb.getContext = vi.fn(() => small) as unknown as HTMLCanvasElement['getContext'];
     const windows = ['app-window:123:11', 'app-window:123:12'].map((windowId, i) => ({
       windowId, offsetX: 5000 * i, offsetY: 0, width: 5000, height: 5000,
@@ -79,7 +79,7 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     video.srcObject = receiver;
     const focus = document.createElement('canvas');
     const context = { drawImage: vi.fn() };
-    focus.getContext = vi.fn(() => context) as unknown as HTMLCanvasElement['getContext'];
+    focus.getContext = vi.fn((id: string) => (id === '2d' ? context : null)) as unknown as HTMLCanvasElement['getContext'];
     let subscriber: ((frame: RemoteWindowDecodedFrame) => void) | null = null;
 
     renderHook(() => useRemoteWindowCompositeCanvas({
@@ -116,7 +116,7 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     video.srcObject = receiver;
     const focus = document.createElement('canvas');
     const context = { drawImage: vi.fn() };
-    focus.getContext = vi.fn(() => context) as unknown as HTMLCanvasElement['getContext'];
+    focus.getContext = vi.fn((id: string) => (id === '2d' ? context : null)) as unknown as HTMLCanvasElement['getContext'];
     let subscriber: ((frame: RemoteWindowDecodedFrame) => void) | null = null;
 
     renderHook(() => useRemoteWindowCompositeCanvas({
@@ -153,7 +153,7 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     video.srcObject = receiver;
     const focus = document.createElement('canvas');
     const context = { drawImage: vi.fn() };
-    focus.getContext = vi.fn(() => context) as unknown as HTMLCanvasElement['getContext'];
+    focus.getContext = vi.fn((id: string) => (id === '2d' ? context : null)) as unknown as HTMLCanvasElement['getContext'];
     const focusedWindow = { windowId: 'focus', offsetX: 560, offsetY: 324, width: 800, height: 600 };
     let subscriber: ((frame: RemoteWindowDecodedFrame) => void) | null = null;
 
@@ -258,7 +258,7 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     video.srcObject = receiver;
     const focus = document.createElement('canvas');
     const context = { drawImage: vi.fn() };
-    focus.getContext = vi.fn(() => context) as unknown as HTMLCanvasElement['getContext'];
+    focus.getContext = vi.fn((id: string) => (id === '2d' ? context : null)) as unknown as HTMLCanvasElement['getContext'];
     const slot = { windowId: 'focus', offsetX: 0, offsetY: 0, width: 1280, height: 720 };
     let subscriber: ((frame: RemoteWindowDecodedFrame) => void) | null = null;
 
@@ -283,7 +283,7 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     act(() => subscriber?.({ video, lane: 'focus', presentedFrames: 4 }));
     act(() => subscriber?.({ video, lane: 'focus', presentedFrames: 5 }));
     expect(context.drawImage).toHaveBeenCalledTimes(2);
-    expect(focus.getContext).toHaveBeenCalledTimes(1);
+    expect((focus.getContext as ReturnType<typeof vi.fn>).mock.calls.filter(([id]) => id === '2d')).toHaveLength(1);
     expect(focus.width).toBe(1280);
     expect(focus.height).toBe(720);
     expect(subscriber).not.toBeNull();
@@ -300,7 +300,7 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     Object.assign(video, { requestVideoFrameCallback });
     const focus = document.createElement('canvas');
     const context = { drawImage: vi.fn() };
-    focus.getContext = vi.fn(() => context) as unknown as HTMLCanvasElement['getContext'];
+    focus.getContext = vi.fn((id: string) => (id === '2d' ? context : null)) as unknown as HTMLCanvasElement['getContext'];
 
     renderHook(() => useRemoteWindowCompositeCanvas({
       layout: null,
@@ -364,7 +364,7 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     });
     video.srcObject = receiver;
     const focus = document.createElement('canvas');
-    focus.getContext = vi.fn(() => ({ drawImage: vi.fn() })) as unknown as HTMLCanvasElement['getContext'];
+    focus.getContext = vi.fn((id: string) => (id === '2d' ? { drawImage: vi.fn() } : null)) as unknown as HTMLCanvasElement['getContext'];
     const thumbs = [0, 1, 2].map(() => {
       const c = document.createElement('canvas');
       Object.defineProperties(c, { clientWidth: { value: 160 }, clientHeight: { value: 120 } });

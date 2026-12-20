@@ -363,15 +363,16 @@ pub fn async_stream_reader<R>(
 where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
 {
-    futures_util::stream::unfold(reader, |mut r| async move {
-        let mut buf = vec![0u8; HTTP_STREAM_READ_BYTES];
-        match r.read(&mut buf).await {
+    let buf = bytes::BytesMut::with_capacity(HTTP_STREAM_READ_BYTES);
+    futures_util::stream::unfold(Some((reader, buf)), |state| async move {
+        let (mut r, mut buf) = state?;
+        if buf.capacity() < HTTP_STREAM_READ_BYTES {
+            buf.reserve(HTTP_STREAM_READ_BYTES);
+        }
+        match r.read_buf(&mut buf).await {
             Ok(0) => None,
-            Ok(n) => {
-                buf.truncate(n);
-                Some((Ok(axum::body::Bytes::from(buf)), r))
-            }
-            Err(e) => Some((Err(e), r)),
+            Ok(_) => Some((Ok(buf.split().freeze()), Some((r, buf)))),
+            Err(e) => Some((Err(e), None)),
         }
     })
 }

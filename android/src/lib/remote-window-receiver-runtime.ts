@@ -15,6 +15,7 @@ import {
   type RemoteWindowStreamMediaBinding,
 } from '@zterm/shared/protocol';
 import {
+  attachRemoteAudioBinaryChannel,
   classifyReceiverCandidatePathKind,
   createLocalIceTrickleGate,
   createReceiverPeerLifecycleMonitor,
@@ -33,6 +34,7 @@ import {
   type ReceiverPeerLostEvent,
   type ReceiverPlayoutController,
   type ReceiverStatsTracker,
+  type RemoteAudioPlaybackController,
   type RemoteWindowQualityPreset,
   extractWebRtcStatsSnapshot,
 } from '@zterm/shared';
@@ -147,6 +149,8 @@ interface ActiveRemoteWindowReceiverStream {
   mediaProbeReplies: number;
   mediaProbeSupported: boolean;
   fastInputChannel: RTCDataChannel | null;
+  audioChannel: RTCDataChannel | null;
+  detachAudioChannel: (() => void) | null;
   mediaStream: MediaStream;
   overviewMediaStream: MediaStream | null;
   cleanupDone: boolean;
@@ -299,6 +303,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
   nowMs?: () => number;
   onDecodedFrameCommit?: (commit: DecodedFrameCommit) => void;
   onConnectionLost?: (event: { streamId: string; reason: string }) => void;
+  onAudioBinaryFrame?: (frame: ArrayBuffer | Uint8Array, streamId: string) => void;
 }) {
   const activeStreams = new Map<string, ActiveRemoteWindowReceiverStream>();
   const trackTimeoutMs = Math.max(1, Math.floor(input?.trackTimeoutMs ?? REMOTE_WINDOW_RECEIVER_TRACK_TIMEOUT_MS));
@@ -428,6 +433,18 @@ export function createRemoteWindowReceiverRuntime(input?: {
         // Ignore DataChannel close errors during teardown.
       }
       entry.fastInputChannel = null;
+    }
+    if (entry.detachAudioChannel) {
+      entry.detachAudioChannel();
+      entry.detachAudioChannel = null;
+    }
+    if (entry.audioChannel) {
+      try {
+        entry.audioChannel.close();
+      } catch {
+        // Ignore DataChannel close errors during teardown.
+      }
+      entry.audioChannel = null;
     }
     entry.mediaTracks.clear();
     for (const track of entry.mediaStream.getTracks()) {
@@ -693,6 +710,8 @@ export function createRemoteWindowReceiverRuntime(input?: {
         mediaProbeReplies: 0,
         mediaProbeSupported: false,
         fastInputChannel: null,
+        audioChannel: null,
+        detachAudioChannel: null,
         mediaStream,
         overviewMediaStream: null,
         cleanupDone: false,
@@ -790,6 +809,26 @@ export function createRemoteWindowReceiverRuntime(input?: {
         peerConnection.ontrack = (event) => attachTrack(entry, event);
         peerConnection.ondatachannel = (event) => {
           if (!isCurrent(entry)) return;
+          const detachAudio = attachRemoteAudioBinaryChannel(
+            event.channel,
+            (frame) => {
+              if (input?.onAudioBinaryFrame) {
+                input.onAudioBinaryFrame(frame, entry.streamId);
+                return;
+              }
+              const player = typeof window !== 'undefined'
+                ? (window as unknown as { __ztermRemoteAudioPlayer?: RemoteAudioPlaybackController }).__ztermRemoteAudioPlayer
+                : undefined;
+              player?.pushPcm16Binary(frame);
+            },
+            () => isCurrent(entry) && event.channel === entry.audioChannel,
+          );
+          if (detachAudio) {
+            entry.detachAudioChannel?.();
+            entry.audioChannel = event.channel;
+            entry.detachAudioChannel = detachAudio;
+            return;
+          }
           const role = resolveWebRtcDataChannelRole(event.channel?.label);
           if (role?.slot === 'reliableInput') {
             const channel = event.channel;

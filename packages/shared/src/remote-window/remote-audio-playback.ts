@@ -4,6 +4,46 @@ import { l0TableDecide } from '../operators/l0-primitives';
 export const AUTO_VIRTUAL_MIC_STORAGE_KEY = 'zterm:auto-virtual-mic:v1';
 export const AUTO_REMOTE_AUDIO_STORAGE_KEY = 'zterm:auto-remote-audio:v1';
 export const NETWORK_HUD_OPEN_STORAGE_KEY = 'zterm:remote-window:network-hud-v1';
+export const REMOTE_AUDIO_DATA_CHANNEL_LABEL = 'zterm-audio';
+/** 4-byte ASCII magic header (`"ZAU1"`) prefixing every binary audio frame. */
+export const REMOTE_AUDIO_BINARY_MAGIC = new Uint8Array([0x5a, 0x41, 0x55, 0x31]);
+/** Fixed byte size of `[magic: 4][sample_rate_le: 4]`. */
+export const REMOTE_AUDIO_HEADER_BYTES = 8;
+
+export interface ParsedRemoteAudioBinaryFrame {
+  readonly sampleRate: number;
+  readonly samples: Int16Array;
+}
+
+/**
+ * Parses a `"ZAU1"` binary audio frame (`[0x5A,0x41,0x55,0x31][sampleRate:u32 LE][i16 LE...]`).
+ * Returns a zero-copy `Int16Array` view when `byteOffset` is 2-byte aligned.
+ */
+export function parseRemoteAudioBinaryFrame(
+  buffer: ArrayBuffer | Uint8Array,
+): ParsedRemoteAudioBinaryFrame | null {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (bytes.byteLength <= REMOTE_AUDIO_HEADER_BYTES) return null;
+  if (
+    bytes[0] !== REMOTE_AUDIO_BINARY_MAGIC[0]
+    || bytes[1] !== REMOTE_AUDIO_BINARY_MAGIC[1]
+    || bytes[2] !== REMOTE_AUDIO_BINARY_MAGIC[2]
+    || bytes[3] !== REMOTE_AUDIO_BINARY_MAGIC[3]
+  ) {
+    return null;
+  }
+  const pcmByteLen = bytes.byteLength - REMOTE_AUDIO_HEADER_BYTES;
+  if (pcmByteLen % 2 !== 0) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, REMOTE_AUDIO_HEADER_BYTES);
+  const sampleRate = view.getUint32(4, true);
+  if (!Number.isFinite(sampleRate) || sampleRate < 8000) return null;
+  const pcmOffset = bytes.byteOffset + REMOTE_AUDIO_HEADER_BYTES;
+  const sampleCount = pcmByteLen / 2;
+  const samples = pcmOffset % 2 === 0
+    ? new Int16Array(bytes.buffer, pcmOffset, sampleCount)
+    : new Int16Array(bytes.slice(REMOTE_AUDIO_HEADER_BYTES).buffer);
+  return { sampleRate, samples };
+}
 
 export const remoteAutoAudioSignalChannel = createTypedSignalChannel<boolean>();
 export const remoteNetworkHudSignalChannel = createTypedSignalChannel<boolean>();
@@ -77,10 +117,10 @@ export class RemoteAudioPlaybackController {
   private ctx: AudioContext | null = null;
   private nextPlayTime = 0;
 
-  unlock(sampleRate = 24000): void {
-    if (typeof window === 'undefined') return;
+  private ensureContext(sampleRate: number): AudioContext | null {
+    if (typeof window === 'undefined') return null;
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
+    if (!AudioCtx) return null;
     if (!this.ctx) {
       this.ctx = new AudioCtx({ sampleRate });
       this.nextPlayTime = this.ctx.currentTime;
@@ -88,23 +128,47 @@ export class RemoteAudioPlaybackController {
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
+    return this.ctx;
+  }
+
+  private scheduleBuffer(ctx: AudioContext, buffer: AudioBuffer): void {
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    const now = ctx.currentTime;
+    if (this.nextPlayTime < now || this.nextPlayTime > now + 0.35) {
+      this.nextPlayTime = now + 0.02;
+    }
+    source.start(this.nextPlayTime);
+    this.nextPlayTime += buffer.duration;
+  }
+
+  unlock(sampleRate = 24000): void {
+    this.ensureContext(sampleRate);
+  }
+
+  pushPcm16Binary(buffer: ArrayBuffer | Uint8Array): boolean {
+    const parsed = parseRemoteAudioBinaryFrame(buffer);
+    if (!parsed) return false;
+    const ctx = this.ensureContext(parsed.sampleRate);
+    if (!ctx) return false;
+    const audioBuffer = ctx.createBuffer(1, parsed.samples.length, parsed.sampleRate);
+    const channel = audioBuffer.getChannelData(0);
+    for (let i = 0; i < parsed.samples.length; i += 1) {
+      channel[i] = parsed.samples[i] / 32768;
+    }
+    this.scheduleBuffer(ctx, audioBuffer);
+    return true;
   }
 
   pushPcm16Base64(dataBase64: string, sampleRate = 24000): void {
-    if (!dataBase64 || typeof window === 'undefined') return;
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    if (!this.ctx) {
-      this.ctx = new AudioCtx({ sampleRate });
-      this.nextPlayTime = this.ctx.currentTime;
-    }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => {});
-    }
+    if (!dataBase64) return;
+    const ctx = this.ensureContext(sampleRate);
+    if (!ctx) return;
     const bin = atob(dataBase64);
     const sampleCount = Math.floor(bin.length / 2);
     if (sampleCount <= 0) return;
-    const buffer = this.ctx.createBuffer(1, sampleCount, sampleRate);
+    const buffer = ctx.createBuffer(1, sampleCount, sampleRate);
     const channel = buffer.getChannelData(0);
     for (let i = 0; i < sampleCount; i += 1) {
       const lo = bin.charCodeAt(i * 2);
@@ -113,15 +177,7 @@ export class RemoteAudioPlaybackController {
       if (val >= 0x8000) val -= 0x10000;
       channel[i] = val / 32768;
     }
-    const source = this.ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(this.ctx.destination);
-    const now = this.ctx.currentTime;
-    if (this.nextPlayTime < now || this.nextPlayTime > now + 0.35) {
-      this.nextPlayTime = now + 0.02;
-    }
-    source.start(this.nextPlayTime);
-    this.nextPlayTime += buffer.duration;
+    this.scheduleBuffer(ctx, buffer);
   }
 
   dispose(): void {

@@ -44,6 +44,8 @@ import {
   evaluateFrameDispatchTable,
   extractWebRtcStatsSnapshot,
   resolveActiveWebRtcCandidatePair,
+  attachRemoteAudioBinaryChannel,
+  RemoteAudioPlaybackController,
   resolveWebRtcDataChannelRole,
   sendReceiverMediaControl,
   sumReceiverInboundCounters,
@@ -399,6 +401,10 @@ export class MacRemoteWindowClient {
   private pc: RTCPeerConnection | null = null;
   private inputChannel: RTCDataChannel | null = null;
   private fastInputChannel: RTCDataChannel | null = null;
+  private audioChannel: RTCDataChannel | null = null;
+  private detachAudioChannel: (() => void) | null = null;
+  private audioBinaryHandler: ((frame: ArrayBuffer | Uint8Array) => void) | null = null;
+  private audioPlayer: RemoteAudioPlaybackController | null = null;
   private pendingRemoteIceCandidates: RTCIceCandidateInit[] = [];
   private listeners = new Set<(snap: MacRemoteWindowSessionSnapshot) => void>();
   private inputSeq = 1;
@@ -619,6 +625,14 @@ export class MacRemoteWindowClient {
     }
   }
 
+  public setAudioBinaryHandler(handler: ((frame: ArrayBuffer | Uint8Array) => void) | null) {
+    this.audioBinaryHandler = handler;
+    if (handler && this.audioPlayer) {
+      this.audioPlayer.dispose();
+      this.audioPlayer = null;
+    }
+  }
+
   private closePeerTransport() {
     this.iceTrickle?.clear();
     this.iceTrickle = null;
@@ -629,6 +643,9 @@ export class MacRemoteWindowClient {
     this.pendingRemoteIceCandidates = [];
     if (this.inputChannel) { try { this.inputChannel.close(); } catch { /* ignore */ } this.inputChannel = null; }
     if (this.fastInputChannel) { try { this.fastInputChannel.close(); } catch { /* ignore */ } this.fastInputChannel = null; }
+    if (this.detachAudioChannel) { this.detachAudioChannel(); this.detachAudioChannel = null; }
+    if (this.audioChannel) { try { this.audioChannel.close(); } catch { /* ignore */ } this.audioChannel = null; }
+    if (this.audioPlayer) { this.audioPlayer.dispose(); this.audioPlayer = null; }
     if (this.pc) { try { this.pc.close(); } catch { /* ignore */ } this.pc = null; }
   }
   private dispatchRouteEvent(event: NetworkRouteEvent): NetworkRouteTransitionPlan | undefined {
@@ -1603,6 +1620,7 @@ export class MacRemoteWindowClient {
   }
   dispose() {
     this.inputPacketLane.dispose();
+    this.audioBinaryHandler = null;
     this.unsubscribeConnection?.();
     this.unsubscribeConnection = null;
     this.stopStream(false);
@@ -1776,6 +1794,26 @@ export class MacRemoteWindowClient {
           });
           this.peerLifecycle = peerLifecycle;
           pc.ondatachannel = (ev) => {
+            const detachAudio = attachRemoteAudioBinaryChannel(
+              ev.channel,
+              (frame) => {
+                if (this.audioBinaryHandler) {
+                  this.audioBinaryHandler(frame);
+                  return;
+                }
+                if (!this.audioPlayer) {
+                  this.audioPlayer = new RemoteAudioPlaybackController();
+                }
+                this.audioPlayer.pushPcm16Binary(frame);
+              },
+              () => this.pc === pc && this.audioChannel === ev.channel,
+            );
+            if (detachAudio) {
+              this.detachAudioChannel?.();
+              this.audioChannel = ev.channel;
+              this.detachAudioChannel = detachAudio;
+              return;
+            }
             const role = resolveWebRtcDataChannelRole(ev.channel.label);
             if (!role) return;
             if (role.slot === 'reliableInput') this.inputChannel = ev.channel;
