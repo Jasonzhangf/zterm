@@ -29,6 +29,7 @@ export interface RemoteWindowNetworkHudProps {
   transportLabel: string;
   streamStatusText: string;
   sample: RemoteWindowVideoStatsSample | null;
+  renderedFps?: number | null;
   frameSize?: { width: number; height: number } | null;
   targetBitrateBps: number | null;
   preference?: RemoteWindowVideoPreference;
@@ -68,10 +69,29 @@ const hudPillStyle = (active: boolean) => ({
   color: active ? 'var(--zterm-settings-accent-text)' : 'var(--zterm-panel-text)',
 });
 
+export function formatRemoteWindowHudFps(
+  renderedFps: number | null | undefined,
+  decodedFps: number | null | undefined,
+): string {
+  const hasRendered = typeof renderedFps === 'number' && Number.isFinite(renderedFps);
+  const hasDecoded = typeof decodedFps === 'number' && Number.isFinite(decodedFps);
+  if (hasRendered && hasDecoded && decodedFps - renderedFps >= 8) {
+    return `渲染 ${Math.round(renderedFps)} FPS (解码 ${Math.round(decodedFps)})`;
+  }
+  if (hasRendered) {
+    return `${Math.round(renderedFps)} FPS`;
+  }
+  if (hasDecoded) {
+    return `${Math.round(decodedFps)} FPS`;
+  }
+  return '--';
+}
+
 export function RemoteWindowNetworkHud({
   transportLabel,
   streamStatusText,
   sample,
+  renderedFps,
   frameSize,
   targetBitrateBps,
   preference,
@@ -93,9 +113,7 @@ export function RemoteWindowNetworkHud({
   const lossPct = typeof sample?.receivedPacketLossRatio === 'number' && Number.isFinite(sample.receivedPacketLossRatio)
     ? `${(sample.receivedPacketLossRatio * 100).toFixed(1)}%`
     : '--';
-  const fps = typeof sample?.framesPerSecond === 'number' && Number.isFinite(sample.framesPerSecond)
-    ? `${Math.round(sample.framesPerSecond)} FPS`
-    : '--';
+  const fps = formatRemoteWindowHudFps(renderedFps, sample?.framesPerSecond);
   const rtt = typeof sample?.rttMs === 'number' && Number.isFinite(sample.rttMs)
     ? `${Math.round(sample.rttMs)} ms`
     : '--';

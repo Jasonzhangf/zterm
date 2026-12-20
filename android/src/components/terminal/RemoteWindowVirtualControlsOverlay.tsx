@@ -367,8 +367,10 @@ export function RemoteWindowVirtualControlsOverlay({
     }
     setActiveDragWidgetId(null);
   }, [releaseLongPressMouseDragIfActive]);
+  const clearWidgetGestureRef = useRef(clearWidgetGesture);
+  clearWidgetGestureRef.current = clearWidgetGesture;
 
-  useEffect(() => clearWidgetGesture, [clearWidgetGesture]);
+  useEffect(() => () => clearWidgetGestureRef.current(), []);
 
   const cancelLongPressDrag = useCallback(() => {
     const g = widgetGestureRef.current;
@@ -471,13 +473,13 @@ export function RemoteWindowVirtualControlsOverlay({
 
   useEffect(() => {
     if (!active) {
-      clearWidgetGesture();
+      clearWidgetGestureRef.current();
       setEditing(false);
       setQuickActionWidgetId(null);
       setPickerOpen(false);
       setEditingWidgetId(null);
     }
-  }, [active, clearWidgetGesture]);
+  }, [active]);
 
   useEffect(() => {
     remoteVirtualControlsEditingSignalChannel.publish(active && editing);
@@ -695,6 +697,7 @@ export function RemoteWindowVirtualControlsOverlay({
     const xPct = (g.startCenterX + (clientX - g.startX)) / rect.width;
     const yPct = (g.startCenterY + (clientY - g.startY)) / rect.height;
     const nextState = moveVirtualControlWidget(stateRef.current, g.widgetId, xPct, yPct);
+    stateRef.current = nextState;
     updateState(nextState);
     return nextState.widgets.find((item) => item.id === g.widgetId) ?? null;
   };
@@ -845,13 +848,37 @@ export function RemoteWindowVirtualControlsOverlay({
       handledGestureNativeEventsRef.current.add(ev);
       processWidgetPointerCancel(ev.pointerId);
     };
-    window.addEventListener('pointermove', onWindowMove);
+    const onWindowTouchMove = (ev: TouchEvent) => {
+      const g = widgetGestureRef.current;
+      if (!g) return;
+      const touch = ev.touches[0];
+      if (!touch) return;
+      ev.preventDefault();
+      processWidgetPointerMove(g.pointerId, touch.clientX, touch.clientY, ev);
+    };
+    const onWindowTouchEnd = (ev: TouchEvent) => {
+      const g = widgetGestureRef.current;
+      if (!g) return;
+      processWidgetPointerUp(g.pointerId, ev);
+    };
+    const onWindowTouchCancel = () => {
+      const g = widgetGestureRef.current;
+      if (!g) return;
+      processWidgetPointerCancel(g.pointerId);
+    };
+    window.addEventListener('pointermove', onWindowMove, { passive: false });
     window.addEventListener('pointerup', onWindowUp);
     window.addEventListener('pointercancel', onWindowCancel);
+    window.addEventListener('touchmove', onWindowTouchMove, { passive: false });
+    window.addEventListener('touchend', onWindowTouchEnd);
+    window.addEventListener('touchcancel', onWindowTouchCancel);
     windowGestureCleanupRef.current = () => {
       window.removeEventListener('pointermove', onWindowMove);
       window.removeEventListener('pointerup', onWindowUp);
       window.removeEventListener('pointercancel', onWindowCancel);
+      window.removeEventListener('touchmove', onWindowTouchMove);
+      window.removeEventListener('touchend', onWindowTouchEnd);
+      window.removeEventListener('touchcancel', onWindowTouchCancel);
     };
   };
 
@@ -891,6 +918,15 @@ export function RemoteWindowVirtualControlsOverlay({
 
     if (dragMode === 'immediate-drag') {
       const startDraggingImmediately = editing && !isVirtualMouse;
+      const captureOnPointerDown = editing || isCollapsedMouseBall || isDragHandle;
+      if (captureOnPointerDown) {
+        event.preventDefault();
+        try {
+          wrapperEl.setPointerCapture?.(event.pointerId);
+        } catch {
+          // Ignore pointer capture errors when target is synthetic.
+        }
+      }
       const mouseDragHoldTimerId = allowLongPressDragSelection && !dragLockActiveRef.current
         ? window.setTimeout(() => {
             const activeGesture = widgetGestureRef.current;
@@ -927,11 +963,6 @@ export function RemoteWindowVirtualControlsOverlay({
       };
       attachWindowGestureListeners();
       if (startDraggingImmediately) {
-        try {
-          wrapperEl.setPointerCapture?.(event.pointerId);
-        } catch {
-          // Ignore pointer capture errors when target is synthetic.
-        }
         setActiveDragWidgetId(widget.id);
       }
       return;
@@ -1158,6 +1189,8 @@ export function RemoteWindowVirtualControlsOverlay({
                 data-testid={`virtual-widget-${widget.id}`}
                 data-widget-kind={widget.kind}
                 data-dragging={isDraggingThis ? 'true' : 'false'}
+                draggable={false}
+                onDragStart={(event) => event.preventDefault()}
                 onContextMenu={(event) => event.preventDefault()}
                 onPointerDown={(event) => handleWidgetPointerDown(event, widget)}
                 onPointerMove={handleWidgetPointerMove}

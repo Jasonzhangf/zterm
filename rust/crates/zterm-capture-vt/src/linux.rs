@@ -685,6 +685,10 @@ impl CaptureVtSession {
         self.inner.ceiling_fps.load(Ordering::Acquire)
     }
 
+    pub fn is_atlas(&self) -> bool {
+        false
+    }
+
     pub fn dimensions(&self) -> (u32, u32) {
         let config = self.inner.cfg.lock().unwrap().clone();
         resolve_capture_region(&config)

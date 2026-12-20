@@ -1166,4 +1166,30 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
       vi.useRealTimers();
     }
   });
+
+  it('keeps composer draft ref synchronized across rapid consecutive HarmonyOS onText and onDelete calls', () => {
+    vi.stubGlobal('ZTermHarmonyKeyboard', { show: vi.fn(), hide: vi.fn(), showRemoteIme: vi.fn() });
+    const sendInput = vi.fn().mockReturnValue(true);
+    const props = createProps({ sendInput, streamId: 'stream-h2' });
+    const view = render(
+      <RemoteWindowBottomDocks {...props} workspace openCorner="input" onInputExpandedChange={vi.fn()} />,
+    );
+    const input = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+    const ime = (window as Window & { ZTermHarmonyIme?: { onText(t: string): void; onDelete(n: number): void; onEnter(): void } }).ZTermHarmonyIme;
+    expect(ime).toBeTruthy();
+
+    act(() => {
+      ime!.onText('第一段');
+      ime!.onText('第二段');
+      ime!.onDelete(2);
+      ime!.onText('完成');
+    });
+    expect(input.value).toBe('第一段第完成');
+
+    act(() => {
+      ime!.onDelete(40);
+    });
+    expect(input.value).toBe('');
+    view.unmount();
+  });
 });

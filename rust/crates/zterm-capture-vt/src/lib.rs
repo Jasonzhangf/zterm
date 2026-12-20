@@ -1363,6 +1363,10 @@ impl CaptureVtSession {
             .unwrap_or(30)
     }
 
+    pub fn is_atlas(&self) -> bool {
+        self.tiles.len() > 1
+    }
+
     pub fn apply_congestion_bitrate(&self, target_bitrate_bps: u32) {
         let (max_bps, fps, kf, shows_cursor) = self
             .encoding_params

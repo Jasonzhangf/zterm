@@ -60,6 +60,7 @@ export function useRemoteWindowCompositeCanvas({
   const focusProjectionRef = useRef({ layout, focusedWindow, overviewMediaStream, pipActive });
   focusProjectionRef.current = { layout, focusedWindow, overviewMediaStream, pipActive };
   const redrawDecodedFrame = useRef<(() => void) | null>(null);
+  const thumbnailSizesRef = useRef<WeakMap<HTMLCanvasElement, { width: number; height: number }>>(new WeakMap());
   // Preview refs may be attached by siblings after the main canvas layout effect,
   // or thumbnail containers may resize independently of decoded video frames.
   useEffect(() => {
@@ -68,13 +69,35 @@ export function useRemoteWindowCompositeCanvas({
     focusedWindow?.width, focusedWindow?.height, layout?.canvasWidth, layout?.canvasHeight]);
 
   useEffect(() => {
-    if (!workspaceAtlasPreviews || !layout?.windows.length || typeof ResizeObserver !== 'function') return;
-    const observer = new ResizeObserver(() => {
+    if (!workspaceAtlasPreviews || !layout?.windows.length) return;
+    const sizeCache = thumbnailSizesRef.current;
+    const cacheNodeSize = (node: HTMLCanvasElement, rect?: { width: number; height: number }) => {
+      const width = rect && rect.width > 0 ? rect.width : node.clientWidth;
+      const height = rect && rect.height > 0 ? rect.height : node.clientHeight;
+      if (width > 0 && height > 0) {
+        sizeCache.set(node, { width, height });
+      }
+    };
+    if (typeof ResizeObserver !== 'function') {
+      for (const slot of layout.windows) {
+        const node = workspaceAtlasPreviews.get(slot.windowId);
+        if (node) cacheNodeSize(node);
+      }
+      return;
+    }
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const target = entry.target as HTMLCanvasElement;
+        cacheNodeSize(target, entry.contentRect);
+      }
       redrawDecodedFrame.current?.();
     });
     for (const slot of layout.windows) {
       const node = workspaceAtlasPreviews.get(slot.windowId);
-      if (node) observer.observe(node);
+      if (node) {
+        cacheNodeSize(node);
+        observer.observe(node);
+      }
     }
     return () => observer.disconnect();
   }, [workspaceAtlasPreviews, layout?.windows]);
@@ -87,10 +110,12 @@ export function useRemoteWindowCompositeCanvas({
     let lastPresentedFrames: number | null = null;
     let lastThumbnailDrawAt = 0;
     let lastThumbnailFocusKey = '';
-    const THUMBNAIL_REDRAW_MIN_INTERVAL_MS = 200;
+    let nextThumbnailIndex = 0;
+    const THUMBNAIL_STEP_INTERVAL_MS = 180;
     let cachedCanvas: HTMLCanvasElement | null = null;
     let cachedContext: CanvasRenderingContext2D | null = null;
     const thumbnailContexts = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
+    const sizeCache = thumbnailSizesRef.current;
     const drawFocus = (frame: RemoteWindowDecodedFrame) => {
       if (cancelled) {
         return;
@@ -152,29 +177,26 @@ export function useRemoteWindowCompositeCanvas({
           publishSourceAspect(canvas, sourceW, sourceH);
           const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
           const focusKey = `${cropWindow.windowId}:${cropWindow.offsetX}:${cropWindow.offsetY}`;
-          const shouldThrottleThumbnails = presentedFrames !== null
-            && lastThumbnailDrawAt > 0
-            && focusKey === lastThumbnailFocusKey
-            && (now - lastThumbnailDrawAt) < THUMBNAIL_REDRAW_MIN_INTERVAL_MS;
-          let drewAnyThumbnail = false;
-          for (const windowSlot of cropLayout.windows) {
-            const suffixId = windowSlot.windowId.includes(':')
-              ? (windowSlot.windowId.split(':').pop() ?? '')
-              : '';
-            const thumbnail = workspaceAtlasPreviews
-              ? workspaceAtlasPreviews.get(windowSlot.windowId)
-              : thumbnailCanvasRefs.current.get(windowSlot.windowId) ?? (suffixId ? thumbnailCanvasRefs.current.get(suffixId) : null);
-            if (!thumbnail) continue;
-            if (shouldThrottleThumbnails && thumbnail.hasAttribute('data-preview-ready')) {
-              continue;
-            }
+          const focusChanged = focusKey !== lastThumbnailFocusKey;
+          const canStepReadyThumbnail = presentedFrames === null
+            || lastThumbnailDrawAt === 0
+            || focusChanged
+            || (now - lastThumbnailDrawAt) >= THUMBNAIL_STEP_INTERVAL_MS;
+          const drawSingleThumbnail = (windowSlot: RemoteWindowCompositeCanvasSlot, thumbnail: HTMLCanvasElement): boolean => {
             let thumbCtx = thumbnailContexts.get(thumbnail) ?? null;
             if (!thumbCtx) {
               thumbCtx = thumbnail.getContext('2d', { alpha: false }) ?? thumbnail.getContext('2d');
               if (thumbCtx) thumbnailContexts.set(thumbnail, thumbCtx);
             }
-            if (!thumbCtx) continue;
+            if (!thumbCtx) return false;
             if (workspaceAtlasPreviews) {
+              let cachedSize = sizeCache.get(thumbnail);
+              if (!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0) {
+                if (thumbnail.clientWidth > 0 && thumbnail.clientHeight > 0) {
+                  cachedSize = { width: thumbnail.clientWidth, height: thumbnail.clientHeight };
+                  sizeCache.set(thumbnail, cachedSize);
+                }
+              }
               const plan = computeThumbnailCanvasDrawRect({
                 videoWidth: video.videoWidth,
                 videoHeight: video.videoHeight,
@@ -184,12 +206,12 @@ export function useRemoteWindowCompositeCanvas({
                 slotOffsetY: windowSlot.offsetY,
                 slotWidth: windowSlot.width,
                 slotHeight: windowSlot.height,
-                containerWidth: thumbnail.clientWidth,
-                containerHeight: thumbnail.clientHeight,
+                containerWidth: cachedSize?.width ?? thumbnail.clientWidth,
+                containerHeight: cachedSize?.height ?? thumbnail.clientHeight,
                 devicePixelRatio: window.devicePixelRatio || 1,
                 isAtlas: true,
               });
-              if (plan.action !== 'draw-contain-cleared') continue;
+              if (plan.action !== 'draw-contain-cleared') return false;
               if (thumbnail.width !== plan.canvasWidth) thumbnail.width = plan.canvasWidth;
               if (thumbnail.height !== plan.canvasHeight) thumbnail.height = plan.canvasHeight;
               if (typeof thumbCtx.fillRect === 'function') {
@@ -209,13 +231,12 @@ export function useRemoteWindowCompositeCanvas({
               );
               publishSourceAspect(thumbnail, plan.sw, plan.sh);
               if (!thumbnail.hasAttribute('data-preview-ready')) thumbnail.setAttribute('data-preview-ready', '');
-              drewAnyThumbnail = true;
-              continue;
+              return true;
             }
             const slotSourceW = windowSlot.width * scaleX;
             const slotSourceH = windowSlot.height * scaleY;
             if (thumbnail.width <= 0 || thumbnail.height <= 0) {
-              continue;
+              return false;
             }
             thumbCtx.clearRect(0, 0, thumbnail.width, thumbnail.height);
             const fitScale = Math.min(thumbnail.width / Math.max(1, slotSourceW), thumbnail.height / Math.max(1, slotSourceH));
@@ -232,9 +253,48 @@ export function useRemoteWindowCompositeCanvas({
               drawW,
               drawH,
             );
-            drewAnyThumbnail = true;
+            return true;
+          };
+          const windowCount = cropLayout.windows.length;
+          let drewAnyThumbnail = false;
+          let drewReadyThumbnail = false;
+          const readyEntries: Array<{ index: number; slot: RemoteWindowCompositeCanvasSlot; thumbnail: HTMLCanvasElement }> = [];
+          for (let i = 0; i < windowCount; i += 1) {
+            const windowSlot = cropLayout.windows[i];
+            const suffixId = windowSlot.windowId.includes(':')
+              ? (windowSlot.windowId.split(':').pop() ?? '')
+              : '';
+            const thumbnail = workspaceAtlasPreviews
+              ? workspaceAtlasPreviews.get(windowSlot.windowId)
+              : thumbnailCanvasRefs.current.get(windowSlot.windowId) ?? (suffixId ? thumbnailCanvasRefs.current.get(suffixId) : null);
+            if (!thumbnail) continue;
+            if (!thumbnail.hasAttribute('data-preview-ready')) {
+              if (drawSingleThumbnail(windowSlot, thumbnail)) {
+                drewAnyThumbnail = true;
+              }
+            } else {
+              readyEntries.push({ index: i, slot: windowSlot, thumbnail });
+            }
           }
-          if (drewAnyThumbnail) {
+          if (readyEntries.length > 0 && canStepReadyThumbnail) {
+            if (presentedFrames === null || focusChanged) {
+              for (const entry of readyEntries) {
+                if (drawSingleThumbnail(entry.slot, entry.thumbnail)) {
+                  drewAnyThumbnail = true;
+                  drewReadyThumbnail = true;
+                }
+              }
+            } else {
+              const startIdx = nextThumbnailIndex % windowCount;
+              const picked = readyEntries.find((e) => e.index >= startIdx) ?? readyEntries[0];
+              if (drawSingleThumbnail(picked.slot, picked.thumbnail)) {
+                nextThumbnailIndex = (picked.index + 1) % windowCount;
+                drewAnyThumbnail = true;
+                drewReadyThumbnail = true;
+              }
+            }
+          }
+          if (drewAnyThumbnail || drewReadyThumbnail) {
             lastThumbnailDrawAt = now;
             lastThumbnailFocusKey = focusKey;
           }

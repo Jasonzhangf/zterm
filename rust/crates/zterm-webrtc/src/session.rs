@@ -255,6 +255,7 @@ impl WebRtcStreamSession {
             let initial_bps = cap.max_bitrate_bps().max(VideoQosController::FLOOR_BPS);
             let (cap_w_init, cap_h_init) = cap.dimensions();
             let high_res_4k_init = (cap_w_init as u64).saturating_mul(cap_h_init as u64) >= 6_000_000;
+            let is_atlas_init = cap.is_atlas();
             let ceiling_fps_init = cap.max_fps().clamp(5, 144);
             let initial_fps = if relay_only {
                 ceiling_fps_init.min(30)
@@ -283,6 +284,7 @@ impl WebRtcStreamSession {
                 );
                 qos.enable_adaptive_ceiling_probe(true);
                 qos.set_high_res_4k(high_res_4k_init);
+                qos.set_atlas_mode(is_atlas_init);
                 pacer_for_rtcp.store(compute_stream_pacer_bps(qos.current_bitrate_bps(), relay_only, false), Ordering::Relaxed);
 
                 while let Ok((packets, _)) = rtp_sender.read_rtcp().await {

@@ -80,8 +80,8 @@ function transpileKeyboardBridge(bridge) {
     .replace(/runJs: \(\(script: string\) => void\) \| null/g, 'runJs')
     .replace(/runJs: \(script: string\) => void/g, 'runJs')
     .replace(/<void>/g, '')
-    .replace(/\(([\w]+): (?:string|number|boolean|Error)\)/g, '($1)')
-    .replace(/: (?:Promise<void>|Promise|inputMethod\.InputMethodController|inputMethod\.TextConfig|boolean|number|void|Error)/g, '')
+    .replace(/\(([^)]*)\)/g, (_m, args) => `(${args.replace(/:\s*(?:string|number|boolean|Error|inputMethod\.Range)/g, '')})`)
+    .replace(/: (?:Promise<void>|Promise|inputMethod\.InputMethodController|inputMethod\.TextConfig|boolean|number|string|void|Error)/g, '')
     .replace(/ as Error/g, '');
 }
 
@@ -280,6 +280,78 @@ test('KeyboardBridge generation guard cancels stale show() and hide() before the
 
   // Verify the HarmonyOS JS dispatch wrapper warns instead of silently swallowing errors.
   assert.match(source, /Harmony IME JS dispatch failed:/);
+});
+
+test('KeyboardBridge commits streaming voice setPreviewText once on finishTextPreview, dedupes insertText, and handles preview deleteLeft and shadow cursor', async () => {
+  const bridge = source.match(/class KeyboardBridge \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(bridge);
+  const js = transpileKeyboardBridge(bridge);
+  const scripts = [];
+  const events = new Map();
+  const controller = {
+    async showTextInput() {},
+    async attach() {},
+    async hideTextInput() {},
+    async stopInputSession() {},
+    on(name, cb) { events.set(name, cb); },
+    off(name, cb) { if (events.get(name) === cb) events.delete(name); },
+  };
+  const keyboard = vm.runInNewContext('new (' + js + ')()', {
+    inputMethod: {
+      RequestKeyboardReason: { TOUCH: 2 },
+      TextInputType: { TEXT: 0 },
+      EnterKeyType: { SEND: 4 },
+      getController() { return controller; },
+    },
+    hilog: {
+      info() {},
+      warn() {},
+      error(domain, tag, fmt, msg) { throw new Error(`unexpected hilog ${fmt}: ${msg}`); },
+    },
+  });
+  keyboard.bind((script) => scripts.push(script));
+  keyboard.showRemoteIme();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+
+  // Streaming voice dictation updates preview text incrementally without emitting remote onText.
+  events.get('setPreviewText')('你', { start: -1, end: -1 });
+  events.get('setPreviewText')('你好', { start: -1, end: -1 });
+  events.get('setPreviewText')('你好世界', { start: -1, end: -1 });
+  assert.equal(events.get('getTextIndexAtCursor')(), 4);
+  assert.equal(events.get('getLeftTextOfCursor')(2), '世界');
+  assert.equal(events.get('getRightTextOfCursor')(2), '');
+  assert.deepEqual(scripts, []);
+
+  // Deleting inside active preview consumes preview characters without remote Backspace.
+  events.get('deleteLeft')(2);
+  assert.equal(events.get('getTextIndexAtCursor')(), 2);
+  assert.equal(events.get('getLeftTextOfCursor')(10), '你好');
+  assert.deepEqual(scripts, []);
+
+  // Final preview commits exactly once; immediate duplicate insertText is suppressed.
+  events.get('setPreviewText')('你好鸿蒙', { start: -1, end: -1 });
+  events.get('finishTextPreview')();
+  events.get('insertText')('你好鸿蒙');
+  assert.deepEqual(scripts, [
+    'window.ZTermHarmonyIme && window.ZTermHarmonyIme.onText("你好鸿蒙")',
+  ]);
+  assert.equal(events.get('getTextIndexAtCursor')(), 4);
+  assert.equal(events.get('getLeftTextOfCursor')(4), '你好鸿蒙');
+
+  // Suffix replacement preview deletes the replaced shadow suffix before committing replacement.
+  scripts.length = 0;
+  events.get('setPreviewText')('世界', { start: 2, end: 4 });
+  events.get('finishTextPreview')();
+  assert.deepEqual(scripts, [
+    'window.ZTermHarmonyIme && window.ZTermHarmonyIme.onDelete(2)',
+    'window.ZTermHarmonyIme && window.ZTermHarmonyIme.onText("世界")',
+  ]);
+  assert.equal(events.get('getLeftTextOfCursor')(4), '你好世界');
+
+  // Cleanup clears listeners and resets shadow cursor buffer.
+  keyboard.hide();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(events.size, 0);
 });
 
 test('native page show explicitly notifies the Web foreground recovery owner', () => {

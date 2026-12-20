@@ -36,6 +36,7 @@ pub(crate) struct VideoQosController {
     probed_ceiling_bps: u32,
     probed_ceiling_fps: u32,
     high_res_4k: bool,
+    is_atlas: bool,
     clean_at_ceiling_streak: u8,
 }
 
@@ -92,6 +93,7 @@ impl VideoQosController {
             probed_ceiling_bps: 0,
             probed_ceiling_fps: 0,
             high_res_4k: false,
+            is_atlas: false,
             clean_at_ceiling_streak: 0,
         }
     }
@@ -102,6 +104,10 @@ impl VideoQosController {
 
     pub(crate) fn set_high_res_4k(&mut self, high_res_4k: bool) {
         self.high_res_4k = high_res_4k;
+    }
+
+    pub(crate) fn set_atlas_mode(&mut self, is_atlas: bool) {
+        self.is_atlas = is_atlas;
     }
 
     pub(crate) fn set_path_class(&mut self, path_class: NetworkPathClass) {
@@ -324,7 +330,11 @@ impl VideoQosController {
         let ceiling = ceiling_bps.max(Self::FLOOR_BPS);
         let fps_cap = ceiling_fps.clamp(Self::FPS_LADDER[0], 144);
         let loss_pct = ((fraction_lost as u32 * 100) / 255) as u8;
-        let probe_policy = resolve_qos_adaptive_ceiling_probe_policy(self.path_class, self.high_res_4k);
+        let probe_policy = resolve_qos_adaptive_ceiling_probe_policy(
+            self.path_class,
+            self.high_res_4k,
+            self.is_atlas,
+        );
         let mut base_ceiling = ceiling.max(self.probed_ceiling_bps);
         let mut base_fps_cap = fps_cap.max(self.probed_ceiling_fps);
         let probe = qos_ceiling_probe_chips().run(
@@ -333,6 +343,7 @@ impl VideoQosController {
                 path_class: self.path_class,
                 preference: self.preference,
                 high_res_4k: self.high_res_4k,
+                is_atlas: self.is_atlas,
                 probe_enabled: self.adaptive_ceiling_probe_enabled,
                 has_learned_ceiling: self.learned_ceiling_bps.is_some(),
                 queue_overflow_recent,
@@ -742,6 +753,41 @@ mod qos_tests {
         }
         assert_eq!(s_mod.current_fps(), 60);
         assert!(s_mod.current_bitrate_bps() < 20_000_000);
+    }
+
+    #[test]
+    fn multi_window_atlas_caps_fps_at_60_while_still_probing_bitrate_to_80mbps() {
+        let mut atlas_qos = VideoQosController::with_path_class_and_preference(
+            2_500_000,
+            30,
+            NetworkPathClass::LanDirect,
+            VideoQualityPreference::Balanced,
+        );
+        atlas_qos.enable_adaptive_ceiling_probe(true);
+        atlas_qos.set_atlas_mode(true);
+        let mut now = Instant::now();
+        for _ in 0..45 {
+            let _ = atlas_qos.on_rtcp_sample(0, 10, 2_500_000, 30, now);
+            now += Duration::from_secs(4);
+        }
+        assert_eq!(atlas_qos.current_bitrate_bps(), 80_000_000);
+        assert_eq!(atlas_qos.current_fps(), 60);
+
+        let mut wan_atlas_qos = VideoQosController::with_path_class_and_preference(
+            2_500_000,
+            30,
+            NetworkPathClass::WanDirect,
+            VideoQualityPreference::Balanced,
+        );
+        wan_atlas_qos.enable_adaptive_ceiling_probe(true);
+        wan_atlas_qos.set_atlas_mode(true);
+        let mut now2 = Instant::now();
+        for _ in 0..50 {
+            let _ = wan_atlas_qos.on_rtcp_sample(0, 10, 2_500_000, 30, now2);
+            now2 += Duration::from_secs(4);
+        }
+        assert_eq!(wan_atlas_qos.current_bitrate_bps(), 35_000_000);
+        assert_eq!(wan_atlas_qos.current_fps(), 60);
     }
 
     #[test]

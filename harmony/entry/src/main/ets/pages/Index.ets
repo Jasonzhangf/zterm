@@ -287,13 +287,99 @@ class KeyboardBridge {
   private nativeAttached: boolean = false;
   private listenersBound: boolean = false;
   private sessionGen: number = 0;
+  private shadowText: string = '';
+  private previewText: string = '';
+  private previewRangeStart: number = 0;
+  private previewRangeEnd: number = 0;
+  private previewActive: boolean = false;
+  private lastPreviewCommitText: string = '';
+  private lastPreviewCommitAt: number = 0;
+  private resetImeBuffer(): void {
+    this.shadowText = '';
+    this.previewText = '';
+    this.previewRangeStart = 0;
+    this.previewRangeEnd = 0;
+    this.previewActive = false;
+    this.lastPreviewCommitText = '';
+    this.lastPreviewCommitAt = 0;
+  }
+  private appendShadowText(text: string): void {
+    const combined = this.shadowText + text;
+    this.shadowText = combined.length > 512 ? combined.slice(combined.length - 512) : combined;
+  }
+  private readonly onSetPreviewText = (text: string, range: inputMethod.Range): void => {
+    const nextText = typeof text === 'string' ? text : '';
+    this.previewText = nextText;
+    this.previewRangeStart = typeof range?.start === 'number' ? range.start : this.shadowText.length;
+    this.previewRangeEnd = typeof range?.end === 'number' ? range.end : this.shadowText.length;
+    this.previewActive = nextText.length > 0;
+  };
+  private readonly onFinishTextPreview = (): void => {
+    if (!this.previewActive) return;
+    const committed = this.previewText;
+    const rawStart = this.previewRangeStart;
+    const rawEnd = this.previewRangeEnd;
+    this.previewActive = false;
+    this.previewText = '';
+    this.previewRangeStart = 0;
+    this.previewRangeEnd = 0;
+    if (committed.length === 0) return;
+    const shadowLen = this.shadowText.length;
+    const start = Math.max(0, Math.min(rawStart, shadowLen));
+    const end = Math.max(start, Math.min(rawEnd, shadowLen));
+    if (end === shadowLen && start < end) {
+      const delCount = end - start;
+      this.shadowText = this.shadowText.slice(0, start);
+      this.runJs?.(`window.ZTermHarmonyIme && window.ZTermHarmonyIme.onDelete(${delCount})`);
+    }
+    this.appendShadowText(committed);
+    this.lastPreviewCommitText = committed;
+    this.lastPreviewCommitAt = Date.now();
+    this.runJs?.(`window.ZTermHarmonyIme && window.ZTermHarmonyIme.onText(${JSON.stringify(committed)})`);
+  };
+  private readonly onGetLeftTextOfCursor = (length: number): string => {
+    const full = this.previewActive ? this.shadowText + this.previewText : this.shadowText;
+    const count = Math.max(0, Math.trunc(Number(length) || 0));
+    return full.slice(Math.max(0, full.length - count));
+  };
+  private readonly onGetRightTextOfCursor = (_length: number): string => {
+    return '';
+  };
+  private readonly onGetTextIndexAtCursor = (): number => {
+    return this.shadowText.length + (this.previewActive ? this.previewText.length : 0);
+  };
   private readonly onInsertText = (text: string): void => {
+    this.previewActive = false;
+    this.previewText = '';
+    this.previewRangeStart = 0;
+    this.previewRangeEnd = 0;
+    if (text === this.lastPreviewCommitText && Date.now() - this.lastPreviewCommitAt < 250) {
+      this.lastPreviewCommitText = '';
+      this.lastPreviewCommitAt = 0;
+      return;
+    }
+    this.lastPreviewCommitText = '';
+    this.lastPreviewCommitAt = 0;
+    this.appendShadowText(text);
     this.runJs?.(`window.ZTermHarmonyIme && window.ZTermHarmonyIme.onText(${JSON.stringify(text)})`);
   };
   private readonly onDeleteLeft = (length: number): void => {
-    this.runJs?.(`window.ZTermHarmonyIme && window.ZTermHarmonyIme.onDelete(${Number(length) || 1})`);
+    let remaining = Math.max(1, Math.trunc(Number(length) || 1));
+    if (this.previewActive && this.previewText.length > 0) {
+      const consumed = Math.min(remaining, this.previewText.length);
+      this.previewText = this.previewText.slice(0, this.previewText.length - consumed);
+      this.previewActive = this.previewText.length > 0;
+      remaining -= consumed;
+    }
+    if (remaining <= 0) return;
+    this.shadowText = this.shadowText.slice(0, Math.max(0, this.shadowText.length - remaining));
+    this.runJs?.(`window.ZTermHarmonyIme && window.ZTermHarmonyIme.onDelete(${remaining})`);
   };
   private readonly onFunctionKey = (): void => {
+    this.previewActive = false;
+    this.previewText = '';
+    this.lastPreviewCommitText = '';
+    this.lastPreviewCommitAt = 0;
     this.runJs?.('window.ZTermHarmonyIme && window.ZTermHarmonyIme.onEnter()');
   };
 
@@ -304,6 +390,7 @@ class KeyboardBridge {
 
   hide(): void {
     this.sessionGen += 1;
+    this.resetImeBuffer();
     inputMethod.getController().hideTextInput().catch((error: Error) => {
       const msg = error?.message || '';
       if (msg.indexOf('detached') >= 0 || msg.indexOf('need to be attached') >= 0) {
@@ -315,6 +402,7 @@ class KeyboardBridge {
   }
 
   detachIfNeeded(): void {
+    this.resetImeBuffer();
     if (!this.nativeAttached) return;
     this.nativeAttached = false;
     const controller = inputMethod.getController();
@@ -369,6 +457,7 @@ class KeyboardBridge {
       },
     };
     try {
+      this.resetImeBuffer();
       this.bindNativeListeners(controller);
       await this.attachNativeSession(controller, textConfig);
       if (gen !== this.sessionGen) {
@@ -392,6 +481,21 @@ class KeyboardBridge {
     controller.off('insertText', this.onInsertText);
     controller.off('deleteLeft', this.onDeleteLeft);
     controller.off('sendFunctionKey', this.onFunctionKey);
+    try {
+      controller.off('setPreviewText', this.onSetPreviewText);
+    } catch (_error) {}
+    try {
+      controller.off('finishTextPreview', this.onFinishTextPreview);
+    } catch (_error) {}
+    try {
+      controller.off('getLeftTextOfCursor', this.onGetLeftTextOfCursor);
+    } catch (_error) {}
+    try {
+      controller.off('getRightTextOfCursor', this.onGetRightTextOfCursor);
+    } catch (_error) {}
+    try {
+      controller.off('getTextIndexAtCursor', this.onGetTextIndexAtCursor);
+    } catch (_error) {}
   }
 
   private bindNativeListeners(controller: inputMethod.InputMethodController): void {
@@ -399,6 +503,21 @@ class KeyboardBridge {
     controller.on('insertText', this.onInsertText);
     controller.on('deleteLeft', this.onDeleteLeft);
     controller.on('sendFunctionKey', this.onFunctionKey);
+    try {
+      controller.on('setPreviewText', this.onSetPreviewText);
+    } catch (_error) {}
+    try {
+      controller.on('finishTextPreview', this.onFinishTextPreview);
+    } catch (_error) {}
+    try {
+      controller.on('getLeftTextOfCursor', this.onGetLeftTextOfCursor);
+    } catch (_error) {}
+    try {
+      controller.on('getRightTextOfCursor', this.onGetRightTextOfCursor);
+    } catch (_error) {}
+    try {
+      controller.on('getTextIndexAtCursor', this.onGetTextIndexAtCursor);
+    } catch (_error) {}
     this.listenersBound = true;
   }
 
@@ -436,6 +555,7 @@ class KeyboardBridge {
         }
       }
       try {
+        this.resetImeBuffer();
         this.bindNativeListeners(controller);
         await this.attachNativeSession(controller, {
           inputAttribute: {

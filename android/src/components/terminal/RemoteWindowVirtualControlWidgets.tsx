@@ -142,6 +142,8 @@ export function RemoteWindowVirtualControlWidgetItem({
         <button
           type="button"
           data-testid="virtual-mouse-collapsed-ball"
+          draggable={false}
+          onDragStart={(event) => event.preventDefault()}
           aria-label="展开虚拟鼠标（短按拖动可移动位置）"
           title="短按拖动移动位置，轻点展开虚拟鼠标"
           style={{
@@ -186,6 +188,8 @@ export function RemoteWindowVirtualControlWidgetItem({
         <div
           data-testid="virtual-mouse-drag-handle"
           data-virtual-drag-handle="true"
+          draggable={false}
+          onDragStart={(event) => event.preventDefault()}
           aria-label="拖动移动虚拟鼠标"
           title="短按拖动可移动虚拟鼠标"
           onPointerDown={() => onVirtualMouseActivity?.()}
