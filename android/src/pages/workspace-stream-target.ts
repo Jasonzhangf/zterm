@@ -84,10 +84,12 @@ export type SavedApplication = {
 
 // @table:decisions object=WorkspaceStreamSelection module=workspace_stream_target
 const APPLICATION_BINDINGS = [
-  { exact: 1, available: null, action: 'keep' },
-  { exact: 0, available: true, action: 'rebind' },
-  { exact: 0, available: false, action: 'missing' },
-  { exact: 2, available: null, action: 'missing' },
+  { exact: 1, exactOffScreen: false, available: null, action: 'keep' },
+  { exact: 1, exactOffScreen: true, available: true, action: 'rebind' },
+  { exact: 1, exactOffScreen: true, available: false, action: 'keep' },
+  { exact: 0, exactOffScreen: null, available: true, action: 'rebind' },
+  { exact: 0, exactOffScreen: null, available: false, action: 'missing' },
+  { exact: 2, exactOffScreen: null, available: null, action: 'missing' },
 ] as const;
 
 export function resolveWorkspaceStreamTarget(
@@ -125,20 +127,22 @@ export function resolveWorkspaceStreamTarget(
   const identity = (t: RemoteWindowStreamTargetManifest) =>
     sameApplication({ ...saved, targetRef: streamTargetId }, { ...t.videoTarget, targetRef: t.streamTargetId });
   const exact = eligible.filter(t => t.streamTargetId === streamTargetId && identity(t) !== false);
+  const exactOffScreen = exact.length === 1 && exact[0]!.videoTarget.isOnScreen === false;
   // The host lists windows front-to-back. Keep distinct live siblings reserved
   // for their own slots. Never substitute a desktop, composite or another host.
   const canonicalCandidate = resolveCanonicalAppTarget({
     saved: {
       targetRef: streamTargetId,
-      appBundleId: saved?.appBundleId,
-      ownerName: saved?.ownerName,
+      appBundleId: saved?.appBundleId || (exact.length === 1 ? exact[0]!.videoTarget.appBundleId : undefined),
+      ownerName: saved?.ownerName || (exact.length === 1 ? exact[0]!.videoTarget.ownerName : undefined),
       title: saved?.title,
     },
     targets: eligible,
     reserved,
   });
-  const available = canonicalCandidate !== null;
+  const available = canonicalCandidate !== null && (!exactOffScreen || canonicalCandidate.videoTarget.isOnScreen === true);
   const rule = decideRow(APPLICATION_BINDINGS, row => row.exact === Math.min(exact.length, 2)
+    && (row.exactOffScreen === null || row.exactOffScreen === exactOffScreen)
     && (row.available === null || row.available === available));
   switch (rule.action) {
     case 'keep': return exact[0]!;
