@@ -956,7 +956,7 @@ describe('App dynamic refresh matrix', () => {
     expect(screen.queryByRole('button', { name: '新建连接' })).toBeNull();
     fireEvent.click(screen.getByText('＋ 新建标签'));
     const mountedWorkspace = screen.getByTestId('terminal-shell-slot');
-    fireEvent.click(screen.getByRole('button', { name: '添加到第 1 格' }));
+    fireEvent.click(screen.getByTestId('workspace-layout-empty-add'));
     fireEvent.click(await screen.findByRole('button', { name: '新建连接' }));
     expect(screen.getByTestId('terminal-shell-slot')).toBe(mountedWorkspace);
     expect(screen.getByTestId('connection-properties').getAttribute('data-host-id')).toBe('');
@@ -1154,7 +1154,7 @@ describe('App dynamic refresh matrix', () => {
     expect(connectionsPageHarness.readProps()).toBeNull();
     fireEvent.click(screen.getByText('＋ 新建标签'));
     expect(connectionsPageHarness.readProps()).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '添加到第 1 格' }));
+    fireEvent.click(screen.getByTestId('workspace-layout-empty-add'));
     expect(connectionsPageHarness.readProps().workspacePicker).toBe(true);
     expect(connectionsPageHarness.readProps().activeSessions.map((s: { id: string }) => s.id)).toContain('s1');
     expect(settingsPageHarness.readProps()).toBeNull();

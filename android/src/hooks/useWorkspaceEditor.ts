@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { decideRow, generateWorkspaceId, l0TableDecide } from '@zterm/shared';
 import type { AndroidWorkspaceState, Host, WorkspaceBookPage, WorkspaceContent } from '../lib/types';
-import { MAX_QUAD_PANES, reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
+import { MAX_QUAD_PANES, MIN_QUAD_PANES, reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
 import { workspaceComposition } from '../lib/workspace-composition';
 import { releaseRecycledWindow, sameApplication } from '../pages/workspace-stream-target';
 
@@ -86,7 +86,11 @@ const COMMIT = [
   { error: false, groups: 'some', changed: true, op: 'prepare' },
 ] as const;
 const DISPLAY = [
-  { mode: 'left', op: 'grid' }, { mode: 'bottom', op: 'grid' }, { mode: undefined, op: 'single' },
+  { mode: 'left', enoughPanes: true, op: 'grid' },
+  { mode: 'left', enoughPanes: false, op: 'single' },
+  { mode: 'bottom', enoughPanes: true, op: 'grid' },
+  { mode: 'bottom', enoughPanes: false, op: 'single' },
+  { mode: undefined, enoughPanes: null, op: 'single' },
 ] as const;
 
 // @table:decisions object=WorkspaceBinding module=workspace_editor
@@ -150,7 +154,9 @@ function draftLayout(layout: AndroidWorkspaceState) {
 }
 
 function appliedLayout(layout: AndroidWorkspaceState) {
-  const display = decideRow(DISPLAY, row => row.mode === layout.quadLayout);
+  const enoughPanes = layout.panes.length >= MIN_QUAD_PANES;
+  const display = decideRow(DISPLAY, row => row.mode === layout.quadLayout
+    && (row.enoughPanes === null || row.enoughPanes === enoughPanes));
   const main = layout.panes.find(pane => pane.id === layout.activePaneId);
   if (!main) throw new Error('主位已不存在');
   return reconcileWorkspaceSplitTree(display.op === 'single'

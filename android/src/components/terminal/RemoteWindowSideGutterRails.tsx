@@ -245,6 +245,8 @@ export function RemoteWindowSideGutterRails({
           </button>
           <button
             type="button"
+            data-testid="remote-window-quickbar-toggle-pill"
+            aria-expanded={openCorner === 'tools'}
             style={{ ...RAIL_BUTTON_STYLE, ...(openCorner === 'tools' ? ACTIVE_BUTTON_STYLE : {}) }}
             aria-label="工具"
             onClick={() => onToggleCorner('tools')}
@@ -276,6 +278,8 @@ export function RemoteWindowSideGutterRails({
         <div style={RAIL_GROUP_STYLE}>
           <button
             type="button"
+            data-testid="remote-window-input-fav-toggle-pill"
+            aria-expanded={openCorner === 'input'}
             style={{ ...RAIL_BUTTON_STYLE, ...(openCorner === 'input' ? ACTIVE_BUTTON_STYLE : {}) }}
             aria-label="输入"
             onClick={() => {
