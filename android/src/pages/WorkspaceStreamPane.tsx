@@ -385,15 +385,20 @@ function WorkspaceStreamSelection({ slot, content, overlay, atlasTargets, atlasF
           if (!mounted.current || phase.current !== 'waiting' || transaction.current) throw new Error('本次布局已失效，请重新应用');
           transaction.current = control;
         };
+        const joiningExistingGroup = Boolean(options.joinGroupId);
         return await onRequestRemoteWindowStreamStart(id, target, streamId, {
           ...options, workspaceSlotId: streamOwner.current,
-          ...(policy.op === 'host' ? { workspacePreparation: register } : {}),
-          ...(workspaceCandidate ? { takeover: undefined, evictStreamId: undefined } : {}),
-          ...(shared
-            ? { selectedTargets: shared, workspaceAtlasSlots: group!.activeSlots }
-            : target.adaptedAppTarget
-              ? { selectedTargets: [target.adaptedAppTarget] }
-              : {}),
+          ...(joiningExistingGroup
+            ? { takeover: undefined, evictStreamId: undefined, workspacePreparation: undefined, selectedTargets: undefined, workspaceAtlasSlots: undefined }
+            : {
+                ...(policy.op === 'host' ? { workspacePreparation: register } : {}),
+                ...(workspaceCandidate ? { takeover: undefined, evictStreamId: undefined } : {}),
+                ...(shared
+                  ? { selectedTargets: shared, workspaceAtlasSlots: group!.activeSlots }
+                  : target.adaptedAppTarget
+                    ? { selectedTargets: [target.adaptedAppTarget] }
+                    : {}),
+              }),
         });
       } catch (cause) {
         failure(cause instanceof Error ? cause.message : '无法启动分区串流');

@@ -743,6 +743,7 @@ mod source_tests {
                 ice_servers: Vec::new(),
                 ice_transport_policy: None,
                 evict_stream_id: None,
+                join_group_id: None,
                 audio_enabled: None,
                 video_profile: zterm_protocol::RemoteWindowVideoProfile {
                     preferred_codec: None,
@@ -899,11 +900,36 @@ mod source_tests {
         );
         assert_eq!(picked_superset, Some(k_four));
 
-        // Wrong codec does not match.
+        // Wrong codec: H.264 superset is reusable for HEVC requester (fallback priority 1).
         assert_eq!(
             find_reusable_superset_atlas_key(&[(k_four, &tiles_four[..], true, false)], 1, &[(10, 100), (30, 300)]),
+            Some(k_four)
+        );
+        // Wrong codec: HEVC superset is NOT reusable for H.264 requester.
+        let k_four_hevc = EncoderKey { codec_id: 1, ..k_four };
+        assert_eq!(
+            find_reusable_superset_atlas_key(&[(k_four_hevc, &tiles_four[..], true, false)], 0, &[(10, 100), (30, 300)]),
             None
         );
+        // Prefers exact HEVC match over H.264 fallback when both exist.
+        assert_eq!(
+            find_reusable_superset_atlas_key(
+                &[
+                    (k_four, &tiles_four[..], true, false),
+                    (k_four_hevc, &tiles_four[..], true, false),
+                ],
+                1,
+                &[(10, 100), (30, 300)],
+            ),
+            Some(k_four_hevc)
+        );
+
+        assert_eq!(parse_active_group_id("app-group:-11:3650797821:0"), Some((-11, 3650797821, 0)));
+        assert_eq!(parse_active_group_id("standalone-app:123:456:0"), Some((123, 456, 0)));
+        assert_eq!(parse_active_group_id("display:0:0:1"), Some((0, 0, 1)));
+        assert_eq!(parse_active_group_id("unknown:1:2:0"), None);
+        assert_eq!(parse_active_group_id("app-group:-11:abc:0"), None);
+        assert_eq!(parse_active_group_id("app-group:-11:1:0:extra"), None);
 
         // Subset layout projection filters [A, B, C, D] down to requested [A, C] with exact canvas coordinates.
         let req_layout = zterm_protocol::RemoteWindowTiledLayout {
@@ -990,26 +1016,49 @@ mod watchdog_tests {
     }
 }
 
-fn reject_unavailable_source(
+async fn collect_current_active_groups(state: &Arc<AppState>) -> Vec<Value> {
+    let cached_windows = state.targets_cache.lock().ok().and_then(|guard| {
+        guard
+            .as_ref()
+            .and_then(|(_, val)| val.get("windows").and_then(Value::as_array).cloned())
+    });
+    crate::collect_active_encoder_groups(state, cached_windows.as_deref()).await
+}
+
+fn reject_unavailable_source_with_groups(
     request: &RemoteWindowStreamStartRequestV2Payload,
     outbox: &crate::encoder_pool::OutboundWsTx,
     message: &str,
+    active_groups: &[Value],
 ) {
     tracing::warn!(
         request_id = %request.request_id,
         stream_id = %request.stream_id,
         message,
+        active_group_count = active_groups.len(),
         "rejecting remote window stream start"
     );
+    let mut payload = json!({
+        "requestId": request.request_id,
+        "streamId": request.stream_id,
+        "code": "remote_window_source_unavailable",
+        "message": message,
+    });
+    if !active_groups.is_empty() {
+        payload["activeGroups"] = json!(active_groups);
+    }
     let _ = outbox.send(json!({
         "type": "remote-window-error",
-        "payload": {
-            "requestId": request.request_id,
-            "streamId": request.stream_id,
-            "code": "remote_window_source_unavailable",
-            "message": message,
-        }
+        "payload": payload,
     }));
+}
+
+fn reject_unavailable_source(
+    request: &RemoteWindowStreamStartRequestV2Payload,
+    outbox: &crate::encoder_pool::OutboundWsTx,
+    message: &str,
+) {
+    reject_unavailable_source_with_groups(request, outbox, message, &[]);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1377,6 +1426,46 @@ fn rebind_request_windows_from_catalog(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct AtlasSupersetReuseRule {
+    exact_codec: bool,
+    target_is_h264: bool,
+    allowed: bool,
+    priority: u8,
+}
+
+// @table:decisions object=HardwareEncoder module=stream_start
+const ATLAS_SUPERSET_REUSE_RULES: &[AtlasSupersetReuseRule] = &[
+    AtlasSupersetReuseRule { exact_codec: true,  target_is_h264: true,  allowed: true,  priority: 0 },
+    AtlasSupersetReuseRule { exact_codec: true,  target_is_h264: false, allowed: true,  priority: 0 },
+    AtlasSupersetReuseRule { exact_codec: false, target_is_h264: true,  allowed: true,  priority: 1 },
+    AtlasSupersetReuseRule { exact_codec: false, target_is_h264: false, allowed: false, priority: u8::MAX },
+];
+
+fn eval_atlas_superset_reuse(candidate_codec_id: u8, requested_codec_id: u8) -> Option<u8> {
+    let exact_codec = candidate_codec_id == requested_codec_id;
+    let target_is_h264 = candidate_codec_id == 0;
+    ATLAS_SUPERSET_REUSE_RULES
+        .iter()
+        .find(|r| r.exact_codec == exact_codec && r.target_is_h264 == target_is_h264 && r.allowed)
+        .map(|r| r.priority)
+}
+
+pub(crate) fn parse_active_group_id(group_id: &str) -> Option<(i32, u32, u32)> {
+    let mut parts = group_id.trim().split(':');
+    let kind = parts.next()?;
+    if !matches!(kind, "display" | "app-group" | "standalone-app") {
+        return None;
+    }
+    let pid = parts.next()?.parse::<i32>().ok()?;
+    let wid = parts.next()?.parse::<u32>().ok()?;
+    let disp = parts.next()?.parse::<u32>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((pid, wid, disp))
+}
+
 fn find_reusable_superset_atlas_key(
     candidates: &[(EncoderKey, &[[u32; 6]], bool, bool)],
     codec_id: u8,
@@ -1387,15 +1476,19 @@ fn find_reusable_superset_atlas_key(
     }
     candidates
         .iter()
-        .filter(|(key, tiles, has_subscribers, wedged)| {
-            key.target_pid == crate::workspace_atlas::ATLAS_PID
-                && key.codec_id == codec_id
-                && *has_subscribers
-                && !*wedged
-                && zterm_capture_vt::CaptureVtSession::tiles_cover_window_pairs(tiles, requested_windows)
+        .filter_map(|(key, tiles, has_subscribers, wedged)| {
+            if key.target_pid != crate::workspace_atlas::ATLAS_PID
+                || !*has_subscribers
+                || *wedged
+                || !zterm_capture_vt::CaptureVtSession::tiles_cover_window_pairs(tiles, requested_windows)
+            {
+                return None;
+            }
+            let priority = eval_atlas_superset_reuse(key.codec_id, codec_id)?;
+            Some(((priority, tiles.len(), key.target_window_id), *key))
         })
-        .min_by_key(|(key, tiles, _, _)| (tiles.len(), key.target_window_id))
-        .map(|(key, _, _, _)| *key)
+        .min_by_key(|(rank, _)| *rank)
+        .map(|(_, key)| key)
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
@@ -1471,6 +1564,319 @@ pub(crate) async fn handle_start_v2(
     state: &Arc<AppState>,
     out_tx: &crate::encoder_pool::OutboundWsTx,
 ) {
+    // Explicit zero-copy fan-out join into an active encoder group.
+    if let Some(join_group_id) = req
+        .join_group_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+    {
+        if let Some(target_tuple) = parse_active_group_id(&join_group_id) {
+            let slot_suffix = req
+                .client_instance_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&req.stream_id);
+            let slot_key = format!("{conn_id}:{slot_suffix}");
+            let relay_only = req.ice_transport_policy.as_deref() == Some("relay");
+            if relay_only && !has_udp_media_turn(&req.ice_servers) {
+                let _ = out_tx.send(json!({
+                    "type": "remote-window-error",
+                    "payload": {
+                        "requestId": req.request_id,
+                        "streamId": req.stream_id,
+                        "code": "remote_window_turn_unavailable",
+                        "message": "中继模式需要可用的 UDP TURN 服务器。",
+                    }
+                }));
+                return;
+            }
+            let joined = {
+                let guard = state.active_streams.lock().await;
+                if guard.get(&req.stream_id).is_some_and(|a| a.owner_conn_id != conn_id) {
+                    reject_unavailable_source(&req, out_tx, "串流标识已由其他连接使用。");
+                    return;
+                }
+                let mut matches: Vec<(&String, &ActiveStreamOwner)> = guard
+                    .iter()
+                    .filter(|(_, s)| {
+                        (
+                            s.encoder_key.target_pid,
+                            s.encoder_key.target_window_id,
+                            s.encoder_key.target_display_id,
+                        ) == target_tuple
+                    })
+                    .collect();
+                matches.sort_by(|a, b| a.0.cmp(b.0));
+                matches.first().map(|(_, rep)| {
+                    (
+                        rep.encoder_key,
+                        rep.workspace_atlas.clone(),
+                        rep.staged_slots.clone(),
+                        rep.requested_windows.clone(),
+                        rep.target_id.clone(),
+                        rep.target_title.clone(),
+                        rep.focused_pid,
+                        rep.focused_window_id,
+                        rep.crop_rect,
+                        rep.display_bounds,
+                        rep.canvas_width,
+                        rep.canvas_height,
+                        rep.demand,
+                    )
+                })
+            };
+            if let Some((
+                encoder_key,
+                tiled_layout,
+                staged_slots,
+                requested_windows,
+                target_id,
+                target_title,
+                focused_pid,
+                focused_window_id,
+                crop_rect,
+                display_bounds,
+                canvas_w,
+                canvas_h,
+                demand,
+            )) = joined
+            {
+                let shared_capture = state.shared_encoders.lock().await.get(&encoder_key).cloned();
+                if let Some(shared_capture) = shared_capture.filter(|c| !c.is_encoder_wedged()) {
+                    let codec = if encoder_key.codec_id == 1 {
+                        VideoCodec::Hevc
+                    } else {
+                        VideoCodec::H264
+                    };
+                    let is_smooth = req.video_profile.preference.eq_ignore_ascii_case("smooth");
+                    let lane = classify_encoder_quality_lane(relay_only, is_smooth, demand.bitrate_bps);
+                    let quality_preference = match lane {
+                        EncoderQualityLane::Sharp => VideoQualityPreference::Quality,
+                        EncoderQualityLane::Balanced => VideoQualityPreference::Balanced,
+                        EncoderQualityLane::Smooth => VideoQualityPreference::Smooth,
+                    };
+                    let audio_default = req.audio_enabled.unwrap_or(false);
+                    if audio_default {
+                        shared_capture.set_audio_capture_enabled(true);
+                    }
+                    let (ev_tx, ev_rx) = mpsc::unbounded_channel::<WebRtcEvent>();
+                    tracing::info!(
+                        conn_id,
+                        stream_id = %req.stream_id,
+                        join_group_id = %join_group_id,
+                        ?encoder_key,
+                        codec = ?codec,
+                        "joining live encoder group via zero-copy fan-out"
+                    );
+                    let (webrtc, offer_sdp) = match WebRtcStreamSession::start_shared_with_preference(
+                        Arc::clone(&shared_capture),
+                        codec,
+                        req.ice_servers.clone(),
+                        relay_only,
+                        quality_preference,
+                        ev_tx,
+                    )
+                    .await
+                    {
+                        Ok(res) => res,
+                        Err(err) => {
+                            let active_groups = collect_current_active_groups(state).await;
+                            let mut payload = json!({
+                                "requestId": req.request_id,
+                                "streamId": req.stream_id,
+                                "code": "remote_window_start_failed",
+                                "message": err.to_string(),
+                            });
+                            if !active_groups.is_empty() {
+                                payload["activeGroups"] = json!(active_groups);
+                            }
+                            let _ = out_tx.send(json!({
+                                "type": "remote-window-error",
+                                "payload": payload,
+                            }));
+                            return;
+                        }
+                    };
+                    let prev_owned: Vec<ActiveStreamOwner> = {
+                        let mut guard = state.active_streams.lock().await;
+                        let ids: Vec<String> = guard
+                            .iter()
+                            .filter(|(k, v)| {
+                                v.owner_conn_id == conn_id
+                                    && (v.slot_key == slot_key || k.as_str() == req.stream_id.as_str())
+                            })
+                            .map(|(k, _)| k.clone())
+                            .collect();
+                        ids.into_iter().filter_map(|id| guard.remove(&id)).collect()
+                    };
+                    for old in prev_owned {
+                        release_stream_owner(old, state).await;
+                    }
+                    let (actual_w, actual_h) = shared_capture.dimensions();
+                    let final_w = if actual_w > 0 { actual_w } else { canvas_w };
+                    let final_h = if actual_h > 0 { actual_h } else { canvas_h };
+                    let epoch = state.next_epoch.fetch_add(1, Ordering::Relaxed);
+                    let remote_audio_enabled = Arc::new(AtomicBool::new(audio_default));
+                    if let Ok(mut subs) = state.audio_subscribers.lock() {
+                        subs.insert(
+                            req.stream_id.clone(),
+                            AudioSubscriberEntry {
+                                epoch,
+                                enabled: Arc::clone(&remote_audio_enabled),
+                                out_tx: out_tx.clone(),
+                                webrtc: Some(Arc::downgrade(&webrtc)),
+                            },
+                        );
+                    }
+                    let audio_subscription = AudioSubscriptionGuard {
+                        stream_id: req.stream_id.clone(),
+                        epoch,
+                        registry: Arc::clone(&state.audio_subscribers),
+                    };
+                    if audio_default {
+                        let _ = out_tx.send(json!({
+                            "type": "remote-audio-state",
+                            "payload": { "active": true, "sampleRate": 24000 },
+                        }));
+                    }
+                    let is_display = encoder_key.target_display_id > 0
+                        || (encoder_key.target_pid == 0 && encoder_key.target_window_id == 0)
+                        || encoder_key.target_pid == crate::encoder_pool::VIRTUAL_DISPLAY_ENCODER_PID;
+                    let overview = req.purpose.as_deref() == Some("overview");
+                    {
+                        let mut guard = state.active_streams.lock().await;
+                        let has_other_focused_slot = guard
+                            .values()
+                            .any(|a| a.owner_conn_id == conn_id && a.is_focused && a.slot_key != slot_key);
+                        let claim = plan_stream_start_focus(
+                            false,
+                            overview,
+                            has_other_focused_slot,
+                            focused_pid,
+                            focused_window_id,
+                        )
+                        .claim_subscriber_focus;
+                        if claim {
+                            for active in guard.values_mut() {
+                                if active.owner_conn_id == conn_id {
+                                    active.is_focused = false;
+                                }
+                            }
+                        }
+                        let now_ms = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0);
+                        let initial_network_tier = if relay_only {
+                            crate::encoder_pool::SubscriberNetworkTier::Relay
+                        } else {
+                            crate::encoder_pool::SubscriberNetworkTier::WanDirect
+                        };
+                        guard.insert(
+                            req.stream_id.clone(),
+                            ActiveStreamOwner {
+                                ime_click_revision: 0,
+                                #[cfg(target_os = "macos")]
+                                source_slot: shared_capture.source_slot(),
+                                overview,
+                                workspace_attempt: None,
+                                workspace_atlas: tiled_layout.clone(),
+                                adapt_geometry: false,
+                                owner_conn_id: conn_id,
+                                slot_key,
+                                epoch,
+                                encoder_key,
+                                crop_rect,
+                                display_bounds,
+                                staged_slots,
+                                requested_windows,
+                                focused_pid,
+                                focused_window_id,
+                                target_id: target_id.clone(),
+                                target_title,
+                                relay_only,
+                                network_tier: initial_network_tier,
+                                quality_lane: lane,
+                                requested_virtual_size: None,
+                                last_active_ms: if claim { now_ms } else { 0 },
+                                canvas_width: final_w,
+                                canvas_height: final_h,
+                                is_focused: claim,
+                                video_paused: req.video_profile.video_paused.unwrap_or(false),
+                                demand,
+                                webrtc: Arc::clone(&webrtc),
+                                out_tx: out_tx.clone(),
+                                remote_audio_enabled: Arc::clone(&remote_audio_enabled),
+                                _audio_subscription: audio_subscription,
+                                _virtual_app_placements: Vec::new(),
+                                _virtual_display: None,
+                            },
+                        );
+                    }
+                    reconcile_shared_encoder(encoder_key, state).await;
+                    let lane_role = match req.purpose.as_deref() {
+                        Some("overview") => "overview".to_string(),
+                        _ => "focus".to_string(),
+                    };
+                    let offer_msg = RemoteWindowStreamOfferPayload {
+                        request_id: req.request_id.clone(),
+                        stream_id: req.stream_id.clone(),
+                        purpose: req.purpose.clone(),
+                        media_plan: "single-focus".to_string(),
+                        media_plan_version: 2,
+                        target_id,
+                        offer: RemoteWindowStreamRtcDescription {
+                            sdp_type: "offer".to_string(),
+                            sdp: offer_sdp,
+                        },
+                        media_bindings: vec![RemoteWindowStreamMediaBinding {
+                            role: lane_role,
+                            epoch: 0,
+                            media_stream_id: "zterm-remote-window".to_string(),
+                            track_id: "video".to_string(),
+                        }],
+                        capture: RemoteWindowStreamCaptureInfo {
+                            source: if cfg!(target_os = "linux") { "X11" } else { "ScreenCaptureKit" }.into(),
+                            frame_width: final_w,
+                            frame_height: final_h,
+                            frame_rate: demand.fps,
+                            target_kind: if is_display { "desktop" } else { "app-window" }.to_string(),
+                        },
+                        tiled_layout,
+                        transport: RemoteWindowStreamTransportInfo {
+                            kind: "webrtc-video".to_string(),
+                        },
+                    };
+                    let _ = out_tx.send(json!({
+                        "type": "remote-window-stream-offer-v2",
+                        "payload": offer_msg,
+                    }));
+                    spawn_webrtc_event_loop(
+                        conn_id,
+                        epoch,
+                        req.stream_id,
+                        encoder_key,
+                        false,
+                        relay_only,
+                        Arc::clone(state),
+                        out_tx.clone(),
+                        webrtc,
+                        remote_audio_enabled,
+                        ev_rx,
+                    );
+                    return;
+                }
+            }
+            tracing::warn!(
+                conn_id,
+                join_group_id = %join_group_id,
+                "requested joinGroupId no longer active; falling through to normal stream start"
+            );
+        }
+    }
     let needs_window_rebind = matches!(capture_source(&req.target.video_target), Some(CaptureSource::Window { .. }))
         || req
             .selected_targets
@@ -2017,7 +2423,7 @@ pub(crate) async fn handle_start_v2(
         }
     }
 
-    let codec = match req.video_profile.preferred_codec.as_deref() {
+    let mut codec = match req.video_profile.preferred_codec.as_deref() {
         Some("hevc") | Some("h265") => VideoCodec::Hevc,
         _ => VideoCodec::H264,
     };
@@ -2099,6 +2505,13 @@ pub(crate) async fn handle_start_v2(
                     windows = ?requested_pairs,
                     "reusing active superset atlas encoder for subset request"
                 );
+                if matched_key.codec_id != encoder_key.codec_id {
+                    codec = if matched_key.codec_id == 1 {
+                        VideoCodec::Hevc
+                    } else {
+                        VideoCodec::H264
+                    };
+                }
                 encoder_key = matched_key;
             }
         }
@@ -2185,23 +2598,29 @@ pub(crate) async fn handle_start_v2(
                     })
                     .collect()
             };
+            let active_groups = collect_current_active_groups(state).await;
             tracing::warn!(
                 max_encoders,
                 active_encoders,
                 requested_pid = enc_pid,
                 requested_wid = enc_wid,
+                active_group_count = active_groups.len(),
                 "rejecting stream start: host encoder budget exceeded"
             );
+            let mut payload = json!({
+                "requestId": req.request_id,
+                "streamId": req.stream_id,
+                "code": "remote_window_encoder_budget_exceeded",
+                "message": format!("主机编码资源已满（上限 {max_encoders} 路独立编码），可加入正在进行的串流大包或选择要下线的串流"),
+                "maxEncoders": max_encoders,
+                "activeStreams": active_streams_summary,
+            });
+            if !active_groups.is_empty() {
+                payload["activeGroups"] = json!(active_groups);
+            }
             let _ = out_tx.send(json!({
                 "type": "remote-window-error",
-                "payload": {
-                    "requestId": req.request_id,
-                    "streamId": req.stream_id,
-                    "code": "remote_window_encoder_budget_exceeded",
-                    "message": format!("主机编码资源已满（上限 {max_encoders} 路独立编码），请选择要下线的串流"),
-                    "maxEncoders": max_encoders,
-                    "activeStreams": active_streams_summary,
-                }
+                "payload": payload,
             }));
             return;
         }
@@ -2753,14 +3172,19 @@ pub(crate) async fn handle_start_v2(
                         error = %err,
                         "capture start failed for distinct encoder"
                     );
+                    let active_groups = collect_current_active_groups(state).await;
+                    let mut payload = json!({
+                        "requestId": req.request_id,
+                        "streamId": req.stream_id,
+                        "code": "remote_window_start_failed",
+                        "message": err.to_string(),
+                    });
+                    if !active_groups.is_empty() {
+                        payload["activeGroups"] = json!(active_groups);
+                    }
                     let _ = out_tx.send(json!({
                         "type": "remote-window-error",
-                        "payload": {
-                            "requestId": req.request_id,
-                            "streamId": req.stream_id,
-                            "code": "remote_window_start_failed",
-                            "message": err.to_string(),
-                        }
+                        "payload": payload,
                     }));
                     return;
                 }
@@ -2769,7 +3193,8 @@ pub(crate) async fn handle_start_v2(
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             {
                 let opening_capture = Arc::clone(&arc_cap);
-                let startup = tokio::task::spawn_blocking(move || opening_capture.wait_for_startup(5000))
+                let startup_timeout_ms = if tiles.is_empty() { 5000 } else { 8000 };
+                let startup = tokio::task::spawn_blocking(move || opening_capture.wait_for_startup(startup_timeout_ms))
                     .await
                     .map_err(anyhow::Error::from)
                     .and_then(|result| result);
@@ -2778,8 +3203,9 @@ pub(crate) async fn handle_start_v2(
                     if workspace || crop_rect.is_some() {
                         schedule_desktop_stage_release_if_unused(state).await;
                     }
+                    let active_groups = collect_current_active_groups(state).await;
                     tracing::warn!(%error, "could not open selected capture source");
-                    reject_unavailable_source(&req, out_tx, "无法打开所选来源。请刷新来源列表。");
+                    reject_unavailable_source_with_groups(&req, out_tx, "无法打开所选来源。请刷新来源列表。", &active_groups);
                     return;
                 }
             }
@@ -2832,14 +3258,19 @@ pub(crate) async fn handle_start_v2(
                         error = %err,
                         "capture start failed"
                     );
+                    let active_groups = collect_current_active_groups(state).await;
+                    let mut payload = json!({
+                        "requestId": req.request_id,
+                        "streamId": req.stream_id,
+                        "code": "remote_window_start_failed",
+                        "message": err.to_string(),
+                    });
+                    if !active_groups.is_empty() {
+                        payload["activeGroups"] = json!(active_groups);
+                    }
                     let _ = out_tx.send(json!({
                         "type": "remote-window-error",
-                        "payload": {
-                            "requestId": req.request_id,
-                            "streamId": req.stream_id,
-                            "code": "remote_window_start_failed",
-                            "message": err.to_string(),
-                        }
+                        "payload": payload,
                     }));
                     return;
                 }
@@ -2848,7 +3279,8 @@ pub(crate) async fn handle_start_v2(
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             {
                 let opening_capture = Arc::clone(&arc_cap);
-                let startup = tokio::task::spawn_blocking(move || opening_capture.wait_for_startup(5000))
+                let startup_timeout_ms = if tiles.is_empty() { 5000 } else { 8000 };
+                let startup = tokio::task::spawn_blocking(move || opening_capture.wait_for_startup(startup_timeout_ms))
                     .await
                     .map_err(anyhow::Error::from)
                     .and_then(|result| result);
@@ -2857,8 +3289,9 @@ pub(crate) async fn handle_start_v2(
                     if workspace || crop_rect.is_some() {
                         schedule_desktop_stage_release_if_unused(state).await;
                     }
+                    let active_groups = collect_current_active_groups(state).await;
                     tracing::warn!(%error, "could not open selected capture source");
-                    reject_unavailable_source(&req, out_tx, "无法打开所选来源。请刷新来源列表。");
+                    reject_unavailable_source_with_groups(&req, out_tx, "无法打开所选来源。请刷新来源列表。", &active_groups);
                     return;
                 }
             }
@@ -2889,7 +3322,7 @@ pub(crate) async fn handle_start_v2(
         }
     };
 
-    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<WebRtcEvent>();
+    let (ev_tx, ev_rx) = mpsc::unbounded_channel::<WebRtcEvent>();
     tracing::info!(
         conn_id,
         stream_id = %req.stream_id,
@@ -3114,9 +3547,35 @@ pub(crate) async fn handle_start_v2(
     }
     let _ = out_tx.send(offer);
 
-    let state_clone = Arc::clone(state);
-    let out_clone = out_tx.clone();
-    let stream_id = req.stream_id.clone();
+    spawn_webrtc_event_loop(
+        conn_id,
+        epoch,
+        req.stream_id,
+        encoder_key,
+        candidate,
+        relay_only,
+        Arc::clone(state),
+        out_tx.clone(),
+        webrtc,
+        remote_audio_enabled,
+        ev_rx,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_webrtc_event_loop(
+    conn_id: u64,
+    epoch: u64,
+    stream_id: String,
+    encoder_key: EncoderKey,
+    candidate: bool,
+    relay_only: bool,
+    state_clone: Arc<AppState>,
+    out_clone: crate::encoder_pool::OutboundWsTx,
+    webrtc: Arc<WebRtcStreamSession>,
+    remote_audio_enabled: Arc<AtomicBool>,
+    mut ev_rx: mpsc::UnboundedReceiver<WebRtcEvent>,
+) {
     let vmic_owner_key = format!("ws-{conn_id}");
     let (dc_input_tx, mut dc_input_rx) =
         mpsc::unbounded_channel::<(RemoteWindowInputEventPayload, Option<String>)>();

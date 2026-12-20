@@ -146,11 +146,15 @@ export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
     timeoutMessage: 'Remote window stream start timed out',
     matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
     onErrorMatched: (meta, payload) => {
-      if (payload.code === 'remote_window_encoder_budget_exceeded') {
+      if (
+        payload.code === 'remote_window_encoder_budget_exceeded'
+        || (payload.activeGroups?.length ?? 0) > 0
+      ) {
         encoderBudgetConflictSignalChannel.publish({
           failedStreamId: meta.streamId,
           maxEncoders: payload.maxEncoders ?? 2,
           activeStreams: payload.activeStreams ?? [],
+          ...(payload.activeGroups?.length ? { activeGroups: payload.activeGroups } : {}),
           message: payload.message,
         });
       }

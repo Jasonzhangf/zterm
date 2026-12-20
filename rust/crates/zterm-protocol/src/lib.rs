@@ -134,6 +134,8 @@ pub struct RemoteWindowStreamStartRequestV2Payload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evict_stream_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub join_group_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_enabled: Option<bool>,
     pub video_profile: RemoteWindowVideoProfile,
 }

@@ -156,6 +156,7 @@ export interface RemoteWindowStreamErrorPayload {
   failureStage?: RemoteWindowStreamFailureStage;
   maxEncoders?: number;
   activeStreams?: RemoteWindowActiveEncoderStreamSummary[];
+  activeGroups?: RemoteWindowActiveEncoderGroup[];
   unlockSupported?: boolean;
   hasSavedCredential?: boolean;
   autoUnlockEnabled?: boolean;
@@ -388,6 +389,7 @@ export interface RemoteWindowStreamStartRequestV2Payload {
   iceServers?: Array<Record<string, unknown>>;
   iceTransportPolicy?: 'all' | 'relay';
   evictStreamId?: string;
+  joinGroupId?: string;
   videoProfile: RemoteWindowVideoProfile;
 }
 

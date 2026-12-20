@@ -279,6 +279,7 @@ export function createSessionInteractionRuntime(options: {
       workspaceAtlasSlots?: number[];
       workspacePreparation?: WorkspacePreparation;
       evictStreamId?: string;
+      joinGroupId?: string;
     },
   ) => {
     if (isDagpipeNativeCapable()) {
@@ -320,6 +321,7 @@ export function createSessionInteractionRuntime(options: {
       ...(startOptions.workspacePreparation ? { workspacePreparation: startOptions.workspacePreparation } : {}),
       ...(startOptions.selectedTargets ? { selectedTargets: startOptions.selectedTargets, workspaceAtlasSlots: startOptions.workspaceAtlasSlots } : {}),
       ...(startOptions.evictStreamId ? { evictStreamId: startOptions.evictStreamId } : {}),
+      ...(startOptions.joinGroupId ? { joinGroupId: startOptions.joinGroupId } : {}),
       purpose: startOptions.purpose,
       target,
       videoProfile: startOptions.videoProfile,

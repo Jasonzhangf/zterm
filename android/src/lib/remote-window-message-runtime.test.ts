@@ -633,6 +633,112 @@ describe('remote window message runtime', () => {
     unsubscribe();
   });
 
+  it('publishes activeGroups on source-unavailable stream start error and forwards joinGroupId on retry', async () => {
+    const conflicts: Array<{ failedStreamId: string; activeGroups?: ReadonlyArray<{ groupId: string }> }> = [];
+    const unsubscribe = encoderBudgetConflictSignalChannel.subscribe((detail) => {
+      conflicts.push(detail);
+    });
+    const runtime = createRemoteWindowMessageRuntime({
+      now: () => 50,
+      setTimeoutFn: vi.fn(() => 12) as any,
+      clearTimeoutFn: vi.fn() as any,
+    });
+    const send = vi.fn();
+    const pending = runtime.requestStreamStart('session-1', {
+      ws: makeSocket(),
+      streamId: 'android-1',
+      mediaPlan: 'single-focus' as const,
+      mediaPlanVersion: 2 as const,
+      target: makeTarget('pane-1'),
+      videoProfile: smoothVideoProfile,
+      sendSocketPayload: send,
+    });
+    const startReq = JSON.parse(send.mock.calls[0][2] as string).payload;
+    runtime.handleError({
+      requestId: startReq.requestId,
+      streamId: 'android-1',
+      code: 'remote_window_source_unavailable',
+      message: '无法打开所选来源。请刷新来源列表。',
+      activeGroups: [{
+        groupId: 'app-group:-11:3650797821:0',
+        kind: 'app-group',
+        title: '工作区组合',
+        subscriberCount: 1,
+        streamIds: ['harmony-1'],
+        width: 2700,
+        height: 2000,
+        fps: 60,
+        bitrateBps: 8_000_000,
+        members: [],
+      }],
+    });
+    await expect(pending).rejects.toMatchObject({ name: 'remote_window_source_unavailable' });
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0].failedStreamId).toBe('android-1');
+    expect(conflicts[0].activeGroups?.[0]?.groupId).toBe('app-group:-11:3650797821:0');
+
+    const joinSend = vi.fn();
+    void runtime.requestStreamStart('session-1', {
+      ws: makeSocket(),
+      streamId: 'android-2',
+      joinGroupId: 'app-group:-11:3650797821:0',
+      mediaPlan: 'single-focus' as const,
+      mediaPlanVersion: 2 as const,
+      target: makeTarget('pane-1'),
+      videoProfile: smoothVideoProfile,
+      sendSocketPayload: joinSend,
+    });
+    const joinPayload = JSON.parse(joinSend.mock.calls[0][2] as string).payload;
+    expect(joinPayload).toMatchObject({
+      streamId: 'android-2',
+      joinGroupId: 'app-group:-11:3650797821:0',
+    });
+    unsubscribe();
+  });
+
+  it('accepts a plain fan-out offer for joinGroupId even when workspaceAtlas and workspacePreparation are set', async () => {
+    const runtime = createRemoteWindowMessageRuntime({
+      now: () => 55,
+      setTimeoutFn: vi.fn(() => 13) as any,
+      clearTimeoutFn: vi.fn() as any,
+    });
+    const send = vi.fn();
+    const pending = runtime.requestStreamStart('session-1', {
+      ws: makeSocket(),
+      streamId: 'android-join-plain',
+      joinGroupId: 'app-group:-11:3650797821:0',
+      workspaceAtlas: true,
+      workspaceAtlasSlots: [1, 2],
+      selectedTargets: [makeTarget('pane-1'), makeTarget('pane-2')],
+      workspacePreparation: vi.fn(),
+      mediaPlan: 'single-focus' as const,
+      mediaPlanVersion: 2 as const,
+      target: makeTarget('pane-1'),
+      videoProfile: smoothVideoProfile,
+      sendSocketPayload: send,
+    });
+    const startReq = JSON.parse(send.mock.calls[0][2] as string).payload;
+    runtime.handleStreamOfferV2({
+      requestId: startReq.requestId,
+      streamId: 'android-join-plain',
+      mediaPlan: 'single-focus',
+      mediaPlanVersion: 2,
+      targetId: 'pane-1',
+      offer: { type: 'offer', sdp: 'v=0' },
+      mediaBindings: [],
+      capture: {
+        source: 'ScreenCaptureKit',
+        frameWidth: 2700,
+        frameHeight: 2000,
+        frameRate: 60,
+        targetKind: 'app-window',
+      },
+      transport: { kind: 'webrtc-video' },
+    });
+    const reply = await pending;
+    expect(reply).toMatchObject({ streamId: 'android-join-plain' });
+  });
+
   it('rejects stream start errors and does not turn them into catalog success', async () => {
     const runtime = createRemoteWindowMessageRuntime({
       now: () => 46,

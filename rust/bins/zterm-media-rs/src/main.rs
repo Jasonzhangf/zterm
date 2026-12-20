@@ -546,7 +546,7 @@ fn lookup_catalog_window_title(
     }
 }
 
-async fn collect_active_encoder_groups(
+pub(crate) async fn collect_active_encoder_groups(
     state: &Arc<AppState>,
     catalog_windows: Option<&[Value]>,
 ) -> Vec<Value> {

@@ -853,6 +853,7 @@ export function createRemoteWindowMessageRuntime(input?: {
         iceServers?: Array<Record<string, unknown>>;
         iceTransportPolicy?: 'all' | 'relay';
         evictStreamId?: string;
+        joinGroupId?: string;
         videoProfile: RemoteWindowVideoProfile;
         sendSocketPayload: (
           sessionId: string,
@@ -871,6 +872,7 @@ export function createRemoteWindowMessageRuntime(input?: {
       }
       const requestId = `rw-start-${now()}-${Math.random().toString(36).slice(2, 8)}`;
       const evictStreamId = options.evictStreamId?.trim();
+      const joinGroupId = options.joinGroupId?.trim();
       let epoch: string | undefined;
       let cancelled = false;
 
@@ -936,6 +938,7 @@ export function createRemoteWindowMessageRuntime(input?: {
                 ? { iceTransportPolicy: options.iceTransportPolicy }
                 : {}),
               ...(evictStreamId ? { evictStreamId } : {}),
+              ...(joinGroupId ? { joinGroupId } : {}),
               videoProfile: options.videoProfile,
             } satisfies RemoteWindowStreamStartRequestV2Payload,
           });
@@ -943,9 +946,9 @@ export function createRemoteWindowMessageRuntime(input?: {
         .then((reply) => {
           const verified = REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_CHIPS.run(REMOTE_WINDOW_WORKSPACE_ATLAS_VERIFY_TABLE, {
             streamId,
-            hasWorkspacePreparation: Boolean(options.workspacePreparation),
+            hasWorkspacePreparation: Boolean(options.workspacePreparation) && !joinGroupId,
             isCancelled: cancelled,
-            workspaceAtlas: Boolean(options.workspaceAtlas),
+            workspaceAtlas: Boolean(options.workspaceAtlas) && !joinGroupId,
             selectedTargets: options.selectedTargets,
             workspaceAtlasSlots: options.workspaceAtlasSlots,
             reply,

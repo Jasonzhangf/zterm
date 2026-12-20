@@ -494,6 +494,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
   workspaceAtlasSlots?: number[];
   workspacePreparation?: WorkspacePreparation;
   evictStreamId?: string;
+  joinGroupId?: string;
   takeover?: boolean;
   purpose?: RemoteWindowStreamPurpose;
   target: RemoteWindowStreamTargetManifest;
@@ -620,6 +621,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
       iceTransportPolicy,
       videoProfile: options.videoProfile,
       evictStreamId: options.evictStreamId,
+      joinGroupId: options.joinGroupId,
       sendSocketPayload: sendTargetPayload,
     }),
     sendAnswer: (answer) => {
