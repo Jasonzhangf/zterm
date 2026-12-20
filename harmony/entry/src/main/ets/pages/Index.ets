@@ -443,6 +443,9 @@ class KeyboardBridge {
   }
 
   private async attachRemoteImeSession(gen: number): Promise<void> {
+    if (this.nativeAttached) {
+      this.detachIfNeeded();
+    }
     if (typeof setTimeout === 'function') {
       await new Promise<void>((resolve) => {
         setTimeout(resolve, 40);
@@ -466,6 +469,14 @@ class KeyboardBridge {
         return;
       }
       this.nativeAttached = true;
+      await controller.showTextInput(inputMethod.RequestKeyboardReason.TOUCH).catch((_showErr: Error) => {});
+      if (typeof setTimeout === 'function') {
+        setTimeout(() => {
+          if (gen === this.sessionGen && this.nativeAttached) {
+            inputMethod.getController().showTextInput(inputMethod.RequestKeyboardReason.TOUCH).catch((_retryErr: Error) => {});
+          }
+        }, 60);
+      }
       hilog.info(0x0000, 'ZTerm', 'Remote IME attach succeeded (uiContext=%{public}s)', String(this.uiContext !== null));
     } catch (attachError) {
       if (gen !== this.sessionGen) return;

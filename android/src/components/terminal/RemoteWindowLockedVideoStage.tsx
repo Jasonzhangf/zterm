@@ -121,6 +121,7 @@ export function RemoteWindowLockedVideoStage({
       ref={videoSurfaceRef}
       tabIndex={0}
       onDoubleClick={mode === 'floating' && !embedded ? onDoubleClickFullscreen : undefined}
+      onContextMenu={(event) => { event.preventDefault(); }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

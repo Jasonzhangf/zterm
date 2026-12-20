@@ -1,6 +1,43 @@
+import { l0TableDecide } from '@zterm/shared';
 import type {
   RemoteWindowInputEventPayload,
 } from './types';
+
+export const REMOTE_WINDOW_TWO_FINGER_TAP_MAX_MS = 380;
+export const REMOTE_WINDOW_TWO_FINGER_TAP_MAX_DRIFT_PX = 14;
+export const REMOTE_WINDOW_TWO_FINGER_TAP_MAX_SCALE_DELTA = 0.08;
+
+export type RemoteWindowTwoFingerTapAction = 'emit-right-click' | 'none';
+
+export interface RemoteWindowTwoFingerTapRow {
+  readonly isCandidateMode: boolean;
+  readonly upgradedFromLocalPan: boolean | undefined;
+  readonly rightClickEnabled: boolean | undefined;
+  readonly withinDuration: boolean | undefined;
+  readonly withinDrift: boolean | undefined;
+  readonly action: RemoteWindowTwoFingerTapAction;
+}
+
+// @table:decisions module=remote_window_touch_pair_runtime object=RemoteWindowStream
+export const REMOTE_WINDOW_TWO_FINGER_TAP_RIGHT_CLICK_TABLE: readonly RemoteWindowTwoFingerTapRow[] =
+  Object.freeze([
+    { isCandidateMode: false, upgradedFromLocalPan: undefined, rightClickEnabled: undefined, withinDuration: undefined, withinDrift: undefined, action: 'none' },
+    { isCandidateMode: true, upgradedFromLocalPan: true, rightClickEnabled: undefined, withinDuration: undefined, withinDrift: undefined, action: 'none' },
+    { isCandidateMode: true, upgradedFromLocalPan: false, rightClickEnabled: false, withinDuration: undefined, withinDrift: undefined, action: 'none' },
+    { isCandidateMode: true, upgradedFromLocalPan: false, rightClickEnabled: true, withinDuration: false, withinDrift: undefined, action: 'none' },
+    { isCandidateMode: true, upgradedFromLocalPan: false, rightClickEnabled: true, withinDuration: true, withinDrift: false, action: 'none' },
+    { isCandidateMode: true, upgradedFromLocalPan: false, rightClickEnabled: true, withinDuration: true, withinDrift: true, action: 'emit-right-click' },
+  ]);
+
+export function decideRemoteWindowTwoFingerTapAction(facts: {
+  readonly isCandidateMode: boolean;
+  readonly upgradedFromLocalPan: boolean;
+  readonly rightClickEnabled: boolean;
+  readonly withinDuration: boolean;
+  readonly withinDrift: boolean;
+}): RemoteWindowTwoFingerTapAction {
+  return l0TableDecide(REMOTE_WINDOW_TWO_FINGER_TAP_RIGHT_CLICK_TABLE, facts).action;
+}
 import {
   REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION,
   REMOTE_WINDOW_TWO_FINGER_OBSERVE_MOVES,
@@ -632,8 +669,9 @@ export function resolveRemoteWindowTouchPairPointerUpRuntime(options: {
   scrollFraction?: number;
   invertGestureDirection?: boolean;
   remainingPointerMode?: 'local-pan' | 'remote-action';
+  rightClickEnabled?: boolean;
 }): RemoteWindowTouchPairRuntimeResult {
-  const { state, pair, remainingPointer, scrollFraction, invertGestureDirection } = options;
+  const { state, pair, geometry, remainingPointer, scrollFraction, invertGestureDirection } = options;
   const idle = createRemoteWindowTouchPointerState();
   if (
     state.mode !== 'twoFingerCandidate'
@@ -664,6 +702,53 @@ export function resolveRemoteWindowTouchPairPointerUpRuntime(options: {
   void scrollFraction;
   void invertGestureDirection;
   const events: Array<RemoteWindowInputEventPayload['event']> = [];
+  if (state.mode === 'twoFingerCandidate') {
+    const elapsedMs = Math.max(0, options.timeMs - state.startedAtMs);
+    const firstDrift = Math.hypot(
+      pair.first.clientX - state.firstStart.clientX,
+      pair.first.clientY - state.firstStart.clientY,
+    );
+    const secondDrift = Math.hypot(
+      pair.second.clientX - state.secondStart.clientX,
+      pair.second.clientY - state.secondStart.clientY,
+    );
+    const midX = (pair.first.clientX + pair.second.clientX) / 2;
+    const midY = (pair.first.clientY + pair.second.clientY) / 2;
+    const midDrift = Math.hypot(midX - state.startMidX, midY - state.startMidY);
+    const currentDist = Math.max(1, Math.hypot(
+      pair.first.clientX - pair.second.clientX,
+      pair.first.clientY - pair.second.clientY,
+    ));
+    const scaleDelta = Math.abs(currentDist / Math.max(1, state.startDistance) - 1);
+    const withinDrift = firstDrift <= REMOTE_WINDOW_TWO_FINGER_TAP_MAX_DRIFT_PX
+      && secondDrift <= REMOTE_WINDOW_TWO_FINGER_TAP_MAX_DRIFT_PX
+      && midDrift <= REMOTE_WINDOW_TWO_FINGER_TAP_MAX_DRIFT_PX
+      && scaleDelta <= REMOTE_WINDOW_TWO_FINGER_TAP_MAX_SCALE_DELTA;
+    const tapAction = decideRemoteWindowTwoFingerTapAction({
+      isCandidateMode: true,
+      upgradedFromLocalPan: Boolean(state.upgradedFromLocalPan),
+      rightClickEnabled: options.rightClickEnabled !== false,
+      withinDuration: elapsedMs <= REMOTE_WINDOW_TWO_FINGER_TAP_MAX_MS,
+      withinDrift,
+    });
+    if (tapAction === 'emit-right-click') {
+      const point = resolveRemoteWindowPairPointerGeometry({
+        geometry,
+        clientX: state.startMidX,
+        clientY: state.startMidY,
+      });
+      if (point) {
+        events.push({
+          kind: 'click',
+          pointerId: state.firstPointerId,
+          button: 'right',
+          clickCount: 1,
+          moveCursor: false,
+          ...point,
+        });
+      }
+    }
+  }
   const localEffect: RemoteWindowTouchLocalEffect = state.mode === 'twoFingerScroll'
     ? {
         kind: 'two-finger-scroll-end',

@@ -1345,10 +1345,10 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       style: { ...styles.lockedTopBar, cursor: state.mode === 'floating' ? 'move' : 'default', touchAction: 'none', userSelect: 'none' },
     },
     gestureGuide: touch.mode === 'direct'
-      ? '触控：单击左键，双击左键双击，长按右键，拖动滚动，双指缩放'
+      ? '触控：单击左键，双击左键，长按拖选，拖动滚动，双指轻点右键，双指缩放'
       : inputMode === 'touch'
-        ? '触控：单击左键，双击左键双击，长按右键，快滑滚轮，双指缩放'
-        : '鼠标：拖动移动指针，单击左键，长按右键，双指滚动',
+        ? '触控：单击左键，双击左键，长按拖选，快滑滚轮，双指轻点右键，双指缩放'
+        : '鼠标：拖动移动指针，单击左键，长按拖选，双指轻点右键，双指滚动',
     picture: touch.tablet ? touch.picture : undefined, deviceError: touch.device === 'error',
     onPictureAction: action => {
       closeCorner();

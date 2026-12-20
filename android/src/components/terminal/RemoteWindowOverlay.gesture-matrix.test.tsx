@@ -1270,4 +1270,54 @@ describe('RemoteWindowOverlay gesture matrix', () => {
       suppressTap: false, panMoved: false, hasVirtualMouseGesture: true, virtualMouseMoved: false, virtualMouseDraggingSelection: false,
     })).toBe('ignore');
   });
+
+  it('emits a single right-click on unzoomed two-finger tap without emitting left-click', async () => {
+    const { sendInput, surface } = await openRemoteWindow(true);
+    const firstId = nextPointerId();
+    const secondId = nextPointerId();
+    fireEvent.pointerDown(surface, touchOptions(firstId, 110, 100, 11_000));
+    fireEvent.pointerDown(surface, touchOptions(secondId, 150, 100, 11_010));
+    fireEvent.pointerUp(surface, touchUpOptions(firstId, 111, 101));
+    fireEvent.pointerUp(surface, touchUpOptions(secondId, 149, 99));
+    await act(async () => {});
+    const events = remotePayloads(sendInput).map(({ event }) => event);
+    expect(events).toEqual([
+      expect.objectContaining({ kind: 'click', button: 'right', clickCount: 1 }),
+    ]);
+  });
+
+  it('emits a single right-click on zoomed two-finger tap without emitting a trailing left-click', async () => {
+    const { sendInput, surface } = await openRemoteWindow(true);
+    const zoomOut = pinchMove(surface, 'out');
+    await waitFor(() => {
+      expect(screen.getByTestId('remote-window-zoom-reset-pill')).toBeTruthy();
+    });
+    await releasePair(
+      surface,
+      zoomOut.firstPointerId,
+      zoomOut.secondPointerId,
+      zoomOut.firstEndX,
+      zoomOut.secondEndX,
+      zoomOut.y,
+    );
+    sendInput.mockClear();
+    const firstId = nextPointerId();
+    const secondId = nextPointerId();
+    fireEvent.pointerDown(surface, touchOptions(firstId, 110, 100, 12_000));
+    fireEvent.pointerDown(surface, touchOptions(secondId, 150, 100, 12_010));
+    fireEvent.pointerUp(surface, touchUpOptions(firstId, 110, 100));
+    fireEvent.pointerUp(surface, touchUpOptions(secondId, 150, 100));
+    await act(async () => {});
+    const events = remotePayloads(sendInput).map(({ event }) => event);
+    expect(events).toEqual([
+      expect.objectContaining({ kind: 'click', button: 'right', clickCount: 1 }),
+    ]);
+  });
+
+  it('prevents native WebView contextmenu on the remote video surface', async () => {
+    const { surface } = await openRemoteWindow(true);
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    surface.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
 });

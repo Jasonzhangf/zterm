@@ -184,6 +184,7 @@ extern "system" {
     fn GetForegroundWindow() -> isize;
     fn GetGUIThreadInfo(id_thread: u32, pgui: *mut GuiThreadInfo) -> i32;
     fn WindowFromPoint(point: Point) -> isize;
+    fn GetAncestor(hwnd: isize, ga_flags: u32) -> isize;
     fn GetClassNameW(hwnd: isize, lp_class_name: *mut u16, n_max_count: i32) -> i32;
     fn ShowWindow(hwnd: isize, cmd_show: i32) -> i32;
     fn PostMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> i32;
@@ -369,8 +370,11 @@ const UIA_PROCESS_ID_PROPERTY_ID: i32 = 30002;
 const UIA_CONTROL_TYPE_PROPERTY_ID: i32 = 30003;
 const UIA_IS_KEYBOARD_FOCUSABLE_PROPERTY_ID: i32 = 30009;
 const UIA_IS_ENABLED_PROPERTY_ID: i32 = 30010;
+const UIA_IS_TEXT_PATTERN_AVAILABLE_PROPERTY_ID: i32 = 30040;
 const UIA_IS_VALUE_PATTERN_AVAILABLE_PROPERTY_ID: i32 = 30043;
 const UIA_VALUE_IS_READ_ONLY_PROPERTY_ID: i32 = 30046;
+const UIA_IS_TEXT_EDIT_PATTERN_AVAILABLE_PROPERTY_ID: i32 = 30129;
+const GA_ROOT: u32 = 2;
 
 struct ComPtr(*mut core::ffi::c_void);
 
@@ -475,11 +479,16 @@ unsafe fn uia_prop_rect(el: *mut core::ffi::c_void, property_id: i32) -> Option<
     Some(rect)
 }
 
-unsafe fn uia_element_matches_target(el: *mut core::ffi::c_void, pid: i32, has_active_caret: bool) -> (Option<i32>, bool, Option<(f64, f64, f64, f64)>) {
+unsafe fn uia_element_matches_target(
+    el: *mut core::ffi::c_void,
+    pid: i32,
+    has_active_caret: bool,
+    point_belongs_to_target: bool,
+) -> (Option<i32>, bool, Option<(f64, f64, f64, f64)>) {
     let ctrl_type = uia_prop_i32(el, UIA_CONTROL_TYPE_PROPERTY_ID);
     let el_pid = uia_prop_i32(el, UIA_PROCESS_ID_PROPERTY_ID);
     let rect = uia_prop_rect(el, UIA_BOUNDING_RECTANGLE_PROPERTY_ID);
-    if pid > 0 && el_pid.is_some_and(|p| p != pid) {
+    if pid > 0 && el_pid.is_some_and(|p| p != pid) && !point_belongs_to_target {
         return (ctrl_type, false, rect);
     }
     let Some(control_type_id) = ctrl_type else {
@@ -489,6 +498,9 @@ unsafe fn uia_element_matches_target(el: *mut core::ffi::c_void, pid: i32, has_a
     let read_only = uia_prop_bool(el, UIA_VALUE_IS_READ_ONLY_PROPERTY_ID).unwrap_or(false);
     let keyboard_focusable = uia_prop_bool(el, UIA_IS_KEYBOARD_FOCUSABLE_PROPERTY_ID).unwrap_or(false);
     let value_available = uia_prop_bool(el, UIA_IS_VALUE_PATTERN_AVAILABLE_PROPERTY_ID).unwrap_or(false);
+    let text_available = uia_prop_bool(el, UIA_IS_TEXT_PATTERN_AVAILABLE_PROPERTY_ID).unwrap_or(false);
+    let text_edit_available =
+        uia_prop_bool(el, UIA_IS_TEXT_EDIT_PATTERN_AVAILABLE_PROPERTY_ID).unwrap_or(false);
     let editable = crate::windows_ime_table::is_windows_uia_editable(
         crate::windows_ime_table::WindowsUiaEditorFacts {
             control_type_id,
@@ -496,10 +508,99 @@ unsafe fn uia_element_matches_target(el: *mut core::ffi::c_void, pid: i32, has_a
             read_only,
             keyboard_focusable,
             value_writable: value_available && !read_only,
+            text_pattern_writable: (text_available || text_edit_available) && !read_only,
+            text_edit_pattern: text_edit_available && !read_only,
             has_caret: has_active_caret,
         },
     );
     (Some(control_type_id), editable, rect)
+}
+
+unsafe fn uia_match_element_or_ancestors(
+    start_el: *mut core::ffi::c_void,
+    walker: Option<*mut core::ffi::c_void>,
+    pid: i32,
+    has_active_caret: bool,
+    point_belongs_to_target: bool,
+    screen_x: f64,
+    screen_y: f64,
+    pad_x: f64,
+    pad_y: f64,
+    max_ancestors: usize,
+) -> (Option<i32>, bool) {
+    let (hit_type, hit_editable, hit_rect) =
+        uia_element_matches_target(start_el, pid, has_active_caret, point_belongs_to_target);
+    if hit_editable
+        && hit_rect.is_none_or(|r| {
+            crate::windows_ime_table::point_in_rect_padded(screen_x, screen_y, r, pad_x, pad_y)
+        })
+    {
+        return (hit_type, true);
+    }
+    let Some(walker_ptr) = walker else {
+        return (hit_type, false);
+    };
+    let walker_vtbl = *(walker_ptr as *const *const *const core::ffi::c_void);
+    let get_parent: extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> i32 = core::mem::transmute(*walker_vtbl.add(3));
+    let mut current_owned: Option<ComPtr> = None;
+    let mut current_ptr = start_el;
+    for _ in 0..max_ancestors {
+        let mut parent_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+        if get_parent(walker_ptr, current_ptr, &mut parent_raw) < 0 || parent_raw.is_null() {
+            break;
+        }
+        let parent = ComPtr(parent_raw);
+        let (_, editable, rect) =
+            uia_element_matches_target(parent.0, pid, has_active_caret, point_belongs_to_target);
+        if editable
+            && rect.is_none_or(|r| {
+                crate::windows_ime_table::point_in_rect_padded(screen_x, screen_y, r, pad_x, pad_y)
+            })
+        {
+            return (hit_type, true);
+        }
+        current_ptr = parent.0;
+        current_owned = Some(parent);
+        let _ = &current_owned;
+    }
+    (hit_type, false)
+}
+
+fn point_owned_by_target(pt: Point, eff_pid: i32) -> bool {
+    if eff_pid <= 0 {
+        return true;
+    }
+    unsafe {
+        let hit_hwnd = WindowFromPoint(pt);
+        if hit_hwnd != 0 {
+            let mut hit_pid: u32 = 0;
+            GetWindowThreadProcessId(hit_hwnd, &mut hit_pid);
+            if hit_pid as i32 == eff_pid {
+                return true;
+            }
+            let root = GetAncestor(hit_hwnd, GA_ROOT);
+            if root != 0 {
+                let mut root_pid: u32 = 0;
+                GetWindowThreadProcessId(root, &mut root_pid);
+                if root_pid as i32 == eff_pid {
+                    return true;
+                }
+            }
+        }
+        let fg = GetForegroundWindow();
+        if fg != 0 {
+            let mut fg_pid: u32 = 0;
+            GetWindowThreadProcessId(fg, &mut fg_pid);
+            if fg_pid as i32 == eff_pid {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 fn foreground_caret_and_focus(target_pid: i32) -> (i32, bool, String) {
@@ -538,6 +639,7 @@ pub fn remember_clicked_input_box(pid: i32, _window_id: u32, screen_x: f64, scre
         y: screen_y.round() as i32,
     };
     let (eff_pid, has_caret, focus_class) = foreground_caret_and_focus(pid);
+    let point_belongs_to_target = point_owned_by_target(pt, eff_pid);
     if let Some(_com) = ComInitGuard::init_mta() {
         unsafe {
             let mut uia_raw: *mut core::ffi::c_void = core::ptr::null_mut();
@@ -560,16 +662,34 @@ pub fn remember_clicked_input_box(pid: i32, _window_id: u32, screen_x: f64, scre
                     *mut core::ffi::c_void,
                     *mut *mut core::ffi::c_void,
                 ) -> i32 = core::mem::transmute(*vtbl.add(8));
+                let get_control_view_walker: extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                ) -> i32 = core::mem::transmute(*vtbl.add(14));
+                let mut walker_raw: *mut core::ffi::c_void = core::ptr::null_mut();
+                let walker_guard = (get_control_view_walker(uia.0, &mut walker_raw) >= 0
+                    && !walker_raw.is_null())
+                .then(|| ComPtr(walker_raw));
+                let walker_ptr = walker_guard.as_ref().map(|w| w.0);
 
                 let mut hit_type: Option<i32> = None;
                 let mut hit_raw: *mut core::ffi::c_void = core::ptr::null_mut();
                 if elem_from_pt(uia.0, pt, &mut hit_raw) >= 0 && !hit_raw.is_null() {
                     let hit = ComPtr(hit_raw);
-                    let (ct, editable, rect) = uia_element_matches_target(hit.0, eff_pid, has_caret);
+                    let (ct, editable) = uia_match_element_or_ancestors(
+                        hit.0,
+                        walker_ptr,
+                        eff_pid,
+                        has_caret,
+                        point_belongs_to_target,
+                        screen_x,
+                        screen_y,
+                        12.0,
+                        12.0,
+                        4,
+                    );
                     hit_type = ct;
-                    if editable
-                        && rect.is_none_or(|r| crate::windows_ime_table::point_in_rect(screen_x, screen_y, r))
-                    {
+                    if editable {
                         return true;
                     }
                 }
@@ -577,10 +697,19 @@ pub fn remember_clicked_input_box(pid: i32, _window_id: u32, screen_x: f64, scre
                     let mut foc_raw: *mut core::ffi::c_void = core::ptr::null_mut();
                     if get_focused(uia.0, &mut foc_raw) >= 0 && !foc_raw.is_null() {
                         let foc = ComPtr(foc_raw);
-                        let (_, editable, rect) = uia_element_matches_target(foc.0, eff_pid, has_caret);
-                        if editable
-                            && rect.is_some_and(|r| crate::windows_ime_table::point_in_rect(screen_x, screen_y, r))
-                        {
+                        let (_, editable) = uia_match_element_or_ancestors(
+                            foc.0,
+                            walker_ptr,
+                            eff_pid,
+                            has_caret,
+                            point_belongs_to_target,
+                            screen_x,
+                            screen_y,
+                            32.0,
+                            32.0,
+                            2,
+                        );
+                        if editable {
                             return true;
                         }
                     }
@@ -744,49 +873,44 @@ fn inject_event(
 ) {
     match event {
         RemoteWindowInputEvent::Pointer { phase, x, y, button, .. } => {
-            use pipeline_runtime::ontology::CompositeChip;
             let (ax, ay) = to_abs_virtual(x, y);
             let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-            if let Ok(plan) = crate::input_policy_chips::windows_pointer_dispatch_chips().run(
-                &crate::input_policy_chips::DEFAULT_WINDOWS_POINTER_DISPATCH_COLD_POLICY,
-                crate::input_policy_chips::WindowsPointerDispatchInput {
-                    phase: crate::input_policy_chips::PointerPhaseKind::from_str(&phase),
-                    button: crate::input_policy_chips::PointerButtonKind::from_str(&button),
-                    click_count: 1,
-                },
-            ) {
-                match plan {
-                    crate::input_policy_chips::WindowsPointerDispatchPlan::MoveOnly => {
-                        send_inputs(&[mouse_input(ax, ay, 0, move_flags)]);
-                    }
-                    crate::input_policy_chips::WindowsPointerDispatchPlan::SingleFlag(flag) => {
-                        send_inputs(&[mouse_input(ax, ay, 0, move_flags | flag)]);
-                    }
-                    _ => {}
-                }
+            let steps = crate::windows_ime_table::build_windows_mouse_sequence(&phase, &button, 1);
+            if !steps.is_empty() {
+                let batch: Vec<Input> = steps
+                    .into_iter()
+                    .map(|step| match step {
+                        crate::windows_ime_table::WindowsMouseStep::Move => {
+                            mouse_input(ax, ay, 0, move_flags)
+                        }
+                        crate::windows_ime_table::WindowsMouseStep::Button(flag) => {
+                            mouse_input(0, 0, 0, flag)
+                        }
+                    })
+                    .collect();
+                send_inputs(&batch);
             }
         }
         RemoteWindowInputEvent::Click { x, y, button, click_count, .. } => {
-            use pipeline_runtime::ontology::CompositeChip;
             let (ax, ay) = to_abs_virtual(x, y);
             let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-            if let Ok(crate::input_policy_chips::WindowsPointerDispatchPlan::ClickSequence {
-                down_flag,
-                up_flag,
-                count,
-            }) = crate::input_policy_chips::windows_pointer_dispatch_chips().run(
-                &crate::input_policy_chips::DEFAULT_WINDOWS_POINTER_DISPATCH_COLD_POLICY,
-                crate::input_policy_chips::WindowsPointerDispatchInput {
-                    phase: crate::input_policy_chips::PointerPhaseKind::Click,
-                    button: crate::input_policy_chips::PointerButtonKind::from_str(&button),
-                    click_count: u32::from(click_count.unwrap_or(1)),
-                },
-            ) {
-                let mut batch = Vec::with_capacity((count as usize) * 2);
-                for _ in 0..count {
-                    batch.push(mouse_input(ax, ay, 0, move_flags | down_flag));
-                    batch.push(mouse_input(ax, ay, 0, move_flags | up_flag));
-                }
+            let steps = crate::windows_ime_table::build_windows_mouse_sequence(
+                "click",
+                &button,
+                u32::from(click_count.unwrap_or(1)),
+            );
+            if !steps.is_empty() {
+                let batch: Vec<Input> = steps
+                    .into_iter()
+                    .map(|step| match step {
+                        crate::windows_ime_table::WindowsMouseStep::Move => {
+                            mouse_input(ax, ay, 0, move_flags)
+                        }
+                        crate::windows_ime_table::WindowsMouseStep::Button(flag) => {
+                            mouse_input(0, 0, 0, flag)
+                        }
+                    })
+                    .collect();
                 send_inputs(&batch);
             }
         }
