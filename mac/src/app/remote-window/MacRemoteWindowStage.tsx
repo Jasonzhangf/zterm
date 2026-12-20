@@ -945,40 +945,93 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     canvas.height = 80;
     const ctx = canvas.getContext('2d');
     if (!ctx) return undefined;
+    let cancelled = false;
+    let captureGen = 0;
+    let inFlight = false;
+    let prevUrls: string[] = [];
+    const revokeUrls = (urls: string[]) => {
+      for (const url of urls) {
+        URL.revokeObjectURL(url);
+      }
+    };
+    const encodeSlotBlob = () => new Promise<Blob | null>((resolve) => {
+      if (typeof canvas.toBlob !== 'function') {
+        resolve(null);
+        return;
+      }
+      try {
+        canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.72);
+      } catch {
+        resolve(null);
+      }
+    });
     const captureThumbs = () => {
+      if (cancelled || inFlight || (typeof document !== 'undefined' && document.hidden)) {
+        return;
+      }
       const video = videoRef.current;
       const slots = sameAppTiledSlotsRef.current;
       if (!video || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0 || slots.length < 2) {
         return;
       }
+      const gen = ++captureGen;
+      inFlight = true;
       const vw = video.videoWidth;
       const vh = video.videoHeight;
-      const next: Record<string, string> = {};
-      for (const s of slots) {
+      void (async () => {
+        const next: Record<string, string> = {};
+        const nextUrls: string[] = [];
         try {
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(
-            video,
-            Math.max(0, Math.round(s.nx * vw)),
-            Math.max(0, Math.round(s.ny * vh)),
-            Math.max(1, Math.round(s.nw * vw)),
-            Math.max(1, Math.round(s.nh * vh)),
-            0,
-            0,
-            canvas.width,
-            canvas.height,
-          );
-          next[s.targetId] = canvas.toDataURL('image/jpeg', 0.72);
-        } catch {
+          for (const s of slots) {
+            if (cancelled || gen !== captureGen) break;
+            try {
+              ctx.clearRect(0, 0, canvas.width, canvas.height);
+              ctx.drawImage(
+                video,
+                Math.max(0, Math.round(s.nx * vw)),
+                Math.max(0, Math.round(s.ny * vh)),
+                Math.max(1, Math.round(s.nw * vw)),
+                Math.max(1, Math.round(s.nh * vh)),
+                0,
+                0,
+                canvas.width,
+                canvas.height,
+              );
+              const blob = await encodeSlotBlob();
+              if (!blob) continue;
+              if (cancelled || gen !== captureGen) break;
+              const url = URL.createObjectURL(blob);
+              next[s.targetId] = url;
+              nextUrls.push(url);
+            } catch {
+            }
+          }
+          if (cancelled || gen !== captureGen) {
+            revokeUrls(nextUrls);
+            return;
+          }
+          if (nextUrls.length > 0) {
+            const urlsToRevoke = prevUrls;
+            prevUrls = nextUrls;
+            setSameAppThumbs(next);
+            revokeUrls(urlsToRevoke);
+          }
+        } finally {
+          if (gen === captureGen) {
+            inFlight = false;
+          }
         }
-      }
-      if (Object.keys(next).length > 0) {
-        setSameAppThumbs(next);
-      }
+      })();
     };
     captureThumbs();
     const timer = window.setInterval(captureThumbs, 1200);
-    return () => window.clearInterval(timer);
+    return () => {
+      cancelled = true;
+      captureGen += 1;
+      window.clearInterval(timer);
+      revokeUrls(prevUrls);
+      prevUrls = [];
+    };
   }, [snapshot.phase, sameAppTiledSlotsSig]);
   const viewerCropRect = (isLayoutPreview || snapshot.atlasExpanding)
     ? null

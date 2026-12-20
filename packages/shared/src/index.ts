@@ -62,6 +62,7 @@ export * from './remote-window/remote-audio-playback';
 export * from './remote-window/virtual-display-size';
 export * from './remote-window/display-app-mover';
 export * from './remote-window/thumbnail-canvas-projection';
+export * from './remote-window/focus-canvas-uv-crop';
 export * from './remote-window/stream-visibility-policy';
 export * from './react/preview-rail-gesture';
 export * from './react/preview-rail-layout';

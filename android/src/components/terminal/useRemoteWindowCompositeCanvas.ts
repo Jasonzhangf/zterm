@@ -2,6 +2,10 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { computeThumbnailCanvasDrawRect } from '@zterm/shared';
 import type { RemoteWindowDecodedFrame } from './useRemoteWindowPlayback';
 import { resolveRemoteWindowCanvasPixelSize } from './remote-window-overlay-helpers';
+import {
+  createFocusCanvasGpuRenderer,
+  type FocusCanvasGpuRenderer,
+} from './focus-canvas-gpu-renderer';
 
 function publishSourceAspect(canvas: HTMLCanvasElement, width: number, height: number) {
   const aspect = String(width / height);
@@ -113,7 +117,7 @@ export function useRemoteWindowCompositeCanvas({
     let nextThumbnailIndex = 0;
     const THUMBNAIL_STEP_INTERVAL_MS = 180;
     let cachedCanvas: HTMLCanvasElement | null = null;
-    let cachedContext: CanvasRenderingContext2D | null = null;
+    let focusRenderer: FocusCanvasGpuRenderer | null = null;
     const thumbnailContexts = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
     const sizeCache = thumbnailSizesRef.current;
     const drawFocus = (frame: RemoteWindowDecodedFrame) => {
@@ -152,28 +156,26 @@ export function useRemoteWindowCompositeCanvas({
       if (canvas.width !== targetW) canvas.width = targetW;
       if (canvas.height !== targetH) canvas.height = targetH;
       if (cachedCanvas !== canvas) {
+        focusRenderer?.dispose();
         cachedCanvas = canvas;
-        cachedContext = canvas.getContext('2d', { alpha: false, desynchronized: true })
-          ?? canvas.getContext('2d', { alpha: false })
-          ?? canvas.getContext('2d');
+        focusRenderer = createFocusCanvasGpuRenderer(canvas, {
+          onContextRestored: () => {
+            if (!cancelled) redrawDecodedFrame.current?.();
+          },
+        });
       }
-      if (!cachedContext) {
-        onProjectionError?.('remote window focus canvas 2D context is unavailable');
+      if (!focusRenderer || focusRenderer.backend === 'none') {
+        onProjectionError?.('remote window focus canvas context is unavailable');
         return;
       }
       try {
         if (cropFocus && cropLayout && cropWindow) {
-          cachedContext.drawImage(
-            video,
-            cropWindow.offsetX * scaleX,
-            cropWindow.offsetY * scaleY,
-            cropWindow.width * scaleX,
-            cropWindow.height * scaleY,
-            0,
-            0,
-            canvas.width,
-            canvas.height,
-          );
+          focusRenderer.draw(video, {
+            cropX: cropWindow.offsetX * scaleX,
+            cropY: cropWindow.offsetY * scaleY,
+            cropW: cropWindow.width * scaleX,
+            cropH: cropWindow.height * scaleY,
+          });
           publishSourceAspect(canvas, sourceW, sourceH);
           const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
           const focusKey = `${cropWindow.windowId}:${cropWindow.offsetX}:${cropWindow.offsetY}`;
@@ -313,6 +315,9 @@ export function useRemoteWindowCompositeCanvas({
     return () => {
       redrawDecodedFrame.current = null;
       cancelled = true;
+      focusRenderer?.dispose();
+      focusRenderer = null;
+      cachedCanvas = null;
       unsubscribe();
     };
   }, [focusDisplayCanvasRef, onProjectionError, preserveSourceResolution, receiverMediaStream, subscribeDecodedFrame, videoElementRef, workspaceAtlasPreviews]);

@@ -18,16 +18,52 @@ export function useSoloRailPreviewMirror(options: {
   useEffect(() => {
     if (!canvasMap || !targetRef || !receiverMediaStream || isAtlas) return;
     let lastDrawAt = 0;
+    const sizeCache = new WeakMap<HTMLCanvasElement, { width: number; height: number }>();
+    let observedCanvas: HTMLCanvasElement | null = null;
+    const cacheNodeSize = (node: HTMLCanvasElement, rect?: { width: number; height: number }) => {
+      const width = rect && rect.width > 0 ? rect.width : node.clientWidth;
+      const height = rect && rect.height > 0 ? rect.height : node.clientHeight;
+      if (width > 0 && height > 0) {
+        sizeCache.set(node, { width, height });
+      }
+    };
+    const observer = typeof ResizeObserver === 'function'
+      ? new ResizeObserver((entries) => {
+          for (const entry of entries) {
+            cacheNodeSize(entry.target as HTMLCanvasElement, entry.contentRect);
+          }
+        })
+      : null;
+    const ensureObserved = (node: HTMLCanvasElement) => {
+      if (observedCanvas === node) return;
+      if (observedCanvas && observer) observer.unobserve(observedCanvas);
+      observedCanvas = node;
+      cacheNodeSize(node);
+      observer?.observe(node);
+    };
+    const initialCanvas = canvasMap.get(targetRef);
+    if (initialCanvas) ensureObserved(initialCanvas);
     const unsubscribe = subscribeDecodedFrame(({ video, lane }) => {
       if (lane !== 'focus') return;
       if (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) return;
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       if (lastDrawAt > 0 && now - lastDrawAt < 200) return;
       const canvas = canvasMap.get(targetRef);
-      if (!canvas || canvas.clientWidth <= 0 || canvas.clientHeight <= 0) return;
+      if (!canvas) return;
+      ensureObserved(canvas);
+      let cachedSize = sizeCache.get(canvas);
+      if (!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0) {
+        const width = canvas.clientWidth;
+        const height = canvas.clientHeight;
+        if (width > 0 && height > 0) {
+          cachedSize = { width, height };
+          sizeCache.set(canvas, cachedSize);
+        }
+      }
+      if (!cachedSize || cachedSize.width <= 0 || cachedSize.height <= 0) return;
       const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
-      const targetW = Math.max(1, Math.round(canvas.clientWidth * dpr));
-      const targetH = Math.max(1, Math.round(canvas.clientHeight * dpr));
+      const targetW = Math.max(1, Math.round(cachedSize.width * dpr));
+      const targetH = Math.max(1, Math.round(cachedSize.height * dpr));
       if (canvas.width !== targetW) canvas.width = targetW;
       if (canvas.height !== targetH) canvas.height = targetH;
       const ctx = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
@@ -36,6 +72,7 @@ export function useSoloRailPreviewMirror(options: {
       lastDrawAt = now;
     });
     return () => {
+      observer?.disconnect();
       unsubscribe();
     };
   }, [canvasMap, isAtlas, receiverMediaStream, subscribeDecodedFrame, targetRef]);
