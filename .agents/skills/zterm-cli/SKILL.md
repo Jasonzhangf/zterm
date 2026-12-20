@@ -50,19 +50,33 @@ description: 使用本地已登录的 zterm CLI 非交互式执行远端命令�
   zterm slot push <slot> | --all
   ```
 
-## 2. 非交互式执行命令（`zterm exec`，推荐给 Agent）
+## 2. Agent 友好有状态远端 Shell（`zterm shell` / `zterm exec`）
 
-不需要本地 `tmux`，直接获取干净输出和退出码（默认超时 `30000` ms，超时退出码 `124`）：
+每个 `--session <name>` 在远端宿主机上对应彼此隔离的独立 shell 会话（未指定且远端无会话时自动建 `main`；指定新会话名时自动创建）。一旦通过 `init --cwd` 或 `cd` 切好目录，在 TTL 到期前（默认 30m，`--ttl 0` 常驻），**后续命令无需重复传路径**，环境变量与工作目录持续生效，用起来与本地 shell 一致：
 
 ```sh
-# 按槽位执行
+# 1. 初始化/复用隔离会话并设置持久 CWD（支持 --json 供 Agent 解析）
+zterm shell init --device coder2 --session agent-a --cwd /opt/app --ttl 2h --json
+
+# 2. 查看当前机器已开启的隔离 shell 列表
+zterm shell list --device coder2 --json
+
+# 3. 持续执行（自动保持在 /opt/app，无需每次 cd）
+zterm shell exec --device coder2 --session agent-a --json -- "git status && pnpm test"
+
+# 4. 切换该会话的持久工作目录 / 查看当前目录 / 用完关闭
+zterm shell cd --device coder2 --session agent-a /var/log --json
+zterm shell pwd --device coder2 --session agent-a --json
+zterm shell close --device coder2 agent-a
+```
+
+也可直接使用增强版 `zterm exec`（同样支持自动建会话、`--cwd`、`--ttl`、`--json`、默认 30000ms 超时退出码 124）：
+
+```sh
+# 按槽位或设备名执行（--cwd 会持久化到该会话，--timeout 支持 ms / 60s / 2m）
 zterm exec 2 -- uname -a
+zterm exec --device coder2 --session agent-a --cwd /opt/app --timeout 2m --json -- "pnpm build"
 
-# 按设备名直连（无需预先绑定槽位），并指定目标 session 与超时
-zterm exec --device coder2 --session main --timeout 15s -- "ls -la /tmp"
-
-# 长耗时命令（构建、包安装、下载、跨区探测等预计 >30s）务必显式加大 --timeout（默认 30000ms，支持 ms 或 60s / 2m）
-zterm exec 3 --timeout 2m -- "apt-get update && systemctl restart xray"
 
 # Windows PowerShell 设备自动适配 PowerShell 退出码包裹
 zterm exec --device jason-hw-desktop -- "Get-Service ZTermDaemon"

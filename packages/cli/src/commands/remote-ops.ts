@@ -1,3 +1,4 @@
+import { Writable } from 'node:stream';
 import type { AuthenticatedAccount } from '../account-client.js';
 import { readStoredCliAuth } from './auth.js';
 import {
@@ -29,14 +30,16 @@ import {
 } from './cli-context.js';
 
 export const EXEC_HELP = `用法：
-  zterm exec <slot> [--session <name>] [--timeout <ms|60s|2m>] [--] <command...>
-  zterm exec --device <nameOrId> [--session <name>] [--timeout <ms|60s|2m>] [--] <command...>
+  zterm exec <slot> [--session <name>] [--cwd <path>] [--ttl <30m|2h|0>] [--timeout <ms|60s|2m>] [--json] [--] <command...>
+  zterm exec --device <nameOrId> [--session <name>] [--cwd <path>] [--ttl <30m|2h|0>] [--timeout <ms|60s|2m>] [--json] [--] <command...>
 
-非交互式在远端会话执行命令，输出 stdout 并返回命令真实退出码（默认超时 30000ms，返回 124 并发送中断信号）。
+非交互式在远端会话执行命令，输出 stdout 并返回命令真实退出码（默认超时 30000ms，返回 124 并发送中断信号）：
+  - 指定 --session <name> 且远端不存在时自动创建隔离会话（默认 30m 闲置回收）。
+  - 指定 --cwd <path> 会切换该会话的工作目录，后续同会话命令持续生效，无需重复传 --cwd。
 `;
 
 export const SESSION_HELP = `用法：
-  zterm session list <slot|--device <nameOrId>>
+  zterm session list <slot|--device <nameOrId>> [--json]
   zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>] [--ttl <30m|2h|0>]
   zterm session ttl <slot|--device <nameOrId>> <sessionName> [<30m|2h|0|touch>]
   zterm session prune <slot|--device <nameOrId>> [--keep <name>]
@@ -292,9 +295,17 @@ export async function runSession(args: string[], context: MainContext): Promise<
   let cwd: string | undefined;
   let ttlMs: number | undefined;
   let keepSession = 'main';
+  let jsonOutput = false;
   if (action === 'list') {
-    if (parsedTarget.rest.length !== 0) {
-      return usage(context.stderr, 'zterm session list <slot|--device <nameOrId>>');
+    const rest = parsedTarget.rest.filter((a) => {
+      if (a === '--json') {
+        jsonOutput = true;
+        return false;
+      }
+      return true;
+    });
+    if (rest.length !== 0) {
+      return usage(context.stderr, 'zterm session list <slot|--device <nameOrId>> [--json]');
     }
   } else if (action === 'prune') {
     const keepOpt = optionValue(parsedTarget.rest, '--keep');
@@ -421,6 +432,24 @@ export async function runSession(args: string[], context: MainContext): Promise<
       writeLine(context.stdout, `已删除 session：${sessionName}`);
     }
     const catalog = sessionChoices(sessionCatalog(result));
+    if (action === 'list' && jsonOutput) {
+      writeLine(
+        context.stdout,
+        JSON.stringify(
+          {
+            ok: true,
+            device: resolved.server.displayName,
+            deviceId: resolved.server.deviceId,
+            sessions: catalog.length > 0
+              ? catalog.map((s) => ({ name: s.name, backend: s.backend, stableId: s.stableId }))
+              : result.sessions.map((name) => ({ name })),
+          },
+          null,
+          2,
+        ),
+      );
+      return 0;
+    }
     if (catalog.length === 0) {
       if (result.sessions.length === 0) {
         writeLine(context.stdout, '（无活跃 session）');
@@ -442,6 +471,15 @@ export async function runSession(args: string[], context: MainContext): Promise<
   }
 }
 
+function wrapCommandWithCwd(command: string, cwd: string, shell: ReturnType<typeof detectExecShell>): string {
+  if (shell === 'powershell') {
+    const escaped = cwd.replace(/'/g, "''");
+    return `Set-Location -LiteralPath '${escaped}'; if ($?) { ${command} }`;
+  }
+  const escaped = cwd.replace(/'/g, `'\\''`);
+  return `cd '${escaped}' && ${command}`;
+}
+
 export async function runExec(args: string[], context: MainContext): Promise<number> {
   if (args.length === 0 || hasHelp(args)) {
     write(context.stdout, EXEC_HELP);
@@ -451,7 +489,10 @@ export async function runExec(args: string[], context: MainContext): Promise<num
   let slot: number | undefined;
   let device: string | undefined;
   let sessionQuery: string | undefined;
+  let cwd: string | undefined;
+  let ttlMs: number | undefined;
   let timeoutMs: number | undefined;
+  let jsonOutput = false;
   const commandParts: string[] = [];
 
   let i = 0;
@@ -460,6 +501,11 @@ export async function runExec(args: string[], context: MainContext): Promise<num
     if (arg === '--') {
       commandParts.push(...args.slice(i + 1));
       break;
+    }
+    if (arg === '--json') {
+      jsonOutput = true;
+      i += 1;
+      continue;
     }
     if (arg === '--device') {
       const next = args[i + 1];
@@ -472,6 +518,25 @@ export async function runExec(args: string[], context: MainContext): Promise<num
       const next = args[i + 1];
       if (!next) return usage(context.stderr, 'zterm exec ... --session <name> ...');
       sessionQuery = next;
+      i += 2;
+      continue;
+    }
+    if (arg === '--cwd') {
+      const next = args[i + 1];
+      if (!next) return usage(context.stderr, 'zterm exec ... --cwd <path> ...');
+      cwd = next;
+      i += 2;
+      continue;
+    }
+    if (arg === '--ttl') {
+      const next = args[i + 1];
+      if (!next) return usage(context.stderr, 'zterm exec ... --ttl <30m|2h|0> ...');
+      try {
+        ttlMs = parseTtlDurationMs(next);
+      } catch (err) {
+        writeLine(context.stderr, err instanceof Error ? err.message : String(err));
+        return 2;
+      }
       i += 2;
       continue;
     }
@@ -522,6 +587,7 @@ export async function runExec(args: string[], context: MainContext): Promise<num
   );
 
   let selectedSession: CliSlotBinding['session'];
+  let createdFreshWithCwd = false;
   if (sessionQuery !== undefined || resolved.boundBinding === undefined) {
     let sessions: SlotSessionTarget[];
     try {
@@ -534,8 +600,16 @@ export async function runExec(args: string[], context: MainContext): Promise<num
     }
     if (sessions.length === 0 && sessionQuery === undefined) {
       try {
-        const created = await connection.createSession({ sessionName: 'main' }, context.signal);
+        const created = await connection.createSession(
+          {
+            sessionName: 'main',
+            ...(cwd ? { cwd } : {}),
+            ...(ttlMs !== undefined ? { ttlMs } : {}),
+          },
+          context.signal,
+        );
         sessions = sessionChoices(sessionCatalog(created));
+        createdFreshWithCwd = Boolean(cwd);
       } catch (error) {
         try {
           await connection.close('exec-create-main-failed');
@@ -543,15 +617,28 @@ export async function runExec(args: string[], context: MainContext): Promise<num
         throw error;
       }
     }
-    if (sessions.length === 0) {
-      try {
-        await connection.close('exec-no-sessions');
-      } catch {}
-      writeLine(context.stderr, '目标机器没有可用 session，请先用 zterm session create 创建。');
-      return 1;
-    }
     if (sessionQuery !== undefined) {
-      const matched = matchSessionChoice(sessions, sessionQuery);
+      let matched = matchSessionChoice(sessions, sessionQuery);
+      if (matched.kind === 'error') {
+        try {
+          const created = await connection.createSession(
+            {
+              sessionName: sessionQuery,
+              ...(cwd ? { cwd } : {}),
+              ...(ttlMs !== undefined ? { ttlMs } : {}),
+            },
+            context.signal,
+          );
+          sessions = sessionChoices(sessionCatalog(created));
+          matched = matchSessionChoice(sessions, sessionQuery);
+          createdFreshWithCwd = Boolean(cwd);
+        } catch (error) {
+          try {
+            await connection.close('exec-create-session-failed');
+          } catch {}
+          throw error;
+        }
+      }
       if (matched.kind === 'error') {
         try {
           await connection.close('exec-session-not-found');
@@ -560,6 +647,12 @@ export async function runExec(args: string[], context: MainContext): Promise<num
         return 1;
       }
       selectedSession = matched.session;
+    } else if (sessions.length === 0) {
+      try {
+        await connection.close('exec-no-sessions');
+      } catch {}
+      writeLine(context.stderr, '目标机器没有可用 session，请先用 zterm session create 创建。');
+      return 1;
     } else if (sessions.length === 1) {
       selectedSession = sessions[0]!;
     } else {
@@ -581,6 +674,15 @@ export async function runExec(args: string[], context: MainContext): Promise<num
     selectedSession = resolved.boundBinding.session;
   }
 
+  if (!createdFreshWithCwd && ttlMs !== undefined && typeof connection.updateSessionTtl === 'function') {
+    await connection.updateSessionTtl({ sessionName: selectedSession.name, ttlMs }, context.signal).catch(() => undefined);
+  }
+
+  const shellKind = detectExecShell(resolved.server.displayName, resolved.server.platform);
+  const effectiveCommand = cwd && !createdFreshWithCwd
+    ? wrapCommandWithCwd(command, cwd, shellKind)
+    : command;
+
   const execBinding: CliSlotBinding = {
     account: {
       relayBaseUrl: resolved.account.relayBaseUrl,
@@ -595,16 +697,59 @@ export async function runExec(args: string[], context: MainContext): Promise<num
     widthMode: 'mirror-fixed',
   };
 
+  let capturedStdout = '';
+  let capturedStderr = '';
+  const stdoutTarget = jsonOutput
+    ? new Writable({
+        write(chunk, _enc, cb) {
+          capturedStdout += String(chunk);
+          cb();
+        },
+      })
+    : context.stdout;
+  const stderrTarget = jsonOutput
+    ? new Writable({
+        write(chunk, _enc, cb) {
+          capturedStderr += String(chunk);
+          cb();
+        },
+      })
+    : context.stderr;
+
   const result = await context.runExec({
     binding: execBinding,
     connection,
-    command,
-    shell: detectExecShell(resolved.server.displayName, resolved.server.platform),
+    command: effectiveCommand,
+    shell: shellKind,
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    stdout: context.stdout,
-    stderr: context.stderr,
+    stdout: stdoutTarget,
+    stderr: stderrTarget,
     signal: context.signal,
   });
+
+  if (jsonOutput) {
+    writeLine(
+      context.stdout,
+      JSON.stringify(
+        {
+          ok: result.exitCode === 0,
+          device: resolved.server.displayName,
+          deviceId: resolved.server.deviceId,
+          session: selectedSession.name,
+          ...(cwd ? { cwd } : {}),
+          exitCode: result.exitCode,
+          timedOut: result.exitCode === 124,
+          stdout: capturedStdout,
+          ...(capturedStderr ? { stderr: capturedStderr } : {}),
+          ...(result.message ? { message: result.message } : {}),
+        },
+        null,
+        2,
+      ),
+    );
+    return result.exitCode;
+  }
+
   if (result.message) {
     writeLine(context.stderr, result.message);
   }
