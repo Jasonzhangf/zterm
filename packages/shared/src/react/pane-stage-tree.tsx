@@ -212,7 +212,7 @@ function projectQuad<TTabId extends string>(
 
 export function PaneTreeStage<TTabId extends string>({
   tree,
-  quadLayout,
+  quadLayout: rawQuadLayout,
   profile,
   slots,
   zoomedPaneId,
@@ -264,6 +264,7 @@ export function PaneTreeStage<TTabId extends string>({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  const quadLayout = rawQuadLayout && slots.length >= 2 ? rawQuadLayout : undefined;
   const divider = PANE_TREE_LAYOUT.dividerPx;
   const minima = new Map<string, Size>();
   const min = tree && !quadLayout ? measureTree(tree, divider, minima) : size;
@@ -272,6 +273,7 @@ export function PaneTreeStage<TTabId extends string>({
   const splits: SplitRect[] = [];
   const previewRail = quadLayout ? projectQuad(quadLayout, slots, canvas, panes, Boolean(onPreviewRailAdd)) : null;
   if (!quadLayout && tree) projectTree(tree, { left: 0, top: 0, ...canvas }, divider, minima, preview, panes, splits);
+  if (!quadLayout && !tree && slots.length === 1) panes.set(slots[0]!.id, { left: 0, top: 0, ...canvas });
   const slotIds = new Set(slots.map(slot => slot.id));
   for (const id of panes.keys()) if (!slotIds.has(id)) throw new Error(`PaneStage: missing slot for pane ${id}`);
   const zoom = zoomedPaneId && panes.has(zoomedPaneId) ? zoomedPaneId : null;

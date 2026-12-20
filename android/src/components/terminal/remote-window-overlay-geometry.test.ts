@@ -65,4 +65,30 @@ describe('resolveSettledDisplaySourceSize', () => {
     });
     expect(size).toEqual({ width: 960, height: 1200 });
   });
+
+  it('prefers cropRectTopLeftPx via resolveRemoteWindowSourceRect when sourcePixel dimensions are absent', () => {
+    const target = makeTarget();
+    target.videoTarget.cropRectTopLeftPx = { x: 0, y: 20, width: 800, height: 560 };
+    const size = resolveSettledDisplaySourceSize({
+      target,
+      receiverFrameSize: null,
+      focusedWindowSlot: null,
+      hasCompositeExpectation: false,
+      hasDecodedFrame: false,
+      lastCommittedSize: null,
+    });
+    expect(size).toEqual({ width: 800, height: 560 });
+  });
+
+  it('honors authoritative initial receiverFrameSize before first decoded frame when nothing is committed yet', () => {
+    const size = resolveSettledDisplaySourceSize({
+      target: makeTarget(),
+      receiverFrameSize: { width: 640, height: 360 },
+      focusedWindowSlot: null,
+      hasCompositeExpectation: false,
+      hasDecodedFrame: false,
+      lastCommittedSize: null,
+    });
+    expect(size).toEqual({ width: 640, height: 360 });
+  });
 });

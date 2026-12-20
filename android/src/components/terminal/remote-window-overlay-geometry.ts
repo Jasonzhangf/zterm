@@ -3,6 +3,7 @@ import {
   createStorageSchemaTable,
   isDesktopDisplayTarget,
   resolveAspectRect,
+  resolveRemoteWindowSourceRect,
   type EnabledViewportZoomPanOp,
   type RemoteWindowVerticalAlign,
 } from '@zterm/shared';
@@ -599,7 +600,7 @@ export const REMOTE_WINDOW_GEOMETRY_LATCH_RULES: readonly RemoteWindowGeometryLa
   { hasCompositeExpectation: true, hasFocusedSlot: false, hasDecodedFrame: undefined, hasLastCommitted: true, source: 'hold-last' },
   { hasCompositeExpectation: true, hasFocusedSlot: false, hasDecodedFrame: undefined, hasLastCommitted: false, source: 'target-bounds' },
   { hasCompositeExpectation: false, hasFocusedSlot: undefined, hasDecodedFrame: false, hasLastCommitted: true, source: 'hold-last' },
-  { hasCompositeExpectation: false, hasFocusedSlot: undefined, hasDecodedFrame: false, hasLastCommitted: false, source: 'target-bounds' },
+  { hasCompositeExpectation: false, hasFocusedSlot: undefined, hasDecodedFrame: false, hasLastCommitted: false, source: 'receiver-frame' },
   { hasCompositeExpectation: false, hasFocusedSlot: undefined, hasDecodedFrame: true, hasLastCommitted: undefined, source: 'receiver-frame' },
 ]);
 
@@ -635,9 +636,9 @@ export function resolveSettledDisplaySourceSize(params: {
     ) {
       return { width: target.sourcePixelWidth, height: target.sourcePixelHeight };
     }
-    const bounds = target.videoTarget.windowBoundsTopLeftPx;
-    if (bounds && bounds.width > 0 && bounds.height > 0) {
-      return { width: bounds.width, height: bounds.height };
+    const rect = resolveRemoteWindowSourceRect(target);
+    if (rect && rect.width > 0 && rect.height > 0) {
+      return { width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height)) };
     }
     return null;
   };

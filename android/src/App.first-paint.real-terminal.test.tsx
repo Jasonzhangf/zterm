@@ -435,14 +435,14 @@ describe('App first paint regression with real TerminalPage/TerminalView', () =>
     fireEvent.click(await screen.findByRole('button', { name: '＋ 新建标签' }));
     fireEvent.click(screen.getByRole('button', { name: '左大右三' }));
     fireEvent.click(screen.getByRole('button', { name: '应用' }));
-    expect(screen.getAllByRole('button', { name: '添加内容' })).toHaveLength(4);
+    expect(screen.getAllByRole('button', { name: '添加内容' })).toHaveLength(1);
     const saved = localStorage.getItem('zterm:workspace-book');
     await waitFor(() => expect(history.state?.ztermWorkspaceEditor).toBe(true));
     act(() => history.back());
     expect(await screen.findByTestId('workspace-home')).toBeTruthy();
     expect(localStorage.getItem('zterm:workspace-book')).toBe(saved);
     fireEvent.click(screen.getByRole('button', { name: '恢复上次布局' }));
-    expect(screen.getAllByRole('button', { name: '添加内容' })).toHaveLength(4);
+    expect(screen.getAllByRole('button', { name: '添加内容' })).toHaveLength(1);
   });
 
   it('cold start drops current-process tab keys without opening a session WebSocket while page focus is stale', async () => {
