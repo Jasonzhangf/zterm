@@ -376,6 +376,38 @@ export function RemoteWindowBottomDocks({
   }, [remoteTextInputBlurNonce, setInputDockExpanded]);
   const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
   const [pcKeyboardView, setPcKeyboardView] = useState<PcKeyboardView>('main');
+  const [pcKeyboardFloatingPref, setPcKeyboardFloatingPref] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem('zterm:pc-keyboard-floating:v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [pcKeyboardFloatingPos, setPcKeyboardFloatingPos] = useState<{ left: number; top: number } | undefined>(undefined);
+  const [pcViewportSize, setPcViewportSize] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1024,
+    height: typeof window !== 'undefined' ? window.innerHeight : 768,
+  }));
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const syncViewport = () => setPcViewportSize({ width: window.innerWidth, height: window.innerHeight });
+    syncViewport();
+    window.addEventListener('resize', syncViewport);
+    return () => window.removeEventListener('resize', syncViewport);
+  }, []);
+  const pcKeyboardWideScreen = pcViewportSize.width >= 700;
+  const pcKeyboardFloating = pcKeyboardWideScreen && pcKeyboardFloatingPref;
+  const togglePcKeyboardFloating = useCallback(() => {
+    setPcKeyboardFloatingPref((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('zterm:pc-keyboard-floating:v1', next ? '1' : '0');
+      } catch {
+        // ignore storage failures
+      }
+      return next;
+    });
+  }, []);
   const [pcComboMode, setPcComboMode] = useState(false);
   const [pcMods, setPcMods] = useState<{ ctrl: boolean; shift: boolean; alt: boolean; meta: boolean }>({
     ctrl: false,
@@ -717,6 +749,7 @@ export function RemoteWindowBottomDocks({
         landscapeFloating,
         baseOcclusionPx: baseOcclusion,
         pcKeyboardOpen,
+        pcKeyboardFloating,
         pcMeasuredHeightPx: pcH,
       });
       onBottomOcclusionChange?.(plan.occlusionPx);
@@ -727,7 +760,7 @@ export function RemoteWindowBottomDocks({
     if (quickBarDockRef.current) observer.observe(quickBarDockRef.current);
     if (pcKeyboardPanelRef.current) observer.observe(pcKeyboardPanelRef.current);
     return () => observer.disconnect();
-  }, [landscapeFloating, onBottomOcclusionChange, pcKeyboardOpen, pcKeyboardView, quickBarDockRef, showQuickBar, openCorner, inputDockExpanded, measuredInputDockHeightPx]);
+  }, [landscapeFloating, onBottomOcclusionChange, pcKeyboardFloating, pcKeyboardOpen, pcKeyboardView, quickBarDockRef, showQuickBar, openCorner, inputDockExpanded, measuredInputDockHeightPx]);
 
   const layout = resolveRemoteWindowBottomDockLayout({
     imeOpen,
@@ -1926,6 +1959,13 @@ export function RemoteWindowBottomDocks({
             onClose={() => applyPcKeyboardTransition('close-pc-keyboard')}
             swipeRef={pcSwipeRef}
             swipeConsumedAtRef={pcSwipeConsumedAtRef}
+            wideScreen={pcKeyboardWideScreen}
+            floating={pcKeyboardFloating}
+            onToggleFloating={togglePcKeyboardFloating}
+            floatingPosition={pcKeyboardFloatingPos}
+            onFloatingPositionChange={setPcKeyboardFloatingPos}
+            viewportWidth={pcViewportSize.width}
+            viewportHeight={pcViewportSize.height}
           />
         );
       })() : null}

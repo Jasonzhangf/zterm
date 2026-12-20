@@ -294,7 +294,7 @@ describe('landscape floating docks through the public components', () => {
       streamId: 'stream-1', targetId: 'app-window:101', event: expect.objectContaining({ kind: 'key', key: 'q', phase: 'down' }),
     }));
     expect(props.sendInput).toHaveBeenNthCalledWith(2, 'session-1', expect.objectContaining({ event: expect.objectContaining({ key: 'q', phase: 'up' }) }));
-    expect(vi.mocked(props.onBottomOcclusionChange!).mock.calls.every(([height]) => height === 0)).toBe(true);
+    expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(350);
     expect(keyboard.style.right).toBe('0px');
     pointer(screen.getByRole('button', { name: 'video surface' }), 'pointerdown', 900, 40);
     expect(videoTouch).toHaveBeenCalledTimes(1);
@@ -303,6 +303,37 @@ describe('landscape floating docks through the public components', () => {
     fireEvent.click(within(keyboard).getByTestId('remote-window-pc-keyboard-to-input'));
     expect(screen.queryByTestId('remote-window-pc-keyboard-panel')).toBeNull();
     expect(screen.getByTestId('remote-window-input-fav-dock')).toBeTruthy();
+  });
+
+  it('shows IME key-press highlight and floating preview bubble and supports floating mode on wide screens', () => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(900);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(800);
+    const props = floatingProps();
+    render(<RemoteWindowBottomDocks {...props} />);
+    fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
+    fireEvent.click(within(screen.getByTestId('remote-window-input-fav-dock')).getByRole('button', { name: '电脑键盘' }));
+    const keyboard = screen.getByTestId('remote-window-pc-keyboard-panel');
+    const qKey = within(keyboard).getByRole('button', { name: 'Q' });
+    pointer(qKey, 'pointerdown', 100, 100);
+    expect(qKey.getAttribute('data-pressed')).toBe('true');
+    expect(within(qKey).getByTestId('remote-window-pc-key-preview').textContent).toBe('Q');
+    pointer(qKey, 'pointerup', 100, 100);
+
+    const floatToggle = within(keyboard).getByTestId('remote-window-pc-keyboard-float-toggle');
+    fireEvent.click(floatToggle);
+    expect(keyboard.getAttribute('data-pc-keyboard-floating')).toBe('true');
+    expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(0);
+
+    const dragHandle = within(keyboard).getByTestId('remote-window-pc-keyboard-drag-handle');
+    const initialLeft = keyboard.style.left;
+    pointer(dragHandle, 'pointerdown', 200, 200);
+    pointer(dragHandle, 'pointermove', 260, 150);
+    pointer(dragHandle, 'pointerup', 260, 150);
+    expect(keyboard.style.left).not.toBe(initialLeft);
+
+    fireEvent.click(floatToggle);
+    expect(keyboard.getAttribute('data-pc-keyboard-floating')).toBeNull();
+    expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(350);
   });
 
   it('clamps each panel, ends cancelled drags and restores dock layout on portrait rotation', () => {
@@ -325,7 +356,7 @@ describe('landscape floating docks through the public components', () => {
     expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(350);
     rerender(<RemoteWindowBottomDocks {...props} />);
     expect(screen.getByRole('button', { name: '关闭电脑键盘' })).toBeTruthy();
-    expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(0);
+    expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(350);
   });
 
   it('keeps text entry available without dragging the native IME', () => {
@@ -366,7 +397,7 @@ describe('landscape floating docks through the public components', () => {
     expect(keyboard.style.bottom).toBe('0px');
     expect(screen.getByRole('button', { name: '关闭电脑键盘' })).toBeTruthy();
     expect(within(keyboard).getByRole('button', { name: 'Q' })).toBeTruthy();
-    expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(0);
+    expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(350);
     visual.width = 600;
     visual.offsetLeft = 10;
     act(() => { visual.dispatchEvent(new Event('resize')); });

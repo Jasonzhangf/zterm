@@ -254,6 +254,25 @@ describe('useRemoteWindowViewport geometry owner', () => {
     expect(result.current.fullscreenViewport.panY).toBe(0);
   });
 
+  it('lifts panY for docked bottom occlusion in landscapeFullscreen even when baseRect.top is zero', async () => {
+    vi.stubGlobal('innerWidth', 900);
+    vi.stubGlobal('innerHeight', 800);
+    const surface = document.createElement('div');
+    surface.getBoundingClientRect = () => new DOMRect(0, 0, 900, 800);
+    const options = {
+      state: lockedState(true), receiverFrameSize: { width: 900, height: 800 },
+      focusedWindowSlotRef: { current: null }, videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null }, bottomChromeInsetPx: 0, bottomInsetPx: 0, onResetGestures: vi.fn(),
+    };
+    const { result, rerender } = renderHook((height: number) =>
+      useRemoteWindowViewport({ ...options, extraBottomDockHeightPx: height }), { initialProps: 0 });
+    await waitFor(() => expect(result.current.landscapeFullscreen).toBe(true));
+    rerender(320);
+    expect(result.current.fullscreenViewport.panY).toBe(-320);
+    rerender(0);
+    expect(result.current.fullscreenViewport.panY).toBe(0);
+  });
+
   it('measures the surface and owns deterministic double-tap/reset state', async () => {
     const surface = document.createElement('div');
     surface.getBoundingClientRect = vi.fn(() => ({

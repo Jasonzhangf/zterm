@@ -465,10 +465,12 @@ export function useRemoteWindowViewport({
     const keyboardLiftPx = safeBottomInsetPx > safeChromeInsetPx
       ? Math.max(0, safeBottomInsetPx - safeChromeInsetPx)
       : 0;
-    // A corner card overlays the stable video surface. Only pan by actual overlap.
-    const safeQuickBarHeightPx = !landscapeFullscreen
-      ? Math.max(0, keyboardLiftPx > 0 ? Math.round(quickBarHeightPx) : 0, Math.round(extraBottomDockHeightPx))
-      : 0;
+    // A corner card or docked keyboard overlays the stable video surface. Only pan by actual overlap.
+    const safeQuickBarHeightPx = Math.max(
+      0,
+      !landscapeFullscreen && keyboardLiftPx > 0 ? Math.round(quickBarHeightPx) : 0,
+      Math.round(extraBottomDockHeightPx),
+    );
     const totalLiftPx = keyboardLiftPx + safeQuickBarHeightPx;
     if (totalLiftPx <= 0) {
       const prevAutoPan = lastAutoImePanRef.current;
@@ -519,7 +521,7 @@ export function useRemoteWindowViewport({
     const baseRect = resolveAspectRect(effectiveSurfaceSize, displaySourceSize, fullscreenDisplayMode, verticalAlign);
     const visibleBottomPx = effectiveSurfaceSize.height - totalLiftPx;
     const overlapPx = Math.max(0, Math.round(baseRect.top + baseRect.height - visibleBottomPx));
-    const effectiveLiftAllowancePx = keyboardLiftPx > 0 ? totalLiftPx : Math.min(totalLiftPx, Math.max(0, baseRect.top));
+    const effectiveLiftAllowancePx = totalLiftPx;
     const requestedPanY = overlapPx > 0 ? -Math.min(overlapPx, effectiveLiftAllowancePx) : 0;
     const current = fullscreenViewportRef.current;
     const lastAutoPan = lastAutoImePanRef.current;
