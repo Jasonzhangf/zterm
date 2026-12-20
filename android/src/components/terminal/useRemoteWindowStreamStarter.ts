@@ -7,6 +7,7 @@ import {
   resolveGameModePolicy,
 } from '@zterm/shared';
 import { acceptWorkspaceStreamFocus, type RemoteWindowDualStreamState } from '../../lib/remote-window-dual-stream-runtime';
+import { markForegroundResumeWebRtcStart } from '../../lib/foreground-resume-telemetry';
 import { useCallback, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { RemoteWindowQualityPreset } from '@zterm/shared';
 import type {
@@ -518,6 +519,7 @@ export function useRemoteWindowStreamStarter({
     // daemon 看到 composite target 会同步开 overview capture。overviewMediaStream 用于
     // 缩略图 drawImage + 切换瞬间主画面低清占位（同连接双流不进 canvas 预览流饿死 focus 路径）。
     // Keep the previous receiver and its frame validator together until the handoff settles.
+    markForegroundResumeWebRtcStart('stream-start');
     void startStream(targetSessionId, effectiveTarget, focusStreamId, {
       videoProfile,
       purpose: 'focus',

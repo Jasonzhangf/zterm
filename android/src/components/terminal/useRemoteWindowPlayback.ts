@@ -6,6 +6,11 @@ import type {
   RemoteWindowPlaybackBinding,
 } from '../../lib/remote-window-receiver-runtime';
 import { subscribeNativeForegroundResume, subscribeNativeNetworkChange } from '../../lib/native-lifecycle-channel';
+import {
+  markForegroundResumeFirstFrame,
+  markForegroundResumeMediaState,
+  markForegroundResumeWebRtcStart,
+} from '../../lib/foreground-resume-telemetry';
 
 export interface RemoteWindowVideoDebugSnapshot {
   attached: boolean;
@@ -67,14 +72,14 @@ export interface UseRemoteWindowPlaybackOptions {
 
 // @table:decisions object=ForegroundMediaHealth module=remote_window_playback
 const FOREGROUND_MEDIA_HEALTH_ROWS = Object.freeze([
-  { state: 'observing', fact: 'peer-disconnected', op: 'dead-peer', probe: 1, restart: 4, rearm: false },
-  { state: 'observing', fact: 'peer-unresponsive', op: 'unresponsive', probe: 2, restart: 6, rearm: false },
-  { state: 'observing', fact: 'resumed-muted-without-progress', op: 'resumed-muted', probe: 1, restart: 4, rearm: true },
+  { state: 'observing', fact: 'peer-disconnected', op: 'dead-peer', probe: 1, restart: 1, rearm: false },
+  { state: 'observing', fact: 'peer-unresponsive', op: 'unresponsive', probe: 1, restart: 3, rearm: false },
+  { state: 'observing', fact: 'resumed-muted-without-progress', op: 'resumed-muted', probe: 1, restart: 2, rearm: true },
   { state: 'observing', fact: 'muted-without-progress', op: 'probe', probe: 1, restart: null, rearm: true },
   { state: 'observing', fact: 'unknown-or-quiet', op: 'hold', probe: null, restart: null, rearm: false },
-  { state: 'observing', fact: 'sent-without-receive', op: 'receive', probe: 2, restart: 6, rearm: false },
+  { state: 'observing', fact: 'sent-without-receive', op: 'receive', probe: 1, restart: 3, rearm: false },
   { state: 'observing', fact: 'rtcp-progress', op: 'legacy', probe: 1, restart: 2, rearm: true },
-  { state: 'observing', fact: 'decoded-without-presentation', op: 'present', probe: 2, restart: 6, rearm: true },
+  { state: 'observing', fact: 'decoded-without-presentation', op: 'present', probe: 1, restart: 5, rearm: true },
 ] as const);
 
 function observePlayback(frames: number, resumed: boolean) {
@@ -116,6 +121,8 @@ export function useRemoteWindowPlayback({
   const frameCallbackRef = useRef<{ video: HTMLVideoElement; callbackId: number } | null>(null);
   const overviewFrameCallbackRef = useRef<{ video: HTMLVideoElement; callbackId: number } | null>(null);
   const decodedFrameSubscribersRef = useRef(new Set<(frame: RemoteWindowDecodedFrame) => void>());
+  const sampleMediaHealthRef = useRef<(() => void) | null>(null);
+  const immediateHealthTimerRef = useRef<number | null>(null);
   // Reattaching a retained receiver must not reuse frame IDs already committed to it.
   const decodedFrameIds = useRef({ focus: 0, overview: 0 });
   const playbackEpochRef = useRef(0);
@@ -589,6 +596,13 @@ export function useRemoteWindowPlayback({
             resumeHealth.current = observePlayback(playbackStatsRef.current.framesReceived, true);
           }
           rearmBoundPlayback();
+          if (immediateHealthTimerRef.current !== null) {
+            window.clearTimeout(immediateHealthTimerRef.current);
+          }
+          immediateHealthTimerRef.current = window.setTimeout(() => {
+            immediateHealthTimerRef.current = null;
+            sampleMediaHealthRef.current?.();
+          }, 150);
         }
       }, 0);
     };
@@ -597,6 +611,8 @@ export function useRemoteWindowPlayback({
         wasVisible = false;
         if (resumeRearmTimerRef.current !== null) window.clearTimeout(resumeRearmTimerRef.current);
         resumeRearmTimerRef.current = null;
+        if (immediateHealthTimerRef.current !== null) window.clearTimeout(immediateHealthTimerRef.current);
+        immediateHealthTimerRef.current = null;
         resumeHealth.current = null;
         return;
       }
@@ -632,6 +648,10 @@ export function useRemoteWindowPlayback({
       if (resumeRearmTimerRef.current !== null) {
         window.clearTimeout(resumeRearmTimerRef.current);
         resumeRearmTimerRef.current = null;
+      }
+      if (immediateHealthTimerRef.current !== null) {
+        window.clearTimeout(immediateHealthTimerRef.current);
+        immediateHealthTimerRef.current = null;
       }
       window.clearInterval(pollTimer);
       window.clearTimeout(stopTimer);
@@ -706,7 +726,7 @@ export function useRemoteWindowPlayback({
       onProjectionError?.('remote window video track ended');
     };
     track?.addEventListener?.('ended', onEnded);
-    const timer = window.setInterval(() => {
+    const runHealthSample = () => {
       const video = videoElementRef.current;
       if (video && video.paused && !video.ended && video.srcObject === receiverMediaStream && typeof video.play === 'function') {
         void Promise.resolve(video.play()).catch(() => undefined);
@@ -736,8 +756,9 @@ export function useRemoteWindowPlayback({
       else if (video?.error) onProjectionError?.(`remote window video element failed: ${video.error.message || video.error.code}`);
       else if (next.framesReceived !== health.baselineFrames) {
         // Successful presentation is stronger evidence than asynchronous stats.
+        if (health.resumed) markForegroundResumeFirstFrame();
         resumeHealth.current = observePlayback(next.framesReceived, false);
-      } else if (health.readingActivity && Date.now() - health.readingActivity >= 2500) {
+      } else if (health.readingActivity && Date.now() - health.readingActivity >= 1200) {
         // Retire the observation, not the receiver. Late samples cannot act
         // on the replacement observer, even when the track is unchanged.
         resumeHealth.current = observePlayback(next.framesReceived, health.resumed);
@@ -749,6 +770,15 @@ export function useRemoteWindowPlayback({
           void readActivity().then((sample) => {
             if (resumeHealth.current !== health || playbackBindingRef.current?.stream !== receiverMediaStream
               || playbackStatsRef.current.framesReceived !== health.baselineFrames) return;
+            if (health.resumed) {
+              markForegroundResumeMediaState({
+                pcState: sample?.peerConnectionState,
+                iceState: sample?.iceConnectionState,
+                dcState: sample?.peerChannelClosed ? 'closed' : undefined,
+                trackState: track?.readyState ?? 'none',
+                trackMuted: track?.muted ?? false,
+              });
+            }
             const previous = health.previousActivity;
             const currentSample = sample && sample.streamId === streamId && sample.lane === 'focus'
               && (!receiverPlaybackBinding || sample.mediaEpoch === receiverPlaybackBinding.mediaEpoch)
@@ -834,6 +864,7 @@ export function useRemoteWindowPlayback({
             }
             if (plan.restart !== null && health.stalled >= plan.restart) {
               resumeHealth.current = null;
+              markForegroundResumeWebRtcStart(input);
               onProjectionError?.(
                 action === 'present'
                   ? 'remote window video presentation stalled while decoding'
@@ -864,8 +895,13 @@ export function useRemoteWindowPlayback({
           });
         }
       }
-    }, 1000);
+    };
+    sampleMediaHealthRef.current = runHealthSample;
+    const timer = window.setInterval(runHealthSample, 1000);
     return () => {
+      if (sampleMediaHealthRef.current === runHealthSample) {
+        sampleMediaHealthRef.current = null;
+      }
       track?.removeEventListener?.('ended', onEnded);
       window.clearInterval(timer);
     };

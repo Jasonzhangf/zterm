@@ -17,7 +17,7 @@ pub use macos::{
     get_window_owner_name,
     is_hardware_keycode_vm_process_path, is_pid_hardware_keycode_vm, is_window_already_focused,
     list_visible_app_windows,
-    main_display_bounds, remember_clicked_input_box, resize_app_window, set_window_bounds,
+    main_display_bounds, process_path_for_pid, remember_clicked_input_box, resize_app_window, set_window_bounds,
     set_window_bounds_for_window, set_window_minimized, window_at_point, InputCommand,
     InputExecutor,
 };

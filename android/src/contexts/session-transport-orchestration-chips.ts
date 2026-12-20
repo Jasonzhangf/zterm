@@ -122,6 +122,7 @@ export const TARGET_NETWORK_SIGNAL_SWEEP_CHIPS: CompositeChip<
 export type TargetNetworkProbeAdmissionAction =
   | 'skip-missing-or-service-socket'
   | 'skip-foreground-connecting'
+  | 'retire-stale-foreground-connecting'
   | 'probe-foreground-open'
   | 'execute-target-probe';
 
@@ -129,6 +130,7 @@ export type TargetNetworkProbeAdmissionRow = {
   readonly eligibleClientSocket: boolean;
   readonly foreground: boolean | undefined;
   readonly isConnecting: boolean | undefined;
+  readonly isStaleConnecting?: boolean | undefined;
   readonly isSocketOpen: boolean | undefined;
   readonly action: TargetNetworkProbeAdmissionAction;
 };
@@ -139,6 +141,7 @@ export const TARGET_NETWORK_PROBE_ADMISSION_TABLE: readonly TargetNetworkProbeAd
     eligibleClientSocket: false,
     foreground: undefined,
     isConnecting: undefined,
+    isStaleConnecting: undefined,
     isSocketOpen: undefined,
     action: 'skip-missing-or-service-socket',
   },
@@ -146,6 +149,7 @@ export const TARGET_NETWORK_PROBE_ADMISSION_TABLE: readonly TargetNetworkProbeAd
     eligibleClientSocket: true,
     foreground: false,
     isConnecting: undefined,
+    isStaleConnecting: undefined,
     isSocketOpen: undefined,
     action: 'execute-target-probe',
   },
@@ -153,6 +157,15 @@ export const TARGET_NETWORK_PROBE_ADMISSION_TABLE: readonly TargetNetworkProbeAd
     eligibleClientSocket: true,
     foreground: true,
     isConnecting: true,
+    isStaleConnecting: true,
+    isSocketOpen: undefined,
+    action: 'retire-stale-foreground-connecting',
+  },
+  {
+    eligibleClientSocket: true,
+    foreground: true,
+    isConnecting: true,
+    isStaleConnecting: false,
     isSocketOpen: undefined,
     action: 'skip-foreground-connecting',
   },
@@ -160,6 +173,7 @@ export const TARGET_NETWORK_PROBE_ADMISSION_TABLE: readonly TargetNetworkProbeAd
     eligibleClientSocket: true,
     foreground: true,
     isConnecting: false,
+    isStaleConnecting: undefined,
     isSocketOpen: true,
     action: 'probe-foreground-open',
   },
@@ -167,6 +181,7 @@ export const TARGET_NETWORK_PROBE_ADMISSION_TABLE: readonly TargetNetworkProbeAd
     eligibleClientSocket: true,
     foreground: true,
     isConnecting: false,
+    isStaleConnecting: undefined,
     isSocketOpen: false,
     action: 'execute-target-probe',
   },
@@ -177,6 +192,7 @@ export interface TargetNetworkProbeAdmissionInput {
   readonly isServiceOwned: boolean;
   readonly foreground: boolean;
   readonly hasProbeStandbyPaths?: boolean;
+  readonly isStaleConnecting?: boolean;
   readonly readyState: number;
   readonly connectingStateValue: number;
   readonly openStateValue: number;
@@ -198,6 +214,7 @@ export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: CompositeChip<
         readonly eligibleClientSocket: boolean;
         readonly foreground: boolean;
         readonly isConnecting: boolean;
+        readonly isStaleConnecting: boolean;
         readonly isSocketOpen: boolean;
       }
     >(
@@ -209,6 +226,7 @@ export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: CompositeChip<
         eligibleClientSocket: input.hasSocket && !input.isServiceOwned,
         foreground: input.foreground,
         isConnecting: input.readyState === input.connectingStateValue,
+        isStaleConnecting: Boolean(input.isStaleConnecting),
         isSocketOpen: input.readyState === input.openStateValue,
       }),
     ),
@@ -218,6 +236,7 @@ export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: CompositeChip<
         readonly eligibleClientSocket: boolean;
         readonly foreground: boolean;
         readonly isConnecting: boolean;
+        readonly isStaleConnecting: boolean;
         readonly isSocketOpen: boolean;
       },
       TargetNetworkProbeAdmissionAction
@@ -231,6 +250,7 @@ export const TARGET_NETWORK_PROBE_ADMISSION_CHIPS: CompositeChip<
           eligibleClientSocket: facts.eligibleClientSocket,
           foreground: facts.foreground,
           isConnecting: facts.isConnecting,
+          isStaleConnecting: facts.isStaleConnecting,
           isSocketOpen: facts.isSocketOpen,
         }).action,
     ),

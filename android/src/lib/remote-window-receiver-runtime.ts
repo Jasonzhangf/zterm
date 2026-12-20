@@ -75,6 +75,8 @@ export interface RemoteWindowMediaActivitySample {
   peerProbeReplies?: number;
   peerChannelClosed?: boolean;
   peerDisconnected?: boolean;
+  peerConnectionState?: string | null;
+  iceConnectionState?: string | null;
   requestKeyframe?: () => boolean | void;
   sampledAtMs: number;
 }
@@ -1285,6 +1287,8 @@ export function createRemoteWindowReceiverRuntime(input?: {
         ...(entry.mediaProbeSupported ? { peerProbeReplies: entry.mediaProbeReplies } : {}),
         ...(peerChannelClosed ? { peerChannelClosed: true } : {}),
         ...(peerDisconnected ? { peerDisconnected: true } : {}),
+        peerConnectionState: entry.peerConnection.connectionState ?? null,
+        iceConnectionState: entry.peerConnection.iceConnectionState ?? null,
         requestKeyframe: () => isCurrent(entry)
           && binding === entry.playbackBindings.get('focus')
           && requestMediaActivity(entry, 'keyframe'),

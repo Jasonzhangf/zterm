@@ -204,7 +204,7 @@ export type WebRtcPeerConnectionLifecycleAction =
   | 'fail-immediately'
   | 'ignore';
 
-export const WEBRTC_DISCONNECTED_GRACE_MS = 2_000;
+export const WEBRTC_DISCONNECTED_GRACE_MS = 1_200;
 
 export const WEBRTC_PEER_CONNECTION_STATE_ACTION_TABLE: Readonly<
   Record<string, WebRtcPeerConnectionLifecycleAction>

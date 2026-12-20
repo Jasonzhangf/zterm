@@ -89,9 +89,23 @@ describe('android session/update/overlay chips via l0TableDecide', () => {
         ? { ...row, action: 'execute-target-probe' as const }
         : row,
     );
-    expect(TARGET_NETWORK_PROBE_ADMISSION_CHIPS.run(overriddenProbe, probeInput)).toBe(
-      'execute-target-probe',
-    );
+    expect(
+      TARGET_NETWORK_PROBE_ADMISSION_CHIPS.run(overriddenProbe, probeInput),
+    ).toBe('execute-target-probe');
+    expect(
+      TARGET_NETWORK_PROBE_ADMISSION_CHIPS.run(TARGET_NETWORK_PROBE_ADMISSION_TABLE, {
+        ...probeInput,
+        readyState: 0,
+        isStaleConnecting: true,
+      }),
+    ).toBe('retire-stale-foreground-connecting');
+    expect(
+      TARGET_NETWORK_PROBE_ADMISSION_CHIPS.run(TARGET_NETWORK_PROBE_ADMISSION_TABLE, {
+        ...probeInput,
+        readyState: 0,
+        isStaleConnecting: false,
+      }),
+    ).toBe('skip-foreground-connecting');
 
     expect(
       SESSION_MUX_OPEN_INTENT_CHIPS.run(MUX_CHANNEL_OPEN_INTENT_ADMISSION_TABLE, {

@@ -343,7 +343,7 @@ describe('useRemoteWindowPlayback owner', () => {
         await Promise.resolve();
       });
     }
-    expect(readMediaActivityRef.current).toHaveBeenCalledTimes(burst ? 8 : 7);
+    expect(readMediaActivityRef.current).toHaveBeenCalledTimes(burst || delay ? 5 : 4);
     expect(onProjectionError).toHaveBeenCalledTimes(1);
     expect(onProjectionError).toHaveBeenCalledWith('remote window video receive stopped after foreground resume');
     expect(video.srcObject).toBe(receiver);
@@ -400,7 +400,7 @@ describe('useRemoteWindowPlayback owner', () => {
     expect(onProjectionError).not.toHaveBeenCalled();
   });
 
-  it('restarts resumed stream after 4 samples when track stays muted with stalled bytes after resume', async () => {
+  it('restarts resumed stream after 2 samples when track stays muted with stalled bytes after resume', async () => {
     vi.useFakeTimers();
     const video = document.createElement('video');
     video.play = vi.fn(() => Promise.resolve());
@@ -537,28 +537,26 @@ describe('useRemoteWindowPlayback owner', () => {
     }
     expect(onProjectionError).not.toHaveBeenCalled();
 
-    // Dead peer where probe replies stall triggers keyframe at tick 3 (2 stalled intervals) and restart at tick 7 (6 stalled intervals).
+    // Dead peer where probe replies stall triggers keyframe at tick 1 (150ms immediate sample) and restart after 3 stalled samples.
     alive = false;
     act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
-    for (let index = 0; index < 2; index += 1) {
-      await act(async () => {
-        vi.advanceTimersByTime(1_000);
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-    }
+    await act(async () => {
+      vi.advanceTimersByTime(150);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
     expect(requestKeyframe).not.toHaveBeenCalled();
     expect(onProjectionError).not.toHaveBeenCalled();
 
     await act(async () => {
-      vi.advanceTimersByTime(1_000);
+      vi.advanceTimersByTime(850);
       await Promise.resolve();
       await Promise.resolve();
     });
     expect(requestKeyframe).toHaveBeenCalledTimes(1);
     expect(onProjectionError).not.toHaveBeenCalled();
 
-    for (let index = 0; index < 4; index += 1) {
+    for (let index = 0; index < 3; index += 1) {
       await act(async () => {
         vi.advanceTimersByTime(1_000);
         await Promise.resolve();
