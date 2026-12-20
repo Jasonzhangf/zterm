@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useRef, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -640,5 +641,63 @@ describe('RemoteWindowVirtualControlsOverlay', () => {
     fireEvent.pointerDown(ballAfterDrag, { pointerId: 8, clientX: 60, clientY: 160 });
     fireEvent.pointerUp(ballAfterDrag, { pointerId: 8, clientX: 61, clientY: 161 });
     expect(screen.getByTestId('virtual-mouse-expanded')).toBeTruthy();
+  });
+
+  it('does not trigger an infinite render loop (React #185) when syncing an expanded virtual mouse with fresh inline callbacks', () => {
+    window.localStorage.setItem(
+      VIRTUAL_CONTROLS_STORAGE_KEY,
+      JSON.stringify({
+        visible: true,
+        opacityMode: 'standard',
+        widgets: [
+          {
+            id: 'virtual-mouse',
+            kind: 'virtual-mouse',
+            label: '虚拟鼠标',
+            xPct: 0.4,
+            yPct: 0.5,
+            scale: 1,
+            collapsed: false,
+          },
+        ],
+      }),
+    );
+
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 400,
+      bottom: 800,
+      width: 400,
+      height: 800,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    let renderCount = 0;
+    function ParentWithInlineCallbacks() {
+      renderCount += 1;
+      const [pos, setPos] = useState({ normX: 0.5, normY: 0.5 });
+      const posRef = useRef(pos);
+      posRef.current = pos;
+      return (
+        <RemoteWindowVirtualControlsOverlay
+          virtualMousePosRef={posRef}
+          setVirtualMousePos={setPos}
+          resolveSurfaceInputGeometry={() => GEOMETRY}
+          emitRemoteWindowActionInput={() => {}}
+          publishRemoteWindowInputContext={() => {}}
+        />
+      );
+    }
+
+    try {
+      render(<ParentWithInlineCallbacks />);
+      expect(screen.getByTestId('virtual-mouse-expanded')).toBeTruthy();
+      expect(renderCount).toBeLessThan(10);
+    } finally {
+      rectSpy.mockRestore();
+    }
   });
 });
