@@ -608,6 +608,14 @@ impl CaptureVtSession {
         self.inner.lan_subscribers.fetch_add(1, Ordering::AcqRel) + 1
     }
 
+    pub fn tiles(&self) -> &[[u32; 6]] {
+        &[]
+    }
+
+    pub fn tiles_cover_window_pairs(tiles: &[[u32; 6]], windows: &[(i32, u32)]) -> bool {
+        crate::covers_superset_window_pairs(tiles, windows)
+    }
+
     pub fn dec_lan_subscribers(&self) -> usize {
         let mut cur = self.inner.lan_subscribers.load(Ordering::Acquire);
         loop {
