@@ -110,6 +110,24 @@ export function computeThumbnailCanvasDrawRect(
   const canvasWidth = clamp(Math.round(containerWidth * dpr), 1, 640);
   const canvasHeight = clamp(Math.round(containerHeight * dpr), 1, 640);
 
+  const sourceAspect = sw / Math.max(1, sh);
+  const containerAspect = canvasWidth / Math.max(1, canvasHeight);
+  const aspectDelta = Math.abs(sourceAspect - containerAspect) / Math.max(sourceAspect, containerAspect);
+  if (aspectDelta <= 0.08) {
+    return {
+      action: 'draw-contain-cleared',
+      canvasWidth,
+      canvasHeight,
+      sx,
+      sy,
+      sw,
+      sh,
+      dx: 0,
+      dy: 0,
+      dw: canvasWidth,
+      dh: canvasHeight,
+    };
+  }
   const fitScale = Math.min(canvasWidth / sw, canvasHeight / sh);
   const dw = Math.max(1, Math.round(sw * fitScale));
   const dh = Math.max(1, Math.round(sh * fitScale));

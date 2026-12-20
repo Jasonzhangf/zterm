@@ -431,6 +431,10 @@ export function buildSessionContextValueRuntime(options: {
   ) => void;
   stopRemoteWindowStream: (sessionId: string, streamId: string) => Promise<RemoteWindowStopOutcome>;
   closeRemoteWindowStream: (sessionId: string, streamId: string, targetId: string) => Promise<RemoteWindowCloseResultPayload>;
+  launchRemoteWindowTarget?: (
+    sessionId: string,
+    request: Omit<import('../lib/types').RemoteWindowLaunchRequestPayload, 'requestId' | 'sessionId'>,
+  ) => Promise<import('../lib/types').RemoteWindowLaunchResultPayload>;
   unlockRemoteWindowHost: (
     sessionId: string,
     request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>,
@@ -512,6 +516,7 @@ export function buildSessionContextValueRuntime(options: {
     updateRemoteWindowFocus: options.updateRemoteWindowFocus,
     stopRemoteWindowStream: options.stopRemoteWindowStream,
     closeRemoteWindowStream: options.closeRemoteWindowStream,
+    launchRemoteWindowTarget: options.launchRemoteWindowTarget,
     unlockRemoteWindowHost: options.unlockRemoteWindowHost,
     sendRemoteWindowInput: options.sendRemoteWindowInput,
     resizeRemoteWindowTarget: options.resizeRemoteWindowTarget,

@@ -212,10 +212,17 @@ export const TERMINAL_WORKSPACE_PANE_CLOSE_CHIPS: CompositeChip<
     'project_pane_close_workspace', 'pane_close_strategy_facts', 'pane_close_plan', 'Pure',
     (_table, { input, strategy }) => {
       if (strategy === 'quad-close') {
+        const nextWorkspace = reconcileWorkspaceSplitTree(closeQuadPane(input.workspace, input.paneId));
+        const next = nextWorkspace.panes.find((pane) => pane.id === nextWorkspace.activePaneId) ?? nextWorkspace.panes[0]!;
+        const tab = next.tabs.find((item) => item.id === next.activeTabId);
+        const switchToTuiSessionId =
+          tab && (!tab.content || tab.content.kind === 'tui') && tab.sessionId !== input.activeSessionId && input.sessions.some((s) => s.id === tab.sessionId)
+            ? tab.sessionId
+            : null;
         return {
           strategy,
-          nextWorkspace: reconcileWorkspaceSplitTree(closeQuadPane(input.workspace, input.paneId)),
-          switchToTuiSessionId: null,
+          nextWorkspace,
+          switchToTuiSessionId,
         };
       }
       const panes: AndroidWorkspacePane[] =

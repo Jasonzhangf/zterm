@@ -599,6 +599,125 @@ pub fn ensure_and_discover_browser_window(
     Err("浏览器已启动，但未检测到可见窗口，请重试。")
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoteAppLaunchAction {
+    LaunchBrowser,
+    LaunchAppByBundle,
+    LaunchAppByName,
+    RejectInvalid,
+}
+
+// @table:decisions object=DesktopStage module=browser_launch
+const REMOTE_APP_LAUNCH_POLICY_RULES: &[(bool, bool, bool, RemoteAppLaunchAction)] = &[
+    // (is_browser, has_valid_bundle, has_valid_name, action)
+    (true, false, false, RemoteAppLaunchAction::LaunchBrowser),
+    (true, true, false, RemoteAppLaunchAction::LaunchBrowser),
+    (true, false, true, RemoteAppLaunchAction::LaunchBrowser),
+    (true, true, true, RemoteAppLaunchAction::LaunchBrowser),
+    (false, true, false, RemoteAppLaunchAction::LaunchAppByBundle),
+    (false, true, true, RemoteAppLaunchAction::LaunchAppByBundle),
+    (false, false, true, RemoteAppLaunchAction::LaunchAppByName),
+    (false, false, false, RemoteAppLaunchAction::RejectInvalid),
+];
+
+pub fn is_safe_launch_identifier(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 160 {
+        return false;
+    }
+    !trimmed.chars().any(|ch| ch.is_control() || ch == '/' || ch == '\\' || ch == '\0')
+        && !trimmed.starts_with('-')
+}
+
+pub fn decide_remote_app_launch_action(
+    kind: &str,
+    app_bundle_id: Option<&str>,
+    app_name: Option<&str>,
+) -> RemoteAppLaunchAction {
+    let is_browser = kind == "browser";
+    let has_valid_bundle = app_bundle_id.is_some_and(is_safe_launch_identifier);
+    let has_valid_name = app_name.is_some_and(is_safe_launch_identifier);
+    if kind != "browser" && kind != "app" {
+        return RemoteAppLaunchAction::RejectInvalid;
+    }
+    appsdk_table_engine::find_rule(REMOTE_APP_LAUNCH_POLICY_RULES, |r| {
+        r.0 == is_browser && r.1 == has_valid_bundle && r.2 == has_valid_name
+    })
+    .ok()
+    .flatten()
+    .map(|r| r.3)
+    .unwrap_or(RemoteAppLaunchAction::RejectInvalid)
+}
+
+pub fn launch_remote_window_target(
+    kind: &str,
+    app_name: Option<&str>,
+    app_bundle_id: Option<&str>,
+    new_window: bool,
+) -> (&'static str, Option<String>) {
+    let action = decide_remote_app_launch_action(kind, app_bundle_id, app_name);
+    match action {
+        RemoteAppLaunchAction::RejectInvalid => (
+            "failed",
+            Some("无效的应用或浏览器启动参数".to_string()),
+        ),
+        RemoteAppLaunchAction::LaunchBrowser => {
+            let preferred = app_bundle_id.map(str::trim).filter(|s| is_safe_launch_identifier(s));
+            let Some((spec, path)) = find_installed_browser_by_bundle(preferred) else {
+                return ("failed", Some("主机未安装 Chrome 或 Ego Lite 浏览器。".to_string()));
+            };
+            #[cfg(target_os = "macos")]
+            {
+                let mut cmd = Command::new("open");
+                if new_window {
+                    cmd.arg("-n");
+                }
+                cmd.arg("-a")
+                    .arg(&path)
+                    .arg("about:blank")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                return match cmd.spawn() {
+                    Ok(_) => ("launched", None),
+                    Err(err) => ("failed", Some(format!("启动 {} 失败: {err}", spec.owner_name))),
+                };
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = new_window;
+                return match spawn_browser_process(spec, &path) {
+                    Ok(()) => ("launched", None),
+                    Err(err) => ("failed", Some(err.to_string())),
+                };
+            }
+        }
+        RemoteAppLaunchAction::LaunchAppByBundle | RemoteAppLaunchAction::LaunchAppByName => {
+            #[cfg(target_os = "macos")]
+            {
+                let mut cmd = Command::new("open");
+                if action == RemoteAppLaunchAction::LaunchAppByBundle {
+                    cmd.arg("-b").arg(app_bundle_id.unwrap_or("").trim());
+                } else {
+                    cmd.arg("-a").arg(app_name.unwrap_or("").trim());
+                }
+                cmd.stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                match cmd.spawn() {
+                    Ok(_) => ("launched", None),
+                    Err(err) => ("failed", Some(format!("启动应用失败: {err}"))),
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (new_window, app_name, app_bundle_id);
+                ("unsupported", Some("当前平台暂不支持按名称远程启动桌面应用".to_string()))
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -654,6 +773,37 @@ mod tests {
         });
         let untouched = with_auto_launch_browser_target_with(with_live_browser, Some(spec));
         assert_eq!(untouched["windows"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn validates_and_routes_remote_app_launch_actions() {
+        assert_eq!(
+            decide_remote_app_launch_action("browser", None, None),
+            RemoteAppLaunchAction::LaunchBrowser
+        );
+        assert_eq!(
+            decide_remote_app_launch_action("app", Some("com.apple.Safari"), None),
+            RemoteAppLaunchAction::LaunchAppByBundle
+        );
+        assert_eq!(
+            decide_remote_app_launch_action("app", None, Some("Antigravity")),
+            RemoteAppLaunchAction::LaunchAppByName
+        );
+        assert_eq!(
+            decide_remote_app_launch_action("app", None, None),
+            RemoteAppLaunchAction::RejectInvalid
+        );
+        assert_eq!(
+            decide_remote_app_launch_action("app", None, Some("../bad")),
+            RemoteAppLaunchAction::RejectInvalid
+        );
+        assert_eq!(
+            decide_remote_app_launch_action("app", None, Some("-a")),
+            RemoteAppLaunchAction::RejectInvalid
+        );
+        assert!(!is_safe_launch_identifier("foo\nbar"));
+        assert!(!is_safe_launch_identifier(""));
+        assert!(is_safe_launch_identifier("Google Chrome"));
     }
 
     #[test]

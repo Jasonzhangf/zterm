@@ -1,0 +1,167 @@
+import { l0TableDecide } from '../operators/l0-primitives';
+
+export interface ProportionalRailRect {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface ProportionalRailSlotInput {
+  readonly id: string;
+  readonly isActive: boolean;
+  readonly sourceAspect?: number;
+}
+
+export interface ProportionalRailPolicyRow {
+  readonly mode: 'bottom' | 'left';
+  readonly railFraction: number;
+  readonly minThicknessPx: number;
+  readonly maxThicknessPx: number;
+  readonly minTileLengthPx: number;
+  readonly maxTileViewportRatio: number;
+  readonly maxTileAspectRatio: number;
+  readonly addTileLengthPx: number;
+  readonly defaultAspect: number;
+}
+
+// @table:decisions object=PreviewRailGesture module=zterm_shared
+export const PROPORTIONAL_PREVIEW_RAIL_RULES: readonly ProportionalRailPolicyRow[] = Object.freeze([
+  {
+    mode: 'bottom',
+    railFraction: 0.2,
+    minThicknessPx: 92,
+    maxThicknessPx: 168,
+    minTileLengthPx: 64,
+    maxTileViewportRatio: 0.45,
+    maxTileAspectRatio: 2.2,
+    addTileLengthPx: 44,
+    defaultAspect: 1.0,
+  },
+  {
+    mode: 'left',
+    railFraction: 0.22,
+    minThicknessPx: 112,
+    maxThicknessPx: 220,
+    minTileLengthPx: 56,
+    maxTileViewportRatio: 0.45,
+    maxTileAspectRatio: 1.8,
+    addTileLengthPx: 44,
+    defaultAspect: 1.0,
+  },
+]);
+
+export interface ProportionalPreviewRailItem {
+  readonly id: string;
+  readonly index: number;
+  readonly isActiveSlot: boolean;
+  readonly rect: ProportionalRailRect;
+}
+
+export interface ProportionalPreviewRailResult {
+  readonly railRect: ProportionalRailRect;
+  readonly mainRect: ProportionalRailRect;
+  readonly trackWidth: number;
+  readonly trackHeight: number;
+  readonly averageStepPx: number;
+  readonly scrollable: boolean;
+  readonly items: readonly ProportionalPreviewRailItem[];
+  readonly addButtonRect: ProportionalRailRect | null;
+}
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+
+export function normalizePreviewSourceAspect(raw: number | undefined, fallback = 1): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return fallback;
+  return clamp(raw, 0.35, 3.2);
+}
+
+export function projectProportionalPreviewRail(params: {
+  readonly mode: 'left' | 'bottom';
+  readonly slots: readonly ProportionalRailSlotInput[];
+  readonly stageWidth: number;
+  readonly stageHeight: number;
+  readonly showAddButton?: boolean;
+  readonly maxSlots?: number;
+}): ProportionalPreviewRailResult {
+  const {
+    mode,
+    slots,
+    stageWidth,
+    stageHeight,
+    showAddButton = false,
+    maxSlots = 16,
+  } = params;
+  const mainIndex = slots.findIndex((slot) => slot.isActive);
+  if (mainIndex < 0 || slots.length < 2 || slots.length > maxSlots) {
+    throw new Error(`A multi-pane focus layout requires one active pane and between 2 and ${maxSlots} slots`);
+  }
+
+  const rule = l0TableDecide(PROPORTIONAL_PREVIEW_RAIL_RULES, { mode });
+  const width = Math.max(0, stageWidth);
+  const height = Math.max(0, stageHeight);
+  const gap = Math.min(4, width / 8, height / 8);
+
+  const railThickness = mode === 'bottom'
+    ? clamp(Math.round(height * rule.railFraction), Math.min(rule.minThicknessPx, height), Math.min(rule.maxThicknessPx, Math.max(0, height * 0.34)))
+    : clamp(Math.round(width * rule.railFraction), Math.min(rule.minThicknessPx, width), Math.min(rule.maxThicknessPx, Math.max(0, width * 0.34)));
+
+  const railRect: ProportionalRailRect = mode === 'left'
+    ? { left: Math.max(0, width - railThickness), top: 0, width: railThickness, height }
+    : { left: 0, top: 0, width, height: railThickness };
+
+  const mainRect: ProportionalRailRect = mode === 'left'
+    ? { left: 0, top: 0, width: Math.max(0, width - railThickness - gap), height }
+    : { left: 0, top: railThickness + gap, width, height: Math.max(0, height - railThickness - gap) };
+
+  const primaryViewport = mode === 'bottom' ? width : height;
+  const maxTileLength = Math.max(
+    rule.minTileLengthPx,
+    Math.min(
+      Math.round(primaryViewport * rule.maxTileViewportRatio),
+      Math.round(railThickness * rule.maxTileAspectRatio),
+    ),
+  );
+
+  let cursor = 0;
+  const items: ProportionalPreviewRailItem[] = slots.map((slot, index) => {
+    const aspect = normalizePreviewSourceAspect(slot.sourceAspect, rule.defaultAspect);
+    const rawLength = mode === 'bottom' ? railThickness * aspect : railThickness / aspect;
+    const tileLength = clamp(Math.round(rawLength), rule.minTileLengthPx, maxTileLength);
+    const rect: ProportionalRailRect = mode === 'bottom'
+      ? { left: cursor, top: 0, width: tileLength, height: railThickness }
+      : { left: 0, top: cursor, width: railThickness, height: tileLength };
+    cursor += tileLength + gap;
+    return {
+      id: slot.id,
+      index,
+      isActiveSlot: slot.isActive,
+      rect,
+    };
+  });
+
+  let addButtonRect: ProportionalRailRect | null = null;
+  if (showAddButton && slots.length < maxSlots) {
+    addButtonRect = mode === 'bottom'
+      ? { left: cursor, top: 0, width: rule.addTileLengthPx, height: railThickness }
+      : { left: 0, top: cursor, width: railThickness, height: rule.addTileLengthPx };
+    cursor += rule.addTileLengthPx + gap;
+  }
+
+  const contentSpan = Math.max(0, cursor - gap);
+  const scrollable = contentSpan > primaryViewport + 1;
+  const trackWidth = mode === 'bottom' ? Math.max(width, contentSpan) : railThickness;
+  const trackHeight = mode === 'left' ? Math.max(height, contentSpan) : railThickness;
+  const averageStepPx = items.length > 0 ? Math.max(1, contentSpan / Math.max(1, items.length + (addButtonRect ? 1 : 0))) : 1;
+
+  return {
+    railRect,
+    mainRect,
+    trackWidth,
+    trackHeight,
+    averageStepPx,
+    scrollable,
+    items,
+    addButtonRect,
+  };
+}

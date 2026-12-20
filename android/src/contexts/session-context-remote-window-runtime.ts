@@ -15,6 +15,8 @@ import type {
   RemoteWindowBrowserUserAgent,
   RemoteWindowBrowserUserAgentResultPayload,
   RemoteWindowCloseResultPayload,
+  RemoteWindowLaunchRequestPayload,
+  RemoteWindowLaunchResultPayload,
   RemoteWindowUnlockRequestPayload,
   RemoteWindowUnlockResponsePayload,
   RemoteWindowStopOutcome,
@@ -719,6 +721,30 @@ export function closeRemoteWindowStreamRuntime(options: {
     ws,
     streamId,
     targetId,
+    sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
+  });
+}
+
+export function launchRemoteWindowTargetRuntime(options: {
+  sessionId: string;
+  request: Omit<RemoteWindowLaunchRequestPayload, 'requestId' | 'sessionId'>;
+  sessions: Session[];
+  daemonConnection: ClientDaemonConnection;
+  remoteWindowMessageRuntime: Pick<import('../lib/remote-window-message-runtime').RemoteWindowMessageRuntime, 'requestStreamLaunch'>;
+  sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
+}): Promise<RemoteWindowLaunchResultPayload> {
+  const targetSessionId = options.sessionId.trim();
+  if (!targetSessionId) {
+    return Promise.reject(new Error('Remote window launch requires sessionId'));
+  }
+  const ws = resolveRemoteWindowStreamTransport({
+    sessionId: targetSessionId,
+    sessions: options.sessions,
+    daemonConnection: options.daemonConnection,
+  });
+  return options.remoteWindowMessageRuntime.requestStreamLaunch(targetSessionId, {
+    ws,
+    request: options.request,
     sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
 }

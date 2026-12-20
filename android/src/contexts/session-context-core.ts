@@ -262,6 +262,10 @@ export interface SessionContextValue {
   ) => void;
   stopRemoteWindowStream: (sessionId: string, streamId: string) => Promise<RemoteWindowStopOutcome>;
   closeRemoteWindowStream: (sessionId: string, streamId: string, targetId: string) => Promise<RemoteWindowCloseResultPayload>;
+  launchRemoteWindowTarget?: (
+    sessionId: string,
+    request: Omit<import('../lib/types').RemoteWindowLaunchRequestPayload, 'requestId' | 'sessionId'>,
+  ) => Promise<import('../lib/types').RemoteWindowLaunchResultPayload>;
   unlockRemoteWindowHost: (
     sessionId: string,
     request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>,

@@ -17,7 +17,6 @@ import type {
   Host,
 } from './types';
 import { extractCanonicalAppName } from '@zterm/shared';
-import { QUAD_PANE_COUNT } from './workspace-split-tree';
 import { resolveWorkspaceHostByConnectionRef } from './workspace-persistence';
 
 function hostToSyncedRef(host: Host): SyncedHostRef {
@@ -200,15 +199,6 @@ export function syncedGroupToAndroidLayout(
       panes,
       activePaneId: primaryPane.id,
     };
-  }
-
-  while (panes.length < QUAD_PANE_COUNT) {
-    panes.push({
-      id: `pane-empty-${panes.length + 1}`,
-      size: 1,
-      tabs: [],
-      activeTabId: '',
-    });
   }
 
   const normalizedPanes = panes.map((pane) => ({

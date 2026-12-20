@@ -90,7 +90,7 @@ export interface TerminalPageProps {
   onWorkspaceLayoutChange?: (layout: AndroidWorkspaceState) => void;
   onWorkspaceSelect?: (id: string) => void;
   onWorkspaceAdd?: () => void;
-  onAddWorkspaceContent?: (paneId: string, layoutOverride?: AndroidWorkspaceState) => void;
+  onAddWorkspaceContent?: (paneId: string, layoutOverride?: AndroidWorkspaceState, options?: { multiSelect?: boolean }) => void;
   appForegroundActive?: boolean;
   sessions: Session[];
   sessionGroups?: SessionGroupHistory[];

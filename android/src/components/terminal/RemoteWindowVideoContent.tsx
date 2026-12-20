@@ -111,8 +111,6 @@ export function RemoteWindowVideoContent({
           <canvas
             ref={overviewCanvasRef}
             data-testid="remote-window-overview-crop"
-            width={1920}
-            height={1080}
             style={{
               ...styles.videoElement,
               position: 'absolute',
@@ -123,14 +121,13 @@ export function RemoteWindowVideoContent({
               objectPosition: '50% 50%',
               zIndex: 2,
               opacity: 1,
+              transition: 'none',
             }}
           />
         ) : (compositeSource || (frozenFrameAvailable && !renderVisibility.showLiveVideo)) && focusDisplayCanvasRef ? (
           <canvas
             ref={focusDisplayCanvasRef}
             data-testid="remote-window-focus-display-canvas"
-            width={1920}
-            height={1080}
             style={{
               ...styles.videoElement,
               position: 'absolute',
@@ -142,6 +139,7 @@ export function RemoteWindowVideoContent({
               zIndex: 2,
               // Driven declaratively by VIDEO_RENDER_VISIBILITY_TABLE[renderPipelineState].
               opacity: renderVisibility.focusCanvasOpacity,
+              transition: 'none',
             }}
           />
         ) : null}

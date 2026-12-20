@@ -167,7 +167,7 @@ it('preserves explicit quadLayout="bottom" (top preview rail + full-width main p
   const view = render(renderForViewport(390, 844));
   expect(frameRect('a').width).toBe(390);
   expect(frameRect('a').top).toBeGreaterThan(frameRect('b').top);
-  expect(frameRect('b').width).toBeLessThan(150);
+  expect(frameRect('b').width).toBe(frameRect('b').height);
   expect(view.container.querySelectorAll('[data-testid="pane-stage-divider"]')).toHaveLength(0);
 
   // Mate X8 unfolded / wide viewport must keep top preview row + full-width bottom main pane

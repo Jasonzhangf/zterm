@@ -20,7 +20,7 @@ import {
 import { extractCanonicalAppName } from '@zterm/shared';
 import { getBrowserStorage } from './browser-storage';
 import type { LocalSyncedLayoutBinding } from '@zterm/shared/workspace/synced-layout';
-import { MAX_QUAD_PANES, QUAD_PANE_COUNT } from './workspace-split-tree';
+import { MAX_QUAD_PANES, MIN_QUAD_PANES } from './workspace-split-tree';
 
 const WORKSPACE_BOOK_STORAGE_KEY = 'zterm:workspace-book';
 const NAMED_LAYOUTS_KEY = 'zterm:workspace-layouts:v1';
@@ -443,11 +443,18 @@ export function normalizeAndroidWorkspaceState(input: unknown): AndroidWorkspace
     : normalizedPanes[0].id;
   if (candidate.quadLayout !== undefined) {
     if ((candidate.quadLayout !== 'left' && candidate.quadLayout !== 'bottom')
-      || panes.length < QUAD_PANE_COUNT || panes.length > MAX_QUAD_PANES
+      || panes.length < 1 || panes.length > MAX_QUAD_PANES
       || new Set(panes.map(pane => pane.id)).size !== panes.length) {
-      throw new Error(`workspace quad layout requires ${QUAD_PANE_COUNT} to ${MAX_QUAD_PANES} unique slots and a supported orientation`);
+      throw new Error(`workspace quad layout requires ${MIN_QUAD_PANES} to ${MAX_QUAD_PANES} unique slots and a supported orientation`);
     }
-    return { panes: normalizedPanes, activePaneId, quadLayout: candidate.quadLayout };
+    const occupied = panes.filter((pane) => pane.tabs.length > 0);
+    if (occupied.length <= 1) {
+      const solo = occupied[0] ?? normalizedPanes.find((pane) => pane.id === activePaneId) ?? normalizedPanes[0]!;
+      return { panes: [{ ...solo, size: 1 }], activePaneId: solo.id };
+    }
+    const compacted = distributeEvenPaneSizes(occupied);
+    const nextActiveId = compacted.some((pane) => pane.id === activePaneId) ? activePaneId : compacted[0]!.id;
+    return { panes: compacted, activePaneId: nextActiveId, quadLayout: candidate.quadLayout };
   }
   if (candidate.splitTree === undefined) return { panes: normalizedPanes, activePaneId };
   const seen = new Set<string>();

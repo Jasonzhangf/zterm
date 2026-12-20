@@ -288,10 +288,8 @@ describe('TerminalPage tab isolation', () => {
       expect(screen.getAllByRole('button', { name: /^切换到/ })).toHaveLength(3);
     }
     click('关闭面板 4');
-    const count = change.mock.calls.length;
-    expect(click('添加内容').activePaneId).toBe('A');
-    expect(change).toHaveBeenCalledTimes(count);
-    expect(pick).toHaveBeenCalledWith('D');
+    expect(screen.getAllByRole('button', { name: /^切换到/ })).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: '添加内容' })).toBeNull();
     click('切换到B');
     click('关闭面板 3');
     const single = click('关闭面板 2');

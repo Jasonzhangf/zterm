@@ -9,6 +9,7 @@ import type {
   ClientMessage,
   RemoteWindowBrowserUserAgent,
   RemoteWindowCloseRequestPayload,
+  RemoteWindowLaunchRequestPayload,
   RemoteWindowUnlockRequestPayload,
   RemoteWindowInputDeliveryControl,
   RemoteWindowInputEventPayload,
@@ -100,6 +101,7 @@ export type RemoteWindowControlMessage = Extract<
   | { type: 'remote-window-error' }
   | { type: 'remote-window-browser-user-agent-result' }
   | { type: 'remote-window-close-result' }
+  | { type: 'remote-window-launch-result' }
   | { type: 'remote-window-unlock-status-response' }
   | { type: 'remote-window-unlock-response' }
 >;
@@ -167,6 +169,7 @@ const REMOTE_WINDOW_CONTROL_TYPE_SCHEMA: readonly FrameDispatchRow<
   { on: 'remote-window-error', handle: () => true },
   { on: 'remote-window-browser-user-agent-result', handle: () => true },
   { on: 'remote-window-close-result', handle: () => true },
+  { on: 'remote-window-launch-result', handle: () => true },
   { on: 'remote-window-unlock-status-response', handle: () => true },
   { on: 'remote-window-unlock-response', handle: () => true },
 ];
@@ -627,6 +630,20 @@ export function createRemoteWindowMessageRuntime(input?: {
             meta.sessionId === msg.payload.sessionId
             && meta.streamId === msg.payload.streamId
             && meta.targetId === msg.payload.targetId,
+          msg.payload,
+        );
+        const observed = notifySubscribers(msg);
+        return handled || observed;
+      },
+    },
+    {
+      on: 'remote-window-launch-result',
+      handle: (msg) => {
+        if (msg.type !== 'remote-window-launch-result') return false;
+        const handled = rpcTable.resolveIf(
+          'stream-launch',
+          msg.payload.requestId,
+          (meta) => meta.sessionId === msg.payload.sessionId,
           msg.payload,
         );
         const observed = notifySubscribers(msg);
@@ -1176,6 +1193,41 @@ export function createRemoteWindowMessageRuntime(input?: {
         () => {
           sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
             type: 'remote-window-close-request',
+            payload,
+          });
+        },
+      );
+    },
+
+    requestStreamLaunch(
+      sessionId: string,
+      options: {
+        ws: BridgeTransportSocket;
+        request: Omit<RemoteWindowLaunchRequestPayload, 'requestId' | 'sessionId'>;
+        sendSocketPayload: (
+          sessionId: string,
+          ws: BridgeTransportSocket,
+          data: string | ArrayBuffer,
+        ) => void;
+      },
+    ) {
+      const targetSessionId = sessionId.trim();
+      if (!targetSessionId) {
+        throw new Error('No target session for remote window launch');
+      }
+      const requestId = `rw-launch-${now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const payload: RemoteWindowLaunchRequestPayload = {
+        requestId,
+        sessionId: targetSessionId,
+        ...options.request,
+      };
+      return rpcTable.begin(
+        'stream-launch',
+        requestId,
+        { sessionId: targetSessionId },
+        () => {
+          sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
+            type: 'remote-window-launch-request',
             payload,
           });
         },

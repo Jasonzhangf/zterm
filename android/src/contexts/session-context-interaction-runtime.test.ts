@@ -129,6 +129,7 @@ describe('createSessionInteractionRuntime.requestRemoteWindowStreamStart DAGpipe
             sendStreamIceCandidate: vi.fn(),
             stopStream: vi.fn(),
             requestStreamClose: vi.fn(),
+            requestStreamLaunch: vi.fn(),
             requestHostUnlock: vi.fn(),
             sendInputEvent: vi.fn(),
           },

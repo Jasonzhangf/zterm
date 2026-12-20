@@ -125,6 +125,8 @@ export type {
   RemoteWindowStreamLatencyTelemetry,
   RemoteWindowStreamStopRequestPayload,
   RemoteWindowCloseRequestPayload,
+  RemoteWindowLaunchRequestPayload,
+  RemoteWindowLaunchResultPayload,
   RemoteWindowCloseResultPayload,
   RemoteWindowUnlockStatusRequestPayload,
   RemoteWindowUnlockStatusResponsePayload,

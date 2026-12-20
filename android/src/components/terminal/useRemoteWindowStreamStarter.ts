@@ -340,7 +340,7 @@ export function useRemoteWindowStreamStarter({
       setOverviewMediaStream(null);
       setPlaybackBindingsByLane(new Map());
       setReceiverDecodedCommit(null);
-      if (admissionIntent.resetUntrackedViewport) setReceiverFrameSize(null);
+      if (admissionIntent.resetUntrackedViewport && !sameTargetRetry) setReceiverFrameSize(null);
       setReceiverStartupTelemetry(null);
       setStreamCapability(null);
     }
@@ -608,7 +608,6 @@ export function useRemoteWindowStreamStarter({
               : null
           ));
           const captureSize = resolveStartedCaptureFrameSize(committedResult.started);
-          setReceiverFrameSize(captureSize);
           setReceiverStartupTelemetry(committedResult.startupTelemetry ?? null);
           const startedTiledLayout = (committedResult.started as { tiledLayout?: import('@zterm/shared').RemoteWindowTiledLayout } | undefined)?.tiledLayout;
           if (daemonStaticStageActiveRef) {
@@ -628,6 +627,18 @@ export function useRemoteWindowStreamStarter({
               },
             );
           setCanvasLayout(initialCanvasLayout);
+          if (workspaceAtlasTargetIds && initialCanvasLayout) {
+            const focusedSlot = initialCanvasLayout.windows.find(
+              (win) => win.windowId === target.streamTargetId || win.windowId === target.videoTarget.windowId,
+            );
+            setReceiverFrameSize(
+              focusedSlot && focusedSlot.sourceRectTopLeftPx.width > 0 && focusedSlot.sourceRectTopLeftPx.height > 0
+                ? { width: focusedSlot.sourceRectTopLeftPx.width, height: focusedSlot.sourceRectTopLeftPx.height }
+                : null,
+            );
+          } else {
+            setReceiverFrameSize(captureSize);
+          }
           collectStreamStatsRef.current = typeof committedResult.collectStats === 'function' ? committedResult.collectStats : null;
           if (readMediaActivityRef) {
             readMediaActivityRef.current = typeof committedResult.readMediaActivity === 'function' ? committedResult.readMediaActivity : null;

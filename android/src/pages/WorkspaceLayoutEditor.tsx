@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { decideRow, l0TableDecide } from '@zterm/shared';
 import type { AndroidWorkspacePane, AndroidWorkspaceState, Host } from '../lib/types';
 import { resolveCanonicalMachineGroupKey } from '../lib/workspace-composition';
-import { closeQuadPane } from '../lib/workspace-split-tree';
-import { workspaceBackAction, workspacePrimaryAllowed } from '../hooks/useWorkspaceEditor';
+import { closeQuadPane, MAX_QUAD_PANES } from '../lib/workspace-split-tree';
+import { APPEND_WORKSPACE_PANE_ID, workspaceBackAction, workspacePrimaryAllowed } from '../hooks/useWorkspaceEditor';
 import { WorkspaceLayoutLibrary } from './WorkspaceLayoutLibrary';
 import './WorkspaceLayoutEditor.css';
 
@@ -128,13 +128,16 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
     machineEligibleCounts.set(slot.machineKey, (machineEligibleCounts.get(slot.machineKey) ?? 0) + 1);
   }
   const editing = slots.find(slot => slot.pane.id === editingPaneId);
-  const firstEmptySlot = slots.find(slot => !slot.details);
   const primary = slots.find(slot => slot.main);
-  const count = slots.filter(slot => slot.details).length;
+  const occupiedSlots = slots.filter(slot => slot.details);
+  const count = occupiedSlots.length;
   const isQuad = layout.quadLayout !== undefined;
   const slotVisibility = l0TableDecide(VISIBLE_SLOTS_POLICY, { quad: isQuad });
-  const visibleSlots = slotVisibility.mode === 'single' ? [primary ?? slots[0]].filter(Boolean) : slots;
+  const visibleSlots = slotVisibility.mode === 'single'
+    ? [primary ?? occupiedSlots[0] ?? slots[0]].filter(Boolean)
+    : occupiedSlots;
   const isSingle = slotVisibility.mode === 'single';
+  const canAddSlot = count < MAX_QUAD_PANES;
   const apply = decideRow(APPLY_ROWS, row => row.quad === isQuad
     && (row.multiple === null || row.multiple === (count > 1)));
   const format = (text: string) => text.replace('{slot}', String(primary?.number)).replace('{count}', String(count));
@@ -145,8 +148,8 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
         disabled={back?.op === 'inform'} onClick={onBack}>← 返回</button>}
       <h1>{picker != null ? (editingMultiSelect ? '批量选择内容' : `第 ${editing?.number} 格`) : '分区布局'}</h1>
       {picker != null && !editingMultiSelect && editing?.details && <span title={editing.details.title}>将替换 · {editing.details.title}</span>}
-      {picker == null && isQuad && <button type="button" className="wle-nav" data-testid="workspace-layout-batch-add" disabled={busy}
-        onClick={() => onChoose(firstEmptySlot?.pane.id ?? layout.activePaneId, { multiSelect: true })}>选择主机 · 批量多选</button>}
+      {picker == null && isQuad && <button type="button" className="wle-nav" data-testid="workspace-layout-batch-add" disabled={busy || !canAddSlot}
+        onClick={() => onChoose(APPEND_WORKSPACE_PANE_ID, { multiSelect: true })}>＋ 新增内容</button>}
       {picker == null && !isQuad && <button type="button" className="wle-nav" data-testid="workspace-layout-choose-host" disabled={busy}
         onClick={() => onChoose(layout.activePaneId)}>选择主机</button>}
       {onExit && <button type="button" className="wle-nav wle-exit" disabled={busy} onClick={onExit}>退出布局</button>}
@@ -177,6 +180,19 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
           </div>
           <p className="wle-note" role="status">{allowed ? format(apply.note) : '请选择新的主位'}</p>
           <div className="wle-slots">
+            {visibleSlots.length === 0 && (
+              <div className="wle-empty-state" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '20px 12px' }}>
+                <span style={{ color: 'var(--zterm-panel-muted)', fontSize: 13 }}>当前没有已添加的槽位</span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  data-testid="workspace-layout-empty-add"
+                  onClick={() => onChoose(APPEND_WORKSPACE_PANE_ID, { multiSelect: true })}
+                >
+                  ＋ 新增内容
+                </button>
+              </div>
+            )}
             {visibleSlots.map(({ pane, number, details, main, mergeContent, machineKey }) => {
               const row = decideRow(SLOT_ROWS, rule => rule.content === (details ? 'assigned' : 'empty')
                 && (rule.main === null || rule.main === main));

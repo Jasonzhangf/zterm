@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { decideRow, generateWorkspaceId, l0TableDecide } from '@zterm/shared';
 import type { AndroidWorkspaceState, Host, WorkspaceBookPage, WorkspaceContent } from '../lib/types';
-import { MAX_QUAD_PANES, reconcileWorkspaceSplitTree, setQuadLayout } from '../lib/workspace-split-tree';
+import { MAX_QUAD_PANES, reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
 import { workspaceComposition } from '../lib/workspace-composition';
 import { releaseRecycledWindow, sameApplication } from '../pages/workspace-stream-target';
 
@@ -129,9 +129,24 @@ const MUTATIONS = [
   { changed: true, lostPrimary: false, minCount: null, maxCount: null, op: 'apply' },
 ] as const;
 
+export const APPEND_WORKSPACE_PANE_ID = '__append__';
+
 function draftLayout(layout: AndroidWorkspaceState) {
-  const grid = setQuadLayout(layout, layout.quadLayout ?? 'bottom');
-  return layout.panes.length === 1 && !layout.quadLayout ? { ...grid, quadLayout: undefined } : grid;
+  const occupied = layout.panes.filter((pane) => pane.tabs.length > 0);
+  if (occupied.length === 0) {
+    const first = layout.panes[0]!;
+    return { ...layout, panes: [{ ...first, size: 1 }], activePaneId: first.id };
+  }
+  const activePaneId = occupied.some((pane) => pane.id === layout.activePaneId)
+    ? layout.activePaneId
+    : occupied[0]!.id;
+  const normalized = occupied.map((pane) => ({ ...pane, size: 1 / occupied.length }));
+  return {
+    ...layout,
+    panes: normalized,
+    activePaneId,
+    ...(occupied.length >= 2 ? { quadLayout: layout.quadLayout ?? 'bottom' } : {}),
+  };
 }
 
 function appliedLayout(layout: AndroidWorkspaceState) {
@@ -247,13 +262,30 @@ export function useWorkspaceEditor(
         }
         const id = content.kind === 'tui' ? 'tab-' + content.sessionId : generateWorkspaceId('stream');
         const tab = { id, sessionId: content.kind === 'tui' ? content.sessionId : id, content };
-        const panes = layout.panes.map(p => p.id === pane ? { ...p, activeTabId: id, tabs: [tab] } : p);
+        let panes = layout.panes;
+        let boundPaneId = pane!;
+        if (pane === APPEND_WORKSPACE_PANE_ID) {
+          const emptyIdx = panes.findIndex(p => p.tabs.length === 0);
+          if (emptyIdx >= 0) {
+            boundPaneId = panes[emptyIdx]!.id;
+            panes = panes.map((p, idx) => idx === emptyIdx ? { ...p, activeTabId: id, tabs: [tab] } : p);
+          } else if (panes.length < MAX_QUAD_PANES) {
+            boundPaneId = generateWorkspaceId('pane');
+            panes = [...panes, { id: boundPaneId, size: 1, activeTabId: id, tabs: [tab] }];
+          } else {
+            update({ ...prev!, pane: undefined, error: `最多支持 ${MAX_QUAD_PANES} 个槽位` });
+            break;
+          }
+        } else {
+          panes = layout.panes.map(p => p.id === pane ? { ...p, activeTabId: id, tabs: [tab] } : p);
+        }
         const occupied = panes.filter(p => p.tabs.length);
         const binding = decideRow(BIND, row => occupied.length >= row.minCount
           && occupied.length <= row.maxCount
           && (row.mode === '*' || row.mode === layout.quadLayout));
-        update({ page: prev!.page, newTab: prev!.newTab, layout: { ...layout, panes,
-          activePaneId: binding.focus === 'selected' ? pane! : layout.activePaneId,
+        const normalizedPanes = panes.map(p => ({ ...p, size: 1 / panes.length }));
+        update({ page: prev!.page, newTab: prev!.newTab, layout: { ...layout, panes: normalizedPanes,
+          activePaneId: binding.focus === 'selected' ? boundPaneId : layout.activePaneId,
           quadLayout: binding.orientation === 'expand' ? 'bottom' : layout.quadLayout } });
         break;
       }
@@ -286,7 +318,7 @@ export function useWorkspaceEditor(
           }
           // Prefer requested empty pane first, then next empty pane, else append up to MAX_QUAD_PANES.
           let targetIdx = -1;
-          if (!startPaneConsumed && prev!.pane) {
+          if (!startPaneConsumed && prev!.pane && prev!.pane !== APPEND_WORKSPACE_PANE_ID) {
             const requestedIdx = panes.findIndex(p => p.id === prev!.pane);
             if (requestedIdx >= 0 && panes[requestedIdx]!.tabs.length === 0) {
               targetIdx = requestedIdx;
@@ -301,7 +333,7 @@ export function useWorkspaceEditor(
             panes.push(newPane);
             targetIdx = panes.length - 1;
           }
-          if (targetIdx < 0 && !startPaneConsumed && prev!.pane) {
+          if (targetIdx < 0 && !startPaneConsumed && prev!.pane && prev!.pane !== APPEND_WORKSPACE_PANE_ID) {
             targetIdx = panes.findIndex(p => p.id === prev!.pane);
             startPaneConsumed = true;
           }
@@ -424,8 +456,13 @@ export function useWorkspaceEditor(
     const focused = page.layout.activePaneId;
     const lostPrimary = page.layout.panes.some(p => p.id === focused && p.tabs.length)
       && !remaining.some(pane => pane.id === focused);
+    // Closing any slot directly in live view promotes the nearest remaining pane
+    // immediately instead of stranding the user in an error modal.
+    const nextPrimaryAlreadyResolved = lostPrimary
+      && layout.activePaneId !== focused
+      && remaining.some(pane => pane.id === layout.activePaneId);
     const plan = decideRow(MUTATIONS, row => (row.changed === null || row.changed === (old.signature !== next.signature))
-      && row.lostPrimary === lostPrimary
+      && row.lostPrimary === (lostPrimary && !nextPrimaryAlreadyResolved)
       && (row.minCount === null || (remaining.length >= row.minCount && remaining.length <= row.maxCount!)));
     switch (plan.op) {
       case 'project': commit(layout); break;

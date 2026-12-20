@@ -21,6 +21,12 @@ export interface PaneSlotDefinition<TTabId extends string = string> {
   size: number;
   isActive: boolean;
   hideHeader?: boolean;
+  /** Source width/height aspect ratio for proportional preview rail sizing. */
+  sourceAspect?: number;
+  /** Optional live thumbnail preview rendered in the active rail slot (with focus ring). */
+  renderRailPreview?: () => ReactNode;
+  /** Optional compact actions (e.g. close ×) rendered on the active rail tile. */
+  railActions?: ReactNode;
   render: () => ReactNode;
   /**
    * pane 内 tab 列表的 id 列表（用于 swipe gesture 路由）
@@ -58,7 +64,7 @@ interface PaneStageProps<TTabId extends string> {
    * phone 通过 tab 点击自然激活
    */
   onActivatePane?: (paneId: string) => void;
-  /** Swipe / overscroll past start or end of preview rail adds a window. */
+  /** Add a new window directly from the preview rail `+` button. */
   onPreviewRailAdd?: (edge: 'start' | 'end') => void;
   /** Long-press drag on a preview thumbnail reorders panes. */
   onPreviewRailReorder?: (fromPaneId: string, toPaneId: string) => void;

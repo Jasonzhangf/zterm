@@ -27,6 +27,7 @@ const MEDIA_MESSAGE_TYPES: &[&str] = &[
     "remote-window-stage-relayout-request",
     "remote-window-stage-font-scale-request",
     "remote-window-close-request",
+    "remote-window-launch-request",
     "remote-window-shortcuts-get-request",
     "remote-window-shortcuts-sync-request",
     "remote-window-move-app-to-display-request",
@@ -54,6 +55,7 @@ pub fn is_target_lane_media_reply(msg_type: &str) -> bool {
             | "remote-clipboard-paste-result"
             | "remote-window-shortcuts-state"
             | "remote-window-move-app-to-display-result"
+            | "remote-window-launch-result"
             | "virtual-mic-state"
             | "remote-audio-state"
             | "remote-audio-data"

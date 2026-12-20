@@ -59,7 +59,7 @@ import {
   initialFullscreenDisplayMode,
   resolveAspectRect,
   resolveZoomedContentRect, resolveFloatingOverlaySizing,
-  resolveRemoteWindowDisplaySourceSize, formatRemoteWindowAppName, formatTargetKind,
+  formatRemoteWindowAppName, formatTargetKind,
   isDesktopDisplayTarget, isRemoteWindowInputSupported,
   isRemoteWindowChromeTarget,
   resolveRemoteWindowCloseDialogProjection,
@@ -87,6 +87,7 @@ import { RemoteWindowDeck, useDeckWindows } from './RemoteWindowDeck';
 import { RemoteWindowTargetPicker } from './RemoteWindowTargetPicker';
 import { RemoteWindowAppSwitchPanel } from './RemoteWindowAppSwitch';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
+import { RemoteWindowSideGutterRails, useRemoteWindowSideGutterLayout, useSettledDisplaySourceLatch, useSoloRailPreviewMirror } from './RemoteWindowSideGutterRails';
 import { WorkspaceDockBinding, WorkspaceToolbarBinding, useWorkspaceFocus, useWorkspaceNavigation } from './WorkspaceControls';
 import { RemoteWindowMorePanel, type RemoteWindowNetworkRouteControls } from './RemoteWindowMorePanel'; import { RemoteWindowNetworkHud, useRemoteWindowNetworkHud } from './RemoteWindowNetworkHud';
 import { RemoteWindowVirtualControlsOverlay, RemoteWindowZoomResetPill, useVirtualControlsNeedsCursor } from './RemoteWindowVirtualControlsOverlay';
@@ -123,6 +124,8 @@ export interface RemoteWindowOverlayProps extends
   workspaceSplit?: boolean; workspaceQuad?: boolean; workspacePaneZoomed?: boolean;
   workspaceAtlasTargets?: RemoteWindowStreamTargetManifest[]; workspaceAtlasFocus?: string;
   workspaceAtlasSelect?: (id: string) => void; workspaceAtlasPreviews?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
+  soloRailPreviewCanvasMap?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
+  soloRailPreviewTargetRef?: string;
   workspaceCandidate?: boolean; workspaceSlotId?: string;
   onWorkspaceFailure?: (message: string) => void; onWorkspaceRetry?: () => void;
   workspaceFocused?: boolean; workspacePreviewVisible?: boolean; onSetWorkspacePaneZoomed?: (zoomed: boolean) => void;
@@ -180,6 +183,7 @@ export type { RemoteWindowInputContext };
 export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayController({
   workspaceTabs, workspacePane = false, workspaceSplit = false, workspaceQuad = false, workspacePaneZoomed = false,
   workspaceAtlasTargets, workspaceAtlasFocus, workspaceAtlasSelect, workspaceAtlasPreviews,
+  soloRailPreviewCanvasMap, soloRailPreviewTargetRef,
   workspaceCandidate = false, workspaceSlotId, onWorkspaceFailure, onWorkspaceRetry, workspaceFocused = true, workspacePreviewVisible = true, onSetWorkspacePaneZoomed,
   resolveLaunchTarget,
   activeSessionId,
@@ -934,6 +938,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     onProjectionError: handleCanvasProjectionError,
   });
 
+  useSoloRailPreviewMirror({ canvasMap: soloRailPreviewCanvasMap, targetRef: soloRailPreviewTargetRef, receiverMediaStream, isAtlas: Boolean(workspaceAtlasTargets), subscribeDecodedFrame });
+
   useRemoteWindowHostAudio({
     activeStreamReady: lockedSlice.activeStreamReady,
     inputAuthorized: authority.input,
@@ -1135,23 +1141,12 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   });
 
   const lockedBaseSurface = baseSurfaceSize ?? surfaceSize;
-  const lockedDisplaySource = state.phase === 'targetLocked'
-    ? resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, compositeLayout ? focusedWindowSlot : null)
-    : null;
+  const lockedDisplaySource = useSettledDisplaySourceLatch({ target: state.phase === 'targetLocked' ? state.target : null, receiverFrameSize, focusedWindowSlot: compositeLayout ? focusedWindowSlot : null, hasCompositeExpectation: Boolean(workspaceAtlasTargets || (state.phase === 'targetLocked' && state.target.compositeWindows?.length)), hasDecodedFrame });
   const lockedDisplayMode = isRemoteWindowLockedInFullscreen(state) ? fullscreenDisplayMode : initialFullscreenDisplayMode;
-  const lockedBaseRect = useMemo(() => (
-    state.phase === 'targetLocked' && lockedBaseSurface && lockedDisplaySource
-      ? resolveAspectRect(lockedBaseSurface, lockedDisplaySource, lockedDisplayMode, verticalAlign)
-      : null
-  ), [lockedBaseSurface, lockedDisplayMode, lockedDisplaySource, state.phase, verticalAlign]);
-  const lockedSurfaceLayout = useMemo(() => (
-    state.phase === 'targetLocked' && lockedBaseSurface && lockedDisplaySource
-      ? resolveZoomedContentRect(lockedBaseSurface, lockedDisplaySource, fullscreenViewport, lockedDisplayMode, verticalAlign)
-      : null
-  ), [fullscreenViewport, lockedBaseSurface, lockedDisplayMode, lockedDisplaySource, state.phase, verticalAlign]);
-  const lockedDisplaySourceSize = state.phase === 'targetLocked'
-    ? resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current)
-    : null;
+  const lockedBaseRect = useMemo(() => (state.phase === 'targetLocked' && lockedBaseSurface && lockedDisplaySource ? resolveAspectRect(lockedBaseSurface, lockedDisplaySource, lockedDisplayMode, verticalAlign) : null), [lockedBaseSurface, lockedDisplayMode, lockedDisplaySource, state.phase, verticalAlign]);
+  const lockedSurfaceLayout = useMemo(() => (state.phase === 'targetLocked' && lockedBaseSurface && lockedDisplaySource ? resolveZoomedContentRect(lockedBaseSurface, lockedDisplaySource, fullscreenViewport, lockedDisplayMode, verticalAlign) : null), [fullscreenViewport, lockedBaseSurface, lockedDisplayMode, lockedDisplaySource, state.phase, verticalAlign]);
+  const lockedDisplaySourceSize = lockedDisplaySource;
+  const stageGutterLayout = useRemoteWindowSideGutterLayout({ stageWidth: lockedBaseSurface?.width ?? 0, stageHeight: lockedBaseSurface?.height ?? 0, contentRect: lockedBaseRect ? { left: lockedBaseRect.left, width: lockedBaseRect.width } : null, pipActive, immersiveFullscreen, controlsVisible: Boolean(state.phase === 'targetLocked' && authority.controls && (workspacePane || state.mode === 'fullscreen')) });
   const floatingVideoHeightPx = lockedDisplaySourceSize && floatingOverlayWidthPx
     ? Math.round(floatingOverlayWidthPx / Math.max(0.2, Math.min(5, lockedDisplaySourceSize.width / Math.max(1, lockedDisplaySourceSize.height))))
     : null;
@@ -1445,8 +1440,12 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           <div data-testid="remote-window-resize-handle-right" data-no-drag="true" onPointerDown={(e) => handleFloatingResizeStart(e, 'right-bottom')} onPointerMove={handleFloatingResizeMove} onPointerUp={handleFloatingResizeEnd} onPointerCancel={handleFloatingResizeEnd} style={styles.floatingResizeHandleRight} />
         </>
       ) : null}
+      {!immersiveFullscreen && renderProjection.showBottomDock && authority.controls && stageGutterLayout.mode === 'side-rails' && (
+        <RemoteWindowSideGutterRails layout={stageGutterLayout} inputMode={inputMode} inputSupported={isRemoteWindowInputSupported(state.target)} networkHudOpen={networkHudOpen} moreOpen={streamStatusOpen} openCorner={openCorner} screenshotBusy={screenshotBusy} onScreenshot={handleRemoteWindowScreenshot} onToggleInputMode={() => handleSelectInputMode(inputMode === 'touch' ? 'mouse' : 'touch')} onToggleNetworkHud={() => setNetworkHudOpen(!networkHudOpen)} onToggleCorner={toggleCorner} onToggleMore={toggleStreamStatus} onRequestKeyboard={handleRequestKeyboard} onQuickKey={authority.input && activeSessionId && currentLockedStreamId && currentLockedTarget ? (events) => { void dispatchRemoteWindowInputEvents([...events]); } : undefined} />
+      )}
       {!immersiveFullscreen && renderProjection.showBottomDock && authority.controls ? (
         <Dock
+          suppressCornerTriggers={stageGutterLayout.mode === 'side-rails'}
           openCorner={openCorner} onInputExpandedChange={cornerNavigation.setInputExpanded}
           onToggleCorner={toggleCorner}
           moreOpen={streamStatusOpen}
