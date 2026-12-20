@@ -1470,10 +1470,6 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           onSelectTarget={browserSafeSelectTarget} onBottomOcclusionChange={setBottomDockOcclusionPx} streamDebugInfo={{ frameSize: receiverFrameSize, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, sample: lastStatsSample }}
           sendInput={authority.input ? sendDockInput : undefined} inputBlocked={Boolean(navigation?.blocked)} onImagePaste={authority.input ? onImagePaste : undefined} onFileAttach={authority.input ? onFileAttach : undefined}
           renderStreamQuickBar={renderStreamQuickBar ?? EMPTY_STREAM_QUICK_BAR}
-          bitrateTier={bitrateTier}
-          onBitrateTierChange={toolbarProps?.onSelectQualityDirection}
-          videoRouteMode={videoRouteMode}
-          onVideoRouteModeChange={(nextMode) => { setVideoRouteMode(nextMode); pendingIceTransportPolicyRef.current = nextMode === 'relay' ? 'relay' : 'all'; if (state.phase === 'targetLocked') startSelectedTargetRef.current?.(state.target, state.targets, ++streamRequestEpochRef.current); }}
         />
       ) : null}
     </div>
