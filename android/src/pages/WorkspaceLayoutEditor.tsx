@@ -146,7 +146,7 @@ export function WorkspaceLayoutEditor({ layout, onChange, onChoose, onCancel, on
     <header className="wle-heading">
       {onBack && <button type="button" className="wle-nav" aria-label="返回上一级"
         disabled={back?.op === 'inform'} onClick={onBack}>← 返回</button>}
-      <h1>{picker != null ? (editingMultiSelect ? '批量选择内容' : `第 ${editing?.number} 格`) : '分区布局'}</h1>
+      <h1>{picker != null ? (editingMultiSelect ? '批量选择内容' : (editing?.number != null ? `第 ${editing.number} 格` : '选择内容')) : '分区布局'}</h1>
       {picker != null && !editingMultiSelect && editing?.details && <span title={editing.details.title}>将替换 · {editing.details.title}</span>}
       {picker == null && isQuad && <button type="button" className="wle-nav" data-testid="workspace-layout-batch-add" disabled={busy || !canAddSlot}
         onClick={() => onChoose(APPEND_WORKSPACE_PANE_ID, { multiSelect: true })}>＋ 新增内容</button>}

@@ -553,6 +553,21 @@ describe('ConnectionsPage workspace picker', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('does not treat a connecting control-directory diagnostic in lastError as a picker error', () => {
+    const connecting = {
+      ...session,
+      state: 'connecting' as const,
+      lastConnectStage: 'connecting' as const,
+      lastError: 'opening confirmed control directory generation 145 target jason-hw-desktop',
+    };
+    render(<ConnectionsPage workspacePicker savedConnections={[host]} streamControlSessions={[connecting]}
+      onPrepareStreamHost={() => connecting.id} onRequestStreamTargets={vi.fn()} onOpenSettings={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Picker Mac/ }));
+    fireEvent.click(screen.getByRole('button', { name: '浏览器' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('正在读取主机目录');
+  });
+
   it('shows sources before content choices, then catalog selection, with cancellation and no home recovery controls', async () => {
     const connect = vi.fn();
     const requestTargets = vi.fn(async () => ({ requestId: 'picker-catalog', targets: [target('browser'), target('editor', 'com.example.Editor')] }));

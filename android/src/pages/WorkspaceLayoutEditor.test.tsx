@@ -73,6 +73,12 @@ it('only shows the selected slot and picker while editing its source', () => {
   expect(screen.queryByText('terminal')).toBeNull();
 });
 
+it('shows 选择内容 instead of 第 undefined 格 when appending a new pane without multi-select', () => {
+  render(<WorkspaceLayoutEditor {...props()} picker={<div>选择主机</div>} editingPaneId="__append__" />);
+  expect(screen.getByRole('heading', { name: '选择内容' })).toBeTruthy();
+  expect(screen.queryByText(/undefined/)).toBeNull();
+});
+
 it('allows cancellation but blocks repeat edits or apply while awaiting a result', () => {
   const handlers = props();
   const { rerender } = render(<WorkspaceLayoutEditor {...handlers} phase="pending" />);
