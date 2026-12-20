@@ -1,3 +1,4 @@
+use crate::operators::clipboard_hub::{self, ClipboardHubUpsertBody};
 use crate::operators::file_hub::{
     self, FileHubItemQuery, FileHubListQuery, FileHubPullBody, FileHubUploadQuery,
     FILE_HUB_ITEM_TOPIC,
@@ -1008,6 +1009,41 @@ async fn handle_file_hub_item_pull(
     file_hub::handle_item_pull(&rt, &item_id, body.map(|b| b.0).unwrap_or_default()).await
 }
 
+async fn handle_clipboard_hub_items_list(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    clipboard_hub::handle_items_list(&rt).await
+}
+
+async fn handle_clipboard_hub_items_upsert(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    Json(body): Json<ClipboardHubUpsertBody>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    clipboard_hub::handle_items_upsert(&rt, body).await
+}
+
+async fn handle_clipboard_hub_item_delete(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    AxumPath(entry_id): AxumPath<String>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    clipboard_hub::handle_item_delete(&rt, &entry_id).await
+}
+
 pub fn v1_router(rt: Arc<PublicV1Runtime>) -> Router {
     Router::new()
         .route("/v1/health", get(handle_health))
@@ -1043,6 +1079,16 @@ pub fn v1_router(rt: Arc<PublicV1Runtime>) -> Router {
             get(handle_file_hub_item_content_get).head(handle_file_hub_item_content_head),
         )
         .route("/v1/file-hub/items/:item_id/pull", post(handle_file_hub_item_pull))
+        .route(
+            "/v1/clipboard-hub/items",
+            get(handle_clipboard_hub_items_list)
+                .post(handle_clipboard_hub_items_upsert)
+                .layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/v1/clipboard-hub/items/:entry_id",
+            axum::routing::delete(handle_clipboard_hub_item_delete),
+        )
         .merge(crate::skeleton::public_v1_infra_http::v1_infra_router(Arc::clone(&rt)))
         .with_state(rt)
 }

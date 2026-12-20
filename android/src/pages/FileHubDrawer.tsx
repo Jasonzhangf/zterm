@@ -125,6 +125,7 @@ export interface FileHubDrawerProps {
   initialDroppedItems?: readonly ResolvedSuperHubDropItem[] | null;
   onConsumeInitialDropped?: () => void;
   onOpenSettings?: () => void;
+  onOpenClipboard?: () => void;
   onClose: () => void;
 }
 
@@ -501,6 +502,7 @@ export function FileHubDrawer({
   initialDroppedItems,
   onConsumeInitialDropped,
   onOpenSettings,
+  onOpenClipboard,
   onClose,
 }: FileHubDrawerProps) {
   const [hubConfig, setHubConfig] = useState<AccountFileHubConfig>(() => readLocalFileHubConfig());
@@ -1106,6 +1108,20 @@ export function FileHubDrawer({
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
+            {onOpenClipboard && (
+              <AmbientButton
+                type="button"
+                variant="option"
+                data-testid="android-file-hub-open-clipboard"
+                onClick={() => {
+                  onClose();
+                  onOpenClipboard();
+                }}
+                style={headerBtnStyle}
+              >
+                剪贴板
+              </AmbientButton>
+            )}
             <AmbientButton
               type="button"
               variant="option"

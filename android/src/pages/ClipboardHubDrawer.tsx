@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CLIPBOARD_FILTER_LABELS,
+  computeClipboardContentHash,
   createQuickPhraseDraftFromClipboard,
   filterAndSortClipboardEntries,
   removeQuickPhrase,
@@ -11,6 +12,13 @@ import {
   type QuickPhraseItem,
 } from '@zterm/shared';
 import { getBrowserStorage } from '../lib/browser-storage';
+import {
+  evaluateLocalClipboardSync,
+  fetchClipboardHubItems,
+  publishClipboardHubItem,
+  recordAppliedFromHubHash,
+} from '../lib/clipboard-hub-sync-client';
+import type { Host } from '../lib/types';
 import { DeviceClipboardPlugin, isNativeClipboardSupported } from '../plugins/DeviceClipboardPlugin';
 
 export interface ClipboardHubDrawerProps {
@@ -18,9 +26,13 @@ export interface ClipboardHubDrawerProps {
   onClose: () => void;
   onSendTextToRemote: (text: string) => void;
   hasActiveRemoteTarget: boolean;
+  hubHost?: Host | null;
+  embedded?: boolean;
+  defaultTab?: ClipboardTab;
+  onOpenFiles?: () => void;
 }
 
-type ClipboardTab = 'local' | 'shared' | 'phrases';
+export type ClipboardTab = 'local' | 'shared' | 'phrases';
 
 const LOCAL_CLIPBOARD_KEY = 'zterm:android:clipboard-history:v1';
 const SHARED_CLIPBOARD_KEY = 'zterm:android:shared-clipboard:v1';
@@ -60,8 +72,12 @@ export function ClipboardHubDrawer({
   onClose,
   onSendTextToRemote,
   hasActiveRemoteTarget,
+  hubHost,
+  embedded = false,
+  defaultTab = 'local',
+  onOpenFiles,
 }: ClipboardHubDrawerProps) {
-  const [tab, setTab] = useState<ClipboardTab>('local');
+  const [tab, setTab] = useState<ClipboardTab>(defaultTab);
   const [filterMode, setFilterMode] = useState<ClipboardFilterMode>('mixed-chronological');
   const [localItems, setLocalItems] = useState<ClipboardHistoryItem[]>(() => readStoredList(LOCAL_CLIPBOARD_KEY));
   const [sharedItems, setSharedItems] = useState<ClipboardHistoryItem[]>(() => readStoredList(SHARED_CLIPBOARD_KEY));
@@ -84,12 +100,17 @@ export function ClipboardHubDrawer({
         text = await navigator.clipboard.readText().catch(() => '');
       }
       if (!text) return;
+      const syncDecision = evaluateLocalClipboardSync('text', text);
+      if (syncDecision.action === 'ignore-hub-echo') {
+        return;
+      }
       const nowMs = Date.now();
       setLocalItems((prev) => {
         const next = [...upsertClipboardHistoryEntry(prev, {
           entryId: `clip-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
           kind: 'text',
           text,
+          contentHash: syncDecision.contentHash,
           sourceDevice: 'Android',
           createdAt: new Date(nowMs).toISOString(),
           updatedAtMs: nowMs,
@@ -97,16 +118,49 @@ export function ClipboardHubDrawer({
         writeStoredList(LOCAL_CLIPBOARD_KEY, next);
         return next;
       });
+      if (hubHost && syncDecision.action === 'publish-to-hub') {
+        void publishClipboardHubItem(hubHost, {
+          kind: 'text',
+          text,
+          sourceDevice: 'Android',
+          contentHash: syncDecision.contentHash,
+        })
+          .then((remoteItems) => {
+            if (remoteItems.length > 0) {
+              setSharedItems(remoteItems);
+              writeStoredList(SHARED_CLIPBOARD_KEY, remoteItems);
+            }
+          })
+          .catch(() => {
+            // keep local item even if remote push fails
+          });
+      }
     } catch {
       // ignore clipboard read permission errors
     }
-  }, []);
+  }, [hubHost]);
+
+  const refreshSharedClipboard = useCallback(async () => {
+    if (!hubHost) return;
+    try {
+      const items = await fetchClipboardHubItems(hubHost);
+      setSharedItems(items);
+      writeStoredList(SHARED_CLIPBOARD_KEY, items);
+    } catch {
+      // retain cached shared items if hub node is temporarily unreachable
+    }
+  }, [hubHost]);
 
   useEffect(() => {
-    if (open) {
-      void captureLocalClipboard();
-    }
-  }, [open, captureLocalClipboard]);
+    if (!open) return undefined;
+    void captureLocalClipboard();
+    void refreshSharedClipboard();
+    if (!hubHost) return undefined;
+    const timer = window.setInterval(() => {
+      void refreshSharedClipboard();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [open, hubHost, captureLocalClipboard, refreshSharedClipboard]);
 
   const visibleEntries = useMemo(() => {
     const source = tab === 'shared' ? sharedItems : localItems;
@@ -158,43 +212,83 @@ export function ClipboardHubDrawer({
   };
 
   const handleShareItem = (item: ClipboardHistoryItem) => {
+    const contentHash = item.contentHash || computeClipboardContentHash(item.kind, item.text, item.imagePngBase64);
     const next = [...upsertClipboardHistoryEntry(sharedItems, {
       ...item,
+      contentHash,
       shared: true,
       updatedAtMs: Date.now(),
     })];
     setSharedItems(next);
     writeStoredList(SHARED_CLIPBOARD_KEY, next);
+    if (hubHost) {
+      void publishClipboardHubItem(hubHost, {
+        kind: item.kind,
+        text: item.text,
+        imagePngBase64: item.imagePngBase64,
+        sourceDevice: item.sourceDevice || 'Android',
+        contentHash,
+      })
+        .then((remoteItems) => {
+          if (remoteItems.length > 0) {
+            setSharedItems(remoteItems);
+            writeStoredList(SHARED_CLIPBOARD_KEY, remoteItems);
+          }
+        })
+        .catch(() => {
+          // keep local shared cache
+        });
+    }
     setStatusText('已加入远程共享剪贴板');
+  };
+
+  const handleCopyItemToSystemClipboard = async (item: ClipboardHistoryItem) => {
+    const hash = item.contentHash || computeClipboardContentHash(item.kind, item.text, item.imagePngBase64);
+    recordAppliedFromHubHash(hash);
+    try {
+      setErrorText(null);
+      if (item.kind === 'text' && item.text !== undefined) {
+        if (isNativeClipboardSupported()) {
+          await DeviceClipboardPlugin.writeText({ value: item.text });
+        } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(item.text);
+        }
+        setStatusText('已拷贝文本到系统剪贴板（幂等）');
+        return;
+      }
+      if (item.kind === 'image' && item.imagePngBase64 && typeof navigator !== 'undefined' && navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+        const binary = atob(item.imagePngBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        const blob = new Blob([bytes], { type: 'image/png' });
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        setStatusText('已拷贝图片到系统剪贴板（幂等）');
+        return;
+      }
+      setErrorText('当前环境不支持写入该剪贴板格式');
+    } catch (error) {
+      setErrorText(error instanceof Error ? error.message : '写入系统剪贴板失败');
+    }
   };
 
   if (!open) return null;
 
-  return (
-    <div
-      data-testid="android-clipboard-hub-drawer"
-      role="dialog"
-      aria-modal="true"
-      aria-label="剪贴板与快捷短语"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 960,
-        background: 'rgba(6, 10, 18, 0.78)',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'flex-end',
-      }}
-    >
+  const panelBody = (
       <div
         style={{
           background: 'var(--zterm-panel-surface, #111827)',
           color: 'var(--zterm-panel-text, #f8fafc)',
-          borderTopLeftRadius: 16,
-          borderTopRightRadius: 16,
-          borderTop: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.14))',
-          padding: 16,
-          maxHeight: '86vh',
+          ...(embedded
+            ? { flex: 1, minHeight: 0, padding: 12 }
+            : {
+                borderTopLeftRadius: 16,
+                borderTopRightRadius: 16,
+                borderTop: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.14))',
+                padding: 16,
+                maxHeight: '86vh',
+              }),
           display: 'flex',
           flexDirection: 'column',
           gap: 10,
@@ -203,6 +297,19 @@ export function ClipboardHubDrawer({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ fontSize: 16, fontWeight: 700 }}>剪贴板与快捷短语</div>
           <div style={{ display: 'flex', gap: 8 }}>
+            {onOpenFiles && (
+              <button
+                type="button"
+                data-testid="android-clipboard-open-files"
+                onClick={() => {
+                  onClose();
+                  onOpenFiles();
+                }}
+                style={{ padding: '6px 10px', borderRadius: 8 }}
+              >
+                文件
+              </button>
+            )}
             <button type="button" onClick={() => void captureLocalClipboard()} style={{ padding: '6px 10px', borderRadius: 8 }}>
               读取本机
             </button>
@@ -304,6 +411,42 @@ export function ClipboardHubDrawer({
           </div>
         ) : (
           <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 120 }}>
+            {tab === 'shared' && sharedItems[0] && (
+              <div
+                data-testid="android-clipboard-latest-card"
+                style={{
+                  padding: 10,
+                  borderRadius: 10,
+                  background: 'rgba(59,130,246,0.14)',
+                  border: '1px solid rgba(59,130,246,0.35)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 8,
+                }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, opacity: 0.85 }}>
+                    中转站最新 · {sharedItems[0].sourceDevice || '远端'}
+                  </div>
+                  {sharedItems[0].kind === 'image' && sharedItems[0].imagePngBase64 ? (
+                    <img src={`data:image/png;base64,${sharedItems[0].imagePngBase64}`} alt="最新剪贴板图片" style={{ maxHeight: 48, borderRadius: 6, marginTop: 4 }} />
+                  ) : (
+                    <div style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 2 }}>
+                      {sharedItems[0].text}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  data-testid="android-clipboard-use-latest"
+                  onClick={() => void handleCopyItemToSystemClipboard(sharedItems[0]!)}
+                  style={{ padding: '6px 10px', borderRadius: 8, fontWeight: 600, flexShrink: 0 }}
+                >
+                  使用最新版
+                </button>
+              </div>
+            )}
             {visibleEntries.length === 0 ? (
               <div style={{ fontSize: 13, opacity: 0.6, textAlign: 'center', padding: 20 }}>
                 当前筛选模式下暂无剪贴板内容
@@ -312,6 +455,9 @@ export function ClipboardHubDrawer({
               visibleEntries.map((item) => (
                 <div key={item.entryId} style={{ padding: 10, borderRadius: 10, background: 'rgba(255,255,255,0.04)', display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 2 }}>
+                      {item.sourceDevice || '本机'} · {item.kind === 'image' ? '图片' : '文本'}
+                    </div>
                     {item.kind === 'image' && item.imagePngBase64 ? (
                       <img src={`data:image/png;base64,${item.imagePngBase64}`} alt="剪贴板图片" style={{ maxHeight: 60, borderRadius: 6 }} />
                     ) : (
@@ -319,6 +465,7 @@ export function ClipboardHubDrawer({
                     )}
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button type="button" onClick={() => void handleCopyItemToSystemClipboard(item)}>拷贝到本机</button>
                     {item.kind === 'text' && item.text && (
                       <>
                         <button type="button" onClick={() => handleSendText(item.text!)}>发送</button>
@@ -335,6 +482,27 @@ export function ClipboardHubDrawer({
           </div>
         )}
       </div>
+  );
+
+  if (embedded) return panelBody;
+
+  return (
+    <div
+      data-testid="android-clipboard-hub-drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="剪贴板与快捷短语"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 960,
+        background: 'rgba(6, 10, 18, 0.78)',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'flex-end',
+      }}
+    >
+      {panelBody}
     </div>
   );
 }
