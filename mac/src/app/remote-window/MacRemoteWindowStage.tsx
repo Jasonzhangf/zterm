@@ -746,7 +746,10 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           title: app.title,
         })),
       );
-      mic = new MacVirtualMicController(transport);
+      mic = new MacVirtualMicController(
+        transport,
+        (pcm16, sampleRate) => client.sendVirtualMicPcm(pcm16, sampleRate),
+      );
       if (persistKey) {
         embeddedStreamCache.set(persistKey, { client, mic, transport });
       }
