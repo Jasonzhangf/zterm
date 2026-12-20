@@ -216,7 +216,7 @@ export const TERMINAL_IME_KEY_ROUTE_CHIPS: CompositeChip<readonly TerminalImeKey
   bindTypedChips('terminal_keyboard.ime_key_route.chips', 'ime_key_facts', 'ime_key_action', [
     chip('classify_ime_key_route', 'ime_key_facts', 'classified_ime_key', 'Pure',
       (_t: readonly TerminalImeKeyRouteRow[], input: TerminalImeKeyRouteHotInput) => ({
-        sessionEligible: !input.disposed && input.hasActiveSession && !input.quickBarEditorFocused,
+        sessionEligible: !input.disposed && !input.quickBarEditorFocused && (input.hasActiveSession || input.hasRemoteWindowInputContext),
         hasRemoteWindowInputContext: input.hasRemoteWindowInputContext,
         metaKey: input.metaKey,
         hasCtrlChord: input.hasCtrlChord,

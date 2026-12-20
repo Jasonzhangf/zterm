@@ -442,6 +442,11 @@ export function resolveTerminalKeyboardInput(
     : null;
 }
 
+export function isMobileImeEnterBeforeInput(inputType: string, data: string | null): boolean {
+  if (inputType === 'insertLineBreak' || inputType === 'insertParagraph') return true;
+  return inputType === 'insertText' && data !== null && /^[\r\n]+$/.test(data);
+}
+
 export function createTerminalDomInputController({
   input,
   sessionIdRef,
@@ -511,7 +516,7 @@ export function createTerminalDomInputController({
   };
 
   const handleBeforeInput = (event: InputEvent) => {
-    if (event.inputType === 'insertLineBreak' || event.inputType === 'insertParagraph') {
+    if (isMobileImeEnterBeforeInput(event.inputType, event.data)) {
       event.preventDefault();
       sendImmediateTerminalInput('\r');
       return;

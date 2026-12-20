@@ -93,7 +93,8 @@ public class ImeAnchorPlugin extends Plugin {
             EditorInfo.IME_ACTION_DONE,
             EditorInfo.IME_ACTION_SEND,
             EditorInfo.IME_ACTION_GO,
-            EditorInfo.IME_ACTION_NEXT
+            EditorInfo.IME_ACTION_NEXT,
+            EditorInfo.IME_ACTION_SEARCH
         )));
     }
 
@@ -394,6 +395,20 @@ public class ImeAnchorPlugin extends Plugin {
         notifyListeners("key", payload);
     }
 
+    void flushPendingEditableBeforeEnter(String source) {
+        if (imeEditText == null) {
+            return;
+        }
+        Editable editable = imeEditText.getText();
+        if (editable == null || editable.length() == 0 || isLineBreakOnly(editable)) {
+            return;
+        }
+        dispatchInputLogicEvents(
+            inputLogic.onFinishComposingText(editable.toString()),
+            source
+        );
+    }
+
     private void emitImeEnterKey(String source) {
         Log.i(TAG, "emitImeEnterKey(): source=" + source);
         emitHardwareKey("Enter", "Enter", false, false, false, false);
@@ -665,6 +680,17 @@ public class ImeAnchorPlugin extends Plugin {
         }
 
         @Override
+        public void onEditorAction(int actionCode) {
+            if (plugin != null && isEnterEditorAction(actionCode)) {
+                plugin.flushPendingEditableBeforeEnter("onEditorAction");
+                plugin.emitImeEnterKey("onEditorAction");
+                plugin.clearImeEditText();
+                return;
+            }
+            super.onEditorAction(actionCode);
+        }
+
+        @Override
         public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
             Log.i(TAG, "onCreateInputConnection()");
             InputConnection target = super.onCreateInputConnection(outAttrs);
@@ -686,13 +712,29 @@ public class ImeAnchorPlugin extends Plugin {
 
                 @Override
                 public boolean sendKeyEvent(KeyEvent event) {
-                    if (plugin != null
-                        && event.getAction() == KeyEvent.ACTION_DOWN
-                        && event.getKeyCode() == KeyEvent.KEYCODE_DEL) {
-                        Editable editable = getText();
-                        if (editable == null || editable.length() == 0) {
-                            plugin.emitBackspace(1);
+                    if (plugin != null && event != null) {
+                        int keyCode = event.getKeyCode();
+                        if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                                plugin.flushPendingEditableBeforeEnter("sendKeyEvent");
+                                plugin.emitHardwareKey(
+                                    "Enter",
+                                    mapHardwareKeyEventToCode(keyCode, event),
+                                    event.isCtrlPressed(),
+                                    event.isAltPressed(),
+                                    event.isMetaPressed(),
+                                    event.isShiftPressed()
+                                );
+                                plugin.clearImeEditText();
+                            }
                             return true;
+                        }
+                        if (event.getAction() == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DEL) {
+                            Editable editable = getText();
+                            if (editable == null || editable.length() == 0) {
+                                plugin.emitBackspace(1);
+                                return true;
+                            }
                         }
                     }
                     return super.sendKeyEvent(event);
@@ -751,6 +793,7 @@ public class ImeAnchorPlugin extends Plugin {
                 @Override
                 public boolean performEditorAction(int actionCode) {
                     if (plugin != null && isEnterEditorAction(actionCode)) {
+                        plugin.flushPendingEditableBeforeEnter("performEditorAction");
                         plugin.emitImeEnterKey("performEditorAction");
                         plugin.clearImeEditText();
                         return true;

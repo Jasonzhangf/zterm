@@ -197,4 +197,26 @@ describe('Wave 16 Android Terminal Keyboard Viewport & IME Chip Spec Circuits', 
       hasHarmonyRemoteIme: true,
     }, harmonyOverride)).toBe('web-terminal-focus');
   });
+
+  it('forwards Android IME key events when remote window input context is active without an active terminal session', () => {
+    expect(decideTerminalImeKeyRoute(TERMINAL_IME_KEY_ROUTE_TABLE, {
+      disposed: false,
+      hasActiveSession: false,
+      quickBarEditorFocused: false,
+      hasRemoteWindowInputContext: true,
+      metaKey: false,
+      hasCtrlChord: false,
+      hasTerminalKeySequence: false,
+    })).toBe('forward-remote-window-key');
+
+    expect(decideTerminalImeKeyRoute(TERMINAL_IME_KEY_ROUTE_TABLE, {
+      disposed: false,
+      hasActiveSession: false,
+      quickBarEditorFocused: false,
+      hasRemoteWindowInputContext: false,
+      metaKey: false,
+      hasCtrlChord: false,
+      hasTerminalKeySequence: false,
+    })).toBe('ignore-key');
+  });
 });

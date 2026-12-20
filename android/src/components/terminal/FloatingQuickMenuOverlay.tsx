@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState, type MutableRefObject, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject, type RefObject } from "react";
 import { AmbientButton, AmbientTextarea } from "../ambient";
 import type { QuickAction } from "../../lib/types";
+import { isMobileImeEnterBeforeInput } from "@zterm/shared/terminal/renderer";
 import {
   floatingPillButton,
   formatSnippetPreview,
@@ -76,6 +77,41 @@ export function FloatingQuickMenuOverlay(props: FloatingQuickMenuOverlayProps) {
   const [floatingPanelTab, setFloatingPanelTab] =
     useState<FloatingPanelTab>("quick-actions");
   const doubleTapRef = useRef<{ id: string; timer: number } | null>(null);
+  const quickInputComposingRef = useRef(false);
+  const lastQuickInputEnterAtRef = useRef(0);
+
+  const submitOrSendEnter = useCallback(() => {
+    const now = Date.now();
+    if (now - lastQuickInputEnterAtRef.current < 80) return;
+    lastQuickInputEnterAtRef.current = now;
+    if (quickInputValueRef.current.trim()) {
+      sendSessionDraft();
+      return;
+    }
+    onSendSequence?.("\r");
+  }, [onSendSequence, quickInputValueRef, sendSessionDraft]);
+  const submitOrSendEnterRef = useRef(submitOrSendEnter);
+  submitOrSendEnterRef.current = submitOrSendEnter;
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const editor = quickInputTextareaRef.current;
+    if (!editor) return undefined;
+    const onBeforeInput = (event: InputEvent) => {
+      if (
+        !event.isComposing
+        && !quickInputComposingRef.current
+        && isMobileImeEnterBeforeInput(event.inputType, event.data)
+      ) {
+        event.preventDefault();
+        submitOrSendEnterRef.current();
+      }
+    };
+    editor.addEventListener("beforeinput", onBeforeInput);
+    return () => {
+      editor.removeEventListener("beforeinput", onBeforeInput);
+    };
+  }, [open, quickInputTextareaRef]);
 
   const handleQuickActionDoubleTap = useCallback(
     (actionId: string, sequence: string) => {
@@ -229,14 +265,26 @@ export function FloatingQuickMenuOverlay(props: FloatingQuickMenuOverlayProps) {
               >
                 <AmbientTextarea
                   ref={quickInputTextareaRef}
+                  enterKeyHint="send"
                   value={quickInputValue}
+                  onCompositionStart={() => {
+                    quickInputComposingRef.current = true;
+                  }}
+                  onCompositionEnd={() => {
+                    quickInputComposingRef.current = false;
+                  }}
                   onChange={(event) =>
                     persistQuickInputValue(event.target.value)
                   }
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
+                    if (
+                      event.key === "Enter"
+                      && !event.shiftKey
+                      && !event.nativeEvent.isComposing
+                      && !quickInputComposingRef.current
+                    ) {
                       event.preventDefault();
-                      sendSessionDraft();
+                      submitOrSendEnter();
                     }
                   }}
                   placeholder="预输入内容，按 session 持久化"
