@@ -1,5 +1,11 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 
+let localClipboardWriteRecorder: ((text: string) => void) | null = null;
+
+export function setLocalClipboardWriteRecorder(recorder: ((text: string) => void) | null): void {
+  localClipboardWriteRecorder = recorder;
+}
+
 export interface DeviceClipboardPlugin {
   readText(): Promise<{ value: string }>;
   writeText(options: { value: string }): Promise<void>;
@@ -31,7 +37,11 @@ export const DeviceClipboardPlugin: DeviceClipboardPlugin = {
   },
   async writeText(options) {
     const bridge = harmonyClipboard();
-    if (!bridge) return DeviceClipboardNative.writeText(options);
-    await bridge.writeText(options.value);
+    if (!bridge) {
+      await DeviceClipboardNative.writeText(options);
+    } else {
+      await bridge.writeText(options.value);
+    }
+    localClipboardWriteRecorder?.(options.value);
   },
 };

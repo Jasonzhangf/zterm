@@ -14,13 +14,20 @@ import {
 import { getBrowserStorage } from '../lib/browser-storage';
 import { AmbientButton } from '../components/ambient';
 import {
+  appendLocalClipboardStack,
+  clearLocalClipboardStack,
   evaluateLocalClipboardSync,
   fetchClipboardHubItems,
   publishClipboardHubItem,
+  readLocalClipboardStack,
   recordAppliedFromHubHash,
 } from '../lib/clipboard-hub-sync-client';
 import type { Host } from '../lib/types';
-import { DeviceClipboardPlugin, isNativeClipboardSupported } from '../plugins/DeviceClipboardPlugin';
+import {
+  DeviceClipboardPlugin,
+  isNativeClipboardSupported,
+  setLocalClipboardWriteRecorder,
+} from '../plugins/DeviceClipboardPlugin';
 
 export interface ClipboardHubDrawerProps {
   open: boolean;
@@ -36,9 +43,12 @@ export interface ClipboardHubDrawerProps {
 
 export type ClipboardTab = 'local' | 'shared' | 'phrases';
 
-const LOCAL_CLIPBOARD_KEY = 'zterm:android:clipboard-history:v1';
 const SHARED_CLIPBOARD_KEY = 'zterm:android:shared-clipboard:v1';
 const QUICK_PHRASES_KEY = 'zterm:android:quick-phrases:v1';
+
+setLocalClipboardWriteRecorder((text) => {
+  appendLocalClipboardStack({ kind: 'text', text, sourceDevice: '本机' });
+});
 
 const DEFAULT_QUICK_PHRASES: readonly QuickPhraseItem[] = [
   { phraseId: 'default-continue', title: '继续执行', content: '继续执行', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z' },
@@ -89,7 +99,7 @@ export function ClipboardHubDrawer({
 }: ClipboardHubDrawerProps) {
   const [tab, setTab] = useState<ClipboardTab>(defaultTab);
   const [filterMode, setFilterMode] = useState<ClipboardFilterMode>('mixed-chronological');
-  const [localItems, setLocalItems] = useState<ClipboardHistoryItem[]>(() => readStoredList(LOCAL_CLIPBOARD_KEY));
+  const [localItems, setLocalItems] = useState<ClipboardHistoryItem[]>(() => readLocalClipboardStack());
   const [sharedItems, setSharedItems] = useState<ClipboardHistoryItem[]>(() => readStoredList(SHARED_CLIPBOARD_KEY));
   const [quickPhrases, setQuickPhrases] = useState<QuickPhraseItem[]>(() => {
     const stored = readStoredList<QuickPhraseItem>(QUICK_PHRASES_KEY);
@@ -105,6 +115,7 @@ export function ClipboardHubDrawer({
 
   const captureLocalClipboard = useCallback(async () => {
     try {
+      setErrorText(null);
       let text = '';
       if (isNativeClipboardSupported()) {
         const res = await DeviceClipboardPlugin.readText();
@@ -112,25 +123,22 @@ export function ClipboardHubDrawer({
       } else if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
         text = await navigator.clipboard.readText().catch(() => '');
       }
-      if (!text) return;
+      if (!text) {
+        setStatusText('本机剪贴板暂无文本内容');
+        return;
+      }
       const syncDecision = evaluateLocalClipboardSync('text', text);
+      const next = appendLocalClipboardStack({
+        kind: 'text',
+        text,
+        contentHash: syncDecision.contentHash,
+        sourceDevice: '本机',
+      });
+      setLocalItems(next);
+      setStatusText('已读取本机剪贴板并加入历史栈');
       if (syncDecision.action === 'ignore-hub-echo') {
         return;
       }
-      const nowMs = Date.now();
-      setLocalItems((prev) => {
-        const next = [...upsertClipboardHistoryEntry(prev, {
-          entryId: `clip-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-          kind: 'text',
-          text,
-          contentHash: syncDecision.contentHash,
-          sourceDevice: 'Android',
-          createdAt: new Date(nowMs).toISOString(),
-          updatedAtMs: nowMs,
-        })];
-        writeStoredList(LOCAL_CLIPBOARD_KEY, next);
-        return next;
-      });
       if (hubHost && syncDecision.action === 'publish-to-hub') {
         void publishClipboardHubItem(hubHost, {
           kind: 'text',
@@ -148,8 +156,8 @@ export function ClipboardHubDrawer({
             // keep local item even if remote push fails
           });
       }
-    } catch {
-      // ignore clipboard read permission errors
+    } catch (error) {
+      setErrorText(error instanceof Error ? error.message : '读取本机剪贴板失败');
     }
   }, [hubHost]);
 
@@ -193,6 +201,7 @@ export function ClipboardHubDrawer({
 
   useEffect(() => {
     if (!open) return undefined;
+    setLocalItems(readLocalClipboardStack());
     void refreshSharedClipboard();
     if (candidateHosts.length === 0) return undefined;
     const timer = window.setInterval(() => {
@@ -292,6 +301,14 @@ export function ClipboardHubDrawer({
         } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
           await navigator.clipboard.writeText(item.text);
         }
+        setLocalItems(
+          appendLocalClipboardStack({
+            kind: 'text',
+            text: item.text,
+            contentHash: hash,
+            sourceDevice: item.sourceDevice || '本机',
+          }),
+        );
         setStatusText('已拷贝文本到系统剪贴板（幂等）');
         return;
       }
@@ -303,6 +320,14 @@ export function ClipboardHubDrawer({
         }
         const blob = new Blob([bytes], { type: 'image/png' });
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        setLocalItems(
+          appendLocalClipboardStack({
+            kind: 'image',
+            imagePngBase64: item.imagePngBase64,
+            contentHash: hash,
+            sourceDevice: item.sourceDevice || '本机',
+          }),
+        );
         setStatusText('已拷贝图片到系统剪贴板（幂等）');
         return;
       }
@@ -377,11 +402,6 @@ export function ClipboardHubDrawer({
             )}
           </div>
           <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-            {!onOpenFiles && (
-              <AmbientButton type="button" variant="option" onClick={() => void captureLocalClipboard()} style={headerBtnStyle}>
-                读取本机
-              </AmbientButton>
-            )}
             <AmbientButton type="button" variant="option" onClick={onClose} style={headerBtnStyle}>
               关闭
             </AmbientButton>
@@ -389,29 +409,30 @@ export function ClipboardHubDrawer({
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {!onOpenFiles && (
-            <AmbientButton
-              type="button"
-              variant="option"
-              aria-pressed={tab === 'local'}
-              onClick={() => setTab('local')}
-              style={{ ...headerBtnStyle, fontWeight: tab === 'local' ? 700 : 500 }}
-            >
-              本机 ({localItems.length})
-            </AmbientButton>
-          )}
           <AmbientButton
             type="button"
             variant="option"
-            aria-pressed={tab === 'shared'}
-            onClick={() => setTab('shared')}
-            style={{ ...headerBtnStyle, fontWeight: tab === 'shared' ? 700 : 500 }}
+            data-testid="android-clipboard-tab-local"
+            aria-pressed={tab === 'local'}
+            onClick={() => setTab('local')}
+            style={{ ...headerBtnStyle, fontWeight: tab === 'local' ? 700 : 500 }}
           >
-            {onOpenFiles ? `剪贴板历史 (${sharedItems.length})` : `共享 (${sharedItems.length})`}
+            本机 ({localItems.length})
           </AmbientButton>
           <AmbientButton
             type="button"
             variant="option"
+            data-testid="android-clipboard-tab-shared"
+            aria-pressed={tab === 'shared'}
+            onClick={() => setTab('shared')}
+            style={{ ...headerBtnStyle, fontWeight: tab === 'shared' ? 700 : 500 }}
+          >
+            {onOpenFiles ? `远端共享 (${sharedItems.length})` : `共享 (${sharedItems.length})`}
+          </AmbientButton>
+          <AmbientButton
+            type="button"
+            variant="option"
+            data-testid="android-clipboard-tab-phrases"
             aria-pressed={tab === 'phrases'}
             onClick={() => setTab('phrases')}
             style={{ ...headerBtnStyle, fontWeight: tab === 'phrases' ? 700 : 500 }}
@@ -502,6 +523,32 @@ export function ClipboardHubDrawer({
           </div>
         ) : (
           <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 120 }}>
+            {tab === 'local' && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <AmbientButton
+                  type="button"
+                  variant="option"
+                  data-testid="android-clipboard-capture-local"
+                  onClick={() => void captureLocalClipboard()}
+                  style={{ padding: '6px 12px', borderRadius: 10, fontSize: 12, fontWeight: 600 }}
+                >
+                  读取本机
+                </AmbientButton>
+                {localItems.length > 0 && (
+                  <AmbientButton
+                    type="button"
+                    variant="option"
+                    onClick={() => {
+                      setLocalItems(clearLocalClipboardStack());
+                      setStatusText('已清空本机剪贴板历史');
+                    }}
+                    style={{ padding: '6px 10px', borderRadius: 10, fontSize: 12, opacity: 0.8 }}
+                  >
+                    清空历史
+                  </AmbientButton>
+                )}
+              </div>
+            )}
             {tab === 'shared' && sharedItems[0] && (
               <div
                 data-testid="android-clipboard-latest-card"
