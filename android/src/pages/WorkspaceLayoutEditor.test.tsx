@@ -25,7 +25,7 @@ it('edits fixed slots without switching the active window or applying prematurel
   const handlers = props();
   const { rerender } = render(<WorkspaceLayoutEditor {...handlers} />);
   fireEvent.click(button('添加到第 3 格'));
-  expect(handlers.onChoose).toHaveBeenCalledWith(draft.panes[2]!.id);
+  expect(handlers.onChoose).toHaveBeenCalledWith(draft.panes[2]!.id, { multiSelect: true });
   expect(handlers.onChange).not.toHaveBeenCalled();
   fireEvent.click(button('将第 4 格设为主位'));
   const promoted = handlers.onChange.mock.calls[0]![0];
@@ -104,11 +104,11 @@ it('applies the original saved layout by name in one tap and blocks re-entry dur
   expect(handlers.onLoad).toHaveBeenCalledOnce();
 });
 
-it('exposes Back, Choose Host, and Exit actions in the layout header without altering saved slots', () => {
+it('exposes Back, batch Choose Host, and Exit actions in the layout header without altering saved slots', () => {
   const handlers = { ...props(), onBack: vi.fn(), onExit: vi.fn() };
   render(<WorkspaceLayoutEditor {...handlers} />);
-  fireEvent.click(screen.getByTestId('workspace-layout-choose-host'));
-  expect(handlers.onChoose).toHaveBeenCalledWith(draft.activePaneId);
+  fireEvent.click(screen.getByTestId('workspace-layout-batch-add'));
+  expect(handlers.onChoose).toHaveBeenCalledWith(draft.panes[1]!.id, { multiSelect: true });
   fireEvent.click(button('返回上一级'));
   expect(handlers.onBack).toHaveBeenCalledOnce();
   fireEvent.click(button('退出布局'));

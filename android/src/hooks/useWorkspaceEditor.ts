@@ -29,11 +29,13 @@ const CANDIDATE_GROUP_POLICY = [
 const FLOW = [
   { from: 'live', event: 'edit', op: 'copy' },
   { from: 'live', event: 'choose', op: 'copy-select' },
+  { from: 'live', event: 'load', op: 'load-apply' },
   { from: 'overview', event: 'choose', op: 'select' },
   { from: 'overview', event: 'change', op: 'replace' },
   { from: 'overview', event: 'load', op: 'load-apply' },
   { from: 'overview', event: 'apply', op: 'prepare' },
   { from: 'picker', event: 'bind', op: 'bind' },
+  { from: 'picker', event: 'bind-batch', op: 'bind-batch' },
   { from: 'picker', event: 'back', op: 'overview' },
   { from: 'overview', event: 'back', op: 'discard' },
   { from: 'pending', event: 'back', op: 'withdraw', message: '正在准备窗口，可以取消。' },
@@ -129,7 +131,7 @@ const MUTATIONS = [
 
 function draftLayout(layout: AndroidWorkspaceState) {
   const grid = setQuadLayout(layout, layout.quadLayout ?? 'bottom');
-  return layout.panes.length === 1 ? { ...grid, quadLayout: undefined } : grid;
+  return layout.panes.length === 1 && !layout.quadLayout ? { ...grid, quadLayout: undefined } : grid;
 }
 
 function appliedLayout(layout: AndroidWorkspaceState) {
@@ -171,6 +173,8 @@ export function useWorkspaceEditor(
   }
   function send(event: typeof FLOW[number]['event'], data: {
     pane?: string; layout?: AndroidWorkspaceState; content?: WorkspaceContent;
+    contents?: readonly WorkspaceContent[];
+    autoApply?: boolean;
     /** Complete target directory for the selected host, before picker filtering. */
     catalog?: readonly StreamContent[];
     attempt?: string; group?: string; error?: string; page?: WorkspaceBookPage; control?: WorkspaceControl;
@@ -190,10 +194,20 @@ export function useWorkspaceEditor(
       }
       case 'select': update({ ...prev!, pane: data.pane, error: undefined }); break;
       case 'replace': update({ ...prev!, layout: data.layout!, error: undefined }); break;
-      case 'load-apply':
-        send('change', { layout: { ...draftLayout(data.layout!), quadLayout: data.layout!.quadLayout } });
+      case 'load-apply': {
+        const nextLayout = { ...draftLayout(data.layout!), quadLayout: data.layout!.quadLayout };
+        if (!prev) {
+          update({
+            page: page.id,
+            newTab: data.page && data.page.id !== page.id ? data.page.id : undefined,
+            layout: nextLayout,
+          });
+        } else {
+          send('change', { layout: nextLayout });
+        }
         send('apply');
         break;
+      }
       case 'overview': update({ ...prev!, pane: undefined }); break;
       case 'discard': update(); break;
       case 'wait': break;
@@ -241,6 +255,83 @@ export function useWorkspaceEditor(
         update({ page: prev!.page, newTab: prev!.newTab, layout: { ...layout, panes,
           activePaneId: binding.focus === 'selected' ? pane! : layout.activePaneId,
           quadLayout: binding.orientation === 'expand' ? 'bottom' : layout.quadLayout } });
+        break;
+      }
+      case 'bind-batch': {
+        const items = data.contents ?? [];
+        if (items.length === 0) {
+          update({ ...prev!, pane: undefined });
+          break;
+        }
+        let layout = prev!.layout;
+        let panes = layout.panes.map(p => ({ ...p, tabs: [...p.tabs] }));
+        let activePaneId = layout.activePaneId;
+        let firstFilledPaneId: string | undefined;
+        let startPaneConsumed = false;
+
+        for (const content of items) {
+          const { layout: dedupedLayout, existing } = boundPane({ ...layout, panes, activePaneId }, content, data.catalog);
+          layout = dedupedLayout;
+          panes = layout.panes.map(p => ({ ...p, tabs: [...p.tabs] }));
+          if (existing) {
+            const idx = panes.findIndex(p => p.id === existing.id);
+            if (idx >= 0) {
+              panes[idx] = {
+                ...panes[idx]!,
+                tabs: panes[idx]!.tabs.map(tab => tab.id === panes[idx]!.activeTabId ? { ...tab, content } : tab),
+              };
+              if (!firstFilledPaneId) firstFilledPaneId = panes[idx]!.id;
+            }
+            continue;
+          }
+          // Prefer requested empty pane first, then next empty pane, else append up to MAX_QUAD_PANES.
+          let targetIdx = -1;
+          if (!startPaneConsumed && prev!.pane) {
+            const requestedIdx = panes.findIndex(p => p.id === prev!.pane);
+            if (requestedIdx >= 0 && panes[requestedIdx]!.tabs.length === 0) {
+              targetIdx = requestedIdx;
+              startPaneConsumed = true;
+            }
+          }
+          if (targetIdx < 0) {
+            targetIdx = panes.findIndex(p => p.tabs.length === 0);
+          }
+          if (targetIdx < 0 && panes.length < MAX_QUAD_PANES) {
+            const newPane = { id: generateWorkspaceId('pane'), size: 1, tabs: [], activeTabId: '' };
+            panes.push(newPane);
+            targetIdx = panes.length - 1;
+          }
+          if (targetIdx < 0 && !startPaneConsumed && prev!.pane) {
+            targetIdx = panes.findIndex(p => p.id === prev!.pane);
+            startPaneConsumed = true;
+          }
+          if (targetIdx < 0) break;
+          const id = content.kind === 'tui' ? 'tab-' + content.sessionId : generateWorkspaceId('stream');
+          const tab = { id, sessionId: content.kind === 'tui' ? content.sessionId : id, content };
+          panes[targetIdx] = { ...panes[targetIdx]!, activeTabId: id, tabs: [tab] };
+          if (!firstFilledPaneId) firstFilledPaneId = panes[targetIdx]!.id;
+        }
+
+        const occupied = panes.filter(p => p.tabs.length);
+        const activeIsOccupied = occupied.some(p => p.id === activePaneId);
+        const nextActivePaneId = activeIsOccupied ? activePaneId : (firstFilledPaneId ?? occupied[0]?.id ?? activePaneId);
+        const binding = decideRow(BIND, row => occupied.length >= row.minCount
+          && occupied.length <= row.maxCount
+          && (row.mode === '*' || row.mode === layout.quadLayout));
+        const normalizedPanes = panes.map(p => ({ ...p, size: 1 / panes.length }));
+        update({
+          page: prev!.page,
+          newTab: prev!.newTab,
+          layout: {
+            ...layout,
+            panes: normalizedPanes,
+            activePaneId: binding.focus === 'selected' && firstFilledPaneId ? firstFilledPaneId : nextActivePaneId,
+            quadLayout: binding.orientation === 'expand' ? 'bottom' : layout.quadLayout,
+          },
+        });
+        if (data.autoApply) {
+          send('apply');
+        }
         break;
       }
       case 'prepare': {

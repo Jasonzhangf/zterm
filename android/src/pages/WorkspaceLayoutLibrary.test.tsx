@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { loadWorkspaceLayout, saveWorkspaceLayout } from '../lib/workspace-persistence';
 import { setQuadLayout } from '../lib/workspace-split-tree';
-import { WorkspaceLayoutLibrary } from './WorkspaceLayoutLibrary';
+import { WorkspaceHomeCloudLayouts, WorkspaceLayoutLibrary } from './WorkspaceLayoutLibrary';
 
 const layout = { panes: [{ id: 'a', size: 1, activeTabId: 't', tabs: [{ id: 't', sessionId: 'terminal' }] }], activePaneId: 'a' };
 const quad = setQuadLayout(layout, 'left');
@@ -150,4 +150,59 @@ it('supports local rename/delete and cloud CRUD upload, download, rename, and de
 
   fireEvent.click(lib.getByRole('button', { name: '删除本地布局 NewName' }));
   expect(loadWorkspaceLayout('NewName')).toBeNull();
+});
+
+it('WorkspaceHomeCloudLayouts loads cloud layouts when signed in, applies in one tap, and skips network when signed out', async () => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch');
+  const onApplyLayout = vi.fn();
+  const onOpenSettings = vi.fn();
+
+  // Signed out -> no fetch, prompt visible
+  const view = render(
+    <WorkspaceHomeCloudLayouts onApplyLayout={onApplyLayout} onOpenSettings={onOpenSettings} />,
+  );
+  expect(fetchMock).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '去登录' }));
+  expect(onOpenSettings).toHaveBeenCalledOnce();
+
+  // Signed in -> fetches cloud layouts and applies in one tap
+  const cloudRecord = {
+    schemaVersion: 1,
+    id: 'cloud-home-1',
+    name: '上三下大工作台',
+    primaryItemId: 'i1',
+    items: [
+      { id: 'i1', host: { daemonHostId: 'd1', displayName: 'Mac Studio' }, target: { kind: 'window', appName: 'Antigravity' } },
+      { id: 'i2', host: { daemonHostId: 'd1', displayName: 'Mac Studio' }, target: { kind: 'terminal', sessionName: 'main', backend: 'tmux' } },
+    ],
+    version: 3,
+    contentHash: 'hash-home',
+    updatedAt: 2000,
+  };
+  fetchMock.mockImplementation(async (url) => {
+    const targetUrl = String(url);
+    if (targetUrl.endsWith('/api/layouts')) {
+      return new Response(JSON.stringify({ ok: true, layouts: [cloudRecord] }), { status: 200 });
+    }
+    if (targetUrl.endsWith('/api/layouts/cloud-home-1')) {
+      return new Response(JSON.stringify({ ok: true, layout: cloudRecord }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ ok: false }), { status: 404 });
+  });
+
+  view.rerender(
+    <WorkspaceHomeCloudLayouts
+      relayBaseUrl="https://relay.example.com/relay/"
+      relayAccessToken="tok-abc"
+      onApplyLayout={onApplyLayout}
+      onOpenSettings={onOpenSettings}
+    />,
+  );
+  const card = await screen.findByTestId('workspace-home-cloud-card-cloud-home-1');
+  expect(card.textContent).toContain('上三下大工作台');
+  fireEvent.click(card);
+  await vi.waitFor(() => expect(onApplyLayout).toHaveBeenCalledOnce());
+  expect(onApplyLayout.mock.calls[0]![1]).toBe('上三下大工作台');
+  expect(onApplyLayout.mock.calls[0]![0].quadLayout).toBe('bottom');
+  expect(loadWorkspaceLayout('上三下大工作台')).toBeTruthy();
 });

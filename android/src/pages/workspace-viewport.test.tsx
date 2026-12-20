@@ -97,7 +97,7 @@ it('keeps the workspace canvas origin flush with its measured stage when returni
   }
 });
 
-it('re-layouts saved quadLayout into a tiled desktop grid on wide windows and back to phone quad when narrow', () => {
+it('preserves explicit quadLayout="bottom" (top preview rail + full-width main pane) across narrow, foldable, and wide viewports', () => {
   const panes = ['a', 'b', 'c', 'd'].map((id) => ({
     id,
     activeTabId: `tab-${id}`,
@@ -155,28 +155,34 @@ it('re-layouts saved quadLayout into a tiled desktop grid on wide windows and ba
     });
   };
 
-  const frameWidth = (id: string) => parseFloat(
-    view.container.querySelector<HTMLElement>(`[data-pane-id="${id}"]`)!.style.width,
-  );
+  const frameRect = (id: string) => {
+    const el = view.container.querySelector<HTMLElement>(`[data-pane-id="${id}"]`)!;
+    return {
+      top: parseFloat(el.style.top),
+      width: parseFloat(el.style.width),
+      height: parseFloat(el.style.height),
+    };
+  };
 
   const view = render(renderForViewport(390, 844));
-  expect(screen.getByTestId('pane-stage-split').getAttribute('data-stage-mode')).toBe('split-default');
-  expect(frameWidth('a')).toBe(390);
-  expect(frameWidth('b')).toBeLessThan(150);
+  expect(frameRect('a').width).toBe(390);
+  expect(frameRect('a').top).toBeGreaterThan(frameRect('b').top);
+  expect(frameRect('b').width).toBeLessThan(150);
+  expect(view.container.querySelectorAll('[data-testid="pane-stage-divider"]')).toHaveLength(0);
+
+  // Mate X8 unfolded / wide viewport must keep top preview row + full-width bottom main pane
+  view.rerender(renderForViewport(800, 900));
+  notifyResize();
+  expect(frameRect('a').width).toBe(800);
+  expect(frameRect('a').top).toBeGreaterThan(frameRect('b').top);
+  expect(frameRect('b').width).toBeLessThan(250);
   expect(view.container.querySelectorAll('[data-testid="pane-stage-divider"]')).toHaveLength(0);
 
   view.rerender(renderForViewport(1280, 800));
   notifyResize();
-  expect(screen.getByTestId('pane-stage-split').getAttribute('data-stage-mode')).toBe('desktop-split');
-  expect(frameWidth('a')).toBeGreaterThan(500);
-  expect(frameWidth('b')).toBeGreaterThan(500);
-  expect(view.container.querySelectorAll('[data-testid="pane-stage-divider"]').length).toBeGreaterThan(0);
-
-  view.rerender(renderForViewport(390, 844));
-  notifyResize();
-  expect(screen.getByTestId('pane-stage-split').getAttribute('data-stage-mode')).toBe('split-default');
-  expect(frameWidth('a')).toBe(390);
-  expect(frameWidth('b')).toBeLessThan(150);
+  expect(frameRect('a').width).toBe(1280);
+  expect(frameRect('a').top).toBeGreaterThan(frameRect('b').top);
+  expect(frameRect('b').width).toBeLessThan(400);
   expect(view.container.querySelectorAll('[data-testid="pane-stage-divider"]')).toHaveLength(0);
   vi.unstubAllGlobals();
 });

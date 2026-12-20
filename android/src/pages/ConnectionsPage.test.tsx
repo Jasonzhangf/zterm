@@ -1203,4 +1203,96 @@ describe('ConnectionsPage workspace app & browser routing policy', () => {
     expect(onConnect.mock.calls[0]![1]).toEqual(appTarget);
     expect(onConnect.mock.calls[0]![4]).toEqual({ routingMode: 'direct-solo-app' });
   });
+
+  it('preserves multi-select items across stream, browser, and TUI tabs on a single host and commits in one batch', async () => {
+    const host: Host = {
+      id: 'h-batch',
+      name: 'Mac Studio',
+      bridgeHost: '100.66.1.82',
+      bridgePort: 3333,
+      authType: 'password',
+      authToken: 'tok',
+      sessionName: 'main',
+      tags: [],
+      pinned: false,
+      createdAt: 1,
+      lastConnected: 1,
+    };
+    const session = {
+      id: 'ctrl-batch',
+      hostId: host.id,
+      connectionName: host.name,
+      bridgeHost: host.bridgeHost,
+      bridgePort: host.bridgePort,
+      sessionName: '__zterm_stream_control__',
+      title: 'control',
+      state: 'connected' as const,
+      hasReceivedBuffer: false,
+      createdAt: 1,
+      lastActivity: 1,
+    };
+    const appTarget = {
+      streamTargetId: 'app-window:10:1',
+      videoTarget: {
+        kind: 'app-window' as const,
+        pid: 10,
+        windowId: '1',
+        appBundleId: 'com.google.antigravity',
+        ownerName: 'Antigravity',
+        title: 'Antigravity',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1200, height: 800 },
+      },
+      inputTarget: { kind: 'app-window' as const },
+      streamMode: 'interactive' as const,
+      focusPolicy: 'bring-to-focus' as const,
+      inputRoute: 'os-event' as const,
+      capture: { source: 'ScreenCaptureKit' as const, coordinateSpace: 'macos-top-left-px' as const, scale: 1, createdAt: '2026-12-19T00:00:00Z' },
+    };
+    const browserTarget = {
+      ...appTarget,
+      streamTargetId: 'app-window:20:2',
+      videoTarget: {
+        ...appTarget.videoTarget,
+        pid: 20,
+        windowId: '2',
+        appBundleId: 'com.google.Chrome',
+        ownerName: 'Google Chrome',
+        title: 'Docs',
+      },
+    };
+    const onCommitBatch = vi.fn();
+    render(
+      <ConnectionsPage
+        workspacePicker
+        workspacePickerMultiSelect
+        onCommitWorkspaceBatch={onCommitBatch}
+        savedConnections={[host]}
+        streamControlSessions={[session]}
+        onListWorkspaceSessions={async () => ['main', 'dev']}
+        onRequestStreamTargets={async () => ({ requestId: 'r-batch', targets: [appTarget, browserTarget] })}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByText(host.name));
+    const appCards = await screen.findAllByTestId('workspace-picker-target');
+    fireEvent.click(appCards[0]!);
+
+    fireEvent.click(screen.getByRole('button', { name: /浏览器/ }));
+    const browserCards = await screen.findAllByTestId('workspace-picker-target');
+    fireEvent.click(browserCards[0]!);
+
+    fireEvent.click(screen.getByRole('button', { name: /TUI/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^dev$/ }));
+
+    expect(screen.getByRole('button', { name: '串流 (1)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '浏览器 (1)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'TUI (1)' })).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('workspace-picker-batch-apply'));
+    await vi.waitFor(() => expect(onCommitBatch).toHaveBeenCalledOnce());
+    const [items, opts] = onCommitBatch.mock.calls[0]!;
+    expect(opts).toEqual({ autoApply: true });
+    expect(items.map((item: { category: string }) => item.category)).toEqual(['stream', 'host-browser', 'tui']);
+  });
 });

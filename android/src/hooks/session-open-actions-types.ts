@@ -131,6 +131,7 @@ export interface SessionOpenActionsResult {
     selection?: { name: string } | { create: true };
     current: () => boolean;
     opened: (sessionId: string) => void;
+    onFailed?: (message: string) => void;
   }) => boolean | void;
   handlePrepareStreamHost: (host: Host) => string;
   handleOpenQuickTabPicker: (paneId?: string, hostKey?: string, createOptions?: QuickTabCreateOptions) => void;

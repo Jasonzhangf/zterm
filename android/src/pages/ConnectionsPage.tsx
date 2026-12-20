@@ -29,6 +29,7 @@ import {
   computePhoneVirtualDisplaySize,
   isRemoteWindowTerminalAppTarget,
   isWorkspaceVirtualDisplayTarget,
+  VIRTUAL_DISPLAY_TARGET_TITLE,
   resolveWorkspaceStreamTarget,
   resolveWorkspaceVirtualDisplaySize,
   validateWorkspaceVirtualDisplaySize,
@@ -69,10 +70,14 @@ import {
   decideConnectionsStreamMachineActivation,
   decideConnectionsWorkspacePickerBack,
   decideConnectionsWorkspacePickerContent,
+  decideConnectionsWorkspacePickerSelectionMode,
   decideConnectionsWorkspaceTargetAdmission,
 } from './connections-page-policy';
 import { useConnectionsHostHealthProbe } from './useConnectionsHostHealthProbe';
-import { ConnectionsWorkspacePickerSection } from './ConnectionsWorkspacePickerSection';
+import {
+  ConnectionsWorkspacePickerSection,
+  type WorkspacePickerBatchItem,
+} from './ConnectionsWorkspacePickerSection';
 import { ConnectionsSavedServersSection } from './ConnectionsSavedServersSection';
 
 let coldStartAutoResumeConsumed = false;
@@ -91,6 +96,11 @@ const homeTitle = {
 
 interface ConnectionsPageProps {
   workspacePicker?: boolean;
+  workspacePickerMultiSelect?: boolean;
+  onCommitWorkspaceBatch?: (
+    items: readonly WorkspacePickerBatchItem[],
+    options?: { autoApply?: boolean },
+  ) => void | Promise<void>;
   onDismissPicker?: () => void;
   initialEntryMode?: 'tui' | 'stream';
   savedConnections?: Host[];
@@ -127,6 +137,8 @@ interface ConnectionsPageProps {
 
 export function ConnectionsPage({
   workspacePicker = false,
+  workspacePickerMultiSelect = false,
+  onCommitWorkspaceBatch,
   onDismissPicker,
   initialEntryMode = 'tui',
   savedConnections = [],
@@ -187,6 +199,12 @@ export function ConnectionsPage({
   const [workspaceVirtualError, setWorkspaceVirtualError] = useState<string | null>(null);
   const [workspaceVirtualCandidate, setWorkspaceVirtualCandidate] = useState<RemoteWindowStreamTargetManifest | null>(null);
   const [sourceId, setSourceId] = useState<string | null>(null);
+  const [selectedBatchItems, setSelectedBatchItems] = useState<WorkspacePickerBatchItem[]>([]);
+  const [batchCommitBusy, setBatchCommitBusy] = useState(false);
+  const selectionMode = decideConnectionsWorkspacePickerSelectionMode({
+    multiSelectEnabled: Boolean(workspacePicker && workspacePickerMultiSelect && onCommitWorkspaceBatch),
+  });
+  const multiSelectActive = selectionMode === 'multi-fill';
 
   useEffect(() => {
     if (workspacePicker || !focusSettingsButtonNonce) {
@@ -308,7 +326,7 @@ export function ConnectionsPage({
     machine.key === resolvedStreamMachine.key
     || (resolvedStreamMachine.host && machine.host?.id === resolvedStreamMachine.host.id)
   )));
-  const catalogSessionId = (entryMode === 'stream' || (workspacePicker && workspacePickerKind === 'tui'))
+  const catalogSessionId = (entryMode === 'stream' || (workspacePicker && sourceId))
     && (workspacePicker || streamCapabilityAvailable)
     && onRequestStreamTargets
     ? resolvedStreamSessionId
@@ -714,6 +732,8 @@ export function ConnectionsPage({
     setWorkspacePickerError(null);
     setWorkspaceVirtualCandidate(null);
     setWorkspaceVirtualError(null);
+    setSelectedBatchItems([]);
+    setBatchCommitBusy(false);
   };
 
   const cancelWorkspacePicker = () => {
@@ -749,6 +769,66 @@ export function ConnectionsPage({
     if (workspacePicker && sourceId && !source) clearWorkspaceContent();
   }, [workspacePicker, sourceId, source]);
 
+  const loadHostTuiSessions = (host: Host) => {
+    if (!onListWorkspaceSessions) return;
+    const epoch = ++tuiListEpoch.current;
+    onCancelWorkspaceSession?.();
+    setRemoteNames(null);
+    setWorkspacePickerError(null);
+    void onListWorkspaceSessions(host).then((names) => {
+      if (epoch === tuiListEpoch.current) setRemoteNames(names);
+    }, (error) => {
+      if (epoch === tuiListEpoch.current) setWorkspacePickerError(error instanceof Error ? error.message : String(error));
+    });
+  };
+
+  const handleSelectWorkspaceSource = (hostId: string) => {
+    const host = savedConnections.find((item) => item.id === hostId);
+    setSourceId(hostId);
+    setSelectedBatchItems([]);
+    setWorkspacePickerError(null);
+    setWorkspaceVirtualCandidate(null);
+    setWorkspaceVirtualError(null);
+    if (!multiSelectActive || !host) return;
+    // In single-host multi-select mode, open 'stream' directly and preload TUI + stream/browser catalog in parallel.
+    setWorkspacePickerKind('stream');
+    if (onListWorkspaceSessions) {
+      loadHostTuiSessions(host);
+    }
+    if (onRequestStreamTargets && (
+      onPrepareStreamHost
+      || allStreamLookupSessions.some((item) => item.state === 'connected' && sessionSemanticOwnersMatch(host, item))
+    )) {
+      handleSelectStreamServer(host);
+      autoEnterStreamRef.current = false;
+    }
+  };
+
+  const toggleBatchItem = (item: WorkspacePickerBatchItem) => {
+    setSelectedBatchItems((prev) => {
+      const exists = prev.some((candidate) => candidate.key === item.key);
+      return exists ? prev.filter((candidate) => candidate.key !== item.key) : [...prev, item];
+    });
+  };
+
+  const removeBatchItem = (key: string) => {
+    setSelectedBatchItems((prev) => prev.filter((candidate) => candidate.key !== key));
+  };
+
+  const commitBatchSelection = async ({ autoApply }: { autoApply: boolean }) => {
+    if (!onCommitWorkspaceBatch || selectedBatchItems.length === 0 || batchCommitBusy) return;
+    setBatchCommitBusy(true);
+    setWorkspacePickerError(null);
+    try {
+      await onCommitWorkspaceBatch(selectedBatchItems, { autoApply });
+      setSelectedBatchItems([]);
+    } catch (error) {
+      setWorkspacePickerError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBatchCommitBusy(false);
+    }
+  };
+
   const chooseWorkspacePickerKind = (host: Host, selectedKind: 'tui' | WorkspaceStreamTargetKind) => {
     const action = decideConnectionsWorkspacePickerContent({
       selectedKind,
@@ -756,9 +836,6 @@ export function ConnectionsPage({
       activeSourceSessionCount: sourceSessions.length,
     });
     setWorkspacePickerKind(selectedKind);
-    const epoch = ++tuiListEpoch.current;
-    onCancelWorkspaceSession?.();
-    setRemoteNames(null);
     setWorkspacePickerError(null);
     const shouldLoadTuiWindowTargets = action === 'list' && Boolean(
       onRequestStreamTargets && (
@@ -766,14 +843,12 @@ export function ConnectionsPage({
         || allStreamLookupSessions.some((item) => item.state === 'connected' && sessionSemanticOwnersMatch(host, item))
       ),
     );
-    if (action !== 'catalog' && !shouldLoadTuiWindowTargets) dismissStreamCatalog();
+    if (action !== 'catalog' && !shouldLoadTuiWindowTargets && !multiSelectActive) dismissStreamCatalog();
     switch (action) {
       case 'list':
-        void onListWorkspaceSessions!(host).then((names) => {
-          if (epoch === tuiListEpoch.current) setRemoteNames(names);
-        }, (error) => {
-          if (epoch === tuiListEpoch.current) setWorkspacePickerError(error instanceof Error ? error.message : String(error));
-        });
+        if (!remoteNames || !multiSelectActive) {
+          loadHostTuiSessions(host);
+        }
         if (shouldLoadTuiWindowTargets && (selectedStreamTarget?.host?.id !== host.id || !currentStreamTargets)) {
           handleSelectStreamServer(host);
           autoEnterStreamRef.current = false;
@@ -782,10 +857,10 @@ export function ConnectionsPage({
       case 'choose':
         return;
       case 'resume':
-        onResumeSession?.(sourceSessions[0]!.id);
+        if (!multiSelectActive) onResumeSession?.(sourceSessions[0]!.id);
         return;
       case 'open':
-        onOpenSavedConnection?.(host);
+        if (!multiSelectActive) onOpenSavedConnection?.(host);
         return;
       case 'catalog':
         break;
@@ -888,6 +963,23 @@ export function ConnectionsPage({
       return;
     }
     if (admission.action === 'connect-target' && admission.resolvedTarget && catalogSessionId) {
+      if (multiSelectActive) {
+        const category = explicitKind ?? selectedKind;
+        const appLabel = formatRemoteWindowAppName(admission.resolvedTarget);
+        const targetTitle = admission.resolvedTarget.videoTarget.title?.trim();
+        const label = targetTitle && targetTitle !== appLabel ? `${appLabel} · ${targetTitle}` : appLabel;
+        toggleBatchItem({
+          key: `${category}:${host.id}:${admission.resolvedTarget.streamTargetId}`,
+          category,
+          label,
+          kind: category,
+          host,
+          sessionId: catalogSessionId,
+          target: admission.resolvedTarget,
+          catalog: currentStreamTargets ?? undefined,
+        });
+        return;
+      }
       dispatchResolvedAppRouting(host, catalogSessionId, admission.resolvedTarget, selectedKind, 'unset');
     }
   };
@@ -940,6 +1032,21 @@ export function ConnectionsPage({
     const sessionId = catalogSessionId;
     if (!sessionId) {
       setWorkspaceVirtualError('主机连接已变化，请重新选择主机。');
+      return;
+    }
+    if (multiSelectActive) {
+      toggleBatchItem({
+        key: `${selectedKind}:${host.id}:${target.streamTargetId}`,
+        category: selectedKind,
+        label: target.videoTarget.title || VIRTUAL_DISPLAY_TARGET_TITLE,
+        kind: selectedKind,
+        host,
+        sessionId,
+        target,
+        catalog: currentStreamTargets ?? undefined,
+      });
+      setWorkspaceVirtualCandidate(null);
+      setWorkspaceVirtualError(null);
       return;
     }
     onConnectStreamTarget?.(sessionId, target, selectedKind);
@@ -1025,7 +1132,13 @@ export function ConnectionsPage({
         workspaceVirtualHeight={workspaceVirtualHeight}
         workspaceVirtualAdaptedAppId={workspaceVirtualAdaptedAppId}
         workspaceVirtualError={workspaceVirtualError}
-        onSetSourceId={setSourceId}
+        multiSelectMode={multiSelectActive}
+        selectedBatchItems={selectedBatchItems}
+        batchCommitBusy={batchCommitBusy}
+        onToggleBatchItem={toggleBatchItem}
+        onRemoveBatchItem={removeBatchItem}
+        onCommitBatch={(options) => { void commitBatchSelection(options); }}
+        onSetSourceId={handleSelectWorkspaceSource}
         onBackWorkspacePicker={backWorkspacePicker}
         onCancelWorkspacePicker={cancelWorkspacePicker}
         onClearWorkspaceContent={clearWorkspaceContent}

@@ -60,6 +60,25 @@ export const WORKSPACE_CONTENT_TABLE: readonly WorkspacePickerContentRow[] = [
   { kind: 'host-browser', list: undefined, min: 0, max: 1_000_000, action: 'catalog' },
 ];
 
+export type WorkspacePickerSelectionMode = 'single-replace' | 'multi-fill';
+
+// @table:decisions module=connections_page_policy object=WorkspacePickerContentPlan
+export const WORKSPACE_PICKER_SELECTION_MODE_TABLE: readonly {
+  readonly multiSelectEnabled: boolean;
+  readonly mode: WorkspacePickerSelectionMode;
+}[] = [
+  { multiSelectEnabled: false, mode: 'single-replace' },
+  { multiSelectEnabled: true, mode: 'multi-fill' },
+];
+
+export function decideConnectionsWorkspacePickerSelectionMode(params: {
+  readonly multiSelectEnabled: boolean;
+}): WorkspacePickerSelectionMode {
+  return l0TableDecide(WORKSPACE_PICKER_SELECTION_MODE_TABLE, {
+    multiSelectEnabled: params.multiSelectEnabled,
+  }).mode;
+}
+
 export type StreamCatalogLaunchOutcomeKind =
   | 'launch'
   | 'owner-mismatch-error'

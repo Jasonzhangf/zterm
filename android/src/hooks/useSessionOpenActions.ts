@@ -624,7 +624,10 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
         }
         destination.opened(handleOpenGroupSession(target, name, { activate: true, navigate: false }));
       })().catch((error) => {
-        if (destination.current()) onError?.(error instanceof Error ? error.message : String(error));
+        if (!destination.current()) return;
+        const message = error instanceof Error ? error.message : String(error);
+        if (destination.onFailed) destination.onFailed(message);
+        else onError?.(message);
       });
       return;
     }
