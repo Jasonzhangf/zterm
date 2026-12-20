@@ -1355,4 +1355,100 @@ describe('slotSyncCommand preflight', () => {
     expect(control.requests).toHaveLength(0);
     expect(readFileSync(harness.store.path, 'utf8')).toBe(before);
   });
+
+  it('re-authenticates via daemon relay credentials on 401 during pull and push', async () => {
+    let slotReadCalls = 0;
+    let slotWriteCalls = 0;
+    const makeJson = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      });
+    const { fetchImpl } = recordFetch(async (record) => {
+      if (record.url.endsWith('/api/auth/login')) {
+        return makeJson({
+          user: { id: 'user-1', username: 'jason' },
+          accessToken: 'refreshed-token',
+          directory: {
+            schemaVersion: 1,
+            user: { id: 'user-1', username: 'jason' },
+            devices: [],
+            updatedAt: '2026-12-20T00:00:00.000Z',
+          },
+        });
+      }
+      if (record.url.endsWith('/api/cli/slots') && record.method === 'GET') {
+        slotReadCalls += 1;
+        if (slotReadCalls === 1) {
+          return cloudError(401, 'auth_invalid');
+        }
+        return cloudOk(USER.id, {
+          configured: true,
+          slots: [{
+            slot: 1,
+            alias: binding('from-cloud').alias,
+            server: binding('from-cloud').server,
+            session: binding('from-cloud').session,
+            widthMode: binding('from-cloud').widthMode,
+          }],
+        });
+      }
+      if (record.url.endsWith('/api/cli/slots') && record.method === 'PUT') {
+        slotWriteCalls += 1;
+        if (slotWriteCalls === 1) {
+          return cloudError(401, 'auth_invalid');
+        }
+        return cloudOk(USER.id, {
+          configured: true,
+          slots: [{
+            slot: 1,
+            alias: binding('from-cloud').alias,
+            server: binding('from-cloud').server,
+            session: binding('from-cloud').session,
+            widthMode: binding('from-cloud').widthMode,
+          }],
+        });
+      }
+      return makeJson({ error: 'unexpected' }, 500);
+    });
+    const baseConfig = config({ '1': binding('local') });
+    (baseConfig as any).mobile = {
+      relay: {
+        relayUrl: SERVER,
+        username: 'jason',
+        password: 'daemon-password-secret',
+      },
+    };
+    const harness = await createHarness(baseConfig, fetchImpl);
+
+    const pullResult = await slotSyncCommand({
+      store: harness.store,
+      account: harness.account,
+      direction: 'pull',
+      scope: { kind: 'all' },
+    });
+    expect(pullResult).toEqual({
+      kind: 'ok',
+      direction: 'pull',
+      scope: { kind: 'all' },
+      count: 1,
+    });
+    expect(slotReadCalls).toBe(2);
+
+    const pushResult = await slotSyncCommand({
+      store: harness.store,
+      account: harness.account,
+      direction: 'push',
+      scope: { kind: 'all' },
+    });
+    expect(pushResult).toEqual({
+      kind: 'ok',
+      direction: 'push',
+      scope: { kind: 'all' },
+      count: 1,
+    });
+    expect(slotWriteCalls).toBe(2);
+    const after = await harness.store.read();
+    expect((after.config as any).zterm.cli.auth.accessToken).toBe('refreshed-token');
+  });
 });

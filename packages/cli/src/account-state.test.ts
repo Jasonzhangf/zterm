@@ -61,7 +61,7 @@ test('logout in an empty home creates only the required auth generation', async 
   try {
     await account.logout(signal);
     const parsed = JSON.parse(readFileSync(getSharedConfigPath(homeDir), 'utf8'));
-    assert.deepEqual(parsed, { zterm: { cli: { authGeneration: 1 } } });
+    assert.deepEqual(parsed, { zterm: { cli: { authGeneration: 1, loggedOutExplicitly: true } } });
   } finally {
     rmSync(homeDir, { recursive: true, force: true });
   }

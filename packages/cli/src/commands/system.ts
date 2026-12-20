@@ -5,10 +5,12 @@ import {
   type BundledSkillName,
   type SkillInstallTarget,
 } from './skill.js';
+import { ensureStoredCliAuth, readStoredCliAuth } from './auth.js';
 import {
   evaluateCliSubcommandTable,
   isUsageError,
   optionValue,
+  refreshAuthenticatedAccount,
   usage,
   write,
   writeLine,
@@ -41,6 +43,9 @@ export async function runUpgrade(args: string[], context: MainContext): Promise<
   if (args.length !== (registry === undefined ? 0 : 2)) {
     return usage(context.stderr, 'zterm upgrade [--registry <url>]');
   }
+  const hadStoredAuth = Boolean(
+    await readStoredCliAuth(context.store, context.signal).catch(() => undefined),
+  );
   const result = await context.upgrade({
     ...(registry === undefined ? {} : { registry }),
     signal: context.signal,
@@ -48,6 +53,22 @@ export async function runUpgrade(args: string[], context: MainContext): Promise<
   const formatSuccess = UPGRADE_INSTALLATION_STATE_TABLE[result.installationState];
   if (formatSuccess) {
     writeLine(context.stdout, formatSuccess(result));
+    const ensuredAuth = await ensureStoredCliAuth({
+      store: context.store,
+      accountClient: context.accountClient,
+      signal: context.signal,
+    }).catch(() => undefined);
+    if (ensuredAuth) {
+      await refreshAuthenticatedAccount(
+        ensuredAuth,
+        context.accountClient,
+        context.signal,
+        { store: context.store, forceRefresh: true },
+      ).catch(() => undefined);
+      if (!hadStoredAuth) {
+        writeLine(context.stdout, '已自动补齐并保持本机 CLI 登录态。');
+      }
+    }
     return 0;
   }
   writeLine(context.stderr, result.error?.message ?? 'CLI 升级后的安装状态未验证。');

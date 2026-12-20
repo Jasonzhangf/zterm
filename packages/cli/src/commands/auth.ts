@@ -398,7 +398,7 @@ export async function ensureStoredCliAuth(
   const decision = CLI_AUTH_BOOTSTRAP_CHIPS.run(CLI_AUTH_BOOTSTRAP_TABLE, {
     mode: 'auto',
     hasStoredAuth: Boolean(stored),
-    explicitLogoutObserved: authGeneration > 0,
+    explicitLogoutObserved: cli?.loggedOutExplicitly === true,
     hasDaemonRelayCredentials: Boolean(daemonRelay),
   });
 

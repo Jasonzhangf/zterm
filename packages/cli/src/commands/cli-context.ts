@@ -194,11 +194,34 @@ function isWritableConfigStore(
   );
 }
 
-function isAuthInvalidError(error: unknown): boolean {
+export function isAuthInvalidError(error: unknown): boolean {
   return (
     error instanceof AccountClientError
     && (error.status === 401 || error.code === 'auth_invalid')
   );
+}
+
+export async function tryReauthenticateFromDaemon(
+  store: RefreshAccountOptions['store'],
+  accountClient: Partial<Pick<AccountClient, 'login'>>,
+  signal: AbortSignal,
+): Promise<StoredCliAuth | undefined> {
+  if (!isWritableConfigStore(store) || typeof accountClient.login !== 'function') {
+    return undefined;
+  }
+  const snapshot = await store.read().catch(() => undefined);
+  if (!snapshot || !readDaemonRelayCredentials(snapshot.config)) {
+    return undefined;
+  }
+  const reauth = await loginFromDaemonCommand({
+    store,
+    account: { login: accountClient.login.bind(accountClient) },
+    signal,
+  });
+  if (reauth.kind !== 'ok') {
+    return undefined;
+  }
+  return readStoredCliAuth(store, signal);
 }
 
 async function fetchFreshAccount(
@@ -249,26 +272,12 @@ export async function refreshAuthenticatedAccount(
     }
     return freshAccount;
   } catch (error) {
-    if (
-      isAuthInvalidError(error)
-      && isWritableConfigStore(options.store)
-      && typeof accountClient.login === 'function'
-    ) {
-      const snapshot = await options.store.read().catch(() => undefined);
-      if (snapshot && readDaemonRelayCredentials(snapshot.config)) {
-        const reauth = await loginFromDaemonCommand({
-          store: options.store,
-          account: { login: accountClient.login.bind(accountClient) },
-          signal,
-        });
-        if (reauth.kind === 'ok') {
-          const nextAuth = await readStoredCliAuth(options.store, signal);
-          if (nextAuth) {
-            const freshAccount = await fetchFreshAccount(nextAuth, accountClient, signal);
-            writeCachedAccount(options.store, freshAccount, options.now);
-            return freshAccount;
-          }
-        }
+    if (isAuthInvalidError(error)) {
+      const nextAuth = await tryReauthenticateFromDaemon(options.store, accountClient, signal);
+      if (nextAuth) {
+        const freshAccount = await fetchFreshAccount(nextAuth, accountClient, signal);
+        writeCachedAccount(options.store!, freshAccount, options.now);
+        return freshAccount;
       }
     }
     if (cached && isOfflineFallbackError(error)) {

@@ -1,6 +1,6 @@
 {
   "name": "@jsonstudio/zterm-cli",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "ZTerm remote daemon terminal CLI.",
   "license": "Apache-2.0",
   "type": "module",

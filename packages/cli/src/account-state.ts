@@ -176,6 +176,7 @@ export class AccountState {
         relayBaseUrl: authenticatedServer.relayBaseUrl,
       };
       cli.auth = { ...auth };
+      delete cli.loggedOutExplicitly;
       return {
         value: { kind: 'committed', generation: currentGeneration, auth },
         changed: true,
@@ -196,6 +197,7 @@ export class AccountState {
       }
       const nextGeneration = currentGeneration + 1;
       cli.authGeneration = nextGeneration;
+      cli.loggedOutExplicitly = true;
       delete cli.auth;
       return {
         value: { kind: 'logged_out', generation: nextGeneration },

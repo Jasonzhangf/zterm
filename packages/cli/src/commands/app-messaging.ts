@@ -15,6 +15,8 @@ import {
 import { ensureStoredCliAuth } from './auth.js';
 import {
   evaluateCliSubcommandTable,
+  isAuthInvalidError,
+  tryReauthenticateFromDaemon,
   type CliSubcommandRow,
 } from './cli-context.js';
 import {
@@ -201,13 +203,34 @@ async function resolveTarget(
   peer: string,
   daemonHostId?: string,
 ): Promise<AppTarget> {
-  return resolveAppTarget({
-    auth: await authForTarget(context),
-    accountClient: context.accountClient,
-    peerDeviceId: peer,
-    daemonHostId,
-    signal: context.signal,
-  });
+  const auth = await authForTarget(context);
+  try {
+    return await resolveAppTarget({
+      auth,
+      accountClient: context.accountClient,
+      peerDeviceId: peer,
+      daemonHostId,
+      signal: context.signal,
+    });
+  } catch (error) {
+    if (isAuthInvalidError(error)) {
+      const nextAuth = await tryReauthenticateFromDaemon(
+        context.store,
+        context.accountClient,
+        context.signal,
+      );
+      if (nextAuth) {
+        return resolveAppTarget({
+          auth: nextAuth,
+          accountClient: context.accountClient,
+          peerDeviceId: peer,
+          daemonHostId,
+          signal: context.signal,
+        });
+      }
+    }
+    throw error;
+  }
 }
 
 async function connectLocal(context: AppCommandContext, onEvent?: (frame: AppServerFrame) => void) {

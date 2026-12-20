@@ -120,7 +120,7 @@ push --all   用当前账号的本地槽位替换该账号全部云端槽位；
 type CloudSlotAccountClient = Pick<
   AccountClient,
   'readSlotConfig' | 'replaceSlotConfig' | 'replaceSlot'
->;
+> & Partial<Pick<AccountClient, 'login'>>;
 
 function exactServer(
   account: AuthenticatedAccount,
@@ -188,8 +188,9 @@ function validateBinding(binding: CliSlotBinding) {
 async function prepareSlotAccount(
   auth: StoredCliAuth,
   binding: CliSlotBinding,
-  accountClient: Pick<AccountClient, 'me' | 'directory'>,
+  accountClient: Pick<AccountClient, 'me' | 'directory'> & Partial<Pick<AccountClient, 'login'>>,
   signal: AbortSignal,
+  store?: MainContext['store'],
 ) {
   const preflight = CLI_SLOT_BINDING_PREFLIGHT_CHIPS.run(
     CLI_SLOT_BINDING_PREFLIGHT_TABLE,
@@ -214,7 +215,7 @@ async function prepareSlotAccount(
     );
   }
   const account = await refreshAuthenticatedAccount(auth, accountClient, signal, {
-    store: undefined,
+    store,
   });
   exactServer(account, binding.server);
   return account;
@@ -369,6 +370,7 @@ export async function launchBinding(
       binding,
       context.accountClient,
       context.signal,
+      context.store,
     );
     connection = await context.connectionFactory(
       account,
@@ -591,6 +593,9 @@ function cloudSlotAccount(
       client.replaceSlotConfig(auth, slots, signal),
     replaceSlot: (auth, slot, binding, signal) =>
       client.replaceSlot(auth, slot, binding, signal),
+    ...(typeof client.login === 'function'
+      ? { login: (input, signal) => client.login!(input, signal) }
+      : {}),
   };
 }
 
