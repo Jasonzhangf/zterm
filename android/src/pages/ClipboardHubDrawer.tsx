@@ -28,6 +28,7 @@ export interface ClipboardHubDrawerProps {
   onSendTextToRemote: (text: string) => void;
   hasActiveRemoteTarget: boolean;
   hubHost?: Host | null;
+  hubHosts?: readonly Host[];
   embedded?: boolean;
   defaultTab?: ClipboardTab;
   onOpenFiles?: () => void;
@@ -38,6 +39,13 @@ export type ClipboardTab = 'local' | 'shared' | 'phrases';
 const LOCAL_CLIPBOARD_KEY = 'zterm:android:clipboard-history:v1';
 const SHARED_CLIPBOARD_KEY = 'zterm:android:shared-clipboard:v1';
 const QUICK_PHRASES_KEY = 'zterm:android:quick-phrases:v1';
+
+const DEFAULT_QUICK_PHRASES: readonly QuickPhraseItem[] = [
+  { phraseId: 'default-continue', title: '继续执行', content: '继续执行', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z' },
+  { phraseId: 'default-approve', title: '同意', content: '同意', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z' },
+  { phraseId: 'default-ok', title: '批准', content: '批准', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z' },
+  { phraseId: 'default-reject', title: '用户拒绝', content: '用户拒绝', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z' },
+];
 
 const FILTER_MODES: readonly ClipboardFilterMode[] = [
   'mixed-chronological',
@@ -74,6 +82,7 @@ export function ClipboardHubDrawer({
   onSendTextToRemote,
   hasActiveRemoteTarget,
   hubHost,
+  hubHosts,
   embedded = false,
   defaultTab = 'local',
   onOpenFiles,
@@ -82,7 +91,10 @@ export function ClipboardHubDrawer({
   const [filterMode, setFilterMode] = useState<ClipboardFilterMode>('mixed-chronological');
   const [localItems, setLocalItems] = useState<ClipboardHistoryItem[]>(() => readStoredList(LOCAL_CLIPBOARD_KEY));
   const [sharedItems, setSharedItems] = useState<ClipboardHistoryItem[]>(() => readStoredList(SHARED_CLIPBOARD_KEY));
-  const [quickPhrases, setQuickPhrases] = useState<QuickPhraseItem[]>(() => readStoredList(QUICK_PHRASES_KEY));
+  const [quickPhrases, setQuickPhrases] = useState<QuickPhraseItem[]>(() => {
+    const stored = readStoredList<QuickPhraseItem>(QUICK_PHRASES_KEY);
+    return stored.length > 0 ? stored : (onOpenFiles ? [...DEFAULT_QUICK_PHRASES] : []);
+  });
   const [statusText, setStatusText] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -141,26 +153,53 @@ export function ClipboardHubDrawer({
     }
   }, [hubHost]);
 
-  const refreshSharedClipboard = useCallback(async () => {
-    if (!hubHost) return;
-    try {
-      const items = await fetchClipboardHubItems(hubHost);
-      setSharedItems(items);
-      writeStoredList(SHARED_CLIPBOARD_KEY, items);
-    } catch {
-      // retain cached shared items if hub node is temporarily unreachable
+  const candidateHosts = useMemo(() => {
+    const list: Host[] = [];
+    const seen = new Set<string>();
+    for (const h of [hubHost, ...(hubHosts ?? [])]) {
+      if (!h) continue;
+      if (seen.has(h.id)) continue;
+      seen.add(h.id);
+      list.push(h);
     }
-  }, [hubHost]);
+    return list;
+  }, [hubHost, hubHosts]);
+
+  const refreshSharedClipboard = useCallback(async () => {
+    if (candidateHosts.length === 0) return;
+    try {
+      const results = await Promise.allSettled(
+        candidateHosts.map((host) => fetchClipboardHubItems(host)),
+      );
+      let merged: ClipboardHistoryItem[] = [];
+      let anySuccess = false;
+      for (const res of results) {
+        if (res.status === 'fulfilled') {
+          anySuccess = true;
+          for (const item of res.value) {
+            merged = [...upsertClipboardHistoryEntry(merged, item)];
+          }
+        }
+      }
+      if (anySuccess) {
+        merged.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+        setSharedItems(merged);
+        writeStoredList(SHARED_CLIPBOARD_KEY, merged);
+      }
+    } catch {
+      // retain cached shared items if hub nodes are temporarily unreachable
+    }
+  }, [candidateHosts]);
 
   useEffect(() => {
     if (!open) return undefined;
     void refreshSharedClipboard();
-    if (!hubHost) return undefined;
+    if (candidateHosts.length === 0) return undefined;
     const timer = window.setInterval(() => {
       void refreshSharedClipboard();
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [open, hubHost, refreshSharedClipboard]);
+  }, [open, candidateHosts.length, refreshSharedClipboard]);
 
   const visibleEntries = useMemo(() => {
     const source = tab === 'shared' ? sharedItems : localItems;
@@ -338,9 +377,11 @@ export function ClipboardHubDrawer({
             )}
           </div>
           <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-            <AmbientButton type="button" variant="option" onClick={() => void captureLocalClipboard()} style={headerBtnStyle}>
-              读取本机
-            </AmbientButton>
+            {!onOpenFiles && (
+              <AmbientButton type="button" variant="option" onClick={() => void captureLocalClipboard()} style={headerBtnStyle}>
+                读取本机
+              </AmbientButton>
+            )}
             <AmbientButton type="button" variant="option" onClick={onClose} style={headerBtnStyle}>
               关闭
             </AmbientButton>
