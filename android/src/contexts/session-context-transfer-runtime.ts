@@ -737,6 +737,52 @@ async function tryDirectHttpRemoteTransfer(options: {
   }
 }
 
+async function normalizePasteImageFileToPng(file: File): Promise<File> {
+  if (!file || file.size === 0) return file;
+  const lowerName = (file.name || '').toLowerCase();
+  const isPngDeclared = file.type === 'image/png' || lowerName.endsWith('.png');
+  if (isPngDeclared && typeof file.slice === 'function') {
+    try {
+      const header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+      if (
+        header.length >= 8
+        && header[0] === 0x89
+        && header[1] === 0x50
+        && header[2] === 0x4e
+        && header[3] === 0x47
+      ) {
+        return file;
+      }
+    } catch {
+      // fall through to canvas transcode
+    }
+  }
+  if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') {
+    return file;
+  }
+  try {
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, bitmap.width);
+    canvas.height = Math.max(1, bitmap.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      bitmap.close?.();
+      return file;
+    }
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close?.();
+    const pngBlob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob((blob) => resolve(blob), 'image/png');
+    });
+    if (!pngBlob || pngBlob.size === 0) return file;
+    const baseName = (file.name || 'image').replace(/\.[^.]+$/, '') || 'image';
+    return new File([pngBlob], `${baseName}.png`, { type: 'image/png' });
+  } catch {
+    return file;
+  }
+}
+
 export async function sendImagePasteRuntime(options: {
   sessionId: string;
   file: File;
@@ -769,6 +815,7 @@ export async function sendImagePasteRuntime(options: {
   }
   const { targetSessionId } = lanePlan;
   const targetSession = preTargetSession;
+  const normalizedFile = await normalizePasteImageFileToPng(options.file);
   if (isDagpipeNativeCapable()) {
     const uploadGate = await runDagpipePhase3Upload({
       execution_id: 'client-image-paste-upload',
@@ -785,7 +832,7 @@ export async function sendImagePasteRuntime(options: {
   if (await tryDirectHttpRemoteTransfer({
     session: targetSession,
     mode: options.clipboardOnly ? 'clipboard-image' : 'paste-image',
-    file: options.file,
+    file: normalizedFile,
     pasteTarget: options.pasteTarget,
   })) return;
 
@@ -796,17 +843,17 @@ export async function sendImagePasteRuntime(options: {
 
   const requestId = `paste-image-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const metadata: PasteImageStartPayload = {
-    name: options.file.name || 'upload',
-    mimeType: options.file.type || 'application/octet-stream',
-    byteLength: options.file.size,
+    name: normalizedFile.name || 'upload',
+    mimeType: normalizedFile.type || 'application/octet-stream',
+    byteLength: normalizedFile.size,
     ...(options.clipboardOnly ? { clipboardOnly: true } : {}),
     ...(options.pasteTarget
       ? { pasteTarget: options.pasteTarget }
       : { pasteSequence: '\x16' }),
   };
-  const totalChunks = Math.max(1, Math.ceil(options.file.size / FILE_TRANSFER_WIRE_CHUNK_BYTES));
-  const preloadedBytes = typeof options.file.arrayBuffer === 'function'
-    ? new Uint8Array(await options.file.arrayBuffer())
+  const totalChunks = Math.max(1, Math.ceil(normalizedFile.size / FILE_TRANSFER_WIRE_CHUNK_BYTES));
+  const preloadedBytes = typeof normalizedFile.arrayBuffer === 'function'
+    ? new Uint8Array(await normalizedFile.arrayBuffer())
     : null;
   const targetSocket = targetLane ? options.readTargetSocket!(targetSessionId) : null;
   const targetPaste = targetSocket ? options.imagePasteWaiterRuntime.beginTarget(
@@ -836,7 +883,7 @@ export async function sendImagePasteRuntime(options: {
         requestId,
         targetDir: 'zterm-paste-staging',
         fileName: `${requestId}.bin`,
-        fileSize: options.file.size,
+        fileSize: normalizedFile.size,
         chunkCount: totalChunks,
         pasteImage: metadata,
       },
@@ -849,7 +896,7 @@ export async function sendImagePasteRuntime(options: {
         if (preloadedBytes) {
           return Promise.resolve(encodeBytesToBase64(preloadedBytes.subarray(offset, offset + FILE_TRANSFER_WIRE_CHUNK_BYTES)));
         }
-        return readFileChunkBase64(options.file, offset, FILE_TRANSFER_WIRE_CHUNK_BYTES);
+        return readFileChunkBase64(normalizedFile, offset, FILE_TRANSFER_WIRE_CHUNK_BYTES);
       },
       sendChunk: async (chunkIndex, dataBase64) => {
         ws = await readSocket();
@@ -887,7 +934,7 @@ export async function sendImagePasteRuntime(options: {
               requestId,
               targetDir: 'zterm-paste-staging',
               fileName: `${requestId}.bin`,
-              fileSize: options.file.size,
+              fileSize: normalizedFile.size,
               chunkCount: totalChunks,
               resume: true,
               pasteImage: metadata,
@@ -907,7 +954,7 @@ export async function sendImagePasteRuntime(options: {
               requestId,
               targetDir: 'zterm-paste-staging',
               fileName: `${requestId}.bin`,
-              fileSize: options.file.size,
+              fileSize: normalizedFile.size,
               chunkCount: totalChunks,
               resume: true,
               pasteImage: metadata,

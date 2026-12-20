@@ -152,7 +152,7 @@ export function HubFloatingOrb({ onOpenHub, onDropFiles, badgeCount = 0 }: HubFl
         width: ORB_SIZE_PX,
         height: ORB_SIZE_PX,
         borderRadius: 999,
-        zIndex: 940,
+        zIndex: 80,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
