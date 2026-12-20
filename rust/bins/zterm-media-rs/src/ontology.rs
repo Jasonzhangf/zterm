@@ -557,6 +557,7 @@ pub enum HostOsFocusTrigger {
     StreamHotSwitch,
     VirtualDisplayPlacement,
     PassiveScroll,
+    OccludedScroll,
     UserClickOrPointerDown,
     UserKeyDown,
     UserGamepadButton,
@@ -605,6 +606,10 @@ pub const HOST_OS_FOCUS_RULES: &[HostOsFocusRule] = &[
         decision: HostOsFocusDecision::PreserveCurrentOsFocus,
     },
     HostOsFocusRule {
+        trigger: HostOsFocusTrigger::OccludedScroll,
+        decision: HostOsFocusDecision::FocusInteractedWindow,
+    },
+    HostOsFocusRule {
         trigger: HostOsFocusTrigger::UserClickOrPointerDown,
         decision: HostOsFocusDecision::FocusInteractedWindow,
     },
@@ -630,6 +635,34 @@ pub fn decide_host_os_focus(trigger: HostOsFocusTrigger) -> HostOsFocusDecision 
         |row| Ok(row.decision),
     )
     .expect("complete disjoint WindowFocus host OS focus rules")[0]
+}
+
+#[derive(Clone, Copy)]
+pub struct ScrollHostOsFocusRule {
+    pub point_occluded_by_foreign_app: bool,
+    pub trigger: HostOsFocusTrigger,
+}
+
+// @table:decisions object=WindowFocus module=ontology
+pub const SCROLL_HOST_OS_FOCUS_RULES: &[ScrollHostOsFocusRule] = &[
+    ScrollHostOsFocusRule {
+        point_occluded_by_foreign_app: false,
+        trigger: HostOsFocusTrigger::PassiveScroll,
+    },
+    ScrollHostOsFocusRule {
+        point_occluded_by_foreign_app: true,
+        trigger: HostOsFocusTrigger::OccludedScroll,
+    },
+];
+
+pub fn decide_scroll_host_os_focus(point_occluded_by_foreign_app: bool) -> HostOsFocusTrigger {
+    table_engine::decide(
+        SCROLL_HOST_OS_FOCUS_RULES,
+        table_engine::Mode::Unique,
+        |row| row.point_occluded_by_foreign_app == point_occluded_by_foreign_app,
+        |row| Ok(row.trigger),
+    )
+    .expect("complete disjoint WindowFocus scroll occlusion rules")[0]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -765,6 +798,7 @@ pub enum TransientFocusReleaseKind {
     KeyOrText,
     ClickOrPointerUp,
     PointerDownHold,
+    ScrollGesture,
     ExplicitPaste,
     ImmediateErrorCleanup,
 }
@@ -780,6 +814,7 @@ pub const APP_STREAM_FOCUS_RELEASE_DELAY_RULES: &[TransientFocusReleaseDelayRule
     TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::KeyOrText, delay_ms: 220 },
     TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::ClickOrPointerUp, delay_ms: 260 },
     TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::PointerDownHold, delay_ms: 3000 },
+    TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::ScrollGesture, delay_ms: 450 },
     TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::ExplicitPaste, delay_ms: 260 },
     TransientFocusReleaseDelayRule { kind: TransientFocusReleaseKind::ImmediateErrorCleanup, delay_ms: 0 },
 ];
@@ -838,6 +873,7 @@ mod tests {
         assert!(resolve_transient_focus_release_delay_ms(TransientFocusReleaseKind::KeyOrText) > 0);
         assert!(resolve_transient_focus_release_delay_ms(TransientFocusReleaseKind::ClickOrPointerUp) > 0);
         assert!(resolve_transient_focus_release_delay_ms(TransientFocusReleaseKind::PointerDownHold) >= 1000);
+        assert_eq!(resolve_transient_focus_release_delay_ms(TransientFocusReleaseKind::ScrollGesture), 450);
         assert!(resolve_transient_focus_release_delay_ms(TransientFocusReleaseKind::ExplicitPaste) > 0);
     }
 
@@ -891,6 +927,7 @@ mod tests {
             );
         }
         for trigger in [
+            HostOsFocusTrigger::OccludedScroll,
             HostOsFocusTrigger::UserClickOrPointerDown,
             HostOsFocusTrigger::UserKeyDown,
             HostOsFocusTrigger::UserGamepadButton,
@@ -901,6 +938,8 @@ mod tests {
                 HostOsFocusDecision::FocusInteractedWindow
             );
         }
+        assert_eq!(decide_scroll_host_os_focus(false), HostOsFocusTrigger::PassiveScroll);
+        assert_eq!(decide_scroll_host_os_focus(true), HostOsFocusTrigger::OccludedScroll);
     }
 
     #[test]

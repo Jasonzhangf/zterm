@@ -162,9 +162,8 @@ export function useWorkspaceFocus(facts: FocusFacts & {
   const selected = (grant.input || grant.request) && requiresFocus && decoded && session && stream ? stream : null;
   const identity = useMemo(() => ({ selected }), [selected, session, facts.workspaceSlotId, target?.streamTargetId, video?.pid, video?.windowId]);
   const [receipt, setReceipt] = useState<{ identity: typeof identity; error?: string }>();
-  const focus = grant.request ? facts.focus : null;
-  const latest = useRef({ target, update, focus, onRecoverStream });
-  useLayoutEffect(() => { latest.current = { target, update, focus, onRecoverStream }; });
+  const latest = useRef({ target, update, onRecoverStream, workspaceSlotId: facts.workspaceSlotId });
+  useLayoutEffect(() => { latest.current = { target, update, onRecoverStream, workspaceSlotId: facts.workspaceSlotId }; });
   const setFocus = facts.setFocus;
   useLayoutEffect(() => {
     if (!owner || !identity.selected || !session) return;
@@ -173,7 +172,7 @@ export function useWorkspaceFocus(facts: FocusFacts & {
     const registration = { session, restore: () => {
       const request = ++revision;
       setReceipt(undefined);
-      const { target, update, focus } = latest.current;
+      const { target, update } = latest.current;
       void (async () => {
         if (!target || !/^[1-9]\d*$/.test(target.videoTarget.windowId)) throw new Error('无法确认窗口编号');
         const result = update?.(session, streamId, target, request, true);
@@ -181,9 +180,23 @@ export function useWorkspaceFocus(facts: FocusFacts & {
         await result;
       })().then(() => {
         if (owner.current !== registration || request !== revision) return;
-        if (focus && target) setFocus(current => {
-          if (current.workspaceReceipt !== focus.workspaceReceipt || current.revision !== focus.revision) return current;
+        const slotId = latest.current.workspaceSlotId;
+        if (target) setFocus(current => {
+          const receiptMatches = Boolean(
+            slotId
+            && current.workspaceReceipt?.slotId === slotId
+            && current.workspaceReceipt.sessionId === session
+            && current.workspaceReceipt.streamId === streamId,
+          );
+          if (!receiptMatches) return current;
           const targetId = target.streamTargetId;
+          const alreadyCommitted = current.phase === 'focus-committed'
+            && current.activeTargetId === targetId
+            && !current.pendingTargetId
+            && !current.unresolvedAcceptance
+            && current.focusStreamId === streamId
+            && current.workspaceReceipt?.revision === current.revision;
+          if (alreadyCommitted) return current;
           const pending = beginRemoteWindowDualStreamSwitch(current, targetId);
           return commitRemoteWindowFocusProjection(acceptRemoteWindowFocusReady(pending, {
             targetId, streamId, revision: pending.revision,
@@ -224,10 +237,13 @@ export function useWorkspaceFocus(facts: FocusFacts & {
     const transportBecameReady = Boolean(facts.transportReady && prev.transportReady === false);
     const appBecameForeground = Boolean(facts.appForegroundActive && prev.appForegroundActive === false);
     if (!owner || (!transportBecameReady && !appBecameForeground)) return;
-    if (receipt?.identity === identity && receipt.error && owner.current?.session === session) {
+    if (
+      owner.current?.session === session
+      && ((receipt?.identity === identity && receipt.error) || (grant.request && !grant.input))
+    ) {
       owner.current?.restore();
     }
-  }, [facts.appForegroundActive, facts.transportReady, identity, owner, receipt, session]);
+  }, [facts.appForegroundActive, facts.transportReady, grant.input, grant.request, identity, owner, receipt, session]);
   const current = receipt?.identity === identity ? receipt : undefined;
   return { ...grant, request: grant.request && !requiresFocus,
     input: grant.input && (!requiresFocus || (!!current && !current.error)), error: current?.error };

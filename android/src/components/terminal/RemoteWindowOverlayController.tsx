@@ -638,17 +638,20 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const siblings = workspaceAtlasTargets ? undefined : deckWindows;
   const lastAtlasFocus = useRef<{ streamId: string; targetId: string } | null>(null);
   useLayoutEffect(() => {
-    if (!atlasTarget || state.phase !== 'targetLocked' || !state.streamId) {
+    if (!atlasTarget || state.phase !== 'targetLocked' || !state.streamId || !authority.request) {
       lastAtlasFocus.current = null;
       return;
     }
-    if (!authority.request) return;
     const previous = lastAtlasFocus.current;
     const targetId = atlasTarget.streamTargetId;
-    if (previous?.streamId === state.streamId && previous.targetId === targetId) return;
+    const resetWithoutCommit = dualStreamSwitch.phase === 'focus-committed'
+      && !dualStreamSwitch.pendingTargetId
+      && dualStreamSwitch.focusStreamId === state.streamId
+      && dualStreamSwitch.activeTargetId !== targetId;
+    if (!resetWithoutCommit && previous?.streamId === state.streamId && previous.targetId === targetId) return;
     lastAtlasFocus.current = { streamId: state.streamId, targetId };
     switchRemoteWindowFocus({ target: atlasTarget, targetId, windowId: atlasTarget.videoTarget.windowId });
-  }, [atlasTarget, authority.request, state, switchRemoteWindowFocus]);
+  }, [atlasTarget, authority.request, dualStreamSwitch, state, switchRemoteWindowFocus]);
   const { dispatchRemoteWindowInputEvents, desktopCandidateTapRef } = useRemoteWindowOverlayInput({
     sessionId: activeSessionId, streamId: currentLockedStreamId, target: currentLockedTarget,
     layoutGeneration: canvasLayout?.layoutGeneration, sendInput, onDebug: onInputDebug,
