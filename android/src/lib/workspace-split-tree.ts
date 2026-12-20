@@ -1,8 +1,21 @@
-import { closeSplitTreePane, decideRow, distributeEvenPaneSizes, generateWorkspaceId, listSplitTreeLeaves, splitTreePane, type SplitTreeNode, type SplitTreeWorkspace, type SplitTreeLeafNode } from '@zterm/shared';
+import { closeSplitTreePane, decideRow, distributeEvenPaneSizes, listSplitTreeLeaves, splitTreePane, type SplitTreeNode, type SplitTreeWorkspace, type SplitTreeLeafNode } from '@zterm/shared';
 import type { AndroidWorkspaceState, AndroidWorkspaceTab } from './types';
 
+export const MIN_QUAD_PANES = 2;
 export const QUAD_PANE_COUNT = 4;
 export const MAX_QUAD_PANES = 16;
+
+function compactOccupiedPanes(panes: AndroidWorkspaceState['panes'], preferredActivePaneId: string) {
+  const occupied = panes.filter((pane) => pane.tabs.length > 0);
+  if (occupied.length > 0) {
+    const activePaneId = occupied.some((pane) => pane.id === preferredActivePaneId)
+      ? preferredActivePaneId
+      : occupied[0]!.id;
+    return { panes: occupied, activePaneId };
+  }
+  const single = panes.find((pane) => pane.id === preferredActivePaneId) ?? panes[0]!;
+  return { panes: [single], activePaneId: single.id };
+}
 
 export function setQuadLayout(
   layout: AndroidWorkspaceState, mode: NonNullable<AndroidWorkspaceState['quadLayout']>,
@@ -10,14 +23,19 @@ export function setQuadLayout(
   if (!layout.panes.length || layout.panes.length > MAX_QUAD_PANES) {
     throw new Error(`多格布局仅支持 1 至 ${MAX_QUAD_PANES} 个面板`);
   }
-  if (layout.quadLayout && layout.panes.length >= QUAD_PANE_COUNT && layout.panes.length <= MAX_QUAD_PANES) {
-    return layout.quadLayout === mode ? layout : { ...layout, quadLayout: mode };
+  const compacted = compactOccupiedPanes(layout.panes, layout.activePaneId);
+  if (
+    layout.quadLayout === mode
+    && compacted.panes.length === layout.panes.length
+    && compacted.activePaneId === layout.activePaneId
+  ) {
+    return layout;
   }
-  const panes = [...layout.panes];
-  while (panes.length < QUAD_PANE_COUNT) {
-    panes.push({ id: generateWorkspaceId('pane'), size: 1, tabs: [], activeTabId: '' });
-  }
-  return { quadLayout: mode, panes: distributeEvenPaneSizes(panes), activePaneId: layout.activePaneId };
+  return {
+    quadLayout: mode,
+    panes: distributeEvenPaneSizes(compacted.panes),
+    activePaneId: compacted.activePaneId,
+  };
 }
 
 // @table:decisions object=QuadPane module=workspace_split_tree
@@ -28,25 +46,37 @@ const CLOSE_QUAD_ROWS = [
 ] as const;
 
 export function closeQuadPane(layout: AndroidWorkspaceState, id: string, draft = false): AndroidWorkspaceState {
-  const closed = layout.panes.find(pane => pane.id === id);
+  const closedIndex = layout.panes.findIndex((pane) => pane.id === id);
+  const closed = closedIndex >= 0 ? layout.panes[closedIndex] : undefined;
   if ((!layout.quadLayout && !draft) || !closed) return layout;
-  const emptied = { ...closed, tabs: [], activeTabId: '' };
-  const panes = layout.panes.map(pane => pane === closed ? emptied : pane);
-  const remaining = layout.panes.filter(pane => pane !== closed && pane.tabs.length);
+  const remaining = layout.panes.filter((pane) => pane.id !== id && pane.tabs.length > 0);
   const plan = decideRow(
     CLOSE_QUAD_ROWS,
-    row => remaining.length >= row.minRemaining && remaining.length <= row.maxRemaining,
+    (row) => remaining.length >= row.minRemaining && remaining.length <= row.maxRemaining,
   );
+  const nextActiveId = (list: AndroidWorkspaceState['panes']) =>
+    list.some((pane) => pane.id === layout.activePaneId)
+      ? layout.activePaneId
+      : list[Math.min(closedIndex, list.length - 1)]!.id;
   switch (plan.op) {
-    case 'empty':
+    case 'empty': {
+      const emptyPane = { id: closed.id, size: 1, tabs: [], activeTabId: '' };
+      return draft
+        ? { ...layout, panes: [emptyPane], activePaneId: emptyPane.id }
+        : { panes: [emptyPane], activePaneId: emptyPane.id };
+    }
     case 'maximize': {
       const [only] = remaining;
-      const pane = only ?? emptied;
-      if (draft) return { ...layout, panes, activePaneId: pane.id };
-      return { panes: [{ ...pane, size: 1 }], activePaneId: pane.id };
+      return draft
+        ? { ...layout, panes: [{ ...only!, size: 1 }], activePaneId: only!.id }
+        : { panes: [{ ...only!, size: 1 }], activePaneId: only!.id };
     }
     case 'retain-grid':
-      return { ...layout, panes };
+      return {
+        ...layout,
+        panes: distributeEvenPaneSizes(remaining),
+        activePaneId: nextActiveId(remaining),
+      };
   }
 }
 

@@ -114,6 +114,11 @@ interface ConnectionsPageProps {
   onCancelWorkspaceSession?: () => void;
   onRequestStreamTargets?: (sessionId: string) => Promise<{ requestId: string; targets: RemoteWindowStreamTargetManifest[] }>;
   onCloseStreamTarget?: (sessionId: string, target: RemoteWindowStreamTargetManifest) => Promise<{ status?: string; error?: string } | void>;
+  onLaunchStreamTarget?: (
+    sessionId: string,
+    request: { kind: 'browser' | 'app'; appName?: string; appBundleId?: string; newWindow?: boolean },
+  ) => Promise<{ status?: string; error?: string } | void>;
+  onCloseWorkspaceTuiSession?: (host: Host, sessionName: string) => Promise<void>;
   onConnectStreamTarget?: (
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
@@ -152,6 +157,8 @@ export function ConnectionsPage({
   onCancelWorkspaceSession,
   onRequestStreamTargets,
   onCloseStreamTarget,
+  onLaunchStreamTarget,
+  onCloseWorkspaceTuiSession,
   onConnectStreamTarget,
   workspaceExistingHostApps,
   onPrepareStreamHost,
@@ -186,6 +193,8 @@ export function ConnectionsPage({
   const [workspacePickerKind, setWorkspacePickerKind] = useState<'tui' | WorkspaceStreamTargetKind | null>(null);
   const [workspacePickerError, setWorkspacePickerError] = useState<string | null>(null);
   const [closingTargetId, setClosingTargetId] = useState<string | null>(null);
+  const [closingTuiSessionKey, setClosingTuiSessionKey] = useState<string | null>(null);
+  const [launchingTargetBusy, setLaunchingTargetBusy] = useState(false);
   const [remoteNames, setRemoteNames] = useState<string[] | null>(null);
   const tuiListEpoch = useRef(0);
   useEffect(() => () => { tuiListEpoch.current++; }, []);
@@ -1010,6 +1019,44 @@ export function ConnectionsPage({
     }
   };
 
+  const handleCloseWorkspaceTuiSession = async (host: Host, sessionName: string) => {
+    if (!onCloseWorkspaceTuiSession || closingTuiSessionKey) return;
+    const key = `${host.id}:${sessionName}`;
+    setClosingTuiSessionKey(key);
+    setWorkspacePickerError(null);
+    try {
+      await onCloseWorkspaceTuiSession(host, sessionName);
+      setRemoteNames((current) => current ? current.filter((name) => name !== sessionName) : current);
+      if (onListWorkspaceSessions) loadHostTuiSessions(host);
+    } catch (error) {
+      setWorkspacePickerError(error instanceof Error ? error.message : '关闭终端会话失败');
+    } finally {
+      setClosingTuiSessionKey((current) => (current === key ? null : current));
+    }
+  };
+
+  const handleLaunchWorkspacePickerTarget = async (
+    request: { kind: 'browser' | 'app'; appName?: string; appBundleId?: string; newWindow?: boolean },
+  ) => {
+    if (!onLaunchStreamTarget || !catalogSessionId || launchingTargetBusy) return;
+    setLaunchingTargetBusy(true);
+    setWorkspacePickerError(null);
+    try {
+      const result = await onLaunchStreamTarget(catalogSessionId, request);
+      if (result && result.status && result.status !== 'launched') {
+        setWorkspacePickerError(result.error || `启动失败 (${result.status})`);
+        return;
+      }
+      window.setTimeout(() => {
+        if (catalogSessionId) void loadStreamTargets(catalogSessionId);
+      }, 650);
+    } catch (error) {
+      setWorkspacePickerError(error instanceof Error ? error.message : '远程启动失败');
+    } finally {
+      setLaunchingTargetBusy(false);
+    }
+  };
+
   const confirmWorkspaceVirtualDisplay = () => {
     const host = source;
     const selectedKind = workspacePickerKind;
@@ -1145,7 +1192,11 @@ export function ConnectionsPage({
         onChooseWorkspacePickerKind={chooseWorkspacePickerKind}
         onConnectWorkspacePickerTarget={connectWorkspacePickerTarget}
         onCloseWorkspacePickerTarget={onCloseStreamTarget ? handleCloseWorkspacePickerTarget : undefined}
+        onLaunchWorkspacePickerTarget={onLaunchStreamTarget && catalogSessionId ? handleLaunchWorkspacePickerTarget : undefined}
+        onCloseWorkspaceTuiSession={onCloseWorkspaceTuiSession ? handleCloseWorkspaceTuiSession : undefined}
         closingTargetId={closingTargetId}
+        closingTuiSessionKey={closingTuiSessionKey}
+        launchingTargetBusy={launchingTargetBusy}
         onConfirmWorkspaceVirtualDisplay={confirmWorkspaceVirtualDisplay}
         onSetWorkspaceVirtualPreset={setWorkspaceVirtualPreset}
         onSetWorkspaceVirtualAdaptedAppId={setWorkspaceVirtualAdaptedAppId}

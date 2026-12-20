@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import {
   formatRemoteWindowAppName,
+  l0TableDecide,
   sessionSemanticOwnersMatch,
 } from '@zterm/shared';
 import { TRAVERSAL_ROUTE_DIAGNOSTIC_LABEL_TABLE } from '@zterm/shared/connection/traversal/route-diagnostics';
@@ -89,6 +91,40 @@ const homeEndpoint = {
   color: mobileTheme.colors.lightMuted,
 };
 
+export interface WorkspacePickerItemActionRow {
+  readonly itemKind: 'tui-tmux' | 'tui-window' | 'browser-window' | 'app-window' | 'virtual-display';
+  readonly canClose: boolean;
+}
+
+// @table:decisions object=VirtualDisplaySizeValidation module=connections_workspace_picker
+export const WORKSPACE_PICKER_ITEM_ACTION_RULES: readonly WorkspacePickerItemActionRow[] = Object.freeze([
+  { itemKind: 'tui-tmux', canClose: true },
+  { itemKind: 'tui-window', canClose: true },
+  { itemKind: 'browser-window', canClose: true },
+  { itemKind: 'app-window', canClose: true },
+  { itemKind: 'virtual-display', canClose: false },
+]);
+
+const PICKER_CLOSE_BUTTON_STYLE = {
+  position: 'absolute' as const,
+  top: 6,
+  right: 6,
+  zIndex: 2,
+  width: 24,
+  height: 24,
+  minWidth: 24,
+  minHeight: 24,
+  borderRadius: '50%',
+  border: '1px solid var(--zterm-panel-border)',
+  background: 'color-mix(in srgb, var(--zterm-panel-surface) 92%, black)',
+  color: 'var(--zterm-panel-text)',
+  display: 'grid' as const,
+  placeItems: 'center' as const,
+  fontSize: 14,
+  lineHeight: 1,
+  padding: 0,
+};
+
 export interface ConnectionsWorkspacePickerSectionProps {
   readonly source: Host | undefined;
   readonly tuiHost: Host | undefined;
@@ -130,7 +166,13 @@ export interface ConnectionsWorkspacePickerSectionProps {
     explicitKind?: WorkspaceStreamTargetKind,
   ) => void;
   readonly onCloseWorkspacePickerTarget?: (target: RemoteWindowStreamTargetManifest) => void;
+  readonly onLaunchWorkspacePickerTarget?: (
+    request: { kind: 'browser' | 'app'; appName?: string; appBundleId?: string; newWindow?: boolean },
+  ) => void;
+  readonly onCloseWorkspaceTuiSession?: (host: Host, sessionName: string) => void;
   readonly closingTargetId?: string | null;
+  readonly closingTuiSessionKey?: string | null;
+  readonly launchingTargetBusy?: boolean;
   readonly onConfirmWorkspaceVirtualDisplay: () => void;
   readonly onSetWorkspaceVirtualPreset: (preset: 'landscape' | 'portrait' | '4k' | 'phone') => void;
   readonly onSetWorkspaceVirtualAdaptedAppId: (targetId: string) => void;
@@ -181,7 +223,11 @@ export function ConnectionsWorkspacePickerSection({
   onChooseWorkspacePickerKind,
   onConnectWorkspacePickerTarget,
   onCloseWorkspacePickerTarget,
+  onLaunchWorkspacePickerTarget,
+  onCloseWorkspaceTuiSession,
   closingTargetId = null,
+  closingTuiSessionKey = null,
+  launchingTargetBusy = false,
   onConfirmWorkspaceVirtualDisplay,
   onSetWorkspaceVirtualPreset,
   onSetWorkspaceVirtualAdaptedAppId,
@@ -193,6 +239,7 @@ export function ConnectionsWorkspacePickerSection({
   onAddConnection,
   onEditConnection,
 }: ConnectionsWorkspacePickerSectionProps) {
+  const [launchAppName, setLaunchAppName] = useState('');
   return (
     <main
       data-testid="connections-home"
@@ -317,44 +364,22 @@ export function ConnectionsWorkspacePickerSection({
                 const key = `tui-existing:${tuiHost.id}:${item.id}`;
                 const order = multiSelectMode ? selectedBatchItems.findIndex((b) => b.key === key) + 1 : 0;
                 const label = getSessionLabel(item);
-                return (
-                  <AmbientButton
-                    type="button"
-                    key={item.id}
-                    aria-pressed={multiSelectMode ? order > 0 : undefined}
-                    style={{
-                      ...homeAction,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
-                    }}
-                    onClick={() => {
-                      if (multiSelectMode && onToggleBatchItem) {
-                        onToggleBatchItem({ key, category: 'tui', label, kind: 'tui-existing', host: tuiHost, sessionId: item.id });
-                      } else {
-                        onResumeSession?.(item.id);
-                      }
-                    }}
-                  >
-                    <span>{label}</span>
-                    {order > 0 ? <span style={{ fontSize: 12, fontWeight: 700 }}>{`✓ ${order}`}</span> : null}
-                  </AmbientButton>
+                const tmuxName = item.sessionName?.trim() || '';
+                const canCloseTui = Boolean(
+                  onCloseWorkspaceTuiSession
+                  && tmuxName
+                  && l0TableDecide(WORKSPACE_PICKER_ITEM_ACTION_RULES, { itemKind: 'tui-tmux' }).canClose,
                 );
-              })}
-              {remoteNames
-                ?.filter((name) => !sourceSessions.some((item) => item.sessionName === name))
-                .map((name) => {
-                  const key = `tui-remote:${tuiHost.id}:${name}`;
-                  const order = multiSelectMode ? selectedBatchItems.findIndex((b) => b.key === key) + 1 : 0;
-                  return (
+                const closeKey = `${tuiHost.id}:${tmuxName}`;
+                return (
+                  <div key={item.id} style={{ position: 'relative', minWidth: 0 }}>
                     <AmbientButton
                       type="button"
-                      key={name}
                       aria-pressed={multiSelectMode ? order > 0 : undefined}
                       style={{
                         ...homeAction,
+                        width: '100%',
+                        paddingRight: canCloseTui ? 38 : undefined,
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
@@ -363,15 +388,87 @@ export function ConnectionsWorkspacePickerSection({
                       }}
                       onClick={() => {
                         if (multiSelectMode && onToggleBatchItem) {
-                          onToggleBatchItem({ key, category: 'tui', label: name, kind: 'tui-remote', host: tuiHost, sessionName: name });
+                          onToggleBatchItem({ key, category: 'tui', label, kind: 'tui-existing', host: tuiHost, sessionId: item.id });
                         } else {
-                          onOpenSavedConnection?.(tuiHost, { name });
+                          onResumeSession?.(item.id);
                         }
                       }}
                     >
-                      <span>{name}</span>
+                      <span>{label}</span>
                       {order > 0 ? <span style={{ fontSize: 12, fontWeight: 700 }}>{`✓ ${order}`}</span> : null}
                     </AmbientButton>
+                    {canCloseTui ? (
+                      <AmbientButton
+                        type="button"
+                        data-testid={`workspace-picker-close-tui-${tmuxName}`}
+                        aria-label={`关闭终端会话 ${label}`}
+                        title="关闭远端终端会话"
+                        disabled={closingTuiSessionKey === closeKey}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onCloseWorkspaceTuiSession?.(tuiHost, tmuxName);
+                        }}
+                        style={PICKER_CLOSE_BUTTON_STYLE}
+                      >
+                        ×
+                      </AmbientButton>
+                    ) : null}
+                  </div>
+                );
+              })}
+              {remoteNames
+                ?.filter((name) => !sourceSessions.some((item) => item.sessionName === name))
+                .map((name) => {
+                  const key = `tui-remote:${tuiHost.id}:${name}`;
+                  const order = multiSelectMode ? selectedBatchItems.findIndex((b) => b.key === key) + 1 : 0;
+                  const canCloseTui = Boolean(
+                    onCloseWorkspaceTuiSession
+                    && l0TableDecide(WORKSPACE_PICKER_ITEM_ACTION_RULES, { itemKind: 'tui-tmux' }).canClose,
+                  );
+                  const closeKey = `${tuiHost.id}:${name}`;
+                  return (
+                    <div key={name} style={{ position: 'relative', minWidth: 0 }}>
+                      <AmbientButton
+                        type="button"
+                        aria-pressed={multiSelectMode ? order > 0 : undefined}
+                        style={{
+                          ...homeAction,
+                          width: '100%',
+                          paddingRight: canCloseTui ? 38 : undefined,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
+                        }}
+                        onClick={() => {
+                          if (multiSelectMode && onToggleBatchItem) {
+                            onToggleBatchItem({ key, category: 'tui', label: name, kind: 'tui-remote', host: tuiHost, sessionName: name });
+                          } else {
+                            onOpenSavedConnection?.(tuiHost, { name });
+                          }
+                        }}
+                      >
+                        <span>{name}</span>
+                        {order > 0 ? <span style={{ fontSize: 12, fontWeight: 700 }}>{`✓ ${order}`}</span> : null}
+                      </AmbientButton>
+                      {canCloseTui ? (
+                        <AmbientButton
+                          type="button"
+                          data-testid={`workspace-picker-close-tui-${name}`}
+                          aria-label={`关闭终端会话 ${name}`}
+                          title="关闭远端终端会话"
+                          disabled={closingTuiSessionKey === closeKey}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onCloseWorkspaceTuiSession?.(tuiHost, name);
+                          }}
+                          style={PICKER_CLOSE_BUTTON_STYLE}
+                        >
+                          ×
+                        </AmbientButton>
+                      ) : null}
+                    </div>
                   );
                 })}
               {workspacePickerError ? (
@@ -418,30 +515,56 @@ export function ConnectionsWorkspacePickerSection({
                   {workspacePickerTuiWindowTargets?.map((target) => {
                     const key = `stream:${tuiHost.id}:${target.streamTargetId}`;
                     const order = multiSelectMode ? selectedBatchItems.findIndex((b) => b.key === key) + 1 : 0;
+                    const cardTitle = target.videoTarget.title || target.videoTarget.windowId;
+                    const canCloseTuiWindow = Boolean(
+                      onCloseWorkspacePickerTarget
+                      && target.videoTarget.kind === 'app-window'
+                      && target.videoTarget.pid > 0
+                      && l0TableDecide(WORKSPACE_PICKER_ITEM_ACTION_RULES, { itemKind: 'tui-window' }).canClose,
+                    );
                     return (
-                      <AmbientButton
-                        key={target.streamTargetId}
-                        type="button"
-                        data-testid="workspace-picker-tui-window-target"
-                        aria-pressed={multiSelectMode ? order > 0 : undefined}
-                        onClick={() => onConnectWorkspacePickerTarget(target, 'stream')}
-                        style={{
-                          ...homeAction,
-                          minWidth: 0,
-                          textAlign: 'left',
-                          display: 'grid',
-                          justifyContent: 'start',
-                          outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
-                        }}
-                      >
-                        <span style={homeTitle}>
-                          {formatRemoteWindowAppName(target)}
-                          {order > 0 ? ` · ✓ ${order}` : ''}
-                        </span>
-                        <span style={homeEndpoint}>
-                          {target.videoTarget.title || target.videoTarget.windowId}
-                        </span>
-                      </AmbientButton>
+                      <div key={target.streamTargetId} style={{ position: 'relative', minWidth: 0 }}>
+                        <AmbientButton
+                          type="button"
+                          data-testid="workspace-picker-tui-window-target"
+                          aria-pressed={multiSelectMode ? order > 0 : undefined}
+                          onClick={() => onConnectWorkspacePickerTarget(target, 'stream')}
+                          style={{
+                            ...homeAction,
+                            width: '100%',
+                            paddingRight: canCloseTuiWindow ? 38 : undefined,
+                            minWidth: 0,
+                            textAlign: 'left',
+                            display: 'grid',
+                            justifyContent: 'start',
+                            outline: order > 0 ? '2px solid var(--zterm-settings-accent, #3b82f6)' : undefined,
+                          }}
+                        >
+                          <span style={homeTitle}>
+                            {formatRemoteWindowAppName(target)}
+                            {order > 0 ? ` · ✓ ${order}` : ''}
+                          </span>
+                          <span style={homeEndpoint}>
+                            {cardTitle}
+                          </span>
+                        </AmbientButton>
+                        {canCloseTuiWindow ? (
+                          <AmbientButton
+                            type="button"
+                            data-testid={`workspace-picker-close-${target.streamTargetId}`}
+                            aria-label={`关闭窗口 ${cardTitle}`}
+                            title="关闭远端窗口"
+                            disabled={closingTargetId === target.streamTargetId}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onCloseWorkspacePickerTarget?.(target);
+                            }}
+                            style={PICKER_CLOSE_BUTTON_STYLE}
+                          >
+                            ×
+                          </AmbientButton>
+                        ) : null}
+                      </div>
                     );
                   })}
                 </div>
@@ -490,6 +613,59 @@ export function ConnectionsWorkspacePickerSection({
                             重试
                           </AmbientButton>
                         )}
+                      </div>
+                    ) : null}
+                    {onLaunchWorkspacePickerTarget && workspacePickerKind === 'host-browser' ? (
+                      <AmbientButton
+                        type="button"
+                        data-testid="workspace-picker-launch-browser"
+                        disabled={launchingTargetBusy}
+                        onClick={() => onLaunchWorkspacePickerTarget({ kind: 'browser', newWindow: true })}
+                        style={homeAction}
+                      >
+                        {launchingTargetBusy ? '正在打开浏览器…' : '＋ 打开新浏览器'}
+                      </AmbientButton>
+                    ) : null}
+                    {onLaunchWorkspacePickerTarget && workspacePickerKind === 'stream' ? (
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <input
+                          type="text"
+                          value={launchAppName}
+                          data-testid="workspace-picker-launch-app-input"
+                          placeholder="输入应用名称（如 Safari、Antigravity）"
+                          onChange={(event) => setLaunchAppName(event.currentTarget.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' && launchAppName.trim() && !launchingTargetBusy) {
+                              onLaunchWorkspacePickerTarget({ kind: 'app', appName: launchAppName.trim() });
+                              setLaunchAppName('');
+                            }
+                          }}
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            minHeight: 38,
+                            padding: '0 10px',
+                            borderRadius: 10,
+                            border: '1px solid var(--zterm-panel-border)',
+                            background: 'var(--zterm-panel-surface)',
+                            color: 'var(--zterm-panel-text)',
+                            fontSize: 13,
+                          }}
+                        />
+                        <AmbientButton
+                          type="button"
+                          data-testid="workspace-picker-launch-app"
+                          disabled={launchingTargetBusy || !launchAppName.trim()}
+                          onClick={() => {
+                            const name = launchAppName.trim();
+                            if (!name) return;
+                            onLaunchWorkspacePickerTarget({ kind: 'app', appName: name });
+                            setLaunchAppName('');
+                          }}
+                          style={{ ...homeAction, flexShrink: 0, minHeight: 38 }}
+                        >
+                          {launchingTargetBusy ? '启动中…' : '＋ 打开应用'}
+                        </AmbientButton>
                       </div>
                     ) : null}
                     <div

@@ -384,10 +384,8 @@ export function useRemoteWindowControlMessages({
           clearSurfacePointerState();
           setReceiverMediaStream(null);
           setOverviewMediaStream(null);
-          setReceiverFrameSize(null);
           setReceiverStartupTelemetry(null);
           setStreamCapability(null);
-          setCanvasLayout(null);
           setState((current) => failRemoteWindowStream(
             current,
             stoppedStreamId,

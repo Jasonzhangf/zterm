@@ -64,6 +64,8 @@ export * from './remote-window/display-app-mover';
 export * from './remote-window/thumbnail-canvas-projection';
 export * from './remote-window/stream-visibility-policy';
 export * from './react/preview-rail-gesture';
+export * from './react/preview-rail-layout';
+export * from './remote-window/stage-gutter-layout';
 export * from './remote-window/remote-window-browser';
 export * from './ui/minimal-icons';
 export * from './domain/permission-checklist';

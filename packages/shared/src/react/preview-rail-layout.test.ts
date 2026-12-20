@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { projectProportionalPreviewRail } from './preview-rail-layout';
+
+describe('projectProportionalPreviewRail', () => {
+  it('supports 2 slots and sizes each tile proportionally to its source aspect ratio', () => {
+    const result = projectProportionalPreviewRail({
+      mode: 'bottom',
+      stageWidth: 800,
+      stageHeight: 600,
+      slots: [
+        { id: 'portrait', isActive: true, sourceAspect: 0.75 },
+        { id: 'wide', isActive: false, sourceAspect: 1.78 },
+      ],
+      showAddButton: true,
+    });
+
+    expect(result.items).toHaveLength(2);
+    expect(result.items[0]!.rect.width).toBeLessThan(result.items[1]!.rect.width);
+    expect(result.items[0]!.isActiveSlot).toBe(true);
+    expect(result.scrollable).toBe(false);
+    expect(result.addButtonRect).not.toBeNull();
+    expect(result.mainRect.top).toBeGreaterThan(result.railRect.height);
+  });
+
+  it('fits more tiles naturally on wider screens without scrolling', () => {
+    const slots = [
+      { id: 'a', isActive: true, sourceAspect: 0.75 },
+      { id: 'b', isActive: false, sourceAspect: 0.75 },
+      { id: 'c', isActive: false, sourceAspect: 0.75 },
+      { id: 'd', isActive: false, sourceAspect: 0.75 },
+      { id: 'e', isActive: false, sourceAspect: 0.75 },
+    ];
+    const narrow = projectProportionalPreviewRail({
+      mode: 'bottom',
+      stageWidth: 360,
+      stageHeight: 720,
+      slots,
+      showAddButton: true,
+    });
+    const wide = projectProportionalPreviewRail({
+      mode: 'bottom',
+      stageWidth: 1000,
+      stageHeight: 720,
+      slots,
+      showAddButton: true,
+    });
+
+    expect(narrow.scrollable).toBe(true);
+    expect(wide.scrollable).toBe(false);
+    expect(wide.railRect.height).toBe(narrow.railRect.height);
+  });
+
+  it('rejects fewer than 2 slots or missing active slot', () => {
+    expect(() =>
+      projectProportionalPreviewRail({
+        mode: 'bottom',
+        stageWidth: 600,
+        stageHeight: 600,
+        slots: [{ id: 'only', isActive: true }],
+      }),
+    ).toThrow();
+  });
+});

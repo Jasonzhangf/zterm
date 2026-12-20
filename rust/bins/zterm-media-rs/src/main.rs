@@ -1598,6 +1598,38 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 }
                 let _ = out_tx.send(json!({ "type": "remote-window-close-result", "payload": response }));
             }
+            "remote-window-launch-request" => {
+                let request_id = payload.get("requestId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let session_id = payload.get("sessionId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let kind = payload.get("kind").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let app_name = payload.get("appName").and_then(|v| v.as_str()).map(str::to_string);
+                let app_bundle_id = payload.get("appBundleId").and_then(|v| v.as_str()).map(str::to_string);
+                let new_window = payload.get("newWindow").and_then(|v| v.as_bool()).unwrap_or(false);
+                let (status, error) = tokio::task::spawn_blocking(move || {
+                    browser_launch::launch_remote_window_target(
+                        &kind,
+                        app_name.as_deref(),
+                        app_bundle_id.as_deref(),
+                        new_window,
+                    )
+                })
+                .await
+                .unwrap_or(("failed", Some("远程启动任务异常中断".to_string())));
+                if status == "launched" {
+                    if let Ok(mut guard) = state.targets_cache.lock() {
+                        *guard = None;
+                    }
+                }
+                let mut response = json!({
+                    "requestId": request_id,
+                    "sessionId": session_id,
+                    "status": status,
+                });
+                if let Some(error) = error {
+                    response["error"] = json!(error);
+                }
+                let _ = out_tx.send(json!({ "type": "remote-window-launch-result", "payload": response }));
+            }
             "remote-clipboard-paste" => {
                 let request_id = payload.get("requestId").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
                 let image_b64 = payload.get("imagePngBase64").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).map(str::to_string);

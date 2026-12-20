@@ -91,13 +91,15 @@ it.each([
   expect(result.current.editor!.layout.panes[1]).toEqual(layout.panes[1]);
 });
 
-it('keeps ambiguous old windows separate and binds a new window to an empty slot', () => {
+it('keeps ambiguous old windows separate and appends a new window directly without empty slots', () => {
   const { layout, result, send } = editWindows(windowTarget, { ...windowTarget, targetRef: 'app-window:11:2' });
   const content = { ...windowTarget, targetRef: 'app-window:22:3' };
-  send('choose', { pane: layout.panes[3]!.id });
+  send('choose', { pane: '__append__' });
   send('bind', { content, catalog: [content] });
   const draft = result.current.editor!.layout;
-  expect(draft.panes.slice(0, 3)).toEqual(layout.panes.slice(0, 3));
+  expect(draft.panes.slice(0, 3).map((p) => ({ id: p.id, tabs: p.tabs }))).toEqual(
+    layout.panes.slice(0, 3).map((p) => ({ id: p.id, tabs: p.tabs })),
+  );
   expect(draft.panes[3]!.tabs[0]!.content).toEqual(content);
 });
 
@@ -144,14 +146,15 @@ it('preserves the saved app when its former window ID now belongs to another app
 it('finds an exact browser target in the current draft even without an application identity or catalog', () => {
   const { layout, result, send } = editWindows();
   const content = { kind: 'stream' as const, connectionRef: 'one', targetRef: 'browser' };
-  send('choose', { pane: layout.panes[1]!.id });
+  send('choose', { pane: '__append__' });
   send('bind', { content });
+  const appendedId = result.current.editor!.layout.panes[1]!.id;
   send('choose', { pane: 'A' });
   send('bind', { content: { ...content, kind: 'host-browser' } });
   send('apply');
   const applied = result.current.editor!.attempt!.layout;
-  expect(applied.activePaneId).toBe(layout.panes[1]!.id);
-  expect(applied.panes[0]).toEqual(layout.panes[0]);
+  expect(applied.activePaneId).toBe(appendedId);
+  expect(applied.panes[0]).toEqual({ ...layout.panes[0]!, size: 0.5 });
   expect(applied.panes[1]!.tabs[0]!.content).toEqual({ ...content, kind: 'host-browser' });
 });
 
@@ -159,11 +162,13 @@ it.each(['existing', 'new'])('loads a saved grid with one action into the %s tab
   const commit = vi.fn();
   const { result } = renderHook(() => useWorkspaceEditor(page, commit));
   const send = (...args: Parameters<typeof result.current.send>) => act(() => result.current.send(...args));
-  const grid = setQuadLayout(page.layout, 'left');
-  const last = grid.panes[3]!;
-  last.tabs = [{ id: 'v', sessionId: 'v', content: { kind: 'stream', connectionRef: 'one', targetRef: 'app4' } }];
-  last.activeTabId = 'v';
-  grid.activePaneId = last.id;
+  const fourthPane = {
+    id: 'pane-4',
+    size: 0.5,
+    activeTabId: 'v',
+    tabs: [{ id: 'v', sessionId: 'v', content: { kind: 'stream' as const, connectionRef: 'one', targetRef: 'app4' } }],
+  };
+  const grid = { ...setQuadLayout({ ...page.layout, panes: [...page.layout.panes, fourthPane] }, 'left'), activePaneId: fourthPane.id };
   send('edit', mode === 'new' ? { page: { ...page, id: 'new' } } : {});
   send('load', { layout: grid });
   const attempt = result.current.editor!.attempt!.id;
@@ -176,12 +181,12 @@ it.each(['existing', 'new'])('loads a saved grid with one action into the %s tab
   expect(page.layout.panes).toHaveLength(1);
 });
 
-it('loads a saved single-screen draft without turning the unused slots into a split', () => {
+it('loads a saved single-screen draft without turning unused slots into a split', () => {
   const commit = vi.fn();
   const { result } = renderHook(() => useWorkspaceEditor(page, commit));
   act(() => result.current.send('edit'));
   const saved = result.current.editor!.layout;
-  expect(saved.panes).toHaveLength(4);
+  expect(saved.panes).toHaveLength(1);
   act(() => result.current.send('load', { layout: saved }));
   expect(commit.mock.calls[0][0].panes).toHaveLength(1);
   expect(commit.mock.calls[0][0].quadLayout).toBeUndefined();
@@ -192,10 +197,9 @@ it('commits a four-window layout with a browser from one host acknowledgement', 
   const { result } = renderHook(() => useWorkspaceEditor(page, commit));
   const send = (...args: Parameters<typeof result.current.send>) => act(() => result.current.send(...args));
   send('edit');
-  const panes = result.current.editor!.layout.panes;
-  for (const pane of panes.slice(1)) {
-    send('choose', { pane: pane.id });
-    send('bind', { content: { kind: pane === panes[1] ? 'host-browser' : 'stream', connectionRef: 'one', targetRef: pane.id } });
+  for (let i = 1; i <= 3; i += 1) {
+    send('choose', { pane: '__append__' });
+    send('bind', { content: { kind: i === 1 ? 'host-browser' : 'stream', connectionRef: 'one', targetRef: `app-${i}` } });
   }
   send('apply');
   const attempt = result.current.editor!.attempt!.id;
@@ -216,9 +220,9 @@ function prepare() {
   send('edit');
   send('choose', { pane: 'A' });
   send('bind', { content: { kind: 'stream', connectionRef: 'one', targetRef: 'app1-next' } });
-  const pane = result.current.editor!.layout.panes[3]!.id;
-  send('choose', { pane });
+  send('choose', { pane: '__append__' });
   send('bind', { content: { kind: 'stream', connectionRef: 'two', targetRef: 'app2' } });
+  const pane = result.current.editor!.layout.panes[1]!.id;
   send('apply');
   const attempt = result.current.editor!.attempt!.id;
   const control = { commit: vi.fn(async () => {}), cancel: vi.fn(async () => {}) };
@@ -235,7 +239,7 @@ it('waits for both hosts, ignores duplicate readiness and promotes the same atte
   await act(async () => {});
   expect(commit).toHaveBeenCalledOnce();
   expect(commit.mock.calls[0][0].activePaneId).toBe('A');
-  expect(commit.mock.calls[0][0].panes[3].id).toBe(pane);
+  expect(commit.mock.calls[0][0].panes[1].id).toBe(pane);
   expect(result.current.liveKey).toBe(attempt);
   expect(result.current.editor).toBeUndefined();
 });
@@ -247,7 +251,7 @@ it.each(['back','failed'] as const)('preserves live page and discards previous c
   expect(control.commit).not.toHaveBeenCalled();
   await act(async () => {});
   expect(control.cancel).toHaveBeenCalledTimes(2);
-  expect(result.current.editor!.layout.panes[3].id).toBe(pane);
+  expect(result.current.editor!.layout.panes[1].id).toBe(pane);
   send('apply');
   send('ready', { attempt, group: 'A' });
   send('ready', { attempt, group: pane });
@@ -279,7 +283,7 @@ it('reports partial host commit without adopting an unconfirmed layout', async (
   expect(result.current.editor?.error).toContain('部分主机已提交');
 });
 
-it.each([1, 2])('requires confirmation after closing the focused terminal with %i streams left', count => {
+it.each([1, 2])('removes the closed focused terminal and promotes a neighbor with %i streams left', count => {
   const terminal = { id: 'T', size: 1, activeTabId: 's', tabs: [{ id: 's', sessionId: 's' }] };
   const streams = Array.from({ length: count }, (_, i) => ({
     id: 'v' + i, size: 1, activeTabId: 'v', tabs: [{ id: 'v', sessionId: 'v',
@@ -289,19 +293,9 @@ it.each([1, 2])('requires confirmation after closing the focused terminal with %
   const commit = vi.fn();
   const { result } = renderHook(() => useWorkspaceEditor({ ...page, layout }, commit));
   act(() => result.current.changeLayout(closeQuadPane(layout, 'T')));
-  expect(commit).not.toHaveBeenCalled();
-  const draft = result.current.editor!.layout;
-  expect(draft.panes).toHaveLength(4);
-  if (count === 2) {
-    expect(draft.activePaneId).toBe('T');
-    act(() => result.current.send('apply'));
-    expect(commit).not.toHaveBeenCalled();
-    act(() => result.current.send('change', { layout: { ...draft, activePaneId: 'v1' } }));
-  }
-  act(() => result.current.send('apply'));
-  const applied = result.current.editor?.attempt?.layout ?? commit.mock.calls[0][0];
-  expect(applied.activePaneId).toBe('v' + (count - 1));
-  expect(applied.panes).toHaveLength(count === 1 ? 1 : 4);
+  const applied = result.current.editor?.attempt?.layout ?? commit.mock.calls[0]?.[0] ?? result.current.editor!.layout;
+  expect(applied.panes).toHaveLength(count);
+  expect(applied.activePaneId).toBe('v0');
 });
 
 it('blocks native callbacks while editing and rejects the previous terminal after focus changes', () => {
@@ -348,7 +342,7 @@ it('binds a 5th pane slot (第 5 格) in overview without throwing and applies c
   function panesToLayout(base: typeof panes) {
     return { quadLayout: 'bottom' as const, activePaneId: 'p0', panes: base };
   }
-  act(() => result.current.send('choose', { page: { ...page, layout: layout5 }, pane: 'p4' }));
+  act(() => result.current.send('choose', { page: { ...page, layout: layout5 }, pane: '__append__' }));
   act(() => result.current.send('bind', { content: { kind: 'tui', sessionId: 's4', connectionRef: 'hostA' } }));
   expect(result.current.editor?.pane).toBeUndefined();
   expect(result.current.editor?.layout.panes[4].tabs[0].sessionId).toBe('s4');
@@ -409,7 +403,7 @@ it('decouples an untouched remote virtual display on Machine B when merging/edit
   const send = (...args: Parameters<typeof result.current.send>) => act(() => result.current.send(...args));
 
   send('edit');
-  send('choose', { pane: 'p3' });
+  send('choose', { pane: '__append__' });
   send('bind', { content: { kind: 'stream', connectionRef: 'mac-studio', targetRef: 'app-window:3:30' } });
   send('apply');
 
@@ -499,7 +493,7 @@ it('keeps untouched Host B solo virtual display reuse-live even when Host A pane
   };
   send('edit');
   send('change', { layout: shiftedLayout });
-  send('choose', { pane: 'p3' });
+  send('choose', { pane: '__append__' });
   send('bind', { content: { kind: 'stream', connectionRef: 'mac-studio', targetRef: 'app-window:3:30' } });
   send('apply');
 
@@ -545,7 +539,7 @@ it('fills multiple empty slots in one bind-batch operation and supports direct a
   expect(result.current.editor?.layout.panes.filter((p) => p.tabs.length > 0)).toHaveLength(3);
   expect(commit).not.toHaveBeenCalled();
 
-  send('choose', { pane: result.current.editor!.layout.panes[3]!.id });
+  send('choose', { pane: '__append__' });
   send('bind-batch', {
     contents: [{ kind: 'tui', sessionId: 's4', connectionRef: 'host-a' }],
     autoApply: true,

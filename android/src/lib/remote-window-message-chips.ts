@@ -10,6 +10,7 @@ import {
 import type {
   RemoteWindowBrowserUserAgentResultPayload,
   RemoteWindowCloseResultPayload,
+  RemoteWindowLaunchResultPayload,
   RemoteWindowUnlockResponsePayload,
   RemoteWindowUnlockStatusResponsePayload,
   RemoteWindowInputDeliveryControl,
@@ -67,6 +68,7 @@ export type RemoteWindowRpcKind =
   | 'stream-start'
   | 'stream-stop'
   | 'stream-close'
+  | 'stream-launch'
   | 'stream-quality'
   | 'workspace-focus'
   | 'browser-user-agent'
@@ -87,6 +89,7 @@ export interface RemoteWindowRpcMetaMap {
   };
   'stream-stop': { sessionId: string; streamId: string };
   'stream-close': { sessionId: string; streamId: string; targetId: string };
+  'stream-launch': { sessionId: string };
   'stream-quality': {
     sessionId: string;
     streamId: string;
@@ -105,6 +108,7 @@ export interface RemoteWindowRpcResultMap {
   'workspace-focus': void;
   'stream-stop': RemoteWindowStreamStatusPayload;
   'stream-close': RemoteWindowCloseResultPayload;
+  'stream-launch': RemoteWindowLaunchResultPayload;
   'stream-quality': RemoteWindowStreamQualityResultPayload;
   'browser-user-agent': RemoteWindowBrowserUserAgentResultPayload;
   'unlock-status': RemoteWindowUnlockStatusResponsePayload;
@@ -163,6 +167,11 @@ export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
     defaultTimeoutMs: REMOTE_WINDOW_STREAM_CLOSE_REQUEST_TIMEOUT_MS,
     timeoutMessage: 'Remote window close result timed out',
     matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
+  },
+  {
+    kind: 'stream-launch',
+    defaultTimeoutMs: REMOTE_WINDOW_STREAM_CLOSE_REQUEST_TIMEOUT_MS,
+    timeoutMessage: 'Remote window launch result timed out',
   },
   {
     kind: 'stream-quality',

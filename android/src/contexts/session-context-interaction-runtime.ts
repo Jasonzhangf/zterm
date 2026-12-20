@@ -15,6 +15,7 @@ import {
   sendRemoteWindowInputRuntime,
   stopRemoteWindowStreamRuntime,
   closeRemoteWindowStreamRuntime,
+  launchRemoteWindowTargetRuntime,
   requestRemoteWindowHostUnlockRuntime,
   updateRemoteWindowFocusRuntime,
   updateRemoteWindowStreamQualityRuntime,
@@ -84,6 +85,7 @@ interface RemoteWindowMessageRuntimeLike {
   sendStreamIceCandidate: (...args: any[]) => void;
   stopStream: (...args: any[]) => Promise<RemoteWindowStreamStatusPayload>;
   requestStreamClose: (...args: any[]) => Promise<RemoteWindowCloseResultPayload>;
+  requestStreamLaunch: import('../lib/remote-window-message-runtime').RemoteWindowMessageRuntime['requestStreamLaunch'];
   requestHostUnlock: (...args: any[]) => Promise<RemoteWindowUnlockResponsePayload>;
   sendInputEvent: (...args: any[]) => string;
 }
@@ -402,6 +404,20 @@ export function createSessionInteractionRuntime(options: {
     });
   };
 
+  const launchRemoteWindowTarget = (
+    sessionId: string,
+    request: Omit<import('../lib/types').RemoteWindowLaunchRequestPayload, 'requestId' | 'sessionId'>,
+  ) => {
+    return launchRemoteWindowTargetRuntime({
+      sessionId,
+      request,
+      sessions: options.refs.stateRef.current.sessions,
+      daemonConnection,
+      remoteWindowMessageRuntime: options.refs.remoteWindowMessageRuntimeRef.current,
+      sendSocketPayload: options.sendSocketPayload,
+    });
+  };
+
   const unlockRemoteWindowHost = (
     sessionId: string,
     request: Omit<RemoteWindowUnlockRequestPayload, 'requestId'>,
@@ -460,6 +476,7 @@ export function createSessionInteractionRuntime(options: {
     updateRemoteWindowStreamQuality,
     stopRemoteWindowStream,
     closeRemoteWindowStream,
+    launchRemoteWindowTarget,
     unlockRemoteWindowHost,
     sendRemoteWindowInput,
     resizeRemoteWindowTarget,

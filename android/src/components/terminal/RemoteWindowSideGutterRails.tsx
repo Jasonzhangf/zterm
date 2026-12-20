@@ -1,0 +1,329 @@
+import { useEffect, useRef, type CSSProperties } from 'react';
+import { resolveStageSideGutterLayout, type StageSideGutterLayout } from '@zterm/shared';
+import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
+import { openFileHubSignalChannel } from '../../lib/harmony-drop-bridge';
+import { RemoteWindowIcon } from './remote-window-icons';
+import type { RemoteWindowInputMode, RemoteWindowCorner } from './remote-window-overlay-constants';
+import { resolveSettledDisplaySourceSize, type SurfaceSize } from './remote-window-overlay-geometry';
+import type { RemoteWindowDecodedFrame } from './useRemoteWindowPlayback';
+
+export function useSoloRailPreviewMirror(options: {
+  readonly canvasMap?: Pick<Map<string, HTMLCanvasElement>, 'get'>;
+  readonly targetRef?: string;
+  readonly receiverMediaStream: MediaStream | null;
+  readonly isAtlas: boolean;
+  readonly subscribeDecodedFrame: (listener: (frame: RemoteWindowDecodedFrame) => void) => () => void;
+}) {
+  const { canvasMap, targetRef, receiverMediaStream, isAtlas, subscribeDecodedFrame } = options;
+  useEffect(() => {
+    if (!canvasMap || !targetRef || !receiverMediaStream || isAtlas) return;
+    let lastDrawAt = 0;
+    const unsubscribe = subscribeDecodedFrame(({ video, lane }) => {
+      if (lane !== 'focus') return;
+      if (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) return;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (lastDrawAt > 0 && now - lastDrawAt < 200) return;
+      const canvas = canvasMap.get(targetRef);
+      if (!canvas || canvas.clientWidth <= 0 || canvas.clientHeight <= 0) return;
+      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      const targetW = Math.max(1, Math.round(canvas.clientWidth * dpr));
+      const targetH = Math.max(1, Math.round(canvas.clientHeight * dpr));
+      if (canvas.width !== targetW) canvas.width = targetW;
+      if (canvas.height !== targetH) canvas.height = targetH;
+      const ctx = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(video, 0, 0, targetW, targetH);
+      lastDrawAt = now;
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [canvasMap, isAtlas, receiverMediaStream, subscribeDecodedFrame, targetRef]);
+}
+
+export function useSettledDisplaySourceLatch(options: {
+  readonly target: RemoteWindowStreamTargetManifest | null;
+  readonly receiverFrameSize: SurfaceSize | null;
+  readonly focusedWindowSlot: { readonly width: number; readonly height: number } | null;
+  readonly hasCompositeExpectation: boolean;
+  readonly hasDecodedFrame: boolean;
+}): SurfaceSize | null {
+  const { target, receiverFrameSize, focusedWindowSlot, hasCompositeExpectation, hasDecodedFrame } = options;
+  const lastRef = useRef<{ targetId: string; size: SurfaceSize } | null>(null);
+  const targetId = target?.streamTargetId ?? '';
+  const lastForTarget = lastRef.current?.targetId === targetId ? lastRef.current.size : null;
+  const settled = target
+    ? resolveSettledDisplaySourceSize({
+        target,
+        receiverFrameSize,
+        focusedWindowSlot,
+        hasCompositeExpectation,
+        hasDecodedFrame,
+        lastCommittedSize: lastForTarget,
+      })
+    : null;
+  if (target && hasDecodedFrame && settled && (!hasCompositeExpectation || Boolean(focusedWindowSlot))) {
+    lastRef.current = { targetId, size: settled };
+  }
+  return settled;
+}
+
+export { resolveStageSideGutterLayout };
+
+export function useRemoteWindowSideGutterLayout(params: {
+  readonly stageWidth: number;
+  readonly stageHeight: number;
+  readonly contentRect: { readonly left: number; readonly width: number } | null;
+  readonly pipActive: boolean;
+  readonly immersiveFullscreen: boolean;
+  readonly controlsVisible: boolean;
+}): StageSideGutterLayout {
+  return resolveStageSideGutterLayout(params);
+}
+
+export interface RemoteWindowSideGutterRailsProps {
+  readonly layout: StageSideGutterLayout;
+  readonly inputMode: RemoteWindowInputMode;
+  readonly inputSupported: boolean;
+  readonly networkHudOpen: boolean;
+  readonly moreOpen: boolean;
+  readonly openCorner: RemoteWindowCorner | null;
+  readonly screenshotBusy: boolean;
+  readonly onScreenshot: () => void;
+  readonly onToggleInputMode: () => void;
+  readonly onToggleNetworkHud: () => void;
+  readonly onToggleCorner: (corner: RemoteWindowCorner) => void;
+  readonly onToggleMore: () => void;
+  readonly onRequestKeyboard: (owner?: 'composer') => void;
+  readonly onQuickKey?: (events: ReadonlyArray<RemoteWindowInputEventPayload['event']>) => void;
+}
+
+const RAIL_BASE_STYLE: CSSProperties = {
+  position: 'absolute',
+  top: 8,
+  bottom: 8,
+  zIndex: 112,
+  display: 'flex',
+  flexDirection: 'column',
+  justifyContent: 'center',
+  gap: 6,
+  overflowY: 'auto',
+  overflowX: 'hidden',
+  pointerEvents: 'none',
+};
+
+const RAIL_GROUP_STYLE: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 6,
+  pointerEvents: 'auto',
+};
+
+const RAIL_BUTTON_STYLE: CSSProperties = {
+  width: '100%',
+  minHeight: 38,
+  padding: '6px 4px',
+  borderRadius: 10,
+  border: '1px solid var(--zterm-panel-border)',
+  background: 'color-mix(in srgb, var(--zterm-panel-surface) 88%, transparent)',
+  color: 'var(--zterm-panel-text)',
+  fontSize: 11,
+  fontWeight: 600,
+  lineHeight: 1.15,
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 3,
+  cursor: 'pointer',
+  backdropFilter: 'blur(8px)',
+  boxSizing: 'border-box',
+};
+
+const ACTIVE_BUTTON_STYLE: CSSProperties = {
+  background: 'var(--zterm-settings-accent)',
+  color: 'var(--zterm-settings-accent-text)',
+  borderColor: 'transparent',
+};
+
+const KEY_GRID_STYLE: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+  gap: 4,
+};
+
+const KEY_BTN_STYLE: CSSProperties = {
+  minHeight: 34,
+  padding: '0 2px',
+  borderRadius: 8,
+  border: '1px solid var(--zterm-panel-border)',
+  background: 'color-mix(in srgb, var(--zterm-panel-surface) 88%, transparent)',
+  color: 'var(--zterm-panel-text)',
+  fontSize: 12,
+  fontWeight: 700,
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  cursor: 'pointer',
+};
+
+function keyTapEvents(key: string, code = key): ReadonlyArray<RemoteWindowInputEventPayload['event']> {
+  return [
+    { kind: 'key', phase: 'down', key, code },
+    { kind: 'key', phase: 'up', key, code },
+  ];
+}
+
+export function RemoteWindowSideGutterRails({
+  layout,
+  inputMode,
+  inputSupported,
+  networkHudOpen,
+  moreOpen,
+  openCorner,
+  screenshotBusy,
+  onScreenshot,
+  onToggleInputMode,
+  onToggleNetworkHud,
+  onToggleCorner,
+  onToggleMore,
+  onRequestKeyboard,
+  onQuickKey,
+}: RemoteWindowSideGutterRailsProps) {
+  if (layout.mode !== 'side-rails') return null;
+
+  return (
+    <>
+      <aside
+        data-testid="remote-window-left-gutter-rail"
+        aria-label="左侧快捷工具栏"
+        style={{
+          ...RAIL_BASE_STYLE,
+          left: 6,
+          width: layout.leftRailWidth,
+        }}
+      >
+        <div style={RAIL_GROUP_STYLE}>
+          <button
+            type="button"
+            style={RAIL_BUTTON_STYLE}
+            disabled={screenshotBusy}
+            aria-label="截图"
+            onClick={onScreenshot}
+          >
+            <RemoteWindowIcon name="screenshot" size={16} />
+            <span>截图</span>
+          </button>
+          <button
+            type="button"
+            style={RAIL_BUTTON_STYLE}
+            aria-label="中转站"
+            onClick={() => openFileHubSignalChannel.publish(undefined)}
+          >
+            <RemoteWindowIcon name="folder" size={16} />
+            <span>中转站</span>
+          </button>
+          {inputSupported ? (
+            <button
+              type="button"
+              style={RAIL_BUTTON_STYLE}
+              aria-label={inputMode === 'touch' ? '切换鼠标' : '切换触控'}
+              onClick={onToggleInputMode}
+            >
+              <RemoteWindowIcon name="display" size={16} />
+              <span>{inputMode === 'touch' ? '触控' : '鼠标'}</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            style={{ ...RAIL_BUTTON_STYLE, ...(networkHudOpen ? ACTIVE_BUTTON_STYLE : {}) }}
+            aria-label="网络"
+            onClick={onToggleNetworkHud}
+          >
+            <RemoteWindowIcon name="network" size={16} />
+            <span>网络</span>
+          </button>
+          <button
+            type="button"
+            style={{ ...RAIL_BUTTON_STYLE, ...(openCorner === 'tools' ? ACTIVE_BUTTON_STYLE : {}) }}
+            aria-label="工具"
+            onClick={() => onToggleCorner('tools')}
+          >
+            <RemoteWindowIcon name="more" size={16} />
+            <span>工具</span>
+          </button>
+          <button
+            type="button"
+            style={{ ...RAIL_BUTTON_STYLE, ...(moreOpen ? ACTIVE_BUTTON_STYLE : {}) }}
+            aria-label="设置"
+            onClick={onToggleMore}
+          >
+            <RemoteWindowIcon name="settings" size={16} />
+            <span>设置</span>
+          </button>
+        </div>
+      </aside>
+
+      <aside
+        data-testid="remote-window-right-gutter-rail"
+        aria-label="右侧快捷输入栏"
+        style={{
+          ...RAIL_BASE_STYLE,
+          right: 6,
+          width: layout.rightRailWidth,
+        }}
+      >
+        <div style={RAIL_GROUP_STYLE}>
+          <button
+            type="button"
+            style={{ ...RAIL_BUTTON_STYLE, ...(openCorner === 'input' ? ACTIVE_BUTTON_STYLE : {}) }}
+            aria-label="输入"
+            onClick={() => {
+              onToggleCorner('input');
+              onRequestKeyboard('composer');
+            }}
+          >
+            <RemoteWindowIcon name="keyboard" size={16} />
+            <span>输入</span>
+          </button>
+          {onQuickKey ? (
+            <div style={KEY_GRID_STYLE} role="group" aria-label="常用按键">
+              <button
+                type="button"
+                style={KEY_BTN_STYLE}
+                aria-label="回车"
+                onClick={() => onQuickKey(keyTapEvents('Enter'))}
+              >
+                ↵
+              </button>
+              <button
+                type="button"
+                style={KEY_BTN_STYLE}
+                aria-label="Esc"
+                onClick={() => onQuickKey(keyTapEvents('Escape'))}
+              >
+                Esc
+              </button>
+              <button
+                type="button"
+                style={KEY_BTN_STYLE}
+                aria-label="Tab"
+                onClick={() => onQuickKey(keyTapEvents('Tab'))}
+              >
+                ⇥
+              </button>
+              <button
+                type="button"
+                style={KEY_BTN_STYLE}
+                aria-label="退格"
+                onClick={() => onQuickKey(keyTapEvents('Backspace'))}
+              >
+                ⌫
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </aside>
+    </>
+  );
+}

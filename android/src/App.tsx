@@ -419,6 +419,7 @@ export function AppContent({
     updateRemoteWindowFocus,
     stopRemoteWindowStream,
     closeRemoteWindowStream,
+    launchRemoteWindowTarget,
     unlockRemoteWindowHost,
     sendRemoteWindowInput,
     resizeRemoteWindowTarget,
@@ -1583,6 +1584,8 @@ export function AppContent({
               onPrepareStreamHost={handlePrepareStreamHost}
               onRequestStreamTargets={requestRemoteWindowTargets}
               onCloseStreamTarget={(sessionId, target) => closeRemoteWindowStream(sessionId, 'catalog-close', target.streamTargetId)}
+              onLaunchStreamTarget={launchRemoteWindowTarget ? (sessionId, request) => launchRemoteWindowTarget(sessionId, request) : undefined}
+              onCloseWorkspaceTuiSession={(host, sessionName) => handleCloseGroupSession(buildBridgeTargetFromHost(host), sessionName)}
               onConnectStreamTarget={handleConnectStreamTarget}
               workspaceExistingHostApps={workspaceExistingHostApps}
               onOpenSettings={handleOpenSettingsPage}

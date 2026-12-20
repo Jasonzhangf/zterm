@@ -25,10 +25,7 @@ function ScaledTuiPreviewShell({
   children: ReactNode;
 }) {
   const outerRef = useRef<HTMLDivElement | null>(null);
-  const [thumbSize, setThumbSize] = useState<{ width: number; height: number }>({
-    width: 117,
-    height: 163,
-  });
+  const [thumbSize, setThumbSize] = useState<{ width: number; height: number } | null>(null);
   const [bufferCols, setBufferCols] = useState<number>(
     () => sessionBufferStore?.getSnapshot(sessionId)?.buffer.cols || 80,
   );
@@ -43,7 +40,7 @@ function ScaledTuiPreviewShell({
       const width = Math.round(rect.width);
       const height = Math.round(rect.height);
       setThumbSize((prev) =>
-        prev.width === width && prev.height === height ? prev : { width, height },
+        prev && prev.width === width && prev.height === height ? prev : { width, height },
       );
     };
     measure();
@@ -66,10 +63,11 @@ function ScaledTuiPreviewShell({
   const effectiveCols = Math.max(40, bufferCols || 80);
   const charWidthPx = Math.max(6, fontSize * 0.62);
   const virtualW = Math.min(1200, Math.max(360, Math.ceil(effectiveCols * charWidthPx + 16)));
-  const scale = thumbSize.width > 0 ? Math.min(1, thumbSize.width / virtualW) : 1;
-  const virtualH = thumbSize.height > 0 && scale > 0
+  const measured = thumbSize !== null;
+  const scale = thumbSize && thumbSize.width > 0 ? Math.min(1, thumbSize.width / virtualW) : 1;
+  const virtualH = thumbSize && thumbSize.height > 0 && scale > 0
     ? Math.ceil(thumbSize.height / scale)
-    : thumbSize.height;
+    : 0;
 
   return (
     <div
@@ -88,7 +86,7 @@ function ScaledTuiPreviewShell({
     >
       <div
         data-testid={scaled ? "tui-preview-scale-surface" : undefined}
-        data-preview-scale={scaled ? scale.toFixed(4) : undefined}
+        data-preview-scale={scaled && measured ? scale.toFixed(4) : undefined}
         style={
           scaled
             ? {
@@ -102,6 +100,7 @@ function ScaledTuiPreviewShell({
                 display: "flex",
                 flexDirection: "column",
                 pointerEvents: "none",
+                visibility: measured ? "visible" : "hidden",
               }
             : {
                 flex: 1,
@@ -177,6 +176,9 @@ const TerminalStageShell = ReactMemo(
       content?: React.ReactNode;
       actions?: React.ReactNode;
       mountKey?: string;
+      sourceAspect?: number;
+      renderRailPreview?: () => React.ReactNode;
+      railActions?: React.ReactNode;
     }[];
     splitVisible: boolean;
     splitTree?: SplitTreeNode<SplitTreeTab>;
@@ -367,8 +369,11 @@ const TerminalStageShell = ReactMemo(
             content: undefined,
             actions: undefined,
             mountKey: undefined,
+            sourceAspect: undefined,
+            renderRailPreview: undefined,
+            railActions: undefined,
           }));
-      return entries.map(({ pane, paneIndex, session, title, content, actions, mountKey }) => {
+      return entries.map(({ pane, paneIndex, session, title, content, actions, mountKey, sourceAspect, renderRailPreview, railActions }) => {
         const sessionIsActive = Boolean(session && session.id === interactiveSession?.id && (!splitVisible || pane.id === activePaneId));
         return {
           id: pane.id,
@@ -376,6 +381,9 @@ const TerminalStageShell = ReactMemo(
           title: title ?? `Pane ${paneIndex + 1}`,
           size: pane.size ?? 1,
           isActive: splitVisible || actions ? pane.id === activePaneId : sessionIsActive,
+          sourceAspect,
+          renderRailPreview,
+          railActions,
           activeTabId: session?.id ?? null,
           tabIds: session ? [session.id] : [],
           render: () => {

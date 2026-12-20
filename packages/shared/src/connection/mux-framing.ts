@@ -33,6 +33,7 @@ export const STREAM_SIGNALING_MESSAGE_TYPES: ReadonlySet<string> = new Set([
 export const OPERATION_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   'remote-window-input',
   'remote-window-close-request',
+  'remote-window-launch-request',
   'remote-window-move-app-to-display-request',
   'remote-window-stage-relayout-request',
   'remote-window-stage-font-scale-request',

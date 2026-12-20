@@ -632,9 +632,8 @@ describe('TerminalStageShell shared PaneStage integration (red baseline)', () =>
     expect(focusedShell.querySelector('[data-testid="tui-preview-scale-surface"]')).toBeNull();
     const scaledSurface = unfocusedShell.querySelector('[data-testid="tui-preview-scale-surface"]') as HTMLElement | null;
     expect(scaledSurface).not.toBeNull();
-    const scaleValue = Number(scaledSurface!.getAttribute('data-preview-scale'));
-    expect(scaleValue).toBeGreaterThan(0);
-    expect(scaleValue).toBeLessThan(1);
+    // Before layout measurement settles, the preview stays hidden instead of flashing a hardcoded 117x163 scale.
+    expect(scaledSurface!.style.visibility).toBe('hidden');
     expect(scaledSurface!.style.transformOrigin).toBe('top left');
     expect(scaledSurface!.style.transform).toContain('scale(');
     expect(scaledSurface!.style.pointerEvents).toBe('none');

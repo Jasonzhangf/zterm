@@ -140,6 +140,7 @@ export function SessionProvider({
     updateRemoteWindowFocus,
     stopRemoteWindowStream,
     closeRemoteWindowStream,
+    launchRemoteWindowTarget,
     unlockRemoteWindowHost,
     sendRemoteWindowInput,
     resizeRemoteWindowTarget,
@@ -241,6 +242,7 @@ export function SessionProvider({
     updateRemoteWindowFocus,
     stopRemoteWindowStream,
     closeRemoteWindowStream,
+    launchRemoteWindowTarget,
     unlockRemoteWindowHost,
     sendRemoteWindowInput,
     resizeRemoteWindowTarget,
@@ -346,6 +348,10 @@ export function SessionProvider({
     closeRemoteWindowStream: (sessionId: string, streamId: string, targetId: string) => (
       contextRuntimeRef.current.closeRemoteWindowStream(sessionId, streamId, targetId)
     ),
+    launchRemoteWindowTarget: (
+      sessionId: string,
+      request: Omit<import('../lib/types').RemoteWindowLaunchRequestPayload, 'requestId' | 'sessionId'>,
+    ) => contextRuntimeRef.current.launchRemoteWindowTarget!(sessionId, request),
     unlockRemoteWindowHost: (...args: Parameters<typeof unlockRemoteWindowHost>) => (
       contextRuntimeRef.current.unlockRemoteWindowHost(...args)
     ),

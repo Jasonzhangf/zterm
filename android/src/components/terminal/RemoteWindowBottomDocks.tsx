@@ -112,6 +112,7 @@ function focusComposer(editor: HTMLTextAreaElement, options?: { remoteTriggered?
 export interface RemoteWindowBottomDocksProps {
   workspace?: boolean;
   inputBlocked?: boolean;
+  suppressCornerTriggers?: boolean;
   openCorner?: RemoteWindowCorner | null;
   onToggleCorner?: (corner: RemoteWindowCorner) => void;
   onInputExpandedChange?: (expanded: boolean) => void;
@@ -202,6 +203,7 @@ const pillBaseStyle = {
 export function RemoteWindowBottomDocks({
   workspace = false,
   inputBlocked = false,
+  suppressCornerTriggers = false,
   openCorner,
   onToggleCorner,
   onInputExpandedChange,
@@ -1128,7 +1130,7 @@ export function RemoteWindowBottomDocks({
           text-overflow: ellipsis;
         }
       `}</style>
-      {openCorner !== 'tools' ? <button
+      {!suppressCornerTriggers && openCorner !== 'tools' ? <button
         ref={quickBarPillButtonRef}
         type="button"
         data-no-drag="true"
@@ -1171,7 +1173,7 @@ export function RemoteWindowBottomDocks({
         <RemoteWindowIcon name="more" size={16} />
         <span>工具</span>
       </button> : null}
-      {!showInputCard ? <button
+      {!suppressCornerTriggers && !showInputCard ? <button
         type="button"
         data-no-drag="true"
         className="stream-entry"

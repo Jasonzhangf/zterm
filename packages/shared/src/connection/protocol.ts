@@ -58,6 +58,8 @@ import type {
   RemoteWindowStreamStopRequestPayload,
   RemoteWindowCloseRequestPayload,
   RemoteWindowCloseResultPayload,
+  RemoteWindowLaunchRequestPayload,
+  RemoteWindowLaunchResultPayload,
   RemoteWindowStreamQualityRequestPayload,
   RemoteWindowStreamQualityResultPayload,
   RemoteWindowInputEventPayload,
@@ -137,6 +139,7 @@ export type BridgeClientMessage =
   | { type: 'remote-window-stream-ice-candidate'; payload: RemoteWindowStreamIceCandidatePayload }
   | { type: 'remote-window-stream-stop-request'; payload: RemoteWindowStreamStopRequestPayload }
   | { type: 'remote-window-close-request'; payload: RemoteWindowCloseRequestPayload }
+  | { type: 'remote-window-launch-request'; payload: RemoteWindowLaunchRequestPayload }
   | { type: 'remote-window-unlock-status-request'; payload: RemoteWindowUnlockStatusRequestPayload }
   | { type: 'remote-window-unlock-request'; payload: RemoteWindowUnlockRequestPayload }
   | { type: 'remote-window-stream-quality-request'; payload: RemoteWindowStreamQualityRequestPayload }
@@ -224,6 +227,7 @@ export type BridgeServerControlMessage =
   | { type: 'remote-window-atlas-expanding'; payload: RemoteWindowAtlasExpandingPayload }
   | { type: 'remote-window-atlas-layout'; payload: RemoteWindowAtlasLayoutPayload }
   | { type: 'remote-window-close-result'; payload: RemoteWindowCloseResultPayload }
+  | { type: 'remote-window-launch-result'; payload: RemoteWindowLaunchResultPayload }
   | { type: 'remote-window-unlock-status-response'; payload: RemoteWindowUnlockStatusResponsePayload }
   | { type: 'remote-window-unlock-response'; payload: RemoteWindowUnlockResponsePayload }
   | { type: 'remote-window-stream-focus-result'; payload: RemoteWindowStreamFocusResultPayload }
@@ -439,6 +443,7 @@ export const TERMINAL_MUX_CHANNEL_CLIENT_MESSAGE_TYPES = [
   'remote-window-stream-ice-candidate',
   'remote-window-stream-stop-request',
   'remote-window-close-request',
+  'remote-window-launch-request',
   'remote-window-unlock-status-request',
   'remote-window-unlock-request',
   'remote-window-stream-quality-request',

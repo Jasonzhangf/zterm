@@ -585,6 +585,75 @@ export function resolveRemoteWindowFullscreenFillReferenceSize(options: {
   return options.fallbackSurfaceSize;
 }
 
+export interface RemoteWindowGeometryLatchRow {
+  readonly hasCompositeExpectation: boolean;
+  readonly hasFocusedSlot: boolean | undefined;
+  readonly hasDecodedFrame: boolean | undefined;
+  readonly hasLastCommitted: boolean | undefined;
+  readonly source: 'focused-slot' | 'hold-last' | 'target-bounds' | 'receiver-frame';
+}
+
+// @table:decisions object=ViewportZoomPan module=remote_window_overlay_geometry
+export const REMOTE_WINDOW_GEOMETRY_LATCH_RULES: readonly RemoteWindowGeometryLatchRow[] = Object.freeze([
+  { hasCompositeExpectation: true, hasFocusedSlot: true, hasDecodedFrame: undefined, hasLastCommitted: undefined, source: 'focused-slot' },
+  { hasCompositeExpectation: true, hasFocusedSlot: false, hasDecodedFrame: undefined, hasLastCommitted: true, source: 'hold-last' },
+  { hasCompositeExpectation: true, hasFocusedSlot: false, hasDecodedFrame: undefined, hasLastCommitted: false, source: 'target-bounds' },
+  { hasCompositeExpectation: false, hasFocusedSlot: undefined, hasDecodedFrame: false, hasLastCommitted: true, source: 'hold-last' },
+  { hasCompositeExpectation: false, hasFocusedSlot: undefined, hasDecodedFrame: false, hasLastCommitted: false, source: 'target-bounds' },
+  { hasCompositeExpectation: false, hasFocusedSlot: undefined, hasDecodedFrame: true, hasLastCommitted: undefined, source: 'receiver-frame' },
+]);
+
+export function resolveSettledDisplaySourceSize(params: {
+  readonly target: RemoteWindowStreamTargetManifest;
+  readonly receiverFrameSize: SurfaceSize | null;
+  readonly focusedWindowSlot: { readonly width: number; readonly height: number } | null;
+  readonly hasCompositeExpectation: boolean;
+  readonly hasDecodedFrame: boolean;
+  readonly lastCommittedSize: SurfaceSize | null;
+}): SurfaceSize | null {
+  const {
+    target,
+    receiverFrameSize,
+    focusedWindowSlot,
+    hasCompositeExpectation,
+    hasDecodedFrame,
+    lastCommittedSize,
+  } = params;
+  const hasFocusedSlot = Boolean(focusedWindowSlot && focusedWindowSlot.width > 0 && focusedWindowSlot.height > 0);
+  const hasLastCommitted = Boolean(lastCommittedSize && lastCommittedSize.width > 0 && lastCommittedSize.height > 0);
+  const rule = REMOTE_WINDOW_GEOMETRY_LATCH_RULES.find(
+    (row) =>
+      row.hasCompositeExpectation === hasCompositeExpectation
+      && (row.hasFocusedSlot === undefined || row.hasFocusedSlot === hasFocusedSlot)
+      && (row.hasDecodedFrame === undefined || row.hasDecodedFrame === hasDecodedFrame)
+      && (row.hasLastCommitted === undefined || row.hasLastCommitted === hasLastCommitted),
+  );
+  const targetBounds = (): SurfaceSize | null => {
+    if (
+      typeof target.sourcePixelWidth === 'number' && target.sourcePixelWidth > 0
+      && typeof target.sourcePixelHeight === 'number' && target.sourcePixelHeight > 0
+    ) {
+      return { width: target.sourcePixelWidth, height: target.sourcePixelHeight };
+    }
+    const bounds = target.videoTarget.windowBoundsTopLeftPx;
+    if (bounds && bounds.width > 0 && bounds.height > 0) {
+      return { width: bounds.width, height: bounds.height };
+    }
+    return null;
+  };
+  switch (rule?.source) {
+    case 'focused-slot':
+      return { width: focusedWindowSlot!.width, height: focusedWindowSlot!.height };
+    case 'hold-last':
+      return lastCommittedSize;
+    case 'target-bounds':
+      return targetBounds() ?? (hasCompositeExpectation ? null : receiverFrameSize);
+    case 'receiver-frame':
+    default:
+      return receiverFrameSize ?? targetBounds();
+  }
+}
+
 export function resolveRemoteWindowFocusedVideoStyle(params: {
   compositeLayout: { canvasWidth: number; canvasHeight: number } | null;
   focusedWindowSlot: { offsetX: number; offsetY: number; width: number; height: number } | null;
