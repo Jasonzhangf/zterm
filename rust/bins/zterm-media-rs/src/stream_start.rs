@@ -2981,6 +2981,7 @@ pub(crate) async fn handle_start_v2(
                     epoch,
                     enabled: Arc::clone(&remote_audio_enabled),
                     out_tx: out_tx.clone(),
+                    webrtc: Some(Arc::downgrade(&webrtc)),
                 },
             );
         }
@@ -3168,6 +3169,13 @@ pub(crate) async fn handle_start_v2(
                     pcm16le,
                 } => {
                     if remote_audio_enabled.load(Ordering::Relaxed) && !pcm16le.is_empty() {
+                        if webrtc.has_open_audio_channel() {
+                            let packet =
+                                WebRtcStreamSession::encode_audio_pcm16le_frame(sample_rate, &pcm16le);
+                            if webrtc.send_audio_pcm_binary(packet) {
+                                continue;
+                            }
+                        }
                         let b64 = base64::engine::general_purpose::STANDARD.encode(&pcm16le);
                         let _ = out_clone.send(json!({
                             "type": "remote-audio-data",

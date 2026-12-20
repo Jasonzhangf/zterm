@@ -31,6 +31,7 @@ import {
   type RemoteWindowQualityPreset,
 } from './remote-window-semantics';
 import { classifyPathKindFromLabel } from './network-route-fsm';
+import { REMOTE_AUDIO_DATA_CHANNEL_LABEL } from './remote-audio-playback';
 
 type TimerHandle = ReturnType<typeof globalThis.setTimeout>;
 type SetTimeoutFn = (fn: () => void, ms: number) => TimerHandle;
@@ -319,4 +320,52 @@ export function sendReceiverMediaControl(
   } catch {
     return false;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Remote audio binary DataChannel (`zterm-audio`) attachment helper
+// ---------------------------------------------------------------------------
+
+export interface AudioDataChannelLike {
+  readonly label?: string;
+  binaryType?: BinaryType;
+  onmessage: ((ev: { readonly data: unknown }) => void) | null;
+}
+
+/**
+ * Attaches a binary listener to the `"zterm-audio"` DataChannel.
+ * Returns a detach callback when attached, or `null` if the channel is not `"zterm-audio"`.
+ */
+export function attachRemoteAudioBinaryChannel(
+  channel: AudioDataChannelLike | null | undefined,
+  onBinaryFrame: (frame: ArrayBuffer | Uint8Array) => void,
+  isCurrent: () => boolean = () => true,
+): (() => void) | null {
+  if (!channel || channel.label !== REMOTE_AUDIO_DATA_CHANNEL_LABEL) {
+    return null;
+  }
+  channel.binaryType = 'arraybuffer';
+  let disposed = false;
+  const handleMessage = (ev: { readonly data: unknown }) => {
+    if (disposed || !isCurrent()) return;
+    const { data } = ev;
+    if (data instanceof ArrayBuffer || data instanceof Uint8Array) {
+      onBinaryFrame(data);
+      return;
+    }
+    if (typeof Blob !== 'undefined' && data instanceof Blob) {
+      void data.arrayBuffer().then((buf) => {
+        if (!disposed && isCurrent()) {
+          onBinaryFrame(buf);
+        }
+      }).catch(() => {});
+    }
+  };
+  channel.onmessage = handleMessage;
+  return () => {
+    disposed = true;
+    if (channel.onmessage === handleMessage) {
+      channel.onmessage = null;
+    }
+  };
 }

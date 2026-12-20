@@ -8,10 +8,15 @@ import {
 import type { MacRemoteWindowTransportPort } from './MacRemoteWindowClient';
 import type { MacVirtualMicController, MacVirtualMicSnapshot } from './MacVirtualMicController';
 
+export interface MacRemoteAudioBinaryPort {
+  setAudioBinaryHandler?: (handler: ((frame: ArrayBuffer | Uint8Array) => void) | null) => void;
+}
+
 export interface UseMacRemoteAudioOptions {
   open: boolean;
   streaming: boolean;
   transport: MacRemoteWindowTransportPort | null;
+  clientRef?: MutableRefObject<MacRemoteAudioBinaryPort | null>;
   autoVirtualMic: boolean;
   micSnapshot: MacVirtualMicSnapshot;
   micRef: MutableRefObject<MacVirtualMicController | null>;
@@ -21,6 +26,7 @@ export function useMacRemoteAudio({
   open,
   streaming,
   transport,
+  clientRef,
   autoVirtualMic,
   micSnapshot,
   micRef,
@@ -53,6 +59,10 @@ export function useMacRemoteAudio({
     }
     const player = new RemoteAudioPlaybackController();
     remoteAudioPlayerRef.current = player;
+    const boundClient = clientRef?.current ?? null;
+    boundClient?.setAudioBinaryHandler?.((frame) => {
+      player.pushPcm16Binary(frame);
+    });
     const unsub = transport.onServerMessage?.((msg) => {
       const typed = msg as { type?: string; payload?: { active?: boolean; sampleRate?: number; dataBase64?: string } };
       if (typed.type === 'remote-audio-state') {
@@ -64,13 +74,14 @@ export function useMacRemoteAudio({
       }
     });
     return () => {
+      boundClient?.setAudioBinaryHandler?.(null);
       unsub?.();
       player.dispose();
       if (remoteAudioPlayerRef.current === player) {
         remoteAudioPlayerRef.current = null;
       }
     };
-  }, [open, transport]);
+  }, [clientRef, open, transport]);
 
   useEffect(() => {
     if (!open || !transport || !streaming) {

@@ -291,6 +291,7 @@ pub(crate) struct AudioSubscriberEntry {
     pub epoch: u64,
     pub enabled: Arc<AtomicBool>,
     pub out_tx: OutboundWsTx,
+    pub webrtc: Option<Weak<WebRtcStreamSession>>,
 }
 
 pub(crate) type AudioSubscriberRegistry = Arc<std::sync::Mutex<HashMap<String, AudioSubscriberEntry>>>;
@@ -311,25 +312,7 @@ impl Drop for AudioSubscriptionGuard {
     }
 }
 
-pub(crate) fn publish_audio_pcm_to_subscribers(
-    registry: &AudioSubscriberRegistry,
-    pcm: &[i16],
-    sample_rate: u32,
-) {
-    if pcm.is_empty() {
-        return;
-    }
-    let targets: Vec<OutboundWsTx> = {
-        let Ok(guard) = registry.lock() else { return; };
-        guard
-            .values()
-            .filter(|entry| entry.enabled.load(Ordering::Relaxed))
-            .map(|entry| entry.out_tx.clone())
-            .collect()
-    };
-    if targets.is_empty() {
-        return;
-    }
+fn encode_legacy_audio_json(pcm: &[i16], sample_rate: u32) -> Arc<str> {
     use base64::Engine;
     #[cfg(target_endian = "little")]
     let b64 = {
@@ -346,14 +329,74 @@ pub(crate) fn publish_audio_pcm_to_subscribers(
         }
         base64::engine::general_purpose::STANDARD.encode(&le_bytes)
     };
-    let encoded: Arc<str> = Arc::from(format!(
+    Arc::from(format!(
         r#"{{"type":"remote-audio-data","payload":{{"sampleRate":{},"channels":1,"dataBase64":"{}"}}}}"#,
         sample_rate.max(8000),
         b64
-    ));
-    for tx in targets {
+    ))
+}
+
+fn fanout_audio_pcm<T, P: Clone>(
+    targets: Vec<(Option<T>, OutboundWsTx)>,
+    pcm: &[i16],
+    sample_rate: u32,
+    has_open_binary: impl Fn(&T) -> bool,
+    encode_binary: impl Fn(u32, &[i16]) -> P,
+    mut send_binary: impl FnMut(&T, P) -> bool,
+) {
+    let mut binary_targets: Vec<(T, OutboundWsTx)> = Vec::new();
+    let mut legacy_targets: Vec<OutboundWsTx> = Vec::new();
+    for (webrtc, out_tx) in targets {
+        if let Some(session) = webrtc.filter(&has_open_binary) {
+            binary_targets.push((session, out_tx));
+        } else {
+            legacy_targets.push(out_tx);
+        }
+    }
+    if !binary_targets.is_empty() {
+        let packet = encode_binary(sample_rate, pcm);
+        for (session, out_tx) in binary_targets {
+            if !send_binary(&session, packet.clone()) {
+                legacy_targets.push(out_tx);
+            }
+        }
+    }
+    if legacy_targets.is_empty() {
+        return;
+    }
+    let encoded = encode_legacy_audio_json(pcm, sample_rate);
+    for tx in legacy_targets {
         let _ = tx.send_pre_serialized(Arc::clone(&encoded));
     }
+}
+
+pub(crate) fn publish_audio_pcm_to_subscribers(
+    registry: &AudioSubscriberRegistry,
+    pcm: &[i16],
+    sample_rate: u32,
+) {
+    if pcm.is_empty() {
+        return;
+    }
+    let targets: Vec<(Option<Arc<WebRtcStreamSession>>, OutboundWsTx)> = {
+        let Ok(guard) = registry.lock() else { return; };
+        guard
+            .values()
+            .filter(|entry| entry.enabled.load(Ordering::Relaxed))
+            .map(|entry| (entry.webrtc.as_ref().and_then(Weak::upgrade), entry.out_tx.clone()))
+            .collect()
+    };
+    if targets.is_empty() {
+        return;
+    }
+    fanout_audio_pcm(
+        targets,
+        pcm,
+        sample_rate,
+        |session| session.has_open_audio_channel(),
+        WebRtcStreamSession::encode_audio_pcm_frame,
+        |session, packet| session.send_audio_pcm_binary(packet),
+    );
 }
 
 pub(crate) struct ActiveStreamOwner {
@@ -1135,16 +1178,19 @@ mod tests {
                 epoch: 1,
                 enabled: Arc::clone(&enabled_on),
                 out_tx: tx_on,
+                webrtc: None,
             });
             guard.insert("s-on2".to_string(), AudioSubscriberEntry {
                 epoch: 1,
                 enabled: Arc::clone(&enabled_on),
                 out_tx: tx_on2,
+                webrtc: None,
             });
             guard.insert("s-off".to_string(), AudioSubscriberEntry {
                 epoch: 2,
                 enabled: Arc::clone(&enabled_off),
                 out_tx: tx_off,
+                webrtc: None,
             });
         }
         let guard_on = AudioSubscriptionGuard {
@@ -1174,10 +1220,81 @@ mod tests {
                 epoch: 3,
                 enabled: Arc::new(AtomicBool::new(true)),
                 out_tx: OutboundWsTx::new(tx_new_raw),
+                webrtc: None,
             });
         }
         drop(guard_on);
         assert_eq!(registry.lock().unwrap().get("s-on").map(|e| e.epoch), Some(3));
+    }
+
+    #[test]
+    fn audio_fanout_skips_legacy_json_when_binary_open_and_falls_back_per_subscriber() {
+        let samples = [1234i16, -5678i16, 0i16];
+        let (bin1_ws_tx, mut bin1_ws_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (bin2_ws_tx, mut bin2_ws_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (legacy_ws_tx, mut legacy_ws_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (race_ws_tx, mut race_ws_rx) = tokio::sync::mpsc::unbounded_channel();
+
+        let received = std::sync::Mutex::new(Vec::<(usize, usize, Vec<u8>)>::new());
+        let encode_calls = std::sync::atomic::AtomicUsize::new(0);
+
+        // (id, has_open, send_succeeds)
+        let targets = vec![
+            (Some((1usize, true, true)), OutboundWsTx::new(bin1_ws_tx)),
+            (Some((2usize, true, true)), OutboundWsTx::new(bin2_ws_tx)),
+            (None, OutboundWsTx::new(legacy_ws_tx)),
+            (Some((3usize, true, false)), OutboundWsTx::new(race_ws_tx)),
+        ];
+
+        fanout_audio_pcm(
+            targets,
+            &samples,
+            48_000,
+            |&(_id, open, _ok)| open,
+            |rate, pcm| {
+                encode_calls.fetch_add(1, Ordering::Relaxed);
+                WebRtcStreamSession::encode_audio_pcm_frame(rate, pcm)
+            },
+            |&(id, _open, ok), packet| {
+                if ok {
+                    received.lock().unwrap().push((id, packet.as_ptr() as usize, packet.as_ref().to_vec()));
+                }
+                ok
+            },
+        );
+
+        assert_eq!(encode_calls.load(Ordering::Relaxed), 1, "binary frame must be encoded once");
+        let sent_bin = received.lock().unwrap();
+        assert_eq!(sent_bin.len(), 2);
+        assert_eq!(sent_bin[0].1, sent_bin[1].1, "binary fan-out must share identical backing buffer");
+        assert_eq!(&sent_bin[0].2[..4], b"ZAU1");
+        assert_eq!(u32::from_le_bytes(sent_bin[0].2[4..8].try_into().unwrap()), 48_000);
+        assert_eq!(sent_bin[0].2.len(), 8 + samples.len() * 2);
+
+        // Binary subscribers must NOT receive legacy Base64 JSON.
+        assert!(bin1_ws_rx.try_recv().is_err());
+        assert!(bin2_ws_rx.try_recv().is_err());
+
+        // Legacy & closed-race subscribers DO receive legacy Base64 JSON.
+        assert!(matches!(legacy_ws_rx.try_recv(), Ok(OutboundMessage::PreSerialized(_))));
+        assert!(matches!(race_ws_rx.try_recv(), Ok(OutboundMessage::PreSerialized(_))));
+
+        // When all enabled subscribers succeed over binary, zero legacy JSON messages are emitted.
+        let (only_bin_ws_tx, mut only_bin_ws_rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut only_bin_sent = 0usize;
+        fanout_audio_pcm(
+            vec![(Some(()), OutboundWsTx::new(only_bin_ws_tx))],
+            &samples,
+            24_000,
+            |()| true,
+            WebRtcStreamSession::encode_audio_pcm_frame,
+            |(), packet| {
+                only_bin_sent += packet.len();
+                true
+            },
+        );
+        assert_eq!(only_bin_sent, 8 + samples.len() * 2);
+        assert!(only_bin_ws_rx.try_recv().is_err());
     }
 
     #[test]

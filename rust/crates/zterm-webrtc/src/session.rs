@@ -13,6 +13,7 @@ use crate::qos_policy::{
     PliRecoveryAction, SubscriberQosApplyMode,
 };
 use crate::{VideoQualityPreference, WebRtcEvent};
+use bytes::{BufMut, Bytes, BytesMut};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -24,6 +25,8 @@ use webrtc::api::setting_engine::SettingEngine;
 use webrtc::api::APIBuilder;
 use webrtc::data_channel::data_channel_init::RTCDataChannelInit;
 use webrtc::data_channel::data_channel_message::DataChannelMessage;
+use webrtc::data_channel::data_channel_state::RTCDataChannelState;
+use webrtc::data_channel::RTCDataChannel;
 use webrtc::ice::network_type::NetworkType;
 use webrtc::ice_transport::ice_candidate::RTCIceCandidateInit;
 use webrtc::ice_transport::ice_server::RTCIceServer;
@@ -40,6 +43,15 @@ use webrtc::track::track_local::TrackLocal;
 use zterm_capture_vt::{CaptureConfig, CaptureVtSession, LatestFrameSlot, VideoCodec};
 use zterm_protocol::{RemoteWindowIceServer, RemoteWindowStreamIceCandidate};
 
+/// Dedicated low-latency WebRTC DataChannel label for binary PCM16LE audio.
+pub const AUDIO_DATA_CHANNEL_LABEL: &str = "zterm-audio";
+/// 4-byte ASCII magic header (`"ZAU1"`) prefixing every binary audio frame.
+pub const AUDIO_FRAME_MAGIC: [u8; 4] = [0x5A, 0x41, 0x55, 0x31];
+/// Fixed byte size of `[magic: 4][sample_rate_le: 4]`.
+pub const AUDIO_FRAME_HEADER_BYTES: usize = 8;
+/// Bounded queue depth for non-blocking binary audio sends (~320-640ms at 10-20ms frames).
+const AUDIO_SEND_QUEUE_CAPACITY: usize = 32;
+
 // A versioned control frame on the per-peer reliable channel. Normal input
 // envelopes are JSON and remain untouched.
 pub(crate) fn media_request(data: &[u8]) -> Option<bool> {
@@ -52,6 +64,8 @@ pub(crate) fn media_request(data: &[u8]) -> Option<bool> {
 
 pub struct WebRtcStreamSession {
     pc: Arc<RTCPeerConnection>,
+    audio_dc: Arc<RTCDataChannel>,
+    audio_tx: mpsc::Sender<Bytes>,
     capture: Mutex<Option<Arc<CaptureVtSession>>>,
     lan_capture: StdMutex<Option<std::sync::Weak<CaptureVtSession>>>,
     slot: Arc<LatestFrameSlot>,
@@ -570,6 +584,33 @@ impl WebRtcStreamSession {
             })
         }));
 
+        let audio_dc = pc
+            .create_data_channel(
+                AUDIO_DATA_CHANNEL_LABEL,
+                Some(RTCDataChannelInit {
+                    ordered: Some(false),
+                    max_retransmits: Some(0),
+                    ..Default::default()
+                }),
+            )
+            .await?;
+        let (audio_tx, mut audio_rx) = mpsc::channel::<Bytes>(AUDIO_SEND_QUEUE_CAPACITY);
+        let audio_dc_for_pump = Arc::clone(&audio_dc);
+        let closed_for_audio = Arc::clone(&is_closed);
+        tokio::spawn(async move {
+            while let Some(packet) = audio_rx.recv().await {
+                if closed_for_audio.load(Ordering::Acquire) {
+                    break;
+                }
+                if audio_dc_for_pump.ready_state() != RTCDataChannelState::Open {
+                    continue;
+                }
+                if let Err(error) = audio_dc_for_pump.send(&packet).await {
+                    tracing::debug!(%error, "binary audio datachannel send failed");
+                }
+            }
+        });
+
         let ice_tx = event_tx.clone();
         let prefixes_for_local = Arc::clone(&local_lan_prefixes);
         let connected_for_ice = Arc::clone(&is_connected);
@@ -764,6 +805,8 @@ impl WebRtcStreamSession {
             .map(Arc::downgrade);
         let session = Arc::new(Self {
             pc,
+            audio_dc,
+            audio_tx,
             capture: Mutex::new(shared_capture.or(owned_capture)),
             lan_capture: StdMutex::new(lan_cap_weak),
             slot: Arc::clone(&slot),
@@ -1047,6 +1090,64 @@ impl WebRtcStreamSession {
         self.relay_only || self.is_relay_pair.load(Ordering::Acquire)
     }
 
+    /// Encodes mono `i16` PCM samples into the binary `"ZAU1"` wire frame.
+    /// Layout: `[0x5A, 0x41, 0x55, 0x31][sample_rate: u32 LE][pcm16le samples...]`.
+    pub fn encode_audio_pcm_frame(sample_rate: u32, pcm: &[i16]) -> Bytes {
+        let rate = sample_rate.max(8000);
+        let mut buf = BytesMut::with_capacity(AUDIO_FRAME_HEADER_BYTES + std::mem::size_of_val(pcm));
+        buf.put_slice(&AUDIO_FRAME_MAGIC);
+        buf.put_u32_le(rate);
+        #[cfg(target_endian = "little")]
+        {
+            let raw = unsafe {
+                std::slice::from_raw_parts(pcm.as_ptr().cast::<u8>(), std::mem::size_of_val(pcm))
+            };
+            buf.put_slice(raw);
+        }
+        #[cfg(not(target_endian = "little"))]
+        {
+            for &sample in pcm {
+                buf.put_i16_le(sample);
+            }
+        }
+        buf.freeze()
+    }
+
+    /// Encodes already-packed little-endian mono PCM16 bytes into the binary `"ZAU1"` wire frame.
+    /// Any trailing odd byte is dropped so the payload always contains complete `i16` samples.
+    pub fn encode_audio_pcm16le_frame(sample_rate: u32, pcm16le: &[u8]) -> Bytes {
+        let rate = sample_rate.max(8000);
+        let even_len = pcm16le.len() & !1;
+        let mut buf = BytesMut::with_capacity(AUDIO_FRAME_HEADER_BYTES + even_len);
+        buf.put_slice(&AUDIO_FRAME_MAGIC);
+        buf.put_u32_le(rate);
+        buf.put_slice(&pcm16le[..even_len]);
+        buf.freeze()
+    }
+
+    pub fn has_open_audio_channel(&self) -> bool {
+        !self.is_closed.load(Ordering::Acquire)
+            && self.audio_dc.ready_state() == RTCDataChannelState::Open
+    }
+
+    /// Enqueues a pre-encoded `"ZAU1"` binary audio frame without blocking the audio callback.
+    /// Returns `true` when the frame was queued or intentionally dropped due to full low-latency
+    /// queue (preventing fallback flood over the WebSocket control channel), and `false` when
+    /// the binary DataChannel is unavailable/closed.
+    pub fn send_audio_pcm_binary(&self, packet: Bytes) -> bool {
+        if !self.has_open_audio_channel() {
+            return false;
+        }
+        match self.audio_tx.try_send(packet) {
+            Ok(()) => true,
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                tracing::trace!("binary audio send queue full; dropping stale frame");
+                true
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => false,
+        }
+    }
+
     pub async fn close(&self) {
         self.is_closed.store(true, Ordering::Release);
         if self.registered_lan_sub.swap(false, Ordering::AcqRel) {
@@ -1061,6 +1162,7 @@ impl WebRtcStreamSession {
         } else {
             self.slot.close();
         }
+        let _ = self.audio_dc.close().await;
         let _ = self.pc.close().await;
     }
 }
@@ -1079,8 +1181,40 @@ fn enable_windows_high_res_timer() {
 
 #[cfg(test)]
 mod pause_tests {
-    use super::AtomicBool;
+    use super::{
+        AtomicBool, WebRtcStreamSession, AUDIO_FRAME_HEADER_BYTES, AUDIO_FRAME_MAGIC,
+    };
     use std::sync::atomic::Ordering;
+
+    #[test]
+    fn encode_audio_pcm_frame_round_trips_magic_rate_and_samples() {
+        let samples: [i16; 4] = [0, 1000, -1000, i16::MIN];
+        let frame = WebRtcStreamSession::encode_audio_pcm_frame(48_000, &samples);
+        assert_eq!(frame.len(), AUDIO_FRAME_HEADER_BYTES + samples.len() * 2);
+        assert_eq!(&frame[..4], &AUDIO_FRAME_MAGIC);
+        assert_eq!(u32::from_le_bytes(frame[4..8].try_into().unwrap()), 48_000);
+        let decoded: Vec<i16> = frame[8..]
+            .chunks_exact(2)
+            .map(|c| i16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        assert_eq!(decoded, samples);
+
+        let low_rate = WebRtcStreamSession::encode_audio_pcm_frame(4_000, &[42]);
+        assert_eq!(u32::from_le_bytes(low_rate[4..8].try_into().unwrap()), 8_000);
+    }
+
+    #[test]
+    fn encode_audio_pcm16le_frame_trims_odd_byte_and_matches_i16_encoder() {
+        let samples: [i16; 2] = [1000, -1000];
+        let mut raw = Vec::new();
+        for s in samples {
+            raw.extend_from_slice(&s.to_le_bytes());
+        }
+        raw.push(0xFF);
+        let from_le = WebRtcStreamSession::encode_audio_pcm16le_frame(24_000, &raw);
+        let from_i16 = WebRtcStreamSession::encode_audio_pcm_frame(24_000, &samples);
+        assert_eq!(from_le, from_i16);
+    }
 
     #[test]
     fn video_paused_toggle_reports_resume_edge_only_once() {
