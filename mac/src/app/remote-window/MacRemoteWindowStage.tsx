@@ -246,7 +246,7 @@ interface MacRemoteWindowStageProps {
   preferredSelectedTargetIds?: readonly string[];
   preferredSelectedApps?: readonly MacRemoteStreamAppDescriptor[];
   thumbHostKey?: string;
-  hostEndpoint?: Pick<EditableHost, 'bridgeHost' | 'bridgePort'> | null;
+  hostEndpoint?: (Pick<EditableHost, 'bridgeHost' | 'bridgePort'> & { authToken?: string }) | null;
   preferBrowserTarget?: boolean;
   transport: MacRemoteWindowTransportPort | null;
   onReconnectTransport?: () => void;
@@ -3304,7 +3304,14 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           }}
           onSendFileReveal={(file) => {
             if (!transport) return;
-            void uploadFileRevealChunks((m) => transport.sendRawJson(m), file)
+            const rawHost = hostEndpoint?.bridgeHost?.trim() || '';
+            const rawPort = hostEndpoint?.bridgePort;
+            const bracketedHost = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
+            const httpBaseUrl = bracketedHost && typeof rawPort === 'number' && rawPort > 0
+              ? `http://${bracketedHost}:${rawPort}`
+              : undefined;
+            const httpToken = hostEndpoint?.authToken?.trim() || bridgeSettings?.targetAuthToken?.trim() || undefined;
+            void uploadFileRevealChunks((m) => transport.sendRawJson(m), file, { httpBaseUrl, httpToken })
               .then((name) => flashClipboardFeedback(`已发送 ${name} 到远端下载目录并定位`, 3000))
               .catch(() => {});
           }}
