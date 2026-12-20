@@ -671,6 +671,209 @@ mod source_tests {
         assert!(!should_subsume_standalone_stream(StandaloneSubsumeHotInput { active_focused_window_id: 0, ..base }));
         assert!(!should_subsume_standalone_stream(StandaloneSubsumeHotInput { member_overlap: false, ..base }));
     }
+
+    #[test]
+    fn rebind_request_windows_rebinds_offscreen_and_stale_apps_without_collisions() {
+        let catalog = json!({
+            "windows": [
+                {
+                    "pid": 443,
+                    "windowId": "51",
+                    "appBundleId": "com.googlecode.iterm2",
+                    "ownerName": "iTerm2",
+                    "title": "Profiles",
+                    "isOnScreen": false
+                },
+                {
+                    "pid": 443,
+                    "windowId": "40",
+                    "appBundleId": "com.googlecode.iterm2",
+                    "ownerName": "iTerm2",
+                    "title": "Default (tmux)",
+                    "isOnScreen": true
+                },
+                {
+                    "pid": 1234,
+                    "windowId": "77",
+                    "appBundleId": "com.google.antigravity",
+                    "ownerName": "Antigravity",
+                    "title": "workspace",
+                    "isOnScreen": true
+                },
+                {
+                    "pid": 1234,
+                    "windowId": "78",
+                    "appBundleId": "com.google.antigravity",
+                    "ownerName": "Antigravity",
+                    "title": "secondary",
+                    "isOnScreen": true
+                }
+            ]
+        });
+
+        let make_manifest = |pid: i32, wid: &str, bundle: &str, owner: &str, title: &str| {
+            zterm_protocol::RemoteWindowStreamTargetManifest {
+                stream_target_id: format!("app-window:{pid}:{wid}"),
+                video_target: RemoteWindowVideoTarget {
+                    kind: "app-window".into(),
+                    pid,
+                    window_id: wid.into(),
+                    app_bundle_id: Some(bundle.into()),
+                    owner_name: Some(owner.into()),
+                    title: title.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        };
+
+        let make_req = |target: zterm_protocol::RemoteWindowStreamTargetManifest,
+                        selected_targets: Vec<zterm_protocol::RemoteWindowStreamTargetManifest>| {
+            RemoteWindowStreamStartRequestV2Payload {
+                request_id: "req-1".into(),
+                stream_id: "stream-1".into(),
+                client_instance_id: None,
+                takeover: None,
+                purpose: None,
+                media_plan: "single-focus".into(),
+                media_plan_version: 2,
+                target,
+                selected_targets,
+                fullscreen_app: None,
+                ice_servers: Vec::new(),
+                ice_transport_policy: None,
+                evict_stream_id: None,
+                audio_enabled: None,
+                video_profile: zterm_protocol::RemoteWindowVideoProfile {
+                    preferred_codec: None,
+                    preference: "balanced".into(),
+                    max_capture_width: 1920,
+                    max_capture_height: 1080,
+                    max_frame_age_ms: 200,
+                    interaction_active: true,
+                    overview_max_bitrate_bps: 1_000_000,
+                    overview_max_frame_rate_fps: 10,
+                    max_frame_rate_fps: 30,
+                    max_bitrate_bps: 4_000_000,
+                    keyframe_interval_sec: None,
+                    cursor_mode: None,
+                    game_mode: None,
+                    video_paused: None,
+                },
+            }
+        };
+
+        let mut req = make_req(
+            make_manifest(443, "51", "com.googlecode.iterm2", "iTerm2", "Profiles"),
+            vec![
+                make_manifest(443, "51", "com.googlecode.iterm2", "iTerm2", "Profiles"),
+                make_manifest(999, "888", "com.google.antigravity", "Antigravity", "old"),
+                make_manifest(999, "889", "com.google.antigravity", "Antigravity", "old-2"),
+            ],
+        );
+
+        rebind_request_windows_from_catalog(&catalog, &mut req);
+
+        // Off-screen iTerm2 Profiles (wid=51) rebound to live on-screen wid=40 in both target & selected_targets.
+        assert_eq!(req.target.video_target.pid, 443);
+        assert_eq!(req.target.video_target.window_id, "40");
+        assert_eq!(req.selected_targets[0].stream_target_id, "app-window:443:40");
+        // Two stale Antigravity windows bind to two distinct live sibling windows without colliding.
+        assert_eq!(req.selected_targets[1].stream_target_id, "app-window:1234:77");
+        assert_eq!(req.selected_targets[2].stream_target_id, "app-window:1234:78");
+
+        // Live exact on-screen window stays untouched.
+        let mut live_req = make_req(
+            make_manifest(1234, "78", "com.google.antigravity", "Antigravity", "secondary"),
+            Vec::new(),
+        );
+        rebind_request_windows_from_catalog(&catalog, &mut live_req);
+        assert_eq!(live_req.target.stream_target_id, "app-window:1234:78");
+    }
+
+    #[test]
+    fn superset_atlas_lookup_and_subset_projection_share_smallest_live_encoder() {
+        let atlas_pid = crate::workspace_atlas::ATLAS_PID;
+        let k_four = EncoderKey { target_pid: atlas_pid, target_window_id: 0x8000_0004, target_display_id: 0, codec_id: 0 };
+        let k_two_exact = EncoderKey { target_pid: atlas_pid, target_window_id: 0x8000_0002, target_display_id: 0, codec_id: 0 };
+        let k_wedged = EncoderKey { target_pid: atlas_pid, target_window_id: 0x8000_0001, target_display_id: 0, codec_id: 0 };
+        let tiles_four = [
+            [10, 100, 0, 0, 1000, 1000],
+            [20, 200, 1000, 0, 1000, 1000],
+            [30, 300, 0, 1000, 1000, 1000],
+            [40, 400, 1000, 1000, 1000, 1000],
+        ];
+        let tiles_two = [
+            [10, 100, 0, 0, 1000, 1000],
+            [30, 300, 1000, 0, 1000, 1000],
+        ];
+
+        // Prefers exact smaller live encoder over larger superset, skipping wedged/zero-sub/wrong-codec.
+        let picked_exact = find_reusable_superset_atlas_key(
+            &[
+                (k_four, &tiles_four[..], true, false),
+                (k_wedged, &tiles_two[..], true, true),
+                (k_two_exact, &tiles_two[..], true, false),
+            ],
+            0,
+            &[(10, 100), (30, 300)],
+        );
+        assert_eq!(picked_exact, Some(k_two_exact));
+
+        // When exact encoder absent, shares the active 4-window superset encoder.
+        let picked_superset = find_reusable_superset_atlas_key(
+            &[
+                (k_four, &tiles_four[..], true, false),
+                (k_two_exact, &tiles_two[..], false, false),
+            ],
+            0,
+            &[(10, 100), (30, 300)],
+        );
+        assert_eq!(picked_superset, Some(k_four));
+
+        // Wrong codec does not match.
+        assert_eq!(
+            find_reusable_superset_atlas_key(&[(k_four, &tiles_four[..], true, false)], 1, &[(10, 100), (30, 300)]),
+            None
+        );
+
+        // Subset layout projection filters [A, B, C, D] down to requested [A, C] with exact canvas coordinates.
+        let req_layout = zterm_protocol::RemoteWindowTiledLayout {
+            cols: 2,
+            rows: 1,
+            slots: vec![
+                zterm_protocol::RemoteWindowTiledSlot {
+                    target_id: "app-window:10:100".into(),
+                    pid: 10,
+                    window_id: 100,
+                    nx: 0.0,
+                    ny: 0.0,
+                    nw: 0.5,
+                    nh: 1.0,
+                },
+                zterm_protocol::RemoteWindowTiledSlot {
+                    target_id: "app-window:30:300".into(),
+                    pid: 30,
+                    window_id: 300,
+                    nx: 0.5,
+                    ny: 0.0,
+                    nw: 0.5,
+                    nh: 1.0,
+                },
+            ],
+            mask_rects: vec![],
+        };
+        let projected = project_existing_atlas_layout((2000, 2000), &tiles_four, Some(&req_layout)).expect("subset layout");
+        assert_eq!(projected.slots.len(), 2);
+        assert_eq!(projected.slots[0].target_id, "app-window:10:100");
+        assert!((projected.slots[0].nx - 0.0).abs() < 1e-9);
+        assert!((projected.slots[0].ny - 0.0).abs() < 1e-9);
+        assert_eq!(projected.slots[1].target_id, "app-window:30:300");
+        assert!((projected.slots[1].nx - 0.0).abs() < 1e-9);
+        assert!((projected.slots[1].ny - 0.5).abs() < 1e-9);
+        assert!((projected.slots[1].nw - 0.5).abs() < 1e-9);
+        assert!((projected.slots[1].nh - 0.5).abs() < 1e-9);
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -741,6 +944,210 @@ fn reject_unavailable_source(
     }));
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum WindowTargetRebindAction {
+    KeepExact,
+    RebindToLiveOnScreenSibling,
+    KeepUnresolved,
+}
+
+// (exact_found_on_screen, has_live_on_screen_app_match) -> action
+// @table:decisions object=DesktopStage module=stream_start
+const WINDOW_TARGET_REBIND_TABLE: &[crate::l0_chips::FlagRow<WindowTargetRebindAction, 2>] = &[
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::IS, crate::l0_chips::ANY], out: WindowTargetRebindAction::KeepExact },
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::NOT, crate::l0_chips::IS], out: WindowTargetRebindAction::RebindToLiveOnScreenSibling },
+    crate::l0_chips::FlagRow { when: [crate::l0_chips::NOT, crate::l0_chips::NOT], out: WindowTargetRebindAction::KeepUnresolved },
+];
+const WINDOW_TARGET_REBIND_POLICY: crate::l0_chips::FlagRowPolicy<'static, WindowTargetRebindAction, 2> =
+    crate::l0_chips::FlagRowPolicy { rules: WINDOW_TARGET_REBIND_TABLE };
+
+fn row_is_live_on_screen(row: &Value) -> bool {
+    row.get("isOnScreen").and_then(Value::as_bool) != Some(false)
+}
+
+fn row_pid_wid(row: &Value) -> Option<(i32, u32)> {
+    let pid = i32::try_from(row.get("pid").and_then(Value::as_i64)?).ok()?;
+    let wid = row.get("windowId").and_then(Value::as_str)?.parse::<u32>().ok()?;
+    (pid > 0 && wid > 0).then_some((pid, wid))
+}
+
+fn is_excluded_rebind_bundle(bundle: &str) -> bool {
+    matches!(bundle, "com.zterm.desktop" | "com.zterm.virtual-display")
+}
+
+fn find_live_on_screen_replacement<'a>(
+    rows: &'a [Value],
+    req_pid: i32,
+    req_bundle: Option<&str>,
+    req_owner: Option<&str>,
+    claimed: &std::collections::HashSet<(i32, u32)>,
+) -> Option<&'a Value> {
+    let norm_bundle = req_bundle
+        .map(str::trim)
+        .filter(|b| !b.is_empty() && !is_excluded_rebind_bundle(b));
+    let norm_owner = req_owner.map(str::trim).filter(|o| !o.is_empty());
+
+    let eligible = |row: &&Value| -> bool {
+        if !row_is_live_on_screen(row) {
+            return false;
+        }
+        let Some((pid, wid)) = row_pid_wid(row) else {
+            return false;
+        };
+        if claimed.contains(&(pid, wid)) {
+            return false;
+        }
+        let bundle = row.get("appBundleId").and_then(Value::as_str).unwrap_or("");
+        !is_excluded_rebind_bundle(bundle)
+    };
+
+    if let Some(target_bundle) = norm_bundle {
+        if let Some(found) = rows.iter().filter(eligible).find(|row| {
+            row.get("appBundleId")
+                .and_then(Value::as_str)
+                .is_some_and(|b| b.eq_ignore_ascii_case(target_bundle))
+        }) {
+            return Some(found);
+        }
+    }
+    if req_pid > 0 {
+        if let Some(found) = rows
+            .iter()
+            .filter(eligible)
+            .find(|row| row_pid_wid(row).is_some_and(|(p, _)| p == req_pid))
+        {
+            return Some(found);
+        }
+    }
+    if let Some(target_owner) = norm_owner {
+        if let Some(found) = rows.iter().filter(eligible).find(|row| {
+            row.get("ownerName")
+                .and_then(Value::as_str)
+                .is_some_and(|o| o.eq_ignore_ascii_case(target_owner))
+        }) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn rebind_manifest_from_catalog(
+    catalog: &Value,
+    manifest: &mut zterm_protocol::RemoteWindowStreamTargetManifest,
+    claimed: &mut std::collections::HashSet<(i32, u32)>,
+) -> bool {
+    let Some(CaptureSource::Window { pid, id }) = capture_source(&manifest.video_target) else {
+        return false;
+    };
+    let Some(rows) = catalog.get("windows").and_then(Value::as_array) else {
+        return false;
+    };
+    let exact_found_on_screen = !claimed.contains(&(pid, id))
+        && rows.iter().any(|row| {
+            row_pid_wid(row) == Some((pid, id)) && row_is_live_on_screen(row)
+        });
+    let replacement = if exact_found_on_screen {
+        None
+    } else {
+        find_live_on_screen_replacement(
+            rows,
+            pid,
+            manifest.video_target.app_bundle_id.as_deref(),
+            manifest.video_target.owner_name.as_deref(),
+            claimed,
+        )
+    };
+    let action = WINDOW_TARGET_REBIND_POLICY
+        .decide([exact_found_on_screen, replacement.is_some()])
+        .unwrap_or(WindowTargetRebindAction::KeepUnresolved);
+    match action {
+        WindowTargetRebindAction::KeepExact | WindowTargetRebindAction::KeepUnresolved => {
+            claimed.insert((pid, id));
+            false
+        }
+        WindowTargetRebindAction::RebindToLiveOnScreenSibling => {
+            let Some(row) = replacement else {
+                claimed.insert((pid, id));
+                return false;
+            };
+            let Some((new_pid, new_wid)) = row_pid_wid(row) else {
+                claimed.insert((pid, id));
+                return false;
+            };
+            tracing::info!(
+                old_pid = pid,
+                old_wid = id,
+                new_pid,
+                new_wid,
+                bundle = ?manifest.video_target.app_bundle_id,
+                owner = ?manifest.video_target.owner_name,
+                "auto-rebound stale or off-screen window target to live on-screen window"
+            );
+            manifest.video_target.pid = new_pid;
+            manifest.video_target.window_id = new_wid.to_string();
+            manifest.stream_target_id = format!("app-window:{new_pid}:{new_wid}");
+            if let Some(title) = row.get("title").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                manifest.video_target.title = title.to_string();
+            }
+            if let Some(owner) = row.get("ownerName").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                manifest.video_target.owner_name = Some(owner.to_string());
+            }
+            if let Some(bundle) = row.get("appBundleId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                manifest.video_target.app_bundle_id = Some(bundle.to_string());
+            }
+            claimed.insert((new_pid, new_wid));
+            true
+        }
+    }
+}
+
+fn rebind_request_windows_from_catalog(
+    catalog: &Value,
+    req: &mut RemoteWindowStreamStartRequestV2Payload,
+) {
+    let mut claimed = std::collections::HashSet::new();
+    let original_primary = match capture_source(&req.target.video_target) {
+        Some(CaptureSource::Window { pid, id }) => Some((pid, id)),
+        _ => None,
+    };
+    let mut primary_synced_from_selected = false;
+    for target in &mut req.selected_targets {
+        let original = match capture_source(&target.video_target) {
+            Some(CaptureSource::Window { pid, id }) => Some((pid, id)),
+            _ => None,
+        };
+        rebind_manifest_from_catalog(catalog, target, &mut claimed);
+        if original.is_some() && original == original_primary {
+            req.target = target.clone();
+            primary_synced_from_selected = true;
+        }
+    }
+    if !primary_synced_from_selected {
+        rebind_manifest_from_catalog(catalog, &mut req.target, &mut claimed);
+    }
+}
+
+fn find_reusable_superset_atlas_key(
+    candidates: &[(EncoderKey, &[[u32; 6]], bool, bool)],
+    codec_id: u8,
+    requested_windows: &[(i32, u32)],
+) -> Option<EncoderKey> {
+    if requested_windows.is_empty() {
+        return None;
+    }
+    candidates
+        .iter()
+        .filter(|(key, tiles, has_subscribers, wedged)| {
+            key.target_pid == crate::workspace_atlas::ATLAS_PID
+                && key.codec_id == codec_id
+                && *has_subscribers
+                && !*wedged
+                && zterm_capture_vt::CaptureVtSession::tiles_cover_window_pairs(tiles, requested_windows)
+        })
+        .min_by_key(|(key, tiles, _, _)| (tiles.len(), key.target_window_id))
+        .map(|(key, _, _, _)| *key)
+}
+
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 fn project_existing_atlas_layout(
     dimensions: (u32, u32),
@@ -751,30 +1158,45 @@ fn project_existing_atlas_layout(
     if canvas_w == 0 || canvas_h == 0 || existing_tiles.is_empty() {
         return None;
     }
-    let slots = existing_tiles
-        .iter()
-        .map(|&[pid_u32, wid, x, y, w, h]| {
-            let pid = pid_u32 as i32;
-            let target_id = requested_layout
-                .and_then(|layout| {
-                    layout
-                        .slots
-                        .iter()
-                        .find(|s| s.pid == pid && s.window_id == wid)
-                        .map(|s| s.target_id.clone())
+    let slots: Vec<zterm_protocol::RemoteWindowTiledSlot> = if let Some(req_layout) = requested_layout {
+        req_layout
+            .slots
+            .iter()
+            .filter_map(|req_slot| {
+                let &[_, _, x, y, w, h] = existing_tiles.iter().find(|t| {
+                    t[0] as i32 == req_slot.pid && t[1] == req_slot.window_id
+                })?;
+                Some(zterm_protocol::RemoteWindowTiledSlot {
+                    target_id: req_slot.target_id.clone(),
+                    pid: req_slot.pid,
+                    window_id: req_slot.window_id,
+                    nx: x as f64 / canvas_w as f64,
+                    ny: y as f64 / canvas_h as f64,
+                    nw: w as f64 / canvas_w as f64,
+                    nh: h as f64 / canvas_h as f64,
                 })
-                .unwrap_or_else(|| format!("app-window:{pid}:{wid}"));
-            zterm_protocol::RemoteWindowTiledSlot {
-                target_id,
-                pid,
-                window_id: wid,
-                nx: x as f64 / canvas_w as f64,
-                ny: y as f64 / canvas_h as f64,
-                nw: w as f64 / canvas_w as f64,
-                nh: h as f64 / canvas_h as f64,
-            }
-        })
-        .collect();
+            })
+            .collect()
+    } else {
+        existing_tiles
+            .iter()
+            .map(|&[pid_u32, wid, x, y, w, h]| {
+                let pid = pid_u32 as i32;
+                zterm_protocol::RemoteWindowTiledSlot {
+                    target_id: format!("app-window:{pid}:{wid}"),
+                    pid,
+                    window_id: wid,
+                    nx: x as f64 / canvas_w as f64,
+                    ny: y as f64 / canvas_h as f64,
+                    nw: w as f64 / canvas_w as f64,
+                    nh: h as f64 / canvas_h as f64,
+                }
+            })
+            .collect()
+    };
+    if slots.is_empty() {
+        return None;
+    }
     Some(zterm_protocol::RemoteWindowTiledLayout {
         cols: requested_layout.map(|l| l.cols).unwrap_or(2),
         rows: requested_layout.map(|l| l.rows).unwrap_or(2),
@@ -792,13 +1214,27 @@ async fn current_catalog() -> Option<Value> {
 
 pub(crate) async fn handle_start_v2(
     conn_id: u64,
-    req: RemoteWindowStreamStartRequestV2Payload,
+    mut req: RemoteWindowStreamStartRequestV2Payload,
     adapt_geometry: bool,
     atlas_request: Result<Option<Vec<u8>>, &'static str>,
     attempt: Option<Value>,
     state: &Arc<AppState>,
     out_tx: &crate::encoder_pool::OutboundWsTx,
 ) {
+    let needs_window_rebind = matches!(capture_source(&req.target.video_target), Some(CaptureSource::Window { .. }))
+        || req
+            .selected_targets
+            .iter()
+            .any(|t| matches!(capture_source(&t.video_target), Some(CaptureSource::Window { .. })));
+    let prefetched_catalog = if needs_window_rebind {
+        let cat = current_catalog().await;
+        if let Some(ref catalog) = cat {
+            rebind_request_windows_from_catalog(catalog, &mut req);
+        }
+        cat
+    } else {
+        None
+    };
     let source = capture_source(&req.target.video_target);
     use crate::workspace_access::{Action, Resource, Session};
     let overview = req.purpose.as_deref() == Some("overview");
@@ -863,9 +1299,15 @@ pub(crate) async fn handle_start_v2(
         // Do not release the previous stream, wake the display or change placement until
         // every exact member has permission in a fresh, uncached host catalog.
         let primary = (pid, id, req.target.stream_target_id.clone());
-        let Some(catalog) = current_catalog().await else {
-            reject_unavailable_source(&req, out_tx, "无法读取主机当前窗口目录。");
-            return;
+        let catalog = match prefetched_catalog {
+            Some(c) => c,
+            None => {
+                let Some(c) = current_catalog().await else {
+                    reject_unavailable_source(&req, out_tx, "无法读取主机当前窗口目录。");
+                    return;
+                };
+                c
+            }
         };
         if effective_multi_targets.len() != req.selected_targets.len() {
             reject_unavailable_source(&req, out_tx, "组合串流只接受应用窗口。");
@@ -1018,7 +1460,7 @@ pub(crate) async fn handle_start_v2(
             crate::ontology::ServerStreamReentryFacts {
                 foreign_stream_id_conflict,
                 foreign_pending_workspace,
-                touches_workspace_stage: workspace || (candidate && use_stage),
+                touches_workspace_stage: (workspace && adapt_geometry) || (candidate && use_stage && adapt_geometry),
                 same_conn_stale_pending_workspace,
                 same_slot_active_non_pending,
                 candidate_request: candidate,
@@ -1378,12 +1820,39 @@ pub(crate) async fn handle_start_v2(
     } else {
         (target_pid, target_window_id, target_display_id)
     };
-    let encoder_key = EncoderKey {
+    let mut encoder_key = EncoderKey {
         target_pid: enc_pid,
         target_window_id: enc_wid,
         target_display_id: enc_display_id,
         codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
     };
+    if workspace && !effective_stage_targets.is_empty() {
+        let requested_pairs: Vec<(i32, u32)> = effective_stage_targets
+            .iter()
+            .map(|&(p, w, _)| (p, w))
+            .collect();
+        let superset_key = {
+            let encoders = state.shared_encoders.lock().await;
+            let entries: Vec<(EncoderKey, &[[u32; 6]], bool, bool)> = encoders
+                .iter()
+                .map(|(k, cap)| {
+                    (*k, cap.tiles(), cap.subscriber_count() > 0, cap.is_encoder_wedged())
+                })
+                .collect();
+            find_reusable_superset_atlas_key(&entries, encoder_key.codec_id, &requested_pairs)
+        };
+        if let Some(matched_key) = superset_key {
+            if matched_key != encoder_key {
+                tracing::info!(
+                    requested_key = ?encoder_key,
+                    superset_key = ?matched_key,
+                    windows = ?requested_pairs,
+                    "reusing active superset atlas encoder for subset request"
+                );
+                encoder_key = matched_key;
+            }
+        }
+    }
 
     // Host encoder budget gate: counts ONLY distinct hardware encoders (target_pid + window_id + codec).
     // Sharing an existing encoder across unlimited clients (Mac/Phone/Relay/Direct) is ALWAYS free.
@@ -1701,6 +2170,33 @@ pub(crate) async fn handle_start_v2(
                         }
                         let plan = atlas_plan.as_ref().expect("atlas_plan present for WorkspaceAtlas mode");
                         let catalog = current_catalog().await;
+                        if let Some(rows) = catalog.as_ref().and_then(|c| c.get("windows")).and_then(Value::as_array) {
+                            for slot in &mut staged_slots {
+                                let wid_str = slot.window_id.to_string();
+                                if let Some(frame) = rows
+                                    .iter()
+                                    .find(|r| {
+                                        r.get("pid").and_then(Value::as_i64) == Some(slot.pid as i64)
+                                            && r.get("windowId").and_then(Value::as_str) == Some(wid_str.as_str())
+                                    })
+                                    .and_then(|r| r.get("frame"))
+                                {
+                                    if let (Some(x), Some(y), Some(w), Some(h)) = (
+                                        frame.get("x").and_then(Value::as_f64),
+                                        frame.get("y").and_then(Value::as_f64),
+                                        frame.get("width").and_then(Value::as_f64),
+                                        frame.get("height").and_then(Value::as_f64),
+                                    ) {
+                                        if w >= 32.0 && h >= 32.0 {
+                                            slot.x = x;
+                                            slot.y = y;
+                                            slot.w = w;
+                                            slot.h = h;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         let confirmed = catalog.as_ref().and_then(|cat| plan.confirm(cat, &staged_slots));
                         let Some(atlas) = confirmed else {
                             let catalog_rows = catalog
@@ -1929,7 +2425,7 @@ pub(crate) async fn handle_start_v2(
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let existing_workspace_matches = existing_capture
         .as_ref()
-        .is_some_and(|c| !workspace || c.covers_same_windows(&tiles));
+        .is_some_and(|c| !workspace || c.covers_all_windows(&tiles));
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let existing_workspace_matches = existing_capture.is_some();
     let reuse_decision = crate::ontology::decide_server_encoder_reuse(
@@ -1971,10 +2467,84 @@ pub(crate) async fn handle_start_v2(
             }
             existing
         }
-        crate::ontology::ServerEncoderReuseDecision::RejectIncompatibleActiveSubscribers => {
-            schedule_desktop_stage_release_if_unused(state).await;
-            reject_unavailable_source(&req, out_tx, "已有组合画面与请求窗口或分辨率不匹配。");
-            return;
+        crate::ontology::ServerEncoderReuseDecision::CreateDistinctEncoder => {
+            let mut next_wid = encoder_key.target_window_id;
+            {
+                let encoders = state.shared_encoders.lock().await;
+                loop {
+                    next_wid = next_wid.wrapping_add(1) | 0x8000_0000;
+                    let candidate_key = EncoderKey {
+                        target_window_id: next_wid,
+                        ..encoder_key
+                    };
+                    if !encoders.contains_key(&candidate_key) {
+                        encoder_key = candidate_key;
+                        break;
+                    }
+                }
+            }
+            tracing::info!(
+                ?encoder_key,
+                "active encoder key had incompatible subscribers; allocating distinct encoder instead of refusing"
+            );
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            let capture = CaptureVtSession::start_with_tiles(capture_cfg.clone(), capture_budget, &tiles);
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            let capture = CaptureVtSession::start(capture_cfg.clone());
+            let (cap, _default_slot) = match capture {
+                Ok(res) => res,
+                Err(err) => {
+                    if workspace || crop_rect.is_some() {
+                        schedule_desktop_stage_release_if_unused(state).await;
+                    }
+                    tracing::warn!(
+                        request_id = %req.request_id,
+                        stream_id = %req.stream_id,
+                        error = %err,
+                        "capture start failed for distinct encoder"
+                    );
+                    let _ = out_tx.send(json!({
+                        "type": "remote-window-error",
+                        "payload": {
+                            "requestId": req.request_id,
+                            "streamId": req.stream_id,
+                            "code": "remote_window_start_failed",
+                            "message": err.to_string(),
+                        }
+                    }));
+                    return;
+                }
+            };
+            let arc_cap = Arc::new(cap);
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            {
+                let opening_capture = Arc::clone(&arc_cap);
+                let startup = tokio::task::spawn_blocking(move || opening_capture.wait_for_startup(5000))
+                    .await
+                    .map_err(anyhow::Error::from)
+                    .and_then(|result| result);
+                if let Err(error) = startup {
+                    crate::encoder_pool::drop_captures_blocking(vec![arc_cap]).await;
+                    if workspace || crop_rect.is_some() {
+                        schedule_desktop_stage_release_if_unused(state).await;
+                    }
+                    tracing::warn!(%error, "could not open selected capture source");
+                    reject_unavailable_source(&req, out_tx, "无法打开所选来源。请刷新来源列表。");
+                    return;
+                }
+            }
+            if publish_workspace {
+                arc_cap
+            } else {
+                let mut encoders = state.shared_encoders.lock().await;
+                encoders.insert(encoder_key, Arc::clone(&arc_cap));
+                state
+                    .shared_encoder_applied
+                    .lock()
+                    .await
+                    .insert(encoder_key, initial_demand);
+                arc_cap
+            }
         }
         crate::ontology::ServerEncoderReuseDecision::EvictStaleAndCreateFresh
         | crate::ontology::ServerEncoderReuseDecision::CreateFresh => {

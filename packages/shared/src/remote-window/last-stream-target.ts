@@ -313,6 +313,16 @@ export function resolveCanonicalAppTarget(
   );
   if (eligible.length === 0) return null;
 
+  const candidates = eligible.filter(t =>
+    canonicalAppIdentityMatches(saved, {
+      targetRef: t.streamTargetId,
+      appBundleId: t.videoTarget?.appBundleId,
+      ownerName: t.videoTarget?.ownerName,
+      title: t.videoTarget?.title,
+    }) === true,
+  );
+  const hasOnScreenCandidate = candidates.some(t => t.videoTarget?.isOnScreen === true);
+
   const targetRef = saved.targetRef?.trim() ?? '';
   if (targetRef) {
     const exact = eligible.find(t =>
@@ -324,22 +334,18 @@ export function resolveCanonicalAppTarget(
         title: t.videoTarget?.title,
       }) !== false,
     );
-    if (exact) return exact;
+    if (exact && !(exact.videoTarget?.isOnScreen === false && hasOnScreenCandidate)) {
+      return exact;
+    }
   }
 
-  const candidates = eligible.filter(t =>
-    canonicalAppIdentityMatches(saved, {
-      targetRef: t.streamTargetId,
-      appBundleId: t.videoTarget?.appBundleId,
-      ownerName: t.videoTarget?.ownerName,
-      title: t.videoTarget?.title,
-    }) === true,
-  );
   if (candidates.length === 0) return null;
 
   const titleHint = normalizeKey(saved.title);
   const rank = (target: RemoteWindowStreamTargetManifest): number => {
     let score = 0;
+    if (target.videoTarget?.isOnScreen === true) score += 4;
+    else if (target.videoTarget?.isOnScreen === undefined) score += 2;
     if (titleHint && normalizeKey(target.videoTarget?.title) === titleHint) score += 2;
     else if (
       titleHint

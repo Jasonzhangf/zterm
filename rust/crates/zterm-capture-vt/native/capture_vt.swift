@@ -2129,7 +2129,9 @@ public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
     // unrelated apps minimized by desktop stage noise reduction) remain enumerable
     // on phones and can be selected and un-minimized on demand.
     let windowInfoList = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-    var windows: [[String: Any]] = []
+    var displayEntries: [[String: Any]] = []
+    var onScreenAppEntries: [[String: Any]] = []
+    var offScreenAppEntries: [[String: Any]] = []
     var seenWindowIds = Set<String>()
     // Window bounds and pointer coordinates remain in desktop points. Only
     // the capture geometry uses the display's actual backing pixel ratio.
@@ -2144,7 +2146,7 @@ public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
                 height: CGFloat(mode.pixelHeight) / CGFloat(mode.height))
         }
         let label = displayId == CGMainDisplayID() ? "主显示器" : "显示器 \(index + 1)"
-        windows.append([
+        displayEntries.append([
             "windowId": "display:\(displayId)",
             "ownerName": "桌面全屏",
             "appBundleId": "com.zterm.desktop",
@@ -2194,6 +2196,7 @@ public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
             "pid": pid,
             "title": title,
             "frame": ztermCatalogRectDict(frameRect),
+            "isOnScreen": isOnScreen,
         ]
         if let display = ztermCatalogBestDisplay(for: frameRect, displays: displays) {
             entry["displayId"] = String(display.id)
@@ -2203,8 +2206,13 @@ public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
                 entry["sourcePixelHeight"] = Int((frameRect.height * scale.height).rounded())
             }
         }
-        windows.append(entry)
+        if isOnScreen {
+            onScreenAppEntries.append(entry)
+        } else {
+            offScreenAppEntries.append(entry)
+        }
     }
+    let windows = displayEntries + onScreenAppEntries + offScreenAppEntries
 
     guard let data = try? JSONSerialization.data(withJSONObject: ["windows": windows], options: []),
           let str = String(data: data, encoding: .utf8)

@@ -452,6 +452,9 @@ fn build_manifest_from_window(w: &Value, now: &str) -> Option<Value> {
     if !owner_name.is_empty() {
         video_target["ownerName"] = json!(owner_name);
     }
+    if let Some(is_on_screen) = w.get("isOnScreen").and_then(Value::as_bool) {
+        video_target["isOnScreen"] = json!(is_on_screen);
+    }
     let mut manifest = json!({
         "streamTargetId": format!("app-window:{pid}:{window_id}"),
         "videoTarget": video_target,
