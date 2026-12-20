@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
+import { RemoteWindowSideGutterRails } from './RemoteWindowSideGutterRails';
+import { writeStoredRemoteWindowShortcutActions } from '../../hooks/useRemoteWindowShortcutStorage';
+import { createDefaultRemoteWindowShortcutActions } from '../../lib/remote-window-shortcut-actions';
 import { useRemoteWindowBackNavigation } from './useRemoteWindowBackNavigation';
 import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
 import { resolveRemoteWindowRenderProjection, dispatchRemoteWindowStandaloneText } from './remote-window-overlay-projection';
@@ -1284,6 +1287,208 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     fireEvent.click(screen.getByTestId('remote-window-quick-phrase-rw-preset-approve'));
     expect(sendInput.mock.calls.map(([, input]) => [input.event.phase, input.event.text ?? input.event.key]))
       .toEqual([['down', '批准'], ['down', 'Enter'], ['up', 'Enter']]);
+    view.unmount();
+  });
+
+  it('shows 传图 and 传文件 in narrow-screen quick strip and triggers hoisted file pickers with floating status without expanding composer', async () => {
+    const onImagePaste = vi.fn().mockResolvedValue(undefined);
+    const onFileAttach = vi.fn().mockResolvedValue(undefined);
+    const suppressRef = { current: 0 };
+    const props = createProps({
+      onImagePaste,
+      onFileAttach,
+      suppressBackgroundCloseUntilRef: suppressRef,
+    });
+    const view = render(<RemoteWindowBottomDocks {...props} />);
+
+    const imageBtn = screen.getByTestId('remote-window-quick-strip-image');
+    const fileBtn = screen.getByTestId('remote-window-quick-strip-file');
+    expect(imageBtn).toBeTruthy();
+    expect(fileBtn).toBeTruthy();
+    expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
+
+    const imageInput = screen.getByTestId('remote-window-dialog-image-input') as HTMLInputElement;
+    const fileInput = screen.getByTestId('remote-window-dialog-file-input') as HTMLInputElement;
+    const imageClickSpy = vi.spyOn(imageInput, 'click');
+    const fileClickSpy = vi.spyOn(fileInput, 'click');
+
+    fireEvent.click(imageBtn);
+    expect(imageClickSpy).toHaveBeenCalledTimes(1);
+    expect(suppressRef.current).toBeGreaterThan(Date.now());
+
+    const imgFile = new File(['png'], 'shot.png', { type: 'image/png' });
+    await act(async () => {
+      fireEvent.change(imageInput, { target: { files: [imgFile] } });
+    });
+    expect(onImagePaste).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
+    expect(screen.getByTestId('remote-window-floating-transfer-status').textContent).toContain('已粘贴');
+
+    suppressRef.current = 0;
+    fireEvent.click(fileBtn);
+    expect(fileClickSpy).toHaveBeenCalledTimes(1);
+    expect(suppressRef.current).toBeGreaterThan(Date.now());
+
+    const docFile = new File(['txt'], 'notes.txt', { type: 'text/plain' });
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [docFile] } });
+    });
+    expect(onFileAttach).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
+    expect(screen.getByTestId('remote-window-floating-transfer-status').textContent).toContain('notes.txt');
+
+    view.unmount();
+  });
+
+  it('synchronizes wide-screen right rail with narrow-screen quick input, direct transfers, keyboard toggle, and live shortcut updates', async () => {
+    const onImagePaste = vi.fn().mockResolvedValue(undefined);
+    const onFileAttach = vi.fn().mockResolvedValue(undefined);
+    const onToggleCorner = vi.fn();
+    const onRequestKeyboard = vi.fn();
+    const onQuickKey = vi.fn();
+    const sendInput = vi.fn().mockReturnValue(true);
+    const suppressRef = { current: 0 };
+    const defaults = createDefaultRemoteWindowShortcutActions();
+
+    const gutterLayout = {
+      mode: 'side-rails' as const,
+      leftGutterPx: 100,
+      rightGutterPx: 100,
+      leftRailWidth: 88,
+      rightRailWidth: 88,
+    };
+
+    const props = createProps({
+      workspace: true,
+      suppressCornerTriggers: true,
+      leftRailInsetPx: 100,
+      rightRailInsetPx: 100,
+      openCorner: null,
+      onToggleCorner,
+      onInputExpandedChange: vi.fn(),
+      onRequestKeyboard,
+      onImagePaste,
+      onFileAttach,
+      sendInput,
+      suppressBackgroundCloseUntilRef: suppressRef,
+    });
+
+    const view = render(
+      <>
+        <RemoteWindowSideGutterRails
+          layout={gutterLayout}
+          inputMode="touch"
+          inputSupported
+          networkHudOpen={false}
+          moreOpen={false}
+          openCorner={null}
+          screenshotBusy={false}
+          onScreenshot={vi.fn()}
+          onToggleInputMode={vi.fn()}
+          onToggleNetworkHud={vi.fn()}
+          onToggleCorner={onToggleCorner}
+          onToggleMore={vi.fn()}
+          onRequestKeyboard={onRequestKeyboard}
+          onQuickKey={onQuickKey}
+          sessionId={props.activeSessionId}
+          streamId={props.streamId}
+          canImagePaste
+          canFileAttach
+        />
+        <RemoteWindowBottomDocks {...props} />
+      </>,
+    );
+
+    // Direct 传图 / 传文件 buttons exist on right rail and fire hoisted pickers synchronously.
+    const railImageBtn = screen.getByTestId('remote-window-right-gutter-image');
+    const railFileBtn = screen.getByTestId('remote-window-right-gutter-file');
+    const imageInput = screen.getByTestId('remote-window-dialog-image-input') as HTMLInputElement;
+    const fileInput = screen.getByTestId('remote-window-dialog-file-input') as HTMLInputElement;
+    const imageClickSpy = vi.spyOn(imageInput, 'click');
+    const fileClickSpy = vi.spyOn(fileInput, 'click');
+
+    fireEvent.click(railImageBtn);
+    expect(imageClickSpy).toHaveBeenCalledTimes(1);
+    expect(suppressRef.current).toBeGreaterThan(Date.now());
+    await act(async () => {
+      fireEvent.change(imageInput, { target: { files: [new File(['png'], 'rail.png', { type: 'image/png' })] } });
+    });
+    expect(onImagePaste).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('remote-window-floating-transfer-status')).toBeTruthy();
+
+    fireEvent.click(railFileBtn);
+    expect(fileClickSpy).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [new File(['pdf'], 'rail.pdf', { type: 'application/pdf' })] } });
+    });
+    expect(onFileAttach).toHaveBeenCalledTimes(1);
+
+    // Keyboard button toggles PC keyboard and syncs aria-pressed back to right rail.
+    const railKbdBtn = screen.getByTestId('remote-window-right-gutter-pc-keyboard');
+    expect(railKbdBtn.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(railKbdBtn);
+    expect(railKbdBtn.getAttribute('aria-pressed')).toBe('true');
+
+    // Input trigger delegates to BottomDocks (does not steal focus with onRequestKeyboard('composer') in workspace mode).
+    const railInputBtn = screen.getByTestId('remote-window-input-fav-toggle-pill');
+    fireEvent.click(railInputBtn);
+    expect(onToggleCorner).toHaveBeenCalledWith('input');
+    expect(onRequestKeyboard).not.toHaveBeenCalledWith('composer');
+    expect(railKbdBtn.getAttribute('aria-pressed')).toBe('false');
+
+    // Direct IME signal syncs right rail input button icon/state; openCorner='input' shows 收起 and offsets dock right edge.
+    act(() => {
+      remoteWindowDirectImeSignalChannel.publish(true);
+    });
+    view.rerender(
+      <>
+        <RemoteWindowSideGutterRails
+          layout={gutterLayout}
+          inputMode="touch"
+          inputSupported
+          networkHudOpen={false}
+          moreOpen={false}
+          openCorner="input"
+          screenshotBusy={false}
+          onScreenshot={vi.fn()}
+          onToggleInputMode={vi.fn()}
+          onToggleNetworkHud={vi.fn()}
+          onToggleCorner={onToggleCorner}
+          onToggleMore={vi.fn()}
+          onRequestKeyboard={onRequestKeyboard}
+          onQuickKey={onQuickKey}
+          sessionId={props.activeSessionId}
+          streamId={props.streamId}
+          canImagePaste
+          canFileAttach
+        />
+        <RemoteWindowBottomDocks {...props} openCorner="input" />
+      </>,
+    );
+    expect(screen.getByTestId('remote-window-input-fav-toggle-pill').textContent).toContain('收起');
+    const inputDock = screen.getByTestId('remote-window-input-fav-dock');
+    expect(parseFloat(inputDock.style.right)).toBeGreaterThanOrEqual(100);
+
+    // Reactive shortcut update propagates immediately to right rail without remount.
+    act(() => {
+      writeStoredRemoteWindowShortcutActions([
+        ...defaults,
+        {
+          id: 'custom-sync-phrase',
+          label: '马上部署',
+          sequence: '马上部署\n',
+          builtIn: false,
+          order: defaults.length,
+        },
+      ]);
+    });
+    expect(screen.getByTestId('remote-window-gutter-phrase-custom-sync-phrase')).toBeTruthy();
+
+    // Restore defaults and clean up direct-IME signal for isolation.
+    act(() => {
+      writeStoredRemoteWindowShortcutActions(defaults);
+      remoteWindowDirectImeSignalChannel.publish(false);
+    });
     view.unmount();
   });
 });

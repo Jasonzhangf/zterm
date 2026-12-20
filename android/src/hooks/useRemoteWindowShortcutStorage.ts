@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { createStorageSchemaTable, type SyncedRemoteWindowShortcutItem } from '@zterm/shared';
+import { createStorageSchemaTable, createTypedSignalChannel, type SyncedRemoteWindowShortcutItem } from '@zterm/shared';
 import { STORAGE_KEYS } from '../lib/types';
 import {
   createDefaultRemoteWindowShortcutActions,
@@ -7,6 +7,8 @@ import {
   sortRemoteWindowShortcutActions,
   type RemoteWindowShortcutAction,
 } from '../lib/remote-window-shortcut-actions';
+
+export const remoteWindowShortcutActionsSignalChannel = createTypedSignalChannel<RemoteWindowShortcutAction[]>();
 
 export const REMOTE_WINDOW_SHORTCUT_STORAGE_TABLE = createStorageSchemaTable({
   actions: {
@@ -27,7 +29,20 @@ export function readStoredRemoteWindowShortcutActions(): RemoteWindowShortcutAct
 export function writeStoredRemoteWindowShortcutActions(actions: RemoteWindowShortcutAction[]) {
   const sorted = sortRemoteWindowShortcutActions(actions);
   REMOTE_WINDOW_SHORTCUT_STORAGE_TABLE.actions.write(sorted);
+  remoteWindowShortcutActionsSignalChannel.publish(sorted.map((item) => ({ ...item })));
   return sorted;
+}
+
+export function useStoredRemoteWindowQuickPhrases(): RemoteWindowShortcutAction[] {
+  const [actions, setActions] = useState<RemoteWindowShortcutAction[]>(() => readStoredRemoteWindowShortcutActions());
+
+  useEffect(() => {
+    return remoteWindowShortcutActionsSignalChannel.subscribe((next) => {
+      setActions(next.map((item) => ({ ...item })));
+    });
+  }, []);
+
+  return actions.filter((action) => Boolean(action.sequence) && !action.keyInput);
 }
 
 export function useRemoteWindowShortcutStorage(

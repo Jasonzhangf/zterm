@@ -1135,10 +1135,30 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     let guard = state.active_streams.lock().await;
                     guard
                         .get(&stream_id)
-                        .map(|a| (a.encoder_key, workspace_access::Session::active(conn_id, a),
-                            a.requested_windows.iter().any(|(p,w,id)| *p == target_pid && *w == target_window_id
-                                && (a.workspace_atlas.is_none() || id == &target_id))
-                            && a.staged_slots.iter().any(|s| s.pid == target_pid && s.window_id == target_window_id)))
+                        .map(|a| {
+                            let requested_matches = a.requested_windows.iter().any(|(p, w, id)| {
+                                *p == target_pid
+                                    && *w == target_window_id
+                                    && (a.workspace_atlas.is_none() || id == &target_id)
+                            });
+                            let staged_matches = a
+                                .staged_slots
+                                .iter()
+                                .any(|s| s.pid == target_pid && s.window_id == target_window_id);
+                            let direct_encoder_matches = target_pid > 0
+                                && target_window_id > 0
+                                && a.workspace_atlas.is_none()
+                                && a.staged_slots.is_empty()
+                                && a.encoder_key.target_pid == target_pid
+                                && a.encoder_key.target_window_id == target_window_id
+                                && a.encoder_key.target_display_id == 0;
+                            let already_in_capture = decide_target_already_in_capture(
+                                requested_matches,
+                                staged_matches,
+                                direct_encoder_matches,
+                            );
+                            (a.encoder_key, workspace_access::Session::active(conn_id, a), already_in_capture)
+                        })
                 };
 
                 if let Some((old_key, session, already_in_capture)) = stream_snapshot {
@@ -1269,7 +1289,11 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         }
                     } else if matches!(old_key.target_pid, workspace_atlas::ATLAS_PID | workspace_attempt::WINDOW_PID) {
                         reason = "workspace_membership_requires_start_v2";
-                    } else if DesktopStageManager::is_enabled() && target_pid > 0 && target_window_id > 0 {
+                    } else if decide_desktop_stage_switch_eligible(
+                        DesktopStageManager::is_enabled(),
+                        cfg!(target_os = "windows"),
+                        target_pid > 0 && target_window_id > 0,
+                    ) {
                         // Fast Main-Desktop 2-Row Tiled Stage switch (works from Desktop OR another App):
                         // update SCStreamConfiguration.sourceRect to the target app's
                         // tiled slot coordinates + focus it (~10-20ms, zero SCShareableContent
@@ -1398,9 +1422,11 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         let cap_opt = {
                             let mut encoders = state.shared_encoders.lock().await;
                             if let Some(cap) = encoders.get(&old_key).cloned() {
-                                if cap.subscriber_count() > 1 {
+                                if old_key == new_key {
+                                    Some((cap, old_key))
+                                } else if cap.subscriber_count() > 1 {
                                     None
-                                } else if old_key != new_key && !encoders.contains_key(&new_key) {
+                                } else if !encoders.contains_key(&new_key) {
                                     encoders.remove(&old_key);
                                     encoders.insert(new_key, Arc::clone(&cap));
                                     let mut applied = state.shared_encoder_applied.lock().await;
@@ -1409,7 +1435,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                     }
                                     Some((cap, new_key))
                                 } else {
-                                    Some((cap, old_key))
+                                    None
                                 }
                             } else {
                                 None
@@ -1462,7 +1488,9 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             }
                         }
                         if let Some(cap) = encoders.get(&old_key) {
-                            if cap.subscriber_count() <= 1 && (old_key == new_key || !encoders.contains_key(&new_key)) {
+                            if old_key == new_key {
+                                Some(Arc::clone(cap))
+                            } else if cap.subscriber_count() <= 1 && !encoders.contains_key(&new_key) {
                                 let moved = encoders.remove(&old_key).unwrap();
                                 encoders.insert(new_key, Arc::clone(&moved));
                                 let mut applied = state.shared_encoder_applied.lock().await;
@@ -3054,9 +3082,74 @@ fn resolve_quality_keyframe_op(
     .unwrap_or(QualityKeyframeOp::KeepGop)
 }
 
+// @table:decisions object=HardwareEncoder module=main
+const TARGET_ALREADY_IN_CAPTURE_RULES: &[(Option<bool>, Option<bool>, Option<bool>, bool)] = &[
+    (Some(true), Some(true), None, true),
+    (Some(true), Some(false), Some(true), true),
+    (Some(true), Some(false), Some(false), false),
+    (Some(false), None, Some(true), true),
+    (Some(false), None, Some(false), false),
+];
+
+fn decide_target_already_in_capture(
+    requested_matches: bool,
+    staged_matches: bool,
+    direct_encoder_matches: bool,
+) -> bool {
+    appsdk_table_engine::find_rule(TARGET_ALREADY_IN_CAPTURE_RULES, |r| {
+        r.0.is_none_or(|v| v == requested_matches)
+            && r.1.is_none_or(|v| v == staged_matches)
+            && r.2.is_none_or(|v| v == direct_encoder_matches)
+    })
+    .ok()
+    .flatten()
+    .map(|r| r.3)
+    .unwrap_or(false)
+}
+
+// @table:decisions object=HardwareEncoder module=main
+const DESKTOP_STAGE_SWITCH_ELIGIBLE_RULES: &[(Option<bool>, Option<bool>, Option<bool>, bool)] = &[
+    (Some(true), Some(false), Some(true), true),
+    (Some(true), Some(false), Some(false), false),
+    (Some(true), Some(true), None, false),
+    (Some(false), None, None, false),
+];
+
+fn decide_desktop_stage_switch_eligible(
+    desktop_stage_enabled: bool,
+    is_windows: bool,
+    has_window_target: bool,
+) -> bool {
+    appsdk_table_engine::find_rule(DESKTOP_STAGE_SWITCH_ELIGIBLE_RULES, |r| {
+        r.0.is_none_or(|v| v == desktop_stage_enabled)
+            && r.1.is_none_or(|v| v == is_windows)
+            && r.2.is_none_or(|v| v == has_window_target)
+    })
+    .ok()
+    .flatten()
+    .map(|r| r.3)
+    .unwrap_or(false)
+}
+
 #[cfg(test)]
 mod paste_target_tests {
     use super::*;
+    #[test]
+    fn direct_capture_and_desktop_stage_switch_tables() {
+        // Windows direct single-window stream: staged_slots is empty, encoder_key matches (pid, wid).
+        assert!(decide_target_already_in_capture(false, false, true));
+        assert!(decide_target_already_in_capture(true, false, true));
+        // Staged/atlas stream requires both requested_windows and staged_slots match.
+        assert!(decide_target_already_in_capture(true, true, false));
+        assert!(!decide_target_already_in_capture(true, false, false));
+        assert!(!decide_target_already_in_capture(false, true, false));
+        assert!(!decide_target_already_in_capture(false, false, false));
+        // DesktopStageManager sourceRect hot-switch is disabled for Windows single-window streams.
+        assert!(!decide_desktop_stage_switch_eligible(true, true, true));
+        assert!(decide_desktop_stage_switch_eligible(true, false, true));
+        assert!(!decide_desktop_stage_switch_eligible(false, false, true));
+        assert!(!decide_desktop_stage_switch_eligible(true, false, false));
+    }
     #[test]
     fn rejects_inactive_stream_and_mismatched_target() {
         let streams = vec![PasteStreamSnapshot {
