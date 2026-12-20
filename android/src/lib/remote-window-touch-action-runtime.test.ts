@@ -1428,5 +1428,100 @@ describe('remote-window-touch-action-runtime', () => {
       }));
       expect(result.remoteEvents).toEqual([]);
     });
+
+    it('emits a single right-click at midpoint on two-finger tap and suppresses remaining finger tap', () => {
+      const state = {
+        mode: 'twoFingerCandidate' as const,
+        firstPointerId: 1,
+        secondPointerId: 2,
+        firstStart: { clientX: 90, clientY: 60 },
+        secondStart: { clientX: 130, clientY: 80 },
+        startDistance: Math.hypot(40, 20),
+        startMidX: 110,
+        startMidY: 70,
+        lastMidX: 110,
+        lastMidY: 70,
+        startedAtMs: 1_000,
+        moveCount: 0,
+        committed: false as const,
+      };
+      const tapResult = resolveRemoteWindowTouchPairPointerUpRuntime({
+        state,
+        pair: {
+          first: { pointerId: 1, pointerType: 'touch', clientX: 91, clientY: 61, timeMs: 1_120 },
+          second: { pointerId: 2, pointerType: 'touch', clientX: 129, clientY: 79, timeMs: 1_120 },
+        },
+        geometry,
+        remainingPointer: { pointerId: 2, pointerType: 'touch', clientX: 129, clientY: 79, timeMs: 1_120 },
+        timeMs: 1_120,
+        remainingPointerMode: 'remote-action',
+      });
+      expect(tapResult.remoteEvents).toEqual([
+        expect.objectContaining({
+          kind: 'click',
+          button: 'right',
+          clickCount: 1,
+          normalizedX: 0.5,
+          normalizedY: 0.5,
+        }),
+      ]);
+      expect(tapResult.nextState).toEqual(expect.objectContaining({
+        mode: 'actionPending',
+        suppressTap: true,
+      }));
+
+      // Lifting longer than 380ms must not emit right-click.
+      const slowResult = resolveRemoteWindowTouchPairPointerUpRuntime({
+        state,
+        pair: {
+          first: { pointerId: 1, pointerType: 'touch', clientX: 90, clientY: 60, timeMs: 1_500 },
+          second: { pointerId: 2, pointerType: 'touch', clientX: 130, clientY: 80, timeMs: 1_500 },
+        },
+        geometry,
+        remainingPointer: null,
+        timeMs: 1_500,
+      });
+      expect(slowResult.remoteEvents).toEqual([]);
+
+      // Upgraded from local pan must not emit right-click.
+      const upgradedResult = resolveRemoteWindowTouchPairPointerUpRuntime({
+        state: { ...state, upgradedFromLocalPan: true as const },
+        pair: {
+          first: { pointerId: 1, pointerType: 'touch', clientX: 90, clientY: 60, timeMs: 1_100 },
+          second: { pointerId: 2, pointerType: 'touch', clientX: 130, clientY: 80, timeMs: 1_100 },
+        },
+        geometry,
+        remainingPointer: null,
+        timeMs: 1_100,
+      });
+      expect(upgradedResult.remoteEvents).toEqual([]);
+
+      // Drift beyond threshold must not emit right-click.
+      const driftResult = resolveRemoteWindowTouchPairPointerUpRuntime({
+        state,
+        pair: {
+          first: { pointerId: 1, pointerType: 'touch', clientX: 112, clientY: 60, timeMs: 1_120 },
+          second: { pointerId: 2, pointerType: 'touch', clientX: 152, clientY: 80, timeMs: 1_120 },
+        },
+        geometry,
+        remainingPointer: null,
+        timeMs: 1_120,
+      });
+      expect(driftResult.remoteEvents).toEqual([]);
+
+      // Explicitly disabled (adjusting mode) must not emit right-click.
+      const disabledResult = resolveRemoteWindowTouchPairPointerUpRuntime({
+        state,
+        pair: {
+          first: { pointerId: 1, pointerType: 'touch', clientX: 90, clientY: 60, timeMs: 1_120 },
+          second: { pointerId: 2, pointerType: 'touch', clientX: 130, clientY: 80, timeMs: 1_120 },
+        },
+        geometry,
+        remainingPointer: null,
+        timeMs: 1_120,
+        rightClickEnabled: false,
+      });
+      expect(disabledResult.remoteEvents).toEqual([]);
+    });
   });
 });

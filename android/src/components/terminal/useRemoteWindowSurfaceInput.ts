@@ -1104,6 +1104,7 @@ export function useRemoteWindowSurfaceInput({
         remainingPointerMode: localPan()
           ? 'local-pan'
           : 'remote-action',
+        rightClickEnabled: !adjusting,
       });
       if (pairResult.localEffect.kind !== 'none') {
         applyRemoteWindowTouchLocalEffect(pairResult.localEffect);
@@ -1113,7 +1114,7 @@ export function useRemoteWindowSurfaceInput({
           pointerId: pairResult.nextState.pointerId,
           startPanX: fullscreenViewportRef.current.panX,
           startPanY: fullscreenViewportRef.current.panY,
-          moved: false,
+          moved: pairResult.nextState.moved,
         };
       }
       if (pairResult.nextState.mode === 'idle') {

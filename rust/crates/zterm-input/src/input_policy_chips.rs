@@ -116,6 +116,7 @@ pub fn windows_key_injection_chips() -> impl CompositeChip<
 
 pub const UIA_COMBO_BOX_CONTROL_TYPE_ID: i32 = 50003;
 pub const UIA_EDIT_CONTROL_TYPE_ID: i32 = 50004;
+pub const UIA_IMAGE_CONTROL_TYPE_ID: i32 = 50006;
 pub const UIA_TEXT_CONTROL_TYPE_ID: i32 = 50020;
 pub const UIA_CUSTOM_CONTROL_TYPE_ID: i32 = 50025;
 pub const UIA_GROUP_CONTROL_TYPE_ID: i32 = 50026;
@@ -128,6 +129,7 @@ pub enum UiaRequirement {
     EnabledAndWritable,
     FocusableCombo,
     DocumentCaretOrValue,
+    TextEditPatternFocusable,
 }
 
 // @table:decisions object=WindowsEditableHit module=windows_accessibility
@@ -135,6 +137,7 @@ pub const WINDOWS_UIA_EDITOR_RULES: &[(i32, UiaRequirement)] = &[
     (UIA_EDIT_CONTROL_TYPE_ID, UiaRequirement::EnabledAndWritable),
     (UIA_COMBO_BOX_CONTROL_TYPE_ID, UiaRequirement::FocusableCombo),
     (UIA_DOCUMENT_CONTROL_TYPE_ID, UiaRequirement::DocumentCaretOrValue),
+    (UIA_CUSTOM_CONTROL_TYPE_ID, UiaRequirement::TextEditPatternFocusable),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -154,6 +157,8 @@ pub struct WindowsUiaEditorChipInput {
     pub read_only: bool,
     pub keyboard_focusable: bool,
     pub value_writable: bool,
+    pub text_pattern_writable: bool,
+    pub text_edit_pattern: bool,
     pub has_caret: bool,
 }
 
@@ -187,7 +192,10 @@ fn chip_evaluate_windows_uia_editable(
     let editable = match req {
         UiaRequirement::EnabledAndWritable => true,
         UiaRequirement::FocusableCombo => f.keyboard_focusable,
-        UiaRequirement::DocumentCaretOrValue => f.has_caret || f.value_writable,
+        UiaRequirement::DocumentCaretOrValue => {
+            f.has_caret || f.value_writable || (f.text_pattern_writable && f.keyboard_focusable)
+        }
+        UiaRequirement::TextEditPatternFocusable => f.text_edit_pattern && f.keyboard_focusable,
     };
     Ok(editable)
 }
@@ -229,6 +237,7 @@ pub fn windows_uia_editable_chips() -> impl CompositeChip<
 
 // @table:decisions object=WindowsFocusedFallbackType module=windows_accessibility
 pub const WINDOWS_FOCUSED_FALLBACK_TYPES: &[(i32, bool)] = &[
+    (UIA_IMAGE_CONTROL_TYPE_ID, true),
     (UIA_TEXT_CONTROL_TYPE_ID, true),
     (UIA_CUSTOM_CONTROL_TYPE_ID, true),
     (UIA_GROUP_CONTROL_TYPE_ID, true),
@@ -1215,6 +1224,8 @@ mod tests {
                     read_only: false,
                     keyboard_focusable: true,
                     value_writable: true,
+                    text_pattern_writable: false,
+                    text_edit_pattern: false,
                     has_caret: false,
                 },
             )
@@ -1228,7 +1239,54 @@ mod tests {
                     read_only: false,
                     keyboard_focusable: true,
                     value_writable: true,
+                    text_pattern_writable: true,
+                    text_edit_pattern: true,
                     has_caret: true,
+                },
+            )
+            .unwrap());
+        assert!(windows_uia_editable_chips()
+            .run(
+                &DEFAULT_WINDOWS_UIA_EDITABLE_COLD_POLICY,
+                WindowsUiaEditorChipInput {
+                    control_type_id: UIA_DOCUMENT_CONTROL_TYPE_ID,
+                    enabled: true,
+                    read_only: false,
+                    keyboard_focusable: true,
+                    value_writable: false,
+                    text_pattern_writable: true,
+                    text_edit_pattern: false,
+                    has_caret: false,
+                },
+            )
+            .unwrap());
+        assert!(windows_uia_editable_chips()
+            .run(
+                &DEFAULT_WINDOWS_UIA_EDITABLE_COLD_POLICY,
+                WindowsUiaEditorChipInput {
+                    control_type_id: UIA_CUSTOM_CONTROL_TYPE_ID,
+                    enabled: true,
+                    read_only: false,
+                    keyboard_focusable: true,
+                    value_writable: false,
+                    text_pattern_writable: false,
+                    text_edit_pattern: true,
+                    has_caret: false,
+                },
+            )
+            .unwrap());
+        assert!(!windows_uia_editable_chips()
+            .run(
+                &DEFAULT_WINDOWS_UIA_EDITABLE_COLD_POLICY,
+                WindowsUiaEditorChipInput {
+                    control_type_id: UIA_CUSTOM_CONTROL_TYPE_ID,
+                    enabled: true,
+                    read_only: false,
+                    keyboard_focusable: true,
+                    value_writable: false,
+                    text_pattern_writable: false,
+                    text_edit_pattern: false,
+                    has_caret: false,
                 },
             )
             .unwrap());

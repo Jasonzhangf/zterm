@@ -544,6 +544,18 @@ struct ImeProbe<'a> {
     target: &'a str,
 }
 
+fn event_triggers_ime_probe(event: &zterm_protocol::RemoteWindowInputEvent) -> bool {
+    match event {
+        zterm_protocol::RemoteWindowInputEvent::Click { button, .. } => {
+            !matches!(button.as_str(), "right" | "middle")
+        }
+        zterm_protocol::RemoteWindowInputEvent::Pointer { phase, button, .. } => {
+            phase == "up" && !matches!(button.as_str(), "right" | "middle")
+        }
+        _ => false,
+    }
+}
+
 impl ImeProbe<'_> {
     fn publish(self, current: Self, tx: &crate::encoder_pool::OutboundWsTx, stream_id: &str, hit: bool) {
         if self != current { return; }
@@ -943,15 +955,13 @@ async fn dispatch_input(
         match &event {
             zterm_protocol::RemoteWindowInputEvent::Click { x, y, .. } => {
                 clicked_screen_pt = Some((*x, *y));
-                should_probe_ime_box = true;
+                should_probe_ime_box = event_triggers_ime_probe(&event);
             }
             zterm_protocol::RemoteWindowInputEvent::Pointer { phase, x, y, .. }
                 if phase == "down" || phase == "up" =>
             {
                 clicked_screen_pt = Some((*x, *y));
-                if phase == "up" {
-                    should_probe_ime_box = true;
-                }
+                should_probe_ime_box = event_triggers_ime_probe(&event);
             }
             _ => {}
         }
@@ -1210,6 +1220,88 @@ mod tests {
             assert_eq!(msg["payload"]["targetId"], target);
             assert_eq!(msg["payload"]["streamId"], "stream");
         }
+    }
+
+    #[test]
+    fn ime_probe_runs_only_for_primary_click_and_pointer_up() {
+        let left_click = zterm_protocol::RemoteWindowInputEvent::Click {
+            pointer_id: 1,
+            x: 10.0,
+            y: 20.0,
+            normalized_x: 0.1,
+            normalized_y: 0.2,
+            button: "left".to_string(),
+            click_count: Some(1),
+            move_cursor: Some(false),
+        };
+        let right_click = zterm_protocol::RemoteWindowInputEvent::Click {
+            pointer_id: 1,
+            x: 10.0,
+            y: 20.0,
+            normalized_x: 0.1,
+            normalized_y: 0.2,
+            button: "right".to_string(),
+            click_count: Some(1),
+            move_cursor: Some(false),
+        };
+        let middle_click = zterm_protocol::RemoteWindowInputEvent::Click {
+            pointer_id: 1,
+            x: 10.0,
+            y: 20.0,
+            normalized_x: 0.1,
+            normalized_y: 0.2,
+            button: "middle".to_string(),
+            click_count: Some(1),
+            move_cursor: Some(false),
+        };
+        let left_up = zterm_protocol::RemoteWindowInputEvent::Pointer {
+            phase: "up".to_string(),
+            pointer_id: 1,
+            x: 10.0,
+            y: 20.0,
+            normalized_x: 0.1,
+            normalized_y: 0.2,
+            button: "left".to_string(),
+            buttons: 0,
+            shift_key: None,
+            alt_key: None,
+            ctrl_key: None,
+            meta_key: None,
+        };
+        let right_up = zterm_protocol::RemoteWindowInputEvent::Pointer {
+            phase: "up".to_string(),
+            pointer_id: 1,
+            x: 10.0,
+            y: 20.0,
+            normalized_x: 0.1,
+            normalized_y: 0.2,
+            button: "right".to_string(),
+            buttons: 0,
+            shift_key: None,
+            alt_key: None,
+            ctrl_key: None,
+            meta_key: None,
+        };
+        let left_down = zterm_protocol::RemoteWindowInputEvent::Pointer {
+            phase: "down".to_string(),
+            pointer_id: 1,
+            x: 10.0,
+            y: 20.0,
+            normalized_x: 0.1,
+            normalized_y: 0.2,
+            button: "left".to_string(),
+            buttons: 1,
+            shift_key: None,
+            alt_key: None,
+            ctrl_key: None,
+            meta_key: None,
+        };
+        assert!(event_triggers_ime_probe(&left_click));
+        assert!(!event_triggers_ime_probe(&right_click));
+        assert!(!event_triggers_ime_probe(&middle_click));
+        assert!(event_triggers_ime_probe(&left_up));
+        assert!(!event_triggers_ime_probe(&right_up));
+        assert!(!event_triggers_ime_probe(&left_down));
     }
 
     #[test]

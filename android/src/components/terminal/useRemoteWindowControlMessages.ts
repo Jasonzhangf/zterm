@@ -414,7 +414,10 @@ export function useRemoteWindowControlMessages({
       if (msg.type !== 'remote-window-input-ack' || !inputActiveRef.current) {
         return;
       }
-      if (msg.payload.streamId !== activeStreamIdRef.current) {
+      if (
+        msg.payload.streamId !== activeStreamIdRef.current
+        && !(activeFocusStreamIdRef.current && msg.payload.streamId === activeFocusStreamIdRef.current)
+      ) {
         return;
       }
       const expectedTargetId = focusedTargetIdRef?.current ?? currentLockedTargetRef?.current?.streamTargetId;
