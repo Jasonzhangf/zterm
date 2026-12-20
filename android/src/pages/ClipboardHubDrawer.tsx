@@ -12,6 +12,7 @@ import {
   type QuickPhraseItem,
 } from '@zterm/shared';
 import { getBrowserStorage } from '../lib/browser-storage';
+import { AmbientButton } from '../components/ambient';
 import {
   evaluateLocalClipboardSync,
   fetchClipboardHubItems,
@@ -274,83 +275,124 @@ export function ClipboardHubDrawer({
 
   if (!open) return null;
 
+  const headerBtnStyle = { padding: '6px 10px', borderRadius: 10, fontSize: 12 } as const;
   const panelBody = (
       <div
         style={{
-          background: 'var(--zterm-panel-surface, #111827)',
+          background: 'var(--zterm-panel-bg, #0d1320)',
           color: 'var(--zterm-panel-text, #f8fafc)',
           ...(embedded
-            ? { flex: 1, minHeight: 0, padding: 12 }
+            ? { flex: 1, minHeight: 0, padding: 14 }
             : {
-                borderTopLeftRadius: 16,
-                borderTopRightRadius: 16,
+                borderTopLeftRadius: 18,
+                borderTopRightRadius: 18,
                 borderTop: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.14))',
+                boxShadow: '0 -12px 36px rgba(0, 0, 0, 0.48)',
                 padding: 16,
                 maxHeight: '86vh',
               }),
           display: 'flex',
           flexDirection: 'column',
-          gap: 10,
+          gap: 12,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{ fontSize: 16, fontWeight: 700 }}>{onOpenFiles ? '中转站' : '剪贴板与快捷短语'}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <div style={{ fontSize: 16, fontWeight: 700, whiteSpace: 'nowrap' }}>{onOpenFiles ? '中转站' : '剪贴板与快捷短语'}</div>
             {onOpenFiles && (
-              <div style={{ display: 'inline-flex', background: 'rgba(255,255,255,0.06)', borderRadius: 8, padding: 2, gap: 2 }}>
-                <button
+              <div
+                style={{
+                  display: 'inline-flex',
+                  background: 'color-mix(in srgb, var(--zterm-panel-text, #f8fafc) 7%, transparent)',
+                  border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.12))',
+                  borderRadius: 10,
+                  padding: 2,
+                  gap: 2,
+                }}
+              >
+                <AmbientButton
                   type="button"
+                  variant="option"
                   data-testid="android-clipboard-open-files"
                   onClick={() => {
                     onClose();
                     onOpenFiles();
                   }}
-                  style={{ padding: '4px 10px', borderRadius: 6, border: 'none', background: 'transparent', color: 'inherit', fontSize: 12 }}
+                  style={{ padding: '4px 10px', borderRadius: 8, fontSize: 12, border: 'none', background: 'transparent' }}
                 >
                   文件
-                </button>
-                <span style={{ padding: '4px 10px', borderRadius: 6, background: 'rgba(59,130,246,0.28)', fontSize: 12, fontWeight: 600 }}>
+                </AmbientButton>
+                <span
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: 8,
+                    background: 'var(--zterm-settings-accent-soft, rgba(59,130,246,0.22))',
+                    color: 'var(--zterm-settings-accent, #60a5fa)',
+                    fontSize: 12,
+                    fontWeight: 600,
+                  }}
+                >
                   剪贴板
                 </span>
               </div>
             )}
           </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button type="button" onClick={() => void captureLocalClipboard()} style={{ padding: '5px 9px', borderRadius: 8, fontSize: 12 }}>
+          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+            <AmbientButton type="button" variant="option" onClick={() => void captureLocalClipboard()} style={headerBtnStyle}>
               读取本机
-            </button>
-            <button type="button" onClick={onClose} style={{ padding: '5px 9px', borderRadius: 8, fontSize: 12 }}>
+            </AmbientButton>
+            <AmbientButton type="button" variant="option" onClick={onClose} style={headerBtnStyle}>
               关闭
-            </button>
+            </AmbientButton>
           </div>
         </div>
 
-        {!onOpenFiles && (
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <button type="button" onClick={() => setTab('local')} style={{ padding: '6px 10px', borderRadius: 8, fontWeight: tab === 'local' ? 700 : 400 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {!onOpenFiles && (
+            <AmbientButton
+              type="button"
+              variant="option"
+              aria-pressed={tab === 'local'}
+              onClick={() => setTab('local')}
+              style={{ ...headerBtnStyle, fontWeight: tab === 'local' ? 700 : 500 }}
+            >
               本机 ({localItems.length})
-            </button>
-            <button type="button" onClick={() => setTab('shared')} style={{ padding: '6px 10px', borderRadius: 8, fontWeight: tab === 'shared' ? 700 : 400 }}>
-              共享 ({sharedItems.length})
-            </button>
-            <button type="button" onClick={() => setTab('phrases')} style={{ padding: '6px 10px', borderRadius: 8, fontWeight: tab === 'phrases' ? 700 : 400 }}>
-              快捷短语 ({quickPhrases.length})
-            </button>
-          </div>
-        )}
+            </AmbientButton>
+          )}
+          <AmbientButton
+            type="button"
+            variant="option"
+            aria-pressed={tab === 'shared'}
+            onClick={() => setTab('shared')}
+            style={{ ...headerBtnStyle, fontWeight: tab === 'shared' ? 700 : 500 }}
+          >
+            {onOpenFiles ? `剪贴板历史 (${sharedItems.length})` : `共享 (${sharedItems.length})`}
+          </AmbientButton>
+          <AmbientButton
+            type="button"
+            variant="option"
+            aria-pressed={tab === 'phrases'}
+            onClick={() => setTab('phrases')}
+            style={{ ...headerBtnStyle, fontWeight: tab === 'phrases' ? 700 : 500 }}
+          >
+            快捷短语 ({quickPhrases.length})
+          </AmbientButton>
+        </div>
 
         {tab !== 'phrases' && (
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {FILTER_MODES.map((mode) => (
-              <button
+              <AmbientButton
                 key={mode}
                 type="button"
+                variant="option"
                 data-testid={`android-clipboard-filter-${mode}`}
+                aria-pressed={filterMode === mode}
                 onClick={() => setFilterMode(mode)}
-                style={{ padding: '4px 8px', borderRadius: 8, fontSize: 12, fontWeight: filterMode === mode ? 700 : 400 }}
+                style={{ padding: '4px 10px', borderRadius: 8, fontSize: 12, fontWeight: filterMode === mode ? 700 : 400 }}
               >
                 {CLIPBOARD_FILTER_LABELS[mode]}
-              </button>
+              </AmbientButton>
             ))}
           </div>
         )}
@@ -461,9 +503,21 @@ export function ClipboardHubDrawer({
               </div>
             ) : (
               visibleEntries.map((item) => (
-                <div key={item.entryId} style={{ padding: 10, borderRadius: 10, background: 'rgba(255,255,255,0.04)', display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                <div
+                  key={item.entryId}
+                  style={{
+                    padding: 10,
+                    borderRadius: 12,
+                    border: '1px solid var(--zterm-panel-border, rgba(255,255,255,0.12))',
+                    background: 'color-mix(in srgb, var(--zterm-panel-text, #f8fafc) 5%, transparent)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    alignItems: 'center',
+                  }}
+                >
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 2 }}>
+                    <div style={{ fontSize: 11, opacity: 0.68, marginBottom: 2 }}>
                       {item.sourceDevice || '本机'} · {item.kind === 'image' ? '图片' : '文本'}
                     </div>
                     {item.kind === 'image' && item.imagePngBase64 ? (
@@ -473,15 +527,23 @@ export function ClipboardHubDrawer({
                     )}
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <button type="button" onClick={() => void handleCopyItemToSystemClipboard(item)}>拷贝到本机</button>
+                    <AmbientButton type="button" variant="option" onClick={() => void handleCopyItemToSystemClipboard(item)} style={{ padding: '4px 8px', borderRadius: 8, fontSize: 12 }}>
+                      拷贝到本机
+                    </AmbientButton>
                     {item.kind === 'text' && item.text && (
                       <>
-                        <button type="button" onClick={() => handleSendText(item.text!)}>发送</button>
-                        <button type="button" onClick={() => handleAddClipboardToPhrase(item)}>存短语</button>
+                        <AmbientButton type="button" variant="option" onClick={() => handleSendText(item.text!)} style={{ padding: '4px 8px', borderRadius: 8, fontSize: 12 }}>
+                          发送
+                        </AmbientButton>
+                        <AmbientButton type="button" variant="option" onClick={() => handleAddClipboardToPhrase(item)} style={{ padding: '4px 8px', borderRadius: 8, fontSize: 12 }}>
+                          存短语
+                        </AmbientButton>
                       </>
                     )}
                     {tab === 'local' && (
-                      <button type="button" onClick={() => handleShareItem(item)}>共享</button>
+                      <AmbientButton type="button" variant="option" onClick={() => handleShareItem(item)} style={{ padding: '4px 8px', borderRadius: 8, fontSize: 12 }}>
+                        共享
+                      </AmbientButton>
                     )}
                   </div>
                 </div>
