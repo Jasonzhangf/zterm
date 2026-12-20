@@ -329,7 +329,7 @@ export function sendReceiverMediaControl(
 export interface AudioDataChannelLike {
   readonly label?: string;
   binaryType?: BinaryType;
-  onmessage: ((ev: { readonly data: unknown }) => void) | null;
+  onmessage: ((ev: any) => any) | null;
 }
 
 /**
