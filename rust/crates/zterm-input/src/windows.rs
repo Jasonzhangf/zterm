@@ -779,7 +779,7 @@ fn inject_event(
                 crate::input_policy_chips::WindowsPointerDispatchInput {
                     phase: crate::input_policy_chips::PointerPhaseKind::Click,
                     button: crate::input_policy_chips::PointerButtonKind::from_str(&button),
-                    click_count: click_count.unwrap_or(1),
+                    click_count: u32::from(click_count.unwrap_or(1)),
                 },
             ) {
                 let mut batch = Vec::with_capacity((count as usize) * 2);
