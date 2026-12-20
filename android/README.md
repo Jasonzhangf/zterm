@@ -1,6 +1,6 @@
 # zterm Android
 
-zterm 的 Android 客户端，基于 Capacitor + @jsonstudio/wtermmod-react。
+zterm 的 Android 客户端，基于 Capacitor + React 直接渲染 `TerminalRenderBufferProjection`。
 
 ## 当前真源
 
@@ -22,7 +22,6 @@ zterm 的 Android 客户端，基于 Capacitor + @jsonstudio/wtermmod-react。
 ```bash
 # 可选：先在 ~/.zterm/config.json 配 daemon 鉴权
 pnpm --filter @zterm/android deps:ensure
-pnpm --filter @zterm/android deps:check-wterm-published
 pnpm --filter @zterm/android dev
 pnpm --filter @zterm/android type-check
 pnpm --filter @zterm/android build
@@ -31,22 +30,9 @@ cd android && npx cap sync android
 
 `dev` 使用 portless，访问命令输出里的 `*.localhost` 地址，不写死端口。
 
-### wterm runtime 发布真源
+### 终端渲染
 
-zterm Android 依赖已发布到 npm 的修改版 wterm 包：
-
-- `@jsonstudio/wtermmod-core`
-- `@jsonstudio/wtermmod-dom`
-- `@jsonstudio/wtermmod-react`
-
-当前 Android 依赖版本必须和 npm latest 一致。发布 Android 包前，标准构建入口会自动执行：
-
-```bash
-pnpm run deps:ensure
-pnpm run deps:check-wterm-published
-```
-
-如果修改了 `../wterm`，必须先发布上述三个 npm 包，再构建 zterm Android；不能用本地 workspace 或 alias 冒充已发布 runtime。
+Android 客户端直接渲染 `TerminalRenderBufferProjection`，不再依赖 `@jsonstudio/wtermmod-*` npm 包。
 
 ### daemon 鉴权真源
 
@@ -112,7 +98,6 @@ cd android
 ./scripts/build-android-debug.sh
 pnpm run daemon:prepare-release
 pnpm run daemon:prepare-npm
-pnpm run deps:check-wterm-published
 pnpm run release:verify
 pnpm run release:github -- v0.1.1.<build>
 ```
@@ -138,7 +123,7 @@ pnpm run release:github -- v0.1.1.<build>
 
 ## 约束
 
-- 不修改 `@jsonstudio/wtermmod-core`、`@jsonstudio/wtermmod-dom`、`@jsonstudio/wtermmod-react`
+- 不在本仓库内嵌 `../wterm` 源码
 - 手机端只做 client
 - 运行态改动必须有真机或安装态证据
 - `android/evidence/` 是本地证据目录，不应把整批截图/日志历史直接推到 GitHub 主线

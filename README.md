@@ -2,7 +2,7 @@
 
 zterm is the app-level repository for the Android, Mac, and Windows clients plus the zterm daemon release surface.
 
-The terminal runtime source is not vendored here. Runtime changes belong in the upstream runtime repository and are consumed here through published `@jsonstudio/wtermmod-*` npm packages.
+The terminal runtime source is not vendored here. `../wterm` is a standalone pure Rust terminal core repo, and zterm clients render `TerminalRenderBufferProjection` directly without `@jsonstudio/wtermmod-*` npm packages.
 
 ## Client workspace
 
@@ -62,8 +62,8 @@ Android and Mac renderer builds and tests that exercise workspace focus require 
 
 ## Runtime Dependencies
 
-- Android client: Capacitor + React + `@jsonstudio/wtermmod-react`
-- Desktop clients: Electron + React + `@jsonstudio/wtermmod-react`
+- Android client: Capacitor + React
+- Desktop clients: Electron + React
 - Daemon release: Node.js + tmux + node-pty
 - Shared contracts: `@zterm/shared`
 

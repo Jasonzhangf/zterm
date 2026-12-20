@@ -17,7 +17,6 @@
     "package:verify": "node scripts/verify-windows-package.mjs"
   },
   "dependencies": {
-    "@jsonstudio/wtermmod-react": "^0.1.9",
     "@zterm/desktop-gateway": "workspace:^",
     "@zterm/runtime-contracts": "workspace:*",
     "@zterm/shared": "workspace:*",

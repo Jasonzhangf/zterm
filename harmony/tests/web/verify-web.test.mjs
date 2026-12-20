@@ -10,10 +10,9 @@ const verifier = fileURLToPath(new URL('../../scripts/verify-web.mjs', import.me
 const temporaryRoot = fileURLToPath(new URL('./.verify-', import.meta.url));
 const run = directory => spawnSync(process.execPath, [verifier, directory], { encoding: 'utf8' });
 
-test('public verifier accepts the production bundle and executes embedded wterm', () => {
+test('public verifier accepts the production bundle and workspace WASM', () => {
   const result = run(webDirectory);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /wterm: true/);
   assert.match(result.stdout, /workspace: true/);
 });
 
@@ -38,7 +37,7 @@ const invalidBundles = [
   },
   {
     name: 'missing embedded WASM',
-    expected: /Missing executable wterm WASM/,
+    expected: /Missing workspace WASM/,
     async mutate(directory) {
       const assets = join(directory, 'assets');
       for (const file of (await readdir(assets)).filter(file => file.endsWith('.js'))) {

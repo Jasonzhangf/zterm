@@ -26,11 +26,11 @@ pnpm --dir android exec vitest run --config ../harmony/tests/web/vitest.config.t
 pnpm --dir android exec tsc --noEmit -p ../harmony/tests/web/tsconfig.json
 ```
 
-The Vite configuration uses the Android build plugins and published wterm
-packages. It generates entry/src/main/resources/rawfile/web under harmony/.
-The asset check verifies relative references, dynamic chunks, embedded
-WebAssembly and terminal character readback. Rebuild these assets after changes
-to the Web application or the native application identity.
+The Vite configuration uses the Android build plugins and shared projection
+renderer. It generates entry/src/main/resources/rawfile/web under harmony/.
+The asset check verifies relative references, dynamic chunks, and embedded
+workspace WebAssembly. Rebuild these assets after changes to the Web
+application or the native application identity.
 
 Open harmony/ in DevEco Studio. For a test device configure automatic signing
 in Project Structure / Signing Configs and associate the default product with

@@ -3,7 +3,7 @@
 ## Scope
 - 本仓库是 **app-level repo**，当前主线是 `android/`
 - `packages/cli/` 是独立 `zterm` remote CLI 表面；其 Windows、macOS、Linux 验收按 CLI 正式入口执行
-- `../wterm` 是 fork runtime repo；移动端只依赖其发布后的 npm 包，不把 runtime 源码混入本仓库
+- `../wterm` 是独立纯 Rust 终端核心仓库；本仓库客户端直接渲染 `TerminalRenderBufferProjection`，不依赖 `@jsonstudio/wtermmod-*` npm 包，也不把 `../wterm` 源码混入本仓库
 
 ## Truth Sources
 - `.appsdk/project.json`、`packages/daemon-lite/.appsdk/project.json` 与 `android/.appsdk/project.json`：AppSDK `0.1.0019` 极简治理配置（`skeleton / operators / config / blackbox_test_command`）与 `.appsdk/requirements.json` 需求账本；状态与决策表统一走 `appsdk-table-engine`（`ae45194cbfd7a55b6878e9078e9730a4e0630902`），确定性语义芯片与本体装载统一走 `pipeline_runtime 0.4.0`（`appsdk@792244f20b24cf6631aaade3a36713af63adcb5b`），治理验收使用 `appsdk verify`、`appsdk requirements verify` 与 `~/.agents/skills/appsdk-project-governance/SKILL.md`
@@ -106,7 +106,7 @@
 ## Build Defaults
 - 根目录命令应代理到 `android/`
 - Android 原生工程路径：`android/native/android`
-- npm 依赖真源：发布后的 `@jsonstudio/wtermmod-*`
+- 终端渲染真源：直接渲染 `TerminalRenderBufferProjection`（不依赖 `@jsonstudio/wtermmod-*` npm 包）
 - 新 APK 交付必须同步 OTA。构建/发布流程唯一执行入口为 `pnpm --dir android run build:android`；具体步骤、授权范围及包身份验证见 mobile skill。该入口会分配 buildNumber、构建 normal/rollback APK，并写入本地 OTA；不能把它当只读 build 检查。
 - 纯审计/文档修复不 bump、不构建 APK、不发布。已授权的新版本交付需同时证明包、安装态与适用 OTA 通道；没有发布授权时先完成可审阅变更与适用检查，再报告发布缺口，不能宣称已交付。
 - 设备端 OTA 检查的是 daemon 的 `~/.zterm/updates/latest.json`（及公网 Relay `latest.json`）；手工 `adb install` 只影响单台设备，不替代 OTA 发布

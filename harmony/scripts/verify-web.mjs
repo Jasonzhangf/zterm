@@ -20,7 +20,6 @@ export async function verifyWeb(directory = webDirectory) {
   }
   await walk(root);
   let references = 0;
-  let wterm = false;
   let workspace = false;
   async function checkReference(source, reference) {
     if (/^(data:|#)/.test(reference)) return;
@@ -64,21 +63,11 @@ export async function verifyWeb(directory = webDirectory) {
     for (const wasm of wasmBytes) {
       const module = await WebAssembly.compile(wasm);
       const exports = new Set(WebAssembly.Module.exports(module).map(entry => entry.name));
-      if (exports.has('getGridPtr') && exports.has('writeBytes')) {
-        const instance = await WebAssembly.instantiate(module);
-        const core = instance.exports;
-        core.init(80, 24);
-        new Uint8Array(core.memory.buffer)[core.getWriteBuffer()] = 65;
-        core.writeBytes(1);
-        assert.equal(new DataView(core.memory.buffer).getUint32(core.getGridPtr(), true), 65, 'Embedded wterm failed text rendering smoke');
-        wterm = true;
-      }
       if (exports.has('resolve_workspace_focus')) workspace = true;
     }
   }
-  assert(wterm, 'Missing executable wterm WASM in production assets');
   assert(workspace, 'Missing workspace WASM in production assets');
-  return { references, wterm, workspace };
+  return { references, workspace };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

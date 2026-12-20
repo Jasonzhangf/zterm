@@ -1288,7 +1288,6 @@
         "scripts/verify-update-bundle.mjs",
         "scripts/verify-release-assets.mjs",
         "scripts/verify-relay-server-package.mjs",
-        "scripts/check-wterm-runtime-published.mjs",
         "scripts/check-no-source-js-pollution.mjs",
         "package.json"
       ],

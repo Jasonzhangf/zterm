@@ -25,7 +25,6 @@
     "package": "cargo build --locked --release --manifest-path ../rust/Cargo.toml --target-dir ../rust/target -p zterm-hotkey-tap && pnpm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir"
   },
   "dependencies": {
-    "@jsonstudio/wtermmod-react": "^0.1.9",
     "@zterm/runtime-contracts": "workspace:*",
     "@zterm/shared": "workspace:*",
     "react": "^19.0.0",
