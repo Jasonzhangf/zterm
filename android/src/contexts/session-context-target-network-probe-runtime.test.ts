@@ -195,4 +195,52 @@ describe('createSessionTargetNetworkProbeRuntime', () => {
     });
   });
 
+  it('tracks pending foreground probes per target and socket without treating background probes as blocking', () => {
+    vi.useFakeTimers();
+    try {
+      const socketA = createSocket();
+      const socketB = createSocket();
+      const runtime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 600, now: Date.now });
+
+      expect(runtime.hasPendingForegroundProbe('daemon-a', socketA)).toBe(false);
+
+      runtime.probe({
+        foreground: false,
+        targetKey: 'daemon-a',
+        socket: socketA,
+        sendProbe: vi.fn(),
+        onFailure: vi.fn(),
+      });
+      expect(runtime.hasPendingForegroundProbe('daemon-a', socketA)).toBe(false);
+
+      runtime.probe({
+        foreground: true,
+        targetKey: 'daemon-a',
+        socket: socketA,
+        sendProbe: vi.fn(),
+        onFailure: vi.fn(),
+      });
+      expect(runtime.hasPendingForegroundProbe('daemon-a', socketA)).toBe(true);
+      expect(runtime.hasPendingForegroundProbe('daemon-a', socketB)).toBe(false);
+      expect(runtime.hasPendingForegroundProbe('daemon-b', socketA)).toBe(false);
+      expect(runtime.hasPendingForegroundProbe('daemon-a')).toBe(true);
+
+      runtime.recordTargetActivity('daemon-a', socketA);
+      expect(runtime.hasPendingForegroundProbe('daemon-a', socketA)).toBe(false);
+
+      runtime.probe({
+        foreground: true,
+        targetKey: 'daemon-a',
+        socket: socketA,
+        sendProbe: vi.fn(),
+        onFailure: vi.fn(),
+      });
+      expect(runtime.hasPendingForegroundProbe('daemon-a', socketA)).toBe(true);
+      vi.advanceTimersByTime(600);
+      expect(runtime.hasPendingForegroundProbe('daemon-a', socketA)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
 });

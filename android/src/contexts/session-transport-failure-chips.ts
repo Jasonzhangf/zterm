@@ -713,6 +713,7 @@ export interface HandleTargetMuxTransportFailureOptions {
     retryable?: boolean,
     reconnectOptions?: { immediate?: boolean; resetAttempt?: boolean; force?: boolean },
   ) => void;
+  onSessionTransportTeardown?: (sessionId: string, reason?: string) => void;
   runtimeDebug: (event: string, payload?: Record<string, unknown>) => void;
 }
 
@@ -755,6 +756,7 @@ export function executeHandleTargetMuxTransportFailure(
         sessionId,
       );
     }
+    options.onSessionTransportTeardown?.(sessionId, options.message);
     if (plan === 'cleanup-pending-only') {
       continue;
     }

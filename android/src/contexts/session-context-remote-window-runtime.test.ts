@@ -1499,4 +1499,101 @@ describe('session context remote window runtime', () => {
     expect(startStream).toHaveBeenCalledTimes(1);
     expect(result.streamId).toBe('stream-reopen');
   });
+
+  it('waits while a foreground probe is pending on an open socket before dispatching stream start', async () => {
+    const staleSocket = makeSocket(1);
+    const replacementSocket = makeSocket(1);
+    const target = makeTarget();
+    let probePending = true;
+    let currentTime = 1_000;
+    let pollCount = 0;
+    const daemonConnection = {
+      readSessionResource: vi.fn(() => ({
+        sessionId: 'session-1',
+        socket: null,
+        terminalSocket: probePending ? staleSocket : replacementSocket,
+        channel: null,
+        targetKey: 'target-a',
+      })),
+      readOpenTargetSocket: vi.fn(() => (probePending ? staleSocket : replacementSocket)),
+      isTargetTransportProbePending: vi.fn((_sessionId: string, socket?: unknown) => (
+        probePending && socket === staleSocket
+      )),
+    } as unknown as ClientDaemonConnection;
+
+    const sleep = vi.fn(async (ms: number) => {
+      currentTime += ms;
+      pollCount += 1;
+      if (pollCount >= 2) {
+        probePending = false;
+      }
+    });
+
+    const sendSocketPayload = vi.fn();
+    const startStream = vi.fn(async (options: any) => {
+      await options.startRemote(undefined);
+      return {
+        streamId: 'stream-after-probe',
+        mediaStream: { id: 'media-after-probe' } as MediaStream,
+        bindings: [],
+        commitDecodedFrame: () => false,
+        replaceLaneBinding: async () => false,
+        started: {
+          streamId: 'stream-after-probe',
+          targetId: 'pane-1',
+          videoProfile: qualityVideoProfile,
+          transport: { kind: 'webrtc-video' as const },
+        } as any,
+      };
+    });
+    const requestStreamStart = vi.fn(async () => ({
+      requestId: 'req-1',
+      streamId: 'stream-after-probe',
+      targetId: 'pane-1',
+      mediaPlan: 'single-focus',
+      mediaPlanVersion: 2,
+      offer: { type: 'offer' as const, sdp: 'v=0' },
+      mediaBindings: [],
+      videoProfile: qualityVideoProfile,
+      transport: { kind: 'webrtc-video' as const },
+    } as any));
+
+    const result = await requestRemoteWindowStreamStartRuntime({
+      sessionId: 'session-1',
+      streamId: 'stream-after-probe',
+      purpose: 'focus',
+      target,
+      videoProfile: qualityVideoProfile,
+      sessions: [baseSession],
+      daemonConnection,
+      remoteWindowMessageRuntime: {
+        requestTargets: vi.fn(),
+        requestStreamStart,
+        sendStreamAnswerV2: vi.fn(),
+        requestStreamClose: vi.fn(),
+        sendStreamQuality: vi.fn(),
+        sendStreamUpdateFocus: vi.fn(),
+        sendStreamIceCandidate: vi.fn(),
+        stopStream: vi.fn(),
+        sendInputEvent: vi.fn(),
+      },
+      remoteWindowReceiverRuntime: {
+        startStream,
+        stopStream: vi.fn(),
+      },
+      sendSocketPayload,
+      now: () => currentTime,
+      sleep,
+      streamOpenTimeoutMs: 5_000,
+      streamOpenPollIntervalMs: 50,
+    });
+
+    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(requestStreamStart).toHaveBeenCalledTimes(1);
+    expect(requestStreamStart).toHaveBeenCalledWith(
+      'session-1',
+      expect.objectContaining({ ws: replacementSocket }),
+    );
+    expect(result.streamId).toBe('stream-after-probe');
+  });
 });

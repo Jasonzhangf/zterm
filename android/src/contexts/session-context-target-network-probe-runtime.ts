@@ -161,6 +161,13 @@ export function createSessionTargetNetworkProbeRuntime(options: {
 
   return {
     probe,
+    hasPendingForegroundProbe: (targetKey: string, socket?: BridgeTransportSocket | null) => {
+      const pending = pendingByTarget.get(targetKey.trim());
+      if (!pending || !pending.foreground) {
+        return false;
+      }
+      return !socket || pending.socket === socket;
+    },
     recordTargetActivity: (targetKey: string, socket: BridgeTransportSocket) => (
       clearPending(targetKey.trim(), socket)
     ),

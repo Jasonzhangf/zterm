@@ -228,6 +228,7 @@ export function createSessionInfraFacadeRuntime(options: {
   runtimeDebug: (event: string, payload?: Record<string, unknown>) => void;
   /** Client network-generation owner; generation stamps route-health isolation. */
   networkIdentity?: NetworkIdentityRuntime;
+  isTargetTransportProbePending?: (targetKey: string, socket?: BridgeTransportSocket | null) => boolean;
 }) {
   const applySessionAction = (action: SessionAction) => {
     applySessionActionRuntime({
@@ -531,6 +532,7 @@ export function createSessionInfraFacadeRuntime(options: {
 
   const daemonConnection = createClientDaemonConnection({
     readSessionTransportResource: transportAccessors.readSessionTransportResource,
+    isTargetTransportProbePending: options.isTargetTransportProbePending,
     sendSocketPayload,
   });
 
