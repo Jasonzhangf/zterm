@@ -1,5 +1,6 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { resolveStageSideGutterLayout, type StageSideGutterLayout } from '@zterm/shared';
+import { readStoredRemoteWindowShortcutActions } from '../../hooks/useRemoteWindowShortcutStorage';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { openFileHubSignalChannel } from '../../lib/harmony-drop-bridge';
 import { RemoteWindowIcon } from './remote-window-icons';
@@ -183,24 +184,30 @@ const ACTIVE_BUTTON_STYLE: CSSProperties = {
   borderColor: 'transparent',
 };
 
-const KEY_GRID_STYLE: CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-  gap: 4,
+const PHRASE_STACK_STYLE: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 5,
+  maxHeight: '42vh',
+  overflowY: 'auto',
 };
 
-const KEY_BTN_STYLE: CSSProperties = {
+const PHRASE_BTN_STYLE: CSSProperties = {
   minHeight: 34,
-  padding: '0 2px',
+  padding: '4px 6px',
   borderRadius: 8,
   border: '1px solid var(--zterm-panel-border)',
   background: 'color-mix(in srgb, var(--zterm-panel-surface) 88%, transparent)',
   color: 'var(--zterm-panel-text)',
-  fontSize: 12,
-  fontWeight: 700,
+  fontSize: 11,
+  fontWeight: 650,
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
+  textAlign: 'center',
+  whiteSpace: 'nowrap',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
   cursor: 'pointer',
 };
 
@@ -209,6 +216,19 @@ function keyTapEvents(key: string, code = key): ReadonlyArray<RemoteWindowInputE
     { kind: 'key', phase: 'down', key, code },
     { kind: 'key', phase: 'up', key, code },
   ];
+}
+
+function phraseSequenceEvents(sequence: string): ReadonlyArray<RemoteWindowInputEventPayload['event']> {
+  const hasTrailingEnter = /[\r\n]$/.test(sequence);
+  const text = sequence.replace(/[\r\n]+$/, '');
+  const events: RemoteWindowInputEventPayload['event'][] = [];
+  if (text) {
+    events.push({ kind: 'key', phase: 'down', key: text, code: '', text });
+  }
+  if (hasTrailingEnter) {
+    events.push(...keyTapEvents('Enter'));
+  }
+  return events;
 }
 
 export function RemoteWindowSideGutterRails({
@@ -228,6 +248,9 @@ export function RemoteWindowSideGutterRails({
   onQuickKey,
 }: RemoteWindowSideGutterRailsProps) {
   if (layout.mode !== 'side-rails') return null;
+  const quickPhraseActions = readStoredRemoteWindowShortcutActions().filter(
+    (action) => Boolean(action.sequence) && !action.keyInput,
+  );
 
   return (
     <>
@@ -327,40 +350,28 @@ export function RemoteWindowSideGutterRails({
             <RemoteWindowIcon name="input-compose" size={16} />
             <span>输入</span>
           </button>
-          {onQuickKey ? (
-            <div style={KEY_GRID_STYLE} role="group" aria-label="常用按键">
-              <button
-                type="button"
-                style={KEY_BTN_STYLE}
-                aria-label="回车"
-                onClick={() => onQuickKey(keyTapEvents('Enter'))}
-              >
-                <RemoteWindowIcon name="kbd-enter" size={14} />
-              </button>
-              <button
-                type="button"
-                style={KEY_BTN_STYLE}
-                aria-label="Esc"
-                onClick={() => onQuickKey(keyTapEvents('Escape'))}
-              >
-                Esc
-              </button>
-              <button
-                type="button"
-                style={KEY_BTN_STYLE}
-                aria-label="Tab"
-                onClick={() => onQuickKey(keyTapEvents('Tab'))}
-              >
-                <RemoteWindowIcon name="kbd-tab" size={14} />
-              </button>
-              <button
-                type="button"
-                style={KEY_BTN_STYLE}
-                aria-label="退格"
-                onClick={() => onQuickKey(keyTapEvents('Backspace'))}
-              >
-                <RemoteWindowIcon name="kbd-backspace" size={14} />
-              </button>
+          {onQuickKey && quickPhraseActions.length > 0 ? (
+            <div
+              data-testid="remote-window-right-gutter-quick-phrases"
+              style={PHRASE_STACK_STYLE}
+              role="group"
+              aria-label="快捷用语"
+            >
+              {quickPhraseActions.map((action) => (
+                <button
+                  key={action.id}
+                  type="button"
+                  data-testid={`remote-window-gutter-phrase-${action.id}`}
+                  style={PHRASE_BTN_STYLE}
+                  title={action.label}
+                  onClick={() => {
+                    const events = phraseSequenceEvents(action.sequence ?? '');
+                    if (events.length > 0) onQuickKey(events);
+                  }}
+                >
+                  {action.label}
+                </button>
+              ))}
             </div>
           ) : null}
         </div>
