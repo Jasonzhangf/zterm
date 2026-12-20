@@ -16,6 +16,7 @@ import {
   VIRTUAL_MOUSE_EXPANDED_HEIGHT_PX,
   VIRTUAL_MOUSE_EXPANDED_WIDTH_PX,
 } from './remote-window-virtual-mouse';
+import { RemoteWindowIcon } from './remote-window-icons';
 
 export type LatchedModifiers = Record<VirtualControlModifierKind, boolean>;
 
@@ -160,10 +161,7 @@ export function RemoteWindowVirtualControlWidgetItem({
             touchAction: 'none',
           }}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <rect x="6" y="3" width="12" height="18" rx="6" />
-            <path d="M12 3v6M6 9h12" />
-          </svg>
+          <RemoteWindowIcon name="mouse" size={20} />
         </button>
       );
     }

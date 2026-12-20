@@ -10,6 +10,7 @@ import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteDisplayAppMover } from './RemoteDisplayAppMover';
 import { RemoteTransferHubPanel, type StagedTransferHubItem } from './RemoteTransferHubPanel';
 import { RemoteWindowIcon } from './remote-window-icons';
+import { RemoteWindowPcKeyboard } from './RemoteWindowPcKeyboard';
 import {
   openFileHubSignalChannel,
   registerActiveRemoteWindowDropTarget,
@@ -35,8 +36,6 @@ import {
   type RemoteWindowPasteShortcut,
 } from './remote-window-overlay-helpers';
 import {
-  PC_KEYBOARD_LAYOUT_TABLE,
-  PC_VIEWS,
   decideRemoteWindowComposerIme,
   decideRemoteWindowComposerEnterAction,
   isMobileImeEnterBeforeInput,
@@ -45,10 +44,9 @@ import {
   decideRemoteWindowDockOcclusionPlan,
   decideRemoteWindowDraftAckSettle,
   decideRemoteWindowPcKeyDispatch,
-  buildPcShortcutCards,
-  resolvePcModifierLabel,
-  stepPcKeyboardView,
+  decideRemoteWindowPcKeyboardTransition,
   type PcKeyboardModifiers,
+  type PcKeyboardOverlayEvent,
   type PcKeyboardView,
 } from './remote-window-bottom-docks-policy';
 
@@ -446,9 +444,9 @@ export function RemoteWindowBottomDocks({
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.autoCollapseAfterSend.read(),
   );
   const [favoriteApps, setFavoriteApps] = useState<Record<string, RemoteWindowFavoriteAppEntry>>(() => readRemoteWindowFavoriteApps());
-  const showQuickBar = openCorner !== undefined
+  const showQuickBar = !pcKeyboardOpen && (openCorner !== undefined
     ? openCorner === 'tools' && (landscapeFloating || !inputDockExpanded)
-    : quickBarExpanded && (landscapeFloating || !inputDockExpanded);
+    : quickBarExpanded && (landscapeFloating || !inputDockExpanded));
   const inputDockRef = useRef<HTMLDivElement | null>(null);
   const pcKeyboardPanelRef = useRef<HTMLDivElement | null>(null);
   const pcSwipeRef = useRef<{ startX: number; startY: number; handled: boolean } | null>(null);
@@ -1037,9 +1035,40 @@ export function RemoteWindowBottomDocks({
     setInputDockExpanded(!inputDockExpanded);
   };
 
+  const applyPcKeyboardTransition = useCallback((event: PcKeyboardOverlayEvent) => {
+    const plan = decideRemoteWindowPcKeyboardTransition(event);
+    if (plan.hideSystemIme) {
+      hideKeyboardOnInputCollapse();
+    }
+    if (plan.collapseInputDock) {
+      setInputDockExpanded(false);
+    }
+    if (plan.closeCorner && openCorner && !(plan.collapseInputDock && onInputExpandedChange && openCorner === 'input')) {
+      onToggleCorner?.(openCorner);
+    }
+    setPcKeyboardOpen(plan.pcKeyboardOpen);
+    if (plan.openInputCorner) {
+      focusComposerRemoteTriggeredRef.current = false;
+      focusComposerOnOpen.current = true;
+      if (openCorner !== undefined) {
+        if (openCorner !== 'input') onToggleCorner?.('input');
+      } else {
+        setInputDockExpanded(true);
+      }
+    }
+  }, [openCorner, onToggleCorner]);
+
   useEffect(() => {
-    if (openCorner) setPcKeyboardOpen(false);
+    if (openCorner) {
+      setPcKeyboardOpen(false);
+    }
   }, [openCorner]);
+
+  useEffect(() => {
+    if (inputDockExpanded && !landscapeFloating) {
+      setPcKeyboardOpen(false);
+    }
+  }, [inputDockExpanded, landscapeFloating]);
 
   const windowButtons = quickSlots.map((slot) => {
     const target = slot.targets[0];
@@ -1050,7 +1079,10 @@ export function RemoteWindowBottomDocks({
         data-testid={`remote-window-quickbar-slot-${target.streamTargetId}`}
         aria-pressed={selected} title={slot.displayTitle}
         onClick={() => { if (!selected) onSelectTarget(target); }}>
-        {slot.favorite ? `★ ${slot.displayTitle}` : slot.displayTitle}
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          {slot.favorite ? <RemoteWindowIcon name="star-filled" size={12} /> : null}
+          <span>{slot.displayTitle}</span>
+        </span>
       </button>
     );
   });
@@ -1178,7 +1210,7 @@ export function RemoteWindowBottomDocks({
           ...toolsDrag.style,
         }}
       >
-        <RemoteWindowIcon name="more" size={16} />
+        <RemoteWindowIcon name="sliders" size={15} />
         <span>工具</span>
       </button> : null}
       {!suppressCornerTriggers && !imeOpen && !landscapeFloating && openCorner == null && !showInputCard && quickPhraseActions.length > 0 && sendInput ? (
@@ -1298,18 +1330,7 @@ export function RemoteWindowBottomDocks({
         }}
         title="输入"
       >
-        {inputDockExpanded ? (
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M18 6 6 18" />
-            <path d="m6 6 12 12" />
-          </svg>
-        ) : (
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-            <path d="M8 9h8" />
-            <path d="M8 13h5" />
-          </svg>
-        )}
+        <RemoteWindowIcon name={inputDockExpanded ? 'close' : (directImeInput ? 'kbd-ime' : 'input-compose')} size={15} />
         <span>{inputDockExpanded ? '收起' : '输入'}</span>
       </button> : null}
       {showQuickBar ? (
@@ -1381,7 +1402,7 @@ export function RemoteWindowBottomDocks({
                   >
                     <button type="button" aria-label="截屏远程窗口" aria-busy={screenshotBusy} data-no-drag="true" disabled={screenshotBusy} onClick={onScreenshot}
                       style={{ ...pillBaseStyle, position: 'static', minHeight: 36, height: 36, borderRadius: 10, padding: '0 8px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: screenshotBusy ? 'wait' : 'pointer' }}>
-                      <RemoteWindowIcon name="screenshot" size={14} /> 截图
+                      <RemoteWindowIcon name="screenshot" size={15} /> 截图
                     </button>
                     <button
                       type="button"
@@ -1411,12 +1432,12 @@ export function RemoteWindowBottomDocks({
                         } : {}),
                       }}
                     >
-                      中转站{stagedHubItems.length > 0 ? `(${stagedHubItems.length})` : ''}
+                      <RemoteWindowIcon name="file-hub" size={15} /> 中转站{stagedHubItems.length > 0 ? `(${stagedHubItems.length})` : ''}
                     </button>
                     <button type="button" aria-label="更多远程窗口控制" data-testid="remote-window-more-toggle" data-no-drag="true"
                       aria-expanded={moreOpen} onClick={onToggleMore}
                       style={{ ...pillBaseStyle, position: 'static', minHeight: 36, height: 36, borderRadius: 10, padding: '0 8px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5, cursor: 'pointer' }}>
-                      <RemoteWindowIcon name="more" size={14} /> 设置
+                      <RemoteWindowIcon name="settings" size={15} /> 设置
                     </button>
                   </div>
                   {!inputDockExpanded && quickSlots.length >= 2 ? (
@@ -1511,8 +1532,8 @@ export function RemoteWindowBottomDocks({
               keyboardVisible: imeOpen,
               keyboardInsetPx: Math.max(0, bottomInsetPx - bottomChromeInsetPx),
               onToggleKeyboard: onRequestKeyboard,
-              pcKeyboardOpen,
-              onTogglePcKeyboard: () => setPcKeyboardOpen((v) => !v),
+              pcKeyboardOpen: false,
+              onTogglePcKeyboard: undefined,
               onStageRelayout,
               onImagePaste: (sid, file, opts) => handleTrackedImagePaste(sid, file, opts),
               onFileAttach: (sid, file, opts) => onFileAttach?.(sid, file, opts?.pasteTarget
@@ -1559,20 +1580,46 @@ export function RemoteWindowBottomDocks({
                 </span>
               ) : null}
             </div>
-            <button
-              type="button"
-              data-testid="remote-window-input-collapse-bar"
-              aria-label="输入"
-              aria-expanded="true"
-              className="stream-action"
-              onClick={() => {
-                hideKeyboardOnInputCollapse();
-                setInputDockExpanded(false);
-              }}
-              style={{ minHeight: 28, padding: '0 10px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
-            >
-              收起
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              <button
+                type="button"
+                data-testid="remote-window-pc-keyboard-pill"
+                aria-label="电脑键盘"
+                aria-pressed={pcKeyboardOpen}
+                title="切换到完整电脑键盘"
+                className="stream-action"
+                onClick={() => applyPcKeyboardTransition('open-pc-keyboard')}
+                style={{
+                  minHeight: 28,
+                  padding: '0 9px',
+                  borderRadius: 8,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  border: 'none',
+                }}
+              >
+                <RemoteWindowIcon name="keyboard" size={14} />
+                <span>电脑键盘</span>
+              </button>
+              <button
+                type="button"
+                data-testid="remote-window-input-collapse-bar"
+                aria-label="输入"
+                aria-expanded="true"
+                className="stream-action"
+                onClick={() => {
+                  hideKeyboardOnInputCollapse();
+                  setInputDockExpanded(false);
+                }}
+                style={{ minHeight: 28, padding: '0 10px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer', border: 'none' }}
+              >
+                收起
+              </button>
+            </div>
           </div>
           <div data-testid="remote-window-favorite-slots" className="stream-window-row">
             {windowButtons}
@@ -1595,7 +1642,10 @@ export function RemoteWindowBottomDocks({
                 aria-pressed={currentAppGroup.favorite}
                 className="stream-action stream-window"
               >
-                {currentAppGroup.favorite ? '★ 已收藏' : '☆ 收藏'}
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <RemoteWindowIcon name={currentAppGroup.favorite ? 'star-filled' : 'star'} size={13} />
+                  <span>{currentAppGroup.favorite ? '已收藏' : '收藏'}</span>
+                </span>
               </button>
             ) : null}
           </div>
@@ -1633,7 +1683,9 @@ export function RemoteWindowBottomDocks({
                           style={{ width: 28, height: 28, borderRadius: 5, objectFit: 'cover', display: 'block' }}
                         />
                       ) : item.kind === 'file' ? (
-                        <span aria-hidden="true" style={{ fontSize: 14, paddingLeft: 4 }}>📄</span>
+                        <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', paddingLeft: 4, color: 'var(--zterm-panel-muted)' }}>
+                          <RemoteWindowIcon name="file" size={14} />
+                        </span>
                       ) : null}
                       <span style={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {item.kind === 'file'
@@ -1827,17 +1879,6 @@ export function RemoteWindowBottomDocks({
       ) : null}
       {pcKeyboardOpen ? (() => {
         const isMacHost = pasteShortcut === 'cmd+v';
-        const shortcutCards = buildPcShortcutCards(isMacHost);
-        const { symbolRow, digitRow, qRow, aRow, zRow, fnRows } = PC_KEYBOARD_LAYOUT_TABLE;
-        const keyBtnStyle = {
-          minHeight: 34,
-          borderRadius: 7,
-          fontSize: 12,
-          fontWeight: 600,
-          cursor: 'pointer',
-          userSelect: 'none',
-          touchAction: 'manipulation',
-        } as const;
         const safeDispatchPcKey = (
           key: string,
           code: string,
@@ -1870,197 +1911,22 @@ export function RemoteWindowBottomDocks({
             setPcMods({ ctrl: false, shift: false, alt: false, meta: false });
           }
         };
-        const beginPcSwipe = (clientX: number, clientY: number) => {
-          pcSwipeRef.current = { startX: clientX, startY: clientY, handled: false };
-        };
-        const movePcSwipe = (clientX: number, clientY: number) => {
-          const swipe = pcSwipeRef.current;
-          if (!swipe || swipe.handled) return;
-          const dx = clientX - swipe.startX;
-          const dy = clientY - swipe.startY;
-          if (Math.abs(dx) >= 38 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-            swipe.handled = true;
-            pcSwipeConsumedAtRef.current = Date.now();
-            setPcKeyboardView((cur) => stepPcKeyboardView(cur, dx < 0 ? 1 : -1));
-          }
-        };
-        const clearPcSwipe = () => { pcSwipeRef.current = null; };
         return (
-          <div
-            ref={pcKeyboardPanelRef}
-            className="stream-keyboard"
-            data-no-drag="true"
-            data-testid="remote-window-pc-keyboard-panel"
-            data-pc-keyboard-view={pcKeyboardView}
-            onPointerDown={(e) => { e.stopPropagation(); beginPcSwipe(e.clientX, e.clientY); }}
-            onPointerMove={(e) => movePcSwipe(e.clientX, e.clientY)}
-            onPointerUp={clearPcSwipe}
-            onPointerCancel={clearPcSwipe}
-            onTouchStart={(e) => {
-              e.stopPropagation();
-              if (e.touches.length === 1) beginPcSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY);
-            }}
-            onTouchMove={(e) => {
-              if (e.touches.length === 1) movePcSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY);
-            }}
-            onTouchEnd={clearPcSwipe}
-            onTouchCancel={clearPcSwipe}
-            style={{
-              position: 'fixed',
-              left: 0,
-              right: 0,
-              bottom: 0,
-              zIndex: 120,
-              background: 'var(--zterm-panel-bg)',
-              borderTop: '1px solid var(--zterm-panel-border)',
-              padding: '8px 8px calc(10px + env(safe-area-inset-bottom, 0px))',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-              color: 'var(--zterm-panel-text)',
-              touchAction: 'pan-y',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', paddingBottom: 4, borderBottom: '1px solid var(--zterm-panel-border)' }}>
-              <div style={{ display: 'flex', gap: 14, paddingLeft: 8 }}>
-                {([
-                  ['shortcuts', '快捷键'],
-                  ['main', '主键盘'],
-                  ['fn', '功能键'],
-                ] as const).map(([viewKey, label]) => (
-                  <button
-                    key={viewKey}
-                    aria-pressed={pcKeyboardView === viewKey}
-                    type="button"
-                    onClick={() => setPcKeyboardView(viewKey)}
-                    style={{
-                      background: 'transparent',
-                      border: 'none',
-                      borderBottom: pcKeyboardView === viewKey ? '2px solid currentColor' : '2px solid transparent',
-                      color: pcKeyboardView === viewKey ? 'var(--zterm-panel-text)' : 'var(--zterm-panel-muted)',
-                      fontSize: 13,
-                      fontWeight: 700,
-                      padding: '4px 2px',
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 11, color: 'var(--zterm-panel-muted)' }}>左右滑动切换</span>
-                <button
-                  type="button"
-                  aria-label="关闭电脑键盘"
-                  onClick={() => setPcKeyboardOpen(false)}
-                  className="stream-action" style={{ width: 36, borderRadius: 999, fontSize: 16 }}
-                >
-                  ×
-                </button>
-              </div>
-            </div>
-            {pcKeyboardView === 'shortcuts' ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
-                {shortcutCards.map((card) => (
-                  <button
-                    key={card.top}
-                    type="button"
-                    onClick={() => safeDispatchPcKey(card.key, card.code, card.mods)}
-                    style={{
-                      height: 52,
-                      borderRadius: 8,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 2,
-                    }}
-                  >
-                    <span style={{ fontSize: 12, fontWeight: 700 }}>{card.top}</span>
-                    <span style={{ fontSize: 11, color: 'var(--zterm-panel-muted)' }}>{card.bottom}</span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <button
-                    type="button"
-                    onClick={() => setPcComboMode((v) => !v)}
-                    aria-pressed={pcComboMode}
-                    style={{ ...keyBtnStyle, flex: '1.35 1 0', fontSize: 12 }}
-                  >
-                    {pcComboMode ? '☑ 组合键' : '☐ 组合键'}
-                  </button>
-                  {(['ctrl', 'shift', 'alt', 'meta'] as const).map((mod) => (
-                    <button
-                      key={mod}
-                      type="button"
-                      onClick={() => setPcMods((prev) => ({ ...prev, [mod]: !prev[mod] }))}
-                      aria-pressed={pcMods[mod]}
-                      style={keyBtnStyle}
-                    >
-                      {resolvePcModifierLabel(mod, isMacHost)}
-                    </button>
-                  ))}
-                </div>
-                {pcKeyboardView === 'main' ? (
-                  <>
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      {symbolRow.map(([label, key, code]) => (
-                        <button key={code} type="button" onClick={() => safeDispatchPcKey(key, code)} style={keyBtnStyle}>{label}</button>
-                      ))}
-                    </div>
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      {digitRow.map((d) => (
-                        <button key={d} type="button" onClick={() => safeDispatchPcKey(d, `Digit${d}`)} style={keyBtnStyle}>{d}</button>
-                      ))}
-                    </div>
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      {qRow.map((ch) => (
-                        <button key={ch} type="button" onClick={() => safeDispatchPcKey(pcMods.shift ? ch : ch.toLowerCase(), `Key${ch}`)} style={keyBtnStyle}>{ch}</button>
-                      ))}
-                    </div>
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      {aRow.map((ch) => (
-                        <button key={ch} type="button" onClick={() => safeDispatchPcKey(pcMods.shift ? ch : ch.toLowerCase(), `Key${ch}`)} style={keyBtnStyle}>{ch}</button>
-                      ))}
-                      <button type="button" onClick={() => safeDispatchPcKey('Backspace', 'Backspace')} style={keyBtnStyle}>⌫</button>
-                    </div>
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      {zRow.map((ch) => (
-                        <button key={ch} type="button" onClick={() => safeDispatchPcKey(pcMods.shift ? ch : ch.toLowerCase(), `Key${ch}`)} style={keyBtnStyle}>{ch}</button>
-                      ))}
-                      <button type="button" onClick={() => safeDispatchPcKey(' ', 'Space')} style={{ ...keyBtnStyle, flex: '1.5 1 0' }}>Space</button>
-                      <button type="button" onClick={() => safeDispatchPcKey('Enter', 'Enter')} style={{ ...keyBtnStyle, flex: '1.5 1 0' }}>Enter</button>
-                    </div>
-                  </>
-                ) : (
-                  fnRows.map((row, idx) => (
-                    <div key={idx} style={{ display: 'flex', gap: 5 }}>
-                      {row.map(([label, key, code]) => (
-                        <button key={code} type="button" onClick={() => safeDispatchPcKey(key, code)} style={keyBtnStyle}>{label}</button>
-                      ))}
-                    </div>
-                  ))
-                )}
-              </>
-            )}
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 6, paddingTop: 2 }}>
-              {PC_VIEWS.map((viewKey) => (
-                <span
-                  key={viewKey}
-                  style={{
-                    width: pcKeyboardView === viewKey ? 20 : 8,
-                    height: 4,
-                    borderRadius: 999,
-                    background: pcKeyboardView === viewKey ? 'var(--zterm-panel-text)' : 'var(--zterm-panel-muted)',
-                    transition: 'width 160ms ease',
-                  }}
-                />
-              ))}
-            </div>
-          </div>
+          <RemoteWindowPcKeyboard
+            panelRef={pcKeyboardPanelRef}
+            view={pcKeyboardView}
+            onViewChange={setPcKeyboardView}
+            isMacHost={isMacHost}
+            comboMode={pcComboMode}
+            onToggleComboMode={() => setPcComboMode((v) => !v)}
+            mods={pcMods}
+            onToggleMod={(mod) => setPcMods((prev) => ({ ...prev, [mod]: !prev[mod] }))}
+            onDispatchKey={safeDispatchPcKey}
+            onSwitchToTextInput={() => applyPcKeyboardTransition('switch-to-text-input')}
+            onClose={() => applyPcKeyboardTransition('close-pc-keyboard')}
+            swipeRef={pcSwipeRef}
+            swipeConsumedAtRef={pcSwipeConsumedAtRef}
+          />
         );
       })() : null}
     </>

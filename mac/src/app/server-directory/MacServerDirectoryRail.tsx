@@ -236,7 +236,7 @@ export function MacServerDirectoryRail({
                           padding: '0 2px',
                         }}
                       >
-                        {server.pinned ? '★' : '☆'}
+                        <MinimalIcon name={server.pinned ? 'star-filled' : 'star'} size={13} />
                       </button>
                     ) : null}
                     {onRenameServer ? (

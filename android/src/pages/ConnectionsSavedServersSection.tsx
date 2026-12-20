@@ -1,5 +1,5 @@
 import type { RemoteStreamHistoryEntry } from '@zterm/shared';
-import { AmbientButton, AmbientInput } from '../components/ambient';
+import { AmbientButton, AmbientInput, MinimalIcon } from '../components/ambient';
 import { hasRelayRtcCandidate } from '../lib/home-connection-projection';
 import { mobileTheme } from '../lib/mobile-ui';
 import type { Host, TraversalRelayDeviceSnapshot } from '../lib/types';
@@ -446,7 +446,7 @@ export function ConnectionsSavedServersSection({
                       style={{ ...homeAction, padding: 0, borderRadius: '10px', fontSize: '16px' }}
                       title={isPinned ? '取消常用' : '设为常用'}
                     >
-                      {isPinned ? '★' : '☆'}
+                      <MinimalIcon name={isPinned ? 'star-filled' : 'star'} size={15} />
                     </AmbientButton>
                     <AmbientButton
                       type="button"

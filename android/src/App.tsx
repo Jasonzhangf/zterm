@@ -9,6 +9,7 @@ import {
   APP_DEEP_LINK_SESSION_ROUTE_TABLE,
 } from './live-tui-runtime-chips';
 import { rememberPlayingStream } from './pages/connections-page-helpers';
+import { MinimalIcon } from './components/ambient';
 import { createFileHubTransportPort, FileHubDrawer } from './pages/FileHubDrawer';
 import {
   isAndroidShareIntentSupported,
@@ -1840,7 +1841,7 @@ export function AppContent({
                   {item.previewUrl ? (
                     <img src={item.previewUrl} alt={item.label} style={{ width: 28, height: 28, borderRadius: 6, objectFit: 'cover' }} />
                   ) : (
-                    <span>{item.kind === 'text' ? '📝' : '📄'}</span>
+                    <MinimalIcon name={item.kind === 'text' ? 'file-text' : 'file'} size={15} style={{ flexShrink: 0, color: 'var(--zterm-panel-muted)' }} />
                   )}
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
                 </div>

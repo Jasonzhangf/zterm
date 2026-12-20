@@ -36,12 +36,12 @@
     border-color: currentColor !important;
   }
 }
-html[data-control-depth="raised"] :is(.stream-action, .stream-entry, .stream-keyboard button, .zshell-root button):enabled {
+html[data-control-depth="raised"] :is(.stream-action, .stream-entry, .zshell-root button):enabled {
   text-shadow: var(--zterm-skeu-text-shadow);
   box-shadow: inset 1px 1px 0 var(--zterm-skeu-edge-light),
     inset -1px -1px 0 var(--zterm-skeu-edge-dark), 0 3px 8px var(--zterm-skeu-shadow-soft);
 }
-html[data-control-depth="raised"] :is(.stream-action, .stream-entry, .stream-keyboard button, .zshell-root button):enabled:is(:active, [aria-pressed="true"], [data-active="true"], [data-amb-pressed="true"]) {
+html[data-control-depth="raised"] :is(.stream-action, .stream-entry, .zshell-root button):enabled:is(:active, [aria-pressed="true"], [data-active="true"], [data-amb-pressed="true"]) {
   box-shadow: var(--zterm-skeu-inset-shadow);
 }
 html[data-control-depth="raised"] .stream-toolbar [aria-haspopup][aria-expanded="true"] {
@@ -229,13 +229,20 @@ label:focus {
   color: var(--zterm-panel-muted);
   opacity: 1;
 }
-.stream-action,
-.stream-keyboard button {
+.stream-action {
   background: var(--zterm-panel-surface);
   color: var(--zterm-panel-text);
   border: 1px solid var(--zterm-panel-border);
   font: inherit;
   cursor: pointer;
+}
+.stream-keyboard button {
+  background: color-mix(in srgb, var(--zterm-panel-text) 9%, transparent);
+  color: var(--zterm-panel-text);
+  border: none;
+  font: inherit;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
 }
 .stream-action {
   flex: none;
@@ -255,14 +262,21 @@ label:focus {
 }
 .stream-send { margin-inline-start: auto; padding-inline: 14px; }
 @media (hover:hover) {
-  :is(.stream-action,.stream-keyboard button):enabled:hover {
+  .stream-action:enabled:hover {
     border-color: var(--zterm-panel-muted);
   }
+  .stream-keyboard button:enabled:hover {
+    background: color-mix(in srgb, var(--zterm-panel-text) 16%, transparent);
+  }
 }
-:is(.stream-action,.stream-keyboard button):is([aria-pressed="true"],:active,.stream-send) {
+.stream-action:is([aria-pressed="true"],:active,.stream-send) {
   background: var(--zterm-panel-active);
   color: var(--zterm-panel-active-text);
   border-color: currentColor;
+}
+.stream-keyboard button:is([aria-pressed="true"],:active) {
+  background: var(--zterm-panel-active);
+  color: var(--zterm-panel-active-text);
 }
 :is(.stream-action,.stream-keyboard button):disabled {
   background: var(--zterm-panel-bg);

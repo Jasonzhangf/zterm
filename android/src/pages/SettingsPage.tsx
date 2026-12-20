@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { OtaButtonView } from '@zterm/shared';
+import { MinimalIcon } from '../components/ambient';
 import {
   getDefaultBridgeServer,
   removeBridgeServer,
@@ -126,11 +127,7 @@ interface SettingsPageProps {
 }
 
 function ToggleGlyph({ checked }: { checked: boolean }) {
-  return (
-    <svg aria-hidden="true" fill="none" height="20" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="20">
-      {checked ? <path d="m5 12.5 4.5 4.5L19 7.5" /> : <circle cx="12" cy="12" r="8" />}
-    </svg>
-  );
+  return <MinimalIcon name={checked ? 'check' : 'circle'} size={18} />;
 }
 
 type SettingsCategoryId = 'all' | 'connection' | 'terminal' | 'input' | 'remote-window' | 'system';
@@ -375,9 +372,7 @@ function SettingsGroup({
             </span>
           ) : null}
         </span>
-        <svg aria-hidden="true" className="zterm-settings-chevron" fill="none" height="20" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="20">
-          <path d="m9 6 6 6-6 6" />
-        </svg>
+        <MinimalIcon name="chevron-right" size={18} className="zterm-settings-chevron" />
       </summary>
       <div data-settings-group-content style={{ ...settingsCardGrid, padding: 'clamp(6px, 1.5cqi, 12px)' }}>{children}</div>
     </details>

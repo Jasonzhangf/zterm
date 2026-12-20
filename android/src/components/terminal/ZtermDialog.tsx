@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { AmbientButton } from '../ambient';
+import { AmbientButton, MinimalIcon } from '../ambient';
 
 export type ZtermDialogTone = 'info' | 'success' | 'warning' | 'error';
 
@@ -41,41 +41,8 @@ const toneBorder: Record<ZtermDialogTone, string> = {
 };
 
 function ToneGlyph({ tone }: { tone: ZtermDialogTone }) {
-  const paths: Record<ZtermDialogTone, ReactNode> = {
-    info: (
-      <>
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 11v6" />
-        <path d="M12 7.5h.01" />
-      </>
-    ),
-    success: (
-      <>
-        <circle cx="12" cy="12" r="9" />
-        <path d="m8 12.5 2.5 2.5L16 9.5" />
-      </>
-    ),
-    warning: (
-      <>
-        <path d="m10.28 3.86-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.72-3.14l-8-14a2 2 0 0 0-3.44 0Z" />
-        <path d="M12 9v4" />
-        <path d="M12 17h.01" />
-      </>
-    ),
-    error: (
-      <>
-        <circle cx="12" cy="12" r="9" />
-        <path d="m15 9-6 6" />
-        <path d="m9 9 6 6" />
-      </>
-    ),
-  };
-
-  return (
-    <svg aria-hidden="true" fill="none" height="20" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="20">
-      {paths[tone]}
-    </svg>
-  );
+  const iconName = tone === 'info' ? 'info' : tone === 'success' ? 'check' : tone === 'warning' ? 'warning' : 'danger';
+  return <MinimalIcon name={iconName} size={20} />;
 }
 
 export function ZtermDialog({

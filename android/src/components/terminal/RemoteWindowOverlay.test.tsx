@@ -398,7 +398,7 @@ describe('RemoteWindowOverlay', () => {
         fireEvent.change(screen.getByTestId('remote-window-standalone-input'), { target: { value: 'zterm synthetic 482' } });
         fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
       } else {
-        openCornerForTest('工具');
+        fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
         fireEvent.click(screen.getByRole('button', { name: '电脑键盘' }));
         fireEvent.click(screen.getByRole('button', { name: /^Q$/ }));
       }

@@ -257,7 +257,7 @@ export function RemoteWindowSideGutterRails({
             aria-label="中转站"
             onClick={() => openFileHubSignalChannel.publish(undefined)}
           >
-            <RemoteWindowIcon name="folder" size={16} />
+            <RemoteWindowIcon name="file-hub" size={16} />
             <span>中转站</span>
           </button>
           {inputSupported ? (
@@ -288,7 +288,7 @@ export function RemoteWindowSideGutterRails({
             aria-label="工具"
             onClick={() => onToggleCorner('tools')}
           >
-            <RemoteWindowIcon name="more" size={16} />
+            <RemoteWindowIcon name="sliders" size={16} />
             <span>工具</span>
           </button>
           <button
@@ -324,7 +324,7 @@ export function RemoteWindowSideGutterRails({
               onRequestKeyboard('composer');
             }}
           >
-            <RemoteWindowIcon name="keyboard" size={16} />
+            <RemoteWindowIcon name="input-compose" size={16} />
             <span>输入</span>
           </button>
           {onQuickKey ? (
@@ -335,7 +335,7 @@ export function RemoteWindowSideGutterRails({
                 aria-label="回车"
                 onClick={() => onQuickKey(keyTapEvents('Enter'))}
               >
-                ↵
+                <RemoteWindowIcon name="kbd-enter" size={14} />
               </button>
               <button
                 type="button"
@@ -351,7 +351,7 @@ export function RemoteWindowSideGutterRails({
                 aria-label="Tab"
                 onClick={() => onQuickKey(keyTapEvents('Tab'))}
               >
-                ⇥
+                <RemoteWindowIcon name="kbd-tab" size={14} />
               </button>
               <button
                 type="button"
@@ -359,7 +359,7 @@ export function RemoteWindowSideGutterRails({
                 aria-label="退格"
                 onClick={() => onQuickKey(keyTapEvents('Backspace'))}
               >
-                ⌫
+                <RemoteWindowIcon name="kbd-backspace" size={14} />
               </button>
             </div>
           ) : null}
