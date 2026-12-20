@@ -16,6 +16,8 @@ import {
   remoteWindowDirectDropChannel,
 } from '../../lib/harmony-drop-bridge';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
+import type { RemoteWindowBitrateTier } from '../../lib/remote-window-video-quality';
+import type { RemoteWindowVideoRouteMode } from './remote-window-network-route-policy';
 import type { SharedDragHandlers } from './draggable-bubble-shared';
 import { useStreamCornerDrag } from './useStreamCornerDrag';
 import type { RemoteWindowCorner } from './remote-window-overlay-constants';
@@ -169,6 +171,10 @@ export interface RemoteWindowBottomDocksProps {
       pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string; pasteShortcut: RemoteWindowPasteShortcut };
     },
   ) => Promise<void> | void;
+  bitrateTier?: RemoteWindowBitrateTier;
+  onBitrateTierChange?: (next: RemoteWindowBitrateTier) => void;
+  videoRouteMode?: RemoteWindowVideoRouteMode;
+  onVideoRouteModeChange?: (next: RemoteWindowVideoRouteMode) => void;
   onFileAttach?: (
     sessionId: string,
     file: File,
@@ -239,6 +245,10 @@ export function RemoteWindowBottomDocks({
   onImagePaste,
   onFileAttach,
   renderStreamQuickBar,
+  bitrateTier,
+  onBitrateTierChange,
+  videoRouteMode,
+  onVideoRouteModeChange,
 }: RemoteWindowBottomDocksProps) {
   const [localInputExpanded, setLocalInputExpanded] = useState(false);
   const [transferHubOpen, setTransferHubOpen] = useState(false);
@@ -1177,6 +1187,93 @@ export function RemoteWindowBottomDocks({
         <RemoteWindowIcon name="more" size={16} />
         <span>工具</span>
       </button> : null}
+      {!suppressCornerTriggers && !imeOpen && !landscapeFloating && openCorner == null && !showInputCard && (onBitrateTierChange || onVideoRouteModeChange) ? (
+        <div
+          data-testid="remote-window-bottom-quick-modes"
+          data-no-drag="true"
+          style={{
+            position: 'absolute',
+            zIndex: 112,
+            left: '50%',
+            bottom: layout.shortcutPillBottom,
+            transform: 'translateX(-50%)',
+            height: 48,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '0 6px',
+            borderRadius: 12,
+            border: '1px solid var(--zterm-panel-border)',
+            background: 'var(--zterm-panel-surface)',
+            maxWidth: 'calc(100vw - 188px)',
+            overflowX: 'auto',
+          }}
+        >
+          {onBitrateTierChange ? (
+            <>
+              <button
+                type="button"
+                data-testid="remote-window-quick-quality-smooth"
+                aria-pressed={bitrateTier === 'smooth'}
+                onClick={() => onBitrateTierChange('smooth')}
+                style={{
+                  minHeight: 34,
+                  padding: '0 10px',
+                  borderRadius: 8,
+                  fontSize: 12,
+                  fontWeight: 650,
+                  whiteSpace: 'nowrap',
+                  border: bitrateTier === 'smooth' ? '1px solid transparent' : '1px solid var(--zterm-panel-border)',
+                  background: bitrateTier === 'smooth' ? 'var(--zterm-settings-accent)' : 'transparent',
+                  color: bitrateTier === 'smooth' ? 'var(--zterm-settings-accent-text)' : 'var(--zterm-panel-text)',
+                }}
+              >
+                省流
+              </button>
+              <button
+                type="button"
+                data-testid="remote-window-quick-quality-ultra"
+                aria-pressed={bitrateTier === 'ultra-good'}
+                onClick={() => onBitrateTierChange('ultra-good')}
+                style={{
+                  minHeight: 34,
+                  padding: '0 10px',
+                  borderRadius: 8,
+                  fontSize: 12,
+                  fontWeight: 650,
+                  whiteSpace: 'nowrap',
+                  border: bitrateTier === 'ultra-good' ? '1px solid transparent' : '1px solid var(--zterm-panel-border)',
+                  background: bitrateTier === 'ultra-good' ? 'var(--zterm-settings-accent)' : 'transparent',
+                  color: bitrateTier === 'ultra-good' ? 'var(--zterm-settings-accent-text)' : 'var(--zterm-panel-text)',
+                }}
+              >
+                原画
+              </button>
+            </>
+          ) : null}
+          {onVideoRouteModeChange ? (
+            <button
+              type="button"
+              data-testid="remote-window-quick-route-toggle"
+              aria-pressed={videoRouteMode === 'relay'}
+              onClick={() => onVideoRouteModeChange(videoRouteMode === 'relay' ? 'auto' : 'relay')}
+              style={{
+                minHeight: 34,
+                padding: '0 10px',
+                borderRadius: 8,
+                fontSize: 12,
+                fontWeight: 650,
+                whiteSpace: 'nowrap',
+                border: videoRouteMode === 'relay' ? '1px solid transparent' : '1px solid var(--zterm-panel-border)',
+                background: videoRouteMode === 'relay' ? 'var(--zterm-settings-accent)' : 'transparent',
+                color: videoRouteMode === 'relay' ? 'var(--zterm-settings-accent-text)' : 'var(--zterm-panel-text)',
+              }}
+            >
+              {videoRouteMode === 'relay' ? '中继' : '自动'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {!suppressCornerTriggers && !showInputCard ? <button
         type="button"
         data-no-drag="true"
