@@ -518,6 +518,8 @@
         "src/LiveTuiRuntimeAdapter.tsx",
         "src/LiveStreamRuntimeAdapter.tsx",
         "src/pages/",
+        "src/components/hub/",
+        "src/lib/clipboard-hub-sync-client.ts",
         "src/live-tui-runtime-chips.ts"
       ]
     },
