@@ -47,14 +47,14 @@ pub struct VtRateControlColdPolicy {
 
 pub const DEFAULT_VT_RATE_CONTROL_COLD_POLICY: VtRateControlColdPolicy = VtRateControlColdPolicy {
     rules: VT_RATE_CONTROL_RULES,
-    window_divisor_lan: 1, // 1.0s window enforced by Apple Silicon VideoToolbox
-    window_divisor_wan: 1, // 1.0s window enforced by Apple Silicon VideoToolbox
-    min_floor_lan_standard: 250_000,
-    min_floor_lan_atlas: 380_000,
-    min_floor_wan_standard: 120_000,
-    min_floor_wan_atlas: 180_000,
+    window_divisor_lan: 4, // 0.25s averaging window for LAN crispness
+    window_divisor_wan: 4, // 0.25s anti-spike window preventing 1.0s reservoir dumps on WAN/Relay
+    min_floor_lan_standard: 64_000,
+    min_floor_lan_atlas: 96_000,
+    min_floor_wan_standard: 32_000,
+    min_floor_wan_atlas: 44_000,
     atlas_multiplier_pct: 120,
-    atlas_cap_bytes: 4_500_000,
+    atlas_cap_bytes: 1_200_000,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -876,7 +876,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(lan_mid.max_qp, 34);
-        assert_eq!(lan_mid.burst_bytes, 1_750_000);
+        assert_eq!(lan_mid.burst_bytes, 437_500);
 
         let wan_mid = vt_rate_control_chips()
             .run(
@@ -904,7 +904,49 @@ mod tests {
             )
             .unwrap();
         assert_eq!(atlas_game.max_qp, 28);
-        assert_eq!(atlas_game.burst_bytes, 4_500_000);
+        assert_eq!(atlas_game.burst_bytes, 1_200_000);
+
+        let wan_4m = vt_rate_control_chips()
+            .run(
+                &DEFAULT_VT_RATE_CONTROL_COLD_POLICY,
+                VtRateControlHotInput {
+                    bitrate_bps: 4_000_000,
+                    is_atlas: false,
+                    game_mode: false,
+                    is_lan_direct: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(wan_4m.max_qp, 51);
+        assert!(wan_4m.burst_bytes <= 140_000);
+
+        let wan_1200k = vt_rate_control_chips()
+            .run(
+                &DEFAULT_VT_RATE_CONTROL_COLD_POLICY,
+                VtRateControlHotInput {
+                    bitrate_bps: 1_200_000,
+                    is_atlas: false,
+                    game_mode: false,
+                    is_lan_direct: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(wan_1200k.max_qp, 51);
+        assert!(wan_1200k.burst_bytes <= 45_000);
+
+        let relay_atlas_500k = vt_rate_control_chips()
+            .run(
+                &DEFAULT_VT_RATE_CONTROL_COLD_POLICY,
+                VtRateControlHotInput {
+                    bitrate_bps: 500_000,
+                    is_atlas: true,
+                    game_mode: false,
+                    is_lan_direct: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(relay_atlas_500k.max_qp, 51);
+        assert!(relay_atlas_500k.burst_bytes <= 48_000);
 
         let wan_floor = vt_rate_control_chips()
             .run(
@@ -918,11 +960,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(wan_floor.max_qp, 51);
-        assert_eq!(wan_floor.burst_bytes, 180_000);
+        assert_eq!(wan_floor.burst_bytes, 44_000);
 
         // Cold override: tighten atlas floor and cap
         let custom = VtRateControlColdPolicy {
-            min_floor_wan_atlas: 200_000,
+            min_floor_wan_atlas: 52_000,
             atlas_cap_bytes: 400_000,
             ..DEFAULT_VT_RATE_CONTROL_COLD_POLICY
         };
@@ -939,7 +981,7 @@ mod tests {
                 )
                 .unwrap()
                 .burst_bytes,
-            200_000
+            52_000
         );
         assert_eq!(
             vt_rate_control_chips()

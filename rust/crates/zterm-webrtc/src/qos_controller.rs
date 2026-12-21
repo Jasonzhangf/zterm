@@ -1009,7 +1009,7 @@ mod qos_tests {
             &prefixes,
             false,
         );
-        assert_eq!(ts.1, 800);
+        assert_eq!(ts.1, 0);
         assert!(ts.0.contains(" 1850000000 100.86.84.63 "));
 
         let ts_wan = prioritize_and_classify_ice_candidate(
@@ -1017,7 +1017,7 @@ mod qos_tests {
             &HashSet::new(),
             false,
         );
-        assert_eq!(ts_wan.1, 800);
+        assert_eq!(ts_wan.1, 0);
         assert!(ts_wan.0.contains(" 1850000000 100.86.84.63 "));
 
         let relay = prioritize_and_classify_ice_candidate(
@@ -1025,8 +1025,8 @@ mod qos_tests {
             &prefixes,
             false,
         );
-        assert_eq!(relay.1, 1400);
-        assert!(srflx.1 < ts.1 && ts.1 + 500 < relay.1);
+        assert_eq!(relay.1, 900);
+        assert!(srflx.1 == 0 && ts.1 == 0 && relay.1 == 900);
 
         assert!(is_lan_direct_pair_str("(local) udp host 192.168.99.120:62129 <-> (remote) udp host 192.168.99.214:53624"));
         assert!(!is_lan_direct_pair_str("(local) udp host 100.75.122.121:62127 <-> (remote) udp host 100.86.84.63:52272"));
@@ -1054,12 +1054,13 @@ mod qos_tests {
         assert_eq!(relay_policy.floor_bps, RELAY_PACER_FLOOR_BPS);
         assert_eq!(relay_policy.cap_bps, RELAY_PACER_MAX_BPS);
 
-        // Dynamic anti-burst pacing: WAN floor 2 Mbps (1.50x, uncapped up to 200 Mbps),
-        // Relay floor 1.5 Mbps (1.35x, uncapped up to 200 Mbps).
-        assert_eq!(compute_stream_pacer_bps(1_200_000, false, false), 2_000_000);
+        // Dynamic anti-burst pacing: WAN floor 1 Mbps (1.50x, uncapped up to 200 Mbps),
+        // Relay floor 650 kbps (1.35x, uncapped up to 200 Mbps).
+        assert_eq!(compute_stream_pacer_bps(1_200_000, false, false), 1_800_000);
         assert_eq!(compute_stream_pacer_bps(4_000_000, false, false), 6_000_000);
         assert_eq!(compute_stream_pacer_bps(1_200_000, true, false), 1_620_000);
-        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 1_500_000);
+        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 675_000);
+        assert_eq!(compute_stream_pacer_bps(300_000, true, false), 650_000);
         assert_eq!(compute_stream_pacer_bps(3_000_000, true, false), 4_050_000);
         assert!(compute_stream_pacer_bps(20_000_000, false, true) >= 36_000_000);
     }

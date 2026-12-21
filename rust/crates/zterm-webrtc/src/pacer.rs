@@ -23,17 +23,30 @@ type InterceptorResult<T> = std::result::Result<T, InterceptorError>;
 /// and large Retina IDR keyframes drain smoothly without bursting UDP/TURN queues.
 /// Same-LAN direct streams bypass pacing sleep completely for zero-queue LAN delivery.
 pub(crate) const PACER_MAX_BURST_BYTES: f64 = 16_000.0;
-pub(crate) const WAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 24_000.0;
+pub(crate) const WAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 32_000.0;
 pub(crate) const LAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 96_000.0;
 const DEFAULT_PACER_MAX_MBPS: f64 = 200.0;
 pub(crate) const RELAY_PACER_MAX_BPS: u64 = 200_000_000;
 pub(crate) const WAN_DIRECT_PACER_MAX_BPS: u64 = 200_000_000;
-pub(crate) const RELAY_PACER_FLOOR_BPS: u64 = 1_500_000;
-pub(crate) const WAN_DIRECT_PACER_FLOOR_BPS: u64 = 2_000_000;
+pub(crate) const RELAY_PACER_FLOOR_BPS: u64 = 650_000;
+pub(crate) const WAN_DIRECT_PACER_FLOOR_BPS: u64 = 1_000_000;
 pub(crate) const LAN_DIRECT_PACER_FLOOR_BPS: u64 = 16_000_000;
 const RELAY_PACER_MAX_SLEEP_MS: u64 = 10;
 const WAN_DIRECT_PACER_MAX_SLEEP_MS: u64 = 8;
 const LAN_DIRECT_PACER_MAX_SLEEP_MS: u64 = 3;
+const MIN_PACER_SLEEP_MS: u64 = 3;
+
+fn compute_pacer_sleep(tokens_bytes: f64, rate_bytes_per_sec: f64, max_sleep_ms: u64) -> Duration {
+    if tokens_bytes >= 0.0 || rate_bytes_per_sec <= 0.0 {
+        return Duration::ZERO;
+    }
+    let deficit_dur = Duration::from_secs_f64((-tokens_bytes) / rate_bytes_per_sec);
+    if deficit_dur < Duration::from_millis(MIN_PACER_SLEEP_MS) {
+        Duration::ZERO
+    } else {
+        deficit_dur.min(Duration::from_millis(max_sleep_ms))
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PacerPolicy {
@@ -332,12 +345,7 @@ impl RTPWriter for PacedRtpWriter {
             bucket.tokens_bytes =
                 (bucket.tokens_bytes + elapsed * rate).min(policy.burst_bytes);
             bucket.tokens_bytes = (bucket.tokens_bytes - pkt_bytes).max(-policy.burst_bytes);
-            if bucket.tokens_bytes < 0.0 {
-                let deficit_sec = (-bucket.tokens_bytes) / rate;
-                Duration::from_secs_f64(deficit_sec).min(Duration::from_millis(policy.max_sleep_ms))
-            } else {
-                Duration::ZERO
-            }
+            compute_pacer_sleep(bucket.tokens_bytes, rate, policy.max_sleep_ms)
         };
         if !wait.is_zero() {
             tokio::time::sleep(wait).await;
@@ -393,10 +401,23 @@ mod tests {
 
     #[test]
     fn pacer_tracks_low_floors_and_scales_past_old_static_caps() {
-        assert_eq!(compute_stream_pacer_bps(500_000, false, false), 2_000_000);
-        assert_eq!(compute_stream_pacer_bps(300_000, false, false), 2_000_000);
-        assert_eq!(compute_stream_pacer_bps(400_000, true, false), 1_500_000);
+        assert_eq!(compute_stream_pacer_bps(500_000, false, false), 1_000_000);
+        assert_eq!(compute_stream_pacer_bps(300_000, false, false), 1_000_000);
+        assert_eq!(compute_stream_pacer_bps(400_000, true, false), 650_000);
+        assert_eq!(compute_stream_pacer_bps(500_000, true, false), 675_000);
         assert_eq!(compute_stream_pacer_bps(60_000_000, false, false), 90_000_000);
         assert_eq!(compute_stream_pacer_bps(60_000_000, true, false), 81_000_000);
+    }
+
+    #[test]
+    fn pacer_quantum_skips_sub_3ms_sleeps_and_caps_bursts() {
+        let rate = 500_000.0; // 4 Mbps in bytes/sec
+        assert_eq!(compute_pacer_sleep(100.0, rate, 8), Duration::ZERO);
+        // 1,000 byte deficit at 500 KB/s = 2ms (< 3ms quantum) -> no sleep
+        assert_eq!(compute_pacer_sleep(-1_000.0, rate, 8), Duration::ZERO);
+        // 2,000 byte deficit at 500 KB/s = 4ms -> sleeps 4ms
+        assert_eq!(compute_pacer_sleep(-2_000.0, rate, 8), Duration::from_millis(4));
+        // 10,000 byte deficit at 500 KB/s = 20ms -> capped to max_sleep_ms (8ms)
+        assert_eq!(compute_pacer_sleep(-10_000.0, rate, 8), Duration::from_millis(8));
     }
 }

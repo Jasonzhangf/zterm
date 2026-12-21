@@ -184,7 +184,7 @@ pub(crate) const ICE_CANDIDATE_SCHEDULE_RULES: &[IceCandidateScheduleRule] = &[
         relay_only: None,
         has_local_lan: None,
         override_priority: Some(TAILSCALE_HOST_PRIORITY),
-        delay_ms: 800,
+        delay_ms: 0,
     },
     IceCandidateScheduleRule {
         kind: IceCandidateKind::Relay,
@@ -198,7 +198,7 @@ pub(crate) const ICE_CANDIDATE_SCHEDULE_RULES: &[IceCandidateScheduleRule] = &[
         relay_only: Some(false),
         has_local_lan: None,
         override_priority: None,
-        delay_ms: 1400,
+        delay_ms: 900,
     },
     IceCandidateScheduleRule {
         kind: IceCandidateKind::Other,
@@ -320,8 +320,8 @@ pub(crate) fn summarize_ice_candidate_for_log(candidate: &str) -> (String, Strin
 /// 1. Same-/24 private LAN `typ host` (`2_130_706_431`, 0ms)
 /// 2. Other RFC1918 private LAN `typ host` (`2_050_000_000`, 50ms when host has local LAN)
 /// 3. Direct public UDP `srflx` / `prflx` (`1_960_000_000`, 0ms immediate)
-/// 4. Tailscale CGNAT `100.64.0.0/10` `typ host` (`1_850_000_000`, 800ms delay so public P2P wins over DERP)
-/// 5. `relay` (1400ms unless `relay_only`, giving direct P2P & Tailscale a head start)
+/// 4. Tailscale CGNAT `100.64.0.0/10` `typ host` (`1_850_000_000`, 0ms immediate; outranked by public P2P)
+/// 5. `relay` (900ms unless `relay_only`, giving direct P2P & Tailscale a head start)
 pub(crate) fn prioritize_and_classify_ice_candidate(
     candidate: &str,
     local_lan_prefixes: &HashSet<[u8; 3]>,
@@ -429,11 +429,11 @@ mod tests {
     const TS_CANDIDATE: &str = "candidate:1 1 udp 2122260223 100.86.84.63 52272 typ host generation 0";
 
     #[test]
-    fn public_p2p_is_released_immediately_and_outranks_delayed_tailscale_host() {
+    fn public_p2p_and_tailscale_host_are_released_immediately_with_public_p2p_priority() {
         let lan: HashSet<[u8; 3]> = [[192, 168, 99]].into_iter().collect();
         let (ts, ts_delay) = prioritize_and_classify_ice_candidate(TS_CANDIDATE, &lan, false);
         assert!(ts.contains(" 1850000000 100.86.84.63 "));
-        assert_eq!(ts_delay, 800);
+        assert_eq!(ts_delay, 0);
         let (srflx, srflx_delay) = prioritize_and_classify_ice_candidate(
             "candidate:4 1 udp 1686052607 120.229.5.224 54321 typ srflx raddr 192.168.99.14 rport 50000",
             &lan,
@@ -482,7 +482,7 @@ mod tests {
     #[test]
     fn ice_typ_row_override_changes_relay_stagger() {
         let relay = "candidate:3 1 udp 16777215 159.75.134.56 3478 typ relay raddr 0.0.0.0 rport 0";
-        assert_eq!(prioritize_and_classify_ice_candidate(relay, &HashSet::new(), false).1, 1400);
+        assert_eq!(prioritize_and_classify_ice_candidate(relay, &HashSet::new(), false).1, 900);
         static RELAY_AS_OTHER: &[IceTypRule] = &[IceTypRule { typ: "host", class: IceTypClass::Host }];
         let cold = IceScheduleColdPolicy { typ_rules: RELAY_AS_OTHER, ..DEFAULT_ICE_SCHEDULE_COLD_POLICY };
         assert_eq!(prioritize_ice_candidate_with_policy(&cold, relay, &HashSet::new(), false).1, 0);
