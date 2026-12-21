@@ -720,16 +720,19 @@ pub fn is_desktop_or_display_target_id(target_id: &str) -> bool {
 }
 // @table:decisions object=ClipboardPasteTargetPolicy module=media_chips
 pub const CLIPBOARD_PASTE_TARGET_TABLE: &[ClipboardPasteTargetRule] = &[
-    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(true), has_active_window: None, has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
+    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(true), has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
+    ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(true), has_active_window: Some(false), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
     ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(false), has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
     ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(false), has_active_window: Some(false), has_parsed_window: Some(true), action: PasteRouteAction::UseParsedWindowVerified },
     ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(true), target_is_desktop: None, desktop_eligible: Some(false), has_active_window: Some(false), has_parsed_window: Some(false), action: PasteRouteAction::RejectTargetNotInStream },
     ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
     ClipboardPasteTargetRule { has_stream_id: true, stream_found: true, has_target_id: Some(false), target_is_desktop: None, desktop_eligible: None, has_active_window: Some(false), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
-    ClipboardPasteTargetRule { has_stream_id: true, stream_found: false, has_target_id: None, target_is_desktop: None, desktop_eligible: Some(true), has_active_window: None, has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
+    ClipboardPasteTargetRule { has_stream_id: true, stream_found: false, has_target_id: None, target_is_desktop: None, desktop_eligible: Some(true), has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
+    ClipboardPasteTargetRule { has_stream_id: true, stream_found: false, has_target_id: None, target_is_desktop: None, desktop_eligible: Some(true), has_active_window: Some(false), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
     ClipboardPasteTargetRule { has_stream_id: true, stream_found: false, has_target_id: None, target_is_desktop: None, desktop_eligible: Some(false), has_active_window: None, has_parsed_window: Some(true), action: PasteRouteAction::UseParsedWindowVerified },
     ClipboardPasteTargetRule { has_stream_id: true, stream_found: false, has_target_id: None, target_is_desktop: None, desktop_eligible: Some(false), has_active_window: None, has_parsed_window: Some(false), action: PasteRouteAction::RejectStreamNotActive },
-    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(true), desktop_eligible: Some(true), has_active_window: None, has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
+    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(true), desktop_eligible: Some(true), has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
+    ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(true), desktop_eligible: Some(true), has_active_window: Some(false), has_parsed_window: None, action: PasteRouteAction::DesktopOrFocus },
     ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(true), desktop_eligible: Some(false), has_active_window: None, has_parsed_window: None, action: PasteRouteAction::RejectDesktopTargetNotActive },
     ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(false), desktop_eligible: None, has_active_window: Some(true), has_parsed_window: None, action: PasteRouteAction::UseActiveWindow },
     ClipboardPasteTargetRule { has_stream_id: false, stream_found: false, has_target_id: Some(true), target_is_desktop: Some(false), desktop_eligible: None, has_active_window: Some(false), has_parsed_window: Some(true), action: PasteRouteAction::UseParsedWindowVerified },
@@ -2107,6 +2110,57 @@ mod tests {
                 )
                 .unwrap(),
             PasteRouteOutcome::DesktopOrCurrentFocus
+        );
+        assert_eq!(
+            clipboard_paste_target_chips()
+                .run(
+                    &DEFAULT_CLIPBOARD_PASTE_COLD_POLICY,
+                    ClipboardPasteHotInput {
+                        active_candidate: (57776, 1836840),
+                        parsed_candidate: (0, 0),
+                        has_stream_id: true,
+                        stream_found: true,
+                        has_target_id: true,
+                        target_is_desktop: true,
+                        desktop_eligible: true,
+                    },
+                )
+                .unwrap(),
+            PasteRouteOutcome::AppWindow { pid: 57776, window_id: 1836840, verify_os_window: false }
+        );
+        assert_eq!(
+            clipboard_paste_target_chips()
+                .run(
+                    &DEFAULT_CLIPBOARD_PASTE_COLD_POLICY,
+                    ClipboardPasteHotInput {
+                        active_candidate: (57776, 1836840),
+                        parsed_candidate: (0, 0),
+                        has_stream_id: true,
+                        stream_found: false,
+                        has_target_id: true,
+                        target_is_desktop: true,
+                        desktop_eligible: true,
+                    },
+                )
+                .unwrap(),
+            PasteRouteOutcome::AppWindow { pid: 57776, window_id: 1836840, verify_os_window: false }
+        );
+        assert_eq!(
+            clipboard_paste_target_chips()
+                .run(
+                    &DEFAULT_CLIPBOARD_PASTE_COLD_POLICY,
+                    ClipboardPasteHotInput {
+                        active_candidate: (57776, 1836840),
+                        parsed_candidate: (0, 0),
+                        has_stream_id: false,
+                        stream_found: false,
+                        has_target_id: true,
+                        target_is_desktop: true,
+                        desktop_eligible: true,
+                    },
+                )
+                .unwrap(),
+            PasteRouteOutcome::AppWindow { pid: 57776, window_id: 1836840, verify_os_window: false }
         );
         assert_eq!(
             clipboard_paste_target_chips()

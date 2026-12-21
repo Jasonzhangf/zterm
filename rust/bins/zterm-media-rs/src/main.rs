@@ -1947,75 +1947,111 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 let rt_handle = tokio::runtime::Handle::current();
                 tokio::task::spawn_blocking(move || {
                     zterm_capture_vt::wake_display_for_remote_activity();
-                    let mut paste_lease_gen: Option<u64> = None;
-                    if let ResolvedMediaPasteTarget::AppWindow { pid, window_id, verify_os_window } = resolved_target {
-                        if verify_os_window && zterm_input::get_window_bounds(window_id).is_none() {
-                            emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some(format!("remote-window target window {window_id} is no longer open")));
-                            return;
-                        }
-                        if pid > 0
-                            && crate::ontology::decide_host_os_focus(
-                                crate::ontology::HostOsFocusTrigger::UserExplicitPaste,
-                            ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
-                        {
-                            let (lg, refocused) = input_dispatch::acquire_transient_app_focus_blocking(pid, window_id, true, true);
-                            paste_lease_gen = lg;
-                            let clicked_input_box = zterm_input::focus_remembered_input_box(pid, window_id);
-                            tracing::info!(
-                                request_id = ?request_id,
-                                pid,
-                                window_id,
-                                refocused,
-                                clicked_input_box,
-                                has_image = image_b64.is_some(),
-                                has_text = text.is_some(),
-                                "remote-clipboard-paste focus check"
-                            );
-                            if refocused || clicked_input_box || lg.is_some() {
-                                std::thread::sleep(std::time::Duration::from_millis(80));
-                            }
-                        }
-                    }
-                    if let Some(b64) = image_b64 {
-                        let sig = zterm_clipboard::image_signature(&b64);
-                        match zterm_clipboard::write_png_base64(&b64) {
+                    let has_image = image_b64.is_some();
+                    let has_text = text.is_some();
+                    if let Some(ref b64) = image_b64 {
+                        let sig = zterm_clipboard::image_signature(b64);
+                        match zterm_clipboard::write_png_base64(b64) {
                             Ok(true) => record_clipboard_write(&state_clone, sig),
                             Ok(false) => {
-                                input_dispatch::schedule_transient_app_focus_release_on(
-                                    &rt_handle,
-                                    paste_lease_gen,
-                                    crate::ontology::TransientFocusReleaseKind::ImmediateErrorCleanup,
-                                );
                                 tracing::warn!(request_id = ?request_id, "zterm_clipboard::write_png_base64 returned false");
                                 emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some("failed to write PNG image into host clipboard".to_string()));
                                 return;
                             }
                             Err(err) => {
-                                input_dispatch::schedule_transient_app_focus_release_on(
-                                    &rt_handle,
-                                    paste_lease_gen,
-                                    crate::ontology::TransientFocusReleaseKind::ImmediateErrorCleanup,
-                                );
                                 tracing::warn!(request_id = ?request_id, error = %err, "zterm_clipboard::write_png_base64 failed");
                                 emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some(format!("failed to write PNG image into host clipboard: {err}")));
                                 return;
                             }
                         }
-                    } else if let Some(txt) = text {
-                        let release_handle = rt_handle.clone();
-                        state_clone.input.inject_ordered(zterm_protocol::RemoteWindowInputEvent::Key {
-                            phase: "down".to_string(), key: txt.clone(), code: String::new(), text: Some(txt),
-                            hardware_keycode: None,
-                            repeat: None, shift_key: None, alt_key: None, ctrl_key: None, meta_key: None,
-                        }, move || {
-                            input_dispatch::schedule_transient_app_focus_release_on(
-                                &release_handle,
-                                paste_lease_gen,
-                                crate::ontology::TransientFocusReleaseKind::ExplicitPaste,
+                    }
+                    let mut paste_lease_gen: Option<u64> = None;
+                    match resolved_target {
+                        ResolvedMediaPasteTarget::AppWindow { pid, window_id, verify_os_window } => {
+                            if verify_os_window && zterm_input::get_window_bounds(window_id).is_none() {
+                                emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some(format!("remote-window target window {window_id} is no longer open")));
+                                return;
+                            }
+                            if pid > 0
+                                && crate::ontology::decide_host_os_focus(
+                                    crate::ontology::HostOsFocusTrigger::UserExplicitPaste,
+                                ) == crate::ontology::HostOsFocusDecision::FocusInteractedWindow
+                            {
+                                let (lg, refocused) = input_dispatch::acquire_transient_app_focus_blocking(pid, window_id, true, true);
+                                paste_lease_gen = lg;
+                                let clicked_input_box = zterm_input::focus_remembered_input_box(pid, window_id);
+                                std::thread::sleep(std::time::Duration::from_millis(80));
+                                let mut actual_frontmost = zterm_input::frontmost_focused_window();
+                                let mismatch = (cfg!(any(target_os = "windows", target_os = "macos")) && actual_frontmost.is_none())
+                                    || actual_frontmost.is_some_and(|(fp, _)| fp != pid);
+                                if mismatch {
+                                    let _ = zterm_input::focus_specific_window(pid, window_id);
+                                    let _ = zterm_input::focus_remembered_input_box(pid, window_id);
+                                    std::thread::sleep(std::time::Duration::from_millis(60));
+                                    actual_frontmost = zterm_input::frontmost_focused_window();
+                                }
+                                tracing::info!(
+                                    request_id = ?request_id,
+                                    pid,
+                                    window_id,
+                                    refocused,
+                                    clicked_input_box,
+                                    actual_frontmost = ?actual_frontmost,
+                                    has_image,
+                                    has_text,
+                                    "remote-clipboard-paste focus check"
+                                );
+                                if cfg!(any(target_os = "windows", target_os = "macos")) {
+                                    if let Some((fp, _)) = actual_frontmost {
+                                        if fp != pid {
+                                            input_dispatch::schedule_transient_app_focus_release_on(
+                                                &rt_handle,
+                                                paste_lease_gen,
+                                                crate::ontology::TransientFocusReleaseKind::ImmediateErrorCleanup,
+                                            );
+                                            emit_remote_clipboard_paste_result(
+                                                &out_clone,
+                                                request_id.as_deref(),
+                                                false,
+                                                Some(format!("failed to focus target window (pid={pid}, wid={window_id}); foreground is pid={fp}")),
+                                            );
+                                            return;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        ResolvedMediaPasteTarget::DesktopOrCurrentFocus => {
+                            let actual_frontmost = zterm_input::frontmost_focused_window();
+                            tracing::info!(
+                                request_id = ?request_id,
+                                actual_frontmost = ?actual_frontmost,
+                                has_image,
+                                has_text,
+                                "remote-clipboard-paste focus check"
                             );
-                        });
-                        emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), true, None);
-                        return;
+                        }
+                    }
+                    let (done_tx, done_rx) = std::sync::mpsc::sync_channel::<()>(1);
+                    if !has_image {
+                        if let Some(txt) = text {
+                            let release_handle = rt_handle.clone();
+                            state_clone.input.inject_ordered(zterm_protocol::RemoteWindowInputEvent::Key {
+                                phase: "down".to_string(), key: txt.clone(), code: String::new(), text: Some(txt),
+                                hardware_keycode: None,
+                                repeat: None, shift_key: None, alt_key: None, ctrl_key: None, meta_key: None,
+                            }, move || {
+                                let _ = done_tx.send(());
+                                input_dispatch::schedule_transient_app_focus_release_on(
+                                    &release_handle,
+                                    paste_lease_gen,
+                                    crate::ontology::TransientFocusReleaseKind::ExplicitPaste,
+                                );
+                            });
+                            let _ = done_rx.recv_timeout(std::time::Duration::from_secs(2));
+                            emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), true, None);
+                            return;
+                        }
                     }
                     let use_ctrl = use_ctrl_paste;
                     for (phase, sleep_after) in [("down", true), ("up", false)] {
@@ -2026,7 +2062,9 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         };
                         if phase == "up" {
                             let release_handle = rt_handle.clone();
+                            let done_tx_up = done_tx.clone();
                             state_clone.input.inject_ordered(ev, move || {
+                                let _ = done_tx_up.send(());
                                 input_dispatch::schedule_transient_app_focus_release_on(
                                     &release_handle,
                                     paste_lease_gen,
@@ -2040,6 +2078,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             std::thread::sleep(std::time::Duration::from_millis(25));
                         }
                     }
+                    let _ = done_rx.recv_timeout(std::time::Duration::from_secs(2));
                     emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), true, None);
                 });
             }
@@ -3150,6 +3189,9 @@ pub(crate) fn resolve_media_paste_target_from_snapshots(
     let matched_stream = sid.and_then(|id| streams.iter().find(|s| s.stream_id == id));
     let target_is_desktop = tid.is_some_and(is_desktop_or_display_target_id);
     let parsed_candidate = tid.and_then(parse_app_window_target_id).unwrap_or((0, 0));
+    let focused_win = |s: &PasteStreamSnapshot| {
+        (s.focused_pid > 0 && s.focused_window_id > 0).then_some((s.focused_pid, s.focused_window_id))
+    };
     let (desktop_eligible, active_candidate) = match (matched_stream, sid, tid) {
         (Some(stream), Some(_), Some(t)) => {
             let desk = target_is_desktop || (stream.target_id == t && is_desktop_or_display_target_id(&stream.target_id));
@@ -3162,6 +3204,7 @@ pub(crate) fn resolve_media_paste_target_from_snapshots(
                     (stream.target_id == t && stream.encoder_target_pid > 0)
                         .then_some((stream.encoder_target_pid, stream.encoder_target_window_id))
                 })
+                .or_else(|| (desk || stream.target_id == t).then(|| focused_win(stream)).flatten())
                 .unwrap_or((0, 0));
             (desk, win)
         }
@@ -3174,19 +3217,24 @@ pub(crate) fn resolve_media_paste_target_from_snapshots(
             (false, win)
         }
         (None, Some(_), Some(_)) => {
-            let desk = target_is_desktop && streams.iter().any(|s| is_desktop_or_display_target_id(&s.target_id));
-            (desk, (0, 0))
+            let active_desk = target_is_desktop
+                .then(|| streams.iter().find(|s| is_desktop_or_display_target_id(&s.target_id)))
+                .flatten();
+            (active_desk.is_some(), active_desk.and_then(focused_win).unwrap_or((0, 0)))
         }
         (None, Some(_), None) => (false, (0, 0)),
         (_, None, Some(t)) => {
-            let desk = target_is_desktop && streams.iter().any(|s| is_desktop_or_display_target_id(&s.target_id));
+            let active_desk = target_is_desktop
+                .then(|| streams.iter().find(|s| is_desktop_or_display_target_id(&s.target_id)))
+                .flatten();
             let win = streams
                 .iter()
                 .flat_map(|s| s.staged_slots.iter())
                 .find(|(st, pid, _)| st == t && *pid > 0)
                 .map(|&(_, pid, wid)| (pid, wid))
+                .or_else(|| active_desk.and_then(focused_win))
                 .unwrap_or((0, 0));
-            (desk, win)
+            (active_desk.is_some(), win)
         }
         (_, None, None) => {
             let win = streams
@@ -3475,6 +3523,45 @@ mod paste_target_tests {
                 &disp_streams,
             ),
             Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus)
+        );
+
+        let focused_vdisp_streams = vec![PasteStreamSnapshot {
+            stream_id: "rw-vdisp-focused".to_string(),
+            target_id: "app-window:0:display:virtual:800x1000".to_string(),
+            focused_pid: 57776,
+            focused_window_id: 1836840,
+            encoder_target_pid: 0,
+            encoder_target_window_id: 0,
+            staged_slots: vec![],
+        }];
+        let expected_app = Ok(ResolvedMediaPasteTarget::AppWindow {
+            pid: 57776,
+            window_id: 1836840,
+            verify_os_window: false,
+        });
+        assert_eq!(
+            resolve_media_paste_target_from_snapshots(
+                Some("rw-vdisp-focused"),
+                Some("app-window:0:display:virtual:800x1000"),
+                &focused_vdisp_streams,
+            ),
+            expected_app
+        );
+        assert_eq!(
+            resolve_media_paste_target_from_snapshots(
+                None,
+                Some("app-window:0:display:virtual:800x1000"),
+                &focused_vdisp_streams,
+            ),
+            expected_app
+        );
+        assert_eq!(
+            resolve_media_paste_target_from_snapshots(
+                Some("rw-old"),
+                Some("app-window:0:display:virtual:800x1000"),
+                &focused_vdisp_streams,
+            ),
+            expected_app
         );
     }
 
