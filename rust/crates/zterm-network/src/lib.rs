@@ -25,6 +25,7 @@ pub mod qos_fsm;
 pub mod qos_tables;
 pub mod network_transport_plane;
 pub mod relay_directory;
+pub mod file_browser;
 pub mod remote_window_policy;
 pub mod remote_window_semantics;
 pub mod workspace_synced_layout;
@@ -402,6 +403,7 @@ mod zero_branch_tests {
             ("client_abr.rs", include_str!("client_abr.rs")),
             ("path_prober.rs", include_str!("path_prober.rs")),
             ("relay_directory.rs", include_str!("relay_directory.rs")),
+            ("file_browser.rs", include_str!("file_browser.rs")),
         ];
         for (name, raw) in files {
             assert!(
