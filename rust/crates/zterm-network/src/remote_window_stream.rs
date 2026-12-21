@@ -7,7 +7,7 @@
 //! tables and chips exported via `network_wasm`.
 
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::operators::logic;
+use pipeline_runtime::operators::{logic, lut};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 
@@ -448,12 +448,13 @@ fn chip_decide_legacy_phase(
     cold: &RemoteWindowStreamColdPolicy,
     state: String,
 ) -> Result<LegacyPhaseOutcome, String> {
-    let phase = cold
-        .legacy_phases
-        .iter()
-        .find(|rule| rule.state == state)
-        .map(|rule| rule.phase.to_string())
-        .unwrap_or_else(|| "error".to_string());
+    let phase = lut::ordered_rule_decide(
+        cold.legacy_phases,
+        |rule| rule.state == state,
+        |rule| Ok(rule.phase.to_string()),
+        "error".to_string(),
+    )
+    .unwrap_or_else(|_| "error".to_string());
     Ok(LegacyPhaseOutcome { phase })
 }
 

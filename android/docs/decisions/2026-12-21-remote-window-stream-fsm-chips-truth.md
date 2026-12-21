@@ -12,6 +12,9 @@ FSM 的唯一真源：启用操作投影（`window.stream_fsm_enabled_ops`）、
 `packages/shared/src/fsm/remote-window-stream-fsm.ts` 只保留类型、初始 memory 构造、
 导出 edge manifest 兼容视图与 wasm 薄包装。
 
+- AppSDK 复用：legacy phase 映射改用 `pipeline_runtime::operators::lut::ordered_rule_decide`，
+  保留 `error` 兜底并移除手写 `.iter().find().map().unwrap_or_else`。
+
 ## 边界
 
 - 纯策略 owner：`rust/crates/zterm-network/src/remote_window_stream.rs`

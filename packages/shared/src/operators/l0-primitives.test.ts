@@ -184,6 +184,6 @@ describe('network_route.candidate_selection.chips (l0.table_decide wiring)', () 
       });
     expect(run([candidate('a', 'lan', false)])).toBeNull();
     const only = candidate('a', 'lan');
-    expect(run([only])).toBe(only);
+    expect(run([only])).toEqual({ ...only, rttMs: null, lossPct: null });
   });
 });

@@ -13,6 +13,9 @@ remembered/saved 目标分层匹配（`window.target_match`）以及恢复选择
 `packages/shared/src/remote-window/last-stream-target.ts` 仅保留类型、Storage/JSON 持久化
 与默认 picker 回调，所有查询/匹配/排序/选择都走 wasm 薄壳。
 
+- AppSDK 复用：应用身份键/owner/title 比较统一改用 `pipeline_runtime::operators::identity::key_eq`，
+  保留原规范化与候选排序顺序，移除手写大小写折叠相等分支。
+
 ## 边界
 
 - 纯策略 owner：`rust/crates/zterm-network/src/last_stream_target.rs`

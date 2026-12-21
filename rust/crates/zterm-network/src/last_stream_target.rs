@@ -8,7 +8,7 @@
 //! through `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::operators::logic;
+use pipeline_runtime::operators::{identity, logic};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -386,8 +386,8 @@ fn lookup_canonical_app_rule(
                 rule.aliases.iter().any(|alias| {
                     let alias_collapsed = collapse_app_token(alias);
                     logic::or(
-                        alias_collapsed == collapsed,
-                        remove_spaces(&alias_collapsed) == compact,
+                        identity::key_eq(&alias_collapsed, &collapsed),
+                        identity::key_eq(&remove_spaces(&alias_collapsed), &compact),
                     )
                 })
             })
@@ -519,22 +519,22 @@ fn app_identity_matches(
     let tail_owner = extract_tail_owner_from_title(saved.title.as_deref());
     let tail_matches = logic::and(
         logic::and(!tail_owner.is_empty(), !current_key.is_empty()),
-        normalize_canonical_app_name(cold, Some(&tail_owner), None) == current_key,
+        identity::key_eq(&normalize_canonical_app_name(cold, Some(&tail_owner), None), &current_key),
     );
     let title_text = saved.title.as_deref().unwrap_or("").trim();
     let title_only_matches = logic::and(
         logic::and(saved_explicit.is_empty(), !title_text.is_empty()),
         logic::and(
             !current_key.is_empty(),
-            normalize_canonical_app_name(cold, Some(title_text), None) == current_key,
+            identity::key_eq(&normalize_canonical_app_name(cold, Some(title_text), None), &current_key),
         ),
     );
 
     (!non_app)
         .then(|| {
             both_keys
-                .then_some(saved_key == current_key)
-                .or_else(|| both_bundles.then_some(saved_bundle == current_bundle))
+                .then_some(identity::key_eq(&saved_key, &current_key))
+                .or_else(|| both_bundles.then_some(identity::key_eq(&saved_bundle, &current_bundle)))
                 .or_else(|| logic::or(tail_matches, title_only_matches).then_some(true))
         })
         .flatten()
@@ -598,7 +598,7 @@ fn target_rank(target: &PolicyTarget, title_hint: &str) -> i32 {
         .map(|on_screen| on_screen.then_some(4).unwrap_or(0))
         .unwrap_or(2);
     let target_title = normalize_key(vt.and_then(|v| v.title.as_deref()).as_deref());
-    let exact = logic::and(!title_hint.is_empty(), target_title == title_hint);
+    let exact = logic::and(!title_hint.is_empty(), identity::key_eq(&target_title, &title_hint));
     let partial = logic::and(
         logic::and(!title_hint.is_empty(), !target_title.is_empty()),
         logic::or(target_title.contains(title_hint), title_hint.contains(&target_title)),
@@ -695,7 +695,7 @@ fn owned_and_titled_match(
     query_title_key: &str,
 ) -> bool {
     logic::and(
-        logic::and(!query_title_key.is_empty(), video_title(target) == query_title_key),
+        logic::and(!query_title_key.is_empty(), identity::key_eq(&video_title(target), query_title_key)),
         app_identity_matches(cold, saved_query, &target_identity_query(target)) == Some(true),
     )
 }

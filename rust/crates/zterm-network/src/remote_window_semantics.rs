@@ -9,7 +9,7 @@
 //! through `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
 use appsdk_chip_compiler::compile_chips;
-use pipeline_runtime::operators::logic;
+use pipeline_runtime::operators::{logic, lut};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -1016,16 +1016,20 @@ fn pixel_budget_bitrate(
         .filter(|value| value.is_finite())
         .unwrap_or(30.0)
         .clamp(5.0, 144.0);
-    let balanced = cold
-        .pixel_budgets
-        .iter()
-        .find(|rule| rule.preset == "balanced");
-    let spec = cold
-        .pixel_budgets
-        .iter()
-        .find(|rule| rule.preset == preset)
-        .or(balanced)
-        .unwrap_or(&PIXEL_BUDGET_PRESET_TABLE[1]);
+    let balanced = lut::ordered_rule_decide(
+        cold.pixel_budgets,
+        |rule| rule.preset == "balanced",
+        |rule| Ok(*rule),
+        PIXEL_BUDGET_PRESET_TABLE[1],
+    )
+    .unwrap_or(PIXEL_BUDGET_PRESET_TABLE[1]);
+    let spec = lut::ordered_rule_decide(
+        cold.pixel_budgets,
+        |rule| rule.preset == preset,
+        |rule| Ok(*rule),
+        balanced,
+    )
+    .unwrap_or(balanced);
     let max_bps = (safe_fps > 30.0)
         .then_some(spec.max_bps_high_fps)
         .unwrap_or(spec.max_bps30);
@@ -1063,15 +1067,23 @@ fn playout_delay(cold: &RemoteWindowSemanticsColdPolicy, request: &PlayoutDelayR
         .any(|rule| rule.path_kind == request.path_kind)
         .then(|| request.path_kind.as_str())
         .unwrap_or("unknown");
-    cold.playout_delays
-        .iter()
-        .find(|rule| logic::and(rule.path_kind == path, rule.preset == request.preset))
+    let exact = lut::ordered_rule_decide(
+        cold.playout_delays,
+        |rule| logic::and(rule.path_kind == path, rule.preset == request.preset),
+        |rule| Ok(Some(rule.delay_sec)),
+        None,
+    )
+    .unwrap_or(None);
+    exact
         .or_else(|| {
-            cold.playout_delays
-                .iter()
-                .find(|rule| logic::and(rule.path_kind == path, rule.preset == "balanced"))
+            lut::ordered_rule_decide(
+                cold.playout_delays,
+                |rule| logic::and(rule.path_kind == path, rule.preset == "balanced"),
+                |rule| Ok(Some(rule.delay_sec)),
+                None,
+            )
+            .unwrap_or(None)
         })
-        .map(|rule| rule.delay_sec)
         .unwrap_or(0.05)
 }
 
@@ -1194,15 +1206,21 @@ fn ice_direct_tier(
         preferred_private,
         logic::and(is_private, same_ipv4_prefix24(&ip, &clean_preferred)),
     );
-    let matched = cold.ice_tiers.iter().find(|rule| {
-        ice_condition_matches(
-            rule.condition,
-            &candidate_type,
-            is_private,
-            is_tailscale,
-            same_subnet,
-        )
-    });
+    let matched = lut::ordered_rule_decide(
+        cold.ice_tiers,
+        |rule| {
+            ice_condition_matches(
+                rule.condition,
+                &candidate_type,
+                is_private,
+                is_tailscale,
+                same_subnet,
+            )
+        },
+        |rule| Ok(Some(*rule)),
+        None,
+    )
+    .unwrap_or(None);
     matched
         .map(|rule| IceDirectTierOutcome {
             tier: rule.tier.to_string(),

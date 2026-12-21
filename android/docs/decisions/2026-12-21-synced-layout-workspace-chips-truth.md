@@ -25,6 +25,9 @@
   `SYNCED_LAYOUT_UPLOAD_RULES`、`SYNCED_LAYOUT_DOWNLOAD_RULES`、`ADAPTIVE_STAGE_LAYOUT_RULES`
   以 `@table:decisions` 声明并在 `rust/bins/zterm-media-rs/src/ontology.rs` 注册对象与
   ChipRegistryRow）。
+- AppSDK 复用：图集网格、桌面排列、同步状态、上传/下载动作和自适应舞台的有序规则+兜底统一改用
+  `pipeline_runtime::operators::lut::ordered_rule_decide`；hostname 匹配改用
+  `identity::key_eq`，消除手写 trim/大小写比较分支。
 - TS 薄壳：`resolveWorkspaceAtlasGrid`、`resolveHostForSyncedRef`、`planDesktopGroupArrangement`、
   `selectActivePhoneWindowPool`、`computeSyncedLayoutSyncStatus`、
   `decideSyncedLayoutUploadAction`、`decideSyncedLayoutDownloadAction`、`resolveAdaptiveStagePresentation`

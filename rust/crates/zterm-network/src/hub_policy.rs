@@ -9,8 +9,7 @@
 //! `pipeline_runtime` cold tables and chips exported via `network_wasm`.
 
 use appsdk_chip_compiler::compile_chips;
-#[allow(unused_imports)]
-use pipeline_runtime::operators::logic;
+use pipeline_runtime::operators::{lut, ring_dedup};
 use pipeline_runtime::ontology::{Chip, CompositeChip, Effect, StaticChain};
 use serde::{Deserialize, Serialize};
 
@@ -190,26 +189,28 @@ fn bool_matches(rule: Option<bool>, value: bool) -> bool {
 }
 
 fn route_label(route: &str) -> (&'static str, bool) {
-    DEFAULT_HUB_COLD_POLICY
-        .best_routes
-        .iter()
-        .find(|rule| rule.route == route)
-        .map(|rule| (rule.label, rule.uses_t2s_hub))
-        .unwrap_or(("Relay 兜底", false))
+    lut::ordered_rule_decide(
+        DEFAULT_HUB_COLD_POLICY.best_routes,
+        |rule| rule.route == route,
+        |rule| Ok((rule.label, rule.uses_t2s_hub)),
+        ("Relay 兜底", false),
+    )
+    .unwrap_or(("Relay 兜底", false))
 }
 
 fn best_route(cold: &HubPolicyColdPolicy, request: &BestRouteRequest) -> BestRouteOutcome {
-    let route = cold
-        .best_routes
-        .iter()
-        .find(|rule| {
+    let route = lut::ordered_rule_decide(
+        cold.best_routes,
+        |rule| {
             option_matches(rule.preference, request.preference.as_deref())
                 && option_matches(rule.target_scope, request.target_scope.as_deref())
                 && bool_matches(rule.t2s_available, request.t2s_available)
                 && option_matches(rule.direct_path, request.direct_path.as_deref())
-        })
-        .map(|rule| rule.route)
-        .unwrap_or("direct-relay-fallback");
+        },
+        |rule| Ok(rule.route),
+        "direct-relay-fallback",
+    )
+    .unwrap_or("direct-relay-fallback");
     let (label, uses_t2s_hub) = route_label(route);
     BestRouteOutcome {
         route: route.to_string(),
@@ -222,10 +223,9 @@ fn storage_selection(
     cold: &HubPolicyColdPolicy,
     request: &StorageSelectionRequest,
 ) -> StorageSelectionOutcome {
-    let selection = cold
-        .storage_selections
-        .iter()
-        .find(|rule| {
+    let selection = lut::ordered_rule_decide(
+        cold.storage_selections,
+        |rule| {
             bool_matches(
                 rule.has_explicit_mount_override,
                 request.has_explicit_mount_override,
@@ -236,9 +236,11 @@ fn storage_selection(
                 rule.has_registered_storage_device,
                 request.has_registered_storage_device,
             ) && bool_matches(rule.has_local_mount_hint, request.has_local_mount_hint)
-        })
-        .map(|rule| rule.selection)
-        .unwrap_or("unconfigured");
+        },
+        |rule| Ok(rule.selection),
+        "unconfigured",
+    )
+    .unwrap_or("unconfigured");
     StorageSelectionOutcome {
         selection: selection.to_string(),
     }
@@ -248,15 +250,16 @@ fn clipboard_filter(
     cold: &HubPolicyColdPolicy,
     request: &ClipboardFilterRequest,
 ) -> ClipboardFilterOutcome {
-    let include = cold
-        .clipboard_filters
-        .iter()
-        .find(|rule| {
+    let include = lut::ordered_rule_decide(
+        cold.clipboard_filters,
+        |rule| {
             rule.filter_mode == request.filter_mode
                 && option_matches(rule.entry_kind, Some(request.entry_kind.as_str()))
-        })
-        .map(|rule| rule.include)
-        .unwrap_or(false);
+        },
+        |rule| Ok(rule.include),
+        false,
+    )
+    .unwrap_or(false);
     ClipboardFilterOutcome { include }
 }
 
@@ -264,30 +267,25 @@ fn clipboard_idempotent_sync(
     cold: &HubPolicyColdPolicy,
     request: &ClipboardIdempotentSyncRequest,
 ) -> ClipboardIdempotentSyncOutcome {
-    let hash = request.content_hash.trim();
-    let has_content = !hash.is_empty();
-    let echo = request
-        .last_applied_from_hub_hash
-        .as_deref()
-        .map(str::trim)
-        .unwrap_or("");
-    let synced = request
-        .last_synced_hash
-        .as_deref()
-        .map(str::trim)
-        .unwrap_or("");
-    let matches_hub_echo = has_content && hash == echo;
-    let matches_last_synced = has_content && hash == synced;
-    let action = cold
-        .clipboard_idempotent_syncs
-        .iter()
-        .find(|rule| {
+    let marker = ring_dedup::idempotent_marker_classify(
+        &request.content_hash,
+        request.last_applied_from_hub_hash.as_deref(),
+        request.last_synced_hash.as_deref(),
+    );
+    let has_content = marker != ring_dedup::MarkerClass::Empty;
+    let matches_hub_echo = marker == ring_dedup::MarkerClass::Echo;
+    let matches_last_synced = marker == ring_dedup::MarkerClass::Duplicate;
+    let action = lut::ordered_rule_decide(
+        cold.clipboard_idempotent_syncs,
+        |rule| {
             rule.has_content == has_content
                 && bool_matches(rule.matches_hub_echo, matches_hub_echo)
                 && bool_matches(rule.matches_last_synced, matches_last_synced)
-        })
-        .map(|rule| rule.action)
-        .unwrap_or("publish-to-hub");
+        },
+        |rule| Ok(rule.action),
+        "publish-to-hub",
+    )
+    .unwrap_or("publish-to-hub");
     ClipboardIdempotentSyncOutcome {
         action: action.to_string(),
     }
