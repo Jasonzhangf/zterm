@@ -8,6 +8,7 @@ import {
   resolveRemoteWindowStreamResolution,
   type RemoteWindowResolutionMode,
 } from './remote-window-abr';
+import { evalNetworkWasm } from './zterm-network-wasm';
 
 export type RemoteWindowDisplayMode = 'fit' | 'fill';
 export type RemoteWindowResizePolicy = 'resize-remote-ppi' | 'resize-remote' | 'preserve-remote';
@@ -89,23 +90,22 @@ export const REMOTE_WINDOW_QUALITY_PRESETS: Record<
 export const REMOTE_WINDOW_REF_4K_PIXELS = 3840 * 2160;
 export const REMOTE_WINDOW_REF_4K30_SHARP_BPS = 22_000_000;
 
-interface PixelBudgetPresetSpec {
-  readonly ratio: number;
-  readonly floorBps: number;
-  readonly maxBps30: number;
-  readonly maxBpsHighFps: number;
+type RawSemanticsRect = { x: number; y: number; width: number; height: number };
+
+function toSurfaceRect(rect: RawSemanticsRect): RemoteWindowSurfaceRect {
+  return { left: rect.x, top: rect.y, width: rect.width, height: rect.height };
 }
 
-const PIXEL_BUDGET_PRESET_TABLE: Readonly<Record<RemoteWindowQualityPreset, PixelBudgetPresetSpec>> = {
-  sharp: { ratio: 1.0, floorBps: 4_000_000, maxBps30: 30_000_000, maxBpsHighFps: 80_000_000 },
-  balanced: { ratio: 0.75, floorBps: 3_000_000, maxBps30: 20_000_000, maxBpsHighFps: 35_000_000 },
-  smooth: { ratio: 0.22, floorBps: 1_200_000, maxBps30: 4_000_000, maxBpsHighFps: 12_000_000 },
-};
+function fromSurfaceRect(rect: { left: number; top: number; width: number; height: number }): RawSemanticsRect {
+  return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+}
 
 export function workspaceWindowPixelSize(target: RemoteWindowStreamTargetManifest): RemoteWindowSurfaceSize {
-  const { sourcePixelWidth: width, sourcePixelHeight: height } = target;
-  if (width !== undefined && height !== undefined) return { width, height };
-  return target.videoTarget.cropRectTopLeftPx ?? target.videoTarget.windowBoundsTopLeftPx;
+  const outcome = evalNetworkWasm<{ target: RemoteWindowStreamTargetManifest; groupByPid: boolean }, {
+    pixelWidth: number;
+    pixelHeight: number;
+  }>('window_semantics_target', { target, groupByPid: false });
+  return { width: outcome.pixelWidth, height: outcome.pixelHeight };
 }
 
 export function computeResolutionScaledBitrateBps(
@@ -114,9 +114,10 @@ export function computeResolutionScaledBitrateBps(
   height: number,
   fps = 30,
 ): number {
-  const safeW = Math.max(320, Math.min(3840, Number.isFinite(width) ? width : 3840));
-  const safeH = Math.max(240, Math.min(2160, Number.isFinite(height) ? height : 2160));
-  return computePixelBudgetBitrateBps(preset, safeW * safeH, fps);
+  return evalNetworkWasm<
+    { preset: RemoteWindowQualityPreset; width: number; height: number; fps: number },
+    { bitrateBps: number }
+  >('window_stream_bitrate', { preset, width, height, fps }).bitrateBps;
 }
 
 // Apply the floor and ceiling once to the encoded stream. A workspace can
@@ -126,26 +127,13 @@ export function computePixelBudgetBitrateBps(
   pixels: number,
   fps: number,
 ): number {
-  const safeFps = Math.max(5, Math.min(144, Number.isFinite(fps) ? fps : 30));
-  const spec = PIXEL_BUDGET_PRESET_TABLE[preset] ?? PIXEL_BUDGET_PRESET_TABLE.balanced;
-  const maxBps = safeFps > 30 ? spec.maxBpsHighFps : spec.maxBps30;
-  const pixelRateRatio = (pixels / REMOTE_WINDOW_REF_4K_PIXELS) * (safeFps / 30);
-  const scaled = Math.round(REMOTE_WINDOW_REF_4K30_SHARP_BPS * spec.ratio * pixelRateRatio);
-  return Math.max(spec.floorBps, Math.min(maxBps, scaled));
+  return evalNetworkWasm<
+    { preset: RemoteWindowQualityPreset; pixels: number; fps: number },
+    { bitrateBps: number }
+  >('window_stream_bitrate', { preset, pixels, fps }).bitrateBps;
 }
 
 export type RemoteWindowPlayoutPathKind = 'lan' | 'tailscale' | 'p2p' | 'relay' | 'unknown';
-
-export const REMOTE_WINDOW_PLAYOUT_DELAY_TABLE: Record<
-  RemoteWindowPlayoutPathKind,
-  Record<RemoteWindowQualityPreset | 'quality', number>
-> = Object.freeze({
-  lan: { smooth: 0, balanced: 0.004, sharp: 0.006, quality: 0.006 },
-  tailscale: { smooth: 0.02, balanced: 0.03, sharp: 0.045, quality: 0.045 },
-  p2p: { smooth: 0.02, balanced: 0.03, sharp: 0.045, quality: 0.045 },
-  relay: { smooth: 0.035, balanced: 0.055, sharp: 0.075, quality: 0.075 },
-  unknown: { smooth: 0.025, balanced: 0.05, sharp: 0.07, quality: 0.07 },
-});
 
 export type RemoteWindowIceDirectTier =
   | 'same-subnet-lan'
@@ -161,61 +149,6 @@ export interface RemoteWindowIceDirectTierPlan {
   readonly ip: string | null;
 }
 
-const RFC1918_172_RE = /^172\.(1[6-9]|2\d|3[01])\./;
-const TAILSCALE_CGNAT_RE = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./;
-
-function isPrivateLanIpv4(ip: string): boolean {
-  return ip.startsWith('192.168.') || ip.startsWith('10.') || RFC1918_172_RE.test(ip);
-}
-
-function sameIpv4Prefix24(a: string, b: string): boolean {
-  const pa = a.split('.');
-  const pb = b.split('.');
-  return pa.length === 4 && pb.length === 4 && pa[0] === pb[0] && pa[1] === pb[1] && pa[2] === pb[2];
-}
-
-const ICE_DIRECT_TIER_DELAY_TABLE: ReadonlyArray<{
-  readonly match: (ctx: {
-    candidateType: string;
-    ip: string;
-    isPrivateLan: boolean;
-    isTailscale: boolean;
-    sameSubnetAsPreferredLan: boolean;
-    preferredIsPrivateLan: boolean;
-  }) => RemoteWindowIceDirectTierPlan | null;
-}> = [
-  {
-    match: ({ candidateType, ip, isPrivateLan, sameSubnetAsPreferredLan }) =>
-      candidateType === 'host' && isPrivateLan && sameSubnetAsPreferredLan
-        ? { tier: 'same-subnet-lan', delayMs: 0, ip }
-        : null,
-  },
-  {
-    match: ({ candidateType, ip, isPrivateLan, preferredIsPrivateLan }) =>
-      candidateType === 'host' && isPrivateLan
-        ? { tier: 'other-lan', delayMs: preferredIsPrivateLan ? 60 : 0, ip }
-        : null,
-  },
-  {
-    match: ({ candidateType, ip }) =>
-      candidateType === 'srflx' || candidateType === 'prflx'
-        ? { tier: 'srflx', delayMs: 80, ip: ip || null }
-        : null,
-  },
-  {
-    match: ({ candidateType, ip, isTailscale, preferredIsPrivateLan }) =>
-      candidateType === 'host' && isTailscale
-        ? { tier: 'tailscale', delayMs: preferredIsPrivateLan ? 50 : 0, ip }
-        : null,
-  },
-  {
-    match: ({ candidateType, ip }) =>
-      candidateType === 'relay'
-        ? { tier: 'relay', delayMs: 900, ip: ip || null }
-        : null,
-  },
-];
-
 /**
  * Classifies an ICE candidate into a direct-first staggered release tier so shared
  * /24 LAN candidates race without contention against cross-subnet Wi-Fi, Tailscale, or TURN.
@@ -224,30 +157,24 @@ export function classifyIceCandidateDirectTier(
   candidateStr: string,
   preferredHostIp?: string | null,
 ): RemoteWindowIceDirectTierPlan {
-  const trimmed = candidateStr.trim().replace(/^a=/, '');
-  const parts = trimmed.split(/\s+/);
-  const ip = (parts[4] || '').trim();
-  const typIndex = parts.indexOf('typ');
-  const candidateType = typIndex >= 0 ? (parts[typIndex + 1] || '').toLowerCase() : '';
-  const cleanPreferred = (preferredHostIp || '').trim();
-  const preferredIsPrivateLan = Boolean(cleanPreferred && isPrivateLanIpv4(cleanPreferred));
-  const isPrivateLan = Boolean(ip && !ip.includes(':') && isPrivateLanIpv4(ip));
-  const isTailscale = Boolean(
-    ip && (TAILSCALE_CGNAT_RE.test(ip) || ip.toLowerCase().startsWith('fd7a:115c:a1e0:')),
-  );
-  const ctx = {
-    candidateType,
-    ip,
-    isPrivateLan,
-    isTailscale,
-    sameSubnetAsPreferredLan: Boolean(preferredIsPrivateLan && isPrivateLan && sameIpv4Prefix24(ip, cleanPreferred)),
-    preferredIsPrivateLan,
-  };
-  for (const row of ICE_DIRECT_TIER_DELAY_TABLE) {
-    const matched = row.match(ctx);
-    if (matched) return matched;
-  }
-  return { tier: 'unknown', delayMs: 0, ip: ip || null };
+  const outcome = evalNetworkWasm<
+    { candidateStr: string; preferredHostIp?: string | null },
+    { tier: RemoteWindowIceDirectTier; delayMs: number; ip?: string }
+  >('window_ice_direct_tier', {
+    candidateStr,
+    preferredHostIp: preferredHostIp ?? null,
+  });
+  return { tier: outcome.tier, delayMs: outcome.delayMs, ip: outcome.ip ?? null };
+}
+
+function evalPlayoutDelay(
+  pathKind: RemoteWindowPlayoutPathKind,
+  preset: RemoteWindowQualityPreset | 'quality',
+): number {
+  return evalNetworkWasm<{ pathKind: string; preset: string }, { delaySec: number }>(
+    'window_playout_delay',
+    { pathKind, preset },
+  ).delaySec;
 }
 
 export function applyVideoReceiverPlayoutBuffer(
@@ -256,10 +183,9 @@ export function applyVideoReceiverPlayoutBuffer(
   pathKind: RemoteWindowPlayoutPathKind = 'unknown',
   gameMode = false,
 ): number {
-  const tableRow = REMOTE_WINDOW_PLAYOUT_DELAY_TABLE[pathKind] ?? REMOTE_WINDOW_PLAYOUT_DELAY_TABLE.unknown;
   const delaySec = gameMode
     ? resolveGameModePolicy(true, pathKind).playoutDelaySec
-    : (tableRow[preset] ?? tableRow.balanced);
+    : evalPlayoutDelay(pathKind, preset);
   if (!receiver || typeof receiver !== 'object') {
     return delaySec;
   }
@@ -290,103 +216,79 @@ export function isDesktopDisplayTarget(
   if (!target) {
     return false;
   }
-  return (target.videoTarget.kind as string | undefined) === 'desktop'
-    || (target.inputTarget.kind as string | undefined) === 'desktop-display'
-    || Boolean(target.videoTarget.windowId?.startsWith('display:'))
-    || target.videoTarget.appBundleId === 'com.zterm.desktop';
+  return evalNetworkWasm<{ target: RemoteWindowStreamTargetManifest; groupByPid: boolean }, { isDesktop: boolean }>(
+    'window_semantics_target',
+    { target, groupByPid: false },
+  ).isDesktop;
 }
 
 export function remoteWindowTargetArea(target: RemoteWindowStreamTargetManifest): number {
-  const rect = resolveRemoteWindowSourceRect(target);
-  return Math.max(0, rect.width) * Math.max(0, rect.height);
+  return evalNetworkWasm<{ target: RemoteWindowStreamTargetManifest; groupByPid: boolean }, { area: number }>(
+    'window_semantics_target',
+    { target, groupByPid: false },
+  ).area;
 }
 
 export function resolveRemoteWindowAppName(target: RemoteWindowStreamTargetManifest): string {
-  const vt = target.videoTarget;
-  if ('ownerName' in vt && typeof vt.ownerName === 'string' && vt.ownerName.trim()) {
-    return vt.ownerName.trim();
-  }
-  if (vt.kind === 'iterm2-pane' || vt.appBundleId === 'com.googlecode.iterm2') {
-    return 'iTerm2';
-  }
-  const bundleId = (vt.appBundleId || '').trim();
-  if (bundleId && bundleId !== 'unknown-app') {
-    const lastSegment = bundleId.split('.').pop()?.trim();
-    if (lastSegment) return lastSegment;
-  }
-  return vt.title || bundleId || 'App';
+  return evalNetworkWasm<{ target: RemoteWindowStreamTargetManifest; groupByPid: boolean }, { appName: string }>(
+    'window_semantics_target',
+    { target, groupByPid: false },
+  ).appName;
 }
 
 export function getRemoteWindowAppGroupId(
   target: RemoteWindowStreamTargetManifest,
   options?: { groupByPid?: boolean },
 ): string | null {
-  if (target.videoTarget.kind !== 'app-window') {
-    return null;
-  }
-  if (options?.groupByPid) {
-    const appBundleId = target.videoTarget.appBundleId || 'unknown-app';
-    const pid = target.videoTarget.pid || 0;
-    return `${appBundleId}:${pid}`;
-  }
-  const bundleId = target.videoTarget.appBundleId?.trim();
-  if (bundleId) {
-    return `bundle:${bundleId}`;
-  }
-  const ownerName = target.videoTarget.ownerName?.trim();
-  if (ownerName) {
-    return `owner:${ownerName}`;
-  }
-  return null;
+  return evalNetworkWasm<
+    { target: RemoteWindowStreamTargetManifest; groupByPid: boolean },
+    { groupId?: string }
+  >('window_semantics_target', {
+    target,
+    groupByPid: Boolean(options?.groupByPid),
+  }).groupId ?? null;
 }
 
 export function buildRemoteWindowAppTargetGroups(
   targets: RemoteWindowStreamTargetManifest[],
   options?: { groupByPid?: boolean; sortByArea?: boolean },
 ): RemoteWindowAppTargetGroup[] {
-  const groups = new Map<string, RemoteWindowAppTargetGroup>();
-  for (const target of targets) {
-    const groupId = getRemoteWindowAppGroupId(target, options);
-    if (!groupId) {
-      continue;
+  const outcome = evalNetworkWasm<
+    {
+      targets: RemoteWindowStreamTargetManifest[];
+      groupByPid: boolean;
+      sortByArea: boolean;
+    },
+    {
+      groups: Array<{
+        groupId: string;
+        label: string;
+        appBundleId: string;
+        pid: number;
+        title: string;
+        targetIndices: number[];
+        compositeTargetIndex?: number;
+      }>;
     }
-    const appBundleId = target.videoTarget.appBundleId || 'unknown-app';
-    const pid = target.videoTarget.pid || 0;
-    const label = target.videoTarget.ownerName?.trim()
-      || target.videoTarget.appBundleId?.trim()
-      || target.videoTarget.title
-      || target.streamTargetId;
-    const existing = groups.get(groupId);
-    if (existing) {
-      existing.targets.push(target);
-      if (!existing.compositeTarget && (target.compositeWindows?.length ?? 0) > 1) {
-        existing.compositeTarget = target;
-      }
-      continue;
-    }
-    groups.set(groupId, {
-      groupId,
-      label,
-      appBundleId,
-      pid,
-      title: resolveRemoteWindowAppName(target),
-      targets: [target],
-      compositeTarget: (target.compositeWindows?.length ?? 0) > 1 ? target : null,
-    });
-  }
-  const result = Array.from(groups.values());
-  if (!options?.sortByArea) {
-    return result;
-  }
-  return result.map((group) => {
-    const sorted = group.targets.slice().sort((left, right) => remoteWindowTargetArea(right) - remoteWindowTargetArea(left));
-    const primary = sorted[0];
-    return {
-      ...group,
-      targets: sorted,
-      title: primary ? resolveRemoteWindowAppName(primary) : group.title,
-    };
+  >('window_semantics_groups', {
+    targets,
+    groupByPid: Boolean(options?.groupByPid),
+    sortByArea: Boolean(options?.sortByArea),
   });
+  return outcome.groups.map((group) => ({
+    groupId: group.groupId,
+    label: group.label,
+    appBundleId: group.appBundleId,
+    pid: group.pid,
+    title: group.title,
+    targets: group.targetIndices
+      .map((index) => targets[index])
+      .filter((target): target is RemoteWindowStreamTargetManifest => Boolean(target)),
+    compositeTarget:
+      typeof group.compositeTargetIndex === 'number'
+        ? targets[group.compositeTargetIndex] ?? null
+        : null,
+  }));
 }
 
 /**
@@ -397,22 +299,23 @@ export function resolveDefaultRemoteWindowTarget(
   targets: RemoteWindowStreamTargetManifest[],
   rememberedTargetId?: string | null,
 ): RemoteWindowStreamTargetManifest | null {
-  if (targets.length === 0) {
-    return null;
-  }
-  if (rememberedTargetId) {
-    const remembered = targets.find((t) => t.streamTargetId === rememberedTargetId);
-    if (remembered) {
-      return remembered;
-    }
-  }
-  return targets.find((t) => isDesktopDisplayTarget(t)) ?? targets[0] ?? null;
+  const outcome = evalNetworkWasm<
+    { targets: RemoteWindowStreamTargetManifest[]; rememberedTargetId?: string | null },
+    { targetIndex?: number }
+  >('window_semantics_default_target', {
+    targets,
+    rememberedTargetId: rememberedTargetId ?? null,
+  });
+  return typeof outcome.targetIndex === 'number' ? targets[outcome.targetIndex] ?? null : null;
 }
 
 export function resolveRemoteWindowSourceRect(
   target: RemoteWindowStreamTargetManifest,
 ): RemoteWindowStreamRect {
-  return target.videoTarget.cropRectTopLeftPx ?? target.videoTarget.windowBoundsTopLeftPx;
+  return evalNetworkWasm<{ target: RemoteWindowStreamTargetManifest; groupByPid: boolean }, { sourceRect: RemoteWindowStreamRect }>(
+    'window_semantics_target',
+    { target, groupByPid: false },
+  ).sourceRect;
 }
 
 export function resolveRemoteWindowDisplaySourceSize(
@@ -420,17 +323,18 @@ export function resolveRemoteWindowDisplaySourceSize(
   frameSize?: RemoteWindowSurfaceSize | null,
   focusedWindowSlot?: { width: number; height: number } | null,
 ): RemoteWindowSurfaceSize {
-  if (focusedWindowSlot && focusedWindowSlot.width > 0 && focusedWindowSlot.height > 0) {
-    return { width: focusedWindowSlot.width, height: focusedWindowSlot.height };
-  }
-  if (frameSize && frameSize.width > 0 && frameSize.height > 0) {
-    return frameSize;
-  }
-  const rect = resolveRemoteWindowSourceRect(target);
-  return {
-    width: Math.max(1, Math.round(rect.width)),
-    height: Math.max(1, Math.round(rect.height)),
-  };
+  return evalNetworkWasm<
+    {
+      target: RemoteWindowStreamTargetManifest;
+      frameSize?: RemoteWindowSurfaceSize | null;
+      focusedWindowSlot?: { width: number; height: number } | null;
+    },
+    RemoteWindowSurfaceSize
+  >('window_display_source_size', {
+    target,
+    frameSize: frameSize ?? null,
+    focusedWindowSlot: focusedWindowSlot ?? null,
+  });
 }
 
 export function resolveRenderedMediaContentRect(
@@ -439,41 +343,23 @@ export function resolveRenderedMediaContentRect(
   intrinsicWidth: number,
   intrinsicHeight: number,
 ): RemoteWindowSurfaceRect | null {
-  if (
-    !mediaRect
-    || !Number.isFinite(mediaRect.width)
-    || !Number.isFinite(mediaRect.height)
-    || mediaRect.width <= 0
-    || mediaRect.height <= 0
-  ) {
-    return null;
-  }
-  let paintedLeft = mediaRect.left;
-  let paintedTop = mediaRect.top;
-  let paintedWidth = mediaRect.width;
-  let paintedHeight = mediaRect.height;
-  if (
-    Number.isFinite(intrinsicWidth)
-    && Number.isFinite(intrinsicHeight)
-    && intrinsicWidth > 0
-    && intrinsicHeight > 0
-  ) {
-    const boxAspect = mediaRect.width / mediaRect.height;
-    const mediaAspect = intrinsicWidth / intrinsicHeight;
-    if (mediaAspect > boxAspect) {
-      paintedHeight = mediaRect.width / mediaAspect;
-      paintedTop = mediaRect.top + (mediaRect.height - paintedHeight) / 2;
-    } else {
-      paintedWidth = mediaRect.height * mediaAspect;
-      paintedLeft = mediaRect.left + (mediaRect.width - paintedWidth) / 2;
-    }
-  }
-  return {
-    left: paintedLeft - surfaceRect.left,
-    top: paintedTop - surfaceRect.top,
-    width: paintedWidth,
-    height: paintedHeight,
-  };
+  const outcome = evalNetworkWasm<
+    {
+      surfaceLeft: number;
+      surfaceTop: number;
+      mediaRect: RawSemanticsRect | null;
+      intrinsicWidth: number;
+      intrinsicHeight: number;
+    },
+    { rect?: RawSemanticsRect }
+  >('window_media_content_rect', {
+    surfaceLeft: surfaceRect.left,
+    surfaceTop: surfaceRect.top,
+    mediaRect: mediaRect ? fromSurfaceRect(mediaRect) : null,
+    intrinsicWidth,
+    intrinsicHeight,
+  });
+  return outcome.rect ? toSurfaceRect(outcome.rect) : null;
 }
 
 export type RemoteWindowVerticalAlign = 'center' | 'top';
@@ -484,21 +370,11 @@ export function resolveAspectRect(
   _displayMode: RemoteWindowDisplayMode = 'fit',
   verticalAlign: RemoteWindowVerticalAlign = 'center',
 ): RemoteWindowSurfaceRect {
-  const surfaceWidth = Math.max(1, surface.width);
-  const surfaceHeight = Math.max(1, surface.height);
-  const sourceWidth = Math.max(1, source.width);
-  const sourceHeight = Math.max(1, source.height);
-  // Fill requests source adaptation at the control boundary. Rendering always
-  // uses the actual source, including while resize is pending or constrained.
-  const scaleRatio = Math.min(surfaceWidth / sourceWidth, surfaceHeight / sourceHeight);
-  const baseWidth = sourceWidth * scaleRatio;
-  const baseHeight = sourceHeight * scaleRatio;
-  return {
-    left: (surfaceWidth - baseWidth) / 2,
-    top: verticalAlign === 'top' ? 0 : (surfaceHeight - baseHeight) / 2,
-    width: baseWidth,
-    height: baseHeight,
-  };
+  const rect = evalNetworkWasm<
+    { surface: RemoteWindowSurfaceSize; source: { width: number; height: number }; verticalAlign: string },
+    RawSemanticsRect
+  >('window_aspect_rect', { surface, source, verticalAlign });
+  return toSurfaceRect(rect);
 }
 
 export function resolveRemoteWindowCanvasPixelSize(
@@ -507,37 +383,39 @@ export function resolveRemoteWindowCanvasPixelSize(
   pipActive: boolean,
   preserveSourceResolution = false,
 ): RemoteWindowSurfaceSize {
-  const safeW = Math.max(1, Math.round(sourceWidth));
-  const safeH = Math.max(1, Math.round(sourceHeight));
-  const maxEdge = pipActive ? 640 : preserveSourceResolution ? Math.max(safeW, safeH) : 1920;
-  const sourceMaxEdge = Math.max(safeW, safeH);
-  const scaleDown = sourceMaxEdge > maxEdge ? maxEdge / sourceMaxEdge : 1;
-  return {
-    width: Math.max(1, Math.round(safeW * scaleDown)),
-    height: Math.max(1, Math.round(safeH * scaleDown)),
-  };
+  return evalNetworkWasm<
+    {
+      sourceWidth: number;
+      sourceHeight: number;
+      pipActive: boolean;
+      preserveSourceResolution: boolean;
+    },
+    RemoteWindowSurfaceSize
+  >('window_canvas_pixel_size', {
+    sourceWidth,
+    sourceHeight,
+    pipActive,
+    preserveSourceResolution,
+  });
 }
 
 export function resolveZoomedContentRect(
   surface: RemoteWindowSurfaceSize,
   source: RemoteWindowSurfaceSize,
   viewport: RemoteWindowViewportState,
-  displayMode: RemoteWindowDisplayMode = 'fit',
+  _displayMode: RemoteWindowDisplayMode = 'fit',
   verticalAlign: RemoteWindowVerticalAlign = 'center',
 ): { base: RemoteWindowSurfaceRect; content: RemoteWindowSurfaceRect } {
-  const base = resolveAspectRect(surface, source, displayMode, verticalAlign);
-  const scale = Math.max(1, viewport.scale);
-  const scaledWidth = base.width * scale;
-  const scaledHeight = base.height * scale;
-  return {
-    base,
-    content: {
-      left: base.left - (scaledWidth - base.width) / 2 + viewport.panX,
-      top: base.top - (scaledHeight - base.height) / 2 + viewport.panY,
-      width: scaledWidth,
-      height: scaledHeight,
+  const outcome = evalNetworkWasm<
+    {
+      surface: RemoteWindowSurfaceSize;
+      source: RemoteWindowSurfaceSize;
+      viewport: RemoteWindowViewportState;
+      verticalAlign: string;
     },
-  };
+    { base: RawSemanticsRect; content: RawSemanticsRect }
+  >('window_zoomed_content_rect', { surface, source, viewport, verticalAlign });
+  return { base: toSurfaceRect(outcome.base), content: toSurfaceRect(outcome.content) };
 }
 
 export function resolveRemoteWindowNormalizedPoint(
@@ -547,27 +425,23 @@ export function resolveRemoteWindowNormalizedPoint(
   clientX: number,
   clientY: number,
 ): { x: number; y: number; normalizedX: number; normalizedY: number } | null {
-  if (
-    surfaceRect.width <= 0
-    || surfaceRect.height <= 0
-    || contentRect.width <= 0
-    || contentRect.height <= 0
-    || sourceRect.width <= 0
-    || sourceRect.height <= 0
-  ) {
-    return null;
-  }
-  const normalizedX = (clientX - surfaceRect.left - contentRect.left) / Math.max(1, contentRect.width);
-  const normalizedY = (clientY - surfaceRect.top - contentRect.top) / Math.max(1, contentRect.height);
-  if (normalizedX < 0 || normalizedX > 1 || normalizedY < 0 || normalizedY > 1) {
-    return null;
-  }
-  return {
-    x: sourceRect.x + normalizedX * sourceRect.width,
-    y: sourceRect.y + normalizedY * sourceRect.height,
-    normalizedX,
-    normalizedY,
-  };
+  const outcome = evalNetworkWasm<
+    {
+      surfaceRect: RawSemanticsRect;
+      contentRect: RawSemanticsRect;
+      sourceRect: RemoteWindowStreamRect;
+      clientX: number;
+      clientY: number;
+    },
+    { point?: { x: number; y: number; normalizedX: number; normalizedY: number } }
+  >('window_normalized_point', {
+    surfaceRect: fromSurfaceRect(surfaceRect),
+    contentRect: fromSurfaceRect(contentRect),
+    sourceRect,
+    clientX,
+    clientY,
+  });
+  return outcome.point ?? null;
 }
 
 export interface RemoteWindowNormalizedCropRect {
@@ -587,34 +461,19 @@ export function resolveRemoteTiledViewerCropRect(params: {
   wantedTargetIds: ReadonlyArray<string>;
   activeTarget?: { pid?: number; windowId?: string } | null;
 }): RemoteWindowNormalizedCropRect | null {
-  const { slots, wantedTargetIds, activeTarget } = params;
-  if (!slots || slots.length === 0 || wantedTargetIds.length === 0) {
-    return null;
-  }
-  const wantedSet = new Set(wantedTargetIds);
-  const matched = slots.filter(
-    (s) => wantedSet.has(s.targetId)
-      || (activeTarget?.pid !== undefined && activeTarget.pid === s.pid && activeTarget.windowId === String(s.windowId)),
-  );
-  if (matched.length === 0) {
-    return null;
-  }
-  let minX = 1;
-  let minY = 1;
-  let maxX = 0;
-  let maxY = 0;
-  for (const s of matched) {
-    minX = Math.min(minX, s.nx);
-    minY = Math.min(minY, s.ny);
-    maxX = Math.max(maxX, s.nx + s.nw);
-    maxY = Math.max(maxY, s.ny + s.nh);
-  }
-  const nw = maxX - minX;
-  const nh = maxY - minY;
-  if (nw <= 0.01 || nh <= 0.01 || (nw >= 0.995 && nh >= 0.995)) {
-    return null;
-  }
-  return { nx: minX, ny: minY, nw, nh };
+  const outcome = evalNetworkWasm<
+    {
+      slots?: ReadonlyArray<{ targetId: string; pid: number; windowId: number; nx: number; ny: number; nw: number; nh: number }>;
+      wantedTargetIds: ReadonlyArray<string>;
+      activeTarget?: { pid?: number; windowId?: string } | null;
+    },
+    { crop?: RemoteWindowNormalizedCropRect }
+  >('window_tiled_viewer_crop', {
+    slots: params.slots,
+    wantedTargetIds: params.wantedTargetIds,
+    activeTarget: params.activeTarget ?? null,
+  });
+  return outcome.crop ?? null;
 }
 
 /**
@@ -646,29 +505,23 @@ export function buildRemoteWindowPreviewSlots<
   origHeight?: number;
   title: string;
 }> {
-  const count = targets.length;
-  if (count === 0) return [];
-  const rows = count <= 2 ? 1 : 2;
-  const cols = count <= 2 ? count : Math.ceil(count / 2);
-  return targets.map((t, idx) => {
-    const row = Math.floor(idx / cols);
-    const col = idx % cols;
-    const bounds = t.videoTarget.windowBoundsTopLeftPx;
-    const origWidth = bounds && Number.isFinite(bounds.width) && bounds.width > 0 ? Math.round(bounds.width) : undefined;
-    const origHeight = bounds && Number.isFinite(bounds.height) && bounds.height > 0 ? Math.round(bounds.height) : undefined;
-    return {
-      targetId: t.streamTargetId,
-      pid: t.videoTarget.pid,
-      windowId: Number(t.videoTarget.windowId) || 0,
-      nx: col / cols,
-      ny: row / rows,
-      nw: 1 / cols,
-      nh: 1 / rows,
-      ...(origWidth ? { origWidth } : {}),
-      ...(origHeight ? { origHeight } : {}),
-      title: t.videoTarget.ownerName || t.videoTarget.title || 'App',
-    };
-  });
+  return evalNetworkWasm<
+    { targets: ReadonlyArray<T> },
+    {
+      slots: Array<{
+        targetId: string;
+        pid: number;
+        windowId: number;
+        nx: number;
+        ny: number;
+        nw: number;
+        nh: number;
+        origWidth?: number;
+        origHeight?: number;
+        title: string;
+      }>;
+    }
+  >('window_preview_slots', { targets }).slots;
 }
 
 export function resolveRemoteWindowVideoProfile(

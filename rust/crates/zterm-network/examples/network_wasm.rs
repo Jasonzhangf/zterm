@@ -48,6 +48,16 @@ use zterm_network::last_stream_target::{
     ResolveCanonicalAppTargetRequest, SelectionDecisionRequest, TargetMatchRequest,
     DEFAULT_LAST_STREAM_TARGET_COLD_POLICY,
 };
+use zterm_network::remote_window_semantics::{
+    aspect_rect_chips, canvas_pixel_size_chips, default_target_chips, display_source_size_chips,
+    ice_direct_tier_chips, media_content_rect_chips, normalized_point_chips,
+    playout_delay_chips, preview_slots_chips, semantics_groups_chips, stream_bitrate_chips,
+    target_semantics_chips, tiled_viewer_crop_chips, zoomed_content_rect_chips,
+    AspectRectRequest, CanvasPixelSizeRequest, DefaultTargetRequest, DisplaySourceSizeRequest,
+    IceDirectTierRequest, MediaContentRectRequest, NormalizedPointRequest, PlayoutDelayRequest,
+    PreviewSlotsRequest, SemanticsGroupsRequest, StreamBitrateRequest, TargetSemanticsRequest,
+    TiledViewerCropRequest, ZoomedContentRectRequest, DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY,
+};
 use zterm_network::remote_window_stream::{
     stream_enabled_ops_chips, stream_legacy_phase_chips, stream_transition_chips,
     LegacyPhaseRequest, StreamEnabledOpsRequest, StreamTransitionRequest,
@@ -695,6 +705,76 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
         "window_stream_legacy_phase" => {
             let r: LegacyPhaseRequest = parse(req)?;
             let out = stream_legacy_phase_chips().run(&DEFAULT_REMOTE_WINDOW_STREAM_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_semantics_target" => {
+            let r: TargetSemanticsRequest = parse(req)?;
+            let out = target_semantics_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_semantics_groups" => {
+            let r: SemanticsGroupsRequest = parse(req)?;
+            let out = semantics_groups_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_semantics_default_target" => {
+            let r: DefaultTargetRequest = parse(req)?;
+            let out = default_target_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_display_source_size" => {
+            let r: DisplaySourceSizeRequest = parse(req)?;
+            let out = display_source_size_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_media_content_rect" => {
+            let r: MediaContentRectRequest = parse(req)?;
+            let out = media_content_rect_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_aspect_rect" => {
+            let r: AspectRectRequest = parse(req)?;
+            let out = aspect_rect_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_zoomed_content_rect" => {
+            let r: ZoomedContentRectRequest = parse(req)?;
+            let out = zoomed_content_rect_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_canvas_pixel_size" => {
+            let r: CanvasPixelSizeRequest = parse(req)?;
+            let out = canvas_pixel_size_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_normalized_point" => {
+            let r: NormalizedPointRequest = parse(req)?;
+            let out = normalized_point_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_tiled_viewer_crop" => {
+            let r: TiledViewerCropRequest = parse(req)?;
+            let out = tiled_viewer_crop_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_preview_slots" => {
+            let r: PreviewSlotsRequest = parse(req)?;
+            let out = preview_slots_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_stream_bitrate" => {
+            let r: StreamBitrateRequest = parse(req)?;
+            let out = stream_bitrate_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_playout_delay" => {
+            let r: PlayoutDelayRequest = parse(req)?;
+            let out = playout_delay_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "window_ice_direct_tier" => {
+            let r: IceDirectTierRequest = parse(req)?;
+            let out = ice_direct_tier_chips().run(&DEFAULT_REMOTE_WINDOW_SEMANTICS_COLD_POLICY, r)?;
             to_json(&out)
         }
         "window_app_name" => {
