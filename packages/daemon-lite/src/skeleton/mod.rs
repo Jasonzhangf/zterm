@@ -1,4 +1,5 @@
 pub mod protocol;
+pub(crate) mod mux_protocol_policy;
 pub mod public_v1_http;
 pub mod public_v1_infra_http;
 pub mod relay;

@@ -55,7 +55,7 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "packages/daemon-lite/src/operators/delivery.rs",
   "packages/daemon-lite/src/operators/transfer/mod.rs",
   "packages/daemon-lite/src/operators/windows_unlock.rs",
-  "packages/daemon-lite/src/skeleton/protocol.rs",
+  "packages/daemon-lite/src/skeleton/mux_protocol_policy.rs",
   "packages/daemon-lite/src/skeleton/ws.rs",
   "packages/daemon-lite/src/operators/transfer/ws.rs",
   "packages/daemon-lite/src/skeleton/public_v1_http.rs",
@@ -142,6 +142,7 @@ export const ZERO_BRANCH_CIRCUIT_RUST_FILES = [
   "rust/crates/zterm-terminal/src/frame_assembly.rs",
   "packages/daemon-lite/src/operators/file_hub_policy.rs",
   "packages/daemon-lite/src/operators/transfer/paste_policy.rs",
+  "packages/daemon-lite/src/skeleton/mux_protocol_policy.rs",
   "rust/bins/zterm-media-rs/src/encoder_fsm.rs",
   "rust/bins/zterm-media-rs/src/stage_fsm.rs",
 ];

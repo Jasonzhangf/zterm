@@ -814,7 +814,7 @@ pub const CHIP_REGISTRY: &[ChipRegistryRow] = &[
         in_port: "raw_frame",
         out_port: "frame_route",
         effect: "Pure",
-        owner: "packages/daemon-lite/src/skeleton/protocol.rs",
+        owner: "packages/daemon-lite/src/skeleton/mux_protocol_policy.rs",
         sealed_ref: "",
     },
     ChipRegistryRow {
@@ -824,7 +824,7 @@ pub const CHIP_REGISTRY: &[ChipRegistryRow] = &[
         in_port: "width_facts",
         out_port: "width_action",
         effect: "Pure",
-        owner: "packages/daemon-lite/src/skeleton/protocol.rs",
+        owner: "packages/daemon-lite/src/skeleton/mux_protocol_policy.rs",
         sealed_ref: "",
     },
     ChipRegistryRow {
