@@ -241,19 +241,39 @@ pub struct NetworkRouteDecision {
     pub rule_id: &'static str,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NetworkRouteFacts {
+    pub from_state: NetworkRouteState,
+    pub event: NetworkRouteEvent,
+    pub user_policy: NetworkRouteUserPolicy,
+    pub relay_available: bool,
+}
+
+fn chip_classify_route_transition_request(
+    _cold: &NetworkRouteColdPolicy,
+    hot: NetworkRouteHotInput,
+) -> Result<NetworkRouteFacts, String> {
+    Ok(NetworkRouteFacts {
+        from_state: hot.from_state,
+        event: hot.event,
+        user_policy: hot.user_policy,
+        relay_available: hot.relay_available,
+    })
+}
+
 fn chip_evaluate_route_transition(
     cold: &NetworkRouteColdPolicy,
-    hot: NetworkRouteHotInput,
+    facts: NetworkRouteFacts,
 ) -> Result<NetworkRouteDecision, String> {
     let row = lut::pla_ordered(
         cold.transitions,
         |r| {
             logic::and4(
-                r.from_state.is_none_or(|s| cmp::eq(s, hot.from_state)),
-                cmp::eq(r.event, hot.event),
-                r.user_policy.is_none_or(|p| cmp::eq(p, hot.user_policy)),
+                r.from_state.is_none_or(|s| cmp::eq(s, facts.from_state)),
+                cmp::eq(r.event, facts.event),
+                r.user_policy.is_none_or(|p| cmp::eq(p, facts.user_policy)),
                 r.relay_available
-                    .is_none_or(|v| cmp::eq(v, hot.relay_available)),
+                    .is_none_or(|v| cmp::eq(v, facts.relay_available)),
             )
         },
         |r| Ok(*r),
@@ -275,13 +295,22 @@ pub fn network_route_chips(
         "net.route.transition",
         "route_transition_request",
         "route_transition_decision",
-        [Chip::new(
-            "evaluate_route_transition",
-            "route_transition_request",
-            "route_transition_decision",
-            Effect::Pure,
-            chip_evaluate_route_transition,
-        )],
+        [
+            Chip::new(
+                "classify_route_transition_request",
+                "route_transition_request",
+                "route_transition_facts",
+                Effect::Pure,
+                chip_classify_route_transition_request,
+            ),
+            Chip::new(
+                "evaluate_route_transition",
+                "route_transition_facts",
+                "route_transition_decision",
+                Effect::Pure,
+                chip_evaluate_route_transition,
+            ),
+        ],
     )
 }
 

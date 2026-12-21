@@ -4,6 +4,7 @@
 //! `result_len`, `eval_json`) with ZERO host imports and no `i64`/`u64` return types
 //! (safe across Node, Electron, Android WebView, HarmonyOS WebView, and browsers).
 
+use pipeline_runtime::ontology::CompositeChip;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -35,6 +36,20 @@ use zterm_network::client_route::{
     NetworkRouteEvalContext, NetworkRouteMemory, RankableTraversalCandidate,
 };
 use zterm_network::config::active_network_policy;
+use zterm_network::relay_directory::{
+    relay_app_normalization_chips, relay_directory_filter_chips, relay_endpoint_normalization_chips,
+    relay_session_normalization_chips, relay_update_validation_chips,
+    RelayDirectoryFilterRequest, RelayNormalizeRequest, RelayUpdateValidationRequest,
+    DEFAULT_RELAY_DIRECTORY_COLD_POLICY,
+};
+use zterm_network::path_prober::{
+    apply_post_switch_rollback_penalty, compute_historical_success_rate,
+    compute_path_quality_score, create_initial_path_health, create_post_switch_guard,
+    evaluate_post_switch_health, is_path_due_for_probe, record_active_path_telemetry,
+    record_multi_path_probe_result, select_best_healthy_path, should_probe_entry,
+    ActivePathTelemetry, MachinePathCandidate, MachinePathHealth, MultiPathProbeOutcome,
+    MultiPathSwitchPolicy, PostSwitchGuardOptions, PostSwitchGuardState, ProberSelectRequest,
+};
 
 thread_local! {
     static LAST_RESULT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
@@ -473,6 +488,161 @@ fn dispatch(op: &str, req: &[u8]) -> Result<Vec<u8>, String> {
             }
             let r: Req = parse(req)?;
             let out = evaluate_client_link_telemetry(&r.prev, r.input)?;
+            to_json(&out)
+        }
+        "prober_initial_health" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                candidate: MachinePathCandidate,
+            }
+            let r: Req = parse(req)?;
+            to_json(&create_initial_path_health(r.candidate))
+        }
+        "prober_is_due" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                health: MachinePathHealth,
+                now_ms: u64,
+                #[serde(default)]
+                force: bool,
+            }
+            let r: Req = parse(req)?;
+            to_json(&is_path_due_for_probe(&r.health, r.now_ms, r.force))
+        }
+        "prober_should_probe" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                entry: MachinePathHealth,
+                #[serde(default)]
+                active_path_id: Option<String>,
+                #[serde(default)]
+                force: bool,
+                now_ms: u64,
+                interval_ms: u64,
+            }
+            let r: Req = parse(req)?;
+            to_json(&should_probe_entry(
+                &r.entry,
+                r.active_path_id.as_deref(),
+                r.force,
+                r.now_ms,
+                r.interval_ms,
+            ))
+        }
+        "prober_record_result" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                prev: MachinePathHealth,
+                outcome: MultiPathProbeOutcome,
+                now_ms: u64,
+            }
+            let r: Req = parse(req)?;
+            to_json(&record_multi_path_probe_result(
+                &r.prev,
+                &r.outcome,
+                r.now_ms,
+            ))
+        }
+        "prober_record_telemetry" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                prev: MachinePathHealth,
+                telemetry: ActivePathTelemetry,
+                now_ms: u64,
+            }
+            let r: Req = parse(req)?;
+            to_json(&record_active_path_telemetry(
+                &r.prev,
+                &r.telemetry,
+                r.now_ms,
+            ))
+        }
+        "prober_rollback_penalty" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                prev: MachinePathHealth,
+                now_ms: u64,
+                reason: String,
+            }
+            let r: Req = parse(req)?;
+            to_json(&apply_post_switch_rollback_penalty(
+                &r.prev,
+                r.now_ms,
+                &r.reason,
+            ))
+        }
+        "prober_historical_success_rate" => {
+            let health: MachinePathHealth = parse(req)?;
+            to_json(&compute_historical_success_rate(&health))
+        }
+        "prober_quality_score" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                health: MachinePathHealth,
+                #[serde(default)]
+                policy: MultiPathSwitchPolicy,
+            }
+            let r: Req = parse(req)?;
+            to_json(&compute_path_quality_score(&r.health, r.policy))
+        }
+        "prober_select_path" => {
+            let r: ProberSelectRequest = parse(req)?;
+            to_json(&select_best_healthy_path(
+                &r.table,
+                r.current_path_id.as_deref(),
+                r.policy,
+            ))
+        }
+        "prober_create_guard" => {
+            let r: PostSwitchGuardOptions = parse(req)?;
+            to_json(&create_post_switch_guard(&r))
+        }
+        "prober_evaluate_post_switch" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Req {
+                guard: PostSwitchGuardState,
+                new_health: MachinePathHealth,
+                #[serde(default)]
+                policy: MultiPathSwitchPolicy,
+            }
+            let r: Req = parse(req)?;
+            to_json(&evaluate_post_switch_health(
+                &r.guard,
+                &r.new_health,
+                r.policy,
+            ))
+        }
+        "relay_validate_update" => {
+            let r: RelayUpdateValidationRequest = parse(req)?;
+            let out = relay_update_validation_chips().run(&DEFAULT_RELAY_DIRECTORY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "relay_normalize_endpoints" => {
+            let r: RelayNormalizeRequest = parse(req)?;
+            let out = relay_endpoint_normalization_chips().run(&DEFAULT_RELAY_DIRECTORY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "relay_normalize_sessions" => {
+            let r: RelayNormalizeRequest = parse(req)?;
+            let out = relay_session_normalization_chips().run(&DEFAULT_RELAY_DIRECTORY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "relay_normalize_apps" => {
+            let r: RelayNormalizeRequest = parse(req)?;
+            let out = relay_app_normalization_chips().run(&DEFAULT_RELAY_DIRECTORY_COLD_POLICY, r)?;
+            to_json(&out)
+        }
+        "relay_filter_directory" => {
+            let r: RelayDirectoryFilterRequest = parse(req)?;
+            let out = relay_directory_filter_chips().run(&DEFAULT_RELAY_DIRECTORY_COLD_POLICY, r)?;
             to_json(&out)
         }
         other => Err(format!("unknown zterm-network wasm op: {other}")),

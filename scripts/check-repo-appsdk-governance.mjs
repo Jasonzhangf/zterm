@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const EXPECTED_APPSDK_UPSTREAM_COMMIT = "c78e563a9585b92b9e939cf144fdfd437fb9449d";
+export const EXPECTED_APPSDK_UPSTREAM_COMMIT = "53952e4e57a3854efc6a28d1a72b7b3a5faaa4ef";
 export const EXPECTED_TABLE_ENGINE_REV = "ae45194cbfd7a55b6878e9078e9730a4e0630902";
 
 export const FORBIDDEN_LAYER_DIRS = new Set([
@@ -69,6 +69,8 @@ export const COMPILE_TIME_CHIP_RUST_FILES = [
   "rust/crates/zterm-network/src/qos_circuit.rs",
   "rust/crates/zterm-network/src/client_route.rs",
   "rust/crates/zterm-network/src/client_abr.rs",
+  "rust/crates/zterm-network/src/path_prober.rs",
+  "rust/crates/zterm-network/src/relay_directory.rs",
   "rust/crates/zterm-capture-vt/src/capture_policy_chips.rs",
   "rust/crates/zterm-input/src/input_policy_chips.rs",
   "android/native/dagpipe/src/ontology.rs",
@@ -116,6 +118,8 @@ export const ZERO_BRANCH_CIRCUIT_RUST_FILES = [
   "rust/crates/zterm-network/src/qos_circuit.rs",
   "rust/crates/zterm-network/src/client_route.rs",
   "rust/crates/zterm-network/src/client_abr.rs",
+  "rust/crates/zterm-network/src/path_prober.rs",
+  "rust/crates/zterm-network/src/relay_directory.rs",
 ];
 
 function stripRustCommentsAndStrings(src) {

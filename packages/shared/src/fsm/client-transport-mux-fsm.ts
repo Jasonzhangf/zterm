@@ -123,6 +123,17 @@ const currentGeneration = (m: MuxTableMemory, e: ClientTransportMuxEvent) =>
   'generation' in e && e.generation === m.generation;
 const openingChannel = (m: MuxTableMemory, e: ClientTransportMuxEvent) =>
   currentGeneration(m, e) && 'channelId' in e && m.channels[e.channelId] === 'OPENING';
+const channelIdOf = (e: ClientTransportMuxEvent): string => ('channelId' in e ? e.channelId : '');
+const eventReasonOf = (e: ClientTransportMuxEvent): string | undefined => ('reason' in e ? e.reason : undefined);
+const removeChannel = (m: MuxTableMemory, channelId: string): MuxTableMemory => {
+  const nextChannels = { ...m.channels };
+  delete nextChannels[channelId];
+  return { ...m, channels: nextChannels };
+};
+const setChannelState = (m: MuxTableMemory, channelId: string, state: MuxChannelState): MuxTableMemory => ({
+  ...m,
+  channels: { ...m.channels, [channelId]: state },
+});
 const pressureChange: MuxRow['reduce'] = (m, _e, ctx, state) => ({
   ...m, state, transportState: state, enteredStateAtMs: ctx.nowMs,
 });
@@ -130,10 +141,10 @@ const closeTransport = {
   guard: currentGeneration,
   reduce: (m, e, ctx, state) => ({
     ...m, state, transportState: state, channels: {}, enteredStateAtMs: ctx.nowMs,
-    lastError: e.type === 'TRANSPORT_CLOSED' ? (e.reason ?? null) : null,
+    lastError: eventReasonOf(e) ?? null,
   }),
   actions: (_m, e) => [{
-    reason: (e.type === 'TRANSPORT_CLOSED' && e.reason) || '物理传输已关闭，清空全部 mux channel',
+    reason: eventReasonOf(e) || '物理传输已关闭，清空全部 mux channel',
     shouldResetAllChannels: true,
   }],
 } satisfies Pick<MuxRow, 'guard' | 'reduce' | 'actions'>;
@@ -175,53 +186,35 @@ const muxRows: readonly MuxRule[] = [
   {
     from: ['OPEN', 'BACKPRESSURED'], op: 'CHANNEL_OPEN_START',
     guard: (m, e) => e.type === 'CHANNEL_OPEN_START' && (!m.channels[e.channelId] || m.channels[e.channelId] === 'CLOSED'),
-    reduce: (m, e) => ({
-      ...m,
-      channels: e.type === 'CHANNEL_OPEN_START' ? { ...m.channels, [e.channelId]: 'OPENING' } : m.channels,
-    }),
+    reduce: (m, e) => setChannelState(m, channelIdOf(e), 'OPENING'),
     actions: (_m, e) => [{
-      reason: `打开 mux channel ${e.type === 'CHANNEL_OPEN_START' ? e.channelId : ''}`,
+      reason: `打开 mux channel ${channelIdOf(e)}`,
       shouldResetAllChannels: false,
     }],
   },
   {
     from: '*', op: 'CHANNEL_OPEN_ACK', guard: openingChannel,
-    reduce: (m, e) => ({
-      ...m,
-      channels: e.type === 'CHANNEL_OPEN_ACK' ? { ...m.channels, [e.channelId]: 'OPEN' } : m.channels,
-    }),
+    reduce: (m, e) => setChannelState(m, channelIdOf(e), 'OPEN'),
     actions: (_m, e) => [{
-      reason: `mux channel ${e.type === 'CHANNEL_OPEN_ACK' ? e.channelId : ''} 已就绪`,
+      reason: `mux channel ${channelIdOf(e)} 已就绪`,
       shouldResetAllChannels: false,
     }],
   },
   {
     from: '*', op: 'CHANNEL_OPEN_FAILED', guard: openingChannel,
-    reduce: (m, e) => {
-      if (e.type !== 'CHANNEL_OPEN_FAILED') return m;
-      const nextChannels = { ...m.channels };
-      delete nextChannels[e.channelId];
-      return { ...m, channels: nextChannels, lastError: e.reason };
-    },
+    reduce: (m, e) => ({ ...removeChannel(m, channelIdOf(e)), lastError: eventReasonOf(e) ?? null }),
     actions: (_m, e) => [{
-      reason: e.type === 'CHANNEL_OPEN_FAILED'
-        ? `mux channel ${e.channelId} 打开失败，原子清除注册表：${e.reason}`
-        : 'channel open failed',
+      reason: `mux channel ${channelIdOf(e)} 打开失败，原子清除注册表：${eventReasonOf(e) ?? ''}`,
       shouldResetAllChannels: false,
-      shouldDropPhantomChannelId: e.type === 'CHANNEL_OPEN_FAILED' ? e.channelId : undefined,
+      shouldDropPhantomChannelId: channelIdOf(e) || undefined,
     }],
   },
   {
     from: '*', op: 'CHANNEL_CLOSE',
     guard: (m, e) => e.type === 'CHANNEL_CLOSE' && Boolean(m.channels[e.channelId] && m.channels[e.channelId] !== 'CLOSED'),
-    reduce: (m, e) => {
-      if (e.type !== 'CHANNEL_CLOSE') return m;
-      const nextChannels = { ...m.channels };
-      delete nextChannels[e.channelId];
-      return { ...m, channels: nextChannels };
-    },
+    reduce: (m, e) => removeChannel(m, channelIdOf(e)),
     actions: (_m, e) => [{
-      reason: `关闭 mux channel ${e.type === 'CHANNEL_CLOSE' ? e.channelId : ''}`,
+      reason: `关闭 mux channel ${channelIdOf(e)}`,
       shouldResetAllChannels: false,
     }],
   },
