@@ -226,6 +226,11 @@ function toMacRemoteStreamAppDescriptor(
   };
 }
 
+import {
+  resolveMacStreamSourceBehavior,
+  type MacRemoteStreamSourceKind,
+} from '../../operators/mac-source-policy';
+
 function buildRemoteTargetChangeInfo(
   activeTarget: RemoteWindowStreamTargetManifest,
   selectedTargets: readonly RemoteWindowStreamTargetManifest[],
@@ -233,13 +238,27 @@ function buildRemoteTargetChangeInfo(
 ) {
   const primary = toMacRemoteStreamAppDescriptor(activeTarget);
   const selected = selectedTargets.length > 0 ? selectedTargets : [activeTarget];
+  const isDisplay = isDesktopDisplayTarget(activeTarget) && selected.length <= 1;
+  const isBrowser = !isDisplay && isRemoteWindowBrowserTarget(activeTarget) && selected.length <= 1;
+  const sourceKind: MacRemoteStreamSourceKind = isDisplay
+    ? 'fullscreen'
+    : isBrowser
+      ? 'browser'
+      : (selected.length >= 2 || isolation === 'merged')
+        ? 'group'
+        : isolation === 'standalone'
+          ? 'standalone'
+          : 'group';
+  const resolvedIsolation: 'merged' | 'standalone' = sourceKind === 'group' ? 'merged' : 'standalone';
   return {
     targetId: activeTarget.streamTargetId,
     ...(primary.appName ? { appName: primary.appName } : {}),
     ...(primary.appBundleId ? { appBundleId: primary.appBundleId } : {}),
-    isolation,
-    selectedTargetIds: selected.map((t) => t.streamTargetId),
-    selectedApps: selected.map(toMacRemoteStreamAppDescriptor),
+    sourceKind,
+    mode: sourceKind === 'fullscreen' ? ('desktop' as const) : null,
+    isolation: resolvedIsolation,
+    selectedTargetIds: sourceKind === 'group' ? selected.map((t) => t.streamTargetId) : [],
+    selectedApps: sourceKind === 'group' ? selected.map(toMacRemoteStreamAppDescriptor) : [],
   };
 }
 
@@ -249,6 +268,7 @@ interface MacRemoteWindowStageProps {
   embedded?: boolean;
   persistKey?: string;
   preferSharedGroupRestore?: boolean;
+  streamSourceKind?: MacRemoteStreamSourceKind;
   sourcePersistKey?: string;
   slotCrop?: MacRemoteTiledSlotProp;
   dedicatedStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
@@ -258,7 +278,7 @@ interface MacRemoteWindowStageProps {
   preferredSelectedTargetIds?: readonly string[];
   preferredSelectedApps?: readonly MacRemoteStreamAppDescriptor[];
   thumbHostKey?: string;
-  hostEndpoint?: (Pick<EditableHost, 'bridgeHost' | 'bridgePort'> & { authToken?: string }) | null;
+  hostEndpoint?: (Pick<EditableHost, 'bridgeHost' | 'bridgePort'> & { authToken?: string; hostCapabilities?: readonly string[] }) | null;
   preferBrowserTarget?: boolean;
   transport: MacRemoteWindowTransportPort | null;
   onReconnectTransport?: () => void;
@@ -268,6 +288,8 @@ interface MacRemoteWindowStageProps {
     targetId: string;
     appName?: string;
     appBundleId?: string;
+    sourceKind?: MacRemoteStreamSourceKind;
+    mode?: 'desktop' | 'multi-app' | 'fullscreen-app' | null;
     isolation?: 'merged' | 'standalone';
     selectedTargetIds?: string[];
     selectedApps?: MacRemoteStreamAppDescriptor[];
@@ -359,7 +381,15 @@ function buildSizedVirtualDisplayTarget(
   };
 }
 
-export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, preferSharedGroupRestore = false, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, preferSharedGroupRestore = false, streamSourceKind, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+  const effectiveSourceKind: MacRemoteStreamSourceKind = streamSourceKind
+    ?? (preferBrowserTarget
+      ? 'browser'
+      : dedicatedStreamMode === 'desktop'
+        ? 'fullscreen'
+        : dedicatedStreamMode === 'fullscreen-app'
+          ? 'standalone'
+          : (preferSharedGroupRestore && !sourcePersistKey ? 'group' : 'standalone'));
   const hostEndpointRef = useRef(hostEndpoint);
   hostEndpointRef.current = hostEndpoint;
   const onPanelTargetMenuStateChangeRef = useRef(onPanelTargetMenuStateChange);
@@ -770,6 +800,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           transport.getIceServers?.(routePolicy)
           ?? buildIceServersFromBridgeSettings(bridgeSettingsRef.current, routePolicy),
         getConnectedHostIp: () => hostEndpointRef.current?.bridgeHost ?? null,
+        getHostCapabilities: () => hostEndpointRef.current?.hostCapabilities,
         reconnect: () => {
           if (transport.reconnect) transport.reconnect();
           else onReconnectTransportRef.current?.();
@@ -794,7 +825,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           appBundleId: app.appBundleId,
           title: app.title,
         })),
-        Boolean(preferSharedGroupRestore && !sourcePersistKey && !dedicatedStreamMode),
+        effectiveSourceKind,
+        hostEndpointRef.current?.hostCapabilities,
       );
       mic = new MacVirtualMicController(
         transport,
@@ -829,6 +861,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   }, [embedded, open, persistKey, sourcePersistKey, transport]);
   useEffect(() => {
     if (!sourcePersistKey) {
+      clientRef.current?.setStreamSourceKind(effectiveSourceKind);
+      clientRef.current?.setHostCapabilities(hostEndpointRef.current?.hostCapabilities);
       clientRef.current?.setPreferredTarget(
         dedicatedTargetId,
         preferredSelectedTargetIds,
@@ -847,7 +881,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         })),
       );
     }
-  }, [dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, sourcePersistKey]);
+  }, [effectiveSourceKind, hostEndpoint?.hostCapabilities, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, sourcePersistKey]);
 
   const autoStartAttemptedKeyRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1209,17 +1243,24 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           clientRef.current?.selectStreamTargets(ordered, readSurfaceSize());
           return;
         }
+        if (merge) {
+          clientRef.current?.setStreamSourceKind('group');
+        } else {
+          clientRef.current?.setStreamSourceKind(isDesktopDisplayTarget(target) ? 'fullscreen' : 'standalone');
+        }
         onRemoteStreamTargetChangeRef.current?.(
-          buildRemoteTargetChangeInfo(target, [target], merge ? undefined : 'standalone'),
+          buildRemoteTargetChangeInfo(target, [target], merge ? 'merged' : 'standalone'),
         );
         clientRef.current?.selectStreamTargets([target], readSurfaceSize());
       },
       joinGroup: (group, focusTargetId) => {
         if (group.kind === 'display') {
+          clientRef.current?.setStreamSourceKind('fullscreen');
           dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
           lastTiledSigRef.current = '';
           onTiledSlotsChangeRef.current?.([]);
         } else {
+          clientRef.current?.setStreamSourceKind('group');
           dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
         }
         clientRef.current?.joinActiveGroup(group, focusTargetId ?? null, readSurfaceSize());
@@ -1232,6 +1273,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           onDetachPanelStandaloneApp(target);
           return;
         }
+        clientRef.current?.setStreamSourceKind('standalone');
         onRemoteStreamTargetChangeRef.current?.(
           buildRemoteTargetChangeInfo(target, [target], 'standalone'),
         );
@@ -1636,11 +1678,12 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       onActiveTargetChangeRef.current?.(snapshot.activeTarget);
     }
     if (!sourcePersistKey && snapshot.activeTarget) {
+      const behavior = resolveMacStreamSourceBehavior(effectiveSourceKind);
       onRemoteStreamTargetChangeRef.current?.(
         buildRemoteTargetChangeInfo(
           snapshot.activeTarget,
-          snapshot.selectedTargets,
-          snapshot.selectedTargets.length >= 2 ? 'merged' : undefined,
+          behavior.allowTiledFollowerSync ? snapshot.selectedTargets : [snapshot.activeTarget],
+          behavior.isolation,
         ),
       );
     }

@@ -399,6 +399,62 @@ pub(crate) fn publish_audio_pcm_to_subscribers(
     );
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SubscriberClientClass {
+    Desktop,
+    Mobile,
+}
+
+#[derive(Clone, Copy)]
+struct SubscriberClientClassRule {
+    prefix: Option<&'static str>,
+    preserve_geometry: Option<bool>,
+    class: SubscriberClientClass,
+}
+
+// @table:decisions object=HardwareEncoder module=encoder_pool
+const SUBSCRIBER_CLIENT_CLASS_RULES: &[SubscriberClientClassRule] = &[
+    SubscriberClientClassRule { prefix: Some("mac-"), preserve_geometry: None, class: SubscriberClientClass::Desktop },
+    SubscriberClientClassRule { prefix: Some("win-"), preserve_geometry: None, class: SubscriberClientClass::Desktop },
+    SubscriberClientClassRule { prefix: Some("desktop-"), preserve_geometry: None, class: SubscriberClientClass::Desktop },
+    SubscriberClientClassRule { prefix: Some("android-"), preserve_geometry: None, class: SubscriberClientClass::Mobile },
+    SubscriberClientClassRule { prefix: Some("ios-"), preserve_geometry: None, class: SubscriberClientClass::Mobile },
+    SubscriberClientClassRule { prefix: Some("mobile-"), preserve_geometry: None, class: SubscriberClientClass::Mobile },
+    SubscriberClientClassRule { prefix: Some("phone-"), preserve_geometry: None, class: SubscriberClientClass::Mobile },
+    SubscriberClientClassRule { prefix: Some("harmony-"), preserve_geometry: None, class: SubscriberClientClass::Mobile },
+    SubscriberClientClassRule { prefix: None, preserve_geometry: Some(true), class: SubscriberClientClass::Desktop },
+    SubscriberClientClassRule { prefix: None, preserve_geometry: Some(false), class: SubscriberClientClass::Mobile },
+];
+
+pub(crate) fn classify_subscriber_client_class(
+    client_instance_id: Option<&str>,
+    geometry_policy: Option<&str>,
+) -> SubscriberClientClass {
+    let cid = client_instance_id
+        .map(str::trim)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let preserve_geo = geometry_policy
+        .map(str::trim)
+        .is_some_and(|p| p.eq_ignore_ascii_case("preserve"));
+    if let Ok(Some(rule)) = appsdk_table_engine::find_rule(SUBSCRIBER_CLIENT_CLASS_RULES, |r| {
+        if let Some(prefix) = r.prefix {
+            cid.starts_with(prefix)
+        } else {
+            false
+        }
+    }) {
+        return rule.class;
+    }
+    appsdk_table_engine::find_rule(SUBSCRIBER_CLIENT_CLASS_RULES, |r| {
+        r.prefix.is_none() && r.preserve_geometry == Some(preserve_geo)
+    })
+    .ok()
+    .flatten()
+    .map(|r| r.class)
+    .unwrap_or(SubscriberClientClass::Mobile)
+}
+
 pub(crate) struct ActiveStreamOwner {
     pub ime_click_revision: u64,
     // The exact capture instance. Encoder keys may be reused by replacements.
@@ -424,6 +480,7 @@ pub(crate) struct ActiveStreamOwner {
     pub relay_only: bool,
     pub network_tier: SubscriberNetworkTier,
     pub quality_lane: EncoderQualityLane,
+    pub client_class: SubscriberClientClass,
     pub requested_virtual_size: Option<(u32, u32)>,
     pub last_active_ms: u64,
     pub canvas_width: u32,
@@ -907,7 +964,12 @@ pub(crate) async fn release_stream_resources(mut removed: ActiveStreamOwner, sta
     };
     drop_captures_blocking(dropped_captures).await;
     match release {
-        Ok(_) => reconcile_all_encoders(state).await,
+        Ok(stopped) => {
+            reconcile_all_encoders(state).await;
+            if !stopped && removed.encoder_key.target_pid == crate::workspace_atlas::ATLAS_PID {
+                crate::stream_start::reconcile_atlas_packing_mode(removed.encoder_key, state).await;
+            }
+        }
         Err(reason) => tracing::error!(reason, "Encoder release rejected"),
     }
     if release == Ok(true) && removed.encoder_key.target_pid > 0 && removed.encoder_key.target_window_id > 0 {
@@ -1434,5 +1496,19 @@ mod tests {
         assert_eq!(planned_smooth_lan[&shared_key].bitrate_bps, 2_500_000);
         assert!(meta_smooth_lan[&shared_key].0 >= 1);
         assert!(meta_smooth_lan[&shared_key].1);
+    }
+
+    #[test]
+    fn classifies_subscriber_client_class_by_prefix_and_geometry_fallback() {
+        assert_eq!(classify_subscriber_client_class(Some("mac-abc123"), None), SubscriberClientClass::Desktop);
+        assert_eq!(classify_subscriber_client_class(Some("win-xyz"), None), SubscriberClientClass::Desktop);
+        assert_eq!(classify_subscriber_client_class(Some("desktop-1"), None), SubscriberClientClass::Desktop);
+        assert_eq!(classify_subscriber_client_class(Some("android-session-1"), Some("preserve")), SubscriberClientClass::Mobile);
+        assert_eq!(classify_subscriber_client_class(Some("ios-1"), None), SubscriberClientClass::Mobile);
+        assert_eq!(classify_subscriber_client_class(Some("mobile-1"), None), SubscriberClientClass::Mobile);
+        assert_eq!(classify_subscriber_client_class(Some("phone-1"), None), SubscriberClientClass::Mobile);
+        assert_eq!(classify_subscriber_client_class(Some("harmony-1"), None), SubscriberClientClass::Mobile);
+        assert_eq!(classify_subscriber_client_class(None, Some("preserve")), SubscriberClientClass::Desktop);
+        assert_eq!(classify_subscriber_client_class(Some("custom-client"), None), SubscriberClientClass::Mobile);
     }
 }

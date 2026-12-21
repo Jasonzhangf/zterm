@@ -332,6 +332,8 @@ export interface RemoteWindowVideoProfile {
   overviewMaxBitrateBps: number;
   overviewMaxFrameRateFps: number;
   preferredCodec?: 'auto' | 'h264' | 'hevc' | 'vp9' | 'vp8' | 'av1';
+  /** Explicit client-supported codecs for capability negotiation; legacy clients omit this and stay on H.264. */
+  supportedCodecs?: string[];
   keyframeIntervalSec?: number;
   cursorMode?: 'both' | 'local-only' | 'remote-only';
   /** Pause video frame delivery on host while keeping peer/control transport alive. */

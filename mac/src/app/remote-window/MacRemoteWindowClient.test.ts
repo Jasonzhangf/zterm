@@ -1128,6 +1128,7 @@ describe('MacRemoteWindowClient', () => {
         { targetRef: 'app-window:101:202', appName: 'Antigravity' },
         { targetRef: 'app-window:303:404', appName: 'Gemini Desktop' },
       ],
+      'group',
     );
 
     try {
@@ -1556,6 +1557,90 @@ describe('MacRemoteWindowClient', () => {
       expect(overrideClient.getSnapshot().selectedTargets.map((t) => t.streamTargetId)).toEqual(['100', '200']);
     } finally {
       overrideClient.dispose();
+    }
+  });
+
+  it('never hijacks fullscreen or standalone sources into a live or saved shared app group', async () => {
+    const display = makeTarget('display:1', 'desktop');
+    display.videoTarget.title = '显示器 1';
+    const appA = makeTarget('100', 'app-window');
+    appA.videoTarget.pid = 10;
+    appA.videoTarget.ownerName = 'Safari';
+    appA.videoTarget.title = 'Safari';
+    const appB = makeTarget('200', 'app-window');
+    appB.videoTarget.pid = 20;
+    appB.videoTarget.ownerName = 'iTerm2';
+    appB.videoTarget.title = 'iTerm2';
+    const liveGroup = {
+      groupId: 'app-group:-11:999:0',
+      kind: 'app-group',
+      suggested: false,
+      members: [
+        { targetId: '100', pid: 10, windowId: '100', title: 'Safari' },
+        { targetId: '200', pid: 20, windowId: '200', title: 'iTerm2' },
+      ],
+    };
+
+    const sent: Array<Record<string, any>> = [];
+    let receive: (msg: BridgeServerMessage) => void = () => {};
+    const fsClient = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => { sent.push(msg as Record<string, any>); return true; },
+        onServerMessage: (fn) => { receive = fn; return () => {}; },
+      },
+      false,
+      'fullscreen-never-hijacked',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'fullscreen',
+      ['codec:h264', 'codec:hevc'],
+    );
+    try {
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: { targets: [display, appA, appB], activeGroups: [liveGroup] },
+      } as unknown as BridgeServerMessage);
+      const startMsg = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(startMsg).toBeTruthy();
+      expect(startMsg?.payload?.target?.streamTargetId).toBe('display:1');
+      expect(startMsg?.payload?.joinGroupId).toBeUndefined();
+      // H.264 default + supportedCodecs reported cleanly even when host supports HEVC.
+      expect(startMsg?.payload?.videoProfile?.preferredCodec).toBe('h264');
+      expect(startMsg?.payload?.videoProfile?.supportedCodecs).toEqual(['h264']);
+      expect(fsClient.getSnapshot().selectedTargets.length).toBeLessThanOrEqual(1);
+    } finally {
+      fsClient.dispose();
+    }
+
+    sent.length = 0;
+    const standaloneClient = new MacRemoteWindowClient(
+      {
+        sendRawJson: (msg) => { sent.push(msg as Record<string, any>); return true; },
+        onServerMessage: (fn) => { receive = fn; return () => {}; },
+      },
+      false,
+      'standalone-never-hijacked',
+      '200',
+      undefined,
+      { appName: 'iTerm2', title: 'iTerm2' },
+      undefined,
+      'standalone',
+      ['codec:h264'],
+    );
+    try {
+      await receive({
+        type: 'remote-window-targets-response',
+        payload: { targets: [display, appA, appB], activeGroups: [liveGroup] },
+      } as unknown as BridgeServerMessage);
+      const startMsg = sent.find((m) => m.type === 'remote-window-stream-start-v2-request');
+      expect(startMsg).toBeTruthy();
+      expect(startMsg?.payload?.target?.streamTargetId).toBe('200');
+      expect(startMsg?.payload?.joinGroupId).toBeUndefined();
+      expect(standaloneClient.getSnapshot().selectedTargets.length).toBeLessThanOrEqual(1);
+    } finally {
+      standaloneClient.dispose();
     }
   });
 });

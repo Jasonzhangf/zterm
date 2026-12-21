@@ -35,6 +35,11 @@ import { MacPanelScreenshot, type PanelScreenshotStream } from './MacPanelScreen
 import { MinimalIcon } from '../components/MinimalIcon';
 import { useMacRuntimeState, type MacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
 import { MacNewTabHome } from './workspace/MacNewTabHome';
+import {
+  resolveMacRemoteStreamSourceKind,
+  type MacBindPaneHostMode,
+  type MacRemoteStreamSourceKind,
+} from '../operators/mac-source-policy';
 import type { MacLayoutProfile } from './workspace/layout-profile-operator';
 import type { MacServerDirectoryServer } from './server-directory/MacServerDirectory';
 import type { SyncedWindowGroup } from '@zterm/shared/workspace/synced-layout';
@@ -213,7 +218,7 @@ export function MacTerminalPane({
   onOpenFiles?: () => void;
   pausedTabIds?: ReadonlySet<string>;
   onResumePausedTab?: (tabId: string) => void;
-  onBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => boolean | void;
+  onBindPaneHost?: (paneId: string, host: Host, mode: MacBindPaneHostMode) => boolean | void;
   onSplitAndBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream') => void;
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   onRemoteStreamTargetChange?: (
@@ -223,6 +228,8 @@ export function MacTerminalPane({
       targetId: string;
       appName?: string;
       appBundleId?: string;
+      sourceKind?: MacRemoteStreamSourceKind;
+      mode?: 'desktop' | 'multi-app' | 'fullscreen-app' | null;
       isolation?: 'merged' | 'standalone';
       selectedTargetIds?: string[];
       selectedApps?: MacRemoteStreamAppDescriptor[];
@@ -1553,7 +1560,7 @@ export function MacTerminalPane({
               embedded
               active={isActivePane && !switchingHost}
               persistKey={runtimeKey ? buildMacRemoteStreamScope(runtimeKey, activeTab.id) : undefined}
-              preferSharedGroupRestore={Boolean(runtimeKey && !activeTab.remoteStreamSourceKey && !activeTab.remoteStreamMode && activeTab.remoteStreamIsolation !== 'standalone')}
+              streamSourceKind={resolveMacRemoteStreamSourceKind(activeTab)}
               sourcePersistKey={runtimeKey && activeTab.remoteStreamSourceKey
                 ? buildMacRemoteStreamScope(runtimeKey, activeTab.remoteStreamSourceKey)
                 : undefined}

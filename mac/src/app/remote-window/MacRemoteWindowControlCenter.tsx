@@ -307,9 +307,16 @@ export function MacRemoteWindowControlCenter({
               }}
               style={SELECT_STYLE}
             >
-              <option value="preset">跟随预设 (H.264 硬编)</option>
+              <option value="preset">跟随预设 (H.264 默认兼容)</option>
               <option value="h264">H.264 (VideoToolbox 硬编 · 推荐)</option>
-              <option value="hevc">H.265 / HEVC (VideoToolbox)</option>
+              <option
+                value="hevc"
+                disabled={!(snapshot.hostCapabilities?.some((cap) => cap.trim().toLowerCase() === 'codec:hevc'))}
+              >
+                {snapshot.hostCapabilities?.some((cap) => cap.trim().toLowerCase() === 'codec:hevc')
+                  ? 'H.265 / HEVC (主机支持 · 需客户端发起)'
+                  : 'H.265 / HEVC (当前主机未上报支持)'}
+              </option>
             </select>
           </label>
 

@@ -36,6 +36,18 @@ export type MacNewTabBatchItem =
     }
   | {
       readonly key: string;
+      readonly kind: 'stream:fullscreen';
+      readonly label: string;
+      readonly host: Host;
+    }
+  | {
+      readonly key: string;
+      readonly kind: 'stream:standalone';
+      readonly label: string;
+      readonly host: Host;
+    }
+  | {
+      readonly key: string;
       readonly kind: 'remote-browser';
       readonly label: string;
       readonly host: Host;
@@ -143,6 +155,7 @@ function toEditableTarget(host: Host, overrideSession?: string): EditableHost {
     ipv4Host: host.ipv4Host,
     signalUrl: host.signalUrl,
     transportMode: host.transportMode,
+    hostCapabilities: host.hostCapabilities,
   };
 }
 
@@ -210,9 +223,13 @@ function batchItemToTab(item: MacNewTabBatchItem, index: number): MacWorkbenchTa
     case 'tui':
       return createConnectionTab(toEditableTarget(item.host, item.sessionName), item.host.id);
     case 'remote-stream':
-      return createRemoteStreamTab(toEditableTarget(item.host), item.host.id);
+      return createRemoteStreamTab(toEditableTarget(item.host), item.host.id, { sourceKind: 'group' });
+    case 'stream:fullscreen':
+      return createRemoteStreamTab(toEditableTarget(item.host), item.host.id, { sourceKind: 'fullscreen' });
+    case 'stream:standalone':
+      return createRemoteStreamTab(toEditableTarget(item.host), item.host.id, { sourceKind: 'standalone' });
     case 'remote-browser':
-      return createRemoteStreamTab(toEditableTarget(item.host), item.host.id, { preferredTargetKind: 'browser' });
+      return createRemoteStreamTab(toEditableTarget(item.host), item.host.id, { sourceKind: 'browser', preferredTargetKind: 'browser' });
     case 'local-shell': {
       const sessionName = item.sessionName || `zterm-local-${Date.now().toString(36).slice(-5)}-${index}`;
       return createLocalTmuxTab(sessionName);

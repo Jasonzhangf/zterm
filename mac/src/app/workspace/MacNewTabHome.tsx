@@ -6,6 +6,7 @@ import {
 } from '@zterm/shared';
 import type { SyncedWindowGroup } from '@zterm/shared/workspace/synced-layout';
 import type { MacLayoutProfile } from './layout-profile-operator';
+import type { MacBindPaneHostMode } from '../../operators/mac-source-policy';
 import type { MacServerDirectoryServer } from '../server-directory/MacServerDirectory';
 import {
   dedupeCloudLayoutsPerHost,
@@ -28,7 +29,7 @@ export interface MacNewTabHomeProps {
   onSelectStreamQuick: () => void;
   onSelectWebQuick: () => void;
   onSelectLocalQuick: () => void;
-  onBindHost: (host: Host, mode: 'tui' | 'remote-stream' | 'web') => boolean | void;
+  onBindHost: (host: Host, mode: MacBindPaneHostMode) => boolean | void;
   onOpenHostSession?: (host: Host, sessionName: string) => void;
   onOpenConnectionLauncher: () => void;
   onOpenNewTab?: () => void;
@@ -180,7 +181,11 @@ export function MacNewTabHome({
     setBatchItems((prev) => prev.filter((item) => item.key !== key));
   };
 
-  const handleHostAction = (host: Host, actionKind: 'tui' | 'remote-stream', sessionName?: string) => {
+  const handleHostAction = (
+    host: Host,
+    actionKind: 'tui' | 'remote-stream' | 'stream:fullscreen' | 'stream:standalone' | 'browser',
+    sessionName?: string,
+  ) => {
     setActionError('');
     if (mode === 'multi') {
       const labelBase = host.name || host.bridgeHost;
@@ -193,11 +198,32 @@ export function MacNewTabHome({
           host,
           sessionName: effSession,
         });
+      } else if (actionKind === 'stream:fullscreen') {
+        toggleBatchItem({
+          key: `stream-full:${host.id}`,
+          kind: 'stream:fullscreen',
+          label: `${labelBase} · 独立全屏`,
+          host,
+        });
+      } else if (actionKind === 'stream:standalone') {
+        toggleBatchItem({
+          key: `stream-app:${host.id}`,
+          kind: 'stream:standalone',
+          label: `${labelBase} · 独立应用`,
+          host,
+        });
+      } else if (actionKind === 'browser') {
+        toggleBatchItem({
+          key: `browser:${host.id}`,
+          kind: 'remote-browser',
+          label: `${labelBase} · 浏览器`,
+          host,
+        });
       } else {
         toggleBatchItem({
           key: `stream:${host.id}`,
           kind: 'remote-stream',
-          label: `${labelBase} · 串流`,
+          label: `${labelBase} · 组合`,
           host,
         });
       }
@@ -522,14 +548,40 @@ export function MacNewTabHome({
                       {mode === 'multi' && tuiSelected ? '✓ TUI' : '终端 TUI'}
                     </button>
                     {streamCapable ? (
-                      <button
-                        type="button"
-                        className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && streamSelected ? ' is-selected' : ''}`}
-                        data-testid={`mac-new-tab-host-stream-${host.id}`}
-                        onClick={() => handleHostAction(host, 'remote-stream')}
-                      >
-                        {mode === 'multi' && streamSelected ? '✓ 组合' : '共享组合'}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && streamSelected ? ' is-selected' : ''}`}
+                          data-testid={`mac-new-tab-host-stream-${host.id}`}
+                          onClick={() => handleHostAction(host, 'remote-stream')}
+                        >
+                          {mode === 'multi' && streamSelected ? '✓ 组合' : '共享组合'}
+                        </button>
+                        <button
+                          type="button"
+                          className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`stream-full:${host.id}`) ? ' is-selected' : ''}`}
+                          data-testid={`mac-new-tab-host-fullscreen-${host.id}`}
+                          onClick={() => handleHostAction(host, 'stream:fullscreen')}
+                        >
+                          {mode === 'multi' && selectedKeys.has(`stream-full:${host.id}`) ? '✓ 全屏' : '独立全屏'}
+                        </button>
+                        <button
+                          type="button"
+                          className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`stream-app:${host.id}`) ? ' is-selected' : ''}`}
+                          data-testid={`mac-new-tab-host-standalone-${host.id}`}
+                          onClick={() => handleHostAction(host, 'stream:standalone')}
+                        >
+                          {mode === 'multi' && selectedKeys.has(`stream-app:${host.id}`) ? '✓ 应用' : '独立应用'}
+                        </button>
+                        <button
+                          type="button"
+                          className={`mac-secondary-button mac-new-tab-mini-btn${mode === 'multi' && selectedKeys.has(`browser:${host.id}`) ? ' is-selected' : ''}`}
+                          data-testid={`mac-new-tab-host-browser-${host.id}`}
+                          onClick={() => handleHostAction(host, 'browser')}
+                        >
+                          {mode === 'multi' && selectedKeys.has(`browser:${host.id}`) ? '✓ 浏览器' : '浏览器'}
+                        </button>
+                      </>
                     ) : null}
                   </div>
                   {sessions.length > 0 ? (

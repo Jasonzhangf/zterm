@@ -1311,7 +1311,10 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                         let mut metas = state.atlas_metas.lock().await;
                                         if let Some(meta) = metas.get_mut(&old_key) {
                                             if meta.primary != primary_key {
-                                                if let Some(atlas) = workspace_atlas::compute_primary_secondary_tiles(
+                                                if meta.mode == workspace_atlas::AtlasPackingMode::UniformNative {
+                                                    meta.primary = primary_key;
+                                                    None
+                                                } else if let Some(atlas) = workspace_atlas::compute_primary_secondary_tiles(
                                                     &meta.members,
                                                     primary_key,
                                                     meta.cols,

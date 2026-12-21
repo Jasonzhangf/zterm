@@ -52,6 +52,11 @@ import {
 } from './workbench';
 import type { MacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
 import {
+  resolveMacRemoteStreamSourceKind,
+  type MacBindPaneHostMode,
+  type MacRemoteStreamSourceKind,
+} from '../operators/mac-source-policy';
+import {
   applyPaneDockDrop,
   openDedicatedRemoteStreamTab,
   previewPaneDockLayout,
@@ -88,7 +93,7 @@ interface MacPaneWorkbenchProps {
   bridgeSettings: BridgeSettings;
   pausedTabIds?: ReadonlySet<string>;
   onResumePausedTab?: (tabId: string) => void;
-  onBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => boolean | void;
+  onBindPaneHost?: (paneId: string, host: Host, mode: MacBindPaneHostMode) => boolean | void;
   onSplitAndBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream') => void;
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   onOpenFiles?: () => void;
@@ -370,6 +375,8 @@ export function MacPaneWorkbench({
       targetId: string;
       appName?: string;
       appBundleId?: string;
+      sourceKind?: MacRemoteStreamSourceKind;
+      mode?: 'desktop' | 'multi-app' | 'fullscreen-app' | null;
       isolation?: 'merged' | 'standalone';
       selectedTargetIds?: string[];
       selectedApps?: MacRemoteStreamAppDescriptor[];
@@ -443,6 +450,9 @@ export function MacPaneWorkbench({
   ) => {
     setWorkbench((prev) => {
       const sourceTab = prev.workspace.panes.find((p) => p.id === paneId)?.tabs.find((t) => t.id === tabId);
+      if (resolveMacRemoteStreamSourceKind(sourceTab) !== 'group') {
+        return prev;
+      }
       const hostKey = resolveSharedGroupHostKey(sourceTab);
       const savedLayout = hostKey ? loadMacSharedGroupLayout(hostKey) : null;
       const next = syncRemoteTiledPanels(prev, paneId, tabId, slots, savedLayout);

@@ -37,6 +37,43 @@ const ATLAS_SECONDARY_GRID_RULES: &[(usize, u32, u32)] = &[
     (4, 2, 2),
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AtlasPackingMode {
+    UniformNative,
+    PrimaryPlusQuarter,
+}
+
+// (has_mobile_subscriber, bandwidth_allows_unscaled) -> AtlasPackingMode
+// @table:decisions object=DesktopStage module=workspace_atlas
+const ATLAS_PACKING_MODE_RULES: &[(bool, bool, AtlasPackingMode)] = &[
+    (false, true, AtlasPackingMode::UniformNative),
+    (false, false, AtlasPackingMode::PrimaryPlusQuarter),
+    (true, true, AtlasPackingMode::PrimaryPlusQuarter),
+    (true, false, AtlasPackingMode::PrimaryPlusQuarter),
+];
+
+pub(crate) fn decide_atlas_packing_mode(
+    has_mobile_subscriber: bool,
+    bandwidth_allows_unscaled: bool,
+) -> AtlasPackingMode {
+    appsdk_table_engine::find_rule(ATLAS_PACKING_MODE_RULES, |r| {
+        r.0 == has_mobile_subscriber && r.1 == bandwidth_allows_unscaled
+    })
+    .ok()
+    .flatten()
+    .map(|r| r.2)
+    .unwrap_or(AtlasPackingMode::PrimaryPlusQuarter)
+}
+
+// member_count (2..=5) -> candidate (gcols, grows) grids for UniformNative tight packing.
+// @table:decisions object=DesktopStage module=workspace_atlas
+const ATLAS_UNIFORM_GRID_RULES: &[(usize, &[(u32, u32)])] = &[
+    (2, &[(2, 1), (1, 2)]),
+    (3, &[(3, 1), (2, 2)]),
+    (4, &[(2, 2)]),
+    (5, &[(3, 2)]),
+];
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AtlasCanvasFitPolicy {
     NativeExact,
@@ -114,6 +151,7 @@ pub(crate) struct AtlasMeta {
     pub cols: u32,
     pub rows: u32,
     pub primary: (i32, u32),
+    pub mode: AtlasPackingMode,
 }
 
 pub(crate) struct Atlas {
@@ -237,8 +275,153 @@ pub(crate) fn compute_primary_secondary_tiles(
             cols,
             rows,
             primary: primary_key,
+            mode: AtlasPackingMode::PrimaryPlusQuarter,
         },
     })
+}
+
+/// Tightly packs every group member at equal native resolution (`1.0x`) when no
+/// mobile subscriber is attached and bandwidth allows. Evaluates candidate
+/// grids and picks the one with the largest uniform fit scale inside the 4K
+/// encoder envelope. Secondary windows are never crushed to 1/4 pixel area.
+pub(crate) fn compute_uniform_native_tiles(
+    members: &[(i32, u32, String, u32, u32)],
+    primary_key: (i32, u32),
+    cols: u32,
+    rows: u32,
+) -> Option<Atlas> {
+    if !(2..=5).contains(&members.len()) {
+        return None;
+    }
+    if !members.iter().any(|m| (m.0, m.1) == primary_key) {
+        return None;
+    }
+    if members
+        .iter()
+        .any(|m| m.3 == 0 || m.4 == 0 || m.3 > MAX_NATIVE_SOURCE_AXIS || m.4 > MAX_NATIVE_SOURCE_AXIS)
+    {
+        return None;
+    }
+    let &(_, candidates) = find_rule(ATLAS_UNIFORM_GRID_RULES, |r| r.0 == members.len()).ok()??;
+    let mut best: Option<(f64, u32, u32, Vec<u32>, Vec<u32>, u32, u32)> = None;
+    for &(gcols, grows) in candidates {
+        let mut col_widths = vec![0u32; gcols as usize];
+        let mut row_heights = vec![0u32; grows as usize];
+        for (idx, m) in members.iter().enumerate() {
+            let c = (idx as u32 % gcols) as usize;
+            let r = (idx as u32 / gcols) as usize;
+            if r >= grows as usize {
+                continue;
+            }
+            col_widths[c] = col_widths[c].max(even_ceil(m.3));
+            row_heights[r] = row_heights[r].max(even_ceil(m.4));
+        }
+        let raw_w = col_widths.iter().copied().try_fold(0u32, u32::checked_add)?;
+        let raw_h = row_heights.iter().copied().try_fold(0u32, u32::checked_add)?;
+        if raw_w == 0 || raw_h == 0 {
+            continue;
+        }
+        let fit_scale = (MAX_ATLAS_AXIS as f64 / raw_w as f64)
+            .min(MAX_ATLAS_AXIS as f64 / raw_h as f64)
+            .min((MAX_ATLAS_PIXELS as f64 / (raw_w as f64 * raw_h as f64)).sqrt())
+            .min(1.0);
+        if best.as_ref().is_none_or(|b| fit_scale > b.0 + 1e-6) {
+            best = Some((fit_scale, gcols, grows, col_widths, row_heights, raw_w, raw_h));
+        }
+    }
+    let (scale, gcols, _grows, col_widths, row_heights, raw_w, raw_h) = best?;
+    let within_envelope = raw_w <= MAX_ATLAS_AXIS
+        && raw_h <= MAX_ATLAS_AXIS
+        && (raw_w as u64).saturating_mul(raw_h as u64) <= MAX_ATLAS_PIXELS;
+    let fit_policy = find_rule(ATLAS_CANVAS_FIT_RULES, |r| r.0 == within_envelope)
+        .ok()??
+        .1;
+    let (eff_col_widths, eff_row_heights) = match fit_policy {
+        AtlasCanvasFitPolicy::NativeExact => (col_widths, row_heights),
+        AtlasCanvasFitPolicy::DownscaleTo4kEnvelope => (
+            col_widths
+                .into_iter()
+                .map(|w| (((w as f64 * scale).floor() as u32) & !1).max(2))
+                .collect(),
+            row_heights
+                .into_iter()
+                .map(|h| (((h as f64 * scale).floor() as u32) & !1).max(2))
+                .collect(),
+        ),
+    };
+    let canvas_w = eff_col_widths.iter().copied().try_fold(0u32, u32::checked_add)?;
+    let canvas_h = eff_row_heights.iter().copied().try_fold(0u32, u32::checked_add)?;
+    let _ = (i32::try_from(canvas_w).ok()?, i32::try_from(canvas_h).ok()?);
+    let mut col_offsets = Vec::with_capacity(eff_col_widths.len());
+    let mut acc_x = 0u32;
+    for &w in &eff_col_widths {
+        col_offsets.push(acc_x);
+        acc_x += w;
+    }
+    let mut row_offsets = Vec::with_capacity(eff_row_heights.len());
+    let mut acc_y = 0u32;
+    for &h in &eff_row_heights {
+        row_offsets.push(acc_y);
+        acc_y += h;
+    }
+    let mut slots = Vec::with_capacity(members.len());
+    let mut tiles = Vec::with_capacity(members.len());
+    for (idx, (pid, window_id, target_id, native_w, native_h)) in members.iter().enumerate() {
+        let c = (idx as u32 % gcols) as usize;
+        let r = (idx as u32 / gcols) as usize;
+        let cell_w = eff_col_widths[c];
+        let cell_h = eff_row_heights[r];
+        let (tw, th) = if fit_policy == AtlasCanvasFitPolicy::NativeExact {
+            (*native_w, *native_h)
+        } else {
+            (
+                (((*native_w as f64 * scale).round() as u32).max(2)).min(cell_w),
+                (((*native_h as f64 * scale).round() as u32).max(2)).min(cell_h),
+            )
+        };
+        let x = col_offsets[c] + (cell_w - tw) / 2;
+        let y = row_offsets[r] + (cell_h - th) / 2;
+        tiles.push([*pid as u32, *window_id, x, y, tw, th]);
+        slots.push(RemoteWindowTiledSlot {
+            pid: *pid,
+            window_id: *window_id,
+            target_id: target_id.clone(),
+            nx: x as f64 / canvas_w as f64,
+            ny: y as f64 / canvas_h as f64,
+            nw: tw as f64 / canvas_w as f64,
+            nh: th as f64 / canvas_h as f64,
+        });
+    }
+    Some(Atlas {
+        canvas: (canvas_w, canvas_h),
+        tiles,
+        layout: RemoteWindowTiledLayout {
+            cols: cols as usize,
+            rows: rows as usize,
+            slots,
+            mask_rects: vec![],
+        },
+        meta: AtlasMeta {
+            members: members.to_vec(),
+            cols,
+            rows,
+            primary: primary_key,
+            mode: AtlasPackingMode::UniformNative,
+        },
+    })
+}
+
+pub(crate) fn compute_atlas_tiles(
+    members: &[(i32, u32, String, u32, u32)],
+    primary_key: (i32, u32),
+    cols: u32,
+    rows: u32,
+    mode: AtlasPackingMode,
+) -> Option<Atlas> {
+    match mode {
+        AtlasPackingMode::UniformNative => compute_uniform_native_tiles(members, primary_key, cols, rows),
+        AtlasPackingMode::PrimaryPlusQuarter => compute_primary_secondary_tiles(members, primary_key, cols, rows),
+    }
 }
 
 // Exact member grants, independent of the client-supplied capability booleans.
@@ -505,6 +688,15 @@ impl Plan {
         catalog: &serde_json::Value,
         sources: &[ActiveStagedSlot],
     ) -> Option<Atlas> {
+        self.confirm_with_mode(catalog, sources, AtlasPackingMode::PrimaryPlusQuarter)
+    }
+
+    pub(crate) fn confirm_with_mode(
+        &self,
+        catalog: &serde_json::Value,
+        sources: &[ActiveStagedSlot],
+        mode: AtlasPackingMode,
+    ) -> Option<Atlas> {
         if sources.len() != self.members.len() {
             return None;
         }
@@ -540,7 +732,7 @@ impl Plan {
         let max_slot = self.members.iter().map(|(cell, _)| cell.0).max()?;
         let &(.., cols, rows) = find_rule(ATLAS_GRID_RULES, |r| max_slot >= r.0 && max_slot <= r.1)
             .ok()??;
-        compute_primary_secondary_tiles(&members, self.primary, cols, rows)
+        compute_atlas_tiles(&members, self.primary, cols, rows, mode)
     }
 
     pub(crate) fn numbers(&self) -> Vec<u8> {
@@ -986,5 +1178,50 @@ mod tests {
         assert_eq!(members[0]["targetId"], "app-window:900:901");
         assert_eq!(members[1]["targetId"], "app-window:950:952");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn decide_atlas_packing_mode_covers_all_combinations() {
+        assert_eq!(decide_atlas_packing_mode(false, true), AtlasPackingMode::UniformNative);
+        assert_eq!(decide_atlas_packing_mode(false, false), AtlasPackingMode::PrimaryPlusQuarter);
+        assert_eq!(decide_atlas_packing_mode(true, true), AtlasPackingMode::PrimaryPlusQuarter);
+        assert_eq!(decide_atlas_packing_mode(true, false), AtlasPackingMode::PrimaryPlusQuarter);
+    }
+
+    #[test]
+    fn uniform_native_tiles_keep_full_resolution_and_fit_4k_without_overlap() {
+        let two = vec![
+            (1, 10, "app-window:1:10".to_string(), 1200, 900),
+            (2, 20, "app-window:2:20".to_string(), 1000, 800),
+        ];
+        let atlas2 = compute_uniform_native_tiles(&two, (1, 10), 2, 2).unwrap();
+        assert_eq!(atlas2.meta.mode, AtlasPackingMode::UniformNative);
+        assert_eq!(atlas2.canvas, (2200, 900));
+        assert_eq!(atlas2.tiles[0][4], 1200);
+        assert_eq!(atlas2.tiles[0][5], 900);
+        assert_eq!(atlas2.tiles[1][4], 1000);
+        assert_eq!(atlas2.tiles[1][5], 800);
+
+        for count in 2usize..=5 {
+            let members: Vec<_> = (1..=count)
+                .map(|i| (i as i32, i as u32 * 10, format!("app-window:{i}:{}", i * 10), 1920, 1080))
+                .collect();
+            let atlas = compute_uniform_native_tiles(&members, (1, 10), 3, 2).unwrap();
+            assert_eq!(atlas.tiles.len(), count);
+            assert!(atlas.canvas.0 <= MAX_ATLAS_AXIS);
+            assert!(atlas.canvas.1 <= MAX_ATLAS_AXIS);
+            assert!((atlas.canvas.0 as u64) * (atlas.canvas.1 as u64) <= MAX_ATLAS_PIXELS);
+            assert!(atlas.tiles.iter().all(|t| t[4] == atlas.tiles[0][4] && t[5] == atlas.tiles[0][5]));
+            for (i, a) in atlas.tiles.iter().enumerate() {
+                let s = &atlas.layout.slots[i];
+                assert!(s.nx >= 0.0 && s.ny >= 0.0 && s.nw > 0.0 && s.nh > 0.0);
+                assert!(s.nx + s.nw <= 1.0001 && s.ny + s.nh <= 1.0001);
+                for b in &atlas.tiles[i + 1..] {
+                    let overlap_x = a[2] < b[2] + b[4] && a[2] + a[4] > b[2];
+                    let overlap_y = a[3] < b[3] + b[5] && a[3] + a[5] > b[3];
+                    assert!(!(overlap_x && overlap_y), "tiles overlapped for count={count}");
+                }
+            }
+        }
     }
 }
