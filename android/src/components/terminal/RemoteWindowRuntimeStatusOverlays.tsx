@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 
 export interface RemoteWindowNetworkPriorityPromptState {
@@ -36,6 +36,8 @@ export function useRemoteWindowRuntimeStatus(options: {
   const [networkPriorityPrompt, setNetworkPriorityPrompt] =
     useState<RemoteWindowNetworkPriorityPromptState | null>(null);
   const [backgroundReconnectMessage, setBackgroundReconnectMessage] = useState<string | null>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   const currentLockedStreamId = state.phase === 'targetLocked' ? state.streamId : null;
   const currentLockedStreamStatus = state.phase === 'targetLocked' ? state.streamStatus : null;
@@ -63,10 +65,11 @@ export function useRemoteWindowRuntimeStatus(options: {
 
   const handleBackgroundReconnect = useCallback((deadStreamId: string, message: string) => {
     setBackgroundReconnectMessage(message || '网络重连中…');
-    if (state.phase === 'targetLocked' && state.streamId === deadStreamId && state.streamHandoff === null) {
-      startSelectedTargetRef.current?.(state.target, state.targets, streamRequestEpochRef.current, 'takeover');
+    const current = stateRef.current;
+    if (current.phase === 'targetLocked' && current.streamId === deadStreamId && current.streamHandoff === null) {
+      startSelectedTargetRef.current?.(current.target, current.targets, streamRequestEpochRef.current, 'takeover');
     }
-  }, [startSelectedTargetRef, state, streamRequestEpochRef]);
+  }, [startSelectedTargetRef, streamRequestEpochRef]);
 
   const handleChooseNetworkPriority = useCallback((primaryNetwork: 'lan' | 'wan') => {
     const prompt = networkPriorityPrompt;
