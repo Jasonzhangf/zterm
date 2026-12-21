@@ -59,6 +59,12 @@ import {
 import { MacTerminalPane } from './MacTerminalPane';
 import { releaseMacRemoteStreamScope } from './remote-window/MacRemoteWindowStage';
 import type { MacLayoutProfile } from './workspace/layout-profile-operator';
+import {
+  extractSharedGroupLayoutRecord,
+  loadMacSharedGroupLayout,
+  resolveSharedGroupHostKey,
+  saveMacSharedGroupLayout,
+} from './workspace/shared-group-layout-memory';
 import type { MacServerDirectoryServer } from './server-directory/MacServerDirectory';
 import type { SyncedWindowGroup } from '@zterm/shared/workspace/synced-layout';
 import {
@@ -409,17 +415,46 @@ export function MacPaneWorkbench({
     });
   }, [setWorkbench]);
 
+  const persistSharedGroupLayouts = useCallback((state: MacWorkbenchState, targetSourceTabId?: string) => {
+    const primaryTabs = state.workspace.panes.flatMap((pane) =>
+      pane.tabs.filter((tab) =>
+        targetSourceTabId
+          ? tab.id === targetSourceTabId
+          : state.workspace.panes.some((p) => p.tabs.some((t) => t.remoteStreamSourceKey === tab.id)),
+      ),
+    );
+    for (const primary of primaryTabs) {
+      const hostKey = resolveSharedGroupHostKey(primary);
+      if (!hostKey) continue;
+      const record = extractSharedGroupLayoutRecord(state, primary.id, hostKey);
+      if (record) saveMacSharedGroupLayout(record);
+    }
+  }, []);
+
   const handleRemoteTiledSlotsChange = useCallback((
     paneId: string,
     tabId: string,
     slots: NonNullable<MacWorkbenchTab['remoteStreamSlot']>[],
   ) => {
-    setWorkbench((prev) => syncRemoteTiledPanels(prev, paneId, tabId, slots));
-  }, [setWorkbench]);
+    setWorkbench((prev) => {
+      const sourceTab = prev.workspace.panes.find((p) => p.id === paneId)?.tabs.find((t) => t.id === tabId);
+      const hostKey = resolveSharedGroupHostKey(sourceTab);
+      const savedLayout = hostKey ? loadMacSharedGroupLayout(hostKey) : null;
+      const next = syncRemoteTiledPanels(prev, paneId, tabId, slots, savedLayout);
+      if (next !== prev && slots.length >= 2) {
+        persistSharedGroupLayouts(next, tabId);
+      }
+      return next;
+    });
+  }, [persistSharedGroupLayouts, setWorkbench]);
 
   const handleToggleSplitDirection = useCallback((paneId: string) => {
-    setWorkbench((prev) => togglePaneSplitDirection(prev, paneId));
-  }, [setWorkbench]);
+    setWorkbench((prev) => {
+      const next = togglePaneSplitDirection(prev, paneId);
+      if (next !== prev) persistSharedGroupLayouts(next);
+      return next;
+    });
+  }, [persistSharedGroupLayouts, setWorkbench]);
 
   const handleOpenDedicatedStreamTab = useCallback((
     paneId: string,
@@ -670,9 +705,11 @@ export function MacPaneWorkbench({
         splitNodeId,
         ratio,
       );
-      return { ...prev, paneTreeRoot: next.tree };
+      const updated = { ...prev, paneTreeRoot: next.tree };
+      persistSharedGroupLayouts(updated);
+      return updated;
     });
-  }, [setWorkbench]);
+  }, [persistSharedGroupLayouts, setWorkbench]);
 
   const moveTargetLookup = useMemo(() => {
     if (!workbench.paneTreeRoot) return new Map<string, number>();

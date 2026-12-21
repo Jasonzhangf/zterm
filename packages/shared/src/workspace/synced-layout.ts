@@ -73,10 +73,21 @@ export interface SyncedWindowItem {
   widthMode?: 'adaptive-phone' | 'mirror-fixed';
 }
 
+export type SyncedSplitTreeNode =
+  | { readonly type: 'leaf'; readonly itemId: string }
+  | {
+      readonly type: 'split';
+      readonly direction: 'row' | 'column';
+      readonly ratio: number;
+      readonly first: SyncedSplitTreeNode;
+      readonly second: SyncedSplitTreeNode;
+    };
+
 export interface SyncedWindowGroupDraft {
   name: string;
   primaryItemId: string;
   items: SyncedWindowItem[];
+  desktopSplitTree?: SyncedSplitTreeNode;
 }
 
 export interface SyncedWindowGroup extends SyncedWindowGroupDraft {
@@ -307,12 +318,50 @@ export function parseSyncedWindowItem(value: unknown, field = 'item'): SyncedWin
   };
 }
 
+function parseSyncedSplitTreeNode(
+  value: unknown,
+  validItemIds: ReadonlySet<string>,
+  field: string,
+  depth = 0,
+): SyncedSplitTreeNode {
+  if (depth > 8) {
+    throw new LayoutSyncValidationError(field, 'split tree exceeds max depth');
+  }
+  const record = requireRecord(value, field);
+  if (record.type === 'leaf') {
+    assertAllowedKeys(record, ['type', 'itemId'], field);
+    const itemId = requireSafeString(record.itemId, `${field}.itemId`, 128, true);
+    if (!validItemIds.has(itemId)) {
+      throw new LayoutSyncValidationError(`${field}.itemId`, 'must reference an item in items');
+    }
+    return { type: 'leaf', itemId };
+  }
+  if (record.type === 'split') {
+    assertAllowedKeys(record, ['type', 'direction', 'ratio', 'first', 'second'], field);
+    if (record.direction !== 'row' && record.direction !== 'column') {
+      throw new LayoutSyncValidationError(`${field}.direction`, 'must be row or column');
+    }
+    if (typeof record.ratio !== 'number' || !Number.isFinite(record.ratio)) {
+      throw new LayoutSyncValidationError(`${field}.ratio`, 'must be a finite number');
+    }
+    const ratio = Math.max(0.05, Math.min(0.95, record.ratio));
+    return {
+      type: 'split',
+      direction: record.direction,
+      ratio,
+      first: parseSyncedSplitTreeNode(record.first, validItemIds, `${field}.first`, depth + 1),
+      second: parseSyncedSplitTreeNode(record.second, validItemIds, `${field}.second`, depth + 1),
+    };
+  }
+  throw new LayoutSyncValidationError(`${field}.type`, 'must be leaf or split');
+}
+
 export function parseSyncedWindowGroupDraft(
   value: unknown,
   field = 'layout',
 ): SyncedWindowGroupDraft {
   const record = requireRecord(value, field);
-  assertAllowedKeys(record, ['name', 'primaryItemId', 'items'], field);
+  assertAllowedKeys(record, ['name', 'primaryItemId', 'items', 'desktopSplitTree'], field);
   const name = normalizeSyncedLayoutName(record.name, `${field}.name`);
   if (!Array.isArray(record.items)) {
     throw new LayoutSyncValidationError(`${field}.items`, 'must be an array');
@@ -340,10 +389,14 @@ export function parseSyncedWindowGroupDraft(
       'must match one item id in items',
     );
   }
+  const desktopSplitTree = record.desktopSplitTree !== undefined
+    ? parseSyncedSplitTreeNode(record.desktopSplitTree, seenIds, `${field}.desktopSplitTree`)
+    : undefined;
   return {
     name,
     primaryItemId,
     items,
+    ...(desktopSplitTree ? { desktopSplitTree } : {}),
   };
 }
 
@@ -357,6 +410,7 @@ export function parseSyncedWindowGroup(value: unknown, field = 'layout'): Synced
       'name',
       'primaryItemId',
       'items',
+      'desktopSplitTree',
       'version',
       'contentHash',
       'updatedAt',
@@ -376,6 +430,7 @@ export function parseSyncedWindowGroup(value: unknown, field = 'layout'): Synced
       name: record.name,
       primaryItemId: record.primaryItemId,
       items: record.items,
+      ...(record.desktopSplitTree !== undefined ? { desktopSplitTree: record.desktopSplitTree } : {}),
     },
     field,
   );

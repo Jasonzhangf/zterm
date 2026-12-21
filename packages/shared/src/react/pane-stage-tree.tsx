@@ -75,8 +75,26 @@ function projectTree(node: SplitTreeNode, rect: Rect, divider: number, sizes: Ma
   projectTree(node.second, second, divider, sizes, preview, panes, splits);
 }
 
-function TreeDivider({ split, onChange, onPreview }: {
+// @table:decisions object=PreviewRailGesture module=zterm_shared
+const TREE_SEAM_POLICY_RULES: ReadonlyArray<{
+  readonly desktop: boolean;
+  readonly seamPx: number;
+  readonly hitPx: number;
+  readonly closedBorder: boolean;
+}> = [
+  { desktop: true, seamPx: 1, hitPx: 9, closedBorder: true },
+  { desktop: false, seamPx: PANE_TREE_LAYOUT.dividerPx, hitPx: PANE_TREE_LAYOUT.dividerPx, closedBorder: false },
+];
+
+const resolveTreeSeamPolicy = (desktop: boolean) =>
+  l0TableDecide(TREE_SEAM_POLICY_RULES, { desktop });
+
+const CLOSED_SEAM_COLOR = 'var(--zterm-divider, rgba(148, 163, 184, 0.34))';
+
+function TreeDivider({ split, isDesktop, hitPx, onChange, onPreview }: {
   split: SplitRect;
+  isDesktop: boolean;
+  hitPx: number;
   onChange?: (id: string, ratio: number) => void;
   onPreview: (preview: Preview) => void;
 }) {
@@ -115,6 +133,47 @@ function TreeDivider({ split, onChange, onPreview }: {
     onPreview({ id: split.id, ratio });
     onChange?.(split.id, ratio);
   };
+  const hitOffset = Math.floor((hitPx - split.rect[split.direction === 'row' ? 'width' : 'height']) / 2);
+  const hitStyle: CSSProperties = isDesktop
+    ? split.direction === 'row'
+      ? {
+          position: 'absolute',
+          left: split.rect.left - hitOffset,
+          top: split.rect.top,
+          width: hitPx,
+          height: split.rect.height,
+          cursor: onChange ? axis.cursor : 'default',
+          touchAction: 'none',
+          userSelect: 'none',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 5,
+        }
+      : {
+          position: 'absolute',
+          left: split.rect.left,
+          top: split.rect.top - hitOffset,
+          width: split.rect.width,
+          height: hitPx,
+          cursor: onChange ? axis.cursor : 'default',
+          touchAction: 'none',
+          userSelect: 'none',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 5,
+        }
+    : { position: 'absolute', ...split.rect, cursor: onChange ? axis.cursor : 'default', touchAction: 'none', userSelect: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1 };
+  const lineStyle: CSSProperties = isDesktop
+    ? {
+        position: 'absolute',
+        width: split.direction === 'row' ? 1 : 'calc(100% + 2px)',
+        height: split.direction === 'row' ? 'calc(100% + 2px)' : 1,
+        background: CLOSED_SEAM_COLOR,
+        pointerEvents: 'none',
+      }
+    : { width: split.direction === 'row' ? 2 : '100%', height: split.direction === 'row' ? '100%' : 2, background: 'var(--zterm-divider, rgba(148, 163, 184, 0.5))', pointerEvents: 'none' };
   return (
     <div
       role="separator"
@@ -127,7 +186,8 @@ function TreeDivider({ split, onChange, onPreview }: {
       aria-disabled={!onChange}
       data-testid="pane-stage-divider"
       data-split-node-id={split.id}
-      style={{ position: 'absolute', ...split.rect, cursor: onChange ? axis.cursor : 'default', touchAction: 'none', userSelect: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1 }}
+      data-seam-closed={isDesktop ? 'true' : undefined}
+      style={hitStyle}
       onPointerDown={event => {
         event.stopPropagation();
         if (!onChange || event.button !== 0 || drag.current) return;
@@ -152,7 +212,7 @@ function TreeDivider({ split, onChange, onPreview }: {
       }}
       onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); if (!drag.current) onChange?.(split.id, .5); }}
     >
-      <span aria-hidden="true" style={{ width: split.direction === 'row' ? 2 : '100%', height: split.direction === 'row' ? '100%' : 2, background: 'var(--zterm-divider, rgba(148, 163, 184, 0.5))', pointerEvents: 'none' }} />
+      <span aria-hidden="true" style={lineStyle} />
       {dragging ? <output style={{ position: 'absolute', pointerEvents: 'none', padding: 4, borderRadius: 4, color: 'var(--zterm-text, #fff)', background: 'var(--zterm-surface, #18202c)' }}>{Math.round(split.shownRatio * 100)}%</output> : null}
     </div>
   );
@@ -265,7 +325,9 @@ export function PaneTreeStage<TTabId extends string>({
     return () => observer.disconnect();
   }, []);
   const quadLayout = rawQuadLayout && slots.length >= 2 ? rawQuadLayout : undefined;
-  const divider = PANE_TREE_LAYOUT.dividerPx;
+  const isDesktop = profile.platform === 'desktop';
+  const seam = resolveTreeSeamPolicy(isDesktop);
+  const divider = seam.seamPx;
   const minima = new Map<string, Size>();
   const min = tree && !quadLayout ? measureTree(tree, divider, minima) : size;
   const canvas = { width: Math.max(size.width, min.width), height: Math.max(size.height, min.height) };
@@ -566,8 +628,13 @@ export function PaneTreeStage<TTabId extends string>({
     return { pos, clipStyle: { zIndex: 3 } };
   };
 
+  const stageBorderStyle: CSSProperties | undefined =
+    seam.closedBorder && !quadLayout
+      ? { boxSizing: 'border-box', border: `1px solid ${CLOSED_SEAM_COLOR}` }
+      : undefined;
+
   return (
-    <main ref={container} data-testid="pane-stage-split" data-stage-mode={profile.mode} data-pane-tree="true" style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative', overflow: 'auto', margin: profile.stage.outerMargin }}>
+    <main ref={container} data-testid="pane-stage-split" data-stage-mode={profile.mode} data-pane-tree="true" data-seam-closed={seam.closedBorder && !quadLayout ? 'true' : undefined} style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative', overflow: 'auto', margin: profile.stage.outerMargin, ...stageBorderStyle }}>
       <div
         data-testid="pane-stage-canvas"
         onPointerDownCapture={handleStagePointerDownCapture}
@@ -774,7 +841,7 @@ export function PaneTreeStage<TTabId extends string>({
             </button>
           );
         })()}
-        {!zoom && splits.map(split => <TreeDivider key={split.id} split={split} onChange={onSplitResize} onPreview={setPreview} />)}
+        {!zoom && splits.map(split => <TreeDivider key={split.id} split={split} isDesktop={isDesktop} hitPx={seam.hitPx} onChange={onSplitResize} onPreview={setPreview} />)}
       </div>
     </main>
   );

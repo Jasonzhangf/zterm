@@ -108,11 +108,11 @@ function PaneFrame<TTabId extends string>({
   const frameStyle: CSSProperties = {
     ...PANE_BASE_STYLE,
     flex: `${Math.max(0.01, slot.size)} 1 0%`,
-    borderRadius: stageTokens.paneRadius,
+    borderRadius: isDesktopSplit ? 0 : stageTokens.paneRadius,
     overflow: 'hidden',
     outline: 'none',
     backgroundColor: isDesktopSplit ? '#05070b' : slot.isActive ? '#05070b' : '#252a31',
-    boxShadow: isDesktopSplit && slot.isActive ? 'inset 0 0 0 1px rgba(125, 162, 224, 0.28)' : undefined,
+    boxShadow: isDesktopSplit && slot.isActive ? 'inset 0 0 0 1px rgba(125, 162, 224, 0.55)' : undefined,
     cursor: profile.gesture.dragResizeEnabled && !slot.isActive ? 'pointer' : undefined,
     ...style,
     ...(hidden ? { display: 'none' } : {}),
@@ -145,11 +145,14 @@ function PaneDivider<TTabId extends string>({
   onPaneRatioChange?: (event: PaneStageDragEvent) => void;
   onActivatePane?: (paneId: string) => void;
 }) {
+  const isDesktop = profile.platform === 'desktop';
   const hitPx = profile.gesture.dividerHitPx;
   const visible = profile.gesture.dragResizeEnabled;
 
   const containerStyle: CSSProperties = {
-    width: `${hitPx}px`,
+    width: isDesktop ? '9px' : `${hitPx}px`,
+    margin: isDesktop ? '0 -4px' : undefined,
+    zIndex: isDesktop ? 5 : undefined,
     flexShrink: 0,
     alignSelf: 'stretch',
     position: 'relative',
@@ -164,7 +167,7 @@ function PaneDivider<TTabId extends string>({
     ? {
         width: '1px',
         flex: 1,
-        backgroundColor: 'rgba(255, 255, 255, 0.12)',
+        backgroundColor: isDesktop ? 'var(--zterm-divider, rgba(148, 163, 184, 0.34))' : 'rgba(255, 255, 255, 0.12)',
       }
     : {
         width: '1px',
@@ -172,7 +175,7 @@ function PaneDivider<TTabId extends string>({
         backgroundColor: 'transparent',
       };
 
-  const handleStyle: CSSProperties = visible
+  const handleStyle: CSSProperties = visible && !isDesktop
     ? {
         position: 'absolute',
         top: '50%',
@@ -325,9 +328,12 @@ export function PaneStage<TTabId extends string = string>({
       data-stage-mode={profile.mode}
       style={{
         ...STAGE_BASE_STYLE,
-        gap: profile.stage.paneGap,
+        gap: profile.platform === 'desktop' ? '0px' : profile.stage.paneGap,
         margin: profile.stage.outerMargin,
         padding: profile.stage.rowBottomPadding,
+        ...(profile.platform === 'desktop'
+          ? { boxSizing: 'border-box' as const, border: '1px solid var(--zterm-divider, rgba(148, 163, 184, 0.34))' }
+          : {}),
       }}
     >
       {slots.map((slot, index) => {

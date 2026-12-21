@@ -8,6 +8,7 @@ import {
   decideRow,
   extractCanonicalAppName,
   formatSupportedGroupMembers,
+  HOST_MAX_ATLAS_SLOTS,
   isDesktopDisplayTarget,
   listMovableHostApps,
   orderSupportedGroupsForPrompt,
@@ -247,6 +248,7 @@ interface MacRemoteWindowStageProps {
   active?: boolean;
   embedded?: boolean;
   persistKey?: string;
+  preferSharedGroupRestore?: boolean;
   sourcePersistKey?: string;
   slotCrop?: MacRemoteTiledSlotProp;
   dedicatedStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
@@ -357,7 +359,7 @@ function buildSizedVirtualDisplayTarget(
   };
 }
 
-export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, preferSharedGroupRestore = false, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, preferredAppName, preferredAppBundleId, preferredSelectedTargetIds, preferredSelectedApps, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onRemoteStreamTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onOpenStandaloneAppPanels, onDetachPanelStandaloneApp, onAssignPanelAppTarget, onStreamSnapshot, onContentAspectRatioChange, onPanelTargetMenuStateChange, onOpenFiles, onSwitchHost, onSplitPane, onClose }: MacRemoteWindowStageProps) {
   const hostEndpointRef = useRef(hostEndpoint);
   hostEndpointRef.current = hostEndpoint;
   const onPanelTargetMenuStateChangeRef = useRef(onPanelTargetMenuStateChange);
@@ -792,6 +794,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           appBundleId: app.appBundleId,
           title: app.title,
         })),
+        Boolean(preferSharedGroupRestore && !sourcePersistKey && !dedicatedStreamMode),
       );
       mic = new MacVirtualMicController(
         transport,
@@ -1201,7 +1204,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             : existingApps;
           const ordered = withoutCurrent.some((s) => s.streamTargetId === target.streamTargetId)
             ? withoutCurrent
-            : [...withoutCurrent, target].slice(0, 8);
+            : [...withoutCurrent, target].slice(0, HOST_MAX_ATLAS_SLOTS);
           dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
           clientRef.current?.selectStreamTargets(ordered, readSurfaceSize());
           return;

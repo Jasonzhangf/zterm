@@ -1,4 +1,9 @@
-import type { Host, WorkspacePane } from '@zterm/shared';
+import {
+  extractCanonicalAppName,
+  type Host,
+  type SplitTreeNode,
+  type WorkspacePane,
+} from '@zterm/shared';
 import {
   computeSyncedLayoutContentHash,
   computeSyncedLayoutSyncStatus,
@@ -7,6 +12,7 @@ import {
   type LocalSyncedLayoutBinding,
   type SyncedHostRef,
   type SyncedLayoutSyncStatus,
+  type SyncedSplitTreeNode,
   type SyncedWindowGroup,
   type SyncedWindowGroupDraft,
   type SyncedWindowItem,
@@ -40,10 +46,16 @@ function tabToSyncedTarget(tab: MacWorkbenchTab, host: Host | null): SyncedWindo
       return { kind: 'display', displayName: rawTitle };
     }
     const splitParts = rawTitle.split(' · ');
-    const appName = (splitParts[0] || tab.draftTarget?.name || 'Remote Window').trim();
+    const appName = (
+      tab.remoteStreamAppName?.trim()
+      || extractCanonicalAppName(splitParts[0] || tab.draftTarget?.name || 'Remote Window', tab.remoteStreamAppBundleId)
+      || splitParts[0]
+      || 'Remote Window'
+    ).trim();
     const windowTitle = splitParts.length > 1 ? splitParts.slice(1).join(' · ').trim() : undefined;
     return {
       kind: 'window',
+      ...(tab.remoteStreamAppBundleId?.trim() ? { appBundleId: tab.remoteStreamAppBundleId.trim() } : {}),
       appName,
       ...(windowTitle ? { windowTitle } : {}),
     };
@@ -53,6 +65,52 @@ function tabToSyncedTarget(tab: MacWorkbenchTab, host: Host | null): SyncedWindo
     kind: 'terminal',
     ...(sessionName ? { sessionName } : {}),
     backend: host?.terminalBackend === 'herdr' ? 'herdr' : 'tmux',
+  };
+}
+
+function syncedHostGroupKey(host: SyncedHostRef): string {
+  return host.daemonHostId?.trim()
+    || host.deviceId?.trim()
+    || host.hostname?.trim().toLowerCase()
+    || '';
+}
+
+function serializePaneTreeToSynced(
+  node: SplitTreeNode<MacWorkbenchTab> | undefined,
+  paneToItemId: ReadonlyMap<string, string>,
+): SyncedSplitTreeNode | undefined {
+  if (!node) return undefined;
+  if (node.type === 'leaf') {
+    const itemId = paneToItemId.get(node.pane.id);
+    return itemId ? { type: 'leaf', itemId } : undefined;
+  }
+  const first = serializePaneTreeToSynced(node.first, paneToItemId);
+  const second = serializePaneTreeToSynced(node.second, paneToItemId);
+  if (!first || !second) return undefined;
+  const ratio = Number.isFinite(node.ratio) ? Math.max(0.15, Math.min(0.85, node.ratio)) : 0.5;
+  return { type: 'split', direction: node.direction, ratio, first, second };
+}
+
+function materializeSyncedSplitTree(
+  node: SyncedSplitTreeNode,
+  paneByItemId: ReadonlyMap<string, WorkspacePane<MacWorkbenchTab>>,
+  keyPrefix: string,
+): SplitTreeNode<MacWorkbenchTab> | null {
+  if (node.type === 'leaf') {
+    const pane = paneByItemId.get(node.itemId);
+    if (!pane) return null;
+    return { id: `leaf-${pane.id}`, type: 'leaf', pane };
+  }
+  const first = materializeSyncedSplitTree(node.first, paneByItemId, `${keyPrefix}l`);
+  const second = materializeSyncedSplitTree(node.second, paneByItemId, `${keyPrefix}r`);
+  if (!first || !second) return null;
+  return {
+    id: `${keyPrefix}-${node.direction}`,
+    type: 'split',
+    direction: node.direction,
+    ratio: Math.max(0.15, Math.min(0.85, node.ratio)),
+    first,
+    second,
   };
 }
 
@@ -67,6 +125,7 @@ export function macLayoutProfileToSyncedDraft(
   }
 
   const items: SyncedWindowItem[] = [];
+  const paneToItemId = new Map<string, string>();
   let primaryItemId = '';
 
   const panes = activeAppTab.workspace.panes;
@@ -113,6 +172,7 @@ export function macLayoutProfileToSyncedDraft(
         });
     const id = activeTab.id || pane.id || `item-${items.length + 1}`;
     items.push({ id, host: hostRef, target });
+    paneToItemId.set(pane.id, id);
     if (pane.id === activeAppTab.workspace.activePaneId) {
       primaryItemId = id;
     }
@@ -122,10 +182,15 @@ export function macLayoutProfileToSyncedDraft(
     throw new Error('当前布局没有可同步的连接或窗口');
   }
 
+  const desktopSplitTree = activeAppTab.paneTreeRoot?.type === 'split' && paneToItemId.size >= 2
+    ? serializePaneTreeToSynced(activeAppTab.paneTreeRoot, paneToItemId)
+    : undefined;
+
   return {
     name: profile.name.trim(),
     primaryItemId: primaryItemId || items[0]!.id,
     items,
+    ...(desktopSplitTree ? { desktopSplitTree } : {}),
   };
 }
 
@@ -139,6 +204,23 @@ export function syncedGroupToMacLayoutProfile(
     ...hostToSyncedRef(host),
   }));
 
+  const windowGroupsByHostKey = new Map<string, SyncedWindowItem[]>();
+  for (const item of group.items) {
+    if (item.target.kind !== 'window') continue;
+    const hostKey = syncedHostGroupKey(item.host);
+    if (!hostKey) continue;
+    const bucket = windowGroupsByHostKey.get(hostKey) ?? [];
+    bucket.push(item);
+    windowGroupsByHostKey.set(hostKey, bucket);
+  }
+  const primaryIdByHostKey = new Map<string, string>();
+  for (const [hostKey, bucket] of windowGroupsByHostKey) {
+    if (bucket.length < 2) continue;
+    const preferred = bucket.find((item) => item.id === group.primaryItemId) ?? bucket[0]!;
+    primaryIdByHostKey.set(hostKey, preferred.id);
+  }
+
+  const paneByItemId = new Map<string, WorkspacePane<MacWorkbenchTab>>();
   const panes: WorkspacePane<MacWorkbenchTab>[] = group.items.map((item, idx) => {
     const matched = resolveHostForSyncedRef(item.host, hostCandidates)?.host;
     const fallbackHost = {
@@ -171,18 +253,52 @@ export function syncedGroupToMacLayoutProfile(
       matched?.id,
       targetKind,
     );
+    const hostKey = syncedHostGroupKey(item.host);
+    const groupedWindowItems = item.target.kind === 'window' && hostKey ? windowGroupsByHostKey.get(hostKey) : undefined;
+    const groupedPrimaryId = hostKey ? primaryIdByHostKey.get(hostKey) : undefined;
+    const isGroupedWindow = Boolean(groupedWindowItems && groupedWindowItems.length >= 2 && groupedPrimaryId);
+    const isGroupedPrimary = isGroupedWindow && item.id === groupedPrimaryId;
     const tab: MacWorkbenchTab = {
       ...createdTab,
       id: item.id,
       title,
+      ...(item.target.kind === 'window'
+        ? {
+            remoteStreamAppName: item.target.appName,
+            ...(item.target.appBundleId ? { remoteStreamAppBundleId: item.target.appBundleId } : {}),
+            ...(isGroupedWindow
+              ? {
+                  remoteStreamIsolation: 'merged' as const,
+                  ...(isGroupedPrimary
+                    ? {
+                        remoteStreamSelectedApps: groupedWindowItems!.map((member) => ({
+                          targetId: member.id,
+                          ...(member.target.kind === 'window'
+                            ? {
+                                appName: member.target.appName,
+                                ...(member.target.appBundleId ? { appBundleId: member.target.appBundleId } : {}),
+                                title: member.target.windowTitle || member.target.appName,
+                              }
+                            : {}),
+                        })),
+                      }
+                    : {
+                        remoteStreamSourceKey: groupedPrimaryId,
+                      }),
+                }
+              : {}),
+          }
+        : {}),
     };
     const paneId = `pane-${idx + 1}-${item.id}`;
-    return {
+    const pane: WorkspacePane<MacWorkbenchTab> = {
       id: paneId,
       size: 1 / group.items.length,
       tabs: [tab],
       activeTabId: tab.id,
     };
+    paneByItemId.set(item.id, pane);
+    return pane;
   });
 
   const primaryPane =
@@ -199,7 +315,12 @@ export function syncedGroupToMacLayoutProfile(
       activePaneId: primaryPane.id,
     },
   };
-  const arranged = arrangeMacAppTabForPresentation(rawAppTab, presentation);
+  const restoredTree = presentation === 'auto' && group.desktopSplitTree
+    ? materializeSyncedSplitTree(group.desktopSplitTree, paneByItemId, appTabId)
+    : null;
+  const arranged = restoredTree
+    ? { ...rawAppTab, paneTreeRoot: restoredTree }
+    : arrangeMacAppTabForPresentation(rawAppTab, presentation);
   const binding: LocalSyncedLayoutBinding = {
     cloudId: group.id,
     lastSyncedVersion: group.version,

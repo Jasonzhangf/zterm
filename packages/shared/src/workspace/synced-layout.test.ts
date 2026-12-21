@@ -90,6 +90,29 @@ describe('synced-layout shared contract and operators', () => {
     expect(computeSyncedLayoutContentHash(changed)).not.toBe(computeSyncedLayoutContentHash(draftA));
   });
 
+  it('validates optional desktopSplitTree without altering cross-device contentHash', () => {
+    const base = makeDraft(2, 'Split Pair');
+    const withTree: SyncedWindowGroupDraft = {
+      ...base,
+      desktopSplitTree: {
+        type: 'split',
+        direction: 'row',
+        ratio: 0.38,
+        first: { type: 'leaf', itemId: 'w1' },
+        second: { type: 'leaf', itemId: 'w2' },
+      },
+    };
+    const parsed = parseSyncedWindowGroupDraft(withTree);
+    expect(parsed.desktopSplitTree).toEqual(withTree.desktopSplitTree);
+    expect(computeSyncedLayoutContentHash(parsed)).toBe(computeSyncedLayoutContentHash(base));
+    expect(() =>
+      parseSyncedWindowGroupDraft({
+        ...base,
+        desktopSplitTree: { type: 'leaf', itemId: 'nonexistent' },
+      }),
+    ).toThrow(LayoutSyncValidationError);
+  });
+
   it('plans desktop arrangement and caps phone active stream pool at 4 while centering focused window', () => {
     expect(planDesktopGroupArrangement(1, 'auto')).toEqual({ arrangement: 'grid', rows: 1, cols: 1 });
     expect(planDesktopGroupArrangement(3, 'auto')).toEqual({ arrangement: 'columns', rows: 1, cols: 3 });

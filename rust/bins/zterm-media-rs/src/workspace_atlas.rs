@@ -323,6 +323,180 @@ pub(crate) fn build_supported_group_suggestion(
     (members.len() >= 2).then_some(members)
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PersistedSharedGroupMember {
+    pub target_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_bundle_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PersistedSharedGroup {
+    pub members: Vec<PersistedSharedGroupMember>,
+    pub updated_at_ms: u64,
+}
+
+pub(crate) fn shared_group_store_path() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(std::path::PathBuf::from(home).join(".zterm").join("shared-app-group.json"))
+}
+
+pub(crate) fn save_persisted_shared_group(
+    path: &std::path::Path,
+    catalog_windows: Option<&[serde_json::Value]>,
+    windows: &[(i32, u32, String)],
+) -> std::io::Result<()> {
+    if !(2..=5).contains(&windows.len()) {
+        return Ok(());
+    }
+    let members: Vec<PersistedSharedGroupMember> = windows
+        .iter()
+        .map(|(pid, wid, tid)| {
+            let wid_str = wid.to_string();
+            let row = catalog_windows.and_then(|rows| {
+                rows.iter().find(|r| {
+                    r.get("pid").and_then(serde_json::Value::as_i64) == Some(*pid as i64)
+                        && r.get("windowId").and_then(serde_json::Value::as_str) == Some(wid_str.as_str())
+                })
+            });
+            let app_bundle_id = row
+                .and_then(|r| r.get("appBundleId").and_then(serde_json::Value::as_str))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let owner_name = row
+                .and_then(|r| r.get("ownerName").and_then(serde_json::Value::as_str))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let title = row
+                .and_then(|r| r.get("title").and_then(serde_json::Value::as_str))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            PersistedSharedGroupMember {
+                target_id: tid.clone(),
+                app_bundle_id,
+                owner_name,
+                title,
+            }
+        })
+        .collect();
+    let updated_at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let payload = PersistedSharedGroup { members, updated_at_ms };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let bytes = serde_json::to_vec_pretty(&payload)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(tmp, path)?;
+    Ok(())
+}
+
+pub(crate) fn load_persisted_shared_group(path: &std::path::Path) -> Option<PersistedSharedGroup> {
+    let raw = std::fs::read(path).ok()?;
+    let parsed: PersistedSharedGroup = serde_json::from_slice(&raw).ok()?;
+    if parsed.members.len() < 2 {
+        return None;
+    }
+    Some(parsed)
+}
+
+pub(crate) fn resolve_persisted_shared_group_against_catalog(
+    saved: &PersistedSharedGroup,
+    catalog_windows: &[serde_json::Value],
+) -> Option<serde_json::Value> {
+    let mut matched: Vec<(i32, u32, String, String)> = Vec::with_capacity(5);
+    let mut seen_wids = std::collections::HashSet::<u32>::new();
+    let eligible = |row: &&serde_json::Value| -> bool {
+        row["workspaceAtlas"] == true && row["workspaceAtlasSlots"] == true
+    };
+    let row_identity = |row: &serde_json::Value| -> Option<(i32, u32, String, String)> {
+        let pid = i32::try_from(row.get("pid")?.as_i64()?).ok()?;
+        let wid = row.get("windowId")?.as_str()?.parse::<u32>().ok()?;
+        if pid <= 0 || wid == 0 {
+            return None;
+        }
+        let target_id = format!("app-window:{pid}:{wid}");
+        let title = crate::lookup_catalog_window_title(Some(catalog_windows), pid, wid, &target_id);
+        Some((pid, wid, target_id, title))
+    };
+
+    for member in &saved.members {
+        if matched.len() >= 5 {
+            break;
+        }
+        let exact = catalog_windows.iter().filter(eligible).find(|row| {
+            row_identity(row).is_some_and(|(_, wid, tid, _)| !seen_wids.contains(&wid) && tid == member.target_id)
+        });
+        let by_bundle = exact.or_else(|| {
+            let bundle = member.app_bundle_id.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+            catalog_windows.iter().filter(eligible).find(|row| {
+                row.get("appBundleId").and_then(serde_json::Value::as_str).is_some_and(|b| b.eq_ignore_ascii_case(bundle))
+                    && row_identity(row).is_some_and(|(_, wid, _, _)| !seen_wids.contains(&wid))
+            })
+        });
+        let by_owner = by_bundle.or_else(|| {
+            let owner = member.owner_name.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+            catalog_windows.iter().filter(eligible).find(|row| {
+                row.get("ownerName").and_then(serde_json::Value::as_str).is_some_and(|o| o.eq_ignore_ascii_case(owner))
+                    && row_identity(row).is_some_and(|(_, wid, _, _)| !seen_wids.contains(&wid))
+            })
+        });
+        let Some(row) = by_owner else {
+            continue;
+        };
+        if let Some((pid, wid, tid, title)) = row_identity(row) {
+            if seen_wids.insert(wid) {
+                matched.push((pid, wid, tid, title));
+            }
+        }
+    }
+    if matched.len() < 2 {
+        return None;
+    }
+    let mut hash: u32 = 2166136261;
+    for (p, w, _, _) in &matched {
+        hash = (hash ^ (*p as u32)).wrapping_mul(16777619);
+        hash = (hash ^ *w).wrapping_mul(16777619);
+    }
+    let members_json: Vec<serde_json::Value> = matched
+        .iter()
+        .map(|(p, w, tid, title)| {
+            serde_json::json!({
+                "targetId": tid,
+                "pid": *p,
+                "windowId": w.to_string(),
+                "title": title,
+            })
+        })
+        .collect();
+    Some(serde_json::json!({
+        "groupId": format!("saved-app-group:{hash:08x}"),
+        "kind": "app-group",
+        "title": format!("上次共享组合 ({} 个窗口)", matched.len()),
+        "subscriberCount": 0,
+        "streamIds": [],
+        "width": 0,
+        "height": 0,
+        "fps": 0,
+        "bitrateBps": 0,
+        "suggested": true,
+        "members": members_json,
+    }))
+}
+
 impl Plan {
     /// The system may move a window while another selected window is being
     /// restored. Only a fresh exact match may reach the native capture boundary.
@@ -776,5 +950,41 @@ mod tests {
         assert_eq!(filtered.len(), 5);
         assert!(filtered.iter().all(|m| m.0 != 2));
         assert_eq!(filtered[0].0, 1);
+    }
+
+    #[test]
+    fn persists_and_resolves_shared_group_across_pid_and_window_id_changes() {
+        let dir = std::env::temp_dir().join(format!("zterm-shared-group-test-{}", std::process::id()));
+        let path = dir.join("shared-app-group.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        let initial_catalog = serde_json::json!([
+            { "pid": 10, "windowId": "101", "appBundleId": "com.google.Chrome", "ownerName": "Chrome", "title": "Docs", "workspaceAtlas": true, "workspaceAtlasSlots": true },
+            { "pid": 20, "windowId": "202", "appBundleId": "com.googlecode.iterm2", "ownerName": "iTerm2", "title": "Shell", "workspaceAtlas": true, "workspaceAtlasSlots": true },
+        ]);
+        let windows = vec![
+            (10, 101, "app-window:10:101".to_string()),
+            (20, 202, "app-window:20:202".to_string()),
+        ];
+        save_persisted_shared_group(&path, initial_catalog.as_array().map(|v| v.as_slice()), &windows).unwrap();
+        let loaded = load_persisted_shared_group(&path).unwrap();
+        assert_eq!(loaded.members.len(), 2);
+
+        let restarted_catalog = serde_json::json!([
+            { "pid": 900, "windowId": "901", "appBundleId": "com.google.Chrome", "ownerName": "Chrome", "title": "New Tab", "workspaceAtlas": true, "workspaceAtlasSlots": true },
+            { "pid": 950, "windowId": "952", "appBundleId": "com.other.iterm", "ownerName": "iTerm2", "title": "Main", "workspaceAtlas": true, "workspaceAtlasSlots": true },
+        ]);
+        let resolved = resolve_persisted_shared_group_against_catalog(
+            &loaded,
+            restarted_catalog.as_array().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(resolved["kind"], "app-group");
+        assert_eq!(resolved["suggested"], true);
+        assert!(resolved["groupId"].as_str().unwrap().starts_with("saved-app-group:"));
+        let members = resolved["members"].as_array().unwrap();
+        assert_eq!(members.len(), 2);
+        assert_eq!(members[0]["targetId"], "app-window:900:901");
+        assert_eq!(members[1]["targetId"], "app-window:950:952");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
