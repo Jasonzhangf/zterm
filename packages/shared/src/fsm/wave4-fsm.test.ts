@@ -34,6 +34,19 @@ describe('Wave 4 FSM operators (transport, render, UI shell, viewport zoom/pan)'
     expect(bp.memory.state).toBe('FAST_DATACHANNEL_BACKPRESSURED');
     expect(enabledNetworkTransportPlaneOperations(bp.memory).find((o) => o.op === 'dropCoalescableMove')?.enabled).toBe(true);
     expect(bp.activeLane).toBe('control-ws');
+
+    const cleared = applyNetworkTransportPlaneEvent(bp.memory, { type: 'BUFFERED_BYTES_UPDATED', bufferedBytes: 100 }, 500);
+    expect(cleared.memory.state).toBe('FAST_DATACHANNEL_OPEN');
+    expect(cleared.activeLane).toBe('fast-dc');
+
+    const degraded = applyNetworkTransportPlaneEvent(cleared.memory, { type: 'DC_CLOSED' }, 600);
+    expect(degraded.memory.state).toBe('DEGRADED_WS_FALLBACK');
+    expect(degraded.activeLane).toBe('control-ws');
+
+    const reset = applyNetworkTransportPlaneEvent(degraded.memory, { type: 'RESET' }, 700);
+    expect(reset.memory.state).toBe('DISCONNECTED');
+    expect(reset.activeLane).toBe('none');
+    expect(enabledNetworkTransportPlaneOperations(reset.memory).find((o) => o.op === 'sendControlWs')?.reason).toBe('control WS closed');
   });
 
   it('video-render-pipeline-fsm preserves frozen placeholder across reconnect until live frame decodes', () => {

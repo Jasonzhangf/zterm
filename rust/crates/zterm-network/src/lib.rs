@@ -23,6 +23,7 @@ pub mod path_prober;
 pub mod qos_circuit;
 pub mod qos_fsm;
 pub mod qos_tables;
+pub mod network_transport_plane;
 pub mod relay_directory;
 pub mod remote_window_policy;
 pub mod remote_window_semantics;
