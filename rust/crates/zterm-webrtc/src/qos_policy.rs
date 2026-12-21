@@ -130,9 +130,13 @@ pub(crate) enum PliRecoveryAction {
     ForceCompactRecoveryKeyframe { bitrate_pct: u32 },
 }
 
+pub(crate) const NON_LAN_MAX_REPLAY_IDR_BYTES: usize = 120_000;
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PliRecoveryFacts {
     pub(crate) consecutive_plis: u32,
+    pub(crate) lan_direct: bool,
+    pub(crate) cached_idr_bytes: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,21 +152,37 @@ pub(crate) struct PliRecoveryRule {
     pub(crate) action: PliRecoveryAction,
 }
 
-// consecutive_plis -> cooldown & keyframe recovery action (escalate to compact reflow IDR on repeats)
+// (lan_direct, consecutive_plis, cached_idr_bytes) -> cooldown & keyframe recovery action
+// On non-LAN links, never replay an oversized cached IDR; escalate directly to compact recovery IDRs.
 // @table:decisions object=PliRecoveryPolicy module=zterm_webrtc
 pub(crate) const PLI_RECOVERY_ESCALATION_RULES: &[PliRecoveryRule] = &[
     PliRecoveryRule {
-        when: |f| f.consecutive_plis <= 1,
+        when: |f| f.lan_direct && f.consecutive_plis <= 1,
         cooldown_ms: 900,
         action: PliRecoveryAction::ReplayCachedIdr,
     },
     PliRecoveryRule {
-        when: |f| f.consecutive_plis == 2,
+        when: |f| f.lan_direct,
         cooldown_ms: 900,
         action: PliRecoveryAction::ForceNormalKeyframe,
     },
     PliRecoveryRule {
-        when: |f| f.consecutive_plis == 3,
+        when: |f| {
+            !f.lan_direct
+                && f.consecutive_plis <= 1
+                && f.cached_idr_bytes
+                    .is_some_and(|b| b <= NON_LAN_MAX_REPLAY_IDR_BYTES)
+        },
+        cooldown_ms: 900,
+        action: PliRecoveryAction::ReplayCachedIdr,
+    },
+    PliRecoveryRule {
+        when: |f| !f.lan_direct && f.consecutive_plis <= 2,
+        cooldown_ms: 1200,
+        action: PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 75 },
+    },
+    PliRecoveryRule {
+        when: |f| !f.lan_direct && f.consecutive_plis == 3,
         cooldown_ms: 2000,
         action: PliRecoveryAction::ForceCompactRecoveryKeyframe { bitrate_pct: 50 },
     },
@@ -173,8 +193,16 @@ pub(crate) const PLI_RECOVERY_ESCALATION_RULES: &[PliRecoveryRule] = &[
     },
 ];
 
-pub(crate) fn resolve_pli_recovery_plan(consecutive_plis: u32) -> PliRecoveryPlan {
-    let facts = PliRecoveryFacts { consecutive_plis };
+pub(crate) fn resolve_pli_recovery_plan(
+    consecutive_plis: u32,
+    lan_direct: bool,
+    cached_idr_bytes: Option<usize>,
+) -> PliRecoveryPlan {
+    let facts = PliRecoveryFacts {
+        consecutive_plis,
+        lan_direct,
+        cached_idr_bytes,
+    };
     appsdk_table_engine::decide(
         PLI_RECOVERY_ESCALATION_RULES,
         appsdk_table_engine::Mode::Ordered,

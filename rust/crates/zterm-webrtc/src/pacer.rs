@@ -22,14 +22,14 @@ type InterceptorResult<T> = std::result::Result<T, InterceptorError>;
 /// isolated bucket and rate ceiling so concurrent streams never starve each other
 /// and large Retina IDR keyframes drain smoothly without bursting UDP/TURN queues.
 /// Same-LAN direct streams bypass pacing sleep completely for zero-queue LAN delivery.
-pub(crate) const PACER_MAX_BURST_BYTES: f64 = 16_000.0;
-pub(crate) const WAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 24_000.0;
+pub(crate) const PACER_MAX_BURST_BYTES: f64 = 12_000.0;
+pub(crate) const WAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 14_000.0;
 pub(crate) const LAN_DIRECT_PACER_MAX_BURST_BYTES: f64 = 96_000.0;
 const DEFAULT_PACER_MAX_MBPS: f64 = 40.0;
 pub(crate) const RELAY_PACER_MAX_BPS: u64 = 12_000_000;
 pub(crate) const WAN_DIRECT_PACER_MAX_BPS: u64 = 35_000_000;
-pub(crate) const RELAY_PACER_FLOOR_BPS: u64 = 3_000_000;
-pub(crate) const WAN_DIRECT_PACER_FLOOR_BPS: u64 = 6_000_000;
+pub(crate) const RELAY_PACER_FLOOR_BPS: u64 = 2_400_000;
+pub(crate) const WAN_DIRECT_PACER_FLOOR_BPS: u64 = 2_800_000;
 pub(crate) const LAN_DIRECT_PACER_FLOOR_BPS: u64 = 16_000_000;
 const PACER_MAX_SLEEP_MS: u64 = 15;
 const LAN_DIRECT_PACER_MAX_SLEEP_MS: u64 = 3;
@@ -58,7 +58,7 @@ pub(crate) const PACER_POLICY_RULES: &[PacerPolicyRule] = &[
         policy: PacerPolicy {
             bypass: false,
             burst_bytes: PACER_MAX_BURST_BYTES,
-            multiplier: 1.8,
+            multiplier: 1.6,
             floor_bps: RELAY_PACER_FLOOR_BPS,
             cap_bps: RELAY_PACER_MAX_BPS,
             max_sleep_ms: PACER_MAX_SLEEP_MS,
@@ -69,7 +69,7 @@ pub(crate) const PACER_POLICY_RULES: &[PacerPolicyRule] = &[
         policy: PacerPolicy {
             bypass: false,
             burst_bytes: WAN_DIRECT_PACER_MAX_BURST_BYTES,
-            multiplier: 2.2,
+            multiplier: 1.8,
             floor_bps: WAN_DIRECT_PACER_FLOOR_BPS,
             cap_bps: WAN_DIRECT_PACER_MAX_BPS,
             max_sleep_ms: PACER_MAX_SLEEP_MS,
@@ -353,7 +353,7 @@ mod tests {
     fn pacer_policy_row_override_changes_wan_pacer_rate() {
         let hot = PacerHotInput { encoder_bitrate_bps: 4_000_000, effective_relay: false, lan_direct: false };
         let default_plan = pacer_policy_chips().run(&DEFAULT_PACER_COLD_POLICY, hot).unwrap();
-        assert_eq!(default_plan.pacer_bps, 8_800_000);
+        assert_eq!(default_plan.pacer_bps, 7_200_000);
         assert!(!default_plan.policy.bypass);
         // Override: WAN direct gets LAN-style bypass with a 3x multiplier.
         static WAN_BYPASS_RULES: &[PacerPolicyRule] = &[PacerPolicyRule {
